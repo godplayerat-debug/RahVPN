@@ -6,7 +6,7 @@ using System.Linq;
 namespace Rah;
 
 /// <summary>
-/// کدهای خطای راه (v0.10.6). هر خطا یک کد ثابت دارد که در لاگ، صفحهٔ برنامه و گزارش ورکر می‌آید.
+/// کدهای خطای راه (v0.10.7). هر خطا یک کد ثابت دارد که در لاگ، صفحهٔ برنامه و گزارش ورکر می‌آید.
 /// دسته‌ها: 1xx مسابقهٔ روش‌ها • 2xx تونل sing-box • 3xx نگهبان اتصال • 4xx پاک‌سازی/ترمیم شبکه • 5xx کاربر/زمان • 9xx غیرمنتظره
 /// </summary>
 internal static class Err
@@ -19,6 +19,7 @@ internal static class Err
 		NoIPv6         = "E105", // روش‌های NAT64 بدون IPv6 عمومی
 		PsiphonMissing = "E106", // فایل psiphon-tunnel-core.exe پیدا نشد
 		EngineMissing  = "E107", // aether.exe یا sing-box.exe پیدا نشد (آنتی‌ویروس؟)
+		PortsBusy      = "E108", // v0.10.7: پورت‌های روش‌ها هنوز دست پردازش قبلی است (بعد از ۵ ثانیه صبر)
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -28,6 +29,9 @@ internal static class Err
 		SingBoxDied    = "E302", // نگهبان: sing-box حین اتصال بسته شد
 		EngineDied     = "E303", // نگهبان: موتور روش برنده حین اتصال بسته شد
 		RetryFailed    = "E304", // اتصال دوباره خودکار ناموفق بود؛ تلاش بعدی با فاصله
+		NetLost        = "E305", // v0.10.7: کارت شبکهٔ فیزیکی (Wi-Fi/کابل) قطع شد → قطع فوری و تمیز، انتظار برای شبکه
+		NetChanged     = "E306", // v0.10.7: شبکهٔ فیزیکی عوض شد (Wi-Fi دیگر/کابل) → یک مسابقهٔ تازه
+		OfflineWait    = "E307", // v0.10.7: تلاش ناموفق و اینترنت مستقیم هم نیست → به‌جای مسابقهٔ پشت‌سرهم، انتظار برای شبکه
 		AdapterLeft    = "E401", // بعد از قطع، کارت RahVPN جا مانده بود و حذف شد
 		NetNotRestored = "E402", // بعد از پاک‌سازی، اینترنت مستقیم برنگشت → راه‌اندازی دوبارهٔ کارت شبکه
 		NetRestartFail = "E403", // راه‌اندازی دوبارهٔ کارت شبکهٔ فیزیکی هم اینترنت را برنگرداند
@@ -45,6 +49,7 @@ internal static class Err
 		[NoIPv6] = "اینترنت شما IPv6 عمومی ندارد",
 		[PsiphonMissing] = "فایل Psiphon پیدا نشد",
 		[EngineMissing] = "فایل موتور پیدا نشد (آنتی‌ویروس را بررسی کنید)",
+		[PortsBusy] = "پورت روش‌ها هنوز آزاد نشده",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",
@@ -54,6 +59,9 @@ internal static class Err
 		[SingBoxDied] = "تونل حین اتصال بسته شد",
 		[EngineDied] = "موتور روش حین اتصال بسته شد",
 		[RetryFailed] = "اتصال دوباره ناموفق بود",
+		[NetLost] = "اتصال شبکه (Wi-Fi/کابل) قطع شد",
+		[NetChanged] = "شبکه عوض شد",
+		[OfflineWait] = "اینترنت در دسترس نیست؛ منتظر شبکه",
 		[AdapterLeft] = "کارت شبکهٔ جامانده حذف شد",
 		[NetNotRestored] = "اینترنت بعد از قطع برنگشت",
 		[NetRestartFail] = "اینترنت با راه‌اندازی دوبارهٔ کارت شبکه هم برنگشت",

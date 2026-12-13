@@ -158,7 +158,7 @@ internal sealed class Candidate : IDisposable
 {
 	internal readonly string Name; internal readonly int Port; internal readonly bool Foreign, Psiphon, Nat64;
 	readonly string args; readonly int delay;
-	Proc proc;
+	Proc proc; volatile bool disposed; readonly object pl = new object();
 	internal Trace Trace; internal string Why; internal volatile string Stage;
 	internal TimeSpan Took;
 
@@ -226,7 +226,7 @@ internal sealed class Candidate : IDisposable
 		try
 		{
 			if (delay > 0) await Task.Delay(delay * 1000, ct);
-			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			if (!Spawn(ct)) return false;
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < 180)
 			{
@@ -237,7 +237,7 @@ internal sealed class Candidate : IDisposable
 					if (!Psiphon || ++restarts > 3) { Why = $"[{Err.EngineExited}] موتور بسته شد (لاگ aether-{Name}.log)"; return false; }
 					Stage = $"تلاش دوباره {restarts}";
 					proc.Dispose(); await Task.Delay(1000, ct);
-					proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+					if (!Spawn(ct)) return false;
 					continue;
 				}
 				var t = await Trace.ViaSocksAsync(Port, 7000, ct);
@@ -257,9 +257,28 @@ internal sealed class Candidate : IDisposable
 		return false;
 	}
 
+	/// <summary>
+	/// v0.10.7: ساخت پردازش زیر قفل؛ اگر مسابقه همزمان این روش را Dispose کرده باشد، پردازش تازه همان‌جا بسته می‌شود
+	/// (قبلاً پردازشی که درست بعد از Dispose ساخته می‌شد زنده می‌ماند، پورت را نگه می‌داشت و مسابقهٔ بعد را خراب می‌کرد).
+	/// </summary>
+	bool Spawn(CancellationToken ct)
+	{
+		lock (pl)
+		{
+			if (disposed || ct.IsCancellationRequested) return false;
+			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			return true;
+		}
+	}
+
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
 	internal bool EngineAlive => proc != null && !proc.Exited;
-	public void Dispose() => proc?.Dispose();
+	public void Dispose()
+	{
+		Proc p;
+		lock (pl) { disposed = true; p = proc; }
+		p?.Dispose();
+	}
 }
 
 internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon }
@@ -287,8 +306,15 @@ internal sealed class Tunnel : IDisposable
 		}
 		catch { return true; }
 	}
+	/// <summary>
+	/// v0.10.7: هر مسابقه وضعیت کاملاً تازه دارد و تا همهٔ موتورهایش واقعاً بسته نشوند برنمی‌گردد.
+	/// باگ 0.10.6: تایمر ۹۰ ثانیه (Task.Delay) به توکن لغو وصل بود؛ اگر توکن بیرونی لغو می‌شد (لغو، سقف ۴ دقیقه، یا جریان اتصال دیگری
+	/// که هم‌زمان شروع شده بود) همان لحظه «[E102] زمان ۹۰ ثانیه تمام شد» و «۰ ثانیه — هنوز تلاش» چاپ می‌شد؛ و KillStrays مسابقهٔ دوم
+	/// موتورهای مسابقهٔ اول را می‌کشت (همهٔ روش‌ها روی پورت‌های ثابت مشترک‌اند)، پس هیچ‌کدام وصل نمی‌شد.
+	/// </summary>
 	internal async Task<Candidate> RaceAsync(Mode mode, IProgress<string> log, CancellationToken ct)
 	{
+		ct.ThrowIfCancellationRequested();
 		int strays = Proc.KillStrays();
 		if (strays > 0) log.Report(Err.Note(Err.StraysKilled, $"{strays} پردازش"));
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe");
@@ -296,50 +322,84 @@ internal sealed class Tunnel : IDisposable
 		var all = Candidate.For(mode);
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates, mode.ToString());
+		await WaitPortsFreeAsync(all, log, ct);
 		if (all.Any(c => c.Nat64) && !HasIPv6())
 			log.Report("⚠ " + Err.Note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"));
 		log.Report($"اجرای هم‌زمان {all.Count} روش: {string.Join("، ", all.Select(c => c.Name))}");
-		using var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);
 		var pending = tasks.Keys.ToList();
 		Candidate winner = null, fallback = null;
-		DateTime graceEnd = DateTime.MaxValue, start = DateTime.UtcNow, deadline = start.AddSeconds(90);
-		while (pending.Count > 0 && winner == null)
+		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
+		TimeSpan graceEnd = TimeSpan.MaxValue, deadline = TimeSpan.FromSeconds(90);
+		var cancelled = Task.Delay(Timeout.Infinite, ct);
+		try
 		{
-			var until = graceEnd < deadline ? graceEnd : deadline;
-			var wait = Task.Delay(Math.Max(0, (int)(until - DateTime.UtcNow).TotalMilliseconds), race.Token);
-			var tick = Task.Delay(10000, race.Token);
-			var done = await Task.WhenAny(pending.Cast<Task>().Append(wait).Append(tick));
-			if (done == tick)
+			while (pending.Count > 0 && winner == null)
 			{
-				log.Report($"… {(DateTime.UtcNow - start).TotalSeconds:0} ثانیه — هنوز تلاش: " + string.Join("، ", pending.Select(t => tasks[t]).Select(x => x.Stage == null ? x.Name : $"{x.Name} ({x.Stage})")));
-				continue;
+				ct.ThrowIfCancellationRequested();
+				var until = graceEnd < deadline ? graceEnd : deadline;
+				var left = until - clock.Elapsed;
+				if (left <= TimeSpan.Zero)
+				{
+					if (fallback == null) log.Report($"[{Err.RaceFailed}] زمان ۹۰ ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + string.Join("، ", pending.Select(t => tasks[t].Name)));
+					break;
+				}
+				// تایمرها به توکن وصل نیستند؛ لغو با یک Task جدا فهمیده می‌شود تا هرگز «زمان تمام شد» کاذب چاپ نشود
+				var wait = Task.Delay(left < TimeSpan.FromSeconds(10) ? left : TimeSpan.FromSeconds(10));
+				var done = await Task.WhenAny(pending.Cast<Task>().Append(wait).Append(cancelled));
+				if (done == cancelled) break;
+				if (done == wait)
+				{
+					if (clock.Elapsed < until)
+						log.Report($"… {clock.Elapsed.TotalSeconds:0} ثانیه — هنوز تلاش: " + string.Join("، ", pending.Select(t => tasks[t]).Select(x => x.Stage == null ? x.Name : $"{x.Name} ({x.Stage})")));
+					continue;
+				}
+				var dt = (Task<bool>)done;
+				pending.Remove(dt);
+				var c = tasks[dt];
+				bool okc; try { okc = await dt; } catch (Exception ex) { okc = false; c.Why ??= $"[{Err.EngineExited}] {ex.GetType().Name}: {ex.Message}"; }
+				if (!okc) { log.Report($"✗ {c.Name}: {c.Why ?? "وصل نشد"}"); continue; }
+				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo})");
+				bool foreignLeft = pending.Any(t => tasks[t].Foreign);
+				if (c.Foreign || !foreignLeft || mode != Mode.Auto) winner = c;
+				else if (fallback == null)
+				{
+					fallback = c;
+					int grace = (int)Math.Min(30, Math.Max(10, c.Took.TotalSeconds * 1.5));
+					graceEnd = clock.Elapsed + TimeSpan.FromSeconds(grace);
+					log.Report($"… {grace} ثانیه فرصت به روش‌های با خروجی غیرایرانی (NAT64/Psiphon) داده شد");
+				}
 			}
-			if (done == wait)
-			{
-				if (fallback == null) log.Report($"[{Err.RaceFailed}] زمان ۹۰ ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + string.Join("، ", pending.Select(t => tasks[t].Name)));
-				break;
-			}
-			var dt = (Task<bool>)done;
-			pending.Remove(dt);
-			var c = tasks[dt];
-			if (!await dt) { log.Report($"✗ {c.Name}: {c.Why ?? "وصل نشد"}"); continue; }
-			log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo})");
-			bool foreignLeft = pending.Any(t => tasks[t].Foreign);
-			if (c.Foreign || !foreignLeft || mode != Mode.Auto) winner = c;
-			else if (fallback == null)
-			{
-				fallback = c;
-				int grace = (int)Math.Min(30, Math.Max(10, c.Took.TotalSeconds * 1.5));
-				graceEnd = DateTime.UtcNow.AddSeconds(grace);
-				log.Report($"… {grace} ثانیه فرصت به روش‌های با خروجی غیرایرانی (NAT64/Psiphon) داده شد");
-			}
+			winner ??= fallback;
+			if (ct.IsCancellationRequested) winner = null; // برنده هم جا نماند (E404)
 		}
-		winner ??= fallback;
-		race.Cancel();
-		foreach (var c in all) if (c != winner) c.Dispose();
-		if (ct.IsCancellationRequested) { winner?.Dispose(); ct.ThrowIfCancellationRequested(); } // برنده هم جا نماند (E404)
+		finally
+		{
+			// پاک‌سازی کامل و منتظر ماندن تا همهٔ روش‌ها واقعاً تمام شوند (پورت‌ها آزاد)
+			race.Cancel();
+			try { await Task.WhenAny(Task.WhenAll(tasks.Keys), Task.Delay(5000)); } catch { }
+			foreach (var c in all) if (c != winner) c.Dispose();
+			race.Dispose();
+		}
+		ct.ThrowIfCancellationRequested();
 		return winner;
+	}
+
+	/// <summary>v0.10.7: پورت‌های ثابت روش‌ها باید آزاد باشند (پردازش قبلی کامل بسته شده باشد).</summary>
+	static async Task WaitPortsFreeAsync(List<Candidate> all, IProgress<string> log, CancellationToken ct)
+	{
+		var ports = new HashSet<int>(all.SelectMany(c => new[] { c.Port, c.Port + 10 }));
+		List<int> busy = null;
+		for (int i = 0; i < 10; i++)
+		{
+			try { busy = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Where(e => ports.Contains(e.Port)).Select(e => e.Port).Distinct().ToList(); }
+			catch { return; }
+			if (busy.Count == 0) return;
+			if (i == 2) Proc.KillStrays();
+			await Task.Delay(500, ct);
+		}
+		log.Report("⚠ " + Err.Note(Err.PortsBusy, string.Join("، ", busy)));
 	}
 
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
@@ -401,19 +461,28 @@ internal sealed class Tunnel : IDisposable
 		return null;
 	}
 
-	/// <summary>آیا داده واقعاً از تونل رد می‌شود؟ (درخواست واقعی از خود برنامه که همیشه از تونل می‌رود)</summary>
-	internal static async Task<bool> PassesDataAsync()
+	/// <summary>
+	/// آیا داده واقعاً از تونل رد می‌شود؟ (درخواست واقعی از خود برنامه که همیشه از تونل می‌رود)
+	/// v0.10.7: دو مقصد مستقل هم‌زمان (نه پشت‌سرهم) و مهلت کوتاه‌تر؛ یکی کافی است.
+	/// </summary>
+	internal static async Task<bool> PassesDataAsync(int timeoutMs = 4000)
 	{
-		if (await Trace.DirectAsync(7000) != null) return true;
-		// دومین مقصد مستقل (اگر فقط کلادفلر مشکل داشت، تونل را مرده حساب نکن)
-		try
+		var a = Trace.DirectAsync(timeoutMs).ContinueWith(t => t.Status == TaskStatus.RanToCompletion && t.Result != null);
+		var b = Task.Run(async () =>
 		{
-			using var h = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(7) };
-			h.DefaultRequestHeaders.ConnectionClose = true;
-			using var r = await h.GetAsync("http://www.gstatic.com/generate_204?r=" + Environment.TickCount);
-			return (int)r.StatusCode == 204 || r.IsSuccessStatusCode;
-		}
-		catch { return false; }
+			// دومین مقصد مستقل (اگر فقط کلادفلر مشکل داشت، تونل را مرده حساب نکن)
+			try
+			{
+				using var h = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
+				h.DefaultRequestHeaders.ConnectionClose = true;
+				using var r = await h.GetAsync("http://www.gstatic.com/generate_204?r=" + Environment.TickCount);
+				return (int)r.StatusCode == 204 || r.IsSuccessStatusCode;
+			}
+			catch { return false; }
+		});
+		var first = await Task.WhenAny(a, b);
+		if (first.Result) return true;
+		return await (first == a ? b : a);
 	}
 
 	static bool TunUp() => NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name.IndexOf("RahVPN", StringComparison.OrdinalIgnoreCase) >= 0 && n.OperationalStatus == OperationalStatus.Up);
@@ -429,6 +498,17 @@ internal sealed class Tunnel : IDisposable
 		if (repair) NetFix.AfterDisconnect(log); else NetFix.Cleanup(false, log);
 	}
 	public void Dispose() => Dispose(null);
+
+	/// <summary>
+	/// v0.10.7: پاک‌سازی کامل بین دو تلاش: تونل و موتور، بعد هر موتور جامانده از پوشهٔ engines (تا پورت‌ها آزاد شوند).
+	/// فقط از جریان اتصالِ تکی (MainForm) صدا زده می‌شود، پس موتور تلاش دیگری را نمی‌کشد.
+	/// </summary>
+	internal void Teardown(IProgress<string> log, bool repair)
+	{
+		Dispose(log, repair);
+		int k = Proc.KillStrays();
+		if (k > 0) log?.Report(Err.Note(Err.StraysKilled, $"{k} پردازش"));
+	}
 }
 
 /// <summary>
@@ -490,6 +570,8 @@ internal static class NetFix
 	{
 		// خودکار حداکثر هر ۱۰ دقیقه یک بار (اگر اینترنت خود کاربر قطع است، کارت را مدام ری‌استارت نکن)
 		if (!force && (DateTime.UtcNow - lastDeep).TotalMinutes < 10) { log?.Report("ترمیم عمیق اخیراً انجام شده؛ این بار رد شد."); return; }
+		// v0.10.7: وقتی Wi-Fi/کابل خاموش است ری‌استارت کارت فایده ندارد (قبلاً E402 و E403 بیهوده و ۳۰ ثانیه تأخیر)
+		if (!force && !NetWatch.Evaluate() && NetWatch.Down) { log?.Report("شبکهٔ فیزیکی قطع است؛ ترمیم عمیق لازم نیست — منتظر برگشت شبکه."); return; }
 		lastDeep = DateTime.UtcNow;
 		log?.Report("راه‌اندازی دوبارهٔ کارت شبکه (چند ثانیه اینترنت قطع می‌شود)…");
 		Ps("Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | Restart-NetAdapter -Confirm:$false -ErrorAction SilentlyContinue", 40000);
