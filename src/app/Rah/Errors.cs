@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace Rah;
+
+/// <summary>
+/// کدهای خطای راه (v0.10.6). هر خطا یک کد ثابت دارد که در لاگ، صفحهٔ برنامه و گزارش ورکر می‌آید.
+/// دسته‌ها: 1xx مسابقهٔ روش‌ها • 2xx تونل sing-box • 3xx نگهبان اتصال • 4xx پاک‌سازی/ترمیم شبکه • 5xx کاربر/زمان • 9xx غیرمنتظره
+/// </summary>
+internal static class Err
+{
+	internal const string
+		NoCandidates   = "E101", // هیچ روشی برای این حالت وجود ندارد (مثلاً Psiphon بدون psiphon-tunnel-core.exe)
+		RaceFailed     = "E102", // هیچ روشی در ۹۰ ثانیه وصل نشد
+		EngineExited   = "E103", // موتور aether یک روش زود بسته شد
+		ExitIran       = "E104", // خروجی روش ایران بود و برای «رفع تحریم» رد شد
+		NoIPv6         = "E105", // روش‌های NAT64 بدون IPv6 عمومی
+		PsiphonMissing = "E106", // فایل psiphon-tunnel-core.exe پیدا نشد
+		EngineMissing  = "E107", // aether.exe یا sing-box.exe پیدا نشد (آنتی‌ویروس؟)
+		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
+		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
+		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
+		ConfigWrite    = "E204", // نوشتن sing-box.json ممکن نشد
+		RulesMissing   = "E205", // فایل‌های قواعد ایران (geoip-ir / geosite-ir) نیست؛ فقط .ir مستقیم است
+		DeadTunnel     = "E301", // نگهبان: تونل داده رد نمی‌کند → مسابقه از اول
+		SingBoxDied    = "E302", // نگهبان: sing-box حین اتصال بسته شد
+		EngineDied     = "E303", // نگهبان: موتور روش برنده حین اتصال بسته شد
+		RetryFailed    = "E304", // اتصال دوباره خودکار ناموفق بود؛ تلاش بعدی با فاصله
+		AdapterLeft    = "E401", // بعد از قطع، کارت RahVPN جا مانده بود و حذف شد
+		NetNotRestored = "E402", // بعد از پاک‌سازی، اینترنت مستقیم برنگشت → راه‌اندازی دوبارهٔ کارت شبکه
+		NetRestartFail = "E403", // راه‌اندازی دوبارهٔ کارت شبکهٔ فیزیکی هم اینترنت را برنگرداند
+		StraysKilled   = "E404", // موتورهای جامانده از اجرای قبلی بسته شدند
+		Cancelled      = "E501", // لغو توسط کاربر
+		Timeout        = "E502", // سقف ۴ دقیقه برای اتصال تمام شد
+		Unexpected     = "E901"; // خطای پیش‌بینی‌نشده
+
+	static readonly Dictionary<string, string> Fa = new()
+	{
+		[NoCandidates] = "هیچ روشی برای این حالت در دسترس نیست",
+		[RaceFailed] = "هیچ روشی روی اینترنت شما وصل نشد",
+		[EngineExited] = "موتور روش بسته شد",
+		[ExitIran] = "خروجی ایران بود (برای رفع تحریم رد شد)",
+		[NoIPv6] = "اینترنت شما IPv6 عمومی ندارد",
+		[PsiphonMissing] = "فایل Psiphon پیدا نشد",
+		[EngineMissing] = "فایل موتور پیدا نشد (آنتی‌ویروس را بررسی کنید)",
+		[SingBoxExited] = "تونل sing-box بسته شد",
+		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
+		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",
+		[ConfigWrite] = "پیکربندی تونل نوشته نشد",
+		[RulesMissing] = "قواعد سایت‌های ایرانی پیدا نشد",
+		[DeadTunnel] = "تونل داده رد نمی‌کند",
+		[SingBoxDied] = "تونل حین اتصال بسته شد",
+		[EngineDied] = "موتور روش حین اتصال بسته شد",
+		[RetryFailed] = "اتصال دوباره ناموفق بود",
+		[AdapterLeft] = "کارت شبکهٔ جامانده حذف شد",
+		[NetNotRestored] = "اینترنت بعد از قطع برنگشت",
+		[NetRestartFail] = "اینترنت با راه‌اندازی دوبارهٔ کارت شبکه هم برنگشت",
+		[StraysKilled] = "موتورهای جامانده بسته شدند",
+		[Cancelled] = "لغو شد",
+		[Timeout] = "زمان اتصال تمام شد",
+		[Unexpected] = "خطای پیش‌بینی‌نشده",
+	};
+	internal static string Title(string code) => code != null && Fa.TryGetValue(code, out var t) ? t : "خطا";
+
+	/// <summary>آخرین خطاها برای «کپی گزارش» و ارسال به ورکر.</summary>
+	internal static readonly List<(DateTime At, string Code, string Detail)> Recent = new();
+	internal static Action<string, string> Reporter; // (code, detail) → ورکر
+
+	internal static string Note(string code, string detail = null)
+	{
+		lock (Recent) { Recent.Add((DateTime.Now, code, detail)); if (Recent.Count > 50) Recent.RemoveAt(0); }
+		try
+		{
+			Directory.CreateDirectory(Paths.Logs);
+			File.AppendAllText(Path.Combine(Paths.Logs, "errors.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [{code}] {Title(code)} {detail}\r\n");
+		}
+		catch { }
+		try { Reporter?.Invoke(code, detail); } catch { }
+		return $"[{code}] {Title(code)}" + (string.IsNullOrEmpty(detail) ? "" : " — " + detail);
+	}
+
+	internal static string Report()
+	{
+		lock (Recent) return string.Join("\r\n", Recent.Select(r => $"{r.At:HH:mm:ss} [{r.Code}] {Title(r.Code)} {r.Detail}"));
+	}
+}
+
+/// <summary>استثنای کددار؛ پیام آن همیشه با [Exxx] شروع می‌شود.</summary>
+internal sealed class RahException : Exception
+{
+	internal readonly string Code;
+	internal RahException(string code, string detail = null) : base(Err.Note(code, detail)) => Code = code;
+}

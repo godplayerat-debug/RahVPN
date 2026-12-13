@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# RahVPN for Linux / macOS — 0.10.5 (CLI)
+# Aether v2.4.0 (SOCKS5) + sing-box 1.14.7 (TUN, optional, needs root)
+set -u
+
+VERSION="0.10.5"
+OS="$(uname -s)"   # Linux | Darwin
+self_path() { readlink -f "$0" 2>/dev/null || { cd "$(dirname "$0")" && echo "$(pwd -P)/$(basename "$0")"; }; }
+HERE="$(cd "$(dirname "$(self_path)")" && pwd)"
+ENG="$HERE/engines"
+AETHER="$ENG/aether"
+SINGBOX="$ENG/sing-box"
+BIND_HOST="127.0.0.1"
+BIND_PORT="${RAH_PORT:-10801}"
+COMMON_ARGS="--scan turbo -4 --quick-reconnect --fragment"
+TIMEOUT="${RAH_TIMEOUT:-120}"
+
+if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then if command -v getent >/dev/null 2>&1; then USER_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"; else USER_HOME="$(dscl . -read "/Users/$SUDO_USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"; fi; [ -n "$USER_HOME" ] || USER_HOME="$HOME"; else USER_HOME="$HOME"; fi
+CONF_DIR="${RAH_CONF_DIR:-$USER_HOME/.config/rahvpn}"
+STATE_DIR="${RAH_STATE_DIR:-$USER_HOME/.local/state/rahvpn}"
+LOG_DIR="$STATE_DIR/logs"
+RUN_DIR="$STATE_DIR/run"
+mkdir -p "$CONF_DIR" "$LOG_DIR" "$RUN_DIR"
+
+say()  { printf '%s\n' "$*"; }
+err()  { printf 'RahVPN: %s\n' "$*" >&2; }
+
+usage() {
+cat <<EOF
+RahVPN $VERSION
+
+استفاده:
+  rahvpn connect [--mode MODE] [--tun] [--peer IP:PORT]
+  rahvpn disconnect
+  rahvpn status
+  rahvpn test                تست سرعت/سلامت از داخل تونل
+  rahvpn logs                مسیر و آخرین لاگ‌ها
+  rahvpn version
+
+MODE:
+  auto          (پیش‌فرض) زنجیره خارجی: gool → mim → gool-classic
+  gool | mim | gool-classic | masque | wg
+
+--tun   کل سیستم از تونل رد می‌شود (sing-box، نیاز به sudo). بدون آن فقط SOCKS5 روی $BIND_HOST:$BIND_PORT
+        .ir و آدرس‌های داخلی مستقیم می‌روند.
+
+متغیرها: RAH_PORT (پیش‌فرض 10801)، RAH_TIMEOUT (پیش‌فرض 120 ثانیه)
+EOF
+}
+
+pid_alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+
+stop_pidfile() {
+  local f="$1"
+  if pid_alive "$f"; then
+    local p; p="$(cat "$f")"
+    kill "$p" 2>/dev/null
+    for _ in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
+    kill -9 "$p" 2>/dev/null
+  fi
+  rm -f "$f"
+}
+
+socks_ok() {
+  curl -s -m 6 --socks5-hostname "$BIND_HOST:$BIND_PORT" https://www.cloudflare.com/cdn-cgi/trace 2>/dev/null | grep -q '^warp=on'
+}
+
+start_aether() { # $1 mode, $2 peer
+  local mode="$1" peer="${2:-}" args log ts
+  case "$mode" in
+    gool|gool-classic) args="--$mode --bind $BIND_HOST:$BIND_PORT $COMMON_ARGS" ;;
+    mim) args="--mim --h2 --bind $BIND_HOST:$BIND_PORT $COMMON_ARGS" ;;
+    masque|wg) if [ -n "$peer" ]; then args="--$mode --peer $peer --bind $BIND_HOST:$BIND_PORT $COMMON_ARGS"; else args="--$mode --bind $BIND_HOST:$BIND_PORT $COMMON_ARGS"; fi ;;
+    *) err "mode نامعتبر: $mode"; return 2 ;;
+  esac
+  ts="$(date +%Y%m%d-%H%M%S)"
+  log="$LOG_DIR/aether-$mode-$ts.log"
+  printf 'engine=aether\nargs=%s\n----\n' "$args" > "$log"
+  say "→ Aether ($mode) …"
+  # stdin بسته (</dev/null) تا Aether منتظر سؤال تعاملی نماند
+  ( cd "$CONF_DIR" && exec "$AETHER" $args ) </dev/null >>"$log" 2>&1 &
+  local pid=$!
+  echo "$pid" > "$RUN_DIR/aether.pid"
+  echo "$log" > "$RUN_DIR/aether.log"
+  local t0; t0=$(date +%s)
+  while :; do
+    sleep 1
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid" 2>/dev/null; local code=$?
+      err "[RAH-E2014] Aether ($mode) متوقف شد (کد $code). لاگ کامل: $log"
+      tail -n 12 "$log" >&2
+      rm -f "$RUN_DIR/aether.pid"
+      return 1
+    fi
+    if grep -q "socks5 server listening on $BIND_HOST:$BIND_PORT" "$log" && socks_ok; then
+      say "✓ Aether ($mode) آماده شد در $(( $(date +%s) - t0 )) ثانیه — $(grep -o 'exit: [^,]*, [A-Z][A-Z] via [A-Z]*' "$log" | tail -1)"
+      echo "$mode" > "$RUN_DIR/mode"
+      return 0
+    fi
+    if [ $(( $(date +%s) - t0 )) -ge "$TIMEOUT" ]; then
+      err "[RAH-E2015] Aether ($mode) در $TIMEOUT ثانیه آماده نشد. لاگ کامل: $log"
+      tail -n 12 "$log" >&2
+      stop_pidfile "$RUN_DIR/aether.pid"
+      return 1
+    fi
+  done
+}
+
+write_singbox_config() { # $1 path
+local tunopts='"interface_name": "rahvpn0", "address": ["172.19.0.1/30"], "mtu": 1400, "auto_route": true, "strict_route": true'
+[ "$OS" = Darwin ] && tunopts='"address": ["172.19.0.1/30"], "mtu": 1400, "auto_route": true'
+cat > "$1" <<EOF
+{
+  "log": { "level": "info", "timestamp": true },
+  "dns": {
+    "servers": [
+      { "type": "https", "tag": "dns-remote", "server": "1.1.1.1", "detour": "proxy" },
+      { "type": "udp", "tag": "dns-direct", "server": "178.22.122.100" },
+      { "type": "local", "tag": "dns-local" }
+    ],
+    "rules": [ { "domain_suffix": ["ir", "xn--mgba3a4f16a"], "server": "dns-direct" } ],
+    "final": "dns-remote",
+    "strategy": "ipv4_only"
+  },
+  "inbounds": [
+    { "type": "tun", "tag": "tun-in", $tunopts, "stack": "system" }
+  ],
+  "outbounds": [
+    { "type": "socks", "tag": "proxy", "server": "$BIND_HOST", "server_port": $BIND_PORT },
+    { "type": "direct", "tag": "direct" }
+  ],
+  "route": {
+    "rules": [
+      { "process_name": ["aether", "sing-box"], "outbound": "direct" },
+      { "action": "sniff" },
+      { "protocol": "dns", "action": "hijack-dns" },
+      { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" },
+      { "ip_is_private": true, "outbound": "direct" },
+      { "domain_suffix": ["ir", "xn--mgba3a4f16a"], "outbound": "direct" }
+    ],
+    "final": "proxy",
+    "auto_detect_interface": true,
+    "default_domain_resolver": "dns-local"
+  }
+}
+EOF
+}
+
+tun_up() { # Linux: named link; macOS: sing-box picks utunN and installs default routes on it
+  if [ "$OS" = Darwin ]; then route -n get 1.1.1.1 2>/dev/null | grep -q 'interface: utun'; else ip link show rahvpn0 >/dev/null 2>&1; fi
+}
+tun_name() { if [ "$OS" = Darwin ]; then route -n get 1.1.1.1 2>/dev/null | awk '/interface:/{print $2}'; else echo rahvpn0; fi; }
+
+start_singbox() {
+  if [ "$(id -u)" != 0 ]; then err "حالت --tun نیاز به sudo دارد: sudo $0 connect --tun"; return 1; fi
+  local cfg="$RUN_DIR/singbox.json" log="$LOG_DIR/sing-box-$(date +%Y%m%d-%H%M%S).log"
+  write_singbox_config "$cfg"
+  if ! "$SINGBOX" check -c "$cfg" >>"$log" 2>&1; then err "[RAH-E2017] پیکربندی sing-box نامعتبر است. لاگ: $log"; tail -n 5 "$log" >&2; return 1; fi
+  say "→ sing-box (TUN) …"
+  "$SINGBOX" run -c "$cfg" </dev/null >>"$log" 2>&1 &
+  echo $! > "$RUN_DIR/singbox.pid"
+  for _ in $(seq 1 15); do
+    sleep 1
+    if ! pid_alive "$RUN_DIR/singbox.pid"; then err "[RAH-E2016] sing-box متوقف شد. لاگ: $log"; tail -n 12 "$log" >&2; return 1; fi
+    if tun_up && curl -s -m 6 https://www.cloudflare.com/cdn-cgi/trace | grep -q '^warp=on'; then
+      say "✓ TUN فعال شد ($(tun_name)) — کل سیستم از تونل"; return 0
+    fi
+  done
+  err "[RAH-E2015] TUN در ۱۵ ثانیه آماده نشد. لاگ: $log"; tail -n 12 "$log" >&2
+  stop_pidfile "$RUN_DIR/singbox.pid"; return 1
+}
+
+cmd_connect() {
+  local mode="auto" tun=0 peer=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --mode) mode="${2:-}"; shift 2 ;;
+      --tun) tun=1; shift ;;
+      --peer) peer="${2:-}"; shift 2 ;;
+      *) err "گزینه ناشناخته: $1"; usage; return 2 ;;
+    esac
+  done
+  [ -x "$AETHER" ] || { err "engines/aether پیدا نشد"; return 1; }
+  if pid_alive "$RUN_DIR/aether.pid"; then err "از قبل وصل است. اول: rahvpn disconnect"; return 1; fi
+  local modes ok=0
+  if [ "$mode" = auto ]; then modes="gool mim gool-classic"; else modes="$mode"; fi
+  for m in $modes; do
+    if start_aether "$m" "$peer"; then ok=1; break; fi
+    sleep 2
+  done
+  if [ $ok = 0 ]; then err "[RAH-E2018] اتصال در همه حالت‌ها ($modes) ناموفق بود."; return 1; fi
+  if [ $tun = 1 ]; then
+    start_singbox || { stop_pidfile "$RUN_DIR/aether.pid"; return 1; }
+  else
+    say "SOCKS5: socks5h://$BIND_HOST:$BIND_PORT"
+    say "مثال: curl -x socks5h://$BIND_HOST:$BIND_PORT https://www.cloudflare.com/cdn-cgi/trace"
+  fi
+}
+
+cmd_disconnect() {
+  stop_pidfile "$RUN_DIR/singbox.pid"
+  stop_pidfile "$RUN_DIR/aether.pid"
+  rm -f "$RUN_DIR/mode"
+  say "قطع شد."
+}
+
+cmd_status() {
+  if pid_alive "$RUN_DIR/aether.pid"; then
+    say "Aether: روشن (mode=$(cat "$RUN_DIR/mode" 2>/dev/null || echo ?), pid=$(cat "$RUN_DIR/aether.pid"))"
+    if socks_ok; then say "SOCKS5 $BIND_HOST:$BIND_PORT: سالم (warp=on)"; else say "SOCKS5 $BIND_HOST:$BIND_PORT: جواب نمی‌دهد"; fi
+  else say "Aether: خاموش"; fi
+  if pid_alive "$RUN_DIR/singbox.pid"; then say "TUN: روشن"; else say "TUN: خاموش"; fi
+}
+
+cmd_test() {
+  socks_ok || { err "تونل وصل نیست"; return 1; }
+  curl -s -m 10 --socks5-hostname "$BIND_HOST:$BIND_PORT" https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(ip|loc|colo|warp)='
+  local t; t=$(curl -s -o /dev/null -m 30 -w '%{time_total} %{speed_download}' --socks5-hostname "$BIND_HOST:$BIND_PORT" "https://speed.cloudflare.com/__down?bytes=5000000")
+  awk -v t="$t" 'BEGIN{split(t,a," "); printf "دانلود ۵ مگابایت: %.1f ثانیه، %.2f Mbps\n", a[1], a[2]*8/1000000}'
+}
+
+cmd_logs() { say "پوشه لاگ: $LOG_DIR"; ls -1t "$LOG_DIR" | head -5; }
+
+case "${1:-}" in
+  connect) shift; cmd_connect ${1+"$@"} ;;
+  disconnect|stop) cmd_disconnect ;;
+  status) cmd_status ;;
+  test) cmd_test ;;
+  logs) cmd_logs ;;
+  version|-v|--version) say "RahVPN $VERSION"; "$AETHER" --version 2>/dev/null; "$SINGBOX" version 2>/dev/null | head -1 ;;
+  *) usage ;;
+esac

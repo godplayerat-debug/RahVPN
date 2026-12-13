@@ -1,0 +1,96 @@
+name: RahVPN Android
+on:
+  push:
+    branches: [rahvpn-ci]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Fetch Aether v2.4.0 Android binaries (pinned sha256) -> jniLibs/<abi>/libaether.so + libpsiphon.so (bundled pt/psiphon-tunnel-core)
+        run: |
+          set -e
+          fetch() { # $1=asset arch $2=abi $3=sha256
+            curl -fsSL -o /tmp/a.tgz "https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-android-$1.tar.gz"
+            echo "$3  /tmp/a.tgz" | sha256sum -c
+            rm -rf /tmp/ax && mkdir -p /tmp/ax && tar xzf /tmp/a.tgz -C /tmp/ax aether pt/psiphon-tunnel-core
+            mkdir -p android/app/src/main/jniLibs/$2
+            cp /tmp/ax/aether android/app/src/main/jniLibs/$2/libaether.so
+            cp /tmp/ax/pt/psiphon-tunnel-core android/app/src/main/jniLibs/$2/libpsiphon.so
+          }
+          fetch arm64  arm64-v8a   02f1a1d673cf2f3e5592c90ce7ef4d6f03e218d41a333bdd175e0da92ce2073c
+          fetch armv7  armeabi-v7a 13a170d175eab5a64d69c6fa3c174430754f01171d616a00eba0b3598315da1d
+          fetch x86_64 x86_64      b8d18baf6b1efe120d04109f819d08ca822c1fafeb3d61297b0e035cf095ae07
+      - name: Build hev-socks5-tunnel 2.20.0 (ndk-build, JNI; MapDNS for per-site split tunnel)
+        run: |
+          set -e
+          mkdir -p /tmp/hev && cd /tmp/hev
+          git clone --depth 1 --branch 2.20.0 --recursive --shallow-submodules https://github.com/heiher/hev-socks5-tunnel jni
+          # hev's lwip does not build with NDK r30 (errno.h macro clash, seen with 2.9.3): pin NDK r27
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$NDK" ]; then yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;27.2.12479018" >/dev/null; NDK=$ANDROID_HOME/ndk/27.2.12479018; fi
+          echo "NDK=$NDK"
+          "$NDK/ndk-build" APP_ABI="arm64-v8a armeabi-v7a x86_64" APP_PLATFORM=android-24 -j"$(nproc)"
+          for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libhev-socks5-tunnel.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$abi/"; done
+          ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*
+      - name: Signing key (committed test keystore, or generate one)
+        run: |
+          if [ ! -f android/keystore/rahvpn-test.jks ]; then
+            mkdir -p android/keystore
+            keytool -genkeypair -v -keystore android/keystore/rahvpn-test.jks -alias rahvpn -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass rahvpn-test -keypass rahvpn-test -dname "CN=RahVPN Test, O=RahVPN, C=IR"
+            echo "GENERATED new keystore"
+          fi
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Build release APK
+        run: gradle -p android --no-daemon assembleRelease
+      - name: Verify APK
+        run: |
+          set -e
+          APK=android/app/build/outputs/apk/release/app-universal-release.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify --print-certs $APK | tee apk-verify.log
+          unzip -l $APK | grep -E "lib/|classes" | tee -a apk-verify.log
+          ls -la android/app/build/outputs/apk/release/ | tee -a apk-verify.log
+          V=$(grep -o 'versionName = "[^"]*"' android/app/build.gradle.kts | cut -d'"' -f2); echo "version=$V" | tee -a apk-verify.log
+          mkdir -p out && cp $APK out/RahVPN-$V-universal.apk
+          for abi in arm64-v8a armeabi-v7a x86_64; do cp android/app/build/outputs/apk/release/app-$abi-release.apk out/RahVPN-$V-$abi.apk; done
+      - uses: actions/upload-artifact@v4
+        with: { name: RahVPN-Android-apk, path: out/*.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: android-keystore, path: android/keystore/rahvpn-test.jks }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-build-logs, path: apk-verify.log }
+
+  emulator-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: RahVPN-Android-apk, path: apk }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke test on API 30 x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android/ci/smoke.sh "$(ls apk/RahVPN-*-universal.apk | head -1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-smoke, path: smoke }

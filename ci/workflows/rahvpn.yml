@@ -1,0 +1,304 @@
+name: RahVPN build and test
+on:
+  push:
+    branches: [rahvpn-ci]
+  workflow_dispatch:
+jobs:
+  build-test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Fetch Psiphon core (the build Aether v2.4.0 ships and expects)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-windows-x86_64.zip -OutFile aw.zip
+          Expand-Archive aw.zip -DestinationPath aw -Force
+          Copy-Item aw/pt/psiphon-tunnel-core.exe engines/psiphon-tunnel-core.exe -Force
+      - name: Build Release
+        shell: pwsh
+        run: |
+          dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config 2>&1 | Tee-Object build.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
+          Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe.config . -Force
+      - name: sing-box config check (app-generated)
+        shell: pwsh
+        run: |
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config > sb-default.json
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- full > sb-full.json
+          & engines/sing-box.exe check -c sb-default.json 2>&1 | Tee-Object singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & engines/sing-box.exe check -c sb-full.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- split > sb-split.json
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- only > sb-only.json
+          & engines/sing-box.exe check -c sb-split.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & engines/sing-box.exe check -c sb-only.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # v0.10.6: قواعد ایران واقعاً سایت/IP ایرانی را می‌گیرند و خارجی را نه
+          foreach ($d in 'digikala.com','aparat.com','snapp.ir','bmi.ir') { $r = & engines/sing-box.exe rule-set match -f binary engines/geosite-ir.srs $d 2>&1; if (-not ($r -match 'match')) { "RULE MISS $d" | Tee-Object -Append singbox-check.log; exit 1 }; "rule ok $d" | Tee-Object -Append singbox-check.log }
+          $r = & engines/sing-box.exe rule-set match -f binary engines/geosite-ir.srs google.com 2>&1; if ($r -match 'match') { "RULE FALSE-POSITIVE google.com"; exit 1 }
+          $r = & engines/sing-box.exe rule-set match -f binary engines/geoip-ir.srs 2.144.0.1 2>&1; if (-not ($r -match 'match')) { "GEOIP MISS"; exit 1 }
+          if (-not (Select-String -Path sb-split.json -Pattern 'geoip-ir' -Quiet)) { "IR RULES NOT IN CONFIG"; exit 1 }
+          "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
+      - name: Engine help output
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          & engines/aether.exe --help 2>&1 | Tee-Object aether-help.log
+          & engines/sing-box.exe version 2>&1 | Tee-Object singbox-version.log
+      - name: App launch smoke test (stays alive 30s)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru
+          Start-Sleep 30
+          $p.Refresh()
+          if ($p.HasExited) { "APP EXITED code=$($p.ExitCode)" | Tee-Object app-smoke.log; Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object { $_.ProviderName -match '.NET Runtime|Application Error' } | Format-List TimeCreated,Message | Out-String | Add-Content app-smoke.log; exit 1 }
+          "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object app-smoke.log
+          Stop-Process -Id $p.Id -Force
+      - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 32
+        run: ./tools/guitest.ps1
+      - name: Package
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pkg -Force | Out-Null
+          Copy-Item VPN-Engine-v8.exe,VPN-Engine-v8.exe.config -Destination pkg -ErrorAction SilentlyContinue
+          Copy-Item engines -Destination pkg -Recurse
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: RahVPN-Windows-x64-build, path: pkg }
+      - name: Zip x64 release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory RahVPN-0.10.6 -Force | Out-Null
+          Copy-Item pkg/* RahVPN-0.10.6 -Recurse -Force
+          Compress-Archive -Path RahVPN-0.10.6 -DestinationPath RahVPN-0.10.6-Windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with: { name: RahVPN-0.10.6-Windows-x64, path: RahVPN-0.10.6-Windows-x64.zip }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs, path: '*.log' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: gui-shots, path: shots }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sb-configs, path: 'sb-*.json' }
+
+  windows-arm64:
+    # Same app (x64 .exe, runs under Windows 11 ARM x64 emulation) + native arm64 sing-box and wintun.
+    needs: build-test
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: RahVPN-Windows-x64-build, path: RahVPN-0.10.6 }
+      - uses: actions/download-artifact@v4
+        with: { name: sb-configs, path: cfg }
+      - name: Swap in arm64 sing-box + wintun (pinned)
+        shell: pwsh
+        run: |
+          function Pin($f, $h) { $a = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(); if ($a -ne $h) { throw "sha256 mismatch $f $a" } }
+          Invoke-WebRequest https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-windows-arm64.zip -OutFile sb.zip
+          Pin sb.zip 0a4d610880ce8f0a262bd766380ba989190a863b794a26b891cc8ac47f60a909
+          Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wt.zip
+          Pin wt.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+          Expand-Archive sb.zip sb -Force; Expand-Archive wt.zip wt -Force
+          Copy-Item sb/sing-box-1.14.7-windows-arm64/sing-box.exe RahVPN-0.10.6/engines/sing-box.exe -Force
+          Copy-Item wt/wintun/bin/arm64/wintun.dll RahVPN-0.10.6/engines/wintun.dll -Force
+          Get-ChildItem -Recurse RahVPN-0.10.6 | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object arm64-files.log
+          "arch: $env:PROCESSOR_ARCHITECTURE" | Tee-Object -Append arm64-files.log
+      - name: sing-box arm64 check (app-generated configs)
+        shell: pwsh
+        run: |
+          & RahVPN-0.10.6/engines/sing-box.exe version 2>&1 | Tee-Object arm64-singbox.log
+          foreach ($c in Get-ChildItem cfg/*.json) { & RahVPN-0.10.6/engines/sing-box.exe check -c $c.FullName 2>&1 | Tee-Object -Append arm64-singbox.log; if ($LASTEXITCODE -ne 0) { exit 1 }; "OK $($c.Name)" | Tee-Object -Append arm64-singbox.log }
+          & RahVPN-0.10.6/engines/aether.exe --version 2>&1 | Tee-Object -Append arm64-singbox.log
+      - name: App launch smoke test (x64 emulation, stays alive 30s)
+        shell: pwsh
+        working-directory: RahVPN-0.10.6
+        run: |
+          $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru
+          Start-Sleep 30
+          $p.Refresh()
+          if ($p.HasExited) { "APP EXITED code=$($p.ExitCode)" | Tee-Object ../arm64-smoke.log; exit 1 }
+          "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object ../arm64-smoke.log
+          Stop-Process -Id $p.Id -Force
+      - name: GUI connect test on ARM (real app, TUN via arm64 sing-box/wintun)
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 10
+        working-directory: RahVPN-0.10.6
+        run: |
+          Copy-Item -Recurse . ../guirun -Force
+          Set-Location ../guirun
+          & "$env:GITHUB_WORKSPACE/tools/guitest.ps1"
+      - name: Package zip
+        shell: pwsh
+        run: Compress-Archive -Path RahVPN-0.10.6 -DestinationPath RahVPN-0.10.6-Windows-arm64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with: { name: RahVPN-0.10.6-Windows-arm64, path: RahVPN-0.10.6-Windows-arm64.zip }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm64-logs
+          path: |
+            *.log
+            guirun/*.log
+            guirun/shots
+
+  linux-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64,   runner: ubuntu-latest,    aether: linux-x86_64-musl,  asha: 44763e765050806b91d10ee2e1a662eac61fd8251f133c3ac241ca3bd80fac4d, sb: linux-amd64, ssha: f75e976ec0159c7d4734708d66247303a3f5c923614aa37c5764bfd82e57b97a, qemu: false }
+          - { arch: arm64, runner: ubuntu-24.04-arm, aether: linux-aarch64-musl, asha: 728d1433f08fb3155ebc042299a17fc0ee1afb8ec59f87616991da0f5a24afac, sb: linux-arm64, ssha: 281d1ac13395622b14c79db146403fdae6d16b1eb7ac421dfbc29e55a6e0d54a, qemu: false }
+          - { arch: armv7, runner: ubuntu-latest,    aether: linux-armv7-musl,   asha: a89bfaf5a25b6705243460c0b491ecdf216bf6f024a2ec39f9189cd4ee5eaf5b, sb: linux-armv7, ssha: 3695bf5b0aad5479743337f300fe561c4334ea185ba83d4ac7579422386143d6, qemu: true }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: qemu-user (armv7 binaries on x64 runner)
+        if: matrix.qemu
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-binfmt || sudo apt-get install -y -qq qemu-user qemu-user-binfmt || sudo apt-get install -y -qq qemu-user
+          ls /proc/sys/fs/binfmt_misc/ | grep -i arm || true
+      - name: Fetch engines (sha256 pinned from the release .sha256 files)
+        run: |
+          mkdir -p linux/engines && cd linux/engines
+          curl -sfL -o a.tgz https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-${{ matrix.aether }}.tar.gz
+          echo "${{ matrix.asha }}  a.tgz" | sha256sum -c
+          curl -sfL https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-${{ matrix.aether }}.tar.gz.sha256 | grep -q "${{ matrix.asha }}"
+          tar -xzf a.tgz aether LICENSES && rm a.tgz
+          curl -sfL -o s.tgz https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-${{ matrix.sb }}.tar.gz
+          echo "${{ matrix.ssha }}  s.tgz" | sha256sum -c
+          tar -xzf s.tgz --strip-components=1 && rm s.tgz && mv LICENSE LICENSES/sing-box-LICENSE.txt
+          chmod +x aether sing-box ../rahvpn
+          ls -la . LICENSES; file aether sing-box || true
+      - name: CLI tests (SOCKS)
+        continue-on-error: true
+        run: |
+          cd linux
+          uname -m | tee linux-test.log
+          ./rahvpn version | tee -a linux-test.log
+          if [ "${{ matrix.qemu }}" = true ]; then modes="auto masque"; else modes="auto mim gool-classic masque wg"; fi
+          for m in $modes; do
+            echo "===== connect --mode $m =====" | tee -a linux-test.log
+            ./rahvpn connect --mode $m 2>&1 | tee -a linux-test.log
+            ./rahvpn status 2>&1 | tee -a linux-test.log
+            ./rahvpn test 2>&1 | tee -a linux-test.log
+            ./rahvpn disconnect 2>&1 | tee -a linux-test.log
+          done
+          echo "===== connect (no args) =====" | tee -a linux-test.log
+          ./rahvpn connect 2>&1 | tee -a linux-test.log; ./rahvpn test 2>&1 | tee -a linux-test.log; ./rahvpn disconnect 2>&1 | tee -a linux-test.log
+      - name: TUN test (sudo, whole system)
+        if: ${{ !matrix.qemu }}
+        continue-on-error: true
+        run: |
+          cd linux
+          echo "===== sudo connect --tun =====" | tee -a linux-test.log
+          sudo -E ./rahvpn connect --tun 2>&1 | tee -a linux-test.log
+          echo "--- plain curl (no proxy) through TUN:" | tee -a linux-test.log
+          curl -s -m 15 https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(ip|loc|warp)=' | tee -a linux-test.log
+          sudo -E ./rahvpn status 2>&1 | tee -a linux-test.log
+          sudo -E ./rahvpn disconnect 2>&1 | tee -a linux-test.log
+          echo "--- after disconnect:" | tee -a linux-test.log
+          curl -s -m 15 https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(loc|warp)=' | tee -a linux-test.log
+      - name: Package
+        if: always()
+        run: |
+          mkdir -p pkg/RahVPN-0.10.5
+          cp linux/rahvpn pkg/RahVPN-0.10.5/ && cp -r linux/engines pkg/RahVPN-0.10.5/
+          tar -C pkg -czf RahVPN-0.10.5-Linux-${{ matrix.arch }}.tar.gz RahVPN-0.10.5
+          tar -tzvf RahVPN-0.10.5-Linux-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RahVPN-0.10.5-Linux-${{ matrix.arch }}
+          path: RahVPN-0.10.5-Linux-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-test-${{ matrix.arch }}
+          path: linux/linux-test.log
+
+  macos-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-latest,     aether: macos-arm64,  asha: 27e30c492d98a94a1c556dcd673412d0bc8fbbb7ae2b93d209ab8d8c8ba33ef6, sb: darwin-arm64, ssha: 51856cf9ee9fcf7878bb0aadf6ac8579474a0bbf22621aa6ad5214012ddd436b }
+          - { arch: x64,   runner: macos-15-intel,   aether: macos-x86_64, asha: a865832ed4d6a50e3e53f6157dd6219e33ac3e34e747a90a14f11f81be9a9da2, sb: darwin-amd64, ssha: f43d03b64526300b6fd2137f9981302b82d62cc2b37a60ff242c458249e833d9 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch engines (sha256 pinned)
+        run: |
+          mkdir -p linux/engines && cd linux/engines
+          curl -sfL -o a.tgz https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-${{ matrix.aether }}.tar.gz
+          echo "${{ matrix.asha }}  a.tgz" | shasum -a 256 -c
+          curl -sfL https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-${{ matrix.aether }}.tar.gz.sha256 | grep -q "${{ matrix.asha }}"
+          tar -xzf a.tgz aether LICENSES && rm a.tgz
+          curl -sfL -o s.tgz https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-${{ matrix.sb }}.tar.gz
+          echo "${{ matrix.ssha }}  s.tgz" | shasum -a 256 -c
+          tar -xzf s.tgz --strip-components=1 && rm s.tgz && mv LICENSE LICENSES/sing-box-LICENSE.txt
+          chmod +x aether sing-box ../rahvpn
+          ls -la; file aether sing-box; sw_vers; uname -m; bash --version | head -1
+      - name: CLI tests (SOCKS, /bin/bash 3.2)
+        continue-on-error: true
+        run: |
+          cd linux
+          ./rahvpn version | tee mac-test.log
+          for m in auto masque wg; do
+            echo "===== connect --mode $m =====" | tee -a mac-test.log
+            ./rahvpn connect --mode $m 2>&1 | tee -a mac-test.log
+            ./rahvpn status 2>&1 | tee -a mac-test.log
+            ./rahvpn test 2>&1 | tee -a mac-test.log
+            ./rahvpn disconnect 2>&1 | tee -a mac-test.log
+          done
+          echo "===== connect (no args) =====" | tee -a mac-test.log
+          ./rahvpn connect 2>&1 | tee -a mac-test.log; ./rahvpn status 2>&1 | tee -a mac-test.log; ./rahvpn test 2>&1 | tee -a mac-test.log; ./rahvpn disconnect 2>&1 | tee -a mac-test.log
+      - name: TUN test (sudo, sing-box utun auto_route)
+        continue-on-error: true
+        run: |
+          cd linux
+          echo "===== sudo connect --tun =====" | tee -a mac-test.log
+          sudo -E ./rahvpn connect --tun 2>&1 | tee -a mac-test.log
+          route -n get 1.1.1.1 2>&1 | tee -a mac-test.log
+          echo "--- plain curl (no proxy) through TUN:" | tee -a mac-test.log
+          curl -s -m 15 https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(ip|loc|warp)=' | tee -a mac-test.log
+          sudo -E ./rahvpn status 2>&1 | tee -a mac-test.log
+          sudo -E ./rahvpn disconnect 2>&1 | tee -a mac-test.log
+          echo "--- after disconnect:" | tee -a mac-test.log
+          curl -s -m 15 https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(loc|warp)=' | tee -a mac-test.log
+          ls ~/.local/state/rahvpn/logs/ | tail -3; tail -n 20 $(ls -t ~/.local/state/rahvpn/logs/sing-box-* 2>/dev/null | head -1) 2>/dev/null | tee -a mac-test.log
+      - name: Package
+        if: always()
+        run: |
+          mkdir -p pkg/RahVPN-0.10.5
+          cp linux/rahvpn pkg/RahVPN-0.10.5/ && cp -R linux/engines pkg/RahVPN-0.10.5/
+          COPYFILE_DISABLE=1 tar -C pkg -czf RahVPN-0.10.5-macOS-${{ matrix.arch }}.tar.gz RahVPN-0.10.5
+          tar -tzvf RahVPN-0.10.5-macOS-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RahVPN-0.10.5-macOS-${{ matrix.arch }}
+          path: RahVPN-0.10.5-macOS-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-test-${{ matrix.arch }}
+          path: linux/mac-test.log
+
