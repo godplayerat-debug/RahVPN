@@ -93,7 +93,7 @@ internal static class Theme
 
 internal sealed class MainForm : Form
 {
-	internal const string Version = "0.10.7";
+	internal const string Version = "0.10.6";
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon" };
 
@@ -123,7 +123,7 @@ internal sealed class MainForm : Form
 		("LT", "لیتوانی"), ("JP", "ژاپن"), ("SG", "سنگاپور"), ("IN", "هند"), ("ID", "اندونزی"), ("AU", "استرالیا") };
 
 	Tunnel tunnel; bool busy, stopping, waitingNet;
-	// v0.10.7: فقط یک جریان اتصال/مسابقه/ترمیم در هر لحظه (ماشین حالت سریالی). درخواست تازه جریان قبلی را لغو می‌کند
+	// v0.10.6: فقط یک جریان اتصال/مسابقه/ترمیم در هر لحظه (ماشین حالت سریالی). درخواست تازه جریان قبلی را لغو می‌کند
 	// و تا پاک‌سازی کامل آن (موتورها، پورت‌ها، sing-box) صبر می‌کند؛ بعد شروع می‌شود.
 	readonly SemaphoreSlim flowGate = new(1, 1);
 	CancellationTokenSource flowCts; int flowGen, connGen; string connUplink;
@@ -183,7 +183,7 @@ internal sealed class MainForm : Form
 			if (busy) return;
 			wantConnected = false;
 			fix.Enabled = false;
-			// v0.10.7: ترمیم هم داخل همان جریان تکی اجرا می‌شود (هم‌زمان با مسابقه یا اتصال دوباره اجرا نمی‌شود)
+			// v0.10.6: ترمیم هم داخل همان جریان تکی اجرا می‌شود (هم‌زمان با مسابقه یا اتصال دوباره اجرا نمی‌شود)
 			await Exclusive(async ct =>
 			{
 				await TeardownAsync(quiet: tunnel == null);
@@ -388,7 +388,7 @@ internal sealed class MainForm : Form
 
 	/// <summary>
 	/// هر ثانیه: مدت اتصال و سرعت لحظه‌ای.
-	/// v0.10.7: سرعت از اختلاف واقعی بایت‌ها حساب می‌شود و حداکثر برابر با چیزی است که از کارت فیزیکی هم رد شده
+	/// v0.10.6: سرعت از اختلاف واقعی بایت‌ها حساب می‌شود و حداکثر برابر با چیزی است که از کارت فیزیکی هم رد شده
 	/// (قبلاً با Wi-Fi خاموش، بسته‌هایی که فقط به کارت TUN می‌رسیدند «ترافیک» نشان داده می‌شدند). بدون حرکت = 0.
 	/// </summary>
 	void Tick()
@@ -560,7 +560,7 @@ internal sealed class MainForm : Form
 		info.Visible = !errLine.Visible;
 	}
 
-	// ─────────────── جریان تکی اتصال (v0.10.7) ───────────────
+	// ─────────────── جریان تکی اتصال (v0.10.6) ───────────────
 	// باگ 0.10.6: نگهبان (AutoReconnect)، تلاش دوبارهٔ زمان‌دار (ScheduleRetry، async void)، ترمیم، تغییر تنظیمات و دستور سرور
 	// هر کدام مستقل Connect را صدا می‌زدند و فیلدهای مشترک cts/tunnel/busy را بازنویسی می‌کردند؛ دو مسابقه هم‌زمان روی همان پورت‌ها
 	// اجرا می‌شد، KillStrays یکی موتورهای دیگری را می‌کشت، و لغو/سقف ۴ دقیقهٔ یک جریان، مسابقهٔ جریان دیگر را با E102 کاذب تمام می‌کرد.
@@ -739,7 +739,7 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>
-	/// نگهبان (هر ۵ ثانیه): ۱) شبکهٔ فیزیکی هست؟ ۲) پردازش‌ها زنده‌اند؟ ۳) درخواست واقعی از تونل (v0.10.7: هر ۵ ثانیه با مهلت ۴ ثانیه).
+	/// نگهبان (هر ۵ ثانیه): ۱) شبکهٔ فیزیکی هست؟ ۲) پردازش‌ها زنده‌اند؟ ۳) درخواست واقعی از تونل (v0.10.6: هر ۵ ثانیه با مهلت ۴ ثانیه).
 	/// سه پاسخ ناموفق پشت سر هم (حدود ۱۵ ثانیه) = تونل داده رد نمی‌کند → قطع تمیز و مسابقه از اول.
 	/// </summary>
 	async Task Watchdog()
@@ -776,7 +776,7 @@ internal sealed class MainForm : Form
 		await Exclusive(async ct => { await TeardownAsync(quiet: true); await ConnectLoop(true, ct); });
 	}
 
-	// ─────────────── شبکهٔ فیزیکی (v0.10.7) ───────────────
+	// ─────────────── شبکهٔ فیزیکی (v0.10.6) ───────────────
 	void OnNetChanged(bool up, string id)
 	{
 		if (IsDisposed || !IsHandleCreated) return;
