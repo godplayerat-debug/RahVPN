@@ -10,15 +10,20 @@ android {
         applicationId = "com.rahvpn.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1005
-        versionName = "0.10.5"
+        versionCode = 1006
+        versionName = "0.10.6"
     }
     signingConfigs {
+        // Release key comes ONLY from CI secrets (decoded to a temp file by the workflow). No committed keystore, no fallback.
         create("rel") {
-            storeFile = file(System.getenv("RAH_KEYSTORE") ?: "../keystore/rahvpn-test.jks")
-            storePassword = "rahvpn-test"
-            keyAlias = "rahvpn"
-            keyPassword = "rahvpn-test"
+            val ks = System.getenv("RAH_KEYSTORE")
+            if (!ks.isNullOrBlank()) {
+                storeFile = file(ks)
+                storeType = "pkcs12"
+                storePassword = System.getenv("RAH_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RAH_KEY_ALIAS")
+                keyPassword = System.getenv("RAH_KEY_PASSWORD")
+            }
         }
     }
     buildTypes {
