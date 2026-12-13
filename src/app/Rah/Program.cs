@@ -6,7 +6,6 @@ namespace Rah;
 
 internal static class Program
 {
-	[STAThread]
 	[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
 
 	[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
@@ -38,18 +37,22 @@ internal static class Program
 		return null;
 	}
 
-	static void Main(string[] args)
+	[STAThread]
+	static int Main(string[] args)
 	{
+		// v0.10.6 fix2: نمونهٔ کمکی کوتاه‌عمر برای فرستادن Ctrl+C به sing-box (بدون دست زدن به کنسول/هندل‌های برنامهٔ اصلی)
+		if (args.Length == 2 && args[0] == "--ctrlc") return int.TryParse(args[1], out int pid) ? Proc.SendCtrlC(pid) : 3;
 		using var m = new Mutex(true, "Global\\RahVpn.Single", out bool first);
-		if (!first) { MessageBox.Show("راه از قبل باز است.", "راه"); return; }
+		if (!first) { MessageBox.Show("راه از قبل باز است.", "راه"); return 0; }
 		// پنجرهٔ خطای ویندوز (مثل «Machine Type Mismatch») برای پردازش‌های فرزند نشان داده نشود؛ خودمان پیام می‌دهیم
 		try { SetErrorMode(0x0001 | 0x0002 | 0x8000); } catch { }
 		Application.EnableVisualStyles();
 		Application.SetCompatibleTextRenderingDefault(false);
 		Application.ThreadException += (s, e) => MessageBox.Show(e.Exception.Message, "راه");
-		if (Array.IndexOf(args, "--split-ui") >= 0) { Split.Load(); Application.Run(new SplitForm()); return; } // برای تست/اسکرین‌شات
+		if (Array.IndexOf(args, "--split-ui") >= 0) { Split.Load(); Application.Run(new SplitForm()); return 0; } // برای تست/اسکرین‌شات
 		var arch = ArchProblem();
-		if (arch != null) { MessageBox.Show(arch, "راه — نسخهٔ اشتباه", MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading); return; }
+		if (arch != null) { MessageBox.Show(arch, "راه — نسخهٔ اشتباه", MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading); return 0; }
 		Application.Run(new MainForm());
+		return 0;
 	}
 }

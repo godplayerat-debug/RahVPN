@@ -598,7 +598,7 @@ internal sealed class MainForm : Form
 	async Task Toggle()
 	{
 		if (stopping) return;                                                        // در حال قطع
-		if (flowCts != null) { wantConnected = false; flowCts.Cancel(); return; }   // لغو اتصال / تلاش بعدی / انتظار شبکه
+		if (flowCts != null) { wantConnected = false; Log(Err.Note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); flowCts.Cancel(); return; }   // لغو اتصال / تلاش بعدی / انتظار شبکه
 		if (tunnel != null) { wantConnected = false; await DisconnectAsync(); return; }
 		wantConnected = true; retries = 0;
 		await Exclusive(ct => ConnectLoop(false, ct));
@@ -618,10 +618,18 @@ internal sealed class MainForm : Form
 		try
 		{
 			if (tunnel != null) await TeardownAsync(quiet: true);
+			int modeFails = 0; Mode? over = null;
 			while (true)
 			{
 				await WaitForNetworkAsync(ct, force: false);
-				if (await ConnectOnce(auto, ct)) return;
+				if (await ConnectOnce(auto, ct, over)) return;
+				// v0.10.6 fix2: حالت تک‌روشی (فقط wg یا فقط masque) در اتصال دوبارهٔ خودکار دو بار پشت‌سرهم وصل نشد → یک مسابقهٔ کامل
+				var sel = (Mode)Math.Max(0, mode.SelectedIndex);
+				if (auto && over == null && (sel == Mode.WireGuard || sel == Mode.Masque) && ++modeFails >= 2)
+				{
+					over = Mode.Auto;
+					Log(Err.Note(Err.ModeFallback, $"حالت {sel} دو بار وصل نشد؛ تلاش بعدی با همهٔ روش‌ها"));
+				}
 				ct.ThrowIfCancellationRequested();
 				// اتصال دوبارهٔ خودکار: فقط وقتی کاربر هنوز وصل بودن را می‌خواهد و قبلاً وصل بوده (نه اولین تلاش دستی)
 				if (!auto || !wantConnected) { wantConnected = false; return; }
@@ -671,6 +679,7 @@ internal sealed class MainForm : Form
 				NetWatch.Evaluate();
 				if (!NetWatch.Down && await Task.Run(() => NetFix.Probe()))
 				{
+					if (shown) await WaitReadyAsync(ct);
 					if (shown) Log("شبکه برگشت ✓ — یک مسابقهٔ تازه");
 					return;
 				}
@@ -683,8 +692,29 @@ internal sealed class MainForm : Form
 		finally { waitingNet = false; }
 	}
 
+	/// <summary>
+	/// v0.10.6 fix2: بعد از برگشت Wi-Fi، مسابقه فقط وقتی شروع می‌شود که اینترنت واقعاً آماده باشد (DNS سیستم + یک مقصد خارجی،
+	/// دو بار پشت‌سرهم) — قبلاً مسابقه ۲ ثانیه بعد از وصل شدن کارت شروع می‌شد. حداکثر ۳۰ ثانیه صبر، بعد به هر حال مسابقه.
+	/// </summary>
+	async Task WaitReadyAsync(CancellationToken ct)
+	{
+		var sw = System.Diagnostics.Stopwatch.StartNew(); int ok = 0; bool noted = false;
+		while (sw.Elapsed.TotalSeconds < 30)
+		{
+			ct.ThrowIfCancellationRequested();
+			if (await Task.Run(() => NetFix.Ready())) { if (++ok >= 2) return; }
+			else
+			{
+				ok = 0;
+				if (!noted) { noted = true; Log(Err.Note(Err.NetNotReady, "صبر برای DHCP/DNS قبل از مسابقه")); }
+			}
+			await Task.Delay(1500, ct);
+		}
+		Log("⚠ اینترنت پس از ۳۰ ثانیه هم کامل آماده نشد؛ مسابقه به هر حال شروع می‌شود");
+	}
+
 	/// <summary>یک تلاش کامل (یک مسابقه + تونل). true یعنی متصل شد. در صورت شکست، همه‌چیز تا آخر پاک می‌شود.</summary>
-	async Task<bool> ConnectOnce(bool auto, CancellationToken ct)
+	async Task<bool> ConnectOnce(bool auto, CancellationToken ct, Mode? over = null)
 	{
 		busy = true; mode.Enabled = region.Enabled = false; ShowError(null);
 		SetState(auto ? State.Reconnecting : State.Connecting, "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…");
@@ -694,7 +724,8 @@ internal sealed class MainForm : Form
 		cap.CancelAfter(TimeSpan.FromMinutes(4));
 		var t0 = new Tunnel(); tunnel = t0;
 		// مقادیر رابط روی همین thread خوانده می‌شوند (نه داخل Task.Run)
-		int mi = Math.Max(0, mode.SelectedIndex); bool ir = irDirect; var token = cap.Token;
+		int mi = over.HasValue ? (int)over.Value : Math.Max(0, mode.SelectedIndex); bool ir = irDirect; var token = cap.Token;
+		var started = System.Diagnostics.Stopwatch.StartNew();
 		var progress = new Progress<string>(Log);
 		try
 		{
@@ -704,7 +735,7 @@ internal sealed class MainForm : Form
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
-			connectedAt = DateTime.Now; deadProbes = 0; retries = 0; probing = false; connGen++;
+			connectedAt = DateTime.Now; deadProbes = 0; retries = 0; probing = false; connGen++; Candidate.FreshScan = false;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; rateSw.Restart();
 			busy = false;
 			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
@@ -724,9 +755,12 @@ internal sealed class MainForm : Form
 			await Task.Run(() => t0.Teardown(progress, repair: online));
 			bool cancelled = ex is OperationCanceledException;
 			string code = ex is RahException re ? re.Code : cancelled ? (ct.IsCancellationRequested ? Err.Cancelled : Err.Timeout) : Err.Unexpected;
+			// v0.10.6 fix2: مسابقه‌ای که شکست خورد، دفعهٔ بعد پایهٔ ذخیره‌شدهٔ aether را کنار می‌گذارد (اسکن تازه)
+			if (code == Err.RaceFailed || code == Err.Timeout || code == Err.NoSystemTraffic) Candidate.FreshScan = true;
 			if (ct.IsCancellationRequested)
 			{
-				// لغو کاربر، یا جریان تازه‌تر (مثلاً قطع شبکه) جای این را گرفته
+				// لغو کاربر، یا جریان تازه‌تر (مثلاً قطع شبکه) جای این را گرفته — دیگر بی‌صدا تمام نمی‌شود
+				Log($"[{Err.Cancelled}] مسابقه بعد از {started.Elapsed.TotalSeconds:0} ثانیه متوقف شد — " + (!wantConnected ? "لغو توسط کاربر" : "جریان تازه‌تر (قطع/تغییر شبکه یا اتصال دوباره) جای آن را گرفت") + "؛ پاک‌سازی کامل انجام شد");
 				if (!wantConnected) SetState(State.Off, "لغو شد");
 				return false;
 			}

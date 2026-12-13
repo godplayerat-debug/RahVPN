@@ -20,6 +20,7 @@ internal static class Err
 		PsiphonMissing = "E106", // فایل psiphon-tunnel-core.exe پیدا نشد
 		EngineMissing  = "E107", // aether.exe یا sing-box.exe پیدا نشد (آنتی‌ویروس؟)
 		PortsBusy      = "E108", // v0.10.6: پورت‌های روش‌ها هنوز دست پردازش قبلی است (بعد از ۵ ثانیه صبر)
+		ModeFallback   = "E109", // v0.10.6 fix2: اتصال دوبارهٔ خودکار در حالت تک‌روشی (WireGuard/MASQUE) دو بار شکست خورد → یک مسابقهٔ کامل (خودکار)
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -32,10 +33,12 @@ internal static class Err
 		NetLost        = "E305", // v0.10.6: کارت شبکهٔ فیزیکی (Wi-Fi/کابل) قطع شد → قطع فوری و تمیز، انتظار برای شبکه
 		NetChanged     = "E306", // v0.10.6: شبکهٔ فیزیکی عوض شد (Wi-Fi دیگر/کابل) → یک مسابقهٔ تازه
 		OfflineWait    = "E307", // v0.10.6: تلاش ناموفق و اینترنت مستقیم هم نیست → به‌جای مسابقهٔ پشت‌سرهم، انتظار برای شبکه
+		NetNotReady    = "E308", // v0.10.6 fix2: کارت شبکه برگشت ولی اینترنت (DNS + مقصد خارجی) هنوز آماده نیست → صبر قبل از مسابقه
 		AdapterLeft    = "E401", // بعد از قطع، کارت RahVPN جا مانده بود و حذف شد
 		NetNotRestored = "E402", // بعد از پاک‌سازی، اینترنت مستقیم برنگشت → راه‌اندازی دوبارهٔ کارت شبکه
 		NetRestartFail = "E403", // راه‌اندازی دوبارهٔ کارت شبکهٔ فیزیکی هم اینترنت را برنگرداند
 		StraysKilled   = "E404", // موتورهای جامانده از اجرای قبلی بسته شدند
+		TeardownIncomplete = "E405", // v0.10.6 fix2: بعد از قطع، هنوز کارت/مسیر RahVPN یا موتور جامانده بود → پاک‌سازی دوباره قبل از مسابقهٔ بعد
 		Cancelled      = "E501", // لغو توسط کاربر
 		Timeout        = "E502", // سقف ۴ دقیقه برای اتصال تمام شد
 		Unexpected     = "E901"; // خطای پیش‌بینی‌نشده
@@ -50,6 +53,7 @@ internal static class Err
 		[PsiphonMissing] = "فایل Psiphon پیدا نشد",
 		[EngineMissing] = "فایل موتور پیدا نشد (آنتی‌ویروس را بررسی کنید)",
 		[PortsBusy] = "پورت روش‌ها هنوز آزاد نشده",
+		[ModeFallback] = "حالت انتخابی وصل نشد؛ مسابقهٔ کامل",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",
@@ -62,10 +66,12 @@ internal static class Err
 		[NetLost] = "اتصال شبکه (Wi-Fi/کابل) قطع شد",
 		[NetChanged] = "شبکه عوض شد",
 		[OfflineWait] = "اینترنت در دسترس نیست؛ منتظر شبکه",
+		[NetNotReady] = "شبکه وصل شد ولی اینترنت هنوز آماده نیست",
 		[AdapterLeft] = "کارت شبکهٔ جامانده حذف شد",
 		[NetNotRestored] = "اینترنت بعد از قطع برنگشت",
 		[NetRestartFail] = "اینترنت با راه‌اندازی دوبارهٔ کارت شبکه هم برنگشت",
 		[StraysKilled] = "موتورهای جامانده بسته شدند",
+		[TeardownIncomplete] = "پاک‌سازی قطع قبلی کامل نبود",
 		[Cancelled] = "لغو شد",
 		[Timeout] = "زمان اتصال تمام شد",
 		[Unexpected] = "خطای پیش‌بینی‌نشده",
