@@ -9,6 +9,18 @@ internal static class Program
 	[STAThread]
 	[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
 
+	[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)] static extern bool IsWow64Process2(IntPtr process, out ushort processMachine, out ushort nativeMachine);
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+	/// <summary>
+	/// معماری واقعی ویندوز. برنامه x64 است و روی ویندوز ARM شبیه‌سازی می‌شود؛ آنجا RuntimeInformation.OSArchitecture «X64» می‌گوید
+	/// و بستهٔ ARM64 به‌اشتباه «نسخهٔ اشتباه» نشان می‌داد. IsWow64Process2 (ویندوز ۱۰ ۱۷۰۹+) معماری بومی را می‌دهد.
+	/// </summary>
+	static bool OsIsArm64()
+	{
+		try { if (IsWow64Process2(GetCurrentProcess(), out _, out ushort native)) return native == 0xAA64; } catch { }
+		return System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
+	}
+
 	/// <summary>اگر موتورهای بسته برای معماری دیگری باشند (مثلاً نسخهٔ ARM روی ویندوز معمولی)، پیام روشن بده.</summary>
 	internal static string ArchProblem()
 	{
@@ -18,9 +30,8 @@ internal static class Program
 			if (!System.IO.File.Exists(exe)) return null;
 			using var f = System.IO.File.OpenRead(exe); var b = new byte[4096]; f.Read(b, 0, b.Length);
 			int o = BitConverter.ToInt32(b, 0x3c); ushort machine = BitConverter.ToUInt16(b, o + 4);
-			var os = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture;
 			bool armPkg = machine == 0xAA64;
-			if (armPkg && os != System.Runtime.InteropServices.Architecture.Arm64)
+			if (armPkg && !OsIsArm64())
 				return "این بستهٔ «ARM64» است ولی ویندوز شما معمولی (x64) است.\nلطفاً فایل RahVPN-…-Windows-x64.zip را دانلود و اجرا کنید.";
 		}
 		catch { }
