@@ -106,6 +106,8 @@ internal sealed class MainForm : Form
 	readonly ComboBox optBranch, optStrat, optDns;
 	readonly TextBox optSs;
 	bool optLoading;
+	// v0.11.0: Visible پیش از نمایش فرم همیشه false برمی‌گرداند؛ چیدمان از این پرچم‌ها می‌خواند (نه از Visible)
+	bool optShown, optOutline, noteShown;
 	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
 	readonly System.Windows.Forms.Timer remoteTimer = new() { Interval = 3600_000 }, beatTimer = new() { Interval = 600_000 };
@@ -286,14 +288,14 @@ internal sealed class MainForm : Form
 		region.SelectedIndexChanged += (s, e) => SaveSettings();
 		Controls.Add(region);
 		// v0.11.0: توضیح Outline (با IPv6 آی‌پی با دروازهٔ NAT64 عوض می‌شود؛ بدون IPv6 فقط عبور از فیلتر DNS/SNI)
-		outlineNote = Lbl("", Theme.F(8.5f), Theme.Amber, 18, 676, W - 36, 36); outlineNote.Visible = false;
+		outlineNote = Lbl("", Theme.F(8.5f), Theme.Amber, 18, 676, W - 36, 34); outlineNote.Visible = false;
 		outlineNote.RightToLeft = RightToLeft.Yes; outlineNote.TextAlign = ContentAlignment.MiddleRight;
 		Controls.Add(outlineNote);
 		// v0.11.0: گزینه‌های Outline / اتصال مستقیم (برچسب سمت راست، کومبو، توضیح یک‌خطی گزینهٔ انتخاب‌شده زیر آن)
 		Methods.Load();
 		int lw = 92, cx = 18 + lw + 6, cw2 = W - 36 - lw - 6;
 		Label OL(string t) { var l = Lbl(t, Theme.F(9f, FontStyle.Bold), Theme.Dim, 18, 0, lw, 30); l.TextAlign = ContentAlignment.MiddleRight; l.Visible = false; Controls.Add(l); return l; }
-		Label OD() { var l = Lbl("", Theme.F(8f), Theme.Dim, cx, 0, cw2, 18); l.TextAlign = ContentAlignment.MiddleRight; l.AutoEllipsis = true; l.Visible = false; Controls.Add(l); return l; }
+		Label OD() { var l = Lbl("", Theme.F(8f), Theme.Dim, cx, 0, cw2, 16); l.TextAlign = ContentAlignment.MiddleRight; l.AutoEllipsis = true; l.Visible = false; Controls.Add(l); return l; }
 		optBranchLbl = OL("شاخه"); optStratLbl = OL("راهبرد"); optDnsLbl = OL("DNS"); optSsLbl = OL("Shadowsocks");
 		optBranch = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.Branches);
 		optStrat = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.DirectStrategies);
@@ -406,6 +408,8 @@ internal sealed class MainForm : Form
 		optStratDesc.Text = (optStrat.SelectedItem as Opt)?.Desc ?? "";
 		optDnsDesc.Text = (optDns.SelectedItem as Opt)?.Desc ?? "";
 		foreach (var l in new[] { optBranchDesc, optStratDesc, optDnsDesc }) optTip.SetToolTip(l, l.Text);
+		optTip.SetToolTip(optDns, optDnsDesc.Text); optTip.SetToolTip(optDnsLbl, optDnsDesc.Text);
+		optTip.SetToolTip(optSs, optSsDesc.Text); optTip.SetToolTip(optSsLbl, optSsDesc.Text);
 	}
 	void OptChanged()
 	{
@@ -550,16 +554,17 @@ internal sealed class MainForm : Form
 	/// <summary>چیدمان عمودی بخش پایین (بسته به Psiphon و جزئیات).</summary>
 	void Layout2()
 	{
-		bool ps = region.Visible;
+		bool ps = mode != null && (Mode)Math.Max(0, mode.SelectedIndex) == Mode.Psiphon; // Visible پیش از نمایش فرم false است
 		int y = chips[chips.Length - 1].Bottom + 10;
 		if (ps) { region.Top = y; y += region.Height + 10; }
-		if (optBranch != null && optBranch.Visible)
+		if (optBranch != null && optShown)
 		{
-			void Row(Label l, Control c, Label d) { if (!c.Visible) return; l.Top = y; c.Top = y; d.Top = y + c.Height + 1; y += c.Height + 1 + d.Height + 4; }
+			// ردیف: برچسب + کومبو + توضیح یک‌خطی گزینهٔ انتخاب‌شده (DNS و Shadowsocks: توضیح در فهرست باز و راهنمای موس، تا پنجره کوتاه بماند)
+			void Row(Label l, Control c, Label d) { l.Top = y; c.Top = y; y += c.Height + 1; if (d != null) { d.Top = y; y += d.Height; } y += 4; }
 			Row(optBranchLbl, optBranch, optBranchDesc); Row(optStratLbl, optStrat, optStratDesc);
-			Row(optDnsLbl, optDns, optDnsDesc); Row(optSsLbl, optSs, optSsDesc);
+			if (optOutline) { Row(optDnsLbl, optDns, null); Row(optSsLbl, optSs, null); }
 		}
-		if (outlineNote != null && outlineNote.Visible) { outlineNote.Top = y; y += outlineNote.Height + 6; }
+		if (outlineNote != null && noteShown) { outlineNote.Top = y; y += outlineNote.Height + 6; }
 		details.Top = y; var about = Controls["about"]; about.Top = y; y += 30;
 		int h = Math.Max(y + 6, HCompact);
 		try { h = Math.Min(h, Screen.FromControl(this).WorkingArea.Height - 16); } catch { }
@@ -959,8 +964,10 @@ internal sealed class MainForm : Form
 		{
 			bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 			if (ol && !optLoading) LoadOpts();
+			optShown = ol; optOutline = ol && !direct;
 			foreach (var c in new Control[] { optBranchLbl, optBranch, optBranchDesc, optStratLbl, optStrat, optStratDesc }) c.Visible = ol;
-			foreach (var c in new Control[] { optDnsLbl, optDns, optDnsDesc, optSsLbl, optSs, optSsDesc }) c.Visible = ol && !direct;
+			foreach (var c in new Control[] { optDnsLbl, optDns, optSsLbl, optSs }) c.Visible = ol && !direct;
+			optDnsDesc.Visible = optSsDesc.Visible = false;
 		}
 		if (ol)
 		{
@@ -970,7 +977,7 @@ internal sealed class MainForm : Form
 				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «فقط NAT64» اجرا نمی‌شود. «Psiphon» یا «هر دو» را انتخاب کنید."
 					: "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.");
 		}
-		if (outlineNote != null) outlineNote.Visible = ol;
+		if (outlineNote != null) { outlineNote.Visible = ol; noteShown = ol; }
 		Layout2();
 	}
 	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, optSs }) c.Enabled = on; }
