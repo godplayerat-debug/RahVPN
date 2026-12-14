@@ -8,8 +8,8 @@
 <p align="center">VPN برای ویندوز و اندروید</p>
 
 ## دانلود
-- [ویندوز 0.10.6](https://github.com/godplayerat-debug/RahVPN/releases/tag/v0.10.6) — Universal، x64 و ARM64
-- [اندروید 0.10.6](https://github.com/godplayerat-debug/RahVPN/releases/tag/v0.10.6) — arm64، armv7، x86_64، universal
+- [ویندوز 0.10.6](https://github.com/godplayerat-debug/RahVPN/releases/tag/windows-v0.10.6) — Universal، x64 و ARM64
+- [اندروید 0.10.6](https://github.com/godplayerat-debug/RahVPN/releases/tag/android-v0.10.6) — arm64، armv7، x86_64، universal
 - [همه نسخه‌ها](https://github.com/godplayerat-debug/RahVPN/releases)
 
 ## RahVPN 0.10.6 — اتصال پایدارتر
