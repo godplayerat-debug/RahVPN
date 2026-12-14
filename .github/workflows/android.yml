@@ -1,8 +1,8 @@
 name: RahVPN Android
 on:
   push:
-    branches: [dev, 'feature/**']
-    paths: ['android/**', 'src/outline/**', '.github/workflows/android.yml']
+    branches: [dev]
+    paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 jobs:
   build:
@@ -38,20 +38,6 @@ jobs:
           "$NDK/ndk-build" APP_ABI="arm64-v8a armeabi-v7a x86_64" APP_PLATFORM=android-24 -j"$(nproc)"
           for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libhev-socks5-tunnel.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$abi/"; done
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*
-      - uses: actions/setup-go@v5
-        with: { go-version: '1.26.12', cache-dependency-path: src/outline/go.sum }
-      - name: Build rah-outline (Outline SDK sdk v0.1.1 + x v0.4.0; static, reproducible) -> jniLibs/<abi>/librahoutline.so
-        run: |
-          set -e
-          cd src/outline
-          go mod verify
-          go vet ./... && go test ./...
-          b() { # $1=GOARCH $2=abi [$3=GOARM]
-            CGO_ENABLED=0 GOOS=linux GOARCH=$1 GOARM=$3 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.0" \
-              -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/librahoutline.so" .
-          }
-          b arm64 arm64-v8a; b arm armeabi-v7a 7; b amd64 x86_64
-          sha256sum "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
       - name: Release signing key (from Actions secrets; never printed, never uploaded)
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}

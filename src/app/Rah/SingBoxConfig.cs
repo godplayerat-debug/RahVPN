@@ -22,8 +22,8 @@ internal static class SingBoxConfig
 		if (hasSite) sets.Add($"{{ \"type\": \"local\", \"tag\": \"geosite-ir\", \"format\": \"binary\", \"path\": \"{Esc(geosite)}\" }}");
 		if (hasIp) sets.Add($"{{ \"type\": \"local\", \"tag\": \"geoip-ir\", \"format\": \"binary\", \"path\": \"{Esc(geoip)}\" }}");
 		string ruleSets = sets.Count > 0 ? ",\n    \"rule_set\": [" + string.Join(", ", sets) + "]" : "";
-		// v0.11.0: rah-outline.exe (موتور Outline) هم مستقیم می‌رود؛ وگرنه ترافیک خودش دوباره وارد تونل می‌شد (حلقه)
-		string procs = "[\"aether.exe\", \"sing-box.exe\", \"psiphon-tunnel-core.exe\", \"rah-outline.exe\"]";
+		// v0.11.0: rah-outline.exe (Outline / اتصال مستقیم) و ciadpi.exe (ByeDPI) هم مستقیم می‌روند؛ وگرنه ترافیک خودشان دوباره وارد تونل می‌شد (حلقه)
+		string procs = "[\"aether.exe\", \"sing-box.exe\", \"psiphon-tunnel-core.exe\", \"rah-outline.exe\", \"ciadpi.exe\"]";
 		string irDns = irDirect ? $"{{ \"domain_suffix\": {ir}, \"server\": \"dns-direct\" }}" + (hasSite ? ", { \"rule_set\": \"geosite-ir\", \"server\": \"dns-direct\" }" : "") : "";
 		string irRoute = irDirect ? $",\n      {{ \"domain_suffix\": {ir}, \"outbound\": \"direct\" }}"
 			+ (hasSite ? ",\n      { \"rule_set\": \"geosite-ir\", \"outbound\": \"direct\" }" : "")

@@ -95,11 +95,18 @@ internal sealed class MainForm : Form
 {
 	internal const string Version = "0.11.0";
 	const string Telegram = "https://t.me/rahvpnconnect";
-	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon", "Outline (عبور از فیلتر DNS/SNI)" };
+	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
+		"Outline (بدون سرور: NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI، بدون سرور)" };
 
 	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork }
 
 	readonly Label badge, method, info, uptime, errLine, outlineNote;
+	// v0.11.0: گزینه‌های Outline و اتصال مستقیم (شاخه، راهبرد، DNS، کلید Shadowsocks) — هر گزینه با توضیح یک‌خطی
+	readonly Label optBranchLbl, optStratLbl, optDnsLbl, optSsLbl, optBranchDesc, optStratDesc, optDnsDesc, optSsDesc;
+	readonly ComboBox optBranch, optStrat, optDns;
+	readonly TextBox optSs;
+	bool optLoading;
+	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
 	readonly System.Windows.Forms.Timer remoteTimer = new() { Interval = 3600_000 }, beatTimer = new() { Interval = 600_000 };
 	readonly System.Windows.Forms.Timer watch = new() { Interval = 5000 }, clock = new() { Interval = 1000 };
@@ -259,14 +266,14 @@ internal sealed class MainForm : Form
 		mode = Combo(new Rectangle(0, 0, 10, 10)); mode.Visible = false;
 		mode.Items.AddRange(ModeNames);
 		Controls.Add(mode);
-		// v0.11.0: تراشهٔ ششم Outline؛ دو ردیف سه‌تایی
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("خروجی غیرایرانی", 1) };
+		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ ردیف اول سه‌تایی، ردیف دوم چهارتایی
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("مستقیم", 6), ("خروجی غیرایرانی", 1) };
 		chips = new Chip[chipDefs.Length];
-		int c3 = (W - 36 - 16) / 3;
+		int c3 = (W - 36 - 16) / 3, c4 = (W - 36 - 24) / 4;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
-			var r = k < 3 ? new Rectangle(18 + k * (c3 + 8), 530, c3, 34) : new Rectangle(18 + (k - 3) * (c3 + 8), 570, c3, 34);
+			var r = k < 3 ? new Rectangle(18 + k * (c3 + 8), 530, c3, 34) : new Rectangle(18 + (k - 3) * (c4 + 8), 570, c4, 34);
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
@@ -282,6 +289,24 @@ internal sealed class MainForm : Form
 		outlineNote = Lbl("", Theme.F(8.5f), Theme.Amber, 18, 676, W - 36, 36); outlineNote.Visible = false;
 		outlineNote.RightToLeft = RightToLeft.Yes; outlineNote.TextAlign = ContentAlignment.MiddleRight;
 		Controls.Add(outlineNote);
+		// v0.11.0: گزینه‌های Outline / اتصال مستقیم (برچسب سمت راست، کومبو، توضیح یک‌خطی گزینهٔ انتخاب‌شده زیر آن)
+		Methods.Load();
+		int lw = 92, cx = 18 + lw + 6, cw2 = W - 36 - lw - 6;
+		Label OL(string t) { var l = Lbl(t, Theme.F(9f, FontStyle.Bold), Theme.Dim, 18, 0, lw, 30); l.TextAlign = ContentAlignment.MiddleRight; l.Visible = false; Controls.Add(l); return l; }
+		Label OD() { var l = Lbl("", Theme.F(8f), Theme.Dim, cx, 0, cw2, 18); l.TextAlign = ContentAlignment.MiddleRight; l.AutoEllipsis = true; l.Visible = false; Controls.Add(l); return l; }
+		optBranchLbl = OL("شاخه"); optStratLbl = OL("راهبرد"); optDnsLbl = OL("DNS"); optSsLbl = OL("Shadowsocks");
+		optBranch = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.Branches);
+		optStrat = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.DirectStrategies);
+		optDns = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.OutlineDns);
+		optBranchDesc = OD(); optStratDesc = OD(); optDnsDesc = OD(); optSsDesc = OD();
+		optSsDesc.Text = "اختیاری: کلید دسترسی Outline (ss://…)؛ ترافیک از همان سرور و از داخل راهبرد عبور می‌رود";
+		optSs = new TextBox { Bounds = new Rectangle(cx, 0, cw2, 28), Font = Theme.F(9f), BorderStyle = BorderStyle.FixedSingle, BackColor = Theme.Surface, ForeColor = Theme.Fg,
+			UseSystemPasswordChar = true, RightToLeft = RightToLeft.No, Visible = false, Text = Methods.SsKey };
+		Controls.Add(optSs);
+		optBranch.SelectedIndexChanged += (s, e) => OptChanged();
+		optStrat.SelectedIndexChanged += (s, e) => OptChanged();
+		optDns.SelectedIndexChanged += (s, e) => OptChanged();
+		optSs.TextChanged += (s, e) => OptChanged();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -331,6 +356,69 @@ internal sealed class MainForm : Form
 		return c;
 	}
 
+	/// <summary>v0.11.0: کومبوی گزینه با عنوان فارسی و توضیح یک‌خطی زیر هر گزینه در فهرست باز.</summary>
+	ComboBox OptCombo(Rectangle r, Opt[] items)
+	{
+		var c = new FlatCombo { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.Surface, ForeColor = Theme.Fg, Bounds = r,
+			Font = Theme.F(9.5f, FontStyle.Bold), DrawMode = DrawMode.OwnerDrawVariable, ItemHeight = 24, DropDownWidth = W - 36, MaxDropDownItems = 9, Visible = false };
+		c.Items.AddRange(items);
+		c.MeasureItem += (s, e) => e.ItemHeight = 44;
+		c.DrawItem += (s, e) =>
+		{
+			if (e.Index < 0) return;
+			var o = (Opt)c.Items[e.Index];
+			bool edit = (e.State & DrawItemState.ComboBoxEdit) != 0;
+			bool sel = (e.State & DrawItemState.Selected) != 0 && !edit;
+			using (var b = new SolidBrush(sel ? Theme.Surface2 : Theme.Surface)) e.Graphics.FillRectangle(b, e.Bounds);
+			if (sel) using (var a = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(a, e.Bounds.Right - 3, e.Bounds.Y + 4, 3, e.Bounds.Height - 8);
+			var f = TextFormatFlags.Right | TextFormatFlags.RightToLeft | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+			if (edit) { TextRenderer.DrawText(e.Graphics, o.Title, c.Font, e.Bounds, Theme.Fg, f | TextFormatFlags.VerticalCenter); return; }
+			var top = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 3, e.Bounds.Width - 12, 20);
+			var bot = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 23, e.Bounds.Width - 12, 18);
+			TextRenderer.DrawText(e.Graphics, o.Title, c.Font, top, Theme.Fg, f);
+			using var df = Theme.F(8f);
+			TextRenderer.DrawText(e.Graphics, o.Desc, df, bot, Theme.Dim, f);
+		};
+		Controls.Add(c);
+		return c;
+	}
+
+	/// <summary>v0.11.0: حالت Outline یا اتصال مستقیم انتخاب شده است؟</summary>
+	bool RahMode => (Mode)mode.SelectedIndex is Mode.Outline or Mode.Direct;
+
+	/// <summary>کومبوهای گزینه را با تنظیمات روش فعلی پر می‌کند (بدون ذخیره).</summary>
+	void LoadOpts()
+	{
+		if (optBranch == null) return;
+		optLoading = true;
+		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
+		void Sel(ComboBox c, Opt[] l, string id) { if (c.Items.Count != l.Length || c.Items[0] != l[0]) { c.Items.Clear(); c.Items.AddRange(l); } c.SelectedItem = Methods.Find(l, id); }
+		Sel(optBranch, Methods.Branches, direct ? Methods.DirectBranch : Methods.OutlineBranch);
+		Sel(optStrat, direct ? Methods.DirectStrategies : Methods.OutlineTls, direct ? Methods.DirectStrategy : Methods.OutlineTlsId);
+		Sel(optDns, Methods.OutlineDns, Methods.OutlineDnsId);
+		optStratLbl.Text = direct ? "راهبرد ByeDPI" : "راهبرد TLS";
+		optLoading = false;
+		OptDescs();
+	}
+	void OptDescs()
+	{
+		optBranchDesc.Text = (optBranch.SelectedItem as Opt)?.Desc ?? "";
+		optStratDesc.Text = (optStrat.SelectedItem as Opt)?.Desc ?? "";
+		optDnsDesc.Text = (optDns.SelectedItem as Opt)?.Desc ?? "";
+		foreach (var l in new[] { optBranchDesc, optStratDesc, optDnsDesc }) optTip.SetToolTip(l, l.Text);
+	}
+	void OptChanged()
+	{
+		if (optLoading || loading) return;
+		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
+		string b = (optBranch.SelectedItem as Opt)?.Id ?? "race", st = (optStrat.SelectedItem as Opt)?.Id ?? "auto";
+		if (direct) { Methods.DirectBranch = b; Methods.DirectStrategy = st; }
+		else { Methods.OutlineBranch = b; Methods.OutlineTlsId = st; Methods.OutlineDnsId = (optDns.SelectedItem as Opt)?.Id ?? "auto"; Methods.SsKey = optSs.Text.Trim(); }
+		Methods.Save();
+		OptDescs();
+		UpdateRegion();
+	}
+
 	static readonly string ThemeFile = Path.Combine(Paths.Root, "theme.txt");
 	static string ReadThemePref()
 	{
@@ -354,7 +442,9 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region }) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		optSs.BackColor = Theme.Surface; optSs.ForeColor = Theme.Fg;
+		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optSsLbl, optBranchDesc, optStratDesc, optDnsDesc, optSsDesc }) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
 		about.LinkColor = Theme.Accent; about.ActiveLinkColor = Theme.Fg;
@@ -463,6 +553,12 @@ internal sealed class MainForm : Form
 		bool ps = region.Visible;
 		int y = chips[chips.Length - 1].Bottom + 10;
 		if (ps) { region.Top = y; y += region.Height + 10; }
+		if (optBranch != null && optBranch.Visible)
+		{
+			void Row(Label l, Control c, Label d) { if (!c.Visible) return; l.Top = y; c.Top = y; d.Top = y + c.Height + 1; y += c.Height + 1 + d.Height + 4; }
+			Row(optBranchLbl, optBranch, optBranchDesc); Row(optStratLbl, optStrat, optStratDesc);
+			Row(optDnsLbl, optDns, optDnsDesc); Row(optSsLbl, optSs, optSsDesc);
+		}
 		if (outlineNote != null && outlineNote.Visible) { outlineNote.Top = y; y += outlineNote.Height + 6; }
 		details.Top = y; var about = Controls["about"]; about.Top = y; y += 30;
 		int h = Math.Max(y + 6, HCompact);
@@ -724,7 +820,7 @@ internal sealed class MainForm : Form
 	/// <summary>یک تلاش کامل (یک مسابقه + تونل). true یعنی متصل شد. در صورت شکست، همه‌چیز تا آخر پاک می‌شود.</summary>
 	async Task<bool> ConnectOnce(bool auto, CancellationToken ct, Mode? over = null)
 	{
-		busy = true; mode.Enabled = region.Enabled = false; ShowError(null);
+		busy = true; mode.Enabled = region.Enabled = false; SetOptsEnabled(false); ShowError(null);
 		SetState(auto ? State.Reconnecting : State.Connecting, "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…");
 		method.Text = "";
 		// سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر
@@ -740,6 +836,10 @@ internal sealed class MainForm : Form
 			CurrentModeIndex = mi;
 			Candidate.PsiphonRegion = region.SelectedIndex > 0 ? Regions[region.SelectedIndex].Code : null;
 			if (Candidate.PsiphonRegion != null && (Mode)mi == Mode.Psiphon) Log($"کشور سایفون: {Regions[region.SelectedIndex].Name}");
+			if ((Mode)mi == Mode.Outline)
+				Log($"Outline: شاخه {Methods.Find(Methods.Branches, Methods.OutlineBranch).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}" + (Methods.LooksLikeSs(Methods.SsKey) ? " • با کلید Shadowsocks" : ""));
+			if ((Mode)mi == Mode.Direct)
+				Log($"اتصال مستقیم (ByeDPI): شاخه {Methods.Find(Methods.Branches, Methods.DirectBranch).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
@@ -777,7 +877,7 @@ internal sealed class MainForm : Form
 			Log("خطا: " + msg); ShowError(msg.Length > 70 ? msg.Substring(0, 70) + "…" : msg);
 			return false;
 		}
-		finally { busy = false; mode.Enabled = region.Enabled = true; }
+		finally { busy = false; mode.Enabled = region.Enabled = true; SetOptsEnabled(true); }
 	}
 
 	/// <summary>
@@ -854,13 +954,26 @@ internal sealed class MainForm : Form
 	void UpdateRegion()
 	{
 		region.Visible = (Mode)mode.SelectedIndex == Mode.Psiphon;
-		bool ol = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Outline;
-		if (ol) outlineNote.Text = Tunnel.HasIPv6()
-			? "IPv6 دارید: ترافیک از دروازهٔ NAT64 خارجی می‌رود و IP شما عوض می‌شود (به‌علاوهٔ عبور از فیلتر DNS/SNI)."
-			: "⚠ اینترنت شما IPv6 ندارد: Outline فقط فیلتر DNS/SNI را دور می‌زند و IP شما عوض نمی‌شود.";
+		bool ol = outlineNote != null && RahMode;
+		if (optBranch != null)
+		{
+			bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
+			if (ol && !optLoading) LoadOpts();
+			foreach (var c in new Control[] { optBranchLbl, optBranch, optBranchDesc, optStratLbl, optStrat, optStratDesc }) c.Visible = ol;
+			foreach (var c in new Control[] { optDnsLbl, optDns, optDnsDesc, optSsLbl, optSs, optSsDesc }) c.Visible = ol && !direct;
+		}
+		if (ol)
+		{
+			string br = (Mode)mode.SelectedIndex == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch;
+			outlineNote.Text = Tunnel.HasIPv6()
+				? (br == "psiphon" ? "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." : "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور) هم مسابقه می‌دهد.")
+				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «فقط NAT64» اجرا نمی‌شود. «Psiphon» یا «هر دو» را انتخاب کنید."
+					: "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.");
+		}
 		if (outlineNote != null) outlineNote.Visible = ol;
 		Layout2();
 	}
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, optSs }) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

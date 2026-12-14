@@ -1,0 +1,142 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Rah;
+
+/// <summary>یک گزینهٔ قابل انتخاب در رابط: شناسهٔ ثابت (برای موتور و تنظیمات)، عنوان فارسی و توضیح یک‌خطی.</summary>
+internal sealed class Opt
+{
+	internal readonly string Id, Title, Desc;
+	internal Opt(string id, string title, string desc) { Id = id; Title = title; Desc = desc; }
+	public override string ToString() => Title;
+}
+
+/// <summary>
+/// v0.11.0: تنظیمات دو روش بدون سرور «Outline» و «اتصال مستقیم» (ByeDPI) و فهرست گزینه‌های رابط.
+/// هر روش دو شاخه دارد که با هم مسابقه می‌دهند: Psiphon (اتصال خود Psiphon از راهبرد عبور، و با IPv6 از NAT64، رد می‌شود)
+/// و NAT64 (مقصد IP دروازهٔ عمومی NAT64 خارجی را می‌بیند؛ فقط وقتی اینترنت IPv6 دارد).
+/// </summary>
+internal static class Methods
+{
+	internal static readonly Opt[] Branches =
+	{
+		new("race", "هر دو هم‌زمان (مسابقه)", "شاخهٔ Psiphon و شاخهٔ NAT64 با هم شروع می‌شوند؛ اولی که واقعاً وصل شد می‌ماند"),
+		new("nat64", "فقط NAT64", "بدون سرور: با IPv6 از دروازهٔ عمومی NAT64 خارج می‌شوید (بدون IPv6 اجرا نمی‌شود)"),
+		new("psiphon", "فقط Psiphon", "Psiphon از داخل همین راهبرد عبور (و با IPv6 از NAT64) به سرورهایش وصل می‌شود"),
+	};
+
+	/// <summary>راهبردهای ByeDPI؛ شناسه‌ها همان مقدار -direct-strategy موتور rah-outline است (src/outline/direct.go).</summary>
+	internal static readonly Opt[] DirectStrategies =
+	{
+		new("auto", "خودکار (پیشنهادی)", "برای هر سایت ترکیب‌ها را یکی‌یکی امتحان می‌کند و راهِ جواب‌داده را به خاطر می‌سپارد"),
+		new("tlsrec", "دو رکورد TLS پیش از حرف آخر SNI", "ClientHello در دو رکورد TLS فرستاده می‌شود؛ برش درست قبل از آخرین حرف نام سایت"),
+		new("split1", "برش بعد از حرف اول SNI", "بستهٔ TCP درست بعد از اولین حرف نام سایت دو تکه می‌شود"),
+		new("splitrec", "برش بسته + رکورد TLS", "برش TCP بعد از حرف اول به‌علاوهٔ برش رکورد TLS داخل نام سایت"),
+		new("disorder", "جابه‌جایی ترتیب (disorder)", "تکهٔ اول با TTL کوتاه می‌رود و بعد از بقیه می‌رسد؛ فیلتر ترتیب را گم می‌کند"),
+		new("oob", "بایت خارج از باند (OOB)", "یک بایت اضافی با پرچم URG وسط نام سایت؛ سرور آن را دور می‌اندازد، فیلتر نه"),
+		new("snisplit", "برش بسته وسط SNI", "بستهٔ TCP درست وسط نام سایت دو تکه می‌شود"),
+		new("multisplit", "چندبرشی", "نام سایت در چند بستهٔ TCP کوچک پخش می‌شود"),
+		new("dns", "فقط DNS رمزشده (DoH)", "بدون دستکاری بسته؛ فقط DNS رمزشده تا جواب جعلی فیلتر دور زده شود"),
+	};
+
+	/// <summary>راهبرد TLS موتور Outline (مقدار -tls؛ قالب configurl در Outline SDK).</summary>
+	internal static readonly Opt[] OutlineTls =
+	{
+		new("auto", "جستجوی خودکار (پیشنهادی)", "همهٔ ترکیب‌های DNS رمزشده و تکه‌تکه کردن TLS را هم‌زمان امتحان و بهترین را انتخاب می‌کند"),
+		new("tlsfrag:1", "تکه‌تکه کردن رکورد TLS", "ClientHello بعد از بایت اول به دو رکورد TLS شکسته می‌شود"),
+		new("split:1", "برش بستهٔ TCP", "اولین بستهٔ TCP بعد از بایت اول دو تکه می‌شود"),
+		new("split:2,20*5", "چندبرشی TCP", "ClientHello در بیست تکهٔ پنج‌بایتی فرستاده می‌شود"),
+		new("disorder:0|split:1", "جابه‌جایی ترتیب (disorder)", "تکهٔ اول با TTL یک می‌رود و دوباره فرستاده می‌شود"),
+		new("tlsfrag:1|split:2", "رکورد TLS + برش TCP", "هر دو روش با هم"),
+		new("none", "بدون تکه‌تکه کردن", "فقط DNS رمزشده (و NAT64)؛ برای شبکه‌هایی که فقط DNS را فیلتر می‌کنند"),
+	};
+
+	/// <summary>DNS موتور Outline (مقدار -dns).</summary>
+	internal static readonly Opt[] OutlineDns =
+	{
+		new("auto", "جستجوی خودکار (پیشنهادی)", "چند DoH/DoT از اپراتورهای مختلف مسابقه می‌دهند؛ اولی که جواب درست داد انتخاب می‌شود"),
+		new("https:8.8.8.8", "DoH گوگل (8.8.8.8)", "DNS روی HTTPS به آدرس IP، بدون نام قابل فیلتر"),
+		new("https:9.9.9.9", "DoH Quad9 (9.9.9.9)", "DNS روی HTTPS؛ اپراتور غیر از کلادفلر"),
+		new("https:1.1.1.1", "DoH کلادفلر (1.1.1.1)", "DNS روی HTTPS؛ کلادفلر در ایران ممکن است کند شده باشد"),
+		new("https:dns.adguard-dns.com@94.140.14.14:443", "DoH AdGuard", "DNS روی HTTPS از اپراتوری دیگر"),
+		new("tls:8.8.8.8", "DoT گوگل (پورت 853)", "DNS روی TLS"),
+		new("tcp:8.8.8.8:53", "DNS روی TCP", "بدون رمز؛ فقط وقتی فیلتر فقط UDP را دستکاری می‌کند"),
+	};
+
+	/// <summary>
+	/// دفتر دروازه‌های عمومی NAT64 برای rah-outline (پیشوند /96؛ فهرست https://nat64.xyz/). اپراتورهای مختلف، چون در آذر ۱۴۰۵
+	/// برد Hetzner/OVH/کلادفلر در ایران کند شده است: موتور همه را می‌سنجد و سریع‌ترین جواب‌دهنده را اول می‌گذارد.
+	/// </summary>
+	internal static readonly (string Name, string Prefix)[] Nat64Book =
+	{
+		("level66-de", "2001:67c:2960:6464::"),      // level66.network، آلمان (anycast)
+		("trex-fi", "2001:67c:2b0:db32:0:1::"),      // Trex، فنلاند (تامپره)
+		("nat64net-uk", "2a00:1098:2b::"),           // nat64.net (Kasper Dupont)، لندن روی Mythic Beasts
+		("nat64net-uk2", "2a00:1098:2c:1::"),        // nat64.net، Mythic Beasts
+		("nat64net-de", "2a01:4f8:c2c:123f:64::"),   // nat64.net، Hetzner نورنبرگ
+		("nat64net-fi", "2a01:4f9:c010:3f02:64::"),  // nat64.net، Hetzner هلسینکی
+		("ztvi-us", "2602:fc59:b0:64::"),            // ZTVI، فرمونت آمریکا
+	};
+	internal static string Nat64Arg => string.Join(",", Nat64Book.Select(x => $"{x.Name}={x.Prefix}"));
+
+	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
+	/// <summary>کلید اختیاری Shadowsocks برای Outline (روی دیسک با DPAPI همین کاربر ویندوز رمز می‌شود).</summary>
+	internal static string SsKey = "";
+
+	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
+
+	internal static Opt Find(Opt[] l, string id) => l.FirstOrDefault(o => o.Id == id) ?? l[0];
+
+	internal static void Load()
+	{
+		try
+		{
+			if (!File.Exists(File_)) return;
+			foreach (var line in File.ReadAllLines(File_))
+			{
+				int k = line.IndexOf('='); if (k <= 0) continue;
+				string key = line.Substring(0, k), v = line.Substring(k + 1);
+				switch (key)
+				{
+					case "outline.branch": OutlineBranch = Find(Branches, v).Id; break;
+					case "direct.branch": DirectBranch = Find(Branches, v).Id; break;
+					case "outline.tls": OutlineTlsId = Find(OutlineTls, v).Id; break;
+					case "outline.dns": OutlineDnsId = Find(OutlineDns, v).Id; break;
+					case "direct.strategy": DirectStrategy = Find(DirectStrategies, v).Id; break;
+					case "outline.ss": SsKey = Unprotect(v); break;
+				}
+			}
+		}
+		catch { }
+	}
+
+	internal static void Save()
+	{
+		try
+		{
+			Directory.CreateDirectory(Paths.Root);
+			File.WriteAllLines(File_, new[] {
+				"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
+				"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "outline.ss=" + Protect(SsKey) });
+		}
+		catch { }
+	}
+
+	static string Protect(string s)
+	{
+		if (string.IsNullOrEmpty(s)) return "";
+		try { return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser)); } catch { return ""; }
+	}
+	static string Unprotect(string s)
+	{
+		if (string.IsNullOrEmpty(s)) return "";
+		try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, DataProtectionScope.CurrentUser)); } catch { return ""; }
+	}
+
+	/// <summary>کلید Shadowsocks معتبر به نظر می‌رسد؟ (ss://…@host:port)</summary>
+	internal static bool LooksLikeSs(string k) => !string.IsNullOrWhiteSpace(k) && k.Trim().StartsWith("ss://", StringComparison.OrdinalIgnoreCase) && k.Contains("@");
+}

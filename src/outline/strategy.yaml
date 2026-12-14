@@ -28,8 +28,9 @@ tls:
   - tlsfrag:1             # TLS record fragmentation right after the first byte
   - split:1               # TCP segment split at byte 1
   - split:2,20*5          # split at 2, then 20 small segments of 5 bytes (SNI spread across segments)
-  - split:200|disorder:1  # split at 200 and send the 2nd segment with TTL/hop-limit 1 first
-  - split:1|disorder:1    # split at 1, 2nd segment sent first with TTL/hop-limit 1
-  - split:3|disorder:1
+  # "A|B" = B wraps A: disorder must sit directly on TCP (left), split on top of it (Outline SDK configurl docs).
+  - disorder:0|split:1    # split at 1, the 1st segment is sent with TTL/hop-limit 1 (retransmitted after the rest)
+  - disorder:0|split:3
+  - disorder:1|split:200  # split at 200, the 2nd segment goes out with TTL 1
   - tlsfrag:3
   - tlsfrag:1|split:2     # record fragmentation plus TCP split

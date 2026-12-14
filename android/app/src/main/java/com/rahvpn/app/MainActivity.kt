@@ -32,7 +32,7 @@ class MainActivity : Activity() {
     companion object {
         val BG = Color.rgb(15, 23, 42); val CARD = Color.rgb(30, 41, 59); val FG = Color.rgb(226, 232, 240); val DIM = Color.rgb(148, 163, 184)
         val GREEN = Color.rgb(34, 197, 94); val RED = Color.rgb(239, 68, 68); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(59, 130, 246)
-        val MODES = arrayOf("خودکار (اولویت با خروجی غیرایرانی)", "اتصال با NAT64 (نیاز به IPv6)", "WireGuard (سریع)", "MASQUE (پایدار)", "Psiphon", "Outline (عبور از فیلتر DNS/SNI)")
+        val MODES = arrayOf("خودکار (اولویت با خروجی غیرایرانی)", "اتصال با NAT64 (نیاز به IPv6)", "WireGuard (سریع)", "MASQUE (پایدار)", "Psiphon")
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
         val REGIONS = arrayOf(
             "" to "کشور: خودکار", "DE" to "آلمان", "NL" to "هلند", "GB" to "انگلستان", "FR" to "فرانسه", "US" to "آمریکا", "CA" to "کانادا",
@@ -147,12 +147,7 @@ class MainActivity : Activity() {
         if (!::region.isInitialized || !::v6warn.isInitialized) return
         val m = Mode.values()[mode.selectedItemPosition]
         region.visibility = if (m == Mode.Psiphon) View.VISIBLE else View.GONE
-        // v0.11.0: در حالت Outline همیشه توضیح: با IPv6 آی‌پی عوض می‌شود (NAT64)، بدون IPv6 فقط عبور از فیلتر
-        val v6 = Candidate.hasIPv6(this)
-        v6warn.text = if (m == Mode.Outline) (if (v6) "IPv6 دارید: ترافیک از دروازهٔ NAT64 خارجی می‌رود و IP شما عوض می‌شود (به‌علاوهٔ عبور از فیلتر DNS/SNI)."
-            else "⚠ این اینترنت IPv6 ندارد: Outline فقط فیلتر DNS/SNI را دور می‌زند و IP شما عوض نمی‌شود.")
-            else "⚠ این اینترنت IPv6 عمومی ندارد؛ روش‌های NAT64 احتمالاً وصل نمی‌شوند."
-        v6warn.visibility = if ((m == Mode.Foreign && !v6) || m == Mode.Outline) View.VISIBLE else View.GONE
+        v6warn.visibility = if (m == Mode.Foreign && !Candidate.hasIPv6(this)) View.VISIBLE else View.GONE
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent) }

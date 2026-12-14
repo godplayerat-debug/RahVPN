@@ -190,17 +190,17 @@ Get-Process aether, sing-box, psiphon-tunnel-core -ErrorAction SilentlyContinue 
 
 # --- v0.10.6: هر حالت جداگانه (WireGuard=2، MASQUE=3): اتصال، ترافیک واقعی از تونل، قطع، اینترنت مستقیم ---
 Remove-Item "$env:LOCALAPPDATA\RahVPN\split.txt" -Force -ErrorAction SilentlyContinue
-# v0.11.0: Outline=5 هم (روی رانر بدون IPv6: فقط راهبردهای DNS/TLS، IP عوض نمی‌شود)
-foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'})) {
+# v0.11.0: Outline=5 و اتصال مستقیم=6 هم (رانر IPv6 ندارد: فقط شاخهٔ Psiphon از داخل راهبرد عبور اجرا می‌شود)
+foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'}, @{i=6; n='Direct'})) {
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\theme.txt" -Value $(if ($m.i -eq 2) { 'dark' } else { 'light' }) -NoNewline
   $mp = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k=0; $k -lt 3; $k++) { if (Press $mp.Id @('Yes','بله','OK')) { Start-Sleep 2 } }
   Shot "09-mode-$($m.n)-off"
   $null = Press $mp.Id @('اتصال'); $tm = Get-Date; $ok = $false
-  while (((Get-Date) - $tm).TotalSeconds -lt 150) { Start-Sleep 4; if ((Badge $mp.Id) -eq '● متصل') { $ok = $true; break } }
+  while (((Get-Date) - $tm).TotalSeconds -lt 200) { Start-Sleep 4; if ((Badge $mp.Id) -eq '● متصل') { $ok = $true; break } }
   $secs = [int]((Get-Date) - $tm).TotalSeconds
-  $methodLbl = ((All $mp.Id) | ForEach-Object { [W]::Text($_) } | Where-Object { $_ -in @('WireGuard','MASQUE','Psiphon','اتصال با NAT64','WARP در WARP','Outline (عبور از فیلتر DNS/SNI)','Outline + NAT64 (IP خارجی)') }) -join ','
+  $methodLbl = ((All $mp.Id) | ForEach-Object { [W]::Text($_) } | Where-Object { $_ -in @('WireGuard','MASQUE','Psiphon','اتصال با NAT64','WARP در WARP','Outline + Psiphon','Outline + NAT64','اتصال مستقیم + Psiphon','اتصال مستقیم + NAT64') }) -join ','
   $trace = if ($ok) { (curl.exe -4 -s -m 12 https://www.cloudflare.com/cdn-cgi/trace) -split "`n" | Select-String 'ip=|loc=|warp=' } else { '' }
   Shot "09-mode-$($m.n)"
   Log "MODE_TEST $($m.n) connected=$ok after ${secs}s method='$methodLbl' trace: $($trace -join ' ')"
@@ -208,8 +208,8 @@ foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'})
   $null = Press $mp.Id @('قطع','لغو'); $td = Get-Date
   while (((Get-Date) - $td).TotalSeconds -lt 60 -and -not ((Badge $mp.Id) -eq '● قطع')) { Start-Sleep 2 }
   $net = (curl.exe -4 -s -m 8 https://icanhazip.com)
-  Log "MODE_TEST $($m.n) disconnect: internet_ok=$([bool]$net) ip='$("$net".Trim())' (direct=$directIp) after $([int]((Get-Date)-$td).TotalSeconds)s engines_left=$(@(Get-Process aether, sing-box, rah-outline -ErrorAction SilentlyContinue).Count)"
+  Log "MODE_TEST $($m.n) disconnect: internet_ok=$([bool]$net) ip='$("$net".Trim())' (direct=$directIp) after $([int]((Get-Date)-$td).TotalSeconds)s engines_left=$(@(Get-Process aether, sing-box, rah-outline, ciadpi -ErrorAction SilentlyContinue).Count)"
   Stop-Process -Id $mp.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-  Get-Process aether, sing-box, rah-outline -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process aether, sing-box, rah-outline, ciadpi, psiphon-tunnel-core -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 Get-ChildItem "$env:LOCALAPPDATA\RahVPN\logs" -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName shots\ -Force }

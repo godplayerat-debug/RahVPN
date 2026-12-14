@@ -27,7 +27,7 @@ type socksServer struct {
 	ln  net.Listener
 	st  *state
 	mu  sync.Mutex
-	dns []dns.Resolver
+	dns dns.Resolver
 }
 
 func newSocksServer(addr string, st *state) (*socksServer, error) {
@@ -40,15 +40,12 @@ func newSocksServer(addr string, st *state) (*socksServer, error) {
 
 func (s *socksServer) close() { s.ln.Close() }
 
-// initDNS prepares the DoH resolvers used for DNS that arrives over UDP ASSOCIATE (Android hev-socks5-tunnel).
-func (s *socksServer) initDNS(d transport.StreamDialer) {
+// initDNS sets the resolver for DNS that arrives over UDP ASSOCIATE (sing-box / Psiphon / tun2socks clients):
+// DoH raced over several operators, through the engine's own dialer (strategy, ByeDPI, NAT64).
+func (s *socksServer) initDNS(r dns.Resolver) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.dns = []dns.Resolver{
-		dns.NewHTTPSResolver(d, "8.8.8.8:443", "https://8.8.8.8/dns-query"),
-		dns.NewHTTPSResolver(d, "9.9.9.9:443", "https://9.9.9.9/dns-query"),
-		dns.NewHTTPSResolver(d, "1.1.1.1:443", "https://1.1.1.1/dns-query"),
-	}
+	s.dns = r
 }
 
 func (s *socksServer) serve(ctx context.Context) {
@@ -241,25 +238,21 @@ func (s *socksServer) answerDNS(ctx context.Context, q []byte) []byte {
 		return b
 	}
 	s.mu.Lock()
-	rs := s.dns
+	res := s.dns
 	s.mu.Unlock()
-	var lastErr error
-	for _, res := range rs {
-		qctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	if res != nil {
+		qctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		m, err := res.Query(qctx, qs[0])
 		cancel()
-		if err != nil {
-			lastErr = err
-			continue
+		if err == nil {
+			m.Header.ID = h.ID
+			m.Header.Response = true
+			if b, err := m.Pack(); err == nil {
+				return b
+			}
+		} else {
+			logf("dns %s: %v", qs[0].Name, err)
 		}
-		m.Header.ID = h.ID
-		m.Header.Response = true
-		if b, err := m.Pack(); err == nil {
-			return b
-		}
-	}
-	if lastErr != nil {
-		logf("dns %s: %v", qs[0].Name, lastErr)
 	}
 	out.Header.RCode = dnsmessage.RCodeServerFailure
 	b, _ := out.Pack()

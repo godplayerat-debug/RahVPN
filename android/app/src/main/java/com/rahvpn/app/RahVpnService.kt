@@ -111,8 +111,6 @@ class RahVpnService : VpnService() {
         val cm = getSystemService(ConnectivityManager::class.java)
         val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else 25_000   // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود
         var last: Trace? = null
-        // v0.11.0: Outline بدون NAT64 همان IP کاربر را دارد؛ عبور ترافیک از موتور با شمارندهٔ اتصال‌هایش ثابت می‌شود
-        val oc0 = if (w.outline) OutlineStats.get(w.port)?.conns ?: -1L else 0L
         while (System.currentTimeMillis() < end && my == gen) {
             @Suppress("DEPRECATION")
             val vpn = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
@@ -132,8 +130,7 @@ class RahVpnService : VpnService() {
                 if (t != null) how = "VPN up + hev running + SOCKS trace" + (if (viaProxy) " via split proxy" else "") + " (app excluded from VPN)"
             }
             last = t
-            val okOutline = !w.outline || (t != null && t.ip == w.trace?.ip && (OutlineStats.get(w.port)?.conns ?: -1L) > oc0)
-            if (t != null && okOutline && (t.ip == w.trace?.ip || (!w.psiphon && !w.outline && t.isWarp)) && !(w.foreign && t.loc.equals("IR", true))) {
+            if (t != null && (t.ip == w.trace?.ip || (!w.psiphon && t.isWarp)) && !(w.foreign && t.loc.equals("IR", true))) {
                 android.util.Log.i("RahVPN", "RAH_VERIFY how=$how ip=${t.ip} winnerIp=${w.trace?.ip} loc=${t.loc} warp=${t.warp}")
                 State.log("تونل تأیید شد ($how)")
                 return t

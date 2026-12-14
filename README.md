@@ -13,26 +13,32 @@
 - [همه نسخه‌ها](https://github.com/godplayerat-debug/RahVPN/releases)
 
 ## روش‌های اتصال
-- **خودکار** — همهٔ روش‌ها هم‌زمان؛ اولویت با خروجی غیرایرانی (Outline فقط پشتیبان دیر ویندوز است و مسابقه را کند نمی‌کند)
+- **خودکار** — همهٔ روش‌ها هم‌زمان مسابقه می‌دهند (از 0.11.0 Outline و اتصال مستقیم هم)؛ اولویت با خروجی غیرایرانی
 - **WireGuard** و **MASQUE** (WARP)، **Psiphon**، **خروجی غیرایرانی** (NAT64 / Psiphon)
-- **Outline (عبور از فیلتر DNS/SNI)** — تازه در 0.11.0: موتور ساخته‌شده با Outline SDK؛ DNS رمزشده (DoH/DoT، مسابقهٔ چند DNS)
-  و تکه‌تکه کردن ClientHello (TLS record fragmentation، TCP split/disorder). اگر اینترنت شما IPv6 دارد، مقصدهای IPv4 از
-  دروازهٔ عمومی NAT64 خارجی باز می‌شوند و سایت‌ها IP آن دروازه را می‌بینند نه IP شما؛ بدون IPv6 فقط فیلتر DNS/SNI دور زده
-  می‌شود و IP عوض نمی‌شود. سایت‌های ایرانی (.ir، بانک‌ها) مثل بقیهٔ روش‌ها مستقیم می‌روند.
+- **Outline** (تازه در 0.11.0، ویندوز x64) — بدون سرور، با Outline SDK: جستجوی خودکار DNS رمزشده (DoH/DoT از چند اپراتور)
+  و تکه‌تکه کردن ClientHello (رکورد TLS، برش/جابه‌جایی TCP)، یا انتخاب دستی یک راهبرد DNS/TLS؛ کلید Shadowsocks اختیاری.
+- **اتصال مستقیم** (تازه در 0.11.0، ویندوز x64) — بدون سرور، با ByeDPI: خودکار (امتحان ترکیب‌ها برای هر سایت و به خاطر
+  سپردن راه جواب‌داده)، دو رکورد TLS پیش از حرف آخر SNI، برش بعد از حرف اول SNI، برش بسته + رکورد TLS، disorder، بایت OOB،
+  برش وسط SNI، چندبرشی، یا فقط DNS رمزشده (DoH).
+- Outline و اتصال مستقیم هر کدام دو شاخه دارند که با هم مسابقه می‌دهند (یا یکی را دستی انتخاب کنید):
+  **NAT64** — با IPv6، مقصدهای IPv4 از دروازهٔ عمومی NAT64 خارجی (level66، Trex، nat64.net، ZTVI) باز می‌شوند و سایت IP دروازه را
+  می‌بیند؛ بدون IPv6 این شاخه اجرا نمی‌شود. **Psiphon** — اتصال خود Psiphon از داخل همان راهبرد عبور (و با IPv6 از NAT64) می‌رود.
+  اولین شاخه‌ای که آزمون واقعی اینترنت را رد کند می‌ماند و بقیه بسته می‌شوند. اتصال دوبارهٔ خودکار نیست: بعد از قطع، خودتان «اتصال» را بزنید.
 
 ## ساخته‌شده با
 RahVPN این ابزارهای رایگان و متن‌باز را کنار هم می‌گذارد و بین آن‌ها خودکار جابه‌جا می‌شود. از سازندگانشان سپاسگزاریم:
 - [Aether](https://github.com/CluvexStudio/Aether) — اتصال WARP، MASQUE و NAT64
 - [Psiphon tunnel-core](https://github.com/Psiphon-Labs/psiphon-tunnel-core) — موتور Psiphon
 - [Outline SDK](https://github.com/OutlineFoundation/outline-sdk) (Jigsaw، Apache-2.0؛ sdk v0.1.1 و x v0.4.0) — موتور Outline (rah-outline)
+- [ByeDPI](https://github.com/hufrea/byedpi) (MIT) — راهبردهای اتصال مستقیم (ciadpi)
 - [sing-box](https://github.com/SagerNet/sing-box) — تونل و مسیریابی تفکیکی
 - [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) — تونل در اندروید
 - [Wintun](https://www.wintun.net/) — درایور تونل در ویندوز
 - [Cloudflare WARP](https://one.one.one.one/) — شبکهٔ WARP
-- سرویس‌های عمومی NAT64 ([فهرست](https://v6tools.kasperd.dk/nat64handoff/service)) — دروازه‌های NAT64
+- سرویس‌های عمومی NAT64 ([فهرست nat64.xyz](https://nat64.xyz/): level66.network، Trex، nat64.net، ZTVI) — دروازه‌های NAT64
 
 ## مجوز
-RahVPN با مجوز GPL-3.0 منتشر می‌شود. موتورهای جانبی مجوز خودشان را دارند (sing-box: GPL-3.0، Outline SDK: Apache-2.0 که با GPL-3.0 سازگار است،
+RahVPN با مجوز GPL-3.0 منتشر می‌شود. موتورهای جانبی مجوز خودشان را دارند (sing-box: GPL-3.0، Outline SDK: Apache-2.0 که با GPL-3.0 سازگار است، ByeDPI: MIT،
 hev-socks5-tunnel: MIT، Wintun: مجوز باینری Wintun، Aether/Psiphon: مجوزهای پروژهٔ خودشان). جزئیات نسخه‌ها در [engines/README.md](engines/README.md).
 
 ## سازندگان

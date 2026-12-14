@@ -1,20 +1,29 @@
-// RahVPN Outline engine (rah-outline): a local SOCKS5 proxy built on Jigsaw's Outline SDK smart dialer
-// (golang.getoutline.org/sdk, Apache-2.0). It races encrypted DNS resolvers and TLS ClientHello strategies
-// (record fragmentation, TCP split/disorder) and, when the device has IPv6, reaches every IPv4 destination
-// through a public NAT64 gateway so the destination sees the gateway's (foreign) IP.
+// RahVPN engine (rah-outline): a local SOCKS5 proxy with two serverless modes.
+//
+//	-mode outline: Jigsaw's Outline SDK smart dialer (golang.getoutline.org/sdk, Apache-2.0) races encrypted DNS
+//	  resolvers and TLS ClientHello strategies (record fragmentation, TCP split/disorder); optional Shadowsocks key.
+//	-mode direct: ByeDPI (ciadpi, MIT) desync strategies behind a DoH resolver (see direct.go).
+//
+// When the device has IPv6, every IPv4 destination is reached through a public NAT64 gateway so the destination
+// sees the gateway's (foreign) IP. The app also chains Psiphon (aether --upstream) through this proxy.
 //
 // Copyright (C) RahVPN contributors. GPL-3.0 (see repository LICENSE). Outline SDK parts: Apache-2.0.
 //
 // Status lines on stdout (read by the app's log): RAH_MODE, RAH_NAT64_DOWN, RAH_READY, RAH_NO_STRATEGY.
-// Exit codes: 2 no strategy found, 3 NAT64 required but no gateway reachable, 4 listen failed, 5 bad arguments.
+// Exit codes: 2 no strategy found, 3 NAT64 required but no gateway reachable, 4 listen failed, 5 bad arguments,
+// 6 ciadpi (ByeDPI) missing or exited.
 package main
 
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -25,8 +34,10 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/godplayerat-debug/RahVPN/src/outline/third_party/smart"
+	"golang.getoutline.org/sdk/dns"
 	"golang.getoutline.org/sdk/transport"
 	"golang.getoutline.org/sdk/x/configurl"
+	_ "golang.org/x/crypto/x509roots/fallback" // CA roots when the OS store is unreadable (static binary on Android; harmless on Windows)
 )
 
 //go:embed strategy.yaml
@@ -40,13 +51,15 @@ func logf(format string, a ...any) {
 
 // engine state shown by the stats endpoint (SOCKS CONNECT to rah-stats.invalid:1).
 type state struct {
-	ready    atomic.Bool
-	mode     atomic.Value // "nat64" | "direct"
-	gw       func() string
-	selected atomic.Value // "dns=… tls=…"
-	conns    atomic.Int64
-	dialer   atomic.Value // transport.StreamDialer
-	nat64    bool
+	ready     atomic.Bool
+	mode      atomic.Value // "nat64" | "direct"
+	gw        func() string
+	selected  atomic.Value // "dns=… tls=…"
+	conns     atomic.Int64
+	dialer    atomic.Value // transport.StreamDialer
+	nat64     bool
+	dead      <-chan struct{} // Direct: closed when ciadpi exits
+	waitChild func()          // Direct: wait for ciadpi to write its cache and exit
 }
 
 func (s *state) line() string {
@@ -87,13 +100,19 @@ func (w *selWriter) Write(p []byte) (int, error) {
 }
 
 func main() {
+	modeFlag := flag.String("mode", "outline", "outline (Outline SDK smart dialer) | direct (ByeDPI desync, serverless)")
 	listen := flag.String("listen", "127.0.0.1:10840", "local SOCKS5 address")
 	nat64Flag := flag.String("nat64", "", "NAT64 /96 prefixes name=prefix,… (empty: no NAT64)")
 	fallbackDirect := flag.Bool("nat64-fallback-direct", true, "run the strategies directly when no NAT64 gateway answers")
-	noSystemDNS := flag.Bool("no-system-dns", false, "never use the system resolver (Android static binary)")
+	noSystemDNS := flag.Bool("no-system-dns", false, "never use the system resolver")
 	testDomains := flag.String("test", "www.youtube.com,www.bbc.com", "comma-separated test domains (TLS on 443) a strategy must reach")
 	testDomains2 := flag.String("test2", "www.youtube.com", "second, smaller test set if the first finds nothing")
-	strategyFile := flag.String("strategy", "", "strategy YAML (default: the embedded Iran-tuned config)")
+	strategyFile := flag.String("strategy", "", "Outline: strategy YAML (default: the embedded Iran-tuned config)")
+	tlsPin := flag.String("tls", "auto", "Outline: TLS strategy (auto = search; or one Outline transport such as tlsfrag:1, split:1, disorder:0|split:1)")
+	dnsPin := flag.String("dns", "auto", "Outline: DNS resolver (auto = search; or https:<ip>, https:<name>@<ip:port>, tls:<ip>, tcp:<ip:port>)")
+	ssKey := flag.String("ss", "", "Outline: optional Shadowsocks access key (ss://…); traffic then goes through that server")
+	dpiExe := flag.String("ciadpi", "", "Direct: path of the ByeDPI ciadpi executable")
+	dpiStrategy := flag.String("direct-strategy", "auto", "Direct: auto | tlsrec | split1 | splitrec | disorder | oob | snisplit | multisplit | dns")
 	cacheFile := flag.String("cache", "", "file that remembers the winning strategy")
 	findTimeout := flag.Duration("find-timeout", 75*time.Second, "time limit for the strategy search")
 	showVersion := flag.Bool("version", false, "print version")
@@ -102,15 +121,9 @@ func main() {
 		fmt.Println("rah-outline", version)
 		return
 	}
-
-	cfg := defaultStrategy
-	if *strategyFile != "" {
-		b, err := os.ReadFile(*strategyFile)
-		if err != nil {
-			logf("cannot read strategy: %v", err)
-			os.Exit(5)
-		}
-		cfg = b
+	if *modeFlag != "outline" && *modeFlag != "direct" {
+		logf("bad -mode %q", *modeFlag)
+		os.Exit(5)
 	}
 
 	st := &state{}
@@ -124,9 +137,11 @@ func main() {
 		os.Exit(4)
 	}
 	go srv.serve(ctx)
-	logf("rah-outline %s listening on %s (SOCKS5)", version, *listen)
+	logf("rah-outline %s listening on %s (SOCKS5, %s mode)", version, *listen, *modeFlag)
 
-	// Base dialer: NAT64 when requested and a gateway answers, else plain TCP.
+	// NAT64: probe the public gateways the app passes (fastest first). Without a working gateway the strategies run
+	// directly (Psiphon branch) or the engine exits with code 3 (NAT64 branch, -nat64-fallback-direct=false).
+	var nat *nat64Dialer
 	var base transport.StreamDialer = &transport.TCPDialer{}
 	if *nat64Flag != "" {
 		gws, err := parseGateways(*nat64Flag)
@@ -140,8 +155,8 @@ func main() {
 			for _, g := range ok {
 				names = append(names, fmt.Sprintf("%s(%dms)", g.Name, g.RTT.Milliseconds()))
 			}
-			d := &nat64Dialer{gws: ok}
-			base, st.nat64, st.gw = d, true, d.Active
+			nat = &nat64Dialer{gws: ok}
+			base, st.nat64, st.gw = nat, true, nat.Active
 			st.mode.Store("nat64")
 			logf("RAH_MODE nat64 gateways=%s", strings.Join(names, ","))
 		} else if *fallbackDirect {
@@ -156,10 +171,133 @@ func main() {
 		logf("RAH_MODE direct (no IPv6/NAT64: the destination sees your own IP)")
 	}
 
-	if st.nat64 || *noSystemDNS {
+	var dialer transport.StreamDialer
+	var resolver dns.Resolver
+	code := 2
+	if *modeFlag == "direct" {
+		dialer, resolver, err = runDirect(ctx, st, nat, *dpiExe, *dpiStrategy, *listen, *cacheFile, splitList(*testDomains), *findTimeout)
+		if errors.Is(err, errCiadpi) {
+			code = 6
+		}
+	} else {
+		dialer, err = runOutline(ctx, st, base, *strategyFile, *tlsPin, *dnsPin, *ssKey, *cacheFile, *noSystemDNS,
+			[]string{*testDomains, *testDomains2}, *findTimeout)
+		if dialer != nil {
+			resolver = newDoHResolver(dialer)
+		}
+	}
+	if err != nil || dialer == nil {
+		srv.close()
+		if st.waitChild != nil {
+			st.waitChild()
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		logf("RAH_NO_STRATEGY %v", err)
+		os.Exit(code)
+	}
+	st.dialer.Store(dialer)
+	srv.initDNS(resolver)
+	st.ready.Store(true)
+	logf("RAH_READY %s", strings.TrimSpace(st.line()))
+	select {
+	case <-ctx.Done():
+	case <-st.dead:
+		logf("RAH_ENGINE_DOWN ciadpi exited")
+		srv.close()
+		os.Exit(6)
+	}
+	logf("stopping")
+	srv.close()
+	if st.waitChild != nil {
+		st.waitChild()
+	}
+}
+
+var errCiadpi = errors.New("ciadpi")
+
+// runDirect starts ciadpi (unless the strategy is DNS-only) and checks real TLS sites through it.
+func runDirect(ctx context.Context, st *state, nat *nat64Dialer, exe, strategy, listen, cache string, domains []string, timeout time.Duration) (transport.StreamDialer, dns.Resolver, error) {
+	dpiAddr := ""
+	if strategy != "dns" {
+		if exe == "" {
+			return nil, nil, fmt.Errorf("%w: -ciadpi not given", errCiadpi)
+		}
+		// ciadpi listens on the next port (loopback only)
+		lp := parsePortFromAddr(listen)
+		dpiAddr = fmt.Sprintf("127.0.0.1:%d", lp+1)
+		c := ""
+		if cache != "" {
+			c = cache + ".ciadpi"
+		}
+		args, err := ciadpiArgs(strategy, dpiAddr, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		cctx, cancel := context.WithCancel(context.Background()) // outlives ctx so ciadpi can write its cache on Ctrl+C
+		done, err := startCiadpi(cctx, exe, args)
+		if err != nil {
+			cancel()
+			return nil, nil, fmt.Errorf("%w: %v", errCiadpi, err)
+		}
+		st.dead = done
+		st.waitChild = func() {
+			// after Ctrl+C ciadpi got the signal too (shared console): give it 3 s to write its cache, then stop it
+			if ctx.Err() != nil {
+				select {
+				case <-done:
+				case <-time.After(3 * time.Second):
+				}
+			}
+			cancel()
+			<-done
+		}
+		go func() { <-ctx.Done(); time.Sleep(4 * time.Second); cancel() }()
+		if err := waitListening(ctx, dpiAddr, 10*time.Second); err != nil {
+			return nil, nil, fmt.Errorf("%w: %v", errCiadpi, err)
+		}
+	}
+	d, res, err := newDirectDialer(dpiAddr, nat)
+	if err != nil {
+		return nil, nil, err
+	}
+	logf("searching (direct strategy %s, test: %s)", strategy, strings.Join(domains, ", "))
+	fctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := findDirect(fctx, d, domains, st.dead); err != nil {
+		if st.dead != nil {
+			select {
+			case <-st.dead:
+				return nil, nil, fmt.Errorf("%w: exited", errCiadpi)
+			default:
+			}
+		}
+		return nil, nil, err
+	}
+	st.selected.Store(fmt.Sprintf("direct=%s dns=doh", strategy))
+	return d, res, nil
+}
+
+// runOutline runs the Outline SDK smart dialer search (or only the pinned DNS/TLS entries), optionally under a
+// Shadowsocks server.
+func runOutline(ctx context.Context, st *state, base transport.StreamDialer, strategyFile, tlsPin, dnsPin, ssKey, cacheFile string,
+	noSystemDNS bool, testSets []string, timeout time.Duration) (transport.StreamDialer, error) {
+	cfg := defaultStrategy
+	if strategyFile != "" {
+		b, err := os.ReadFile(strategyFile)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read strategy: %v", err)
+		}
+		cfg = b
+	}
+	var err error
+	if cfg, err = pinStrategy(cfg, dnsPin, tlsPin); err != nil {
+		return nil, err
+	}
+	if st.nat64 || noSystemDNS {
 		cfg = dropSystemDNS(cfg)
 	}
-
 	registry := configurl.NewDefaultRegistry()
 	configurl.RegisterBase(registry, func(context.Context, configurl.Registry, *configurl.Config) (transport.StreamDialer, error) {
 		return base, nil
@@ -168,12 +306,17 @@ func main() {
 		// No UDP resolvers are configured; refuse any UDP base use so nothing leaves outside the gateway.
 		configurl.RegisterBase[transport.PacketDialer](registry, nil)
 	}
+
+	if ssKey != "" {
+		return runShadowsocks(ctx, st, registry, base, ssKey, tlsPin, testSets[0], timeout)
+	}
+
 	sw := &selWriter{}
 	fc := smart.NewFinderConfig().SetConfigURLRegistry(registry).SetLogWriter(sw).SetTestTimeout(6 * time.Second)
-	if *cacheFile != "" {
+	if cacheFile != "" && tlsPin == "auto" && dnsPin == "auto" {
 		// one cache per path type: a strategy that works through NAT64 says nothing about the direct path
 		mode, _ := st.mode.Load().(string)
-		if c, err := newFileCache(*cacheFile + "." + mode); err == nil {
+		if c, err := newFileCache(cacheFile + "." + mode); err == nil {
 			fc.SetCache(c)
 		} else {
 			logf("cache disabled: %v", err)
@@ -181,42 +324,114 @@ func main() {
 	}
 	finder, err := fc.New()
 	if err != nil {
-		logf("finder: %v", err)
-		os.Exit(5)
+		return nil, fmt.Errorf("finder: %v", err)
 	}
-
-	findCtx, cancel := context.WithTimeout(ctx, *findTimeout)
+	findCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	var dialer transport.StreamDialer
-	for _, set := range []string{*testDomains, *testDomains2} {
+	for _, set := range testSets {
 		domains := splitList(set)
 		if len(domains) == 0 {
 			continue
 		}
-		logf("searching strategies (test: %s)", strings.Join(domains, ", "))
+		logf("searching strategies (dns=%s tls=%s, test: %s)", dnsPin, tlsPin, strings.Join(domains, ", "))
 		dialer, err = finder.NewDialer(findCtx, domains, cfg)
 		if err == nil || findCtx.Err() != nil {
 			break
 		}
 		logf("no strategy for %s: %v", strings.Join(domains, ", "), err)
 	}
-	cancel()
 	if dialer == nil {
-		if ctx.Err() != nil {
-			return
-		}
-		logf("RAH_NO_STRATEGY %v", err)
-		os.Exit(2)
+		return nil, err
 	}
 	sw.mu.Lock()
 	st.selected.Store(fmt.Sprintf("dns=%q tls=%q", sw.dns, sw.tls))
 	sw.mu.Unlock()
-	st.dialer.Store(dialer)
-	srv.initDNS(dialer)
-	st.ready.Store(true)
-	logf("RAH_READY %s", strings.TrimSpace(st.line()))
-	<-ctx.Done()
-	logf("stopping")
-	srv.close()
+	return dialer, nil
+}
+
+// pinStrategy restricts the YAML to one DNS entry and/or one TLS strategy (the user's manual choice).
+func pinStrategy(cfg []byte, dnsPin, tlsPin string) ([]byte, error) {
+	if (dnsPin == "" || dnsPin == "auto") && (tlsPin == "" || tlsPin == "auto") {
+		return cfg, nil
+	}
+	var m map[string]any
+	if err := yaml.Unmarshal(cfg, &m); err != nil {
+		return nil, err
+	}
+	if dnsPin != "" && dnsPin != "auto" {
+		e, err := dnsEntry(dnsPin)
+		if err != nil {
+			return nil, err
+		}
+		m["dns"] = []any{e}
+	}
+	if tlsPin != "" && tlsPin != "auto" {
+		if tlsPin == "none" {
+			tlsPin = ""
+		}
+		m["tls"] = []any{tlsPin}
+	}
+	return yaml.Marshal(m)
+}
+
+// dnsEntry turns https:<ip>, https:<name>@<ip:port>, tls:<ip>, tcp:<ip:port> or system into a smart-dialer DNS entry.
+func dnsEntry(s string) (map[string]any, error) {
+	kind, v, _ := strings.Cut(s, ":")
+	switch kind {
+	case "system":
+		return map[string]any{"system": map[string]any{}}, nil
+	case "https", "tls":
+		name, addr, hasAddr := strings.Cut(v, "@")
+		e := map[string]any{"name": name}
+		if hasAddr {
+			e["address"] = addr
+		}
+		return map[string]any{kind: e}, nil
+	case "tcp", "udp":
+		return map[string]any{kind: map[string]any{"address": v}}, nil
+	}
+	return nil, fmt.Errorf("bad -dns %q", s)
+}
+
+// runShadowsocks: the Outline access key path. The server name (if any) is resolved over DoH through base, a
+// stream-only TLS/TCP pin (split/disorder) is placed under Shadowsocks, and a real TLS site is checked through it.
+func runShadowsocks(ctx context.Context, st *state, registry configurl.Registry, base transport.StreamDialer, key, tlsPin, tests string, timeout time.Duration) (transport.StreamDialer, error) {
+	key = strings.TrimSpace(key)
+	if i := strings.Index(key, "#"); i >= 0 {
+		key = key[:i]
+	}
+	key = strings.TrimSuffix(strings.TrimSuffix(key, "/?outline=1"), "?outline=1")
+	u, err := url.Parse(key)
+	if err != nil || u.Scheme != "ss" || u.Host == "" {
+		return nil, errors.New("bad Shadowsocks key (expected ss://…@host:port)")
+	}
+	if h := u.Hostname(); h != "" {
+		if _, err := netip.ParseAddr(h); err != nil {
+			ips, err := newHostCache(newDoHResolver(base)).lookup4(ctx, h)
+			if err != nil {
+				return nil, fmt.Errorf("shadowsocks server %s: %v", h, err)
+			}
+			u.Host = net.JoinHostPort(ips[0].String(), u.Port())
+			key = u.String()
+			logf("shadowsocks server %s = %s", h, ips[0])
+		}
+	}
+	pre := ""
+	if tlsPin != "" && tlsPin != "auto" && tlsPin != "none" && !strings.Contains(tlsPin, "tlsfrag") {
+		pre = tlsPin + "|" // stream split/disorder applies to the Shadowsocks connection itself
+	}
+	d, err := configurl.New[transport.StreamDialer](ctx, registry, pre+key)
+	if err != nil {
+		return nil, fmt.Errorf("shadowsocks: %v", err)
+	}
+	fctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err := findDirect(fctx, d, splitList(tests), nil); err != nil {
+		return nil, fmt.Errorf("shadowsocks server unreachable: %v", err)
+	}
+	st.selected.Store(fmt.Sprintf("ss=%s tls=%q", u.Host, strings.TrimSuffix(pre, "|")))
+	return d, nil
 }
 
 func splitList(s string) []string {
