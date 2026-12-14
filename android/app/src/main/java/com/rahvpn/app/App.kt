@@ -12,7 +12,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-const val VERSION = "0.10.5"
+const val VERSION = "0.10.6"
 const val TELEGRAM = "https://t.me/rahvpnconnect"
 
 /** وضعیت مشترک بین سرویس VPN و صفحه (یک پروسه). */
@@ -24,6 +24,9 @@ object State {
     @Volatile var socksPort: Int? = null
     @Volatile var info = "روی دکمه بزنید"
     @Volatile var remote: Remote.Info? = null
+    /** v0.10.6: اعلان‌ها (آخرین فهرست خوانده‌شده از configs.json؛ اگر اینترنت نبود فهرست قبلی می‌ماند) */
+    @Volatile var notes: List<Remote.Note> = emptyList()
+    @Volatile var notesFromTest = false   // قلاب تست CI فهرست را گذاشته؛ چک گیت‌هاب آن را عوض نمی‌کند
     val logs = ArrayList<String>()
     private val main = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -63,6 +66,7 @@ class App : Application() {
     private fun checkRemote() {
         try {
             val r = Remote.check(); State.remote = r
+            if (r.manifestOk && !State.notesFromTest) State.notes = r.notes
             if (r.cmdId != null && !seen(this, "c:" + r.cmdId)) {
                 State.log("دستور از سرور: ${r.cmdAction}")
                 when (r.cmdAction) {
@@ -81,6 +85,13 @@ class App : Application() {
         fun clientId(c: Context): String {
             val p = prefs(c); p.getString("clientId", null)?.let { return it }
             val id = UUID.randomUUID().toString().replace("-", ""); p.edit().putString("clientId", id).apply(); return id
+        }
+        /** v0.10.6: آیا این کلید (اعلان) خوانده شده؟ (بدون علامت زدن) */
+        fun isSeen(c: Context, key: String) = key in prefs(c).getStringSet("seen", emptySet())!!
+        /** علامت «خوانده شد» برای چند کلید با هم (باز کردن فهرست اعلان‌ها) */
+        fun markSeen(c: Context, keys: Collection<String>) {
+            val p = prefs(c); val s = p.getStringSet("seen", emptySet())!!
+            if (!s.containsAll(keys)) p.edit().putStringSet("seen", HashSet(s) + keys).commit()
         }
         /** هر اعلان/دستور فقط یک بار (بین اجراها هم) نمایش/اجرا می‌شود. */
         fun seen(c: Context, key: String): Boolean {

@@ -44,6 +44,30 @@ echo "direct (no VPN): cloudflare_ip=$BEFORE_IP ipify_ip=$IPIFY_BEFORE" | tee -a
 adb shell am start -n $PKG/.MainActivity --ei mode 0
 sleep 4; adb exec-out screencap -p > $OUT/screen-main.png
 
+# ---------- v0.10.6 notifications (bell): local test configs via the DUMP-guarded test receiver ----------
+NJSON='{ "announcement": { "id": "a-test", "title": "اعلان قدیمی (announcement)", "message": "قالب قدیمی هم یک اعلان حساب می‌شود." },
+  "notifications": [
+    { "id": "n1", "title": "سرورهای جدید", "message": "سرورهای تازه اضافه شد.", "date": "2026-12-10" },
+    { "id": "n2", "title": "نسخهٔ 0.10.6", "message": "اتصال پایدارتر و بخش اعلان‌ها. متن با [کروشه] و {آکولاد}.", "url": "https://github.com/godplayerat-debug/RahVPN/releases", "date": "2026-12-14" },
+    { "id": "n3", "title": "کانال تلگرام", "message": "اخبار را در کانال تلگرام ببینید.", "url": "https://t.me/rahvpnconnect", "date": "2026-12-12" } ] }'
+NB64=$(printf '%s' "$NJSON" | base64 -w0)
+adb logcat -c
+adb shell am broadcast -n $PKG/.TestHook -a com.rahvpn.app.TEST_NOTIFS --es json_b64 "$NB64" --ez reset_seen true | tee $OUT/notif-broadcast.txt
+sleep 2; adb shell am start -n $PKG/.MainActivity
+sleep 3; adb exec-out screencap -p > $OUT/screen-notif-1-unread.png
+adb shell am start -n $PKG/.MainActivity --ez open_notifs true
+sleep 3; adb exec-out screencap -p > $OUT/screen-notif-2-list.png
+adb shell uiautomator dump /sdcard/ui-notif.xml >/dev/null 2>&1; adb shell cat /sdcard/ui-notif.xml > $OUT/ui-notif.xml 2>/dev/null
+adb shell input keyevent 4; sleep 2
+adb exec-out screencap -p > $OUT/screen-notif-3-read.png
+adb logcat -d -s RahVPN:I | grep RAH_NOTIFS | tee $OUT/notif-log.txt
+NSET=$(grep -o 'RAH_NOTIFS_SET count=[0-9]* unread=[0-9]*' $OUT/notif-log.txt | tail -1)
+NLAST=$(grep -o 'RAH_NOTIFS unread=[0-9]*' $OUT/notif-log.txt | tail -1)
+NLIST=0; for t in 'نسخهٔ 0.10.6' 'کانال تلگرام' 'سرورهای جدید' 'اعلان قدیمی (announcement)'; do grep -q "$t" $OUT/ui-notif.xml && NLIST=$((NLIST+1)); done
+NBADGE4=$(grep -c 'RAH_NOTIFS unread=4' $OUT/notif-log.txt)
+NOTIF_OK=0; [ "$NSET" = "RAH_NOTIFS_SET count=4 unread=4" ] && [ "$NBADGE4" -ge 1 ] && [ "$NLAST" = "RAH_NOTIFS unread=0" ] && [ "$NLIST" = 4 ] && NOTIF_OK=1
+echo "notifications: set='$NSET' badge4_seen=$NBADGE4 last='$NLAST' list_items_found=$NLIST NOTIF_OK=$NOTIF_OK" | tee -a $R
+
 # ---------- pass 1: Auto ----------
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 0
@@ -167,5 +191,6 @@ grep -q "^RECONNECT_VERIFIED" $R || { echo "FAIL: reconnect tunnel not verified"
 for g in SPLIT_SITES_BYPASS SPLIT_SITES_ONLY SPLIT_APP_BYPASS SPLIT_APP_ONLY SPLIT_CLEARED_FULL_TUNNEL; do
   grep -q "^${g}_VERIFIED" $R || { echo "FAIL: $g not verified"; fail=1; }
 done
+[ "$NOTIF_OK" = 1 ] || { echo "FAIL: notifications bell/list"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

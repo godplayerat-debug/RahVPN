@@ -76,6 +76,10 @@ jobs:
           if ($p.HasExited) { "APP EXITED code=$($p.ExitCode)" | Tee-Object app-smoke.log; Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object { $_.ProviderName -match '.NET Runtime|Application Error' } | Format-List TimeCreated,Message | Out-String | Add-Content app-smoke.log; exit 1 }
           "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object app-smoke.log
           Stop-Process -Id $p.Id -Force
+      - name: Notifications UI test (bell badge, list, read state; local test configs)
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./tools/notiftest.ps1
       - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
         shell: pwsh
         continue-on-error: true

@@ -17,7 +17,14 @@ namespace Rah;
 /// { "workerUrl": "https://x.workers.dev", "latestVersion": "0.9.1", "minSupportedVersion": "0.9.0",
 ///   "deprecatedVersions": ["0.8.0"], "deprecatedMessage": "...", "downloadUrl": "https://...",
 ///   "announcement": { "id": "a1", "title": "...", "message": "...", "url": "https://..." },
-///   "command": { "id": "c1", "action": "disconnect|reconnect|message", "message": "..." } }
+///   "command": { "id": "c1", "action": "disconnect|reconnect|message", "message": "..." },
+///   "notifications": [
+///     { "id": "n1", "title": "...", "message": "...", "url": "https://... (اختیاری)", "date": "2026-12-14" } ] }
+/// v0.10.6 — اعلان‌ها: هر عضو "notifications" یک اعلان در بخش اعلان‌ها (دکمهٔ زنگوله) است؛ "id" یکتا و ثابت باشد
+/// (شناسه‌های خوانده‌شده در seen.txt با پیشوند n: ذخیره می‌شوند). "url" و "date" (yyyy-MM-dd) اختیاری‌اند؛ مرتب‌سازی: جدیدترین اول.
+/// "announcement" قدیمی هم هنوز کار می‌کند و یک اعلان حساب می‌شود (کلید خوانده‌شده: a:{id}، همان کلید نسخه‌های قبل).
+/// دیگر هیچ اعلانی با پنجرهٔ تک‌باره (MessageBox) نشان داده نمی‌شود؛ پیام "command" با action=message مثل قبل است.
+/// تست: اگر متغیر محیطی RAHVPN_TEST_CONFIGS مسیر یک فایل json باشد، به‌جای گیت‌هاب همان خوانده می‌شود.
 /// </summary>
 internal static class Remote
 {
@@ -46,13 +53,24 @@ internal static class Remote
 		internal bool Deprecated;
 		internal string AnnId, AnnTitle, AnnMsg, AnnUrl;
 		internal string CmdId, CmdAction, CmdMsg;
+		internal bool ManifestOk;
+		internal List<Note> Notes = new();
+	}
+
+	/// <summary>یک اعلان (از "notifications" یا "announcement" قدیمی).</summary>
+	internal sealed class Note
+	{
+		internal string Id, Title, Message, Url, Date;
+		internal string SeenKey;   // کلید در seen.txt
 	}
 
 	internal static async Task<Info> CheckAsync()
 	{
 		var i = new Info();
 		string m = null;
-		foreach (var u in ManifestUrls)
+		string test = Environment.GetEnvironmentVariable("RAHVPN_TEST_CONFIGS");
+		if (!string.IsNullOrEmpty(test)) { try { m = File.ReadAllText(test, Encoding.UTF8); } catch { } }
+		else foreach (var u in ManifestUrls)
 		{
 			try { m = await http.GetStringAsync(u + "?t=" + DateTime.UtcNow.Ticks); if (!string.IsNullOrWhiteSpace(m)) break; } catch { }
 		}
@@ -68,6 +86,12 @@ internal static class Remote
 			string ann = Obj(m, "announcement"), cmd = Obj(m, "command");
 			if (ann != null) { i.AnnId = Str(ann, "id"); i.AnnTitle = Str(ann, "title"); i.AnnMsg = Str(ann, "message"); i.AnnUrl = Str(ann, "url"); }
 			if (cmd != null) { i.CmdId = Str(cmd, "id"); i.CmdAction = Str(cmd, "action"); i.CmdMsg = Str(cmd, "message"); }
+			i.ManifestOk = true;
+			i.Notes = ParseNotes(m);
+			if (i.AnnId != null && (i.AnnMsg != null || i.AnnTitle != null))
+				i.Notes.Add(new Note { Id = i.AnnId, Title = i.AnnTitle ?? "اعلان راه", Message = i.AnnMsg ?? "", Url = i.AnnUrl, Date = Str(ann, "date"), SeenKey = "a:" + i.AnnId });
+			// جدیدترین اول (تاریخ yyyy-MM-dd)؛ بدون تاریخ در آخر؛ ترتیب فایل برای تاریخ‌های برابر حفظ می‌شود
+			i.Notes = i.Notes.Select((n, k) => (n, k)).OrderByDescending(x => x.n.Date ?? "").ThenBy(x => x.k).Select(x => x.n).ToList();
 		}
 		try
 		{
@@ -116,6 +140,32 @@ internal static class Remote
 		var x = P(a); var y = P(b);
 		for (int k = 0; k < 4; k++) if (x[k] != y[k]) return x[k].CompareTo(y[k]);
 		return 0;
+	}
+
+	/// <summary>آرایهٔ "notifications": اشیای تخت داخل [...] (رشته‌ها با کروشه/آکولاد داخلشان درست رد می‌شوند).</summary>
+	internal static List<Note> ParseNotes(string json)
+	{
+		var list = new List<Note>();
+		var mt = Regex.Match(json ?? "", "\"notifications\"\\s*:\\s*\\[");
+		if (!mt.Success) return list;
+		int k = mt.Index + mt.Length, depth = 0, start = -1; bool str = false;
+		for (; k < json.Length; k++)
+		{
+			char c = json[k];
+			if (str) { if (c == '\\') k++; else if (c == '"') str = false; continue; }
+			if (c == '"') str = true;
+			else if (c == '{') { if (depth++ == 0) start = k + 1; }
+			else if (c == '}') { if (--depth == 0 && start >= 0) { AddNote(list, json.Substring(start, k - start)); start = -1; } }
+			else if (c == ']' && depth == 0) break;
+		}
+		return list;
+	}
+	static void AddNote(List<Note> list, string o)
+	{
+		string id = Str(o, "id"), title = Str(o, "title"), msg = Str(o, "message");
+		if (string.IsNullOrWhiteSpace(id) || (title == null && msg == null) || list.Any(x => x.Id == id)) return;
+		string url = Str(o, "url"); if (url != null && !(url.StartsWith("https://") || url.StartsWith("http://") || url.StartsWith("tg://"))) url = null;
+		list.Add(new Note { Id = id, Title = title ?? "اعلان راه", Message = msg ?? "", Url = url, Date = Str(o, "date"), SeenKey = "n:" + id });
 	}
 
 	static string Str(string json, string key)

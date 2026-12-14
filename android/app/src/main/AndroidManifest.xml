@@ -48,6 +48,7 @@
             android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="com.rahvpn.app.TEST_SPLIT" />
+                <action android:name="com.rahvpn.app.TEST_NOTIFS" />
             </intent-filter>
         </receiver>
         <service

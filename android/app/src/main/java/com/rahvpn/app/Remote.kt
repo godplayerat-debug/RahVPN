@@ -5,7 +5,17 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
 
-/** ارتباط با گیت‌هاب و ورکر — همان قالب configs.json و heartbeat نسخهٔ ویندوز (Remote.cs). */
+/**
+ * ارتباط با گیت‌هاب و ورکر — همان قالب configs.json و heartbeat نسخهٔ ویندوز (Remote.cs).
+ *
+ * v0.10.6 — اعلان‌ها (بخش اعلان‌ها، دکمهٔ زنگوله):
+ *   "notifications": [
+ *     { "id": "n1", "title": "...", "message": "...", "url": "https://... (اختیاری)", "date": "2026-12-14" } ]
+ * "id" یکتا و ثابت باشد (شناسه‌های خوانده‌شده در SharedPreferences "seen" با پیشوند n: ذخیره می‌شوند)؛
+ * "url" و "date" (yyyy-MM-dd) اختیاری‌اند؛ مرتب‌سازی: جدیدترین اول.
+ * "announcement" قدیمی ({ "id", "title", "message", "url" }) هنوز کار می‌کند و یک اعلان حساب می‌شود (کلید خوانده‌شده: a:{id}).
+ * اعلان‌ها دیگر با پنجرهٔ تک‌باره نشان داده نمی‌شوند؛ "command" با action=message مثل قبل است.
+ */
 object Remote {
     const val OWNER = "godplayerat-debug"; const val REPO = "my-configs"
     const val DEFAULT_WORKER = "https://rahvpn-stats.godplayerat.workers.dev"
@@ -21,7 +31,12 @@ object Remote {
         var annId: String? = null; var annTitle: String? = null; var annMsg: String? = null; var annUrl: String? = null
         var cmdId: String? = null; var cmdAction: String? = null; var cmdMsg: String? = null
         @Volatile var pendingMessage: String? = null
+        var manifestOk = false
+        var notes: List<Note> = emptyList()
     }
+
+    /** یک اعلان (از "notifications" یا "announcement" قدیمی)؛ seenKey کلید «خوانده شد» است. */
+    data class Note(val id: String, val title: String, val message: String, val url: String?, val date: String?, val seenKey: String)
 
     /** وقتی وصل است، درخواست‌ها از SOCKS موتور برنده می‌روند (خود برنامه از تونل مستثناست). */
     private fun open(u: String): HttpURLConnection {
@@ -47,6 +62,8 @@ object Remote {
                 (Regex("\"deprecatedVersions\"\\s*:\\s*\\[([^\\]]*)\\]").find(m)?.groupValues?.get(1)?.contains("\"$VERSION\"") == true)
             obj(m, "announcement")?.let { i.annId = str(it, "id"); i.annTitle = str(it, "title"); i.annMsg = str(it, "message"); i.annUrl = str(it, "url") }
             obj(m, "command")?.let { i.cmdId = str(it, "id"); i.cmdAction = str(it, "action"); i.cmdMsg = str(it, "message") }
+            i.manifestOk = true
+            i.notes = notesOf(m)
         }
         try {
             val r = get(RELEASE_API)
@@ -58,6 +75,36 @@ object Remote {
         if (i.download == null) i.download = RELEASES_PAGE
         if (i.workerUrl.isNullOrEmpty()) i.workerUrl = DEFAULT_WORKER
         return i
+    }
+
+    /** همهٔ اعلان‌های یک configs.json (آرایهٔ "notifications" + "announcement" قدیمی)، جدیدترین اول. */
+    fun notesOf(json: String): List<Note> {
+        val list = ArrayList<Note>()
+        val mt = Regex("\"notifications\"\\s*:\\s*\\[").find(json)
+        if (mt != null) {
+            var k = mt.range.last + 1; var depth = 0; var start = -1; var inStr = false
+            scan@ while (k < json.length) {
+                val c = json[k]
+                if (inStr) { if (c == '\\') k++ else if (c == '"') inStr = false }
+                else when (c) {
+                    '"' -> inStr = true
+                    '{' -> { if (depth++ == 0) start = k + 1 }
+                    '}' -> { if (--depth == 0 && start >= 0) { addNote(list, json.substring(start, k), "n:"); start = -1 } }
+                    ']' -> if (depth == 0) break@scan
+                }
+                k++
+            }
+        }
+        obj(json, "announcement")?.let { addNote(list, it, "a:") }
+        // جدیدترین اول؛ بدون تاریخ در آخر؛ ترتیب فایل برای تاریخ‌های برابر حفظ می‌شود (sortedByDescending پایدار است)
+        return list.sortedByDescending { it.date ?: "" }
+    }
+
+    private fun addNote(list: MutableList<Note>, o: String, prefix: String) {
+        val id = str(o, "id"); val title = str(o, "title"); val msg = str(o, "message")
+        if (id.isNullOrBlank() || (title == null && msg == null) || list.any { it.seenKey == prefix + id }) return
+        val url = str(o, "url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") || it.startsWith("tg://") }
+        list.add(Note(id, title ?: "اعلان راه", msg ?: "", url, str(o, "date"), prefix + id))
     }
 
     fun isNewer(v: String?) = v != null && cmp(v, VERSION) > 0
@@ -85,7 +132,28 @@ object Remote {
 
     private fun str(json: String, key: String): String? {
         val mt = Regex("\"" + key + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").find(json) ?: return null
-        return mt.groupValues[1].replace("\\n", "\n").replace("\\r", "").replace("\\\"", "\"").replace("\\/", "/").replace("\\\\", "\\")
+        return unescape(mt.groupValues[1])
+    }
+    /** باز کردن رشتهٔ JSON (\\n، \\"، \\uXXXX، ...) */
+    private fun unescape(v: String): String {
+        val sb = StringBuilder(); var k = 0
+        while (k < v.length) {
+            val c = v[k]
+            if (c != '\\' || k + 1 >= v.length) { sb.append(c); k++; continue }
+            val e = v[k + 1]
+            when (e) {
+                'n' -> sb.append('\n')
+                't' -> sb.append('\t')
+                'r', 'b', 'f' -> {}
+                'u' -> {
+                    val code = if (k + 6 <= v.length) v.substring(k + 2, k + 6).toIntOrNull(16) else null
+                    if (code != null) { sb.append(code.toChar()); k += 4 } else sb.append('u')
+                }
+                else -> sb.append(e)
+            }
+            k += 2
+        }
+        return sb.toString()
     }
     private fun obj(json: String, key: String) = Regex("\"" + key + "\"\\s*:\\s*\\{([^{}]*)\\}").find(json)?.groupValues?.get(1)
 }

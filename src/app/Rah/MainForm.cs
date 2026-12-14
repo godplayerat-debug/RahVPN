@@ -115,6 +115,8 @@ internal sealed class MainForm : Form
 	readonly ToolStripMenuItem irItem, thSys, thLight, thDark;
 	readonly Label nameLbl, verLbl, modeLbl;
 	readonly Button gear; readonly ThemeToggle themeBtn; readonly LinkLabel about;
+	// v0.10.6: بخش اعلان‌ها (دکمهٔ زنگوله در سربرگ)
+	readonly BellButton bell; System.Collections.Generic.List<Remote.Note> notes = new();
 	string themePref = "system"; // system | light | dark
 	static readonly (string Code, string Name)[] Regions = {
 		("", "کشور: خودکار"), ("DE", "آلمان"), ("NL", "هلند"), ("GB", "انگلستان"), ("FR", "فرانسه"), ("US", "آمریکا"), ("CA", "کانادا"),
@@ -151,8 +153,13 @@ internal sealed class MainForm : Form
 		// پنجرهٔ بدون قاب: نوار عنوان خودمان (کشیدن، کوچک‌کردن، بستن)
 		var logo = new PictureBox { Image = Theme.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle(16, 12, 34, 34), BackColor = Color.Transparent };
 		Controls.Add(logo);
-		nameLbl = Lbl("راه VPN", Theme.F(12f, FontStyle.Bold), Theme.Fg, 58, 9, 140, 22); Controls.Add(nameLbl);
-		verLbl = Lbl("نسخهٔ " + Version, Theme.F(7.5f), Theme.Dim, 58, 31, 140, 14); Controls.Add(verLbl);
+		nameLbl = Lbl("راه VPN", Theme.F(12f, FontStyle.Bold), Theme.Fg, 58, 9, 108, 22); Controls.Add(nameLbl);
+		verLbl = Lbl("نسخهٔ " + Version, Theme.F(7.5f), Theme.Dim, 58, 31, 108, 14); Controls.Add(verLbl);
+		// زنگولهٔ اعلان‌ها: کنار نام برنامه، در فضای خالی سربرگ (بقیهٔ چیدمان دست نمی‌خورد)
+		bell = new BellButton { AccessibleName = "اعلان‌ها" };
+		bell.Click += (s, e) => OpenNotes();
+		new ToolTip().SetToolTip(bell, "اعلان‌ها");
+		Controls.Add(bell); UpdateBell();
 		foreach (Control c in new Control[] { this, logo, nameLbl, verLbl }) c.MouseDown += DragWindow;
 		var close = new WinButton { Glyph = WinButton.Kind.Close, Bounds = new Rectangle(W - 46, 14, 30, 30), AccessibleName = "بستن" };
 		close.Click += (s, e) => Close();
@@ -478,6 +485,8 @@ internal sealed class MainForm : Form
 	async Task CheckRemote()
 	{
 		var r = await Remote.CheckAsync(); remote = r;
+		// اعلان‌ها: اگر فایل دستورات خوانده نشد (اینترنت نبود)، فهرست قبلی می‌ماند
+		if (r.ManifestOk) { notes = r.Notes; UpdateBell(); }
 		if (r.Deprecated)
 		{
 			wantConnected = false;
@@ -492,9 +501,7 @@ internal sealed class MainForm : Form
 			ShowBanner($"نسخهٔ جدید {r.Latest} آمد — دانلود", r.Download);
 			if (seen.Add("v" + r.Latest)) Log($"نسخهٔ جدید {r.Latest}: {r.Changelog?.Split('\n').FirstOrDefault()}");
 		}
-		else if (r.AnnMsg != null) ShowBanner(r.AnnTitle ?? r.AnnMsg, r.AnnUrl);
-		if (r.AnnId != null && !Seen("a:" + r.AnnId))
-			MessageBox.Show(this, r.AnnMsg ?? "", r.AnnTitle ?? "اعلان راه", MessageBoxButtons.OK, MessageBoxIcon.Information);
+		// v0.10.6: announcement قدیمی دیگر پنجرهٔ تک‌باره یا نوار بالا ندارد؛ یکی از اعلان‌های بخش اعلان‌هاست
 		if (r.CmdId != null && !Seen("c:" + r.CmdId))
 		{
 			Log($"دستور از سرور: {r.CmdAction}");
@@ -506,7 +513,42 @@ internal sealed class MainForm : Form
 
 	void ShowBanner(string text, string url) { banner.Text = text; bannerUrl = url; banner.Visible = true; }
 
+	/// <summary>تعداد اعلان‌های خوانده‌نشده روی زنگوله (بزرگ‌تر + دایرهٔ قرمز با عدد، یا کوچک و بدون نشان).</summary>
+	void UpdateBell()
+	{
+		int n = notes.Count(x => !IsSeen(x.SeenKey));
+		bell.Unread = n;
+		bell.Bounds = n > 0 ? new Rectangle(168, 12, 34, 34) : new Rectangle(171, 15, 28, 28);
+		bell.Text = n > 0 ? $"اعلان‌ها ({n})" : "اعلان‌ها";
+		bell.Invalidate();
+	}
+
+	void OpenNotes()
+	{
+		var list = notes.ToList();
+		MarkSeen(list.Select(x => x.SeenKey));   // باز کردن فهرست = همه خوانده شد؛ نشان قرمز همان لحظه می‌رود
+		UpdateBell();
+		using var f = new NotesForm(list);
+		f.ShowDialog(this);
+	}
+
 	/// <summary>هر اعلان/دستور فقط یک بار (بین اجراها هم) نمایش/اجرا می‌شود.</summary>
+	static readonly string SeenFile = Path.Combine(Paths.Root, "seen.txt");
+	static bool IsSeen(string key)
+	{
+		try { return File.Exists(SeenFile) && File.ReadAllLines(SeenFile).Contains(key); } catch { return false; }
+	}
+	static void MarkSeen(System.Collections.Generic.IEnumerable<string> keys)
+	{
+		try
+		{
+			Directory.CreateDirectory(Paths.Root);
+			var have = File.Exists(SeenFile) ? File.ReadAllLines(SeenFile) : new string[0];
+			var add = keys.Where(k => !string.IsNullOrEmpty(k) && !have.Contains(k)).Distinct().ToArray();
+			if (add.Length > 0) File.AppendAllLines(SeenFile, add);
+		}
+		catch { }
+	}
 	static bool Seen(string key)
 	{
 		string f = Path.Combine(Paths.Root, "seen.txt");
@@ -1159,5 +1201,99 @@ internal sealed class Chip : Button
 		Color fc = Selected ? Color.White : Enabled ? Theme.Fg : Theme.Dim;
 		if (!Enabled && Selected) fc = Color.FromArgb(220, Color.White);
 		TextRenderer.DrawText(g, Text, Font, r, fc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+	}
+}
+
+/// <summary>v0.10.6: دکمهٔ کوچک زنگوله؛ با اعلان خوانده‌نشده کمی بزرگ‌تر و با دایرهٔ قرمز شمارنده (۹+ برای بیشتر از ۹).</summary>
+internal sealed class BellButton : Button
+{
+	internal int Unread;
+	bool hover;
+	public BellButton()
+	{
+		FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; TabStop = false; Cursor = Cursors.Hand; Text = "اعلان‌ها";
+		SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+	}
+	protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+	protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+	protected override void OnPaint(PaintEventArgs e)
+	{
+		var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+		g.Clear(Parent?.BackColor ?? Theme.Bg);
+		if (hover)
+			using (var p = Theme.Round(new Rectangle(0, 0, Width - 1, Height - 1), 9))
+			using (var b = new SolidBrush(Theme.Surface2)) g.FillPath(b, p);
+		float k = Height / 28f, cx = Width / 2f, cy = Height / 2f + 1 * k;
+		using (var path = new GraphicsPath())
+		{
+			// گنبد، بدنه و لبهٔ باز زنگوله
+			path.AddArc(cx - 6 * k, cy - 9 * k, 12 * k, 12 * k, 180, 180);
+			path.AddLine(cx + 6 * k, cy - 3 * k, cx + 6.5f * k, cy + 2 * k);
+			path.AddLine(cx + 6.5f * k, cy + 2 * k, cx + 8.5f * k, cy + 4.5f * k);
+			path.AddLine(cx + 8.5f * k, cy + 4.5f * k, cx - 8.5f * k, cy + 4.5f * k);
+			path.AddLine(cx - 8.5f * k, cy + 4.5f * k, cx - 6.5f * k, cy + 2 * k);
+			path.CloseFigure();
+			using var b = new SolidBrush(Unread > 0 ? Theme.Fg : Theme.Dim); g.FillPath(b, path);
+			g.FillEllipse(b, cx - 2.2f * k, cy + 5.2f * k, 4.4f * k, 4.4f * k);   // زبانه
+			g.FillEllipse(b, cx - 1.6f * k, cy - 11 * k, 3.2f * k, 3.2f * k);    // حلقهٔ بالا
+		}
+		if (Unread <= 0) return;
+		string t = Unread > 9 ? "9+" : Unread.ToString();
+		using var f = Theme.F(7f, FontStyle.Bold);
+		var sz = TextRenderer.MeasureText(t, f, Size.Empty, TextFormatFlags.NoPadding);
+		int h = 16, w = Math.Max(h, sz.Width + 7);
+		var r = new Rectangle(0, 0, w, h);   // گوشهٔ بالای دکمه
+		using (var ring = new SolidBrush(Parent?.BackColor ?? Theme.Bg)) g.FillEllipse(ring, r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2);
+		using (var p = Theme.Round(r, h / 2)) using (var red = new SolidBrush(Theme.Red)) g.FillPath(red, p);
+		TextRenderer.DrawText(g, t, f, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+	}
+}
+
+/// <summary>v0.10.6: فهرست ساده اعلان‌ها (جدیدترین اول): عنوان، تاریخ، متن و لینک (در مرورگر باز می‌شود).</summary>
+internal sealed class NotesForm : Form
+{
+	internal NotesForm(System.Collections.Generic.IList<Remote.Note> list)
+	{
+		Text = "اعلان‌ها"; Font = Theme.F(9.5f); BackColor = Theme.Bg; ForeColor = Theme.Fg;
+		RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; FormBorderStyle = FormBorderStyle.FixedDialog;
+		MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(360, 470);
+		HandleCreated += (s, e) => Theme.TitleBar(Handle);
+		var head = new Label { Text = "اعلان‌ها", Font = Theme.F(12f, FontStyle.Bold), ForeColor = Theme.Fg, Bounds = new Rectangle(16, 10, 328, 28), UseMnemonic = false };
+		Controls.Add(head);
+		var box = new Panel { Bounds = new Rectangle(10, 44, 340, 372), AutoScroll = true, BackColor = Theme.Bg };
+		Controls.Add(box);
+		int y = 4, cw = 340 - SystemInformation.VerticalScrollBarWidth - 6;
+		if (list.Count == 0)
+			box.Controls.Add(new Label { Text = "اعلانی نیست", ForeColor = Theme.Dim, Bounds = new Rectangle(0, 20, cw, 24), TextAlign = ContentAlignment.MiddleCenter });
+		foreach (var n in list)
+		{
+			var card = new RoundPanel { BackColor = Theme.Surface, Bounds = new Rectangle(2, y, cw, 40) };
+			int iy = 10, iw = cw - 24;
+			var t = new Label { Text = n.Title, Font = Theme.F(10f, FontStyle.Bold), ForeColor = Theme.Fg, BackColor = Color.Transparent, AutoSize = true, MaximumSize = new Size(iw, 0), Location = new Point(12, iy), UseMnemonic = false };
+			card.Controls.Add(t); iy += t.GetPreferredSize(new Size(iw, 0)).Height + 2;
+			if (!string.IsNullOrEmpty(n.Date))
+			{
+				var d = new Label { Text = n.Date, Font = Theme.F(8f), ForeColor = Theme.Dim, BackColor = Color.Transparent, AutoSize = true, Location = new Point(12, iy), RightToLeft = RightToLeft.No };
+				card.Controls.Add(d); iy += d.PreferredHeight + 4;
+			}
+			if (!string.IsNullOrEmpty(n.Message))
+			{
+				var m = new Label { Text = n.Message, Font = Theme.F(9.5f), ForeColor = Theme.Fg, BackColor = Color.Transparent, AutoSize = true, MaximumSize = new Size(iw, 0), Location = new Point(12, iy), UseMnemonic = false };
+				card.Controls.Add(m); iy += m.GetPreferredSize(new Size(iw, 0)).Height + 4;
+			}
+			if (!string.IsNullOrEmpty(n.Url))
+			{
+				string url = n.Url;
+				var l = new LinkLabel { Text = "باز کردن لینک", Font = Theme.F(9f, FontStyle.Bold), LinkColor = Theme.Accent, ActiveLinkColor = Theme.Fg, BackColor = Color.Transparent, AutoSize = true, Location = new Point(12, iy) };
+				l.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(url); } catch { } };
+				new ToolTip().SetToolTip(l, url);
+				card.Controls.Add(l); iy += l.PreferredHeight + 2;
+			}
+			card.Height = iy + 10;
+			box.Controls.Add(card); y += card.Height + 8;
+		}
+		var close = new Button { Text = "بستن", Bounds = new Rectangle(130, 426, 100, 32), FlatStyle = FlatStyle.Flat, BackColor = Theme.Surface2, ForeColor = Theme.Fg, DialogResult = DialogResult.OK };
+		close.FlatAppearance.BorderColor = Theme.Line;
+		Controls.Add(close); AcceptButton = close; CancelButton = close;
 	}
 }
