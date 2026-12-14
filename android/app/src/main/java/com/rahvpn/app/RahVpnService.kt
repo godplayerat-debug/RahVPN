@@ -89,10 +89,13 @@ class RahVpnService : VpnService() {
         android.util.Log.i("RahVPN", "RAH_CONNECTED method=${w.name} ip=${t?.ip} loc=${t?.loc} colo=${t?.colo} warp=${t?.warp}")
         foreground("متصل • ${w.title} • ${t?.loc ?: ""}")
         thread(isDaemon = true) { (application as App).beat() }
-        // نگهبان: اگر موتور برنده بسته شد، دوباره وصل می‌شویم
+        // نگهبان: اگر موتور برنده بسته شد، تونل بسته و «قطع» نشان داده می‌شود؛ اتصال دوبارهٔ خودکار حذف شده (کاربر خودش «اتصال» را می‌زند)
         while (my == gen) {
             Thread.sleep(3000)
-            if (my == gen && w.exited) { State.log("اتصال افتاد؛ اتصال دوباره…"); reconnect(this, mode); return }
+            if (my == gen && w.exited) {
+                synchronized(this) { if (my != gen) return; teardown("اتصال افتاد؛ برای اتصال دوباره «اتصال» را بزنید") }
+                stopForegroundCompat(); stopSelf(); return
+            }
         }
     }
 

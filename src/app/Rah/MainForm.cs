@@ -97,7 +97,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon" };
 
-	enum State { Off, Connecting, On, Reconnecting, Waiting, Stopping, NoNetwork }
+	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork }
 
 	readonly Label badge, method, info, uptime, errLine;
 	readonly LinkLabel banner, details;
@@ -122,14 +122,14 @@ internal sealed class MainForm : Form
 		("IE", "ایرلند"), ("ES", "اسپانیا"), ("IT", "ایتالیا"), ("PL", "لهستان"), ("CZ", "چک"), ("RO", "رومانی"), ("RS", "صربستان"),
 		("LT", "لیتوانی"), ("JP", "ژاپن"), ("SG", "سنگاپور"), ("IN", "هند"), ("ID", "اندونزی"), ("AU", "استرالیا") };
 
-	Tunnel tunnel; bool busy, stopping, waitingNet;
+	Tunnel tunnel; bool busy, stopping;
 	// v0.10.6: فقط یک جریان اتصال/مسابقه/ترمیم در هر لحظه (ماشین حالت سریالی). درخواست تازه جریان قبلی را لغو می‌کند
 	// و تا پاک‌سازی کامل آن (موتورها، پورت‌ها، sing-box) صبر می‌کند؛ بعد شروع می‌شود.
 	readonly SemaphoreSlim flowGate = new(1, 1);
 	CancellationTokenSource flowCts; int flowGen, connGen; string connUplink;
 	bool irDirect = true;
 	// نگهبان اتصال
-	bool wantConnected, probing; int deadProbes, retries; DateTime connectedAt;
+	bool wantConnected, probing, dropNoted; int deadProbes; DateTime connectedAt;
 	// گزارش خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه
 	int reported; readonly System.Collections.Generic.Dictionary<string, DateTime> lastReport = new();
 	static readonly string SettingsFile = Path.Combine(Paths.Root, "settings.txt");
@@ -544,7 +544,6 @@ internal sealed class MainForm : Form
 			case State.Off: badge.Text = "● قطع"; badge.ForeColor = Theme.Red; power.Text = "اتصال"; power.Mode = PowerOrb.Look.Off; break;
 			case State.Connecting: badge.Text = "● در حال اتصال"; badge.ForeColor = Theme.Amber; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.Reconnecting: badge.Text = "● اتصال دوباره"; badge.ForeColor = Theme.Amber; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
-			case State.Waiting: badge.Text = "● منتظر تلاش بعدی"; badge.ForeColor = Theme.Amber; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.Stopping: badge.Text = "● در حال قطع"; badge.ForeColor = Theme.Dim; power.Text = "صبر کنید"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.NoNetwork: badge.Text = "● قطع — منتظر شبکه"; badge.ForeColor = Theme.Red; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.On: badge.Text = "● متصل"; badge.ForeColor = Theme.Green; power.Text = "قطع"; power.Mode = PowerOrb.Look.On; break;
@@ -600,7 +599,7 @@ internal sealed class MainForm : Form
 		if (stopping) return;                                                        // در حال قطع
 		if (flowCts != null) { wantConnected = false; Log(Err.Note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); flowCts.Cancel(); return; }   // لغو اتصال / تلاش بعدی / انتظار شبکه
 		if (tunnel != null) { wantConnected = false; await DisconnectAsync(); return; }
-		wantConnected = true; retries = 0;
+		wantConnected = true;
 		await Exclusive(ct => ConnectLoop(false, ct));
 	}
 
@@ -609,56 +608,21 @@ internal sealed class MainForm : Form
 	Task Reconnect() => Exclusive(async ct => { await TeardownAsync(quiet: false); await ConnectLoop(true, ct); });
 
 	/// <summary>
-	/// حلقهٔ اتصال: (انتظار شبکه) → یک مسابقهٔ تازه → در صورت شکست و اگر خودکار است: اگر اینترنت مستقیم هم نیست، انتظار برای شبکه
-	/// (به‌جای مسابقهٔ پشت‌سرهم)، وگرنه تلاش دوباره با فاصلهٔ فزاینده ۵، ۱۰، ۲۰، ۴۰، ۶۰… ثانیه.
+	/// یک اتصال: (اگر کارت شبکه قطع است، انتظار برای شبکه) → یک مسابقهٔ تازه. اتصال دوبارهٔ خودکار حذف شده:
+	/// اگر وصل نشد یا بعداً اتصال افتاد، برنامه دوباره تلاش نمی‌کند و کاربر خودش «اتصال» را می‌زند.
 	/// </summary>
 	async Task ConnectLoop(bool auto, CancellationToken ct)
 	{
-		bool inRetryWait = false;
 		try
 		{
 			if (tunnel != null) await TeardownAsync(quiet: true);
-			int modeFails = 0; Mode? over = null;
-			while (true)
-			{
-				await WaitForNetworkAsync(ct, force: false);
-				if (await ConnectOnce(auto, ct, over)) return;
-				// v0.10.6 fix2: حالت تک‌روشی (فقط wg یا فقط masque) در اتصال دوبارهٔ خودکار دو بار پشت‌سرهم وصل نشد → یک مسابقهٔ کامل
-				var sel = (Mode)Math.Max(0, mode.SelectedIndex);
-				if (auto && over == null && (sel == Mode.WireGuard || sel == Mode.Masque) && ++modeFails >= 2)
-				{
-					over = Mode.Auto;
-					Log(Err.Note(Err.ModeFallback, $"حالت {sel} دو بار وصل نشد؛ تلاش بعدی با همهٔ روش‌ها"));
-				}
-				ct.ThrowIfCancellationRequested();
-				// اتصال دوبارهٔ خودکار: فقط وقتی کاربر هنوز وصل بودن را می‌خواهد و قبلاً وصل بوده (نه اولین تلاش دستی)
-				if (!auto || !wantConnected) { wantConnected = false; return; }
-				NetWatch.Evaluate();
-				bool direct = !NetWatch.Down && await Task.Run(() => NetFix.Probe());
-				ct.ThrowIfCancellationRequested();
-				if (!direct)
-				{
-					Log(Err.Note(Err.OfflineWait, "مسابقهٔ بعدی بعد از برگشت اینترنت"));
-					await WaitForNetworkAsync(ct, force: true);
-					continue;
-				}
-				retries++;
-				int delay = (int)Math.Min(60, 5 * Math.Pow(2, retries - 1));
-				Log(Err.Note(Err.RetryFailed, $"تلاش {retries}؛ تلاش بعدی {delay} ثانیه دیگر"));
-				inRetryWait = true;
-				for (int s = delay; s > 0; s--)
-				{
-					SetState(State.Waiting, $"تلاش دوباره تا {s} ثانیهٔ دیگر (تلاش {retries + 1})");
-					await Task.Delay(1000, ct);
-					if (NetWatch.Down) break; // شبکه رفت: حلقه خودش منتظر شبکه می‌ماند
-				}
-				inRetryWait = false;
-			}
+			await WaitForNetworkAsync(ct, force: false);
+			if (!await ConnectOnce(auto, ct)) wantConnected = false;
 		}
 		catch (OperationCanceledException)
 		{
 			// لغو توسط کاربر (wantConnected=false)؛ اگر جریان تازه‌تری جای این را گرفته، وضعیت را آن تعیین می‌کند
-			if (!wantConnected && tunnel == null) SetState(State.Off, inRetryWait ? "تلاش دوباره لغو شد" : "لغو شد");
+			if (!wantConnected && tunnel == null) SetState(State.Off, "لغو شد");
 			throw;
 		}
 	}
@@ -671,25 +635,21 @@ internal sealed class MainForm : Form
 	{
 		if (!force && (NetWatch.Evaluate() || !NetWatch.Down)) return;
 		bool shown = false;
-		try
+		while (true)
 		{
-			while (true)
+			ct.ThrowIfCancellationRequested();
+			NetWatch.Evaluate();
+			if (!NetWatch.Down && await Task.Run(() => NetFix.Probe()))
 			{
-				ct.ThrowIfCancellationRequested();
-				NetWatch.Evaluate();
-				if (!NetWatch.Down && await Task.Run(() => NetFix.Probe()))
-				{
-					if (shown) await WaitReadyAsync(ct);
-					if (shown) Log("شبکه برگشت ✓ — یک مسابقهٔ تازه");
-					return;
-				}
-				ct.ThrowIfCancellationRequested();
-				if (!shown) { waitingNet = true; shown = true; SetState(State.NoNetwork, "اتصال شبکه قطع است؛ با برگشت Wi-Fi/کابل خودکار وصل می‌شود"); method.Text = ""; }
-				await NetWatch.WaitChangeAsync(15000, ct);
-				if (NetWatch.Online) await Task.Delay(1500, ct); // فرصت به DHCP/DNS
+				if (shown) await WaitReadyAsync(ct);
+				if (shown) Log("شبکه برگشت ✓ — یک مسابقهٔ تازه");
+				return;
 			}
+			ct.ThrowIfCancellationRequested();
+			if (!shown) { shown = true; SetState(State.NoNetwork, "اتصال شبکه قطع است؛ با برگشت Wi-Fi/کابل خودکار وصل می‌شود"); method.Text = ""; }
+			await NetWatch.WaitChangeAsync(15000, ct);
+			if (NetWatch.Online) await Task.Delay(1500, ct); // فرصت به DHCP/DNS
 		}
-		finally { waitingNet = false; }
 	}
 
 	/// <summary>
@@ -735,7 +695,7 @@ internal sealed class MainForm : Form
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
-			connectedAt = DateTime.Now; deadProbes = 0; retries = 0; probing = false; connGen++; Candidate.FreshScan = false;
+			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; rateSw.Restart();
 			busy = false;
 			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
@@ -773,80 +733,64 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>
-	/// نگهبان (هر ۵ ثانیه): ۱) شبکهٔ فیزیکی هست؟ ۲) پردازش‌ها زنده‌اند؟ ۳) درخواست واقعی از تونل (v0.10.6: هر ۵ ثانیه با مهلت ۴ ثانیه).
-	/// سه پاسخ ناموفق پشت سر هم (حدود ۱۵ ثانیه) = تونل داده رد نمی‌کند → قطع تمیز و مسابقه از اول.
+	/// نگهبان (هر ۵ ثانیه): ۱) پردازش‌ها زنده‌اند؟ ۲) درخواست واقعی از تونل برای پینگ و وضعیت.
+	/// اتصال دوبارهٔ خودکار حذف شده: اگر موتور/sing-box بسته شد، تونل تمیز بسته و «قطع» نشان داده می‌شود؛
+	/// اگر تونل پاسخ نداد یا شبکه قطع/عوض شد، تونل دست‌نخورده می‌ماند و فقط در لاگ گفته می‌شود. اتصال دوباره فقط با دکمه.
 	/// </summary>
 	async Task Watchdog()
 	{
 		if (tunnel == null || busy) return;
-		// پشتیبان رویدادهای ویندوز: اگر رویداد قطع شبکه نرسیده بود
-		NetWatch.Evaluate();
-		if (connUplink != null && NetWatch.Down) { await NetLost(); return; }
 		string h = tunnel.ProcessHealth();
-		if (h != null) { await AutoReconnect(h, h == Err.SingBoxDied ? Tunnel.LastLines("sing-box", 2) : tunnel.Active?.Name); return; }
+		if (h != null) { await ConnectionDropped(h, h == Err.SingBoxDied ? Tunnel.LastLines("sing-box", 2) : tunnel.Active?.Name); return; }
 		if (probing) return;
 		probing = true;
-		int gen = connGen; string name = tunnel.Active?.Name; bool dead = false;
+		int gen = connGen; string name = tunnel.Active?.Name;
 		try
 		{
 			var sw = System.Diagnostics.Stopwatch.StartNew();
 			bool okData = await Tunnel.PassesDataAsync(4000);
 			if (gen != connGen || tunnel == null || busy) return; // نتیجهٔ کهنهٔ اتصال قبلی
-			if (okData) { pingMs = (int)sw.ElapsedMilliseconds; stPing.Value = $"{pingMs} ms"; stPing.Invalidate(); if (deadProbes > 0) Log("تونل دوباره داده رد می‌کند ✓"); deadProbes = 0; return; }
-			if (NetWatch.Down) return; // قطع شبکه را OnNetChanged انجام می‌دهد
-			deadProbes++;
-			Log($"تونل پاسخ نداد ({deadProbes}/3)");
-			dead = deadProbes >= 3;
+			if (okData) { pingMs = (int)sw.ElapsedMilliseconds; stPing.Value = $"{pingMs} ms"; stPing.Invalidate(); if (dropNoted) Log("تونل دوباره داده رد می‌کند ✓"); deadProbes = 0; dropNoted = false; return; }
+			pingMs = -1; stPing.Value = "—"; stPing.Invalidate();
+			if (++deadProbes >= 3 && !dropNoted)
+			{
+				dropNoted = true;
+				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — اتصال دوبارهٔ خودکار انجام نمی‌شود؛ برای اتصال دوباره «قطع» و بعد «اتصال» را بزنید");
+			}
 		}
 		finally { if (gen == connGen) probing = false; }
-		if (dead) await AutoReconnect(Err.DeadTunnel, $"روش {name}، ۳ آزمون ناموفق");
 	}
 
-	async Task AutoReconnect(string code, string detail)
+	/// <summary>موتور یا sing-box بسته شد: تونل تمیز بسته می‌شود و «قطع» نشان داده می‌شود؛ بدون اتصال دوبارهٔ خودکار.</summary>
+	async Task ConnectionDropped(string code, string detail)
 	{
 		watch.Stop(); clock.Stop();
-		Log(Err.Note(code, detail) + " → اتصال دوباره و مسابقه از اول");
-		wantConnected = true;
-		await Exclusive(async ct => { await TeardownAsync(quiet: true); await ConnectLoop(true, ct); });
+		wantConnected = false;
+		string msg = Err.Note(code, detail);
+		Log(msg + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید");
+		await Exclusive(ct => TeardownAsync(quiet: false));
+		ShowError(msg.Length > 70 ? msg.Substring(0, 70) + "…" : msg);
 	}
 
 	// ─────────────── شبکهٔ فیزیکی (v0.10.6) ───────────────
+	// فقط گزارش در لاگ؛ قطع یا عوض شدن Wi-Fi/کابل دیگر تونل را خودکار نمی‌بندد و دوباره وصل نمی‌کند.
 	void OnNetChanged(bool up, string id)
 	{
 		if (IsDisposed || !IsHandleCreated) return;
-		try { BeginInvoke(new Action(async () => { try { await NetChangedUi(up); } catch { } })); } catch { }
+		try { BeginInvoke(new Action(() => NetChangedUi(up))); } catch { }
 	}
 
-	async Task NetChangedUi(bool up)
+	void NetChangedUi(bool up)
 	{
-		if (IsDisposed) return;
-		if (!up) { await NetLost(); return; }
-		Log("شبکه وصل شد" + (NetWatch.UplinkName != null ? $" ({NetWatch.UplinkName})" : ""));
-		// جریانی که منتظر شبکه است خودش بیدار می‌شود. اگر متصلیم ولی کارتِ مسیر عوض شده (Wi-Fi دیگر/کابل): یک مسابقهٔ تازه
-		if (tunnel != null && !busy && connUplink != null && !NetWatch.IsUp(connUplink))
-			await AutoReconnect(Err.NetChanged, NetWatch.UplinkName);
-	}
-
-	/// <summary>قطع شبکهٔ فیزیکی: همان لحظه «قطع — منتظر شبکه»، توقف شمارندهٔ ترافیک، قطع تمیز و انتظار برای برگشت شبکه.</summary>
-	async Task NetLost()
-	{
-		if (!wantConnected || waitingNet || stopping) return;
-		if (tunnel == null && flowCts == null) return;
-		watch.Stop(); clock.Stop();
-		SetState(State.NoNetwork, "اتصال شبکه قطع شد؛ با برگشت Wi-Fi/کابل خودکار وصل می‌شود"); method.Text = "";
-		Log(Err.Note(Err.NetLost, tunnel?.Active?.Name != null ? $"روش {tunnel.Active.Name}" : null) + " → قطع و انتظار برای شبکه");
-		await Exclusive(async ct =>
-		{
-			// بدون ترمیم عمیق (ری‌استارت کارت شبکه وقتی Wi-Fi خاموش است بی‌فایده است)
-			await TeardownAsync(quiet: true, repair: false, keepState: true);
-			await ConnectLoop(true, ct);
-		});
+		if (IsDisposed || tunnel == null) return;
+		if (!up) Log(Err.Note(Err.NetLost, tunnel.Active?.Name != null ? $"روش {tunnel.Active.Name}" : null) + " — تونل دست‌نخورده ماند؛ اگر بعد از برگشت شبکه کار نکرد، «قطع» و بعد «اتصال» را بزنید");
+		else Log("شبکه وصل شد" + (NetWatch.UplinkName != null ? $" ({NetWatch.UplinkName})" : ""));
 	}
 
 	/// <summary>قطع کامل تونل فعلی (اگر هست) و پاک‌سازی؛ فقط از داخل جریان تکی صدا زده می‌شود.</summary>
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
-		watch.Stop(); clock.Stop(); deadProbes = 0; connGen++; probing = false;
+		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false;
 		var t = tunnel; tunnel = null;
 		if (t == null) { if (!quiet) SetState(State.Off, "قطع شد"); return; }
 		busy = true; stopping = true;
