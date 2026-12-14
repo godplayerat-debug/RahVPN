@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var method: TextView; private lateinit var info: TextView; private lateinit var mode: Spinner
     private lateinit var region: Spinner; private lateinit var v6warn: TextView
     private lateinit var gear: TextView; private lateinit var splitLine: TextView
+    private lateinit var bell: BellView; private var lastUnread = -1
     private lateinit var logView: TextView; private lateinit var logScroll: ScrollView
     private var bannerUrl: String? = null
     private val refresh: () -> Unit = { render() }
@@ -67,6 +68,9 @@ class MainActivity : Activity() {
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(tv("راه", 30f, FG, true)); titles.addView(tv("v$VERSION", 12f, DIM))
         head.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        // v0.10.6: زنگولهٔ اعلان‌ها (کوچک؛ با اعلان خوانده‌نشده کمی بزرگ‌تر با دایرهٔ قرمز شمارنده)
+        bell = BellView(this).apply { contentDescription = "notifications"; setOnClickListener { openNotes() } }
+        head.addView(bell, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) })
         badge = tv("● قطع", 15f, RED, true); head.addView(badge)
         gear = tv("⚙", 26f, DIM).apply {
             contentDescription = "settings"; setPadding(dp(14), dp(4), dp(2), dp(4)); setOnClickListener { showMenu() }
@@ -160,6 +164,7 @@ class MainActivity : Activity() {
         // برای اسکرین‌شات خودکار: --ez open_split true [--es tab sites] | --ez show_menu true
         if (i.getBooleanExtra("open_split", false)) { i.removeExtra("open_split"); openSplit(i.getStringExtra("tab")) }
         if (i.getBooleanExtra("show_menu", false)) { i.removeExtra("show_menu"); gear.post { showMenu() } }
+        if (i.getBooleanExtra("open_notifs", false)) { i.removeExtra("open_notifs"); bell.post { openNotes() } }
         if (i.getBooleanExtra("disconnect", false)) { i.removeExtra("disconnect"); RahVpnService.stop(this) }
         if (i.getBooleanExtra("autoconnect", false) && State.status == State.S.Off) { i.removeExtra("autoconnect"); connect() }
     }
@@ -212,6 +217,38 @@ class MainActivity : Activity() {
         logView.text = synchronized(State.logs) { State.logs.joinToString("\n") }
         logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
         renderRemote()
+        renderBell()
+    }
+
+    /** تعداد خوانده‌نشده روی زنگوله؛ اندازهٔ دکمه با آن عوض می‌شود. */
+    private fun renderBell() {
+        val n = State.notes.count { !App.isSeen(this, it.seenKey) }
+        if (n == lastUnread) return
+        lastUnread = n
+        bell.unread = n
+        bell.layoutParams = (bell.layoutParams as LinearLayout.LayoutParams).apply { val d = dp(if (n > 0) 42 else 36); width = d; height = d }
+        bell.contentDescription = if (n > 0) "notifications $n" else "notifications"
+        android.util.Log.i("RahVPN", "RAH_NOTIFS unread=$n total=${State.notes.size}")
+    }
+
+    /** فهرست اعلان‌ها (جدیدترین اول)؛ باز کردن = همه خوانده شد. */
+    private fun openNotes() {
+        val list = State.notes
+        App.markSeen(this, list.map { it.seenKey })
+        renderBell()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
+        if (list.isEmpty()) box.addView(tv("اعلانی نیست", 14f, DIM).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(16)) }, LinearLayout.LayoutParams(-1, -2))
+        for (n in list) {
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(12), dp(10), dp(12), dp(10)) }
+            c.addView(tv(n.title, 15f, FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
+            if (!n.date.isNullOrEmpty()) c.addView(tv(n.date, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
+            if (n.message.isNotEmpty()) c.addView(tv(n.message, 13f, FG).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(4), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+            n.url?.let { u -> c.addView(tv("باز کردن لینک", 13f, BLUE, true).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(6), 0, dp(2)); setOnClickListener { open(u) } }, LinearLayout.LayoutParams(-1, -2)) }
+            box.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        val sv = ScrollView(this).apply { addView(box) }
+        if (!isFinishing) AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle("اعلان‌ها").setView(sv)
+            .setPositiveButton("بستن", null).show().window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }
 
     private fun renderRemote() {
@@ -224,9 +261,8 @@ class MainActivity : Activity() {
                 return
             }
             Remote.isNewer(r.latest) -> showBanner("نسخهٔ جدید ${r.latest} آمد — دانلود", r.download)
-            r.annMsg != null -> showBanner(r.annTitle ?: r.annMsg!!, r.annUrl)
         }
-        if (r.annId != null && !App.seen(this, "a:" + r.annId)) dialog(r.annTitle ?: "اعلان راه", r.annMsg ?: "")
+        // v0.10.6: announcement قدیمی دیگر پنجرهٔ تک‌باره یا نوار بالا ندارد؛ یکی از اعلان‌های بخش اعلان‌هاست (زنگوله)
         r.pendingMessage?.let { r.pendingMessage = null; dialog("راه", it) }
     }
 
@@ -257,5 +293,36 @@ class PowerButton(c: Context) : View(c) {
         cv.drawLine(cx, cy - ir - 6 * d, cx, cy + 0 * d, p)
         p.style = Paint.Style.FILL; p.color = MainActivity.FG; p.textSize = 22 * d; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
         cv.drawText(label, cx, h / 2 + 42 * d, p)
+    }
+}
+
+/** v0.10.6: دکمهٔ زنگوله؛ با اعلان خوانده‌نشده دایرهٔ قرمز با عدد (۹+ برای بیشتر از ۹). */
+class BellView(c: Context) : View(c) {
+    var unread = 0
+        set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = android.graphics.Path()
+    init { isClickable = true; isFocusable = true }
+
+    override fun onDraw(cv: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
+        val k = h / (36 * d) * d   // مقیاس نسبت به اندازهٔ عادی ۳۶dp
+        val cx = w / 2; val cy = h / 2 + 2 * k
+        p.style = Paint.Style.FILL; p.color = if (unread > 0) MainActivity.FG else MainActivity.DIM
+        path.reset()
+        path.arcTo(RectF(cx - 7 * k, cy - 11 * k, cx + 7 * k, cy + 3 * k), 180f, 180f, false)
+        path.lineTo(cx + 7.5f * k, cy + 2 * k); path.lineTo(cx + 10 * k, cy + 5 * k); path.lineTo(cx - 10 * k, cy + 5 * k); path.lineTo(cx - 7.5f * k, cy + 2 * k)
+        path.close()
+        cv.drawPath(path, p)
+        cv.drawCircle(cx, cy + 7.5f * k, 2.6f * k, p)
+        cv.drawCircle(cx, cy - 12 * k, 1.8f * k, p)
+        if (unread <= 0) return
+        val t = if (unread > 9) "9+" else unread.toString()
+        p.textSize = 10 * d; p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER
+        val bh = 17 * d; val bw = maxOf(bh, p.measureText(t) + 8 * d)
+        val r = RectF(w - bw, 0f, w, bh)   // گوشهٔ بالا
+        p.color = MainActivity.BG; cv.drawRoundRect(RectF(r.left - 1.5f * d, r.top - 1.5f * d, r.right + 1.5f * d, r.bottom + 1.5f * d), bh, bh, p)
+        p.color = MainActivity.RED; cv.drawRoundRect(r, bh / 2, bh / 2, p)
+        p.color = Color.WHITE; cv.drawText(t, r.centerX(), r.centerY() - (p.descent() + p.ascent()) / 2, p)
     }
 }

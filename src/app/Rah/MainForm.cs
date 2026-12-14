@@ -97,7 +97,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon" };
 
-	enum State { Off, Connecting, On, Reconnecting, Waiting, Stopping, NoNetwork }
+	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork }
 
 	readonly Label badge, method, info, uptime, errLine;
 	readonly LinkLabel banner, details;
@@ -115,6 +115,8 @@ internal sealed class MainForm : Form
 	readonly ToolStripMenuItem irItem, thSys, thLight, thDark;
 	readonly Label nameLbl, verLbl, modeLbl;
 	readonly Button gear; readonly ThemeToggle themeBtn; readonly LinkLabel about;
+	// v0.10.6: بخش اعلان‌ها (دکمهٔ زنگوله در سربرگ)
+	readonly BellButton bell; System.Collections.Generic.List<Remote.Note> notes = new();
 	string themePref = "system"; // system | light | dark
 	static readonly (string Code, string Name)[] Regions = {
 		("", "کشور: خودکار"), ("DE", "آلمان"), ("NL", "هلند"), ("GB", "انگلستان"), ("FR", "فرانسه"), ("US", "آمریکا"), ("CA", "کانادا"),
@@ -122,14 +124,14 @@ internal sealed class MainForm : Form
 		("IE", "ایرلند"), ("ES", "اسپانیا"), ("IT", "ایتالیا"), ("PL", "لهستان"), ("CZ", "چک"), ("RO", "رومانی"), ("RS", "صربستان"),
 		("LT", "لیتوانی"), ("JP", "ژاپن"), ("SG", "سنگاپور"), ("IN", "هند"), ("ID", "اندونزی"), ("AU", "استرالیا") };
 
-	Tunnel tunnel; bool busy, stopping, waitingNet;
+	Tunnel tunnel; bool busy, stopping;
 	// v0.10.6: فقط یک جریان اتصال/مسابقه/ترمیم در هر لحظه (ماشین حالت سریالی). درخواست تازه جریان قبلی را لغو می‌کند
 	// و تا پاک‌سازی کامل آن (موتورها، پورت‌ها، sing-box) صبر می‌کند؛ بعد شروع می‌شود.
 	readonly SemaphoreSlim flowGate = new(1, 1);
 	CancellationTokenSource flowCts; int flowGen, connGen; string connUplink;
 	bool irDirect = true;
 	// نگهبان اتصال
-	bool wantConnected, probing; int deadProbes, retries; DateTime connectedAt;
+	bool wantConnected, probing, dropNoted; int deadProbes; DateTime connectedAt;
 	// گزارش خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه
 	int reported; readonly System.Collections.Generic.Dictionary<string, DateTime> lastReport = new();
 	static readonly string SettingsFile = Path.Combine(Paths.Root, "settings.txt");
@@ -151,8 +153,13 @@ internal sealed class MainForm : Form
 		// پنجرهٔ بدون قاب: نوار عنوان خودمان (کشیدن، کوچک‌کردن، بستن)
 		var logo = new PictureBox { Image = Theme.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle(16, 12, 34, 34), BackColor = Color.Transparent };
 		Controls.Add(logo);
-		nameLbl = Lbl("راه VPN", Theme.F(12f, FontStyle.Bold), Theme.Fg, 58, 9, 140, 22); Controls.Add(nameLbl);
-		verLbl = Lbl("نسخهٔ " + Version, Theme.F(7.5f), Theme.Dim, 58, 31, 140, 14); Controls.Add(verLbl);
+		nameLbl = Lbl("راه VPN", Theme.F(12f, FontStyle.Bold), Theme.Fg, 58, 9, 108, 22); Controls.Add(nameLbl);
+		verLbl = Lbl("نسخهٔ " + Version, Theme.F(7.5f), Theme.Dim, 58, 31, 108, 14); Controls.Add(verLbl);
+		// زنگولهٔ اعلان‌ها: کنار نام برنامه، در فضای خالی سربرگ (بقیهٔ چیدمان دست نمی‌خورد)
+		bell = new BellButton { AccessibleName = "اعلان‌ها" };
+		bell.Click += (s, e) => OpenNotes();
+		new ToolTip().SetToolTip(bell, "اعلان‌ها");
+		Controls.Add(bell); UpdateBell();
 		foreach (Control c in new Control[] { this, logo, nameLbl, verLbl }) c.MouseDown += DragWindow;
 		var close = new WinButton { Glyph = WinButton.Kind.Close, Bounds = new Rectangle(W - 46, 14, 30, 30), AccessibleName = "بستن" };
 		close.Click += (s, e) => Close();
@@ -478,6 +485,8 @@ internal sealed class MainForm : Form
 	async Task CheckRemote()
 	{
 		var r = await Remote.CheckAsync(); remote = r;
+		// اعلان‌ها: اگر فایل دستورات خوانده نشد (اینترنت نبود)، فهرست قبلی می‌ماند
+		if (r.ManifestOk) { notes = r.Notes; UpdateBell(); }
 		if (r.Deprecated)
 		{
 			wantConnected = false;
@@ -492,9 +501,7 @@ internal sealed class MainForm : Form
 			ShowBanner($"نسخهٔ جدید {r.Latest} آمد — دانلود", r.Download);
 			if (seen.Add("v" + r.Latest)) Log($"نسخهٔ جدید {r.Latest}: {r.Changelog?.Split('\n').FirstOrDefault()}");
 		}
-		else if (r.AnnMsg != null) ShowBanner(r.AnnTitle ?? r.AnnMsg, r.AnnUrl);
-		if (r.AnnId != null && !Seen("a:" + r.AnnId))
-			MessageBox.Show(this, r.AnnMsg ?? "", r.AnnTitle ?? "اعلان راه", MessageBoxButtons.OK, MessageBoxIcon.Information);
+		// v0.10.6: announcement قدیمی دیگر پنجرهٔ تک‌باره یا نوار بالا ندارد؛ یکی از اعلان‌های بخش اعلان‌هاست
 		if (r.CmdId != null && !Seen("c:" + r.CmdId))
 		{
 			Log($"دستور از سرور: {r.CmdAction}");
@@ -506,7 +513,42 @@ internal sealed class MainForm : Form
 
 	void ShowBanner(string text, string url) { banner.Text = text; bannerUrl = url; banner.Visible = true; }
 
+	/// <summary>تعداد اعلان‌های خوانده‌نشده روی زنگوله (بزرگ‌تر + دایرهٔ قرمز با عدد، یا کوچک و بدون نشان).</summary>
+	void UpdateBell()
+	{
+		int n = notes.Count(x => !IsSeen(x.SeenKey));
+		bell.Unread = n;
+		bell.Bounds = n > 0 ? new Rectangle(168, 12, 34, 34) : new Rectangle(171, 15, 28, 28);
+		bell.Text = n > 0 ? $"اعلان‌ها ({n})" : "اعلان‌ها";
+		bell.Invalidate();
+	}
+
+	void OpenNotes()
+	{
+		var list = notes.ToList();
+		MarkSeen(list.Select(x => x.SeenKey));   // باز کردن فهرست = همه خوانده شد؛ نشان قرمز همان لحظه می‌رود
+		UpdateBell();
+		using var f = new NotesForm(list);
+		f.ShowDialog(this);
+	}
+
 	/// <summary>هر اعلان/دستور فقط یک بار (بین اجراها هم) نمایش/اجرا می‌شود.</summary>
+	static readonly string SeenFile = Path.Combine(Paths.Root, "seen.txt");
+	static bool IsSeen(string key)
+	{
+		try { return File.Exists(SeenFile) && File.ReadAllLines(SeenFile).Contains(key); } catch { return false; }
+	}
+	static void MarkSeen(System.Collections.Generic.IEnumerable<string> keys)
+	{
+		try
+		{
+			Directory.CreateDirectory(Paths.Root);
+			var have = File.Exists(SeenFile) ? File.ReadAllLines(SeenFile) : new string[0];
+			var add = keys.Where(k => !string.IsNullOrEmpty(k) && !have.Contains(k)).Distinct().ToArray();
+			if (add.Length > 0) File.AppendAllLines(SeenFile, add);
+		}
+		catch { }
+	}
 	static bool Seen(string key)
 	{
 		string f = Path.Combine(Paths.Root, "seen.txt");
@@ -544,7 +586,6 @@ internal sealed class MainForm : Form
 			case State.Off: badge.Text = "● قطع"; badge.ForeColor = Theme.Red; power.Text = "اتصال"; power.Mode = PowerOrb.Look.Off; break;
 			case State.Connecting: badge.Text = "● در حال اتصال"; badge.ForeColor = Theme.Amber; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.Reconnecting: badge.Text = "● اتصال دوباره"; badge.ForeColor = Theme.Amber; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
-			case State.Waiting: badge.Text = "● منتظر تلاش بعدی"; badge.ForeColor = Theme.Amber; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.Stopping: badge.Text = "● در حال قطع"; badge.ForeColor = Theme.Dim; power.Text = "صبر کنید"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.NoNetwork: badge.Text = "● قطع — منتظر شبکه"; badge.ForeColor = Theme.Red; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.On: badge.Text = "● متصل"; badge.ForeColor = Theme.Green; power.Text = "قطع"; power.Mode = PowerOrb.Look.On; break;
@@ -600,7 +641,7 @@ internal sealed class MainForm : Form
 		if (stopping) return;                                                        // در حال قطع
 		if (flowCts != null) { wantConnected = false; Log(Err.Note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); flowCts.Cancel(); return; }   // لغو اتصال / تلاش بعدی / انتظار شبکه
 		if (tunnel != null) { wantConnected = false; await DisconnectAsync(); return; }
-		wantConnected = true; retries = 0;
+		wantConnected = true;
 		await Exclusive(ct => ConnectLoop(false, ct));
 	}
 
@@ -609,56 +650,21 @@ internal sealed class MainForm : Form
 	Task Reconnect() => Exclusive(async ct => { await TeardownAsync(quiet: false); await ConnectLoop(true, ct); });
 
 	/// <summary>
-	/// حلقهٔ اتصال: (انتظار شبکه) → یک مسابقهٔ تازه → در صورت شکست و اگر خودکار است: اگر اینترنت مستقیم هم نیست، انتظار برای شبکه
-	/// (به‌جای مسابقهٔ پشت‌سرهم)، وگرنه تلاش دوباره با فاصلهٔ فزاینده ۵، ۱۰، ۲۰، ۴۰، ۶۰… ثانیه.
+	/// یک اتصال: (اگر کارت شبکه قطع است، انتظار برای شبکه) → یک مسابقهٔ تازه. اتصال دوبارهٔ خودکار حذف شده:
+	/// اگر وصل نشد یا بعداً اتصال افتاد، برنامه دوباره تلاش نمی‌کند و کاربر خودش «اتصال» را می‌زند.
 	/// </summary>
 	async Task ConnectLoop(bool auto, CancellationToken ct)
 	{
-		bool inRetryWait = false;
 		try
 		{
 			if (tunnel != null) await TeardownAsync(quiet: true);
-			int modeFails = 0; Mode? over = null;
-			while (true)
-			{
-				await WaitForNetworkAsync(ct, force: false);
-				if (await ConnectOnce(auto, ct, over)) return;
-				// v0.10.6 fix2: حالت تک‌روشی (فقط wg یا فقط masque) در اتصال دوبارهٔ خودکار دو بار پشت‌سرهم وصل نشد → یک مسابقهٔ کامل
-				var sel = (Mode)Math.Max(0, mode.SelectedIndex);
-				if (auto && over == null && (sel == Mode.WireGuard || sel == Mode.Masque) && ++modeFails >= 2)
-				{
-					over = Mode.Auto;
-					Log(Err.Note(Err.ModeFallback, $"حالت {sel} دو بار وصل نشد؛ تلاش بعدی با همهٔ روش‌ها"));
-				}
-				ct.ThrowIfCancellationRequested();
-				// اتصال دوبارهٔ خودکار: فقط وقتی کاربر هنوز وصل بودن را می‌خواهد و قبلاً وصل بوده (نه اولین تلاش دستی)
-				if (!auto || !wantConnected) { wantConnected = false; return; }
-				NetWatch.Evaluate();
-				bool direct = !NetWatch.Down && await Task.Run(() => NetFix.Probe());
-				ct.ThrowIfCancellationRequested();
-				if (!direct)
-				{
-					Log(Err.Note(Err.OfflineWait, "مسابقهٔ بعدی بعد از برگشت اینترنت"));
-					await WaitForNetworkAsync(ct, force: true);
-					continue;
-				}
-				retries++;
-				int delay = (int)Math.Min(60, 5 * Math.Pow(2, retries - 1));
-				Log(Err.Note(Err.RetryFailed, $"تلاش {retries}؛ تلاش بعدی {delay} ثانیه دیگر"));
-				inRetryWait = true;
-				for (int s = delay; s > 0; s--)
-				{
-					SetState(State.Waiting, $"تلاش دوباره تا {s} ثانیهٔ دیگر (تلاش {retries + 1})");
-					await Task.Delay(1000, ct);
-					if (NetWatch.Down) break; // شبکه رفت: حلقه خودش منتظر شبکه می‌ماند
-				}
-				inRetryWait = false;
-			}
+			await WaitForNetworkAsync(ct, force: false);
+			if (!await ConnectOnce(auto, ct)) wantConnected = false;
 		}
 		catch (OperationCanceledException)
 		{
 			// لغو توسط کاربر (wantConnected=false)؛ اگر جریان تازه‌تری جای این را گرفته، وضعیت را آن تعیین می‌کند
-			if (!wantConnected && tunnel == null) SetState(State.Off, inRetryWait ? "تلاش دوباره لغو شد" : "لغو شد");
+			if (!wantConnected && tunnel == null) SetState(State.Off, "لغو شد");
 			throw;
 		}
 	}
@@ -671,25 +677,21 @@ internal sealed class MainForm : Form
 	{
 		if (!force && (NetWatch.Evaluate() || !NetWatch.Down)) return;
 		bool shown = false;
-		try
+		while (true)
 		{
-			while (true)
+			ct.ThrowIfCancellationRequested();
+			NetWatch.Evaluate();
+			if (!NetWatch.Down && await Task.Run(() => NetFix.Probe()))
 			{
-				ct.ThrowIfCancellationRequested();
-				NetWatch.Evaluate();
-				if (!NetWatch.Down && await Task.Run(() => NetFix.Probe()))
-				{
-					if (shown) await WaitReadyAsync(ct);
-					if (shown) Log("شبکه برگشت ✓ — یک مسابقهٔ تازه");
-					return;
-				}
-				ct.ThrowIfCancellationRequested();
-				if (!shown) { waitingNet = true; shown = true; SetState(State.NoNetwork, "اتصال شبکه قطع است؛ با برگشت Wi-Fi/کابل خودکار وصل می‌شود"); method.Text = ""; }
-				await NetWatch.WaitChangeAsync(15000, ct);
-				if (NetWatch.Online) await Task.Delay(1500, ct); // فرصت به DHCP/DNS
+				if (shown) await WaitReadyAsync(ct);
+				if (shown) Log("شبکه برگشت ✓ — یک مسابقهٔ تازه");
+				return;
 			}
+			ct.ThrowIfCancellationRequested();
+			if (!shown) { shown = true; SetState(State.NoNetwork, "اتصال شبکه قطع است؛ با برگشت Wi-Fi/کابل خودکار وصل می‌شود"); method.Text = ""; }
+			await NetWatch.WaitChangeAsync(15000, ct);
+			if (NetWatch.Online) await Task.Delay(1500, ct); // فرصت به DHCP/DNS
 		}
-		finally { waitingNet = false; }
 	}
 
 	/// <summary>
@@ -735,7 +737,7 @@ internal sealed class MainForm : Form
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
-			connectedAt = DateTime.Now; deadProbes = 0; retries = 0; probing = false; connGen++; Candidate.FreshScan = false;
+			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; rateSw.Restart();
 			busy = false;
 			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
@@ -773,80 +775,64 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>
-	/// نگهبان (هر ۵ ثانیه): ۱) شبکهٔ فیزیکی هست؟ ۲) پردازش‌ها زنده‌اند؟ ۳) درخواست واقعی از تونل (v0.10.6: هر ۵ ثانیه با مهلت ۴ ثانیه).
-	/// سه پاسخ ناموفق پشت سر هم (حدود ۱۵ ثانیه) = تونل داده رد نمی‌کند → قطع تمیز و مسابقه از اول.
+	/// نگهبان (هر ۵ ثانیه): ۱) پردازش‌ها زنده‌اند؟ ۲) درخواست واقعی از تونل برای پینگ و وضعیت.
+	/// اتصال دوبارهٔ خودکار حذف شده: اگر موتور/sing-box بسته شد، تونل تمیز بسته و «قطع» نشان داده می‌شود؛
+	/// اگر تونل پاسخ نداد یا شبکه قطع/عوض شد، تونل دست‌نخورده می‌ماند و فقط در لاگ گفته می‌شود. اتصال دوباره فقط با دکمه.
 	/// </summary>
 	async Task Watchdog()
 	{
 		if (tunnel == null || busy) return;
-		// پشتیبان رویدادهای ویندوز: اگر رویداد قطع شبکه نرسیده بود
-		NetWatch.Evaluate();
-		if (connUplink != null && NetWatch.Down) { await NetLost(); return; }
 		string h = tunnel.ProcessHealth();
-		if (h != null) { await AutoReconnect(h, h == Err.SingBoxDied ? Tunnel.LastLines("sing-box", 2) : tunnel.Active?.Name); return; }
+		if (h != null) { await ConnectionDropped(h, h == Err.SingBoxDied ? Tunnel.LastLines("sing-box", 2) : tunnel.Active?.Name); return; }
 		if (probing) return;
 		probing = true;
-		int gen = connGen; string name = tunnel.Active?.Name; bool dead = false;
+		int gen = connGen; string name = tunnel.Active?.Name;
 		try
 		{
 			var sw = System.Diagnostics.Stopwatch.StartNew();
 			bool okData = await Tunnel.PassesDataAsync(4000);
 			if (gen != connGen || tunnel == null || busy) return; // نتیجهٔ کهنهٔ اتصال قبلی
-			if (okData) { pingMs = (int)sw.ElapsedMilliseconds; stPing.Value = $"{pingMs} ms"; stPing.Invalidate(); if (deadProbes > 0) Log("تونل دوباره داده رد می‌کند ✓"); deadProbes = 0; return; }
-			if (NetWatch.Down) return; // قطع شبکه را OnNetChanged انجام می‌دهد
-			deadProbes++;
-			Log($"تونل پاسخ نداد ({deadProbes}/3)");
-			dead = deadProbes >= 3;
+			if (okData) { pingMs = (int)sw.ElapsedMilliseconds; stPing.Value = $"{pingMs} ms"; stPing.Invalidate(); if (dropNoted) Log("تونل دوباره داده رد می‌کند ✓"); deadProbes = 0; dropNoted = false; return; }
+			pingMs = -1; stPing.Value = "—"; stPing.Invalidate();
+			if (++deadProbes >= 3 && !dropNoted)
+			{
+				dropNoted = true;
+				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — اتصال دوبارهٔ خودکار انجام نمی‌شود؛ برای اتصال دوباره «قطع» و بعد «اتصال» را بزنید");
+			}
 		}
 		finally { if (gen == connGen) probing = false; }
-		if (dead) await AutoReconnect(Err.DeadTunnel, $"روش {name}، ۳ آزمون ناموفق");
 	}
 
-	async Task AutoReconnect(string code, string detail)
+	/// <summary>موتور یا sing-box بسته شد: تونل تمیز بسته می‌شود و «قطع» نشان داده می‌شود؛ بدون اتصال دوبارهٔ خودکار.</summary>
+	async Task ConnectionDropped(string code, string detail)
 	{
 		watch.Stop(); clock.Stop();
-		Log(Err.Note(code, detail) + " → اتصال دوباره و مسابقه از اول");
-		wantConnected = true;
-		await Exclusive(async ct => { await TeardownAsync(quiet: true); await ConnectLoop(true, ct); });
+		wantConnected = false;
+		string msg = Err.Note(code, detail);
+		Log(msg + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید");
+		await Exclusive(ct => TeardownAsync(quiet: false));
+		ShowError(msg.Length > 70 ? msg.Substring(0, 70) + "…" : msg);
 	}
 
 	// ─────────────── شبکهٔ فیزیکی (v0.10.6) ───────────────
+	// فقط گزارش در لاگ؛ قطع یا عوض شدن Wi-Fi/کابل دیگر تونل را خودکار نمی‌بندد و دوباره وصل نمی‌کند.
 	void OnNetChanged(bool up, string id)
 	{
 		if (IsDisposed || !IsHandleCreated) return;
-		try { BeginInvoke(new Action(async () => { try { await NetChangedUi(up); } catch { } })); } catch { }
+		try { BeginInvoke(new Action(() => NetChangedUi(up))); } catch { }
 	}
 
-	async Task NetChangedUi(bool up)
+	void NetChangedUi(bool up)
 	{
-		if (IsDisposed) return;
-		if (!up) { await NetLost(); return; }
-		Log("شبکه وصل شد" + (NetWatch.UplinkName != null ? $" ({NetWatch.UplinkName})" : ""));
-		// جریانی که منتظر شبکه است خودش بیدار می‌شود. اگر متصلیم ولی کارتِ مسیر عوض شده (Wi-Fi دیگر/کابل): یک مسابقهٔ تازه
-		if (tunnel != null && !busy && connUplink != null && !NetWatch.IsUp(connUplink))
-			await AutoReconnect(Err.NetChanged, NetWatch.UplinkName);
-	}
-
-	/// <summary>قطع شبکهٔ فیزیکی: همان لحظه «قطع — منتظر شبکه»، توقف شمارندهٔ ترافیک، قطع تمیز و انتظار برای برگشت شبکه.</summary>
-	async Task NetLost()
-	{
-		if (!wantConnected || waitingNet || stopping) return;
-		if (tunnel == null && flowCts == null) return;
-		watch.Stop(); clock.Stop();
-		SetState(State.NoNetwork, "اتصال شبکه قطع شد؛ با برگشت Wi-Fi/کابل خودکار وصل می‌شود"); method.Text = "";
-		Log(Err.Note(Err.NetLost, tunnel?.Active?.Name != null ? $"روش {tunnel.Active.Name}" : null) + " → قطع و انتظار برای شبکه");
-		await Exclusive(async ct =>
-		{
-			// بدون ترمیم عمیق (ری‌استارت کارت شبکه وقتی Wi-Fi خاموش است بی‌فایده است)
-			await TeardownAsync(quiet: true, repair: false, keepState: true);
-			await ConnectLoop(true, ct);
-		});
+		if (IsDisposed || tunnel == null) return;
+		if (!up) Log(Err.Note(Err.NetLost, tunnel.Active?.Name != null ? $"روش {tunnel.Active.Name}" : null) + " — تونل دست‌نخورده ماند؛ اگر بعد از برگشت شبکه کار نکرد، «قطع» و بعد «اتصال» را بزنید");
+		else Log("شبکه وصل شد" + (NetWatch.UplinkName != null ? $" ({NetWatch.UplinkName})" : ""));
 	}
 
 	/// <summary>قطع کامل تونل فعلی (اگر هست) و پاک‌سازی؛ فقط از داخل جریان تکی صدا زده می‌شود.</summary>
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
-		watch.Stop(); clock.Stop(); deadProbes = 0; connGen++; probing = false;
+		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false;
 		var t = tunnel; tunnel = null;
 		if (t == null) { if (!quiet) SetState(State.Off, "قطع شد"); return; }
 		busy = true; stopping = true;
@@ -1215,5 +1201,99 @@ internal sealed class Chip : Button
 		Color fc = Selected ? Color.White : Enabled ? Theme.Fg : Theme.Dim;
 		if (!Enabled && Selected) fc = Color.FromArgb(220, Color.White);
 		TextRenderer.DrawText(g, Text, Font, r, fc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+	}
+}
+
+/// <summary>v0.10.6: دکمهٔ کوچک زنگوله؛ با اعلان خوانده‌نشده کمی بزرگ‌تر و با دایرهٔ قرمز شمارنده (۹+ برای بیشتر از ۹).</summary>
+internal sealed class BellButton : Button
+{
+	internal int Unread;
+	bool hover;
+	public BellButton()
+	{
+		FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; TabStop = false; Cursor = Cursors.Hand; Text = "اعلان‌ها";
+		SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+	}
+	protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+	protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+	protected override void OnPaint(PaintEventArgs e)
+	{
+		var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+		g.Clear(Parent?.BackColor ?? Theme.Bg);
+		if (hover)
+			using (var p = Theme.Round(new Rectangle(0, 0, Width - 1, Height - 1), 9))
+			using (var b = new SolidBrush(Theme.Surface2)) g.FillPath(b, p);
+		float k = Height / 28f, cx = Width / 2f, cy = Height / 2f + 1 * k;
+		using (var path = new GraphicsPath())
+		{
+			// گنبد، بدنه و لبهٔ باز زنگوله
+			path.AddArc(cx - 6 * k, cy - 9 * k, 12 * k, 12 * k, 180, 180);
+			path.AddLine(cx + 6 * k, cy - 3 * k, cx + 6.5f * k, cy + 2 * k);
+			path.AddLine(cx + 6.5f * k, cy + 2 * k, cx + 8.5f * k, cy + 4.5f * k);
+			path.AddLine(cx + 8.5f * k, cy + 4.5f * k, cx - 8.5f * k, cy + 4.5f * k);
+			path.AddLine(cx - 8.5f * k, cy + 4.5f * k, cx - 6.5f * k, cy + 2 * k);
+			path.CloseFigure();
+			using var b = new SolidBrush(Unread > 0 ? Theme.Fg : Theme.Dim); g.FillPath(b, path);
+			g.FillEllipse(b, cx - 2.2f * k, cy + 5.2f * k, 4.4f * k, 4.4f * k);   // زبانه
+			g.FillEllipse(b, cx - 1.6f * k, cy - 11 * k, 3.2f * k, 3.2f * k);    // حلقهٔ بالا
+		}
+		if (Unread <= 0) return;
+		string t = Unread > 9 ? "9+" : Unread.ToString();
+		using var f = Theme.F(7f, FontStyle.Bold);
+		var sz = TextRenderer.MeasureText(t, f, Size.Empty, TextFormatFlags.NoPadding);
+		int h = 16, w = Math.Max(h, sz.Width + 7);
+		var r = new Rectangle(0, 0, w, h);   // گوشهٔ بالای دکمه
+		using (var ring = new SolidBrush(Parent?.BackColor ?? Theme.Bg)) g.FillEllipse(ring, r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2);
+		using (var p = Theme.Round(r, h / 2)) using (var red = new SolidBrush(Theme.Red)) g.FillPath(red, p);
+		TextRenderer.DrawText(g, t, f, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+	}
+}
+
+/// <summary>v0.10.6: فهرست ساده اعلان‌ها (جدیدترین اول): عنوان، تاریخ، متن و لینک (در مرورگر باز می‌شود).</summary>
+internal sealed class NotesForm : Form
+{
+	internal NotesForm(System.Collections.Generic.IList<Remote.Note> list)
+	{
+		Text = "اعلان‌ها"; Font = Theme.F(9.5f); BackColor = Theme.Bg; ForeColor = Theme.Fg;
+		RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; FormBorderStyle = FormBorderStyle.FixedDialog;
+		MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(360, 470);
+		HandleCreated += (s, e) => Theme.TitleBar(Handle);
+		var head = new Label { Text = "اعلان‌ها", Font = Theme.F(12f, FontStyle.Bold), ForeColor = Theme.Fg, Bounds = new Rectangle(16, 10, 328, 28), UseMnemonic = false };
+		Controls.Add(head);
+		var box = new Panel { Bounds = new Rectangle(10, 44, 340, 372), AutoScroll = true, BackColor = Theme.Bg };
+		Controls.Add(box);
+		int y = 4, cw = 340 - SystemInformation.VerticalScrollBarWidth - 6;
+		if (list.Count == 0)
+			box.Controls.Add(new Label { Text = "اعلانی نیست", ForeColor = Theme.Dim, Bounds = new Rectangle(0, 20, cw, 24), TextAlign = ContentAlignment.MiddleCenter });
+		foreach (var n in list)
+		{
+			var card = new RoundPanel { BackColor = Theme.Surface, Bounds = new Rectangle(2, y, cw, 40) };
+			int iy = 10, iw = cw - 24;
+			var t = new Label { Text = n.Title, Font = Theme.F(10f, FontStyle.Bold), ForeColor = Theme.Fg, BackColor = Color.Transparent, AutoSize = true, MaximumSize = new Size(iw, 0), Location = new Point(12, iy), UseMnemonic = false };
+			card.Controls.Add(t); iy += t.GetPreferredSize(new Size(iw, 0)).Height + 2;
+			if (!string.IsNullOrEmpty(n.Date))
+			{
+				var d = new Label { Text = n.Date, Font = Theme.F(8f), ForeColor = Theme.Dim, BackColor = Color.Transparent, AutoSize = true, Location = new Point(12, iy), RightToLeft = RightToLeft.No };
+				card.Controls.Add(d); iy += d.PreferredHeight + 4;
+			}
+			if (!string.IsNullOrEmpty(n.Message))
+			{
+				var m = new Label { Text = n.Message, Font = Theme.F(9.5f), ForeColor = Theme.Fg, BackColor = Color.Transparent, AutoSize = true, MaximumSize = new Size(iw, 0), Location = new Point(12, iy), UseMnemonic = false };
+				card.Controls.Add(m); iy += m.GetPreferredSize(new Size(iw, 0)).Height + 4;
+			}
+			if (!string.IsNullOrEmpty(n.Url))
+			{
+				string url = n.Url;
+				var l = new LinkLabel { Text = "باز کردن لینک", Font = Theme.F(9f, FontStyle.Bold), LinkColor = Theme.Accent, ActiveLinkColor = Theme.Fg, BackColor = Color.Transparent, AutoSize = true, Location = new Point(12, iy) };
+				l.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(url); } catch { } };
+				new ToolTip().SetToolTip(l, url);
+				card.Controls.Add(l); iy += l.PreferredHeight + 2;
+			}
+			card.Height = iy + 10;
+			box.Controls.Add(card); y += card.Height + 8;
+		}
+		var close = new Button { Text = "بستن", Bounds = new Rectangle(130, 426, 100, 32), FlatStyle = FlatStyle.Flat, BackColor = Theme.Surface2, ForeColor = Theme.Fg, DialogResult = DialogResult.OK };
+		close.FlatAppearance.BorderColor = Theme.Line;
+		Controls.Add(close); AcceptButton = close; CancelButton = close;
 	}
 }
