@@ -171,3 +171,34 @@ jobs:
             *.log
             guirun/*.log
             guirun/shots
+
+  windows-universal:
+    # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
+    # No x86 folder: aether (every connection method runs through it) has no 32-bit Windows build.
+    needs: [build-test, windows-arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: RahVPN-0.10.6-Windows-x64, path: in }
+      - uses: actions/download-artifact@v4
+        with: { name: RahVPN-0.10.6-Windows-arm64, path: in }
+      - name: Build universal zip
+        run: |
+          set -e
+          U=RahVPN-0.10.6-universal
+          mkdir -p $U ux ua
+          unzip -q in/RahVPN-0.10.6-Windows-x64.zip -d ux
+          unzip -q in/RahVPN-0.10.6-Windows-arm64.zip -d ua
+          mv ux/RahVPN-0.10.6 $U/x64
+          mv ua/RahVPN-0.10.6 $U/arm64
+          cp tools/RahVPN.cmd $U/RahVPN.cmd
+          test -f $U/x64/VPN-Engine-v8.exe && test -f $U/arm64/VPN-Engine-v8.exe
+          test -f $U/x64/engines/sing-box.exe && test -f $U/arm64/engines/sing-box.exe
+          grep -q $'\r' $U/RahVPN.cmd
+          zip -q -r -X RahVPN-0.10.6-Windows.zip $U
+          unzip -l RahVPN-0.10.6-Windows.zip
+          sha256sum RahVPN-0.10.6-Windows.zip in/*.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: RahVPN-0.10.6-Windows, path: RahVPN-0.10.6-Windows.zip }

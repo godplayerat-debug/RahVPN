@@ -90,15 +90,18 @@ if ($connected) {
   $null = Press $p.Id @('سنجش وضعیت')
   Start-Sleep 20; Shot '05-after-check'; Dump $p.Id
   $applog = "$env:LOCALAPPDATA\RahVPN\logs\app.log"
-  # --- v0.10.6: تونلی که داده رد نمی‌کند (موتور فریز شده) → نگهبان باید خودش مسابقه را از اول شروع کند ---
+  # --- v0.10.6 (no auto-reconnect): تونلی که داده رد نمی‌کند (موتور فریز شده) → نگهبان فقط در لاگ می‌گوید؛ مسابقهٔ خودکار نباید شروع شود ---
   Get-Process aether -ErrorAction SilentlyContinue | ForEach-Object { [W]::NtSuspendProcess($_.Handle) | Out-Null; Log "suspended aether pid=$($_.Id)" }
-  $t2 = Get-Date; $sawDead = $false; $back = $false
-  while (((Get-Date) - $t2).TotalSeconds -lt 240) {
+  $t2 = Get-Date; $mark0 = (Get-Content $applog -ErrorAction SilentlyContinue | Measure-Object -Line).Lines; $sawDead = $false
+  while (((Get-Date) - $t2).TotalSeconds -lt 90) {
     Start-Sleep 5
-    if (-not $sawDead -and (Select-String -Path $applog -Pattern 'E301|E303|E302' -Quiet -ErrorAction SilentlyContinue)) { $sawDead = $true; Log "watchdog fired after $([int]((Get-Date)-$t2).TotalSeconds)s"; Shot '05b-watchdog' }
-    if ($sawDead -and (Badge $p.Id) -like '*متصل*') { $back = $true; break }
+    $new0 = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $mark0
+    if (-not $sawDead -and ($new0 | Select-String -Pattern 'E301' -Quiet)) { $sawDead = $true; Log "watchdog noted dead tunnel after $([int]((Get-Date)-$t2).TotalSeconds)s"; Shot '05b-watchdog' }
+    if ($sawDead -and ((Get-Date) - $t2).TotalSeconds -gt 60) { break }
   }
-  Log "WATCHDOG_DEAD_TUNNEL detected=$sawDead reconnected=$back after $([int]((Get-Date)-$t2).TotalSeconds)s badge='$(Badge $p.Id)'"
+  $new0 = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $mark0
+  $autoRace0 = [bool]($new0 | Select-String 'اجرای هم‌زمان')
+  Log "WATCHDOG_DEAD_TUNNEL detected=$sawDead auto_race=$autoRace0 NO_AUTO_RECONNECT=$($sawDead -and -not $autoRace0) after $([int]((Get-Date)-$t2).TotalSeconds)s badge='$(Badge $p.Id)'"
   Shot '05c-after-watchdog'
   # --- v0.10.6: قطع کردن وقتی تونل مرده است → اینترنت مستقیم باید بدون ریستارت برگردد ---
   if ((Badge $p.Id) -like '*متصل*') {
@@ -118,51 +121,62 @@ if ($connected) {
   $null = Press $p.Id @('اتصال'); $t1 = Get-Date
   while (((Get-Date) - $t1).TotalSeconds -lt 120) { Start-Sleep 4; if ((Badge $p.Id) -like '*متصل*') { break } }
   Log "RECONNECT badge='$(Badge $p.Id)' after $([int]((Get-Date)-$t1).TotalSeconds)s"; Shot '07-reconnected'; Dump $p.Id
-  # --- v0.10.6 fix2 regression: after a connection BREAKS, the next race must connect (no app restart) ---
-  # Each case: break the live tunnel, wait for the app to notice (E30x), and assert it is connected again with a fresh race.
-  function WaitReconnect($label, $codes, $secs) {
-    $tb = Get-Date; $mark = (Get-Content $applog -ErrorAction SilentlyContinue | Measure-Object -Line).Lines; $saw = $false; $ok = $false
+  # --- v0.10.6 (no auto-reconnect): after a connection BREAKS, the app must clean up and show «قطع» (disconnected),
+  #     and must NOT start a new race by itself. The user reconnects with the button.
+  function WaitDropped($label, $codes, $secs, [bool]$expectOff) {
+    $tb = Get-Date; $mark = (Get-Content $applog -ErrorAction SilentlyContinue | Measure-Object -Line).Lines; $saw = $false; $off = $false
     while (((Get-Date) - $tb).TotalSeconds -lt $secs) {
       Start-Sleep 4
       $new = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $mark
-      if (-not $saw -and ($new | Select-String -Pattern $codes -Quiet)) { $saw = $true; Log "  $label detected after $([int]((Get-Date)-$tb).TotalSeconds)s" }
-      if ($saw -and (Badge $p.Id) -eq '● متصل') { $ok = $true; break }
+      if (-not $saw -and ($new | Select-String -Pattern $codes -Quiet)) { $saw = $true; $tsaw = Get-Date; Log "  $label detected after $([int]((Get-Date)-$tb).TotalSeconds)s" }
+      if ($saw -and (Badge $p.Id) -eq '● قطع') { $off = $true }
+      if ($saw -and ((Get-Date) - $tsaw).TotalSeconds -ge 45) { break }   # 45 s of watching after the drop: no race may start
     }
     $new = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $mark
-    $left = ($new | Select-String 'E405' | ForEach-Object { $_.Line }) -join ' | '
-    $raceOk = [bool]($new | Select-String '✓ .* وصل شد')
-    $silent = [bool]($new | Select-String 'اجرای هم‌زمان') -and -not $raceOk -and -not ($new | Select-String 'E102|E501|E502')
-    Log "BREAK_TEST $label detected=$saw reconnected=$ok race_ok=$raceOk silent_race_end=$silent E405='$left' after $([int]((Get-Date)-$tb).TotalSeconds)s badge='$(Badge $p.Id)'"
-    $adapters = (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RahVPN*' } | Measure-Object).Count
-    Log "  adapters RahVPN*=$adapters engines=$((Get-Process aether,sing-box,psiphon-tunnel-core -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ',')"
+    $autoRace = [bool]($new | Select-String 'اجرای هم‌زمان')
+    $badgeNow = Badge $p.Id
+    $engines = (Get-Process aether,sing-box,psiphon-tunnel-core -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ','
+    $adapters = (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RahVPN*' -and $_.Status -eq 'Up' } | Measure-Object).Count
+    $net = ''
+    if ($expectOff) { for ($k = 0; $k -lt 10 -and -not $net; $k++) { $net = (curl.exe -4 -s -m 6 https://icanhazip.com); if (-not $net) { Start-Sleep 3 } } }
+    $ok = $saw -and -not $autoRace
+    if ($expectOff) { $ok = $saw -and -not $autoRace -and $off -and ($badgeNow -eq '● قطع') -and -not $engines -and $adapters -eq 0 -and [bool]$net }
+    Log "BREAK_TEST $label detected=$saw disconnected=$off auto_race=$autoRace badge='$badgeNow' engines='$engines' adapters_up=$adapters internet_ok=$([bool]$net) EXPECT='disconnected, no automatic reconnect' OK=$ok after $([int]((Get-Date)-$tb).TotalSeconds)s"
     return $ok
+  }
+  function ManualConnect($label) {
+    $null = Press $p.Id @('اتصال'); $tm = Get-Date
+    while (((Get-Date) - $tm).TotalSeconds -lt 150) { Start-Sleep 4; if ((Badge $p.Id) -eq '● متصل') { break } }
+    Log "MANUAL_CONNECT after $label badge='$(Badge $p.Id)' after $([int]((Get-Date)-$tm).TotalSeconds)s"
   }
   $bt = @{}
   if ((Badge $p.Id) -eq '● متصل') {
-    # 1) winner engine killed → E303 → full teardown → new race must connect
+    # 1) winner engine killed → E303 → full teardown → «قطع», no new race
     Get-Process aether -ErrorAction SilentlyContinue | Stop-Process -Force; Log "killed aether"
-    $bt['engine_killed'] = @(WaitReconnect 'engine_killed' 'E303|E301' 200)[-1]
+    $bt['engine_killed'] = @(WaitDropped 'engine_killed' 'E303|E302' 120 $true)[-1]
     Shot '07b-after-engine-kill'
+    ManualConnect 'engine_killed'
   }
   if ((Badge $p.Id) -eq '● متصل') {
-    # 2) sing-box (TUN) killed hard → leftover adapter/routes must be cleaned before the next race → E302 → reconnect
+    # 2) sing-box (TUN) killed hard → E302 → adapter/routes cleaned → «قطع», no new race
     Get-Process sing-box -ErrorAction SilentlyContinue | Stop-Process -Force; Log "killed sing-box"
-    $bt['singbox_killed'] = @(WaitReconnect 'singbox_killed' 'E302|E301' 200)[-1]
+    $bt['singbox_killed'] = @(WaitDropped 'singbox_killed' 'E302|E303' 120 $true)[-1]
     Shot '07c-after-singbox-kill'
+    ManualConnect 'singbox_killed'
   }
   if ((Badge $p.Id) -eq '● متصل') {
-    # 3) network break for the engines (firewall blocks aether/psiphon for 50 s): tunnel dies, races during the outage fail,
-    #    and after the network is back a race must connect again without restarting the app
+    # 3) network break for the engines (firewall blocks aether/psiphon for 50 s): watchdog notes the dead tunnel (E301)
+    #    and must NOT start a race by itself
     $fw = @()
     foreach ($exe in @("$PWD\engines\aether.exe", "$PWD\engines\psiphon-tunnel-core.exe")) {
       $fw += New-NetFirewallRule -DisplayName "RahTestBlock" -Direction Outbound -Program $exe -Action Block -ErrorAction SilentlyContinue
     }
-    Log "firewall block on engines: rules=$($fw.Count) profiles=$((Get-NetFirewallProfile | ForEach-Object { "$($_.Name):$($_.Enabled)" }) -join ',')"
-    Start-Sleep 50
+    Log "firewall block on engines: rules=$($fw.Count)"
+    $bt['net_break'] = @(WaitDropped 'net_break' 'E301|E303|E302|E305' 120 $false)[-1]
     Remove-NetFirewallRule -DisplayName "RahTestBlock" -ErrorAction SilentlyContinue; Log "firewall block removed"
-    $bt['net_break'] = @(WaitReconnect 'net_break' 'E301|E303|E102|E304|E305' 300)[-1]
     Shot '07d-after-net-break'
   }
+  $bt['dead_tunnel'] = ($sawDead -and -not $autoRace0)
   Log "BREAK_TESTS $(($bt.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ') ALL_OK=$(-not ($bt.Values -contains $false))"
   $null = Press $p.Id @('قطع'); Start-Sleep 5
 }
