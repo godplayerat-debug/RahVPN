@@ -174,7 +174,6 @@ jobs:
 
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
-    # No x86 folder: aether (every connection method runs through it) has no 32-bit Windows build.
     needs: [build-test, windows-arm64]
     runs-on: ubuntu-latest
     timeout-minutes: 10
