@@ -36,7 +36,30 @@
 ### فایل‌ها
 - ویندوز: Windows.zip (Universal)، Windows-x64.zip، Windows-arm64.zip
 - اندروید: universal.apk، arm64-v8a.apk، armeabi-v7a.apk، x86_64.apk
-- کد منبع کامل (GPL-3.0) همراه همین نسخه.
+- کد منبع کامل (GPL-3.0) در همین مخزن؛ بخش «کد منبع» را ببینید.
+
+## کد منبع
+
+همهٔ کد منبع RahVPN در همین مخزن است و با مجوز GPL-3.0 منتشر می‌شود. هر فایل نسخه‌ها مستقیم از همین کد و با GitHub Actions ساخته می‌شود؛ هر ریلیس به همان تگی اشاره دارد که از آن ساخته شده.
+
+| بخش | مسیر |
+|---|---|
+| برنامهٔ ویندوز (C# / .NET) | `src/app/` |
+| برنامهٔ اندروید (Kotlin) | `android/` |
+| ورکر آمار و گزارش خطا (Cloudflare) | `worker/worker.js` |
+| ساخت و تست خودکار | `.github/workflows/` |
+| اسکریپت اجرای Universal و تست‌ها | `tools/` |
+
+**ساخت:**
+- ویندوز: `dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config`
+- اندروید: `gradle -p android assembleRelease`
+- مراحل کامل (دانلود موتورها، امضا، تست) در `.github/workflows/rahvpn.yml` و `.github/workflows/android.yml` است.
+
+**موتورهای شخص ثالث** در مخزن نگه داشته نمی‌شوند و هنگام ساخت از نسخه‌های رسمی خودشان دانلود می‌شوند (جزئیات در `engines/README.md`):
+- [sing-box](https://github.com/SagerNet/sing-box) 1.14.7
+- [Aether](https://github.com/CluvexStudio/Aether) 2.4.0 (همراه psiphon-tunnel-core)
+- [wintun](https://www.wintun.net/) 0.14.1
+- [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) 2.20.0 (اندروید)
 
 ## ساخته‌شده با
 RahVPN این ابزارهای رایگان و متن‌باز را کنار هم می‌گذارد و بین آن‌ها خودکار جابه‌جا می‌شود. از سازندگانشان سپاسگزاریم:
