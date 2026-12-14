@@ -40,6 +40,7 @@ internal sealed class Proc : IDisposable
 	}
 	void Write(string l) { if (l != null) lock (log) try { log.WriteLine(l); } catch { } }
 	internal bool Exited { get { try { return p.HasExited; } catch { return true; } } }
+	internal int ExitCode { get { try { return p.HasExited ? p.ExitCode : 0; } catch { return -1; } } }
 	/// <summary>
 	/// بستن مؤدبانه با Ctrl+C تا sing-box مسیرها، DNS و آداپتور TUN را خودش پاک کند؛ بعد از ۸ ثانیه بستن اجباری.
 	/// v0.10.6 (fix2) — ریشهٔ «بعد از اولین قطع، هیچ اتصالی وصل نمی‌شود تا برنامه بسته و باز شود»:
@@ -85,11 +86,13 @@ internal sealed class Proc : IDisposable
 	{
 		try { using var k = Process.Start(new ProcessStartInfo("taskkill", $"/PID {pid} /T /F") { UseShellExecute = false, CreateNoWindow = true }); k.WaitForExit(5000); } catch { }
 	}
+	/// <summary>نام پردازش همهٔ موتورها (v0.11.0: rah-outline هم؛ «ترمیم اینترنت سیستم» و پاک‌سازی قبل از مسابقه آن را هم می‌بندند).</summary>
+	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline" };
 	/// <summary>تعداد موتورهای در حال اجرا از پوشهٔ engines ما.</summary>
 	internal static int CountOurs()
 	{
 		int k = 0;
-		foreach (var n in new[] { "sing-box", "psiphon-tunnel-core", "aether" })
+		foreach (var n in EngineNames)
 			foreach (var x in Process.GetProcessesByName(n))
 				try { if (x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) k++; } catch { } finally { x.Dispose(); }
 		return k;
@@ -98,9 +101,10 @@ internal sealed class Proc : IDisposable
 	internal static int KillStrays()
 	{
 		int k = 0;
-		foreach (var n in new[] { "sing-box", "psiphon-tunnel-core", "aether" })
+		foreach (var n in EngineNames)
 			foreach (var x in Process.GetProcessesByName(n))
-				try { if (x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) { x.Kill(); x.WaitForExit(3000); k++; } } catch { } finally { x.Dispose(); }
+				// rah-outline فقط مال راه است: هر نسخهٔ جامانده (حتی از پوشهٔ نصب دیگر) بسته می‌شود
+				try { if (n == "rah-outline" || x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) { x.Kill(); x.WaitForExit(3000); k++; } } catch { } finally { x.Dispose(); }
 		return k;
 	}
 }
@@ -179,15 +183,37 @@ internal sealed class Trace
 /// <summary>یک روش اتصال Aether روی پورت مخصوص خودش.</summary>
 internal sealed class Candidate : IDisposable
 {
-	internal readonly string Name; internal readonly int Port; internal readonly bool Foreign, Psiphon, Nat64;
+	internal readonly string Name; internal readonly int Port; internal readonly bool Psiphon, Nat64;
+	/// <summary>خروجی غیرایرانی؟ برای Outline بعد از گزارش موتور تعیین می‌شود (NAT64 فعال = خارجی).</summary>
+	internal bool Foreign;
+	/// <summary>v0.11.0: روش Outline (موتور rah-outline.exe، نه aether).</summary>
+	internal readonly bool Outline;
+	/// <summary>v0.11.0: روش پشتیبان دیر (Outline در حالت خودکار): مسابقه را برای «روش خارجی باقی‌مانده» منتظر نمی‌گذارد.</summary>
+	internal readonly bool Late;
+	/// <summary>Outline: NAT64 واقعاً فعال شد (IP مقصد = دروازهٔ خارجی) و نام دروازه.</summary>
+	internal volatile bool Nat64Active; internal volatile string Gateway;
+	/// <summary>یادداشتی که مسابقه بعد از وصل شدن در لاگ می‌آورد (مثلاً E111/E112 برای Outline).</summary>
+	internal volatile string Notice;
+	/// <summary>نام فایل لاگ موتور این روش (بدون .log).</summary>
+	internal string LogName => Outline ? "outline" : "aether-" + Name;
 	readonly string args; readonly int delay;
 	Proc proc; volatile bool disposed; readonly object pl = new object();
 	internal Trace Trace; internal string Why; internal volatile string Stage;
 	internal TimeSpan Took;
 
-	Candidate(string name, string args, int port, int delay)
+	Candidate(string name, string args, int port, int delay, bool late = false)
 	{
-		Name = name; Port = port; this.delay = delay;
+		Name = name; Port = port; this.delay = delay; Late = late;
+		if (name.StartsWith("outline"))
+		{
+			// v0.11.0: موتور Outline SDK؛ با IPv6 از دروازه‌های NAT64 همین برنامه (Nat64Prefixes) و بدون IPv6 مستقیم
+			Outline = true;
+			string od = Path.Combine(Paths.Root, "id", name);
+			Directory.CreateDirectory(od);
+			string n64 = Tunnel.HasIPv6() ? " -nat64 " + string.Join(",", Nat64Prefixes.Select(x => $"{x.Item1}={x.Item2}")) : "";
+			this.args = $"-listen 127.0.0.1:{port}{n64} -cache \"{od}\\strategy\" -find-timeout {(late ? 40 : 75)}s";
+			return;
+		}
 		Psiphon = name.Contains("psiphon");
 		Nat64 = name.Contains("nat64");
 		// v0.10.6: gool/mim/gool-classic «WARP روی WARP» هستند و کلادفلر به کاربر ایرانی خروجی ایران می‌دهد؛ پس «خارجی» نیستند.
@@ -206,13 +232,13 @@ internal sealed class Candidate : IDisposable
 	/// </summary>
 	internal static volatile bool FreshScan;
 
-	internal string Title => Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string Title => Outline ? (Nat64Active ? "Outline + NAT64 (IP خارجی)" : "Outline (عبور از فیلتر DNS/SNI)") : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
 	internal static string PsiphonRegion;
 	/// <summary>پیشوندهای /96 سرویس عمومی NAT64 (https://v6tools.kasperd.dk/nat64handoff/service).</summary>
-	static readonly (string, string)[] Nat64Prefixes = { ("de", "2a01:4f8:c2c:123f:64::"), ("fi", "2a01:4f9:c010:3f02:64::"), ("uk", "2a00:1098:2b::") };
+	internal static readonly (string, string)[] Nat64Prefixes = { ("de", "2a01:4f8:c2c:123f:64::"), ("fi", "2a01:4f9:c010:3f02:64::"), ("uk", "2a00:1098:2b::") };
 	internal static List<Candidate> For(Mode m)
 	{
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
@@ -236,6 +262,10 @@ internal sealed class Candidate : IDisposable
 		A(new[] { auto, Mode.WireGuard }, "wg", "--wg", 10813, 0);
 		A(new[] { auto, Mode.Masque }, "masque", "--masque --h2", 10812, 0);   // HTTP/2 روی TCP؛ QUIC در ایران معمولاً بسته است
 		A(new[] { auto, Mode.Masque }, "masque-h3", "--masque", 10818, m == Mode.Auto ? 5 : 0);
+		// v0.11.0: Outline SDK (DNS رمزشده + تکه‌تکه کردن TLS/TCP، با IPv6 از دروازهٔ NAT64). در خودکار فقط پشتیبان دیر:
+		// ۴۵ ثانیه بعد شروع می‌شود و اگر روش دیگری زودتر وصل شد اصلاً اجرا نمی‌شود؛ مسابقه را منتظر نمی‌گذارد.
+		if (m == Mode.Outline) l.Add(new Candidate("outline", "", 10840, 0));
+		else if (m == Mode.Auto && File.Exists(Paths.Engine("rah-outline.exe"))) l.Add(new Candidate("outline-late", "", 10840, 45, late: true));
 		if (hasPs)
 		{
 			// خروجی واقعاً خارجی (نه IP ایرانیِ WARP): aether → warp → psiphon → اینترنت
@@ -251,6 +281,7 @@ internal sealed class Candidate : IDisposable
 	/// <summary>اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند.</summary>
 	internal async Task<bool> RunAsync(CancellationToken ct)
 	{
+		if (Outline) return await RunOutlineAsync(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
@@ -287,6 +318,55 @@ internal sealed class Candidate : IDisposable
 	}
 
 	/// <summary>
+	/// v0.11.0: Outline — صبر تا موتور روش عبور (DNS/TLS) را پیدا کند (stats: ready=1)، بعد trace واقعی از داخل SOCKS.
+	/// با NAT64 خروجی باید غیرایرانی باشد؛ بدون NAT64 خروجی همان IP خود کاربر است (فقط رفع فیلتر).
+	/// </summary>
+	async Task<bool> RunOutlineAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew(); int irHits = 0;
+		try
+		{
+			if (delay > 0) { Stage = "پشتیبان دیر"; await Task.Delay(delay * 1000, ct); Stage = null; }
+			if (!Spawn(ct)) return false;
+			bool wantV6 = args.Contains(" -nat64 ");
+			while (sw.Elapsed.TotalSeconds < 120)
+			{
+				await Task.Delay(1000, ct);
+				if (proc.Exited)
+				{
+					int code = proc.ExitCode;
+					Why = code == 2 ? Err.Note(Err.OutlineNoStrategy, "هیچ ترکیب DNS/TLS سایت‌های آزمون را باز نکرد؛ روش‌های دیگر (WireGuard/MASQUE/Psiphon) را امتحان کنید")
+						: code == 4 ? Err.Note(Err.OutlinePort, $"پورت {Port} دست برنامهٔ دیگری است؛ «ترمیم اینترنت سیستم» را بزنید یا ویندوز را ری‌استارت کنید")
+						: $"[{Err.EngineExited}] موتور Outline بسته شد (کد {code}، لاگ outline.log)";
+					return false;
+				}
+				var st = await OutlineStats.GetAsync(Port, 3000, ct);
+				if (st == null) { Stage = "راه‌اندازی"; continue; }
+				if (!st.Ready) { Stage = wantV6 && st.Mode == "nat64" ? $"جستجوی روش عبور (NAT64 {st.Gw})" : "جستجوی روش عبور"; continue; }
+				Nat64Active = st.Mode == "nat64"; Foreign = Nat64Active; Gateway = st.Gw;
+				var t = await Trace.ViaSocksAsync(Port, 7000, ct);
+				if (t == null) { Stage = "بررسی خروجی"; continue; }
+				if (Nat64Active && string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
+				{
+					Stage = "خروجی ایران";
+					if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی NAT64 ایران بود"; return false; }
+					continue;
+				}
+				if (!Nat64Active)
+					Notice = wantV6 ? Err.Note(Err.OutlineNat64Down, "دروازه‌های NAT64 جواب ندادند؛ فقط عبور از فیلتر DNS/SNI — IP شما عوض نمی‌شود")
+						: Err.Note(Err.OutlineNoIPv6, "اینترنت شما IPv6 ندارد؛ فقط عبور از فیلتر DNS/SNI — IP شما عوض نمی‌شود (اینترنت همراه معمولاً IPv6 دارد)");
+				Trace = t; Took = sw.Elapsed; return true;
+			}
+			Why = Err.Note(Err.OutlineNoStrategy, "موتور در ۱۲۰ ثانیه آماده نشد");
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+
+	/// <summary>Outline: تعداد اتصال‌هایی که موتور تا الان رد کرده (برای اثبات عبور ترافیک سیستم از موتور)؛ ‎-1 اگر جواب نداد.</summary>
+	internal async Task<long> OutlineConnsAsync(CancellationToken ct) => (await OutlineStats.GetAsync(Port, 3000, ct))?.Conns ?? -1;
+
+	/// <summary>
 	/// v0.10.6: ساخت پردازش زیر قفل؛ اگر مسابقه همزمان این روش را Dispose کرده باشد، پردازش تازه همان‌جا بسته می‌شود
 	/// (قبلاً پردازشی که درست بعد از Dispose ساخته می‌شد زنده می‌ماند، پورت را نگه می‌داشت و مسابقهٔ بعد را خراب می‌کرد).
 	/// </summary>
@@ -295,7 +375,7 @@ internal sealed class Candidate : IDisposable
 		lock (pl)
 		{
 			if (disposed || ct.IsCancellationRequested) return false;
-			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			proc = new Proc(Paths.Engine(Outline ? "rah-outline.exe" : "aether.exe"), args, LogName);
 			return true;
 		}
 	}
@@ -310,7 +390,46 @@ internal sealed class Candidate : IDisposable
 	}
 }
 
-internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon }
+internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Outline }
+
+/// <summary>v0.11.0: وضعیت موتور Outline از SOCKS (CONNECT به rah-stats.invalid:1 → یک خط «ready=1 mode=nat64 gw=de conns=3 …»).</summary>
+internal sealed class OutlineStats
+{
+	internal bool Ready; internal string Mode = "", Gw = ""; internal long Conns;
+	internal static OutlineStats Parse(string line)
+	{
+		if (line == null || !line.StartsWith("ready=")) return null;
+		var o = new OutlineStats();
+		foreach (var tok in line.Trim().Split(' '))
+		{
+			var kv = tok.Split(new[] { '=' }, 2); if (kv.Length != 2) continue;
+			switch (kv[0]) { case "ready": o.Ready = kv[1] == "1"; break; case "mode": o.Mode = kv[1]; break; case "gw": o.Gw = kv[1]; break; case "conns": long.TryParse(kv[1], out o.Conns); break; }
+		}
+		return o;
+	}
+	internal static async Task<OutlineStats> GetAsync(int port, int timeoutMs, CancellationToken ct)
+	{
+		using var c = new TcpClient();
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(timeoutMs);
+		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
+		try
+		{
+			await c.ConnectAsync("127.0.0.1", port);
+			var s = c.GetStream(); var b = new byte[512];
+			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3);
+			if (await s.ReadAsync(b, 0, 2) < 2) return null;
+			byte[] host = Encoding.ASCII.GetBytes("rah-stats.invalid");
+			var req = new List<byte> { 5, 1, 0, 3, (byte)host.Length }; req.AddRange(host); req.AddRange(new byte[] { 0, 1 });
+			await s.WriteAsync(req.ToArray(), 0, req.Count);
+			var sb = new StringBuilder(); int n;
+			while (sb.Length < 2048 && (n = await s.ReadAsync(b, 0, b.Length)) > 0) sb.Append(Encoding.ASCII.GetString(b, 0, n));
+			string all = sb.ToString();
+			return all.Length > 10 && all[1] == (char)0 ? Parse(all.Substring(10)) : null;
+		}
+		catch { return null; }
+	}
+}
 
 /// <summary>مسابقهٔ روش‌ها + sing-box TUN.</summary>
 internal sealed class Tunnel : IDisposable
@@ -348,7 +467,8 @@ internal sealed class Tunnel : IDisposable
 		if (strays > 0) log.Report(Err.Note(Err.StraysKilled, $"{strays} پردازش"));
 		// v0.10.6 fix2: هیچ مسابقه‌ای روی باقی‌ماندهٔ تونل قبلی (کارت/مسیر RahVPN، sing-box) شروع نمی‌شود
 		EnsureClean(log);
-		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe");
+		if (mode != Mode.Outline && !File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe");
+		if (mode == Mode.Outline && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		var all = Candidate.For(mode);
 		if (all.Count == 0)
@@ -362,7 +482,7 @@ internal sealed class Tunnel : IDisposable
 		var pending = tasks.Keys.ToList();
 		Candidate winner = null, fallback = null;
 		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
-		TimeSpan graceEnd = TimeSpan.MaxValue, deadline = TimeSpan.FromSeconds(90);
+		TimeSpan graceEnd = TimeSpan.MaxValue, deadline = TimeSpan.FromSeconds(mode == Mode.Outline ? 120 : 90); // Outline: جستجوی روش تا ۷۵ ثانیه
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		try
 		{
@@ -375,9 +495,9 @@ internal sealed class Tunnel : IDisposable
 				{
 					if (fallback == null)
 					{
-						log.Report($"[{Err.RaceFailed}] زمان ۹۰ ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + string.Join("، ", pending.Select(t => tasks[t].Name)));
+						log.Report($"[{Err.RaceFailed}] زمان {deadline.TotalSeconds:0} ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + string.Join("، ", pending.Select(t => tasks[t].Name)));
 						// آخرین خط لاگ هر موتور: چرا وصل نشد (اسکن، پایهٔ ذخیره‌شده، Psiphon…) — برای گزارش کاربر
-						foreach (var t in pending) { var x = tasks[t]; var l = Tunnel.LastLines("aether-" + x.Name, 1); if (l.Length > 0) log.Report($"   {x.Name}: {(l.Length > 160 ? l.Substring(l.Length - 160) : l)}"); }
+						foreach (var t in pending) { var x = tasks[t]; var l = Tunnel.LastLines(x.LogName, 1); if (l.Length > 0) log.Report($"   {x.Name}: {(l.Length > 160 ? l.Substring(l.Length - 160) : l)}"); }
 					}
 					break;
 				}
@@ -396,8 +516,10 @@ internal sealed class Tunnel : IDisposable
 				var c = tasks[dt];
 				bool okc; try { okc = await dt; } catch (Exception ex) { okc = false; c.Why ??= $"[{Err.EngineExited}] {ex.GetType().Name}: {ex.Message}"; }
 				if (!okc) { log.Report($"✗ {c.Name}: {c.Why ?? "وصل نشد"}"); continue; }
-				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo})");
-				bool foreignLeft = pending.Any(t => tasks[t].Foreign);
+				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo})" + (c.Outline ? (c.Nat64Active ? $" — NAT64 از دروازهٔ {c.Gateway}" : " — بدون تغییر IP") : ""));
+				if (c.Notice != null) log.Report("⚠ " + c.Notice);
+				// v0.11.0: پشتیبان دیر (Outline در خودکار) مسابقه را منتظر نمی‌گذارد
+				bool foreignLeft = pending.Any(t => tasks[t].Foreign && !tasks[t].Late);
 				if (c.Foreign || !foreignLeft || mode != Mode.Auto) winner = c;
 				else if (fallback == null)
 				{
@@ -459,9 +581,20 @@ internal sealed class Tunnel : IDisposable
 		// تا وقتی ترافیک سیستم واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)
 		Trace before = null; try { before = await beforeTask; } catch { }
 		var sw = Stopwatch.StartNew(); Trace last = null;
+		// v0.11.0: Outline بدون NAT64 همان IP کاربر را دارد؛ پس عبور ترافیک سیستم با شمارندهٔ اتصال‌های موتور ثابت می‌شود
+		long oc0 = active.Outline ? await active.OutlineConnsAsync(ct) : 0;
 		while (sw.Elapsed.TotalSeconds < (active.Psiphon ? 60 : 25)) // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود
 		{
 			last = await Trace.DirectAsync(8000);
+			if (active.Outline)
+			{
+				if (last != null && last.Ip == active.Trace.Ip && !(active.Foreign && string.Equals(last.Loc, "IR", StringComparison.OrdinalIgnoreCase))
+					&& await active.OutlineConnsAsync(ct) > oc0)
+					return last;
+				if (singBox.Exited) break;
+				await Task.Delay(1500, ct);
+				continue;
+			}
 			// Psiphon هر بار ممکن است از سرور دیگری خارج شود (E203 کاذب در 0.10.6)؛ کافی است IP با IP واقعی فرق کند
 			bool psOk = active.Psiphon && last != null && before != null && last.Ip != before.Ip;
 			if (last != null && (last.Ip == active.Trace.Ip || (!active.Psiphon && last.IsWarp) || psOk)

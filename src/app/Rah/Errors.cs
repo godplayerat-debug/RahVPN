@@ -6,7 +6,7 @@ using System.Linq;
 namespace Rah;
 
 /// <summary>
-/// کدهای خطای راه (v0.10.6). هر خطا یک کد ثابت دارد که در لاگ، صفحهٔ برنامه و گزارش ورکر می‌آید.
+/// کدهای خطای راه (v0.10.6؛ E110–E113 برای Outline در v0.11.0). هر خطا یک کد ثابت دارد که در لاگ، صفحهٔ برنامه و گزارش ورکر می‌آید.
 /// دسته‌ها: 1xx مسابقهٔ روش‌ها • 2xx تونل sing-box • 3xx نگهبان اتصال • 4xx پاک‌سازی/ترمیم شبکه • 5xx کاربر/زمان • 9xx غیرمنتظره
 /// </summary>
 internal static class Err
@@ -21,6 +21,10 @@ internal static class Err
 		EngineMissing  = "E107", // aether.exe یا sing-box.exe پیدا نشد (آنتی‌ویروس؟)
 		PortsBusy      = "E108", // v0.10.6: پورت‌های روش‌ها هنوز دست پردازش قبلی است (بعد از ۵ ثانیه صبر)
 		ModeFallback   = "E109", // v0.10.6 fix2: اتصال دوبارهٔ خودکار در حالت تک‌روشی (WireGuard/MASQUE) دو بار شکست خورد → یک مسابقهٔ کامل (خودکار)
+		OutlineNoStrategy = "E110", // v0.11.0: موتور Outline هیچ ترکیب DNS رمزشده/تکه‌تکه کردن TLS پیدا نکرد که سایت‌های آزمون را باز کند
+		OutlineNat64Down  = "E111", // v0.11.0: IPv6 هست ولی هیچ دروازهٔ NAT64 جواب نداد → Outline بدون تغییر IP (فقط رفع فیلتر DNS/SNI)
+		OutlineNoIPv6     = "E112", // v0.11.0: اینترنت IPv6 ندارد → Outline بدون NAT64، IP عوض نمی‌شود
+		OutlinePort       = "E113", // v0.11.0: پورت محلی موتور Outline (10840) آزاد نیست
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -54,6 +58,10 @@ internal static class Err
 		[EngineMissing] = "فایل موتور پیدا نشد (آنتی‌ویروس را بررسی کنید)",
 		[PortsBusy] = "پورت روش‌ها هنوز آزاد نشده",
 		[ModeFallback] = "حالت انتخابی وصل نشد؛ مسابقهٔ کامل",
+		[OutlineNoStrategy] = "Outline راه عبوری از فیلتر پیدا نکرد",
+		[OutlineNat64Down] = "دروازهٔ NAT64 در دسترس نبود؛ IP عوض نمی‌شود",
+		[OutlineNoIPv6] = "بدون IPv6؛ Outline فقط فیلتر را دور می‌زند و IP عوض نمی‌شود",
+		[OutlinePort] = "پورت موتور Outline آزاد نیست",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",

@@ -55,18 +55,53 @@ class Trace(val ip: String, val loc: String, val colo: String, val warp: String)
     }
 }
 
-enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon }
+enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Outline }
+
+/** v0.11.0: وضعیت موتور Outline از SOCKS (CONNECT به rah-stats.invalid:1 → «ready=1 mode=nat64 gw=de conns=3 …»). */
+class OutlineStats(val ready: Boolean, val mode: String, val gw: String, val conns: Long) {
+    companion object {
+        fun parse(line: String?): OutlineStats? {
+            if (line == null || !line.startsWith("ready=")) return null
+            val m = HashMap<String, String>()
+            line.trim().split(' ').forEach { val k = it.indexOf('='); if (k > 0) m[it.substring(0, k)] = it.substring(k + 1) }
+            return OutlineStats(m["ready"] == "1", m["mode"] ?: "", m["gw"] ?: "", m["conns"]?.toLongOrNull() ?: 0)
+        }
+
+        fun get(port: Int, timeoutMs: Int = 3000): OutlineStats? { try {
+            return Socket().use { s ->
+                s.soTimeout = timeoutMs
+                s.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+                val o = s.getOutputStream(); val i = DataInputStream(s.getInputStream()); val b = ByteArray(512)
+                o.write(byteArrayOf(5, 1, 0)); i.readFully(b, 0, 2)
+                val host = "rah-stats.invalid".toByteArray()
+                o.write(byteArrayOf(5, 1, 0, 3, host.size.toByte()) + host + byteArrayOf(0, 1))
+                i.readFully(b, 0, 10)
+                if (b[1].toInt() != 0) return null
+                val out = ByteArrayOutputStream()
+                while (out.size() < 2048) { val n = i.read(b); if (n <= 0) break; out.write(b, 0, n) }
+                parse(out.toString("US-ASCII"))
+            }
+        } catch (e: Exception) { return null } }
+    }
+}
 
 /** یک روش اتصال Aether روی پورت مخصوص خودش (پروسهٔ libaether.so) — هم‌منطق با Engines.cs 0.10.3 */
 class Candidate(ctx: Context, val name: String, args: String, val port: Int, private val delay: Int) {
     val psiphon = name.contains("psiphon")
     val nat64 = name.contains("nat64")
-    val foreign = psiphon || nat64 || name == "gool" || name == "mim" || name == "gool-classic"
-    val title get() = if (psiphon) "Psiphon" else if (foreign) "اتصال با NAT64" else if (name == "wg") "WireGuard" else "MASQUE"
-    private val exe = File(ctx.applicationInfo.nativeLibraryDir, "libaether.so").path
+    /** v0.11.0: روش Outline (موتور librahoutline.so = rah-outline، نه aether). */
+    val outline = name.startsWith("outline")
+    /** Outline: NAT64 واقعاً فعال شد (مقصد IP دروازهٔ خارجی را می‌بیند) و نام دروازه؛ notice = یادداشت بعد از اتصال (بدون تغییر IP). */
+    @Volatile var nat64Active = false; @Volatile var gateway = ""; @Volatile var notice: String? = null
+    private val staticForeign = !outline && (psiphon || nat64 || name == "gool" || name == "mim" || name == "gool-classic")
+    val foreign get() = staticForeign || (outline && nat64Active)
+    val title get() = if (outline) (if (nat64Active) "Outline + NAT64 (IP خارجی)" else "Outline (عبور از فیلتر DNS/SNI)")
+        else if (psiphon) "Psiphon" else if (foreign) "اتصال با NAT64" else if (name == "wg") "WireGuard" else "MASQUE"
+    private val exe = File(ctx.applicationInfo.nativeLibraryDir, if (outline) "librahoutline.so" else "libaether.so").path
     private val workDir = ctx.filesDir
     private val idDir: String
-    private val logFile = File(File(ctx.filesDir, "logs").apply { mkdirs() }, "aether-$name.log")
+    private val logFile = File(File(ctx.filesDir, "logs").apply { mkdirs() }, if (outline) "outline.log" else "aether-$name.log")
+    private val wantV6: Boolean
     private val argv: List<String>
     @Volatile private var proc: Process? = null
     @Volatile private var cancelled = false
@@ -79,9 +114,14 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
         idDir = id
         // با --psiphon پروکسی خروجی خارجی روی --psiphon-bind است (= port)؛ تونل خود aether روی port+10
         val chained = "--psiphon" in args.split(" ")
+        wantV6 = outline && hasIPv6(ctx)
         val ps = if (!psiphon) emptyList() else listOf("--psiphon-bin", File(ctx.applicationInfo.nativeLibraryDir, "libpsiphon.so").path,
             "--psiphon-dir", "$id/psiphon") + (if (chained) listOf("--psiphon-bind", "127.0.0.1:$port") else listOf("--psiphon-config", dnsConfig(ctx, id)))
-        argv = listOf(exe) + args.split(" ").filter { it.isNotEmpty() } + ps + listOf("--bind", "127.0.0.1:${if (chained) port + 10 else port}", "--scan", "turbo",
+        argv = if (outline)
+            // v0.11.0: با IPv6 از دروازه‌های NAT64 همین برنامه؛ بدون IPv6 مستقیم. باینری استاتیک است و resolv.conf ندارد → بدون DNS سیستم
+            listOf(exe, "-listen", "127.0.0.1:$port", "-no-system-dns", "-cache", "$id/strategy", "-find-timeout", "75s") +
+                (if (wantV6) listOf("-nat64", NAT64.joinToString(",") { "${it.first}=${it.second}" }) else emptyList())
+        else listOf(exe) + args.split(" ").filter { it.isNotEmpty() } + ps + listOf("--bind", "127.0.0.1:${if (chained) port + 10 else port}", "--scan", "turbo",
             if (nat64) "-6" else "-4", "--quick-reconnect", "--fragment",
             "--config", "$id/aether.toml", "--masque-config", "$id/aether-masque.toml")
     }
@@ -102,6 +142,7 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
 
     /** اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند. */
     fun run(): Boolean {
+        if (outline) return runOutline()
         val t0 = System.currentTimeMillis(); var irHits = 0; var restarts = 0
         try {
             if (delay > 0) sleepUnlessCancelled(delay * 1000L)
@@ -129,6 +170,49 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
                 trace = t; tookMs = System.currentTimeMillis() - t0
                 return true
             }
+        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e") }
+        return false
+    }
+
+    /**
+     * v0.11.0: Outline — صبر تا موتور روش عبور (DNS/TLS) را پیدا کند (stats ready=1)، بعد trace واقعی از داخل SOCKS.
+     * با NAT64 خروجی باید غیرایرانی باشد؛ بدون NAT64 خروجی همان IP خود کاربر است (فقط رفع فیلتر).
+     */
+    private fun runOutline(): Boolean {
+        val t0 = System.currentTimeMillis(); var irHits = 0
+        try {
+            if (delay > 0) sleepUnlessCancelled(delay * 1000L)
+            if (cancelled) return false
+            launch(0)
+            while (!cancelled && System.currentTimeMillis() - t0 < 120_000) {
+                sleepUnlessCancelled(1000)
+                if (cancelled) return false
+                if (exited) {
+                    val code = try { proc?.exitValue() ?: -1 } catch (_: Exception) { -1 }
+                    why = when (code) {
+                        2 -> "[E110] Outline راه عبوری از فیلتر پیدا نکرد — روش‌های دیگر (WireGuard/MASQUE/Psiphon) را امتحان کنید"
+                        4 -> "[E113] پورت موتور Outline آزاد نیست — برنامه را کامل ببندید و دوباره باز کنید"
+                        else -> "موتور Outline بسته شد (کد $code)"
+                    }
+                    return false
+                }
+                val st = OutlineStats.get(port)
+                if (st == null) { stage = "راه‌اندازی"; continue }
+                if (!st.ready) { stage = if (st.mode == "nat64") "جستجوی روش عبور (NAT64 ${st.gw})" else "جستجوی روش عبور"; continue }
+                nat64Active = st.mode == "nat64"; gateway = st.gw
+                val t = Trace.viaSocks(port, 7000)
+                if (t == null) { stage = "بررسی خروجی"; continue }
+                if (nat64Active && t.loc.equals("IR", ignoreCase = true)) {
+                    stage = "خروجی ایران"
+                    if (++irHits >= 3) { why = "خروجی NAT64 ایران بود"; return false }
+                    continue
+                }
+                if (!nat64Active) notice = if (wantV6) "[E111] دروازه‌های NAT64 جواب ندادند؛ فقط عبور از فیلتر DNS/SNI — IP شما عوض نمی‌شود"
+                    else "[E112] اینترنت شما IPv6 ندارد؛ فقط عبور از فیلتر DNS/SNI — IP شما عوض نمی‌شود (اینترنت همراه معمولاً IPv6 دارد)"
+                trace = t; tookMs = System.currentTimeMillis() - t0
+                return true
+            }
+            if (why == null) why = "[E110] موتور Outline در ۱۲۰ ثانیه آماده نشد"
         } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e") }
         return false
     }
@@ -174,7 +258,7 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
 
     companion object {
         /** پیشوندهای /96 سرویس عمومی NAT64 (https://v6tools.kasperd.dk/nat64handoff/service). */
-        private val NAT64 = arrayOf("de" to "2a01:4f8:c2c:123f:64::", "fi" to "2a01:4f9:c010:3f02:64::", "uk" to "2a00:1098:2b::")
+        val NAT64 = arrayOf("de" to "2a01:4f8:c2c:123f:64::", "fi" to "2a01:4f9:c010:3f02:64::", "uk" to "2a00:1098:2b::")
 
         /** کاندیداهای یک حالت انتخابی (هم‌منطق با Engines.cs 0.10.3). region: کد کشور Psiphon یا null (فقط در حالت Psiphon). */
         fun forMode(ctx: Context, m: Mode, region: String? = null, hasV6: Boolean = hasIPv6(ctx)): List<Candidate> {
@@ -201,6 +285,8 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
             a(arrayOf(auto, Mode.Psiphon), "wg-psiphon", "--wg --psiphon$pr", 10819, 0)       // WireGuard در ایران سریع وصل می‌شود
             a(arrayOf(auto, Mode.Psiphon), "psiphon", "--psiphon-only$pr", 10817, 0)
             a(arrayOf(auto, Mode.Psiphon), "psiphon-cdn", "--psiphon-only --psiphon-mode cdn$pr", 10820, 0) // فقط meek پشت CDN
+            // v0.11.0: Outline SDK (DNS رمزشده + تکه‌تکه کردن TLS/TCP؛ با IPv6 از دروازهٔ NAT64) — فقط حالت جدای خودش
+            a(arrayOf(Mode.Outline), "outline", "", 10840, 0)
             return l
         }
 
@@ -272,7 +358,7 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
             val roots = HashSet<Int>()
             procTable().forEach { (pid, e) ->
                 if (pid == me || e.cmd.isEmpty()) return@forEach
-                if (e.cmd.startsWith(lib) || e.cmd.contains("$files/") || e.cmd.contains("libaether.so") || e.cmd.contains("libpsiphon.so") || e.uid == myUid) roots.add(pid)
+                if (e.cmd.startsWith(lib) || e.cmd.contains("$files/") || e.cmd.contains("libaether.so") || e.cmd.contains("libpsiphon.so") || e.cmd.contains("librahoutline.so") || e.uid == myUid) roots.add(pid)
             }
             killAll(roots)
             if (roots.isNotEmpty()) Log.i("RahVPN", "RAH_KILLSTALE killed=${roots.size}")
@@ -287,6 +373,7 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
             killStale(ctx)
             val v6 = hasIPv6(ctx)
             val all = forMode(ctx, mode, region, v6)
+            if (mode == Mode.Outline) log(if (v6) "Outline: IPv6 دارید؛ ترافیک از دروازهٔ NAT64 خارجی می‌رود و IP عوض می‌شود." else "⚠ Outline: این اینترنت IPv6 ندارد؛ فقط فیلتر DNS/SNI دور زده می‌شود و IP شما عوض نمی‌شود.")
             if (all.any { it.nat64 } && !v6)
                 log("⚠ این اینترنت IPv6 عمومی ندارد؛ روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد).")
             log("اجرای هم‌زمان ${all.size} روش: ${all.joinToString("، ") { it.name }}")
@@ -295,7 +382,7 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
             val pending = all.toMutableList()
             var winner: Candidate? = null; var fallback: Candidate? = null
             var graceEnd = Long.MAX_VALUE
-            val start = System.currentTimeMillis(); val deadline = start + 90_000
+            val start = System.currentTimeMillis(); val deadline = start + if (mode == Mode.Outline) 120_000 else 90_000
             var nextTick = start + 10_000
             while (pending.isNotEmpty() && winner == null && !cancelled()) {
                 val now = System.currentTimeMillis()
@@ -310,7 +397,9 @@ class Candidate(ctx: Context, val name: String, args: String, val port: Int, pri
                 val (c, ok) = q.poll(minOf(minOf(graceEnd, deadline, nextTick) - now, 500).coerceAtLeast(1), TimeUnit.MILLISECONDS) ?: continue
                 pending.remove(c)
                 if (!ok) { if (!cancelled()) log("✗ ${c.name}: ${c.why ?: "وصل نشد"}"); continue }
-                log("✓ ${c.name} در ${c.tookMs / 1000} ثانیه وصل شد (${c.trace?.loc}، ${c.trace?.colo})")
+                log("✓ ${c.name} در ${c.tookMs / 1000} ثانیه وصل شد (${c.trace?.loc}، ${c.trace?.colo})" +
+                    if (c.outline) (if (c.nat64Active) " — NAT64 از دروازهٔ ${c.gateway}" else " — بدون تغییر IP") else "")
+                c.notice?.let { log("⚠ $it") }
                 val foreignLeft = pending.any { it.foreign }
                 if (c.foreign || !foreignLeft || mode != Mode.Auto) winner = c
                 else if (fallback == null) {

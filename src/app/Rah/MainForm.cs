@@ -93,13 +93,13 @@ internal static class Theme
 
 internal sealed class MainForm : Form
 {
-	internal const string Version = "0.10.6";
+	internal const string Version = "0.11.0";
 	const string Telegram = "https://t.me/rahvpnconnect";
-	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon" };
+	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon", "Outline (عبور از فیلتر DNS/SNI)" };
 
 	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork }
 
-	readonly Label badge, method, info, uptime, errLine;
+	readonly Label badge, method, info, uptime, errLine, outlineNote;
 	readonly LinkLabel banner, details;
 	readonly System.Windows.Forms.Timer remoteTimer = new() { Interval = 3600_000 }, beatTimer = new() { Interval = 600_000 };
 	readonly System.Windows.Forms.Timer watch = new() { Interval = 5000 }, clock = new() { Interval = 1000 };
@@ -259,13 +259,14 @@ internal sealed class MainForm : Form
 		mode = Combo(new Rectangle(0, 0, 10, 10)); mode.Visible = false;
 		mode.Items.AddRange(ModeNames);
 		Controls.Add(mode);
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("خروجی غیرایرانی", 1) };
+		// v0.11.0: تراشهٔ ششم Outline؛ دو ردیف سه‌تایی
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("خروجی غیرایرانی", 1) };
 		chips = new Chip[chipDefs.Length];
-		int c3 = (W - 36 - 16) / 3, c2 = (W - 36 - 8) / 2;
+		int c3 = (W - 36 - 16) / 3;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
-			var r = k < 3 ? new Rectangle(18 + k * (c3 + 8), 530, c3, 34) : new Rectangle(18 + (k - 3) * (c2 + 8), 570, c2, 34);
+			var r = k < 3 ? new Rectangle(18 + k * (c3 + 8), 530, c3, 34) : new Rectangle(18 + (k - 3) * (c3 + 8), 570, c3, 34);
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
@@ -277,6 +278,10 @@ internal sealed class MainForm : Form
 		mode.SelectedIndexChanged += (s, e) => { foreach (var ch in chips) { ch.Selected = ch.Index == mode.SelectedIndex; ch.Invalidate(); } UpdateRegion(); SaveSettings(); };
 		region.SelectedIndexChanged += (s, e) => SaveSettings();
 		Controls.Add(region);
+		// v0.11.0: توضیح Outline (با IPv6 آی‌پی با دروازهٔ NAT64 عوض می‌شود؛ بدون IPv6 فقط عبور از فیلتر DNS/SNI)
+		outlineNote = Lbl("", Theme.F(8.5f), Theme.Amber, 18, 676, W - 36, 36); outlineNote.Visible = false;
+		outlineNote.RightToLeft = RightToLeft.Yes; outlineNote.TextAlign = ContentAlignment.MiddleRight;
+		Controls.Add(outlineNote);
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -458,6 +463,7 @@ internal sealed class MainForm : Form
 		bool ps = region.Visible;
 		int y = chips[chips.Length - 1].Bottom + 10;
 		if (ps) { region.Top = y; y += region.Height + 10; }
+		if (outlineNote != null && outlineNote.Visible) { outlineNote.Top = y; y += outlineNote.Height + 6; }
 		details.Top = y; var about = Controls["about"]; about.Top = y; y += 30;
 		int h = Math.Max(y + 6, HCompact);
 		try { h = Math.Min(h, Screen.FromControl(this).WorkingArea.Height - 16); } catch { }
@@ -848,6 +854,11 @@ internal sealed class MainForm : Form
 	void UpdateRegion()
 	{
 		region.Visible = (Mode)mode.SelectedIndex == Mode.Psiphon;
+		bool ol = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Outline;
+		if (ol) outlineNote.Text = Tunnel.HasIPv6()
+			? "IPv6 دارید: ترافیک از دروازهٔ NAT64 خارجی می‌رود و IP شما عوض می‌شود (به‌علاوهٔ عبور از فیلتر DNS/SNI)."
+			: "⚠ اینترنت شما IPv6 ندارد: Outline فقط فیلتر DNS/SNI را دور می‌زند و IP شما عوض نمی‌شود.";
+		if (outlineNote != null) outlineNote.Visible = ol;
 		Layout2();
 	}
 	bool loading;
@@ -1200,7 +1211,11 @@ internal sealed class Chip : Button
 		}
 		Color fc = Selected ? Color.White : Enabled ? Theme.Fg : Theme.Dim;
 		if (!Enabled && Selected) fc = Color.FromArgb(220, Color.White);
-		TextRenderer.DrawText(g, Text, Font, r, fc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+		// v0.11.0: با شش تراشه (سه در هر ردیف) متن بلند مثل «خروجی غیرایرانی» به‌جای بریده شدن کمی کوچک‌تر می‌شود
+		var f = Font; Font own = null;
+		while (f.Size > 7f && TextRenderer.MeasureText(g, Text, f).Width > r.Width - 8) { var n = new Font(f.FontFamily, f.Size - 0.5f, f.Style); own?.Dispose(); own = n; f = n; }
+		TextRenderer.DrawText(g, Text, f, r, fc, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+		own?.Dispose();
 	}
 }
 

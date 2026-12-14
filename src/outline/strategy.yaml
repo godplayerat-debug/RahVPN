@@ -1,0 +1,35 @@
+# RahVPN Outline engine — smart-dialer strategies tuned for Iran (Outline SDK x/smart format).
+# DNS: encrypted resolvers addressed by IP (no plain DNS name to poison or block; an IP literal in "name"
+# also means no SNI is sent). Iran answers blocked names on the system/UDP resolver with 10.10.34.x, which
+# the smart dialer rejects as a private address. The "system" entry is dropped at runtime with NAT64
+# (the base dialer only takes IPs) and on Android (static binary, no resolv.conf).
+# Only IPv4 resolvers: with NAT64 they are reached through the gateway; IPv6 ones would expose the real IPv6.
+dns:
+  - system: {}
+  - https: { name: 1.1.1.1 }
+  - https: { name: 8.8.8.8 }
+  - https: { name: 9.9.9.9 }
+  - https: { name: 1.0.0.1 }
+  - https: { name: 8.8.4.4 }
+  - https: { name: 149.112.112.112 }
+  - https: { name: dns.adguard-dns.com, address: "94.140.14.14:443" }
+  - tls: { name: 1.1.1.1 }
+  - tls: { name: 8.8.8.8 }
+  - tls: { name: 9.9.9.9 }
+  - tcp: { address: "8.8.8.8:53" }
+  - tcp: { address: "1.1.1.1:53" }
+
+# TLS ClientHello strategies (SNI filtering). Iran was reported (Nov 2026) to block TLS record fragmentation
+# again, so TCP-level split/disorder variants are raced alongside it; with NAT64 the gateway path is the main value.
+# Cloudflare/Hetzner/OVH ranges may be throttled: resolvers from several operators are raced above. Tried in parallel, staggered; the first that reaches every test
+# domain wins and is used for all port 443/853 connections.
+tls:
+  - ""                    # direct (unfiltered networks, or NAT64 alone is enough)
+  - tlsfrag:1             # TLS record fragmentation right after the first byte
+  - split:1               # TCP segment split at byte 1
+  - split:2,20*5          # split at 2, then 20 small segments of 5 bytes (SNI spread across segments)
+  - split:200|disorder:1  # split at 200 and send the 2nd segment with TTL/hop-limit 1 first
+  - split:1|disorder:1    # split at 1, 2nd segment sent first with TTL/hop-limit 1
+  - split:3|disorder:1
+  - tlsfrag:3
+  - tlsfrag:1|split:2     # record fragmentation plus TCP split

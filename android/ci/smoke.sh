@@ -6,7 +6,7 @@ set -x
 APK="$1"; PKG=com.rahvpn.app; OUT=smoke; mkdir -p $OUT
 # shell (uid 2000) traffic goes through the VPN, unlike the app itself (excluded so aether doesn't loop)
 TRACE_CMD='if command -v curl >/dev/null; then curl -s -m 20 http://www.cloudflare.com/cdn-cgi/trace; else (printf "GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n"; sleep 12) | nc www.cloudflare.com 80; fi; echo "rc=$?"'
-engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon' | grep -v grep; }
+engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon|librahoutline' | grep -v grep; }
 R=$OUT/result.txt; : > $R
 
 # wait for RAH_CONNECTED, print seconds taken; $1 = max seconds
@@ -160,6 +160,25 @@ adb shell "run-as $PKG sh -c 'head -1 files/logs/aether-psiphon.log'" 2>&1 | sed
 if [ -n "$P_AFTER" ] && [ "$P_AFTER" = "$P_WIN" ] && [ "$P_AFTER" != "$BEFORE_IP" ]; then echo "PSIPHON_TUNNEL_VERIFIED ($P_WIN)" | tee -a $R; else echo "PSIPHON_TUNNEL_NOT_VERIFIED" | tee -a $R; fi
 adb shell am start -n $PKG/.MainActivity --ez disconnect true
 sleep 8
+
+# ---------- pass 4 (v0.11.0): Outline mode (5). The emulator has no IPv6, so the engine runs its DNS/TLS strategies
+# directly (IP does not change) — verified by the app's engine connection counter (RAH_VERIFY) and a trace through the VPN.
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 5
+sleep 3; adb exec-out screencap -p > $OUT/screen-outline-mode.png
+T4=$(wait_connected 150); ook=$([ "$T4" -ge 0 ] && echo 1 || echo 0)
+sleep 4
+adb exec-out screencap -p > $OUT/screen-outline.png
+engines > $OUT/engines-outline.txt
+trace_to $OUT/trace-outline.txt
+adb logcat -d > $OUT/logcat-outline.txt
+O=$(grep -o "RAH_CONNECTED .*" $OUT/logcat-outline.txt | head -1)
+echo "outline: connected_in_app=$ook connect_s=$T4 $O after_ip=$(ipof $OUT/trace-outline.txt) engines=$(grep -c librahoutline $OUT/engines-outline.txt)" | tee -a $R
+grep " RahVPN" $OUT/logcat-outline.txt | grep -E "اجرای هم‌زمان|Outline|RAH_|✓|✗|⚠" | sed 's/^/  /' | tee -a $R
+adb shell "run-as $PKG sh -c 'grep -E \"RAH_|selected\" files/logs/outline.log'" 2>&1 | sed 's/^/  outline.log: /' | tee -a $R
+if [ "$ook" = 1 ] && grep -q "RAH_VERIFY" $OUT/logcat-outline.txt && grep -q "method=outline" $OUT/logcat-outline.txt && [ -n "$(ipof $OUT/trace-outline.txt)" ]; then echo "OUTLINE_TUNNEL_VERIFIED" | tee -a $R; else echo "OUTLINE_TUNNEL_NOT_VERIFIED" | tee -a $R; fi
+adb shell am start -n $PKG/.MainActivity --ez disconnect true
+sleep 8
 engines > $OUT/engines-final.txt
 echo "engines after final disconnect: $(wc -l < $OUT/engines-final.txt)" | tee -a $R
 adb shell "run-as $PKG sh -c 'for f in files/logs/*.log; do echo == \$f; tail -40 \$f; done'" > $OUT/aether-logs.txt 2>&1
@@ -192,5 +211,7 @@ for g in SPLIT_SITES_BYPASS SPLIT_SITES_ONLY SPLIT_APP_BYPASS SPLIT_APP_ONLY SPL
   grep -q "^${g}_VERIFIED" $R || { echo "FAIL: $g not verified"; fail=1; }
 done
 [ "$NOTIF_OK" = 1 ] || { echo "FAIL: notifications bell/list"; fail=1; }
+grep -q "^OUTLINE_TUNNEL_VERIFIED" $R || { echo "FAIL: outline mode not verified"; fail=1; }
+[ "$(grep -c librahoutline $OUT/engines-final.txt)" = 0 ] || { echo "FAIL: outline engine survived disconnect"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail
