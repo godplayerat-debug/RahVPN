@@ -145,6 +145,10 @@ internal sealed class MainForm : Form
 	int reported; readonly System.Collections.Generic.Dictionary<string, DateTime> lastReport = new();
 	static readonly string SettingsFile = Path.Combine(Paths.Root, "settings.txt");
 	const int W = 380, HCompact = 640;
+	// v0.11.0: همه‌چیز زیر سربرگ داخل یک پنل قابل پیمایش است؛ پانویس (جزئیات/تلگرام) همیشه پایین پنجره می‌ماند.
+	// روی صفحه‌های ۷۶۸ پیکسلی با گزینه‌های Outline، پنجره به اندازهٔ ناحیهٔ کاری محدود می‌شود و بقیه با پیمایش دیده می‌شود.
+	const int BodyTop = 59, FooterH = 36, MinH = 360;
+	ScrollBody body;
 	Form logWin;
 
 	internal MainForm()
@@ -319,6 +323,7 @@ internal sealed class MainForm : Form
 		about = new LinkLabel { Text = "کانال تلگرام راه", LinkColor = Theme.Accent, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), Bounds = new Rectangle(20, 0, W / 2 - 20, 22), TextAlign = ContentAlignment.MiddleCenter, Name = "about" };
 		about.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(Telegram); } catch { Clipboard.SetText(Telegram); } };
 		Controls.Add(about);
+		BuildBody();
 		Layout2();
 		HandleCreated += (s, e) => Theme.TitleBar(Handle);
 		Microsoft.Win32.SystemEvents.UserPreferenceChanged += (s, e) => { if (themePref == "system" && !IsDisposed) try { BeginInvoke(new Action(() => ApplyTheme())); } catch { } };
@@ -442,6 +447,7 @@ internal sealed class MainForm : Form
 		Theme.Set(themePref == "system" ? Theme.SystemDark() : themePref == "dark");
 		SuspendLayout();
 		BackColor = Theme.Bg; ForeColor = Theme.Fg;
+		if (body != null) body.BackColor = Theme.Bg;
 		nameLbl.ForeColor = Theme.Fg; verLbl.ForeColor = Theme.Dim; method.ForeColor = Theme.Fg;
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
@@ -551,24 +557,63 @@ internal sealed class MainForm : Form
 		logBox.SelectionStart = logBox.TextLength; logBox.ScrollToCaret();
 	}
 
-	/// <summary>چیدمان عمودی بخش پایین (بسته به Psiphon و جزئیات).</summary>
+	/// <summary>v0.11.0: کنترل‌های زیر سربرگ را به پنل قابل پیمایش منتقل می‌کند.
+	/// فرم RightToLeftLayout دارد (مختصات فرزندان فرم آینه‌ای است، با WS_EX_NOINHERITLAYOUT)، ولی داخل پنل مختصات چپ‌به‌راست است؛
+	/// پس X آینه می‌شود و RightToLeft هر کنترل صریح نگه داشته می‌شود تا ظاهر داخلی آن عوض نشود.</summary>
+	void BuildBody()
+	{
+		body = new ScrollBody { Bounds = new Rectangle(1, BodyTop, W - 2, HCompact - BodyTop - FooterH), AutoScroll = true, RightToLeft = RightToLeft.No, BackColor = Theme.Bg, TabStop = false };
+		body.MouseDown += DragWindow;
+		var move = new System.Collections.Generic.List<Control> { banner, badge, power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
+			optBranchLbl, optStratLbl, optDnsLbl, optSsLbl, optBranch, optStrat, optDns, optSs, optBranchDesc, optStratDesc, optDnsDesc, optSsDesc };
+		move.AddRange(chips);
+		SuspendLayout(); body.SuspendLayout();
+		foreach (var c in move)
+		{
+			c.RightToLeft = c.RightToLeft; // مقدار به‌ارث‌رسیده (Yes) را صریح می‌کند
+			var r = c.Bounds;
+			Controls.Remove(c);
+			c.Bounds = new Rectangle(W - r.X - r.Width - 1, Math.Max(0, r.Y - BodyTop), r.Width, r.Height);
+			body.Controls.Add(c);
+		}
+		Controls.Add(body);
+		body.ResumeLayout(false); ResumeLayout(false);
+	}
+
+	/// <summary>چیدمان عمودی بخش پایین (بسته به Psiphon، Outline/مستقیم و ارتفاع صفحه). مقادیر y در مختصات فرم‌اند.</summary>
 	void Layout2()
 	{
+		if (body == null) return;
+		int sy = body.AutoScrollPosition.Y; // صفر یا منفی
+		int Y(int y) => y - BodyTop + sy;
 		bool ps = mode != null && (Mode)Math.Max(0, mode.SelectedIndex) == Mode.Psiphon; // Visible پیش از نمایش فرم false است
-		int y = chips[chips.Length - 1].Bottom + 10;
-		if (ps) { region.Top = y; y += region.Height + 10; }
+		int y = chips[chips.Length - 1].Bottom - sy + BodyTop + 10;
+		// کنترل‌های پنهان بالای پنل می‌مانند تا محدودهٔ پیمایش را بزرگ نکنند
+		foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optSsLbl, optBranch, optStrat, optDns, optSs, optBranchDesc, optStratDesc, optDnsDesc, optSsDesc })
+			if (c != null) c.Top = Y(BodyTop);
+		if (ps) { region.Top = Y(y); y += region.Height + 10; }
 		if (optBranch != null && optShown)
 		{
 			// ردیف: برچسب + کومبو + توضیح یک‌خطی گزینهٔ انتخاب‌شده (DNS و Shadowsocks: توضیح در فهرست باز و راهنمای موس، تا پنجره کوتاه بماند)
-			void Row(Label l, Control c, Label d) { l.Top = y; c.Top = y; y += c.Height + 1; if (d != null) { d.Top = y; y += d.Height; } y += 4; }
+			void Row(Label l, Control c, Label d) { l.Top = Y(y); c.Top = Y(y); y += c.Height + 1; if (d != null) { d.Top = Y(y); y += d.Height; } y += 4; }
 			Row(optBranchLbl, optBranch, optBranchDesc); Row(optStratLbl, optStrat, optStratDesc);
 			if (optOutline) { Row(optDnsLbl, optDns, null); Row(optSsLbl, optSs, null); }
 		}
-		if (outlineNote != null && noteShown) { outlineNote.Top = y; y += outlineNote.Height + 6; }
-		details.Top = y; var about = Controls["about"]; about.Top = y; y += 30;
-		int h = Math.Max(y + 6, HCompact);
-		try { h = Math.Min(h, Screen.FromControl(this).WorkingArea.Height - 16); } catch { }
+		if (outlineNote != null && noteShown) { outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
+		int need = Math.Max(y + FooterH, HCompact), h = need;
+		Rectangle wa = Rectangle.Empty;
+		try { wa = Screen.FromControl(this).WorkingArea; h = Math.Max(MinH, Math.Min(need, wa.Height - 16)); } catch { }
 		ClientSize = new Size(W, h);
+		body.Bounds = new Rectangle(1, BodyTop, W - 2, h - BodyTop - FooterH);
+		body.AutoScrollMinSize = new Size(0, y - BodyTop + 4); // محتوای واقعی (پنهان‌ها حساب نمی‌شوند)
+		details.Top = h - FooterH + 2; var about = Controls["about"]; about.Top = h - FooterH + 2;
+		// پنجره بیرون از ناحیهٔ کاری نماند (پایین پنجره زیر نوار وظیفه نرود)
+		if (IsHandleCreated && wa.Height > 0 && WindowState == FormWindowState.Normal)
+		{
+			if (Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
+			if (Top < wa.Top) Top = wa.Top;
+		}
+		body.Invalidate(true);
 		Invalidate();
 	}
 
@@ -1008,6 +1053,16 @@ internal sealed class MainForm : Form
 }
 
 /// <summary>پنل با گوشه‌های گرد.</summary>
+/// <summary>v0.11.0: پنل پیمایش بدنهٔ پنجره. با فوکوس گرفتن یک کنترل خودبه‌خود جابه‌جا نمی‌شود (دکمهٔ اتصال از دید خارج نشود)
+/// و بعد از پیمایش دوباره رسم می‌شود (برچسب‌های شفاف ردی به جا نگذارند).</summary>
+internal sealed class ScrollBody : Panel
+{
+	public ScrollBody() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true); }
+	protected override Point ScrollToControl(Control activeControl) => DisplayRectangle.Location;
+	protected override void OnScroll(ScrollEventArgs se) { base.OnScroll(se); Invalidate(true); }
+	protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Invalidate(true); }
+}
+
 internal sealed class RoundPanel : Panel
 {
 	public RoundPanel() { DoubleBuffered = true; }

@@ -115,6 +115,10 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: ./tools/notiftest.ps1
+      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, footer visible, body scrolls)
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/layouttest.ps1
       - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
         shell: pwsh
         continue-on-error: true
