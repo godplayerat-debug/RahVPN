@@ -605,7 +605,7 @@ internal sealed class MainForm : Form
 		try { wa = Screen.FromControl(this).WorkingArea; h = Math.Max(MinH, Math.Min(need, wa.Height - 16)); } catch { }
 		ClientSize = new Size(W, h);
 		body.Bounds = new Rectangle(1, BodyTop, W - 2, h - BodyTop - FooterH);
-		body.AutoScrollMinSize = new Size(0, y - BodyTop + 4); // محتوای واقعی (پنهان‌ها حساب نمی‌شوند)
+		body.AutoScrollMinSize = new Size(0, y - BodyTop); // محتوای واقعی؛ وقتی جا هست دقیقاً برابر ارتفاع پنل (بدون نوار پیمایش اضافه)
 		details.Top = h - FooterH + 2; var about = Controls["about"]; about.Top = h - FooterH + 2;
 		// پنجره بیرون از ناحیهٔ کاری نماند (پایین پنجره زیر نوار وظیفه نرود)
 		if (IsHandleCreated && wa.Height > 0 && WindowState == FormWindowState.Normal)

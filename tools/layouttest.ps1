@@ -32,12 +32,13 @@ function Shot($n) {
   $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $bmp.Save("shots\$n.png"); $g.Dispose(); $bmp.Dispose()
 }
-function R($h) { $r = [L]::Rect($h); "[$($r.Left),$($r.Top)-$($r.Right),$($r.Bottom)]" }
+function Rc($h) { $r = [L]::Rect($h); "[$($r.Left),$($r.Top)-$($r.Right),$($r.Bottom)]" }
 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 Log "screen $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size) working area $wa"
 $fail = 0
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
-foreach ($m in @(@{i=5; n='Outline'; last='Shadowsocks'}, @{i=6; n='Direct'; last='راهبرد ByeDPI'}, @{i=4; n='Psiphon'; last=$null}, @{i=0; n='Auto'; last=$null})) {
+# scroll: on the 1024x768 runner (working area 720) Outline/Direct need more height than fits; Psiphon/Auto fit without a scrollbar
+foreach ($m in @(@{i=5; n='Outline'; last='Shadowsocks'; scroll=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false}, @{i=0; n='Auto'; last=$null; scroll=$false})) {
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k = 0; $k -lt 3; $k++) {
@@ -47,13 +48,15 @@ foreach ($m in @(@{i=5; n='Outline'; last='Shadowsocks'}, @{i=6; n='Direct'; las
   if (-not $main) { Log "LAYOUT $($m.n): main window not found"; $fail++; Stop-Process -Id $p.Id -Force; continue }
   $mr = [L]::Rect($main); $kids = [L]::Kids($main)
   $inside = $mr.Top -ge $wa.Top -and $mr.Bottom -le $wa.Bottom -and $mr.Left -ge $wa.Left -and $mr.Right -le $wa.Right
-  Log "LAYOUT $($m.n): window $(R $main) height=$($mr.Bottom - $mr.Top) inside_working_area=$inside"
+  Log "LAYOUT $($m.n): window $(Rc $main) height=$($mr.Bottom - $mr.Top) inside_working_area=$inside"
   if (-not $inside) { $fail++ }
   $det = $kids | Where-Object { [L]::Text($_) -eq 'نمایش جزئیات' } | Select-Object -First 1
-  if ($det) { $dr = [L]::Rect($det); $ok = $dr.Top -ge $mr.Top -and $dr.Bottom -le $mr.Bottom -and $dr.Bottom -le $wa.Bottom; Log "  footer 'نمایش جزئیات' $(R $det) visible=$ok"; if (-not $ok) { $fail++ } }
+  if ($det) { $dr = [L]::Rect($det); $ok = $dr.Top -ge $mr.Top -and $dr.Bottom -le $mr.Bottom -and $dr.Bottom -le $wa.Bottom; Log "  footer 'نمایش جزئیات' $(Rc $det) visible=$ok"; if (-not $ok) { $fail++ } }
   else { Log "  footer link not found"; $fail++ }
-  $body = $kids | Where-Object { ([L]::GetWindowLong($_, -16) -band 0x00200000) -ne 0 -and [L]::Cls($_) -match 'Window' } | Select-Object -First 1
-  Log "  body scrollbar: $([bool]$body)"
+  # the body panel is a plain WinForms window (not a COMBOBOX, which always carries WS_VSCROLL) with a vertical scrollbar
+  $body = $kids | Where-Object { ([L]::GetWindowLong($_, -16) -band 0x00200000) -ne 0 -and [L]::Cls($_) -match '^WindowsForms10\.Window\.' } | Select-Object -First 1
+  Log "  body scrollbar: $([bool]$body) (expected: $($m.scroll))"
+  if ([bool]$body -ne $m.scroll) { $fail++ }
   Shot "10-layout-$($m.n)-top"
   if ($m.last) {
     $lbl = $kids | Where-Object { [L]::Text($_) -eq $m.last } | Select-Object -First 1
@@ -62,7 +65,7 @@ foreach ($m in @(@{i=5; n='Outline'; last='Shadowsocks'}, @{i=6; n='Direct'; las
       $view = if ($body) { [L]::Rect($body) } else { $mr }
       if ($body) { [L]::SendMessage($body, 0x115, [IntPtr]7, [IntPtr]::Zero) | Out-Null; Start-Sleep 1 }  # WM_VSCROLL, SB_BOTTOM
       $lr = [L]::Rect($lbl); $ok = $lr.Top -ge $view.Top -and $lr.Bottom -le $view.Bottom
-      Log "  last option row '$($m.last)' $(R $lbl) inside visible body $(R $(if ($body) { $body } else { $main })) after scroll=$ok"
+      Log "  last option row '$($m.last)' $(Rc $lbl) inside visible body $(Rc $(if ($body) { $body } else { $main })) after scroll=$ok"
       if (-not $ok) { $fail++ }
       Shot "10-layout-$($m.n)-bottom"
       if ($body) {
