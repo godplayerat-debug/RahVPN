@@ -1,0 +1,50 @@
+diff --git a/src/byedpi/proxy.c b/src/byedpi/proxy.c
+index 3be4934..9ba289f 100644
+--- a/src/byedpi/proxy.c
++++ b/src/byedpi/proxy.c
+@@ -46,9 +46,31 @@
+ 
+ int server_fd, res_fds[RFD_COUNT];
+ 
++#ifdef _WIN32
++/* RahVPN patch: on Windows shutdown() of a listening socket does not wake WSAPoll, so Ctrl+C never ended the loop and
++ * the --cache-file dump at exit never ran. Set a flag and poke the listener with a loopback connect; on_accept then
++ * stops the loop and main() dumps the cache as on Linux. */
++static volatile LONG cancel_req = 0;
++
++static void on_cancel(int sig) {
++    InterlockedExchange(&cancel_req, 1);
++    union sockaddr_u a = params.laddr;
++    if (a.sa.sa_family == AF_INET && a.in.sin_addr.s_addr == htonl(INADDR_ANY))
++        a.in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    else if (a.sa.sa_family == AF_INET6 && IN6_IS_ADDR_UNSPECIFIED(&a.in6.sin6_addr))
++        a.in6.sin6_addr = in6addr_loopback;
++    SOCKET s = socket(a.sa.sa_family, SOCK_STREAM, IPPROTO_TCP);
++    if (s != INVALID_SOCKET) {
++        connect(s, &a.sa, SA_SIZE(&a));
++        closesocket(s);
++    }
++    signal(sig, on_cancel); /* the CRT resets the handler to SIG_DFL before calling it */
++}
++#else
+ static void on_cancel(int sig) {
+     shutdown(server_fd, SHUT_RDWR);
+ }
++#endif
+ 
+ static int accept_close(int fd)
+ {
+@@ -665,6 +687,13 @@ static int on_accept(struct poolhd *pool, struct eval *val, int et)
+     union sockaddr_u client;
+     struct eval *rval;
+     
++    #ifdef _WIN32
++    if (cancel_req) { /* RahVPN patch, see on_cancel */
++        LOG(LOG_S, "cancel requested\n");
++        pool->brk = 1;
++        return -1;
++    }
++    #endif
+     while (1) {
+         socklen_t len = sizeof(client);
+         #ifdef __linux__

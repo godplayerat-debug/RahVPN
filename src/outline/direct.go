@@ -62,8 +62,7 @@ func directStrategies() []directStrategy {
 
 // ciadpiArgs builds the ciadpi command line for a strategy id ("auto", one of directStrategies, or "dns" = none).
 // auto: every preset becomes an --auto group; ciadpi moves a destination to the next group when the connection is
-// reset/times out or the TLS handshake breaks (torst,ssl_err), and remembers the working group per IP (--cache-file,
-// loaded at start and written when ciadpi exits).
+// reset/times out or the TLS handshake breaks (torst,ssl_err), and remembers the working group per IP:port.
 func ciadpiArgs(strategy, listen, cache string) ([]string, error) {
 	host, port, err := net.SplitHostPort(listen)
 	if err != nil {
@@ -71,18 +70,13 @@ func ciadpiArgs(strategy, listen, cache string) ([]string, error) {
 	}
 	base := []string{"--ip", host, "--port", port, "--no-domain", "--no-udp"}
 	if strategy == "auto" {
-		args := append([]string{}, base...)
-		if cache != "" {
-			args = append(args, "--cache-file", cache)
-		}
-		for i, s := range directStrategies() {
-			if i > 0 {
-				args = append(args, "--auto", "torst,ssl_err")
-			}
-			args = append(args, s.args...)
+		var groups [][]string
+		for _, s := range directStrategies() {
+			groups = append(groups, s.args)
 		}
 		// last resort: no desync at all (unfiltered destination that broke under desync)
-		return append(args, "--auto", "torst,ssl_err", "--split", "0+n"), nil
+		groups = append(groups, []string{"--split", "0+n"})
+		return autoGroupArgs(base, groups, cache), nil
 	}
 	for _, s := range directStrategies() {
 		if s.id == strategy {
@@ -90,6 +84,62 @@ func ciadpiArgs(strategy, listen, cache string) ([]string, error) {
 		}
 	}
 	return nil, fmt.Errorf("unknown direct strategy %q", strategy)
+}
+
+// autoGroupArgs chains desync groups with --auto torst,ssl_err. The per-site memory ("what worked") lives in ciadpi's
+// --cache-file, which is a per-GROUP option: the file given inside group N is loaded into group N at start (every
+// IP:port in it starts directly with group N) and, at exit, receives only the destinations whose working group is N.
+// So every group gets its own file <cache>.<N>; one file in group 0 (as before 0.11.0) remembered nothing, because a
+// destination is only cached when it moves away from group 0.
+func autoGroupArgs(base []string, groups [][]string, cache string) []string {
+	args := append([]string{}, base...)
+	for i, g := range groups {
+		if i > 0 {
+			args = append(args, "--auto", "torst,ssl_err")
+		}
+		args = append(args, g...)
+		if cache != "" {
+			args = append(args, "--cache-file", groupCacheFile(cache, i))
+		}
+	}
+	return args
+}
+
+// groupCacheFile is the per-site memory file of desync group i.
+func groupCacheFile(cache string, i int) string { return cache + "." + strconv.Itoa(i) }
+
+// prepareGroupCache makes sure every group's file exists (ciadpi only logs an fopen error for a missing one) and drops
+// the single-file cache of earlier builds, which was only ever filled for group 0.
+func prepareGroupCache(cache string, groups int) {
+	if cache == "" {
+		return
+	}
+	_ = os.Remove(cache)
+	for i := 0; i < groups; i++ {
+		f := groupCacheFile(cache, i)
+		if _, err := os.Stat(f); errors.Is(err, os.ErrNotExist) {
+			if w, err := os.Create(f); err == nil {
+				w.Close()
+			}
+		}
+	}
+}
+
+// rememberedSites counts the IP:port entries in the per-group memory files (for the log).
+func rememberedSites(cache string, groups int) int {
+	n := 0
+	for i := 0; i < groups; i++ {
+		b, err := os.ReadFile(groupCacheFile(cache, i))
+		if err != nil {
+			continue
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(l, "0 ") {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // startCiadpi runs ciadpi as a child; its output goes to our stdout with a "ciadpi:" prefix. The returned channel is

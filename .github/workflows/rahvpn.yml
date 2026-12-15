@@ -46,7 +46,7 @@ jobs:
           Pop-Location
           Copy-Item src/outline/third_party/smart/LICENSE engines/rah-outline.LICENSE-Apache-2.0.txt -Force
           Get-FileHash engines/rah-outline.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
-      - name: Build ciadpi.exe (ByeDPI, vendored src/byedpi @97bdf6b, MIT; zig 0.15.2 cc, x86_64-windows-gnu)
+      - name: Build ciadpi.exe (ByeDPI, vendored src/byedpi @97bdf6b, MIT, + src/byedpi-patches; zig 0.15.2 cc, x86_64-windows-gnu)
         shell: pwsh
         run: |
           function Pin($f, $h) { $a = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(); if ($a -ne $h) { throw "sha256 mismatch $f $a" } }
@@ -54,6 +54,14 @@ jobs:
           Pin zig.zip 3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c
           Expand-Archive zig.zip -DestinationPath zigd -Force
           $zig = (Get-ChildItem zigd -Recurse -Filter zig.exe | Select-Object -First 1).FullName
+          # unpatched upstream build, only for the informational memory test below (not packaged)
+          Push-Location src/byedpi
+          & $zig cc -target x86_64-windows-gnu -O2 -std=c99 -D_DEFAULT_SOURCE -I. -o ../../ciadpi-upstream.exe main.c conev.c proxy.c desync.c mpool.c extend.c packets.c win_service.c -lws2_32 -lmswsock
+          Pop-Location
+          foreach ($pt in Get-ChildItem src/byedpi-patches -Filter *.patch | Sort-Object Name) {
+            git apply --ignore-whitespace --whitespace=nowarn $pt.FullName; if ($LASTEXITCODE -ne 0) { throw "patch failed: $($pt.Name)" }; "applied $($pt.Name)"
+          }
+          if (-not (Select-String -Path src/byedpi/proxy.c -Pattern 'RahVPN patch' -Quiet)) { throw "byedpi patch not applied" }
           Push-Location src/byedpi
           & $zig cc -target x86_64-windows-gnu -O2 -std=c99 -D_DEFAULT_SOURCE -I. -o ../../engines/ciadpi.exe main.c conev.c proxy.c desync.c mpool.c extend.c packets.c win_service.c -lws2_32 -lmswsock
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -61,6 +69,23 @@ jobs:
           Copy-Item src/byedpi/LICENSE engines/ciadpi.LICENSE-MIT.txt -Force
           Get-FileHash engines/ciadpi.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
           & engines/ciadpi.exe --help 2>&1 | Select-Object -First 3
+      - name: Direct per-site memory test (first strategy reset by a fake DPI server → remembered across Ctrl+C + restart; real ciadpi.exe)
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          Push-Location src/outline
+          $env:RAH_CIADPI = (Resolve-Path ../../engines/ciadpi.exe).Path
+          go test -count=1 -v -run 'TestDirectRemember|TestAutoGroupArgs|TestPrepareGroupCache' . 2>&1 | Tee-Object ../../direct-memory-test.log
+          $rc = $LASTEXITCODE; Pop-Location; if ($rc -ne 0) { exit 1 }
+      - name: Same memory test against unpatched upstream ciadpi (informational; shows why src/byedpi-patches exists)
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          Push-Location src/outline
+          $env:RAH_CIADPI = (Resolve-Path ../../ciadpi-upstream.exe).Path
+          go test -count=1 -v -run 'TestDirectRemember' . 2>&1 | Tee-Object ../../direct-memory-test-upstream.log
+          $rc = $LASTEXITCODE; Pop-Location; exit $rc
       - name: Engine functional tests (Outline auto + pinned, Shadowsocks key, Direct/ByeDPI every strategy, Psiphon through each, NAT64 refusal)
         shell: pwsh
         timeout-minutes: 14

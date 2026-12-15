@@ -235,6 +235,11 @@ func runDirect(ctx context.Context, st *state, nat *nat64Dialer, exe, strategy, 
 		if err != nil {
 			return nil, nil, err
 		}
+		if c != "" && strategy == "auto" {
+			groups := len(directStrategies()) + 1
+			prepareGroupCache(c, groups)
+			logf("direct: per-site memory %s.0..%d, %d remembered site(s)", c, groups-1, rememberedSites(c, groups))
+		}
 		cctx, cancel := context.WithCancel(context.Background()) // outlives ctx so ciadpi can write its cache on Ctrl+C
 		done, err := startCiadpi(cctx, exe, args)
 		if err != nil {
