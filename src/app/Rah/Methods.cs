@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace Rah;
@@ -84,8 +83,6 @@ internal static class Methods
 	internal static string Nat64Arg => string.Join(",", Nat64Book.Select(x => $"{x.Name}={x.Prefix}"));
 
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
-	/// <summary>کلید اختیاری Shadowsocks برای Outline (روی دیسک با DPAPI همین کاربر ویندوز رمز می‌شود).</summary>
-	internal static string SsKey = "";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
 
@@ -96,6 +93,7 @@ internal static class Methods
 		try
 		{
 			if (!File.Exists(File_)) return;
+			bool legacySs = false;
 			foreach (var line in File.ReadAllLines(File_))
 			{
 				int k = line.IndexOf('='); if (k <= 0) continue;
@@ -107,9 +105,11 @@ internal static class Methods
 					case "outline.tls": OutlineTlsId = Find(OutlineTls, v).Id; break;
 					case "outline.dns": OutlineDnsId = Find(OutlineDns, v).Id; break;
 					case "direct.strategy": DirectStrategy = Find(DirectStrategies, v).Id; break;
-					case "outline.ss": SsKey = Unprotect(v); break;
+					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
+					case "outline.ss": legacySs = true; break;
 				}
 			}
+			if (legacySs) Save();
 		}
 		catch { }
 	}
@@ -121,22 +121,8 @@ internal static class Methods
 			Directory.CreateDirectory(Paths.Root);
 			File.WriteAllLines(File_, new[] {
 				"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
-				"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "outline.ss=" + Protect(SsKey) });
+				"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy });
 		}
 		catch { }
 	}
-
-	static string Protect(string s)
-	{
-		if (string.IsNullOrEmpty(s)) return "";
-		try { return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser)); } catch { return ""; }
-	}
-	static string Unprotect(string s)
-	{
-		if (string.IsNullOrEmpty(s)) return "";
-		try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, DataProtectionScope.CurrentUser)); } catch { return ""; }
-	}
-
-	/// <summary>کلید Shadowsocks معتبر به نظر می‌رسد؟ (ss://…@host:port)</summary>
-	internal static bool LooksLikeSs(string k) => !string.IsNullOrWhiteSpace(k) && k.Trim().StartsWith("ss://", StringComparison.OrdinalIgnoreCase) && k.Contains("@");
 }

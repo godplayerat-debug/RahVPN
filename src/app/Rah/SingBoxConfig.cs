@@ -10,7 +10,11 @@ internal static class SingBoxConfig
 	internal static string RuleDir;
 	static string Esc(string p) => p.Replace("\\", "/").Replace("\"", "");
 
-	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false)
+	/// <param name="dnsViaProxyUdp">v0.11.0: DNS راه دور با UDP از داخل SOCKS به خود موتور rah-outline (شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم):
+	/// موتور با DoH مسابقه‌ای خودش (همان که در مسابقه جواب داد) جواب می‌دهد؛ برای aether همان DoH 1.1.1.1 از داخل پروکسی.</param>
+	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
+	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null)
 	{
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
 		// v0.10.6: سایت‌های ایرانی با دامنهٔ .com/.net (دیجی‌کالا، آپارات، اسنپ، بانک‌ها…) و IPهای ایران هم مستقیم
@@ -37,13 +41,17 @@ internal static class SingBoxConfig
 		string splitDnsRules = "", splitRoute = "";
 		if (apps.Length > 0) { splitDnsRules += $", {{ \"process_name\": {J(apps)}, \"server\": \"{splitDns}\" }}"; splitRoute += $",\n      {{ \"process_name\": {J(apps)}, \"outbound\": \"{splitOut}\" }}"; }
 		if (doms.Length > 0) { splitDnsRules += $", {{ \"domain_suffix\": {J(doms)}, \"server\": \"{splitDns}\" }}"; splitRoute += $",\n      {{ \"domain_suffix\": {J(doms)}, \"outbound\": \"{splitOut}\" }}"; }
+		string remoteDns = dnsViaProxyUdp
+			? "{ \"type\": \"udp\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }"
+			: "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }";
+		string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ? ", \"route_exclude_address\": " + J(excludeRoutes) : "";
 		string selfDns = $", {{ \"process_name\": [{self}], \"server\": \"dns-remote\" }}";
 		return $$"""
 {
   "log": { "level": "warn", "timestamp": true },
   "dns": {
     "servers": [
-      { "type": "https", "tag": "dns-remote", "server": "1.1.1.1", "detour": "proxy" },
+      {{remoteDns}},
       { "type": "udp", "tag": "dns-direct", "server": "178.22.122.100", "detour": "direct-dns" },
       { "type": "udp", "tag": "dns-engine", "server": "1.1.1.1", "detour": "direct-dns" },
       { "type": "local", "tag": "dns-local" }
@@ -54,7 +62,7 @@ internal static class SingBoxConfig
   },
   "inbounds": [
     { "type": "tun", "tag": "tun-in", "interface_name": "RahVPN", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 1400,
-      "auto_route": true, "strict_route": true, "stack": "system" }
+      "auto_route": true, "strict_route": true, "stack": "system"{{exclude}} }
   ],
   "outbounds": [
     { "type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": {{socksPort}} },

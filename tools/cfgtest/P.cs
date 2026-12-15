@@ -1,6 +1,6 @@
 namespace Rah { static class P { static void Main(string[] a) {
 	// «dotnet run --configfile X -- split» آرگومان‌های --configfile را هم به برنامه می‌دهد؛ پس دنبال کلمهٔ حالت بگرد
-	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "full") ?? "";
+	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "full" || x == "nat64") ?? "";
 	// v0.10.6: قواعد ایران (geoip-ir / geosite-ir) از پوشهٔ engines
 	string dir = null;
 	foreach (var start in new[] { System.IO.Directory.GetCurrentDirectory(), System.AppContext.BaseDirectory })
@@ -9,5 +9,8 @@ namespace Rah { static class P { static void Main(string[] a) {
 	System.Console.Error.WriteLine("rule dir: " + (dir ?? "NOT FOUND"));
 	SingBoxConfig.RuleDir = dir;
 	if (m == "split" || m == "only") System.Console.Write(SingBoxConfig.Build(10801, true, "VPN-Engine-v8.exe", new[] { "chrome.exe", "IDMan.exe" }, new[] { "aparat.com", "digikala.com" }, m == "only"));
+	// v0.11.0: برندهٔ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم: DNS با UDP به خود موتور، /96 دروازه‌ها بیرون از TUN
+	else if (m == "nat64") System.Console.Write(SingBoxConfig.Build(10850, true, "VPN-Engine-v8.exe", null, null, false, dnsViaProxyUdp: true,
+		excludeRoutes: new[] { "2001:67c:2960:6464::/96", "2a01:4f8:c2c:123f:64::/96" }));
 	else System.Console.Write(SingBoxConfig.Build(10801, m != "full"));
 } } }

@@ -101,10 +101,9 @@ internal sealed class MainForm : Form
 	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork }
 
 	readonly Label badge, method, info, uptime, errLine, outlineNote;
-	// v0.11.0: گزینه‌های Outline و اتصال مستقیم (شاخه، راهبرد، DNS، کلید Shadowsocks) — هر گزینه با توضیح یک‌خطی
-	readonly Label optBranchLbl, optStratLbl, optDnsLbl, optSsLbl, optBranchDesc, optStratDesc, optDnsDesc, optSsDesc;
+	// v0.11.0: گزینه‌های Outline و اتصال مستقیم (شاخه، راهبرد، DNS) — هر گزینه با توضیح یک‌خطی
+	readonly Label optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc;
 	readonly ComboBox optBranch, optStrat, optDns;
-	readonly TextBox optSs;
 	bool optLoading;
 	// v0.11.0: Visible پیش از نمایش فرم همیشه false برمی‌گرداند؛ چیدمان از این پرچم‌ها می‌خواند (نه از Visible)
 	bool optShown, optOutline, noteShown;
@@ -300,19 +299,14 @@ internal sealed class MainForm : Form
 		int lw = 92, cx = 18 + lw + 6, cw2 = W - 36 - lw - 6;
 		Label OL(string t) { var l = Lbl(t, Theme.F(9f, FontStyle.Bold), Theme.Dim, 18, 0, lw, 30); l.TextAlign = ContentAlignment.MiddleRight; l.Visible = false; Controls.Add(l); return l; }
 		Label OD() { var l = Lbl("", Theme.F(8f), Theme.Dim, cx, 0, cw2, 16); l.TextAlign = ContentAlignment.MiddleRight; l.AutoEllipsis = true; l.Visible = false; Controls.Add(l); return l; }
-		optBranchLbl = OL("شاخه"); optStratLbl = OL("راهبرد"); optDnsLbl = OL("DNS"); optSsLbl = OL("Shadowsocks");
+		optBranchLbl = OL("شاخه"); optStratLbl = OL("راهبرد"); optDnsLbl = OL("DNS");
 		optBranch = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.Branches);
 		optStrat = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.DirectStrategies);
 		optDns = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.OutlineDns);
-		optBranchDesc = OD(); optStratDesc = OD(); optDnsDesc = OD(); optSsDesc = OD();
-		optSsDesc.Text = "اختیاری: کلید دسترسی Outline (ss://…)؛ ترافیک از همان سرور و از داخل راهبرد عبور می‌رود";
-		optSs = new TextBox { Bounds = new Rectangle(cx, 0, cw2, 28), Font = Theme.F(9f), BorderStyle = BorderStyle.FixedSingle, BackColor = Theme.Surface, ForeColor = Theme.Fg,
-			UseSystemPasswordChar = true, RightToLeft = RightToLeft.No, Visible = false, Text = Methods.SsKey };
-		Controls.Add(optSs);
+		optBranchDesc = OD(); optStratDesc = OD(); optDnsDesc = OD();
 		optBranch.SelectedIndexChanged += (s, e) => OptChanged();
 		optStrat.SelectedIndexChanged += (s, e) => OptChanged();
 		optDns.SelectedIndexChanged += (s, e) => OptChanged();
-		optSs.TextChanged += (s, e) => OptChanged();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -414,7 +408,6 @@ internal sealed class MainForm : Form
 		optDnsDesc.Text = (optDns.SelectedItem as Opt)?.Desc ?? "";
 		foreach (var l in new[] { optBranchDesc, optStratDesc, optDnsDesc }) optTip.SetToolTip(l, l.Text);
 		optTip.SetToolTip(optDns, optDnsDesc.Text); optTip.SetToolTip(optDnsLbl, optDnsDesc.Text);
-		optTip.SetToolTip(optSs, optSsDesc.Text); optTip.SetToolTip(optSsLbl, optSsDesc.Text);
 	}
 	void OptChanged()
 	{
@@ -422,7 +415,7 @@ internal sealed class MainForm : Form
 		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 		string b = (optBranch.SelectedItem as Opt)?.Id ?? "race", st = (optStrat.SelectedItem as Opt)?.Id ?? "auto";
 		if (direct) { Methods.DirectBranch = b; Methods.DirectStrategy = st; }
-		else { Methods.OutlineBranch = b; Methods.OutlineTlsId = st; Methods.OutlineDnsId = (optDns.SelectedItem as Opt)?.Id ?? "auto"; Methods.SsKey = optSs.Text.Trim(); }
+		else { Methods.OutlineBranch = b; Methods.OutlineTlsId = st; Methods.OutlineDnsId = (optDns.SelectedItem as Opt)?.Id ?? "auto"; }
 		Methods.Save();
 		OptDescs();
 		UpdateRegion();
@@ -453,8 +446,7 @@ internal sealed class MainForm : Form
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
 		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
-		optSs.BackColor = Theme.Surface; optSs.ForeColor = Theme.Fg;
-		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optSsLbl, optBranchDesc, optStratDesc, optDnsDesc, optSsDesc }) l.ForeColor = Theme.Dim;
+		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc }) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
 		about.LinkColor = Theme.Accent; about.ActiveLinkColor = Theme.Fg;
@@ -565,7 +557,7 @@ internal sealed class MainForm : Form
 		body = new ScrollBody { Bounds = new Rectangle(1, BodyTop, W - 2, HCompact - BodyTop - FooterH), AutoScroll = true, RightToLeft = RightToLeft.No, BackColor = Theme.Bg, TabStop = false };
 		body.MouseDown += DragWindow;
 		var move = new System.Collections.Generic.List<Control> { banner, badge, power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
-			optBranchLbl, optStratLbl, optDnsLbl, optSsLbl, optBranch, optStrat, optDns, optSs, optBranchDesc, optStratDesc, optDnsDesc, optSsDesc };
+			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips);
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
@@ -589,15 +581,15 @@ internal sealed class MainForm : Form
 		bool ps = mode != null && (Mode)Math.Max(0, mode.SelectedIndex) == Mode.Psiphon; // Visible پیش از نمایش فرم false است
 		int y = chips[chips.Length - 1].Bottom - sy + BodyTop + 10;
 		// کنترل‌های پنهان بالای پنل می‌مانند تا محدودهٔ پیمایش را بزرگ نکنند
-		foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optSsLbl, optBranch, optStrat, optDns, optSs, optBranchDesc, optStratDesc, optDnsDesc, optSsDesc })
+		foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc })
 			if (c != null) c.Top = Y(BodyTop);
 		if (ps) { region.Top = Y(y); y += region.Height + 10; }
 		if (optBranch != null && optShown)
 		{
-			// ردیف: برچسب + کومبو + توضیح یک‌خطی گزینهٔ انتخاب‌شده (DNS و Shadowsocks: توضیح در فهرست باز و راهنمای موس، تا پنجره کوتاه بماند)
+			// ردیف: برچسب + کومبو + توضیح یک‌خطی گزینهٔ انتخاب‌شده (DNS: توضیح در فهرست باز و راهنمای موس، تا پنجره کوتاه بماند)
 			void Row(Label l, Control c, Label d) { l.Top = Y(y); c.Top = Y(y); y += c.Height + 1; if (d != null) { d.Top = Y(y); y += d.Height; } y += 4; }
 			Row(optBranchLbl, optBranch, optBranchDesc); Row(optStratLbl, optStrat, optStratDesc);
-			if (optOutline) { Row(optDnsLbl, optDns, null); Row(optSsLbl, optSs, null); }
+			if (optOutline) Row(optDnsLbl, optDns, null);
 		}
 		if (outlineNote != null && noteShown) { outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		int need = Math.Max(y + FooterH, HCompact), h = need;
@@ -887,7 +879,7 @@ internal sealed class MainForm : Form
 			Candidate.PsiphonRegion = region.SelectedIndex > 0 ? Regions[region.SelectedIndex].Code : null;
 			if (Candidate.PsiphonRegion != null && (Mode)mi == Mode.Psiphon) Log($"کشور سایفون: {Regions[region.SelectedIndex].Name}");
 			if ((Mode)mi == Mode.Outline)
-				Log($"Outline: شاخه {Methods.Find(Methods.Branches, Methods.OutlineBranch).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}" + (Methods.LooksLikeSs(Methods.SsKey) ? " • با کلید Shadowsocks" : ""));
+				Log($"Outline: شاخه {Methods.Find(Methods.Branches, Methods.OutlineBranch).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}");
 			if ((Mode)mi == Mode.Direct)
 				Log($"اتصال مستقیم (ByeDPI): شاخه {Methods.Find(Methods.Branches, Methods.DirectBranch).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
@@ -900,7 +892,7 @@ internal sealed class MainForm : Form
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc);
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing();
-			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo} warp={t?.Warp}");
+			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + (a.Outline ? (a.Nat64Active ? $" (NAT64، دروازهٔ {a.Gateway})" : "") : $" warp={t?.Warp}"));
 			watch.Start(); clock.Start(); _ = Beat();
 			return true;
 		}
@@ -1011,8 +1003,8 @@ internal sealed class MainForm : Form
 			if (ol && !optLoading) LoadOpts();
 			optShown = ol; optOutline = ol && !direct;
 			foreach (var c in new Control[] { optBranchLbl, optBranch, optBranchDesc, optStratLbl, optStrat, optStratDesc }) c.Visible = ol;
-			foreach (var c in new Control[] { optDnsLbl, optDns, optSsLbl, optSs }) c.Visible = ol && !direct;
-			optDnsDesc.Visible = optSsDesc.Visible = false;
+			foreach (var c in new Control[] { optDnsLbl, optDns }) c.Visible = ol && !direct;
+			optDnsDesc.Visible = false;
 		}
 		if (ol)
 		{
@@ -1025,7 +1017,7 @@ internal sealed class MainForm : Form
 		if (outlineNote != null) { outlineNote.Visible = ol; noteShown = ol; }
 		Layout2();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, optSs }) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

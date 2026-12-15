@@ -37,8 +37,9 @@ $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 Log "screen $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size) working area $wa"
 $fail = 0
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
+# last: the last option row (Outline: DNS, since the Shadowsocks row was removed)
 # scroll: on the 1024x768 runner (working area 720) Outline/Direct need more height than fits; Psiphon/Auto fit without a scrollbar
-foreach ($m in @(@{i=5; n='Outline'; last='Shadowsocks'; scroll=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false}, @{i=0; n='Auto'; last=$null; scroll=$false})) {
+foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false}, @{i=0; n='Auto'; last=$null; scroll=$false})) {
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k = 0; $k -lt 3; $k++) {
@@ -58,6 +59,9 @@ foreach ($m in @(@{i=5; n='Outline'; last='Shadowsocks'; scroll=$true}, @{i=6; n
   Log "  body scrollbar: $([bool]$body) (expected: $($m.scroll))"
   if ([bool]$body -ne $m.scroll) { $fail++ }
   Shot "10-layout-$($m.n)-top"
+  # v0.11.0: بخش کلید Shadowsocks از رابط حذف شد؛ هیچ کنترلی با این نام نباید باشد
+  $ss = $kids | Where-Object { [L]::Text($_) -match 'Shadowsocks' } | Select-Object -First 1
+  if ($ss) { Log "  Shadowsocks control still present: $(Rc $ss)"; $fail++ }
   if ($m.last) {
     $lbl = $kids | Where-Object { [L]::Text($_) -eq $m.last } | Select-Object -First 1
     if (-not $lbl) { Log "  option row '$($m.last)' not found"; $fail++ }

@@ -109,6 +109,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- split > sb-split.json
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- only > sb-only.json
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- nat64 > sb-nat64.json
+          & engines/sing-box.exe check -c sb-nat64.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # v0.11.0: NAT64 winner — system DNS goes to the engine over SOCKS UDP, gateway /96 prefixes stay outside the TUN
+          $n = Get-Content sb-nat64.json -Raw | ConvertFrom-Json
+          $rd = $n.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }
+          if ($rd.type -ne 'udp' -or $rd.detour -ne 'proxy') { "NAT64 DNS NOT VIA ENGINE"; exit 1 }
+          if (-not ($n.inbounds[0].route_exclude_address -contains '2001:67c:2960:6464::/96')) { "NAT64 GATEWAY NOT EXCLUDED FROM TUN"; exit 1 }
+          $d = Get-Content sb-default.json -Raw | ConvertFrom-Json
+          if (($d.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }).type -ne 'https' -or $d.inbounds[0].route_exclude_address) { "DEFAULT CONFIG CHANGED"; exit 1 }
+          "nat64 config ok" | Tee-Object -Append singbox-check.log
           & engines/sing-box.exe check -c sb-split.json 2>&1 | Tee-Object -Append singbox-check.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & engines/sing-box.exe check -c sb-only.json 2>&1 | Tee-Object -Append singbox-check.log
@@ -121,6 +132,11 @@ jobs:
           if (-not (Select-String -Path sb-default.json -Pattern 'rah-outline.exe' -Quiet)) { "OUTLINE ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
           if (-not (Select-String -Path sb-default.json -Pattern 'ciadpi.exe' -Quiet)) { "BYEDPI ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
+      - name: E203 verification unit test (NAT64 exit IP differs from the race, leaks still fail)
+        shell: pwsh
+        run: |
+          dotnet run --project tools/tuntest/tuntest.csproj --configfile NuGet.Config 2>&1 | Tee-Object tuncheck-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Engine help output
         shell: pwsh
         continue-on-error: true

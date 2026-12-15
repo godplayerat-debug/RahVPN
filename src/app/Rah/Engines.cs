@@ -117,69 +117,6 @@ internal static class Paths
 	internal static string Engine(string n) => Path.Combine(Engines, n);
 }
 
-/// <summary>نتیجهٔ تست واقعی اینترنت (cdn-cgi/trace کلادفلر).</summary>
-internal sealed class Trace
-{
-	internal string Ip, Loc, Colo, Warp;
-	internal static Trace Parse(string body)
-	{
-		if (body == null || body.IndexOf("ip=", StringComparison.Ordinal) < 0) return null;
-		var d = body.Split('\n').Select(l => l.Trim().Split(new[] { '=' }, 2)).Where(a => a.Length == 2).GroupBy(a => a[0]).ToDictionary(g => g.Key, g => g.First()[1]);
-		string G(string k) => d.TryGetValue(k, out var v) ? v : "";
-		return new Trace { Ip = G("ip"), Loc = G("loc"), Colo = G("colo"), Warp = G("warp") };
-	}
-	internal bool IsWarp => Warp == "on" || Warp == "plus";
-
-	/// <summary>درخواست HTTP واقعی از داخل SOCKS5 (همان مسیری که sing-box استفاده خواهد کرد).</summary>
-	internal static async Task<Trace> ViaSocksAsync(int port, int timeoutMs, CancellationToken ct)
-	{
-		using var c = new TcpClient();
-		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		cts.CancelAfter(timeoutMs);
-		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
-		try
-		{
-			await c.ConnectAsync("127.0.0.1", port);
-			var s = c.GetStream();
-			byte[] b = new byte[512];
-			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3);
-			if (await ReadN(s, b, 2) < 2 || b[1] != 0) return null;
-			byte[] host = Encoding.ASCII.GetBytes("www.cloudflare.com");
-			var req = new List<byte> { 5, 1, 0, 3, (byte)host.Length }; req.AddRange(host); req.AddRange(new byte[] { 0, 80 });
-			await s.WriteAsync(req.ToArray(), 0, req.Count);
-			if (await ReadN(s, b, 4) < 4 || b[1] != 0) return null;
-			int rest = b[3] == 1 ? 6 : b[3] == 4 ? 18 : -1;
-			if (rest < 0) { if (await ReadN(s, b, 1) < 1) return null; rest = b[0] + 2; }
-			if (await ReadN(s, b, rest) < rest) return null;
-			byte[] get = Encoding.ASCII.GetBytes("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n");
-			await s.WriteAsync(get, 0, get.Length);
-			var sb = new StringBuilder(); int n;
-			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length)) > 0) sb.Append(Encoding.ASCII.GetString(b, 0, n));
-			return Parse(sb.ToString());
-		}
-		catch { return null; }
-	}
-	static async Task<int> ReadN(NetworkStream s, byte[] b, int n)
-	{
-		int got = 0, r;
-		while (got < n && (r = await s.ReadAsync(b, got, n - got)) > 0) got += r;
-		return got;
-	}
-
-	/// <summary>تست سراسری بدون پروکسی (از داخل TUN).</summary>
-	internal static async Task<Trace> DirectAsync(int timeoutMs)
-	{
-		try
-		{
-			// اتصال تازه (بدون استفادهٔ دوباره از اتصال قدیمیِ مستقیم)
-			using var h = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
-			h.DefaultRequestHeaders.ConnectionClose = true;
-			return Parse(await h.GetStringAsync("http://www.cloudflare.com/cdn-cgi/trace?r=" + Environment.TickCount));
-		}
-		catch { return null; }
-	}
-}
-
 /// <summary>یک روش اتصال Aether روی پورت مخصوص خودش.</summary>
 internal sealed class Candidate : IDisposable
 {
@@ -255,7 +192,8 @@ internal sealed class Candidate : IDisposable
 	internal static string PsiphonRegion;
 	/// <summary>پیشوندهای /96 سرویس عمومی NAT64 (https://v6tools.kasperd.dk/nat64handoff/service).</summary>
 	internal static readonly (string, string)[] Nat64Prefixes = { ("de", "2a01:4f8:c2c:123f:64::"), ("fi", "2a01:4f9:c010:3f02:64::"), ("uk", "2a00:1098:2b::") };
-	internal static List<Candidate> For(Mode m)
+	/// <param name="v6">نتیجهٔ تشخیص IPv6 همین مسابقه (Tunnel.DetectIPv6Async)؛ یک بار برای همهٔ روش‌ها</param>
+	internal static List<Candidate> For(Mode m, bool v6)
 	{
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
 		bool hasPs = File.Exists(ps);
@@ -269,7 +207,7 @@ internal sealed class Candidate : IDisposable
 		// NAT64 عمومی (nat64.net): از IPv6 به اندپوینت IPv4 کلادفلر؛ کلادفلر IP سرور NAT64 (اروپا) را می‌بیند، پس خروجی ایران نیست.
 		// فقط اگر اینترنت شما IPv6 داشته باشد. ترافیک داخل WARP رمز شده است و NAT64 فقط بستهٔ رمزشده می‌بیند.
 		int np = 10830;
-		var n64 = m == Mode.Auto && !Tunnel.HasIPv6() ? new[] { fo } : new[] { auto, fo }; // در خودکار فقط وقتی IPv6 هست
+		var n64 = m == Mode.Auto && !v6 ? new[] { fo } : new[] { auto, fo }; // در خودکار فقط وقتی IPv6 هست
 		foreach (var (cc, pre) in Nat64Prefixes)
 		{
 			A(n64, $"wg-nat64-{cc}", $"--wg --peer [{pre}a29f:c001]:2408", np++, 0);        // 162.159.192.1:2408
@@ -279,10 +217,9 @@ internal sealed class Candidate : IDisposable
 		A(new[] { auto, Mode.Masque }, "masque", "--masque --h2", 10812, 0);   // HTTP/2 روی TCP؛ QUIC در ایران معمولاً بسته است
 		A(new[] { auto, Mode.Masque }, "masque-h3", "--masque", 10818, m == Mode.Auto ? 5 : 0);
 		// v0.11.0: Outline و اتصال مستقیم (ByeDPI)، هر کدام با دو شاخهٔ هم‌زمان: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد.
-		// در خودکار کنار بقیهٔ روش‌ها مسابقه می‌دهند (راهبرد خودکار، بدون کلید Shadowsocks)؛ در حالت جدا، انتخاب‌های کاربر.
+		// در خودکار کنار بقیهٔ روش‌ها مسابقه می‌دهند (راهبرد خودکار)؛ در حالت جدا، انتخاب‌های کاربر.
 		if ((m == Mode.Auto || m == Mode.Outline || m == Mode.Direct) && File.Exists(Paths.Engine("rah-outline.exe")))
 		{
-			bool v6 = Tunnel.HasIPv6();
 			string psb = $"--psiphon-bin \"{ps}\"";
 			void R(string method, string branch, int port, int helperPort)
 			{
@@ -297,7 +234,6 @@ internal sealed class Candidate : IDisposable
 				else
 				{
 					ea = m == Mode.Auto ? "-tls auto -dns auto" : $"-tls \"{Methods.OutlineTlsId}\" -dns \"{Methods.OutlineDnsId}\"";
-					if (m == Mode.Outline && Methods.LooksLikeSs(Methods.SsKey)) ea += $" -ss \"{Methods.SsKey.Trim()}\"";
 				}
 				l.Add(new Candidate($"{method}-{branch}", port, helperPort, v6, ea, psb));
 			}
@@ -394,7 +330,7 @@ internal sealed class Candidate : IDisposable
 				Nat64Active = st.Mode == "nat64"; Gateway = st.Gw;
 				break;
 			}
-			if (Psiphon && !Nat64Active && Tunnel.HasIPv6())
+			if (Psiphon && !Nat64Active && Tunnel.LastV6)
 				Notice = Err.Note(Err.OutlineNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود");
 			// ۲) شاخهٔ NAT64: آزمون واقعی از داخل موتور
 			if (!Psiphon)
@@ -537,6 +473,40 @@ internal sealed class Tunnel : IDisposable
 	/// همهٔ روش‌ها هم‌زمان؛ «رفع فیلتر و تحریم کامل» برتری دارد: اگر روش دیگری زودتر وصل شد،
 	/// تا مدتی متناسب با زمان آن (۱۰ تا ۳۰ ثانیه) منتظر روش‌های رفع تحریم می‌مانیم؛ اگر خیلی کندتر بودند، همان روش سریع برنده است.
 	/// </summary>
+	/// <summary>نتیجهٔ آخرین تشخیص IPv6 مسابقه.</summary>
+	internal static volatile bool LastV6;
+
+	/// <summary>
+	/// v0.11.0: تشخیص IPv6 برای مسابقه، مقاوم در برابر لحظهٔ قطع/وصل Wi-Fi: تا ۲٫۵ ثانیه (هر نیم ثانیه) دنبال آدرس IPv6 سراسری می‌گردد؛
+	/// اگر باز هم نبود، اتصال TCP کوتاه (۱٫۵ ثانیه) به سه مقصد IPv6 مستقل هم‌زمان امتحان می‌شود و یکی کافی است.
+	/// </summary>
+	internal static async Task<bool> DetectIPv6Async(CancellationToken ct)
+	{
+		for (int i = 0; i < 5; i++)
+		{
+			if (HasIPv6()) return true;
+			await Task.Delay(500, ct);
+		}
+		var probes = new[] { "2001:4860:4860::8888", "2620:fe::fe", "2001:67c:2960:6464::808:808" }.Select(a => Task.Run(async () =>
+		{
+			using var c = new TcpClient(AddressFamily.InterNetworkV6);
+			try
+			{
+				var conn = c.ConnectAsync(System.Net.IPAddress.Parse(a), 443);
+				return await Task.WhenAny(conn, Task.Delay(1500)) == conn && conn.Status == TaskStatus.RanToCompletion;
+			}
+			catch { return false; }
+		})).ToList();
+		while (probes.Count > 0)
+		{
+			var done = await Task.WhenAny(probes);
+			probes.Remove(done);
+			if (done.Status == TaskStatus.RanToCompletion && done.Result) return true;
+		}
+		return false;
+	}
+
+	/// <summary>نگاه لحظه‌ای: آدرس IPv6 سراسری (2000::/3) روی کارتی غیر از RahVPN.</summary>
 	internal static bool HasIPv6()
 	{
 		try
@@ -566,14 +536,17 @@ internal sealed class Tunnel : IDisposable
 		if ((mode == Mode.Outline || mode == Mode.Direct) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if (mode == Mode.Direct && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
-		var all = Candidate.For(mode);
+		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود (قبلاً یک نگاه لحظه‌ای؛ درست بعد از وصل شدن دوبارهٔ Wi-Fi
+		// آدرس IPv6 چند ثانیه دیرتر از IPv4 می‌رسد و شاخهٔ NAT64 بی‌دلیل کنار می‌رفت)
+		bool v6 = LastV6 = await DetectIPv6Async(ct);
+		var all = Candidate.For(mode, v6);
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
-				(mode == Mode.Outline || mode == Mode.Direct) && !HasIPv6() ? "شاخهٔ «فقط NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «هر دو» را انتخاب کنید" : mode.ToString());
-		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Auto) && !HasIPv6() && all.Any(c => c.Outline))
+				(mode == Mode.Outline || mode == Mode.Direct) && !v6 ? "شاخهٔ «فقط NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «هر دو» را انتخاب کنید" : mode.ToString());
+		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline))
 			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
 		await WaitPortsFreeAsync(all, log, ct);
-		if (all.Any(c => c.Nat64 && !c.Outline) && !HasIPv6())
+		if (all.Any(c => c.Nat64 && !c.Outline) && !v6)
 			log.Report("⚠ " + Err.Note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"));
 		log.Report($"اجرای هم‌زمان {all.Count} روش (حالت {mode}{(Candidate.FreshScan ? "، اسکن تازه" : "")}): {string.Join("، ", all.Select(c => c.Name))}");
 		var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -667,7 +640,14 @@ internal sealed class Tunnel : IDisposable
 		SingBoxConfig.RuleDir = Paths.Engines;
 		if (irDirect && !(File.Exists(Paths.Engine("geoip-ir.srs")) && File.Exists(Paths.Engine("geosite-ir.srs"))))
 			log.Report("⚠ " + Err.Note(Err.RulesMissing, "فقط دامنه‌های .ir مستقیم می‌روند"));
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(active.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode), new UTF8Encoding(false)); }
+		// v0.11.0 (رفع E203 کاذب NAT64): شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم — sing-box مستقیم به SOCKS موتور rah-outline وصل است:
+		// ۱) DNS سیستم با UDP از داخل همان SOCKS به خود موتور می‌رود (همان DoH مسابقه‌ای که در مسابقه جواب داد؛ AAAA خالی با NAT64)،
+		//    نه DoH جداگانهٔ sing-box به 1.1.1.1 بدون SNI که از دروازهٔ NAT64 جواب نمی‌گرفت؛
+		// ۲) پیشوندهای /96 دروازه‌های NAT64 از TUN بیرون می‌مانند تا اتصال IPv6 خود موتور/ciadpi به دروازه هرگز وارد تونل نشود
+		//    (مقصد این پیشوندها فقط آدرس ساختگی موتور است؛ هیچ برنامهٔ دیگری به آن‌ها نمی‌رود، پس نشتی ندارد).
+		bool engineDirect = active.Outline && !active.Psiphon;
+		string[] v6Exclude = engineDirect && active.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null;
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(active.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		for (int i = 0; i < 40 && !TunUp(); i++)
@@ -676,33 +656,33 @@ internal sealed class Tunnel : IDisposable
 			await Task.Delay(500, ct);
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
-		// تا وقتی ترافیک سیستم واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)
+		// تا وقتی ترافیک سیستم واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)؛ داوری در TunCheck.Judge
 		Trace before = null; try { before = await beforeTask; } catch { }
-		var sw = Stopwatch.StartNew(); Trace last = null;
-		// v0.11.0: Outline بدون NAT64 همان IP کاربر را دارد؛ پس عبور ترافیک سیستم با شمارندهٔ اتصال‌های موتور ثابت می‌شود
-		long oc0 = active.Outline && !active.Psiphon ? await active.OutlineConnsAsync(ct) : 0;
-		while (sw.Elapsed.TotalSeconds < (active.Psiphon ? 60 : 25)) // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود
+		var path = engineDirect ? TunPath.Engine : active.Psiphon ? TunPath.Psiphon : TunPath.Warp;
+		var sw = Stopwatch.StartNew(); Trace last = null; string why = null;
+		long oc0 = engineDirect ? await active.OutlineConnsAsync(ct) : 0, oc1 = oc0;
+		// Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ شاخهٔ NAT64: اولین اتصال‌ها از ciadpi (خودکار) و دروازه کمی کندترند
+		int window = active.Psiphon ? 60 : engineDirect ? 40 : 25;
+		while (sw.Elapsed.TotalSeconds < window)
 		{
 			last = await Trace.DirectAsync(8000);
-			if (active.Outline && !active.Psiphon)
-			{
-				if (last != null && last.Ip == active.Trace.Ip && !(active.Foreign && string.Equals(last.Loc, "IR", StringComparison.OrdinalIgnoreCase))
-					&& await active.OutlineConnsAsync(ct) > oc0)
-					return last;
-				if (singBox.Exited) break;
-				await Task.Delay(1500, ct);
-				continue;
-			}
-			// Psiphon هر بار ممکن است از سرور دیگری خارج شود (E203 کاذب در 0.10.6)؛ کافی است IP با IP واقعی فرق کند
-			bool psOk = active.Psiphon && last != null && before != null && last.Ip != before.Ip;
-			if (last != null && (last.Ip == active.Trace.Ip || (!active.Psiphon && last.IsWarp) || psOk)
-				&& !(active.Foreign && string.Equals(last.Loc, "IR", StringComparison.OrdinalIgnoreCase)))
-				return last;
+			if (engineDirect) oc1 = await active.OutlineConnsAsync(ct);
+			why = TunCheck.Judge(path, active.Foreign, active.Nat64Active, active.Trace, before, last, oc0, oc1);
+			if (why == null) return last;
 			if (singBox.Exited) break;
 			await Task.Delay(1500, ct);
 		}
 		if (singBox.Exited) throw new RahException(Err.SingBoxExited, LastLines("sing-box", 2));
-		throw new RahException(Err.NoSystemTraffic, $"خروجی {last?.Loc ?? "?"}/{last?.Colo ?? "?"} warp={last?.Warp ?? "?"}؛ VPN/پروکسی دیگر را ببندید");
+		// بی‌جواب: DNS از داخل تونل جواب داد یا نه؟ (برای اینکه کاربر/گزارش بداند کدام بخش خراب است)
+		if (last == null)
+		{
+			bool dnsOk = false;
+			try { var q = Task.Run(() => System.Net.Dns.GetHostAddresses("www.cloudflare.com")); dnsOk = await Task.WhenAny(q, Task.Delay(5000, ct)) == q && q.Status == TaskStatus.RanToCompletion && q.Result.Length > 0; } catch { }
+			why += dnsOk ? " (DNS جواب داد، اتصال نه)" : " (DNS هم از داخل تونل جواب نداد)";
+		}
+		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
+		string extra = engineDirect ? $"اتصال‌های موتور {oc0}→{oc1}" + (active.Nat64Active ? $"، دروازهٔ {active.Gateway}" : "") : $"warp={last?.Warp ?? "?"}";
+		throw new RahException(Err.NoSystemTraffic, $"{why}؛ {exit}؛ {extra}؛ VPN/پروکسی دیگر را ببندید");
 	}
 
 	/// <summary>آخرین خط‌های غیرخالی لاگ یک موتور (برای جزئیات کد خطا).</summary>
