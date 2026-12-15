@@ -633,7 +633,7 @@ internal sealed class Tunnel : IDisposable
 
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
-		var beforeTask = Trace.DirectAsync(6000); // IP واقعی قبل از تونل؛ برای Psiphon که IP خروجی‌اش عوض می‌شود
+		var beforeTask = TunProbe.RealIpAsync(6000); // IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64
 		active = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		log.Report($"برنده: {active.Name} ({active.Title}) — راه‌اندازی تونل سراسری…");
 		string cfg = Path.Combine(Paths.Root, "sing-box.json");
@@ -656,33 +656,28 @@ internal sealed class Tunnel : IDisposable
 			await Task.Delay(500, ct);
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
-		// تا وقتی ترافیک سیستم واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)؛ داوری در TunCheck.Judge
+		// تا وقتی ترافیک سیستم واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)؛ داوری در TunCheck.Accept/Judge
 		Trace before = null; try { before = await beforeTask; } catch { }
 		var path = engineDirect ? TunPath.Engine : active.Psiphon ? TunPath.Psiphon : TunPath.Warp;
-		var sw = Stopwatch.StartNew(); Trace last = null; string why = null;
-		long oc0 = engineDirect ? await active.OutlineConnsAsync(ct) : 0, oc1 = oc0;
-		// Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ شاخهٔ NAT64: اولین اتصال‌ها از ciadpi (خودکار) و دروازه کمی کندترند
-		int window = active.Psiphon ? 60 : engineDirect ? 40 : 25;
-		while (sw.Elapsed.TotalSeconds < window)
+		// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم، تا پایان پنجره.
+		// Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ شاخهٔ NAT64: اولین اتصال‌ها از ciadpi (خودکار) و دروازه کندترند (۵۵ ثانیه).
+		var cand = active; var sb = singBox;
+		var v = new TunVerify
 		{
-			last = await Trace.DirectAsync(8000);
-			if (engineDirect) oc1 = await active.OutlineConnsAsync(ct);
-			why = TunCheck.Judge(path, active.Foreign, active.Nat64Active, active.Trace, before, last, oc0, oc1);
-			if (why == null) return last;
-			if (singBox.Exited) break;
-			await Task.Delay(1500, ct);
-		}
+			Path = path, Foreign = cand.Foreign, Nat64 = cand.Nat64Active, Race = cand.Trace, Before = before,
+			Conns = engineDirect ? (c => cand.OutlineConnsAsync(c)) : null,
+			Dead = () => sb.Exited,
+			WindowMs = (active.Psiphon ? 60 : engineDirect ? 55 : 25) * 1000,
+		};
+		var got = await v.RunAsync(ct);
+		log.Report($"آزمون عبور ترافیک سیستم ({path}{(cand.Nat64Active ? "، NAT64" : "")}): {v.Summary()}");
+		if (got != null) return got;
 		if (singBox.Exited) throw new RahException(Err.SingBoxExited, LastLines("sing-box", 2));
-		// بی‌جواب: DNS از داخل تونل جواب داد یا نه؟ (برای اینکه کاربر/گزارش بداند کدام بخش خراب است)
-		if (last == null)
-		{
-			bool dnsOk = false;
-			try { var q = Task.Run(() => System.Net.Dns.GetHostAddresses("www.cloudflare.com")); dnsOk = await Task.WhenAny(q, Task.Delay(5000, ct)) == q && q.Status == TaskStatus.RanToCompletion && q.Result.Length > 0; } catch { }
-			why += dnsOk ? " (DNS جواب داد، اتصال نه)" : " (DNS هم از داخل تونل جواب نداد)";
-		}
+		var last = v.Last;
 		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
-		string extra = engineDirect ? $"اتصال‌های موتور {oc0}→{oc1}" + (active.Nat64Active ? $"، دروازهٔ {active.Gateway}" : "") : $"warp={last?.Warp ?? "?"}";
-		throw new RahException(Err.NoSystemTraffic, $"{why}؛ {exit}؛ {extra}؛ VPN/پروکسی دیگر را ببندید");
+		string extra = engineDirect ? (active.Nat64Active ? $"دروازهٔ {active.Gateway}" : "بدون NAT64") : $"warp={last?.Warp ?? "?"}";
+		// پیام E203 اول معیار ردشده را می‌گوید، بعد خلاصهٔ آزمون (دورها، جواب‌ها، DNS، شمارندهٔ موتور، خطای هر مقصد)
+		throw new RahException(Err.NoSystemTraffic, $"{v.Why}؛ {exit}؛ {extra}؛ {v.Summary()}؛ VPN/پروکسی دیگر را ببندید");
 	}
 
 	/// <summary>آخرین خط‌های غیرخالی لاگ یک موتور (برای جزئیات کد خطا).</summary>
@@ -720,10 +715,9 @@ internal sealed class Tunnel : IDisposable
 			// دومین مقصد مستقل (اگر فقط کلادفلر مشکل داشت، تونل را مرده حساب نکن)
 			try
 			{
-				using var h = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
-				h.DefaultRequestHeaders.ConnectionClose = true;
-				using var r = await h.GetAsync("http://www.gstatic.com/generate_204?r=" + Environment.TickCount);
-				return (int)r.StatusCode == 204 || r.IsSuccessStatusCode;
+				// Pass 5: بدون پروکسی سیستم (مثل آزمون اتصال)
+				var p = await TunProbe.OneAsync("http://www.gstatic.com/generate_204", false, timeoutMs, CancellationToken.None);
+				return p.Answered;
 			}
 			catch { return false; }
 		});
@@ -811,8 +805,23 @@ internal static class NetFix
 	internal static void AfterDisconnect(IProgress<string> log)
 	{
 		Cleanup(false, log);
-		if (Probe()) return;
-		log?.Report(Err.Note(Err.NetNotRestored, "مرحلهٔ عمیق‌تر ترمیم…"));
+		// Pass 5: چند آزمون با فاصله (مسیرها/کش بعد از حذف کارت چند ثانیه طول می‌کشد)، و ری‌استارت کارت فیزیکی فقط اگر
+		// باقی‌ماندهٔ تونل هنوز هست (RepairPolicy) — قبلاً با یک آزمون ناموفق Wi-Fi/کابل خودکار ری‌استارت می‌شد.
+		bool ok = false;
+		for (int i = 0; i < RepairPolicy.AutoProbes && !ok; i++)
+		{
+			if (i > 0) Thread.Sleep(RepairPolicy.AutoProbeGapMs);
+			ok = Probe();
+		}
+		if (ok) return;
+		string left = Tunnel.Leftovers();
+		if (left != null) { Tunnel.EnsureClean(log); left = Tunnel.Leftovers(); }
+		if (!RepairPolicy.RestartPhysicalAdapter(ok, left != null, manual: false))
+		{
+			log?.Report(Err.Note(Err.NetNotRestored, "چیزی از تونل نمانده؛ کارت شبکه خودکار ری‌استارت نشد. اگر اینترنت کار نمی‌کند «ترمیم اینترنت سیستم» را بزنید"));
+			return;
+		}
+		log?.Report(Err.Note(Err.NetNotRestored, "باقی‌ماندهٔ تونل: " + left + " — مرحلهٔ عمیق‌تر ترمیم…"));
 		Deep(log);
 	}
 

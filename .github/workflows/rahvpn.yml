@@ -6,7 +6,7 @@ on:
 jobs:
   build-test:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -93,7 +93,7 @@ jobs:
       - name: Build Release
         shell: pwsh
         run: |
-          dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config 2>&1 | Tee-Object build.log
+          dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config "-p:SourceRevisionId=${{ github.sha }}" 2>&1 | Tee-Object build.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.11.0*')) { throw "wrong version $v" }
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
@@ -134,9 +134,9 @@ jobs:
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
       - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
         shell: pwsh
-        timeout-minutes: 4
+        timeout-minutes: 9
         run: ./tools/tunsmoke.ps1
-      - name: E203 verification unit test (NAT64 exit IP differs from the race, leaks still fail)
+      - name: E203 verification unit test (method-aware, several targets/retries, bc1021d repros must fail with the old logic; repair policy)
         shell: pwsh
         run: |
           dotnet run --project tools/tuntest/tuntest.csproj --configfile NuGet.Config 2>&1 | Tee-Object tuncheck-test.log
@@ -171,6 +171,10 @@ jobs:
         shell: pwsh
         timeout-minutes: 4
         run: ./tools/layouttest.ps1
+      - name: Clean-state check (3 connect/disconnect cycles, failed connect after TUN, cancel, crash + relaunch, app close; routes/adapter/DNS/NRPT/proxy unchanged, internet works)
+        shell: pwsh
+        timeout-minutes: 16
+        run: ./tools/cleancheck.ps1
       - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
         shell: pwsh
         continue-on-error: true

@@ -58,16 +58,12 @@ internal sealed class Trace
 	}
 
 	/// <summary>تست سراسری بدون پروکسی (از داخل TUN).</summary>
-	internal static async Task<Trace> DirectAsync(int timeoutMs)
+	/// <remarks>v0.11.0 (Pass 5): بدون پروکسی سیستم (UseProxy=false). قبلاً HttpClient پیش‌فرض در .NET Framework پروکسی/WPAD ویندوز را
+	/// می‌خواند: اگر پروکسی‌ای از برنامهٔ دیگری مانده بود، آزمون و نگهبان به آن پروکسی می‌رفتند و تونل سالم «مرده» دیده می‌شد.</remarks>
+	internal static async Task<Trace> DirectAsync(int timeoutMs, string url = "http://www.cloudflare.com/cdn-cgi/trace")
 	{
-		try
-		{
-			// اتصال تازه (بدون استفادهٔ دوباره از اتصال قدیمیِ مستقیم)
-			using var h = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
-			h.DefaultRequestHeaders.ConnectionClose = true;
-			return Parse(await h.GetStringAsync("http://www.cloudflare.com/cdn-cgi/trace?r=" + Environment.TickCount));
-		}
-		catch { return null; }
+		var p = await TunProbe.OneAsync(url, true, timeoutMs, CancellationToken.None);
+		return p.Trace;
 	}
 }
 
@@ -82,16 +78,89 @@ internal enum TunPath
 	Engine,
 }
 
+/// <summary>یک درخواست آزمون از داخل TUN.</summary>
+internal sealed class Probe
+{
+	internal string Target;
+	/// <summary>جواب واقعی گرفت (trace معتبر یا 204).</summary>
+	internal bool Answered;
+	/// <summary>مقصد با نام (نه IP) بود، پس DNS سیستم از داخل تونل هم جواب داده.</summary>
+	internal bool ViaName;
+	internal Trace Trace;
+	/// <summary>علت بی‌جوابی (نام خطا، کد HTTP…).</summary>
+	internal string Error;
+}
+
+/// <summary>
+/// v0.11.0 (Pass 5): درخواست‌های آزمون تونل — بدون پروکسی سیستم (UseProxy=false، بدون WPAD)، بدون ریدایرکت، اتصال تازه.
+/// چند مقصد مستقل: trace کلادفلر با نام، trace با IP (بدون DNS) و generate_204 گوگل (بدون اطلاعات خروجی).
+/// </summary>
+internal static class TunProbe
+{
+	internal static readonly string[] Targets = { "http://www.cloudflare.com/cdn-cgi/trace", "http://1.1.1.1/cdn-cgi/trace", "http://www.gstatic.com/generate_204" };
+	internal static bool IsTrace(string url) => url.IndexOf("/cdn-cgi/trace", StringComparison.OrdinalIgnoreCase) >= 0;
+	internal static bool IsIpHost(string url)
+	{
+		try { return Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.HostNameType == UriHostNameType.IPv4 || u.HostNameType == UriHostNameType.IPv6); }
+		catch { return false; }
+	}
+	internal static string Short(string url) { try { return new Uri(url).Host; } catch { return url; } }
+
+	internal static async Task<Probe> OneAsync(string url, bool trace, int timeoutMs, CancellationToken ct)
+	{
+		var p = new Probe { Target = url, ViaName = !IsIpHost(url) };
+		try
+		{
+			using var handler = new System.Net.Http.HttpClientHandler { UseProxy = false, AllowAutoRedirect = false };
+			using var h = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(Math.Max(500, timeoutMs)) };
+			h.DefaultRequestHeaders.ConnectionClose = true;
+			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			cts.CancelAfter(Math.Max(500, timeoutMs));
+			string u = url + (url.Contains("?") ? "&" : "?") + "r=" + Environment.TickCount;
+			using var r = await h.GetAsync(u, cts.Token).ConfigureAwait(false);
+			if (trace)
+			{
+				p.Trace = Trace.Parse(await r.Content.ReadAsStringAsync().ConfigureAwait(false));
+				p.Answered = p.Trace != null;
+				if (!p.Answered) p.Error = "HTTP " + (int)r.StatusCode;
+			}
+			else
+			{
+				p.Answered = (int)r.StatusCode == 204;
+				if (!p.Answered) p.Error = "HTTP " + (int)r.StatusCode;
+			}
+		}
+		catch (Exception ex) { p.Error = ex is TaskCanceledException || ex is OperationCanceledException ? "timeout" : ex.GetType().Name; }
+		return p;
+	}
+
+	/// <summary>IP واقعی پیش از تونل: دو trace مستقل (با نام و با IP) هم‌زمان؛ اولی که جواب داد.</summary>
+	internal static async Task<Trace> RealIpAsync(int timeoutMs)
+	{
+		var l = Targets.Where(IsTrace).Select(u => OneAsync(u, true, timeoutMs, CancellationToken.None)).ToList();
+		while (l.Count > 0)
+		{
+			var d = await Task.WhenAny(l).ConfigureAwait(false); l.Remove(d);
+			if (d.Result.Trace != null) return d.Result.Trace;
+		}
+		return null;
+	}
+}
+
 /// <summary>
 /// v0.11.0: داوری آزمون «ترافیک سیستم از تونل رد شد؟» (E203) — جدا و بدون شبکه تا آزمون واحد داشته باشد (tools/tuntest).
 /// باگ 0.11.0 آزمایشی: برای شاخهٔ NAT64 شرط «IP خروجی دقیقاً همان IP مسابقه» بود؛ دروازهٔ NAT64 چند IPv4 خروجی دارد و موتور
 /// در صورت خطا به دروازهٔ بعدی می‌رود، پس IP خروجی تونل می‌تواند با IP مسابقه فرق کند در حالی که ترافیک واقعاً رد می‌شود.
 /// حالا برای NAT64: موتور بعد از بالا آمدن TUN اتصال تازه گرفته باشد + خروجی ایران نباشد + IP واقعی شما (یا IPv6 خودتان) نباشد.
-/// تونل خراب (نشتی یا بی‌جواب) همچنان رد می‌شود.
+/// Pass 5: اتصال مستقیم بدون NAT64 (خروج از IP خود کاربر، طراحیِ روش) قید «خروجی غیرایرانی/غیر از IP واقعی» ندارد و فقط
+/// عبور از موتور را می‌خواهد؛ Psiphon وقتی IP واقعی نامعلوم است با هر خروجی غیرایرانی قبول است.
+/// تونل خراب (نشتی یا بی‌جواب) همچنان رد می‌شود. هر علت با نام معیار شروع می‌شود تا لاگ بگوید کدام معیار رد کرد.
 /// </summary>
 internal static class TunCheck
 {
-	/// <summary>null یعنی ترافیک واقعاً از تونل رد شد؛ وگرنه علت کوتاه فارسی.</summary>
+	internal const string CritAnswer = "معیار پاسخ", CritExit = "معیار خروجی", CritEngine = "معیار شمارندهٔ موتور", CritDns = "معیار DNS";
+
+	/// <summary>null یعنی ترافیک واقعاً از تونل رد شد؛ وگرنه علت کوتاه فارسی (با نام معیار).</summary>
 	/// <param name="race">نتیجهٔ آزمون همین روش در مسابقه (پیش از TUN)</param>
 	/// <param name="before">IP واقعی کاربر پیش از تونل (ممکن است null باشد)</param>
 	/// <param name="now">آزمون از داخل TUN (null = بی‌جواب)</param>
@@ -100,26 +169,159 @@ internal static class TunCheck
 	/// <param name="conns1">همان شمارنده بعد از آزمون</param>
 	internal static string Judge(TunPath path, bool foreign, bool nat64, Trace race, Trace before, Trace now, long conns0, long conns1)
 	{
-		if (now == null) return "درخواست آزمون از داخل تونل جواب نگرفت";
-		if (foreign && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return "خروجی ایران بود (ترافیک از تونل نرفت)";
+		if (now == null) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
+		bool ownIp = path == TunPath.Engine && !nat64; // اتصال مستقیم بدون NAT64: خروجی عمداً IP خود کاربر است
+		if (foreign && !ownIp && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return CritExit + ": خروجی ایران بود (ترافیک از تونل نرفت)";
 		switch (path)
 		{
 			case TunPath.Engine:
-				if (conns0 < 0 || conns1 < 0) return "شمارندهٔ موتور خوانده نشد";
-				if (conns1 <= conns0) return "موتور هیچ اتصالی از تونل نگرفت (ترافیک از کنار تونل رفت)";
-				if (!nat64) return race != null && now.Ip == race.Ip ? null : "IP خروجی با IP آزمون موتور فرق داشت";
-				// NAT64: موتور مقصد IPv6 بومی را رد می‌کند؛ خروجی IPv6 یعنی IPv6 خودِ شما (نشتی)
-				if (now.Ip != null && now.Ip.Contains(":")) return "خروجی IPv6 خودِ شما بود (ترافیک از موتور نگذشت)";
-				if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return "خروجی همان IP واقعی شما بود";
-				return null; // IP دروازه (ممکن است با IP مسابقه فرق کند: چند IPv4 خروجی یا دروازهٔ دیگر)
+				{
+					var e = EngineCheck(conns0, conns1);
+					if (e != null) return e;
+					// بدون NAT64 خروجی همان IP خود کاربر است (در اینترنت همراه ممکن است از استخر CGNAT هر بار IP دیگری باشد)
+					if (!nat64) return null;
+					// NAT64: موتور مقصد IPv6 بومی را رد می‌کند؛ خروجی IPv6 یعنی IPv6 خودِ شما (نشتی)
+					if (now.Ip != null && now.Ip.Contains(":")) return CritExit + ": خروجی IPv6 خودِ شما بود (ترافیک از موتور نگذشت)";
+					if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return CritExit + ": خروجی همان IP واقعی شما بود";
+					return null; // IP دروازه (ممکن است با IP مسابقه فرق کند: چند IPv4 خروجی یا دروازهٔ دیگر)
+				}
 			case TunPath.Psiphon:
 				// Psiphon هر بار ممکن است از سرور دیگری خارج شود (E203 کاذب در 0.10.6)؛ کافی است IP با IP واقعی فرق کند
 				if (race != null && now.Ip == race.Ip) return null;
-				if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip != before.Ip) return null;
-				return "خروجی با Psiphon فرق داشت";
+				if (before == null || string.IsNullOrEmpty(before.Ip)) return null; // IP واقعی نامعلوم؛ خروجی ایرانی بالاتر رد شد
+				if (now.Ip != before.Ip) return null;
+				return CritExit + ": خروجی همان IP واقعی شما بود (نه Psiphon)";
 			default:
 				if ((race != null && now.Ip == race.Ip) || now.IsWarp) return null;
-				return "خروجی نه IP روش برنده بود نه وارپ";
+				return CritExit + ": خروجی نه IP روش برنده بود نه وارپ";
 		}
+	}
+
+	/// <summary>موتور rah-outline بعد از بالا آمدن TUN اتصال تازه رد کرده باشد.</summary>
+	internal static string EngineCheck(long conns0, long conns1)
+	{
+		if (conns0 < 0 || conns1 < 0) return CritEngine + ": شمارندهٔ موتور خوانده نشد";
+		if (conns1 <= conns0) return CritEngine + ": موتور هیچ اتصالی از تونل نگرفت (ترافیک از کنار تونل رفت)";
+		return null;
+	}
+
+	/// <summary>
+	/// Pass 5: داوری یک جواب از هر مقصد. trace → Judge. فقط 204 (بدون اطلاعات خروجی) → برای مسیر Engine کافی است اگر موتور
+	/// اتصال تازه رد کرده باشد (اثبات عبور از موتور)؛ برای Psiphon/WARP نه (خروجی نامعلوم، منتظر trace می‌مانیم).
+	/// جواب از مقصد IP (بدون DNS) فقط وقتی کافی است که DNS از داخل تونل هم یک بار جواب داده باشد.
+	/// </summary>
+	internal static string Accept(TunPath path, bool foreign, bool nat64, Trace race, Trace before, Probe p, bool dnsOk, long conns0, long conns1)
+	{
+		if (p == null || !p.Answered) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
+		string w = p.Trace != null ? Judge(path, foreign, nat64, race, before, p.Trace, conns0, conns1)
+			: path == TunPath.Engine ? EngineCheck(conns0, conns1)
+			: CritExit + ": جواب بدون اطلاعات خروجی (منتظر trace)";
+		if (w != null) return w;
+		if (!p.ViaName && !dnsOk) return CritDns + ": DNS سیستم از داخل تونل هنوز جواب نداده";
+		return null;
+	}
+}
+
+/// <summary>
+/// v0.11.0 (Pass 5): آزمون عبور ترافیک سیستم بعد از بالا آمدن TUN، وابسته به روش و مقاوم:
+/// هر دور همهٔ مقصدها هم‌زمان (با مهلت جدا) + یک جستجوی DNS سیستم؛ دورها تا پایان پنجره تکرار می‌شوند و اولین جواب واقعی
+/// که داوری را بگذراند کافی است. شمارندهٔ پایهٔ موتور اگر بار اول خوانده نشد، دوباره خوانده می‌شود (قبلاً ‎-1 تا آخر پنجره
+/// می‌ماند و تونل سالم حتماً E203 می‌گرفت). تونل مرده (هیچ جواب) یا نشتی همچنان رد می‌شود.
+/// </summary>
+internal sealed class TunVerify
+{
+	internal TunPath Path; internal bool Foreign, Nat64; internal Trace Race, Before;
+	/// <summary>شمارندهٔ اتصال موتور (فقط مسیر Engine؛ null برای بقیه).</summary>
+	internal Func<CancellationToken, Task<long>> Conns;
+	/// <summary>sing-box بسته شد؟ (پایان زودهنگام)</summary>
+	internal Func<bool> Dead = () => false;
+	/// <summary>جستجوی DNS سیستم (true = جواب داد).</summary>
+	internal Func<int, Task<bool>> Dns = DefaultDns;
+	internal string[] Targets = TunProbe.Targets;
+	internal int WindowMs = 40000, TryMs = 10000, GapMs = 1000;
+
+	// نتیجه برای لاگ/پیام E203
+	internal Trace Last; internal long C0 = -1, C1 = -1; internal int Rounds, Answers, Sent; internal bool DnsOk; internal string Why;
+	internal readonly Dictionary<string, string> LastError = new Dictionary<string, string>();
+
+	internal static async Task<bool> DefaultDns(int timeoutMs)
+	{
+		try
+		{
+			var q = System.Net.Dns.GetHostAddressesAsync("www.google.com");
+			return await Task.WhenAny(q, Task.Delay(timeoutMs)).ConfigureAwait(false) == q && q.Status == TaskStatus.RanToCompletion && q.Result.Length > 0;
+		}
+		catch { return false; }
+	}
+
+	async Task<long> ReadConns(CancellationToken ct)
+	{
+		try { return Conns == null ? 0 : await Conns(ct).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { return -1; }
+	}
+
+	async Task RefreshConns(CancellationToken ct)
+	{
+		long n = await ReadConns(ct).ConfigureAwait(false);
+		if (C0 < 0) C0 = n; else if (n >= 0) C1 = n;
+	}
+
+	/// <summary>trace خروجی (یا trace مسابقه وقتی فقط 204 جواب داد) اگر قبول شد؛ null اگر تا پایان پنجره قبول نشد (Why = علت).</summary>
+	internal async Task<Trace> RunAsync(CancellationToken ct)
+	{
+		var sw = System.Diagnostics.Stopwatch.StartNew();
+		if (Conns != null) C0 = C1 = await ReadConns(ct).ConfigureAwait(false);
+		while (sw.ElapsedMilliseconds < WindowMs)
+		{
+			ct.ThrowIfCancellationRequested();
+			if (Conns != null && C0 < 0) C0 = C1 = await ReadConns(ct).ConfigureAwait(false);
+			Rounds++;
+			int left = (int)(WindowMs - sw.ElapsedMilliseconds);
+			int tmo = Math.Max(1500, Math.Min(TryMs, left));
+			var pending = Targets.Select(u => TunProbe.OneAsync(u, TunProbe.IsTrace(u), tmo, ct)).ToList();
+			Sent += pending.Count;
+			var dns = DnsOk ? Task.FromResult(true) : Dns(Math.Min(tmo, 5000));
+			// جواب بدون trace (204) در مسیر Engine فقط وقتی کافی است که trace همین دور نشتی نشان نداده باشد؛ پس تا پایان دور صبر می‌کند
+			Probe answerOnly = null; string exitBad = null;
+			while (pending.Count > 0)
+			{
+				var d = await Task.WhenAny(pending).ConfigureAwait(false); pending.Remove(d);
+				var p = d.Result;
+				if (!p.Answered) { LastError[TunProbe.Short(p.Target)] = p.Error ?? "?"; continue; }
+				Answers++;
+				if (p.Trace != null) Last = p.Trace;
+				if (p.ViaName) DnsOk = true;
+				if (!DnsOk && dns.IsCompleted && dns.Status == TaskStatus.RanToCompletion && dns.Result) DnsOk = true;
+				if (Conns != null) await RefreshConns(ct).ConfigureAwait(false);
+				if (p.Trace == null) { answerOnly ??= p; continue; }
+				Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1);
+				if (Why == null) return p.Trace;
+				if (Why.StartsWith(TunCheck.CritExit, StringComparison.Ordinal)) exitBad = Why;
+			}
+			if (answerOnly != null)
+			{
+				try { if (!DnsOk && await dns.ConfigureAwait(false)) DnsOk = true; } catch { }
+				if (exitBad != null) Why = exitBad;
+				else
+				{
+					if (Conns != null) await RefreshConns(ct).ConfigureAwait(false);
+					Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, answerOnly, DnsOk, C0, C1);
+					if (Why == null) return Last ?? Race;
+				}
+			}
+			try { if (!DnsOk && await dns.ConfigureAwait(false)) DnsOk = true; } catch { }
+			if (Answers == 0) Why = TunCheck.CritAnswer + ": هیچ مقصدی از داخل تونل جواب نداد" + (DnsOk ? " (DNS جواب داد، اتصال نه)" : " (DNS هم از داخل تونل جواب نداد)");
+			if (Dead()) break;
+			int gap = (int)Math.Min(GapMs, Math.Max(0, WindowMs - sw.ElapsedMilliseconds));
+			if (gap > 0) await Task.Delay(gap, ct).ConfigureAwait(false);
+		}
+		Why ??= TunCheck.CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
+		return null;
+	}
+
+	/// <summary>خلاصهٔ آزمون برای پیام E203 و لاگ: دورها، جواب‌ها، خطای هر مقصد، DNS، شمارندهٔ موتور.</summary>
+	internal string Summary()
+	{
+		string errs = LastError.Count == 0 ? "" : "؛ " + string.Join("، ", LastError.Select(kv => kv.Key + ": " + kv.Value));
+		return $"{Rounds} دور، جواب {Answers}/{Sent}، DNS {(DnsOk ? "بله" : "نه")}" + (Conns != null ? $"، اتصال‌های موتور {C0}→{C1}" : "") + errs;
 	}
 }

@@ -18,6 +18,9 @@ function Conns {
   return -1
 }
 $fail = 0
+# Pass 5: the app's TUN verification (net48, same code as the app) is built before the TUN comes up (NuGet restore needs the net)
+dotnet build tools/tunverify/tunverify.csproj -c Release --configfile NuGet.Config -o tunverify-bin 2>&1 | Out-File -Append tun-smoke-build.log
+if ($LASTEXITCODE -ne 0) { Log "tunverify build failed"; Get-Content tun-smoke-build.log -Tail 20 | Tee-Object -Append $log; exit 1 }
 $eng = Start-Process engines/rah-outline.exe -ArgumentList '-mode','direct','-direct-strategy','dns','-listen','127.0.0.1:10850','-test','www.bbc.com,www.google.com','-find-timeout','40s' -PassThru -NoNewWindow -RedirectStandardError tun-smoke-engine.log -RedirectStandardOutput tun-smoke-engine.out.log
 $ready = $false
 for ($i = 0; $i -lt 90 -and -not $ready; $i++) { Start-Sleep 0.5; $ready = (Get-Content tun-smoke-engine.out.log -Raw -ErrorAction SilentlyContinue) -match 'RAH_READY' }
@@ -47,6 +50,38 @@ else {
   Log "trace through the TUN: $((($trace -split "`n") | Select-String 'ip=|loc=|warp=') -join ' ') | engine conns $c0 -> $c1"
   if (-not ($trace -match 'ip=')) { $fail++ }
   if ($c1 -le $c0) { Log "engine relayed nothing: traffic did not go through the TUN"; $fail++ }
+}
+if ($up) {
+  # ── Pass 5: regression for the user's E203 on a working direct-nat64 tunnel (Iran, bc1021d) ──
+  # tunverify nat64 = the app's new verification on the direct-nat64 winner path (Engine + NAT64, race exit differs, real IP unknown).
+  # tunverify legacy = the bc1021d check (one target by name, system proxy, baseline stats read once). Under each disturbance the
+  # legacy check must REJECT the working tunnel (the bug reproduced) and the new one must ACCEPT it.
+  function TV($m, $w) { $o = & .\tunverify-bin\tunverify.exe $m $w 2>&1; $rc = $LASTEXITCODE; Log "  tunverify $m ${w}s -> rc=$rc $o"; return $rc }
+  $rc = TV 'nat64' 55; if ($rc -ne 0) { Log "FAIL: new verification rejected a working tunnel (clean conditions)"; $fail++ }
+  $rc = TV 'legacy' 20; Log "  (legacy, clean conditions: rc=$rc, informational)"
+  # a) a dead system proxy left by another program (WinINet, read by .NET Framework's default HttpClient)
+  $ik = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+  $saved = Get-ItemProperty $ik -ErrorAction SilentlyContinue
+  Set-ItemProperty $ik ProxyEnable 1 -Type DWord; Set-ItemProperty $ik ProxyServer '127.0.0.1:9'; Set-ItemProperty $ik ProxyOverride ''
+  Log "disturbance a) dead WinINet system proxy 127.0.0.1:9"
+  $rc = TV 'legacy' 20; if ($rc -eq 0) { Log "FAIL: legacy check accepted (repro did not reproduce)"; $fail++ } else { Log "  REPRO OK: legacy check rejects the working tunnel" }
+  $rc = TV 'nat64' 55; if ($rc -ne 0) { Log "FAIL: new verification rejected the working tunnel under a dead system proxy"; $fail++ }
+  Set-ItemProperty $ik ProxyEnable ([int]$saved.ProxyEnable) -Type DWord
+  if ($null -ne $saved.ProxyServer) { Set-ItemProperty $ik ProxyServer $saved.ProxyServer } else { Remove-ItemProperty $ik ProxyServer -ErrorAction SilentlyContinue }
+  if ($null -ne $saved.ProxyOverride) { Set-ItemProperty $ik ProxyOverride $saved.ProxyOverride } else { Remove-ItemProperty $ik ProxyOverride -ErrorAction SilentlyContinue }
+  # b) the cloudflare-by-name target stuck (as under ByeDPI desync): hosts file points it at a black hole (TEST-NET 192.0.2.1)
+  $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"; $hostsBak = Get-Content $hosts -Raw -ErrorAction SilentlyContinue
+  Add-Content $hosts "`r`n192.0.2.1 www.cloudflare.com"; Clear-DnsClientCache
+  Log "disturbance b) www.cloudflare.com -> 192.0.2.1 (stuck target)"
+  $rc = TV 'legacy' 20; if ($rc -eq 0) { Log "FAIL: legacy check accepted (repro did not reproduce)"; $fail++ } else { Log "  REPRO OK: legacy check rejects the working tunnel" }
+  $rc = TV 'nat64' 55; if ($rc -ne 0) { Log "FAIL: new verification rejected the working tunnel with one stuck target"; $fail++ }
+  Set-Content $hosts $hostsBak -NoNewline; Clear-DnsClientCache
+  # c) truly dead tunnel: engine frozen → the new verification must still REJECT
+  Add-Type -Namespace TS -Name N -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'
+  $ep = Get-Process -Id $eng.Id; [TS.N]::NtSuspendProcess($ep.Handle) | Out-Null
+  Log "disturbance c) engine suspended (dead tunnel)"
+  $rc = TV 'nat64' 15; if ($rc -eq 0) { Log "FAIL: new verification accepted a dead tunnel"; $fail++ } else { Log "  OK: dead tunnel rejected" }
+  [TS.N]::NtResumeProcess($ep.Handle) | Out-Null
 }
 Stop-Process -Id $sb.Id -ErrorAction SilentlyContinue; Start-Sleep 3; if (-not $sb.HasExited) { Stop-Process -Id $sb.Id -Force -ErrorAction SilentlyContinue }
 Stop-Process -Id $eng.Id -Force -ErrorAction SilentlyContinue

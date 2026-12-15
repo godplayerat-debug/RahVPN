@@ -94,6 +94,20 @@ internal static class Theme
 internal sealed class MainForm : Form
 {
 	internal const string Version = "0.11.0";
+	/// <summary>Pass 5: نسخه + commit ساخت (InformationalVersion، در CI با SourceRevisionId پر می‌شود).</summary>
+	internal static string Build
+	{
+		get
+		{
+			try
+			{
+				var a = (System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(typeof(MainForm).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute));
+				var v = a?.InformationalVersion ?? Version; int i = v.IndexOf('+');
+				return i > 0 && v.Length > i + 8 ? v.Substring(0, i + 8) : v;
+			}
+			catch { return Version; }
+		}
+	}
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
 		"Outline (بدون سرور: NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI، بدون سرور)" };
@@ -779,7 +793,9 @@ internal sealed class MainForm : Form
 	async Task StartupCleanup()
 	{
 		await flowGate.WaitAsync();
-		try { await Task.Run(() => { int k = Proc.KillStrays(); if (k > 0) Err.Note(Err.StraysKilled, $"{k} پردازش (بعد از کرش قبلی)"); NetFix.Cleanup(false); }); }
+		// Pass 5: بعد از پاک‌سازی، تأیید که از اجرای قبلی (کرش/بستن اجباری) هیچ موتور، کارت یا مسیر RahVPN نمانده (EnsureClean، با لاگ)
+		var lg = new Progress<string>(Log);
+		try { await Task.Run(() => { int k = Proc.KillStrays(); if (k > 0) ((IProgress<string>)lg).Report(Err.Note(Err.StraysKilled, $"{k} پردازش (بعد از کرش قبلی)")); NetFix.Cleanup(false); Tunnel.EnsureClean(lg); }); }
 		catch { }
 		finally { flowGate.Release(); }
 	}
@@ -880,6 +896,7 @@ internal sealed class MainForm : Form
 		try
 		{
 			CurrentModeIndex = mi;
+			Log("نسخهٔ برنامه: " + Build); // Pass 5: هر گزارش نشان می‌دهد با کدام ساخت (commit) اجرا شده
 			Candidate.PsiphonRegion = region.SelectedIndex > 0 ? Regions[region.SelectedIndex].Code : null;
 			if (Candidate.PsiphonRegion != null && (Mode)mi == Mode.Psiphon) Log($"کشور سایفون: {Regions[region.SelectedIndex].Name}");
 			if ((Mode)mi == Mode.Outline)

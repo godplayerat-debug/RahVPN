@@ -37,6 +37,14 @@ internal static class Program
 		return null;
 	}
 
+	static int emergencyDone;
+	/// <summary>پاک‌سازی اضطراری (کرش): همهٔ موتورهای ما + مسیرها/NRPT/کارت RahVPN.</summary>
+	internal static void EmergencyCleanup()
+	{
+		if (Interlocked.Exchange(ref emergencyDone, 1) != 0) return;
+		try { Proc.KillStrays(); NetFix.Cleanup(false); } catch { }
+	}
+
 	[STAThread]
 	static int Main(string[] args)
 	{
@@ -49,6 +57,9 @@ internal static class Program
 		Application.EnableVisualStyles();
 		Application.SetCompatibleTextRenderingDefault(false);
 		Application.ThreadException += (s, e) => MessageBox.Show(e.Exception.Message, "راه");
+		// Pass 5: کرش (استثنای مدیریت‌نشده روی thread دیگر): پیش از بسته شدن پردازش، موتورها و تونل بسته و شبکه پاک می‌شود
+		// (Job Object موتورها را هم می‌بندد، ولی sing-box کشته‌شده فرصت پاک کردن مسیرها/کارت را ندارد). بار بعد هم StartupCleanup.
+		AppDomain.CurrentDomain.UnhandledException += (s, e) => EmergencyCleanup();
 		if (Array.IndexOf(args, "--split-ui") >= 0) { Split.Load(); Application.Run(new SplitForm()); return 0; } // برای تست/اسکرین‌شات
 		var arch = ArchProblem();
 		if (arch != null) { MessageBox.Show(arch, "راه — نسخهٔ اشتباه", MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading); return 0; }

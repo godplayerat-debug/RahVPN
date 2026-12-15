@@ -1,14 +1,118 @@
-// v0.11.0: آزمون واحد داوری E203 (TunCheck.Judge) — به‌ویژه خروجی NAT64 که IP آن با IP مسابقه فرق می‌کند.
+// v0.11.0: آزمون واحد داوری E203 (TunCheck.Judge/Accept، TunVerify) و تصمیم ترمیم خودکار (RepairPolicy).
+// Pass 5: هر باگ یک «بازتولید» دارد: همان سناریو با منطق قدیمی (کپی دقیق کد bc1021d در Legacy) باید رد شود و با منطق تازه قبول.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
 namespace Rah { static class P {
 	static int fail;
 	static void Ok(string name, string got, bool wantPass)
 	{
 		bool pass = got == null;
-		System.Console.WriteLine($"{(pass == wantPass ? "OK  " : "FAIL")} {name}: {(got ?? "pass")}");
+		Console.WriteLine($"{(pass == wantPass ? "OK  " : "FAIL")} {name}: {(got ?? "pass")}");
 		if (pass != wantPass) fail++;
 	}
+	static void Is(string name, bool cond, string detail = "")
+	{
+		Console.WriteLine($"{(cond ? "OK  " : "FAIL")} {name}{(detail.Length > 0 ? ": " + detail : "")}");
+		if (!cond) fail++;
+	}
 	static Trace T(string ip, string loc, string colo = "FRA", string warp = "off") => Trace.Parse($"fl=1\nip={ip}\nloc={loc}\ncolo={colo}\nwarp={warp}\n");
-	static int Main()
+
+	// ───────── Legacy: کد آزمون bc1021d، کپی دقیق (برای بازتولید باگ‌ها) ─────────
+	static string LegacyJudge(TunPath path, bool foreign, bool nat64, Trace race, Trace before, Trace now, long conns0, long conns1)
+	{
+		if (now == null) return "درخواست آزمون از داخل تونل جواب نگرفت";
+		if (foreign && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return "خروجی ایران بود (ترافیک از تونل نرفت)";
+		switch (path)
+		{
+			case TunPath.Engine:
+				if (conns0 < 0 || conns1 < 0) return "شمارندهٔ موتور خوانده نشد";
+				if (conns1 <= conns0) return "موتور هیچ اتصالی از تونل نگرفت (ترافیک از کنار تونل رفت)";
+				if (!nat64) return race != null && now.Ip == race.Ip ? null : "IP خروجی با IP آزمون موتور فرق داشت";
+				if (now.Ip != null && now.Ip.Contains(":")) return "خروجی IPv6 خودِ شما بود (ترافیک از موتور نگذشت)";
+				if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return "خروجی همان IP واقعی شما بود";
+				return null;
+			case TunPath.Psiphon:
+				if (race != null && now.Ip == race.Ip) return null;
+				if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip != before.Ip) return null;
+				return "خروجی با Psiphon فرق داشت";
+			default:
+				if ((race != null && now.Ip == race.Ip) || now.IsWarp) return null;
+				return "خروجی نه IP روش برنده بود نه وارپ";
+		}
+	}
+	/// <summary>حلقهٔ آزمون ConnectAsync در bc1021d: یک مقصد (trace کلادفلر با نام)، شمارندهٔ پایه فقط یک بار، پنجرهٔ ثابت.</summary>
+	static async Task<string> LegacyVerify(string url, TunPath path, bool foreign, bool nat64, Trace race, Trace before, Func<long> conns, int windowMs, int tryMs)
+	{
+		var sw = Stopwatch.StartNew(); string why = null;
+		long oc0 = conns != null ? conns() : 0, oc1 = oc0;
+		while (sw.ElapsedMilliseconds < windowMs)
+		{
+			var last = (await TunProbe.OneAsync(url, true, tryMs, CancellationToken.None)).Trace;
+			if (conns != null) oc1 = conns();
+			why = LegacyJudge(path, foreign, nat64, race, before, last, oc0, oc1);
+			if (why == null) return null;
+			await Task.Delay(200);
+		}
+		return why ?? "no attempt";
+	}
+	static bool LegacyRestartAdapter(bool probeOk) => !probeOk; // NetFix.AfterDisconnect در bc1021d
+
+	// ───────── سرورهای محلی برای شبیه‌سازی مقصدها از داخل تونل ─────────
+	static readonly List<TcpListener> servers = new List<TcpListener>();
+	/// <summary>سرور HTTP: body=null یعنی سیاه‌چاله (اتصال را می‌پذیرد و هرگز جواب نمی‌دهد؛ مثل مقصدی که زیر desync گیر می‌کند).</summary>
+	static int Serve(Func<string> body, int status = 200, Action onConn = null)
+	{
+		var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); servers.Add(l);
+		_ = Task.Run(async () =>
+		{
+			while (true)
+			{
+				TcpClient c; try { c = await l.AcceptTcpClientAsync(); } catch { return; }
+				onConn?.Invoke();
+				_ = Task.Run(async () =>
+				{
+					try
+					{
+						var s = c.GetStream(); var buf = new byte[4096];
+						await s.ReadAsync(buf, 0, buf.Length);
+						var b = body?.Invoke();
+						if (b == null) { await Task.Delay(Timeout.Infinite); return; }
+						string reason = status == 204 ? "No Content" : "OK";
+						string resp = status == 204 ? $"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+							: $"HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain\r\nContent-Length: {Encoding.ASCII.GetByteCount(b)}\r\nConnection: close\r\n\r\n{b}";
+						var o = Encoding.ASCII.GetBytes(resp); await s.WriteAsync(o, 0, o.Length); c.Close();
+					}
+					catch { }
+				});
+			}
+		});
+		return ((IPEndPoint)l.LocalEndpoint).Port;
+	}
+	static int ClosedPort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
+	static string TraceBody(Trace t) => $"fl=1\nip={t.Ip}\nloc={t.Loc}\ncolo={t.Colo}\nwarp={t.Warp}\n";
+
+	/// <summary>شمارندهٔ موتور شبیه‌سازی‌شده: اولین n خواندن ‎-1 (موتور مشغول)، بعد هر اتصال واقعی به سرورها یکی اضافه می‌کند.</summary>
+	sealed class Engine { internal long Conns; internal int FailFirst; internal bool Frozen; int reads;
+		internal long Read() { reads++; return reads <= FailFirst ? -1 : Interlocked.Read(ref Conns); }
+		internal void Hit() { if (!Frozen) Interlocked.Increment(ref Conns); } }
+
+	static async Task<(Trace got, TunVerify v, long ms)> Run(TunVerify v)
+	{
+		var sw = Stopwatch.StartNew();
+		var got = await v.RunAsync(CancellationToken.None);
+		return (got, v, sw.ElapsedMilliseconds);
+	}
+
+	static int Main() => MainAsync().GetAwaiter().GetResult();
+	static async Task<int> MainAsync()
 	{
 		var user = T("5.120.10.20", "IR", "IKA");             // IP واقعی کاربر ایرانی
 		var race = T("185.10.20.30", "DE");                     // آزمون مسابقه از دروازهٔ NAT64 (level66)
@@ -16,12 +120,11 @@ namespace Rah { static class P {
 		var gwSwitched = T("46.4.10.11", "FI", "HEL");          // موتور به دروازهٔ بعدی رفت
 		var e = TunPath.Engine;
 
-		// ── NAT64 (Outline/اتصال مستقیم): تونل سالم ──
+		Console.WriteLine("── Judge: NAT64 (Outline/اتصال مستقیم) ──");
 		Ok("nat64 same IP as race", TunCheck.Judge(e, true, true, race, user, race, 10, 12), true);
 		Ok("nat64 other IPv4 of the gateway pool (the 0.11.0 test-build E203)", TunCheck.Judge(e, true, true, race, user, gwOther, 10, 12), true);
 		Ok("nat64 engine switched gateway", TunCheck.Judge(e, true, true, race, user, gwSwitched, 10, 11), true);
 		Ok("nat64 real IP unknown (pre-tunnel trace failed)", TunCheck.Judge(e, true, true, race, null, gwOther, 0, 3), true);
-		// ── NAT64: تونل خراب همچنان رد می‌شود ──
 		Ok("nat64 no answer through the tun", TunCheck.Judge(e, true, true, race, user, null, 10, 10), false);
 		Ok("nat64 leak: Iranian exit", TunCheck.Judge(e, true, true, race, user, user, 10, 12), false);
 		Ok("nat64 leak: user's own IPv6", TunCheck.Judge(e, true, true, race, user, T("2a01:5ec0:1000::1", "DE"), 10, 12), false);
@@ -29,17 +132,141 @@ namespace Rah { static class P {
 		Ok("nat64 engine got no connection (traffic bypassed the tun)", TunCheck.Judge(e, true, true, race, user, gwOther, 10, 10), false);
 		Ok("nat64 engine stats unreadable", TunCheck.Judge(e, true, true, race, user, gwOther, -1, -1), false);
 		Ok("nat64 another VPN in front (foreign exit, engine idle)", TunCheck.Judge(e, true, true, race, user, T("104.28.1.1", "NL"), 10, 10), false);
-		// ── شاخهٔ موتور بدون NAT64: IP باید همان IP آزمون موتور باشد ──
+		Console.WriteLine("── Judge: اتصال مستقیم بدون NAT64 (خروج از IP خود کاربر، طراحی روش) ──");
 		Ok("engine direct same IP", TunCheck.Judge(e, false, false, user, user, user, 1, 2), true);
-		Ok("engine direct other IP", TunCheck.Judge(e, false, false, user, user, gwOther, 1, 2), false);
-		// ── Psiphon و WARP: رفتار قبلی ──
+		Ok("engine direct CGNAT: another IP of the user's own pool (Pass 5)", TunCheck.Judge(e, false, false, user, user, gwOther, 1, 2), true);
+		Ok("engine direct exit = user's real Iranian IP, candidate marked foreign (Pass 5)", TunCheck.Judge(e, true, false, user, user, user, 1, 2), true);
+		Ok("engine direct: engine idle → still fails", TunCheck.Judge(e, true, false, user, user, user, 2, 2), false);
+		Ok("engine direct: no answer → still fails", TunCheck.Judge(e, true, false, user, user, null, 1, 2), false);
+		Console.WriteLine("── Judge: Psiphon و WARP ──");
 		Ok("psiphon new server", TunCheck.Judge(TunPath.Psiphon, true, false, T("1.2.3.4", "NL"), user, T("5.6.7.8", "DE"), 0, 0), true);
+		Ok("psiphon new server, real IP unknown (Pass 5)", TunCheck.Judge(TunPath.Psiphon, true, false, T("1.2.3.4", "NL"), null, T("5.6.7.8", "DE"), 0, 0), true);
+		Ok("psiphon real IP unknown, Iranian exit → fails", TunCheck.Judge(TunPath.Psiphon, true, false, T("1.2.3.4", "NL"), null, user, 0, 0), false);
 		Ok("psiphon exit = real IP", TunCheck.Judge(TunPath.Psiphon, true, false, T("1.2.3.4", "NL"), T("9.9.9.1", "TR"), T("9.9.9.1", "TR"), 0, 0), false);
 		Ok("psiphon Iranian exit", TunCheck.Judge(TunPath.Psiphon, true, false, T("1.2.3.4", "NL"), user, user, 0, 0), false);
 		Ok("warp exit", TunCheck.Judge(TunPath.Warp, false, false, T("1.2.3.4", "IR"), user, T("104.28.0.9", "IR", "IKA", "on"), 0, 0), true);
 		Ok("warp no warp, other IP", TunCheck.Judge(TunPath.Warp, false, false, T("1.2.3.4", "IR"), user, user, 0, 0), false);
 		Ok("trace parse needs ip=", Trace.Parse("<html>blocked</html>") == null ? null : "parsed", true);
-		System.Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");
+		Is("every rejection names its criterion", new[] {
+			TunCheck.Judge(e, true, true, race, user, null, 1, 2), TunCheck.Judge(e, true, true, race, user, user, 1, 2), TunCheck.Judge(e, true, true, race, user, gwOther, 2, 2),
+			TunCheck.Accept(e, true, true, race, user, new Probe { Answered = true, ViaName = false, Trace = gwOther }, false, 1, 2) }
+			.All(w => w != null && w.StartsWith("معیار")));
+
+		Console.WriteLine("── Accept: جواب از هر مقصد ──");
+		var p204 = new Probe { Target = "http://www.gstatic.com/generate_204", Answered = true, ViaName = true };
+		Ok("engine: 204 + engine relayed → pass", TunCheck.Accept(e, true, true, race, user, p204, true, 3, 5), true);
+		Ok("engine: 204 but engine idle → fail", TunCheck.Accept(e, true, true, race, user, p204, true, 3, 3), false);
+		Ok("psiphon: 204 alone (exit unknown) → keep waiting", TunCheck.Accept(TunPath.Psiphon, true, false, race, user, p204, true, 0, 0), false);
+		var pIp = new Probe { Target = "http://1.1.1.1/cdn-cgi/trace", Answered = true, ViaName = false, Trace = gwOther };
+		Ok("IP-literal trace, DNS never answered → fail (DNS broken = browsing broken)", TunCheck.Accept(e, true, true, race, user, pIp, false, 3, 5), false);
+		Ok("IP-literal trace, DNS answered → pass", TunCheck.Accept(e, true, true, race, user, pIp, true, 3, 5), true);
+
+		Console.WriteLine("── Legacy (bc1021d) reproductions of the Judge bugs: must FAIL with the old code ──");
+		Is("REPRO old code rejects Psiphon new server when the real IP is unknown", LegacyJudge(TunPath.Psiphon, true, false, T("1.2.3.4", "NL"), null, T("5.6.7.8", "DE"), 0, 0) != null);
+		Is("REPRO old code rejects Direct (no NAT64) exiting from the user's Iranian IP", LegacyJudge(e, true, false, user, user, user, 1, 2) != null);
+		Is("REPRO old code rejects Direct (no NAT64) on a CGNAT pool IP", LegacyJudge(e, false, false, user, user, gwOther, 1, 2) != null);
+		Is("REPRO old code rejects a working NAT64 tunnel when the first stats read failed (-1 for the whole window)", LegacyJudge(e, true, true, race, user, gwOther, -1, 7) != null);
+
+		Console.WriteLine("── TunVerify against simulated targets (local servers) ──");
+		var eng = new Engine { FailFirst = 1 };
+		int blackhole = Serve(() => null, 200, eng.Hit);
+		int traceGw = Serve(() => TraceBody(gwOther), 200, eng.Hit);
+		int ok204 = Serve(() => "", 204, eng.Hit);
+		string nameBlack = $"http://localhost:{blackhole}/cdn-cgi/trace", ipTrace = $"http://127.0.0.1:{traceGw}/cdn-cgi/trace", name204 = $"http://localhost:{ok204}/generate_204";
+		TunVerify V(string[] targets, Engine en, bool dns = true, TunPath path = TunPath.Engine, bool nat64 = true, Trace before = null, Trace rc = null, int window = 6000) => new TunVerify
+		{
+			Path = path, Foreign = true, Nat64 = nat64, Race = rc ?? race, Before = before ?? user,
+			Conns = en == null ? null : (_ => Task.FromResult(en.Read())), Dns = _ => Task.FromResult(dns),
+			Targets = targets, WindowMs = window, TryMs = 1500, GapMs = 200,
+		};
+
+		// The user's log (bc1021d), attempt 1: direct-nat64 won (level66-de), tunnel works, cloudflare-by-name hangs under desync,
+		// first stats read times out → E203 "exit ?/?" after the window. Old loop: fails. New verifier: passes.
+		var legacy1 = await LegacyVerify(nameBlack, e, true, true, race, user, () => new Engine { FailFirst = 1 }.Read(), 4000, 1500);
+		Is("REPRO user log #1 (cloudflare by name stuck, stats busy): old loop → E203", legacy1 != null, legacy1 ?? "passed?!");
+		var r1 = await Run(V(new[] { nameBlack, ipTrace, name204 }, eng));
+		Is("user log #1 path: new verifier accepts the working tunnel", r1.got != null, $"{r1.v.Why ?? "pass"} | {r1.v.Summary()} | {r1.ms} ms");
+
+		// Attempt 2: exit DE/FRA answered through the tun, but the baseline stats read failed once → old code kept oc0=-1 → E203 with DE/FRA.
+		var eng2 = new Engine { FailFirst = 1 };
+		int traceGw2 = Serve(() => TraceBody(gwOther), 200, eng2.Hit);
+		string nameTrace2 = $"http://localhost:{traceGw2}/cdn-cgi/trace";
+		var legacy2 = await LegacyVerify(nameTrace2, e, true, true, race, user, eng2.Read, 4000, 1500);
+		Is("REPRO user log #2 (exit DE/FRA answered, first stats read failed): old loop → E203", legacy2 != null, legacy2 ?? "passed?!");
+		var eng2b = new Engine { FailFirst = 1 };
+		int traceGw2b = Serve(() => TraceBody(gwOther), 200, eng2b.Hit);
+		var r2 = await Run(V(new[] { $"http://localhost:{traceGw2b}/cdn-cgi/trace" }, eng2b));
+		Is("user log #2 path: new verifier re-reads the baseline and accepts", r2.got != null && r2.got.Loc == "DE", $"{r2.v.Why ?? "pass"} | {r2.v.Summary()}");
+
+		// Only the 204 target answers (both traces stuck), engine relays → accepted for the Engine path; exit shown = race trace.
+		var eng3 = new Engine();
+		int ok204b = Serve(() => "", 204, eng3.Hit);
+		var r3 = await Run(V(new[] { nameBlack, $"http://127.0.0.1:{blackhole}/cdn-cgi/trace", $"http://localhost:{ok204b}/generate_204" }, eng3));
+		Is("only generate_204 answers, engine relays → pass (Engine path)", r3.got != null, $"{r3.v.Why ?? "pass"} | {r3.v.Summary()}");
+
+		// Dead tunnel: nothing answers → rejected, with criterion and per-target errors, within window + one try.
+		int closed = ClosedPort();
+		var r4 = await Run(V(new[] { nameBlack, $"http://127.0.0.1:{closed}/cdn-cgi/trace", $"http://localhost:{closed}/generate_204" }, new Engine(), window: 4000));
+		Is("dead tunnel (no answers) → rejected", r4.got == null && r4.v.Why.StartsWith(TunCheck.CritAnswer), $"{r4.v.Why} | {r4.v.Summary()}");
+		Is("dead tunnel verdict within window + one try", r4.ms < 4000 + 1500 + 1500, $"{r4.ms} ms");
+		Is("dead tunnel summary names each target's error", r4.v.LastError.Count >= 2, r4.v.Summary());
+
+		// Traffic bypassing the tun: answers arrive but the engine relays nothing → rejected (criterion: engine counter).
+		var frozen = new Engine { Frozen = true, Conns = 5 };
+		var r5 = await Run(V(new[] { ipTrace, name204 }, frozen, window: 3000));
+		Is("answers but engine idle (bypass) → rejected", r5.got == null && r5.v.Why.StartsWith(TunCheck.CritEngine), r5.v.Why);
+
+		// Partial leak: trace says Iran while 204 answers and the engine counter rises → rejected (204 cannot override a leak).
+		var eng6 = new Engine();
+		int traceIr = Serve(() => TraceBody(user), 200, eng6.Hit);
+		int ok204c = Serve(() => "", 204, eng6.Hit);
+		var r6 = await Run(V(new[] { $"http://localhost:{traceIr}/cdn-cgi/trace", $"http://localhost:{ok204c}/generate_204" }, eng6, window: 3000));
+		Is("Iranian exit + 204 + engine relays → rejected (leak wins)", r6.got == null && r6.v.Why.StartsWith(TunCheck.CritExit), r6.v.Why);
+
+		// DNS broken through the tunnel: only the IP-literal trace answers → rejected (criterion: DNS).
+		var eng7 = new Engine();
+		int traceGw7 = Serve(() => TraceBody(gwOther), 200, eng7.Hit);
+		var r7 = await Run(V(new[] { nameBlack, $"http://127.0.0.1:{traceGw7}/cdn-cgi/trace" }, eng7, dns: false, window: 3000));
+		Is("DNS through the tunnel broken (IP target only) → rejected", r7.got == null && r7.v.Why.StartsWith(TunCheck.CritDns), r7.v.Why);
+
+		// direct-psiphon: Psiphon switched server and the pre-tunnel real-IP lookup failed → accepted (was E203).
+		int tracePs = Serve(() => TraceBody(T("5.6.7.8", "DE")), 200);
+		var vps = V(new[] { $"http://localhost:{tracePs}/cdn-cgi/trace" }, null, path: TunPath.Psiphon, nat64: false, rc: T("1.2.3.4", "NL"));
+		vps.Before = null;
+		var r8 = await Run(vps);
+		Is("direct-psiphon: new Psiphon server, real IP unknown → pass", r8.got != null, r8.v.Why ?? "pass");
+
+		// Old proxy-dependent probe: a dead system proxy cannot affect the new probe (UseProxy=false). Simulated with HTTP_PROXY,
+		// which the .NET default proxy honours on net8; the Windows WinINet case is the CI TUN test (tools/tunverify, net48).
+		Environment.SetEnvironmentVariable("HTTP_PROXY", $"http://127.0.0.1:{closed}");
+		var legacyProxy = await LegacyDefaultClient($"http://127.0.0.1:{traceGw}/cdn-cgi/trace");
+		var newProxy = await TunProbe.OneAsync($"http://127.0.0.1:{traceGw}/cdn-cgi/trace", true, 3000, CancellationToken.None);
+		Environment.SetEnvironmentVariable("HTTP_PROXY", null);
+		Is("REPRO dead system proxy: old probe (default HttpClient) gets no answer", legacyProxy == null);
+		Is("dead system proxy: new probe ignores it and answers", newProxy.Answered, newProxy.Error ?? "");
+
+		Console.WriteLine("── RepairPolicy: automatic NIC restart after disconnect / failed connect ──");
+		Is("REPRO old code restarts the physical adapter after one failed probe with nothing left over", LegacyRestartAdapter(false));
+		Is("auto, probe failed, nothing left over → no adapter restart", !RepairPolicy.RestartPhysicalAdapter(false, false, false));
+		Is("auto, probe failed, tunnel leftovers remain → deep repair", RepairPolicy.RestartPhysicalAdapter(false, true, false));
+		Is("manual repair button, probe failed → deep repair", RepairPolicy.RestartPhysicalAdapter(false, false, true));
+		Is("probe ok → nothing", !RepairPolicy.RestartPhysicalAdapter(true, true, true));
+		Is("auto repair probes several times", RepairPolicy.AutoProbes >= 3);
+
+		foreach (var l in servers) try { l.Stop(); } catch { }
+		Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;
+	}
+
+	/// <summary>Trace.DirectAsync در bc1021d: HttpClient پیش‌فرض (پروکسی سیستم).</summary>
+	static async Task<Trace> LegacyDefaultClient(string url)
+	{
+		try
+		{
+			using var h = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMilliseconds(3000) };
+			h.DefaultRequestHeaders.ConnectionClose = true;
+			return Trace.Parse(await h.GetStringAsync(url + "?r=" + Environment.TickCount));
+		}
+		catch { return null; }
 	}
 } }
