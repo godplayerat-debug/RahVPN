@@ -60,6 +60,7 @@ type state struct {
 	nat64     bool
 	dead      <-chan struct{} // Direct: closed when ciadpi exits
 	waitChild func()          // Direct: wait for ciadpi to write its cache and exit
+	extra     func() string   // hybrid: route status, memory and race counters
 }
 
 func (s *state) line() string {
@@ -73,7 +74,11 @@ func (s *state) line() string {
 	if s.ready.Load() {
 		r = 1
 	}
-	return fmt.Sprintf("ready=%d mode=%s gw=%s conns=%d %s\n", r, mode, gw, s.conns.Load(), sel)
+	ex := ""
+	if s.extra != nil {
+		ex = " " + s.extra()
+	}
+	return fmt.Sprintf("ready=%d mode=%s gw=%s conns=%d %s%s\n", r, mode, gw, s.conns.Load(), sel, ex)
 }
 
 // selWriter forwards finder logs to stdout and remembers the selected DNS resolver / TLS strategy.
@@ -100,7 +105,10 @@ func (w *selWriter) Write(p []byte) (int, error) {
 }
 
 func main() {
-	modeFlag := flag.String("mode", "outline", "outline (Outline SDK smart dialer) | direct (ByeDPI desync, serverless)")
+	modeFlag := flag.String("mode", "outline", "outline (Outline SDK smart dialer) | direct (ByeDPI desync, serverless) | hybrid (Google route + Direct‖WARP race)")
+	googleListen := flag.String("google-listen", "", "hybrid: second SOCKS5 address whose connections only use the Google route (sing-box sends Google domains there)")
+	warpUps := flag.String("warp", "", "hybrid: comma-separated SOCKS5 addresses of the WARP engines (aether), e.g. 127.0.0.1:10864,127.0.0.1:10866")
+	printGoogle := flag.Bool("print-google-domains", false, "print the Google domain suffixes of the hybrid mode and exit")
 	listen := flag.String("listen", "127.0.0.1:10840", "local SOCKS5 address")
 	nat64Flag := flag.String("nat64", "", "NAT64 /96 prefixes name=prefix,… (empty: no NAT64)")
 	fallbackDirect := flag.Bool("nat64-fallback-direct", true, "run the strategies directly when no NAT64 gateway answers")
@@ -121,7 +129,11 @@ func main() {
 		fmt.Println("rah-outline", version)
 		return
 	}
-	if *modeFlag != "outline" && *modeFlag != "direct" {
+	if *printGoogle {
+		printGoogleDomains()
+		return
+	}
+	if *modeFlag != "outline" && *modeFlag != "direct" && *modeFlag != "hybrid" {
 		logf("bad -mode %q", *modeFlag)
 		os.Exit(5)
 	}
@@ -138,6 +150,20 @@ func main() {
 	}
 	go srv.serve(ctx)
 	logf("rah-outline %s listening on %s (SOCKS5, %s mode)", version, *listen, *modeFlag)
+	if *modeFlag == "hybrid" {
+		// no NAT64 and no Psiphon here: Direct is the user's own connection; -nat64 is ignored
+		code := runHybrid(ctx, st, srv, hybridOpts{listen: *listen, googleListen: *googleListen, ciadpi: *dpiExe, strategy: *dpiStrategy,
+			cache: *cacheFile, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout})
+		logf("stopping")
+		srv.close()
+		if st.waitChild != nil {
+			st.waitChild()
+		}
+		if code != 0 && ctx.Err() == nil {
+			os.Exit(code)
+		}
+		return
+	}
 
 	// NAT64: probe the public gateways the app passes (fastest first). Without a working gateway the strategies run
 	// directly (Psiphon branch) or the engine exits with code 3 (NAT64 branch, -nat64-fallback-direct=false).
@@ -219,49 +245,9 @@ var errCiadpi = errors.New("ciadpi")
 
 // runDirect starts ciadpi (unless the strategy is DNS-only) and checks real TLS sites through it.
 func runDirect(ctx context.Context, st *state, nat *nat64Dialer, exe, strategy, listen, cache string, domains []string, timeout time.Duration) (transport.StreamDialer, dns.Resolver, error) {
-	dpiAddr := ""
-	if strategy != "dns" {
-		if exe == "" {
-			return nil, nil, fmt.Errorf("%w: -ciadpi not given", errCiadpi)
-		}
-		// ciadpi listens on the next port (loopback only)
-		lp := parsePortFromAddr(listen)
-		dpiAddr = fmt.Sprintf("127.0.0.1:%d", lp+1)
-		c := ""
-		if cache != "" {
-			c = cache + ".ciadpi"
-		}
-		args, err := ciadpiArgs(strategy, dpiAddr, c)
-		if err != nil {
-			return nil, nil, err
-		}
-		if c != "" && strategy == "auto" {
-			groups := len(directStrategies()) + 1
-			prepareGroupCache(c, groups)
-			logf("direct: per-site memory %s.0..%d, %d remembered site(s)", c, groups-1, rememberedSites(c, groups))
-		}
-		cctx, cancel := context.WithCancel(context.Background()) // outlives ctx so ciadpi can write its cache on Ctrl+C
-		done, err := startCiadpi(cctx, exe, args)
-		if err != nil {
-			cancel()
-			return nil, nil, fmt.Errorf("%w: %v", errCiadpi, err)
-		}
-		st.dead = done
-		st.waitChild = func() {
-			// after Ctrl+C ciadpi got the signal too (shared console): give it 3 s to write its cache, then stop it
-			if ctx.Err() != nil {
-				select {
-				case <-done:
-				case <-time.After(3 * time.Second):
-				}
-			}
-			cancel()
-			<-done
-		}
-		go func() { <-ctx.Done(); time.Sleep(4 * time.Second); cancel() }()
-		if err := waitListening(ctx, dpiAddr, 10*time.Second); err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", errCiadpi, err)
-		}
+	dpiAddr, err := startDirectEngine(ctx, st, exe, strategy, listen, cache)
+	if err != nil {
+		return nil, nil, err
 	}
 	d, res, err := newDirectDialer(dpiAddr, nat)
 	if err != nil {
@@ -282,6 +268,56 @@ func runDirect(ctx context.Context, st *state, nat *nat64Dialer, exe, strategy, 
 	}
 	st.selected.Store(fmt.Sprintf("direct=%s dns=doh", strategy))
 	return d, res, nil
+}
+
+// startDirectEngine starts ciadpi on the port after listen (unless the strategy is DNS-only, then "" is returned) and
+// waits until it listens. Shared by the Direct and hybrid modes.
+func startDirectEngine(ctx context.Context, st *state, exe, strategy, listen, cache string) (string, error) {
+	dpiAddr := ""
+	if strategy != "dns" {
+		if exe == "" {
+			return "", fmt.Errorf("%w: -ciadpi not given", errCiadpi)
+		}
+		// ciadpi listens on the next port (loopback only)
+		lp := parsePortFromAddr(listen)
+		dpiAddr = fmt.Sprintf("127.0.0.1:%d", lp+1)
+		c := ""
+		if cache != "" {
+			c = cache + ".ciadpi"
+		}
+		args, err := ciadpiArgs(strategy, dpiAddr, c)
+		if err != nil {
+			return "", err
+		}
+		if c != "" && strategy == "auto" {
+			groups := len(directStrategies()) + 1
+			prepareGroupCache(c, groups)
+			logf("direct: per-site memory %s.0..%d, %d remembered site(s)", c, groups-1, rememberedSites(c, groups))
+		}
+		cctx, cancel := context.WithCancel(context.Background()) // outlives ctx so ciadpi can write its cache on Ctrl+C
+		done, err := startCiadpi(cctx, exe, args)
+		if err != nil {
+			cancel()
+			return "", fmt.Errorf("%w: %v", errCiadpi, err)
+		}
+		st.dead = done
+		st.waitChild = func() {
+			// after Ctrl+C ciadpi got the signal too (shared console): give it 3 s to write its cache, then stop it
+			if ctx.Err() != nil {
+				select {
+				case <-done:
+				case <-time.After(3 * time.Second):
+				}
+			}
+			cancel()
+			<-done
+		}
+		go func() { <-ctx.Done(); time.Sleep(4 * time.Second); cancel() }()
+		if err := waitListening(ctx, dpiAddr, 10*time.Second); err != nil {
+			return "", fmt.Errorf("%w: %v", errCiadpi, err)
+		}
+	}
+	return dpiAddr, nil
 }
 
 // runOutline runs the Outline SDK smart dialer search (or only the pinned DNS/TLS entries), optionally under a

@@ -1,0 +1,598 @@
+// Tests of the hybrid mode (v0.12.0): Google-domain routing, the per-connection race and its winner, the per-service
+// memory, the fallback to WARP when Direct is blocked, re-racing a remembered route that died, and the memory being
+// cleared when the session ends (disconnect). Every route is a real local TCP server; the client is a real SOCKS5 client
+// talking to the engine's real SOCKS server.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand"
+	"net"
+	"net/netip"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.getoutline.org/sdk/transport"
+)
+
+// ── fake upstream servers ──
+
+type fakeSrv struct {
+	t      *testing.T
+	ln     net.Listener
+	name   string
+	mu     sync.Mutex
+	mode   string // ok | reset | blackhole | block | http
+	delay  time.Duration
+	accept atomic.Int64 // connections accepted
+	firsts atomic.Int64 // first payloads received
+	closed chan string  // a connection closed by the engine (name)
+	posts  atomic.Int64
+}
+
+func newFake(t *testing.T, name, mode string, delay time.Duration) *fakeSrv {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSrv{t: t, ln: ln, name: name, mode: mode, delay: delay, closed: make(chan string, 64)}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			f.accept.Add(1)
+			go f.handle(c)
+		}
+	}()
+	return f
+}
+
+func (f *fakeSrv) set(mode string, delay time.Duration) {
+	f.mu.Lock()
+	f.mode, f.delay = mode, delay
+	f.mu.Unlock()
+}
+
+func (f *fakeSrv) handle(c net.Conn) {
+	defer c.Close()
+	f.mu.Lock()
+	mode, delay := f.mode, f.delay
+	f.mu.Unlock()
+	buf := make([]byte, 32*1024)
+	n, err := c.Read(buf)
+	if err != nil {
+		f.closed <- f.name
+		return
+	}
+	f.firsts.Add(1)
+	if bytes.HasPrefix(buf[:n], []byte("POST ")) {
+		f.posts.Add(1)
+	}
+	switch mode {
+	case "reset":
+		if tc, ok := c.(*net.TCPConn); ok {
+			tc.SetLinger(0)
+		}
+		return
+	case "blackhole":
+		io.Copy(io.Discard, c)
+		f.closed <- f.name
+		return
+	}
+	select {
+	case <-time.After(delay):
+	}
+	var resp string
+	switch mode {
+	case "ok":
+		resp = "\x16" + f.name
+	case "block":
+		resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 60\r\n\r\n<iframe src=\"http://10.10.34.34?type=Invalid Site\"></iframe>"
+	case "http":
+		resp = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n" + f.name
+	}
+	if _, err := io.WriteString(c, resp); err != nil {
+		f.closed <- f.name
+		return
+	}
+	// echo until the engine closes it
+	for {
+		n, err := c.Read(buf)
+		if err != nil {
+			f.closed <- f.name
+			return
+		}
+		c.Write(buf[:n])
+	}
+}
+
+func (f *fakeSrv) route(dials *atomic.Int64) routeDialer {
+	return func(ctx context.Context, host string, ip netip.Addr, port string, n int) (net.Conn, error) {
+		if dials != nil {
+			dials.Add(1)
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", f.ln.Addr().String())
+	}
+}
+
+// clientHello returns a real TLS ClientHello for sni.
+func clientHello(t *testing.T, sni string) []byte {
+	a, b := net.Pipe()
+	go func() { tls.Client(a, &tls.Config{ServerName: sni, InsecureSkipVerify: true}).Handshake() }()
+	buf := make([]byte, 16384)
+	b.SetReadDeadline(time.Now().Add(3 * time.Second))
+	n, err := b.Read(buf)
+	a.Close()
+	b.Close()
+	if err != nil || n < 50 {
+		t.Fatalf("clientHello: %v", err)
+	}
+	return buf[:n]
+}
+
+// ── engine under test ──
+
+type rig struct {
+	t                    *testing.T
+	h                    *hybrid
+	srv, gsrv            *socksServer
+	st                   *state
+	direct, warp, google *fakeSrv
+	nd, nw, ng           atomic.Int64
+	cancel               context.CancelFunc
+}
+
+func newRig(t *testing.T, direct, warp, google *fakeSrv) *rig {
+	r := &rig{t: t, direct: direct, warp: warp, google: google}
+	routes := map[routeKind]routeDialer{routeDirect: direct.route(&r.nd), routeWarp: warp.route(&r.nw)}
+	if google != nil {
+		routes[routeGoogle] = google.route(&r.ng)
+	}
+	r.h = newHybrid(routes, func(ctx context.Context, host string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.7")}, nil
+	})
+	r.h.respTimeout = 2 * time.Second
+	r.h.log = t.Logf
+	r.st = &state{}
+	r.st.ready.Store(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+	var err error
+	if r.srv, err = newSocksServer("127.0.0.1:0", r.st); err != nil {
+		t.Fatal(err)
+	}
+	r.srv.hy = r.h
+	if r.gsrv, err = newSocksServer("127.0.0.1:0", r.st); err != nil {
+		t.Fatal(err)
+	}
+	r.gsrv.hy, r.gsrv.forceGoogle = r.h, true
+	go r.srv.serve(ctx)
+	go r.gsrv.serve(ctx)
+	t.Cleanup(func() { cancel(); r.srv.close(); r.gsrv.close() })
+	return r
+}
+
+// request opens a SOCKS5 CONNECT to ip:port through srv, sends payload and returns the first answer (or an error).
+func request(t *testing.T, srv *socksServer, dst string, payload []byte) (string, error) {
+	c, err := net.Dial("tcp", srv.ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(6 * time.Second))
+	c.Write([]byte{5, 1, 0})
+	b := make([]byte, 512)
+	if _, err := io.ReadFull(c, b[:2]); err != nil {
+		return "", err
+	}
+	host, port, _ := net.SplitHostPort(dst)
+	var pn int
+	fmt.Sscan(port, &pn)
+	req := []byte{5, 1, 0}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		a := ip.As4()
+		req = append(append(req, 1), a[:]...)
+	} else {
+		req = append(append(req, 3, byte(len(host))), host...)
+	}
+	req = append(req, byte(pn>>8), byte(pn))
+	c.Write(req)
+	if _, err := io.ReadFull(c, b[:10]); err != nil {
+		return "", err
+	}
+	if b[1] != 0 {
+		return "", fmt.Errorf("socks reply %d", b[1])
+	}
+	c.Write(payload)
+	n, err := c.Read(b)
+	if n == 0 {
+		return "", fmt.Errorf("no answer: %v", err)
+	}
+	return string(b[:n]), nil
+}
+
+func tlsReq(t *testing.T, srv *socksServer, sni string) (string, error) {
+	return request(t, srv, "203.0.113.7:443", clientHello(t, sni))
+}
+
+func waitClosed(t *testing.T, f *fakeSrv, d time.Duration) bool {
+	select {
+	case <-f.closed:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+// ── pure functions ──
+
+func TestHybridGoogleDomains(t *testing.T) {
+	for _, h := range []string{"www.google.com", "google.com", "rr3---sn-4g5e6nsz.googlevideo.com", "www.youtube.com", "youtu.be",
+		"i.ytimg.com", "yt3.ggpht.com", "fonts.gstatic.com", "www.googleapis.com", "lh3.googleusercontent.com", "www.google.de",
+		"www.google.co.uk", "WWW.GOOGLE.COM.", "redirector.gvt1.com"} {
+		if !isGoogleHost(h) {
+			t.Errorf("%s should use the Google route", h)
+		}
+	}
+	for _, h := range []string{"www.bbc.com", "notgoogle.com", "google.com.evil.net", "mygoogle.com", "youtube.com.example.org",
+		"142.250.185.78", "", "cloudflare.com", "gstatic.com.ir"} {
+		if isGoogleHost(h) {
+			t.Errorf("%s must not use the Google route", h)
+		}
+	}
+	if !googleNeedsRealIP("rr1---sn-abc.googlevideo.com") || googleNeedsRealIP("www.youtube.com") {
+		t.Error("only cache nodes keep their real IP")
+	}
+}
+
+func TestHybridServiceKey(t *testing.T) {
+	for in, want := range map[string]string{"www.bbc.com": "bbc.com", "static.files.bbc.co.uk": "bbc.co.uk", "Cdn.Example.COM.": "example.com",
+		"1.2.3.4": "1.2.3.4", "github.io": "github.io", "user.github.io": "user.github.io"} {
+		if got := serviceKey(in); got != want {
+			t.Errorf("serviceKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHybridSniff(t *testing.T) {
+	ch := clientHello(t, "www.example.org")
+	if got := tlsSNI(ch); got != "www.example.org" {
+		t.Errorf("SNI = %q", got)
+	}
+	if got := sniffHost([]byte("GET / HTTP/1.1\r\nHost: Example.NET:8080\r\nAccept: */*\r\n\r\n")); got != "example.net" {
+		t.Errorf("Host = %q", got)
+	}
+	if sniffHost([]byte{0x16, 3, 1, 0, 2, 1, 0}) != "" || sniffHost([]byte("SSH-2.0-x\r\n")) != "" {
+		t.Error("garbage must give no name")
+	}
+	if !replayable(ch) || !replayable([]byte("GET / HTTP/1.1\r\n")) || replayable([]byte("POST /x HTTP/1.1\r\n")) || replayable(nil) {
+		t.Error("replayable")
+	}
+}
+
+// ── Google routing ──
+
+func TestHybridGoogleOnlyGoogleRoute(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 0)
+	warp := newFake(t, "WARP", "ok", 0)
+	google := newFake(t, "GOOGLE", "ok", 300*time.Millisecond) // slower than both: must still be the only one used
+	r := newRig(t, direct, warp, google)
+	for _, sni := range []string{"www.youtube.com", "rr2---sn-x.googlevideo.com", "fonts.gstatic.com", "yt3.ggpht.com", "www.googleapis.com"} {
+		got, err := tlsReq(t, r.srv, sni)
+		if err != nil || got != "\x16GOOGLE" {
+			t.Fatalf("%s: got %q %v, want the Google route", sni, got, err)
+		}
+	}
+	// the Google listener (sing-box route rule) forces the Google route even for a name the engine would not classify
+	if got, err := tlsReq(t, r.gsrv, "unknown-name.example"); err != nil || got != "\x16GOOGLE" {
+		t.Fatalf("google listener: got %q %v", got, err)
+	}
+	if r.h.viaGoogleListener.Load() != 1 || !strings.Contains(r.h.statsLine(), "gl=1") {
+		t.Fatalf("google listener counter: %s", r.h.statsLine())
+	}
+	if r.nd.Load() != 0 || r.nw.Load() != 0 {
+		t.Fatalf("Google hosts touched Direct (%d) / WARP (%d)", r.nd.Load(), r.nw.Load())
+	}
+	if r.h.mem.Len() != 0 {
+		t.Fatal("Google hosts are not raced, so nothing is remembered")
+	}
+	// a plain-HTTP Google request (Host header, generate_204 of the tunnel check) also takes the Google route
+	google.set("http", 0)
+	if got, err := request(t, r.srv, "203.0.113.7:80", []byte("GET /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\n\r\n")); err != nil || !strings.Contains(got, "GOOGLE") {
+		t.Fatalf("http google: %q %v", got, err)
+	}
+}
+
+func TestHybridGoogleRouteFailover(t *testing.T) {
+	good := newFake(t, "EDGE-GOOD", "ok", 0)
+	bad := newFake(t, "EDGE-BAD", "reset", 0)
+	real := newFake(t, "REAL-NODE", "ok", 0)
+	ipBad, ipGood, ipReal := netip.MustParseAddr("142.250.0.1"), netip.MustParseAddr("142.250.0.2"), netip.MustParseAddr("203.0.113.7")
+	addr := map[netip.Addr]*fakeSrv{ipBad: bad, ipGood: good, ipReal: real}
+	dpi := transport.FuncStreamDialer(func(ctx context.Context, raddr string) (transport.StreamConn, error) {
+		h, _, _ := net.SplitHostPort(raddr)
+		f := addr[netip.MustParseAddr(h)]
+		if f == nil {
+			return nil, errors.New("unknown")
+		}
+		var d net.Dialer
+		c, err := d.DialContext(ctx, "tcp", f.ln.Addr().String())
+		if err != nil {
+			return nil, err
+		}
+		return c.(*net.TCPConn), nil
+	})
+	pool := &googlePool{}
+	pool.set([]edgeIP{{ipBad, time.Millisecond}, {ipGood, 2 * time.Millisecond}})
+	gr := &googleRoute{pool: pool, dpi: dpi}
+	r := newRig(t, newFake(t, "DIRECT", "ok", 0), newFake(t, "WARP", "ok", 0), nil)
+	r.h.routes[routeGoogle] = gr.dial
+	if got, err := tlsReq(t, r.srv, "www.google.com"); err != nil || got != "\x16EDGE-GOOD" {
+		t.Fatalf("got %q %v, want the next clean edge IP", got, err)
+	}
+	if ip, _ := pool.pick(0); ip != ipGood {
+		t.Fatalf("failed edge IP was not demoted (best now %v)", ip)
+	}
+	// cache nodes keep their own address
+	if got, err := tlsReq(t, r.srv, "rr5---sn-q4f.googlevideo.com"); err != nil || got != "\x16REAL-NODE" {
+		t.Fatalf("googlevideo: got %q %v", got, err)
+	}
+}
+
+func TestGoogleScan(t *testing.T) {
+	rtt := map[string]time.Duration{"142.250.1.1": 40 * time.Millisecond, "142.250.1.2": 10 * time.Millisecond, "142.250.1.3": 25 * time.Millisecond}
+	var probed atomic.Int64
+	probe := func(ctx context.Context, ip netip.Addr) (time.Duration, error) {
+		probed.Add(1)
+		if d, ok := rtt[ip.String()]; ok {
+			return d, nil
+		}
+		return 0, errors.New("blocked")
+	}
+	var seeds []netip.Addr
+	for _, s := range []string{"10.0.0.1", "142.250.1.1", "142.250.1.2", "142.250.1.3"} {
+		seeds = append(seeds, netip.MustParseAddr(s))
+	}
+	got := scanGoogle(context.Background(), probe, seeds, nil, 8, 2)
+	if len(got) != 3 || got[0].IP.String() != "142.250.1.2" || got[2].IP.String() != "142.250.1.1" {
+		t.Fatalf("scan = %v, want the 3 answering IPs fastest first", got)
+	}
+	samples := sampleRanges(rand.New(rand.NewSource(1)), googleRanges, 40)
+	if len(samples) != 40 {
+		t.Fatalf("samples = %d", len(samples))
+	}
+	for _, ip := range samples {
+		in := false
+		for _, r := range googleRanges {
+			if netip.MustParsePrefix(r).Contains(ip) {
+				in = true
+			}
+		}
+		if !in || ip.As4()[3] == 0 || ip.As4()[3] == 255 {
+			t.Fatalf("sample %v outside the Google ranges", ip)
+		}
+	}
+	// stops early once enough answered
+	probed.Store(0)
+	many := append(append([]netip.Addr{}, seeds[1:]...), samples...)
+	if got := scanGoogle(context.Background(), probe, many, nil, 2, 1); len(got) != 2 || probed.Load() > 3 {
+		t.Fatalf("early stop: %d results after %d probes", len(got), probed.Load())
+	}
+}
+
+// ── race and winner ──
+
+func TestHybridRacePicksFirstRealAnswer(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		dDelay, wDel time.Duration
+		want, loser  string
+	}{
+		{"direct-faster", 20 * time.Millisecond, 400 * time.Millisecond, "DIRECT", "WARP"},
+		{"warp-faster", 400 * time.Millisecond, 20 * time.Millisecond, "WARP", "DIRECT"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			direct := newFake(t, "DIRECT", "ok", c.dDelay)
+			warp := newFake(t, "WARP", "ok", c.wDel)
+			r := newRig(t, direct, warp, nil)
+			got, err := tlsReq(t, r.srv, "www.example.com")
+			if err != nil || got != "\x16"+c.want {
+				t.Fatalf("got %q %v, want %s", got, err, c.want)
+			}
+			// both routes really carried the user's request (no separate ping), and the loser was closed
+			if direct.firsts.Load() != 1 || warp.firsts.Load() != 1 {
+				t.Fatalf("ClientHello reached direct=%d warp=%d, want both", direct.firsts.Load(), warp.firsts.Load())
+			}
+			loser := direct
+			if c.loser == "WARP" {
+				loser = warp
+			}
+			if !waitClosed(t, loser, 2*time.Second) {
+				t.Fatalf("the losing route (%s) was not closed", c.loser)
+			}
+			if k, _ := r.h.mem.Get("example.com"); k.String() != strings.ToLower(c.want) {
+				t.Fatalf("remembered %v, want %s", k, c.want)
+			}
+		})
+	}
+}
+
+func TestHybridNonReplayableSentOnce(t *testing.T) {
+	direct := newFake(t, "DIRECT", "http", 0)
+	warp := newFake(t, "WARP", "http", 0)
+	r := newRig(t, direct, warp, nil)
+	got, err := request(t, r.srv, "203.0.113.7:80", []byte("POST /pay HTTP/1.1\r\nHost: shop.example\r\nContent-Length: 0\r\n\r\n"))
+	if err != nil || !strings.HasPrefix(got, "HTTP/1.1 200") {
+		t.Fatalf("got %q %v", got, err)
+	}
+	if n := direct.posts.Load() + warp.posts.Load(); n != 1 {
+		t.Fatalf("POST delivered %d times, want exactly once", n)
+	}
+}
+
+// ── fallback to WARP when Direct is blocked ──
+
+func TestHybridFallbackToWarpWhenDirectBlocked(t *testing.T) {
+	for _, mode := range []string{"reset", "blackhole", "block"} {
+		t.Run(mode, func(t *testing.T) {
+			direct := newFake(t, "DIRECT", mode, 0)
+			warp := newFake(t, "WARP", "ok", 150*time.Millisecond)
+			if mode == "block" {
+				warp.set("http", 150*time.Millisecond)
+			}
+			r := newRig(t, direct, warp, nil)
+			start := time.Now()
+			var got string
+			var err error
+			if mode == "block" {
+				got, err = request(t, r.srv, "203.0.113.7:80", []byte("GET / HTTP/1.1\r\nHost: blocked.example\r\n\r\n"))
+			} else {
+				got, err = tlsReq(t, r.srv, "blocked.example")
+			}
+			took := time.Since(start)
+			if err != nil || !strings.Contains(got, "WARP") {
+				t.Fatalf("got %q %v, want WARP", got, err)
+			}
+			if took > time.Second {
+				t.Fatalf("fallback took %v: WARP must answer as soon as it answers, not after Direct times out", took)
+			}
+			if k, ok := r.h.mem.Get("blocked.example"); !ok || k != routeWarp {
+				t.Fatalf("remembered %v %v, want warp", k, ok)
+			}
+		})
+	}
+}
+
+// ── per-service memory ──
+
+func TestHybridMemoryPerService(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 300*time.Millisecond)
+	warp := newFake(t, "WARP", "ok", 10*time.Millisecond)
+	r := newRig(t, direct, warp, nil)
+	if got, _ := tlsReq(t, r.srv, "www.example.com"); got != "\x16WARP" {
+		t.Fatalf("first: %q", got)
+	}
+	waitClosed(t, direct, 2*time.Second)
+	nd := r.nd.Load()
+	// Direct is now much faster, but the service already has its winner: no race, same route
+	direct.set("ok", 0)
+	for _, sni := range []string{"cdn.example.com", "www.example.com", "img.static.example.com"} {
+		if got, _ := tlsReq(t, r.srv, sni); got != "\x16WARP" {
+			t.Fatalf("%s: %q, want the remembered WARP", sni, got)
+		}
+	}
+	if r.nd.Load() != nd {
+		t.Fatalf("Direct was dialed again (%d → %d) for a remembered service", nd, r.nd.Load())
+	}
+	if r.h.races.Load() != 1 || r.h.remembered.Load() != 3 {
+		t.Fatalf("races=%d remembered=%d, want 1 and 3", r.h.races.Load(), r.h.remembered.Load())
+	}
+	// another service gets its own race
+	if got, _ := tlsReq(t, r.srv, "www.other.org"); got != "\x16DIRECT" {
+		t.Fatalf("other service: %q", got)
+	}
+	if k, _ := r.h.mem.Get("other.org"); k != routeDirect {
+		t.Fatal("other.org must remember direct")
+	}
+	if !strings.Contains(r.h.statsLine(), "mem=2") {
+		t.Fatalf("stats: %s", r.h.statsLine())
+	}
+}
+
+func TestHybridRememberedRouteDiesReraces(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 0)
+	warp := newFake(t, "WARP", "ok", 200*time.Millisecond)
+	r := newRig(t, direct, warp, nil)
+	if got, _ := tlsReq(t, r.srv, "www.news.example"); got != "\x16DIRECT" {
+		t.Fatalf("first: %q", got)
+	}
+	direct.set("reset", 0) // Direct gets blocked mid-session
+	if got, err := tlsReq(t, r.srv, "www.news.example"); err != nil || got != "\x16WARP" {
+		t.Fatalf("after Direct died: %q %v, want WARP", got, err)
+	}
+	if r.h.reraced.Load() != 1 || r.h.races.Load() != 2 {
+		t.Fatalf("reraced=%d races=%d, want one new race", r.h.reraced.Load(), r.h.races.Load())
+	}
+	if k, _ := r.h.mem.Get("news.example"); k != routeWarp {
+		t.Fatalf("memory = %v, want the new winner warp", k)
+	}
+	if got, _ := tlsReq(t, r.srv, "www.news.example"); got != "\x16WARP" || r.h.races.Load() != 2 {
+		t.Fatalf("third request must use WARP without a race (%q, races=%d)", got, r.h.races.Load())
+	}
+}
+
+// ── memory cleared on disconnect ──
+
+func TestHybridMemoryClearedOnDisconnect(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 300*time.Millisecond)
+	warp := newFake(t, "WARP", "ok", 10*time.Millisecond)
+	r := newRig(t, direct, warp, nil)
+	tlsReq(t, r.srv, "www.example.com")
+	tlsReq(t, r.srv, "www.other.org")
+	if r.h.mem.Len() != 2 {
+		t.Fatalf("mem=%d", r.h.mem.Len())
+	}
+	r.h.close() // disconnect
+	if r.h.mem.Len() != 0 {
+		t.Fatal("memory survived the disconnect")
+	}
+	// a new connection session starts empty and races again (Direct is the faster route now)
+	direct.set("ok", 0)
+	warp.set("ok", 300*time.Millisecond)
+	r2 := newRig(t, direct, warp, nil)
+	if r2.h.mem.Len() != 0 {
+		t.Fatal("new session must start with an empty memory")
+	}
+	if got, _ := tlsReq(t, r2.srv, "www.example.com"); got != "\x16DIRECT" || r2.h.races.Load() != 1 {
+		t.Fatalf("new session: %q races=%d, want a fresh race won by DIRECT", got, r2.h.races.Load())
+	}
+}
+
+// the session end in runHybrid (Ctrl+C from the app's disconnect) clears the memory too: a real engine session
+func TestHybridSessionEndClearsMemory(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 0)
+	warp := newFake(t, "WARP", "ok", 100*time.Millisecond)
+	h := newHybrid(map[routeKind]routeDialer{routeDirect: direct.route(nil), routeWarp: warp.route(nil)}, nil)
+	h.log = t.Logf
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { // what runHybrid does around the session
+		defer close(done)
+		defer h.close()
+		<-ctx.Done()
+	}()
+	ip := netip.MustParseAddr("203.0.113.7")
+	if a, err := h.open(context.Background(), "www.example.com", ip, "443", clientHello(t, "www.example.com"), false); err != nil {
+		t.Fatal(err)
+	} else {
+		a.conn.Close()
+	}
+	if h.mem.Len() != 1 {
+		t.Fatal("not remembered")
+	}
+	cancel()
+	<-done
+	if h.mem.Len() != 0 {
+		t.Fatal("session end did not clear the memory")
+	}
+}
+
+func TestHybridNotReadyRefuses(t *testing.T) {
+	r := newRig(t, newFake(t, "DIRECT", "ok", 0), newFake(t, "WARP", "ok", 0), nil)
+	r.st.ready.Store(false)
+	if _, err := tlsReq(t, r.srv, "www.example.com"); err == nil {
+		t.Fatal("must refuse while the routes are warming up")
+	}
+}

@@ -1,0 +1,161 @@
+# RahVPN 0.12.0 — hybrid mode ("حالت ترکیبی") end-to-end test on the Windows x64 runner, with the real engines:
+# rah-outline.exe -mode hybrid + real ciadpi.exe (ByeDPI) + the real sing-box TUN with the app-generated config (sb-hybrid.json).
+#   Phase A (informational): real WARP = two aether engines (WireGuard + MASQUE), as the app starts them.
+#   Phase B (hard): WARP stand-in = a second rah-outline (plain DNS-only SOCKS) so the run does not depend on WARP reaching
+#   Cloudflare from the runner. Checks: every route warm before READY; the per-connection race and its winner; per-service
+#   memory (eTLD+1); Google hosts only on the Google route (sing-box route rule + engine); Direct blocked by the firewall →
+#   WARP at once, a remembered Direct is raced again; the app's TUN verification accepts the hybrid tunnel (and the
+#   pre-0.12 judgement would give a false E203); disconnect (the app's Ctrl+C) clears the memory, a new session races again.
+$ErrorActionPreference = 'Continue'
+$E = (Resolve-Path engines).Path
+$log = 'hybrid-test.log'
+$script:fail = 0
+function Log($m) { "[{0:HH:mm:ss}] $m" -f (Get-Date) | Tee-Object -Append $log }
+function Bad($m) { Log "FAIL: $m"; $script:fail++ }
+function Stats([int]$port = 10860) {
+  try {
+    $c = New-Object Net.Sockets.TcpClient('127.0.0.1', $port); $s = $c.GetStream(); $s.ReadTimeout = 3000
+    $s.Write([byte[]](5, 1, 0), 0, 3); $b = New-Object byte[] 512; [void]$s.Read($b, 0, 2)
+    $h = [Text.Encoding]::ASCII.GetBytes('rah-stats.invalid')
+    $req = [byte[]](@(5, 1, 0, 3, $h.Length) + $h + @(0, 1)); $s.Write($req, 0, $req.Length)
+    $ms = New-Object IO.MemoryStream
+    while (($n = $s.Read($b, 0, 512)) -gt 0) { $ms.Write($b, 0, $n) }
+    $c.Close(); $all = $ms.ToArray()
+    if ($all.Length -gt 10) { return [Text.Encoding]::ASCII.GetString($all, 10, $all.Length - 10).Trim() }
+  } catch { }
+  return ''
+}
+function F([string]$st, [string]$k) { $m = [regex]::Match($st, "(^| )$k=(\d+)"); if ($m.Success) { return [int64]$m.Groups[2].Value } return -1 }
+function W([string]$st, [string]$k) { $m = [regex]::Match($st, "wins=.*?$k" + ':(\d+)'); if ($m.Success) { return [int64]$m.Groups[1].Value } return -1 }
+function Code([string]$url, [string]$proxy) {
+  $a = @('-s', '-m', '25', '-o', 'NUL', '-w', '%{http_code}')
+  if ($proxy) { $a += @('--proxy', $proxy) }
+  return ((& curl.exe @a $url) -join '')
+}
+# the engine runs in its own console (cmd), like the app's CreateNoWindow engines, so the app's --ctrlc reaches only it
+function Start-Hybrid([string]$name, [string]$warp) {
+  Remove-Item "$name.log" -ErrorAction SilentlyContinue
+  $a = "-mode hybrid -listen 127.0.0.1:10860 -google-listen 127.0.0.1:10862 -warp $warp -cache `"$PWD\hybrid-id\strategy`" -find-timeout 90s -direct-strategy auto -ciadpi `"$E\ciadpi.exe`""
+  New-Item -ItemType Directory hybrid-id -Force | Out-Null
+  $c = Start-Process cmd.exe -ArgumentList "/c `"`"$E\rah-outline.exe`" $a > `"$PWD\$name.log`" 2>&1`"" -WindowStyle Hidden -PassThru
+  Start-Sleep 1
+  return (Get-CimInstance Win32_Process -Filter "ParentProcessId=$($c.Id) AND Name='rah-outline.exe'" | Select-Object -First 1).ProcessId
+}
+function Wait-Ready([string]$name, [int]$sec) {
+  for ($i = 0; $i -lt $sec; $i++) {
+    Start-Sleep 1
+    if (Select-String -Path "$name.log" -Pattern 'RAH_READY' -Quiet) { return $true }
+    if (Select-String -Path "$name.log" -Pattern 'RAH_NO_STRATEGY' -Quiet) { return $false }
+  }
+  return $false
+}
+function Tail([string]$name, [int]$n = 14) { Get-Content "$name.log" -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch 'ciadpi: ' } | Select-Object -Last $n | ForEach-Object { Log "    $_" } }
+function CtrlC([int]$enginePid) { $h = Start-Process .\VPN-Engine-v8.exe -ArgumentList "--ctrlc $enginePid" -PassThru -WindowStyle Hidden; $h.WaitForExit(6000) | Out-Null }
+function Stop-Engines { Get-Process rah-outline, ciadpi, aether -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
+
+Stop-Engines
+Log "rah-outline: $(& "$E\rah-outline.exe" -version)"
+
+# ───────── Phase A (informational): real WARP engines, exactly the app's arguments ─────────
+New-Item -ItemType Directory hybrid-id\wg, hybrid-id\masque -Force | Out-Null
+$aw = Start-Process "$E\aether.exe" -ArgumentList "--wg --bind 127.0.0.1:10864 --scan turbo -4 --quick-reconnect --fragment --config `"$PWD\hybrid-id\wg\aether.toml`" --masque-config `"$PWD\hybrid-id\wg\aether-masque.toml`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput hybrid-aether-wg.log -RedirectStandardError hybrid-aether-wg.err.log
+$am = Start-Process "$E\aether.exe" -ArgumentList "--masque --h2 --bind 127.0.0.1:10866 --scan turbo -4 --quick-reconnect --fragment --config `"$PWD\hybrid-id\masque\aether.toml`" --masque-config `"$PWD\hybrid-id\masque\aether-masque.toml`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput hybrid-aether-masque.log -RedirectStandardError hybrid-aether-masque.err.log
+$ep = Start-Hybrid 'hybrid-real' '127.0.0.1:10864,127.0.0.1:10866'
+$r = Wait-Ready 'hybrid-real' 140
+$st = Stats
+Log "A) real WARP engines: ready=$r stats: $st"
+if ($r) {
+  Log "A) wikipedia via hybrid: $(Code https://www.wikipedia.org/ 'socks5h://127.0.0.1:10860') bbc: $(Code https://www.bbc.com/ 'socks5h://127.0.0.1:10860') youtube: $(Code https://www.youtube.com/ 'socks5h://127.0.0.1:10860')"
+  Log "A) stats after: $(Stats)"
+  Log "A) real WARP warm on this runner: $(if ((F $st 'warp') -eq 1) { 'yes' } else { 'no (runner cannot reach WARP; Phase B uses a stand-in)' })"
+}
+Tail 'hybrid-real' 12
+Stop-Process -Id $aw.Id, $am.Id -Force -ErrorAction SilentlyContinue
+Stop-Engines
+
+# ───────── Phase B (hard) ─────────
+$sw = Start-Process "$E\rah-outline.exe" -ArgumentList '-mode direct -direct-strategy dns -listen 127.0.0.1:10868 -test www.bbc.com -find-timeout 40s' -PassThru -WindowStyle Hidden -RedirectStandardOutput hybrid-warp-standin.log -RedirectStandardError hybrid-warp-standin.err.log
+for ($i = 0; $i -lt 45 -and -not (Select-String -Path hybrid-warp-standin.log -Pattern RAH_READY -Quiet); $i++) { Start-Sleep 1 }
+$ep = Start-Hybrid 'hybrid-b' '127.0.0.1:10868'
+if (-not (Wait-Ready 'hybrid-b' 100)) { Bad 'B1 hybrid engine not ready'; Tail 'hybrid-b' 30; Stop-Engines; exit 1 }
+$st = Stats; Log "B1 READY stats: $st"
+if ((F $st 'direct') -ne 1 -or (F $st 'warp') -ne 1 -or (F $st 'google') -lt 1) { Bad "B1 every route must be warm before READY (direct=1 warp=1 google>0): $st" } else { Log 'OK B1 all routes warm at READY (Direct, WARP, clean Google IPs)' }
+
+# B2 race + winner remembered for the service
+$c = Code https://www.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $s1 = Stats
+Log "B2 wikipedia.org: $c | $s1"
+if (-not ($c -match '^[23]') -or (F $s1 'races') -lt 1 -or (F $s1 'mem') -lt 1) { Bad 'B2 first connection to a service must race and remember the winner' } else { Log 'OK B2 race + winner remembered' }
+# B3 same service (eTLD+1), no new race
+$c = Code https://en.wikipedia.org/wiki/Main_Page 'socks5h://127.0.0.1:10860'; $s2 = Stats
+Log "B3 en.wikipedia.org: $c | $s2"
+if (-not ($c -match '^[23]') -or (F $s2 'races') -ne (F $s1 'races') -or (F $s2 'remembered') -le (F $s1 'remembered')) { Bad 'B3 same service must reuse the remembered route without a race' } else { Log 'OK B3 per-service memory (eTLD+1) reused, no race' }
+# B4 Google host on the main listener (IP + SNI from curl's own DNS) → Google route, never raced
+$c = Code https://www.youtube.com/ 'socks5://127.0.0.1:10860'; $s3 = Stats
+Log "B4 youtube (main listener): $c | $s3"
+if (-not ($c -match '^[23]') -or (W $s3 'google') -le (W $s2 'google') -or (F $s3 'races') -ne (F $s2 'races')) { Bad 'B4 youtube must take the Google route without a race' } else { Log 'OK B4 Google host → Google route (engine classification)' }
+# B5 the Google listener (where sing-box sends Google domains)
+$c = Code https://www.google.com/generate_204 'socks5h://127.0.0.1:10862'; $s4 = Stats
+Log "B5 google listener: $c | $s4"
+if ($c -ne '204' -or (F $s4 'gl') -lt 1) { Bad 'B5 Google listener' } else { Log 'OK B5 Google listener → Google route' }
+
+# B6 Direct blocked (firewall blocks ciadpi.exe) → WARP at once; remembered Direct raced again; Google never falls to WARP
+$prof = Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultOutboundAction
+Log "firewall profiles: $(($prof | ForEach-Object { "$($_.Name)=$($_.Enabled)/$($_.DefaultOutboundAction)" }) -join ' ')"
+Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
+New-NetFirewallRule -DisplayName 'rah-hybrid-test-block-direct' -Direction Outbound -Program "$E\ciadpi.exe" -Action Block | Out-Null
+Start-Sleep 2
+$t0 = [Diagnostics.Stopwatch]::StartNew(); $c = Code https://www.bbc.com/ 'socks5h://127.0.0.1:10860'; $ms = $t0.ElapsedMilliseconds; $s5 = Stats
+Log "B6 bbc.com with Direct blocked: $c in $ms ms | $s5"
+if (-not ($c -match '^[23]') -or (W $s5 'warp') -le (W $s4 'warp')) { Bad 'B6 a new service with Direct blocked must be served by WARP' } else { Log "OK B6 Direct blocked → WARP won ($ms ms)" }
+$c = Code https://www.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $s6 = Stats
+Log "B6b wikipedia (remembered Direct, now blocked): $c | $s6"
+if (-not ($c -match '^[23]') -or (F $s6 'reraced') -lt 1) { Bad 'B6b a remembered route that died must be raced again once' } else { Log 'OK B6b remembered Direct died → raced again, WARP serves it' }
+$c = Code https://www.google.com/ 'socks5h://127.0.0.1:10860'; $s7 = Stats
+Log "B6c google with Direct blocked: $c | $s7"
+if ((W $s7 'warp') -ne (W $s6 'warp')) { Bad 'B6c a Google host went through WARP' } else { Log 'OK B6c Google never falls back to WARP' }
+Get-NetFirewallRule -DisplayName 'rah-hybrid-test-block-direct' | Remove-NetFirewallRule
+foreach ($p in $prof) { Set-NetFirewallProfile -Name $p.Name -Enabled $p.Enabled -DefaultOutboundAction $p.DefaultOutboundAction }
+
+# B7 the real sing-box TUN with the app's hybrid config
+dotnet build tools/tunverify/tunverify.csproj -c Release --configfile NuGet.Config -o hybrid-tunverify-bin 2>&1 | Out-File hybrid-tunverify-build.log
+$sb = Start-Process "$E\sing-box.exe" -ArgumentList 'run', '-c', 'sb-hybrid.json' -PassThru -NoNewWindow -RedirectStandardError hybrid-singbox.log -RedirectStandardOutput hybrid-singbox.out.log
+$up = $false
+for ($i = 0; $i -lt 40 -and -not $up; $i++) { Start-Sleep 0.5; $up = [bool](Get-NetAdapter -Name RahVPN -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up') }
+Log "B7 TUN up=$up"
+if (-not $up) { Bad 'B7 TUN did not come up'; Get-Content hybrid-singbox.log -Tail 10 | ForEach-Object { Log "    $_" } }
+else {
+  Start-Sleep 2; Clear-DnsClientCache
+  $s8 = Stats
+  $g = Code https://www.google.com/generate_204 $null; $s9 = Stats
+  Log "B7 google through the TUN (no proxy): $g | $s9"
+  if ($g -ne '204' -or (F $s9 'gl') -le (F $s8 'gl')) { Bad 'B7 sing-box must route Google domains to the Google listener' } else { Log 'OK B7 sing-box route rule: Google domain → Google route' }
+  $t = (curl.exe -4 -s -m 20 "http://www.cloudflare.com/cdn-cgi/trace") -join ' '; $s10 = Stats
+  Log "B7 trace through the TUN: $(([regex]'ip=\S+|loc=\S+|warp=\S+').Matches($t) -join ' ') | conns $(F $s9 'conns') -> $(F $s10 'conns')"
+  if (-not ($t -match 'ip=') -or (F $s10 'conns') -le (F $s9 'conns')) { Bad 'B7 other sites must go through the hybrid race engine' } else { Log 'OK B7 other sites → race engine' }
+  $o = & .\hybrid-tunverify-bin\tunverify.exe hybrid 55 2>&1; $rc = $LASTEXITCODE; Log "B7 tunverify hybrid -> rc=$rc $o"
+  if ($rc -ne 0) { Bad 'B7 the app TUN verification rejected the working hybrid tunnel (false E203)' } else { Log 'OK B7 TUN verification accepts the hybrid tunnel (no false E203)' }
+  $o = & .\hybrid-tunverify-bin\tunverify.exe hybrid-as-warp 20 2>&1; $rc = $LASTEXITCODE; Log "B7 tunverify hybrid-as-warp (pre-0.12 judgement) -> rc=$rc $o"
+  if ($rc -eq 0) { Log '  (informational: the WARP judgement happened to accept this time)' } else { Log '  REPRO OK: judged like a WARP tunnel, the same working tunnel gets a false E203' }
+}
+Stop-Process -Id $sb.Id -ErrorAction SilentlyContinue; Start-Sleep 3; if (-not $sb.HasExited) { Stop-Process -Id $sb.Id -Force -ErrorAction SilentlyContinue }
+
+# B8 disconnect = the app's Ctrl+C: memory cleared; a new session starts empty and races again
+$before = Stats; Log "B8 before disconnect: $before"
+CtrlC $ep
+for ($i = 0; $i -lt 10 -and (Get-Process -Id $ep -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+$cl = Select-String -Path hybrid-b.log -Pattern 'per-service memory cleared \((\d+) service' | Select-Object -Last 1
+Log "B8 engine log: $($cl.Line)"
+if (-not $cl -or [int]$cl.Matches[0].Groups[1].Value -lt 3) { Bad 'B8 disconnect must clear the per-service memory' } else { Log 'OK B8 disconnect cleared the memory' }
+Get-Process ciadpi -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
+$ep = Start-Hybrid 'hybrid-b2' '127.0.0.1:10868'
+if (-not (Wait-Ready 'hybrid-b2' 100)) { Bad 'B8 second session not ready'; Tail 'hybrid-b2' }
+else {
+  $n0 = Stats; $c = Code https://en.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $n1 = Stats
+  Log "B8 new session: $n0 → $c → $n1"
+  if ((F $n0 'mem') -ne 0 -or (F $n1 'races') -ne 1) { Bad 'B8 a new session must start with an empty memory and race again' } else { Log 'OK B8 new session: empty memory, fresh race' }
+}
+Tail 'hybrid-b' 25
+Stop-Process -Id $sw.Id -Force -ErrorAction SilentlyContinue
+Stop-Engines
+if ($script:fail -gt 0) { Log "HYBRID TEST FAILED ($script:fail)"; exit 1 }
+Log 'HYBRID TEST OK'

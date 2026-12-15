@@ -256,6 +256,45 @@ namespace Rah { static class P {
 		Is("REPRO dead system proxy: old probe (default HttpClient) gets no answer", legacyProxy == null);
 		Is("dead system proxy: new probe ignores it and answers", newProxy.Answered, newProxy.Error ?? "");
 
+		Console.WriteLine("── v0.12.0 حالت ترکیبی (TunPath.Hybrid): مستقیم ‖ WARP برای هر سرویس + مسیر گوگل ──");
+		var h = TunPath.Hybrid;
+		var warpExit = T("104.28.0.9", "IR", "IKA", "on");
+		Ok("hybrid: exit = user's own Iranian IP (Direct won cloudflare.com) + engine relayed → pass", TunCheck.Judge(h, false, false, user, user, user, 3, 5), true);
+		Ok("hybrid: exit = WARP IP (WARP won) → pass", TunCheck.Judge(h, false, false, user, user, warpExit, 3, 5), true);
+		Ok("hybrid: exit differs from the engine's own check (other route this time) → pass", TunCheck.Judge(h, false, false, warpExit, user, user, 3, 4), true);
+		Ok("hybrid marked foreign, Iranian exit → still pass (hybrid unblocks, it does not change the country)", TunCheck.Judge(h, true, false, user, user, user, 3, 4), true);
+		Ok("hybrid: engine idle (traffic bypassed the tun) → fail", TunCheck.Judge(h, false, false, user, user, user, 5, 5), false);
+		Ok("hybrid: engine stats unreadable → fail", TunCheck.Judge(h, false, false, user, user, user, -1, -1), false);
+		Ok("hybrid: no answer → fail", TunCheck.Judge(h, false, false, user, user, null, 3, 5), false);
+		Ok("hybrid: generate_204 only (Google route) + engine relayed → pass", TunCheck.Accept(h, false, false, user, user, p204, true, 3, 5), true);
+		Ok("hybrid: generate_204 only, engine idle → fail", TunCheck.Accept(h, false, false, user, user, p204, true, 5, 5), false);
+		Ok("hybrid: IP-literal trace, DNS never answered → fail", TunCheck.Accept(h, false, false, user, user, new Probe { Answered = true, ViaName = false, Trace = user }, false, 3, 5), false);
+		// REPRO: judged like the paths that existed before (WARP engines are running, or an Outline engine marked foreign),
+		// a working hybrid tunnel whose check went out through Direct gets a false E203
+		Is("REPRO hybrid judged as a WARP tunnel: Direct exit (user's IP, warp=off) → false E203", TunCheck.Judge(TunPath.Warp, false, false, warpExit, user, user, 3, 5) != null);
+		Is("REPRO hybrid judged as a WARP tunnel: generate_204 via the Google route never accepted", TunCheck.Accept(TunPath.Warp, false, false, warpExit, user, p204, true, 3, 5) != null);
+		Is("REPRO hybrid judged as Engine+NAT64 (foreign): Iranian Direct exit → false E203", TunCheck.Judge(e, true, true, warpExit, user, user, 3, 5) != null);
+		var engH = new Engine();
+		int traceUser = Serve(() => TraceBody(user), 200, engH.Hit);
+		var vh = V(new[] { $"http://localhost:{traceUser}/cdn-cgi/trace", nameBlack }, engH, path: h, nat64: false, rc: warpExit);
+		vh.Foreign = false;
+		var rh = await Run(vh);
+		Is("hybrid TunVerify: Direct exit from the user's IP, engine relays → accepted", rh.got != null && rh.got.Ip == user.Ip, $"{rh.v.Why ?? "pass"} | {rh.v.Summary()}");
+		var engH2 = new Engine();
+		int ok204h = Serve(() => "", 204, engH2.Hit);
+		var vh2 = V(new[] { nameBlack, $"http://localhost:{ok204h}/generate_204" }, engH2, path: h, nat64: false, rc: warpExit);
+		vh2.Foreign = false;
+		var rh2 = await Run(vh2);
+		Is("hybrid TunVerify: only the Google-route 204 answers (traces stuck), engine relays → accepted", rh2.got != null, $"{rh2.v.Why ?? "pass"} | {rh2.v.Summary()}");
+		var vh3 = V(new[] { $"http://localhost:{traceUser}/cdn-cgi/trace" }, new Engine { Frozen = true, Conns = 9 }, path: h, nat64: false, rc: warpExit, window: 3000);
+		vh3.Foreign = false;
+		var rh3 = await Run(vh3);
+		Is("hybrid TunVerify: answers but engine idle (bypass) → rejected", rh3.got == null && rh3.v.Why.StartsWith(TunCheck.CritEngine), rh3.v.Why ?? "pass?!");
+		var vhOld = V(new[] { $"http://localhost:{traceUser}/cdn-cgi/trace" }, new Engine(), path: TunPath.Warp, nat64: false, rc: warpExit, window: 3000);
+		vhOld.Foreign = false;
+		var rhOld = await Run(vhOld);
+		Is("REPRO hybrid TunVerify judged as WARP: same working tunnel → false E203", rhOld.got == null, rhOld.v.Why ?? "passed?!");
+
 		Console.WriteLine("── RepairPolicy: automatic NIC restart after disconnect / failed connect ──");
 		Is("REPRO old code restarts the physical adapter after one failed probe with nothing left over", LegacyRestartAdapter(false));
 		Is("auto, probe failed, nothing left over → no adapter restart", !RepairPolicy.RestartPhysicalAdapter(false, false, false));

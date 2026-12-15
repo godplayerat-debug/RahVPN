@@ -76,6 +76,12 @@ internal enum TunPath
 	Psiphon,
 	/// <summary>v0.11.0: sing-box مستقیم به SOCKS موتور rah-outline (شاخهٔ NAT64 روش‌های Outline و اتصال مستقیم).</summary>
 	Engine,
+	/// <summary>
+	/// v0.12.0: حالت ترکیبی — sing-box به دو SOCKS موتور ترکیبی (مسیر گوگل و مسابقهٔ مستقیم ‖ WARP). هر اتصال ممکن است از راه دیگری
+	/// برود: مستقیم (IP خود کاربر، ممکن است ایران)، WARP (IP وارپ، معمولاً هم‌منطقه) یا مسیر گوگل (generate_204 بدون اطلاعات خروجی).
+	/// پس خروجی معیار نیست؛ اثبات عبور = شمارندهٔ اتصال موتور بعد از بالا آمدن TUN بالا رفته باشد + جواب واقعی.
+	/// </summary>
+	Hybrid,
 }
 
 /// <summary>یک درخواست آزمون از داخل TUN.</summary>
@@ -171,10 +177,13 @@ internal static class TunCheck
 	internal static string Judge(TunPath path, bool foreign, bool nat64, Trace race, Trace before, Trace now, long conns0, long conns1)
 	{
 		if (now == null) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
-		bool ownIp = path == TunPath.Engine && !nat64; // اتصال مستقیم بدون NAT64: خروجی عمداً IP خود کاربر است
+		bool ownIp = (path == TunPath.Engine && !nat64) || path == TunPath.Hybrid; // اتصال مستقیم بدون NAT64 / حالت ترکیبی: خروجی می‌تواند IP خود کاربر باشد
 		if (foreign && !ownIp && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return CritExit + ": خروجی ایران بود (ترافیک از تونل نرفت)";
 		switch (path)
 		{
+			case TunPath.Hybrid:
+				// v0.12.0: هر خروجی (IP خود شما با مستقیم، IP وارپ، حتی ایران) درست است؛ فقط عبور از موتور ترکیبی لازم است
+				return EngineCheck(conns0, conns1);
 			case TunPath.Engine:
 				{
 					var e = EngineCheck(conns0, conns1);
@@ -215,7 +224,7 @@ internal static class TunCheck
 	{
 		if (p == null || !p.Answered) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
 		string w = p.Trace != null ? Judge(path, foreign, nat64, race, before, p.Trace, conns0, conns1)
-			: path == TunPath.Engine ? EngineCheck(conns0, conns1)
+			: path == TunPath.Engine || path == TunPath.Hybrid ? EngineCheck(conns0, conns1)
 			: CritExit + ": جواب بدون اطلاعات خروجی (منتظر trace)";
 		if (w != null) return w;
 		if (!p.ViaName && !dnsOk) return CritDns + ": DNS سیستم از داخل تونل هنوز جواب نداده";

@@ -128,10 +128,25 @@ internal sealed class Candidate : IDisposable
 	/// هر کدام دو شاخه دارد: «‎-nat64» (خروج از دروازهٔ عمومی NAT64) و «‎-psiphon» (aether --psiphon-only --upstream از داخل همین موتور).
 	/// </summary>
 	internal readonly bool Outline, Direct;
+	/// <summary>
+	/// v0.12.0: «حالت ترکیبی» — یک موتور rah-outline -mode hybrid (Outline=true برای مسیر مشترک موتور): دامنه‌های گوگل از
+	/// «مسیر گوگل» (IP تمیز لبهٔ گوگل + شکستن TLS با ByeDPI، بدون سرور) و بقیه با مسابقهٔ هر اتصال بین مستقیم (ByeDPI، بدون NAT64
+	/// و Psiphon) و WARP (دو موتور aether: WireGuard و MASQUE روی HybridWarpPorts). حافظهٔ روش برندهٔ هر سرویس فقط داخل همان پردازش
+	/// موتور است؛ قطع اتصال موتور را می‌بندد و حافظه پاک می‌شود.
+	/// </summary>
+	internal readonly bool Hybrid;
+	/// <summary>v0.12.0: پورت SOCKS «مسیر گوگل» موتور ترکیبی (sing-box دامنه‌های گوگل را به آن می‌فرستد).</summary>
+	internal readonly int GooglePort;
+	/// <summary>v0.12.0: موتورهای WARP حالت ترکیبی (از لحظهٔ اتصال باز و گرم).</summary>
+	readonly Candidate[] warps;
+	internal const int HybridPort = 10860, HybridGooglePort = 10862;
+	internal static readonly int[] HybridWarpPorts = { 10864, 10866 };
+	/// <summary>v0.12.0: آخرین وضعیت مسیرهای موتور ترکیبی (direct/warp/google و حافظه) برای لاگ.</summary>
+	internal volatile OutlineStats HybridStats;
 	/// <summary>پورت SOCKS موتور rah-outline (در شاخهٔ NAT64 همان Port؛ در شاخهٔ Psiphon پورت بالادست aether).</summary>
 	internal readonly int HelperPort;
 	/// <summary>عنوان روش در لاگ/رابط («Outline» یا «اتصال مستقیم»).</summary>
-	internal string MethodTitle => Direct ? "اتصال مستقیم" : "Outline";
+	internal string MethodTitle => Hybrid ? "حالت ترکیبی" : Direct ? "اتصال مستقیم" : "Outline";
 	/// <summary>Outline: NAT64 واقعاً فعال شد (IP مقصد = دروازهٔ خارجی) و نام دروازه.</summary>
 	internal volatile bool Nat64Active; internal volatile string Gateway;
 	/// <summary>یادداشتی که مسابقه بعد از وصل شدن در لاگ می‌آورد (مثلاً E111/E112 برای Outline).</summary>
@@ -164,6 +179,22 @@ internal sealed class Candidate : IDisposable
 				+ $" --scan turbo -4 --quick-reconnect --config \"{od}\\aether.toml\" --masque-config \"{od}\\aether-masque.toml\"";
 	}
 
+	/// <summary>v0.12.0: سازندهٔ حالت ترکیبی.</summary>
+	Candidate(bool hybrid)
+	{
+		Name = "hybrid"; Port = HelperPort = HybridPort; GooglePort = HybridGooglePort;
+		Outline = true; Hybrid = hybrid; Direct = false; Psiphon = false; Nat64 = false;
+		Foreign = false; // مستقیم از IP خود کاربر و WARP با IP هم‌منطقه؛ رفع فیلتر است، نه تحریم
+		string od = Path.Combine(Paths.Root, "id", Name);
+		Directory.CreateDirectory(od);
+		warps = new[] { new Candidate("hybrid-wg", "--wg", HybridWarpPorts[0], 0), new Candidate("hybrid-masque", "--masque --h2", HybridWarpPorts[1], 0) };
+		// بدون -nat64 و بدون Psiphon: مستقیمِ واقعی. حافظهٔ روش هر سرویس فایل ندارد (فقط داخل پردازش)؛ -cache فقط برای IPهای تمیز
+		// گوگل (اسکن بعدی از همان‌ها شروع می‌کند) و حافظهٔ راهبرد ByeDPI برای هر IP است.
+		helperArgs = $"-mode hybrid -listen 127.0.0.1:{HybridPort} -google-listen 127.0.0.1:{HybridGooglePort} -warp "
+			+ string.Join(",", HybridWarpPorts.Select(p => "127.0.0.1:" + p))
+			+ $" -cache \"{od}\\strategy\" -find-timeout 90s -direct-strategy auto -ciadpi \"{Paths.Engine("ciadpi.exe")}\"";
+	}
+
 	Candidate(string name, string args, int port, int delay)
 	{
 		Name = name; Port = port; this.delay = delay;
@@ -185,7 +216,7 @@ internal sealed class Candidate : IDisposable
 	/// </summary>
 	internal static volatile bool FreshScan;
 
-	internal string Title => Outline ? MethodTitle + (Psiphon ? " + Psiphon" : " + NAT64") : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string Title => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : " + NAT64") : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -198,6 +229,12 @@ internal sealed class Candidate : IDisposable
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
 		bool hasPs = File.Exists(ps);
 		var l = new List<Candidate>();
+		// v0.12.0: حالت ترکیبی فقط یک موتور دارد (در «خودکار» مسابقه نمی‌دهد)
+		if (m == Mode.Hybrid)
+		{
+			if (File.Exists(Paths.Engine("rah-outline.exe")) && File.Exists(Paths.Engine("ciadpi.exe"))) l.Add(new Candidate(true));
+			return l;
+		}
 		void A(Mode[] ms, string n, string a, int port, int d) { if (ms.Contains(m)) l.Add(new Candidate(n, a, port, d)); }
 		var auto = Mode.Auto; var fo = Mode.Foreign;
 		// فقط رفع فیلتر (خروجی معمولاً ایران)؛ در حالت «خروجی غیرایرانی» اجرا نمی‌شوند چون آنجا همیشه رد می‌شدند
@@ -309,15 +346,18 @@ internal sealed class Candidate : IDisposable
 				if (disposed || ct.IsCancellationRequested) return false;
 				helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name);
 			}
+			// v0.12.0: حالت ترکیبی — موتورهای WARP هم‌زمان با موتور اصلی باز می‌شوند تا از لحظهٔ اتصال گرم باشند
+			if (Hybrid) foreach (var w in warps) w.Spawn(ct);
 			// ۱) موتور rah-outline آماده شود
 			while (true)
 			{
 				await Task.Delay(1000, ct);
-				if (sw.Elapsed.TotalSeconds > 110) { Why = Err.Note(Err.OutlineNoStrategy, $"موتور {MethodTitle} در ۱۱۰ ثانیه آماده نشد"); return false; }
+				if (sw.Elapsed.TotalSeconds > (Hybrid ? 130 : 110)) { Why = Err.Note(Hybrid ? Err.HybridNoRoute : Err.OutlineNoStrategy, $"موتور {MethodTitle} در {(Hybrid ? 130 : 110)} ثانیه آماده نشد"); return false; }
 				if (helper.Exited)
 				{
 					int code = helper.ExitCode;
-					Why = code == 2 ? Err.Note(Err.OutlineNoStrategy, $"{MethodTitle}: هیچ راهبردی سایت‌های آزمون را باز نکرد")
+					Why = code == 2 && Hybrid ? Err.Note(Err.HybridNoRoute, "نه اتصال مستقیم (ByeDPI) سایت‌های آزمون را باز کرد و نه WARP بالا آمد")
+						: code == 2 ? Err.Note(Err.OutlineNoStrategy, $"{MethodTitle}: هیچ راهبردی سایت‌های آزمون را باز نکرد")
 						: code == 3 ? Err.Note(Err.OutlineNat64Down, "هیچ دروازهٔ عمومی NAT64 جواب نداد")
 						: code == 4 ? Err.Note(Err.OutlinePort, $"پورت {HelperPort} دست برنامهٔ دیگری است؛ «ترمیم اینترنت سیستم» را بزنید")
 						: code == 6 ? Err.Note(Err.DirectEngine, "ciadpi.exe اجرا نشد یا بسته شد (آنتی‌ویروس؟)")
@@ -326,8 +366,22 @@ internal sealed class Candidate : IDisposable
 				}
 				var st = await OutlineStats.GetAsync(HelperPort, 3000, ct);
 				if (st == null) { Stage = "راه‌اندازی"; continue; }
-				if (!st.Ready) { Stage = st.Mode == "nat64" ? $"جستجوی راه عبور (NAT64 {st.Gw})" : "جستجوی راه عبور"; continue; }
+				if (!st.Ready)
+				{
+					Stage = Hybrid ? $"گرم کردن مسیرها (مستقیم {(st.HDirect == 1 ? "✓" : "…")}، WARP {(st.HWarp == 1 ? "✓" : "…")}، گوگل {(st.HGoogle > 0 ? st.HGoogle + " IP" : "…")})"
+						: st.Mode == "nat64" ? $"جستجوی راه عبور (NAT64 {st.Gw})" : "جستجوی راه عبور";
+					continue;
+				}
 				Nat64Active = st.Mode == "nat64"; Gateway = st.Gw;
+				if (Hybrid)
+				{
+					HybridStats = st;
+					var notes = new List<string>();
+					if (st.HGoogle == 0) notes.Add(Err.Note(Err.HybridGoogleDown, "گوگل با IP همان DNS و شکستن TLS می‌رود"));
+					if (st.HWarp == 0) notes.Add(Err.Note(Err.HybridWarpDown, "تا آماده شدن WARP، سایت‌ها با اتصال مستقیم می‌روند"));
+					if (st.HDirect == 0) notes.Add(Err.Note(Err.HybridDirectDown, "مستقیم در مسابقه می‌ماند؛ هر سایتی که مستقیم باز نشد با WARP می‌رود"));
+					if (notes.Count > 0) Notice = string.Join(" • ", notes);
+				}
 				break;
 			}
 			if (Psiphon && !Nat64Active && Tunnel.LastV6)
@@ -340,7 +394,8 @@ internal sealed class Candidate : IDisposable
 					var t = await Trace.ViaSocksAsync(HelperPort, 7000, ct);
 					if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} بسته شد"; return false; }
 					if (t == null) { Stage = "بررسی خروجی"; await Task.Delay(1500, ct); continue; }
-					if (string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
+					// v0.12.0: حالت ترکیبی رفع فیلتر است (مستقیم = IP خود شما، WARP = IP هم‌منطقه)؛ خروجی ایران رد نمی‌شود
+					if (!Hybrid && string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
 					{
 						Stage = "خروجی ایران";
 						if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی NAT64 ایران بود"; return false; }
@@ -348,7 +403,7 @@ internal sealed class Candidate : IDisposable
 					}
 					Trace = t; Took = sw.Elapsed; return true;
 				}
-				Why = Err.Note(Err.OutlineNoStrategy, "آزمون خروجی NAT64 جواب نداد");
+				Why = Hybrid ? Err.Note(Err.HybridNoRoute, "آزمون از داخل موتور ترکیبی جواب نداد") : Err.Note(Err.OutlineNoStrategy, "آزمون خروجی NAT64 جواب نداد");
 				return false;
 			}
 			// ۳) شاخهٔ Psiphon: aether --psiphon-only --upstream socks5://127.0.0.1:HelperPort
@@ -410,6 +465,7 @@ internal sealed class Candidate : IDisposable
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
 		p?.Dispose(); h?.Dispose();
+		if (warps != null) foreach (var w in warps) w.Dispose();
 	}
 	/// <summary>v0.11.0: هنگام قطع، اتصال مستقیم با Ctrl+C بسته می‌شود تا ciadpi حافظهٔ «راه جواب‌داده برای هر سایت» را بنویسد.</summary>
 	internal void StopGracefully()
@@ -417,16 +473,21 @@ internal sealed class Candidate : IDisposable
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
 		p?.Dispose();
-		if (Direct) h?.StopGracefully(); else h?.Dispose();
+		// v0.12.0: حالت ترکیبی هم با Ctrl+C بسته می‌شود: موتور پایان نشست (پاک شدن حافظهٔ هر سرویس) را در لاگ می‌نویسد و ciadpi حافظه‌اش را
+		if (Direct || Hybrid) h?.StopGracefully(); else h?.Dispose();
+		if (warps != null) foreach (var w in warps) w.Dispose();
 	}
 }
 
-internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Outline, Direct }
+internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Outline, Direct, Hybrid }
 
 /// <summary>v0.11.0: وضعیت موتور Outline از SOCKS (CONNECT به rah-stats.invalid:1 → یک خط «ready=1 mode=nat64 gw=de conns=3 …»).</summary>
 internal sealed class OutlineStats
 {
 	internal bool Ready; internal string Mode = "", Gw = ""; internal long Conns;
+	/// <summary>v0.12.0 حالت ترکیبی: مسیر مستقیم/WARP گرم است (1/0)، تعداد IP تمیز گوگل، تعداد سرویس‌های به‌خاطرسپرده؛ ‎-1 = گزارش نشد.</summary>
+	internal int HDirect = -1, HWarp = -1, HGoogle = -1, Mem = -1;
+	internal string Wins = "";
 	internal static OutlineStats Parse(string line)
 	{
 		if (line == null || !line.StartsWith("ready=")) return null;
@@ -434,7 +495,12 @@ internal sealed class OutlineStats
 		foreach (var tok in line.Trim().Split(' '))
 		{
 			var kv = tok.Split(new[] { '=' }, 2); if (kv.Length != 2) continue;
-			switch (kv[0]) { case "ready": o.Ready = kv[1] == "1"; break; case "mode": o.Mode = kv[1]; break; case "gw": o.Gw = kv[1]; break; case "conns": long.TryParse(kv[1], out o.Conns); break; }
+			switch (kv[0])
+			{
+				case "ready": o.Ready = kv[1] == "1"; break; case "mode": o.Mode = kv[1]; break; case "gw": o.Gw = kv[1]; break; case "conns": long.TryParse(kv[1], out o.Conns); break;
+				case "direct": int.TryParse(kv[1], out o.HDirect); break; case "warp": int.TryParse(kv[1], out o.HWarp); break;
+				case "google": int.TryParse(kv[1], out o.HGoogle); break; case "mem": int.TryParse(kv[1], out o.Mem); break; case "wins": o.Wins = kv[1]; break;
+			}
 		}
 		return o;
 	}
@@ -533,12 +599,13 @@ internal sealed class Tunnel : IDisposable
 		// v0.10.6 fix2: هیچ مسابقه‌ای روی باقی‌ماندهٔ تونل قبلی (کارت/مسیر RahVPN، sing-box) شروع نمی‌شود
 		EnsureClean(log);
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
-		if ((mode == Mode.Outline || mode == Mode.Direct) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
-		if (mode == Mode.Direct && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
+		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
+		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود (قبلاً یک نگاه لحظه‌ای؛ درست بعد از وصل شدن دوبارهٔ Wi-Fi
 		// آدرس IPv6 چند ثانیه دیرتر از IPv4 می‌رسد و شاخهٔ NAT64 بی‌دلیل کنار می‌رفت)
-		bool v6 = LastV6 = await DetectIPv6Async(ct);
+		// v0.12.0: حالت ترکیبی NAT64 ندارد؛ تشخیص IPv6 (تا ۴ ثانیه) لازم نیست
+		bool v6 = LastV6 = mode != Mode.Hybrid && await DetectIPv6Async(ct);
 		var all = Candidate.For(mode, v6);
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
@@ -554,7 +621,7 @@ internal sealed class Tunnel : IDisposable
 		var pending = tasks.Keys.ToList();
 		Candidate winner = null, fallback = null;
 		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
-		TimeSpan graceEnd = TimeSpan.MaxValue, deadline = TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : 90); // Outline/مستقیم: جستجوی راهبرد تا ۷۵ ثانیه، بعد Psiphon
+		TimeSpan graceEnd = TimeSpan.MaxValue, deadline = TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90); // Outline/مستقیم: جستجوی راهبرد تا ۷۵ ثانیه، بعد Psiphon
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		try
 		{
@@ -618,7 +685,8 @@ internal sealed class Tunnel : IDisposable
 	/// <summary>v0.10.6: پورت‌های ثابت روش‌ها باید آزاد باشند (پردازش قبلی کامل بسته شده باشد).</summary>
 	static async Task WaitPortsFreeAsync(List<Candidate> all, IProgress<string> log, CancellationToken ct)
 	{
-		var ports = new HashSet<int>(all.SelectMany(c => c.Outline ? new[] { c.Port, c.HelperPort, c.HelperPort + 1 } : new[] { c.Port, c.Port + 10 }));
+		var ports = new HashSet<int>(all.SelectMany(c => c.Hybrid ? new[] { c.Port, c.Port + 1, c.GooglePort }.Concat(Candidate.HybridWarpPorts).ToArray()
+			: c.Outline ? new[] { c.Port, c.HelperPort, c.HelperPort + 1 } : new[] { c.Port, c.Port + 10 }));
 		List<int> busy = null;
 		for (int i = 0; i < 10; i++)
 		{
@@ -646,8 +714,9 @@ internal sealed class Tunnel : IDisposable
 		// ۲) پیشوندهای /96 دروازه‌های NAT64 از TUN بیرون می‌مانند تا اتصال IPv6 خود موتور/ciadpi به دروازه هرگز وارد تونل نشود
 		//    (مقصد این پیشوندها فقط آدرس ساختگی موتور است؛ هیچ برنامهٔ دیگری به آن‌ها نمی‌رود، پس نشتی ندارد).
 		bool engineDirect = active.Outline && !active.Psiphon;
+		bool hybrid = active.Hybrid; // v0.12.0: موتور ترکیبی هم engineDirect است (DNS سیستم با UDP به خود موتور، شمارندهٔ اتصال موتور)
 		string[] v6Exclude = engineDirect && active.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(active.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude), new UTF8Encoding(false)); }
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(active.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? active.GooglePort : 0), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		for (int i = 0; i < 40 && !TunUp(); i++)
@@ -658,7 +727,7 @@ internal sealed class Tunnel : IDisposable
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
 		// تا وقتی ترافیک سیستم واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)؛ داوری در TunCheck.Accept/Judge
 		Trace before = null; try { before = await beforeTask; } catch { }
-		var path = engineDirect ? TunPath.Engine : active.Psiphon ? TunPath.Psiphon : TunPath.Warp;
+		var path = hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : active.Psiphon ? TunPath.Psiphon : TunPath.Warp;
 		// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم، تا پایان پنجره.
 		// Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ شاخهٔ NAT64: اولین اتصال‌ها از ciadpi (خودکار) و دروازه کندترند (۵۵ ثانیه).
 		var cand = active; var sb = singBox;
@@ -675,9 +744,19 @@ internal sealed class Tunnel : IDisposable
 		if (singBox.Exited) throw new RahException(Err.SingBoxExited, LastLines("sing-box", 2));
 		var last = v.Last;
 		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
-		string extra = engineDirect ? (active.Nat64Active ? $"دروازهٔ {active.Gateway}" : "بدون NAT64") : $"warp={last?.Warp ?? "?"}";
+		string extra = hybrid ? "حالت ترکیبی " + await HybridLine(active, ct) : engineDirect ? (active.Nat64Active ? $"دروازهٔ {active.Gateway}" : "بدون NAT64") : $"warp={last?.Warp ?? "?"}";
 		// پیام E203 اول معیار ردشده را می‌گوید، بعد خلاصهٔ آزمون (دورها، جواب‌ها، DNS، شمارندهٔ موتور، خطای هر مقصد)
 		throw new RahException(Err.NoSystemTraffic, $"{v.Why}؛ {exit}؛ {extra}؛ {v.Summary()}؛ VPN/پروکسی دیگر را ببندید");
+	}
+
+	/// <summary>v0.12.0: وضعیت مسیرهای موتور ترکیبی برای لاگ و پیام خطا.</summary>
+	internal static async Task<string> HybridLine(Candidate c, CancellationToken ct)
+	{
+		var st = await OutlineStats.GetAsync(c.HelperPort, 3000, ct) ?? c.HybridStats;
+		if (st == null) return "(وضعیت موتور خوانده نشد)";
+		string B(int v) => v < 0 ? "?" : v == 1 ? "✓" : "✗";
+		return $"(مستقیم {B(st.HDirect)}، WARP {B(st.HWarp)}، IP تمیز گوگل {(st.HGoogle < 0 ? "?" : st.HGoogle.ToString())}، سرویس‌های به‌خاطرسپرده {(st.Mem < 0 ? "?" : st.Mem.ToString())}"
+			+ (string.IsNullOrEmpty(st.Wins) ? "" : $"، برنده‌ها {st.Wins}") + ")";
 	}
 
 	/// <summary>آخرین خط‌های غیرخالی لاگ یک موتور (برای جزئیات کد خطا).</summary>

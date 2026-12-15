@@ -10,11 +10,27 @@ internal static class SingBoxConfig
 	internal static string RuleDir;
 	static string Esc(string p) => p.Replace("\\", "/").Replace("\"", "");
 
+	/// <summary>
+	/// v0.12.0 (حالت ترکیبی): دامنه‌های گوگل که فقط از «مسیر گوگل» می‌روند — همان فهرست موتور (src/outline/hybrid.go، googleSuffixes؛
+	/// CI این دو را با rah-outline -print-google-domains مقایسه می‌کند). google.de / google.co.uk … با GoogleCcRegex.
+	/// </summary>
+	internal static readonly string[] GoogleDomains =
+	{
+		"google.com", "googlevideo.com", "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "ggpht.com",
+		"gstatic.com", "googleapis.com", "googleusercontent.com", "googlesyndication.com", "googleadservices.com",
+		"googletagmanager.com", "google-analytics.com", "doubleclick.net", "gvt1.com", "gvt2.com", "gvt3.com", "withgoogle.com",
+		"gmail.com", "googlemail.com", "blogger.com", "blogspot.com", "appspot.com", "android.com", "googledrive.com",
+		"goo.gl", "g.co", "recaptcha.net", "1e100.net",
+	};
+	internal const string GoogleCcRegex = "(^|\\\\.)google\\\\.(com?\\\\.)?[a-z]{2,3}$";
+
 	/// <param name="dnsViaProxyUdp">v0.11.0: DNS راه دور با UDP از داخل SOCKS به خود موتور rah-outline (شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم):
 	/// موتور با DoH مسابقه‌ای خودش (همان که در مسابقه جواب داد) جواب می‌دهد؛ برای aether همان DoH 1.1.1.1 از داخل پروکسی.</param>
+	/// <param name="hybridGooglePort">v0.12.0 (حالت ترکیبی): پورت SOCKS «مسیر گوگل» موتور rah-outline؛ دامنه‌های گوگل با route rule به آن
+	/// می‌روند و بقیه به proxy (مسابقهٔ مستقیم ‖ WARP داخل موتور). QUIC (UDP 443) رد می‌شود تا مرورگر بی‌درنگ به TCP برگردد. 0 = خاموش.</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0)
 	{
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
 		// v0.10.6: سایت‌های ایرانی با دامنهٔ .com/.net (دیجی‌کالا، آپارات، اسنپ، بانک‌ها…) و IPهای ایران هم مستقیم
@@ -46,6 +62,12 @@ internal static class SingBoxConfig
 			: "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }";
 		string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ? ", \"route_exclude_address\": " + J(excludeRoutes) : "";
 		string selfDns = $", {{ \"process_name\": [{self}], \"server\": \"dns-remote\" }}";
+		bool hybrid = hybridGooglePort > 0;
+		string googleOut = hybrid ? $",\n    {{ \"type\": \"socks\", \"tag\": \"google\", \"server\": \"127.0.0.1\", \"server_port\": {hybridGooglePort} }}" : "";
+		string googleRoute = hybrid
+			? $",\n      {{ \"domain_suffix\": {J(GoogleDomains)}, \"domain_regex\": [\"{GoogleCcRegex}\"], \"outbound\": \"google\" }}"
+				+ ",\n      { \"network\": \"udp\", \"port\": 443, \"action\": \"reject\" }"
+			: "";
 		return $$"""
 {
   "log": { "level": "warn", "timestamp": true },
@@ -67,7 +89,7 @@ internal static class SingBoxConfig
   "outbounds": [
     { "type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": {{socksPort}} },
     { "type": "direct", "tag": "direct" },
-    { "type": "direct", "tag": "direct-dns", "connect_timeout": "5s" }
+    { "type": "direct", "tag": "direct-dns", "connect_timeout": "5s" }{{googleOut}}
   ],
   "route": {
     "rules": [
@@ -77,7 +99,7 @@ internal static class SingBoxConfig
       { "process_name": [{{self}}], "outbound": "proxy" },
       { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" },
       { "ip_version": 6, "action": "reject" },
-      { "ip_is_private": true, "outbound": "direct" }{{splitRoute}}{{irRoute}}
+      { "ip_is_private": true, "outbound": "direct" }{{splitRoute}}{{irRoute}}{{googleRoute}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",
     "auto_detect_interface": true{{ruleSets}},

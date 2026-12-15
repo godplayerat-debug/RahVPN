@@ -1,4 +1,4 @@
-# v0.11.0 layout test: on the runner's 1024x768 screen the main window must fit the working area with Outline/Direct
+# v0.11.0 layout test (v0.12.0: + Hybrid chip and note): on the runner's 1024x768 screen the main window must fit the working area with Outline/Direct
 # options shown; the footer stays visible; the option rows are reachable by scrolling the body panel. Fails hard.
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -39,7 +39,7 @@ $fail = 0
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
 # last: the last option row (Outline: DNS, since the Shadowsocks row was removed)
 # scroll: on the 1024x768 runner (working area 720) Outline/Direct need more height than fits; Psiphon/Auto fit without a scrollbar
-foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false}, @{i=0; n='Auto'; last=$null; scroll=$false})) {
+foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false}, @{i=0; n='Auto'; last=$null; scroll=$false}, @{i=7; n='Hybrid'; last=$null; scroll=$false; note='WARP'})) {
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k = 0; $k -lt 3; $k++) {
@@ -62,6 +62,13 @@ foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct
   # v0.11.0: بخش کلید Shadowsocks از رابط حذف شد؛ هیچ کنترلی با این نام نباید باشد
   $ss = $kids | Where-Object { [L]::Text($_) -match 'Shadowsocks' } | Select-Object -First 1
   if ($ss) { Log "  Shadowsocks control still present: $(Rc $ss)"; $fail++ }
+  # v0.12.0: «ترکیبی» — هشت تراشه در دو ردیف چهارتایی، تراشهٔ ترکیبی و توضیح یک‌خطی‌اش دیده می‌شوند
+  $chip = $kids | Where-Object { [L]::Text($_) -eq 'ترکیبی' } | Select-Object -First 1
+  if (-not $chip) { Log "  chip 'ترکیبی' not found"; $fail++ } else { $cr = [L]::Rect($chip); $ok = $cr.Left -ge $mr.Left -and $cr.Right -le $mr.Right; Log "  chip 'ترکیبی' $(Rc $chip) inside window=$ok"; if (-not $ok) { $fail++ } }
+  if ($m.note) {
+    $nl = $kids | Where-Object { [L]::Text($_) -match $m.note -and [L]::Text($_) -match 'گوگل' } | Select-Object -First 1
+    if (-not $nl) { Log "  hybrid note not found"; $fail++ } else { $nr = [L]::Rect($nl); $ok = $nr.Bottom -le $mr.Bottom -and $nr.Top -ge $mr.Top; Log "  hybrid note $(Rc $nl) visible=$ok text='$([L]::Text($nl))'"; if (-not $ok) { $fail++ } }
+  }
   if ($m.last) {
     $lbl = $kids | Where-Object { [L]::Text($_) -eq $m.last } | Select-Object -First 1
     if (-not $lbl) { Log "  option row '$($m.last)' not found"; $fail++ }

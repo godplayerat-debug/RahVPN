@@ -6,7 +6,7 @@ using System.Linq;
 namespace Rah;
 
 /// <summary>
-/// کدهای خطای راه (v0.10.6؛ E110–E113 برای Outline در v0.11.0). هر خطا یک کد ثابت دارد که در لاگ، صفحهٔ برنامه و گزارش ورکر می‌آید.
+/// کدهای خطای راه (v0.10.6؛ E110–E114 برای Outline/اتصال مستقیم در v0.11.0؛ E115–E118 برای حالت ترکیبی در v0.12.0). هر خطا یک کد ثابت دارد که در لاگ، صفحهٔ برنامه و گزارش ورکر می‌آید.
 /// دسته‌ها: 1xx مسابقهٔ روش‌ها • 2xx تونل sing-box • 3xx نگهبان اتصال • 4xx پاک‌سازی/ترمیم شبکه • 5xx کاربر/زمان • 9xx غیرمنتظره
 /// </summary>
 internal static class Err
@@ -26,6 +26,10 @@ internal static class Err
 		OutlineNoIPv6     = "E112", // v0.11.0: اینترنت IPv6 ندارد → شاخهٔ NAT64 اجرا نمی‌شود
 		OutlinePort       = "E113", // v0.11.0: پورت محلی موتور Outline/اتصال مستقیم آزاد نیست
 		DirectEngine      = "E114", // v0.11.0: ciadpi.exe (ByeDPI) اجرا نشد یا وسط کار بسته شد
+		HybridGoogleDown  = "E115", // v0.12.0: حالت ترکیبی — هیچ IP تمیز لبهٔ گوگل در اسکن جواب نداد؛ گوگل با IP همان DNS و شکستن TLS می‌رود
+		HybridWarpDown    = "E116", // v0.12.0: حالت ترکیبی — WARP هنگام وصل شدن هنوز آماده نبود (گرم شدن ادامه دارد؛ تا آن موقع مستقیم)
+		HybridDirectDown  = "E117", // v0.12.0: حالت ترکیبی — مستقیم (ByeDPI) سایت‌های آزمون را باز نکرد (در مسابقه می‌ماند؛ WARP جواب می‌دهد)
+		HybridNoRoute     = "E118", // v0.12.0: حالت ترکیبی — نه مستقیم و نه WARP در مهلت کار نکرد
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -64,6 +68,10 @@ internal static class Err
 		[OutlineNoIPv6] = "بدون IPv6؛ شاخهٔ NAT64 اجرا نمی‌شود",
 		[OutlinePort] = "پورت موتور Outline آزاد نیست",
 		[DirectEngine] = "موتور ByeDPI اجرا نشد",
+		[HybridGoogleDown] = "IP تمیز گوگل پیدا نشد",
+		[HybridWarpDown] = "WARP هنوز آماده نیست",
+		[HybridDirectDown] = "اتصال مستقیم سایت‌های آزمون را باز نکرد",
+		[HybridNoRoute] = "نه اتصال مستقیم و نه WARP وصل شد",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",

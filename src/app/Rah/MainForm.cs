@@ -93,7 +93,7 @@ internal static class Theme
 
 internal sealed class MainForm : Form
 {
-	internal const string Version = "0.11.0";
+	internal const string Version = "0.12.0";
 	/// <summary>Pass 5: نسخه + commit ساخت (InformationalVersion، در CI با SourceRevisionId پر می‌شود).</summary>
 	internal static string Build
 	{
@@ -110,7 +110,9 @@ internal sealed class MainForm : Form
 	}
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-		"Outline (بدون سرور: NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI، بدون سرور)" };
+		"Outline (بدون سرور: NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI، بدون سرور)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)" };
+	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
+	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
 	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork }
 
@@ -285,14 +287,14 @@ internal sealed class MainForm : Form
 		mode = Combo(new Rectangle(0, 0, 10, 10)); mode.Visible = false;
 		mode.Items.AddRange(ModeNames);
 		Controls.Add(mode);
-		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ ردیف اول سه‌تایی، ردیف دوم چهارتایی
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("مستقیم", 6), ("خروجی غیرایرانی", 1) };
+		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1) };
 		chips = new Chip[chipDefs.Length];
-		int c3 = (W - 36 - 16) / 3, c4 = (W - 36 - 24) / 4;
+		int c4 = (W - 36 - 24) / 4;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
-			var r = k < 3 ? new Rectangle(18 + k * (c3 + 8), 530, c3, 34) : new Rectangle(18 + (k - 3) * (c4 + 8), 570, c4, 34);
+			var r = new Rectangle(18 + (k % 4) * (c4 + 8), k < 4 ? 530 : 570, c4, 34);
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
@@ -901,6 +903,8 @@ internal sealed class MainForm : Form
 			if (Candidate.PsiphonRegion != null && (Mode)mi == Mode.Psiphon) Log($"کشور سایفون: {Regions[region.SelectedIndex].Name}");
 			if ((Mode)mi == Mode.Outline)
 				Log($"Outline: شاخه {Methods.Find(Methods.Branches, Methods.OutlineBranch).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}");
+			if ((Mode)mi == Mode.Hybrid)
+				Log("حالت ترکیبی: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ مستقیم (ByeDPI، بدون NAT64 و Psiphon) و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود");
 			if ((Mode)mi == Mode.Direct)
 				Log($"اتصال مستقیم (ByeDPI): شاخه {Methods.Find(Methods.Branches, Methods.DirectBranch).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
@@ -914,6 +918,7 @@ internal sealed class MainForm : Form
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc);
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
 			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + (a.Outline ? (a.Nat64Active ? $" (NAT64، دروازهٔ {a.Gateway})" : "") : $" warp={t?.Warp}"));
+			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
 			watch.Start(); clock.Start(); _ = Beat();
 			return true;
 		}
@@ -1041,7 +1046,10 @@ internal sealed class MainForm : Form
 				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «فقط NAT64» اجرا نمی‌شود. «Psiphon» یا «هر دو» را انتخاب کنید."
 					: "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.");
 		}
-		if (outlineNote != null) { outlineNote.Visible = ol; noteShown = ol; }
+		// v0.12.0: «ترکیبی» گزینهٔ اضافه ندارد؛ فقط توضیح یک‌خطی زیر تراشه‌ها
+		bool hy = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Hybrid;
+		if (hy) { outlineNote.Text = HybridNote; optTip.SetToolTip(outlineNote, "حالت ترکیبی: سایت‌ها و سرویس‌های گوگل فقط از مسیر گوگل (اتصال مستقیم و بی‌سرور به IPهای تمیز لبهٔ گوگل با شکستن TLS) می‌روند. برای بقیه، هر اتصال تازه هم‌زمان از مستقیم (ByeDPI، بی‌سرور) و WARP شروع می‌شود و راهی که زودتر واقعاً جواب داد برای آن سرویس تا پایان همین اتصال به خاطر سپرده می‌شود."); }
+		if (outlineNote != null) { outlineNote.Visible = ol || hy; noteShown = ol || hy; }
 		Layout2();
 	}
 	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }) c.Enabled = on; }

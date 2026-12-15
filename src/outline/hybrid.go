@@ -1,0 +1,716 @@
+// RahVPN engine — "حالت ترکیبی" (hybrid mode, v0.12.0, Windows x64 app).
+//
+//	sing-box TUN ──SOCKS5──▶ rah-outline -mode hybrid
+//	   Google hosts  ──▶ Google route: serverless, straight to pre-scanned clean Google edge IPs, ByeDPI TLS desync (google.go)
+//	   everything else ──▶ race: Direct (ByeDPI, no NAT64, no Psiphon, no server) ‖ Cloudflare WARP (aether SOCKS)
+//
+// The race is not a ping test: the user's own connection is started on both routes at once. The client's first bytes
+// (TLS ClientHello / HTTP request) are sent on both, and the first route whose server really answers (a TLS handshake
+// record / an HTTP status line that is not Iran's block page) wins; the other connection is closed. A route that fails
+// (reset, timeout, block page) simply loses, so a blocked Direct falls to WARP at once. The winning route is remembered
+// per service (eTLD+1) for the rest of this engine session: later connections to that service skip the race. If the
+// remembered route fails, that service is raced once more and the new winner replaces it. The memory lives only in this
+// process: disconnecting stops the engine and the memory is gone (it is also cleared explicitly when the session ends).
+//
+// Copyright (C) RahVPN contributors. GPL-3.0 (see repository LICENSE).
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/net/publicsuffix"
+)
+
+// routeKind is one way out of the hybrid engine.
+type routeKind int
+
+const (
+	routeDirect routeKind = iota // ByeDPI desync on the user's own connection (no server)
+	routeWarp                    // Cloudflare WARP (aether)
+	routeGoogle                  // clean Google edge IP + ByeDPI desync (no server)
+)
+
+func (k routeKind) String() string {
+	switch k {
+	case routeDirect:
+		return "direct"
+	case routeWarp:
+		return "warp"
+	case routeGoogle:
+		return "google"
+	}
+	return "?"
+}
+
+// googleSuffixes: Google sites and services that only use the Google route. sing-box gets the same list (SingBoxConfig.cs,
+// checked in CI against -print-google-domains). Any registrable domain whose first label is "google" (google.de,
+// google.co.uk…) is Google too.
+var googleSuffixes = []string{
+	"google.com", "googlevideo.com", "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "ggpht.com",
+	"gstatic.com", "googleapis.com", "googleusercontent.com", "googlesyndication.com", "googleadservices.com",
+	"googletagmanager.com", "google-analytics.com", "doubleclick.net", "gvt1.com", "gvt2.com", "gvt3.com", "withgoogle.com",
+	"gmail.com", "googlemail.com", "blogger.com", "blogspot.com", "appspot.com", "android.com", "googledrive.com",
+	"goo.gl", "g.co", "recaptcha.net", "1e100.net",
+}
+
+// googleRealIPSuffixes: Google hosts that are served by a specific cache node, not by any front end; they keep the real
+// (DoH-resolved) address and only get the TLS desync (a clean front-end IP would not serve rrN---sn-….googlevideo.com).
+var googleRealIPSuffixes = []string{"googlevideo.com", "gvt1.com", "1e100.net"}
+
+func hasSuffix(host string, list []string) bool {
+	for _, s := range list {
+		if host == s || strings.HasSuffix(host, "."+s) {
+			return true
+		}
+	}
+	return false
+}
+
+func normHost(h string) string { return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".") }
+
+// isGoogleHost: does this host go through the Google route only?
+func isGoogleHost(host string) bool {
+	host = normHost(host)
+	if host == "" {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	if hasSuffix(host, googleSuffixes) {
+		return true
+	}
+	if d, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil && strings.HasPrefix(d, "google.") {
+		return true
+	}
+	return false
+}
+
+// googleNeedsRealIP: Google host served by its own cache node (see googleRealIPSuffixes).
+func googleNeedsRealIP(host string) bool { return hasSuffix(normHost(host), googleRealIPSuffixes) }
+
+// serviceKey is the memory key of a host: its registrable domain (eTLD+1), so www.bbc.com and static.bbc.com share
+// the winner. An IP literal (no name known) is its own key.
+func serviceKey(host string) string {
+	host = normHost(host)
+	if _, err := netip.ParseAddr(host); err == nil || host == "" {
+		return host
+	}
+	if d, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		return d
+	}
+	return host
+}
+
+// sessionMemory: winning route per service for one connection session.
+type sessionMemory struct {
+	mu sync.Mutex
+	m  map[string]routeKind
+}
+
+func newSessionMemory() *sessionMemory { return &sessionMemory{m: map[string]routeKind{}} }
+
+func (s *sessionMemory) Get(k string) (routeKind, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.m[k]
+	return r, ok
+}
+func (s *sessionMemory) Put(k string, r routeKind) { s.mu.Lock(); s.m[k] = r; s.mu.Unlock() }
+
+// Forget drops k only if it still holds r (a concurrent connection may already have stored a newer winner).
+func (s *sessionMemory) Forget(k string, r routeKind) {
+	s.mu.Lock()
+	if cur, ok := s.m[k]; ok && cur == r {
+		delete(s.m, k)
+	}
+	s.mu.Unlock()
+}
+func (s *sessionMemory) Reset()   { s.mu.Lock(); s.m = map[string]routeKind{}; s.mu.Unlock() }
+func (s *sessionMemory) Len() int { s.mu.Lock(); defer s.mu.Unlock(); return len(s.m) }
+
+// rdnsMap remembers which name the engine's own DNS answered for an IP, for connections whose first bytes carry no name.
+type rdnsMap struct {
+	mu sync.Mutex
+	m  map[netip.Addr]rdnsEntry
+}
+type rdnsEntry struct {
+	name string
+	exp  time.Time
+}
+
+func newRdns() *rdnsMap { return &rdnsMap{m: map[netip.Addr]rdnsEntry{}} }
+func (r *rdnsMap) Put(ip netip.Addr, name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.m) > 20000 {
+		now := time.Now()
+		for k, v := range r.m {
+			if now.After(v.exp) {
+				delete(r.m, k)
+			}
+		}
+		if len(r.m) > 20000 {
+			r.m = map[netip.Addr]rdnsEntry{}
+		}
+	}
+	r.m[ip.Unmap()] = rdnsEntry{normHost(name), time.Now().Add(30 * time.Minute)}
+}
+func (r *rdnsMap) Get(ip netip.Addr) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.m[ip.Unmap()]
+	if !ok || time.Now().After(e.exp) {
+		return ""
+	}
+	return e.name
+}
+
+// routeDialer opens a raw connection to ip:port over one route. host is the name (may be empty); try counts attempts
+// on the same route (the Google route moves to the next clean edge IP).
+type routeDialer func(ctx context.Context, host string, ip netip.Addr, port string, try int) (net.Conn, error)
+
+// hybrid is one engine session.
+type hybrid struct {
+	routes      map[routeKind]routeDialer
+	mem         *sessionMemory
+	rdns        *rdnsMap
+	resolve     func(ctx context.Context, host string) ([]netip.Addr, error)
+	peekWait    time.Duration // how long to wait for the client's first bytes (server-first protocols send none)
+	dialTimeout time.Duration
+	respTimeout time.Duration // first answer from the server
+	googleTries int
+	log         func(string, ...any)
+
+	conns, races, remembered, reraced atomic.Int64
+	viaGoogleListener                 atomic.Int64 // connections that arrived on the Google listener (sing-box route rule)
+	wins                              [3]atomic.Int64
+	up                                [3]atomic.Int32 // warm status per route: 1 ok, 0 unknown/down
+	gpool                             func() int      // clean Google IPs ready
+	closed                            atomic.Bool
+}
+
+func newHybrid(routes map[routeKind]routeDialer, resolve func(ctx context.Context, host string) ([]netip.Addr, error)) *hybrid {
+	return &hybrid{
+		routes: routes, mem: newSessionMemory(), rdns: newRdns(), resolve: resolve,
+		peekWait: 300 * time.Millisecond, dialTimeout: 10 * time.Second, respTimeout: 10 * time.Second, googleTries: 3,
+		log: logf,
+	}
+}
+
+// close ends the session: the per-service memory is cleared (disconnect = forget every winner).
+func (h *hybrid) close() {
+	if h.closed.Swap(true) {
+		return
+	}
+	n := h.mem.Len()
+	h.mem.Reset()
+	h.log("hybrid: session ended, per-service memory cleared (%d service(s))", n)
+}
+
+func (h *hybrid) statsLine() string {
+	g := 0
+	if h.gpool != nil {
+		g = h.gpool()
+	}
+	return fmt.Sprintf("direct=%d warp=%d google=%d mem=%d races=%d remembered=%d reraced=%d gl=%d wins=direct:%d,warp:%d,google:%d",
+		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, h.mem.Len(), h.races.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(),
+		h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load())
+}
+
+// ── first bytes of the client ──
+
+// peekFirst reads the client's first bytes (a whole TLS ClientHello record when it is one). Empty: nothing within wait.
+func peekFirst(c net.Conn, wait time.Duration) []byte {
+	buf := make([]byte, 0, 4096)
+	tmp := make([]byte, 16384)
+	c.SetReadDeadline(time.Now().Add(wait))
+	n, _ := c.Read(tmp)
+	buf = append(buf, tmp[:n]...)
+	if n > 0 && buf[0] == 0x16 {
+		end := time.Now().Add(time.Second)
+		for len(buf) >= 1 && len(buf) < 16384 {
+			if len(buf) >= 5 && len(buf) >= 5+int(binary.BigEndian.Uint16(buf[3:5])) {
+				break
+			}
+			c.SetReadDeadline(end)
+			m, err := c.Read(tmp)
+			buf = append(buf, tmp[:m]...)
+			if err != nil {
+				break
+			}
+		}
+	}
+	c.SetReadDeadline(time.Time{})
+	return buf
+}
+
+// tlsSNI returns the server name of a TLS ClientHello ("" when it is not one or has none).
+func tlsSNI(b []byte) string {
+	if len(b) < 5 || b[0] != 0x16 {
+		return ""
+	}
+	rl := int(binary.BigEndian.Uint16(b[3:5]))
+	b = b[5:]
+	if len(b) > rl {
+		b = b[:rl]
+	}
+	if len(b) < 4 || b[0] != 1 {
+		return ""
+	}
+	hl := int(b[1])<<16 | int(b[2])<<8 | int(b[3])
+	b = b[4:]
+	if len(b) > hl {
+		b = b[:hl]
+	}
+	skip := func(n int) bool {
+		if len(b) < n {
+			return false
+		}
+		b = b[n:]
+		return true
+	}
+	vec := func(lenBytes int) bool {
+		if len(b) < lenBytes {
+			return false
+		}
+		n := 0
+		for i := 0; i < lenBytes; i++ {
+			n = n<<8 | int(b[i])
+		}
+		return skip(lenBytes + n)
+	}
+	if !skip(2+32) || !vec(1) || !vec(2) || !vec(1) { // version, random, session id, cipher suites, compression
+		return ""
+	}
+	if len(b) < 2 {
+		return ""
+	}
+	el := int(binary.BigEndian.Uint16(b))
+	b = b[2:]
+	if len(b) > el {
+		b = b[:el]
+	}
+	for len(b) >= 4 {
+		typ := binary.BigEndian.Uint16(b)
+		l := int(binary.BigEndian.Uint16(b[2:]))
+		b = b[4:]
+		if len(b) < l {
+			return ""
+		}
+		ext := b[:l]
+		b = b[l:]
+		if typ != 0 || len(ext) < 2 {
+			continue
+		}
+		list := ext[2:]
+		for len(list) >= 3 {
+			nt := list[0]
+			nl := int(binary.BigEndian.Uint16(list[1:]))
+			list = list[3:]
+			if len(list) < nl {
+				return ""
+			}
+			if nt == 0 {
+				return normHost(string(list[:nl]))
+			}
+			list = list[nl:]
+		}
+	}
+	return ""
+}
+
+var httpMethods = []string{"GET ", "HEAD ", "POST ", "PUT ", "DELETE ", "OPTIONS ", "PATCH ", "CONNECT ", "TRACE "}
+
+func httpMethod(b []byte) string {
+	for _, m := range httpMethods {
+		if bytes.HasPrefix(b, []byte(m)) {
+			return strings.TrimSpace(m)
+		}
+	}
+	return ""
+}
+
+// httpHost returns the Host header of a plain HTTP request ("" otherwise).
+func httpHost(b []byte) string {
+	if httpMethod(b) == "" {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\r\n")[1:] {
+		if line == "" {
+			break
+		}
+		if k, v, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(k), "host") {
+			v = strings.TrimSpace(v)
+			if h, _, err := net.SplitHostPort(v); err == nil {
+				v = h
+			}
+			return normHost(strings.Trim(v, "[]"))
+		}
+	}
+	return ""
+}
+
+func sniffHost(b []byte) string {
+	if h := tlsSNI(b); h != "" {
+		return h
+	}
+	return httpHost(b)
+}
+
+// replayable: the first bytes may be sent on two routes at once (a TLS ClientHello, or an HTTP request without side
+// effects). Anything else races on the connection only and is sent once, on the winner.
+func replayable(b []byte) bool {
+	if len(b) > 0 && b[0] == 0x16 {
+		return true
+	}
+	switch httpMethod(b) {
+	case "GET", "HEAD", "OPTIONS":
+		return true
+	}
+	return false
+}
+
+// blockPage: Iran's filter answers blocked plain-HTTP sites with an iframe to 10.10.34.34/35/36 (peyvandha.ir).
+func blockPage(resp []byte) bool {
+	return bytes.Contains(resp, []byte("10.10.34.3")) || bytes.Contains(resp, []byte("peyvandha"))
+}
+
+// validAnswer: did the server really answer this request (and not the filter)?
+func validAnswer(req, resp []byte) error {
+	if len(resp) == 0 {
+		return errors.New("no answer")
+	}
+	if len(req) > 0 && req[0] == 0x16 {
+		switch resp[0] {
+		case 0x16:
+			return nil
+		case 0x15:
+			return errors.New("TLS alert")
+		}
+		return fmt.Errorf("not a TLS answer (0x%02x)", resp[0])
+	}
+	if httpMethod(req) != "" {
+		if !bytes.HasPrefix(resp, []byte("HTTP/")) {
+			return errors.New("not an HTTP answer")
+		}
+		if blockPage(resp) {
+			return errors.New("filter block page")
+		}
+	}
+	return nil
+}
+
+// attempt is one route's try for one client connection.
+type attempt struct {
+	kind  routeKind
+	conn  net.Conn
+	first []byte // server bytes already read (sent to the client before relaying)
+	err   error
+	took  time.Duration
+}
+
+// try opens the route, sends the client's first bytes (when sendFirst) and waits for a real answer.
+func (h *hybrid) try(ctx context.Context, kind routeKind, host string, ip netip.Addr, port string, first []byte, sendFirst bool, n int) attempt {
+	start := time.Now()
+	a := attempt{kind: kind}
+	d := h.routes[kind]
+	if d == nil {
+		a.err = errors.New("route not configured")
+		return a
+	}
+	dctx, cancel := context.WithTimeout(ctx, h.dialTimeout)
+	conn, err := d(dctx, host, ip, port, n)
+	cancel()
+	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		a.err, a.took = err, time.Since(start)
+		return a
+	}
+	if sendFirst && len(first) > 0 {
+		stop := context.AfterFunc(ctx, func() { conn.Close() })
+		conn.SetDeadline(time.Now().Add(h.respTimeout))
+		_, err = conn.Write(first)
+		var resp []byte
+		if err == nil {
+			buf := make([]byte, 32*1024)
+			var k int
+			k, err = conn.Read(buf)
+			resp = buf[:k]
+			if k > 0 {
+				err = nil
+			}
+		}
+		if !stop() && err == nil {
+			err = ctx.Err() // the race was decided meanwhile and this connection is already closed
+			if err == nil {
+				err = net.ErrClosed
+			}
+		}
+		conn.SetDeadline(time.Time{})
+		if err == nil {
+			err = validAnswer(first, resp)
+		}
+		if ctx.Err() != nil {
+			err = ctx.Err() // lost the race: closed by the winner, not a failure of this route
+		}
+		if err != nil {
+			if f, ok := conn.(interface{ Failed() }); ok && ctx.Err() == nil {
+				f.Failed()
+			}
+			conn.Close()
+			a.err, a.took = err, time.Since(start)
+			return a
+		}
+		a.first = resp
+	}
+	a.conn, a.took = conn, time.Since(start)
+	return a
+}
+
+// race starts the connection on every route at once; the first real answer wins and the others are closed.
+func (h *hybrid) race(ctx context.Context, kinds []routeKind, host string, ip netip.Addr, port string, first []byte, sendFirst bool) (attempt, []attempt) {
+	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ch := make(chan attempt, len(kinds))
+	for _, k := range kinds {
+		go func(k routeKind) { ch <- h.try(rctx, k, host, ip, port, first, sendFirst, 0) }(k)
+	}
+	var lost []attempt
+	var win attempt
+	win.err = errors.New("no route")
+	got := false
+	for range kinds {
+		a := <-ch
+		if a.err == nil && !got {
+			got, win = true, a
+			cancel() // the other route's connection is closed (its try returns on ctx)
+			continue
+		}
+		if a.conn != nil {
+			a.conn.Close() // answered too late: closed
+		}
+		lost = append(lost, a)
+	}
+	return win, lost
+}
+
+func describe(as []attempt) string {
+	var p []string
+	for _, a := range as {
+		e := "closed"
+		if a.err != nil && !errors.Is(a.err, context.Canceled) {
+			e = a.err.Error()
+			if len(e) > 60 {
+				e = e[:60]
+			}
+		}
+		p = append(p, fmt.Sprintf("%s ✗ %s %dms", a.kind, e, a.took.Milliseconds()))
+	}
+	return strings.Join(p, "; ")
+}
+
+// open picks the route for one client connection and returns the upstream with the server's first bytes.
+func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port string, first []byte, forceGoogle bool) (attempt, error) {
+	send := replayable(first)
+	if forceGoogle || isGoogleHost(host) {
+		var a attempt
+		for n := 0; n < h.googleTries; n++ {
+			a = h.try(ctx, routeGoogle, host, ip, port, first, send, n)
+			if a.err == nil && !send && len(first) > 0 {
+				if _, err := a.conn.Write(first); err != nil {
+					a.conn.Close()
+					a.conn, a.err = nil, err
+				}
+			}
+			if a.err == nil {
+				h.wins[routeGoogle].Add(1)
+				return a, nil
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+		return a, fmt.Errorf("google route: %v", a.err)
+	}
+	key := serviceKey(host)
+	if key == "" {
+		key = ip.String()
+	}
+	if k, ok := h.mem.Get(key); ok {
+		a := h.try(ctx, k, host, ip, port, first, send, 0)
+		if a.err == nil && !send && len(first) > 0 {
+			if _, err := a.conn.Write(first); err != nil {
+				a.conn.Close()
+				a.conn, a.err = nil, err
+			}
+		}
+		if a.err == nil {
+			h.remembered.Add(1)
+			h.wins[k].Add(1)
+			return a, nil
+		}
+		// the remembered route stopped working for this service: race once more
+		h.mem.Forget(key, k)
+		h.reraced.Add(1)
+		h.log("hybrid: %s: remembered %s failed (%v) → racing again", key, k, a.err)
+		if ctx.Err() != nil {
+			return a, a.err
+		}
+	}
+	h.races.Add(1)
+	win, lost := h.race(ctx, []routeKind{routeDirect, routeWarp}, host, ip, port, first, send)
+	if win.err != nil {
+		h.log("hybrid: %s: no route answered (%s)", key, describe(lost))
+		return win, win.err
+	}
+	if !send && len(first) > 0 {
+		// non-replayable first bytes: sent once, on the winner, after the connection race
+		if _, err := win.conn.Write(first); err != nil {
+			win.conn.Close()
+			return win, err
+		}
+	}
+	h.mem.Put(key, win.kind)
+	h.wins[win.kind].Add(1)
+	h.log("hybrid: %s → %s in %dms (%s)", key, win.kind, win.took.Milliseconds(), describe(lost))
+	return win, nil
+}
+
+// serve handles one SOCKS CONNECT (already parsed). The success reply is sent at once so the client sends its first
+// bytes, which are then raced; if nothing answers, the client connection is closed.
+func (h *hybrid) serve(ctx context.Context, c net.Conn, addr string, forceGoogle bool, conns *atomic.Int64) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		reply(c, 1, nil)
+		return
+	}
+	host = normHost(strings.Trim(host, "[]"))
+	var ip netip.Addr
+	name := ""
+	if a, err := netip.ParseAddr(host); err == nil {
+		ip = a.Unmap()
+	} else {
+		name = host
+	}
+	if forceGoogle {
+		h.viaGoogleListener.Add(1)
+	}
+	reply(c, 0, nil)
+	c.SetDeadline(time.Time{})
+	first := peekFirst(c, h.peekWait)
+	if s := sniffHost(first); s != "" {
+		name = s
+	}
+	if name == "" && ip.IsValid() {
+		name = h.rdns.Get(ip)
+	}
+	if !ip.IsValid() {
+		rctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		ips, err := h.resolve(rctx, host)
+		cancel()
+		if err != nil || len(ips) == 0 {
+			h.log("hybrid: resolve %s: %v", host, err)
+			return
+		}
+		ip = ips[0]
+	}
+	if name == "" {
+		name = ip.String()
+	}
+	a, err := h.open(ctx, name, ip, port, first, forceGoogle)
+	if err != nil {
+		return
+	}
+	defer a.conn.Close()
+	conns.Add(1)
+	h.conns.Add(1)
+	if len(a.first) > 0 {
+		if _, err := c.Write(a.first); err != nil {
+			return
+		}
+	}
+	relayConn(c, a.conn)
+}
+
+func relayConn(c, up net.Conn) {
+	done := make(chan struct{}, 2)
+	cw := func(x net.Conn) {
+		if tc, ok := x.(interface{ CloseWrite() error }); ok {
+			tc.CloseWrite()
+		} else {
+			x.Close()
+		}
+	}
+	go func() { io.Copy(up, c); cw(up); done <- struct{}{} }()
+	go func() { io.Copy(c, up); cw(c); done <- struct{}{} }()
+	<-done
+	<-done
+}
+
+// ── upstream dialers ──
+
+// warpDialer: Cloudflare WARP through the aether SOCKS proxies the app starts (WireGuard and MASQUE, one may be still
+// scanning). The first one that answers a warm check is preferred; a failed dial moves to the next.
+type warpDialer struct {
+	ups  []string
+	mu   sync.Mutex
+	pref []int // order, best first
+	ok   []atomic.Bool
+}
+
+func newWarpDialer(ups []string) *warpDialer {
+	w := &warpDialer{ups: ups, ok: make([]atomic.Bool, len(ups))}
+	for i := range ups {
+		w.pref = append(w.pref, i)
+	}
+	return w
+}
+
+func (w *warpDialer) order() []int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	o := append([]int(nil), w.pref...)
+	sort.SliceStable(o, func(a, b int) bool { return w.ok[o[a]].Load() && !w.ok[o[b]].Load() })
+	return o
+}
+
+func (w *warpDialer) mark(i int, ok bool) { w.ok[i].Store(ok) }
+func (w *warpDialer) anyUp() bool {
+	for i := range w.ok {
+		if w.ok[i].Load() {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *warpDialer) dialIP(ctx context.Context, ip netip.Addr, port string) (net.Conn, error) {
+	var lastErr error = errors.New("no WARP upstream")
+	for _, i := range w.order() {
+		c, err := (&socksClient{addr: w.ups[i]}).DialStream(ctx, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return c.(net.Conn), nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, lastErr
+}

@@ -1,0 +1,49 @@
+# RahVPN 0.12.0 — "every hybrid test must fail without the feature and pass with it".
+# Each mutant removes one part of the hybrid mode from the engine source (src/outline); the hybrid test suite must then FAIL
+# (at least the named tests), and pass again on the real source. A mutant that does not compile counts as a broken mutant
+# (script error), not as a pass. Writes hybrid-mutants.log; exit 1 if any mutant survives.
+$ErrorActionPreference = 'Continue'
+$log = Join-Path (Get-Location) 'hybrid-mutants.log'
+function Log($m) { $m | Tee-Object -Append -FilePath $log }
+$mutants = @(
+  @{ n = 'no Google route (Google hosts raced like any site)'; f = 'hybrid.go'; o = 'if forceGoogle || isGoogleHost(host) {'; r = 'if false {'; t = 'TestHybridGoogleOnlyGoogleRoute' },
+  @{ n = 'Google domain list empty'; f = 'hybrid.go'; o = 'if hasSuffix(host, googleSuffixes) {'; r = 'if false {'; t = 'TestHybridGoogleDomains' },
+  @{ n = 'routes tried one after another (no race)'; f = 'hybrid.go'; o = 'go func(k routeKind) { ch <- h.try(rctx, k, host, ip, port, first, sendFirst, 0) }(k)'; r = 'ch <- h.try(rctx, k, host, ip, port, first, sendFirst, 0)'; t = 'TestHybridFallbackToWarpWhenDirectBlocked' },
+  @{ n = 'winner = first TCP connect, not the first real answer'; f = 'hybrid.go'; o = '	send := replayable(first)'; r = '	send := false'; t = 'TestHybridRacePicksFirstRealAnswer' },
+  @{ n = 'loser not closed'; f = 'hybrid.go'; o = '			cancel() // the other route'; r = '			// cancel() // the other route'; t = 'TestHybridFallbackToWarpWhenDirectBlocked' },
+  @{ n = 'block page accepted as an answer'; f = 'hybrid.go'; o = '		if blockPage(resp) {'; r = '		if false {'; t = 'TestHybridFallbackToWarpWhenDirectBlocked' },
+  @{ n = 'winner not remembered'; f = 'hybrid.go'; o = '	h.mem.Put(key, win.kind)'; r = ''; t = 'TestHybridMemoryPerService' },
+  @{ n = 'memory keyed by full host instead of eTLD+1'; f = 'hybrid.go'; o = '	key := serviceKey(host)'; r = '	key := normHost(host)'; t = 'TestHybridMemoryPerService' },
+  @{ n = 'dead remembered route not raced again'; f = 'hybrid.go'; o = '		h.mem.Forget(key, k)'; r = '		return a, a.err'; t = 'TestHybridRememberedRouteDiesReraces' },
+  @{ n = 'memory not cleared at disconnect'; f = 'hybrid.go'; o = '	h.mem.Reset()'; r = ''; t = 'TestHybridMemoryClearedOnDisconnect' },
+  @{ n = 'POST sent on both routes'; f = 'hybrid.go'; o = "	case `"GET`", `"HEAD`", `"OPTIONS`":"; r = "	case `"GET`", `"HEAD`", `"OPTIONS`", `"POST`":"; t = 'TestHybridNonReplayableSentOnce' },
+  @{ n = 'failed clean edge IP not demoted'; f = 'google.go'; o = "func (p *googlePool) demote(ip netip.Addr) {`n"; r = "func (p *googlePool) demote(ip netip.Addr) {`n`tif true {`n`t`treturn`n`t}`n"; t = 'TestHybridGoogleRouteFailover' },
+  @{ n = 'scan keeps slow IPs first'; f = 'google.go'; o = 'return good[a].RTT < good[b].RTT'; r = 'return good[a].RTT > good[b].RTT'; t = 'TestGoogleScan' }
+)
+Push-Location src/outline
+$survived = 0
+$base = go test -count=1 -run 'Hybrid|Google' . 2>&1
+if ($LASTEXITCODE -ne 0) { Log "real source: hybrid tests FAIL`n$($base -join "`n")"; Pop-Location; exit 1 }
+Log 'real source: hybrid tests pass'
+foreach ($m in $mutants) {
+  $orig = [IO.File]::ReadAllText((Resolve-Path $m.f))
+  $nl = if ($orig.Contains("`r`n")) { "`r`n" } else { "`n" }   # checkout on Windows may use CRLF
+  $o = $m.o.Replace("`r", '').Replace("`n", $nl); $rep = $m.r.Replace("`n", $nl)
+  if (-not $orig.Contains($o)) { Log "BROKEN MUTANT (pattern not found): $($m.n)"; $survived++; continue }
+  $idx = $orig.IndexOf($o)
+  [IO.File]::WriteAllText((Resolve-Path $m.f), $orig.Substring(0, $idx) + $rep + $orig.Substring($idx + $o.Length))
+  $out = go test -count=1 -run 'Hybrid|Google' . 2>&1
+  $rc = $LASTEXITCODE
+  [IO.File]::WriteAllText((Resolve-Path $m.f), $orig)
+  $failed = @($out | Select-String '^--- FAIL: (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+  $built = -not ($out -match '\[build failed\]|cannot use|declared and not used|undefined:')
+  if (-not $built) { Log "BROKEN MUTANT (does not compile): $($m.n)"; $out | Select-Object -First 5 | ForEach-Object { Log "    $_" }; $survived++ }
+  elseif ($rc -eq 0) { Log "SURVIVED: $($m.n) — the tests pass without this part"; $survived++ }
+  elseif ($failed -notcontains $m.t) { Log "WEAK: $($m.n) — caught by $($failed -join ', ') but not by $($m.t)"; $survived++ }
+  else { Log "killed: $($m.n) → failing: $($failed -join ', ')" }
+}
+$after = go test -count=1 -run 'Hybrid|Google' . 2>&1
+Pop-Location
+if ($LASTEXITCODE -ne 0) { Log 'source not restored correctly'; exit 1 }
+if ($survived -gt 0) { Log "MUTATION CHECK FAILED ($survived)"; exit 1 }
+Log "MUTATION CHECK OK ($($mutants.Count) mutants, each caught by its test)"

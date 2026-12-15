@@ -4,6 +4,9 @@
 //                       differs from what the tunnel shows, real IP unknown. Exit 0 = accepted.
 //   tunverify legacy    the bc1021d check, copied: one target (cloudflare trace by name), default HttpClient (system proxy/WPAD),
 //                       baseline stats read once, same Judge rules. Exit 0 = accepted.
+//   tunverify hybrid    v0.12.0: the hybrid winner path (TunPath.Hybrid, engine stats on 10860); exit may be the runner's own IP
+//                       (Direct won), a WARP IP, or only generate_204 via the Google route. Exit 0 = accepted.
+//   tunverify hybrid-as-warp  the same tunnel judged like a WARP tunnel (what a hybrid without its own judgement would get).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -60,11 +63,19 @@ namespace Rah { static class V {
 		string mode = a.Length > 0 ? a[0] : "nat64"; int port = 10850;
 		int window = a.Length > 1 ? int.Parse(a[1]) * 1000 : 55000;
 		if (mode == "legacy") return await Legacy(port, window);
-		var v = new TunVerify
-		{
-			Path = TunPath.Engine, Foreign = true, Nat64 = true, Race = T("185.10.20.30", "DE"), Before = null,
-			Conns = _ => Task.Run(() => Stats(port)), WindowMs = window,
-		};
+		bool hy = mode.StartsWith("hybrid");
+		if (hy) port = 10860;
+		var v = hy
+			? new TunVerify
+			{
+				Path = mode == "hybrid" ? TunPath.Hybrid : TunPath.Warp, Foreign = false, Nat64 = false, Race = Trace.Parse("fl=1\nip=104.28.0.9\nloc=IR\ncolo=IKA\nwarp=on\n"), Before = null,
+				Conns = mode == "hybrid" ? (_ => Task.Run(() => Stats(port))) : null, WindowMs = window,
+			}
+			: new TunVerify
+			{
+				Path = TunPath.Engine, Foreign = true, Nat64 = true, Race = T("185.10.20.30", "DE"), Before = null,
+				Conns = _ => Task.Run(() => Stats(port)), WindowMs = window,
+			};
 		var sw = Stopwatch.StartNew();
 		var got = await v.RunAsync(CancellationToken.None);
 		Console.WriteLine($"NEW {(got != null ? "ACCEPTED" : "REJECTED: " + v.Why)} after {sw.ElapsedMilliseconds} ms; exit {got?.Ip}/{got?.Loc}; {v.Summary()}");

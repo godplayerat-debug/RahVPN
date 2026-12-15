@@ -28,6 +28,10 @@ type socksServer struct {
 	st  *state
 	mu  sync.Mutex
 	dns dns.Resolver
+	// hybrid mode (v0.12.0): every CONNECT goes to the per-connection race; forceGoogle = the Google listener
+	// (sing-box routes Google domains there), whose connections only use the Google route.
+	hy          *hybrid
+	forceGoogle bool
 }
 
 func newSocksServer(addr string, st *state) (*socksServer, error) {
@@ -134,6 +138,14 @@ func (s *socksServer) handle(ctx context.Context, c net.Conn) {
 		if host == statsHost {
 			reply(c, 0, nil)
 			io.WriteString(c, s.st.line())
+			return
+		}
+		if s.hy != nil {
+			if !s.st.ready.Load() {
+				reply(c, 1, nil) // routes still warming up
+				return
+			}
+			s.hy.serve(ctx, c, addr, s.forceGoogle, &s.st.conns)
 			return
 		}
 		d, _ := s.st.dialer.Load().(transport.StreamDialer)
@@ -245,6 +257,9 @@ func (s *socksServer) answerDNS(ctx context.Context, q []byte) []byte {
 		m, err := res.Query(qctx, qs[0])
 		cancel()
 		if err == nil {
+			if s.hy != nil {
+				s.hy.recordDNS(qs[0], m)
+			}
 			m.Header.ID = h.ID
 			m.Header.Response = true
 			if b, err := m.Pack(); err == nil {

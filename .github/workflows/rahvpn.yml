@@ -42,10 +42,19 @@ jobs:
           go vet ./...; if ($LASTEXITCODE -ne 0) { exit 1 }
           go test ./...; if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
-          go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.0" -o ../../engines/rah-outline.exe .; if ($LASTEXITCODE -ne 0) { exit 1 }
+          go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.12.0" -o ../../engines/rah-outline.exe .; if ($LASTEXITCODE -ne 0) { exit 1 }
           Pop-Location
           Copy-Item src/outline/third_party/smart/LICENSE engines/rah-outline.LICENSE-Apache-2.0.txt -Force
           Get-FileHash engines/rah-outline.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
+      - name: Hybrid engine tests (Google routing, race + winner, per-service memory, WARP fallback, memory cleared on disconnect) + mutation check
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          Push-Location src/outline
+          go test -count=1 -v -run 'Hybrid|Google' . 2>&1 | Tee-Object ../../hybrid-unit-test.log
+          $rc = $LASTEXITCODE; Pop-Location; if ($rc -ne 0) { exit 1 }
+          # each test must fail without the part it covers (mutants of the engine source) and pass with it
+          ./tools/hybridmutants.ps1; if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Build ciadpi.exe (ByeDPI, vendored src/byedpi @97bdf6b, MIT, + src/byedpi-patches; zig 0.15.2 cc, x86_64-windows-gnu)
         shell: pwsh
         run: |
@@ -95,7 +104,7 @@ jobs:
         run: |
           dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config "-p:SourceRevisionId=${{ github.sha }}" 2>&1 | Tee-Object build.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.11.0*')) { throw "wrong version $v" }
+          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.12.0*')) { throw "wrong version $v" }
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe.config . -Force
       - name: sing-box config check (app-generated)
@@ -120,6 +129,23 @@ jobs:
           $d = Get-Content sb-default.json -Raw | ConvertFrom-Json
           if (($d.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }).type -ne 'https' -or $d.inbounds[0].route_exclude_address) { "DEFAULT CONFIG CHANGED"; exit 1 }
           "nat64 config ok" | Tee-Object -Append singbox-check.log
+          # v0.12.0: hybrid winner — Google domains → SOCKS «مسیر گوگل» 10862, the rest → race engine 10860, QUIC rejected, DNS via the engine
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- hybrid > sb-hybrid.json
+          & engines/sing-box.exe check -c sb-hybrid.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $hy = Get-Content sb-hybrid.json -Raw | ConvertFrom-Json
+          $go = $hy.outbounds | Where-Object { $_.tag -eq 'google' }
+          if ($go.type -ne 'socks' -or $go.server_port -ne 10862) { "HYBRID GOOGLE OUTBOUND MISSING"; exit 1 }
+          if (($hy.outbounds | Where-Object { $_.tag -eq 'proxy' }).server_port -ne 10860) { "HYBRID PROXY PORT"; exit 1 }
+          $gr = $hy.route.rules | Where-Object { $_.outbound -eq 'google' }
+          if (-not $gr -or -not ($gr.domain_suffix -contains 'googlevideo.com') -or -not ($gr.domain_suffix -contains 'youtube.com')) { "HYBRID GOOGLE RULE MISSING"; exit 1 }
+          if (-not ($hy.route.rules | Where-Object { $_.network -eq 'udp' -and $_.port -eq 443 -and $_.action -eq 'reject' })) { "HYBRID QUIC NOT REJECTED"; exit 1 }
+          if (($hy.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }).detour -ne 'proxy') { "HYBRID DNS NOT VIA ENGINE"; exit 1 }
+          $eng = (& engines/rah-outline.exe -print-google-domains) | Where-Object { $_ }
+          $diff = Compare-Object $eng @($gr.domain_suffix)
+          if ($diff) { "GOOGLE DOMAIN LISTS DIFFER (engine vs sing-box): $($diff | Out-String)"; exit 1 }
+          if ((Get-Content sb-default.json -Raw) -match '"google"') { "DEFAULT CONFIG HAS THE GOOGLE ROUTE"; exit 1 }
+          "hybrid config ok ($($eng.Count) Google suffixes, same list in engine and sing-box)" | Tee-Object -Append singbox-check.log
           & engines/sing-box.exe check -c sb-split.json 2>&1 | Tee-Object -Append singbox-check.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & engines/sing-box.exe check -c sb-only.json 2>&1 | Tee-Object -Append singbox-check.log
@@ -141,6 +167,10 @@ jobs:
         run: |
           dotnet run --project tools/tuntest/tuntest.csproj --configfile NuGet.Config 2>&1 | Tee-Object tuncheck-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Hybrid mode end-to-end (real rah-outline + ciadpi + sing-box TUN; real WARP informational; firewall-blocked Direct → WARP; memory cleared on disconnect)
+        shell: pwsh
+        timeout-minutes: 16
+        run: ./tools/hybridtest.ps1
       - name: Ping display unit test (latency = warm round trip through the tunnel, timeouts shown as a dash) on net8 and net48
         shell: pwsh
         run: |
@@ -167,7 +197,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: ./tools/notiftest.ps1
-      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, footer visible, body scrolls)
+      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, Hybrid chip + note, footer visible, body scrolls)
         shell: pwsh
         timeout-minutes: 4
         run: ./tools/layouttest.ps1
@@ -194,11 +224,11 @@ jobs:
       - name: Zip x64 release
         shell: pwsh
         run: |
-          New-Item -ItemType Directory RahVPN-0.11.0 -Force | Out-Null
-          Copy-Item pkg/* RahVPN-0.11.0 -Recurse -Force
-          Compress-Archive -Path RahVPN-0.11.0 -DestinationPath RahVPN-0.11.0-Windows-x64.zip -Force
+          New-Item -ItemType Directory RahVPN-0.12.0-test -Force | Out-Null
+          Copy-Item pkg/* RahVPN-0.12.0-test -Recurse -Force
+          Compress-Archive -Path RahVPN-0.12.0-test -DestinationPath RahVPN-0.12.0-test-Windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.11.0-Windows-x64, path: RahVPN-0.11.0-Windows-x64.zip }
+        with: { name: RahVPN-0.12.0-test-Windows-x64, path: RahVPN-0.12.0-test-Windows-x64.zip }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-logs, path: '*.log' }
