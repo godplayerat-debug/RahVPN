@@ -165,10 +165,11 @@ if ($connected) {
     ManualConnect 'singbox_killed'
   }
   if ((Badge $p.Id) -eq '● متصل') {
-    # 3) network break for the engines (firewall blocks aether/psiphon for 50 s): watchdog notes the dead tunnel (E301)
+    # 3) network break for the engines (firewall blocks aether/psiphon/rah-outline/ciadpi): watchdog notes the dead tunnel (E301)
     #    and must NOT start a race by itself
     $fw = @()
-    foreach ($exe in @("$PWD\engines\aether.exe", "$PWD\engines\psiphon-tunnel-core.exe")) {
+    # v0.11.0: also rah-outline/ciadpi — in Auto the winner can be outline-/direct-psiphon, whose traffic leaves from those
+    foreach ($exe in @("$PWD\engines\aether.exe", "$PWD\engines\psiphon-tunnel-core.exe", "$PWD\engines\rah-outline.exe", "$PWD\engines\ciadpi.exe")) {
       $fw += New-NetFirewallRule -DisplayName "RahTestBlock" -Direction Outbound -Program $exe -Action Block -ErrorAction SilentlyContinue
     }
     Log "firewall block on engines: rules=$($fw.Count)"

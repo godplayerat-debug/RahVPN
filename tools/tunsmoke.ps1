@@ -31,8 +31,12 @@ Log "TUN up=$up sing-box exited=$($sb.HasExited)"
 if (-not $up) { $fail++ }
 else {
   Start-Sleep 2
-  $r6 = Get-NetRoute -AddressFamily IPv6 -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -like '2001:67c:2960:6464*' -or $_.DestinationPrefix -like '2a01:4f8:c2c:123f:64*' }
-  Log "excluded NAT64 /96 routes: $(($r6 | ForEach-Object { "$($_.DestinationPrefix) if=$($_.InterfaceAlias)" }) -join '; ')"
+  # sing-box excludes a prefix by splitting the TUN routes around it: no RahVPN route may contain a synthesized gateway
+  # address (the engine's IPv6 to the gateway stays outside), while ordinary IPv6 still enters the TUN (and is rejected there)
+  $tunRoutes = Get-NetRoute -AddressFamily IPv6 -InterfaceAlias RahVPN -ErrorAction SilentlyContinue
+  function Covered($a) { $ip = [System.Net.IPAddress]::Parse($a); @($tunRoutes | Where-Object { [System.Net.IPNetwork]::Parse($_.DestinationPrefix).Contains($ip) }).Count }
+  foreach ($a in '2001:67c:2960:6464::808:808', '2a01:4f8:c2c:123f:64:0:a29f:c001') { $n = Covered $a; Log "gateway address $a in TUN routes: $n (want 0)"; if ($n -ne 0) { $fail++ } }
+  $n = Covered '2001:4860:4860::8888'; Log "ordinary IPv6 2001:4860:4860::8888 in TUN routes: $n (want >0)"; if ($n -eq 0) { $fail++ }
   Clear-DnsClientCache
   $dns = $null; try { $dns = Resolve-DnsName www.wikipedia.org -Type A -DnsOnly -QuickTimeout -ErrorAction Stop | Where-Object Type -eq 'A' | Select-Object -First 1 } catch { Log "DNS error: $($_.Exception.Message)" }
   Log "system DNS through the TUN (answered by the engine over SOCKS UDP): $($dns.IPAddress)"
