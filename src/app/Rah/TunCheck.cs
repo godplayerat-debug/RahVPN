@@ -93,11 +93,12 @@ internal sealed class Probe
 
 /// <summary>
 /// v0.11.0 (Pass 5): درخواست‌های آزمون تونل — بدون پروکسی سیستم (UseProxy=false، بدون WPAD)، بدون ریدایرکت، اتصال تازه.
-/// چند مقصد مستقل: trace کلادفلر با نام، trace با IP (بدون DNS) و generate_204 گوگل (بدون اطلاعات خروجی).
+/// چند مقصد مستقل: trace کلادفلر با نام، trace با IP (بدون DNS، HTTPS) و generate_204 گوگل (بدون اطلاعات خروجی).
 /// </summary>
 internal static class TunProbe
 {
-	internal static readonly string[] Targets = { "http://www.cloudflare.com/cdn-cgi/trace", "http://1.1.1.1/cdn-cgi/trace", "http://www.gstatic.com/generate_204" };
+	// trace با IP روی HTTPS: نسخهٔ http آن روی 1.1.1.1 همیشه 301 به https می‌دهد (آزمون TUN واقعی ویندوز در CI)؛ گواهی 1.1.1.1 شامل خود IP است
+	internal static readonly string[] Targets = { "http://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "http://www.gstatic.com/generate_204" };
 	internal static bool IsTrace(string url) => url.IndexOf("/cdn-cgi/trace", StringComparison.OrdinalIgnoreCase) >= 0;
 	internal static bool IsIpHost(string url)
 	{

@@ -70,7 +70,8 @@ namespace Rah { static class P {
 	/// <summary>سرور HTTP: body=null یعنی سیاه‌چاله (اتصال را می‌پذیرد و هرگز جواب نمی‌دهد؛ مثل مقصدی که زیر desync گیر می‌کند).</summary>
 	static int Serve(Func<string> body, int status = 200, Action onConn = null)
 	{
-		var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); servers.Add(l);
+		// dual-stack: on Windows "localhost" resolves to ::1 first
+		var l = new TcpListener(IPAddress.IPv6Any, 0); l.Server.DualMode = true; l.Start(); servers.Add(l);
 		_ = Task.Run(async () =>
 		{
 			while (true)
@@ -96,7 +97,7 @@ namespace Rah { static class P {
 		});
 		return ((IPEndPoint)l.LocalEndpoint).Port;
 	}
-	static int ClosedPort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
+	static int ClosedPort() { var l = new TcpListener(IPAddress.IPv6Any, 0); l.Server.DualMode = true; l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
 	static string TraceBody(Trace t) => $"fl=1\nip={t.Ip}\nloc={t.Loc}\ncolo={t.Colo}\nwarp={t.Warp}\n";
 
 	/// <summary>شمارندهٔ موتور شبیه‌سازی‌شده: اولین n خواندن ‎-1 (موتور مشغول)، بعد هر اتصال واقعی به سرورها یکی اضافه می‌کند.</summary>
