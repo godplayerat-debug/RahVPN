@@ -141,6 +141,13 @@ jobs:
         run: |
           dotnet run --project tools/tuntest/tuntest.csproj --configfile NuGet.Config 2>&1 | Tee-Object tuncheck-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Ping display unit test (latency = warm round trip through the tunnel, timeouts shown as a dash) on net8 and net48
+        shell: pwsh
+        run: |
+          dotnet run --project tools/latencytest/latencytest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object latency-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet run --project tools/latencytest/latencytest.csproj --configfile NuGet.Config -f net8.0 2>&1 | Tee-Object -Append latency-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Engine help output
         shell: pwsh
         continue-on-error: true

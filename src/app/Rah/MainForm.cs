@@ -522,12 +522,16 @@ internal sealed class MainForm : Form
 		catch { }
 	}
 
-	async Task MeasurePing()
+	/// <summary>v0.11.0: تاخیر واقعی از داخل تونل (Latency: رفت‌وبرگشت روی اتصال گرم، نه زمان یک اتصال تازه). نتیجهٔ اتصال قبلی نادیده گرفته می‌شود.</summary>
+	async Task MeasurePing(bool logIt = false)
 	{
-		var sw = System.Diagnostics.Stopwatch.StartNew();
-		bool ok = await Tunnel.PassesDataAsync();
-		if (ok && tunnel != null) { pingMs = (int)sw.ElapsedMilliseconds; stPing.Value = $"{pingMs} ms"; stPing.Invalidate(); }
+		int gen = connGen;
+		int ms = await Latency.MeasureAsync(gen);
+		if (gen != connGen || tunnel == null || busy) return;
+		ShowPing(ms);
+		if (logIt) Log(ms >= 0 ? $"تاخیر از داخل تونل: {Latency.Format(ms)}" : "تاخیر از داخل تونل: جواب نداد");
 	}
+	void ShowPing(int ms) { pingMs = ms; stPing.Value = Latency.Format(ms); stPing.Invalidate(); }
 
 	void ToggleDetails()
 	{
@@ -891,7 +895,7 @@ internal sealed class MainForm : Form
 			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc);
-			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing();
+			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
 			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + (a.Outline ? (a.Nat64Active ? $" (NAT64، دروازهٔ {a.Gateway})" : "") : $" warp={t?.Warp}"));
 			watch.Start(); clock.Start(); _ = Beat();
 			return true;
@@ -937,11 +941,17 @@ internal sealed class MainForm : Form
 		int gen = connGen; string name = tunnel.Active?.Name;
 		try
 		{
-			var sw = System.Diagnostics.Stopwatch.StartNew();
 			bool okData = await Tunnel.PassesDataAsync(4000);
 			if (gen != connGen || tunnel == null || busy) return; // نتیجهٔ کهنهٔ اتصال قبلی
-			if (okData) { pingMs = (int)sw.ElapsedMilliseconds; stPing.Value = $"{pingMs} ms"; stPing.Invalidate(); if (dropNoted) Log("تونل دوباره داده رد می‌کند ✓"); deadProbes = 0; dropNoted = false; return; }
-			pingMs = -1; stPing.Value = "—"; stPing.Invalidate();
+			if (okData)
+			{
+				if (dropNoted) Log("تونل دوباره داده رد می‌کند ✓"); deadProbes = 0; dropNoted = false;
+				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود
+				int ms = await Latency.MeasureAsync(gen);
+				if (gen == connGen && tunnel != null && !busy) ShowPing(ms);
+				return;
+			}
+			ShowPing(-1);
 			if (++deadProbes >= 3 && !dropNoted)
 			{
 				dropNoted = true;
@@ -981,7 +991,7 @@ internal sealed class MainForm : Form
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
 		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false;
-		var t = tunnel; tunnel = null;
+		var t = tunnel; tunnel = null; Latency.Reset();
 		if (t == null) { if (!quiet) SetState(State.Off, "قطع شد"); return; }
 		busy = true; stopping = true;
 		if (!keepState) SetState(State.Stopping, "بستن تونل و پاک‌سازی شبکه…");
