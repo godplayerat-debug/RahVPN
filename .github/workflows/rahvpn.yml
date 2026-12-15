@@ -145,6 +145,12 @@ jobs:
           $diff = Compare-Object $eng @($gr.domain_suffix)
           if ($diff) { "GOOGLE DOMAIN LISTS DIFFER (engine vs sing-box): $($diff | Out-String)"; exit 1 }
           if ((Get-Content sb-default.json -Raw) -match '"google"') { "DEFAULT CONFIG HAS THE GOOGLE ROUTE"; exit 1 }
+          # split «only these through the tunnel» + hybrid: no global Google rule / QUIC reject (other apps stay direct)
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- hybridonly > sb-hybrid-only.json
+          & engines/sing-box.exe check -c sb-hybrid-only.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $ho = Get-Content sb-hybrid-only.json -Raw | ConvertFrom-Json
+          if (($ho.route.rules | Where-Object { $_.outbound -eq 'google' -or ($_.network -eq 'udp' -and $_.action -eq 'reject') }) -or $ho.route.final -ne 'direct') { "HYBRID + ONLY-MODE CAPTURES OTHER APPS"; exit 1 }
           "hybrid config ok ($($eng.Count) Google suffixes, same list in engine and sing-box)" | Tee-Object -Append singbox-check.log
           & engines/sing-box.exe check -c sb-split.json 2>&1 | Tee-Object -Append singbox-check.log
           if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -64,7 +64,9 @@ internal static class SingBoxConfig
 		string selfDns = $", {{ \"process_name\": [{self}], \"server\": \"dns-remote\" }}";
 		bool hybrid = hybridGooglePort > 0;
 		string googleOut = hybrid ? $",\n    {{ \"type\": \"socks\", \"tag\": \"google\", \"server\": \"127.0.0.1\", \"server_port\": {hybridGooglePort} }}" : "";
-		string googleRoute = hybrid
+		// «فقط این‌ها از تونل» (جداسازی): بقیهٔ برنامه‌ها باید مستقیم بمانند، پس قاعدهٔ گوگل و رد QUIC سراسری نیست؛ ترافیک گوگلِ
+		// برنامه‌های انتخاب‌شده به proxy می‌رسد و خود موتور آن را از روی نام سایت به مسیر گوگل می‌فرستد
+		string googleRoute = hybrid && !only
 			? $",\n      {{ \"domain_suffix\": {J(GoogleDomains)}, \"domain_regex\": [\"{GoogleCcRegex}\"], \"outbound\": \"google\" }}"
 				+ ",\n      { \"network\": \"udp\", \"port\": 443, \"action\": \"reject\" }"
 			: "";
