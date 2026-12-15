@@ -205,7 +205,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 16
         run: ./tools/cleancheck.ps1
-      - name: Hybrid app test (real app in «ترکیبی»: Connect click → race, TUN verification without false E203, Google via TUN → Google route, Disconnect clears memory, no leftovers)
+      - name: Hybrid app test (real app in «ترکیبی» — Connect click → race, TUN verification without false E203, Google via TUN → Google route, Disconnect clears memory, no leftovers)
         shell: pwsh
         timeout-minutes: 10
         run: ./tools/hybridapptest.ps1
