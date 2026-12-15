@@ -132,6 +132,10 @@ jobs:
           if (-not (Select-String -Path sb-default.json -Pattern 'rah-outline.exe' -Quiet)) { "OUTLINE ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
           if (-not (Select-String -Path sb-default.json -Pattern 'ciadpi.exe' -Quiet)) { "BYEDPI ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
+      - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/tunsmoke.ps1
       - name: E203 verification unit test (NAT64 exit IP differs from the race, leaks still fail)
         shell: pwsh
         run: |
