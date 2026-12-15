@@ -93,8 +93,11 @@ func isGoogleHost(host string) bool {
 	if hasSuffix(host, googleSuffixes) {
 		return true
 	}
+	// google.de, google.co.uk…: a registrable "google." under an ICANN suffix (not google.github.io-style private suffixes)
 	if d, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil && strings.HasPrefix(d, "google.") {
-		return true
+		if _, icann := publicsuffix.PublicSuffix(host); icann {
+			return true
+		}
 	}
 	return false
 }
@@ -192,8 +195,10 @@ type hybrid struct {
 	peekWait    time.Duration // how long to wait for the client's first bytes (server-first protocols send none)
 	dialTimeout time.Duration
 	respTimeout time.Duration // first answer from the server
-	googleTries int
-	log         func(string, ...any)
+	// rememberedGrace: how long the remembered route of a service may take to answer before the other route joins
+	rememberedGrace time.Duration
+	googleTries     int
+	log             func(string, ...any)
 
 	conns, races, remembered, reraced atomic.Int64
 	viaGoogleListener                 atomic.Int64 // connections that arrived on the Google listener (sing-box route rule)
@@ -206,7 +211,7 @@ type hybrid struct {
 func newHybrid(routes map[routeKind]routeDialer, resolve func(ctx context.Context, host string) ([]netip.Addr, error)) *hybrid {
 	return &hybrid{
 		routes: routes, mem: newSessionMemory(), rdns: newRdns(), resolve: resolve,
-		peekWait: 300 * time.Millisecond, dialTimeout: 10 * time.Second, respTimeout: 10 * time.Second, googleTries: 3,
+		peekWait: 300 * time.Millisecond, dialTimeout: 10 * time.Second, respTimeout: 10 * time.Second, rememberedGrace: 3 * time.Second, googleTries: 3,
 		log: logf,
 	}
 }
@@ -483,29 +488,66 @@ func (h *hybrid) try(ctx context.Context, kind routeKind, host string, ip netip.
 	return a
 }
 
-// race starts the connection on every route at once; the first real answer wins and the others are closed.
-func (h *hybrid) race(ctx context.Context, kinds []routeKind, host string, ip netip.Addr, port string, first []byte, sendFirst bool) (attempt, []attempt) {
+// start is one route of a race and when it joins: at once (delay 0), or after delay unless another route failed first.
+type start struct {
+	kind  routeKind
+	delay time.Duration
+}
+
+// race starts the user's connection on the routes (all at once, or the later ones after their delay / as soon as an
+// earlier one fails); the first real answer wins and the others are closed. It returns as soon as there is a winner or
+// every route failed: losers still dialing are closed in the background, never waited for.
+func (h *hybrid) race(ctx context.Context, starts []start, host string, ip netip.Addr, port string, first []byte, sendFirst bool) (attempt, []attempt) {
 	rctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	ch := make(chan attempt, len(kinds))
-	for _, k := range kinds {
-		go func(k routeKind) { ch <- h.try(rctx, k, host, ip, port, first, sendFirst, 0) }(k)
+	ch := make(chan attempt, len(starts))
+	kick := make(chan struct{}) // closed when a route failed: delayed routes start at once
+	var kickOnce sync.Once
+	for _, st := range starts {
+		go func(st start) {
+			if st.delay > 0 {
+				t := time.NewTimer(st.delay)
+				select {
+				case <-t.C:
+				case <-kick:
+				case <-rctx.Done():
+					t.Stop()
+					ch <- attempt{kind: st.kind, err: context.Canceled}
+					return
+				}
+				t.Stop()
+			}
+			a := h.try(rctx, st.kind, host, ip, port, first, sendFirst, 0)
+			if a.err != nil {
+				kickOnce.Do(func() { close(kick) })
+			}
+			ch <- a
+		}(st)
 	}
 	var lost []attempt
-	var win attempt
-	win.err = errors.New("no route")
-	got := false
-	for range kinds {
+	for n := 0; n < len(starts); n++ {
 		a := <-ch
-		if a.err == nil && !got {
-			got, win = true, a
-			cancel() // the other route's connection is closed (its try returns on ctx)
-			continue
-		}
-		if a.conn != nil {
-			a.conn.Close() // answered too late: closed
+		if a.err == nil {
+			cancel() // the other routes' connections are closed (their tries return on rctx)
+			go func(left int) {
+				for ; left > 0; left-- {
+					if b := <-ch; b.conn != nil {
+						b.conn.Close() // answered too late
+					}
+				}
+			}(len(starts) - n - 1)
+			return a, lost
 		}
 		lost = append(lost, a)
+	}
+	cancel()
+	win := attempt{err: errors.New("no route")}
+	if len(lost) > 0 {
+		win.err = lost[len(lost)-1].err
+		for _, l := range lost {
+			if l.err != nil && !errors.Is(l.err, context.Canceled) {
+				win.err = l.err
+			}
+		}
 	}
 	return win, lost
 }
@@ -523,6 +565,13 @@ func describe(as []attempt) string {
 		p = append(p, fmt.Sprintf("%s ✗ %s %dms", a.kind, e, a.took.Milliseconds()))
 	}
 	return strings.Join(p, "; ")
+}
+
+func other(k routeKind) routeKind {
+	if k == routeDirect {
+		return routeWarp
+	}
+	return routeDirect
 }
 
 // open picks the route for one client connection and returns the upstream with the server's first bytes.
@@ -552,44 +601,50 @@ func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port stri
 	if key == "" {
 		key = ip.String()
 	}
-	if k, ok := h.mem.Get(key); ok {
-		a := h.try(ctx, k, host, ip, port, first, send, 0)
-		if a.err == nil && !send && len(first) > 0 {
-			if _, err := a.conn.Write(first); err != nil {
-				a.conn.Close()
-				a.conn, a.err = nil, err
-			}
-		}
-		if a.err == nil {
-			h.remembered.Add(1)
-			h.wins[k].Add(1)
-			return a, nil
-		}
-		// the remembered route stopped working for this service: race once more
-		h.mem.Forget(key, k)
-		h.reraced.Add(1)
-		h.log("hybrid: %s: remembered %s failed (%v) → racing again", key, k, a.err)
-		if ctx.Err() != nil {
-			return a, a.err
-		}
+	starts := []start{{routeDirect, 0}, {routeWarp, 0}}
+	mk, remembered := h.mem.Get(key)
+	if remembered {
+		// the remembered route alone; only if it fails (or gives no answer within the grace) is the service raced again
+		starts = []start{{mk, 0}, {other(mk), h.rememberedGrace}}
+	}
+	win, lost := h.race(ctx, starts, host, ip, port, first, send)
+	if remembered && win.err == nil && win.kind == mk {
+		h.remembered.Add(1)
+		h.wins[mk].Add(1)
+		return h.finish(win, first, send)
 	}
 	h.races.Add(1)
-	win, lost := h.race(ctx, []routeKind{routeDirect, routeWarp}, host, ip, port, first, send)
+	if remembered {
+		h.reraced.Add(1)
+		h.mem.Forget(key, mk)
+		h.log("hybrid: %s: remembered %s failed (%s) → raced again", key, mk, describe(lost))
+	}
 	if win.err != nil {
 		h.log("hybrid: %s: no route answered (%s)", key, describe(lost))
 		return win, win.err
 	}
+	if send {
+		// only a winner decided by a real answer is remembered (a bare TCP connect proves nothing behind a filter)
+		h.mem.Put(key, win.kind)
+	}
+	h.wins[win.kind].Add(1)
+	why := ""
+	if len(lost) > 0 {
+		why = " (" + describe(lost) + ")"
+	}
+	h.log("hybrid: %s → %s in %dms%s", key, win.kind, win.took.Milliseconds(), why)
+	return h.finish(win, first, send)
+}
+
+// finish sends non-replayable first bytes once, on the chosen connection.
+func (h *hybrid) finish(a attempt, first []byte, send bool) (attempt, error) {
 	if !send && len(first) > 0 {
-		// non-replayable first bytes: sent once, on the winner, after the connection race
-		if _, err := win.conn.Write(first); err != nil {
-			win.conn.Close()
-			return win, err
+		if _, err := a.conn.Write(first); err != nil {
+			a.conn.Close()
+			return a, err
 		}
 	}
-	h.mem.Put(key, win.kind)
-	h.wins[win.kind].Add(1)
-	h.log("hybrid: %s → %s in %dms (%s)", key, win.kind, win.took.Milliseconds(), describe(lost))
-	return win, nil
+	return a, nil
 }
 
 // serve handles one SOCKS CONNECT (already parsed). The success reply is sent at once so the client sends its first

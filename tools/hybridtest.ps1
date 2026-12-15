@@ -1,8 +1,9 @@
 # RahVPN 0.12.0 — hybrid mode ("حالت ترکیبی") end-to-end test on the Windows x64 runner, with the real engines:
 # rah-outline.exe -mode hybrid + real ciadpi.exe (ByeDPI) + the real sing-box TUN with the app-generated config (sb-hybrid.json).
 #   Phase A (informational): real WARP = two aether engines (WireGuard + MASQUE), as the app starts them.
-#   Phase B (hard): WARP stand-in = a second rah-outline (plain DNS-only SOCKS) so the run does not depend on WARP reaching
-#   Cloudflare from the runner. Checks: every route warm before READY; the per-connection race and its winner; per-service
+#   Phase B (hard): WARP stand-in = a second rah-outline (plain DNS-only SOCKS, copied as hybrid-standin\aether.exe so the
+#   TUN config sends its own traffic direct, like aether, and the firewall can block it alone) so the run does not depend on
+#   WARP reaching Cloudflare from the runner. Checks: every route warm before READY; the per-connection race and its winner; per-service
 #   memory (eTLD+1); Google hosts only on the Google route (sing-box route rule + engine); Direct blocked by the firewall →
 #   WARP at once, a remembered Direct is raced again; the app's TUN verification accepts the hybrid tunnel (and the
 #   pre-0.12 judgement would give a false E203); disconnect (the app's Ctrl+C) clears the memory, a new session races again.
@@ -74,21 +75,34 @@ Stop-Process -Id $aw.Id, $am.Id -Force -ErrorAction SilentlyContinue
 Stop-Engines
 
 # ───────── Phase B (hard) ─────────
-$sw = Start-Process "$E\rah-outline.exe" -ArgumentList '-mode direct -direct-strategy dns -listen 127.0.0.1:10868 -test www.bbc.com -find-timeout 40s' -PassThru -WindowStyle Hidden -RedirectStandardOutput hybrid-warp-standin.log -RedirectStandardError hybrid-warp-standin.err.log
+New-Item -ItemType Directory hybrid-standin -Force | Out-Null
+Copy-Item "$E\rah-outline.exe" hybrid-standin\aether.exe -Force
+$standin = (Resolve-Path hybrid-standin\aether.exe).Path
+$sw = Start-Process $standin -ArgumentList '-mode direct -direct-strategy dns -listen 127.0.0.1:10868 -test www.bbc.com -find-timeout 40s' -PassThru -WindowStyle Hidden -RedirectStandardOutput hybrid-warp-standin.log -RedirectStandardError hybrid-warp-standin.err.log
 for ($i = 0; $i -lt 45 -and -not (Select-String -Path hybrid-warp-standin.log -Pattern RAH_READY -Quiet); $i++) { Start-Sleep 1 }
 $ep = Start-Hybrid 'hybrid-b' '127.0.0.1:10868'
 if (-not (Wait-Ready 'hybrid-b' 100)) { Bad 'B1 hybrid engine not ready'; Tail 'hybrid-b' 30; Stop-Engines; exit 1 }
 $st = Stats; Log "B1 READY stats: $st"
 if ((F $st 'direct') -ne 1 -or (F $st 'warp') -ne 1 -or (F $st 'google') -lt 1) { Bad "B1 every route must be warm before READY (direct=1 warp=1 google>0): $st" } else { Log 'OK B1 all routes warm at READY (Direct, WARP, clean Google IPs)' }
 
-# B2 race + winner remembered for the service
+# B2 race + winner remembered for the service. WARP is blocked for this one request so the winner is known (Direct): B6b
+# later needs a service whose remembered route is Direct. B2a: a race with both routes open.
+$prof = Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultOutboundAction
+Log "firewall profiles: $(($prof | ForEach-Object { "$($_.Name)=$($_.Enabled)/$($_.DefaultOutboundAction)" }) -join ' ')"
+Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
+$c = Code https://www.mozilla.org/ 'socks5h://127.0.0.1:10860'; $s0 = Stats
+Log "B2a mozilla.org (both routes open): $c | $s0"
+if (-not ($c -match '^[23]') -or (F $s0 'races') -lt 1) { Bad 'B2a race with both routes' } else { Log 'OK B2a race with both routes open' }
+New-NetFirewallRule -DisplayName 'rah-hybrid-test-block-warp' -Direction Outbound -Program $standin -Action Block | Out-Null
+Start-Sleep 2
 $c = Code https://www.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $s1 = Stats
-Log "B2 wikipedia.org: $c | $s1"
-if (-not ($c -match '^[23]') -or (F $s1 'races') -lt 1 -or (F $s1 'mem') -lt 1) { Bad 'B2 first connection to a service must race and remember the winner' } else { Log 'OK B2 race + winner remembered' }
+Get-NetFirewallRule -DisplayName 'rah-hybrid-test-block-warp' | Remove-NetFirewallRule
+Log "B2 wikipedia.org (WARP blocked for this request): $c | $s1"
+if (-not ($c -match '^[23]') -or (F $s1 'races') -le (F $s0 'races') -or (F $s1 'mem') -lt 2 -or (W $s1 'direct') -le (W $s0 'direct')) { Bad 'B2 first connection to a service must race and remember the winner (Direct)' } else { Log 'OK B2 race + winner (Direct) remembered' }
 # B3 same service (eTLD+1), no new race
 $c = Code https://en.wikipedia.org/wiki/Main_Page 'socks5h://127.0.0.1:10860'; $s2 = Stats
 Log "B3 en.wikipedia.org: $c | $s2"
-if (-not ($c -match '^[23]') -or (F $s2 'races') -ne (F $s1 'races') -or (F $s2 'remembered') -le (F $s1 'remembered')) { Bad 'B3 same service must reuse the remembered route without a race' } else { Log 'OK B3 per-service memory (eTLD+1) reused, no race' }
+if (-not ($c -match '^[23]') -or (F $s2 'races') -ne (F $s1 'races') -or (F $s2 'remembered') -le (F $s1 'remembered') -or (W $s2 'direct') -le (W $s1 'direct')) { Bad 'B3 same service must reuse the remembered route without a race' } else { Log 'OK B3 per-service memory (eTLD+1) reused, no race' }
 # B4 Google host on the main listener (IP + SNI from curl's own DNS) → Google route, never raced
 $c = Code https://www.youtube.com/ 'socks5://127.0.0.1:10860'; $s3 = Stats
 Log "B4 youtube (main listener): $c | $s3"
@@ -99,9 +113,6 @@ Log "B5 google listener: $c | $s4"
 if ($c -ne '204' -or (F $s4 'gl') -lt 1) { Bad 'B5 Google listener' } else { Log 'OK B5 Google listener → Google route' }
 
 # B6 Direct blocked (firewall blocks ciadpi.exe) → WARP at once; remembered Direct raced again; Google never falls to WARP
-$prof = Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultOutboundAction
-Log "firewall profiles: $(($prof | ForEach-Object { "$($_.Name)=$($_.Enabled)/$($_.DefaultOutboundAction)" }) -join ' ')"
-Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
 New-NetFirewallRule -DisplayName 'rah-hybrid-test-block-direct' -Direction Outbound -Program "$E\ciadpi.exe" -Action Block | Out-Null
 Start-Sleep 2
 $t0 = [Diagnostics.Stopwatch]::StartNew(); $c = Code https://www.bbc.com/ 'socks5h://127.0.0.1:10860'; $ms = $t0.ElapsedMilliseconds; $s5 = Stats

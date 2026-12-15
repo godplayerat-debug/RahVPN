@@ -254,6 +254,9 @@ func (w *warmIdle) closeAll() {
 	w.mu.Unlock()
 }
 
+// googlePoolTries: clean edge IPs tried per connection before the DNS answer (hybrid.googleTries = this + 1).
+const googlePoolTries = 2
+
 // googleRoute dials Google hosts: the best not-yet-failed clean edge IP (real address for cache nodes, or when the pool is
 // empty/exhausted), always through the desync dialer.
 type googleRoute struct {
@@ -264,11 +267,12 @@ type googleRoute struct {
 
 func (g *googleRoute) dial(ctx context.Context, host string, ip netip.Addr, port string, n int) (net.Conn, error) {
 	target := ip
-	usePool := !googleNeedsRealIP(host)
+	// front ends serve the web ports only; other ports (e.g. 5228 push) and cache nodes keep the real address
+	usePool := !googleNeedsRealIP(host) && (port == "443" || port == "80")
 	if usePool {
-		// every failed try demotes its IP to the back, so the best one is always the next untried IP;
-		// after as many tries as IPs, the DNS answer is used
-		if e, ok := g.pool.pick(0); ok && n < g.pool.Len() {
+		// every failed try demotes its IP to the back, so the best one is always the next untried IP; the last
+		// try (or every try once the pool is used up) goes to the DNS answer itself
+		if e, ok := g.pool.pick(0); ok && n < g.pool.Len() && n < googlePoolTries {
 			target = e
 		} else {
 			usePool = false

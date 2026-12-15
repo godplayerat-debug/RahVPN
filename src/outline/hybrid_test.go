@@ -70,6 +70,13 @@ func (f *fakeSrv) handle(c net.Conn) {
 	mode, delay := f.mode, f.delay
 	f.mu.Unlock()
 	buf := make([]byte, 32*1024)
+	if mode == "banner" { // server-first protocol (SMTP, SSH…): speaks before the client
+		time.Sleep(delay)
+		io.WriteString(c, "BANNER-"+f.name)
+		io.Copy(io.Discard, c)
+		f.closed <- f.name
+		return
+	}
 	n, err := c.Read(buf)
 	if err != nil {
 		f.closed <- f.name
@@ -164,6 +171,7 @@ func newRig(t *testing.T, direct, warp, google *fakeSrv) *rig {
 		return []netip.Addr{netip.MustParseAddr("203.0.113.7")}, nil
 	})
 	r.h.respTimeout = 2 * time.Second
+	r.h.rememberedGrace = 300 * time.Millisecond
 	r.h.log = t.Logf
 	r.st = &state{}
 	r.st.ready.Store(true)
@@ -247,7 +255,7 @@ func TestHybridGoogleDomains(t *testing.T) {
 		}
 	}
 	for _, h := range []string{"www.bbc.com", "notgoogle.com", "google.com.evil.net", "mygoogle.com", "youtube.com.example.org",
-		"142.250.185.78", "", "cloudflare.com", "gstatic.com.ir"} {
+		"142.250.185.78", "", "cloudflare.com", "gstatic.com.ir", "google.github.io", "google.blogspot.com.evil.org"} {
 		if isGoogleHost(h) {
 			t.Errorf("%s must not use the Google route", h)
 		}
@@ -348,6 +356,18 @@ func TestHybridGoogleRouteFailover(t *testing.T) {
 	// cache nodes keep their own address
 	if got, err := tlsReq(t, r.srv, "rr5---sn-q4f.googlevideo.com"); err != nil || got != "\x16REAL-NODE" {
 		t.Fatalf("googlevideo: got %q %v", got, err)
+	}
+	// front ends serve only the web ports: push (5228) keeps the real address and does not demote the pool
+	if got, err := request(t, r.srv, "203.0.113.7:5228", clientHello(t, "mtalk.google.com")); err != nil || got != "\x16REAL-NODE" {
+		t.Fatalf("port 5228: got %q %v", got, err)
+	}
+	if ip, _ := pool.pick(0); ip != ipGood {
+		t.Fatal("a non-web port changed the pool order")
+	}
+	// every clean IP failing → the last try is the DNS answer itself
+	good.set("reset", 0)
+	if got, err := tlsReq(t, r.srv, "www.google.com"); err != nil || got != "\x16REAL-NODE" {
+		t.Fatalf("pool exhausted: got %q %v, want the DNS address as the last try", got, err)
 	}
 }
 
@@ -467,6 +487,9 @@ func TestHybridFallbackToWarpWhenDirectBlocked(t *testing.T) {
 			}
 			if took > time.Second {
 				t.Fatalf("fallback took %v: WARP must answer as soon as it answers, not after Direct times out", took)
+			}
+			if mode == "blackhole" && !waitClosed(t, direct, 700*time.Millisecond) {
+				t.Fatal("the hanging Direct connection was not closed when WARP won")
 			}
 			if k, ok := r.h.mem.Get("blocked.example"); !ok || k != routeWarp {
 				t.Fatalf("remembered %v %v, want warp", k, ok)
@@ -594,5 +617,59 @@ func TestHybridNotReadyRefuses(t *testing.T) {
 	r.st.ready.Store(false)
 	if _, err := tlsReq(t, r.srv, "www.example.com"); err == nil {
 		t.Fatal("must refuse while the routes are warming up")
+	}
+}
+
+// a loser that hangs while dialing (ignores cancellation) must not delay the winner
+func TestHybridRaceDoesNotWaitForLoser(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 0)
+	warp := newFake(t, "WARP", "ok", 0)
+	r := newRig(t, direct, warp, nil)
+	r.h.routes[routeWarp] = func(ctx context.Context, host string, ip netip.Addr, port string, n int) (net.Conn, error) {
+		time.Sleep(4 * time.Second) // a stuck SOCKS handshake that only its own deadline ends
+		return nil, errors.New("late")
+	}
+	start := time.Now()
+	if got, err := tlsReq(t, r.srv, "www.fast.example"); err != nil || got != "\x16DIRECT" {
+		t.Fatalf("got %q %v", got, err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("the winner waited %v for the stuck loser", d)
+	}
+}
+
+// the remembered route hangs (no reset, no answer): the other route joins after the grace, not after the full timeout
+func TestHybridRememberedRouteHangs(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 0)
+	warp := newFake(t, "WARP", "ok", 150*time.Millisecond)
+	r := newRig(t, direct, warp, nil)
+	if got, _ := tlsReq(t, r.srv, "www.site.example"); got != "\x16DIRECT" {
+		t.Fatalf("first: %q", got)
+	}
+	direct.set("blackhole", 0)
+	start := time.Now()
+	got, err := tlsReq(t, r.srv, "www.site.example")
+	if err != nil || got != "\x16WARP" {
+		t.Fatalf("got %q %v, want WARP after the grace", got, err)
+	}
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Fatalf("took %v (grace 300 ms + WARP 150 ms expected)", d)
+	}
+	if k, _ := r.h.mem.Get("site.example"); k != routeWarp || r.h.reraced.Load() != 1 {
+		t.Fatalf("memory %v reraced %d", k, r.h.reraced.Load())
+	}
+}
+
+// server-first protocols (nothing to replay): raced on the connection, served, but such a winner is not remembered
+func TestHybridConnectOnlyWinnerNotRemembered(t *testing.T) {
+	direct := newFake(t, "DIRECT", "banner", 0)
+	warp := newFake(t, "WARP", "banner", 0)
+	r := newRig(t, direct, warp, nil)
+	got, err := request(t, r.srv, "198.51.100.9:25", nil)
+	if err != nil || !strings.HasPrefix(got, "BANNER-") {
+		t.Fatalf("got %q %v", got, err)
+	}
+	if r.h.mem.Len() != 0 {
+		t.Fatal("a winner decided by a bare connect was remembered")
 	}
 }
