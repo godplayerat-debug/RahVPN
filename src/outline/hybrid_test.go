@@ -673,3 +673,35 @@ func TestHybridConnectOnlyWinnerNotRemembered(t *testing.T) {
 		t.Fatal("a winner decided by a bare connect was remembered")
 	}
 }
+
+// the Google route's wrapped connection keeps TCP half-close (a client that shuts its sending side still gets the answer)
+func TestEdgeConnHalfClose(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		b, _ := io.ReadAll(c) // until the half-close
+		c.Write(append([]byte("got:"), b...))
+	}()
+	raw, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ec := &edgeConn{Conn: raw, fail: func() {}}
+	ec.Write([]byte("req"))
+	if err := ec.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	ec.SetReadDeadline(time.Now().Add(3 * time.Second))
+	b, err := io.ReadAll(ec)
+	if string(b) != "got:req" {
+		t.Fatalf("after half-close got %q %v", b, err)
+	}
+}

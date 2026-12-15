@@ -197,6 +197,14 @@ type edgeConn struct {
 
 func (c *edgeConn) Failed() { c.fail() }
 
+// CloseWrite keeps the half-close of the relay (net.Conn alone does not expose it).
+func (c *edgeConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return c.Conn.Close()
+}
+
 // warmIdle keeps a few connections to the best edge IP (port 443) already open, so the first Google request does not
 // wait for TCP: an idle connection is used within maxAge or closed.
 type warmIdle struct {

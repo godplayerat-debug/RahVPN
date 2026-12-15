@@ -164,8 +164,9 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 			logf("hybrid: %s route check failed (stays in the race)", k)
 		}
 	}
-	// Direct: the test sites through ByeDPI; rechecked every minute
+	// Direct: the test sites through ByeDPI; rechecked every minute (a failing check backs off 3 s → 60 s)
 	go func() {
+		backoff := 3 * time.Second
 		for wctx.Err() == nil {
 			ok := false
 			for _, d := range o.tests {
@@ -179,7 +180,9 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 			markUp(routeDirect, ok)
 			wait := 60 * time.Second
 			if !ok {
-				wait = 3 * time.Second
+				wait, backoff = backoff, min(2*backoff, 60*time.Second)
+			} else {
+				backoff = 3 * time.Second
 			}
 			select {
 			case <-wctx.Done():
@@ -232,6 +235,27 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		good := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), seeds, samples, 8, 16)
 		cancel()
 		pool.set(good)
+		if len(good) == 0 {
+			// nothing answered (network still settling?): scan again every 2 minutes in the background
+			go func() {
+				for wctx.Err() == nil && pool.Len() == 0 {
+					select {
+					case <-wctx.Done():
+						return
+					case <-time.After(2 * time.Minute):
+					}
+					sctx, cancel := context.WithTimeout(wctx, 25*time.Second)
+					g := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), nil, sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, 48), 8, 16)
+					cancel()
+					if len(g) > 0 {
+						pool.set(g)
+						h.up[routeGoogle].Store(1)
+						saveEdgeCache(cacheFile, pool.all())
+						logf("hybrid: rescan found %d clean Google edge IP(s)", len(g))
+					}
+				}
+			}()
+		}
 		var names []string
 		for _, e := range good {
 			names = append(names, fmt.Sprintf("%s(%dms)", e.IP, e.RTT.Milliseconds()))

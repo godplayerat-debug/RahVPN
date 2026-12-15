@@ -23,6 +23,7 @@ $mutants = @(
   @{ n = 'memory not cleared at disconnect'; f = 'hybrid.go'; o = '	h.mem.Reset()'; r = ''; t = 'TestHybridMemoryClearedOnDisconnect' },
   @{ n = 'POST sent on both routes'; f = 'hybrid.go'; o = "	case `"GET`", `"HEAD`", `"OPTIONS`":"; r = "	case `"GET`", `"HEAD`", `"OPTIONS`", `"POST`":"; t = 'TestHybridNonReplayableSentOnce' },
   @{ n = 'failed clean edge IP not demoted'; f = 'google.go'; o = "func (p *googlePool) demote(ip netip.Addr) {`n"; r = "func (p *googlePool) demote(ip netip.Addr) {`n`tif true {`n`t`treturn`n`t}`n"; t = 'TestHybridGoogleRouteFailover' },
+  @{ n = 'Google route loses TCP half-close'; f = 'google.go'; o = 'if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {'; r = 'if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok && false {'; t = 'TestEdgeConnHalfClose' },
   @{ n = 'scan keeps slow IPs first'; f = 'google.go'; o = 'return good[a].RTT < good[b].RTT'; r = 'return good[a].RTT > good[b].RTT'; t = 'TestGoogleScan' }
 )
 Push-Location src/outline
