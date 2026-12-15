@@ -307,7 +307,8 @@ internal sealed class MainForm : Form
 		region.SelectedIndexChanged += (s, e) => SaveSettings();
 		Controls.Add(region);
 		// v0.11.0: توضیح Outline (با IPv6 آی‌پی با دروازهٔ NAT64 عوض می‌شود؛ بدون IPv6 فقط عبور از فیلتر DNS/SNI)
-		outlineNote = Lbl("", Theme.F(8.5f), Theme.Amber, 18, 676, W - 36, 34); outlineNote.Visible = false;
+		// v0.12.0: ارتفاع ۴۲ تا دو خط کامل جا شود (با ۳۴ خط دوم توضیح «ترکیبی» بریده می‌شد)
+		outlineNote = Lbl("", Theme.F(8.5f), Theme.Amber, 18, 676, W - 36, 42); outlineNote.Visible = false;
 		outlineNote.RightToLeft = RightToLeft.Yes; outlineNote.TextAlign = ContentAlignment.MiddleRight;
 		Controls.Add(outlineNote);
 		// v0.11.0: گزینه‌های Outline / اتصال مستقیم (برچسب سمت راست، کومبو، توضیح یک‌خطی گزینهٔ انتخاب‌شده زیر آن)
