@@ -281,7 +281,7 @@ internal sealed class TunVerify
 			Sent += pending.Count;
 			var dns = DnsOk ? Task.FromResult(true) : Dns(Math.Min(tmo, 5000));
 			// جواب بدون trace (204) در مسیر Engine فقط وقتی کافی است که trace همین دور نشتی نشان نداده باشد؛ پس تا پایان دور صبر می‌کند
-			Probe answerOnly = null; string exitBad = null;
+			Probe answerOnly = null, dnsWait = null; string exitBad = null;
 			while (pending.Count > 0)
 			{
 				var d = await Task.WhenAny(pending).ConfigureAwait(false); pending.Remove(d);
@@ -292,10 +292,18 @@ internal sealed class TunVerify
 				if (p.ViaName) DnsOk = true;
 				if (!DnsOk && dns.IsCompleted && dns.Status == TaskStatus.RanToCompletion && dns.Result) DnsOk = true;
 				if (Conns != null) await RefreshConns(ct).ConfigureAwait(false);
+				// trace از مقصد IP که فقط منتظر DNS بود: حالا که جواب با نام (DNS) رسید، بی‌درنگ دوباره داوری می‌شود
+				if (dnsWait != null && DnsOk && exitBad == null)
+				{
+					Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, dnsWait, DnsOk, C0, C1);
+					if (Why == null) return dnsWait.Trace;
+					dnsWait = null;
+				}
 				if (p.Trace == null) { answerOnly ??= p; continue; }
 				Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1);
 				if (Why == null) return p.Trace;
 				if (Why.StartsWith(TunCheck.CritExit, StringComparison.Ordinal)) exitBad = Why;
+				else if (Why.StartsWith(TunCheck.CritDns, StringComparison.Ordinal)) dnsWait = p;
 			}
 			if (answerOnly != null)
 			{

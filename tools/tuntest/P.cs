@@ -204,6 +204,16 @@ namespace Rah { static class P {
 		var r3 = await Run(V(new[] { nameBlack, $"http://127.0.0.1:{blackhole}/cdn-cgi/trace", $"http://localhost:{ok204b}/generate_204" }, eng3));
 		Is("only generate_204 answers, engine relays → pass (Engine path)", r3.got != null, $"{r3.v.Why ?? "pass"} | {r3.v.Summary()}");
 
+		// IP-literal trace answers first (DNS not yet proven), then generate_204 by name answers, cloudflare-by-name is stuck:
+		// accepted as soon as the 204 proves DNS — not after the stuck target's timeout (seen on the Windows TUN test).
+		var eng3b = new Engine();
+		int traceFast = Serve(() => TraceBody(gwOther), 200, eng3b.Hit);
+		int ok204Slow = Serve(() => { Thread.Sleep(300); return ""; }, 204, eng3b.Hit);
+		var v3b = V(new[] { nameBlack, $"http://127.0.0.1:{traceFast}/cdn-cgi/trace", $"http://localhost:{ok204Slow}/generate_204" }, eng3b, dns: false);
+		v3b.TryMs = 4000;
+		var r3b = await Run(v3b);
+		Is("IP trace waits for DNS proof, then accepted without waiting for the stuck target", r3b.got != null && r3b.got.Loc == "DE" && r3b.ms < 2500, $"{r3b.v.Why ?? "pass"} | {r3b.ms} ms | {r3b.v.Summary()}");
+
 		// Dead tunnel: nothing answers → rejected, with criterion and per-target errors, within window + one try.
 		int closed = ClosedPort();
 		var r4 = await Run(V(new[] { nameBlack, $"http://127.0.0.1:{closed}/cdn-cgi/trace", $"http://localhost:{closed}/generate_204" }, new Engine(), window: 4000));

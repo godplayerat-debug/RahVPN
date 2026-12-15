@@ -56,7 +56,7 @@ if ($up) {
   # tunverify nat64 = the app's new verification on the direct-nat64 winner path (Engine + NAT64, race exit differs, real IP unknown).
   # tunverify legacy = the bc1021d check (one target by name, system proxy, baseline stats read once). Under each disturbance the
   # legacy check must REJECT the working tunnel (the bug reproduced) and the new one must ACCEPT it.
-  function TV($m, $w) { $o = & .\tunverify-bin\tunverify.exe $m $w 2>&1; $rc = $LASTEXITCODE; Log "  tunverify $m ${w}s -> rc=$rc $o"; return $rc }
+  function TV($m, $w) { $o = & .\tunverify-bin\tunverify.exe $m $w 2>&1; $rc = $LASTEXITCODE; Log "  tunverify $m ${w}s -> rc=$rc $o" | Out-Host; return [int]$rc }
   $rc = TV 'nat64' 55; if ($rc -ne 0) { Log "FAIL: new verification rejected a working tunnel (clean conditions)"; $fail++ }
   $rc = TV 'legacy' 20; Log "  (legacy, clean conditions: rc=$rc, informational)"
   # a) a dead system proxy left by another program (WinINet, read by .NET Framework's default HttpClient)
