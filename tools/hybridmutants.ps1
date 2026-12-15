@@ -23,7 +23,7 @@ $mutants = @(
   @{ n = 'memory not cleared at disconnect'; f = 'hybrid.go'; o = '	h.mem.Reset()'; r = ''; t = 'TestHybridMemoryClearedOnDisconnect' },
   @{ n = 'POST sent on both routes'; f = 'hybrid.go'; o = "	case `"GET`", `"HEAD`", `"OPTIONS`":"; r = "	case `"GET`", `"HEAD`", `"OPTIONS`", `"POST`":"; t = 'TestHybridNonReplayableSentOnce' },
   @{ n = 'failed clean edge IP not demoted'; f = 'google.go'; o = "func (p *googlePool) demote(ip netip.Addr) {`n"; r = "func (p *googlePool) demote(ip netip.Addr) {`n`tif true {`n`t`treturn`n`t}`n"; t = 'TestHybridGoogleRouteFailover' },
-  @{ n = 'Google route loses TCP half-close'; f = 'google.go'; o = 'if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {'; r = 'if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok && false {'; t = 'TestEdgeConnHalfClose' },
+  @{ n = 'Google route loses TCP half-close'; f = 'google.go'; o = 'if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {'; r = 'if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok && false {'; t = 'TestHybridEdgeConnHalfClose' },
   @{ n = 'scan keeps slow IPs first'; f = 'google.go'; o = 'return good[a].RTT < good[b].RTT'; r = 'return good[a].RTT > good[b].RTT'; t = 'TestGoogleScan' }
 )
 Push-Location src/outline
@@ -32,6 +32,7 @@ $base = go test -count=1 -run 'Hybrid|Google' . 2>&1
 if ($LASTEXITCODE -ne 0) { Log "real source: hybrid tests FAIL`n$($base -join "`n")"; Pop-Location; exit 1 }
 Log 'real source: hybrid tests pass'
 foreach ($m in $mutants) {
+  if ($m.t -notmatch 'Hybrid|Google') { Log "BROKEN MUTANT (its test $($m.t) is outside -run 'Hybrid|Google'): $($m.n)"; $survived++; continue }
   $orig = [IO.File]::ReadAllText((Resolve-Path $m.f))
   $nl = if ($orig.Contains("`r`n")) { "`r`n" } else { "`n" }   # checkout on Windows may use CRLF
   $o = $m.o.Replace("`r", '').Replace("`n", $nl); $rep = $m.r.Replace("`n", $nl)

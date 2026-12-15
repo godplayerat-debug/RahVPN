@@ -675,7 +675,7 @@ func TestHybridConnectOnlyWinnerNotRemembered(t *testing.T) {
 }
 
 // the Google route's wrapped connection keeps TCP half-close (a client that shuts its sending side still gets the answer)
-func TestEdgeConnHalfClose(t *testing.T) {
+func TestHybridEdgeConnHalfClose(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
