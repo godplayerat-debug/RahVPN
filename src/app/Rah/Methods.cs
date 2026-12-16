@@ -21,12 +21,47 @@ internal sealed class Opt
 /// </summary>
 internal static class Methods
 {
+	/// <summary>v0.11.1: «راه خروج» Outline و اتصال مستقیم؛ شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند.</summary>
 	internal static readonly Opt[] Branches =
 	{
-		new("race", "هر دو هم‌زمان (مسابقه)", "شاخهٔ Psiphon و شاخهٔ NAT64 با هم شروع می‌شوند؛ اولی که واقعاً وصل شد می‌ماند"),
-		new("nat64", "فقط NAT64", "بدون سرور: با IPv6 از دروازهٔ عمومی NAT64 خارج می‌شوید (بدون IPv6 اجرا نمی‌شود)"),
-		new("psiphon", "فقط Psiphon", "Psiphon از داخل همین راهبرد عبور (و با IPv6 از NAT64) به سرورهایش وصل می‌شود"),
+		new("race", "خودکار (پیشنهادی)", "شاخهٔ Psiphon و (با IPv6) شاخهٔ NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
+		new("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید"),
+		new("nat64", "NAT64", "بدون سرور: خروج از دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)"),
 	};
+
+	/// <summary>v0.11.1: WireGuard / MASQUE / بخش WARP حالت ترکیبی: WARP از چه راهی وصل شود.</summary>
+	internal static readonly Opt[] WarpRoutes =
+	{
+		new("auto", "خودکار (پیشنهادی)", "WARP مستقیم، WARP روی NAT64 (با IPv6) و WARP از داخل Psiphon هم‌زمان؛ اولی که وصل شد می‌ماند"),
+		new("direct", "WARP مستقیم", "اتصال معمولی به دروازه‌های WARP کلادفلر روی IPv4"),
+		new("nat64", "WARP روی NAT64", "دروازهٔ WARP از راه IPv6 و دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)"),
+		new("psiphon", "WARP از داخل Psiphon", "اول Psiphon وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است"),
+	};
+
+	/// <summary>v0.11.1: بخش «اتصال مستقیم» حالت ترکیبی.</summary>
+	internal static readonly Opt[] HybridDirectRoutes =
+	{
+		new("auto", "خودکار (پیشنهادی)", "مثل قبل: اتصال مستقیم واقعی با ByeDPI، بدون هیچ سروری"),
+		new("direct", "مستقیم (ByeDPI)", "فقط اتصال مستقیم خود شما با شکستن TLS؛ بدون سرور"),
+		new("nat64", "روی NAT64", "سهم «مستقیم» از دروازهٔ عمومی NAT64 خارج می‌شود (فقط با اینترنت IPv6)"),
+		new("psiphon", "از داخل Psiphon", "سهم «مستقیم» از Psiphon می‌رود؛ کشور خروج را پایین‌تر انتخاب کنید"),
+	};
+
+	/// <summary>v0.11.1: کلیدهای راه خروج دستی (همان کلیدهای اندروید) → فهرست گزینه‌ها.</summary>
+	internal static readonly (string Key, Opt[] Options)[] RouteKeys =
+		{ ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) };
+	/// <summary>کلیدهای کشور Psiphon هر بخش (کد دوحرفی؛ خالی = خودکار).</summary>
+	internal static readonly string[] RegionKeys = { "outline.region", "direct.region", "wg.region", "masque.region", "hybrid.warpRegion", "hybrid.directRegion" };
+	static readonly Dictionary<string, string> route = new();
+	/// <summary>گزینهٔ یک بخش (پیش‌فرض: اولی = خودکار).</summary>
+	internal static string Route(string key)
+	{
+		var opts = RouteKeys.FirstOrDefault(r => r.Key == key).Options;
+		return opts == null ? "auto" : Find(opts, route.TryGetValue(key, out var v) ? v : null).Id;
+	}
+	/// <summary>کشور Psiphon یک بخش؛ null = خودکار.</summary>
+	internal static string Region(string key) => route.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
+	internal static void SetRoute(string key, string id) { if (string.IsNullOrEmpty(id)) route.Remove(key); else route[key] = id; }
 
 	/// <summary>راهبردهای ByeDPI؛ شناسه‌ها همان مقدار -direct-strategy موتور rah-outline است (src/outline/direct.go).</summary>
 	internal static readonly Opt[] DirectStrategies =
@@ -107,6 +142,9 @@ internal static class Methods
 					case "direct.strategy": DirectStrategy = Find(DirectStrategies, v).Id; break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
 					case "outline.ss": legacySs = true; break;
+					default:
+						if (RouteKeys.Any(r => r.Key == key) || RegionKeys.Contains(key)) SetRoute(key, v.Trim());
+						break;
 				}
 			}
 			if (legacySs) Save();
@@ -121,7 +159,8 @@ internal static class Methods
 			Directory.CreateDirectory(Paths.Root);
 			File.WriteAllLines(File_, new[] {
 				"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
-				"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy });
+				"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy }
+				.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)));
 		}
 		catch { }
 	}

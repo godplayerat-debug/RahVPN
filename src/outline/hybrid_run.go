@@ -23,6 +23,7 @@ import (
 
 type hybridOpts struct {
 	listen, googleListen, ciadpi, strategy, cache string
+	directUpstream                                string // Android 0.11.0: SOCKS5 proxy the Direct route leaves through (NAT64 or Psiphon engine); empty = the user's own connection
 	warp                                          []string
 	tests                                         []string
 	timeout                                       time.Duration
@@ -106,6 +107,19 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		}
 		return c.(net.Conn), nil
 	}
+	// Direct route: ByeDPI on the user's own connection, or (user's choice on Android) through an upstream SOCKS5 proxy
+	directIP := dpiIP
+	if o.directUpstream != "" {
+		up := &socksClient{addr: o.directUpstream}
+		directIP = func(ctx context.Context, ip netip.Addr, port string) (net.Conn, error) {
+			c, err := up.DialStream(ctx, net.JoinHostPort(ip.String(), port))
+			if err != nil {
+				return nil, err
+			}
+			return c.(net.Conn), nil
+		}
+		logf("RAH_DIRECT_UPSTREAM %s (the Direct route leaves through this proxy, not ByeDPI)", o.directUpstream)
+	}
 	warp := newWarpDialer(o.warp)
 	ipOnly := func(f func(ctx context.Context, ip netip.Addr, port string) (net.Conn, error)) transport.StreamDialer {
 		return transport.FuncStreamDialer(func(ctx context.Context, raddr string) (transport.StreamConn, error) {
@@ -130,7 +144,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 	gr := &googleRoute{pool: pool, dpi: dpi, idle: &warmIdle{maxAge: 15 * time.Second}}
 	h := newHybrid(map[routeKind]routeDialer{
 		routeDirect: func(ctx context.Context, host string, ip netip.Addr, port string, n int) (net.Conn, error) {
-			return dpiIP(ctx, ip, port)
+			return directIP(ctx, ip, port)
 		},
 		routeWarp: func(ctx context.Context, host string, ip netip.Addr, port string, n int) (net.Conn, error) {
 			return warp.dialIP(ctx, ip, port)
@@ -151,7 +165,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 	// ── warm every route at once ──
 	wctx, wcancel := context.WithCancel(ctx)
 	defer wcancel()
-	directD := nameDialer(hc, dpiIP)
+	directD := nameDialer(hc, directIP)
 	upCh := make(chan routeKind, 8)
 	var once [3]sync.Once
 	markUp := func(k routeKind, ok bool) {

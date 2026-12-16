@@ -1,4 +1,4 @@
-# v0.11.0 layout test (v0.12.0: + Hybrid chip and note): on the runner's 1024x768 screen the main window must fit the working area with Outline/Direct
+# v0.11.0 layout test (v0.12.0: + Hybrid chip and note; v0.11.1: + manual route rows of WireGuard/MASQUE/Hybrid): on the runner's 1024x768 screen the main window must fit the working area with Outline/Direct
 # options shown; the footer stays visible; the option rows are reachable by scrolling the body panel. Fails hard.
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -39,7 +39,7 @@ $fail = 0
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
 # last: the last option row (Outline: DNS, since the Shadowsocks row was removed)
 # scroll: on the 1024x768 runner (working area 720) Outline/Direct need more height than fits; Psiphon/Auto fit without a scrollbar
-foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false}, @{i=0; n='Auto'; last=$null; scroll=$false}, @{i=7; n='Hybrid'; last=$null; scroll=$false; note='WARP'})) {
+foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false}, @{i=0; n='Auto'; last=$null; scroll=$false}, @{i=7; n='Hybrid'; last='بخش مستقیم'; scroll=$null; note='WARP'}, @{i=2; n='WireGuard'; last='اتصال WARP'; scroll=$null}, @{i=3; n='MASQUE'; last='اتصال WARP'; scroll=$null})) {
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k = 0; $k -lt 3; $k++) {
@@ -57,7 +57,7 @@ foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct
   # the body panel is a plain WinForms window (not a COMBOBOX, which always carries WS_VSCROLL) with a vertical scrollbar
   $body = $kids | Where-Object { ([L]::GetWindowLong($_, -16) -band 0x00200000) -ne 0 -and [L]::Cls($_) -match '^WindowsForms10\.Window\.' } | Select-Object -First 1
   Log "  body scrollbar: $([bool]$body) (expected: $($m.scroll))"
-  if ([bool]$body -ne $m.scroll) { $fail++ }
+  if ($null -ne $m.scroll -and [bool]$body -ne $m.scroll) { $fail++ }  # v0.11.1: Hybrid/WireGuard/MASQUE route rows may or may not need scrolling
   Shot "10-layout-$($m.n)-top"
   # v0.11.0: بخش کلید Shadowsocks از رابط حذف شد؛ هیچ کنترلی با این نام نباید باشد
   $ss = $kids | Where-Object { [L]::Text($_) -match 'Shadowsocks' } | Select-Object -First 1

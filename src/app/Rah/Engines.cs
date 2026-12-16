@@ -131,7 +131,7 @@ internal sealed class Candidate : IDisposable
 	/// <summary>
 	/// v0.12.0: «حالت ترکیبی» — یک موتور rah-outline -mode hybrid (Outline=true برای مسیر مشترک موتور): دامنه‌های گوگل از
 	/// «مسیر گوگل» (IP تمیز لبهٔ گوگل + شکستن TLS با ByeDPI، بدون سرور) و بقیه با مسابقهٔ هر اتصال بین مستقیم (ByeDPI، بدون NAT64
-	/// و Psiphon) و WARP (دو موتور aether: WireGuard و MASQUE روی HybridWarpPorts). حافظهٔ روش برندهٔ هر سرویس فقط داخل همان پردازش
+	/// و Psiphon) و WARP (موتورهای aether روی RoutePlan.HybridWarpPorts). حافظهٔ روش برندهٔ هر سرویس فقط داخل همان پردازش
 	/// موتور است؛ قطع اتصال موتور را می‌بندد و حافظه پاک می‌شود.
 	/// </summary>
 	internal readonly bool Hybrid;
@@ -139,8 +139,11 @@ internal sealed class Candidate : IDisposable
 	internal readonly int GooglePort;
 	/// <summary>v0.12.0: موتورهای WARP حالت ترکیبی (از لحظهٔ اتصال باز و گرم).</summary>
 	readonly Candidate[] warps;
+	/// <summary>v0.11.1: بالادست بخش «اتصال مستقیم» حالت ترکیبی (NAT64 یا Psiphon به انتخاب کاربر)؛ null = مستقیم واقعی.</summary>
+	readonly Candidate upstream;
+	/// <summary>v0.11.1: WARP از داخل Psiphon (aether --psiphon-reverse): خروجی باید warp=on باشد.</summary>
+	internal readonly bool Reverse;
 	internal const int HybridPort = 10860, HybridGooglePort = 10862;
-	internal static readonly int[] HybridWarpPorts = { 10864, 10866 };
 	/// <summary>v0.12.0: آخرین وضعیت مسیرهای موتور ترکیبی (direct/warp/google و حافظه) برای لاگ.</summary>
 	internal volatile OutlineStats HybridStats;
 	/// <summary>پورت SOCKS موتور rah-outline (در شاخهٔ NAT64 همان Port؛ در شاخهٔ Psiphon پورت بالادست aether).</summary>
@@ -180,19 +183,34 @@ internal sealed class Candidate : IDisposable
 	}
 
 	/// <summary>v0.12.0: سازندهٔ حالت ترکیبی.</summary>
-	Candidate(bool hybrid)
+	Candidate(bool hybrid, bool v6, bool hasPs)
 	{
 		Name = "hybrid"; Port = HelperPort = HybridPort; GooglePort = HybridGooglePort;
 		Outline = true; Hybrid = hybrid; Direct = false; Psiphon = false; Nat64 = false;
 		Foreign = false; // مستقیم از IP خود کاربر و WARP با IP هم‌منطقه؛ رفع فیلتر است، نه تحریم
 		string od = Path.Combine(Paths.Root, "id", Name);
 		Directory.CreateDirectory(od);
-		warps = new[] { new Candidate("hybrid-wg", "--wg", HybridWarpPorts[0], 0), new Candidate("hybrid-masque", "--masque --h2", HybridWarpPorts[1], 0) };
+		// v0.11.1: موتورهای WARP و بالادست «مستقیم» از تنظیمات (مثل اندروید 2ad889b)؛ قبلاً همیشه hybrid-wg + hybrid-masque
+		warps = RoutePlan.HybridWarps(Methods.Route("hybrid.warp"), Methods.Region("hybrid.warpRegion"), v6, hasPs).Select(Aether).ToArray();
+		var up = RoutePlan.HybridUpstream(Methods.Route("hybrid.direct"), Methods.Region("hybrid.directRegion"), hasPs);
+		if (up != null)
+			upstream = up.Name.EndsWith("-nat64")
+				? new Candidate(up.Name, up.Port, up.Port, v6, up.Args, "")
+				: Aether(up);
 		// بدون -nat64 و بدون Psiphon: مستقیمِ واقعی. حافظهٔ روش هر سرویس فایل ندارد (فقط داخل پردازش)؛ -cache فقط برای IPهای تمیز
 		// گوگل (اسکن بعدی از همان‌ها شروع می‌کند) و حافظهٔ راهبرد ByeDPI برای هر IP است.
 		helperArgs = $"-mode hybrid -listen 127.0.0.1:{HybridPort} -google-listen 127.0.0.1:{HybridGooglePort} -warp "
-			+ string.Join(",", HybridWarpPorts.Select(p => "127.0.0.1:" + p))
-			+ $" -cache \"{od}\\strategy\" -find-timeout 90s -direct-strategy auto -ciadpi \"{Paths.Engine("ciadpi.exe")}\"";
+			+ string.Join(",", warps.Select(w => "127.0.0.1:" + w.Port))
+			+ $" -cache \"{od}\\strategy\" -find-timeout 90s -direct-strategy auto -ciadpi \"{Paths.Engine("ciadpi.exe")}\""
+			+ (upstream != null ? $" -direct-upstream 127.0.0.1:{upstream.Port}" : "");
+	}
+
+	/// <summary>v0.11.1: موتور aether از یک سطر برنامهٔ مسیر (با psiphon-bin و کشور Psiphon اگر لازم است).</summary>
+	static Candidate Aether(PlanItem it)
+	{
+		string a = it.Args;
+		if (a.Contains("psiphon")) a += $" --psiphon-bin \"{Paths.Engine("psiphon-tunnel-core.exe")}\"" + (it.Region != null ? " --psiphon-region " + it.Region : "");
+		return new Candidate(it.Name, a, it.Port, it.Delay);
 	}
 
 	Candidate(string name, string args, int port, int delay)
@@ -206,7 +224,10 @@ internal sealed class Candidate : IDisposable
 		Directory.CreateDirectory(id);
 		// با --psiphon پروکسی خروجی خارجی روی --psiphon-bind است؛ تونل خود aether روی پورت دیگر
 		bool chained = args.Contains("--psiphon ");
-		if (Psiphon) args += $" --psiphon-dir \"{id}\\psiphon\"" + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "");
+		Reverse = PlanItem.IsReverse(args);
+		if (Psiphon) args += $" --psiphon-dir \"{id}\\psiphon\"" + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "")
+			// WARP از داخل Psiphon: تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک)
+			+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
 		this.args = $"{args} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
 	}
 
@@ -216,13 +237,13 @@ internal sealed class Candidate : IDisposable
 	/// </summary>
 	internal static volatile bool FreshScan;
 
-	internal string Title => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : " + NAT64") : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string Title => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
 	internal static string PsiphonRegion;
 	/// <summary>پیشوندهای /96 سرویس عمومی NAT64 (https://v6tools.kasperd.dk/nat64handoff/service).</summary>
-	internal static readonly (string, string)[] Nat64Prefixes = { ("de", "2a01:4f8:c2c:123f:64::"), ("fi", "2a01:4f9:c010:3f02:64::"), ("uk", "2a00:1098:2b::") };
+	internal static (string, string)[] Nat64Prefixes => RoutePlan.Nat64Prefixes.Select(x => (x.Cc, x.Prefix)).ToArray();
 	/// <param name="v6">نتیجهٔ تشخیص IPv6 همین مسابقه (Tunnel.DetectIPv6Async)؛ یک بار برای همهٔ روش‌ها</param>
 	internal static List<Candidate> For(Mode m, bool v6)
 	{
@@ -232,11 +253,19 @@ internal sealed class Candidate : IDisposable
 		// v0.12.0: حالت ترکیبی فقط یک موتور دارد (در «خودکار» مسابقه نمی‌دهد)
 		if (m == Mode.Hybrid)
 		{
-			if (File.Exists(Paths.Engine("rah-outline.exe")) && File.Exists(Paths.Engine("ciadpi.exe"))) l.Add(new Candidate(true));
+			if (File.Exists(Paths.Engine("rah-outline.exe")) && File.Exists(Paths.Engine("ciadpi.exe"))) l.Add(new Candidate(true, v6, hasPs));
 			return l;
 		}
 		void A(Mode[] ms, string n, string a, int port, int d) { if (ms.Contains(m)) l.Add(new Candidate(n, a, port, d)); }
 		var auto = Mode.Auto; var fo = Mode.Foreign;
+		// v0.11.1: WireGuard / MASQUE با «اتصال WARP» دستی (خودکار حالا NAT64 و WARP از داخل Psiphon را هم مسابقه می‌دهد)
+		if (m == Mode.WireGuard || m == Mode.Masque)
+		{
+			bool wg = m == Mode.WireGuard;
+			foreach (var it in RoutePlan.Warp(wg, Methods.Route(wg ? "wg.route" : "masque.route"), Methods.Region(wg ? "wg.region" : "masque.region"), v6, hasPs))
+				l.Add(Aether(it));
+			return l;
+		}
 		// فقط رفع فیلتر (خروجی معمولاً ایران)؛ در حالت «خروجی غیرایرانی» اجرا نمی‌شوند چون آنجا همیشه رد می‌شدند
 		A(new[] { auto }, "gool", "--gool", 10811, 0);
 		A(new[] { auto }, "mim", "--mim --h2", 10814, 0);
@@ -250,9 +279,9 @@ internal sealed class Candidate : IDisposable
 			A(n64, $"wg-nat64-{cc}", $"--wg --peer [{pre}a29f:c001]:2408", np++, 0);        // 162.159.192.1:2408
 			A(n64, $"masque-nat64-{cc}", $"--masque --h2 --peer [{pre}a29f:c601]:443", np++, 0); // 162.159.198.1:443
 		}
-		A(new[] { auto, Mode.WireGuard }, "wg", "--wg", 10813, 0);
-		A(new[] { auto, Mode.Masque }, "masque", "--masque --h2", 10812, 0);   // HTTP/2 روی TCP؛ QUIC در ایران معمولاً بسته است
-		A(new[] { auto, Mode.Masque }, "masque-h3", "--masque", 10818, m == Mode.Auto ? 5 : 0);
+		A(new[] { auto }, "wg", "--wg", 10813, 0);
+		A(new[] { auto }, "masque", "--masque --h2", 10812, 0);   // HTTP/2 روی TCP؛ QUIC در ایران معمولاً بسته است
+		A(new[] { auto }, "masque-h3", "--masque", 10818, 5);
 		// v0.11.0: Outline و اتصال مستقیم (ByeDPI)، هر کدام با دو شاخهٔ هم‌زمان: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد.
 		// در خودکار کنار بقیهٔ روش‌ها مسابقه می‌دهند (راهبرد خودکار)؛ در حالت جدا، انتخاب‌های کاربر.
 		if ((m == Mode.Auto || m == Mode.Outline || m == Mode.Direct) && File.Exists(Paths.Engine("rah-outline.exe")))
@@ -272,7 +301,9 @@ internal sealed class Candidate : IDisposable
 				{
 					ea = m == Mode.Auto ? "-tls auto -dns auto" : $"-tls \"{Methods.OutlineTlsId}\" -dns \"{Methods.OutlineDnsId}\"";
 				}
-				l.Add(new Candidate($"{method}-{branch}", port, helperPort, v6, ea, psb));
+				// v0.11.1: کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
+				string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region(method == "outline" ? "outline.region" : "direct.region") : null;
+				l.Add(new Candidate($"{method}-{branch}", port, helperPort, v6, ea, psb + (rg != null ? " --psiphon-region " + rg : "")));
 			}
 			R("outline", "nat64", 10840, 10840);
 			R("outline", "psiphon", 10844, 10842);
@@ -314,7 +345,7 @@ internal sealed class Candidate : IDisposable
 					continue;
 				}
 				var t = await Trace.ViaSocksAsync(Port, 7000, ct);
-				if (t == null || !(t.IsWarp || Psiphon)) continue;
+				if (t == null || !(t.IsWarp || Psiphon && !Reverse)) continue; // WARP از داخل Psiphon باید warp=on باشد
 				// نشتی: خروجی‌ای که هنوز کشور ایران نشان بدهد برای «تحریم کامل» قبول نیست
 				// (WARP عادی IP هم‌منطقهٔ کاربر می‌دهد و سایت‌های تحریمی آن را ایران می‌بینند)
 				if ((Foreign || Psiphon) && string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
@@ -348,6 +379,7 @@ internal sealed class Candidate : IDisposable
 			}
 			// v0.12.0: حالت ترکیبی — موتورهای WARP هم‌زمان با موتور اصلی باز می‌شوند تا از لحظهٔ اتصال گرم باشند
 			if (Hybrid) foreach (var w in warps) w.Spawn(ct);
+			upstream?.StartBackground(ct); // v0.11.1: بالادست «مستقیم» (NAT64 / Psiphon)
 			// ۱) موتور rah-outline آماده شود
 			while (true)
 			{
@@ -446,6 +478,13 @@ internal sealed class Candidate : IDisposable
 	/// v0.10.6: ساخت پردازش زیر قفل؛ اگر مسابقه همزمان این روش را Dispose کرده باشد، پردازش تازه همان‌جا بسته می‌شود
 	/// (قبلاً پردازشی که درست بعد از Dispose ساخته می‌شد زنده می‌ماند، پورت را نگه می‌داشت و مسابقهٔ بعد را خراب می‌کرد).
 	/// </summary>
+	/// <summary>v0.11.1: فقط اجرای پروسه (بدون آزمون): موتور aether، یا rah-outline برای بالادست NAT64 حالت ترکیبی.</summary>
+	void StartBackground(CancellationToken ct)
+	{
+		if (!Outline) { Spawn(ct); return; }
+		lock (pl) { if (!disposed && !ct.IsCancellationRequested) helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name); }
+	}
+
 	bool Spawn(CancellationToken ct)
 	{
 		lock (pl)
@@ -490,6 +529,7 @@ internal sealed class Candidate : IDisposable
 		lock (pl) { disposed = true; p = proc; h = helper; }
 		p?.Dispose(); h?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
+		upstream?.Dispose();
 	}
 	/// <summary>v0.11.0: هنگام قطع، اتصال مستقیم با Ctrl+C بسته می‌شود تا ciadpi حافظهٔ «راه جواب‌داده برای هر سایت» را بنویسد.</summary>
 	internal void StopGracefully()
@@ -500,6 +540,7 @@ internal sealed class Candidate : IDisposable
 		// v0.12.0: حالت ترکیبی هم با Ctrl+C بسته می‌شود: موتور پایان نشست (پاک شدن حافظهٔ هر سرویس) را در لاگ می‌نویسد و ciadpi حافظه‌اش را
 		if (Direct || Hybrid) h?.StopGracefully(); else h?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
+		upstream?.Dispose();
 	}
 }
 
@@ -629,11 +670,12 @@ internal sealed class Tunnel : IDisposable
 		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود (قبلاً یک نگاه لحظه‌ای؛ درست بعد از وصل شدن دوبارهٔ Wi-Fi
 		// آدرس IPv6 چند ثانیه دیرتر از IPv4 می‌رسد و شاخهٔ NAT64 بی‌دلیل کنار می‌رفت)
 		// v0.12.0: حالت ترکیبی NAT64 ندارد؛ تشخیص IPv6 (تا ۴ ثانیه) لازم نیست
-		bool v6 = LastV6 = mode != Mode.Hybrid && await DetectIPv6Async(ct);
+		// v0.11.1: ترکیبی هم: «خودکار» بخش WARP با IPv6 یک WireGuard روی NAT64 اضافه می‌کند و بالادست NAT64 به IPv6 نیاز دارد
+		bool v6 = LastV6 = await DetectIPv6Async(ct);
 		var all = Candidate.For(mode, v6);
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
-				(mode == Mode.Outline || mode == Mode.Direct) && !v6 ? "شاخهٔ «فقط NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «هر دو» را انتخاب کنید" : mode.ToString());
+				(mode == Mode.Outline || mode == Mode.Direct) && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline))
 			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
 		await WaitPortsFreeAsync(all, log, ct);
@@ -661,6 +703,13 @@ internal sealed class Tunnel : IDisposable
 						log.Report($"[{Err.RaceFailed}] زمان {deadline.TotalSeconds:0} ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + string.Join("، ", pending.Select(t => tasks[t].Name)));
 						// آخرین خط لاگ هر موتور: چرا وصل نشد (اسکن، پایهٔ ذخیره‌شده، Psiphon…) — برای گزارش کاربر
 						foreach (var t in pending) { var x = tasks[t]; var l = Tunnel.LastLines(x.LogName, 1); if (l.Length > 0) log.Report($"   {x.Name}: {(l.Length > 160 ? l.Substring(l.Length - 160) : l)}"); }
+						// v0.11.1: aether با دروازهٔ بسته خارج نمی‌شود؛ علت هر موتور WARP از لاگ خودش (E119–E122)
+						foreach (var t in pending)
+						{
+							var x = tasks[t]; if (x.Outline) continue;
+							var d = RoutePlan.WarpDiag(Tunnel.LastLines(x.LogName, 80).Split(new[] { " | " }, StringSplitOptions.None));
+							if (d.HasValue) log.Report($"✗ {x.Name}: " + Err.Note(d.Value.Code, d.Value.Detail));
+						}
 					}
 					break;
 				}
@@ -709,8 +758,8 @@ internal sealed class Tunnel : IDisposable
 	/// <summary>v0.10.6: پورت‌های ثابت روش‌ها باید آزاد باشند (پردازش قبلی کامل بسته شده باشد).</summary>
 	static async Task WaitPortsFreeAsync(List<Candidate> all, IProgress<string> log, CancellationToken ct)
 	{
-		var ports = new HashSet<int>(all.SelectMany(c => c.Hybrid ? new[] { c.Port, c.Port + 1, c.GooglePort }.Concat(Candidate.HybridWarpPorts).ToArray()
-			: c.Outline ? new[] { c.Port, c.HelperPort, c.HelperPort + 1 } : new[] { c.Port, c.Port + 10 }));
+		var ports = new HashSet<int>(all.SelectMany(c => c.Hybrid ? new[] { c.Port, c.Port + 1, c.GooglePort }.Concat(RoutePlan.HybridWarpPorts).Concat(new[] { RoutePlan.HybridUpNat64Port, RoutePlan.HybridUpNat64Port + 1, RoutePlan.HybridUpPsiphonPort }).ToArray()
+			: c.Outline ? new[] { c.Port, c.HelperPort, c.HelperPort + 1 } : c.Reverse ? new[] { c.Port, c.Port + 100 } : new[] { c.Port, c.Port + 10 }));
 		List<int> busy = null;
 		for (int i = 0; i < 10; i++)
 		{

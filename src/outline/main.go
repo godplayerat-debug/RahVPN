@@ -107,6 +107,7 @@ func (w *selWriter) Write(p []byte) (int, error) {
 func main() {
 	modeFlag := flag.String("mode", "outline", "outline (Outline SDK smart dialer) | direct (ByeDPI desync, serverless) | hybrid (Google route + Direct‖WARP race)")
 	googleListen := flag.String("google-listen", "", "hybrid: second SOCKS5 address whose connections only use the Google route (sing-box sends Google domains there)")
+	directUpstream := flag.String("direct-upstream", "", "hybrid: SOCKS5 address the Direct route leaves through (NAT64 / Psiphon engine); empty = ByeDPI on your own connection")
 	warpUps := flag.String("warp", "", "hybrid: comma-separated SOCKS5 addresses of the WARP engines (aether), e.g. 127.0.0.1:10864,127.0.0.1:10866")
 	printGoogle := flag.Bool("print-google-domains", false, "print the Google domain suffixes of the hybrid mode and exit")
 	listen := flag.String("listen", "127.0.0.1:10840", "local SOCKS5 address")
@@ -153,7 +154,7 @@ func main() {
 	if *modeFlag == "hybrid" {
 		// no NAT64 and no Psiphon here: Direct is the user's own connection; -nat64 is ignored
 		code := runHybrid(ctx, st, srv, hybridOpts{listen: *listen, googleListen: *googleListen, ciadpi: *dpiExe, strategy: *dpiStrategy,
-			cache: *cacheFile, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout})
+			cache: *cacheFile, directUpstream: *directUpstream, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout})
 		logf("stopping")
 		srv.close()
 		if st.waitChild != nil {

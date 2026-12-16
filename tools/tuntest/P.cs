@@ -309,6 +309,45 @@ namespace Rah { static class P {
 		Is("probe ok → nothing", !RepairPolicy.RestartPhysicalAdapter(true, true, true));
 		Is("auto repair probes several times", RepairPolicy.AutoProbes >= 3);
 
+		Console.WriteLine("── v0.11.1: manual routes (port of Android 2ad889b) ──");
+		{
+			string N(List<PlanItem> l) => string.Join(",", l.Select(x => x.Name));
+			// REPRO: Windows 0.11.0 MASQUE mode only tried IPv4 WARP gateways (masque, masque-h3); on the phone that never connected
+			var legacyMasque = new List<PlanItem> { new("masque", "--masque --h2", 10812), new("masque-h3", "--masque", 10818) };
+			bool Races(List<PlanItem> l) => l.Any(x => x.Name.StartsWith("masque-nat64-")) && l.Any(x => x.Reverse);
+			Is("REPRO legacy MASQUE plan has no NAT64/Psiphon route (bug reproduced)", !Races(legacyMasque));
+			var ma = RoutePlan.Warp(false, "auto", null, true, true);
+			Is("MASQUE auto races IPv4 + NAT64 + WARP over Psiphon", Races(ma) && ma.Any(x => x.Name == "masque") && ma.Any(x => x.Name == "masque-h3"), N(ma));
+			Is("MASQUE auto without IPv6 has no NAT64", !RoutePlan.Warp(false, "auto", null, false, true).Any(x => x.Name.Contains("nat64")));
+			Is("WireGuard auto includes WARP over Psiphon", RoutePlan.Warp(true, "auto", null, false, true).Any(x => x.Name == "warp-via-psiphon"));
+			Is("WireGuard direct = wg only", N(RoutePlan.Warp(true, "direct", null, true, true)) == "wg");
+			Is("MASQUE direct = masque,masque-h3", N(RoutePlan.Warp(false, "direct", null, true, true)) == "masque,masque-h3");
+			var wn = RoutePlan.Warp(true, "nat64", null, false, true);
+			Is("explicit NAT64 runs even without IPv6", N(wn) == "wg-nat64-de,wg-nat64-fi,wg-nat64-uk", N(wn));
+			Is("MASQUE NAT64 peers are IPv6 :443", RoutePlan.Warp(false, "nat64", null, false, true).All(x => x.Args.StartsWith("--masque --h2 --peer [") && x.Args.EndsWith(":443")));
+			var wp = RoutePlan.Warp(true, "psiphon", "DE", false, true);
+			Is("WireGuard over Psiphon = MASQUE h2 reverse with country", wp.Count == 1 && wp[0].Args == "--masque --h2 --psiphon-reverse" && wp[0].Region == "DE" && wp[0].Reverse, N(wp));
+			Is("auto ignores country (picker only shown for Psiphon)", RoutePlan.Warp(true, "auto", "DE", false, true).Single(x => x.Reverse).Region == null);
+			Is("no Psiphon binary → no reverse route", !RoutePlan.Warp(false, "psiphon", null, true, false).Any());
+			Is("hybrid WARP auto (no IPv6) = wg + masque", N(RoutePlan.HybridWarps("auto", null, false, true)) == "hybrid-wg,hybrid-masque");
+			Is("hybrid WARP auto (IPv6) adds wg over NAT64", N(RoutePlan.HybridWarps("auto", null, true, true)) == "hybrid-wg,hybrid-masque,hybrid-wg-nat64");
+			Is("hybrid WARP direct never adds NAT64", N(RoutePlan.HybridWarps("direct", null, true, true)) == "hybrid-wg,hybrid-masque");
+			Is("hybrid WARP NAT64", N(RoutePlan.HybridWarps("nat64", null, false, true)) == "hybrid-wg-nat64,hybrid-masque-nat64");
+			var hp = RoutePlan.HybridWarps("psiphon", "NL", false, true);
+			Is("hybrid WARP over Psiphon", hp.Count == 1 && hp[0].Reverse && hp[0].Region == "NL" && hp[0].Port == 10864);
+			Is("hybrid WARP ports distinct", RoutePlan.HybridWarps("auto", null, true, true).Select(x => x.Port).Distinct().Count() == 3);
+			// «مستقیم» واقعاً بی‌سرور: خودکار و مستقیم هیچ بالادستی ندارند
+			Is("hybrid direct auto/direct = serverless (no upstream)", RoutePlan.HybridUpstream("auto", null, true) == null && RoutePlan.HybridUpstream("direct", null, true) == null);
+			Is("hybrid direct over NAT64", RoutePlan.HybridUpstream("nat64", null, true)?.Name == "hybrid-up-nat64");
+			var hu = RoutePlan.HybridUpstream("psiphon", "SE", true);
+			Is("hybrid direct over Psiphon", hu?.Args == "--psiphon-only" && hu.Region == "SE");
+			Is("WarpDiag: no data", RoutePlan.WarpDiag(new[] { "[+] identity ready", "[+] socks5 server listening on 127.0.0.1:10812" })?.Code == "E122");
+			Is("WarpDiag: blocked", RoutePlan.WarpDiag(new[] { "[+] identity ready", "[-] tunnel startup timed out" })?.Code == "E121");
+			Is("WarpDiag: no gateway", RoutePlan.WarpDiag(new[] { "[+] loaded existing identity", "[*] scan mode=turbo 0/200" })?.Code == "E120");
+			Is("WarpDiag: register", RoutePlan.WarpDiag(new[] { "[*] registering device", "[-] error: timeout" })?.Code == "E119");
+			Is("WarpDiag: unknown", RoutePlan.WarpDiag(new[] { "hello" }) == null);
+		}
+
 		Console.WriteLine("── DropDiag: E301 diagnosis verdict ──");
 		Is("modem gateway silent → Wi-Fi", DropDiag.Verdict(true, false, false, true) == DropDiag.WiFi);
 		Is("no physical uplink → Wi-Fi", DropDiag.Verdict(false, null, null, true) == DropDiag.WiFi);

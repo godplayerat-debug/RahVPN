@@ -120,6 +120,10 @@ internal sealed class MainForm : Form
 	// v0.11.0: گزینه‌های Outline و اتصال مستقیم (شاخه، راهبرد، DNS) — هر گزینه با توضیح یک‌خطی
 	readonly Label optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc;
 	readonly ComboBox optBranch, optStrat, optDns;
+	// v0.11.1 (از اندروید 2ad889b): راه خروج دستی — دو ردیف مسیر (WireGuard/MASQUE: اتصال WARP؛ ترکیبی: WARP و بخش مستقیم)
+	// و سه انتخاب‌گر کشور Psiphon (۰: راه خروج Outline/مستقیم، ۱ و ۲: همان دو ردیف مسیر) که فقط با گزینهٔ Psiphon دیده می‌شوند
+	readonly Label[] rtLbl, rtDesc, rgLbl; readonly ComboBox[] rt, rg;
+	readonly bool[] rtShown = new bool[2], rgShown = new bool[3];
 	bool optLoading;
 	// v0.11.0: Visible پیش از نمایش فرم همیشه false برمی‌گرداند؛ چیدمان از این پرچم‌ها می‌خواند (نه از Visible)
 	bool optShown, optOutline, noteShown;
@@ -324,6 +328,20 @@ internal sealed class MainForm : Form
 		optBranch.SelectedIndexChanged += (s, e) => OptChanged();
 		optStrat.SelectedIndexChanged += (s, e) => OptChanged();
 		optDns.SelectedIndexChanged += (s, e) => OptChanged();
+		optBranchLbl.Text = "راه خروج";
+		rtLbl = new[] { OL("اتصال WARP"), OL("بخش مستقیم") };
+		rt = new[] { OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.WarpRoutes), OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.HybridDirectRoutes) };
+		rtDesc = new[] { OD(), OD() };
+		rgLbl = new[] { OL("کشور Psiphon"), OL("کشور Psiphon"), OL("کشور Psiphon") };
+		rg = new ComboBox[3];
+		for (int k = 0; k < 3; k++)
+		{
+			var rgc = Combo(new Rectangle(cx, 0, cw2, 30)); rgc.Visible = false; rgc.Font = Theme.F(9.5f, FontStyle.Bold);
+			foreach (var rgx in Regions) rgc.Items.Add(rgx.Code == "" ? "خودکار (هر کشوری)" : $"{rgx.Name} ({rgx.Code})");
+			rgc.SelectedIndex = 0; Controls.Add(rgc); rg[k] = rgc;
+			int ki = k; rgc.SelectedIndexChanged += (s, e) => PsRegionChanged(ki);
+		}
+		for (int k = 0; k < 2; k++) { int kj = k; rt[k].SelectedIndexChanged += (s, e) => RouteChanged(kj); }
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -462,7 +480,7 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
 		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc }) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
@@ -579,7 +597,7 @@ internal sealed class MainForm : Form
 		body.MouseDown += DragWindow;
 		var move = new System.Collections.Generic.List<Control> { banner, badge, power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
-		move.AddRange(chips);
+		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -604,14 +622,20 @@ internal sealed class MainForm : Form
 		// کنترل‌های پنهان بالای پنل می‌مانند تا محدودهٔ پیمایش را بزرگ نکنند
 		foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc })
 			if (c != null) c.Top = Y(BodyTop);
+		if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = Y(BodyTop);
+		void Row(Label l, Control c, Label d) { l.Top = Y(y); c.Top = Y(y); y += c.Height + 1; if (d != null) { d.Top = Y(y); y += d.Height; } y += 4; }
 		if (ps) { region.Top = Y(y); y += region.Height + 10; }
 		if (optBranch != null && optShown)
 		{
 			// ردیف: برچسب + کومبو + توضیح یک‌خطی گزینهٔ انتخاب‌شده (DNS: توضیح در فهرست باز و راهنمای موس، تا پنجره کوتاه بماند)
-			void Row(Label l, Control c, Label d) { l.Top = Y(y); c.Top = Y(y); y += c.Height + 1; if (d != null) { d.Top = Y(y); y += d.Height; } y += 4; }
-			Row(optBranchLbl, optBranch, optBranchDesc); Row(optStratLbl, optStrat, optStratDesc);
+			Row(optBranchLbl, optBranch, optBranchDesc);
+			if (rgShown[0]) Row(rgLbl[0], rg[0], null);
+			Row(optStratLbl, optStrat, optStratDesc);
 			if (optOutline) Row(optDnsLbl, optDns, null);
 		}
+		if (rt != null)
+			for (int k = 0; k < 2; k++)
+				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
 		if (outlineNote != null && noteShown) { outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		int need = Math.Max(y + FooterH, HCompact), h = need;
 		Rectangle wa = Rectangle.Empty;
@@ -908,6 +932,17 @@ internal sealed class MainForm : Form
 				Log("حالت ترکیبی: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ مستقیم (ByeDPI، بدون NAT64 و Psiphon) و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود");
 			if ((Mode)mi == Mode.Direct)
 				Log($"اتصال مستقیم (ByeDPI): شاخه {Methods.Find(Methods.Branches, Methods.DirectBranch).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
+			// v0.11.1: راه خروج دستی و کشور Psiphon هر بخش در لاگ
+			{
+				var bk = BranchRegionKey((Mode)mi);
+				if (bk != null && ((Mode)mi == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon")
+					Log("کشور Psiphon: " + (Methods.Region(bk) ?? "خودکار"));
+				foreach (var (rk, gk) in RouteSlots((Mode)mi))
+				{
+					var o = Methods.Find(rk == "hybrid.direct" ? Methods.HybridDirectRoutes : Methods.WarpRoutes, Methods.Route(rk));
+					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : ""));
+				}
+			}
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
@@ -1058,16 +1093,85 @@ internal sealed class MainForm : Form
 			string br = (Mode)mode.SelectedIndex == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch;
 			outlineNote.Text = Tunnel.HasIPv6()
 				? (br == "psiphon" ? "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." : "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور) هم مسابقه می‌دهد.")
-				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «فقط NAT64» اجرا نمی‌شود. «Psiphon» یا «هر دو» را انتخاب کنید."
+				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «Psiphon» یا «خودکار» را انتخاب کنید."
 					: "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.");
 		}
 		// v0.12.0: «ترکیبی» گزینهٔ اضافه ندارد؛ فقط توضیح یک‌خطی زیر تراشه‌ها
 		bool hy = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Hybrid;
 		if (hy) { outlineNote.Text = HybridNote; optTip.SetToolTip(outlineNote, "حالت ترکیبی: سایت‌ها و سرویس‌های گوگل فقط از مسیر گوگل (اتصال مستقیم و بی‌سرور به IPهای تمیز لبهٔ گوگل با شکستن TLS) می‌روند. برای بقیه، هر اتصال تازه هم‌زمان از مستقیم (ByeDPI، بی‌سرور) و WARP شروع می‌شود و راهی که زودتر واقعاً جواب داد برای آن سرویس تا پایان همین اتصال به خاطر سپرده می‌شود."); }
 		if (outlineNote != null) { outlineNote.Visible = ol || hy; noteShown = ol || hy; }
+		LoadRoutes();
 		Layout2();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }) c.Enabled = on; }
+
+	/// <summary>v0.11.1: کلیدهای راه خروج دستی هر حالت (همان کلیدهای اندروید): ردیف مسیر و کشور Psiphon آن.</summary>
+	static (string Route, string Region)[] RouteSlots(Mode m) => m switch
+	{
+		Mode.WireGuard => new[] { ("wg.route", "wg.region") },
+		Mode.Masque => new[] { ("masque.route", "masque.region") },
+		Mode.Hybrid => new[] { ("hybrid.warp", "hybrid.warpRegion"), ("hybrid.direct", "hybrid.directRegion") },
+		_ => new (string, string)[0],
+	};
+	/// <summary>کلید کشور Psiphon برای «راه خروج» Outline / اتصال مستقیم (null در حالت‌های دیگر).</summary>
+	static string BranchRegionKey(Mode m) => m == Mode.Outline ? "outline.region" : m == Mode.Direct ? "direct.region" : null;
+
+	void SelRegion(ComboBox c, string code) { int i = code == null ? 0 : Array.FindIndex(Regions, x => x.Code == code); c.SelectedIndex = Math.Max(0, i); }
+
+	/// <summary>ردیف‌های مسیر و کشور را با حالت و تنظیمات فعلی پر می‌کند و نمایش/پنهان می‌کند (بدون ذخیره).</summary>
+	void LoadRoutes()
+	{
+		if (rt == null) return;
+		bool was = optLoading; optLoading = true;
+		try
+		{
+			var m = (Mode)Math.Max(0, mode.SelectedIndex);
+			var slots = RouteSlots(m);
+			for (int k = 0; k < 2; k++)
+			{
+				rtShown[k] = k < slots.Length;
+				rgShown[k + 1] = false;
+				if (rtShown[k])
+				{
+					var opts = k == 1 ? Methods.HybridDirectRoutes : Methods.WarpRoutes;
+					var sel = Methods.Find(opts, Methods.Route(slots[k].Route));
+					rt[k].SelectedItem = sel;
+					rtDesc[k].Text = sel.Desc; optTip.SetToolTip(rtDesc[k], sel.Desc);
+					rtLbl[k].Text = m == Mode.Hybrid && k == 0 ? "بخش WARP" : k == 1 ? "بخش مستقیم" : "اتصال WARP";
+					rgShown[k + 1] = sel.Id == "psiphon";
+					if (rgShown[k + 1]) SelRegion(rg[k + 1], Methods.Region(slots[k].Region));
+				}
+				rtLbl[k].Visible = rt[k].Visible = rtDesc[k].Visible = rtShown[k];
+				rgLbl[k + 1].Visible = rg[k + 1].Visible = rgShown[k + 1];
+			}
+			string bk = BranchRegionKey(m);
+			rgShown[0] = bk != null && (m == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon";
+			if (rgShown[0]) SelRegion(rg[0], Methods.Region(bk));
+			rgLbl[0].Visible = rg[0].Visible = rgShown[0];
+		}
+		finally { optLoading = was; }
+	}
+
+	void RouteChanged(int k)
+	{
+		if (optLoading || loading || rt == null) return;
+		var slots = RouteSlots((Mode)Math.Max(0, mode.SelectedIndex));
+		if (k >= slots.Length) return;
+		Methods.SetRoute(slots[k].Route, (rt[k].SelectedItem as Opt)?.Id ?? "auto");
+		Methods.Save();
+		UpdateRegion();
+	}
+
+	void PsRegionChanged(int k)
+	{
+		if (optLoading || loading || rg == null) return;
+		var m = (Mode)Math.Max(0, mode.SelectedIndex);
+		string key = k == 0 ? BranchRegionKey(m) : RouteSlots(m) is var sl && k - 1 < sl.Length ? sl[k - 1].Region : null;
+		if (key == null) return;
+		int i = rg[k].SelectedIndex;
+		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
+		Methods.Save();
+	}
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

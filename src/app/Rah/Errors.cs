@@ -30,6 +30,10 @@ internal static class Err
 		HybridWarpDown    = "E116", // v0.12.0: حالت ترکیبی — WARP هنگام وصل شدن هنوز آماده نبود (گرم شدن ادامه دارد؛ تا آن موقع مستقیم)
 		HybridDirectDown  = "E117", // v0.12.0: حالت ترکیبی — مستقیم (ByeDPI) سایت‌های آزمون را باز نکرد (در مسابقه می‌ماند؛ WARP جواب می‌دهد)
 		HybridNoRoute     = "E118", // v0.12.0: حالت ترکیبی — نه مستقیم و نه WARP در مهلت کار نکرد
+		WarpRegister      = RoutePlan.WarpRegister,      // E119 v0.11.1: ثبت‌نام WARP جواب نداد (از لاگ aether)
+		WarpNoGateway     = RoutePlan.WarpNoGateway,     // E120 v0.11.1: هیچ دروازهٔ WARP در اسکن جواب نداد
+		WarpTunnelBlocked = RoutePlan.WarpTunnelBlocked, // E121 v0.11.1: دروازه پیدا شد ولی تونل باز نشد (احتمالاً مسدود)
+		WarpNoData        = RoutePlan.WarpNoData,        // E122 v0.11.1: تونل WARP باز شد ولی داده رد نکرد
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -72,6 +76,10 @@ internal static class Err
 		[HybridWarpDown] = "WARP هنوز آماده نیست",
 		[HybridDirectDown] = "اتصال مستقیم سایت‌های آزمون را باز نکرد",
 		[HybridNoRoute] = "نه اتصال مستقیم و نه WARP وصل شد",
+		[WarpRegister] = "ثبت‌نام WARP (api.devices.cloudflare.com) جواب نداد",
+		[WarpNoGateway] = "هیچ دروازهٔ WARP در اسکن جواب نداد",
+		[WarpTunnelBlocked] = "دروازهٔ WARP پیدا شد ولی تونل باز نشد (احتمالاً مسدود)",
+		[WarpNoData] = "تونل WARP باز شد ولی داده رد نکرد",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",
