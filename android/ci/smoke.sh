@@ -43,6 +43,13 @@ echo "direct (no VPN): cloudflare_ip=$BEFORE_IP ipify_ip=$IPIFY_BEFORE" | tee -a
 # main screen (idle)
 adb shell am start -n $PKG/.MainActivity --ei mode 0
 sleep 4; adb exec-out screencap -p > $OUT/screen-main.png
+# v0.11 neon UI: settings and log pages (bottom navigation), then back to home
+adb shell am start -n $PKG/.MainActivity --ei page 2
+sleep 2; adb exec-out screencap -p > $OUT/screen-settings.png
+adb shell am start -n $PKG/.MainActivity --ei page 1
+sleep 2; adb exec-out screencap -p > $OUT/screen-log.png
+adb shell am start -n $PKG/.MainActivity --ei page 0
+sleep 2
 
 # ---------- v0.10.6 notifications (bell): local test configs via the DUMP-guarded test receiver ----------
 NJSON='{ "announcement": { "id": "a-test", "title": "اعلان قدیمی (announcement)", "message": "قالب قدیمی هم یک اعلان حساب می‌شود." },

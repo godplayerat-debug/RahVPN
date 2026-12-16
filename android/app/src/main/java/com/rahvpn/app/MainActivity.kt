@@ -12,17 +12,23 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
+import android.net.TrafficStats
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -30,9 +36,11 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     companion object {
-        val BG = Color.rgb(15, 23, 42); val CARD = Color.rgb(30, 41, 59); val FG = Color.rgb(226, 232, 240); val DIM = Color.rgb(148, 163, 184)
+        val BG = Color.rgb(11, 18, 34); val CARD = Color.rgb(24, 34, 54); val FG = Color.rgb(226, 232, 240); val DIM = Color.rgb(148, 163, 184)
         val GREEN = Color.rgb(34, 197, 94); val RED = Color.rgb(239, 68, 68); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(59, 130, 246)
         val MODES = arrayOf("خودکار (اولویت با خروجی غیرایرانی)", "اتصال با NAT64 (نیاز به IPv6)", "WireGuard (سریع)", "MASQUE (پایدار)", "Psiphon")
+        /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
+        val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon")
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
         val REGIONS = arrayOf(
             "" to "کشور: خودکار", "DE" to "آلمان", "NL" to "هلند", "GB" to "انگلستان", "FR" to "فرانسه", "US" to "آمریکا", "CA" to "کانادا",
@@ -40,66 +48,116 @@ class MainActivity : Activity() {
             "IE" to "ایرلند", "ES" to "اسپانیا", "IT" to "ایتالیا", "PL" to "لهستان", "CZ" to "چک", "RO" to "رومانی", "RS" to "صربستان",
             "LT" to "لیتوانی", "JP" to "ژاپن", "SG" to "سنگاپور", "IN" to "هند", "ID" to "اندونزی", "AU" to "استرالیا")
         fun regionName(code: String) = REGIONS.firstOrNull { it.first == code }?.second ?: code
+
+        /** سرعت به شکل خوانا: «78.4 Mb/s» یا «512 kb/s» (ارقام لاتین مثل طرح). */
+        fun speed(bytesPerSec: Long): String {
+            val bits = bytesPerSec * 8.0
+            return if (bits >= 1_000_000) String.format(java.util.Locale.US, "%.1f Mb/s", bits / 1_000_000) else String.format(java.util.Locale.US, "%d kb/s", (bits / 1000).toLong())
+        }
+        fun clock(sec: Long) = String.format(java.util.Locale.US, "%02d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60)
     }
 
-    private lateinit var badge: TextView; private lateinit var banner: TextView; private lateinit var power: PowerButton
-    private lateinit var method: TextView; private lateinit var info: TextView; private lateinit var mode: Spinner
-    private lateinit var region: Spinner; private lateinit var v6warn: TextView
-    private lateinit var gear: TextView; private lateinit var splitLine: TextView
+    private lateinit var banner: TextView; private lateinit var orb: OrbButton
+    private lateinit var status: TextView; private lateinit var sub: TextView
+    private val chips = ArrayList<ModeChip>(); private var modeIdx = 0
+    private lateinit var region: Spinner; private lateinit var v6warn: TextView; private lateinit var splitLine: TextView
+    private lateinit var downVal: TextView; private lateinit var upVal: TextView
     private lateinit var bell: BellView; private var lastUnread = -1
     private lateinit var logView: TextView; private lateinit var logScroll: ScrollView
+    private lateinit var pages: Array<View>; private lateinit var navs: Array<NavIcon>; private var tab = 0
     private var bannerUrl: String? = null
     private val refresh: () -> Unit = { render() }
+
+    // شمارندهٔ سرعت و زمان اتصال (هر ثانیه)
+    private val ui = Handler(Looper.getMainLooper())
+    private var lastRx = -1L; private var lastTx = -1L; private var lastT = 0L; private var onSince = 0L
+    private val tick = object : Runnable { override fun run() { sampleSpeed(); renderSub(); ui.postDelayed(this, 1000) } }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun tv(text: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         this.text = text; textSize = sp; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
     }
-    private fun card() = GradientDrawable().apply { setColor(CARD); cornerRadius = dp(12).toFloat() }
+    private fun card() = Neon.glass(this, 16)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Neon.BG_TOP; window.navigationBarColor = Neon.BG_BOTTOM
+        modeIdx = App.prefs(this).getInt("mode", 0).coerceIn(0, MODES.size - 1)
+
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(dp(20), dp(16), dp(20), dp(12))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            orientation = LinearLayout.VERTICAL; background = Neon.bg(); layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        // سربرگ: «راه» + نسخه، و نشان وضعیت
-        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(tv("راه", 30f, FG, true)); titles.addView(tv("v$VERSION", 12f, DIM))
+
+        // سربرگ: لوگو + «rah vpn»، زنگولهٔ اعلان‌ها
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(14), dp(16), dp(4)) }
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.rah_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "rah vpn"
+            background = Neon.glass(this@MainActivity, 12, Color.argb(16, 255, 255, 255)); setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        head.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), 0) }
+        val title = GradientText(this, "rah vpn", 24f)
+        titles.addView(title, LinearLayout.LayoutParams(-2, -2))
+        titles.addView(tv("v$VERSION", 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_LTR })
         head.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
-        // v0.10.6: زنگولهٔ اعلان‌ها (کوچک؛ با اعلان خوانده‌نشده کمی بزرگ‌تر با دایرهٔ قرمز شمارنده)
         bell = BellView(this).apply { contentDescription = "notifications"; setOnClickListener { openNotes() } }
-        head.addView(bell, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) })
-        badge = tv("● قطع", 15f, RED, true); head.addView(badge)
-        gear = tv("⚙", 26f, DIM).apply {
-            contentDescription = "settings"; setPadding(dp(14), dp(4), dp(2), dp(4)); setOnClickListener { showMenu() }
-        }
-        head.addView(gear)
-        root.addView(head)
+        head.addView(bell, LinearLayout.LayoutParams(dp(36), dp(36)))
+        root.addView(head, LinearLayout.LayoutParams(-1, -2))
 
-        banner = tv("", 13f, AMBER, true).apply { gravity = Gravity.CENTER; visibility = View.GONE; setPadding(0, dp(6), 0, dp(6)) }
+        banner = tv("", 13f, AMBER, true).apply {
+            gravity = Gravity.CENTER; visibility = View.GONE; setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = Neon.glass(this@MainActivity, 12, Color.argb(30, 245, 158, 11), Color.argb(90, 245, 158, 11))
+        }
         banner.setOnClickListener { bannerUrl?.let { open(it) } }
-        root.addView(banner, LinearLayout.LayoutParams(-1, -2))
+        root.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(6), dp(20), 0) })
 
-        power = PowerButton(this).apply { contentDescription = "connect"; setOnClickListener { toggle() } }
-        root.addView(FrameLayout(this).apply { addView(power, FrameLayout.LayoutParams(dp(200), dp(200), Gravity.CENTER)) },
-            LinearLayout.LayoutParams(-1, dp(220)).apply { topMargin = dp(8) })
+        val content = FrameLayout(this)
+        pages = arrayOf(homePage(), logPage(), settingsPage())
+        for (p in pages) content.addView(p, FrameLayout.LayoutParams(-1, -1))
+        root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        method = tv("", 18f, FG, true).apply { gravity = Gravity.CENTER }
-        info = tv("روی دکمه بزنید", 13f, DIM).apply { gravity = Gravity.CENTER }
-        root.addView(method, LinearLayout.LayoutParams(-1, -2)); root.addView(info, LinearLayout.LayoutParams(-1, -2))
-
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)) }
-        panel.addView(tv("حالت اتصال", 12f, DIM))
-        mode = spinner(MODES).apply {
-            setSelection(App.prefs(this@MainActivity).getInt("mode", 0).coerceIn(0, MODES.size - 1))
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(a: AdapterView<*>?, v: View?, pos: Int, id: Long) { App.prefs(this@MainActivity).edit().putInt("mode", pos).apply(); updateMode() }
-                override fun onNothingSelected(a: AdapterView<*>?) {}
-            }
+        // نوار پایین: خانه، گزارش، تنظیمات
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Neon.glass(this@MainActivity, 22, Color.argb(22, 255, 255, 255)); setPadding(dp(8), 0, dp(8), 0)
         }
+        navs = arrayOf(NavIcon(this, NavIcon.HOME), NavIcon(this, NavIcon.STATS), NavIcon(this, NavIcon.SETTINGS))
+        navs.forEachIndexed { i, n -> n.setOnClickListener { show(i) }; nav.addView(n, LinearLayout.LayoutParams(0, dp(56), 1f)) }
+        root.addView(nav, LinearLayout.LayoutParams(-1, dp(58)).apply { setMargins(dp(16), dp(6), dp(16), dp(12)) })
+
+        setContentView(root)
+        show(0)
+        updateMode()
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 2)
+        handleIntent(intent)
+    }
+
+    /** صفحهٔ اصلی: گوی، وضعیت، تراشهٔ روش‌ها، کارت‌های سرعت. */
+    private fun homePage(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(4), 0, dp(12)) }
+
+        orb = OrbButton(this).apply { contentDescription = "connect"; setOnClickListener { toggle() } }
+        col.addView(FrameLayout(this).apply { addView(orb, FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER)) },
+            LinearLayout.LayoutParams(-1, dp(256)).apply { topMargin = dp(4) })
+
+        status = tv("قطع", 30f, FG, true).apply { gravity = Gravity.CENTER }
+        sub = tv("روی دکمه بزنید", 13.5f, DIM).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0) }
+        col.addView(status, LinearLayout.LayoutParams(-1, -2)); col.addView(sub, LinearLayout.LayoutParams(-1, -2))
+
+        // تراشه‌های روش اتصال (در صفحهٔ باریک افقی اسکرول می‌شوند)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(14), 0, dp(14), 0) }
+        CHIPS.forEachIndexed { i, (g, name) ->
+            val c = ModeChip(this, g, name).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
+            chips.add(c); row.addView(c, LinearLayout.LayoutParams(dp(76), dp(84)).apply { marginStart = dp(4); marginEnd = dp(4) })
+        }
+        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(row) }
+        col.addView(hs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        row.gravity = Gravity.CENTER_HORIZONTAL
+
+        // کشور سایفون، هشدار IPv6، خلاصهٔ جداسازی
+        val opts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
         region = spinner(REGIONS.map { if (it.first.isEmpty()) it.second else "${it.second} (${it.first})" }.toTypedArray()).apply {
+            background = card(); setPadding(dp(12), dp(4), dp(12), dp(4))
             val saved = App.prefs(this@MainActivity).getString("psiphonRegion", "") ?: ""
             setSelection(REGIONS.indexOfFirst { it.first == saved }.coerceAtLeast(0))
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -107,32 +165,71 @@ class MainActivity : Activity() {
                 override fun onNothingSelected(a: AdapterView<*>?) {}
             }
         }
-        v6warn = tv("⚠ این اینترنت IPv6 عمومی ندارد؛ روش‌های NAT64 احتمالاً وصل نمی‌شوند.", 12f, AMBER).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL }
-        panel.addView(mode, LinearLayout.LayoutParams(-1, -2))
-        panel.addView(region, LinearLayout.LayoutParams(-1, -2))
-        panel.addView(v6warn, LinearLayout.LayoutParams(-1, -2))
-        splitLine = tv("", 12f, BLUE).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(4), 0, 0); setOnClickListener { openSplit() } }
-        panel.addView(splitLine, LinearLayout.LayoutParams(-1, -2))
-        root.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        opts.addView(region, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        v6warn = tv("⚠ این اینترنت IPv6 عمومی ندارد؛ روش NAT64 احتمالاً وصل نمی‌شود.", 12f, AMBER).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
+        opts.addView(v6warn, LinearLayout.LayoutParams(-1, -2))
+        splitLine = tv("", 12f, Neon.SKY).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0); setOnClickListener { openSplit() } }
+        opts.addView(splitLine, LinearLayout.LayoutParams(-1, -2))
+        col.addView(opts, LinearLayout.LayoutParams(-1, -2))
 
-        logView = tv("", 11f, DIM).apply { setPadding(dp(10), dp(8), dp(10), dp(8)); textDirection = View.TEXT_DIRECTION_ANY_RTL }
+        // کارت‌های سرعت
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(16), 0, dp(16), 0) }
+        downVal = statCard(stats, "دانلود", false); upVal = statCard(stats, "آپلود", true)
+        col.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+
+        return ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col) }
+    }
+
+    private fun statCard(parent: LinearLayout, label: String, up: Boolean): TextView {
+        val c = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = card(); setPadding(dp(14), dp(12), dp(14), dp(12)) }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(tv(label, 12f, DIM))
+        val v = tv("—", 15f, FG, true).apply { textDirection = View.TEXT_DIRECTION_LTR; gravity = Gravity.START }
+        texts.addView(v)
+        c.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        c.addView(ArrowBadge(this, up), LinearLayout.LayoutParams(dp(32), dp(32)))
+        parent.addView(c, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+        return v
+    }
+
+    /** صفحهٔ گزارش اتصال. */
+    private fun logPage(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(4)) }
+        col.addView(tv("گزارش اتصال", 18f, FG, true).apply { setPadding(dp(4), 0, dp(4), dp(8)) })
+        logView = tv("", 11.5f, DIM).apply { setPadding(dp(12), dp(10), dp(12), dp(10)); textDirection = View.TEXT_DIRECTION_ANY_RTL; setTextIsSelectable(true) }
         logScroll = ScrollView(this).apply { background = card(); addView(logView) }
-        root.addView(logScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12) })
+        col.addView(logScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        return col
+    }
 
-        val about = tv("درباره ما (کانال تلگرام)", 14f, BLUE).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(4)) }
-        about.setOnClickListener { open(TELEGRAM) }
-        root.addView(about, LinearLayout.LayoutParams(-1, -2))
-        setContentView(root)
+    /** صفحهٔ تنظیمات. */
+    private fun settingsPage(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(4)) }
+        col.addView(tv("تنظیمات", 18f, FG, true).apply { setPadding(dp(4), 0, dp(4), dp(8)) })
+        fun row(title: String, hint: String, onClick: (() -> Unit)?) {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(16), dp(14), dp(16), dp(14)) }
+            r.addView(tv(title, 15f, FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL })
+            if (hint.isNotEmpty()) r.addView(tv(hint, 12f, DIM).apply { textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(0, dp(3), 0, 0) })
+            if (onClick != null) { r.isClickable = true; r.setOnClickListener { onClick() } }
+            col.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
+        row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }
+        row("اعلان‌ها", "خبرها و پیام‌های برنامه") { openNotes() }
+        row("کانال تلگرام", "اخبار و نسخه‌های جدید") { open(TELEGRAM) }
+        row("درباره", "rah vpn  v$VERSION — رایگان و متن‌باز", null)
+        return ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
+    }
 
-        updateMode()
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 2)
-        handleIntent(intent)
+    private fun show(i: Int) {
+        tab = i
+        pages.forEachIndexed { j, p -> p.visibility = if (j == i) View.VISIBLE else View.GONE }
+        navs.forEachIndexed { j, n -> n.active = j == i }
+        if (i == 1) logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun spinner(items: Array<String>) = Spinner(this).apply {
         setPopupBackgroundDrawable(ColorDrawable(CARD))
         adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_spinner_item, items) {
-            // متن بلند (مثل «خودکار (اولویت با خروجی غیرایرانی)») تا دو خط شکسته می‌شود و بریده نمی‌شود
             override fun getView(p: Int, v: View?, g: ViewGroup) = (super.getView(p, v, g) as TextView).apply {
                 setTextColor(FG); textSize = 14f; textDirection = View.TEXT_DIRECTION_RTL
                 isSingleLine = false; maxLines = 2; ellipsize = null; setHorizontallyScrolling(false) }
@@ -142,10 +239,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun selectMode(i: Int, save: Boolean) {
+        modeIdx = i.coerceIn(0, MODES.size - 1)
+        if (save) App.prefs(this).edit().putInt("mode", modeIdx).apply()
+        updateMode()
+    }
+
     /** انتخاب کشور فقط در حالت Psiphon؛ هشدار IPv6 فقط در حالت NAT64. */
     private fun updateMode() {
         if (!::region.isInitialized || !::v6warn.isInitialized) return
-        val m = Mode.values()[mode.selectedItemPosition]
+        chips.forEachIndexed { j, c -> c.chosen = j == modeIdx }
+        val m = Mode.values()[modeIdx]
         region.visibility = if (m == Mode.Psiphon) View.VISIBLE else View.GONE
         v6warn.visibility = if (m == Mode.Foreign && !Candidate.hasIPv6(this)) View.VISIBLE else View.GONE
     }
@@ -155,45 +259,39 @@ class MainActivity : Activity() {
     /** برای تست خودکار: am start ... --ez autoconnect true [--ei mode N] [--es region XX] | --ez disconnect true */
     private fun handleIntent(i: Intent?) {
         if (i == null) return
-        if (i.hasExtra("mode")) mode.setSelection(i.getIntExtra("mode", 0).coerceIn(0, MODES.size - 1))
+        if (i.hasExtra("mode")) selectMode(i.getIntExtra("mode", 0), true)
         if (i.hasExtra("region")) {   // تست خودکار: --es region DE
             val code = i.getStringExtra("region") ?: ""
             val idx = REGIONS.indexOfFirst { it.first == code }.coerceAtLeast(0)
             region.setSelection(idx); App.prefs(this).edit().putString("psiphonRegion", REGIONS[idx].first).commit()
         }
-        // برای اسکرین‌شات خودکار: --ez open_split true [--es tab sites] | --ez show_menu true
+        // برای اسکرین‌شات خودکار: --ez open_split true [--es tab sites] | --ez show_menu true | --ei page N
+        if (i.hasExtra("page")) show(i.getIntExtra("page", 0).coerceIn(0, 2))
         if (i.getBooleanExtra("open_split", false)) { i.removeExtra("open_split"); openSplit(i.getStringExtra("tab")) }
-        if (i.getBooleanExtra("show_menu", false)) { i.removeExtra("show_menu"); gear.post { showMenu() } }
+        if (i.getBooleanExtra("show_menu", false)) { i.removeExtra("show_menu"); show(2) }
         if (i.getBooleanExtra("open_notifs", false)) { i.removeExtra("open_notifs"); bell.post { openNotes() } }
         if (i.getBooleanExtra("disconnect", false)) { i.removeExtra("disconnect"); RahVpnService.stop(this) }
         if (i.getBooleanExtra("autoconnect", false) && State.status == State.S.Off) { i.removeExtra("autoconnect"); connect() }
     }
 
-    override fun onResume() { super.onResume(); State.listen(refresh); render() }
-    override fun onPause() { State.unlisten(refresh); super.onPause() }
+    override fun onResume() { super.onResume(); State.listen(refresh); render(); lastRx = -1; ui.removeCallbacks(tick); ui.post(tick) }
+    override fun onPause() { ui.removeCallbacks(tick); State.unlisten(refresh); super.onPause() }
 
     private fun toggle() { if (State.status == State.S.Off) connect() else RahVpnService.stop(this) }
 
     private fun connect() {
         if (State.remote?.deprecated == true) return
         val p = VpnService.prepare(this)
-        if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, Mode.values()[mode.selectedItemPosition])
+        if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, Mode.values()[modeIdx])
     }
 
     @Deprecated("Activity API")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
-        if (req == 1 && res == RESULT_OK) RahVpnService.start(this, Mode.values()[mode.selectedItemPosition])
+        if (req == 1 && res == RESULT_OK) RahVpnService.start(this, Mode.values()[modeIdx])
         else if (req == 1) State.log("مجوز VPN داده نشد")
     }
 
-    /** منوی تنظیمات (⚙) */
-    private fun showMenu() {
-        val m = android.widget.PopupMenu(this, gear)
-        m.menu.add(0, 1, 0, "جداسازی تونل (برنامه‌ها و سایت‌ها)")
-        m.setOnMenuItemClickListener { if (it.itemId == 1) openSplit(); true }
-        m.show()
-    }
     private fun openSplit(tab: String? = null) = startActivity(Intent(this, SplitActivity::class.java).putExtra("tab", tab ?: "apps"))
 
     private fun renderSplit() {
@@ -204,18 +302,37 @@ class MainActivity : Activity() {
 
     private fun open(u: String) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } catch (_: Exception) { } }
 
+    /** سرعت لحظه‌ای ترافیک این برنامه (موتورها و تونل زیر همین شناسهٔ کاربری اجرا می‌شوند). */
+    private fun sampleSpeed() {
+        if (!::downVal.isInitialized) return
+        if (State.status != State.S.On) { downVal.text = "—"; upVal.text = "—"; lastRx = -1; return }
+        val uid = Process.myUid(); val rx = TrafficStats.getUidRxBytes(uid); val tx = TrafficStats.getUidTxBytes(uid); val t = SystemClock.elapsedRealtime()
+        if (rx < 0 || tx < 0) { downVal.text = "—"; upVal.text = "—"; return }
+        if (lastRx >= 0 && t > lastT) {
+            val dt = (t - lastT) / 1000.0
+            downVal.text = speed(((rx - lastRx).coerceAtLeast(0) / dt).toLong()); upVal.text = speed(((tx - lastTx).coerceAtLeast(0) / dt).toLong())
+        }
+        lastRx = rx; lastTx = tx; lastT = t
+    }
+
+    /** خط زیر وضعیت: روش برنده و زمان اتصال، یا پیام جاری. */
+    private fun renderSub() {
+        if (!::sub.isInitialized) return
+        sub.text = if (State.status == State.S.On && State.title.isNotEmpty()) "${State.title} · ${clock((SystemClock.elapsedRealtime() - onSince) / 1000)}" else State.info
+    }
+
     private fun render() {
         when (State.status) {
-            State.S.Off -> { badge.text = "● قطع"; badge.setTextColor(RED); power.set("اتصال", RED) }
-            State.S.Connecting -> { badge.text = "● در حال اتصال"; badge.setTextColor(AMBER); power.set("لغو", AMBER) }
-            State.S.On -> { badge.text = "● متصل"; badge.setTextColor(GREEN); power.set("قطع", GREEN) }
+            State.S.Off -> { orb.state = OrbButton.St.Off; status.text = "قطع"; status.setTextColor(FG); onSince = 0 }
+            State.S.Connecting -> { orb.state = OrbButton.St.Connecting; status.text = "در حال اتصال…"; status.setTextColor(Neon.AMBER); onSince = 0 }
+            State.S.On -> { orb.state = OrbButton.St.On; status.text = "متصل"; status.setTextColor(Neon.SKY); if (onSince == 0L) onSince = SystemClock.elapsedRealtime() }
         }
-        method.text = if (State.status == State.S.On) State.title else ""
-        info.text = State.info
-        mode.isEnabled = State.status == State.S.Off; region.isEnabled = mode.isEnabled
+        renderSub()
+        val idle = State.status == State.S.Off
+        chips.forEach { it.isEnabled = idle }; region.isEnabled = idle
         renderSplit()
         logView.text = synchronized(State.logs) { State.logs.joinToString("\n") }
-        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        if (tab == 1) logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
         renderRemote()
         renderBell()
     }
@@ -239,11 +356,11 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
         if (list.isEmpty()) box.addView(tv("اعلانی نیست", 14f, DIM).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(16)) }, LinearLayout.LayoutParams(-1, -2))
         for (n in list) {
-            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(12), dp(10), dp(12), dp(10)) }
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Neon.glass(this@MainActivity, 12, CARD); setPadding(dp(12), dp(10), dp(12), dp(10)) }
             c.addView(tv(n.title, 15f, FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
             if (!n.date.isNullOrEmpty()) c.addView(tv(n.date, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
             if (n.message.isNotEmpty()) c.addView(tv(n.message, 13f, FG).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(4), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
-            n.url?.let { u -> c.addView(tv("باز کردن لینک", 13f, BLUE, true).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(6), 0, dp(2)); setOnClickListener { open(u) } }, LinearLayout.LayoutParams(-1, -2)) }
+            n.url?.let { u -> c.addView(tv("باز کردن لینک", 13f, Neon.SKY, true).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(6), 0, dp(2)); setOnClickListener { open(u) } }, LinearLayout.LayoutParams(-1, -2)) }
             box.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
         val sv = ScrollView(this).apply { addView(box) }
@@ -255,15 +372,14 @@ class MainActivity : Activity() {
         val r = State.remote ?: return
         when {
             r.deprecated -> {
-                power.isEnabled = false; showBanner("این نسخه منسوخ شده؛ برای دریافت نسخهٔ جدید بزنید", r.download)
-                info.text = r.deprecatedMsg ?: "این نسخه دیگر پشتیبانی نمی‌شود."
-                if (!App.seen(this, "dep-$VERSION")) dialog("راه", (r.deprecatedMsg ?: "این نسخه منسوخ شده است.") + "\n\n" + r.download)
+                orb.isEnabled = false; showBanner("این نسخه منسوخ شده؛ برای دریافت نسخهٔ جدید بزنید", r.download)
+                sub.text = r.deprecatedMsg ?: "این نسخه دیگر پشتیبانی نمی‌شود."
+                if (!App.seen(this, "dep-$VERSION")) dialog("rah vpn", (r.deprecatedMsg ?: "این نسخه منسوخ شده است.") + "\n\n" + r.download)
                 return
             }
             Remote.isNewer(r.latest) -> showBanner("نسخهٔ جدید ${r.latest} آمد — دانلود", r.download)
         }
-        // v0.10.6: announcement قدیمی دیگر پنجرهٔ تک‌باره یا نوار بالا ندارد؛ یکی از اعلان‌های بخش اعلان‌هاست (زنگوله)
-        r.pendingMessage?.let { r.pendingMessage = null; dialog("راه", it) }
+        r.pendingMessage?.let { r.pendingMessage = null; dialog("rah vpn", it) }
     }
 
     private fun showBanner(text: String, url: String?) { banner.text = text; bannerUrl = url; banner.visibility = View.VISIBLE }
@@ -272,27 +388,15 @@ class MainActivity : Activity() {
     }
 }
 
-/** دکمهٔ گرد بزرگ با حلقهٔ رنگی و آیکون پاور (هم‌شکل نسخهٔ ویندوز). */
-class PowerButton(c: Context) : View(c) {
-    private var label = "اتصال"; private var ring = MainActivity.RED
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    init { isClickable = true; isFocusable = true }
-    fun set(text: String, color: Int) { if (text != label || color != ring) { label = text; ring = color; invalidate() } }
-
-    override fun onDraw(cv: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
-        val r = RectF(6 * d, 6 * d, w - 6 * d, h - 6 * d)
-        p.style = Paint.Style.FILL
-        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.rgb(51, 65, 85), Color.rgb(30, 41, 59), Shader.TileMode.CLAMP)
-        cv.drawOval(r, p); p.shader = null
-        p.style = Paint.Style.STROKE; p.strokeWidth = 6 * d; p.color = ring; p.strokeCap = Paint.Cap.ROUND
-        cv.drawOval(r, p)
-        val cx = w / 2; val ir = 22 * d; val cy = h / 2 - 26 * d
-        p.strokeWidth = 5 * d
-        cv.drawArc(RectF(cx - ir, cy - ir, cx + ir, cy + ir), -60f, 300f, false, p)
-        cv.drawLine(cx, cy - ir - 6 * d, cx, cy + 0 * d, p)
-        p.style = Paint.Style.FILL; p.color = MainActivity.FG; p.textSize = 22 * d; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
-        cv.drawText(label, cx, h / 2 + 42 * d, p)
+/** متن با گرادیان فیروزه‌ای روشن (عنوان «rah vpn»). */
+class GradientText(c: Context, text: String, sp: Float) : TextView(c) {
+    init {
+        this.text = text; textSize = sp; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        setTextColor(Neon.SKY); textDirection = View.TEXT_DIRECTION_LTR; letterSpacing = 0.02f
+    }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(Neon.CYAN, Neon.SKY, Color.rgb(196, 181, 253)), null, Shader.TileMode.CLAMP)
     }
 }
 
