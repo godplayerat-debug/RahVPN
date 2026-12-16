@@ -178,7 +178,8 @@ class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
 
     private fun drawGlyph(cv: Canvas, cx: Float, cy: Float, s: Float, col: Int, d: Float) {
         val k = s / 24f; val ox = cx - 12 * k; val oy = cy - 12 * k
-        fun X(v: Float) = ox + v * k; fun Y(v: Float) = oy + v * k
+        fun X(v: Float) = ox + v * k
+        fun Y(v: Float) = oy + v * k
         p.shader = null; p.color = col; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
         when (glyph) {
             Glyph.Auto -> { p.style = Paint.Style.FILL; cv.drawPath(Neon.bolt(cx, cy, s), p) }
