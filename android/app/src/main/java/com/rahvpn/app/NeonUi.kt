@@ -168,11 +168,14 @@ class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
         p.color = Neon.GLASS_BORDER
         cv.drawRoundRect(r, rad, rad, p); p.shader = null
 
-        val col = color(); val ic = 26 * d; val icx = w / 2; val icy = h * 0.40f
+        val col = color(); val ic = minOf(26 * d, w * 0.42f); val icx = w / 2; val icy = h * 0.40f
         drawGlyph(cv, icx, icy, ic, col, d)
 
         p.style = Paint.Style.FILL; p.shader = null; p.color = if (chosen) col else Neon.FG
-        p.textSize = 11.5f * d; p.textAlign = Paint.Align.CENTER; p.typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        p.textAlign = Paint.Align.CENTER; p.typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        p.textSize = 11.5f * d
+        val room = w - 8 * d   // نام بلند (WireGuard) در تراشهٔ باریک کوچک‌تر می‌شود تا بریده نشود
+        val tw = p.measureText(label); if (tw > room) p.textSize = p.textSize * room / tw
         cv.drawText(label, w / 2, h * 0.80f, p)
     }
 

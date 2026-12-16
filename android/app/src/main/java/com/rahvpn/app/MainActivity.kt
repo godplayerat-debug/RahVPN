@@ -27,7 +27,6 @@ import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -95,7 +94,7 @@ class MainActivity : Activity() {
             background = Neon.glass(this@MainActivity, 12, Color.argb(16, 255, 255, 255)); setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         head.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
-        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(12), 0) }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.RIGHT; setPadding(dp(12), 0, dp(12), 0) }
         val title = GradientText(this, "rah vpn", 24f)
         titles.addView(title, LinearLayout.LayoutParams(-2, -2))
         titles.addView(tv("v$VERSION", 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_LTR })
@@ -136,23 +135,26 @@ class MainActivity : Activity() {
     private fun homePage(): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(4), 0, dp(12)) }
 
+        // اندازهٔ گوی با صفحه تنظیم می‌شود تا در گوشی‌های کوچک هم کارت‌های سرعت دیده شوند
+        val dm = resources.displayMetrics
+        val orbPx = minOf(dp(250), (dm.widthPixels * 0.64f).toInt(), (dm.heightPixels * 0.31f).toInt())
         orb = OrbButton(this).apply { contentDescription = "connect"; setOnClickListener { toggle() } }
-        col.addView(FrameLayout(this).apply { addView(orb, FrameLayout.LayoutParams(dp(250), dp(250), Gravity.CENTER)) },
-            LinearLayout.LayoutParams(-1, dp(256)).apply { topMargin = dp(4) })
+        col.addView(FrameLayout(this).apply { addView(orb, FrameLayout.LayoutParams(orbPx, orbPx, Gravity.CENTER)) },
+            LinearLayout.LayoutParams(-1, orbPx + dp(6)).apply { topMargin = dp(2) })
 
         status = tv("قطع", 30f, FG, true).apply { gravity = Gravity.CENTER }
         sub = tv("روی دکمه بزنید", 13.5f, DIM).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0) }
         col.addView(status, LinearLayout.LayoutParams(-1, -2)); col.addView(sub, LinearLayout.LayoutParams(-1, -2))
 
         // تراشه‌های روش اتصال (در صفحهٔ باریک افقی اسکرول می‌شوند)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(14), 0, dp(14), 0) }
+        // پنج تراشه همیشه در یک ردیف کامل دیده می‌شوند (عرض هر کدام از صفحه، حداکثر ۷۶dp)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(12), 0, dp(12), 0) }
+        val chipW = minOf(dp(76), (dm.widthPixels - dp(24)) / CHIPS.size - dp(6))
         CHIPS.forEachIndexed { i, (g, name) ->
             val c = ModeChip(this, g, name).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
-            chips.add(c); row.addView(c, LinearLayout.LayoutParams(dp(76), dp(84)).apply { marginStart = dp(4); marginEnd = dp(4) })
+            chips.add(c); row.addView(c, LinearLayout.LayoutParams(chipW, dp(80)).apply { marginStart = dp(3); marginEnd = dp(3) })
         }
-        val hs = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(row) }
-        col.addView(hs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        row.gravity = Gravity.CENTER_HORIZONTAL
+        col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
 
         // کشور سایفون، هشدار IPv6، خلاصهٔ جداسازی
         val opts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
@@ -216,7 +218,7 @@ class MainActivity : Activity() {
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }
         row("اعلان‌ها", "خبرها و پیام‌های برنامه") { openNotes() }
         row("کانال تلگرام", "اخبار و نسخه‌های جدید") { open(TELEGRAM) }
-        row("درباره", "rah vpn  v$VERSION — رایگان و متن‌باز", null)
+        row("درباره", "نسخهٔ $VERSION", null)
         return ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
     }
 
@@ -331,7 +333,7 @@ class MainActivity : Activity() {
         val idle = State.status == State.S.Off
         chips.forEach { it.isEnabled = idle }; region.isEnabled = idle
         renderSplit()
-        logView.text = synchronized(State.logs) { State.logs.joinToString("\n") }
+        logView.text = synchronized(State.logs) { if (State.logs.isEmpty()) "هنوز گزارشی نیست؛ بعد از اتصال اینجا پر می‌شود." else State.logs.joinToString("\n") }
         if (tab == 1) logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
         renderRemote()
         renderBell()
