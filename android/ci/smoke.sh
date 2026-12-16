@@ -206,6 +206,36 @@ adb shell am start -n $PKG/.MainActivity --ei mode 7
 sleep 3; adb exec-out screencap -p > $OUT/screen-outline-options.png
 adb shell am start -n $PKG/.MainActivity --ei mode 0
 sleep 2
+# ---------- v0.11.0: cancel while connecting (E501) — every engine must be gone ----------
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 0
+sleep 6
+adb shell am start -n $PKG/.MainActivity --ez disconnect true
+sleep 8
+adb logcat -d -s RahVPN:* > $OUT/logcat-cancel.txt
+engines > $OUT/engines-cancel.txt
+CANCEL_OK=0; grep -q "E501" $OUT/logcat-cancel.txt && [ "$(wc -l < $OUT/engines-cancel.txt)" = 0 ] && CANCEL_OK=1
+echo "cancel: E501_logged=$(grep -c E501 $OUT/logcat-cancel.txt) engines_left=$(wc -l < $OUT/engines-cancel.txt) CANCEL_OK=$CANCEL_OK" | tee -a $R
+
+# ---------- v0.11.0: watchdog — winner engine killed while connected (WireGuard) => E303, tunnel closed, no engine left ----------
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 2
+TW=$(wait_connected 120)
+WD_OK=0
+if [ "$TW" -ge 0 ]; then
+  sleep 3
+  WPID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
+  adb shell "su 0 kill -9 $WPID" 2>&1 | tee -a $OUT/watchdog-kill.txt
+  sleep 12
+  adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
+  adb exec-out screencap -p > $OUT/screen-watchdog-error.png
+  engines > $OUT/engines-watchdog.txt
+  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_TEARDOWN" $OUT/logcat-watchdog.txt && [ "$(wc -l < $OUT/engines-watchdog.txt)" = 0 ] && WD_OK=1
+fi
+echo "watchdog: connect_s=$TW killed_pid=$WPID E303=$(grep -c E303 $OUT/logcat-watchdog.txt 2>/dev/null) engines_left=$(wc -l < $OUT/engines-watchdog.txt 2>/dev/null) WATCHDOG_OK=$WD_OK" | tee -a $R
+grep -E "E30[0-9]|نگهبان|تاخیر" $OUT/logcat-watchdog.txt 2>/dev/null | sed 's/^/  /' | tee -a $R
+adb shell am start -n $PKG/.MainActivity --ez disconnect true
+sleep 4
 engines > $OUT/engines-final2.txt
 echo "engines after all mode passes: $(wc -l < $OUT/engines-final2.txt)" | tee -a $R
 
@@ -239,5 +269,11 @@ for g in SPLIT_SITES_BYPASS SPLIT_SITES_ONLY SPLIT_APP_BYPASS SPLIT_APP_ONLY SPL
   grep -q "^${g}_VERIFIED" $R || { echo "FAIL: $g not verified"; fail=1; }
 done
 [ "$NOTIF_OK" = 1 ] || { echo "FAIL: notifications bell/list"; fail=1; }
+# regression (0.11.0 first build): rah-outline built as GOOS=linux was killed by Android seccomp (SIGSYS) when it started ciadpi
+grep -q "^DIRECT_TUNNEL_VERIFIED" $R || { echo "FAIL: Direct (ByeDPI) did not connect"; fail=1; }
+grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; fail=1; }
+grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
+[ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
+[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not close the tunnel after the engine died (E303)"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

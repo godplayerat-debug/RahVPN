@@ -100,7 +100,7 @@ object Split {
  * تصمیم می‌گیرد مستقیم برود یا به SOCKS موتور. خود برنامه از VPN مستثناست، پس سوکت‌های «مستقیم» و
  * DNS آن‌ها از شبکهٔ واقعی می‌روند (همان dns-direct ویندوز).
  */
-class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig) : Closeable {
+class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, private val irDirect: Boolean = false) : Closeable {
     private val server = ServerSocket(0, 256, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
     @Volatile private var closed = false
@@ -120,7 +120,11 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig) : 
     override fun close() { closed = true; q(server); open.toList().forEach { q(it) }; open.clear(); pool.shutdownNow() }
 
     /** host = نام دامنه، یا null برای IP خام */
-    private fun direct(host: String?): Boolean { val m = host != null && cfg.matches(host); return if (cfg.only) !m else m }
+    private fun direct(host: String?): Boolean {
+        // irDirect: دامنه‌های ایرانی (.ir) همیشه مستقیم (همان domain_suffix ir در sing-box ویندوز)
+        if (irDirect && host != null && cfg.only.not() && Split.matches(host, listOf("ir", "xn--mgba3a4f16a"))) return true
+        val m = host != null && cfg.matches(host); return if (cfg.only) !m else m
+    }
 
     private fun q(c: Closeable?) { try { c?.close() } catch (_: Exception) { } }
     private fun <T : Closeable> track(c: T): T { open.add(c); return c }

@@ -51,6 +51,13 @@ class MainActivity : Activity() {
             "IE" to "ایرلند", "ES" to "اسپانیا", "IT" to "ایتالیا", "PL" to "لهستان", "CZ" to "چک", "RO" to "رومانی", "RS" to "صربستان",
             "LT" to "لیتوانی", "JP" to "ژاپن", "SG" to "سنگاپور", "IN" to "هند", "ID" to "اندونزی", "AU" to "استرالیا")
         fun regionName(code: String) = REGIONS.firstOrNull { it.first == code }?.second ?: code
+        /** پرچم کشور با ایموجی (کد دوحرفی ISO) — به‌جای فایل‌های پرچم ویندوز. */
+        fun flag(cc: String?): String {
+            if (cc == null || cc.length != 2 || !cc.all { it in 'A'..'Z' || it in 'a'..'z' }) return ""
+            return cc.uppercase(java.util.Locale.US).map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+        }
+        fun countryName(cc: String?): String = if (cc.isNullOrEmpty()) "—" else
+            REGIONS.firstOrNull { it.first.equals(cc, true) }?.second ?: java.util.Locale("", cc).getDisplayCountry(java.util.Locale("fa")).ifEmpty { cc }
 
         /** سرعت به شکل خوانا: «78.4 Mb/s» یا «512 kb/s» (ارقام لاتین مثل طرح). */
         fun speed(bytesPerSec: Long): String {
@@ -65,7 +72,8 @@ class MainActivity : Activity() {
     private val chips = ArrayList<ModeChip>(); private var modeIdx = 0
     private lateinit var region: Spinner; private lateinit var v6warn: TextView; private lateinit var splitLine: TextView
     private lateinit var optBox: LinearLayout; private lateinit var modeNote: TextView
-    private lateinit var downVal: TextView; private lateinit var upVal: TextView
+    private lateinit var downVal: TextView; private lateinit var upVal: TextView; private lateinit var pingVal: TextView
+    private lateinit var exitVal: TextView; private lateinit var exitTitle: TextView; private lateinit var timeVal: TextView; private lateinit var errLine: TextView
     private lateinit var bell: BellView; private var lastUnread = -1
     private lateinit var logView: TextView; private lateinit var logScroll: ScrollView
     private lateinit var pages: Array<View>; private lateinit var navs: Array<NavIcon>; private var tab = 0
@@ -150,6 +158,8 @@ class MainActivity : Activity() {
         status = tv("قطع", 30f, FG, true).apply { gravity = Gravity.CENTER }
         sub = tv("روی دکمه بزنید", 13.5f, DIM).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0) }
         col.addView(status, LinearLayout.LayoutParams(-1, -2)); col.addView(sub, LinearLayout.LayoutParams(-1, -2))
+        errLine = tv("", 12f, Neon.RED).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0); visibility = View.GONE }
+        col.addView(errLine, LinearLayout.LayoutParams(-1, -2))
 
         // تراشه‌های روش اتصال: دو ردیف (۵ + ۴)؛ عرض هر تراشه از صفحه، حداکثر ۷۶dp
         val chipW = minOf(dp(76), (dm.widthPixels - dp(24)) / 5 - dp(6))
@@ -166,7 +176,7 @@ class MainActivity : Activity() {
 
         // کشور سایفون، هشدار IPv6، خلاصهٔ جداسازی
         val opts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
-        region = spinner(REGIONS.map { if (it.first.isEmpty()) it.second else "${it.second} (${it.first})" }.toTypedArray()).apply {
+        region = spinner(REGIONS.map { if (it.first.isEmpty()) "🌐 " + it.second else "${flag(it.first)} ${it.second} (${it.first})" }.toTypedArray()).apply {
             background = card(); setPadding(dp(12), dp(4), dp(12), dp(4))
             val saved = App.prefs(this@MainActivity).getString("psiphonRegion", "") ?: ""
             setSelection(REGIONS.indexOfFirst { it.first == saved }.coerceAtLeast(0))
@@ -189,20 +199,25 @@ class MainActivity : Activity() {
 
         // کارت‌های سرعت
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(16), 0, dp(16), 0) }
-        downVal = statCard(stats, "دانلود", false); upVal = statCard(stats, "آپلود", true)
+        downVal = statCard(stats, "دانلود", ArrowBadge(this, false)); upVal = statCard(stats, "آپلود", ArrowBadge(this, true)); pingVal = statCard(stats, "تاخیر", null)
         col.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        // خروجی (پرچم، کشور، IP) و مدت اتصال
+        val info = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(16), 0, dp(16), 0) }
+        exitVal = statCard(info, "خروجی", null); exitTitle = (exitVal.parent as LinearLayout).getChildAt(0) as TextView
+        timeVal = statCard(info, "مدت اتصال", null)
+        col.addView(info, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         return ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(col) }
     }
 
-    private fun statCard(parent: LinearLayout, label: String, up: Boolean): TextView {
-        val c = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = card(); setPadding(dp(14), dp(12), dp(14), dp(12)) }
+    private fun statCard(parent: LinearLayout, label: String, badge: View?): TextView {
+        val c = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = card(); setPadding(dp(12), dp(10), dp(10), dp(10)) }
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(tv(label, 12f, DIM))
-        val v = tv("—", 15f, FG, true).apply { textDirection = View.TEXT_DIRECTION_LTR; gravity = Gravity.START }
-        texts.addView(v)
+        val v = tv("—", 14f, FG, true).apply { textDirection = View.TEXT_DIRECTION_ANY_RTL; gravity = Gravity.START; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        texts.addView(v, LinearLayout.LayoutParams(-1, -2))
         c.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-        c.addView(ArrowBadge(this, up), LinearLayout.LayoutParams(dp(32), dp(32)))
+        if (badge != null) c.addView(badge, LinearLayout.LayoutParams(dp(28), dp(28)))
         parent.addView(c, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
         return v
     }
@@ -228,11 +243,41 @@ class MainActivity : Activity() {
             if (onClick != null) { r.isClickable = true; r.setOnClickListener { onClick() } }
             col.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         }
+        val irOn = { App.prefs(this).getBoolean("irDirect", true) }
+        var irRow: TextView? = null
+        row("سایت‌ها و IPهای ایرانی مستقیم (بدون تونل)", if (irOn()) "روشن" else "خاموش") {
+            val v = !irOn(); App.prefs(this).edit().putBoolean("irDirect", v).apply()
+            irRow?.text = if (v) "روشن" else "خاموش"
+            State.log(if (v) "سایت‌های ایرانی مستقیم می‌روند (دامنه‌های ایرانی + IPهای ایران)" else "همهٔ سایت‌ها از تونل می‌روند")
+            if (State.status == State.S.On) { State.log("اعمال روی اتصال فعلی…"); RahVpnService.reconnect(this) }
+        }
+        irRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }
         row("اعلان‌ها", "خبرها و پیام‌های برنامه") { openNotes() }
         row("کانال تلگرام", "اخبار و نسخه‌های جدید") { open(TELEGRAM) }
-        row("درباره", "نسخهٔ $VERSION", null)
+        row("کپی گزارش عیب‌یابی", "برای فرستادن به ما در تلگرام") { copyReport() }
+        row("ارسال گزارش عیب‌یابی", "اشتراک گزارش با تلگرام یا هر برنامهٔ دیگر") { shareReport() }
+        row("درباره", "نسخهٔ $VERSION (${BuildConfig.GIT_SHA})", null)
         return ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
+    }
+
+    /** گزارش عیب‌یابی (DiagReport ویندوز). */
+    private fun diagReport(): String {
+        val s = Split.load(this); val m = MODES[modeIdx]
+        val logs = synchronized(State.logs) { State.logs.takeLast(40).joinToString("\n") }
+        return "RahVPN Android $VERSION+${BuildConfig.GIT_SHA} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) • ${Build.SUPPORTED_ABIS.firstOrNull()} • " +
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()) + "\n" +
+            "حالت: $m • ایران مستقیم: ${App.prefs(this).getBoolean("irDirect", true)} • جداسازی: ${s.apps.size} برنامه/${s.domains.size} سایت • IPv6: ${Candidate.hasIPv6(this)}\n" +
+            "— کدهای خطا —\n${Err.report()}\n— لاگ برنامه —\n$logs"
+    }
+    private fun copyReport() {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("RahVPN", diagReport()))
+        State.log("گزارش عیب‌یابی کپی شد؛ در تلگرام برای ما بفرستید.")
+        android.widget.Toast.makeText(this, "گزارش کپی شد", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    private fun shareReport() {
+        try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, diagReport()), "گزارش عیب‌یابی")) } catch (_: Exception) { }
     }
 
     private fun show(i: Int) {
@@ -291,7 +336,7 @@ class MainActivity : Activity() {
             val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true }
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             top.addView(tv(label, 12f, DIM, true), LinearLayout.LayoutParams(-2, -2))
-            top.addView(tv(sel.title, 14f, FG, true).apply { gravity = Gravity.START; textDirection = View.TEXT_DIRECTION_RTL; setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+            top.addView(tv(sel.title, 14f, FG, true).apply { gravity = Gravity.START; textDirection = View.TEXT_DIRECTION_RTL; setPaddingRelative(dp(10), 0, dp(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
             top.addView(tv("▾", 14f, Neon.SKY), LinearLayout.LayoutParams(-2, -2))
             r.addView(top, LinearLayout.LayoutParams(-1, -2))
             r.addView(tv(sel.desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
@@ -383,7 +428,10 @@ class MainActivity : Activity() {
     /** سرعت لحظه‌ای ترافیک این برنامه (موتورها و تونل زیر همین شناسهٔ کاربری اجرا می‌شوند). */
     private fun sampleSpeed() {
         if (!::downVal.isInitialized) return
-        if (State.status != State.S.On) { downVal.text = "—"; upVal.text = "—"; lastRx = -1; return }
+        if (State.status != State.S.On) { downVal.text = "—"; upVal.text = "—"; pingVal.text = "—"; exitVal.text = "—"; exitTitle.text = "خروجی"; timeVal.text = "00:00:00"; lastRx = -1; return }
+        pingVal.text = Latency.format(State.ping)
+        exitVal.text = "${flag(State.exitLoc)} ${countryName(State.exitLoc)}".trim(); exitTitle.text = State.exitIp ?: "خروجی"
+        if (onSince > 0) timeVal.text = clock((SystemClock.elapsedRealtime() - onSince) / 1000)
         val uid = Process.myUid(); val rx = TrafficStats.getUidRxBytes(uid); val tx = TrafficStats.getUidTxBytes(uid); val t = SystemClock.elapsedRealtime()
         if (rx < 0 || tx < 0) { downVal.text = "—"; upVal.text = "—"; return }
         if (lastRx >= 0 && t > lastT) {
@@ -403,9 +451,13 @@ class MainActivity : Activity() {
         when (State.status) {
             State.S.Off -> { orb.state = OrbButton.St.Off; status.text = "قطع"; status.setTextColor(FG); onSince = 0 }
             State.S.Connecting -> { orb.state = OrbButton.St.Connecting; status.text = "در حال اتصال…"; status.setTextColor(Neon.AMBER); onSince = 0 }
+            State.S.NoNetwork -> { orb.state = OrbButton.St.Connecting; status.text = "منتظر شبکه"; status.setTextColor(Neon.RED); onSince = 0 }
             State.S.On -> { orb.state = OrbButton.St.On; status.text = "متصل"; status.setTextColor(Neon.SKY); if (onSince == 0L) onSince = SystemClock.elapsedRealtime() }
         }
         renderSub()
+        val err = State.error
+        errLine.visibility = if (err != null && State.status == State.S.Off) View.VISIBLE else View.GONE
+        errLine.text = err ?: ""
         val idle = State.status == State.S.Off
         chips.forEach { it.isEnabled = idle }; region.isEnabled = idle
         renderSplit()

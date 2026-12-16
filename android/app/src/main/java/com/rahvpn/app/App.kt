@@ -17,13 +17,19 @@ const val TELEGRAM = "https://t.me/rahvpnconnect"
 
 /** وضعیت مشترک بین سرویس VPN و صفحه (یک پروسه). */
 object State {
-    enum class S { Off, Connecting, On }
+    enum class S { Off, Connecting, On, NoNetwork }
     @Volatile var status = S.Off
     @Volatile var title = ""        // عنوان روش برنده
     @Volatile var winner: String? = null
     @Volatile var socksPort: Int? = null
     @Volatile var info = "روی دکمه بزنید"
     @Volatile var remote: Remote.Info? = null
+    /** آخرین خطای اتصال (با کد Exxx) برای خط قرمز صفحهٔ اصلی؛ null = بدون خطا */
+    @Volatile var error: String? = null
+    /** تاخیر از داخل تونل (ms؛ ‎-1 = نامعلوم)، IP و کشور خروجی */
+    @Volatile var ping = -1
+    @Volatile var exitIp: String? = null
+    @Volatile var exitLoc: String? = null
     /** v0.10.6: اعلان‌ها (آخرین فهرست خوانده‌شده از configs.json؛ اگر اینترنت نبود فهرست قبلی می‌ماند) */
     @Volatile var notes: List<Remote.Note> = emptyList()
     @Volatile var notesFromTest = false   // قلاب تست CI فهرست را گذاشته؛ چک گیت‌هاب آن را عوض نمی‌کند
@@ -41,6 +47,7 @@ object State {
             logs.add(SimpleDateFormat("HH:mm:ss", Locale.US).format(Date()) + "  " + m)
             if (logs.size > 200) logs.removeAt(0)
         }
+        try { Err.logDir?.let { d -> d.mkdirs(); java.io.File(d, "app.log").appendText(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()) + "  " + m + "\n") } } catch (_: Exception) { }
         changed()
     }
 
@@ -55,9 +62,26 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Err.logDir = java.io.File(filesDir, "logs")
+        Err.logDir = java.io.File(filesDir, "logs").apply { val f = java.io.File(this, "app.log"); if (f.length() > 1_000_000) f.delete() }
+        // گزارش کد خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه (ReportToWorker ویندوز)
+        Err.reporter = { code, detail -> reportError(code, detail) }
+        // موتورهای جامانده از اجرای قبلی (کرش/بستن اجباری): پروسهٔ تازهٔ برنامه یعنی هیچ تونلی زنده نیست
+        bg.execute { val k = Candidate.killStale(this); if (k > 0) State.log(Err.note(Err.StraysKilled, "$k پردازش (بعد از کرش قبلی)")) }
         bg.scheduleWithFixedDelay({ checkRemote() }, 0, 1, TimeUnit.HOURS)
         bg.scheduleWithFixedDelay({ beat() }, 5, 600, TimeUnit.SECONDS)
+    }
+
+    private var reported = 0
+    private val lastReport = HashMap<String, Long>()
+    private fun reportError(code: String, detail: String?) {
+        if (code == Err.Cancelled) return
+        synchronized(lastReport) {
+            if (reported >= 20) return
+            val t = lastReport[code]; if (t != null && System.currentTimeMillis() - t < 60_000) return
+            lastReport[code] = System.currentTimeMillis(); reported++
+        }
+        val mode = MainActivity.MODES.getOrElse(prefs(this).getInt("mode", 0)) { "" }
+        bg.execute { try { Remote.reportError(State.remote?.workerUrl ?: Remote.DEFAULT_WORKER, clientId(this), code, detail, mode, State.winner) } catch (_: Exception) { } }
     }
 
     fun beat() = try {
@@ -68,6 +92,7 @@ class App : Application() {
         try {
             val r = Remote.check(); State.remote = r
             if (r.manifestOk && !State.notesFromTest) State.notes = r.notes
+            if (Remote.isNewer(r.latest) && !seen(this, "v" + r.latest)) State.log("نسخهٔ جدید ${r.latest}: ${r.changelog?.lineSequence()?.firstOrNull() ?: ""}")
             if (r.cmdId != null && !seen(this, "c:" + r.cmdId)) {
                 State.log("دستور از سرور: ${r.cmdAction}")
                 when (r.cmdAction) {

@@ -31,7 +31,11 @@ class RahVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { teardown("قطع شد"); stopForegroundCompat(); stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP -> {
+                if (State.status == State.S.Connecting || State.status == State.S.NoNetwork) { State.log(Err.note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); teardown("لغو شد") }
+                else teardown("قطع شد")
+                stopForegroundCompat(); stopSelf(); return START_NOT_STICKY
+            }
             ACTION_CONNECT, ACTION_RECONNECT -> {
                 foreground("در حال اتصال…")
                 val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0))) { Mode.Auto }
@@ -44,8 +48,14 @@ class RahVpnService : VpnService() {
     }
 
     private fun connect(mode: Mode, my: Int) {
-        val cancelled = { my != gen }
+        // سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر
+        val t0 = System.currentTimeMillis()
+        val timedOut = { System.currentTimeMillis() - t0 > 240_000 }
+        val cancelled = { my != gen || timedOut() }
+        State.error = null
+        if (!waitForNetwork(my)) return
         State.set(State.S.Connecting, "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…")
+        State.log("نسخهٔ برنامه: $VERSION+${BuildConfig.GIT_SHA} • اندروید ${Build.VERSION.RELEASE} • ${Build.SUPPORTED_ABIS.firstOrNull()}")
         Candidate.killStale(this)
         val region = if (mode == Mode.Psiphon) App.prefs(this).getString("psiphonRegion", "")?.takeIf { it.isNotEmpty() } else null
         if (region != null) State.log("کشور سایفون: ${MainActivity.regionName(region)}")
@@ -57,6 +67,7 @@ class RahVpnService : VpnService() {
             else -> {}
         }
         val w = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled)
+        if (my == gen && timedOut()) { w?.dispose(); Candidate.freshScan = true; fail(my, Err.note(Err.Timeout, "۴ دقیقه")); return }
         if (cancelled()) { w?.dispose(); return }
         if (w == null) { Candidate.freshScan = true; fail(my, "[${Err.RaceFailed}] هیچ روشی وصل نشد. لاگ‌ها: ${File(filesDir, "logs").path}"); return }
         val split = Split.load(this)
@@ -68,15 +79,17 @@ class RahVpnService : VpnService() {
                 val b = Builder()
                     .setSession(getString(R.string.app_name)).setMtu(1500).setBlocking(false)
                     .addAddress("172.19.0.1", 30).addAddress("fdfe:dcba:9876::1", 126)
-                    .addRoute("0.0.0.0", 0).addRoute("::", 0)   // IPv6 هم وارد تونل می‌شود تا IP ایرانی نشت نکند
+                    .addRoute("::", 0)   // IPv6 هم وارد تونل می‌شود تا IP ایرانی نشت نکند
                     .setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+                IranRoutes.apply(this, b, App.prefs(this).getBoolean("irDirect", true))
+                NetWatch.uplink(this)?.let { b.setUnderlyingNetworks(arrayOf(it)) }
                 val domainSplit = applySplit(b, split)
                 // با جداسازی سایت‌ها، DNS به MapDNS داخل hev می‌رود تا نام دامنه به پراکسی جلویی برسد
                 b.addDnsServer(if (domainSplit) Split.MAPDNS_ADDR else "1.1.1.1")
                 val fd = b.establish() ?: throw Exception("مجوز VPN داده نشده")
                 tun = fd
                 var socksPort = w.port
-                if (domainSplit) { val p = SplitProxy(w.port, split).start(); proxy = p; socksPort = p.port }
+                if (domainSplit) { val p = SplitProxy(w.port, split, App.prefs(this).getBoolean("irDirect", true)).start(); proxy = p; socksPort = p.port }
                 val cfg = File(cacheDir, "hev.yml")
                 cfg.writeText("tunnel:\n  mtu: 1500\nsocks5:\n  port: $socksPort\n  address: 127.0.0.1\n  udp: 'udp'\n" +
                     (if (domainSplit) Split.hevMapDns() else "") + "misc:\n  task-stack-size: 81920\n  log-level: warn\n")
@@ -92,21 +105,42 @@ class RahVpnService : VpnService() {
         if (t == null) { Candidate.freshScan = true; fail(my, Err.note(Err.NoSystemTraffic, "روش ${w.name}")); return }
         Candidate.freshScan = false
         State.socksPort = w.port
+        State.exitIp = t.ip; State.exitLoc = t.loc; State.ping = -1
         State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • IP ${t.ip} (${t.loc})", w.title, w.name)
         State.log("متصل: ${w.title} از طریق ${w.name} — خروجی ${t.loc}/${t.colo}" + if (w.outline) (if (w.nat64Active) " (NAT64، دروازهٔ ${w.gateway})" else "") else " warp=${t.warp}")
         if (w.hybrid) State.log("مسیرهای حالت Hybrid " + hybridLine(w))
         android.util.Log.i("RahVPN", "RAH_CONNECTED method=${w.name} ip=${t?.ip} loc=${t?.loc} colo=${t?.colo} warp=${t?.warp}")
         foreground("متصل • ${w.title} • ${t.loc}")
         thread(isDaemon = true) { (application as App).beat() }
-        // نگهبان: اگر موتور برنده بسته شد، تونل بسته و «قطع» نشان داده می‌شود؛ اتصال دوبارهٔ خودکار حذف شده (کاربر خودش «اتصال» را می‌زند)
+        thread(isDaemon = true) { val ms = Latency.measure(w.port); if (my == gen) { State.ping = ms; State.changed(); State.log(if (ms >= 0) "تاخیر از داخل تونل: ${Latency.format(ms)}" else "تاخیر از داخل تونل: جواب نداد") } }
+        watchNetwork(my, w)
+        // نگهبان (هر ۵ ثانیه، Watchdog ویندوز): ۱) موتور زنده است؟ ۲) درخواست واقعی از تونل برای پینگ و وضعیت.
+        // اتصال دوبارهٔ خودکار حذف شده: اگر موتور بسته شد تونل تمیز بسته می‌شود؛ اگر تونل پاسخ نداد فقط در لاگ (E301) گفته می‌شود.
+        var dead = 0; var dropNoted = false; var dropAt = 0L
         while (my == gen) {
-            Thread.sleep(3000)
+            Thread.sleep(5000)
             if (my == gen && !w.engineAlive) {
                 synchronized(this) { if (my != gen) return; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
                 stopForegroundCompat(); stopSelf(); return
             }
             // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
             if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
+            if (my != gen) return
+            val okData = Trace.viaSocks(w.port, 4000) != null || Latency.measure(w.port, 4000) >= 0
+            if (my != gen) return
+            if (okData) {
+                if (dropNoted) State.log("تونل دوباره داده رد می‌کند ✓ (قطعی حدود ${(System.currentTimeMillis() - dropAt) / 1000} ثانیه)")
+                dead = 0; dropNoted = false
+                val ms = Latency.measure(w.port)
+                if (my == gen) { State.ping = ms; State.changed() }
+                continue
+            }
+            State.ping = -1; State.changed()
+            if (++dead >= 3 && !dropNoted) {
+                dropNoted = true; dropAt = System.currentTimeMillis() - 10_000
+                State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — اتصال دوبارهٔ خودکار انجام نمی‌شود؛ برای اتصال دوباره «قطع» و بعد «اتصال» را بزنید")
+                DropDiag.start(this, w.port) { State.log(it) }
+            }
         }
     }
 
@@ -178,17 +212,58 @@ class RahVpnService : VpnService() {
         return dom
     }
 
+    /**
+     * اگر شبکهٔ فیزیکی (Wi-Fi/داده) نیست «قطع — منتظر شبکه» نشان داده می‌شود و تا برگشت شبکه هیچ مسابقه‌ای شروع نمی‌شود
+     * (WaitForNetworkAsync ویندوز)؛ بعد از برگشت، صبر تا اینترنت واقعاً آماده شود (DNS + یک مقصد خارجی، دو بار پشت‌سرهم؛ حداکثر ۳۰ ثانیه).
+     */
+    private fun waitForNetwork(my: Int): Boolean {
+        if (NetWatch.uplink(this) != null) return true
+        State.set(State.S.NoNetwork, "اتصال شبکه قطع است؛ با برگشت Wi-Fi/داده خودکار وصل می‌شود")
+        while (my == gen && NetWatch.uplink(this) == null) Thread.sleep(1000)
+        if (my != gen) return false
+        val end = System.currentTimeMillis() + 30_000; var ok = 0; var noted = false
+        while (my == gen && System.currentTimeMillis() < end) {
+            if (NetWatch.ready(this)) { if (++ok >= 2) break } else { ok = 0; if (!noted) { noted = true; State.log(Err.note(Err.NetNotReady, "صبر برای DHCP/DNS قبل از مسابقه")) } }
+            Thread.sleep(1500)
+        }
+        if (my != gen) return false
+        State.log("شبکه برگشت ✓ — یک مسابقهٔ تازه")
+        return true
+    }
+
+    /** شبکهٔ فیزیکی: فقط گزارش در لاگ (قطع یا عوض شدن Wi-Fi/داده تونل را خودکار نمی‌بندد)؛ شبکهٔ زیرین VPN به‌روز می‌شود. */
+    private fun watchNetwork(my: Int, w: Candidate) {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val req = android.net.NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(n: android.net.Network) {
+                if (my != gen) return
+                try { setUnderlyingNetworks(arrayOf(n)) } catch (_: Exception) { }
+                State.log("شبکه وصل شد (${NetWatch.uplinkName(this@RahVpnService) ?: "?"})")
+            }
+            override fun onLost(n: android.net.Network) {
+                if (my != gen || NetWatch.uplink(this@RahVpnService) != null) return
+                State.log(Err.note(Err.NetLost, "روش ${w.name}") + " — تونل دست‌نخورده ماند؛ اگر بعد از برگشت شبکه کار نکرد، «قطع» و بعد «اتصال» را بزنید")
+            }
+        }
+        try { cm.registerNetworkCallback(req, cb); netCb = cb } catch (_: Exception) { }
+    }
+    private var netCb: ConnectivityManager.NetworkCallback? = null
+
     private fun fail(my: Int, msg: String) {
         if (my != gen) return
         State.log("خطا: $msg")
         teardown(null)
+        State.error = if (msg.length > 90) msg.substring(0, 90) + "…" else msg
         State.set(State.S.Off, "وصل نشد")
         stopForegroundCompat(); stopSelf()
     }
 
     @Synchronized private fun teardown(msg: String?) {
         gen++
-        State.socksPort = null
+        State.socksPort = null; State.ping = -1; State.exitIp = null; State.exitLoc = null
+        netCb?.let { try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } catch (_: Exception) { } }; netCb = null
         if (hevRunning) { try { TProxyService.TProxyStopService() } catch (_: Throwable) { }; hevRunning = false }
         proxy?.close(); proxy = null
         try { tun?.close() } catch (_: Exception) { }
@@ -197,7 +272,7 @@ class RahVpnService : VpnService() {
         // هر موتور جامانده (حتی از نسل قبلی که هنوز در مسابقه بود) — تا اتصال دوباره پورت/پوشهٔ قفل‌شده نبیند
         val n = Candidate.killStale(this)
         android.util.Log.i("RahVPN", "RAH_TEARDOWN stale_killed=$n")
-        if (msg != null) { State.set(State.S.Off, msg); State.log(msg) }
+        if (msg != null) { if (msg.startsWith("[E")) State.error = if (msg.length > 90) msg.substring(0, 90) + "…" else msg; State.set(State.S.Off, msg); State.log(msg) }
     }
 
     /** وضعیت مسیرهای موتور Hybrid برای لاگ. */
