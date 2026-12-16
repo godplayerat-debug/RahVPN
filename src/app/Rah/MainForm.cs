@@ -93,7 +93,7 @@ internal static class Theme
 
 internal sealed class MainForm : Form
 {
-	internal const string Version = "0.12.0";
+	internal const string Version = "0.11.0";
 	/// <summary>Pass 5: نسخه + commit ساخت (InformationalVersion، در CI با SourceRevisionId پر می‌شود).</summary>
 	internal static string Build
 	{
