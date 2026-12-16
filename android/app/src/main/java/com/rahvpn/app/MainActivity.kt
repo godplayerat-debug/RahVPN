@@ -37,9 +37,13 @@ class MainActivity : Activity() {
     companion object {
         val BG = Color.rgb(11, 18, 34); val CARD = Color.rgb(24, 34, 54); val FG = Color.rgb(226, 232, 240); val DIM = Color.rgb(148, 163, 184)
         val GREEN = Color.rgb(34, 197, 94); val RED = Color.rgb(239, 68, 68); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(59, 130, 246)
-        val MODES = arrayOf("خودکار (اولویت با خروجی غیرایرانی)", "اتصال با NAT64 (نیاز به IPv6)", "WireGuard (سریع)", "MASQUE (پایدار)", "Psiphon")
+        val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
+            "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Outline (بدون سرور: NAT64 / Psiphon)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)")
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
-        val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon")
+        val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
+            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid")
+        /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
+        const val HYBRID_NOTE = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
         val REGIONS = arrayOf(
             "" to "کشور: خودکار", "DE" to "آلمان", "NL" to "هلند", "GB" to "انگلستان", "FR" to "فرانسه", "US" to "آمریکا", "CA" to "کانادا",
@@ -60,6 +64,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView; private lateinit var sub: TextView
     private val chips = ArrayList<ModeChip>(); private var modeIdx = 0
     private lateinit var region: Spinner; private lateinit var v6warn: TextView; private lateinit var splitLine: TextView
+    private lateinit var optBox: LinearLayout; private lateinit var modeNote: TextView
     private lateinit var downVal: TextView; private lateinit var upVal: TextView
     private lateinit var bell: BellView; private var lastUnread = -1
     private lateinit var logView: TextView; private lateinit var logScroll: ScrollView
@@ -146,15 +151,18 @@ class MainActivity : Activity() {
         sub = tv("روی دکمه بزنید", 13.5f, DIM).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0) }
         col.addView(status, LinearLayout.LayoutParams(-1, -2)); col.addView(sub, LinearLayout.LayoutParams(-1, -2))
 
-        // تراشه‌های روش اتصال (در صفحهٔ باریک افقی اسکرول می‌شوند)
-        // پنج تراشه همیشه در یک ردیف کامل دیده می‌شوند (عرض هر کدام از صفحه، حداکثر ۷۶dp)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(12), 0, dp(12), 0) }
-        val chipW = minOf(dp(76), (dm.widthPixels - dp(24)) / CHIPS.size - dp(6))
-        CHIPS.forEachIndexed { i, (g, name) ->
-            val c = ModeChip(this, g, name).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
-            chips.add(c); row.addView(c, LinearLayout.LayoutParams(chipW, dp(80)).apply { marginStart = dp(3); marginEnd = dp(3) })
+        // تراشه‌های روش اتصال: دو ردیف (۵ + ۴)؛ عرض هر تراشه از صفحه، حداکثر ۷۶dp
+        val chipW = minOf(dp(76), (dm.widthPixels - dp(24)) / 5 - dp(6))
+        for (rowIdx in 0..1) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(12), 0, dp(12), 0) }
+            val range = if (rowIdx == 0) 0 until 5 else 5 until CHIPS.size
+            for (i in range) {
+                val (g, name) = CHIPS[i]
+                val c = ModeChip(this, g, name).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
+                chips.add(c); row.addView(c, LinearLayout.LayoutParams(chipW, dp(76)).apply { marginStart = dp(3); marginEnd = dp(3) })
+            }
+            col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (rowIdx == 0) 14 else 6) })
         }
-        col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
 
         // کشور سایفون، هشدار IPv6، خلاصهٔ جداسازی
         val opts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
@@ -170,6 +178,11 @@ class MainActivity : Activity() {
         opts.addView(region, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         v6warn = tv("⚠ این اینترنت IPv6 عمومی ندارد؛ روش NAT64 احتمالاً وصل نمی‌شود.", 12f, AMBER).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
         opts.addView(v6warn, LinearLayout.LayoutParams(-1, -2))
+        // گزینه‌های Outline / اتصال مستقیم (شاخه، راهبرد، DNS) و توضیح حالت (IPv6 / Hybrid)
+        optBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        opts.addView(optBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        modeNote = tv("", 12f, AMBER).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
+        opts.addView(modeNote, LinearLayout.LayoutParams(-1, -2))
         splitLine = tv("", 12f, Neon.SKY).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0); setOnClickListener { openSplit() } }
         opts.addView(splitLine, LinearLayout.LayoutParams(-1, -2))
         col.addView(opts, LinearLayout.LayoutParams(-1, -2))
@@ -247,13 +260,76 @@ class MainActivity : Activity() {
         updateMode()
     }
 
-    /** انتخاب کشور فقط در حالت Psiphon؛ هشدار IPv6 فقط در حالت NAT64. */
+    /** انتخاب کشور فقط در حالت Psiphon؛ هشدار IPv6 فقط در حالت NAT64؛ گزینه‌ها و توضیح Outline / مستقیم / Hybrid (UpdateRegion ویندوز). */
     private fun updateMode() {
         if (!::region.isInitialized || !::v6warn.isInitialized) return
         chips.forEachIndexed { j, c -> c.chosen = j == modeIdx }
         val m = Mode.values()[modeIdx]
         region.visibility = if (m == Mode.Psiphon) View.VISIBLE else View.GONE
-        v6warn.visibility = if (m == Mode.Foreign && !Candidate.hasIPv6(this)) View.VISIBLE else View.GONE
+        val v6 = Candidate.hasIPv6(this)
+        v6warn.visibility = if (m == Mode.Foreign && !v6) View.VISIBLE else View.GONE
+        val rah = m == Mode.Outline || m == Mode.Direct
+        buildOpts(m)
+        modeNote.visibility = if (rah || m == Mode.Hybrid) View.VISIBLE else View.GONE
+        if (m == Mode.Hybrid) modeNote.text = HYBRID_NOTE
+        else if (rah) {
+            val o = App.methodOpts(this)
+            val br = if (m == Mode.Direct) o.directBranch else o.outlineBranch
+            modeNote.text = if (v6) (if (br == "psiphon") "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." else "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور) هم مسابقه می‌دهد.")
+                else (if (br == "nat64") "⚠ اینترنت شما IPv6 ندارد؛ «فقط NAT64» اجرا نمی‌شود. «Psiphon» یا «هر دو» را انتخاب کنید." else "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.")
+        }
+    }
+
+    /** ردیف‌های گزینهٔ Outline (شاخه، راهبرد TLS، DNS) یا اتصال مستقیم (شاخه، راهبرد ByeDPI)؛ هر کدام با توضیح یک‌خطی. */
+    private fun buildOpts(m: Mode) {
+        optBox.removeAllViews()
+        if (m != Mode.Outline && m != Mode.Direct) { optBox.visibility = View.GONE; return }
+        optBox.visibility = View.VISIBLE
+        val o = App.methodOpts(this); val direct = m == Mode.Direct
+        fun row(label: String, list: Array<Opt>, cur: String, set: (MethodOpts, String) -> MethodOpts) {
+            val sel = Methods.find(list, cur)
+            val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true }
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(tv(label, 12f, DIM, true), LinearLayout.LayoutParams(-2, -2))
+            top.addView(tv(sel.title, 14f, FG, true).apply { gravity = Gravity.START; textDirection = View.TEXT_DIRECTION_RTL; setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+            top.addView(tv("▾", 14f, Neon.SKY), LinearLayout.LayoutParams(-2, -2))
+            r.addView(top, LinearLayout.LayoutParams(-1, -2))
+            r.addView(tv(sel.desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+            r.setOnClickListener {
+                if (State.status != State.S.Off) return@setOnClickListener
+                pick(label, list, sel.id) { id -> App.saveMethodOpts(this, set(App.methodOpts(this), id)); updateMode() }
+            }
+            optBox.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        if (direct) {
+            row("شاخه", Methods.BRANCHES, o.directBranch) { x, id -> x.copy(directBranch = id) }
+            row("راهبرد ByeDPI", Methods.DIRECT_STRATEGIES, o.directStrategy) { x, id -> x.copy(directStrategy = id) }
+        } else {
+            row("شاخه", Methods.BRANCHES, o.outlineBranch) { x, id -> x.copy(outlineBranch = id) }
+            row("راهبرد TLS", Methods.OUTLINE_TLS, o.outlineTls) { x, id -> x.copy(outlineTls = id) }
+            row("DNS", Methods.OUTLINE_DNS, o.outlineDns) { x, id -> x.copy(outlineDns = id) }
+        }
+    }
+
+    /** فهرست گزینه‌ها با عنوان و توضیح هر کدام (کومبوی OptCombo ویندوز). */
+    private fun pick(title: String, list: Array<Opt>, cur: String, done: (String) -> Unit) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        var dlg: AlertDialog? = null
+        for (o in list) {
+            val chosen = o.id == cur
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); isClickable = true
+                background = Neon.glass(this@MainActivity, 12, if (chosen) Neon.alpha(Neon.CYAN, 34) else CARD, if (chosen) Neon.CYAN else Neon.GLASS_BORDER)
+            }
+            c.addView(tv(o.title, 14f, if (chosen) Neon.SKY else FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
+            c.addView(tv(o.desc, 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(2), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+            c.setOnClickListener { dlg?.dismiss(); if (!chosen) done(o.id) }
+            box.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        if (isFinishing) return
+        dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton("بستن", null).show()
+        dlg?.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIntent(intent) }

@@ -12,7 +12,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-const val VERSION = "0.10.6"
+const val VERSION = "0.11.0"
 const val TELEGRAM = "https://t.me/rahvpnconnect"
 
 /** وضعیت مشترک بین سرویس VPN و صفحه (یک پروسه). */
@@ -55,6 +55,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        Err.logDir = java.io.File(filesDir, "logs")
         bg.scheduleWithFixedDelay({ checkRemote() }, 0, 1, TimeUnit.HOURS)
         bg.scheduleWithFixedDelay({ beat() }, 5, 600, TimeUnit.SECONDS)
     }
@@ -82,6 +83,17 @@ class App : Application() {
 
     companion object {
         fun prefs(c: Context) = c.getSharedPreferences("rah", Context.MODE_PRIVATE)
+        /** تنظیمات Outline / اتصال مستقیم (methods.txt ویندوز). */
+        fun methodOpts(c: Context): MethodOpts {
+            val p = prefs(c)
+            return MethodOpts(Methods.find(Methods.BRANCHES, p.getString("outline.branch", null)).id, Methods.find(Methods.BRANCHES, p.getString("direct.branch", null)).id,
+                Methods.find(Methods.OUTLINE_TLS, p.getString("outline.tls", null)).id, Methods.find(Methods.OUTLINE_DNS, p.getString("outline.dns", null)).id,
+                Methods.find(Methods.DIRECT_STRATEGIES, p.getString("direct.strategy", null)).id)
+        }
+        fun saveMethodOpts(c: Context, o: MethodOpts) {
+            prefs(c).edit().putString("outline.branch", o.outlineBranch).putString("direct.branch", o.directBranch).putString("outline.tls", o.outlineTls)
+                .putString("outline.dns", o.outlineDns).putString("direct.strategy", o.directStrategy).apply()
+        }
         fun clientId(c: Context): String {
             val p = prefs(c); p.getString("clientId", null)?.let { return it }
             val id = UUID.randomUUID().toString().replace("-", ""); p.edit().putString("clientId", id).apply(); return id

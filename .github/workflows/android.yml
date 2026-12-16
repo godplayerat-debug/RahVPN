@@ -38,6 +38,39 @@ jobs:
           "$NDK/ndk-build" APP_ABI="arm64-v8a armeabi-v7a x86_64" APP_PLATFORM=android-24 -j"$(nproc)"
           for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libhev-socks5-tunnel.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$abi/"; done
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*
+      - name: Desktop engine sources (rah-outline: Outline SDK + ByeDPI front + hybrid), pinned commit of feature/hybrid-0.12.0
+        uses: actions/checkout@v4
+        with: { ref: 2303812bb23acbdd96048e7a2d5fd6ccfb9714a2, path: desktop, sparse-checkout: src/outline }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26.12', cache-dependency-path: desktop/src/outline/go.sum }
+      - name: Build rah-outline for Android (static linux, CGO off) -> jniLibs/<abi>/librahoutline.so
+        run: |
+          set -e
+          cd desktop/src/outline
+          go mod verify
+          for t in "arm64 arm64-v8a" "arm armeabi-v7a" "amd64 x86_64"; do
+            set -- $t
+            CGO_ENABLED=0 GOOS=linux GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.0-android" \
+              -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/librahoutline.so" .
+          done
+          ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
+      - name: Engine unit tests on Linux (informational; the desktop CI runs them on Windows)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: cd desktop/src/outline && go test -count=1 ./... 2>&1 | tail -40
+      - name: Build ciadpi (ByeDPI @97bdf6b, MIT, same commit as desktop) with NDK r27 -> jniLibs/<abi>/libciadpi.so
+        run: |
+          set -e
+          git clone -q https://github.com/hufrea/byedpi /tmp/byedpi
+          cd /tmp/byedpi && git checkout -q 97bdf6b4735ae0d004bed76aee4af0372cd55ab7
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          for t in "aarch64-linux-android24 arm64-v8a" "armv7a-linux-androideabi24 armeabi-v7a" "x86_64-linux-android24 x86_64"; do
+            set -- $t
+            $TC/$1-clang -O2 -std=c99 -D_DEFAULT_SOURCE -I. -fPIE -pie -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/libciadpi.so" \
+              packets.c main.c conev.c proxy.c desync.c mpool.c extend.c
+          done
+          ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/libciadpi.so
       - name: Release signing key (from Actions secrets; never printed, never uploaded)
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -55,7 +88,16 @@ jobs:
           RAH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           RAH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           RAH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle -p android --no-daemon assembleRelease
+        run: gradle -p android --no-daemon testReleaseUnitTest assembleRelease
+      - name: Mutation check (PlanTest must fail when Gool is put back into the non-Iranian-exit mode, the pre-0.11 bug)
+        run: |
+          set -e
+          F=android/app/src/main/java/com/rahvpn/app/Plan.kt; cp $F /tmp/Plan.kt.bak
+          sed -i 's/a(arrayOf(auto, Mode.Gool), "gool", /a(arrayOf(auto, fo, Mode.Gool), "gool", /' $F
+          grep -q 'arrayOf(auto, fo, Mode.Gool), "gool"' $F
+          if gradle -p android --no-daemon -q testReleaseUnitTest > /tmp/mut.log 2>&1; then echo "::error::mutant survived"; cp /tmp/Plan.kt.bak $F; exit 1; fi
+          grep -o "PlanTest > [a-zA-Z]* FAILED" /tmp/mut.log || true
+          cp /tmp/Plan.kt.bak $F; echo "mutant killed"
       - name: Verify APK
         run: |
           set -e
@@ -82,7 +124,7 @@ jobs:
         with: { name: RahVPN-Android-apk, path: out/*.apk }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: android-build-logs, path: apk-verify.log }
+        with: { name: android-build-logs, path: "apk-verify.log\nandroid/app/build/reports/tests/" }
 
   emulator-test:
     needs: build

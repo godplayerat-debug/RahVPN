@@ -137,7 +137,7 @@ class OrbButton(c: Context) : View(c) {
 }
 
 /** نوع آیکون هر روش. */
-enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon }
+enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid }
 
 /** تراشهٔ شیشه‌ای یک روش اتصال: آیکون رنگی + نام؛ انتخاب‌شده با حاشیهٔ نئونی. */
 class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
@@ -152,6 +152,8 @@ class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
     private fun color() = when (glyph) {
         Glyph.Auto -> Neon.AMBER; Glyph.Nat64 -> Color.rgb(96, 165, 250); Glyph.WireGuard -> Color.rgb(251, 146, 60)
         Glyph.Masque -> Color.rgb(192, 132, 252); Glyph.Psiphon -> Color.rgb(244, 114, 182)
+        Glyph.Gool -> Color.rgb(56, 189, 248); Glyph.Direct -> Color.rgb(52, 211, 153)
+        Glyph.Outline -> Color.rgb(45, 212, 191); Glyph.Hybrid -> Color.rgb(250, 204, 21)
     }
 
     override fun onDraw(cv: Canvas) {
@@ -215,6 +217,31 @@ class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
                 cv.drawPath(path, p)
                 p.color = Neon.BG_TOP
                 cv.drawOval(RectF(X(5f), Y(10f), X(10f), Y(13.2f)), p); cv.drawOval(RectF(X(14f), Y(10f), X(19f), Y(13.2f)), p)
+            }
+            Glyph.Gool -> {   // WARP در WARP: دو حلقهٔ تودرتو با هسته
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.9f * d
+                cv.drawCircle(cx, cy, 10f * k, p); cv.drawCircle(cx, cy, 5.5f * k, p)
+                p.style = Paint.Style.FILL; cv.drawCircle(cx, cy, 2f * k, p)
+            }
+            Glyph.Direct -> {   // پیکان مستقیم با موج شکستن بسته
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2.1f * d
+                cv.drawLine(X(2f), Y(12f), X(20f), Y(12f), p)
+                cv.drawLine(X(14f), Y(6f), X(20.5f), Y(12f), p); cv.drawLine(X(14f), Y(18f), X(20.5f), Y(12f), p)
+                cv.drawLine(X(6f), Y(8f), X(6f), Y(16f), p); cv.drawLine(X(10f), Y(9.5f), X(10f), Y(14.5f), p)
+            }
+            Glyph.Outline -> {   // کلید Outline: حلقه با دندانه
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
+                cv.drawCircle(X(8f), Y(12f), 5f * k, p)
+                cv.drawLine(X(13f), Y(12f), X(22f), Y(12f), p)
+                cv.drawLine(X(18f), Y(12f), X(18f), Y(16f), p); cv.drawLine(X(21.5f), Y(12f), X(21.5f), Y(15f), p)
+            }
+            Glyph.Hybrid -> {   // دوشاخه: یک مسیر که به دو مسیر تقسیم می‌شود
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
+                path.reset(); path.moveTo(X(2f), Y(12f)); path.lineTo(X(9f), Y(12f))
+                path.cubicTo(X(13f), Y(12f), X(13f), Y(5f), X(20f), Y(5f))
+                path.moveTo(X(9f), Y(12f)); path.cubicTo(X(13f), Y(12f), X(13f), Y(19f), X(20f), Y(19f))
+                cv.drawPath(path, p)
+                p.style = Paint.Style.FILL; cv.drawCircle(X(20.5f), Y(5f), 2.2f * k, p); cv.drawCircle(X(20.5f), Y(19f), 2.2f * k, p)
             }
             Glyph.Psiphon -> {   // دو حلقهٔ زنجیر
                 p.style = Paint.Style.STROKE; p.strokeWidth = 2.2f * d

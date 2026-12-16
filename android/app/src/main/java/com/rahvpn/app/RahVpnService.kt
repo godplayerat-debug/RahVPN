@@ -49,9 +49,16 @@ class RahVpnService : VpnService() {
         Candidate.killStale(this)
         val region = if (mode == Mode.Psiphon) App.prefs(this).getString("psiphonRegion", "")?.takeIf { it.isNotEmpty() } else null
         if (region != null) State.log("کشور سایفون: ${MainActivity.regionName(region)}")
-        val w = Candidate.race(this, mode, region, { State.log(it) }, cancelled)
+        val opts = App.methodOpts(this)
+        when (mode) {
+            Mode.Outline -> State.log("Outline: شاخه ${Methods.find(Methods.BRANCHES, opts.outlineBranch).title} • TLS ${Methods.find(Methods.OUTLINE_TLS, opts.outlineTls).title} • DNS ${Methods.find(Methods.OUTLINE_DNS, opts.outlineDns).title}")
+            Mode.Direct -> State.log("اتصال مستقیم (ByeDPI): شاخه ${Methods.find(Methods.BRANCHES, opts.directBranch).title} • راهبرد ${Methods.find(Methods.DIRECT_STRATEGIES, opts.directStrategy).title}")
+            Mode.Hybrid -> State.log("حالت Hybrid: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ مستقیم (ByeDPI، بدون NAT64 و Psiphon) و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود")
+            else -> {}
+        }
+        val w = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled)
         if (cancelled()) { w?.dispose(); return }
-        if (w == null) { fail(my, "هیچ روشی وصل نشد. لاگ‌ها: ${File(filesDir, "logs").path}"); return }
+        if (w == null) { Candidate.freshScan = true; fail(my, "[${Err.RaceFailed}] هیچ روشی وصل نشد. لاگ‌ها: ${File(filesDir, "logs").path}"); return }
         val split = Split.load(this)
         synchronized(this) {
             if (cancelled()) { w.dispose(); return }
@@ -82,20 +89,24 @@ class RahVpnService : VpnService() {
         State.log("بررسی عبور ترافیک از تونل…")
         val t = verifyTunnel(w, my, split)
         if (my != gen) return
-        if (t == null) { fail(my, "ترافیک از تونل عبور نکرد"); return }
+        if (t == null) { Candidate.freshScan = true; fail(my, Err.note(Err.NoSystemTraffic, "روش ${w.name}")); return }
+        Candidate.freshScan = false
         State.socksPort = w.port
-        State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • IP ${t?.ip} (${t?.loc})", w.title, w.name)
-        State.log("متصل: ${w.title} از طریق ${w.name} — خروجی ${t?.loc}/${t?.colo} warp=${t?.warp}")
+        State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • IP ${t.ip} (${t.loc})", w.title, w.name)
+        State.log("متصل: ${w.title} از طریق ${w.name} — خروجی ${t.loc}/${t.colo}" + if (w.outline) (if (w.nat64Active) " (NAT64، دروازهٔ ${w.gateway})" else "") else " warp=${t.warp}")
+        if (w.hybrid) State.log("مسیرهای حالت Hybrid " + hybridLine(w))
         android.util.Log.i("RahVPN", "RAH_CONNECTED method=${w.name} ip=${t?.ip} loc=${t?.loc} colo=${t?.colo} warp=${t?.warp}")
-        foreground("متصل • ${w.title} • ${t?.loc ?: ""}")
+        foreground("متصل • ${w.title} • ${t.loc}")
         thread(isDaemon = true) { (application as App).beat() }
         // نگهبان: اگر موتور برنده بسته شد، تونل بسته و «قطع» نشان داده می‌شود؛ اتصال دوبارهٔ خودکار حذف شده (کاربر خودش «اتصال» را می‌زند)
         while (my == gen) {
             Thread.sleep(3000)
-            if (my == gen && w.exited) {
-                synchronized(this) { if (my != gen) return; teardown("اتصال افتاد؛ برای اتصال دوباره «اتصال» را بزنید") }
+            if (my == gen && !w.engineAlive) {
+                synchronized(this) { if (my != gen) return; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
                 stopForegroundCompat(); stopSelf(); return
             }
+            // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
+            if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
         }
     }
 
@@ -109,7 +120,8 @@ class RahVpnService : VpnService() {
         // پس فقط مسیر SOCKS موتور (همانی که hev/پراکسی جلویی به آن وصل است) ملاک است.
         val netTrace = !split.active || (!split.only && !split.matches("www.cloudflare.com"))
         val cm = getSystemService(ConnectivityManager::class.java)
-        val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else 25_000   // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود
+        // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ موتور بدون سرور: اولین اتصال‌ها از ciadpi و دروازه کندترند
+        val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else if (w.outline) 55_000 else 25_000
         var last: Trace? = null
         while (System.currentTimeMillis() < end && my == gen) {
             @Suppress("DEPRECATION")
@@ -123,14 +135,16 @@ class RahVpnService : VpnService() {
                 } catch (e: Exception) { android.util.Log.i("RahVPN", "vpn-network trace: $e"); null }
                 if (t != null) how = "direct trace via VPN network"
             }
-            if (t == null && (vpn != null || !netTrace) && hevRunning && !w.exited) {
+            if (t == null && (vpn != null || !netTrace) && hevRunning && w.engineAlive) {
                 // با پراکسی جلویی (حالت bypass) trace از همان پراکسی می‌گذرد تا مسیر hev → پراکسی → موتور هم سنجیده شود
                 val px = proxy; val viaProxy = px != null && netTrace
                 t = Trace.viaSocks(if (viaProxy) px!!.port else w.port, 8000)
                 if (t != null) how = "VPN up + hev running + SOCKS trace" + (if (viaProxy) " via split proxy" else "") + " (app excluded from VPN)"
             }
             last = t
-            if (t != null && (t.ip == w.trace?.ip || (!w.psiphon && t.isWarp)) && !(w.foreign && t.loc.equals("IR", true))) {
+            // Hybrid: هر سرویس جدا بین مستقیم و WARP مسابقه می‌دهد؛ جواب گرفتن کافی است (خروجی ایران هم رفع فیلتر است)
+            val accepted = t != null && (w.hybrid || ((t.ip == w.trace?.ip || (!w.psiphon && !w.outline && t.isWarp)) && !(w.foreign && t.loc.equals("IR", true))))
+            if (t != null && accepted) {
                 android.util.Log.i("RahVPN", "RAH_VERIFY how=$how ip=${t.ip} winnerIp=${w.trace?.ip} loc=${t.loc} warp=${t.warp}")
                 State.log("تونل تأیید شد ($how)")
                 return t
@@ -179,11 +193,19 @@ class RahVpnService : VpnService() {
         proxy?.close(); proxy = null
         try { tun?.close() } catch (_: Exception) { }
         tun = null
-        active?.dispose(); active = null
+        active?.stopGracefully(); active = null
         // هر موتور جامانده (حتی از نسل قبلی که هنوز در مسابقه بود) — تا اتصال دوباره پورت/پوشهٔ قفل‌شده نبیند
         val n = Candidate.killStale(this)
         android.util.Log.i("RahVPN", "RAH_TEARDOWN stale_killed=$n")
         if (msg != null) { State.set(State.S.Off, msg); State.log(msg) }
+    }
+
+    /** وضعیت مسیرهای موتور Hybrid برای لاگ. */
+    private fun hybridLine(c: Candidate): String {
+        val st = OutlineStats.get(c.helperPort, 3000) ?: c.hybridStats ?: return "(وضعیت موتور خوانده نشد)"
+        fun b(v: Int) = if (v < 0) "?" else if (v == 1) "✓" else "✗"
+        return "(مستقیم ${b(st.hDirect)}، WARP ${b(st.hWarp)}، IP تمیز گوگل ${if (st.hGoogle < 0) "?" else st.hGoogle.toString()}، سرویس‌های به‌خاطرسپرده ${if (st.mem < 0) "?" else st.mem.toString()}" +
+            (if (st.wins.isEmpty()) "" else "، برنده‌ها ${st.wins}") + ")"
     }
 
     override fun onRevoke() { teardown("قطع شد (مجوز VPN گرفته شد)"); stopForegroundCompat(); stopSelf() }
