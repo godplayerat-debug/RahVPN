@@ -960,8 +960,15 @@ internal sealed class MainForm : Form
 		string h = tunnel.ProcessHealth();
 		if (h != null) { await ConnectionDropped(h, h == Err.SingBoxDied ? Tunnel.LastLines("sing-box", 2) : tunnel.Active?.Name); return; }
 		// v0.12.0: حالت ترکیبی — موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
-		if (tunnel.Active?.Hybrid == true)
-			foreach (var w in tunnel.Active.RespawnDeadWarps()) Log(Err.Note(Err.HybridWarpDown, $"موتور WARP ({w}) بسته شده بود؛ دوباره اجرا شد"));
+		if (tunnel.Active is { Hybrid: true } hyb)
+		{
+			int g0 = connGen;
+			System.Collections.Generic.List<string> re = null;
+			try { re = await Task.Run(() => hyb.RespawnDeadWarps()); }
+			catch (Exception ex) { Log(Err.Note(Err.HybridWarpDown, "اجرای دوبارهٔ موتور WARP: " + ex.Message)); }
+			if (re != null) foreach (var w in re) Log(Err.Note(Err.HybridWarpDown, $"موتور WARP ({w}) بسته شده بود؛ دوباره اجرا شد"));
+			if (g0 != connGen || tunnel == null || busy) return;
+		}
 		if (probing) return;
 		probing = true;
 		int gen = connGen; string name = tunnel.Active?.Name;
