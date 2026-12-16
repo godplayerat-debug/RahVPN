@@ -16,13 +16,20 @@ object IranRoutes {
         ctx.assets.open("ir-cidr.txt").bufferedReader().readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && !it.contains(':') }
     } catch (_: Exception) { emptyList() }
 
+    /**
+     * بازه‌هایی که به excludeRoute (اندروید ۱۳+) داده می‌شوند. VpnService.Builder برای آدرس loopback (127.0.0.0/8) خطای
+     * «Bad address» می‌دهد و کل تونل ساخته نمی‌شود؛ loopback هیچ‌وقت از VPN رد نمی‌شود، پس کنار گذاشته می‌شود.
+     */
+    fun excludable(excl: List<String>): List<Pair<Long, Int>> =
+        excl.map { Cidr.parse(it) }.filter { (a, l) -> !(l >= 8 && (a shr 24) == 127L) }
+
     fun apply(ctx: Context, b: VpnService.Builder, irDirect: Boolean) {
         val ir = if (irDirect) load(ctx) else emptyList()
         if (irDirect && ir.isEmpty()) State.log("⚠ فهرست IPهای ایران پیدا نشد؛ فقط شبکهٔ محلی مستقیم است")
         val excl = PRIVATE + ir
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             b.addRoute("0.0.0.0", 0)
-            for (c in excl) { val (a, l) = Cidr.parse(c); b.excludeRoute(android.net.IpPrefix(java.net.InetAddress.getByName(Cidr.str(a)), l)) }
+            for ((a, l) in excludable(excl)) b.excludeRoute(android.net.IpPrefix(java.net.InetAddress.getByName(Cidr.str(a)), l))
         } else {
             for ((a, l) in Cidr.complement(excl.map { Cidr.parse(it) })) b.addRoute(Cidr.str(a), l)
         }
