@@ -38,7 +38,7 @@ jobs:
           "$NDK/ndk-build" APP_ABI="arm64-v8a armeabi-v7a x86_64" APP_PLATFORM=android-24 -j"$(nproc)"
           for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libhev-socks5-tunnel.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$abi/"; done
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*
-      - name: Desktop engine sources (rah-outline: Outline SDK + ByeDPI front + hybrid), pinned commit of feature/hybrid-0.12.0
+      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit of feature/hybrid-0.12.0
         uses: actions/checkout@v4
         with: { ref: 2303812bb23acbdd96048e7a2d5fd6ccfb9714a2, path: desktop, sparse-checkout: src/outline }
       - uses: actions/setup-go@v5
