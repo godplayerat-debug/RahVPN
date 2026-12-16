@@ -633,10 +633,13 @@ internal sealed class MainForm : Form
 			Row(optStratLbl, optStrat, optStratDesc);
 			if (optOutline) Row(optDnsLbl, optDns, null);
 		}
+		// v0.11.1: در ترکیبی یادداشت پیش از ردیف‌های مسیر می‌آید تا بدون پیمایش دیده شود (تست چیدمان)
+		bool noteFirst = rt != null && rtShown[0];
+		if (noteFirst && outlineNote != null && noteShown) { outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		if (rt != null)
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
-		if (outlineNote != null && noteShown) { outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
+		if (!noteFirst && outlineNote != null && noteShown) { outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		int need = Math.Max(y + FooterH, HCompact), h = need;
 		Rectangle wa = Rectangle.Empty;
 		try { wa = Screen.FromControl(this).WorkingArea; h = Math.Max(MinH, Math.Min(need, wa.Height - 16)); } catch { }
