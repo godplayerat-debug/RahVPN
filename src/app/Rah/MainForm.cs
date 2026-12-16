@@ -992,7 +992,7 @@ internal sealed class MainForm : Form
 				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — اتصال دوبارهٔ خودکار انجام نمی‌شود؛ برای اتصال دوباره «قطع» و بعد «اتصال» را بزنید");
 				dropAt = DateTime.Now.AddSeconds(-10);
 				int port = tunnel.Active?.Port ?? 0;
-				Log(await DropDiag.RunAsync(port));
+				DropDiag.Start(port, Log); // بدون await: نگهبان و رشتهٔ UI منتظر عیب‌یابی نمی‌مانند (گیر GUI test در 9d104df)
 			}
 		}
 		finally { if (gen == connGen) probing = false; }

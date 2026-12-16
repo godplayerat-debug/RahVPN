@@ -23,6 +23,12 @@ namespace Rah { static class P {
 		Console.WriteLine($"{(cond ? "OK  " : "FAIL")} {name}{(detail.Length > 0 ? ": " + detail : "")}");
 		if (!cond) fail++;
 	}
+	static string FindRoot()
+	{
+		var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "src/app/Rah/MainForm.cs"))) d = d.Parent;
+		return d?.FullName ?? System.IO.Directory.GetCurrentDirectory();
+	}
 	static Trace T(string ip, string loc, string colo = "FRA", string warp = "off") => Trace.Parse($"fl=1\nip={ip}\nloc={loc}\ncolo={colo}\nwarp={warp}\n");
 
 	// ───────── Legacy: کد آزمون bc1021d، کپی دقیق (برای بازتولید باگ‌ها) ─────────
@@ -310,6 +316,31 @@ namespace Rah { static class P {
 		Is("domestic ok, engine port closed → app engine", DropDiag.Verdict(true, true, true, false) == DropDiag.Engine);
 		Is("all local ok → foreign route", DropDiag.Verdict(true, true, true, true) == DropDiag.Route);
 		Is("unknown when nothing measured", DropDiag.Verdict(true, null, null, null) == DropDiag.Unknown);
+
+		Console.WriteLine("── DropDiag: never blocks the watchdog/UI thread (GUI test hang in 9d104df) ──");
+		{
+			// REPRO: 9d104df ran «Log(await DropDiag.RunAsync(port))» inside MainForm.Watchdog on the UI thread.
+			// A diagnosis whose synchronous part blocks (NIC query, socket Bind/Dispose) froze the UI → guitest's SendMessage hung forever.
+			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
+			Is("REPRO MainForm no longer awaits DropDiag (9d104df: Log(await DropDiag.RunAsync(port)))", !mf.Contains("await DropDiag"));
+			Is("MainForm starts DropDiag fire-and-forget", mf.Contains("DropDiag.Start(port, Log)"));
+			var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
+			var sw = Stopwatch.StartNew();
+			bool started = DropDiag.Start(1, logs.Enqueue, _ => { Thread.Sleep(3000); return Task.FromResult("never"); }, capMs: 600);
+			long back = sw.ElapsedMilliseconds;
+			Is("Start returns at once even when the diagnosis blocks synchronously", started && back < 300, back + " ms");
+			Is("second diagnosis while one runs is skipped", !DropDiag.Start(1, logs.Enqueue, _ => Task.FromResult("dup"), capMs: 600));
+			for (int i = 0; i < 40 && logs.IsEmpty; i++) Thread.Sleep(50);
+			string first = logs.TryPeek(out var f) ? f : null;
+			Is("hung diagnosis is abandoned at the cap with a log line", first != null && first.Contains("رها شد") && sw.ElapsedMilliseconds < 1800, (first ?? "no line") + $" @ {sw.ElapsedMilliseconds} ms");
+			for (int i = 0; i < 20; i++) { if (DropDiag.Start(1, logs.Enqueue, _ => Task.FromResult("quick ok"), capMs: 2000)) break; Thread.Sleep(50); }
+			for (int i = 0; i < 40 && !logs.Contains("quick ok"); i++) Thread.Sleep(50);
+			Is("normal diagnosis result is logged", logs.Contains("quick ok"));
+			var thrown = new System.Collections.Concurrent.ConcurrentQueue<string>();
+			for (int i = 0; i < 20; i++) { if (DropDiag.Start(1, thrown.Enqueue, _ => throw new InvalidOperationException("x"), capMs: 2000)) break; Thread.Sleep(50); }
+			for (int i = 0; i < 40 && thrown.IsEmpty; i++) Thread.Sleep(50);
+			Is("diagnosis exception is logged, not thrown", thrown.TryPeek(out var th) && th.Contains("InvalidOperationException"));
+		}
 
 		foreach (var l in servers) try { l.Stop(); } catch { }
 		Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");

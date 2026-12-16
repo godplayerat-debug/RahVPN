@@ -218,7 +218,8 @@ jobs:
       - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
         shell: pwsh
         continue-on-error: true
-        timeout-minutes: 40
+        # normally ~9 min; 20 so a hang is killed inside the 60-min job budget and logs/shots/zip still upload
+        timeout-minutes: 20
         run: ./tools/guitest.ps1
       - name: Package
         if: always()

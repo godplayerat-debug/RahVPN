@@ -3,6 +3,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Rah;
@@ -35,7 +36,36 @@ internal static class DropDiag
 		_ => "نامشخص",
 	};
 
-	/// <summary>اجرای سنجش‌ها (حداکثر حدود ۳ ثانیه) و برگرداندن یک خط لاگ.</summary>
+	/// <summary>سقف زمان کل عیب‌یابی؛ بعد از آن نتیجه رها می‌شود.</summary>
+	internal const int CapMs = 4000;
+	static int running;
+
+	/// <summary>
+	/// v0.12.0 fix (GUI test گیر کرد در 9d104df): عیب‌یابی هرگز رشتهٔ رابط کاربری/نگهبان را نگه نمی‌دارد.
+	/// این متد فوراً برمی‌گردد؛ سنجش کامل روی ThreadPool با سقف کلی <see cref="CapMs"/> اجرا می‌شود و نتیجه بعداً با log نوشته می‌شود
+	/// (Log در MainForm خودش با BeginInvoke به رشتهٔ UI می‌رود). حتی اگر بخش هم‌زمان سنجش‌ها (کارت شبکه، Bind/Dispose سوکت) قفل شود،
+	/// رابط کاربری آزاد می‌ماند. هم‌زمان فقط یک عیب‌یابی.
+	/// </summary>
+	internal static bool Start(int enginePort, Action<string> log, Func<int, Task<string>> run = null, int capMs = CapMs)
+	{
+		if (log == null || Interlocked.Exchange(ref running, 1) == 1) return false;
+		run ??= RunAsync;
+		Task.Run(async () =>
+		{
+			try
+			{
+				var t = Task.Run(() => run(enginePort));
+				var done = await Task.WhenAny(t, Task.Delay(capMs)).ConfigureAwait(false);
+				string line = done == t ? await t.ConfigureAwait(false) : $"عیب‌یابی E301: بیش از {capMs / 1000.0:0.#} ثانیه طول کشید و رها شد";
+				try { log(line); } catch { }
+			}
+			catch (Exception ex) { try { log("عیب‌یابی E301 انجام نشد: " + ex.GetType().Name); } catch { } }
+			finally { Volatile.Write(ref running, 0); }
+		});
+		return true;
+	}
+
+	/// <summary>اجرای سنجش‌ها (حداکثر حدود ۳ ثانیه) و برگرداندن یک خط لاگ. فقط از راه <see cref="Start"/> صدا زده شود.</summary>
 	internal static async Task<string> RunAsync(int enginePort)
 	{
 		try
@@ -60,7 +90,7 @@ internal static class DropDiag
 			var tDom = local == null ? Task.FromResult<long?>(null) : TcpAsync(new IPEndPoint(IPAddress.Parse("178.22.122.100"), 53), local, 2500);
 			var tDom2 = local == null ? Task.FromResult<long?>(null) : TcpAsync(new IPEndPoint(IPAddress.Parse("185.51.200.2"), 53), local, 2500);
 			var tEng = enginePort <= 0 ? Task.FromResult<long?>(null) : TcpAsync(new IPEndPoint(IPAddress.Loopback, enginePort), null, 1500);
-			await Task.WhenAll(tGw, tDom, tDom2, tEng);
+			await Task.WhenAll(tGw, tDom, tDom2, tEng).ConfigureAwait(false);
 			bool? gwOk = gw == null ? null : tGw.Result != null;
 			bool? domOk = local == null ? null : (tDom.Result != null || tDom2.Result != null);
 			bool? engOk = enginePort <= 0 ? null : tEng.Result != null;
@@ -77,7 +107,7 @@ internal static class DropDiag
 		try
 		{
 			using var p = new Ping();
-			var r = await p.SendPingAsync(a, ms);
+			var r = await p.SendPingAsync(a, ms).ConfigureAwait(false);
 			return r.Status == IPStatus.Success ? r.RoundtripTime : null;
 		}
 		catch { return null; }
@@ -92,7 +122,7 @@ internal static class DropDiag
 		{
 			if (bindLocal != null) s.Bind(new IPEndPoint(bindLocal, 0));
 			var c = s.ConnectAsync(to);
-			if (await Task.WhenAny(c, Task.Delay(ms)) != c || !s.Connected) return null;
+			if (await Task.WhenAny(c, Task.Delay(ms)).ConfigureAwait(false) != c || !s.Connected) return null;
 			return sw.ElapsedMilliseconds;
 		}
 		catch { return null; }
