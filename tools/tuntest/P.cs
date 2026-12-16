@@ -303,6 +303,14 @@ namespace Rah { static class P {
 		Is("probe ok → nothing", !RepairPolicy.RestartPhysicalAdapter(true, true, true));
 		Is("auto repair probes several times", RepairPolicy.AutoProbes >= 3);
 
+		Console.WriteLine("── DropDiag: E301 diagnosis verdict ──");
+		Is("modem gateway silent → Wi-Fi", DropDiag.Verdict(true, false, false, true) == DropDiag.WiFi);
+		Is("no physical uplink → Wi-Fi", DropDiag.Verdict(false, null, null, true) == DropDiag.WiFi);
+		Is("gateway ok, domestic down → ISP line", DropDiag.Verdict(true, true, false, true) == DropDiag.Isp);
+		Is("domestic ok, engine port closed → app engine", DropDiag.Verdict(true, true, true, false) == DropDiag.Engine);
+		Is("all local ok → foreign route", DropDiag.Verdict(true, true, true, true) == DropDiag.Route);
+		Is("unknown when nothing measured", DropDiag.Verdict(true, null, null, null) == DropDiag.Unknown);
+
 		foreach (var l in servers) try { l.Stop(); } catch { }
 		Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;

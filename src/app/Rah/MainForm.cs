@@ -954,6 +954,7 @@ internal sealed class MainForm : Form
 	/// اتصال دوبارهٔ خودکار حذف شده: اگر موتور/sing-box بسته شد، تونل تمیز بسته و «قطع» نشان داده می‌شود؛
 	/// اگر تونل پاسخ نداد یا شبکه قطع/عوض شد، تونل دست‌نخورده می‌ماند و فقط در لاگ گفته می‌شود. اتصال دوباره فقط با دکمه.
 	/// </summary>
+	DateTime dropAt;
 	async Task Watchdog()
 	{
 		if (tunnel == null || busy) return;
@@ -978,7 +979,7 @@ internal sealed class MainForm : Form
 			if (gen != connGen || tunnel == null || busy) return; // نتیجهٔ کهنهٔ اتصال قبلی
 			if (okData)
 			{
-				if (dropNoted) Log("تونل دوباره داده رد می‌کند ✓"); deadProbes = 0; dropNoted = false;
+				if (dropNoted) Log($"تونل دوباره داده رد می‌کند ✓ (قطعی حدود {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه)"); deadProbes = 0; dropNoted = false;
 				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود
 				int ms = await Latency.MeasureAsync(gen);
 				if (gen == connGen && tunnel != null && !busy) ShowPing(ms);
@@ -989,6 +990,9 @@ internal sealed class MainForm : Form
 			{
 				dropNoted = true;
 				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — اتصال دوبارهٔ خودکار انجام نمی‌شود؛ برای اتصال دوباره «قطع» و بعد «اتصال» را بزنید");
+				dropAt = DateTime.Now.AddSeconds(-10);
+				int port = tunnel.Active?.Port ?? 0;
+				Log(await DropDiag.RunAsync(port));
 			}
 		}
 		finally { if (gen == connGen) probing = false; }
