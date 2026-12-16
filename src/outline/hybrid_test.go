@@ -86,6 +86,9 @@ func (f *fakeSrv) handle(c net.Conn) {
 	if bytes.HasPrefix(buf[:n], []byte("POST ")) {
 		f.posts.Add(1)
 	}
+	if mode == "flaky" && f.firsts.Load() > 1 { // answers once, then resets every connection
+		mode = "reset"
+	}
 	switch mode {
 	case "reset":
 		if tc, ok := c.(*net.TCPConn); ok {
@@ -102,7 +105,7 @@ func (f *fakeSrv) handle(c net.Conn) {
 	}
 	var resp string
 	switch mode {
-	case "ok":
+	case "ok", "flaky":
 		resp = "\x16" + f.name
 	case "block":
 		resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 60\r\n\r\n<iframe src=\"http://10.10.34.34?type=Invalid Site\"></iframe>"
@@ -172,6 +175,7 @@ func newRig(t *testing.T, direct, warp, google *fakeSrv) *rig {
 	})
 	r.h.respTimeout = 2 * time.Second
 	r.h.rememberedGrace = 300 * time.Millisecond
+	r.h.probeGap = 20 * time.Millisecond
 	r.h.log = t.Logf
 	r.st = &state{}
 	r.st.ready.Store(true)
@@ -233,6 +237,31 @@ func request(t *testing.T, srv *socksServer, dst string, payload []byte) (string
 
 func tlsReq(t *testing.T, srv *socksServer, sni string) (string, error) {
 	return request(t, srv, "203.0.113.7:443", clientHello(t, sni))
+}
+
+// waitMem waits for the isolated measurement of a service to remember its route.
+func waitMem(t *testing.T, h *hybrid, key string) routeKind {
+	t.Helper()
+	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if _, busy := h.probing.Load(key); busy {
+			continue
+		}
+		if k, ok := h.mem.Get(key); ok {
+			return k
+		}
+	}
+	t.Fatalf("%s: no route remembered", key)
+	return 0
+}
+
+func drain(f *fakeSrv) {
+	for {
+		select {
+		case <-f.closed:
+		default:
+			return
+		}
+	}
 }
 
 func waitClosed(t *testing.T, f *fakeSrv, d time.Duration) bool {
@@ -414,38 +443,98 @@ func TestGoogleScan(t *testing.T) {
 
 // ── race and winner ──
 
+// a new service: the user is served on WARP at once, and the isolated measurement (real answers, not a ping) remembers
+// the faster route; both routes really received the user's first bytes in the measurement
 func TestHybridRacePicksFirstRealAnswer(t *testing.T) {
 	for _, c := range []struct {
 		name         string
 		dDelay, wDel time.Duration
-		want, loser  string
+		want         routeKind
 	}{
-		{"direct-faster", 20 * time.Millisecond, 400 * time.Millisecond, "DIRECT", "WARP"},
-		{"warp-faster", 400 * time.Millisecond, 20 * time.Millisecond, "WARP", "DIRECT"},
+		{"direct-faster", 20 * time.Millisecond, 250 * time.Millisecond, routeDirect},
+		{"warp-faster", 250 * time.Millisecond, 20 * time.Millisecond, routeWarp},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			direct := newFake(t, "DIRECT", "ok", c.dDelay)
 			warp := newFake(t, "WARP", "ok", c.wDel)
 			r := newRig(t, direct, warp, nil)
 			got, err := tlsReq(t, r.srv, "www.example.com")
-			if err != nil || got != "\x16"+c.want {
-				t.Fatalf("got %q %v, want %s", got, err, c.want)
+			if err != nil || got != "\x16WARP" {
+				t.Fatalf("got %q %v, want WARP at once", got, err)
 			}
-			// both routes really carried the user's request (no separate ping), and the loser was closed
-			if direct.firsts.Load() != 1 || warp.firsts.Load() != 1 {
-				t.Fatalf("ClientHello reached direct=%d warp=%d, want both", direct.firsts.Load(), warp.firsts.Load())
+			if k := waitMem(t, r.h, "example.com"); k != c.want {
+				t.Fatalf("remembered %v, want %v", k, c.want)
 			}
-			loser := direct
-			if c.loser == "WARP" {
-				loser = warp
+			if direct.firsts.Load() != 3 || warp.firsts.Load() != 4 {
+				t.Fatalf("ClientHello reached direct=%d warp=%d, want 3 measurement rounds each (+1 user on WARP)", direct.firsts.Load(), warp.firsts.Load())
 			}
-			if !waitClosed(t, loser, 2*time.Second) {
-				t.Fatalf("the losing route (%s) was not closed", c.loser)
-			}
-			if k, _ := r.h.mem.Get("example.com"); k.String() != strings.ToLower(c.want) {
-				t.Fatalf("remembered %v, want %s", k, c.want)
+			if got, _ := tlsReq(t, r.srv, "www.example.com"); got != "\x16"+strings.ToUpper(c.want.String()) {
+				t.Fatalf("second request: %q, want the remembered %v", got, c.want)
 			}
 		})
+	}
+}
+
+// nobody waits for the measurement: a slower WARP still serves the first request, Direct (faster) is not used for it
+func TestHybridServedOnWarpAtOnce(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 0)
+	warp := newFake(t, "WARP", "ok", 150*time.Millisecond)
+	r := newRig(t, direct, warp, nil)
+	start := time.Now()
+	if got, err := tlsReq(t, r.srv, "www.first.example"); err != nil || got != "\x16WARP" {
+		t.Fatalf("got %q %v, want WARP", got, err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("first request took %v: it must not wait for the measurement", d)
+	}
+	if k := waitMem(t, r.h, "first.example"); k != routeDirect {
+		t.Fatalf("remembered %v, want direct", k)
+	}
+	if got, _ := tlsReq(t, r.srv, "www.first.example"); got != "\x16DIRECT" {
+		t.Fatalf("after the measurement: %q, want DIRECT", got)
+	}
+}
+
+// WARP down: the first request is served by Direct at once
+func TestHybridWarpDownServedByDirect(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 0)
+	warp := newFake(t, "WARP", "reset", 0)
+	r := newRig(t, direct, warp, nil)
+	start := time.Now()
+	if got, err := tlsReq(t, r.srv, "www.nowarp.example"); err != nil || got != "\x16DIRECT" {
+		t.Fatalf("got %q %v, want DIRECT", got, err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("took %v", d)
+	}
+	if k := waitMem(t, r.h, "nowarp.example"); k != routeDirect {
+		t.Fatalf("remembered %v", k)
+	}
+}
+
+// stability before speed: a fast Direct that answers once and then resets loses to a slower, steady WARP
+func TestHybridMeasureStabilityBeatsSpeed(t *testing.T) {
+	direct := newFake(t, "DIRECT", "flaky", 0)
+	warp := newFake(t, "WARP", "ok", 100*time.Millisecond)
+	r := newRig(t, direct, warp, nil)
+	if got, err := tlsReq(t, r.srv, "www.flaky.example"); err != nil || got != "\x16WARP" {
+		t.Fatalf("got %q %v", got, err)
+	}
+	if k := waitMem(t, r.h, "flaky.example"); k != routeWarp {
+		t.Fatalf("remembered %v: the unstable route must lose", k)
+	}
+}
+
+// jitter counts: same stability, the steadier route wins even with a slightly higher median
+func TestHybridMeasureBetter(t *testing.T) {
+	ms := time.Millisecond
+	steady := probeResult{kind: routeWarp, ok: 3, rounds: 3, med: 120 * ms, jitter: 10 * ms}
+	jumpy := probeResult{kind: routeDirect, ok: 3, rounds: 3, med: 100 * ms, jitter: 200 * ms}
+	if !better(steady, jumpy) || better(jumpy, steady) {
+		t.Fatal("jitter not taken into account")
+	}
+	if !better(probeResult{ok: 3, med: 900 * ms}, probeResult{ok: 2, med: 10 * ms}) {
+		t.Fatal("more good rounds must win")
 	}
 }
 
@@ -488,11 +577,11 @@ func TestHybridFallbackToWarpWhenDirectBlocked(t *testing.T) {
 			if took > time.Second {
 				t.Fatalf("fallback took %v: WARP must answer as soon as it answers, not after Direct times out", took)
 			}
-			if mode == "blackhole" && !waitClosed(t, direct, 700*time.Millisecond) {
-				t.Fatal("the hanging Direct connection was not closed when WARP won")
+			if k := waitMem(t, r.h, "blocked.example"); k != routeWarp {
+				t.Fatalf("remembered %v, want warp", k)
 			}
-			if k, ok := r.h.mem.Get("blocked.example"); !ok || k != routeWarp {
-				t.Fatalf("remembered %v %v, want warp", k, ok)
+			if mode == "blackhole" && !waitClosed(t, direct, 3*time.Second) {
+				t.Fatal("the hanging Direct measurement connection was never closed")
 			}
 		})
 	}
@@ -507,7 +596,9 @@ func TestHybridMemoryPerService(t *testing.T) {
 	if got, _ := tlsReq(t, r.srv, "www.example.com"); got != "\x16WARP" {
 		t.Fatalf("first: %q", got)
 	}
-	waitClosed(t, direct, 2*time.Second)
+	if k := waitMem(t, r.h, "example.com"); k != routeWarp {
+		t.Fatalf("remembered %v", k)
+	}
 	nd := r.nd.Load()
 	// Direct is now much faster, but the service already has its winner: no race, same route
 	direct.set("ok", 0)
@@ -522,12 +613,15 @@ func TestHybridMemoryPerService(t *testing.T) {
 	if r.h.races.Load() != 1 || r.h.remembered.Load() != 3 {
 		t.Fatalf("races=%d remembered=%d, want 1 and 3", r.h.races.Load(), r.h.remembered.Load())
 	}
-	// another service gets its own race
+	// another service gets its own measurement
+	if got, _ := tlsReq(t, r.srv, "www.other.org"); got != "\x16WARP" {
+		t.Fatalf("other service, first request: %q", got)
+	}
+	if k := waitMem(t, r.h, "other.org"); k != routeDirect {
+		t.Fatal("other.org must remember direct")
+	}
 	if got, _ := tlsReq(t, r.srv, "www.other.org"); got != "\x16DIRECT" {
 		t.Fatalf("other service: %q", got)
-	}
-	if k, _ := r.h.mem.Get("other.org"); k != routeDirect {
-		t.Fatal("other.org must remember direct")
 	}
 	if !strings.Contains(r.h.statsLine(), "mem=2") {
 		t.Fatalf("stats: %s", r.h.statsLine())
@@ -538,8 +632,9 @@ func TestHybridRememberedRouteDiesReraces(t *testing.T) {
 	direct := newFake(t, "DIRECT", "ok", 0)
 	warp := newFake(t, "WARP", "ok", 200*time.Millisecond)
 	r := newRig(t, direct, warp, nil)
-	if got, _ := tlsReq(t, r.srv, "www.news.example"); got != "\x16DIRECT" {
-		t.Fatalf("first: %q", got)
+	tlsReq(t, r.srv, "www.news.example")
+	if k := waitMem(t, r.h, "news.example"); k != routeDirect {
+		t.Fatalf("first: remembered %v", k)
 	}
 	direct.set("reset", 0) // Direct gets blocked mid-session
 	if got, err := tlsReq(t, r.srv, "www.news.example"); err != nil || got != "\x16WARP" {
@@ -564,6 +659,8 @@ func TestHybridMemoryClearedOnDisconnect(t *testing.T) {
 	r := newRig(t, direct, warp, nil)
 	tlsReq(t, r.srv, "www.example.com")
 	tlsReq(t, r.srv, "www.other.org")
+	waitMem(t, r.h, "example.com")
+	waitMem(t, r.h, "other.org")
 	if r.h.mem.Len() != 2 {
 		t.Fatalf("mem=%d", r.h.mem.Len())
 	}
@@ -578,8 +675,9 @@ func TestHybridMemoryClearedOnDisconnect(t *testing.T) {
 	if r2.h.mem.Len() != 0 {
 		t.Fatal("new session must start with an empty memory")
 	}
-	if got, _ := tlsReq(t, r2.srv, "www.example.com"); got != "\x16DIRECT" || r2.h.races.Load() != 1 {
-		t.Fatalf("new session: %q races=%d, want a fresh race won by DIRECT", got, r2.h.races.Load())
+	tlsReq(t, r2.srv, "www.example.com")
+	if k := waitMem(t, r2.h, "example.com"); k != routeDirect || r2.h.races.Load() != 1 {
+		t.Fatalf("new session: %v races=%d, want a fresh measurement won by DIRECT", k, r2.h.races.Load())
 	}
 }
 
@@ -602,6 +700,7 @@ func TestHybridSessionEndClearsMemory(t *testing.T) {
 	} else {
 		a.conn.Close()
 	}
+	waitMem(t, h, "example.com")
 	if h.mem.Len() != 1 {
 		t.Fatal("not remembered")
 	}
@@ -643,9 +742,12 @@ func TestHybridRememberedRouteHangs(t *testing.T) {
 	direct := newFake(t, "DIRECT", "ok", 0)
 	warp := newFake(t, "WARP", "ok", 150*time.Millisecond)
 	r := newRig(t, direct, warp, nil)
-	if got, _ := tlsReq(t, r.srv, "www.site.example"); got != "\x16DIRECT" {
-		t.Fatalf("first: %q", got)
+	tlsReq(t, r.srv, "www.site.example")
+	if k := waitMem(t, r.h, "site.example"); k != routeDirect {
+		t.Fatalf("first: remembered %v", k)
 	}
+	time.Sleep(100 * time.Millisecond)
+	drain(direct)
 	direct.set("blackhole", 0)
 	start := time.Now()
 	got, err := tlsReq(t, r.srv, "www.site.example")
@@ -658,6 +760,9 @@ func TestHybridRememberedRouteHangs(t *testing.T) {
 	if k, _ := r.h.mem.Get("site.example"); k != routeWarp || r.h.reraced.Load() != 1 {
 		t.Fatalf("memory %v reraced %d", k, r.h.reraced.Load())
 	}
+	if !waitClosed(t, direct, time.Second) {
+		t.Fatal("the hanging Direct connection was not closed when WARP won")
+	}
 }
 
 // server-first protocols (nothing to replay): raced on the connection, served, but such a winner is not remembered
@@ -669,6 +774,7 @@ func TestHybridConnectOnlyWinnerNotRemembered(t *testing.T) {
 	if err != nil || !strings.HasPrefix(got, "BANNER-") {
 		t.Fatalf("got %q %v", got, err)
 	}
+	time.Sleep(300 * time.Millisecond)
 	if r.h.mem.Len() != 0 {
 		t.Fatal("a winner decided by a bare connect was remembered")
 	}

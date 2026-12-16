@@ -28,6 +28,11 @@ function Stats([int]$port = 10860) {
 }
 function F([string]$st, [string]$k) { $m = [regex]::Match($st, "(^| )$k=(\d+)"); if ($m.Success) { return [int64]$m.Groups[2].Value } return -1 }
 function W([string]$st, [string]$k) { $m = [regex]::Match($st, "wins=.*?$k" + ':(\d+)'); if ($m.Success) { return [int64]$m.Groups[1].Value } return -1 }
+# the measurement of a new service runs on its own, after the user's request was served: wait for it (races counter)
+function WaitRaces([int64]$above) {
+  for ($i = 0; $i -lt 60; $i++) { $st = Stats; if ((F $st 'races') -gt $above) { return $st }; Start-Sleep -Milliseconds 250 }
+  return (Stats)
+}
 function Code([string]$url, [string]$proxy) {
   $a = @('-s', '-m', '25', '-o', 'NUL', '-w', '%{http_code}')
   if ($proxy) { $a += @('--proxy', $proxy) }
@@ -90,15 +95,15 @@ if ((F $st 'direct') -ne 1 -or (F $st 'warp') -ne 1 -or (F $st 'google') -lt 1) 
 $prof = Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultOutboundAction
 Log "firewall profiles: $(($prof | ForEach-Object { "$($_.Name)=$($_.Enabled)/$($_.DefaultOutboundAction)" }) -join ' ')"
 Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
-$c = Code https://www.mozilla.org/ 'socks5h://127.0.0.1:10860'; $s0 = Stats
+$c = Code https://www.mozilla.org/ 'socks5h://127.0.0.1:10860'; $s0 = WaitRaces 0
 Log "B2a mozilla.org (both routes open): $c | $s0"
 if (-not ($c -match '^[23]') -or (F $s0 'races') -lt 1) { Bad 'B2a race with both routes' } else { Log 'OK B2a race with both routes open' }
 New-NetFirewallRule -DisplayName 'rah-hybrid-test-block-warp' -Direction Outbound -Program $standin -Action Block | Out-Null
 Start-Sleep 2
-$c = Code https://www.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $s1 = Stats
+$c = Code https://www.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $s1 = WaitRaces (F $s0 'races')
 Get-NetFirewallRule -DisplayName 'rah-hybrid-test-block-warp' | Remove-NetFirewallRule
 Log "B2 wikipedia.org (WARP blocked for this request): $c | $s1"
-if (-not ($c -match '^[23]') -or (F $s1 'races') -le (F $s0 'races') -or (F $s1 'mem') -lt 2 -or (W $s1 'direct') -le (W $s0 'direct')) { Bad 'B2 first connection to a service must race and remember the winner (Direct)' } else { Log 'OK B2 race + winner (Direct) remembered' }
+if (-not ($c -match '^[23]') -or (F $s1 'races') -le (F $s0 'races') -or (F $s1 'mem') -lt 2 -or (W $s1 'direct') -le (W $s0 'direct')) { Bad 'B2 first connection to a service: served at once (Direct, WARP blocked), measured, winner (Direct) remembered' } else { Log 'OK B2 served at once + measurement remembered Direct' }
 # B3 same service (eTLD+1), no new race
 $c = Code https://en.wikipedia.org/wiki/Main_Page 'socks5h://127.0.0.1:10860'; $s2 = Stats
 Log "B3 en.wikipedia.org: $c | $s2"
@@ -112,7 +117,7 @@ $c = Code https://www.google.com/generate_204 'socks5h://127.0.0.1:10862'; $s4 =
 Log "B5 google listener: $c | $s4"
 if ($c -ne '204' -or (F $s4 'gl') -lt 1) { Bad 'B5 Google listener' } else { Log 'OK B5 Google listener → Google route' }
 
-# B6 Direct blocked (firewall blocks ciadpi.exe) → WARP at once; remembered Direct raced again; Google never falls to WARP
+# B6 Direct blocked (firewall blocks ciadpi.exe) → a new service is served on WARP at once; remembered Direct raced again; Google never falls to WARP
 New-NetFirewallRule -DisplayName 'rah-hybrid-test-block-direct' -Direction Outbound -Program "$E\ciadpi.exe" -Action Block | Out-Null
 Start-Sleep 2
 $t0 = [Diagnostics.Stopwatch]::StartNew(); $c = Code https://www.bbc.com/ 'socks5h://127.0.0.1:10860'; $ms = $t0.ElapsedMilliseconds; $s5 = Stats
@@ -161,7 +166,7 @@ Get-Process ciadpi -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sl
 $ep = Start-Hybrid 'hybrid-b2' '127.0.0.1:10868'
 if (-not (Wait-Ready 'hybrid-b2' 100)) { Bad 'B8 second session not ready'; Tail 'hybrid-b2' }
 else {
-  $n0 = Stats; $c = Code https://en.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $n1 = Stats
+  $n0 = Stats; $c = Code https://en.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $n1 = WaitRaces 0
   Log "B8 new session: $n0 → $c → $n1"
   if ((F $n0 'mem') -ne 0 -or (F $n1 'races') -ne 1) { Bad 'B8 a new session must start with an empty memory and race again' } else { Log 'OK B8 new session: empty memory, fresh race' }
 }

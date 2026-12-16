@@ -4,13 +4,14 @@
 //	   Google hosts  ──▶ Google route: serverless, straight to pre-scanned clean Google edge IPs, ByeDPI TLS desync (google.go)
 //	   everything else ──▶ race: Direct (ByeDPI, no NAT64, no Psiphon, no server) ‖ Cloudflare WARP (aether SOCKS)
 //
-// The race is not a ping test: the user's own connection is started on both routes at once. The client's first bytes
-// (TLS ClientHello / HTTP request) are sent on both, and the first route whose server really answers (a TLS handshake
-// record / an HTTP status line that is not Iran's block page) wins; the other connection is closed. A route that fails
-// (reset, timeout, block page) simply loses, so a blocked Direct falls to WARP at once. The winning route is remembered
-// per service (eTLD+1) for the rest of this engine session: later connections to that service skip the race. If the
-// remembered route fails, that service is raced once more and the new winner replaces it. The memory lives only in this
-// process: disconnecting stops the engine and the memory is gone (it is also cleared explicitly when the session ends).
+// Nobody waits for a measurement: a service with no winner yet is served on WARP at once (Direct only if WARP fails or
+// gives no answer within the grace). At the same moment an isolated measurement starts on separate connections: the
+// client's first bytes (TLS ClientHello / GET) are replayed on Direct and on WARP for a few rounds; a round counts only
+// when the server really answers (a TLS handshake record / an HTTP status line that is not Iran's block page). The route
+// with the most good rounds wins (stability), ties go to the lower median answer time plus half the jitter (speed). The winner is remembered per service (eTLD+1) for the rest
+// of this engine session, and every later connection to that service goes straight to it. If the remembered route fails,
+// the other route takes over at once and becomes the new winner. The memory lives only in this process: disconnecting
+// stops the engine and the memory is gone (it is also cleared explicitly when the session ends).
 //
 // Copyright (C) RahVPN contributors. GPL-3.0 (see repository LICENSE).
 
@@ -198,9 +199,15 @@ type hybrid struct {
 	// rememberedGrace: how long the remembered route of a service may take to answer before the other route joins
 	rememberedGrace time.Duration
 	googleTries     int
+	probeRounds     int           // measurement rounds per route for a new service
+	probeGap        time.Duration // pause between rounds
 	log             func(string, ...any)
 
 	conns, races, remembered, reraced atomic.Int64
+	warpFirstN                        atomic.Int64 // first connections to a service served on WARP while its race runs
+	probing                           sync.Map     // service → struct{}: an isolated race is running for it
+	pctx                              context.Context
+	pcancel                           context.CancelFunc
 	viaGoogleListener                 atomic.Int64 // connections that arrived on the Google listener (sing-box route rule)
 	wins                              [3]atomic.Int64
 	up                                [3]atomic.Int32 // warm status per route: 1 ok, 0 unknown/down
@@ -209,11 +216,14 @@ type hybrid struct {
 }
 
 func newHybrid(routes map[routeKind]routeDialer, resolve func(ctx context.Context, host string) ([]netip.Addr, error)) *hybrid {
-	return &hybrid{
+	h := &hybrid{
 		routes: routes, mem: newSessionMemory(), rdns: newRdns(), resolve: resolve,
 		peekWait: 300 * time.Millisecond, dialTimeout: 10 * time.Second, respTimeout: 10 * time.Second, rememberedGrace: 3 * time.Second, googleTries: 3,
+		probeRounds: 3, probeGap: 250 * time.Millisecond,
 		log: logf,
 	}
+	h.pctx, h.pcancel = context.WithCancel(context.Background())
+	return h
 }
 
 // close ends the session: the per-service memory is cleared (disconnect = forget every winner).
@@ -221,6 +231,7 @@ func (h *hybrid) close() {
 	if h.closed.Swap(true) {
 		return
 	}
+	h.pcancel() // isolated races still running are dropped with the session
 	n := h.mem.Len()
 	h.mem.Reset()
 	h.log("hybrid: session ended, per-service memory cleared (%d service(s))", n)
@@ -231,8 +242,8 @@ func (h *hybrid) statsLine() string {
 	if h.gpool != nil {
 		g = h.gpool()
 	}
-	return fmt.Sprintf("direct=%d warp=%d google=%d mem=%d races=%d remembered=%d reraced=%d gl=%d wins=direct:%d,warp:%d,google:%d",
-		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, h.mem.Len(), h.races.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(),
+	return fmt.Sprintf("direct=%d warp=%d google=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d wins=direct:%d,warp:%d,google:%d",
+		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(),
 		h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load())
 }
 
@@ -601,12 +612,12 @@ func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port stri
 	if key == "" {
 		key = ip.String()
 	}
-	starts := []start{{routeDirect, 0}, {routeWarp, 0}}
 	mk, remembered := h.mem.Get(key)
-	if remembered {
-		// the remembered route alone; only if it fails (or gives no answer within the grace) is the service raced again
-		starts = []start{{mk, 0}, {other(mk), h.rememberedGrace}}
+	if !remembered {
+		return h.warpFirst(ctx, key, host, ip, port, first, send)
 	}
+	// the remembered route alone; only if it fails (or gives no answer within the grace) is the service raced again
+	starts := []start{{mk, 0}, {other(mk), h.rememberedGrace}}
 	win, lost := h.race(ctx, starts, host, ip, port, first, send)
 	if remembered && win.err == nil && win.kind == mk {
 		h.remembered.Add(1)
@@ -634,6 +645,116 @@ func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port stri
 	}
 	h.log("hybrid: %s → %s in %dms%s", key, win.kind, win.took.Milliseconds(), why)
 	return h.finish(win, first, send)
+}
+
+// warpFirst serves a service that has no winner yet: the user's connection goes out on WARP at once, so nobody waits for
+// a race (Direct joins only if WARP fails or gives no answer within the grace). At the same time an isolated race of
+// Direct and WARP runs on its own connections (probeService); its winner is remembered and every later connection to
+// the service uses it.
+func (h *hybrid) warpFirst(ctx context.Context, key, host string, ip netip.Addr, port string, first []byte, send bool) (attempt, error) {
+	if send {
+		h.probeService(key, host, ip, port, first)
+	}
+	win, lost := h.race(ctx, []start{{routeWarp, 0}, {routeDirect, h.rememberedGrace}}, host, ip, port, first, send)
+	if win.err != nil {
+		h.log("hybrid: %s: no route answered (%s)", key, describe(lost))
+		return win, win.err
+	}
+	if win.kind == routeWarp {
+		h.warpFirstN.Add(1)
+	}
+	h.wins[win.kind].Add(1)
+	h.log("hybrid: %s → %s at once in %dms (race running)", key, win.kind, win.took.Milliseconds())
+	return h.finish(win, first, send)
+}
+
+// probeService decides a service's route by measurement, not by who connects first. Direct and WARP are measured at
+// the same time, each on its own connections that carry a copy of the user's replayable first bytes (a TLS ClientHello
+// or a GET) and are closed after the answer; the user's own connection is never touched. Each route gets probeRounds
+// rounds, probeGap apart:
+//   - stability: how many rounds got a real answer (a reset, a timeout or a block page ends that route's rounds), and
+//     the jitter (slowest minus fastest answer);
+//   - speed: the median time to a real answer.
+//
+// The route with more good rounds wins; on a tie the lower median + jitter/2 wins. One measurement per service at a
+// time; a result found after the session ended is dropped.
+func (h *hybrid) probeService(key, host string, ip netip.Addr, port string, first []byte) {
+	if _, busy := h.probing.LoadOrStore(key, struct{}{}); busy {
+		return
+	}
+	fb := append([]byte(nil), first...)
+	go func() {
+		defer h.probing.Delete(key)
+		res := make(chan probeResult, 2)
+		for _, k := range []routeKind{routeDirect, routeWarp} {
+			go func(k routeKind) { res <- h.measure(h.pctx, k, host, ip, port, fb) }(k)
+		}
+		d, w := <-res, <-res
+		if d.kind != routeDirect {
+			d, w = w, d
+		}
+		if h.closed.Load() {
+			return
+		}
+		h.races.Add(1)
+		if d.ok == 0 && w.ok == 0 {
+			h.log("hybrid: %s: measured: no route answered (%s; %s)", key, d, w)
+			return
+		}
+		best := d
+		if better(w, d) {
+			best = w
+		}
+		h.mem.Put(key, best.kind)
+		h.log("hybrid: %s: measured %s; %s → %s remembered", key, d, w, best.kind)
+	}()
+}
+
+// probeResult is one route's measurement for one service.
+type probeResult struct {
+	kind        routeKind
+	ok, rounds  int
+	med, jitter time.Duration
+}
+
+func (p probeResult) String() string {
+	return fmt.Sprintf("%s %d/%d med=%dms jitter=%dms", p.kind, p.ok, p.rounds, p.med.Milliseconds(), p.jitter.Milliseconds())
+}
+
+// better: more good rounds first (stability), then the lower median + jitter/2 (speed, penalised by jitter).
+func better(a, b probeResult) bool {
+	if a.ok != b.ok {
+		return a.ok > b.ok
+	}
+	return a.med+a.jitter/2 < b.med+b.jitter/2
+}
+
+func (h *hybrid) measure(ctx context.Context, kind routeKind, host string, ip netip.Addr, port string, first []byte) probeResult {
+	p := probeResult{kind: kind, rounds: h.probeRounds}
+	var times []time.Duration
+	for i := 0; i < h.probeRounds; i++ {
+		if i > 0 {
+			select {
+			case <-time.After(h.probeGap):
+			case <-ctx.Done():
+				return p
+			}
+		}
+		a := h.try(ctx, kind, host, ip, port, first, true, 0)
+		if a.conn != nil {
+			a.conn.Close()
+		}
+		if a.err != nil {
+			break // an unstable route: its remaining rounds count as failed
+		}
+		times = append(times, a.took)
+	}
+	p.ok = len(times)
+	if p.ok > 0 {
+		sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
+		p.med, p.jitter = times[len(times)/2], times[len(times)-1]-times[0]
+	}
+	return p
 }
 
 // finish sends non-replayable first bytes once, on the chosen connection.

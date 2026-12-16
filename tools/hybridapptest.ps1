@@ -92,6 +92,7 @@ else {
   $y = (curl.exe -s -m 25 -o NUL -w '%{http_code}' https://www.youtube.com/) -join ''
   $t = (curl.exe -4 -s -m 20 https://www.wikipedia.org/ -o NUL -w '%{http_code}') -join ''
   $s1 = Stats
+  for ($i = 0; $i -lt 60 -and (F $s1 'races') -le (F $s0 'races') -and (F $s1 'remembered') -le (F $s0 'remembered'); $i++) { Start-Sleep -Milliseconds 250; $s1 = Stats }
   Log "  through the TUN: google_204=$g youtube=$y wikipedia=$t | $s0 → $s1"
   if ($g -ne '204' -or (F $s1 'gl') -le (F $s0 'gl')) { Log '  FAIL: Google through the TUN did not take the Google route'; $fail++ }
   $routed = ((F $s1 'races') -gt (F $s0 'races')) -or ((F $s1 'remembered') -gt (F $s0 'remembered'))
