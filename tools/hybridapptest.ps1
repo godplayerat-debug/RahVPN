@@ -97,6 +97,20 @@ else {
   $routed = ((F $s1 'races') -gt (F $s0 'races')) -or ((F $s1 'remembered') -gt (F $s0 'remembered'))
   if (-not ($t -match '^[23]') -or -not $routed) { Log '  FAIL: other sites did not go through the race engine'; $fail++ }
   if ((F $s1 'warp') -ne 1) { Log '  (informational: real WARP not warm on this runner)' }
+  # a WARP engine that dies mid-session is started again by the app's watchdog (WARP stays in the race), the connection stays
+  $wg = @(Get-CimInstance Win32_Process -Filter "Name='aether.exe'" | Where-Object { $_.CommandLine -match '127\.0\.0\.1:10864' })
+  if ($wg.Count -ne 1) { Log "  FAIL: expected one WARP (WireGuard) engine on 10864, found $($wg.Count)"; $fail++ }
+  else {
+    Stop-Process -Id $wg[0].ProcessId -Force; $tk = Get-Date; $back = $null
+    while (((Get-Date) - $tk).TotalSeconds -lt 30 -and -not $back) {
+      Start-Sleep 2
+      $back = Get-CimInstance Win32_Process -Filter "Name='aether.exe'" | Where-Object { $_.CommandLine -match '127\.0\.0\.1:10864' -and $_.ProcessId -ne $wg[0].ProcessId } | Select-Object -First 1
+    }
+    $note = Get-Content "$L\app.log" -ErrorAction SilentlyContinue | Select-String 'دوباره اجرا شد' | Select-Object -Last 1
+    Log "  WARP engine killed → restarted=$([bool]$back) after $([int]((Get-Date) - $tk).TotalSeconds)s badge='$(Badge $mp.Id)' log: $($note.Line)"
+    if (-not $back -or -not $note) { Log '  FAIL: the killed WARP engine was not started again'; $fail++ }
+    if ((Badge $mp.Id) -ne '● متصل') { Log '  FAIL: the connection dropped when a WARP engine died'; $fail++ }
+  }
 }
 $null = Press $mp.Id @('قطع', 'لغو'); $td = Get-Date
 while (((Get-Date) - $td).TotalSeconds -lt 60 -and -not ((Badge $mp.Id) -eq '● قطع')) { Start-Sleep 2 }

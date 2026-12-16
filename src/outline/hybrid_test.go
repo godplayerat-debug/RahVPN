@@ -705,3 +705,35 @@ func TestHybridEdgeConnHalfClose(t *testing.T) {
 		t.Fatalf("after half-close got %q %v", b, err)
 	}
 }
+
+// idle warm connections to the Google edge that expire unused are closed (no pile-up of open connections while there is
+// no Google traffic for a long time: keepWarm only calls count and put)
+func TestGoogleWarmIdleExpiredClosed(t *testing.T) {
+	w := &warmIdle{maxAge: 50 * time.Millisecond}
+	ip := netip.MustParseAddr("142.250.1.1")
+	var peers []net.Conn
+	for i := 0; i < 2; i++ {
+		a, b := net.Pipe()
+		peers = append(peers, b)
+		w.put(ip, a)
+	}
+	if n := w.count(ip); n != 2 {
+		t.Fatalf("fresh idle connections: %d, want 2", n)
+	}
+	time.Sleep(120 * time.Millisecond)
+	if n := w.count(ip); n != 0 {
+		t.Fatalf("expired idle connections still counted: %d", n)
+	}
+	for i, b := range peers {
+		b.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err := b.Read(make([]byte, 1)); err != io.EOF {
+			t.Fatalf("expired idle connection %d not closed (read: %v)", i, err)
+		}
+	}
+	w.mu.Lock()
+	left := len(w.conns)
+	w.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("%d expired connection(s) kept in the pool", left)
+	}
+}

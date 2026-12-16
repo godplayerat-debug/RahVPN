@@ -242,15 +242,25 @@ func (w *warmIdle) put(ip netip.Addr, c net.Conn) {
 	w.conns = append(w.conns, idleConn{ip, c, time.Now()})
 	w.mu.Unlock()
 }
+
+// count returns the fresh idle connections to ip. Expired ones are closed here too: without Google traffic nothing calls
+// take, and keepWarm would otherwise pile up a new pair of open connections every maxAge for the whole session.
 func (w *warmIdle) count(ip netip.Addr) int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	n := 0
+	keep := w.conns[:0]
 	for _, x := range w.conns {
-		if x.ip == ip && time.Since(x.at) < w.maxAge {
+		if time.Since(x.at) > w.maxAge {
+			x.c.Close()
+			continue
+		}
+		keep = append(keep, x)
+		if x.ip == ip {
 			n++
 		}
 	}
+	w.conns = keep
 	return n
 }
 func (w *warmIdle) closeAll() {

@@ -456,6 +456,26 @@ internal sealed class Candidate : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// v0.12.0 (حالت ترکیبی): موتور WARP (aether) که وسط نشست بسته شد دوباره اجرا می‌شود تا WARP در مسابقه و گرم بماند
+	/// (موتور ترکیبی خودش هر ۲ ثانیه دوباره بررسی‌اش می‌کند). حداکثر ۲۰ بار برای هر موتور در یک نشست. نام موتورهای اجراشده.
+	/// </summary>
+	internal List<string> RespawnDeadWarps()
+	{
+		var r = new List<string>();
+		if (warps == null || disposed) return r;
+		foreach (var w in warps)
+			lock (w.pl)
+			{
+				if (w.disposed || w.proc == null || !w.proc.Exited || w.respawns >= 20) continue;
+				w.proc.Dispose();
+				w.proc = new Proc(Paths.Engine("aether.exe"), w.args, "aether-" + w.Name);
+				w.respawns++; r.Add(w.Name);
+			}
+		return r;
+	}
+	int respawns;
+
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
 	internal bool EngineAlive => Outline
 		? helper != null && !helper.Exited && (!Psiphon || (proc != null && !proc.Exited))
