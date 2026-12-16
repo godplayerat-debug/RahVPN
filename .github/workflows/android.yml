@@ -48,6 +48,8 @@ jobs:
           set -e
           NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
           TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          # Android-only engine patches (android/engine-patches, e.g. Hybrid -direct-upstream); the desktop branch stays untouched
+          for p in android/engine-patches/*.patch; do [ -f "$p" ] && git -C desktop apply --verbose "$GITHUB_WORKSPACE/$p"; done
           cd desktop/src/outline
           go mod verify
           for t in "arm64 arm64-v8a aarch64-linux-android24" "arm armeabi-v7a armv7a-linux-androideabi24" "amd64 x86_64 x86_64-linux-android24"; do

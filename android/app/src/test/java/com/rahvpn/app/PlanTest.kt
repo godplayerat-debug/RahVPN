@@ -56,4 +56,75 @@ class PlanTest {
         assertEquals(180, Plan.deadline(Mode.Direct)); assertEquals(180, Plan.deadline(Mode.Outline))
         assertEquals(150, Plan.deadline(Mode.Hybrid)); assertEquals(90, Plan.deadline(Mode.Gool))
     }
+
+    // ── v0.11.0: راه خروج دستی هر حالت ──
+    private fun o(vararg kv: Pair<String, String>) = MethodOpts(route = mapOf(*kv))
+
+    /** باگ گوشی (Android 15): حالت MASQUE فقط دروازهٔ IPv4 را امتحان می‌کرد و هرگز وصل نمی‌شد؛ «خودکار» حالا NAT64 و WARP از داخل Psiphon را هم دارد. */
+    @Test fun masqueAutoAlsoRacesNat64AndPsiphon() {
+        val n = names(Mode.Masque, v6 = true)
+        assertTrue(n.containsAll(listOf("masque", "masque-h3", "masque-nat64-de", "masque-nat64-fi", "masque-nat64-uk", "warp-via-psiphon")))
+        assertFalse(names(Mode.Masque).any { it.contains("nat64") })   // بدون IPv6، NAT64 در خودکار نیست
+        assertTrue("warp-via-psiphon" in names(Mode.WireGuard))
+        assertTrue("wg-nat64-de" in names(Mode.WireGuard, v6 = true))
+    }
+
+    @Test fun warpRouteChoices() {
+        assertEquals(listOf("wg"), names(Mode.WireGuard, true, o("wg.route" to "direct")))
+        assertEquals(listOf("masque", "masque-h3"), names(Mode.Masque, true, o("masque.route" to "direct")))
+        // انتخاب صریح NAT64 حتی بدون IPv6 اجرا می‌شود (هشدار E105 در لاگ)
+        assertEquals(listOf("wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk"), names(Mode.WireGuard, false, o("wg.route" to "nat64")))
+        val m = Plan.specs(Mode.Masque, false, null, o("masque.route" to "nat64"))
+        assertTrue(m.all { it.nat64 && it.args.startsWith("--masque --h2 --peer [") && it.args.endsWith(":443") })
+        val p = Plan.specs(Mode.WireGuard, false, null, o("wg.route" to "psiphon", "wg.region" to "DE")).single()
+        assertEquals("--masque --h2 --psiphon-reverse", p.args)   // WireGuard (UDP) از Psiphon (TCP) رد نمی‌شود → MASQUE h2
+        assertTrue(p.reverse && p.psiphon && p.foreign); assertEquals("DE", p.region)
+        // کشور فقط وقتی Psiphon انتخاب شده
+        assertEquals(null, Plan.specs(Mode.WireGuard, false, null, o("wg.region" to "DE")).first { it.reverse }.region)
+    }
+
+    @Test fun outlineDirectExitChoices() {
+        val op = Plan.specs(Mode.Outline, true, null, MethodOpts(outlineBranch = "psiphon", route = mapOf("outline.region" to "NL")))
+        assertEquals(listOf("outline-psiphon"), op.map { it.name }); assertEquals("NL", op[0].region)
+        val race = Plan.specs(Mode.Outline, true, null, MethodOpts(route = mapOf("outline.region" to "NL")))
+        assertTrue(race.all { it.region == null })
+        assertEquals(listOf("direct-nat64"), names(Mode.Direct, true, MethodOpts(directBranch = "nat64")))
+        assertEquals(null, Plan.specs(Mode.Auto, true, null, MethodOpts(outlineBranch = "psiphon", route = mapOf("outline.region" to "NL"))).first { it.name == "outline-psiphon" }.region)
+    }
+
+    @Test fun hybridSections() {
+        val d = Plan.hybrid(false, MethodOpts())
+        assertEquals(listOf("hybrid-wg", "hybrid-masque"), d.warps.map { it.name }); assertEquals(null, d.upstream)   // پیش‌فرض = رفتار قبلی
+        assertEquals(listOf(10864, 10866, 10868), Plan.hybrid(true, MethodOpts()).warps.map { it.port })               // خودکار + IPv6: WireGuard روی NAT64
+        assertEquals(2, Plan.hybrid(true, o("hybrid.warp" to "direct")).warps.size)
+        assertTrue(Plan.hybrid(false, o("hybrid.warp" to "nat64")).warps.all { it.nat64 && "--peer [" in it.args })
+        val ps = Plan.hybrid(false, o("hybrid.warp" to "psiphon", "hybrid.warpRegion" to "SE")).warps.single()
+        assertTrue(ps.reverse); assertEquals("SE", ps.region)
+        val n = Plan.hybrid(true, o("hybrid.direct" to "nat64")).upstream!!
+        assertEquals(Spec.Kind.Rah, n.kind); assertTrue(n.nat64); assertEquals(10870, n.port)
+        val u = Plan.hybrid(true, o("hybrid.direct" to "psiphon", "hybrid.directRegion" to "DE")).upstream!!
+        assertEquals("--psiphon-only", u.args); assertEquals("DE", u.region); assertEquals(10872, u.port)
+        assertEquals(null, Plan.hybrid(true, o("hybrid.direct" to "direct")).upstream)
+    }
+
+    @Test fun sectionsAndPersistence() {
+        assertEquals(listOf("hybrid.warp", "hybrid.direct"), Routes.sections(Mode.Hybrid).map { it.key })
+        val keys = Routes.ALL.flatMap { listOfNotNull(it.key, it.regionKey) }
+        assertEquals(keys.size, keys.toSet().size)
+        assertTrue(Routes.sections(Mode.Auto).isEmpty() && Routes.sections(Mode.Psiphon).isEmpty())
+        val x = MethodOpts().with("masque.route", "nat64").with("outline.branch", "psiphon").with("outline.region", "FR")
+        assertEquals("nat64", x.pick("masque.route")); assertEquals("psiphon", x.outlineBranch); assertEquals("FR", x.region("outline.region"))
+        assertEquals("auto", MethodOpts().pick("wg.route")); assertEquals("auto", MethodOpts(route = mapOf("wg.route" to "bogus")).pick("wg.route"))
+        assertEquals(null, MethodOpts(route = mapOf("wg.region" to "")).region("wg.region"))
+    }
+
+    /** لاگ واقعی aether 2.4.0 → کد خطا (aether با دروازهٔ بسته خارج نمی‌شود؛ علت باید از لاگ بیاید). */
+    @Test fun warpDiagFromAetherLog() {
+        val base = listOf("INFO  aether] [+] loaded existing masque identity from ./am.toml", "INFO  aether] [+] identity ready: device=x")
+        assertEquals(Err.WarpTunnelBlocked, Plan.warpDiag(base + "INFO  aether] [-] MASQUE tunnel ended: other: [masque] tunnel startup timed out after 30s; reconnecting")?.first)
+        assertEquals(Err.WarpNoGateway, Plan.warpDiag(base + "INFO  aether::prober] [*] scan mode=turbo ip=ipv4 candidates=2079 budget=45s")?.first)
+        assertEquals(Err.WarpRegister, Plan.warpDiag(listOf("[+] no masque identity found; provisioning dedicated masque account", "[+] enrolling MASQUE key for device 1"))?.first)
+        assertEquals(Err.WarpNoData, Plan.warpDiag(base + "[+] socks5 server listening on 127.0.0.1:10812")?.first)
+        assertEquals(null, Plan.warpDiag(emptyList()))
+    }
 }

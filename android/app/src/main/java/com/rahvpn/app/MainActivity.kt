@@ -50,6 +50,9 @@ class MainActivity : Activity() {
             "SE" to "سوئد", "FI" to "فنلاند", "NO" to "نروژ", "DK" to "دانمارک", "CH" to "سوئیس", "AT" to "اتریش", "BE" to "بلژیک",
             "IE" to "ایرلند", "ES" to "اسپانیا", "IT" to "ایتالیا", "PL" to "لهستان", "CZ" to "چک", "RO" to "رومانی", "RS" to "صربستان",
             "LT" to "لیتوانی", "JP" to "ژاپن", "SG" to "سنگاپور", "IN" to "هند", "ID" to "اندونزی", "AU" to "استرالیا")
+        /** کشورهای Psiphon برای بخش‌های «راه خروج» (اولی = خودکار، هر کشوری). */
+        val REGION_OPTS = REGIONS.map { (cc, n) -> if (cc.isEmpty()) Opt("", "🌐 خودکار (هر کشوری)", "Psiphon هر کشوری را که زودتر وصل شد برمی‌دارد")
+            else Opt(cc, "${flag(cc)} $n ($cc)", "") }.toTypedArray()
         fun regionName(code: String) = REGIONS.firstOrNull { it.first == code }?.second ?: code
         /** پرچم کشور با ایموجی (کد دوحرفی ISO) — به‌جای فایل‌های پرچم ویندوز. */
         fun flag(cc: String?): String {
@@ -325,12 +328,16 @@ class MainActivity : Activity() {
         }
     }
 
-    /** ردیف‌های گزینهٔ Outline (شاخه، راهبرد TLS، DNS) یا اتصال مستقیم (شاخه، راهبرد ByeDPI)؛ هر کدام با توضیح یک‌خطی. */
+    /**
+     * زیر تراشهٔ حالت: بخش‌های «راه خروج / اتصال WARP» (Routes.sections) و، وقتی Psiphon انتخاب شده، کشور Psiphon؛
+     * بعد گزینه‌های Outline (راهبرد TLS، DNS) یا اتصال مستقیم (راهبرد ByeDPI). هر ردیف با توضیح یک‌خطی.
+     */
     private fun buildOpts(m: Mode) {
         optBox.removeAllViews()
-        if (m != Mode.Outline && m != Mode.Direct) { optBox.visibility = View.GONE; return }
+        val secs = Routes.sections(m)
+        if (secs.isEmpty()) { optBox.visibility = View.GONE; return }
         optBox.visibility = View.VISIBLE
-        val o = App.methodOpts(this); val direct = m == Mode.Direct
+        val o = App.methodOpts(this)
         fun row(label: String, list: Array<Opt>, cur: String, set: (MethodOpts, String) -> MethodOpts) {
             val sel = Methods.find(list, cur)
             val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true }
@@ -339,20 +346,25 @@ class MainActivity : Activity() {
             top.addView(tv(sel.title, 14f, FG, true).apply { gravity = Gravity.START; textDirection = View.TEXT_DIRECTION_RTL; setPaddingRelative(dp(10), 0, dp(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
             top.addView(tv("▾", 14f, Neon.SKY), LinearLayout.LayoutParams(-2, -2))
             r.addView(top, LinearLayout.LayoutParams(-1, -2))
-            r.addView(tv(sel.desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+            if (sel.desc.isNotEmpty()) r.addView(tv(sel.desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
             r.setOnClickListener {
                 if (State.status != State.S.Off) return@setOnClickListener
                 pick(label, list, sel.id) { id -> App.saveMethodOpts(this, set(App.methodOpts(this), id)); updateMode() }
             }
             optBox.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
-        if (direct) {
-            row("شاخه", Methods.BRANCHES, o.directBranch) { x, id -> x.copy(directBranch = id) }
-            row("راهبرد ByeDPI", Methods.DIRECT_STRATEGIES, o.directStrategy) { x, id -> x.copy(directStrategy = id) }
-        } else {
-            row("شاخه", Methods.BRANCHES, o.outlineBranch) { x, id -> x.copy(outlineBranch = id) }
-            row("راهبرد TLS", Methods.OUTLINE_TLS, o.outlineTls) { x, id -> x.copy(outlineTls = id) }
-            row("DNS", Methods.OUTLINE_DNS, o.outlineDns) { x, id -> x.copy(outlineDns = id) }
+        for (sec in secs) {
+            row(sec.title, sec.options, o.pick(sec.key)) { x, id -> x.with(sec.key, id) }
+            val rk = sec.regionKey ?: continue
+            if (o.pick(sec.key) == "psiphon") row("کشور Psiphon", REGION_OPTS, o.route[rk] ?: "") { x, id -> x.with(rk, id) }
+        }
+        when (m) {
+            Mode.Direct -> row("راهبرد ByeDPI", Methods.DIRECT_STRATEGIES, o.directStrategy) { x, id -> x.copy(directStrategy = id) }
+            Mode.Outline -> {
+                row("راهبرد TLS", Methods.OUTLINE_TLS, o.outlineTls) { x, id -> x.copy(outlineTls = id) }
+                row("DNS", Methods.OUTLINE_DNS, o.outlineDns) { x, id -> x.copy(outlineDns = id) }
+            }
+            else -> {}
         }
     }
 
@@ -367,7 +379,7 @@ class MainActivity : Activity() {
                 background = Neon.glass(this@MainActivity, 12, if (chosen) Neon.alpha(Neon.CYAN, 34) else CARD, if (chosen) Neon.CYAN else Neon.GLASS_BORDER)
             }
             c.addView(tv(o.title, 14f, if (chosen) Neon.SKY else FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
-            c.addView(tv(o.desc, 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(2), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+            if (o.desc.isNotEmpty()) c.addView(tv(o.desc, 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(2), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
             c.setOnClickListener { dlg?.dismiss(); if (!chosen) done(o.id) }
             box.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }

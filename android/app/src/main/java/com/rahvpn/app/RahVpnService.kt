@@ -63,8 +63,13 @@ class RahVpnService : VpnService() {
         when (mode) {
             Mode.Outline -> State.log("Outline: شاخه ${Methods.find(Methods.BRANCHES, opts.outlineBranch).title} • TLS ${Methods.find(Methods.OUTLINE_TLS, opts.outlineTls).title} • DNS ${Methods.find(Methods.OUTLINE_DNS, opts.outlineDns).title}")
             Mode.Direct -> State.log("اتصال مستقیم (ByeDPI): شاخه ${Methods.find(Methods.BRANCHES, opts.directBranch).title} • راهبرد ${Methods.find(Methods.DIRECT_STRATEGIES, opts.directStrategy).title}")
-            Mode.Hybrid -> State.log("حالت Hybrid: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ مستقیم (ByeDPI، بدون NAT64 و Psiphon) و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود")
+            Mode.Hybrid -> State.log("حالت Hybrid: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ «مستقیم» و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود")
             else -> {}
+        }
+        // v0.11.0: راه خروج دستی هر حالت در لاگ (برای گزارش عیب‌یابی)
+        for (sec in Routes.sections(mode)) {
+            val o = Methods.find(sec.options, opts.pick(sec.key))
+            State.log("${sec.title}: ${o.title}" + if (o.id == "psiphon" || o.id == "race" || o.id == "auto") " • کشور Psiphon: " + (opts.region(sec.regionKey)?.let { MainActivity.regionName(it) } ?: "خودکار") else "")
         }
         val w = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled)
         if (my == gen && timedOut()) { w?.dispose(); Candidate.freshScan = true; fail(my, Err.note(Err.Timeout, "۴ دقیقه")); return }

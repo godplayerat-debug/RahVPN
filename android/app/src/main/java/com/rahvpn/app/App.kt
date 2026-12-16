@@ -113,11 +113,13 @@ class App : Application() {
             val p = prefs(c)
             return MethodOpts(Methods.find(Methods.BRANCHES, p.getString("outline.branch", null)).id, Methods.find(Methods.BRANCHES, p.getString("direct.branch", null)).id,
                 Methods.find(Methods.OUTLINE_TLS, p.getString("outline.tls", null)).id, Methods.find(Methods.OUTLINE_DNS, p.getString("outline.dns", null)).id,
-                Methods.find(Methods.DIRECT_STRATEGIES, p.getString("direct.strategy", null)).id)
+                Methods.find(Methods.DIRECT_STRATEGIES, p.getString("direct.strategy", null)).id,
+                Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) }.distinct().mapNotNull { k -> p.getString(k, null)?.let { k to it } }.toMap())
         }
         fun saveMethodOpts(c: Context, o: MethodOpts) {
             prefs(c).edit().putString("outline.branch", o.outlineBranch).putString("direct.branch", o.directBranch).putString("outline.tls", o.outlineTls)
-                .putString("outline.dns", o.outlineDns).putString("direct.strategy", o.directStrategy).apply()
+                .putString("outline.dns", o.outlineDns).putString("direct.strategy", o.directStrategy)
+                .apply { o.route.forEach { (k, v) -> if (k != "outline.branch" && k != "direct.branch") putString(k, v) } }.apply()
         }
         fun clientId(c: Context): String {
             val p = prefs(c); p.getString("clientId", null)?.let { return it }

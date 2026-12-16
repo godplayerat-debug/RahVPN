@@ -16,6 +16,8 @@ object Err {
     const val OutlineNoStrategy = "E110"; const val OutlineNat64Down = "E111"; const val OutlineNoIPv6 = "E112"; const val OutlinePort = "E113"
     const val DirectEngine = "E114"; const val HybridGoogleDown = "E115"; const val HybridWarpDown = "E116"; const val HybridDirectDown = "E117"
     const val HybridNoRoute = "E118"
+    // v0.11.0: چرا موتور WARP (aether) در مهلت مسابقه وصل نشد — از لاگ خودش (Plan.warpDiag)
+    const val WarpRegister = "E119"; const val WarpNoGateway = "E120"; const val WarpTunnelBlocked = "E121"; const val WarpNoData = "E122"
     const val TunMissing = "E202"; const val NoSystemTraffic = "E203"
     const val DeadTunnel = "E301"; const val EngineDied = "E303"; const val NetLost = "E305"; const val NetNotReady = "E308"
     const val StraysKilled = "E404"; const val TeardownIncomplete = "E405"
@@ -30,6 +32,8 @@ object Err {
         OutlineNoIPv6 to "بدون IPv6؛ شاخهٔ NAT64 اجرا نمی‌شود", OutlinePort to "پورت موتور Outline آزاد نیست",
         DirectEngine to "موتور ByeDPI اجرا نشد", HybridGoogleDown to "IP تمیز گوگل پیدا نشد", HybridWarpDown to "WARP هنوز آماده نیست",
         HybridDirectDown to "اتصال مستقیم سایت‌های آزمون را باز نکرد", HybridNoRoute to "نه اتصال مستقیم و نه WARP وصل شد",
+        WarpRegister to "ثبت‌نام WARP (api.devices.cloudflare.com) جواب نداد", WarpNoGateway to "هیچ دروازهٔ WARP در اسکن جواب نداد",
+        WarpTunnelBlocked to "دروازهٔ WARP پیدا شد ولی تونل باز نشد (احتمالاً مسدود)", WarpNoData to "تونل WARP باز شد ولی داده رد نکرد",
         TunMissing to "تونل VPN ساخته نشد", NoSystemTraffic to "ترافیک گوشی از تونل رد نشد",
         DeadTunnel to "تونل داده رد نمی‌کند", EngineDied to "موتور روش حین اتصال بسته شد", NetLost to "اتصال شبکه (Wi-Fi/داده) قطع شد",
         NetNotReady to "شبکه وصل شد ولی اینترنت هنوز آماده نیست", StraysKilled to "موتورهای جامانده بسته شدند",
