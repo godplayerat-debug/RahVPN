@@ -272,7 +272,11 @@ class RahVpnService : VpnService() {
         // هر موتور جامانده (حتی از نسل قبلی که هنوز در مسابقه بود) — تا اتصال دوباره پورت/پوشهٔ قفل‌شده نبیند
         val n = Candidate.killStale(this)
         android.util.Log.i("RahVPN", "RAH_TEARDOWN stale_killed=$n")
-        if (msg != null) { if (msg.startsWith("[E")) State.error = if (msg.length > 90) msg.substring(0, 90) + "…" else msg; State.set(State.S.Off, msg); State.log(msg) }
+        if (msg != null) {
+            // پیام کددار (مثلاً E303) در خط قرمز می‌آید؛ زیر وضعیت فقط «قطع شد»
+            if (msg.startsWith("[E")) { State.error = if (msg.length > 90) msg.substring(0, 90) + "…" else msg; State.set(State.S.Off, "قطع شد") } else State.set(State.S.Off, msg)
+            State.log(msg)
+        }
     }
 
     /** وضعیت مسیرهای موتور Hybrid برای لاگ. */

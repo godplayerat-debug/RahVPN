@@ -179,6 +179,10 @@ mode_pass() {
   local t; t=$(wait_connected $max); local mok=$([ "$t" -ge 0 ] && echo 1 || echo 0)
   sleep 4
   adb exec-out screencap -p > $OUT/screen-$label.png
+  # home scrolled down: speed / ping / exit / uptime cards while connected
+  adb shell input swipe 160 520 160 100 400; sleep 2
+  adb exec-out screencap -p > $OUT/screen-$label-stats.png
+  adb shell input swipe 160 150 160 600 400; sleep 1
   trace_to $OUT/trace-$label.txt
   adb logcat -d > $OUT/logcat-$label.txt
   local w; w=$(grep -o "RAH_CONNECTED .*" $OUT/logcat-$label.txt | head -1)
