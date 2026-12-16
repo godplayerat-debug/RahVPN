@@ -472,8 +472,9 @@ internal sealed class Candidate : IDisposable
 				w.proc.Dispose();
 				// لاگ موتور بسته‌شده (چرا بسته شد) کنار گذاشته می‌شود؛ Proc تازه همان فایل را از اول می‌نویسد
 				try { File.Copy(Path.Combine(Paths.Logs, $"aether-{w.Name}.log"), Path.Combine(Paths.Logs, $"aether-{w.Name}.prev.log"), true); } catch { }
+				w.respawns++; // قبل از اجرا: اجرایی که خطا بدهد (آنتی‌ویروس، فایل قفل) هم از سقف ۲۰ کم می‌کند، نه تلاش بی‌پایان هر ۵ ثانیه
 				w.proc = new Proc(Paths.Engine("aether.exe"), w.args, "aether-" + w.Name);
-				w.respawns++; r.Add(w.Name);
+				r.Add(w.Name);
 			}
 		return r;
 	}
