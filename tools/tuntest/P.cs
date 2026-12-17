@@ -495,6 +495,18 @@ namespace Rah { static class P {
 			Is("Version comes from the build (InformationalVersion)", VersionCmp.Plain(ver + "+5882b30abc", "x") == ver && VersionCmp.Plain(null, "fb") == "fb" && VersionCmp.Plain("garbage", "fb") == "fb");
 		}
 
+		Console.WriteLine("── v0.11.2: «Direct» only for serverless routes (NAT64 and Psiphon are not direct) ──");
+		{
+			string root = FindRoot();
+			string mth = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Methods.cs"));
+			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"));
+			var optLines = mth.Split('\n').Where(l => l.Contains("new(\"nat64\"") || l.Contains("new(\"psiphon\"")).ToList();
+			Is("REPRO NAT64/Psiphon options are not described as serverless (0.11.1: «بدون سرور: خروج از دروازهٔ عمومی NAT64»)", optLines.Count >= 4 && optLines.All(l => !l.Contains("بدون سرور")), optLines.Count + " lines");
+			Is("mode names: Outline/Direct no longer claim «بدون سرور» while they race NAT64/Psiphon", !mf.Contains("Outline (بدون سرور: NAT64 / Psiphon)") && !mf.Contains("اتصال مستقیم (ByeDPI، بدون سرور)") && !mf.Contains("شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور)"));
+			Is("hybrid Direct share via NAT64/Psiphon is not labelled «مستقیم»", RoutePlan.HybridDirectLabel(null) == "مستقیم" && !RoutePlan.HybridDirectLabel("hybrid-up-nat64").StartsWith("مستقیم") && RoutePlan.HybridDirectLabel("hybrid-up-psiphon").StartsWith("Psiphon"));
+			Is("Direct-mode «direct» branch has no NAT64/Psiphon", RoutePlan.RahBranches("direct", false, true, true).SequenceEqual(new[] { "pure" }) && RoutePlan.HybridUpstream("direct", null, true) == null && RoutePlan.HybridUpstream("auto", null, true) == null);
+		}
+
 		foreach (var l in servers) try { l.Stop(); } catch { }
 		Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;

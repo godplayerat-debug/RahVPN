@@ -143,6 +143,8 @@ internal sealed class Candidate : IDisposable
 	readonly Candidate[] warps;
 	/// <summary>v0.11.1: بالادست بخش «اتصال مستقیم» حالت ترکیبی (NAT64 یا Psiphon به انتخاب کاربر)؛ null = مستقیم واقعی.</summary>
 	readonly Candidate upstream;
+	/// <summary>v0.11.2: نام سهم «مستقیم» حالت ترکیبی (NAT64/Psiphon «مستقیم» نامیده نمی‌شوند).</summary>
+	internal string DirectLabel => RoutePlan.HybridDirectLabel(upstream?.Name);
 	/// <summary>v0.11.1: WARP از داخل Psiphon (aether --psiphon-reverse): خروجی باید warp=on باشد.</summary>
 	internal readonly bool Reverse;
 	internal const int HybridPort = 10860, HybridGooglePort = 10862;
@@ -432,7 +434,7 @@ internal sealed class Candidate : IDisposable
 					// v0.11.2: WARP از داخل Psiphon با کشور انتخابی که گرم نشد → کشور خودکار (لاگ ایران: GB هرگز گرم نشد)
 					if (Hybrid && st.HWarp != 1)
 						foreach (var w in warps) if (w.DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) Notice = w.Notice;
-					Stage = Hybrid ? $"گرم کردن مسیرها (مستقیم {(st.HDirect == 1 ? "✓" : "…")}، WARP {(st.HWarp == 1 ? "✓" : "…")}، گوگل {(st.HGoogle > 0 ? st.HGoogle + " IP" : "…")})"
+					Stage = Hybrid ? $"گرم کردن مسیرها ({DirectLabel} {(st.HDirect == 1 ? "✓" : "…")}، WARP {(st.HWarp == 1 ? "✓" : "…")}، گوگل {(st.HGoogle > 0 ? st.HGoogle + " IP" : "…")})"
 						: st.Mode == "nat64" ? $"جستجوی راه عبور (NAT64 {st.Gw})" : "جستجوی راه عبور";
 					continue;
 				}
@@ -879,7 +881,7 @@ internal sealed class Tunnel : IDisposable
 		var st = await OutlineStats.GetAsync(c.HelperPort, 3000, ct) ?? c.HybridStats;
 		if (st == null) return "(وضعیت موتور خوانده نشد)";
 		string B(int v) => v < 0 ? "?" : v == 1 ? "✓" : "✗";
-		return $"(مستقیم {B(st.HDirect)}، WARP {B(st.HWarp)}، IP تمیز گوگل {(st.HGoogle < 0 ? "?" : st.HGoogle.ToString())}، سرویس‌های به‌خاطرسپرده {(st.Mem < 0 ? "?" : st.Mem.ToString())}"
+		return $"({c.DirectLabel} {B(st.HDirect)}، WARP {B(st.HWarp)}، IP تمیز گوگل {(st.HGoogle < 0 ? "?" : st.HGoogle.ToString())}، سرویس‌های به‌خاطرسپرده {(st.Mem < 0 ? "?" : st.Mem.ToString())}"
 			+ (string.IsNullOrEmpty(st.Wins) ? "" : $"، برنده‌ها {st.Wins}") + ")";
 	}
 

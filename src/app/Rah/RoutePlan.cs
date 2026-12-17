@@ -60,6 +60,12 @@ internal static class RoutePlan
 		if (psiphon) return " (خروجی Psiphon" + (nat64Active ? $"؛ رسیدن به Psiphon از دروازهٔ NAT64 {gateway}" : "") + ")";
 		return nat64Active ? $" (NAT64، دروازهٔ {gateway})" : "";
 	}
+	/// <summary>
+	/// v0.11.2: نام سهم «مستقیم» حالت ترکیبی در وضعیت/لاگ. قانون: «مستقیم» فقط بدون سرور است؛ وقتی کاربر برای این سهم NAT64 یا Psiphon
+	/// انتخاب کرده، قبلاً باز هم «مستقیم ✓» نشان داده می‌شد.
+	/// </summary>
+	internal static string HybridDirectLabel(string upstreamName) => upstreamName == null ? "مستقیم"
+		: upstreamName.EndsWith("-nat64") ? "NAT64 (به‌جای مستقیم)" : "Psiphon (به‌جای مستقیم)";
 	/// <summary>همان برای خط «✓ … وصل شد» مسابقه.</summary>
 	internal static string RaceNote(bool outline, bool psiphon, bool nat64Active, string gateway)
 		=> !outline ? "" : psiphon ? " — Psiphon از راهبرد عبور" + (nat64Active ? $" (رسیدن به Psiphon از دروازهٔ NAT64 {gateway})" : "")

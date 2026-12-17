@@ -119,7 +119,7 @@ internal sealed class MainForm : Form
 	}
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-		"Outline (بدون سرور: NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI، بدون سرور)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)" };
+		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)" };
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
@@ -1113,7 +1113,7 @@ internal sealed class MainForm : Form
 		{
 			string br = (Mode)mode.SelectedIndex == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch;
 			outlineNote.Text = Tunnel.HasIPv6()
-				? (br == "psiphon" ? "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." : "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور) هم مسابقه می‌دهد.")
+				? (br == "psiphon" ? "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." : "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ عمومی NAT64؛ مستقیم نیست) هم مسابقه می‌دهد.")
 				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «Psiphon» یا «خودکار» را انتخاب کنید."
 					: "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.");
 		}
