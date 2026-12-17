@@ -28,6 +28,7 @@ type hybridOpts struct {
 	tests                                         []string
 	timeout                                       time.Duration
 	warmTimeout                                   time.Duration // 0.11.2: ready with whatever works after this (0 = 40 s)
+	googleKeep, googleConc, googleSamples         int           // 0.11.5: clean Google edge scan size (0 = 8 / 16 / 48, as before); the app sets them from its scan-time level
 }
 
 // 0.11.2: the WARP warm check — a verified TLS handshake with www.cloudflare.com through one aether upstream, dialed at
@@ -162,6 +163,22 @@ func nameDialer(hc *hostCache, ipDial func(ctx context.Context, ip netip.Addr, p
 }
 
 // runHybrid runs the hybrid engine until ctx ends. Exit codes as main: 2 no route at all, 4 listen failed, 6 ciadpi.
+// googleScanSize is the clean Google edge scan of this run: how many answering IPs to keep, how many probes at once and how
+// many random samples of the Google ranges (0.11.5: set by the app from its scan-time level; zero values keep 8 / 16 / 48).
+func googleScanSize(o hybridOpts) (keep, conc, samples int) {
+	keep, conc, samples = 8, 16, 48
+	if o.googleKeep > 0 {
+		keep = o.googleKeep
+	}
+	if o.googleConc > 0 {
+		conc = o.googleConc
+	}
+	if o.googleSamples > 0 {
+		samples = o.googleSamples
+	}
+	return
+}
+
 func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) int {
 	st.mode.Store("hybrid")
 	var gsrv *socksServer
@@ -329,10 +346,11 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 				seeds = append(seeds, ips...)
 			}
 		}
-		samples := sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, 48)
+		gKeep, gConc, gSamples := googleScanSize(o)
+		samples := sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, gSamples)
 		sctx, cancel := context.WithTimeout(wctx, 25*time.Second)
 		start := time.Now()
-		good := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), seeds, samples, 8, 16)
+		good := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), seeds, samples, gKeep, gConc)
 		cancel()
 		pool.set(good)
 		if len(good) == 0 {
@@ -345,7 +363,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 					case <-time.After(2 * time.Minute):
 					}
 					sctx, cancel := context.WithTimeout(wctx, 25*time.Second)
-					g := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), nil, sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, 48), 8, 16)
+					g := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), nil, sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, gSamples), gKeep, gConc)
 					cancel()
 					if len(g) > 0 {
 						pool.set(g)

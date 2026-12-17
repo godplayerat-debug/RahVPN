@@ -1,21 +1,42 @@
-# 0.11.4-test: each race test must fail without the part it covers. Builds tools/racetest against mutated copies of RaceJudge.cs.
+# 0.11.4/0.11.5-test: each race test must fail without the part it covers. Builds tools/racetest against mutated copies of RaceJudge.cs / RaceProbe.cs.
+param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
-$src = Get-Content src/app/Rah/RaceJudge.cs -Raw
+$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs' }
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc' }
 $mutants = [ordered]@{
-  'first-connected-wins' = @('if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
-  'phase1-ends-at-first-connect' = @('return late > Phase1 ? late : Phase1;', 'return first;')
-  'no-family-grouping' = @('.Select(g => g.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).First())', '.SelectMany(g => g)')
-  'no-stability-check' = @('if (good.Count == 0 || success < MinSuccess)', 'if (good.Count == 0)')
-  'no-jitter-penalty' = @('return median + 0.5 * sd +', 'return median + 0 * sd +')
-  'no-foreign-preference' = @('if (preferForeign && !best.Foreign)', 'if (false)')
+  'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
+  'phase1-ends-at-first-connect' = @('judge', 'if (end < MinPhase1) end = MinPhase1;', '')
+  'no-family-grouping' = @('judge', '.Select(g => g.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).First())', '.SelectMany(g => g)')
+  'no-stability-check' = @('judge', 'if (good.Count == 0 || success < MinSuccess)', 'if (good.Count == 0)')
+  'no-jitter-penalty' = @('judge', 'return median + 0.5 * sd +', 'return median + 0 * sd +')
+  'no-foreign-preference' = @('judge', 'if (preferForeign && !best.Foreign)', 'if (false)')
+  # 0.11.5
+  'loss-penalty-on-4-samples' = @('judge', 'double loss = samples.Count >= MinSamplesForLoss ? (1 - success) * 1000 : 0;', 'double loss = (1 - success) * 1000;')
+  'no-bandwidth-in-score' = @('judge', 'e.Score = e.DelayPart + e.BwPart;', 'e.Score = e.DelayPart;')
+  'no-near-tie-rule' = @('judge', '.OrderByDescending(e => e.Warp).ThenBy(e => e.ConnectedAt).First();', '.OrderBy(e => e.Score).First();')
+  'no-phase1-cap' = @('judge', 'if (end > cap) end = cap;', '')
+  'phase1-past-hard-cap' = @('judge', 'if (Total.HasValue) { var hard = Total.Value - Reserve; if (end > hard) end = hard; }', '')
+  'phase2-ignores-budget' = @('judge', 'var left = Left(t1);', 'var left = TimeSpan.FromSeconds(30);')
+  'manual-modes-old-deadlines' = @('judge', 'internal TimeSpan ConnectDeadline(Mode mode) => Total.HasValue ?', 'internal TimeSpan ConnectDeadline(Mode mode) => false ?')
+  'unlimited-gets-a-cap' = @('judge', 'internal TimeSpan? Total => Level.TotalSec > 0 ?', 'internal TimeSpan? Total => Level.TotalSec >= 0 ?')
+  'no-bandwidth-step-limit' = @('judge', 'var bw = rest - delay; if (bw > MaxBandwidth) bw = MaxBandwidth;', 'var bw = rest - delay;')
+  'bandwidth-no-time-limit' = @('probe', 'cts.CancelAfter(left);', '')
+  'bandwidth-no-fallback-host' = @('probe', 'foreach (var (host, path) in targets)', 'foreach (var (host, path) in new[] { targets[0] })')
+  'tun-before-socks-verify' = @('gate', 'if (!pre)', 'if (false)')
+  'no-tun-teardown-on-fail' = @('gate', ('			await StopTun().ConfigureAwait(false);' + "`n" + '			LastWhy ??='), '			LastWhy ??=')
+  'long-post-tun-window' = @('gate', 'int window = Math.Min(postTunMs, PostTunMaxMs);', 'int window = postTunMs;')
+  'end-to-end-single-host' = @('probe', 'foreach (var (h, p) in targets)', 'foreach (var (h, p) in new[] { targets[0] })')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
-  if (-not $src.Contains($m.Value[0])) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
-  $f = Join-Path ([IO.Path]::GetTempPath()) "RaceJudge-$($m.Key).cs"
-  Set-Content -Path $f -Value $src.Replace($m.Value[0], $m.Value[1]) -NoNewline
-  $out = dotnet run --project tools/racetest/racetest.csproj --configfile NuGet.Config -f net8.0 -p:RaceJudgeSrc=$f 2>&1
-  if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL ' | Select-Object -First 1))" }
+  if ($Only -and -not ($Only -contains $m.Key)) { continue }
+  $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw
+  if (-not $src.Contains($m.Value[1])) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
+  $f = Join-Path ([IO.Path]::GetTempPath()) "Race-$($m.Key).cs"
+  Set-Content -Path $f -Value $src.Replace($m.Value[1], $m.Value[2]) -NoNewline
+  $out = dotnet run --project tools/racetest/racetest.csproj --configfile NuGet.Config -f net8.0 "-p:$($props[$kind])=$f" 2>&1
+  if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
+  if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL |error' | Select-Object -First 1))" }
 }
 if ($bad -gt 0) { exit 1 }
 "ALL RACE MUTANTS KILLED"

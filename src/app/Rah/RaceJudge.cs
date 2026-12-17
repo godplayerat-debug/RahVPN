@@ -5,37 +5,115 @@ using System.Linq;
 namespace Rah;
 
 /// <summary>
-/// 0.11.4-test: داور مسابقهٔ روش‌ها، دو مرحله‌ای (درخواست کاربر ۲۰۲۶-۱۲-۱۷).
-/// قبلاً «اولین روشی که وصل شد» برنده می‌شد، نه سریع‌ترین. حالا:
-///   مرحلهٔ ۱ (۹ ثانیه): هر روشی که وصل شد پینگ می‌خورد و برای هر خانواده (WireGuard، MASQUE، Gool، Psiphon، Outline، اتصال مستقیم…)
-///     فقط بهترینِ پینگ می‌ماند. اگر تا ۹ ثانیه هیچ روشی وصل نشد، مرحله تا ۳ ثانیه بعد از اولین اتصال ادامه دارد.
-///   مرحلهٔ ۲ (۵٫۵ ثانیه): سه نامزد با بهترین پینگ هم‌زمان آزمون تأخیر واقعی (HTTPS از داخل همان روش) می‌گیرند؛
-///     امتیاز = میانه + نصف نوسان (انحراف معیار) + جریمهٔ درخواست‌های بی‌جواب. کمترین امتیاز برنده است.
+/// 0.11.5-test: بودجهٔ زمانی مسابقه (درخواست کاربر ۲۰۲۶-۱۲-۱۷): از «اتصال» تا انتخاب روش حداکثر ۱۰/۲۰/۳۰ ثانیه (تنظیم «زمان اسکن»)
+/// یا بدون سقف کلی، در همهٔ حالت‌ها (خودکار و هر روش دستی). همهٔ اعداد از جدول ScanLevel (ScanPlan.cs) می‌آیند:
+///   ۰ تا Scan: اسکن نشانی‌ها (EndpointScan) هم‌زمان با تشخیص IPv6؛
+///   تا پایان مرحلهٔ ۱: روش‌ها وصل می‌شوند و همان لحظه پینگ می‌خورند (حداقل MinPhase1، LateGrace بعد از اولین اتصال، حداکثر Phase1Cap)؛
+///   بعد از باقی‌ماندهٔ بودجه: صبر پینگ‌های نیمه‌تمام، آزمون تأخیر HTTPS، آزمون پهنای باند؛ نیم ثانیهٔ آخر برای انتخاب.
+///   هیچ روشی تا سقف وصل نشد = شکست (E102). «بدون محدودیت»: بدون سقف کلی، ولی هر مرحله مهلت خودش را دارد و لغو همیشه کار می‌کند.
 /// این کلاس هیچ شبکه یا پردازشی ندارد (قابل آزمون در tools/racetest).
+/// </summary>
+internal sealed class RaceBudget
+{
+	internal readonly ScanLevel Level;
+	internal RaceBudget(ScanLevel level) { Level = level ?? ScanLevel.For(ScanLevel.Default); }
+	internal static RaceBudget Of(int seconds) => new RaceBudget(ScanLevel.For(seconds));
+
+	/// <summary>سقف سخت از «اتصال» تا انتخاب روش؛ null = بدون محدودیت.</summary>
+	internal TimeSpan? Total => Level.TotalSec > 0 ? TimeSpan.FromSeconds(Level.TotalSec) : (TimeSpan?)null;
+	internal static readonly TimeSpan Reserve = TimeSpan.FromMilliseconds(500);
+	internal TimeSpan Scan => TimeSpan.FromMilliseconds(Level.ScanMs);
+	internal TimeSpan DetectV6 => TimeSpan.FromMilliseconds(Math.Min(2700, Level.ScanMs));
+	internal TimeSpan MinPhase1 => TimeSpan.FromSeconds(Level.MinPhase1Sec);
+	internal TimeSpan LateGrace => TimeSpan.FromSeconds(Level.LateGraceSec);
+	internal TimeSpan Phase1Cap => TimeSpan.FromSeconds(Level.Phase1CapSec);
+	internal TimeSpan PingWait => TimeSpan.FromSeconds(Level.PingWaitSec);
+	internal TimeSpan MaxDelay => TimeSpan.FromSeconds(Level.DelaySec);
+	internal TimeSpan MaxBandwidth => TimeSpan.FromSeconds(Level.BandwidthSec);
+	internal TimeSpan MinPhase2 => TimeSpan.FromSeconds(Level.MinPhase2Sec);
+
+	/// <summary>آخرین لحظه‌ای که وصل شدن هنوز پذیرفته می‌شود. بدون محدودیت: مهلت قدیمی هر حالت (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه).</summary>
+	internal TimeSpan ConnectDeadline(Mode mode) => Total.HasValue ? Total.Value - Reserve
+		: TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90);
+
+	/// <summary>پایان مرحلهٔ ۱ (نسبت به «اتصال») وقتی اولین روش در first وصل شد.</summary>
+	internal TimeSpan Phase1End(TimeSpan first)
+	{
+		var end = first + LateGrace;
+		if (end < MinPhase1) end = MinPhase1;
+		var cap = first > Phase1Cap ? first : Phase1Cap;
+		if (end > cap) end = cap;
+		if (Total.HasValue) { var hard = Total.Value - Reserve; if (end > hard) end = hard; }
+		return end;
+	}
+
+	internal readonly struct Plan
+	{
+		internal readonly TimeSpan PingWait, Delay, Bandwidth;
+		internal Plan(TimeSpan p, TimeSpan d, TimeSpan b) { PingWait = p; Delay = d; Bandwidth = b; }
+		internal bool Phase2 => Delay > TimeSpan.Zero;
+		internal TimeSpan Sum => PingWait + Delay + Bandwidth;
+	}
+
+	/// <summary>تقسیم باقی‌ماندهٔ بودجه بعد از مرحلهٔ ۱ (t1 = لحظهٔ پایان مرحلهٔ ۱).</summary>
+	internal Plan After(TimeSpan t1, int finalists)
+	{
+		var left = Left(t1);
+		if (left <= TimeSpan.Zero) return new Plan(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);
+		var ping = left < PingWait ? left : PingWait;
+		var rest = left - ping;
+		if (finalists < 2 || rest < MinPhase2) return new Plan(ping, TimeSpan.Zero, TimeSpan.Zero);
+		var delay = TimeSpan.FromMilliseconds(Math.Min(MaxDelay.TotalMilliseconds, rest.TotalMilliseconds * 0.45));
+		var bw = rest - delay; if (bw > MaxBandwidth) bw = MaxBandwidth;
+		return new Plan(ping, delay, bw);
+	}
+
+	/// <summary>زمان باقی‌مانده تا سقف سخت از لحظهٔ elapsed (منفی نمی‌شود)؛ بدون محدودیت = بی‌نهایت (TimeSpan.MaxValue).</summary>
+	internal TimeSpan Left(TimeSpan elapsed)
+	{
+		if (!Total.HasValue) return TimeSpan.MaxValue;
+		var l = Total.Value - Reserve - elapsed; return l < TimeSpan.Zero ? TimeSpan.Zero : l;
+	}
+}
+
+/// <summary>
+/// داور مسابقهٔ روش‌ها (0.11.4: دو مرحله‌ای؛ 0.11.5: با پهنای باند و بودجهٔ ۳۰ ثانیه).
+///   مرحلهٔ ۱: هر روشی که وصل شد پینگ می‌خورد و برای هر خانواده (WireGuard، MASQUE، Gool، Psiphon، Outline، اتصال مستقیم…)
+///     فقط بهترینِ پینگ می‌ماند؛ سه تای اول نامزد می‌شوند.
+///   مرحلهٔ ۲: نامزدها هم‌زمان آزمون تأخیر HTTPS و بعد دانلود ۲۵۶ کیلوبایت از داخل همان روش.
+///     امتیاز = میانه + نصف نوسان + جریمهٔ گم‌شدن (فقط با ≥۸ نمونه) + جریمهٔ پهنای باند. کمترین امتیاز برنده است؛
+///     اختلاف کمتر از ۱۰٪ = مساوی → روش WARP، بعد زودتر وصل‌شده.
 /// </summary>
 internal sealed class RaceJudge
 {
-	internal static readonly TimeSpan Phase1 = TimeSpan.FromSeconds(9);
-	/// <summary>وقتی تا پایان ۹ ثانیه هیچ روشی وصل نشده: فرصت بقیه بعد از اولین اتصال.</summary>
-	internal static readonly TimeSpan LateGrace = TimeSpan.FromSeconds(3);
-	internal const int Phase2Ms = 5500, Finalists = 3;
 	/// <summary>حداقل نسبت درخواست‌های موفق مرحلهٔ ۲ تا روش «پایدار» حساب شود.</summary>
 	internal const double MinSuccess = 0.6;
+	/// <summary>جریمهٔ درخواست بی‌جواب فقط وقتی نمونه‌ها کافی است؛ با ۴ نمونه یک درخواست گیرکرده ۲۵۰ امتیاز نمی‌گیرد (اجرای ۴، 0.11.4).</summary>
+	internal const int MinSamplesForLoss = 8;
 	/// <summary>حالت خودکار: خروجی غیرایرانی (رفع تحریم) برنده است اگر امتیازش حداکثر این ضریب از بهترین بدتر باشد.</summary>
 	internal const double ForeignTolerance = 1.5;
+	/// <summary>اختلاف کمتر از این نسبت = مساوی.</summary>
+	internal const double TieTolerance = 1.10;
+	/// <summary>حجم آزمون پهنای باند و وزن/سقف جریمهٔ آن (میلی‌ثانیهٔ لازم برای ۲۵۶ کیلوبایت × وزن).</summary>
+	internal const int BwBytes = 256000;
+	internal const double BwWeight = 0.25, BwMaxPenalty = 3000;
 
 	internal sealed class Entry
 	{
-		internal string Name, Group; internal bool Foreign;
+		internal string Name, Group; internal bool Foreign, Warp;
 		internal TimeSpan ConnectedAt; internal int Ping = -1;
-		internal double Score = double.PositiveInfinity; internal int Ok, Total, Median = -1;
+		internal double Score = double.PositiveInfinity, DelayPart = double.PositiveInfinity, BwPart; internal int Ok, Total, Median = -1;
+		/// <summary>آزمون پهنای باند: بایت دریافتی و مدت (میلی‌ثانیه)؛ ‎-1 = اجرا نشد.</summary>
+		internal long BwBytesGot = -1; internal int BwMs = -1;
+		internal double KBps => BwBytesGot > 0 && BwMs > 0 ? BwBytesGot / 1.024 / BwMs : 0;
 		internal bool Stable => !double.IsPositiveInfinity(Score);
 	}
 
 	readonly bool preferForeign;
+	internal readonly RaceBudget Budget;
 	readonly List<Entry> entries = new List<Entry>();
 	internal IReadOnlyList<Entry> Entries => entries;
-	internal RaceJudge(bool preferForeign) { this.preferForeign = preferForeign; }
+	internal RaceJudge(bool preferForeign, RaceBudget budget = null) { this.preferForeign = preferForeign; Budget = budget ?? RaceBudget.Of(ScanLevel.Default); }
 
 	/// <summary>خانوادهٔ روش از نام نامزد (wg-nat64-de ← WireGuard، warp-psiphon ← MASQUE، …). در حالت خودکار نسخه‌های با
 	/// خروجی غیرایرانی جدا رقابت می‌کنند تا بهترین رفع‌تحریم کنار بهترین سریع‌ترین بماند.</summary>
@@ -53,23 +131,14 @@ internal sealed class RaceJudge
 		int i = n.IndexOf('-'); return i > 0 ? n.Substring(0, i) : n;
 	}
 
-	internal Entry Connected(string name, bool foreign, TimeSpan at)
+	internal Entry Connected(string name, bool foreign, TimeSpan at, bool warp = false)
 	{
-		var e = new Entry { Name = name, Foreign = foreign, ConnectedAt = at, Group = Family(name) + (preferForeign && foreign ? "+exit" : "") };
+		var e = new Entry { Name = name, Foreign = foreign, Warp = warp, ConnectedAt = at, Group = Family(name) + (preferForeign && foreign ? "+exit" : "") };
 		entries.Add(e); return e;
 	}
 
-	/// <summary>پایان مرحلهٔ ۱ نسبت به شروع مسابقه؛ null = هنوز هیچ روشی وصل نشده (ادامهٔ انتظار تا سقف کل مسابقه).</summary>
-	internal TimeSpan? Phase1End
-	{
-		get
-		{
-			if (entries.Count == 0) return null;
-			var first = entries.Min(e => e.ConnectedAt);
-			var late = first + LateGrace;
-			return late > Phase1 ? late : Phase1;
-		}
-	}
+	/// <summary>پایان مرحلهٔ ۱ نسبت به «اتصال»؛ null = هنوز هیچ روشی وصل نشده (انتظار تا سقف بودجه).</summary>
+	internal TimeSpan? Phase1End => entries.Count == 0 ? (TimeSpan?)null : Budget.Phase1End(entries.Min(e => e.ConnectedAt));
 
 	/// <summary>کمترین نمونهٔ معتبر پینگ (≥0)؛ ‎-1 اگر هیچ.</summary>
 	internal static int BestPing(IEnumerable<int> samples)
@@ -81,11 +150,11 @@ internal sealed class RaceJudge
 	static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : e.Ping;
 
 	/// <summary>مرحلهٔ ۱: بهترینِ پینگ هر خانواده، بعد سه تای اول (پینگ نامعلوم آخر صف؛ تساوی ← زودتر وصل‌شده).</summary>
-	internal List<Entry> PickFinalists(int n = Finalists) =>
+	internal List<Entry> PickFinalists(int n = -1) =>
 		entries.GroupBy(e => e.Group)
 			.Select(g => g.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).First())
 			.OrderBy(PingKey).ThenBy(e => e.ConnectedAt)
-			.Take(n).ToList();
+			.Take(n < 0 ? Budget.Level.Finalists : n).ToList();
 
 	/// <summary>امتیاز تأخیر مرحلهٔ ۲ از نمونه‌ها (میلی‌ثانیه، ‎-1 = بی‌جواب). بی‌نهایت = ناپایدار یا بی‌نمونه.</summary>
 	internal static double DelayScore(IList<int> samples, out int ok, out int median)
@@ -98,29 +167,47 @@ internal sealed class RaceJudge
 		if (good.Count == 0 || success < MinSuccess) return double.PositiveInfinity;
 		median = good[(good.Count - 1) / 2];
 		double mean = good.Average(), sd = Math.Sqrt(good.Sum(x => (x - mean) * (x - mean)) / good.Count);
-		return median + 0.5 * sd + (1 - success) * 1000;
-	}
-
-	internal void Scored(Entry e, IList<int> samples)
-	{
-		e.Score = DelayScore(samples, out e.Ok, out e.Median);
-		e.Total = samples?.Count ?? 0;
+		double loss = samples.Count >= MinSamplesForLoss ? (1 - success) * 1000 : 0;
+		return median + 0.5 * sd + loss;
 	}
 
 	/// <summary>
-	/// برندهٔ نهایی از نامزدها: کمترین امتیاز تأخیر. در حالت خودکار بهترین خروجی غیرایرانیِ پایدار برنده است اگر حداکثر
-	/// ۱٫۵ برابر بهترین باشد. اگر هیچ نامزدی پایدار نبود (مثلاً آزمون HTTPS همه‌جا بسته بود)، بهترینِ پینگ.
+	/// جریمهٔ پهنای باند: میلی‌ثانیهٔ لازم برای ۲۵۶ کیلوبایت با سرعت اندازه‌گیری‌شده × ۰٫۲۵، حداکثر ۳۰۰۰.
+	/// ۱ مگابایت بر ثانیه ≈ +۶۲، ۱۰۰ کیلوبایت ≈ +۶۲۵، ۸ کیلوبایت (Psiphon هلند اجرای ۴) = +۳۰۰۰. bytes&lt;0 = آزمون اجرا نشد (بی‌جریمه).
+	/// </summary>
+	internal static double BandwidthPenalty(long bytes, int ms)
+	{
+		if (bytes < 0) return 0;
+		if (bytes == 0 || ms <= 0) return BwMaxPenalty;
+		double msFor = BwBytes * (double)ms / bytes;
+		return Math.Min(BwMaxPenalty, msFor * BwWeight);
+	}
+
+	internal void Scored(Entry e, IList<int> samples, long bwBytes = -1, int bwMs = -1)
+	{
+		e.DelayPart = DelayScore(samples, out e.Ok, out e.Median);
+		e.Total = samples?.Count ?? 0;
+		e.BwBytesGot = bwBytes; e.BwMs = bwMs;
+		e.BwPart = BandwidthPenalty(bwBytes, bwMs);
+		e.Score = e.DelayPart + e.BwPart;
+	}
+
+	/// <summary>
+	/// برندهٔ نهایی از نامزدها: کمترین امتیاز؛ تا ۱۰٪ بدتر از آن مساوی است و از میان مساوی‌ها روش WARP، بعد زودتر وصل‌شده برنده است.
+	/// در حالت خودکار بهترین خروجی غیرایرانیِ پایدار برنده است اگر حداکثر ۱٫۵ برابر باشد. هیچ نامزد پایدار: بهترینِ پینگ.
 	/// </summary>
 	internal Entry Winner(IList<Entry> finalists)
 	{
 		if (finalists == null || finalists.Count == 0) return null;
 		var stable = finalists.Where(e => e.Stable).OrderBy(e => e.Score).ThenBy(PingKey).ToList();
 		if (stable.Count == 0) return finalists.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).First();
-		var best = stable[0];
+		var top = stable[0];
+		var best = stable.Where(e => e.Score <= top.Score * TieTolerance)
+			.OrderByDescending(e => e.Warp).ThenBy(e => e.ConnectedAt).First();
 		if (preferForeign && !best.Foreign)
 		{
 			var f = stable.FirstOrDefault(e => e.Foreign);
-			if (f != null && f.Score <= best.Score * ForeignTolerance) return f;
+			if (f != null && f.Score <= top.Score * ForeignTolerance) return f;
 		}
 		return best;
 	}

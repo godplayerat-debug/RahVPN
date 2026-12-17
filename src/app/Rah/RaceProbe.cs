@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 namespace Rah;
 
 /// <summary>
-/// 0.11.4-test: سنجش‌های مسابقه از داخل SOCKS هر روش (همان مسیری که sing-box بعداً استفاده می‌کند).
+/// 0.11.4-test (0.11.5: + آزمون پهنای باند): سنجش‌های مسابقه از داخل SOCKS هر روش (همان مسیری که sing-box بعداً استفاده می‌کند).
 /// پینگ (مرحلهٔ ۱): اتصال تازه به 1.1.1.1:80 از داخل روش و زمان تا اولین بایت پاسخ یک HEAD کوچک — مستقل از اینکه موتور
 ///   CONNECT را زود تأیید کند یا بعد از اتصال واقعی (پس هیچ موتوری با تأیید محلی «پینگ صفر» نمی‌گیرد). کمترینِ چند نمونه.
 /// آزمون تأخیر (مرحلهٔ ۲): درخواست‌های پشت‌سرهم HTTPS به generate_204 روی یک اتصال TLS نگه‌داشته؛ هر درخواست بی‌جواب ‎-1
@@ -86,7 +86,7 @@ internal static class RaceProbe
 	/// آزمون تأخیر مرحلهٔ ۲ تا durationMs: نمونه‌ها (میلی‌ثانیه یا ‎-1). tls=false فقط برای آزمون واحد (سرور محلی HTTP).
 	/// </summary>
 	internal static async Task<List<int>> DelayTestAsync(int socksPort, int durationMs, CancellationToken ct,
-		string host = DelayHost, int port = 443, bool tls = true, string path = DelayPath, int requestTimeoutMs = 2000, int gapMs = 120)
+		string host = DelayHost, int port = 443, bool tls = true, string path = DelayPath, int requestTimeoutMs = 2000, int gapMs = 120, bool stopOnFirst = false)
 	{
 		var samples = new List<int>();
 		var total = Stopwatch.StartNew();
@@ -122,6 +122,7 @@ internal static class RaceProbe
 					await s.WriteAsync(req, 0, req.Length).ConfigureAwait(false);
 					if (!await ReadResponseAsync(s, buf).ConfigureAwait(false)) throw new IOException("bad response");
 					samples.Add((int)sw.ElapsedMilliseconds);
+					if (stopOnFirst) break;
 				}
 				catch
 				{
@@ -135,6 +136,95 @@ internal static class RaceProbe
 		}
 		finally { Drop(); }
 		return samples;
+	}
+
+	/// <summary>0.11.5: مقصدهای آزمون سرتاسری پیش از TUN (HTTPS با نام دامنه؛ DNS را خود موتور از داخل تونل حل می‌کند).</summary>
+	internal static readonly (string Host, string Path)[] EndToEndTargets = { ("www.gstatic.com", "/generate_204"), ("cp.cloudflare.com", "/generate_204"), ("www.msftconnecttest.com", "/connecttest.txt") };
+
+	/// <summary>
+	/// 0.11.5-test: آزمون سرتاسری از داخل SOCKS روش پیش از بالا آوردن TUN: چند مقصد هم‌زمان، هر کدام یک درخواست HTTPS کامل به نام دامنه
+	/// (پس DNS هم از داخل موتور)؛ یکی کافی است. تا timeoutMs. targets/port/tls فقط برای آزمون واحد.
+	/// </summary>
+	internal static async Task<bool> EndToEndAsync(int socksPort, int timeoutMs, CancellationToken ct, (string Host, string Path)[] targets = null, int port = 443, bool tls = true)
+	{
+		targets ??= EndToEndTargets;
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(timeoutMs);
+		var tasks = new List<Task<List<int>>>();
+		foreach (var (h, p) in targets)
+			tasks.Add(DelayTestAsync(socksPort, timeoutMs, cts.Token, h, port, tls, p, timeoutMs, 0, stopOnFirst: true));
+		while (tasks.Count > 0)
+		{
+			var done = await Task.WhenAny(tasks).ConfigureAwait(false);
+			tasks.Remove(done);
+			if (done.Status == TaskStatus.RanToCompletion && done.Result.Exists(x => x >= 0)) { cts.Cancel(); return true; }
+		}
+		return false;
+	}
+
+	/// <summary>0.11.5: مقصدهای آزمون پهنای باند (۲۵۶ کیلوبایت)؛ اگر اولی از داخل روش بسته بود، بعدی.</summary>
+	internal static readonly (string Host, string Path)[] BwTargets =
+	{
+		("speed.cloudflare.com", "/__down?bytes=" + RaceJudge.BwBytes),
+		("proof.ovh.net", "/files/1Mb.dat"),
+		("speedtest.tele2.net", "/1MB.zip"),
+	};
+
+	/// <summary>
+	/// 0.11.5-test: آزمون پهنای باند از داخل SOCKS روش: دانلود تا maxBytes بایت در حداکثر durationMs. خروجی (بایت دریافتی بدنه،
+	/// میلی‌ثانیه از اولین بایت درخواست). اگر مقصدی وصل نشد یا خطای HTTP داد (مثلاً از داخل روش بسته بود)، مقصد بعدی تا وقتی مهلت هست.
+	/// targets/tls فقط برای آزمون واحد عوض می‌شوند. (0, ms) = هیچ داده‌ای نرسید.
+	/// </summary>
+	internal static async Task<(long Bytes, int Ms)> BandwidthAsync(int socksPort, int durationMs, CancellationToken ct,
+		int maxBytes = RaceJudge.BwBytes, (string Host, string Path)[] targets = null, int port = 443, bool tls = true)
+	{
+		targets ??= BwTargets;
+		var total = Stopwatch.StartNew();
+		long best = 0; int bestMs = durationMs;
+		foreach (var (host, path) in targets)
+		{
+			int left = durationMs - (int)total.ElapsedMilliseconds;
+			if (left < 300 || ct.IsCancellationRequested) break;
+			using var c = new TcpClient();
+			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			cts.CancelAfter(left);
+			using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
+			long got = 0; var sw = Stopwatch.StartNew(); bool headerOk = false;
+			try
+			{
+				Stream s = await SocksAsync(c, socksPort, host, port).ConfigureAwait(false);
+				if (tls)
+				{
+					var ssl = new SslStream(s, false, (a, b, d, e) => true);
+					await ssl.AuthenticateAsClientAsync(host, null, (SslProtocols)3072 | (SslProtocols)12288, false).ConfigureAwait(false);
+					s = ssl;
+				}
+				var req = Encoding.ASCII.GetBytes($"GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: RahVPN\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n");
+				sw.Restart();
+				await s.WriteAsync(req, 0, req.Length).ConfigureAwait(false);
+				var buf = new byte[16384]; var head = new StringBuilder(); int n;
+				while ((n = await s.ReadAsync(buf, 0, buf.Length).ConfigureAwait(false)) > 0)
+				{
+					if (!headerOk)
+					{
+						head.Append(Encoding.ASCII.GetString(buf, 0, n));
+						var t = head.ToString(); int e = t.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+						if (e < 0) { if (head.Length > 32768) break; continue; }
+						var parts = t.Split(' ');
+						if (parts.Length < 2 || !parts[1].StartsWith("2")) break; // 4xx/5xx: مقصد بعدی
+						headerOk = true;
+						got = Encoding.ASCII.GetByteCount(t) - (e + 4);
+					}
+					else got += n;
+					if (got >= maxBytes) break;
+				}
+			}
+			catch { }
+			int ms = (int)sw.ElapsedMilliseconds;
+			if (got > 0 && (best == 0 || got * (long)bestMs > best * (long)Math.Max(1, ms))) { best = got; bestMs = Math.Max(1, ms); }
+			if (got >= maxBytes || (headerOk && got > 0)) break; // داده رسید: همین مقصد معیار است (کند بودن مقصد بعدی را آزمون نمی‌کند)
+		}
+		return (Math.Min(best, maxBytes), best > 0 ? bestMs : (int)total.ElapsedMilliseconds);
 	}
 
 	/// <summary>خواندن یک پاسخ HTTP/1.1 کامل (سربرگ + بدنه با Content-Length؛ 204 بدون بدنه). true اگر کد 2xx.</summary>

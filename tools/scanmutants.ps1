@@ -1,0 +1,32 @@
+# 0.11.5-test: each scan test must fail without the part it covers. Builds tools/scantest against mutated copies of ScanPlan.cs / WgHandshake.cs.
+param([string[]]$Only)
+$ErrorActionPreference = 'Stop'
+$files = @{ plan = 'src/app/Rah/ScanPlan.cs'; wg = 'src/app/Rah/WgHandshake.cs' }
+$props = @{ plan = 'ScanPlanSrc'; wg = 'WgSrc' }
+$mutants = [ordered]@{
+  'first-lucky-answer-wins' = @('plan', '.OrderBy(x => x.Ok[(x.Ok.Count - 1) / 2]).ThenByDescending(x => x.Ok.Count)', '.OrderBy(x => x.Ok[0]).ThenByDescending(x => x.Ok.Count)')
+  'top-not-one-per-ip' = @('plan', '.GroupBy(kv => kv.Key.Ip).Select(g => g.First())', '.GroupBy(kv => kv.Key).Select(g => g.First())')
+  'no-2of3-stability' = @('plan', '.Where(x => x.Ok.Count > 0 && x.Ok.Count * 3 >= x.N * 2)', '.Where(x => x.Ok.Count > 0)')
+  'cache-never-expires' = @('plan', 'rows.Where(r => r.Key == key && now - r.At <= (long)CacheMaxAge.TotalSeconds)', 'rows.Where(r => r.Key == key)')
+  'cache-not-first' = @('plan', 'foreach (var c in cached ?? Enumerable.Empty<Ep>()) if (l.Count < n && c != null && c.Ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && seen.Add(c)) l.Add(c);', '')
+  'reverse-psiphon-gets-peer' = @('plan', 'Has(args, "--psiphon-reverse") != null || ', '')
+  'nat64-keeps-fixed-peer' = @('plan', 'if (m.Success) return picks.Get("wg-nat64-" + m.Groups[1].Value) is Ep n && args.Contains("--peer ") ? ReplacePeer(args, n) : null;', 'if (m.Success) return null;')
+  'old-scan-level' = @('plan', 'TotalSec = 30, ScanMs = 3000, WgPool = 50,  WgTop = 10', 'TotalSec = 30, ScanMs = 3000, WgPool = 5,  WgTop = 2')
+  'tai64-wireguard-go-base' = @('wg', 'ulong t = (1UL << 62) + 37 + (ulong)secs;', 'ulong t = (1UL << 62) + 10 + (ulong)secs;')
+  'mac1-over-client-id' = @('wg', '		var mac1 = Blake2s(msg.Take(116)', ('		if (clientId != null) Array.Copy(clientId, 0, msg, 1, 3);' + "`n" + '		var mac1 = Blake2s(msg.Take(116)'))
+  'no-client-id' = @('wg', 'if (clientId != null && clientId.Length == 3) Array.Copy(clientId, 0, msg, 1, 3);', '')
+  'x25519-no-clamp' = @('wg', 'k[0] &= 248; k[31] &= 127; k[31] |= 64;', '')
+}
+$bad = 0
+foreach ($m in $mutants.GetEnumerator()) {
+  if ($Only -and -not ($Only -contains $m.Key)) { continue }
+  $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw
+  if (-not $src.Contains($m.Value[1])) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
+  $f = Join-Path ([IO.Path]::GetTempPath()) "Scan-$($m.Key).cs"
+  Set-Content -Path $f -Value $src.Replace($m.Value[1], $m.Value[2]) -NoNewline
+  $out = dotnet run --project tools/scantest/scantest.csproj --configfile NuGet.Config -f net8.0 "-p:$($props[$kind])=$f" 2>&1
+  if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
+  if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL |error' | Select-Object -First 1))" }
+}
+if ($bad -gt 0) { exit 1 }
+"ALL SCAN MUTANTS KILLED"

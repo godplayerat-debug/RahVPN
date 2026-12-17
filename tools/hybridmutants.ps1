@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Continue'
 $log = Join-Path (Get-Location) 'hybrid-mutants.log'
 function Log($m) { $m | Tee-Object -Append -FilePath $log }
 $mutants = @(
+  @{ n = '0.11.5: Google edge scan ignores the app scan-time level'; f = 'hybrid_run.go'; o = '	if o.googleConc > 0 {'; r = '	if false {'; t = 'TestGoogleScanSizeFromLevel' },
   @{ n = 'no Google route (Google hosts raced like any site)'; f = 'hybrid.go'; o = 'if forceGoogle || isGoogleHost(host) {'; r = 'if false {'; t = 'TestHybridGoogleOnlyGoogleRoute' },
   @{ n = 'Google domain list empty'; f = 'hybrid.go'; o = 'if hasSuffix(host, googleSuffixes) {'; r = 'if false {'; t = 'TestHybridGoogleDomains' },
   @{ n = 'first request waits for a Direct/WARP race instead of WARP at once'; f = 'hybrid.go'; o = '[]start{{routeWarp, 0}, {routeDirect, h.rememberedGrace}}'; r = '[]start{{routeDirect, 0}, {routeWarp, 0}}'; t = 'TestHybridServedOnWarpAtOnce' },

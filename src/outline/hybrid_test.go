@@ -908,3 +908,13 @@ func TestGoogleWarmIdleExpiredClosed(t *testing.T) {
 		t.Fatalf("%d expired connection(s) kept in the pool", left)
 	}
 }
+
+// 0.11.5-test: the app's scan-time level sizes the clean Google edge scan; zero keeps the old 8 / 16 / 48.
+func TestGoogleScanSizeFromLevel(t *testing.T) {
+	if k, c, s := googleScanSize(hybridOpts{}); k != 8 || c != 16 || s != 48 {
+		t.Fatalf("defaults changed: %d %d %d", k, c, s)
+	}
+	if k, c, s := googleScanSize(hybridOpts{googleKeep: 10, googleConc: 48, googleSamples: 480}); k != 10 || c != 48 || s != 480 {
+		t.Fatalf("level ignored: %d %d %d", k, c, s)
+	}
+}

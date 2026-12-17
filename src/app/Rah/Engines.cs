@@ -166,6 +166,13 @@ internal sealed class Candidate : IDisposable
 	string args; readonly string helperArgs; readonly int delay;
 	/// <summary>v0.11.2: همان args بدون --psiphon-region (فقط WARP از داخل Psiphon با کشور انتخابی)؛ null = کشوری انتخاب نشده.</summary>
 	readonly string argsAuto; volatile bool regionDropped;
+	/// <summary>0.11.5-test: آرگومان‌ها بدون نشانی اسکن‌شده (جایگزین اگر با آن نشانی وصل نشد) و متن نشانی برای لاگ.</summary>
+	readonly string argsNoPeer; volatile bool peerDropped; internal string PeerNote; readonly string rawArgs;
+	/// <summary>0.11.5-test: (نام، آرگومان پیش از نشانی) موتورهای aether این روش برای ScanPlan.Needed (ترکیبی: موتورهای WARP و بالادست).</summary>
+	internal IEnumerable<(string Name, string Args)> ScanItems =>
+		(rawArgs != null ? new[] { (Name, rawArgs) } : new (string, string)[0])
+			.Concat((warps ?? new Candidate[0]).SelectMany(w => w.ScanItems))
+			.Concat(upstream?.ScanItems ?? Enumerable.Empty<(string, string)>());
 	/// <summary>v0.11.2: موتور جایگزینِ تأخیری (مثل WireGuard روی NAT64 برای MASQUE روی NAT64): متن لاگ هنگام شروع.</summary>
 	internal string FallbackNote; internal int Delay => delay;
 	Proc proc, helper; volatile bool disposed; readonly object pl = new object();
@@ -186,10 +193,10 @@ internal sealed class Candidate : IDisposable
 		Directory.CreateDirectory(od);
 		// شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
 		string n64 = v6 && !Pure ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
-		helperArgs = $"-mode {(Direct ? "direct" : "outline")} -listen 127.0.0.1:{helperPort}{n64} -cache \"{od}\\strategy\" -find-timeout 75s {engineArgs}"
+		helperArgs = $"-mode {(Direct ? "direct" : "outline")} -listen 127.0.0.1:{helperPort}{n64} -cache \"{od}\\strategy\" -find-timeout {Level.FindSec}s {engineArgs}"
 			+ (Direct ? $" -ciadpi \"{Paths.Engine("ciadpi.exe")}\"" : "");
 		if (Psiphon)
-			args = $"--psiphon-only {psiphonArgs} --upstream socks5://127.0.0.1:{helperPort} --psiphon-dir \"{od}\\psiphon\" --bind 127.0.0.1:{port}"
+			args = $"--psiphon-only {psiphonArgs}{PsiphonTune(od)} --upstream socks5://127.0.0.1:{helperPort} --psiphon-dir \"{od}\\psiphon\" --bind 127.0.0.1:{port}"
 				+ $" --scan turbo -4 --quick-reconnect --config \"{od}\\aether.toml\" --masque-config \"{od}\\aether-masque.toml\"";
 	}
 
@@ -212,7 +219,7 @@ internal sealed class Candidate : IDisposable
 		// گوگل (اسکن بعدی از همان‌ها شروع می‌کند) و حافظهٔ راهبرد ByeDPI برای هر IP است.
 		helperArgs = $"-mode hybrid -listen 127.0.0.1:{HybridPort} -google-listen 127.0.0.1:{HybridGooglePort} -warp "
 			+ string.Join(",", warps.Select(w => "127.0.0.1:" + w.Port))
-			+ $" -cache \"{od}\\strategy\" -find-timeout 90s -direct-strategy auto -ciadpi \"{Paths.Engine("ciadpi.exe")}\""
+			+ $" -cache \"{od}\\strategy\" -find-timeout {(Level.TotalSec == 0 ? 90 : Level.FindSec)}s -warm-timeout {Level.WarmSec}s -google-keep {Level.GoogleKeep} -google-conc {Level.GoogleConc} -google-samples {Level.GoogleSamples} -direct-strategy auto -ciadpi \"{Paths.Engine("ciadpi.exe")}\""
 			+ (upstream != null ? $" -direct-upstream 127.0.0.1:{upstream.Port}" : "");
 	}
 
@@ -238,10 +245,18 @@ internal sealed class Candidate : IDisposable
 		Reverse = PlanItem.IsReverse(args);
 		// v0.11.1: پوشهٔ Psiphon حالت ترکیبی با همتای خود در حالت جدا یکی است (فهرست سرورها گرم می‌ماند؛ RoutePlan.PsiphonDirKey)
 		string psDir = Path.Combine(Paths.Root, "id", RoutePlan.PsiphonDirKey(name));
-		if (Psiphon) args += $" --psiphon-dir \"{psDir}\\psiphon\"" + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "")
-			// WARP از داخل Psiphon: تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک)
-			+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
-		this.args = $"{args} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
+		string Build(string a)
+		{
+			if (Psiphon) a += $" --psiphon-dir \"{psDir}\\psiphon\"" + PsiphonTune(id) + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "")
+				// WARP از داخل Psiphon: تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک)
+				+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
+			return $"{a} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
+		}
+		rawArgs = args;
+		// 0.11.5-test: نشانی اسکن‌شده (ScanPlan.Inject)؛ اگر تا Level.PeerFallbackSec وصل نشد، همان آرگومان‌های قبلی (اسکن خود موتور)
+		var inj = ScanPlan.Inject(name, args, Picks);
+		this.args = Build(inj ?? args);
+		if (inj != null) { argsNoPeer = Build(args); PeerNote = ScanPlan.PeerOf(inj); }
 		if (Reverse && RoutePlan.HasRegion(this.args)) argsAuto = RoutePlan.WithoutRegion(this.args);
 	}
 
@@ -266,11 +281,44 @@ internal sealed class Candidate : IDisposable
 		return true;
 	}
 
+	/// <summary>0.11.5-test: نشانی اسکن‌شده تا Level.PeerFallbackSec وصل نشد → موتور با اسکن خودش (آرگومان‌های قبلی) دوباره اجرا می‌شود.</summary>
+	internal bool DropPeerIfDue(double elapsedSec, CancellationToken ct)
+	{
+		if (argsNoPeer == null || peerDropped || elapsedSec < Level.PeerFallbackSec) return false;
+		lock (pl)
+		{
+			if (disposed || ct.IsCancellationRequested) return false;
+			peerDropped = true;
+			proc?.Dispose();
+			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
+			args = argsNoPeer;
+			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+		}
+		Stage = "نشانی اسکن‌شده جواب نداد → اسکن موتور";
+		Notice = $"نشانی اسکن‌شده ({PeerNote}) در {Level.PeerFallbackSec} ثانیه وصل نشد؛ موتور با اسکن خودش دوباره اجرا شد";
+		return true;
+	}
+
 	/// <summary>
 	/// v0.10.6 (fix2): اگر یک مسابقه شکست خورد، مسابقهٔ بعد پایهٔ «آخرین اتصال موفق» ذخیره‌شدهٔ aether را کنار می‌گذارد
 	/// (--no-quick-reconnect) و از اول اسکن می‌کند؛ بعد از قطع شبکه آن پایه ممکن است همان پایهٔ مرده باشد. بعد از اتصال موفق false.
 	/// </summary>
 	internal static volatile bool FreshScan;
+	/// <summary>0.11.5-test: سطر جدول «زمان اسکن» و بهترین نشانی‌های اسکن همین اتصال (پیش از ساختن نامزدها پر می‌شود؛ خودکار و دستی).</summary>
+	internal static ScanLevel Level = ScanLevel.For(ScanLevel.Default);
+	internal static ScanPlan.Picks Picks;
+	/// <summary>0.11.5-test: Psiphon با تلاش هم‌زمان بیشتر (ConnectionWorkerPoolSize جدول؛ پیش‌فرض خود Psiphon ۱۰). مسیر فایل یا "".</summary>
+	internal static string PsiphonTune(string dir)
+	{
+		try
+		{
+			Directory.CreateDirectory(dir);
+			var f = Path.Combine(dir, "psiphon-tune.json");
+			File.WriteAllText(f, "{\"ConnectionWorkerPoolSize\": " + Level.PsiphonWorkers + "}");
+			return $" --psiphon-config \"{f}\"";
+		}
+		catch { return ""; }
+	}
 
 	internal string Title => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
@@ -378,6 +426,7 @@ internal sealed class Candidate : IDisposable
 					continue;
 				}
 				if (DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) continue;
+				if (DropPeerIfDue(sw.Elapsed.TotalSeconds - delay, ct)) continue;
 				var t = await Trace.ViaSocksAsync(Port, 7000, ct);
 				if (t == null || !(t.IsWarp || Psiphon && !Reverse)) continue; // WARP از داخل Psiphon باید warp=on باشد
 				// نشتی: خروجی‌ای که هنوز کشور ایران نشان بدهد برای «تحریم کامل» قبول نیست
@@ -413,6 +462,18 @@ internal sealed class Candidate : IDisposable
 			}
 			// v0.12.0: حالت ترکیبی — موتورهای WARP هم‌زمان با موتور اصلی باز می‌شوند تا از لحظهٔ اتصال گرم باشند
 			if (Hybrid) foreach (var w in warps) w.Spawn(ct);
+			// 0.11.5-test: موتورهای WARP ترکیبی RunAsync ندارند؛ اگر با نشانی اسکن‌شده تا Level.PeerFallbackSec جواب ندادند، با اسکن خودشان
+			if (Hybrid && warps.Any(w => w.PeerNote != null))
+				_ = Task.Run(async () =>
+				{
+					try
+					{
+						await Task.Delay(Level.PeerFallbackSec * 1000, ct);
+						foreach (var w in warps.Where(x => x.PeerNote != null))
+							if (await Trace.ViaSocksAsync(w.Port, 3000, ct) == null && w.DropPeerIfDue(Level.PeerFallbackSec, ct)) Notice = w.Notice;
+					}
+					catch { }
+				});
 			upstream?.StartBackground(ct); // v0.11.1: بالادست «مستقیم» (NAT64 / Psiphon)
 			// ۱) موتور rah-outline آماده شود
 			while (true)
@@ -581,7 +642,6 @@ internal sealed class Candidate : IDisposable
 	}
 }
 
-internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Outline, Direct, Hybrid }
 
 /// <summary>v0.11.0: وضعیت موتور Outline از SOCKS (CONNECT به rah-stats.invalid:1 → یک خط «ready=1 mode=nat64 gw=de conns=3 …»).</summary>
 internal sealed class OutlineStats
@@ -648,11 +708,15 @@ internal sealed class Tunnel : IDisposable
 	/// v0.11.0: تشخیص IPv6 برای مسابقه، مقاوم در برابر لحظهٔ قطع/وصل Wi-Fi: تا ۲٫۵ ثانیه (هر نیم ثانیه) دنبال آدرس IPv6 سراسری می‌گردد؛
 	/// اگر باز هم نبود، اتصال TCP کوتاه (۱٫۵ ثانیه) به سه مقصد IPv6 مستقل هم‌زمان امتحان می‌شود و یکی کافی است.
 	/// </summary>
-	internal static async Task<bool> DetectIPv6Async(CancellationToken ct)
+	internal static async Task<bool> DetectIPv6Async(CancellationToken ct, int maxMs = 4000)
 	{
-		for (int i = 0; i < 5; i++)
+		// 0.11.5-test: در بودجهٔ مسابقه (جدول ScanLevel): نگاه‌های نیم‌ثانیه‌ای تا maxMs منهای آزمون اتصال، بعد آزمون اتصال
+		int probeMs = Math.Min(1500, maxMs / 2);
+		var sw0 = Stopwatch.StartNew();
+		while (true)
 		{
 			if (HasIPv6()) return true;
+			if (sw0.ElapsedMilliseconds + 500 > maxMs - probeMs) break;
 			await Task.Delay(500, ct);
 		}
 		var probes = new[] { "2001:4860:4860::8888", "2620:fe::fe", "2001:67c:2960:6464::808:808" }.Select(a => Task.Run(async () =>
@@ -661,7 +725,7 @@ internal sealed class Tunnel : IDisposable
 			try
 			{
 				var conn = c.ConnectAsync(System.Net.IPAddress.Parse(a), 443);
-				return await Task.WhenAny(conn, Task.Delay(1500)) == conn && conn.Status == TaskStatus.RanToCompletion;
+				return await Task.WhenAny(conn, Task.Delay(probeMs)) == conn && conn.Status == TaskStatus.RanToCompletion;
 			}
 			catch { return false; }
 		})).ToList();
@@ -693,9 +757,19 @@ internal sealed class Tunnel : IDisposable
 	/// که هم‌زمان شروع شده بود) همان لحظه «[E102] زمان ۹۰ ثانیه تمام شد» و «۰ ثانیه — هنوز تلاش» چاپ می‌شد؛ و KillStrays مسابقهٔ دوم
 	/// موتورهای مسابقهٔ اول را می‌کشت (همهٔ روش‌ها روی پورت‌های ثابت مشترک‌اند)، پس هیچ‌کدام وصل نمی‌شد.
 	/// </summary>
+	/// <summary>0.11.5-test: بستن بازنده‌های مسابقهٔ قبلی در پس‌زمینه (انتخاب روش منتظرش نمی‌ماند)؛ مسابقهٔ بعدی اول منتظر آن است.</summary>
+	static Task pendingCleanup = Task.CompletedTask;
+	/// <summary>0.11.5-test: نفرهای بعدی مسابقه (به ترتیب) که زنده نگه داشته می‌شوند تا اگر برنده پیش/پس از TUN رد شد، جایش بیایند (TunGate).</summary>
+	internal readonly List<Candidate> Backups = new List<Candidate>();
+
 	internal async Task<Candidate> RaceAsync(Mode mode, IProgress<string> log, CancellationToken ct)
 	{
 		ct.ThrowIfCancellationRequested();
+		try { await Task.WhenAny(pendingCleanup, Task.Delay(15000, ct)); } catch (OperationCanceledException) { throw; } catch { }
+		// 0.11.5-test: یک بودجهٔ کل از «اتصال» تا انتخاب روش (تنظیم «زمان اسکن»، جدول ScanLevel)؛ همهٔ حالت‌ها
+		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
+		var budget = new RaceBudget(ScanLevel.For(Methods.ScanSeconds));
+		Candidate.Level = budget.Level; Candidate.Picks = null;
 		int strays = Proc.KillStrays();
 		if (strays > 0) log.Report(Err.Note(Err.StraysKilled, $"{strays} پردازش"));
 		// v0.10.6 fix2: هیچ مسابقه‌ای روی باقی‌ماندهٔ تونل قبلی (کارت/مسیر RahVPN، sing-box) شروع نمی‌شود
@@ -704,11 +778,27 @@ internal sealed class Tunnel : IDisposable
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
-		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود (قبلاً یک نگاه لحظه‌ای؛ درست بعد از وصل شدن دوبارهٔ Wi-Fi
-		// آدرس IPv6 چند ثانیه دیرتر از IPv4 می‌رسد و شاخهٔ NAT64 بی‌دلیل کنار می‌رفت)
-		// v0.12.0: حالت ترکیبی NAT64 ندارد؛ تشخیص IPv6 (تا ۴ ثانیه) لازم نیست
-		// v0.11.1: ترکیبی هم: «خودکار» بخش WARP با IPv6 یک WireGuard روی NAT64 اضافه می‌کند و بالادست NAT64 به IPv6 نیاز دارد
-		bool v6 = LastV6 = await DetectIPv6Async(ct);
+		var lv = budget.Level;
+		log.Report($"زمان اسکن: {lv.Title}" + (budget.Total.HasValue ? $" — انتخاب روش حداکثر تا ثانیهٔ {budget.Total.Value.TotalSeconds:0}" : " — بدون سقف کلی (هر مرحله مهلت خودش را دارد)"));
+		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود؛ 0.11.5: هم‌زمان با اسکن نشانی‌ها و در بودجهٔ جدول
+		var v6Task = DetectIPv6Async(ct, (int)budget.DetectV6.TotalMilliseconds);
+		// اسکن نشانی‌ها (همان نامزدهای همین حالت؛ کلیدهای لازم از ScanPlan.Inject، پس خودکار و هر روش دستی یکسان)
+		HashSet<string> need;
+		try { need = ScanPlan.Needed(Candidate.For(mode, true).SelectMany(c => c.ScanItems), RoutePlan.Nat64Prefixes.Select(x => x.Cc)); }
+		catch { need = new HashSet<string>(); }
+		var scanTask = EndpointScan.RunAsync(need, RoutePlan.Nat64Prefixes, lv, ct);
+		bool v6 = LastV6 = await v6Task;
+		try
+		{
+			if (await Task.WhenAny(scanTask, Task.Delay(lv.ScanMs + 700, ct)) == scanTask)
+			{
+				var sr = scanTask.Result; Candidate.Picks = sr.Picks;
+				foreach (var line in sr.Lines) log.Report(line);
+			}
+			else log.Report("اسکن نشانی‌ها در مهلتش تمام نشد؛ موتورها خودشان اسکن می‌کنند");
+		}
+		catch (OperationCanceledException) { throw; }
+		catch (Exception ex) { log.Report("اسکن نشانی‌ها: " + ex.GetType().Name); }
 		var all = Candidate.For(mode, v6);
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
@@ -718,20 +808,20 @@ internal sealed class Tunnel : IDisposable
 		await WaitPortsFreeAsync(all, log, ct);
 		if (all.Any(c => c.Nat64 && !c.Outline) && !v6)
 			log.Report("⚠ " + Err.Note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"));
-		log.Report($"اجرای هم‌زمان {all.Count} روش (حالت {mode}{(Candidate.FreshScan ? "، اسکن تازه" : "")}): {string.Join("، ", all.Select(c => c.Name))}");
+		log.Report($"اجرای هم‌زمان {all.Count} روش (حالت {mode}{(Candidate.FreshScan ? "، اسکن تازه" : "")}، ثانیهٔ {clock.Elapsed.TotalSeconds:0.0}): "
+			+ string.Join("، ", all.Select(c => c.PeerNote != null ? $"{c.Name} [{c.PeerNote}]" : c.Name)));
 		var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);
 		var pending = tasks.Keys.ToList();
 		Candidate winner = null;
-		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
-		TimeSpan deadline = TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90); // Outline/مستقیم: جستجوی راهبرد تا ۷۵ ثانیه، بعد Psiphon
+		TimeSpan deadline = budget.ConnectDeadline(mode);
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>();
-		// 0.11.4-test: مسابقهٔ دو مرحله‌ای (RaceJudge) به جای «اولین وصل‌شده برنده است»
-		var judge = new RaceJudge(mode == Mode.Auto);
+		var judge = new RaceJudge(mode == Mode.Auto, budget);
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
 		var pings = new Dictionary<RaceJudge.Entry, Task<int>>();
-		var early = new List<Candidate>(); var earlyJobs = new List<Task>(); // موتورهایی که پیش از پایان مسابقه بسته شدند
+		var early = new List<Candidate>(); var earlyJobs = new List<Task>(); // موتورهایی که پیش از انتخاب بسته شدند (پهنای باند مرحلهٔ ۲ را نگیرند)
+		void Drop(List<Candidate> l) { if (l.Count == 0) return; early.AddRange(l); earlyJobs.Add(Task.Run(() => Cleanup.DisposeAll(l, 15000))); }
 		try
 		{
 			while (pending.Count > 0)
@@ -744,7 +834,8 @@ internal sealed class Tunnel : IDisposable
 				{
 					if (judge.Entries.Count == 0)
 					{
-						log.Report($"[{Err.RaceFailed}] زمان {deadline.TotalSeconds:0} ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + string.Join("، ", pending.Select(t => tasks[t].Name)));
+						log.Report($"[{Err.RaceFailed}] زمان {deadline.TotalSeconds:0} ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + string.Join("، ", pending.Select(t => tasks[t].Name))
+							+ (budget.Total.HasValue ? $" (زمان اسکن {lv.Title}؛ با گزینهٔ بلندتر فرصت بیشتری دارند)" : ""));
 						// آخرین خط لاگ هر موتور: چرا وصل نشد (اسکن، پایهٔ ذخیره‌شده، Psiphon…) — برای گزارش کاربر
 						foreach (var t in pending) { var x = tasks[t]; var l = Tunnel.LastLines(x.LogName, 1); if (l.Length > 0) log.Report($"   {x.Name}: {(l.Length > 160 ? l.Substring(l.Length - 160) : l)}"); }
 						// v0.11.1: aether با دروازهٔ بسته خارج نمی‌شود؛ علت هر موتور WARP از لاگ خودش (E119–E122)
@@ -781,11 +872,11 @@ internal sealed class Tunnel : IDisposable
 				var c = tasks[dt];
 				bool okc; try { okc = await dt; } catch (Exception ex) { okc = false; c.Why ??= $"[{Err.EngineExited}] {ex.GetType().Name}: {ex.Message}"; }
 				if (!okc) { log.Report($"✗ {c.Name}: {c.Why ?? "وصل نشد"}"); continue; }
-				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo})" + RoutePlan.RaceNote(c.Outline, c.Psiphon, c.Nat64Active, c.Gateway)
-					+ (c.FallbackNote != null ? " — جایگزین خودکار" : ""));
+				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo}، ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»)" + RoutePlan.RaceNote(c.Outline, c.Psiphon, c.Nat64Active, c.Gateway)
+					+ (c.FallbackNote != null ? " — جایگزین خودکار" : "") + (c.PeerNote != null ? $" [نشانی اسکن: {c.PeerNote}]" : ""));
 				if (c.Notice != null) log.Report("⚠ " + c.Notice);
 				bool firstOne = judge.Entries.Count == 0;
-				var en = judge.Connected(c.Name, c.Foreign, clock.Elapsed);
+				var en = judge.Connected(c.Name, c.Foreign, clock.Elapsed, c.Trace?.IsWarp == true);
 				byEntry[en] = c;
 				pings[en] = RaceProbe.PingAsync(c.Port, ct); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
 				if (firstOne && pending.Count > 0)
@@ -798,45 +889,70 @@ internal sealed class Tunnel : IDisposable
 				var stillPending = pending.Select(t => tasks[t]).ToList();
 				if (stillPending.Count > 0)
 				{
-					log.Report("مرحلهٔ ۱ تمام شد؛ کنار رفتند (دیر وصل شدند): " + string.Join("، ", stillPending.Select(x => x.Name)));
-					early.AddRange(stillPending);
-					earlyJobs.Add(Task.Run(() => Cleanup.DisposeAll(stillPending, 15000)));
+					log.Report($"مرحلهٔ ۱ در ثانیهٔ {clock.Elapsed.TotalSeconds:0} تمام شد؛ این روش‌ها تا این لحظه وصل نشدند و کنار رفتند: " + string.Join("، ", stillPending.Select(x => x.Name)));
+					Drop(stillPending);
 				}
-				// پینگ‌های نیمه‌تمام حداکثر ۲ ثانیهٔ دیگر
-				try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(2000, ct)); } catch (OperationCanceledException) { }
+				int groups = judge.Entries.Select(e => e.Group).Distinct().Count();
+				var plan = budget.After(clock.Elapsed, Math.Min(groups, lv.Finalists));
+				// هر انتظار این بخش به باقی‌ماندهٔ بودجه بسته است (سقف سخت)
+				var hard = CancellationTokenSource.CreateLinkedTokenSource(ct);
+				var hardLeft = budget.Left(clock.Elapsed);
+				if (budget.Total.HasValue) hard.CancelAfter(hardLeft);
+				try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(plan.PingWait, hard.Token)); } catch (OperationCanceledException) { }
 				foreach (var kv in pings) kv.Key.Ping = kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1;
 				log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {Latency.Format(e.Ping)}")));
 				var finalists = judge.PickFinalists();
 				var losers = judge.Entries.Where(e => !finalists.Contains(e)).Select(e => byEntry[e]).ToList();
-				if (losers.Count > 0) { early.AddRange(losers); earlyJobs.Add(Task.Run(() => Cleanup.DisposeAll(losers, 15000))); }
-				if (finalists.Count == 1)
+				Drop(losers);
+				if (finalists.Count == 1 || !plan.Phase2)
+				{
 					winner = byEntry[finalists[0]];
+					Backups.AddRange(finalists.Skip(1).Take(2).Select(e => byEntry[e]));
+					if (finalists.Count > 1) log.Report("⚠ برای آزمون تأخیر و پهنای باند وقت نماند؛ بهترین پینگ انتخاب شد");
+				}
 				else
 				{
-					log.Report($"مرحلهٔ ۲ (آزمون تأخیر HTTPS، {RaceJudge.Phase2Ms / 1000.0:0.#} ثانیه): " + string.Join("، ", finalists.Select(e => e.Name)));
-					var tests = finalists.ToDictionary(e => e, e => RaceProbe.DelayTestAsync(byEntry[e].Port, RaceJudge.Phase2Ms, ct));
-					try { await Task.WhenAny(Task.WhenAll(tests.Values), Task.Delay(RaceJudge.Phase2Ms + 3000, ct)); } catch (OperationCanceledException) { }
+					int dMs = (int)plan.Delay.TotalMilliseconds, bMs = (int)plan.Bandwidth.TotalMilliseconds;
+					log.Report($"مرحلهٔ ۲ (آزمون تأخیر HTTPS {dMs / 1000.0:0.#} ثانیه، بعد دانلود {RaceJudge.BwBytes / 1000} کیلوبایت تا {bMs / 1000.0:0.#} ثانیه): " + string.Join("، ", finalists.Select(e => e.Name)));
+					var tests = finalists.ToDictionary(e => e, e => Task.Run(async () =>
+					{
+						var d = await RaceProbe.DelayTestAsync(byEntry[e].Port, dMs, hard.Token);
+						var b = await RaceProbe.BandwidthAsync(byEntry[e].Port, bMs, hard.Token);
+						return (d, b);
+					}));
+					var cap = budget.Total.HasValue ? budget.Left(clock.Elapsed) : plan.Delay + plan.Bandwidth + TimeSpan.FromSeconds(3);
+					try { await Task.WhenAny(Task.WhenAll(tests.Values), Task.Delay(cap, ct)); } catch (OperationCanceledException) { }
 					foreach (var kv in tests)
-						judge.Scored(kv.Key, kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : new List<int>());
+					{
+						if (kv.Value.Status == TaskStatus.RanToCompletion) judge.Scored(kv.Key, kv.Value.Result.d, kv.Value.Result.b.Bytes, kv.Value.Result.b.Ms);
+						else judge.Scored(kv.Key, new List<int>(), 0, bMs);
+					}
 					foreach (var e in finalists)
-						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، امتیاز {e.Score:0}"
-							: $"   {e.Name}: ناپایدار (موفق {e.Ok} از {e.Total})");
+						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه ({e.BwBytesGot / 1000} کیلوبایت در {e.BwMs / 1000.0:0.0} ثانیه)، امتیاز {e.Score:0} (تأخیر {e.DelayPart:0} + پهنای باند {e.BwPart:0})"
+							: $"   {e.Name}: ناپایدار (موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه)");
+					hard.Cancel(); // هر سنجش نیمه‌کاره همین‌جا تمام می‌شود
 					var w = judge.Winner(finalists);
 					if (!w.Stable) log.Report("⚠ آزمون تأخیر روی هیچ نامزدی پایدار نبود؛ بهترین پینگ انتخاب شد");
 					winner = byEntry[w];
+					Backups.AddRange(finalists.Where(e => e != w).OrderBy(e => e.Stable ? 0 : 1).ThenBy(e => e.Score).ThenBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Take(2).Select(e => byEntry[e]));
 				}
+				log.Report($"انتخاب: {winner.Name} در ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»" + (budget.Total.HasValue ? $" (سقف {budget.Total.Value.TotalSeconds:0})" : ""));
 			}
-			if (ct.IsCancellationRequested) winner = null; // برنده هم جا نماند (E404)
+			if (ct.IsCancellationRequested) { winner = null; Backups.Clear(); } // برنده هم جا نماند (E404)
 		}
 		finally
 		{
-			// پاک‌سازی کامل و منتظر ماندن تا همهٔ روش‌ها واقعاً تمام شوند (پورت‌ها آزاد)
+			// 0.11.5-test: پاک‌سازی بازنده‌ها در پس‌زمینه (هم‌زمان، هر کدام taskkill /T)؛ انتخاب روش منتظرش نمی‌ماند و مسابقهٔ بعد اول منتظر آن است
 			race.Cancel();
-			try { await Task.WhenAny(Task.WhenAll(tasks.Keys), Task.Delay(5000)); } catch { }
-			// v0.11.2: بازنده‌ها هم‌زمان بسته می‌شوند (هر کدام taskkill /T)، نه پشت‌سرهم
-			Cleanup.DisposeAll(all.Where(c => c != winner && !early.Contains(c)), 15000);
-			try { await Task.WhenAny(Task.WhenAll(earlyJobs), Task.Delay(15000)); } catch { }
-			race.Dispose();
+			var keep = new HashSet<Candidate>(Backups); if (winner != null) keep.Add(winner); var allTasks = tasks.Keys.ToList(); var jobs = earlyJobs.ToList(); var gone = early.ToList();
+			pendingCleanup = Task.Run(async () =>
+			{
+				try { await Task.WhenAny(Task.WhenAll(allTasks), Task.Delay(5000)); } catch { }
+				Cleanup.DisposeAll(all.Where(c => !keep.Contains(c) && !gone.Contains(c)), 15000);
+				try { await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(15000)); } catch { }
+				race.Dispose();
+			});
+			if (winner == null) { try { await Task.WhenAny(pendingCleanup, Task.Delay(15000)); } catch { } }
 		}
 		ct.ThrowIfCancellationRequested();
 		return winner;
@@ -862,24 +978,79 @@ internal sealed class Tunnel : IDisposable
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
 		var beforeTask = TunProbe.RealIpAsync(6000); // IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64
-		active = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
-		log.Report($"برنده: {active.Name} ({active.Title}) — راه‌اندازی تونل سراسری…");
-		string cfg = Path.Combine(Paths.Root, "sing-box.json");
+		var winner = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		SingBoxConfig.RuleDir = Paths.Engines;
 		if (irDirect && !(File.Exists(Paths.Engine("geoip-ir.srs")) && File.Exists(Paths.Engine("geosite-ir.srs"))))
 			log.Report("⚠ " + Err.Note(Err.RulesMissing, "فقط دامنه‌های .ir مستقیم می‌روند"));
+		Trace before = null; TunVerify lastV = null; TunPath lastPath = TunPath.Warp;
+		var ranked = new List<Candidate> { winner }; ranked.AddRange(Backups); var dropped = new HashSet<Candidate>();
+		// 0.11.5-test: TunGate — TUN فقط برای روشی بالا می‌آید که از داخل SOCKS خودش سرتاسری جواب داد؛ آزمون بعد از TUN حداکثر ۸ ثانیه
+		// و رد = TUN همان لحظه پایین (اینترنت مستقیم برمی‌گردد)، بعد نفر بعدی مسابقه. در کل این مدت اینترنت سیستم قطع نمی‌شود.
+		var gate = new TunGate<Candidate, Trace>
+		{
+			Log = m => log.Report(m),
+			PreVerify = (c, t) => RaceProbe.EndToEndAsync(c.Port, TunGate<Candidate, Trace>.PreVerifyMs, t),
+			StartTun = async (c, t) =>
+			{
+				active = c;
+				log.Report($"برنده: {c.Name} ({c.Title}) — راه‌اندازی تونل سراسری…");
+				await StartTunAsync(c, irDirect, log, t);
+				// v0.11.2: IP واقعی پیش از تونل حداکثر ۳ ثانیه دیگر (مهلت خودش ۶ ثانیه است)
+				if (before == null) try { if (await Task.WhenAny(beforeTask, Task.Delay(3000, t)) == beforeTask) before = beforeTask.Result; } catch (OperationCanceledException) { throw; } catch { }
+			},
+			PostVerify = async (c, windowMs, t) =>
+			{
+				bool engineDirect = c.Outline && !c.Psiphon;
+				// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp، نه Psiphon
+				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse);
+				var sb = singBox;
+				// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم.
+				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده
+				var v = lastV = new TunVerify
+				{
+					Path = path, Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before,
+					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : null,
+					Dead = () => sb.Exited,
+					WindowMs = Math.Min(TunCheck.WindowMs(path), windowMs),
+					Progress = m => log.Report("… " + m),
+				};
+				var got = await v.RunAsync(t);
+				log.Report($"آزمون عبور ترافیک سیستم ({path}{(c.Nat64Active ? "، NAT64" : "")}): {v.Summary()}");
+				return got;
+			},
+			StopTun = () => Task.Run(() => StopTun(log)),
+			Drop = c => { dropped.Add(c); if (active == c) active = null; Task.Run(() => Cleanup.DisposeAll(new[] { c }, 15000)); },
+		};
+		try
+		{
+			var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);
+			if (got != null) { active = cand; return got; }
+		}
+		finally
+		{
+			// نفرهای بعدی که استفاده نشدند (یا ردشده‌ها که Drop قبلاً بست) در پس‌زمینه بسته می‌شوند
+			var unused = Backups.Where(x => x != active && !dropped.Contains(x)).ToList();
+			Backups.Clear();
+			if (unused.Count > 0) _ = Task.Run(() => Cleanup.DisposeAll(unused, 15000));
+		}
+		var last = lastV?.Last;
+		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
+		// پیام E203 اول معیار ردشده را می‌گوید، بعد خلاصهٔ آزمون؛ TUN در این لحظه پایین است (اینترنت مستقیم کار می‌کند)
+		throw new RahException(Err.NoSystemTraffic, $"{lastV?.Why ?? gate.LastWhy}؛ {exit}؛ {(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}؛ VPN/پروکسی دیگر را ببندید");
+	}
+
+	/// <summary>0.11.5-test: نوشتن پیکربندی sing-box برای این روش، اجرای آن و صبر تا کارت TUN بالا بیاید (حداکثر ۲۰ ثانیه).</summary>
+	async Task StartTunAsync(Candidate c, bool irDirect, IProgress<string> log, CancellationToken ct)
+	{
+		string cfg = Path.Combine(Paths.Root, "sing-box.json");
 		// v0.11.0 (رفع E203 کاذب NAT64): شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم — sing-box مستقیم به SOCKS موتور rah-outline وصل است:
-		// ۱) DNS سیستم با UDP از داخل همان SOCKS به خود موتور می‌رود (همان DoH مسابقه‌ای که در مسابقه جواب داد؛ AAAA خالی با NAT64)،
-		//    نه DoH جداگانهٔ sing-box به 1.1.1.1 بدون SNI که از دروازهٔ NAT64 جواب نمی‌گرفت؛
-		// ۲) پیشوندهای /96 دروازه‌های NAT64 از TUN بیرون می‌مانند تا اتصال IPv6 خود موتور/ciadpi به دروازه هرگز وارد تونل نشود
-		//    (مقصد این پیشوندها فقط آدرس ساختگی موتور است؛ هیچ برنامهٔ دیگری به آن‌ها نمی‌رود، پس نشتی ندارد).
-		bool engineDirect = active.Outline && !active.Psiphon;
-		bool hybrid = active.Hybrid; // v0.12.0: موتور ترکیبی هم engineDirect است (DNS سیستم با UDP به خود موتور، شمارندهٔ اتصال موتور)
-		string[] v6Exclude = engineDirect && active.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(active.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? active.GooglePort : 0), new UTF8Encoding(false)); }
+		// ۱) DNS سیستم با UDP از داخل همان SOCKS به خود موتور می‌رود؛ ۲) پیشوندهای /96 دروازه‌های NAT64 از TUN بیرون می‌مانند.
+		bool engineDirect = c.Outline && !c.Psiphon;
+		bool hybrid = c.Hybrid;
+		string[] v6Exclude = engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null;
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
-		// v0.11.2: هر مرحلهٔ راه‌اندازی تونل خط لاگ و مهلت خودش را دارد (قبلاً تا پایان آزمون عبور ترافیک هیچ خطی نمی‌آمد)
 		var tunSw = Stopwatch.StartNew();
 		for (int i = 0; i < 40 && !TunUp(); i++)
 		{
@@ -889,31 +1060,19 @@ internal sealed class Tunnel : IDisposable
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
 		log.Report($"کارت TUN بالا آمد ({tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
-		// تا وقتی ترافیک سیستم واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)؛ داوری در TunCheck.Accept/Judge
-		// v0.11.2: IP واقعی پیش از تونل حداکثر ۳ ثانیه دیگر (مهلت خودش ۶ ثانیه است؛ این فقط سقف اضافه است)
-		Trace before = null; try { if (await Task.WhenAny(beforeTask, Task.Delay(3000, ct)) == beforeTask) before = beforeTask.Result; } catch (OperationCanceledException) { throw; } catch { }
-		// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp (پنجرهٔ ۲۵ ثانیه)، نه Psiphon (۶۰ ثانیه)
-		var path = TunCheck.PathFor(hybrid, engineDirect, active.Psiphon, active.Reverse);
-		// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم، تا پایان پنجره.
-		// Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ شاخهٔ NAT64: اولین اتصال‌ها از ciadpi (خودکار) و دروازه کندترند (۵۵ ثانیه).
-		var cand = active; var sb = singBox;
-		var v = new TunVerify
-		{
-			Path = path, Foreign = cand.Foreign, Nat64 = cand.Nat64Active, Race = cand.Trace, Before = before,
-			Conns = engineDirect ? (c => cand.OutlineConnsAsync(c)) : null,
-			Dead = () => sb.Exited,
-			WindowMs = TunCheck.WindowMs(path),
-			Progress = m => log.Report("… " + m),
-		};
-		var got = await v.RunAsync(ct);
-		log.Report($"آزمون عبور ترافیک سیستم ({path}{(cand.Nat64Active ? "، NAT64" : "")}): {v.Summary()}");
-		if (got != null) return got;
-		if (singBox.Exited) throw new RahException(Err.SingBoxExited, LastLines("sing-box", 2));
-		var last = v.Last;
-		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
-		string extra = hybrid ? "حالت ترکیبی " + await HybridLine(active, ct) : engineDirect ? (active.Nat64Active ? $"دروازهٔ {active.Gateway}" : "بدون NAT64") : $"warp={last?.Warp ?? "?"}";
-		// پیام E203 اول معیار ردشده را می‌گوید، بعد خلاصهٔ آزمون (دورها، جواب‌ها، DNS، شمارندهٔ موتور، خطای هر مقصد)
-		throw new RahException(Err.NoSystemTraffic, $"{v.Why}؛ {exit}؛ {extra}؛ {v.Summary()}؛ VPN/پروکسی دیگر را ببندید");
+	}
+
+	/// <summary>
+	/// 0.11.5-test: پایین آوردن فوری TUN بدون بستن موتور روش (پیش از امتحان نامزد بعدی): sing-box با Ctrl+C (مسیرها و کارت را خودش پاک
+	/// می‌کند)، بعد پاک‌سازی سبک (مسیر/NRPT/کارت جامانده) و صبر تا کارت RahVPN واقعاً رفته باشد (حداکثر ۵ ثانیه).
+	/// </summary>
+	void StopTun(IProgress<string> log)
+	{
+		var sw = Stopwatch.StartNew();
+		singBox?.StopGracefully(); singBox = null;
+		NetFix.Cleanup(false, log);
+		while (TunPresent() && sw.ElapsedMilliseconds < 5000) Thread.Sleep(250);
+		log?.Report($"TUN پایین آمد ({sw.Elapsed.TotalSeconds:0.0} ثانیه){(TunPresent() ? " ⚠ کارت هنوز هست" : "")}؛ اینترنت مستقیم سیستم برگشت");
 	}
 
 	/// <summary>v0.12.0: وضعیت مسیرهای موتور ترکیبی برای لاگ و پیام خطا.</summary>

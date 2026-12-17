@@ -1,4 +1,4 @@
-// 0.11.4-test: آزمون مسابقهٔ دو مرحله‌ای (RaceJudge + RaceProbe).
+// 0.11.4-test: آزمون مسابقهٔ دو مرحله‌ای (RaceJudge + RaceProbe). 0.11.5-test: + بودجهٔ ۱۰/۲۰/۳۰ ثانیه/بدون محدودیت، پهنای باند، جریمهٔ گم‌شدن، تساوی.
 // REPRO: قبلاً اولین روشِ وصل‌شده برنده بود؛ این آزمون با آن منطق (و با جهش‌های tools/racemutants.ps1) شکست می‌خورد.
 using System;
 using System.Collections.Generic;
@@ -56,6 +56,35 @@ namespace Rah { static class P {
 		return ((IPEndPoint)l.LocalEndpoint).Port;
 	}
 
+	/// <summary>سرور HTTP/1.1 محلی با بدنهٔ bytes بایتی و سرعت محدود (bytesPerSec؛ ۰ = هرگز جواب نمی‌دهد).</summary>
+	static int Bulk(int bytes, int bytesPerSec, CancellationToken ct)
+	{
+		var l = new TcpListener(IPAddress.Loopback, 0); l.Start();
+		ct.Register(() => { try { l.Stop(); } catch { } });
+		_ = Task.Run(async () =>
+		{
+			while (!ct.IsCancellationRequested)
+			{
+				TcpClient c; try { c = await l.AcceptTcpClientAsync(); } catch { return; }
+				_ = Task.Run(async () =>
+				{
+					using var _c = c; var s = c.GetStream(); var buf = new byte[4096]; var acc = new StringBuilder();
+					try
+					{
+						while (!acc.ToString().Contains("\r\n\r\n")) { int n = await s.ReadAsync(buf, 0, buf.Length); if (n <= 0) return; acc.Append(Encoding.ASCII.GetString(buf, 0, n)); }
+						if (bytesPerSec <= 0) { await Task.Delay(-1, ct); return; }
+						var h = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n");
+						await s.WriteAsync(h, 0, h.Length);
+						int chunk = Math.Max(512, bytesPerSec / 20), sent = 0; var data = new byte[chunk];
+						while (sent < bytes && !ct.IsCancellationRequested) { int k = Math.Min(chunk, bytes - sent); await s.WriteAsync(data, 0, k); sent += k; await Task.Delay(50, ct); }
+					}
+					catch { }
+				});
+			}
+		});
+		return ((IPEndPoint)l.LocalEndpoint).Port;
+	}
+
 	/// <summary>SOCKS5 ساختگی که CONNECT را فوراً تأیید می‌کند (مثل موتورهایی که قبل از اتصال واقعی جواب می‌دهند) و همه را به backend می‌برد.</summary>
 	static int Socks(int backend, CancellationToken ct)
 	{
@@ -73,8 +102,10 @@ namespace Rah { static class P {
 					{
 						await s.ReadAsync(b, 0, 3); await s.WriteAsync(new byte[] { 5, 0 }, 0, 2);
 						int n = await s.ReadAsync(b, 0, 4); int rest = b[3] == 1 ? 6 : b[3] == 4 ? 18 : -1;
+						bool dom = rest < 0;
 						if (rest < 0) { await s.ReadAsync(b, 0, 1); rest = b[0] + 2; }
-						int got = 0; while (got < rest) got += await s.ReadAsync(b, 0, rest - got);
+						int got = 0; while (got < rest) got += await s.ReadAsync(b, got, rest - got);
+						if (dom && Encoding.ASCII.GetString(b, 0, rest - 2) == "blocked.local") { await s.WriteAsync(new byte[] { 5, 5, 0, 1, 0, 0, 0, 0, 0, 0 }, 0, 10); return; }
 						await s.WriteAsync(new byte[] { 5, 0, 0, 1, 127, 0, 0, 1, 0, 0 }, 0, 10);
 						using var up = new TcpClient(); await up.ConnectAsync(IPAddress.Loopback, backend); var us = up.GetStream();
 						var a = s.CopyToAsync(us); var z = us.CopyToAsync(s);
@@ -120,8 +151,10 @@ namespace Rah { static class P {
 		{
 			var j = new RaceJudge(false);
 			Ok("no phase1 end before any connect", j.Phase1End == null);
-			j.Connected("psiphon", true, S(20));
-			Ok("late first connect → +3 s", j.Phase1End == S(23), j.Phase1End?.ToString());
+			j.Connected("psiphon", true, S(12));
+			Ok("late first connect → +3 s", j.Phase1End == S(15), j.Phase1End?.ToString());
+			var j2 = new RaceJudge(false); j2.Connected("psiphon", true, S(20));
+			Ok("30 s budget: first connect after the 18 s phase-1 cap ends phase 1 at once", j2.Phase1End == S(20), j2.Phase1End?.ToString());
 		}
 		// ── پایداری: کم‌تأخیر ولی پرخطا می‌بازد ──
 		{
@@ -161,6 +194,90 @@ namespace Rah { static class P {
 			k.Scored(x, Rep(100, 10)); k.Scored(y, Rep(140, 10));
 			Ok("manual mode: no foreign bonus", k.Winner(new List<RaceJudge.Entry> { x, y }) == x);
 		}
+		// ── 0.11.5: REPRO اجرای ۴ (0.11.4): یک درخواست گیرکرده از ۴ نمونه نباید ۲۵۰ امتیاز جریمه بگیرد ──
+		{
+			var j = new RaceJudge(false);
+			var wg = j.Connected("wg-nat64-fi", true, S(3)); wg.Ping = 268;
+			var ps = j.Connected("psiphon", true, S(9)); ps.Ping = 392;
+			j.Scored(wg, new List<int> { 159, 158, 161, -1 }); j.Scored(ps, Rep(197, 11));
+			Ok("REPRO run 4: one stalled request out of 4 is not a 250-point loss", wg.Score < 200 && j.Winner(new List<RaceJudge.Entry> { wg, ps }) == wg, $"wg={wg.Score:0} psiphon={ps.Score:0}");
+			Ok("loss still counts with >= 8 samples", RaceJudge.DelayScore(new List<int> { 100, 100, 100, 100, 100, 100, 100, -1 }, out _, out _) > 200);
+		}
+		// ── 0.11.5: پهنای باند — کم‌تأخیر ولی تقریباً بی‌پهنا (Psiphon هلند ۸ کیلوبایت بر ثانیه) می‌بازد ──
+		{
+			var j = new RaceJudge(false);
+			var ps = j.Connected("psiphon", true, S(2)); ps.Ping = 150;
+			var wg = j.Connected("wg", false, S(4)); wg.Ping = 200;
+			j.Scored(ps, Rep(120, 14), 8 * 1024 * 4, 4000);      // ۸ کیلوبایت بر ثانیه
+			j.Scored(wg, Rep(160, 14), 256000, 250);              // ~۱ مگابایت بر ثانیه
+			Ok("REPRO run 4 bandwidth: near-zero-bandwidth tunnel loses to a fast one", j.Winner(new List<RaceJudge.Entry> { ps, wg }) == wg, $"ps={ps.Score:0} wg={wg.Score:0}");
+			Ok("bandwidth penalty scale", RaceJudge.BandwidthPenalty(256000, 250) < 100 && RaceJudge.BandwidthPenalty(0, 4000) == RaceJudge.BwMaxPenalty && RaceJudge.BandwidthPenalty(-1, -1) == 0);
+		}
+		// ── 0.11.5: تساوی (۱۰٪) → WARP، بعد زودتر وصل‌شده ──
+		{
+			var j = new RaceJudge(false);
+			var ps = j.Connected("psiphon", true, S(1), warp: false); var wg = j.Connected("wg", false, S(3), warp: true);
+			j.Scored(ps, Rep(100, 12)); j.Scored(wg, Rep(108, 12));
+			Ok("near-tie: WARP preferred", j.Winner(new List<RaceJudge.Entry> { ps, wg }) == wg);
+			var k = new RaceJudge(false);
+			var a = k.Connected("masque", false, S(5), true); var b = k.Connected("wg", false, S(2), true);
+			k.Scored(a, Rep(100, 12)); k.Scored(b, Rep(105, 12));
+			Ok("near-tie: first connected preferred", k.Winner(new List<RaceJudge.Entry> { a, b }) == b);
+			k.Scored(b, Rep(130, 12));
+			Ok("not a tie (>10%): faster wins", k.Winner(new List<RaceJudge.Entry> { a, b }) == a);
+		}
+		// ── 0.11.5: بودجهٔ کل ۱۰/۲۰/۳۰ ثانیه هرگز رد نمی‌شود (همهٔ زمان‌های اولین اتصال و تعداد نامزد؛ همهٔ حالت‌ها) ──
+		foreach (int T in new[] { 10, 20, 30 })
+		{
+			var b = RaceBudget.Of(T); double worst = 0; bool ok = true; string bad = "";
+			for (double t = 0; t <= T; t += 0.05)
+				for (int f = 1; f <= 4; f++)
+				{
+					var e = b.Phase1End(S(t)); var pl = b.After(e, f);
+					double end = (e + pl.Sum).TotalSeconds;
+					if (end > worst) worst = end;
+					if (end > T - 0.5 + 1e-9 || (t <= T - 0.5 && e < S(t) - TimeSpan.FromMilliseconds(1) && e < S(T - 0.5))) { ok = false; bad = $"t={t:0.00} f={f} end={end:0.00}"; }
+				}
+			Ok($"{T} s budget: connect→choice never exceeds {T - 0.5} s", ok, $"worst {worst:0.00} s {bad}");
+			Ok($"{T} s budget: connect deadline within the cap in every mode (auto and manual)", Enum.GetValues(typeof(Mode)).Cast<Mode>().All(m => b.ConnectDeadline(m) <= S(T - 0.5)));
+			var mid = b.After(b.Phase1End(S(T * 0.15)), 3);
+			Ok($"{T} s budget: early connect leaves time for delay + bandwidth tests", mid.Phase2 && mid.Delay >= S(1) && mid.Bandwidth >= S(1), $"delay={mid.Delay.TotalSeconds:0.0} bw={mid.Bandwidth.TotalSeconds:0.0}");
+			Ok($"{T} s budget: Left never negative", b.Left(S(T + 5)) == TimeSpan.Zero);
+		}
+		{
+			var u = RaceBudget.Of(0);
+			Ok("unlimited: no overall cap", u.Total == null && u.Left(S(500)) == TimeSpan.MaxValue);
+			Ok("unlimited: old per-mode connect timeouts (sane, finite)", u.ConnectDeadline(Mode.Auto) == S(90) && u.ConnectDeadline(Mode.Outline) == S(180) && u.ConnectDeadline(Mode.Hybrid) == S(150) && u.ConnectDeadline(Mode.WireGuard) == S(90));
+			var pl = u.After(u.Phase1End(S(50)), 4);
+			Ok("unlimited: every step still has its own timeout", u.Phase1End(S(50)) == S(50) && pl.Phase2 && pl.Delay <= S(6) && pl.Bandwidth <= S(8) && pl.PingWait <= S(2));
+			Ok("unlimited: 4 finalists, deeper", new RaceJudge(false, u).PickFinalists().Count == 0 && u.Level.Finalists == 4);
+		}
+		// ── 0.11.5: TunGate — اینترنت سیستم پیش از وصل شدن قطع نمی‌شود ──
+		{
+			var ev = new List<string>(); bool tunUp = false; int window = -1; bool tunWhileNoPre = false;
+			var passPre = new HashSet<string> { "B", "C" }; var passPost = new HashSet<string> { "C" }; var preOk = new HashSet<string>();
+			var g = new TunGate<string, string>
+			{
+				PreVerify = async (c, t) => { await Task.Yield(); ev.Add("pre " + c); bool ok = passPre.Contains(c); if (ok) preOk.Add(c); return ok; },
+				StartTun = async (c, t) => { await Task.Yield(); if (!preOk.Contains(c)) tunWhileNoPre = true; ev.Add("start " + c); tunUp = true; },
+				PostVerify = async (c, w, t) => { await Task.Yield(); window = w; ev.Add("post " + c); return passPost.Contains(c) ? "ok-" + c : null; },
+				StopTun = async () => { await Task.Yield(); ev.Add("stop"); tunUp = false; },
+				Drop = c => ev.Add("drop " + c),
+			};
+			var r = g.RunAsync(new List<string> { "A", "B", "C" }, 60000, CancellationToken.None).Result;
+			Ok("TUN never started before the method's own end-to-end test passed", !tunWhileNoPre && !ev.Contains("start A"), string.Join(" > ", ev));
+			Ok("failed post-TUN check: TUN torn down at once, before the next candidate", ev.IndexOf("stop") > ev.IndexOf("post B") && ev.IndexOf("stop") < ev.IndexOf("pre C"));
+			Ok("next candidate used after a failure", r.Cand == "C" && r.Result == "ok-C" && tunUp);
+			Ok("post-TUN check capped at 8 s (was 25-60 s)", window > 0 && window <= 8000, $"{window} ms");
+			ev.Clear(); passPost.Clear();
+			var r2 = g.RunAsync(new List<string> { "B", "C" }, 25000, CancellationToken.None).Result;
+			Ok("nothing works: TUN left down (no kill switch, direct internet)", r2.Result == null && !tunUp && ev.Last() != "start C", string.Join(" > ", ev));
+			ev.Clear(); passPost.Add("C");
+			var g2 = new TunGate<string, string> { PreVerify = g.PreVerify, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop,
+				StartTun = async (c, t) => { await Task.Yield(); tunUp = true; throw new InvalidOperationException("sing-box exited"); } };
+			bool threw = false; try { g2.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Wait(); } catch { threw = true; }
+			Ok("TUN start error on the last candidate: TUN torn down, error reported", threw && !tunUp);
+		}
 		// ── سنجش واقعی از داخل SOCKS ──
 		using (var cts = new CancellationTokenSource())
 		{
@@ -180,6 +297,28 @@ namespace Rah { static class P {
 			Ok("delay test respects its duration", took < 1500 + 900, $"{took} ms");
 			var dd = RaceProbe.DelayTestAsync(deadS, 1500, ct, "test.local", 80, false, "/generate_204", 400, 20).Result;
 			Ok("silent tunnel = lost samples", dd.Count >= 1 && dd.All(v => v < 0), string.Join(",", dd));
+			// 0.11.5: آزمون پهنای باند از داخل SOCKS و لغو
+			int fastB = Bulk(256000, 2_000_000, ct), slowB = Bulk(256000, 10_000, ct), deadB = Bulk(256000, 0, ct);
+			var tgt = new[] { ("test.local", "/x") };
+			var bf = RaceProbe.BandwidthAsync(Socks(fastB, ct), 3000, ct, 256000, tgt, 80, false).Result;
+			var bs = RaceProbe.BandwidthAsync(Socks(slowB, ct), 1500, ct, 256000, tgt, 80, false).Result;
+			Ok("bandwidth probe: fast tunnel downloads 256 KB", bf.Bytes >= 256000 && bf.Ms < 2000, $"{bf.Bytes} B in {bf.Ms} ms");
+			Ok("bandwidth probe: slow tunnel stops at its time limit, low throughput", bs.Bytes > 0 && bs.Bytes < 60000 && bs.Ms <= 1800, $"{bs.Bytes} B in {bs.Ms} ms");
+			Ok("bandwidth penalty ranks them", RaceJudge.BandwidthPenalty(bs.Bytes, bs.Ms) > RaceJudge.BandwidthPenalty(bf.Bytes, bf.Ms) + 1000);
+			var fb = RaceProbe.BandwidthAsync(Socks(fastB, ct), 3000, ct, 256000, new[] { ("blocked.local", "/x"), ("test.local", "/x") }, 80, false).Result;
+			Ok("bandwidth probe falls back to the next host (first blocked inside the tunnel)", fb.Bytes >= 256000, $"{fb.Bytes}");
+			using (var c3 = new CancellationTokenSource(300))
+			{
+				sw.Restart();
+				var bd = RaceProbe.BandwidthAsync(Socks(deadB, ct), 600000, c3.Token, 256000, tgt, 80, false).Result;
+				var dd2 = RaceProbe.DelayTestAsync(deadS, 600000, c3.Token, "test.local", 80, false, "/generate_204", 600000, 20).Result;
+				Ok("unlimited budget: probes stay cancellable", sw.ElapsedMilliseconds < 1500 && bd.Bytes == 0, $"{sw.ElapsedMilliseconds} ms");
+			}
+			// 0.11.5: آزمون سرتاسری پیش از TUN
+			var e2eT = new[] { ("blocked.local", "/generate_204"), ("test.local", "/generate_204") };
+			Ok("end-to-end via SOCKS: working tunnel passes (first host blocked → second)", RaceProbe.EndToEndAsync(fastS, 2000, ct, e2eT, 80, false).Result);
+			sw.Restart();
+			Ok("end-to-end via SOCKS: silent tunnel fails within its timeout", !RaceProbe.EndToEndAsync(deadS, 800, ct, e2eT, 80, false).Result && sw.ElapsedMilliseconds < 2000, $"{sw.ElapsedMilliseconds} ms");
 			// کامل: کند زود وصل شد، سریع دیر؛ داور با سنجش واقعی سریع را برمی‌گزیند
 			var j = new RaceJudge(false);
 			var eSlow = j.Connected("gool", false, S(0.5)); eSlow.Ping = ps;

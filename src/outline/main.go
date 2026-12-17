@@ -126,6 +126,9 @@ func main() {
 	cacheFile := flag.String("cache", "", "file that remembers the winning strategy")
 	findTimeout := flag.Duration("find-timeout", 75*time.Second, "time limit for the strategy search")
 	warmTimeout := flag.Duration("warm-timeout", 40*time.Second, "hybrid: after this the engine is ready with whatever route works (the rest keep warming)")
+	googleKeep := flag.Int("google-keep", 0, "hybrid: clean Google edge IPs to keep (0 = 8)")
+	googleConc := flag.Int("google-conc", 0, "hybrid: Google edge probes at once (0 = 16)")
+	googleSamples := flag.Int("google-samples", 0, "hybrid: random samples of the Google ranges (0 = 48)")
 	showVersion := flag.Bool("version", false, "print version")
 	flag.Parse()
 	if *showVersion {
@@ -156,7 +159,8 @@ func main() {
 	if *modeFlag == "hybrid" {
 		// no NAT64 and no Psiphon here: Direct is the user's own connection; -nat64 is ignored
 		code := runHybrid(ctx, st, srv, hybridOpts{listen: *listen, googleListen: *googleListen, ciadpi: *dpiExe, strategy: *dpiStrategy,
-			cache: *cacheFile, directUpstream: *directUpstream, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout, warmTimeout: *warmTimeout})
+			cache: *cacheFile, directUpstream: *directUpstream, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout, warmTimeout: *warmTimeout,
+			googleKeep: *googleKeep, googleConc: *googleConc, googleSamples: *googleSamples})
 		logf("stopping")
 		srv.close()
 		if st.waitChild != nil {

@@ -150,6 +150,15 @@ internal sealed class MainForm : Form
 	readonly System.Diagnostics.Stopwatch rateSw = new();
 	readonly TextBox logBox;
 	readonly ToolStripMenuItem irItem, thSys, thLight, thDark;
+	ToolStripMenuItem[] scanItems;
+	/// <summary>0.11.5-test: تنظیم «زمان اسکن» ذخیره می‌شود (methods.txt، کلید scan.budget) و از اتصال بعدی اعمال می‌شود.</summary>
+	void SetScanSeconds(int sec)
+	{
+		Methods.ScanSeconds = ScanLevel.Options.Contains(sec) ? sec : ScanLevel.Default;
+		Methods.Save();
+		if (scanItems != null) foreach (var it in scanItems) it.Checked = (int)it.Tag == Methods.ScanSeconds;
+		Log("زمان اسکن: " + ScanLevel.For(Methods.ScanSeconds).Title + " (از اتصال بعدی)");
+	}
 	readonly Label nameLbl, verLbl, modeLbl;
 	readonly Button gear; readonly ThemeToggle themeBtn; readonly LinkLabel about;
 	// v0.10.6: بخش اعلان‌ها (دکمهٔ زنگوله در سربرگ)
@@ -251,7 +260,14 @@ internal sealed class MainForm : Form
 		look.DropDownItems.AddRange(new ToolStripItem[] { thSys, thLight, thDark });
 		look.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)look.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)look.DropDown).ShowImageMargin = false;
 		look.DropDown.Renderer = new DarkRenderer();
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, new ToolStripSeparator(), fix, copy, logs });
+		// 0.11.5-test: «زمان اسکن» (۱۰ / ۲۰ / ۳۰ ثانیه / بدون محدودیت): سقف اتصال تا انتخاب روش، در خودکار و هر روش دستی (جدول ScanLevel)
+		var scanTime = new ToolStripMenuItem("زمان اسکن و انتخاب روش");
+		scanItems = ScanLevel.Options.Select(o => { var it = new ToolStripMenuItem(ScanLevel.For(o).Title) { Tag = o }; it.Click += (s, e) => SetScanSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		scanTime.DropDownItems.AddRange(scanItems);
+		scanTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)scanTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)scanTime.DropDown).ShowImageMargin = false;
+		scanTime.DropDown.Renderer = new DarkRenderer();
+		scanTime.DropDownOpening += (s, e) => { foreach (var it in scanItems) it.Checked = (int)it.Tag == Methods.ScanSeconds; };
+		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, new ToolStripSeparator(), fix, copy, logs });
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
 		gear.FlatAppearance.BorderSize = 0; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.AccessibleName = "تنظیمات";
