@@ -93,7 +93,16 @@ internal static class Theme
 
 internal sealed class MainForm : Form
 {
-	internal const string Version = "0.11.0";
+	/// <summary>
+	/// v0.11.2: نسخه از خود فایل (InformationalVersion = &lt;Version&gt; فایل csproj). باگ: ثابت دستی "0.11.0" در ساخت 0.11.1 جا مانده بود؛
+	/// عنوان پنجره و برچسب «نسخهٔ …» 0.11.0 نشان می‌دادند و بررسی به‌روزرسانی/heartbeat نسخهٔ اشتباه می‌فرستاد (0.11.1 «جدیدتر» دیده می‌شد).
+	/// </summary>
+	internal static readonly string Version = VersionCmp.Plain(InfoVersion(), "0.11.2");
+	static string InfoVersion()
+	{
+		try { return ((System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(typeof(MainForm).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute)))?.InformationalVersion; }
+		catch { return null; }
+	}
 	/// <summary>Pass 5: نسخه + commit ساخت (InformationalVersion، در CI با SourceRevisionId پر می‌شود).</summary>
 	internal static string Build
 	{
@@ -832,9 +841,18 @@ internal sealed class MainForm : Form
 
 	async Task Toggle()
 	{
-		if (stopping) return;                                                        // در حال قطع
-		if (flowCts != null) { wantConnected = false; Log(Err.Note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); flowCts.Cancel(); return; }   // لغو اتصال / تلاش بعدی / انتظار شبکه
-		if (tunnel != null) { wantConnected = false; await DisconnectAsync(); return; }
+		// v0.11.2: لغو و بلافاصله اتصال دوباره — کلیک روی جریانِ در حال لغو/قطع گم نمی‌شود و بعد از پاک‌سازی وصل می‌کند (FlowPolicy)
+		var c0 = flowCts;
+		switch (FlowPolicy.Toggle(stopping, c0 != null, c0 != null && c0.IsCancellationRequested, tunnel != null))
+		{
+			case FlowPolicy.ToggleAction.Cancel:
+				wantConnected = false; Log(Err.Note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); try { c0.Cancel(); } catch (ObjectDisposedException) { } return;   // لغو اتصال / تلاش بعدی / انتظار شبکه
+			case FlowPolicy.ToggleAction.Disconnect:
+				wantConnected = false; await DisconnectAsync(); return;
+			case FlowPolicy.ToggleAction.QueueConnect:
+				Log("اتصال دوباره بعد از پایان پاک‌سازی…");
+				break;
+		}
 		wantConnected = true;
 		await Exclusive(ct => ConnectLoop(false, ct));
 	}
