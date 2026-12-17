@@ -27,6 +27,92 @@ type hybridOpts struct {
 	warp                                          []string
 	tests                                         []string
 	timeout                                       time.Duration
+	warmTimeout                                   time.Duration // 0.11.2: ready with whatever works after this (0 = 40 s)
+}
+
+// 0.11.2: the WARP warm check — a verified TLS handshake with www.cloudflare.com through one aether upstream, dialed at
+// Cloudflare's fixed anycast addresses first (no DNS needed), then at the DoH answer if those fail.
+const warpCheckHost = "www.cloudflare.com"
+
+var (
+	warpCheckIPs     = []netip.Addr{netip.MustParseAddr("104.16.123.96"), netip.MustParseAddr("104.16.124.96")}
+	warpCheckTimeout = 15 * time.Second
+)
+
+func warpCheckDialer(up string, hc *hostCache) transport.StreamDialer {
+	return transport.FuncStreamDialer(func(ctx context.Context, raddr string) (transport.StreamConn, error) {
+		host, port, err := net.SplitHostPort(raddr)
+		if err != nil {
+			return nil, err
+		}
+		ips := append([]netip.Addr(nil), warpCheckIPs...)
+		var lastErr error = errors.New("no address")
+		for k := 0; k < 2; k++ {
+			for _, ip := range ips {
+				c, err := (&socksClient{addr: up}).DialStream(ctx, net.JoinHostPort(ip.String(), port))
+				if err == nil {
+					return c, nil
+				}
+				lastErr = err
+				if ctx.Err() != nil {
+					return nil, lastErr
+				}
+			}
+			if k == 0 && hc != nil {
+				lctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+				more, err := hc.lookup4(lctx, host)
+				cancel()
+				if err != nil || len(more) == 0 {
+					break
+				}
+				ips = more
+			}
+		}
+		return nil, lastErr
+	})
+}
+
+// waitHybridReady blocks until the hybrid engine may report ready (true) or must give up (false: ctx ended, ciadpi died or
+// nothing worked by timeout). Ready: the Google scan finished and Direct or WARP works, and either both work or the second
+// had grace to warm up; or, at the warm deadline, any route works (whatever is ready).
+func waitHybridReady(ctx context.Context, dead <-chan struct{}, up func(routeKind) bool, upCh <-chan routeKind, googleDone <-chan struct{},
+	timeout, warm, grace time.Duration) bool {
+	if warm <= 0 {
+		warm = 40 * time.Second
+	}
+	if warm > timeout {
+		warm = timeout
+	}
+	deadline, warmT := time.After(timeout), time.After(warm)
+	first, graceOver := false, false
+	var graceT <-chan time.Time
+	gDone := googleDone
+	anyUp := func() bool { return first || up(routeDirect) || up(routeWarp) || up(routeGoogle) }
+	for !(gDone == nil && first && (graceOver || (up(routeDirect) && up(routeWarp)))) {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-dead:
+			return false
+		case <-gDone:
+			gDone = nil
+		case <-upCh:
+			if !first {
+				first = true
+				graceT = time.After(grace)
+			}
+		case <-graceT:
+			graceOver = true
+		case <-warmT:
+			if anyUp() {
+				logf("hybrid: warm deadline %v — ready with the routes that work (direct=%v warp=%v google=%v); the rest keep warming", warm, up(routeDirect), up(routeWarp), up(routeGoogle))
+				return true
+			}
+		case <-deadline:
+			return anyUp()
+		}
+	}
+	return true
 }
 
 // newDoHResolverMulti races the DoH servers over several dialers at once (Direct and WARP): whichever path answers.
@@ -204,18 +290,18 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 			}
 		}
 	}()
-	// WARP: each aether upstream; a working one is rechecked every 30 s, a scanning one every 2 s
+	// WARP: each aether upstream; a working one is rechecked every 30 s, a scanning one every 2 s.
+	// 0.11.2: the check dials Cloudflare's fixed addresses (warpCheckDialer), not a DoH answer: the DoH race goes over Direct
+	// and WARP, so with Direct blocked and WARP not yet up the name never resolved and WARP could never warm (Iran log
+	// 0.11.1: «WARP inside Psiphon» stuck at «WARP …» until cancel). 15 s per check: WARP inside Psiphon is a long chain.
 	for i := range o.warp {
 		go func(i int) {
-			one := nameDialer(hc, func(ctx context.Context, ip netip.Addr, port string) (net.Conn, error) {
-				c, err := (&socksClient{addr: o.warp[i]}).DialStream(ctx, net.JoinHostPort(ip.String(), port))
-				if err != nil {
-					return nil, err
-				}
-				return c.(net.Conn), nil
-			})
+			one := warpCheckDialer(o.warp[i], hc)
 			for wctx.Err() == nil {
-				err := testTLS(wctx, one, "www.cloudflare.com", 10*time.Second)
+				err := testTLS(wctx, one, warpCheckHost, warpCheckTimeout)
+				if err != nil {
+					logf("hybrid warm warp %s: %v", o.warp[i], err)
+				}
 				warp.mark(i, err == nil)
 				markUp(routeWarp, warp.anyUp())
 				wait := 30 * time.Second
@@ -284,44 +370,30 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		go gr.keepWarm(wctx, 2)
 	}()
 
-	// ready when the Google scan is done and Direct or WARP works; the other gets up to 20 s more to warm up
-	deadline := time.After(o.timeout)
-	first, graceOver := false, false
-	var grace <-chan time.Time
-	gDone := googleDone
-	for !(gDone == nil && first && (graceOver || (h.up[routeDirect].Load() == 1 && h.up[routeWarp].Load() == 1))) {
-		select {
-		case <-ctx.Done():
+	// ready when the Google scan is done and Direct or WARP works; the other gets up to 20 s more to warm up.
+	// 0.11.2: at the warm deadline the engine is ready with whatever route works by then (even Google alone); the others
+	// keep warming in the background. Only when nothing at all works by -find-timeout does the engine give up (code 2).
+	if !waitHybridReady(ctx, st.dead, func(k routeKind) bool { return h.up[k].Load() == 1 }, upCh, googleDone, o.timeout, o.warmTimeout, 20*time.Second) {
+		if ctx.Err() != nil {
 			return 0
+		}
+		select {
 		case <-st.dead:
 			logf("RAH_NO_STRATEGY ciadpi exited")
 			return 6
-		case <-gDone:
-			gDone = nil
-		case <-upCh:
-			if !first {
-				first = true
-				grace = time.After(20 * time.Second)
-			}
-		case <-grace:
-			graceOver = true
-		case <-deadline:
-			if !first {
-				logf("RAH_NO_STRATEGY neither Direct (ByeDPI) nor WARP worked in %v", o.timeout)
-				return 2
-			}
-			graceOver = true
-			if gDone != nil {
-				<-gDone // the scan has its own 25 s limit
-				gDone = nil
-			}
+		default:
 		}
+		logf("RAH_NO_STRATEGY neither Direct (ByeDPI), WARP nor the Google route worked in %v", o.timeout)
+		return 2
 	}
 	if h.up[routeDirect].Load() == 0 {
 		logf("RAH_DIRECT_DOWN Direct (ByeDPI) did not open the test sites yet; it keeps racing, WARP answers meanwhile")
 	}
 	if h.up[routeWarp].Load() == 0 {
 		logf("RAH_WARP_DOWN WARP is not up yet; it keeps warming, Direct answers meanwhile")
+	}
+	if h.up[routeGoogle].Load() == 0 {
+		logf("RAH_GOOGLE_DOWN no clean Google edge IP yet; Google sites use their DNS address with the desync")
 	}
 	st.selected.Store("hybrid=1")
 	st.ready.Store(true)

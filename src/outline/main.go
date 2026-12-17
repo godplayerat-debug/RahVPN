@@ -124,6 +124,7 @@ func main() {
 	dpiStrategy := flag.String("direct-strategy", "auto", "Direct: auto | tlsrec | split1 | splitrec | disorder | oob | snisplit | multisplit | dns")
 	cacheFile := flag.String("cache", "", "file that remembers the winning strategy")
 	findTimeout := flag.Duration("find-timeout", 75*time.Second, "time limit for the strategy search")
+	warmTimeout := flag.Duration("warm-timeout", 40*time.Second, "hybrid: after this the engine is ready with whatever route works (the rest keep warming)")
 	showVersion := flag.Bool("version", false, "print version")
 	flag.Parse()
 	if *showVersion {
@@ -154,7 +155,7 @@ func main() {
 	if *modeFlag == "hybrid" {
 		// no NAT64 and no Psiphon here: Direct is the user's own connection; -nat64 is ignored
 		code := runHybrid(ctx, st, srv, hybridOpts{listen: *listen, googleListen: *googleListen, ciadpi: *dpiExe, strategy: *dpiStrategy,
-			cache: *cacheFile, directUpstream: *directUpstream, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout})
+			cache: *cacheFile, directUpstream: *directUpstream, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout, warmTimeout: *warmTimeout})
 		logf("stopping")
 		srv.close()
 		if st.waitChild != nil {

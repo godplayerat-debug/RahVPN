@@ -30,7 +30,10 @@ $mutants = @(
   @{ n = 'failed clean edge IP not demoted'; f = 'google.go'; o = "func (p *googlePool) demote(ip netip.Addr) {`n"; r = "func (p *googlePool) demote(ip netip.Addr) {`n`tif true {`n`t`treturn`n`t}`n"; t = 'TestHybridGoogleRouteFailover' },
   @{ n = 'Google route loses TCP half-close'; f = 'google.go'; o = 'if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {'; r = 'if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok && false {'; t = 'TestHybridEdgeConnHalfClose' },
   @{ n = 'expired idle Google connections never closed'; f = 'google.go'; o = "		if time.Since(x.at) > w.maxAge {`n			x.c.Close()"; r = "		if time.Since(x.at) > w.maxAge {`n			_ = x.c"; t = 'TestGoogleWarmIdleExpiredClosed' },
-  @{ n = 'scan keeps slow IPs first'; f = 'google.go'; o = 'return good[a].RTT < good[b].RTT'; r = 'return good[a].RTT > good[b].RTT'; t = 'TestGoogleScan' }
+  @{ n = 'scan keeps slow IPs first'; f = 'google.go'; o = 'return good[a].RTT < good[b].RTT'; r = 'return good[a].RTT > good[b].RTT'; t = 'TestGoogleScan' },
+  @{ n = '0.11.2: WARP warm check waits for DNS (no fixed Cloudflare address)'; f = 'hybrid_run.go'; o = 'netip.MustParseAddr("104.16.123.96"), netip.MustParseAddr("104.16.124.96")'; r = ''; t = 'TestHybridWarpWarmWithoutDNS' },
+  @{ n = '0.11.2: no warm deadline (ready only when Direct or WARP works)'; f = 'hybrid_run.go'; o = "		case <-warmT:`n			if anyUp() {"; r = "		case <-warmT:`n			if false {"; t = 'TestHybridReadyAtWarmDeadline' },
+  @{ n = '0.11.2: warm-up never gives up'; f = 'hybrid_run.go'; o = "		case <-deadline:`n			return anyUp()"; r = "		case <-deadline:`n			continue"; t = 'TestHybridWarmGivesUpWhenNothingWorks' }
 )
 Push-Location src/outline
 $survived = 0
