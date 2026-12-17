@@ -80,6 +80,9 @@ internal sealed class Proc : IDisposable
 		// کل درخت پردازش: psiphon-tunnel-core فرزند aether است و اگر زنده بماند قفل پوشهٔ دادهٔ Psiphon را نگه می‌دارد
 		try { KillTree(p.Id); } catch { }
 		try { if (!p.HasExited) p.Kill(); p.WaitForExit(3000); } catch { }
+		// v0.11.2: هندل پردازش و خواندن خروجی هم آزاد می‌شود (قبلاً هر اتصال ۵ تا ۱۶ هندل Process باز جا می‌گذاشت تا GC)
+		try { p.CancelOutputRead(); p.CancelErrorRead(); } catch { }
+		try { p.Dispose(); } catch { }
 		lock (log) try { log.Dispose(); } catch { }
 	}
 	internal static void KillTree(int pid)
@@ -1142,7 +1145,9 @@ internal static class NetFix
 		{
 			using var k = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
 			var o = k.StandardOutput.ReadToEndAsync();
-			k.WaitForExit(timeout);
+			var e = k.StandardError.ReadToEndAsync(); // v0.11.2: stderr هم خوانده می‌شود (لولهٔ پرشده پردازش را تا مهلت نگه می‌داشت)
+			// v0.11.2: پردازشی که از مهلت گذشت (powershell/netsh گیرکرده) کشته می‌شود؛ قبلاً یتیم می‌ماند و پاک‌سازی بعدی را کند می‌کرد
+			if (!k.WaitForExit(timeout)) { try { k.Kill(); } catch { } }
 			return o.Wait(1000) ? o.Result : "";
 		}
 		catch { return ""; }

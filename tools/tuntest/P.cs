@@ -515,6 +515,13 @@ namespace Rah { static class P {
 				&& mf.Contains("await Guard(\"نگهبان\", Watchdog)") && mf.Contains("await Guard(\"بررسی نسخه\", CheckRemote)"));
 		}
 
+		Console.WriteLine("── v0.11.2: process handles and stuck helper processes ──");
+		{
+			string engP = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
+			Is("REPRO Proc.Dispose released the Process handle (0.11.1 leaked one per engine per connect)", engP.Contains("try { p.Dispose(); } catch { }"));
+			Is("NetFix.Run kills a helper that passed its timeout and drains stderr", engP.Contains("if (!k.WaitForExit(timeout)) { try { k.Kill(); } catch { } }") && engP.Contains("k.StandardError.ReadToEndAsync()"));
+		}
+
 		foreach (var l in servers) try { l.Stop(); } catch { }
 		Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;
