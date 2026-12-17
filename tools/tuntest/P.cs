@@ -451,7 +451,7 @@ namespace Rah { static class P {
 			Is("TunVerify reports every round after the first (no silent minute)", prog.Count >= 2 && prog[0].Contains("دور 2"), prog.Count + " lines: " + (prog.FirstOrDefault() ?? ""));
 			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
 			Is("ConnectAsync logs TUN up and passes the progress", engSrc.Contains("Progress = m => log.Report(\"… \" + m)") && engSrc.Contains("کارت TUN بالا آمد"));
-			Is("race losers are disposed in parallel", engSrc.Contains("Cleanup.DisposeAll(all.Where(c => c != winner), 15000)") && !engSrc.Contains("foreach (var c in all) if (c != winner) c.Dispose();"));
+			Is("race losers are disposed in parallel", engSrc.Contains("Cleanup.DisposeAll(all.Where(c => !keep.Contains(c) && !gone.Contains(c)), 15000)") /* 0.11.5: winner and TunGate backups kept */ && !engSrc.Contains("foreach (var c in all) if (c != winner) c.Dispose();"));
 			var sw = Stopwatch.StartNew();
 			var items = Enumerable.Range(0, 5).Select(i => (IDisposable)new SlowDispose(i == 2)).ToList();
 			bool allDone = Cleanup.DisposeAll(items, 5000);
