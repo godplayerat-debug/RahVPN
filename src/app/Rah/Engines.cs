@@ -128,6 +128,8 @@ internal sealed class Candidate : IDisposable
 	/// هر کدام دو شاخه دارد: «‎-nat64» (خروج از دروازهٔ عمومی NAT64) و «‎-psiphon» (aether --psiphon-only --upstream از داخل همین موتور).
 	/// </summary>
 	internal readonly bool Outline, Direct;
+	/// <summary>v0.11.1: شاخهٔ «مستقیمِ واقعی» Outline/اتصال مستقیم (بدون NAT64 و Psiphon).</summary>
+	internal readonly bool Pure;
 	/// <summary>
 	/// v0.12.0: «حالت ترکیبی» — یک موتور rah-outline -mode hybrid (Outline=true برای مسیر مشترک موتور): دامنه‌های گوگل از
 	/// «مسیر گوگل» (IP تمیز لبهٔ گوگل + شکستن TLS با ByeDPI، بدون سرور) و بقیه با مسابقهٔ هر اتصال بین مستقیم (ByeDPI، بدون NAT64
@@ -169,12 +171,12 @@ internal sealed class Candidate : IDisposable
 	{
 		Name = name; Port = port; HelperPort = helperPort;
 		Outline = true; Direct = name.StartsWith("direct-");
-		Psiphon = name.EndsWith("-psiphon"); Nat64 = !Psiphon;
-		Foreign = true; // شاخهٔ NAT64 بدون دروازهٔ فعال اصلاً آماده نمی‌شود (کد ۳)؛ Psiphon همیشه خروجی خارجی دارد
+		Psiphon = name.EndsWith("-psiphon"); Pure = name.EndsWith("-pure"); Nat64 = !Psiphon && !Pure;
+		Foreign = !Pure; // مستقیمِ واقعی خروجی ایران (IP خود کاربر) دارد؛ رفع فیلتر است، نه تحریم
 		string od = Path.Combine(Paths.Root, "id", name);
 		Directory.CreateDirectory(od);
 		// شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
-		string n64 = v6 ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
+		string n64 = v6 && !Pure ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
 		helperArgs = $"-mode {(Direct ? "direct" : "outline")} -listen 127.0.0.1:{helperPort}{n64} -cache \"{od}\\strategy\" -find-timeout 75s {engineArgs}"
 			+ (Direct ? $" -ciadpi \"{Paths.Engine("ciadpi.exe")}\"" : "");
 		if (Psiphon)
@@ -225,7 +227,9 @@ internal sealed class Candidate : IDisposable
 		// با --psiphon پروکسی خروجی خارجی روی --psiphon-bind است؛ تونل خود aether روی پورت دیگر
 		bool chained = args.Contains("--psiphon ");
 		Reverse = PlanItem.IsReverse(args);
-		if (Psiphon) args += $" --psiphon-dir \"{id}\\psiphon\"" + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "")
+		// v0.11.1: پوشهٔ Psiphon حالت ترکیبی با همتای خود در حالت جدا یکی است (فهرست سرورها گرم می‌ماند؛ RoutePlan.PsiphonDirKey)
+		string psDir = Path.Combine(Paths.Root, "id", RoutePlan.PsiphonDirKey(name));
+		if (Psiphon) args += $" --psiphon-dir \"{psDir}\\psiphon\"" + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "")
 			// WARP از داخل Psiphon: تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک)
 			+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
 		this.args = $"{args} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
@@ -237,7 +241,7 @@ internal sealed class Candidate : IDisposable
 	/// </summary>
 	internal static volatile bool FreshScan;
 
-	internal string Title => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string Title => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -287,28 +291,26 @@ internal sealed class Candidate : IDisposable
 		if ((m == Mode.Auto || m == Mode.Outline || m == Mode.Direct) && File.Exists(Paths.Engine("rah-outline.exe")))
 		{
 			string psb = $"--psiphon-bin \"{ps}\"";
-			void R(string method, string branch, int port, int helperPort)
+			// v0.11.1: شاخه‌ها از RoutePlan.RahBranches (قابل آزمون)؛ «pure» = مستقیمِ واقعی بدون سرور
+			var ports = new Dictionary<string, (int Port, int Helper)> {
+				["outline-pure"] = (10846, 10846), ["outline-nat64"] = (10840, 10840), ["outline-psiphon"] = (10844, 10842),
+				["direct-pure"] = (10856, 10856), ["direct-nat64"] = (10850, 10850), ["direct-psiphon"] = (10854, 10852) }; // ciadpi روی پورت+1
+			foreach (var method in new[] { "outline", "direct" })
 			{
 				bool mine = m == Mode.Auto || (m == Mode.Outline && method == "outline") || (m == Mode.Direct && method == "direct");
-				if (!mine) return;
-				string sel = m == Mode.Auto ? "race" : method == "outline" ? Methods.OutlineBranch : Methods.DirectBranch;
-				if (branch == "nat64" && (!v6 || sel == "psiphon")) return;   // بدون IPv6 شاخهٔ NAT64 اجرا نمی‌شود
-				if (branch == "psiphon" && (sel == "nat64" || !hasPs)) return;
-				if (method == "direct" && !File.Exists(Paths.Engine("ciadpi.exe"))) return;
-				string ea;
-				if (method == "direct") ea = "-direct-strategy " + (m == Mode.Auto ? "auto" : Methods.DirectStrategy);
-				else
+				if (!mine) continue;
+				if (method == "direct" && !File.Exists(Paths.Engine("ciadpi.exe"))) continue;
+				string sel = method == "outline" ? Methods.OutlineBranch : Methods.DirectBranch;
+				string ea = method == "direct" ? "-direct-strategy " + (m == Mode.Auto ? "auto" : Methods.DirectStrategy)
+					: m == Mode.Auto ? "-tls auto -dns auto" : $"-tls \"{Methods.OutlineTlsId}\" -dns \"{Methods.OutlineDnsId}\"";
+				foreach (var branch in RoutePlan.RahBranches(sel, m == Mode.Auto, v6, hasPs))
 				{
-					ea = m == Mode.Auto ? "-tls auto -dns auto" : $"-tls \"{Methods.OutlineTlsId}\" -dns \"{Methods.OutlineDnsId}\"";
+					// کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
+					string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region(method == "outline" ? "outline.region" : "direct.region") : null;
+					var pp = ports[$"{method}-{branch}"];
+					l.Add(new Candidate($"{method}-{branch}", pp.Port, pp.Helper, v6, ea, psb + (rg != null ? " --psiphon-region " + rg : "")));
 				}
-				// v0.11.1: کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
-				string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region(method == "outline" ? "outline.region" : "direct.region") : null;
-				l.Add(new Candidate($"{method}-{branch}", port, helperPort, v6, ea, psb + (rg != null ? " --psiphon-region " + rg : "")));
 			}
-			R("outline", "nat64", 10840, 10840);
-			R("outline", "psiphon", 10844, 10842);
-			R("direct", "nat64", 10850, 10850);   // ciadpi روی 10851
-			R("direct", "psiphon", 10854, 10852); // ciadpi روی 10853
 		}
 		if (hasPs)
 		{
@@ -427,7 +429,7 @@ internal sealed class Candidate : IDisposable
 					if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} بسته شد"; return false; }
 					if (t == null) { Stage = "بررسی خروجی"; await Task.Delay(1500, ct); continue; }
 					// v0.12.0: حالت ترکیبی رفع فیلتر است (مستقیم = IP خود شما، WARP = IP هم‌منطقه)؛ خروجی ایران رد نمی‌شود
-					if (!Hybrid && string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
+					if (!Hybrid && !Pure && string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
 					{
 						Stage = "خروجی ایران";
 						if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی NAT64 ایران بود"; return false; }

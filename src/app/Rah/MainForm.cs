@@ -256,7 +256,7 @@ internal sealed class MainForm : Form
 		Controls.Add(gear);
 
 		banner = new LinkLabel { Visible = false, Bounds = new Rectangle(20, 60, W - 40, 20), TextAlign = ContentAlignment.MiddleCenter, LinkColor = Theme.Amber, ActiveLinkColor = Theme.Fg, Font = Theme.F(9f, FontStyle.Bold) };
-		banner.LinkClicked += (s, e) => { if (bannerUrl != null) try { System.Diagnostics.Process.Start(bannerUrl); } catch { } };
+		banner.LinkClicked += (s, e) => { if (bannerUrl != null) try { System.Diagnostics.Process.Start(ArchUrl.For(bannerUrl)); } catch { } };
 		Controls.Add(banner);
 
 		// ── وضعیت + دکمهٔ اصلی ──
@@ -930,11 +930,11 @@ internal sealed class MainForm : Form
 			Candidate.PsiphonRegion = region.SelectedIndex > 0 ? Regions[region.SelectedIndex].Code : null;
 			if (Candidate.PsiphonRegion != null && (Mode)mi == Mode.Psiphon) Log($"کشور سایفون: {Regions[region.SelectedIndex].Name}");
 			if ((Mode)mi == Mode.Outline)
-				Log($"Outline: شاخه {Methods.Find(Methods.Branches, Methods.OutlineBranch).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}");
+				Log($"Outline: راه خروج {Methods.Find(Methods.Branches, Methods.OutlineBranch).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}");
 			if ((Mode)mi == Mode.Hybrid)
-				Log("حالت ترکیبی: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ مستقیم (ByeDPI، بدون NAT64 و Psiphon) و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود");
+				Log("حالت ترکیبی: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ «مستقیم» و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود");
 			if ((Mode)mi == Mode.Direct)
-				Log($"اتصال مستقیم (ByeDPI): شاخه {Methods.Find(Methods.Branches, Methods.DirectBranch).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
+				Log($"اتصال مستقیم (ByeDPI): راه خروج {Methods.Find(Methods.Branches, Methods.DirectBranch).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
 			// v0.11.1: راه خروج دستی و کشور Psiphon هر بخش در لاگ
 			{
 				var bk = BranchRegionKey((Mode)mi);
@@ -1624,7 +1624,7 @@ internal sealed class NotesForm : Form
 			{
 				string url = n.Url;
 				var l = new LinkLabel { Text = "باز کردن لینک", Font = Theme.F(9f, FontStyle.Bold), LinkColor = Theme.Accent, ActiveLinkColor = Theme.Fg, BackColor = Color.Transparent, AutoSize = true, Location = new Point(12, iy) };
-				l.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(url); } catch { } };
+				l.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(ArchUrl.For(url)); } catch { } };
 				new ToolTip().SetToolTip(l, url);
 				card.Controls.Add(l); iy += l.PreferredHeight + 2;
 			}

@@ -56,22 +56,45 @@ internal static class RoutePlan
 		return l;
 	}
 
-	/// <summary>موتورهای WARP حالت ترکیبی بر اساس بخش «اتصال WARP».</summary>
+	/// <summary>
+	/// موتورهای WARP حالت ترکیبی بر اساس بخش «اتصال WARP».
+	/// باگ (لاگ ایران 0.11.1-test): «روی NAT64» فقط WireGuard روی دروازهٔ de و MASQUE روی NAT64 را اجرا می‌کرد؛ MASQUE روی NAT64 در
+	/// هیچ آزمونی جواب نداد و de هم نه، پس WARP (و چون DNS بخش مستقیم هم به WARP تکیه دارد، کل حالت) تا لغو گرم نمی‌شد. حالا مثل
+	/// حالت WireGuard هر سه دروازهٔ NAT64 با WireGuard (که روی fi در ۲ تا ۶ ثانیه وصل شد) هم‌زمان اجرا می‌شوند.
+	/// </summary>
 	internal static List<PlanItem> HybridWarps(string sel, string region, bool v6, bool hasPsiphon)
 	{
 		var p = HybridWarpPorts; var l = new List<PlanItem>();
-		string wgN64 = "--wg --peer " + WarpNat64Peer(Nat64Prefixes[0].Prefix, true), msN64 = "--masque --h2 --peer " + WarpNat64Peer(Nat64Prefixes[1].Prefix, false);
+		string WgN64(int i) => "--wg --peer " + WarpNat64Peer(Nat64Prefixes[i].Prefix, true);
 		switch (sel)
 		{
-			case "nat64": l.Add(new PlanItem("hybrid-wg-nat64", wgN64, p[0])); l.Add(new PlanItem("hybrid-masque-nat64", msN64, p[1])); break;
+			case "nat64":
+				for (int i = 0; i < Nat64Prefixes.Length && i < p.Length; i++) l.Add(new PlanItem($"hybrid-wg-nat64-{Nat64Prefixes[i].Cc}", WgN64(i), p[i]));
+				break;
 			case "psiphon":
 				if (hasPsiphon) { l.Add(new PlanItem("hybrid-warp-via-psiphon", "--masque --h2 --psiphon-reverse", p[0], 0, Blank(region))); break; }
 				goto default;
-			default: // auto / direct: دو موتور مثل قبل؛ خودکار با IPv6 یک WireGuard روی NAT64 هم اضافه می‌کند
+			default: // auto / direct: دو موتور مثل قبل؛ خودکار با IPv6 یک WireGuard روی NAT64 (fi) هم اضافه می‌کند
 				l.Add(new PlanItem("hybrid-wg", "--wg", p[0])); l.Add(new PlanItem("hybrid-masque", "--masque --h2", p[1]));
-				if (sel != "direct" && v6) l.Add(new PlanItem("hybrid-wg-nat64", wgN64, p[2]));
+				if (sel != "direct" && v6) l.Add(new PlanItem("hybrid-wg-nat64-fi", WgN64(1), p[2]));
 				break;
 		}
+		return l;
+	}
+
+	/// <summary>
+	/// شاخه‌های Outline / اتصال مستقیم بر اساس «راه خروج» (race | direct | psiphon | nat64): pure = بدون سرور واقعی (فقط راهبرد عبور روی
+	/// اینترنت خود کاربر، بدون NAT64 و Psiphon)، nat64، psiphon. باگ (گزارش کاربر 0.11.1-test): حالت «اتصال مستقیم» هیچ گزینهٔ مستقیمِ
+	/// واقعی نداشت و همیشه فقط direct-nat64 و direct-psiphon اجرا می‌شد. حالت خودکار (Auto) مثل قبل فقط nat64 و psiphon.
+	/// </summary>
+	internal static List<string> RahBranches(string sel, bool autoMode, bool v6, bool hasPsiphon)
+	{
+		var l = new List<string>();
+		if (autoMode) sel = "legacy";
+		else if (sel != "direct" && sel != "psiphon" && sel != "nat64") sel = "race";
+		if (sel == "race" || sel == "direct") l.Add("pure");
+		if (v6 && (sel == "race" || sel == "nat64" || sel == "legacy")) l.Add("nat64");
+		if (hasPsiphon && (sel == "race" || sel == "psiphon" || sel == "legacy")) l.Add("psiphon");
 		return l;
 	}
 
@@ -81,6 +104,18 @@ internal static class RoutePlan
 		"nat64" => new PlanItem("hybrid-up-nat64", "-tls auto -dns auto", HybridUpNat64Port),
 		"psiphon" when hasPsiphon => new PlanItem("hybrid-up-psiphon", "--psiphon-only", HybridUpPsiphonPort, 0, Blank(region)),
 		_ => null,
+	};
+
+	/// <summary>
+	/// پوشهٔ داده‌های Psiphon (فهرست سرورها) برای یک موتور aether. باگ (لاگ ایران): «WARP از داخل Psiphon» در حالت ترکیبی پوشهٔ تازهٔ
+	/// hybrid-warp-via-psiphon داشت و هر بار Psiphon از صفر فهرست سرور می‌گرفت (۴۷ تا ۶۸ ثانیه بی‌نتیجه)، در حالی که همان مسیر در
+	/// WireGuard/MASQUE بعد از اولین بار در ۵ تا ۱۷ ثانیه وصل شد. این دو هیچ‌وقت هم‌زمان اجرا نمی‌شوند، پس پوشه مشترک است.
+	/// </summary>
+	internal static string PsiphonDirKey(string name) => name switch
+	{
+		"hybrid-warp-via-psiphon" => "warp-via-psiphon",
+		"hybrid-up-psiphon" => "psiphon",
+		_ => name,
 	};
 
 	static string Blank(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

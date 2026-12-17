@@ -330,9 +330,24 @@ namespace Rah { static class P {
 			Is("auto ignores country (picker only shown for Psiphon)", RoutePlan.Warp(true, "auto", "DE", false, true).Single(x => x.Reverse).Region == null);
 			Is("no Psiphon binary → no reverse route", !RoutePlan.Warp(false, "psiphon", null, true, false).Any());
 			Is("hybrid WARP auto (no IPv6) = wg + masque", N(RoutePlan.HybridWarps("auto", null, false, true)) == "hybrid-wg,hybrid-masque");
-			Is("hybrid WARP auto (IPv6) adds wg over NAT64", N(RoutePlan.HybridWarps("auto", null, true, true)) == "hybrid-wg,hybrid-masque,hybrid-wg-nat64");
+			Is("hybrid WARP auto (IPv6) adds wg over NAT64", N(RoutePlan.HybridWarps("auto", null, true, true)) == "hybrid-wg,hybrid-masque,hybrid-wg-nat64-fi");
 			Is("hybrid WARP direct never adds NAT64", N(RoutePlan.HybridWarps("direct", null, true, true)) == "hybrid-wg,hybrid-masque");
-			Is("hybrid WARP NAT64", N(RoutePlan.HybridWarps("nat64", null, false, true)) == "hybrid-wg-nat64,hybrid-masque-nat64");
+			// REPRO (لاگ ایران): WARP روی NAT64 در حالت ترکیبی فقط wg-de + MASQUE-NAT64 بود و هرگز گرم نشد؛ حالا WireGuard روی هر سه دروازه
+			var hn = RoutePlan.HybridWarps("nat64", null, false, true);
+			Is("REPRO hybrid WARP NAT64 = WireGuard over all three gateways (no MASQUE-over-NAT64)", N(hn) == "hybrid-wg-nat64-de,hybrid-wg-nat64-fi,hybrid-wg-nat64-uk" && hn.All(x => x.Args.StartsWith("--wg --peer [")), N(hn));
+			Is("REPRO hybrid Psiphon reuses the warm Psiphon folder", RoutePlan.PsiphonDirKey("hybrid-warp-via-psiphon") == "warp-via-psiphon" && RoutePlan.PsiphonDirKey("hybrid-up-psiphon") == "psiphon" && RoutePlan.PsiphonDirKey("wg-psiphon") == "wg-psiphon");
+			const string uni = "https://github.com/godplayerat-debug/RahVPN/releases/download/windows-v0.11.0/RahVPN-0.11.0-Windows.zip";
+			Is("REPRO download button: universal zip → arm64 asset on ARM64", ArchUrl.For(uni, "arm64") == "https://github.com/godplayerat-debug/RahVPN/releases/download/windows-v0.11.0/RahVPN-0.11.0-Windows-arm64.zip");
+			Is("download button: universal zip → x64 asset on x64", ArchUrl.For(uni, "x64").EndsWith("/RahVPN-0.11.0-Windows-x64.zip"));
+			Is("download button: {arch} placeholder", ArchUrl.For("https://x/RahVPN-{arch}.zip", "arm64") == "https://x/RahVPN-arm64.zip");
+			Is("download button: other links untouched", ArchUrl.For("https://t.me/rahvpnconnect", "arm64") == "https://t.me/rahvpnconnect" && ArchUrl.For(uni.Replace(".zip", "-x64.zip"), "arm64").EndsWith("-x64.zip"));
+			Is("hybrid WARP NAT64 ports distinct", hn.Select(x => x.Port).Distinct().Count() == 3);
+			// REPRO (گزارش کاربر): اتصال مستقیم / Outline هیچ شاخهٔ مستقیمِ واقعی (بدون سرور) نداشت
+			Is("REPRO Direct auto races serverless + NAT64 + Psiphon", string.Join(",", RoutePlan.RahBranches("race", false, true, true)) == "pure,nat64,psiphon");
+			Is("Direct 'direct' = serverless only", string.Join(",", RoutePlan.RahBranches("direct", false, true, true)) == "pure");
+			Is("Direct auto without IPv6 = serverless + Psiphon", string.Join(",", RoutePlan.RahBranches("race", false, false, true)) == "pure,psiphon");
+			Is("Direct NAT64 / Psiphon only", string.Join(",", RoutePlan.RahBranches("nat64", false, true, true)) == "nat64" && string.Join(",", RoutePlan.RahBranches("psiphon", false, true, true)) == "psiphon");
+			Is("global Auto mode keeps nat64 + psiphon only", string.Join(",", RoutePlan.RahBranches("direct", true, true, true)) == "nat64,psiphon");
 			var hp = RoutePlan.HybridWarps("psiphon", "NL", false, true);
 			Is("hybrid WARP over Psiphon", hp.Count == 1 && hp[0].Reverse && hp[0].Region == "NL" && hp[0].Port == 10864);
 			Is("hybrid WARP ports distinct", RoutePlan.HybridWarps("auto", null, true, true).Select(x => x.Port).Distinct().Count() == 3);
