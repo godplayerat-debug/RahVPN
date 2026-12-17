@@ -176,7 +176,17 @@ func newRig(t *testing.T, direct, warp, google *fakeSrv) *rig {
 	r.h.respTimeout = 2 * time.Second
 	r.h.rememberedGrace = 300 * time.Millisecond
 	r.h.probeGap = 20 * time.Millisecond
-	r.h.log = t.Logf
+	// background measurements may outlive the test (a stuck fake route): never t.Logf after it ended (panic under -race timing)
+	var logMu sync.Mutex
+	logDone := false
+	r.h.log = func(f string, a ...any) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		if !logDone {
+			t.Logf(f, a...)
+		}
+	}
+	t.Cleanup(func() { logMu.Lock(); logDone = true; logMu.Unlock(); r.h.close() })
 	r.st = &state{}
 	r.st.ready.Store(true)
 	ctx, cancel := context.WithCancel(context.Background())
