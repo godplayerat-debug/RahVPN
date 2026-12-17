@@ -205,6 +205,8 @@ type hybrid struct {
 	conns, races, remembered, reraced atomic.Int64
 	warpFirstN                        atomic.Int64 // first connections to a service served on WARP while its race runs
 	probing                           sync.Map     // service → struct{}: an isolated race is running for it
+	probeN                            atomic.Int64 // 0.11.2: measurements running now
+	probeMax                          int64        // 0.11.2: at most this many measurements at once (TUN-up burst)
 	pctx                              context.Context
 	pcancel                           context.CancelFunc
 	viaGoogleListener                 atomic.Int64 // connections that arrived on the Google listener (sing-box route rule)
@@ -222,6 +224,7 @@ func newHybrid(routes map[routeKind]routeDialer, resolve func(ctx context.Contex
 		log: logf,
 	}
 	h.pctx, h.pcancel = context.WithCancel(context.Background())
+	h.probeMax = 4
 	return h
 }
 
@@ -681,8 +684,17 @@ func (h *hybrid) probeService(key, host string, ip netip.Addr, port string, firs
 	if _, busy := h.probing.LoadOrStore(key, struct{}{}); busy {
 		return
 	}
+	// 0.11.2: when the TUN comes up every app reconnects at once; each new service used to start its own 2×3 probe
+	// connections, hundreds at a time through aether/ciadpi. Beyond the cap the service is simply measured on a later
+	// connection (it is served on WARP meanwhile).
+	if h.probeN.Add(1) > h.probeMax {
+		h.probeN.Add(-1)
+		h.probing.Delete(key)
+		return
+	}
 	fb := append([]byte(nil), first...)
 	go func() {
+		defer h.probeN.Add(-1)
 		defer h.probing.Delete(key)
 		res := make(chan probeResult, 2)
 		for _, k := range []routeKind{routeDirect, routeWarp} {

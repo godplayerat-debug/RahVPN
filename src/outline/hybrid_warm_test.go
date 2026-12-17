@@ -5,10 +5,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -158,4 +161,38 @@ func TestHybridWarmCancelled(t *testing.T) {
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("cancel did not end the warm-up")
 	}
+}
+
+// at most probeMax services are measured at once (each measurement = 2 routes × 3 rounds of connections)
+func TestHybridProbeConcurrencyCapped(t *testing.T) {
+	var cur, peak atomic.Int64
+	release := make(chan struct{})
+	slow := func(ctx context.Context, host string, ip netip.Addr, port string, n int) (net.Conn, error) {
+		v := cur.Add(1)
+		defer cur.Add(-1)
+		for {
+			p := peak.Load()
+			if v <= p || peak.CompareAndSwap(p, v) {
+				break
+			}
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return nil, errors.New("down")
+	}
+	h := newHybrid(map[routeKind]routeDialer{routeDirect: slow, routeWarp: slow}, nil)
+	h.log = func(string, ...any) {}
+	h.probeMax = 1
+	defer h.close()
+	ip := netip.MustParseAddr("203.0.113.7")
+	for i := 0; i < 5; i++ {
+		h.probeService(fmt.Sprintf("svc%d.example", i), fmt.Sprintf("svc%d.example", i), ip, "443", []byte("GET / HTTP/1.1\r\n\r\n"))
+	}
+	time.Sleep(300 * time.Millisecond)
+	if p := peak.Load(); p > 2 {
+		t.Fatalf("%d probe connections at once for 5 new services; the cap (1 measurement = 2 routes) is not applied", p)
+	}
+	close(release)
 }
