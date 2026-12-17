@@ -187,12 +187,41 @@ namespace Rah { static class P {
 			Ok("auto: foreign variant competes as its own group", ir.Group != fo.Group);
 			j.Scored(ir, Rep(100, 10)); j.Scored(fo, Rep(140, 10));
 			Ok("auto: foreign within 1.5x wins", j.Winner(new List<RaceJudge.Entry> { ir, fo }) == fo);
-			j.Scored(fo, Rep(400, 10));
-			Ok("auto: foreign 4x slower loses", j.Winner(new List<RaceJudge.Entry> { ir, fo }) == ir);
+			j.Scored(fo, Rep(500, 10));
+			Ok("auto: foreign 5x slower loses", j.Winner(new List<RaceJudge.Entry> { ir, fo }) == ir);
 			var k = new RaceJudge(false);
 			var x = k.Connected("wg", false, S(1)); var y = k.Connected("wg-psiphon", true, S(2));
 			k.Scored(x, Rep(100, 10)); k.Scored(y, Rep(140, 10));
 			Ok("manual mode: no foreign bonus", k.Winner(new List<RaceJudge.Entry> { x, y }) == x);
+		}
+		// ── 0.11.6 REPRO (گزارش کاربر): خروجی ایران فقط چون سریع‌تر است برنده می‌شد ──
+		{
+			// ۱) WireGuard ایران (میانه ۹۰) در برابر WARP+Psiphon آلمان (میانه ۲۲۰): با ۱٫۵ برابر (۱۳۵) ایران می‌برد؛ حالا خارجی
+			var j = new RaceJudge(true);
+			var ir = j.Connected("wg", false, S(1)); ir.Ping = 60;
+			var fo = j.Connected("warp-psiphon", true, S(4)); fo.Ping = 210;
+			j.Scored(ir, Rep(90, 10), 256000, 300); j.Scored(fo, Rep(220, 10), 256000, 600);
+			Ok("REPRO 0.11.6: a reasonably close foreign exit beats a faster Iranian one", j.Winner(new List<RaceJudge.Entry> { ir, fo }) == fo, $"ir={ir.Score:0} fo={fo.Score:0}");
+			// ۲) خارجی‌ها پینگ بالاتری دارند و قبلاً به مرحلهٔ ۲ نمی‌رسیدند (سه نامزد = سه خانوادهٔ ایرانیِ سریع‌تر)
+			var k = new RaceJudge(true);
+			var a = k.Connected("wg", false, S(1)); a.Ping = 50;
+			var b = k.Connected("masque", false, S(1.5)); b.Ping = 70;
+			var c = k.Connected("gool", false, S(2)); c.Ping = 80;
+			var d = k.Connected("psiphon", true, S(5)); d.Ping = 240;
+			var f = k.PickFinalists();
+			Ok("REPRO 0.11.6: the best foreign exit always reaches phase 2 in auto", f.Count == 3 && f.Contains(d) && f.Contains(a) && f.Contains(b), string.Join(",", f.Select(e => e.Name)));
+			var m = new RaceJudge(false);
+			var a2 = m.Connected("wg", false, S(1)); a2.Ping = 50; var b2 = m.Connected("masque", false, S(1)); b2.Ping = 70;
+			var c2 = m.Connected("gool", false, S(1)); c2.Ping = 80; var d2 = m.Connected("psiphon", true, S(1)); d2.Ping = 240;
+			Ok("manual mode: finalists by ping only", !m.PickFinalists().Contains(d2));
+			// ۳) بدون مرحلهٔ ۲ (یک نامزد / وقت نماند): قبلاً همیشه کمترین پینگ
+			Ok("REPRO 0.11.6: pick without phase 2 still prefers a close foreign exit", k.PingWinner(new List<RaceJudge.Entry> { a, d }) == d);
+			var far = k.Connected("psiphon-cdn", true, S(6)); far.Ping = 900;
+			Ok("pick without phase 2: a far foreign exit does not win", k.PingWinner(new List<RaceJudge.Entry> { a, far }) == a);
+			Ok("pick without phase 2, manual: best ping", m.PingWinner(new List<RaceJudge.Entry> { a2, d2 }) == a2);
+			// ۴) «خارجی» از خروجی واقعی
+			Ok("foreign from the real exit: WARP with a German exit is foreign, Psiphon with an IR exit is not, unknown keeps the method label",
+				RaceJudge.IsForeignExit(false, "DE") && !RaceJudge.IsForeignExit(true, "IR") && RaceJudge.IsForeignExit(true, null) && !RaceJudge.IsForeignExit(false, ""));
 		}
 		// ── 0.11.5: REPRO اجرای ۴ (0.11.4): یک درخواست گیرکرده از ۴ نمونه نباید ۲۵۰ امتیاز جریمه بگیرد ──
 		{
@@ -268,6 +297,17 @@ namespace Rah { static class P {
 			Ok($"REPRO E102 {T} s budget: judge ends phase 1 at the late first connect", j.Phase1End == late);
 		}
 		Ok("GiveUpAt never earlier than the selection deadline (unlimited)", RaceBudget.Of(0).GiveUpAt(Mode.Auto) >= RaceBudget.Of(0).ConnectDeadline(Mode.Auto));
+		// ── 0.11.6 REPRO (درخواست کاربر): «مهلت اتصال» دوباره دست کاربر است (0.11.5 همیشه ۹۰/۱۵۰/۱۸۰ ثانیه صبر می‌کرد) ──
+		{
+			Ok("REPRO 0.11.6: chosen connect wait 60 s caps connecting in auto (0.11.5: 90 s)", RaceBudget.Of(30, 60).GiveUpAt(Mode.Auto) == S(60), RaceBudget.Of(30, 60).GiveUpAt(Mode.Auto).ToString());
+			Ok("REPRO 0.11.6: chosen connect wait 30 s caps hybrid too (0.11.5: 150 s)", RaceBudget.Of(10, 30).GiveUpAt(Mode.Hybrid) == S(30));
+			Ok("connect wait 180 s extends a 10 s scan in auto", RaceBudget.Of(10, 180).GiveUpAt(Mode.Auto) == S(180));
+			Ok("connect wait never ends before the scan budget", RaceBudget.Of(30, 30).GiveUpAt(Mode.Auto) >= RaceBudget.Of(30, 30).ConnectDeadline(Mode.Auto));
+			Ok("connect wait «auto» keeps the 0.11.5 per-mode waits", RaceBudget.Of(30, 0).GiveUpAt(Mode.Auto) == S(90) && RaceBudget.Of(30, 0).GiveUpAt(Mode.Hybrid) == S(150) && RaceBudget.Of(30, 0).GiveUpAt(Mode.Outline) == S(180));
+			Ok("unlimited scan + connect wait 60 s: both deadlines 60 s", RaceBudget.Of(0, 60).GiveUpAt(Mode.Auto) == S(60) && RaceBudget.Of(0, 60).ConnectDeadline(Mode.Auto) == S(60));
+			Ok("invalid connect wait → auto", ConnectWait.Valid(45) == 0 && ConnectWait.Valid(120) == 120 && RaceBudget.Of(30, 7).ConnectWaitSec == 0);
+			Ok("attempt cap leaves room after the connect wait (>= 4 min)", RaceBudget.Of(30, 180).AttemptCap(Mode.Outline) >= S(270) && RaceBudget.Of(30, 30).AttemptCap(Mode.Auto) == TimeSpan.FromMinutes(4));
+		}
 		// ── 0.11.5: TunGate — اینترنت سیستم پیش از وصل شدن قطع نمی‌شود ──
 		{
 			var ev = new List<string>(); bool tunUp = false; int window = -1; bool tunWhileNoPre = false;
@@ -293,6 +333,37 @@ namespace Rah { static class P {
 				StartTun = async (c, t) => { await Task.Yield(); tunUp = true; throw new InvalidOperationException("sing-box exited"); } };
 			bool threw = false; try { g2.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Wait(); } catch { threw = true; }
 			Ok("TUN start error on the last candidate: TUN torn down, error reported", threw && !tunUp);
+		}
+		// ── 0.11.6: «متصل» همین که TUN بالا آمد؛ آخرین نامزد بی‌داده بالا می‌ماند («متصل ولی داده رد نمی‌کند») ──
+		{
+			var ev = new List<string>(); bool tunUp = false;
+			var passPost = new HashSet<string>();
+			var g = new TunGate<string, string>
+			{
+				PreVerify = async (c, t) => { await Task.Yield(); return true; },
+				StartTun = async (c, t) => { await Task.Yield(); ev.Add("start " + c); tunUp = true; },
+				PostVerify = async (c, w, t) => { await Task.Delay(30); ev.Add("post " + c); return passPost.Contains(c) ? "ok-" + c : null; },
+				StopTun = async () => { await Task.Yield(); ev.Add("stop"); tunUp = false; },
+				Drop = c => ev.Add("drop " + c),
+				OnTunUp = c => ev.Add("UI-connected " + c), OnSwitch = c => ev.Add("UI-switch " + c),
+				KeepLast = true,
+			};
+			passPost.Add("B");
+			var r = g.RunAsync(new List<string> { "A", "B" }, 8000, CancellationToken.None).Result;
+			Ok("REPRO 0.11.6: «connected» shown right when the TUN is up, before the data-pass test", ev.IndexOf("UI-connected A") == ev.IndexOf("start A") + 1 && ev.IndexOf("UI-connected A") < ev.IndexOf("post A"), string.Join(" > ", ev));
+			Ok("data-pass test failed with another candidate left: UI told about the switch, then the next TUN", ev.Contains("UI-switch A") && ev.IndexOf("UI-switch A") < ev.IndexOf("start B") && r.Cand == "B" && r.Result == "ok-B" && !g.KeptWithoutData);
+			ev.Clear(); passPost.Clear();
+			var g2 = new TunGate<string, string> { PreVerify = g.PreVerify, StartTun = g.StartTun, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop, OnTunUp = g.OnTunUp, OnSwitch = g.OnSwitch, KeepLast = true };
+			var r2 = g2.RunAsync(new List<string> { "A", "B" }, 8000, CancellationToken.None).Result;
+			Ok("REPRO 0.11.6: last candidate up but no data → tunnel kept (connected, «no data»), not torn down with E203", r2.Cand == "B" && r2.Result == null && g2.KeptWithoutData && tunUp && ev.Last() == "post B", string.Join(" > ", ev));
+			ev.Clear();
+			var g3 = new TunGate<string, string> { PreVerify = g.PreVerify, StartTun = g.StartTun, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop };
+			var r3 = g3.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Result;
+			Ok("KeepLast off: 0.11.5 behaviour (TUN down, failure)", r3.Result == null && !g3.KeptWithoutData && !tunUp);
+			ev.Clear();
+			var g4 = new TunGate<string, string> { PreVerify = async (c, t) => { await Task.Yield(); return false; }, StartTun = g.StartTun, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop, KeepLast = true };
+			var r4 = g4.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Result;
+			Ok("KeepLast never keeps a method whose own SOCKS test failed (TUN never started)", r4.Result == null && !g4.KeptWithoutData && !ev.Contains("start B"));
 		}
 		// ── سنجش واقعی از داخل SOCKS ──
 		using (var cts = new CancellationTokenSource())

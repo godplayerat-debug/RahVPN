@@ -1,0 +1,164 @@
+// 0.11.6: آزمون پایداری — پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)، قطع سریع/اتصال مطمئن بعد از قطع (TunTeardown).
+// هر باگ یک REPRO دارد که با منطق 0.11.5 شکست می‌خورد؛ tools/stabmutants.ps1 هر بخش را جهش می‌دهد و آزمون باید رد شود.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Rah { static class P {
+	static int fail;
+	static void Ok(string name, bool cond, string detail = "")
+	{
+		Console.WriteLine($"{(cond ? "OK  " : "FAIL")} {name}{(detail.Length > 0 ? ": " + detail : "")}");
+		if (!cond) fail++;
+	}
+	static TimeSpan S(double s) => TimeSpan.FromSeconds(s);
+
+	/// <summary>نگهبان 0.11.5 (کپی منطق): هر ۵ ثانیه، بعد از ۳ شکست فقط لاگ؛ هیچ کار دیگری.</summary>
+	static (bool noted, bool acted) Legacy(IEnumerable<bool> probes)
+	{
+		int dead = 0; bool noted = false;
+		foreach (var ok in probes) { if (ok) { dead = 0; noted = false; continue; } if (++dead >= 3 && !noted) noted = true; }
+		return (noted, false);
+	}
+
+	/// <summary>آزمون اینترنت مستقیم 0.11.5 (کپی منطق NetFix.Probe): WaitAll روی همهٔ مقصدها.</summary>
+	static bool LegacyProbe(Func<bool>[] targets)
+	{
+		var tasks = targets.Select(t => Task.Run(t)).ToArray();
+		try { Task.WaitAll(tasks, 6000); } catch { }
+		return tasks.Any(t => t.IsCompleted && !t.IsFaulted && t.Result);
+	}
+
+	/// <summary>یک دنبالهٔ آزمون: (زمان، نتیجه، شبکه بالا) → کارها با زمانشان.</summary>
+	static List<(double T, LinkHealth.Act A)> Run(LinkHealth h, IEnumerable<(double t, bool ok, bool net)> seq)
+	{
+		var r = new List<(double, LinkHealth.Act)>();
+		foreach (var (t, ok, net) in seq) { var a = h.Probe(ok, S(t), net); if (a != LinkHealth.Act.None) r.Add((t, a)); }
+		return r;
+	}
+	static IEnumerable<(double, bool, bool)> Dead(double from, double to, double step = 1.5, bool net = true)
+	{
+		for (double t = from; t <= to + 1e-9; t += step) yield return (t, false, net);
+	}
+
+	static string FindRoot()
+	{
+		var d = new DirectoryInfo(AppContext.BaseDirectory);
+		while (d != null && !File.Exists(Path.Combine(d.FullName, "src/app/Rah/MainForm.cs"))) d = d.Parent;
+		return d?.FullName ?? Directory.GetCurrentDirectory();
+	}
+
+	static int Main()
+	{
+		ThreadPool.SetMinThreads(64, 64); // مثل برنامه (PoolTune): آزمون‌های مسدودکننده نخ‌ها را تمام نکنند
+		Console.WriteLine("── LinkHealth: وضعیت داده (مورد ۳) ──");
+		{
+			// REPRO: 0.11.5 بعد از ۳ آزمون ناموفق (۱۵ ثانیه) فقط لاگ می‌نوشت، رابط «متصل» سبز می‌ماند و هیچ ترمیمی نبود
+			var lg = Legacy(new[] { false, false, false, false, false, false, false, false });
+			var h = new LinkHealth();
+			var acts = Run(h, Dead(0, 12));
+			Ok("REPRO 0.11.5 watchdog only logged a dead tunnel (no UI state, no repair) — new: «no data» after 2 failed probes", lg.noted && !lg.acted
+				&& acts.Count > 0 && acts[0].A == LinkHealth.Act.ShowNoData && acts[0].T <= 1.5, string.Join(",", acts.Select(a => $"{a.T}:{a.A}")));
+			Ok("one failed probe alone does not flip the UI", new LinkHealth().Probe(false, S(0), true) == LinkHealth.Act.None);
+			var a2 = h.Probe(true, S(13), true);
+			Ok("first good probe → normal state at once", a2 == LinkHealth.Act.ShowOk && !h.NoData);
+			Ok("good probe while already normal: nothing", h.Probe(true, S(17), true) == LinkHealth.Act.None);
+			var b = new LinkHealth(); b.Begin(true, S(100));
+			Ok("tunnel kept without data starts in «no data»", b.NoData && b.Probe(true, S(101), true) == LinkHealth.Act.ShowOk);
+			var c = new LinkHealth();
+			Ok("probe interval: 4 s when fine, 1.5 s when failing (data coming back is seen quickly)", c.NextDelayMs == 4000 && c.ProbeTimeoutMs == 4000);
+			c.Probe(false, S(0), true);
+			Ok("probe interval after a failure", c.NextDelayMs == 1500 && c.ProbeTimeoutMs == 3000);
+		}
+
+		Console.WriteLine("── LinkHealth: ترمیم سریع بعد از شبکهٔ ضعیف (مورد ۴) ──");
+		{
+			var h = new LinkHealth();
+			var acts = Run(h, Dead(0, 30));
+			var restarts = acts.Where(a => a.A == LinkHealth.Act.RestartEngine).Select(a => a.T).ToList();
+			var rec = acts.Where(a => a.A == LinkHealth.Act.Reconnect).Select(a => a.T).ToList();
+			Ok("REPRO: engine restarted after ~6 s without data (0.11.5: never)", restarts.Count >= 1 && restarts[0] >= 6 && restarts[0] < 8, string.Join(",", restarts));
+			Ok("second engine restart ≥10 s later, at most 2", restarts.Count == 2 && restarts[1] - restarts[0] >= 10, string.Join(",", restarts));
+			Ok("then a fresh race after ~28 s without data", rec.Count == 1 && rec[0] >= 28 && rec[0] < 30, string.Join(",", rec));
+			// tunnel that never passes data (other VPN): at most 3 automatic reconnects per 5 minutes
+			var k = new LinkHealth(); int n = 0;
+			for (double t = 0; t < 280; t += 1.5) { if (k.Probe(false, S(t), true) == LinkHealth.Act.Reconnect) { n++; k.Begin(true, S(t)); } }
+			Ok("automatic reconnects capped (3 per 5 min) for a tunnel that never passes data", n == LinkHealth.MaxAutoReconnects, n.ToString());
+			Ok("cap frees up after the window", k.AutoReconnectAllowed(S(700)));
+			// network down: no repair while the physical network is down; on return and still dead → restart at once
+			var w = new LinkHealth();
+			var a1 = Run(w, Dead(0, 30, 1.5, net: false));
+			Ok("no engine restart / reconnect while the physical network is down", a1.All(a => a.A == LinkHealth.Act.ShowNoData), string.Join(",", a1.Select(a => $"{a.T}:{a.A}")));
+			Ok("REPRO: network back but tunnel still dead → engine restarted on the next probe", w.Probe(false, S(31.5), true) == LinkHealth.Act.RestartEngine);
+			var w2 = new LinkHealth(); w2.Probe(true, S(0), true); w2.NetChanged(false);
+			Ok("network change event + failed probe → immediate restart (no 6 s wait)", w2.Probe(false, S(2), true) == LinkHealth.Act.RestartEngine);
+			Ok("data back after a restart resets the repair counters", w2.Probe(true, S(4), true) == LinkHealth.Act.None && w2.Restarts == 0);
+			Ok("retry after a failed automatic reconnect: short and capped (2, 4, 8, 10, 10 s)",
+				LinkHealth.RetryDelayMs(0) == 2000 && LinkHealth.RetryDelayMs(1) == 4000 && LinkHealth.RetryDelayMs(2) == 8000 && LinkHealth.RetryDelayMs(3) == 10000 && LinkHealth.RetryDelayMs(9) == 10000);
+			var x = new LinkHealth();
+			Ok("external auto-reconnects (sing-box died) share the same cap", x.TakeAutoReconnect(S(0)) && x.TakeAutoReconnect(S(1)) && x.TakeAutoReconnect(S(2)) && !x.TakeAutoReconnect(S(3)));
+		}
+
+		Console.WriteLine("── TunTeardown: قطع سریع و اتصال فوری بعد از قطع (مورد ۱) ──");
+		{
+			// REPRO: sing-box GUID = md5("wintun"+name). Same name while the old adapter is still being removed → it reopens the stale
+			// adapter (routes «already exists», no traffic). A new TUN must never take a name that is still present.
+			Ok("REPRO: new TUN never reuses the name of an adapter still present", TunTeardown.PickName(new[] { "RahVPN" }, "RahVPN") == "RahVPN2" && TunTeardown.PickName(new[] { "RahVPN2" }, "RahVPN2") == "RahVPN");
+			Ok("names alternate even when the old adapter is already gone", TunTeardown.PickName(new string[0], "RahVPN") == "RahVPN2" && TunTeardown.PickName(new string[0], "RahVPN2") == "RahVPN" && TunTeardown.PickName(new string[0], null) == "RahVPN");
+			Ok("both present: the older name (not the last used) is taken", TunTeardown.PickName(new[] { "RahVPN", "RahVPN2" }, "RahVPN2") == "RahVPN");
+			Ok("name check is case-insensitive", TunTeardown.PickName(new[] { "rahvpn" }, null) == "RahVPN2");
+			Ok("all TUN names are ours (cleanup patterns RahVPN* keep working)", TunTeardown.Names.All(TunTeardown.IsOurName) && !TunTeardown.IsOurName("Wi-Fi"));
+			Ok("adapter gone right after sing-box stopped: done, no heavy cleanup", TunTeardown.Decide(false, false, false, 200) == TunTeardown.Step.Done);
+			Ok("REPRO: adapter still being removed by the driver → wait, no PowerShell/pnputil (0.11.5 ran both on every disconnect)", TunTeardown.Decide(true, false, false, 1500) == TunTeardown.Step.Wait);
+			Ok("adapter left after the grace period → heavy cleanup", TunTeardown.Decide(true, false, false, TunTeardown.GraceMs) == TunTeardown.Step.HeavyCleanup);
+			Ok("sing-box still alive → wait", TunTeardown.Decide(true, false, true, 9000) == TunTeardown.Step.Wait);
+			Ok("graceful stop wait shortened (0.11.5: 8 s)", TunTeardown.StopWaitMs <= 3000 && TunTeardown.GraceMs <= 4000);
+
+			// REPRO: direct-internet probe waited for every target; one blocked target (1.1.1.1:443 in Iran) → 4 s each time
+			Func<bool> fast = () => { Thread.Sleep(50); return true; };
+			Func<bool> blocked = () => { Thread.Sleep(3000); return false; };
+			var targets = new[] { blocked, fast, blocked, blocked };
+			var sw = Stopwatch.StartNew(); bool lo = LegacyProbe(targets); long legacyMs = sw.ElapsedMilliseconds;
+			sw.Restart(); bool no = TunTeardown.AnyTrue(targets, TunTeardown.ProbeCapMs); long newMs = sw.ElapsedMilliseconds;
+			Ok("REPRO: direct-internet probe returns at the first answer (0.11.5 waited for the blocked targets)", lo && legacyMs >= 2900 && no && newMs < 1000, $"old {legacyMs} ms, new {newMs} ms");
+			sw.Restart(); bool none = TunTeardown.AnyTrue(new[] { blocked, blocked }, 1000);
+			Ok("probe gives up at its cap when nothing answers", !none && sw.ElapsedMilliseconds < 1800, $"{sw.ElapsedMilliseconds} ms");
+			sw.Restart(); bool allFalse = TunTeardown.AnyTrue(new Func<bool>[] { () => false, () => throw new Exception("x") }, 3000);
+			Ok("all targets fail quickly → false quickly (exceptions = false)", !allFalse && sw.ElapsedMilliseconds < 800, $"{sw.ElapsedMilliseconds} ms");
+		}
+
+		Console.WriteLine("── موتورها و sing-box: برگشت سریع و سربار کمتر (موارد ۴ و ۷) ──");
+		{
+			Ok("REPRO: a dead MASQUE/HTTP2 link is noticed within 15 s (aether default 15 + 20 = 35 s)", EngineTune.MasqueDeadDetectSec <= 15, EngineTune.MasqueDeadDetectSec + " s");
+			Ok("WireGuard: dead after 8 s silence, reconnect after 1 s (defaults 10 / 2)", EngineTune.Get("AETHER_WG_STALE_SECS", 10) <= 8 && EngineTune.Get("AETHER_WG_RECONNECT_SECS", 2) <= 1 && EngineTune.Get("AETHER_MASQUE_RECONNECT_SECS", 2) <= 1);
+			Ok("aether's own 400 ms sniff off (sing-box sniffs; aether routing rules unused)", EngineTune.Get("AETHER_ROUTE_SNIFF", 1) == 0);
+			Ok("REPRO: engine DNS after TUN = the user's network DNS (0.11.5: always 1.1.1.1:53, tampered in Iran)", SingBoxConfig.PickEngineDns(new[] { "fe80::1", "127.0.0.1", "172.19.0.2", "192.168.1.1", "8.8.8.8" }) == "192.168.1.1");
+			Ok("engine DNS falls back to 1.1.1.1 when the network has none", SingBoxConfig.PickEngineDns(new string[0]) == "1.1.1.1" && SingBoxConfig.PickEngineDns(null) == "1.1.1.1" && SingBoxConfig.PickEngineDns(new[] { "x", "" }) == "1.1.1.1");
+			string ps = SingBoxConfig.Build(10817, false, engineDns: "10.0.0.1", udpOk: false, tunName: "RahVPN2");
+			string wg = SingBoxConfig.Build(10813, false);
+			string only = SingBoxConfig.Build(10817, false, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, null, true, udpOk: false);
+			Ok("REPRO: TCP-only exit (Psiphon) rejects UDP at once (0.11.5: QUIC black-holed until the app's timeout)", ps.Contains("{ \"network\": \"udp\", \"action\": \"reject\" }") && !wg.Contains("{ \"network\": \"udp\", \"action\": \"reject\" }"));
+			Ok("UDP reject comes after the Iran/LAN direct rules (those keep UDP)", ps.IndexOf("\"network\": \"udp\", \"action\": \"reject\"") > ps.IndexOf("\"ip_is_private\": true"));
+			Ok("split «only these through the tunnel»: other apps' UDP is never rejected", !only.Contains("{ \"network\": \"udp\", \"action\": \"reject\" }"));
+			Ok("engine DNS and TUN name land in the config", ps.Contains("\"tag\": \"dns-engine\", \"server\": \"10.0.0.1\"") && ps.Contains("\"interface_name\": \"RahVPN2\""));
+		}
+
+		Console.WriteLine("── سیم‌کشی در کد برنامه ──");
+		{
+			string root = FindRoot();
+			string eng = File.ReadAllText(Path.Combine(root, "src/app/Rah/Engines.cs")), sb = File.ReadAllText(Path.Combine(root, "src/app/Rah/SingBoxConfig.cs")), mf = File.ReadAllText(Path.Combine(root, "src/app/Rah/MainForm.cs"));
+			Ok("sing-box gets the rotating TUN name", eng.Contains("TunTeardown.PickName(OurAdapterNames(), lastTunName)") && sb.Contains("\"interface_name\": \"{{tunName}}\""));
+			Ok("disconnect stops sing-box and the engine in parallel, light cleanup unless something is left", eng.Contains("jobs.Add(Task.Run(() => sb.StopGracefully(TunTeardown.StopWaitMs)));") && eng.Contains("NetFix.AfterStop(log, sw, probe: repair);"));
+			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
+			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
+			Ok("IPv6 detection ignores every RahVPN adapter (RahVPN2 too)", eng.Contains("!NetWatch.IsOurs(n)) ") || eng.Contains("&& !NetWatch.IsOurs(n))"));
+		}
+
+		Console.WriteLine(fail == 0 ? "STABILITY TEST OK" : $"STABILITY TEST FAILED ({fail})");
+		return fail == 0 ? 0 : 1;
+	}
+} }

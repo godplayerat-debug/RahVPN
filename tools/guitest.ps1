@@ -101,7 +101,9 @@ if ($connected) {
   }
   $new0 = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $mark0
   $autoRace0 = [bool]($new0 | Select-String 'اجرای هم‌زمان')
-  Log "WATCHDOG_DEAD_TUNNEL detected=$sawDead auto_race=$autoRace0 NO_AUTO_RECONNECT=$($sawDead -and -not $autoRace0) after $([int]((Get-Date)-$t2).TotalSeconds)s badge='$(Badge $p.Id)'"
+  # 0.11.6: a dead tunnel is shown as «متصل ولی داده رد نمی‌کند», the engine is restarted after ~6 s and a fresh race starts after ~28 s
+  $restart0 = [bool]($new0 | Select-String 'ترمیم سریع')
+  Log "WATCHDOG_DEAD_TUNNEL detected=$sawDead engine_restart=$restart0 auto_race=$autoRace0 REPAIRED=$($sawDead -and ($restart0 -or $autoRace0)) after $([int]((Get-Date)-$t2).TotalSeconds)s badge='$(Badge $p.Id)'"
   Shot '05c-after-watchdog'
   # --- v0.10.6: قطع کردن وقتی تونل مرده است → اینترنت مستقیم باید بدون ریستارت برگردد ---
   if ((Badge $p.Id) -like '*متصل*') {
@@ -151,18 +153,22 @@ if ($connected) {
   }
   $bt = @{}
   if ((Badge $p.Id) -eq '● متصل') {
-    # 1) winner engine killed → E303 → full teardown → «قطع», no new race
-    Get-Process aether -ErrorAction SilentlyContinue | Stop-Process -Force; Log "killed aether"
-    $bt['engine_killed'] = @(WaitDropped 'engine_killed' 'E303|E302' 120 $true)[-1]
+    # 1) 0.11.6: winner engine killed → E303 → the engine is started again (TUN stays up), no disconnect
+    Get-Process aether -ErrorAction SilentlyContinue | Stop-Process -Force; Log "killed aether"; $tk = Get-Date
+    $back = $false; while (((Get-Date) - $tk).TotalSeconds -lt 60) { Start-Sleep 3; if ((Badge $p.Id) -eq '● متصل' -and (Get-Process aether -ErrorAction SilentlyContinue)) { $back = $true; break } }
+    Log "BREAK_TEST engine_killed restarted=$back badge='$(Badge $p.Id)' EXPECT='engine restarted, still connected' after $([int]((Get-Date)-$tk).TotalSeconds)s"
+    $bt['engine_killed'] = $back
     Shot '07b-after-engine-kill'
-    ManualConnect 'engine_killed'
+    if ((Badge $p.Id) -notlike '*متصل*') { ManualConnect 'engine_killed' }
   }
   if ((Badge $p.Id) -eq '● متصل') {
-    # 2) sing-box (TUN) killed hard → E302 → adapter/routes cleaned → «قطع», no new race
-    Get-Process sing-box -ErrorAction SilentlyContinue | Stop-Process -Force; Log "killed sing-box"
-    $bt['singbox_killed'] = @(WaitDropped 'singbox_killed' 'E302|E303' 120 $true)[-1]
+    # 2) 0.11.6: sing-box (TUN) killed hard → E302 → cleanup + automatic reconnect (capped 3 per 5 min)
+    Get-Process sing-box -ErrorAction SilentlyContinue | Stop-Process -Force; Log "killed sing-box"; $tk = Get-Date
+    $back = $false; Start-Sleep 5; while (((Get-Date) - $tk).TotalSeconds -lt 150) { Start-Sleep 4; if ((Badge $p.Id) -eq '● متصل') { $back = $true; break } }
+    Log "BREAK_TEST singbox_killed reconnected=$back badge='$(Badge $p.Id)' EXPECT='automatic reconnect' after $([int]((Get-Date)-$tk).TotalSeconds)s"
+    $bt['singbox_killed'] = $back
     Shot '07c-after-singbox-kill'
-    ManualConnect 'singbox_killed'
+    if ((Badge $p.Id) -notlike '*متصل*') { ManualConnect 'singbox_killed' }
   }
   if ((Badge $p.Id) -eq '● متصل') {
     # 3) network break for the engines (firewall blocks aether/psiphon/rah-outline/ciadpi): watchdog notes the dead tunnel (E301)
@@ -177,7 +183,7 @@ if ($connected) {
     Remove-NetFirewallRule -DisplayName "RahTestBlock" -ErrorAction SilentlyContinue; Log "firewall block removed"
     Shot '07d-after-net-break'
   }
-  $bt['dead_tunnel'] = ($sawDead -and -not $autoRace0)
+  $bt['dead_tunnel'] = ($sawDead -and ($restart0 -or $autoRace0))
   Log "BREAK_TESTS $(($bt.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ') ALL_OK=$(-not ($bt.Values -contains $false))"
   $null = Press $p.Id @('قطع'); Start-Sleep 5
 }

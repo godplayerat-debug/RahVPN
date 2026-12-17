@@ -1,6 +1,6 @@
 namespace Rah { static class P { static void Main(string[] a) {
 	// «dotnet run --configfile X -- split» آرگومان‌های --configfile را هم به برنامه می‌دهد؛ پس دنبال کلمهٔ حالت بگرد
-	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "full" || x == "nat64" || x == "hybrid" || x == "hybridonly" || x == "googlelist") ?? "";
+	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "full" || x == "nat64" || x == "hybrid" || x == "hybridonly" || x == "googlelist" || x == "psiphon") ?? "";
 	// v0.10.6: قواعد ایران (geoip-ir / geosite-ir) از پوشهٔ engines
 	string dir = null;
 	foreach (var start in new[] { System.IO.Directory.GetCurrentDirectory(), System.AppContext.BaseDirectory })
@@ -15,6 +15,8 @@ namespace Rah { static class P { static void Main(string[] a) {
 	// v0.12.0: حالت ترکیبی — DNS با UDP به موتور، دامنه‌های گوگل به SOCKS «مسیر گوگل» (10862)، QUIC رد، بقیه به مسابقهٔ موتور (10860)
 	else if (m == "hybrid") System.Console.Write(SingBoxConfig.Build(10860, true, "VPN-Engine-v8.exe", null, null, false, dnsViaProxyUdp: true, hybridGooglePort: 10862));
 	else if (m == "hybridonly") System.Console.Write(SingBoxConfig.Build(10860, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, new[] { "example.com" }, true, dnsViaProxyUdp: true, hybridGooglePort: 10862));
+	// 0.11.6: خروجی فقط-TCP (Psiphon): UDP رد، کارت با نام دوم، DNS موتورها = DNS شبکهٔ کاربر
+	else if (m == "psiphon") System.Console.Write(SingBoxConfig.Build(10817, true, "VPN-Engine-v8.exe", tunName: "RahVPN2", engineDns: "192.168.1.1", udpOk: false));
 	else if (m == "googlelist") System.Console.Write(string.Join("\n", SingBoxConfig.GoogleDomains) + "\n");
 	else System.Console.Write(SingBoxConfig.Build(10801, m != "full"));
 } } }

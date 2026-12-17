@@ -123,7 +123,7 @@ internal sealed class MainForm : Form
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
-	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork }
+	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork, OnNoData }
 
 	readonly Label badge, method, info, uptime, errLine, outlineNote;
 	// v0.11.0: گزینه‌های Outline و اتصال مستقیم (شاخه، راهبرد، DNS) — هر گزینه با توضیح یک‌خطی
@@ -150,7 +150,15 @@ internal sealed class MainForm : Form
 	readonly System.Diagnostics.Stopwatch rateSw = new();
 	readonly TextBox logBox;
 	readonly ToolStripMenuItem irItem, thSys, thLight, thDark;
-	ToolStripMenuItem[] scanItems;
+	ToolStripMenuItem[] scanItems, waitItems;
+	/// <summary>0.11.6: تنظیم «مهلت اتصال» (درخواست کاربر): حداکثر انتظار برای وصل شدن؛ ذخیره در methods.txt (connect.wait).</summary>
+	void SetConnectSeconds(int sec)
+	{
+		Methods.ConnectSeconds = ConnectWait.Valid(sec);
+		Methods.Save();
+		if (waitItems != null) foreach (var it in waitItems) it.Checked = (int)it.Tag == Methods.ConnectSeconds;
+		Log("مهلت اتصال: " + ConnectWait.Title(Methods.ConnectSeconds) + " (از اتصال بعدی)");
+	}
 	/// <summary>0.11.5-test: تنظیم «زمان اسکن» ذخیره می‌شود (methods.txt، کلید scan.budget) و از اتصال بعدی اعمال می‌شود.</summary>
 	void SetScanSeconds(int sec)
 	{
@@ -177,7 +185,9 @@ internal sealed class MainForm : Form
 	CancellationTokenSource flowCts; int flowGen, connGen; string connUplink;
 	bool irDirect = true;
 	// نگهبان اتصال
-	bool wantConnected, probing, dropNoted; int deadProbes; DateTime connectedAt;
+	bool wantConnected, probing, dropNoted, recovering; int deadProbes; DateTime connectedAt;
+	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
+	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
 	// گزارش خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه
 	int reported; readonly System.Collections.Generic.Dictionary<string, DateTime> lastReport = new();
 	static readonly string SettingsFile = Path.Combine(Paths.Root, "settings.txt");
@@ -267,7 +277,14 @@ internal sealed class MainForm : Form
 		scanTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)scanTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)scanTime.DropDown).ShowImageMargin = false;
 		scanTime.DropDown.Renderer = new DarkRenderer();
 		scanTime.DropDownOpening += (s, e) => { foreach (var it in scanItems) it.Checked = (int)it.Tag == Methods.ScanSeconds; };
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, new ToolStripSeparator(), fix, copy, logs });
+		// 0.11.6: «مهلت اتصال» (خودکار / ۳۰ / ۶۰ / ۹۰ / ۱۲۰ / ۱۸۰ ثانیه): سقف وصل شدن اولین روش، جدا از زمان اسکن
+		var waitTime = new ToolStripMenuItem("مهلت اتصال");
+		waitItems = ConnectWait.Options.Select(o => { var it = new ToolStripMenuItem(ConnectWait.Title(o)) { Tag = o }; it.Click += (s, e) => SetConnectSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		waitTime.DropDownItems.AddRange(waitItems);
+		waitTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)waitTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)waitTime.DropDown).ShowImageMargin = false;
+		waitTime.DropDown.Renderer = new DarkRenderer();
+		waitTime.DropDownOpening += (s, e) => { foreach (var it in waitItems) it.Checked = (int)it.Tag == Methods.ConnectSeconds; };
+		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, new ToolStripSeparator(), fix, copy, logs });
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
 		gear.FlatAppearance.BorderSize = 0; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.AccessibleName = "تنظیمات";
@@ -563,7 +580,9 @@ internal sealed class MainForm : Form
 		stTime.Value = (DateTime.Now - connectedAt).ToString(@"hh\:mm\:ss"); stTime.Invalidate();
 		try
 		{
-			var n = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => x.Name.StartsWith("RahVPN", StringComparison.OrdinalIgnoreCase));
+			// 0.11.6: نام کارت می‌چرخد (RahVPN / RahVPN2)؛ کارت بالا مقدم است
+			var n = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Where(x => x.Name.StartsWith("RahVPN", StringComparison.OrdinalIgnoreCase))
+				.OrderByDescending(x => x.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up).FirstOrDefault();
 			bool phys = NetWatch.UplinkBytes(out long prx, out long ptx);
 			bool capByPhys = connUplink != null; // اگر کارت فیزیکی موقع اتصال تشخیص داده نشده بود، فقط بایت‌های TUN
 			if (n == null || n.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up || (capByPhys && !phys))
@@ -814,11 +833,15 @@ internal sealed class MainForm : Form
 			case State.Stopping: badge.Text = "● در حال قطع"; badge.ForeColor = Theme.Dim; power.Text = "صبر کنید"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.NoNetwork: badge.Text = "● قطع — منتظر شبکه"; badge.ForeColor = Theme.Red; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
 			case State.On: badge.Text = "● متصل"; badge.ForeColor = Theme.Green; power.Text = "قطع"; power.Mode = PowerOrb.Look.On; break;
+			// 0.11.6 (درخواست کاربر): تونل سراسری بالاست ولی آزمون عبور داده رد شد → دکمهٔ قرمز؛ با برگشت داده همان لحظه حالت عادی
+			case State.OnNoData: badge.Text = NoDataBadge; badge.ForeColor = Theme.Red; power.Text = "قطع"; power.Mode = PowerOrb.Look.Warn; break;
 		}
 		if (sub != null) info.Text = sub;
-		if (st != State.On) ResetStats();
+		if (st != State.On && st != State.OnNoData) ResetStats();
 		power.Invalidate();
 	}
+
+	internal const string NoDataBadge = "● متصل ولی داده رد نمی‌کند";
 
 	void ShowError(string msg)
 	{
@@ -959,7 +982,7 @@ internal sealed class MainForm : Form
 		method.Text = "";
 		// سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر
 		using var cap = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		cap.CancelAfter(TimeSpan.FromMinutes(4));
+		cap.CancelAfter(RaceBudget.Of(Methods.ScanSeconds, Methods.ConnectSeconds).AttemptCap(over ?? (Mode)Math.Max(0, mode.SelectedIndex))); // 0.11.6: با «مهلت اتصال» کاربر
 		var t0 = new Tunnel(); tunnel = t0;
 		// مقادیر رابط روی همین thread خوانده می‌شوند (نه داخل Task.Run)
 		int mi = over.HasValue ? (int)over.Value : Math.Max(0, mode.SelectedIndex); bool ir = irDirect; var token = cap.Token;
@@ -988,19 +1011,23 @@ internal sealed class MainForm : Form
 					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : ""));
 				}
 			}
+			// 0.11.6: همین که TUN بالا آمد «متصل» (بدون انتظار آزمون عبور داده)؛ اگر آن آزمون رد شد و روش بعدی امتحان می‌شود، «در حال اتصال»
+			t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(State.On, $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده…"); method.Text = c.Title; });
+			t0.TunSwitch = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} داده رد نکرد؛ روش بعدی…"); method.Text = ""; });
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; rateSw.Restart();
 			busy = false;
-			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
+			health.Begin(t0.StartedWithoutData, healthClock.Elapsed);
+			SetState(t0.StartedWithoutData ? State.OnNoData : State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc);
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
 			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
 			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
-			watch.Start(); clock.Start(); _ = Beat();
+			watch.Interval = health.NextDelayMs; watch.Start(); clock.Start(); _ = Beat();
 			return true;
 		}
 		catch (Exception ex)
@@ -1030,15 +1057,27 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>
-	/// نگهبان (هر ۵ ثانیه): ۱) پردازش‌ها زنده‌اند؟ ۲) درخواست واقعی از تونل برای پینگ و وضعیت.
-	/// اتصال دوبارهٔ خودکار حذف شده: اگر موتور/sing-box بسته شد، تونل تمیز بسته و «قطع» نشان داده می‌شود؛
-	/// اگر تونل پاسخ نداد یا شبکه قطع/عوض شد، تونل دست‌نخورده می‌ماند و فقط در لاگ گفته می‌شود. اتصال دوباره فقط با دکمه.
+	/// نگهبان. 0.11.6: پایش پیوستهٔ عبور داده با LinkHealth (هر ۴ ثانیه؛ در وضعیت بد هر ۱٫۵ ثانیه):
+	///   • دو آزمون ناموفق پشت‌سرهم → «متصل ولی داده رد نمی‌کند» (دکمهٔ قرمز)؛ اولین آزمون موفق → همان لحظه حالت عادی.
+	///   • ترمیم سریع وقتی شبکهٔ فیزیکی بالاست: ۶ ثانیه بی‌داده → اجرای دوبارهٔ موتور (TUN می‌ماند)؛ ۲۸ ثانیه → مسابقهٔ تازه
+	///     (حداکثر ۳ بار در ۵ دقیقه). برگشت شبکه بعد از قطع/تعویض و تونل هنوز بی‌داده → موتور همان لحظه دوباره اجرا می‌شود.
+	///   • موتور روش بسته شد → دوباره اجرا می‌شود (نه قطع)؛ sing-box بسته شد → اتصال دوبارهٔ خودکار (با همان سقف)، وگرنه قطع.
 	/// </summary>
-	DateTime dropAt;
+	DateTime dropAt; int engineRespawns; DateTime engineRespawnWindow;
 	async Task Watchdog()
 	{
-		if (tunnel == null || busy) return;
+		if (tunnel == null || busy || recovering) return;
 		string h = tunnel.ProcessHealth();
+		if (h == Err.EngineDied && tunnel.Active != null)
+		{
+			if ((DateTime.Now - engineRespawnWindow).TotalMinutes > 5) { engineRespawnWindow = DateTime.Now; engineRespawns = 0; }
+			if (++engineRespawns <= 3) { Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → موتور دوباره اجرا می‌شود (TUN بالا می‌ماند)"); await RecoverEngine("موتور بسته شده بود"); return; }
+		}
+		if (h == Err.SingBoxDied && wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
+		{
+			Log(Err.Note(Err.SingBoxDied, Tunnel.LastLines("sing-box", 2)) + " → اتصال دوبارهٔ خودکار");
+			_ = AutoReconnect("sing-box بسته شد"); return;
+		}
 		if (h != null) { await ConnectionDropped(h, h == Err.SingBoxDied ? Tunnel.LastLines("sing-box", 2) : tunnel.Active?.Name); return; }
 		// v0.12.0: حالت ترکیبی — موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
 		if (tunnel.Active is { Hybrid: true } hyb)
@@ -1055,28 +1094,91 @@ internal sealed class MainForm : Form
 		int gen = connGen; string name = tunnel.Active?.Name;
 		try
 		{
-			bool okData = await Tunnel.PassesDataAsync(4000);
-			if (gen != connGen || tunnel == null || busy) return; // نتیجهٔ کهنهٔ اتصال قبلی
+			bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);
+			if (gen != connGen || tunnel == null || busy || recovering) return; // نتیجهٔ کهنهٔ اتصال قبلی
+			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down);
 			if (okData)
 			{
 				if (dropNoted) Log($"تونل دوباره داده رد می‌کند ✓ (قطعی حدود {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه)"); deadProbes = 0; dropNoted = false;
+				if (act == LinkHealth.Act.ShowOk) { SetState(State.On, $"{name} • داده دوباره رد می‌شود"); method.Text = tunnel.Active?.Title ?? method.Text; _ = RefreshExit(gen); }
 				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود
 				int ms = await Latency.MeasureAsync(gen);
 				if (gen == connGen && tunnel != null && !busy) ShowPing(ms);
 				return;
 			}
 			ShowPing(-1);
-			if (++deadProbes >= 3 && !dropNoted)
+			if (!dropNoted && health.NoData)
 			{
-				dropNoted = true;
-				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — اتصال دوبارهٔ خودکار انجام نمی‌شود؛ برای اتصال دوباره «قطع» و بعد «اتصال» را بزنید");
-				dropAt = DateTime.Now.AddSeconds(-10);
+				dropNoted = true; dropAt = DateTime.Now.AddSeconds(-health.Fails * LinkHealth.BadIntervalMs / 1000.0);
+				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — «متصل ولی داده رد نمی‌کند»؛ پایش پیوسته و ترمیم خودکار");
 				int port = tunnel.Active?.Port ?? 0;
 				DropDiag.Start(port, Log); // بدون await: نگهبان و رشتهٔ UI منتظر عیب‌یابی نمی‌مانند (گیر GUI test در 9d104df)
 			}
+			if (health.NoData && badge.Text != NoDataBadge) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
+			if (act == LinkHealth.Act.RestartEngine) await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده");
+			else if (act == LinkHealth.Act.Reconnect) { Log($"⚠ تونل {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه داده رد نکرد → مسابقهٔ تازه (اتصال دوبارهٔ خودکار)"); _ = AutoReconnect("تونل داده رد نمی‌کرد"); }
 		}
-		finally { if (gen == connGen) probing = false; }
+		finally
+		{
+			if (gen == connGen) probing = false;
+			if (tunnel != null && watch.Enabled) watch.Interval = health.NextDelayMs;
+		}
 	}
+
+	/// <summary>0.11.6: اجرای دوبارهٔ موتور روش فعال روی همان پورت؛ TUN و sing-box بالا می‌مانند.</summary>
+	async Task RecoverEngine(string why)
+	{
+		var t = tunnel; if (t == null || recovering) return;
+		recovering = true; int gen = connGen;
+		try
+		{
+			Log($"ترمیم سریع ({why}): اجرای دوبارهٔ موتور {t.Active?.Name}…");
+			bool ok = await Task.Run(() => t.RestartEngine(new Progress<string>(Log)));
+			if (!ok) Log("ترمیم سریع ممکن نشد (تونل در حال بسته شدن)");
+		}
+		catch (Exception ex) { Log("ترمیم سریع: " + ex.GetType().Name + ": " + ex.Message); }
+		finally { if (gen == connGen) recovering = false; }
+	}
+
+	/// <summary>
+	/// 0.11.6: اتصال دوبارهٔ خودکار (تونل بی‌داده یا sing-box بسته شد): مسابقهٔ تازه داخل جریان تکی؛ اگر وصل نشد (شبکهٔ ضعیف)،
+	/// تلاش دوباره با فاصلهٔ کوتاه (۲، ۴، ۸، ۱۰ ثانیه) تا ۶ بار، مگر کاربر لغو/قطع کند.
+	/// </summary>
+	async Task AutoReconnect(string why)
+	{
+		await Exclusive(async ct =>
+		{
+			await TeardownAsync(quiet: true, keepState: true);
+			for (int attempt = 0; attempt < 6 && wantConnected; attempt++)
+			{
+				ct.ThrowIfCancellationRequested();
+				if (attempt > 0)
+				{
+					int d = LinkHealth.RetryDelayMs(attempt - 1);
+					SetState(State.Reconnecting, $"وصل نشد؛ تلاش دوباره تا {d / 1000} ثانیه دیگر ({why})");
+					await Task.Delay(d, ct);
+				}
+				await WaitForNetworkAsync(ct, force: false);
+				if (await ConnectOnce(true, ct)) return;
+			}
+			wantConnected = false;
+		});
+	}
+
+	/// <summary>0.11.6: بعد از برگشت داده، خروجی (IP/کشور) دوباره خوانده می‌شود (اتصالی که بی‌داده شروع شد خروجی نداشت).</summary>
+	async Task RefreshExit(int gen)
+	{
+		try
+		{
+			var t = await Trace.DirectAsync(5000, TunProbe.WatchTargets[0]);
+			if (t == null || gen != connGen || tunnel == null) return;
+			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t.Loc);
+			stExit.Value = string.IsNullOrEmpty(t.Loc) ? "—" : Theme.CountryName(t.Loc); stExit.Title = t.Ip ?? "خروجی"; stExit.Invalidate();
+		}
+		catch { }
+	}
+
+	void UiPost(Action a) { if (IsDisposed || !IsHandleCreated) return; try { BeginInvoke(a); } catch { } }
 
 	/// <summary>موتور یا sing-box بسته شد: تونل تمیز بسته می‌شود و «قطع» نشان داده می‌شود؛ بدون اتصال دوبارهٔ خودکار.</summary>
 	async Task ConnectionDropped(string code, string detail)
@@ -1100,14 +1202,17 @@ internal sealed class MainForm : Form
 	void NetChangedUi(bool up)
 	{
 		if (IsDisposed || tunnel == null) return;
-		if (!up) Log(Err.Note(Err.NetLost, tunnel.Active?.Name != null ? $"روش {tunnel.Active.Name}" : null) + " — تونل دست‌نخورده ماند؛ اگر بعد از برگشت شبکه کار نکرد، «قطع» و بعد «اتصال» را بزنید");
+		// 0.11.6: تغییر شبکه → آزمون عبور داده بی‌درنگ (برگشت شبکه و تونل بی‌داده = اجرای دوبارهٔ موتور در LinkHealth)
+		health.NetChanged(up);
+		if (watch.Enabled) { watch.Stop(); watch.Interval = up ? 1500 : 500; watch.Start(); }
+		if (!up) Log(Err.Note(Err.NetLost, tunnel.Active?.Name != null ? $"روش {tunnel.Active.Name}" : null) + " — تونل می‌ماند؛ با برگشت شبکه اگر داده رد نشد، موتور خودکار دوباره اجرا می‌شود");
 		else Log("شبکه وصل شد" + (NetWatch.UplinkName != null ? $" ({NetWatch.UplinkName})" : ""));
 	}
 
 	/// <summary>قطع کامل تونل فعلی (اگر هست) و پاک‌سازی؛ فقط از داخل جریان تکی صدا زده می‌شود.</summary>
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
-		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false;
+		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false; recovering = false;
 		var t = tunnel; tunnel = null; Latency.Reset();
 		if (t == null) { if (!quiet) SetState(State.Off, "قطع شد"); return; }
 		busy = true; stopping = true;
@@ -1302,7 +1407,7 @@ internal sealed class DarkRenderer : ToolStripProfessionalRenderer
 /// </summary>
 internal sealed class PowerOrb : Button
 {
-	internal enum Look { Off, Busy, On }
+	internal enum Look { Off, Busy, On, Warn }
 	internal Look Mode = Look.Off;
 	readonly System.Windows.Forms.Timer anim = new() { Interval = 33 };
 	float angle, pulse;
@@ -1326,20 +1431,22 @@ internal sealed class PowerOrb : Button
 		int pad = 18;
 		var outer = new Rectangle(pad, pad, Width - 2 * pad - 1, Height - 2 * pad - 1);
 
-		// هالهٔ نرم وقتی متصل است
-		if (Mode == Look.On)
+		// هالهٔ نرم وقتی متصل است (0.11.6: Warn = متصل ولی داده رد نمی‌کند → قرمز)
+		bool lit = Mode == Look.On || Mode == Look.Warn;
+		Color c1 = Mode == Look.Warn ? Theme.Red : Theme.Indigo, c2 = Mode == Look.Warn ? Color.FromArgb(190, 18, 60) : Theme.Sky;
+		if (lit)
 		{
 			float k = 0.5f + 0.5f * (float)Math.Sin(pulse * Math.PI * 2);
 			for (int i = 0; i < 5; i++)
 			{
 				var gr = Rectangle.Inflate(outer, 3 + i * 3, 3 + i * 3);
-				using var hp = new Pen(Color.FromArgb(Math.Max(0, (int)(40 - i * 8 + k * 14)), Theme.Indigo), 3f);
+				using var hp = new Pen(Color.FromArgb(Math.Max(0, (int)(40 - i * 8 + k * 14)), c1), 3f);
 				g.DrawEllipse(hp, gr);
 			}
 		}
 		// بدنه
-		if (Mode == Look.On)
-			using (var b = new LinearGradientBrush(outer, Theme.Indigo, Theme.Sky, 45f)) g.FillEllipse(b, outer);
+		if (lit)
+			using (var b = new LinearGradientBrush(outer, c1, c2, 45f)) g.FillEllipse(b, outer);
 		else
 		{
 			using (var b = new LinearGradientBrush(outer, Theme.Surface, Theme.Surface2, 90f)) g.FillEllipse(b, outer);
@@ -1347,7 +1454,7 @@ internal sealed class PowerOrb : Button
 		}
 		// حلقه
 		var ring = Rectangle.Inflate(outer, -10, -10);
-		if (Mode == Look.On)
+		if (lit)
 			using (var p = new Pen(Color.FromArgb(70, Color.White), 3f)) g.DrawEllipse(p, ring);
 		else
 		{
@@ -1357,7 +1464,7 @@ internal sealed class PowerOrb : Button
 					g.DrawArc(p, ring, angle, 120);
 		}
 		// آیکون پاور
-		Color ic = Mode == Look.On ? Color.White : Mode == Look.Busy ? Theme.Indigo : Theme.Dim;
+		Color ic = lit ? Color.White : Mode == Look.Busy ? Theme.Indigo : Theme.Dim;
 		int cx = Width / 2, cy = Height / 2 - 14;
 		var icon = new Rectangle(cx - 20, cy - 20, 40, 40);
 		using (var pen = new Pen(ic, 4.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
@@ -1365,7 +1472,7 @@ internal sealed class PowerOrb : Button
 			g.DrawArc(pen, icon, -60, 300);
 			g.DrawLine(pen, cx, icon.Top - 6, cx, icon.Top + 15);
 		}
-		TextRenderer.DrawText(g, Text, Theme.F(13f, FontStyle.Bold), new Rectangle(0, cy + 28, Width, 32), Mode == Look.On ? Color.White : Theme.Fg,
+		TextRenderer.DrawText(g, Text, Theme.F(13f, FontStyle.Bold), new Rectangle(0, cy + 28, Width, 32), lit ? Color.White : Theme.Fg,
 			TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 	}
 }

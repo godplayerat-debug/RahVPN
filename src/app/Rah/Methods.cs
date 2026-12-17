@@ -120,6 +120,8 @@ internal static class Methods
 
 	/// <summary>0.11.5-test: تنظیم «زمان اسکن» (۱۰ / ۲۰ / ۳۰ ثانیه، ۰ = بدون محدودیت)؛ جدول ScanLevel. پیش‌فرض ۳۰.</summary>
 	internal static int ScanSeconds = ScanLevel.Default;
+	/// <summary>0.11.6: تنظیم «مهلت اتصال» (۰ = خودکار؛ جدول ConnectWait). کلید connect.wait.</summary>
+	internal static int ConnectSeconds = ConnectWait.Default;
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
@@ -144,6 +146,7 @@ internal static class Methods
 					case "outline.dns": OutlineDnsId = Find(OutlineDns, v).Id; break;
 					case "direct.strategy": DirectStrategy = Find(DirectStrategies, v).Id; break;
 					case "scan.budget": ScanSeconds = int.TryParse(v.Trim(), out int sb) && ScanLevel.Options.Contains(sb) ? sb : ScanLevel.Default; break;
+					case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
 					case "outline.ss": legacySs = true; break;
 					default:
@@ -163,7 +166,7 @@ internal static class Methods
 			Directory.CreateDirectory(Paths.Root);
 			File.WriteAllLines(File_, new[] {
 				"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
-				"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds }
+				"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds }
 				.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)));
 		}
 		catch { }

@@ -22,6 +22,25 @@ internal static class SingBoxConfig
 		"gmail.com", "googlemail.com", "blogger.com", "blogspot.com", "appspot.com", "android.com", "googledrive.com",
 		"goo.gl", "g.co", "recaptcha.net", "1e100.net",
 	};
+	/// <summary>
+	/// 0.11.6: DNS خود موتورها (aether، psiphon، rah-outline) بعد از بالا آمدن TUN. قبلاً همیشه UDP به 1.1.1.1 (مستقیم) بود که در ایران
+	/// اغلب دستکاری/مسدود است؛ موتوری که پیش از TUN با DNS شبکهٔ کاربر وصل شده بود، بعد از TUN برای اتصال دوباره (افت شبکه، تعویض
+	/// سرور Psiphon، دامنه‌های CDN) نام‌ها را حل نمی‌کرد و تا قطع/وصل دستی گیر می‌کرد. حالا همان DNS شبکهٔ فیزیکی (اولین IPv4 معتبر)،
+	/// و فقط اگر نبود 1.1.1.1.
+	/// </summary>
+	internal static string PickEngineDns(System.Collections.Generic.IEnumerable<string> candidates)
+	{
+		foreach (var c in candidates ?? new string[0])
+		{
+			if (string.IsNullOrWhiteSpace(c) || !System.Net.IPAddress.TryParse(c.Trim(), out var ip)) continue;
+			if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+			var b = ip.GetAddressBytes();
+			if (b[0] == 127 || b[0] == 0 || (b[0] == 169 && b[1] == 254) || (b[0] == 172 && b[1] == 19)) continue; // loopback، نامعتبر، کارت TUN خودمان
+			return ip.ToString();
+		}
+		return "1.1.1.1";
+	}
+
 	internal const string GoogleCcRegex = "(^|\\\\.)google\\\\.(com?\\\\.)?[a-z]{2,3}$";
 
 	/// <param name="dnsViaProxyUdp">v0.11.0: DNS راه دور با UDP از داخل SOCKS به خود موتور rah-outline (شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم):
@@ -30,8 +49,9 @@ internal static class SingBoxConfig
 	/// می‌روند و بقیه به proxy (مسابقهٔ مستقیم ‖ WARP داخل موتور). QUIC (UDP 443) رد می‌شود تا مرورگر بی‌درنگ به TCP برگردد. 0 = خاموش.</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true)
 	{
+		engineDns = PickEngineDns(new[] { engineDns });
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
 		// v0.10.6: سایت‌های ایرانی با دامنهٔ .com/.net (دیجی‌کالا، آپارات، اسنپ، بانک‌ها…) و IPهای ایران هم مستقیم
 		string geoip = RuleDir != null ? System.IO.Path.Combine(RuleDir, "geoip-ir.srs") : null;
@@ -70,6 +90,9 @@ internal static class SingBoxConfig
 			? $",\n      {{ \"domain_suffix\": {J(GoogleDomains)}, \"domain_regex\": [\"{GoogleCcRegex}\"], \"outbound\": \"google\" }}"
 				+ ",\n      { \"network\": \"udp\", \"port\": 443, \"action\": \"reject\" }"
 			: "";
+		// 0.11.6: خروجی فقط-TCP (Psiphon/Outline+Psiphon): UDP (QUIC، تماس‌ها) بی‌درنگ رد می‌شود تا برنامه‌ها همان لحظه به TCP برگردند؛
+		// قبلاً هر اتصال QUIC تا مهلت خود برنامه در سیاه‌چاله می‌ماند (کندی یوتیوب/مرورگر روی Psiphon). UDP ایران/شبکهٔ محلی مستقیم می‌ماند.
+		string udpReject = udpOk || only ? "" : ",\n      { \"network\": \"udp\", \"action\": \"reject\" }";
 		return $$"""
 {
   "log": { "level": "warn", "timestamp": true },
@@ -77,7 +100,7 @@ internal static class SingBoxConfig
     "servers": [
       {{remoteDns}},
       { "type": "udp", "tag": "dns-direct", "server": "178.22.122.100", "detour": "direct-dns" },
-      { "type": "udp", "tag": "dns-engine", "server": "1.1.1.1", "detour": "direct-dns" },
+      { "type": "udp", "tag": "dns-engine", "server": "{{engineDns}}", "detour": "direct-dns" },
       { "type": "local", "tag": "dns-local" }
     ],
     "rules": [{ "process_name": {{procs}}, "server": "dns-engine" }{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}],
@@ -85,7 +108,7 @@ internal static class SingBoxConfig
     "strategy": "ipv4_only"
   },
   "inbounds": [
-    { "type": "tun", "tag": "tun-in", "interface_name": "RahVPN", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 1400,
+    { "type": "tun", "tag": "tun-in", "interface_name": "{{tunName}}", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 1400,
       "auto_route": true, "strict_route": true, "stack": "system"{{exclude}} }
   ],
   "outbounds": [
@@ -101,7 +124,7 @@ internal static class SingBoxConfig
       { "process_name": [{{self}}], "outbound": "proxy" },
       { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" },
       { "ip_version": 6, "action": "reject" },
-      { "ip_is_private": true, "outbound": "direct" }{{splitRoute}}{{irRoute}}{{googleRoute}}
+      { "ip_is_private": true, "outbound": "direct" }{{splitRoute}}{{irRoute}}{{googleRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",
     "auto_detect_interface": true{{ruleSets}},

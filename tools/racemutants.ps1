@@ -27,6 +27,14 @@ $mutants = [ordered]@{
   'long-post-tun-window' = @('gate', 'int window = Math.Min(postTunMs, PostTunMaxMs);', 'int window = postTunMs;')
   'e102-give-up-at-budget' = @('judge', 'return legacy > sel ? legacy : sel;', 'return sel;')
   'e102-late-first-waits' = @('judge', 'if (end < first) end = first;', '')
+  # 0.11.6
+  'foreign-old-tolerance' = @('judge', 'foreign <= best * ForeignTolerance + ForeignSlackMs', 'foreign <= best * 1.5')
+  'no-foreign-finalist' = @('judge', 'if (f != null) top[k - 1] = f;', '')
+  'ping-pick-ignores-foreign' = @('judge', 'var f = byPing.FirstOrDefault(e => e.Foreign && e.Ping >= 0);', 'Entry f = null;')
+  'foreign-from-label-only' = @('judge', 'if (string.IsNullOrWhiteSpace(loc)) return methodForeign;', 'return methodForeign;')
+  'connect-wait-ignored' = @('judge', 'var legacy = ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);', 'var legacy = Legacy(mode);')
+  'connected-only-after-data-test' = @('gate', 'try { OnTunUp?.Invoke(c); } catch { }', '')
+  'last-candidate-torn-down' = @('gate', 'if (KeepLast && tunUp && i + 1 >= ranked.Count && !ct.IsCancellationRequested)', 'if (false)')
   'end-to-end-single-host' = @('probe', 'foreach (var (h, p) in targets)', 'foreach (var (h, p) in new[] { targets[0] })')
 }
 $bad = 0

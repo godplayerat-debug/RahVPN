@@ -30,6 +30,8 @@ internal sealed class Proc : IDisposable
 		// aether پایه‌ای را که دو بار پشت‌سرهم زود قطع شده (مثلاً با خاموش شدن Wi-Fi) ۳۰۰ ثانیه از اسکن کنار می‌گذارد؛
 		// بعد از برگشت شبکه همان پایه‌ها تنها راه‌های باز هستند، پس این مهلت کوتاه می‌شود.
 		si.EnvironmentVariables["AETHER_WG_ENDPOINT_COOLDOWN_SECS"] = "20";
+		// 0.11.6: برگشت سریع بعد از افت شبکه و بدون sniff اضافه (EngineTune)
+		foreach (var (k, v) in EngineTune.AetherEnv) si.EnvironmentVariables[k] = v;
 		p = new Process { StartInfo = si };
 		p.OutputDataReceived += (s, e) => Write(e.Data);
 		p.ErrorDataReceived += (s, e) => Write(e.Data);
@@ -49,15 +51,16 @@ internal sealed class Proc : IDisposable
 	/// powershell پاک‌سازی) هندل stdin کهنه/بازاستفاده‌شده به ارث می‌برد و پرچم «نادیده گرفتن Ctrl+C» هم بین پردازش‌ها نشت می‌کرد.
 	/// حالا Ctrl+C را یک نمونهٔ جدا و کوتاه‌عمر از همین exe (--ctrlc pid) می‌فرستد؛ وضعیت کنسول این پردازش هرگز عوض نمی‌شود.
 	/// </summary>
-	internal void StopGracefully()
+	internal void StopGracefully(int waitMs = 8000)
 	{
 		try
 		{
 			if (p.HasExited) { Dispose(); return; }
 			var self = System.Windows.Forms.Application.ExecutablePath;
+			var sw = Stopwatch.StartNew();
 			using (var h = Process.Start(new ProcessStartInfo(self, "--ctrlc " + p.Id) { UseShellExecute = false, CreateNoWindow = true }))
-				h?.WaitForExit(4000);
-			p.WaitForExit(8000);
+				h?.WaitForExit(Math.Min(4000, waitMs));
+			p.WaitForExit(Math.Max(500, waitMs - (int)sw.ElapsedMilliseconds));
 		}
 		catch { }
 		Dispose();
@@ -505,6 +508,10 @@ internal sealed class Candidate : IDisposable
 						: $"[{Err.EngineExited}] موتور {MethodTitle} بسته شد (کد {code}، لاگ {Name}.log)";
 					return false;
 				}
+				// 0.11.6 (رفع «WARP از داخل Psiphon» در ترکیبی): موتور WARP که هنگام گرم شدن بسته شد (Psiphon بار اول فهرست سرورها
+				// را می‌گیرد و گاهی زود خارج می‌شود — حالت WireGuard/MASQUE همین را تا ۳ بار دوباره اجرا می‌کند) تا حالا فقط بعد از
+				// «متصل» (نگهبان) دوباره اجرا می‌شد؛ پس در کل مسابقه WARP هرگز گرم نمی‌شد. حالا همین‌جا دوباره اجرا می‌شود.
+				if (Hybrid) foreach (var wn in RespawnDeadWarps()) { Notice = $"موتور WARP ({wn}) هنگام گرم شدن بسته شد؛ دوباره اجرا شد"; Stage = Notice; }
 				var st = await OutlineStats.GetAsync(HelperPort, 3000, ct);
 				if (st == null) { Stage = "راه‌اندازی"; continue; }
 				if (!st.Ready)
@@ -630,6 +637,41 @@ internal sealed class Candidate : IDisposable
 		return r;
 	}
 	int respawns;
+
+	/// <summary>
+	/// 0.11.6 (ترمیم سریع بعد از شبکهٔ ضعیف): اجرای دوبارهٔ موتور(های) همین روش روی همان پورت‌ها، در حالی که TUN و sing-box
+	/// بالا می‌مانند. موتوری که بعد از افت شبکه در backoff خودش گیر کرده یا اتصال‌های مرده نگه داشته، این‌طور در چند ثانیه با همان
+	/// نشانی (--quick-reconnect) دوباره وصل می‌شود؛ اتصال‌های گیرکردهٔ برنامه‌ها هم بسته می‌شوند و بی‌درنگ از نو ساخته می‌شوند.
+	/// لاگ قبلی هر موتور در *.prev.log می‌ماند. پردازش می‌سازد و taskkill صدا می‌زند؛ خارج از نخ رابط صدا زده شود.
+	/// </summary>
+	internal void Restart()
+	{
+		Proc p, h;
+		lock (pl) { if (disposed) return; p = proc; h = helper; proc = null; helper = null; }
+		var old = new List<IDisposable>(); if (p != null) old.Add(p); if (h != null) old.Add(h);
+		Cleanup.DisposeAll(old, 8000);
+		if (warps != null) foreach (var w in warps) w.Restart();
+		upstream?.Restart();
+		Tunnel.WaitPortFree(Outline ? HelperPort : Port, 3000);
+		lock (pl)
+		{
+			if (disposed) return;
+			if (Outline)
+			{
+				KeepLog(Name);
+				helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name);
+			}
+			if (!Outline || (Psiphon && args != null))
+			{
+				KeepLog("aether-" + Name);
+				proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			}
+		}
+	}
+	static void KeepLog(string n) { try { File.Copy(Path.Combine(Paths.Logs, n + ".log"), Path.Combine(Paths.Logs, n + ".prev.log"), true); } catch { } }
+
+	/// <summary>0.11.6: خروجی UDP را می‌برد؟ پراکسی Psiphon فقط TCP است (WARP از داخل Psiphon، یعنی Reverse، UDP را با MASQUE می‌برد).</summary>
+	internal bool UdpOk => !(Psiphon && !Reverse);
 
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
 	internal bool EngineAlive => Outline
@@ -758,7 +800,7 @@ internal sealed class Tunnel : IDisposable
 		try
 		{
 			return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-				.Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.Name != "RahVPN")
+				.Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && !NetWatch.IsOurs(n))
 				.SelectMany(n => n.GetIPProperties().UnicastAddresses)
 				.Any(u => u.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !u.Address.IsIPv6LinkLocal && !u.Address.IsIPv6SiteLocal
 					&& !System.Net.IPAddress.IsLoopback(u.Address) && (u.Address.GetAddressBytes()[0] & 0xE0) == 0x20);
@@ -782,7 +824,7 @@ internal sealed class Tunnel : IDisposable
 		try { await Task.WhenAny(pendingCleanup, Task.Delay(15000, ct)); } catch (OperationCanceledException) { throw; } catch { }
 		// 0.11.5-test: یک بودجهٔ کل از «اتصال» تا انتخاب روش (تنظیم «زمان اسکن»، جدول ScanLevel)؛ همهٔ حالت‌ها
 		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
-		var budget = new RaceBudget(ScanLevel.For(Methods.ScanSeconds));
+		var budget = new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds);
 		Candidate.Level = budget.Level; Candidate.Picks = null;
 		int strays = Proc.KillStrays();
 		if (strays > 0) log.Report(Err.Note(Err.StraysKilled, $"{strays} پردازش"));
@@ -793,7 +835,8 @@ internal sealed class Tunnel : IDisposable
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		var lv = budget.Level;
-		log.Report($"زمان اسکن: {lv.Title}" + (budget.Total.HasValue ? $" — انتخاب روش حداکثر تا ثانیهٔ {budget.Total.Value.TotalSeconds:0}" : " — بدون سقف کلی (هر مرحله مهلت خودش را دارد)"));
+		log.Report($"زمان اسکن: {lv.Title}" + (budget.Total.HasValue ? $" — انتخاب روش حداکثر تا ثانیهٔ {budget.Total.Value.TotalSeconds:0}" : " — بدون سقف کلی (هر مرحله مهلت خودش را دارد)")
+			+ $" • مهلت اتصال: {ConnectWait.Title(budget.ConnectWaitSec)} (تا ثانیهٔ {budget.GiveUpAt(mode).TotalSeconds:0})");
 		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود؛ 0.11.5: هم‌زمان با اسکن نشانی‌ها و در بودجهٔ جدول
 		var v6Task = DetectIPv6Async(ct, (int)budget.DetectV6.TotalMilliseconds);
 		// اسکن نشانی‌ها (همان نامزدهای همین حالت؛ کلیدهای لازم از ScanPlan.Inject، پس خودکار و هر روش دستی یکسان)
@@ -900,7 +943,8 @@ internal sealed class Tunnel : IDisposable
 					+ (c.FallbackNote != null ? " — جایگزین خودکار" : "") + (c.PeerNote != null ? $" [نشانی اسکن: {c.PeerNote}]" : ""));
 				if (c.Notice != null) log.Report("⚠ " + c.Notice);
 				bool firstOne = judge.Entries.Count == 0;
-				var en = judge.Connected(c.Name, c.Foreign, clock.Elapsed, c.Trace?.IsWarp == true);
+				// 0.11.6: «خارجی» از خروجی واقعی همین اتصال (loc)، نه فقط برچسب روش
+				var en = judge.Connected(c.Name, RaceJudge.IsForeignExit(c.Foreign, c.Trace?.Loc), clock.Elapsed, c.Trace?.IsWarp == true);
 				byEntry[en] = c;
 				pings[en] = RaceProbe.PingAsync(c.Port, ct); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
 				if (firstOne && pending.Count > 0)
@@ -930,8 +974,10 @@ internal sealed class Tunnel : IDisposable
 				Drop(losers);
 				if (finalists.Count == 1 || !plan.Phase2)
 				{
-					winner = byEntry[finalists[0]];
-					Backups.AddRange(finalists.Skip(1).Take(2).Select(e => byEntry[e]));
+					// 0.11.6: بدون مرحلهٔ ۲ هم ترجیح خروجی خارجی در خودکار (PingWinner)
+					var pw = judge.PingWinner(finalists);
+					winner = byEntry[pw];
+					Backups.AddRange(finalists.Where(e => e != pw).Take(2).Select(e => byEntry[e]));
 					if (finalists.Count > 1) log.Report("⚠ برای آزمون تأخیر و پهنای باند وقت نماند؛ بهترین پینگ انتخاب شد");
 				}
 				else
@@ -985,7 +1031,8 @@ internal sealed class Tunnel : IDisposable
 	/// <summary>v0.10.6: پورت‌های ثابت روش‌ها باید آزاد باشند (پردازش قبلی کامل بسته شده باشد).</summary>
 	static async Task WaitPortsFreeAsync(List<Candidate> all, IProgress<string> log, CancellationToken ct)
 	{
-		var ports = new HashSet<int>(all.SelectMany(c => c.Hybrid ? new[] { c.Port, c.Port + 1, c.GooglePort }.Concat(RoutePlan.HybridWarpPorts).Concat(new[] { RoutePlan.HybridUpNat64Port, RoutePlan.HybridUpNat64Port + 1, RoutePlan.HybridUpPsiphonPort }).ToArray()
+		// 0.11.6: پورت پراکسی Psiphon موتورهای «WARP از داخل Psiphon» (پورت + ۱۰۰) هم باید آزاد باشد
+		var ports = new HashSet<int>(all.SelectMany(c => c.Hybrid ? new[] { c.Port, c.Port + 1, c.GooglePort }.Concat(RoutePlan.HybridWarpPorts).Concat(RoutePlan.HybridWarpPorts.Select(p => p + 100)).Concat(new[] { RoutePlan.HybridUpNat64Port, RoutePlan.HybridUpNat64Port + 1, RoutePlan.HybridUpPsiphonPort }).ToArray()
 			: c.Outline ? new[] { c.Port, c.HelperPort, c.HelperPort + 1 } : c.Reverse ? new[] { c.Port, c.Port + 100 } : new[] { c.Port, c.Port + 10 }));
 		List<int> busy = null;
 		for (int i = 0; i < 10; i++)
@@ -998,6 +1045,11 @@ internal sealed class Tunnel : IDisposable
 		}
 		log.Report("⚠ " + Err.Note(Err.PortsBusy, string.Join("، ", busy)));
 	}
+
+	/// <summary>0.11.6: TUN برای این روش بالا آمد (رابط همان لحظه «متصل» نشان می‌دهد) / آزمون بعد از TUN رد شد و روش بعدی امتحان می‌شود.</summary>
+	internal Action<Candidate> TunReady, TunSwitch;
+	/// <summary>0.11.6: اتصال برقرار شد ولی آزمون عبور ترافیک سیستم بعد از TUN رد شد (TUN بالا ماند؛ پایش پیوسته).</summary>
+	internal bool StartedWithoutData;
 
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
@@ -1044,11 +1096,13 @@ internal sealed class Tunnel : IDisposable
 			},
 			StopTun = () => Task.Run(() => StopTun(log)),
 			Drop = c => { dropped.Add(c); if (active == c) active = null; Task.Run(() => Cleanup.DisposeAll(new[] { c }, 15000)); },
+			KeepLast = true, OnTunUp = c => TunReady?.Invoke(c), OnSwitch = c => TunSwitch?.Invoke(c),
 		};
 		try
 		{
 			var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);
 			if (got != null) { active = cand; return got; }
+			if (gate.KeptWithoutData && cand != null) { active = cand; StartedWithoutData = true; return cand.Trace; }
 		}
 		finally
 		{
@@ -1072,7 +1126,14 @@ internal sealed class Tunnel : IDisposable
 		bool engineDirect = c.Outline && !c.Psiphon;
 		bool hybrid = c.Hybrid;
 		string[] v6Exclude = engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0), new UTF8Encoding(false)); }
+		// 0.11.6 (رفع «اتصال فوری بعد از قطع شکست می‌خورد/اینترنت را می‌برد»): sing-box شناسهٔ کارت را از نامش می‌سازد و اگر کارت
+		// هم‌نامِ در حال حذف هنوز باشد همان را باز می‌کند (مسیرهای کهنه، «already exists»). هر TUN تازه نامی می‌گیرد که الان نیست.
+		string tunName = TunTeardown.PickName(OurAdapterNames(), lastTunName);
+		var goneSw = Stopwatch.StartNew();
+		while (OurAdapterNames().Contains(tunName, StringComparer.OrdinalIgnoreCase) && goneSw.ElapsedMilliseconds < TunTeardown.GoneWaitMs) await Task.Delay(150, ct);
+		if (goneSw.ElapsedMilliseconds > 300) log.Report($"… صبر برای حذف کامل کارت قبلی ({goneSw.Elapsed.TotalSeconds:0.0} ثانیه)");
+		lastTunName = tunName; currentTunName = tunName;
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();
@@ -1083,7 +1144,7 @@ internal sealed class Tunnel : IDisposable
 			await Task.Delay(500, ct);
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
-		log.Report($"کارت TUN بالا آمد ({tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
+		log.Report($"کارت TUN «{tunName}» بالا آمد ({tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
 	}
 
 	/// <summary>
@@ -1093,10 +1154,40 @@ internal sealed class Tunnel : IDisposable
 	void StopTun(IProgress<string> log)
 	{
 		var sw = Stopwatch.StartNew();
-		singBox?.StopGracefully(); singBox = null;
-		NetFix.Cleanup(false, log);
-		while (TunPresent() && sw.ElapsedMilliseconds < 5000) Thread.Sleep(250);
+		singBox?.StopGracefully(TunTeardown.StopWaitMs); singBox = null;
+		// 0.11.6: پاک‌سازی سنگین فقط اگر کارت بعد از مهلت حذفِ خود درایور هنوز مانده باشد (NetFix.AfterStop)
+		NetFix.AfterStop(log, sw, probe: false);
 		log?.Report($"TUN پایین آمد ({sw.Elapsed.TotalSeconds:0.0} ثانیه){(TunPresent() ? " ⚠ کارت هنوز هست" : "")}؛ اینترنت مستقیم سیستم برگشت");
+	}
+
+	/// <summary>0.11.6: نام کارت‌های RahVPN موجود (هر نام فقط یک بار).</summary>
+	internal static List<string> OurAdapterNames()
+	{
+		try { return NetworkInterface.GetAllNetworkInterfaces().Where(NetWatch.IsOurs).Select(n => n.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
+		catch { return new List<string>(); }
+	}
+	static string lastTunName; volatile string currentTunName;
+
+	/// <summary>0.11.6: صبر تا پورت محلی آزاد شود (پردازش قبلی واقعاً بسته شده باشد)؛ true اگر آزاد شد.</summary>
+	internal static bool WaitPortFree(int port, int maxMs)
+	{
+		var sw = Stopwatch.StartNew();
+		while (true)
+		{
+			try { if (!IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port)) return true; } catch { return true; }
+			if (sw.ElapsedMilliseconds >= maxMs) return false;
+			Thread.Sleep(150);
+		}
+	}
+
+	/// <summary>0.11.6: اجرای دوبارهٔ موتور روش فعال (TUN می‌ماند). false اگر تونل/روشی نیست.</summary>
+	internal bool RestartEngine(IProgress<string> log)
+	{
+		var a = active; if (a == null || singBox == null || singBox.Exited) return false;
+		var sw = Stopwatch.StartNew();
+		a.Restart();
+		log?.Report($"موتور {a.Name} دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)؛ TUN بالا ماند");
+		return true;
 	}
 
 	/// <summary>v0.12.0: وضعیت مسیرهای موتور ترکیبی برای لاگ و پیام خطا.</summary>
@@ -1155,17 +1246,22 @@ internal sealed class Tunnel : IDisposable
 		return await (first == a ? b : a);
 	}
 
-	static bool TunUp() => NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name.IndexOf("RahVPN", StringComparison.OrdinalIgnoreCase) >= 0 && n.OperationalStatus == OperationalStatus.Up);
+	bool TunUp() { var want = currentTunName; return NetworkInterface.GetAllNetworkInterfaces().Any(n => (want == null ? NetWatch.IsOurs(n) : string.Equals(n.Name, want, StringComparison.OrdinalIgnoreCase)) && n.OperationalStatus == OperationalStatus.Up); }
 
 	/// <summary>قطع کامل. اول sing-box (تا مسیرها و TUN را خودش پاک کند)، بعد موتور، بعد پاک‌سازی و آزمون اینترنت مستقیم.</summary>
 	/// <param name="repair">false هنگام بستن برنامه: فقط پاک‌سازی سبک، بدون ری‌استارت کارت شبکه</param>
 	internal void Dispose(IProgress<string> log, bool repair = true)
 	{
-		bool had = singBox != null;
-		singBox?.StopGracefully(); singBox = null;
-		active?.StopGracefully(); active = null;
+		// 0.11.6: قطع موازی — sing-box (Ctrl+C، حداکثر ۳ ثانیه، بعد اجباری) و موتور روش هم‌زمان بسته می‌شوند (قبلاً پشت‌سرهم، تا ۱۲+۸ ثانیه)
+		var sw = Stopwatch.StartNew();
+		var sb = singBox; var a = active; singBox = null; active = null; currentTunName = null;
+		bool had = sb != null;
+		var jobs = new List<Task>();
+		if (sb != null) jobs.Add(Task.Run(() => sb.StopGracefully(TunTeardown.StopWaitMs)));
+		if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
+		try { Task.WaitAll(jobs.ToArray(), 15000); } catch { }
 		if (!had && !TunPresent()) return;
-		if (repair) NetFix.AfterDisconnect(log); else NetFix.Cleanup(false, log);
+		NetFix.AfterStop(log, sw, probe: repair);
 	}
 	public void Dispose() => Dispose(null);
 
@@ -1230,6 +1326,53 @@ internal sealed class Tunnel : IDisposable
 /// </summary>
 internal static class NetFix
 {
+	/// <summary>
+	/// 0.11.6: بعد از بستن sing-box (قطع، یا پایین آوردن TUN بین نامزدها). کارت Wintun را خود درایور ناهم‌زمان حذف می‌کند؛ تا
+	/// TunTeardown.GraceMs فقط صبر (بدون PowerShell/pnputil/netsh). اگر رفت: فقط پاک کردن کش DNS (بدون پردازش) و یک آزمون سریع؛
+	/// اگر ماند: همان پاک‌سازی کامل قبلی. probe=false (بین نامزدهای TunGate): بدون آزمون اینترنت.
+	/// </summary>
+	internal static void AfterStop(IProgress<string> log, Stopwatch sinceStop, bool probe)
+	{
+		while (true)
+		{
+			var step = TunTeardown.Decide(Tunnel.TunPresent(), false, Proc_SingBoxRunning(), (int)sinceStop.ElapsedMilliseconds);
+			if (step == TunTeardown.Step.Done) break;
+			if (step == TunTeardown.Step.HeavyCleanup)
+			{
+				log?.Report(Err.Note(Err.AdapterLeft, $"کارت RahVPN بعد از {TunTeardown.GraceMs / 1000} ثانیه هنوز هست → پاک‌سازی کامل"));
+				if (probe) AfterDisconnect(log); else Cleanup(false, log);
+				return;
+			}
+			Thread.Sleep(100);
+		}
+		FlushDns();
+		if (!probe) return;
+		if (Probe()) return;
+		AfterDisconnect(log); // اینترنت مستقیم جواب نداد: مسیر قبلی (چند آزمون، پاک‌سازی، در صورت باقی‌مانده ترمیم عمیق)
+	}
+
+	/// <summary>0.11.6: DNSهای IPv4 کارت(های) فیزیکی مسیر پیش‌فرض (بدون کارت RahVPN)، به ترتیب.</summary>
+	internal static List<string> UplinkDns()
+	{
+		var l = new List<string>();
+		try
+		{
+			foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
+			{
+				if (n.OperationalStatus != OperationalStatus.Up || NetWatch.IsOurs(n) || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+				var ip = n.GetIPProperties();
+				if (!ip.GatewayAddresses.Any(g => g.Address != null && g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any))) continue;
+				foreach (var d in ip.DnsAddresses) if (d.AddressFamily == AddressFamily.InterNetwork) l.Add(d.ToString());
+			}
+		}
+		catch { }
+		return l;
+	}
+
+	[DllImport("dnsapi.dll", EntryPoint = "DnsFlushResolverCache")] static extern uint DnsFlushResolverCacheNative();
+	/// <summary>پاک کردن کش DNS ویندوز بدون اجرای ipconfig.</summary>
+	internal static void FlushDns() { try { DnsFlushResolverCacheNative(); } catch { Run("ipconfig", "/flushdns"); } }
+
 	/// <summary>بعد از هر قطع: پاک‌سازی سبک، و اگر اینترنت برنگشت، مرحله‌های عمیق‌تر.</summary>
 	internal static void AfterDisconnect(IProgress<string> log)
 	{
@@ -1263,10 +1406,11 @@ internal static class NetFix
 			+ "Get-DnsClientNrptRule -ErrorAction SilentlyContinue | Where-Object { $_.Comment -like '*sing-box*' -or $_.Comment -like '*RahVPN*' } | Remove-DnsClientNrptRule -Force -ErrorAction SilentlyContinue; "
 			+ "Clear-DnsClientCache -ErrorAction SilentlyContinue");
 		if (RemoveLeftoverAdapter()) log?.Report(Err.Note(Err.AdapterLeft));
-		Run("ipconfig", "/flushdns");
+		FlushDns();
 		Run("netsh", "interface ip delete destinationcache");
 		Run("netsh", "interface ipv6 delete destinationcache");
-		Run("netsh", "interface ip delete arpcache");
+		// 0.11.6: ARP کارت فیزیکی فقط در ترمیم دستی پاک می‌شود (پاک شدنش بعد از هر قطع، چند لحظه اینترنت سیستم را می‌برید)
+		if (full) Run("netsh", "interface ip delete arpcache");
 		if (full)
 		{
 			Run("netsh", "winhttp reset proxy");
@@ -1341,20 +1485,15 @@ internal static class NetFix
 	internal static bool Probe()
 	{
 		var targets = new (string Host, int Port)[] { ("1.1.1.1", 443), ("8.8.8.8", 53), ("178.22.122.100", 53), ("www.aparat.com", 443) };
-		var tasks = targets.Select(t => Task.Run(() =>
+		// 0.11.6: اولین مقصدِ جواب‌داده کافی است (قبلاً Task.WaitAll منتظر کندترین/بسته‌ترین مقصد می‌ماند: هر آزمون ۴ ثانیه)
+		return TunTeardown.AnyTrue(targets.Select(t => (Func<bool>)(() =>
 		{
-			try
-			{
-				using var c = new TcpClient();
-				var ar = c.BeginConnect(t.Host, t.Port, null, null);
-				bool ok = ar.AsyncWaitHandle.WaitOne(4000) && c.Connected;
-				try { c.EndConnect(ar); } catch { }
-				return ok;
-			}
-			catch { return false; }
-		})).ToArray();
-		try { Task.WaitAll(tasks, 6000); } catch { }
-		return tasks.Any(t => t.IsCompleted && !t.IsFaulted && t.Result);
+			using var c = new TcpClient();
+			var ar = c.BeginConnect(t.Host, t.Port, null, null);
+			bool ok = ar.AsyncWaitHandle.WaitOne(4000) && c.Connected;
+			try { c.EndConnect(ar); } catch { }
+			return ok;
+		})), TunTeardown.ProbeCapMs);
 	}
 
 	static string Ps(string script, int timeout = 20000) =>
