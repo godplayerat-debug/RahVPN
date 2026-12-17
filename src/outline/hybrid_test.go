@@ -362,6 +362,61 @@ func TestHybridGoogleOnlyGoogleRoute(t *testing.T) {
 	}
 }
 
+// 0.11.3: Google Play, Firebase, Gemini… refuse Iranian addresses. The Google route is serverless (Iranian IP), so these
+// must leave on WARP even when they arrive on the Google listener, never on Direct, and fall back to the Google route
+// only when WARP fails.
+func TestHybridSanctionedGoogleUsesWarp(t *testing.T) {
+	direct := newFake(t, "DIRECT", "ok", 0)
+	warp := newFake(t, "WARP", "ok", 200*time.Millisecond) // slower than Direct: must still be the only one used
+	google := newFake(t, "GOOGLE", "ok", 0)
+	r := newRig(t, direct, warp, google)
+	for _, sni := range []string{"play.googleapis.com", "play-fe.googleapis.com", "android.clients.google.com", "play.google.com",
+		"gemini.google.com", "firebaseinstallations.googleapis.com", "x.firebaseio.com", "dl.google.com", "developer.android.com"} {
+		for _, srv := range []*socksServer{r.srv, r.gsrv} {
+			got, err := tlsReq(t, srv, sni)
+			if err != nil || got != "\x16WARP" {
+				t.Fatalf("%s: got %q %v, want WARP (a foreign exit)", sni, got, err)
+			}
+		}
+	}
+	if r.nd.Load() != 0 || r.ng.Load() != 0 {
+		t.Fatalf("sanctioned hosts touched Direct (%d) / Google route (%d)", r.nd.Load(), r.ng.Load())
+	}
+	if r.h.mem.Len() != 0 {
+		t.Fatal("sanctioned hosts are not raced, so nothing is remembered")
+	}
+	if !strings.Contains(r.h.statsLine(), "fx=18") {
+		t.Fatalf("foreign-exit counter: %s", r.h.statsLine())
+	}
+	// the rest of Google keeps the fast serverless route
+	if got, err := tlsReq(t, r.srv, "www.youtube.com"); err != nil || got != "\x16GOOGLE" {
+		t.Fatalf("youtube: got %q %v, want the Google route", got, err)
+	}
+	// WARP down → the Google route is the last resort (better an answer than none)
+	warp.set("reset", 0)
+	if got, err := tlsReq(t, r.gsrv, "play.googleapis.com"); err != nil || got != "\x16GOOGLE" {
+		t.Fatalf("warp down: got %q %v, want the Google route as the last resort", got, err)
+	}
+	if r.nd.Load() != 0 {
+		t.Fatal("Direct must never serve a sanctioned host")
+	}
+}
+
+func TestHybridForeignExitDomains(t *testing.T) {
+	for _, h := range []string{"play.googleapis.com", "PLAY.GOOGLEAPIS.COM.", "android.clients.google.com", "gemini.google.com",
+		"generativelanguage.googleapis.com", "abc.firebaseio.com", "dl.google.com", "labs.google", "developer.android.com"} {
+		if !needsForeignExit(h) {
+			t.Errorf("%s must leave on WARP", h)
+		}
+	}
+	for _, h := range []string{"www.google.com", "www.youtube.com", "fonts.gstatic.com", "www.googleapis.com", "play-lh.googleusercontent.com",
+		"notplay.google.com.evil.net", "myfirebaseio.com", "142.250.185.78", ""} {
+		if needsForeignExit(h) {
+			t.Errorf("%s must keep its normal route", h)
+		}
+	}
+}
+
 func TestHybridGoogleRouteFailover(t *testing.T) {
 	good := newFake(t, "EDGE-GOOD", "ok", 0)
 	bad := newFake(t, "EDGE-BAD", "reset", 0)

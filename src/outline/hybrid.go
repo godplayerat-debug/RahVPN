@@ -66,6 +66,32 @@ var googleSuffixes = []string{
 	"goo.gl", "g.co", "recaptcha.net", "1e100.net",
 }
 
+// googleForeignExitSuffixes (0.11.3): Google services that refuse Iranian addresses because of US sanctions (Play Store,
+// Firebase, Gemini, developer downloads, Cloud…). The Google route is serverless, so Google sees the user's Iranian IP
+// and these answer with an error (Play: "Error retrieving information from server", the app then drops). They go out on
+// WARP (a foreign exit) only, even when the sing-box Google rule sent them to the Google listener, and they are never
+// raced against Direct (Direct is the same Iranian IP). Only if WARP fails every try does the Google route get them.
+var googleForeignExitSuffixes = []string{
+	"play.google.com", "play.googleapis.com", "play-fe.googleapis.com", "playatoms-pa.googleapis.com",
+	"android.clients.google.com", "android.apis.google.com", "payments.google.com", "pay.google.com",
+	"firebase.google.com", "firebaseinstallations.googleapis.com", "firebaseremoteconfig.googleapis.com",
+	"firebasestorage.googleapis.com", "firestore.googleapis.com", "firebaseio.com", "firebaseapp.com", "crashlytics.com",
+	"gemini.google.com", "bard.google.com", "aistudio.google.com", "generativelanguage.googleapis.com",
+	"notebooklm.google.com", "labs.google", "ai.google.dev",
+	"developer.android.com", "developers.google.com", "source.android.com", "android.googlesource.com",
+	"dl.google.com", "dl-ssl.google.com", "maven.google.com", "cloud.google.com", "console.cloud.google.com",
+	"colab.research.google.com",
+}
+
+// needsForeignExit: must this host leave from a non-Iranian address (WARP)?
+func needsForeignExit(host string) bool {
+	host = normHost(host)
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	return hasSuffix(host, googleForeignExitSuffixes)
+}
+
 // googleRealIPSuffixes: Google hosts that are served by a specific cache node, not by any front end; they keep the real
 // (DoH-resolved) address and only get the TLS desync (a clean front-end IP would not serve rrN---sn-….googlevideo.com).
 var googleRealIPSuffixes = []string{"googlevideo.com", "gvt1.com", "1e100.net"}
@@ -210,6 +236,7 @@ type hybrid struct {
 	pctx                              context.Context
 	pcancel                           context.CancelFunc
 	viaGoogleListener                 atomic.Int64 // connections that arrived on the Google listener (sing-box route rule)
+	foreignExit                       atomic.Int64 // 0.11.3: sanctioned Google connections sent to WARP (fx=)
 	wins                              [3]atomic.Int64
 	up                                [3]atomic.Int32 // warm status per route: 1 ok, 0 unknown/down
 	gpool                             func() int      // clean Google IPs ready
@@ -244,8 +271,8 @@ func (h *hybrid) statsLine() string {
 	if h.gpool != nil {
 		g = h.gpool()
 	}
-	return fmt.Sprintf("direct=%d warp=%d google=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d wins=direct:%d,warp:%d,google:%d",
-		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(),
+	return fmt.Sprintf("direct=%d warp=%d google=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d wins=direct:%d,warp:%d,google:%d",
+		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(), h.foreignExit.Load(),
 		h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load())
 }
 
@@ -587,26 +614,47 @@ func other(k routeKind) routeKind {
 	return routeDirect
 }
 
+// only serves a connection on one route, retried up to googleTries times; it counts the win.
+func (h *hybrid) only(ctx context.Context, kind routeKind, host string, ip netip.Addr, port string, first []byte, send bool) attempt {
+	var a attempt
+	for n := 0; n < h.googleTries; n++ {
+		a = h.try(ctx, kind, host, ip, port, first, send, n)
+		if a.err == nil && !send && len(first) > 0 {
+			if _, err := a.conn.Write(first); err != nil {
+				a.conn.Close()
+				a.conn, a.err = nil, err
+			}
+		}
+		if a.err == nil {
+			h.wins[kind].Add(1)
+			return a
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return a
+}
+
 // open picks the route for one client connection and returns the upstream with the server's first bytes.
 func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port string, first []byte, forceGoogle bool) (attempt, error) {
 	send := replayable(first)
+	if needsForeignExit(host) {
+		// 0.11.3: sanctioned Google services: WARP only (a foreign exit), never Direct, nothing remembered
+		h.foreignExit.Add(1)
+		if a := h.only(ctx, routeWarp, host, ip, port, first, send); a.err == nil {
+			return a, nil
+		} else if ctx.Err() != nil {
+			return a, fmt.Errorf("warp (foreign exit): %v", a.err)
+		} else {
+			h.log("hybrid: %s: WARP failed (%v) → Google route (Google may refuse an Iranian address)", host, a.err)
+		}
+		forceGoogle = true
+	}
 	if forceGoogle || isGoogleHost(host) {
-		var a attempt
-		for n := 0; n < h.googleTries; n++ {
-			a = h.try(ctx, routeGoogle, host, ip, port, first, send, n)
-			if a.err == nil && !send && len(first) > 0 {
-				if _, err := a.conn.Write(first); err != nil {
-					a.conn.Close()
-					a.conn, a.err = nil, err
-				}
-			}
-			if a.err == nil {
-				h.wins[routeGoogle].Add(1)
-				return a, nil
-			}
-			if ctx.Err() != nil {
-				break
-			}
+		a := h.only(ctx, routeGoogle, host, ip, port, first, send)
+		if a.err == nil {
+			return a, nil
 		}
 		return a, fmt.Errorf("google route: %v", a.err)
 	}

@@ -35,7 +35,8 @@ $mutants = @(
   @{ n = '0.11.2: no warm deadline (ready only when Direct or WARP works)'; f = 'hybrid_run.go'; o = "		case <-warmT:`n			if anyUp() {"; r = "		case <-warmT:`n			if false {"; t = 'TestHybridReadyAtWarmDeadline' },
   @{ n = '0.11.2: warm-up never gives up'; f = 'hybrid_run.go'; o = "		case <-deadline:`n			return anyUp()"; r = "		case <-deadline:`n			continue"; t = 'TestHybridWarmGivesUpWhenNothingWorks' },
   @{ n = '0.11.2: relay waits for both directions after a reset (leak)'; f = 'socks.go'; o = "	if err := <-errc; err != nil {`n		c.Close()`n		up.Close()`n	}"; r = "	<-errc"; t = 'TestHybridRelayResetClosesBoth' },
-  @{ n = '0.11.2: no cap on concurrent per-service measurements'; f = 'hybrid.go'; o = 'if h.probeN.Add(1) > h.probeMax {'; r = 'if h.probeN.Add(1) > 1<<30 {'; t = 'TestHybridProbeConcurrencyCapped' }
+  @{ n = '0.11.2: no cap on concurrent per-service measurements'; f = 'hybrid.go'; o = 'if h.probeN.Add(1) > h.probeMax {'; r = 'if h.probeN.Add(1) > 1<<30 {'; t = 'TestHybridProbeConcurrencyCapped' },
+  @{ n = '0.11.3: sanctioned Google services take the serverless Google route (Iranian IP)'; f = 'hybrid.go'; o = '	if needsForeignExit(host) {'; r = '	if false {'; t = 'TestHybridSanctionedGoogleUsesWarp' }
 )
 Push-Location src/outline
 $survived = 0

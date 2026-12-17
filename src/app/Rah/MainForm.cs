@@ -97,7 +97,7 @@ internal sealed class MainForm : Form
 	/// v0.11.2: نسخه از خود فایل (InformationalVersion = &lt;Version&gt; فایل csproj). باگ: ثابت دستی "0.11.0" در ساخت 0.11.1 جا مانده بود؛
 	/// عنوان پنجره و برچسب «نسخهٔ …» 0.11.0 نشان می‌دادند و بررسی به‌روزرسانی/heartbeat نسخهٔ اشتباه می‌فرستاد (0.11.1 «جدیدتر» دیده می‌شد).
 	/// </summary>
-	internal static readonly string Version = VersionCmp.Plain(InfoVersion(), "0.11.2");
+	internal static readonly string Version = VersionCmp.Plain(InfoVersion(), "0.11.3");
 	static string InfoVersion()
 	{
 		try { return ((System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(typeof(MainForm).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute)))?.InformationalVersion; }
