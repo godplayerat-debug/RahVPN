@@ -37,6 +37,19 @@ object IranRoutes {
     }
 }
 
+/**
+ * 0.11.1: آدرس‌ها و مسیرهای IPv6 تونل. قبلاً fdfe:dcba:9876::1/126 و ::/0 به TUN داده می‌شد؛ اندروید شبکه را IPv6دار می‌دید،
+ * DNS رکورد AAAA برمی‌گرداند و برنامه‌های گوگل (پلی، جی‌میل، یوتیوب) اول IPv6 را امتحان می‌کردند. ترافیک IPv6 از hev به SOCKS
+ * موتورهایی می‌رفت که به IPv6 نمی‌رسند، پس اتصال گیر می‌کرد یا قطع می‌شد («گوگل پلی خطا می‌دهد و قطع می‌شود»).
+ * حالا تونل فقط IPv4 است. اندروید ترافیک خانواده‌ای را که در VPN آدرس ندارد مسدود می‌کند (allowFamily صدا زده نمی‌شود)،
+ * پس IP ایرانی نشت نمی‌کند و برنامه‌ها فوراً (ENETUNREACH) به IPv4 برمی‌گردند.
+ */
+object TunPlan {
+    val ADDRESSES: List<Pair<String, Int>> = listOf("172.19.0.1" to 30)
+    val ROUTES6: List<Pair<String, Int>> = emptyList()
+    fun hasIpv6(): Boolean = ADDRESSES.any { ':' in it.first } || ROUTES6.isNotEmpty()
+}
+
 /** ریاضی بازه‌های IPv4 (بدون وابستگی به اندروید، برای آزمون واحد). */
 object Cidr {
     fun parse(s: String): Pair<Long, Int> {

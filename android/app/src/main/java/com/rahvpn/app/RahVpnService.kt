@@ -83,9 +83,10 @@ class RahVpnService : VpnService() {
             try {
                 val b = Builder()
                     .setSession(getString(R.string.app_name)).setMtu(1500).setBlocking(false)
-                    .addAddress("172.19.0.1", 30).addAddress("fdfe:dcba:9876::1", 126)
-                    .addRoute("::", 0)   // IPv6 هم وارد تونل می‌شود تا IP ایرانی نشت نکند
                     .setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+                // 0.11.1: فقط IPv4 (TunPlan): IPv6 نه وارد تونل می‌شود نه نشت می‌کند (اندروید خانوادهٔ بدون آدرس در VPN را مسدود می‌کند)
+                for ((a, l) in TunPlan.ADDRESSES) b.addAddress(a, l)
+                for ((a, l) in TunPlan.ROUTES6) b.addRoute(a, l)
                 IranRoutes.apply(this, b, App.prefs(this).getBoolean("irDirect", true))
                 NetWatch.uplink(this)?.let { b.setUnderlyingNetworks(arrayOf(it)) }
                 val domainSplit = applySplit(b, split)
