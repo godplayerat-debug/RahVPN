@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"encoding/binary"
 	"io"
 	"net"
@@ -15,10 +16,11 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-type fakeA struct{ n int }
+// n is written by the engine goroutine that answers the packet and read by the test: atomic (go test -race)
+type fakeA struct{ n atomic.Int64 }
 
 func (f *fakeA) Query(ctx context.Context, q dnsmessage.Question) (*dnsmessage.Message, error) {
-	f.n++
+	f.n.Add(1)
 	m := &dnsmessage.Message{Header: dnsmessage.Header{Response: true}, Questions: []dnsmessage.Question{q}}
 	if q.Type == dnsmessage.TypeA {
 		m.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 60},
@@ -90,7 +92,7 @@ func TestSocksUDPDNS(t *testing.T) {
 	if m := ask(dnsmessage.TypeAAAA); len(m.Answers) != 0 || m.RCode != dnsmessage.RCodeSuccess {
 		t.Fatalf("AAAA with NAT64: rcode %v answers %d (want empty)", m.RCode, len(m.Answers))
 	}
-	if res.n != 1 {
-		t.Fatalf("resolver asked %d times, want 1 (AAAA must not leave)", res.n)
+	if n := res.n.Load(); n != 1 {
+		t.Fatalf("resolver asked %d times, want 1 (AAAA must not leave)", n)
 	}
 }
