@@ -16,6 +16,8 @@ $mutants = [ordered]@{
   'mac1-over-client-id' = @('wg', '		var mac1 = Blake2s(msg.Take(116)', ('		if (clientId != null) Array.Copy(clientId, 0, msg, 1, 3);' + "`n" + '		var mac1 = Blake2s(msg.Take(116)'))
   'no-client-id' = @('wg', 'if (clientId != null && clientId.Length == 3) Array.Copy(clientId, 0, msg, 1, 3);', '')
   'stage2-no-junk' = @('scan', 'WgProbeAsync(ep, k, timeoutMs, ct, Junk);', 'WgProbeAsync(ep, k, timeoutMs, ct, 0);')
+  'masque-random-range-ips' = @('plan', 'foreach (var s in MasqueGatewaysV4) Add(new Ep(IPAddress.Parse(s), 443));', ('foreach (var s in MasqueGatewaysV4) Add(new Ep(IPAddress.Parse(s), 443));' + "`n" + '		var its = MasquePrefixesV4.Select(c => Sample(c, rnd).GetEnumerator()).ToList();' + "`n" + '		for (int guard = 0; l.Count < n && guard < 600; guard++) { var e = its[guard % its.Count]; if (e.MoveNext()) Add(new Ep(e.Current, 443)); }'))
+  'masque-cache-unfiltered' = @('plan', 'c.Ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && IsMasqueGateway(c.Ip) && c.Port == 443) Add(c);', 'c.Ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) Add(c);')
   'x25519-no-clamp' = @('wg', 'k[0] &= 248; k[31] &= 127; k[31] |= 64;', '')
 }
 $bad = 0

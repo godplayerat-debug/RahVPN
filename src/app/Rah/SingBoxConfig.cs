@@ -41,6 +41,13 @@ internal static class SingBoxConfig
 		return "1.1.1.1";
 	}
 
+	/// <summary>
+	/// 0.11.6 (مورد ۷، سرعت): MTU کارت TUN = پیش‌فرض خود sing-box (۹۰۰۰). با پشتهٔ «system» هر بسته دو بار از Wintun و ترجمهٔ NAT
+	/// sing-box می‌گذرد؛ با ۱۴۰۰ (مقدار قبلی) برای همان داده حدود شش برابر بسته و CPU بیشتر لازم بود. TCP در sing-box تمام می‌شود و
+	/// اندازهٔ بستهٔ بیرون از کارت فیزیکی و موتور تعیین می‌شود، پس MTU بزرگ‌تر بیرون از سیستم دیده نمی‌شود.
+	/// </summary>
+	internal const int TunMtu = 9000;
+
 	internal const string GoogleCcRegex = "(^|\\\\.)google\\\\.(com?\\\\.)?[a-z]{2,3}$";
 
 	/// <param name="dnsViaProxyUdp">v0.11.0: DNS راه دور با UDP از داخل SOCKS به خود موتور rah-outline (شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم):
@@ -108,7 +115,7 @@ internal static class SingBoxConfig
     "strategy": "ipv4_only"
   },
   "inbounds": [
-    { "type": "tun", "tag": "tun-in", "interface_name": "{{tunName}}", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": 1400,
+    { "type": "tun", "tag": "tun-in", "interface_name": "{{tunName}}", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": {{TunMtu}},
       "auto_route": true, "strict_route": true, "stack": "system"{{exclude}} }
   ],
   "outbounds": [

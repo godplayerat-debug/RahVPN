@@ -144,6 +144,7 @@ namespace Rah { static class P {
 			Ok("REPRO: TCP-only exit (Psiphon) rejects UDP at once (0.11.5: QUIC black-holed until the app's timeout)", ps.Contains("{ \"network\": \"udp\", \"action\": \"reject\" }") && !wg.Contains("{ \"network\": \"udp\", \"action\": \"reject\" }"));
 			Ok("UDP reject comes after the Iran/LAN direct rules (those keep UDP)", ps.IndexOf("\"network\": \"udp\", \"action\": \"reject\"") > ps.IndexOf("\"ip_is_private\": true"));
 			Ok("split «only these through the tunnel»: other apps' UDP is never rejected", !only.Contains("{ \"network\": \"udp\", \"action\": \"reject\" }"));
+			Ok("TUN MTU = sing-box default 9000 (0.11.5: 1400, ~6x the packets through Wintun + the system stack)", ps.Contains("\"mtu\": 9000,") && SingBoxConfig.TunMtu == 9000);
 			Ok("engine DNS and TUN name land in the config", ps.Contains("\"tag\": \"dns-engine\", \"server\": \"10.0.0.1\"") && ps.Contains("\"interface_name\": \"RahVPN2\""));
 		}
 
@@ -155,6 +156,7 @@ namespace Rah { static class P {
 			Ok("disconnect stops sing-box and the engine in parallel, light cleanup unless something is left", eng.Contains("jobs.Add(Task.Run(() => sb.StopGracefully(TunTeardown.StopWaitMs)));") && eng.Contains("NetFix.AfterStop(log, sw, probe: repair);"));
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
+			Ok("hybrid: WARP engines that exit while warming are started again (0.11.5: only after «connected»)", eng.Contains("if (Hybrid) foreach (var wn in RespawnDeadWarps())"));
 			Ok("IPv6 detection ignores every RahVPN adapter (RahVPN2 too)", eng.Contains("!NetWatch.IsOurs(n)) ") || eng.Contains("&& !NetWatch.IsOurs(n))"));
 		}
 

@@ -141,15 +141,27 @@ internal static class ScanPlan
 		return l;
 	}
 
-	/// <summary>صف MASQUE روی HTTP/2 (TCP 443): cache، دروازه‌های تأییدشده و بعد نمونهٔ دو بازهٔ MASQUE.</summary>
+	/// <summary>
+	/// 0.11.6: فقط دروازه‌های واقعی MASQUE کلادفلر (162.159.198.1 و .2، همان‌ها که کلاینت WARP اعلام می‌کند). باگ 0.11.5 (آزمون
+	/// میدانی): اسکن IPهای تصادفی کل دو بازهٔ /24 را با دست‌دهی TLS می‌سنجید؛ همهٔ آن IPها TLS کلادفلر جواب می‌دهند ولی فقط دروازه‌ها
+	/// MASQUE دارند و بقیه به CONNECT-IP «status 400» می‌دهند؛ «سریع‌ترین» اغلب همین‌ها بود، به موتور داده می‌شد و هفت روز در cache
+	/// اول صف می‌ماند (موتور تا PeerFallbackSec وصل نمی‌شد). حالا صف و cache فقط این دروازه‌هاست و بین آن‌ها با زمان TLS انتخاب می‌شود.
+	/// </summary>
+	internal static readonly string[] MasqueGatewaysV4 = { "162.159.198.1", "162.159.198.2" };
+	internal static bool IsMasqueGateway(IPAddress ip)
+	{
+		if (ip == null) return false;
+		if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6) { var b = ip.GetAddressBytes(); ip = new IPAddress(new[] { b[12], b[13], b[14], b[15] }); } // داخل /96 NAT64
+		return MasqueGatewaysV4.Contains(ip.ToString());
+	}
+
+	/// <summary>صف MASQUE روی HTTP/2 (TCP 443): cache (فقط دروازه‌ها) و بعد دروازه‌های MASQUE.</summary>
 	internal static List<Ep> MasquePoolV4(int n, IEnumerable<Ep> cached, Random rnd)
 	{
 		var l = new List<Ep>(); var seen = new HashSet<Ep>();
 		void Add(Ep e) { if (l.Count < n && e != null && seen.Add(e)) l.Add(e); }
-		foreach (var c in cached ?? Enumerable.Empty<Ep>()) if (c != null && c.Ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) Add(c);
-		foreach (var s in MasqueSeedsV4) Add(new Ep(IPAddress.Parse(s), 443));
-		var its = MasquePrefixesV4.Select(c => Sample(c, rnd).GetEnumerator()).ToList();
-		for (int guard = 0; l.Count < n && guard < 600; guard++) { var e = its[guard % its.Count]; if (e.MoveNext()) Add(new Ep(e.Current, 443)); }
+		foreach (var c in cached ?? Enumerable.Empty<Ep>()) if (c != null && c.Ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && IsMasqueGateway(c.Ip) && c.Port == 443) Add(c);
+		foreach (var s in MasqueGatewaysV4) Add(new Ep(IPAddress.Parse(s), 443));
 		return l;
 	}
 
@@ -157,7 +169,7 @@ internal static class ScanPlan
 	{
 		var l = new List<Ep>(); var seen = new HashSet<Ep>();
 		void Add(Ep e) { if (l.Count < n && e != null && seen.Add(e)) l.Add(e); }
-		foreach (var c in cached ?? Enumerable.Empty<Ep>()) Add(c);
+		foreach (var c in cached ?? Enumerable.Empty<Ep>()) if (c != null && IsMasqueGateway(c.Ip)) Add(c);
 		Add(new Ep(Embed(prefix, IPAddress.Parse(Nat64MasqueDefault)), 443));
 		foreach (var e in MasquePoolV4(n * 2, null, rnd)) Add(new Ep(Embed(prefix, e.Ip), e.Port));
 		return l;

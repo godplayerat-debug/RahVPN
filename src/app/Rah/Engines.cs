@@ -1144,7 +1144,7 @@ internal sealed class Tunnel : IDisposable
 			await Task.Delay(500, ct);
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
-		log.Report($"کارت TUN «{tunName}» بالا آمد ({tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
+		log.Report($"کارت TUN بالا آمد («{tunName}»، {tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
 	}
 
 	/// <summary>

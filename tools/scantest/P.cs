@@ -131,7 +131,12 @@ static class P {
 				&& n64.All(e => e.Ip.GetAddressBytes().Take(12).SequenceEqual(IPAddress.Parse("2a01:4f9:c010:3f02:64::").GetAddressBytes().Take(12))), n64[0].ToString());
 			Ok("embed IPv4 in /96", ScanPlan.Embed("2a00:1098:2b::", IPAddress.Parse("188.114.97.1")).ToString() == "2a00:1098:2b::bc72:6101");
 			var mq = ScanPlan.MasquePoolV4(50, null, new Random(3));
-			Ok("MASQUE pool: 50 on 443 in 162.159.198/199, verified gateways first", mq.Count == 50 && mq.All(e => e.Port == 443 && (e.Ip.ToString().StartsWith("162.159.198.") || e.Ip.ToString().StartsWith("162.159.199."))) && mq[0].ToString() == "162.159.198.1:443");
+			// 0.11.6 REPRO (آزمون میدانی 0.11.5): IPهای تصادفی بازه TLS جواب می‌دهند ولی CONNECT-IP «status 400»؛ فقط دروازه‌های MASQUE
+			Ok("REPRO 0.11.6: MASQUE pool = real MASQUE gateways only (random range IPs answered TLS but connect-ip 400)", mq.Count == 2 && mq.All(e => e.Port == 443 && ScanPlan.IsMasqueGateway(e.Ip)) && mq[0].ToString() == "162.159.198.1:443", string.Join(",", mq));
+			var mqc = ScanPlan.MasquePoolV4(50, new[] { E("162.159.198.37:443"), E("162.159.198.2:443") }, new Random(3));
+			Ok("REPRO 0.11.6: a cached non-gateway (connect-ip 400) is dropped; a cached gateway stays first", mqc.Count == 2 && mqc[0].ToString() == "162.159.198.2:443" && !mqc.Any(e => e.ToString() == "162.159.198.37:443"));
+			var mqn = ScanPlan.Nat64MasquePool("2a01:4f8:c2c:123f:64::", 6, new[] { E("[2a01:4f8:c2c:123f:64::a29f:c625]:443") }, new Random(3));
+			Ok("NAT64 MASQUE pool: gateways inside the prefix only", mqn.All(e => ScanPlan.IsMasqueGateway(e.Ip)) && mqn.Count == 2, string.Join(",", mqn));
 		}
 
 		// ── انتخاب: REPRO اولین جواب‌دهنده ≠ سریع‌ترین ──
