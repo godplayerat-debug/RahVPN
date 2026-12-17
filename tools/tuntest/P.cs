@@ -443,7 +443,7 @@ namespace Rah { static class P {
 				&& TunCheck.PathFor(false, true, false, false) == TunPath.Engine && TunCheck.WindowMs(TunPath.Engine) == 55000 && TunCheck.PathFor(true, true, false, false) == TunPath.Hybrid && TunCheck.WindowMs(TunPath.Hybrid) == 55000);
 			Is("a reverse exit (warp=on, other IP than the race) passes the Warp judge", TunCheck.Judge(TunPath.Warp, true, false, T("104.28.1.1", "GB", "LHR", "on"), T("5.1.1.1", "IR"), T("104.28.9.9", "DE", "FRA", "on"), -1, -1) == null);
 			var prog = new List<string>();
-			var vp = new TunVerify { Path = TunPath.Warp, Targets = new[] { "http://127.0.0.1:1/cdn-cgi/trace" }, Dns = _ => Task.FromResult(false), WindowMs = 2500, TryMs = 500, GapMs = 200, Progress = prog.Add, ProgressEveryMs = 0 };
+			var vp = new TunVerify { Path = TunPath.Warp, Targets = new[] { "http://127.0.0.1:1/cdn-cgi/trace" }, Dns = _ => Task.FromResult(false), WindowMs = 9000, TryMs = 500, GapMs = 200, Progress = prog.Add, ProgressEveryMs = 0 };
 			await vp.RunAsync(CancellationToken.None);
 			var prog2 = new List<string>();
 			await new TunVerify { Path = TunPath.Warp, Targets = new[] { "http://127.0.0.1:1/cdn-cgi/trace" }, Dns = _ => Task.FromResult(false), WindowMs = 2500, TryMs = 500, GapMs = 200, Progress = prog2.Add }.RunAsync(CancellationToken.None);
