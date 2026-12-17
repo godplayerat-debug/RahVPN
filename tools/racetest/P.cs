@@ -230,7 +230,7 @@ namespace Rah { static class P {
 		foreach (int T in new[] { 10, 20, 30 })
 		{
 			var b = RaceBudget.Of(T); double worst = 0; bool ok = true; string bad = "";
-			for (double t = 0; t <= T; t += 0.05)
+			for (double t = 0; t <= T - 0.5; t += 0.05) // اولین اتصال بعد از سقف: آزمون‌های REPRO E102 پایین
 				for (int f = 1; f <= 4; f++)
 				{
 					var e = b.Phase1End(S(t)); var pl = b.After(e, f);
@@ -252,6 +252,22 @@ namespace Rah { static class P {
 			Ok("unlimited: every step still has its own timeout", u.Phase1End(S(50)) == S(50) && pl.Phase2 && pl.Delay <= S(6) && pl.Bandwidth <= S(8) && pl.PingWait <= S(2));
 			Ok("unlimited: 4 finalists, deeper", new RaceJudge(false, u).PickFinalists().Count == 0 && u.Level.Finalists == 4);
 		}
+		// ── 0.11.5 REPRO E102 (آزمون میدانی ۲۰۲۶-۱۲-۱۷): روی اینترنت کند (دست‌دهی TLS شش ثانیه) هیچ روشی تا ثانیهٔ ۲۹٫۵ وصل نشد و
+		// مسابقه با E102 تمام شد، در حالی که موتورها کمی بعد وصل می‌شدند. حالا بودجه سقف «انتخاب» است و تا مهلت قدیمی هر حالت منتظر
+		// اولین اتصال می‌ماند؛ اولین اتصال دیرتر از سقف همان لحظه انتخاب می‌شود (بدون مرحلهٔ ۲).
+		foreach (int T in new[] { 10, 20, 30 })
+		{
+			var b = RaceBudget.Of(T);
+			Ok($"REPRO E102 {T} s budget: no method yet at the cap is not a failure — keep waiting for the first connect (auto 90, hybrid 150, outline/direct 180 s)",
+				b.GiveUpAt(Mode.Auto) == S(90) && b.GiveUpAt(Mode.WireGuard) == S(90) && b.GiveUpAt(Mode.Hybrid) == S(150) && b.GiveUpAt(Mode.Outline) == S(180) && b.GiveUpAt(Mode.Direct) == S(180),
+				b.GiveUpAt(Mode.Auto).ToString());
+			var late = S(T + 7);
+			var e = b.Phase1End(late); var pl = b.After(e, 3);
+			Ok($"REPRO E102 {T} s budget: first connect after the cap ends phase 1 at that moment, no phase 2 (picked at once)", e == late && !pl.Phase2 && pl.Sum == TimeSpan.Zero, $"phase1 end {e.TotalSeconds:0.0}, plan {pl.Sum.TotalSeconds:0.0}");
+			var j = new RaceJudge(true, b); var x = j.Connected("wg", false, late, true);
+			Ok($"REPRO E102 {T} s budget: judge ends phase 1 at the late first connect", j.Phase1End == late);
+		}
+		Ok("GiveUpAt never earlier than the selection deadline (unlimited)", RaceBudget.Of(0).GiveUpAt(Mode.Auto) >= RaceBudget.Of(0).ConnectDeadline(Mode.Auto));
 		// ── 0.11.5: TunGate — اینترنت سیستم پیش از وصل شدن قطع نمی‌شود ──
 		{
 			var ev = new List<string>(); bool tunUp = false; int window = -1; bool tunWhileNoPre = false;

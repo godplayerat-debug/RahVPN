@@ -1,8 +1,8 @@
 # 0.11.5-test: each scan test must fail without the part it covers. Builds tools/scantest against mutated copies of ScanPlan.cs / WgHandshake.cs.
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
-$files = @{ plan = 'src/app/Rah/ScanPlan.cs'; wg = 'src/app/Rah/WgHandshake.cs' }
-$props = @{ plan = 'ScanPlanSrc'; wg = 'WgSrc' }
+$files = @{ plan = 'src/app/Rah/ScanPlan.cs'; wg = 'src/app/Rah/WgHandshake.cs'; scan = 'src/app/Rah/EndpointScan.cs' }
+$props = @{ plan = 'ScanPlanSrc'; wg = 'WgSrc'; scan = 'ScanSrc' }
 $mutants = [ordered]@{
   'first-lucky-answer-wins' = @('plan', '.OrderBy(x => x.Ok[(x.Ok.Count - 1) / 2]).ThenByDescending(x => x.Ok.Count)', '.OrderBy(x => x.Ok[0]).ThenByDescending(x => x.Ok.Count)')
   'top-not-one-per-ip' = @('plan', '.GroupBy(kv => kv.Key.Ip).Select(g => g.First())', '.GroupBy(kv => kv.Key).Select(g => g.First())')
@@ -15,6 +15,7 @@ $mutants = [ordered]@{
   'tai64-wireguard-go-base' = @('wg', 'ulong t = (1UL << 62) + 37 + (ulong)secs;', 'ulong t = (1UL << 62) + 10 + (ulong)secs;')
   'mac1-over-client-id' = @('wg', '		var mac1 = Blake2s(msg.Take(116)', ('		if (clientId != null) Array.Copy(clientId, 0, msg, 1, 3);' + "`n" + '		var mac1 = Blake2s(msg.Take(116)'))
   'no-client-id' = @('wg', 'if (clientId != null && clientId.Length == 3) Array.Copy(clientId, 0, msg, 1, 3);', '')
+  'stage2-no-junk' = @('scan', 'WgProbeAsync(ep, k, timeoutMs, ct, Junk);', 'WgProbeAsync(ep, k, timeoutMs, ct, 0);')
   'x25519-no-clamp' = @('wg', 'k[0] &= 248; k[31] &= 127; k[31] |= 64;', '')
 }
 $bad = 0

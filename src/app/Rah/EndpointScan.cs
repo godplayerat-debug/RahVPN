@@ -54,6 +54,15 @@ internal static class EndpointScan
 		return -1;
 	}
 
+	/// <summary>بسته‌های آشغال پیش از هر دست‌دهی (مثل aethernoize «balanced»). بدون آن DPI در ایران آغاز WireGuard را می‌اندازد.</summary>
+	internal const int Junk = 2;
+	/// <summary>
+	/// 0.11.5-test: نمونهٔ مرحلهٔ ۲ (آزمون تأخیر ده تای اول) با همان آشغال مرحلهٔ ۱. باگ میدانی ۲۰۲۶-۱۲-۱۷: مرحلهٔ ۲ بدون آشغال می‌فرستاد؛
+	/// ۷ تا ۱۲ نشانی در مرحلهٔ ۱ جواب دادند ولی همهٔ نمونه‌های مرحلهٔ ۲ بی‌جواب ماند و قاعدهٔ دوسوم همه را رد کرد («→ هیچ؛ موتور خودش
+	/// اسکن می‌کند» در هر اجرا)، پس اسکن ۵۰ نشانی WireGuard هیچ‌وقت به موتور نمی‌رسید.
+	/// </summary>
+	internal static Task<int> WgSampleAsync(ScanPlan.Ep ep, WgHandshake.Keys k, int timeoutMs, CancellationToken ct) => WgProbeAsync(ep, k, timeoutMs, ct, Junk);
+
 	/// <summary>اتصال TCP: میلی‌ثانیه یا ‎-1.</summary>
 	internal static async Task<int> TcpProbeAsync(ScanPlan.Ep ep, int timeoutMs, CancellationToken ct)
 	{
@@ -144,7 +153,7 @@ internal static class EndpointScan
 			for (int i = 0; i < pool.Count; i++)
 			{
 				var ep = pool[i];
-				s1.Add(wg ? WgProbeAsync(ep, keys, stage1Ms, cts.Token) : TcpProbeAsync(ep, stage1Ms, cts.Token));
+				s1.Add(wg ? WgProbeAsync(ep, keys, stage1Ms, cts.Token, Junk) : TcpProbeAsync(ep, stage1Ms, cts.Token));
 				if (wg) { try { await Task.Delay(3, cts.Token).ConfigureAwait(false); } catch { break; } }
 			}
 			try { await Task.WhenAll(s1).ConfigureAwait(false); } catch { }
@@ -161,7 +170,7 @@ internal static class EndpointScan
 					for (int i = 1; i < lv.WgSamples && left() > 150; i++)
 					{
 						try { await Task.Delay(60, cts.Token).ConfigureAwait(false); } catch { return; }
-						samples[e].Add(await WgProbeAsync(e, keys, Math.Min(900, left()), cts.Token, 0).ConfigureAwait(false));
+						samples[e].Add(await WgSampleAsync(e, keys, Math.Min(900, left()), cts.Token).ConfigureAwait(false));
 					}
 				else if (left() > 150)
 					samples[e].Add(await TlsProbeAsync(e, "www.cloudflare.com", Math.Min(1500, left()), cts.Token).ConfigureAwait(false));

@@ -36,6 +36,18 @@ internal sealed class RaceBudget
 	internal TimeSpan ConnectDeadline(Mode mode) => Total.HasValue ? Total.Value - Reserve
 		: TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90);
 
+	/// <summary>
+	/// 0.11.5-test (رفع E102 روی اینترنت کند): اگر تا سقف بودجه هیچ روشی وصل نشده بود، مسابقه شکست نمی‌خورد؛ تا مهلت قدیمی هر حالت
+	/// (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه) منتظر «اولین» اتصال می‌ماند و همان را بی‌درنگ (بدون مرحلهٔ ۲) انتخاب می‌کند.
+	/// بودجه سقف «انتخاب بهترین» است، نه سقف «وصل شدن». قبلاً روی اینترنت کند (دست‌دهی TLS شش ثانیه) سه بار پشت‌سرهم E102.
+	/// </summary>
+	internal TimeSpan GiveUpAt(Mode mode)
+	{
+		var legacy = TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90);
+		var sel = ConnectDeadline(mode);
+		return legacy > sel ? legacy : sel;
+	}
+
 	/// <summary>پایان مرحلهٔ ۱ (نسبت به «اتصال») وقتی اولین روش در first وصل شد.</summary>
 	internal TimeSpan Phase1End(TimeSpan first)
 	{
@@ -44,6 +56,7 @@ internal sealed class RaceBudget
 		var cap = first > Phase1Cap ? first : Phase1Cap;
 		if (end > cap) end = cap;
 		if (Total.HasValue) { var hard = Total.Value - Reserve; if (end > hard) end = hard; }
+		if (end < first) end = first; // اولین اتصال بعد از سقف (GiveUpAt): همان لحظه انتخاب، بدون انتظار
 		return end;
 	}
 

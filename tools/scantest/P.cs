@@ -29,16 +29,21 @@ static class P {
 	static KeyValuePair<ScanPlan.Ep, int> KV(string ep, int ms) => new KeyValuePair<ScanPlan.Ep, int>(E(ep), ms);
 
 	/// <summary>پاسخ‌دهندهٔ WireGuard ساختگی روی loopback: به هر آغاز ۱۴۸ بایتی بعد از delayMs یک پیام نوع ۲ با همان شاخص می‌دهد.</summary>
-	static int FakeWg(int delayMs, bool silent, CancellationToken ct)
+	static int FakeWg(int delayMs, bool silent, CancellationToken ct, bool dpi = false)
 	{
 		var u = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
 		ct.Register(() => { try { u.Close(); } catch { } });
+		var junkFrom = new HashSet<string>();
 		_ = Task.Run(async () =>
 		{
 			while (!ct.IsCancellationRequested)
 			{
 				UdpReceiveResult r; try { r = await u.ReceiveAsync(); } catch { return; }
-				if (silent || r.Buffer.Length != WgHandshake.InitLen || r.Buffer[0] != 1) continue;
+				bool init = r.Buffer.Length == WgHandshake.InitLen && r.Buffer[0] == 1;
+				// dpi: مثل فیلتر ایران — آغاز WireGuard فقط اگر پیش از آن از همان سوکت بستهٔ آشغال آمده بود (aethernoize) رد می‌شود
+				if (!init) { junkFrom.Add(r.RemoteEndPoint.ToString()); continue; }
+				if (dpi && !junkFrom.Contains(r.RemoteEndPoint.ToString())) continue;
+				if (silent) continue;
 				var resp = new byte[WgHandshake.ResponseLen]; resp[0] = 2; Array.Copy(r.Buffer, 4, resp, 8, 4); Array.Copy(new byte[] { 9, 9, 9 }, 0, resp, 1, 3);
 				var to = r.RemoteEndPoint; _ = Task.Run(async () => { await Task.Delay(delayMs); try { await u.SendAsync(resp, resp.Length, to); } catch { } });
 			}
@@ -202,6 +207,10 @@ static class P {
 			int rs = EndpointScan.WgProbeAsync(new ScanPlan.Ep(IPAddress.Loopback, slow), keys, 1000, ct).Result;
 			var sw = Stopwatch.StartNew();
 			int rd = EndpointScan.WgProbeAsync(new ScanPlan.Ep(IPAddress.Loopback, dead), keys, 400, ct).Result;
+			// REPRO میدانی: مرحلهٔ ۲ بدون آشغال در برابر DPI هیچ جوابی نمی‌گرفت (همهٔ اسکن‌های WireGuard «→ هیچ»)
+			int dpiPort = FakeWg(20, false, ct, dpi: true);
+			Ok("REPRO stage-2 WireGuard sample passes junk-filtering DPI (same junk as stage 1)", EndpointScan.WgSampleAsync(new ScanPlan.Ep(IPAddress.Loopback, dpiPort), keys, 1000, ct).Result >= 0);
+			Ok("DPI fake really drops a bare handshake (control)", EndpointScan.WgProbeAsync(new ScanPlan.Ep(IPAddress.Loopback, dpiPort), keys, 500, ct, 0).Result < 0);
 			Ok("WireGuard probe measures handshake answer", rf >= 15 && rf < 200 && rs >= 240 && rs > rf, $"{rf} / {rs}");
 			Ok("silent endpoint = -1 within its timeout", rd == -1 && sw.ElapsedMilliseconds < 1200, $"{rd} in {sw.ElapsedMilliseconds}");
 			var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int tp = ((IPEndPoint)l.LocalEndpoint).Port;

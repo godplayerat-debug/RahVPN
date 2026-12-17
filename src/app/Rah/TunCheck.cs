@@ -22,8 +22,13 @@ internal sealed class Trace
 	internal bool IsWarp => Warp == "on" || Warp == "plus";
 
 	/// <summary>درخواست HTTP واقعی از داخل SOCKS5 (همان مسیری که sing-box استفاده خواهد کرد).</summary>
-	internal static async Task<Trace> ViaSocksAsync(int port, int timeoutMs, CancellationToken ct)
+	internal static async Task<Trace> ViaSocksAsync(int port, int timeoutMs, CancellationToken ct) => (await ProbeAsync(port, timeoutMs, ct).ConfigureAwait(false)).Trace;
+
+	/// <summary>0.11.5: همان آزمون با علت شکست (برای لاگ E102: «موتور وصل بود ولی برنامه نفهمید»).</summary>
+	internal static async Task<(Trace Trace, string Why)> ProbeAsync(int port, int timeoutMs, CancellationToken ct)
 	{
+		string stage = "connect";
+		var sw = System.Diagnostics.Stopwatch.StartNew();
 		using var c = new TcpClient();
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		cts.CancelAfter(timeoutMs);
@@ -33,22 +38,28 @@ internal sealed class Trace
 			await c.ConnectAsync("127.0.0.1", port);
 			var s = c.GetStream();
 			byte[] b = new byte[512];
+			stage = "socks-hello";
 			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3);
-			if (await ReadN(s, b, 2) < 2 || b[1] != 0) return null;
+			if (await ReadN(s, b, 2) < 2 || b[1] != 0) return (null, $"{stage} rejected ({sw.ElapsedMilliseconds} ms)");
 			byte[] host = Encoding.ASCII.GetBytes("www.cloudflare.com");
 			var req = new List<byte> { 5, 1, 0, 3, (byte)host.Length }; req.AddRange(host); req.AddRange(new byte[] { 0, 80 });
+			stage = "socks-connect";
 			await s.WriteAsync(req.ToArray(), 0, req.Count);
-			if (await ReadN(s, b, 4) < 4 || b[1] != 0) return null;
+			if (await ReadN(s, b, 4) < 4 || b[1] != 0) return (null, $"{stage} reply {b[1]} ({sw.ElapsedMilliseconds} ms)");
 			int rest = b[3] == 1 ? 6 : b[3] == 4 ? 18 : -1;
-			if (rest < 0) { if (await ReadN(s, b, 1) < 1) return null; rest = b[0] + 2; }
-			if (await ReadN(s, b, rest) < rest) return null;
+			if (rest < 0) { if (await ReadN(s, b, 1) < 1) return (null, $"{stage} short ({sw.ElapsedMilliseconds} ms)"); rest = b[0] + 2; }
+			if (await ReadN(s, b, rest) < rest) return (null, $"{stage} short ({sw.ElapsedMilliseconds} ms)");
+			stage = "http";
 			byte[] get = Encoding.ASCII.GetBytes("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n");
 			await s.WriteAsync(get, 0, get.Length);
 			var sb = new StringBuilder(); int n;
 			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length)) > 0) sb.Append(Encoding.ASCII.GetString(b, 0, n));
-			return Parse(sb.ToString());
+			var t = Parse(sb.ToString());
+			if (t != null) return (t, null);
+			var body = sb.ToString(); int nl = body.IndexOf('\n');
+			return (null, $"http: {(body.Length == 0 ? "empty" : (nl > 0 ? body.Substring(0, nl) : body.Substring(0, Math.Min(60, body.Length))).Trim())} ({sw.ElapsedMilliseconds} ms)");
 		}
-		catch { return null; }
+		catch (Exception ex) { return (null, $"{stage}: {(cts.IsCancellationRequested && !ct.IsCancellationRequested ? "timeout" : ex.GetType().Name)} ({sw.ElapsedMilliseconds} ms)"); }
 	}
 	static async Task<int> ReadN(NetworkStream s, byte[] b, int n)
 	{

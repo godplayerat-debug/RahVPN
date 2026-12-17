@@ -51,6 +51,8 @@ internal static class Program
 		// v0.10.6 fix2: نمونهٔ کمکی کوتاه‌عمر برای فرستادن Ctrl+C به sing-box (بدون دست زدن به کنسول/هندل‌های برنامهٔ اصلی)
 		if (args.Length == 2 && args[0] == "--ctrlc") return int.TryParse(args[1], out int pid) ? Proc.SendCtrlC(pid) : 3;
 		using var m = new Mutex(true, "Global\\RahVpn.Single", out bool first);
+		// 0.11.5-test: رفع E102 (PoolTune): نخ‌های thread pool برای خروجی ۲۰+ موتور هم‌زمان کافی باشد تا تایمرهای مسابقه دیر نشوند
+		PoolTune.Ensure(40);
 		if (!first) { MessageBox.Show("راه از قبل باز است.", "راه"); return 0; }
 		// پنجرهٔ خطای ویندوز (مثل «Machine Type Mismatch») برای پردازش‌های فرزند نشان داده نشود؛ خودمان پیام می‌دهیم
 		try { SetErrorMode(0x0001 | 0x0002 | 0x8000); } catch { }

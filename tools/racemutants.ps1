@@ -25,6 +25,8 @@ $mutants = [ordered]@{
   'tun-before-socks-verify' = @('gate', 'if (!pre)', 'if (false)')
   'no-tun-teardown-on-fail' = @('gate', ('			await StopTun().ConfigureAwait(false);' + "`n" + '			LastWhy ??='), '			LastWhy ??=')
   'long-post-tun-window' = @('gate', 'int window = Math.Min(postTunMs, PostTunMaxMs);', 'int window = postTunMs;')
+  'e102-give-up-at-budget' = @('judge', 'return legacy > sel ? legacy : sel;', 'return sel;')
+  'e102-late-first-waits' = @('judge', 'if (end < first) end = first;', '')
   'end-to-end-single-host' = @('probe', 'foreach (var (h, p) in targets)', 'foreach (var (h, p) in new[] { targets[0] })')
 }
 $bad = 0

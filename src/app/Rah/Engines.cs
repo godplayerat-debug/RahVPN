@@ -178,6 +178,17 @@ internal sealed class Candidate : IDisposable
 	Proc proc, helper; volatile bool disposed; readonly object pl = new object();
 	internal Trace Trace; internal string Why; internal volatile string Stage;
 	internal TimeSpan Took;
+	/// <summary>0.11.5: آزمون‌های trace از داخل SOCKS همین روش در مسابقه (تعداد و آخرین نتیجه با ثانیه) برای لاگ E102.</summary>
+	internal volatile int Probes, ProbeStarts; internal volatile string LastProbe; internal double LoopAt = -1;
+	readonly Stopwatch life = Stopwatch.StartNew(); internal double Age => life.Elapsed.TotalSeconds;
+	internal async Task<Trace> ProbeTraceAsync(int port, int timeoutMs, CancellationToken ct)
+	{
+		ProbeStarts++;
+		var (t, why) = await Trace.ProbeAsync(port, timeoutMs, ct);
+		Probes++;
+		LastProbe = $"t={life.Elapsed.TotalSeconds:0.0}s " + (t != null ? $"ok loc={t.Loc} warp={t.Warp}" : why);
+		return t;
+	}
 
 	/// <summary>
 	/// v0.11.0: سازندهٔ روش‌های بدون سرور. name = outline-nat64 | outline-psiphon | direct-nat64 | direct-psiphon.
@@ -416,6 +427,7 @@ internal sealed class Candidate : IDisposable
 			while (sw.Elapsed.TotalSeconds < 180)
 			{
 				await Task.Delay(1500, ct);
+				LoopAt = life.Elapsed.TotalSeconds;
 				if (proc.Exited)
 				{
 					// Psiphon بار اول فهرست سرورها را می‌گیرد و گاهی زود می‌بندد؛ دوباره امتحان کن
@@ -427,7 +439,7 @@ internal sealed class Candidate : IDisposable
 				}
 				if (DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) continue;
 				if (DropPeerIfDue(sw.Elapsed.TotalSeconds - delay, ct)) continue;
-				var t = await Trace.ViaSocksAsync(Port, 7000, ct);
+				var t = await ProbeTraceAsync(Port, 7000, ct);
 				if (t == null || !(t.IsWarp || Psiphon && !Reverse)) continue; // WARP از داخل Psiphon باید warp=on باشد
 				// نشتی: خروجی‌ای که هنوز کشور ایران نشان بدهد برای «تحریم کامل» قبول نیست
 				// (WARP عادی IP هم‌منطقهٔ کاربر می‌دهد و سایت‌های تحریمی آن را ایران می‌بینند)
@@ -521,7 +533,7 @@ internal sealed class Candidate : IDisposable
 			{
 				while (sw.Elapsed.TotalSeconds < 150)
 				{
-					var t = await Trace.ViaSocksAsync(HelperPort, 7000, ct);
+					var t = await ProbeTraceAsync(HelperPort, 7000, ct);
 					if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} بسته شد"; return false; }
 					if (t == null) { Stage = "بررسی خروجی"; await Task.Delay(1500, ct); continue; }
 					// v0.12.0: حالت ترکیبی رفع فیلتر است (مستقیم = IP خود شما، WARP = IP هم‌منطقه)؛ خروجی ایران رد نمی‌شود
@@ -553,7 +565,7 @@ internal sealed class Candidate : IDisposable
 					if (!Spawn(ct)) return false;
 					continue;
 				}
-				var t = await Trace.ViaSocksAsync(Port, 7000, ct);
+				var t = await ProbeTraceAsync(Port, 7000, ct);
 				if (t == null) continue;
 				if (string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
 				{
@@ -810,11 +822,13 @@ internal sealed class Tunnel : IDisposable
 			log.Report("⚠ " + Err.Note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"));
 		log.Report($"اجرای هم‌زمان {all.Count} روش (حالت {mode}{(Candidate.FreshScan ? "، اسکن تازه" : "")}، ثانیهٔ {clock.Elapsed.TotalSeconds:0.0}): "
 			+ string.Join("، ", all.Select(c => c.PeerNote != null ? $"{c.Name} [{c.PeerNote}]" : c.Name)));
+		// 0.11.5-test رفع E102: هر موتور تا ۲ نخ thread pool مسدود نگه می‌دارد (خواندن خروجی در .NET Framework)؛ پیش از اجرا کافی شود
+		PoolTune.Ensure(all.Count + all.Count(c => c.Outline) * 2 + (all.Any(c => c.Hybrid) ? 8 : 0));
 		var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);
 		var pending = tasks.Keys.ToList();
 		Candidate winner = null;
-		TimeSpan deadline = budget.ConnectDeadline(mode);
+		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>();
 		var judge = new RaceJudge(mode == Mode.Auto, budget);
@@ -830,6 +844,11 @@ internal sealed class Tunnel : IDisposable
 				var p1 = judge.Phase1End;
 				var until = p1.HasValue && p1.Value < deadline ? p1.Value : deadline;
 				var left = until - clock.Elapsed;
+				if (!overNoted && judge.Entries.Count == 0 && budget.Total.HasValue && clock.Elapsed >= selectBy)
+				{
+					overNoted = true;
+					log.Report($"⚠ تا سقف {budget.Total.Value.TotalSeconds:0} ثانیه هیچ روشی وصل نشد (اینترنت کند)؛ تا ثانیهٔ {deadline.TotalSeconds:0} منتظر اولین اتصال می‌مانم و همان را بی‌درنگ انتخاب می‌کنم");
+				}
 				if (left <= TimeSpan.Zero)
 				{
 					if (judge.Entries.Count == 0)
@@ -838,6 +857,9 @@ internal sealed class Tunnel : IDisposable
 							+ (budget.Total.HasValue ? $" (زمان اسکن {lv.Title}؛ با گزینهٔ بلندتر فرصت بیشتری دارند)" : ""));
 						// آخرین خط لاگ هر موتور: چرا وصل نشد (اسکن، پایهٔ ذخیره‌شده، Psiphon…) — برای گزارش کاربر
 						foreach (var t in pending) { var x = tasks[t]; var l = Tunnel.LastLines(x.LogName, 1); if (l.Length > 0) log.Report($"   {x.Name}: {(l.Length > 160 ? l.Substring(l.Length - 160) : l)}"); }
+						// 0.11.5: آزمون‌های خود برنامه از داخل SOCKS هر روش (تعداد و آخرین نتیجه) — برای جدا کردن «موتور وصل نشد» از «برنامه نفهمید»
+						log.Report("   " + PoolTune.Describe());
+						foreach (var t in pending) { var x = tasks[t]; log.Report($"   {x.Name}: آزمون trace برنامه {x.Probes}/{x.ProbeStarts} بار، حلقه t={x.LoopAt:0.0}s، اکنون t={x.Age:0.0}s، آخرین: {x.LastProbe ?? "هیچ"}"); }
 						// v0.11.1: aether با دروازهٔ بسته خارج نمی‌شود؛ علت هر موتور WARP از لاگ خودش (E119–E122)
 						foreach (var t in pending)
 						{
