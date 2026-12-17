@@ -33,7 +33,8 @@ $mutants = @(
   @{ n = 'scan keeps slow IPs first'; f = 'google.go'; o = 'return good[a].RTT < good[b].RTT'; r = 'return good[a].RTT > good[b].RTT'; t = 'TestGoogleScan' },
   @{ n = '0.11.2: WARP warm check waits for DNS (no fixed Cloudflare address)'; f = 'hybrid_run.go'; o = 'netip.MustParseAddr("104.16.123.96"), netip.MustParseAddr("104.16.124.96")'; r = ''; t = 'TestHybridWarpWarmWithoutDNS' },
   @{ n = '0.11.2: no warm deadline (ready only when Direct or WARP works)'; f = 'hybrid_run.go'; o = "		case <-warmT:`n			if anyUp() {"; r = "		case <-warmT:`n			if false {"; t = 'TestHybridReadyAtWarmDeadline' },
-  @{ n = '0.11.2: warm-up never gives up'; f = 'hybrid_run.go'; o = "		case <-deadline:`n			return anyUp()"; r = "		case <-deadline:`n			continue"; t = 'TestHybridWarmGivesUpWhenNothingWorks' }
+  @{ n = '0.11.2: warm-up never gives up'; f = 'hybrid_run.go'; o = "		case <-deadline:`n			return anyUp()"; r = "		case <-deadline:`n			continue"; t = 'TestHybridWarmGivesUpWhenNothingWorks' },
+  @{ n = '0.11.2: relay waits for both directions after a reset (leak)'; f = 'socks.go'; o = "	if err := <-errc; err != nil {`n		c.Close()`n		up.Close()`n	}"; r = "	<-errc"; t = 'TestHybridRelayResetClosesBoth' }
 )
 Push-Location src/outline
 $survived = 0

@@ -145,7 +145,7 @@ func (s *socksServer) handle(ctx context.Context, c net.Conn) {
 				reply(c, 1, nil) // routes still warming up
 				return
 			}
-			s.hy.serve(ctx, c, addr, s.forceGoogle, &s.st.conns)
+			s.hy.serve(ctx, c, addr, s.forceGoogle, &s.st.conns, &s.st.open)
 			return
 		}
 		d, _ := s.st.dialer.Load().(transport.StreamDialer)
@@ -162,6 +162,8 @@ func (s *socksServer) handle(ctx context.Context, c net.Conn) {
 		}
 		defer up.Close()
 		s.st.conns.Add(1)
+		s.st.open.Add(1)
+		defer s.st.open.Add(-1)
 		c.SetDeadline(time.Time{})
 		reply(c, 0, nil)
 		relay(c, up)
@@ -173,21 +175,33 @@ func (s *socksServer) handle(ctx context.Context, c net.Conn) {
 }
 
 func relay(c net.Conn, up transport.StreamConn) {
-	done := make(chan struct{}, 2)
+	relayPair(c, up, func() { up.CloseWrite() })
+}
+
+// relayPair copies both ways. A clean end (EOF) of one direction is passed on as a half-close and the other direction
+// keeps going; an error (reset, timeout) closes both connections at once. 0.11.2: before, an error was only passed on
+// as a half-close, so when the client reset its connection and the server side never closed (a dead WARP/Psiphon
+// tunnel keeps the local SOCKS connection open), the second copy blocked forever: one leaked socket pair and two
+// goroutines per such connection for the rest of the session.
+func relayPair(c, up net.Conn, upCloseWrite func()) {
+	errc := make(chan error, 2)
 	go func() {
-		io.Copy(up, c)
-		up.CloseWrite()
-		done <- struct{}{}
+		_, err := io.Copy(up, c)
+		upCloseWrite()
+		errc <- err
 	}()
 	go func() {
-		io.Copy(c, up)
-		if tc, ok := c.(*net.TCPConn); ok {
+		_, err := io.Copy(c, up)
+		if tc, ok := c.(interface{ CloseWrite() error }); ok {
 			tc.CloseWrite()
 		}
-		done <- struct{}{}
+		errc <- err
 	}()
-	<-done
-	<-done
+	if err := <-errc; err != nil {
+		c.Close()
+		up.Close()
+	}
+	<-errc
 }
 
 func (s *socksServer) udpAssociate(ctx context.Context, c net.Conn) {

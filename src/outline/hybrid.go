@@ -23,7 +23,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"sort"
@@ -770,7 +769,7 @@ func (h *hybrid) finish(a attempt, first []byte, send bool) (attempt, error) {
 
 // serve handles one SOCKS CONNECT (already parsed). The success reply is sent at once so the client sends its first
 // bytes, which are then raced; if nothing answers, the client connection is closed.
-func (h *hybrid) serve(ctx context.Context, c net.Conn, addr string, forceGoogle bool, conns *atomic.Int64) {
+func (h *hybrid) serve(ctx context.Context, c net.Conn, addr string, forceGoogle bool, conns, open *atomic.Int64) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		reply(c, 1, nil)
@@ -816,6 +815,10 @@ func (h *hybrid) serve(ctx context.Context, c net.Conn, addr string, forceGoogle
 	defer a.conn.Close()
 	conns.Add(1)
 	h.conns.Add(1)
+	if open != nil {
+		open.Add(1)
+		defer open.Add(-1)
+	}
 	if len(a.first) > 0 {
 		if _, err := c.Write(a.first); err != nil {
 			return
@@ -825,18 +828,13 @@ func (h *hybrid) serve(ctx context.Context, c net.Conn, addr string, forceGoogle
 }
 
 func relayConn(c, up net.Conn) {
-	done := make(chan struct{}, 2)
-	cw := func(x net.Conn) {
-		if tc, ok := x.(interface{ CloseWrite() error }); ok {
+	relayPair(c, up, func() {
+		if tc, ok := up.(interface{ CloseWrite() error }); ok {
 			tc.CloseWrite()
 		} else {
-			x.Close()
+			up.Close()
 		}
-	}
-	go func() { io.Copy(up, c); cw(up); done <- struct{}{} }()
-	go func() { io.Copy(c, up); cw(c); done <- struct{}{} }()
-	<-done
-	<-done
+	})
 }
 
 // ── upstream dialers ──

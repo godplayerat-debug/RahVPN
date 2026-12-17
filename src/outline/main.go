@@ -55,7 +55,8 @@ type state struct {
 	mode      atomic.Value // "nat64" | "direct"
 	gw        func() string
 	selected  atomic.Value // "dns=… tls=…"
-	conns     atomic.Int64
+	conns     atomic.Int64 // CONNECTs served so far (cumulative)
+	open      atomic.Int64 // 0.11.2: connections relaying right now (a leak shows as an ever-growing open=)
 	dialer    atomic.Value // transport.StreamDialer
 	nat64     bool
 	dead      <-chan struct{} // Direct: closed when ciadpi exits
@@ -78,7 +79,7 @@ func (s *state) line() string {
 	if s.extra != nil {
 		ex = " " + s.extra()
 	}
-	return fmt.Sprintf("ready=%d mode=%s gw=%s conns=%d %s%s\n", r, mode, gw, s.conns.Load(), sel, ex)
+	return fmt.Sprintf("ready=%d mode=%s gw=%s conns=%d open=%d %s%s\n", r, mode, gw, s.conns.Load(), s.open.Load(), sel, ex)
 }
 
 // selWriter forwards finder logs to stdout and remembers the selected DNS resolver / TLS strategy.
