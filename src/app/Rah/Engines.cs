@@ -638,8 +638,8 @@ internal sealed class Tunnel : IDisposable
 	internal bool Alive => ProcessHealth() == null;
 
 	/// <summary>
-	/// همهٔ روش‌ها هم‌زمان؛ «رفع فیلتر و تحریم کامل» برتری دارد: اگر روش دیگری زودتر وصل شد،
-	/// تا مدتی متناسب با زمان آن (۱۰ تا ۳۰ ثانیه) منتظر روش‌های رفع تحریم می‌مانیم؛ اگر خیلی کندتر بودند، همان روش سریع برنده است.
+	/// همهٔ روش‌ها هم‌زمان. 0.11.4-test: برنده دیگر «اولین وصل‌شده» نیست؛ مسابقهٔ دو مرحله‌ای RaceJudge (پینگ ۹ ثانیه، بعد آزمون
+	/// تأخیر ۵٫۵ ثانیه‌ای سه نامزد برتر). در «خودکار» خروجی غیرایرانی (رفع تحریم) تا ۱٫۵ برابر کندتر هم برنده است.
 	/// </summary>
 	/// <summary>نتیجهٔ آخرین تشخیص IPv6 مسابقه.</summary>
 	internal static volatile bool LastV6;
@@ -722,21 +722,27 @@ internal sealed class Tunnel : IDisposable
 		var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);
 		var pending = tasks.Keys.ToList();
-		Candidate winner = null, fallback = null;
+		Candidate winner = null;
 		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
-		TimeSpan graceEnd = TimeSpan.MaxValue, deadline = TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90); // Outline/مستقیم: جستجوی راهبرد تا ۷۵ ثانیه، بعد Psiphon
+		TimeSpan deadline = TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90); // Outline/مستقیم: جستجوی راهبرد تا ۷۵ ثانیه، بعد Psiphon
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>();
+		// 0.11.4-test: مسابقهٔ دو مرحله‌ای (RaceJudge) به جای «اولین وصل‌شده برنده است»
+		var judge = new RaceJudge(mode == Mode.Auto);
+		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
+		var pings = new Dictionary<RaceJudge.Entry, Task<int>>();
+		var early = new List<Candidate>(); var earlyJobs = new List<Task>(); // موتورهایی که پیش از پایان مسابقه بسته شدند
 		try
 		{
-			while (pending.Count > 0 && winner == null)
+			while (pending.Count > 0)
 			{
 				ct.ThrowIfCancellationRequested();
-				var until = graceEnd < deadline ? graceEnd : deadline;
+				var p1 = judge.Phase1End;
+				var until = p1.HasValue && p1.Value < deadline ? p1.Value : deadline;
 				var left = until - clock.Elapsed;
 				if (left <= TimeSpan.Zero)
 				{
-					if (fallback == null)
+					if (judge.Entries.Count == 0)
 					{
 						log.Report($"[{Err.RaceFailed}] زمان {deadline.TotalSeconds:0} ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + string.Join("، ", pending.Select(t => tasks[t].Name)));
 						// آخرین خط لاگ هر موتور: چرا وصل نشد (اسکن، پایهٔ ذخیره‌شده، Psiphon…) — برای گزارش کاربر
@@ -766,7 +772,7 @@ internal sealed class Tunnel : IDisposable
 				if (done == cancelled) break;
 				if (done == wait)
 				{
-					if (clock.Elapsed < until)
+					if (clock.Elapsed < until && judge.Entries.Count == 0)
 						log.Report($"… {clock.Elapsed.TotalSeconds:0} ثانیه — هنوز تلاش: " + string.Join("، ", pending.Select(t => tasks[t]).Select(x => x.Stage == null ? x.Name : $"{x.Name} ({x.Stage})")));
 					continue;
 				}
@@ -778,17 +784,48 @@ internal sealed class Tunnel : IDisposable
 				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo})" + RoutePlan.RaceNote(c.Outline, c.Psiphon, c.Nat64Active, c.Gateway)
 					+ (c.FallbackNote != null ? " — جایگزین خودکار" : ""));
 				if (c.Notice != null) log.Report("⚠ " + c.Notice);
-				bool foreignLeft = pending.Any(t => tasks[t].Foreign);
-				if (c.Foreign || !foreignLeft || mode != Mode.Auto) winner = c;
-				else if (fallback == null)
+				bool firstOne = judge.Entries.Count == 0;
+				var en = judge.Connected(c.Name, c.Foreign, clock.Elapsed);
+				byEntry[en] = c;
+				pings[en] = RaceProbe.PingAsync(c.Port, ct); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
+				if (firstOne && pending.Count > 0)
+					log.Report($"مرحلهٔ ۱ (پینگ): تا ثانیهٔ {judge.Phase1End.Value.TotalSeconds:0} روش‌های دیگر هم فرصت دارند");
+			}
+			if (judge.Entries.Count > 0 && !ct.IsCancellationRequested)
+			{
+				// پایان مرحلهٔ ۱: روش‌های هنوز وصل‌نشده کنار می‌روند (پهنای باند آزمون مرحلهٔ ۲ را نگیرند)
+				race.Cancel();
+				var stillPending = pending.Select(t => tasks[t]).ToList();
+				if (stillPending.Count > 0)
 				{
-					fallback = c;
-					int grace = (int)Math.Min(30, Math.Max(10, c.Took.TotalSeconds * 1.5));
-					graceEnd = clock.Elapsed + TimeSpan.FromSeconds(grace);
-					log.Report($"… {grace} ثانیه فرصت به روش‌های با خروجی غیرایرانی (NAT64/Psiphon) داده شد");
+					log.Report("مرحلهٔ ۱ تمام شد؛ کنار رفتند (دیر وصل شدند): " + string.Join("، ", stillPending.Select(x => x.Name)));
+					early.AddRange(stillPending);
+					earlyJobs.Add(Task.Run(() => Cleanup.DisposeAll(stillPending, 15000)));
+				}
+				// پینگ‌های نیمه‌تمام حداکثر ۲ ثانیهٔ دیگر
+				try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(2000, ct)); } catch (OperationCanceledException) { }
+				foreach (var kv in pings) kv.Key.Ping = kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1;
+				log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {Latency.Format(e.Ping)}")));
+				var finalists = judge.PickFinalists();
+				var losers = judge.Entries.Where(e => !finalists.Contains(e)).Select(e => byEntry[e]).ToList();
+				if (losers.Count > 0) { early.AddRange(losers); earlyJobs.Add(Task.Run(() => Cleanup.DisposeAll(losers, 15000))); }
+				if (finalists.Count == 1)
+					winner = byEntry[finalists[0]];
+				else
+				{
+					log.Report($"مرحلهٔ ۲ (آزمون تأخیر HTTPS، {RaceJudge.Phase2Ms / 1000.0:0.#} ثانیه): " + string.Join("، ", finalists.Select(e => e.Name)));
+					var tests = finalists.ToDictionary(e => e, e => RaceProbe.DelayTestAsync(byEntry[e].Port, RaceJudge.Phase2Ms, ct));
+					try { await Task.WhenAny(Task.WhenAll(tests.Values), Task.Delay(RaceJudge.Phase2Ms + 3000, ct)); } catch (OperationCanceledException) { }
+					foreach (var kv in tests)
+						judge.Scored(kv.Key, kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : new List<int>());
+					foreach (var e in finalists)
+						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، امتیاز {e.Score:0}"
+							: $"   {e.Name}: ناپایدار (موفق {e.Ok} از {e.Total})");
+					var w = judge.Winner(finalists);
+					if (!w.Stable) log.Report("⚠ آزمون تأخیر روی هیچ نامزدی پایدار نبود؛ بهترین پینگ انتخاب شد");
+					winner = byEntry[w];
 				}
 			}
-			winner ??= fallback;
 			if (ct.IsCancellationRequested) winner = null; // برنده هم جا نماند (E404)
 		}
 		finally
@@ -797,7 +834,8 @@ internal sealed class Tunnel : IDisposable
 			race.Cancel();
 			try { await Task.WhenAny(Task.WhenAll(tasks.Keys), Task.Delay(5000)); } catch { }
 			// v0.11.2: بازنده‌ها هم‌زمان بسته می‌شوند (هر کدام taskkill /T)، نه پشت‌سرهم
-			Cleanup.DisposeAll(all.Where(c => c != winner), 15000);
+			Cleanup.DisposeAll(all.Where(c => c != winner && !early.Contains(c)), 15000);
+			try { await Task.WhenAny(Task.WhenAll(earlyJobs), Task.Delay(15000)); } catch { }
 			race.Dispose();
 		}
 		ct.ThrowIfCancellationRequested();
