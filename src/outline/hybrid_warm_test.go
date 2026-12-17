@@ -59,7 +59,11 @@ func newRecSocks(t *testing.T) *recSocks {
 	return r
 }
 
-func (r *recSocks) got() []string { r.mu.Lock(); defer r.mu.Unlock(); return append([]string(nil), r.dsts...) }
+func (r *recSocks) got() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.dsts...)
+}
 
 type failResolver struct{}
 

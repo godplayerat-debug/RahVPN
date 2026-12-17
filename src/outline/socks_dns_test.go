@@ -6,10 +6,10 @@ package main
 
 import (
 	"context"
-	"sync/atomic"
 	"encoding/binary"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
