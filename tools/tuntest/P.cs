@@ -507,6 +507,14 @@ namespace Rah { static class P {
 			Is("Direct-mode «direct» branch has no NAT64/Psiphon", RoutePlan.RahBranches("direct", false, true, true).SequenceEqual(new[] { "pure" }) && RoutePlan.HybridUpstream("direct", null, true) == null && RoutePlan.HybridUpstream("auto", null, true) == null);
 		}
 
+		Console.WriteLine("── v0.11.2: timer handlers never surface exceptions as message boxes ──");
+		{
+			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
+			Is("REPRO watchdog/remote/heartbeat timers were bare async lambdas (exception → Application.ThreadException MessageBox)",
+				!mf.Contains("watch.Tick += async (s, e) => await Watchdog();") && !mf.Contains("remoteTimer.Tick += async (s, e) => await CheckRemote();")
+				&& mf.Contains("await Guard(\"نگهبان\", Watchdog)") && mf.Contains("await Guard(\"بررسی نسخه\", CheckRemote)"));
+		}
+
 		foreach (var l in servers) try { l.Stop(); } catch { }
 		Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;

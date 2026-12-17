@@ -371,11 +371,13 @@ internal sealed class MainForm : Form
 		Err.Reporter = ReportToWorker;
 		_ = StartupCleanup();
 		NetWatch.Changed += OnNetChanged; NetWatch.Start();
-		watch.Tick += async (s, e) => await Watchdog();
-		clock.Tick += (s, e) => Tick();
-		remoteTimer.Tick += async (s, e) => await CheckRemote();
-		beatTimer.Tick += async (s, e) => await Beat();
-		Shown += async (s, e) => { remoteTimer.Start(); beatTimer.Start(); await CheckRemote(); await Beat(); };
+		// v0.11.2: استثنای هر کار زمان‌دار (async void) لاگ می‌شود؛ قبلاً به Application.ThreadException می‌رسید و هر ۵ ثانیه/هر ساعت
+		// یک MessageBox باز می‌کرد (مثلاً FormatException مقایسهٔ نسخه با رقم فارسی در CheckRemote)
+		watch.Tick += async (s, e) => await Guard("نگهبان", Watchdog);
+		clock.Tick += (s, e) => { try { Tick(); } catch (Exception ex) { Log(Err.Note(Err.Unexpected, "Tick: " + ex.GetType().Name + ": " + ex.Message)); } };
+		remoteTimer.Tick += async (s, e) => await Guard("بررسی نسخه", CheckRemote);
+		beatTimer.Tick += async (s, e) => await Guard("heartbeat", Beat);
+		Shown += async (s, e) => { remoteTimer.Start(); beatTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); };
 		FormClosing += (s, e) =>
 		{
 			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; flowCts?.Cancel(); tunnel?.Dispose(null, false);
@@ -667,6 +669,12 @@ internal sealed class MainForm : Form
 	}
 
 	// ─────────────── ورکر و دستورات از راه دور ───────────────
+	async Task Guard(string what, Func<Task> f)
+	{
+		try { await f(); }
+		catch (Exception ex) { Log(Err.Note(Err.Unexpected, what + ": " + ex.GetType().Name + ": " + ex.Message)); }
+	}
+
 	Task Beat() => Remote.HeartbeatAsync(remote?.WorkerUrl ?? Remote.DefaultWorker, tunnel != null && tunnel.Alive, tunnel?.Active?.Name);
 
 	void ReportToWorker(string code, string detail)
