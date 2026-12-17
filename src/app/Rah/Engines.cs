@@ -158,7 +158,11 @@ internal sealed class Candidate : IDisposable
 	internal volatile string Notice;
 	/// <summary>نام فایل لاگ موتور این روش (بدون .log).</summary>
 	internal string LogName => Outline && !Psiphon ? Name : "aether-" + Name;
-	readonly string args, helperArgs; readonly int delay;
+	string args; readonly string helperArgs; readonly int delay;
+	/// <summary>v0.11.2: همان args بدون --psiphon-region (فقط WARP از داخل Psiphon با کشور انتخابی)؛ null = کشوری انتخاب نشده.</summary>
+	readonly string argsAuto; volatile bool regionDropped;
+	/// <summary>v0.11.2: موتور جایگزینِ تأخیری (مثل WireGuard روی NAT64 برای MASQUE روی NAT64): متن لاگ هنگام شروع.</summary>
+	internal string FallbackNote; internal int Delay => delay;
 	Proc proc, helper; volatile bool disposed; readonly object pl = new object();
 	internal Trace Trace; internal string Why; internal volatile string Stage;
 	internal TimeSpan Took;
@@ -212,7 +216,7 @@ internal sealed class Candidate : IDisposable
 	{
 		string a = it.Args;
 		if (a.Contains("psiphon")) a += $" --psiphon-bin \"{Paths.Engine("psiphon-tunnel-core.exe")}\"" + (it.Region != null ? " --psiphon-region " + it.Region : "");
-		return new Candidate(it.Name, a, it.Port, it.Delay);
+		return new Candidate(it.Name, a, it.Port, it.Delay) { FallbackNote = it.Fallback };
 	}
 
 	Candidate(string name, string args, int port, int delay)
@@ -233,6 +237,28 @@ internal sealed class Candidate : IDisposable
 			// WARP از داخل Psiphon: تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک)
 			+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
 		this.args = $"{args} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
+		if (Reverse && RoutePlan.HasRegion(this.args)) argsAuto = RoutePlan.WithoutRegion(this.args);
+	}
+
+	/// <summary>
+	/// v0.11.2: WARP از داخل Psiphon با کشور انتخابی که در RoutePlan.PinnedRegionFallbackSec ثانیه وصل نشد: Psiphon با کشور خودکار
+	/// دوباره اجرا می‌شود (همان پوشهٔ داده؛ پردازش قبلی با درختش بسته می‌شود تا قفل پوشه آزاد شود). true اگر اجرا شد.
+	/// </summary>
+	internal bool DropRegionIfDue(bool connected, double elapsedSec, CancellationToken ct)
+	{
+		if (!RoutePlan.DropPinnedRegion(Reverse, argsAuto != null, regionDropped, connected, elapsedSec)) return false;
+		lock (pl)
+		{
+			if (disposed || ct.IsCancellationRequested) return false;
+			regionDropped = true;
+			proc?.Dispose();
+			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.pinned.log"), true); } catch { }
+			args = argsAuto;
+			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+		}
+		Stage = "کشور Psiphon جواب نداد → خودکار";
+		Notice = $"کشور Psiphon انتخابی در {RoutePlan.PinnedRegionFallbackSec} ثانیه وصل نشد؛ Psiphon با کشور خودکار اجرا شد (خروجی همچنان WARP است)";
+		return true;
 	}
 
 	/// <summary>
@@ -346,6 +372,7 @@ internal sealed class Candidate : IDisposable
 					if (!Spawn(ct)) return false;
 					continue;
 				}
+				if (DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) continue;
 				var t = await Trace.ViaSocksAsync(Port, 7000, ct);
 				if (t == null || !(t.IsWarp || Psiphon && !Reverse)) continue; // WARP از داخل Psiphon باید warp=on باشد
 				// نشتی: خروجی‌ای که هنوز کشور ایران نشان بدهد برای «تحریم کامل» قبول نیست
@@ -402,6 +429,9 @@ internal sealed class Candidate : IDisposable
 				if (st == null) { Stage = "راه‌اندازی"; continue; }
 				if (!st.Ready)
 				{
+					// v0.11.2: WARP از داخل Psiphon با کشور انتخابی که گرم نشد → کشور خودکار (لاگ ایران: GB هرگز گرم نشد)
+					if (Hybrid && st.HWarp != 1)
+						foreach (var w in warps) if (w.DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) Notice = w.Notice;
 					Stage = Hybrid ? $"گرم کردن مسیرها (مستقیم {(st.HDirect == 1 ? "✓" : "…")}، WARP {(st.HWarp == 1 ? "✓" : "…")}، گوگل {(st.HGoogle > 0 ? st.HGoogle + " IP" : "…")})"
 						: st.Mode == "nat64" ? $"جستجوی راه عبور (NAT64 {st.Gw})" : "جستجوی راه عبور";
 					continue;
@@ -691,6 +721,7 @@ internal sealed class Tunnel : IDisposable
 		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
 		TimeSpan graceEnd = TimeSpan.MaxValue, deadline = TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90); // Outline/مستقیم: جستجوی راهبرد تا ۷۵ ثانیه، بعد Psiphon
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
+		var fbNoted = new HashSet<string>();
 		try
 		{
 			while (pending.Count > 0 && winner == null)
@@ -715,8 +746,17 @@ internal sealed class Tunnel : IDisposable
 					}
 					break;
 				}
+				// v0.11.2: جایگزین‌های تأخیری (WireGuard روی NAT64 برای MASQUE روی NAT64) لحظهٔ شروعشان در لاگ می‌آید
+				foreach (var t in pending)
+				{
+					var x = tasks[t];
+					if (x.FallbackNote != null && !fbNoted.Contains(x.FallbackNote) && clock.Elapsed.TotalSeconds >= x.Delay) { fbNoted.Add(x.FallbackNote); log.Report("↪ " + x.FallbackNote); }
+				}
+				var tick = left < TimeSpan.FromSeconds(10) ? left : TimeSpan.FromSeconds(10);
+				var nextFb = pending.Select(t => tasks[t]).Where(x => x.FallbackNote != null && !fbNoted.Contains(x.FallbackNote)).Select(x => TimeSpan.FromSeconds(x.Delay) - clock.Elapsed).Where(d => d > TimeSpan.Zero).DefaultIfEmpty(tick).Min();
+				if (nextFb < tick) tick = nextFb + TimeSpan.FromMilliseconds(50);
 				// تایمرها به توکن وصل نیستند؛ لغو با یک Task جدا فهمیده می‌شود تا هرگز «زمان تمام شد» کاذب چاپ نشود
-				var wait = Task.Delay(left < TimeSpan.FromSeconds(10) ? left : TimeSpan.FromSeconds(10));
+				var wait = Task.Delay(tick);
 				var done = await Task.WhenAny(pending.Cast<Task>().Append(wait).Append(cancelled));
 				if (done == cancelled) break;
 				if (done == wait)
@@ -730,7 +770,8 @@ internal sealed class Tunnel : IDisposable
 				var c = tasks[dt];
 				bool okc; try { okc = await dt; } catch (Exception ex) { okc = false; c.Why ??= $"[{Err.EngineExited}] {ex.GetType().Name}: {ex.Message}"; }
 				if (!okc) { log.Report($"✗ {c.Name}: {c.Why ?? "وصل نشد"}"); continue; }
-				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo})" + (c.Outline ? (c.Nat64Active ? $" — NAT64 از دروازهٔ {c.Gateway}" : c.Psiphon ? " — Psiphon از راهبرد عبور" : "") : ""));
+				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo})" + RoutePlan.RaceNote(c.Outline, c.Psiphon, c.Nat64Active, c.Gateway)
+					+ (c.FallbackNote != null ? " — جایگزین خودکار" : ""));
 				if (c.Notice != null) log.Report("⚠ " + c.Notice);
 				bool foreignLeft = pending.Any(t => tasks[t].Foreign);
 				if (c.Foreign || !foreignLeft || mode != Mode.Auto) winner = c;
@@ -750,7 +791,8 @@ internal sealed class Tunnel : IDisposable
 			// پاک‌سازی کامل و منتظر ماندن تا همهٔ روش‌ها واقعاً تمام شوند (پورت‌ها آزاد)
 			race.Cancel();
 			try { await Task.WhenAny(Task.WhenAll(tasks.Keys), Task.Delay(5000)); } catch { }
-			foreach (var c in all) if (c != winner) c.Dispose();
+			// v0.11.2: بازنده‌ها هم‌زمان بسته می‌شوند (هر کدام taskkill /T)، نه پشت‌سرهم
+			Cleanup.DisposeAll(all.Where(c => c != winner), 15000);
 			race.Dispose();
 		}
 		ct.ThrowIfCancellationRequested();
@@ -794,15 +836,21 @@ internal sealed class Tunnel : IDisposable
 		try { File.WriteAllText(cfg, SingBoxConfig.Build(active.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? active.GooglePort : 0), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
+		// v0.11.2: هر مرحلهٔ راه‌اندازی تونل خط لاگ و مهلت خودش را دارد (قبلاً تا پایان آزمون عبور ترافیک هیچ خطی نمی‌آمد)
+		var tunSw = Stopwatch.StartNew();
 		for (int i = 0; i < 40 && !TunUp(); i++)
 		{
 			if (singBox.Exited) throw new RahException(Err.SingBoxExited, LastLines("sing-box", 2) + " — لاگ: " + Path.Combine(Paths.Logs, "sing-box.log"));
+			if (i == 10 || i == 30) log.Report($"… منتظر کارت TUN (sing-box) — {tunSw.Elapsed.TotalSeconds:0} از ۲۰ ثانیه");
 			await Task.Delay(500, ct);
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
+		log.Report($"کارت TUN بالا آمد ({tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
 		// تا وقتی ترافیک سیستم واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)؛ داوری در TunCheck.Accept/Judge
-		Trace before = null; try { before = await beforeTask; } catch { }
-		var path = hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : active.Psiphon ? TunPath.Psiphon : TunPath.Warp;
+		// v0.11.2: IP واقعی پیش از تونل حداکثر ۳ ثانیه دیگر (مهلت خودش ۶ ثانیه است؛ این فقط سقف اضافه است)
+		Trace before = null; try { if (await Task.WhenAny(beforeTask, Task.Delay(3000, ct)) == beforeTask) before = beforeTask.Result; } catch (OperationCanceledException) { throw; } catch { }
+		// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp (پنجرهٔ ۲۵ ثانیه)، نه Psiphon (۶۰ ثانیه)
+		var path = TunCheck.PathFor(hybrid, engineDirect, active.Psiphon, active.Reverse);
 		// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم، تا پایان پنجره.
 		// Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ شاخهٔ NAT64: اولین اتصال‌ها از ciadpi (خودکار) و دروازه کندترند (۵۵ ثانیه).
 		var cand = active; var sb = singBox;
@@ -811,7 +859,8 @@ internal sealed class Tunnel : IDisposable
 			Path = path, Foreign = cand.Foreign, Nat64 = cand.Nat64Active, Race = cand.Trace, Before = before,
 			Conns = engineDirect ? (c => cand.OutlineConnsAsync(c)) : null,
 			Dead = () => sb.Exited,
-			WindowMs = (active.Psiphon ? 60 : engineDirect ? 55 : 25) * 1000,
+			WindowMs = TunCheck.WindowMs(path),
+			Progress = m => log.Report("… " + m),
 		};
 		var got = await v.RunAsync(ct);
 		log.Report($"آزمون عبور ترافیک سیستم ({path}{(cand.Nat64Active ? "، NAT64" : "")}): {v.Summary()}");
@@ -863,14 +912,14 @@ internal sealed class Tunnel : IDisposable
 	/// </summary>
 	internal static async Task<bool> PassesDataAsync(int timeoutMs = 4000)
 	{
-		var a = Trace.DirectAsync(timeoutMs).ContinueWith(t => t.Status == TaskStatus.RanToCompletion && t.Result != null);
+		var a = Trace.DirectAsync(timeoutMs, TunProbe.WatchTargets[0]).ContinueWith(t => t.Status == TaskStatus.RanToCompletion && t.Result != null);
 		var b = Task.Run(async () =>
 		{
 			// دومین مقصد مستقل (اگر فقط کلادفلر مشکل داشت، تونل را مرده حساب نکن)
 			try
 			{
 				// Pass 5: بدون پروکسی سیستم (مثل آزمون اتصال)
-				var p = await TunProbe.OneAsync("http://www.gstatic.com/generate_204", false, timeoutMs, CancellationToken.None);
+				var p = await TunProbe.OneAsync(TunProbe.WatchTargets[1], false, timeoutMs, CancellationToken.None);
 				return p.Answered;
 			}
 			catch { return false; }

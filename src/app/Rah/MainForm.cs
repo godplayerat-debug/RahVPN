@@ -956,7 +956,7 @@ internal sealed class MainForm : Form
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc);
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
-			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + (a.Outline ? (a.Nat64Active ? $" (NAT64، دروازهٔ {a.Gateway})" : "") : $" warp={t?.Warp}"));
+			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
 			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
 			watch.Start(); clock.Start(); _ = Beat();
 			return true;

@@ -324,7 +324,7 @@ namespace Rah { static class P {
 			Is("MASQUE direct = masque,masque-h3", N(RoutePlan.Warp(false, "direct", null, true, true)) == "masque,masque-h3");
 			var wn = RoutePlan.Warp(true, "nat64", null, false, true);
 			Is("explicit NAT64 runs even without IPv6", N(wn) == "wg-nat64-de,wg-nat64-fi,wg-nat64-uk", N(wn));
-			Is("MASQUE NAT64 peers are IPv6 :443", RoutePlan.Warp(false, "nat64", null, false, true).All(x => x.Args.StartsWith("--masque --h2 --peer [") && x.Args.EndsWith(":443")));
+			Is("MASQUE NAT64 peers are IPv6 :443", RoutePlan.Warp(false, "nat64", null, false, true).Where(x => x.Fallback == null).All(x => x.Args.StartsWith("--masque --h2 --peer [") && x.Args.EndsWith(":443")));
 			var wp = RoutePlan.Warp(true, "psiphon", "DE", false, true);
 			Is("WireGuard over Psiphon = MASQUE h2 reverse with country", wp.Count == 1 && wp[0].Args == "--masque --h2 --psiphon-reverse" && wp[0].Region == "DE" && wp[0].Reverse, N(wp));
 			Is("auto ignores country (picker only shown for Psiphon)", RoutePlan.Warp(true, "auto", "DE", false, true).Single(x => x.Reverse).Region == null);
@@ -396,9 +396,115 @@ namespace Rah { static class P {
 			Is("diagnosis exception is logged, not thrown", thrown.TryPeek(out var th) && th.Contains("InvalidOperationException"));
 		}
 
+		// ───────── v0.11.2: bugs from the Iran test of 0.11.1+5882b30 and the audit (each REPRO must fail with the old logic) ─────────
+		Console.WriteLine("── v0.11.2: MASQUE over NAT64 → automatic WireGuard over NAT64 ──");
+		{
+			var m = RoutePlan.Warp(false, "nat64", null, true, true);
+			var fb = m.Where(x => x.Fallback != null).ToList();
+			Is("REPRO MASQUE + NAT64 has a WireGuard-over-NAT64 fallback (0.11.1: only masque-nat64-*, never connected)", fb.Select(x => x.Name).SequenceEqual(new[] { "wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk" }), string.Join(",", m));
+			Is("fallback starts after 15 s, MASQUE at once", fb.All(x => x.Delay == RoutePlan.MasqueNat64FallbackSec && x.Args.StartsWith("--wg --peer [")) && m.Where(x => x.Fallback == null).All(x => x.Delay == 0 && x.Name.StartsWith("masque-nat64-")));
+			Is("fallback ports differ from the MASQUE ones (both run at once)", m.Select(x => x.Port).Distinct().Count() == m.Count && m.SelectMany(x => new[] { x.Port, x.Port + 10 }).Distinct().Count() == 2 * m.Count, string.Join(",", m.Select(x => x.Port)));
+			Is("fallback log line says what happens", fb[0].Fallback.Contains("WireGuard") && fb[0].Fallback.Contains("15"));
+			Is("WireGuard + NAT64 and MASQUE auto: no fallback rows", RoutePlan.Warp(true, "nat64", null, true, true).All(x => x.Fallback == null) && RoutePlan.Warp(false, "auto", null, true, true).All(x => x.Fallback == null));
+			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
+			Is("race logs the moment the fallback starts", engSrc.Contains("log.Report(\"↪ \" + x.FallbackNote)") && engSrc.Contains("FallbackNote = it.Fallback"));
+		}
+		Console.WriteLine("── v0.11.2: «WARP inside Psiphon» with a pinned country falls back to auto ──");
+		{
+			Is("REPRO pinned country dropped after 25 s without a connection (0.11.1: GB never warmed, auto connects in 11-15 s)", RoutePlan.DropPinnedRegion(true, true, false, false, 25));
+			Is("not before 25 s", !RoutePlan.DropPinnedRegion(true, true, false, false, 24.9));
+			Is("only once", !RoutePlan.DropPinnedRegion(true, true, true, false, 60));
+			Is("not for plain Psiphon/Outline/Direct (country = the exit the user chose)", !RoutePlan.DropPinnedRegion(false, true, false, false, 60));
+			Is("not when connected / no country", !RoutePlan.DropPinnedRegion(true, true, false, true, 60) && !RoutePlan.DropPinnedRegion(true, false, false, false, 60));
+			string a = "--masque --h2 --psiphon-reverse --psiphon-bin \"C:\\e\\psiphon-tunnel-core.exe\" --psiphon-region GB --psiphon-dir \"C:\\id\\warp-via-psiphon\\psiphon\" --bind 127.0.0.1:10864";
+			string w = RoutePlan.WithoutRegion(a);
+			Is("WithoutRegion drops only --psiphon-region XX", !RoutePlan.HasRegion(w) && w.Contains("--psiphon-reverse") && w.Contains("--psiphon-dir") && w.Contains("--bind 127.0.0.1:10864"), w);
+			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
+			Is("WireGuard/MASQUE race and Hybrid warm-up both apply it", engSrc.Contains("if (DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) continue;") && engSrc.Contains("w.DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)"));
+		}
+		Console.WriteLine("── v0.11.2: exit label of Outline/Direct + Psiphon ──");
+		{
+			string Legacy(bool outline, bool nat64Active, string gw, string warp) => outline ? (nat64Active ? $" (NAT64، دروازهٔ {gw})" : "") : $" warp={warp}";
+			string old = Legacy(true, true, "level66-de", null), now = RoutePlan.ExitNote(true, true, true, "level66-de", null);
+			Is("REPRO legacy label claims a NAT64 exit for Direct + Psiphon", old.StartsWith(" (NAT64"), old);
+			Is("new label: the exit is Psiphon, the gateway only the way to it", !now.StartsWith(" (NAT64") && now.Contains("Psiphon") && now.Contains("level66-de"), now);
+			Is("NAT64 branch keeps its NAT64 label", RoutePlan.ExitNote(true, false, true, "level66-de", null) == " (NAT64، دروازهٔ level66-de)");
+			Is("WARP methods keep warp=", RoutePlan.ExitNote(false, false, false, null, "on") == " warp=on");
+			Is("race line: Psiphon first, gateway as the way", RoutePlan.RaceNote(true, true, true, "level66-de").StartsWith(" — Psiphon"), RoutePlan.RaceNote(true, true, true, "level66-de"));
+			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
+			Is("MainForm uses ExitNote", mf.Contains("RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp)"));
+		}
+		Console.WriteLine("── v0.11.2: tunnel set-up after a win (WireGuard + WARP inside Psiphon sat 49-56 s in «راه‌اندازی تونل سراسری») ──");
+		{
+			TunPath LegacyPath(bool hybrid, bool engineDirect, bool psiphon) => hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : psiphon ? TunPath.Psiphon : TunPath.Warp;
+			Is("REPRO legacy: WARP inside Psiphon judged as Psiphon with a 60 s silent window", LegacyPath(false, false, true) == TunPath.Psiphon);
+			Is("WARP inside Psiphon → Warp path, 25 s window", TunCheck.PathFor(false, false, true, true) == TunPath.Warp && TunCheck.WindowMs(TunCheck.PathFor(false, false, true, true)) == 25000);
+			Is("Psiphon / Engine / Hybrid unchanged", TunCheck.PathFor(false, false, true, false) == TunPath.Psiphon && TunCheck.WindowMs(TunPath.Psiphon) == 60000
+				&& TunCheck.PathFor(false, true, false, false) == TunPath.Engine && TunCheck.WindowMs(TunPath.Engine) == 55000 && TunCheck.PathFor(true, true, false, false) == TunPath.Hybrid && TunCheck.WindowMs(TunPath.Hybrid) == 55000);
+			Is("a reverse exit (warp=on, other IP than the race) passes the Warp judge", TunCheck.Judge(TunPath.Warp, true, false, T("104.28.1.1", "GB", "LHR", "on"), T("5.1.1.1", "IR"), T("104.28.9.9", "DE", "FRA", "on"), -1, -1) == null);
+			var prog = new List<string>();
+			var vp = new TunVerify { Path = TunPath.Warp, Targets = new[] { "http://127.0.0.1:1/cdn-cgi/trace" }, Dns = _ => Task.FromResult(false), WindowMs = 2500, TryMs = 500, GapMs = 200, Progress = prog.Add, ProgressEveryMs = 0 };
+			await vp.RunAsync(CancellationToken.None);
+			var prog2 = new List<string>();
+			await new TunVerify { Path = TunPath.Warp, Targets = new[] { "http://127.0.0.1:1/cdn-cgi/trace" }, Dns = _ => Task.FromResult(false), WindowMs = 2500, TryMs = 500, GapMs = 200, Progress = prog2.Add }.RunAsync(CancellationToken.None);
+			Is("progress is throttled (default every 5 s: fast-failing rounds do not flood the log)", prog2.Count == 1, prog2.Count + " lines");
+			Is("TunVerify reports every round after the first (no silent minute)", prog.Count >= 2 && prog[0].Contains("دور 2"), prog.Count + " lines: " + (prog.FirstOrDefault() ?? ""));
+			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
+			Is("ConnectAsync logs TUN up and passes the progress", engSrc.Contains("Progress = m => log.Report(\"… \" + m)") && engSrc.Contains("کارت TUN بالا آمد"));
+			Is("race losers are disposed in parallel", engSrc.Contains("Cleanup.DisposeAll(all.Where(c => c != winner), 15000)") && !engSrc.Contains("foreach (var c in all) if (c != winner) c.Dispose();"));
+			var sw = Stopwatch.StartNew();
+			var items = Enumerable.Range(0, 5).Select(i => (IDisposable)new SlowDispose(i == 2)).ToList();
+			bool allDone = Cleanup.DisposeAll(items, 5000);
+			Is("DisposeAll: 5 × 400 ms engines closed at once, a throwing Dispose is swallowed", allDone && sw.ElapsedMilliseconds < 1500 && items.All(x => ((SlowDispose)x).Done), sw.ElapsedMilliseconds + " ms");
+		}
+		Console.WriteLine("── v0.11.2: system-traffic probes are HTTPS (SNI) ──");
+		{
+			Is("REPRO probe targets were plain HTTP (no SNI: desync strategies do nothing, Iran's Host filter resets) — now all HTTPS",
+				TunProbe.Targets.All(u => u.StartsWith("https://")) && TunProbe.Targets.Count(TunProbe.IsTrace) == 2, string.Join(" ", TunProbe.Targets));
+			Is("watchdog targets HTTPS", TunProbe.WatchTargets.All(u => u.StartsWith("https://")));
+			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
+			Is("PassesDataAsync uses the watchdog targets", !engSrc.Contains("\"http://www.gstatic.com/generate_204\"") && engSrc.Contains("TunProbe.WatchTargets[1]"));
+		}
+		Console.WriteLine("── v0.11.2: cancel and reconnect at once ──");
+		{
+			string Legacy(bool stopping, bool flowActive, bool tunnelUp) => stopping ? "Ignore" : flowActive ? "Cancel" : tunnelUp ? "Disconnect" : "Connect";
+			Is("REPRO legacy: a click while the cancelled flow cleans up is a second «cancel» (the connect click is lost)", Legacy(false, true, false) == "Cancel");
+			Is("click on a flow whose cancel was requested → queued connect", FlowPolicy.Toggle(false, true, true, false) == FlowPolicy.ToggleAction.QueueConnect);
+			Is("REPRO legacy: a click while disconnecting is ignored", Legacy(true, true, false) == "Ignore");
+			Is("click while disconnecting → queued connect", FlowPolicy.Toggle(true, true, false, false) == FlowPolicy.ToggleAction.QueueConnect);
+			Is("click while connecting → cancel; connected → disconnect; idle → connect", FlowPolicy.Toggle(false, true, false, false) == FlowPolicy.ToggleAction.Cancel
+				&& FlowPolicy.Toggle(false, false, false, true) == FlowPolicy.ToggleAction.Disconnect && FlowPolicy.Toggle(false, false, false, false) == FlowPolicy.ToggleAction.Connect);
+			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
+			Is("MainForm.Toggle uses FlowPolicy", mf.Contains("FlowPolicy.Toggle(stopping, c0 != null, c0 != null && c0.IsCancellationRequested, tunnel != null)") && !mf.Contains("if (stopping) return;"));
+		}
+		Console.WriteLine("── v0.11.2: version compare and version label ──");
+		{
+			bool legacyThrows = false;
+			try { System.Text.RegularExpressions.Regex.Matches("۰.۱۲.۰", "\\d+").Cast<System.Text.RegularExpressions.Match>().Select(x => int.Parse(x.Value)).ToArray(); } catch (FormatException) { legacyThrows = true; }
+			Is("REPRO legacy Cmp throws on Persian digits (whole update check failed)", legacyThrows);
+			int c1 = 99; try { c1 = VersionCmp.Compare("۰.۱۲.۰", "0.11.2"); } catch (Exception ex) { Console.WriteLine(ex.GetType().Name); }
+			Is("Persian digits compare as numbers", c1 > 0, c1.ToString());
+			int c2 = 99; try { c2 = VersionCmp.Compare("0.11.99999999999999999999", "0.11.1"); } catch (Exception ex) { Console.WriteLine(ex.GetType().Name); }
+			Is("huge number does not throw", c2 > 0, c2.ToString());
+			Is("plain compare", VersionCmp.Compare("0.11.2", "0.11.10") < 0 && VersionCmp.Compare("v0.12.0", "0.11.9") > 0 && VersionCmp.Compare(null, "0.0") == 0);
+			string root = FindRoot();
+			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"));
+			string csproj = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/RahVPN.csproj"));
+			string ver = System.Text.RegularExpressions.Regex.Match(csproj, "<Version>([^<]+)</Version>").Groups[1].Value;
+			Is("REPRO the window title/update check no longer use a hand-written version constant (0.11.1 builds said 0.11.0)", !System.Text.RegularExpressions.Regex.IsMatch(mf, "const string Version = \""), "csproj " + ver);
+			Is("Version comes from the build (InformationalVersion)", VersionCmp.Plain(ver + "+5882b30abc", "x") == ver && VersionCmp.Plain(null, "fb") == "fb" && VersionCmp.Plain("garbage", "fb") == "fb");
+		}
+
 		foreach (var l in servers) try { l.Stop(); } catch { }
 		Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;
+	}
+
+	sealed class SlowDispose : IDisposable
+	{
+		readonly bool boom; internal volatile bool Done;
+		internal SlowDispose(bool boom) { this.boom = boom; }
+		public void Dispose() { Thread.Sleep(400); Done = true; if (boom) throw new InvalidOperationException("taskkill failed"); }
 	}
 
 	/// <summary>Trace.DirectAsync در bc1021d: HttpClient پیش‌فرض (پروکسی سیستم).</summary>

@@ -60,7 +60,7 @@ internal sealed class Trace
 	/// <summary>تست سراسری بدون پروکسی (از داخل TUN).</summary>
 	/// <remarks>v0.11.0 (Pass 5): بدون پروکسی سیستم (UseProxy=false). قبلاً HttpClient پیش‌فرض در .NET Framework پروکسی/WPAD ویندوز را
 	/// می‌خواند: اگر پروکسی‌ای از برنامهٔ دیگری مانده بود، آزمون و نگهبان به آن پروکسی می‌رفتند و تونل سالم «مرده» دیده می‌شد.</remarks>
-	internal static async Task<Trace> DirectAsync(int timeoutMs, string url = "http://www.cloudflare.com/cdn-cgi/trace")
+	internal static async Task<Trace> DirectAsync(int timeoutMs, string url = "https://www.cloudflare.com/cdn-cgi/trace")
 	{
 		var p = await TunProbe.OneAsync(url, true, timeoutMs, CancellationToken.None);
 		return p.Trace;
@@ -104,7 +104,15 @@ internal sealed class Probe
 internal static class TunProbe
 {
 	// trace با IP روی HTTPS: نسخهٔ http آن روی 1.1.1.1 همیشه 301 به https می‌دهد (آزمون TUN واقعی ویندوز در CI)؛ گواهی 1.1.1.1 شامل خود IP است
-	internal static readonly string[] Targets = { "http://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "http://www.gstatic.com/generate_204" };
+	// v0.11.2: همهٔ مقصدها HTTPS. باگ (لاگ ایران): آزمون عبور ترافیک سیستم اغلب «www.cloudflare.com: HttpRequestException» و
+	// «www.gstatic.com: timeout» می‌داد در حالی که تونل کار می‌کرد: HTTP ساده (پورت 80) بی‌SNI است، راهبردهای شکستن TLS
+	// (ByeDPI/Outline، مسیر گوگل حالت ترکیبی) روی آن کاری نمی‌کنند و فیلتر Host در ایران اتصال را می‌بندد یا به صفحهٔ فیلتر می‌برد.
+	// با HTTPS نام در SNI است و همان راهی را می‌رود که مرورگر می‌رود.
+	internal static readonly string[] Targets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
+	/// <summary>نگهبان (هر ۵ ثانیه، PassesDataAsync): trace کلادفلر و generate_204 گوگل، هر دو HTTPS.</summary>
+	internal static readonly string[] WatchTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
+	/// <summary>IP واقعی پیش از تونل (بدون تونل در ایران): HTTP و HTTPS هر دو، چون هر کدام ممکن است بسته باشد.</summary>
+	internal static readonly string[] RealIpTargets = { "http://www.cloudflare.com/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace" };
 	internal static bool IsTrace(string url) => url.IndexOf("/cdn-cgi/trace", StringComparison.OrdinalIgnoreCase) >= 0;
 	internal static bool IsIpHost(string url)
 	{
@@ -144,7 +152,7 @@ internal static class TunProbe
 	/// <summary>IP واقعی پیش از تونل: دو trace مستقل (با نام و با IP) هم‌زمان؛ اولی که جواب داد.</summary>
 	internal static async Task<Trace> RealIpAsync(int timeoutMs)
 	{
-		var l = Targets.Where(IsTrace).Select(u => OneAsync(u, true, timeoutMs, CancellationToken.None)).ToList();
+		var l = RealIpTargets.Select(u => OneAsync(u, true, timeoutMs, CancellationToken.None)).ToList();
 		while (l.Count > 0)
 		{
 			var d = await Task.WhenAny(l).ConfigureAwait(false); l.Remove(d);
@@ -165,6 +173,15 @@ internal static class TunProbe
 /// </summary>
 internal static class TunCheck
 {
+	/// <summary>
+	/// v0.11.2: مسیر آزمون عبور ترافیک برای روش برنده. باگ (لاگ ایران، WireGuard + «WARP از داخل Psiphon»): این روش چون نامش
+	/// psiphon دارد مسیر Psiphon و پنجرهٔ ۶۰ ثانیه می‌گرفت، در حالی که خروجی‌اش WARP است (warp=on)؛ بعد از «✓ وصل شد» تا یک
+	/// دقیقه بی‌خبر در «راه‌اندازی تونل سراسری…» می‌ماند. حالا WARP از داخل Psiphon = مسیر Warp با پنجرهٔ ۲۵ ثانیه.
+	/// </summary>
+	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse)
+		=> hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : psiphon && !reverse ? TunPath.Psiphon : TunPath.Warp;
+	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid ? 55 : 25) * 1000;
+
 	internal const string CritAnswer = "معیار پاسخ", CritExit = "معیار خروجی", CritEngine = "معیار شمارندهٔ موتور", CritDns = "معیار DNS";
 
 	/// <summary>null یعنی ترافیک واقعاً از تونل رد شد؛ وگرنه علت کوتاه فارسی (با نام معیار).</summary>
@@ -249,6 +266,8 @@ internal sealed class TunVerify
 	internal Func<int, Task<bool>> Dns = DefaultDns;
 	internal string[] Targets = TunProbe.Targets;
 	internal int WindowMs = 40000, TryMs = 10000, GapMs = 1000;
+	/// <summary>v0.11.2: گزارش هر دور بعد از اولی (قبلاً تا پایان پنجره هیچ خطی در لاگ نمی‌آمد و اتصال «گیر» به نظر می‌رسید).</summary>
+	internal Action<string> Progress; internal int ProgressEveryMs = 5000; long lastProgress = -1;
 
 	// نتیجه برای لاگ/پیام E203
 	internal Trace Last; internal long C0 = -1, C1 = -1; internal int Rounds, Answers, Sent; internal bool DnsOk; internal string Why;
@@ -285,6 +304,7 @@ internal sealed class TunVerify
 			ct.ThrowIfCancellationRequested();
 			if (Conns != null && C0 < 0) C0 = C1 = await ReadConns(ct).ConfigureAwait(false);
 			Rounds++;
+			if (Rounds > 1 && (lastProgress < 0 || sw.ElapsedMilliseconds - lastProgress >= ProgressEveryMs)) try { lastProgress = sw.ElapsedMilliseconds; Progress?.Invoke($"آزمون عبور ترافیک سیستم: دور {Rounds} ({sw.ElapsedMilliseconds / 1000} از {WindowMs / 1000} ثانیه)؛ تا حالا جواب {Answers}/{Sent}" + (LastError.Count > 0 ? "؛ " + string.Join("، ", LastError.Select(kv => kv.Key + ": " + kv.Value)) : "")); } catch { }
 			int left = (int)(WindowMs - sw.ElapsedMilliseconds);
 			int tmo = Math.Max(1500, Math.Min(TryMs, left));
 			var pending = Targets.Select(u => TunProbe.OneAsync(u, TunProbe.IsTrace(u), tmo, ct)).ToList();

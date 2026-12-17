@@ -9,6 +9,8 @@ internal sealed class PlanItem
 {
 	internal readonly string Name, Args, Region; internal readonly int Port, Delay;
 	internal PlanItem(string name, string args, int port, int delay = 0, string region = null) { Name = name; Args = args; Port = port; Delay = delay; Region = region; }
+	/// <summary>v0.11.2: موتور جایگزین که فقط بعد از Delay ثانیه (اگر هنوز چیزی وصل نشده) شروع می‌شود؛ متن لاگ هنگام شروع.</summary>
+	internal string Fallback;
 	/// <summary>WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon.</summary>
 	internal bool Reverse => IsReverse(Args);
 	internal static bool IsReverse(string args) => (" " + args + " ").Contains(" --psiphon-reverse ");
@@ -29,6 +31,39 @@ internal static class RoutePlan
 	internal static string WarpNat64Peer(string prefix, bool wg) => wg ? $"[{prefix}a29f:c001]:2408" : $"[{prefix}a29f:c601]:443";
 
 	internal const int ReversePort = 10821, HybridUpNat64Port = 10870, HybridUpPsiphonPort = 10872;
+	/// <summary>v0.11.2: بعد از این مدت بی‌نتیجهٔ MASQUE روی NAT64، WireGuard روی NAT64 هم شروع می‌شود.</summary>
+	internal const int MasqueNat64FallbackSec = 15;
+	/// <summary>v0.11.2: «WARP از داخل Psiphon» با کشور Psiphon انتخابی اگر تا این مدت وصل نشد، Psiphon با کشور خودکار دوباره اجرا می‌شود.</summary>
+	internal const int PinnedRegionFallbackSec = 25;
+
+	/// <summary>
+	/// v0.11.2 (لاگ ایران 0.11.1): «WARP از داخل Psiphon» با کشور GB در ترکیبی هرگز گرم نشد، همان مسیر با کشور خودکار در ۱۱ تا ۱۵ ثانیه
+	/// وصل شد. در WARP از داخل Psiphon خروجی WARP است و کشور فقط پرش Psiphon را عوض می‌کند، پس بعد از PinnedRegionFallbackSec
+	/// ثانیه بی‌نتیجه کشور کنار گذاشته می‌شود. فقط برای این مسیر (Reverse)؛ در Psiphon/Outline/مستقیم کشور همان خروجی انتخابی کاربر است.
+	/// </summary>
+	internal static bool DropPinnedRegion(bool reverse, bool hasRegion, bool alreadyDropped, bool connected, double elapsedSec)
+		=> reverse && hasRegion && !alreadyDropped && !connected && elapsedSec >= PinnedRegionFallbackSec;
+
+	/// <summary>آرگومان‌های aether بدون «--psiphon-region XX».</summary>
+	internal static string WithoutRegion(string args) => args == null ? null
+		: System.Text.RegularExpressions.Regex.Replace(args, @"\s--psiphon-region\s+\S+", "");
+	internal static bool HasRegion(string args) => args != null && (" " + args + " ").Contains(" --psiphon-region ");
+
+	/// <summary>
+	/// v0.11.2: برچسب خروجی پس از اتصال. باگ (لاگ ایران): «اتصال مستقیم + Psiphon» خروجی را «DE/FRA (NAT64، دروازهٔ level66-de)»
+	/// نشان می‌داد: شاخهٔ Psiphon برای رسیدن به سرور Psiphon از دروازهٔ NAT64 می‌گذرد (Nat64Active) و برچسب فقط Nat64Active را
+	/// می‌دید، انگار خروجی دروازهٔ NAT64 است. خروجی واقعی کشور سرور Psiphon است؛ دروازه فقط راه رسیدن به آن.
+	/// </summary>
+	internal static string ExitNote(bool outline, bool psiphon, bool nat64Active, string gateway, string warp)
+	{
+		if (!outline) return $" warp={warp}";
+		if (psiphon) return " (خروجی Psiphon" + (nat64Active ? $"؛ رسیدن به Psiphon از دروازهٔ NAT64 {gateway}" : "") + ")";
+		return nat64Active ? $" (NAT64، دروازهٔ {gateway})" : "";
+	}
+	/// <summary>همان برای خط «✓ … وصل شد» مسابقه.</summary>
+	internal static string RaceNote(bool outline, bool psiphon, bool nat64Active, string gateway)
+		=> !outline ? "" : psiphon ? " — Psiphon از راهبرد عبور" + (nat64Active ? $" (رسیدن به Psiphon از دروازهٔ NAT64 {gateway})" : "")
+			: nat64Active ? $" — NAT64 از دروازهٔ {gateway}" : "";
 	internal static readonly int[] HybridWarpPorts = { 10864, 10866, 10868 };
 
 	/// <summary>حالت WireGuard یا MASQUE با «اتصال WARP» انتخاب‌شده (auto | direct | nat64 | psiphon).</summary>
@@ -48,6 +83,15 @@ internal static class RoutePlan
 			foreach (var (cc, pre) in Nat64Prefixes)
 				l.Add(wg ? new PlanItem($"wg-nat64-{cc}", "--wg --peer " + WarpNat64Peer(pre, true), np++)
 				         : new PlanItem($"masque-nat64-{cc}", "--masque --h2 --peer " + WarpNat64Peer(pre, false), np++));
+			// v0.11.2 (لاگ ایران 0.11.1): MASQUE روی NAT64 (de/fi/uk) در هیچ آزمونی وصل نشد، WireGuard روی NAT64 (fi) در ۱۲ ثانیه شد.
+			// «MASQUE + روی NAT64» حالا اگر تا MasqueNat64FallbackSec ثانیه وصل نشد خودکار WireGuard روی همان دروازه‌ها را هم اجرا می‌کند.
+			if (!wg && sel == "nat64")
+			{
+				int fp = 10833; // جدا از 10830..10832 تا با MASQUE هم‌زمان اجرا شود
+				foreach (var (cc, pre) in Nat64Prefixes)
+					l.Add(new PlanItem($"wg-nat64-{cc}", "--wg --peer " + WarpNat64Peer(pre, true), fp++, MasqueNat64FallbackSec)
+					{ Fallback = $"MASQUE روی NAT64 در {MasqueNat64FallbackSec} ثانیه وصل نشد → جایگزین خودکار: WireGuard روی NAT64" });
+			}
 		}
 		// WireGuard روی UDP است و Psiphon فقط TCP می‌برد؛ پس WARP از داخل Psiphon همیشه MASQUE روی HTTP/2 است.
 		// کشور فقط وقتی کاربر خودش Psiphon را انتخاب کرده (انتخاب‌گر فقط همان‌جا دیده می‌شود).
