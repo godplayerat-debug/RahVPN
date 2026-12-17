@@ -181,6 +181,8 @@ internal sealed class Candidate : IDisposable
 	/// <summary>0.11.5: آزمون‌های trace از داخل SOCKS همین روش در مسابقه (تعداد و آخرین نتیجه با ثانیه) برای لاگ E102.</summary>
 	internal volatile int Probes, ProbeStarts; internal volatile string LastProbe; internal double LoopAt = -1;
 	readonly Stopwatch life = Stopwatch.StartNew(); internal double Age => life.Elapsed.TotalSeconds;
+	/// <summary>نام روش (لاگ TunGate «✓ {c}» قبلاً «Rah.Candidate» چاپ می‌کرد).</summary>
+	public override string ToString() => Name;
 	internal async Task<Trace> ProbeTraceAsync(int port, int timeoutMs, CancellationToken ct)
 	{
 		ProbeStarts++;
