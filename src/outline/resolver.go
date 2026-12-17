@@ -114,9 +114,16 @@ func poisoned(m *dnsmessage.Message) bool {
 
 // hostCache remembers A answers for a few minutes so every new connection does not wait for DoH.
 type hostCache struct {
-	r  dns.Resolver
-	mu sync.Mutex
-	m  map[string]cacheEntry
+	r      dns.Resolver
+	mu     sync.Mutex
+	m      map[string]cacheEntry
+	flight map[string]*lookupCall // 0.11.2: one DoH race per name at a time
+}
+
+type lookupCall struct {
+	done chan struct{}
+	ips  []netip.Addr
+	err  error
 }
 
 type cacheEntry struct {
@@ -124,7 +131,9 @@ type cacheEntry struct {
 	exp time.Time
 }
 
-func newHostCache(r dns.Resolver) *hostCache { return &hostCache{r: r, m: map[string]cacheEntry{}} }
+func newHostCache(r dns.Resolver) *hostCache {
+	return &hostCache{r: r, m: map[string]cacheEntry{}, flight: map[string]*lookupCall{}}
+}
 
 // lookup4 returns the IPv4 addresses of host (IPv4 only: with NAT64 they go through the gateway; without it
 // Iranian mobile IPv6 is rarely the better path and IPv4 keeps DPI strategies consistent).
@@ -132,10 +141,33 @@ func (c *hostCache) lookup4(ctx context.Context, host string) ([]netip.Addr, err
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	c.mu.Lock()
 	e, ok := c.m[host]
-	c.mu.Unlock()
 	if ok && time.Now().Before(e.exp) {
+		c.mu.Unlock()
 		return e.ips, nil
 	}
+	// 0.11.2: concurrent lookups of the same name share one DoH race (a browser opens several connections to a site at
+	// once; in hybrid mode each race is 6 resolvers × 2 routes, so a TUN-up burst multiplied into hundreds of DoH dials)
+	if call, ok := c.flight[host]; ok {
+		c.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.ips, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &lookupCall{done: make(chan struct{})}
+	c.flight[host] = call
+	c.mu.Unlock()
+	call.ips, call.err = c.query(ctx, host)
+	c.mu.Lock()
+	delete(c.flight, host)
+	c.mu.Unlock()
+	close(call.done)
+	return call.ips, call.err
+}
+
+func (c *hostCache) query(ctx context.Context, host string) ([]netip.Addr, error) {
 	q, err := dns.NewQuestion(host+".", dnsmessage.TypeA)
 	if err != nil {
 		return nil, err
