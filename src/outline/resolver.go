@@ -31,6 +31,14 @@ var dohServers = []struct{ addr, url string }{
 	{"149.112.112.112:443", "https://149.112.112.112/dns-query"},
 }
 
+// tcpDNSServers: plain DNS over TCP port 53, asked after the DoH resolvers (0.11.6 fix). Field test 2026-12-18 on an
+// Iranian line: every DoH endpoint (Google, Cloudflare, Quad9, AdGuard, OpenDNS, NextDNS, Mullvad, … 33 tried, also by
+// name with SNI) had its TLS handshake cut, directly and through ciadpi, so Direct failed with E110 and Hybrid with E118
+// (both "dns …: context deadline exceeded") before a single strategy was tried. DNS over UDP 53 to a foreign resolver is
+// answered by the ISP with the injected 10.10.34.x, but DNS over TCP 53 to 8.8.8.8 / 1.1.1.1 / 9.9.9.9 returned the
+// real addresses in 0.15-1.1 s. Answers are checked by poisoned() like DoH answers, so a hijacked TCP 53 is not used.
+var tcpDNSServers = []string{"8.8.8.8:53", "1.1.1.1:53", "9.9.9.9:53", "8.8.4.4:53"}
+
 // raceResolver asks all resolvers at once (staggered by 150 ms) and returns the first good answer.
 // A resolver that answered before is asked first next time.
 type raceResolver struct {
@@ -43,6 +51,9 @@ func newDoHResolver(d transport.StreamDialer) *raceResolver {
 	r := &raceResolver{}
 	for _, s := range dohServers {
 		r.rs = append(r.rs, dns.NewHTTPSResolver(d, s.addr, s.url))
+	}
+	for _, a := range tcpDNSServers {
+		r.rs = append(r.rs, dns.NewTCPResolver(d, a))
 	}
 	return r
 }

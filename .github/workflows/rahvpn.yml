@@ -51,7 +51,7 @@ jobs:
         timeout-minutes: 32
         run: |
           Push-Location src/outline
-          go test -count=1 -v -run 'Hybrid|Google' . 2>&1 | Tee-Object ../../hybrid-unit-test.log
+          go test -count=1 -v -run 'Hybrid|Google|DNSFallback' . 2>&1 | Tee-Object ../../hybrid-unit-test.log
           $rc = $LASTEXITCODE; Pop-Location; if ($rc -ne 0) { exit 1 }
           # each test must fail without the part it covers (mutants of the engine source) and pass with it
           ./tools/hybridmutants.ps1; if ($LASTEXITCODE -ne 0) { exit 1 }

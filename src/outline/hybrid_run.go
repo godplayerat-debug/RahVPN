@@ -124,6 +124,11 @@ func newDoHResolverMulti(ds ...transport.StreamDialer) *raceResolver {
 			r.rs = append(r.rs, dns.NewHTTPSResolver(d, s.addr, s.url))
 		}
 	}
+	for _, a := range tcpDNSServers { // 0.11.6: DoH blocked on the line → DNS over TCP 53 (see resolver.go)
+		for _, d := range ds {
+			r.rs = append(r.rs, dns.NewTCPResolver(d, a))
+		}
+	}
 	return r
 }
 

@@ -37,22 +37,24 @@ $mutants = @(
   @{ n = '0.11.2: warm-up never gives up'; f = 'hybrid_run.go'; o = "		case <-deadline:`n			return anyUp()"; r = "		case <-deadline:`n			continue"; t = 'TestHybridWarmGivesUpWhenNothingWorks' },
   @{ n = '0.11.2: relay waits for both directions after a reset (leak)'; f = 'socks.go'; o = "	if err := <-errc; err != nil {`n		c.Close()`n		up.Close()`n	}"; r = "	<-errc"; t = 'TestHybridRelayResetClosesBoth' },
   @{ n = '0.11.2: no cap on concurrent per-service measurements'; f = 'hybrid.go'; o = 'if h.probeN.Add(1) > h.probeMax {'; r = 'if h.probeN.Add(1) > 1<<30 {'; t = 'TestHybridProbeConcurrencyCapped' },
-  @{ n = '0.11.3: sanctioned Google services take the serverless Google route (Iranian IP)'; f = 'hybrid.go'; o = '	if needsForeignExit(host) {'; r = '	if false {'; t = 'TestHybridSanctionedGoogleUsesWarp' }
+  @{ n = '0.11.3: sanctioned Google services take the serverless Google route (Iranian IP)'; f = 'hybrid.go'; o = '	if needsForeignExit(host) {'; r = '	if false {'; t = 'TestHybridSanctionedGoogleUsesWarp' },
+  @{ n = '0.11.6: Direct resolver has no DNS-over-TCP-53 fallback (DoH blocked → E110)'; f = 'resolver.go'; o = "	for _, a := range tcpDNSServers {`n		r.rs = append(r.rs, dns.NewTCPResolver(d, a))"; r = "	for _, a := range tcpDNSServers[:0] {`n		r.rs = append(r.rs, dns.NewTCPResolver(d, a))"; t = 'TestDNSFallbackTCP53WhenDoHBlocked' },
+  @{ n = '0.11.6: Hybrid resolver has no DNS-over-TCP-53 fallback (DoH blocked → E118)'; f = 'hybrid_run.go'; o = 'for _, a := range tcpDNSServers { // 0.11.6'; r = 'for _, a := range tcpDNSServers[:0] { // 0.11.6'; t = 'TestDNSFallbackTCP53HybridMulti' }
 )
 Push-Location src/outline
 $survived = 0
-$base = go test -count=1 -run 'Hybrid|Google' . 2>&1
+$base = go test -count=1 -run 'Hybrid|Google|DNSFallback' . 2>&1
 if ($LASTEXITCODE -ne 0) { Log "real source: hybrid tests FAIL`n$($base -join "`n")"; Pop-Location; exit 1 }
 Log 'real source: hybrid tests pass'
 foreach ($m in $mutants) {
-  if ($m.t -notmatch 'Hybrid|Google') { Log "BROKEN MUTANT (its test $($m.t) is outside -run 'Hybrid|Google'): $($m.n)"; $survived++; continue }
+  if ($m.t -notmatch 'Hybrid|Google|DNSFallback') { Log "BROKEN MUTANT (its test $($m.t) is outside -run 'Hybrid|Google|DNSFallback'): $($m.n)"; $survived++; continue }
   $orig = [IO.File]::ReadAllText((Resolve-Path $m.f))
   $nl = if ($orig.Contains("`r`n")) { "`r`n" } else { "`n" }   # checkout on Windows may use CRLF
   $o = $m.o.Replace("`r", '').Replace("`n", $nl); $rep = $m.r.Replace("`n", $nl)
   if (-not $orig.Contains($o)) { Log "BROKEN MUTANT (pattern not found): $($m.n)"; $survived++; continue }
   $idx = $orig.IndexOf($o)
   [IO.File]::WriteAllText((Resolve-Path $m.f), $orig.Substring(0, $idx) + $rep + $orig.Substring($idx + $o.Length))
-  $out = go test -count=1 -run 'Hybrid|Google' . 2>&1
+  $out = go test -count=1 -run 'Hybrid|Google|DNSFallback' . 2>&1
   $rc = $LASTEXITCODE
   [IO.File]::WriteAllText((Resolve-Path $m.f), $orig)
   $failed = @($out | Select-String '^--- FAIL: (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
@@ -62,7 +64,7 @@ foreach ($m in $mutants) {
   elseif ($failed -notcontains $m.t) { Log "WEAK: $($m.n) — caught by $($failed -join ', ') but not by $($m.t)"; $survived++ }
   else { Log "killed: $($m.n) → failing: $($failed -join ', ')" }
 }
-$after = go test -count=1 -run 'Hybrid|Google' . 2>&1
+$after = go test -count=1 -run 'Hybrid|Google|DNSFallback' . 2>&1
 Pop-Location
 if ($LASTEXITCODE -ne 0) { Log 'source not restored correctly'; exit 1 }
 if ($survived -gt 0) { Log "MUTATION CHECK FAILED ($survived)"; exit 1 }
