@@ -57,7 +57,8 @@ namespace Rah { static class P {
 	static int Main()
 	{
 		// ── قالب نمایش ──
-		Ok("format timeout", Latency.Format(-1) == "—", Latency.Format(-1));
+		// 0.11.6 fix: بی‌جواب = «جواب نداد» (قبلاً «—»، همان نمایش «هنوز سنجیده نشده»)
+		Ok("REPRO format timeout = «جواب نداد», not a dash", Latency.Format(-1) == "جواب نداد" && Latency.NoAnswer != Latency.NotMeasured, Latency.Format(-1));
 		Ok("format 0", Latency.Format(0) == "0 ms");
 		Ok("format 87", Latency.Format(87) == "87 ms");
 		Ok("format 999", Latency.Format(999) == "999 ms");
@@ -87,7 +88,15 @@ namespace Rah { static class P {
 		var sw = Stopwatch.StartNew();
 		var t = Latency.MeasureAsync(3, 700, $"http://127.0.0.1:{sp}/generate_204").Result;
 		Ok("silent server -> -1", t == -1, $"{t}");
-		Ok("gives up after two timeouts", sw.ElapsedMilliseconds < 2500, $"{sw.ElapsedMilliseconds} ms");
+		Ok("gives up after two timeouts (first sample: setup grace)", sw.ElapsedMilliseconds < Latency.FirstSampleTimeoutMs + 700 + 1500, $"{sw.ElapsedMilliseconds} ms");
+		// ── 0.11.6 fix (مورد ۳): اتصال تازه از داخل موتور (DNS + دروازهٔ NAT64 / Psiphon + TLS) بیشتر از مهلت هر نمونه طول می‌کشد ──
+		// REPRO: قبلاً نمونهٔ اول timeout می‌شد، اتصال دور ریخته می‌شد، نمونهٔ دوم دوباره هزینهٔ اتصال تازه → همیشه «جواب نداد»
+		conns = 0;
+		int slow = Serve(2500, 120, 204, false, cts.Token);
+		var sm = Latency.MeasureAsync(6, 2000, $"http://127.0.0.1:{slow}/generate_204").Result;
+		Ok("REPRO slow connection setup (2.5 s > 2 s per-sample timeout) still yields the warm RTT", sm >= 100 && sm < 600, $"{sm} ms, connections {conns}");
+		Ok("engine methods (direct/outline over NAT64/Psiphon) are measured over HTTPS (port 80 is Host-filtered, no SNI for the TLS strategies)",
+			Latency.UrlFor(true).StartsWith("https://") && Latency.UrlFor(true).EndsWith("/generate_204") && Latency.UrlFor(false) == Latency.DefaultUrl);
 		// ── پاسخ خطا (مثلاً صفحهٔ مسدودی 403) عدد تاخیر نمی‌دهد ──
 		int ep = Serve(0, 0, 403, false, cts.Token);
 		Ok("error status -> -1", Latency.MeasureAsync(4, 1000, $"http://127.0.0.1:{ep}/generate_204").Result == -1);

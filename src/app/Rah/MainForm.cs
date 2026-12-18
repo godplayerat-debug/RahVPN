@@ -610,11 +610,18 @@ internal sealed class MainForm : Form
 	async Task MeasurePing(bool logIt = false)
 	{
 		int gen = connGen;
-		int ms = await Latency.MeasureAsync(gen);
+		if (pinging) return;
+		pinging = true;
+		int ms;
+		try { ms = await Latency.MeasureAsync(gen, url: PingUrl()); }
+		finally { if (gen == connGen) pinging = false; }
 		if (gen != connGen || tunnel == null || busy) return;
 		ShowPing(ms);
 		if (logIt) Log(ms >= 0 ? $"تاخیر از داخل تونل: {Latency.Format(ms)}" : "تاخیر از داخل تونل: جواب نداد");
 	}
+	/// <summary>0.11.6 fix (مورد ۳): روش‌های موتور rah-outline (Outline/اتصال مستقیم/ByeDPI با NAT64 یا Psiphon) با HTTPS.</summary>
+	string PingUrl() => Latency.UrlFor(tunnel?.Active is { Outline: true, Hybrid: false });
+	bool pinging;
 	void ShowPing(int ms) { pingMs = ms; stPing.Value = Latency.Format(ms); stPing.Invalidate(); }
 
 	void ToggleDetails()
@@ -1104,9 +1111,9 @@ internal sealed class MainForm : Form
 			{
 				if (dropNoted) Log($"تونل دوباره داده رد می‌کند ✓ (قطعی حدود {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه)"); deadProbes = 0; dropNoted = false;
 				if (act == LinkHealth.Act.ShowOk) { SetState(State.On, $"{name} • داده دوباره رد می‌شود"); method.Text = tunnel.Active?.Title ?? method.Text; _ = RefreshExit(gen); }
-				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود
-				int ms = await Latency.MeasureAsync(gen);
-				if (gen == connGen && tunnel != null && !busy) ShowPing(ms);
+				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود.
+				// 0.11.6 fix: بدون await (نمونهٔ اول تا ۶ ثانیه مهلت دارد و نگهبان نباید منتظر آن بماند)
+				_ = MeasurePing();
 				return;
 			}
 			ShowPing(-1);
@@ -1216,7 +1223,7 @@ internal sealed class MainForm : Form
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
 		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false; recovering = false;
-		var t = tunnel; tunnel = null; Latency.Reset();
+		var t = tunnel; tunnel = null; Latency.Reset(); pinging = false;
 		if (t == null) { if (!quiet) SetState(State.Off, "قطع شد"); return; }
 		busy = true; stopping = true;
 		if (!keepState) SetState(State.Stopping, "بستن تونل و پاک‌سازی شبکه…");

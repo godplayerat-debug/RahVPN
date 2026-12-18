@@ -202,6 +202,7 @@ namespace Rah { static class P {
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
 			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter", mf.Contains("health.Traffic(tRx, tTx, secs);") && mf.Contains("SpeedMeter.Split(tRx, tTx,") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
+			Ok("ping: engine methods measured over HTTPS, watchdog does not wait for it", mf.Contains("Latency.MeasureAsync(gen, url: PingUrl())") && mf.Contains("Latency.UrlFor(tunnel?.Active is { Outline: true, Hybrid: false })") && !mf.Contains("int ms = await Latency.MeasureAsync(gen);"));
 			Ok("hybrid: WARP engines that exit while warming are started again (0.11.5: only after «connected»)", eng.Contains("if (Hybrid) foreach (var wn in RespawnDeadWarps())"));
 			Ok("IPv6 detection ignores every RahVPN adapter (RahVPN2 too)", eng.Contains("!NetWatch.IsOurs(n)) ") || eng.Contains("&& !NetWatch.IsOurs(n))"));
 		}

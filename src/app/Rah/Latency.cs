@@ -18,11 +18,25 @@ namespace Rah;
 internal static class Latency
 {
 	internal const string DefaultUrl = "http://www.gstatic.com/generate_204";
+	/// <summary>
+	/// 0.11.6 fix (مورد ۳، ویدیو ۲۰۲۶-۱۲-۱۸): برای روش‌های موتور rah-outline (direct-nat64، outline-nat64، outline-psiphon…) «تاخیر از
+	/// داخل تونل» همیشه «جواب نداد» بود در حالی که تونل کار می‌کرد (پینگ اسپیدتست ۱۲۱–۱۳۳ ms). دو علت:
+	///   ۱) HTTP سادهٔ پورت 80 (بی‌SNI): راهبردهای شکستن TLS روی آن کاری نمی‌کنند و فیلتر Host آن را می‌بندد — همان چیزی که v0.11.2
+	///      برای آزمون‌های تونل (TunProbe، همه HTTPS) پیدا کرد. برای این روش‌ها حالا HTTPS (همان راهی که مرورگر می‌رود).
+	///   ۲) نمونهٔ اول اتصال تازه می‌سازد (DNS از داخل موتور، اتصال از دروازهٔ NAT64 / جریان تازهٔ Psiphon، TLS) و از مهلت ۳ ثانیه
+	///      بیشتر طول می‌کشید؛ با timeout اتصال دور ریخته می‌شد و نمونهٔ بعد دوباره همان هزینه را می‌داد → هرگز اتصال گرم نمی‌شد.
+	///      حالا نمونهٔ اول هر سنجش مهلت FirstSampleTimeoutMs دارد.
+	/// </summary>
+	internal const string HttpsUrl = "https://www.gstatic.com/generate_204";
+	internal const int FirstSampleTimeoutMs = 6000;
+	internal static string UrlFor(bool engineMethod) => engineMethod ? HttpsUrl : DefaultUrl;
 	internal const int Samples = 3;
+	/// <summary>متن «بی‌جواب» (0.11.6 fix: قبلاً «—»، که با «هنوز سنجیده نشده» یکی بود).</summary>
+	internal const string NoAnswer = "جواب نداد", NotMeasured = "—";
 
-	/// <summary>نمایش: ‎-1 (بی‌جواب/نامعلوم) = «—»؛ زیر یک ثانیه با ms؛ بالاتر با ثانیه؛ سقف ‎>9.9 s.</summary>
+	/// <summary>نمایش: ‎-1 (بی‌جواب) = «جواب نداد»؛ زیر یک ثانیه با ms؛ بالاتر با ثانیه؛ سقف ‎>9.9 s.</summary>
 	internal static string Format(int ms) =>
-		ms < 0 ? "—" : ms < 1000 ? $"{ms} ms" : ms < 10000 ? (ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s" : ">9.9 s";
+		ms < 0 ? NoAnswer : ms < 1000 ? $"{ms} ms" : ms < 10000 ? (ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s" : ">9.9 s";
 
 	/// <summary>کمترین نمونهٔ معتبر (≥0)؛ اگر هیچ نمونه‌ای نبود ‎-1.</summary>
 	internal static int Best(IEnumerable<int> samples)
@@ -68,7 +82,7 @@ internal static class Latency
 			var sw = Stopwatch.StartNew();
 			try
 			{
-				using var cts = new System.Threading.CancellationTokenSource(timeoutMs);
+				using var cts = new System.Threading.CancellationTokenSource(i == 0 ? Math.Max(timeoutMs, FirstSampleTimeoutMs) : timeoutMs);
 				using var r = await h.GetAsync(url, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false);
 				sw.Stop();
 				if ((int)r.StatusCode == 204 || r.IsSuccessStatusCode) got.Add((int)sw.ElapsedMilliseconds);
