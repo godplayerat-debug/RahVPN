@@ -35,17 +35,18 @@ $mutants = [ordered]@{
   'connect-wait-ignored' = @('judge', 'var legacy = ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);', 'var legacy = Legacy(mode);')
   'connected-only-after-data-test' = @('gate', 'try { OnTunUp?.Invoke(c); } catch { }', '')
   'last-candidate-torn-down' = @('gate', 'if (KeepLast && tunUp && i + 1 >= ranked.Count && !ct.IsCancellationRequested)', 'if (false)')
+  'tun-up-ui-after-slow-work' = @('gate', ('				try { OnTunUp?.Invoke(c); } catch { }' + "`n" + '				if (AfterTunUp != null) await AfterTunUp(c, ct).ConfigureAwait(false);'), ('				if (AfterTunUp != null) await AfterTunUp(c, ct).ConfigureAwait(false);' + "`n" + '				try { OnTunUp?.Invoke(c); } catch { }'))
   'end-to-end-single-host' = @('probe', 'foreach (var (h, p) in targets)', 'foreach (var (h, p) in new[] { targets[0] })')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
-  $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw
+  $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw -Encoding utf8  # UTF-8 also on Windows PowerShell 5.1 (Persian patterns)
   # the Windows checkout (core.autocrlf) gives CRLF; multi-line patterns are written with `n (as in stabmutants.ps1)
   $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
   if (-not $src.Contains($pat)) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
   $f = Join-Path ([IO.Path]::GetTempPath()) "Race-$($m.Key).cs"
-  Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline
+  Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline -Encoding utf8
   $out = dotnet run --project tools/racetest/racetest.csproj --configfile NuGet.Config -f net8.0 "-p:$($props[$kind])=$f" 2>&1
   if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
   if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL |error' | Select-Object -First 1))" }

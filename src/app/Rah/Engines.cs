@@ -1075,6 +1075,10 @@ internal sealed class Tunnel : IDisposable
 				active = c;
 				log.Report($"برنده: {c.Name} ({c.Title}) — راه‌اندازی تونل سراسری…");
 				await StartTunAsync(c, irDirect, log, t);
+			},
+			// 0.11.6 fix: صبر برای IP واقعی پیش از تونل بعد از اعلام «متصل» (TunGate.AfterTunUp)، نه داخل StartTun
+			AfterTunUp = async (c, t) =>
+			{
 				// v0.11.2: IP واقعی پیش از تونل حداکثر ۳ ثانیه دیگر (مهلت خودش ۶ ثانیه است)
 				if (before == null) try { if (await Task.WhenAny(beforeTask, Task.Delay(3000, t)) == beforeTask) before = beforeTask.Result; } catch (OperationCanceledException) { throw; } catch { }
 			},
@@ -1141,11 +1145,13 @@ internal sealed class Tunnel : IDisposable
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();
-		for (int i = 0; i < 40 && !TunUp(); i++)
+		// 0.11.6 fix: هر ۱۵۰ میلی‌ثانیه (قبلاً ۵۰۰) تا «متصل» بی‌درنگ بعد از بالا آمدن کارت نشان داده شود؛ سقف همان ۲۰ ثانیه
+		while (tunSw.ElapsedMilliseconds < 20000 && !TunUp())
 		{
 			if (singBox.Exited) throw new RahException(Err.SingBoxExited, LastLines("sing-box", 2) + " — لاگ: " + Path.Combine(Paths.Logs, "sing-box.log"));
-			if (i == 10 || i == 30) log.Report($"… منتظر کارت TUN (sing-box) — {tunSw.Elapsed.TotalSeconds:0} از ۲۰ ثانیه");
-			await Task.Delay(500, ct);
+			long el = tunSw.ElapsedMilliseconds;
+			if ((el >= 5000 && el < 5150) || (el >= 15000 && el < 15150)) log.Report($"… منتظر کارت TUN (sing-box) — {tunSw.Elapsed.TotalSeconds:0} از ۲۰ ثانیه");
+			await Task.Delay(150, ct);
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
 		log.Report($"کارت TUN بالا آمد («{tunName}»، {tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");

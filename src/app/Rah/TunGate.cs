@@ -39,6 +39,11 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 	/// </summary>
 	internal Action<TCand> OnTunUp, OnSwitch;
 	/// <summary>
+	/// 0.11.6 fix (مورد ۶، «Connected» ~۵ ثانیه دیرتر از لاگ در ترکیبی): کار بعد از اعلام «متصل» و پیش از آزمون عبور داده. قبلاً صبر
+	/// برای IP واقعی پیش از تونل (تا ۳ ثانیه) داخل StartTun بود، پس OnTunUp هم تا ۳ ثانیه بعد از بالا آمدن TUN صدا زده می‌شد.
+	/// </summary>
+	internal Func<TCand, CancellationToken, Task> AfterTunUp;
+	/// <summary>
 	/// 0.11.6: آخرین نامزدی که آزمون SOCKS و بالا آمدن TUN را گذراند ولی آزمون عبور داده بعد از TUN را نه، بالا می‌ماند
 	/// (رابط: «متصل ولی داده رد نمی‌کند» و پایش پیوسته/ترمیم خودکار). false = رفتار 0.11.5 (TUN پایین، شکست).
 	/// </summary>
@@ -72,6 +77,7 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 				await StartTun(c, ct).ConfigureAwait(false);
 				tunUp = true;
 				try { OnTunUp?.Invoke(c); } catch { }
+				if (AfterTunUp != null) await AfterTunUp(c, ct).ConfigureAwait(false);
 				r = await PostVerify(c, window, ct).ConfigureAwait(false);
 			}
 			catch (Exception ex) when (!(ex is OperationCanceledException) || !ct.IsCancellationRequested)

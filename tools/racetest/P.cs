@@ -378,6 +378,33 @@ namespace Rah { static class P {
 			var r4 = g4.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Result;
 			Ok("KeepLast never keeps a method whose own SOCKS test failed (TUN never started)", r4.Result == null && !g4.KeptWithoutData && !ev.Contains("start B"));
 		}
+		// ── 0.11.6 fix: «متصل» پیش از کارهای بعد از TUN (صبر برای IP واقعی تا ۳ ثانیه)، نه بعد از آنها ──
+		{
+			var ev = new List<string>(); var sw = System.Diagnostics.Stopwatch.StartNew(); long tUp = -1, tUi = -1;
+			var g = new TunGate<string, string>
+			{
+				PreVerify = async (c, t) => { await Task.Yield(); return true; },
+				StartTun = async (c, t) => { await Task.Yield(); ev.Add("tun-up"); tUp = sw.ElapsedMilliseconds; },
+				AfterTunUp = async (c, t) => { ev.Add("after-begin"); await Task.Delay(1500, t); ev.Add("after-end"); },
+				PostVerify = async (c, w, t) => { await Task.Yield(); ev.Add("verify"); return "ok"; },
+				StopTun = async () => { await Task.Yield(); }, Drop = c => { },
+				OnTunUp = c => { ev.Add("UI-connected"); tUi = sw.ElapsedMilliseconds; },
+			};
+			var r = g.RunAsync(new List<string> { "A" }, 8000, CancellationToken.None).Result;
+			Ok("REPRO «Connected» lag: UI connected right at TUN up, before the slow after-TUN work (real-IP wait up to 3 s)",
+				r.Result == "ok" && ev.IndexOf("UI-connected") == ev.IndexOf("tun-up") + 1 && ev.IndexOf("UI-connected") < ev.IndexOf("after-begin") && ev.IndexOf("after-end") < ev.IndexOf("verify") && tUi - tUp < 300,
+				string.Join(" > ", ev) + $"; UI {tUi - tUp} ms after TUN up");
+			string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory)));
+			while (root != null && !System.IO.File.Exists(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"))) root = System.IO.Path.GetDirectoryName(root);
+			if (root != null)
+			{
+				string eng = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
+				int iStart = eng.IndexOf("StartTun = async (c, t) =>"), iAfter = eng.IndexOf("AfterTunUp = async (c, t) =>"), iWait = eng.IndexOf("Task.WhenAny(beforeTask, Task.Delay(3000, t))");
+				Ok("app wiring: the real-IP wait sits in AfterTunUp, not in StartTun", iStart > 0 && iAfter > iStart && iWait > iAfter, $"{iStart} {iAfter} {iWait}");
+				Ok("app wiring: TUN-up polled every 150 ms (was 500 ms)", eng.Contains("await Task.Delay(150, ct);") && !eng.Contains("for (int i = 0; i < 40 && !TunUp(); i++)"));
+			}
+			else Ok("repo root found for wiring checks", false);
+		}
 		// ── سنجش واقعی از داخل SOCKS ──
 		using (var cts = new CancellationTokenSource())
 		{
