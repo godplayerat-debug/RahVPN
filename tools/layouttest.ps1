@@ -19,9 +19,16 @@ public static class L {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
-  [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
-  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
-  public static void ClickCenter(IntPtr h){ var r=Rect(h); var p=new POINT{X=(r.Left+r.Right)/2,Y=(r.Top+r.Bottom)/2}; ScreenToClient(h, ref p); IntPtr lp=(IntPtr)((p.Y<<16)|(p.X&0xFFFF)); SendMessage(h,0x201,(IntPtr)1,lp); SendMessage(h,0x202,IntPtr.Zero,lp); }
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+  // 0.11.6 fix: a real mouse click (cursor + button down/up) — a LinkLabel ignores WM_LBUTTONDOWN/UP sent with SendMessage
+  // (CI run 50257015467: «نمایش جزئیات» never toggled), the same click works with the real mouse (field test on the user's PC)
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+  // MSAA DoDefaultAction (LinkLabel's link child = 1); the managed UIA client found no Invoke pattern on it (field test 12:48)
+  public static string MsaaDefault(IntPtr h, int child){ string res="timeout"; var th=new System.Threading.Thread(()=>{ try{ var g=new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object o; int hr=AccessibleObjectFromWindow(h,0xFFFFFFFC,ref g,out o); if(hr!=0||o==null){ res="hr="+hr; return; } o.GetType().InvokeMember("accDoDefaultAction", System.Reflection.BindingFlags.InvokeMethod, null, o, new object[]{child}); res="ok"; } catch(Exception e){ res=e.GetBaseException().Message; } }); th.IsBackground=true; th.SetApartmentState(System.Threading.ApartmentState.STA); th.Start(); th.Join(5000); return res; }
+  public static void RealClick(IntPtr top, IntPtr h){ var r=Rect(h); SetForegroundWindow(top); System.Threading.Thread.Sleep(300); SetCursorPos((r.Left+r.Right)/2,(r.Top+r.Bottom)/2); System.Threading.Thread.Sleep(200); mouse_event(2,0,0,0,UIntPtr.Zero); System.Threading.Thread.Sleep(80); mouse_event(4,0,0,0,UIntPtr.Zero); }
   public static string Text(IntPtr h){ var s=new StringBuilder(4096); GetWindowText(h,s,4096); return s.ToString(); }
   public static string Cls(IntPtr h){ var s=new StringBuilder(256); GetClassName(h,s,256); return s.ToString(); }
   public static List<IntPtr> Tops(uint pid){ var r=new List<IntPtr>(); EnumWindows((h,l)=>{uint p; GetWindowThreadProcessId(h,out p); if(p==pid && IsWindowVisible(h)) r.Add(h); return true;},IntPtr.Zero); return r; }
@@ -29,9 +36,21 @@ public static class L {
   public static RECT Rect(IntPtr h){ RECT r; GetWindowRect(h, out r); return r; }
 }
 "@
+[L]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory shots -Force | Out-Null
-$log = 'layout-test.log'
-function Log($m) { "[{0:HH:mm:ss}] $m" -f (Get-Date) | Tee-Object -Append $log }
+# 0.11.6 fix: $m is not part of the format string (a message with { } — e.g. the screen size «{Width=1024, Height=768}» — threw
+# FormatException), and the file name lives in $script:layoutLog, not $log (the details check below reused $log for the log box,
+# so every later Log call failed with «Cannot bind argument to parameter 'FilePath' because it is null»)
+$script:layoutLog = Join-Path (Get-Location) 'layout-test.log'
+function Log([string]$m) { ('[{0:HH:mm:ss}] ' -f (Get-Date)) + $m | Tee-Object -Append -FilePath $script:layoutLog }
+# «نمایش جزئیات» is a LinkLabel: real mouse click (twice), then MSAA DoDefaultAction (time-limited), until the link text changes.
+# Only the method name is returned (Log output inside goes to the host, not into the return value).
+function ClickLink($top, $h, [string]$expect) {
+  foreach ($try in 1, 2) { [L]::RealClick($top, $h); Start-Sleep 2; if ([L]::Text($h) -eq $expect) { return "mouse-$try" } }
+  # fallback, time-limited (an earlier UI Automation attempt hung the script; managed UIA offers no Invoke on a LinkLabel)
+  foreach ($c in 1, 0) { $r = [L]::MsaaDefault($h, $c); Start-Sleep 2; if ([L]::Text($h) -eq $expect) { return "msaa-$c" } else { Log "  msaa child $c`: $r" | Out-Host } }
+  return 'none'
+}
 function Shot($n) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -105,17 +124,17 @@ foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true; squeeze=$true}, @
   # 0.11.6: «نمایش جزئیات» docks the log inside the main window (0.11.3: separate window, missing from single-window recordings)
   if ($m.details -and $det) {
     $w0 = $mr.Right - $mr.Left
-    [L]::ClickCenter($det); Start-Sleep 2
+    $how = ClickLink $main $det 'پنهان کردن جزئیات'
     $mr2 = [L]::Rect($main); $w1 = $mr2.Right - $mr2.Left
     $tops = @([L]::Tops($p.Id) | Where-Object { $_ -ne $main -and [L]::Text($_) -like 'راه*' })
-    $log = [L]::Kids($main) | Where-Object { [L]::Cls($_) -match 'EDIT' } | Select-Object -First 1
+    $logBox = [L]::Kids($main) | Where-Object { [L]::Cls($_) -match 'EDIT' } | Select-Object -First 1
     $inWa = $mr2.Left -ge $wa.Left -and $mr2.Right -le $wa.Right
-    $logOk = $false; if ($log) { $lr2 = [L]::Rect($log); $logOk = $lr2.Left -ge $mr2.Left -and $lr2.Right -le $mr2.Right -and ($lr2.Right - $lr2.Left) -gt 200 -and ($lr2.Bottom - $lr2.Top) -gt 200 -and $lr2.Right -le $mr2.Left + ($w1 - $w0) + 4 }
-    Log "  details: window width $w0 -> $w1, log box $(if ($log) { Rc $log }) inside the main window on the left=$logOk, inside working area=$inWa, separate windows=$($tops.Count)"
+    $logOk = $false; if ($logBox) { $lr2 = [L]::Rect($logBox); $logOk = $lr2.Left -ge $mr2.Left -and $lr2.Right -le $mr2.Right -and ($lr2.Right - $lr2.Left) -gt 200 -and ($lr2.Bottom - $lr2.Top) -gt 200 -and $lr2.Right -le $mr2.Left + ($w1 - $w0) + 4 }
+    Log "  details (click: $how): window width $w0 -> $w1, log box $(if ($logBox) { Rc $logBox }) inside the main window on the left=$logOk, inside working area=$inWa, separate windows=$($tops.Count)"
     if ($w1 - $w0 -lt 300 -or -not $logOk -or -not $inWa -or $tops.Count -gt 0) { $fail++ }
     $det2 = [L]::Kids($main) | Where-Object { [L]::Text($_) -eq 'پنهان کردن جزئیات' } | Select-Object -First 1
     Shot "10-layout-$($m.n)-details"
-    if ($det2) { [L]::ClickCenter($det2); Start-Sleep 2; $mr3 = [L]::Rect($main); $back = ($mr3.Right - $mr3.Left) -eq $w0 -and $mr3.Right -eq $mr2.Right; Log "  details hidden again: width $($mr3.Right - $mr3.Left), main content in place=$back"; if (-not $back) { $fail++ } }
+    if ($det2) { $how2 = ClickLink $main $det2 'نمایش جزئیات'; Log "  hide details (click: $how2)"; $mr3 = [L]::Rect($main); $back = ($mr3.Right - $mr3.Left) -eq $w0 -and $mr3.Right -eq $mr2.Right; Log "  details hidden again: width $($mr3.Right - $mr3.Left), main content in place=$back"; if (-not $back) { $fail++ } }
     else { Log "  link did not switch to 'پنهان کردن جزئیات'"; $fail++ }
   }
   Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2
