@@ -846,7 +846,7 @@ internal sealed class MainForm : Form
 			// 0.11.6 (درخواست کاربر): تونل سراسری بالاست ولی آزمون عبور داده رد شد → دکمهٔ قرمز؛ با برگشت داده همان لحظه حالت عادی
 			case State.OnNoData: badge.Text = NoDataBadge; badge.ForeColor = Theme.Red; power.Text = "قطع"; power.Mode = PowerOrb.Look.Warn; break;
 		}
-		if (sub != null) info.Text = sub;
+		if (sub != null) info.Text = UiText.Isolate(sub); // 0.11.6 fix: متن فارسی/انگلیسی با جداسازی دوجهته
 		if (st != State.On && st != State.OnNoData) ResetStats();
 		power.Invalidate();
 	}
@@ -988,7 +988,7 @@ internal sealed class MainForm : Form
 	async Task<bool> ConnectOnce(bool auto, CancellationToken ct, Mode? over = null)
 	{
 		busy = true; mode.Enabled = region.Enabled = false; SetOptsEnabled(false); ShowError(null);
-		SetState(auto ? State.Reconnecting : State.Connecting, "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…");
+		SetState(auto ? State.Reconnecting : State.Connecting, UiText.Connecting(over ?? (Mode)Math.Max(0, mode.SelectedIndex))); // 0.11.6 fix: متن بر اساس حالت
 		method.Text = "";
 		// سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر
 		using var cap = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1158,23 +1158,27 @@ internal sealed class MainForm : Form
 	{
 		await Exclusive(async ct =>
 		{
-			await TeardownAsync(quiet: true, keepState: true);
-			// 0.11.6 fix (مورد ۵): DNS/اینترنت مستقیم سیستم پیش از مسابقهٔ تازه برگشته باشد (قبلاً ~۲۴ ثانیه DNS_PROBE_FINISHED_NO_INTERNET)
-			if (!await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct))
-				Log(Err.Note(Err.NetNotReady, "DNS سیستم بعد از قطع هنوز جواب نمی‌دهد؛ مسابقه به هر حال شروع می‌شود"));
-			for (int attempt = 0; attempt < 6 && wantConnected; attempt++)
+			try
 			{
-				ct.ThrowIfCancellationRequested();
-				if (attempt > 0)
+				await TeardownAsync(quiet: true, keepState: true);
+				// 0.11.6 fix (مورد ۵): DNS/اینترنت مستقیم سیستم پیش از مسابقهٔ تازه برگشته باشد (قبلاً ~۲۴ ثانیه DNS_PROBE_FINISHED_NO_INTERNET)
+				if (!await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct))
+					Log(Err.Note(Err.NetNotReady, "DNS سیستم بعد از قطع هنوز جواب نمی‌دهد؛ مسابقه به هر حال شروع می‌شود"));
+				for (int attempt = 0; attempt < 6 && wantConnected; attempt++)
 				{
-					int d = LinkHealth.RetryDelayMs(attempt - 1);
-					SetState(State.Reconnecting, $"وصل نشد؛ تلاش دوباره تا {d / 1000} ثانیه دیگر ({why})");
-					await Task.Delay(d, ct);
+					ct.ThrowIfCancellationRequested();
+					if (attempt > 0)
+					{
+						int d = LinkHealth.RetryDelayMs(attempt - 1);
+						SetState(State.Reconnecting, $"وصل نشد؛ تلاش دوباره تا {d / 1000} ثانیه دیگر ({why})");
+						await Task.Delay(d, ct);
+					}
+					await WaitForNetworkAsync(ct, force: false);
+					if (await ConnectOnce(true, ct)) return;
 				}
-				await WaitForNetworkAsync(ct, force: false);
-				if (await ConnectOnce(true, ct)) return;
+				wantConnected = false;
 			}
-			wantConnected = false;
+			finally { if (!busy) { mode.Enabled = region.Enabled = true; SetOptsEnabled(true); } } // 0.11.6 fix: قفل قطعِ keepState همیشه باز شود
 		});
 	}
 
@@ -1229,11 +1233,12 @@ internal sealed class MainForm : Form
 		var t = tunnel; tunnel = null; Latency.Reset(); pinging = false;
 		if (t == null) { if (!quiet) SetState(State.Off, "قطع شد"); return; }
 		busy = true; stopping = true;
+		mode.Enabled = region.Enabled = false; SetOptsEnabled(false); // 0.11.6 fix: حالت/گزینه‌ها هنگام قطع هم قفل‌اند
 		if (!keepState) SetState(State.Stopping, "بستن تونل و پاک‌سازی شبکه…");
 		else ResetStats();
 		bool r = repair && NetWatch.Evaluate();
 		try { await Task.Run(() => t.Teardown(new Progress<string>(Log), r)); }
-		finally { busy = false; stopping = false; }
+		finally { busy = false; stopping = false; if (!keepState) { mode.Enabled = region.Enabled = true; SetOptsEnabled(true); } }
 		method.Text = "";
 		if (!quiet) { SetState(State.Off, "قطع شد"); Log("قطع شد"); }
 	}

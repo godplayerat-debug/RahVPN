@@ -1,8 +1,8 @@
 # 0.11.6: each stability test must fail without the part it covers. Builds tools/stabtest against mutated copies of LinkHealth.cs / TunTeardown.cs.
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
-$files = @{ health = 'src/app/Rah/LinkHealth.cs'; down = 'src/app/Rah/TunTeardown.cs'; sb = 'src/app/Rah/SingBoxConfig.cs' }
-$props = @{ health = 'LinkHealthSrc'; down = 'TunTeardownSrc'; sb = 'SingBoxSrc' }
+$files = @{ health = 'src/app/Rah/LinkHealth.cs'; down = 'src/app/Rah/TunTeardown.cs'; sb = 'src/app/Rah/SingBoxConfig.cs'; ui = 'src/app/Rah/UiText.cs' }
+$props = @{ health = 'LinkHealthSrc'; down = 'TunTeardownSrc'; sb = 'SingBoxSrc'; ui = 'UiTextSrc' }
 $mutants = [ordered]@{
   'no-data-state-never-shown' = @('health', 'if (!noData && fails >= NoDataAfterFails) { noData = true; show = true; }', 'if (false) { noData = true; show = true; }')
   'ok-not-reported' = @('health', 'return was ? Act.ShowOk : Act.None;', 'return Act.None;')
@@ -25,6 +25,8 @@ $mutants = [ordered]@{
   'speed-tun-caps-each-direction' = @('health', 'if (total >= phys) return (dPhysRx, dPhysTx);', 'return (Math.Min(dTunRx, dPhysRx), Math.Min(dTunTx, dPhysTx));')
   'no-dns-cleanup-after-kill' = @('down', 'return forcedStop ? Step.DnsCleanup : Step.Done;', 'return Step.Done;')
   'ready-gate-never-waits' = @('down', 'if (ok) return true;', 'return true;')
+  'no-bidi-isolation' = @('ui', 'return Latin.Replace(s, x => Lri + x.Value + Pdi);', 'return s;')
+  'hybrid-says-all-methods' = @('ui', 'Mode.Hybrid => ', 'Mode.Hybrid when false => ')
   'probe-waits-for-all' = @('down', 'if (t.Status == TaskStatus.RanToCompletion && t.Result) return true;', '')
 }
 $bad = 0

@@ -207,6 +207,18 @@ namespace Rah { static class P {
 			Ok("engine DNS and TUN name land in the config", ps.Contains("\"tag\": \"dns-engine\", \"server\": \"10.0.0.1\"") && ps.Contains("\"interface_name\": \"RahVPN2\""));
 		}
 
+		Console.WriteLine("── 0.11.6 fix: UI text (mode-aware connecting text, bidi isolation) ──");
+		{
+			// REPRO: «همهٔ روش‌ها هم‌زمان امتحان می‌شوند…» was shown for every mode, also Hybrid (one engine, no race)
+			Ok("REPRO Hybrid connecting text names the hybrid mode, not a race of all methods", UiText.Connecting(Mode.Hybrid).Contains("ترکیبی") && !UiText.Connecting(Mode.Hybrid).Contains("همهٔ روش‌ها"));
+			Ok("Auto keeps «all methods at once»; single-method modes name their method", UiText.Connecting(Mode.Auto).Contains("همهٔ روش‌ها") && UiText.Connecting(Mode.Direct).Contains("مستقیم") && UiText.Connecting(Mode.Psiphon).Contains("Psiphon") && UiText.Connecting(Mode.WireGuard).Contains("WireGuard"));
+			string iso = UiText.Isolate("outline-nat64 • تونل بالاست ولی داده رد نمی‌کند");
+			Ok("REPRO Latin method name inside a Persian subtitle is wrapped in LRI…PDI", iso.StartsWith("\u2066outline-nat64\u2069") && iso.EndsWith("داده رد نمی‌کند"), iso.Replace('\u2066', '[').Replace('\u2069', ']'));
+			string iso2 = UiText.Isolate("وصل نشد؛ تلاش دوباره تا 4 ثانیه دیگر (sing-box بسته شد)");
+			Ok("every Latin/number run isolated, Persian untouched", iso2.Contains("\u20664\u2069") && iso2.Contains("\u2066sing-box\u2069") && iso2.Replace("\u2066", "").Replace("\u2069", "") == "وصل نشد؛ تلاش دوباره تا 4 ثانیه دیگر (sing-box بسته شد)");
+			Ok("isolation is idempotent and leaves pure Persian alone", UiText.Isolate(iso) == iso && UiText.Isolate("قطع شد") == "قطع شد" && UiText.Isolate(null) == null);
+		}
+
 		Console.WriteLine("── سیم‌کشی در کد برنامه ──");
 		{
 			string root = FindRoot();
@@ -221,6 +233,11 @@ namespace Rah { static class P {
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
 			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter", mf.Contains("health.Traffic(tRx, tTx, secs);") && mf.Contains("SpeedMeter.Split(tRx, tTx,") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
+			Ok("subtitle goes through UiText.Isolate; connecting text from UiText.Connecting", mf.Contains("info.Text = UiText.Isolate(sub);") && mf.Contains("UiText.Connecting(over ?? (Mode)Math.Max(0, mode.SelectedIndex))") && !mf.Contains("State.Connecting, \"همهٔ روش‌ها هم‌زمان امتحان می‌شوند…\""));
+			{
+				int iTd = mf.IndexOf("async Task TeardownAsync("), iLock = mf.IndexOf("mode.Enabled = region.Enabled = false; SetOptsEnabled(false); // 0.11.6 fix", iTd);
+				Ok("REPRO mode chips/options locked while disconnecting too (were only locked while connecting)", iTd > 0 && iLock > iTd && iLock < mf.IndexOf("t.Teardown(", iTd));
+			}
 			Ok("ping: engine methods measured over HTTPS, watchdog does not wait for it", mf.Contains("Latency.MeasureAsync(gen, url: PingUrl())") && mf.Contains("Latency.UrlFor(tunnel?.Active is { Outline: true, Hybrid: false })") && !mf.Contains("int ms = await Latency.MeasureAsync(gen);"));
 			Ok("hybrid: WARP engines that exit while warming are started again (0.11.5: only after «connected»)", eng.Contains("if (Hybrid) foreach (var wn in RespawnDeadWarps())"));
 			Ok("IPv6 detection ignores every RahVPN adapter (RahVPN2 too)", eng.Contains("!NetWatch.IsOurs(n)) ") || eng.Contains("&& !NetWatch.IsOurs(n))"));
