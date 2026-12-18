@@ -106,7 +106,10 @@ static partial class P
 		Check("upd helper refuses unparsable version", threw);
 
 		// real run of the helper (Windows only: CI runner / PC)
-		if (Environment.OSVersion.Platform == PlatformID.Win32NT) HelperRun(); else Console.WriteLine("skip upd helper run (not Windows)");
+		// tools/telmutants.ps1 sets RAH_TELMUT_KIND: a telemetry mutant never touches UpdatePlan (no real helper runs), an update mutant
+		// skips only the 12 repeats (CI 50342719454: ~50 s per mutant × 63 mutants hit the 25 min step limit)
+		if (Environment.GetEnvironmentVariable("RAH_TELMUT_KIND") == "tel") Console.WriteLine("skip upd helper run (telemetry mutant)");
+		else if (Environment.OSVersion.Platform == PlatformID.Win32NT) HelperRun(); else Console.WriteLine("skip upd helper run (not Windows)");
 	}
 
 	static byte[] Pe(ushort machine)
@@ -131,7 +134,8 @@ static partial class P
 			string got = File.Exists(res) ? File.ReadAllText(res).Trim() : "(none)";
 			// REPRO repeat: robocopy skipped the same-stamp old.txt in ~1 of 15 runs on the CI runner; 12 more fresh runs of the success path
 			int bad = 0; string firstBad = null;
-			for (int i = 0; i < 12; i++)
+			int reps = Environment.GetEnvironmentVariable("RAH_TELMUT_KIND") == "upd" ? 0 : 12;
+			for (int i = 0; i < reps; i++)
 			{
 				string a2 = Dir(root, "r" + i + "a"), n2 = Dir(root, "r" + i + "n"), r2 = Path.Combine(root, "r" + i + ".txt");
 				File.Copy(whoami, Path.Combine(a2, UpdatePlan.ExeName)); File.WriteAllText(Path.Combine(a2, "old.txt"), "old");
@@ -140,7 +144,7 @@ static partial class P
 				int rc2 = RunHelper(UpdatePlan.HelperScript(WaitPid(), a2, n2, Path.Combine(root, "r" + i + "b"), r2, "9.9.9"), root);
 				if (rc2 != 0 || File.ReadAllText(Path.Combine(a2, "old.txt")) != "new") { bad++; firstBad ??= Diag(a2, n2); }
 			}
-			Check("upd helper run new files, 12 repeats", bad == 0, $"{bad}/12 left old content: {firstBad}");
+			Check("upd helper run new files, 12 repeats", bad == 0, $"{bad}/{reps} left old content: {firstBad}");
 			Check("upd helper run ok", rc == 0 && got == "ok 9.9.9", $"rc {rc} result «{got}»");
 			Check("upd helper run new files", File.Exists(Path.Combine(app, "engines", "x.txt")) && File.ReadAllText(Path.Combine(app, "old.txt")) == "new", Diag(app, nw));
 			Check("upd helper run user file kept", File.Exists(Path.Combine(app, "split.txt")));

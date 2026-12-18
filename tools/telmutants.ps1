@@ -19,7 +19,9 @@ foreach ($line in Get-Content tools/teltest/mutants.txt -Encoding utf8) {
   # fresh full build into its own folder (incremental builds of back-to-back mutants can reuse a stale dll)
   $o = Join-Path ([IO.Path]::GetTempPath()) "telmut-$name"
   $out = dotnet build tools/teltest/teltest.csproj --configfile NuGet.Config -f net8.0 --no-incremental "-p:$($props[$kind])=$f" -o $o 2>&1
+  $env:RAH_TELMUT_KIND = $kind  # teltest skips the slow real helper runs it does not need for this kind (see U.cs)
   if (-not ($out | Select-String 'error CS')) { $out = dotnet "$o/teltest.dll" 2>&1 }
+  $env:RAH_TELMUT_KIND = $null
   $n++
   if ($out | Select-String 'error CS') { "MUTANT $name BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
   if ($LASTEXITCODE -eq 0) { "MUTANT $name SURVIVED (tests passed without the feature)"; $bad++ } else { "mutant $name killed: $(($out | Select-String 'FAIL ' | Select-Object -First 1))" }

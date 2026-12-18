@@ -217,7 +217,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Telemetry + update unit test (0.11.6 — hidden build id …w/…a, queue dedupe/rate limit/cap/batches/backoff/offline file, no IP/host/URL/path in reports, silent drop/stall/slow/latency detectors, release asset pick by CPU arch, sha256/size checks) + mutants, net8 and net48
         shell: pwsh
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: |
           dotnet run --project tools/teltest/teltest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object tel-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
