@@ -110,7 +110,7 @@ if ($connected) {
     Get-Process aether -ErrorAction SilentlyContinue | ForEach-Object { [W]::NtSuspendProcess($_.Handle) | Out-Null }
     Start-Sleep 12
     $null = Press $p.Id @('قطع'); $t3 = Get-Date
-    while (((Get-Date) - $t3).TotalSeconds -lt 90 -and -not ((Badge $p.Id) -eq '● قطع')) { Start-Sleep 2 }
+    while (((Get-Date) - $t3).TotalSeconds -lt 90 -and -not ((Badge $p.Id) -eq '● وصل نیست')) { Start-Sleep 2 }
     $net = ''; for ($k = 0; $k -lt 15 -and -not $net; $k++) { $net = (curl.exe -4 -s -m 6 https://icanhazip.com); if (-not $net) { Start-Sleep 3 } }
     $adapter = (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RahVPN*' } | ForEach-Object { "$($_.Name):$($_.Status)" }) -join ','
     $routes = (Get-NetRoute -InterfaceAlias 'RahVPN*' -ErrorAction SilentlyContinue | Measure-Object).Count
@@ -131,7 +131,7 @@ if ($connected) {
       Start-Sleep 4
       $new = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $mark
       if (-not $saw -and ($new | Select-String -Pattern $codes -Quiet)) { $saw = $true; $tsaw = Get-Date; Log "  $label detected after $([int]((Get-Date)-$tb).TotalSeconds)s" }
-      if ($saw -and (Badge $p.Id) -eq '● قطع') { $off = $true }
+      if ($saw -and (Badge $p.Id) -eq '● وصل نیست') { $off = $true }
       if ($saw -and ((Get-Date) - $tsaw).TotalSeconds -ge 45) { break }   # 45 s of watching after the drop: no race may start
     }
     $new = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $mark
@@ -142,7 +142,7 @@ if ($connected) {
     $net = ''
     if ($expectOff) { for ($k = 0; $k -lt 10 -and -not $net; $k++) { $net = (curl.exe -4 -s -m 6 https://icanhazip.com); if (-not $net) { Start-Sleep 3 } } }
     $ok = $saw -and -not $autoRace
-    if ($expectOff) { $ok = $saw -and -not $autoRace -and $off -and ($badgeNow -eq '● قطع') -and -not $engines -and $adapters -eq 0 -and [bool]$net }
+    if ($expectOff) { $ok = $saw -and -not $autoRace -and $off -and ($badgeNow -eq '● وصل نیست') -and -not $engines -and $adapters -eq 0 -and [bool]$net }
     Log "BREAK_TEST $label detected=$saw disconnected=$off auto_race=$autoRace badge='$badgeNow' engines='$engines' adapters_up=$adapters internet_ok=$([bool]$net) EXPECT='disconnected, no automatic reconnect' OK=$ok after $([int]((Get-Date)-$tb).TotalSeconds)s"
     return $ok
   }
@@ -213,7 +213,7 @@ foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'},
   Log "MODE_TEST $($m.n) connected=$ok after ${secs}s method='$methodLbl' trace: $($trace -join ' ')"
   if (-not $ok) { Dump $mp.Id; Log "  app.log tail: $((Get-Content "$env:LOCALAPPDATA\RahVPN\logs\app.log" -ErrorAction SilentlyContinue | Select-Object -Last 8) -join ' | ')" }
   $null = Press $mp.Id @('قطع','لغو'); $td = Get-Date
-  while (((Get-Date) - $td).TotalSeconds -lt 60 -and -not ((Badge $mp.Id) -eq '● قطع')) { Start-Sleep 2 }
+  while (((Get-Date) - $td).TotalSeconds -lt 60 -and -not ((Badge $mp.Id) -eq '● وصل نیست')) { Start-Sleep 2 }
   $net = (curl.exe -4 -s -m 8 https://icanhazip.com)
   Log "MODE_TEST $($m.n) disconnect: internet_ok=$([bool]$net) ip='$("$net".Trim())' (direct=$directIp) after $([int]((Get-Date)-$td).TotalSeconds)s engines_left=$(@(Get-Process aether, sing-box, rah-outline, ciadpi -ErrorAction SilentlyContinue).Count)"
   Stop-Process -Id $mp.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3

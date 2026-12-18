@@ -114,7 +114,7 @@ else {
   }
 }
 $null = Press $mp.Id @('قطع', 'لغو'); $td = Get-Date
-while (((Get-Date) - $td).TotalSeconds -lt 60 -and -not ((Badge $mp.Id) -eq '● قطع')) { Start-Sleep 2 }
+while (((Get-Date) - $td).TotalSeconds -lt 60 -and -not ((Badge $mp.Id) -eq '● وصل نیست')) { Start-Sleep 2 }
 Start-Sleep 3
 $cleared = Select-String -Path "$L\hybrid.log" -Pattern 'per-service memory cleared' -ErrorAction SilentlyContinue | Select-Object -Last 1
 $left = @(Get-Process aether, sing-box, rah-outline, ciadpi -ErrorAction SilentlyContinue).Count

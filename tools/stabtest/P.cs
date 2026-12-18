@@ -212,11 +212,34 @@ namespace Rah { static class P {
 			// REPRO: «همهٔ روش‌ها هم‌زمان امتحان می‌شوند…» was shown for every mode, also Hybrid (one engine, no race)
 			Ok("REPRO Hybrid connecting text names the hybrid mode, not a race of all methods", UiText.Connecting(Mode.Hybrid).Contains("ترکیبی") && !UiText.Connecting(Mode.Hybrid).Contains("همهٔ روش‌ها"));
 			Ok("Auto keeps «all methods at once»; single-method modes name their method", UiText.Connecting(Mode.Auto).Contains("همهٔ روش‌ها") && UiText.Connecting(Mode.Direct).Contains("مستقیم") && UiText.Connecting(Mode.Psiphon).Contains("Psiphon") && UiText.Connecting(Mode.WireGuard).Contains("WireGuard"));
+			// 0.11.6 fix (مورد ۵): LRI/PDI در Label وین‌فرمز جعبهٔ «LRI»/«PDI» می‌کشید (tools/uitest، رندر offscreen) → RLM دور هر تکهٔ لاتین/عدد
 			string iso = UiText.Isolate("outline-nat64 • تونل بالاست ولی داده رد نمی‌کند");
-			Ok("REPRO Latin method name inside a Persian subtitle is wrapped in LRI…PDI", iso.StartsWith("\u2066outline-nat64\u2069") && iso.EndsWith("داده رد نمی‌کند"), iso.Replace('\u2066', '[').Replace('\u2069', ']'));
+			Ok("REPRO Latin method name inside a Persian subtitle is fenced with RLM (no LRI/PDI: GDI draws them as boxes)", iso.StartsWith("\u200Foutline-nat64\u200F") && iso.EndsWith("داده رد نمی‌کند") && iso.IndexOf('\u2066') < 0 && iso.IndexOf('\u2069') < 0, iso.Replace('\u200F', '|'));
 			string iso2 = UiText.Isolate("وصل نشد؛ تلاش دوباره تا 4 ثانیه دیگر (sing-box بسته شد)");
-			Ok("every Latin/number run isolated, Persian untouched", iso2.Contains("\u20664\u2069") && iso2.Contains("\u2066sing-box\u2069") && iso2.Replace("\u2066", "").Replace("\u2069", "") == "وصل نشد؛ تلاش دوباره تا 4 ثانیه دیگر (sing-box بسته شد)");
+			Ok("every Latin/number run fenced, Persian untouched", iso2.Contains("\u200F4\u200F") && iso2.Contains("\u200Fsing-box\u200F") && iso2.Replace("\u200F", "") == "وصل نشد؛ تلاش دوباره تا 4 ثانیه دیگر (sing-box بسته شد)");
+			string iso3 = UiText.Isolate("direct-nat64 • 18 ثانیه • IP 141.98.136.76 (DE)");
+			Ok("REPRO video subtitle: number «18» kept apart from «direct-nat64» (0.11.3 rendered «direct-nat64 ثانیه • 18»)", iso3 == "\u200Fdirect-nat64\u200F • \u200F18\u200F ثانیه • \u200FIP 141.98.136.76 (DE)\u200F", iso3.Replace('\u200F', '|'));
 			Ok("isolation is idempotent and leaves pure Persian alone", UiText.Isolate(iso) == iso && UiText.Isolate("قطع شد") == "قطع شد" && UiText.Isolate(null) == null);
+		}
+
+		Console.WriteLine("── 0.11.6 fix: status pill, stats on disconnect, hybrid exit note, flag crop, layout squeeze, details dock ──");
+		{
+			var off = UiText.Look(UiText.State.Off);
+			Ok("REPRO idle pill: «● وصل نیست» in neutral grey (was red «● قطع», the same word as the Disconnect button)", off.Badge == "● وصل نیست" && off.Tone == UiText.Tone.Neutral && !off.Badge.Contains("قطع") && off.Button == "اتصال");
+			Ok("red only for «connected but no data»; connected button still «قطع»", UiText.Look(UiText.State.OnNoData).Tone == UiText.Tone.Red && UiText.Look(UiText.State.OnNoData).Badge == UiText.NoDataBadge
+				&& UiText.Look(UiText.State.On).Button == "قطع" && UiText.Look(UiText.State.On).Tone == UiText.Tone.Green
+				&& !new[] { UiText.State.Off, UiText.State.Connecting, UiText.State.Reconnecting, UiText.State.Stopping, UiText.State.NoNetwork, UiText.State.On }.Any(x => UiText.Look(x).Tone == UiText.Tone.Red));
+			Ok("waiting for the network no longer says «قطع»", !UiText.Look(UiText.State.NoNetwork).Badge.Contains("قطع"));
+			Ok("REPRO disconnect keeps exit card/timer until teardown finished (0.11.3 cleared them on click)", UiText.KeepsStats(UiText.State.Stopping) && UiText.KeepsStats(UiText.State.On) && UiText.KeepsStats(UiText.State.OnNoData) && !UiText.KeepsStats(UiText.State.Off) && !UiText.KeepsStats(UiText.State.Connecting));
+			Ok("REPRO hybrid exit card says Google/YouTube go direct; other modes no note", UiText.ExitNote(true) == "گوگل/یوتیوب: مستقیم" && UiText.ExitNote(false) == null);
+			Ok("REPRO Nordic cross flags cropped around the cross (Finland looked cut off on the left)", UiText.FlagFocusX("FI") < 0.4f && UiText.FlagFocusX("se") < 0.4f && UiText.FlagFocusX("DE") == 0.5f && UiText.FlagFocusX(null) == 0.5f);
+			// Hybrid + WARP از داخل Psiphon + کشور + بخش مستقیم: محتوا 835 پیکسل، ناحیهٔ کاری کاربر 816 (حداکثر پنجره 800)
+			Ok("REPRO Hybrid options on the user's 816 px working area: squeeze makes them fit without scrolling", 835 - UiText.Squeeze(835, 800) <= 800 && UiText.Squeeze(700, 800) == 0);
+			Ok("squeeze is capped (the power button stays usable; small screens scroll)", UiText.Squeeze(2000, 700) == UiText.MaxSqueeze && UiText.MaxSqueeze <= 60);
+			// پنجره 380 پیکسلی در [464..844] روی صفحهٔ 1536: گزارش به چپ باز می‌شود و محتوای اصلی تکان نمی‌خورد
+			Ok("REPRO details dock opens to the left inside the working area, main content stays put", UiText.DockLeft(464, 380, 360, 0, 1536) == 104 && UiText.UndockLeft(104, 740, 360, 0, 1536) == 464);
+			Ok("details dock never leaves the screen (window at the left edge / right edge)", UiText.DockLeft(10, 380, 360, 0, 1536) == 0 && UiText.DockLeft(1150, 380, 360, 0, 1536) + 740 <= 1536
+				&& UiText.DockLeft(0, 380, 360, 0, 600) == 0 && UiText.UndockLeft(1000, 740, 360, 0, 1536) + 380 <= 1536);
 		}
 
 		Console.WriteLine("── سیم‌کشی در کد برنامه ──");
@@ -233,6 +256,9 @@ namespace Rah { static class P {
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
 			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter", mf.Contains("health.Traffic(tRx, tTx, secs);") && mf.Contains("SpeedMeter.Split(tRx, tTx,") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
+			Ok("status pill and button from UiText.Look; stats kept per UiText.KeepsStats; hybrid exit note set on connect",
+				mf.Contains("var look = UiText.Look(st);") && mf.Contains("if (!UiText.KeepsStats(st)) ResetStats();") && mf.Contains("stExit.Note = UiText.ExitNote(a.Hybrid);") && !mf.Contains("\"● قطع\""));
+			Ok("layout: squeeze via UiText.Squeeze; details dock via UiText.DockLeft (no separate log window)", mf.Contains("UiText.Squeeze(Arrange(0, false) + FooterH, avail)") && mf.Contains("UiText.DockLeft(Left, Width, LogW") && !mf.Contains("logWin"));
 			Ok("subtitle goes through UiText.Isolate; connecting text from UiText.Connecting", mf.Contains("info.Text = UiText.Isolate(sub);") && mf.Contains("UiText.Connecting(over ?? (Mode)Math.Max(0, mode.SelectedIndex))") && !mf.Contains("State.Connecting, \"همهٔ روش‌ها هم‌زمان امتحان می‌شوند…\""));
 			{
 				int iTd = mf.IndexOf("async Task TeardownAsync("), iLock = mf.IndexOf("mode.Enabled = region.Enabled = false; SetOptsEnabled(false); // 0.11.6 fix", iTd);

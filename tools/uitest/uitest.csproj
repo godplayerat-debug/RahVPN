@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+  <!-- 0.11.6: offscreen UI test — compiles the app's own sources (never constructs MainForm: its constructor kills stray engines) and renders controls with DrawToBitmap -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net48</TargetFramework><UseWindowsForms>True</UseWindowsForms><PlatformTarget>x64</PlatformTarget>
+    <LangVersion>12.0</LangVersion><Nullable>disable</Nullable><StartupObject>Rah.UiTest</StartupObject><DebugType>none</DebugType>
+    <MainFormSrc Condition="'$(MainFormSrc)' == ''">../../src/app/Rah/MainForm.cs</MainFormSrc>
+    <UiTextSrc Condition="'$(UiTextSrc)' == ''">../../src/app/Rah/UiText.cs</UiTextSrc>
+    <MethodsSrc Condition="'$(MethodsSrc)' == ''">../../src/app/Rah/Methods.cs</MethodsSrc>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/app/Rah/*.cs" Exclude="../../src/app/Rah/MainForm.cs;../../src/app/Rah/UiText.cs;../../src/app/Rah/Methods.cs" />
+    <Compile Include="$(MainFormSrc)" /><Compile Include="$(UiTextSrc)" /><Compile Include="$(MethodsSrc)" />
+    <EmbeddedResource Include="../../src/app/logo.png" LogicalName="Rah.logo.png" />
+    <EmbeddedResource Include="../../src/app/flags/*.png" LogicalName="Rah.flag.%(Filename)" />
+    <EmbeddedResource Include="../../src/app/Vazirmatn-Regular.ttf" LogicalName="Rah.Vazirmatn-Regular.ttf" />
+    <EmbeddedResource Include="../../src/app/Vazirmatn-Bold.ttf" LogicalName="Rah.Vazirmatn-Bold.ttf" />
+  </ItemGroup>
+</Project>

@@ -25,18 +25,25 @@ $mutants = [ordered]@{
   'speed-tun-caps-each-direction' = @('health', 'if (total >= phys) return (dPhysRx, dPhysTx);', 'return (Math.Min(dTunRx, dPhysRx), Math.Min(dTunTx, dPhysTx));')
   'no-dns-cleanup-after-kill' = @('down', 'return forcedStop ? Step.DnsCleanup : Step.Done;', 'return Step.Done;')
   'ready-gate-never-waits' = @('down', 'if (ok) return true;', 'return true;')
-  'no-bidi-isolation' = @('ui', 'return Latin.Replace(s, x => Lri + x.Value + Pdi);', 'return s;')
+  'no-bidi-isolation' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return s;')
+  'bidi-lri-pdi' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return Latin.Replace(s, x => "\u2066" + x.Value + "\u2069");')
+  'idle-pill-red-qat' = @('ui', '_ => ("● وصل نیست", Tone.Neutral, "اتصال"),', '_ => ("● قطع", Tone.Red, "اتصال"),')
+  'stats-cleared-on-disconnect-click' = @('ui', 'internal static bool KeepsStats(State s) => s == State.On || s == State.OnNoData || s == State.Stopping;', 'internal static bool KeepsStats(State s) => s == State.On || s == State.OnNoData;')
+  'no-hybrid-exit-note' = @('ui', 'internal static string ExitNote(bool hybrid) => hybrid ? "گوگل/یوتیوب: مستقیم" : null;', 'internal static string ExitNote(bool hybrid) => null;')
+  'flag-center-crop' = @('ui', '"fi" or "se" or "no" or "dk" or "is" or "ax" or "fo" => 0.37f,', '')
+  'no-layout-squeeze' = @('ui', 'internal static int Squeeze(int need, int avail) => need <= avail ? 0 : Math.Min(MaxSqueeze, need - avail);', 'internal static int Squeeze(int need, int avail) => 0;')
+  'dock-off-screen' = @('ui', ('		int x = left - extra, w = width + extra;' + "`n" + '		if (x + w > waRight) x = waRight - w;' + "`n" + '		if (x < waLeft) x = waLeft;'), '		int x = left - extra, w = width + extra;')
   'hybrid-says-all-methods' = @('ui', 'Mode.Hybrid => ', 'Mode.Hybrid when false => ')
   'probe-waits-for-all' = @('down', 'if (t.Status == TaskStatus.RanToCompletion && t.Result) return true;', '')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
-  $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw
+  $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw -Encoding utf8  # UTF-8 also on Windows PowerShell 5.1 (Persian patterns)
   $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
   if (-not $src.Contains($pat)) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
   $f = Join-Path ([IO.Path]::GetTempPath()) "Stab-$($m.Key).cs"
-  Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline
+  Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline -Encoding utf8
   $out = dotnet run --project tools/stabtest/stabtest.csproj --configfile NuGet.Config -f net8.0 "-p:$($props[$kind])=$f" 2>&1
   if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
   if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL |error' | Select-Object -First 1))" }

@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using State = Rah.UiText.State;
 
 namespace Rah;
 
@@ -123,8 +124,6 @@ internal sealed class MainForm : Form
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
-	enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork, OnNoData }
-
 	readonly Label badge, method, info, uptime, errLine, outlineNote;
 	// v0.11.0: گزینه‌های Outline و اتصال مستقیم (شاخه، راهبرد، DNS) — هر گزینه با توضیح یک‌خطی
 	readonly Label optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc;
@@ -194,9 +193,13 @@ internal sealed class MainForm : Form
 	const int W = 380, HCompact = 640;
 	// v0.11.0: همه‌چیز زیر سربرگ داخل یک پنل قابل پیمایش است؛ پانویس (جزئیات/تلگرام) همیشه پایین پنجره می‌ماند.
 	// روی صفحه‌های ۷۶۸ پیکسلی با گزینه‌های Outline، پنجره به اندازهٔ ناحیهٔ کاری محدود می‌شود و بقیه با پیمایش دیده می‌شود.
-	const int BodyTop = 59, FooterH = 36, MinH = 360;
+	// 0.11.6 fix (مورد ۱): نشان وضعیت (و نوار نسخهٔ جدید) بیرون پنل پیمایش و ثابت بالای آن؛ پیمایش آن را از دید بیرون نمی‌برد
+	const int BodyTop = 100, FooterH = 36, MinH = 360;
 	ScrollBody body;
-	Form logWin;
+	/// <summary>0.11.6 fix (مورد ۳): گزارش داخل خود پنجره (سمت چپ)، نه پنجرهٔ جدا.</summary>
+	Panel logPanel; bool detailsOn; WinButton closeBtn, minBtn;
+	internal const int LogW = 360;
+	int CurW => W + (detailsOn ? LogW : 0);
 
 	internal MainForm()
 	{
@@ -221,9 +224,9 @@ internal sealed class MainForm : Form
 		new ToolTip().SetToolTip(bell, "اعلان‌ها");
 		Controls.Add(bell); UpdateBell();
 		foreach (Control c in new Control[] { this, logo, nameLbl, verLbl }) c.MouseDown += DragWindow;
-		var close = new WinButton { Glyph = WinButton.Kind.Close, Bounds = new Rectangle(W - 46, 14, 30, 30), AccessibleName = "بستن" };
+		var close = closeBtn = new WinButton { Glyph = WinButton.Kind.Close, Bounds = new Rectangle(W - 46, 14, 30, 30), AccessibleName = "بستن" };
 		close.Click += (s, e) => Close();
-		var minimize = new WinButton { Glyph = WinButton.Kind.Min, Bounds = new Rectangle(W - 78, 14, 30, 30), AccessibleName = "کوچک کردن" };
+		var minimize = minBtn = new WinButton { Glyph = WinButton.Kind.Min, Bounds = new Rectangle(W - 78, 14, 30, 30), AccessibleName = "کوچک کردن" };
 		minimize.Click += (s, e) => WindowState = FormWindowState.Minimized;
 		Controls.Add(close); Controls.Add(minimize);
 
@@ -302,7 +305,7 @@ internal sealed class MainForm : Form
 		Controls.Add(banner);
 
 		// ── وضعیت + دکمهٔ اصلی ──
-		badge = new Pill { Text = "● قطع", Font = Theme.F(9.5f, FontStyle.Bold), ForeColor = Theme.Red, Bounds = new Rectangle((W - 176) / 2, 70, 176, 26), UseMnemonic = false };
+		badge = new Pill { Text = UiText.Look(State.Off).Badge, Font = Theme.F(9.5f, FontStyle.Bold), ForeColor = ToneColor(UiText.Look(State.Off).Tone), Bounds = new Rectangle((W - 176) / 2, 70, 176, 26), UseMnemonic = false };
 		power = new PowerOrb { Text = "اتصال", Bounds = new Rectangle((W - 196) / 2, 102, 196, 196) };
 		power.Click += async (s, e) => await Toggle();
 		Controls.Add(power);
@@ -361,7 +364,7 @@ internal sealed class MainForm : Form
 		Methods.Load();
 		int lw = 92, cx = 18 + lw + 6, cw2 = W - 36 - lw - 6;
 		Label OL(string t) { var l = Lbl(t, Theme.F(9f, FontStyle.Bold), Theme.Dim, 18, 0, lw, 30); l.TextAlign = ContentAlignment.MiddleRight; l.Visible = false; Controls.Add(l); return l; }
-		Label OD() { var l = Lbl("", Theme.F(8f), Theme.Dim, cx, 0, cw2, 16); l.TextAlign = ContentAlignment.MiddleRight; l.AutoEllipsis = true; l.Visible = false; Controls.Add(l); return l; }
+		Label OD() { var l = Lbl("", Theme.F(8f), Theme.Dim, cx, 0, cw2, 16); l.TextAlign = ContentAlignment.TopRight; l.AutoEllipsis = false; l.Visible = false; Controls.Add(l); return l; } // 0.11.6 fix: توضیح کوتاه؛ اگر باز هم بلند بود دو خط (نه «…»)
 		optBranchLbl = OL("شاخه"); optStratLbl = OL("راهبرد"); optDnsLbl = OL("DNS");
 		optBranch = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.Branches);
 		optStrat = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.DirectStrategies);
@@ -390,7 +393,10 @@ internal sealed class MainForm : Form
 		details.LinkClicked += (s, e) => ToggleDetails();
 		Controls.Add(details);
 		logBox = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Dim,
-			Font = Theme.F(9f), Dock = DockStyle.Fill, RightToLeft = RightToLeft.Yes };
+			Font = Theme.F(9f), Dock = DockStyle.Fill, RightToLeft = RightToLeft.Yes, Name = "log" };
+		logPanel = new Panel { Visible = false, BackColor = Theme.Surface, Padding = new Padding(8), Bounds = new Rectangle(W + 6, 66, LogW - 18, HCompact - 66 - 12), Name = "logPanel" };
+		logPanel.Controls.Add(logBox);
+		Controls.Add(logPanel);
 		about = new LinkLabel { Text = "کانال تلگرام راه", LinkColor = Theme.Accent, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), Bounds = new Rectangle(20, 0, W / 2 - 20, 22), TextAlign = ContentAlignment.MiddleCenter, Name = "about" };
 		about.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(Telegram); } catch { Clipboard.SetText(Telegram); } };
 		Controls.Add(about);
@@ -483,10 +489,10 @@ internal sealed class MainForm : Form
 	}
 	void OptDescs()
 	{
-		optBranchDesc.Text = (optBranch.SelectedItem as Opt)?.Desc ?? "";
-		optStratDesc.Text = (optStrat.SelectedItem as Opt)?.Desc ?? "";
-		optDnsDesc.Text = (optDns.SelectedItem as Opt)?.Desc ?? "";
-		foreach (var l in new[] { optBranchDesc, optStratDesc, optDnsDesc }) optTip.SetToolTip(l, l.Text);
+		// 0.11.6 fix (مورد ۶): زیر کومبو توضیح کوتاه (Opt.Hint)، توضیح کامل در راهنمای موس
+		optBranchDesc.Text = (optBranch.SelectedItem as Opt)?.Hint ?? ""; optTip.SetToolTip(optBranchDesc, (optBranch.SelectedItem as Opt)?.Desc ?? "");
+		optStratDesc.Text = (optStrat.SelectedItem as Opt)?.Hint ?? ""; optTip.SetToolTip(optStratDesc, (optStrat.SelectedItem as Opt)?.Desc ?? "");
+		optDnsDesc.Text = (optDns.SelectedItem as Opt)?.Desc ?? ""; optTip.SetToolTip(optDnsDesc, optDnsDesc.Text);
 		optTip.SetToolTip(optDns, optDnsDesc.Text); optTip.SetToolTip(optDnsLbl, optDnsDesc.Text);
 	}
 	void OptChanged()
@@ -521,6 +527,8 @@ internal sealed class MainForm : Form
 		SuspendLayout();
 		BackColor = Theme.Bg; ForeColor = Theme.Fg;
 		if (body != null) body.BackColor = Theme.Bg;
+		if (logPanel != null) logPanel.BackColor = Theme.Surface;
+		if (badge != null) badge.ForeColor = ToneColor(UiText.Look(shownState).Tone);
 		nameLbl.ForeColor = Theme.Fg; verLbl.ForeColor = Theme.Dim; method.ForeColor = Theme.Fg;
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
@@ -559,7 +567,7 @@ internal sealed class MainForm : Form
 	{
 		if (stDown == null) return;
 		stDown.Value = "—"; stUp.Value = "—"; stPing.Value = "—"; stExit.Value = "—"; stTime.Value = "00:00:00";
-		stExit.Title = "خروجی"; stExit.Flag?.Dispose(); stExit.Flag = null;
+		stExit.Title = "خروجی"; stExit.Flag?.Dispose(); stExit.Flag = null; stExit.FlagCode = null; stExit.Note = null;
 		lastRx = lastTx = lastPRx = lastPTx = -1; pingMs = -1;
 		foreach (var c in new[] { stDown, stUp, stPing, stExit, stTime }) c.Invalidate();
 	}
@@ -625,34 +633,44 @@ internal sealed class MainForm : Form
 	bool pinging;
 	void ShowPing(int ms) { pingMs = ms; stPing.Value = Latency.Format(ms); stPing.Invalidate(); }
 
+	/// <summary>
+	/// 0.11.6 fix (مورد ۳): در 0.11.3 «نمایش جزئیات» پنجرهٔ جدای «راه — جزئیات» را کنار پنجرهٔ اصلی باز می‌کرد (روی کامپیوتر کاربر باز بود،
+	/// [852,15]-[1312,815]، سمت راست پنجرهٔ اصلی [464..844]) ولی ضبط صفحهٔ «فقط این برنامه» آن را نگرفت و کاربر فقط عوض شدن متن پیوند را
+	/// دید؛ پنجرهٔ جدا پشت/کنار پنجره‌های دیگر هم گم می‌شود. حالا گزارش داخل همان پنجره: پنجره LogW پیکسل به چپ پهن می‌شود
+	/// (UiText.DockLeft: محتوای اصلی سر جایش، هیچ‌وقت بیرون ناحیهٔ کاری) و با «پنهان کردن جزئیات» برمی‌گردد.
+	/// </summary>
 	void ToggleDetails()
 	{
-		// گزارش در پنجرهٔ جدا کنار برنامه، تا پنجرهٔ اصلی بلند نشود
-		if (logWin == null || logWin.IsDisposed)
-		{
-			logWin = new Form { Text = "راه — جزئیات", Owner = this, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
-				Size = new Size(460, Height), MinimumSize = new Size(320, 240), RightToLeft = RightToLeft.Yes, RightToLeftLayout = true,
-				BackColor = Theme.Surface, Padding = new Padding(10), Icon = Icon, FormBorderStyle = FormBorderStyle.SizableToolWindow };
-			logWin.Controls.Add(logBox);
-			logWin.FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; logWin.Hide(); details.Text = "نمایش جزئیات"; } };
-			logWin.HandleCreated += (s, e) => Theme.TitleBar(logWin.Handle);
-		}
-		if (logWin.Visible) { logWin.Hide(); details.Text = "نمایش جزئیات"; return; }
-		var wa = Screen.FromControl(this).WorkingArea;
-		int x = Left - logWin.Width - 8; if (x < wa.Left) x = Math.Min(Right + 8, wa.Right - logWin.Width);
-		logWin.Location = new Point(x, Top); logWin.Height = Height; logWin.BackColor = Theme.Surface;
-		logWin.Show(this); details.Text = "پنهان کردن جزئیات";
-		logBox.SelectionStart = logBox.TextLength; logBox.ScrollToCaret();
+		Rectangle wa;
+		try { wa = Screen.FromControl(this).WorkingArea; } catch { wa = new Rectangle(Left - LogW, Top, Width + 2 * LogW, Height); }
+		detailsOn = !detailsOn;
+		int x = detailsOn ? UiText.DockLeft(Left, Width, LogW, wa.Left, wa.Right) : UiText.UndockLeft(Left, Width, LogW, wa.Left, wa.Right);
+		SuspendLayout();
+		Bounds = new Rectangle(x, Top, CurW, Height);
+		PlaceDock();
+		ResumeLayout();
+		details.Text = detailsOn ? "پنهان کردن جزئیات" : "نمایش جزئیات";
+		if (detailsOn) { logBox.SelectionStart = logBox.TextLength; logBox.ScrollToCaret(); }
+		Invalidate(true);
+	}
+	/// <summary>جای پنل گزارش و دکمه‌های بستن/کوچک کردن (همیشه گوشهٔ چپ پنجره). مختصات فرم آینه‌ای است (x از لبهٔ راست).</summary>
+	void PlaceDock()
+	{
+		int h = ClientSize.Height;
+		logPanel.Bounds = new Rectangle(W + 6, 66, LogW - 18, Math.Max(100, h - 66 - 12));
+		logPanel.Visible = detailsOn;
+		closeBtn.Left = CurW - 46; minBtn.Left = CurW - 78;
 	}
 
 	/// <summary>v0.11.0: کنترل‌های زیر سربرگ را به پنل قابل پیمایش منتقل می‌کند.
 	/// فرم RightToLeftLayout دارد (مختصات فرزندان فرم آینه‌ای است، با WS_EX_NOINHERITLAYOUT)، ولی داخل پنل مختصات چپ‌به‌راست است؛
 	/// پس X آینه می‌شود و RightToLeft هر کنترل صریح نگه داشته می‌شود تا ظاهر داخلی آن عوض نشود.</summary>
+	readonly System.Collections.Generic.Dictionary<Control, Rectangle> design = new();
 	void BuildBody()
 	{
-		body = new ScrollBody { Bounds = new Rectangle(1, BodyTop, W - 2, HCompact - BodyTop - FooterH), AutoScroll = true, RightToLeft = RightToLeft.No, BackColor = Theme.Bg, TabStop = false };
-		body.MouseDown += DragWindow;
-		var move = new System.Collections.Generic.List<Control> { banner, badge, power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
+		body = new ScrollBody { Bounds = new Rectangle(1, BodyTop, W - 2, HCompact - BodyTop - FooterH), RightToLeft = RightToLeft.No, BackColor = Theme.Bg, TabStop = false };
+		body.MouseDown += DragWindow; body.Content.MouseDown += DragWindow;
+		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		SuspendLayout(); body.SuspendLayout();
@@ -662,48 +680,29 @@ internal sealed class MainForm : Form
 			var r = c.Bounds;
 			Controls.Remove(c);
 			c.Bounds = new Rectangle(W - r.X - r.Width - 1, Math.Max(0, r.Y - BodyTop), r.Width, r.Height);
-			body.Controls.Add(c);
+			body.Content.Controls.Add(c);
+			design[c] = c.Bounds;
 		}
 		Controls.Add(body);
 		body.ResumeLayout(false); ResumeLayout(false);
 	}
 
-	/// <summary>چیدمان عمودی بخش پایین (بسته به Psiphon، Outline/مستقیم و ارتفاع صفحه). مقادیر y در مختصات فرم‌اند.</summary>
+	/// <summary>چیدمان عمودی بخش پایین (بسته به Psiphon، Outline/مستقیم و ارتفاع صفحه). مقادیر y در مختصات طراحی فرم‌اند.
+	/// 0.11.6 fix (مورد ۱): اگر محتوا از ارتفاع در دسترس بلندتر است، دکمهٔ اتصال تا UiText.MaxSqueeze کوچک می‌شود و بقیه بالا می‌آیند
+	/// (ترکیبی + WARP از داخل Psiphon + کشور + بخش مستقیم روی ناحیهٔ کاری ۸۱۶ بدون پیمایش جا می‌شود).</summary>
 	void Layout2()
 	{
 		if (body == null) return;
-		int sy = body.AutoScrollPosition.Y; // صفر یا منفی
-		int Y(int y) => y - BodyTop + sy;
-		bool ps = mode != null && (Mode)Math.Max(0, mode.SelectedIndex) == Mode.Psiphon; // Visible پیش از نمایش فرم false است
-		int y = chips[chips.Length - 1].Bottom - sy + BodyTop + 10;
-		// کنترل‌های پنهان بالای پنل می‌مانند تا محدودهٔ پیمایش را بزرگ نکنند
-		foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc })
-			if (c != null) c.Top = Y(BodyTop);
-		if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = Y(BodyTop);
-		void Row(Label l, Control c, Label d) { l.Top = Y(y); c.Top = Y(y); y += c.Height + 1; if (d != null) { d.Top = Y(y); y += d.Height; } y += 4; }
-		if (ps) { region.Top = Y(y); y += region.Height + 10; }
-		if (optBranch != null && optShown)
-		{
-			// ردیف: برچسب + کومبو + توضیح یک‌خطی گزینهٔ انتخاب‌شده (DNS: توضیح در فهرست باز و راهنمای موس، تا پنجره کوتاه بماند)
-			Row(optBranchLbl, optBranch, optBranchDesc);
-			if (rgShown[0]) Row(rgLbl[0], rg[0], null);
-			Row(optStratLbl, optStrat, optStratDesc);
-			if (optOutline) Row(optDnsLbl, optDns, null);
-		}
-		// v0.11.1: در ترکیبی یادداشت پیش از ردیف‌های مسیر می‌آید تا بدون پیمایش دیده شود (تست چیدمان)
-		bool noteFirst = rt != null && rtShown[0];
-		if (noteFirst && outlineNote != null && noteShown) { outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
-		if (rt != null)
-			for (int k = 0; k < 2; k++)
-				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
-		if (!noteFirst && outlineNote != null && noteShown) { outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
-		int need = Math.Max(y + FooterH, HCompact), h = need;
-		Rectangle wa = Rectangle.Empty;
-		try { wa = Screen.FromControl(this).WorkingArea; h = Math.Max(MinH, Math.Min(need, wa.Height - 16)); } catch { }
-		ClientSize = new Size(W, h);
+		Rectangle wa = Rectangle.Empty; int avail = int.MaxValue;
+		try { wa = Screen.FromControl(this).WorkingArea; avail = wa.Height - 16; } catch { }
+		int sq = UiText.Squeeze(Arrange(0, false) + FooterH, avail);
+		int y = Arrange(sq, true);
+		int need = Math.Max(y + FooterH, sq > 0 ? 0 : HCompact), h = Math.Max(MinH, Math.Min(need, avail));
+		ClientSize = new Size(CurW, h);
 		body.Bounds = new Rectangle(1, BodyTop, W - 2, h - BodyTop - FooterH);
-		body.AutoScrollMinSize = new Size(0, y - BodyTop); // محتوای واقعی؛ وقتی جا هست دقیقاً برابر ارتفاع پنل (بدون نوار پیمایش اضافه)
+		body.ContentHeight = y - BodyTop; // محتوای واقعی؛ نوار پیمایش (تیره، سمت چپ) فقط وقتی جا نیست
 		details.Top = h - FooterH + 2; var about = Controls["about"]; about.Top = h - FooterH + 2;
+		PlaceDock();
 		// پنجره بیرون از ناحیهٔ کاری نماند (پایین پنجره زیر نوار وظیفه نرود)
 		if (IsHandleCreated && wa.Height > 0 && WindowState == FormWindowState.Normal)
 		{
@@ -712,6 +711,55 @@ internal sealed class MainForm : Form
 		}
 		body.Invalidate(true);
 		Invalidate();
+	}
+
+	/// <summary>جای کنترل‌های پنل با فشردگی sq؛ apply=false فقط ارتفاع لازم را حساب می‌کند. خروجی: پایین محتوا (مختصات طراحی فرم).</summary>
+	int Arrange(int sq, bool apply)
+	{
+		int Y(int v) => v - BodyTop;
+		bool ps = mode != null && (Mode)Math.Max(0, mode.SelectedIndex) == Mode.Psiphon; // Visible پیش از نمایش فرم false است
+		if (apply)
+		{
+			var pr = design[power]; int sz = pr.Width - sq;
+			if (power.Width != sz || power.Top != pr.Y) power.Bounds = new Rectangle(pr.X + sq / 2, pr.Y, sz, sz);
+			foreach (var c in new Control[] { method, info, errLine, statsCard, infoCard, modeLbl }.Concat(chips)) c.Top = design[c].Y - sq;
+			// کنترل‌های پنهان بالای پنل می‌مانند تا محدودهٔ پیمایش را بزرگ نکنند
+			foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc })
+				if (c != null) c.Top = 0;
+			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
+		}
+		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
+		void Row(Label l, Control c, Label d)
+		{
+			if (apply) { l.Top = Y(y); c.Top = Y(y); }
+			y += c.Height + 1;
+			if (d != null) { d.Height = HintH(d); if (apply) d.Top = Y(y); y += d.Height; }
+			y += 4;
+		}
+		if (ps) { if (apply) region.Top = Y(y); y += region.Height + 10; }
+		if (optBranch != null && optShown)
+		{
+			// ردیف: برچسب + کومبو + توضیح کوتاه گزینهٔ انتخاب‌شده (DNS: توضیح در فهرست باز و راهنمای موس، تا پنجره کوتاه بماند)
+			Row(optBranchLbl, optBranch, optBranchDesc);
+			if (rgShown[0]) Row(rgLbl[0], rg[0], null);
+			Row(optStratLbl, optStrat, optStratDesc);
+			if (optOutline) Row(optDnsLbl, optDns, null);
+		}
+		// v0.11.1: در ترکیبی یادداشت پیش از ردیف‌های مسیر می‌آید تا بدون پیمایش دیده شود (تست چیدمان)
+		bool noteFirst = rt != null && rtShown[0];
+		if (noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
+		if (rt != null)
+			for (int k = 0; k < 2; k++)
+				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
+		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
+		return y;
+	}
+	/// <summary>ارتفاع توضیح زیر کومبو: یک خط؛ اگر متن (با وجود توضیح کوتاه) جا نشد دو خط، نه «…».</summary>
+	static int HintH(Label d)
+	{
+		if (string.IsNullOrEmpty(d.Text)) return 16;
+		int th = TextRenderer.MeasureText(d.Text, d.Font, new Size(d.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.RightToLeft).Height;
+		return Math.Max(16, th + 1);
 	}
 
 	// ─────────────── ورکر و دستورات از راه دور ───────────────
@@ -834,25 +882,21 @@ internal sealed class MainForm : Form
 	}
 
 	// ─────────────── وضعیت و اتصال ───────────────
+	/// <summary>0.11.6 fix (مورد ۶): نشان/دکمه از UiText.Look (بیکار = «● وصل نیست» خاکستری؛ قرمز فقط «متصل ولی داده رد نمی‌کند»).</summary>
 	void SetState(State st, string sub = null)
 	{
-		switch (st)
-		{
-			case State.Off: badge.Text = "● قطع"; badge.ForeColor = Theme.Red; power.Text = "اتصال"; power.Mode = PowerOrb.Look.Off; break;
-			case State.Connecting: badge.Text = "● در حال اتصال"; badge.ForeColor = Theme.Amber; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
-			case State.Reconnecting: badge.Text = "● اتصال دوباره"; badge.ForeColor = Theme.Amber; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
-			case State.Stopping: badge.Text = "● در حال قطع"; badge.ForeColor = Theme.Dim; power.Text = "صبر کنید"; power.Mode = PowerOrb.Look.Busy; break;
-			case State.NoNetwork: badge.Text = "● قطع — منتظر شبکه"; badge.ForeColor = Theme.Red; power.Text = "لغو"; power.Mode = PowerOrb.Look.Busy; break;
-			case State.On: badge.Text = "● متصل"; badge.ForeColor = Theme.Green; power.Text = "قطع"; power.Mode = PowerOrb.Look.On; break;
-			// 0.11.6 (درخواست کاربر): تونل سراسری بالاست ولی آزمون عبور داده رد شد → دکمهٔ قرمز؛ با برگشت داده همان لحظه حالت عادی
-			case State.OnNoData: badge.Text = NoDataBadge; badge.ForeColor = Theme.Red; power.Text = "قطع"; power.Mode = PowerOrb.Look.Warn; break;
-		}
+		var look = UiText.Look(st); shownState = st;
+		badge.Text = look.Badge; badge.ForeColor = ToneColor(look.Tone); power.Text = look.Button;
+		power.Mode = st switch { State.Off => PowerOrb.Look.Off, State.On => PowerOrb.Look.On, State.OnNoData => PowerOrb.Look.Warn, _ => PowerOrb.Look.Busy };
 		if (sub != null) info.Text = UiText.Isolate(sub); // 0.11.6 fix: متن فارسی/انگلیسی با جداسازی دوجهته
-		if (st != State.On && st != State.OnNoData) ResetStats();
+		// 0.11.6 fix (مورد ۶): «در حال قطع» کارت خروجی و مدت اتصال را تا پایان پاک‌سازی نگه می‌دارد (UiText.KeepsStats)
+		if (!UiText.KeepsStats(st)) ResetStats();
 		power.Invalidate();
 	}
+	State shownState = State.Off;
+	static Color ToneColor(UiText.Tone t) => t switch { UiText.Tone.Green => Theme.Green, UiText.Tone.Red => Theme.Red, UiText.Tone.Amber => Theme.Amber, _ => Theme.Dim };
 
-	internal const string NoDataBadge = "● متصل ولی داده رد نمی‌کند";
+	internal const string NoDataBadge = UiText.NoDataBadge;
 
 	void ShowError(string msg)
 	{
@@ -1034,7 +1078,7 @@ internal sealed class MainForm : Form
 			health.Begin(t0.StartedWithoutData, healthClock.Elapsed);
 			SetState(t0.StartedWithoutData ? State.OnNoData : State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
-			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc);
+			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc); stExit.FlagCode = t?.Loc; stExit.Note = UiText.ExitNote(a.Hybrid); // 0.11.6 fix: ترکیبی → «گوگل/یوتیوب: مستقیم»
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
 			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
 			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
@@ -1190,7 +1234,7 @@ internal sealed class MainForm : Form
 		{
 			var t = await Trace.DirectAsync(5000, TunProbe.WatchTargets[0]);
 			if (t == null || gen != connGen || tunnel == null) return;
-			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t.Loc);
+			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t.Loc); stExit.FlagCode = t.Loc;
 			stExit.Value = string.IsNullOrEmpty(t.Loc) ? "—" : Theme.CountryName(t.Loc); stExit.Title = t.Ip ?? "خروجی"; stExit.Invalidate();
 		}
 		catch { }
@@ -1306,7 +1350,7 @@ internal sealed class MainForm : Form
 					var opts = k == 1 ? Methods.HybridDirectRoutes : Methods.WarpRoutes;
 					var sel = Methods.Find(opts, Methods.Route(slots[k].Route));
 					rt[k].SelectedItem = sel;
-					rtDesc[k].Text = sel.Desc; optTip.SetToolTip(rtDesc[k], sel.Desc);
+					rtDesc[k].Text = sel.Hint; optTip.SetToolTip(rtDesc[k], sel.Desc);
 					rtLbl[k].Text = m == Mode.Hybrid && k == 0 ? "بخش WARP" : k == 1 ? "بخش مستقیم" : "اتصال WARP";
 					rgShown[k + 1] = sel.Id == "psiphon";
 					if (rgShown[k + 1]) SelRegion(rg[k + 1], Methods.Region(slots[k].Region));
@@ -1369,17 +1413,110 @@ internal sealed class MainForm : Form
 	}
 }
 
-/// <summary>پنل با گوشه‌های گرد.</summary>
-/// <summary>v0.11.0: پنل پیمایش بدنهٔ پنجره. با فوکوس گرفتن یک کنترل خودبه‌خود جابه‌جا نمی‌شود (دکمهٔ اتصال از دید خارج نشود)
-/// و بعد از پیمایش دوباره رسم می‌شود (برچسب‌های شفاف ردی به جا نگذارند).</summary>
+/// <summary>
+/// v0.11.0: پنل پیمایش بدنهٔ پنجره. 0.11.6 fix (مورد ۱): نوار پیمایش بومی ویندوز (خاکستری روشن روی تم تیره، سمت راست با وجود
+/// راست‌به‌چپ، و پهنای ۱۷ پیکسل که لبهٔ کارت‌ها را می‌پوشاند) حذف شد. حالا محتوا داخل <see cref="Content"/> است و پنل خودش آن را
+/// جابه‌جا می‌کند: نوار باریک هم‌رنگ تم در حاشیهٔ چپ (سمت انتهای خط راست‌به‌چپ)، چرخ موس، کشیدن نوار، و WM_VSCROLL (برای تست‌ها و
+/// دسترس‌پذیری). متن پنجره «scroll» است وقتی محتوا جا نمی‌شود (تست چیدمان). با فوکوس گرفتن یک کنترل خودبه‌خود پیمایش نمی‌شود.
+/// </summary>
 internal sealed class ScrollBody : Panel
 {
-	public ScrollBody() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true); }
-	protected override Point ScrollToControl(Control activeControl) => DisplayRectangle.Location;
-	protected override void OnScroll(ScrollEventArgs se) { base.OnScroll(se); Invalidate(true); }
-	protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Invalidate(true); }
+	internal readonly Panel Content = new BufferedPanel();
+	readonly ScrollThumb thumb = new();
+	internal Control Thumb => thumb;
+	int contentH, offset;
+	internal const int ThumbW = 6, ThumbX = 5, WheelStep = 48;
+	public ScrollBody()
+	{
+		SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+		Content.Location = Point.Empty; Content.RightToLeft = RightToLeft.No;
+		Controls.Add(Content); Controls.Add(thumb); thumb.BringToFront(); thumb.Visible = false;
+		thumb.Drag += dy => Offset += (int)Math.Round(dy * (double)contentH / Math.Max(1, Height));
+	}
+	/// <summary>ارتفاع واقعی محتوا.</summary>
+	internal int ContentHeight { get => contentH; set { contentH = value; Sync(); } }
+	internal int MaxOffset => Math.Max(0, contentH - Height);
+	internal bool Scrollable => contentH > Height;
+	internal int Offset { get => offset; set { int v = Math.Max(0, Math.Min(MaxOffset, value)); if (v == offset) return; offset = v; Sync(); } }
+	protected override void OnResize(EventArgs e) { base.OnResize(e); Sync(); }
+	protected override void OnBackColorChanged(EventArgs e) { base.OnBackColorChanged(e); Content.BackColor = BackColor; thumb.Invalidate(); }
+	void Sync()
+	{
+		offset = Math.Max(0, Math.Min(MaxOffset, offset));
+		Content.Bounds = new Rectangle(0, -offset, Width, Math.Max(contentH, Height));
+		bool sc = Scrollable;
+		if (Text != (sc ? "scroll" : "")) Text = sc ? "scroll" : "";
+		thumb.Visible = sc;
+		if (sc)
+		{
+			int th = Math.Max(24, Height * Height / Math.Max(1, contentH)), ty = MaxOffset == 0 ? 0 : (Height - th) * offset / MaxOffset;
+			thumb.Bounds = new Rectangle(ThumbX, ty, ThumbW, th);
+		}
+		Invalidate(true);
+	}
+	protected override void WndProc(ref Message m)
+	{
+		const int WM_VSCROLL = 0x115, WM_MOUSEWHEEL = 0x20A;
+		if (m.Msg == WM_MOUSEWHEEL && Scrollable)
+		{
+			int delta = (short)((long)m.WParam >> 16);
+			Offset -= delta / 120 * WheelStep; m.Result = IntPtr.Zero; return;
+		}
+		if (m.Msg == WM_VSCROLL)
+		{
+			switch ((int)((long)m.WParam & 0xFFFF))
+			{
+				case 0: Offset -= 16; break;            // SB_LINEUP
+				case 1: Offset += 16; break;            // SB_LINEDOWN
+				case 2: Offset -= Height - 32; break;   // SB_PAGEUP
+				case 3: Offset += Height - 32; break;   // SB_PAGEDOWN
+				case 6: Offset = 0; break;              // SB_TOP
+				case 7: Offset = MaxOffset; break;      // SB_BOTTOM
+			}
+			m.Result = IntPtr.Zero; return;
+		}
+		base.WndProc(ref m);
+	}
+	sealed class BufferedPanel : Panel
+	{
+		public BufferedPanel() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true); }
+		protected override void WndProc(ref Message m)
+		{
+			// چرخ موس روی محتوا به پنل پیمایش برسد (DefWindowProc هم همین را می‌کند؛ صریح برای کنترل‌هایی که پیام را نگه می‌دارند)
+			if (m.Msg == 0x20A && Parent != null) { SendMessage(Parent.Handle, m.Msg, m.WParam, m.LParam); m.Result = IntPtr.Zero; return; }
+			base.WndProc(ref m);
+		}
+		[System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+	}
 }
 
+/// <summary>0.11.6: نوار پیمایش باریک هم‌رنگ تم (کشیدنی).</summary>
+internal sealed class ScrollThumb : Control
+{
+	internal event Action<int> Drag;
+	int lastY = int.MinValue; bool hover;
+	public ScrollThumb() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true); Cursor = Cursors.Hand; }
+	protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+	protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+	protected override void OnMouseDown(MouseEventArgs e) { lastY = Cursor.Position.Y; Capture = true; base.OnMouseDown(e); }
+	protected override void OnMouseUp(MouseEventArgs e) { lastY = int.MinValue; Capture = false; base.OnMouseUp(e); }
+	protected override void OnMouseMove(MouseEventArgs e)
+	{
+		base.OnMouseMove(e);
+		if (lastY == int.MinValue || (MouseButtons & MouseButtons.Left) == 0) return;
+		int y = Cursor.Position.Y, d = y - lastY; lastY = y;
+		if (d != 0) Drag?.Invoke(d);
+	}
+	protected override void OnPaint(PaintEventArgs e)
+	{
+		var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+		g.Clear(Parent?.BackColor ?? Theme.Bg);
+		using var p = Theme.Round(new Rectangle(0, 0, Width - 1, Height - 1), Math.Max(1, Width / 2 - 1));
+		using var b = new SolidBrush(hover ? Theme.Dim : Theme.Line); g.FillPath(b, p);
+	}
+}
+
+/// <summary>پنل با گوشه‌های گرد.</summary>
 internal sealed class RoundPanel : Panel
 {
 	public RoundPanel() { DoubleBuffered = true; }
@@ -1579,15 +1716,35 @@ internal sealed class FlatCombo : ComboBox
 	protected override void WndProc(ref Message m)
 	{
 		base.WndProc(ref m);
+		// 0.11.6 fix (مورد ۶): WM_PRINT/WM_PRINTCLIENT (DrawToBitmap، پیش‌نمایش ویندوز) هم همان ظاهر را بگیرد
+		if (m.Msg == 0x0317 || m.Msg == 0x0318) { if (m.WParam != IntPtr.Zero) using (var gp = Graphics.FromHdc(m.WParam)) Chrome(gp); return; }
+		if (m.Msg is 0x0201 or 0x0202 or 0x0007 or 0x0008) { Invalidate(); return; } // فشردن/فوکوس: ویندوز قسمت فلش را سفید می‌کشید
 		if (m.Msg != 0x000F && m.Msg != 0x0085) return; // WM_PAINT / WM_NCPAINT
-		using var g = Graphics.FromHwnd(Handle); g.SmoothingMode = SmoothingMode.AntiAlias;
+		using var g = Graphics.FromHwnd(Handle); Chrome(g);
+	}
+	/// <summary>
+	/// قاب تیره و فلش. 0.11.6 fix (مورد ۶): در حالت غیرفعال (هنگام اتصال/قطع) ظاهر بومی ویندوز زمینه/قاب سفید می‌کشید و کومبوی غیرفعال
+	/// از فعال برجسته‌تر بود؛ حالا همان زمینهٔ تیره با متن کم‌رنگ.
+	/// </summary>
+	internal void Chrome(Graphics g)
+	{
+		g.SmoothingMode = SmoothingMode.AntiAlias;
 		int bw = SystemInformation.VerticalScrollBarWidth + 2;
+		bool rtl = RightToLeft == RightToLeft.Yes;
 		// در راست‌به‌چپ، فلش سمت چپ است
-		var box = RightToLeft == RightToLeft.Yes ? new Rectangle(0, 0, bw, Height) : new Rectangle(Width - bw, 0, bw, Height);
-		using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, box);
+		var box = rtl ? new Rectangle(0, 0, bw, Height) : new Rectangle(Width - bw, 0, bw, Height);
+		if (!Enabled)
+		{
+			using (var bg = new SolidBrush(BackColor)) g.FillRectangle(bg, 0, 0, Width, Height);
+			string t = SelectedItem is Opt o ? o.Title : SelectedItem?.ToString() ?? "";
+			var tr = rtl ? new Rectangle(bw + 2, 0, Width - bw - 8, Height) : new Rectangle(6, 0, Width - bw - 8, Height);
+			TextRenderer.DrawText(g, t, Font, tr, Theme.Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine
+				| (rtl ? TextFormatFlags.Right | TextFormatFlags.RightToLeft : TextFormatFlags.Left));
+		}
+		else using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, box);
 		using (var pen = new Pen(Theme.Line)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
 		int cx = box.X + box.Width / 2, cy = Height / 2;
-		using var ap = new Pen(Theme.Dim, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+		using var ap = new Pen(Enabled ? Theme.Dim : Theme.Line, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
 		g.DrawLines(ap, new[] { new Point(cx - 4, cy - 2), new Point(cx, cy + 2), new Point(cx + 4, cy - 2) });
 	}
 }
@@ -1625,6 +1782,8 @@ internal sealed class StatCell : Control
 {
 	internal enum Ico { Down, Up, Ping, Globe, Clock }
 	internal Ico Icon; internal string Title = "", Value = "—"; internal bool Small; internal Image Flag;
+	/// <summary>0.11.6: کد کشور پرچم (مرکز برش پرچم‌های صلیب نوردیک) و خط کوچک زیر مقدار (ترکیبی: «گوگل/یوتیوب: مستقیم»).</summary>
+	internal string FlagCode, Note;
 	public StatCell()
 	{
 		SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
@@ -1642,7 +1801,9 @@ internal sealed class StatCell : Control
 			// پرچم در دایرهٔ گرد (برش «cover»)، با حاشیهٔ نازک
 			using (var clip = new GraphicsPath()) { clip.AddEllipse(ir); var st = g.Save(); g.SetClip(clip); g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 				float sc = Math.Max((float)ir.Width / Flag.Width, (float)ir.Height / Flag.Height); float fw = Flag.Width * sc, fh = Flag.Height * sc;
-				g.DrawImage(Flag, ir.X + (ir.Width - fw) / 2, ir.Y + (ir.Height - fh) / 2, fw, fh); g.Restore(st); }
+				// 0.11.6 fix (مورد ۶): مرکز برش = مرکز صلیب در پرچم‌های نوردیک (فنلاند «از چپ بریده» دیده می‌شد)؛ تصویر همیشه دایره را می‌پوشاند
+				float fx = ir.X + ir.Width / 2f - fw * UiText.FlagFocusX(FlagCode); fx = Math.Min(ir.X, Math.Max(ir.Right - fw, fx));
+				g.DrawImage(Flag, fx, ir.Y + (ir.Height - fh) / 2, fw, fh); g.Restore(st); }
 			using (var pen = new Pen(Theme.Line, 1.5f)) g.DrawEllipse(pen, ir);
 		}
 		else
@@ -1664,9 +1825,12 @@ internal sealed class StatCell : Control
 		var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
 		if (Small)
 		{
-			var tr = new Rectangle(0, ir.Y - 4, ir.X - 8, 18); var vr = new Rectangle(0, ir.Y + 13, ir.X - 8, 20);
+			bool note = !string.IsNullOrEmpty(Note);
+			var tr = new Rectangle(0, ir.Y - (note ? 9 : 4), ir.X - 8, 18); var vr = new Rectangle(0, ir.Y + (note ? 6 : 13), ir.X - 8, 20);
 			TextRenderer.DrawText(g, Title, fT, tr, Theme.Dim, TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.Right | TextFormatFlags.RightToLeft);
 			TextRenderer.DrawText(g, Value, fV, vr, Theme.Fg, flags | TextFormatFlags.Right);
+			if (note) using (var fN = Theme.F(7.5f)) TextRenderer.DrawText(g, Note, fN, new Rectangle(0, vr.Bottom - 2, ir.X - 8, 15), Theme.Teal,
+				TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.Right | TextFormatFlags.RightToLeft);
 		}
 		else
 		{

@@ -1,0 +1,31 @@
+# 0.11.6: each offscreen UI check (tools/uitest) must fail without the fix it covers. Builds tools/uitest against mutated copies of
+# MainForm.cs / UiText.cs / Methods.cs (same scheme as stabmutants.ps1).
+param([string[]]$Only)
+$ErrorActionPreference = 'Stop'
+$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs' }
+$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc' }
+$mutants = [ordered]@{
+  'bidi-lri-pdi-boxes' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return Latin.Replace(s, x => "\u2066" + x.Value + "\u2069");')
+  'bidi-no-marks' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return s;')
+  'hints-full-description' = @('me', 'internal string Hint => Short ?? Desc;', 'internal string Hint => Desc;')
+  'combo-native-disabled-look' = @('mf', ('		if (!Enabled)' + "`n" + '		{' + "`n" + '			using (var bg = new SolidBrush(BackColor))'), ('		if (false)' + "`n" + '		{' + "`n" + '			using (var bg = new SolidBrush(BackColor))'))
+  'flag-centre-crop' = @('ui', '"fi" or "se" or "no" or "dk" or "is" or "ax" or "fo" => 0.37f,', '')
+  'exit-note-not-drawn' = @('mf', 'if (note) using (var fN = Theme.F(7.5f))', 'if (false) using (var fN = Theme.F(7.5f))')
+  'scroll-thumb-hidden' = @('mf', '		thumb.Visible = sc;', '		thumb.Visible = false;')
+  'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
+}
+$bad = 0
+foreach ($m in $mutants.GetEnumerator()) {
+  if ($Only -and -not ($Only -contains $m.Key)) { continue }
+  $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw -Encoding utf8
+  $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
+  if (-not $src.Contains($pat)) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
+  $f = Join-Path ([IO.Path]::GetTempPath()) "Ui-$($m.Key).cs"
+  [IO.File]::WriteAllText($f, $src.Replace($pat, $m.Value[2]), (New-Object Text.UTF8Encoding $false))
+  $out = dotnet run --project tools/uitest/uitest.csproj --configfile NuGet.Config "-p:$($props[$kind])=$f" 2>&1
+  if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
+  if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL ' | Select-Object -First 1))" }
+}
+if ($bad -gt 0) { exit 1 }
+"ALL UI MUTANTS KILLED"
+exit 0

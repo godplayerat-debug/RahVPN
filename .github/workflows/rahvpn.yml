@@ -234,6 +234,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./tools/latencymutants.ps1 2>&1 | Tee-Object -Append latency-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: UI offscreen test (0.11.6 — real app controls rendered with DrawToBitmap: bidi marks without boxes and in order, hints fit one line, dark disabled dropdown, Finland flag centred, hybrid exit note, themed left-side scroll area) + mutants
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          dotnet run --project tools/uitest/uitest.csproj --configfile NuGet.Config 2>&1 | Tee-Object ui-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/uimutants.ps1 2>&1 | Tee-Object -Append ui-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Engine help output
         shell: pwsh
         continue-on-error: true
@@ -253,7 +261,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: ./tools/notiftest.ps1
-      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, Hybrid chip + note, footer visible, body scrolls)
+      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, Hybrid chip + note, footer visible, body scrolls with its own themed bar, status pill pinned, power button squeezed, details docked in the window)
         shell: pwsh
         timeout-minutes: 4
         run: ./tools/layouttest.ps1
@@ -295,7 +303,11 @@ jobs:
         with: { name: test-logs, path: '*.log' }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: gui-shots, path: shots }
+        with:
+          name: gui-shots
+          path: |
+            shots
+            ui-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: sb-configs, path: 'sb-*.json' }

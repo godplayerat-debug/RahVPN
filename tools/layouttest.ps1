@@ -1,5 +1,8 @@
 # v0.11.0 layout test (v0.12.0: + Hybrid chip and note; v0.11.1: + manual route rows of WireGuard/MASQUE/Hybrid): on the runner's 1024x768 screen the main window must fit the working area with Outline/Direct
 # options shown; the footer stays visible; the option rows are reachable by scrolling the body panel. Fails hard.
+# 0.11.6 fix: no native scrollbar (the body draws its own thin themed bar on the left; window text «scroll» when it scrolls), the status
+# pill stays visible when the body is scrolled to the bottom, the power button shrinks when the options do not fit (Hybrid + WARP from
+# Psiphon + country + direct part), idle pill «● وصل نیست», and «نمایش جزئیات» docks the log inside the main window.
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
@@ -16,6 +19,9 @@ public static class L {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  public static void ClickCenter(IntPtr h){ var r=Rect(h); var p=new POINT{X=(r.Left+r.Right)/2,Y=(r.Top+r.Bottom)/2}; ScreenToClient(h, ref p); IntPtr lp=(IntPtr)((p.Y<<16)|(p.X&0xFFFF)); SendMessage(h,0x201,(IntPtr)1,lp); SendMessage(h,0x202,IntPtr.Zero,lp); }
   public static string Text(IntPtr h){ var s=new StringBuilder(4096); GetWindowText(h,s,4096); return s.ToString(); }
   public static string Cls(IntPtr h){ var s=new StringBuilder(256); GetClassName(h,s,256); return s.ToString(); }
   public static List<IntPtr> Tops(uint pid){ var r=new List<IntPtr>(); EnumWindows((h,l)=>{uint p; GetWindowThreadProcessId(h,out p); if(p==pid && IsWindowVisible(h)) r.Add(h); return true;},IntPtr.Zero); return r; }
@@ -39,8 +45,10 @@ $fail = 0
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
 # last: the last option row (Outline: DNS, since the Shadowsocks row was removed)
 # scroll: on the 1024x768 runner (working area 720) Outline/Direct need more height than fits; Psiphon/Auto fit without a scrollbar
-foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false}, @{i=0; n='Auto'; last=$null; scroll=$false}, @{i=7; n='Hybrid'; last='بخش مستقیم'; scroll=$null; note='WARP'}, @{i=2; n='WireGuard'; last='اتصال WARP'; scroll=$null}, @{i=3; n='MASQUE'; last='اتصال WARP'; scroll=$null})) {
+# squeeze: power button smaller because the options do not fit the 720 px working area (0.11.6; $null = not checked)
+foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true; squeeze=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true; squeeze=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false; squeeze=$false}, @{i=0; n='Auto'; last=$null; scroll=$false; squeeze=$false; details=$true}, @{i=7; n='Hybrid'; last='بخش مستقیم'; scroll=$null; note='WARP'; squeeze=$true}, @{i=7; n='Hybrid-Psiphon'; last='بخش مستقیم'; scroll=$true; note='WARP'; squeeze=$true; methods=@('hybrid.warp=psiphon','hybrid.warpRegion=GB')}, @{i=2; n='WireGuard'; last='اتصال WARP'; scroll=$null}, @{i=3; n='MASQUE'; last='اتصال WARP'; scroll=$null})) {
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
+  if ($m.methods) { Set-Content -Path "$env:LOCALAPPDATA\RahVPN\methods.txt" -Value $m.methods -Encoding utf8 } else { Remove-Item "$env:LOCALAPPDATA\RahVPN\methods.txt" -Force -ErrorAction SilentlyContinue }
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k = 0; $k -lt 3; $k++) {
     foreach ($t in [L]::Tops($p.Id)) { foreach ($h in [L]::Kids($t)) { if ([L]::Cls($h) -match 'Button' -and (([L]::Text($h) -replace '&','') -in @('Yes','بله','OK'))) { [L]::SendMessage($h, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; Start-Sleep 2 } } }
@@ -54,9 +62,15 @@ foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct
   $det = $kids | Where-Object { [L]::Text($_) -eq 'نمایش جزئیات' } | Select-Object -First 1
   if ($det) { $dr = [L]::Rect($det); $ok = $dr.Top -ge $mr.Top -and $dr.Bottom -le $mr.Bottom -and $dr.Bottom -le $wa.Bottom; Log "  footer 'نمایش جزئیات' $(Rc $det) visible=$ok"; if (-not $ok) { $fail++ } }
   else { Log "  footer link not found"; $fail++ }
-  # the body panel is a plain WinForms window (not a COMBOBOX, which always carries WS_VSCROLL) with a vertical scrollbar
-  $body = $kids | Where-Object { ([L]::GetWindowLong($_, -16) -band 0x00200000) -ne 0 -and [L]::Cls($_) -match '^WindowsForms10\.Window\.' } | Select-Object -First 1
-  Log "  body scrollbar: $([bool]$body) (expected: $($m.scroll))"
+  # 0.11.6: no native (light-grey, right-side) scrollbar on any plain WinForms window; the body marks itself «scroll» when it scrolls
+  $native = $kids | Where-Object { ([L]::GetWindowLong($_, -16) -band 0x00200000) -ne 0 -and [L]::Cls($_) -match '^WindowsForms10\.Window\.' } | Select-Object -First 1
+  if ($native) { Log "  native scrollbar on $(Rc $native) (0.11.3 look: light grey, on the right)"; $fail++ }
+  $body = $kids | Where-Object { [L]::Text($_) -eq 'scroll' -and [L]::Cls($_) -match '^WindowsForms10\.Window\.' } | Select-Object -First 1
+  Log "  body scrolls: $([bool]$body) (expected: $($m.scroll))"
+  $pill = $kids | Where-Object { [L]::Text($_) -like '●*' } | Select-Object -First 1
+  if (-not $pill -or [L]::Text($pill) -ne '● وصل نیست') { Log "  idle pill: '$(if ($pill) { [L]::Text($pill) })' (expected '● وصل نیست')"; $fail++ }
+  $orb = $kids | Where-Object { [L]::Text($_) -eq 'اتصال' } | Select-Object -First 1
+  if ($orb -and $null -ne $m.squeeze) { $orr = [L]::Rect($orb); $oh = $orr.Bottom - $orr.Top; $sq = $oh -lt 190; Log "  power button height $oh (squeezed=$sq, expected $($m.squeeze))"; if ($sq -ne $m.squeeze) { $fail++ } }
   if ($null -ne $m.scroll -and [bool]$body -ne $m.scroll) { $fail++ }  # v0.11.1: Hybrid/WireGuard/MASQUE route rows may or may not need scrolling
   Shot "10-layout-$($m.n)-top"
   # v0.11.0: بخش کلید Shadowsocks از رابط حذف شد؛ هیچ کنترلی با این نام نباید باشد
@@ -78,6 +92,8 @@ foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct
       $lr = [L]::Rect($lbl); $ok = $lr.Top -ge $view.Top -and $lr.Bottom -le $view.Bottom
       Log "  last option row '$($m.last)' $(Rc $lbl) inside visible body $(Rc $(if ($body) { $body } else { $main })) after scroll=$ok"
       if (-not $ok) { $fail++ }
+      # 0.11.6: the status pill is not part of the scrolled body — still fully visible at the bottom of the scroll
+      if ($pill) { $pr = [L]::Rect($pill); $ok = $pr.Top -ge $mr.Top -and $pr.Bottom -le $view.Top + 2; Log "  status pill $(Rc $pill) still visible above the body after scrolling=$ok"; if (-not $ok) { $fail++ } }
       Shot "10-layout-$($m.n)-bottom"
       if ($body) {
         [L]::SendMessage($body, 0x115, [IntPtr]6, [IntPtr]::Zero) | Out-Null; Start-Sleep 1   # SB_TOP
@@ -86,8 +102,24 @@ foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true}, @{i=6; n='Direct
       }
     }
   }
+  # 0.11.6: «نمایش جزئیات» docks the log inside the main window (0.11.3: separate window, missing from single-window recordings)
+  if ($m.details -and $det) {
+    $w0 = $mr.Right - $mr.Left
+    [L]::ClickCenter($det); Start-Sleep 2
+    $mr2 = [L]::Rect($main); $w1 = $mr2.Right - $mr2.Left
+    $tops = @([L]::Tops($p.Id) | Where-Object { $_ -ne $main -and [L]::Text($_) -like 'راه*' })
+    $log = [L]::Kids($main) | Where-Object { [L]::Cls($_) -match 'EDIT' } | Select-Object -First 1
+    $inWa = $mr2.Left -ge $wa.Left -and $mr2.Right -le $wa.Right
+    $logOk = $false; if ($log) { $lr2 = [L]::Rect($log); $logOk = $lr2.Left -ge $mr2.Left -and $lr2.Right -le $mr2.Right -and ($lr2.Right - $lr2.Left) -gt 200 -and ($lr2.Bottom - $lr2.Top) -gt 200 -and $lr2.Right -le $mr2.Left + ($w1 - $w0) + 4 }
+    Log "  details: window width $w0 -> $w1, log box $(if ($log) { Rc $log }) inside the main window on the left=$logOk, inside working area=$inWa, separate windows=$($tops.Count)"
+    if ($w1 - $w0 -lt 300 -or -not $logOk -or -not $inWa -or $tops.Count -gt 0) { $fail++ }
+    $det2 = [L]::Kids($main) | Where-Object { [L]::Text($_) -eq 'پنهان کردن جزئیات' } | Select-Object -First 1
+    Shot "10-layout-$($m.n)-details"
+    if ($det2) { [L]::ClickCenter($det2); Start-Sleep 2; $mr3 = [L]::Rect($main); $back = ($mr3.Right - $mr3.Left) -eq $w0 -and $mr3.Right -eq $mr2.Right; Log "  details hidden again: width $($mr3.Right - $mr3.Left), main content in place=$back"; if (-not $back) { $fail++ } }
+    else { Log "  link did not switch to 'پنهان کردن جزئیات'"; $fail++ }
+  }
   Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 }
-Remove-Item "$env:LOCALAPPDATA\RahVPN\settings.txt" -Force -ErrorAction SilentlyContinue
+Remove-Item "$env:LOCALAPPDATA\RahVPN\settings.txt", "$env:LOCALAPPDATA\RahVPN\methods.txt" -Force -ErrorAction SilentlyContinue
 if ($fail -gt 0) { Log "LAYOUT TEST FAILED ($fail)"; exit 1 }
 Log "LAYOUT TEST OK"

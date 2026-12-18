@@ -1,3 +1,4 @@
+using System;
 using System.Text.RegularExpressions;
 
 namespace Rah;
@@ -23,16 +24,89 @@ internal static class UiText
 		_ => "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…",
 	};
 
-	internal const char Lri = '\u2066', Pdi = '\u2069';
+	/// <summary>
+	/// 0.11.6 fix (مورد ۵): LRI/PDI (U+2066/U+2069) را GDI در Label وین‌فرمز نمی‌شناسد و جعبهٔ «LRI»/«PDI» می‌کشد (رندر offscreen روی
+	/// کامپیوتر کاربر با DrawToBitmap، tools/uitest) و ترتیب هم درست نمی‌شد. حالا هر تکهٔ لاتین/عدد بین دو RLM (U+200F، نویسهٔ قوی
+	/// راست‌به‌چپ بی‌پهنا که Uniscribe از قدیم می‌شناسد) می‌رود: جداکننده‌ها و فاصله‌های بین تکه‌ها راست‌به‌چپ می‌مانند و عدد کنار
+	/// کلمهٔ فارسی خودش («۱۸ ثانیه») به نام لاتین قبلی نمی‌چسبد.
+	/// </summary>
+	internal const char Rlm = '\u200F';
 	static readonly Regex Latin = new Regex(@"[A-Za-z0-9](?:[A-Za-z0-9.:_/+\-]|[ ](?=[A-Za-z0-9(]))*(?:\([A-Za-z0-9 .:_/+\-]*\))?", RegexOptions.CultureInvariant);
 
-	/// <summary>
-	/// هر تکهٔ لاتین/عدد (نام روش، کشور، عدد) داخل متن فارسی بین LRI و PDI می‌رود تا ترتیب نمایش متن دوجهته به هم نریزد
-	/// (مثلاً «outline-nat64 • تونل بالاست…» که خط تیره و نقطه‌ها جابه‌جا نشان داده می‌شدند). متنی که قبلاً جداسازی شده دست نمی‌خورد.
-	/// </summary>
+	/// <summary>هر تکهٔ لاتین/عدد داخل متن فارسی بین دو RLM. متنی که قبلاً جداسازی شده دست نمی‌خورد.</summary>
 	internal static string Isolate(string s)
 	{
-		if (string.IsNullOrEmpty(s) || s.IndexOf(Lri) >= 0) return s;
-		return Latin.Replace(s, x => Lri + x.Value + Pdi);
+		if (string.IsNullOrEmpty(s) || s.IndexOf(Rlm) >= 0) return s;
+		return Latin.Replace(s, x => Rlm + x.Value + Rlm);
+	}
+
+	/// <summary>0.11.6 fix (مورد ۶): وضعیت رابط و ظاهر نشان وضعیت/دکمه — جدا از فرم تا آزمون واحد داشته باشد.</summary>
+	internal enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork, OnNoData }
+	internal enum Tone { Neutral, Amber, Green, Red }
+	internal const string NoDataBadge = "● متصل ولی داده رد نمی‌کند";
+	/// <summary>
+	/// نشان وضعیت و متن دکمه. قبلاً حالت بیکار «● قطع» قرمز بود — همان کلمهٔ دکمهٔ «قطع» در حالت متصل و با رنگ هشدار؛ حالا
+	/// «● وصل نیست» خاکستری. قرمز فقط برای «متصل ولی داده رد نمی‌کند». «منتظر شبکه» هم دیگر «قطع» قرمز نیست.
+	/// </summary>
+	internal static (string Badge, Tone Tone, string Button) Look(State s) => s switch
+	{
+		State.Connecting => ("● در حال اتصال", Tone.Amber, "لغو"),
+		State.Reconnecting => ("● اتصال دوباره", Tone.Amber, "لغو"),
+		State.Stopping => ("● در حال قطع", Tone.Neutral, "صبر کنید"),
+		State.NoNetwork => ("● منتظر شبکه", Tone.Amber, "لغو"),
+		State.On => ("● متصل", Tone.Green, "قطع"),
+		State.OnNoData => (NoDataBadge, Tone.Red, "قطع"),
+		_ => ("● وصل نیست", Tone.Neutral, "اتصال"),
+	};
+	/// <summary>
+	/// کارت خروجی، مدت اتصال و سرعت در این حالت می‌مانند؟ 0.11.6 fix (مورد ۶): «در حال قطع» هم نگه می‌دارد — قبلاً همان لحظهٔ کلیک
+	/// قطع «— / 00:00:00» می‌شد در حالی که تونل هنوز بسته نشده بود؛ حالا تا پایان پاک‌سازی (حالت «وصل نیست»).
+	/// </summary>
+	internal static bool KeepsStats(State s) => s == State.On || s == State.OnNoData || s == State.Stopping;
+
+	/// <summary>
+	/// 0.11.6 fix (مورد ۶): در حالت ترکیبی کارت خروجی فقط خروجی WARP را نشان می‌داد، ولی گوگل/یوتیوب مستقیم (بی‌سرور، IP خود کاربر)
+	/// می‌روند. یک خط کوچک زیر کشور.
+	/// </summary>
+	internal static string ExitNote(bool hybrid) => hybrid ? "گوگل/یوتیوب: مستقیم" : null;
+
+	/// <summary>
+	/// 0.11.6 fix (مورد ۶): پرچم در دایرهٔ کوچک با برش «cover» از وسط تصویر بریده می‌شد؛ در پرچم‌های صلیب نوردیک (فنلاند و…) صلیب
+	/// سمت چپ است، پس دایره نوار عمودی آبی را لبهٔ چپ نشان می‌داد و پرچم «بریده از چپ» دیده می‌شد. مرکز برش = مرکز صلیب.
+	/// </summary>
+	internal static float FlagFocusX(string cc) => cc?.ToLowerInvariant() switch
+	{
+		"fi" or "se" or "no" or "dk" or "is" or "ax" or "fo" => 0.37f,
+		_ => 0.5f,
+	};
+
+	/// <summary>
+	/// 0.11.6 fix (مورد ۱): گزینه‌های ترکیبی (WARP از داخل Psiphon + کشور + بخش مستقیم) از پنجره بیرون می‌زد و نوار پیمایش ویندوز
+	/// می‌آمد. وقتی محتوا از ارتفاع در دسترس بلندتر است، دکمهٔ اتصال تا MaxSqueeze پیکسل کوچک‌تر می‌شود (همه‌چیز زیر آن بالا می‌آید)
+	/// تا روی صفحهٔ ۸۶۴ (ناحیهٔ کاری ۸۱۶) بدون پیمایش جا شود؛ صفحه‌های کوچک‌تر پیمایش (نوار تیره، سمت چپ، نشان وضعیت ثابت) دارند.
+	/// </summary>
+	internal const int MaxSqueeze = 56;
+	internal static int Squeeze(int need, int avail) => need <= avail ? 0 : Math.Min(MaxSqueeze, need - avail);
+
+	/// <summary>
+	/// 0.11.6 fix (مورد ۳): «نمایش جزئیات» پنجرهٔ جدا کنار برنامه باز می‌کرد (در 0.11.3 کاربر: پنجرهٔ «راه — جزئیات» در [852,15]-[1312,815]
+	/// باز بود، سمت راست پنجرهٔ اصلی) که ضبط صفحهٔ «فقط این پنجره» (Game Bar) آن را نمی‌گیرد و پشت/کنار پنجره‌های دیگر گم می‌شد —
+	/// کلیک فقط متن پیوند را عوض می‌کرد. حالا گزارش داخل خود پنجره (سمت چپ، پنجره پهن‌تر می‌شود). این تابع جای پنجرهٔ پهن‌شده را
+	/// در ناحیهٔ کاری همان صفحه می‌دهد: محتوای اصلی سر جایش می‌ماند (پنجره به چپ باز می‌شود) مگر جا نباشد؛ هیچ‌وقت بیرون صفحه نیست.
+	/// </summary>
+	internal static int DockLeft(int left, int width, int extra, int waLeft, int waRight)
+	{
+		int x = left - extra, w = width + extra;
+		if (x + w > waRight) x = waRight - w;
+		if (x < waLeft) x = waLeft;
+		return x;
+	}
+	/// <summary>بستن گزارش: محتوای اصلی همان‌جا که دیده می‌شد می‌ماند (لبهٔ راست ثابت)، داخل ناحیهٔ کاری.</summary>
+	internal static int UndockLeft(int left, int width, int extra, int waLeft, int waRight)
+	{
+		int x = left + extra, w = width - extra;
+		if (x + w > waRight) x = waRight - w;
+		if (x < waLeft) x = waLeft;
+		return x;
 	}
 }

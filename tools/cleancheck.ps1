@@ -107,7 +107,7 @@ for ($c = 1; $c -le 3; $c++) {
   $tr = if ($on) { ((curl.exe -4 -s -m 10 https://www.cloudflare.com/cdn-cgi/trace) -split "`n" | Select-String 'ip=|warp=') -join ' ' } else { '' }
   Log "cycle $c connected=$on after $([int]((Get-Date)-$t).TotalSeconds)s through tunnel: $tr"
   if ($on) { $connects++ }
-  $null = Press $p.Id @('قطع','لغو'); $off = WaitBadge $p '● قطع' 90
+  $null = Press $p.Id @('قطع','لغو'); $off = WaitBadge $p '● وصل نیست' 90
   Log "cycle $c disconnected=$off"
   Check "cycle$c-disconnect"
 }
@@ -125,11 +125,11 @@ while (((Get-Date) - $t2).TotalSeconds -lt 120) { $new = LogSince $m; if ($new |
 $tunSeen = [bool](LogSince $m | Select-String 'آزمون عبور ترافیک سیستم' -Quiet)
 Log "failed-connect: engine frozen at TUN stage=$frozen, verification failed=$failed (verification ran=$tunSeen) badge='$(Badge $p.Id)' :: $((LogSince $m | Select-String 'E203|آزمون عبور' | Select-Object -Last 2) -join ' || ')"
 if ((Badge $p.Id) -eq '● متصل') { Log "  (verification passed before the freeze; disconnecting)"; $null = Press $p.Id @('قطع') }
-$null = WaitBadge $p '● قطع' 90
+$null = WaitBadge $p '● وصل نیست' 90
 Check 'failed-connect-after-tun'
 
 # ── 3) cancel during the race ──
-$null = Press $p.Id @('اتصال'); Start-Sleep 3; $null = Press $p.Id @('لغو','قطع'); $null = WaitBadge $p '● قطع' 60
+$null = Press $p.Id @('اتصال'); Start-Sleep 3; $null = Press $p.Id @('لغو','قطع'); $null = WaitBadge $p '● وصل نیست' 60
 Check 'cancel-during-race'
 
 # ── 4) crash while connected (process killed), then the next launch cleans up ──
