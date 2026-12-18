@@ -392,19 +392,29 @@ func TestHybridSanctionedGoogleUsesWarp(t *testing.T) {
 	if got, err := tlsReq(t, r.srv, "www.youtube.com"); err != nil || got != "\x16GOOGLE" {
 		t.Fatalf("youtube: got %q %v, want the Google route", got, err)
 	}
-	// WARP down → the Google route is the last resort (better an answer than none)
+	// 0.11.6 exit-prefs REPRO (user 2026-12-19): WARP down → the connection is closed; it never falls back to the Google route or
+	// Direct (both the user's Iranian address). 0.11.3 sent it to the Google route as a «last resort».
 	warp.set("reset", 0)
-	if got, err := tlsReq(t, r.gsrv, "play.googleapis.com"); err != nil || got != "\x16GOOGLE" {
-		t.Fatalf("warp down: got %q %v, want the Google route as the last resort", got, err)
+	nd0, ng0 := r.nd.Load(), r.ng.Load()
+	for _, sni := range []string{"play.googleapis.com", "gemini.google.com", "x.firebaseio.com", "identitytoolkit.googleapis.com"} {
+		for _, srv := range []*socksServer{r.srv, r.gsrv} {
+			if got, err := tlsReq(t, srv, sni); err == nil && got != "" {
+				t.Fatalf("warp down: %s got %q, want no answer (never an Iranian route)", sni, got)
+			}
+		}
 	}
-	if r.nd.Load() != 0 {
-		t.Fatal("Direct must never serve a sanctioned host")
+	if r.nd.Load() != nd0 || r.ng.Load() != ng0 {
+		t.Fatalf("WARP down: sanctioned hosts touched Direct (%d) / Google route (%d)", r.nd.Load()-nd0, r.ng.Load()-ng0)
+	}
+	if !strings.Contains(r.h.statsLine(), "fxfail=8") {
+		t.Fatalf("foreign-exit failure counter: %s", r.h.statsLine())
 	}
 }
 
 func TestHybridForeignExitDomains(t *testing.T) {
 	for _, h := range []string{"play.googleapis.com", "PLAY.GOOGLEAPIS.COM.", "android.clients.google.com", "gemini.google.com",
-		"generativelanguage.googleapis.com", "abc.firebaseio.com", "dl.google.com", "labs.google", "developer.android.com"} {
+		"generativelanguage.googleapis.com", "abc.firebaseio.com", "dl.google.com", "labs.google", "developer.android.com",
+		"identitytoolkit.googleapis.com", "alkalimakersuite-pa.clients6.google.com", "dl.l.google.com", "edgedl.me.gvt1.com"} {
 		if !needsForeignExit(h) {
 			t.Errorf("%s must leave on WARP", h)
 		}

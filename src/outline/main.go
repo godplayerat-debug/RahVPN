@@ -111,6 +111,7 @@ func main() {
 	directUpstream := flag.String("direct-upstream", "", "hybrid: SOCKS5 address the Direct route leaves through (NAT64 / Psiphon engine); empty = ByeDPI on your own connection")
 	warpUps := flag.String("warp", "", "hybrid: comma-separated SOCKS5 addresses of the WARP engines (aether), e.g. 127.0.0.1:10864,127.0.0.1:10866")
 	printGoogle := flag.Bool("print-google-domains", false, "print the Google domain suffixes of the hybrid mode and exit")
+	printForeign := flag.Bool("print-foreign-exit-domains", false, "print the sanctioned Google suffixes that leave on WARP only (hybrid) and exit")
 	listen := flag.String("listen", "127.0.0.1:10840", "local SOCKS5 address")
 	nat64Flag := flag.String("nat64", "", "NAT64 /96 prefixes name=prefix,… (empty: no NAT64)")
 	fallbackDirect := flag.Bool("nat64-fallback-direct", true, "run the strategies directly when no NAT64 gateway answers")
@@ -137,6 +138,10 @@ func main() {
 	}
 	if *printGoogle {
 		printGoogleDomains()
+		return
+	}
+	if *printForeign {
+		printForeignExitDomains()
 		return
 	}
 	if *modeFlag != "outline" && *modeFlag != "direct" && *modeFlag != "hybrid" {

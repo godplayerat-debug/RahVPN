@@ -70,7 +70,11 @@ var googleSuffixes = []string{
 // Firebase, Gemini, developer downloads, Cloud…). The Google route is serverless, so Google sees the user's Iranian IP
 // and these answer with an error (Play: "Error retrieving information from server", the app then drops). They go out on
 // WARP (a foreign exit) only, even when the sing-box Google rule sent them to the Google listener, and they are never
-// raced against Direct (Direct is the same Iranian IP). Only if WARP fails every try does the Google route get them.
+// raced against Direct (Direct is the same Iranian IP).
+// 0.11.6 exit-prefs (user, 2026-12-19): WARP ONLY — no fallback. Before, when WARP failed every try they went out on the Google
+// route (the user's Iranian address), which Google refuses anyway and which leaks the Iranian IP to these services. Now the
+// connection fails instead. The same list is in the app's sing-box config (SingBoxConfig.ForeignExitDomains → «proxy», ahead of
+// the Iranian-sites-direct rules; CI compares it with -print-foreign-exit-domains).
 var googleForeignExitSuffixes = []string{
 	"play.google.com", "play.googleapis.com", "play-fe.googleapis.com", "playatoms-pa.googleapis.com",
 	"android.clients.google.com", "android.apis.google.com", "payments.google.com", "pay.google.com",
@@ -81,6 +85,10 @@ var googleForeignExitSuffixes = []string{
 	"developer.android.com", "developers.google.com", "source.android.com", "android.googlesource.com",
 	"dl.google.com", "dl-ssl.google.com", "maven.google.com", "cloud.google.com", "console.cloud.google.com",
 	"colab.research.google.com",
+	// 0.11.6 exit-prefs: more sanctioned endpoints (Firebase auth/logging/app check, Gemini web API, Android/Chrome SDK downloads)
+	"firebaselogging-pa.googleapis.com", "firebaseappcheck.googleapis.com", "firebasedynamiclinks.googleapis.com",
+	"identitytoolkit.googleapis.com", "securetoken.googleapis.com", "alkalimakersuite-pa.clients6.google.com",
+	"makersuite.google.com", "dl.l.google.com", "edgedl.me.gvt1.com",
 }
 
 // needsForeignExit: must this host leave from a non-Iranian address (WARP)?
@@ -237,6 +245,7 @@ type hybrid struct {
 	pcancel                           context.CancelFunc
 	viaGoogleListener                 atomic.Int64 // connections that arrived on the Google listener (sing-box route rule)
 	foreignExit                       atomic.Int64 // 0.11.3: sanctioned Google connections sent to WARP (fx=)
+	foreignExitFail                   atomic.Int64 // 0.11.6 exit-prefs: sanctioned connections closed because WARP failed (fxfail=)
 	wins                              [3]atomic.Int64
 	up                                [3]atomic.Int32 // warm status per route: 1 ok, 0 unknown/down
 	gpool                             func() int      // clean Google IPs ready
@@ -271,8 +280,8 @@ func (h *hybrid) statsLine() string {
 	if h.gpool != nil {
 		g = h.gpool()
 	}
-	return fmt.Sprintf("direct=%d warp=%d google=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d wins=direct:%d,warp:%d,google:%d",
-		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(), h.foreignExit.Load(),
+	return fmt.Sprintf("direct=%d warp=%d google=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d fxfail=%d wins=direct:%d,warp:%d,google:%d",
+		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(), h.foreignExit.Load(), h.foreignExitFail.Load(),
 		h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load())
 }
 
@@ -642,14 +651,14 @@ func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port stri
 	if needsForeignExit(host) {
 		// 0.11.3: sanctioned Google services: WARP only (a foreign exit), never Direct, nothing remembered
 		h.foreignExit.Add(1)
-		if a := h.only(ctx, routeWarp, host, ip, port, first, send); a.err == nil {
+		// 0.11.6 exit-prefs: no fallback to the Google route or Direct (both are the user's Iranian address)
+		a := h.only(ctx, routeWarp, host, ip, port, first, send)
+		if a.err == nil {
 			return a, nil
-		} else if ctx.Err() != nil {
-			return a, fmt.Errorf("warp (foreign exit): %v", a.err)
-		} else {
-			h.log("hybrid: %s: WARP failed (%v) → Google route (Google may refuse an Iranian address)", host, a.err)
 		}
-		forceGoogle = true
+		h.foreignExitFail.Add(1)
+		h.log("hybrid: %s: WARP failed (%v); sanctioned Google service is never sent on an Iranian address → closed", host, a.err)
+		return a, fmt.Errorf("warp (foreign exit only): %v", a.err)
 	}
 	if forceGoogle || isGoogleHost(host) {
 		a := h.only(ctx, routeGoogle, host, ip, port, first, send)

@@ -150,7 +150,15 @@ internal sealed class MainForm : Form
 	readonly System.Diagnostics.Stopwatch rateSw = new();
 	readonly TextBox logBox;
 	readonly ToolStripMenuItem irItem, thSys, thLight, thDark;
-	ToolStripMenuItem[] scanItems, waitItems;
+	ToolStripMenuItem[] scanItems, waitItems, kindItems;
+	/// <summary>0.11.6 exit-prefs: تنظیم «نوع اتصال» (اسکن کامل تا زمان تعیین‌شده / اسکن سریع و اتصال سریع)؛ ذخیره در methods.txt (scan.kind).</summary>
+	void SetFullScan(bool full)
+	{
+		Methods.FullScan = full;
+		Methods.Save();
+		if (kindItems != null) foreach (var it in kindItems) it.Checked = (bool)it.Tag == Methods.FullScan;
+		Log("نوع اتصال: " + ScanKind.Title(Methods.FullScan) + " (از اتصال بعدی)");
+	}
 	/// <summary>0.11.6: تنظیم «مهلت اتصال» (درخواست کاربر): حداکثر انتظار برای وصل شدن؛ ذخیره در methods.txt (connect.wait).</summary>
 	void SetConnectSeconds(int sec)
 	{
@@ -287,7 +295,14 @@ internal sealed class MainForm : Form
 		waitTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)waitTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)waitTime.DropDown).ShowImageMargin = false;
 		waitTime.DropDown.Renderer = new DarkRenderer();
 		waitTime.DropDownOpening += (s, e) => { foreach (var it in waitItems) it.Checked = (int)it.Tag == Methods.ConnectSeconds; };
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, new ToolStripSeparator(), fix, copy, logs });
+		// 0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» — اسکن کامل تا پایان زمان اسکن و بعد بهترین، یا اسکن سریع و اتصال سریع (پیش‌فرض، رفتار قبلی)
+		var kindMenu = new ToolStripMenuItem("نوع اتصال");
+		kindItems = new[] { false, true }.Select(f => { var it = new ToolStripMenuItem(ScanKind.Title(f)) { Tag = f }; it.Click += (s, e) => SetFullScan((bool)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		kindMenu.DropDownItems.AddRange(kindItems);
+		kindMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowImageMargin = false;
+		kindMenu.DropDown.Renderer = new DarkRenderer();
+		kindMenu.DropDownOpening += (s, e) => { foreach (var it in kindItems) it.Checked = (bool)it.Tag == Methods.FullScan; };
+		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, kindMenu, new ToolStripSeparator(), fix, copy, logs });
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
 		gear.FlatAppearance.BorderSize = 0; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.AccessibleName = "تنظیمات";
@@ -484,8 +499,8 @@ internal sealed class MainForm : Form
 		optLoading = true;
 		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 		void Sel(ComboBox c, Opt[] l, string id) { if (c.Items.Count != l.Length || c.Items[0] != l[0]) { c.Items.Clear(); c.Items.AddRange(l); } c.SelectedItem = Methods.Find(l, id); }
-		// 0.11.6 fix (مورد ۶): «اتصال مستقیم» فقط مستقیمِ واقعی؛ کومبو یک گزینه دارد و غیرفعال است (ردیف می‌ماند تا چیدمان عوض نشود)
-		Sel(optBranch, direct ? Methods.DirectModeBranches : Methods.Branches, direct ? "direct" : Methods.OutlineBranch);
+		// 0.11.6 exit-prefs (درخواست کاربر): «راه خروج» حالت مستقیم دوباره چهار گزینه دارد (پیش‌فرض «خودکار» با ترجیح خروجی خارجی)
+		Sel(optBranch, direct ? Methods.DirectModeBranches : Methods.Branches, direct ? Methods.DirectBranch : Methods.OutlineBranch);
 		Sel(optStrat, direct ? Methods.DirectStrategies : Methods.OutlineTls, direct ? Methods.DirectStrategy : Methods.OutlineTlsId);
 		Sel(optDns, Methods.OutlineDns, Methods.OutlineDnsId);
 		optStratLbl.Text = direct ? "راهبرد ByeDPI" : "راهبرد TLS";
@@ -505,7 +520,7 @@ internal sealed class MainForm : Form
 		if (optLoading || loading) return;
 		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 		string b = (optBranch.SelectedItem as Opt)?.Id ?? "race", st = (optStrat.SelectedItem as Opt)?.Id ?? "auto";
-		if (direct) { Methods.DirectStrategy = st; }
+		if (direct) { Methods.DirectBranch = b; Methods.DirectStrategy = st; }
 		else { Methods.OutlineBranch = b; Methods.OutlineTlsId = st; Methods.OutlineDnsId = (optDns.SelectedItem as Opt)?.Id ?? "auto"; }
 		Methods.Save();
 		OptDescs();
@@ -1103,11 +1118,11 @@ internal sealed class MainForm : Form
 			if ((Mode)mi == Mode.Hybrid)
 				Log("حالت ترکیبی: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ «مستقیم» و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود");
 			if ((Mode)mi == Mode.Direct)
-				Log($"اتصال مستقیم (ByeDPI): فقط مستقیمِ واقعی (بدون NAT64/Psiphon/سرور) • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
+				Log($"اتصال مستقیم (ByeDPI): راه خروج {Methods.Find(Methods.DirectModeBranches, Methods.DirectBranch).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
 			// v0.11.1: راه خروج دستی و کشور Psiphon هر بخش در لاگ
 			{
 				var bk = BranchRegionKey((Mode)mi);
-				if (bk != null && (Mode)mi != Mode.Direct && Methods.OutlineBranch == "psiphon")
+				if (bk != null && ((Mode)mi == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon")
 					Log("کشور Psiphon: " + (Methods.Region(bk) ?? "خودکار"));
 				foreach (var (rk, gk) in RouteSlots((Mode)mi))
 				{
@@ -1373,8 +1388,13 @@ internal sealed class MainForm : Form
 		if (ol)
 		{
 			bool dm = (Mode)mode.SelectedIndex == Mode.Direct;
-			string br = Methods.OutlineBranch;
-			outlineNote.Text = dm ? "اتصال مستقیم واقعی: فقط اینترنت خود شما با شکستن TLS (ByeDPI)؛ بدون NAT64، Psiphon یا هیچ سروری."
+			string br = dm ? Methods.DirectBranch : Methods.OutlineBranch;
+			// 0.11.6 exit-prefs: توضیح حالت مستقیم بر اساس راه خروج انتخاب‌شده (با سرور هرگز «مستقیم» نامیده نمی‌شود)
+			outlineNote.Text = dm && br == "direct" ? "اتصال مستقیم واقعی: فقط اینترنت خود شما با شکستن فیلتر؛ بی‌هیچ سروری."
+				: dm && br == "race" ? "خودکار: مستقیم بی‌سرور، Psiphon و" + (Tunnel.HasIPv6() ? " NAT64" : " (با IPv6) NAT64") + " با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد."
+				: dm && br == "psiphon" ? "خروج از سرورهای Psiphon؛ این راه مستقیم نیست. کشور خروج را پایین‌تر انتخاب کنید."
+				: dm && br == "nat64" && !Tunnel.HasIPv6() ? "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «خودکار» یا راه دیگری را انتخاب کنید."
+				: dm ? "خروج از دروازهٔ عمومی NAT64؛ این راه مستقیم نیست."
 				: Tunnel.HasIPv6()
 				? (br == "psiphon" ? "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." : "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ عمومی NAT64؛ مستقیم نیست) هم مسابقه می‌دهد.")
 				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «Psiphon» یا «خودکار» را انتخاب کنید."
@@ -1428,7 +1448,7 @@ internal sealed class MainForm : Form
 				rgLbl[k + 1].Visible = rg[k + 1].Visible = rgShown[k + 1];
 			}
 			string bk = BranchRegionKey(m);
-			rgShown[0] = bk != null && m != Mode.Direct && Methods.OutlineBranch == "psiphon";
+			rgShown[0] = bk != null && (m == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon";
 			if (rgShown[0]) SelRegion(rg[0], Methods.Region(bk));
 			rgLbl[0].Visible = rg[0].Visible = rgShown[0];
 		}

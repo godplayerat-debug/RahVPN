@@ -223,6 +223,85 @@ namespace Rah { static class P {
 			Ok("foreign from the real exit: WARP with a German exit is foreign, Psiphon with an IR exit is not, unknown keeps the method label",
 				RaceJudge.IsForeignExit(false, "DE") && !RaceJudge.IsForeignExit(true, "IR") && RaceJudge.IsForeignExit(true, null) && !RaceJudge.IsForeignExit(false, ""));
 		}
+		// ── 0.11.6 exit-prefs (مورد ۲): «سایفون مستقیم» (direct-psiphon) ناپایدار است؛ فقط وقتی واضحاً بهتر است برنده می‌شود ──
+		{
+			Ok("only direct-psiphon is demoted", RaceJudge.Unstable("direct-psiphon") && !RaceJudge.Unstable("outline-psiphon") && !RaceJudge.Unstable("psiphon") && !RaceJudge.Unstable("direct-pure"));
+			Ok("demotion = 1.5x + 300 ms; unknown/infinite untouched", RaceJudge.Demote("direct-psiphon", 100) == 450 && RaceJudge.Demote("wg", 100) == 100 && RaceJudge.Demote("direct-psiphon", -1) == -1 && double.IsPositiveInfinity(RaceJudge.Demote("direct-psiphon", double.PositiveInfinity)));
+			// REPRO: a slightly faster direct-psiphon beat WARP+Psiphon (both foreign) and, with the foreign bonus, a faster Iranian WireGuard
+			var j = new RaceJudge(true);
+			var dp = j.Connected("direct-psiphon", true, S(2)); dp.Ping = 150;
+			var wp = j.Connected("warp-psiphon", true, S(3)); wp.Ping = 190;
+			var wg = j.Connected("wg", false, S(1)); wg.Ping = 60;
+			j.Scored(dp, Rep(150, 10)); j.Scored(wp, Rep(180, 10)); j.Scored(wg, Rep(90, 10));
+			Ok("REPRO exit-prefs: direct-psiphon only slightly faster loses to another foreign exit", j.Winner(new List<RaceJudge.Entry> { dp, wp }) == wp, $"dp={dp.Score:0} wp={wp.Score:0}");
+			Ok("REPRO exit-prefs: direct-psiphon does not get the foreign bonus over a much faster Iranian exit", j.Winner(new List<RaceJudge.Entry> { dp, wg }) == wg, $"dp={dp.Score:0} wg={wg.Score:0}");
+			j.Scored(dp, Rep(100, 10)); j.Scored(wp, Rep(500, 10));
+			Ok("direct-psiphon still wins when clearly better", j.Winner(new List<RaceJudge.Entry> { dp, wp }) == dp, $"dp={dp.Score:0} wp={wp.Score:0}");
+			// phase 1: its ping counts demoted, so it does not take a finalist slot from a steadier method
+			var k = new RaceJudge(true);
+			var a = k.Connected("wg", false, S(1)); a.Ping = 60; var b = k.Connected("masque", false, S(1)); b.Ping = 70;
+			var c = k.Connected("direct-psiphon", true, S(2)); c.Ping = 90; var d = k.Connected("psiphon", true, S(4)); d.Ping = 200;
+			var f = k.PickFinalists(3);
+			Ok("REPRO exit-prefs: phase 1 ranks direct-psiphon by its demoted ping", f.Contains(d) && !f.Contains(c), string.Join(",", f.Select(e => e.Name)));
+			Ok("pick without phase 2: demoted too", k.PingWinner(new List<RaceJudge.Entry> { c, d }) == d);
+		}
+		// ── 0.11.6 exit-prefs (مورد ۵): در Direct و Outline خروجی خارجیِ همان خانواده بر خروجی ایران ترجیح دارد (۲ برابر + ۲۰۰) ──
+		{
+			var j = new RaceJudge(true);
+			var pure = j.Connected("direct-pure", false, S(1)); pure.Ping = 40;
+			var n64 = j.Connected("direct-nat64", true, S(3)); n64.Ping = 120;
+			var wg = j.Connected("wg", false, S(1)); wg.Ping = 50; var ms = j.Connected("masque", false, S(1)); ms.Ping = 55;
+			var f = j.PickFinalists(3);
+			Ok("REPRO exit-prefs: Direct family sends its foreign exit, not the faster Iranian one, to phase 2", f.Contains(n64) && !f.Contains(pure), string.Join(",", f.Select(e => e.Name)));
+			var k = new RaceJudge(true);
+			var op = k.Connected("outline-pure", false, S(1)); op.Ping = 40; var ops = k.Connected("outline-psiphon", true, S(4)); ops.Ping = 250;
+			var kf = k.PickFinalists(3);
+			Ok("REPRO exit-prefs: same for Outline (foreign within 2x+200)", kf.Contains(ops) && !kf.Contains(op), string.Join(",", kf.Select(e => e.Name)));
+			var m = new RaceJudge(true);
+			var mp = m.Connected("direct-pure", false, S(1)); mp.Ping = 40; var mn = m.Connected("direct-nat64", true, S(3)); mn.Ping = 400;
+			Ok("a far foreign sibling (> 2x+200) does not push out the Iranian one", m.PickFinalists(3).Contains(mp));
+			var q = new RaceJudge(false);
+			var qp = q.Connected("direct-pure", false, S(1)); qp.Ping = 40; var qn = q.Connected("direct-nat64", true, S(3)); qn.Ping = 120;
+			Ok("no foreign preference: both stay (by ping)", q.PickFinalists(3).Contains(qp));
+		}
+		// ── 0.11.6 exit-prefs (مورد ۱): «راه خروج» خودکار در حالت مستقیم = همه با هم و ترجیح خروجی خارجی ──
+		{
+			Ok("foreign preference: Auto always; Direct with exit «خودکار» (race, also unset); not Direct «مستقیم» or other modes",
+				RaceJudge.PrefersForeign(Mode.Auto, "direct") && RaceJudge.PrefersForeign(Mode.Direct, "race") && RaceJudge.PrefersForeign(Mode.Direct, null)
+				&& !RaceJudge.PrefersForeign(Mode.Direct, "direct") && !RaceJudge.PrefersForeign(Mode.Direct, "psiphon") && !RaceJudge.PrefersForeign(Mode.Outline, "race") && !RaceJudge.PrefersForeign(Mode.WireGuard, "race"));
+			var j = new RaceJudge(RaceJudge.PrefersForeign(Mode.Direct, "race"));
+			var pure = j.Connected("direct-pure", false, S(1)); pure.Ping = 40;
+			var n64 = j.Connected("direct-nat64", true, S(3)); n64.Ping = 110;
+			var f = j.PickFinalists();
+			j.Scored(pure, Rep(80, 10)); j.Scored(n64, Rep(200, 10));
+			Ok("REPRO exit-prefs: Direct «خودکار» picks the foreign exit (NAT64) over the faster Iranian one", j.Winner(new List<RaceJudge.Entry> { pure, n64 }) == n64 && j.PingWinner(new List<RaceJudge.Entry> { pure, n64 }) == n64 && f.Contains(n64), $"pure={pure.Score:0} nat64={n64.Score:0}");
+		}
+		// ── 0.11.6 exit-prefs (مورد ۴): «نوع اتصال» — اسکن کامل تا زمان تعیین‌شده / اسکن سریع و اتصال سریع ──
+		{
+			Ok("scan kind: default quick; «full» parsed; anything else quick; round trip", ScanKind.Default == false && ScanKind.Parse("full") && ScanKind.Parse(" FULL ") && !ScanKind.Parse("quick") && !ScanKind.Parse(null) && !ScanKind.Parse("x")
+				&& ScanKind.Parse(ScanKind.Format(true)) && !ScanKind.Parse(ScanKind.Format(false)));
+			Ok("scan kind titles (Persian)", ScanKind.Title(true) == "اسکن کامل تا زمان تعیین‌شده" && ScanKind.Title(false) == "اسکن سریع و اتصال سریع");
+			var quick = RaceBudget.Of(30); var full = RaceBudget.Of(30, 0, true);
+			Ok("quick (default) unchanged: phase 1 ends 3 s after the first connect, min 9 s", quick.Phase1End(S(5)) == S(9) && quick.Phase1End(S(8)) == S(11) && !quick.Full, quick.Phase1End(S(5)).ToString());
+			Ok("REPRO full: phase 1 runs until the scan time minus a full phase 2 (30 s → 20.5 s), not 3 s after the first", full.Phase1End(S(5)) == TimeSpan.FromSeconds(20.5), full.Phase1End(S(5)).ToString());
+			foreach (int T in new[] { 10, 20, 30 })
+			{
+				var b = RaceBudget.Of(T, 0, true);
+				foreach (double first in new[] { 0.5, 2, 5, 8 })
+				{
+					if (first >= T) continue;
+					var t1 = b.Phase1End(S(first)); var plan = b.After(t1, b.Finalists);
+					bool ok = t1 >= RaceBudget.Of(T).Phase1End(S(first)) && t1 + plan.Sum <= TimeSpan.FromSeconds(T) - RaceBudget.Reserve + TimeSpan.FromMilliseconds(1) && (first > t1.TotalSeconds - 0.01 || plan.Phase2);
+					if (!ok) Ok($"full {T}s first {first}s: phase 1 at least quick's, full phase 2 fits, budget kept", false, $"t1={t1.TotalSeconds} sum={plan.Sum.TotalSeconds} phase2={plan.Phase2}");
+				}
+			}
+			Ok("full: every level keeps its total and a full phase 2", true);
+			Ok("full unlimited: waits up to 60 s after the first connect for the rest", RaceBudget.Of(0, 0, true).Phase1End(S(5)) == S(65));
+			Ok("REPRO full: more finalists measured (5, quick 3)", full.Finalists == 5 && quick.Finalists == 3);
+			var j = new RaceJudge(false, full);
+			foreach (var (n, p) in new[] { ("wg", 50), ("masque", 60), ("gool", 70), ("psiphon", 200), ("direct-pure", 80), ("outline-pure", 90) }) { var e = j.Connected(n, false, S(1)); e.Ping = p; }
+			Ok("full: judge sends 5 families to phase 2", j.PickFinalists().Count == 5 && new RaceJudge(false, quick).PickFinalists().Count == 0);
+		}
 		// ── 0.11.5: REPRO اجرای ۴ (0.11.4): یک درخواست گیرکرده از ۴ نمونه نباید ۲۵۰ امتیاز جریمه بگیرد ──
 		{
 			var j = new RaceJudge(false);

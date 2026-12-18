@@ -18,8 +18,17 @@ internal sealed class RaceBudget
 	internal readonly ScanLevel Level;
 	/// <summary>0.11.6: «مهلت اتصال» انتخابی کاربر (ثانیه؛ ۰ = خودکار: ۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰). جدول ConnectWait.</summary>
 	internal readonly int ConnectWaitSec;
-	internal RaceBudget(ScanLevel level, int connectWaitSec = 0) { Level = level ?? ScanLevel.For(ScanLevel.Default); ConnectWaitSec = ConnectWait.Valid(connectWaitSec); }
-	internal static RaceBudget Of(int seconds, int connectWaitSec = 0) => new RaceBudget(ScanLevel.For(seconds), connectWaitSec);
+	/// <summary>0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» = اسکن کامل تا زمان تعیین‌شده (true) یا اسکن سریع و اتصال سریع (false، پیش‌فرض). جدول ScanKind.</summary>
+	internal readonly bool Full;
+	internal RaceBudget(ScanLevel level, int connectWaitSec = 0, bool full = false) { Level = level ?? ScanLevel.For(ScanLevel.Default); ConnectWaitSec = ConnectWait.Valid(connectWaitSec); Full = full; }
+	internal static RaceBudget Of(int seconds, int connectWaitSec = 0, bool full = false) => new RaceBudget(ScanLevel.For(seconds), connectWaitSec, full);
+	/// <summary>اسکن کامل: جای مرحلهٔ ۲ کامل (صبر پینگ + آزمون تأخیر + پهنای باند) پیش از سقف کل نگه داشته می‌شود.</summary>
+	internal TimeSpan Phase2Room => PingWait + MaxDelay + MaxBandwidth;
+	/// <summary>اسکن کامل بدون سقف کلی («بدون محدودیت»): مرحلهٔ ۱ تا وقتی همهٔ روش‌ها تمام شوند، حداکثر این مدت بعد از اولین اتصال.</summary>
+	internal static readonly TimeSpan FullUnlimitedWait = TimeSpan.FromSeconds(60);
+	/// <summary>نامزدهای مرحلهٔ ۲: اسکن سریع از جدول؛ اسکن کامل حداقل ۵ (همهٔ خانواده‌های وصل‌شده سنجیده می‌شوند، نه فقط سه تا).</summary>
+	internal int Finalists => Full ? Math.Max(Level.Finalists, FullFinalists) : Level.Finalists;
+	internal const int FullFinalists = 5;
 	static TimeSpan Legacy(Mode mode) => TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90);
 
 	/// <summary>سقف سخت از «اتصال» تا انتخاب روش؛ null = بدون محدودیت.</summary>
@@ -60,6 +69,13 @@ internal sealed class RaceBudget
 	/// <summary>پایان مرحلهٔ ۱ (نسبت به «اتصال») وقتی اولین روش در first وصل شد.</summary>
 	internal TimeSpan Phase1End(TimeSpan first)
 	{
+		if (Full)
+		{
+			// اسکن کامل: روش‌ها تا نزدیک پایان «زمان اسکن» فرصت وصل شدن دارند (نه فقط LateGrace بعد از اولی)؛ بعد مرحلهٔ ۲ کامل و انتخاب
+			var fe = Total.HasValue ? Total.Value - Reserve - Phase2Room : first + FullUnlimitedWait;
+			if (fe < first) fe = first;
+			return fe;
+		}
 		var end = first + LateGrace;
 		if (end < MinPhase1) end = MinPhase1;
 		var cap = first > Phase1Cap ? first : Phase1Cap;
@@ -96,6 +112,20 @@ internal sealed class RaceBudget
 		if (!Total.HasValue) return TimeSpan.MaxValue;
 		var l = Total.Value - Reserve - elapsed; return l < TimeSpan.Zero ? TimeSpan.Zero : l;
 	}
+}
+
+/// <summary>
+/// 0.11.6 exit-prefs (درخواست کاربر ۲۰۲۶-۱۲-۱۹): تنظیم «نوع اتصال» کنار «زمان اسکن» و «مهلت اتصال». کلید scan.kind در methods.txt.
+///   quick (پیش‌فرض) = «اسکن سریع و اتصال سریع»: رفتار قبلی (مرحلهٔ ۱ چند ثانیه بعد از اولین اتصال تمام می‌شود)؛
+///   full = «اسکن کامل تا زمان تعیین‌شده»: همهٔ روش‌ها تا نزدیک پایان زمان اسکن فرصت دارند و بیشتر نامزد سنجیده می‌شود، بعد بهترین.
+/// </summary>
+internal static class ScanKind
+{
+	internal const string Quick = "quick", FullId = "full";
+	internal const bool Default = false;
+	internal static bool Parse(string v) => string.Equals((v ?? "").Trim(), FullId, StringComparison.OrdinalIgnoreCase);
+	internal static string Format(bool full) => full ? FullId : Quick;
+	internal static string Title(bool full) => full ? "اسکن کامل تا زمان تعیین‌شده" : "اسکن سریع و اتصال سریع";
 }
 
 /// <summary>0.11.6: گزینه‌های تنظیم «مهلت اتصال» (حداکثر انتظار برای وصل شدن اولین روش). ۰ = خودکار.</summary>
@@ -138,6 +168,20 @@ internal sealed class RaceJudge
 		if (string.IsNullOrWhiteSpace(loc)) return methodForeign;
 		return !string.Equals(loc.Trim(), "IR", StringComparison.OrdinalIgnoreCase);
 	}
+	/// <summary>
+	/// 0.11.6 exit-prefs (درخواست کاربر ۲۰۲۶-۱۲-۱۹): «سایفون مستقیم» (direct-psiphon: Psiphon از داخل راهبرد عبور ByeDPI) ناپایدار است؛
+	/// پینگ و امتیازش در رتبه‌بندی ۱٫۵ برابر + ۳۰۰ میلی‌ثانیه حساب می‌شود تا فقط وقتی واضحاً بهتر است برنده شود (ترجیح خروجی خارجی هم با همین عدد جریمه‌شده).
+	/// </summary>
+	internal const double UnstableFactor = 1.5, UnstableSlackMs = 300;
+	internal static bool Unstable(string name) => string.Equals((name ?? "").Trim(), "direct-psiphon", StringComparison.OrdinalIgnoreCase);
+	internal static double Demote(string name, double v) => Unstable(name) && v >= 0 && !double.IsInfinity(v) ? v * UnstableFactor + UnstableSlackMs : v;
+	/// <summary>0.11.6 exit-prefs: خانواده‌هایی که خروجی خارجی‌شان بر خروجی ایرانِ همان خانواده ترجیح دارد (۲ برابر + ۲۰۰، همان ForeignClose).</summary>
+	internal static readonly string[] ForeignFirstFamilies = { "Direct", "Outline" };
+	/// <summary>
+	/// 0.11.6 exit-prefs (درخواست کاربر): ترجیح خروجی خارجی در «خودکار» و در حالت «اتصال مستقیم» با راه خروج «خودکار» (race) —
+	/// آنجا مستقیم بی‌سرور، NAT64 و Psiphon با هم مسابقه می‌دهند و خروجی خارجی ترجیح دارد.
+	/// </summary>
+	internal static bool PrefersForeign(Mode mode, string directBranch) => mode == Mode.Auto || (mode == Mode.Direct && (string.IsNullOrEmpty(directBranch) || directBranch == "race"));
 	/// <summary>اختلاف کمتر از این نسبت = مساوی.</summary>
 	internal const double TieTolerance = 1.10;
 	/// <summary>حجم آزمون پهنای باند و وزن/سقف جریمهٔ آن (میلی‌ثانیهٔ لازم برای ۲۵۶ کیلوبایت × وزن).</summary>
@@ -193,7 +237,7 @@ internal sealed class RaceJudge
 		return ok.Count == 0 ? -1 : ok.Min();
 	}
 
-	static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : e.Ping;
+	static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : (int)Demote(e.Name, e.Ping);
 
 	/// <summary>
 	/// مرحلهٔ ۱: بهترینِ پینگ هر خانواده، بعد سه تای اول (پینگ نامعلوم آخر صف؛ تساوی ← زودتر وصل‌شده).
@@ -205,7 +249,15 @@ internal sealed class RaceJudge
 		var best = entries.GroupBy(e => e.Group)
 			.Select(g => g.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).First())
 			.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).ToList();
-		int k = n < 0 ? Budget.Level.Finalists : n;
+		// 0.11.6 exit-prefs (مورد ۵): در Direct و Outline، خروجی خارجیِ همان خانواده اگر تا ۲ برابر + ۲۰۰ پینگ خروجی ایرانش باشد جای آن را
+		// می‌گیرد (نسخهٔ ایرانی دیگر نامزد نمی‌شود)؛ قبلاً هر دو جدا رقابت می‌کردند و نسخهٔ ایرانیِ سریع‌تر جای نامزد را پر می‌کرد
+		if (preferForeign)
+			foreach (var fam in ForeignFirstFamilies)
+			{
+				var ir = best.FirstOrDefault(e => e.Group == fam); var fx = best.FirstOrDefault(e => e.Group == fam + "+exit");
+				if (ir != null && fx != null && fx.Ping >= 0 && (ir.Ping < 0 || ForeignClose(PingKey(fx), PingKey(ir)))) best.Remove(ir);
+			}
+		int k = n < 0 ? Budget.Finalists : n;
 		var top = best.Take(k).ToList();
 		if (preferForeign && k > 0 && top.Count == k && !top.Any(e => e.Foreign))
 		{
@@ -227,7 +279,7 @@ internal sealed class RaceJudge
 		if (preferForeign && !top.Foreign)
 		{
 			var f = byPing.FirstOrDefault(e => e.Foreign && e.Ping >= 0);
-			if (f != null && (top.Ping < 0 || ForeignClose(f.Ping, top.Ping))) return f;
+			if (f != null && (top.Ping < 0 || ForeignClose(PingKey(f), PingKey(top)))) return f;
 		}
 		return top;
 	}
@@ -265,7 +317,7 @@ internal sealed class RaceJudge
 		e.Total = samples?.Count ?? 0;
 		e.BwBytesGot = bwBytes; e.BwMs = bwMs;
 		e.BwPart = BandwidthPenalty(bwBytes, bwMs);
-		e.Score = e.DelayPart + e.BwPart;
+		e.Score = Demote(e.Name, e.DelayPart + e.BwPart);
 	}
 
 	/// <summary>

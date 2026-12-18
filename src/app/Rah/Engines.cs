@@ -854,7 +854,7 @@ internal sealed class Tunnel : IDisposable
 		try { await Task.WhenAny(pendingCleanup, Task.Delay(15000, ct)); } catch (OperationCanceledException) { throw; } catch { }
 		// 0.11.5-test: یک بودجهٔ کل از «اتصال» تا انتخاب روش (تنظیم «زمان اسکن»، جدول ScanLevel)؛ همهٔ حالت‌ها
 		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
-		var budget = new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds);
+		var budget = new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds, Methods.FullScan); // 0.11.6 exit-prefs: «نوع اتصال»
 		Candidate.Level = budget.Level; Candidate.Picks = null;
 		int strays = Proc.KillStrays();
 		if (strays > 0) log.Report(Err.Note(Err.StraysKilled, $"{strays} پردازش"));
@@ -866,7 +866,7 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		var lv = budget.Level;
 		log.Report($"زمان اسکن: {lv.Title}" + (budget.Total.HasValue ? $" — انتخاب روش حداکثر تا ثانیهٔ {budget.Total.Value.TotalSeconds:0}" : " — بدون سقف کلی (هر مرحله مهلت خودش را دارد)")
-			+ $" • مهلت اتصال: {ConnectWait.Title(budget.ConnectWaitSec)} (تا ثانیهٔ {budget.GiveUpAt(mode).TotalSeconds:0})");
+			+ $" • مهلت اتصال: {ConnectWait.Title(budget.ConnectWaitSec)} (تا ثانیهٔ {budget.GiveUpAt(mode).TotalSeconds:0})" + $" • نوع اتصال: {ScanKind.Title(budget.Full)}");
 		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود؛ 0.11.5: هم‌زمان با اسکن نشانی‌ها و در بودجهٔ جدول
 		var v6Task = DetectIPv6Async(ct, (int)budget.DetectV6.TotalMilliseconds);
 		// اسکن نشانی‌ها (همان نامزدهای همین حالت؛ کلیدهای لازم از ScanPlan.Inject، پس خودکار و هر روش دستی یکسان)
@@ -889,8 +889,8 @@ internal sealed class Tunnel : IDisposable
 		var all = Candidate.For(mode, v6);
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
-				mode == Mode.Outline && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
-		if ((mode == Mode.Outline || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline))
+				(mode == Mode.Outline || mode == Mode.Direct) && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
+		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline && !c.Pure && !c.Hybrid))
 			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
 		// 0.11.6 رفع E102 زیر بار: موج‌های شروع (StartPlan) — اول روش‌های با نشانی اسکن‌شده و Psiphon ساده، بعد بقیه
 		var starts = StartPlan.Delays(all.Select(c => new StartPlan.Item(c.Name, c.PeerNote != null, c.Outline, c.Delay)).ToList());
@@ -909,7 +909,8 @@ internal sealed class Tunnel : IDisposable
 		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>();
-		var judge = new RaceJudge(mode == Mode.Auto, budget);
+		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
+		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget);
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
 		var pings = new Dictionary<RaceJudge.Entry, Task<int>>();
 		var early = new List<Candidate>(); var earlyJobs = new List<Task>(); // موتورهایی که پیش از انتخاب بسته شدند (پهنای باند مرحلهٔ ۲ را نگیرند)
@@ -994,7 +995,7 @@ internal sealed class Tunnel : IDisposable
 					Drop(stillPending);
 				}
 				int groups = judge.Entries.Select(e => e.Group).Distinct().Count();
-				var plan = budget.After(clock.Elapsed, Math.Min(groups, lv.Finalists));
+				var plan = budget.After(clock.Elapsed, Math.Min(groups, budget.Finalists));
 				// هر انتظار این بخش به باقی‌ماندهٔ بودجه بسته است (سقف سخت)
 				var hard = CancellationTokenSource.CreateLinkedTokenSource(ct);
 				var hardLeft = budget.Left(clock.Elapsed);
@@ -1031,7 +1032,7 @@ internal sealed class Tunnel : IDisposable
 						else judge.Scored(kv.Key, new List<int>(), 0, bMs);
 					}
 					foreach (var e in finalists)
-						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه ({e.BwBytesGot / 1000} کیلوبایت در {e.BwMs / 1000.0:0.0} ثانیه)، امتیاز {e.Score:0} (تأخیر {e.DelayPart:0} + پهنای باند {e.BwPart:0})"
+						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه ({e.BwBytesGot / 1000} کیلوبایت در {e.BwMs / 1000.0:0.0} ثانیه)، امتیاز {e.Score:0} (تأخیر {e.DelayPart:0} + پهنای باند {e.BwPart:0})" + (RaceJudge.Unstable(e.Name) ? " — با جریمهٔ ناپایداری سایفون مستقیم" : "")
 							: $"   {e.Name}: ناپایدار (موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه)");
 					hard.Cancel(); // هر سنجش نیمه‌کاره همین‌جا تمام می‌شود
 					var w = judge.Winner(finalists);

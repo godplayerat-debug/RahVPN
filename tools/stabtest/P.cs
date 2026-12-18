@@ -287,6 +287,24 @@ namespace Rah { static class P {
 			Ok("…in every config (split «only» mode too)", only.IndexOf("\"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }") is int k53 && k53 > 0 && k53 < only.IndexOf("\"hijack-dns\""));
 		}
 
+		Console.WriteLine("── 0.11.6 exit-prefs (مورد ۳): سرویس‌های تحریمی گوگل در ترکیبی فقط از WARP ──");
+		{
+			string hy = SingBoxConfig.Build(10860, true, "VPN-Engine-v8.exe", null, new[] { "google.com" }, false, dnsViaProxyUdp: true, hybridGooglePort: 10862);
+			string plain = SingBoxConfig.Build(10813, true);
+			string rule = "{ \"domain_suffix\": [" + string.Join(", ", SingBoxConfig.ForeignExitDomains.Select(d => "\"" + d + "\"")) + "], \"outbound\": \"proxy\" }";
+			int iF = hy.IndexOf(rule), iIr = hy.IndexOf("{ \"domain_suffix\": [\"ir\", \"xn--mgba3a4f16a\"], \"outbound\": \"direct\" }"),
+				iSplit = hy.IndexOf("{ \"domain_suffix\": [\"google.com\"], \"outbound\": \"direct\" }"), iG = hy.IndexOf("\"outbound\": \"google\"");
+			Ok("REPRO hybrid: sanctioned Google domains (Play, Firebase, Gemini, SDK downloads) have their own rule to the hybrid engine (WARP only)", iF > 0, "rule missing");
+			Ok("REPRO …ahead of the Iranian-sites-direct rules, a user «direct» split domain and the Google route (never an Iranian address)", iF > 0 && iIr > iF && iSplit > iF && iG > iF, $"foreign {iF} ir {iIr} split {iSplit} google {iG}");
+			Ok("no sanctioned rule outside the hybrid mode", !plain.Contains("play.googleapis.com"));
+			Ok("covers Play, Firebase, Gemini and developer downloads", new[] { "play.googleapis.com", "android.clients.google.com", "firebaseinstallations.googleapis.com", "gemini.google.com", "generativelanguage.googleapis.com", "dl.google.com", "developer.android.com" }.All(d => SingBoxConfig.ForeignExitDomains.Contains(d)));
+			// same list as the engine (src/outline/hybrid.go googleForeignExitSuffixes); CI also compares with rah-outline -print-foreign-exit-domains
+			string go = File.ReadAllText(Path.Combine(FindRoot(), "src/outline/hybrid.go"));
+			int g0 = go.IndexOf("var googleForeignExitSuffixes = []string{"), g1 = go.IndexOf("\n}\n", g0);
+			var goList = System.Text.RegularExpressions.Regex.Matches(go.Substring(g0, g1 - g0), "\"([^\"]+)\"").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToList();
+			Ok("sing-box list = engine list", goList.Count > 20 && goList.SequenceEqual(SingBoxConfig.ForeignExitDomains), $"engine {goList.Count}, app {SingBoxConfig.ForeignExitDomains.Length}");
+		}
+
 		Console.WriteLine("── 0.11.6 fix: UI text (mode-aware connecting text, bidi isolation) ──");
 		{
 			// REPRO: «همهٔ روش‌ها هم‌زمان امتحان می‌شوند…» was shown for every mode, also Hybrid (one engine, no race)

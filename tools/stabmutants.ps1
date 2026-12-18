@@ -46,6 +46,9 @@ $mutants = [ordered]@{
   'probe-rtt-timeout-uncapped' = @('health', 'Math.Min(MaxProbeTimeoutMs, RttFactor * rttMs + RttSlackMs)', '(RttFactor * rttMs + RttSlackMs)')
   'probe-rtt-lost-on-failed-ping' = @('health', 'internal void Rtt(int ms) { if (ms > 0) rttMs = ms; }', 'internal void Rtt(int ms) { rttMs = ms; }')
   'probe-waits-for-all' = @('down', 'if (t.Status == TaskStatus.RanToCompletion && t.Result) return true;', '')
+  # 0.11.6 exit-prefs
+  'sanctioned-no-singbox-rule' = @('sb', 'string foreignRoute = hybrid && !only ?', 'string foreignRoute = false ?')
+  'sanctioned-after-iran-rules' = @('sb', '{{foreignRoute}}{{splitRoute}}{{irRoute}}', '{{splitRoute}}{{irRoute}}{{foreignRoute}}')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

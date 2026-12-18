@@ -35,10 +35,18 @@ internal static class Methods
 	};
 
 	/// <summary>
-	/// 0.11.6 fix (مورد ۶): «راه خروج» در حالت «اتصال مستقیم» فقط همین یک گزینه است (NAT64/Psiphon مستقیم نیستند و در حالت‌های
-	/// خودشان و «خودکار» می‌مانند). همان شناسهٔ «direct» از Branches.
+	/// 0.11.6 exit-prefs (درخواست کاربر ۲۰۲۶-۱۲-۱۹، «همون گزینه‌های قبلی حالت مستقیم رو برگردون»): «راه خروج» حالت «اتصال مستقیم» دوباره
+	/// چهار گزینه دارد (در 0.11.6 به یک گزینه کم شده بود). پیش‌فرض «خودکار» است: مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم
+	/// می‌سنجند و خروجی خارجی ترجیح دارد (RaceJudge.PrefersForeign، ۲ برابر + ۲۰۰). عنوان گزینه‌های با سرور صادق است: «مستقیم» یا
+	/// «بی‌سرور» فقط برای خود اتصال مستقیم. شناسه‌ها همان Branches (race / direct / psiphon / nat64) تا تنظیم ذخیره‌شده بماند.
 	/// </summary>
-	internal static readonly Opt[] DirectModeBranches = { Branches[1] };
+	internal static readonly Opt[] DirectModeBranches =
+	{
+		new("race", "خودکار (پیشنهادی)", "مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد", "هر سه با هم؛ خروجی خارجی ترجیح دارد"),
+		new("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)", "فقط اینترنت خود شما؛ بی NAT64 و Psiphon"),
+		new("psiphon", "از راه Psiphon (با سرور)", "عبور با همین راهبرد و خروج از سرورهای Psiphon (مستقیم نیست)؛ کشور خروج را پایین‌تر انتخاب کنید", "خروج از سرورهای Psiphon؛ مستقیم نیست"),
+		new("nat64", "از راه NAT64 (دروازهٔ عمومی)", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6", "دروازهٔ عمومی NAT64، مستقیم نیست؛ فقط IPv6"),
+	};
 
 	/// <summary>v0.11.1: WireGuard / MASQUE / بخش WARP حالت ترکیبی: WARP از چه راهی وصل شود.</summary>
 	internal static readonly Opt[] WarpRoutes =
@@ -132,6 +140,8 @@ internal static class Methods
 	internal static int ScanSeconds = ScanLevel.Default;
 	/// <summary>0.11.6: تنظیم «مهلت اتصال» (۰ = خودکار؛ جدول ConnectWait). کلید connect.wait.</summary>
 	internal static int ConnectSeconds = ConnectWait.Default;
+	/// <summary>0.11.6 exit-prefs: تنظیم «نوع اتصال» (true = اسکن کامل تا زمان تعیین‌شده؛ پیش‌فرض اسکن سریع). کلید scan.kind؛ جدول ScanKind.</summary>
+	internal static bool FullScan = ScanKind.Default;
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
@@ -143,20 +153,30 @@ internal static class Methods
 		try
 		{
 			if (!File.Exists(File_)) return;
-			bool legacySs = false;
-			foreach (var line in File.ReadAllLines(File_))
+			if (Apply(File.ReadAllLines(File_))) Save();
+		}
+		catch { }
+	}
+
+	/// <summary>سطرهای methods.txt را اعمال می‌کند (بدون دیسک؛ قابل آزمون در uitest). خروجی: کلید قدیمی دیده شد (باید دوباره ذخیره شود).</summary>
+	internal static bool Apply(IEnumerable<string> lines)
+	{
+		bool legacySs = false;
+		{
+			foreach (var line in lines)
 			{
 				int k = line.IndexOf('='); if (k <= 0) continue;
 				string key = line.Substring(0, k), v = line.Substring(k + 1);
 				switch (key)
 				{
 					case "outline.branch": OutlineBranch = Find(Branches, v).Id; break;
-					case "direct.branch": DirectBranch = Find(Branches, v).Id; break;
+					case "direct.branch": DirectBranch = Find(DirectModeBranches, v).Id; break;
 					case "outline.tls": OutlineTlsId = Find(OutlineTls, v).Id; break;
 					case "outline.dns": OutlineDnsId = Find(OutlineDns, v).Id; break;
 					case "direct.strategy": DirectStrategy = Find(DirectStrategies, v).Id; break;
 					case "scan.budget": ScanSeconds = int.TryParse(v.Trim(), out int sb) && ScanLevel.Options.Contains(sb) ? sb : ScanLevel.Default; break;
 					case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;
+					case "scan.kind": FullScan = ScanKind.Parse(v); break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
 					case "outline.ss": legacySs = true; break;
 					default:
@@ -164,9 +184,8 @@ internal static class Methods
 						break;
 				}
 			}
-			if (legacySs) Save();
 		}
-		catch { }
+		return legacySs;
 	}
 
 	internal static void Save()
@@ -174,11 +193,15 @@ internal static class Methods
 		try
 		{
 			Directory.CreateDirectory(Paths.Root);
-			File.WriteAllLines(File_, new[] {
-				"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
-				"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds }
-				.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)));
+			File.WriteAllLines(File_, Lines());
 		}
 		catch { }
 	}
+
+	/// <summary>محتوای methods.txt (بدون دیسک؛ قابل آزمون).</summary>
+	internal static string[] Lines() => new[] {
+		"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
+		"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds,
+		"scan.kind=" + ScanKind.Format(FullScan) }
+		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }

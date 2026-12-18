@@ -23,6 +23,26 @@ internal static class SingBoxConfig
 		"goo.gl", "g.co", "recaptcha.net", "1e100.net",
 	};
 	/// <summary>
+	/// 0.11.6 exit-prefs (درخواست کاربر ۲۰۲۶-۱۲-۱۹): سرویس‌های تحریمی گوگل (گوگل‌پلی، فایربیس، جمنای، دانلودهای توسعه‌دهنده…) در حالت
+	/// ترکیبی فقط از WARP؛ هرگز IP ایران، هیچ مسیر دیگر و بی‌برگشت به مستقیم. همان فهرست موتور (src/outline/hybrid.go،
+	/// googleForeignExitSuffixes؛ CI با rah-outline -print-foreign-exit-domains مقایسه می‌کند). قاعدهٔ sing-box این دامنه‌ها را پیش از
+	/// قاعده‌های «سایت‌های ایرانی مستقیم» (geoip/geosite ایران) و جداسازی دامنه به proxy (موتور ترکیبی) می‌فرستد؛ موتور آنها را فقط روی WARP
+	/// می‌برد و اگر WARP نبود اتصال را می‌بندد.
+	/// </summary>
+	internal static readonly string[] ForeignExitDomains =
+	{
+		"play.google.com", "play.googleapis.com", "play-fe.googleapis.com", "playatoms-pa.googleapis.com",
+		"android.clients.google.com", "android.apis.google.com", "payments.google.com", "pay.google.com", "firebase.google.com",
+		"firebaseinstallations.googleapis.com", "firebaseremoteconfig.googleapis.com", "firebasestorage.googleapis.com",
+		"firestore.googleapis.com", "firebaseio.com", "firebaseapp.com", "crashlytics.com", "gemini.google.com", "bard.google.com",
+		"aistudio.google.com", "generativelanguage.googleapis.com", "notebooklm.google.com", "labs.google", "ai.google.dev",
+		"developer.android.com", "developers.google.com", "source.android.com", "android.googlesource.com", "dl.google.com",
+		"dl-ssl.google.com", "maven.google.com", "cloud.google.com", "console.cloud.google.com", "colab.research.google.com",
+		"firebaselogging-pa.googleapis.com", "firebaseappcheck.googleapis.com", "firebasedynamiclinks.googleapis.com",
+		"identitytoolkit.googleapis.com", "securetoken.googleapis.com", "alkalimakersuite-pa.clients6.google.com",
+		"makersuite.google.com", "dl.l.google.com", "edgedl.me.gvt1.com",
+	};
+	/// <summary>
 	/// 0.11.6: DNS خود موتورها (aether، psiphon، rah-outline) بعد از بالا آمدن TUN. قبلاً همیشه UDP به 1.1.1.1 (مستقیم) بود که در ایران
 	/// اغلب دستکاری/مسدود است؛ موتوری که پیش از TUN با DNS شبکهٔ کاربر وصل شده بود، بعد از TUN برای اتصال دوباره (افت شبکه، تعویض
 	/// سرور Psiphon، دامنه‌های CDN) نام‌ها را حل نمی‌کرد و تا قطع/وصل دستی گیر می‌کرد. حالا همان DNS شبکهٔ فیزیکی (اولین IPv4 معتبر)،
@@ -97,6 +117,8 @@ internal static class SingBoxConfig
 		string googleOut = hybrid ? $",\n    {{ \"type\": \"socks\", \"tag\": \"google\", \"server\": \"127.0.0.1\", \"server_port\": {hybridGooglePort} }}" : "";
 		// «فقط این‌ها از تونل» (جداسازی): بقیهٔ برنامه‌ها باید مستقیم بمانند، پس قاعدهٔ گوگل و رد QUIC سراسری نیست؛ ترافیک گوگلِ
 		// برنامه‌های انتخاب‌شده به proxy می‌رسد و خود موتور آن را از روی نام سایت به مسیر گوگل می‌فرستد
+		// 0.11.6 exit-prefs: سرویس‌های تحریمی گوگل پیش از هر قاعدهٔ «مستقیم» (ایران/جداسازی) به موتور ترکیبی (فقط WARP)
+		string foreignRoute = hybrid && !only ? $",\n      {{ \"domain_suffix\": {J(ForeignExitDomains)}, \"outbound\": \"proxy\" }}" : "";
 		string googleRoute = hybrid && !only
 			? $",\n      {{ \"domain_suffix\": {J(GoogleDomains)}, \"domain_regex\": [\"{GoogleCcRegex}\"], \"outbound\": \"google\" }}"
 				+ ",\n      { \"network\": \"udp\", \"port\": 443, \"action\": \"reject\" }"
@@ -136,7 +158,7 @@ internal static class SingBoxConfig
       { "process_name": [{{self}}], "outbound": "proxy" },
       { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" },
       { "ip_version": 6, "action": "reject" },
-      { "ip_is_private": true, "outbound": "direct" }{{splitRoute}}{{irRoute}}{{googleRoute}}{{udpReject}}
+      { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",
     "auto_detect_interface": true{{ruleSets}},

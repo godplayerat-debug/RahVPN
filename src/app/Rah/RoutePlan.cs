@@ -154,11 +154,10 @@ internal static class RoutePlan
 	/// مسابقه می‌دادند و روش برنده «اتصال مستقیم + NAT64» با خروجی خارجی نشان داده می‌شد. NAT64/Psiphon در حالت‌های خودشان
 	/// (Outline، خروجی غیرایرانی، Psiphon) و در «خودکار» (direct-nat64 / direct-psiphon مثل قبل) می‌مانند.
 	/// </summary>
+	/// <remarks>0.11.6 exit-prefs (درخواست کاربر ۲۰۲۶-۱۲-۱۹): گزینه‌های «راه خروج» حالت مستقیم برگشتند؛ همان انتخاب کاربر اجرا می‌شود
+	/// (پیش‌فرض «خودکار» = مستقیم بی‌سرور + NAT64 + Psiphon با ترجیح خروجی خارجی). روش با سرور «ByeDPI» نامیده می‌شود، نه «اتصال مستقیم».</remarks>
 	internal static List<string> ModeBranches(string method, string sel, bool autoMode, bool v6, bool hasPsiphon)
-	{
-		if (method == "direct" && !autoMode) return new List<string> { "pure" };
-		return RahBranches(sel, autoMode, v6, hasPsiphon);
-	}
+		=> RahBranches(sel, autoMode, v6, hasPsiphon);
 
 	/// <summary>بالادست بخش «اتصال مستقیم» حالت ترکیبی؛ null = اتصال مستقیم واقعی (ByeDPI روی اینترنت خود کاربر، بدون سرور).</summary>
 	internal static PlanItem HybridUpstream(string sel, string region, bool hasPsiphon) => sel switch

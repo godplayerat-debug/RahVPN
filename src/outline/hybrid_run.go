@@ -440,6 +440,14 @@ func (h *hybrid) recordDNS(q dnsmessage.Question, m *dnsmessage.Message) {
 	}
 }
 
+// printForeignExitDomains (0.11.6 exit-prefs): the sanctioned Google suffixes that leave on WARP only; CI compares them with the
+// app's sing-box rule (SingBoxConfig.ForeignExitDomains).
+func printForeignExitDomains() {
+	for _, s := range googleForeignExitSuffixes {
+		fmt.Fprintln(os.Stdout, s)
+	}
+}
+
 func printGoogleDomains() {
 	for _, s := range googleSuffixes {
 		fmt.Fprintln(os.Stdout, s)

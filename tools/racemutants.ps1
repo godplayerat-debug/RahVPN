@@ -37,6 +37,16 @@ $mutants = [ordered]@{
   'last-candidate-torn-down' = @('gate', 'if (KeepLast && tunUp && i + 1 >= ranked.Count && !ct.IsCancellationRequested)', 'if (false)')
   'tun-up-ui-after-slow-work' = @('gate', ('				try { OnTunUp?.Invoke(c); } catch { }' + "`n" + '				if (AfterTunUp != null) await AfterTunUp(c, ct).ConfigureAwait(false);'), ('				if (AfterTunUp != null) await AfterTunUp(c, ct).ConfigureAwait(false);' + "`n" + '				try { OnTunUp?.Invoke(c); } catch { }'))
   'end-to-end-single-host' = @('probe', 'foreach (var (h, p) in targets)', 'foreach (var (h, p) in new[] { targets[0] })')
+  # 0.11.6 exit-prefs
+  'direct-psiphon-not-demoted' = @('judge', 'Unstable(name) && v >= 0 && !double.IsInfinity(v)', 'false && v >= 0 && !double.IsInfinity(v)')
+  'demotion-ignored-in-phase1' = @('judge', 'static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : (int)Demote(e.Name, e.Ping);', 'static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : e.Ping;')
+  'demotion-ignored-in-score' = @('judge', 'e.Score = Demote(e.Name, e.DelayPart + e.BwPart);', 'e.Score = e.DelayPart + e.BwPart;')
+  'no-family-foreign-preference' = @('judge', 'foreach (var fam in ForeignFirstFamilies)', 'foreach (var fam in new string[0])')
+  'direct-auto-no-foreign' = @('judge', 'mode == Mode.Auto || (mode == Mode.Direct &&', 'mode == Mode.Auto || (false &&')
+  'full-scan-ignored' = @('judge', 'var fe = Total.HasValue ? Total.Value - Reserve - Phase2Room : first + FullUnlimitedWait;', 'var fe = first + LateGrace;')
+  'full-scan-no-phase2-room' = @('judge', 'Total.Value - Reserve - Phase2Room', 'Total.Value - Reserve')
+  'full-scan-few-finalists' = @('judge', 'internal int Finalists => Full ?', 'internal int Finalists => false ?')
+  'scan-kind-not-parsed' = @('judge', 'internal static bool Parse(string v) => string.Equals((v ?? "").Trim(), FullId, StringComparison.OrdinalIgnoreCase);', 'internal static bool Parse(string v) => false;')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
