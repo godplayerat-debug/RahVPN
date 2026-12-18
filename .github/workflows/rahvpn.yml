@@ -225,12 +225,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./tools/scanmutants.ps1 2>&1 | Tee-Object -Append scan-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Ping display unit test (latency = warm round trip through the tunnel, no answer shown as «جواب نداد», slow engine connection setup still measured, HTTPS for engine methods) on net8 and net48
+      - name: Ping display unit test (latency = warm round trip through the tunnel, no answer shown as «جواب نداد», slow engine connection setup still measured, HTTPS for engine methods and Hybrid, probe bytes counted and subtracted) on net8 and net48 + mutants
         shell: pwsh
         run: |
           dotnet run --project tools/latencytest/latencytest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object latency-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet run --project tools/latencytest/latencytest.csproj --configfile NuGet.Config -f net8.0 2>&1 | Tee-Object -Append latency-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/latencymutants.ps1 2>&1 | Tee-Object -Append latency-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Engine help output
         shell: pwsh

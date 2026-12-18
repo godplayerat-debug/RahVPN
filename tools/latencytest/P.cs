@@ -54,6 +54,12 @@ namespace Rah { static class P {
 		return ((IPEndPoint)l.LocalEndpoint).Port;
 	}
 
+	static string Root()
+	{
+		var d = new System.IO.DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "src/app/Rah/MainForm.cs"))) d = d.Parent;
+		return d?.FullName ?? ".";
+	}
 	static int Main()
 	{
 		// ── قالب نمایش ──
@@ -97,12 +103,66 @@ namespace Rah { static class P {
 		Ok("REPRO slow connection setup (2.5 s > 2 s per-sample timeout) still yields the warm RTT", sm >= 100 && sm < 600, $"{sm} ms, connections {conns}");
 		Ok("engine methods (direct/outline over NAT64/Psiphon) are measured over HTTPS (port 80 is Host-filtered, no SNI for the TLS strategies)",
 			Latency.UrlFor(true).StartsWith("https://") && Latency.UrlFor(true).EndsWith("/generate_204") && Latency.UrlFor(false) == Latency.DefaultUrl);
+		// 0.11.6 fix (مورد ۲): REPRO ترکیبی — 0.11.3/ff4c914 برای حالت ترکیبی (موتور rah-outline، Outline=true و Hybrid=true) هنوز HTTP:80 بود
+		Ok("REPRO Hybrid latency probe is HTTPS too (was plain HTTP:80 — no SNI for the Google route, port 80 filtered)",
+			Latency.UrlFor(true, true) == Latency.HttpsUrl && Latency.UrlFor(false, true) == Latency.HttpsUrl, Latency.UrlFor(true, true));
+		Ok("engine methods HTTPS, aether methods (WireGuard/MASQUE/Psiphon) keep plain HTTP", Latency.UrlFor(true, false) == Latency.HttpsUrl && Latency.UrlFor(false, false) == Latency.DefaultUrl);
+		{
+			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(Root(), "src/app/Rah/MainForm.cs"));
+			Ok("the app asks UrlFor with the hybrid flag (wiring)", mf.Contains("Latency.UrlFor(tunnel?.Active?.Outline == true, tunnel?.Active?.Hybrid == true)") && !mf.Contains("Hybrid: false })"));
+		}
 		// ── پاسخ خطا (مثلاً صفحهٔ مسدودی 403) عدد تاخیر نمی‌دهد ──
 		int ep = Serve(0, 0, 403, false, cts.Token);
 		Ok("error status -> -1", Latency.MeasureAsync(4, 1000, $"http://127.0.0.1:{ep}/generate_204").Result == -1);
 		// ── بسته (اتصال رد شد) ──
 		var dead = new TcpListener(IPAddress.Loopback, 0); dead.Start(); int dp = ((IPEndPoint)dead.LocalEndpoint).Port; dead.Stop();
 		Ok("refused -> -1", Latency.MeasureAsync(5, 1000, $"http://127.0.0.1:{dp}/").Result == -1);
+		// ── 0.11.6 fix (مورد ۴): بایت‌های آزمون دقیق شمرده و از شمارنده‌های TUN کم می‌شوند (به‌جای آستانهٔ اندازه) ──
+		{
+			long srvIn = 0, srvOut = 0; var done = new ManualResetEventSlim();
+			var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int bp = ((IPEndPoint)l.LocalEndpoint).Port;
+			_ = Task.Run(async () =>
+			{
+				using var c = await l.AcceptTcpClientAsync(); var st = c.GetStream(); var buf = new byte[4096]; var acc = new StringBuilder();
+				for (int k = 0; k < 2; k++)
+				{
+					while (!acc.ToString().Contains("\r\n\r\n")) { int n = await st.ReadAsync(buf, 0, buf.Length); if (n <= 0) return; Interlocked.Add(ref srvIn, n); acc.Append(Encoding.ASCII.GetString(buf, 0, n)); }
+					acc.Clear();
+					var body = new string('x', 3000 + k * 5000);
+					var resp = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length}\r\nConnection: keep-alive\r\n\r\n{body}");
+					await st.WriteAsync(resp, 0, resp.Length); Interlocked.Add(ref srvOut, resp.Length);
+				}
+				done.Set();
+				await Task.Delay(500);
+			});
+			ProbeLedger.Reset();
+			var pc = ProbeHttp.OpenAsync(new Uri($"http://127.0.0.1:{bp}/x"), CancellationToken.None).Result;
+			var r1 = pc.GetAsync("/x", true, CancellationToken.None).Result; var r2 = pc.GetAsync("/y", true, CancellationToken.None).Result;
+			done.Wait(3000);
+			long payload = pc.Counter.BytesRead + pc.Counter.BytesWritten;
+			Ok("REPRO probe payload counted exactly (both directions, keep-alive, two requests)", r1.Status == 200 && r2.Body.Length == 8000 && pc.Counter.BytesRead == Interlocked.Read(ref srvOut) && pc.Counter.BytesWritten == Interlocked.Read(ref srvIn),
+				$"read {pc.Counter.BytesRead}/{srvOut}, written {pc.Counter.BytesWritten}/{srvIn}");
+			long led = ProbeLedger.Take();
+			long expect = ProbeLedger.OpenClose(false) + ProbeLedger.Wire(pc.Counter.BytesRead, false) + ProbeLedger.Wire(pc.Counter.BytesWritten, false);
+			Ok("ledger = exact payload + packet headers (estimate: 40 B per 1460 B segment + ACKs) + TCP open/close", led == expect && led > payload && led < payload * 1.1 + 400, $"ledger {led}, expected {expect}, payload {payload}");
+			Ok("ledger emptied by Take (each byte subtracted once)", ProbeLedger.Take() == 0);
+			pc.Dispose(); l.Stop();
+			// TUN ثانیهٔ بی‌کار با فقط آزمون‌ها: سرعت 0 (قبلاً چند Kb/s)؛ ترافیک کاربر + آزمون: فقط ترافیک کاربر
+			Ok("REPRO idle tunnel with only the app's probes → speed 0 (was the probe bytes)", ProbeLedger.Exclude(14200, 14100, 14300) == (0L, 0L));
+			Ok("user traffic keeps its bytes, probe bytes subtracted from both TUN counters", ProbeLedger.Exclude(520000, 515000, 20000) == (500000L, 495000L) && ProbeLedger.Exclude(-5, 10, 0) == (0L, 10L));
+			string root = Root();
+			string tc = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/TunCheck.cs")), mf2 = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"));
+			Ok("wiring: in-tunnel probes (watchdog, exit refresh, post-TUN verify) go through the counting client", tc.Contains("await ProbeHttp.OnceAsync(u, timeoutMs, ct)") && !tc.Contains("new System.Net.Http.HttpClient(handler)"));
+			Ok("wiring: the meter and LinkHealth get TUN bytes minus probe bytes", mf2.Contains("long probe = ProbeLedger.Take();") && mf2.Contains("ProbeLedger.Exclude(st.BytesReceived - lastRx, st.BytesSent - lastTx, probe)")
+				&& mf2.IndexOf("health.Traffic(tRx, tTx, secs);") > mf2.IndexOf("ProbeLedger.Exclude("));
+		}
+		// ── HTTPS واقعی با همان کلاینت (اطلاعاتی؛ شبکهٔ CI/کامپیوتر) ──
+		try
+		{
+			var once = ProbeHttp.OnceAsync("https://www.gstatic.com/generate_204", 8000, CancellationToken.None).Result;
+			Console.WriteLine($"INFO real HTTPS generate_204 via ProbeHttp: HTTP {once.Status}");
+		}
+		catch (Exception ex) { Console.WriteLine("INFO real HTTPS via ProbeHttp unavailable: " + ex.GetBaseException().GetType().Name); }
 		Latency.Reset();
 		cts.Cancel();
 		Console.WriteLine(fail == 0 ? "LATENCY TEST OK" : $"LATENCY TEST FAILED ({fail})");

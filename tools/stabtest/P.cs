@@ -238,7 +238,7 @@ namespace Rah { static class P {
 				int iTd = mf.IndexOf("async Task TeardownAsync("), iLock = mf.IndexOf("mode.Enabled = region.Enabled = false; SetOptsEnabled(false); // 0.11.6 fix", iTd);
 				Ok("REPRO mode chips/options locked while disconnecting too (were only locked while connecting)", iTd > 0 && iLock > iTd && iLock < mf.IndexOf("t.Teardown(", iTd));
 			}
-			Ok("ping: engine methods measured over HTTPS, watchdog does not wait for it", mf.Contains("Latency.MeasureAsync(gen, url: PingUrl())") && mf.Contains("Latency.UrlFor(tunnel?.Active is { Outline: true, Hybrid: false })") && !mf.Contains("int ms = await Latency.MeasureAsync(gen);"));
+			Ok("ping: engine methods and Hybrid measured over HTTPS, watchdog does not wait for it", mf.Contains("Latency.MeasureAsync(gen, url: PingUrl())") && mf.Contains("Latency.UrlFor(tunnel?.Active?.Outline == true, tunnel?.Active?.Hybrid == true)") && !mf.Contains("int ms = await Latency.MeasureAsync(gen);"));
 			Ok("hybrid: WARP engines that exit while warming are started again (0.11.5: only after «connected»)", eng.Contains("if (Hybrid) foreach (var wn in RespawnDeadWarps())"));
 			Ok("IPv6 detection ignores every RahVPN adapter (RahVPN2 too)", eng.Contains("!NetWatch.IsOurs(n)) ") || eng.Contains("&& !NetWatch.IsOurs(n))"));
 		}

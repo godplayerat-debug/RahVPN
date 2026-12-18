@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Net.Http;
 using System.Threading.Tasks;
 
 namespace Rah;
@@ -30,6 +29,12 @@ internal static class Latency
 	internal const string HttpsUrl = "https://www.gstatic.com/generate_204";
 	internal const int FirstSampleTimeoutMs = 6000;
 	internal static string UrlFor(bool engineMethod) => engineMethod ? HttpsUrl : DefaultUrl;
+	/// <summary>
+	/// 0.11.6 fix (مورد ۲): حالت ترکیبی هم موتور rah-outline است (گوگل از مسیر IP تمیز گوگل با شکستن TLS، بقیه مستقیم ‖ WARP) ولی از
+	/// اصلاح ff4c914 جا مانده بود و generate_204 را با HTTP سادهٔ پورت 80 می‌سنجید: بی‌SNI، مسیر گوگل کاری نمی‌کند و پورت 80 فیلتر
+	/// است. حالا هر روش موتور (Outline/اتصال مستقیم/ترکیبی) با HTTPS؛ فقط aether (WireGuard/MASQUE/Psiphon) HTTP ساده می‌ماند.
+	/// </summary>
+	internal static string UrlFor(bool outline, bool hybrid) => outline || hybrid ? HttpsUrl : DefaultUrl;
 	internal const int Samples = 3;
 	/// <summary>متن «بی‌جواب» (0.11.6 fix: قبلاً «—»، که با «هنوز سنجیده نشده» یکی بود).</summary>
 	internal const string NoAnswer = "جواب نداد", NotMeasured = "—";
@@ -46,26 +51,28 @@ internal static class Latency
 	}
 
 	static readonly object gate = new object();
-	static HttpClient client; static int clientGen = int.MinValue; static string clientUrl;
+	static ProbeHttp conn; static int clientGen = int.MinValue; static string clientUrl;
 
-	/// <summary>کلاینت مشترک هر اتصال (gen = شمارهٔ اتصال)؛ با اتصال تازه یا قطع، کلاینت قبلی دور ریخته می‌شود.</summary>
-	static HttpClient For(int gen, string url)
+	/// <summary>
+	/// اتصال مشترک هر اتصال VPN (gen = شمارهٔ اتصال)؛ با اتصال تازه یا قطع، اتصال قبلی بسته می‌شود.
+	/// 0.11.6 fix (مورد ۴): به‌جای HttpClient (روی .NET Framework بایت‌هایش شمردنی نبود) اتصال keep-alive خود ProbeHttp، که بایت‌هایش
+	/// در ProbeLedger از سرعت‌سنج کم می‌شود. بدون پروکسی سیستم، مثل قبل.
+	/// </summary>
+	static void Select(int gen, string url)
 	{
 		lock (gate)
 		{
-			if (client != null && clientGen == gen && clientUrl == url) return client;
-			try { client?.Dispose(); } catch { }
-			// بدون پروکسی سیستم: درخواست خود برنامه همیشه از TUN می‌رود و تشخیص خودکار پروکسی (WPAD) چند ثانیه به نمونهٔ اول اضافه می‌کرد
-			client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
-			clientGen = gen; clientUrl = url;
-			return client;
+			if (clientGen == gen && clientUrl == url) return;
+			try { conn?.Dispose(); } catch { }
+			conn = null; clientGen = gen; clientUrl = url;
 		}
 	}
+	static void Drop(ProbeHttp c) { lock (gate) { if (conn == c) conn = null; } try { c?.Dispose(); } catch { } }
 
-	/// <summary>پاک کردن کلاینت (قطع اتصال).</summary>
+	/// <summary>پاک کردن اتصال (قطع اتصال).</summary>
 	internal static void Reset()
 	{
-		lock (gate) { try { client?.Dispose(); } catch { } client = null; clientGen = int.MinValue; }
+		lock (gate) { try { conn?.Dispose(); } catch { } conn = null; clientGen = int.MinValue; clientUrl = null; }
 	}
 
 	/// <summary>
@@ -75,20 +82,30 @@ internal static class Latency
 	internal static async Task<int> MeasureAsync(int gen, int timeoutMs = 3000, string url = DefaultUrl, int samples = Samples)
 	{
 		var got = new List<int>();
-		HttpClient h;
-		try { h = For(gen, url); } catch { return -1; }
+		Uri u;
+		try { u = new Uri(url); Select(gen, url); } catch { return -1; }
 		for (int i = 0; i < samples; i++)
 		{
 			var sw = Stopwatch.StartNew();
+			ProbeHttp c = null;
 			try
 			{
 				using var cts = new System.Threading.CancellationTokenSource(i == 0 ? Math.Max(timeoutMs, FirstSampleTimeoutMs) : timeoutMs);
-				using var r = await h.GetAsync(url, HttpCompletionOption.ResponseContentRead, cts.Token).ConfigureAwait(false);
+				lock (gate) c = conn;
+				if (c == null || !c.Usable)
+				{
+					c = await ProbeHttp.OpenAsync(u, cts.Token).ConfigureAwait(false);
+					bool stale;
+					lock (gate) { stale = clientGen != gen || clientUrl != url; if (!stale) { if (conn != null && conn != c) try { conn.Dispose(); } catch { } conn = c; } }
+					if (stale) { c.Dispose(); break; }
+				}
+				var (status, _) = await c.GetAsync(u.PathAndQuery, true, cts.Token).ConfigureAwait(false);
 				sw.Stop();
-				if ((int)r.StatusCode == 204 || r.IsSuccessStatusCode) got.Add((int)sw.ElapsedMilliseconds);
+				if (status == 204 || (status >= 200 && status < 300)) got.Add((int)sw.ElapsedMilliseconds);
 			}
 			catch
 			{
+				Drop(c);
 				// بی‌جواب در مهلت: نمونه‌های بعدی هم احتمالاً همین‌اند؛ اگر هنوز نمونهٔ خوبی نداریم، بیشتر صبر نمی‌کنیم
 				if (got.Count == 0 && i >= 1) break;
 			}

@@ -137,23 +137,20 @@ internal static class TunProbe
 		var p = new Probe { Target = url, ViaName = !IsIpHost(url) };
 		try
 		{
-			using var handler = new System.Net.Http.HttpClientHandler { UseProxy = false, AllowAutoRedirect = false };
-			using var h = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(Math.Max(500, timeoutMs)) };
-			h.DefaultRequestHeaders.ConnectionClose = true;
-			using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-			cts.CancelAfter(Math.Max(500, timeoutMs));
+			// 0.11.6 fix (مورد ۴): کلاینت شمارنده (ProbeHttp) به‌جای HttpClient — بایت‌های این آزمون از سرعت‌سنج و پایش سلامت کم می‌شود.
+			// مثل قبل: اتصال تازه (Connection: close)، بدون پروکسی سیستم، بدون دنبال کردن redirect، مهلت کل timeoutMs.
 			string u = url + (url.Contains("?") ? "&" : "?") + "r=" + Environment.TickCount;
-			using var r = await h.GetAsync(u, cts.Token).ConfigureAwait(false);
+			var (status, body) = await ProbeHttp.OnceAsync(u, timeoutMs, ct).ConfigureAwait(false);
 			if (trace)
 			{
-				p.Trace = Trace.Parse(await r.Content.ReadAsStringAsync().ConfigureAwait(false));
+				p.Trace = Trace.Parse(body);
 				p.Answered = p.Trace != null;
-				if (!p.Answered) p.Error = "HTTP " + (int)r.StatusCode;
+				if (!p.Answered) p.Error = "HTTP " + status;
 			}
 			else
 			{
-				p.Answered = (int)r.StatusCode == 204;
-				if (!p.Answered) p.Error = "HTTP " + (int)r.StatusCode;
+				p.Answered = status == 204;
+				if (!p.Answered) p.Error = "HTTP " + status;
 			}
 		}
 		catch (Exception ex) { p.Error = ex is TaskCanceledException || ex is OperationCanceledException ? "timeout" : ex.GetType().Name; }

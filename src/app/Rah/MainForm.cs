@@ -593,9 +593,10 @@ internal sealed class MainForm : Form
 			}
 			var st = n.GetIPStatistics();
 			double secs = rateSw.Elapsed.TotalSeconds; rateSw.Restart();
+			long probe = ProbeLedger.Take(); // 0.11.6 fix (مورد ۴): بایت آزمون‌های خود برنامه (نگهبان، تاخیر، خروجی) در این بازه
 			if (lastRx >= 0 && secs > 0.2 && (!capByPhys || lastPRx >= 0))
 			{
-				long tRx = Math.Max(0, st.BytesReceived - lastRx), tTx = Math.Max(0, st.BytesSent - lastTx);
+				var (tRx, tTx) = ProbeLedger.Exclude(st.BytesReceived - lastRx, st.BytesSent - lastTx, probe);
 				health.Traffic(tRx, tTx, secs); // 0.11.6 fix: آزمون سلامت ترافیک واقعی تونل را می‌بیند (E301 کاذب زیر بار)
 				// 0.11.6 fix: شمارنده‌های TUN (پشتهٔ system) جهت ندارند؛ جهت از کارت فیزیکی (SpeedMeter)
 				var (dRx, dTx) = SpeedMeter.Split(tRx, tTx, capByPhys ? prx - lastPRx : 0, capByPhys ? ptx - lastPTx : 0, capByPhys);
@@ -620,7 +621,7 @@ internal sealed class MainForm : Form
 		if (logIt) Log(ms >= 0 ? $"تاخیر از داخل تونل: {Latency.Format(ms)}" : "تاخیر از داخل تونل: جواب نداد");
 	}
 	/// <summary>0.11.6 fix (مورد ۳): روش‌های موتور rah-outline (Outline/اتصال مستقیم/ByeDPI با NAT64 یا Psiphon) با HTTPS.</summary>
-	string PingUrl() => Latency.UrlFor(tunnel?.Active is { Outline: true, Hybrid: false });
+	string PingUrl() => Latency.UrlFor(tunnel?.Active?.Outline == true, tunnel?.Active?.Hybrid == true); // 0.11.6 fix: ترکیبی هم HTTPS
 	bool pinging;
 	void ShowPing(int ms) { pingMs = ms; stPing.Value = Latency.Format(ms); stPing.Invalidate(); }
 
