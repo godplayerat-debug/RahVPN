@@ -634,7 +634,7 @@ internal sealed class MainForm : Form
 	/// <summary>0.11.6 fix (مورد ۳): روش‌های موتور rah-outline (Outline/اتصال مستقیم/ByeDPI با NAT64 یا Psiphon) با HTTPS.</summary>
 	string PingUrl() => Latency.UrlFor(tunnel?.Active?.Outline == true, tunnel?.Active?.Hybrid == true); // 0.11.6 fix: ترکیبی هم HTTPS
 	bool pinging;
-	void ShowPing(int ms) { pingMs = ms; stPing.Value = Latency.Format(ms); stPing.Invalidate(); }
+	void ShowPing(int ms) { pingMs = ms; health.Rtt(ms); stPing.Value = Latency.Format(ms); stPing.Invalidate(); } // 0.11.6: probe timeout follows the tunnel RTT
 
 	/// <summary>
 	/// 0.11.6 fix (مورد ۳): در 0.11.3 «نمایش جزئیات» پنجرهٔ جدای «راه — جزئیات» را کنار پنجرهٔ اصلی باز می‌کرد (روی کامپیوتر کاربر باز بود،

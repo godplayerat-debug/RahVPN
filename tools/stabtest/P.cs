@@ -132,6 +132,26 @@ namespace Rah { static class P {
 			Ok("bytes flowing while red: no engine restart/reconnect on a busy link", nacts.All(x => x == LinkHealth.Act.None), string.Join(",", nacts));
 		}
 
+		Console.WriteLine("── 0.11.6 fix: watchdog probe timeout follows the tunnel RTT (Psiphon field test 2026-12-18) ──");
+		{
+			// psiphon US/LAX: in-tunnel latency 1.3 s, fresh HTTPS probe through the TUN 4.5-7.5 s → every probe timed out at 3-4 s → E301 + engine restart
+			var ps = new LinkHealth(); ps.Rtt(1300);
+			Ok("REPRO high-RTT tunnel (1.3 s): probe timeout ≥ 7 s (fixed 4 s failed a working Psiphon tunnel)", ps.ProbeTimeoutMs >= 7000, ps.ProbeTimeoutMs + " ms");
+			var lg = new LinkHealth(); lg.Rtt(1300); var acts = new System.Collections.Generic.List<LinkHealth.Act>();
+			// the same 5-7 s probes: with the RTT-based timeout they answer, so no «no data» and no restart
+			foreach (int took in new[] { 4600, 5200, 7400, 6700, 4700 }) acts.Add(lg.Probe(took <= lg.ProbeTimeoutMs, TimeSpan.FromSeconds(acts.Count * 4), true));
+			Ok("REPRO Psiphon 4.6-7.4 s probes: no E301, no engine restart", acts.TrueForAll(a => a == LinkHealth.Act.None) && !lg.NoData, string.Join(",", acts));
+			var fast = new LinkHealth(); fast.Rtt(150);
+			Ok("fast tunnel (150 ms) keeps the 4 s timeout (dead tunnels still found quickly)", fast.ProbeTimeoutMs == LinkHealth.OkProbeTimeoutMs, fast.ProbeTimeoutMs + " ms");
+			var cap = new LinkHealth(); cap.Rtt(9000);
+			Ok("timeout capped (MaxProbeTimeoutMs)", cap.ProbeTimeoutMs == LinkHealth.MaxProbeTimeoutMs);
+			var keep = new LinkHealth(); keep.Rtt(1300); keep.Rtt(-1);
+			Ok("a failed latency measurement keeps the last RTT", keep.ProbeTimeoutMs >= 7000);
+			var bad = new LinkHealth(); bad.Rtt(1300); bad.Probe(false, TimeSpan.Zero, true);
+			Ok("after a failure the short bad-state timeout does not undercut the RTT timeout", bad.ProbeTimeoutMs >= 7000, bad.ProbeTimeoutMs + " ms");
+			Ok("wiring: every latency result reaches LinkHealth", System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("void ShowPing(int ms) { pingMs = ms; health.Rtt(ms);"));
+		}
+
 		Console.WriteLine("── 0.11.6 fix: speed meter (identical up/down during E301) ──");
 		{
 			// sing-box «system» stack: every app byte crosses the TUN twice → TUN sent ≈ received ≈ up + down

@@ -39,6 +39,9 @@ $mutants = [ordered]@{
   'hybrid-says-all-methods' = @('ui', 'Mode.Hybrid => ', 'Mode.Hybrid when false => ')
   'engine-tcp53-hijacked' = @('sb', '      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },' + "`n", '')
   'engine-tcp53-after-hijack' = @('sb', ('      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },' + "`n" + '      { "protocol": "dns", "action": "hijack-dns" },'), ('      { "protocol": "dns", "action": "hijack-dns" },' + "`n" + '      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },'))
+  'probe-timeout-ignores-rtt' = @('health', 'internal int RttProbeTimeoutMs => rttMs > 0 ? Math.Min(MaxProbeTimeoutMs, RttFactor * rttMs + RttSlackMs) : 0;', 'internal int RttProbeTimeoutMs => 0;')
+  'probe-rtt-timeout-uncapped' = @('health', 'Math.Min(MaxProbeTimeoutMs, RttFactor * rttMs + RttSlackMs)', '(RttFactor * rttMs + RttSlackMs)')
+  'probe-rtt-lost-on-failed-ping' = @('health', 'internal void Rtt(int ms) { if (ms > 0) rttMs = ms; }', 'internal void Rtt(int ms) { rttMs = ms; }')
   'probe-waits-for-all' = @('down', 'if (t.Status == TaskStatus.RanToCompletion && t.Result) return true;', '')
 }
 $bad = 0

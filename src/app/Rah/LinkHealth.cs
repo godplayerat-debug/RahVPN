@@ -70,7 +70,20 @@ internal sealed class LinkHealth
 	/// <summary>فاصله تا آزمون بعدی.</summary>
 	internal int NextDelayMs => noData || fails > 0 ? BadIntervalMs : OkIntervalMs;
 	/// <summary>مهلت آزمون بعدی (در وضعیت بد کوتاه‌تر تا برگشت داده زودتر دیده شود).</summary>
-	internal int ProbeTimeoutMs => Busy ? BusyProbeTimeoutMs : noData || fails > 0 ? BadProbeTimeoutMs : OkProbeTimeoutMs;
+	internal int ProbeTimeoutMs => Math.Max(Busy ? BusyProbeTimeoutMs : noData || fails > 0 ? BadProbeTimeoutMs : OkProbeTimeoutMs, RttProbeTimeoutMs);
+
+	/// <summary>
+	/// 0.11.6 fix (Psiphon field test 2026-12-18): each watchdog probe is a fresh connection through the tunnel (DNS, TCP via the engine,
+	/// TLS, request ≈ 4 round trips). On a high-RTT exit (Psiphon US/LAX, in-tunnel latency 1.3 s) that takes 4.5-7.5 s, so with the fixed
+	/// 3-4 s timeout a slow but working Psiphon tunnel failed every probe → E301 «no data» → engine restart (Psiphon re-establishes for
+	/// 10-20 s, often on another server) → real stalls. The timeout now also covers RttFactor × the measured in-tunnel latency + 1 s
+	/// (capped at MaxProbeTimeoutMs), so only a tunnel that really carries nothing is declared dead.
+	/// </summary>
+	internal const int RttFactor = 5, RttSlackMs = 1000, MaxProbeTimeoutMs = 15000;
+	int rttMs = -1;
+	/// <summary>Latest in-tunnel latency (ms, from Latency.MeasureAsync); a failed measurement (&lt;0) keeps the previous value.</summary>
+	internal void Rtt(int ms) { if (ms > 0) rttMs = ms; }
+	internal int RttProbeTimeoutMs => rttMs > 0 ? Math.Min(MaxProbeTimeoutMs, RttFactor * rttMs + RttSlackMs) : 0;
 
 	/// <summary>شبکهٔ فیزیکی قطع یا عوض شد / برگشت.</summary>
 	internal void NetChanged(bool up) { if (!up) netWasDown = true; }
