@@ -26,13 +26,23 @@ internal static class UpdatePlan
 	internal sealed class Pick { internal Release Release; internal Asset Asset; internal bool Universal; internal string Arch; }
 
 	// ───── versions ─────
-	/// <summary>"0.11.7", "v0.11.7", "0.11.7+abc", "0.11.7w" → [0,11,7,0]; anything else → null.</summary>
-	internal static int[] Parse(string v)
+	/// <summary>The numeric part Parse reads ("v0.11.8-rc&amp;x" → "0.11.8"); null for null/empty.</summary>
+	static string Core(string v)
 	{
 		if (string.IsNullOrEmpty(v)) return null;
 		v = v.Trim(); if (v.StartsWith("v") || v.StartsWith("V")) v = v.Substring(1);
 		int cut = v.IndexOfAny(new[] { '+', '-', ' ' }); if (cut >= 0) v = v.Substring(0, cut);
 		if (v.Length > 0 && (v[v.Length - 1] == 'w' || v[v.Length - 1] == 'a')) v = v.Substring(0, v.Length - 1);
+		return v;
+	}
+
+	/// <summary>Canonical version (digits and dots only) for text that goes into the helper .cmd; null when Parse rejects it.</summary>
+	internal static string Canonical(string v) => Parse(v) == null ? null : Core(v);
+
+	/// <summary>"0.11.7", "v0.11.7", "0.11.7+abc", "0.11.7w" → [0,11,7,0]; anything else → null.</summary>
+	internal static int[] Parse(string v)
+	{
+		v = Core(v); if (v == null) return null;
 		var p = v.Split('.'); if (p.Length < 2 || p.Length > 4) return null;
 		var r = new int[4];
 		for (int i = 0; i < p.Length; i++)
@@ -211,6 +221,8 @@ internal static class UpdatePlan
 	internal static string HelperScript(int pid, string appDir, string newDir, string backupDir, string resultFile, string version)
 	{
 		string q(string s) => "\"" + s.TrimEnd('\\') + "\"";
+		// the tag suffix after + or - is not checked by Parse and may hold cmd metacharacters (& | > ) %): only digits and dots go in
+		string ver = Canonical(version) ?? throw new ArgumentException("bad version for helper");
 		var b = new StringBuilder();
 		b.Append("@echo off\r\nsetlocal\r\n");
 		b.Append("set /a n=0\r\n");
@@ -226,7 +238,7 @@ internal static class UpdatePlan
 		b.Append("robocopy " + q(newDir) + " " + q(appDir) + " /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
 		b.Append("if errorlevel 8 goto rollback\r\n");
 		b.Append("if not exist " + q(appDir + "\\" + ExeName) + " goto rollback\r\n");
-		b.Append("(echo ok " + version + ")> " + q(resultFile) + "\r\n"); // "(…)>": a digit right before > would be read as a handle number
+		b.Append("(echo ok " + ver + ")> " + q(resultFile) + "\r\n"); // "(…)>": defensive; " 7>" would be read as handle 7 (".7>" is not)
 		b.Append("start \"\" " + q(appDir + "\\" + ExeName) + "\r\nexit /b 0\r\n");
 		b.Append(":rollback\r\n");
 		b.Append("robocopy " + q(backupDir) + " " + q(appDir) + " /MIR /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");

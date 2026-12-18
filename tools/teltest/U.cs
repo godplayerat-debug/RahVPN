@@ -94,6 +94,11 @@ static partial class P
 		Check("upd helper backs up first", hs.IndexOf("\"C:\\u\\backup\" /MIR") > 0 && hs.IndexOf("\"C:\\u\\backup\" /MIR") < hs.IndexOf("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\""));
 		Check("upd helper keeps user files (no /MIR into app dir)", hs.Contains("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\" /E "));
 		Check("upd helper rolls back", hs.Contains(":rollback") && hs.Contains("\"C:\\u\\backup\" \"C:\\Apps\\RahVPN\" /MIR"));
+		// REPRO: Newest() accepts any tag whose part before + / - parses; that suffix must not reach cmd (injection / broken result → false E605)
+		string evil = UpdatePlan.HelperScript(4242, @"C:\Apps\RahVPN", @"C:\u\new", @"C:\u\backup", @"C:\u\result.txt", @"0.11.10-x&echo pwned>C:\u\p.txt)");
+		Check("upd helper only canonical version in script", evil.Contains("(echo ok 0.11.10)> ") && !evil.Contains("pwned") && !evil.Contains("&echo"));
+		bool threw = false; try { UpdatePlan.HelperScript(1, "a", "b", "c", "d", "x&calc"); } catch (ArgumentException) { threw = true; }
+		Check("upd helper refuses unparsable version", threw);
 
 		// real run of the helper (Windows only: CI runner / PC)
 		if (Environment.OSVersion.Platform == PlatformID.Win32NT) HelperRun(); else Console.WriteLine("skip upd helper run (not Windows)");
@@ -130,6 +135,13 @@ static partial class P
 			got = File.Exists(res2) ? File.ReadAllText(res2).Trim() : "(none)";
 			Check("upd helper run failure rolls back", rc != 0 && got == "fail copy" && File.ReadAllText(Path.Combine(app2, "old.txt")) == "old" && File.Exists(Path.Combine(app2, UpdatePlan.ExeName)), $"rc {rc} result «{got}»");
 			Check("upd helper failure → E605", UpdatePlan.ResultProblem(got, "0.11.7") != null);
+
+			// REPRO on real cmd.exe: a tag suffix with & and ) must neither run a command nor break the result line
+			string app3 = Dir(root, "app3"), nw3 = Dir(root, "new3"), bk3 = Path.Combine(root, "backup3"), res3 = Path.Combine(root, "result3.txt"), pw = Path.Combine(root, "pw.txt");
+			File.Copy(whoami, Path.Combine(app3, UpdatePlan.ExeName)); File.Copy(whoami, Path.Combine(nw3, UpdatePlan.ExeName));
+			rc = RunHelper(UpdatePlan.HelperScript(WaitPid(), app3, nw3, bk3, res3, "9.9.9-a&echo pwned>\"" + pw + "\")"), root);
+			got = File.Exists(res3) ? File.ReadAllText(res3).Trim() : "(none)";
+			Check("upd helper run odd tag: no command, result ok", rc == 0 && got == "ok 9.9.9" && !File.Exists(pw), $"rc {rc} result «{got}» pw {File.Exists(pw)}");
 		}
 		catch (Exception e) { Check("upd helper run", false, e.ToString()); }
 		finally { try { Directory.Delete(root, true); } catch { } }
