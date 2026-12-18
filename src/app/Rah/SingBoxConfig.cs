@@ -71,6 +71,10 @@ internal static class SingBoxConfig
 		string ruleSets = sets.Count > 0 ? ",\n    \"rule_set\": [" + string.Join(", ", sets) + "]" : "";
 		// v0.11.0: rah-outline.exe (Outline / اتصال مستقیم) و ciadpi.exe (ByeDPI) هم مستقیم می‌روند؛ وگرنه ترافیک خودشان دوباره وارد تونل می‌شد (حلقه)
 		string procs = "[\"aether.exe\", \"sing-box.exe\", \"psiphon-tunnel-core.exe\", \"rah-outline.exe\", \"ciadpi.exe\"]";
+		// 0.11.6 fix: rah-outline asks DNS over TCP 53 (8.8.8.8, 1.1.1.1, …) when DoH is blocked; «hijack-dns» came before the engine rule,
+		// so after TUN up those queries were answered by sing-box (dns-engine = the ISP resolver: injected/timeouts) and Direct lost
+		// YouTube/Google (field test 2026-12-18, 9792c05: youtube 0/3, google 1/3). Engines' TCP 53 to public resolvers now goes direct
+		// before the hijack; private targets (the TUN's own DNS address) are still hijacked.
 		string irDns = irDirect ? $"{{ \"domain_suffix\": {ir}, \"server\": \"dns-direct\" }}" + (hasSite ? ", { \"rule_set\": \"geosite-ir\", \"server\": \"dns-direct\" }" : "") : "";
 		string irRoute = irDirect ? $",\n      {{ \"domain_suffix\": {ir}, \"outbound\": \"direct\" }}"
 			+ (hasSite ? ",\n      { \"rule_set\": \"geosite-ir\", \"outbound\": \"direct\" }" : "")
@@ -126,6 +130,7 @@ internal static class SingBoxConfig
   "route": {
     "rules": [
       { "action": "sniff" },
+      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },
       { "protocol": "dns", "action": "hijack-dns" },
       { "process_name": {{procs}}, "outbound": "direct" },
       { "process_name": [{{self}}], "outbound": "proxy" },

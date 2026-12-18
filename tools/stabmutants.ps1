@@ -37,6 +37,8 @@ $mutants = [ordered]@{
   'no-layout-squeeze' = @('ui', 'internal static int Squeeze(int need, int avail) => need <= avail ? 0 : Math.Min(MaxSqueeze, need - avail);', 'internal static int Squeeze(int need, int avail) => 0;')
   'dock-off-screen' = @('ui', ('		int x = left - extra, w = width + extra;' + "`n" + '		if (x + w > waRight) x = waRight - w;' + "`n" + '		if (x < waLeft) x = waLeft;'), '		int x = left - extra, w = width + extra;')
   'hybrid-says-all-methods' = @('ui', 'Mode.Hybrid => ', 'Mode.Hybrid when false => ')
+  'engine-tcp53-hijacked' = @('sb', '      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },' + "`n", '')
+  'engine-tcp53-after-hijack' = @('sb', ('      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },' + "`n" + '      { "protocol": "dns", "action": "hijack-dns" },'), ('      { "protocol": "dns", "action": "hijack-dns" },' + "`n" + '      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },'))
   'probe-waits-for-all' = @('down', 'if (t.Status == TaskStatus.RanToCompletion && t.Result) return true;', '')
 }
 $bad = 0
