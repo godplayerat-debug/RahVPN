@@ -93,6 +93,9 @@ static partial class P
 		Check("upd helper waits for the app", hs.Contains("PID eq 4242") && hs.Contains("goto wait"));
 		Check("upd helper backs up first", hs.IndexOf("\"C:\\u\\backup\" /MIR") > 0 && hs.IndexOf("\"C:\\u\\backup\" /MIR") < hs.IndexOf("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\""));
 		Check("upd helper keeps user files (no /MIR into app dir)", hs.Contains("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\" /E "));
+		// REPRO (CI 50318507778, net8): robocopy treats same size + same time as "same" and skips it → update/rollback must force the copy
+		Check("upd helper copies same-size same-time files", hs.Contains("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\" /E /IS /IT "));
+		Check("upd helper rollback copies same-size same-time files", hs.Contains("\"C:\\u\\backup\" \"C:\\Apps\\RahVPN\" /MIR /IS /IT "));
 		Check("upd helper rolls back", hs.Contains(":rollback") && hs.Contains("\"C:\\u\\backup\" \"C:\\Apps\\RahVPN\" /MIR"));
 		// REPRO: Newest() accepts any tag whose part before + / - parses; that suffix must not reach cmd (injection / broken result → false E605)
 		string evil = UpdatePlan.HelperScript(4242, @"C:\Apps\RahVPN", @"C:\u\new", @"C:\u\backup", @"C:\u\result.txt", @"0.11.10-x&echo pwned>C:\u\p.txt)");
@@ -120,6 +123,8 @@ static partial class P
 			string app = Dir(root, "app"), nw = Dir(root, "new"), bk = Path.Combine(root, "backup"), res = Path.Combine(root, "result.txt");
 			File.Copy(whoami, Path.Combine(app, UpdatePlan.ExeName)); File.WriteAllText(Path.Combine(app, "old.txt"), "old"); File.WriteAllText(Path.Combine(app, "split.txt"), "user");
 			File.Copy(whoami, Path.Combine(nw, UpdatePlan.ExeName)); Directory.CreateDirectory(Path.Combine(nw, "engines")); File.WriteAllText(Path.Combine(nw, "engines", "x.txt"), "new"); File.WriteAllText(Path.Combine(nw, "old.txt"), "new");
+			// REPRO: same size and the same time stamp as the installed file (what robocopy calls "same") — content still differs
+			var stamp = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc); File.SetLastWriteTimeUtc(Path.Combine(app, "old.txt"), stamp); File.SetLastWriteTimeUtc(Path.Combine(nw, "old.txt"), stamp);
 			int rc = RunHelper(UpdatePlan.HelperScript(WaitPid(), app, nw, bk, res, "9.9.9"), root);
 			string got = File.Exists(res) ? File.ReadAllText(res).Trim() : "(none)";
 			Check("upd helper run ok", rc == 0 && got == "ok 9.9.9", $"rc {rc} result «{got}»");

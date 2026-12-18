@@ -235,13 +235,15 @@ internal static class UpdatePlan
 		b.Append("ping -n 2 127.0.0.1 >nul\r\n");
 		b.Append("robocopy " + q(appDir) + " " + q(backupDir) + " /MIR /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
 		b.Append("if errorlevel 8 ((echo fail backup)> " + q(resultFile) + " & start \"\" " + q(appDir + "\\" + ExeName) + " & exit /b 1)\r\n");
-		b.Append("robocopy " + q(newDir) + " " + q(appDir) + " /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
+		// /IS /IT: robocopy skips a file whose size and time match ("same"), even when its content differs (CI 50318507778: old.txt "old" →
+		// "new", same size, same 15.6 ms clock tick → never copied); an update or a rollback must copy every file
+		b.Append("robocopy " + q(newDir) + " " + q(appDir) + " /E /IS /IT /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
 		b.Append("if errorlevel 8 goto rollback\r\n");
 		b.Append("if not exist " + q(appDir + "\\" + ExeName) + " goto rollback\r\n");
 		b.Append("(echo ok " + ver + ")> " + q(resultFile) + "\r\n"); // "(…)>": defensive; " 7>" would be read as handle 7 (".7>" is not)
 		b.Append("start \"\" " + q(appDir + "\\" + ExeName) + "\r\nexit /b 0\r\n");
 		b.Append(":rollback\r\n");
-		b.Append("robocopy " + q(backupDir) + " " + q(appDir) + " /MIR /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
+		b.Append("robocopy " + q(backupDir) + " " + q(appDir) + " /MIR /IS /IT /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
 		b.Append("(echo fail copy)> " + q(resultFile) + "\r\n");
 		b.Append("start \"\" " + q(appDir + "\\" + ExeName) + "\r\nexit /b 1\r\n");
 		return b.ToString();

@@ -168,3 +168,8 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
   (both send the same build id; this branch's builds are the only ones sending /api/v2/events, stability-0.11.6 only v1 rows).
 - Comments in source that say «0.11.7:»/«0.11.2:» are history notes of when the code came in; left as they are. Worker tests keep 0.11.7w
   as sample data (any suffixed build is valid there).
+- CI 50318507778 (d0f3795) failed in «Telemetry + update unit test» (net8 only; net48 green): «upd helper run new files». Cause: robocopy
+  counts a file with the same size and time stamp as «same» and skips it; the test's old.txt ("old" → "new", 3 bytes each) was written in the
+  same clock tick. Real risk for the updater (zip entries keep their stamps) and for the rollback (/MIR back over a same-size file).
+  Fix: /IS /IT on the update copy and on the rollback. Tests: static checks (both copies), real cmd.exe run now gives old.txt the same size AND
+  the same stamp (REPRO, deterministic). Mutants +upd-helper-skips-same, +upd-rollback-skips-same (killed on Linux).
