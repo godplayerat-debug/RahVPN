@@ -177,15 +177,24 @@ jobs:
         if: always()
         with: { name: android-smoke, path: smoke }
 
-  # android-debug 0.11.6a: repeated connect/disconnect cycles per mode, fast and slow (emulated latency) link; informational
+  # android-debug 0.11.6a: repeated connect/disconnect cycles per mode, fast and slow (emulated latency) link; informational.
+  # Matrix: «after» = this run's APK, «before» = APK of the baseline run 50329553110 (3b52a4d = 53972d0 + RAH_FAILED log line only).
   cycles:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [after, before]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: matrix.which == 'after'
         with: { name: RahVPN-Android-apk, path: apk }
+      - uses: actions/download-artifact@v4
+        if: matrix.which == 'before'
+        with: { name: RahVPN-Android-apk, path: apk, run-id: 50329553110, github-token: '${{ github.token }}' }
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -202,4 +211,4 @@ jobs:
           script: bash android/ci/cycles.sh "$(ls apk/RahVPN-*-universal.apk | head -1)"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: android-cycles, path: cycles }
+        with: { name: 'android-cycles-${{ matrix.which }}', path: cycles }
