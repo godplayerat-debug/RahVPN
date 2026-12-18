@@ -21,7 +21,7 @@ $mutants = [ordered]@{
   'udp-reject-in-only-mode' = @('sb', 'string udpReject = udpOk || only ? "" :', 'string udpReject = udpOk ? "" :')
   'traffic-ignored' = @('health', 'bool active = Math.Max(rxWin, txWin) >= AliveBytes;', 'bool active = false;')
   'traffic-override-uncapped' = @('health', 'if (active && netUp && overrides < MaxActiveOverrides)', 'if (active && netUp)')
-  'no-busy-timeout' = @('health', 'internal int ProbeTimeoutMs => Busy ? BusyProbeTimeoutMs :', 'internal int ProbeTimeoutMs => false ? BusyProbeTimeoutMs :')
+  'no-busy-timeout' = @('health', 'internal int ProbeTimeoutMs => Math.Max(Busy ? BusyProbeTimeoutMs :', 'internal int ProbeTimeoutMs => Math.Max(false ? BusyProbeTimeoutMs :')
   'speed-tun-caps-each-direction' = @('health', 'if (total <= 0) return (0, 0);', 'return (Math.Min(dTunRx, dPhysRx), Math.Min(dTunTx, dPhysTx));')
   'speed-no-upload-backlog' = @('health', 'long total = tun + credit;', 'long total = tun;')
   'speed-backlog-never-expires' = @('health', 'if (sinceTopUp > CreditLifeSec) credit = 0;', '')
