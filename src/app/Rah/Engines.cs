@@ -170,7 +170,7 @@ internal sealed class Candidate : IDisposable
 	internal volatile string Notice;
 	/// <summary>نام فایل لاگ موتور این روش (بدون .log).</summary>
 	internal string LogName => Outline && !Psiphon ? Name : "aether-" + Name;
-	string args; readonly string helperArgs; readonly int delay;
+	string args; readonly string helperArgs; int delay;
 	/// <summary>v0.11.2: همان args بدون --psiphon-region (فقط WARP از داخل Psiphon با کشور انتخابی)؛ null = کشوری انتخاب نشده.</summary>
 	readonly string argsAuto; volatile bool regionDropped;
 	/// <summary>0.11.5-test: آرگومان‌ها بدون نشانی اسکن‌شده (جایگزین اگر با آن نشانی وصل نشد) و متن نشانی برای لاگ.</summary>
@@ -182,6 +182,8 @@ internal sealed class Candidate : IDisposable
 			.Concat(upstream?.ScanItems ?? Enumerable.Empty<(string, string)>());
 	/// <summary>v0.11.2: موتور جایگزینِ تأخیری (مثل WireGuard روی NAT64 برای MASQUE روی NAT64): متن لاگ هنگام شروع.</summary>
 	internal string FallbackNote; internal int Delay => delay;
+	/// <summary>0.11.6: تأخیر شروع از StartPlan (موج‌های مسابقهٔ خودکار)؛ تأخیر خود روش کمتر نمی‌شود.</summary>
+	internal void StartAfter(int sec) { if (sec > delay) { delay = sec; Stage = $"در صف شروع (ثانیهٔ {sec})"; } }
 	Proc proc, helper; volatile bool disposed; readonly object pl = new object();
 	internal Trace Trace; internal string Why; internal volatile string Stage;
 	internal TimeSpan Took;
@@ -450,7 +452,7 @@ internal sealed class Candidate : IDisposable
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
-			if (delay > 0) await Task.Delay(delay * 1000, ct);
+			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); } // زمان اتصال (Took) بدون انتظار صف
 			if (!Spawn(ct)) return false;
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < 180)
@@ -467,7 +469,7 @@ internal sealed class Candidate : IDisposable
 					continue;
 				}
 				if (DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) continue;
-				if (DropPeerIfDue(sw.Elapsed.TotalSeconds - delay, ct)) continue;
+				if (DropPeerIfDue(sw.Elapsed.TotalSeconds, ct)) continue;
 				var t = await ProbeTraceAsync(Port, 7000, ct);
 				if (t == null || !(t.IsWarp || Psiphon && !Reverse)) continue; // WARP از داخل Psiphon باید warp=on باشد
 				// نشتی: خروجی‌ای که هنوز کشور ایران نشان بدهد برای «تحریم کامل» قبول نیست
@@ -496,6 +498,8 @@ internal sealed class Candidate : IDisposable
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
+			// 0.11.6: موج شروع (StartPlan) — جستجوی راهبرد Outline/مستقیم سنگین است و دیرتر شروع می‌شود
+			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); }
 			lock (pl)
 			{
 				if (disposed || ct.IsCancellationRequested) return false;
@@ -886,11 +890,14 @@ internal sealed class Tunnel : IDisposable
 				mode == Mode.Outline && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
 		if ((mode == Mode.Outline || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline))
 			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
+		// 0.11.6 رفع E102 زیر بار: موج‌های شروع (StartPlan) — اول روش‌های با نشانی اسکن‌شده و Psiphon ساده، بعد بقیه
+		var starts = StartPlan.Delays(all.Select(c => new StartPlan.Item(c.Name, c.PeerNote != null, c.Outline, c.Delay)).ToList());
+		foreach (var c in all) c.StartAfter(starts[c.Name]);
 		await WaitPortsFreeAsync(all, log, ct);
 		if (all.Any(c => c.Nat64 && !c.Outline) && !v6)
 			log.Report("⚠ " + Err.Note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"));
 		log.Report($"اجرای هم‌زمان {all.Count} روش (حالت {mode}{(Candidate.FreshScan ? "، اسکن تازه" : "")}، ثانیهٔ {clock.Elapsed.TotalSeconds:0.0}): "
-			+ string.Join("، ", all.Select(c => c.PeerNote != null ? $"{c.Name} [{c.PeerNote}]" : c.Name)));
+			+ string.Join("، ", all.Select(c => (c.PeerNote != null ? $"{c.Name} [{c.PeerNote}]" : c.Name) + (c.Delay > 0 ? $" (+{c.Delay} ث)" : ""))));
 		// 0.11.5-test رفع E102: هر موتور تا ۲ نخ thread pool مسدود نگه می‌دارد (خواندن خروجی در .NET Framework)؛ پیش از اجرا کافی شود
 		PoolTune.Ensure(all.Count + all.Count(c => c.Outline) * 2 + (all.Any(c => c.Hybrid) ? 8 : 0));
 		var race = CancellationTokenSource.CreateLinkedTokenSource(ct);

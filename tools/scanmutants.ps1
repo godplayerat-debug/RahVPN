@@ -22,6 +22,12 @@ $mutants = [ordered]@{
   'psiphon-near-ignores-user-country' = @('plan', 'if (!string.IsNullOrWhiteSpace(userRegion)) { l.Add(new Item("psiphon", userRegion.Trim(), port)); return l; }', '')
   'psiphon-pair-full-tries' = @('plan', 'instances > 1 ? Math.Max(10, level / instances) : level', 'level')
   'psiphon-near-cold-dir' = @('plan', 'internal static string SeedFrom(string name) => name == "psiphon-" + NearRegion.ToLowerInvariant() ? "psiphon" : null;', 'internal static string SeedFrom(string name) => null;')
+  'start-all-at-once' = @('plan', 'bool stagger = items.Count >= MinToStagger && items.Any(i => Wave(i) == 0);', 'bool stagger = false;')
+  'scanned-peer-not-first' = @('plan', '		if (it.HasPeer) return 0;', '')
+  'strategy-search-not-last' = @('plan', '		if (it.Outline) return 2;', '		if (it.Outline) return 1;')
+  'own-delay-lost' = @('plan', 'Math.Max(i.Delay, Wave(i) * WaveSec)', 'Wave(i) * WaveSec')
+  'manual-modes-staggered' = @('plan', 'items.Count >= MinToStagger && items.Any', 'items.Any')
+  'idle-wave-without-fast' = @('plan', ' && items.Any(i => Wave(i) == 0);', ';')
   'x25519-no-clamp' = @('wg', 'k[0] &= 248; k[31] &= 127; k[31] |= 64;', '')
 }
 $bad = 0
