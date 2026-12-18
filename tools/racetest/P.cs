@@ -273,6 +273,19 @@ namespace Rah { static class P {
 			Ok($"{T} s budget: early connect leaves time for delay + bandwidth tests", mid.Phase2 && mid.Delay >= S(1) && mid.Bandwidth >= S(1), $"delay={mid.Delay.TotalSeconds:0.0} bw={mid.Bandwidth.TotalSeconds:0.0}");
 			Ok($"{T} s budget: Left never negative", b.Left(S(T + 5)) == TimeSpan.Zero);
 		}
+		// ── hard cap guard: a level whose phase-1 timings exceed its own total (a future table edit) still never runs phase 1 past
+		// Total − Reserve when the first connect came before it (the cap is the overall promise; Phase1Cap/MinPhase1 are only shape) ──
+		{
+			var odd = new RaceBudget(new ScanLevel { TotalSec = 10, ScanMs = 1200, MinPhase1Sec = 12, LateGraceSec = 3, Phase1CapSec = 20, Finalists = 2, PingWaitSec = 0.5, DelaySec = 1.2, BandwidthSec = 1.3, MinPhase2Sec = 0.8 });
+			bool ok = true; string bad = "";
+			for (double t = 0; t <= 9.5; t += 0.05)
+			{
+				var e = odd.Phase1End(S(t));
+				if (e > S(9.5) + TimeSpan.FromMilliseconds(1) || e < S(t) - TimeSpan.FromMilliseconds(1)) { ok = false; bad = $"t={t:0.00} end={e.TotalSeconds:0.00}"; break; }
+			}
+			Ok("phase 1 never runs past the hard cap (Total − Reserve), even if MinPhase1/Phase1Cap of a level exceed it", ok, bad);
+			Ok("every scan level keeps its phase-1 cap inside its total", new[] { 10, 20, 30 }.All(T => RaceBudget.Of(T).Phase1Cap <= RaceBudget.Of(T).Total.Value - RaceBudget.Reserve));
+		}
 		{
 			var u = RaceBudget.Of(0);
 			Ok("unlimited: no overall cap", u.Total == null && u.Left(S(500)) == TimeSpan.MaxValue);

@@ -41,9 +41,11 @@ $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
   $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw
-  if (-not $src.Contains($m.Value[1])) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
+  # the Windows checkout (core.autocrlf) gives CRLF; multi-line patterns are written with `n (as in stabmutants.ps1)
+  $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
+  if (-not $src.Contains($pat)) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
   $f = Join-Path ([IO.Path]::GetTempPath()) "Race-$($m.Key).cs"
-  Set-Content -Path $f -Value $src.Replace($m.Value[1], $m.Value[2]) -NoNewline
+  Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline
   $out = dotnet run --project tools/racetest/racetest.csproj --configfile NuGet.Config -f net8.0 "-p:$($props[$kind])=$f" 2>&1
   if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
   if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL |error' | Select-Object -First 1))" }
