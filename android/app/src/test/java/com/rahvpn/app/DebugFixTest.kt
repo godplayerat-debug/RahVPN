@@ -155,4 +155,54 @@ class DebugFixTest {
             assertEquals("psiphon-cdn", PsiphonDirs.seedSource(root, "psiphon")!!.parentFile.name)                          // «psiphon» خودش از دیگری
         } finally { root.deleteRecursively() }
     }
+
+    // ── 0.11.6a دور ۲ (پورت پایداری ویندوز 0.11.6) ──
+    /** REPRO: هر اتصال دوبارهٔ خودکار LinkHealth تازه می‌سازد؛ سقف ۳ بار در ۵ دقیقه باید بین آن‌ها بماند (قبلاً هر ~۳۰ ثانیه بی‌پایان). */
+    @Test fun autoReconnectCapSurvivesNewConnection() {
+        val log = ReconnectLog()
+        fun deadFor(start: Long): LinkHealth.Act {
+            val h = LinkHealth(history = log); h.begin(true, start)   // اتصال تازه که بی‌داده شروع شد
+            var last = LinkHealth.Act.None
+            var t = start
+            while (t <= start + s(40.0)) { val a = h.probe(false, t, true); if (a == LinkHealth.Act.Reconnect) return a; last = a; t += s(1.5) }
+            return last
+        }
+        assertEquals(LinkHealth.Act.Reconnect, deadFor(0))
+        assertEquals(LinkHealth.Act.Reconnect, deadFor(s(60.0)))
+        assertEquals(LinkHealth.Act.Reconnect, deadFor(s(120.0)))
+        assertTrue(deadFor(s(180.0)) != LinkHealth.Act.Reconnect)          // چهارمی در ۵ دقیقه: نه
+        assertEquals(LinkHealth.Act.Reconnect, deadFor(s(320.0)))          // بعد از پنجره دوباره مجاز
+        log.clear(); assertTrue(LinkHealth(history = log).autoReconnectAllowed(s(321.0)))
+        assertEquals(6, LinkHealth.AUTO_RECONNECT_TRIES)
+    }
+
+    /** REPRO: خارجیِ دیررس فقط با تأخیر ≤ ۲ × بهترین + ۲۰۰ ms (ویندوز RaceJudge.ForeignClose)؛ خارجی = خروجی واقعی. */
+    @Test fun foreignPreferenceTwoXPlus200() {
+        assertTrue(ForeignPref.close(400, 100)); assertFalse(ForeignPref.close(401, 100))
+        assertTrue(ForeignPref.close(1500, -1)); assertFalse(ForeignPref.close(-1, 100))
+        assertTrue(ForeignPref.close(320, 60)); assertFalse(ForeignPref.close(1500, 60))  // Psiphon ۱٫۵ ث در برابر WARP ۶۰ ms
+        assertTrue(ForeignPref.isForeign(false, "DE")); assertFalse(ForeignPref.isForeign(true, "IR"))
+        assertTrue(ForeignPref.isForeign(true, "")); assertFalse(ForeignPref.isForeign(false, null))
+    }
+
+    /** REPRO: بستن موتورها رشتهٔ صدازننده (رشتهٔ اصلی سرویس = «قطع») را نگه نمی‌دارد و drain تا پایانش صبر می‌کند. */
+    @Test fun disposerIsAsyncAndDrains() {
+        val d = Disposer(); val done = java.util.concurrent.atomic.AtomicInteger(0)
+        val t0 = System.nanoTime()
+        d.post { Thread.sleep(400); done.incrementAndGet() }
+        d.post { done.incrementAndGet() }
+        assertTrue("post blocked", (System.nanoTime() - t0) / 1_000_000 < 150)
+        assertEquals(0, done.get())
+        assertTrue(d.drain(3000)); assertEquals(2, done.get()); assertEquals(0, d.pending)
+        d.post { Thread.sleep(1000) }
+        assertFalse(d.drain(100))                                          // سقف انتظار رعایت می‌شود
+    }
+
+    /** REPRO: موتور بسته‌شده تا ۳ بار در ۵ دقیقه دوباره اجرا می‌شود (قبلاً همان بار اول کل اتصال با E303 بسته می‌شد). */
+    @Test fun deadEngineRespawnBudget() {
+        val b = RespawnBudget()
+        assertTrue(b.take(0)); assertTrue(b.take(s(10.0))); assertTrue(b.take(s(20.0)))
+        assertFalse(b.take(s(30.0)))
+        assertTrue(b.take(s(331.0)))
+    }
 }

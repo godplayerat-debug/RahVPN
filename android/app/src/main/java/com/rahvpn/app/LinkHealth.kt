@@ -12,7 +12,18 @@ package com.rahvpn.app
  *     بعد از ۲۸ ثانیه بی‌داده مسابقهٔ تازه (حداکثر ۳ بار در ۵ دقیقه). برگشت شبکه: موتور فوراً دوباره اجرا می‌شود.
  * منطق محض (زمان به میلی‌ثانیه تزریق می‌شود)؛ آزمون LinkHealthTest.
  */
-class LinkHealth(startNoData: Boolean = false, now: Long = 0) {
+/**
+ * 0.11.6a fix: سابقهٔ اتصال‌های دوبارهٔ خودکار بیرون از LinkHealth. هر اتصال (از جمله اتصال دوبارهٔ خودکار) LinkHealth تازه می‌سازد؛
+ * قبلاً شمارش «حداکثر ۳ بار در ۵ دقیقه» با همان نمونه از بین می‌رفت و تونلی که بعد از هر مسابقه باز بی‌داده می‌شد هر ~۳۰ ثانیه
+ * بی‌پایان مسابقهٔ تازه می‌گرفت (چرخهٔ «وصل → ۲۸ ثانیه → قطع → در حال اتصال»). حالا سرویس یک سابقهٔ مشترک نگه می‌دارد؛
+ * فقط اتصال دستی کاربر آن را پاک می‌کند.
+ */
+class ReconnectLog {
+    val times = ArrayDeque<Long>()
+    @Synchronized fun clear() = times.clear()
+}
+
+class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val history: ReconnectLog = ReconnectLog()) {
     enum class Act { None, ShowNoData, ShowOk, RestartEngine, Reconnect }
 
     companion object {
@@ -27,12 +38,13 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0) {
 
         /** تأخیر تلاش بعدی وقتی اتصال دوبارهٔ خودکار وصل نشد: ۲، ۴، ۸، بعد همیشه ۱۰ ثانیه. */
         fun retryDelayMs(attempt: Int): Int = if (attempt <= 0) 2000 else minOf(10000, 2000 shl minOf(attempt, 3))
+        /** 0.11.6a: اتصال دوبارهٔ خودکاری که وصل نشد (شبکهٔ ضعیف) تا این تعداد تلاش با فاصلهٔ retryDelayMs (AutoReconnect ویندوز). */
+        const val AUTO_RECONNECT_TRIES = 6
     }
 
     private var rxWin = 0L; private var txWin = 0L; private var rate = 0.0; private var overrides = 0
     private var noData = false; private var netWasDown = false; private var fails = 0; private var restarts = 0
     private var badSince: Long? = null; private var lastRestart = Long.MIN_VALUE / 4
-    private val autoReconnects = ArrayDeque<Long>()
     private var rttMs = -1
     var setupSec = 0.0; private set
 
@@ -92,7 +104,7 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0) {
         }
         val bad = sec(now - badSince!!)
         if (bad >= RECONNECT_AFTER_SEC && sec(now - lastRestart) >= restartGap && autoReconnectAllowed(now)) {
-            autoReconnects.addLast(now)
+            synchronized(history) { history.times.addLast(now) }
             badSince = now; restarts = 0
             return Act.Reconnect
         }
@@ -104,8 +116,24 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0) {
     }
 
     fun autoReconnectAllowed(now: Long): Boolean {
-        while (autoReconnects.isNotEmpty() && sec(now - autoReconnects.first()) > AUTO_RECONNECT_WINDOW_SEC) autoReconnects.removeFirst()
-        return autoReconnects.size < MAX_AUTO_RECONNECTS
+        synchronized(history) {
+            val a = history.times
+            while (a.isNotEmpty() && sec(now - a.first()) > AUTO_RECONNECT_WINDOW_SEC) a.removeFirst()
+            return a.size < MAX_AUTO_RECONNECTS
+        }
     }
-    fun takeAutoReconnect(now: Long): Boolean { if (!autoReconnectAllowed(now)) return false; autoReconnects.addLast(now); return true }
+    fun takeAutoReconnect(now: Long): Boolean { synchronized(history) { if (!autoReconnectAllowed(now)) return false; history.times.addLast(now); return true } }
+}
+
+/**
+ * 0.11.6a (پورت Watchdog ویندوز 0.11.6: «موتور روش بسته شد → دوباره اجرا می‌شود، نه قطع»): حداکثر ۳ اجرای دوباره در ۵ دقیقه.
+ * قبلاً روی اندروید هر بسته شدن موتور برنده (مثلاً kill سیستم زیر فشار حافظه، یا crash موتور روی شبکهٔ ضعیف) کل اتصال را با E303 می‌بست.
+ */
+class RespawnBudget(private val max: Int = MAX, private val windowMs: Long = WINDOW_MS) {
+    companion object { const val MAX = 3; const val WINDOW_MS = 300_000L }
+    private var windowStart = Long.MIN_VALUE / 4; private var used = 0
+    @Synchronized fun take(now: Long): Boolean {
+        if (now - windowStart > windowMs) { windowStart = now; used = 0 }
+        return ++used <= max
+    }
 }

@@ -28,6 +28,8 @@ cycle() {
   done
   w=$(grep -o "RAH_CONNECTED method=[^ ]*" $OUT/cur.txt | head -1 | cut -d= -f2)
   codes=$(grep -oE "\[E[0-9]{3}\]" $OUT/cur.txt | sort | uniq -c | awk '{printf "%s×%s ", $2, $1}')
+  # 0.11.6a round 2: connected-first — TUN up time (RAH_TUN_UP after_ms) and red no-data state (RAH_NODATA); «ok» stays = data verified
+  local tun nd; tun=$(grep -o "RAH_TUN_UP method=[^ ]* after_ms=[0-9]*" $OUT/cur.txt | head -1 | grep -o "[0-9]*$"); nd=$(grep -c RAH_NODATA $OUT/cur.txt)
   adb logcat -d > $OUT/logcat-$label-$CYC.txt
   # trace from the shell (system traffic) while connected
   local tr=""
@@ -35,7 +37,7 @@ cycle() {
   adb shell am start -n $PKG/.MainActivity --ez disconnect true > /dev/null
   sleep 6
   local left; left=$(engines | wc -l)
-  echo "$PROFILE $label #$CYC: $res ${t}s winner=${w:-none} codes=[${codes}] sys_trace=[${tr}] engines_left=$left" | tee -a $R
+  echo "$PROFILE $label #$CYC: $res ${t}s winner=${w:-none} tun_up_ms=${tun:-none} nodata=$nd codes=[${codes}] sys_trace=[${tr}] engines_left=$left" | tee -a $R
   grep -E "اجرای هم‌زمان|✓|✗|خطا:|موج|RAH_FAILED" $OUT/cur.txt | sed 's/^.*RahVPN *: /    /' | head -40 >> $R
   # every engine must be gone before the next cycle (stale state is one suspected cause of flaky connects)
   if [ "$left" != 0 ]; then engines | sed 's/^/    LEFT: /' >> $R; fi

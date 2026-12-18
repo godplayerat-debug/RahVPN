@@ -390,3 +390,37 @@ object PsiphonDirs {
         return try { from.copyRecursively(to, overwrite = false); true } catch (_: Exception) { to.deleteRecursively(); false }
     }
 }
+
+/**
+ * 0.11.6a (پورت RaceJudge.ForeignClose ویندوز 0.11.6، تأیید مالک ۲۰۲۶-۱۲-۱۸): در خودکار خروجی خارجی (رفع تحریم) برنده است اگر
+ * تأخیرش حداکثر ۲ × بهترین + ۲۰۰ میلی‌ثانیه باشد. «خارجی» از خروجی واقعی (loc آزمون trace) وقتی معلوم است: WARP ساده‌ای که خروجی
+ * آلمان داد خارجی است و NAT64/Psiphonی که ایران نشان داد نه؛ loc نامعلوم = برچسب روش.
+ * قبلاً روی اندروید هر خارجی‌ای که در مهلت فرصت می‌رسید برنده بود، حتی با تأخیر چند برابر (مثلاً Psiphon ۱۵۰۰ ms در برابر WARP ۶۰ ms).
+ */
+object ForeignPref {
+    const val TOLERANCE = 2.0; const val SLACK_MS = 200
+    fun isForeign(label: Boolean, loc: String?): Boolean = if (loc.isNullOrEmpty()) label else !loc.equals("IR", ignoreCase = true)
+    /** آیا خارجی با تأخیر foreignMs در محدودهٔ ترجیح نسبت به بهترین (bestMs) است؟ ‎-1 = بی‌جواب. */
+    fun close(foreignMs: Int, bestMs: Int): Boolean = foreignMs >= 0 && (bestMs < 0 || foreignMs <= bestMs * TOLERANCE + SLACK_MS)
+}
+
+/**
+ * 0.11.6a fix «قطع کند / اتصال دوبارهٔ بلافاصله گیر»: بستن موتورها (SIGINT به Direct/Hybrid و انتظار تا ۴ ثانیه، kill و انتظار تا ۳ ثانیه
+ * برای هر پروسه، دو دور اسکن /proc) روی رشتهٔ اصلی سرویس انجام می‌شد؛ «قطع» تا چند ثانیه گیر می‌کرد (و گاهی ANR)، و «اتصال» بعدی
+ * پشت همان کار منتظر می‌ماند. حالا TUN و hev همان لحظه بسته می‌شوند و «قطع» نشان داده می‌شود؛ بستن موتورها در یک صف تک‌رشته‌ای
+ * انجام می‌شود و هر مسابقهٔ تازه پیش از شروع منتظر خالی شدن صف می‌ماند (drain) — تا بستن کهنه موتورهای تازه را نکشد.
+ */
+class Disposer {
+    private val ex = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "rah-dispose").apply { isDaemon = true } }
+    @Volatile var pending = 0; private set
+    fun post(job: () -> Unit) {
+        synchronized(this) { pending++ }
+        ex.execute { try { job() } catch (_: Throwable) { } finally { synchronized(this) { pending-- } } }
+    }
+    /** صبر تا همهٔ کارهای قبلی تمام شوند (حداکثر maxMs). true = صف خالی شد. */
+    fun drain(maxMs: Long): Boolean {
+        val f = java.util.concurrent.FutureTask<Unit> { }
+        ex.execute(f)
+        return try { f.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS); true } catch (_: Exception) { false }
+    }
+}

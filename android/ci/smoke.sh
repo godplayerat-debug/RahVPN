@@ -223,7 +223,7 @@ engines > $OUT/engines-cancel.txt
 CANCEL_OK=0; grep -q "E501" $OUT/logcat-cancel.txt && [ "$(wc -l < $OUT/engines-cancel.txt)" = 0 ] && CANCEL_OK=1
 echo "cancel: E501_logged=$(grep -c E501 $OUT/logcat-cancel.txt) engines_left=$(wc -l < $OUT/engines-cancel.txt) CANCEL_OK=$CANCEL_OK" | tee -a $R
 
-# ---------- v0.11.0: watchdog — winner engine killed while connected (WireGuard) => E303, tunnel closed, no engine left ----------
+# ---------- watchdog — winner engine killed while connected (WireGuard) => E303, engine restarted, tunnel kept (0.11.6a; was: tunnel closed) ----------
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 2
 TW=$(wait_connected 120)
@@ -236,7 +236,8 @@ if [ "$TW" -ge 0 ]; then
   adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
   adb exec-out screencap -p > $OUT/screen-watchdog-error.png
   engines > $OUT/engines-watchdog.txt
-  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_TEARDOWN" $OUT/logcat-watchdog.txt && [ "$(wc -l < $OUT/engines-watchdog.txt)" = 0 ] && WD_OK=1
+  # 0.11.6a (Windows 0.11.6 parity): a dead winner engine is restarted with the TUN kept (max 3 per 5 min), not torn down
+  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_ENGINE_RESPAWN" $OUT/logcat-watchdog.txt && ! grep -q "RAH_TEARDOWN" $OUT/logcat-watchdog.txt && [ "$(wc -l < $OUT/engines-watchdog.txt)" -gt 0 ] && WD_OK=1
 fi
 echo "watchdog: connect_s=$TW killed_pid=$WPID E303=$(grep -c E303 $OUT/logcat-watchdog.txt 2>/dev/null) engines_left=$(wc -l < $OUT/engines-watchdog.txt 2>/dev/null) WATCHDOG_OK=$WD_OK" | tee -a $R
 grep -E "E30[0-9]|نگهبان|تاخیر" $OUT/logcat-watchdog.txt 2>/dev/null | sed 's/^/  /' | tee -a $R
@@ -282,6 +283,6 @@ grep -q "^DIRECT_PURE_VERIFIED" $R || { echo "FAIL: Direct is not serverless (di
 grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; fail=1; }
 grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
-[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not close the tunnel after the engine died (E303)"; fail=1; }
+[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not restart the dead engine with the tunnel kept (E303 + RAH_ENGINE_RESPAWN)"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

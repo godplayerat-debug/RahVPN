@@ -641,18 +641,30 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 }
                 val (c, ok) = q.poll(minOf(minOf(graceEnd, deadline, nextTick) - now, 500).coerceAtLeast(1), TimeUnit.MILLISECONDS) ?: continue
                 pending.remove(c)
-                if (!ok) { if (!cancelled()) log("✗ ${c.name}: ${c.why ?: "وصل نشد"}"); continue }
+                if (!ok) {
+                    if (!cancelled()) log("✗ ${c.name}: ${c.why ?: "وصل نشد"}")
+                    if (fallback != null && pending.none { it.foreign }) winner = fallback   // 0.11.6a: آخرین خارجی هم نشد → بی‌انتظار تا پایان فرصت
+                    continue
+                }
                 log("✓ ${c.name} در ${c.tookMs / 1000} ثانیه وصل شد (${c.trace?.loc}، ${c.trace?.colo})" +
                     if (c.outline) (if (c.nat64Active) " — NAT64 از دروازهٔ ${c.gateway}" else if (c.psiphon) " — Psiphon از راهبرد عبور" else "") else "")
                 c.notice?.let { log("⚠ $it") }
+                // 0.11.6a: خارجی = خروجی واقعی (ForeignPref.isForeign)؛ خارجیِ دیررس فقط اگر تأخیرش ≤ ۲ × ایرانی + ۲۰۰ ms (ForeignPref.close)
+                val cf = ForeignPref.isForeign(c.foreign, c.trace?.loc)
                 val foreignLeft = pending.any { it.foreign }
-                if (c.foreign || !foreignLeft || mode != Mode.Auto) winner = c
-                else if (fallback == null) {
+                val fb = fallback
+                if (mode != Mode.Auto || (fb == null && (cf || !foreignLeft))) winner = c
+                else if (fb == null) {
                     fallback = c
                     val grace = (c.tookMs / 1000.0 * 1.5).coerceIn(10.0, 30.0).toInt()
                     graceEnd = System.currentTimeMillis() + grace * 1000L
                     log("… $grace ثانیه فرصت به روش‌های با خروجی غیرایرانی (NAT64/Psiphon) داده شد")
+                } else if (cf) {
+                    val fm = Latency.measure(c.port, 4000); val bm = Latency.measure(fb.port, 4000)
+                    if (ForeignPref.close(fm, bm)) { winner = c; log("خروجی خارجی ${c.name} (${Latency.format(fm)}) به ${fb.name} (${Latency.format(bm)}) ترجیح داده شد") }
+                    else log("${c.name} خارجی است ولی تأخیرش ${Latency.format(fm)} بیش از ۲ × ${Latency.format(bm)} + ۲۰۰ ms است")
                 }
+                if (winner == null && fallback != null && pending.none { it.foreign }) winner = fallback
             }
             if (winner == null) winner = fallback
             all.forEach { if (it !== winner) it.dispose() }

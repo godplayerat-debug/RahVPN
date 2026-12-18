@@ -55,3 +55,27 @@ stability-0.11.6, dev or main; no merge/tag/release.
 ## Needs a real phone in Iran
 NAT64 paths (emulator has no IPv6), real DPI (Direct/Outline strategy search), Psiphon reconnect after TUN, auto repair on a real
 stall, repair button with another VPN app, connect times vs Windows (~15 s Auto).
+
+## Round 2 (18 Dec, 20:00 +0330) — Windows 0.11.6 stability port + CI fix
+CI 50333225795 (cf1258b): dbgmutants mutant `psiphon-no-seed` did not compile (`|| true` drops Kotlin's smart cast on `from`) →
+step 18 red, emulator/cycles jobs skipped. Mutant rewritten (`if (to.path.isNotEmpty()) return false`).
+
+Root causes found by code reading (each with a REPRO in DebugFixTest + WiringTest wiring + mutants in dbgmutants.txt):
+8. **Endless auto-reconnect loop**: each connect builds a new LinkHealth, so «max 3 auto reconnects / 5 min» reset on every
+   reconnect → a tunnel that came back dead re-raced every ~30 s forever. Fix: `ReconnectLog` shared by the service
+   (`RahVpnService.reconnects`), cleared only by a user connect.
+9. **Verify failure tore the tunnel down (E203)** and «متصل» only appeared after up to 60 s of verify (Psiphon). Fix (Windows
+   connected-first): «متصل» at TUN up (`RAH_TUN_UP`), verify in the background; failure → red «متصل ولی داده رد نمی‌کند»
+   (`State.noData`, MainActivity), LinkHealth starts in no-data (engine restart 6 s, fresh race 28 s); exit IP read when data
+   returns (late `RAH_CONNECTED … late=1`). `RAH_CONNECTED` still = data verified (cycles/smoke compare like for like).
+10. **Slow disconnect / reconnect stuck**: teardown killed engines on the service main thread (SIGINT wait 4 s + 3 s per process
+   + /proc scans; ANR risk) and the next connect queued behind it. Fix: `Disposer` (single-thread queue); TUN/hev closed at once;
+   every race/repair `drain(15 s)` first so an old disposal never kills the new race's engines.
+11. **Weak network**: a failed auto reconnect ended in «وصل نشد»; network loss/switch only logged. Fix: auto reconnect retries
+   6× at 2/4/8/10 s (`retryAuto`, Windows AutoReconnect); `onLost` → `lh.netChanged(false)` (engine restart on the first failed
+   probe after the network returns) and network callbacks wake the watchdog (`wake`) instead of a fixed sleep.
+12. **Dead winner engine closed the whole connection (E303)**: now restarted with TUN kept, max 3 per 5 min (`RespawnBudget`,
+   Windows Watchdog); smoke watchdog check updated (E303 + `RAH_ENGINE_RESPAWN`, no teardown, engine back).
+13. **Foreign preference**: any foreign arriving in the grace window won regardless of latency, and «foreign» was the method
+   label. Fix: `ForeignPref` (real exit loc; late foreign wins only if ping ≤ 2 × fallback + 200 ms, owner-approved).
+Local: DebugFixTest/PlanTest/WiringTest 38/38 (kotlinc+JUnit, InstaBox); full main-source compile vs android-34 android.jar OK.

@@ -21,7 +21,7 @@ class WiringTest {
         assertTrue("LinkHealth watchdog", s.contains("lh.probe(okData") && s.contains("Trace.viaSocks(w.port, to)"))
         assertTrue("RTT fed", s.contains("lh.rtt(ms)"))
         assertTrue("engine restart wired", s.contains("w.restartEngine()"))
-        assertTrue("auto reconnect wired", s.contains("reconnect(this, mode)"))
+        assertTrue("auto reconnect wired", s.contains("autoReconnect(this, mode)"))
         assertTrue("connect wait read", s.contains("getInt(\"connectWait\"") && s.contains("ConnectWait.attemptCap(mode, wait)"))
         assertTrue("connect wait passed to race", s.contains("cancelled, wait)"))
         assertTrue("repair action", s.contains("ACTION_REPAIR ->") && s.contains("RepairPlan.report("))
@@ -43,5 +43,25 @@ class WiringTest {
         val m = src("MainActivity.kt")
         assertTrue(m.contains("row(\"مهلت اتصال\"") && m.contains("putInt(\"connectWait\""))
         assertTrue(m.contains("row(\"ترمیم اینترنت سیستم\"") && m.contains("RahVpnService.repair(this)"))
+    }
+
+    /** 0.11.6a دور ۲: پورت پایداری ویندوز 0.11.6 واقعاً در سرویس/مسابقه/صفحه به کار رفته است. */
+    @Test fun stabilityPortWired() {
+        val s = src("RahVpnService.kt")
+        val tunUp = s.indexOf("RAH_TUN_UP"); val verify = s.indexOf("val t = verifyTunnel(w, my, split)")
+        assertTrue("connected at TUN up, before verify", tunUp in 1 until verify && s.substring(tunUp - 900, tunUp).contains("State.set(State.S.On"))
+        assertTrue("verify failure keeps the tunnel (red no-data), no teardown", !s.contains("fail(my, Err.note(Err.NoSystemTraffic") && s.contains("lh.begin(t == null,"))
+        assertTrue("red state set", s.contains("State.noData = true") && s.contains("State.noData = false"))
+        assertTrue("shared reconnect history", s.contains("LinkHealth(history = reconnects)") && s.contains("if (!auto) reconnects.clear()"))
+        assertTrue("auto reconnect retries", s.contains("retryAuto(mode, my, auto, attempt)") && s.contains("LinkHealth.retryDelayMs(attempt)"))
+        assertTrue("engines closed off the main thread", Regex("disposer\\.post \\{\\s*a\\?\\.stopGracefully\\(\\)\\s*val n = Candidate\\.killStale").containsMatchIn(s))
+        assertTrue("race waits for disposal", s.contains("if (!disposer.drain(15_000))"))
+        assertTrue("net change wakes + restarts", s.contains("lh.netChanged(false)") && s.contains("wake.notifyAll()") && s.contains("wake.wait(lh.nextDelayMs"))
+        assertTrue("dead engine respawned", s.contains("if (respawns.take(System.currentTimeMillis()))") && s.contains("RAH_ENGINE_RESPAWN"))
+        val e = src("Engines.kt")
+        assertTrue("foreign by real exit", e.contains("val cf = ForeignPref.isForeign(c.foreign, c.trace?.loc)"))
+        assertTrue("foreign 2x+200", e.contains("if (ForeignPref.close(fm, bm)) { winner = c"))
+        val m = src("MainActivity.kt")
+        assertTrue("red no-data status", m.contains("if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) }"))
     }
 }
