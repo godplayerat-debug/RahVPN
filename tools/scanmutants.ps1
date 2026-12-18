@@ -33,3 +33,4 @@ foreach ($m in $mutants.GetEnumerator()) {
 }
 if ($bad -gt 0) { exit 1 }
 "ALL SCAN MUTANTS KILLED"
+exit 0

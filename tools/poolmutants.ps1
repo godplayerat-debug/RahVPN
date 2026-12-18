@@ -18,3 +18,4 @@ foreach ($m in $mutants.GetEnumerator()) {
 }
 if ($bad -gt 0) { exit 1 }
 "ALL POOL MUTANTS KILLED"
+exit 0
