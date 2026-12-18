@@ -285,3 +285,38 @@ internal static class ScanPlan
 		return need;
 	}
 }
+
+/// <summary>
+/// 0.11.6: نامزدهای Psiphon ساده. خود Psiphon کشور خروج را تصادفی برمی‌دارد؛ آزمون میدانی 2026-12-18 روی خط کاربر:
+/// خروج US (LAX/ATL) با تأخیر 1.1-1.6 ثانیه تا کلادفلر، هر درخواست HTTPS 2.4-5 ثانیه، دانلود 44-49 KB/s و آپلود شکست؛
+/// همان موتور وقتی خروج NL (AMS) گرفت 0.45 ثانیه و درخواست‌ها 0.6-1.5 ثانیه. تعداد تلاش هم‌زمان (۰ در برابر ۳۰) زمان آماده‌شدن را
+/// عوض نکرد (7-9 ثانیه هر دو). پس وقتی کاربر کشوری انتخاب نکرده، یک Psiphon دوم با کشور نزدیک کنار همان Psiphon مسابقه می‌دهد
+/// و داور مسابقه (یک بهترین برای هر خانواده با تأخیر) کم‌تأخیرتر را نگه می‌دارد. کشور انتخابی کاربر همیشه برنده است (نامزد دوم نمی‌سازیم).
+/// </summary>
+internal static class PsiphonPlan
+{
+	internal const int NearPort = 10822;
+	/// <summary>کشور نزدیک (کم‌تأخیرترین خروج دیده‌شده از ایران).</summary>
+	internal const string NearRegion = "NL";
+	/// <summary>تلاش هم‌زمان هر نمونهٔ Psiphon وقتی دو نمونه با هم می‌دوند (مجموع هم‌اندازهٔ یک نمونهٔ تنها می‌ماند).</summary>
+	internal static int WorkersEach(int level, int instances) => instances > 1 ? Math.Max(10, level / instances) : level;
+
+	internal readonly struct Item
+	{
+		internal readonly string Name, Region; internal readonly int Port;
+		internal Item(string name, string region, int port) { Name = name; Region = region; Port = port; }
+	}
+
+	/// <param name="userRegion">کشوری که کاربر برای Psiphon انتخاب کرده (null/خالی = خودکار)</param>
+	internal static List<Item> Plain(string userRegion, int port)
+	{
+		var l = new List<Item>();
+		if (!string.IsNullOrWhiteSpace(userRegion)) { l.Add(new Item("psiphon", userRegion.Trim(), port)); return l; }
+		l.Add(new Item("psiphon", null, port));
+		l.Add(new Item("psiphon-" + NearRegion.ToLowerInvariant(), NearRegion, NearPort));
+		return l;
+	}
+
+	/// <summary>پوشهٔ Psiphon نامزد دوم از کجا گرم شود (فهرست سرورها و اعتبارها؛ پوشهٔ تازه بی‌فهرست کند وصل می‌شود). null = خودش.</summary>
+	internal static string SeedFrom(string name) => name == "psiphon-" + NearRegion.ToLowerInvariant() ? "psiphon" : null;
+}

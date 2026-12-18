@@ -265,9 +265,12 @@ internal sealed class Candidate : IDisposable
 		Reverse = PlanItem.IsReverse(args);
 		// v0.11.1: پوشهٔ Psiphon حالت ترکیبی با همتای خود در حالت جدا یکی است (فهرست سرورها گرم می‌ماند؛ RoutePlan.PsiphonDirKey)
 		string psDir = Path.Combine(Paths.Root, "id", RoutePlan.PsiphonDirKey(name));
+		// 0.11.6: Psiphon کشور نزدیک با فهرست سرورهای گرم Psiphon معمولی شروع می‌کند (فقط بار اول)
+		if (PsiphonPlan.SeedFrom(name) is string seed) SeedPsiphon(Path.Combine(Paths.Root, "id", seed, "psiphon"), Path.Combine(psDir, "psiphon"));
+		int psWorkers = PsiphonPairWorkers > 0 && (name == "psiphon" || PsiphonPlan.SeedFrom(name) != null) ? PsiphonPairWorkers : 0;
 		string Build(string a)
 		{
-			if (Psiphon) a += $" --psiphon-dir \"{psDir}\\psiphon\"" + PsiphonTune(id) + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "")
+			if (Psiphon) a += $" --psiphon-dir \"{psDir}\\psiphon\"" + PsiphonTune(id, psWorkers) + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "")
 				// WARP از داخل Psiphon: تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک)
 				+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
 			return $"{a} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
@@ -327,14 +330,27 @@ internal sealed class Candidate : IDisposable
 	/// <summary>0.11.5-test: سطر جدول «زمان اسکن» و بهترین نشانی‌های اسکن همین اتصال (پیش از ساختن نامزدها پر می‌شود؛ خودکار و دستی).</summary>
 	internal static ScanLevel Level = ScanLevel.For(ScanLevel.Default);
 	internal static ScanPlan.Picks Picks;
+	/// <summary>0.11.6: تلاش هم‌زمان هر کدام از دو Psiphon ساده وقتی با هم مسابقه می‌دهند (۰ = جدول).</summary>
+	internal static int PsiphonPairWorkers;
+	static void SeedPsiphon(string from, string to)
+	{
+		try
+		{
+			if (Directory.Exists(to) || !Directory.Exists(from)) return;
+			foreach (var d in Directory.GetDirectories(from, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(d.Replace(from, to));
+			Directory.CreateDirectory(to);
+			foreach (var f in Directory.GetFiles(from, "*", SearchOption.AllDirectories)) File.Copy(f, f.Replace(from, to), true);
+		}
+		catch { }
+	}
 	/// <summary>0.11.5-test: Psiphon با تلاش هم‌زمان بیشتر (ConnectionWorkerPoolSize جدول؛ پیش‌فرض خود Psiphon ۱۰). مسیر فایل یا "".</summary>
-	internal static string PsiphonTune(string dir)
+	internal static string PsiphonTune(string dir, int workers = 0)
 	{
 		try
 		{
 			Directory.CreateDirectory(dir);
 			var f = Path.Combine(dir, "psiphon-tune.json");
-			File.WriteAllText(f, "{\"ConnectionWorkerPoolSize\": " + Level.PsiphonWorkers + "}");
+			File.WriteAllText(f, "{\"ConnectionWorkerPoolSize\": " + (workers > 0 ? workers : Level.PsiphonWorkers) + "}");
 			return $" --psiphon-config \"{f}\"";
 		}
 		catch { return ""; }
@@ -417,7 +433,11 @@ internal sealed class Candidate : IDisposable
 			// در حالت «خروجی غیرایرانی» هم: اگر NAT64 وصل نشد، WARP+Psiphon خروجی خارجی می‌دهد
 			A(new[] { auto, fo, Mode.Psiphon }, "warp-psiphon", $"--masque --h2 --psiphon {pb}", 10816, 0);
 			A(new[] { auto, fo, Mode.Psiphon }, "wg-psiphon", $"--wg --psiphon {pb}", 10819, 0);      // WireGuard در ایران سریع وصل می‌شود
-			A(new[] { auto, Mode.Psiphon }, "psiphon", $"--psiphon-only {pb}", 10817, 0);
+			// 0.11.6: بی کشور انتخابی، Psiphon با کشور نزدیک (PsiphonPlan.NearRegion) کنار Psiphon معمولی مسابقه می‌دهد؛ کم‌تأخیرتر می‌ماند
+			var plain = PsiphonPlan.Plain(m == Mode.Psiphon ? PsiphonRegion : null, 10817);
+			PsiphonPairWorkers = plain.Count > 1 ? PsiphonPlan.WorkersEach(Level.PsiphonWorkers, plain.Count) : 0;
+			foreach (var it in plain)
+				A(new[] { auto, Mode.Psiphon }, it.Name, $"--psiphon-only --psiphon-bin \"{ps}\"" + (it.Region != null ? " --psiphon-region " + it.Region : ""), it.Port, 0);
 			A(new[] { auto, Mode.Psiphon }, "psiphon-cdn", $"--psiphon-only --psiphon-mode cdn {pb}", 10820, 0); // فقط meek پشت CDN
 		}
 		return l;

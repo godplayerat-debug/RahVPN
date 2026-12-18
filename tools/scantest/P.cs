@@ -233,6 +233,27 @@ static class P {
 			cts.Cancel();
 		}
 
+		// ── 0.11.6: Psiphon ساده + Psiphon کشور نزدیک (آزمون میدانی 2026-12-18: خروج تصادفی US 1.1-1.6 s، NL 0.45 s) ──
+		{
+			var auto = PsiphonPlan.Plain(null, 10817);
+			Ok("REPRO Psiphon without a chosen country: a nearby-country Psiphon races the random-exit one",
+				auto.Count == 2 && auto[0].Name == "psiphon" && auto[0].Region == null && auto[0].Port == 10817
+				&& auto[1].Region == PsiphonPlan.NearRegion && auto[1].Port == PsiphonPlan.NearPort && auto[1].Name.StartsWith("psiphon-") && auto[1].Port != auto[0].Port,
+				string.Join(",", auto.Select(x => x.Name + "/" + x.Region + "/" + x.Port)));
+			Ok("near country is a nearby European exit (NL/DE)", PsiphonPlan.NearRegion == "NL" || PsiphonPlan.NearRegion == "DE");
+			var mine = PsiphonPlan.Plain(" US ", 10817);
+			Ok("user's own Psiphon country wins: one candidate, that country", mine.Count == 1 && mine[0].Name == "psiphon" && mine[0].Region == "US", string.Join(",", mine.Select(x => x.Name + "/" + x.Region)));
+			Ok("blank country = automatic (pair)", PsiphonPlan.Plain("  ", 10817).Count == 2);
+			Ok("REPRO pair: fewer parallel tries each (30 → 15; Psiphon ready 7-9 s with 0 or 30)", PsiphonPlan.WorkersEach(30, 2) == 15 && PsiphonPlan.WorkersEach(40, 2) == 20, PsiphonPlan.WorkersEach(30, 2).ToString());
+			Ok("pair floor 10 tries; single instance keeps the table", PsiphonPlan.WorkersEach(20, 3) == 10 && PsiphonPlan.WorkersEach(30, 1) == 30);
+			Ok("near Psiphon starts from the warm plain-Psiphon server list", PsiphonPlan.SeedFrom(auto[1].Name) == "psiphon" && PsiphonPlan.SeedFrom("psiphon") == null && PsiphonPlan.SeedFrom("warp-psiphon") == null);
+			var d = new DirectoryInfo(Directory.GetCurrentDirectory());
+			while (d != null && !File.Exists(Path.Combine(d.FullName, "src/app/Rah/Engines.cs"))) d = d.Parent;
+			string eng = d == null ? "" : File.ReadAllText(Path.Combine(d.FullName, "src/app/Rah/Engines.cs"));
+			Ok("wiring: Engines builds plain Psiphon from PsiphonPlan, seeds its dir, halves tries", eng.Contains("PsiphonPlan.Plain(m == Mode.Psiphon ? PsiphonRegion : null, 10817)")
+				&& eng.Contains("PsiphonPlan.SeedFrom(name) is string seed) SeedPsiphon(") && eng.Contains("PsiphonTune(id, psWorkers)") && !eng.Contains("\"psiphon\", $\"--psiphon-only {pb}\""));
+		}
+
 		// ── زنده (اختیاری): کلید واقعی WARP، نشانی‌های واقعی کلادفلر ──
 		var toml = Environment.GetEnvironmentVariable("RAH_WG_TOML");
 		if (!string.IsNullOrEmpty(toml) && File.Exists(toml))

@@ -18,6 +18,10 @@ $mutants = [ordered]@{
   'stage2-no-junk' = @('scan', 'WgProbeAsync(ep, k, timeoutMs, ct, Junk);', 'WgProbeAsync(ep, k, timeoutMs, ct, 0);')
   'masque-random-range-ips' = @('plan', 'foreach (var s in MasqueGatewaysV4) Add(new Ep(IPAddress.Parse(s), 443));', ('foreach (var s in MasqueGatewaysV4) Add(new Ep(IPAddress.Parse(s), 443));' + "`n" + '		var its = MasquePrefixesV4.Select(c => Sample(c, rnd).GetEnumerator()).ToList();' + "`n" + '		for (int guard = 0; l.Count < n && guard < 600; guard++) { var e = its[guard % its.Count]; if (e.MoveNext()) Add(new Ep(e.Current, 443)); }'))
   'masque-cache-unfiltered' = @('plan', 'c.Ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && IsMasqueGateway(c.Ip) && c.Port == 443) Add(c);', 'c.Ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) Add(c);')
+  'psiphon-no-near-candidate' = @('plan', '		l.Add(new Item("psiphon-" + NearRegion.ToLowerInvariant(), NearRegion, NearPort));', '')
+  'psiphon-near-ignores-user-country' = @('plan', 'if (!string.IsNullOrWhiteSpace(userRegion)) { l.Add(new Item("psiphon", userRegion.Trim(), port)); return l; }', '')
+  'psiphon-pair-full-tries' = @('plan', 'instances > 1 ? Math.Max(10, level / instances) : level', 'level')
+  'psiphon-near-cold-dir' = @('plan', 'internal static string SeedFrom(string name) => name == "psiphon-" + NearRegion.ToLowerInvariant() ? "psiphon" : null;', 'internal static string SeedFrom(string name) => null;')
   'x25519-no-clamp' = @('wg', 'k[0] &= 248; k[31] &= 127; k[31] |= 64;', '')
 }
 $bad = 0
