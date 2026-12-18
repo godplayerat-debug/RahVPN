@@ -11,7 +11,13 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
 1. [x] Windows 0.11.7: hidden build id + telemetry queue + hooks (MainForm/Program). Compiles on Linux; teltest ALL OK on net8.
 2. [x] Android 0.11.2: Telemetry.kt/TelClient.kt + hooks (App, RahVpnService, Remote.post). InstaBox build OK, TelemetryTest 10/10.
    Android CI: dispatch android.yml on this branch (workflow_dispatch; push trigger is dev only). Mutants: android/ci/telmutants.sh.
-3. [ ] Worker — NOT STARTED in code, NOT DEPLOYED. Live worker still = repo worker/worker.js (identical, checked 2026-12-18 17:10).
+3. [~] Worker — CODE DONE + LOCAL TESTS GREEN, NOT DEPLOYED. worker/worker.js (v2 endpoints, dashboard per platform),
+   worker/migrations/0001_init.sql (live schema) + 0002_events.sql (table ev), worker/test/worker.test.mjs (11 checks:
+   v1 heartbeat/errors/stats unchanged, v2 store/validation/rate limit, counts per platform/build/OS with legacy rows merged,
+   server-side scrub, dashboard). Run: `node --experimental-sqlite worker/test/worker.test.mjs worker` (real SQLite behind a D1 shim;
+   Miniflare/workerd cannot start in the Hark sandbox). Mutant spot-check: rate-limit and legacy-merge mutants killed; build-suffix
+   and server-scrub mutants not applied (shell escaping) → still to verify. Before deploy: run against real D1 (wrangler dev --remote
+   or a scratch D1), then apply 0002 to rahvpn-stats and upload. Was (before this commit): Live worker still = repo worker/worker.js (identical, checked 2026-12-18 17:10).
    Clients 0.11.7w/0.11.2a POST /api/v2/events → the live worker answers 404 → client keeps the queue and backs off (1..60 min),
    so nothing is lost but nothing is counted until the worker is deployed. v1 heartbeat already carries the …w/…a version.
 4. [ ] In-app update (Windows + Android) — NOT STARTED.
