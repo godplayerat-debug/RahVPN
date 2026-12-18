@@ -24,7 +24,7 @@ that counts is the last code commit's run (listed below).
 
 ## CI
 - 50302427673 (a7d7805): in progress at 17:08 (superseded by 6f0d008).
-- 50306052687 (6f0d008): in progress at 17:08. Need: green + x64 test artifact + sha256.
+- 50306052687 (6f0d008 = latest code): in progress at 17:20. Need: green + x64 test artifact + sha256 (check ≤ 3 times, ≥ 15 min apart; a run takes 35-60 min). If red: fix with test.
 
 ## Field results (owner's PC DESKTOP-V2ORS14, via PC Bridge, local builds)
 No-VPN baseline 16:52: down 497-844 KB/s, up 314-378 KB/s; 17:00-17:03: down 682-993, up 251-606 KB/s.
@@ -34,8 +34,10 @@ No-VPN baseline 16:52: down 497-844 KB/s, up 314-378 KB/s; 17:00-17:03: down 682
 | Auto 16:25 (b8917b7, before waves) | E102 after 90 s | — | — | — | — |
 | w-auto1 (9266bbd) | 16.6 s | psiphon FR/CDG | 173-455 / 257-333 | 0 fail, max gap 3.5 s | 0 |
 | w-auto2 (9266bbd) | 15.3 s | psiphon FR/CDG | 378-382 / 210-389 | 0 fail, gap 2.5 s | 0 |
-| w-auto3 (9266bbd) | 15.3 s | psiphon FR/CDG | 397-423 / 147-205 | (see run.txt) | 0 |
+| w-auto3 (9266bbd) | 15.3 s | psiphon FR/CDG | 397-423 / 147-205 | (run cut short? see run.txt) | 0 |
 | p-nofix Psiphon (9266bbd) | 10.2 s | psiphon FR/CDG | 408-410 / 312-317 | see run.txt | 0 |
+| p-fix1 Psiphon (9266bbd) | 16.3 s | psiphon FR/CDG | 432-437 / 304-324; again at age 10 min: 358-454 / 336-401 | 180 s at age 10-13 min: 87 ok, 0 fail, max gap 2.5 s | 0 in 13 min, no engine restart |
+| p-fix2/3 | not run (quota; stopped at start 17:18) | | | | |
 With waves, 5 methods connected in 2-6 s (psiphon, masque-nat64-fi, wg-nat64-fi, wg, gool-classic) vs 0 in 90 s before.
 
 ## Investigations
@@ -58,7 +60,8 @@ Disconnect/Connect clicks (most likely the owner at the PC). That race picked pl
 vs wg-psiphon 152 ms, 280 KB/s) — correct by the rules.
 
 ## Open issues
-1. Psiphon ×3 long (≥ 3 min) field runs on 6f0d008 — in progress (`field118\p-fix1..3`, names historical: build is 9266bbd).
+1. Psiphon long runs: only 1 of 3 done (p-fix1, 13 min clean). Run 2 more ×≥3 min (`run121.ps1 -List 'p2:4,p3:4' -StallSec 180`). The a7d7805 restart-gap path was NOT exercised (no E301 happened).
+   Field-task gotcha: the laptop runs on battery; scheduled tasks need `New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`, otherwise they stay Queued or get killed (RahSeq122 died 0x8007042B at ~17:05).
 2. Auto picks Psiphon (FR) over WG (IR exit, better score) because Auto prefers a foreign exit; masque-nat64-fi/wg-nat64-fi (FI exit)
    were not finalists since phase 2 takes the top 3 by ping. Consider: foreign NAT64 WARP into phase 2.
 3. Psiphon upload: in these runs 147-389 KB/s (baseline 251-606), not failing; earlier SOCKS upload 0 in psigap2 was the manual disconnect.
@@ -76,3 +79,8 @@ vs wg-psiphon 152 ms, 280 KB/s) — correct by the rules.
   then per run `field121.ps1`: connect, trace, http, 2× speed TUN/SOCKS, stall monitor, disconnect, leftovers). Mode index: 0 Auto, 4 Psiphon.
   The app is elevated, so run via a scheduled task with RunLevel Highest (e.g. RahSeq121/RahSeq122) and DELETE the task afterwards.
 - Results: `C:\RahVPN-test\field118\seq.log` and `field118\<name>\{run.txt,app-new.log,conns.txt,*.png}`.
+
+## State at end of session (17:20)
+- PC: RahVPN closed, no engines, no RahVPN adapters, all Rah* scheduled tasks removed (incl. old RahField116), settings restored, direct internet OK (IP 5.121.239.128).
+- Next steps: (1) CI 50306052687 result + artifact sha256; (2) 2 more Psiphon long runs; (3) Auto finalists: let a foreign-exit NAT64 WARP reach phase 2;
+  (4) only if a no-data-after-TUN case reproduces with conns.txt evidence, revisit the engine-flow route-exclude patch.
