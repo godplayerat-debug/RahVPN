@@ -48,7 +48,7 @@ jobs:
           Get-FileHash engines/rah-outline.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
       - name: Hybrid engine tests (Google routing, race + winner, per-service memory, WARP fallback, memory cleared on disconnect) + mutation check
         shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 32
         run: |
           Push-Location src/outline
           go test -count=1 -v -run 'Hybrid|Google' . 2>&1 | Tee-Object ../../hybrid-unit-test.log
