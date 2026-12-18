@@ -175,7 +175,7 @@ class RahVpnService : VpnService() {
                 if (respawns.take(System.currentTimeMillis())) {
                     State.log(Err.note(Err.EngineDied, w.name) + " → موتور دوباره اجرا می‌شود (TUN بالا می‌ماند)")
                     android.util.Log.i("RahVPN", "RAH_ENGINE_RESPAWN method=${w.name}")
-                    synchronized(this) { if (my == gen) w.restartEngine() }
+                    if (my == gen) synchronized(this) { w.restartEngine() }
                     continue
                 }
                 synchronized(this) { if (my != gen) return; userWanted = false; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }

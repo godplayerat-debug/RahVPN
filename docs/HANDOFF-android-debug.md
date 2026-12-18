@@ -78,4 +78,5 @@ Root causes found by code reading (each with a REPRO in DebugFixTest + WiringTes
    Windows Watchdog); smoke watchdog check updated (E303 + `RAH_ENGINE_RESPAWN`, no teardown, engine back).
 13. **Foreign preference**: any foreign arriving in the grace window won regardless of latency, and «foreign» was the method
    label. Fix: `ForeignPref` (real exit loc; late foreign wins only if ping ≤ 2 × fallback + 200 ms, owner-approved).
-Local: DebugFixTest/PlanTest/WiringTest 38/38 (kotlinc+JUnit, InstaBox); full main-source compile vs android-34 android.jar OK.
+Local: DebugFixTest/PlanTest/WiringTest 38/38 (kotlinc+JUnit, InstaBox), dbgmutants 61/61 killed (RUN=kotlinc), full main-source
+compile vs android-34 android.jar OK (`/data/home/adcompile.sh` on InstaBox, stubs for R/BuildConfig).

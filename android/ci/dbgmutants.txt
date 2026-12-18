@@ -22,7 +22,7 @@ LinkHealth.kt|||no-reconnect|||            badSince = now; restarts = 0\n       
 LinkHealth.kt|||fixed-gap|||if (setupSec > 0) minOf(MAX_SETUP_GAP_SEC, 1.5 * setupSec + 5) else 0.0|||0.0
 LinkHealth.kt|||no-traffic-override|||        if (active && netUp && overrides < MAX_ACTIVE_OVERRIDES) {|||        if (false) {
 LinkHealth.kt|||netback-no-restart|||            if (sec(now - lastRestart) >= NET_BACK_RESTART_GAP_SEC)|||            if (false)
-LinkHealth.kt|||no-reconnect-cap|||        return autoReconnects.size < MAX_AUTO_RECONNECTS|||        return true
+LinkHealth.kt|||no-reconnect-cap|||            return a.size < MAX_AUTO_RECONNECTS|||            return true
 RahVpnService.kt|||service-old-verify|||val accepted = t != null && VerifyRule.accept(|||val accepted = t != null && t.ip == w.trace?.ip && VerifyRule.accept(
 RahVpnService.kt|||service-fixed-timeout|||            val okData = Trace.viaSocks(w.port, to) != null|||            val okData = Trace.viaSocks(w.port, 4000) != null
 RahVpnService.kt|||service-no-restart|||                    synchronized(this) { if (my == gen) w.restartEngine() }|||
@@ -39,7 +39,7 @@ Plan.kt|||psiphon-seed-overwrites|||        if (from == null || to.exists() || !
 Engines.kt|||race-no-seed|||            val seeded = all.flatMap { listOfNotNull(it, it.upstreamC) + it.warpsC }.filter { it.seedPsiphon() }.map { it.name }|||            val seeded = emptyList<String>()
 Engines.kt|||psiphon-own-dir|||    private val psDir = File(ctx.filesDir, "id/${PsiphonDirs.key(name)}/psiphon").path|||    private val psDir = File(ctx.filesDir, "id/$name/psiphon").path
 # round 2 (Windows 0.11.6 stability port)
-LinkHealth.kt|||reconnect-cap-per-instance|||class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val history: ReconnectLog = ReconnectLog()) {|||class LinkHealth(startNoData: Boolean = false, now: Long = 0, @Suppress("UNUSED_PARAMETER") shared: ReconnectLog = ReconnectLog()) {\n    private val history = ReconnectLog()
+LinkHealth.kt|||reconnect-cap-per-instance|||class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val history: ReconnectLog = ReconnectLog()) {|||class LinkHealth(startNoData: Boolean = false, now: Long = 0, history: ReconnectLog = ReconnectLog()) {\n    private val history = ReconnectLog()
 LinkHealth.kt|||auto-tries-1|||        const val AUTO_RECONNECT_TRIES = 6|||        const val AUTO_RECONNECT_TRIES = 1
 LinkHealth.kt|||respawn-unlimited|||        return ++used <= max|||        return true
 LinkHealth.kt|||respawn-never|||        return ++used <= max|||        return false
