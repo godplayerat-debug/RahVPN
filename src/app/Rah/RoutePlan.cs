@@ -148,6 +148,18 @@ internal static class RoutePlan
 		return l;
 	}
 
+	/// <summary>
+	/// 0.11.6 fix (مورد ۶، گزارش ۲۰۲۶-۱۲-۱۸): شاخه‌های هر روش rah-outline در هر حالت. حالت «اتصال مستقیم» فقط مستقیمِ واقعی (pure،
+	/// ByeDPI روی اینترنت خود کاربر، بدون هیچ سرور) است؛ قبلاً با «راه خروج» خودکار (پیش‌فرض race) direct-nat64 و direct-psiphon هم
+	/// مسابقه می‌دادند و روش برنده «اتصال مستقیم + NAT64» با خروجی خارجی نشان داده می‌شد. NAT64/Psiphon در حالت‌های خودشان
+	/// (Outline، خروجی غیرایرانی، Psiphon) و در «خودکار» (direct-nat64 / direct-psiphon مثل قبل) می‌مانند.
+	/// </summary>
+	internal static List<string> ModeBranches(string method, string sel, bool autoMode, bool v6, bool hasPsiphon)
+	{
+		if (method == "direct" && !autoMode) return new List<string> { "pure" };
+		return RahBranches(sel, autoMode, v6, hasPsiphon);
+	}
+
 	/// <summary>بالادست بخش «اتصال مستقیم» حالت ترکیبی؛ null = اتصال مستقیم واقعی (ByeDPI روی اینترنت خود کاربر، بدون سرور).</summary>
 	internal static PlanItem HybridUpstream(string sel, string region, bool hasPsiphon) => sel switch
 	{

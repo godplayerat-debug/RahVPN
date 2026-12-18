@@ -159,7 +159,8 @@ internal sealed class Candidate : IDisposable
 	/// <summary>پورت SOCKS موتور rah-outline (در شاخهٔ NAT64 همان Port؛ در شاخهٔ Psiphon پورت بالادست aether).</summary>
 	internal readonly int HelperPort;
 	/// <summary>عنوان روش در لاگ/رابط («Outline» یا «اتصال مستقیم»).</summary>
-	internal string MethodTitle => Hybrid ? "حالت ترکیبی" : Direct ? "اتصال مستقیم" : "Outline";
+	/// 0.11.6 fix (مورد ۶): ByeDPI با خروج از NAT64/Psiphon «اتصال مستقیم» نامیده نمی‌شود (قبلاً «اتصال مستقیم + NAT64» با خروجی خارجی).
+	internal string MethodTitle => Hybrid ? "حالت ترکیبی" : Direct ? (Pure ? "اتصال مستقیم" : "ByeDPI") : "Outline";
 	/// <summary>Outline: NAT64 واقعاً فعال شد (IP مقصد = دروازهٔ خارجی) و نام دروازه.</summary>
 	internal volatile bool Nat64Active; internal volatile string Gateway;
 	/// <summary>یادداشتی که مسابقه بعد از وصل شدن در لاگ می‌آورد (مثلاً E111/E112 برای Outline).</summary>
@@ -398,7 +399,7 @@ internal sealed class Candidate : IDisposable
 				string sel = method == "outline" ? Methods.OutlineBranch : Methods.DirectBranch;
 				string ea = method == "direct" ? "-direct-strategy " + (m == Mode.Auto ? "auto" : Methods.DirectStrategy)
 					: m == Mode.Auto ? "-tls auto -dns auto" : $"-tls \"{Methods.OutlineTlsId}\" -dns \"{Methods.OutlineDnsId}\"";
-				foreach (var branch in RoutePlan.RahBranches(sel, m == Mode.Auto, v6, hasPs))
+				foreach (var branch in RoutePlan.ModeBranches(method, sel, m == Mode.Auto, v6, hasPs))
 				{
 					// کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
 					string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region(method == "outline" ? "outline.region" : "direct.region") : null;
@@ -859,8 +860,8 @@ internal sealed class Tunnel : IDisposable
 		var all = Candidate.For(mode, v6);
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
-				(mode == Mode.Outline || mode == Mode.Direct) && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
-		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline))
+				mode == Mode.Outline && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
+		if ((mode == Mode.Outline || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline))
 			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
 		await WaitPortsFreeAsync(all, log, ct);
 		if (all.Any(c => c.Nat64 && !c.Outline) && !v6)

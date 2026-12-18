@@ -207,7 +207,7 @@ foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'},
   $null = Press $mp.Id @('اتصال'); $tm = Get-Date; $ok = $false
   while (((Get-Date) - $tm).TotalSeconds -lt 200) { Start-Sleep 4; if ((Badge $mp.Id) -eq '● متصل') { $ok = $true; break } }
   $secs = [int]((Get-Date) - $tm).TotalSeconds
-  $methodLbl = ((All $mp.Id) | ForEach-Object { [W]::Text($_) } | Where-Object { $_ -in @('WireGuard','MASQUE','Psiphon','اتصال با NAT64','WARP در WARP','Outline + Psiphon','Outline + NAT64','اتصال مستقیم + Psiphon','اتصال مستقیم + NAT64') }) -join ','
+  $methodLbl = ((All $mp.Id) | ForEach-Object { [W]::Text($_) } | Where-Object { $_ -in @('WireGuard','MASQUE','Psiphon','اتصال با NAT64','WARP در WARP','Outline + Psiphon','Outline + NAT64','اتصال مستقیم + Psiphon','اتصال مستقیم + NAT64','ByeDPI + Psiphon','ByeDPI + NAT64','اتصال مستقیم (بدون سرور)','Outline (بدون سرور)') }) -join ','
   $trace = if ($ok) { (curl.exe -4 -s -m 12 https://www.cloudflare.com/cdn-cgi/trace) -split "`n" | Select-String 'ip=|loc=|warp=' } else { '' }
   Shot "09-mode-$($m.n)"
   Log "MODE_TEST $($m.n) connected=$ok after ${secs}s method='$methodLbl' trace: $($trace -join ' ')"

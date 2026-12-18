@@ -473,7 +473,8 @@ internal sealed class MainForm : Form
 		optLoading = true;
 		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 		void Sel(ComboBox c, Opt[] l, string id) { if (c.Items.Count != l.Length || c.Items[0] != l[0]) { c.Items.Clear(); c.Items.AddRange(l); } c.SelectedItem = Methods.Find(l, id); }
-		Sel(optBranch, Methods.Branches, direct ? Methods.DirectBranch : Methods.OutlineBranch);
+		// 0.11.6 fix (مورد ۶): «اتصال مستقیم» فقط مستقیمِ واقعی؛ کومبو یک گزینه دارد و غیرفعال است (ردیف می‌ماند تا چیدمان عوض نشود)
+		Sel(optBranch, direct ? Methods.DirectModeBranches : Methods.Branches, direct ? "direct" : Methods.OutlineBranch);
 		Sel(optStrat, direct ? Methods.DirectStrategies : Methods.OutlineTls, direct ? Methods.DirectStrategy : Methods.OutlineTlsId);
 		Sel(optDns, Methods.OutlineDns, Methods.OutlineDnsId);
 		optStratLbl.Text = direct ? "راهبرد ByeDPI" : "راهبرد TLS";
@@ -493,7 +494,7 @@ internal sealed class MainForm : Form
 		if (optLoading || loading) return;
 		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 		string b = (optBranch.SelectedItem as Opt)?.Id ?? "race", st = (optStrat.SelectedItem as Opt)?.Id ?? "auto";
-		if (direct) { Methods.DirectBranch = b; Methods.DirectStrategy = st; }
+		if (direct) { Methods.DirectStrategy = st; }
 		else { Methods.OutlineBranch = b; Methods.OutlineTlsId = st; Methods.OutlineDnsId = (optDns.SelectedItem as Opt)?.Id ?? "auto"; }
 		Methods.Save();
 		OptDescs();
@@ -999,11 +1000,11 @@ internal sealed class MainForm : Form
 			if ((Mode)mi == Mode.Hybrid)
 				Log("حالت ترکیبی: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ «مستقیم» و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود");
 			if ((Mode)mi == Mode.Direct)
-				Log($"اتصال مستقیم (ByeDPI): راه خروج {Methods.Find(Methods.Branches, Methods.DirectBranch).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
+				Log($"اتصال مستقیم (ByeDPI): فقط مستقیمِ واقعی (بدون NAT64/Psiphon/سرور) • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
 			// v0.11.1: راه خروج دستی و کشور Psiphon هر بخش در لاگ
 			{
 				var bk = BranchRegionKey((Mode)mi);
-				if (bk != null && ((Mode)mi == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon")
+				if (bk != null && (Mode)mi != Mode.Direct && Methods.OutlineBranch == "psiphon")
 					Log("کشور Psiphon: " + (Methods.Region(bk) ?? "خودکار"));
 				foreach (var (rk, gk) in RouteSlots((Mode)mi))
 				{
@@ -1240,8 +1241,10 @@ internal sealed class MainForm : Form
 		}
 		if (ol)
 		{
-			string br = (Mode)mode.SelectedIndex == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch;
-			outlineNote.Text = Tunnel.HasIPv6()
+			bool dm = (Mode)mode.SelectedIndex == Mode.Direct;
+			string br = Methods.OutlineBranch;
+			outlineNote.Text = dm ? "اتصال مستقیم واقعی: فقط اینترنت خود شما با شکستن TLS (ByeDPI)؛ بدون NAT64، Psiphon یا هیچ سروری."
+				: Tunnel.HasIPv6()
 				? (br == "psiphon" ? "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." : "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ عمومی NAT64؛ مستقیم نیست) هم مسابقه می‌دهد.")
 				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «Psiphon» یا «خودکار» را انتخاب کنید."
 					: "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.");
@@ -1294,7 +1297,7 @@ internal sealed class MainForm : Form
 				rgLbl[k + 1].Visible = rg[k + 1].Visible = rgShown[k + 1];
 			}
 			string bk = BranchRegionKey(m);
-			rgShown[0] = bk != null && (m == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon";
+			rgShown[0] = bk != null && m != Mode.Direct && Methods.OutlineBranch == "psiphon";
 			if (rgShown[0]) SelRegion(rg[0], Methods.Region(bk));
 			rgLbl[0].Visible = rg[0].Visible = rgShown[0];
 		}

@@ -30,6 +30,12 @@ internal static class Methods
 		new("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"),
 	};
 
+	/// <summary>
+	/// 0.11.6 fix (مورد ۶): «راه خروج» در حالت «اتصال مستقیم» فقط همین یک گزینه است (NAT64/Psiphon مستقیم نیستند و در حالت‌های
+	/// خودشان و «خودکار» می‌مانند). همان شناسهٔ «direct» از Branches.
+	/// </summary>
+	internal static readonly Opt[] DirectModeBranches = { Branches[1] };
+
 	/// <summary>v0.11.1: WireGuard / MASQUE / بخش WARP حالت ترکیبی: WARP از چه راهی وصل شود.</summary>
 	internal static readonly Opt[] WarpRoutes =
 	{

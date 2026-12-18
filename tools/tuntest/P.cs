@@ -388,6 +388,21 @@ namespace Rah { static class P {
 			Is("probe pins the physical interface (bind to its IP + IP_UNICAST_IF)", dd.Contains("(SocketOptionName)31, IPAddress.HostToNetworkOrder(ifIndex)") && dd.Contains("s.Bind(new IPEndPoint(bindLocal, 0));") && dd.Contains("TcpOutcomeAsync(new IPEndPoint(IPAddress.Parse(t.Ip), t.Port), local, ifIndex, DomesticTimeoutMs)"));
 		}
 
+		Console.WriteLine("── 0.11.6 fix: «Direct» mode = direct-pure only (NAT64/Psiphon are not direct) ──");
+		{
+			// REPRO (field 2026-12-18): Direct mode raced direct-nat64 + direct-psiphon (default «race» branch) → «اتصال مستقیم + NAT64» with a foreign exit
+			Is("REPRO Direct mode with the default «race» setting runs only the serverless branch", RoutePlan.ModeBranches("direct", "race", false, true, true).SequenceEqual(new[] { "pure" }), string.Join(",", RoutePlan.ModeBranches("direct", "race", false, true, true)));
+			Is("Direct mode ignores an old saved NAT64/Psiphon branch", RoutePlan.ModeBranches("direct", "nat64", false, true, true).SequenceEqual(new[] { "pure" }) && RoutePlan.ModeBranches("direct", "psiphon", false, false, true).SequenceEqual(new[] { "pure" }));
+			Is("Auto keeps the ByeDPI NAT64/Psiphon variants", string.Join(",", RoutePlan.ModeBranches("direct", "race", true, true, true)) == "nat64,psiphon");
+			Is("Outline mode unchanged (race = serverless + NAT64 + Psiphon)", string.Join(",", RoutePlan.ModeBranches("outline", "race", false, true, true)) == "pure,nat64,psiphon");
+			string root = FindRoot();
+			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
+			Is("candidate list uses ModeBranches", engSrc.Contains("RoutePlan.ModeBranches(method, sel, m == Mode.Auto, v6, hasPs)") && !engSrc.Contains("RoutePlan.RahBranches(sel, m == Mode.Auto"));
+			Is("REPRO ByeDPI over NAT64/Psiphon is not titled «اتصال مستقیم»", engSrc.Contains("Direct ? (Pure ? \"اتصال مستقیم\" : \"ByeDPI\")"));
+			string mf2 = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"));
+			Is("Direct UI offers only the serverless exit", mf2.Contains("direct ? Methods.DirectModeBranches : Methods.Branches") && !mf2.Contains("Methods.DirectBranch = b;"));
+		}
+
 		Console.WriteLine("── DropDiag: never blocks the watchdog/UI thread (GUI test hang in 9d104df) ──");
 		{
 			// REPRO: 9d104df ran «Log(await DropDiag.RunAsync(port))» inside MainForm.Watchdog on the UI thread.
