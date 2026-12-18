@@ -112,7 +112,10 @@ foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true; squeeze=$true}, @
       Log "  last option row '$($m.last)' $(Rc $lbl) inside visible body $(Rc $(if ($body) { $body } else { $main })) after scroll=$ok"
       if (-not $ok) { $fail++ }
       # 0.11.6: the status pill is not part of the scrolled body — still fully visible at the bottom of the scroll
-      if ($pill) { $pr = [L]::Rect($pill); $ok = $pr.Top -ge $mr.Top -and $pr.Bottom -le $view.Top + 2; Log "  status pill $(Rc $pill) still visible above the body after scrolling=$ok"; if (-not $ok) { $fail++ } }
+      # only when the body scrolls: without a scrolling body there is no body top to compare with ($view is the whole window, so
+      # «pill above the body» was always false — CI 50360702949 failed WireGuard and MASQUE on 1024x768, where they fit without scrolling)
+      if ($pill -and $body) { $pr = [L]::Rect($pill); $ok = $pr.Top -ge $mr.Top -and $pr.Bottom -le $view.Top + 2; Log "  status pill $(Rc $pill) still visible above the body after scrolling=$ok"; if (-not $ok) { $fail++ } }
+      elseif ($pill) { $pr = [L]::Rect($pill); $ok = $pr.Top -ge $mr.Top -and $pr.Bottom -le $mr.Bottom; Log "  status pill $(Rc $pill) inside the window (body does not scroll)=$ok"; if (-not $ok) { $fail++ } }
       Shot "10-layout-$($m.n)-bottom"
       if ($body) {
         [L]::SendMessage($body, 0x115, [IntPtr]6, [IntPtr]::Zero) | Out-Null; Start-Sleep 1   # SB_TOP

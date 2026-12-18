@@ -25,7 +25,7 @@ public static class NW {
 "@
 New-Item -ItemType Directory shots -Force | Out-Null
 $log = 'notif-test.log'; Remove-Item $log -ErrorAction SilentlyContinue
-function Log($m) { "[{0:HH:mm:ss}] $m" -f (Get-Date) | Tee-Object -Append $log }
+function Log([string]$m) { ('[{0:HH:mm:ss}] ' -f (Get-Date)) + $m | Tee-Object -Append $log }  # message is not a format string (a { } in it threw FormatException, CI 50360702949)
 function Shot($n, $procId) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
