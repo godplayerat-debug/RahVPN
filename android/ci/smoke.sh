@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Emulator smoke test: install, grant VPN consent via appops, Auto connect, verify system traffic exits via the winner,
 # disconnect (no engine processes may survive), reconnect Auto (verify again), split tunnel (sites bypass / sites only /
-# app bypass / app only, each applied while connected -> automatic reconnect), then Psiphon mode with a region (informational).
+# app bypass / app only, each applied while connected -> automatic reconnect), then Psiphon mode with a region and
+# v0.11.0 Gool / Direct (ByeDPI) / Outline / Hybrid (informational, one pass each).
 set -x
 APK="$1"; PKG=com.rahvpn.app; OUT=smoke; mkdir -p $OUT
 # shell (uid 2000) traffic goes through the VPN, unlike the app itself (excluded so aether doesn't loop)
 TRACE_CMD='if command -v curl >/dev/null; then curl -s -m 20 http://www.cloudflare.com/cdn-cgi/trace; else (printf "GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n"; sleep 12) | nc www.cloudflare.com 80; fi; echo "rc=$?"'
-engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon' | grep -v grep; }
+engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon|librahoutline|libciadpi' | grep -v grep; }
 R=$OUT/result.txt; : > $R
 
 # wait for RAH_CONNECTED, print seconds taken; $1 = max seconds
@@ -43,6 +44,13 @@ echo "direct (no VPN): cloudflare_ip=$BEFORE_IP ipify_ip=$IPIFY_BEFORE" | tee -a
 # main screen (idle)
 adb shell am start -n $PKG/.MainActivity --ei mode 0
 sleep 4; adb exec-out screencap -p > $OUT/screen-main.png
+# v0.11 neon UI: settings and log pages (bottom navigation), then back to home
+adb shell am start -n $PKG/.MainActivity --ei page 2
+sleep 2; adb exec-out screencap -p > $OUT/screen-settings.png
+adb shell am start -n $PKG/.MainActivity --ei page 1
+sleep 2; adb exec-out screencap -p > $OUT/screen-log.png
+adb shell am start -n $PKG/.MainActivity --ei page 0
+sleep 2
 
 # ---------- v0.10.6 notifications (bell): local test configs via the DUMP-guarded test receiver ----------
 NJSON='{ "announcement": { "id": "a-test", "title": "اعلان قدیمی (announcement)", "message": "قالب قدیمی هم یک اعلان حساب می‌شود." },
@@ -162,6 +170,79 @@ adb shell am start -n $PKG/.MainActivity --ez disconnect true
 sleep 8
 engines > $OUT/engines-final.txt
 echo "engines after final disconnect: $(wc -l < $OUT/engines-final.txt)" | tee -a $R
+# ---------- v0.11.0 (informational): Gool=5, Direct=6, Outline=7, Hybrid=8 — connect, exit via cloudflare trace, disconnect, no engine left ----------
+# $1 = mode index, $2 = label, $3 = max seconds to wait for RAH_CONNECTED
+mode_pass() {
+  local n=$1 label=$2 max=$3
+  adb logcat -c
+  adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode $n
+  local t; t=$(wait_connected $max); local mok=$([ "$t" -ge 0 ] && echo 1 || echo 0)
+  sleep 4
+  adb exec-out screencap -p > $OUT/screen-$label.png
+  # home scrolled down: speed / ping / exit / uptime cards while connected
+  adb shell input swipe 160 520 160 100 400; sleep 2
+  adb exec-out screencap -p > $OUT/screen-$label-stats.png
+  adb shell input swipe 160 150 160 600 400; sleep 1
+  trace_to $OUT/trace-$label.txt
+  adb logcat -d > $OUT/logcat-$label.txt
+  local w; w=$(grep -o "RAH_CONNECTED .*" $OUT/logcat-$label.txt | head -1)
+  local wip; wip=$(echo "$w" | grep -o "ip=[^ ]*" | cut -d= -f2); local aip; aip=$(ipof $OUT/trace-$label.txt)
+  echo "$label(mode $n): connected_in_app=$mok connect_s=$t $w after_ip=$aip after_loc=$(locof $OUT/trace-$label.txt)" | tee -a $R
+  grep " RahVPN" $OUT/logcat-$label.txt | grep -E "اجرای هم‌زمان|Outline:|اتصال مستقیم|Hybrid|RAH_|✓|✗|⚠|E1[0-9][0-9]|برنده|مسیرهای" | sed 's/^/  /' | tee -a $R
+  engines > $OUT/engines-$label-connected.txt
+  echo "  engines while connected: $(wc -l < $OUT/engines-$label-connected.txt) ($(awk '{print $4}' $OUT/engines-$label-connected.txt | xargs -n1 basename 2>/dev/null | sort | uniq -c | xargs))" | tee -a $R
+  if [ "$mok" = 1 ] && [ -n "$aip" ]; then
+    if [ "$label" = hybrid ]; then echo "${label^^}_TRAFFIC_VERIFIED (exit $aip; per-service route, direct may show the runner IP)" | tee -a $R
+    elif [ "$aip" = "$wip" ] && [ "$aip" != "$BEFORE_IP" ]; then echo "${label^^}_TUNNEL_VERIFIED ($aip)" | tee -a $R
+    else echo "${label^^}_TUNNEL_NOT_VERIFIED" | tee -a $R; fi
+  else echo "${label^^}_NOT_CONNECTED" | tee -a $R; fi
+  adb shell am start -n $PKG/.MainActivity --ez disconnect true
+  sleep 9
+  engines > $OUT/engines-$label-after.txt
+  echo "  engines after disconnect: $(wc -l < $OUT/engines-$label-after.txt)" | tee -a $R
+  cat $OUT/engines-$label-after.txt | sed 's/^/  left: /' | tee -a $R
+}
+mode_pass 5 gool 120
+mode_pass 6 direct 220
+mode_pass 7 outline 220
+mode_pass 8 hybrid 200
+adb shell am start -n $PKG/.MainActivity --ei mode 7
+sleep 3; adb exec-out screencap -p > $OUT/screen-outline-options.png
+adb shell am start -n $PKG/.MainActivity --ei mode 0
+sleep 2
+# ---------- v0.11.0: cancel while connecting (E501) — every engine must be gone ----------
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 0
+sleep 6
+adb shell am start -n $PKG/.MainActivity --ez disconnect true
+sleep 8
+adb logcat -d -s RahVPN:* > $OUT/logcat-cancel.txt
+engines > $OUT/engines-cancel.txt
+CANCEL_OK=0; grep -q "E501" $OUT/logcat-cancel.txt && [ "$(wc -l < $OUT/engines-cancel.txt)" = 0 ] && CANCEL_OK=1
+echo "cancel: E501_logged=$(grep -c E501 $OUT/logcat-cancel.txt) engines_left=$(wc -l < $OUT/engines-cancel.txt) CANCEL_OK=$CANCEL_OK" | tee -a $R
+
+# ---------- v0.11.0: watchdog — winner engine killed while connected (WireGuard) => E303, tunnel closed, no engine left ----------
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 2
+TW=$(wait_connected 120)
+WD_OK=0
+if [ "$TW" -ge 0 ]; then
+  sleep 3
+  WPID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
+  adb shell "su 0 kill -9 $WPID" 2>&1 | tee -a $OUT/watchdog-kill.txt
+  sleep 12
+  adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
+  adb exec-out screencap -p > $OUT/screen-watchdog-error.png
+  engines > $OUT/engines-watchdog.txt
+  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_TEARDOWN" $OUT/logcat-watchdog.txt && [ "$(wc -l < $OUT/engines-watchdog.txt)" = 0 ] && WD_OK=1
+fi
+echo "watchdog: connect_s=$TW killed_pid=$WPID E303=$(grep -c E303 $OUT/logcat-watchdog.txt 2>/dev/null) engines_left=$(wc -l < $OUT/engines-watchdog.txt 2>/dev/null) WATCHDOG_OK=$WD_OK" | tee -a $R
+grep -E "E30[0-9]|نگهبان|تاخیر" $OUT/logcat-watchdog.txt 2>/dev/null | sed 's/^/  /' | tee -a $R
+adb shell am start -n $PKG/.MainActivity --ez disconnect true
+sleep 4
+engines > $OUT/engines-final2.txt
+echo "engines after all mode passes: $(wc -l < $OUT/engines-final2.txt)" | tee -a $R
+
 adb shell "run-as $PKG sh -c 'for f in files/logs/*.log; do echo == \$f; tail -40 \$f; done'" > $OUT/aether-logs.txt 2>&1
 
 # ---------- screenshots: split settings (apps tab, sites tab), gear menu, main screen with split summary ----------
@@ -192,5 +273,11 @@ for g in SPLIT_SITES_BYPASS SPLIT_SITES_ONLY SPLIT_APP_BYPASS SPLIT_APP_ONLY SPL
   grep -q "^${g}_VERIFIED" $R || { echo "FAIL: $g not verified"; fail=1; }
 done
 [ "$NOTIF_OK" = 1 ] || { echo "FAIL: notifications bell/list"; fail=1; }
+# regression (0.11.0 first build): rah-outline built as GOOS=linux was killed by Android seccomp (SIGSYS) when it started ciadpi
+grep -q "^DIRECT_TUNNEL_VERIFIED" $R || { echo "FAIL: Direct (ByeDPI) did not connect"; fail=1; }
+grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; fail=1; }
+grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
+[ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
+[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not close the tunnel after the engine died (E303)"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

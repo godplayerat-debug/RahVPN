@@ -123,6 +123,22 @@ object Remote {
         } finally { c.disconnect() }
     }
 
+    /** گزارش کد خطا به ورکر: POST {worker}/api/v1/errors (بدون IP یا اطلاعات شخصی؛ فقط کد، نسخه، روش و جزئیات کوتاه) */
+    fun reportError(worker: String, clientId: String, code: String, detail: String?, mode: String, method: String?) {
+        if (!worker.startsWith("https://")) return
+        fun e(x: String?) = (x ?: "").replace("\\", "/").replace("\"", "'").replace("\r", " ").replace("\n", " ")
+        val d = e(detail).let { if (it.length > 160) it.substring(0, 160) else it }
+        val json = "{\"clientId\":\"$clientId\",\"code\":\"${e(code)}\",\"detail\":\"$d\",\"mode\":\"${e(mode)}\",\"method\":\"${e(method)}\"," +
+            "\"version\":\"$VERSION\",\"os\":\"Android ${e(android.os.Build.VERSION.RELEASE)}\",\"sentAt\":${System.currentTimeMillis() / 1000}}"
+        val c = open(worker.trimEnd('/') + "/api/v1/errors")
+        try {
+            c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 12000; c.readTimeout = 12000
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); c.setRequestProperty("User-Agent", "RahVPN-Android/$VERSION")
+            c.outputStream.use { it.write(json.toByteArray()) }
+            c.responseCode
+        } finally { c.disconnect() }
+    }
+
     fun cmp(a: String, b: String): Int {
         fun p(s: String) = (Regex("\\d+").findAll(s).take(4).map { it.value.toInt() }.toList() + listOf(0, 0, 0, 0)).take(4)
         val x = p(a); val y = p(b)
