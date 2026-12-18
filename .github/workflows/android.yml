@@ -112,6 +112,8 @@ jobs:
           if gradle -p android --no-daemon -q testReleaseUnitTest > /tmp/mut.log 2>&1; then echo "::error::mutant survived"; cp /tmp/Plan.kt.bak $F; exit 1; fi
           grep -o "PlanTest > [a-zA-Z]* FAILED" /tmp/mut.log || true
           cp /tmp/Plan.kt.bak $F; echo "mutant killed"
+      - name: Telemetry mutation check (0.11.2 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
+        run: bash android/ci/telmutants.sh
       - name: Verify APK
         run: |
           set -e

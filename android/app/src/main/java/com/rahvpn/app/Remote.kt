@@ -113,7 +113,7 @@ object Remote {
     fun heartbeat(worker: String, clientId: String, connected: Boolean, protocol: String?) {
         if (!worker.startsWith("https://")) return
         val json = "{\"clientId\":\"$clientId\",\"state\":\"${if (connected) "connected" else "online"}\",\"protocol\":\"${protocol ?: ""}\"," +
-            "\"version\":\"$VERSION\",\"sentAt\":${System.currentTimeMillis() / 1000}}"
+            "\"version\":\"${BuildId.forVersion(VERSION, BuildId.ANDROID)}\",\"sentAt\":${System.currentTimeMillis() / 1000}}" // 0.11.2: hidden build id (…a)
         val c = open(worker.trimEnd('/') + "/api/v1/heartbeat")
         try {
             c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 12000; c.readTimeout = 12000
@@ -136,6 +136,17 @@ object Remote {
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); c.setRequestProperty("User-Agent", "RahVPN-Android/$VERSION")
             c.outputStream.use { it.write(json.toByteArray()) }
             c.responseCode
+        } finally { c.disconnect() }
+    }
+
+    /** 0.11.2: POST a JSON body (telemetry); returns the HTTP status. */
+    fun post(url: String, json: String): Int {
+        val c = open(url)
+        try {
+            c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 15000
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8"); c.setRequestProperty("User-Agent", "RahVPN-Android/$VERSION")
+            c.outputStream.use { it.write(json.toByteArray()) }
+            return c.responseCode
         } finally { c.disconnect() }
     }
 

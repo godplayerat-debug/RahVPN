@@ -12,7 +12,8 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-const val VERSION = "0.11.0"
+/** 0.11.2: from build.gradle (was a hand-written constant that drifted: "0.11.0" in the 0.11.1 build). */
+val VERSION: String = BuildConfig.VERSION_NAME
 const val TELEGRAM = "https://t.me/rahvpnconnect"
 
 /** وضعیت مشترک بین سرویس VPN و صفحه (یک پروسه). */
@@ -63,25 +64,14 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Err.logDir = java.io.File(filesDir, "logs").apply { val f = java.io.File(this, "app.log"); if (f.length() > 1_000_000) f.delete() }
-        // گزارش کد خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه (ReportToWorker ویندوز)
-        Err.reporter = { code, detail -> reportError(code, detail) }
+        // 0.11.2: every error code → telemetry queue (TelClient → /api/v2/events, batched, deduped, offline file); crash handler
+        TelClient.init(this)
+        Err.reporter = { code, detail -> TelClient.mode = MainActivity.MODES.getOrElse(prefs(this).getInt("mode", 0)) { "" }; TelClient.report(code, detail) }
         // موتورهای جامانده از اجرای قبلی (کرش/بستن اجباری): پروسهٔ تازهٔ برنامه یعنی هیچ تونلی زنده نیست
         bg.execute { val k = Candidate.killStale(this); if (k > 0) State.log(Err.note(Err.StraysKilled, "$k پردازش (بعد از کرش قبلی)")) }
         bg.scheduleWithFixedDelay({ checkRemote() }, 0, 1, TimeUnit.HOURS)
         bg.scheduleWithFixedDelay({ beat() }, 5, 600, TimeUnit.SECONDS)
-    }
-
-    private var reported = 0
-    private val lastReport = HashMap<String, Long>()
-    private fun reportError(code: String, detail: String?) {
-        if (code == Err.Cancelled) return
-        synchronized(lastReport) {
-            if (reported >= 20) return
-            val t = lastReport[code]; if (t != null && System.currentTimeMillis() - t < 60_000) return
-            lastReport[code] = System.currentTimeMillis(); reported++
-        }
-        val mode = MainActivity.MODES.getOrElse(prefs(this).getInt("mode", 0)) { "" }
-        bg.execute { try { Remote.reportError(State.remote?.workerUrl ?: Remote.DEFAULT_WORKER, clientId(this), code, detail, mode, State.winner) } catch (_: Exception) { } }
+        bg.scheduleWithFixedDelay({ try { TelClient.tick(State.remote?.workerUrl ?: Remote.DEFAULT_WORKER) } catch (_: Exception) { } }, 20, 60, TimeUnit.SECONDS)
     }
 
     fun beat() = try {

@@ -27,11 +27,14 @@ class RahVpnService : VpnService() {
     private var active: Candidate? = null
     private var hevRunning = false
     private var proxy: SplitProxy? = null
-    @Volatile private var gen = 0   // هر اتصال/قطع یک نسل جدید؛ کارهای نسل قبلی لغو می‌شوند
+    @Volatile private var gen = 0
+    /** 0.11.2: false after the user pressed stop/cancel (or a coded failure); a teardown while true and with no recent code = silent drop (E310). */
+    @Volatile private var userWanted = false   // هر اتصال/قطع یک نسل جدید؛ کارهای نسل قبلی لغو می‌شوند
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                userWanted = false
                 if (State.status == State.S.Connecting || State.status == State.S.NoNetwork) { State.log(Err.note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); teardown("لغو شد") }
                 else teardown("قطع شد")
                 stopForegroundCompat(); stopSelf(); return START_NOT_STICKY
@@ -39,7 +42,7 @@ class RahVpnService : VpnService() {
             ACTION_CONNECT, ACTION_RECONNECT -> {
                 foreground("در حال اتصال…")
                 val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0))) { Mode.Auto }
-                teardown(null)
+                userWanted = false; teardown(null); userWanted = true
                 val my = ++gen
                 thread(name = "connect") { connect(mode, my) }
             }
@@ -113,12 +116,17 @@ class RahVpnService : VpnService() {
         State.socksPort = w.port
         State.exitIp = t.ip; State.exitLoc = t.loc; State.ping = -1
         State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • IP ${t.ip} (${t.loc})", w.title, w.name)
+        // 0.11.2 telemetry: session start, slow connect (E316)
+        TelClient.mode = mode.name; TelClient.session.connected(System.currentTimeMillis() / 1000); TelClient.latency.reset()
+        val connectSec = (System.currentTimeMillis() - t0) / 1000.0
+        Telemetry.slowConnectCode(connectSec)?.let { TelClient.report(it, null, (connectSec * 1000).toLong()) }
+        TelClient.q.flushSoon()
         State.log("متصل: ${w.title} از طریق ${w.name} — خروجی ${t.loc}/${t.colo}" + if (w.outline) (if (w.nat64Active) " (NAT64، دروازهٔ ${w.gateway})" else "") else " warp=${t.warp}")
         if (w.hybrid) State.log("مسیرهای حالت Hybrid " + hybridLine(w))
         android.util.Log.i("RahVPN", "RAH_CONNECTED method=${w.name} ip=${t?.ip} loc=${t?.loc} colo=${t?.colo} warp=${t?.warp}")
         foreground("متصل • ${w.title} • ${t.loc}")
         thread(isDaemon = true) { (application as App).beat() }
-        thread(isDaemon = true) { val ms = Latency.measure(w.port); if (my == gen) { State.ping = ms; State.changed(); State.log(if (ms >= 0) "تاخیر از داخل تونل: ${Latency.format(ms)}" else "تاخیر از داخل تونل: جواب نداد") } }
+        thread(isDaemon = true) { val ms = Latency.measure(w.port); TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }; if (my == gen) { State.ping = ms; State.changed(); State.log(if (ms >= 0) "تاخیر از داخل تونل: ${Latency.format(ms)}" else "تاخیر از داخل تونل: جواب نداد") } }
         watchNetwork(my, w)
         // نگهبان (هر ۵ ثانیه، Watchdog ویندوز): ۱) موتور زنده است؟ ۲) درخواست واقعی از تونل برای پینگ و وضعیت.
         // اتصال دوبارهٔ خودکار حذف شده: اگر موتور بسته شد تونل تمیز بسته می‌شود؛ اگر تونل پاسخ نداد فقط در لاگ (E301) گفته می‌شود.
@@ -126,7 +134,7 @@ class RahVpnService : VpnService() {
         while (my == gen) {
             Thread.sleep(5000)
             if (my == gen && !w.engineAlive) {
-                synchronized(this) { if (my != gen) return; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
+                synchronized(this) { if (my != gen) return; userWanted = false; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
                 stopForegroundCompat(); stopSelf(); return
             }
             // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
@@ -135,9 +143,14 @@ class RahVpnService : VpnService() {
             val okData = Trace.viaSocks(w.port, 4000) != null || Latency.measure(w.port, 4000) >= 0
             if (my != gen) return
             if (okData) {
-                if (dropNoted) State.log("تونل دوباره داده رد می‌کند ✓ (قطعی حدود ${(System.currentTimeMillis() - dropAt) / 1000} ثانیه)")
+                if (dropNoted) {
+                    State.log("تونل دوباره داده رد می‌کند ✓ (قطعی حدود ${(System.currentTimeMillis() - dropAt) / 1000} ثانیه)")
+                    val stall = (System.currentTimeMillis() - dropAt) / 1000.0 // 0.11.2: E311 with the stall length
+                    Telemetry.stallCode(stall)?.let { TelClient.report(it, null, (stall * 1000).toLong()) }
+                }
                 dead = 0; dropNoted = false
                 val ms = Latency.measure(w.port)
+                TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }
                 if (my == gen) { State.ping = ms; State.changed() }
                 continue
             }
@@ -146,6 +159,7 @@ class RahVpnService : VpnService() {
                 dropNoted = true; dropAt = System.currentTimeMillis() - 10_000
                 State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — اتصال دوبارهٔ خودکار انجام نمی‌شود؛ برای اتصال دوباره «قطع» و بعد «اتصال» را بزنید")
                 DropDiag.start(this, w.port) { State.log(it) }
+                thread(isDaemon = true) { if (!TelClient.dnsWorks()) TelClient.report(TelCodes.DnsFail, "system resolver via VPN, 3 s") } // 0.11.2: E314
             }
         }
     }
@@ -259,6 +273,7 @@ class RahVpnService : VpnService() {
 
     private fun fail(my: Int, msg: String) {
         if (my != gen) return
+        userWanted = false
         State.log("خطا: $msg")
         teardown(null)
         State.error = if (msg.length > 90) msg.substring(0, 90) + "…" else msg
@@ -266,8 +281,10 @@ class RahVpnService : VpnService() {
         stopForegroundCompat(); stopSelf()
     }
 
-    @Synchronized private fun teardown(msg: String?) {
+    @Synchronized private fun teardown(msg: String?, why: String = "teardown") {
         gen++
+        val nowS = System.currentTimeMillis() / 1000; val up = TelClient.session.connectedFor(nowS)
+        TelClient.session.ended(userWanted, nowS)?.let { TelClient.report(it, why, if (up >= 0) up * 1000 else -1) }
         State.socksPort = null; State.ping = -1; State.exitIp = null; State.exitLoc = null
         netCb?.let { try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } catch (_: Exception) { } }; netCb = null
         if (hevRunning) { try { TProxyService.TProxyStopService() } catch (_: Throwable) { }; hevRunning = false }
@@ -293,8 +310,9 @@ class RahVpnService : VpnService() {
             (if (st.wins.isEmpty()) "" else "، برنده‌ها ${st.wins}") + ")"
     }
 
-    override fun onRevoke() { teardown("قطع شد (مجوز VPN گرفته شد)"); stopForegroundCompat(); stopSelf() }
-    override fun onDestroy() { if (tun != null || active != null) teardown("قطع شد"); super.onDestroy() }
+    // 0.11.2: another VPN took over / the system destroyed the service while connected → E310 (no error code otherwise)
+    override fun onRevoke() { teardown("قطع شد (مجوز VPN گرفته شد)", "revoked"); userWanted = false; stopForegroundCompat(); stopSelf() }
+    override fun onDestroy() { if (tun != null || active != null) teardown("قطع شد", "service destroyed"); userWanted = false; super.onDestroy() }
 
     private fun foreground(text: String) {
         val nm = getSystemService(NotificationManager::class.java)
