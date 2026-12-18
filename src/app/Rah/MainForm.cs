@@ -1078,7 +1078,7 @@ internal sealed class MainForm : Form
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
 			busy = false;
-			health.Begin(t0.StartedWithoutData, healthClock.Elapsed);
+			health.Begin(t0.StartedWithoutData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time
 			SetState(t0.StartedWithoutData ? State.OnNoData : State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc); stExit.FlagCode = t?.Loc; stExit.Note = UiText.ExitNote(a.Hybrid); // 0.11.6 fix: ترکیبی → «گوگل/یوتیوب: مستقیم»

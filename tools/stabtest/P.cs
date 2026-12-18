@@ -132,6 +132,37 @@ namespace Rah { static class P {
 			Ok("bytes flowing while red: no engine restart/reconnect on a busy link", nacts.All(x => x == LinkHealth.Act.None), string.Join(",", nacts));
 		}
 
+		Console.WriteLine("── 0.11.6 fix: engine restarts give Psiphon time to re-establish (field 2026-12-18 psiphon-nl / warp-via-psiphon) ──");
+		{
+			// field: no data after TUN up → restart at 8 s, again at 21-31 s (10 s gap), Psiphon needs 10-46 s to re-establish,
+			// so every restart killed the previous re-establish → dead 63-105 s until the auto reconnect (a fresh race).
+			// model: the engine passes data again 25 s after its LAST restart (Psiphon connected in 17 s on this line).
+			string Sim(double setup, out double okAt)
+			{
+				var h = new LinkHealth(); h.Begin(true, S(0), setup); double last = -1; okAt = -1; var log = new System.Collections.Generic.List<string>();
+				for (double t = 1.5; t < 120; t += 1.5)
+				{
+					bool ok = last >= 0 && t - last >= 25;
+					var a = h.Probe(ok, S(t), true);
+					if (ok) { okAt = t; break; }
+					if (a == LinkHealth.Act.RestartEngine) { last = t; log.Add("R" + t); }
+					if (a == LinkHealth.Act.Reconnect) { log.Add("X" + t); break; }
+				}
+				return string.Join(",", log);
+			}
+			string ps = Sim(17, out double psOk);
+			Ok("REPRO Psiphon (setup 17 s, re-establish 25 s): data back without an auto reconnect (old: 2nd restart at +10 s, then reconnect)", psOk > 0 && psOk <= 40 && !ps.Contains("X"), ps + " ok@" + psOk);
+			var g = new LinkHealth(); g.Begin(false, S(0), 17);
+			Ok("Psiphon restart gap = 1.5 × setup + 5 s", Math.Abs(g.RestartGap - 30.5) < 0.01, g.RestartGap.ToString());
+			var w = new LinkHealth(); w.Begin(false, S(0), 46);
+			Ok("Psiphon gap capped (MaxSetupGapSec)", w.RestartGap == LinkHealth.MaxSetupGapSec, w.RestartGap.ToString());
+			var f = new LinkHealth(); f.Begin(false, S(0));
+			Ok("non-Psiphon engines keep the fast 10 s repair gap", f.RestartGap == LinkHealth.RestartGapSec);
+			string wg = Sim(0, out double _);
+			Ok("non-Psiphon: still two quick restarts 10 s apart", wg.StartsWith("R") && wg.Split(',').Length >= 2, wg);
+			var r = new LinkHealth(); r.Begin(false, S(0), 0);
+			Ok("wiring: MainForm passes the Psiphon engine's connect time", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("health.Begin(t0.StartedWithoutData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);"));
+		}
 		Console.WriteLine("── 0.11.6 fix: watchdog probe timeout follows the tunnel RTT (Psiphon field test 2026-12-18) ──");
 		{
 			// psiphon US/LAX: in-tunnel latency 1.3 s, fresh HTTPS probe through the TUN 4.5-7.5 s → every probe timed out at 3-4 s → E301 + engine restart

@@ -58,11 +58,21 @@ internal sealed class LinkHealth
 	}
 
 	/// <summary>تونل تازه (بعد از هر اتصال یا اتصال دوبارهٔ خودکار): وضعیت داده از نو، ولی شمارش اتصال‌های دوبارهٔ خودکار می‌ماند.</summary>
-	internal void Begin(bool startNoData, TimeSpan now)
+	internal void Begin(bool startNoData, TimeSpan now, double engineSetupSec = 0)
 	{
+		SetupSec = engineSetupSec > 0 ? engineSetupSec : 0;
 		noData = startNoData; fails = startNoData ? NoDataAfterFails : 0; badSince = startNoData ? now : (TimeSpan?)null;
 		restarts = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1);
 	}
+
+	/// <summary>
+	/// 0.11.6 fix (field 2026-12-18, psiphon-nl / warp-via-psiphon / wg-psiphon): موتورهای Psiphon دوباره‌وصل‌شدن را 10-46 ثانیه
+	/// طول می‌دهند؛ ترمیم دوم ۱۰ ثانیه بعد از اولی همان دوباره‌وصل‌شدن را می‌کشت و تونل تا اتصال دوبارهٔ خودکار (63-105 ثانیه) مرده می‌ماند.
+	/// فاصلهٔ ترمیم‌ها و اتصال دوبارهٔ خودکار بعد از ترمیم = دست‌کم ۱٫۵ برابر زمان اتصال همین موتور + ۵ ثانیه (سقف MaxSetupGapSec).
+	/// </summary>
+	internal double SetupSec { get; private set; }
+	internal const double MaxSetupGapSec = 60;
+	internal double RestartGap => Math.Max(RestartGapSec, SetupSec > 0 ? Math.Min(MaxSetupGapSec, 1.5 * SetupSec + 5) : 0);
 
 	internal bool NoData => noData;
 	internal int Fails => fails;
@@ -121,13 +131,13 @@ internal sealed class LinkHealth
 			if (now - lastRestart >= TimeSpan.FromSeconds(NetBackRestartGapSec)) { restarts++; lastRestart = now; badSince = now; return Act.RestartEngine; }
 		}
 		var bad = now - badSince.Value;
-		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && AutoReconnectAllowed(now))
+		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now))
 		{
 			autoReconnects.Enqueue(now);
 			badSince = now; restarts = 0;
 			return Act.Reconnect;
 		}
-		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGapSec))
+		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGap))
 		{
 			restarts++; lastRestart = now;
 			return Act.RestartEngine;
