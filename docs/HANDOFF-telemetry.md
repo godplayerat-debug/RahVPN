@@ -104,4 +104,6 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
   worker.js byte-identical except final newline, settings.json, deployment.json, schema.json, data-hb.json 253 rows, data-er.json 452 rows).
 - PC (DESKTOP-V2ORS14, owner allowed for builds/tests, C: only): C:\RahVPN-build (rv clone, .NET 8 SDK 8.0.428 zip download with resume +
   sha512 check → C:\RahVPN-build\dotnet). No VPN connect, no scheduled tasks.
-- Commits: see git log; each push updates this file.
+- CI 50308856283 (b8d5fe4) red at «Build Release»: the version guard still expected 0.11.6* while the app is 0.11.7 (telemetry
+  mutants passed before it: 34 killed). Guard → 0.11.7*. (Step «Same memory test against unpatched upstream ciadpi» fails by design, informational.)
+- Commits: f6d71dd (CI test gap + worker), then the version-guard fix; each push updates this file.

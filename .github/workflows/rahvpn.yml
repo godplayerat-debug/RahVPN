@@ -104,7 +104,7 @@ jobs:
         run: |
           dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config "-p:SourceRevisionId=${{ github.sha }}" 2>&1 | Tee-Object build.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.11.6*')) { throw "wrong version $v" }
+          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.11.7*')) { throw "wrong version $v" }
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe.config . -Force
       - name: sing-box config check (app-generated)
