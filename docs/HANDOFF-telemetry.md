@@ -122,3 +122,35 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
 - Worker DEPLOYED 17:51 (version a346c72e-a45c-426e-ac83-dfecc4ddf98c, deployment 708ed1ab); migration 0002 applied to rahvpn-stats
   (ev + ev_t + ev_id_t). Live check: v1 stats/errors OK, v2 errors OK (452 legacy rows merged: windows 305, android 147), v2 test batch
   stored + counted, test rows deleted (ev = 0 rows). Previous version (rollback): 7a9295cc-3393-4878-b5ed-4cdef77a8f31 / backup above.
+
+## Session 3 (2026-12-18 18:06-, third agent)
+- PC SDK: the single downloader C:\RahVPN-build\dlr.ps1 (only process touching the parts) joined 18 × 16 MB parts, SHA512 matched
+  (cce1dc5c…5b51c21), extracted → C:\RahVPN-build\dotnet (SDK 8.0.428), parts removed by the script. Nothing re-fetched.
+- PC tests on 1c01f1b: teltest net8 + net48 ALL OK incl. the real cmd.exe helper runs (success + rollback). The Windows-only mutant
+  upd-helper-echo-handle SURVIVED on the PC too → it is EQUIVALENT: cmd.exe writes identical bytes for «echo ok 0.11.7> f» and
+  «(echo ok 0.11.7)> f» (".7>" is not handle 7; only « 7>» is). CI 50316639387 would fail on it in «Telemetry + update unit test».
+- Real bug found on the way (fixed in d0f3795): Newest() accepts any windows-v tag whose part before +/- parses, and HelperScript pasted
+  the raw tag remainder into «(echo ok …)>» → a tag like windows-v0.11.8-x&cmd ran cmd, a ')' broke the result line (false E605).
+  Fix: UpdatePlan.Canonical() (digits+dots, null if Parse rejects); HelperScript writes only that, throws on unparsable (StartHelper
+  catches → E605). REPRO tests: script text + refuse unparsable (FAIL on 1c01f1b, all platforms), real cmd.exe run with suffix
+  «-a&echo pwned>"…")» → result «ok 9.9.9», no file (Windows). Mutants +upd-helper-raw-version, +upd-canonical-raw (killed on Linux);
+  upd-helper-echo-handle removed from mutants.txt with the reason as a comment.
+- PC local package (owner test, not CI): C:\RahVPN-test\0.11.7-local\RahVPN-0.11.7-test-Windows-x64.zip + SHA256SUMS.txt — app built on
+  the PC from d0f3795 (SDK 8.0.428, -c Release, SourceRevisionId = sha, version 0.11.7+d0f3795…), engines copied from
+  C:\RahVPN-test\0.11.6-9971711-local\engines (src/outline, src/byedpi, byedpi-patches unchanged since 9971711/9792c05; aether, sing-box,
+  wintun match the CI sha256 pins), .srs from the repo. App not started.
+- Android CI 50316695663 (1c01f1b): build job green. APKs in sandbox /workspace/work/out/android-1c01f1b/ (+ SHA256SUMS.txt): all four
+  (arm64-v8a, armeabi-v7a, x86_64, universal) have one v2 signer, cert sha256 406b9b7c…b08fc0 = CI EXPECTED; CI «Verify APK» already
+  checks universal + per-ABI against that pin (no CI change needed). Checker: /workspace/work/apkcert.py (sandbox).
+- PC mutants (d0f3795, SDK 8.0.428, fresh build per mutant): Windows helper set upd-helper-no-wait/-no-backup/-mirror-app/-no-rollback,
+  upd-helper-raw-version, upd-canonical-raw: 6/6 killed. A full run was started first (8/8 killed: build-no-suffix … batch-uncapped) but
+  stopped: ~3 min/mutant on that PC → ~3 h for 61; the rest are covered on Linux and by CI telmutants.ps1. Cosmetic: telmutants.ps1 prints
+  the first «FAIL » match case-insensitively (shows «upd result fail → E605» as the reason); the verdict uses the exit code and is right.
+- PC left clean: no RahVPN-build process running, no scheduled task, %TEMP% telmut-*/Tel-*.cs/rah-upd-* removed (teltest helper runs leave
+  rah-upd-* dirs because the cleanup races the relaunched stand-in exe — harmless, open). The owner's own 0.11.3 instance was running from
+  Downloads and was not touched.
+- CI at 15:18 UTC (check budget used): 50316639387 (1c01f1b) and 50318507778 (d0f3795) both in progress before «Telemetry + update unit
+  test». Expected: 1c01f1b goes red there (MUTANT upd-helper-echo-handle SURVIVED — confirmed on the PC); d0f3795 should pass it.
+  NEXT: when 50318507778 is green, download artifact RahVPN-0.11.7-test-Windows-x64 → /workspace/work/out/, record size + sha256.
+  Android 50316695663 (1c01f1b, build + emulator smoke) = success; d0f3795 changes Windows files only.
+- Commits: d0f3795 (helper canonical version + tests/mutants), then this handoff update.
