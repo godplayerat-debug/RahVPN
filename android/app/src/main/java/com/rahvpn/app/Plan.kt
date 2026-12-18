@@ -424,3 +424,18 @@ class Disposer {
         return try { f.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS); true } catch (_: Exception) { false }
     }
 }
+
+/**
+ * 0.11.6a fix (آمار ورکر ۲۰۲۶-۱۲-۱۸: اندروید ۰ بار E102 در ۷۲ ساعت با وجود کاربران «فقط آنلاین»): شکست نهایی مسابقه («هیچ روشی وصل نشد»)
+ * با رشتهٔ خام "[E102] …" ساخته می‌شد نه Err.note، پس هرگز به ورکر نمی‌رسید؛ فقط خطای تک‌تک روش‌ها (E110، E120، …) می‌رسید که از
+ * شکست کاربر قابل تشخیص نیست. حالا یک E102 با حالت و خلاصهٔ علت هر روش ثبت می‌شود.
+ */
+object RaceSummary {
+    private val code = Regex("\\[(E\\d{3})]")
+    fun codeOf(why: String?): String = why?.let { code.find(it)?.groupValues?.get(1) } ?: "?"
+    /** «Auto: wg E120, psiphon ?, …» (سقف ۲۴۰ نویسه). */
+    fun line(mode: String, results: List<Pair<String, String?>>): String {
+        val s = "$mode: " + results.joinToString(", ") { (n, why) -> "$n ${codeOf(why)}" }
+        return if (s.length > 240) s.substring(0, 239) + "…" else s
+    }
+}

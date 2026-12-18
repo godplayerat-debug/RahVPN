@@ -80,3 +80,16 @@ Root causes found by code reading (each with a REPRO in DebugFixTest + WiringTes
    label. Fix: `ForeignPref` (real exit loc; late foreign wins only if ping ≤ 2 × fallback + 200 ms, owner-approved).
 Local: DebugFixTest/PlanTest/WiringTest 38/38 (kotlinc+JUnit, InstaBox), dbgmutants 61/61 killed (RUN=kotlinc), full main-source
 compile vs android-34 android.jar OK (`/data/home/adcompile.sh` on InstaBox, stubs for R/BuildConfig).
+
+## Round 3 (18 Dec, 20:50 +0330) — live worker data + CI 50339828320 results
+Worker (public endpoints, read-only, 20:25): live 51 users (45 connected, 6 online-only; 25 on 0.10.6, 11 on 0.11.2a,
+10 on 0.11.0, 3 on 0.11.6a); 72 h codes: Android 214 (E301 54, E110 42, E105 28, E116 14, E601 10, E316 9, E111 9, E119 9,
+E120 7, E303 6 …; 0.11.0a = 164 of them), Windows 314 (E301 110, E404 43, E203 23, E102 23, E110 16 …). Full tables:
+`/workspace/work/stats/breakdown-2026-12-18.md` (sandbox). Per-method data exists only in the last ~75 «recent» rows.
+14. **Android never reported a final connect failure**: «هیچ روشی وصل نشد» was a raw "[E102] …" string, not Err.note → 0 Android
+   E102 in 72 h although users stay «online only»; only per-method race failures (E110/E120 …, which happen on successful
+   connects too) reached the worker. Fix: `Err.note(Err.RaceFailed, RaceSummary.line(mode, method → code))`.
+CI 50339828320 (f718845): build green (61 mutants), cycles before/after 28/28 both (emulator in the US does not reproduce
+the Iranian failures; «slow» profile had no effect — now netem + measured RTT), Auto time-to-data 10.7 → 8.7 s, «متصل» at
+TUN up ≈ 6.4 s; smoke failed only on the new watchdog check (RAH_TEARDOWN of the connect's own pre-teardown) — fixed.
+cycles.sh: per-cycle logcat marker (a stale line gave «ok 1s» twice).

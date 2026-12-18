@@ -64,4 +64,10 @@ class WiringTest {
         val m = src("MainActivity.kt")
         assertTrue("red no-data status", m.contains("if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) }"))
     }
+
+    /** 0.11.6a: شکست نهایی (E102) از Err.note می‌گذرد تا به ورکر برسد؛ خلاصه از مسابقه. */
+    @Test fun raceFailureReported() {
+        assertTrue(src("RahVpnService.kt").contains("fail(my, Err.note(Err.RaceFailed, Candidate.lastFailure ?: mode.name)"))
+        assertTrue(src("Engines.kt").contains("lastFailure = if (winner == null && !cancelled()) RaceSummary.line(mode.name, all.map"))
+    }
 }

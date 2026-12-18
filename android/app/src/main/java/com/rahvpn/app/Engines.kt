@@ -489,6 +489,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         @Volatile var freshScan = false
         /** نتیجهٔ آخرین تشخیص IPv6 مسابقه. */
         @Volatile var lastV6 = false
+        /** 0.11.6a: خلاصهٔ آخرین مسابقهٔ ناموفق (RaceSummary) برای گزارش E102. */
+        @Volatile var lastFailure: String? = null
 
         /** کاندیداهای یک حالت انتخابی (Plan.specs = Candidate.For ویندوز). */
         fun forMode(ctx: Context, m: Mode, region: String?, opts: MethodOpts, v6: Boolean): List<Candidate> =
@@ -667,6 +669,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 if (winner == null && fallback != null && pending.none { it.foreign }) winner = fallback
             }
             if (winner == null) winner = fallback
+            lastFailure = if (winner == null && !cancelled()) RaceSummary.line(mode.name, all.map { it.name to (it.why ?: if (it in pending) "[${Err.Timeout}]" else null) }) else null
             all.forEach { if (it !== winner) it.dispose() }
             if (cancelled()) { winner?.dispose(); return null }
             return winner

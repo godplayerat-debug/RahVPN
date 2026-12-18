@@ -236,8 +236,9 @@ if [ "$TW" -ge 0 ]; then
   adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
   adb exec-out screencap -p > $OUT/screen-watchdog-error.png
   engines > $OUT/engines-watchdog.txt
-  # 0.11.6a (Windows 0.11.6 parity): a dead winner engine is restarted with the TUN kept (max 3 per 5 min), not torn down
-  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_ENGINE_RESPAWN" $OUT/logcat-watchdog.txt && ! grep -q "RAH_TEARDOWN" $OUT/logcat-watchdog.txt && [ "$(wc -l < $OUT/engines-watchdog.txt)" -gt 0 ] && WD_OK=1
+  # 0.11.6a (Windows 0.11.6 parity): a dead winner engine is restarted with the TUN kept (max 3 per 5 min), not torn down.
+  # (the connect's own pre-teardown logs RAH_TEARDOWN too — only a teardown AFTER the respawn counts; CI 50339828320)
+  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_ENGINE_RESPAWN" $OUT/logcat-watchdog.txt && ! sed -n '/RAH_ENGINE_RESPAWN/,$p' $OUT/logcat-watchdog.txt | grep -q "RAH_TEARDOWN" && [ "$(wc -l < $OUT/engines-watchdog.txt)" -gt 0 ] && WD_OK=1
 fi
 echo "watchdog: connect_s=$TW killed_pid=$WPID E303=$(grep -c E303 $OUT/logcat-watchdog.txt 2>/dev/null) engines_left=$(wc -l < $OUT/engines-watchdog.txt 2>/dev/null) WATCHDOG_OK=$WD_OK" | tee -a $R
 grep -E "E30[0-9]|نگهبان|تاخیر" $OUT/logcat-watchdog.txt 2>/dev/null | sed 's/^/  /' | tee -a $R

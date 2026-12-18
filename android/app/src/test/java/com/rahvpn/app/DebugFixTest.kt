@@ -205,4 +205,11 @@ class DebugFixTest {
         assertFalse(b.take(s(30.0)))
         assertTrue(b.take(s(331.0)))
     }
+
+    /** REPRO (ورکر: اندروید ۰ بار E102 در ۷۲ ساعت): شکست نهایی مسابقه با خلاصهٔ علت هر روش گزارش می‌شود. */
+    @Test fun raceFailureSummary() {
+        assertEquals("Auto: wg E120, psiphon ?, masque E502", RaceSummary.line("Auto", listOf("wg" to "[E120] دروازه", "psiphon" to null, "masque" to "[E502]")))
+        assertEquals("E110", RaceSummary.codeOf("[E110] Outline: هیچ راهبردی")); assertEquals("?", RaceSummary.codeOf("موتور بسته شد"))
+        assertEquals(240, RaceSummary.line("Auto", (1..50).map { "wg-nat64-fi$it" to "[E121]" }).length)
+    }
 }

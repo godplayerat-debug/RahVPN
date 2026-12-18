@@ -96,7 +96,7 @@ class RahVpnService : VpnService() {
         val w = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled, wait)
         if (my == gen && timedOut()) { w?.dispose(); Candidate.freshScan = true; if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.Timeout, "${capMs / 1000} ثانیه")); return }
         if (cancelled()) { w?.dispose(); return }
-        if (w == null) { Candidate.freshScan = true; if (!retryAuto(mode, my, auto, attempt)) fail(my, "[${Err.RaceFailed}] هیچ روشی وصل نشد. لاگ‌ها: ${File(filesDir, "logs").path}"); return }
+        if (w == null) { Candidate.freshScan = true; if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.RaceFailed, Candidate.lastFailure ?: mode.name) + " • لاگ‌ها: ${File(filesDir, "logs").path}"); return }
         val split = Split.load(this)
         synchronized(this) {
             if (cancelled()) { w.dispose(); return }

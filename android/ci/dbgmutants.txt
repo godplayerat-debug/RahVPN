@@ -51,7 +51,7 @@ Plan.kt|||drain-no-wait|||        return try { f.get(maxMs, java.util.concurrent
 RahVpnService.kt|||service-verify-then-on|||        State.socksPort = w.port; State.ping = -1; State.noData = false\n        State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • بررسی عبور داده…", w.title, w.name)|||        State.socksPort = w.port; State.ping = -1; State.noData = false
 RahVpnService.kt|||service-nodata-fails|||            Candidate.freshScan = true\n            State.noData = true|||            fail(my, Err.note(Err.NoSystemTraffic, "روش ${w.name}")); return\n            State.noData = true
 RahVpnService.kt|||service-own-history|||        val lh = LinkHealth(history = reconnects);|||        val lh = LinkHealth();
-RahVpnService.kt|||service-no-retry|||if (!retryAuto(mode, my, auto, attempt)) fail(my, "[${Err.RaceFailed}]|||if (true) fail(my, "[${Err.RaceFailed}]
+RahVpnService.kt|||service-no-retry|||if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.RaceFailed|||if (true) fail(my, Err.note(Err.RaceFailed
 RahVpnService.kt|||service-sync-dispose|||        disposer.post {\n            a?.stopGracefully()|||        run {\n            a?.stopGracefully()
 RahVpnService.kt|||service-no-drain|||        if (!disposer.drain(15_000)) State.log(|||        if (false) State.log(
 RahVpnService.kt|||service-no-netchange|||                lh.netChanged(false)\n|||\n
@@ -61,3 +61,8 @@ RahVpnService.kt|||service-manual-keeps-history|||                if (!auto) rec
 Engines.kt|||race-foreign-label|||                val cf = ForeignPref.isForeign(c.foreign, c.trace?.loc)|||                val cf = c.foreign
 Engines.kt|||race-foreign-any-latency|||                    if (ForeignPref.close(fm, bm)) { winner = c;|||                    if (true) { winner = c;
 MainActivity.kt|||ui-no-red|||if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) } else |||
+# worker data 2026-12-18: final race failure never reached telemetry
+RahVpnService.kt|||service-e102-raw|||fail(my, Err.note(Err.RaceFailed, Candidate.lastFailure ?: mode.name) + " • لاگ‌ها|||fail(my, "[${Err.RaceFailed}] " + (Candidate.lastFailure ?: mode.name) + " • لاگ‌ها
+Engines.kt|||race-no-summary|||            lastFailure = if (winner == null && !cancelled()) RaceSummary.line(|||            lastFailure = if (false) RaceSummary.line(
+Plan.kt|||summary-no-code|||    fun codeOf(why: String?): String = why?.let { code.find(it)?.groupValues?.get(1) } ?: "?"|||    fun codeOf(why: String?): String = "?"
+Plan.kt|||summary-no-cap|||        return if (s.length > 240) s.substring(0, 239) + "…" else s|||        return s

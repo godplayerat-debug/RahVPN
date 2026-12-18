@@ -16,12 +16,14 @@ adb shell dumpsys package $PKG | grep -m1 versionName | tee -a $R
 cycle() {
   local n=$1 label=$2 max=$3 t0 t res="fail" w="" codes
   adb logcat -c
+  # only lines after this marker count (CI 50339828320: a late line of the previous cycle survived «logcat -c» → «ok 1s» with the old winner)
+  adb shell log -p i -t RahVPN "RAH_CYCLE_START $PROFILE-$label-$CYC"
   t0=$(date +%s)
   adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode $n > /dev/null
   while :; do
     sleep 1
     t=$(( $(date +%s) - t0 ))
-    adb logcat -d -s RahVPN:I > $OUT/cur.txt
+    adb logcat -d -s RahVPN:I | sed -n "/RAH_CYCLE_START $PROFILE-$label-$CYC/,\$p" > $OUT/cur.txt
     if grep -q RAH_CONNECTED $OUT/cur.txt; then res=ok; break; fi
     if grep -q "RAH_FAILED" $OUT/cur.txt; then break; fi
     [ $t -ge $max ] && break
@@ -52,10 +54,16 @@ run_profile() {
 }
 
 run_profile fast
-# slow link: 250-600 ms extra latency each way, ~2 Mbit/s
+# slow link: 250-600 ms extra latency each way, ~2 Mbit/s. CI 50339828320: «adb emu network delay» had no visible effect
+# (slow == fast times), so also try netem inside the (rootable google_apis) emulator and record the RTT actually seen.
+rtt() { adb shell "ping -c 3 -W 3 1.1.1.1 2>&1 | tail -1"; }
+echo "rtt before shaping: $(rtt)" | tee -a $R
 adb emu network delay 250:600; adb emu network speed 2000:2000
+for dev in eth0 wlan0 radio0; do adb shell "su 0 tc qdisc replace dev $dev root netem delay 400ms 150ms rate 2mbit" 2>&1 | head -1 | sed "s/^/tc $dev: /" | tee -a $R; done
+echo "rtt after shaping: $(rtt)" | tee -a $R
 run_profile slow
 adb emu network delay none; adb emu network speed full
+for dev in eth0 wlan0 radio0; do adb shell "su 0 tc qdisc del dev $dev root" > /dev/null 2>&1; done
 
 echo "== summary (mode: ok/total, connect seconds of the ok ones)" | tee -a $R
 for p in fast slow; do
