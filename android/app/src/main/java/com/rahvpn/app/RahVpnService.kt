@@ -274,6 +274,7 @@ class RahVpnService : VpnService() {
     private fun fail(my: Int, msg: String) {
         if (my != gen) return
         userWanted = false
+        android.util.Log.i("RahVPN", "RAH_FAILED ${msg.take(120)}")
         State.log("خطا: $msg")
         teardown(null)
         State.error = if (msg.length > 90) msg.substring(0, 90) + "…" else msg
