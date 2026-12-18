@@ -113,7 +113,7 @@ internal static class Remote
 	internal static async Task HeartbeatAsync(string worker, bool connected, string protocol)
 	{
 		if (string.IsNullOrEmpty(worker) || !worker.StartsWith("https://")) return;
-		string json = $"{{\"clientId\":\"{ClientId()}\",\"state\":\"{(connected ? "connected" : "online")}\",\"protocol\":\"{protocol ?? ""}\",\"version\":\"{MainForm.Version}\",\"sentAt\":{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}}}";
+		string json = $"{{\"clientId\":\"{ClientId()}\",\"state\":\"{(connected ? "connected" : "online")}\",\"protocol\":\"{protocol ?? ""}\",\"version\":\"{BuildId.For(MainForm.Version, BuildId.Windows)}\",\"sentAt\":{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}}}"; // 0.11.7: hidden build id (…w)
 		try { using var r = await http.PostAsync(worker.TrimEnd('/') + "/api/v1/heartbeat", new StringContent(json, Encoding.UTF8, "application/json")); } catch { }
 	}
 
@@ -127,7 +127,7 @@ internal static class Remote
 		try { using var r = await http.PostAsync(worker.TrimEnd('/') + "/api/v1/errors", new StringContent(json, Encoding.UTF8, "application/json")); } catch { }
 	}
 
-	static string ClientId()
+	internal static string ClientId()
 	{
 		string f = Path.Combine(Paths.Root, "client-id");
 		try { if (File.Exists(f)) return File.ReadAllText(f).Trim(); Directory.CreateDirectory(Paths.Root); string id = Guid.NewGuid().ToString("N"); File.WriteAllText(f, id); return id; }

@@ -1,0 +1,28 @@
+# 0.11.7: every telemetry/update test must fail without the part it covers. Mutants are in tools/teltest/mutants.txt
+# (name ||| tel|upd ||| pattern ||| replacement; {NL} and {TAB} escapes). Builds tools/teltest against a mutated copy.
+param([string[]]$Only)
+$ErrorActionPreference = 'Stop'
+$files = @{ tel = 'src/app/Rah/Telemetry.cs'; upd = 'src/app/Rah/UpdatePlan.cs' }
+$props = @{ tel = 'TelemetrySrc'; upd = 'UpdateSrc' }
+$bad = 0; $n = 0
+foreach ($line in Get-Content tools/teltest/mutants.txt -Encoding utf8) {
+  if ($line -match '^\s*(#|$)') { continue }
+  $p = $line -split ' \|\|\| ', 4
+  if ($p.Count -lt 4) { $p = $line -split '\|\|\|', 4 }
+  $name = $p[0].Trim(); $kind = $p[1].Trim()
+  if ($Only -and -not ($Only -contains $name)) { continue }
+  $pat = $p[2].Replace('{NL}', "`n").Replace('{TAB}', "`t"); $rep = $p[3].Replace('{NL}', "`n").Replace('{TAB}', "`t")
+  $src = (Get-Content $files[$kind] -Raw -Encoding utf8) -replace "`r", ''
+  if (-not $src.Contains($pat)) { "MUTANT ${name}: pattern not found"; $bad++; continue }
+  $f = Join-Path ([IO.Path]::GetTempPath()) "Tel-$name.cs"
+  Set-Content -Path $f -Value $src.Replace($pat, $rep) -NoNewline -Encoding utf8
+  # fresh full build into its own folder (incremental builds of back-to-back mutants can reuse a stale dll)
+  $o = Join-Path ([IO.Path]::GetTempPath()) "telmut-$name"
+  $out = dotnet build tools/teltest/teltest.csproj --configfile NuGet.Config -f net8.0 --no-incremental "-p:$($props[$kind])=$f" -o $o 2>&1
+  if (-not ($out | Select-String 'error CS')) { $out = dotnet "$o/teltest.dll" 2>&1 }
+  $n++
+  if ($out | Select-String 'error CS') { "MUTANT $name BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
+  if ($LASTEXITCODE -eq 0) { "MUTANT $name SURVIVED (tests passed without the feature)"; $bad++ } else { "mutant $name killed: $(($out | Select-String 'FAIL ' | Select-Object -First 1))" }
+}
+"$n mutants, $bad problems"
+exit $(if ($bad -eq 0) { 0 } else { 1 })

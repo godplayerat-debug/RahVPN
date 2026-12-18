@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFrameworks>net8.0;net48</TargetFrameworks><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><LangVersion>12.0</LangVersion><TelemetrySrc Condition="'$(TelemetrySrc)' == ''">../../src/app/Rah/Telemetry.cs</TelemetrySrc><UpdateSrc Condition="'$(UpdateSrc)' == ''">../../src/app/Rah/UpdatePlan.cs</UpdateSrc></PropertyGroup>
+<ItemGroup Condition="'$(TargetFramework)' == 'net48'"><PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" /></ItemGroup>
+<ItemGroup><Compile Include="$(TelemetrySrc)" /><Compile Include="$(UpdateSrc)" Condition="Exists('$(UpdateSrc)')" /></ItemGroup></Project>

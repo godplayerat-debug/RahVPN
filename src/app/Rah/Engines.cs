@@ -185,6 +185,8 @@ internal sealed class Candidate : IDisposable
 	Proc proc, helper; volatile bool disposed; readonly object pl = new object();
 	internal Trace Trace; internal string Why; internal volatile string Stage;
 	internal TimeSpan Took;
+	/// <summary>0.11.7: download probe of the race phase 2 (KB/s; 0 = not measured) for the slow-speed report E315.</summary>
+	internal double RaceKBps;
 	/// <summary>0.11.5: آزمون‌های trace از داخل SOCKS همین روش در مسابقه (تعداد و آخرین نتیجه با ثانیه) برای لاگ E102.</summary>
 	internal volatile int Probes, ProbeStarts; internal volatile string LastProbe; internal double LoopAt = -1;
 	readonly Stopwatch life = Stopwatch.StartNew(); internal double Age => life.Elapsed.TotalSeconds;
@@ -1027,7 +1029,7 @@ internal sealed class Tunnel : IDisposable
 					hard.Cancel(); // هر سنجش نیمه‌کاره همین‌جا تمام می‌شود
 					var w = judge.Winner(finalists);
 					if (!w.Stable) log.Report("⚠ آزمون تأخیر روی هیچ نامزدی پایدار نبود؛ بهترین پینگ انتخاب شد");
-					winner = byEntry[w];
+					winner = byEntry[w]; winner.RaceKBps = w.KBps;
 					Backups.AddRange(finalists.Where(e => e != w).OrderBy(e => e.Stable ? 0 : 1).ThenBy(e => e.Score).ThenBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Take(2).Select(e => byEntry[e]));
 				}
 				log.Report($"انتخاب: {winner.Name} در ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»" + (budget.Total.HasValue ? $" (سقف {budget.Total.Value.TotalSeconds:0})" : ""));

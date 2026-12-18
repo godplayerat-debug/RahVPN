@@ -14,7 +14,7 @@ internal static class Program
 	/// معماری واقعی ویندوز. برنامه x64 است و روی ویندوز ARM شبیه‌سازی می‌شود؛ آنجا RuntimeInformation.OSArchitecture «X64» می‌گوید
 	/// و بستهٔ ARM64 به‌اشتباه «نسخهٔ اشتباه» نشان می‌داد. IsWow64Process2 (ویندوز ۱۰ ۱۷۰۹+) معماری بومی را می‌دهد.
 	/// </summary>
-	static bool OsIsArm64()
+	internal static bool OsIsArm64()
 	{
 		try { if (IsWow64Process2(GetCurrentProcess(), out _, out ushort native)) return native == 0xAA64; } catch { }
 		return System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
@@ -58,10 +58,12 @@ internal static class Program
 		try { SetErrorMode(0x0001 | 0x0002 | 0x8000); } catch { }
 		Application.EnableVisualStyles();
 		Application.SetCompatibleTextRenderingDefault(false);
-		Application.ThreadException += (s, e) => MessageBox.Show(e.Exception.Message, "راه");
+		TelClient.Init();
+		// 0.11.7: exception on the UI thread → E903 (app keeps running); unhandled exception → E902 written to the queue file before exit
+		Application.ThreadException += (s, e) => { TelClient.Report(Err.UiException, TelClient.ExceptionText(e.Exception)); MessageBox.Show(e.Exception.Message, "راه"); };
 		// Pass 5: کرش (استثنای مدیریت‌نشده روی thread دیگر): پیش از بسته شدن پردازش، موتورها و تونل بسته و شبکه پاک می‌شود
 		// (Job Object موتورها را هم می‌بندد، ولی sing-box کشته‌شده فرصت پاک کردن مسیرها/کارت را ندارد). بار بعد هم StartupCleanup.
-		AppDomain.CurrentDomain.UnhandledException += (s, e) => EmergencyCleanup();
+		AppDomain.CurrentDomain.UnhandledException += (s, e) => { TelClient.CrashSync(e.ExceptionObject as Exception); EmergencyCleanup(); };
 		if (Array.IndexOf(args, "--split-ui") >= 0) { Split.Load(); Application.Run(new SplitForm()); return 0; } // برای تست/اسکرین‌شات
 		var arch = ArchProblem();
 		if (arch != null) { MessageBox.Show(arch, "راه — نسخهٔ اشتباه", MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading); return 0; }

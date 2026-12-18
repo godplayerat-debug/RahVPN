@@ -1,0 +1,31 @@
+# name ||| src (tel|upd) ||| pattern ||| replacement   ({NL} = newline, {TAB} = tab). Each mutant removes one feature; teltest must FAIL.
+build-no-suffix ||| tel ||| 		return v + platform; ||| 		return v;
+build-suffix-doubled ||| tel ||| 		if (v.Length > 0 && (v[v.Length - 1] == 'w' || v[v.Length - 1] == 'a')) v = v.Substring(0, v.Length - 1); ||| 
+no-dedupe ||| tel ||| 			var same = pending.FirstOrDefault(p => p.Key == e.Key && now - p.FirstAt < DedupeSec); ||| 			TelEvent same = null;
+dedupe-forever ||| tel ||| p.Key == e.Key && now - p.FirstAt < DedupeSec ||| p.Key == e.Key
+no-rate-limit ||| tel ||| 			if (hour.Count >= MaxNewPerHour) { dropped++; return false; } ||| 
+no-queue-cap ||| tel ||| 			if (pending.Count >= MaxEvents) { pending.RemoveAt(0); dropped++; } ||| 
+no-e701 ||| tel ||| 			if (dropped > 0) { pending.Add(new TelEvent { Code = TelCodes.TelemetryDropped, FirstAt = now, LastAt = now, Count = dropped }); dropped = 0; } ||| 
+batch-uncapped ||| tel ||| 			inFlight = pending.Take(BatchMax).ToList(); ||| 			inFlight = pending.ToList();
+lost-on-failure ||| tel ||| 				pending.InsertRange(0, inFlight); ||| 
+no-backoff ||| tel ||| 				fails++; nextTry = now + Math.Min(MaxBackoffSec, 60L << Math.Min(fails - 1, 6)); ||| 				fails++;
+backoff-uncapped ||| tel ||| Math.Min(MaxBackoffSec, 60L << Math.Min(fails - 1, 6)) ||| (60L << Math.Min(fails - 1, 6))
+send-every-event ||| tel ||| 			return pending.Count > 0 && now - pending[0].FirstAt >= FlushAfterSec; ||| 			return pending.Count > 0;
+never-send-single ||| tel ||| 			return pending.Count > 0 && now - pending[0].FirstAt >= FlushAfterSec; ||| 			return false;
+crash-waits ||| tel ||| 			if (e.Code == TelCodes.Crash || e.Code == TelCodes.UiException) flushNow = true; ||| 
+persist-no-escape ||| tel ||| 	static string Esc(string s) => (s ?? "").Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", ""); ||| 	static string Esc(string s) => s ?? "";
+persist-keeps-stale ||| tel ||| 			if (now - e.FirstAt > 7 * 86400) continue; // older than a week: not worth sending ||| 
+sanitize-no-ipv4 ||| tel ||| 		s = Ipv4.Replace(s, "<ip>"); ||| 
+sanitize-no-ipv6 ||| tel ||| 		s = Ipv6.Replace(s, m => m.Value.Count(c => c == ':') >= 2 && m.Value.Any(char.IsDigit) ? "<ip>" : m.Value); ||| 
+sanitize-no-host ||| tel ||| 		s = Host.Replace(s, m => Allowed.Contains(m.Value) ? m.Value : "<host>"); ||| 
+sanitize-no-url ||| tel ||| 		s = Url.Replace(s, "<url>"); ||| 		s = Url.Replace(s, m => m.Value.Replace("/", " / "));
+sanitize-no-mail ||| tel ||| 		s = Mail.Replace(s, "<mail>"); ||| 
+sanitize-no-path ||| tel ||| 		s = WinPath.Replace(s, "<path>"); ||| 
+sanitize-no-android-path ||| tel ||| 		s = UnixUser.Replace(s, "<path>"); ||| 
+sanitize-unbounded ||| tel ||| 		return s.Length > 120 ? s.Substring(0, 120) : s; ||| 		return s;
+silent-ignores-codes ||| tel ||| return wasUp && userWanted && now - lastCodeAt > Telemetry.SilentGapSec ? TelCodes.SilentDrop : null; ||| return wasUp && userWanted ? TelCodes.SilentDrop : null;
+silent-on-user-disconnect ||| tel ||| return wasUp && userWanted && now - lastCodeAt ||| return wasUp && now - lastCodeAt
+stall-no-threshold ||| tel ||| sec >= StallMinSec ? TelCodes.Stall : null ||| TelCodes.Stall
+latency-every-sample ||| tel ||| 		if (++streak >= Telemetry.HighLatencySamples && !reported) { reported = true; return TelCodes.HighLatency; } ||| 		if (++streak >= 1) { return TelCodes.HighLatency; }
+json-no-build ||| tel ||| S("build", m.Build); ||| 
+json-no-escape ||| tel ||| 			if (c == '"' || c == '\\') sb.Append('\\').Append(c); ||| 			if (false) sb.Append(c);

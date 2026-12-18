@@ -189,7 +189,6 @@ internal sealed class MainForm : Form
 	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
 	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
 	// گزارش خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه
-	int reported; readonly System.Collections.Generic.Dictionary<string, DateTime> lastReport = new();
 	static readonly string SettingsFile = Path.Combine(Paths.Root, "settings.txt");
 	const int W = 380, HCompact = 640;
 	// v0.11.0: همه‌چیز زیر سربرگ داخل یک پنل قابل پیمایش است؛ پانویس (جزئیات/تلگرام) همیشه پایین پنجره می‌ماند.
@@ -417,7 +416,8 @@ internal sealed class MainForm : Form
 		clock.Tick += (s, e) => { try { Tick(); } catch (Exception ex) { Log(Err.Note(Err.Unexpected, "Tick: " + ex.GetType().Name + ": " + ex.Message)); } };
 		remoteTimer.Tick += async (s, e) => await Guard("بررسی نسخه", CheckRemote);
 		beatTimer.Tick += async (s, e) => await Guard("heartbeat", Beat);
-		Shown += async (s, e) => { remoteTimer.Start(); beatTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); };
+		telTimer.Tick += async (s, e) => await Guard("telemetry", TelTick);
+		Shown += async (s, e) => { remoteTimer.Start(); beatTimer.Start(); telTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); await Guard("telemetry", TelTick); };
 		FormClosing += (s, e) =>
 		{
 			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; flowCts?.Cancel(); tunnel?.Dispose(null, false);
@@ -629,6 +629,7 @@ internal sealed class MainForm : Form
 		finally { if (gen == connGen) pinging = false; }
 		if (gen != connGen || tunnel == null || busy) return;
 		ShowPing(ms);
+		if (latWatch.Sample(ms) is string hl) TelClient.Report(hl, null, -1, ms); // 0.11.7: E317
 		if (logIt) Log(ms >= 0 ? $"تاخیر از داخل تونل: {Latency.Format(ms)}" : "تاخیر از داخل تونل: جواب نداد");
 	}
 	/// <summary>0.11.6 fix (مورد ۳): روش‌های موتور rah-outline (Outline/اتصال مستقیم/ByeDPI با NAT64 یا Psiphon) با HTTPS.</summary>
@@ -774,18 +775,21 @@ internal sealed class MainForm : Form
 
 	Task Beat() => Remote.HeartbeatAsync(remote?.WorkerUrl ?? Remote.DefaultWorker, tunnel != null && tunnel.Alive, tunnel?.Active?.Name);
 
+	/// <summary>
+	/// 0.11.7: every error code goes into the telemetry queue (TelClient → /api/v2/events, batched, deduped, offline-safe)
+	/// with engine, mode and exit country. Replaces the old per-error POST /api/v1/errors (max 20 per run).
+	/// </summary>
 	void ReportToWorker(string code, string detail)
 	{
 		if (code == Err.Cancelled) return;
-		lock (lastReport)
-		{
-			if (reported >= 20) return;
-			if (lastReport.TryGetValue(code, out var t) && (DateTime.UtcNow - t).TotalSeconds < 60) return;
-			lastReport[code] = DateTime.UtcNow; reported++;
-		}
-		string m = ModeNames[Math.Max(0, CurrentModeIndex)];
-		_ = Remote.ReportErrorAsync(remote?.WorkerUrl ?? Remote.DefaultWorker, code, detail, m, tunnel?.Active?.Name);
+		session.Noted(code, TelNow);
+		TelClient.Mode = ((Mode)Math.Max(0, CurrentModeIndex)).ToString(); TelClient.Engine = tunnel?.Active?.Name ?? TelClient.Engine;
+		TelClient.Report(code, detail);
 	}
+	readonly SessionWatch session = new(); readonly LatencyWatch latWatch = new();
+	static long TelNow => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+	readonly System.Windows.Forms.Timer telTimer = new() { Interval = 60_000 };
+	Task TelTick() => TelClient.TickAsync(remote?.WorkerUrl ?? Remote.DefaultWorker);
 	volatile int CurrentModeIndex;
 
 	async Task CheckRemote()
@@ -964,7 +968,7 @@ internal sealed class MainForm : Form
 
 	Task DisconnectAsync() => Exclusive(ct => TeardownAsync(quiet: false));
 
-	Task Reconnect() => Exclusive(async ct => { await TeardownAsync(quiet: false); await ConnectLoop(true, ct); });
+	Task Reconnect() => Exclusive(async ct => { session.Noted("reconnect", TelNow); await TeardownAsync(quiet: false); await ConnectLoop(true, ct); });
 
 	/// <summary>
 	/// یک اتصال: (اگر کارت شبکه قطع است، انتظار برای شبکه) → یک مسابقهٔ تازه. اتصال دوبارهٔ خودکار حذف شده:
@@ -1086,6 +1090,12 @@ internal sealed class MainForm : Form
 			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
 			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
 			watch.Interval = health.NextDelayMs; watch.Start(); clock.Start(); _ = Beat();
+			// 0.11.7 telemetry: context + slow connect (E316) / slow winner (E315)
+			TelClient.Engine = a.Name; TelClient.Country = t?.Loc; TelClient.Mode = ((Mode)mi).ToString();
+			session.Connected(TelNow); latWatch.Reset();
+			if (Telemetry.SlowConnectCode(started.Elapsed.TotalSeconds) is string sc) TelClient.Report(sc, null, (long)started.Elapsed.TotalMilliseconds);
+			if (Telemetry.SlowSpeedCode(a.RaceKBps) is string ss) TelClient.Report(ss, null, -1, (long)a.RaceKBps);
+			TelClient.Q.FlushSoon();
 			return true;
 		}
 		catch (Exception ex)
@@ -1129,11 +1139,12 @@ internal sealed class MainForm : Form
 		if (h == Err.EngineDied && tunnel.Active != null)
 		{
 			if ((DateTime.Now - engineRespawnWindow).TotalMinutes > 5) { engineRespawnWindow = DateTime.Now; engineRespawns = 0; }
-			if (++engineRespawns <= 3) { Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → موتور دوباره اجرا می‌شود (TUN بالا می‌ماند)"); await RecoverEngine("موتور بسته شده بود"); return; }
+			if (++engineRespawns <= 3) { TelClient.Report(Err.EngineRestart, "engine exited"); Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → موتور دوباره اجرا می‌شود (TUN بالا می‌ماند)"); await RecoverEngine("موتور بسته شده بود"); return; }
 		}
 		if (h == Err.SingBoxDied && wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
 		{
 			Log(Err.Note(Err.SingBoxDied, Tunnel.LastLines("sing-box", 2)) + " → اتصال دوبارهٔ خودکار");
+			TelClient.Report(Err.WatchdogReconnect, "sing-box exited");
 			_ = AutoReconnect("sing-box بسته شد"); return;
 		}
 		if (h != null) { await ConnectionDropped(h, h == Err.SingBoxDied ? Tunnel.LastLines("sing-box", 2) : tunnel.Active?.Name); return; }
@@ -1157,7 +1168,13 @@ internal sealed class MainForm : Form
 			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down);
 			if (okData)
 			{
-				if (dropNoted) Log($"تونل دوباره داده رد می‌کند ✓ (قطعی حدود {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه)"); deadProbes = 0; dropNoted = false;
+				if (dropNoted)
+				{
+					Log($"تونل دوباره داده رد می‌کند ✓ (قطعی حدود {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه)");
+					double stall = (DateTime.Now - dropAt).TotalSeconds; // 0.11.7: E311 with the stall length
+					if (Telemetry.StallCode(stall) is string st) TelClient.Report(st, null, (long)(stall * 1000));
+				}
+				deadProbes = 0; dropNoted = false;
 				if (act == LinkHealth.Act.ShowOk) { SetState(State.On, $"{name} • داده دوباره رد می‌شود"); method.Text = tunnel.Active?.Title ?? method.Text; _ = RefreshExit(gen); }
 				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود.
 				// 0.11.6 fix: بدون await (نمونهٔ اول تا ۶ ثانیه مهلت دارد و نگهبان نباید منتظر آن بماند)
@@ -1170,11 +1187,12 @@ internal sealed class MainForm : Form
 				dropNoted = true; dropAt = DateTime.Now.AddSeconds(-health.Fails * LinkHealth.BadIntervalMs / 1000.0);
 				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — «متصل ولی داده رد نمی‌کند»؛ پایش پیوسته و ترمیم خودکار");
 				int port = tunnel.Active?.Port ?? 0;
+				_ = Task.Run(async () => { if (!await TelClient.DnsWorksAsync()) TelClient.Report(Err.DnsFail, "system resolver via TUN, 3 s"); }); // 0.11.7: E314
 				DropDiag.Start(port, Log); // بدون await: نگهبان و رشتهٔ UI منتظر عیب‌یابی نمی‌مانند (گیر GUI test در 9d104df)
 			}
 			if (health.NoData && badge.Text != NoDataBadge) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
-			if (act == LinkHealth.Act.RestartEngine) await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده");
-			else if (act == LinkHealth.Act.Reconnect) { Log($"⚠ تونل {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه داده رد نکرد → مسابقهٔ تازه (اتصال دوبارهٔ خودکار)"); _ = AutoReconnect("تونل داده رد نمی‌کرد"); }
+			if (act == LinkHealth.Act.RestartEngine) { TelClient.Report(Err.EngineRestart, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.EngineRestart, TelNow); await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده"); }
+			else if (act == LinkHealth.Act.Reconnect) { TelClient.Report(Err.WatchdogReconnect, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.WatchdogReconnect, TelNow); Log($"⚠ تونل {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه داده رد نکرد → مسابقهٔ تازه (اتصال دوبارهٔ خودکار)"); _ = AutoReconnect("تونل داده رد نمی‌کرد"); }
 		}
 		finally
 		{
@@ -1279,6 +1297,12 @@ internal sealed class MainForm : Form
 	{
 		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false; recovering = false;
 		var t = tunnel; tunnel = null; Latency.Reset(); pinging = false;
+		if (t != null)
+		{
+			// 0.11.7: E310 — the connection ends while the user still wants it and no error code explains it
+			long up = session.ConnectedFor(TelNow);
+			if (session.Ended(wantConnected, TelNow) is string sd) TelClient.Report(sd, quiet ? "auto" : "teardown", up >= 0 ? up * 1000 : -1);
+		}
 		if (t == null) { if (!quiet) SetState(State.Off, "قطع شد"); return; }
 		busy = true; stopping = true;
 		mode.Enabled = region.Enabled = false; SetOptsEnabled(false); // 0.11.6 fix: حالت/گزینه‌ها هنگام قطع هم قفل‌اند

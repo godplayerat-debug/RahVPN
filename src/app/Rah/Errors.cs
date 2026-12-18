@@ -46,6 +46,22 @@ internal static class Err
 		NetLost        = "E305", // v0.10.6: کارت شبکهٔ فیزیکی (Wi-Fi/کابل) قطع شد → قطع فوری و تمیز، انتظار برای شبکه
 		NetChanged     = "E306", // v0.10.6: شبکهٔ فیزیکی عوض شد (Wi-Fi دیگر/کابل) → یک مسابقهٔ تازه
 		OfflineWait    = "E307", // v0.10.6: تلاش ناموفق و اینترنت مستقیم هم نیست → به‌جای مسابقهٔ پشت‌سرهم، انتظار برای شبکه
+		SilentDrop     = TelCodes.SilentDrop,    // E310 0.11.7: اتصال بی‌هیچ کد خطایی افتاد
+		Stall          = TelCodes.Stall,         // E311 0.11.7: چند ثانیه داده رد نشد و بعد برگشت
+		EngineRestart  = TelCodes.EngineRestart, // E312 0.11.7: نگهبان موتور را دوباره اجرا کرد
+		WatchdogReconnect = TelCodes.WatchdogReconnect, // E313 0.11.7: نگهبان مسابقهٔ تازه شروع کرد
+		DnsFail        = TelCodes.DnsFail,       // E314 0.11.7: DNS از داخل تونل جواب نداد
+		SlowSpeed      = TelCodes.SlowSpeed,     // E315 0.11.7: سرعت دانلود روش برنده کم بود
+		SlowConnect    = TelCodes.SlowConnect,   // E316 0.11.7: اتصال بیش از ۳۰ ثانیه طول کشید
+		HighLatency    = TelCodes.HighLatency,   // E317 0.11.7: تاخیر بالای ۱٫۵ ثانیه
+		UpdateCheck    = TelCodes.UpdateCheck,   // E601..E605 0.11.7: به‌روزرسانی داخل برنامه
+		UpdateNoAsset  = TelCodes.UpdateNoAsset,
+		UpdateDownload = TelCodes.UpdateDownload,
+		UpdateVerify   = TelCodes.UpdateVerify,
+		UpdateInstall  = TelCodes.UpdateInstall,
+		TelemetryDropped = TelCodes.TelemetryDropped, // E701
+		Crash          = TelCodes.Crash,         // E902 کرش (استثنای مدیریت‌نشده)
+		UiException    = TelCodes.UiException,   // E903 استثنای رشتهٔ رابط
 		NetNotReady    = "E308", // v0.10.6 fix2: کارت شبکه برگشت ولی اینترنت (DNS + مقصد خارجی) هنوز آماده نیست → صبر قبل از مسابقه
 		AdapterLeft    = "E401", // بعد از قطع، کارت RahVPN جا مانده بود و حذف شد
 		NetNotRestored = "E402", // بعد از پاک‌سازی، اینترنت مستقیم برنگشت → راه‌اندازی دوبارهٔ کارت شبکه
@@ -101,6 +117,22 @@ internal static class Err
 		[Cancelled] = "لغو شد",
 		[Timeout] = "زمان اتصال تمام شد",
 		[Unexpected] = "خطای پیش‌بینی‌نشده",
+		[SilentDrop] = "اتصال بدون خطای مشخص قطع شد",
+		[Stall] = "چند ثانیه داده رد نشد",
+		[EngineRestart] = "موتور روش دوباره اجرا شد",
+		[WatchdogReconnect] = "اتصال دوبارهٔ خودکار",
+		[DnsFail] = "DNS از داخل تونل جواب نداد",
+		[SlowSpeed] = "سرعت کم",
+		[SlowConnect] = "اتصال طول کشید",
+		[HighLatency] = "تاخیر زیاد",
+		[UpdateCheck] = "بررسی به‌روزرسانی ناموفق بود",
+		[UpdateNoAsset] = "نسخهٔ جدید برای این پردازنده نیست",
+		[UpdateDownload] = "دانلود به‌روزرسانی ناموفق بود",
+		[UpdateVerify] = "فایل به‌روزرسانی معتبر نبود",
+		[UpdateInstall] = "نصب به‌روزرسانی ناموفق بود",
+		[TelemetryDropped] = "گزارش‌های زیادی جا ماند",
+		[Crash] = "برنامه کرش کرد",
+		[UiException] = "خطای رابط برنامه",
 	};
 	internal static string Title(string code) => code != null && Fa.TryGetValue(code, out var t) ? t : "خطا";
 
