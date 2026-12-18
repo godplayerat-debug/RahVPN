@@ -15,7 +15,19 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
    migrations 0001 (live schema) + 0002 (table ev), worker/test/worker.test.mjs (13 checks, real SQLite behind a D1 shim),
    worker/test/mutants.mjs + mutants.txt (18 mutants, all killed), worker/test/http-check.mjs (HTTP checks of a deployed worker:
    `full` on a scratch worker; default = live read checks + one v2 test batch with installId hark-test-<time>). CI job worker-test (ubuntu).
-4. [ ] In-app update (Windows + Android) — NOT STARTED.
+4. [~] In-app update — CODE + UNIT TESTS DONE, not verified on a device/PC with a real newer release (none exists yet).
+   Windows: src/app/Rah/UpdatePlan.cs (pure: versions, release list + own JSON reader, newest windows-v, asset by CPU (arm64 → arm64, x64,
+   universal; x64 → x64, universal; x86 → E602), sha256 from digest/SHA256SUMS (disagree/missing → E604), size+sha verify, zip root + zip-slip,
+   PE machine runnable on this CPU, helper .cmd (wait PID → robocopy /MIR backup → robocopy /E new → start; failure → restore backup, start
+   old, result "fail …"), next-start result → E605, changelog trim); src/app/Rah/UpdateClient.cs (GitHub list, resumable download with Range,
+   unzip, FileVersion = target, every exe runnable on this CPU, helper start, ReportLastResult); MainForm: banner «… — به‌روزرسانی» → dialog
+   with changelog → disconnect → progress on banner → helper → Close(). Tests: tools/teltest/U.cs (+ real helper run on Windows: success
+   keeps user files + backup; failure rolls back) + 29 upd mutants in tools/teltest/mutants.txt (upd-helper-echo-handle needs the Windows run).
+   Android: UpdatePlan.kt (pure, same rules; ABI order from Build.SUPPORTED_ABIS then universal; apkProblem: package, versionCode >, same
+   signer set; installer status), Updater.kt (check hourly in App.checkRemote, resumable download through the winner's SOCKS, sha256,
+   getPackageArchiveInfo, PackageInstaller session, UpdateReceiver → confirm / E605), REQUEST_INSTALL_PACKAGES + receiver in the manifest,
+   MainActivity banner → dialog → unknown-sources permission → download/verify → system installer. Tests: UpdatePlanTest (6) + 21 mutants
+   (android/ci/updmutants.sh + .txt, CI step in android.yml).
 
 ## Worker plan (step 3)
 - Backups taken (sandbox, not in repo): /workspace/work/tele/worker-backup/ — deployed-worker.js, settings.json (D1 binding DB =
@@ -106,4 +118,7 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
   sha512 check → C:\RahVPN-build\dotnet). No VPN connect, no scheduled tasks.
 - CI 50308856283 (b8d5fe4) red at «Build Release»: the version guard still expected 0.11.6* while the app is 0.11.7 (telemetry
   mutants passed before it: 34 killed). Guard → 0.11.7*. (Step «Same memory test against unpatched upstream ciadpi» fails by design, informational.)
-- Commits: f6d71dd (CI test gap + worker), then the version-guard fix; each push updates this file.
+- Commits: f6d71dd (CI test gap + worker), 0e4a750 (version guard), then in-app update; each push updates this file.
+- Worker DEPLOYED 17:51 (version a346c72e-a45c-426e-ac83-dfecc4ddf98c, deployment 708ed1ab); migration 0002 applied to rahvpn-stats
+  (ev + ev_t + ev_id_t). Live check: v1 stats/errors OK, v2 errors OK (452 legacy rows merged: windows 305, android 147), v2 test batch
+  stored + counted, test rows deleted (ev = 0 rows). Previous version (rollback): 7a9295cc-3393-4878-b5ed-4cdef77a8f31 / backup above.

@@ -114,6 +114,8 @@ jobs:
           cp /tmp/Plan.kt.bak $F; echo "mutant killed"
       - name: Telemetry mutation check (0.11.2 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
         run: bash android/ci/telmutants.sh
+      - name: In-app update mutation check (0.11.2a — UpdatePlanTest must fail without draft/prerelease/platform filter, newest pick, ABI order + universal fallback, sha256 sources/verify, package/versionCode/signer checks, installer status)
+        run: bash android/ci/updmutants.sh
       - name: Verify APK
         run: |
           set -e

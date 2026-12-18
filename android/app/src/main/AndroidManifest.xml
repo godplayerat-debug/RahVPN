@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 0.11.2a: in-app update (PackageInstaller; the system still asks the user to confirm) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- جداسازی تونل: فهرست برنامه‌های قابل اجرا (بدون QUERY_ALL_PACKAGES) -->
     <queries>
@@ -51,6 +53,8 @@
                 <action android:name="com.rahvpn.app.TEST_NOTIFS" />
             </intent-filter>
         </receiver>
+        <!-- 0.11.2a: PackageInstaller session result (confirm dialog / E605) -->
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
         <service
             android:name=".RahVpnService"
             android:exported="false"

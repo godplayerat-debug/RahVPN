@@ -123,7 +123,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER; visibility = View.GONE; setPadding(dp(12), dp(8), dp(12), dp(8))
             background = Neon.glass(this@MainActivity, 12, Color.argb(30, 245, 158, 11), Color.argb(90, 245, 158, 11))
         }
-        banner.setOnClickListener { bannerUrl?.let { open(it) } }
+        banner.setOnClickListener { if (Updater.offer != null && !r_deprecated()) askUpdate() else bannerUrl?.let { open(it) } }
         root.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(6), dp(20), 0) })
 
         val content = FrameLayout(this)
@@ -519,9 +519,37 @@ class MainActivity : Activity() {
                 if (!App.seen(this, "dep-$VERSION")) dialog("rah vpn", (r.deprecatedMsg ?: "این نسخه منسوخ شده است.") + "\n\n" + r.download)
                 return
             }
+            Updater.offer != null -> if (!Updater.busy) showBanner("نسخهٔ جدید ${Updater.offer!!.release.version} آمد — به‌روزرسانی", Updater.offer!!.release.htmlUrl)
             Remote.isNewer(r.latest) -> showBanner("نسخهٔ جدید ${r.latest} آمد — دانلود", r.download)
         }
         r.pendingMessage?.let { r.pendingMessage = null; dialog("rah vpn", it) }
+    }
+
+    private fun r_deprecated() = State.remote?.deprecated == true
+
+    /** 0.11.2a: changelog + confirm → permission for installing → download/verify on a background thread (progress on the banner) → system installer. */
+    private fun askUpdate() {
+        val p = Updater.offer ?: return
+        if (Updater.busy || isFinishing) return
+        val mb = p.asset.size / 1048576
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle("به‌روزرسانی به ${p.release.version}")
+            .setMessage(UpdatePlan.changelog(p.release.body) + "\n\nدانلود ($mb مگابایت، ${p.abi})، بررسی امضا و نصب؟ هنگام نصب اتصال قطع می‌شود.")
+            .setPositiveButton("به‌روزرسانی") { _, _ ->
+                if (!Updater.canInstall(this)) {
+                    dialog("rah vpn", "برای نصب، اجازهٔ «نصب برنامه‌های ناشناس» را برای راه روشن کنید و دوباره روی نوار به‌روزرسانی بزنید.")
+                    try { startActivity(Updater.unknownSourcesIntent(this)) } catch (_: Exception) { }
+                    return@setPositiveButton
+                }
+                val app = applicationContext
+                Thread {
+                    val err = Updater.run(app, p) { pc -> ui.post { banner.text = "دانلود نسخهٔ ${p.release.version}… $pc٪" } }
+                    ui.post {
+                        banner.text = "نسخهٔ جدید ${p.release.version} آمد — به‌روزرسانی"
+                        if (err != null) AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle("rah vpn").setMessage("$err. صفحهٔ دانلود باز شود؟")
+                            .setPositiveButton("باز کن") { _, _ -> open(p.release.htmlUrl ?: Remote.RELEASES_PAGE) }.setNegativeButton("نه", null).show()
+                    }
+                }.start()
+            }.setNegativeButton("بعداً", null).show()
     }
 
     private fun showBanner(text: String, url: String?) { banner.text = text; bannerUrl = url; banner.visibility = View.VISIBLE }

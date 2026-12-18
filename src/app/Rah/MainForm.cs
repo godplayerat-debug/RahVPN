@@ -301,7 +301,11 @@ internal sealed class MainForm : Form
 		Controls.Add(gear);
 
 		banner = new LinkLabel { Visible = false, Bounds = new Rectangle(20, 60, W - 40, 20), TextAlign = ContentAlignment.MiddleCenter, LinkColor = Theme.Amber, ActiveLinkColor = Theme.Fg, Font = Theme.F(9f, FontStyle.Bold) };
-		banner.LinkClicked += (s, e) => { if (bannerUrl != null) try { System.Diagnostics.Process.Start(ArchUrl.For(bannerUrl)); } catch { } };
+		banner.LinkClicked += async (s, e) =>
+		{
+			if (upd?.Pick != null) { await Guard("به‌روزرسانی", RunUpdate); return; }
+			if (bannerUrl != null) try { System.Diagnostics.Process.Start(ArchUrl.For(bannerUrl)); } catch { }
+		};
 		Controls.Add(banner);
 
 		// ── وضعیت + دکمهٔ اصلی ──
@@ -417,7 +421,7 @@ internal sealed class MainForm : Form
 		remoteTimer.Tick += async (s, e) => await Guard("بررسی نسخه", CheckRemote);
 		beatTimer.Tick += async (s, e) => await Guard("heartbeat", Beat);
 		telTimer.Tick += async (s, e) => await Guard("telemetry", TelTick);
-		Shown += async (s, e) => { remoteTimer.Start(); beatTimer.Start(); telTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); await Guard("telemetry", TelTick); };
+		Shown += async (s, e) => { var ur = UpdateClient.ReportLastResult(); if (ur != null) Log(ur); remoteTimer.Start(); beatTimer.Start(); telTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); await Guard("telemetry", TelTick); };
 		FormClosing += (s, e) =>
 		{
 			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; flowCts?.Cancel(); tunnel?.Dispose(null, false);
@@ -811,6 +815,13 @@ internal sealed class MainForm : Form
 			ShowBanner($"نسخهٔ جدید {r.Latest} آمد — دانلود", r.Download);
 			if (seen.Add("v" + r.Latest)) Log($"نسخهٔ جدید {r.Latest}: {r.Changelog?.Split('\n').FirstOrDefault()}");
 		}
+		// 0.11.7: in-app update from the RahVPN repo's Windows releases (asset for this CPU, sha256-checked); the banner click runs it
+		if (!updating)
+		{
+			var o = await UpdateClient.CheckAsync();
+			if (o?.Pick != null) { upd = o; ShowBanner($"نسخهٔ جدید {o.Release.Version} آمد — به‌روزرسانی", o.Release.HtmlUrl); if (seen.Add("u" + o.Release.Version)) Log($"به‌روزرسانی {o.Release.Version} آماده است ({o.Pick.Asset.Name})"); }
+			else if (o?.Code == TelCodes.UpdateNoAsset && seen.Add("u602" + o.Release.Version)) Log($"نسخهٔ {o.Release.Version} برای این پردازنده ({UpdateClient.OsArch}) ساخته نشده");
+		}
 		// v0.10.6: announcement قدیمی دیگر پنجرهٔ تک‌باره یا نوار بالا ندارد؛ یکی از اعلان‌های بخش اعلان‌هاست
 		if (r.CmdId != null && !Seen("c:" + r.CmdId))
 		{
@@ -822,6 +833,37 @@ internal sealed class MainForm : Form
 	}
 
 	void ShowBanner(string text, string url) { banner.Text = text; bannerUrl = url; banner.Visible = true; }
+
+	UpdateClient.Offer upd; volatile bool updating;
+	/// <summary>0.11.7: banner click → changelog + confirm → disconnect → download/verify (progress on the banner) → helper swaps files → close.</summary>
+	async Task RunUpdate()
+	{
+		if (updating || upd?.Pick == null) return;
+		var o = upd; string v = o.Release.Version;
+		string notes = UpdatePlan.Changelog(o.Release.Body);
+		var ok = MessageBox.Show(this, $"نسخهٔ {v} آمده است.\n\n{notes}\n\nدانلود ({o.Pick.Asset.Size / 1048576} مگابایت)، بررسی و نصب شود؟ اتصال قطع می‌شود و برنامه دوباره باز می‌شود.",
+			"به‌روزرسانی راه", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+		if (ok != DialogResult.Yes) return;
+		updating = true;
+		try
+		{
+			wantConnected = false; await DisconnectAsync();
+			var prog = new Progress<int>(p => banner.Text = $"دانلود نسخهٔ {v}… {p}٪");
+			string dir = await UpdateClient.DownloadAndStageAsync(o, prog, CancellationToken.None);
+			if (dir == null || !UpdateClient.StartHelper(dir, v))
+			{
+				banner.Text = $"نسخهٔ جدید {v} آمد — به‌روزرسانی";
+				if (MessageBox.Show(this, "به‌روزرسانی انجام نشد (فایل دانلود نشد یا بررسی آن رد شد). صفحهٔ دانلود باز شود؟", "به‌روزرسانی راه",
+					MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) == DialogResult.Yes)
+					try { System.Diagnostics.Process.Start(o.Release.HtmlUrl ?? Remote.ReleasesPage); } catch { }
+				return;
+			}
+			Log($"نصب نسخهٔ {v}؛ برنامه بسته و دوباره باز می‌شود");
+			await TelClient.TickAsync(remote?.WorkerUrl ?? Remote.DefaultWorker);
+			Close();
+		}
+		finally { updating = false; }
+	}
 
 	/// <summary>تعداد اعلان‌های خوانده‌نشده روی زنگوله (بزرگ‌تر + دایرهٔ قرمز با عدد، یا کوچک و بدون نشان).</summary>
 	void UpdateBell()

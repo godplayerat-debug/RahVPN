@@ -44,6 +44,15 @@ object Remote {
         return (if (p != null) URL(u).openConnection(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", p))) else URL(u).openConnection()) as HttpURLConnection
     }
 
+    /** 0.11.2a (Updater): same route as the other requests (winner's SOCKS when connected). */
+    fun connection(u: String): HttpURLConnection = open(u)
+    fun getText(u: String, timeoutMs: Int): String {
+        val c = open(u)
+        c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs; c.setRequestProperty("User-Agent", "RahVPN-Android/$VERSION")
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        try { if (c.responseCode !in 200..299) throw java.io.IOException("HTTP ${c.responseCode}"); return c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+    }
+
     private fun get(u: String): String {
         val c = open(u)
         c.connectTimeout = 12000; c.readTimeout = 12000; c.setRequestProperty("User-Agent", "RahVPN-Android/$VERSION")

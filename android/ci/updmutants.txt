@@ -1,0 +1,22 @@
+# name|||pattern|||replacement  (android/app/src/main/java/com/rahvpn/app/UpdatePlan.kt; UpdatePlanTest must FAIL for each)
+string-compare|||        for (i in 0 until 4) if (x[i] != y[i]) return x[i].compareTo(y[i])|||        return a.orEmpty().compareTo(b.orEmpty())
+takes-draft|||            if (r.draft || r.prerelease || !r.tag.startsWith(TAG_PREFIX)) continue|||            if (!r.tag.startsWith(TAG_PREFIX)) continue
+any-platform|||            if (r.draft || r.prerelease || !r.tag.startsWith(TAG_PREFIX)) continue|||            if (r.draft || r.prerelease) continue
+first-not-newest|||            if (best == null || compare(r.version, best.version) > 0) best = r|||            if (best == null) best = r
+not-newer-ok|||            if (parse(r.version) == null || compare(r.version, current) <= 0) continue|||            if (parse(r.version) == null) continue
+universal-first|||        for (abi in abis + "universal") {|||        for (abi in listOf("universal") + abis) {
+no-universal|||        for (abi in abis + "universal") {|||        for (abi in abis) {
+any-apk|||            val a = r.assets.firstOrNull { it.name == "RahVPN-${r.version}-$abi.apk" && it.url.isNotEmpty() } ?: continue|||            val a = r.assets.firstOrNull { it.name.endsWith(".apk") } ?: continue
+sha-disagree-ok|||        if (digest != null && sums != null && !digest.equals(sums, true)) return null to "digest != SHA256SUMS"|||
+sums-ignored|||            if (n == file && isSha256(h)) return h.lowercase()|||
+no-hash-ok|||        if (expectedSha == null) return "no sha256 to check"|||        if (expectedSha == null) return null
+no-size-check|||        if (expectedSize > 0 && actualSize != expectedSize) return "size $actualSize != $expectedSize"|||
+no-sha-check|||        if (!expectedSha.equals(actualSha, true)) return "sha256 mismatch"|||
+any-package|||        if (pkg != PACKAGE) return "package $pkg"|||
+downgrade-ok|||        if (apkCode <= installedCode) return "versionCode $apkCode <= $installedCode"|||        if (apkCode < installedCode) return "versionCode $apkCode <= $installedCode"
+any-signer|||        if (apkCerts != installedCerts) return "signed with another key"|||
+no-cert-ok|||        if (apkCerts.isEmpty() || installedCerts.isEmpty()) return "no signing certificate"|||
+install-fail-ignored|||        else -> "status $status ${message ?: ""}".trim()|||        else -> null
+changelog-untrimmed|||.filter { it.isNotEmpty() }.take(12).joinToString("\n")|||.filter { it.isNotEmpty() }.joinToString("\n")
+json-no-unicode|||                                'u' -> { b.append(s.substring(i + 1, i + 5).toInt(16).toChar()); i += 4 }|||                                'u' -> { i += 4 }
+digest-ignored|||                val sha = if (dg != null && dg.startsWith("sha256:", true) && isSha256(dg.substring(7))) dg.substring(7).lowercase() else null|||                val sha: String? = null

@@ -29,3 +29,32 @@ stall-no-threshold ||| tel ||| sec >= StallMinSec ? TelCodes.Stall : null ||| Te
 latency-every-sample ||| tel ||| 		if (++streak >= Telemetry.HighLatencySamples && !reported) { reported = true; return TelCodes.HighLatency; } ||| 		if (++streak >= 1) { return TelCodes.HighLatency; }
 json-no-build ||| tel ||| S("build", m.Build); ||| 
 json-no-escape ||| tel ||| 			if (c == '"' || c == '\\') sb.Append('\\').Append(c); ||| 			if (false) sb.Append(c);
+upd-string-compare ||| upd ||| for (int i = 0; i < 4; i++) if (x[i] != y[i]) return x[i].CompareTo(y[i]); ||| return string.CompareOrdinal(a, b);
+upd-takes-draft ||| upd ||| if (r.Draft || r.Prerelease || r.Tag == null ||| if (r.Tag == null
+upd-any-platform ||| upd |||  || !r.Tag.StartsWith(tagPrefix, StringComparison.Ordinal)) continue; ||| ) continue;
+upd-first-not-newest ||| upd ||| if (best == null || Compare(v, best.Version) > 0) best = r; ||| if (best == null) best = r;
+upd-not-newer-ok ||| upd ||| if (Parse(v) == null || Compare(v, current) <= 0) continue; ||| if (Parse(v) == null) continue;
+upd-x64-takes-arm64 ||| upd ||| case "x64": case "amd64": return new[] { b + "-x64.zip", b + ".zip" }; ||| case "x64": case "amd64": return new[] { b + "-arm64.zip", b + "-x64.zip", b + ".zip" };
+upd-x64-no-universal ||| upd ||| case "x64": case "amd64": return new[] { b + "-x64.zip", b + ".zip" }; ||| case "x64": case "amd64": return new[] { b + "-x64.zip" };
+upd-x86-gets-x64 ||| upd ||| default: return new string[0]; ||| default: return new[] { b + "-x64.zip" };
+upd-arm64-no-x64-fallback ||| upd ||| case "arm64": return new[] { b + "-arm64.zip", b + "-x64.zip", b + ".zip" }; ||| case "arm64": return new[] { b + "-arm64.zip", b + ".zip" };
+upd-universal-wrong-arch ||| upd ||| string arch = uni ? (osArch == "arm64" ? "arm64" : "x64") ||| string arch = uni ? "x64"
+upd-sha-disagree-ok ||| upd ||| if (digest != null && sums != null && !string.Equals(digest, sums, StringComparison.OrdinalIgnoreCase)) { problem = "digest != SHA256SUMS"; return null; } ||| 
+upd-sums-ignored ||| upd ||| if (n == file && IsSha256(h)) return h.ToLowerInvariant(); ||| 
+upd-no-hash-ok ||| upd ||| if (expectedSha == null) return "no sha256 to check"; ||| if (expectedSha == null) return null;
+upd-no-size-check ||| upd ||| if (expectedSize > 0 && actualSize != expectedSize) return "size " + actualSize + " != " + expectedSize; ||| 
+upd-no-sha-check ||| upd ||| if (!string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase)) return "sha256 mismatch"; ||| 
+upd-zip-slip ||| upd ||| if (e.StartsWith("/") || e.Contains(":") || e.Split('/').Any(s => s == "..")) return null; ||| if (false) return null;
+upd-universal-any-folder ||| upd ||| if (universal) { if (parts.Length >= 1 && parts[parts.Length - 1] == arch) return dir; } ||| if (universal) { return dir; }
+upd-deep-exe-ok ||| upd ||| else if (parts.Length <= 1) return dir; ||| else return dir;
+upd-pe-any-on-x64 ||| upd ||| case "x64": return machine == MachineX64 || machine == MachineX86; ||| case "x64": return machine != 0;
+upd-pe-no-signature ||| upd ||| if (pe < 0x40 || pe + 6 > head.Length || head[pe] != 'P' || head[pe + 1] != 'E' || head[pe + 2] != 0 || head[pe + 3] != 0) return 0; ||| if (pe < 0x40 || pe + 6 > head.Length) return 0;
+upd-result-ignores-fail ||| upd ||| if (t.StartsWith("fail", StringComparison.Ordinal)) return "helper " + t; ||| 
+upd-result-trusts-ok ||| upd ||| return Compare(want, runningVersion) == 0 ? null : "running " ||| return true ? null : "running "
+upd-helper-no-wait ||| upd ||| b.Append("tasklist /FI \"PID eq " + pid + "\" /NH | find \" " + pid + " \" >nul\r\n"); ||| 
+upd-helper-no-backup ||| upd ||| b.Append("robocopy " + q(appDir) + " " + q(backupDir) + " /MIR /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n"); ||| 
+upd-helper-mirror-app ||| upd ||| q(newDir) + " " + q(appDir) + " /E /R:10 ||| q(newDir) + " " + q(appDir) + " /MIR /R:10
+upd-helper-no-rollback ||| upd ||| b.Append("robocopy " + q(backupDir) + " " + q(appDir) + " /MIR /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n"); ||| 
+upd-helper-echo-handle ||| upd ||| b.Append("(echo ok " + version + ")> " ||| b.Append("echo ok " + version + "> "
+upd-changelog-untrimmed ||| upd ||| .Where(l => l.Length > 0).Take(12); ||| .Where(l => l.Length > 0);
+upd-json-no-unicode ||| upd ||| b.Append((char)Convert.ToInt32(s.Substring(i + 1, 4), 16)); i += 4; ||| i += 4;

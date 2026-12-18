@@ -92,6 +92,8 @@ class App : Application() {
                 }
             }
             if (r.deprecated) RahVpnService.stop(this)
+            // 0.11.2a: in-app update offer (RahVPN repo, android-v releases, APK for this device's ABIs)
+            if (!Updater.busy) try { Updater.check(); Updater.offer?.let { if (!seen(this, "u" + it.release.version)) State.log("به‌روزرسانی ${it.release.version} آماده است (${it.asset.name})") } } catch (_: Exception) { }
             State.changed()
         } catch (e: Exception) { Log.w("RahVPN", "remote: $e") }
     }
