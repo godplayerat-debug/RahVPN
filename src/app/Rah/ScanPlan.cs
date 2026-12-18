@@ -320,3 +320,46 @@ internal static class PsiphonPlan
 	/// <summary>پوشهٔ Psiphon نامزد دوم از کجا گرم شود (فهرست سرورها و اعتبارها؛ پوشهٔ تازه بی‌فهرست کند وصل می‌شود). null = خودش.</summary>
 	internal static string SeedFrom(string name) => name == "psiphon-" + NearRegion.ToLowerInvariant() ? "psiphon" : null;
 }
+
+/// <summary>
+/// 0.11.6: ترتیب شروع موتورهای مسابقهٔ «خودکار» (رفع E102 زیر بار). آزمون میدانی 2026-12-18 16:25: ۲۱ موتور هم‌زمان شروع شدند؛
+/// اسکن برنامه چند ثانیه قبل WireGuard 188.114.97.133:3138 را ۹۵ میلی‌ثانیه و wg-nat64-fi را ۲۲۱ میلی‌ثانیه دیده بود، ولی زیر بار
+/// اسکن‌های خود موتورها (۱۵ موتور WARP × ۲۰ کاوش هم‌زمان)، سه Psiphon و چهار جستجوی راهبرد Outline/مستقیم، همان نشانی‌ها با
+/// rtt ۶٫۲-۶٫۵ ثانیه دست دادند، در مهلت نشانی اسکن‌شده وصل نشدند و به اسکن کامل موتور برگشتند (بار بیشتر) → ۹۰ ثانیه هیچ؛
+/// یک دقیقه بعد WireGuard دستی (۳ موتور) در ۳ ثانیه وصل شد.
+/// موج ۰ (همان لحظه): موتورهایی که نشانی اسکن‌شدهٔ جواب‌داده دارند + Psiphon ساده (سبک، اغلب سریع).
+/// موج ۱ (+WaveSec): بقیهٔ موتورهای WARP (اسکن خود موتور). موج ۲ (+۲×WaveSec): سنگین‌ها: Outline/مستقیم (جستجوی راهبرد)،
+/// WARP در WARP، psiphon-cdn و MASQUE روی QUIC. اگر موج ۰ چیزی ندارد یا روش‌ها کم‌اند (حالت‌های دستی)، همه مثل قبل.
+/// </summary>
+internal static class StartPlan
+{
+	/// <summary>کمتر از این تعداد روش (WireGuard/MASQUE/Psiphon دستی) پله‌ای نمی‌شود.</summary>
+	internal const int MinToStagger = 8;
+	internal const int WaveSec = 5;
+
+	internal readonly struct Item
+	{
+		internal readonly string Name; internal readonly bool HasPeer, Outline; internal readonly int Delay;
+		internal Item(string name, bool hasPeer, bool outline, int delay) { Name = name; HasPeer = hasPeer; Outline = outline; Delay = delay; }
+	}
+
+	/// <summary>موج هر روش: ۰ سریع، ۱ WARP با اسکن خود موتور، ۲ سنگین.</summary>
+	internal static int Wave(Item it)
+	{
+		if (it.HasPeer) return 0;
+		if (it.Outline) return 2;
+		string n = it.Name ?? "";
+		if (n == "psiphon" || PsiphonPlan.SeedFrom(n) != null) return 0;
+		if (n.StartsWith("gool") || n == "mim" || n == "psiphon-cdn" || n == "masque-h3") return 2;
+		return 1;
+	}
+
+	/// <summary>تأخیر شروع هر روش (ثانیه، از شروع مسابقه)؛ تأخیر خود روش (جایگزین تأخیری) کمتر نمی‌شود.</summary>
+	internal static Dictionary<string, int> Delays(IList<Item> items)
+	{
+		var d = new Dictionary<string, int>();
+		bool stagger = items.Count >= MinToStagger && items.Any(i => Wave(i) == 0);
+		foreach (var i in items) d[i.Name] = stagger ? Math.Max(i.Delay, Wave(i) * WaveSec) : i.Delay;
+		return d;
+	}
+}

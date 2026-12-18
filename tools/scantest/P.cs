@@ -254,6 +254,38 @@ static class P {
 				&& eng.Contains("PsiphonPlan.SeedFrom(name) is string seed) SeedPsiphon(") && eng.Contains("PsiphonTune(id, psWorkers)") && !eng.Contains("\"psiphon\", $\"--psiphon-only {pb}\""));
 		}
 
+		// ── 0.11.6: موج‌های شروع مسابقهٔ خودکار (StartPlan) — رفع E102 زیر بار ──
+		{
+			// REPRO آزمون میدانی 2026-12-18 16:25 (همان ۲۱ روش؛ نشانی اسکن‌شده: gool-classic، wg-nat64-fi، masque-nat64-fi، wg): همه در ثانیهٔ ۰
+			// شروع شدند، نشانی‌های ۹۵/۲۲۱ میلی‌ثانیه‌ای زیر بار با rtt ۶ ثانیه دست دادند و ۹۰ ثانیه هیچ روشی وصل نشد
+			string[] names = { "gool", "mim", "gool-classic", "wg-nat64-de", "masque-nat64-de", "wg-nat64-fi", "masque-nat64-fi", "wg-nat64-uk", "masque-nat64-uk", "wg", "masque", "masque-h3",
+				"outline-nat64", "outline-psiphon", "direct-nat64", "direct-psiphon", "warp-psiphon", "wg-psiphon", "psiphon", "psiphon-nl", "psiphon-cdn" };
+			var peers = new HashSet<string> { "gool-classic", "wg-nat64-fi", "masque-nat64-fi", "wg" };
+			var items = names.Select(n => new StartPlan.Item(n, peers.Contains(n), n.StartsWith("outline-") || n.StartsWith("direct-"), n == "masque-h3" ? 5 : 0)).ToList();
+			var dl = StartPlan.Delays(items);
+			var first = dl.Where(kv => kv.Value == 0).Select(kv => kv.Key).ToList();
+			Ok("REPRO E102 under load: not all 21 engines start at once (≤ 6 at second 0)", first.Count <= 6 && first.Count >= 4, string.Join(",", first));
+			Ok("engines with an answering scanned endpoint start first", peers.All(p => dl[p] == 0), string.Join(",", peers.Select(p => p + "=" + dl[p])));
+			Ok("plain Psiphon pair starts first (light, often fastest)", dl["psiphon"] == 0 && dl["psiphon-nl"] == 0);
+			Ok("WARP engines that scan by themselves wait one wave", new[] { "wg-nat64-de", "masque-nat64-uk", "masque", "wg-psiphon", "warp-psiphon" }.All(n => dl[n] == StartPlan.WaveSec), string.Join(",", dl.Select(kv => kv.Key + "=" + kv.Value)));
+			Ok("heavy ones (Outline/Direct strategy search, WARP-in-WARP, CDN Psiphon, QUIC) start last", new[] { "outline-nat64", "direct-psiphon", "gool", "mim", "psiphon-cdn", "masque-h3" }.All(n => dl[n] == 2 * StartPlan.WaveSec), string.Join(",", dl.Select(kv => kv.Key + "=" + kv.Value)));
+			Ok("waves stay early (last wave ≤ 12 s of a 90 s connect window)", 2 * StartPlan.WaveSec <= 12 && StartPlan.WaveSec >= 3);
+			var own = StartPlan.Delays(names.Select(n => new StartPlan.Item(n, false, false, n == "wg" ? 15 : 0)).Concat(new[] { new StartPlan.Item("x-peer", true, false, 0) }).ToList());
+			Ok("a method's own later delay is kept", own["wg"] == 15);
+			var manual = new List<StartPlan.Item> { new StartPlan.Item("wg-nat64-de", false, false, 0), new StartPlan.Item("wg-nat64-fi", true, false, 0), new StartPlan.Item("wg-nat64-uk", false, false, 0) };
+			Ok("manual modes (few methods) unchanged: all at once", StartPlan.Delays(manual).Values.All(v => v == 0));
+			var psMode = new[] { "warp-psiphon", "wg-psiphon", "psiphon", "psiphon-nl", "psiphon-cdn" }.Select(n => new StartPlan.Item(n, false, false, 0)).ToList();
+			Ok("Psiphon mode (5 methods) unchanged", StartPlan.Delays(psMode).Values.All(v => v == 0));
+			var none = StartPlan.Delays(names.Where(n => !n.StartsWith("psiphon")).Select(n => new StartPlan.Item(n, false, n.StartsWith("outline-") || n.StartsWith("direct-"), 0)).ToList());
+			Ok("nothing fast to start first → all at once (no idle seconds)", none.Values.All(v => v == 0));
+			var d = new DirectoryInfo(Directory.GetCurrentDirectory());
+			while (d != null && !File.Exists(Path.Combine(d.FullName, "src/app/Rah/Engines.cs"))) d = d.Parent;
+			string eng = d == null ? "" : File.ReadAllText(Path.Combine(d.FullName, "src/app/Rah/Engines.cs"));
+			Ok("wiring: RaceAsync applies StartPlan before the engines run; Outline/Direct honour it", eng.Contains("StartPlan.Delays(all.Select(c => new StartPlan.Item(c.Name, c.PeerNote != null, c.Outline, c.Delay)).ToList())")
+				&& eng.Contains("foreach (var c in all) c.StartAfter(starts[c.Name]);") && eng.IndexOf("c.StartAfter(starts[c.Name])") < eng.IndexOf("var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);")
+				&& eng.IndexOf("async Task<bool> RunRahAsync") is int rr && rr > 0 && eng.Substring(rr, Math.Min(700, eng.Length - rr)).Contains("if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); }"));
+		}
+
 		// ── زنده (اختیاری): کلید واقعی WARP، نشانی‌های واقعی کلادفلر ──
 		var toml = Environment.GetEnvironmentVariable("RAH_WG_TOML");
 		if (!string.IsNullOrEmpty(toml) && File.Exists(toml))
