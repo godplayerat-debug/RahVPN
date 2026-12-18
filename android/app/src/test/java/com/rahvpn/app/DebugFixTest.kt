@@ -1,0 +1,158 @@
+package com.rahvpn.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 0.11.6a android-debug: هر آزمون REPRO یک باگ است (بدون رفع شکست می‌خورد؛ android/ci/dbgmutants.sh). */
+class DebugFixTest {
+    private fun names(m: Mode, v6: Boolean = false, o: MethodOpts = MethodOpts()) = Plan.specs(m, v6, null, o).map { it.name }
+
+    // ── «اتصال مستقیم» = واقعاً بدون سرور (پورت 07d1fd2 ویندوز) ──
+    @Test fun directModeIsServerless() {
+        for (v6 in listOf(false, true)) for (b in listOf("race", "psiphon", "nat64", "direct")) {
+            val l = Plan.specs(Mode.Direct, v6, null, MethodOpts(directBranch = b))
+            assertEquals(listOf("direct-pure"), l.map { it.name })
+            assertFalse(l[0].foreign); assertFalse(l[0].nat64); assertFalse(l[0].psiphon); assertTrue(l[0].pure)
+        }
+    }
+    @Test fun outlineRaceHasPureBranch() {
+        assertEquals(listOf("outline-pure", "outline-nat64", "outline-psiphon"), names(Mode.Outline, true))
+        assertEquals(listOf("outline-pure"), names(Mode.Outline, true, MethodOpts(outlineBranch = "direct")))
+        assertEquals(10846, Plan.specs(Mode.Outline, false, null).first { it.name == "outline-pure" }.port)
+    }
+    @Test fun autoKeepsNat64AndPsiphonVariantsButNoPure() {
+        val a = names(Mode.Auto, true)
+        assertTrue("direct-nat64" in a && "direct-psiphon" in a && "outline-nat64" in a && "outline-psiphon" in a)
+        assertFalse(a.any { it.endsWith("-pure") })
+    }
+    @Test fun directExitOptionsOnlyServerless() {
+        assertEquals(listOf("direct"), Routes.sections(Mode.Direct).single().options.map { it.id })
+        assertEquals(listOf("race", "direct", "psiphon", "nat64"), Routes.sections(Mode.Outline).single().options.map { it.id })
+    }
+
+    // ── موج‌های شروع «خودکار» (پورت 6f0d008) ──
+    @Test fun autoStartsInWaves() {
+        val s = Plan.specs(Mode.Auto, true, null)
+        assertTrue(s.size >= 8)
+        val d = StartPlan.delays(s); val by = s.map { it.name }.zip(d).toMap()
+        assertEquals(0, by["psiphon"]); assertEquals(0, by["wg"]); assertEquals(0, by["masque"])
+        assertTrue("at most 5 engines at second 0", d.count { it == 0 } <= 5)
+        assertEquals(5, by["wg-nat64-de"]); assertEquals(5, by["warp-psiphon"]); assertEquals(5, by["wg-psiphon"])
+        for (n in listOf("outline-nat64", "outline-psiphon", "direct-nat64", "direct-psiphon", "gool", "mim", "gool-classic", "psiphon-cdn")) assertEquals(n, 10, by[n])
+        assertEquals(10, by["masque-h3"])   // تأخیر خود روش (۵) کمتر از موج نیست، موج بیشتر است
+    }
+    @Test fun ownDelayKeptAndManualNotStaggered() {
+        val w = Plan.specs(Mode.WireGuard, true, null)
+        assertEquals(w.map { it.delay }, StartPlan.delays(w))     // حالت دستی: مثل قبل
+        val big = (1..9).map { Spec(Spec.Kind.Aether, "wg-nat64-x$it", "--wg", 10900 + it) } + Spec(Spec.Kind.Aether, "psiphon", "--psiphon-only", 10817, 20)
+        assertEquals(20, StartPlan.delays(big).last())             // تأخیر خود روش کمتر نمی‌شود
+        val noFast = (1..9).map { Spec(Spec.Kind.Aether, "gool$it", "--gool", 10900 + it) }
+        assertTrue(StartPlan.delays(noFast).all { it == 0 })       // موج ۰ خالی: همه با هم (بی موج بیکار)
+    }
+
+    // ── «مهلت اتصال» (پورت ConnectWait ویندوز) ──
+    @Test fun connectWaitSetting() {
+        assertEquals(listOf(0, 30, 60, 90, 120, 180), ConnectWait.OPTIONS.toList())
+        assertEquals(0, ConnectWait.valid(45)); assertEquals(60, ConnectWait.valid(60))
+        assertEquals(90, ConnectWait.giveUpAt(Mode.Auto, 0)); assertEquals(180, ConnectWait.giveUpAt(Mode.Direct, 0)); assertEquals(150, ConnectWait.giveUpAt(Mode.Hybrid, 0))
+        assertEquals(30, ConnectWait.giveUpAt(Mode.Outline, 30)); assertEquals(120, ConnectWait.giveUpAt(Mode.Auto, 120))
+        assertEquals(240, ConnectWait.attemptCap(Mode.Auto, 30)); assertEquals(270, ConnectWait.attemptCap(Mode.Auto, 180))
+    }
+
+    // ── تأیید تونل: Psiphon بعد از TUN به سرور دیگری وصل شد (IP دیگر) ──
+    @Test fun verifyAcceptsPsiphonReconnectedElsewhere() {
+        assertTrue(VerifyRule.accept(false, true, false, true, "1.2.3.4", "5.6.7.8", "DE", false))
+        assertTrue(VerifyRule.accept(false, true, true, true, "1.2.3.4", "5.6.7.8", "NL", false))   // outline-psiphon
+        assertFalse(VerifyRule.accept(false, true, false, true, "1.2.3.4", "5.6.7.8", "IR", false))  // خروجی ایران: نه
+        assertTrue(VerifyRule.accept(false, false, true, false, "2.2.2.2", "2.2.2.2", "IR", false))  // direct-pure: همان IP
+        assertFalse(VerifyRule.accept(false, false, true, false, "2.2.2.2", "3.3.3.3", "IR", false))
+        assertTrue(VerifyRule.accept(false, false, false, false, "9.9.9.9", "8.8.8.8", "US", true))   // WARP
+        assertFalse(VerifyRule.accept(false, false, false, false, "9.9.9.9", "8.8.8.8", "US", false))
+        assertTrue(VerifyRule.accept(true, false, true, false, "x", "y", "IR", false))
+    }
+
+    // ── پورت‌های جامانده (E108) ──
+    @Test fun waitPortsFreeWaitsForRelease() {
+        var calls = 0
+        val busy = Ports.waitFree(listOf(1, 2), 2000, 10) { p -> calls++; p == 1 || calls > 6 }
+        assertEquals(emptyList<Int>(), busy)
+        assertEquals(listOf(2), Ports.waitFree(listOf(1, 2), 100, 10) { it == 1 })
+        val s = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+        s.use { assertFalse(Ports.free(it.localPort)); assertEquals(listOf(it.localPort), Ports.waitFree(listOf(it.localPort), 300, 50)) }
+    }
+
+    // ── ترمیم اینترنت سیستم ──
+    @Test fun repairReport() {
+        val ok = RepairPlan.report(2, emptyList(), false, true, true)
+        assertTrue(ok[0].startsWith("[E404]")); assertTrue(ok.last().contains("✓"))
+        val bad = RepairPlan.report(0, listOf(10817), true, false, true)
+        assertTrue(bad[0].startsWith("[E108]")); assertTrue(bad.any { it.contains("VPN") }); assertTrue(bad.last().startsWith("[E402]"))
+        assertTrue(RepairPlan.report(0, emptyList(), false, false, false).last().contains("Wi-Fi"))
+        for (p in listOf(10817, 10846, 10856, 10857, 10860, 10872, 10826, 10921)) assertTrue("$p", p in RepairPlan.PORTS)
+    }
+
+    // ── نگهبان (LinkHealth ویندوز) ──
+    private fun s(x: Double) = (x * 1000).toLong()
+    @Test fun probeTimeoutFollowsRtt() {
+        val h = LinkHealth()
+        assertEquals(4000, h.probeTimeoutMs)
+        h.rtt(1300); assertEquals(7500, h.probeTimeoutMs)     // Psiphon ۱٫۳ ثانیه: ۴ ثانیهٔ ثابت قبلی E301 کاذب می‌داد
+        h.rtt(-1); assertEquals(7500, h.probeTimeoutMs)
+        h.rtt(5000); assertEquals(15000, h.probeTimeoutMs)
+        val b = LinkHealth(); b.traffic(200_000, 0, 1.0); assertEquals(9000, b.probeTimeoutMs)
+    }
+    @Test fun deadTunnelIsRepaired() {
+        val h = LinkHealth(); h.begin(false, 0)
+        assertEquals(LinkHealth.Act.None, h.probe(false, s(0.0), true))
+        assertEquals(LinkHealth.Act.ShowNoData, h.probe(false, s(1.5), true))
+        assertEquals(LinkHealth.Act.RestartEngine, h.probe(false, s(6.0), true))
+        assertEquals(LinkHealth.Act.None, h.probe(false, s(10.0), true))           // فاصلهٔ ۱۰ ثانیه
+        assertEquals(LinkHealth.Act.RestartEngine, h.probe(false, s(16.0), true))
+        assertEquals(LinkHealth.Act.None, h.probe(false, s(22.0), true))           // سقف ۲ بار
+        assertEquals(LinkHealth.Act.Reconnect, h.probe(false, s(28.0), true))
+        assertEquals(LinkHealth.Act.ShowOk, h.probe(true, s(30.0), true))
+    }
+    @Test fun psiphonRestartGapFollowsSetupTime() {
+        val h = LinkHealth(); h.begin(false, 0, 30.0)     // Psiphon ۳۰ ثانیه برای وصل شدن
+        assertEquals(50.0, h.restartGap, 0.01)
+        h.probe(false, s(0.0), true); h.probe(false, s(1.5), true)
+        assertEquals(LinkHealth.Act.RestartEngine, h.probe(false, s(6.0), true))
+        assertEquals(LinkHealth.Act.None, h.probe(false, s(20.0), true))
+        assertEquals(LinkHealth.Act.None, h.probe(false, s(40.0), true))   // ۲۸ ثانیه گذشته ولی فاصله ۵۰ ثانیه
+        assertEquals(LinkHealth.Act.Reconnect, h.probe(false, s(57.0), true))
+    }
+    @Test fun trafficHidesFailedProbeAndNetDownWaits() {
+        val h = LinkHealth(); h.begin(false, 0)
+        h.traffic(200_000, 1000, 1.0)
+        assertEquals(LinkHealth.Act.None, h.probe(false, s(0.0), true)); assertEquals(0, h.failCount)
+        h.probe(false, s(1.0), false); h.probe(false, s(2.0), false)
+        assertTrue(h.isNoData)
+        assertEquals(LinkHealth.Act.None, h.probe(false, s(40.0), false))          // شبکه قطع: نه ترمیم نه مسابقه
+        assertEquals(LinkHealth.Act.RestartEngine, h.probe(false, s(41.0), true))  // شبکه برگشت: فوراً موتور
+    }
+    @Test fun autoReconnectCapped() {
+        val h = LinkHealth()
+        assertTrue(h.takeAutoReconnect(0)); assertTrue(h.takeAutoReconnect(s(1.0))); assertTrue(h.takeAutoReconnect(s(2.0)))
+        assertFalse(h.takeAutoReconnect(s(3.0))); assertTrue(h.autoReconnectAllowed(s(302.0)))
+        assertEquals(listOf(2000, 4000, 8000, 10000, 10000), (0..4).map { LinkHealth.retryDelayMs(it) })
+    }
+
+    // ── Psiphon: پوشهٔ داده مشترک/گرم (اولین اتصال هر روش Psiphon از صفر فهرست سرور می‌گرفت) ──
+    @Test fun psiphonDirsSharedAndSeeded() {
+        assertEquals("warp-via-psiphon", PsiphonDirs.key("hybrid-warp-via-psiphon")); assertEquals("psiphon", PsiphonDirs.key("hybrid-up-psiphon"))
+        assertEquals("wg-psiphon", PsiphonDirs.key("wg-psiphon"))
+        val root = kotlin.io.path.createTempDirectory("rahid").toFile()
+        try {
+            assertEquals(null, PsiphonDirs.seedSource(root, "psiphon-cdn"))
+            java.io.File(root, "psiphon/psiphon/ds").mkdirs(); java.io.File(root, "psiphon/psiphon/ds/psiphon.boltdb").writeText("servers")
+            val src = PsiphonDirs.seedSource(root, "psiphon-cdn")!!
+            val to = java.io.File(root, "psiphon-cdn/psiphon")
+            assertTrue(PsiphonDirs.seed(src, to)); assertEquals("servers", java.io.File(to, "ds/psiphon.boltdb").readText())
+            java.io.File(to, "ds/psiphon.boltdb").writeText("own")
+            assertFalse(PsiphonDirs.seed(src, to)); assertEquals("own", java.io.File(to, "ds/psiphon.boltdb").readText())   // پوشهٔ موجود دست نمی‌خورد
+            assertEquals("psiphon-cdn", PsiphonDirs.seedSource(root, "psiphon")!!.parentFile.name)                          // «psiphon» خودش از دیگری
+        } finally { root.deleteRecursively() }
+    }
+}

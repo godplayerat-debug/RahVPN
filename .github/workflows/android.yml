@@ -38,9 +38,11 @@ jobs:
           "$NDK/ndk-build" APP_ABI="arm64-v8a armeabi-v7a x86_64" APP_PLATFORM=android-24 -j"$(nproc)"
           for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libhev-socks5-tunnel.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$abi/"; done
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*
-      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit of feature/hybrid-0.12.0
+      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit 53972d0 (0.11.6 engine; was 2303812 of Dec 16 without the 0.11.2-0.11.6 engine fixes)
         uses: actions/checkout@v4
-        with: { ref: 2303812bb23acbdd96048e7a2d5fd6ccfb9714a2, path: desktop, sparse-checkout: src/outline }
+        with: { ref: 53972d0464adbe11fec5562d7df6d579fc3ede61, path: desktop, sparse-checkout: src/outline }
+      - name: Engine pin guard (0.11.6a — the Android engine must carry DNS-over-TCP-53, relay, DoH-share, Hybrid warm-up, Google-sanctions and -direct-upstream fixes)
+        run: bash android/ci/enginepin.sh desktop/src/outline
       - uses: actions/setup-go@v5
         with: { go-version: '1.26.12', cache-dependency-path: desktop/src/outline/go.sum }
       - name: Build rah-outline for Android (GOOS=android + NDK r27 clang; a GOOS=linux build dies with SIGSYS on pidfd_send_signal under Android seccomp when it starts ciadpi) -> jniLibs/<abi>/librahoutline.so
@@ -49,12 +51,13 @@ jobs:
           NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
           TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
           # Android-only engine patches (android/engine-patches, e.g. Hybrid -direct-upstream); the desktop branch stays untouched
-          for p in android/engine-patches/*.patch; do [ -f "$p" ] && git -C desktop apply --verbose "$GITHUB_WORKSPACE/$p"; done
+          # (0.11.6a: 0001 -direct-upstream and 0002 Google-sanctions are part of the pinned engine now; folder kept for future patches)
+          for p in android/engine-patches/*.patch; do [ -f "$p" ] || continue; git -C desktop apply --verbose "$GITHUB_WORKSPACE/$p"; done
           cd desktop/src/outline
           go mod verify
           for t in "arm64 arm64-v8a aarch64-linux-android24" "arm armeabi-v7a armv7a-linux-androideabi24" "amd64 x86_64 x86_64-linux-android24"; do
             set -- $t
-            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.0-android" \
+            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.6-android" \
               -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/librahoutline.so" .
           done
           file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
@@ -114,6 +117,8 @@ jobs:
           cp /tmp/Plan.kt.bak $F; echo "mutant killed"
       - name: Telemetry mutation check (0.11.6 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
         run: bash android/ci/telmutants.sh
+      - name: android-debug mutation check (0.11.6a — DebugFixTest/PlanTest/WiringTest must fail without Direct=serverless, start waves, connect-wait setting, verify rule, port wait, repair report, LinkHealth watchdog and their wiring)
+        run: bash android/ci/dbgmutants.sh
       - name: In-app update mutation check (0.11.6a — UpdatePlanTest must fail without draft/prerelease/platform filter, newest pick, ABI order + universal fallback, sha256 sources/verify, package/versionCode/signer checks, installer status)
         run: bash android/ci/updmutants.sh
       - name: Verify APK

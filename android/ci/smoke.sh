@@ -193,6 +193,8 @@ mode_pass() {
   echo "  engines while connected: $(wc -l < $OUT/engines-$label-connected.txt) ($(awk '{print $4}' $OUT/engines-$label-connected.txt | xargs -n1 basename 2>/dev/null | sort | uniq -c | xargs))" | tee -a $R
   if [ "$mok" = 1 ] && [ -n "$aip" ]; then
     if [ "$label" = hybrid ]; then echo "${label^^}_TRAFFIC_VERIFIED (exit $aip; per-service route, direct may show the runner IP)" | tee -a $R
+    # 0.11.6a: «اتصال مستقیم» = direct-pure (بدون سرور): خروجی همان IP خود اینترنت (runner) است
+    elif [ "$label" = direct ] && [ "$aip" = "$wip" ] && echo "$w" | grep -q "method=direct-pure"; then echo "${label^^}_PURE_VERIFIED (serverless, exit = own IP $aip)" | tee -a $R
     elif [ "$aip" = "$wip" ] && [ "$aip" != "$BEFORE_IP" ]; then echo "${label^^}_TUNNEL_VERIFIED ($aip)" | tee -a $R
     else echo "${label^^}_TUNNEL_NOT_VERIFIED" | tee -a $R; fi
   else echo "${label^^}_NOT_CONNECTED" | tee -a $R; fi
@@ -274,7 +276,9 @@ for g in SPLIT_SITES_BYPASS SPLIT_SITES_ONLY SPLIT_APP_BYPASS SPLIT_APP_ONLY SPL
 done
 [ "$NOTIF_OK" = 1 ] || { echo "FAIL: notifications bell/list"; fail=1; }
 # regression (0.11.0 first build): rah-outline built as GOOS=linux was killed by Android seccomp (SIGSYS) when it started ciadpi
-grep -q "^DIRECT_TUNNEL_VERIFIED" $R || { echo "FAIL: Direct (ByeDPI) did not connect"; fail=1; }
+grep -qE "^DIRECT_(PURE|TUNNEL)_VERIFIED" $R || { echo "FAIL: Direct (ByeDPI) did not connect"; fail=1; }
+# 0.11.6a: Direct must be truly serverless (no NAT64, no Psiphon)
+grep -q "^DIRECT_PURE_VERIFIED" $R || { echo "FAIL: Direct is not serverless (direct-pure)"; fail=1; }
 grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; fail=1; }
 grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }

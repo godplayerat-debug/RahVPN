@@ -1,0 +1,57 @@
+# Android debug 0.11.6a — handoff (branch `feature/android-debug-0.11.6`)
+
+Base: `feature/telemetry-update` @ 53972d0 (version bump 0.11.6 / versionCode 1106). No push to telemetry-update,
+stability-0.11.6, dev or main; no merge/tag/release.
+
+## Evidence
+- Worker `https://rahvpn-stats.godplayerat.workers.dev` /api/v2/errors?h=72 (18 Dec 19:08 +0330): Android 159 events, almost all
+  build 0.11.0a (legacy rows): E301 49, E110 27, E105 26, E116 14, E119 9, E120 7, E111 5, E122 4, E121 3, E203 3, E404 3, E303 4.
+  0.11.2a only E303 ×1 / E316 ×1 (WireGuard). Methods in v1 rows: wg-nat64-fi E301, direct-nat64 E301, masque E301, Auto E110/E119/E120.
+- Emulator smoke 50316695663 (1c01f1b, unrestricted US network, no IPv6): every mode connects in 1-10 s → the CI never saw the
+  Iranian failure modes (slow RTT, IPv6/NAT64 paths, load). The new `cycles` job repeats each mode on a fast and a slow
+  (250-600 ms extra latency, 2 Mbit/s) emulated link.
+
+## Root causes found (shared by all methods first)
+1. **Android engine 2 days / 5 fixes behind Windows**: rah-outline (Outline, Direct, Hybrid, outline/direct-psiphon) was built from
+   2303812 (16 Dec) + 2 patches. Missing: DNS over TCP 53 when DoH is cut (Direct E110 / Hybrid E118), relays that end when one side
+   fails (leaked socket pairs on a dead tunnel → tunnel slowly stops carrying data → E301), DoH lookups sharing one race,
+   Hybrid warm-up never hangs, sanctioned Google via WARP. Fix: pin 53972d0, patches folded in, `android/ci/enginepin.sh` guard.
+2. **No repair after a stall**: watchdog only logged E301 («اتصال دوبارهٔ خودکار انجام نمی‌شود») with a fixed 4 s probe; on a slow
+   exit (Psiphon 1+ s RTT) the probe itself timed out (false E301) and a really stuck engine stayed dead until the user reconnected.
+   Fix: LinkHealth.kt = Windows LinkHealth (RTT-scaled timeout, TUN-traffic override, engine restart after 6 s, fresh race after 28 s,
+   restart gap ≥ 1.5 × connect + 5 s, immediate restart when the network comes back, max 3 auto reconnects / 5 min).
+3. **Auto overload**: 12 (no IPv6) to 20 (IPv6, i.e. most phones) engines started in the same second. Fix: StartPlan waves
+   (psiphon/wg/masque at 0 s; other WARP +5 s; Outline/Direct, gool/mim, psiphon-cdn, masque-h3 +10 s); manual modes unchanged.
+4. **Stale ports between attempts**: a still-dying engine kept its port → the new engine could not bind → instant E103.
+   Fix: wait up to 5 s for every port of the race (E108 if still busy), same before an engine restart.
+5. **Psiphon first-run slowness**: every Psiphon-based method had its own data dir (server list fetched from scratch per method;
+   Hybrid never shared with its stand-alone twin). Fix: PsiphonDirs (Windows PsiphonDirKey) + seeding new dirs from the warmest one.
+6. **Verify after TUN rejected a healthy Psiphon**: the exit IP had to equal the race IP; Psiphon often re-establishes on another
+   server when the routes change → up to 60 s wait then E203. Fix: VerifyRule (foreign exit: any non-Iran exit; Iran-exit methods unchanged).
+7. **Direct was never serverless on Android** (direct-nat64 / direct-psiphon only). Fix: Direct mode = direct-pure (Windows 07d1fd2);
+   Outline «race» also gets outline-pure; Auto keeps the NAT64/Psiphon variants.
+
+## Windows features ported
+- «مهلت اتصال» (ConnectWait: auto/30/60/90/120/180 s; attempt cap = wait + 90 s, ≥ 4 min) — Settings row, pref `connectWait`.
+- «ترمیم اینترنت سیستم» — Settings row → RahVpnService ACTION_REPAIR: teardown, stray engines (E404), ports (E108), fresh scan,
+  hev config, other-VPN warning, direct internet probe ×3 (E402 + airplane-mode hint).
+- Error codes E304, E312, E313, E402, E403 added to Errors.kt.
+
+## Not ported (and why)
+- Windows NetFix route/NRPT/DNS-cache/ARP/WinHTTP cleanup and adapter restart: Android gives apps no access; the system restores
+  routes/DNS when the TUN closes. Repair tells the user to toggle airplane mode instead.
+- Windows app-side endpoint scan (EndpointScan/ScanPlan, «زمان اسکن» setting) and two-phase RaceJudge (ping/HTTPS/bandwidth
+  scoring): large subsystems; aether does its own scan on Android. Auto keeps first-foreign-wins + grace.
+- Psiphon NL pair (b8917b7) and Psiphon worker tune: needs field data on Android first.
+- sing-box-specific fixes (TCP 53 hijack, strict_route, MTU 9000): Android uses hev-socks5-tunnel; engines are excluded by UID.
+- excludeRoute 127/8 (Android 13+) and IPv4-only TUN (IPv6/Google): already in IranRoutes.excludable / TunPlan (0.11.1).
+
+## Tests
+- DebugFixTest (REPRO for each fix), PlanTest (Direct expectations updated), WiringTest (fixes really called from service/race/UI).
+- `android/ci/dbgmutants.sh` + `dbgmutants.txt` (39 mutants) — CI step; locally kotlinc+JUnit on InstaBox (RUN=…).
+- `android/ci/enginepin.sh` fails on the old pin 2303812 (6 missing), passes on 53972d0.
+- `android/ci/cycles.sh` (CI job `cycles`): per-mode connect/disconnect cycles, fast + slow link, time-to-connect, codes, engines left.
+
+## Needs a real phone in Iran
+NAT64 paths (emulator has no IPv6), real DPI (Direct/Outline strategy search), Psiphon reconnect after TUN, auto repair on a real
+stall, repair button with another VPN app, connect times vs Windows (~15 s Auto).
