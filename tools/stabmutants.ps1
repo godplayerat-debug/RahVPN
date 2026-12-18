@@ -19,6 +19,10 @@ $mutants = [ordered]@{
   'engine-dns-cloudflare' = @('sb', 'engineDns = PickEngineDns(new[] { engineDns });', 'engineDns = "1.1.1.1";')
   'psiphon-udp-blackhole' = @('sb', 'string udpReject = udpOk || only ? "" :', 'string udpReject = true ? "" :')
   'udp-reject-in-only-mode' = @('sb', 'string udpReject = udpOk || only ? "" :', 'string udpReject = udpOk ? "" :')
+  'traffic-ignored' = @('health', 'bool active = Math.Max(rxWin, txWin) >= AliveBytes;', 'bool active = false;')
+  'traffic-override-uncapped' = @('health', 'if (active && netUp && overrides < MaxActiveOverrides)', 'if (active && netUp)')
+  'no-busy-timeout' = @('health', 'internal int ProbeTimeoutMs => Busy ? BusyProbeTimeoutMs :', 'internal int ProbeTimeoutMs => false ? BusyProbeTimeoutMs :')
+  'speed-tun-caps-each-direction' = @('health', 'if (total >= phys) return (dPhysRx, dPhysTx);', 'return (Math.Min(dTunRx, dPhysRx), Math.Min(dTunTx, dPhysTx));')
   'probe-waits-for-all' = @('down', 'if (t.Status == TaskStatus.RanToCompletion && t.Result) return true;', '')
 }
 $bad = 0

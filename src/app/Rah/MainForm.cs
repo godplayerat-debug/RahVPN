@@ -595,8 +595,10 @@ internal sealed class MainForm : Form
 			double secs = rateSw.Elapsed.TotalSeconds; rateSw.Restart();
 			if (lastRx >= 0 && secs > 0.2 && (!capByPhys || lastPRx >= 0))
 			{
-				long dRx = Math.Max(0, st.BytesReceived - lastRx), dTx = Math.Max(0, st.BytesSent - lastTx);
-				if (capByPhys) { dRx = Math.Min(dRx, Math.Max(0, prx - lastPRx)); dTx = Math.Min(dTx, Math.Max(0, ptx - lastPTx)); }
+				long tRx = Math.Max(0, st.BytesReceived - lastRx), tTx = Math.Max(0, st.BytesSent - lastTx);
+				health.Traffic(tRx, tTx, secs); // 0.11.6 fix: آزمون سلامت ترافیک واقعی تونل را می‌بیند (E301 کاذب زیر بار)
+				// 0.11.6 fix: شمارنده‌های TUN (پشتهٔ system) جهت ندارند؛ جهت از کارت فیزیکی (SpeedMeter)
+				var (dRx, dTx) = SpeedMeter.Split(tRx, tTx, capByPhys ? prx - lastPRx : 0, capByPhys ? ptx - lastPTx : 0, capByPhys);
 				stDown.Value = Rate((long)(dRx / secs)); stUp.Value = Rate((long)(dTx / secs)); stDown.Invalidate(); stUp.Invalidate();
 			}
 			lastRx = st.BytesReceived; lastTx = st.BytesSent; lastPRx = phys ? prx : -1; lastPTx = phys ? ptx : -1;

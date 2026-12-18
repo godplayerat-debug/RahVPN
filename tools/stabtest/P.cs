@@ -103,6 +103,51 @@ namespace Rah { static class P {
 			Ok("external auto-reconnects (sing-box died) share the same cap", x.TakeAutoReconnect(S(0)) && x.TakeAutoReconnect(S(1)) && x.TakeAutoReconnect(S(2)) && !x.TakeAutoReconnect(S(3)));
 		}
 
+		Console.WriteLine("── 0.11.6 fix: no false E301 under upload load (speedtests 2026-12-18) ──");
+		{
+			// REPRO: 10 of 13 speedtests got E301 during upload (loaded latency 2.5–5.3 s > 3–4 s probe timeout) while bytes kept flowing.
+			// 0.11.6 before the fix: two failed probes → «no data» regardless of traffic.
+			var h = new LinkHealth(); var acts = new List<LinkHealth.Act>();
+			for (int i = 0; i < 5; i++) { h.Traffic(150_000, 1_400_000, 1.0); acts.Add(h.Probe(false, S(i * 1.5), true)); }
+			Ok("REPRO probes failing while ~1.4 MB/s flows through the tunnel → never «no data»", !h.NoData && acts.All(a => a == LinkHealth.Act.None), string.Join(",", acts));
+			var busy = new LinkHealth(); busy.Traffic(100_000, 400_000, 1.0);
+			Ok("REPRO busy link → long probe timeout (≥ 9 s; was 4 s)", busy.Busy && busy.ProbeTimeoutMs >= 9000 && busy.ProbeTimeoutMs > LinkHealth.OkProbeTimeoutMs, busy.ProbeTimeoutMs + " ms");
+			var idle = new LinkHealth(); idle.Traffic(2_000, 2_000, 1.0);
+			Ok("idle link keeps the normal timeout", !idle.Busy && idle.ProbeTimeoutMs == LinkHealth.OkProbeTimeoutMs);
+			var q = new LinkHealth(); q.Traffic(20_000, 20_000, 1.0); // only our own probe/TLS bytes
+			Ok("probe-sized traffic does not count as data passing", q.Probe(false, S(0), true) == LinkHealth.Act.None && q.Probe(false, S(1.5), true) == LinkHealth.Act.ShowNoData);
+			var z = new LinkHealth();
+			Ok("zero traffic: «no data» after N consecutive failures as before", z.Probe(false, S(0), true) == LinkHealth.Act.None && z.Probe(false, S(1.5), true) == LinkHealth.Act.ShowNoData);
+			// dead foreign tunnel + direct Iranian traffic through the TUN: capped, still detected
+			var d = new LinkHealth(); int k = 0; double t = 0; LinkHealth.Act a = LinkHealth.Act.None;
+			while (a != LinkHealth.Act.ShowNoData && k < 30) { d.Traffic(300_000, 300_000, 1.0); a = d.Probe(false, S(t), true); t += 1.5; k++; }
+			Ok("endless traffic cannot hide a dead tunnel forever (capped overrides)", a == LinkHealth.Act.ShowNoData && k == LinkHealth.MaxActiveOverrides + LinkHealth.NoDataAfterFails, k + " probes");
+			var r = new LinkHealth(); r.Probe(false, S(0), true); r.Traffic(500_000, 500_000, 1.0); r.Probe(false, S(1.5), true);
+			Ok("traffic between failures resets the count (needs N consecutive quiet failures)", !r.NoData && r.Fails == 0);
+			var u = new LinkHealth(); for (int i = 0; i < 4; i++) { u.Traffic(500_000, 500_000, 1.0); u.Probe(false, S(i * 1.5), true); }
+			u.Probe(true, S(7), true); u.Traffic(500_000, 500_000, 1.0);
+			Ok("a good probe resets the override cap", u.Probe(false, S(8), true) == LinkHealth.Act.None && !u.NoData);
+			var nd = new LinkHealth(); nd.Begin(true, S(0));
+			var nacts = new List<LinkHealth.Act>(); for (double tt = 0; tt <= 9; tt += 1.5) { nd.Traffic(400_000, 400_000, 1.0); nacts.Add(nd.Probe(false, S(tt), true)); }
+			Ok("bytes flowing while red: no engine restart/reconnect on a busy link", nacts.All(x => x == LinkHealth.Act.None), string.Join(",", nacts));
+		}
+
+		Console.WriteLine("── 0.11.6 fix: speed meter (identical up/down during E301) ──");
+		{
+			// sing-box «system» stack: every app byte crosses the TUN twice → TUN sent ≈ received ≈ up + down
+			static (long, long) Legacy(long tRx, long tTx, long pRx, long pTx) => (Math.Min(tRx, pRx), Math.Min(tTx, pTx));
+			var lg = Legacy(340_000, 340_000, 1_000_000, 900_000);
+			var nw = SpeedMeter.Split(340_000, 340_000, 1_000_000, 900_000, true);
+			Ok("REPRO symmetric TUN counters below both physical directions → old meter showed identical up/down", lg.Item1 == lg.Item2 && nw.Down != nw.Up && Math.Abs(nw.Down + nw.Up - 340_000) <= 2, $"old {lg}, new {nw}");
+			var dl = SpeedMeter.Split(1_050_000, 1_050_000, 1_100_000, 60_000, true);
+			Ok("download: direction follows the physical adapter", dl.Down > 900_000 && dl.Up < 80_000, dl.ToString());
+			var ul = SpeedMeter.Split(2_100_000, 2_100_000, 90_000, 2_000_000, true);
+			Ok("upload: up = physical tx, down small", ul.Up == 2_000_000 && ul.Down == 90_000, ul.ToString());
+			Ok("nothing through the tunnel → 0/0 (Wi-Fi traffic outside the tunnel not shown)", SpeedMeter.Split(0, 0, 500_000, 500_000, true) == (0, 0));
+			Ok("physical adapter idle → 0/0 (packets only reaching the TUN are not traffic)", SpeedMeter.Split(400_000, 400_000, 0, 0, true) == (0, 0));
+			Ok("no physical adapter known → TUN counters as before", SpeedMeter.Split(5, 7, 0, 0, false) == (5, 7));
+		}
+
 		Console.WriteLine("── TunTeardown: قطع سریع و اتصال فوری بعد از قطع (مورد ۱) ──");
 		{
 			// REPRO: sing-box GUID = md5("wintun"+name). Same name while the old adapter is still being removed → it reopens the stale
@@ -156,6 +201,7 @@ namespace Rah { static class P {
 			Ok("disconnect stops sing-box and the engine in parallel, light cleanup unless something is left", eng.Contains("jobs.Add(Task.Run(() => sb.StopGracefully(TunTeardown.StopWaitMs)));") && eng.Contains("NetFix.AfterStop(log, sw, probe: repair);"));
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
+			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter", mf.Contains("health.Traffic(tRx, tTx, secs);") && mf.Contains("SpeedMeter.Split(tRx, tTx,") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
 			Ok("hybrid: WARP engines that exit while warming are started again (0.11.5: only after «connected»)", eng.Contains("if (Hybrid) foreach (var wn in RespawnDeadWarps())"));
 			Ok("IPv6 detection ignores every RahVPN adapter (RahVPN2 too)", eng.Contains("!NetWatch.IsOurs(n)) ") || eng.Contains("&& !NetWatch.IsOurs(n))"));
 		}

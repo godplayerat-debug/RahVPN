@@ -25,6 +25,29 @@ internal sealed class LinkHealth
 
 	internal enum Act { None, ShowNoData, ShowOk, RestartEngine, Reconnect }
 
+	/// <summary>
+	/// 0.11.6 fix (اسپیدتست ۲۰۲۶-۱۲-۱۸، مورد ۱): E301 کاذب زیر بار upload — در ۱۰ از ۱۳ اسپیدتست E301 حین upload یا تا ۱۵ ثانیه بعدش
+	/// آمد (تاخیر زیر بار ۲٫۵ تا ۵٫۳ ثانیه، بیشتر از مهلت ۳–۴ ثانیهٔ آزمون). حالا:
+	///   • ترافیک واقعی تونل (بایت‌های کارت TUN از Tick، <see cref="Traffic"/>) دیده می‌شود: آزمون ناموفقی که در پنجره‌اش حداقل
+	///     <see cref="AliveBytes"/> بایت از تونل رد شده «ناموفق» شمرده نمی‌شود (داده رد می‌شود؛ فقط آزمون در صف مانده)؛ پس «بی‌داده» فقط
+	///     با NoDataAfterFails شکست پشت‌سرهم و پنجره‌های بی‌ترافیک. سقف MaxActiveOverrides پشت‌سرهم: ترافیک مستقیم ایران (که هم از
+	///     TUN می‌گذرد) تونل خارجی مرده را برای همیشه پنهان نکند.
+	///   • لینک پر (<see cref="Busy"/>): مهلت آزمون BusyProbeTimeoutMs.
+	/// </summary>
+	internal const long AliveBytes = 128 * 1024, BusyBytesPerSec = 128 * 1024;
+	internal const int BusyProbeTimeoutMs = 9000, MaxActiveOverrides = 6;
+	long rxWin, txWin; double rate; int overrides;
+
+	/// <summary>بایت‌های کارت TUN از آخرین فراخوانی (هر ثانیه از Tick).</summary>
+	internal void Traffic(long dRx, long dTx, double secs)
+	{
+		dRx = Math.Max(0, dRx); dTx = Math.Max(0, dTx);
+		rxWin += dRx; txWin += dTx;
+		if (secs > 0.2) rate = (dRx + dTx) / secs;
+	}
+	/// <summary>لینک پر است (upload/download سنگین): آزمون مهلت بیشتری می‌گیرد.</summary>
+	internal bool Busy => rate >= BusyBytesPerSec;
+
 	bool noData, netWasDown; int fails, restarts; TimeSpan? badSince; TimeSpan lastRestart = TimeSpan.FromDays(-1);
 	readonly System.Collections.Generic.Queue<TimeSpan> autoReconnects = new System.Collections.Generic.Queue<TimeSpan>();
 
@@ -47,7 +70,7 @@ internal sealed class LinkHealth
 	/// <summary>فاصله تا آزمون بعدی.</summary>
 	internal int NextDelayMs => noData || fails > 0 ? BadIntervalMs : OkIntervalMs;
 	/// <summary>مهلت آزمون بعدی (در وضعیت بد کوتاه‌تر تا برگشت داده زودتر دیده شود).</summary>
-	internal int ProbeTimeoutMs => noData || fails > 0 ? BadProbeTimeoutMs : OkProbeTimeoutMs;
+	internal int ProbeTimeoutMs => Busy ? BusyProbeTimeoutMs : noData || fails > 0 ? BadProbeTimeoutMs : OkProbeTimeoutMs;
 
 	/// <summary>شبکهٔ فیزیکی قطع یا عوض شد / برگشت.</summary>
 	internal void NetChanged(bool up) { if (!up) netWasDown = true; }
@@ -58,11 +81,20 @@ internal sealed class LinkHealth
 	/// </summary>
 	internal Act Probe(bool ok, TimeSpan now, bool netUp)
 	{
+		bool active = Math.Max(rxWin, txWin) >= AliveBytes;
+		rxWin = txWin = 0;
 		if (ok)
 		{
 			bool was = noData;
-			noData = false; fails = 0; badSince = null; restarts = 0; netWasDown = false;
+			noData = false; fails = 0; badSince = null; restarts = 0; netWasDown = false; overrides = 0;
 			return was ? Act.ShowOk : Act.None;
+		}
+		// داده در همین پنجره از تونل رد شد: آزمون ناموفق شمرده نمی‌شود (زمان بی‌داده هم از نو)
+		if (active && netUp && overrides < MaxActiveOverrides)
+		{
+			overrides++;
+			if (!noData) { fails = 0; badSince = null; } else badSince = now;
+			return Act.None;
 		}
 		fails++;
 		badSince ??= now;
@@ -108,6 +140,29 @@ internal sealed class LinkHealth
 	/// قبلاً اصلاً تلاش دوباره نبود.
 	/// </summary>
 	internal static int RetryDelayMs(int attempt) => attempt <= 0 ? 2000 : Math.Min(10000, 2000 << Math.Min(attempt, 3));
+}
+
+/// <summary>
+/// 0.11.6 fix (مورد ۴، ویدیو ۲۰۲۶-۱۲-۱۸): سرعت بالا/پایین یکسان (مثلاً 2.7/2.7 Mb/s) در پنجره‌های E301. علت: پشتهٔ «system» sing-box هر
+/// بایت برنامه را دو بار از کارت TUN می‌گذراند (بستهٔ برنامه وارد TUN، نسخهٔ بازنویسی‌شده دوباره از TUN به شنوندهٔ خود sing-box؛ برای
+/// جواب هم همین)، پس شمارنده‌های ارسال و دریافت TUN هر دو ≈ بالا + پایین‌اند و جهت ندارند. Tick آن‌ها را جدا با کارت فیزیکی سقف
+/// می‌زد؛ وقتی ترافیک تونل از هر دو جهت کارت فیزیکی کمتر بود (تونل بی‌داده، ترافیک دیگر روی کارت)، هر دو عدد همان مجموع TUN می‌شد.
+/// حالا TUN فقط «مجموع» است و جهت از کارت فیزیکی: اگر مجموع ≥ فیزیکی، همان اعداد فیزیکی؛ وگرنه هر دو جهت به نسبت مجموع کوچک می‌شوند.
+/// </summary>
+internal static class SpeedMeter
+{
+	/// <param name="capByPhys">کارت فیزیکی موقع اتصال شناخته شد و شمارنده‌هایش خوانده شد</param>
+	internal static (long Down, long Up) Split(long dTunRx, long dTunTx, long dPhysRx, long dPhysTx, bool capByPhys)
+	{
+		dTunRx = Math.Max(0, dTunRx); dTunTx = Math.Max(0, dTunTx);
+		if (!capByPhys) return (dTunRx, dTunTx);
+		dPhysRx = Math.Max(0, dPhysRx); dPhysTx = Math.Max(0, dPhysTx);
+		long total = Math.Max(dTunRx, dTunTx), phys = dPhysRx + dPhysTx;
+		if (total <= 0 || phys <= 0) return (0, 0);
+		if (total >= phys) return (dPhysRx, dPhysTx);
+		double k = (double)total / phys;
+		return ((long)(dPhysRx * k), (long)(dPhysTx * k));
+	}
 }
 
 /// <summary>
