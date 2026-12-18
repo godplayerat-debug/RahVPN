@@ -36,8 +36,40 @@ internal static class DropDiag
 		_ => "نامشخص",
 	};
 
+	/// <summary>
+	/// 0.11.6 fix (ویدیو/اسپیدتست ۲۰۲۶-۱۲-۱۸، مورد ۲): «اینترنت داخلی بیرون از تونل جواب نداد» کاذب بود. علت (روی همان ویندوز با
+	/// تونل 0.11.3 بالا سنجیده شد): مقصدهای قبلی TCP پورت 53 (شکن 178.22.122.100 و 185.51.200.2) بودند و strict_route خود sing-box
+	/// با فیلتر WFP هر DNS (پورت 53) بیرون از TUN را می‌بندد؛ اتصال bind‌شده به کارت Wi-Fi روی 53 همیشه timeout و روی 443 همان لحظه
+	/// (۳۰ تا ۸۰ میلی‌ثانیه) وصل می‌شد. حالا مقصدهای داخلی HTTPS (443)، اتصال هم با bind به IP کارت فیزیکی و هم IP_UNICAST_IF
+	/// (شمارهٔ کارت) تا از تونل نرود، مهلت ۳٫۵ ثانیه (لینک پر/upload)، و داوری با <see cref="Domestic"/>: «قطع» فقط وقتی همهٔ مقصدها
+	/// واقعاً بی‌جواب ماندند؛ خطای محلی (bind/دسترسی) = نامعلوم، نه «خط اینترنت قطع است».
+	/// </summary>
+	internal static readonly (string Ip, int Port)[] DomesticTargets =
+	{
+		("178.22.122.100", 443), ("185.188.107.12", 443), ("92.42.50.130", 443), ("217.218.86.185", 443), ("5.106.4.1", 443),
+	};
+	internal const int DomesticTimeoutMs = 3500;
+
+	/// <summary>نتیجهٔ یک اتصال TCP آزمون.</summary>
+	internal enum Outcome { Ok, Refused, Timeout, Unreachable, LocalError }
+
+	/// <summary>
+	/// داوری اینترنت داخلی بیرون از تونل از روی نتیجهٔ چند مقصد: true اگر یکی وصل شد یا RST داد (سرور در دسترس است)؛
+	/// false فقط اگر حداقل یکی واقعاً سنجیده شد و همه timeout/unreachable بودند؛ وگرنه (هیچ سنجش، فقط خطای محلی) null.
+	/// </summary>
+	internal static bool? Domestic(System.Collections.Generic.IEnumerable<Outcome> results)
+	{
+		bool measured = false;
+		foreach (var r in results ?? new Outcome[0])
+		{
+			if (r == Outcome.Ok || r == Outcome.Refused) return true;
+			if (r == Outcome.Timeout || r == Outcome.Unreachable) measured = true;
+		}
+		return measured ? false : (bool?)null;
+	}
+
 	/// <summary>سقف زمان کل عیب‌یابی؛ بعد از آن نتیجه رها می‌شود.</summary>
-	internal const int CapMs = 4000;
+	internal const int CapMs = 6000;
 	static int running;
 
 	/// <summary>
@@ -79,25 +111,27 @@ internal static class DropDiag
 					&& n.GetIPProperties().GatewayAddresses.Any(g => g.Address?.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)));
 			}
 			catch { }
-			IPAddress gw = null, local = null;
+			IPAddress gw = null, local = null; int ifIndex = -1;
 			if (up != null)
 			{
 				var ip = up.GetIPProperties();
 				gw = ip.GatewayAddresses.Select(g => g.Address).FirstOrDefault(a => a?.AddressFamily == AddressFamily.InterNetwork && !a.Equals(IPAddress.Any));
 				local = ip.UnicastAddresses.Select(u => u.Address).FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && !a.ToString().StartsWith("169.254."));
+				try { ifIndex = ip.GetIPv4Properties()?.Index ?? -1; } catch { }
 			}
 			var tGw = gw == null ? Task.FromResult<long?>(null) : PingAsync(gw, 1500);
-			var tDom = local == null ? Task.FromResult<long?>(null) : TcpAsync(new IPEndPoint(IPAddress.Parse("178.22.122.100"), 53), local, 2500);
-			var tDom2 = local == null ? Task.FromResult<long?>(null) : TcpAsync(new IPEndPoint(IPAddress.Parse("185.51.200.2"), 53), local, 2500);
+			var tDom = local == null ? new Task<(Outcome, long)>[0]
+				: DomesticTargets.Select(t => TcpOutcomeAsync(new IPEndPoint(IPAddress.Parse(t.Ip), t.Port), local, ifIndex, DomesticTimeoutMs)).ToArray();
 			var tEng = enginePort <= 0 ? Task.FromResult<long?>(null) : TcpAsync(new IPEndPoint(IPAddress.Loopback, enginePort), null, 1500);
-			await Task.WhenAll(tGw, tDom, tDom2, tEng).ConfigureAwait(false);
+			await Task.WhenAll(tDom.Cast<Task>().Concat(new Task[] { tGw, tEng })).ConfigureAwait(false);
 			bool? gwOk = gw == null ? null : tGw.Result != null;
-			bool? domOk = local == null ? null : (tDom.Result != null || tDom2.Result != null);
+			bool? domOk = local == null ? null : Domestic(tDom.Select(t => t.Result.Item1));
+			long? domMs = tDom.Where(t => t.Result.Item1 == Outcome.Ok).Select(t => (long?)t.Result.Item2).DefaultIfEmpty(null).Min();
 			bool? engOk = enginePort <= 0 ? null : tEng.Result != null;
 			string v = Verdict(up != null, gwOk, domOk, engOk);
 			string Ms(long? m) => m == null ? "جواب نداد" : m + " ms";
 			return $"عیب‌یابی E301: کارت {(up == null ? "فیزیکی پیدا نشد" : up.Name + " Up")}، دروازهٔ مودم {(gw == null ? "؟" : Ms(tGw.Result))}، "
-				+ $"اینترنت داخلی بیرون از تونل {(local == null ? "؟" : Ms(tDom.Result ?? tDom2.Result))}، موتور روش {(enginePort <= 0 ? "؟" : Ms(tEng.Result))} → {Explain(v)}";
+				+ $"اینترنت داخلی بیرون از تونل {(local == null ? "؟" : domOk == null ? "نامعلوم" : domOk == true && domMs == null ? "در دسترس (RST)" : Ms(domMs))}، موتور روش {(enginePort <= 0 ? "؟" : Ms(tEng.Result))} → {Explain(v)}";
 		}
 		catch (Exception ex) { return "عیب‌یابی E301 انجام نشد: " + ex.GetType().Name; }
 	}
@@ -112,6 +146,47 @@ internal static class DropDiag
 		}
 		catch { return null; }
 	}
+
+	/// <summary>
+	/// اتصال TCP بیرون از تونل: bind به IP کارت فیزیکی و IP_UNICAST_IF (گزینهٔ ۳۱، شمارهٔ کارت با ترتیب بایت شبکه) تا ویندوز آن را
+	/// روی مسیر پیش‌فرض TUN نفرستد. نتیجه با نوع خطا (RST = سرور در دسترس).
+	/// </summary>
+	static async Task<(Outcome, long)> TcpOutcomeAsync(IPEndPoint to, IPAddress bindLocal, int ifIndex, int ms)
+	{
+		var sw = System.Diagnostics.Stopwatch.StartNew();
+		Socket s;
+		try { s = new Socket(to.AddressFamily, SocketType.Stream, ProtocolType.Tcp); } catch { return (Outcome.LocalError, 0); }
+		using (s)
+		{
+			try
+			{
+				if (ifIndex > 0) try { s.SetSocketOption(SocketOptionLevel.IP, (SocketOptionName)31, IPAddress.HostToNetworkOrder(ifIndex)); } catch { }
+				s.Bind(new IPEndPoint(bindLocal, 0));
+			}
+			catch { return (Outcome.LocalError, 0); }
+			try
+			{
+				var c = Task.Factory.FromAsync(s.BeginConnect, s.EndConnect, to, null);
+				if (await Task.WhenAny(c, Task.Delay(ms)).ConfigureAwait(false) != c) { _ = c.ContinueWith(x => { _ = x.Exception; }); return (Outcome.Timeout, sw.ElapsedMilliseconds); }
+				await c.ConfigureAwait(false);
+				return (s.Connected ? Outcome.Ok : Outcome.Timeout, sw.ElapsedMilliseconds);
+			}
+			catch (Exception ex)
+			{
+				var se = ex as SocketException ?? ex.InnerException as SocketException;
+				return (Classify(se?.SocketErrorCode), sw.ElapsedMilliseconds);
+			}
+		}
+	}
+
+	/// <summary>کد خطای سوکت → نتیجه (برای آزمون واحد جدا).</summary>
+	internal static Outcome Classify(SocketError? e) => e switch
+	{
+		SocketError.ConnectionRefused or SocketError.ConnectionReset => Outcome.Refused,
+		SocketError.TimedOut => Outcome.Timeout,
+		SocketError.NetworkUnreachable or SocketError.HostUnreachable or SocketError.NetworkDown or SocketError.HostDown => Outcome.Unreachable,
+		_ => Outcome.LocalError,
+	};
 
 	/// <summary>اتصال TCP؛ با bind به آدرس کارت فیزیکی تا از تونل نرود.</summary>
 	static async Task<long?> TcpAsync(IPEndPoint to, IPAddress bindLocal, int ms)

@@ -371,6 +371,23 @@ namespace Rah { static class P {
 		Is("all local ok → foreign route", DropDiag.Verdict(true, true, true, true) == DropDiag.Route);
 		Is("unknown when nothing measured", DropDiag.Verdict(true, null, null, null) == DropDiag.Unknown);
 
+		Console.WriteLine("── 0.11.6 fix: E301 domestic probe really leaves the tunnel (field 2026-12-18) ──");
+		{
+			// REPRO: 0.11.3/0.11.6 probed TCP port 53 (178.22.122.100:53, 185.51.200.2:53). sing-box strict_route blocks DNS (port 53)
+			// outside the TUN with WFP: measured on the user's PC with 0.11.3 up — bound to the Wi-Fi IP, :53 timed out, :443 connected in 30–80 ms.
+			Is("REPRO domestic targets never use port 53 (blocked outside the TUN by strict_route)", DropDiag.DomesticTargets.Length >= 3 && DropDiag.DomesticTargets.All(t => t.Port != 53), string.Join(",", DropDiag.DomesticTargets.Select(t => t.Ip + ":" + t.Port)));
+			Is("domestic timeout tolerates a loaded link (≥3 s) and fits the diagnosis cap", DropDiag.DomesticTimeoutMs >= 3000 && DropDiag.DomesticTimeoutMs < DropDiag.CapMs);
+			Is("one target answers → domestic internet OK", DropDiag.Domestic(new[] { DropDiag.Outcome.Timeout, DropDiag.Outcome.Ok, DropDiag.Outcome.Timeout }) == true);
+			Is("REPRO a RST (refused) proves the line works (0.11.3: any exception = dead)", DropDiag.Domestic(new[] { DropDiag.Outcome.Refused, DropDiag.Outcome.Timeout }) == true);
+			Is("all measured targets silent → domestic down", DropDiag.Domestic(new[] { DropDiag.Outcome.Timeout, DropDiag.Outcome.Unreachable }) == false);
+			Is("only local errors (bind/permission) → unknown, not «ISP down»", DropDiag.Domestic(new[] { DropDiag.Outcome.LocalError, DropDiag.Outcome.LocalError }) == null && DropDiag.Domestic(new DropDiag.Outcome[0]) == null);
+			Is("unknown domestic + gateway ok + engine ok → not blamed on the ISP", DropDiag.Verdict(true, true, DropDiag.Domestic(new[] { DropDiag.Outcome.LocalError }), true) != DropDiag.Isp);
+			Is("socket errors classified (refused/reset = reachable; unreachable; access denied = local)", DropDiag.Classify(SocketError.ConnectionRefused) == DropDiag.Outcome.Refused && DropDiag.Classify(SocketError.ConnectionReset) == DropDiag.Outcome.Refused
+				&& DropDiag.Classify(SocketError.NetworkUnreachable) == DropDiag.Outcome.Unreachable && DropDiag.Classify(SocketError.TimedOut) == DropDiag.Outcome.Timeout && DropDiag.Classify(SocketError.AccessDenied) == DropDiag.Outcome.LocalError && DropDiag.Classify(null) == DropDiag.Outcome.LocalError);
+			string dd = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/DropDiag.cs"));
+			Is("probe pins the physical interface (bind to its IP + IP_UNICAST_IF)", dd.Contains("(SocketOptionName)31, IPAddress.HostToNetworkOrder(ifIndex)") && dd.Contains("s.Bind(new IPEndPoint(bindLocal, 0));") && dd.Contains("TcpOutcomeAsync(new IPEndPoint(IPAddress.Parse(t.Ip), t.Port), local, ifIndex, DomesticTimeoutMs)"));
+		}
+
 		Console.WriteLine("── DropDiag: never blocks the watchdog/UI thread (GUI test hang in 9d104df) ──");
 		{
 			// REPRO: 9d104df ran «Log(await DropDiag.RunAsync(port))» inside MainForm.Watchdog on the UI thread.
