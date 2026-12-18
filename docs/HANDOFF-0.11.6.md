@@ -37,7 +37,8 @@ No-VPN baseline 16:52: down 497-844 KB/s, up 314-378 KB/s; 17:00-17:03: down 682
 | w-auto3 (9266bbd) | 15.3 s | psiphon FR/CDG | 397-423 / 147-205 | (run cut short? see run.txt) | 0 |
 | p-nofix Psiphon (9266bbd) | 10.2 s | psiphon FR/CDG | 408-410 / 312-317 | see run.txt | 0 |
 | p-fix1 Psiphon (9266bbd) | 16.3 s | psiphon FR/CDG | 432-437 / 304-324; again at age 10 min: 358-454 / 336-401 | 180 s at age 10-13 min: 87 ok, 0 fail, max gap 2.5 s | 0 in 13 min, no engine restart |
-| p-fix2/3 | not run (quota; stopped at start 17:18) | | | | |
+| p-fix2 Psiphon (9266bbd), 17:19-17:24 | 15.5 s | psiphon FR/CDG | 366-384 / 322-342 (after 3 min: 384 / 342) | 180 s: 85 ok, 0 fail, max gap 2.8 s | 0 |
+| p-fix3 | not run (quota) | | | | |
 With waves, 5 methods connected in 2-6 s (psiphon, masque-nat64-fi, wg-nat64-fi, wg, gool-classic) vs 0 in 90 s before.
 
 ## Investigations
@@ -60,7 +61,7 @@ Disconnect/Connect clicks (most likely the owner at the PC). That race picked pl
 vs wg-psiphon 152 ms, 280 KB/s) — correct by the rules.
 
 ## Open issues
-1. Psiphon long runs: only 1 of 3 done (p-fix1, 13 min clean). Run 2 more ×≥3 min (`run121.ps1 -List 'p2:4,p3:4' -StallSec 180`). The a7d7805 restart-gap path was NOT exercised (no E301 happened).
+1. Psiphon long runs: 2 of 3 done (p-fix1 13 min, p-fix2 4 min, both clean). Run 1 more ×≥3 min (`run121.ps1 -List 'p2:4,p3:4' -StallSec 180`). The a7d7805 restart-gap path was NOT exercised (no E301 happened).
    Field-task gotcha: the laptop runs on battery; scheduled tasks need `New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries`, otherwise they stay Queued or get killed (RahSeq122 died 0x8007042B at ~17:05).
 2. Auto picks Psiphon (FR) over WG (IR exit, better score) because Auto prefers a foreign exit; masque-nat64-fi/wg-nat64-fi (FI exit)
    were not finalists since phase 2 takes the top 3 by ping. Consider: foreign NAT64 WARP into phase 2.
@@ -80,7 +81,7 @@ vs wg-psiphon 152 ms, 280 KB/s) — correct by the rules.
   The app is elevated, so run via a scheduled task with RunLevel Highest (e.g. RahSeq121/RahSeq122) and DELETE the task afterwards.
 - Results: `C:\RahVPN-test\field118\seq.log` and `field118\<name>\{run.txt,app-new.log,conns.txt,*.png}`.
 
-## State at end of session (17:20)
+## State at end of session (17:25)
 - PC: RahVPN closed, no engines, no RahVPN adapters, all Rah* scheduled tasks removed (incl. old RahField116), settings restored, direct internet OK (IP 5.121.239.128).
-- Next steps: (1) CI 50306052687 result + artifact sha256; (2) 2 more Psiphon long runs; (3) Auto finalists: let a foreign-exit NAT64 WARP reach phase 2;
+- Next steps: (1) CI 50306052687 result + artifact sha256; (2) 1 more Psiphon long run; (3) Auto finalists: let a foreign-exit NAT64 WARP reach phase 2;
   (4) only if a no-data-after-TUN case reproduces with conns.txt evidence, revisit the engine-flow route-exclude patch.
