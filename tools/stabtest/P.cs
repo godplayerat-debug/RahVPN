@@ -162,6 +162,20 @@ namespace Rah { static class P {
 			Ok("adapter left after the grace period → heavy cleanup", TunTeardown.Decide(true, false, false, TunTeardown.GraceMs) == TunTeardown.Step.HeavyCleanup);
 			Ok("sing-box still alive → wait", TunTeardown.Decide(true, false, true, 9000) == TunTeardown.Step.Wait);
 			Ok("graceful stop wait shortened (0.11.5: 8 s)", TunTeardown.StopWaitMs <= 3000 && TunTeardown.GraceMs <= 4000);
+			// 0.11.6 fix (video 2026-12-18): reconnect after E301 → Chrome ERR_CONNECTION_RESET then ~24 s DNS_PROBE_FINISHED_NO_INTERNET
+			// with a healthy Wi-Fi. A force-killed sing-box skipped its own DNS/route clean-up and «adapter gone» counted as done.
+			Ok("REPRO sing-box force-killed, adapter already gone → DNS/route cleanup before going on (was Done)", TunTeardown.Decide(false, false, false, 200, forcedStop: true) == TunTeardown.Step.DnsCleanup);
+			Ok("graceful stop, adapter gone → done (no extra cleanup)", TunTeardown.Decide(false, false, false, 200, forcedStop: false) == TunTeardown.Step.Done);
+			Ok("force-killed but adapter still there → same wait/heavy path as before", TunTeardown.Decide(true, false, false, 500, true) == TunTeardown.Step.Wait && TunTeardown.Decide(true, false, false, TunTeardown.GraceMs, true) == TunTeardown.Step.HeavyCleanup);
+			{
+				int calls = 0; var swr = Stopwatch.StartNew();
+				bool rdy = TunTeardown.WaitReadyAsync(() => ++calls >= 3, 5000, 50, CancellationToken.None).GetAwaiter().GetResult();
+				Ok("ready gate returns as soon as system DNS answers", rdy && calls == 3 && swr.ElapsedMilliseconds < 1500, $"{calls} calls, {swr.ElapsedMilliseconds} ms");
+				swr.Restart();
+				bool never = TunTeardown.WaitReadyAsync(() => false, 600, 100, CancellationToken.None).GetAwaiter().GetResult();
+				Ok("ready gate gives up at its cap (race still starts)", !never && swr.ElapsedMilliseconds < 1500, $"{swr.ElapsedMilliseconds} ms");
+				Ok("ready gate: exceptions = not ready", !TunTeardown.WaitReadyAsync(() => throw new Exception("x"), 200, 50, CancellationToken.None).GetAwaiter().GetResult());
+			}
 
 			// REPRO: direct-internet probe waited for every target; one blocked target (1.1.1.1:443 in Iran) → 4 s each time
 			Func<bool> fast = () => { Thread.Sleep(50); return true; };
@@ -198,7 +212,12 @@ namespace Rah { static class P {
 			string root = FindRoot();
 			string eng = File.ReadAllText(Path.Combine(root, "src/app/Rah/Engines.cs")), sb = File.ReadAllText(Path.Combine(root, "src/app/Rah/SingBoxConfig.cs")), mf = File.ReadAllText(Path.Combine(root, "src/app/Rah/MainForm.cs"));
 			Ok("sing-box gets the rotating TUN name", eng.Contains("TunTeardown.PickName(OurAdapterNames(), lastTunName)") && sb.Contains("\"interface_name\": \"{{tunName}}\""));
-			Ok("disconnect stops sing-box and the engine in parallel, light cleanup unless something is left", eng.Contains("jobs.Add(Task.Run(() => sb.StopGracefully(TunTeardown.StopWaitMs)));") && eng.Contains("NetFix.AfterStop(log, sw, probe: repair);"));
+			Ok("disconnect stops sing-box and the engine in parallel, light cleanup unless something is left", eng.Contains("jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));") && eng.Contains("NetFix.AfterStop(log, sw, probe: repair, forced: forced);"));
+			{
+				int iT = mf.IndexOf("await TeardownAsync(quiet: true, keepState: true);"), iR = mf.IndexOf("TunTeardown.WaitReadyAsync(NetFix.Ready"), iC = mf.IndexOf("if (await ConnectOnce(true, ct)) return;");
+				Ok("REPRO auto-reconnect waits for system DNS between teardown and the new race", iT > 0 && iR > iT && iC > iR, $"{iT} {iR} {iC}");
+				Ok("forced stop runs the DNS/route cleanup", eng.Contains("if (step == TunTeardown.Step.DnsCleanup)") && eng.Contains("CleanupDns();"));
+			}
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
 			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter", mf.Contains("health.Traffic(tRx, tTx, secs);") && mf.Contains("SpeedMeter.Split(tRx, tTx,") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));

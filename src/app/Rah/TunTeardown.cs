@@ -36,12 +36,18 @@ internal static class TunTeardown
 	/// <summary>هر آزمون اینترنت مستقیم: سقف کل (اولین جواب موفق زودتر برمی‌گرداند).</summary>
 	internal const int ProbeCapMs = 4500;
 
-	internal enum Step { Done, Wait, HeavyCleanup }
+	internal enum Step { Done, Wait, HeavyCleanup, DnsCleanup }
 
 	/// <summary>بعد از بستن sing-box: کارتی مانده؟ هنوز در مهلت حذف خود درایور هستیم؟</summary>
-	internal static Step Decide(bool adapterPresent, bool routesLeft, bool singBoxAlive, int sinceStopMs)
+	/// <param name="forcedStop">
+	/// 0.11.6 fix (مورد ۵، ویدیو ۲۰۲۶-۱۲-۱۸): sing-box به Ctrl+C جواب نداد و کشته شد (معمولاً همان تونل گیرکردهٔ E301 در اتصال دوبارهٔ
+	/// خودکار). کارت Wintun با مرگ پردازش می‌رود، ولی پاک‌سازی DNS/مسیر که sing-box هنگام خروج مؤدبانه انجام می‌دهد انجام نشده؛ قبلاً
+	/// «کارت رفت» = Done و مسابقهٔ تازه شروع می‌شد → Chrome حدود ۲۴ ثانیه DNS_PROBE_FINISHED_NO_INTERNET با لینک فیزیکی سالم.
+	/// حالا: DnsCleanup (مسیرها، NRPT، کش DNS) پیش از ادامه، و پیش از مسابقهٔ تازه <see cref="WaitReadyAsync"/>.
+	/// </param>
+	internal static Step Decide(bool adapterPresent, bool routesLeft, bool singBoxAlive, int sinceStopMs, bool forcedStop = false)
 	{
-		if (!adapterPresent && !routesLeft) return Step.Done;
+		if (!adapterPresent && !routesLeft) return forcedStop ? Step.DnsCleanup : Step.Done;
 		if (singBoxAlive || sinceStopMs < GraceMs) return Step.Wait;
 		return Step.HeavyCleanup;
 	}
@@ -77,6 +83,28 @@ internal static class TunTeardown
 			if (t.Status == TaskStatus.RanToCompletion && t.Result) return true;
 		}
 		return false;
+	}
+
+	/// <summary>0.11.6 fix (مورد ۵): سقف صبر برای DNS/اینترنت مستقیم سیستم پیش از مسابقهٔ اتصال دوبارهٔ خودکار.</summary>
+	internal const int ReadyBeforeRaceMs = 10000, ReadyGapMs = 700;
+
+	/// <summary>
+	/// 0.11.6 fix (مورد ۵): پیش از مسابقهٔ تازهٔ اتصال دوبارهٔ خودکار، تا DNS سیستم و یک مقصد مستقیم جواب بدهند صبر می‌شود (اولین
+	/// جواب کافی؛ سقف capMs). true = آماده. قبلاً مسابقه بلافاصله بعد از قطع شروع می‌شد، حتی وقتی DNS سیستم هنوز برنگشته بود.
+	/// </summary>
+	internal static async Task<bool> WaitReadyAsync(Func<bool> ready, int capMs, int gapMs, CancellationToken ct)
+	{
+		var sw = System.Diagnostics.Stopwatch.StartNew();
+		while (true)
+		{
+			ct.ThrowIfCancellationRequested();
+			bool ok = false;
+			try { ok = await Task.Run(ready, ct).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { }
+			if (ok) return true;
+			int left = capMs - (int)sw.ElapsedMilliseconds;
+			if (left <= 0) return false;
+			await Task.Delay(Math.Min(gapMs, left), ct).ConfigureAwait(false);
+		}
 	}
 
 	/// <summary>نسخهٔ هم‌زمان (برای کدهای غیر async پاک‌سازی).</summary>

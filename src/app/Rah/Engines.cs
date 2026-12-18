@@ -51,19 +51,22 @@ internal sealed class Proc : IDisposable
 	/// powershell پاک‌سازی) هندل stdin کهنه/بازاستفاده‌شده به ارث می‌برد و پرچم «نادیده گرفتن Ctrl+C» هم بین پردازش‌ها نشت می‌کرد.
 	/// حالا Ctrl+C را یک نمونهٔ جدا و کوتاه‌عمر از همین exe (--ctrlc pid) می‌فرستد؛ وضعیت کنسول این پردازش هرگز عوض نمی‌شود.
 	/// </summary>
-	internal void StopGracefully(int waitMs = 8000)
+	/// <returns>0.11.6 fix: true اگر خودش (پیش از بستن اجباری) بسته شد؛ false یعنی کشته شد و ممکن است DNS/مسیرهایش مانده باشد.</returns>
+	internal bool StopGracefully(int waitMs = 8000)
 	{
+		bool graceful = false;
 		try
 		{
-			if (p.HasExited) { Dispose(); return; }
+			if (p.HasExited) { Dispose(); return true; }
 			var self = System.Windows.Forms.Application.ExecutablePath;
 			var sw = Stopwatch.StartNew();
 			using (var h = Process.Start(new ProcessStartInfo(self, "--ctrlc " + p.Id) { UseShellExecute = false, CreateNoWindow = true }))
 				h?.WaitForExit(Math.Min(4000, waitMs));
-			p.WaitForExit(Math.Max(500, waitMs - (int)sw.ElapsedMilliseconds));
+			graceful = p.WaitForExit(Math.Max(500, waitMs - (int)sw.ElapsedMilliseconds));
 		}
 		catch { }
 		Dispose();
+		return graceful;
 	}
 	/// <summary>حالت کمکی exe: فرستادن Ctrl+C به کنسول پردازش pid (فقط از Program.Main صدا زده می‌شود).</summary>
 	internal static int SendCtrlC(int pid)
@@ -1155,9 +1158,9 @@ internal sealed class Tunnel : IDisposable
 	void StopTun(IProgress<string> log)
 	{
 		var sw = Stopwatch.StartNew();
-		singBox?.StopGracefully(TunTeardown.StopWaitMs); singBox = null;
-		// 0.11.6: پاک‌سازی سنگین فقط اگر کارت بعد از مهلت حذفِ خود درایور هنوز مانده باشد (NetFix.AfterStop)
-		NetFix.AfterStop(log, sw, probe: false);
+		bool forced = singBox != null && !singBox.StopGracefully(TunTeardown.StopWaitMs); singBox = null;
+		// 0.11.6: پاک‌سازی سنگین فقط اگر کارت بعد از مهلت حذفِ خود درایور هنوز مانده باشد (NetFix.AfterStop)؛ کشته شد → پاک‌سازی DNS/مسیر
+		NetFix.AfterStop(log, sw, probe: false, forced: forced);
 		log?.Report($"TUN پایین آمد ({sw.Elapsed.TotalSeconds:0.0} ثانیه){(TunPresent() ? " ⚠ کارت هنوز هست" : "")}؛ اینترنت مستقیم سیستم برگشت");
 	}
 
@@ -1257,12 +1260,12 @@ internal sealed class Tunnel : IDisposable
 		var sw = Stopwatch.StartNew();
 		var sb = singBox; var a = active; singBox = null; active = null; currentTunName = null;
 		bool had = sb != null;
-		var jobs = new List<Task>();
-		if (sb != null) jobs.Add(Task.Run(() => sb.StopGracefully(TunTeardown.StopWaitMs)));
+		var jobs = new List<Task>(); bool forced = false;
+		if (sb != null) jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));
 		if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
 		try { Task.WaitAll(jobs.ToArray(), 15000); } catch { }
 		if (!had && !TunPresent()) return;
-		NetFix.AfterStop(log, sw, probe: repair);
+		NetFix.AfterStop(log, sw, probe: repair, forced: forced);
 	}
 	public void Dispose() => Dispose(null);
 
@@ -1332,12 +1335,19 @@ internal static class NetFix
 	/// TunTeardown.GraceMs فقط صبر (بدون PowerShell/pnputil/netsh). اگر رفت: فقط پاک کردن کش DNS (بدون پردازش) و یک آزمون سریع؛
 	/// اگر ماند: همان پاک‌سازی کامل قبلی. probe=false (بین نامزدهای TunGate): بدون آزمون اینترنت.
 	/// </summary>
-	internal static void AfterStop(IProgress<string> log, Stopwatch sinceStop, bool probe)
+	internal static void AfterStop(IProgress<string> log, Stopwatch sinceStop, bool probe, bool forced = false)
 	{
 		while (true)
 		{
-			var step = TunTeardown.Decide(Tunnel.TunPresent(), false, Proc_SingBoxRunning(), (int)sinceStop.ElapsedMilliseconds);
+			var step = TunTeardown.Decide(Tunnel.TunPresent(), false, Proc_SingBoxRunning(), (int)sinceStop.ElapsedMilliseconds, forced);
 			if (step == TunTeardown.Step.Done) break;
+			if (step == TunTeardown.Step.DnsCleanup)
+			{
+				// 0.11.6 fix (مورد ۵): sing-box کشته شد (به Ctrl+C جواب نداد) → مسیرها/NRPT/کش DNS پیش از هر مسابقهٔ تازه پاک می‌شوند
+				log?.Report("sing-box مؤدبانه بسته نشد؛ پاک‌سازی مسیرها و DNS سیستم پیش از ادامه");
+				CleanupDns();
+				break;
+			}
 			if (step == TunTeardown.Step.HeavyCleanup)
 			{
 				log?.Report(Err.Note(Err.AdapterLeft, $"کارت RahVPN بعد از {TunTeardown.GraceMs / 1000} ثانیه هنوز هست → پاک‌سازی کامل"));
@@ -1417,6 +1427,16 @@ internal static class NetFix
 			Run("netsh", "winhttp reset proxy");
 			if (!Probe()) { log?.Report(Err.Note(Err.NetNotRestored, "ترمیم دستی")); Deep(log, true); }
 		}
+	}
+
+	/// <summary>0.11.6 fix (مورد ۵): فقط مسیرها، قواعد NRPT sing-box و کش DNS (بدون pnputil/کارت فیزیکی).</summary>
+	internal static void CleanupDns()
+	{
+		Ps("Get-NetRoute -InterfaceAlias 'RahVPN*' -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue; "
+			+ "Get-DnsClientNrptRule -ErrorAction SilentlyContinue | Where-Object { $_.Comment -like '*sing-box*' -or $_.Comment -like '*RahVPN*' } | Remove-DnsClientNrptRule -Force -ErrorAction SilentlyContinue; "
+			+ "Clear-DnsClientCache -ErrorAction SilentlyContinue");
+		FlushDns();
+		Run("netsh", "interface ip delete destinationcache");
 	}
 
 	/// <summary>تعداد مسیرهای (IPv4/IPv6) روی کارت RahVPN.</summary>

@@ -1159,6 +1159,9 @@ internal sealed class MainForm : Form
 		await Exclusive(async ct =>
 		{
 			await TeardownAsync(quiet: true, keepState: true);
+			// 0.11.6 fix (مورد ۵): DNS/اینترنت مستقیم سیستم پیش از مسابقهٔ تازه برگشته باشد (قبلاً ~۲۴ ثانیه DNS_PROBE_FINISHED_NO_INTERNET)
+			if (!await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct))
+				Log(Err.Note(Err.NetNotReady, "DNS سیستم بعد از قطع هنوز جواب نمی‌دهد؛ مسابقه به هر حال شروع می‌شود"));
 			for (int attempt = 0; attempt < 6 && wantConnected; attempt++)
 			{
 				ct.ThrowIfCancellationRequested();

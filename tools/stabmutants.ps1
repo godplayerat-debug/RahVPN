@@ -23,6 +23,8 @@ $mutants = [ordered]@{
   'traffic-override-uncapped' = @('health', 'if (active && netUp && overrides < MaxActiveOverrides)', 'if (active && netUp)')
   'no-busy-timeout' = @('health', 'internal int ProbeTimeoutMs => Busy ? BusyProbeTimeoutMs :', 'internal int ProbeTimeoutMs => false ? BusyProbeTimeoutMs :')
   'speed-tun-caps-each-direction' = @('health', 'if (total >= phys) return (dPhysRx, dPhysTx);', 'return (Math.Min(dTunRx, dPhysRx), Math.Min(dTunTx, dPhysTx));')
+  'no-dns-cleanup-after-kill' = @('down', 'return forcedStop ? Step.DnsCleanup : Step.Done;', 'return Step.Done;')
+  'ready-gate-never-waits' = @('down', 'if (ok) return true;', 'return true;')
   'probe-waits-for-all' = @('down', 'if (t.Status == TaskStatus.RanToCompletion && t.Result) return true;', '')
 }
 $bad = 0
