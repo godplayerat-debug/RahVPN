@@ -234,7 +234,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./tools/latencymutants.ps1 2>&1 | Tee-Object -Append latency-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: UI offscreen test (0.11.6 — real app controls rendered with DrawToBitmap: bidi marks without boxes and in order, hints fit one line, dark disabled dropdown, Finland flag centred, hybrid exit note, themed left-side scroll area) + mutants
+      - name: UI offscreen test (0.11.6 — real app controls rendered with DrawToBitmap — bidi marks without boxes and in order, hints fit one line, dark disabled dropdown, Finland flag centred, hybrid exit note, themed left-side scroll area) + mutants
         shell: pwsh
         timeout-minutes: 15
         run: |
