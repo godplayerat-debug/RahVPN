@@ -51,7 +51,8 @@ async function errors(env) {
 
 // ───── v2 telemetry (0.11.7w / 0.11.2a) ─────
 const EV_KEEP = 14 * 24 * 3600 * 1000, EV_PER_HOUR = 60, EV_DAY_BUDGET = 50000;
-const scrub = (x, n) => clean(x, 400).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>").replace(/\b(\d{1,3}\.){3}\d{1,3}(:\d+)?\b/g, "<ip>").slice(0, n);
+const scrub = (x, n) => clean(x, 400).replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>").replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, "<mail>")
+  .replace(/\b(\d{1,3}\.){3}\d{1,3}(:\d+)?\b/g, "<ip>").replace(/\[?\b(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\b\]?(:\d+)?/gi, m => /\d/.test(m) ? "<ip>" : m).slice(0, n);
 const tok = (x, n) => String(x || "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, n);
 const num = x => (Number.isFinite(+x) && +x >= 0 ? Math.min(Math.round(+x), 2e9) : null);
 const platOfBuild = b => (/w$/.test(b) ? "windows" : /a$/.test(b) ? "android" : null);
@@ -63,6 +64,22 @@ function legacyPlat(o) {
   return /windows/i.test(s) ? ["windows", ""] : ["unknown", ""];
 }
 
+// v1 rows carry the plain version ("0.11.6"); a 0.11.7w/0.11.2a heartbeat-era client may already send the suffix: never add it twice
+const legacyBuild = (v, pl) => { const s = String(v || "?"); return platOfBuild(s) ? s : s + (pl === "windows" ? "w" : pl === "android" ? "a" : ""); };
+
+// rows stored in the last 24 h, without scanning them (D1 bills rows read): k is AUTOINCREMENT, t <= arrival time,
+// so the first row (by t) inside the window was stored inside it and every row after it has a larger k
+async function evToday(env, t) {
+  const first = await env.DB.prepare("SELECT k FROM ev WHERE t > ? ORDER BY t LIMIT 1").bind(t - 24 * 3600 * 1000).first("k");
+  if (first == null) return 0;
+  const last = await env.DB.prepare("SELECT MAX(k) m FROM ev").first("m");
+  return last - first + 1;
+}
+
+// GET /api/v2/errors and the dashboard read every ev row of the window: keep the answer for a minute per isolate
+const E2_CACHE_MS = 60 * 1000; let e2cache = {};
+const e2dirty = () => { e2cache = {}; };
+
 async function postEvents(env, b) {
   const id = String(b.installId || "").replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40);
   const build = String(b.build || "");
@@ -73,8 +90,7 @@ async function postEvents(env, b) {
   const t = Date.now();
   const used = await env.DB.prepare("SELECT COUNT(*) n FROM ev WHERE id = ? AND t > ?").bind(id, t - 3600 * 1000).first("n");
   if (used + evs.length > EV_PER_HOUR) return J({ ok: false, error: "rate" }, 429);
-  const today = await env.DB.prepare("SELECT COUNT(*) n FROM ev WHERE t > ?").bind(t - 24 * 3600 * 1000).first("n");
-  if (today > EV_DAY_BUDGET) return J({ ok: false, error: "budget" }, 503);
+  if (await evToday(env, t) > EV_DAY_BUDGET) return J({ ok: false, error: "budget" }, 503);
   const osv = tok(b.osVersion, 24), ar = tok(b.arch, 16), nt = tok(b.net, 12);
   const st = [];
   for (const e of evs) {
@@ -85,11 +101,15 @@ async function postEvents(env, b) {
       .bind(id, when, c, pl, build, osv, ar, nt, tok(e.engine, 32), tok(e.mode, 24), tok(e.country, 4).toUpperCase(), num(e.durMs), num(e.value), Math.max(1, Math.min(num(e.count) || 1, 10000)), scrub(e.detail, 120)));
   }
   if (!st.length) return J({ ok: false, error: "bad" }, 400);
-  await env.DB.batch(st);
+  await env.DB.batch(st); e2dirty();
   return J({ ok: true, stored: st.length });
 }
 
 async function errorsV2(env, hours) {
+  const c = e2cache[hours]; if (c && Date.now() - c.ms < E2_CACHE_MS) return c.v;
+  const v = await errorsV2Read(env, hours); e2cache[hours] = { ms: Date.now(), v }; return v;
+}
+async function errorsV2Read(env, hours) {
   const since = Date.now() - hours * 3600 * 1000;
   const platforms = {}, byBuild = {}, byOs = {}; let total = 0;
   const add = (pl, b, osv, c, n) => {
@@ -101,7 +121,7 @@ async function errorsV2(env, hours) {
   const v2 = await env.DB.prepare("SELECT pl, b, osv, c, SUM(n) n FROM ev WHERE t > ? GROUP BY pl, b, osv, c").bind(since).all();
   for (const r of v2.results) add(r.pl, r.b, r.osv, r.c, r.n);
   const v1 = await env.DB.prepare("SELECT v, o, c, COUNT(*) n FROM er WHERE t > ? GROUP BY v, o, c").bind(since).all();
-  for (const r of v1.results) { const [pl, osv] = legacyPlat(r.o); add(pl, (r.v || "?") + (pl === "windows" ? "w" : pl === "android" ? "a" : ""), osv, r.c, r.n); }
+  for (const r of v1.results) { const [pl, osv] = legacyPlat(r.o); add(pl, legacyBuild(r.v, pl), osv, r.c, r.n); }
   const rec = await env.DB.prepare("SELECT t, c, pl, b, osv, en, cc, du, n, d FROM ev WHERE t > ? ORDER BY t DESC LIMIT 40").bind(since).all();
   const recent = rec.results.map(r => ({ at: r.t, code: r.c, title: CODES[r.c] || "", platform: r.pl, build: r.b, os: r.osv, engine: r.en, country: r.cc, durMs: r.du, count: r.n, detail: r.d }));
   return { hours, total, platforms, byBuild, byOs, recent, at: new Date().toISOString() };
@@ -128,7 +148,8 @@ function dash2(e2) {
     const osT = Object.entries(os).map(([v, c]) => [v, Object.values(c).reduce((a, b) => a + b, 0)]).sort((a, b) => b[1] - a[1]);
     return `<h3>${pl === "windows" ? "ویندوز" : "اندروید"} • ${P.total}</h3><table style="font-size:12px"><tr><th>کد</th>${builds.map(b => `<th>${esc(b)}</th>`).join("")}<th>جمع</th></tr>` +
       codes.map(c => `<tr><td>${c} ${CODES[c] || ""}</td>${builds.map(b => `<td>${(e2.byBuild[b] || {})[c] || ""}</td>`).join("")}<td>${P.codes[c]}</td></tr>`).join("") + `</table>` +
-      `<table style="font-size:12px"><tr><th>${pl === "windows" ? "بیلد ویندوز" : "نسخهٔ اندروید"}</th><th>خطا</th></tr>${osT.map(([v, n]) => `<tr><td>${esc(v)}</td><td>${n}</td></tr>`).join("")}</table>`;
+      `<table style="font-size:12px"><tr><th>${pl === "windows" ? "بیلد ویندوز" : "نسخهٔ اندروید"}</th>${codes.slice(0, 6).map(c => `<th>${c}</th>`).join("")}<th>خطا</th></tr>` +
+      osT.map(([v, n]) => `<tr><td>${esc(v)}</td>${codes.slice(0, 6).map(c => `<td>${os[v][c] || ""}</td>`).join("")}<td>${n}</td></tr>`).join("") + `</table>`;
   };
   return plat("windows") + plat("android");
 }
@@ -158,6 +179,7 @@ export default {
         if (n >= 30) return J({ ok: false, error: "rate" }, 429);
         await env.DB.prepare("INSERT INTO er (id, c, t, d, m, x, v, o) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(id, code, t, clean(b.detail, 160), clean(b.mode, 40), clean(b.method, 24), clean(b.version, 16), clean(b.os, 40)).run();
+        e2dirty();
         return J({ ok: true });
       }
       if (req.method === "POST" && u.pathname === "/api/v2/events") {

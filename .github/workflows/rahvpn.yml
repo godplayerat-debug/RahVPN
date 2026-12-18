@@ -386,6 +386,19 @@ jobs:
             guirun/*.log
             guirun/shots
 
+  worker-test:
+    # Stats worker (rahvpn-stats): v1 endpoints unchanged, v2 events/errors, legacy merge, budget, scrub, dashboard; real SQLite behind a D1 shim + mutants
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Worker unit test + mutants
+        run: |
+          node --experimental-sqlite --no-warnings worker/test/worker.test.mjs worker
+          node worker/test/mutants.mjs
+
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
     needs: [build-test, windows-arm64]

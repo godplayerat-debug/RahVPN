@@ -19,8 +19,8 @@ class TelemetryTest {
     }
 
     @Test fun sanitizeRemovesPersonalData() {
-        val s = Telemetry.sanitize("gw 162.159.192.1:2408 v6 [2606:4700:d0::a29f:c001]:443 host www.google.com url https://x.y/z?q=1 mail a.b@gmail.com /data/user/0/com.rahvpn.app/files libaether.so")!!
-        for (bad in listOf("162.159", "2606:4700", "google", "q=1", "gmail", "com.rahvpn.app/files")) assertFalse("$bad in $s", s.contains(bad))
+        val s = Telemetry.sanitize("gw 162.159.192.1:2408 v6 [2606:4700:d0::a29f:c001]:443 host www.google.com url https://x.y/z?q=1 mail a.b@gmail.com /data/user/0/com.rahvpn.app/files /storage/emulated/0/Download/Sara-notes/cfg libaether.so")!!
+        for (bad in listOf("162.159", "2606:4700", "google", "q=1", "gmail", "com.rahvpn.app/files", "Sara-notes", "emulated")) assertFalse("$bad in $s", s.contains(bad))
         assertTrue(s.contains("libaether.so"))
         assertEquals("روش wg-nat64 بسته شد", Telemetry.sanitize("روش wg-nat64 بسته شد"))
         assertEquals(120, Telemetry.sanitize("x".repeat(500))!!.length)

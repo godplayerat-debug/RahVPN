@@ -11,15 +11,10 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
 1. [x] Windows 0.11.7: hidden build id + telemetry queue + hooks (MainForm/Program). Compiles on Linux; teltest ALL OK on net8.
 2. [x] Android 0.11.2: Telemetry.kt/TelClient.kt + hooks (App, RahVpnService, Remote.post). InstaBox build OK, TelemetryTest 10/10.
    Android CI: dispatch android.yml on this branch (workflow_dispatch; push trigger is dev only). Mutants: android/ci/telmutants.sh.
-3. [~] Worker — CODE DONE + LOCAL TESTS GREEN, NOT DEPLOYED. worker/worker.js (v2 endpoints, dashboard per platform),
-   worker/migrations/0001_init.sql (live schema) + 0002_events.sql (table ev), worker/test/worker.test.mjs (11 checks:
-   v1 heartbeat/errors/stats unchanged, v2 store/validation/rate limit, counts per platform/build/OS with legacy rows merged,
-   server-side scrub, dashboard). Run: `node --experimental-sqlite worker/test/worker.test.mjs worker` (real SQLite behind a D1 shim;
-   Miniflare/workerd cannot start in the Hark sandbox). Mutant spot-check: rate-limit and legacy-merge mutants killed; build-suffix
-   and server-scrub mutants not applied (shell escaping) → still to verify. Before deploy: run against real D1 (wrangler dev --remote
-   or a scratch D1), then apply 0002 to rahvpn-stats and upload. Was (before this commit): Live worker still = repo worker/worker.js (identical, checked 2026-12-18 17:10).
-   Clients 0.11.7w/0.11.2a POST /api/v2/events → the live worker answers 404 → client keeps the queue and backs off (1..60 min),
-   so nothing is lost but nothing is counted until the worker is deployed. v1 heartbeat already carries the …w/…a version.
+3. [~] Worker — hardened + tested, deploy next (see «Session 2» below). worker/worker.js (v2 endpoints, dashboard per platform),
+   migrations 0001 (live schema) + 0002 (table ev), worker/test/worker.test.mjs (13 checks, real SQLite behind a D1 shim),
+   worker/test/mutants.mjs + mutants.txt (18 mutants, all killed), worker/test/http-check.mjs (HTTP checks of a deployed worker:
+   `full` on a scratch worker; default = live read checks + one v2 test batch with installId hark-test-<time>). CI job worker-test (ubuntu).
 4. [ ] In-app update (Windows + Android) — NOT STARTED.
 
 ## Worker plan (step 3)
@@ -92,3 +87,21 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
 - Windows hooks untested on a real PC (no PC Bridge use allowed for this task). E310 rule may still fire on paths that tear down
   while wantConnected is true without a code (server "reconnect" command is excluded).
 - Version on public posts: Windows test is 0.11.7 here while 0.11.6 is still in progress on feature/stability-0.11.6.
+
+## Session 2 (2026-12-18 17:30-, second agent)
+- CI 50308532622 (Android, df3ee6b) red: only «MUTANT sanitize-no-path SURVIVED». Cause: test path /data/user/0/com.rahvpn.app/files was
+  also blanked by the host rule. Fix (tests only): both platforms also send /storage/emulated/0/Download/Sara-notes/cfg. Same gap on Windows
+  (teltest sanitize-no-android-path survived locally) fixed the same way. Kotlin tests can run without the Android SDK on InstaBox:
+  /data/home/kt (kotlinc 2.0.21 + junit 4.13.2), script kt/ktrun.sh TESTCLASS main.kt… test.kt….
+- Worker fixes: legacy v1 rows with a suffixed version (0.11.7w) were counted as «0.11.7ww»; daily budget = MAX(k) − first k in window
+  (2 rows read instead of a COUNT over a day of rows); /api/v2/errors cached 60 s per isolate (dropped on writes); scrub also e-mail/IPv6;
+  dashboard: Windows build / Android version × top 6 codes.
+- Real D1: scratch DB rahvpn-stats-scratch + scratch worker rahvpn-stats-scratch.godplayerat.workers.dev, http-check full = 13/13 green
+  (both deleted afterwards).
+- Cloudflare: the godplayerat token is used by temporarily pointing the Hark service «cf-bridge» (api.cloudflare.com) at the secret
+  «Cloudflare token RahVPN (godplayerat)»; it is switched back to the Artin token at the end of the session.
+- Fresh live backup (sandbox): /workspace/work/out/worker-backup-20261218T1412Z/ (deployed-worker.js multipart + .module.js = repo 3c94889
+  worker.js byte-identical except final newline, settings.json, deployment.json, schema.json, data-hb.json 253 rows, data-er.json 452 rows).
+- PC (DESKTOP-V2ORS14, owner allowed for builds/tests, C: only): C:\RahVPN-build (rv clone, .NET 8 SDK 8.0.428 zip download with resume +
+  sha512 check → C:\RahVPN-build\dotnet). No VPN connect, no scheduled tasks.
+- Commits: see git log; each push updates this file.

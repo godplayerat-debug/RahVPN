@@ -15,7 +15,7 @@ static partial class P
 		Check("platform of build", BuildId.PlatformOf("0.11.7w") == "windows" && BuildId.PlatformOf("0.11.7a") == "android" && BuildId.PlatformOf("0.11.6") == null);
 
 		// 2. sanitizer: nothing personal leaves the device
-		string raw = "gateway 162.159.192.1:2408 via [2606:4700:d0::a29f:c001]:443 host www.google.com url https://x.y/z?q=1 mail a.b@gmail.com path C:\\Users\\Artin\\AppData\\x.json /data/user/0/com.rahvpn.app/files tail sing-box.exe ok";
+		string raw = "gateway 162.159.192.1:2408 via [2606:4700:d0::a29f:c001]:443 host www.google.com url https://x.y/z?q=1 mail a.b@gmail.com path C:\\Users\\Artin\\AppData\\x.json /data/user/0/com.rahvpn.app/files /storage/emulated/0/Download/Sara-notes/cfg tail sing-box.exe ok";
 		string s = Telemetry.Sanitize(raw);
 		Check("sanitize ipv4", !s.Contains("162.159"), s);
 		Check("sanitize ipv6", !s.Contains("2606:4700"), s);
@@ -23,7 +23,7 @@ static partial class P
 		Check("sanitize url", !s.Contains("x.y/z") && !s.Contains("q=1") && s.Contains("<url>"), s);
 		Check("sanitize mail", !s.Contains("gmail") && !s.Contains("a.b@"), s);
 		Check("sanitize win path", !s.Contains("Artin"), s);
-		Check("sanitize android path", !s.Contains("com.rahvpn.app/files"), s);
+		Check("sanitize android path", !s.Contains("com.rahvpn.app/files") && !s.Contains("Sara-notes") && !s.Contains("emulated"), s); // REPRO CI 50308532622: a path segment without a dot is only removed by UnixUser
 		Check("sanitize keeps engine names", Telemetry.Sanitize("sing-box.exe exited code 1").Contains("sing-box.exe"));
 		Check("sanitize keeps persian", Telemetry.Sanitize("روش wg-nat64 بسته شد") == "روش wg-nat64 بسته شد");
 		Check("sanitize max 120", Telemetry.Sanitize(new string('x', 500)).Length == 120);
