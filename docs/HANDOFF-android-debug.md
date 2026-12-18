@@ -93,3 +93,11 @@ CI 50339828320 (f718845): build green (61 mutants), cycles before/after 28/28 bo
 the Iranian failures; «slow» profile had no effect — now netem + measured RTT), Auto time-to-data 10.7 → 8.7 s, «متصل» at
 TUN up ≈ 6.4 s; smoke failed only on the new watchdog check (RAH_TEARDOWN of the connect's own pre-teardown) — fixed.
 cycles.sh: per-cycle logcat marker (a stale line gave «ok 1s» twice).
+CI 50345614348 (14caed7) **green**: build (65 dbg mutants), smoke SMOKE_FAIL=0 (watchdog respawn OK, cancel OK, Direct = direct-pure;
+OUTLINE_TUNNEL_NOT_VERIFIED is informational), cycles before (3b52a4d) vs after: 28/28 vs 28/28, mean time-to-data 10.5 → 8.6 s
+(Auto 11.7 → 8.3 s), «متصل» at TUN up ≈ 6 s. netem is not in the emulator kernel and «adb emu network delay» has no effect, so
+the «slow» profile is NOT a slow link; the emulator (US, no IPv6, no DPI) cannot reproduce the Iranian failures — a real phone can.
+Test APKs (release-signed, versionCode 1106): artifact RahVPN-Android-apk of run 50345614348.
+## Left
+Real-phone test in Iran; E601 update check gets HTTP 403 from api.github.com (rate limit on shared Iranian IPs) — needs a fallback;
+E105 «no IPv6» is a warning but is reported like an error (inflates the dashboard).
