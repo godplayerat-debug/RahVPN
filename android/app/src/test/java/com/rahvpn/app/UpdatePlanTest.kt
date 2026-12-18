@@ -26,7 +26,7 @@ class UpdatePlanTest {
 
     @Test fun versions() {
         assertTrue(UpdatePlan.compare("0.11.10", "0.11.9") > 0)
-        assertEquals(0, UpdatePlan.compare("v0.11.2", "0.11.2a")); assertEquals(0, UpdatePlan.compare("0.11.2+abc", "0.11.2"))
+        assertEquals(0, UpdatePlan.compare("v0.11.6", "0.11.6a")); assertEquals(0, UpdatePlan.compare("0.11.6+abc", "0.11.6"))
         assertNull(UpdatePlan.parse("0.11.x")); assertNull(UpdatePlan.parse("۰.۱۱.۲")); assertNull(UpdatePlan.parse("1"))
     }
 
@@ -35,14 +35,14 @@ class UpdatePlanTest {
         assertEquals(6, rel.size); assertEquals(5, rel[4].assets.size)
         assertEquals(h1, rel[4].assets[0].sha256); assertNull(rel[4].assets[1].sha256); assertEquals(21830773L, rel[4].assets[0].size)
         assertTrue(rel[4].body.startsWith("## تغییرات")); assertTrue(rel[4].body.contains("fix \"E301\""))
-        assertEquals("android-v0.11.10", UpdatePlan.newest(rel, "0.11.2")?.tag)   // not draft 0.13.0, prerelease 0.12.5, windows 0.12.0, untagged v0.12.0
+        assertEquals("android-v0.11.10", UpdatePlan.newest(rel, "0.11.6")?.tag)   // not draft 0.13.0, prerelease 0.12.5, windows 0.12.0, untagged v0.12.0
         assertNull(UpdatePlan.newest(rel, "0.11.10")); assertNull(UpdatePlan.newest(rel, "0.12.0"))
-        assertEquals("0.11.11", UpdatePlan.newest(UpdatePlan.parseReleases(fixture.replace("android-v0.11.9", "android-v0.11.11")), "0.11.2")?.version)
+        assertEquals("0.11.11", UpdatePlan.newest(UpdatePlan.parseReleases(fixture.replace("android-v0.11.9", "android-v0.11.11")), "0.11.6")?.version)
         assertTrue(UpdatePlan.parseReleases("{\"message\":\"rate limit\"}").isEmpty()); assertTrue(UpdatePlan.parseReleases("[{").isEmpty())
     }
 
     @Test fun pickByAbi() {
-        val r = UpdatePlan.newest(UpdatePlan.parseReleases(fixture), "0.11.2")!!
+        val r = UpdatePlan.newest(UpdatePlan.parseReleases(fixture), "0.11.6")!!
         assertEquals("RahVPN-0.11.10-arm64-v8a.apk", UpdatePlan.pick(r, listOf("arm64-v8a", "armeabi-v7a", "armeabi"))?.asset?.name)
         assertEquals("RahVPN-0.11.10-armeabi-v7a.apk", UpdatePlan.pick(r, listOf("armeabi-v7a", "armeabi"))?.asset?.name)
         assertEquals("RahVPN-0.11.10-x86_64.apk", UpdatePlan.pick(r, listOf("x86_64", "x86", "arm64-v8a"))?.asset?.name)
@@ -67,12 +67,12 @@ class UpdatePlanTest {
     }
 
     @Test fun apkChecks() {
-        val c = setOf("aa11"); assertNull(UpdatePlan.apkProblem("com.rahvpn.app", 1110, 1102, c, c))
-        assertNotNull(UpdatePlan.apkProblem("com.evil.app", 1110, 1102, c, c))
-        assertNotNull(UpdatePlan.apkProblem("com.rahvpn.app", 1102, 1102, c, c))   // same versionCode
-        assertNotNull(UpdatePlan.apkProblem("com.rahvpn.app", 1101, 1102, c, c))   // downgrade
-        assertNotNull(UpdatePlan.apkProblem("com.rahvpn.app", 1110, 1102, setOf("bb22"), c))   // other key
-        assertNotNull(UpdatePlan.apkProblem("com.rahvpn.app", 1110, 1102, emptySet(), emptySet()))
+        val c = setOf("aa11"); assertNull(UpdatePlan.apkProblem("com.rahvpn.app", 1110, 1106, c, c))
+        assertNotNull(UpdatePlan.apkProblem("com.evil.app", 1110, 1106, c, c))
+        assertNotNull(UpdatePlan.apkProblem("com.rahvpn.app", 1106, 1106, c, c))   // same versionCode
+        assertNotNull(UpdatePlan.apkProblem("com.rahvpn.app", 1105, 1106, c, c))   // downgrade
+        assertNotNull(UpdatePlan.apkProblem("com.rahvpn.app", 1110, 1106, setOf("bb22"), c))   // other key
+        assertNotNull(UpdatePlan.apkProblem("com.rahvpn.app", 1110, 1106, emptySet(), emptySet()))
     }
 
     @Test fun installStatus() {

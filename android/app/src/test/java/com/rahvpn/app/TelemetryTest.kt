@@ -13,9 +13,9 @@ class TelemetryTest {
     private fun e(code: String, eng: String = "wg", detail: String? = null) = TelEvent(code, eng, "Auto", "fi", detail)
 
     @Test fun buildIdHidden() {
-        assertEquals("0.11.2a", BuildId.forVersion("0.11.2", BuildId.ANDROID))
-        assertEquals("0.11.2a", BuildId.forVersion("0.11.2a", BuildId.ANDROID))
-        assertEquals("android", BuildId.platformOf("0.11.2a")); assertEquals("windows", BuildId.platformOf("0.11.7w")); assertNull(BuildId.platformOf("0.11.0"))
+        assertEquals("0.11.6a", BuildId.forVersion("0.11.6", BuildId.ANDROID))
+        assertEquals("0.11.6a", BuildId.forVersion("0.11.6a", BuildId.ANDROID))
+        assertEquals("android", BuildId.platformOf("0.11.6a")); assertEquals("windows", BuildId.platformOf("0.11.6w")); assertNull(BuildId.platformOf("0.11.0"))
     }
 
     @Test fun sanitizeRemovesPersonalData() {
@@ -70,10 +70,10 @@ class TelemetryTest {
     }
 
     @Test fun jsonBody() {
-        val m = TelMeta("abc12345", BuildId.forVersion("0.11.2", 'a'), "android", "Android", "14", "arm64-v8a", "cellular")
+        val m = TelMeta("abc12345", BuildId.forVersion("0.11.6", 'a'), "android", "Android", "14", "arm64-v8a", "cellular")
         val q = TelQueue(); q.add(TelEvent("E301", "wg", "Auto", "fi", "dead 1.2.3.4", durMs = 1234), t)
         val js = Telemetry.json(m, q.takeBatch(t)!!, t)
-        assertTrue(js, js.contains("\"build\":\"0.11.2a\"") && js.contains("\"osVersion\":\"14\"") && js.contains("\"arch\":\"arm64-v8a\"") && js.contains("\"country\":\"FI\"") && js.contains("\"durMs\":1234"))
+        assertTrue(js, js.contains("\"build\":\"0.11.6a\"") && js.contains("\"osVersion\":\"14\"") && js.contains("\"arch\":\"arm64-v8a\"") && js.contains("\"country\":\"FI\"") && js.contains("\"durMs\":1234"))
         assertFalse(js.contains("1.2.3.4"))
         val esc = Telemetry.json(m, listOf(TelEvent("E901", detail = "a\"b\\c", firstAt = 1, lastAt = 1)), 1)
         assertTrue(esc, esc.contains("a\\\"b\\\\c"))

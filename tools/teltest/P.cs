@@ -1,4 +1,4 @@
-// 0.11.7 telemetry tests (tools/teltest): hidden build id, queue dedupe/rate-limit/cap/batch/backoff/persistence, sanitizer (no IP/host/URL/path),
+// 0.11.6 telemetry tests (tools/teltest): hidden build id, queue dedupe/rate-limit/cap/batch/backoff/persistence, sanitizer (no IP/host/URL/path),
 // silent-disconnect/stall/slow/latency detectors, JSON body. Every block must fail with its feature removed (tools/telmutants.ps1).
 using System; using System.Collections.Generic; using System.IO; using System.Linq; using Rah;
 static partial class P
@@ -9,10 +9,10 @@ static partial class P
 	static int Main(string[] args)
 	{
 		// 1. hidden build id
-		Check("build id windows", BuildId.For("0.11.7", BuildId.Windows) == "0.11.7w");
-		Check("build id android", BuildId.For("0.11.7", BuildId.Android) == "0.11.7a");
-		Check("build id not doubled", BuildId.For("0.11.7w", 'w') == "0.11.7w");
-		Check("platform of build", BuildId.PlatformOf("0.11.7w") == "windows" && BuildId.PlatformOf("0.11.7a") == "android" && BuildId.PlatformOf("0.11.6") == null);
+		Check("build id windows", BuildId.For("0.11.6", BuildId.Windows) == "0.11.6w");
+		Check("build id android", BuildId.For("0.11.6", BuildId.Android) == "0.11.6a");
+		Check("build id not doubled", BuildId.For("0.11.6w", 'w') == "0.11.6w");
+		Check("platform of build", BuildId.PlatformOf("0.11.6w") == "windows" && BuildId.PlatformOf("0.11.6a") == "android" && BuildId.PlatformOf("0.11.6") == null);
 
 		// 2. sanitizer: nothing personal leaves the device
 		string raw = "gateway 162.159.192.1:2408 via [2606:4700:d0::a29f:c001]:443 host www.google.com url https://x.y/z?q=1 mail a.b@gmail.com path C:\\Users\\Artin\\AppData\\x.json /data/user/0/com.rahvpn.app/files /storage/emulated/0/Download/Sara-notes/cfg tail sing-box.exe ok";
@@ -86,10 +86,10 @@ static partial class P
 		var q4 = new TelQueue(); q4.Load("garbage\nE9\tbad\n", t); Check("persist ignores junk", q4.Count == 0);
 
 		// 9. JSON body: hidden build id + device facts, no IP
-		var m = new TelMeta { InstallId = "abc12345", Build = BuildId.For("0.11.7", 'w'), Platform = "windows", Os = "Windows", OsVersion = "10.0.22631", Arch = "x64", Net = "wifi" };
+		var m = new TelMeta { InstallId = "abc12345", Build = BuildId.For("0.11.6", 'w'), Platform = "windows", Os = "Windows", OsVersion = "10.0.22631", Arch = "x64", Net = "wifi" };
 		q = new TelQueue(); q.Add(new TelEvent { Code = "E301", Engine = "wg", Mode = "Auto", Country = "fi", DurMs = 1234, Detail = "dead 1.2.3.4" }, t);
 		string js = Telemetry.Json(m, q.TakeBatch(t), t);
-		Check("json build", js.Contains("\"build\":\"0.11.7w\""), js);
+		Check("json build", js.Contains("\"build\":\"0.11.6w\""), js);
 		Check("json fields", js.Contains("\"osVersion\":\"10.0.22631\"") && js.Contains("\"arch\":\"x64\"") && js.Contains("\"net\":\"wifi\"") && js.Contains("\"country\":\"FI\"") && js.Contains("\"durMs\":1234"), js);
 		Check("json no ip", !js.Contains("1.2.3.4"), js);
 #if NET8_0_OR_GREATER

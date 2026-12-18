@@ -154,3 +154,17 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
   NEXT: when 50318507778 is green, download artifact RahVPN-0.11.7-test-Windows-x64 → /workspace/work/out/, record size + sha256.
   Android 50316695663 (1c01f1b, build + emulator smoke) = success; d0f3795 changes Windows files only.
 - Commits: d0f3795 (helper canonical version + tests/mutants), then this handoff update.
+
+## Session 4 (2026-12-18 18:54-, fourth agent) — owner's order: version 0.11.6 on BOTH platforms
+- Windows 0.11.7 → 0.11.6 (csproj <Version>, CI «Build Release» guard '0.11.6*', test zips RahVPN-0.11.6-test-Windows-{x64,arm64}.zip and
+  RahVPN-0.11.6-test-Windows.zip). Hidden build id now 0.11.6w. Android versionName 0.11.2 → 0.11.6 (APKs RahVPN-0.11.6-<abi>.apk), hidden id 0.11.6a.
+- Android versionCode 1102 → 1106. Highest used before: releases android-v0.10.5/0.10.6/0.11.0 = 1005/1006/1100 (read from the release
+  APKs), test builds 0.11.1 = 1101 (feature/android-google-fix), 0.11.2 = 1102 (this branch, CI 50316695663). No branch has more.
+- New guard android/ci/apkversion.py (Verify APK step): every APK's binary manifest versionName/versionCode = build.gradle.kts and
+  versionCode > 1102 (HIGHEST_SHIPPED; raise it after each shipped build). REPRO: fails on the 0.11.2 APKs (1102), passes with the bar at 1101.
+- Tests updated to 0.11.6/0.11.6w/0.11.6a/1106 (tools/teltest P.cs/U.cs, TelemetryTest, UpdatePlanTest). Mutant files had no version text.
+  Local: teltest net8 ALL OK; TelemetryTest 10/10 + UpdatePlanTest 6/6 (kotlinc/JUnit on InstaBox).
+- CAUTION: feature/stability-0.11.6 also builds Windows 0.11.6 → telemetry may see two different codebases reporting 0.11.6w
+  (both send the same build id; this branch's builds are the only ones sending /api/v2/events, stability-0.11.6 only v1 rows).
+- Comments in source that say «0.11.7:»/«0.11.2:» are history notes of when the code came in; left as they are. Worker tests keep 0.11.7w
+  as sample data (any suffixed build is valid there).

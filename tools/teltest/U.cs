@@ -1,4 +1,4 @@
-// 0.11.7 in-app update tests (UpdatePlan.cs): versions, release list, newest Windows release, asset by CPU, sha256 sources, verify,
+// 0.11.6 in-app update tests (UpdatePlan.cs): versions, release list, newest Windows release, asset by CPU, sha256 sources, verify,
 // zip layout (incl. zip-slip), PE machine, helper swap with backup/rollback (real cmd.exe run on Windows), next-start result → E605.
 // Mutants: tools/teltest/mutants.txt (src "upd").
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Linq; using System.Text; using Rah;
@@ -21,17 +21,17 @@ static partial class P
 	static partial void More()
 	{
 		// versions (0.11.10 > 0.11.9 — a string compare would get this wrong)
-		Check("upd version compare", UpdatePlan.Compare("0.11.10", "0.11.9") > 0 && UpdatePlan.Compare("v0.11.7", "0.11.7+abc") == 0 && UpdatePlan.Compare("0.11.7w", "0.11.7") == 0 && UpdatePlan.Compare("0.12", "0.11.99") > 0);
+		Check("upd version compare", UpdatePlan.Compare("0.11.10", "0.11.9") > 0 && UpdatePlan.Compare("v0.11.6", "0.11.6+abc") == 0 && UpdatePlan.Compare("0.11.6w", "0.11.6") == 0 && UpdatePlan.Compare("0.12", "0.11.99") > 0);
 		Check("upd version junk", UpdatePlan.Parse("0.11.x") == null && UpdatePlan.Parse("۰.۱۱.۷") == null && UpdatePlan.Parse("") == null && UpdatePlan.Parse("1") == null);
 
 		// release list
 		var rel = UpdatePlan.ParseReleases(Fixture);
 		Check("upd parse releases", rel.Count == 6 && rel[3].Assets.Count == 4 && rel[3].Assets[0].Sha256 == H1 && rel[3].Assets[1].Sha256 == null && rel[3].Assets[0].Size == 53629459, rel.Count.ToString());
 		Check("upd parse body escapes", rel[3].Body.StartsWith("## تغییرات") && rel[3].Body.Contains("fix \"E301\""), rel[3].Body);
-		var r = UpdatePlan.Newest(rel, UpdatePlan.WindowsTagPrefix, "0.11.7");
+		var r = UpdatePlan.Newest(rel, UpdatePlan.WindowsTagPrefix, "0.11.6");
 		Check("upd newest windows (skips draft, prerelease, android, linux)", r?.Tag == "windows-v0.11.10" && r.Version == "0.11.10", r?.Tag);
 		Check("upd nothing newer", UpdatePlan.Newest(rel, UpdatePlan.WindowsTagPrefix, "0.11.10") == null && UpdatePlan.Newest(rel, UpdatePlan.WindowsTagPrefix, "0.12.0") == null);
-		Check("upd newest not first", UpdatePlan.Newest(UpdatePlan.ParseReleases(Fixture.Replace("windows-v0.11.9", "windows-v0.11.11")), UpdatePlan.WindowsTagPrefix, "0.11.7")?.Version == "0.11.11");
+		Check("upd newest not first", UpdatePlan.Newest(UpdatePlan.ParseReleases(Fixture.Replace("windows-v0.11.9", "windows-v0.11.11")), UpdatePlan.WindowsTagPrefix, "0.11.6")?.Version == "0.11.11");
 		Check("upd bad json", UpdatePlan.ParseReleases("{\"message\":\"API rate limit\"}").Count == 0 && UpdatePlan.ParseReleases("[{").Count == 0);
 
 		// asset by CPU
@@ -83,9 +83,9 @@ static partial class P
 		if (File.Exists(self)) Check("upd pe real cmd.exe", UpdatePlan.PeMachine(File.ReadAllBytes(self).Take(4096).ToArray()) != 0);
 
 		// next start → E605
-		Check("upd result ok", UpdatePlan.ResultProblem("ok 0.11.10\r\n", "0.11.10") == null && UpdatePlan.ResultProblem("", "0.11.7") == null && UpdatePlan.ResultProblem(null, "0.11.7") == null);
-		Check("upd result fail → E605", UpdatePlan.ResultProblem("fail copy", "0.11.7") != null);
-		Check("upd result old version still running → E605", UpdatePlan.ResultProblem("ok 0.11.10", "0.11.7") != null);
+		Check("upd result ok", UpdatePlan.ResultProblem("ok 0.11.10\r\n", "0.11.10") == null && UpdatePlan.ResultProblem("", "0.11.6") == null && UpdatePlan.ResultProblem(null, "0.11.6") == null);
+		Check("upd result fail → E605", UpdatePlan.ResultProblem("fail copy", "0.11.6") != null);
+		Check("upd result old version still running → E605", UpdatePlan.ResultProblem("ok 0.11.10", "0.11.6") != null);
 		Check("upd changelog trimmed", UpdatePlan.Changelog(string.Join("\n", Enumerable.Range(1, 40).Select(i => "line " + i))).Split('\n').Length == 12 && UpdatePlan.Changelog(null) == "");
 
 		// helper script text
@@ -134,7 +134,7 @@ static partial class P
 			rc = RunHelper(UpdatePlan.HelperScript(WaitPid(), app2, Path.Combine(root, "missing"), bk2, res2, "9.9.9"), root);
 			got = File.Exists(res2) ? File.ReadAllText(res2).Trim() : "(none)";
 			Check("upd helper run failure rolls back", rc != 0 && got == "fail copy" && File.ReadAllText(Path.Combine(app2, "old.txt")) == "old" && File.Exists(Path.Combine(app2, UpdatePlan.ExeName)), $"rc {rc} result «{got}»");
-			Check("upd helper failure → E605", UpdatePlan.ResultProblem(got, "0.11.7") != null);
+			Check("upd helper failure → E605", UpdatePlan.ResultProblem(got, "0.11.6") != null);
 
 			// REPRO on real cmd.exe: a tag suffix with & and ) must neither run a command nor break the result line
 			string app3 = Dir(root, "app3"), nw3 = Dir(root, "new3"), bk3 = Path.Combine(root, "backup3"), res3 = Path.Combine(root, "result3.txt"), pw = Path.Combine(root, "pw.txt");

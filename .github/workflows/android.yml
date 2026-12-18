@@ -112,9 +112,9 @@ jobs:
           if gradle -p android --no-daemon -q testReleaseUnitTest > /tmp/mut.log 2>&1; then echo "::error::mutant survived"; cp /tmp/Plan.kt.bak $F; exit 1; fi
           grep -o "PlanTest > [a-zA-Z]* FAILED" /tmp/mut.log || true
           cp /tmp/Plan.kt.bak $F; echo "mutant killed"
-      - name: Telemetry mutation check (0.11.2 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
+      - name: Telemetry mutation check (0.11.6 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
         run: bash android/ci/telmutants.sh
-      - name: In-app update mutation check (0.11.2a — UpdatePlanTest must fail without draft/prerelease/platform filter, newest pick, ABI order + universal fallback, sha256 sources/verify, package/versionCode/signer checks, installer status)
+      - name: In-app update mutation check (0.11.6a — UpdatePlanTest must fail without draft/prerelease/platform filter, newest pick, ABI order + universal fallback, sha256 sources/verify, package/versionCode/signer checks, installer status)
         run: bash android/ci/updmutants.sh
       - name: Verify APK
         run: |
@@ -134,6 +134,8 @@ jobs:
             $BT/apksigner verify --print-certs $A | grep -q "certificate SHA-256 digest: $EXPECTED" || { echo "::error::$abi APK not signed with the release key"; exit 1; }
             cp $A out/RahVPN-$V-$abi.apk
           done
+          # 0.11.6a: versionName/versionCode in every APK = build.gradle.kts, versionCode above every shipped Android build (installs as an update)
+          python3 android/ci/apkversion.py android/app/build.gradle.kts out/*.apk | tee -a apk-verify.log
           (cd out && sha256sum *.apk | tee -a ../apk-verify.log)
       - name: Remove decoded keystore
         if: always()
