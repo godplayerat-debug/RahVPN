@@ -214,7 +214,7 @@ internal static class UpdatePlan
 	// ───── helper (swap with backup/rollback) ─────
 	/// <summary>
 	/// The .cmd that replaces the app after it exits: waits for our PID (max ~120 s), copies the app folder to a backup, copies the
-	/// new files over it (robocopy /E; settings and logs live in %LOCALAPPDATA%, untouched), checks the new exe exists, and starts
+	/// new files over it (xcopy /E /Y, every file forced, no mirror; settings and logs live in %LOCALAPPDATA%, untouched), checks the new exe exists, and starts
 	/// it. On any failure it restores the backup, starts the old version and writes "fail …". Result file: "ok VERSION" / "fail STEP".
 	/// Started from the elevated app, it inherits elevation, and so does the relaunched app.
 	/// </summary>
@@ -235,15 +235,25 @@ internal static class UpdatePlan
 		b.Append("ping -n 2 127.0.0.1 >nul\r\n");
 		b.Append("robocopy " + q(appDir) + " " + q(backupDir) + " /MIR /R:3 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
 		b.Append("if errorlevel 8 ((echo fail backup)> " + q(resultFile) + " & start \"\" " + q(appDir + "\\" + ExeName) + " & exit /b 1)\r\n");
-		// /IS /IT: robocopy skips a file whose size and time match ("same"), even when its content differs (CI 50318507778: old.txt "old" →
-		// "new", same size, same 15.6 ms clock tick → never copied); an update or a rollback must copy every file
-		b.Append("robocopy " + q(newDir) + " " + q(appDir) + " /E /IS /IT /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
-		b.Append("if errorlevel 8 goto rollback\r\n");
+		// The new files are copied with xcopy /Y, which overwrites every file unconditionally. robocopy decides by size + time stamp and,
+		// even with /IS /IT, sometimes skipped a same-size same-stamp file whose content differs (CI 50318507778, 50329743097 and a
+		// diag replica: 1 of 15 runs left old.txt "old", the robocopy log did not even list it). /E keeps the user's own files (no mirror).
+		// A locked file (antivirus scan, the old exe still closing) is retried up to 10 times, 1 s apart, then the backup comes back.
+		b.Append("if not exist " + q(newDir) + " goto rollback\r\n");
+		b.Append("set /a t=0\r\n");
+		b.Append(":copy\r\n");
+		b.Append("xcopy " + q(newDir) + " " + q(appDir) + " /E /I /Y /H /R /K /Q >nul\r\n");
+		b.Append("if not errorlevel 1 goto copied\r\n");
+		b.Append("set /a t+=1\r\nif %t% geq 10 goto rollback\r\n");
+		b.Append("ping -n 2 127.0.0.1 >nul\r\ngoto copy\r\n");
+		b.Append(":copied\r\n");
 		b.Append("if not exist " + q(appDir + "\\" + ExeName) + " goto rollback\r\n");
 		b.Append("(echo ok " + ver + ")> " + q(resultFile) + "\r\n"); // "(…)>": defensive; " 7>" would be read as handle 7 (".7>" is not)
 		b.Append("start \"\" " + q(appDir + "\\" + ExeName) + "\r\nexit /b 0\r\n");
 		b.Append(":rollback\r\n");
-		b.Append("robocopy " + q(backupDir) + " " + q(appDir) + " /MIR /IS /IT /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
+		// /MIR removes files the failed update added; xcopy /Y then forces every backed-up file back (robocopy may skip "same" ones)
+		b.Append("robocopy " + q(backupDir) + " " + q(appDir) + " /MIR /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\n");
+		b.Append("xcopy " + q(backupDir) + " " + q(appDir) + " /E /I /Y /H /R /K /Q >nul\r\n");
 		b.Append("(echo fail copy)> " + q(resultFile) + "\r\n");
 		b.Append("start \"\" " + q(appDir + "\\" + ExeName) + "\r\nexit /b 1\r\n");
 		return b.ToString();

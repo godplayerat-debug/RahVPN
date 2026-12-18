@@ -173,3 +173,21 @@ Worker deploy to rahvpn-stats is allowed (user, 2026-12-18 17:02) after local te
   same clock tick. Real risk for the updater (zip entries keep their stamps) and for the rollback (/MIR back over a same-size file).
   Fix: /IS /IT on the update copy and on the rollback. Tests: static checks (both copies), real cmd.exe run now gives old.txt the same size AND
   the same stamp (REPRO, deterministic). Mutants +upd-helper-skips-same, +upd-rollback-skips-same (killed on Linux).
+
+## Session 5 (2026-12-18 19:40-, fifth agent) — Windows 0.11.6 release prep (not published)
+- CI 50329743097 (913d75f) failed again only «upd helper run new files» (net48 this time; 50318507778 failed it on net8): flaky, not
+  the clock tick. Temporary branch diag/upd-helper (deleted afterwards) ran a robocopy-logged replica 15× on windows-latest: 1/15 runs
+  left old.txt «old» even with /E /IS /IT — robocopy's log did not list old.txt at all (Files: 3, copied 2, skipped 1). On the owner's
+  PC it never failed (0/many), so it is a runner-side robocopy decision, not something /IS /IT controls reliably.
+- Fix: the update copy is xcopy /E /I /Y /H /R /K (overwrites every file, no date/size check), retried up to 10× 1 s apart (locked
+  file) then rollback; «if not exist new → rollback» first. Rollback = robocopy /MIR (removes files the update added) + xcopy /Y
+  (forces every backed-up file back). Backup step unchanged (robocopy /MIR into an empty folder).
+- Tests: static REPROs «copies every file (xcopy /Y, not robocopy)», «copy retried then rollback», «rollback forces every file» (fail
+  on 913d75f); the real cmd.exe success path now runs 13× (1 + 12 repeats) with same-size same-stamp old.txt and prints the folder
+  contents on failure. Mutants: upd-helper-mirror-app / -no-rollback / -skips-same / upd-rollback-skips-same re-anchored to the xcopy
+  lines, +upd-helper-no-copy-retry. Owner PC (SDK 8.0.428): teltest net48 + net8 ALL OK, the 5 changed mutants killed.
+- Telegram «rah vpn»: Android APKs armeabi-v7a (19:46) and universal (19:51) posted by the agent (CI 50316695663 / 1c01f1b builds,
+  file names RahVPN-0.11.2-*.apk, captions say ۰٫۱۱٫۶); arm64 had been posted by the owner. The poll was cancelled by the owner.
+- Release drafts (GitHub release windows-v0.11.6 + Telegram post) waiting for the owner's OK. Release asset names for the in-app updater:
+  RahVPN-0.11.6-Windows-x64.zip + SHA256SUMS-Windows.txt (UpdatePlan.AssetNames). feature/stability-0.11.6 commit 6f0d008 (Auto engine
+  start waves) is NOT on this branch / not in this release; everything up to a7d7805 is.

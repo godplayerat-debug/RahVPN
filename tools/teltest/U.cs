@@ -92,10 +92,12 @@ static partial class P
 		string hs = UpdatePlan.HelperScript(4242, @"C:\Apps\RahVPN", @"C:\u\new", @"C:\u\backup", @"C:\u\result.txt", "0.11.10");
 		Check("upd helper waits for the app", hs.Contains("PID eq 4242") && hs.Contains("goto wait"));
 		Check("upd helper backs up first", hs.IndexOf("\"C:\\u\\backup\" /MIR") > 0 && hs.IndexOf("\"C:\\u\\backup\" /MIR") < hs.IndexOf("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\""));
-		Check("upd helper keeps user files (no /MIR into app dir)", hs.Contains("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\" /E "));
-		// REPRO (CI 50318507778, net8): robocopy treats same size + same time as "same" and skips it → update/rollback must force the copy
-		Check("upd helper copies same-size same-time files", hs.Contains("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\" /E /IS /IT "));
-		Check("upd helper rollback copies same-size same-time files", hs.Contains("\"C:\\u\\backup\" \"C:\\Apps\\RahVPN\" /MIR /IS /IT "));
+		Check("upd helper keeps user files (no /MIR into app dir)", hs.Contains("xcopy \"C:\\u\\new\" \"C:\\Apps\\RahVPN\" /E ") && !hs.Contains("\"C:\\u\\new\" \"C:\\Apps\\RahVPN\" /MIR"));
+		// REPRO (CI 50318507778 net8, 50329743097 net48): robocopy (even with /IS /IT) sometimes skips a same-size same-stamp file whose
+		// content differs → the update copy and the rollback force every file with xcopy /Y (no date/size check, i.e. no /D)
+		Check("upd helper copies every file (xcopy /Y, not robocopy)", hs.Contains("xcopy \"C:\\u\\new\" \"C:\\Apps\\RahVPN\" /E /I /Y ") && !hs.Contains("robocopy \"C:\\u\\new\"") && !hs.Contains("/D "));
+		Check("upd helper copy retried then rollback", hs.Contains("if %t% geq 10 goto rollback") && hs.IndexOf(":copy") < hs.IndexOf("goto copy"));
+		Check("upd helper rollback forces every file", hs.IndexOf("xcopy \"C:\\u\\backup\" \"C:\\Apps\\RahVPN\" /E /I /Y ") > hs.IndexOf(":rollback"));
 		Check("upd helper rolls back", hs.Contains(":rollback") && hs.Contains("\"C:\\u\\backup\" \"C:\\Apps\\RahVPN\" /MIR"));
 		// REPRO: Newest() accepts any tag whose part before + / - parses; that suffix must not reach cmd (injection / broken result → false E605)
 		string evil = UpdatePlan.HelperScript(4242, @"C:\Apps\RahVPN", @"C:\u\new", @"C:\u\backup", @"C:\u\result.txt", @"0.11.10-x&echo pwned>C:\u\p.txt)");
@@ -127,8 +129,20 @@ static partial class P
 			var stamp = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc); File.SetLastWriteTimeUtc(Path.Combine(app, "old.txt"), stamp); File.SetLastWriteTimeUtc(Path.Combine(nw, "old.txt"), stamp);
 			int rc = RunHelper(UpdatePlan.HelperScript(WaitPid(), app, nw, bk, res, "9.9.9"), root);
 			string got = File.Exists(res) ? File.ReadAllText(res).Trim() : "(none)";
+			// REPRO repeat: robocopy skipped the same-stamp old.txt in ~1 of 15 runs on the CI runner; 12 more fresh runs of the success path
+			int bad = 0; string firstBad = null;
+			for (int i = 0; i < 12; i++)
+			{
+				string a2 = Dir(root, "r" + i + "a"), n2 = Dir(root, "r" + i + "n"), r2 = Path.Combine(root, "r" + i + ".txt");
+				File.Copy(whoami, Path.Combine(a2, UpdatePlan.ExeName)); File.WriteAllText(Path.Combine(a2, "old.txt"), "old");
+				File.Copy(whoami, Path.Combine(n2, UpdatePlan.ExeName)); File.WriteAllText(Path.Combine(n2, "old.txt"), "new");
+				File.SetLastWriteTimeUtc(Path.Combine(a2, "old.txt"), stamp); File.SetLastWriteTimeUtc(Path.Combine(n2, "old.txt"), stamp);
+				int rc2 = RunHelper(UpdatePlan.HelperScript(WaitPid(), a2, n2, Path.Combine(root, "r" + i + "b"), r2, "9.9.9"), root);
+				if (rc2 != 0 || File.ReadAllText(Path.Combine(a2, "old.txt")) != "new") { bad++; firstBad ??= Diag(a2, n2); }
+			}
+			Check("upd helper run new files, 12 repeats", bad == 0, $"{bad}/12 left old content: {firstBad}");
 			Check("upd helper run ok", rc == 0 && got == "ok 9.9.9", $"rc {rc} result «{got}»");
-			Check("upd helper run new files", File.Exists(Path.Combine(app, "engines", "x.txt")) && File.ReadAllText(Path.Combine(app, "old.txt")) == "new");
+			Check("upd helper run new files", File.Exists(Path.Combine(app, "engines", "x.txt")) && File.ReadAllText(Path.Combine(app, "old.txt")) == "new", Diag(app, nw));
 			Check("upd helper run user file kept", File.Exists(Path.Combine(app, "split.txt")));
 			Check("upd helper run backup", File.Exists(Path.Combine(bk, "old.txt")) && File.ReadAllText(Path.Combine(bk, "old.txt")) == "old");
 			Check("upd helper result → no E605", UpdatePlan.ResultProblem(got, "9.9.9") == null);
@@ -150,6 +164,11 @@ static partial class P
 		}
 		catch (Exception e) { Check("upd helper run", false, e.ToString()); }
 		finally { try { Directory.Delete(root, true); } catch { } }
+	}
+	static string Diag(string app, string nw)
+	{
+		string one(string d) => string.Join("; ", Directory.GetFiles(d, "*", SearchOption.AllDirectories).Select(f => f.Substring(d.Length) + "=" + new FileInfo(f).Length + (f.EndsWith(".txt") ? "«" + File.ReadAllText(f) + "»" : "")));
+		try { return "app[" + one(app) + "] new[" + one(nw) + "]"; } catch (Exception e) { return "diag " + e.Message; }
 	}
 	static string Dir(string root, string n) { var d = Path.Combine(root, n); Directory.CreateDirectory(d); return d; }
 	/// <summary>A process that ends after ~2 s, standing in for the exiting app.</summary>
