@@ -154,7 +154,7 @@ namespace Rah { static class P {
 			string tc = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/TunCheck.cs")), mf2 = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"));
 			Ok("wiring: in-tunnel probes (watchdog, exit refresh, post-TUN verify) go through the counting client", tc.Contains("await ProbeHttp.OnceAsync(u, timeoutMs, ct)") && !tc.Contains("new System.Net.Http.HttpClient(handler)"));
 			Ok("wiring: the meter and LinkHealth get TUN bytes minus probe bytes", mf2.Contains("long probe = ProbeLedger.Take();") && mf2.Contains("ProbeLedger.Exclude(st.BytesReceived - lastRx, st.BytesSent - lastTx, probe)")
-				&& mf2.IndexOf("health.Traffic(tRx, tTx, secs);") > mf2.IndexOf("ProbeLedger.Exclude("));
+				&& mf2.IndexOf("meter.Next(tRx, tTx,") > mf2.IndexOf("ProbeLedger.Exclude(") && mf2.IndexOf("health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);") > mf2.IndexOf("ProbeLedger.Exclude("));
 		}
 		// ── HTTPS واقعی با همان کلاینت (اطلاعاتی؛ شبکهٔ CI/کامپیوتر) ──
 		try

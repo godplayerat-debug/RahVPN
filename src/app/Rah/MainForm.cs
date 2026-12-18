@@ -146,6 +146,7 @@ internal sealed class MainForm : Form
 	readonly StatCell stDown, stUp, stPing, stExit, stTime;
 	readonly Chip[] chips;
 	long lastRx = -1, lastTx = -1, lastPRx = -1, lastPTx = -1; int pingMs = -1;
+	readonly SpeedMeter meter = new(); // 0.11.6 fix: backlog of TUN bytes not yet on the wire (upload buffered by the engine)
 	readonly System.Diagnostics.Stopwatch rateSw = new();
 	readonly TextBox logBox;
 	readonly ToolStripMenuItem irItem, thSys, thLight, thDark;
@@ -568,7 +569,7 @@ internal sealed class MainForm : Form
 		if (stDown == null) return;
 		stDown.Value = "—"; stUp.Value = "—"; stPing.Value = "—"; stExit.Value = "—"; stTime.Value = "00:00:00";
 		stExit.Title = "خروجی"; stExit.Flag?.Dispose(); stExit.Flag = null; stExit.FlagCode = null; stExit.Note = null;
-		lastRx = lastTx = lastPRx = lastPTx = -1; pingMs = -1;
+		lastRx = lastTx = lastPRx = lastPTx = -1; pingMs = -1; meter.Reset();
 		foreach (var c in new[] { stDown, stUp, stPing, stExit, stTime }) c.Invalidate();
 	}
 
@@ -605,9 +606,11 @@ internal sealed class MainForm : Form
 			if (lastRx >= 0 && secs > 0.2 && (!capByPhys || lastPRx >= 0))
 			{
 				var (tRx, tTx) = ProbeLedger.Exclude(st.BytesReceived - lastRx, st.BytesSent - lastTx, probe);
-				health.Traffic(tRx, tTx, secs); // 0.11.6 fix: آزمون سلامت ترافیک واقعی تونل را می‌بیند (E301 کاذب زیر بار)
-				// 0.11.6 fix: شمارنده‌های TUN (پشتهٔ system) جهت ندارند؛ جهت از کارت فیزیکی (SpeedMeter)
-				var (dRx, dTx) = SpeedMeter.Split(tRx, tTx, capByPhys ? prx - lastPRx : 0, capByPhys ? ptx - lastPTx : 0, capByPhys);
+				// 0.11.6 fix: شمارنده‌های TUN (پشتهٔ system) جهت ندارند؛ جهت از کارت فیزیکی (SpeedMeter)، با بدهی بایت‌های بافرشده (آپلود)
+				var (dRx, dTx) = meter.Next(tRx, tTx, capByPhys ? prx - lastPRx : 0, capByPhys ? ptx - lastPTx : 0, capByPhys, secs);
+				// 0.11.6 fix: آزمون سلامت ترافیک واقعی تونل را می‌بیند (E301 کاذب زیر بار)؛ وقتی موتور آپلود بافرشده را می‌فرستد
+				// شمارندهٔ TUN تقریباً ساکن است، پس بایت‌های روی سیم (dRx/dTx) هم ترافیک تونل حساب می‌شوند
+				health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);
 				stDown.Value = Rate((long)(dRx / secs)); stUp.Value = Rate((long)(dTx / secs)); stDown.Invalidate(); stUp.Invalidate();
 			}
 			lastRx = st.BytesReceived; lastTx = st.BytesSent; lastPRx = phys ? prx : -1; lastPTx = phys ? ptx : -1;
@@ -1073,7 +1076,7 @@ internal sealed class MainForm : Form
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
-			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; rateSw.Restart();
+			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
 			busy = false;
 			health.Begin(t0.StartedWithoutData, healthClock.Elapsed);
 			SetState(t0.StartedWithoutData ? State.OnNoData : State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");

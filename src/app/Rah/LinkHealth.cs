@@ -148,21 +148,54 @@ internal sealed class LinkHealth
 /// جواب هم همین)، پس شمارنده‌های ارسال و دریافت TUN هر دو ≈ بالا + پایین‌اند و جهت ندارند. Tick آن‌ها را جدا با کارت فیزیکی سقف
 /// می‌زد؛ وقتی ترافیک تونل از هر دو جهت کارت فیزیکی کمتر بود (تونل بی‌داده، ترافیک دیگر روی کارت)، هر دو عدد همان مجموع TUN می‌شد.
 /// حالا TUN فقط «مجموع» است و جهت از کارت فیزیکی: اگر مجموع ≥ فیزیکی، همان اعداد فیزیکی؛ وگرنه هر دو جهت به نسبت مجموع کوچک می‌شوند.
+/// 0.11.6 fix (field test 2026-12-18, upload): the meter showed 0 during an upload that was really leaving the Wi-Fi at 300-400 KB/s.
+/// The app wrote the whole 15 MB into the TUN within ~3 s (sing-box / engine socket buffers take it at local speed), then the engine
+/// drained it to the network for ~20 s while the TUN counters stayed almost still (only ACKs), so «TUN total caps the physical bytes»
+/// gave 0. Now TUN bytes that the physical adapter has not carried yet are kept as a backlog (credit) and paid out against the
+/// physical bytes of the next seconds; the credit is capped (MaxCredit) and expires CreditLifeSec after it was last topped up, so
+/// traffic outside the tunnel is still not shown for long. Instance per connection (MainForm.meter, reset at connect/disconnect).
 /// </summary>
-internal static class SpeedMeter
+internal sealed class SpeedMeter
 {
-	/// <param name="capByPhys">کارت فیزیکی موقع اتصال شناخته شد و شمارنده‌هایش خوانده شد</param>
+	internal const long MaxCredit = 64L << 20;
+	internal const double CreditLifeSec = 45;
+	long credit; double sinceTopUp;
+	internal long Credit => credit;
+
+	/// <summary>Stateless one-tick split (no backlog), kept for callers and tests of the per-tick rule.</summary>
 	internal static (long Down, long Up) Split(long dTunRx, long dTunTx, long dPhysRx, long dPhysTx, bool capByPhys)
+		=> new SpeedMeter().Next(dTunRx, dTunTx, dPhysRx, dPhysTx, capByPhys, 1.0);
+
+	/// <param name="capByPhys">کارت فیزیکی موقع اتصال شناخته شد و شمارنده‌هایش خوانده شد</param>
+	internal (long Down, long Up) Next(long dTunRx, long dTunTx, long dPhysRx, long dPhysTx, bool capByPhys, double secs)
 	{
 		dTunRx = Math.Max(0, dTunRx); dTunTx = Math.Max(0, dTunTx);
 		if (!capByPhys) return (dTunRx, dTunTx);
 		dPhysRx = Math.Max(0, dPhysRx); dPhysTx = Math.Max(0, dPhysTx);
-		long total = Math.Max(dTunRx, dTunTx), phys = dPhysRx + dPhysTx;
-		if (total <= 0 || phys <= 0) return (0, 0);
-		if (total >= phys) return (dPhysRx, dPhysTx);
+		sinceTopUp += Math.Max(0, secs);
+		if (sinceTopUp > CreditLifeSec) credit = 0;
+		long tun = Math.Max(dTunRx, dTunTx), phys = dPhysRx + dPhysTx;
+		long total = tun + credit; // this tick's tunnel bytes plus what the TUN took earlier and the network has not carried yet
+		if (total <= 0) return (0, 0);
+		if (phys <= 0) { TopUp(tun); return (0, 0); }
+		if (total >= phys)
+		{
+			long rest = total - phys;            // more went into the tunnel than left the adapter: buffered, pay it out later
+			if (tun > phys) TopUp(tun - phys); else credit = Math.Min(credit, rest);
+			return (dPhysRx, dPhysTx);
+		}
+		credit = 0;
 		double k = (double)total / phys;
 		return ((long)(dPhysRx * k), (long)(dPhysTx * k));
 	}
+
+	void TopUp(long bytes)
+	{
+		if (bytes <= 0) return;
+		credit = Math.Min(MaxCredit, credit + bytes); sinceTopUp = 0;
+	}
+
+	internal void Reset() { credit = 0; sinceTopUp = 0; }
 }
 
 /// <summary>

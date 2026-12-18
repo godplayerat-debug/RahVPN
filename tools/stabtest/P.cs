@@ -148,6 +148,30 @@ namespace Rah { static class P {
 			Ok("no physical adapter known → TUN counters as before", SpeedMeter.Split(5, 7, 0, 0, false) == (5, 7));
 		}
 
+		Console.WriteLine("── 0.11.6 fix: speed meter during an upload buffered by the engine (field test 2026-12-18) ──");
+		{
+			// diag-auto-fix15: 15 MB entered the TUN in the first ~3 s, then TUN +1-3 KB/s (ACKs) while Wi-Fi sent 300-400 KB/s for 20 s
+			var m = new SpeedMeter();
+			var first = m.Next(15_000_000, 15_000_000, 24_000, 405_000, true, 1.0);
+			Ok("burst tick: shows what really left the adapter, not the 15 MB the TUN swallowed", first == (24_000, 405_000), first.ToString());
+			long upSum = 0; int zeroTicks = 0;
+			for (int i = 0; i < 20; i++) { var x = m.Next(1_500, 1_500, 23_000, 370_000, true, 1.0); upSum += x.Up; if (x.Up < 100_000) zeroTicks++; }
+			Ok("REPRO upload drain: up follows the Wi-Fi (~370 KB/s) while the TUN is quiet — old meter showed ~0", zeroTicks == 0 && upSum >= 20 * 360_000, $"up sum {upSum}, ticks < 100 KB/s: {zeroTicks}");
+			var legacy = SpeedMeter.Split(1_500, 1_500, 23_000, 370_000, true);
+			Ok("(the stateless per-tick rule alone gives ~0 for the same tick)", legacy.Up < 5_000, legacy.ToString());
+			Ok("backlog is paid out, not invented: credit falls by what the adapter carried", m.Credit == 15_000_000 - 429_000 + 20 * (1_500 - 393_000), m.Credit.ToString());
+			// the backlog expires: once nothing new entered the TUN for CreditLifeSec, Wi-Fi traffic outside the tunnel is not shown
+			var e = new SpeedMeter(); e.Next(5_000_000, 5_000_000, 0, 100_000, true, 1.0);
+			for (int i = 0; i < (int)SpeedMeter.CreditLifeSec + 1; i++) e.Next(0, 0, 0, 0, true, 1.0);
+			Ok("backlog expires CreditLifeSec after its last top-up", e.Next(0, 0, 200_000, 200_000, true, 1.0) == (0, 0) && e.Credit == 0, e.Credit.ToString());
+			var c = new SpeedMeter(); c.Next(900_000_000, 900_000_000, 0, 0, true, 1.0);
+			Ok("backlog capped (MaxCredit)", c.Credit == SpeedMeter.MaxCredit, c.Credit.ToString());
+			var r = new SpeedMeter(); r.Next(3_000_000, 3_000_000, 0, 50_000, true, 1.0); r.Reset();
+			Ok("Reset (connect/disconnect) clears the backlog", r.Credit == 0 && r.Next(0, 0, 100_000, 100_000, true, 1.0) == (0, 0));
+			var st = new SpeedMeter(); var s1 = st.Next(1_000_000, 1_000_000, 900_000, 170_000, true, 1.0);
+			Ok("steady traffic (TUN a bit below the adapter: headers) scaled as before, no backlog", s1 == SpeedMeter.Split(1_000_000, 1_000_000, 900_000, 170_000, true) && s1.Down + s1.Up <= 1_000_000 && st.Credit == 0, s1 + " credit " + st.Credit);
+		}
+
 		Console.WriteLine("── TunTeardown: قطع سریع و اتصال فوری بعد از قطع (مورد ۱) ──");
 		{
 			// REPRO: sing-box GUID = md5("wintun"+name). Same name while the old adapter is still being removed → it reopens the stale
@@ -255,7 +279,7 @@ namespace Rah { static class P {
 			}
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
-			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter", mf.Contains("health.Traffic(tRx, tTx, secs);") && mf.Contains("SpeedMeter.Split(tRx, tTx,") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
+			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter (with backlog; wire bytes count as tunnel traffic)", mf.Contains("health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);") && mf.Contains("meter.Next(tRx, tTx,") && mf.IndexOf("meter.Next(tRx, tTx,") < mf.IndexOf("health.Traffic(Math.Max(tRx, dRx)") && mf.Contains("meter.Reset();") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
 			Ok("status pill and button from UiText.Look; stats kept per UiText.KeepsStats; hybrid exit note set on connect",
 				mf.Contains("var look = UiText.Look(st);") && mf.Contains("if (!UiText.KeepsStats(st)) ResetStats();") && mf.Contains("stExit.Note = UiText.ExitNote(a.Hybrid);") && !mf.Contains("\"● قطع\""));
 			Ok("layout: squeeze via UiText.Squeeze; details dock via UiText.DockLeft (no separate log window)", mf.Contains("UiText.Squeeze(Arrange(0, false) + FooterH, avail)") && mf.Contains("UiText.DockLeft(Left, Width, LogW") && !mf.Contains("logWin"));
