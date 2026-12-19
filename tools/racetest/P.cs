@@ -248,6 +248,40 @@ namespace Rah { static class P {
 			Ok("REPRO exit-prefs: phase 1 ranks direct-psiphon by its demoted ping", f.Contains(d) && !f.Contains(c), string.Join(",", f.Select(e => e.Name)));
 			Ok("pick without phase 2: demoted too", k.PingWinner(new List<RaceJudge.Entry> { c, d }) == d);
 		}
+		// ── 0.11.9 (درخواست کاربر): در مرحلهٔ ۲ «سایفون مستقیم» فقط با امتیاز دست‌کم ۴۰٪ بهتر از بهترین نامزد دیگر برنده می‌شود ──
+		{
+			Ok("psiphon phase-2 margin is 40%", RaceJudge.PsiphonPhase2Margin == 0.40);
+			// خودکار (ترجیح خروجی خارجی روشن): سایفون مستقیم خارجی است و ForeignClose(140, 200) هم برقرار است — نباید از آن راه برگردد
+			var j = new RaceJudge(true);
+			var dp = j.Connected("direct-psiphon", true, S(2)); dp.Ping = 120;
+			var wg = j.Connected("wg", false, S(1)); wg.Ping = 60;
+			var ms = j.Connected("masque", false, S(1.5)); ms.Ping = 70;
+			var fin = new List<RaceJudge.Entry> { dp, wg, ms };
+			j.Scored(wg, Rep(200, 10)); j.Scored(ms, Rep(260, 10));
+			j.Scored(dp, Rep(140, 10)); // ۳۰٪ بهتر از بهترین دیگر (wg ۲۰۰)
+			Ok("phase-2 score is the raw score (no 1.5x + 300 on top)", dp.Score == 140 && wg.Score == 200, $"dp={dp.Score:0} wg={wg.Score:0}");
+			Ok("REPRO 0.11.9: direct-psiphon 30% better than the best other finalist loses (also not rescued by the foreign preference)", j.Winner(fin) == wg && j.PsiphonHeldBack == dp, $"dp={dp.Score:0} wg={wg.Score:0} ms={ms.Score:0}");
+			j.Scored(dp, Rep(100, 10)); // ۵۰٪ بهتر
+			Ok("direct-psiphon 50% better than the best other finalist wins", j.Winner(fin) == dp && j.PsiphonHeldBack == null, $"dp={dp.Score:0} wg={wg.Score:0}");
+			j.Scored(dp, Rep(120, 10)); // دقیقاً ۴۰٪ بهتر = «دست‌کم ۴۰٪»
+			Ok("direct-psiphon exactly 40% better wins (at least 40%)", j.Winner(fin) == dp, $"dp={dp.Score:0} wg={wg.Score:0}");
+			j.Scored(dp, Rep(125, 10));
+			Ok("direct-psiphon 37.5% better loses", j.Winner(fin) == wg, $"dp={dp.Score:0} wg={wg.Score:0}");
+			// تنها نامزد سالم: باز هم انتخاب می‌شود (کاربر بی‌اتصال نمی‌ماند)
+			j.Scored(dp, Rep(400, 10)); j.Scored(wg, Rep(-1, 10)); j.Scored(ms, new List<int>(), 0, 2000);
+			Ok("direct-psiphon as the only healthy finalist is chosen", j.Winner(fin) == dp && j.PsiphonHeldBack == null, $"dp={dp.Score:0} wg stable={wg.Stable} ms stable={ms.Stable}");
+			// مقایسه با بهترین «پایدار» دیگر: نامزد ناپایدار معیار نیست
+			j.Scored(ms, Rep(500, 10)); j.Scored(dp, Rep(280, 10));
+			Ok("margin is measured against the best healthy other finalist (44% better than masque 500 → wins)", j.Winner(fin) == dp, $"dp={dp.Score:0} ms={ms.Score:0}");
+			// انتخاب صریح کاربر: «اتصال مستقیم» با «راه خروج» = «از راه Psiphon (با سرور)» → بدون حاشیه
+			Ok("handicap only in automatic choice: off for Direct + exit «از راه Psiphon (با سرور)», on for Direct «خودکار»/unset, Auto (any saved exit), other modes",
+				!RaceJudge.PsiphonHandicap(Mode.Direct, "psiphon") && RaceJudge.PsiphonHandicap(Mode.Direct, "race") && RaceJudge.PsiphonHandicap(Mode.Direct, null)
+				&& RaceJudge.PsiphonHandicap(Mode.Auto, "psiphon") && RaceJudge.PsiphonHandicap(Mode.Auto, "race") && RaceJudge.PsiphonHandicap(Mode.Outline, "psiphon"));
+			var u = new RaceJudge(RaceJudge.PrefersForeign(Mode.Direct, "psiphon"), null, RaceJudge.PsiphonHandicap(Mode.Direct, "psiphon"));
+			var udp = u.Connected("direct-psiphon", true, S(2)); var uo = u.Connected("direct-pure", false, S(1));
+			u.Scored(udp, Rep(140, 10)); u.Scored(uo, Rep(200, 10));
+			Ok("user picked «از راه Psiphon (با سرور)»: no 40% margin (30% better still wins)", u.Winner(new List<RaceJudge.Entry> { udp, uo }) == udp && u.PsiphonHeldBack == null, $"dp={udp.Score:0} other={uo.Score:0}");
+		}
 		// ── 0.11.6 exit-prefs (مورد ۵): در Direct و Outline خروجی خارجیِ همان خانواده بر خروجی ایران ترجیح دارد (۲ برابر + ۲۰۰) ──
 		{
 			var j = new RaceJudge(true);
@@ -483,6 +517,7 @@ namespace Rah { static class P {
 				string eng = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
 				int iStart = eng.IndexOf("StartTun = async (c, t) =>"), iAfter = eng.IndexOf("AfterTunUp = async (c, t) =>"), iWait = eng.IndexOf("Task.WhenAny(beforeTask, Task.Delay(3000, t))");
 				Ok("app wiring: the real-IP wait sits in AfterTunUp, not in StartTun", iStart > 0 && iAfter > iStart && iWait > iAfter, $"{iStart} {iAfter} {iWait}");
+				Ok("app wiring: the race judge gets the 0.11.9 direct-psiphon margin from the mode and the Direct exit choice", eng.Contains("new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch))"));
 				Ok("app wiring: TUN-up polled every 150 ms (was 500 ms)", eng.Contains("await Task.Delay(150, ct);") && !eng.Contains("for (int i = 0; i < 40 && !TunUp(); i++)"));
 			}
 			else Ok("repo root found for wiring checks", false);

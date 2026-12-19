@@ -138,3 +138,24 @@ Plan: 5 race test fast → 4/6/7 local runner (repeat, parallel, report.html) �
   C:\RahVPN-test\0.11.6-exitprefs\ (test build 1) untouched.
 - Owner: do not address him by name (asked 09:03 in the PC chat window); he asked the PC chat window be checked every minute during tests.
 - NOT done: -Repeat 3 flakiness pass of the unit lanes (see below), merge/tag/release/Telegram (need owner's OK).
+
+## 0.11.9: direct-psiphon 40% phase-2 margin + version bump (2026-12-19 ~10:00 +0330)
+- Owner request: «سایفون مستقیم» (direct-psiphon) should win the scan's phase 2 less often. The phase-2 ranking lives in
+  src/app/Rah/RaceJudge.cs (RaceJudge.Scored → Score = HTTPS-delay score + bandwidth penalty; RaceJudge.Winner picks among the
+  finalists), driven by Engines.cs RaceAsync (phase 2 block). Not in the Rust aether engine (aether only connects; ranking is the app's).
+- Change: RaceJudge.PsiphonPhase2Margin = 0.40. In Winner, before the near-tie rule and the foreign-exit preference, direct-psiphon stays
+  a contender only if its raw score <= (1 - 0.40) x the best OTHER healthy (stable) finalist; if it is the only healthy finalist it still
+  wins (never unconnected). The old x1.5 + 300 demotion on the phase-2 score is removed (the margin replaces it); the same demotion on the
+  phase-1 ping (PingKey: finalist pick and no-phase-2 PingWinner) is unchanged. Not applied when the user explicitly chose Direct mode +
+  «راه خروج» = «از راه Psiphon (با سرور)» (RaceJudge.PsiphonHandicap(mode, DirectBranch); Engines passes it to the judge). In Auto the
+  saved Direct exit is ignored, so the margin applies there. «Psiphon» here = direct-psiphon only (RaceJudge.Unstable), not plain
+  psiphon / psiphon-nl / outline-psiphon / WARP-via-Psiphon. Log: phase-2 line says the 40% rule; a held-back direct-psiphon is logged.
+- Tests (tools/racetest/P.cs, block «0.11.9»): 30% better → loses (also not rescued by the foreign preference), 50% better → wins,
+  exactly 40% → wins, 37.5% → loses, only healthy finalist → wins, margin vs best healthy other, PsiphonHandicap truth table, explicit
+  user Psiphon exit → no margin, app wiring check in Engines.cs. Mutants (tools/racemutants.ps1): psiphon-phase2-no-margin,
+  psiphon-margin-too-small, psiphon-margin-on-user-choice, psiphon-only-healthy-dropped (all killed locally, net8);
+  no-bandwidth-in-score pattern updated; demotion-ignored-in-score retired with the phase-2 demotion it covered.
+- Version 0.11.9: src/app/RahVPN.csproj <Version> (exe Product/File/Informational version, window title, About, update check, telemetry
+  build id all read it); .github/workflows/rahvpn.yml (rah-outline -X main.version, built-version check '0.11.9*', RahVPN-0.11.9-test*
+  folder/zip/artifact names). Branch name unchanged. NOT bumped: android/app/build.gradle.kts (Android versionName 0.11.6, separate
+  app, no Android change here), ci/workflows/rahvpn.yml (stale old copy at 0.11.0, not the live workflow).
