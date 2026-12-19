@@ -129,6 +129,43 @@ class PlayProtectTest {
         assertTrue("self-update permission kept (owner decides later)", main.contains("android.permission.REQUEST_INSTALL_PACKAGES"))
     }
 
+    /** 0.11.10 (owner, 2026-12-19): the in-app updater only shows a «دانلود» button. Nothing is downloaded or installed before the
+     *  user taps it; the hourly check reads only the release list. The APK is the one for this device's ABIs (Build.SUPPORTED_ABIS
+     *  order, then universal: UpdatePlanTest.pickByAbi) and is installed only through the system installer, which asks the user. */
+    @Test fun updaterOnlyOnTap() {
+        val dir = f("src/main/java/com/rahvpn/app")
+        val src = dir.listFiles()!!.filter { it.name.endsWith(".kt") }.associate { it.name to it.readText() }
+        val runs = src.flatMap { (n, t) -> Regex("""Updater\.run\(""").findAll(t).map { n }.toList() }
+        assertEquals("the download (Updater.run) starts from exactly one place: the dialog's «دانلود» button", listOf("MainActivity.kt"), runs)
+        val main = src.getValue("MainActivity.kt")
+        val ask = main.substringAfter("private fun askUpdate()").substringBefore("private fun showBanner(")
+        val beforeTap = ask.substringBefore(".setPositiveButton(\"دانلود\") { _, _ ->", "<no download button>")
+        assertTrue("the dialog's positive button is «دانلود»", ask.contains(".setPositiveButton(\"دانلود\") { _, _ ->"))
+        assertFalse("nothing downloads before the tap", beforeTap == "<no download button>" || beforeTap.contains("Updater.run(") || beforeTap.contains("Thread"))
+        assertTrue("download only inside the button's handler", ask.substringAfter(".setPositiveButton(\"دانلود\")").substringBefore(".setNegativeButton(").contains("Updater.run("))
+        assertTrue("«later» closes the dialog without anything else", ask.contains(".setNegativeButton(\"بعداً\", null)"))
+        val asks = Regex("""(?<!fun )askUpdate\(\)""").findAll(main).count()
+        assertEquals("the dialog opens only when the user taps the banner", 1, asks)
+        assertTrue(Regex("""banner\.setOnClickListener \{[^\n]*askUpdate\(\)""").containsMatchIn(main))
+        for ((n, t) in src) if (n != "MainActivity.kt") assertFalse("$n does not open the update dialog", t.contains("askUpdate("))
+        assertTrue("the banner offers a download", main.contains("آمد — دانلود\", Updater.offer!!.release.htmlUrl)"))
+        val upd = src.getValue("Updater.kt")
+        val check = upd.substringAfter("fun check() {").substringBefore("\n    }\n")
+        assertFalse("the background check only reads the release list", Regex("""download\(|install\(|\brun\(|openWrite|connection\(""").containsMatchIn(check))
+        assertTrue("the APK for this device's ABIs (SUPPORTED_ABIS order, then universal)", check.contains("UpdatePlan.pick(r, Build.SUPPORTED_ABIS.toList())"))
+        val run = upd.substringAfter("fun run(c: Context, p: UpdatePlan.Pick, progress: (Int) -> Unit): String? {").substringBefore("\n    private fun download(")
+        assertEquals("download() only from run()", 1, Regex("""\bdownload\(a\.url""").findAll(upd).count())
+        assertEquals("install() only from run(), after the checks", 1, Regex("""\binstall\(c, f\)""").findAll(upd).count())
+        assertTrue(run.contains("download(a.url") && run.indexOf("apkProblem(") in 0 until run.indexOf("install(c, f)"))
+        val inst = upd.substringAfter("private fun install(c: Context, f: File) {")
+        assertTrue("the system installer asks the user (USER_ACTION_REQUIRED)", inst.contains("setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)"))
+        assertFalse("never a silent install", upd.contains("USER_ACTION_NOT_REQUIRED") || upd.contains("INSTALL_REPLACE_EXISTING"))
+        val rcv = upd.substringAfter("class UpdateReceiver")
+        assertTrue("pending user action → the system's own confirm screen", Regex("""STATUS_PENDING_USER_ACTION\) \{\s+@Suppress\("DEPRECATION"\) val confirm = i\.getParcelableExtra<Intent>\(Intent\.EXTRA_INTENT\)\s+if \(confirm != null\) try \{ c\.startActivity\(confirm""").containsMatchIn(rcv))
+        val m = f("src/main/AndroidManifest.xml").readText()
+        assertFalse("no system-only silent install permission", m.contains("android.permission.INSTALL_PACKAGES\""))
+    }
+
     /** 0.11.9 fix (CI emulator, Android 11): every race crashed «race-drop» — NoSuchMethodError LinkedHashSet.reversed() in Candidate.killAll.
      *  compileSdk 35 = Java 21 SequencedCollection members (reversed/getFirst/getLast/removeFirst/removeLast/addFirst/addLast), which Kotlin
      *  prefers over the stdlib extensions; they exist only on Android 15+. The APK-level guard is apkmanifest.py (dex method refs). */

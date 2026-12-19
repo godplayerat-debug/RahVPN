@@ -35,3 +35,15 @@ src/main/java/com/rahvpn/app/MainActivity.kt|||no-disclosure|||        col.addVi
 ../../.github/workflows/android.yml|||ci-no-v1-resign|||--v1-signing-enabled true --v2-signing-enabled true|||--v1-signing-enabled false --v2-signing-enabled true
 ../../.github/workflows/android.yml|||ci-no-sig-check|||            sigs $A\n|||
 ../../.github/workflows/android.yml|||ci-v1-not-really-checked|||verify -v --print-certs --min-sdk-version 23 "$1"|||verify -v --print-certs "$1"
+# 0.11.10 updater (owner): only a «دانلود» button, no download before the tap, device ABIs, install only via the system prompt
+src/main/java/com/rahvpn/app/App.kt|||upd-auto-download|||if (!Updater.busy) try { Updater.check(); Updater.offer?.let {|||if (!Updater.busy) try { Updater.check(); Updater.offer?.let { Updater.run(this, it) { } }; Updater.offer?.let {
+src/main/java/com/rahvpn/app/MainActivity.kt|||upd-auto-dialog|||Updater.offer != null -> if (!Updater.busy) showBanner(|||Updater.offer != null -> if (!Updater.busy) askUpdate() else showBanner(
+src/main/java/com/rahvpn/app/MainActivity.kt|||upd-download-before-tap|||        val mb = p.asset.size / 1048576\n|||        val mb = p.asset.size / 1048576\n        Thread { Updater.run(applicationContext, p) { } }.start()\n
+src/main/java/com/rahvpn/app/MainActivity.kt|||upd-button-label|||.setPositiveButton("دانلود") { _, _ ->|||.setPositiveButton("به‌روزرسانی") { _, _ ->
+src/main/java/com/rahvpn/app/Updater.kt|||upd-check-downloads|||        offer = p\n    }|||        offer = p\n        download(p.asset.url, java.io.File("/dev/null"), p.asset.size) { }\n    }
+src/main/java/com/rahvpn/app/Updater.kt|||upd-abi-hardcoded|||UpdatePlan.pick(r, Build.SUPPORTED_ABIS.toList())|||UpdatePlan.pick(r, listOf("arm64-v8a"))
+src/main/java/com/rahvpn/app/Updater.kt|||upd-no-user-action|||            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)\n|||
+src/main/java/com/rahvpn/app/Updater.kt|||upd-silent-install|||SessionParams.USER_ACTION_REQUIRED)|||SessionParams.USER_ACTION_NOT_REQUIRED)
+src/main/java/com/rahvpn/app/Updater.kt|||upd-install-before-checks|||            val pm = c.packageManager\n|||            install(c, f)\n            val pm = c.packageManager\n
+src/main/java/com/rahvpn/app/Updater.kt|||upd-no-system-confirm|||            if (confirm != null) try { c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }|||            if (confirm != null) try { }
+src/main/AndroidManifest.xml|||upd-silent-permission|||    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n|||    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <uses-permission android:name="android.permission.INSTALL_PACKAGES" />\n
