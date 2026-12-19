@@ -25,6 +25,7 @@ $mutants = [ordered]@{
   'run-no-reg-fallback' = @('run', 'else { try { acc = File.Exists(AccountFile) ? BpbWarp.Account.Load(File.ReadAllText(AccountFile)) : null; } catch { } }', '')
   'run-accepts-any-status' = @('run', 'return BpbWarp.Is204(line) && !cts.IsCancellationRequested ? sw.ElapsedMilliseconds : -1;', 'return n > 0 ? sw.ElapsedMilliseconds : -1;')
   'cache-never-expires' = @('run', '|| now - at > (long)CacheMaxAge.TotalSeconds) return null;', ') return null;')
+  'run-ignores-network-tries' = @('run', 'var res = await ProbeAllAsync(xrayExe, eps, acc, net.Retries, PlainBases', 'var res = await ProbeAllAsync(xrayExe, eps, acc, BpbWarp.RetriesGood, PlainBases')
   # 0.12.0-test: WireGuard over NAT64 on BPB endpoints
   'n64-endpoint-not-embedded' = @('bpb', 'return "[" + ScanPlan.Embed(prefix, IPAddress.Parse(e.Substring(0, c))) + "]:" + e.Substring(c + 1);', 'return e;')
   'n64-plan-ignores-args' = @('bpb', 'return m.Success && a.StartsWith("--wg --peer [") && !a.Contains("--psiphon") && !a.Contains("--masque") ? m.Groups[1].Value : null;', 'return m.Success ? m.Groups[1].Value : null;')

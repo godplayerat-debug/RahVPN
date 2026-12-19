@@ -265,12 +265,17 @@ static class P {
 		bool ordered = true;
 		for (int i = 0; i < o.Ranked.Count; i++) for (int j = i + 1; j < o.Ranked.Count; j++) if (FakeXray.Delay(o.Ranked[i].Endpoint) - FakeXray.Delay(o.Ranked[j].Endpoint) >= 40) ordered = false;
 		Ok("run-ranked-by-real-delay", ordered);
-		Ok("run-3-tries-good-net", last.Ports.All(p => last.Hits.TryGetValue(p, out var h) && h.Count == 3), string.Join(",", last.Ports.Take(5).Select(p => last.Hits.TryGetValue(p, out var h) ? h.Count : 0)));
+		// every endpoint gets exactly the tries the network test chose (3 on a good line; the loopback «line» of a loaded Windows
+		// runner sometimes measures one ~500 ms outlier → BPB jitter ≥ 5 → moderate → 5, CI 50512647155/50513024194). The 3/5/7 rule
+		// itself: net-* (pure) and run-moderate-5-tries.
+		int tries = int.Parse(Regex.Match(o.Lines[0], @"→ (\d+) tries per endpoint").Groups[1].Value);
+		Ok("run-tries-from-network-test", (tries == 3 || o.Lines[0].Contains("network moderate") && tries == 5)
+			&& last.Ports.All(p => last.Hits.TryGetValue(p, out var h) && h.Count == tries), $"{tries}: " + string.Join(",", last.Ports.Take(5).Select(p => last.Hits.TryGetValue(p, out var h) ? h.Count : 0)));
 		long first0 = last.Hits[last.Ports[0]].Min(), first19 = last.Hits[last.Ports[19]].Min();
 		Ok("run-endpoint-stagger-100ms", first19 - first0 >= 19 * 100 - 60, $"{first19 - first0} ms");
 		var h0 = last.Hits[last.Ports[0]].OrderBy(x => x).ToList();
-		Ok("run-retry-stagger-200ms", h0.Count == 3 && h0[2] - h0[0] >= 400 - 60, string.Join(",", h0.Select(x => x - h0[0])));
-		Ok("run-silent-timeout-2s", took < 19 * 100 + 2 * 200 + 2000 + 4000, $"{took} ms");
+		Ok("run-retry-stagger-200ms", h0.Count == tries && h0[tries - 1] - h0[0] >= (tries - 1) * 200 - 60, string.Join(",", h0.Select(x => x - h0[0])));
+		Ok("run-silent-timeout-2s", took < 19 * 100 + (tries - 1) * 200 + 2000 + 4000, $"{took} ms");
 		Ok("run-cached", File.Exists(Path.Combine(Paths.Root, "bpb-warp", "net-A.txt")));
 
 		// 2) same network again → cache, no xray, no registration
