@@ -46,15 +46,6 @@ jobs:
           Pop-Location
           Copy-Item src/outline/third_party/smart/LICENSE engines/rah-outline.LICENSE-Apache-2.0.txt -Force
           Get-FileHash engines/rah-outline.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
-      - name: Hybrid engine tests (Google routing, race + winner, per-service memory, WARP fallback, memory cleared on disconnect) + mutation check
-        shell: pwsh
-        timeout-minutes: 32
-        run: |
-          Push-Location src/outline
-          go test -count=1 -v -run 'Hybrid|Google|DNSFallback' . 2>&1 | Tee-Object ../../hybrid-unit-test.log
-          $rc = $LASTEXITCODE; Pop-Location; if ($rc -ne 0) { exit 1 }
-          # each test must fail without the part it covers (mutants of the engine source) and pass with it
-          ./tools/hybridmutants.ps1; if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Build ciadpi.exe (ByeDPI, vendored src/byedpi @97bdf6b, MIT, + src/byedpi-patches; zig 0.15.2 cc, x86_64-windows-gnu)
         shell: pwsh
         run: |
@@ -96,6 +87,7 @@ jobs:
           go test -count=1 -v -run 'TestDirectRemember' . 2>&1 | Tee-Object ../../direct-memory-test-upstream.log
           $rc = $LASTEXITCODE; Pop-Location; exit $rc
       - name: Engine functional tests (Outline auto + pinned, Shadowsocks key, Direct/ByeDPI every strategy, Psiphon through each, NAT64 refusal)
+        env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 14
         run: ./tools/enginetest.ps1
@@ -173,85 +165,15 @@ jobs:
           if (-not (Select-String -Path sb-default.json -Pattern 'ciadpi.exe' -Quiet)) { "BYEDPI ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
       - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
+        env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 9
         run: ./tools/tunsmoke.ps1
-      - name: E203 verification unit test (method-aware, several targets/retries, bc1021d repros must fail with the old logic; repair policy)
-        shell: pwsh
-        run: |
-          dotnet run --project tools/tuntest/tuntest.csproj --configfile NuGet.Config 2>&1 | Tee-Object tuncheck-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Hybrid mode end-to-end (real rah-outline + ciadpi + sing-box TUN; real WARP informational; firewall-blocked Direct → WARP; memory cleared on disconnect)
+        env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 16
         run: ./tools/hybridtest.ps1
-      - name: Method race unit test (0.11.5 budget 10/20/30 s/unlimited never exceeded, ping per family, HTTPS delay + 256 KB bandwidth test, loss only with >=8 samples, near-tie WARP/first; REPRO first-connected-wins and run-4 Psiphon NL must fail) + mutants, net8 and net48
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          dotnet run --project tools/racetest/racetest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object race-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet run --project tools/racetest/racetest.csproj --configfile NuGet.Config -f net8.0 2>&1 | Tee-Object -Append race-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/racemutants.ps1 2>&1 | Tee-Object -Append race-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: E102 thread-pool test (20+ engines holding pool threads must not delay the race loop; REPRO must fail without PoolTune) + mutants, net48 and net8
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          dotnet run --project tools/pooltest/pooltest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object pool-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet run --project tools/pooltest/pooltest.csproj --configfile NuGet.Config -f net8.0 2>&1 | Tee-Object -Append pool-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/poolmutants.ps1 2>&1 | Tee-Object -Append pool-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Stability unit test (0.11.6 continuous data-pass monitoring + fast repair, «connected but no data» state, fast disconnect, rotating TUN name, first-answer internet probe, engine DNS/UDP/keepalive tuning; REPROs must fail with 0.11.5 logic) + mutants, net8 and net48
-        shell: pwsh
-        timeout-minutes: 15
-        run: |
-          dotnet run --project tools/stabtest/stabtest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object stab-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet run --project tools/stabtest/stabtest.csproj --configfile NuGet.Config -f net8.0 2>&1 | Tee-Object -Append stab-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/stabmutants.ps1 2>&1 | Tee-Object -Append stab-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Telemetry + update unit test (0.11.6 — hidden build id …w/…a, queue dedupe/rate limit/cap/batches/backoff/offline file, no IP/host/URL/path in reports, silent drop/stall/slow/latency detectors, release asset pick by CPU arch, sha256/size checks) + mutants, net8 and net48
-        shell: pwsh
-        timeout-minutes: 45
-        run: |
-          dotnet run --project tools/teltest/teltest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object tel-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet run --project tools/teltest/teltest.csproj --configfile NuGet.Config -f net8.0 2>&1 | Tee-Object -Append tel-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/telmutants.ps1 2>&1 | Tee-Object -Append tel-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Endpoint scan unit test (0.11.5 WireGuard handshake crypto vectors, 50-endpoint pools, top-10 median ranking, cache, peer injection for auto and manual modes; REPRO first-answer-wins must fail) + mutants, net8 and net48
-        shell: pwsh
-        timeout-minutes: 12
-        run: |
-          dotnet run --project tools/scantest/scantest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object scan-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet run --project tools/scantest/scantest.csproj --configfile NuGet.Config -f net8.0 2>&1 | Tee-Object -Append scan-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/scanmutants.ps1 2>&1 | Tee-Object -Append scan-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Ping display unit test (latency = warm round trip through the tunnel, no answer shown as «جواب نداد», slow engine connection setup still measured, HTTPS for engine methods and Hybrid, probe bytes counted and subtracted) on net8 and net48 + mutants
-        shell: pwsh
-        run: |
-          dotnet run --project tools/latencytest/latencytest.csproj --configfile NuGet.Config -f net48 2>&1 | Tee-Object latency-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          dotnet run --project tools/latencytest/latencytest.csproj --configfile NuGet.Config -f net8.0 2>&1 | Tee-Object -Append latency-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/latencymutants.ps1 2>&1 | Tee-Object -Append latency-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: UI offscreen test (0.11.6 — real app controls rendered with DrawToBitmap — bidi marks without boxes and in order, hints fit one line, dark disabled dropdown, Finland flag centred, hybrid exit note, themed left-side scroll area) + mutants
-        shell: pwsh
-        timeout-minutes: 15
-        run: |
-          dotnet run --project tools/uitest/uitest.csproj --configfile NuGet.Config 2>&1 | Tee-Object ui-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/uimutants.ps1 2>&1 | Tee-Object -Append ui-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Engine help output
         shell: pwsh
         continue-on-error: true
@@ -259,6 +181,7 @@ jobs:
           & engines/aether.exe --help 2>&1 | Tee-Object aether-help.log
           & engines/sing-box.exe version 2>&1 | Tee-Object singbox-version.log
       - name: App launch smoke test (stays alive 30s)
+        env: { RAH_SUITE: net }
         shell: pwsh
         run: |
           $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru
@@ -268,28 +191,34 @@ jobs:
           "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object app-smoke.log
           Stop-Process -Id $p.Id -Force
       - name: Notifications UI test (bell badge, list, read state; local test configs)
+        env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 6
         run: ./tools/notiftest.ps1
       - name: Layout test (1024x768 runner screen; Outline/Direct options fit, Hybrid chip + note, footer visible, body scrolls with its own themed bar, status pill pinned, power button squeezed, details docked in the window)
+        env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 4
         run: ./tools/layouttest.ps1
       - name: Clean-state check (3 connect/disconnect cycles, failed connect after TUN, cancel, crash + relaunch, app close; routes/adapter/DNS/NRPT/proxy unchanged, internet works)
+        env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 16
         run: ./tools/cleancheck.ps1
       - name: Hybrid app test (real app in «ترکیبی» — Connect click → race, TUN verification without false E203, Google via TUN → Google route, Disconnect clears memory, no leftovers)
+        env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 10
         run: ./tools/hybridapptest.ps1
       - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
+        env: { RAH_SUITE: net }
         shell: pwsh
         continue-on-error: true
         # normally ~9 min; 20 so a hang is killed inside the 60-min job budget and logs/shots/zip still upload
         timeout-minutes: 20
         run: ./tools/guitest.ps1
       - name: Package
+        env: { RAH_SUITE: post }
         if: always()
         shell: pwsh
         run: |
@@ -301,6 +230,7 @@ jobs:
         if: always()
         with: { name: RahVPN-Windows-x64-build, path: pkg }
       - name: Zip x64 release
+        env: { RAH_SUITE: post }
         shell: pwsh
         run: |
           New-Item -ItemType Directory RahVPN-0.11.6-test -Force | Out-Null
@@ -322,6 +252,115 @@ jobs:
         if: always()
         with: { name: sb-configs, path: 'sb-*.json' }
 
+
+
+  unit-go:
+    # Tests-plus: Go engine unit tests + mutants (hybrid routing); in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
+    # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26.12', cache-dependency-path: src/outline/go.sum }
+      - name: Hybrid engine tests (Google routing, race + winner, per-service memory, WARP fallback, memory cleared on disconnect) + mutation check
+        shell: pwsh
+        timeout-minutes: 32
+        run: |
+          Push-Location src/outline
+          go test -count=1 -v -run 'Hybrid|Google|DNSFallback' . 2>&1 | Tee-Object ../../hybrid-unit-test.log
+          $rc = $LASTEXITCODE; Pop-Location; if ($rc -ne 0) { exit 1 }
+          # each test must fail without the part it covers (mutants of the engine source) and pass with it
+          ./tools/hybridmutants.ps1; if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-go, path: '*.log' }
+
+  unit-race:
+    # Tests-plus: race / E203 / E102 thread-pool / endpoint-scan unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
+    # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: E203 verification unit test (method-aware, several targets/retries, bc1021d repros must fail with the old logic; repair policy)
+        shell: pwsh
+        run: |
+          dotnet run --project tools/tuntest/tuntest.csproj --configfile NuGet.Config 2>&1 | Tee-Object tuncheck-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Method race unit test (0.11.5 budget 10/20/30 s/unlimited never exceeded, ping per family, HTTPS delay + 256 KB bandwidth test, loss only with >=8 samples, near-tie WARP/first; REPRO first-connected-wins and run-4 Psiphon NL must fail) + mutants, net8 and net48
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          ./tools/suite/both.ps1 tools/racetest/racetest.csproj race-test.log   # net48 + net8 built at once, run one after the other
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/racemutants.ps1 2>&1 | Tee-Object -Append race-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: E102 thread-pool test (20+ engines holding pool threads must not delay the race loop; REPRO must fail without PoolTune) + mutants, net48 and net8
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          ./tools/suite/both.ps1 tools/pooltest/pooltest.csproj pool-test.log   # net48 + net8 built at once, run one after the other
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/poolmutants.ps1 2>&1 | Tee-Object -Append pool-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Endpoint scan unit test (0.11.5 WireGuard handshake crypto vectors, 50-endpoint pools, top-10 median ranking, cache, peer injection for auto and manual modes; REPRO first-answer-wins must fail) + mutants, net8 and net48
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          ./tools/suite/both.ps1 tools/scantest/scantest.csproj scan-test.log   # net48 + net8 built at once, run one after the other
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/scanmutants.ps1 2>&1 | Tee-Object -Append scan-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-race, path: '*.log' }
+
+  unit-stab:
+    # Tests-plus: stability / telemetry+update / ping display / UI offscreen unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
+    # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Stability unit test (0.11.6 continuous data-pass monitoring + fast repair, «connected but no data» state, fast disconnect, rotating TUN name, first-answer internet probe, engine DNS/UDP/keepalive tuning; REPROs must fail with 0.11.5 logic) + mutants, net8 and net48
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          ./tools/suite/both.ps1 tools/stabtest/stabtest.csproj stab-test.log   # net48 + net8 built at once, run one after the other
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/stabmutants.ps1 2>&1 | Tee-Object -Append stab-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Telemetry + update unit test (0.11.6 — hidden build id …w/…a, queue dedupe/rate limit/cap/batches/backoff/offline file, no IP/host/URL/path in reports, silent drop/stall/slow/latency detectors, release asset pick by CPU arch, sha256/size checks) + mutants, net8 and net48
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          ./tools/suite/both.ps1 tools/teltest/teltest.csproj tel-test.log   # net48 + net8 built at once, run one after the other
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/telmutants.ps1 2>&1 | Tee-Object -Append tel-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Ping display unit test (latency = warm round trip through the tunnel, no answer shown as «جواب نداد», slow engine connection setup still measured, HTTPS for engine methods and Hybrid, probe bytes counted and subtracted) on net8 and net48 + mutants
+        shell: pwsh
+        run: |
+          ./tools/suite/both.ps1 tools/latencytest/latencytest.csproj latency-test.log   # net48 + net8 built at once, run one after the other
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/latencymutants.ps1 2>&1 | Tee-Object -Append latency-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: UI offscreen test (0.11.6 — real app controls rendered with DrawToBitmap — bidi marks without boxes and in order, hints fit one line, dark disabled dropdown, Finland flag centred, hybrid exit note, themed left-side scroll area) + mutants
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          dotnet run --project tools/uitest/uitest.csproj --configfile NuGet.Config 2>&1 | Tee-Object ui-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/uimutants.ps1 2>&1 | Tee-Object -Append ui-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-stab, path: '*.log' }
 
   windows-arm64:
     # Same app (x64 .exe, runs under Windows 11 ARM x64 emulation) + native arm64 sing-box and wintun.
@@ -401,7 +440,7 @@ jobs:
 
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
-    needs: [build-test, windows-arm64]
+    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab]   # the universal zip only when every test job passed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -428,3 +467,25 @@ jobs:
           sha256sum RahVPN-0.11.6-test-Windows.zip in/*.zip
       - uses: actions/upload-artifact@v4
         with: { name: RahVPN-0.11.6-test-Windows, path: RahVPN-0.11.6-test-Windows.zip }
+
+  suite-report:
+    # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's
+    # C:\RahVPN-build\full\report.html; artifact «suite-report».
+    needs: [build-test, unit-go, unit-race, unit-stab, windows-arm64, worker-test, windows-universal]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { actions: read, contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'test-logs*', path: logs, merge-multiple: true }
+        continue-on-error: true
+      - name: Suite report (report.html)
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          ./tools/suite/ci-results.ps1 -Logs logs -Out results.json
+          ./tools/suite/report.ps1 -Results results.json -Html report.html
+      - uses: actions/upload-artifact@v4
+        with: { name: suite-report, path: 'report.html' }

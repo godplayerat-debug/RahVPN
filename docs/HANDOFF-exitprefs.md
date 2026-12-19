@@ -61,4 +61,18 @@ Plan: 5 race test fast → 4/6/7 local runner (repeat, parallel, report.html) �
   mutant in its own copy (<repo>/.racemut/<name>, same relative paths, repo-root lookup unchanged) and runs them in parallel (-Jobs,
   default min(4, cores); -Jobs 1 = old order). Sandbox (2 cores): 40 mutants all killed in 90 s (was ~15 s each sequential, ≈600 s+).
   No mutant or assertion changed. The 3 probe mutants are killed by their own checks (bandwidth time limit, fallback host, e2e host).
-- IN PROGRESS: item 4/6/7 runner. NEXT: 1, 2, 3.
+- DONE items 4/6/7 (code): tools/suite/runner.ps1 = the full local suite read straight from .github/workflows/rahvpn.yml (every pwsh
+  step of the windows-latest jobs, verbatim, CI timeouts). Phases: build-test steps without RAH_SUITE → serial «pre»; each other
+  windows-latest job → one parallel lane (-Lanes, default 4); build-test steps with env RAH_SUITE: net → serial after the gate
+  (owner's RahVPN closed gracefully, %LOCALAPPDATA%\RahVPN backed up + restored); RAH_SUITE: post → Package/Zip. -Repeat N runs each test
+  step N times → FLAKY when results differ (counts as a failure). -Override <json> {"step-name prefix": "local script"} for the PC copies
+  of the CI downloads (engines, zig). Writes <Out>\run.log, logs\NN[-rK].out/err.log, results.json, report.html (+ shots\).
+  tools/suite/report.ps1 (results.json → report.html, -Baseline = older results.json or {"step": seconds}), tools/suite/workflow.ps1
+  (shared parser), tools/suite/both.ps1 (net48 + net8 built at once, runs one after the other — timing tests never share the CPU).
+  CI: unit steps moved verbatim (only the two dotnet-run lines → both.ps1) out of build-test into parallel jobs unit-go (hybrid Go tests +
+  mutants), unit-race (E203, race, E102 pool, scan), unit-stab (stability, telemetry+update, ping display, UI offscreen); each uploads
+  test-logs-<job>. windows-universal now needs them too. New job suite-report (always) → artifact «suite-report» (report.html) via
+  tools/suite/ci-results.ps1 (API step timings + mutant lines from the test-logs artifacts).
+  Run on the PC: pwsh -File tools\suite\runner.ps1 -Sha <sha> -Repo C:\RahVPN-build\rv -Out C:\RahVPN-build\full
+  -Override C:\RahVPN-build\suite\overrides.json [-Repeat 3]  (detached; poll run.log for «DONE»).
+- NEXT: 1 (Direct exit real-app), 2 (scan kind real-app), 3 (hybrid sanctioned Google, WARP down), then full local run + CI.
