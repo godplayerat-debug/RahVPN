@@ -268,6 +268,27 @@ class MainActivity : Activity() {
             }.show()
         }
         waitRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
+        // 0.11.9: «زمان اسکن» (۱۰ / ۲۰ / ۳۰ ثانیه / بدون محدودیت) و «نوع اتصال» (سریع / کامل) — همان گزینه‌های ویندوز؛ از اتصال بعدی
+        var scanRow: TextView? = null
+        row("زمان اسکن", ScanLevel.of(App.prefs(this).getInt("scanSec", ScanLevel.DEFAULT)).title) {
+            val cur = ScanLevel.valid(App.prefs(this).getInt("scanSec", ScanLevel.DEFAULT))
+            val items = ScanLevel.OPTIONS.map { ScanLevel.of(it).title }.toTypedArray()
+            android.app.AlertDialog.Builder(this).setTitle("زمان اسکن").setSingleChoiceItems(items, ScanLevel.OPTIONS.indexOf(cur)) { d, i ->
+                val v = ScanLevel.OPTIONS[i]; App.prefs(this).edit().putInt("scanSec", v).apply()
+                scanRow?.text = ScanLevel.of(v).title; State.log("زمان اسکن: " + ScanLevel.of(v).title + " (از اتصال بعدی)"); d.dismiss()
+            }.show()
+        }
+        scanRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
+        var kindRow: TextView? = null
+        row("نوع اتصال", ScanKind.title(ScanKind.parse(App.prefs(this).getString("scanKind", ScanKind.QUICK)))) {
+            val cur = ScanKind.parse(App.prefs(this).getString("scanKind", ScanKind.QUICK))
+            val items = ScanKind.OPTIONS.map { ScanKind.title(it) }.toTypedArray()
+            android.app.AlertDialog.Builder(this).setTitle("نوع اتصال").setSingleChoiceItems(items, if (cur) 1 else 0) { d, i ->
+                val v = ScanKind.OPTIONS[i]; App.prefs(this).edit().putString("scanKind", ScanKind.format(v)).apply()
+                kindRow?.text = ScanKind.title(v); State.log("نوع اتصال: " + ScanKind.title(v) + " (از اتصال بعدی)"); d.dismiss()
+            }.show()
+        }
+        kindRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
         // 0.11.6a: «ترمیم اینترنت سیستم» (پورت ویندوز، به اندازهٔ اجازهٔ اندروید)
         row("ترمیم اینترنت سیستم", "اگر بعد از قطع، اینترنت گوشی یا VPNهای دیگر مختل شدند") { RahVpnService.repair(this); show(1) }
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }

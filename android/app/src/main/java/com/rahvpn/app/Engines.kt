@@ -595,7 +595,14 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
          */
         fun waitPortsFree(ports: List<Int>, maxMs: Long = 5000): List<Int> = Ports.waitFree(ports, maxMs)
 
-        fun race(ctx: Context, mode: Mode, region: String?, opts: MethodOpts, log: (String) -> Unit, cancelled: () -> Boolean, connectWait: Int = 0): Candidate? {
+        fun race(ctx: Context, mode: Mode, region: String?, opts: MethodOpts, log: (String) -> Unit, cancelled: () -> Boolean, connectWait: Int = 0,
+                 scanSec: Int = ScanLevel.DEFAULT, fullScan: Boolean = ScanKind.DEFAULT): Candidate? {
+            // 0.11.9: یک بودجهٔ کل از «اتصال» تا انتخاب روش (زمان اسکن / نوع اتصال / مهلت اتصال؛ RaceBudget ویندوز)
+            val budget = RaceBudget(ScanLevel.of(scanSec), connectWait, fullScan)
+            val start = System.currentTimeMillis()
+            fun el() = System.currentTimeMillis() - start
+            log("زمان اسکن: ${budget.level.title}" + (budget.totalMs?.let { " — انتخاب روش حداکثر تا ثانیهٔ ${it / 1000}" } ?: " — بدون سقف کلی (هر مرحله مهلت خودش را دارد)") +
+                " • مهلت اتصال: ${ConnectWait.title(budget.connectWaitSec)} (تا ثانیهٔ ${budget.giveUpAtMs(mode) / 1000})" + " • نوع اتصال: ${ScanKind.title(budget.full)}")
             val strays = killStale(ctx)
             if (strays > 0) log(Err.note(Err.StraysKilled, "$strays پردازش"))
             // Hybrid NAT64 ندارد؛ تشخیص IPv6 لازم نیست
@@ -622,53 +629,94 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             val q = LinkedBlockingQueue<Pair<Candidate, Boolean>>()
             all.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") { q.put(c to try { c.run() } catch (_: Throwable) { false }) } }
             val pending = all.toMutableList()
-            var winner: Candidate? = null; var fallback: Candidate? = null
-            var graceEnd = Long.MAX_VALUE
-            val dl = ConnectWait.giveUpAt(mode, connectWait)   // 0.11.6a: تنظیم «مهلت اتصال» (۰ = خودکار = مهلت قدیمی هر حالت)
-            val start = System.currentTimeMillis(); val deadline = start + dl * 1000L
-            var nextTick = start + 10_000
-            while (pending.isNotEmpty() && winner == null && !cancelled()) {
-                val now = System.currentTimeMillis()
-                if (now >= minOf(graceEnd, deadline)) {
-                    if (fallback == null) {
-                        log("[${Err.RaceFailed}] زمان $dl ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + pending.joinToString("، ") { it.name })
-                        // v0.11.0: aether با دروازهٔ بسته خارج نمی‌شود؛ علت هر موتور WARP از لاگ خودش (E119–E122)
-                        pending.filter { !it.outline }.forEach { c -> Plan.warpDiag(c.logTail())?.let { (code, d) -> log("✗ ${c.name}: " + Err.note(code, d)) } }
+            var winner: Candidate? = null
+            // 0.11.9: مسابقهٔ دو مرحله‌ای (RaceJudge ویندوز) به‌جای «اولین وصل‌شده برنده»
+            val judge = RaceJudge(Plan.prefersForeign(mode, opts.directBranch), budget)
+            val byEntry = HashMap<RaceJudge.Entry, Candidate>()
+            val pings = HashMap<RaceJudge.Entry, java.util.concurrent.Future<Int>>()
+            val pool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "race-probe").apply { isDaemon = true } }
+            val deadline = budget.giveUpAtMs(mode); val selectBy = budget.connectDeadlineMs(mode)
+            var overNoted = false
+            var nextTick = 10_000L
+            try {
+                while (pending.isNotEmpty() && !cancelled()) {
+                    val p1 = judge.phase1EndMs
+                    val until = if (p1 != null && p1 < deadline) p1 else deadline
+                    val now = el(); val left = until - now
+                    if (!overNoted && judge.entries.isEmpty() && budget.totalMs != null && now >= selectBy) {
+                        overNoted = true
+                        log("⚠ تا سقف ${budget.totalMs!! / 1000} ثانیه هیچ روشی وصل نشد (اینترنت کند)؛ تا ثانیهٔ ${deadline / 1000} منتظر اولین اتصال می‌مانم و همان را بی‌درنگ انتخاب می‌کنم")
                     }
-                    break
+                    if (left <= 0) {
+                        if (judge.entries.isEmpty()) {
+                            log("[${Err.RaceFailed}] زمان ${deadline / 1000} ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + pending.joinToString("، ") { it.name } +
+                                if (budget.totalMs != null) " (زمان اسکن ${budget.level.title}؛ با گزینهٔ بلندتر فرصت بیشتری دارند)" else "")
+                            // v0.11.0: aether با دروازهٔ بسته خارج نمی‌شود؛ علت هر موتور WARP از لاگ خودش (E119–E122)
+                            pending.filter { !it.outline }.forEach { c -> Plan.warpDiag(c.logTail())?.let { (code, d) -> log("✗ ${c.name}: " + Err.note(code, d)) } }
+                        }
+                        break
+                    }
+                    if (now >= nextTick) {
+                        nextTick += 10_000
+                        if (judge.entries.isEmpty()) log("… ${now / 1000} ثانیه — هنوز تلاش: " + pending.joinToString("، ") { c -> c.stage?.let { "${c.name} ($it)" } ?: c.name })
+                    }
+                    val (c, ok) = q.poll(minOf(left, nextTick - now, 500).coerceAtLeast(1), TimeUnit.MILLISECONDS) ?: continue
+                    pending.remove(c)
+                    if (!ok) { if (!cancelled()) log("✗ ${c.name}: ${c.why ?: "وصل نشد"}"); continue }
+                    log("✓ ${c.name} در ${c.tookMs / 1000} ثانیه وصل شد (${c.trace?.loc}، ${c.trace?.colo}، ثانیهٔ ${"%.1f".format(java.util.Locale.US, el() / 1000.0)} از «اتصال»)" +
+                        if (c.outline) (if (c.nat64Active) " — NAT64 از دروازهٔ ${c.gateway}" else if (c.psiphon) " — Psiphon از راهبرد عبور" else "") else "")
+                    c.notice?.let { log("⚠ $it") }
+                    val firstOne = judge.entries.isEmpty()
+                    // 0.11.6a/0.11.9: «خارجی» از خروجی واقعی همین اتصال (loc)، نه فقط برچسب روش
+                    val en = judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc), el(), c.trace?.isWarp == true)
+                    byEntry[en] = c
+                    val port = c.port
+                    pings[en] = pool.submit<Int> { RaceProbe.ping(port, cancelled) }   // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
+                    if (firstOne && pending.isNotEmpty()) log("مرحلهٔ ۱ (پینگ): تا ثانیهٔ ${judge.phase1EndMs!! / 1000} روش‌های دیگر هم فرصت دارند")
                 }
-                if (now >= nextTick) {
-                    nextTick += 10_000
-                    log("… ${(now - start) / 1000} ثانیه — هنوز تلاش: " + pending.joinToString("، ") { c -> c.stage?.let { "${c.name} ($it)" } ?: c.name })
+                if (judge.entries.isNotEmpty() && !cancelled()) {
+                    // پایان مرحلهٔ ۱: روش‌های هنوز وصل‌نشده کنار می‌روند (پهنای باند آزمون مرحلهٔ ۲ را نگیرند)
+                    if (pending.isNotEmpty()) {
+                        log("مرحلهٔ ۱ در ثانیهٔ ${el() / 1000} تمام شد؛ این روش‌ها تا این لحظه وصل نشدند و کنار رفتند: " + pending.joinToString("، ") { it.name })
+                        val drop = pending.toList(); thread(isDaemon = true, name = "race-drop") { drop.forEach { it.dispose() } }
+                    }
+                    val groups = judge.entries.map { it.group }.distinct().size
+                    val plan = budget.after(el(), minOf(groups, budget.finalists))
+                    fun waitAll(fs: Collection<java.util.concurrent.Future<*>>, maxMs: Long) {
+                        val end = System.currentTimeMillis() + minOf(maxMs, budget.leftMs(el()))
+                        while (System.currentTimeMillis() < end && !cancelled() && fs.any { !it.isDone }) Thread.sleep(50)
+                    }
+                    waitAll(pings.values, plan.pingWaitMs)
+                    for ((e, f) in pings) e.ping = if (f.isDone) try { f.get() } catch (_: Exception) { -1 } else -1
+                    log("پینگ: " + judge.entries.sortedBy { if (it.ping < 0) Int.MAX_VALUE else it.ping }.joinToString("، ") { "${it.name} ${Latency.format(it.ping)}" })
+                    val finalists = judge.pickFinalists()
+                    val losers = judge.entries.filter { it !in finalists }.map { byEntry[it]!! }
+                    if (losers.isNotEmpty()) thread(isDaemon = true, name = "race-losers") { losers.forEach { it.dispose() } }
+                    if (finalists.size == 1 || !plan.phase2) {
+                        val pw = judge.pingWinner(finalists)!!
+                        winner = byEntry[pw]
+                        if (finalists.size > 1) log("⚠ برای آزمون تأخیر و پهنای باند وقت نماند؛ بهترین پینگ انتخاب شد")
+                    } else if (!cancelled()) {
+                        val dMs = plan.delayMs.toInt(); val bMs = plan.bandwidthMs.toInt()
+                        log("مرحلهٔ ۲ (آزمون تأخیر HTTPS ${"%.1f".format(java.util.Locale.US, dMs / 1000.0)} ثانیه، بعد دانلود ${RaceJudge.BW_BYTES / 1000} کیلوبایت تا ${"%.1f".format(java.util.Locale.US, bMs / 1000.0)} ثانیه): " + finalists.joinToString("، ") { it.name })
+                        val phaseEnd = System.currentTimeMillis() + minOf(plan.delayMs + plan.bandwidthMs + 3000, budget.leftMs(el()))
+                        val stop = { cancelled() || System.currentTimeMillis() >= phaseEnd }
+                        val tests = finalists.associateWith { e -> val p = byEntry[e]!!.port
+                            pool.submit<Pair<List<Int>, Pair<Long, Int>>> { RaceProbe.delayTest(p, dMs, stop) to RaceProbe.bandwidth(p, bMs, stop) } }
+                        waitAll(tests.values, phaseEnd - System.currentTimeMillis())
+                        for ((e, f) in tests) {
+                            val r = if (f.isDone) try { f.get() } catch (_: Exception) { null } else null
+                            if (r != null) judge.scored(e, r.first, r.second.first, r.second.second) else judge.scored(e, emptyList(), 0, bMs)
+                        }
+                        for (e in finalists) log(if (e.stable) "   ${e.name}: میانه ${Latency.format(e.median)}، موفق ${e.ok} از ${e.total}، دانلود ${"%.0f".format(java.util.Locale.US, e.kbps)} کیلوبایت بر ثانیه (${e.bwBytes / 1000} کیلوبایت در ${"%.1f".format(java.util.Locale.US, e.bwMs / 1000.0)} ثانیه)، امتیاز ${"%.0f".format(java.util.Locale.US, e.score)} (تأخیر ${"%.0f".format(java.util.Locale.US, e.delayPart)} + پهنای باند ${"%.0f".format(java.util.Locale.US, e.bwPart)})"
+                            else "   ${e.name}: ناپایدار (موفق ${e.ok} از ${e.total}، دانلود ${"%.0f".format(java.util.Locale.US, e.kbps)} کیلوبایت بر ثانیه)")
+                        val w = judge.winner(finalists)!!
+                        if (!w.stable) log("⚠ آزمون تأخیر روی هیچ نامزدی پایدار نبود؛ بهترین پینگ انتخاب شد")
+                        winner = byEntry[w]
+                    }
+                    winner?.let { log("انتخاب: ${it.name} در ثانیهٔ ${"%.1f".format(java.util.Locale.US, el() / 1000.0)} از «اتصال»" + (budget.totalMs?.let { t -> " (سقف ${t / 1000})" } ?: "")) }
                 }
-                val (c, ok) = q.poll(minOf(minOf(graceEnd, deadline, nextTick) - now, 500).coerceAtLeast(1), TimeUnit.MILLISECONDS) ?: continue
-                pending.remove(c)
-                if (!ok) {
-                    if (!cancelled()) log("✗ ${c.name}: ${c.why ?: "وصل نشد"}")
-                    if (fallback != null && pending.none { it.foreign }) winner = fallback   // 0.11.6a: آخرین خارجی هم نشد → بی‌انتظار تا پایان فرصت
-                    continue
-                }
-                log("✓ ${c.name} در ${c.tookMs / 1000} ثانیه وصل شد (${c.trace?.loc}، ${c.trace?.colo})" +
-                    if (c.outline) (if (c.nat64Active) " — NAT64 از دروازهٔ ${c.gateway}" else if (c.psiphon) " — Psiphon از راهبرد عبور" else "") else "")
-                c.notice?.let { log("⚠ $it") }
-                // 0.11.6a: خارجی = خروجی واقعی (ForeignPref.isForeign)؛ خارجیِ دیررس فقط اگر تأخیرش ≤ ۲ × ایرانی + ۲۰۰ ms (ForeignPref.close)
-                val cf = ForeignPref.isForeign(c.foreign, c.trace?.loc)
-                val foreignLeft = pending.any { it.foreign }
-                val fb = fallback
-                if (mode != Mode.Auto || (fb == null && (cf || !foreignLeft))) winner = c
-                else if (fb == null) {
-                    fallback = c
-                    val grace = (c.tookMs / 1000.0 * 1.5).coerceIn(10.0, 30.0).toInt()
-                    graceEnd = System.currentTimeMillis() + grace * 1000L
-                    log("… $grace ثانیه فرصت به روش‌های با خروجی غیرایرانی (NAT64/Psiphon) داده شد")
-                } else if (cf) {
-                    val fm = Latency.measure(c.port, 4000); val bm = Latency.measure(fb.port, 4000)
-                    if (ForeignPref.close(fm, bm)) { winner = c; log("خروجی خارجی ${c.name} (${Latency.format(fm)}) به ${fb.name} (${Latency.format(bm)}) ترجیح داده شد") }
-                    else log("${c.name} خارجی است ولی تأخیرش ${Latency.format(fm)} بیش از ۲ × ${Latency.format(bm)} + ۲۰۰ ms است")
-                }
-                if (winner == null && fallback != null && pending.none { it.foreign }) winner = fallback
-            }
-            if (winner == null) winner = fallback
+            } finally { pool.shutdownNow() }
             lastFailure = if (winner == null && !cancelled()) RaceSummary.line(mode.name, all.map { it.name to (it.why ?: if (it in pending) "[${Err.Timeout}]" else null) }) else null
             all.forEach { if (it !== winner) it.dispose() }
             if (cancelled()) { winner?.dispose(); return null }

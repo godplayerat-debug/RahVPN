@@ -200,6 +200,9 @@ object Plan {
         return l
     }
 
+    /** 0.11.9 (RaceJudge.PrefersForeign ویندوز): ترجیح خروجی خارجی (رفع تحریم) در انتخاب نهایی مسابقه — حالت «خودکار». */
+    fun prefersForeign(m: Mode, directBranch: String?): Boolean = m == Mode.Auto
+
     /** پیشوند NAT64 → نشانی دروازهٔ WARP (WireGuard 162.159.192.1:2408، MASQUE 162.159.198.1:443). */
     fun warpNat64Peer(prefix: String, wg: Boolean) = if (wg) "[${prefix}a29f:c001]:2408" else "[${prefix}a29f:c601]:443"
 

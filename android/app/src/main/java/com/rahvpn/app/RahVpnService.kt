@@ -92,8 +92,10 @@ class RahVpnService : VpnService() {
             val o = Methods.find(sec.options, opts.pick(sec.key))
             State.log("${sec.title}: ${o.title}" + if (o.id == "psiphon" || o.id == "race" || o.id == "auto") " • کشور Psiphon: " + (opts.region(sec.regionKey)?.let { MainActivity.regionName(it) } ?: "خودکار") else "")
         }
-        State.log("مهلت اتصال: " + ConnectWait.title(wait))
-        val w = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled, wait)
+        // 0.11.9: «زمان اسکن» و «نوع اتصال» (پورت ویندوز 0.11.5 / 0.11.6 exit-prefs)؛ بودجه و مسابقهٔ دو مرحله‌ای در Candidate.race
+        val scanSec = ScanLevel.valid(App.prefs(this).getInt("scanSec", ScanLevel.DEFAULT))
+        val fullScan = ScanKind.parse(App.prefs(this).getString("scanKind", ScanKind.QUICK))
+        val w = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled, wait, scanSec, fullScan)
         if (my == gen && timedOut()) { w?.dispose(); Candidate.freshScan = true; if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.Timeout, "${capMs / 1000} ثانیه")); return }
         if (cancelled()) { w?.dispose(); return }
         if (w == null) { Candidate.freshScan = true; if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.RaceFailed, Candidate.lastFailure ?: mode.name) + " • لاگ‌ها: ${File(filesDir, "logs").path}"); return }

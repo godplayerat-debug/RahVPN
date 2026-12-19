@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 0.11.6a android-debug: DebugFixTest / PlanTest / WiringTest must fail with each fix removed (android/ci/dbgmutants.txt;
+# 0.11.6a android-debug (+0.11.9 RaceJudgeTest): DebugFixTest / PlanTest / WiringTest / RaceJudgeTest must fail with each fix removed (android/ci/dbgmutants.txt;
 # line = file|||name|||pattern|||replacement, «\n» = newline). Usage (repo root, gradle on PATH): bash android/ci/dbgmutants.sh
 # Optional: RUN='cmd' runs the tests instead of gradle (exit 0 = pass).
 set -u
 D=android/app/src/main/java/com/rahvpn/app
-RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.DebugFixTest --tests com.rahvpn.app.PlanTest --tests com.rahvpn.app.WiringTest"}
+RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.DebugFixTest --tests com.rahvpn.app.PlanTest --tests com.rahvpn.app.WiringTest --tests com.rahvpn.app.RaceJudgeTest"}
 bad=0; n=0
 while IFS= read -r line; do
   [[ -z "$line" || "$line" == \#* ]] && continue

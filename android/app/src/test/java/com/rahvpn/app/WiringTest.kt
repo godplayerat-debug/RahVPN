@@ -23,7 +23,7 @@ class WiringTest {
         assertTrue("engine restart wired", Regex("Act\\.RestartEngine -> \\{[\\s\\S]{0,300}?synchronized\\(this\\) \\{ if \\(my == gen\\) w\\.restartEngine\\(\\) \\}").containsMatchIn(s))
         assertTrue("auto reconnect wired", s.contains("autoReconnect(this, mode)"))
         assertTrue("connect wait read", s.contains("getInt(\"connectWait\"") && s.contains("ConnectWait.attemptCap(mode, wait)"))
-        assertTrue("connect wait passed to race", s.contains("cancelled, wait)"))
+        assertTrue("connect wait passed to race", s.contains("cancelled, wait, scanSec, fullScan)"))
         assertTrue("repair action", s.contains("ACTION_REPAIR ->") && s.contains("RepairPlan.report("))
     }
 
@@ -31,7 +31,7 @@ class WiringTest {
         val e = src("Engines.kt")
         assertTrue("waves applied", e.contains("StartPlan.delays(all.map { it.spec }).forEachIndexed { i, d -> all[i].startAfter(d) }"))
         assertTrue("ports free before start", e.contains("waitPortsFree(all.flatMap { it.localPorts })"))
-        assertTrue("connect wait deadline", e.contains("ConnectWait.giveUpAt(mode, connectWait)"))
+        assertTrue("connect wait deadline", e.contains("val budget = RaceBudget(ScanLevel.of(scanSec), connectWait, fullScan)") && e.contains("val deadline = budget.giveUpAtMs(mode)"))
         assertTrue("Outline/Direct honour wave delay", Regex("private fun runRah\\(\\)[\\s\\S]{0,700}startDelay > 0").containsMatchIn(e))
         assertTrue("pure exit Iran accepted", e.contains("!hybrid && !pure && t.loc.equals(\"IR\""))
         assertTrue("pure without NAT64", e.contains("if (v6 && !spec.pure)"))
@@ -59,8 +59,9 @@ class WiringTest {
         assertTrue("net change wakes + restarts", s.contains("lh.netChanged(false)") && s.contains("wake.notifyAll()") && s.contains("wake.wait(lh.nextDelayMs"))
         assertTrue("dead engine respawned", s.contains("if (respawns.take(System.currentTimeMillis()))") && s.contains("if (my == gen) synchronized(this) { w.restartEngine() }"))
         val e = src("Engines.kt")
-        assertTrue("foreign by real exit", e.contains("val cf = ForeignPref.isForeign(c.foreign, c.trace?.loc)"))
-        assertTrue("foreign 2x+200", e.contains("if (ForeignPref.close(fm, bm)) { winner = c"))
+        assertTrue("foreign by real exit", e.contains("judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc)"))
+        // 0.11.9: the grace-window ForeignPref.close pick became the two-phase judge (RaceJudge.foreignClose, 2x+200; RaceJudgeTest)
+        assertTrue("foreign 2x+200", src("RaceJudge.kt").contains("foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS") && e.contains("val judge = RaceJudge(Plan.prefersForeign(mode, opts.directBranch), budget)"))
         val m = src("MainActivity.kt")
         assertTrue("red no-data status", m.contains("if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) }"))
     }

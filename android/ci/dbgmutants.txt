@@ -29,7 +29,7 @@ RahVpnService.kt|||service-no-restart|||                    synchronized(this) {
 RahVpnService.kt|||service-240s-cap|||        val capMs = ConnectWait.attemptCap(mode, wait) * 1000L|||        val capMs = 240_000L
 Engines.kt|||race-no-waves|||            StartPlan.delays(all.map { it.spec }).forEachIndexed { i, d -> all[i].startAfter(d) }|||
 Engines.kt|||race-no-port-wait|||            val busy = waitPortsFree(all.flatMap { it.localPorts })|||            val busy = emptyList<Int>()
-Engines.kt|||race-fixed-deadline|||            val dl = ConnectWait.giveUpAt(mode, connectWait)|||            val dl = Plan.deadline(mode)
+Engines.kt|||race-fixed-deadline|||            val deadline = budget.giveUpAtMs(mode); val selectBy|||            val deadline = Plan.deadline(mode) * 1000L; val selectBy
 Engines.kt|||pure-rejects-iran|||                    if (!hybrid && !pure && t.loc.equals("IR", ignoreCase = true)) {|||                    if (!hybrid && t.loc.equals("IR", ignoreCase = true)) {
 Engines.kt|||pure-gets-nat64|||                val n64 = if (v6 && !spec.pure) listOf(|||                val n64 = if (v6) listOf(
 Engines.kt|||rah-ignores-wave|||            if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() }\n            synchronized(lock) {|||            synchronized(lock) {
@@ -58,11 +58,32 @@ RahVpnService.kt|||service-no-netchange|||                lh.netChanged(false)\n
 RahVpnService.kt|||service-sleep-not-wake|||            synchronized(wake) { wake.wait(lh.nextDelayMs.toLong()) }|||            Thread.sleep(lh.nextDelayMs.toLong())
 RahVpnService.kt|||service-dead-engine-teardown|||                if (respawns.take(System.currentTimeMillis())) {|||                if (false) {
 RahVpnService.kt|||service-manual-keeps-history|||                if (!auto) reconnects.clear()|||
-Engines.kt|||race-foreign-label|||                val cf = ForeignPref.isForeign(c.foreign, c.trace?.loc)|||                val cf = c.foreign
-Engines.kt|||race-foreign-any-latency|||                    if (ForeignPref.close(fm, bm)) { winner = c;|||                    if (true) { winner = c;
+Engines.kt|||race-foreign-label|||judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc), el()|||judge.connected(c.name, c.foreign, el()
+RaceJudge.kt|||race-foreign-any-latency|||foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS|||foreign >= 0
 MainActivity.kt|||ui-no-red|||if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) } else |||
 # worker data 2026-12-18: final race failure never reached telemetry
 RahVpnService.kt|||service-e102-raw|||fail(my, Err.note(Err.RaceFailed, Candidate.lastFailure ?: mode.name) + " • لاگ‌ها|||fail(my, "[${Err.RaceFailed}] " + (Candidate.lastFailure ?: mode.name) + " • لاگ‌ها
 Engines.kt|||race-no-summary|||            lastFailure = if (winner == null && !cancelled()) RaceSummary.line(|||            lastFailure = if (false) RaceSummary.line(
 Plan.kt|||summary-no-code|||    fun codeOf(why: String?): String = why?.let { code.find(it)?.groupValues?.get(1) } ?: "?"|||    fun codeOf(why: String?): String = "?"
 Plan.kt|||summary-no-cap|||        return if (s.length > 240) s.substring(0, 239) + "…" else s|||        return s
+# 0.11.9: two-phase race (RaceJudge.kt / RaceProbe.kt, port of the Windows racemutants); RaceJudgeTest must FAIL for each
+RaceJudge.kt|||judge-first-connected|||    private val byPingThenTime = compareBy<Entry>({ pingKey(it) }, { it.connectedAt })|||    private val byPingThenTime = compareBy<Entry>({ it.connectedAt })
+RaceJudge.kt|||judge-no-family|||list.groupBy { it.group }|||list.groupBy { it.name }
+RaceJudge.kt|||no-bandwidth-in-score|||        e.score = e.delayPart + e.bwPart|||        e.score = e.delayPart
+RaceJudge.kt|||no-jitter|||median + 0.5 * sd + loss|||median + loss
+RaceJudge.kt|||loss-always|||if (samples.size >= MIN_SAMPLES_FOR_LOSS)|||if (true)
+RaceJudge.kt|||unstable-accepted|||if (good.isEmpty() || success < MIN_SUCCESS)|||if (good.isEmpty())
+RaceJudge.kt|||tie-no-warp|||compareBy<Entry>({ !it.warp }, { it.connectedAt })|||compareBy<Entry>({ it.connectedAt })
+RaceJudge.kt|||phase1-no-min|||        var end = maxOf(first + lateGraceMs, minPhase1Ms)|||        var end = first + lateGraceMs
+RaceJudge.kt|||phase1-no-hard-cap|||        totalMs?.let { val hard = it - RESERVE_MS; if (end > hard) end = hard }|||
+RaceJudge.kt|||full-scan-ignored|||        if (full) {\n            val t = totalMs|||        if (false) {\n            val t = totalMs
+RaceJudge.kt|||full-finalists-ignored|||if (full) maxOf(level.finalists, FULL_FINALISTS)|||if (false) maxOf(level.finalists, FULL_FINALISTS)
+RaceJudge.kt|||give-up-at-budget|||        return maxOf(legacy, sel)|||        return sel
+RaceJudge.kt|||no-foreign-finalist|||            best.drop(k).firstOrNull { it.foreign }?.let { top[k - 1] = it }|||
+RaceJudge.kt|||ping-winner-no-foreign|||        if (preferForeign && !top.foreign) {|||        if (false) {
+RaceJudge.kt|||winner-no-foreign|||        if (preferForeign && !best.foreign) {|||        if (false) {
+RaceJudge.kt|||phase2-no-min-guard|||if (finalists < 2 || rest < minPhase2Ms)|||if (finalists < 2)
+RaceProbe.kt|||ping-instant-socks-reply|||            if (s.getInputStream().read() < 0) -1 else|||            if (false) -1 else
+Engines.kt|||race-winner-first-finalist|||                        val w = judge.winner(finalists)!!|||                        val w = finalists.first()
+Engines.kt|||race-no-phase2|||                    if (finalists.size == 1 || !plan.phase2) {|||                    if (true) {
+RahVpnService.kt|||service-no-scan-settings|||cancelled, wait, scanSec, fullScan)|||cancelled, wait)
