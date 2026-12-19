@@ -65,32 +65,39 @@ handshake scan on the same line: 2.0 s (level 30, 50 endpoints) / 4.1 s (unlimit
 100 ms stagger + real HTTP through WireGuard) but measures what matters; repeat connects on the same network use the cache (0 s).
 Generated configs pass `xray run -test`. Through the engine config: `warp=on`.
 
-## State (2026-12-19 17:05 Tehran)
-- Pushed: `76c5c52` (= local 8486072) on `feature/bpb-scan`. CI run **50492959472** started 16:5x (result not known when this
-  was written; engine fetch incl. pinned xray passed). This doc commit is `[skip ci]`.
-- Next step when CI is green: x64 zip `RahVPN-0.12.0-test-Windows-x64.zip` → PC `C:\RahVPN-test\0.12.0-bpb` (close running
-  RahVPN first; at 17:0x the user's PC was running VPN-Engine-v8 + aether + sing-box + psiphon).
+## State (2026-12-19 ~20:10 Tehran)
+- `650c1f7` (MASQUE on warpscout + net48 fake-xray fix): CI **50505757051 green** (all 8 jobs). Earlier run 50504547957 on
+  `c7bede9` failed only unit-race: bpbtest `run-best-is-fastest` / `run-ranked-by-real-delay` on net48 (thread-pool start-up
+  delaying the fake xray) — fixed by 650c1f7 (test harness only).
+- Test zip from 650c1f7: `RahVPN-0.12.0-test-Windows-x64.zip` (70,047,013 B, sha256 `5561405406b4eb66…c5f5c`, one top folder
+  `RahVPN-0.12.0-test/`) is on the PC in `C:\RahVPN-test\0.12.0-bpb` (extracted, sha256 checked on the PC; the folder's older
+  zip moved to `_prev-1949`). PC: .NET SDK 8.0.428 unpacked to `%LOCALAPPDATA%\Microsoft\dotnet` (5140/5140 files, zip sha512 =
+  Microsoft's), on the user PATH, `dotnet --version` = 8.0.428.
+- `a97d4e6`: WireGuard over NAT64 on BPB (plan item 2, below). CI 50510595499.
+- `72345f5`: Google edge scan with SenPaiScanner's method (plan item 4, below). CI pending when written.
+- Sandbox: no `git push` credentials — push with /workspace/work/ghpush4.py (Git Data API, keeps author; then
+  `git fetch && git reset --soft origin/feature/bpb-scan`). Local test tools: /tmp/dotnet (SDK 8.0.428 arm64), /tmp/go (1.26.12);
+  mutant runners /workspace/work/bpbtools/mut.py (C# *mutants.ps1) and gomut.py (hybridmutants.ps1).
 
-## Not done yet — plan for the next session (user widened scope 16:34: replace ALL scanners with proven ones)
-Scans still our own in the Windows app:
-1. **MASQUE** (`masque4`, `masque-nat64-*` in EndpointScan: TCP connect + TLS SNI www.cloudflare.com to 162.159.198.1/.2).
-   Pick: **warpscout** (vernette/warpscout, MIT, Go, v0.19.0, 869★, active Dec 2026). It scans `masque` (QUIC) and `masque-h2`
-   (TCP; whole 162.159.198.0/24 + 199.0/24 answer per its docs, ≥3 attempts each) with in-tunnel verification (`-P`), and has
-   `find-sni -p masque-h2` to find an SNI that passes DPI. Plan: bundle `warpscout.exe` (windows_amd64 v0.19.0, pin sha256),
-   `warpscout register` once into an id dir, `warpscout scan -p masque-h2 -P -json -no-report -table-off [-masque-sni X]`,
-   parse `best`/`working` (schema/warpscout-v1.schema.json), feed best to aether `--masque --h2 --peer`; check whether aether
-   needs the same SNI (it may not have an SNI flag → then run MASQUE through warpscout `socks`/usque instead). Sandbox test
-   2026-12-19: masque-h2 0/70 passed data from the sandbox network (inconclusive; awg/wg not tried to completion).
-2. **WireGuard over NAT64** (`wg-nat64-*`, handshake scan). Plan: same BPB method (Xray + noise + real delay) with endpoints
-   embedded in each NAT64 /96 prefix (BpbWarp.Generate → ScanPlan.Embed), separate cache key per gateway.
-3. **Cloudflare clean IPs**: the Windows app has no CF clean-IP scan of its own today (gool/mim use aether's internal scan).
-   Candidates: SenPaiScanner (MatinSenPai, MIT, Go, 2.5k★, Iran-focused, Oct 2026), CFScanner (MortezaBashsiz, GPL-3,
-   1.8k★, Iran-focused, Aug 2026), XIU2/CloudflareSpeedTest (GPL-3, 30.7k★, China-focused). Pick by evidence: SenPaiScanner
-   first (Iran, MIT, newest) — read its source before deciding; needed only if a method gets a CF-IP input.
-4. **Google edge clean IPs** (Hybrid, rah-outline `google.go` scanGoogle: TLS probe on sampled Google ranges). No well-known
-   dedicated Google scanner found yet; plan: apply the chosen CF scanner's method (real HTTPS delay + speed) to Google ranges.
-5. **NAT64 gateway selection** (rah-outline `nat64.go`): no known tool; keep, or rank by real delay like BPB.
-6. aether's own fallback scans (`--scan turbo`) stay as last resort.
+## Scanner plan — status
+1. **MASQUE** → warpscout v0.19.0 — DONE (`c7bede9`).
+2. **WireGuard over NAT64** → BPB method — DONE (`a97d4e6`): `BpbWarpScan.RunNat64Async`: BPB endpoint space embedded in each
+   gateway's /96 (`BpbWarp.GenerateNat64`), interleaved over the gateways, one xray (ports 33080+), same registration/noise/
+   real delay/ranking; BPB's count shared between gateways (33 each at 30 s); cache per network + gateway; skipped without
+   IPv6. Engines: `wg-nat64-<cc>` and `hybrid-wg-nat64-<cc>` wait for their gateway and run xray (best 3); fallback/route cut
+   forget only that gateway. Tests: bpbtest (+NAT64 checks, fake-xray runtime) and 12 more mutants (32). Real xray `run -test`
+   on the NAT64 configs (local arm64 xray 25.5.16: OK; CI step writes them too). Not live-tested: no IPv6 in sandbox/CI.
+3. **Cloudflare clean IPs** → SenPaiScanner v1.1.1 (MIT, commit 2e5d5ee) read: method sound (real HTTPS /cdn-cgi/trace with
+   colo, 4 tries, idle-hold DPI-RST check, anti-DPI fragmentation, health ≥2 ok & loss <50 %, rank avg/loss/jitter).
+   **Not adopted for Cloudflare**: no Windows method takes a CF clean IP (gool/mim/WARP use WARP endpoints; MASQUE uses
+   warpscout). A use would be a new "Cloudflare route" in Hybrid/Direct (CF-fronted sites via a clean CF edge + ByeDPI,
+   serverless like the Google route) — needs the user's decision.
+4. **Google edge IPs (Hybrid)** → SenPaiScanner's method on Google ranges — DONE (`72345f5`): `senpaiProbe` in
+   src/outline/google.go (GET https://www.google.com/generate_204, 204 only, cert verified, idle hold 1.5 s, 4 tries, ByeDPI
+   desync); healthy IPs join the pool as soon as measured, hybrid ready at the first one. Tests google_senpai_test.go +
+   14 mutants (hybridmutants 50, all killed locally). Licence + NOTICE shipped in engines/.
+5. **NAT64 gateway selection** (rah-outline nat64.go): unchanged (no known tool).
+6. aether's own fallback scans stay as last resort.
 
 ## Unverified
 Not run in Iran; Windows build/GUI only via CI; real-app connect on BPB endpoints only as far as CI's GUI tests exercise
