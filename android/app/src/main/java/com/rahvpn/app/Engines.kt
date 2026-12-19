@@ -631,7 +631,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             val pending = all.toMutableList()
             var winner: Candidate? = null
             // 0.11.9: مسابقهٔ دو مرحله‌ای (RaceJudge ویندوز) به‌جای «اولین وصل‌شده برنده»
-            val judge = RaceJudge(Plan.prefersForeign(mode, opts.directBranch), budget)
+            val judge = RaceJudge(Plan.prefersForeign(mode, opts.directBranch), budget, RaceJudge.psiphonHandicap(mode, opts.directBranch))   // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
             val byEntry = HashMap<RaceJudge.Entry, Candidate>()
             val pings = HashMap<RaceJudge.Entry, java.util.concurrent.Future<Int>>()
             val pool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "race-probe").apply { isDaemon = true } }
@@ -708,9 +708,11 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                             val r = if (f.isDone) try { f.get() } catch (_: Exception) { null } else null
                             if (r != null) judge.scored(e, r.first, r.second.first, r.second.second) else judge.scored(e, emptyList(), 0, bMs)
                         }
-                        for (e in finalists) log(if (e.stable) "   ${e.name}: میانه ${Latency.format(e.median)}، موفق ${e.ok} از ${e.total}، دانلود ${"%.0f".format(java.util.Locale.US, e.kbps)} کیلوبایت بر ثانیه (${e.bwBytes / 1000} کیلوبایت در ${"%.1f".format(java.util.Locale.US, e.bwMs / 1000.0)} ثانیه)، امتیاز ${"%.0f".format(java.util.Locale.US, e.score)} (تأخیر ${"%.0f".format(java.util.Locale.US, e.delayPart)} + پهنای باند ${"%.0f".format(java.util.Locale.US, e.bwPart)})"
+                        for (e in finalists) log(if (e.stable) "   ${e.name}: میانه ${Latency.format(e.median)}، موفق ${e.ok} از ${e.total}، دانلود ${"%.0f".format(java.util.Locale.US, e.kbps)} کیلوبایت بر ثانیه (${e.bwBytes / 1000} کیلوبایت در ${"%.1f".format(java.util.Locale.US, e.bwMs / 1000.0)} ثانیه)، امتیاز ${"%.0f".format(java.util.Locale.US, e.score)} (تأخیر ${"%.0f".format(java.util.Locale.US, e.delayPart)} + پهنای باند ${"%.0f".format(java.util.Locale.US, e.bwPart)})" +
+                                (if (RaceJudge.unstable(e.name) && RaceJudge.psiphonHandicap(mode, opts.directBranch)) " — سایفون مستقیم: فقط با امتیاز دست‌کم ${(RaceJudge.PSIPHON_PHASE2_MARGIN * 100).toInt()}٪ بهتر از بهترین روش دیگر برنده می‌شود" else "")
                             else "   ${e.name}: ناپایدار (موفق ${e.ok} از ${e.total}، دانلود ${"%.0f".format(java.util.Locale.US, e.kbps)} کیلوبایت بر ثانیه)")
                         val w = judge.winner(finalists)!!
+                        judge.psiphonHeldBack?.let { log("   ${it.name} امتیاز بهتری داشت ولی کمتر از ${(RaceJudge.PSIPHON_PHASE2_MARGIN * 100).toInt()}٪ بهتر از بهترین روش دیگر بود؛ کنار رفت") }
                         if (!w.stable) log("⚠ آزمون تأخیر روی هیچ نامزدی پایدار نبود؛ بهترین پینگ انتخاب شد")
                         winner = byEntry[w]
                     }

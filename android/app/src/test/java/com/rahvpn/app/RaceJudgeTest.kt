@@ -245,7 +245,7 @@ class RaceJudgeTest {
     @Test fun raceWiring() {
         val e = src("Engines.kt")
         assertTrue("budget from settings", e.contains("val budget = RaceBudget(ScanLevel.of(scanSec), connectWait, fullScan)"))
-        assertTrue("judge built", e.contains("val judge = RaceJudge(Plan.prefersForeign(mode, opts.directBranch), budget)"))
+        assertTrue("judge built", e.contains("val judge = RaceJudge(Plan.prefersForeign(mode, opts.directBranch), budget, RaceJudge.psiphonHandicap(mode, opts.directBranch))"))
         assertTrue("connect = judge entry by real exit + ping", e.contains("judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc), el(), c.trace?.isWarp == true)") && e.contains("RaceProbe.ping(port, cancelled)"))
         assertTrue("phase 1 end from the judge", e.contains("val until = if (p1 != null && p1 < deadline) p1 else deadline"))
         assertTrue("no first-connected-wins", !e.contains("winner = c") && !e.contains("graceEnd"))
@@ -292,5 +292,53 @@ class RaceJudgeTest {
             j.winner(listOf(pure, n64)) === n64 && j.pingWinner(listOf(pure, n64)) === n64 && n64 in f)
         val a = src("App.kt")
         assertTrue("saved exit read from the real options (Methods.BRANCHES had no «direct»)", a.contains("Methods.find(Routes.EXIT, p.getString(\"outline.branch\", null)).id, Methods.find(Routes.DIRECT_EXIT, p.getString(\"direct.branch\", null)).id"))
+    }
+
+    // ── 0.11.6 exit-prefs (مورد ۲): «سایفون مستقیم» در مرحلهٔ ۱ با پینگ جریمه‌شده (۱٫۵ برابر + ۳۰۰) رتبه می‌گیرد ──
+    @Test fun directPsiphonDemotedInPhase1() {
+        assertTrue("only direct-psiphon is demoted", RaceJudge.unstable("direct-psiphon") && !RaceJudge.unstable("outline-psiphon") && !RaceJudge.unstable("psiphon") && !RaceJudge.unstable("direct-pure"))
+        assertTrue("1.5x + 300; unknown/infinite untouched", RaceJudge.demote("direct-psiphon", 100.0) == 450.0 && RaceJudge.demote("wg", 100.0) == 100.0 && RaceJudge.demote("direct-psiphon", -1.0) == -1.0 && RaceJudge.demote("direct-psiphon", Double.POSITIVE_INFINITY).isInfinite())
+        val k = RaceJudge(true)
+        k.connected("wg", false, s(1.0)).ping = 60; k.connected("masque", false, s(1.0)).ping = 70
+        val c = k.connected("direct-psiphon", true, s(2.0)).apply { ping = 90 }; val d = k.connected("psiphon", true, s(4.0)).apply { ping = 200 }
+        val f = k.pickFinalists(3)
+        assertTrue("REPRO exit-prefs: phase 1 ranks direct-psiphon by its demoted ping", d in f && c !in f)
+        assertTrue("pick without phase 2: demoted too", k.pingWinner(listOf(c, d)) === d)
+    }
+
+    // ── 0.11.9 (0.11.9b): مرحلهٔ ۲ — «سایفون مستقیم» فقط با امتیاز دست‌کم ۶۰٪ بهتر از بهترین نامزد پایدار دیگر ──
+    @Test fun directPsiphonPhase2Margin() {
+        assertEquals(0.60, RaceJudge.PSIPHON_PHASE2_MARGIN, 0.0)
+        val j = RaceJudge(true)
+        val dp = j.connected("direct-psiphon", true, s(2.0)).apply { ping = 120 }
+        val wg = j.connected("wg", false, s(1.0)).apply { ping = 60 }
+        val ms = j.connected("masque", false, s(1.5)).apply { ping = 70 }
+        val fin = listOf(dp, wg, ms)
+        j.scored(wg, rep(200, 10)); j.scored(ms, rep(260, 10))
+        j.scored(dp, rep(140, 10))   // ۳۰٪ بهتر
+        assertTrue("phase-2 score is the raw score", dp.score == 140.0 && wg.score == 200.0)
+        assertTrue("REPRO 0.11.9: 30% better loses (not rescued by the foreign preference)", j.winner(fin) === wg && j.psiphonHeldBack === dp)
+        j.scored(dp, rep(100, 10))
+        assertTrue("REPRO 0.11.9b: 50% better (won under the old 40% margin) now loses", j.winner(fin) === wg && j.psiphonHeldBack === dp)
+        j.scored(dp, rep(60, 10))
+        assertTrue("70% better wins", j.winner(fin) === dp && j.psiphonHeldBack == null)
+        j.scored(dp, rep(80, 10))
+        assertTrue("exactly 60% better wins", j.winner(fin) === dp)
+        j.scored(dp, rep(85, 10))
+        assertTrue("57.5% better loses", j.winner(fin) === wg)
+        j.scored(dp, rep(400, 10)); j.scored(wg, rep(-1, 10)); j.scored(ms, emptyList(), 0, 2000)
+        assertTrue("only healthy finalist is chosen", j.winner(fin) === dp && j.psiphonHeldBack == null)
+        j.scored(ms, rep(500, 10)); j.scored(dp, rep(190, 10))
+        assertTrue("margin vs the best healthy other (62% better than masque 500) wins", j.winner(fin) === dp)
+        j.scored(dp, rep(280, 10))
+        assertTrue("44% better → held back", j.winner(fin) === ms && j.psiphonHeldBack === dp)
+        assertTrue("handicap only in automatic choice", !RaceJudge.psiphonHandicap(Mode.Direct, "psiphon") && RaceJudge.psiphonHandicap(Mode.Direct, "race") && RaceJudge.psiphonHandicap(Mode.Direct, null)
+            && RaceJudge.psiphonHandicap(Mode.Auto, "psiphon") && RaceJudge.psiphonHandicap(Mode.Auto, "race") && RaceJudge.psiphonHandicap(Mode.Outline, "psiphon"))
+        val u = RaceJudge(Plan.prefersForeign(Mode.Direct, "psiphon"), RaceBudget(), RaceJudge.psiphonHandicap(Mode.Direct, "psiphon"))
+        val udp = u.connected("direct-psiphon", true, s(2.0)); val uo = u.connected("direct-pure", false, s(1.0))
+        u.scored(udp, rep(140, 10)); u.scored(uo, rep(200, 10))
+        assertTrue("user picked «از راه Psiphon (با سرور)»: no margin (30% better still wins)", u.winner(listOf(udp, uo)) === udp && u.psiphonHeldBack == null)
+        val e = src("Engines.kt")
+        assertTrue("app passes the handicap and logs the held-back method", e.contains("RaceJudge.psiphonHandicap(mode, opts.directBranch))") && e.contains("judge.psiphonHeldBack?.let { log("))
     }
 }

@@ -93,3 +93,11 @@ Plan.kt|||direct-auto-no-foreign|||m == Mode.Auto || (m == Mode.Direct && (direc
 RaceJudge.kt|||no-family-foreign-preference|||        if (preferForeign) for (fam in FOREIGN_FIRST_FAMILIES) {|||        if (false) for (fam in FOREIGN_FIRST_FAMILIES) {
 RaceJudge.kt|||family-foreign-any-ping|||(ir.ping < 0 || foreignClose(pingKey(fx).toDouble(), pingKey(ir).toDouble()))|||true
 App.kt|||direct-branch-old-list|||Methods.find(Routes.DIRECT_EXIT, p.getString("direct.branch", null)).id|||Methods.find(Methods.BRANCHES, p.getString("direct.branch", null)).id
+# 0.11.9: direct-psiphon (Windows 55ee3f3 phase-1 demotion, e152b71/c5b201a phase-2 60% margin)
+RaceJudge.kt|||psiphon-no-ping-demotion|||if (e.ping < 0) Int.MAX_VALUE else demote(e.name, e.ping.toDouble()).toInt()|||if (e.ping < 0) Int.MAX_VALUE else e.ping
+RaceJudge.kt|||psiphon-phase2-no-margin|||        if (psiphonHandicap) {\n            val other|||        if (false) {\n            val other
+RaceJudge.kt|||psiphon-margin-too-small|||        const val PSIPHON_PHASE2_MARGIN = 0.60|||        const val PSIPHON_PHASE2_MARGIN = 0.40
+RaceJudge.kt|||psiphon-margin-on-user-choice|||        fun psiphonHandicap(m: Mode, directBranch: String?) = !(m == Mode.Direct && directBranch == "psiphon")|||        fun psiphonHandicap(m: Mode, directBranch: String?) = true
+RaceJudge.kt|||psiphon-only-healthy-dropped|||            val other = stable.firstOrNull { !unstable(it.name) }|||            val other = stable.firstOrNull { !unstable(it.name) } ?: stable.first()
+RaceJudge.kt|||psiphon-margin-vs-any|||            val other = stable.firstOrNull { !unstable(it.name) }|||            val other = finalists.firstOrNull { !unstable(it.name) }
+Engines.kt|||psiphon-handicap-not-passed|||budget, RaceJudge.psiphonHandicap(mode, opts.directBranch))|||budget, true)

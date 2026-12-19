@@ -61,7 +61,7 @@ class WiringTest {
         val e = src("Engines.kt")
         assertTrue("foreign by real exit", e.contains("judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc)"))
         // 0.11.9: the grace-window ForeignPref.close pick became the two-phase judge (RaceJudge.foreignClose, 2x+200; RaceJudgeTest)
-        assertTrue("foreign 2x+200", src("RaceJudge.kt").contains("foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS") && e.contains("val judge = RaceJudge(Plan.prefersForeign(mode, opts.directBranch), budget)"))
+        assertTrue("foreign 2x+200", src("RaceJudge.kt").contains("foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS") && e.contains("val judge = RaceJudge(Plan.prefersForeign(mode, opts.directBranch), budget, RaceJudge.psiphonHandicap(mode, opts.directBranch))"))
         val m = src("MainActivity.kt")
         assertTrue("red no-data status", m.contains("if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) }"))
     }

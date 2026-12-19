@@ -116,8 +116,11 @@ class RaceBudget(val level: ScanLevel = ScanLevel.of(ScanLevel.DEFAULT), connect
     fun leftMs(elapsed: Long): Long { val t = totalMs ?: return Long.MAX_VALUE; return maxOf(0, t - RESERVE_MS - elapsed) }
 }
 
-/** داور مسابقه (RaceJudge ویندوز). */
-class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = RaceBudget()) {
+/**
+ * داور مسابقه (RaceJudge ویندوز).
+ * psiphonHandicap (0.11.9): حاشیهٔ ۶۰٪ مرحلهٔ ۲ برای «سایفون مستقیم» (psiphonHandicap(mode, راه خروج)).
+ */
+class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = RaceBudget(), private val psiphonHandicap: Boolean = true) {
     companion object {
         const val MIN_SUCCESS = 0.6
         const val MIN_SAMPLES_FOR_LOSS = 8
@@ -127,6 +130,23 @@ class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = Rac
         const val BW_BYTES = 256_000; const val BW_WEIGHT = 0.25; const val BW_MAX_PENALTY = 3000.0
         /** 0.11.6 exit-prefs (مورد ۵): خانواده‌هایی که خروجی خارجی‌شان بر خروجی ایرانِ همان خانواده ترجیح دارد (۲ برابر + ۲۰۰). */
         val FOREIGN_FIRST_FAMILIES = listOf("Direct", "Outline")
+
+        /**
+         * 0.11.6 exit-prefs (ویندوز 55ee3f3): «سایفون مستقیم» (direct-psiphon: Psiphon از داخل راهبرد عبور ByeDPI) ناپایدار است؛
+         * پینگش در رتبه‌بندی مرحلهٔ ۱ (نامزدها و انتخاب بدون مرحلهٔ ۲) ۱٫۵ برابر + ۳۰۰ میلی‌ثانیه حساب می‌شود.
+         */
+        const val UNSTABLE_FACTOR = 1.5; const val UNSTABLE_SLACK_MS = 300.0
+        fun unstable(name: String?) = (name ?: "").trim().equals("direct-psiphon", ignoreCase = true)
+        fun demote(name: String?, v: Double): Double = if (unstable(name) && v >= 0 && !v.isInfinite()) v * UNSTABLE_FACTOR + UNSTABLE_SLACK_MS else v
+        /**
+         * 0.11.9 (ویندوز e152b71/c5b201a، درخواست کاربر): در مرحلهٔ ۲ «سایفون مستقیم» فقط وقتی برنده می‌شود که امتیاز خامش دست‌کم ۶۰٪
+         * بهتر از بهترین نامزد پایدارِ دیگر باشد (امتیاز ≤ ۰٫۴۰ × بهترینِ دیگر)؛ اگر تنها نامزد پایدار باشد باز انتخاب می‌شود.
+         * نه با قاعدهٔ تساوی و نه با ترجیح خروجی خارجی دوباره برنده نمی‌شود. اگر کاربر «اتصال مستقیم» با راه خروج «از راه Psiphon
+         * (با سرور)» را خودش انتخاب کرده اعمال نمی‌شود.
+         */
+        const val PSIPHON_PHASE2_MARGIN = 0.60
+        fun psiphonBeatsByMargin(psiphonScore: Double, bestOther: Double) = psiphonScore <= bestOther * (1 - PSIPHON_PHASE2_MARGIN)
+        fun psiphonHandicap(m: Mode, directBranch: String?) = !(m == Mode.Direct && directBranch == "psiphon")
 
         fun foreignClose(foreign: Double, best: Double) = !foreign.isInfinite() && foreign >= 0 && best >= 0 && foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS
 
@@ -193,7 +213,10 @@ class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = Rac
     /** پایان مرحلهٔ ۱؛ null = هنوز هیچ روشی وصل نشده. */
     val phase1EndMs: Long? get() = list.minOfOrNull { it.connectedAt }?.let { budget.phase1EndMs(it) }
 
-    internal fun pingKey(e: Entry): Int = if (e.ping < 0) Int.MAX_VALUE else e.ping
+    internal fun pingKey(e: Entry): Int = if (e.ping < 0) Int.MAX_VALUE else demote(e.name, e.ping.toDouble()).toInt()
+
+    /** سایفون مستقیمی که در آخرین winner با وجود امتیاز بهتر، به‌خاطر حاشیهٔ ۶۰٪ کنار رفت (برای لاگ)؛ null = هیچ. */
+    var psiphonHeldBack: Entry? = null; private set
 
     private val byPingThenTime = compareBy<Entry>({ pingKey(it) }, { it.connectedAt })
 
@@ -238,9 +261,17 @@ class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = Rac
      * برنده است اگر حداکثر ۲ برابر + ۲۰۰ باشد. هیچ نامزد پایدار: بهترین پینگ.
      */
     fun winner(finalists: List<Entry>): Entry? {
+        psiphonHeldBack = null
         if (finalists.isEmpty()) return null
-        val stable = finalists.filter { it.stable }.sortedWith(compareBy<Entry>({ it.score }, { pingKey(it) }))
+        var stable = finalists.filter { it.stable }.sortedWith(compareBy<Entry>({ it.score }, { pingKey(it) }))
         if (stable.isEmpty()) return pingWinner(finalists)
+        if (psiphonHandicap) {
+            val other = stable.firstOrNull { !unstable(it.name) }   // بهترین نامزد پایدارِ غیرسایفون‌مستقیم (stable مرتب است)
+            if (other != null) {
+                psiphonHeldBack = stable.firstOrNull { unstable(it.name) && !psiphonBeatsByMargin(it.score, other.score) && it.score < other.score }
+                stable = stable.filter { !unstable(it.name) || psiphonBeatsByMargin(it.score, other.score) }
+            }
+        }
         val top = stable[0]
         val best = stable.filter { it.score <= top.score * TIE_TOLERANCE }.sortedWith(compareBy<Entry>({ !it.warp }, { it.connectedAt })).first()
         if (preferForeign && !best.foreign) {
