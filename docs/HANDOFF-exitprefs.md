@@ -49,3 +49,16 @@ uitest/layouttest (Windows), full mutant scripts, CI.
 Toolchains: /tmp/dotnet (8.0.428), /tmp/go (1.26.12 arm64), /tmp/pwsh — reinstall if /tmp was wiped. Fix tuntest, add uitest/layouttest
 checks, `dotnet build src/app/RahVPN.csproj -p:EnableWindowsTargeting=true`, push, wait CI (.github/workflows/rahvpn.yml), build
 RahVPN-0.11.6-exitprefs-test-Windows-x64.zip from the green pkg artifact (see /workspace/work/final0116.sh).
+
+## Tests-plus status (owner-approved: more complete + cleaner test suite; branch feature/exit-prefs-0.11.6 only)
+Rules as above + never skip/loosen/delete tests; commit + push after each item; update this section after every push.
+Plan: 5 race test fast → 4/6/7 local runner (repeat, parallel, report.html) → 1 Direct exit real-app → 2 scan-kind real-app →
+3 hybrid sanctioned-Google no-fallback → CI wiring/parallel jobs + CI report → full local suite + CI.
+- Baseline local full suite (a26b3f3, C:\RahVPN-build\full\runner.ps1, started 06:09): steps 03–15/17–21 ok; step 16 «Method race»
+  TIMEOUT at the runner's 600 s cap (all mutants that ran were killed; 3 left unrun). Owner's RahVPN closed gracefully by the gate 07:25
+  (app data backed up to C:\RahVPN-test\appdata-backup-20261219-0725). Final result: (pending)
+- DONE item 5: racetest RAH_FAILFAST=1 (mutant runs stop at the first failing check — same verdict) + racemutants.ps1 builds each
+  mutant in its own copy (<repo>/.racemut/<name>, same relative paths, repo-root lookup unchanged) and runs them in parallel (-Jobs,
+  default min(4, cores); -Jobs 1 = old order). Sandbox (2 cores): 40 mutants all killed in 90 s (was ~15 s each sequential, ≈600 s+).
+  No mutant or assertion changed. The 3 probe mutants are killed by their own checks (bandwidth time limit, fallback host, e2e host).
+- IN PROGRESS: item 4/6/7 runner. NEXT: 1, 2, 3.

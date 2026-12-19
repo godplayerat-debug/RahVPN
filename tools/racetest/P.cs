@@ -15,8 +15,11 @@ namespace Rah { static class P {
 	static void Ok(string name, bool cond, string detail = "")
 	{
 		Console.WriteLine($"{(cond ? "OK  " : "FAIL")} {name}{(detail.Length > 0 ? ": " + detail : "")}");
-		if (!cond) fail++;
+		if (!cond) { fail++; if (FailFast) { Console.WriteLine("1 FAILED (RAH_FAILFAST: stopped at the first failure)"); Environment.Exit(1); } }
 	}
+	/// <summary>Tests-plus: mutant runs (tools/racemutants.ps1) set RAH_FAILFAST=1 — a mutant is killed by its first failing check, so the
+	/// run stops there (same verdict, no wait for the slow real-socket probe checks). Normal runs never set it and run every check.</summary>
+	static readonly bool FailFast = Environment.GetEnvironmentVariable("RAH_FAILFAST") == "1";
 	static List<int> Rep(int ms, int n) => Enumerable.Repeat(ms, n).ToList();
 	static TimeSpan S(double s) => TimeSpan.FromSeconds(s);
 

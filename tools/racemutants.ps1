@@ -1,5 +1,8 @@
 # 0.11.4/0.11.5-test: each race test must fail without the part it covers. Builds tools/racetest against mutated copies of RaceJudge.cs / RaceProbe.cs.
-param([string[]]$Only)
+# Tests-plus (exit-prefs 0.11.6): every mutant is built once in its own copy of the test project (no shared obj/, so builds can run
+# in parallel) and run with RAH_FAILFAST=1 (stops at the first failing check: same killed/survived verdict, no wait for the slow
+# real-socket checks after it). -Jobs 1 = the old one-at-a-time order. Nothing about which mutants exist or what kills them changed.
+param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount)))
 $ErrorActionPreference = 'Stop'
 $files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs' }
 $props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc' }
@@ -49,18 +52,41 @@ $mutants = [ordered]@{
   'scan-kind-not-parsed' = @('judge', 'internal static bool Parse(string v) => string.Equals((v ?? "").Trim(), FullId, StringComparison.OrdinalIgnoreCase);', 'internal static bool Parse(string v) => false;')
 }
 $bad = 0
+$repo = (Get-Location).Path
+# copies live in <repo>/.racemut/<mutant>/ (two levels below the root, like tools/racetest): ../../src and the test's own repo-root
+# lookup (wiring checks) resolve exactly as in tools/racetest; no project globs this folder
+$work = Join-Path $repo '.racemut'; Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $work -Force | Out-Null
+$proj = Get-Content tools/racetest/racetest.csproj -Raw -Encoding utf8
+$todo = @()
 foreach ($m in $mutants.GetEnumerator()) {
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
   $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw -Encoding utf8  # UTF-8 also on Windows PowerShell 5.1 (Persian patterns)
   # the Windows checkout (core.autocrlf) gives CRLF; multi-line patterns are written with `n (as in stabmutants.ps1)
   $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
   if (-not $src.Contains($pat)) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
-  $f = Join-Path ([IO.Path]::GetTempPath()) "Race-$($m.Key).cs"
+  $d = Join-Path $work $m.Key; New-Item -ItemType Directory $d -Force | Out-Null
+  $f = Join-Path $work "Race-$($m.Key).cs"   # outside the copy (not globbed twice)
   Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline -Encoding utf8
-  $out = dotnet run --project tools/racetest/racetest.csproj --configfile NuGet.Config -f net8.0 "-p:$($props[$kind])=$f" 2>&1
-  if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
-  if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL |error' | Select-Object -First 1))" }
+  Copy-Item tools/racetest/P.cs $d
+  Set-Content -Path (Join-Path $d 'racetest.csproj') -Value $proj -NoNewline -Encoding utf8   # same project file, same relative paths
+  $todo += [pscustomobject]@{ Key = $m.Key; Dir = $d; Arg = "-p:$($props[$kind])=$f" }
 }
+$cfg = Join-Path $repo 'NuGet.Config'
+$t0 = Get-Date
+$res = $todo | ForEach-Object -ThrottleLimit $Jobs -Parallel {
+  $t = Get-Date; $p = Join-Path $_.Dir 'racetest.csproj'
+  $bo = dotnet build $p --configfile $using:cfg -f net8.0 -nologo -v q $_.Arg 2>&1
+  if ($LASTEXITCODE -ne 0 -or ($bo | Select-String 'error CS')) {
+    return [pscustomobject]@{ Key = $_.Key; Line = "MUTANT $($_.Key) BROKEN (does not compile): $(($bo | Select-String 'error CS|error ' | Select-Object -First 1))"; Bad = 1; Sec = ((Get-Date) - $t).TotalSeconds } }
+  $env:RAH_FAILFAST = '1'
+  $out = dotnet run --no-build --project $p -f net8.0 2>&1; $rc = $LASTEXITCODE
+  $why = $out | Select-String '^FAIL |Unhandled|Exception' | Select-Object -First 1
+  if ($rc -eq 0) { [pscustomobject]@{ Key = $_.Key; Line = "MUTANT $($_.Key) SURVIVED (tests passed without the fix)"; Bad = 1; Sec = ((Get-Date) - $t).TotalSeconds } }
+  else { [pscustomobject]@{ Key = $_.Key; Line = "mutant $($_.Key) killed: $why"; Bad = 0; Sec = ((Get-Date) - $t).TotalSeconds } }
+}
+foreach ($k in $todo.Key) { $r = $res | Where-Object Key -eq $k; if (-not $r) { "MUTANT ${k}: no result"; $bad++; continue }; "$($r.Line) ({0:N0} s)" -f $r.Sec; $bad += $r.Bad }
+Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+"{0} race mutants in {1:N0} s ({2} at a time)" -f $todo.Count, ((Get-Date) - $t0).TotalSeconds, $Jobs
 if ($bad -gt 0) { exit 1 }
 "ALL RACE MUTANTS KILLED"
 exit 0
