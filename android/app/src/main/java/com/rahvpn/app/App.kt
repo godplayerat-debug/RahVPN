@@ -105,7 +105,9 @@ class App : Application() {
         /** تنظیمات Outline / اتصال مستقیم (methods.txt ویندوز). */
         fun methodOpts(c: Context): MethodOpts {
             val p = prefs(c)
-            return MethodOpts(Methods.find(Methods.BRANCHES, p.getString("outline.branch", null)).id, Methods.find(Methods.BRANCHES, p.getString("direct.branch", null)).id,
+            // 0.11.9: شاخه‌ها از گزینه‌های واقعی «راه خروج» (Routes.EXIT / DIRECT_EXIT)؛ قبلاً از Methods.BRANCHES (بدون «direct»)، پس
+            // «مستقیم (بدون سرور)» ذخیره نمی‌شد و دوباره «خودکار» خوانده می‌شد
+            return MethodOpts(Methods.find(Routes.EXIT, p.getString("outline.branch", null)).id, Methods.find(Routes.DIRECT_EXIT, p.getString("direct.branch", null)).id,
                 Methods.find(Methods.OUTLINE_TLS, p.getString("outline.tls", null)).id, Methods.find(Methods.OUTLINE_DNS, p.getString("outline.dns", null)).id,
                 Methods.find(Methods.DIRECT_STRATEGIES, p.getString("direct.strategy", null)).id,
                 Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) }.distinct().mapNotNull { k -> p.getString(k, null)?.let { k to it } }.toMap())

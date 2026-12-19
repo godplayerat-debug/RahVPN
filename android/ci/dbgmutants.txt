@@ -1,5 +1,4 @@
 # file|||name|||pattern|||replacement  (android-debug 0.11.6a; DebugFixTest/PlanTest/WiringTest must FAIL for each)
-Plan.kt|||direct-not-pure|||        if (method == "direct" && !autoMode) return listOf("pure")|||
 Plan.kt|||pure-foreign|||Kind.Rah -> !pure; Kind.Hybrid -> false }|||Kind.Rah -> true; Kind.Hybrid -> false }
 Plan.kt|||pure-is-nat64|||kind == Kind.Rah && !psiphon && !pure|||kind == Kind.Rah && !psiphon
 Plan.kt|||outline-no-pure|||        if (s == "race" || s == "direct") l.add("pure")|||
@@ -87,3 +86,10 @@ RaceProbe.kt|||ping-instant-socks-reply|||            if (s.getInputStream().rea
 Engines.kt|||race-winner-first-finalist|||                        val w = judge.winner(finalists)!!|||                        val w = finalists.first()
 Engines.kt|||race-no-phase2|||                    if (finalists.size == 1 || !plan.phase2) {|||                    if (true) {
 RahVpnService.kt|||service-no-scan-settings|||cancelled, wait, scanSec, fullScan)|||cancelled, wait)
+# 0.11.9: exit-prefs port (Direct «راه خروج» restored, foreign preference in Direct «خودکار», Direct/Outline foreign sibling first)
+Plan.kt|||direct-only-pure-again|||        val s = if (autoMode) "legacy"|||        if (method == "direct" && !autoMode) return listOf("pure")\n        val s = if (autoMode) "legacy"
+Plan.kt|||direct-exit-one-option|||RouteSection("direct.branch", "راه خروج", DIRECT_EXIT, "direct.region")|||RouteSection("direct.branch", "راه خروج", arrayOf(DIRECT_EXIT[1]), "direct.region")
+Plan.kt|||direct-auto-no-foreign|||m == Mode.Auto || (m == Mode.Direct && (directBranch.isNullOrEmpty() || directBranch == "race"))|||m == Mode.Auto
+RaceJudge.kt|||no-family-foreign-preference|||        if (preferForeign) for (fam in FOREIGN_FIRST_FAMILIES) {|||        if (false) for (fam in FOREIGN_FIRST_FAMILIES) {
+RaceJudge.kt|||family-foreign-any-ping|||(ir.ping < 0 || foreignClose(pingKey(fx).toDouble(), pingKey(ir).toDouble()))|||true
+App.kt|||direct-branch-old-list|||Methods.find(Routes.DIRECT_EXIT, p.getString("direct.branch", null)).id|||Methods.find(Methods.BRANCHES, p.getString("direct.branch", null)).id

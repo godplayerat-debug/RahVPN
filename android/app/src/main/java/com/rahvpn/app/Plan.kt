@@ -72,10 +72,15 @@ object Routes {
         Opt("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید"),
         Opt("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"))
     /**
-     * 0.11.6a (پورت 07d1fd2 ویندوز): «راه خروج» حالت «اتصال مستقیم» فقط مستقیمِ واقعی است (ByeDPI روی اینترنت خود کاربر، بدون هیچ سرور).
-     * قبلاً حالت «اتصال مستقیم» اندروید فقط direct-nat64 / direct-psiphon را اجرا می‌کرد (هیچ‌وقت بدون سرور نبود).
+     * 0.11.9 (پورت 0.11.6 exit-prefs ویندوز، Methods.DirectModeBranches — درخواست کاربر ۲۰۲۶-۱۲-۱۹): «راه خروج» حالت «اتصال مستقیم»
+     * دوباره چهار گزینه با برچسب صادق و پیش‌فرض «خودکار» (مستقیم بی‌سرور، Psiphon و با IPv6 NAT64 با هم؛ خروجی خارجی ترجیح دارد).
+     * 0.11.6a (پورت 07d1fd2) آن را به «فقط مستقیم» کوتاه کرده بود؛ ویندوز همان را در 55ee3f3 برگرداند.
      */
-    val DIRECT_EXIT = arrayOf(EXIT[1])
+    val DIRECT_EXIT = arrayOf(
+        Opt("race", "خودکار (پیشنهادی)", "مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد"),
+        Opt("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)"),
+        Opt("psiphon", "از راه Psiphon (با سرور)", "عبور با همین راهبرد و خروج از سرورهای Psiphon (مستقیم نیست)؛ کشور خروج را پایین‌تر انتخاب کنید"),
+        Opt("nat64", "از راه NAT64 (دروازهٔ عمومی)", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"))
     /** WireGuard / MASQUE / بخش WARP حالت Hybrid: WARP از چه راهی وصل شود. */
     val WARP = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "WARP مستقیم، WARP روی NAT64 (با IPv6) و WARP از داخل Psiphon هم‌زمان؛ اولی که وصل شد می‌ماند"),
@@ -91,7 +96,7 @@ object Routes {
 
     fun sections(m: Mode): List<RouteSection> = when (m) {
         Mode.Outline -> listOf(RouteSection("outline.branch", "راه خروج", EXIT, "outline.region"))
-        Mode.Direct -> listOf(RouteSection("direct.branch", "راه خروج", DIRECT_EXIT))
+        Mode.Direct -> listOf(RouteSection("direct.branch", "راه خروج", DIRECT_EXIT, "direct.region"))
         Mode.WireGuard -> listOf(RouteSection("wg.route", "اتصال WARP", WARP, "wg.region"))
         Mode.Masque -> listOf(RouteSection("masque.route", "اتصال WARP", WARP, "masque.region"))
         Mode.Hybrid -> listOf(RouteSection("hybrid.warp", "اتصال WARP", WARP, "hybrid.warpRegion"),
@@ -188,10 +193,10 @@ object Plan {
 
     /**
      * 0.11.6a (پورت RoutePlan.RahBranches/ModeBranches ویندوز 07d1fd2): شاخه‌های هر روش rah-outline.
-     * خودکار: NAT64 (با IPv6) و Psiphon مثل قبل. حالت «اتصال مستقیم»: فقط pure. Outline: race = pure + NAT64 (با IPv6) + Psiphon.
+     * خودکار: NAT64 (با IPv6) و Psiphon مثل قبل. Outline و (0.11.9، exit-prefs) «اتصال مستقیم»: race = pure + NAT64 (با IPv6) + Psiphon،
+     * direct = pure، psiphon / nat64 = همان شاخه.
      */
     fun rahBranches(method: String, sel: String, autoMode: Boolean, v6: Boolean, hasPsiphon: Boolean): List<String> {
-        if (method == "direct" && !autoMode) return listOf("pure")
         val s = if (autoMode) "legacy" else if (sel != "direct" && sel != "psiphon" && sel != "nat64") "race" else sel
         val l = ArrayList<String>()
         if (s == "race" || s == "direct") l.add("pure")
@@ -200,8 +205,8 @@ object Plan {
         return l
     }
 
-    /** 0.11.9 (RaceJudge.PrefersForeign ویندوز): ترجیح خروجی خارجی (رفع تحریم) در انتخاب نهایی مسابقه — حالت «خودکار». */
-    fun prefersForeign(m: Mode, directBranch: String?): Boolean = m == Mode.Auto
+    /** 0.11.9 (RaceJudge.PrefersForeign ویندوز): ترجیح خروجی خارجی (رفع تحریم) در انتخاب نهایی مسابقه — «خودکار» و (exit-prefs) «اتصال مستقیم» با راه خروج «خودکار». */
+    fun prefersForeign(m: Mode, directBranch: String?): Boolean = m == Mode.Auto || (m == Mode.Direct && (directBranch.isNullOrEmpty() || directBranch == "race"))
 
     /** پیشوند NAT64 → نشانی دروازهٔ WARP (WireGuard 162.159.192.1:2408، MASQUE 162.159.198.1:443). */
     fun warpNat64Peer(prefix: String, wg: Boolean) = if (wg) "[${prefix}a29f:c001]:2408" else "[${prefix}a29f:c601]:443"

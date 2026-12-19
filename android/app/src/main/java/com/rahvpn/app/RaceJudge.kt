@@ -125,8 +125,10 @@ class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = Rac
         const val FOREIGN_TOLERANCE = 2.0; const val FOREIGN_SLACK_MS = 200.0
         const val TIE_TOLERANCE = 1.10
         const val BW_BYTES = 256_000; const val BW_WEIGHT = 0.25; const val BW_MAX_PENALTY = 3000.0
+        /** 0.11.6 exit-prefs (مورد ۵): خانواده‌هایی که خروجی خارجی‌شان بر خروجی ایرانِ همان خانواده ترجیح دارد (۲ برابر + ۲۰۰). */
+        val FOREIGN_FIRST_FAMILIES = listOf("Direct", "Outline")
 
-        fun foreignClose(foreign: Double, best: Double) = !foreign.isInfinite() && foreign >= 0 && best >= 0 && foreign >= 0
+        fun foreignClose(foreign: Double, best: Double) = !foreign.isInfinite() && foreign >= 0 && best >= 0 && foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS
 
         /** ترجیح خروجی خارجی: «خودکار». (0.11.6 exit-prefs: و «اتصال مستقیم» با راه خروج «خودکار»؛ Plan.prefersForeign) */
         fun prefersForeign(m: Mode, directBranch: String?) = Plan.prefersForeign(m, directBranch)
@@ -198,6 +200,11 @@ class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = Rac
     /** مرحلهٔ ۱: بهترینِ پینگ هر خانواده، بعد n تای اول؛ در ترجیح خارجی اگر هیچ نامزدی خارجی نیست، بهترین خارجی جای آخری. */
     fun pickFinalists(n: Int = -1): List<Entry> {
         val best = list.groupBy { it.group }.values.map { g -> g.sortedWith(byPingThenTime).first() }.sortedWith(byPingThenTime).toMutableList()
+        // 0.11.6 exit-prefs: در Direct و Outline خروجی خارجیِ همان خانواده اگر تا ۲ برابر + ۲۰۰ پینگ خروجی ایرانش باشد جای آن را می‌گیرد
+        if (preferForeign) for (fam in FOREIGN_FIRST_FAMILIES) {
+            val ir = best.firstOrNull { it.group == fam }; val fx = best.firstOrNull { it.group == "$fam+exit" }
+            if (ir != null && fx != null && fx.ping >= 0 && (ir.ping < 0 || foreignClose(pingKey(fx).toDouble(), pingKey(ir).toDouble()))) best.remove(ir)
+        }
         val k = if (n < 0) budget.finalists else n
         val top = best.take(k).toMutableList()
         if (preferForeign && k > 0 && top.size == k && top.none { it.foreign }) {

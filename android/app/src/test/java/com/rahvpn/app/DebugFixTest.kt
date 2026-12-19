@@ -9,12 +9,14 @@ import org.junit.Test
 class DebugFixTest {
     private fun names(m: Mode, v6: Boolean = false, o: MethodOpts = MethodOpts()) = Plan.specs(m, v6, null, o).map { it.name }
 
-    // ── «اتصال مستقیم» = واقعاً بدون سرور (پورت 07d1fd2 ویندوز) ──
+    // ── «اتصال مستقیم» با راه خروج «مستقیم (بدون سرور)» = واقعاً بدون سرور (07d1fd2)؛ 0.11.9: باقی گزینه‌ها برگشتند (exit-prefs 55ee3f3) ──
     @Test fun directModeIsServerless() {
-        for (v6 in listOf(false, true)) for (b in listOf("race", "psiphon", "nat64", "direct")) {
-            val l = Plan.specs(Mode.Direct, v6, null, MethodOpts(directBranch = b))
+        for (v6 in listOf(false, true)) {
+            val l = Plan.specs(Mode.Direct, v6, null, MethodOpts(directBranch = "direct"))
             assertEquals(listOf("direct-pure"), l.map { it.name })
             assertFalse(l[0].foreign); assertFalse(l[0].nat64); assertFalse(l[0].psiphon); assertTrue(l[0].pure)
+            // «خودکار» (پیش‌فرض) همیشه مستقیم بی‌سرور را هم دارد
+            assertEquals("direct-pure", Plan.specs(Mode.Direct, v6, null, MethodOpts(directBranch = "race")).first().name)
         }
     }
     @Test fun outlineRaceHasPureBranch() {
@@ -27,8 +29,14 @@ class DebugFixTest {
         assertTrue("direct-nat64" in a && "direct-psiphon" in a && "outline-nat64" in a && "outline-psiphon" in a)
         assertFalse(a.any { it.endsWith("-pure") })
     }
-    @Test fun directExitOptionsOnlyServerless() {
-        assertEquals(listOf("direct"), Routes.sections(Mode.Direct).single().options.map { it.id })
+    @Test fun directExitOptionsRestored() {
+        // 0.11.9 (exit-prefs ویندوز Methods.DirectModeBranches): چهار گزینه، اولی (پیش‌فرض) «خودکار»، برچسب‌های صادق
+        val d = Routes.sections(Mode.Direct).single()
+        assertEquals(listOf("race", "direct", "psiphon", "nat64"), d.options.map { it.id })
+        assertEquals(listOf("خودکار (پیشنهادی)", "مستقیم (بدون سرور)", "از راه Psiphon (با سرور)", "از راه NAT64 (دروازهٔ عمومی)"), d.options.map { it.title })
+        assertEquals("direct.region", d.regionKey)
+        assertEquals("race", MethodOpts().directBranch)
+        assertTrue(d.options.drop(1).none { it.title.contains("خودکار") } && !d.options[2].title.contains("بدون سرور") && !d.options[3].title.contains("بدون سرور"))
         assertEquals(listOf("race", "direct", "psiphon", "nat64"), Routes.sections(Mode.Outline).single().options.map { it.id })
     }
 

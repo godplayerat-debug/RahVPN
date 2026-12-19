@@ -82,8 +82,8 @@ class RahVpnService : VpnService() {
         if (region != null) State.log("کشور سایفون: ${MainActivity.regionName(region)}")
         val opts = App.methodOpts(this)
         when (mode) {
-            Mode.Outline -> State.log("Outline: شاخه ${Methods.find(Methods.BRANCHES, opts.outlineBranch).title} • TLS ${Methods.find(Methods.OUTLINE_TLS, opts.outlineTls).title} • DNS ${Methods.find(Methods.OUTLINE_DNS, opts.outlineDns).title}")
-            Mode.Direct -> State.log("اتصال مستقیم (ByeDPI): شاخه ${Methods.find(Methods.BRANCHES, opts.directBranch).title} • راهبرد ${Methods.find(Methods.DIRECT_STRATEGIES, opts.directStrategy).title}")
+            Mode.Outline -> State.log("Outline: راه خروج ${Methods.find(Routes.EXIT, opts.outlineBranch).title} • TLS ${Methods.find(Methods.OUTLINE_TLS, opts.outlineTls).title} • DNS ${Methods.find(Methods.OUTLINE_DNS, opts.outlineDns).title}")
+            Mode.Direct -> State.log("اتصال مستقیم (ByeDPI): راه خروج ${Methods.find(Routes.DIRECT_EXIT, opts.directBranch).title} • راهبرد ${Methods.find(Methods.DIRECT_STRATEGIES, opts.directStrategy).title}")
             Mode.Hybrid -> State.log("حالت Hybrid: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ «مستقیم» و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود")
             else -> {}
         }

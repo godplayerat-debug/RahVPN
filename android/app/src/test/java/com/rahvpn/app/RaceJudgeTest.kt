@@ -257,4 +257,40 @@ class RaceJudgeTest {
         val m = src("MainActivity.kt")
         assertTrue("settings rows", m.contains("row(\"زمان اسکن\"") && m.contains("putInt(\"scanSec\", v)") && m.contains("row(\"نوع اتصال\"") && m.contains("putString(\"scanKind\", ScanKind.format(v))"))
     }
+
+    // ── 0.11.6 exit-prefs (مورد ۵): در Direct و Outline خروجی خارجیِ همان خانواده بر خروجی ایران ترجیح دارد (۲ برابر + ۲۰۰) ──
+    @Test fun familyForeignFirst() {
+        val j = RaceJudge(true)
+        val pure = j.connected("direct-pure", false, s(1.0)).apply { ping = 40 }
+        val n64 = j.connected("direct-nat64", true, s(3.0)).apply { ping = 120 }
+        j.connected("wg", false, s(1.0)).ping = 50; j.connected("masque", false, s(1.0)).ping = 55
+        val f = j.pickFinalists(3)
+        assertTrue("REPRO exit-prefs: Direct family sends its foreign exit, not the faster Iranian one, to phase 2", n64 in f && pure !in f)
+        val k = RaceJudge(true)
+        val op = k.connected("outline-pure", false, s(1.0)).apply { ping = 40 }; val ops = k.connected("outline-psiphon", true, s(4.0)).apply { ping = 250 }
+        val kf = k.pickFinalists(3)
+        assertTrue("REPRO exit-prefs: same for Outline", ops in kf && op !in kf)
+        val m = RaceJudge(true)
+        val mp = m.connected("direct-pure", false, s(1.0)).apply { ping = 40 }; m.connected("direct-nat64", true, s(3.0)).ping = 400
+        assertTrue("a far foreign sibling (> 2x+200) does not push out the Iranian one", mp in m.pickFinalists(3))
+        val q = RaceJudge(false)
+        val qp = q.connected("direct-pure", false, s(1.0)).apply { ping = 40 }; q.connected("direct-nat64", true, s(3.0)).ping = 120
+        assertTrue("no foreign preference: both stay (by ping)", qp in q.pickFinalists(3))
+    }
+
+    // ── 0.11.6 exit-prefs (مورد ۱): «راه خروج» خودکار در حالت مستقیم = همه با هم و ترجیح خروجی خارجی ──
+    @Test fun directAutoPrefersForeign() {
+        assertTrue("Auto always; Direct «خودکار» (race / unset); not Direct «مستقیم»/Psiphon or other modes",
+            Plan.prefersForeign(Mode.Auto, "direct") && Plan.prefersForeign(Mode.Direct, "race") && Plan.prefersForeign(Mode.Direct, null) && Plan.prefersForeign(Mode.Direct, "")
+                && !Plan.prefersForeign(Mode.Direct, "direct") && !Plan.prefersForeign(Mode.Direct, "psiphon") && !Plan.prefersForeign(Mode.Outline, "race") && !Plan.prefersForeign(Mode.WireGuard, "race"))
+        val j = RaceJudge(Plan.prefersForeign(Mode.Direct, "race"))
+        val pure = j.connected("direct-pure", false, s(1.0)).apply { ping = 40 }
+        val n64 = j.connected("direct-nat64", true, s(3.0)).apply { ping = 110 }
+        val f = j.pickFinalists()
+        j.scored(pure, rep(80, 10)); j.scored(n64, rep(200, 10))
+        assertTrue("REPRO exit-prefs: Direct «خودکار» picks the foreign exit (NAT64) over the faster Iranian one",
+            j.winner(listOf(pure, n64)) === n64 && j.pingWinner(listOf(pure, n64)) === n64 && n64 in f)
+        val a = src("App.kt")
+        assertTrue("saved exit read from the real options (Methods.BRANCHES had no «direct»)", a.contains("Methods.find(Routes.EXIT, p.getString(\"outline.branch\", null)).id, Methods.find(Routes.DIRECT_EXIT, p.getString(\"direct.branch\", null)).id"))
+    }
 }
