@@ -369,7 +369,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: BPB-Warp-Scanner port unit test (0.12.0 — BPB constants and Iran noise, endpoint generation, network-quality 3/5/7 tries, registration parse, Xray scan/engine configs, real-delay schedule with a fake xray, per-network cache) + mutants, net8 and net48
         shell: pwsh
-        timeout-minutes: 12
+        # 0.12.0-test: 32 mutants (NAT64 on BPB added 12); 24 took 12 min on the runner (CI 50510595499) → 20 min
+        timeout-minutes: 20
         run: |
           ./tools/suite/both.ps1 tools/bpbtest/bpbtest.csproj bpb-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
