@@ -65,11 +65,32 @@ handshake scan on the same line: 2.0 s (level 30, 50 endpoints) / 4.1 s (unlimit
 100 ms stagger + real HTTP through WireGuard) but measures what matters; repeat connects on the same network use the cache (0 s).
 Generated configs pass `xray run -test`. Through the engine config: `warp=on`.
 
-## Not done yet (scope widened 16:34: replace ALL scanners)
-- MASQUE endpoint scan (`masque4`, NAT64 masque) — still 0.11.9 TCP/TLS scan.
-- WireGuard over NAT64 (`wg-nat64-*`) — still 0.11.9 handshake scan.
-- Cloudflare clean IP (rah-outline Outline/Direct/Hybrid), Google edge clean IP (Hybrid), NAT64 gateway selection — still ours.
-See the report for the proposed tool per scan.
+## State (2026-12-19 17:05 Tehran)
+- Pushed: `76c5c52` (= local 8486072) on `feature/bpb-scan`. CI run **50492959472** started 16:5x (result not known when this
+  was written; engine fetch incl. pinned xray passed). This doc commit is `[skip ci]`.
+- Next step when CI is green: x64 zip `RahVPN-0.12.0-test-Windows-x64.zip` → PC `C:\RahVPN-test\0.12.0-bpb` (close running
+  RahVPN first; at 17:0x the user's PC was running VPN-Engine-v8 + aether + sing-box + psiphon).
+
+## Not done yet — plan for the next session (user widened scope 16:34: replace ALL scanners with proven ones)
+Scans still our own in the Windows app:
+1. **MASQUE** (`masque4`, `masque-nat64-*` in EndpointScan: TCP connect + TLS SNI www.cloudflare.com to 162.159.198.1/.2).
+   Pick: **warpscout** (vernette/warpscout, MIT, Go, v0.19.0, 869★, active Dec 2026). It scans `masque` (QUIC) and `masque-h2`
+   (TCP; whole 162.159.198.0/24 + 199.0/24 answer per its docs, ≥3 attempts each) with in-tunnel verification (`-P`), and has
+   `find-sni -p masque-h2` to find an SNI that passes DPI. Plan: bundle `warpscout.exe` (windows_amd64 v0.19.0, pin sha256),
+   `warpscout register` once into an id dir, `warpscout scan -p masque-h2 -P -json -no-report -table-off [-masque-sni X]`,
+   parse `best`/`working` (schema/warpscout-v1.schema.json), feed best to aether `--masque --h2 --peer`; check whether aether
+   needs the same SNI (it may not have an SNI flag → then run MASQUE through warpscout `socks`/usque instead). Sandbox test
+   2026-12-19: masque-h2 0/70 passed data from the sandbox network (inconclusive; awg/wg not tried to completion).
+2. **WireGuard over NAT64** (`wg-nat64-*`, handshake scan). Plan: same BPB method (Xray + noise + real delay) with endpoints
+   embedded in each NAT64 /96 prefix (BpbWarp.Generate → ScanPlan.Embed), separate cache key per gateway.
+3. **Cloudflare clean IPs**: the Windows app has no CF clean-IP scan of its own today (gool/mim use aether's internal scan).
+   Candidates: SenPaiScanner (MatinSenPai, MIT, Go, 2.5k★, Iran-focused, Oct 2026), CFScanner (MortezaBashsiz, GPL-3,
+   1.8k★, Iran-focused, Aug 2026), XIU2/CloudflareSpeedTest (GPL-3, 30.7k★, China-focused). Pick by evidence: SenPaiScanner
+   first (Iran, MIT, newest) — read its source before deciding; needed only if a method gets a CF-IP input.
+4. **Google edge clean IPs** (Hybrid, rah-outline `google.go` scanGoogle: TLS probe on sampled Google ranges). No well-known
+   dedicated Google scanner found yet; plan: apply the chosen CF scanner's method (real HTTPS delay + speed) to Google ranges.
+5. **NAT64 gateway selection** (rah-outline `nat64.go`): no known tool; keep, or rank by real delay like BPB.
+6. aether's own fallback scans (`--scan turbo`) stay as last resort.
 
 ## Unverified
 Not run in Iran; Windows build/GUI only via CI; real-app connect on BPB endpoints only as far as CI's GUI tests exercise
