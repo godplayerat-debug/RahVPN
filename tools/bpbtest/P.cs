@@ -261,10 +261,14 @@ static class P {
 		Ok("run-answered-only", o.Ranked.Count == want.Count && o.Ranked.All(r => FakeXray.Delay(r.Endpoint) >= 0), $"{o.Ranked.Count} vs {want.Count}");
 		// within one Windows timer tick (Task.Delay granularity ~15.6 ms; fake delays are 6 ms apart)
 		Ok("run-best-is-fastest", o.Ranked.Count > 0 && FakeXray.Delay(o.Ranked[0].Endpoint) - FakeXray.Delay(want[0]) <= 16, $"{o.Ranked.FirstOrDefault()?.Endpoint} {o.Ranked.FirstOrDefault()?.Latency} ms (fake {FakeXray.Delay(o.Ranked.FirstOrDefault()?.Endpoint ?? "")} vs min {FakeXray.Delay(want[0])})");
-		// rank respects real delay: every pair whose fake delays differ by ≥ 40 ms is in order
-		bool ordered = true;
-		for (int i = 0; i < o.Ranked.Count; i++) for (int j = i + 1; j < o.Ranked.Count; j++) if (FakeXray.Delay(o.Ranked[i].Endpoint) - FakeXray.Delay(o.Ranked[j].Endpoint) >= 40) ordered = false;
-		Ok("run-ranked-by-real-delay", ordered);
+		// rank respects real delay: the list is in order of its measured average (BPB's rule), and every pair whose fake delays differ
+		// by ≥ 100 ms is in order. Was ≥ 40 ms: one stalled try of 3 on a loaded net48 runner adds ≥ 40 ms to an average (CI 50518172005,
+		// net48 «run-ranked-by-real-delay» after it had passed in 50514267219) — 100 ms needs a 300 ms stall.
+		bool ordered = true; string inv = "";
+		for (int i = 0; i + 1 < o.Ranked.Count; i++) if (o.Ranked[i].Latency > o.Ranked[i + 1].Latency) { ordered = false; inv += $" avg {o.Ranked[i].Latency}>{o.Ranked[i + 1].Latency};"; }
+		for (int i = 0; i < o.Ranked.Count; i++) for (int j = i + 1; j < o.Ranked.Count; j++)
+			if (FakeXray.Delay(o.Ranked[i].Endpoint) - FakeXray.Delay(o.Ranked[j].Endpoint) >= 100) { ordered = false; inv += $" fake {FakeXray.Delay(o.Ranked[i].Endpoint)}({o.Ranked[i].Latency})>{FakeXray.Delay(o.Ranked[j].Endpoint)}({o.Ranked[j].Latency});"; }
+		Ok("run-ranked-by-real-delay", ordered, inv.Trim());
 		// every endpoint gets exactly the tries the network test chose (3 on a good line; the loopback «line» of a loaded Windows
 		// runner sometimes measures one ~500 ms outlier → BPB jitter ≥ 5 → moderate → 5, CI 50512647155/50513024194). The 3/5/7 rule
 		// itself: net-* (pure) and run-moderate-5-tries.
