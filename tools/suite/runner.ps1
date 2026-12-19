@@ -9,7 +9,7 @@
 # -Override <json> maps a step-name prefix to a local script (PC copies of the CI downloads; same sha256 pins).
 # Results: <Out>\run.log (one line per step, «NN name rc=… in …s»), <Out>\logs\*, <Out>\results.json, <Out>\report.html.
 param([string]$Sha, [string]$Repo = (Get-Location).Path, [string]$Out = 'C:\RahVPN-build\full', [string]$Override = '',
-      [int]$Repeat = 1, [int]$Lanes = 4, [string]$ChatDir = '', [int]$OwnerWaitMin = 60, [string[]]$Only = @(), [switch]$NoGate, [string]$Workflow = '.github/workflows/rahvpn.yml')
+      [int]$Repeat = 1, [int]$Lanes = 4, [string]$ChatDir = '', [int]$OwnerWaitMin = 60, [string]$RestoreFirst = '', [string[]]$Only = @(), [switch]$NoGate, [string]$Workflow = '.github/workflows/rahvpn.yml')
 $ErrorActionPreference = 'Continue'
 $L = Join-Path $Out 'logs'; $log = Join-Path $Out 'run.log'; $tmpD = Join-Path $Out 'tmp'
 New-Item -ItemType Directory $L, $tmpD -Force | Out-Null
@@ -117,6 +117,8 @@ if ($net.Count -and -not $NoGate) {
       if ((Owner) -or (OtherTun) -or -not $okSaid) { $gateOk = $false; Say 'باشه، آزمون‌های شبکه این بار اجرا نشد. می‌توانی RahVPN خودت را استفاده کنی.' }
       else { Log 'gate: owner closed his RahVPN himself'; Say 'ممنون. آزمون‌های شبکه شروع شد (اینترنت چند بار قطع و وصل می‌شود). وقتی تمام شد همین‌جا خبر می‌دهم.' } } }
   if (-not $owner) { Log "gate: owner's RahVPN not running" }
+  # -RestoreFirst <dir>: the owner's app data snapshot to put back before the network steps (e.g. taken before an earlier run)
+  if ($gateOk -and $RestoreFirst -and (Test-Path $RestoreFirst)) { & robocopy $RestoreFirst $ad /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null; Log "gate: app data reset from $RestoreFirst (rc=$LASTEXITCODE)" }
   $bk = "C:\RahVPN-test\appdata-backup-$(Get-Date -f yyyyMMdd-HHmm)"
   if (Test-Path $ad) { & robocopy $ad $bk /E /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null; Log "gate: backed up $ad -> $bk ($((Get-ChildItem $bk -Recurse -File).Count) files)" } else { $bk = $null }
 }
