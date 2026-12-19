@@ -11,7 +11,8 @@ $script:log = "direct-exit-test$Tag.log"
 . "$PSScriptRoot/appdrive.ps1"
 $ids = @('race', 'direct', 'psiphon', 'nat64')   # Methods.DirectModeBranches order = the combo's items
 $allowed = @{ race = @('direct-pure', 'direct-nat64', 'direct-psiphon'); direct = @('direct-pure'); psiphon = @('direct-psiphon'); nat64 = @('direct-nat64') }
-$port = @{ 'direct-pure' = 10856; 'direct-nat64' = 10850; 'direct-psiphon' = 10854 }
+# stats endpoint = the rah-outline front of each branch (Engines.cs ports: psiphon SOCKS 10854 is aether's, its rah-outline helper is 10852)
+$port = @{ 'direct-pure' = 10856; 'direct-nat64' = 10850; 'direct-psiphon' = 10852 }
 $fail = 0
 function Bad($m) { Log "  FAIL: $m"; $script:fail++ }
 $own = (curl.exe -4 -s -m 12 https://api.ipify.org) -join ''
