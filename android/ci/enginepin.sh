@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# 0.11.6a: the Android rah-outline engine must carry the desktop engine fixes of 0.11.2-0.11.6 (Android was pinned to 2303812,
+# Dec 16, without any of them). Usage: bash android/ci/enginepin.sh DIR   (DIR = checked-out src/outline). Exit 1 = a fix is missing.
+D="${1:-desktop/src/outline}"; bad=0
+chk() { grep -q "$2" "$D/$1" 2>/dev/null && echo "ok   $3" || { echo "MISSING $3 ($1: $2)"; bad=1; }; }
+chk resolver.go 'tcpDNSServers'                     '7db5b0f DNS over TCP 53 when every DoH handshake is cut (Direct E110 / Hybrid E118)'
+chk socks.go    'func relayPair'                    '109fd40 relays end when one side fails (leaked socket pairs on a dead tunnel)'
+chk resolver.go 'singleflight\|inflight\|flight'    'b451d4e concurrent lookups of one name share one DoH race'
+chk hybrid_run.go 'warmTimeout'                     '3413a30 Hybrid warm-up never hangs'
+chk hybrid.go   'googleForeignExitSuffixes'         '581b9de sanctioned Google services leave on WARP'
+chk hybrid_run.go 'directUpstream'                  'Android -direct-upstream (was engine-patches/0001)'
+exit $bad

@@ -29,6 +29,8 @@ object State {
     @Volatile var error: String? = null
     /** تاخیر از داخل تونل (ms؛ ‎-1 = نامعلوم)، IP و کشور خروجی */
     @Volatile var ping = -1
+    /** 0.11.6a: «متصل ولی داده رد نمی‌کند» (status = On؛ پایش پیوسته و ترمیم خودکار) — قرمز در صفحهٔ اصلی */
+    @Volatile var noData = false
     @Volatile var exitIp: String? = null
     @Volatile var exitLoc: String? = null
     /** v0.10.6: اعلان‌ها (آخرین فهرست خوانده‌شده از configs.json؛ اگر اینترنت نبود فهرست قبلی می‌ماند) */

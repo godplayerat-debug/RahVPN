@@ -133,11 +133,17 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     val psiphon = spec.psiphon; val nat64 = spec.nat64; val foreign = spec.foreign
     val outline = spec.kind != Spec.Kind.Aether
     val direct = name.startsWith("direct-")
+    /** 0.11.6a: مستقیمِ واقعی (outline-pure / direct-pure): بدون NAT64 و Psiphon؛ خروجی = اینترنت خود کاربر (ایران). */
+    val pure = spec.pure
+    /** 0.11.6a: تأخیر شروع (موج‌های StartPlan در خودکار؛ هرگز کمتر از تأخیر خود روش). */
+    @Volatile var startDelay = spec.delay
+        private set
+    fun startAfter(sec: Int) { if (sec > startDelay) { startDelay = sec; stage = "در صف شروع (ثانیهٔ $sec)" } }
     val hybrid = spec.kind == Spec.Kind.Hybrid
     val helperPort = spec.helperPort
     val title: String get() = when {
         hybrid -> "Hybrid"
-        outline -> (if (direct) "اتصال مستقیم" else "Outline") + if (psiphon) " + Psiphon" else " + NAT64"
+        outline -> (if (direct) (if (pure) "اتصال مستقیم" else "ByeDPI") else "Outline") + if (psiphon) " + Psiphon" else if (pure) " (بدون سرور)" else " + NAT64"
         spec.reverse -> "WARP از داخل Psiphon"
         psiphon -> "Psiphon"; nat64 -> "اتصال با NAT64"; name == "wg" -> "WireGuard"
         name.startsWith("gool") || name == "mim" -> "WARP در WARP"
@@ -146,12 +152,16 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     private val lib = ctx.applicationInfo.nativeLibraryDir
     private val workDir = ctx.filesDir
     private val idDir = File(ctx.filesDir, "id/$name").apply { mkdirs() }.path
+    /** 0.11.6a: پوشهٔ دادهٔ Psiphon (PsiphonDirs.key: Hybrid با همتای حالت جدا مشترک). */
+    private val psDir = File(ctx.filesDir, "id/${PsiphonDirs.key(name)}/psiphon").path
     private val logs = File(ctx.filesDir, "logs").apply { mkdirs() }
     private val argv: List<String>?
     private val helperArgv: List<String>?
     private val warps: List<Candidate>?
     /** Hybrid: موتور بالادست بخش «اتصال مستقیم» (NAT64 یا Psiphon)؛ null = مستقیم واقعی. */
     private val upstream: Candidate?
+    internal val upstreamC get() = upstream
+    internal val warpsC get() = warps ?: emptyList()
     private val lock = Any()
     @Volatile private var proc: Proc? = null
     @Volatile private var helper: Proc? = null
@@ -175,7 +185,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 // با --psiphon پروکسی خروجی خارجی روی --psiphon-bind است (= port)؛ تونل خود aether روی port+10
                 val chained = "--psiphon" in spec.args.split(" ")
                 // WARP از داخل Psiphon (--psiphon-reverse): تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک 1821)
-                val ps = if (!psiphon) emptyList() else listOf("--psiphon-bin", "$lib/libpsiphon.so", "--psiphon-dir", "$id/psiphon") +
+                val ps = if (!psiphon) emptyList() else listOf("--psiphon-bin", "$lib/libpsiphon.so", "--psiphon-dir", psDir) +
                     (if (chained) listOf("--psiphon-bind", "127.0.0.1:$port") else listOf("--psiphon-config", dnsConfig(ctx, id))) +
                     (if (spec.reverse) listOf("--psiphon-bind", "127.0.0.1:${port + 100}") else emptyList()) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList())
@@ -185,12 +195,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             }
             Spec.Kind.Rah -> {
                 // شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
-                val n64 = if (v6) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
+                val n64 = if (v6 && !spec.pure) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
                 helperArgv = listOf("$lib/librahoutline.so", "-mode", if (direct) "direct" else "outline", "-listen", "127.0.0.1:$helperPort") + n64 +
                     listOf("-cache", "$id/strategy", "-find-timeout", "75s") + spec.engineArgs.split(" ").filter { it.isNotEmpty() } +
                     (if (direct) listOf("-ciadpi", "$lib/libciadpi.so") else emptyList())
                 argv = if (!psiphon) null else listOf("$lib/libaether.so", "--psiphon-only", "--psiphon-bin", "$lib/libpsiphon.so",
-                    "--psiphon-config", dnsConfig(ctx, id), "--upstream", "socks5://127.0.0.1:$helperPort", "--psiphon-dir", "$id/psiphon") +
+                    "--psiphon-config", dnsConfig(ctx, id), "--upstream", "socks5://127.0.0.1:$helperPort", "--psiphon-dir", psDir) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList()) +
                     aetherTail(port, "-4", "--quick-reconnect")
                 warps = null; upstream = null
@@ -213,6 +223,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     private fun logFile(n: String) = File(logs, "$n.log")
     val logName get() = if (outline && !psiphon) name else "aether-$name"
 
+    /** 0.11.6a: پوشهٔ Psiphon نیست → از گرم‌ترین پوشهٔ موجود کپی (قبل از اجرا؛ PsiphonDirs). */
+    fun seedPsiphon(): Boolean {
+        if (!psiphon) return false
+        val to = File(psDir); return PsiphonDirs.seed(PsiphonDirs.seedSource(File(ctx.filesDir, "id"), PsiphonDirs.key(name)), to)
+    }
+
     /** موتور این روش (بعد از برنده شدن) هنوز زنده است؟ */
     val engineAlive: Boolean get() = if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) else proc?.exited == false
 
@@ -226,9 +242,9 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     fun run(): Boolean = if (outline) runRah() else runAether()
 
     private fun runAether(): Boolean {
-        val t0 = System.currentTimeMillis(); var irHits = 0; var restarts = 0
+        var t0 = System.currentTimeMillis(); var irHits = 0; var restarts = 0
         try {
-            if (spec.delay > 0) sleepUnlessCancelled(spec.delay * 1000L)
+            if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() } // زمان اتصال بدون انتظار صف
             if (!spawn()) return false
             while (!cancelled && System.currentTimeMillis() - t0 < 180_000) {
                 sleepUnlessCancelled(1500)
@@ -261,10 +277,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
      * شاخهٔ NAT64 و Hybrid: trace واقعی از داخل همان SOCKS. شاخهٔ Psiphon: بعد aether --psiphon-only --upstream روی همین موتور.
      */
     private fun runRah(): Boolean {
-        val t0 = System.currentTimeMillis(); var irHits = 0
+        var t0 = System.currentTimeMillis(); var irHits = 0
         fun el() = (System.currentTimeMillis() - t0) / 1000
         val method = if (hybrid) "Hybrid" else if (direct) "اتصال مستقیم" else "Outline"
         try {
+            // 0.11.6a: موج شروع (StartPlan) — جستجوی راهبرد Outline/مستقیم سنگین است و در خودکار دیرتر شروع می‌شود
+            if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() }
             synchronized(lock) {
                 if (cancelled) return false
                 helper = Proc(helperArgv!!, workDir, logFile(name), false, name)
@@ -316,7 +334,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     if (h.exited) { why = "[${Err.EngineExited}] موتور $method بسته شد"; return false }
                     if (t == null) { stage = "بررسی خروجی"; sleepUnlessCancelled(1500); continue }
                     // Hybrid رفع فیلتر است (مستقیم = IP خود شما، WARP = IP هم‌منطقه)؛ خروجی ایران رد نمی‌شود
-                    if (!hybrid && t.loc.equals("IR", ignoreCase = true)) {
+                    if (!hybrid && !pure && t.loc.equals("IR", ignoreCase = true)) {
                         stage = "خروجی ایران"
                         if (++irHits >= 3) { why = "[${Err.ExitIran}] خروجی NAT64 ایران بود"; return false }
                         sleepUnlessCancelled(1500); continue
@@ -368,6 +386,37 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             }
         }
         return r
+    }
+
+    /**
+     * 0.11.6a (پورت RestartEngine ویندوز / LinkHealth): اجرای دوبارهٔ موتور(های) همین روش روی همان پورت‌ها، در حالی که TUN و hev
+     * می‌مانند (اتصال‌های گیرکرده بسته می‌شوند و موتور با نشانی قبلی سریع وصل می‌شود). false اگر روش لغو شده.
+     */
+    fun restartEngine(): Boolean {
+        if (cancelled) return false
+        killTree()
+        warps?.forEach { it.killTree() }
+        Ports.waitFree(localPorts, 3000)   // موتور تازه روی همان پورت‌ها (بدون E103 از پورت هنوز بسته)
+        synchronized(lock) {
+            if (cancelled) return false
+            if (helperArgv != null) helper = Proc(helperArgv, workDir, logFile(name), true, name)
+            if (argv != null) proc = Proc(argv, workDir, logFile("aether-$name"), true, "aether-$name")
+        }
+        warps?.forEach { w -> synchronized(w.lock) { if (!w.cancelled && w.argv != null) w.proc = Proc(w.argv, w.workDir, w.logFile("aether-${w.name}"), true, "aether-${w.name}") } }
+        upstream?.restartEngine()
+        return true
+    }
+
+    /** پورت‌های محلی این روش (SOCKS، موتور کمکی، ciadpi، پورت داخلی aether زنجیره‌ای / Psiphon). */
+    val localPorts: List<Int> get() {
+        val l = ArrayList<Int>(); l.add(port)
+        if (helperPort > 0) l.add(helperPort)
+        if (direct || hybrid) l.add(helperPort + 1)
+        if (!outline && "--psiphon" in spec.args.split(" ")) l.add(port + 10)
+        if (spec.reverse) l.add(port + 100)
+        warps?.forEach { l.addAll(it.localPorts) }; upstream?.let { l.addAll(it.localPorts) }
+        if (hybrid) l.add(HYBRID_GOOGLE_PORT)
+        return l.distinct()
     }
 
     /** فقط اجرای پروسه (بدون آزمون): موتور aether، یا موتور rah-outline برای بالادست NAT64. */
@@ -440,6 +489,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         @Volatile var freshScan = false
         /** نتیجهٔ آخرین تشخیص IPv6 مسابقه. */
         @Volatile var lastV6 = false
+        /** 0.11.6a: خلاصهٔ آخرین مسابقهٔ ناموفق (RaceSummary) برای گزارش E102. */
+        @Volatile var lastFailure: String? = null
 
         /** کاندیداهای یک حالت انتخابی (Plan.specs = Candidate.For ویندوز). */
         fun forMode(ctx: Context, m: Mode, region: String?, opts: MethodOpts, v6: Boolean): List<Candidate> =
@@ -537,7 +588,14 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
          * همهٔ روش‌ها هم‌زمان (RaceAsync ویندوز)؛ روش‌های با خروجی غیرایرانی برتری دارند: اگر روش دیگری زودتر وصل شد،
          * تا مدتی متناسب با زمان آن (۱۰ تا ۳۰ ثانیه) منتظر آن‌ها می‌مانیم. سقف کل: Plan.deadline (۹۰ / ۱۵۰ Hybrid / ۱۸۰ Outline و مستقیم).
          */
-        fun race(ctx: Context, mode: Mode, region: String?, opts: MethodOpts, log: (String) -> Unit, cancelled: () -> Boolean): Candidate? {
+        /**
+         * 0.11.6a (پورت WaitPortsFreeAsync ویندوز، E108): پورت‌های روش‌ها تا ۵ ثانیه باید آزاد شوند. قبلاً بلافاصله بعد از قطع/لغو،
+         * موتوری که هنوز بسته نشده بود پورت را نگه می‌داشت، موتور تازه روی همان پورت bind نمی‌کرد و همان لحظه «موتور بسته شد» (E103)
+         * — یکی از علت‌های «گاهی وصل می‌شود، گاهی نه» در اتصال پشت‌سرهم. پورت‌های هنوز بسته: نامشان برگردانده می‌شود.
+         */
+        fun waitPortsFree(ports: List<Int>, maxMs: Long = 5000): List<Int> = Ports.waitFree(ports, maxMs)
+
+        fun race(ctx: Context, mode: Mode, region: String?, opts: MethodOpts, log: (String) -> Unit, cancelled: () -> Boolean, connectWait: Int = 0): Candidate? {
             val strays = killStale(ctx)
             if (strays > 0) log(Err.note(Err.StraysKilled, "$strays پردازش"))
             // Hybrid NAT64 ندارد؛ تشخیص IPv6 لازم نیست
@@ -549,17 +607,24 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 log(Err.note(Err.NoCandidates, if ((mode == Mode.Outline || mode == Mode.Direct) && !v6) "شاخهٔ «فقط NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «هر دو» را انتخاب کنید" else mode.name))
                 return null
             }
-            if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.any { it.outline })
+            if ((mode == Mode.Outline || mode == Mode.Auto) && !v6 && all.any { it.outline && !it.pure })
                 log("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.")
             if (all.any { it.nat64 && !it.outline } && !v6)
                 log("⚠ " + Err.note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"))
-            log("اجرای هم‌زمان ${all.size} روش (حالت ${mode.name}${if (freshScan) "، اسکن تازه" else ""}): ${all.joinToString("، ") { it.name }}")
+            // 0.11.6a: موج‌های شروع (StartPlan) — در خودکار اول Psiphon و WARP ساده، بعد بقیه (رفع E102 زیر بار، پورت 6f0d008)
+            StartPlan.delays(all.map { it.spec }).forEachIndexed { i, d -> all[i].startAfter(d) }
+            val busy = waitPortsFree(all.flatMap { it.localPorts })
+            // 0.11.6a: پوشه‌های Psiphon تازه از پوشهٔ گرم (فهرست سرورها) — همهٔ موتورها الان بسته‌اند
+            val seeded = all.flatMap { listOfNotNull(it, it.upstreamC) + it.warpsC }.filter { it.seedPsiphon() }.map { it.name }
+            if (seeded.isNotEmpty()) log("فهرست سرورهای Psiphon برای ${seeded.joinToString("، ")} از اتصال‌های قبلی گرم شد")
+            if (busy.isNotEmpty()) log(Err.note(Err.PortsBusy, "پورت‌های ${busy.joinToString(",")} بعد از ۵ ثانیه هنوز آزاد نشده‌اند"))
+            log("اجرای هم‌زمان ${all.size} روش (حالت ${mode.name}${if (freshScan) "، اسکن تازه" else ""}): ${all.joinToString("، ") { it.name + if (it.startDelay > 0) " (+${it.startDelay} ث)" else "" }}")
             val q = LinkedBlockingQueue<Pair<Candidate, Boolean>>()
             all.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") { q.put(c to try { c.run() } catch (_: Throwable) { false }) } }
             val pending = all.toMutableList()
             var winner: Candidate? = null; var fallback: Candidate? = null
             var graceEnd = Long.MAX_VALUE
-            val dl = Plan.deadline(mode)
+            val dl = ConnectWait.giveUpAt(mode, connectWait)   // 0.11.6a: تنظیم «مهلت اتصال» (۰ = خودکار = مهلت قدیمی هر حالت)
             val start = System.currentTimeMillis(); val deadline = start + dl * 1000L
             var nextTick = start + 10_000
             while (pending.isNotEmpty() && winner == null && !cancelled()) {
@@ -578,20 +643,33 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 }
                 val (c, ok) = q.poll(minOf(minOf(graceEnd, deadline, nextTick) - now, 500).coerceAtLeast(1), TimeUnit.MILLISECONDS) ?: continue
                 pending.remove(c)
-                if (!ok) { if (!cancelled()) log("✗ ${c.name}: ${c.why ?: "وصل نشد"}"); continue }
+                if (!ok) {
+                    if (!cancelled()) log("✗ ${c.name}: ${c.why ?: "وصل نشد"}")
+                    if (fallback != null && pending.none { it.foreign }) winner = fallback   // 0.11.6a: آخرین خارجی هم نشد → بی‌انتظار تا پایان فرصت
+                    continue
+                }
                 log("✓ ${c.name} در ${c.tookMs / 1000} ثانیه وصل شد (${c.trace?.loc}، ${c.trace?.colo})" +
                     if (c.outline) (if (c.nat64Active) " — NAT64 از دروازهٔ ${c.gateway}" else if (c.psiphon) " — Psiphon از راهبرد عبور" else "") else "")
                 c.notice?.let { log("⚠ $it") }
+                // 0.11.6a: خارجی = خروجی واقعی (ForeignPref.isForeign)؛ خارجیِ دیررس فقط اگر تأخیرش ≤ ۲ × ایرانی + ۲۰۰ ms (ForeignPref.close)
+                val cf = ForeignPref.isForeign(c.foreign, c.trace?.loc)
                 val foreignLeft = pending.any { it.foreign }
-                if (c.foreign || !foreignLeft || mode != Mode.Auto) winner = c
-                else if (fallback == null) {
+                val fb = fallback
+                if (mode != Mode.Auto || (fb == null && (cf || !foreignLeft))) winner = c
+                else if (fb == null) {
                     fallback = c
                     val grace = (c.tookMs / 1000.0 * 1.5).coerceIn(10.0, 30.0).toInt()
                     graceEnd = System.currentTimeMillis() + grace * 1000L
                     log("… $grace ثانیه فرصت به روش‌های با خروجی غیرایرانی (NAT64/Psiphon) داده شد")
+                } else if (cf) {
+                    val fm = Latency.measure(c.port, 4000); val bm = Latency.measure(fb.port, 4000)
+                    if (ForeignPref.close(fm, bm)) { winner = c; log("خروجی خارجی ${c.name} (${Latency.format(fm)}) به ${fb.name} (${Latency.format(bm)}) ترجیح داده شد") }
+                    else log("${c.name} خارجی است ولی تأخیرش ${Latency.format(fm)} بیش از ۲ × ${Latency.format(bm)} + ۲۰۰ ms است")
                 }
+                if (winner == null && fallback != null && pending.none { it.foreign }) winner = fallback
             }
             if (winner == null) winner = fallback
+            lastFailure = if (winner == null && !cancelled()) RaceSummary.line(mode.name, all.map { it.name to (it.why ?: if (it in pending) "[${Err.Timeout}]" else null) }) else null
             all.forEach { if (it !== winner) it.dispose() }
             if (cancelled()) { winner?.dispose(); return null }
             return winner

@@ -35,6 +35,8 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     companion object {
+        /** 0.11.6a: وضعیت قرمز «متصل ولی داده رد نمی‌کند» (مثل ویندوز 0.11.6) */
+        const val NO_DATA_TEXT = "متصل ولی داده رد نمی‌کند"
         val BG = Color.rgb(11, 18, 34); val CARD = Color.rgb(24, 34, 54); val FG = Color.rgb(226, 232, 240); val DIM = Color.rgb(148, 163, 184)
         val GREEN = Color.rgb(34, 197, 94); val RED = Color.rgb(239, 68, 68); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(59, 130, 246)
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
@@ -255,6 +257,19 @@ class MainActivity : Activity() {
             if (State.status == State.S.On) { State.log("اعمال روی اتصال فعلی…"); RahVpnService.reconnect(this) }
         }
         irRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
+        // 0.11.6a: «مهلت اتصال» (همان گزینه‌های ویندوز: خودکار / ۳۰ / ۶۰ / ۹۰ / ۱۲۰ / ۱۸۰ ثانیه)؛ از اتصال بعدی
+        var waitRow: TextView? = null
+        row("مهلت اتصال", ConnectWait.title(App.prefs(this).getInt("connectWait", ConnectWait.DEFAULT))) {
+            val cur = ConnectWait.valid(App.prefs(this).getInt("connectWait", ConnectWait.DEFAULT))
+            val items = ConnectWait.OPTIONS.map { ConnectWait.title(it) }.toTypedArray()
+            android.app.AlertDialog.Builder(this).setTitle("مهلت اتصال").setSingleChoiceItems(items, ConnectWait.OPTIONS.indexOf(cur)) { d, i ->
+                val v = ConnectWait.OPTIONS[i]; App.prefs(this).edit().putInt("connectWait", v).apply()
+                waitRow?.text = ConnectWait.title(v); State.log("مهلت اتصال: " + ConnectWait.title(v) + " (از اتصال بعدی)"); d.dismiss()
+            }.show()
+        }
+        waitRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
+        // 0.11.6a: «ترمیم اینترنت سیستم» (پورت ویندوز، به اندازهٔ اجازهٔ اندروید)
+        row("ترمیم اینترنت سیستم", "اگر بعد از قطع، اینترنت گوشی یا VPNهای دیگر مختل شدند") { RahVpnService.repair(this); show(1) }
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }
         row("اعلان‌ها", "خبرها و پیام‌های برنامه") { openNotes() }
         row("کانال تلگرام", "اخبار و نسخه‌های جدید") { open(TELEGRAM) }
@@ -464,7 +479,7 @@ class MainActivity : Activity() {
             State.S.Off -> { orb.state = OrbButton.St.Off; status.text = "قطع"; status.setTextColor(FG); onSince = 0 }
             State.S.Connecting -> { orb.state = OrbButton.St.Connecting; status.text = "در حال اتصال…"; status.setTextColor(Neon.AMBER); onSince = 0 }
             State.S.NoNetwork -> { orb.state = OrbButton.St.Connecting; status.text = "منتظر شبکه"; status.setTextColor(Neon.RED); onSince = 0 }
-            State.S.On -> { orb.state = OrbButton.St.On; status.text = "متصل"; status.setTextColor(Neon.SKY); if (onSince == 0L) onSince = SystemClock.elapsedRealtime() }
+            State.S.On -> { orb.state = OrbButton.St.On; if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) } else { status.text = "متصل"; status.setTextColor(Neon.SKY) }; if (onSince == 0L) onSince = SystemClock.elapsedRealtime() }
         }
         renderSub()
         val err = State.error

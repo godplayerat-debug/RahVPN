@@ -31,13 +31,14 @@ class PlanTest {
     @Test fun goolMode() = assertEquals(listOf("gool", "mim", "gool-classic"), names(Mode.Gool))
 
     @Test fun directAndOutlineBranches() {
-        assertEquals(listOf("direct-psiphon"), names(Mode.Direct))                       // بدون IPv6 فقط شاخهٔ Psiphon
-        assertEquals(listOf("direct-nat64", "direct-psiphon"), names(Mode.Direct, v6 = true))
+        // 0.11.6a (پورت 07d1fd2): حالت «اتصال مستقیم» فقط مستقیمِ واقعی (بدون سرور) — با و بی IPv6، هر «راه خروج» ذخیره‌شده
+        assertEquals(listOf("direct-pure"), names(Mode.Direct))
+        assertEquals(listOf("direct-pure"), names(Mode.Direct, v6 = true))
         assertEquals(listOf("outline-nat64"), names(Mode.Outline, true, MethodOpts(outlineBranch = "nat64")))
         assertEquals(emptyList<String>(), names(Mode.Outline, false, MethodOpts(outlineBranch = "nat64")))
         val d = Plan.specs(Mode.Direct, true, null, MethodOpts(directStrategy = "tlsrec"))
-        assertTrue(d.all { it.engineArgs == "-direct-strategy tlsrec" && it.foreign })
-        assertEquals(10852, d.first { it.name == "direct-psiphon" }.helperPort)
+        assertTrue(d.all { it.engineArgs == "-direct-strategy tlsrec" && !it.foreign && it.pure && !it.nat64 && !it.psiphon })
+        assertEquals(10856, d.single().helperPort)
     }
 
     @Test fun hybridIsSingleEngine() {
@@ -88,7 +89,7 @@ class PlanTest {
         assertEquals(listOf("outline-psiphon"), op.map { it.name }); assertEquals("NL", op[0].region)
         val race = Plan.specs(Mode.Outline, true, null, MethodOpts(route = mapOf("outline.region" to "NL")))
         assertTrue(race.all { it.region == null })
-        assertEquals(listOf("direct-nat64"), names(Mode.Direct, true, MethodOpts(directBranch = "nat64")))
+        assertEquals(listOf("direct-pure"), names(Mode.Direct, true, MethodOpts(directBranch = "nat64")))
         assertEquals(null, Plan.specs(Mode.Auto, true, null, MethodOpts(outlineBranch = "psiphon", route = mapOf("outline.region" to "NL"))).first { it.name == "outline-psiphon" }.region)
     }
 

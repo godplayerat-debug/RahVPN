@@ -67,9 +67,15 @@ class RouteSection(val key: String, val title: String, val options: Array<Opt>, 
 object Routes {
     /** Outline و اتصال مستقیم: شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند. */
     val EXIT = arrayOf(
-        Opt("race", "خودکار (پیشنهادی)", "شاخهٔ Psiphon و (با IPv6) شاخهٔ NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
+        Opt("race", "خودکار (پیشنهادی)", "مستقیم واقعی (بدون سرور)، Psiphon و (با IPv6) NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
+        Opt("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)"),
         Opt("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید"),
-        Opt("nat64", "NAT64", "بدون سرور: خروج از دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)"))
+        Opt("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"))
+    /**
+     * 0.11.6a (پورت 07d1fd2 ویندوز): «راه خروج» حالت «اتصال مستقیم» فقط مستقیمِ واقعی است (ByeDPI روی اینترنت خود کاربر، بدون هیچ سرور).
+     * قبلاً حالت «اتصال مستقیم» اندروید فقط direct-nat64 / direct-psiphon را اجرا می‌کرد (هیچ‌وقت بدون سرور نبود).
+     */
+    val DIRECT_EXIT = arrayOf(EXIT[1])
     /** WireGuard / MASQUE / بخش WARP حالت Hybrid: WARP از چه راهی وصل شود. */
     val WARP = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "WARP مستقیم، WARP روی NAT64 (با IPv6) و WARP از داخل Psiphon هم‌زمان؛ اولی که وصل شد می‌ماند"),
@@ -85,7 +91,7 @@ object Routes {
 
     fun sections(m: Mode): List<RouteSection> = when (m) {
         Mode.Outline -> listOf(RouteSection("outline.branch", "راه خروج", EXIT, "outline.region"))
-        Mode.Direct -> listOf(RouteSection("direct.branch", "راه خروج", EXIT, "direct.region"))
+        Mode.Direct -> listOf(RouteSection("direct.branch", "راه خروج", DIRECT_EXIT))
         Mode.WireGuard -> listOf(RouteSection("wg.route", "اتصال WARP", WARP, "wg.region"))
         Mode.Masque -> listOf(RouteSection("masque.route", "اتصال WARP", WARP, "masque.region"))
         Mode.Hybrid -> listOf(RouteSection("hybrid.warp", "اتصال WARP", WARP, "hybrid.warpRegion"),
@@ -117,11 +123,13 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
                 val warps: List<Spec> = emptyList(), val upstream: Spec? = null) {
     enum class Kind { Aether, Rah, Hybrid }
     val psiphon get() = name.contains("psiphon")
+    /** 0.11.6a: مستقیمِ واقعی (outline-pure / direct-pure): بدون NAT64 و بدون Psiphon، خروجی = اینترنت خود کاربر. */
+    val pure get() = kind == Kind.Rah && name.endsWith("-pure")
     /** WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon. */
     val reverse get() = "--psiphon-reverse" in args.split(" ")
-    val nat64 get() = kind == Kind.Rah && !psiphon || kind == Kind.Aether && name.contains("nat64")
+    val nat64 get() = kind == Kind.Rah && !psiphon && !pure || kind == Kind.Aether && name.contains("nat64")
     /** خروجی غیرایرانی؟ (ویندوز: Psiphon || Nat64؛ روش‌های بدون سرور همیشه؛ gool/mim «WARP روی WARP» خروجی ایران دارند) */
-    val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> true; Kind.Hybrid -> false }
+    val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> !pure; Kind.Hybrid -> false }
 }
 
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
@@ -153,16 +161,17 @@ object Plan {
             fun r(method: String, branch: String, port: Int, helperPort: Int) {
                 val mine = m == auto || (m == Mode.Outline && method == "outline") || (m == Mode.Direct && method == "direct")
                 if (!mine) return
-                val sel = if (m == auto) "race" else if (method == "outline") o.outlineBranch else o.directBranch
-                if (branch == "nat64" && (!v6 || sel == "psiphon")) return
-                if (branch == "psiphon" && (sel == "nat64" || !hasPsiphon)) return
+                val sel = if (method == "outline") o.outlineBranch else o.directBranch
+                if (branch !in rahBranches(method, sel, m == auto, v6, hasPsiphon)) return
                 val ea = if (method == "direct") "-direct-strategy " + (if (m == auto) "auto" else o.directStrategy)
                     else if (m == auto) "-tls auto -dns auto" else "-tls ${o.outlineTls} -dns ${o.outlineDns}"
                 val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region(if (method == "outline") "outline.region" else "direct.region") else null
                 l.add(Spec(Spec.Kind.Rah, "$method-$branch", "", port, helperPort = helperPort, engineArgs = ea, region = rg))
             }
+            r("outline", "pure", 10846, 10846)
             r("outline", "nat64", 10840, 10840)
             r("outline", "psiphon", 10844, 10842)
+            r("direct", "pure", 10856, 10856)    // ciadpi روی 10857
             r("direct", "nat64", 10850, 10850)   // ciadpi روی 10851
             r("direct", "psiphon", 10854, 10852) // ciadpi روی 10853
         }
@@ -174,6 +183,20 @@ object Plan {
             a(arrayOf(auto, Mode.Psiphon), "psiphon", "--psiphon-only$pr", 10817)
             a(arrayOf(auto, Mode.Psiphon), "psiphon-cdn", "--psiphon-only --psiphon-mode cdn$pr", 10820)
         }
+        return l
+    }
+
+    /**
+     * 0.11.6a (پورت RoutePlan.RahBranches/ModeBranches ویندوز 07d1fd2): شاخه‌های هر روش rah-outline.
+     * خودکار: NAT64 (با IPv6) و Psiphon مثل قبل. حالت «اتصال مستقیم»: فقط pure. Outline: race = pure + NAT64 (با IPv6) + Psiphon.
+     */
+    fun rahBranches(method: String, sel: String, autoMode: Boolean, v6: Boolean, hasPsiphon: Boolean): List<String> {
+        if (method == "direct" && !autoMode) return listOf("pure")
+        val s = if (autoMode) "legacy" else if (sel != "direct" && sel != "psiphon" && sel != "nat64") "race" else sel
+        val l = ArrayList<String>()
+        if (s == "race" || s == "direct") l.add("pure")
+        if (v6 && (s == "race" || s == "nat64" || s == "legacy")) l.add("nat64")
+        if (hasPsiphon && (s == "race" || s == "psiphon" || s == "legacy")) l.add("psiphon")
         return l
     }
 
@@ -241,5 +264,178 @@ object Plan {
             has("enrolling", "provisioning", "registering") -> Err.WarpRegister to (log.lastOrNull { it.contains("[-]") || it.contains("error", true) }?.trim()?.takeLast(120) ?: "")
             else -> null
         }
+    }
+}
+
+/**
+ * 0.11.6a (پورت StartPlan ویندوز، 6f0d008 — رفع E102 «خودکار» زیر بار): در خودکار ۱۲ تا ۲۰ موتور در یک ثانیه شروع می‌شدند؛ روی گوشی
+ * (CPU و حافظهٔ کمتر از PC) اسکن هم‌زمان همهٔ موتورهای WARP، سه Psiphon و جستجوی راهبرد Outline/مستقیم همدیگر را کند می‌کنند و
+ * دست‌دهی‌ها از مهلت می‌گذرند. موج ۰ (همان لحظه): Psiphon ساده و WireGuard/MASQUE ساده (aether نشانی آخرین اتصال موفق را دارد —
+ * معادل «نشانی اسکن‌شده» ویندوز، که اندروید اسکن جدا ندارد). موج ۱ (+۵ ث): بقیهٔ WARPها (NAT64، WARP+Psiphon).
+ * موج ۲ (+۱۰ ث): سنگین‌ها: Outline/مستقیم (جستجوی راهبرد)، WARP در WARP، psiphon-cdn، MASQUE روی QUIC.
+ * حالت‌های دستی (کمتر از ۸ روش) مثل قبل همه با هم. تأخیر خود روش کمتر نمی‌شود.
+ */
+object StartPlan {
+    const val MIN_TO_STAGGER = 8
+    const val WAVE_SEC = 5
+
+    fun wave(s: Spec): Int {
+        val n = s.name
+        if (s.kind != Spec.Kind.Aether) return 2
+        if (n == "psiphon" || n == "wg" || n == "masque") return 0
+        if (n.startsWith("gool") || n == "mim" || n == "psiphon-cdn" || n == "masque-h3") return 2
+        return 1
+    }
+
+    /** تأخیر شروع هر روش (ثانیه از شروع مسابقه)، به ترتیب ورودی. */
+    fun delays(specs: List<Spec>): List<Int> {
+        val stagger = specs.size >= MIN_TO_STAGGER && specs.any { wave(it) == 0 }
+        return specs.map { if (stagger) maxOf(it.delay, wave(it) * WAVE_SEC) else it.delay }
+    }
+}
+
+/**
+ * 0.11.6a (پورت ConnectWait/RaceBudget ویندوز 0.11.6): تنظیم «مهلت اتصال» — حداکثر انتظار برای وصل شدن اولین روش.
+ * ۰ = خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه). سقف کل یک تلاش = مهلت + ۹۰ ثانیه، حداقل ۴ دقیقه.
+ */
+object ConnectWait {
+    const val DEFAULT = 0
+    val OPTIONS = intArrayOf(0, 30, 60, 90, 120, 180)
+    fun valid(s: Int) = if (s in OPTIONS) s else DEFAULT
+    fun title(s: Int) = if (s <= 0) "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" else "$s ثانیه"
+    /** آخرین لحظهٔ پذیرش اولین اتصال (ثانیه از شروع مسابقه). */
+    fun giveUpAt(m: Mode, sel: Int): Int = valid(sel).let { if (it > 0) it else Plan.deadline(m) }
+    /** سقف کل تلاش (مسابقه + تونل)، ثانیه. */
+    fun attemptCap(m: Mode, sel: Int): Int = maxOf(240, giveUpAt(m, sel) + 90)
+}
+
+/**
+ * 0.11.6a: آیا trace پس از بالا آمدن TUN تونل را تأیید می‌کند؟ قبلاً برای Psiphon/Outline IP باید دقیقاً همان IP برندهٔ مسابقه
+ * می‌بود؛ Psiphon بعد از عوض شدن مسیرهای گوشی (TUN بالا می‌آید) اغلب دوباره وصل می‌شود، گاهی به سرور دیگر → IP دیگر → تا ۶۰ ثانیه
+ * انتظار و بعد E203، در حالی که تونل سالم بود (اتصال «دیر یا هرگز»). trace از شبکهٔ VPN یا SOCKS موتور همیشه از موتور می‌گذرد،
+ * پس برای روش با خروجی غیرایرانی کافی است خروجی ایران نباشد. روش‌های با خروجی ایران (مستقیم واقعی، WARP) مثل قبل.
+ */
+object VerifyRule {
+    fun accept(hybrid: Boolean, psiphon: Boolean, outline: Boolean, foreign: Boolean, winnerIp: String?, ip: String, loc: String, warp: Boolean): Boolean {
+        if (hybrid) return true
+        val ir = loc.equals("IR", ignoreCase = true)
+        if (foreign) return !ir && ip.isNotEmpty()
+        return ip == winnerIp || (!psiphon && !outline && warp)
+    }
+}
+
+/**
+ * 0.11.6a: گزارش «ترمیم اینترنت سیستم» (منطق محض برای آزمون). کدها همان ویندوز: E404 موتورهای جامانده، E108 پورت هنوز بسته،
+ * E402 اینترنت مستقیم بعد از پاک‌سازی برنگشت. کارهایی که ویندوز می‌کند و اندروید اجازه نمی‌دهد (ری‌استارت کارت شبکه، پاک کردن
+ * مسیرها/NRPT/کش DNS/ARP، پروکسی WinHTTP) به کاربر گفته می‌شود (حالت هواپیما یا خاموش/روشن Wi-Fi).
+ */
+object RepairPlan {
+    const val PROBES = 3; const val PROBE_GAP_MS = 2000L
+    /** همهٔ پورت‌های محلی موتورها (Plan.specs، Hybrid، ciadpi، پورت‌های داخلی زنجیره‌ای Psiphon). */
+    val PORTS: List<Int> = (listOf(10811, 10812, 10813, 10814, 10815, 10816, 10817, 10818, 10819, 10820, 10821, 10826, 10829, 10917, 10921) +
+        (10830..10835) + listOf(10840, 10842, 10844, 10846, 10850, 10851, 10852, 10853, 10854, 10856, 10857) +
+        listOf(10860, 10861, 10862, 10864, 10866, 10868, 10870, 10872)).distinct()
+
+    fun report(strays: Int, busyPorts: List<Int>, vpnStillUp: Boolean, directOk: Boolean, uplink: Boolean): List<String> {
+        val l = ArrayList<String>()
+        if (strays > 0) l.add(Err.note(Err.StraysKilled, "$strays پردازش"))
+        if (busyPorts.isNotEmpty()) l.add(Err.note(Err.PortsBusy, "پورت‌های ${busyPorts.joinToString(",")} هنوز دست برنامهٔ دیگری است"))
+        if (vpnStillUp) l.add("⚠ یک VPN دیگر (یا «VPN همیشه روشن» برنامهٔ دیگر) هنوز فعال است؛ از تنظیمات گوشی خاموشش کنید")
+        l.add(when {
+            directOk -> "ترمیم شبکه انجام شد؛ اینترنت مستقیم کار می‌کند ✓"
+            !uplink -> Err.note(Err.NetNotRestored, "Wi-Fi/داده وصل نیست") + " — Wi-Fi یا داده را روشن کنید"
+            else -> Err.note(Err.NetNotRestored, "ترمیم دستی") + " — اندروید اجازهٔ ری‌استارت کارت شبکه را به برنامه نمی‌دهد: حالت هواپیما را یک بار روشن و خاموش کنید"
+        })
+        return l
+    }
+}
+
+/**
+ * 0.11.6a (پورت WaitPortsFreeAsync ویندوز، E108): پورت‌های روش‌ها تا ۵ ثانیه باید آزاد شوند. قبلاً بلافاصله بعد از قطع/لغو، موتوری که
+ * هنوز بسته نشده بود پورت را نگه می‌داشت، موتور تازه روی همان پورت bind نمی‌کرد و همان لحظه «موتور بسته شد» (E103) — یکی از علت‌های
+ * «گاهی وصل می‌شود، گاهی نه» در اتصال پشت‌سرهم. خروجی: پورت‌هایی که هنوز بسته‌اند.
+ */
+object Ports {
+    fun waitFree(ports: List<Int>, maxMs: Long = 5000, stepMs: Long = 250, free: (Int) -> Boolean = ::free): List<Int> {
+        val end = System.currentTimeMillis() + maxMs
+        var busy = ports.distinct().filter { !free(it) }
+        while (busy.isNotEmpty() && System.currentTimeMillis() < end) { Thread.sleep(stepMs); busy = busy.filter { !free(it) } }
+        return busy
+    }
+    fun free(p: Int): Boolean = try {
+        java.net.ServerSocket().use { it.reuseAddress = true; it.bind(java.net.InetSocketAddress("127.0.0.1", p)) }; true
+    } catch (_: Exception) { false }
+}
+
+/**
+ * 0.11.6a (پورت RoutePlan.PsiphonDirKey + SeedPsiphon ویندوز): پوشهٔ دادهٔ Psiphon (فهرست سرورها و اعتبارها). روی اندروید هر روش پوشهٔ
+ * جدا داشت (psiphon، psiphon-cdn، warp-psiphon، wg-psiphon، outline-psiphon، direct-psiphon، hybrid-…)، پس اولین بار هر کدام
+ * فهرست سرور را از صفر می‌گرفت (ده‌ها ثانیه؛ «اولین اتصال دیر، دومی زود»). حالا: Hybrid با همتای حالت جدای خود پوشهٔ مشترک دارد
+ * (هرگز هم‌زمان اجرا نمی‌شوند) و پوشه‌ای که هنوز نیست پیش از اجرای موتورها از گرم‌ترین پوشهٔ موجود کپی می‌شود.
+ */
+object PsiphonDirs {
+    fun key(name: String) = when (name) { "hybrid-warp-via-psiphon" -> "warp-via-psiphon"; "hybrid-up-psiphon" -> "psiphon"; else -> name }
+
+    /** پوشهٔ گرم برای کپی: اول «psiphon»، بعد تازه‌ترین پوشهٔ غیرخالی. null = هیچ. */
+    fun seedSource(idRoot: java.io.File, except: String): java.io.File? {
+        fun ok(f: java.io.File) = f.isDirectory && (f.listFiles()?.isNotEmpty() == true)
+        val main = java.io.File(idRoot, "psiphon/psiphon")
+        if (except != "psiphon" && ok(main)) return main
+        return idRoot.listFiles()?.filter { it.name != except }?.map { java.io.File(it, "psiphon") }?.filter { ok(it) }?.maxByOrNull { it.lastModified() }
+    }
+
+    /** to هنوز نیست: کپی کامل from (فقط وقتی هیچ موتوری اجرا نمی‌شود — قبل از مسابقه، بعد از killStale). true اگر کپی شد. */
+    fun seed(from: java.io.File?, to: java.io.File): Boolean {
+        if (from == null || to.exists() || !from.isDirectory) return false
+        return try { from.copyRecursively(to, overwrite = false); true } catch (_: Exception) { to.deleteRecursively(); false }
+    }
+}
+
+/**
+ * 0.11.6a (پورت RaceJudge.ForeignClose ویندوز 0.11.6، تأیید مالک ۲۰۲۶-۱۲-۱۸): در خودکار خروجی خارجی (رفع تحریم) برنده است اگر
+ * تأخیرش حداکثر ۲ × بهترین + ۲۰۰ میلی‌ثانیه باشد. «خارجی» از خروجی واقعی (loc آزمون trace) وقتی معلوم است: WARP ساده‌ای که خروجی
+ * آلمان داد خارجی است و NAT64/Psiphonی که ایران نشان داد نه؛ loc نامعلوم = برچسب روش.
+ * قبلاً روی اندروید هر خارجی‌ای که در مهلت فرصت می‌رسید برنده بود، حتی با تأخیر چند برابر (مثلاً Psiphon ۱۵۰۰ ms در برابر WARP ۶۰ ms).
+ */
+object ForeignPref {
+    const val TOLERANCE = 2.0; const val SLACK_MS = 200
+    fun isForeign(label: Boolean, loc: String?): Boolean = if (loc.isNullOrEmpty()) label else !loc.equals("IR", ignoreCase = true)
+    /** آیا خارجی با تأخیر foreignMs در محدودهٔ ترجیح نسبت به بهترین (bestMs) است؟ ‎-1 = بی‌جواب. */
+    fun close(foreignMs: Int, bestMs: Int): Boolean = foreignMs >= 0 && (bestMs < 0 || foreignMs <= bestMs * TOLERANCE + SLACK_MS)
+}
+
+/**
+ * 0.11.6a fix «قطع کند / اتصال دوبارهٔ بلافاصله گیر»: بستن موتورها (SIGINT به Direct/Hybrid و انتظار تا ۴ ثانیه، kill و انتظار تا ۳ ثانیه
+ * برای هر پروسه، دو دور اسکن /proc) روی رشتهٔ اصلی سرویس انجام می‌شد؛ «قطع» تا چند ثانیه گیر می‌کرد (و گاهی ANR)، و «اتصال» بعدی
+ * پشت همان کار منتظر می‌ماند. حالا TUN و hev همان لحظه بسته می‌شوند و «قطع» نشان داده می‌شود؛ بستن موتورها در یک صف تک‌رشته‌ای
+ * انجام می‌شود و هر مسابقهٔ تازه پیش از شروع منتظر خالی شدن صف می‌ماند (drain) — تا بستن کهنه موتورهای تازه را نکشد.
+ */
+class Disposer {
+    private val ex = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "rah-dispose").apply { isDaemon = true } }
+    @Volatile var pending = 0; private set
+    fun post(job: () -> Unit) {
+        synchronized(this) { pending++ }
+        ex.execute { try { job() } catch (_: Throwable) { } finally { synchronized(this) { pending-- } } }
+    }
+    /** صبر تا همهٔ کارهای قبلی تمام شوند (حداکثر maxMs). true = صف خالی شد. */
+    fun drain(maxMs: Long): Boolean {
+        val f = java.util.concurrent.FutureTask<Unit> { }
+        ex.execute(f)
+        return try { f.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS); true } catch (_: Exception) { false }
+    }
+}
+
+/**
+ * 0.11.6a fix (آمار ورکر ۲۰۲۶-۱۲-۱۸: اندروید ۰ بار E102 در ۷۲ ساعت با وجود کاربران «فقط آنلاین»): شکست نهایی مسابقه («هیچ روشی وصل نشد»)
+ * با رشتهٔ خام "[E102] …" ساخته می‌شد نه Err.note، پس هرگز به ورکر نمی‌رسید؛ فقط خطای تک‌تک روش‌ها (E110، E120، …) می‌رسید که از
+ * شکست کاربر قابل تشخیص نیست. حالا یک E102 با حالت و خلاصهٔ علت هر روش ثبت می‌شود.
+ */
+object RaceSummary {
+    private val code = Regex("\\[(E\\d{3})]")
+    fun codeOf(why: String?): String = why?.let { code.find(it)?.groupValues?.get(1) } ?: "?"
+    /** «Auto: wg E120, psiphon ?, …» (سقف ۲۴۰ نویسه). */
+    fun line(mode: String, results: List<Pair<String, String?>>): String {
+        val s = "$mode: " + results.joinToString(", ") { (n, why) -> "$n ${codeOf(why)}" }
+        return if (s.length > 240) s.substring(0, 239) + "…" else s
     }
 }

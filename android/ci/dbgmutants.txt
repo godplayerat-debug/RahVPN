@@ -1,0 +1,68 @@
+# file|||name|||pattern|||replacement  (android-debug 0.11.6a; DebugFixTest/PlanTest/WiringTest must FAIL for each)
+Plan.kt|||direct-not-pure|||        if (method == "direct" && !autoMode) return listOf("pure")|||
+Plan.kt|||pure-foreign|||Kind.Rah -> !pure; Kind.Hybrid -> false }|||Kind.Rah -> true; Kind.Hybrid -> false }
+Plan.kt|||pure-is-nat64|||kind == Kind.Rah && !psiphon && !pure|||kind == Kind.Rah && !psiphon
+Plan.kt|||outline-no-pure|||        if (s == "race" || s == "direct") l.add("pure")|||
+Plan.kt|||waves-off|||        val stagger = specs.size >= MIN_TO_STAGGER && specs.any { wave(it) == 0 }|||        val stagger = false
+Plan.kt|||strategy-not-last|||        if (s.kind != Spec.Kind.Aether) return 2|||        if (s.kind != Spec.Kind.Aether) return 1
+Plan.kt|||own-delay-lost|||if (stagger) maxOf(it.delay, wave(it) * WAVE_SEC) else it.delay|||if (stagger) wave(it) * WAVE_SEC else it.delay
+Plan.kt|||manual-staggered|||        val stagger = specs.size >= MIN_TO_STAGGER && specs.any { wave(it) == 0 }|||        val stagger = specs.any { wave(it) == 0 }
+Plan.kt|||idle-wave|||        val stagger = specs.size >= MIN_TO_STAGGER && specs.any { wave(it) == 0 }|||        val stagger = specs.size >= MIN_TO_STAGGER
+Plan.kt|||connectwait-ignored|||valid(sel).let { if (it > 0) it else Plan.deadline(m) }|||Plan.deadline(m)
+Plan.kt|||attempt-cap-fixed|||maxOf(240, giveUpAt(m, sel) + 90)|||240
+Plan.kt|||verify-ip-strict|||        if (foreign) return !ir && ip.isNotEmpty()|||        if (foreign) return ip == winnerIp && !ir
+Plan.kt|||verify-ir-allowed|||        if (foreign) return !ir && ip.isNotEmpty()|||        if (foreign) return ip.isNotEmpty()
+Plan.kt|||ports-no-wait|||        while (busy.isNotEmpty() && System.currentTimeMillis() < end)|||        while (false)
+Plan.kt|||repair-no-strays|||        if (strays > 0) l.add(|||        if (false) l.add(
+Plan.kt|||repair-always-ok|||            directOk -> "ترمیم شبکه|||            true -> "ترمیم شبکه
+Plan.kt|||repair-no-ports|||        if (busyPorts.isNotEmpty()) l.add(|||        if (false) l.add(
+LinkHealth.kt|||rtt-ignored|||OK_PROBE_TIMEOUT_MS, rttProbeTimeoutMs)|||OK_PROBE_TIMEOUT_MS, 0)
+LinkHealth.kt|||no-engine-restart|||            restarts++; lastRestart = now\n            return Act.RestartEngine|||            return Act.None
+LinkHealth.kt|||no-reconnect|||            badSince = now; restarts = 0\n            return Act.Reconnect|||            return Act.None
+LinkHealth.kt|||fixed-gap|||if (setupSec > 0) minOf(MAX_SETUP_GAP_SEC, 1.5 * setupSec + 5) else 0.0|||0.0
+LinkHealth.kt|||no-traffic-override|||        if (active && netUp && overrides < MAX_ACTIVE_OVERRIDES) {|||        if (false) {
+LinkHealth.kt|||netback-no-restart|||            if (sec(now - lastRestart) >= NET_BACK_RESTART_GAP_SEC)|||            if (false)
+LinkHealth.kt|||no-reconnect-cap|||            return a.size < MAX_AUTO_RECONNECTS|||            return true
+RahVpnService.kt|||service-old-verify|||val accepted = t != null && VerifyRule.accept(|||val accepted = t != null && t.ip == w.trace?.ip && VerifyRule.accept(
+RahVpnService.kt|||service-fixed-timeout|||            val okData = Trace.viaSocks(w.port, to) != null|||            val okData = Trace.viaSocks(w.port, 4000) != null
+RahVpnService.kt|||service-no-restart|||                    synchronized(this) { if (my == gen) w.restartEngine() }|||
+RahVpnService.kt|||service-240s-cap|||        val capMs = ConnectWait.attemptCap(mode, wait) * 1000L|||        val capMs = 240_000L
+Engines.kt|||race-no-waves|||            StartPlan.delays(all.map { it.spec }).forEachIndexed { i, d -> all[i].startAfter(d) }|||
+Engines.kt|||race-no-port-wait|||            val busy = waitPortsFree(all.flatMap { it.localPorts })|||            val busy = emptyList<Int>()
+Engines.kt|||race-fixed-deadline|||            val dl = ConnectWait.giveUpAt(mode, connectWait)|||            val dl = Plan.deadline(mode)
+Engines.kt|||pure-rejects-iran|||                    if (!hybrid && !pure && t.loc.equals("IR", ignoreCase = true)) {|||                    if (!hybrid && t.loc.equals("IR", ignoreCase = true)) {
+Engines.kt|||pure-gets-nat64|||                val n64 = if (v6 && !spec.pure) listOf(|||                val n64 = if (v6) listOf(
+Engines.kt|||rah-ignores-wave|||            if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() }\n            synchronized(lock) {|||            synchronized(lock) {
+Plan.kt|||psiphon-dir-not-shared|||    fun key(name: String) = when (name) { "hybrid-warp-via-psiphon" -> "warp-via-psiphon"; "hybrid-up-psiphon" -> "psiphon"; else -> name }|||    fun key(name: String) = name
+Plan.kt|||psiphon-no-seed|||        if (from == null || to.exists() || !from.isDirectory) return false|||        if (from == null || to.exists() || !from.isDirectory) return false\n        if (to.path.isNotEmpty()) return false
+Plan.kt|||psiphon-seed-overwrites|||        if (from == null || to.exists() || !from.isDirectory) return false|||        if (from == null || !from.isDirectory) return false
+Engines.kt|||race-no-seed|||            val seeded = all.flatMap { listOfNotNull(it, it.upstreamC) + it.warpsC }.filter { it.seedPsiphon() }.map { it.name }|||            val seeded = emptyList<String>()
+Engines.kt|||psiphon-own-dir|||    private val psDir = File(ctx.filesDir, "id/${PsiphonDirs.key(name)}/psiphon").path|||    private val psDir = File(ctx.filesDir, "id/$name/psiphon").path
+# round 2 (Windows 0.11.6 stability port)
+LinkHealth.kt|||reconnect-cap-per-instance|||class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val history: ReconnectLog = ReconnectLog()) {|||class LinkHealth(startNoData: Boolean = false, now: Long = 0, history: ReconnectLog = ReconnectLog()) {\n    private val history = ReconnectLog()
+LinkHealth.kt|||auto-tries-1|||        const val AUTO_RECONNECT_TRIES = 6|||        const val AUTO_RECONNECT_TRIES = 1
+LinkHealth.kt|||respawn-unlimited|||        return ++used <= max|||        return true
+LinkHealth.kt|||respawn-never|||        return ++used <= max|||        return false
+Plan.kt|||foreign-always|||    fun close(foreignMs: Int, bestMs: Int): Boolean = foreignMs >= 0 && (bestMs < 0 || foreignMs <= bestMs * TOLERANCE + SLACK_MS)|||    fun close(foreignMs: Int, bestMs: Int): Boolean = true
+Plan.kt|||foreign-1.5x|||foreignMs <= bestMs * TOLERANCE + SLACK_MS)|||foreignMs <= bestMs * 1.5)
+Plan.kt|||foreign-label-only|||    fun isForeign(label: Boolean, loc: String?): Boolean = if (loc.isNullOrEmpty()) label else !loc.equals("IR", ignoreCase = true)|||    fun isForeign(label: Boolean, loc: String?): Boolean = label
+Plan.kt|||disposer-sync|||        synchronized(this) { pending++ }\n        ex.execute {|||        synchronized(this) { pending++ }\n        run {
+Plan.kt|||drain-no-wait|||        return try { f.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS); true } catch (_: Exception) { false }|||        return true
+RahVpnService.kt|||service-verify-then-on|||        State.socksPort = w.port; State.ping = -1; State.noData = false\n        State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • بررسی عبور داده…", w.title, w.name)|||        State.socksPort = w.port; State.ping = -1; State.noData = false
+RahVpnService.kt|||service-nodata-fails|||            Candidate.freshScan = true\n            State.noData = true|||            fail(my, Err.note(Err.NoSystemTraffic, "روش ${w.name}")); return\n            State.noData = true
+RahVpnService.kt|||service-own-history|||        val lh = LinkHealth(history = reconnects);|||        val lh = LinkHealth();
+RahVpnService.kt|||service-no-retry|||if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.RaceFailed|||if (true) fail(my, Err.note(Err.RaceFailed
+RahVpnService.kt|||service-sync-dispose|||        disposer.post {\n            a?.stopGracefully()|||        run {\n            a?.stopGracefully()
+RahVpnService.kt|||service-no-drain|||        if (!disposer.drain(15_000)) State.log(|||        if (false) State.log(
+RahVpnService.kt|||service-no-netchange|||                lh.netChanged(false)\n|||\n
+RahVpnService.kt|||service-sleep-not-wake|||            synchronized(wake) { wake.wait(lh.nextDelayMs.toLong()) }|||            Thread.sleep(lh.nextDelayMs.toLong())
+RahVpnService.kt|||service-dead-engine-teardown|||                if (respawns.take(System.currentTimeMillis())) {|||                if (false) {
+RahVpnService.kt|||service-manual-keeps-history|||                if (!auto) reconnects.clear()|||
+Engines.kt|||race-foreign-label|||                val cf = ForeignPref.isForeign(c.foreign, c.trace?.loc)|||                val cf = c.foreign
+Engines.kt|||race-foreign-any-latency|||                    if (ForeignPref.close(fm, bm)) { winner = c;|||                    if (true) { winner = c;
+MainActivity.kt|||ui-no-red|||if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) } else |||
+# worker data 2026-12-18: final race failure never reached telemetry
+RahVpnService.kt|||service-e102-raw|||fail(my, Err.note(Err.RaceFailed, Candidate.lastFailure ?: mode.name) + " • لاگ‌ها|||fail(my, "[${Err.RaceFailed}] " + (Candidate.lastFailure ?: mode.name) + " • لاگ‌ها
+Engines.kt|||race-no-summary|||            lastFailure = if (winner == null && !cancelled()) RaceSummary.line(|||            lastFailure = if (false) RaceSummary.line(
+Plan.kt|||summary-no-code|||    fun codeOf(why: String?): String = why?.let { code.find(it)?.groupValues?.get(1) } ?: "?"|||    fun codeOf(why: String?): String = "?"
+Plan.kt|||summary-no-cap|||        return if (s.length > 240) s.substring(0, 239) + "…" else s|||        return s

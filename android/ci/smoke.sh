@@ -193,6 +193,8 @@ mode_pass() {
   echo "  engines while connected: $(wc -l < $OUT/engines-$label-connected.txt) ($(awk '{print $4}' $OUT/engines-$label-connected.txt | xargs -n1 basename 2>/dev/null | sort | uniq -c | xargs))" | tee -a $R
   if [ "$mok" = 1 ] && [ -n "$aip" ]; then
     if [ "$label" = hybrid ]; then echo "${label^^}_TRAFFIC_VERIFIED (exit $aip; per-service route, direct may show the runner IP)" | tee -a $R
+    # 0.11.6a: «اتصال مستقیم» = direct-pure (بدون سرور): خروجی همان IP خود اینترنت (runner) است
+    elif [ "$label" = direct ] && [ "$aip" = "$wip" ] && echo "$w" | grep -q "method=direct-pure"; then echo "${label^^}_PURE_VERIFIED (serverless, exit = own IP $aip)" | tee -a $R
     elif [ "$aip" = "$wip" ] && [ "$aip" != "$BEFORE_IP" ]; then echo "${label^^}_TUNNEL_VERIFIED ($aip)" | tee -a $R
     else echo "${label^^}_TUNNEL_NOT_VERIFIED" | tee -a $R; fi
   else echo "${label^^}_NOT_CONNECTED" | tee -a $R; fi
@@ -221,7 +223,7 @@ engines > $OUT/engines-cancel.txt
 CANCEL_OK=0; grep -q "E501" $OUT/logcat-cancel.txt && [ "$(wc -l < $OUT/engines-cancel.txt)" = 0 ] && CANCEL_OK=1
 echo "cancel: E501_logged=$(grep -c E501 $OUT/logcat-cancel.txt) engines_left=$(wc -l < $OUT/engines-cancel.txt) CANCEL_OK=$CANCEL_OK" | tee -a $R
 
-# ---------- v0.11.0: watchdog — winner engine killed while connected (WireGuard) => E303, tunnel closed, no engine left ----------
+# ---------- watchdog — winner engine killed while connected (WireGuard) => E303, engine restarted, tunnel kept (0.11.6a; was: tunnel closed) ----------
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 2
 TW=$(wait_connected 120)
@@ -234,7 +236,9 @@ if [ "$TW" -ge 0 ]; then
   adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
   adb exec-out screencap -p > $OUT/screen-watchdog-error.png
   engines > $OUT/engines-watchdog.txt
-  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_TEARDOWN" $OUT/logcat-watchdog.txt && [ "$(wc -l < $OUT/engines-watchdog.txt)" = 0 ] && WD_OK=1
+  # 0.11.6a (Windows 0.11.6 parity): a dead winner engine is restarted with the TUN kept (max 3 per 5 min), not torn down.
+  # (the connect's own pre-teardown logs RAH_TEARDOWN too — only a teardown AFTER the respawn counts; CI 50339828320)
+  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_ENGINE_RESPAWN" $OUT/logcat-watchdog.txt && ! sed -n '/RAH_ENGINE_RESPAWN/,$p' $OUT/logcat-watchdog.txt | grep -q "RAH_TEARDOWN" && [ "$(wc -l < $OUT/engines-watchdog.txt)" -gt 0 ] && WD_OK=1
 fi
 echo "watchdog: connect_s=$TW killed_pid=$WPID E303=$(grep -c E303 $OUT/logcat-watchdog.txt 2>/dev/null) engines_left=$(wc -l < $OUT/engines-watchdog.txt 2>/dev/null) WATCHDOG_OK=$WD_OK" | tee -a $R
 grep -E "E30[0-9]|نگهبان|تاخیر" $OUT/logcat-watchdog.txt 2>/dev/null | sed 's/^/  /' | tee -a $R
@@ -274,10 +278,12 @@ for g in SPLIT_SITES_BYPASS SPLIT_SITES_ONLY SPLIT_APP_BYPASS SPLIT_APP_ONLY SPL
 done
 [ "$NOTIF_OK" = 1 ] || { echo "FAIL: notifications bell/list"; fail=1; }
 # regression (0.11.0 first build): rah-outline built as GOOS=linux was killed by Android seccomp (SIGSYS) when it started ciadpi
-grep -q "^DIRECT_TUNNEL_VERIFIED" $R || { echo "FAIL: Direct (ByeDPI) did not connect"; fail=1; }
+grep -qE "^DIRECT_(PURE|TUNNEL)_VERIFIED" $R || { echo "FAIL: Direct (ByeDPI) did not connect"; fail=1; }
+# 0.11.6a: Direct must be truly serverless (no NAT64, no Psiphon)
+grep -q "^DIRECT_PURE_VERIFIED" $R || { echo "FAIL: Direct is not serverless (direct-pure)"; fail=1; }
 grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; fail=1; }
 grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
-[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not close the tunnel after the engine died (E303)"; fail=1; }
+[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not restart the dead engine with the tunnel kept (E303 + RAH_ENGINE_RESPAWN)"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

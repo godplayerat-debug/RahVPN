@@ -20,6 +20,9 @@ object Err {
     const val WarpRegister = "E119"; const val WarpNoGateway = "E120"; const val WarpTunnelBlocked = "E121"; const val WarpNoData = "E122"
     const val TunMissing = "E202"; const val NoSystemTraffic = "E203"
     const val DeadTunnel = "E301"; const val EngineDied = "E303"; const val NetLost = "E305"; const val NetNotReady = "E308"
+    // 0.11.6a: همان کدهای ویندوز — نگهبان (LinkHealth) و «ترمیم اینترنت سیستم»
+    const val EngineRestart = TelCodes.EngineRestart; const val WatchdogReconnect = TelCodes.WatchdogReconnect; const val RetryFailed = "E304"
+    const val NetNotRestored = "E402"; const val NetRestartFail = "E403"
     const val StraysKilled = "E404"; const val TeardownIncomplete = "E405"
     const val Cancelled = "E501"; const val Timeout = "E502"; const val Unexpected = "E901"
 
@@ -37,7 +40,10 @@ object Err {
         TunMissing to "تونل VPN ساخته نشد", NoSystemTraffic to "ترافیک گوشی از تونل رد نشد",
         DeadTunnel to "تونل داده رد نمی‌کند", EngineDied to "موتور روش حین اتصال بسته شد", NetLost to "اتصال شبکه (Wi-Fi/داده) قطع شد",
         NetNotReady to "شبکه وصل شد ولی اینترنت هنوز آماده نیست", StraysKilled to "موتورهای جامانده بسته شدند",
-        TeardownIncomplete to "پاک‌سازی قطع قبلی کامل نبود", Cancelled to "لغو شد", Timeout to "زمان اتصال تمام شد",
+        TeardownIncomplete to "پاک‌سازی قطع قبلی کامل نبود",
+        EngineRestart to "نگهبان موتور را دوباره اجرا کرد", WatchdogReconnect to "نگهبان مسابقهٔ تازه شروع کرد",
+        RetryFailed to "اتصال دوبارهٔ خودکار ناموفق بود؛ تلاش بعدی با فاصله",
+        NetNotRestored to "بعد از پاک‌سازی، اینترنت مستقیم برنگشت", NetRestartFail to "ترمیم هم اینترنت مستقیم را برنگرداند", Cancelled to "لغو شد", Timeout to "زمان اتصال تمام شد",
         Unexpected to "خطای پیش‌بینی‌نشده")
 
     fun title(code: String?) = fa[code] ?: "خطا"
