@@ -64,6 +64,9 @@ static class P {
 		var jit = Enumerable.Range(0, 100).Select(i => (long)(30 + i * 12)).ToArray(); // sorted gaps 12 ms → jitter 12 ≥ 10
 		var jn = BpbWarp.Network(jit);
 		Ok("net-jitter-sorted-gaps-7", Math.Abs(jn.Jitter - 12) < 0.01 && jn.Retries == 7, $"jitter {jn.Jitter}");
+		var alt = Enumerable.Range(0, 100).Select(i => (long)(i % 2 == 0 ? 30 : 45)).ToArray(); // unsorted 30/45: BPB sorts first → jitter ~0.15, good
+		var an = BpbWarp.Network(alt);
+		Ok("net-jitter-on-sorted-not-arrival-order-3", an.Jitter < 1 && an.Retries == 3 && an.Median == 45, $"jitter {an.Jitter} retries {an.Retries}");
 		Ok("net-unreachable-fallback-3", BpbWarp.Network(Many(0, 0, 100)).Retries == 3 && BpbWarp.Network(Many(0, 0, 100)).Verdict == "fallback");
 		Ok("net-median-upper", BpbWarp.Network(new long[] { 10, 20, 300, 400 }).Median == 300); // Go: sorted[len/2]
 
