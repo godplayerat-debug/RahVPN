@@ -37,6 +37,18 @@ internal static class DropDiag
 	};
 
 	/// <summary>
+	/// 0.11.9: داوری از روی خط لاگ عیب‌یابی (خط با «→ {Explain}» تمام می‌شود). خط رهاشده/خطا/ناشناخته = Unknown.
+	/// تا آزمون‌ها و run جعلی (Start(..., run)) همان امضای Func&lt;int, Task&lt;string&gt;&gt; را نگه دارند.
+	/// </summary>
+	internal static string VerdictOf(string line)
+	{
+		if (string.IsNullOrEmpty(line)) return Unknown;
+		foreach (var v in new[] { WiFi, Isp, Engine, Route })
+			if (line.EndsWith("→ " + Explain(v), StringComparison.Ordinal)) return v;
+		return Unknown;
+	}
+
+	/// <summary>
 	/// 0.11.6 fix (ویدیو/اسپیدتست ۲۰۲۶-۱۲-۱۸، مورد ۲): «اینترنت داخلی بیرون از تونل جواب نداد» کاذب بود. علت (روی همان ویندوز با
 	/// تونل 0.11.3 بالا سنجیده شد): مقصدهای قبلی TCP پورت 53 (شکن 178.22.122.100 و 185.51.200.2) بودند و strict_route خود sing-box
 	/// با فیلتر WFP هر DNS (پورت 53) بیرون از TUN را می‌بندد؛ اتصال bind‌شده به کارت Wi-Fi روی 53 همیشه timeout و روی 443 همان لحظه
@@ -77,8 +89,10 @@ internal static class DropDiag
 	/// این متد فوراً برمی‌گردد؛ سنجش کامل روی ThreadPool با سقف کلی <see cref="CapMs"/> اجرا می‌شود و نتیجه بعداً با log نوشته می‌شود
 	/// (Log در MainForm خودش با BeginInvoke به رشتهٔ UI می‌رود). حتی اگر بخش هم‌زمان سنجش‌ها (کارت شبکه، Bind/Dispose سوکت) قفل شود،
 	/// رابط کاربری آزاد می‌ماند. هم‌زمان فقط یک عیب‌یابی.
+	/// 0.11.9: verdict (اختیاری) بعد از خط لاگ، روی همان رشتهٔ ThreadPool، داوری را می‌گیرد (WiFi/Isp/Engine/Route/Unknown؛ رهاشده یا
+	/// خطا = Unknown). گیرنده خودش به رشتهٔ UI می‌برد و نتیجهٔ اتصال قبلی را (connGen) نادیده می‌گیرد.
 	/// </summary>
-	internal static bool Start(int enginePort, Action<string> log, Func<int, Task<string>> run = null, int capMs = CapMs)
+	internal static bool Start(int enginePort, Action<string> log, Func<int, Task<string>> run = null, int capMs = CapMs, Action<string> verdict = null)
 	{
 		if (log == null || Interlocked.Exchange(ref running, 1) == 1) return false;
 		run ??= RunAsync;
@@ -90,8 +104,9 @@ internal static class DropDiag
 				var done = await Task.WhenAny(t, Task.Delay(capMs)).ConfigureAwait(false);
 				string line = done == t ? await t.ConfigureAwait(false) : $"عیب‌یابی E301: بیش از {capMs / 1000.0:0.#} ثانیه طول کشید و رها شد";
 				try { log(line); } catch { }
+				try { verdict?.Invoke(done == t ? VerdictOf(line) : Unknown); } catch { }
 			}
-			catch (Exception ex) { try { log("عیب‌یابی E301 انجام نشد: " + ex.GetType().Name); } catch { } }
+			catch (Exception ex) { try { log("عیب‌یابی E301 انجام نشد: " + ex.GetType().Name); } catch { } try { verdict?.Invoke(Unknown); } catch { } }
 			finally { Volatile.Write(ref running, 0); }
 		});
 		return true;

@@ -166,6 +166,12 @@ static class P {
 			Ok("cache roundtrip", ScanPlan.ParseCache(ScanPlan.FormatCache(merged)).Count == merged.Count);
 			var ipv6 = ScanPlan.ParseCache(ScanPlan.FormatCache(new[] { new ScanPlan.CacheRow { Key = "wg-nat64-fi", Ep = E("[2a01:4f9:c010:3f02:64::bc72:6101]:2408"), Ms = 80, At = now } }));
 			Ok("IPv6 endpoint roundtrip", ipv6.Count == 1 && ipv6[0].Ep.Port == 2408);
+			// 0.11.9 (E301 میدانی ۲۰۲۶-۱۲-۱۹): نشانی‌ای که مسیرش قطع شد (DropDiag Route) از کلید خودش برداشته می‌شود؛ بقیه می‌مانند
+			var dead = E("[2a01:4f9:c010:3f02:64::bc72:6101]:2408");
+			var cut = ScanPlan.Forget(ipv6.Concat(new[] { new ScanPlan.CacheRow { Key = "wg-nat64-de", Ep = dead, Ms = 60, At = now } }).Concat(merged), "wg-nat64-fi", dead);
+			Ok("REPRO route cut: dead endpoint dropped from its own key only (next scan does not put it first again)", !cut.Any(r => r.Key == "wg-nat64-fi") && cut.Any(r => r.Key == "wg-nat64-de" && r.Ep.Equals(dead)) && cut.Count == merged.Count + 1
+				&& ScanPlan.Cached(cut, "wg-nat64-fi", now).Count == 0, string.Join(" ", ScanPlan.FormatCache(cut)));
+			Ok("scan-cache key of a NAT64 WireGuard method is its own name", ScanPlan.KeyOf("wg-nat64-fi", "--wg --peer [2a01:4f9:c010:3f02:64::a29f:c001]:2408") == "wg-nat64-fi" && ScanPlan.KeyOf("wg", "--wg") == "wg4");
 		}
 
 		// ── تحویل به موتور: خودکار و دستی ──

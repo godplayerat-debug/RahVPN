@@ -1215,6 +1215,8 @@ internal sealed class MainForm : Form
 			if (re != null) foreach (var w in re) Log(Err.Note(Err.HybridWarpDown, $"موتور WARP ({w}) بسته شده بود؛ دوباره اجرا شد"));
 			if (g0 != connGen || tunnel == null || busy) return;
 		}
+		// 0.11.9: داوری Route که وسط آزمون/ترمیم رسید، همین‌جا (بعد از آن) اعمال می‌شود
+		if (routeVerdictGen == connGen && !probing) { routeVerdictGen = -1; if (ApplyRouteCut()) return; }
 		if (probing) return;
 		probing = true;
 		int gen = connGen; string name = tunnel.Active?.Name;
@@ -1245,17 +1247,73 @@ internal sealed class MainForm : Form
 				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — «متصل ولی داده رد نمی‌کند»؛ پایش پیوسته و ترمیم خودکار");
 				int port = tunnel.Active?.Port ?? 0;
 				_ = Task.Run(async () => { if (!await TelClient.DnsWorksAsync()) TelClient.Report(Err.DnsFail, "system resolver via TUN, 3 s"); }); // 0.11.7: E314
-				DropDiag.Start(port, Log); // بدون await: نگهبان و رشتهٔ UI منتظر عیب‌یابی نمی‌مانند (گیر GUI test در 9d104df)
+				// بدون await: نگهبان و رشتهٔ UI منتظر عیب‌یابی نمی‌مانند (گیر GUI test در 9d104df)؛ 0.11.9: داوری به LinkHealth (OnDropVerdict)
+				DropDiag.Start(port, Log, verdict: v => UiPost(() => OnDropVerdict(gen, v)));
 			}
 			if (health.NoData && badge.Text != NoDataBadge) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
 			if (act == LinkHealth.Act.RestartEngine) { TelClient.Report(Err.EngineRestart, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.EngineRestart, TelNow); await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده"); }
-			else if (act == LinkHealth.Act.Reconnect) { TelClient.Report(Err.WatchdogReconnect, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.WatchdogReconnect, TelNow); Log($"⚠ تونل {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه داده رد نکرد → مسابقهٔ تازه (اتصال دوبارهٔ خودکار)"); _ = AutoReconnect("تونل داده رد نمی‌کرد"); }
+			else if (act == LinkHealth.Act.Reconnect) NoDataReconnect();
 		}
 		finally
 		{
 			if (gen == connGen) probing = false;
 			if (tunnel != null && watch.Enabled) watch.Interval = health.NextDelayMs;
 		}
+	}
+
+	/// <summary>
+	/// 0.11.9 fix (E301 میدانی ۲۰۲۶-۱۲-۱۹، wg-nat64-fi): داوری DropDiag برای همین قطعی. فقط Route («اینترنت داخلی و موتور سالم‌اند؛ مسیر خارج
+	/// قطع است») به LinkHealth.RouteCut می‌رود: دیگر ترمیم بی‌فایدهٔ همان موتور نیست و به محض RestartAfterSec بی‌داده مسابقهٔ تازه، بدون همان
+	/// روش (RouteCuts، ۱۰ دقیقه). داوری اتصال قبلی (connGen عوض شده) نادیده؛ WiFi/Isp/Engine/Unknown = رفتار قبلی.
+	/// اگر آزمون یا ترمیمی در جریان است، داوری نگه داشته می‌شود و نگهبان بعد از آن اعمالش می‌کند (دو کار هم‌زمان روی یک تونل نه).
+	/// </summary>
+	int routeVerdictGen = -1;
+	void OnDropVerdict(int gen, string verdict)
+	{
+		if (verdict != DropDiag.Route || gen != connGen || tunnel == null || !wantConnected) return;
+		routeVerdictGen = gen;
+		if (busy || probing || recovering) { if (watch.Enabled) { watch.Stop(); watch.Interval = 300; watch.Start(); } return; }
+		routeVerdictGen = -1;
+		ApplyRouteCut();
+	}
+
+	/// <summary>داوری Route را به LinkHealth می‌دهد؛ true اگر همین حالا اتصال دوبارهٔ خودکار شروع شد.</summary>
+	bool ApplyRouteCut()
+	{
+		if (tunnel == null || busy || recovering) return false;
+		var act = health.RouteCut(healthClock.Elapsed);
+		if (!health.RouteCutKnown) return false; // داده در این فاصله برگشت
+		Log($"مسیر خارج روش {tunnel.Active?.Name} قطع است (عیب‌یابی E301) → اجرای دوبارهٔ همان موتور بی‌فایده است؛ "
+			+ (act == LinkHealth.Act.Reconnect ? "مسابقهٔ تازه" : !health.AutoReconnectAllowed(healthClock.Elapsed) ? "ولی سقف اتصال دوبارهٔ خودکار پر است؛ ترمیم سریع مثل قبل"
+				: $"مسابقهٔ تازه پس از {LinkHealth.RestartAfterSec:0} ثانیه بی‌داده"));
+		if (act != LinkHealth.Act.Reconnect) { if (watch.Enabled) { watch.Stop(); watch.Interval = LinkHealth.BadIntervalMs; watch.Start(); } return false; }
+		NoDataReconnect();
+		return true;
+	}
+
+	/// <summary>
+	/// اتصال دوبارهٔ خودکار نگهبان (تونل بی‌داده). 0.11.9: اگر به‌خاطر مسیر قطع است (LinkHealth.CutReconnect)، روش فعلی ۱۰ دقیقه روی همین
+	/// شبکه از مسابقه کنار می‌رود (مگر روش ثابت بی‌جایگزین بوده: Tunnel.LastRaceSize ≤ 1) و نشانی اسکن‌شدهٔ مرده‌اش از scan-cache.txt برداشته می‌شود.
+	/// </summary>
+	void NoDataReconnect()
+	{
+		TelClient.Report(Err.WatchdogReconnect, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.WatchdogReconnect, TelNow);
+		bool cut = health.CutReconnect;
+		if (cut)
+		{
+			var a = tunnel?.Active; string n = a?.Name;
+			bool single = Tunnel.LastRaceSize <= 1;
+			if (!single && n != null) RouteCuts.Shared.Cut(n, connUplink, RouteCuts.Now);
+			Log(single || n == null ? $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه با همان روش انتخابی {n} (جایگزینی ندارد)"
+				: $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون {n} ({RouteCuts.CooldownSec / 60:0} دقیقه)");
+			if (a?.ScanKey != null && a.ScanPeer is ScanPlan.Ep ep)
+			{
+				string key = a.ScanKey;
+				_ = Task.Run(() => { if (EndpointScan.ForgetPeer(key, ep)) Log($"نشانی {ep} ({key}) با مسیر قطع از حافظهٔ اسکن برداشته شد"); });
+			}
+		}
+		else Log($"⚠ تونل {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه داده رد نکرد → مسابقهٔ تازه (اتصال دوبارهٔ خودکار)");
+		_ = AutoReconnect(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد");
 	}
 
 	/// <summary>0.11.6: اجرای دوبارهٔ موتور روش فعال روی همان پورت؛ TUN و sing-box بالا می‌مانند.</summary>

@@ -222,7 +222,14 @@ internal static class ScanPlan
 		return keep.Concat(fresh).GroupBy(r => r.Key).SelectMany(g => g.OrderBy(r => r.Ms).Take(CacheKeep)).ToList();
 	}
 
-	// ── تحویل نشانی به موتور ──
+	/// <summary>
+	/// 0.11.9 fix (E301 میدانی ۲۰۲۶-۱۲-۱۹): نشانی‌ای که مسیرش قطع شد (DropDiag Route) از حافظهٔ همان کلید برداشته می‌شود تا اسکن بعدی
+	/// (بعد از ۱۰ دقیقه کنارگذاری روش، RouteCuts) آن را اول صف نگذارد؛ بقیهٔ نشانی‌ها و کلیدها دست نمی‌خورند.
+	/// </summary>
+	internal static List<CacheRow> Forget(IEnumerable<CacheRow> rows, string key, Ep ep) =>
+		(rows ?? Enumerable.Empty<CacheRow>()).Where(r => !(ep != null && r.Key == key && ep.Equals(r.Ep))).ToList();
+
+		// ── تحویل نشانی به موتور ──
 	/// <summary>بهترین نشانی‌های این اسکن: "wg4"، "masque4"، "wg-nat64-&lt;cc&gt;"، "masque-nat64-&lt;cc&gt;".</summary>
 	internal sealed class Picks
 	{
@@ -268,7 +275,14 @@ internal static class ScanPlan
 		return m.Count == 0 ? null : m[m.Count - 1].Groups[1].Value + " " + m[m.Count - 1].Groups[2].Value;
 	}
 
-	/// <summary>کدام اسکن‌ها برای این نامزدها لازم است (بر اساس آرگومان‌های بدون نشانی؛ همان قاعدهٔ Inject).</summary>
+	/// <summary>0.11.9: کلید حافظهٔ اسکن یک روش (همان قاعدهٔ <see cref="Needed"/>)؛ null = این روش نشانی اسکن‌شده نمی‌گیرد.</summary>
+	internal static string KeyOf(string name, string args)
+	{
+		var m = Nat64Cc.Match(name ?? "");
+		return Needed(new[] { (name, args) }, m.Success ? new[] { m.Groups[1].Value } : new string[0]).FirstOrDefault();
+	}
+
+		/// <summary>کدام اسکن‌ها برای این نامزدها لازم است (بر اساس آرگومان‌های بدون نشانی؛ همان قاعدهٔ Inject).</summary>
 	internal static HashSet<string> Needed(IEnumerable<(string Name, string Args)> items, IEnumerable<string> nat64Ccs)
 	{
 		var all = new Picks();

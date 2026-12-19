@@ -164,3 +164,32 @@ Plan: 5 race test fast → 4/6/7 local runner (repeat, parallel, report.html) �
 - Owner: «برتری سایفون رو ۱.۵ برابر کمتر از الان کن» → required advantage x1.5: RaceJudge.PsiphonPhase2Margin = 0.60 (score <= 0.40 x best other healthy finalist).
   Only-healthy-finalist and explicit user Psiphon exit rules unchanged. Version stays 0.11.9.
 - Tests: 30% and 50% (REPRO: won under 40%) lose, exactly 60% and 70% win, 57.5% loses, 62% vs masque wins, 44% held back; mutant psiphon-margin-too-small now 0.40.
+
+## 0.11.9c: E301 «مسیر خارج قطع است» → مسابقهٔ تازه بدون همان روش (2026-12-19 ~11:00 +0330)
+- Field (owner's screenshot, 0.11.9 test build, Auto): wg-nat64-fi won (in-tunnel 132 ms, 10:36:02); 10:38:41 E301; DropDiag: Wi-Fi Up,
+  gateway 2 ms, domestic 43 ms, engine port 0 ms → Route («اینترنت داخلی و موتور سالم‌اند؛ مسیر خارج (فیلتر یا سرور روش) قطع است»).
+  Then «ترمیم سریع» restarted the same engine at 10:38:54 and 10:39:08 (TUN up, 8 Kb/s down, 0 up). Root cause: the DropDiag verdict
+  was only a log line (LinkHealth never knew), and the following auto-reconnect race re-ran every method, so the dead wg-nat64-fi (its
+  handshake/short probe still pass the filter, best phase-1 ping) could win again.
+- Fix:
+  DropDiag.Start(..., verdict) — callback after the log line, off the UI thread (VerdictOf(line): the line ends with «→ Explain(v)»;
+  abandoned/failed = Unknown). MainForm.OnDropVerdict (UiPost, ignored if connGen changed or verdict != Route) → ApplyRouteCut →
+  LinkHealth.RouteCut(now); a verdict landing during a probe/engine restart is kept (routeVerdictGen) and applied by the watchdog after it.
+  LinkHealth (pure): after RouteCut no more same-engine restarts; Act.Reconnect as soon as the tunnel was RestartAfterSec without data and
+  RestartGap (Psiphon setup gap) after the last restart; AutoReconnectAllowed cap unchanged (cap full → old quick repair). Data back,
+  network down/change and Begin clear the verdict. CutReconnect flags a route-cut reconnect. WiFi/Isp/Engine/Unknown: unchanged.
+  MainForm.NoDataReconnect (every watchdog Reconnect): on CutReconnect → RouteCuts.Shared.Cut(method, connUplink) unless the last race had
+  one method (Tunnel.LastRaceSize <= 1, fixed method without alternative), log «مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون
+  wg-nat64-fi (10 دقیقه)», and EndpointScan.ForgetPeer(ScanKey, ScanPeer) drops the dead scanned endpoint from scan-cache.txt (that key only).
+  RouteCuts (RaceJudge.cs, pure): cooldown 600 s, per physical uplink (other network = no exclusion; unknown = same); Filter in RaceAsync
+  before any engine starts; all methods cut → all run (never unconnected); single-candidate list untouched. ScanPlan.KeyOf / Forget.
+- Tests: stabtest block «0.11.9 fix: E301 … route cut» (REPRO old = 2 restarts then reconnect @28.5; new = Reconnect @6, no restart;
+  RouteCut returns Reconnect when due; Psiphon gap respected; cap full → restart; stale verdict; data back / network change / new tunnel
+  clear it; no verdict = old sequence; MainForm wiring). racetest block «0.11.9 fix (E301…)» (REPRO judge picks wg-nat64-fi without the
+  filter, not with it; cooldown 599/600 s; other uplink; all-cut fallback; single method; scan-cache Forget/KeyOf; Engines wiring).
+  scantest: Forget for its key only + KeyOf. tuntest: VerdictOf (field line → Route, round trip, abandoned → Unknown), verdict callback
+  (Route delivered; abandoned → Unknown); wiring string updated to the new DropDiag.Start call.
+  Mutants: stabmutants +9 (route-cut-*), patterns of no-auto-reconnect / repair-while-network-down updated for the new lines;
+  racemutants +5 (route-cut-*); scanmutants +2 (route-cut-endpoint-*). No tuntest mutant script exists (DropDiag has none).
+- Verified in the Linux sandbox (net8, dotnet 8.0.4xx + pwsh 7.4): stabtest / tuntest / scantest / racetest pass; all 16 new mutants +
+  the 2 re-patterned ones killed; app builds (net48, EnableWindowsTargeting). Not run locally: net48 test runs, full mutant scripts, GUI/app tests (CI).

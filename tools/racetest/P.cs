@@ -286,6 +286,58 @@ namespace Rah { static class P {
 			u.Scored(udp, Rep(140, 10)); u.Scored(uo, Rep(200, 10));
 			Ok("user picked «از راه Psiphon (با سرور)»: no 60% margin (30% better still wins)", u.Winner(new List<RaceJudge.Entry> { udp, uo }) == udp && u.PsiphonHeldBack == null, $"dp={udp.Score:0} other={uo.Score:0}");
 		}
+		// ── 0.11.9 fix (E301 میدانی ۲۰۲۶-۱۲-۱۹، خودکار): روشی که مسیر خارجش قطع شد (DropDiag Route) ۱۰ دقیقه از مسابقه کنار می‌رود ──
+		{
+			// field: wg-nat64-fi won (in-tunnel 132 ms), then its route was filtered; the auto-reconnect race re-ran the same methods and
+			// wg-nat64-fi (fastest ping in phase 1, its handshake still passes the filter) could win again → same dead tunnel.
+			var auto = new List<string> { "gool", "mim", "wg-nat64-de", "masque-nat64-de", "wg-nat64-fi", "masque-nat64-fi", "wg", "masque", "wg-psiphon", "psiphon" };
+			var book = new RouteCuts();
+			book.Cut("wg-nat64-fi", "wifi-1", S(100));
+			var cut = book.Active("wifi-1", S(110));
+			var kept = RouteCuts.Filter(auto, x => x, cut, out var skipped, out bool allCut);
+			// the race judge picks among what runs: wg-nat64-fi had the best ping and would win again (old logic: no filter)
+			RaceJudge.Entry Race(IEnumerable<string> names)
+			{
+				var j = new RaceJudge(true); var es = new List<RaceJudge.Entry>();
+				foreach (var n in names) { var e = j.Connected(n, n.Contains("nat64") || n.Contains("psiphon"), S(1)); e.Ping = n == "wg-nat64-fi" ? 40 : n.StartsWith("wg-nat64") ? 90 : 150; es.Add(e); }
+				return j.PingWinner(j.PickFinalists());
+			}
+			Ok("REPRO E301 route cut: old race (all methods) picks the dead wg-nat64-fi again", Race(auto).Name == "wg-nat64-fi", Race(auto).Name);
+			Ok("REPRO E301 route cut: the auto-reconnect race does not run wg-nat64-fi (and so cannot pick it)", !kept.Contains("wg-nat64-fi") && Race(kept).Name != "wg-nat64-fi"
+				&& skipped.SequenceEqual(new[] { "wg-nat64-fi" }) && !allCut, $"{string.Join(",", kept)} → {Race(kept).Name}");
+			Ok("only the cut method is left out (its NAT64 siblings and other families still race)", kept.Count == auto.Count - 1 && kept.Contains("wg-nat64-de") && kept.Contains("masque-nat64-fi"));
+			Ok("cooldown 10 minutes: still out at 9:59, back at 10:00", RouteCuts.CooldownSec == 600 && book.Active("wifi-1", S(100 + 599)).Contains("wg-nat64-fi") && !book.Active("wifi-1", S(100 + 600)).Contains("wg-nat64-fi"));
+			var b2 = new RouteCuts(); b2.Cut("wg-nat64-fi", "wifi-1", S(0));
+			Ok("other physical network (Wi-Fi → mobile): not left out; unknown uplink counts as the same network", !b2.Active("mobile-2", S(5)).Contains("wg-nat64-fi") && b2.Active(null, S(5)).Contains("wg-nat64-fi"));
+			var b3 = new RouteCuts(); foreach (var n in new[] { "wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk" }) b3.Cut(n, null, S(0));
+			var only = new List<string> { "wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk" };
+			var k3 = RouteCuts.Filter(only, x => x, b3.Active(null, S(1)), out var s3, out bool all3);
+			Ok("REPRO every method of the race was cut → all run again (never left unconnected)", k3.SequenceEqual(only) && all3 && s3.Count == 0, string.Join(",", k3));
+			var k4 = RouteCuts.Filter(new List<string> { "hybrid" }, x => x, new HashSet<string> { "hybrid" }, out var s4, out bool all4);
+			Ok("fixed single method without an alternative (e.g. Hybrid): no exclusion", k4.SequenceEqual(new[] { "hybrid" }) && s4.Count == 0 && !all4);
+			var k5 = RouteCuts.Filter(auto, x => x, new HashSet<string>(), out var s5, out bool all5);
+			Ok("nothing cut → candidate list unchanged", k5.SequenceEqual(auto) && s5.Count == 0 && !all5);
+			var b6 = new RouteCuts(); b6.Cut("wg", "w", S(0)); b6.Clear();
+			Ok("Clear forgets every cut", b6.Active("w", S(1)).Count == 0);
+			// scan cache: the dead endpoint of that key is dropped, the rest stays
+			var ep = ScanPlan.Ep.Parse("[2a00:1098:2c::5:a29f:c001]:2408"); var other = ScanPlan.Ep.Parse("[2a00:1098:2c::5:a29f:c00a]:500");
+			var rows = ScanPlan.ParseCache(new[] { "wg-nat64-fi|" + ep + "|40|100", "wg-nat64-fi|" + other + "|70|100", "wg-nat64-de|" + ep + "|50|100", "wg4|162.159.192.1:2408|30|100" });
+			var left = ScanPlan.Forget(rows, "wg-nat64-fi", ep);
+			Ok("REPRO scan cache: the cut endpoint is dropped for its key only", left.Count == 3 && !left.Any(r => r.Key == "wg-nat64-fi" && r.Ep.Equals(ep)) && left.Any(r => r.Key == "wg-nat64-de" && r.Ep.Equals(ep)) && left.Any(r => r.Key == "wg-nat64-fi" && r.Ep.Equals(other)),
+				string.Join(" ", ScanPlan.FormatCache(left)));
+			Ok("scan cache: no endpoint → nothing dropped", ScanPlan.Forget(rows, "wg-nat64-fi", null).Count == 4);
+			Ok("scan-cache key of a method = the key its scanned endpoint came from", ScanPlan.KeyOf("wg-nat64-fi", "--wg --peer [2a00::a29f:c001]:2408") == "wg-nat64-fi"
+				&& ScanPlan.KeyOf("masque-nat64-de", "--masque --h2 --peer [2a00::a29f:c601]:443") == "masque-nat64-de" && ScanPlan.KeyOf("wg", "--wg") == "wg4" && ScanPlan.KeyOf("masque", "--masque --h2") == "masque4"
+				&& ScanPlan.KeyOf("psiphon", "--psiphon-only") == null && ScanPlan.KeyOf("warp-psiphon", "--masque --h2 --psiphon-reverse") == null,
+				$"{ScanPlan.KeyOf("wg-nat64-fi", "--wg --peer [2a00::a29f:c001]:2408")} {ScanPlan.KeyOf("wg", "--wg")} {ScanPlan.KeyOf("psiphon", "--psiphon-only")}");
+			string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory)));
+			while (root != null && !System.IO.File.Exists(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"))) root = System.IO.Path.GetDirectoryName(root);
+			string eng = root == null ? "" : System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
+			int iFor = eng.IndexOf("var all = Candidate.For(mode, v6);"), iFilter = eng.IndexOf("RouteCuts.Filter(all, c => c.Name, cutNow, out var skipped, out bool allCut)"), iRun = eng.IndexOf("var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);");
+			Ok("app wiring: RaceAsync filters the candidates with RouteCuts (this network) before any engine starts", iFor > 0 && iFilter > iFor && iRun > iFilter
+				&& eng.Contains("RouteCuts.Shared.Active(NetWatch.UplinkId, RouteCuts.Now)") && eng.Contains("LastRaceSize = all.Count;"), $"{iFor} {iFilter} {iRun}");
+			Ok("app wiring: a candidate knows its scan-cache key and the endpoint it ran with", eng.Contains("ScanKey = ScanPlan.KeyOf(name, args); scanEp = Picks?.Get(ScanKey);") && eng.Contains("internal ScanPlan.Ep ScanPeer => peerDropped ? null : scanEp;"));
+		}
 		// ── 0.11.6 exit-prefs (مورد ۵): در Direct و Outline خروجی خارجیِ همان خانواده بر خروجی ایران ترجیح دارد (۲ برابر + ۲۰۰) ──
 		{
 			var j = new RaceJudge(true);

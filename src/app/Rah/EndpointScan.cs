@@ -22,6 +22,22 @@ internal static class EndpointScan
 {
 	internal static string CacheFile => Path.Combine(Paths.Root, "scan-cache.txt");
 
+	/// <summary>0.11.9: نشانی مرده (مسیر قطع، DropDiag Route) از scan-cache.txt همان کلید برداشته می‌شود (ScanPlan.Forget). true اگر چیزی برداشته شد.</summary>
+	internal static bool ForgetPeer(string key, ScanPlan.Ep ep)
+	{
+		if (string.IsNullOrEmpty(key) || ep == null) return false;
+		try
+		{
+			if (!File.Exists(CacheFile)) return false;
+			var rows = ScanPlan.ParseCache(File.ReadAllLines(CacheFile));
+			var kept = ScanPlan.Forget(rows, key, ep);
+			if (kept.Count == rows.Count) return false;
+			File.WriteAllLines(CacheFile, ScanPlan.FormatCache(kept));
+			return true;
+		}
+		catch { return false; }
+	}
+
 	internal sealed class Result
 	{
 		internal readonly ScanPlan.Picks Picks = new ScanPlan.Picks();

@@ -175,6 +175,8 @@ internal sealed class Candidate : IDisposable
 	readonly string argsAuto; volatile bool regionDropped;
 	/// <summary>0.11.5-test: آرگومان‌ها بدون نشانی اسکن‌شده (جایگزین اگر با آن نشانی وصل نشد) و متن نشانی برای لاگ.</summary>
 	readonly string argsNoPeer; volatile bool peerDropped; internal string PeerNote; readonly string rawArgs;
+	/// <summary>0.11.9: کلید scan-cache.txt و نشانی اسکن‌شده‌ای که موتور با آن اجرا شد (null اگر نشانی نگرفت یا به اسکن خودش برگشت).</summary>
+	internal string ScanKey; ScanPlan.Ep scanEp; internal ScanPlan.Ep ScanPeer => peerDropped ? null : scanEp;
 	/// <summary>0.11.5-test: (نام، آرگومان پیش از نشانی) موتورهای aether این روش برای ScanPlan.Needed (ترکیبی: موتورهای WARP و بالادست).</summary>
 	internal IEnumerable<(string Name, string Args)> ScanItems =>
 		(rawArgs != null ? new[] { (Name, rawArgs) } : new (string, string)[0])
@@ -283,7 +285,7 @@ internal sealed class Candidate : IDisposable
 		// 0.11.5-test: نشانی اسکن‌شده (ScanPlan.Inject)؛ اگر تا Level.PeerFallbackSec وصل نشد، همان آرگومان‌های قبلی (اسکن خود موتور)
 		var inj = ScanPlan.Inject(name, args, Picks);
 		this.args = Build(inj ?? args);
-		if (inj != null) { argsNoPeer = Build(args); PeerNote = ScanPlan.PeerOf(inj); }
+		if (inj != null) { argsNoPeer = Build(args); PeerNote = ScanPlan.PeerOf(inj); ScanKey = ScanPlan.KeyOf(name, args); scanEp = Picks?.Get(ScanKey); }
 		if (Reverse && RoutePlan.HasRegion(this.args)) argsAuto = RoutePlan.WithoutRegion(this.args);
 	}
 
@@ -848,6 +850,9 @@ internal sealed class Tunnel : IDisposable
 	/// <summary>0.11.5-test: نفرهای بعدی مسابقه (به ترتیب) که زنده نگه داشته می‌شوند تا اگر برنده پیش/پس از TUN رد شد، جایش بیایند (TunGate).</summary>
 	internal readonly List<Candidate> Backups = new List<Candidate>();
 
+	/// <summary>0.11.9: تعداد روش‌های آخرین مسابقه پیش از کنارگذاری (RouteCuts)؛ ۱ = روش ثابت بی‌جایگزین (کنارگذاری بی‌معناست).</summary>
+	internal static volatile int LastRaceSize;
+
 	internal async Task<Candidate> RaceAsync(Mode mode, IProgress<string> log, CancellationToken ct)
 	{
 		ct.ThrowIfCancellationRequested();
@@ -887,6 +892,20 @@ internal sealed class Tunnel : IDisposable
 		catch (OperationCanceledException) { throw; }
 		catch (Exception ex) { log.Report("اسکن نشانی‌ها: " + ex.GetType().Name); }
 		var all = Candidate.For(mode, v6);
+		// 0.11.9 fix (E301 میدانی): روشی که مسیر خارجش همین تازگی قطع شد (DropDiag Route) ۱۰ دقیقه روی همین شبکه کنار می‌رود (RouteCuts)؛
+		// همه کنار رفته = همه اجرا (هرگز بی‌اتصال)؛ مسابقهٔ تک‌روشی دست نمی‌خورد
+		LastRaceSize = all.Count;
+		{
+			var cutNow = RouteCuts.Shared.Active(NetWatch.UplinkId, RouteCuts.Now);
+			var kept = RouteCuts.Filter(all, c => c.Name, cutNow, out var skipped, out bool allCut);
+			if (skipped.Count > 0)
+			{
+				log.Report($"مسیر خارج این روش‌ها تازه قطع شد (عیب‌یابی E301) → در این مسابقه اجرا نمی‌شوند (تا {RouteCuts.CooldownSec / 60:0} دقیقه): " + string.Join("، ", skipped));
+				foreach (var c in all.Where(c => !kept.Contains(c))) { try { c.Dispose(); } catch { } }
+			}
+			else if (allCut) log.Report("مسیر خارج همهٔ روش‌های این حالت تازه قطع شده بود → همه دوباره امتحان می‌شوند (بی‌اتصال نمی‌مانید)");
+			all = kept;
+		}
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
 				(mode == Mode.Outline || mode == Mode.Direct) && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());

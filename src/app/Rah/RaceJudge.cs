@@ -368,3 +368,63 @@ internal sealed class RaceJudge
 		return best;
 	}
 }
+
+/// <summary>
+/// 0.11.9 fix (E301 میدانی ۲۰۲۶-۱۲-۱۹، خودکار): wg-nat64-fi برنده شد، بعد مسیرش به آن نشانی فیلتر شد (DropDiag: «مسیر خارج قطع است»).
+/// مسابقهٔ اتصال دوبارهٔ خودکار همان روش‌ها را دوباره اجرا می‌کرد و می‌توانست همان روش/نشانی مرده را دوباره انتخاب کند (در مسابقه وصل
+/// می‌شود — دست‌دهی و آزمون کوتاه از فیلتر رد می‌شوند — و بعد از TUN باز داده رد نمی‌کند). حالا:
+///   • روشی که با داوری Route قطع شد (MainForm، LinkHealth.CutReconnect) تا <see cref="CooldownSec"/> (۱۰ دقیقه) و روی همان شبکهٔ
+///     فیزیکی (uplink) در مسابقه اجرا نمی‌شود؛ شبکهٔ دیگر (مثلاً از Wi-Fi به اینترنت همراه) = بدون کنارگذاری.
+///   • اگر همهٔ روش‌های این مسابقه کنار گذاشته شده‌اند، همه اجرا می‌شوند (کاربر هرگز بی‌اتصال نمی‌ماند).
+///   • مسابقهٔ تک‌روشی (روش ثابت انتخابی کاربر بی‌جایگزین، مثل ترکیبی): هیچ کنارگذاری.
+/// منطق محض (زمان تزریق می‌شود)؛ آزمون در tools/racetest.
+/// </summary>
+internal sealed class RouteCuts
+{
+	internal const double CooldownSec = 600;
+	internal static readonly RouteCuts Shared = new RouteCuts();
+	static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+	/// <summary>ساعت یکنواخت برنامه برای <see cref="Shared"/> (نه DateTime).</summary>
+	internal static TimeSpan Now => clock.Elapsed;
+
+	readonly Dictionary<string, (TimeSpan At, string Uplink)> cuts = new Dictionary<string, (TimeSpan, string)>();
+	readonly object gate = new object();
+
+	/// <summary>روش name روی شبکهٔ uplink با داوری Route قطع شد.</summary>
+	internal void Cut(string name, string uplink, TimeSpan now)
+	{
+		if (string.IsNullOrEmpty(name)) return;
+		lock (gate) cuts[name] = (now, uplink);
+	}
+
+	/// <summary>روش‌هایی که هنوز در مهلت کنارگذاری‌اند، برای این شبکه (uplink نامعلوم در هر طرف = همان شبکه).</summary>
+	internal HashSet<string> Active(string uplink, TimeSpan now)
+	{
+		var r = new HashSet<string>();
+		lock (gate)
+		{
+			foreach (var k in cuts.Where(kv => now - kv.Value.At >= TimeSpan.FromSeconds(CooldownSec)).Select(kv => kv.Key).ToList()) cuts.Remove(k);
+			foreach (var kv in cuts)
+				if (kv.Value.Uplink == null || uplink == null || kv.Value.Uplink == uplink) r.Add(kv.Key);
+		}
+		return r;
+	}
+
+	internal void Clear() { lock (gate) cuts.Clear(); }
+
+	/// <summary>
+	/// نامزدهای این مسابقه بدون روش‌های کنارگذاشته. skipped = نام‌های کنارگذاشته (خالی اگر چیزی کنار نرفت)؛
+	/// allCut = همه کنارگذاشته بودند و همه اجرا می‌شوند. فهرست تک‌روشی (یا خالی) دست نمی‌خورد.
+	/// </summary>
+	internal static List<T> Filter<T>(IList<T> all, Func<T, string> name, ICollection<string> cut, out List<string> skipped, out bool allCut)
+	{
+		skipped = new List<string>(); allCut = false;
+		if (all == null) return new List<T>();
+		if (all.Count <= 1 || cut == null || cut.Count == 0) return all.ToList();
+		var keep = all.Where(c => !cut.Contains(name(c))).ToList();
+		if (keep.Count == all.Count) return keep;
+		if (keep.Count == 0) { allCut = true; return all.ToList(); }
+		skipped = all.Where(c => cut.Contains(name(c))).Select(name).ToList();
+		return keep;
+	}
+}

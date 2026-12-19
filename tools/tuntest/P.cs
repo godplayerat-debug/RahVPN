@@ -370,6 +370,14 @@ namespace Rah { static class P {
 		Is("domestic ok, engine port closed → app engine", DropDiag.Verdict(true, true, true, false) == DropDiag.Engine);
 		Is("all local ok → foreign route", DropDiag.Verdict(true, true, true, true) == DropDiag.Route);
 		Is("unknown when nothing measured", DropDiag.Verdict(true, null, null, null) == DropDiag.Unknown);
+		// 0.11.9 (E301 میدانی ۲۰۲۶-۱۲-۱۹): داوری از خط لاگ عیب‌یابی به LinkHealth می‌رسد (Route → مسابقهٔ تازه بدون ترمیم بی‌فایده)
+		{
+			string field = "عیب‌یابی E301: کارت Wi-Fi Up، دروازهٔ مودم 2 ms، اینترنت داخلی بیرون از تونل 43 ms، موتور روش 0 ms → " + DropDiag.Explain(DropDiag.Route);
+			Is("REPRO field E301 line (Wi-Fi up, gateway 2 ms, domestic 43 ms, engine 0 ms) → verdict Route", DropDiag.VerdictOf(field) == DropDiag.Route);
+			Is("every verdict survives the log line round trip", new[] { DropDiag.WiFi, DropDiag.Isp, DropDiag.Engine, DropDiag.Route }.All(v => DropDiag.VerdictOf("عیب‌یابی E301: … → " + DropDiag.Explain(v)) == v));
+			Is("abandoned/failed/unknown diagnosis → Unknown (never Route)", DropDiag.VerdictOf("عیب‌یابی E301: بیش از 6 ثانیه طول کشید و رها شد") == DropDiag.Unknown && DropDiag.VerdictOf("عیب‌یابی E301 انجام نشد: X") == DropDiag.Unknown
+				&& DropDiag.VerdictOf(null) == DropDiag.Unknown && DropDiag.VerdictOf("… → " + DropDiag.Explain(DropDiag.Unknown)) == DropDiag.Unknown);
+		}
 
 		Console.WriteLine("── 0.11.6 fix: E301 domestic probe really leaves the tunnel (field 2026-12-18) ──");
 		{
@@ -411,7 +419,7 @@ namespace Rah { static class P {
 			// A diagnosis whose synchronous part blocks (NIC query, socket Bind/Dispose) froze the UI → guitest's SendMessage hung forever.
 			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
 			Is("REPRO MainForm no longer awaits DropDiag (9d104df: Log(await DropDiag.RunAsync(port)))", !mf.Contains("await DropDiag"));
-			Is("MainForm starts DropDiag fire-and-forget", mf.Contains("DropDiag.Start(port, Log)"));
+			Is("MainForm starts DropDiag fire-and-forget (0.11.9: verdict callback posted to the UI thread)", mf.Contains("DropDiag.Start(port, Log, verdict: v => UiPost(() => OnDropVerdict(gen, v)));"));
 			var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
 			var sw = Stopwatch.StartNew();
 			bool started = DropDiag.Start(1, logs.Enqueue, _ => { Thread.Sleep(3000); return Task.FromResult("never"); }, capMs: 600);
@@ -428,6 +436,16 @@ namespace Rah { static class P {
 			for (int i = 0; i < 20; i++) { if (DropDiag.Start(1, thrown.Enqueue, _ => throw new InvalidOperationException("x"), capMs: 2000)) break; Thread.Sleep(50); }
 			for (int i = 0; i < 40 && thrown.IsEmpty; i++) Thread.Sleep(50);
 			Is("diagnosis exception is logged, not thrown", thrown.TryPeek(out var th) && th.Contains("InvalidOperationException"));
+			// 0.11.9: verdict callback (off the UI thread, after the log line)
+			var got = new System.Collections.Concurrent.ConcurrentQueue<string>();
+			for (int i = 0; i < 20; i++) { if (DropDiag.Start(1, _ => { }, _ => Task.FromResult("x → " + DropDiag.Explain(DropDiag.Route)), 2000, got.Enqueue)) break; Thread.Sleep(50); }
+			for (int i = 0; i < 40 && got.IsEmpty; i++) Thread.Sleep(50);
+			Is("REPRO the verdict reaches the caller (0.11.6–0.11.9: only a log line, LinkHealth never knew the route was cut)", got.TryPeek(out var gv) && gv == DropDiag.Route, gv ?? "none");
+			var hung = new System.Collections.Concurrent.ConcurrentQueue<string>();
+			for (int i = 0; i < 20; i++) { if (DropDiag.Start(1, _ => { }, _ => { Thread.Sleep(2000); return Task.FromResult("x → " + DropDiag.Explain(DropDiag.Route)); }, 300, hung.Enqueue)) break; Thread.Sleep(50); }
+			for (int i = 0; i < 40 && hung.IsEmpty; i++) Thread.Sleep(50);
+			Is("abandoned diagnosis reports Unknown, not Route", hung.TryPeek(out var hv) && hv == DropDiag.Unknown, hv ?? "none");
+			Thread.Sleep(1900); // the abandoned run finishes before the next Start
 		}
 
 		// ───────── v0.11.2: bugs from the Iran test of 0.11.1+5882b30 and the audit (each REPRO must fail with the old logic) ─────────

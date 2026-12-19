@@ -62,7 +62,36 @@ internal sealed class LinkHealth
 	{
 		SetupSec = engineSetupSec > 0 ? engineSetupSec : 0;
 		noData = startNoData; fails = startNoData ? NoDataAfterFails : 0; badSince = startNoData ? now : (TimeSpan?)null;
-		restarts = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1);
+		restarts = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false;
+	}
+
+	/// <summary>
+	/// 0.11.9 fix (E301 میدانی ۲۰۲۶-۱۲-۱۹، خودکار، wg-nat64-fi): عیب‌یابی E301 (DropDiag) گفت «اینترنت داخلی و موتور سالم‌اند؛ مسیر خارج
+	/// (فیلتر یا سرور روش) قطع است»، ولی نگهبان باز دو بار همان موتور را دوباره اجرا کرد (۱۳ و ۲۷ ثانیه بعد، TUN بالا، دانلود 8 Kb/s، آپلود 0)
+	/// و تازه بعد از ReconnectAfterSec مسابقهٔ تازه داد. اجرای دوبارهٔ موتور مسیرِ فیلترشده را درست نمی‌کند. حالا:
+	///   • <see cref="RouteCut"/>: داوری Route برای همین قطعی از MainForm (وقتی DropDiag تمام شد) می‌رسد؛ از آن به بعد هیچ اجرای دوبارهٔ
+	///     همان موتور نیست و به محض RestartAfterSec بی‌داده (و فاصلهٔ RestartGap بعد از ترمیم قبلی، برای موتورهای کند مثل Psiphon) Act.Reconnect؛
+	///     سقف AutoReconnectAllowed همان است (اگر پر است، رفتار قبلی: ترمیم سریع تنها کار ممکن).
+	///   • داوری‌های WiFi/Isp/Engine/Unknown به LinkHealth نمی‌رسند (رفتار قبلی).
+	///   • برگشت داده، قطع/تعویض شبکه یا تونل تازه داوری را پاک می‌کند (داوری کهنه برای شبکهٔ دیگر نیست).
+	///   • <see cref="CutReconnect"/>: آخرین Act.Reconnect به‌خاطر مسیر قطع بود (MainForm آن روش را در مسابقهٔ بعد کنار می‌گذارد، RouteCuts).
+	/// </summary>
+	bool routeCut;
+	internal bool RouteCutKnown => routeCut;
+	internal bool CutReconnect { get; private set; }
+	internal Act RouteCut(TimeSpan now)
+	{
+		if (!noData && fails == 0) return Act.None; // داده در این فاصله برگشت: داوری کهنه
+		routeCut = true;
+		return CutDue(now) ? TakeCutReconnect(now) : Act.None;
+	}
+	bool CutDue(TimeSpan now) => routeCut && badSince.HasValue && now - badSince.Value >= TimeSpan.FromSeconds(RestartAfterSec)
+		&& now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now);
+	Act TakeCutReconnect(TimeSpan now)
+	{
+		autoReconnects.Enqueue(now);
+		badSince = now; restarts = 0; CutReconnect = true;
+		return Act.Reconnect;
 	}
 
 	/// <summary>
@@ -96,7 +125,7 @@ internal sealed class LinkHealth
 	internal int RttProbeTimeoutMs => rttMs > 0 ? Math.Min(MaxProbeTimeoutMs, RttFactor * rttMs + RttSlackMs) : 0;
 
 	/// <summary>شبکهٔ فیزیکی قطع یا عوض شد / برگشت.</summary>
-	internal void NetChanged(bool up) { if (!up) netWasDown = true; }
+	internal void NetChanged(bool up) { if (!up) { netWasDown = true; routeCut = false; } }
 
 	/// <summary>
 	/// نتیجهٔ یک آزمون عبور داده. netUp: کارت فیزیکی مسیر پیش‌فرض بالاست. خروجی: یک کار برای رابط/تونل.
@@ -109,7 +138,7 @@ internal sealed class LinkHealth
 		if (ok)
 		{
 			bool was = noData;
-			noData = false; fails = 0; badSince = null; restarts = 0; netWasDown = false; overrides = 0;
+			noData = false; fails = 0; badSince = null; restarts = 0; netWasDown = false; overrides = 0; routeCut = false;
 			return was ? Act.ShowOk : Act.None;
 		}
 		// داده در همین پنجره از تونل رد شد: آزمون ناموفق شمرده نمی‌شود (زمان بی‌داده هم از نو)
@@ -123,7 +152,7 @@ internal sealed class LinkHealth
 		badSince ??= now;
 		bool show = false;
 		if (!noData && fails >= NoDataAfterFails) { noData = true; show = true; }
-		if (!netUp) { netWasDown = true; return show ? Act.ShowNoData : Act.None; }
+		if (!netUp) { netWasDown = true; routeCut = false; return show ? Act.ShowNoData : Act.None; }
 		// شبکه برگشت ولی تونل هنوز داده رد نمی‌کند: موتور (با اتصال‌های مرده به شبکهٔ قبلی) همین حالا دوباره اجرا شود
 		if (netWasDown)
 		{
@@ -131,10 +160,16 @@ internal sealed class LinkHealth
 			if (now - lastRestart >= TimeSpan.FromSeconds(NetBackRestartGapSec)) { restarts++; lastRestart = now; badSince = now; return Act.RestartEngine; }
 		}
 		var bad = now - badSince.Value;
+		// 0.11.9: مسیر خارج قطع است (DropDiag Route) → بدون ترمیم بی‌فایدهٔ همان موتور، مسابقهٔ تازه
+		if (routeCut && AutoReconnectAllowed(now))
+		{
+			if (CutDue(now)) return TakeCutReconnect(now);
+			return show ? Act.ShowNoData : Act.None;
+		}
 		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now))
 		{
 			autoReconnects.Enqueue(now);
-			badSince = now; restarts = 0;
+			badSince = now; restarts = 0; CutReconnect = false;
 			return Act.Reconnect;
 		}
 		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGap))

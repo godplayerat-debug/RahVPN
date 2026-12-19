@@ -7,9 +7,9 @@ $mutants = [ordered]@{
   'no-data-state-never-shown' = @('health', 'if (!noData && fails >= NoDataAfterFails) { noData = true; show = true; }', 'if (false) { noData = true; show = true; }')
   'ok-not-reported' = @('health', 'return was ? Act.ShowOk : Act.None;', 'return Act.None;')
   'no-engine-restart' = @('health', 'restarts++; lastRestart = now;' + "`n" + '			return Act.RestartEngine;', 'return Act.None;')
-  'no-auto-reconnect' = @('health', 'autoReconnects.Enqueue(now);' + "`n" + '			badSince = now; restarts = 0;' + "`n" + '			return Act.Reconnect;', 'return Act.None;')
+  'no-auto-reconnect' = @('health', 'autoReconnects.Enqueue(now);' + "`n" + '			badSince = now; restarts = 0; CutReconnect = false;' + "`n" + '			return Act.Reconnect;', 'return Act.None;')
   'reconnect-uncapped' = @('health', 'return autoReconnects.Count < MaxAutoReconnects;', 'return true;')
-  'repair-while-network-down' = @('health', 'if (!netUp) { netWasDown = true; return show ? Act.ShowNoData : Act.None; }', '')
+  'repair-while-network-down' = @('health', 'if (!netUp) { netWasDown = true; routeCut = false; return show ? Act.ShowNoData : Act.None; }', '')
   'no-restart-on-network-return' = @('health', 'if (now - lastRestart >= TimeSpan.FromSeconds(NetBackRestartGapSec)) { restarts++; lastRestart = now; badSince = now; return Act.RestartEngine; }', '')
   'slow-probe-when-failing' = @('health', 'internal int NextDelayMs => noData || fails > 0 ? BadIntervalMs : OkIntervalMs;', 'internal int NextDelayMs => OkIntervalMs;')
   'long-retry-backoff' = @('health', 'Math.Min(10000, 2000 << Math.Min(attempt, 3))', '2000 << Math.Min(attempt, 6)')
@@ -49,6 +49,16 @@ $mutants = [ordered]@{
   # 0.11.6 exit-prefs
   'sanctioned-no-singbox-rule' = @('sb', 'string foreignRoute = hybrid && !only ?', 'string foreignRoute = false ?')
   'sanctioned-after-iran-rules' = @('sb', '{{foreignRoute}}{{splitRoute}}{{irRoute}}', '{{splitRoute}}{{irRoute}}{{foreignRoute}}')
+  # 0.11.9 E301 route cut (DropDiag Route → fresh race, no same-engine restarts)
+  'route-cut-ignored' = @('health', '		routeCut = true;' + "`n", '')
+  'route-cut-still-restarts' = @('health', 'if (routeCut && AutoReconnectAllowed(now))', 'if (false)')
+  'route-cut-ignores-restart-gap' = @('health', '&& now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now);', '&& AutoReconnectAllowed(now);')
+  'route-cut-uncapped' = @('health', '&& now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now);', '&& now - lastRestart >= TimeSpan.FromSeconds(RestartGap);')
+  'route-cut-survives-data' = @('health', 'overrides = 0; routeCut = false;', 'overrides = 0;')
+  'route-cut-survives-network-change' = @('health', 'internal void NetChanged(bool up) { if (!up) { netWasDown = true; routeCut = false; } }', 'internal void NetChanged(bool up) { if (!up) { netWasDown = true; } }')
+  'route-cut-on-stale-verdict' = @('health', 'if (!noData && fails == 0) return Act.None; // ', '// ')
+  'route-cut-reconnect-not-flagged' = @('health', 'badSince = now; restarts = 0; CutReconnect = true;', 'badSince = now; restarts = 0; CutReconnect = false;')
+  'route-cut-kept-by-new-tunnel' = @('health', 'lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false;', 'lastRestart = TimeSpan.FromDays(-1);')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

@@ -163,6 +163,61 @@ namespace Rah { static class P {
 			var r = new LinkHealth(); r.Begin(false, S(0), 0);
 			Ok("wiring: MainForm passes the Psiphon engine's connect time", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("health.Begin(t0.StartedWithoutData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);"));
 		}
+		Console.WriteLine("── 0.11.9 fix: E301 with DropDiag «route cut» → fresh race, no useless same-engine restarts (field 2026-12-19, wg-nat64-fi) ──");
+		{
+			// field: wg-nat64-fi, E301, DropDiag: Wi-Fi Up, gateway 2 ms, domestic 43 ms, engine port 0 ms → Route («مسیر خارج قطع است»);
+			// then «ترمیم سریع» restarted the same engine twice (TUN up, download 8 Kb/s, upload 0) before any fresh race.
+			// model: probes every 1.5 s, all fail; the diagnosis verdict lands ~3.5 s after «no data» (t = 5).
+			string Seq(LinkHealth h, double verdictAt, double until, out double recAt, double from = 0)
+			{
+				var log = new List<string>(); recAt = -1; bool fed = verdictAt < 0;
+				for (double t = from; t <= until + 1e-9; t += 1.5)
+				{
+					if (!fed && t >= verdictAt) { fed = true; var v = h.RouteCut(S(verdictAt)); if (v != LinkHealth.Act.None) log.Add($"{v}@{verdictAt}"); if (v == LinkHealth.Act.Reconnect) { recAt = verdictAt; break; } }
+					var a = h.Probe(false, S(t), true);
+					if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) log.Add($"{a}@{t}");
+					if (a == LinkHealth.Act.Reconnect) { recAt = t; break; }
+				}
+				return string.Join(",", log);
+			}
+			var old = Seq(new LinkHealth(), -1, 40, out double oldRec);
+			var h1 = new LinkHealth();
+			var nw = Seq(h1, 5, 40, out double rec1);
+			Ok("REPRO route cut: old watchdog restarts the same engine twice before a fresh race (~28 s)", old.Split(',').Count(x => x.StartsWith("RestartEngine")) == 2 && oldRec >= LinkHealth.ReconnectAfterSec, old);
+			Ok("REPRO route cut: Route verdict → fresh race as soon as the tunnel was RestartAfterSec without data, no engine restart", !nw.Contains("RestartEngine") && rec1 >= LinkHealth.RestartAfterSec && rec1 <= LinkHealth.RestartAfterSec + 1.5 && h1.CutReconnect, nw);
+			var h3 = new LinkHealth(); for (double t = 0; t <= 4.5; t += 1.5) h3.Probe(false, S(t), true);
+			var a3 = h3.RouteCut(S(6.5));
+			Ok("RouteCut itself returns Reconnect when already due (no wait for the next probe)", a3 == LinkHealth.Act.Reconnect && h3.CutReconnect, a3.ToString());
+			// slow engine (Psiphon, setup 17 s → gap 30.5 s): a restart already ran; the verdict does not cut its re-establish short and does not restart again
+			var h4 = new LinkHealth(); h4.Begin(true, S(0), 17);
+			var p4 = Seq(h4, 9, 60, out double rec4, 1.5);
+			Ok("route cut respects the restart gap of slow engines (Psiphon re-establish) and adds no second restart", p4.Split(',').Count(x => x.StartsWith("RestartEngine")) == 1 && rec4 >= 6 + h4.RestartGap - 1.5 && rec4 < 6 + h4.RestartGap + 1.6, p4);
+			// auto-reconnect cap full: old behaviour (engine restart is the only repair left)
+			var h5 = new LinkHealth(); for (int i = 0; i < LinkHealth.MaxAutoReconnects; i++) h5.TakeAutoReconnect(S(i));
+			h5.Begin(true, S(10)); var a5 = h5.RouteCut(S(17));
+			Ok("route cut with the auto-reconnect cap full: no Reconnect, quick repair as before", a5 == LinkHealth.Act.None && h5.Probe(false, S(17.5), true) == LinkHealth.Act.RestartEngine, a5.ToString());
+			var h6 = new LinkHealth(); h6.Probe(false, S(0), true); h6.Probe(false, S(1.5), true); h6.Probe(true, S(3), true);
+			Ok("stale verdict (data already back) is ignored", h6.RouteCut(S(4)) == LinkHealth.Act.None && !h6.RouteCutKnown);
+			var h7 = new LinkHealth(); h7.Probe(false, S(0), true); h7.Probe(false, S(1.5), true); h7.RouteCut(S(3)); h7.Probe(true, S(4), true);
+			var s7 = Seq(h7, -1, 40, out double _, 5);
+			Ok("data back clears the verdict: the next drop gets the normal quick repair", s7.StartsWith("RestartEngine"), s7);
+			var h8 = new LinkHealth(); h8.Probe(false, S(0), true); h8.Probe(false, S(1.5), true); h8.RouteCut(S(4)); h8.NetChanged(false);
+			var s8 = Seq(h8, -1, 30, out double _, 6);
+			Ok("network change clears the verdict (it was about the old network): restart on return, then the normal second restart", s8.StartsWith("RestartEngine@6,RestartEngine@") && !s8.Split(',')[1].StartsWith("Reconnect"), s8);
+			// other verdicts (WiFi/Isp/Engine/Unknown) never reach LinkHealth: unchanged behaviour
+			var h9 = new LinkHealth(); var s9 = Seq(h9, -1, 40, out double rec9);
+			Ok("no Route verdict: two restarts, then the normal fresh race, not flagged as a route cut", s9 == old && !h9.CutReconnect && rec9 == oldRec, s9);
+			var t10 = new LinkHealth(); t10.Probe(false, S(0), true); t10.Probe(false, S(1.5), true); t10.RouteCut(S(4)); t10.Begin(false, S(10));
+			Ok("a new tunnel starts without the old verdict", !t10.RouteCutKnown && !t10.CutReconnect);
+			string mf = File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
+			Ok("wiring: the DropDiag verdict reaches the UI thread with its connection generation", mf.Contains("DropDiag.Start(port, Log, verdict: v => UiPost(() => OnDropVerdict(gen, v)));"));
+			Ok("wiring: only a Route verdict of the current connection is used", mf.Contains("if (verdict != DropDiag.Route || gen != connGen || tunnel == null || !wantConnected) return;") && mf.Contains("var act = health.RouteCut(healthClock.Elapsed);"));
+			Ok("wiring: a verdict that lands during a probe/repair is applied by the watchdog after it", mf.Contains("if (routeVerdictGen == connGen && !probing) { routeVerdictGen = -1; if (ApplyRouteCut()) return; }"));
+			Ok("wiring: a route-cut reconnect leaves the method out of the next races on this network and forgets its dead endpoint", mf.Contains("RouteCuts.Shared.Cut(n, connUplink, RouteCuts.Now);") && mf.Contains("bool single = Tunnel.LastRaceSize <= 1;")
+				&& mf.Contains("EndpointScan.ForgetPeer(key, ep)") && mf.Contains("مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون {n}"));
+			Ok("wiring: every watchdog Reconnect goes through NoDataReconnect", mf.Contains("else if (act == LinkHealth.Act.Reconnect) NoDataReconnect();"));
+		}
+
 		Console.WriteLine("── 0.11.6 fix: watchdog probe timeout follows the tunnel RTT (Psiphon field test 2026-12-18) ──");
 		{
 			// psiphon US/LAX: in-tunnel latency 1.3 s, fresh HTTPS probe through the TUN 4.5-7.5 s → every probe timed out at 3-4 s → E301 + engine restart

@@ -55,6 +55,12 @@ $mutants = [ordered]@{
   'psiphon-margin-too-small' = @('judge', 'psiphonScore <= bestOther * (1 - PsiphonPhase2Margin)', 'psiphonScore <= bestOther * (1 - 0.40)')
   'psiphon-margin-on-user-choice' = @('judge', 'internal static bool PsiphonHandicap(Mode mode, string directBranch) => !(mode == Mode.Direct && directBranch == "psiphon");', 'internal static bool PsiphonHandicap(Mode mode, string directBranch) => true;')
   'psiphon-only-healthy-dropped' = @('judge', '			if (other != null)', '			if (other == null) return PingWinner(finalists.Where(e => !Unstable(e.Name)).ToList()) ?? finalists[0];' + "`n" + '			if (other != null)')
+  # 0.11.9 E301 route cut: a method whose foreign route was cut (DropDiag Route) sits out the races on that network for 10 minutes
+  'route-cut-not-excluded' = @('judge', 'var keep = all.Where(c => !cut.Contains(name(c))).ToList();', 'var keep = all.ToList();')
+  'route-cut-all-excluded-unconnected' = @('judge', 'if (keep.Count == 0) { allCut = true; return all.ToList(); }', 'if (keep.Count == 0) { allCut = true; return keep; }')
+  'route-cut-single-method-excluded' = @('judge', 'if (all.Count <= 1 || cut == null || cut.Count == 0) return all.ToList();', 'if (cut == null || cut.Count == 0) return all.ToList();')
+  'route-cut-never-expires' = @('judge', 'foreach (var k in cuts.Where(kv => now - kv.Value.At >= TimeSpan.FromSeconds(CooldownSec)).Select(kv => kv.Key).ToList()) cuts.Remove(k);', '')
+  'route-cut-any-network' = @('judge', 'if (kv.Value.Uplink == null || uplink == null || kv.Value.Uplink == uplink) r.Add(kv.Key);', 'r.Add(kv.Key);')
 }
 $bad = 0
 $repo = (Get-Location).Path

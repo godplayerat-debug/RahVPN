@@ -29,6 +29,9 @@ $mutants = [ordered]@{
   'manual-modes-staggered' = @('plan', 'items.Count >= MinToStagger && items.Any', 'items.Any')
   'idle-wave-without-fast' = @('plan', ' && items.Any(i => Wave(i) == 0);', ';')
   'x25519-no-clamp' = @('wg', 'k[0] &= 248; k[31] &= 127; k[31] |= 64;', '')
+  # 0.11.9 E301 route cut: the dead endpoint leaves scan-cache.txt for its key only
+  'route-cut-endpoint-kept' = @('plan', '.Where(r => !(ep != null && r.Key == key && ep.Equals(r.Ep))).ToList();', '.ToList();')
+  'route-cut-endpoint-dropped-everywhere' = @('plan', '.Where(r => !(ep != null && r.Key == key && ep.Equals(r.Ep))).ToList();', '.Where(r => !(ep != null && ep.Equals(r.Ep))).ToList();')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
