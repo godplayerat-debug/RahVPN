@@ -177,15 +177,15 @@ internal sealed class RaceJudge
 	internal static double Demote(string name, double v) => Unstable(name) && v >= 0 && !double.IsInfinity(v) ? v * UnstableFactor + UnstableSlackMs : v;
 	/// <summary>
 	/// 0.11.9 (درخواست کاربر ۲۰۲۶-۱۲-۱۹: «سایفون مستقیم در مرحلهٔ دوم کمتر برنده شود»): در مرحلهٔ ۲ «سایفون مستقیم» فقط وقتی برنده
-	/// می‌شود که امتیاز خامش دست‌کم ۴۰٪ بهتر (کمتر) از بهترین نامزد پایدارِ دیگر باشد: امتیاز ≤ (۱ − ۰٫۴۰) × بهترینِ دیگر. اگر تنها
+	/// می‌شود که امتیاز خامش دست‌کم ۶۰٪ بهتر (کمتر) از بهترین نامزد پایدارِ دیگر باشد: امتیاز ≤ (۱ − ۰٫۶۰) × بهترینِ دیگر. اگر تنها
 	/// نامزد پایدار باشد باز هم انتخاب می‌شود (کاربر بی‌اتصال نمی‌ماند). جای جریمهٔ ۱٫۵ برابر + ۳۰۰ روی امتیاز مرحلهٔ ۲ را می‌گیرد
 	/// (آن جریمه فقط در رتبه‌بندی پینگ مرحلهٔ ۱ می‌ماند). فقط در انتخاب خودکار؛ اگر کاربر «راه خروج» را «از راه Psiphon (با سرور)»
 	/// گذاشته باشد اعمال نمی‌شود (PsiphonHandicap).
 	/// </summary>
-	internal const double PsiphonPhase2Margin = 0.40;
-	/// <summary>آیا امتیاز مرحلهٔ ۲ سایفون مستقیم با حاشیهٔ ۴۰٪ از بهترین نامزد دیگر بهتر است؟</summary>
+	internal const double PsiphonPhase2Margin = 0.60; // 0.11.9b: ۶۰٪ → ۶۰٪ (درخواست کاربر: برتری سایفون ۱٫۵ برابر کمتر)
+	/// <summary>آیا امتیاز مرحلهٔ ۲ سایفون مستقیم با حاشیهٔ ۶۰٪ از بهترین نامزد دیگر بهتر است؟</summary>
 	internal static bool PsiphonBeatsByMargin(double psiphonScore, double bestOther) => psiphonScore <= bestOther * (1 - PsiphonPhase2Margin);
-	/// <summary>حاشیهٔ ۴۰٪ کی اعمال می‌شود: همه‌جا جز «اتصال مستقیم» با «راه خروج» = «از راه Psiphon (با سرور)» (انتخاب صریح کاربر).
+	/// <summary>حاشیهٔ ۶۰٪ کی اعمال می‌شود: همه‌جا جز «اتصال مستقیم» با «راه خروج» = «از راه Psiphon (با سرور)» (انتخاب صریح کاربر).
 	/// در «خودکار» راه خروج ذخیره‌شده نادیده است (RoutePlan.RahBranches)، پس آنجا هم اعمال می‌شود.</summary>
 	internal static bool PsiphonHandicap(Mode mode, string directBranch) => !(mode == Mode.Direct && directBranch == "psiphon");
 	/// <summary>0.11.6 exit-prefs: خانواده‌هایی که خروجی خارجی‌شان بر خروجی ایرانِ همان خانواده ترجیح دارد (۲ برابر + ۲۰۰، همان ForeignClose).</summary>
@@ -216,9 +216,9 @@ internal sealed class RaceJudge
 	internal readonly RaceBudget Budget;
 	readonly List<Entry> entries = new List<Entry>();
 	internal IReadOnlyList<Entry> Entries => entries;
-	/// <summary>سایفون مستقیمی که در آخرین Winner با وجود امتیاز بهتر، به‌خاطر حاشیهٔ ۴۰٪ کنار رفت (برای لاگ)؛ null = هیچ.</summary>
+	/// <summary>سایفون مستقیمی که در آخرین Winner با وجود امتیاز بهتر، به‌خاطر حاشیهٔ ۶۰٪ کنار رفت (برای لاگ)؛ null = هیچ.</summary>
 	internal Entry PsiphonHeldBack { get; private set; }
-	/// <param name="psiphonHandicap">حاشیهٔ ۴۰٪ مرحلهٔ ۲ برای سایفون مستقیم (PsiphonHandicap(mode, راه خروج))</param>
+	/// <param name="psiphonHandicap">حاشیهٔ ۶۰٪ مرحلهٔ ۲ برای سایفون مستقیم (PsiphonHandicap(mode, راه خروج))</param>
 	internal RaceJudge(bool preferForeign, RaceBudget budget = null, bool psiphonHandicap = true) { this.preferForeign = preferForeign; this.psiphonHandicap = psiphonHandicap; Budget = budget ?? RaceBudget.Of(ScanLevel.Default); }
 
 	/// <summary>خانوادهٔ روش از نام نامزد (wg-nat64-de ← WireGuard، warp-psiphon ← MASQUE، …). در حالت خودکار نسخه‌های با
@@ -333,13 +333,13 @@ internal sealed class RaceJudge
 		e.Total = samples?.Count ?? 0;
 		e.BwBytesGot = bwBytes; e.BwMs = bwMs;
 		e.BwPart = BandwidthPenalty(bwBytes, bwMs);
-		e.Score = e.DelayPart + e.BwPart; // 0.11.9: امتیاز خام؛ سایفون مستقیم در Winner با حاشیهٔ ۴۰٪ سنجیده می‌شود
+		e.Score = e.DelayPart + e.BwPart; // 0.11.9: امتیاز خام؛ سایفون مستقیم در Winner با حاشیهٔ ۶۰٪ سنجیده می‌شود
 	}
 
 	/// <summary>
 	/// برندهٔ نهایی از نامزدها: کمترین امتیاز؛ تا ۱۰٪ بدتر از آن مساوی است و از میان مساوی‌ها روش WARP، بعد زودتر وصل‌شده برنده است.
 	/// در حالت خودکار بهترین خروجی غیرایرانیِ پایدار برنده است اگر حداکثر ۲ برابر + ۲۰۰ باشد (ForeignClose). هیچ نامزد پایدار: بهترینِ پینگ.
-	/// 0.11.9: سایفون مستقیم پیش از همهٔ این قاعده‌ها کنار می‌رود مگر ۴۰٪ بهتر از بهترین نامزد پایدار دیگر باشد (یا تنها نامزد پایدار)؛
+	/// 0.11.9: سایفون مستقیم پیش از همهٔ این قاعده‌ها کنار می‌رود مگر ۶۰٪ بهتر از بهترین نامزد پایدار دیگر باشد (یا تنها نامزد پایدار)؛
 	/// پس نه با قاعدهٔ تساوی و نه با ترجیح خروجی خارجی دوباره برنده نمی‌شود.
 	/// </summary>
 	internal Entry Winner(IList<Entry> finalists)

@@ -159,3 +159,8 @@ Plan: 5 race test fast → 4/6/7 local runner (repeat, parallel, report.html) �
   build id all read it); .github/workflows/rahvpn.yml (rah-outline -X main.version, built-version check '0.11.9*', RahVPN-0.11.9-test*
   folder/zip/artifact names). Branch name unchanged. NOT bumped: android/app/build.gradle.kts (Android versionName 0.11.6, separate
   app, no Android change here), ci/workflows/rahvpn.yml (stale old copy at 0.11.0, not the live workflow).
+
+## 0.11.9b: direct-psiphon phase-2 margin 40% → 60% (2026-12-19 ~10:40 +0330)
+- Owner: «برتری سایفون رو ۱.۵ برابر کمتر از الان کن» → required advantage x1.5: RaceJudge.PsiphonPhase2Margin = 0.60 (score <= 0.40 x best other healthy finalist).
+  Only-healthy-finalist and explicit user Psiphon exit rules unchanged. Version stays 0.11.9.
+- Tests: 30% and 50% (REPRO: won under 40%) lose, exactly 60% and 70% win, 57.5% loses, 62% vs masque wins, 44% held back; mutant psiphon-margin-too-small now 0.40.
