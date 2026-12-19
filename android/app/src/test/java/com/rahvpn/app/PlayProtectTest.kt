@@ -49,6 +49,7 @@ class PlayProtectTest {
         val wf = listOf(File(".github"), File("../.github"), File("../../.github")).first { it.isDirectory }.resolve("workflows/android.yml").readText()
         assertTrue("CI re-signs release APKs v1+v2+v3 with apksigner (AGP drops v1 for minSdk 24)",
             Regex("""apksigner" sign .*--v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true""", RegexOption.DOT_MATCHES_ALL).containsMatchIn(wf))
+        assertTrue("v1 is only verified below API 24: the check verifies as for API 23", wf.contains("verify -v --print-certs --min-sdk-version 23 \"\$1\""))
         assertTrue("CI checks all three schemes on every APK", wf.contains("\"v1 scheme (JAR signing)\" \"v2 scheme (APK Signature Scheme v2)\" \"v3 scheme (APK Signature Scheme v3)\"") && Regex("""(?m)^\s+sigs \${'$'}A$""").containsMatchIn(wf))
         assertTrue("stable package name", g.contains("applicationId = \"com.rahvpn.app\"") && g.contains("namespace = \"com.rahvpn.app\""))
     }

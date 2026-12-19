@@ -34,3 +34,4 @@ src/main/java/com/rahvpn/app/DataShare.kt|||default-off|||@Volatile var on = tru
 src/main/java/com/rahvpn/app/MainActivity.kt|||no-disclosure|||        col.addView(tv(DataShare.DISCLOSURE, 11f, DIM)|||        if (false) col.addView(tv(DataShare.DISCLOSURE, 11f, DIM)
 ../../.github/workflows/android.yml|||ci-no-v1-resign|||--v1-signing-enabled true --v2-signing-enabled true|||--v1-signing-enabled false --v2-signing-enabled true
 ../../.github/workflows/android.yml|||ci-no-sig-check|||            sigs $A\n|||
+../../.github/workflows/android.yml|||ci-v1-not-really-checked|||verify -v --print-certs --min-sdk-version 23 "$1"|||verify -v --print-certs "$1"

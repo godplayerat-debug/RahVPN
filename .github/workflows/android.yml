@@ -147,7 +147,8 @@ jobs:
           $BT/apksigner verify -v --print-certs $APK | tee apk-verify.log
           grep -q "certificate SHA-256 digest: $EXPECTED" apk-verify.log || { echo "::error::APK not signed with the release key"; exit 1; }
           # 0.11.10 (Play Protect): v1 (JAR) + v2 + v3 signatures, one signer (the same release key, no rotation) on every APK
-          sigs() { local L; L=$($BT/apksigner verify -v --print-certs "$1"); for v in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)"; do
+          # apksigner checks v1 only for a min SDK below 24 (minSdk is 24): verify as for Android 6 so the JAR signature is really checked
+          sigs() { local L; L=$($BT/apksigner verify -v --print-certs --min-sdk-version 23 "$1"); for v in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)"; do
                    echo "$L" | grep -qF "Verified using $v: true" || { echo "::error::$1 lacks $v"; return 1; }; done
                    [ "$(echo "$L" | grep -o 'certificate SHA-256 digest: [0-9a-f]*' | sort -u | wc -l)" = 1 ] || { echo "::error::$1 has more than one signing certificate"; return 1; }; }
           unzip -l $APK | grep -E "lib/|classes" | tee -a apk-verify.log
