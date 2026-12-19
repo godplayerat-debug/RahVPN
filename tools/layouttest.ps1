@@ -65,7 +65,7 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
 # last: the last option row (Outline: DNS, since the Shadowsocks row was removed)
 # scroll: on the 1024x768 runner (working area 720) Outline/Direct need more height than fits; Psiphon/Auto fit without a scrollbar
 # squeeze: power button smaller because the options do not fit the 720 px working area (0.11.6; $null = not checked)
-foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true; squeeze=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true; squeeze=$true}, @{i=4; n='Psiphon'; last=$null; scroll=$false; squeeze=$false}, @{i=0; n='Auto'; last=$null; scroll=$false; squeeze=$false; details=$true}, @{i=7; n='Hybrid'; last='بخش مستقیم'; scroll=$null; note='WARP'; squeeze=$true}, @{i=7; n='Hybrid-Psiphon'; last='بخش مستقیم'; scroll=$true; note='WARP'; squeeze=$true; methods=@('hybrid.warp=psiphon','hybrid.warpRegion=GB')}, @{i=2; n='WireGuard'; last='اتصال WARP'; scroll=$null}, @{i=3; n='MASQUE'; last='اتصال WARP'; scroll=$null})) {
+foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true; squeeze=$true}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true; squeeze=$true; exits=4}, @{i=4; n='Psiphon'; last=$null; scroll=$false; squeeze=$false}, @{i=0; n='Auto'; last=$null; scroll=$false; squeeze=$false; details=$true}, @{i=7; n='Hybrid'; last='بخش مستقیم'; scroll=$null; note='WARP'; squeeze=$true}, @{i=7; n='Hybrid-Psiphon'; last='بخش مستقیم'; scroll=$true; note='WARP'; squeeze=$true; methods=@('hybrid.warp=psiphon','hybrid.warpRegion=GB')}, @{i=2; n='WireGuard'; last='اتصال WARP'; scroll=$null}, @{i=3; n='MASQUE'; last='اتصال WARP'; scroll=$null})) {
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
   if ($m.methods) { Set-Content -Path "$env:LOCALAPPDATA\RahVPN\methods.txt" -Value $m.methods -Encoding utf8 } else { Remove-Item "$env:LOCALAPPDATA\RahVPN\methods.txt" -Force -ErrorAction SilentlyContinue }
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
@@ -92,6 +92,20 @@ foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true; squeeze=$true}, @
   if ($orb -and $null -ne $m.squeeze) { $orr = [L]::Rect($orb); $oh = $orr.Bottom - $orr.Top; $sq = $oh -lt 190; Log "  power button height $oh (squeezed=$sq, expected $($m.squeeze))"; if ($sq -ne $m.squeeze) { $fail++ } }
   if ($null -ne $m.scroll -and [bool]$body -ne $m.scroll) { $fail++ }  # v0.11.1: Hybrid/WireGuard/MASQUE route rows may or may not need scrolling
   Shot "10-layout-$($m.n)-top"
+  # 0.11.6 exit-prefs: Direct mode «راه خروج» shows its four options again (07d1fd2 cut it to one), default «خودکار» = item 0
+  if ($m.exits) {
+    $xl = $kids | Where-Object { [L]::Text($_) -eq 'راه خروج' } | Select-Object -First 1
+    $combos = @($kids | Where-Object { [L]::Cls($_) -match 'COMBOBOX' })
+    $xc = $null
+    if ($xl) { $xr = [L]::Rect($xl); $xc = $combos | Where-Object { $cr2 = [L]::Rect($_); $cr2.Top -lt $xr.Bottom + 4 -and $cr2.Bottom -gt $xr.Top - 4 } | Select-Object -First 1 }
+    if (-not $xc) { Log "  exit combo next to 'راه خروج' not found (label found=$([bool]$xl), visible combos=$($combos.Count))"; $fail++ }
+    else {
+      $cnt = [int][L]::SendMessage($xc, 0x146, [IntPtr]::Zero, [IntPtr]::Zero); $cur = [int][L]::SendMessage($xc, 0x147, [IntPtr]::Zero, [IntPtr]::Zero)  # CB_GETCOUNT, CB_GETCURSEL
+      $ok = $cnt -eq $m.exits -and $cur -eq 0
+      Log "  exit combo $(Rc $xc): $cnt options (expected $($m.exits)), selected index $cur (expected 0 = «خودکار»)=$ok"
+      if (-not $ok) { $fail++ }
+    }
+  }
   # v0.11.0: بخش کلید Shadowsocks از رابط حذف شد؛ هیچ کنترلی با این نام نباید باشد
   $ss = $kids | Where-Object { [L]::Text($_) -match 'Shadowsocks' } | Select-Object -First 1
   if ($ss) { Log "  Shadowsocks control still present: $(Rc $ss)"; $fail++ }

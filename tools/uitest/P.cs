@@ -63,10 +63,33 @@ static class UiTest
 		{
 			using var f8 = Theme.F(8f);
 			int width = 380 - 36 - 92 - 6; // cw2 in MainForm
-			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls) };
+			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls) };
 			var longOnes = lists.SelectMany(x => x.L.Select(o => (x.N, o, w: TextRenderer.MeasureText(o.Hint, f8).Width))).Where(x => x.w > width - 4).ToList();
 			Ok("REPRO every hint under a combo fits one line (0.11.3: four were cut with «…»)", longOnes.Count == 0, string.Join("; ", longOnes.Select(x => $"{x.N}/{x.o.Id} {x.w}px")));
 			Ok("full descriptions kept for the open list/tooltip", lists.All(x => x.L.All(o => o.Desc.Length >= o.Hint.Length)));
+		}
+
+		Console.WriteLine("── exit-prefs 1: Direct mode «راه خروج» has its four options back, default «خودکار» ──");
+		{
+			var d = Methods.DirectModeBranches;
+			Ok("REPRO Direct mode offers four exits (0.11.6 07d1fd2 cut it to one)", d.Length == 4 && d.Select(o => o.Id).SequenceEqual(new[] { "race", "direct", "psiphon", "nat64" }), string.Join(",", d.Select(o => o.Id)));
+			Ok("first option is «خودکار (پیشنهادی)» (race)", d.Length > 0 && d[0].Id == "race" && d[0].Title == "خودکار (پیشنهادی)", d.Length > 0 ? d[0].Id + " " + d[0].Title : "");
+			Ok("default Direct exit is «خودکار» (race)", Methods.DirectBranch == "race", Methods.DirectBranch);
+			var dishonest = d.Where(o => o.Id != "direct" && (o.Title.Contains("مستقیم") || o.Title.Contains("بدون سرور"))).ToList();
+			Ok("only the serverless option is titled «مستقیم/بدون سرور» (NAT64/Psiphon use servers)", dishonest.Count == 0, string.Join("; ", dishonest.Select(o => o.Id + " «" + o.Title + "»")));
+			Methods.Apply(new[] { "direct.branch=nat64" });
+			Ok("a saved Direct exit is kept (direct.branch=nat64)", Methods.DirectBranch == "nat64" && Methods.Lines().Contains("direct.branch=nat64"));
+			Methods.Apply(new[] { "direct.branch=race" });
+		}
+
+		Console.WriteLine("── exit-prefs 4: «نوع اتصال» (scan.kind) is saved and loaded ──");
+		{
+			Ok("default is quick scan", !Methods.FullScan);
+			Methods.Apply(new[] { "scan.kind=full" });
+			Ok("REPRO methods.txt «scan.kind=full» loads as full scan", Methods.FullScan);
+			Ok("REPRO full scan is written back to methods.txt (scan.kind=full)", Methods.Lines().Contains("scan.kind=full"), string.Join(" ", Methods.Lines().Where(l => l.StartsWith("scan."))));
+			Methods.Apply(new[] { "scan.kind=quick" });
+			Ok("scan.kind=quick switches back", !Methods.FullScan && Methods.Lines().Contains("scan.kind=quick"));
 		}
 
 		Console.WriteLine("── item 6: disabled dropdown keeps the dark look (no white frame) ──");

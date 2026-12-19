@@ -12,6 +12,13 @@ $mutants = [ordered]@{
   'flag-centre-crop' = @('ui', '"fi" or "se" or "no" or "dk" or "is" or "ax" or "fo" => 0.37f,', '')
   'exit-note-not-drawn' = @('mf', 'if (note) using (var fN = Theme.F(7.5f))', 'if (false) using (var fN = Theme.F(7.5f))')
   'scroll-thumb-hidden' = @('mf', '		thumb.Visible = sc;', '		thumb.Visible = false;')
+  'direct-exits-cut-to-one' = @('me', '		new("race", "خودکار (پیشنهادی)", "مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد", "هر سه با هم؛ خروجی خارجی ترجیح دارد"),', '')
+  'direct-default-serverless' = @('me', 'DirectBranch = "race", OutlineTlsId', 'DirectBranch = "direct", OutlineTlsId')
+  'direct-psiphon-titled-direct' = @('me', 'new("psiphon", "از راه Psiphon (با سرور)",', 'new("psiphon", "مستقیم + Psiphon",')
+  'direct-auto-hint-too-long' = @('me', ', "هر سه با هم؛ خروجی خارجی ترجیح دارد"),', '),')
+  'direct-branch-not-loaded' = @('me', 'case "direct.branch": DirectBranch = Find(DirectModeBranches, v).Id; break;', 'case "direct.branch": break;')
+  'scan-kind-not-loaded' = @('me', 'case "scan.kind": FullScan = ScanKind.Parse(v); break;', 'case "scan.kind": break;')
+  'scan-kind-not-saved' = @('me', ('"connect.wait=" + ConnectSeconds,' + "`n" + '		"scan.kind=" + ScanKind.Format(FullScan) }'), '"connect.wait=" + ConnectSeconds }')
   'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
 }
 $bad = 0
