@@ -270,17 +270,30 @@ func TestGoogleSenpaiScan(t *testing.T) {
 	}
 }
 
-// wiring: the Google route of hybrid mode scans with the SenPai probe and is ready at its first healthy IP
+// wiring: the Google route of hybrid mode scans with the SenPai probe and is ready at its first healthy IP.
+// The check normalises line ends: a Windows checkout (CI, core.autocrlf) has CRLF (CI 50511912138 failed on "\n\t\t})").
+func senpaiWiring(src string) error {
+	src = strings.ReplaceAll(src, "\r\n", "\n")
+	if strings.Count(src, "senpaiProbe(dpi, defaultSenpaiOpts())") != 2 || strings.Contains(src, "tlsProbe(") {
+		return errors.New("both Google scans (start and background rescan) must use senpaiProbe")
+	}
+	if !strings.Contains(src, "googleReadyOnce.Do(func() { close(googleReady) })\n\t\t})") || !strings.Contains(src, "upCh, googleReady, o.timeout") {
+		return errors.New("hybrid must be ready for Google at the first healthy edge IP")
+	}
+	return nil
+}
+
 func TestGoogleSenpaiWiring(t *testing.T) {
 	b, err := os.ReadFile("hybrid_run.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	src := string(b)
-	if strings.Count(src, "senpaiProbe(dpi, defaultSenpaiOpts())") != 2 || strings.Contains(src, "tlsProbe(") {
-		t.Fatalf("both Google scans (start and background rescan) must use senpaiProbe")
+	if err := senpaiWiring(src); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(src, "googleReadyOnce.Do(func() { close(googleReady) })\n\t\t})") || !strings.Contains(src, "upCh, googleReady, o.timeout") {
-		t.Fatalf("hybrid must be ready for Google at the first healthy edge IP")
+	lf := strings.ReplaceAll(src, "\r\n", "\n")
+	if err := senpaiWiring(strings.ReplaceAll(lf, "\n", "\r\n")); err != nil {
+		t.Fatalf("same source with CRLF line ends (Windows checkout): %v", err)
 	}
 }
