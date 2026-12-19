@@ -75,4 +75,31 @@ Plan: 5 race test fast → 4/6/7 local runner (repeat, parallel, report.html) �
   tools/suite/ci-results.ps1 (API step timings + mutant lines from the test-logs artifacts).
   Run on the PC: pwsh -File tools\suite\runner.ps1 -Sha <sha> -Repo C:\RahVPN-build\rv -Out C:\RahVPN-build\full
   -Override C:\RahVPN-build\suite\overrides.json [-Repeat 3]  (detached; poll run.log for «DONE»).
-- NEXT: 1 (Direct exit real-app), 2 (scan kind real-app), 3 (hybrid sanctioned Google, WARP down), then full local run + CI.
+- DONE (code, not yet run on Windows) items 1–3:
+  1 tools/directexittest.ps1 — real app, Direct mode, each «راه خروج» picked in the real combo (CB_SETCURSEL + CBN_SELCHANGE, saved
+    to methods.txt); only allowed branches started («اجرای هم‌زمان»), TUN winner («برنده:») allowed, actual exit through the TUN:
+    direct-pure = own IPv4 + engine mode=direct; direct-psiphon = other IP + psiphon-tunnel-core; direct-nat64 = other IP + mode=nat64;
+    NAT64 without IPv6 must not connect. Helpers: tools/appdrive.ps1.
+  2 tools/scankindtest.ps1 — real app, Auto, scan 30 s, quick vs full from the app log (T1 first ✓, X phase-1 end, T2 pick):
+    quick X = min(max(T1+3,9),max(T1,18),29.5), T2 ≤ X+9; full X = max(20.5,T1), T2 ≥ X while methods still trying; T2 ≤ 30.
+  3 tools/hybridtest.ps1 B9 — WARP stand-in blocked: play/firebaseinstallations/generativelanguage/dl.google.com via main listener,
+    Google listener and the real TUN → http 000, fxfail+, wins google/direct/warp unchanged; control with WARP up → WARP win.
+    -Engine/-OnlySanctioned for REPROs.
+  REPROs tools/appmutants.ps1 (real builds): direct-option-races-all, psiphon-option-runs-direct, full-scan-ignored,
+  scan-kind-not-applied, quick-waits-like-full (app); sanctioned-google-route-fallback, sanctioned-direct-fallback (rah-outline).
+  Wired: build-test steps (RAH_SUITE net) after «Hybrid app test»; build-test timeout 100 → 120 min.
+- Baseline local failures (a26b3f3, PC in Iran) — root causes (evidence in run.log / logs\NN.out.log on the PC):
+  10 engine functional: pinned Outline DoH/DoT resolvers (9.9.9.9, AdGuard, DoT 8.8.8.8) all fail = filtered in Iran; «direct dns-only»
+     cannot pass DPI; go-shadowsocks2 not built = PC GOPROXY is an offline file cache without that module (local tooling). ENV.
+  13 TUN smoke + 15 hybrid e2e: test target www.bbc.com gets an injected non-TLS reply («first record does not look like a TLS
+     handshake») = Iranian DPI; the WARP stand-in (dns strategy, -test www.bbc.com) never gets ready → B1/B6 fail. ENV.
+  26 layout: test is for the 1024x768 runner screen; PC is 1536x864 logical at 120 DPI (125 %) → no scroll/squeeze expected. ENV.
+  27 clean-state «nic-restart»: TEST BUG — counted NIC-restart lines in the whole app.log, which on a used PC holds the owner's
+     sessions (lines from 2026-12-13). Fixed: only lines written during the run count.
+  28 hybrid app: TEST BUG — read app.log the moment the pill said «● متصل» (TUN up, 07:43:18); the verification/route lines are
+     written ~2 s later by design (07:43:19). Fixed: waits ≤ 20 s for them.
+  25 notifications «badge_12»: under investigation (rerun).
+  The owner's own RahVPN was NOT running during steps 10–28 (gate closed it 07:25; he restarted his 0.11.6-release copy at 07:44:35,
+  after step 28) — direct exit in those logs = his own IR IP 5.122.112.28. It overlapped only step 29 (GUI), which is void.
+  Owner rule (07:49): the suite never closes his RahVPN — runner -ChatDir C:\RahVPN-build\chat asks him in his chat window and
+  waits for «آماده» + his app/TUN gone; tells him when he can reconnect.

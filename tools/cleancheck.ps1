@@ -39,6 +39,8 @@ function Press($procId, [string[]]$names) {
 function Badge($procId) { foreach ($h in (All $procId)) { $t = [CW]::Text($h); if ($t -like '●*') { return $t } }; '' }
 $engines = 'sing-box','aether','psiphon-tunnel-core','rah-outline','ciadpi'
 $applog = "$env:LOCALAPPDATA\RahVPN\logs\app.log"
+# tests-plus: only this run's lines count (on a used PC app.log holds the user's older sessions; CI starts with none)
+$runStart = (Get-Content $applog -ErrorAction SilentlyContinue | Measure-Object -Line).Lines
 
 function Snap {
   $ik = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
@@ -148,10 +150,10 @@ if (-not $p.HasExited) { $null = Press $p.Id @('قطع'); Start-Sleep 10; Stop-P
 Check 'connected-then-app-closed'
 
 # the app must not have restarted the physical adapter on its own in any scenario (Pass 5: RepairPolicy)
-$nic = Select-String -Path $applog -Pattern 'راه‌اندازی دوبارهٔ کارت شبکه' -ErrorAction SilentlyContinue
+$nic = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $runStart | Select-String -Pattern 'راه‌اندازی دوبارهٔ کارت شبکه' 
 Log "physical adapter restarts by the app: $(@($nic).Count)"
 if (@($nic).Count) { $fails += 'nic-restart' }
-Copy-Item $applog clean-check-app.log -ErrorAction SilentlyContinue
+Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $runStart | Set-Content clean-check-app.log -Encoding utf8
 Remove-Item "$env:LOCALAPPDATA\RahVPN\settings.txt" -Force -ErrorAction SilentlyContinue   # the GUI test starts from defaults
 if ($connects -eq 0) { Log "CLEAN CHECK INCONCLUSIVE: no connection succeeded"; exit 1 }
 if ($fails.Count) { Log "CLEAN CHECK FAILED: $($fails -join ', ')"; exit 1 }

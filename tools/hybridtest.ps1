@@ -7,8 +7,14 @@
 #   memory (eTLD+1); Google hosts only on the Google route (sing-box route rule + engine); Direct blocked by the firewall →
 #   WARP at once, a remembered Direct is raced again; the app's TUN verification accepts the hybrid tunnel (and the
 #   pre-0.12 judgement would give a false E203); disconnect (the app's Ctrl+C) clears the memory, a new session races again.
+# Tests-plus B9 (0.11.6 exit-prefs): sanctioned Google services (Play, Firebase, Gemini, SDK downloads) with WARP down fail on WARP —
+# never the Google route or Direct — through the main listener, the Google listener and the real TUN; WARP up = they go out on WARP.
+# -Engine <rah-outline.exe> runs the hybrid engine from another build (tools/appmutants.ps1 REPROs); -OnlySanctioned = B1 + B7 TUN + B9.
+param([string]$Engine = '', [switch]$OnlySanctioned)
 $ErrorActionPreference = 'Continue'
 $E = (Resolve-Path engines).Path
+$RO = if ($Engine) { (Resolve-Path $Engine).Path } else { "$E\rah-outline.exe" }
+$full = -not $OnlySanctioned
 $log = 'hybrid-test.log'
 $script:fail = 0
 function Log($m) { "[{0:HH:mm:ss}] $m" -f (Get-Date) | Tee-Object -Append $log }
@@ -43,7 +49,7 @@ function Start-Hybrid([string]$name, [string]$warp) {
   Remove-Item "$name.log" -ErrorAction SilentlyContinue
   $a = "-mode hybrid -listen 127.0.0.1:10860 -google-listen 127.0.0.1:10862 -warp $warp -cache `"$PWD\hybrid-id\strategy`" -find-timeout 90s -direct-strategy auto -ciadpi `"$E\ciadpi.exe`""
   New-Item -ItemType Directory hybrid-id -Force | Out-Null
-  $c = Start-Process cmd.exe -ArgumentList "/c `"`"$E\rah-outline.exe`" $a > `"$PWD\$name.log`" 2>&1`"" -WindowStyle Hidden -PassThru
+  $c = Start-Process cmd.exe -ArgumentList "/c `"`"$RO`" $a > `"$PWD\$name.log`" 2>&1`"" -WindowStyle Hidden -PassThru
   Start-Sleep 1
   return (Get-CimInstance Win32_Process -Filter "ParentProcessId=$($c.Id) AND Name='rah-outline.exe'" | Select-Object -First 1).ProcessId
 }
@@ -59,9 +65,34 @@ function Tail([string]$name, [int]$n = 14) { Get-Content "$name.log" -ErrorActio
 function CtrlC([int]$enginePid) { $h = Start-Process .\VPN-Engine-v8.exe -ArgumentList "--ctrlc $enginePid" -PassThru -WindowStyle Hidden; $h.WaitForExit(6000) | Out-Null }
 function Stop-Engines { Get-Process rah-outline, ciadpi, aether -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
 
-Stop-Engines
-Log "rah-outline: $(& "$E\rah-outline.exe" -version)"
 
+function B9([bool]$tun) {
+  $hosts = @('play.googleapis.com', 'firebaseinstallations.googleapis.com', 'generativelanguage.googleapis.com', 'dl.google.com')
+  $prof9 = Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultOutboundAction
+  Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Allow
+  New-NetFirewallRule -DisplayName 'rah-hybrid-test-block-warp9' -Direction Outbound -Program $standin -Action Block | Out-Null
+  Start-Sleep 2
+  $paths = @(, @('main listener', 'socks5h://127.0.0.1:10860')) + @(, @('Google listener', 'socks5h://127.0.0.1:10862'))
+  if ($tun) { $paths += , @('TUN (sing-box rule)', $null) }
+  foreach ($pa in $paths) { foreach ($h in $hosts) {
+    if (-not $pa[1]) { Clear-DnsClientCache }
+    $s0 = Stats; $c = Code "https://$h/" $pa[1]; Start-Sleep -Milliseconds 300; $s1 = Stats
+    $fx = (F $s1 'fxfail') - (F $s0 'fxfail'); $dG = (W $s1 'google') - (W $s0 'google'); $dD = (W $s1 'direct') - (W $s0 'direct'); $dW = (W $s1 'warp') - (W $s0 'warp')
+    Log "B9 WARP down, $h via $($pa[0]): http=$c fxfail+$fx wins google+$dG direct+$dD warp+$dW"
+    if ($c -ne '000' -or $fx -lt 1 -or $dG -ne 0 -or $dD -ne 0 -or $dW -ne 0) { Bad "B9 $h via $($pa[0]) with WARP down must fail on WARP only (no Google route, no Direct)" }
+    else { Log "OK B9 $h via $($pa[0]): WARP down → closed, no other route" } } }
+  Get-NetFirewallRule -DisplayName 'rah-hybrid-test-block-warp9' | Remove-NetFirewallRule
+  foreach ($q in $prof9) { Set-NetFirewallProfile -Name $q.Name -Enabled $q.Enabled -DefaultOutboundAction $q.DefaultOutboundAction }
+  Start-Sleep 2
+  # control: with WARP up the same kind of request goes out on WARP (the failures above were the WARP-only rule, not a dead host)
+  $s0 = Stats; $c = Code 'https://play.googleapis.com/' 'socks5h://127.0.0.1:10860'; $s1 = Stats
+  Log "B9 control WARP up: play.googleapis.com http=$c wins warp+$((W $s1 'warp') - (W $s0 'warp')) fx+$((F $s1 'fx') - (F $s0 'fx'))"
+  if ($c -eq '000' -or (W $s1 'warp') -le (W $s0 'warp')) { Bad 'B9 control: with WARP up a sanctioned host must go out on WARP' } else { Log 'OK B9 control: WARP up → sanctioned host on WARP' }
+}
+Stop-Engines
+Log "rah-outline: $(& "$RO" -version)"
+
+if ($full) {
 # ───────── Phase A (informational): real WARP engines, exactly the app's arguments ─────────
 New-Item -ItemType Directory hybrid-id\wg, hybrid-id\masque -Force | Out-Null
 $aw = Start-Process "$E\aether.exe" -ArgumentList "--wg --bind 127.0.0.1:10864 --scan turbo -4 --quick-reconnect --fragment --config `"$PWD\hybrid-id\wg\aether.toml`" --masque-config `"$PWD\hybrid-id\wg\aether-masque.toml`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput hybrid-aether-wg.log -RedirectStandardError hybrid-aether-wg.err.log
@@ -79,6 +110,7 @@ Tail 'hybrid-real' 12
 Stop-Process -Id $aw.Id, $am.Id -Force -ErrorAction SilentlyContinue
 Stop-Engines
 
+}
 # ───────── Phase B (hard) ─────────
 New-Item -ItemType Directory hybrid-standin -Force | Out-Null
 Copy-Item "$E\rah-outline.exe" hybrid-standin\aether.exe -Force
@@ -90,6 +122,7 @@ if (-not (Wait-Ready 'hybrid-b' 100)) { Bad 'B1 hybrid engine not ready'; Tail '
 $st = Stats; Log "B1 READY stats: $st"
 if ((F $st 'direct') -ne 1 -or (F $st 'warp') -ne 1 -or (F $st 'google') -lt 1) { Bad "B1 every route must be warm before READY (direct=1 warp=1 google>0): $st" } else { Log 'OK B1 all routes warm at READY (Direct, WARP, clean Google IPs)' }
 
+if ($full) {
 # B2 race + winner remembered for the service. WARP is blocked for this one request so the winner is known (Direct): B6b
 # later needs a service whose remembered route is Direct. B2a: a race with both routes open.
 $prof = Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultOutboundAction
@@ -132,6 +165,7 @@ if ((W $s7 'warp') -ne (W $s6 'warp')) { Bad 'B6c a Google host went through WAR
 Get-NetFirewallRule -DisplayName 'rah-hybrid-test-block-direct' | Remove-NetFirewallRule
 foreach ($p in $prof) { Set-NetFirewallProfile -Name $p.Name -Enabled $p.Enabled -DefaultOutboundAction $p.DefaultOutboundAction }
 
+}
 # B7 the real sing-box TUN with the app's hybrid config
 dotnet build tools/tunverify/tunverify.csproj -c Release --configfile NuGet.Config -o hybrid-tunverify-bin 2>&1 | Out-File hybrid-tunverify-build.log
 $sb = Start-Process "$E\sing-box.exe" -ArgumentList 'run', '-c', 'sb-hybrid.json' -PassThru -NoNewWindow -RedirectStandardError hybrid-singbox.log -RedirectStandardOutput hybrid-singbox.out.log
@@ -153,8 +187,10 @@ else {
   $o = & .\hybrid-tunverify-bin\tunverify.exe hybrid-as-warp 20 2>&1; $rc = $LASTEXITCODE; Log "B7 tunverify hybrid-as-warp (pre-0.12 judgement) -> rc=$rc $o"
   if ($rc -eq 0) { Log '  (informational: the WARP judgement happened to accept this time)' } else { Log '  REPRO OK: judged like a WARP tunnel, the same working tunnel gets a false E203' }
 }
+B9 $up   # tests-plus: sanctioned Google with WARP down (listeners + TUN), then WARP up control
 Stop-Process -Id $sb.Id -ErrorAction SilentlyContinue; Start-Sleep 3; if (-not $sb.HasExited) { Stop-Process -Id $sb.Id -Force -ErrorAction SilentlyContinue }
 
+if ($full) {
 # B8 disconnect = the app's Ctrl+C: memory cleared; a new session starts empty and races again
 $before = Stats; Log "B8 before disconnect: $before"
 CtrlC $ep
@@ -169,6 +205,7 @@ else {
   $n0 = Stats; $c = Code https://en.wikipedia.org/ 'socks5h://127.0.0.1:10860'; $n1 = WaitRaces 0
   Log "B8 new session: $n0 → $c → $n1"
   if ((F $n0 'mem') -ne 0 -or (F $n1 'races') -ne 1) { Bad 'B8 a new session must start with an empty memory and race again' } else { Log 'OK B8 new session: empty memory, fresh race' }
+}
 }
 Tail 'hybrid-b' 25
 Stop-Process -Id $sw.Id -Force -ErrorAction SilentlyContinue

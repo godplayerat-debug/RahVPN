@@ -9,7 +9,7 @@
 # -Override <json> maps a step-name prefix to a local script (PC copies of the CI downloads; same sha256 pins).
 # Results: <Out>\run.log (one line per step, «NN name rc=… in …s»), <Out>\logs\*, <Out>\results.json, <Out>\report.html.
 param([string]$Sha, [string]$Repo = (Get-Location).Path, [string]$Out = 'C:\RahVPN-build\full', [string]$Override = '',
-      [int]$Repeat = 1, [int]$Lanes = 4, [string[]]$Only = @(), [switch]$NoGate, [string]$Workflow = '.github/workflows/rahvpn.yml')
+      [int]$Repeat = 1, [int]$Lanes = 4, [string]$ChatDir = '', [int]$OwnerWaitMin = 60, [string[]]$Only = @(), [switch]$NoGate, [string]$Workflow = '.github/workflows/rahvpn.yml')
 $ErrorActionPreference = 'Continue'
 $L = Join-Path $Out 'logs'; $log = Join-Path $Out 'run.log'; $tmpD = Join-Path $Out 'tmp'
 New-Item -ItemType Directory $L, $tmpD -Force | Out-Null
@@ -91,36 +91,31 @@ Log "lanes: $(($laneJobs | % { "$($_.Name)($($_.Count))" }) -join ', ') — up t
 $laneList = New-Object Collections.ArrayList; foreach ($g in $laneJobs) { [void]$laneList.Add(@($g.Group)) }
 Run-Lanes $laneList
 
-# gate: the owner's RahVPN (outside the build folders) is closed gracefully — Disconnect, then close the window (FormClosing cleans up)
+# gate: network steps run only when the owner's RahVPN (and any other sing-box TUN) is off — he closes it himself (see below)
 $net = @($all | ? Class -eq 'net'); $gateOk = $true; $bk = $null; $ad = "$env:LOCALAPPDATA\RahVPN"
 if ($net.Count -and -not $NoGate) {
-  Add-Type @"
-using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
-public static class GW {
-  public delegate bool EP(IntPtr h, IntPtr l);
-  [DllImport("user32.dll")] static extern bool EnumWindows(EP f, IntPtr l);
-  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EP f, IntPtr l);
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
-  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
-  public static string Text(IntPtr h){ var s=new StringBuilder(4096); GetWindowText(h,s,4096); return s.ToString(); }
-  public static string Cls(IntPtr h){ var s=new StringBuilder(256); GetClassName(h,s,256); return s.ToString(); }
-  public static List<IntPtr> Tops(uint pid){ var r=new List<IntPtr>(); EnumWindows((h,l)=>{uint p; GetWindowThreadProcessId(h,out p); if(p==pid) r.Add(h); return true;},IntPtr.Zero); return r; }
-  public static List<IntPtr> Kids(IntPtr t){ var r=new List<IntPtr>(); EnumChildWindows(t,(h,l)=>{ r.Add(h); return true;},IntPtr.Zero); return r; }
-}
-"@
-  $owner = @(Get-CimInstance Win32_Process -Filter "Name='VPN-Engine-v8.exe'" | ? { $_.ExecutablePath -notlike "$Repo\*" })
-  foreach ($op in $owner) {
-    Log "gate: owner's RahVPN running pid=$($op.ProcessId) $($op.ExecutablePath) -> Disconnect, then close"
-    $pressed = $false
-    foreach ($t in [GW]::Tops([uint32]$op.ProcessId)) { foreach ($h in [GW]::Kids($t)) { if ((([GW]::Text($h)) -replace '&','') -eq 'قطع' -and [GW]::Cls($h) -match 'BUTTON|Button' -and [GW]::IsWindowEnabled($h)) { [GW]::SendMessage($h, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; $pressed = $true } } }
-    Log "gate: Disconnect pressed=$pressed"; if ($pressed) { for ($i = 0; $i -lt 30 -and (Get-Process sing-box -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 } }
-    foreach ($t in [GW]::Tops([uint32]$op.ProcessId)) { if ([GW]::Text($t) -and [GW]::Cls($t) -match 'WindowsForms') { [GW]::PostMessage($t, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null } }
-    $gp = Get-Process -Id $op.ProcessId -ErrorAction SilentlyContinue; if ($gp) { $gp.WaitForExit(30000) | Out-Null }
-    if (Get-Process -Id $op.ProcessId -ErrorAction SilentlyContinue) { Log "gate: owner's RahVPN did NOT exit on WM_CLOSE (not killed)"; $gateOk = $false } else { Log "gate: owner's RahVPN exited gracefully" } }
+  # owner's rule (2026-12-19): his RahVPN is never closed by the suite. With -ChatDir the runner asks him in his chat window
+  # (to-user.txt → «Hark> …», his replies in from-user.txt) to disconnect and close it, and waits for his OK and for it to be gone.
+  function Owner { @(Get-CimInstance Win32_Process -Filter "Name='VPN-Engine-v8.exe'" | ? { $_.ExecutablePath -notlike "$Repo\*" }) }
+  function OtherTun { @(Get-CimInstance Win32_Process -Filter "Name='sing-box.exe'" | ? { $_.ExecutablePath -notlike "$Repo\*" }) }
+  function Say($m) { if ($ChatDir) { [IO.File]::AppendAllText((Join-Path $ChatDir 'to-user.txt'), "$m`r`n", (New-Object Text.UTF8Encoding $false)) }; Log "chat> $m" }
+  $owner = Owner
+  if ($owner -or (OtherTun)) {
+    Log "gate: owner's RahVPN running: $(($owner | % ExecutablePath) -join ', '); other TUN engines: $((OtherTun | % ExecutablePath) -join ', ')"
+    if (-not $ChatDir) { $gateOk = $false }
+    else {
+      $fu = Join-Path $ChatDir 'from-user.txt'; $mark = @(Get-Content $fu -Encoding utf8 -ErrorAction SilentlyContinue).Count
+      Say 'آزمون‌های شبکه آماده‌اند. لطفاً RahVPN خودت را «قطع» کن و ببند، بعد اینجا بنویس «آماده». (تا تمام شدن خبر می‌دهم)'
+      $t = Get-Date; $okSaid = $false
+      while (((Get-Date) - $t).TotalMinutes -lt $OwnerWaitMin) {
+        Start-Sleep 5
+        $new = @(Get-Content $fu -Encoding utf8 -ErrorAction SilentlyContinue | Select-Object -Skip $mark); $mark += $new.Count
+        foreach ($l in $new) { Log "chat< $l"; if ($l -match 'آماده|ok|OK|باشه|بسته') { $okSaid = $true } }
+        if ($okSaid) {
+          if (-not (Owner) -and -not (OtherTun)) { break }
+          Say 'هنوز RahVPN (یا موتور sing-box آن) باز است؛ لطفاً قطع کن و پنجره را ببند، بعد دوباره «آماده» بنویس.'; $okSaid = $false } }
+      if ((Owner) -or (OtherTun) -or -not $okSaid) { $gateOk = $false; Say 'باشه، آزمون‌های شبکه این بار اجرا نشد. می‌توانی RahVPN خودت را استفاده کنی.' }
+      else { Log 'gate: owner closed his RahVPN himself'; Say 'ممنون. آزمون‌های شبکه شروع شد (اینترنت چند بار قطع و وصل می‌شود). وقتی تمام شد همین‌جا خبر می‌دهم.' } } }
   if (-not $owner) { Log "gate: owner's RahVPN not running" }
   $bk = "C:\RahVPN-test\appdata-backup-$(Get-Date -f yyyyMMdd-HHmm)"
   if (Test-Path $ad) { & robocopy $ad $bk /E /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null; Log "gate: backed up $ad -> $bk ($((Get-ChildItem $bk -Recurse -File).Count) files)" } else { $bk = $null }
@@ -130,6 +125,7 @@ if ($bk) {
   Get-Process VPN-Engine-v8 -ErrorAction SilentlyContinue | ? { $_.Path -like "$Repo\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
   & robocopy $ad (Join-Path $Out 'appdata-after-tests') /E /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
   & robocopy $bk $ad /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null; Log "restored $ad from $bk (rc=$LASTEXITCODE)" }
+if ($gateOk -and $net.Count -and -not $NoGate) { Say 'آزمون‌های شبکه تمام شد و تنظیمات RahVPN تو برگردانده شد؛ حالا می‌توانی RahVPN خودت را باز و وصل کنی. ممنون!' }
 Run-Serial @($all | ? Class -eq 'post')
 if ($fw) { Stop-Process -Id $fw.Id -Force -ErrorAction SilentlyContinue }
 

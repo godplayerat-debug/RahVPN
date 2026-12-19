@@ -6,7 +6,7 @@ on:
 jobs:
   build-test:
     runs-on: windows-latest
-    timeout-minutes: 100
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -210,6 +210,21 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: ./tools/hybridapptest.ps1
+      - name: Direct exit real-app test (each «راه خروج» option picked in the real combo → only its branches race, and the exit actually used matches it — own IP / Psiphon / NAT64 gateway; NAT64 without IPv6 never connects)
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 20
+        run: ./tools/directexittest.ps1
+      - name: Scan kind real-app test («اسکن سریع و اتصال سریع» picks soon after the first good result; «اسکن کامل تا زمان تعیین‌شده» uses the scan time; 30 s budget kept)
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./tools/scankindtest.ps1
+      - name: Real-app REPROs (mutated app / rah-outline builds — exit option ignored, scan kind ignored, sanctioned Google falling back to the Google route or Direct — must fail the real tests)
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 45
+        run: ./tools/appmutants.ps1
       - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
         env: { RAH_SUITE: net }
         shell: pwsh

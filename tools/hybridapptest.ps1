@@ -77,6 +77,9 @@ while (((Get-Date) - $tm).TotalSeconds -lt 230) { Start-Sleep 4; if ((Badge $mp.
 $secs = [int]((Get-Date) - $tm).TotalSeconds
 Shot '11-hybrid-on'
 Log "HYBRID APP connected=$ok after ${secs}s"
+# tests-plus: «● متصل» shows at TUN up, the verification and route lines follow ~2 s later (AfterTunUp); wait for them (≤ 20 s)
+# instead of reading app.log at the badge (local run 2026-12-19: lines at 07:43:19, read at 07:43:18 → false FAIL)
+for ($i = 0; $ok -and $i -lt 20; $i++) { $app = Get-Content "$L\app.log" -ErrorAction SilentlyContinue; if (($app | Select-String 'آزمون عبور ترافیک سیستم \(Hybrid') -and ($app | Select-String 'مسیرهای حالت ترکیبی')) { break }; Start-Sleep 1 }
 $app = Get-Content "$L\app.log" -ErrorAction SilentlyContinue
 if (-not $ok) { $fail++; Dump $mp.Id; $app | Select-Object -Last 25 | ForEach-Object { Log "  app: $_" } }
 else {
