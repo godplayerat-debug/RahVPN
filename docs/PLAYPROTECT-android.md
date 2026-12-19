@@ -9,7 +9,7 @@ https://developers.google.com/android/play-protect/warning-dev-guidance
 | targetSdk / compileSdk | 35 / 35 (AGP 8.6.1, Gradle 8.9) | 36 / 36 (AGP 8.10.1, Gradle 8.11.1) — Google's rule for new apps/updates since 2026-08-31 | PlayProtectTest.api36, apkmanifest.py (APK) |
 | Edge-to-edge | opted out (values-v35 `windowOptOutEdgeToEdgeEnforcement`; ignored by Android 16 for targetSdk 36) | `EdgeToEdge.apply(root)` pads each screen by bars ∪ cutout (+ keyboard) on Android 15+ | EdgeToEdgeTest, PlayProtectTest.api36, CI job `insets` (API 36 + 30 emulators, RAH_INSETS clear=true) |
 | Predictive back (targetSdk 36) | no legacy back handling | unchanged; guard | PlayProtectTest.noLegacyBackHandling |
-| APK signatures | v2 only (AGP drops v1 for minSdk ≥ 24, v3 off) | v1 + v2 + v3, same release key, one signer | PlayProtectTest.allSignatureSchemes, CI «Verify APK» `sigs` (apksigner) |
+| APK signatures | v2 only (AGP drops v1 for minSdk ≥ 24, v3 off) | v1 + v2 + v3, same release key, one signer (AGP 8.10 still drops v1 for minSdk ≥ 24 → CI re-signs the release APKs with apksigner, same keystore) | PlayProtectTest.allSignatureSchemes, CI «Verify APK» `sigs` (apksigner) |
 | specialUse FGS subtype | `vpn` | sentence explaining the user-started VpnService + notification + Disconnect | PlayProtectTest.vpnServiceDeclaration, apkmanifest.py |
 | Cleartext | `usesCleartextTraffic="true"` app-wide | network security config: cleartext only for `www.cloudflare.com` (tunnel trace) | PlayProtectTest.cleartextOnlyForTrace, apkmanifest.py, smoke/insets «CLEARTEXT» checks |
 | `<queries>` com.android.shell | release manifest | debug manifest only (split-tunnel emulator test) | PlayProtectTest.shellVisibilityDebugOnly, apkmanifest.py |

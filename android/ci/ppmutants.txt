@@ -32,3 +32,5 @@ src/main/java/com/rahvpn/app/TelClient.kt|||tick-ungated|||    fun tick(worker: 
 src/main/java/com/rahvpn/app/App.kt|||setting-not-loaded|||        DataShare.on = prefs(this).getBoolean(DataShare.KEY, true)|||        // DataShare.on loaded later
 src/main/java/com/rahvpn/app/DataShare.kt|||default-off|||@Volatile var on = true|||@Volatile var on = false
 src/main/java/com/rahvpn/app/MainActivity.kt|||no-disclosure|||        col.addView(tv(DataShare.DISCLOSURE, 11f, DIM)|||        if (false) col.addView(tv(DataShare.DISCLOSURE, 11f, DIM)
+../../.github/workflows/android.yml|||ci-no-v1-resign|||--v1-signing-enabled true --v2-signing-enabled true|||--v1-signing-enabled false --v2-signing-enabled true
+../../.github/workflows/android.yml|||ci-no-sig-check|||            sigs $A\n|||

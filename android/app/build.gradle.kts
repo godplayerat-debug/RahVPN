@@ -25,8 +25,9 @@ android {
                 keyAlias = System.getenv("RAH_KEY_ALIAS")
                 keyPassword = System.getenv("RAH_KEY_PASSWORD")
             }
-            // 0.11.10 (Play Protect): all three APK signature schemes with the SAME release key (no key rotation). AGP leaves v1 (JAR) out
-            // when minSdk >= 24 and v3 off unless asked; v1 = old verifiers / scanners, v2 = Android 7+, v3 = Android 9+ (key continuity).
+            // 0.11.10 (Play Protect): all three APK signature schemes with the SAME release key (no key rotation); v1 = old verifiers /
+            // scanners, v2 = Android 7+, v3 = Android 9+ (key continuity). AGP 8.10 still leaves v1 (JAR) out for minSdk >= 24 (CI run
+            // 50510774992), so the workflow re-signs the release APKs with apksigner --v1/--v2/--v3 (same key) and checks all three.
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true

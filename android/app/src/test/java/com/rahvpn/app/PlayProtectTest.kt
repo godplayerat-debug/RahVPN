@@ -46,6 +46,10 @@ class PlayProtectTest {
         val g = f("build.gradle.kts").readText()
         for (v in 1..3) assertTrue("enableV${v}Signing = true", g.contains("enableV${v}Signing = true"))
         assertEquals("one signing config = one release key (CI checks its certificate)", 1, Regex("""\bcreate\(""").findAll(g.substringAfter("signingConfigs {").substringBefore("buildTypes {")).count())
+        val wf = listOf(File(".github"), File("../.github"), File("../../.github")).first { it.isDirectory }.resolve("workflows/android.yml").readText()
+        assertTrue("CI re-signs release APKs v1+v2+v3 with apksigner (AGP drops v1 for minSdk 24)",
+            Regex("""apksigner" sign .*--v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true""", RegexOption.DOT_MATCHES_ALL).containsMatchIn(wf))
+        assertTrue("CI checks all three schemes on every APK", wf.contains("\"v1 scheme (JAR signing)\" \"v2 scheme (APK Signature Scheme v2)\" \"v3 scheme (APK Signature Scheme v3)\"") && Regex("""(?m)^\s+sigs \${'$'}A$""").containsMatchIn(wf))
         assertTrue("stable package name", g.contains("applicationId = \"com.rahvpn.app\"") && g.contains("namespace = \"com.rahvpn.app\""))
     }
 

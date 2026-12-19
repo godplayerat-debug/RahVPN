@@ -43,6 +43,6 @@ class DataShareTest {
         assertTrue("default on (as before 0.11.10)", a.resolve("DataShare.kt").readText().contains("@Volatile var on = true"))
         assertTrue("setting loaded before telemetry starts", a.resolve("App.kt").readText().let { it.indexOf("DataShare.on = prefs(this).getBoolean(DataShare.KEY, true)") in 0 until it.indexOf("TelClient.init(this)") })
         assertTrue("telemetry batches gated too", Regex("""fun tick\(worker: String\) \{\s+if \(!DataShare\.on \|\|""").containsMatchIn(a.resolve("TelClient.kt").readText()))
-        assertTrue("settings row with the disclosure", a.resolve("MainActivity.kt").readText().contains("col.addView(tv(DataShare.DISCLOSURE"))
+        assertTrue("settings row with the disclosure", Regex("""(?m)^\s*col\.addView\(tv\(DataShare\.DISCLOSURE""").containsMatchIn(a.resolve("MainActivity.kt").readText()))
     }
 }
