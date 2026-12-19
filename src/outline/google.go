@@ -13,6 +13,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"io"
 	"math"
 	"math/rand"
 	"net"
@@ -334,12 +335,17 @@ type googleRoute struct {
 	pool *googlePool
 	dpi  transport.StreamDialer
 	idle *warmIdle
+	// 0.12.0-test Cloudflare route (same dialer, its own pool): poolOnly = never the DNS answer itself (that would be a plain
+	// direct connection, which the filter blocks; the hybrid engine moves the connection to WARP instead)
+	poolOnly bool
 }
+
+var errEdgePoolEmpty = errors.New("no clean edge IP left for this connection")
 
 func (g *googleRoute) dial(ctx context.Context, host string, ip netip.Addr, port string, n int) (net.Conn, error) {
 	target := ip
 	// front ends serve the web ports only; other ports (e.g. 5228 push) and cache nodes keep the real address
-	usePool := !googleNeedsRealIP(host) && (port == "443" || port == "80")
+	usePool := (g.poolOnly || !googleNeedsRealIP(host)) && (port == "443" || port == "80")
 	if usePool {
 		// every failed try demotes its IP to the back, so the best one is always the next untried IP; the last
 		// try (or every try once the pool is used up) goes to the DNS answer itself
@@ -348,6 +354,9 @@ func (g *googleRoute) dial(ctx context.Context, host string, ip netip.Addr, port
 		} else {
 			usePool = false
 		}
+	}
+	if !usePool && g.poolOnly {
+		return nil, errEdgePoolEmpty
 	}
 	var c net.Conn
 	if usePool && port == "443" && g.idle != nil {
@@ -466,14 +475,31 @@ func senpaiHealthy(lat []time.Duration) bool {
 	return len(lat) >= 2 && n >= 2 && s.Loss < 50 && s.Avg > 0
 }
 
+// edgeTarget is the identity a SenPai try checks on an edge IP: the SNI/Host, the path, and the answer that proves the edge.
+type edgeTarget struct {
+	host, path string
+	body       bool                                  // read the answer's body (up to 8 KB) for ok
+	ok         func(status string, body []byte) bool // status = the HTTP status line
+}
+
+// googleTarget: only a Google front end answers 204 for www.google.com/generate_204.
+var googleTarget = edgeTarget{host: googleProbeHost, path: googleProbePath, ok: func(line string, _ []byte) bool {
+	return strings.HasPrefix(line, "HTTP/1.1 204") || strings.HasPrefix(line, "HTTP/1.0 204")
+}}
+
 // senpaiProbe is the Google edge scan probe (through d, the desync dialer).
 func senpaiProbe(d transport.StreamDialer, o senpaiOpts) googleProbe {
+	return senpaiProbeFor(d, o, googleTarget)
+}
+
+// senpaiProbeFor is SenPaiScanner's Phase-1 probe of one edge IP for target t (Google front ends, Cloudflare edges).
+func senpaiProbeFor(d transport.StreamDialer, o senpaiOpts, t edgeTarget) googleProbe {
 	return func(ctx context.Context, ip netip.Addr) (edgeScore, error) {
 		lat := make([]time.Duration, o.tries)
 		failed := 0
 		for i := 0; i < o.tries && ctx.Err() == nil; i++ {
-			l := google204(ctx, d, ip, o)
-			if l > 0 && !idleHoldSurvives(ctx, d, ip, o) {
+			l := edgeTry(ctx, d, ip, o, t)
+			if l > 0 && !idleHoldSurvives(ctx, d, ip, o, t.host) {
 				l = 0 // DPI killed the idle connection: this try failed (SenPai probeStability)
 			}
 			lat[i] = l
@@ -496,9 +522,9 @@ func senpaiProbe(d transport.StreamDialer, o senpaiOpts) googleProbe {
 	}
 }
 
-// google204 is one try: a new connection, a verified TLS handshake for www.google.com and GET /generate_204; the time to
-// the status line, or 0 unless the answer is 204 (SenPai probeTrace: budget ¼ TCP, ½ TLS, the rest for the answer).
-func google204(ctx context.Context, d transport.StreamDialer, ip netip.Addr, o senpaiOpts) time.Duration {
+// edgeTry is one try: a new connection, a verified TLS handshake for t.host and GET t.path; the time to the answer, or 0
+// unless t.ok accepts it (SenPai probeTrace: budget ¼ TCP, ½ TLS, the rest for the answer).
+func edgeTry(ctx context.Context, d transport.StreamDialer, ip netip.Addr, o senpaiOpts, t edgeTarget) time.Duration {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	start := time.Now()
@@ -512,18 +538,26 @@ func google204(ctx context.Context, d transport.StreamDialer, ip netip.Addr, o s
 	if dl, ok := ctx.Deadline(); ok {
 		c.SetDeadline(dl)
 	}
-	tc := tls.Client(c, &tls.Config{ServerName: googleProbeHost, NextProtos: []string{"http/1.1"}, RootCAs: o.roots, MinVersion: tls.VersionTLS12})
+	tc := tls.Client(c, &tls.Config{ServerName: t.host, NextProtos: []string{"http/1.1"}, RootCAs: o.roots, MinVersion: tls.VersionTLS12})
 	hctx, hcancel := context.WithTimeout(ctx, max(o.timeout/2, min(3*time.Second, o.timeout)))
 	err = tc.HandshakeContext(hctx)
 	hcancel()
 	if err != nil {
 		return 0
 	}
-	if _, err := tc.Write([]byte("GET " + googleProbePath + " HTTP/1.1\r\nHost: " + googleProbeHost + "\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n")); err != nil {
+	if _, err := tc.Write([]byte("GET " + t.path + " HTTP/1.1\r\nHost: " + t.host + "\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n")); err != nil {
 		return 0
 	}
-	line, err := bufio.NewReaderSize(tc, 512).ReadString('\n')
-	if err != nil || !strings.HasPrefix(line, "HTTP/1.1 204") && !strings.HasPrefix(line, "HTTP/1.0 204") {
+	br := bufio.NewReaderSize(tc, 512)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		return 0
+	}
+	var body []byte
+	if t.body {
+		body, _ = io.ReadAll(io.LimitReader(br, 8192)) // Connection: close (a timeout keeps what arrived)
+	}
+	if !t.ok(line, body) {
 		return 0
 	}
 	if l := time.Since(start); l > 0 {
@@ -534,7 +568,7 @@ func google204(ctx context.Context, d transport.StreamDialer, ip netip.Addr, o s
 
 // idleHoldSurvives is SenPai probeStability: a new TLS connection held idle (hold, at least 500 ms, at most half the time
 // left); a read timeout means it survived, a reset or EOF means DPI killed it.
-func idleHoldSurvives(ctx context.Context, d transport.StreamDialer, ip netip.Addr, o senpaiOpts) bool {
+func idleHoldSurvives(ctx context.Context, d transport.StreamDialer, ip netip.Addr, o senpaiOpts, sni string) bool {
 	ctx, cancel := context.WithTimeout(ctx, max(o.timeout, 3*time.Second))
 	defer cancel()
 	dctx, dcancel := context.WithTimeout(ctx, max(o.timeout/4, min(2*time.Second, o.timeout)))
@@ -544,7 +578,7 @@ func idleHoldSurvives(ctx context.Context, d transport.StreamDialer, ip netip.Ad
 		return false
 	}
 	defer c.Close()
-	tc := tls.Client(c, &tls.Config{ServerName: googleProbeHost, NextProtos: []string{"http/1.1"}, InsecureSkipVerify: true}) // verified by google204
+	tc := tls.Client(c, &tls.Config{ServerName: sni, NextProtos: []string{"http/1.1"}, InsecureSkipVerify: true}) // verified by edgeTry
 	hctx, hcancel := context.WithTimeout(ctx, max(o.timeout/2, min(3*time.Second, o.timeout)))
 	err = tc.HandshakeContext(hctx)
 	hcancel()

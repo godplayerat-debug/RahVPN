@@ -16,5 +16,9 @@ Cloudflare's /cdn-cgi/trace colo), SNI www.google.com with the certificate verif
 desync (the Google route's anti-DPI) instead of SenPaiScanner's ClientHello fragmentation; a probe stops once healthy is
 no longer reachable (same verdict, less time); healthy IPs are used as soon as they are measured.
 
-Cloudflare clean IPs (SenPaiScanner's own target): reviewed 2026-12-19 and found sound, but the Windows app has no method that
-takes a Cloudflare clean IP today, so it is not used for Cloudflare (see docs/HANDOFF-bpb-scan.md).
+Cloudflare clean IPs (SenPaiScanner's own target, 0.12.0-test): Hybrid mode's Cloudflare route (src/outline/cloudflare.go,
+`cfTarget`) scans clean Cloudflare edge IPs with the same ported probe and SenPaiScanner's identity check — HTTPS GET
+`/cdn-cgi/trace` (SNI www.cloudflare.com, one of SenPaiScanner's trace hosts, certificate verified), accepted only with a 2xx/3xx
+answer whose body carries `colo=` — over random addresses of Cloudflare's published ranges (www.cloudflare.com/ips-v4, ips-v6),
+through ByeDPI's desync; healthy IPs are ranked the same way and cached per network. Sites whose address lies in those ranges
+are then sent to the best clean edge with their own SNI/Host; WARP takes over when the edge fails.

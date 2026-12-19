@@ -262,7 +262,9 @@ internal sealed class Candidate : IDisposable
 		helperArgs = $"-mode hybrid -listen 127.0.0.1:{HybridPort} -google-listen 127.0.0.1:{HybridGooglePort} -warp "
 			+ string.Join(",", warps.Select(w => "127.0.0.1:" + w.Port))
 			+ $" -cache \"{od}\\strategy\" -find-timeout {(Level.TotalSec == 0 ? 90 : Level.FindSec)}s -warm-timeout {Level.WarmSec}s -google-keep {Level.GoogleKeep} -google-conc {Level.GoogleConc} -google-samples {Level.GoogleSamples} -direct-strategy auto -ciadpi \"{Paths.Engine("ciadpi.exe")}\""
-			+ (upstream != null ? $" -direct-upstream 127.0.0.1:{upstream.Port}" : "");
+			+ (upstream != null ? $" -direct-upstream 127.0.0.1:{upstream.Port}" : "")
+			// 0.12.0-test: Cloudflare route (CF-hosted sites → clean Cloudflare edge IP + ByeDPI, WARP on failure); its clean IPs per network
+			+ $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"";
 	}
 
 	/// <summary>v0.11.1: موتور aether از یک سطر برنامهٔ مسیر (با psiphon-bin و کشور Psiphon اگر لازم است).</summary>

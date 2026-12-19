@@ -111,6 +111,9 @@ func main() {
 	directUpstream := flag.String("direct-upstream", "", "hybrid: SOCKS5 address the Direct route leaves through (NAT64 / Psiphon engine); empty = ByeDPI on your own connection")
 	warpUps := flag.String("warp", "", "hybrid: comma-separated SOCKS5 addresses of the WARP engines (aether), e.g. 127.0.0.1:10864,127.0.0.1:10866")
 	printGoogle := flag.Bool("print-google-domains", false, "print the Google domain suffixes of the hybrid mode and exit")
+	printCF := flag.Bool("print-cloudflare-ranges", false, "print Cloudflare's published ranges the hybrid Cloudflare route uses and exit")
+	cfCache := flag.String("cf-cache", "", "hybrid: file of this network's clean Cloudflare IPs (empty = <cache>.cloudflare)")
+	noCF := flag.Bool("no-cloudflare", false, "hybrid: no Cloudflare route (Cloudflare-hosted sites race Direct and WARP like any site)")
 	printForeign := flag.Bool("print-foreign-exit-domains", false, "print the sanctioned Google suffixes that leave on WARP only (hybrid) and exit")
 	listen := flag.String("listen", "127.0.0.1:10840", "local SOCKS5 address")
 	nat64Flag := flag.String("nat64", "", "NAT64 /96 prefixes name=prefix,… (empty: no NAT64)")
@@ -140,6 +143,10 @@ func main() {
 		printGoogleDomains()
 		return
 	}
+	if *printCF {
+		printCloudflareRanges()
+		return
+	}
 	if *printForeign {
 		printForeignExitDomains()
 		return
@@ -165,7 +172,8 @@ func main() {
 		// no NAT64 and no Psiphon here: Direct is the user's own connection; -nat64 is ignored
 		code := runHybrid(ctx, st, srv, hybridOpts{listen: *listen, googleListen: *googleListen, ciadpi: *dpiExe, strategy: *dpiStrategy,
 			cache: *cacheFile, directUpstream: *directUpstream, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout, warmTimeout: *warmTimeout,
-			googleKeep: *googleKeep, googleConc: *googleConc, googleSamples: *googleSamples})
+			googleKeep: *googleKeep, googleConc: *googleConc, googleSamples: *googleSamples,
+			cfCache: *cfCache, noCloudflare: *noCF})
 		logf("stopping")
 		srv.close()
 		if st.waitChild != nil {

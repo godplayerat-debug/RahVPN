@@ -160,6 +160,20 @@ jobs:
           $diff = Compare-Object $eng @($gr.domain_suffix)
           if ($diff) { "GOOGLE DOMAIN LISTS DIFFER (engine vs sing-box): $($diff | Out-String)"; exit 1 }
           if ((Get-Content sb-default.json -Raw) -match '"google"') { "DEFAULT CONFIG HAS THE GOOGLE ROUTE"; exit 1 }
+          # 0.12.0-test Cloudflare route (engine-side): rule order foreign-exit (WARP only) → Iranian direct → Google → final «proxy» (the
+          # hybrid engine, which sends Cloudflare-hosted sites to a clean edge + ByeDPI, WARP on failure); no rule may take Cloudflare
+          # addresses elsewhere (an ip_cidr rule other than the multicast reject) before the engine sees them.
+          $rules = @($hy.route.rules)
+          $iFx = [array]::FindIndex($rules, [Predicate[object]]{ param($x) $x.outbound -eq 'proxy' -and $x.domain_suffix -contains 'play.googleapis.com' })
+          $iG = [array]::FindIndex($rules, [Predicate[object]]{ param($x) $x.outbound -eq 'google' })
+          $iIr = [array]::FindIndex($rules, [Predicate[object]]{ param($x) $x.outbound -eq 'direct' -and ($x.domain_suffix -contains 'ir') })
+          if ($iFx -lt 0 -or $iG -lt 0 -or $iIr -lt 0 -or -not ($iFx -lt $iIr -and $iIr -lt $iG)) { "HYBRID RULE ORDER (foreign=$iFx ir=$iIr google=$iG)"; exit 1 }
+          if ($hy.route.final -ne 'proxy') { "HYBRID FINAL NOT THE ENGINE"; exit 1 }
+          $cidr = @($rules | Where-Object { $_.ip_cidr -and -not ($_.action -eq 'reject' -and ($_.ip_cidr -contains '224.0.0.0/3')) })
+          if ($cidr.Count -gt 0) { "HYBRID: an ip_cidr rule could take Cloudflare addresses away from the engine: $($cidr | ConvertTo-Json -Compress)"; exit 1 }
+          $cf = (& engines/rah-outline.exe -print-cloudflare-ranges) | Where-Object { $_ }
+          if ($cf.Count -ne 22 -or -not ($cf -contains '104.16.0.0/13') -or -not ($cf -contains '2606:4700::/32')) { "ENGINE CLOUDFLARE RANGES: $($cf -join ' ')"; exit 1 }
+          "hybrid rule order ok (foreign-exit $iFx < ir $iIr < google $iG < final proxy; $($cf.Count) Cloudflare ranges in the engine)" | Tee-Object -Append singbox-check.log
           # split «only these through the tunnel» + hybrid: no global Google rule / QUIC reject (other apps stay direct)
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- hybridonly > sb-hybrid-only.json
           & engines/sing-box.exe check -c sb-hybrid-only.json 2>&1 | Tee-Object -Append singbox-check.log

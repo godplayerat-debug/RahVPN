@@ -2,6 +2,7 @@
 //
 //	sing-box TUN ──SOCKS5──▶ rah-outline -mode hybrid
 //	   Google hosts  ──▶ Google route: serverless, straight to pre-scanned clean Google edge IPs, ByeDPI TLS desync (google.go)
+//	   sites on Cloudflare IPs ──▶ Cloudflare route: serverless, a clean Cloudflare edge IP + ByeDPI; WARP if it fails (cloudflare.go)
 //	   everything else ──▶ race: Direct (ByeDPI, no NAT64, no Psiphon, no server) ‖ Cloudflare WARP (aether SOCKS)
 //
 // Nobody waits for a measurement: a service with no winner yet is served on WARP at once (Direct only if WARP fails or
@@ -38,9 +39,11 @@ import (
 type routeKind int
 
 const (
-	routeDirect routeKind = iota // ByeDPI desync on the user's own connection (no server)
-	routeWarp                    // Cloudflare WARP (aether)
-	routeGoogle                  // clean Google edge IP + ByeDPI desync (no server)
+	routeDirect     routeKind = iota // ByeDPI desync on the user's own connection (no server)
+	routeWarp                        // Cloudflare WARP (aether)
+	routeGoogle                      // clean Google edge IP + ByeDPI desync (no server)
+	routeCloudflare                  // 0.12.0-test: clean Cloudflare edge IP + ByeDPI desync (no server), WARP when it fails
+	nRoutes
 )
 
 func (k routeKind) String() string {
@@ -51,6 +54,8 @@ func (k routeKind) String() string {
 		return "warp"
 	case routeGoogle:
 		return "google"
+	case routeCloudflare:
+		return "cloudflare"
 	}
 	return "?"
 }
@@ -246,9 +251,11 @@ type hybrid struct {
 	viaGoogleListener                 atomic.Int64 // connections that arrived on the Google listener (sing-box route rule)
 	foreignExit                       atomic.Int64 // 0.11.3: sanctioned Google connections sent to WARP (fx=)
 	foreignExitFail                   atomic.Int64 // 0.11.6 exit-prefs: sanctioned connections closed because WARP failed (fxfail=)
-	wins                              [3]atomic.Int64
-	up                                [3]atomic.Int32 // warm status per route: 1 ok, 0 unknown/down
-	gpool                             func() int      // clean Google IPs ready
+	wins                              [nRoutes]atomic.Int64
+	up                                [nRoutes]atomic.Int32 // warm status per route: 1 ok, 0 unknown/down
+	gpool                             func() int            // clean Google IPs ready
+	cfpool                            func() int            // 0.12.0-test: clean Cloudflare IPs ready (nil = the route is ready whenever configured)
+	cfConns, cfToWarp                 atomic.Int64          // Cloudflare-hosted connections; of them served on WARP (the edge failed / WARP remembered)
 	closed                            atomic.Bool
 }
 
@@ -280,9 +287,13 @@ func (h *hybrid) statsLine() string {
 	if h.gpool != nil {
 		g = h.gpool()
 	}
-	return fmt.Sprintf("direct=%d warp=%d google=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d fxfail=%d wins=direct:%d,warp:%d,google:%d",
-		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(), h.foreignExit.Load(), h.foreignExitFail.Load(),
-		h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load())
+	cf := 0
+	if h.cfpool != nil {
+		cf = h.cfpool()
+	}
+	return fmt.Sprintf("direct=%d warp=%d google=%d cf=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d fxfail=%d cfc=%d cfwarp=%d wins=direct:%d,warp:%d,google:%d,cloudflare:%d",
+		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, cf, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(), h.foreignExit.Load(), h.foreignExitFail.Load(),
+		h.cfConns.Load(), h.cfToWarp.Load(), h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load(), h.wins[routeCloudflare].Load())
 }
 
 // ── first bytes of the client ──
@@ -667,6 +678,9 @@ func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port stri
 		}
 		return a, fmt.Errorf("google route: %v", a.err)
 	}
+	if h.cloudflareReady() && isCloudflareIP(ip) && cloudflareWebPort(port) {
+		return h.cloudflare(ctx, host, ip, port, first, send)
+	}
 	key := serviceKey(host)
 	if key == "" {
 		key = ip.String()
@@ -703,6 +717,48 @@ func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port stri
 		why = " (" + describe(lost) + ")"
 	}
 	h.log("hybrid: %s → %s in %dms%s", key, win.kind, win.took.Milliseconds(), why)
+	return h.finish(win, first, send)
+}
+
+// cloudflareReady: the Cloudflare route is configured and has clean edge IPs (until the background scan or the network's
+// cache gives one, Cloudflare-hosted sites keep the normal Direct ‖ WARP path).
+func (h *hybrid) cloudflareReady() bool {
+	return h.routes[routeCloudflare] != nil && (h.cfpool == nil || h.cfpool() > 0)
+}
+
+// cloudflare serves a site hosted on Cloudflare (0.12.0-test): a clean Cloudflare edge IP through ByeDPI with the client's
+// own first bytes (original SNI / Host); WARP joins when the edge fails or gives no real answer within the grace. Never
+// Direct: a plain direct connection to a filtered Cloudflare site only gets the filter's answer. A service whose edge
+// connection lost to WARP is remembered on WARP for this session (WARP first, the edge joins only if WARP fails).
+func (h *hybrid) cloudflare(ctx context.Context, host string, ip netip.Addr, port string, first []byte, send bool) (attempt, error) {
+	h.cfConns.Add(1)
+	key := serviceKey(host)
+	if key == "" {
+		key = ip.String()
+	}
+	starts := []start{{routeCloudflare, 0}, {routeWarp, h.rememberedGrace}}
+	if mk, ok := h.mem.Get(key); ok && mk == routeWarp {
+		starts = []start{{routeWarp, 0}, {routeCloudflare, h.rememberedGrace}}
+	}
+	win, lost := h.race(ctx, starts, host, ip, port, first, send)
+	if win.err != nil {
+		h.log("hybrid: %s: Cloudflare edge and WARP failed (%s)", key, describe(lost))
+		return win, win.err
+	}
+	if send {
+		if win.kind == routeWarp {
+			h.mem.Put(key, routeWarp)
+		} else {
+			h.mem.Forget(key, routeWarp)
+		}
+	}
+	if win.kind == routeWarp {
+		h.cfToWarp.Add(1)
+		if len(lost) > 0 {
+			h.log("hybrid: %s (Cloudflare) → warp (%s)", key, describe(lost))
+		}
+	}
+	h.wins[win.kind].Add(1)
 	return h.finish(win, first, send)
 }
 

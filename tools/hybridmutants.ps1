@@ -34,9 +34,9 @@ $mutants = @(
   @{ n = 'scan keeps slow IPs first'; f = 'google.go'; o = 'return edgeLess(good[a], good[b])'; r = 'return edgeLess(good[b], good[a])'; t = 'TestGoogleScan' },
   # 0.12.0-test: Google edge scan = SenPaiScanner's Phase-1 method (google.go senpaiProbe)
   @{ n = 'SenPai: one try per IP instead of 4'; f = 'google.go'; o = '	senpaiTries     = 4'; r = '	senpaiTries     = 1'; t = 'TestGoogleSenpaiRules' },
-  @{ n = 'SenPai: no idle hold (DPI that resets idle TLS not caught)'; f = 'google.go'; o = 'if l > 0 && !idleHoldSurvives(ctx, d, ip, o) {'; r = 'if false {'; t = 'TestGoogleSenpaiProbe' },
+  @{ n = 'SenPai: no idle hold (DPI that resets idle TLS not caught)'; f = 'google.go'; o = 'if l > 0 && !idleHoldSurvives(ctx, d, ip, o, t.host) {'; r = 'if false {'; t = 'TestGoogleSenpaiProbe' },
   @{ n = 'SenPai: idle hold 0 s'; f = 'google.go'; o = '	senpaiIdleHold  = 1500 * time.Millisecond'; r = '	senpaiIdleHold  = 0'; t = 'TestGoogleSenpaiRules' },
-  @{ n = 'SenPai: any HTTP answer accepted (block page = Google)'; f = 'google.go'; o = '!strings.HasPrefix(line, "HTTP/1.1 204") && !strings.HasPrefix(line, "HTTP/1.0 204")'; r = '!strings.HasPrefix(line, "HTTP/")'; t = 'TestGoogleSenpaiProbe' },
+  @{ n = 'SenPai: any HTTP answer accepted (block page = Google)'; f = 'google.go'; o = 'return strings.HasPrefix(line, "HTTP/1.1 204") || strings.HasPrefix(line, "HTTP/1.0 204")'; r = 'return strings.HasPrefix(line, "HTTP/")'; t = 'TestGoogleSenpaiProbe' },
   @{ n = 'SenPai: identity URL not generate_204'; f = 'google.go'; o = '	googleProbePath = "/generate_204"'; r = '	googleProbePath = "/"'; t = 'TestGoogleSenpaiProbe' },
   @{ n = 'SenPai: certificate not verified (hijack accepted)'; f = 'google.go'; o = 'RootCAs: o.roots, MinVersion: tls.VersionTLS12'; r = 'InsecureSkipVerify: true, MinVersion: tls.VersionTLS12'; t = 'TestGoogleSenpaiProbe' },
   @{ n = 'SenPai: healthy with one answer'; f = 'google.go'; o = 'return len(lat) >= 2 && n >= 2 && s.Loss < 50 && s.Avg > 0'; r = 'return n >= 1 && s.Avg > 0'; t = 'TestGoogleSenpaiRules' },
@@ -47,6 +47,33 @@ $mutants = @(
   @{ n = 'SenPai: pool takes IPs unordered during the scan'; f = 'google.go'; o = 'if r, ok := rank[x]; ok && edgeLess(e, r) {'; r = 'if r, ok := rank[x]; ok && false && edgeLess(e, r) {'; t = 'TestGoogleSenpaiScan' },
   @{ n = 'SenPai: hybrid waits for the whole Google scan'; f = 'hybrid_run.go'; o = "			googleReadyOnce.Do(func() { close(googleReady) })`n		})"; r = "		})"; t = 'TestGoogleSenpaiWiring' },
   @{ n = 'SenPai: background rescan with another probe'; f = 'hybrid_run.go'; o = 'g := scanGoogle(sctx, senpaiProbe(dpi, defaultSenpaiOpts()), nil,'; r = 'g := scanGoogle(sctx, senpaiProbe(dpi, senpaiOpts{tries: 1, timeout: 5 * time.Second}), nil,'; t = 'TestGoogleSenpaiWiring' },
+  # 0.12.0-test: Cloudflare route (cloudflare.go; CF-hosted sites → clean Cloudflare edge IP + ByeDPI, WARP on failure, never Direct)
+  @{ n = 'CF: no Cloudflare route (CF sites raced Direct/WARP)'; f = 'hybrid.go'; o = 'if h.cloudflareReady() && isCloudflareIP(ip) && cloudflareWebPort(port) {'; r = 'if false {'; t = 'TestHybridCloudflareRouteChosen' },
+  @{ n = 'CF: every address taken as Cloudflare'; f = 'hybrid.go'; o = 'if h.cloudflareReady() && isCloudflareIP(ip) && cloudflareWebPort(port) {'; r = 'if h.cloudflareReady() && cloudflareWebPort(port) {'; t = 'TestHybridCloudflareOthersUnaffected' },
+  @{ n = 'CF: published range 104.16.0.0/13 missing'; f = 'cloudflare.go'; o = '"162.158.0.0/15", "104.16.0.0/13",'; r = '"162.158.0.0/15",'; t = 'TestHybridCloudflareRanges' },
+  @{ n = 'CF: IPv6 ranges missing'; f = 'cloudflare.go'; o = '"2400:cb00::/32", "2606:4700::/32",'; r = ''; t = 'TestHybridCloudflareRanges' },
+  @{ n = 'CF: edge IPs used for every port'; f = 'cloudflare.go'; o = 'return port == "443" || port == "80" }'; r = 'return true }'; t = 'TestHybridCloudflareOthersUnaffected' },
+  @{ n = 'CF: no WARP fallback when the edge fails'; f = 'hybrid.go'; o = 'starts := []start{{routeCloudflare, 0}, {routeWarp, h.rememberedGrace}}'; r = 'starts := []start{{routeCloudflare, 0}}'; t = 'TestHybridCloudflareFallbackToWarp' },
+  @{ n = 'CF: falls back to plain Direct (blocked answer) instead of WARP'; f = 'hybrid.go'; o = 'starts := []start{{routeCloudflare, 0}, {routeWarp, h.rememberedGrace}}'; r = 'starts := []start{{routeCloudflare, 0}, {routeDirect, h.rememberedGrace}}'; t = 'TestHybridCloudflareFallbackToWarp' },
+  @{ n = 'CF: silent edge waits for the full timeout before WARP'; f = 'hybrid.go'; o = '{routeWarp, h.rememberedGrace}}'; r = '{routeWarp, h.dialTimeout + h.respTimeout}}'; t = 'TestHybridCloudflareFallbackToWarp' },
+  @{ n = 'CF: WARP winner not remembered'; f = 'hybrid.go'; o = '			h.mem.Put(key, routeWarp)'; r = ''; t = 'TestHybridCloudflareFallbackToWarp' },
+  @{ n = 'CF: remembered WARP ignored (edge dialed first again)'; f = 'hybrid.go'; o = 'if mk, ok := h.mem.Get(key); ok && mk == routeWarp {'; r = 'if false {'; t = 'TestHybridCloudflareFallbackToWarp' },
+  @{ n = 'CF: WARP memory kept after the edge served'; f = 'hybrid.go'; o = '			h.mem.Forget(key, routeWarp)'; r = ''; t = 'TestHybridCloudflareEdgeBackAfterWarp' },
+  @{ n = 'CF: Cloudflare route decided before sanctioned Google / Google route'; f = 'hybrid.go'; o = "	send := replayable(first)`n	if needsForeignExit(host) {"; r = "	send := replayable(first)`n	if h.cloudflareReady() && isCloudflareIP(ip) && cloudflareWebPort(port) {`n		return h.cloudflare(ctx, host, ip, port, first, send)`n	}`n	if needsForeignExit(host) {"; t = 'TestHybridCloudflareSanctionedStillWarpOnly' },
+  @{ n = 'CF: route used before any clean IP (empty pool)'; f = 'hybrid.go'; o = 'return h.routes[routeCloudflare] != nil && (h.cfpool == nil || h.cfpool() > 0)'; r = 'return h.routes[routeCloudflare] != nil'; t = 'TestHybridCloudflareOthersUnaffected' },
+  @{ n = 'CF: dialer falls back to the real address (plain Direct)'; f = 'google.go'; o = '	if !usePool && g.poolOnly {'; r = '	if false {'; t = 'TestHybridCloudflareRouteDial' },
+  @{ n = 'CF: dialer keeps cache-node rule (real address for googlevideo-like hosts)'; f = 'google.go'; o = 'usePool := (g.poolOnly || !googleNeedsRealIP(host)) && (port == "443" || port == "80")'; r = 'usePool := (!googleNeedsRealIP(host)) && (port == "443" || port == "80") && !g.poolOnly'; t = 'TestHybridCloudflareRouteDial' },
+  @{ n = 'CF: probe accepts an answer without colo= (not a Cloudflare edge)'; f = 'cloudflare.go'; o = 'return strings.Contains(string(body), "colo=")'; r = 'return true'; t = 'TestHybridCloudflareSenpaiProbe' },
+  @{ n = 'CF: probe accepts 4xx'; f = 'cloudflare.go'; o = "f[1][0] < '2' || f[1][0] > '3'"; r = "f[1][0] < '2'"; t = 'TestHybridCloudflareSenpaiProbe' },
+  @{ n = 'CF: probe path not /cdn-cgi/trace'; f = 'cloudflare.go'; o = 'path: "/cdn-cgi/trace"'; r = 'path: "/"'; t = 'TestHybridCloudflareSenpaiProbe' },
+  @{ n = 'CF: probe does not read the trace body'; f = 'cloudflare.go'; o = 'body: true,'; r = 'body: false,'; t = 'TestHybridCloudflareSenpaiProbe' },
+  @{ n = 'CF: network cache does not seed the pool (route waits for the scan)'; f = 'hybrid_run.go'; o = "		cfPool.set(cached)`n"; r = ''; t = 'TestHybridCloudflareCachedPoolReadyAtOnce' },
+  @{ n = 'CF: non-Cloudflare cached IPs accepted'; f = 'hybrid_run.go'; o = "		if isCloudflareIP(ip) {`n			cached = append"; r = "		if true {`n			cached = append"; t = 'TestHybridCloudflareCachedPoolReadyAtOnce' },
+  @{ n = 'CF: scan blocks the engine (not in the background)'; f = 'hybrid_run.go'; o = 'go runCloudflareScan(wctx, dpi, cfPool, h, cloudflareCacheFile(o))'; r = 'runCloudflareScan(wctx, dpi, cfPool, h, cloudflareCacheFile(o))'; t = 'TestHybridCloudflareWiring' },
+  @{ n = 'CF: scan with the Google target'; f = 'hybrid_run.go'; o = 'senpaiProbeFor(dpi, defaultSenpaiOpts(), cfTarget)'; r = 'senpaiProbe(dpi, defaultSenpaiOpts())'; t = 'TestHybridCloudflareWiring' },
+  @{ n = 'CF: route not registered in the engine'; f = 'hybrid_run.go'; o = '		routes[routeCloudflare] = cfr.dial'; r = '		_ = cfr.dial'; t = 'TestHybridCloudflareWiring' },
+  @{ n = 'CF: app cache not per network'; f = '../app/Rah/Engines.cs'; o = 'cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt'; r = 'cf.txt'; t = 'TestHybridCloudflareWiring' },
+  @{ n = 'CF: per-network cache flag ignored'; f = 'hybrid_run.go'; o = "	if o.cfCache != `"`" {`n		return o.cfCache"; r = "	if false {`n		return o.cfCache"; t = 'TestHybridCloudflareCachedPoolReadyAtOnce' },
   @{ n = '0.11.2: WARP warm check waits for DNS (no fixed Cloudflare address)'; f = 'hybrid_run.go'; o = 'netip.MustParseAddr("104.16.123.96"), netip.MustParseAddr("104.16.124.96")'; r = ''; t = 'TestHybridWarpWarmWithoutDNS' },
   @{ n = '0.11.2: no warm deadline (ready only when Direct or WARP works)'; f = 'hybrid_run.go'; o = "		case <-warmT:`n			if anyUp() {"; r = "		case <-warmT:`n			if false {"; t = 'TestHybridReadyAtWarmDeadline' },
   @{ n = '0.11.2: warm-up never gives up'; f = 'hybrid_run.go'; o = "		case <-deadline:`n			return anyUp()"; r = "		case <-deadline:`n			continue"; t = 'TestHybridWarmGivesUpWhenNothingWorks' },
@@ -71,7 +98,7 @@ foreach ($m in $mutants) {
   if (-not $orig.Contains($o)) { Log "BROKEN MUTANT (pattern not found): $($m.n)"; $survived++; continue }
   $idx = $orig.IndexOf($o)
   [IO.File]::WriteAllText((Resolve-Path $m.f), $orig.Substring(0, $idx) + $rep + $orig.Substring($idx + $o.Length))
-  $out = go test -count=1 -run 'Hybrid|Google|DNSFallback' . 2>&1
+  $out = go test -count=1 -run "^$($m.t)`$" . 2>&1   # 0.12.0-test: only the mutant's own test (70+ mutants × the whole suite exceeded the step budget)
   $rc = $LASTEXITCODE
   [IO.File]::WriteAllText((Resolve-Path $m.f), $orig)
   $failed = @($out | Select-String '^--- FAIL: (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
