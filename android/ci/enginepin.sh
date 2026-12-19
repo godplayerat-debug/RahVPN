@@ -8,5 +8,7 @@ chk socks.go    'func relayPair'                    '109fd40 relays end when one
 chk resolver.go 'singleflight\|inflight\|flight'    'b451d4e concurrent lookups of one name share one DoH race'
 chk hybrid_run.go 'warmTimeout'                     '3413a30 Hybrid warm-up never hangs'
 chk hybrid.go   'googleForeignExitSuffixes'         '581b9de sanctioned Google services leave on WARP'
+chk hybrid.go   'foreignExitFail'                   '55ee3f3 sanctioned Google services WARP only, no fallback to the Iranian Google route (0.11.6 exit-prefs)'
+chk hybrid.go   'identitytoolkit.googleapis.com'    '55ee3f3 sanctioned list: Firebase auth/app check, Gemini web API, SDK downloads'
 chk hybrid_run.go 'directUpstream'                  'Android -direct-upstream (was engine-patches/0001)'
 exit $bad

@@ -38,9 +38,9 @@ jobs:
           "$NDK/ndk-build" APP_ABI="arm64-v8a armeabi-v7a x86_64" APP_PLATFORM=android-24 -j"$(nproc)"
           for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libhev-socks5-tunnel.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$abi/"; done
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*
-      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit 53972d0 (0.11.6 engine; was 2303812 of Dec 16 without the 0.11.2-0.11.6 engine fixes)
+      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit 55ee3f3 (0.11.6 exit-prefs engine: sanctioned Google WARP-only; before 53972d0, and 2303812 of Dec 16 without the 0.11.2-0.11.6 engine fixes)
         uses: actions/checkout@v4
-        with: { ref: 53972d0464adbe11fec5562d7df6d579fc3ede61, path: desktop, sparse-checkout: src/outline }
+        with: { ref: 55ee3f3dd0d12840cfb14c607087c612bb47bab8, path: desktop, sparse-checkout: src/outline }
       - name: Engine pin guard (0.11.6a — the Android engine must carry DNS-over-TCP-53, relay, DoH-share, Hybrid warm-up, Google-sanctions and -direct-upstream fixes)
         run: bash android/ci/enginepin.sh desktop/src/outline
       - uses: actions/setup-go@v5
@@ -62,6 +62,9 @@ jobs:
           done
           file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
+      - name: Hybrid sanctioned-Google WARP-only engine test (required; 0.11.9 Android port of 55ee3f3)
+        timeout-minutes: 8
+        run: cd desktop/src/outline && go test -count=1 -run 'HybridSanctioned|ForeignExit' .
       - name: Engine unit tests on Linux (informational; the desktop CI runs them on Windows)
         continue-on-error: true
         timeout-minutes: 8
