@@ -338,9 +338,11 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		}(i)
 	}
 	// Google: light scan of clean edge IPs (last session's first), then idle connections to the best one
-	googleDone := make(chan struct{})
+	// googleReady: the scan ended, or (0.12.0-test) its first healthy edge IP is in the pool — whichever comes first
+	googleReady := make(chan struct{})
+	var googleReadyOnce sync.Once
 	go func() {
-		defer close(googleDone)
+		defer googleReadyOnce.Do(func() { close(googleReady) })
 		cacheFile := ""
 		if o.cache != "" {
 			cacheFile = o.cache + ".google"
@@ -355,7 +357,17 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		samples := sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, gSamples)
 		sctx, cancel := context.WithTimeout(wctx, 25*time.Second)
 		start := time.Now()
-		good := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), seeds, samples, gKeep, gConc)
+		// 0.12.0-test: SenPaiScanner's method (senpaiProbe); each healthy IP joins the pool and makes the route ready at once
+		var rmu sync.Mutex
+		rank := map[netip.Addr]edgeIP{}
+		good := scanGoogle(sctx, senpaiProbe(dpi, defaultSenpaiOpts()), seeds, samples, gKeep, gConc, func(e edgeIP) {
+			rmu.Lock()
+			rank[e.IP] = e
+			pool.add(e, rank)
+			rmu.Unlock()
+			h.up[routeGoogle].Store(1)
+			googleReadyOnce.Do(func() { close(googleReady) })
+		})
 		cancel()
 		pool.set(good)
 		if len(good) == 0 {
@@ -368,7 +380,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 					case <-time.After(2 * time.Minute):
 					}
 					sctx, cancel := context.WithTimeout(wctx, 25*time.Second)
-					g := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), nil, sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, gSamples), gKeep, gConc)
+					g := scanGoogle(sctx, senpaiProbe(dpi, defaultSenpaiOpts()), nil, sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, gSamples), gKeep, gConc, nil)
 					cancel()
 					if len(g) > 0 {
 						pool.set(g)
@@ -396,7 +408,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 	// ready when the Google scan is done and Direct or WARP works; the other gets up to 20 s more to warm up.
 	// 0.11.2: at the warm deadline the engine is ready with whatever route works by then (even Google alone); the others
 	// keep warming in the background. Only when nothing at all works by -find-timeout does the engine give up (code 2).
-	if !waitHybridReady(ctx, st.dead, func(k routeKind) bool { return h.up[k].Load() == 1 }, upCh, googleDone, o.timeout, o.warmTimeout, 20*time.Second) {
+	if !waitHybridReady(ctx, st.dead, func(k routeKind) bool { return h.up[k].Load() == 1 }, upCh, googleReady, o.timeout, o.warmTimeout, 20*time.Second) {
 		if ctx.Err() != nil {
 			return 0
 		}

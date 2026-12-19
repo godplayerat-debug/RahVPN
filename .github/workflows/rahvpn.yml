@@ -42,6 +42,8 @@ jobs:
           Pin engines/xray.exe 529cdb840a27ffbc3194a55706b08dbe3ada88b70fa7d10b82be7cce247d6712
           Copy-Item wsx/warpscout.exe engines/warpscout.exe -Force
           Copy-Item licenses/warpscout-LICENSE.txt engines/warpscout.LICENSE-MIT.txt -Force; Copy-Item licenses/warpscout-NOTICE.md engines/warpscout.NOTICE.md -Force
+          # 0.12.0: the Google edge scan in rah-outline ports SenPaiScanner's method (MIT): its licence + NOTICE ship with the engine
+          Copy-Item licenses/SenPaiScanner-LICENSE.txt engines/SenPaiScanner.LICENSE-MIT.txt -Force; Copy-Item licenses/SenPaiScanner-NOTICE.md engines/SenPaiScanner.NOTICE.md -Force
           Pin engines/warpscout.exe 232597a2bb66c687b8a1ed60edf370fdf6cd996e3d932f7af45c71dc61d90703
           Remove-Item engines/README.md -ErrorAction SilentlyContinue
           Get-ChildItem engines | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
@@ -276,7 +278,7 @@ jobs:
           New-Item -ItemType Directory pkg -Force | Out-Null
           Copy-Item VPN-Engine-v8.exe,VPN-Engine-v8.exe.config -Destination pkg -ErrorAction SilentlyContinue
           Copy-Item engines -Destination pkg -Recurse
-          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
+          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md','SenPaiScanner.LICENSE-MIT.txt','SenPaiScanner.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: RahVPN-Windows-x64-build, path: pkg }
