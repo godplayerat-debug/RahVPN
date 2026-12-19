@@ -5,11 +5,11 @@ plugins {
 
 android {
     namespace = "com.rahvpn.app"
-    compileSdk = 34
+    compileSdk = 35   // 0.11.9 (Play Protect): API 35; edge-to-edge opt-out in res/values-v35/themes.xml
     defaultConfig {
         applicationId = "com.rahvpn.app"
         minSdk = 24
-        targetSdk = 34
+        targetSdk = 35
         versionCode = 1106
         versionName = "0.11.6"
         buildConfigField("String", "GIT_SHA", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\"")

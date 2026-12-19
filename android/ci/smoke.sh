@@ -3,6 +3,8 @@
 # disconnect (no engine processes may survive), reconnect Auto (verify again), split tunnel (sites bypass / sites only /
 # app bypass / app only, each applied while connected -> automatic reconnect), then Psiphon mode with a region and
 # v0.11.0 Gool / Direct (ByeDPI) / Outline / Hybrid (informational, one pass each).
+# 0.11.9: run on the DEBUG universal APK (CI artifact RahVPN-Android-debug-apk-ci-only): the DUMP-guarded TestHook used below
+# exists only in debug builds; release APKs no longer ship it (Play Protect), android/ci/apkmanifest.py checks both.
 set -x
 APK="$1"; PKG=com.rahvpn.app; OUT=smoke; mkdir -p $OUT
 # shell (uid 2000) traffic goes through the VPN, unlike the app itself (excluded so aether doesn't loop)
