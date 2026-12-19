@@ -34,7 +34,8 @@ object Latency {
      * FIRST_SAMPLE_TIMEOUT_MS دارد؛ قبلاً با مهلت ۳ ثانیه دور ریخته می‌شد و اتصال هرگز گرم نمی‌شد.
      */
     const val FIRST_SAMPLE_TIMEOUT_MS = 6000
-    fun tlsFor(outline: Boolean, hybrid: Boolean) = outline && !hybrid
+    /** Hybrid هم همان موتور rah-outline است (ویندوز 4901008): مسیر گوگل بی‌SNI کار نمی‌کند و پورت 80 فیلتر است → HTTPS. */
+    fun tlsFor(outline: Boolean, hybrid: Boolean) = outline || hybrid
 
     fun measure(socksPort: Int, timeoutMs: Int = 3000, tls: Boolean = false, firstMs: Int = maxOf(timeoutMs, FIRST_SAMPLE_TIMEOUT_MS),
                 host: String = "www.gstatic.com", port: Int = if (tls) 443 else 80): Int {

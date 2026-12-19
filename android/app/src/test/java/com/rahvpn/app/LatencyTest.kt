@@ -39,7 +39,7 @@ class LatencyTest {
     }
 
     @Test fun httpsForEngineMethods() {
-        assertTrue("rah-outline methods (Outline / Direct) → HTTPS; Hybrid and aether → HTTP", Latency.tlsFor(true, false) && !Latency.tlsFor(true, true) && !Latency.tlsFor(false, false))
+        assertTrue("rah-outline methods (Outline / Direct / Hybrid, Windows ff4c914 + 4901008) → HTTPS; aether (WARP/Psiphon) → HTTP", Latency.tlsFor(true, false) && Latency.tlsFor(true, true) && !Latency.tlsFor(false, false))
         val rel = "src/main/java/com/rahvpn/app/RahVpnService.kt"
         val s = listOf(File(rel), File("app/$rel"), File("android/app/$rel")).first { it.exists() }.readText()
         assertTrue("service measures with the method's protocol", s.contains("val pingTls = Latency.tlsFor(w.outline, w.hybrid)") && s.contains("Latency.measure(w.port, tls = pingTls)") && s.contains("Latency.measure(w.port, tmo, pingTls)"))
