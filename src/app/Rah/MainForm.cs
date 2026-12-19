@@ -1306,7 +1306,9 @@ internal sealed class MainForm : Form
 			if (!single && n != null) RouteCuts.Shared.Cut(n, connUplink, RouteCuts.Now);
 			Log(single || n == null ? $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه با همان روش انتخابی {n} (جایگزینی ندارد)"
 				: $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون {n} ({RouteCuts.CooldownSec / 60:0} دقیقه)");
-			if (a?.ScanKey != null && a.ScanPeer is ScanPlan.Ep ep)
+			if (a?.ScanKey == BpbPlan.ScanKey && a.ScanPeer != null) // 0.12.0-test: BPB endpoints of this network failed → next connect scans again
+				_ = Task.Run(() => { if (BpbWarpScan.Forget(connUplink)) Log("نشانی‌های BPB-Warp-Scanner این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
+			else if (a?.ScanKey != null && a.ScanPeer is ScanPlan.Ep ep)
 			{
 				string key = a.ScanKey;
 				_ = Task.Run(() => { if (EndpointScan.ForgetPeer(key, ep)) Log($"نشانی {ep} ({key}) با مسیر قطع از حافظهٔ اسکن برداشته شد"); });

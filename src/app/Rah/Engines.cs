@@ -96,7 +96,7 @@ internal sealed class Proc : IDisposable
 		try { using var k = Process.Start(new ProcessStartInfo("taskkill", $"/PID {pid} /T /F") { UseShellExecute = false, CreateNoWindow = true }); k.WaitForExit(5000); } catch { }
 	}
 	/// <summary>نام پردازش همهٔ موتورها (v0.11.0: rah-outline هم؛ «ترمیم اینترنت سیستم» و پاک‌سازی قبل از مسابقه آن را هم می‌بندند).</summary>
-	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi" };
+	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi", "xray" }; // 0.12.0: xray = BPB WARP
 	/// <summary>تعداد موتورهای در حال اجرا از پوشهٔ engines ما.</summary>
 	internal static int CountOurs()
 	{
@@ -171,10 +171,16 @@ internal sealed class Candidate : IDisposable
 	/// <summary>نام فایل لاگ موتور این روش (بدون .log).</summary>
 	internal string LogName => Outline && !Psiphon ? Name : "aether-" + Name;
 	string args; readonly string helperArgs; int delay;
+	/// <summary>0.12.0-test: engine binary of this method (aether.exe, or xray.exe when it runs on BPB-Warp-Scanner endpoints).</summary>
+	string exe = "aether.exe";
+	/// <summary>0.12.0-test: this WireGuard method connects with BPB-Warp-Scanner results (BpbPlan.Eligible) while a scan/cache exists.</summary>
+	internal readonly bool BpbEligible; internal volatile bool OnBpb;
+	/// <summary>0.12.0-test: BPB result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
+	internal static Task<BpbWarpScan.Outcome> Bpb;
 	/// <summary>v0.11.2: همان args بدون --psiphon-region (فقط WARP از داخل Psiphon با کشور انتخابی)؛ null = کشوری انتخاب نشده.</summary>
 	readonly string argsAuto; volatile bool regionDropped;
 	/// <summary>0.11.5-test: آرگومان‌ها بدون نشانی اسکن‌شده (جایگزین اگر با آن نشانی وصل نشد) و متن نشانی برای لاگ.</summary>
-	readonly string argsNoPeer; volatile bool peerDropped; internal string PeerNote; readonly string rawArgs;
+	string argsNoPeer; volatile bool peerDropped; internal string PeerNote; readonly string rawArgs;
 	/// <summary>0.11.9: کلید scan-cache.txt و نشانی اسکن‌شده‌ای که موتور با آن اجرا شد (null اگر نشانی نگرفت یا به اسکن خودش برگشت).</summary>
 	internal string ScanKey; ScanPlan.Ep scanEp; internal ScanPlan.Ep ScanPeer => peerDropped ? null : scanEp;
 	/// <summary>0.11.5-test: (نام، آرگومان پیش از نشانی) موتورهای aether این روش برای ScanPlan.Needed (ترکیبی: موتورهای WARP و بالادست).</summary>
@@ -282,11 +288,40 @@ internal sealed class Candidate : IDisposable
 			return $"{a} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
 		}
 		rawArgs = args;
+		BpbEligible = BpbPlan.Eligible(name, args);
 		// 0.11.5-test: نشانی اسکن‌شده (ScanPlan.Inject)؛ اگر تا Level.PeerFallbackSec وصل نشد، همان آرگومان‌های قبلی (اسکن خود موتور)
 		var inj = ScanPlan.Inject(name, args, Picks);
 		this.args = Build(inj ?? args);
 		if (inj != null) { argsNoPeer = Build(args); PeerNote = ScanPlan.PeerOf(inj); ScanKey = ScanPlan.KeyOf(name, args); scanEp = Picks?.Get(ScanKey); }
 		if (Reverse && RoutePlan.HasRegion(this.args)) argsAuto = RoutePlan.WithoutRegion(this.args);
+		if (BpbEligible && Bpb != null) PeerNote = "BPB-Warp-Scanner";
+	}
+
+	/// <summary>
+	/// 0.12.0-test: WireGuard on BPB-Warp-Scanner endpoints. Waits for this race's BPB result (cache = instant, scan = BPB's own
+	/// time, capped by BpbPlan.WaitMs); with endpoints the engine is xray (BpbWarp.EngineConfig: the scan's WARP registration, best 3
+	/// endpoints behind a best-ping balancer, the same Iran noise as the scan). No result → aether with its own scan, as before.
+	/// If xray does not connect by Level.PeerFallbackSec after it starts, DropPeerIfDue goes back to aether and the network's BPB
+	/// cache is forgotten (the next connect scans again).
+	/// </summary>
+	internal async Task PrepareBpbAsync(CancellationToken ct)
+	{
+		if (!BpbEligible || Bpb == null || OnBpb || peerDropped) return;
+		BpbWarpScan.Outcome o = null;
+		Stage = "اسکن BPB-Warp-Scanner";
+		try { if (await Task.WhenAny(Bpb, Task.Delay(BpbPlan.WaitMs(Level), ct)) == Bpb) o = Bpb.Result; } catch (OperationCanceledException) { throw; } catch { }
+		Stage = null;
+		if (o == null || !o.Usable || !File.Exists(Paths.Engine("xray.exe"))) { PeerNote = null; Notice = "BPB-Warp-Scanner نشانی نداد؛ WireGuard با اسکن خود موتور"; return; }
+		var id = Path.Combine(Paths.Root, "id", Name); Directory.CreateDirectory(id);
+		var cfg = Path.Combine(id, "xray-bpb.json");
+		File.WriteAllText(cfg, BpbWarp.EngineConfig(o.Endpoints, o.Account, Port), new UTF8Encoding(false));
+		lock (pl)
+		{
+			argsNoPeer ??= args; // fallback: the aether args this method had (its own scan)
+			args = $"run -c \"{cfg}\""; exe = "xray.exe"; OnBpb = true;
+			ScanKey = BpbPlan.ScanKey; scanEp = ScanPlan.Ep.Parse(o.Ranked[0].Endpoint);
+			PeerNote = "BPB " + string.Join(" ", o.Endpoints.Take(BpbWarp.EngineEndpoints)) + (o.FromCache ? " (حافظهٔ همین شبکه)" : "");
+		}
 	}
 
 	/// <summary>
@@ -303,7 +338,7 @@ internal sealed class Candidate : IDisposable
 			proc?.Dispose();
 			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.pinned.log"), true); } catch { }
 			args = argsAuto;
-			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
 		Stage = "کشور Psiphon جواب نداد → خودکار";
 		Notice = $"کشور Psiphon انتخابی در {RoutePlan.PinnedRegionFallbackSec} ثانیه وصل نشد؛ Psiphon با کشور خودکار اجرا شد (خروجی همچنان WARP است)";
@@ -321,7 +356,8 @@ internal sealed class Candidate : IDisposable
 			proc?.Dispose();
 			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
 			args = argsNoPeer;
-			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			if (OnBpb) { OnBpb = false; exe = "aether.exe"; _ = Task.Run(() => BpbWarpScan.Forget(NetWatch.UplinkId)); }
+			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
 		Stage = "نشانی اسکن‌شده جواب نداد → اسکن موتور";
 		Notice = $"نشانی اسکن‌شده ({PeerNote}) در {Level.PeerFallbackSec} ثانیه وصل نشد؛ موتور با اسکن خودش دوباره اجرا شد";
@@ -457,6 +493,7 @@ internal sealed class Candidate : IDisposable
 		try
 		{
 			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); } // زمان اتصال (Took) بدون انتظار صف
+			await PrepareBpbAsync(ct); if (OnBpb) sw.Restart(); // 0.12.0-test: PeerFallbackSec counts from xray start, not the scan
 			if (!Spawn(ct)) return false;
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < 180)
@@ -510,7 +547,7 @@ internal sealed class Candidate : IDisposable
 				helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name);
 			}
 			// v0.12.0: حالت ترکیبی — موتورهای WARP هم‌زمان با موتور اصلی باز می‌شوند تا از لحظهٔ اتصال گرم باشند
-			if (Hybrid) foreach (var w in warps) w.Spawn(ct);
+			if (Hybrid) foreach (var w in warps) { await w.PrepareBpbAsync(ct); w.Spawn(ct); } // 0.12.0-test: hybrid-wg on BPB endpoints too
 			// 0.11.5-test: موتورهای WARP ترکیبی RunAsync ندارند؛ اگر با نشانی اسکن‌شده تا Level.PeerFallbackSec جواب ندادند، با اسکن خودشان
 			if (Hybrid && warps.Any(w => w.PeerNote != null))
 				_ = Task.Run(async () =>
@@ -641,7 +678,7 @@ internal sealed class Candidate : IDisposable
 		lock (pl)
 		{
 			if (disposed || ct.IsCancellationRequested) return false;
-			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 			return true;
 		}
 	}
@@ -663,7 +700,7 @@ internal sealed class Candidate : IDisposable
 				// لاگ موتور بسته‌شده (چرا بسته شد) کنار گذاشته می‌شود؛ Proc تازه همان فایل را از اول می‌نویسد
 				try { File.Copy(Path.Combine(Paths.Logs, $"aether-{w.Name}.log"), Path.Combine(Paths.Logs, $"aether-{w.Name}.prev.log"), true); } catch { }
 				w.respawns++; // قبل از اجرا: اجرایی که خطا بدهد (آنتی‌ویروس، فایل قفل) هم از سقف ۲۰ کم می‌کند، نه تلاش بی‌پایان هر ۵ ثانیه
-				w.proc = new Proc(Paths.Engine("aether.exe"), w.args, "aether-" + w.Name);
+				w.proc = new Proc(Paths.Engine(w.exe), w.args, "aether-" + w.Name);
 				r.Add(w.Name);
 			}
 		return r;
@@ -696,7 +733,7 @@ internal sealed class Candidate : IDisposable
 			if (!Outline || (Psiphon && args != null))
 			{
 				KeepLog("aether-" + Name);
-				proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+				proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 			}
 		}
 	}
@@ -878,6 +915,20 @@ internal sealed class Tunnel : IDisposable
 		HashSet<string> need;
 		try { need = ScanPlan.Needed(Candidate.For(mode, true).SelectMany(c => c.ScanItems), RoutePlan.Nat64Prefixes.Select(x => x.Cc)); }
 		catch { need = new HashSet<string>(); }
+		// 0.12.0-test: WireGuard endpoints come from BPB-Warp-Scanner (BpbWarpScan) instead of the app's handshake scan «wg4».
+		// Cached per network → instant; otherwise the scan runs in the background and only the WireGuard engines wait for it.
+		Candidate.Bpb = null;
+		if (need.Contains("wg4") && File.Exists(Paths.Engine("xray.exe")))
+		{
+			need.Remove("wg4");
+			BpbWarpScan.Start = (x, a, n) => new Proc(x, a, n);
+			var cachedBpb = Candidate.FreshScan ? null : BpbWarpScan.Cached(NetWatch.UplinkId);
+			int bpbCount = BpbWarp.CountFor(lv);
+			Candidate.Bpb = Task.Run(() => BpbWarpScan.RunAsync(Paths.Engine("xray.exe"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct));
+			_ = Candidate.Bpb.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
+			log.Report(cachedBpb != null ? $"BPB-Warp-Scanner: نشانی‌های WireGuard این شبکه از اسکن قبلی ({cachedBpb.Ranked.Count} نشانی، بدون اسکن تازه)"
+				: $"BPB-Warp-Scanner: اسکن {bpbCount} نشانی WireGuard با نویز UDP ({BpbWarp.NoiseType} {BpbWarp.NoisePacket} بایت، {BpbWarp.NoiseDelay} میلی‌ثانیه ×{BpbWarp.NoiseCount}) و آزمون تأخیر واقعی (Xray)");
+		}
 		var scanTask = EndpointScan.RunAsync(need, RoutePlan.Nat64Prefixes, lv, ct);
 		bool v6 = LastV6 = await v6Task;
 		try
@@ -885,6 +936,9 @@ internal sealed class Tunnel : IDisposable
 			if (await Task.WhenAny(scanTask, Task.Delay(lv.ScanMs + 700, ct)) == scanTask)
 			{
 				var sr = scanTask.Result; Candidate.Picks = sr.Picks;
+				// 0.12.0-test: cached BPB best also feeds the WireGuard outer hop of «WARP in WARP» (gool-classic --wiw-outer)
+				if (Candidate.Bpb != null && Candidate.Bpb.IsCompleted && Candidate.Bpb.Status == TaskStatus.RanToCompletion && Candidate.Bpb.Result.Usable
+					&& ScanPlan.Ep.Parse(Candidate.Bpb.Result.Ranked[0].Endpoint) is ScanPlan.Ep bb) sr.Picks.Best["wg4"] = bb;
 				foreach (var line in sr.Lines) log.Report(line);
 			}
 			else log.Report("اسکن نشانی‌ها در مهلتش تمام نشد؛ موتورها خودشان اسکن می‌کنند");

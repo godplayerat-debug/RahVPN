@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Rah;
+
+/// <summary>
+/// 0.12.0-test: runtime of the BPB-Warp-Scanner port (logic and attribution in <see cref="BpbWarp"/>). Replaces the app's own
+/// WireGuard handshake scan (EndpointScan «wg4»). Runs before the tunnel is up (BPB: «disconnect your VPN before scanning»).
+/// Results are cached per network (uplink adapter id) for <see cref="CacheMaxAge"/>; a cached network connects with no scan at all
+/// (BPB's usage: scan once, keep the endpoints). A new scan — with a NEW WARP registration, as BPB does per scan — runs when the
+/// network has no fresh result, after a failed race (Candidate.FreshScan) or after the cached endpoints failed (<see cref="Forget"/>).
+/// </summary>
+internal static class BpbWarpScan
+{
+	internal static readonly TimeSpan CacheMaxAge = TimeSpan.FromDays(7);
+	internal const int CacheKeep = 10;
+	/// <summary>Starts xray (exe, args, log name) and returns its handle. The app sets this to its Proc (job object + log file).</summary>
+	internal static Func<string, string, string, IDisposable> Start = (exe, args, name) =>
+	{
+		var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe) });
+		return new Killer(p);
+	};
+	sealed class Killer : IDisposable
+	{
+		readonly Process p; internal Killer(Process p) { this.p = p; }
+		public void Dispose() { try { if (!p.HasExited) p.Kill(); p.WaitForExit(3000); } catch { } try { p.Dispose(); } catch { } }
+	}
+
+	internal sealed class Outcome
+	{
+		internal BpbWarp.Account Account;
+		internal List<BpbWarp.Result> Ranked = new List<BpbWarp.Result>();
+		internal readonly List<string> Lines = new List<string>();
+		internal bool FromCache; internal long Ms; internal int Scanned; internal string NetKey;
+		internal bool Usable => Account != null && Ranked.Count > 0;
+		internal List<string> Endpoints => Ranked.Select(r => r.Endpoint).ToList();
+	}
+
+	static string Dir => Path.Combine(Paths.Root, "bpb-warp");
+	internal static string NetKey(string uplinkId)
+	{
+		var k = new string((uplinkId ?? "").Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray());
+		return k.Length == 0 ? "default" : k.Length > 64 ? k.Substring(0, 64) : k;
+	}
+	static string CacheFile(string netKey) => Path.Combine(Dir, netKey + ".txt");
+
+	// ── cache: account lines, then «ep|ms|loss», then «at=unix» ──
+	internal static string FormatCache(BpbWarp.Account a, IEnumerable<BpbWarp.Result> ranked, long at) =>
+		a.Save() + "\nat=" + at + "\n" + string.Join("\n", ranked.Take(CacheKeep).Select(r => "ep=" + r.Endpoint + "|" + r.Latency + "|" + r.Loss.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)));
+	internal static Outcome ParseCache(string text, long now)
+	{
+		if (string.IsNullOrEmpty(text)) return null;
+		var a = BpbWarp.Account.Load(string.Join("\n", text.Split('\n').Where(l => !l.StartsWith("ep=") && !l.StartsWith("at="))));
+		var atLine = text.Split('\n').FirstOrDefault(l => l.StartsWith("at="));
+		if (a == null || atLine == null || !long.TryParse(atLine.Substring(3).Trim(), out long at) || now - at > (long)CacheMaxAge.TotalSeconds) return null;
+		var o = new Outcome { Account = a, FromCache = true };
+		foreach (var l in text.Split('\n').Where(l => l.StartsWith("ep=")))
+		{
+			var p = l.Substring(3).Trim().Split('|');
+			if (p.Length >= 2 && long.TryParse(p[1], out long ms)) o.Ranked.Add(new BpbWarp.Result { Endpoint = p[0], Latency = ms, Loss = p.Length > 2 && double.TryParse(p[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double ls) ? ls : 0 });
+		}
+		return o.Ranked.Count > 0 ? o : null;
+	}
+
+	/// <summary>The cached endpoints of this network failed (engine never connected / route cut): next connect scans again.</summary>
+	internal static bool Forget(string uplinkId)
+	{
+		try { var f = CacheFile(NetKey(uplinkId)); if (!File.Exists(f)) return false; File.Delete(f); return true; } catch { return false; }
+	}
+
+	/// <summary>Cached result for this network or null.</summary>
+	internal static Outcome Cached(string uplinkId)
+	{
+		try { var f = CacheFile(NetKey(uplinkId)); return File.Exists(f) ? ParseCache(File.ReadAllText(f), DateTimeOffset.UtcNow.ToUnixTimeSeconds()) : null; }
+		catch { return null; }
+	}
+
+	/// <summary>Last registration (any network) — used only if a new registration fails, so a scan can still run.</summary>
+	static string AccountFile => Path.Combine(Dir, "last-account.txt");
+
+	// ── BPB warp.go: register a new WARP account ──
+	internal static async Task<BpbWarp.Account> RegisterAsync(CancellationToken ct, string url = BpbWarp.RegUrl)
+	{
+		var priv = new byte[32]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(priv);
+		priv[0] &= 248; priv[31] &= 127; priv[31] |= 64;
+		string pub = Convert.ToBase64String(WgHandshake.PublicKey(priv)), privB = Convert.ToBase64String(priv);
+		using var h = new HttpClientHandler { UseProxy = false };
+		using var c = new HttpClient(h) { Timeout = TimeSpan.FromSeconds(5) };
+		var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(BpbWarp.RegBody(pub, DateTime.UtcNow), Encoding.UTF8, "application/json") };
+		req.Headers.TryAddWithoutValidation("User-Agent", BpbWarp.RegUserAgent);
+		using var resp = await c.SendAsync(req, ct).ConfigureAwait(false);
+		if ((int)resp.StatusCode >= 400) return null;
+		return BpbWarp.ParseReg(await resp.Content.ReadAsStringAsync().ConfigureAwait(false), privB);
+	}
+
+	// ── BPB network.go checkNetworkStats() ──
+	internal static async Task<BpbWarp.NetStats> NetworkAsync(CancellationToken ct, string url = null)
+	{
+		url ??= "http://" + BpbWarp.NetTestHost + BpbWarp.NetTestPath;
+		var lat = new long[BpbWarp.NetTestCount]; for (int i = 0; i < lat.Length; i++) lat[i] = -1;
+		using var cap = CancellationTokenSource.CreateLinkedTokenSource(ct); cap.CancelAfter(BpbWarp.NetTestCapMs);
+		try { ServicePointManager.FindServicePoint(new Uri(url)).ConnectionLimit = Math.Max(BpbWarp.NetTestConcurrency, 2); } catch { }
+		using var h = new HttpClientHandler { UseProxy = false };
+		using var c = new HttpClient(h) { Timeout = TimeSpan.FromMilliseconds(BpbWarp.NetTestTimeoutMs) };
+		using var gate = new SemaphoreSlim(BpbWarp.NetTestConcurrency);
+		var tasks = Enumerable.Range(0, BpbWarp.NetTestCount).Select(async i =>
+		{
+			try { await gate.WaitAsync(cap.Token).ConfigureAwait(false); } catch { return; }
+			try
+			{
+				var sw = Stopwatch.StartNew();
+				using var r = await c.SendAsync(new HttpRequestMessage(HttpMethod.Head, url), cap.Token).ConfigureAwait(false);
+				if (r.StatusCode == HttpStatusCode.NoContent) lat[i] = sw.ElapsedMilliseconds;
+			}
+			catch { }
+			finally { gate.Release(); }
+		}).ToList();
+		try { await Task.WhenAll(tasks).ConfigureAwait(false); } catch { }
+		ct.ThrowIfCancellationRequested();
+		return BpbWarp.Network(lat);
+	}
+
+	/// <summary>One real-delay try: HEAD http://www.gstatic.com/generate_204 through the HTTP inbound (BPB: 2 s, 204 only). ms or -1.</summary>
+	internal static async Task<long> ProbeAsync(int port, CancellationToken ct, string host = BpbWarp.ProbeHost, string path = BpbWarp.ProbePath, int timeoutMs = BpbWarp.ProbeTimeoutMs)
+	{
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(timeoutMs);
+		using var tc = new TcpClient(AddressFamily.InterNetwork);
+		using var reg = cts.Token.Register(() => { try { tc.Close(); } catch { } });
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			await tc.ConnectAsync(IPAddress.Loopback, port).ConfigureAwait(false);
+			var s = tc.GetStream();
+			var q = BpbWarp.ProxyHead(host, path);
+			await s.WriteAsync(q, 0, q.Length, cts.Token).ConfigureAwait(false);
+			var buf = new byte[256]; int n = 0;
+			while (n < buf.Length)
+			{
+				int k = await s.ReadAsync(buf, n, buf.Length - n, cts.Token).ConfigureAwait(false);
+				if (k <= 0) break; n += k;
+				if (Array.IndexOf(buf, (byte)'\n', 0, n) >= 0) break;
+			}
+			var line = Encoding.ASCII.GetString(buf, 0, n).Split('\n')[0];
+			return BpbWarp.Is204(line) && !cts.IsCancellationRequested ? sw.ElapsedMilliseconds : -1;
+		}
+		catch { return -1; }
+	}
+
+	internal static int FreeBase(int count)
+	{
+		foreach (var b in new[] { 31080, 41080, 51080, 36080 })
+		{
+			if (b + count >= 65535) continue;
+			bool ok = true;
+			foreach (int p in new[] { b, b + count / 2, b + count - 1 })
+			{
+				try { var l = new TcpListener(IPAddress.Loopback, p); l.Start(); l.Stop(); } catch { ok = false; break; }
+			}
+			if (ok) return b;
+		}
+		return 31080;
+	}
+
+	static async Task<bool> WaitListeningAsync(int port, int maxMs, CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		while (sw.ElapsedMilliseconds < maxMs)
+		{
+			try { using var t = new TcpClient(); var c = t.ConnectAsync(IPAddress.Loopback, port); if (await Task.WhenAny(c, Task.Delay(200, ct)).ConfigureAwait(false) == c && t.Connected) return true; } catch { }
+			await Task.Delay(100, ct).ConfigureAwait(false);
+		}
+		return false;
+	}
+
+	/// <summary>
+	/// The whole BPB scan: registration ∥ network test → one xray with all endpoints → real-delay tries on BPB's schedule → rank.
+	/// </summary>
+	/// <param name="count">endpoints to scan (BpbWarp.CountFor)</param>
+	/// <param name="fresh">ignore this network's cache</param>
+	internal static async Task<Outcome> RunAsync(string xrayExe, string uplinkId, int count, bool fresh, CancellationToken ct, string regUrl = BpbWarp.RegUrl, string netUrl = null, Func<int, int> probePortFor = null)
+	{
+		var sw = Stopwatch.StartNew();
+		string key = NetKey(uplinkId);
+		if (!fresh && Cached(uplinkId) is Outcome cached)
+		{
+			cached.NetKey = key; cached.Ms = sw.ElapsedMilliseconds;
+			cached.Lines.Add($"BPB-Warp-Scanner: {cached.Ranked.Count} endpoints from this network's last scan (no scan) → best {cached.Ranked[0].Endpoint} ({cached.Ranked[0].Latency} ms)");
+			return cached;
+		}
+		var o = new Outcome { NetKey = key };
+		if (!File.Exists(xrayExe)) { o.Lines.Add("BPB-Warp-Scanner: xray.exe missing — WireGuard falls back to the engine's own scan"); return o; }
+		Directory.CreateDirectory(Dir);
+		var regTask = Task.Run(async () => { try { return await RegisterAsync(ct, regUrl).ConfigureAwait(false); } catch { return null; } });
+		var netTask = Task.Run(async () => { try { return await NetworkAsync(ct, netUrl).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { return BpbWarp.Network(new long[0]); } });
+		var acc = await regTask.ConfigureAwait(false);
+		bool newReg = acc != null;
+		if (acc != null) { try { File.WriteAllText(AccountFile, acc.Save()); } catch { } }
+		else { try { acc = File.Exists(AccountFile) ? BpbWarp.Account.Load(File.ReadAllText(AccountFile)) : null; } catch { } }
+		var net = await netTask.ConfigureAwait(false);
+		o.Lines.Add($"BPB-Warp-Scanner: network {net.Verdict} (median {net.Median} ms, jitter {net.Jitter:0.0} ms, loss {net.Loss:0.#}% of {net.Total}) → {net.Retries} tries per endpoint"
+			+ (newReg ? " • new WARP registration" : acc != null ? " • WARP registration failed → last registration" : " • WARP registration failed"));
+		if (acc == null) { o.Ms = sw.ElapsedMilliseconds; return o; }
+		o.Account = acc;
+		var eps = BpbWarp.Generate(count, true, false, new Random());
+		int basePort = FreeBase(eps.Count);
+		var cfg = Path.Combine(Dir, "scan.json");
+		File.WriteAllText(cfg, BpbWarp.ScanConfig(eps, acc, true, basePort), new UTF8Encoding(false));
+		IDisposable xr = null;
+		var res = new BpbWarp.Result[eps.Count];
+		try
+		{
+			xr = Start(xrayExe, $"run -c \"{cfg}\"", "xray-bpb-scan");
+			if (!await WaitListeningAsync(probePortFor?.Invoke(basePort) ?? basePort, 5000, ct).ConfigureAwait(false)) { o.Lines.Add("BPB-Warp-Scanner: xray did not start (log xray-bpb-scan.log)"); o.Ms = sw.ElapsedMilliseconds; return o; }
+			var t0 = Stopwatch.StartNew();
+			var jobs = eps.Select(async (ep, i) =>
+			{
+				var tries = new long[net.Retries];
+				var inner = Enumerable.Range(0, net.Retries).Select(async t =>
+				{
+					int wait = BpbWarp.StartMs(i, t) - (int)t0.ElapsedMilliseconds;
+					if (wait > 0) await Task.Delay(wait, ct).ConfigureAwait(false);
+					int port = probePortFor?.Invoke(basePort + i) ?? basePort + i;
+					tries[t] = await ProbeAsync(port, ct).ConfigureAwait(false);
+				}).ToList();
+				await Task.WhenAll(inner).ConfigureAwait(false);
+				res[i] = BpbWarp.Score(ep, tries);
+			}).ToList();
+			await Task.WhenAll(jobs).ConfigureAwait(false);
+		}
+		finally { try { xr?.Dispose(); } catch { } }
+		o.Ranked = BpbWarp.Rank(res); o.Scanned = eps.Count; o.Ms = sw.ElapsedMilliseconds;
+		o.Lines.Add($"BPB-Warp-Scanner: {eps.Count} endpoints (noise {BpbWarp.NoiseType} {BpbWarp.NoisePacket} B, {BpbWarp.NoiseDelay} ms ×{BpbWarp.NoiseCount}), {o.Ranked.Count} answered"
+			+ (o.Ranked.Count > 0 ? $" → best {string.Join(", ", o.Ranked.Take(3).Select(r => $"{r.Endpoint} {r.Latency} ms/{r.Loss:0.#}%"))}" : " → none (engine scans by itself)") + $" — {o.Ms / 1000.0:0.0} s");
+		if (o.Ranked.Count > 0) { try { File.WriteAllText(CacheFile(key), FormatCache(acc, o.Ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } catch { } }
+		return o;
+	}
+}
