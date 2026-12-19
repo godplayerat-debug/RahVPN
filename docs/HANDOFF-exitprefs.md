@@ -1,6 +1,20 @@
-# Handoff: exit-prefs (branch feature/exit-prefs-0.11.6, from feature/telemetry-update 5ee7dcd) — WIP
+# Handoff: exit-prefs (branch feature/exit-prefs-0.11.6, from feature/telemetry-update 5ee7dcd) — TEST BUILD ON OWNER'S PC
 
-Rules: no merge/tag/release/Telegram; never touch dev; git identity godplayerat-debug only. CI not yet run on this branch.
+Rules: no merge/tag/release/Telegram; never touch dev; git identity godplayerat-debug only.
+
+## Status (2026-12-19 06:00 +0330)
+- Code head 3e34233 (8e70f6c tests + racemutants/stabtest fix). CI run 50422825681 on 3e34233: build-test (x64, all unit/UI/layout/
+  GUI/hybrid tests + mutants) and worker-test GREEN. CI 50417527030 on 8e70f6c had failed «Method race unit test» (racemutants pattern,
+  fixed in 3e34233).
+- All «LEFT» items below except the optional CI sing-box domain-list step were done in 8e70f6c (tuntest Direct expectations, uitest
+  DirectModeBranches + scan.kind persistence, uimutants, layouttest Direct combo CB_GETCOUNT==4 / CB_GETCURSEL==0).
+- Test build from CI artifact RahVPN-Windows-x64-build (run 50422825681), repackaged as RahVPN-0.11.6-exitprefs-test-Windows-x64.zip
+  (top folder RahVPN-0.11.6-exitprefs-test, exe VPN-Engine-v8.exe sha256 2fa063dc…822e), zip sha256
+  11cda6c55b98e0c85b752d8ded3ec13f96082af266c032b10b36a388e604bf57. On the owner's PC: C:\RahVPN-test\0.11.6-exitprefs\ (zip,
+  unzipped folder, SHA256SUMS-Windows.txt). An earlier local build from 05:01 was moved to C:\RahVPN-test\0.11.6-exitprefs-localbuild-0501.
+- exe contains «خودکار (پیشنهادی)», «مستقیم (بدون سرور)», «از راه Psiphon (با سرور)», «از راه NAT64 (دروازهٔ عمومی)»,
+  «اسکن کامل تا زمان تعیین‌شده», «اسکن سریع و اتصال سریع» (checked on the PC).
+- Waiting on: owner's manual test. NOT done: merge, tag, GitHub release, Telegram post (need owner's OK).
 
 ## User requests (2026-12-19) and status
 1. Direct mode «راه خروج» — user: restore the old options (0.11.6 07d1fd2 had cut it to one), honest labels, DEFAULT «خودکار»
