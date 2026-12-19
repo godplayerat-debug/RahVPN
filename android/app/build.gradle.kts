@@ -10,8 +10,8 @@ android {
         applicationId = "com.rahvpn.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1106
-        versionName = "0.11.6"
+        versionCode = 1109
+        versionName = "0.11.9"
         buildConfigField("String", "GIT_SHA", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\"")
     }
     signingConfigs {

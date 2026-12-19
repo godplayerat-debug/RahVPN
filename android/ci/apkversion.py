@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # 0.11.6a version guard (Verify APK step): every built APK must carry versionName = build.gradle.kts versionName, the same
 # versionCode as build.gradle.kts, and a versionCode HIGHER than any Android build shipped before (releases android-v0.10.5/0.10.6/0.11.0
-# = 1005/1006/1100, test builds 0.11.1 = 1101, 0.11.2 = 1102), so the APK installs as an update over all of them.
+# = 1005/1006/1100, test builds 0.11.1 = 1101, 0.11.2 = 1102, 0.11.6a = 1106), so the APK installs as an update over all of them.
 # Usage: python3 android/ci/apkversion.py GRADLE_FILE APK...   (reads the binary AndroidManifest.xml itself: no aapt needed)
 import re, struct, sys, zipfile
-HIGHEST_SHIPPED = 1102
+HIGHEST_SHIPPED = 1106  # 0.11.9: the 0.11.6a test APKs (versionCode 1106) went to the owner
 
 def manifest(apk):
     d = zipfile.ZipFile(apk).read("AndroidManifest.xml"); off = 8; s = []
