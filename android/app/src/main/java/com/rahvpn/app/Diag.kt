@@ -80,16 +80,32 @@ object DropDiag {
         else -> "نامشخص"
     }
 
-    /** فوراً برمی‌گردد؛ سنجش روی نخ جدا با سقف CAP_MS و نتیجه با log. هم‌زمان فقط یک عیب‌یابی. */
-    fun start(ctx: Context, enginePort: Int, log: (String) -> Unit): Boolean {
+    /**
+     * 0.11.9 (ویندوز 54d2e05): داوری از روی خط لاگ عیب‌یابی (خط با «→ explain(v)» تمام می‌شود). رهاشده/خطا/ناشناخته = UNKNOWN.
+     */
+    fun verdictOf(line: String?): String {
+        if (line.isNullOrEmpty()) return UNKNOWN
+        for (v in listOf(WIFI, ISP, ENGINE, ROUTE)) if (line.endsWith("→ " + explain(v))) return v
+        return UNKNOWN
+    }
+
+    /**
+     * فوراً برمی‌گردد؛ سنجش روی نخ جدا با سقف capMs و نتیجه با log. هم‌زمان فقط یک عیب‌یابی.
+     * 0.11.9: verdict (اختیاری) بعد از خط لاگ روی همان نخ داوری را می‌گیرد (WIFI/ISP/ENGINE/ROUTE/UNKNOWN؛ رهاشده یا خطا = UNKNOWN).
+     * run فقط برای آزمون واحد عوض می‌شود.
+     */
+    fun start(ctx: Context?, enginePort: Int, log: (String) -> Unit, run: ((Int) -> String)? = null, capMs: Long = CAP_MS, verdict: ((String) -> Unit)? = null): Boolean {
         if (!running.compareAndSet(false, true)) return false
+        val probe = run ?: { p -> run(ctx!!, p) }
         thread(isDaemon = true, name = "dropdiag") {
             try {
                 var line: String? = null
-                val t = thread(isDaemon = true) { line = run(ctx, enginePort) }
-                t.join(CAP_MS)
-                log(line ?: "عیب‌یابی E301: بیش از ${CAP_MS / 1000} ثانیه طول کشید و رها شد")
-            } catch (e: Exception) { log("عیب‌یابی E301 انجام نشد: ${e.javaClass.simpleName}") } finally { running.set(false) }
+                val t = thread(isDaemon = true) { line = probe(enginePort) }
+                t.join(capMs)
+                val done = line
+                log(done ?: "عیب‌یابی E301: بیش از ${capMs / 1000} ثانیه طول کشید و رها شد")
+                try { verdict?.invoke(if (done != null) verdictOf(done) else UNKNOWN) } catch (_: Exception) { }
+            } catch (e: Exception) { log("عیب‌یابی E301 انجام نشد: ${e.javaClass.simpleName}"); try { verdict?.invoke(UNKNOWN) } catch (_: Exception) { } } finally { running.set(false) }
         }
         return true
     }
@@ -133,6 +149,12 @@ object NetWatch {
             c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }
     }
+
+    /**
+     * 0.11.9 (NetWatch.UplinkId ویندوز): شناسهٔ شبکهٔ فیزیکی فعلی برای RouteCuts — نوع (Wi-Fi/داده/…) + شناسهٔ شبکهٔ اندروید.
+     * شبکهٔ دیگر (یا همان Wi-Fi بعد از قطع و وصل، که اندروید شبکهٔ تازه می‌سازد) = کنارگذاری نمی‌شود. null = نامعلوم.
+     */
+    fun uplinkId(ctx: Context): String? = try { uplink(ctx)?.let { n -> (uplinkName(ctx) ?: "net") + ":" + n.networkHandle } } catch (_: Exception) { null }
 
     fun uplinkName(ctx: Context): String? = uplink(ctx)?.let { n ->
         val c = ctx.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(n)

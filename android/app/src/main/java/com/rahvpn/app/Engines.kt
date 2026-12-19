@@ -491,6 +491,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         @Volatile var lastV6 = false
         /** 0.11.6a: خلاصهٔ آخرین مسابقهٔ ناموفق (RaceSummary) برای گزارش E102. */
         @Volatile var lastFailure: String? = null
+        /** 0.11.9: تعداد روش‌های آخرین مسابقه پیش از RouteCuts (۱ = روش ثابت بی‌جایگزین؛ کنارگذاری بی‌معنی است). */
+        @Volatile var lastRaceSize = 0
 
         /** کاندیداهای یک حالت انتخابی (Plan.specs = Candidate.For ویندوز). */
         fun forMode(ctx: Context, m: Mode, region: String?, opts: MethodOpts, v6: Boolean): List<Candidate> =
@@ -609,7 +611,16 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             // Hybrid هم: «خودکار» در بخش WARP با IPv6 یک WireGuard روی NAT64 اضافه می‌کند
             val v6 = detectIPv6(ctx)
             lastV6 = v6
-            val all = forMode(ctx, mode, region, opts, v6)
+            var all = forMode(ctx, mode, region, opts, v6)
+            // 0.11.9 fix (E301 میدانی، RouteCuts ویندوز): روشی که مسیر خارجش همین تازگی قطع شد (DropDiag ROUTE) ۱۰ دقیقه روی همین شبکه
+            // کنار می‌رود؛ همه کنار رفته = همه اجرا (هرگز بی‌اتصال)؛ مسابقهٔ تک‌روشی دست نمی‌خورد
+            lastRaceSize = all.size
+            run {
+                val f = RouteCuts.filter(all, { it.name }, RouteCuts.shared.active(NetWatch.uplinkId(ctx), RouteCuts.now()))
+                if (f.skipped.isNotEmpty()) log("مسیر خارج این روش‌ها تازه قطع شد (عیب‌یابی E301) → در این مسابقه اجرا نمی‌شوند (تا ${RouteCuts.COOLDOWN_SEC / 60} دقیقه): " + f.skipped.joinToString("، "))
+                else if (f.allCut) log("مسیر خارج همهٔ روش‌های این حالت تازه قطع شده بود → همه دوباره امتحان می‌شوند (بی‌اتصال نمی‌مانید)")
+                all = f.kept
+            }
             if (all.isEmpty()) {
                 log(Err.note(Err.NoCandidates, if ((mode == Mode.Outline || mode == Mode.Direct) && !v6) "شاخهٔ «فقط NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «هر دو» را انتخاب کنید" else mode.name))
                 return null

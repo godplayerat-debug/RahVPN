@@ -186,6 +186,12 @@ class RahVpnService : VpnService() {
             // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
             if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
             if (my != gen) return
+            // 0.11.9: داوری ROUTE (حتی اگر هنگام آزمون/اجرای دوبارهٔ موتور رسید) همین‌جا روی همان رشتهٔ نگهبان اعمال می‌شود
+            if (routeVerdict == my) {
+                routeVerdict = 0
+                if (lh.routeCut(System.currentTimeMillis()) == LinkHealth.Act.Reconnect) { cutReconnect(w, mode, my, lh); return }
+                if (lh.routeCutKnown) State.log("مسیر خارج ${w.name} قطع است → اجرای دوبارهٔ همان موتور انجام نمی‌شود؛ مسابقهٔ تازه بعد از ${LinkHealth.RESTART_AFTER_SEC.toInt()} ثانیه بی‌داده")
+            }
             val st = tunBytes(); val nowT = System.currentTimeMillis()
             if (st != null && lastStats != null) lh.traffic(st.first - lastStats.first, st.second - lastStats.second, (nowT - lastStatsAt) / 1000.0)
             lastStats = st; lastStatsAt = nowT
@@ -200,7 +206,8 @@ class RahVpnService : VpnService() {
                     State.ping = -1; State.noData = true
                     State.set(State.S.On, "روش ${w.name} • تونل بالاست ولی داده رد نمی‌کند", w.title, w.name)
                     State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — ترمیم خودکار: اجرای دوبارهٔ موتور بعد از ${LinkHealth.RESTART_AFTER_SEC.toInt()} ثانیه، مسابقهٔ تازه بعد از ${LinkHealth.RECONNECT_AFTER_SEC.toInt()} ثانیه")
-                    DropDiag.start(this, w.port) { State.log(it) }
+                    // 0.11.9: داوری عیب‌یابی به نگهبان می‌رسد؛ ROUTE (مسیر خارج قطع) → بی ترمیم بی‌فایده، مسابقهٔ تازه بدون همان روش
+                    DropDiag.start(this, w.port, { State.log(it) }, verdict = { v -> if (v == DropDiag.ROUTE && my == gen) { routeVerdict = my; synchronized(wake) { wake.notifyAll() } } })
                     thread(isDaemon = true) { if (!TelClient.dnsWorks()) TelClient.report(TelCodes.DnsFail, "system resolver via VPN, 3 s") } // 0.11.2: E314
                 }
                 LinkHealth.Act.ShowOk -> {
@@ -221,6 +228,7 @@ class RahVpnService : VpnService() {
                     synchronized(this) { if (my == gen) w.restartEngine() }
                 }
                 LinkHealth.Act.Reconnect -> {
+                    if (lh.cutReconnect) { cutReconnect(w, mode, my, lh); return }
                     State.log(Err.note(Err.WatchdogReconnect, "${w.name} حدود ${LinkHealth.RECONNECT_AFTER_SEC.toInt()} ثانیه داده رد نکرد") + " → مسابقهٔ تازه")
                     if (my == gen) { Candidate.freshScan = true; autoReconnect(this, mode) }
                     return
@@ -251,6 +259,22 @@ class RahVpnService : VpnService() {
         return true
     }
     private val wake = java.lang.Object()
+    /** 0.11.9: نسل اتصالی که DropDiag برایش داوری ROUTE داد (۰ = هیچ)؛ نگهبان همان نسل آن را اعمال می‌کند. */
+    @Volatile private var routeVerdict = 0
+
+    /**
+     * 0.11.9 fix (پورت MainForm.NoDataReconnect ویندوز 54d2e05): اتصال دوبارهٔ ناشی از «مسیر خارج قطع است» — روش برنده ۱۰ دقیقه روی همین
+     * شبکه از مسابقه کنار می‌رود (RouteCuts)، مگر مسابقهٔ قبلی تک‌روشی بوده (روش ثابت بی‌جایگزین)، و همان لحظه مسابقهٔ تازه.
+     */
+    private fun cutReconnect(w: Candidate, mode: Mode, my: Int, lh: LinkHealth) {
+        if (my != gen) return
+        if (Candidate.lastRaceSize > 1) {
+            RouteCuts.shared.cut(w.name, NetWatch.uplinkId(this), RouteCuts.now())
+            State.log(Err.note(Err.WatchdogReconnect, "${w.name}") + " — مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون ${w.name} (${RouteCuts.COOLDOWN_SEC / 60} دقیقه)")
+        } else State.log(Err.note(Err.WatchdogReconnect, "${w.name}") + " — مسیر خارج قطع است → مسابقهٔ تازه (روش ثابت، کنار گذاشته نمی‌شود)")
+        android.util.Log.i("RahVPN", "RAH_ROUTE_CUT method=${w.name} excluded=${Candidate.lastRaceSize > 1} restarts=${lh.restartCount}")
+        Candidate.freshScan = true; autoReconnect(this, mode)
+    }
 
     /** بایت‌های دریافت/ارسال TUN از hev (برای LinkHealth)؛ null اگر در دسترس نیست. */
     private fun tunBytes(): Pair<Long, Long>? = try {

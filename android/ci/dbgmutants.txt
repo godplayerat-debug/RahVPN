@@ -101,3 +101,17 @@ RaceJudge.kt|||psiphon-margin-on-user-choice|||        fun psiphonHandicap(m: Mo
 RaceJudge.kt|||psiphon-only-healthy-dropped|||            val other = stable.firstOrNull { !unstable(it.name) }|||            val other = stable.firstOrNull { !unstable(it.name) } ?: stable.first()
 RaceJudge.kt|||psiphon-margin-vs-any|||            val other = stable.firstOrNull { !unstable(it.name) }|||            val other = finalists.firstOrNull { !unstable(it.name) }
 Engines.kt|||psiphon-handicap-not-passed|||budget, RaceJudge.psiphonHandicap(mode, opts.directBranch))|||budget, true)
+# 0.11.9: E301 route cut (Windows 54d2e05: LinkHealth.RouteCut, RouteCuts, DropDiag verdict); RouteCutTest must FAIL for each
+LinkHealth.kt|||route-cut-ignored|||        if (routeCut && autoReconnectAllowed(now)) {\n            if (cutDue(now))|||        if (false && autoReconnectAllowed(now)) {\n            if (cutDue(now))
+LinkHealth.kt|||route-cut-waits-reconnect-after|||    private fun cutDue(now: Long) = routeCut && badSince != null && sec(now - badSince!!) >= RESTART_AFTER_SEC|||    private fun cutDue(now: Long) = routeCut && badSince != null && sec(now - badSince!!) >= RECONNECT_AFTER_SEC
+LinkHealth.kt|||route-cut-no-gap|||        sec(now - lastRestart) >= restartGap && autoReconnectAllowed(now)\n    private fun takeCutReconnect|||        autoReconnectAllowed(now)\n    private fun takeCutReconnect
+LinkHealth.kt|||route-cut-stale|||        if (!noData && fails == 0) return Act.None   // داده در|||        if (false) return Act.None   // داده در
+LinkHealth.kt|||route-cut-kept-after-net-change|||    fun netChanged(up: Boolean) { if (!up) { netWasDown = true; routeCut = false } }|||    fun netChanged(up: Boolean) { if (!up) { netWasDown = true } }
+LinkHealth.kt|||route-cut-not-flagged|||        badSince = now; restarts = 0; cutReconnect = true|||        badSince = now; restarts = 0
+LinkHealth.kt|||route-cuts-no-cooldown|||        cuts.entries.removeAll { now - it.value.first >= COOLDOWN_SEC * 1000 }|||
+LinkHealth.kt|||route-cuts-any-network|||v.second == null || uplink == null || v.second == uplink|||true
+LinkHealth.kt|||route-cuts-all-cut-empty|||            if (keep.isEmpty()) return Filtered(all.toList(), emptyList(), true)|||
+LinkHealth.kt|||route-cuts-single-excluded|||            if (all.size <= 1 || cut.isNullOrEmpty())|||            if (cut.isNullOrEmpty())
+Diag.kt|||verdict-never-route|||        for (v in listOf(WIFI, ISP, ENGINE, ROUTE)) if|||        for (v in listOf(WIFI, ISP, ENGINE)) if
+RahVpnService.kt|||service-cut-not-excluded|||            RouteCuts.shared.cut(w.name, NetWatch.uplinkId(this), RouteCuts.now())|||
+Engines.kt|||race-no-route-filter|||                all = f.kept|||                all = all

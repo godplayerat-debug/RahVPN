@@ -62,7 +62,31 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val histor
     fun begin(startNoData: Boolean, now: Long, engineSetupSec: Double = 0.0) {
         setupSec = if (engineSetupSec > 0) engineSetupSec else 0.0
         noData = startNoData; fails = if (startNoData) NO_DATA_AFTER_FAILS else 0; badSince = if (startNoData) now else null
-        restarts = 0; netWasDown = false; lastRestart = Long.MIN_VALUE / 4
+        restarts = 0; netWasDown = false; lastRestart = Long.MIN_VALUE / 4; routeCut = false; cutReconnect = false
+    }
+
+    /**
+     * 0.11.9 fix (پورت LinkHealth.RouteCut ویندوز 54d2e05، E301 میدانی ۲۰۲۶-۱۲-۱۹): عیب‌یابی E301 (DropDiag) گفت «اینترنت داخلی و موتور
+     * سالم‌اند؛ مسیر خارج (فیلتر یا سرور روش) قطع است»، ولی نگهبان باز همان موتور را دوباره اجرا کرد و تازه بعد از RECONNECT_AFTER_SEC
+     * مسابقهٔ تازه داد. اجرای دوبارهٔ موتور مسیرِ فیلترشده را درست نمی‌کند. حالا:
+     *  • routeCut(now): داوری ROUTE برای همین قطعی؛ از آن به بعد هیچ اجرای دوبارهٔ همان موتور نیست و به محض RESTART_AFTER_SEC بی‌داده
+     *    (و فاصلهٔ restartGap بعد از ترمیم قبلی) Act.Reconnect؛ سقف autoReconnectAllowed همان است (پر = رفتار قبلی، ترمیم سریع).
+     *  • برگشت داده، قطع/تعویض شبکه یا تونل تازه داوری را پاک می‌کند. cutReconnect: آخرین Reconnect به‌خاطر مسیر قطع بود (RouteCuts).
+     */
+    private var routeCut = false
+    val routeCutKnown get() = routeCut
+    var cutReconnect = false; private set
+    fun routeCut(now: Long): Act {
+        if (!noData && fails == 0) return Act.None   // داده در این فاصله برگشت: داوری کهنه
+        routeCut = true
+        return if (cutDue(now)) takeCutReconnect(now) else Act.None
+    }
+    private fun cutDue(now: Long) = routeCut && badSince != null && sec(now - badSince!!) >= RESTART_AFTER_SEC &&
+        sec(now - lastRestart) >= restartGap && autoReconnectAllowed(now)
+    private fun takeCutReconnect(now: Long): Act {
+        synchronized(history) { history.times.addLast(now) }
+        badSince = now; restarts = 0; cutReconnect = true
+        return Act.Reconnect
     }
 
     val restartGap get() = maxOf(RESTART_GAP_SEC, if (setupSec > 0) minOf(MAX_SETUP_GAP_SEC, 1.5 * setupSec + 5) else 0.0)
@@ -76,7 +100,7 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val histor
     fun rtt(ms: Int) { if (ms > 0) rttMs = ms }
     val rttProbeTimeoutMs get() = if (rttMs > 0) minOf(MAX_PROBE_TIMEOUT_MS, RTT_FACTOR * rttMs + RTT_SLACK_MS) else 0
 
-    fun netChanged(up: Boolean) { if (!up) netWasDown = true }
+    fun netChanged(up: Boolean) { if (!up) { netWasDown = true; routeCut = false } }
 
     private fun sec(ms: Long) = ms / 1000.0
 
@@ -85,7 +109,7 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val histor
         rxWin = 0; txWin = 0
         if (ok) {
             val was = noData
-            noData = false; fails = 0; badSince = null; restarts = 0; netWasDown = false; overrides = 0
+            noData = false; fails = 0; badSince = null; restarts = 0; netWasDown = false; overrides = 0; routeCut = false
             return if (was) Act.ShowOk else Act.None
         }
         if (active && netUp && overrides < MAX_ACTIVE_OVERRIDES) {
@@ -97,15 +121,20 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val histor
         if (badSince == null) badSince = now
         var show = false
         if (!noData && fails >= NO_DATA_AFTER_FAILS) { noData = true; show = true }
-        if (!netUp) { netWasDown = true; return if (show) Act.ShowNoData else Act.None }
+        if (!netUp) { netWasDown = true; routeCut = false; return if (show) Act.ShowNoData else Act.None }
         if (netWasDown) {
             netWasDown = false
             if (sec(now - lastRestart) >= NET_BACK_RESTART_GAP_SEC) { restarts++; lastRestart = now; badSince = now; return Act.RestartEngine }
         }
         val bad = sec(now - badSince!!)
+        // 0.11.9: مسیر خارج قطع است (DropDiag ROUTE) → بدون ترمیم بی‌فایدهٔ همان موتور، مسابقهٔ تازه
+        if (routeCut && autoReconnectAllowed(now)) {
+            if (cutDue(now)) return takeCutReconnect(now)
+            return if (show) Act.ShowNoData else Act.None
+        }
         if (bad >= RECONNECT_AFTER_SEC && sec(now - lastRestart) >= restartGap && autoReconnectAllowed(now)) {
             synchronized(history) { history.times.addLast(now) }
-            badSince = now; restarts = 0
+            badSince = now; restarts = 0; cutReconnect = false
             return Act.Reconnect
         }
         if (bad >= RESTART_AFTER_SEC && restarts < MAX_RESTARTS && sec(now - lastRestart) >= restartGap) {
@@ -136,4 +165,34 @@ class RespawnBudget(private val max: Int = MAX, private val windowMs: Long = WIN
         if (now - windowStart > windowMs) { windowStart = now; used = 0 }
         return ++used <= max
     }
+}
+
+/**
+ * 0.11.9 fix (پورت RouteCuts ویندوز 54d2e05): روشی که با داوری ROUTE قطع شد (LinkHealth.cutReconnect) تا COOLDOWN_SEC (۱۰ دقیقه) و روی
+ * همان شبکهٔ فیزیکی در مسابقه اجرا نمی‌شود؛ شبکهٔ دیگر = بدون کنارگذاری (uplink نامعلوم در هر طرف = همان شبکه). همهٔ روش‌های مسابقه
+ * کنار رفته = همه اجرا می‌شوند (کاربر هرگز بی‌اتصال نمی‌ماند)؛ مسابقهٔ تک‌روشی دست نمی‌خورد. منطق محض (زمان میلی‌ثانیه تزریق می‌شود).
+ */
+class RouteCuts {
+    companion object {
+        const val COOLDOWN_SEC = 600L
+        val shared = RouteCuts()
+        /** ساعت یکنواخت (نه ساعت دیواری). */
+        fun now(): Long = android.os.SystemClock.elapsedRealtime()
+        class Filtered<T>(val kept: List<T>, val skipped: List<String>, val allCut: Boolean)
+        /** نامزدهای این مسابقه بدون روش‌های کنارگذاشته؛ فهرست تک‌روشی (یا خالی) دست نمی‌خورد. */
+        fun <T> filter(all: List<T>, name: (T) -> String, cut: Set<String>?): Filtered<T> {
+            if (all.size <= 1 || cut.isNullOrEmpty()) return Filtered(all.toList(), emptyList(), false)
+            val keep = all.filter { name(it) !in cut }
+            if (keep.size == all.size) return Filtered(keep, emptyList(), false)
+            if (keep.isEmpty()) return Filtered(all.toList(), emptyList(), true)
+            return Filtered(keep, all.filter { name(it) in cut }.map(name), false)
+        }
+    }
+    private val cuts = HashMap<String, Pair<Long, String?>>()
+    @Synchronized fun cut(name: String?, uplink: String?, now: Long) { if (!name.isNullOrEmpty()) cuts[name] = now to uplink }
+    @Synchronized fun active(uplink: String?, now: Long): Set<String> {
+        cuts.entries.removeAll { now - it.value.first >= COOLDOWN_SEC * 1000 }
+        return cuts.filter { (_, v) -> v.second == null || uplink == null || v.second == uplink }.keys.toSet()
+    }
+    @Synchronized fun clear() = cuts.clear()
 }
