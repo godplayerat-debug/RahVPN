@@ -211,6 +211,9 @@ static class P {
 
 	static async Task Runtime()
 	{
+		// test harness only: the fake xray answers on thread-pool tasks; net48's pool starts at #cores threads and adds ~1 per 0.5 s,
+		// which delayed fake answers by hundreds of ms on a 2-core runner (CI c7bede9, net48: «run-best-is-fastest» 49 ms, pairs ≥ 40 ms apart out of order)
+		ThreadPool.GetMinThreads(out int w0, out int io0); ThreadPool.SetMinThreads(Math.Max(w0, 128), Math.Max(io0, 128));
 		Directory.CreateDirectory(Paths.Root);
 		var xray = Path.Combine(Paths.Root, "xray.exe"); File.WriteAllText(xray, "fake");
 		FakeXray last = null;
@@ -226,7 +229,8 @@ static class P {
 		Ok("run-new-registration", o.Account != null && o.Account.V6 == "2606:4700:110:8a1c:1111:2222:3333:4444" && o.Lines.Any(x => x.Contains("new WARP registration")));
 		var want = last.Eps.Where(e => FakeXray.Delay(e) >= 0).OrderBy(FakeXray.Delay).ToList();
 		Ok("run-answered-only", o.Ranked.Count == want.Count && o.Ranked.All(r => FakeXray.Delay(r.Endpoint) >= 0), $"{o.Ranked.Count} vs {want.Count}");
-		Ok("run-best-is-fastest", o.Ranked.Count > 0 && FakeXray.Delay(o.Ranked[0].Endpoint) == FakeXray.Delay(want[0]), $"{o.Ranked.FirstOrDefault()?.Endpoint} {o.Ranked.FirstOrDefault()?.Latency} ms");
+		// within one Windows timer tick (Task.Delay granularity ~15.6 ms; fake delays are 6 ms apart)
+		Ok("run-best-is-fastest", o.Ranked.Count > 0 && FakeXray.Delay(o.Ranked[0].Endpoint) - FakeXray.Delay(want[0]) <= 16, $"{o.Ranked.FirstOrDefault()?.Endpoint} {o.Ranked.FirstOrDefault()?.Latency} ms (fake {FakeXray.Delay(o.Ranked.FirstOrDefault()?.Endpoint ?? "")} vs min {FakeXray.Delay(want[0])})");
 		// rank respects real delay: every pair whose fake delays differ by ≥ 40 ms is in order
 		bool ordered = true;
 		for (int i = 0; i < o.Ranked.Count; i++) for (int j = i + 1; j < o.Ranked.Count; j++) if (FakeXray.Delay(o.Ranked[i].Endpoint) - FakeXray.Delay(o.Ranked[j].Endpoint) >= 40) ordered = false;
