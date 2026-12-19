@@ -1308,6 +1308,8 @@ internal sealed class MainForm : Form
 				: $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون {n} ({RouteCuts.CooldownSec / 60:0} دقیقه)");
 			if (a?.ScanKey == BpbPlan.ScanKey && a.ScanPeer != null) // 0.12.0-test: BPB endpoints of this network failed → next connect scans again
 				_ = Task.Run(() => { if (BpbWarpScan.Forget(connUplink)) Log("نشانی‌های BPB-Warp-Scanner این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
+			else if (BpbPlan.Nat64CcOfScanKey(a?.ScanKey) is string bpbCc && a.ScanPeer != null) // 0.12.0-test: BPB endpoints of this NAT64 gateway failed → next connect scans that gateway again
+				_ = Task.Run(() => { if (BpbWarpScan.Forget(connUplink, bpbCc)) Log($"نشانی‌های BPB-Warp-Scanner دروازهٔ NAT64 {bpbCc} این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
 			else if (WarpscoutPlan.KeyOfScanKey(a?.ScanKey) is string wsKey && a.ScanPeer != null) // 0.12.0-test: warpscout MASQUE endpoints of this network failed → next connect scans that key again
 				_ = Task.Run(() => { if (WarpscoutScan.Forget(connUplink, wsKey)) Log($"نشانی‌های MASQUE (warpscout، {wsKey}) این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
 			else if (a?.ScanKey != null && a.ScanPeer is ScanPlan.Ep ep)

@@ -110,6 +110,31 @@ static class P {
 		Ok("plan-not-nat64-psiphon-gool-masque", !BpbPlan.Eligible("wg-nat64-fi", "--wg --peer [64:ff9b::a29f:c001]:2408") && !BpbPlan.Eligible("wg-psiphon", "--wg --psiphon") && !BpbPlan.Eligible("gool-classic", "--gool-classic") && !BpbPlan.Eligible("masque", "--masque --h2"));
 		Ok("plan-wait-covers-scan", BpbPlan.WaitMs(ScanLevel.For(30)) >= 100 * 100 + 7 * 200 + 2000);
 
+		// ── 0.12.0-test: WireGuard over NAT64 on BPB endpoints ──
+		const string De = "2a01:4f8:c2c:123f:64::";
+		var n64 = BpbWarp.GenerateNat64(De, 200, new Random(5));
+		bool inBpbSpace(string ep)
+		{
+			int c = ep.LastIndexOf(':'); var ip = IPAddress.Parse(ep.Substring(0, c).Trim('[', ']')); var b = ip.GetAddressBytes();
+			if (b.Length != 16) return false;
+			var pre = IPAddress.Parse(De).GetAddressBytes(); var v4 = new IPAddress(new[] { b[12], b[13], b[14], b[15] }).ToString();
+			return ep.StartsWith("[") && b.Take(12).SequenceEqual(pre.Take(12)) && BpbWarp.V4Prefixes.Any(x => v4.StartsWith(x)) && BpbWarp.Ports.Contains(int.Parse(ep.Substring(c + 1)));
+		}
+		Ok("nat64-endpoints-bpb-space-in-gateway-96", n64.Count == 200 && n64.Distinct().Count() == 200 && n64.All(inBpbSpace), n64[0]);
+		Ok("nat64-endpoints-many-prefixes-ports", n64.Select(e => ScanPlan.Ep.Parse(e).Ip.GetAddressBytes()[13]).Distinct().Count() >= 4 && n64.Select(e => ScanPlan.Ep.Parse(e).Port).Distinct().Count() >= 30);
+		Ok("nat64-plan-gateways", BpbPlan.Nat64Cc("wg-nat64-de", "--wg --peer [2a01:4f8:c2c:123f:64::a29f:c001]:2408") == "de" && BpbPlan.Nat64Cc("hybrid-wg-nat64-fi", "--wg --peer [2a01:4f9:c010:3f02:64::a29f:c001]:2408") == "fi");
+		Ok("nat64-plan-not-masque-psiphon-plain", BpbPlan.Nat64Cc("masque-nat64-de", "--masque --h2 --peer [2a01:4f8:c2c:123f:64::a29f:c601]:443") == null && BpbPlan.Nat64Cc("wg", "--wg") == null
+			&& BpbPlan.Nat64Cc("wg-psiphon", "--wg --psiphon x") == null && BpbPlan.Nat64Cc("wg-nat64-de", "--masque --h2 --peer [2a01:4f8:c2c:123f:64::a29f:c601]:443") == null && BpbPlan.Nat64Cc("outline-nat64", "-nat64 x") == null && BpbPlan.Nat64Cc("direct-nat64", "x") == null);
+		Ok("nat64-scan-key-roundtrip", BpbPlan.Nat64CcOfScanKey(BpbPlan.Nat64ScanKey("uk")) == "uk" && BpbPlan.Nat64CcOfScanKey(BpbPlan.ScanKey) == null && BpbPlan.Nat64CcOfScanKey(null) == null);
+		Ok("nat64-count-shares-bpb-quick", BpbPlan.Nat64Count(ScanLevel.For(30), 3) == 33 && BpbPlan.Nat64Count(ScanLevel.For(0), 3) == 333 && BpbPlan.Nat64Count(ScanLevel.For(10), 3) >= 5);
+		// all gateways' endpoints on BPB's 100 ms stagger + the last 7 tries 200 ms apart + one 2 s probe + the network test (registration runs beside it)
+		Ok("nat64-wait-covers-scan", BpbPlan.Nat64WaitMs(ScanLevel.For(30), 3) >= 99 * 100 + 7 * 200 + 2000 + BpbWarp.NetTestCapMs && BpbPlan.Nat64WaitMs(ScanLevel.For(0), 3) >= 999 * 100 + 7 * 200 + 2000 + BpbWarp.NetTestCapMs, $"{BpbPlan.Nat64WaitMs(ScanLevel.For(30), 3)} ms");
+		var il = BpbPlan.Interleave(new List<(string, List<string>)> { ("de", new List<string> { "a", "b", "c" }), ("fi", new List<string> { "x", "y" }), ("uk", new List<string> { "u" }) });
+		Ok("nat64-interleave-round-robin", string.Join(",", il.Select(x => x.Cc + ":" + x.Endpoint)) == "de:a,fi:x,uk:u,de:b,fi:y,de:c");
+		var n64cfg = BpbWarp.ScanConfig(n64.Take(3).ToList(), a, true, 33080);
+		Ok("nat64-scan-cfg-v6-endpoint-with-noise", n64cfg.Contains("\"endpoint\":\"" + n64[0] + "\"") && Regex.Matches(n64cfg, "\"dialerProxy\":\"udp-noise\"").Count == 3);
+		Ok("nat64-ports-apart-from-plain", BpbWarpScan.Nat64Bases.All(b => BpbWarpScan.PlainBases.All(pb => b >= pb + BpbWarp.Normal || b + 1000 <= pb)));
+
 		// ── cache ──
 		long now = 1_800_000_000;
 		var text = BpbWarpScan.FormatCache(a, rk, now);
@@ -262,6 +287,41 @@ static class P {
 		// 7) no xray → nothing, no throw
 		var nx = await BpbWarpScan.RunAsync(Path.Combine(Paths.Root, "none.exe"), "{net-D}", 6, false, CancellationToken.None, regUrl, netUrl);
 		Ok("run-no-xray", !nx.Usable);
+
+		// 8) WireGuard over NAT64: one xray for all gateways, BPB endpoints inside each /96, ranked + cached per gateway
+		var gws = new List<(string Cc, string Prefix)> { ("de", "2a01:4f8:c2c:123f:64::"), ("fi", "2a01:4f9:c010:3f02:64::"), ("uk", "2a00:1098:2b::") };
+		int s0 = FakeXray.Starts;
+		var nr = await BpbWarpScan.RunNat64Async(xray, "{net-N}", gws, 8, false, Task.FromResult(true), CancellationToken.None, regUrl, netUrl);
+		foreach (var line in nr.Lines) Console.WriteLine("     " + line);
+		Ok("n64-one-xray-all-gateways", FakeXray.Starts == s0 + 1 && last.Eps.Count == 24, $"{FakeXray.Starts - s0} xray, {last.Eps.Count} endpoints");
+		Ok("n64-endpoints-inside-each-96", gws.All(g => last.Eps.Count(e => e.StartsWith("[" + IPAddress.Parse(g.Prefix).ToString().TrimEnd(':'))) == 8), string.Join(" ", last.Eps.Take(3)));
+		Ok("n64-interleaved", last.Eps.Take(3).Select(e => ScanPlan.Ep.Parse(e).Ip.GetAddressBytes()[1]).Distinct().Count() >= 2 || last.Eps[0].Substring(0, 12) != last.Eps[1].Substring(0, 12), string.Join(" ", last.Eps.Take(3)));
+		bool perGw = true; string why = "";
+		foreach (var g in gws)
+		{
+			var gp = IPAddress.Parse(g.Prefix).GetAddressBytes();
+			var mineEps = last.Eps.Where(e => ScanPlan.Ep.Parse(e).Ip.GetAddressBytes().Take(12).SequenceEqual(gp.Take(12))).ToList();
+			var wantG = mineEps.Where(e => FakeXray.Delay(e) >= 0).OrderBy(FakeXray.Delay).ToList();
+			var got = nr.ByCc.TryGetValue(g.Cc, out var go) ? go : null;
+			if (got == null || got.Ranked.Count != wantG.Count || got.Ranked.Any(r => !mineEps.Contains(r.Endpoint))
+				|| wantG.Count > 0 && FakeXray.Delay(got.Ranked[0].Endpoint) - FakeXray.Delay(wantG[0]) > 16) { perGw = false; why += $"{g.Cc}: {got?.Ranked.Count} vs {wantG.Count}; "; }
+		}
+		Ok("n64-ranked-per-gateway-by-real-delay", perGw, why);
+		Ok("n64-cache-per-gateway", gws.All(g => nr.For(g.Cc) == null || File.Exists(Path.Combine(Paths.Root, "bpb-warp", "net-N-nat64-" + g.Cc + ".txt"))) && nr.ByCc.Values.Any(o2 => o2.Usable));
+		Ok("n64-cache-not-the-plain-one", !File.Exists(Path.Combine(Paths.Root, "bpb-warp", "net-N.txt")));
+		// a cached gateway is not scanned again; Forget(uplink, cc) drops only that gateway
+		string ccUsable = gws.First(g => nr.For(g.Cc) != null).Cc;
+		Ok("n64-forget-one-gateway", BpbWarpScan.Forget("{net-N}", ccUsable) && BpbWarpScan.Cached("{net-N}", ccUsable) == null && gws.Where(g => g.Cc != ccUsable && nr.For(g.Cc) != null).All(g => BpbWarpScan.Cached("{net-N}", g.Cc) != null));
+		int s1 = FakeXray.Starts;
+		var nr2 = await BpbWarpScan.RunNat64Async(xray, "{net-N}", gws, 8, false, Task.FromResult(true), CancellationToken.None, regUrl, netUrl);
+		var gp1 = IPAddress.Parse(gws.First(g => g.Cc == ccUsable).Prefix).GetAddressBytes();
+		Ok("n64-rescan-only-uncached-gateways", FakeXray.Starts == s1 + 1 && last.Eps.All(e => gws.Where(g => nr.For(g.Cc) == null || g.Cc == ccUsable).Any(g => ScanPlan.Ep.Parse(e).Ip.GetAddressBytes().Take(12).SequenceEqual(IPAddress.Parse(g.Prefix).GetAddressBytes().Take(12))))
+			&& gws.Where(g => g.Cc != ccUsable && nr.For(g.Cc) != null).All(g => nr2.ByCc[g.Cc].FromCache), $"{last.Eps.Count} endpoints rescanned");
+		int s2 = FakeXray.Starts;
+		var nr3 = await BpbWarpScan.RunNat64Async(xray, "{net-N2}", gws, 8, false, Task.FromResult(false), CancellationToken.None, regUrl, netUrl);
+		Ok("n64-no-ipv6-no-scan", FakeXray.Starts == s2 && nr3.ByCc.Count == 0 && nr3.Lines.Any(x => x.Contains("no IPv6")));
+		var nr4 = await BpbWarpScan.RunNat64Async(xray, "{net-N}", gws, 8, true, Task.FromResult(true), CancellationToken.None, regUrl, netUrl);
+		Ok("n64-fresh-rescans-all", FakeXray.Starts == s2 + 1 && last.Eps.Count == 24 && nr4.ByCc.Values.All(o2 => !o2.FromCache));
 		reg.Stop.Cancel(); net.Stop.Cancel(); slow.Stop.Cancel();
 	}
 
@@ -311,10 +371,17 @@ static class P {
 		Ok("wiring: WireGuard waits for BPB before its engine starts (manual + auto)", Regex.IsMatch(eng, @"await PrepareBpbAsync\(ct\); if \(OnBpb\) sw\.Restart\(\);[^\n]*\r?\n\s*if \(!Spawn\(ct\)\) return false;"));
 		Ok("wiring: hybrid-wg on BPB too", Regex.IsMatch(eng, @"if \(Hybrid\) await Task\.WhenAll\(warps\.Select\(async w => \{[^\n]*await w\.PrepareBpbAsync\(ct\); w\.Spawn\(ct\); \}\)\);")); // 0.12.0-test warpscout: each WARP engine prepares its own scan in parallel
 		Ok("wiring: engine = xray with BpbWarp.EngineConfig on the method's own port", eng.Contains("BpbWarp.EngineConfig(o.Endpoints, o.Account, Port)") && eng.Contains("exe = \"xray.exe\"; OnBpb = true;"));
-		Ok("wiring: BPB engine that never connects → aether own scan + network cache forgotten", eng.Contains("if (OnBpb) { OnBpb = false; exe = \"aether.exe\"; _ = Task.Run(() => BpbWarpScan.Forget(NetWatch.UplinkId)); }"));
+		Ok("wiring: BPB engine that never connects → aether own scan + network cache forgotten", eng.Contains("if (OnBpb) { OnBpb = false; exe = \"aether.exe\"; string bc = BpbNat64Cc; _ = Task.Run(() => bc != null ? BpbWarpScan.Forget(NetWatch.UplinkId, bc) : BpbWarpScan.Forget(NetWatch.UplinkId)); }"));
 		Ok("wiring: every (re)start uses the method's engine binary", !eng.Contains("new Proc(Paths.Engine(\"aether.exe\")") && eng.Contains("new Proc(Paths.Engine(w.exe), w.args"));
 		Ok("wiring: route cut forgets the network's BPB endpoints", mf.Contains("if (a?.ScanKey == BpbPlan.ScanKey && a.ScanPeer != null)") && mf.Contains("BpbWarpScan.Forget(connUplink)"));
 		Ok("wiring: stray xray from our engines folder is cleaned like the other engines", eng.Contains("\"ciadpi\", \"xray\""));
+		Ok("wiring: race replaces the NAT64 handshake scans «wg-nat64-<cc>» with BPB over NAT64 when xray.exe exists", eng.Contains("if (n64Ccs.Count > 0 && File.Exists(Paths.Engine(\"xray.exe\")))") && eng.Contains("foreach (var cc in n64Ccs) need.Remove(\"wg-nat64-\" + cc);")
+			&& eng.Contains("Candidate.BpbNat64 = Task.Run(() => BpbWarpScan.RunNat64Async(Paths.Engine(\"xray.exe\"), n64Net, gws, perGw, n64Fresh, v6Task, ct));"));
+		Ok("wiring: BPB NAT64 task is set before the race candidates are built and before the handshake scan", eng.IndexOf("Candidate.BpbNat64 = Task.Run(") > 0 && eng.IndexOf("Candidate.BpbNat64 = Task.Run(") < eng.IndexOf("var scanTask = EndpointScan.RunAsync(need"));
+		Ok("wiring: NAT64 WireGuard method waits for its gateway's BPB result and runs xray on it", eng.Contains("BpbNat64Cc = BpbPlan.Nat64Cc(name, args);") && eng.Contains("o = t.Result.For(BpbNat64Cc);")
+			&& eng.Contains("ScanKey = n64 ? BpbPlan.Nat64ScanKey(BpbNat64Cc) : BpbPlan.ScanKey;"));
+		Ok("wiring: NAT64 BPB engine that never connects → aether + only that gateway's cache forgotten", eng.Contains("_ = Task.Run(() => bc != null ? BpbWarpScan.Forget(NetWatch.UplinkId, bc) : BpbWarpScan.Forget(NetWatch.UplinkId));"));
+		Ok("wiring: route cut on a NAT64 BPB engine forgets that gateway's endpoints", mf.Contains("BpbPlan.Nat64CcOfScanKey(a?.ScanKey) is string bpbCc && a.ScanPeer != null") && mf.Contains("BpbWarpScan.Forget(connUplink, bpbCc)"));
 	}
 
 	static int Main()
@@ -330,6 +397,10 @@ static class P {
 				Directory.CreateDirectory(outDir);
 				File.WriteAllText(Path.Combine(outDir, "bpb-scan.json"), BpbWarp.ScanConfig(BpbWarp.Generate(100, true, false, new Random(3)), Acc(), true, 31080));
 				File.WriteAllText(Path.Combine(outDir, "bpb-engine.json"), BpbWarp.EngineConfig(BpbWarp.Generate(3, true, false, new Random(4)), Acc(), 10813));
+				// 0.12.0-test: NAT64 (IPv6 endpoints inside a gateway's /96) through the real xray's config check too
+				var n64Eps = BpbPlan.Interleave(RoutePlan.Nat64Prefixes.Select(g => (g.Cc, BpbWarp.GenerateNat64(g.Prefix, 10, new Random(6)))).ToList()).Select(x => x.Endpoint).ToList();
+				File.WriteAllText(Path.Combine(outDir, "bpb-nat64-scan.json"), BpbWarp.ScanConfig(n64Eps, Acc(), true, 33080));
+				File.WriteAllText(Path.Combine(outDir, "bpb-nat64-engine.json"), BpbWarp.EngineConfig(n64Eps.Take(3).ToList(), Acc(), 10830));
 				Console.WriteLine("configs written to " + outDir);
 			}
 			var xr = Environment.GetEnvironmentVariable("RAH_XRAY");

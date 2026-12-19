@@ -53,6 +53,8 @@ internal static class BpbWarpScan
 		return k.Length == 0 ? "default" : k.Length > 64 ? k.Substring(0, 64) : k;
 	}
 	static string CacheFile(string netKey) => Path.Combine(Dir, netKey + ".txt");
+	/// <summary>0.12.0-test: cache key of one NAT64 gateway's BPB endpoints on this network.</summary>
+	internal static string Nat64NetKey(string uplinkId, string cc) => NetKey(uplinkId) + "-nat64-" + new string((cc ?? "").Where(char.IsLetterOrDigit).ToArray());
 
 	// ── cache: account lines, then «ep|ms|loss», then «at=unix» ──
 	internal static string FormatCache(BpbWarp.Account a, IEnumerable<BpbWarp.Result> ranked, long at) =>
@@ -73,15 +75,21 @@ internal static class BpbWarpScan
 	}
 
 	/// <summary>The cached endpoints of this network failed (engine never connected / route cut): next connect scans again.</summary>
-	internal static bool Forget(string uplinkId)
+	internal static bool Forget(string uplinkId) => ForgetKey(NetKey(uplinkId));
+	/// <summary>0.12.0-test: one NAT64 gateway's BPB endpoints of this network failed → only that gateway scans again.</summary>
+	internal static bool Forget(string uplinkId, string nat64Cc) => ForgetKey(Nat64NetKey(uplinkId, nat64Cc));
+	static bool ForgetKey(string key)
 	{
-		try { var f = CacheFile(NetKey(uplinkId)); if (!File.Exists(f)) return false; File.Delete(f); return true; } catch { return false; }
+		try { var f = CacheFile(key); if (!File.Exists(f)) return false; File.Delete(f); return true; } catch { return false; }
 	}
 
 	/// <summary>Cached result for this network or null.</summary>
-	internal static Outcome Cached(string uplinkId)
+	internal static Outcome Cached(string uplinkId) => CachedKey(NetKey(uplinkId));
+	/// <summary>Cached result for this network and NAT64 gateway or null.</summary>
+	internal static Outcome Cached(string uplinkId, string nat64Cc) => CachedKey(Nat64NetKey(uplinkId, nat64Cc));
+	static Outcome CachedKey(string key)
 	{
-		try { var f = CacheFile(NetKey(uplinkId)); return File.Exists(f) ? ParseCache(File.ReadAllText(f), DateTimeOffset.UtcNow.ToUnixTimeSeconds()) : null; }
+		try { var f = CacheFile(key); return File.Exists(f) ? ParseCache(File.ReadAllText(f), DateTimeOffset.UtcNow.ToUnixTimeSeconds()) : null; }
 		catch { return null; }
 	}
 
@@ -156,9 +164,13 @@ internal static class BpbWarpScan
 		catch { return -1; }
 	}
 
-	internal static int FreeBase(int count)
+	internal static readonly int[] PlainBases = { 31080, 41080, 51080, 36080 };
+	/// <summary>0.12.0-test: the NAT64 scan runs at the same time as the plain one (own xray) → its own port ranges (plain ≤ 1000 ports).</summary>
+	internal static readonly int[] Nat64Bases = { 33080, 43080, 53080, 38080 };
+	internal static int FreeBase(int count) => FreeBase(count, PlainBases);
+	internal static int FreeBase(int count, int[] bases)
 	{
-		foreach (var b in new[] { 31080, 41080, 51080, 36080 })
+		foreach (var b in bases)
 		{
 			if (b + count >= 65535) continue;
 			bool ok = true;
@@ -168,7 +180,7 @@ internal static class BpbWarpScan
 			}
 			if (ok) return b;
 		}
-		return 31080;
+		return bases[0];
 	}
 
 	static async Task<bool> WaitListeningAsync(int port, int maxMs, CancellationToken ct)
@@ -200,6 +212,22 @@ internal static class BpbWarpScan
 		var o = new Outcome { NetKey = key };
 		if (!File.Exists(xrayExe)) { o.Lines.Add("BPB-Warp-Scanner: xray.exe missing — WireGuard falls back to the engine's own scan"); return o; }
 		Directory.CreateDirectory(Dir);
+		var (acc, net) = await PrepareAsync(o.Lines, regUrl, netUrl, ct).ConfigureAwait(false);
+		if (acc == null) { o.Ms = sw.ElapsedMilliseconds; return o; }
+		o.Account = acc;
+		var eps = BpbWarp.Generate(count, true, false, new Random());
+		var res = await ProbeAllAsync(xrayExe, eps, acc, net.Retries, PlainBases, "scan.json", "xray-bpb-scan", o.Lines, ct, probePortFor).ConfigureAwait(false);
+		if (res == null) { o.Ms = sw.ElapsedMilliseconds; return o; }
+		o.Ranked = BpbWarp.Rank(res); o.Scanned = eps.Count; o.Ms = sw.ElapsedMilliseconds;
+		o.Lines.Add($"BPB-Warp-Scanner: {eps.Count} endpoints (noise {BpbWarp.NoiseType} {BpbWarp.NoisePacket} B, {BpbWarp.NoiseDelay} ms ×{BpbWarp.NoiseCount}), {o.Ranked.Count} answered"
+			+ (o.Ranked.Count > 0 ? $" → best {string.Join(", ", o.Ranked.Take(3).Select(r => $"{r.Endpoint} {r.Latency} ms/{r.Loss:0.#}%"))}" : " → none (engine scans by itself)") + $" — {o.Ms / 1000.0:0.0} s");
+		if (o.Ranked.Count > 0) { try { File.WriteAllText(CacheFile(key), FormatCache(acc, o.Ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } catch { } }
+		return o;
+	}
+
+	/// <summary>BPB's per-scan start: a NEW WARP registration ∥ the network test (retries 3/5/7). Last registration if the API fails.</summary>
+	static async Task<(BpbWarp.Account, BpbWarp.NetStats)> PrepareAsync(List<string> lines, string regUrl, string netUrl, CancellationToken ct)
+	{
 		var regTask = Task.Run(async () => { try { return await RegisterAsync(ct, regUrl).ConfigureAwait(false); } catch { return null; } });
 		var netTask = Task.Run(async () => { try { return await NetworkAsync(ct, netUrl).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { return BpbWarp.Network(new long[0]); } });
 		var acc = await regTask.ConfigureAwait(false);
@@ -207,25 +235,28 @@ internal static class BpbWarpScan
 		if (acc != null) { try { File.WriteAllText(AccountFile, acc.Save()); } catch { } }
 		else { try { acc = File.Exists(AccountFile) ? BpbWarp.Account.Load(File.ReadAllText(AccountFile)) : null; } catch { } }
 		var net = await netTask.ConfigureAwait(false);
-		o.Lines.Add($"BPB-Warp-Scanner: network {net.Verdict} (median {net.Median} ms, jitter {net.Jitter:0.0} ms, loss {net.Loss:0.#}% of {net.Total}) → {net.Retries} tries per endpoint"
+		lines.Add($"BPB-Warp-Scanner: network {net.Verdict} (median {net.Median} ms, jitter {net.Jitter:0.0} ms, loss {net.Loss:0.#}% of {net.Total}) → {net.Retries} tries per endpoint"
 			+ (newReg ? " • new WARP registration" : acc != null ? " • WARP registration failed → last registration" : " • WARP registration failed"));
-		if (acc == null) { o.Ms = sw.ElapsedMilliseconds; return o; }
-		o.Account = acc;
-		var eps = BpbWarp.Generate(count, true, false, new Random());
-		int basePort = FreeBase(eps.Count);
-		var cfg = Path.Combine(Dir, "scan.json");
+		return (acc, net);
+	}
+
+	/// <summary>One xray with every endpoint (BPB buildConfig), real-delay tries on BPB's schedule; scores per endpoint, null if xray did not start.</summary>
+	static async Task<BpbWarp.Result[]> ProbeAllAsync(string xrayExe, IList<string> eps, BpbWarp.Account acc, int retries, int[] bases, string cfgName, string logName, List<string> lines, CancellationToken ct, Func<int, int> probePortFor)
+	{
+		int basePort = FreeBase(eps.Count, bases);
+		var cfg = Path.Combine(Dir, cfgName);
 		File.WriteAllText(cfg, BpbWarp.ScanConfig(eps, acc, true, basePort), new UTF8Encoding(false));
 		IDisposable xr = null;
 		var res = new BpbWarp.Result[eps.Count];
 		try
 		{
-			xr = Start(xrayExe, $"run -c \"{cfg}\"", "xray-bpb-scan");
-			if (!await WaitListeningAsync(probePortFor?.Invoke(basePort) ?? basePort, 5000, ct).ConfigureAwait(false)) { o.Lines.Add("BPB-Warp-Scanner: xray did not start (log xray-bpb-scan.log)"); o.Ms = sw.ElapsedMilliseconds; return o; }
+			xr = Start(xrayExe, $"run -c \"{cfg}\"", logName);
+			if (!await WaitListeningAsync(probePortFor?.Invoke(basePort) ?? basePort, 5000, ct).ConfigureAwait(false)) { lines.Add($"BPB-Warp-Scanner: xray did not start (log {logName}.log)"); return null; }
 			var t0 = Stopwatch.StartNew();
 			var jobs = eps.Select(async (ep, i) =>
 			{
-				var tries = new long[net.Retries];
-				var inner = Enumerable.Range(0, net.Retries).Select(async t =>
+				var tries = new long[retries];
+				var inner = Enumerable.Range(0, retries).Select(async t =>
 				{
 					int wait = BpbWarp.StartMs(i, t) - (int)t0.ElapsedMilliseconds;
 					if (wait > 0) await Task.Delay(wait, ct).ConfigureAwait(false);
@@ -238,10 +269,62 @@ internal static class BpbWarpScan
 			await Task.WhenAll(jobs).ConfigureAwait(false);
 		}
 		finally { try { xr?.Dispose(); } catch { } }
-		o.Ranked = BpbWarp.Rank(res); o.Scanned = eps.Count; o.Ms = sw.ElapsedMilliseconds;
-		o.Lines.Add($"BPB-Warp-Scanner: {eps.Count} endpoints (noise {BpbWarp.NoiseType} {BpbWarp.NoisePacket} B, {BpbWarp.NoiseDelay} ms ×{BpbWarp.NoiseCount}), {o.Ranked.Count} answered"
-			+ (o.Ranked.Count > 0 ? $" → best {string.Join(", ", o.Ranked.Take(3).Select(r => $"{r.Endpoint} {r.Latency} ms/{r.Loss:0.#}%"))}" : " → none (engine scans by itself)") + $" — {o.Ms / 1000.0:0.0} s");
-		if (o.Ranked.Count > 0) { try { File.WriteAllText(CacheFile(key), FormatCache(acc, o.Ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } catch { } }
-		return o;
+		return res;
+	}
+
+	/// <summary>0.12.0-test: BPB results of WireGuard over NAT64, one per gateway (country code).</summary>
+	internal sealed class Nat64Outcome
+	{
+		internal readonly Dictionary<string, Outcome> ByCc = new Dictionary<string, Outcome>();
+		internal readonly List<string> Lines = new List<string>();
+		internal long Ms;
+		internal Outcome For(string cc) => cc != null && ByCc.TryGetValue(cc, out var o) && o.Usable ? o : null;
+	}
+
+	/// <summary>
+	/// 0.12.0-test: the BPB scan for WireGuard over NAT64 — the same method as <see cref="RunAsync"/> (new registration ∥ network test,
+	/// one xray, Iran noise, real delay through WireGuard on BPB's schedule, rank by average latency) with BPB's endpoints embedded in
+	/// each gateway's /96 (BpbWarp.GenerateNat64), interleaved over the gateways. Each gateway has its own cache on this network; only
+	/// gateways without a fresh cache are scanned. No IPv6 → nothing (NAT64 needs IPv6).
+	/// </summary>
+	internal static async Task<Nat64Outcome> RunNat64Async(string xrayExe, string uplinkId, IList<(string Cc, string Prefix)> gateways, int perGateway, bool fresh,
+		Task<bool> v6, CancellationToken ct, string regUrl = BpbWarp.RegUrl, string netUrl = null, Func<int, int> probePortFor = null)
+	{
+		var sw = Stopwatch.StartNew();
+		var r = new Nat64Outcome();
+		var todo = new List<(string Cc, string Prefix)>();
+		foreach (var g in gateways)
+		{
+			if (!fresh && Cached(uplinkId, g.Cc) is Outcome c)
+			{
+				c.NetKey = Nat64NetKey(uplinkId, g.Cc); r.ByCc[g.Cc] = c;
+				r.Lines.Add($"BPB-Warp-Scanner NAT64 {g.Cc}: {c.Ranked.Count} endpoints from this network's last scan (no scan) → best {c.Ranked[0].Endpoint} ({c.Ranked[0].Latency} ms)");
+			}
+			else todo.Add(g);
+		}
+		if (todo.Count == 0) { r.Ms = sw.ElapsedMilliseconds; return r; }
+		bool hasV6 = true;
+		if (v6 != null) { try { hasV6 = await v6.ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { hasV6 = false; } }
+		if (!hasV6) { r.Lines.Add("BPB-Warp-Scanner NAT64: no IPv6 on this network — WireGuard over NAT64 not scanned"); r.Ms = sw.ElapsedMilliseconds; return r; }
+		if (!File.Exists(xrayExe)) { r.Lines.Add("BPB-Warp-Scanner NAT64: xray.exe missing — WireGuard over NAT64 falls back to the engine's own scan"); r.Ms = sw.ElapsedMilliseconds; return r; }
+		Directory.CreateDirectory(Dir);
+		var (acc, net) = await PrepareAsync(r.Lines, regUrl, netUrl, ct).ConfigureAwait(false);
+		if (acc == null) { r.Ms = sw.ElapsedMilliseconds; return r; }
+		var rnd = new Random();
+		var tagged = BpbPlan.Interleave(todo.Select(g => (g.Cc, BpbWarp.GenerateNat64(g.Prefix, perGateway, rnd))).ToList());
+		var res = await ProbeAllAsync(xrayExe, tagged.Select(x => x.Endpoint).ToList(), acc, net.Retries, Nat64Bases, "scan-nat64.json", "xray-bpb-nat64-scan", r.Lines, ct, probePortFor).ConfigureAwait(false);
+		r.Ms = sw.ElapsedMilliseconds;
+		if (res == null) return r;
+		long at = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+		foreach (var g in todo)
+		{
+			var mine = Enumerable.Range(0, tagged.Count).Where(i => tagged[i].Cc == g.Cc).Select(i => res[i]);
+			var o = new Outcome { Account = acc, NetKey = Nat64NetKey(uplinkId, g.Cc), Ranked = BpbWarp.Rank(mine), Scanned = tagged.Count(x => x.Cc == g.Cc), Ms = r.Ms };
+			r.ByCc[g.Cc] = o;
+			r.Lines.Add($"BPB-Warp-Scanner NAT64 {g.Cc}: {o.Scanned} endpoints in {g.Prefix}/96, {o.Ranked.Count} answered"
+				+ (o.Ranked.Count > 0 ? $" → best {string.Join(", ", o.Ranked.Take(3).Select(x => $"{x.Endpoint} {x.Latency} ms/{x.Loss:0.#}%"))}" : " → none (engine scans by itself)") + $" — {r.Ms / 1000.0:0.0} s");
+			if (o.Ranked.Count > 0) { try { File.WriteAllText(CacheFile(o.NetKey), FormatCache(acc, o.Ranked, at)); } catch { } }
+		}
+		return r;
 	}
 }

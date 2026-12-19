@@ -177,6 +177,10 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool BpbEligible; internal volatile bool OnBpb;
 	/// <summary>0.12.0-test: BPB result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
 	internal static Task<BpbWarpScan.Outcome> Bpb;
+	/// <summary>0.12.0-test: NAT64 gateway of a WireGuard-over-NAT64 method that connects on BPB endpoints (BpbPlan.Nat64Cc), else null.</summary>
+	internal readonly string BpbNat64Cc;
+	/// <summary>0.12.0-test: BPB results of WireGuard over NAT64 for this race (per gateway; cache or scan), set by RaceAsync.</summary>
+	internal static Task<BpbWarpScan.Nat64Outcome> BpbNat64;
 	/// <summary>0.12.0-test: warpscout key of this method's MASQUE-over-HTTP/2 hop (WarpscoutPlan.Key; null = none) and whether it runs on a warpscout endpoint.</summary>
 	internal readonly string WsKey; internal volatile bool OnWs;
 	/// <summary>0.12.0-test: warpscout result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
@@ -295,13 +299,14 @@ internal sealed class Candidate : IDisposable
 		}
 		rawArgs = args; build = Build;
 		BpbEligible = BpbPlan.Eligible(name, args);
+		BpbNat64Cc = BpbPlan.Nat64Cc(name, args);
 		WsKey = WarpscoutPlan.Key(name, args);
 		// 0.11.5-test: نشانی اسکن‌شده (ScanPlan.Inject)؛ اگر تا Level.PeerFallbackSec وصل نشد، همان آرگومان‌های قبلی (اسکن خود موتور)
 		var inj = ScanPlan.Inject(name, args, Picks);
 		this.args = Build(inj ?? args);
 		if (inj != null) { argsNoPeer = Build(args); PeerNote = ScanPlan.PeerOf(inj); ScanKey = ScanPlan.KeyOf(name, args); scanEp = Picks?.Get(ScanKey); }
 		if (Reverse && RoutePlan.HasRegion(this.args)) argsAuto = RoutePlan.WithoutRegion(this.args);
-		if (BpbEligible && Bpb != null) PeerNote = "BPB-Warp-Scanner";
+		if (BpbEligible && Bpb != null || BpbNat64Cc != null && BpbNat64 != null) PeerNote = "BPB-Warp-Scanner";
 		if (WsKey != null && Ws != null && inj == null) PeerNote = "warpscout";
 	}
 
@@ -339,10 +344,16 @@ internal sealed class Candidate : IDisposable
 	/// </summary>
 	internal async Task PrepareBpbAsync(CancellationToken ct)
 	{
-		if (!BpbEligible || Bpb == null || OnBpb || peerDropped) return;
+		bool n64 = BpbNat64Cc != null && BpbNat64 != null;
+		if (!(BpbEligible && Bpb != null || n64) || OnBpb || peerDropped) return;
 		BpbWarpScan.Outcome o = null;
-		Stage = "اسکن BPB-Warp-Scanner";
-		try { if (await Task.WhenAny(Bpb, Task.Delay(BpbPlan.WaitMs(Level), ct)) == Bpb) o = Bpb.Result; } catch (OperationCanceledException) { throw; } catch { }
+		Stage = "اسکن BPB-Warp-Scanner" + (n64 ? " (NAT64 " + BpbNat64Cc + ")" : "");
+		try
+		{
+			if (n64) { var t = BpbNat64; if (await Task.WhenAny(t, Task.Delay(BpbPlan.Nat64WaitMs(Level, RoutePlan.Nat64Prefixes.Length), ct)) == t) o = t.Result.For(BpbNat64Cc); }
+			else if (await Task.WhenAny(Bpb, Task.Delay(BpbPlan.WaitMs(Level), ct)) == Bpb) o = Bpb.Result;
+		}
+		catch (OperationCanceledException) { throw; } catch { }
 		Stage = null;
 		if (o == null || !o.Usable || !File.Exists(Paths.Engine("xray.exe"))) { PeerNote = null; Notice = "BPB-Warp-Scanner نشانی نداد؛ WireGuard با اسکن خود موتور"; return; }
 		var id = Path.Combine(Paths.Root, "id", Name); Directory.CreateDirectory(id);
@@ -352,7 +363,7 @@ internal sealed class Candidate : IDisposable
 		{
 			argsNoPeer ??= args; // fallback: the aether args this method had (its own scan)
 			args = $"run -c \"{cfg}\""; exe = "xray.exe"; OnBpb = true;
-			ScanKey = BpbPlan.ScanKey; scanEp = ScanPlan.Ep.Parse(o.Ranked[0].Endpoint);
+			ScanKey = n64 ? BpbPlan.Nat64ScanKey(BpbNat64Cc) : BpbPlan.ScanKey; scanEp = ScanPlan.Ep.Parse(o.Ranked[0].Endpoint);
 			PeerNote = "BPB " + string.Join(" ", o.Endpoints.Take(BpbWarp.EngineEndpoints)) + (o.FromCache ? " (حافظهٔ همین شبکه)" : "");
 		}
 	}
@@ -389,7 +400,7 @@ internal sealed class Candidate : IDisposable
 			proc?.Dispose();
 			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
 			args = argsNoPeer;
-			if (OnBpb) { OnBpb = false; exe = "aether.exe"; _ = Task.Run(() => BpbWarpScan.Forget(NetWatch.UplinkId)); }
+			if (OnBpb) { OnBpb = false; exe = "aether.exe"; string bc = BpbNat64Cc; _ = Task.Run(() => bc != null ? BpbWarpScan.Forget(NetWatch.UplinkId, bc) : BpbWarpScan.Forget(NetWatch.UplinkId)); }
 			if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }
 			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
@@ -964,6 +975,21 @@ internal sealed class Tunnel : IDisposable
 			_ = Candidate.Bpb.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
 			log.Report(cachedBpb != null ? $"BPB-Warp-Scanner: نشانی‌های WireGuard این شبکه از اسکن قبلی ({cachedBpb.Ranked.Count} نشانی، بدون اسکن تازه)"
 				: $"BPB-Warp-Scanner: اسکن {bpbCount} نشانی WireGuard با نویز UDP ({BpbWarp.NoiseType} {BpbWarp.NoisePacket} بایت، {BpbWarp.NoiseDelay} میلی‌ثانیه ×{BpbWarp.NoiseCount}) و آزمون تأخیر واقعی (Xray)");
+		}
+		// 0.12.0-test: WireGuard over NAT64 («wg-nat64-<cc>») on BPB endpoints too: the same BPB method with its endpoints embedded in each
+		// gateway's /96, one xray for all gateways (BpbWarpScan.RunNat64Async), cached per network + gateway; needs IPv6 (v6Task).
+		Candidate.BpbNat64 = null;
+		var n64Ccs = need.Where(k => k.StartsWith("wg-nat64-")).Select(k => k.Substring("wg-nat64-".Length)).ToList();
+		if (n64Ccs.Count > 0 && File.Exists(Paths.Engine("xray.exe")))
+		{
+			foreach (var cc in n64Ccs) need.Remove("wg-nat64-" + cc);
+			BpbWarpScan.Start = (x, a, n) => new Proc(x, a, n);
+			var gws = RoutePlan.Nat64Prefixes.Where(g => n64Ccs.Contains(g.Cc)).ToList();
+			int perGw = BpbPlan.Nat64Count(lv, gws.Count);
+			string n64Net = NetWatch.UplinkId; bool n64Fresh = Candidate.FreshScan;
+			Candidate.BpbNat64 = Task.Run(() => BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, ct));
+			_ = Candidate.BpbNat64.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
+			log.Report($"BPB-Warp-Scanner: WireGuard روی NAT64 ({string.Join("، ", gws.Select(g => g.Cc))}) با همان روش BPB — {perGw} نشانی داخل /96 هر دروازه" + (n64Fresh ? " (اسکن تازه)" : " (اول حافظهٔ همین شبکه)"));
 		}
 		// 0.12.0-test: MASQUE over HTTP/2 endpoints come from warpscout (WarpscoutScan) instead of the app's TCP+TLS scan «masque4» /
 		// «masque-nat64-<cc>». Cached per network and key → instant; otherwise warpscout scans in the background and only the MASQUE

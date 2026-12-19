@@ -89,6 +89,18 @@ internal static class BpbWarp
 		return l;
 	}
 
+	/// <summary>
+	/// 0.12.0-test (WireGuard over NAT64 on BPB): BPB's IPv4 endpoint space (same 14 /24s × 54 ports, same generator) with each IPv4
+	/// embedded in one NAT64 gateway's /96 (RFC 6052, ScanPlan.Embed) → «[prefix::a.b.c.d]:port». The NAT64 gateway translates to the
+	/// Cloudflare IPv4 endpoint, so what BPB measures (real delay through WireGuard + noise) is measured over that gateway.
+	/// </summary>
+	internal static List<string> GenerateNat64(string prefix, int count, Random rnd) =>
+		Generate(count, true, false, rnd).Select(e =>
+		{
+			int c = e.LastIndexOf(':');
+			return "[" + ScanPlan.Embed(prefix, IPAddress.Parse(e.Substring(0, c))) + "]:" + e.Substring(c + 1);
+		}).ToList();
+
 	/// <summary>Network quality as BPB computes it (median of successes, loss %, «jitter» = mean gap of the SORTED latencies).</summary>
 	internal sealed class NetStats { internal long Median; internal double Loss, Jitter; internal int Ok, Total; internal int Retries; internal string Verdict; }
 
@@ -230,11 +242,44 @@ internal static class BpbPlan
 	internal const string ScanKey = "bpb-wg4";
 	/// <summary>
 	/// Plain WireGuard to Cloudflare over the user's own line: «wg» (Auto and manual WireGuard, route auto/direct) and Hybrid's
-	/// «hybrid-wg». Not: NAT64 (fixed gateway peer), WARP+Psiphon (UDP cannot ride Psiphon; aether chains it), gool-classic
+	/// «hybrid-wg». Not: NAT64 (its own BPB scan inside each gateway's /96: <see cref="Nat64Cc"/>), WARP+Psiphon (UDP cannot ride Psiphon; aether chains it), gool-classic
 	/// (WARP-in-WARP stays aether; it gets the BPB best as --wiw-outer), MASQUE.
 	/// </summary>
 	internal static bool Eligible(string name, string args) => (name == "wg" || name == "hybrid-wg") && (args ?? "").Trim() == "--wg";
 	/// <summary>How long a WireGuard engine waits for the BPB scan: BPB's own schedule for that many endpoints + registration,
 	/// network test, xray start and the last 7 tries.</summary>
 	internal static int WaitMs(ScanLevel lv) => BpbWarp.CountFor(lv) * BpbWarp.EndpointStaggerMs + 15000;
+
+	// ── 0.12.0-test: WireGuard over NAT64 on BPB endpoints (endpoints embedded in each gateway's /96; one cache per network + gateway) ──
+	static readonly Regex Nat64Name = new Regex(@"^(?:hybrid-)?wg-nat64-([a-z0-9]+)$");
+	/// <summary>
+	/// Gateway (country code) of a WireGuard-over-NAT64 method that connects on BPB endpoints: «wg-nat64-&lt;cc&gt;» (Auto, Non-Iranian
+	/// exit, manual WireGuard «on NAT64», MASQUE-on-NAT64's WireGuard fallback) and Hybrid's «hybrid-wg-nat64-&lt;cc&gt;», all plain
+	/// «--wg --peer [gateway]:port». Null for anything else (MASQUE over NAT64 is warpscout's; WARP+Psiphon is aether's).
+	/// </summary>
+	internal static string Nat64Cc(string name, string args)
+	{
+		var m = Nat64Name.Match(name ?? "");
+		var a = (args ?? "").Trim();
+		return m.Success && a.StartsWith("--wg --peer [") && !a.Contains("--psiphon") && !a.Contains("--masque") ? m.Groups[1].Value : null;
+	}
+	internal const string Nat64ScanKeyPrefix = "bpb-wg-nat64-";
+	/// <summary>scan-cache key of a NAT64 method on BPB endpoints (route cut → BpbWarpScan.Forget(uplink, cc)).</summary>
+	internal static string Nat64ScanKey(string cc) => Nat64ScanKeyPrefix + cc;
+	internal static string Nat64CcOfScanKey(string scanKey) => scanKey != null && scanKey.StartsWith(Nat64ScanKeyPrefix) && scanKey.Length > Nat64ScanKeyPrefix.Length ? scanKey.Substring(Nat64ScanKeyPrefix.Length) : null;
+	/// <summary>
+	/// Endpoints per NAT64 gateway: BPB's count for this scan time shared between the gateways (one xray, BPB's 100 ms stagger over all
+	/// of them, so the NAT64 scan takes as long as the plain one), at least 5 per gateway.
+	/// </summary>
+	internal static int Nat64Count(ScanLevel lv, int gateways) => Math.Max(5, BpbWarp.CountFor(lv) / Math.Max(1, gateways));
+	/// <summary>How long a NAT64 WireGuard engine waits for its BPB scan (all gateways' endpoints on BPB's schedule + the same margin).</summary>
+	internal static int Nat64WaitMs(ScanLevel lv, int gateways) => Nat64Count(lv, gateways) * Math.Max(1, gateways) * BpbWarp.EndpointStaggerMs + 15000;
+	/// <summary>Round-robin order over the gateways (each gateway gets early slots in BPB's stagger), tagged with the gateway.</summary>
+	internal static List<(string Cc, string Endpoint)> Interleave(IList<(string Cc, List<string> Eps)> groups)
+	{
+		var l = new List<(string, string)>();
+		int max = groups.Count == 0 ? 0 : groups.Max(g => g.Eps.Count);
+		for (int i = 0; i < max; i++) foreach (var g in groups) if (i < g.Eps.Count) l.Add((g.Cc, g.Eps[i]));
+		return l;
+	}
 }
