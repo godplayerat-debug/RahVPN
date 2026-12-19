@@ -12,7 +12,7 @@ $mutants = [ordered]@{
   'no-foreign-preference' = @('judge', 'if (preferForeign && !best.Foreign)', 'if (false)')
   # 0.11.5
   'loss-penalty-on-4-samples' = @('judge', 'double loss = samples.Count >= MinSamplesForLoss ? (1 - success) * 1000 : 0;', 'double loss = (1 - success) * 1000;')
-  'no-bandwidth-in-score' = @('judge', 'e.Score = e.DelayPart + e.BwPart;', 'e.Score = e.DelayPart;')
+  'no-bandwidth-in-score' = @('judge', 'e.Score = Demote(e.Name, e.DelayPart + e.BwPart);', 'e.Score = Demote(e.Name, e.DelayPart);')
   'no-near-tie-rule' = @('judge', '.OrderByDescending(e => e.Warp).ThenBy(e => e.ConnectedAt).First();', '.OrderBy(e => e.Score).First();')
   'no-phase1-cap' = @('judge', 'if (end > cap) end = cap;', '')
   'phase1-past-hard-cap' = @('judge', 'if (Total.HasValue) { var hard = Total.Value - Reserve; if (end > hard) end = hard; }', '')

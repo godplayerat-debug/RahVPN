@@ -299,7 +299,7 @@ namespace Rah { static class P {
 			Ok("no sanctioned rule outside the hybrid mode", !plain.Contains("play.googleapis.com"));
 			Ok("covers Play, Firebase, Gemini and developer downloads", new[] { "play.googleapis.com", "android.clients.google.com", "firebaseinstallations.googleapis.com", "gemini.google.com", "generativelanguage.googleapis.com", "dl.google.com", "developer.android.com" }.All(d => SingBoxConfig.ForeignExitDomains.Contains(d)));
 			// same list as the engine (src/outline/hybrid.go googleForeignExitSuffixes); CI also compares with rah-outline -print-foreign-exit-domains
-			string go = File.ReadAllText(Path.Combine(FindRoot(), "src/outline/hybrid.go"));
+			string go = File.ReadAllText(Path.Combine(FindRoot(), "src/outline/hybrid.go")).Replace("\r", ""); // CRLF on a Windows checkout (autocrlf)
 			int g0 = go.IndexOf("var googleForeignExitSuffixes = []string{"), g1 = go.IndexOf("\n}\n", g0);
 			var goList = System.Text.RegularExpressions.Regex.Matches(go.Substring(g0, g1 - g0), "\"([^\"]+)\"").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToList();
 			Ok("sing-box list = engine list", goList.Count > 20 && goList.SequenceEqual(SingBoxConfig.ForeignExitDomains), $"engine {goList.Count}, app {SingBoxConfig.ForeignExitDomains.Length}");
