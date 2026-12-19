@@ -110,7 +110,9 @@ if ($net.Count -and -not $NoGate) {
       while (((Get-Date) - $t).TotalMinutes -lt $OwnerWaitMin) {
         Start-Sleep 5
         $new = @(Get-Content $fu -Encoding utf8 -ErrorAction SilentlyContinue | Select-Object -Skip $mark); $mark += $new.Count
-        foreach ($l in $new) { Log "chat< $l"; if ($l -match 'آماده|ok|OK|باشه|بسته') { $okSaid = $true } }
+        # NB: never name this loop variable $l — PowerShell names are case-insensitive and $L is the logs folder (local run 08:36: every
+        # network step failed to start, «drive '[08' not found»). The owner types «اماده» (no madda) as often as «آماده».
+        foreach ($chatLine in $new) { Log "chat< $chatLine"; if ($chatLine -match 'آماده|اماده|ok|باشه|بسته') { $okSaid = $true } }
         if ($okSaid) {
           if (-not (Owner) -and -not (OtherTun)) { break }
           Say 'هنوز RahVPN (یا موتور sing-box آن) باز است؛ لطفاً قطع کن و پنجره را ببند، بعد دوباره «آماده» بنویس.'; $okSaid = $false } }
