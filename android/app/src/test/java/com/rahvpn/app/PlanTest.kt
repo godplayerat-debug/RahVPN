@@ -131,4 +131,19 @@ class PlanTest {
         assertEquals(Err.WarpNoData, Plan.warpDiag(base + "[+] socks5 server listening on 127.0.0.1:10812")?.first)
         assertEquals(null, Plan.warpDiag(emptyList()))
     }
+
+    // ── 0.11.9 (پورت PsiphonPlan ویندوز b8917b7): Psiphon با خروج نزدیک (هلند) کنار Psiphon با خروج تصادفی ──
+    @Test fun psiphonNearPair() {
+        val a = Plan.specs(Mode.Auto, false, null)
+        val nl = a.single { it.name == "psiphon-nl" }
+        assertTrue("REPRO: Auto races a NL-exit Psiphon next to the random-exit one", a.any { it.name == "psiphon" } && nl.args == "--psiphon-only --psiphon-region NL" && nl.port == 10822 && nl.psiphon && nl.foreign)
+        assertEquals("same Psiphon family (phase 1 keeps the faster)", RaceJudge.family("psiphon"), RaceJudge.family("psiphon-nl"))
+        assertEquals(listOf("psiphon", "psiphon-nl"), Plan.specs(Mode.Psiphon, false, null).filter { it.name.startsWith("psiphon") && it.name != "psiphon-cdn" }.map { it.name })
+        val chosen = Plan.specs(Mode.Psiphon, false, "DE")
+        assertTrue("a chosen country gives exactly one plain Psiphon", chosen.none { it.name == "psiphon-nl" } && chosen.single { it.name == "psiphon" }.args.endsWith("--psiphon-region DE"))
+        assertTrue("no Psiphon binary → no pair", Plan.specs(Mode.Auto, false, null, hasPsiphon = false).none { it.psiphon })
+        assertEquals("starts in the first wave like plain Psiphon", 0, StartPlan.wave(nl))
+        assertTrue("its port is freed/checked like the others", 10822 in RepairPlan.PORTS && Plan.specs(Mode.Auto, true, null).map { it.port }.let { it.size == it.toSet().size })
+        assertTrue("no Psiphon pair in modes without plain Psiphon", listOf(Mode.WireGuard, Mode.Direct, Mode.Foreign, Mode.Hybrid).all { m -> Plan.specs(m, true, null).none { it.name == "psiphon-nl" } })
+    }
 }

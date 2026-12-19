@@ -139,6 +139,8 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
 
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
 object Plan {
+    /** 0.11.9 (PsiphonPlan ویندوز b8917b7): میدانی ۲۰۲۶-۱۲-۱۸ — خروج تصادفی Psiphon (US) ۱٫۱ تا ۱٫۶ ثانیه تا کلادفلر، هلند ۰٫۴۵ ثانیه. */
+    const val PSIPHON_NEAR_REGION = "NL"; const val PSIPHON_NEAR_NAME = "psiphon-nl"; const val PSIPHON_NEAR_PORT = 10822
     /** مهلت مسابقه (ثانیه) برای هر حالت، همان ویندوز. */
     fun deadline(m: Mode) = when (m) { Mode.Outline, Mode.Direct -> 180; Mode.Hybrid -> 150; else -> 90 }
 
@@ -186,6 +188,9 @@ object Plan {
             a(arrayOf(auto, fo, Mode.Psiphon), "warp-psiphon", "--masque --h2 --psiphon$pr", 10816)
             a(arrayOf(auto, fo, Mode.Psiphon), "wg-psiphon", "--wg --psiphon$pr", 10819)
             a(arrayOf(auto, Mode.Psiphon), "psiphon", "--psiphon-only$pr", 10817)
+            // 0.11.9 (پورت PsiphonPlan ویندوز b8917b7): بی کشور انتخابی، یک Psiphon دوم با خروج نزدیک (هلند) با خروج تصادفی مسابقه می‌دهد؛
+            // هر دو در خانوادهٔ Psiphon‌اند، پس مرحلهٔ ۱ کم‌تأخیرتر را نگه می‌دارد. کشور انتخابی = فقط یک نامزد.
+            if (pr.isEmpty()) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME, "--psiphon-only --psiphon-region $PSIPHON_NEAR_REGION", PSIPHON_NEAR_PORT)
             a(arrayOf(auto, Mode.Psiphon), "psiphon-cdn", "--psiphon-only --psiphon-mode cdn$pr", 10820)
         }
         return l
@@ -290,7 +295,7 @@ object StartPlan {
     fun wave(s: Spec): Int {
         val n = s.name
         if (s.kind != Spec.Kind.Aether) return 2
-        if (n == "psiphon" || n == "wg" || n == "masque") return 0
+        if (n == "psiphon" || n == Plan.PSIPHON_NEAR_NAME || n == "wg" || n == "masque") return 0
         if (n.startsWith("gool") || n == "mim" || n == "psiphon-cdn" || n == "masque-h3") return 2
         return 1
     }
@@ -340,7 +345,7 @@ object VerifyRule {
 object RepairPlan {
     const val PROBES = 3; const val PROBE_GAP_MS = 2000L
     /** همهٔ پورت‌های محلی موتورها (Plan.specs، Hybrid، ciadpi، پورت‌های داخلی زنجیره‌ای Psiphon). */
-    val PORTS: List<Int> = (listOf(10811, 10812, 10813, 10814, 10815, 10816, 10817, 10818, 10819, 10820, 10821, 10826, 10829, 10917, 10921) +
+    val PORTS: List<Int> = (listOf(10811, 10812, 10813, 10814, 10815, 10816, 10817, 10818, 10819, 10820, 10821, 10822, 10826, 10829, 10917, 10921) +
         (10830..10835) + listOf(10840, 10842, 10844, 10846, 10850, 10851, 10852, 10853, 10854, 10856, 10857) +
         listOf(10860, 10861, 10862, 10864, 10866, 10868, 10870, 10872)).distinct()
 

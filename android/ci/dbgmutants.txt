@@ -119,3 +119,7 @@ Engines.kt|||race-no-route-filter|||                all = f.kept|||             
 Diag.kt|||latency-first-sample-short|||firstMs: Int = maxOf(timeoutMs, FIRST_SAMPLE_TIMEOUT_MS)|||firstMs: Int = timeoutMs
 Diag.kt|||latency-http-for-engines|||    fun tlsFor(outline: Boolean, hybrid: Boolean) = outline && !hybrid|||    fun tlsFor(outline: Boolean, hybrid: Boolean) = false
 RahVpnService.kt|||latency-awaited-by-watchdog|||            if (!pinging) {|||            if (true) {
+# 0.11.9: Psiphon near-exit pair (Windows b8917b7); PlanTest must FAIL
+Plan.kt|||psiphon-no-near|||            if (pr.isEmpty()) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,|||            if (false) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,
+Plan.kt|||psiphon-near-ignores-user-country|||            if (pr.isEmpty()) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,|||            if (true) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,
+Plan.kt|||psiphon-near-late-wave|||        if (n == "psiphon" || n == Plan.PSIPHON_NEAR_NAME || n == "wg"|||        if (n == "psiphon" || n == "wg"
