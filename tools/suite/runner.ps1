@@ -32,7 +32,9 @@ foreach ($j in $wf.Values) {
     $s | Add-Member Test (-not ($s.Name -match '^(Fetch|Build|Package|Zip|Engine help)'))
     $s | Add-Member Results (New-Object Collections.ArrayList)
     [void]$all.Add($s) } }
-if ($Only.Count) { $all = [Collections.ArrayList]@($all | ? { $nm = $_.Name; $_.Class -ne 'lane' -and -not $_.Test -or ($Only | ? { $nm -like "$_*" }) }) }
+# -Only keeps every build-test «pre» step: some are named like tests but produce what the network steps read (local run 06ca0e1
+# with -Only <network steps>: «sing-box config check» was dropped → no sb-hybrid.json / sb-nat64.json → hybrid B7 «TUN did not come up»)
+if ($Only.Count) { $all = [Collections.ArrayList]@($all | ? { $nm = $_.Name; $_.Class -eq 'pre' -or ($_.Class -ne 'lane' -and -not $_.Test) -or ($Only | ? { $nm -like "$_*" }) }) }
 
 function Script-For($s) {
   $body = $null; foreach ($k in $ov.Keys) { if ($s.Name.StartsWith($k)) { $body = [IO.File]::ReadAllText($ov[$k]); break } }

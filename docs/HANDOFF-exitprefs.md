@@ -54,9 +54,9 @@ RahVPN-0.11.6-exitprefs-test-Windows-x64.zip from the green pkg artifact (see /w
 Rules as above + never skip/loosen/delete tests; commit + push after each item; update this section after every push.
 Plan: 5 race test fast → 4/6/7 local runner (repeat, parallel, report.html) → 1 Direct exit real-app → 2 scan-kind real-app →
 3 hybrid sanctioned-Google no-fallback → CI wiring/parallel jobs + CI report → full local suite + CI.
-- Baseline local full suite (a26b3f3, C:\RahVPN-build\full\runner.ps1, started 06:09): steps 03–15/17–21 ok; step 16 «Method race»
-  TIMEOUT at the runner's 600 s cap (all mutants that ran were killed; 3 left unrun). Owner's RahVPN closed gracefully by the gate 07:25
-  (app data backed up to C:\RahVPN-test\appdata-backup-20261219-0725). Final result: (pending)
+- Baseline local full suite (a26b3f3, old C:\RahVPN-build\full\runner.ps1, started 06:09): steps 03–15/17–21 ok; step 16 «Method race»
+  TIMEOUT at the old runner's 600 s cap (all mutants that ran were killed). Owner's RahVPN closed by the gate 07:25 (app data backed up to
+  C:\RahVPN-test\appdata-backup-20261219-0725). Superseded by the tools/suite runs below (step numbers below are the NEW runner's).
 - DONE item 5: racetest RAH_FAILFAST=1 (mutant runs stop at the first failing check — same verdict) + racemutants.ps1 builds each
   mutant in its own copy (<repo>/.racemut/<name>, same relative paths, repo-root lookup unchanged) and runs them in parallel (-Jobs,
   default min(4, cores); -Jobs 1 = old order). Sandbox (2 cores): 40 mutants all killed in 90 s (was ~15 s each sequential, ≈600 s+).
@@ -103,3 +103,38 @@ Plan: 5 race test fast → 4/6/7 local runner (repeat, parallel, report.html) �
   after step 28) — direct exit in those logs = his own IR IP 5.122.112.28. It overlapped only step 29 (GUI), which is void.
   Owner rule (07:49): the suite never closes his RahVPN — runner -ChatDir C:\RahVPN-build\chat asks him in his chat window and
   waits for «آماده» + his app/TUN gone; tells him when he can reconnect.
+
+### Final state (2026-12-19 09:40 +0330)
+- CI: 50448469663 on 325e8fc = ALL GREEN (build-test incl. Direct exit / scan kind / hybrid B9 / app REPROs, unit-go, unit-race,
+  unit-stab, worker-test, windows-arm64, windows-universal, suite-report). Fix rounds this session:
+  79f8c96 hybrid B9 re-measures only engine-wide wins counters (CI 50445044141: the runner agent's githubapp.com went through the
+  TUN → race → direct+1 during the dl.google.com check; http 000 + fxfail+1 are never retried, a real leak answers → fails at once;
+  both sanctioned engine REPROs still killed in CI). Same CI run: scantest «silent endpoint = -1 within its timeout» 1496 ms > 1200 once
+  on net48 — not reproduced in 50446407481/50448469663 (machine stall); left the bound, added a diagnostic re-measure on failure.
+  325e8fc appmutants.ps1 ends with exit 0 (stale $LASTEXITCODE of the last killed mutant failed CI 50446407481 after «ALL APP MUTANTS
+  KILLED») + case-sensitive FAIL reason; Count-Mutants case-sensitive (the 2 passing E203 lines «DNS broken» were counted as problems).
+  06ca0e1 runner gate: loop var $l shadowed the logs dir $L (PowerShell is case-insensitive) → at 08:36 no network step started and the
+  owner was told «done» by mistake; «اماده» (no madda) accepted. Later commit: -Only keeps every build-test «pre» step (06ca0e1 -Only run
+  dropped «sing-box config check» → no sb-hybrid.json/sb-nat64.json).
+- Local full suite on the PC: unit lanes from b0d5115 run 07:57 (C:\RahVPN-build\full-20261219-0838): pre 01–05,07,08,11 PASS (05
+  upstream ciadpi informational FAIL as in CI); lanes 23–31 all PASS, all mutants killed. Network steps: 06ca0e1 run 08:38–09:29
+  (-Only network steps; C:\RahVPN-build\full\report.html, results.json, logs\NN.out.log); owner closed his RahVPN himself (08:34 «اماده»).
+  12 app smoke PASS · 13 notifications PASS (the old «badge_12» failure did not recur) · 15 clean-state PASS · 16 hybrid app PASS ·
+  17 Direct exit PASS (direct-pure exit = own IR IP + mode=direct, psiphon = NL Psiphon IP, nat64 = DE gateway) · 18 scan kind PASS ·
+  19 app REPROs: all 7 mutants killed, rc=1 only from the appmutants exit-code bug fixed in 325e8fc · 21/22 package/zip PASS.
+  ENV (Iran filtering / PC screen), not loosened: 06 engine functional (pinned DoH/DoT resolvers filtered, dns-only vs DPI,
+  shadowsocks key = local GOPROXY lacks go-shadowsocks2; new today: direct-psiphon / outline-psiphon trace not reached in time — Psiphon
+  from Iran, likely ENV, unproven) · 09 TUN smoke (www.bbc.com gets a DPI-injected non-TLS reply; also no sb-nat64.json, see -Only) ·
+  10 hybrid e2e (WARP stand-in never ready → B1/B6/B8/B9-control fail; B9 WARP-down checks via both listeners PASS; B7 TUN void — no
+  sb-hybrid.json because of the -Only bug) · 14 layout (PC screen 1920x1080, test is for the 1024x768 runner) .
+  VOID: 20 GUI test — the owner reconnected his own RahVPN at 09:21 during it; stopped by Hark at 09:28.
+- Known risk (not fixed): guitest/hybridtest/appmutants/tunsmoke stop aether/sing-box/rah-outline/ciadpi/psiphon BY NAME, not by path
+  — on the owner's PC that would also kill his engines if he reconnects mid-run (did not happen today: the GUI test never reached its
+  kill lines). Fix idea: filter by ExecutablePath under the repo, like runner.ps1 does for VPN-Engine-v8.
+- Test build 2: CI 50448469663 artifact RahVPN-Windows-x64-build → RahVPN-0.11.6-exitprefs-test2-Windows-x64.zip (top folder
+  RahVPN-0.11.6-exitprefs-test2), zip sha256 60a370545aed9ff90ba38b0af7e9af9db3b39db1392c007fc8eb60ef64be92e6, exe sha256
+  47194e8b79985334649b95e37fc58864c0b3f7eba94484fcc79382c9eac58c2f; on the PC: C:\RahVPN-test\0.11.6-exitprefs-2\ (zip, unzipped,
+  SHA256SUMS-Windows.txt). exe contains all six exit/scan labels (UTF-16, checked in the sandbox and on the PC).
+  C:\RahVPN-test\0.11.6-exitprefs\ (test build 1) untouched.
+- Owner: do not address him by name (asked 09:03 in the PC chat window); he asked the PC chat window be checked every minute during tests.
+- NOT done: -Repeat 3 flakiness pass of the unit lanes (see below), merge/tag/release/Telegram (need owner's OK).
