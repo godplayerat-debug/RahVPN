@@ -45,7 +45,7 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val histor
     private var rxWin = 0L; private var txWin = 0L; private var rate = 0.0; private var overrides = 0
     private var noData = false; private var netWasDown = false; private var fails = 0; private var restarts = 0
     private var badSince: Long? = null; private var lastRestart = Long.MIN_VALUE / 4
-    private var rttMs = -1
+    @Volatile private var rttMs = -1
     var setupSec = 0.0; private set
 
     init { if (startNoData) { noData = true; fails = NO_DATA_AFTER_FAILS; badSince = now } }

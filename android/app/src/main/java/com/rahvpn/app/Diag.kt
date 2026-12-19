@@ -27,21 +27,29 @@ object Latency {
     /** کمترین نمونهٔ معتبر (≥0)؛ اگر هیچ نمونه‌ای نبود ‎-1. */
     fun best(samples: List<Int>) = samples.filter { it >= 0 }.minOrNull() ?: -1
 
-    fun measure(socksPort: Int, timeoutMs: Int = 3000): Int {
+    /**
+     * 0.11.9 (پورت 0.11.6 fix ویندوز ff4c914): برای روش‌های موتور rah-outline (Outline / اتصال مستقیم با NAT64، Psiphon یا بی‌سرور)
+     * تاخیر با HTTPS سنجیده می‌شود (tls=true): HTTP سادهٔ پورت 80 بی‌SNI است، راهبردهای شکستن TLS روی آن کاری نمی‌کنند و فیلتر Host
+     * آن را می‌بندد → «جواب نداد» با تونل سالم. نمونهٔ اول (اتصال تازه: DNS از داخل موتور، دروازه/Psiphon، TLS) مهلت
+     * FIRST_SAMPLE_TIMEOUT_MS دارد؛ قبلاً با مهلت ۳ ثانیه دور ریخته می‌شد و اتصال هرگز گرم نمی‌شد.
+     */
+    const val FIRST_SAMPLE_TIMEOUT_MS = 6000
+    fun tlsFor(outline: Boolean, hybrid: Boolean) = outline && !hybrid
+
+    fun measure(socksPort: Int, timeoutMs: Int = 3000, tls: Boolean = false, firstMs: Int = maxOf(timeoutMs, FIRST_SAMPLE_TIMEOUT_MS),
+                host: String = "www.gstatic.com", port: Int = if (tls) 443 else 80): Int {
         val got = ArrayList<Int>()
         try {
-            Socket().use { s ->
-                s.soTimeout = timeoutMs
-                s.connect(InetSocketAddress("127.0.0.1", socksPort), timeoutMs)
+            Socket().use { raw ->
+                val first = firstMs
+                RaceProbe.socks(raw, socksPort, host, port, first)
+                val s: Socket = if (tls) (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory).createSocket(raw, host, port, true)
+                    .also { (it as javax.net.ssl.SSLSocket).soTimeout = first; it.startHandshake() } else raw
                 val o = s.getOutputStream(); val i = s.getInputStream(); val b = ByteArray(1024)
-                o.write(byteArrayOf(5, 1, 0)); if (i.read(b, 0, 2) < 2 || b[1].toInt() != 0) return -1
-                val host = "www.gstatic.com".toByteArray()
-                o.write(byteArrayOf(5, 1, 0, 3, host.size.toByte()) + host + byteArrayOf(0, 80))
-                var n = 0; while (n < 10) { val k = i.read(b, n, 10 - n); if (k <= 0) return -1; n += k }
-                if (b[1].toInt() != 0) return -1
                 for (k in 0 until SAMPLES) {
+                    s.soTimeout = if (k == 0) first else timeoutMs
                     val t0 = System.nanoTime()
-                    o.write("GET /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\nConnection: keep-alive\r\n\r\n".toByteArray())
+                    o.write("GET /generate_204 HTTP/1.1\r\nHost: $host\r\nConnection: keep-alive\r\n\r\n".toByteArray())
                     val head = ByteArrayOutputStream()
                     while (!head.toString("US-ASCII").contains("\r\n\r\n")) { val r = i.read(b); if (r <= 0) break; head.write(b, 0, r) }
                     val h = head.toString("US-ASCII")

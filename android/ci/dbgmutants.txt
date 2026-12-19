@@ -115,3 +115,7 @@ LinkHealth.kt|||route-cuts-single-excluded|||            if (all.size <= 1 || cu
 Diag.kt|||verdict-never-route|||        for (v in listOf(WIFI, ISP, ENGINE, ROUTE)) if|||        for (v in listOf(WIFI, ISP, ENGINE)) if
 RahVpnService.kt|||service-cut-not-excluded|||            RouteCuts.shared.cut(w.name, NetWatch.uplinkId(this), RouteCuts.now())|||
 Engines.kt|||race-no-route-filter|||                all = f.kept|||                all = all
+# 0.11.9: in-tunnel latency (Windows ff4c914); LatencyTest must FAIL for each
+Diag.kt|||latency-first-sample-short|||firstMs: Int = maxOf(timeoutMs, FIRST_SAMPLE_TIMEOUT_MS)|||firstMs: Int = timeoutMs
+Diag.kt|||latency-http-for-engines|||    fun tlsFor(outline: Boolean, hybrid: Boolean) = outline && !hybrid|||    fun tlsFor(outline: Boolean, hybrid: Boolean) = false
+RahVpnService.kt|||latency-awaited-by-watchdog|||            if (!pinging) {|||            if (true) {

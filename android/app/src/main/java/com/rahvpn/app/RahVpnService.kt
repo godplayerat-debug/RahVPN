@@ -160,7 +160,8 @@ class RahVpnService : VpnService() {
         TelClient.q.flushSoon()
         if (w.hybrid) State.log("مسیرهای حالت Hybrid " + hybridLine(w))
         thread(isDaemon = true) { (application as App).beat() }
-        if (t != null) thread(isDaemon = true) { val ms = Latency.measure(w.port); TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }; if (my == gen) { State.ping = ms; State.changed(); State.log(if (ms >= 0) "تاخیر از داخل تونل: ${Latency.format(ms)}" else "تاخیر از داخل تونل: جواب نداد") } }
+        val pingTls = Latency.tlsFor(w.outline, w.hybrid)   // 0.11.9: روش‌های موتور rah-outline با HTTPS (ff4c914)
+        if (t != null) thread(isDaemon = true) { val ms = Latency.measure(w.port, tls = pingTls); TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }; if (my == gen) { State.ping = ms; State.changed(); State.log(if (ms >= 0) "تاخیر از داخل تونل: ${Latency.format(ms)}" else "تاخیر از داخل تونل: جواب نداد") } }
         // 0.11.6a: نگهبان = LinkHealth ویندوز (مهلت آزمون بر اساس تأخیر تونل، ترافیک TUN، اجرای دوبارهٔ موتور، مسابقهٔ تازه).
         // سابقهٔ اتصال دوبارهٔ خودکار مشترک (reconnects) تا سقف ۳ بار در ۵ دقیقه واقعاً بین اتصال‌ها بماند.
         // موتور بسته‌شده (E303) مثل قبل تونل را تمیز می‌بندد.
@@ -196,7 +197,7 @@ class RahVpnService : VpnService() {
             if (st != null && lastStats != null) lh.traffic(st.first - lastStats.first, st.second - lastStats.second, (nowT - lastStatsAt) / 1000.0)
             lastStats = st; lastStatsAt = nowT
             val to = lh.probeTimeoutMs
-            val okData = Trace.viaSocks(w.port, to) != null || Latency.measure(w.port, to) >= 0
+            val okData = Trace.viaSocks(w.port, to) != null || Latency.measure(w.port, to, pingTls, firstMs = to) >= 0   // آزمون سلامت: مهلت خودش، نه ۶ ثانیه
             if (my != gen) return
             val netUp = NetWatch.uplink(this) != null
             val wasNoData = lh.isNoData
@@ -236,10 +237,17 @@ class RahVpnService : VpnService() {
                 LinkHealth.Act.None -> {}
             }
             if (!okData) { if (!wasNoData && lh.isNoData) dropAt = System.currentTimeMillis(); State.ping = -1; State.changed(); continue }
-            val ms = Latency.measure(w.port, maxOf(3000, lh.probeTimeoutMs))
-            lh.rtt(ms)
-            TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }
-            if (my == gen) { State.ping = ms; State.changed() }
+            // 0.11.9 (ff4c914): تاخیر جدا از آزمون سلامت و بدون انتظار نگهبان (نمونهٔ اول HTTPS تا ۶ ثانیه مهلت دارد)
+            if (!pinging) {
+                pinging = true
+                val tmo = maxOf(3000, lh.probeTimeoutMs)
+                thread(isDaemon = true, name = "ping") {
+                    try {
+                        val ms = Latency.measure(w.port, tmo, pingTls)
+                        if (my == gen) { lh.rtt(ms); TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }; State.ping = ms; State.changed() }
+                    } finally { pinging = false }
+                }
+            }
         }
     }
 
@@ -261,6 +269,8 @@ class RahVpnService : VpnService() {
     private val wake = java.lang.Object()
     /** 0.11.9: نسل اتصالی که DropDiag برایش داوری ROUTE داد (۰ = هیچ)؛ نگهبان همان نسل آن را اعمال می‌کند. */
     @Volatile private var routeVerdict = 0
+    /** 0.11.9: یک سنجش تاخیر در جریان (نگهبان منتظرش نمی‌ماند). */
+    @Volatile private var pinging = false
 
     /**
      * 0.11.9 fix (پورت MainForm.NoDataReconnect ویندوز 54d2e05): اتصال دوبارهٔ ناشی از «مسیر خارج قطع است» — روش برنده ۱۰ دقیقه روی همین

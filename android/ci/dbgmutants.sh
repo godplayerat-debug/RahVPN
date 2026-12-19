@@ -4,7 +4,7 @@
 # Optional: RUN='cmd' runs the tests instead of gradle (exit 0 = pass).
 set -u
 D=android/app/src/main/java/com/rahvpn/app
-RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.DebugFixTest --tests com.rahvpn.app.PlanTest --tests com.rahvpn.app.WiringTest --tests com.rahvpn.app.RaceJudgeTest --tests com.rahvpn.app.RouteCutTest"}
+RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.DebugFixTest --tests com.rahvpn.app.PlanTest --tests com.rahvpn.app.WiringTest --tests com.rahvpn.app.RaceJudgeTest --tests com.rahvpn.app.RouteCutTest --tests com.rahvpn.app.LatencyTest"}
 bad=0; n=0
 while IFS= read -r line; do
   [[ -z "$line" || "$line" == \#* ]] && continue
