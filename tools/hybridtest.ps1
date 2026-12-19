@@ -74,12 +74,21 @@ function B9([bool]$tun) {
   Start-Sleep 2
   $paths = @(, @('main listener', 'socks5h://127.0.0.1:10860')) + @(, @('Google listener', 'socks5h://127.0.0.1:10862'))
   if ($tun) { $paths += , @('TUN (sing-box rule)', $null) }
+  # The wins counters are engine-wide and the TUN is up for the whole of B9, so a background connection of the machine (CI field run
+  # 50445044141: the runner agent's githubapp.com went through the TUN → race → direct+1 during the dl.google.com check) can move
+  # them. The request's own verdict (http 000 + fxfail+1) is never retried; only a wins change is re-measured, up to 3 times — a
+  # sanctioned host that really leaks to Google/Direct/WARP leaks on every attempt (and gets an answer, so http ≠ 000 fails at once).
   foreach ($pa in $paths) { foreach ($h in $hosts) {
-    if (-not $pa[1]) { Clear-DnsClientCache }
-    $s0 = Stats; $c = Code "https://$h/" $pa[1]; Start-Sleep -Milliseconds 300; $s1 = Stats
-    $fx = (F $s1 'fxfail') - (F $s0 'fxfail'); $dG = (W $s1 'google') - (W $s0 'google'); $dD = (W $s1 'direct') - (W $s0 'direct'); $dW = (W $s1 'warp') - (W $s0 'warp')
-    Log "B9 WARP down, $h via $($pa[0]): http=$c fxfail+$fx wins google+$dG direct+$dD warp+$dW"
-    if ($c -ne '000' -or $fx -lt 1 -or $dG -ne 0 -or $dD -ne 0 -or $dW -ne 0) { Bad "B9 $h via $($pa[0]) with WARP down must fail on WARP only (no Google route, no Direct)" }
+    $ok = $false; $hard = $false
+    for ($try = 1; $try -le 3 -and -not $ok -and -not $hard; $try++) {
+      if (-not $pa[1]) { Clear-DnsClientCache }
+      $s0 = Stats; $c = Code "https://$h/" $pa[1]; Start-Sleep -Milliseconds 300; $s1 = Stats
+      $fx = (F $s1 'fxfail') - (F $s0 'fxfail'); $dG = (W $s1 'google') - (W $s0 'google'); $dD = (W $s1 'direct') - (W $s0 'direct'); $dW = (W $s1 'warp') - (W $s0 'warp')
+      Log "B9 WARP down, $h via $($pa[0]) (try $try): http=$c fxfail+$fx wins google+$dG direct+$dD warp+$dW"
+      if ($c -ne '000' -or $fx -lt 1) { $hard = $true }
+      elseif ($dG -eq 0 -and $dD -eq 0 -and $dW -eq 0) { $ok = $true }
+      else { Log "    wins moved during the request — other connections in that window (engine log):"; Tail 'hybrid-b' 6 } }
+    if (-not $ok) { Bad "B9 $h via $($pa[0]) with WARP down must fail on WARP only (no Google route, no Direct)" }
     else { Log "OK B9 $h via $($pa[0]): WARP down → closed, no other route" } } }
   Get-NetFirewallRule -DisplayName 'rah-hybrid-test-block-warp9' | Remove-NetFirewallRule
   foreach ($q in $prof9) { Set-NetFirewallProfile -Name $q.Name -Enabled $q.Enabled -DefaultOutboundAction $q.DefaultOutboundAction }

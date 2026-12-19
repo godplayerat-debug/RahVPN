@@ -217,7 +217,15 @@ static class P {
 			Ok("REPRO stage-2 WireGuard sample passes junk-filtering DPI (same junk as stage 1)", EndpointScan.WgSampleAsync(new ScanPlan.Ep(IPAddress.Loopback, dpiPort), keys, 1000, ct).Result >= 0);
 			Ok("DPI fake really drops a bare handshake (control)", EndpointScan.WgProbeAsync(new ScanPlan.Ep(IPAddress.Loopback, dpiPort), keys, 500, ct, 0).Result < 0);
 			Ok("WireGuard probe measures handshake answer", rf >= 15 && rf < 200 && rs >= 240 && rs > rf, $"{rf} / {rs}");
-			Ok("silent endpoint = -1 within its timeout", rd == -1 && sw.ElapsedMilliseconds < 1200, $"{rd} in {sw.ElapsedMilliseconds}");
+			long rdMs = sw.ElapsedMilliseconds;
+			Ok("silent endpoint = -1 within its timeout", rd == -1 && rdMs < 1200, $"{rd} in {rdMs}");
+			if (!(rd == -1 && rdMs < 1200))
+			{
+				// diagnostic only (the verdict above stands): CI 50445044141 saw 1496 ms once on net48 — is it systematic or a machine stall?
+				ThreadPool.GetAvailableThreads(out int aw, out int aio); ThreadPool.GetMinThreads(out int mw, out int mio);
+				var again = Enumerable.Range(0, 3).Select(_ => { var s2 = Stopwatch.StartNew(); int r2 = EndpointScan.WgProbeAsync(new ScanPlan.Ep(IPAddress.Loopback, dead), keys, 400, ct).Result; return $"{r2}/{s2.ElapsedMilliseconds}ms"; });
+				Console.WriteLine($"     diag: same probe again: {string.Join(", ", again)}; pool available {aw}/{aio}, min {mw}/{mio}, cpus {Environment.ProcessorCount}");
+			}
 			var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int tp = ((IPEndPoint)l.LocalEndpoint).Port;
 			Ok("TCP probe", EndpointScan.TcpProbeAsync(new ScanPlan.Ep(IPAddress.Loopback, tp), 1000, ct).Result >= 0);
 			l.Stop();
