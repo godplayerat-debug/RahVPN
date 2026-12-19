@@ -124,5 +124,8 @@ class RouteCutTest {
         val iFor = e.indexOf("var all = forMode(ctx, mode, region, opts, v6)"); val iFilter = e.indexOf("RouteCuts.filter(all, { it.name }, RouteCuts.shared.active(NetWatch.uplinkId(ctx), RouteCuts.now()))")
         val iRun = e.indexOf("all.forEach { c -> thread(isDaemon = true, name = \"cand-\${c.name}\")")
         assertTrue("race filters before any engine starts ($iFor $iFilter $iRun)", iFor > 0 && iFilter > iFor && iRun > iFilter && e.contains("lastRaceSize = all.size"))
+        // the filtered list is what the race runs (Windows: «all = RouteCuts.Filter(…)» in one statement; here f.kept is assigned back)
+        val iKept = e.indexOf("all = f.kept", iFilter)
+        assertTrue("race runs the kept candidates, not the unfiltered list ($iFilter $iKept $iRun)", iKept > iFilter && iKept < iRun)
     }
 }

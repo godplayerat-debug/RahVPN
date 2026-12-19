@@ -17,7 +17,7 @@ Plan.kt|||repair-always-ok|||            directOk -> "ترمیم شبکه|||    
 Plan.kt|||repair-no-ports|||        if (busyPorts.isNotEmpty()) l.add(|||        if (false) l.add(
 LinkHealth.kt|||rtt-ignored|||OK_PROBE_TIMEOUT_MS, rttProbeTimeoutMs)|||OK_PROBE_TIMEOUT_MS, 0)
 LinkHealth.kt|||no-engine-restart|||            restarts++; lastRestart = now\n            return Act.RestartEngine|||            return Act.None
-LinkHealth.kt|||no-reconnect|||            badSince = now; restarts = 0\n            return Act.Reconnect|||            return Act.None
+LinkHealth.kt|||no-reconnect|||            badSince = now; restarts = 0; cutReconnect = false\n            return Act.Reconnect|||            return Act.None
 LinkHealth.kt|||fixed-gap|||if (setupSec > 0) minOf(MAX_SETUP_GAP_SEC, 1.5 * setupSec + 5) else 0.0|||0.0
 LinkHealth.kt|||no-traffic-override|||        if (active && netUp && overrides < MAX_ACTIVE_OVERRIDES) {|||        if (false) {
 LinkHealth.kt|||netback-no-restart|||            if (sec(now - lastRestart) >= NET_BACK_RESTART_GAP_SEC)|||            if (false)
