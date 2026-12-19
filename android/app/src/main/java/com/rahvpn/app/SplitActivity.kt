@@ -146,6 +146,8 @@ class SplitActivity : Activity() {
         bottom.addView(button("انصراف").apply { setOnClickListener { finish() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
         root.addView(bottom, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         setContentView(root)
+        // 0.11.10 targetSdk 36: edge-to-edge on Android 15/16 (also the keyboard: adjustResize no longer resizes) — EdgeToEdge.kt
+        EdgeToEdge.apply(root); EdgeToEdge.report("split", root, root.getChildAt(0), bottom)
 
         showTab(intent?.getStringExtra("tab") == "sites")
         fillDomains(); updateWarn(); rebuild()

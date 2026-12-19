@@ -2,6 +2,11 @@
 <!-- 0.11.9 (Play Protect «برنامهٔ مضر» — کاهش هشدار): قلاب تست خودکار CI فقط در ساخت debug. APK انتشار (release) این گیرندهٔ
      exported و ورودی مجوز DUMP را ندارد؛ آزمون شبیه‌ساز (android/ci/smoke.sh) با APK debug اجرا می‌شود. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 0.11.10: package visibility of adb shell (uid 2000) only for the split-tunnel emulator test (smoke.sh «app bypass / app only»);
+         addDisallowedApplication/addAllowedApplication need the package to be visible. Release APKs do not ask to see it. -->
+    <queries>
+        <package android:name="com.android.shell" />
+    </queries>
     <application>
         <!-- فقط adb/سیستم (دارندهٔ DUMP) می‌تواند تنظیم جداسازی را برای تست بفرستد -->
         <receiver

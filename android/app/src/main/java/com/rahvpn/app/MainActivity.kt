@@ -143,6 +143,8 @@ class MainActivity : Activity() {
         root.addView(nav, LinearLayout.LayoutParams(-1, dp(58)).apply { setMargins(dp(16), dp(6), dp(16), dp(12)) })
 
         setContentView(root)
+        // 0.11.10 targetSdk 36: Android 15/16 draw edge-to-edge; keep the content between the bars (EdgeToEdge.kt)
+        EdgeToEdge.apply(root); EdgeToEdge.report("main", root, head, nav)
         show(0)
         updateMode()
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 2)
@@ -289,6 +291,14 @@ class MainActivity : Activity() {
             }.show()
         }
         kindRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
+        // 0.11.10 (Play Protect: clear disclosure + switch for everything the app sends to its stats worker) — DataShare.kt
+        var shareRow: TextView? = null
+        row("ارسال خودکار آمار و گزارش خطا", if (DataShare.on) "روشن" else "خاموش") {
+            val v = !DataShare.on; DataShare.on = v; App.prefs(this).edit().putBoolean(DataShare.KEY, v).apply()
+            shareRow?.text = if (v) "روشن" else "خاموش"; State.log(if (v) "ارسال آمار و گزارش خطا روشن شد" else "ارسال آمار و گزارش خطا خاموش شد")
+        }
+        shareRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
+        col.addView(tv(DataShare.DISCLOSURE, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(dp(6), 0, dp(6), dp(10)) })
         // 0.11.6a: «ترمیم اینترنت سیستم» (پورت ویندوز، به اندازهٔ اجازهٔ اندروید)
         row("ترمیم اینترنت سیستم", "اگر بعد از قطع، اینترنت گوشی یا VPNهای دیگر مختل شدند") { RahVpnService.repair(this); show(1) }
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }

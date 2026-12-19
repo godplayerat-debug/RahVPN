@@ -287,5 +287,7 @@ grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; 
 grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
 [ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not restart the dead engine with the tunnel kept (E303 + RAH_ENGINE_RESPAWN)"; fail=1; }
+# 0.11.10: the network security config must still allow the tunnel trace (http://www.cloudflare.com over the VPN network)
+grep -l "CLEARTEXT communication" $OUT/*.txt 2>/dev/null && { echo "FAIL: cleartext refused by the network security config"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

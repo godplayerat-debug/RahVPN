@@ -57,7 +57,7 @@ jobs:
           go mod verify
           for t in "arm64 arm64-v8a aarch64-linux-android24" "arm armeabi-v7a armv7a-linux-androideabi24" "amd64 x86_64 x86_64-linux-android24"; do
             set -- $t
-            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.9-android" \
+            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.10-android" \
               -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/librahoutline.so" .
           done
           file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
@@ -102,7 +102,7 @@ jobs:
           echo "RAH_KEYSTORE=$RUNNER_TEMP/rahvpn-release.jks" >> "$GITHUB_ENV"
           echo "keystore decoded ($(stat -c %s "$RUNNER_TEMP/rahvpn-release.jks") bytes)"
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
+        with: { gradle-version: '8.11.1' }   # 0.11.10: AGP 8.10.1 (compileSdk 36) needs Gradle >= 8.11.1
       - name: Build release APK
         env:
           RAH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -130,23 +130,30 @@ jobs:
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           # expected = new release cert (public fingerprint); refuse the leaked test cert
           EXPECTED=406b9b7c99c7e8a424839d535499b2c79b540b06f401018a2beccf69b5b08fc0
-          $BT/apksigner verify --print-certs $APK | tee apk-verify.log
+          $BT/apksigner verify -v --print-certs $APK | tee apk-verify.log
           grep -q "certificate SHA-256 digest: $EXPECTED" apk-verify.log || { echo "::error::APK not signed with the release key"; exit 1; }
+          # 0.11.10 (Play Protect): v1 (JAR) + v2 + v3 signatures, one signer (the same release key, no rotation) on every APK
+          sigs() { local L; L=$($BT/apksigner verify -v --print-certs "$1"); for v in "v1 scheme (JAR signing)" "v2 scheme (APK Signature Scheme v2)" "v3 scheme (APK Signature Scheme v3)"; do
+                   echo "$L" | grep -qF "Verified using $v: true" || { echo "::error::$1 lacks $v"; return 1; }; done
+                   [ "$(echo "$L" | grep -c 'certificate SHA-256 digest')" = 1 ] || { echo "::error::$1 has more than one signer"; return 1; }; }
           unzip -l $APK | grep -E "lib/|classes" | tee -a apk-verify.log
           ls -la android/app/build/outputs/apk/release/ | tee -a apk-verify.log
           V=$(grep -o 'versionName = "[^"]*"' android/app/build.gradle.kts | cut -d'"' -f2); echo "version=$V" | tee -a apk-verify.log
+          sigs $APK
           mkdir -p out && cp $APK out/RahVPN-$V-universal.apk
           for abi in arm64-v8a armeabi-v7a x86_64; do
             A=android/app/build/outputs/apk/release/app-$abi-release.apk
             $BT/apksigner verify --print-certs $A | grep -q "certificate SHA-256 digest: $EXPECTED" || { echo "::error::$abi APK not signed with the release key"; exit 1; }
+            sigs $A
             cp $A out/RahVPN-$V-$abi.apk
           done
           # 0.11.6a: versionName/versionCode in every APK = build.gradle.kts, versionCode above every shipped Android build (installs as an update)
           python3 android/ci/apkversion.py android/app/build.gradle.kts out/*.apk | tee -a apk-verify.log
-          # 0.11.9 (Play Protect): every release APK targets API 35 and has no exported test receiver / DUMP entry; the debug APK has the hook
-          python3 android/ci/apkmanifest.py release 35 out/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
+          # 0.11.9/0.11.10 (Play Protect): every release APK targets API 36, no exported test receiver / DUMP entry, no app-wide cleartext,
+          # explained specialUse FGS, no adb-shell visibility; the debug APK has the hook and the shell visibility
+          python3 android/ci/apkmanifest.py release 36 out/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
           mkdir -p dbg && cp android/app/build/outputs/apk/debug/app-universal-debug.apk dbg/RahVPN-$V-debug-universal.apk
-          python3 android/ci/apkmanifest.py debug 35 dbg/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
+          python3 android/ci/apkmanifest.py debug 36 dbg/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
           (cd out && sha256sum *.apk | tee -a ../apk-verify.log)
       - name: Remove decoded keystore
         if: always()
@@ -173,9 +180,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
+        with: { gradle-version: '8.11.1' }   # 0.11.10: AGP 8.10.1 (compileSdk 36) needs Gradle >= 8.11.1
       - name: Unit tests (release variant, same as the build job)
         run: gradle -p android -q testReleaseUnitTest
+      - name: Play Protect 0.11.10 mutation check (PlayProtectTest/EdgeToEdgeTest/DataShareTest must fail with each change removed; shard 0 only)
+        if: matrix.shard == '0/3'
+        run: bash android/ci/ppmutants.sh
       - name: android-debug + 0.11.9 mutation check (DebugFixTest/PlanTest/WiringTest/RaceJudgeTest/RouteCutTest/LatencyTest must fail with each fix removed)
         env: { SHARD: '${{ matrix.shard }}' }
         run: bash android/ci/dbgmutants.sh
@@ -206,6 +216,39 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-smoke, path: smoke }
+
+  # 0.11.10 (targetSdk 36): edge-to-edge layout (content between the bars), specialUse foreground service start and the network
+  # security config on the Android 16 emulator; API 30 runs the same checks as the pre-edge-to-edge reference. Debug APK (same manifest
+  # and code as release + the test hook).
+  insets:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [36, 30]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: RahVPN-Android-debug-apk-ci-only, path: apk }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Edge-to-edge + foreground service + cleartext on API ${{ matrix.api }} x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash android/ci/insets.sh "$(ls apk/RahVPN-*-debug-universal.apk | head -1)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'android-insets-api${{ matrix.api }}', path: insets }
 
   # android-debug 0.11.6a: repeated connect/disconnect cycles per mode, fast and slow (emulated latency) link; informational.
   # Matrix: «after» = this run's APK, «before» = APK of the baseline run 50329553110 (3b52a4d = 53972d0 + RAH_FAILED log line only).

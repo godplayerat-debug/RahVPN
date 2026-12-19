@@ -14,8 +14,7 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <!-- برای تست خودکار جداسازی (uid 2000 = adb shell)؛ addDisallowedApplication به دیده‌شدن بسته نیاز دارد -->
-        <package android:name="com.android.shell" />
+        <!-- 0.11.10 (Play Protect): دیده‌شدن adb shell (فقط برای تست خودکار جداسازی) به src/debug منتقل شد -->
     </queries>
 
     <application
@@ -25,7 +24,7 @@
         android:roundIcon="@drawable/ic_launcher"
         android:supportsRtl="true"
         android:extractNativeLibs="true"
-        android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Rah">
         <activity
             android:name=".MainActivity"
@@ -54,7 +53,10 @@
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn" />
+            <!-- 0.11.10 (Play Protect): the specialUse subtype is a free-form explanation for reviewers (developer.android.com fgs service-types) -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="VPN: keeps the VpnService tunnel that the user started (VpnService.Builder.establish) running, with an ongoing notification and a Disconnect action, until the user disconnects" />
         </service>
     </application>
 </manifest>

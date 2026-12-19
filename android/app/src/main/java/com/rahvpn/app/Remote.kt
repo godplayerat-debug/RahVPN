@@ -120,7 +120,7 @@ object Remote {
 
     /** heartbeat هم‌قالب نسخهٔ ویندوز: POST {worker}/api/v1/heartbeat */
     fun heartbeat(worker: String, clientId: String, connected: Boolean, protocol: String?) {
-        if (!worker.startsWith("https://")) return
+        if (!DataShare.on || !worker.startsWith("https://")) return   // 0.11.10: user switch «ارسال خودکار آمار و گزارش خطا»
         val json = "{\"clientId\":\"$clientId\",\"state\":\"${if (connected) "connected" else "online"}\",\"protocol\":\"${protocol ?: ""}\"," +
             "\"version\":\"${BuildId.forVersion(VERSION, BuildId.ANDROID)}\",\"sentAt\":${System.currentTimeMillis() / 1000}}" // 0.11.2: hidden build id (…a)
         val c = open(worker.trimEnd('/') + "/api/v1/heartbeat")
@@ -134,7 +134,7 @@ object Remote {
 
     /** گزارش کد خطا به ورکر: POST {worker}/api/v1/errors (بدون IP یا اطلاعات شخصی؛ فقط کد، نسخه، روش و جزئیات کوتاه) */
     fun reportError(worker: String, clientId: String, code: String, detail: String?, mode: String, method: String?) {
-        if (!worker.startsWith("https://")) return
+        if (!DataShare.on || !worker.startsWith("https://")) return
         fun e(x: String?) = (x ?: "").replace("\\", "/").replace("\"", "'").replace("\r", " ").replace("\n", " ")
         val d = e(detail).let { if (it.length > 160) it.substring(0, 160) else it }
         val json = "{\"clientId\":\"$clientId\",\"code\":\"${e(code)}\",\"detail\":\"$d\",\"mode\":\"${e(mode)}\",\"method\":\"${e(method)}\"," +

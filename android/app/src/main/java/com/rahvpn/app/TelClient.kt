@@ -36,7 +36,7 @@ object TelClient {
     }
 
     fun report(code: String, detail: String? = null, durMs: Long = -1, value: Long = -1) {
-        if (code == Err.Cancelled) return
+        if (code == Err.Cancelled || !DataShare.on) return   // 0.11.10: switched off = nothing is queued
         session.noted(code, now())
         try {
             q.add(TelEvent(code, State.winner, mode, State.exitLoc, detail, durMs, value), now())
@@ -56,7 +56,7 @@ object TelClient {
 
     /** Every minute (App) and after connect: one batch when due. */
     fun tick(worker: String) {
-        if (!worker.startsWith("https://")) return
+        if (!DataShare.on || !worker.startsWith("https://")) return
         val n = now()
         if (!q.due(n) || !sending.compareAndSet(false, true)) return
         try {

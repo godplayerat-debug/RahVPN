@@ -5,13 +5,13 @@ plugins {
 
 android {
     namespace = "com.rahvpn.app"
-    compileSdk = 35   // 0.11.9 (Play Protect): API 35; edge-to-edge opt-out in res/values-v35/themes.xml
+    compileSdk = 36   // 0.11.10 (Play Protect / Google target-API rule since 2026-08-31): API 36; edge-to-edge handled in EdgeToEdge.kt
     defaultConfig {
         applicationId = "com.rahvpn.app"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 1109
-        versionName = "0.11.9"
+        targetSdk = 36
+        versionCode = 1110
+        versionName = "0.11.10"
         buildConfigField("String", "GIT_SHA", "\"${(System.getenv("GITHUB_SHA") ?: "local").take(7)}\"")
     }
     signingConfigs {
@@ -25,6 +25,11 @@ android {
                 keyAlias = System.getenv("RAH_KEY_ALIAS")
                 keyPassword = System.getenv("RAH_KEY_PASSWORD")
             }
+            // 0.11.10 (Play Protect): all three APK signature schemes with the SAME release key (no key rotation). AGP leaves v1 (JAR) out
+            // when minSdk >= 24 and v3 off unless asked; v1 = old verifiers / scanners, v2 = Android 7+, v3 = Android 9+ (key continuity).
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
     buildTypes {

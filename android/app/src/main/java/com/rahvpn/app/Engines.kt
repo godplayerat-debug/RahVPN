@@ -569,7 +569,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             }
         }
 
-        fun pidOf(p: Process): Int = try { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) } catch (_: Throwable) { -1 }
+        /** 0.11.10 (Play Protect / targetSdk 36): the pid from the public Process.toString() of Android's libcore («Process[pid=1234,
+         *  hasExited=false]»); the private-field reflection (a non-SDK interface) is only the fallback for a runtime that does not print it. */
+        fun pidOf(p: Process): Int {
+            Regex("""pid=(\d+)""").find(p.toString())?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+            return try { p.javaClass.getDeclaredField("pid").apply { isAccessible = true }.getInt(p) } catch (_: Throwable) { -1 }
+        }
 
         /**
          * پروسه‌های جامانده (aether/psiphon از اجرای قبلی یا بعد از crash): هر پروسه‌ای که از nativeLibraryDir یا filesDir ما اجرا شده

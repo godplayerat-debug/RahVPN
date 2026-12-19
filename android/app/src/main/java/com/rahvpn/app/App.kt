@@ -67,6 +67,7 @@ class App : Application() {
         super.onCreate()
         Err.logDir = java.io.File(filesDir, "logs").apply { val f = java.io.File(this, "app.log"); if (f.length() > 1_000_000) f.delete() }
         // 0.11.2: every error code → telemetry queue (TelClient → /api/v2/events, batched, deduped, offline file); crash handler
+        DataShare.on = prefs(this).getBoolean(DataShare.KEY, true)   // 0.11.10: before anything can send
         TelClient.init(this)
         Err.reporter = { code, detail -> TelClient.mode = MainActivity.MODES.getOrElse(prefs(this).getInt("mode", 0)) { "" }; TelClient.report(code, detail) }
         // موتورهای جامانده از اجرای قبلی (کرش/بستن اجباری): پروسهٔ تازهٔ برنامه یعنی هیچ تونلی زنده نیست

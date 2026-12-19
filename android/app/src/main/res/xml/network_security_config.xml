@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 0.11.10 (Play Protect): no app-wide cleartext (was android:usesCleartextTraffic="true"). Every request of the app itself is HTTPS,
+     except the tunnel check RahVpnService.verify: http://www.cloudflare.com/cdn-cgi/trace over the VPN network (plain HTTP on purpose:
+     it must not depend on TLS/SNI handling of the method being tested). Engines (aether, psiphon, rah-outline, ciadpi) are native
+     processes and are not affected. PlayProtectTest.cleartextOnlyForTrace keeps every http:// URL in the sources inside this list. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">www.cloudflare.com</domain>
+    </domain-config>
+</network-security-config>

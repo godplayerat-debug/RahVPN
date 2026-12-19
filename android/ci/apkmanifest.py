@@ -5,6 +5,8 @@
 #   debug APK:    the test hook IS there (exported, guarded by DUMP) so the emulator smoke test can drive split tunnel / notifications.
 # Both: no dex call to a Java 21 SequencedCollection member (Android 15+ only; see check_api35).
 # Also prints the permissions (REQUEST_INSTALL_PACKAGES = in-app self-update, kept on purpose; owner decides later).
+# 0.11.10: + no app-wide cleartext (network security config), VPN service BIND_VPN_SERVICE-only, specialUse subtype explained,
+#   com.android.shell visibility only in debug.
 # Usage: python3 android/ci/apkmanifest.py release|debug TARGET APK...
 import struct, sys, zipfile
 
@@ -88,6 +90,21 @@ def check(kind, target, apk):
         if dump: bad.append(f"{apk}: release APK still names android.permission.DUMP")
     else:
         if not hooks or hooks[0].get("permission") != "android.permission.DUMP": bad.append(f"{apk}: debug APK lacks the DUMP-guarded TestHook the smoke test needs")
+    # 0.11.10 (Play Protect): no app-wide cleartext (network security config instead), the specialUse FGS explains itself,
+    # the VPN service is only bindable by the system, and adb shell visibility (com.android.shell) only in the debug build
+    app = next((a for t, a in els if t == "application"), {})
+    clear = app.get("usesCleartextTraffic"); nsc = "networkSecurityConfig" in app
+    svc = next((a for t, a in els if t == "service" and str(a.get("name", "")).endswith("RahVpnService")), {})
+    sub = next((str(a.get("value", "")) for t, a in els if t == "property" and a.get("name") == "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"), "")
+    shell = any(t == "package" and a.get("name") == "com.android.shell" for t, a in els)
+    print(f"  cleartext_attr={clear} network_security_config={nsc} vpn_service_permission={svc.get('permission')} exported={svc.get('exported')} shell_query={shell}")
+    print(f"  specialUse subtype: {sub}")
+    if clear not in (None, 0): bad.append(f"{apk}: android:usesCleartextTraffic is set (app-wide cleartext)")
+    if not nsc: bad.append(f"{apk}: no android:networkSecurityConfig")
+    if svc.get("permission") != "android.permission.BIND_VPN_SERVICE" or svc.get("exported") not in (0, None): bad.append(f"{apk}: RahVpnService not BIND_VPN_SERVICE-only")
+    if len(sub) < 40 or "VpnService" not in sub: bad.append(f"{apk}: specialUse FGS subtype does not explain the use: {sub!r}")
+    if kind == "release" and shell: bad.append(f"{apk}: release APK asks to see com.android.shell (test-only)")
+    if kind == "debug" and not shell: bad.append(f"{apk}: debug APK lacks com.android.shell visibility (split-tunnel emulator test)")
     api = check_api35(apk); print(f"  API-35-only collection calls in dex: {len(api)}")
     return bad + api
 
