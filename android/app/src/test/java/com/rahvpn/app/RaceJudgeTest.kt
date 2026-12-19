@@ -341,4 +341,15 @@ class RaceJudgeTest {
         val e = src("Engines.kt")
         assertTrue("app passes the handicap and logs the held-back method", e.contains("RaceJudge.psiphonHandicap(mode, opts.directBranch))") && e.contains("judge.psiphonHeldBack?.let { log("))
     }
+
+    /**
+     * سقف سخت (racetest ویندوز «hard cap guard»): سطری که حداقل/سقف مرحلهٔ ۱ آن از سقف کل بیشتر است (ویرایش آیندهٔ جدول) باز هم مرحلهٔ ۱ را
+     * از Total − Reserve جلوتر نمی‌برد. (جهش phase1-no-hard-cap روی جدول فعلی زنده می‌ماند؛ این آزمون آن را می‌کشد.)
+     */
+    @Test fun phase1HardCapGuard() {
+        val odd = RaceBudget(ScanLevel(10, 12.0, 3.0, 20.0, 2, 0.5, 1.2, 1.3, 0.8, "odd"))
+        var t = 0L
+        while (t <= 9500) { val e = odd.phase1EndMs(t); assertTrue("t=$t end=$e", e <= 9500 + 1 && e >= t - 1); t += 50 }
+        assertTrue("every scan level keeps its phase-1 cap inside its total", intArrayOf(10, 20, 30).all { RaceBudget.of(it).phase1CapMs <= RaceBudget.of(it).totalMs!! - RaceBudget.RESERVE_MS })
+    }
 }
