@@ -305,12 +305,12 @@ static class P {
 			&& eng.Contains("Candidate.Bpb = Task.Run(() => BpbWarpScan.RunAsync(Paths.Engine(\"xray.exe\"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct));"));
 		Ok("wiring: BPB task is set before the race candidates are built", eng.IndexOf("Candidate.Bpb = Task.Run(") > 0 && eng.IndexOf("Candidate.Bpb = Task.Run(") < eng.IndexOf("var all = Candidate.For(mode, v6);"));
 		Ok("wiring: WireGuard waits for BPB before its engine starts (manual + auto)", Regex.IsMatch(eng, @"await PrepareBpbAsync\(ct\); if \(OnBpb\) sw\.Restart\(\);[^\n]*\r?\n\s*if \(!Spawn\(ct\)\) return false;"));
-		Ok("wiring: hybrid-wg on BPB too", eng.Contains("foreach (var w in warps) { await w.PrepareBpbAsync(ct); w.Spawn(ct); }"));
+		Ok("wiring: hybrid-wg on BPB too", Regex.IsMatch(eng, @"if \(Hybrid\) await Task\.WhenAll\(warps\.Select\(async w => \{[^\n]*await w\.PrepareBpbAsync\(ct\); w\.Spawn\(ct\); \}\)\);")); // 0.12.0-test warpscout: each WARP engine prepares its own scan in parallel
 		Ok("wiring: engine = xray with BpbWarp.EngineConfig on the method's own port", eng.Contains("BpbWarp.EngineConfig(o.Endpoints, o.Account, Port)") && eng.Contains("exe = \"xray.exe\"; OnBpb = true;"));
 		Ok("wiring: BPB engine that never connects → aether own scan + network cache forgotten", eng.Contains("if (OnBpb) { OnBpb = false; exe = \"aether.exe\"; _ = Task.Run(() => BpbWarpScan.Forget(NetWatch.UplinkId)); }"));
 		Ok("wiring: every (re)start uses the method's engine binary", !eng.Contains("new Proc(Paths.Engine(\"aether.exe\")") && eng.Contains("new Proc(Paths.Engine(w.exe), w.args"));
 		Ok("wiring: route cut forgets the network's BPB endpoints", mf.Contains("if (a?.ScanKey == BpbPlan.ScanKey && a.ScanPeer != null)") && mf.Contains("BpbWarpScan.Forget(connUplink)"));
-		Ok("wiring: stray xray from our engines folder is cleaned like the other engines", eng.Contains("\"ciadpi\", \"xray\" };"));
+		Ok("wiring: stray xray from our engines folder is cleaned like the other engines", eng.Contains("\"ciadpi\", \"xray\""));
 	}
 
 	static int Main()

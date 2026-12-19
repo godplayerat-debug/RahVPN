@@ -36,6 +36,7 @@ RahVPN این ابزارهای رایگان و متن‌باز را کنار ه�
 - [ByeDPI](https://github.com/hufrea/byedpi) (MIT) — راهبردهای اتصال مستقیم (ciadpi)
 - [BPB-Warp-Scanner](https://github.com/bia-pain-bache/BPB-Warp-Scanner) (bia-pain-bache، GPL-3.0) — روش اسکن نشانی‌های WARP (نسخهٔ ویندوز؛ licenses/BPB-Warp-Scanner-NOTICE.md)
 - [Xray-core](https://github.com/XTLS/Xray-core) (MPL-2.0؛ ساختهٔ bia-pain-bache/Xray-core v25.5.16) — اسکن و اتصال WireGuard با نویز UDP
+- [warpscout](https://github.com/vernette/warpscout) (vernette، MIT؛ v0.19.0) — اسکن نشانی‌های MASQUE روی HTTP/2 با آزمون داده از داخل تونل (نسخهٔ ویندوز؛ licenses/warpscout-NOTICE.md)
 - [sing-box](https://github.com/SagerNet/sing-box) — تونل و مسیریابی تفکیکی
 - [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) — تونل در اندروید
 - [Wintun](https://www.wintun.net/) — درایور تونل در ویندوز

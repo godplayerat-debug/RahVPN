@@ -24,6 +24,10 @@ jobs:
           # 0.12.0: Xray-core exactly as BPB-Warp-Scanner v1.1.1 ships it (bia-pain-bache/Xray-core v25.5.16) for the BPB WARP scan + WireGuard engine
           Invoke-WebRequest https://github.com/bia-pain-bache/Xray-core/releases/download/v25.5.16/Xray-windows-amd64.zip -OutFile xr.zip
           Pin xr.zip 09d7a8b46bde7c9fade3994a6638e57b746b283b2d34fbcff16093c69ca01621
+          # 0.12.0: warpscout v0.19.0 (vernette/warpscout, MIT) — the MASQUE (masque-h2) endpoint scan
+          Invoke-WebRequest https://github.com/vernette/warpscout/releases/download/v0.19.0/warpscout_0.19.0_windows_amd64.zip -OutFile ws.zip
+          Pin ws.zip 94116bf3a5f1a27e9c042693254b1461c90fb97e699bbc9649a730955343f804
+          Expand-Archive ws.zip -DestinationPath wsx -Force
           Expand-Archive aw.zip -DestinationPath aw -Force; Expand-Archive sbx.zip -DestinationPath sbx -Force; Expand-Archive wtx.zip -DestinationPath wtx -Force; Expand-Archive xr.zip -DestinationPath xr -Force
           New-Item -ItemType Directory engines -Force | Out-Null
           Copy-Item aw/aether.exe engines/aether.exe -Force
@@ -36,6 +40,9 @@ jobs:
           Copy-Item xr/xray.exe engines/xray.exe -Force; Copy-Item xr/LICENSE engines/xray.LICENSE-MPL-2.0.txt -Force
           Copy-Item licenses/BPB-Warp-Scanner-LICENSE.txt engines/BPB-Warp-Scanner.LICENSE-GPL-3.0.txt -Force; Copy-Item licenses/BPB-Warp-Scanner-NOTICE.md engines/BPB-Warp-Scanner.NOTICE.md -Force
           Pin engines/xray.exe 529cdb840a27ffbc3194a55706b08dbe3ada88b70fa7d10b82be7cce247d6712
+          Copy-Item wsx/warpscout.exe engines/warpscout.exe -Force
+          Copy-Item licenses/warpscout-LICENSE.txt engines/warpscout.LICENSE-MIT.txt -Force; Copy-Item licenses/warpscout-NOTICE.md engines/warpscout.NOTICE.md -Force
+          Pin engines/warpscout.exe 232597a2bb66c687b8a1ed60edf370fdf6cd996e3d932f7af45c71dc61d90703
           Remove-Item engines/README.md -ErrorAction SilentlyContinue
           Get-ChildItem engines | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
       - uses: actions/setup-go@v5
@@ -169,6 +176,8 @@ jobs:
           if (-not (Select-String -Path sb-split.json -Pattern 'geoip-ir' -Quiet)) { "IR RULES NOT IN CONFIG"; exit 1 }
           if (-not (Select-String -Path sb-default.json -Pattern 'rah-outline.exe' -Quiet)) { "OUTLINE ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
           if (-not (Select-String -Path sb-default.json -Pattern 'ciadpi.exe' -Quiet)) { "BYEDPI ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
+          if (-not (Select-String -Path sb-default.json -Pattern '"xray.exe"' -Quiet)) { "XRAY (BPB) ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
+          if (-not (Select-String -Path sb-default.json -Pattern '"warpscout.exe"' -Quiet)) { "WARPSCOUT NOT EXCLUDED FROM TUN"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
       - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
         env: { RAH_SUITE: net }
@@ -190,6 +199,16 @@ jobs:
           foreach ($c in Get-ChildItem bpbcfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append bpb-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED $($c.Name)" | Tee-Object -Append bpb-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append bpb-xray.log }
           $env:RAH_BPB_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_BPB_N = '100'; $env:RAH_OLDSCAN = '1'
           dotnet run --no-build --project tools/bpbtest/bpbtest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append bpb-xray.log
+          exit 0
+      - name: warpscout on the real warpscout.exe (v0.19.0 accepts our exact scan / NAT64 / find-sni flags) + live masque-h2 scan from the runner (real registration, in-tunnel check; informational)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:RAH_WARPSCOUT = "$PWD/engines/warpscout.exe"
+          dotnet run --project tools/wstest/wstest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object warpscout-real.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:RAH_WS_LIVE = '1'
+          dotnet run --no-build --project tools/wstest/wstest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append warpscout-real.log
           exit 0
       - name: Engine help output
         shell: pwsh
@@ -257,7 +276,7 @@ jobs:
           New-Item -ItemType Directory pkg -Force | Out-Null
           Copy-Item VPN-Engine-v8.exe,VPN-Engine-v8.exe.config -Destination pkg -ErrorAction SilentlyContinue
           Copy-Item engines -Destination pkg -Recurse
-          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
+          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: RahVPN-Windows-x64-build, path: pkg }
@@ -353,6 +372,14 @@ jobs:
           ./tools/suite/both.ps1 tools/bpbtest/bpbtest.csproj bpb-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./tools/bpbmutants.ps1 2>&1 | Tee-Object -Append bpb-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: warpscout MASQUE scan unit test (0.12.0 — masque-h2 + in-tunnel check (-P), Iran SNI then find-sni, JSON parse, NAT64 via -target, engine args = scanned endpoint + proven SNI, per-network cache, xray/warpscout outside the TUN; fake warpscout) + mutants, net8 and net48
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          ./tools/suite/both.ps1 tools/wstest/wstest.csproj ws-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/wsmutants.ps1 2>&1 | Tee-Object -Append ws-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()

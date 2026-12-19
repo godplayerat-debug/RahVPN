@@ -90,7 +90,9 @@ internal static class SingBoxConfig
 		if (hasIp) sets.Add($"{{ \"type\": \"local\", \"tag\": \"geoip-ir\", \"format\": \"binary\", \"path\": \"{Esc(geoip)}\" }}");
 		string ruleSets = sets.Count > 0 ? ",\n    \"rule_set\": [" + string.Join(", ", sets) + "]" : "";
 		// v0.11.0: rah-outline.exe (Outline / اتصال مستقیم) و ciadpi.exe (ByeDPI) هم مستقیم می‌روند؛ وگرنه ترافیک خودشان دوباره وارد تونل می‌شد (حلقه)
-		string procs = "[\"aether.exe\", \"sing-box.exe\", \"psiphon-tunnel-core.exe\", \"rah-outline.exe\", \"ciadpi.exe\"]";
+		// 0.12.0-test fix: xray.exe (BPB WireGuard engine) and warpscout.exe (MASQUE scan; find-sni can outlive the race) go direct too —
+		// without it, once the TUN is up their own packets to Cloudflare loop back into the tunnel they serve or measure
+		string procs = "[\"aether.exe\", \"sing-box.exe\", \"psiphon-tunnel-core.exe\", \"rah-outline.exe\", \"ciadpi.exe\", \"xray.exe\", \"warpscout.exe\"]";
 		// 0.11.6 fix: rah-outline asks DNS over TCP 53 (8.8.8.8, 1.1.1.1, …) when DoH is blocked; «hijack-dns» came before the engine rule,
 		// so after TUN up those queries were answered by sing-box (dns-engine = the ISP resolver: injected/timeouts) and Direct lost
 		// YouTube/Google (field test 2026-12-18, 9792c05: youtube 0/3, google 1/3). Engines' TCP 53 to public resolvers now goes direct

@@ -336,7 +336,7 @@ namespace Rah { static class P {
 			Ok("TUN MTU = sing-box default 9000 (0.11.5: 1400, ~6x the packets through Wintun + the system stack)", ps.Contains("\"mtu\": 9000,") && SingBoxConfig.TunMtu == 9000);
 			Ok("engine DNS and TUN name land in the config", ps.Contains("\"tag\": \"dns-engine\", \"server\": \"10.0.0.1\"") && ps.Contains("\"interface_name\": \"RahVPN2\""));
 			// 0.11.6 fix (field test 9792c05, Direct): rah-outline's DNS over TCP 53 was hijacked by sing-box after TUN up (youtube 0/3, google 1/3)
-			int iEng53 = wg.IndexOf("{ \"type\": \"logical\", \"mode\": \"and\", \"rules\": [{ \"process_name\": [\"aether.exe\", \"sing-box.exe\", \"psiphon-tunnel-core.exe\", \"rah-outline.exe\", \"ciadpi.exe\"], \"network\": \"tcp\", \"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }], \"outbound\": \"direct\" }");
+			int iEng53 = wg.IndexOf("{ \"type\": \"logical\", \"mode\": \"and\", \"rules\": [{ \"process_name\": [\"aether.exe\", \"sing-box.exe\", \"psiphon-tunnel-core.exe\", \"rah-outline.exe\", \"ciadpi.exe\", \"xray.exe\", \"warpscout.exe\"], \"network\": \"tcp\", \"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }], \"outbound\": \"direct\" }");
 			int iHijack = wg.IndexOf("{ \"protocol\": \"dns\", \"action\": \"hijack-dns\" }"), iSniff = wg.IndexOf("{ \"action\": \"sniff\" }");
 			Ok("REPRO engines' DNS over TCP 53 to public resolvers goes direct BEFORE hijack-dns (private/TUN DNS still hijacked)", iEng53 > iSniff && iSniff >= 0 && iHijack > iEng53, $"sniff {iSniff} eng53 {iEng53} hijack {iHijack}");
 			Ok("…in every config (split «only» mode too)", only.IndexOf("\"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }") is int k53 && k53 > 0 && k53 < only.IndexOf("\"hijack-dns\""));

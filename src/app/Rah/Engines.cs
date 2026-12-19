@@ -96,7 +96,7 @@ internal sealed class Proc : IDisposable
 		try { using var k = Process.Start(new ProcessStartInfo("taskkill", $"/PID {pid} /T /F") { UseShellExecute = false, CreateNoWindow = true }); k.WaitForExit(5000); } catch { }
 	}
 	/// <summary>نام پردازش همهٔ موتورها (v0.11.0: rah-outline هم؛ «ترمیم اینترنت سیستم» و پاک‌سازی قبل از مسابقه آن را هم می‌بندند).</summary>
-	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi", "xray" }; // 0.12.0: xray = BPB WARP
+	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi", "xray", "warpscout" }; // 0.12.0: xray = BPB WARP; warpscout = MASQUE scan
 	/// <summary>تعداد موتورهای در حال اجرا از پوشهٔ engines ما.</summary>
 	internal static int CountOurs()
 	{
@@ -177,6 +177,12 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool BpbEligible; internal volatile bool OnBpb;
 	/// <summary>0.12.0-test: BPB result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
 	internal static Task<BpbWarpScan.Outcome> Bpb;
+	/// <summary>0.12.0-test: warpscout key of this method's MASQUE-over-HTTP/2 hop (WarpscoutPlan.Key; null = none) and whether it runs on a warpscout endpoint.</summary>
+	internal readonly string WsKey; internal volatile bool OnWs;
+	/// <summary>0.12.0-test: warpscout result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
+	internal static Task<WarpscoutScan.Outcome> Ws;
+	/// <summary>0.12.0-test: the constructor's arg builder (bind port, scan mode, configs), kept for args decided later (warpscout).</summary>
+	readonly Func<string, string> build;
 	/// <summary>v0.11.2: همان args بدون --psiphon-region (فقط WARP از داخل Psiphon با کشور انتخابی)؛ null = کشوری انتخاب نشده.</summary>
 	readonly string argsAuto; volatile bool regionDropped;
 	/// <summary>0.11.5-test: آرگومان‌ها بدون نشانی اسکن‌شده (جایگزین اگر با آن نشانی وصل نشد) و متن نشانی برای لاگ.</summary>
@@ -287,14 +293,41 @@ internal sealed class Candidate : IDisposable
 				+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
 			return $"{a} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
 		}
-		rawArgs = args;
+		rawArgs = args; build = Build;
 		BpbEligible = BpbPlan.Eligible(name, args);
+		WsKey = WarpscoutPlan.Key(name, args);
 		// 0.11.5-test: نشانی اسکن‌شده (ScanPlan.Inject)؛ اگر تا Level.PeerFallbackSec وصل نشد، همان آرگومان‌های قبلی (اسکن خود موتور)
 		var inj = ScanPlan.Inject(name, args, Picks);
 		this.args = Build(inj ?? args);
 		if (inj != null) { argsNoPeer = Build(args); PeerNote = ScanPlan.PeerOf(inj); ScanKey = ScanPlan.KeyOf(name, args); scanEp = Picks?.Get(ScanKey); }
 		if (Reverse && RoutePlan.HasRegion(this.args)) argsAuto = RoutePlan.WithoutRegion(this.args);
 		if (BpbEligible && Bpb != null) PeerNote = "BPB-Warp-Scanner";
+		if (WsKey != null && Ws != null && inj == null) PeerNote = "warpscout";
+	}
+
+	/// <summary>
+	/// 0.12.0-test: MASQUE over HTTP/2 on a warpscout endpoint (WarpscoutPlan / WarpscoutScan). Waits for this race's warpscout result
+	/// (cache = instant, scan = its batches, capped by WarpscoutPlan.WaitMs); with an endpoint the engine stays aether, given that
+	/// endpoint (--peer / NAT64 --peer / mim --mim-outer) and the SNI the scan proved (--masque-sni). No result → aether with its own
+	/// scan, as before. Not connected by Level.PeerFallbackSec → DropPeerIfDue: aether's own scan + this key forgotten for the network.
+	/// </summary>
+	internal async Task PrepareWarpscoutAsync(CancellationToken ct)
+	{
+		if (WsKey == null || Ws == null || OnWs || peerDropped) return;
+		WarpscoutScan.Outcome o = null;
+		Stage = "اسکن warpscout (MASQUE)";
+		try { if (await Task.WhenAny(Ws, Task.Delay(WarpscoutPlan.WaitMs(Level), ct)) == Ws) o = Ws.Result; } catch (OperationCanceledException) { throw; } catch { }
+		Stage = null;
+		var r = o?.For(WsKey);
+		var inj = r == null ? null : WarpscoutPlan.EngineArgs(Name, rawArgs, WsKey, r.Best, o.Sni);
+		if (inj == null) { if (PeerNote == "warpscout") PeerNote = null; Notice = "warpscout نشانی MASQUE نداد؛ MASQUE با اسکن خود موتور"; return; }
+		lock (pl)
+		{
+			argsNoPeer ??= args; // fallback: the aether args this method had (its own scan)
+			args = build(inj); OnWs = true;
+			ScanKey = WarpscoutPlan.ScanKey(WsKey); scanEp = ScanPlan.Ep.Parse(r.Best);
+			PeerNote = "warpscout " + ScanPlan.PeerOf(inj) + " SNI " + o.Sni + (r.FromCache ? " (حافظهٔ همین شبکه)" : "");
+		}
 	}
 
 	/// <summary>
@@ -357,6 +390,7 @@ internal sealed class Candidate : IDisposable
 			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
 			args = argsNoPeer;
 			if (OnBpb) { OnBpb = false; exe = "aether.exe"; _ = Task.Run(() => BpbWarpScan.Forget(NetWatch.UplinkId)); }
+			if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }
 			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
 		Stage = "نشانی اسکن‌شده جواب نداد → اسکن موتور";
@@ -493,6 +527,7 @@ internal sealed class Candidate : IDisposable
 		try
 		{
 			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); } // زمان اتصال (Took) بدون انتظار صف
+			await PrepareWarpscoutAsync(ct); if (OnWs) sw.Restart(); // 0.12.0-test: MASQUE waits for warpscout; PeerFallbackSec counts from aether start
 			await PrepareBpbAsync(ct); if (OnBpb) sw.Restart(); // 0.12.0-test: PeerFallbackSec counts from xray start, not the scan
 			if (!Spawn(ct)) return false;
 			int restarts = 0;
@@ -547,7 +582,8 @@ internal sealed class Candidate : IDisposable
 				helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name);
 			}
 			// v0.12.0: حالت ترکیبی — موتورهای WARP هم‌زمان با موتور اصلی باز می‌شوند تا از لحظهٔ اتصال گرم باشند
-			if (Hybrid) foreach (var w in warps) { await w.PrepareBpbAsync(ct); w.Spawn(ct); } // 0.12.0-test: hybrid-wg on BPB endpoints too
+			// 0.12.0-test: hybrid-wg on BPB endpoints, hybrid-masque on warpscout endpoints; each WARP engine starts as soon as its own scan is ready
+			if (Hybrid) await Task.WhenAll(warps.Select(async w => { await w.PrepareWarpscoutAsync(ct); await w.PrepareBpbAsync(ct); w.Spawn(ct); }));
 			// 0.11.5-test: موتورهای WARP ترکیبی RunAsync ندارند؛ اگر با نشانی اسکن‌شده تا Level.PeerFallbackSec جواب ندادند، با اسکن خودشان
 			if (Hybrid && warps.Any(w => w.PeerNote != null))
 				_ = Task.Run(async () =>
@@ -928,6 +964,30 @@ internal sealed class Tunnel : IDisposable
 			_ = Candidate.Bpb.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
 			log.Report(cachedBpb != null ? $"BPB-Warp-Scanner: نشانی‌های WireGuard این شبکه از اسکن قبلی ({cachedBpb.Ranked.Count} نشانی، بدون اسکن تازه)"
 				: $"BPB-Warp-Scanner: اسکن {bpbCount} نشانی WireGuard با نویز UDP ({BpbWarp.NoiseType} {BpbWarp.NoisePacket} بایت، {BpbWarp.NoiseDelay} میلی‌ثانیه ×{BpbWarp.NoiseCount}) و آزمون تأخیر واقعی (Xray)");
+		}
+		// 0.12.0-test: MASQUE over HTTP/2 endpoints come from warpscout (WarpscoutScan) instead of the app's TCP+TLS scan «masque4» /
+		// «masque-nat64-<cc>». Cached per network and key → instant; otherwise warpscout scans in the background and only the MASQUE
+		// engines wait for it (WarpscoutPlan.WaitMs).
+		Candidate.Ws = null;
+		var wsKeys = need.Where(WarpscoutPlan.IsKey).ToList();
+		if (wsKeys.Count > 0 && File.Exists(Paths.Engine(WarpscoutPlan.Exe)))
+		{
+			foreach (var k in wsKeys) need.Remove(k);
+			WarpscoutScan.Adopt = p => Job.Add(p);
+			var wsJobs = WarpscoutScan.Jobs(wsKeys, RoutePlan.Nat64Prefixes);
+			int wsSample = WarpscoutPlan.SampleFor(lv);
+			string wsNet = NetWatch.UplinkId; bool wsFresh = Candidate.FreshScan;
+			Candidate.Ws = Task.Run(() => WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct));
+			_ = Candidate.Ws.ContinueWith(t =>
+			{
+				if (t.Status != TaskStatus.RanToCompletion) return;
+				foreach (var line in t.Result.Lines) log.Report(line);
+				t.Result.SniSearch?.ContinueWith(s => log.Report(s.Status == TaskStatus.RanToCompletion && s.Result != null
+					? $"warpscout find-sni: SNI {s.Result} passes this network → the next connect scans MASQUE with it"
+					: "warpscout find-sni: no SNI got a MASQUE endpoint through on this network"), TaskScheduler.Default);
+			}, TaskScheduler.Default);
+			log.Report($"warpscout {WarpscoutPlan.Version}: MASQUE ({WarpscoutPlan.Proto}) endpoints for {string.Join(", ", wsJobs.Select(j => j.Key))} — in-tunnel check (-P), "
+				+ $"{WarpscoutPlan.Targets(wsSample)} endpoints, SNI {WarpscoutScan.SniFor(wsNet)}" + (wsFresh ? " (fresh scan)" : " (this network's cache first)"));
 		}
 		var scanTask = EndpointScan.RunAsync(need, RoutePlan.Nat64Prefixes, lv, ct);
 		bool v6 = LastV6 = await v6Task;
