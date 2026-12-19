@@ -117,7 +117,7 @@ RahVpnService.kt|||service-cut-not-excluded|||            RouteCuts.shared.cut(w
 Engines.kt|||race-no-route-filter|||                all = f.kept|||                all = all
 # 0.11.9: in-tunnel latency (Windows ff4c914); LatencyTest must FAIL for each
 Diag.kt|||latency-first-sample-short|||firstMs: Int = maxOf(timeoutMs, FIRST_SAMPLE_TIMEOUT_MS)|||firstMs: Int = timeoutMs
-Diag.kt|||latency-http-for-engines|||    fun tlsFor(outline: Boolean, hybrid: Boolean) = outline && !hybrid|||    fun tlsFor(outline: Boolean, hybrid: Boolean) = false
+Diag.kt|||latency-http-for-engines|||    fun tlsFor(outline: Boolean, hybrid: Boolean) = outline || hybrid|||    fun tlsFor(outline: Boolean, hybrid: Boolean) = false
 RahVpnService.kt|||latency-awaited-by-watchdog|||            if (!pinging) {|||            if (true) {
 # 0.11.9: Psiphon near-exit pair (Windows b8917b7); PlanTest must FAIL
 Plan.kt|||psiphon-no-near|||            if (pr.isEmpty()) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,|||            if (false) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,

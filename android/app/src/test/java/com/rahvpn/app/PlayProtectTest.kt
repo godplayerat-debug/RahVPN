@@ -32,4 +32,17 @@ class PlayProtectTest {
         assertTrue(f("src/debug/java/com/rahvpn/app/TestHook.kt").exists())
         assertTrue("self-update permission kept (owner decides later)", main.contains("android.permission.REQUEST_INSTALL_PACKAGES"))
     }
+
+    /** 0.11.9 fix (CI emulator, Android 11): every race crashed «race-drop» — NoSuchMethodError LinkedHashSet.reversed() in Candidate.killAll.
+     *  compileSdk 35 = Java 21 SequencedCollection members (reversed/getFirst/getLast/removeFirst/removeLast/addFirst/addLast), which Kotlin
+     *  prefers over the stdlib extensions; they exist only on Android 15+. The APK-level guard is apkmanifest.py (dex method refs). */
+    @Test fun noApi35OnlyCollectionCalls() {
+        val dir = f("src/main/java/com/rahvpn/app")
+        val bad = dir.listFiles()!!.filter { it.name.endsWith(".kt") }.flatMap { kt -> kt.readLines().mapIndexedNotNull { i, l ->
+            val code = l.substringBefore("//")
+            if (Regex("""\.(reversed|getFirst|getLast)\(\)""").containsMatchIn(code)) "${kt.name}:${i + 1}: ${l.trim()}" else null } }
+        assertTrue("Java 21-only collection calls (crash below Android 15): $bad", bad.isEmpty())
+        val e = dir.resolve("Engines.kt").readText()
+        assertTrue("killAll walks the process tree children-last with the stdlib view", e.contains("all.toList().asReversed().forEach {"))
+    }
 }

@@ -561,7 +561,9 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 val all = LinkedHashSet<Int>()
                 fun walk(p: Int) { if (p != me && all.add(p)) kids[p]?.forEach { walk(it) } }
                 roots.forEach { if (tab.containsKey(it)) walk(it) }
-                all.reversed().forEach { try { android.system.Os.kill(it, 9) } catch (_: Exception) { try { android.os.Process.killProcess(it) } catch (_: Exception) { } } }
+                // 0.11.9 fix: not all.reversed() — with compileSdk 35 Kotlin binds it to Java 21 LinkedHashSet.reversed() (Android 15+ only):
+                // NoSuchMethodError «race-drop» crashed every race on Android 11 (CI emulator). asReversed() is the stdlib view.
+                all.toList().asReversed().forEach { try { android.system.Os.kill(it, 9) } catch (_: Exception) { try { android.os.Process.killProcess(it) } catch (_: Exception) { } } }
                 if (all.isEmpty()) return
                 Thread.sleep(200)
             }

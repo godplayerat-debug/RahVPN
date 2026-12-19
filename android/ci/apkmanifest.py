@@ -3,6 +3,7 @@
 #   release APKs: targetSdkVersion = TARGET, and NO exported test receiver (com.rahvpn.app.TestHook) and NO android.permission.DUMP entry
 #                 (the CI test hook is debug-only: android/app/src/debug/AndroidManifest.xml);
 #   debug APK:    the test hook IS there (exported, guarded by DUMP) so the emulator smoke test can drive split tunnel / notifications.
+# Both: no dex call to a Java 21 SequencedCollection member (Android 15+ only; see check_api35).
 # Also prints the permissions (REQUEST_INSTALL_PACKAGES = in-app self-update, kept on purpose; owner decides later).
 # Usage: python3 android/ci/apkmanifest.py release|debug TARGET APK...
 import struct, sys, zipfile
@@ -36,6 +37,42 @@ def elements(apk):
         off += sz
     return out, s
 
+# 0.11.9 fix (emulator smoke: every race crashed «race-drop» with NoSuchMethodError LinkedHashSet.reversed()): compileSdk 35 exposes the
+# Java 21 SequencedCollection members (reversed/getFirst/getLast/removeFirst/removeLast/addFirst/addLast/putFirst/putLast/sequenced*),
+# and Kotlin binds `x.reversed()` / `list.removeFirst()` to them instead of the stdlib extensions. They exist only on Android 15+
+# (minSdk is lower), so any such call crashes older phones. Scan every classes*.dex method reference for them.
+SEQ_NAMES = {"reversed", "getFirst", "getLast", "removeFirst", "removeLast", "addFirst", "addLast", "putFirst", "putLast",
+             "sequencedKeySet", "sequencedValues", "sequencedEntrySet", "firstEntry", "lastEntry", "pollFirstEntry", "pollLastEntry"}
+# types that had these members long before API 35 (Deque / NavigableMap / NavigableSet families)
+OLD_OK = {"Ljava/util/Deque;", "Ljava/util/ArrayDeque;", "Ljava/util/LinkedList;", "Ljava/util/concurrent/BlockingDeque;",
+          "Ljava/util/concurrent/LinkedBlockingDeque;", "Ljava/util/concurrent/ConcurrentLinkedDeque;", "Ljava/util/NavigableMap;",
+          "Ljava/util/TreeMap;", "Ljava/util/concurrent/ConcurrentSkipListMap;", "Ljava/util/concurrent/ConcurrentNavigableMap;"}
+SEQ_TYPES = ("Ljava/util/List;", "Ljava/util/ArrayList;", "Ljava/util/AbstractList;", "Ljava/util/Vector;", "Ljava/util/Stack;",
+             "Ljava/util/Collection;", "Ljava/util/Set;", "Ljava/util/LinkedHashSet;", "Ljava/util/SortedSet;", "Ljava/util/NavigableSet;",
+             "Ljava/util/TreeSet;", "Ljava/util/Map;", "Ljava/util/LinkedHashMap;", "Ljava/util/SortedMap;", "Ljava/util/concurrent/CopyOnWriteArrayList;")
+
+def dex_api35_refs(d):
+    def u(o): return struct.unpack_from("<I", d, o)[0]
+    def sstr(i):
+        p = u(u(0x3C) + 4 * i)
+        while d[p] & 0x80: p += 1          # skip uleb128 utf16 length
+        p += 1; e = d.index(b"\0", p); return d[p:e].decode("utf8", "replace")
+    tid = u(0x44); mn, mo = u(0x58), u(0x5C); out = set()
+    def tname(i): return sstr(u(tid + 4 * i))
+    for k in range(mn):
+        cls, _, name = struct.unpack_from("<HHI", d, mo + 8 * k)
+        c = tname(cls); n = sstr(name)
+        if c.startswith("Ljava/util/Sequenced") or (n in SEQ_NAMES and c in SEQ_TYPES and c not in OLD_OK):
+            out.add(f"{c}->{n}")
+    return sorted(out)
+
+def check_api35(apk):
+    z = zipfile.ZipFile(apk); bad = []
+    for n in z.namelist():
+        if n.startswith("classes") and n.endswith(".dex"):
+            for r in dex_api35_refs(z.read(n)): bad.append(f"{apk}: {n} calls {r} (Java 21 SequencedCollection member, Android 15+ only → NoSuchMethodError on older phones; use asReversed()/first()/last()/removeAt(0))")
+    return bad
+
 def check(kind, target, apk):
     els, strings = elements(apk)
     bad = []
@@ -51,7 +88,8 @@ def check(kind, target, apk):
         if dump: bad.append(f"{apk}: release APK still names android.permission.DUMP")
     else:
         if not hooks or hooks[0].get("permission") != "android.permission.DUMP": bad.append(f"{apk}: debug APK lacks the DUMP-guarded TestHook the smoke test needs")
-    return bad
+    api = check_api35(apk); print(f"  API-35-only collection calls in dex: {len(api)}")
+    return bad + api
 
 if __name__ == "__main__":
     if len(sys.argv) < 4 or sys.argv[1] not in ("release", "debug"):
