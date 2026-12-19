@@ -24,5 +24,7 @@ function Read-Workflow($path) {
 # mutant lines in a step's output: «mutant X killed…» / «killed: X» count as killed; SURVIVED / BROKEN / WEAK / pattern not found as problems
 function Count-Mutants($txt) {
   $k = @($txt | Select-String '(?i)(^|\s)(mutant\b.*\bkilled|killed:)').Count
-  $p = @($txt | Select-String 'SURVIVED|BROKEN|WEAK:|pattern not found').Count
+  # case-sensitive: the mutant scripts print SURVIVED / BROKEN / WEAK: / «pattern not found» exactly; the E203 test's own passing
+  # lines say «DNS broken = browsing broken» / «DNS through the tunnel broken» (local report counted them as 2 problems)
+  $p = @($txt | Select-String -CaseSensitive 'SURVIVED|BROKEN|WEAK:|pattern not found').Count
   return $k, $p }

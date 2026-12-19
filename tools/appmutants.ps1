@@ -49,7 +49,7 @@ foreach ($m in $mutants) {
     if ($rc -ne 0) { Log "BROKEN MUTANT (does not build): $($m.n) $($b | Select-Object -First 2)"; $bad++; continue }
   }
   $res = & $m.t 2>&1; $rc = $LASTEXITCODE
-  $why = $res | Select-String 'FAIL' | Select-Object -First 1
+  $why = $res | Select-String -CaseSensitive 'FAIL' | Select-Object -First 1   # case-sensitive: «fxfail=0» in hybrid stats lines is not a failure
   if ($rc -eq 0) { Log "SURVIVED: $($m.n) — the real test passes without this part ($([int]((Get-Date) - $t0).TotalSeconds) s)"; $bad++ }
   else { Log "mutant $($m.n) killed: $why ($([int]((Get-Date) - $t0).TotalSeconds) s)" }
 }
@@ -58,3 +58,6 @@ Get-Process aether, sing-box, rah-outline, ciadpi, psiphon-tunnel-core -ErrorAct
 Start-Sleep 2; Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
 if ($bad) { Log "APP MUTANTS: $bad problem(s)"; exit 1 }
 Log 'ALL APP MUTANTS KILLED'
+# explicit: $LASTEXITCODE still holds the last (killed = failing) mutant test's exit code, and the CI pwsh wrapper exits with it
+# (CI 50446407481: «ALL APP MUTANTS KILLED», step failed with exit code 1)
+exit 0
