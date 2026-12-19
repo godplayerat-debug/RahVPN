@@ -246,6 +246,11 @@ static class P {
 		var reg = Http(200, RegJson, 0); var net = Http(204, "", 0); var slow = Http(204, "", 150);
 		string regUrl = $"http://127.0.0.1:{reg.Port}/v0a4005/reg", netUrl = $"http://127.0.0.1:{net.Port}/generate_204";
 
+		// test harness only: one discarded network test first. BPB's jitter is the mean gap of the SORTED latencies = range/(n-1), so
+		// a single cold-start outlier (JIT of the HTTP stack + the fake server's first accept: ~495 ms on a busy runner, CI 50512647155)
+		// made the loopback «network» moderate (jitter 5.0 ms) → 5 tries instead of 3 — not what scenario 1 is about.
+		var warm = await BpbWarpScan.NetworkAsync(CancellationToken.None, netUrl);
+		Console.WriteLine($"     (warm-up network test: median {warm.Median} ms, jitter {warm.Jitter:0.0} ms)");
 		// 1) fresh scan, good network → 3 tries per endpoint, BPB stagger, ranking by real delay, silent endpoints dropped
 		var sw = Stopwatch.StartNew();
 		var o = await BpbWarpScan.RunAsync(xray, "{net-A}", 20, false, CancellationToken.None, regUrl, netUrl);
