@@ -32,3 +32,23 @@ versionName 0.11.10, versionCode 1110 (> 1109 = android-v0.11.9). Package com.ra
 ## Not done here
 - No upload to VirusTotal or Google (appeal is a draft only). Not tagged/released.
 - 16 KB page-size alignment of the bundled engines was not changed (separate topic).
+
+## BIG BUG fix: fast disconnect/reconnect killed the phone's internet (same branch, after 252bf48)
+Field: toggling Disconnect/Connect quickly left the phone without internet until RahVPN was force-closed (sometimes airplane mode).
+Root cause: `ACTION_STOP` called `stopSelf()`, which also destroys the service when a new Connect is already queued; the next start ran
+in a **new service instance** while the old instance's connect thread kept going. Generation, TUN fd, hev and the active engine were
+per-instance fields, so a stop from the new instance never closed the old instance's TUN, and `killStale` killed its engine → a TUN
+without an engine swallowed all traffic. A tap on Disconnect before the service had taken the Connect (State still Off) was also dropped.
+
+| Change | Test |
+|---|---|
+| `TunGate` (TunSession.kt, one per process in `RahVpnService.gate`): shared generation, one TUN + hev/split-proxy pump + one engine; a stale generation never opens a TUN or adopts an engine; a new TUN closes the old; hev failing closes the TUN; stop/new connect close the TUN fd and hand the engine back to be killed (`stopGracefully` + `killStale` in the Disposer) | TunSessionTest (gate tests, `rapidToggleLeavesNoTunAndNoEngine`) |
+| Serialized start/stop: every connect/repair runs in `gate.exclusive(my)`; a new connect waits until the old worker (race/verify/watchdog/teardown) has fully left, then drains the Disposer and kills stale engines before its race | `newConnectWaitsForOldTeardown`, `supersededConnectNeverRuns` |
+| `stopSelfResult(startId)` (a queued Connect keeps the service); `onDestroy` cancels any TUN, engine or running connect; `RahVpnService.starting` so Disconnect right after Connect is sent and a fast second tap is a stop, never a second connect | `serviceUsesOneProcessWideGate` |
+| Engine-down rule `EngineDown.recover`: engine died, stalled (no data / LinkHealth restart) or the first in-tunnel check failed → TUN removed at once (normal internet), wait for the uplink, backoff 1/2/4 s (cap 8), restart engine outside the tunnel, data through its SOCKS, only then rebuild TUN and check data through it; failed → TUN removed again. Cap 3 recoveries per 5 min (`RecoveryBudget`, shared, cleared on a user connect); then fresh race (auto-reconnect budget) or clean stop. The engine is never restarted under a live TUN | `engineDown*`, `noTunWithoutWorkingEngine`, `tunWithoutDataIsRemovedAgain`, `recoveryCapThreePerFiveMinutes`, `cancelStopsRecoveryWithoutTun`, `networkDownUsesNoBudget`, `serviceEngineDownRule` |
+| «متصل» only after the in-tunnel data check (was «connected-first» at TUN up; owner decision for this fix). TUN up shows «در حال اتصال • بررسی عبور داده…» | `serviceEngineDownRule`, WiringTest.stabilityPortWired (updated) |
+| Emulator: `android/ci/toggle.sh` (CI job `toggle`, API 30): ~20 fast toggles (incl. double taps, gaps 0.1–20 s), then no tun interface, no engine process, `RAH_STATE tuns=0 pump=false` (debug TestHook `TEST_STATE`), shell internet works; one connect → exactly one tun, `tuns=1`, data; disconnect → clean. `before` leg = 252bf48 debug APK, informational | job `toggle (after)` must pass |
+
+Mutants: android/ci/dbgmutants.txt section «0.11.11 BIG BUG» (28: 18 TunSession, 9 service, 1 UI; TunSessionTest added to dbgmutants.sh).
+Removed mutants that encoded the old behaviour: service-no-restart, service-verify-then-on, service-nodata-fails, service-dead-engine-teardown.
+versionName/versionCode not changed (still 0.11.10 / 1110).

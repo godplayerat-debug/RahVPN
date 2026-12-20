@@ -24,7 +24,6 @@ LinkHealth.kt|||netback-no-restart|||            if (sec(now - lastRestart) >= N
 LinkHealth.kt|||no-reconnect-cap|||            return a.size < MAX_AUTO_RECONNECTS|||            return true
 RahVpnService.kt|||service-old-verify|||val accepted = t != null && VerifyRule.accept(|||val accepted = t != null && t.ip == w.trace?.ip && VerifyRule.accept(
 RahVpnService.kt|||service-fixed-timeout|||            val okData = Trace.viaSocks(w.port, to) != null|||            val okData = Trace.viaSocks(w.port, 4000) != null
-RahVpnService.kt|||service-no-restart|||                    synchronized(this) { if (my == gen) w.restartEngine() }|||
 RahVpnService.kt|||service-240s-cap|||        val capMs = ConnectWait.attemptCap(mode, wait) * 1000L|||        val capMs = 240_000L
 Engines.kt|||race-no-waves|||            StartPlan.delays(all.map { it.spec }).forEachIndexed { i, d -> all[i].startAfter(d) }|||
 Engines.kt|||race-no-port-wait|||            val busy = waitPortsFree(all.flatMap { it.localPorts })|||            val busy = emptyList<Int>()
@@ -47,15 +46,12 @@ Plan.kt|||foreign-1.5x|||foreignMs <= bestMs * TOLERANCE + SLACK_MS)|||foreignMs
 Plan.kt|||foreign-label-only|||    fun isForeign(label: Boolean, loc: String?): Boolean = if (loc.isNullOrEmpty()) label else !loc.equals("IR", ignoreCase = true)|||    fun isForeign(label: Boolean, loc: String?): Boolean = label
 Plan.kt|||disposer-sync|||        synchronized(this) { pending++ }\n        ex.execute {|||        synchronized(this) { pending++ }\n        run {
 Plan.kt|||drain-no-wait|||        return try { f.get(maxMs, java.util.concurrent.TimeUnit.MILLISECONDS); true } catch (_: Exception) { false }|||        return true
-RahVpnService.kt|||service-verify-then-on|||        State.socksPort = w.port; State.ping = -1; State.noData = false\n        State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • بررسی عبور داده…", w.title, w.name)|||        State.socksPort = w.port; State.ping = -1; State.noData = false
-RahVpnService.kt|||service-nodata-fails|||            Candidate.freshScan = true\n            State.noData = true|||            fail(my, Err.note(Err.NoSystemTraffic, "روش ${w.name}")); return\n            State.noData = true
 RahVpnService.kt|||service-own-history|||        val lh = LinkHealth(history = reconnects);|||        val lh = LinkHealth();
 RahVpnService.kt|||service-no-retry|||if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.RaceFailed|||if (true) fail(my, Err.note(Err.RaceFailed
 RahVpnService.kt|||service-sync-dispose|||        disposer.post {\n            a?.stopGracefully()|||        run {\n            a?.stopGracefully()
 RahVpnService.kt|||service-no-drain|||        if (!disposer.drain(15_000)) State.log(|||        if (false) State.log(
 RahVpnService.kt|||service-no-netchange|||                lh.netChanged(false)\n|||\n
 RahVpnService.kt|||service-sleep-not-wake|||            synchronized(wake) { wake.wait(lh.nextDelayMs.toLong()) }|||            Thread.sleep(lh.nextDelayMs.toLong())
-RahVpnService.kt|||service-dead-engine-teardown|||                if (respawns.take(System.currentTimeMillis())) {|||                if (false) {
 RahVpnService.kt|||service-manual-keeps-history|||                if (!auto) reconnects.clear()|||
 Engines.kt|||race-foreign-label|||judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc), el()|||judge.connected(c.name, c.foreign, el()
 RaceJudge.kt|||race-foreign-any-latency|||foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS|||foreign >= 0
@@ -123,3 +119,31 @@ RahVpnService.kt|||latency-awaited-by-watchdog|||            if (!pinging) {||| 
 Plan.kt|||psiphon-no-near|||            if (pr.isEmpty()) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,|||            if (false) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,
 Plan.kt|||psiphon-near-ignores-user-country|||            if (pr.isEmpty()) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,|||            if (true) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,
 Plan.kt|||psiphon-near-late-wave|||        if (n == "psiphon" || n == Plan.PSIPHON_NEAR_NAME || n == "wg"|||        if (n == "psiphon" || n == "wg"
+# 0.11.11 BIG BUG (rapid toggle kills the phone's internet): TunSessionTest (+ WiringTest) must FAIL for each
+TunSession.kt|||gate-stale-opens|||        if (my != gen) return null\n        dropLocked()|||        dropLocked()
+TunSession.kt|||gate-two-tuns|||        dropLocked()\n        val t = open() ?: return null|||        val t = open() ?: return null
+TunSession.kt|||gate-cancel-keeps-tun|||    fun cancel(): E? = synchronized(lock) { val e = closeLocked(); gen++; e }|||    fun cancel(): E? = synchronized(lock) { val e = engine; engine = null; gen++; e }
+TunSession.kt|||gate-cancel-keeps-engine|||    private fun closeLocked(): E? { dropLocked(); val e = engine; engine = null; return e }|||    private fun closeLocked(): E? { dropLocked(); return null }
+TunSession.kt|||gate-begin-no-close|||    fun begin(): Pair<Int, E?> = synchronized(lock) { val e = closeLocked(); gen++; gen to e }|||    fun begin(): Pair<Int, E?> = synchronized(lock) { gen++; gen to null }
+TunSession.kt|||gate-pump-fail-keeps-tun|||        if (!ok) { dropLocked(); throw IllegalStateException("pump did not start") }|||        if (!ok) throw IllegalStateException("pump did not start")
+TunSession.kt|||gate-adopt-stale|||    fun adopt(my: Int, e: E): Boolean = synchronized(lock) { if (my != gen) return false; engine = e; true }|||    fun adopt(my: Int, e: E): Boolean = synchronized(lock) { engine = e; true }
+TunSession.kt|||gate-no-serial|||        while (my == gen && !locked) {|||        while (false) {
+TunSession.kt|||gate-superseded-runs|||        if (my != gen) { if (locked) run.unlock(); return null }|||
+TunSession.kt|||gate-drop-keeps-pump|||        if (pumpUp) { pumpUp = false; try { stopPump() } catch (_: Throwable) { } }|||
+TunSession.kt|||down-no-first-drop|||        o.dropTun()\n        while (true) {|||        while (true) {
+TunSession.kt|||down-tun-without-socks|||            if (!o.socksOk()) { o.log(|||            if (false && !o.socksOk()) { o.log(
+TunSession.kt|||down-connected-before-data|||            if (o.tunOk()) { o.connected(); return Result.Recovered }|||            if (true) { o.connected(); return Result.Recovered }
+TunSession.kt|||down-keep-dead-tun|||            o.log("TUN rebuilt but no data through it → TUN removed again")\n            o.dropTun()|||            o.log("TUN rebuilt but no data through it → TUN removed again")
+TunSession.kt|||down-no-cap|||        if (times.size >= max) return null|||
+TunSession.kt|||down-no-backoff|||        val d = backoffMs(times.size); times.addLast(now); return d|||        times.addLast(now); return 0L
+TunSession.kt|||down-cancel-builds-tun|||            if (o.cancelled()) { o.dropTun(); return Result.Cancelled }|||
+TunSession.kt|||down-net-uses-budget|||            if (!o.waitNetwork()) return if (o.cancelled()) Result.Cancelled else Result.GaveUp\n            val wait = budget.next(now()) ?: return Result.GaveUp|||            val wait = budget.next(now()) ?: return Result.GaveUp\n            if (!o.waitNetwork()) return if (o.cancelled()) Result.Cancelled else Result.GaveUp
+RahVpnService.kt|||svc-gen-per-instance|||    private val gen: Int get() = gate.gen|||    @Volatile private var gen = 0
+RahVpnService.kt|||svc-stop-kills-queued-connect|||stopForegroundCompat(); stopSelfResult(startId); return START_NOT_STICKY|||stopForegroundCompat(); stopSelf(); return START_NOT_STICKY
+RahVpnService.kt|||svc-no-serial|||gate.exclusive(my, onTimeout = { State.log("کار اتصال قبلی بیش از ۶۰ ثانیه تمام نشد"); android.util.Log.i("RahVPN", "RAH_SERIAL_TIMEOUT") }) { connect(mode, my, auto) }|||connect(mode, my, auto)
+RahVpnService.kt|||svc-destroy-keeps-worker|||override fun onDestroy() { if (gate.hasTun || gate.activeEngine != null || gate.busy) teardown(|||override fun onDestroy() { if (gate.hasTun) teardown(
+RahVpnService.kt|||svc-on-before-verify|||        State.set(State.S.Connecting, "روش ${w.name} • تونل بالا • بررسی عبور داده…", w.title, w.name)|||        State.set(State.S.On, "روش ${w.name} • تونل بالا • بررسی عبور داده…", w.title, w.name)
+RahVpnService.kt|||svc-restart-under-tun|||                    if (!stalled("گیر کرد")) return\n                    continue|||                    w.restartEngine()
+RahVpnService.kt|||svc-dead-engine-no-rule|||            if (my == gen && !w.engineAlive) {|||            if (false && !w.engineAlive) {
+RahVpnService.kt|||svc-stop-dropped-while-starting|||if (State.status != State.S.Off || starting) send(c, ACTION_STOP)|||if (State.status != State.S.Off) send(c, ACTION_STOP)
+MainActivity.kt|||ui-second-tap-connects|||    private fun toggle() { if (RahVpnService.idle()) connect() else|||    private fun toggle() { if (State.status == State.S.Off) connect() else

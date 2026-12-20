@@ -15,6 +15,13 @@ import android.util.Log
  */
 class TestHook : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        // 0.11.11 (BIG BUG, android/ci/toggle.sh): وضعیت دروازهٔ تونل برای آزمون «قطع و وصل سریع» — TUNهای باز، پمپ hev، نسل، کار در جریان
+        //   am broadcast -n com.rahvpn.app/.TestHook -a com.rahvpn.app.TEST_STATE
+        if (i.action == "com.rahvpn.app.TEST_STATE") {
+            val g = RahVpnService.gate
+            Log.i("RahVPN", "RAH_STATE tuns=${g.openTuns} opened=${g.opened} closed=${g.closed} pump=${g.pumpUp} engine=${g.activeEngine?.name ?: "none"} busy=${g.busy} gen=${g.gen} status=${State.status}")
+            return
+        }
         if (i.action == "com.rahvpn.app.TEST_NOTIFS") {
             if (i.getBooleanExtra("reset_seen", false)) {
                 val p = App.prefs(c); val s = p.getStringSet("seen", emptySet())!!

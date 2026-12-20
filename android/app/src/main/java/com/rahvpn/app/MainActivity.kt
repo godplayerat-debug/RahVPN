@@ -452,13 +452,13 @@ class MainActivity : Activity() {
         if (i.getBooleanExtra("show_menu", false)) { i.removeExtra("show_menu"); show(2) }
         if (i.getBooleanExtra("open_notifs", false)) { i.removeExtra("open_notifs"); bell.post { openNotes() } }
         if (i.getBooleanExtra("disconnect", false)) { i.removeExtra("disconnect"); RahVpnService.stop(this) }
-        if (i.getBooleanExtra("autoconnect", false) && State.status == State.S.Off) { i.removeExtra("autoconnect"); connect() }
+        if (i.getBooleanExtra("autoconnect", false) && RahVpnService.idle()) { i.removeExtra("autoconnect"); connect() }
     }
 
     override fun onResume() { super.onResume(); State.listen(refresh); render(); lastRx = -1; ui.removeCallbacks(tick); ui.post(tick) }
     override fun onPause() { ui.removeCallbacks(tick); State.unlisten(refresh); super.onPause() }
 
-    private fun toggle() { if (State.status == State.S.Off) connect() else RahVpnService.stop(this) }
+    private fun toggle() { if (RahVpnService.idle()) connect() else RahVpnService.stop(this) }
 
     private fun connect() {
         if (State.remote?.deprecated == true) return

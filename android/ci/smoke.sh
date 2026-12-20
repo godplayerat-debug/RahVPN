@@ -225,7 +225,8 @@ engines > $OUT/engines-cancel.txt
 CANCEL_OK=0; grep -q "E501" $OUT/logcat-cancel.txt && [ "$(wc -l < $OUT/engines-cancel.txt)" = 0 ] && CANCEL_OK=1
 echo "cancel: E501_logged=$(grep -c E501 $OUT/logcat-cancel.txt) engines_left=$(wc -l < $OUT/engines-cancel.txt) CANCEL_OK=$CANCEL_OK" | tee -a $R
 
-# ---------- watchdog — winner engine killed while connected (WireGuard) => E303, engine restarted, tunnel kept (0.11.6a; was: tunnel closed) ----------
+# ---------- watchdog — winner engine killed while connected (WireGuard) => E303, engine-down rule (0.11.11 BIG BUG fix): TUN removed at once,
+# engine restarted outside the tunnel, SOCKS checked, TUN rebuilt and checked (RAH_RECOVERED), no teardown; was (0.11.6a): restart under the live TUN ----------
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 2
 TW=$(wait_connected 120)
@@ -234,13 +235,16 @@ if [ "$TW" -ge 0 ]; then
   sleep 3
   WPID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
   adb shell "su 0 kill -9 $WPID" 2>&1 | tee -a $OUT/watchdog-kill.txt
-  sleep 12
+  for i in $(seq 1 45); do sleep 1; adb logcat -d -s RahVPN:I | grep -qE "RAH_ENGINE_DOWN .*result=" && break; done
+  sleep 2
   adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
   adb exec-out screencap -p > $OUT/screen-watchdog-error.png
   engines > $OUT/engines-watchdog.txt
   # 0.11.6a (Windows 0.11.6 parity): a dead winner engine is restarted with the TUN kept (max 3 per 5 min), not torn down.
   # (the connect's own pre-teardown logs RAH_TEARDOWN too — only a teardown AFTER the respawn counts; CI 50339828320)
-  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_ENGINE_RESPAWN" $OUT/logcat-watchdog.txt && ! sed -n '/RAH_ENGINE_RESPAWN/,$p' $OUT/logcat-watchdog.txt | grep -q "RAH_TEARDOWN" && [ "$(wc -l < $OUT/engines-watchdog.txt)" -gt 0 ] && WD_OK=1
+  # 0.11.11: RAH_TUN_DOWN (TUN removed) must come before RAH_ENGINE_RESPAWN, then RAH_RECOVERED (data through the rebuilt TUN)
+  TD=$(grep -n "RAH_TUN_DOWN" $OUT/logcat-watchdog.txt | head -1 | cut -d: -f1); RS=$(grep -n "RAH_ENGINE_RESPAWN" $OUT/logcat-watchdog.txt | head -1 | cut -d: -f1)
+  grep -q "E303" $OUT/logcat-watchdog.txt && [ -n "$TD" ] && [ -n "$RS" ] && [ "$TD" -lt "$RS" ] && grep -q "RAH_RECOVERED" $OUT/logcat-watchdog.txt && ! sed -n '/RAH_ENGINE_RESPAWN/,$p' $OUT/logcat-watchdog.txt | grep -q "RAH_TEARDOWN" && [ "$(wc -l < $OUT/engines-watchdog.txt)" -gt 0 ] && WD_OK=1
 fi
 echo "watchdog: connect_s=$TW killed_pid=$WPID E303=$(grep -c E303 $OUT/logcat-watchdog.txt 2>/dev/null) engines_left=$(wc -l < $OUT/engines-watchdog.txt 2>/dev/null) WATCHDOG_OK=$WD_OK" | tee -a $R
 grep -E "E30[0-9]|نگهبان|تاخیر" $OUT/logcat-watchdog.txt 2>/dev/null | sed 's/^/  /' | tee -a $R
@@ -286,7 +290,7 @@ grep -q "^DIRECT_PURE_VERIFIED" $R || { echo "FAIL: Direct is not serverless (di
 grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; fail=1; }
 grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
-[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not restart the dead engine with the tunnel kept (E303 + RAH_ENGINE_RESPAWN)"; fail=1; }
+[ "$WD_OK" = 1 ] || { echo "FAIL: dead engine not recovered by the engine-down rule (E303 + RAH_TUN_DOWN before RAH_ENGINE_RESPAWN + RAH_RECOVERED, no teardown)"; fail=1; }
 # 0.11.10: the network security config must still allow the tunnel trace (http://www.cloudflare.com over the VPN network)
 grep -l "CLEARTEXT communication" $OUT/*.txt 2>/dev/null && { echo "FAIL: cleartext refused by the network security config"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
