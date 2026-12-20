@@ -581,6 +581,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: 'test-logs*', path: logs, merge-multiple: true }
         continue-on-error: true
+      - name: Suite workflow parser test (YAML trailing comments; REPRO run 50605305213 had no report) + mutants
+        shell: pwsh
+        run: |
+          ./tools/suite/workflowtest.ps1; if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/suite/workflowmutants.ps1; if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Suite report (report.html)
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
