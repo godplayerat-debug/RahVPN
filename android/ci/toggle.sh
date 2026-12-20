@@ -3,6 +3,7 @@
 # rapid connect/disconnect toggling on the emulator, then the phone must be clean and online:
 #   • after the final disconnect: no tun interface, no engine process, RAH_STATE tuns=0 (debug TestHook), shell internet works;
 #   • one more normal connect: exactly one tun interface, RAH_STATE tuns=1, RAH_CONNECTED, internet through the tunnel; disconnect → clean.
+#   phase 2: Disconnect racing a reconnect (debug TestHook TEST_SPLIT reconnects when connected) from a live tunnel, 10 rounds.
 # Usage: bash android/ci/toggle.sh APK [expect]   (emulator running, adb connected; debug APK for RAH_STATE).
 # expect=pass (default): exit 1 on any failed check. expect=any: report only (baseline APK without the fix).
 set +e
@@ -19,13 +20,16 @@ state() {  # last RAH_STATE line after a fresh broadcast (debug build only)
   sleep 1
   adb logcat -d -s RahVPN:I | sed -n "/RAH_STATE_MARK $1/,\$p" | grep -o "RAH_STATE .*" | tail -1
 }
-net_ok() {  # direct/system internet from the shell (goes through the VPN when one is up): up to $1 tries
+# same probe as smoke.sh (the API 30 shell has no curl: nc fallback); success = a cloudflare trace with an ip= line
+TRACE_CMD='if command -v curl >/dev/null; then curl -s -m 12 http://www.cloudflare.com/cdn-cgi/trace; else (printf "GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n"; sleep 8) | nc www.cloudflare.com 80; fi'
+net_ok() {  # system internet from the shell (through the VPN when one is up): up to $1 tries
   local i
   for i in $(seq 1 ${1:-10}); do
-    if adb shell 'curl -s -m 8 -o /dev/null -w "%{http_code}" http://www.cloudflare.com/cdn-cgi/trace' 2>/dev/null | grep -q 200; then return 0; fi
-    if adb shell 'ping -c 1 -W 3 1.1.1.1' > /dev/null 2>&1; then return 0; fi
+    adb shell "$TRACE_CMD" > $OUT/trace.txt 2>&1
+    if grep -q "^ip=" $OUT/trace.txt; then echo "  trace: $(grep -E '^(ip|loc)=' $OUT/trace.txt | tr -d '\r' | tr '\n' ' ')" >> $R; return 0; fi
     sleep 2
   done
+  cat $OUT/trace.txt >> $R
   return 1
 }
 connect()    { adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode ${1:-0} > /dev/null 2>&1; }
@@ -51,6 +55,30 @@ for k in $(seq 0 $((${#GAPS_ON[@]} - 1))); do
   if [ $((k % 4)) = 1 ]; then disconnect; connect 0; fi
 done
 disconnect; sleep 0.3; disconnect
+sleep 3
+# ── phase 2: Disconnect racing a (re)connect into the same service (the field path: the watchdog's auto-reconnect / a settings
+# «apply» reconnect landing while the user's stop runs → old build: stopSelf() destroyed the service after it took the reconnect, the
+# reconnect's worker built a TUN in the dead instance, and the next stop (new instance) never closed it). Both sent from one device
+# shell at once; order and gap vary. Each round starts from a connected tunnel.
+wait_on() { local t; for t in $(seq 1 ${1:-120}); do sleep 1; adb logcat -d -s RahVPN:I | sed -n "/RAH_ROUND $2/,\$p" | grep -q "RAH_CONNECTED" && return 0; done; return 1; }
+RECON="am broadcast -n $PKG/.TestHook -a com.rahvpn.app.TEST_SPLIT --ez clear true"
+STOPI="am start -n $PKG/.MainActivity --ez disconnect true"
+rounds=0
+for r in 1 2 3 4 5 6 7 8 9 10; do
+  adb shell log -p i -t RahVPN "RAH_ROUND $r"
+  connect 2
+  if ! wait_on 120 $r; then echo "  round $r: not connected, skipped" >> $R; disconnect; sleep 3; continue; fi
+  rounds=$((rounds+1))
+  case $((r % 3)) in
+    0) adb shell "$STOPI >/dev/null & $RECON >/dev/null & wait" ;;
+    1) adb shell "$STOPI >/dev/null & sleep 0.05; $RECON >/dev/null & wait" ;;
+    2) adb shell "$RECON >/dev/null & sleep 0.05; $STOPI >/dev/null & wait" ;;
+  esac
+  sleep $(( r % 2 ? 2 : 6 ))
+  disconnect; sleep 4
+done
+echo "phase 2: $rounds stop/reconnect race rounds from a live tunnel" | tee -a $R
+disconnect
 echo "toggles done; waiting for teardown" | tee -a $R
 sleep 12
 adb logcat -d > $OUT/logcat-toggle.txt
