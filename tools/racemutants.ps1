@@ -4,8 +4,9 @@
 # real-socket checks after it). -Jobs 1 = the old one-at-a-time order. Nothing about which mutants exist or what kills them changed.
 param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount)))
 $ErrorActionPreference = 'Stop'
-$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs' }
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc' }
+$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs' }
+# 0.12.0-e203: 'eng' is not compiled by racetest; its wiring checks read the mutated copy named in <mutant>/rah-src-override.txt
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null }
 $mutants = [ordered]@{
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   'phase1-ends-at-first-connect' = @('judge', 'if (end < MinPhase1) end = MinPhase1;', '')
@@ -27,7 +28,8 @@ $mutants = [ordered]@{
   'bandwidth-no-fallback-host' = @('probe', 'foreach (var (host, path) in targets)', 'foreach (var (host, path) in new[] { targets[0] })')
   'tun-before-socks-verify' = @('gate', 'if (!pre)', 'if (false)')
   'no-tun-teardown-on-fail' = @('gate', ('			await StopTun().ConfigureAwait(false);' + "`n" + '			LastWhy ??='), '			LastWhy ??=')
-  'long-post-tun-window' = @('gate', 'int window = Math.Min(postTunMs, PostTunMaxMs);', 'int window = postTunMs;')
+  # 0.12.0-e203: 'long-post-tun-window' retired — the 20 s bound now lives in PostTun.WindowMs ('e203-window-uncapped'), the gate's Math.Min with
+  # PostTunMaxMs became an equivalent mutant; the caller's cap is covered by 'e203-gate-ignores-caller-cap'
   'e102-give-up-at-budget' = @('judge', 'return legacy > sel ? legacy : sel;', 'return sel;')
   'e102-late-first-waits' = @('judge', 'if (end < first) end = first;', '')
   # 0.11.6
@@ -63,7 +65,7 @@ $mutants = [ordered]@{
   'route-cut-any-network' = @('judge', 'if (kv.Value.Uplink == null || uplink == null || kv.Value.Uplink == uplink) r.Add(kv.Key);', 'r.Add(kv.Key);')
   # 0.12.0-test stability rule: «connected» only after the in-tunnel data check; never a TUN without a working engine (EngineRecovery)
   'keep-last-without-data' = @('gate', 'if (r != null) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }', 'if (r != null || (tunUp && i + 1 >= ranked.Count)) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }')
-  'connected-before-data-check' = @('gate', ('				tunUp = true;' + "`n"), ('				tunUp = true; try { OnConnected?.Invoke(c); } catch { }' + "`n"))
+  'connected-before-data-check' = @('gate', ('				tunUp = AnyTunUp = true;' + "`n"), ('				tunUp = AnyTunUp = true; try { OnConnected?.Invoke(c); } catch { }' + "`n"))
   'recovery-tun-stays-up' = @('rec', ('		await StopTun().ConfigureAwait(false);' + "`n" + '		TunDown = true;' + "`n" + '		Log?.Invoke("TUN and its routes removed'), '		Log?.Invoke("TUN and its routes removed')
   'recovery-cap-keeps-tun' = @('rec', '		// 1) the TUN comes down first, always', ('		if (budget.Count(now) >= RecoveryBudget.Max) return Outcome.CapReached;' + "`n" + '		// 1)'))
   'recovery-wait-before-tun-down' = @('rec', '		// 1) the TUN comes down first, always', ('		if (budget.Count(now) > 0) await Delay(RecoveryBudget.WaitMs[Math.Min(budget.Count(now), 2)], ct).ConfigureAwait(false);' + "`n" + '		// 1)'))
@@ -90,6 +92,32 @@ $mutants = [ordered]@{
   'recovery-giveup-ignored-in-check' = @('rec', 'SocksWaitMs, SocksInFlight, Delay, ct, GiveUp)', 'SocksWaitMs, SocksInFlight, Delay, ct)')
   'recovery-giveup-retries' = @('rec', 'for (int i = 0; i < EngineTries && !socks && !(GiveUp?.Invoke() ?? false); i++)', 'for (int i = 0; i < EngineTries && !socks; i++)')
   'recovery-check-ignores-stop' = @('rec', 'if (stop != null && stop()) return false;', '')
+  # 0.12.0-e203: post-TUN data-check window by method type / measured speed (was a fixed 8 s), E203 text by cause, demotion after a data-check failure
+  'e203-old-fixed-8s-window' = @('gate', 'internal const int BaseMs = 12000, EngineFloorMs = 15000, PsiphonFloorMs = 20000, MaxMs = 20000;', 'internal const int BaseMs = 8000, EngineFloorMs = 8000, PsiphonFloorMs = 8000, MaxMs = 8000;')
+  'e203-base-below-dns-timeout' = @('gate', 'internal const int BaseMs = 12000,', 'internal const int BaseMs = 8000,')
+  'e203-no-psiphon-floor' = @('gate', 'psiphon ? PsiphonFloorMs : engineOrHybrid', 'psiphon ? BaseMs : engineOrHybrid')
+  'e203-no-engine-floor' = @('gate', 'engineOrHybrid ? EngineFloorMs : BaseMs', 'engineOrHybrid ? BaseMs : BaseMs')
+  'e203-not-scaled-by-speed' = @('gate', 'if (preMs > 0) w = Math.Max(w, preMs * PreFactor + PreSlackMs);', '')
+  'e203-window-uncapped' = @('gate', 'return (int)Math.Min(w, MaxMs);', 'return (int)w;')
+  'e203-gate-ignores-floor' = @('gate', 'PostTun.WindowMs(FloorMs?.Invoke(c) ?? 0, preMs)', 'PostTun.WindowMs(0, preMs)')
+  'e203-gate-ignores-speed' = @('gate', 'PostTun.WindowMs(FloorMs?.Invoke(c) ?? 0, preMs)', 'PostTun.WindowMs(FloorMs?.Invoke(c) ?? 0, 0)')
+  'e203-gate-ignores-caller-cap' = @('gate', 'PostTun.WindowMs(FloorMs?.Invoke(c) ?? 0, preMs), cap)', 'PostTun.WindowMs(FloorMs?.Invoke(c) ?? 0, preMs), PostTunMaxMs)')
+  'e203-no-demotion-hook' = @('gate', '			if (tunUp) try { OnDataFail?.Invoke(c); } catch { }', '')
+  'e203-demotes-socks-failures' = @('gate', ('				Drop?.Invoke(c);' + "`n" + '				continue;'), ('				Drop?.Invoke(c); try { OnDataFail?.Invoke(c); } catch { }' + "`n" + '				continue;'))
+  'e203-tun-up-not-tracked' = @('gate', 'tunUp = AnyTunUp = true;', 'tunUp = true;')
+  'e203-tun-up-not-reset' = @('gate', 'AnyTunUp = false; LastWindowMs = 0;', 'LastWindowMs = 0;')
+  'e203-timeout-blames-proxies' = @('gate', ': leak ? HintLeak', ': true ? HintLeak')
+  'e203-no-tun-blames-proxies' = @('gate', '=> !tunUp ? HintNoTun', '=> false ? HintNoTun')
+  'e203-leak-not-named' = @('gate', ': leak ? HintLeak', ': false ? HintLeak')
+  'e203-eng-no-floor' = @('eng', ('			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),' + "`n"), '')
+  'e203-eng-no-demotion' = @('eng', ('			OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),' + "`n"), '')
+  'e203-eng-old-proxy-text' = @('eng', '{(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}");', '{(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}؛ VPN/پروکسی دیگر را ببندید");')
+  'e203-eng-hint-not-first' = @('eng', '$"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {lastV?.Why ?? gate.LastWhy}؛ {exit}؛ ', '$"{lastV?.Why ?? gate.LastWhy}؛ {PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {exit}؛ ')
+  'e203-eng-leak-from-any-why' = @('eng', 'bool leak = (lastV?.Why ?? "").StartsWith(TunCheck.CritExit, StringComparison.Ordinal);', 'bool leak = lastV?.Why != null;')
+  'e203-eng-cache-kept' = @('eng', '_ = Task.Run(() => { var m = ForgetScanCache(c, uplink); if (m != null) log?.Report(m); });', '')
+  'e203-eng-no-route-cut' = @('eng', 'if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now);', 'if (alternatives) {')
+  'e203-eng-bpb-cache-kept' = @('eng', 'return BpbWarpScan.Forget(uplink) ?', 'return false ?')
+  'e203-eng-recovery-fixed-window' = @('eng', 'TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight', 'TunCheckMs, 8000, TunCheckInFlight')
 }
 $bad = 0
 $repo = (Get-Location).Path
@@ -109,7 +137,9 @@ foreach ($m in $mutants.GetEnumerator()) {
   Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline -Encoding utf8
   Copy-Item tools/racetest/P.cs $d
   Set-Content -Path (Join-Path $d 'racetest.csproj') -Value $proj -NoNewline -Encoding utf8   # same project file, same relative paths
-  $todo += [pscustomobject]@{ Key = $m.Key; Dir = $d; Arg = "-p:$($props[$kind])=$f" }
+  if ($props[$kind]) { $arg = "-p:$($props[$kind])=$f" }
+  else { Set-Content -Path (Join-Path $d 'rah-src-override.txt') -Value "$($files[$kind])=$f" -Encoding utf8; $arg = '-p:RahNoOverride=1' }   # wiring-only source: read by tools/racetest ReadSrc
+  $todo += [pscustomobject]@{ Key = $m.Key; Dir = $d; Arg = $arg }
 }
 $cfg = Join-Path $repo 'NuGet.Config'
 $t0 = Get-Date

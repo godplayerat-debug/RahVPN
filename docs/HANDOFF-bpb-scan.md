@@ -134,3 +134,20 @@ setting was changed without evidence:
 - Keepalive: BPB/xray WG keepAlive 5 (BPB value), aether WG stale 8 s / reconnect 1 s, MASQUE H2 keepalive 5/8 s. No change.
 - E120 / E110 are scan/strategy failures (no WARP gateway / no Direct strategy), not tunnel settings; 0.12.0's BPB scan already cut E120
   (65 on 0.11.9a/38 on 0.11.9w → 12 on 0.12.0w). Next step needs per-engine details for E110/E120 (worker `recent` is capped at 40).
+
+## E203 after TUN up (branch feature/e203-datacheck, 2026-12-20)
+- PC log (0.12.0+40d2f49/29536b2, 11:12–11:49 Tehran): every method (wg, wg-psiphon, psiphon, psiphon-nl, masque-nat64-fi, wg-nat64-fi) passed its
+  own SOCKS test in 0.4–1.8 s, then the in-tunnel check ran **one round** in the fixed 8 s window; system DNS through the tunnel (sing-box DoH
+  1.1.1.1 via the engine, 10 s exchange timeout) had not answered → E203 «…VPN/پروکسی دیگر را ببندید». BPB's network test on the same line:
+  loss 65–96 %, median 140 ms–3.3 s. Before 11:09 (E305 Wi-Fi drop) the same check passed in 2–3 s. The first post-reboot failure (11:47) ran
+  with no other VPN process (MLM VPN started 11:48:42); it reused the BPB NAT64 endpoints cached on disk for the network.
+- Fix: `PostTun` (TunGate.cs): window = max(type floor, 3 × own SOCKS-test time + 4 s), 12 s base (above sing-box's 10 s DNS timeout), Outline/
+  Direct engine and Hybrid 15 s, anything over Psiphon 20 s, cap 20 s; recovery's in-tunnel check gets the same type floor. E203 detail starts
+  with the cause: timeout / no TUN = «not a sign of another VPN/proxy»; only a leak verdict (exit criterion) says to close another VPN/proxy.
+  A method whose TUN came up but failed the data check: its scanned endpoints for the network are forgotten on disk (BPB, BPB-NAT64,
+  warpscout, scan-cache.txt; before only the in-memory FreshScan flag) and, with alternatives, it sits out 10 min (RouteCuts).
+- Tests: racetest e203 block (window, floors, REPRO slow Psiphon, scaling through the gate, cap, demotion hook, AnyTunUp, hints, wiring);
+  racemutants.ps1 +25 e203 mutants (incl. Engines.cs wiring mutants via rah-src-override.txt read by racetest ReadSrc); `long-post-tun-window`
+  retired (equivalent). All race mutants killed locally (net8, Linux arm64).
+- Seen on the PC, not changed: system proxy 127.0.0.1:20809 = MLM VPN's own xray.exe; sing-box's process_name rule «xray.exe → direct» also
+  matches that foreign xray.exe (its traffic bypasses RahVPN's TUN) — worth a process_path rule later.

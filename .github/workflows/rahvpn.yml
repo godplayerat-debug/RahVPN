@@ -369,7 +369,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Method race unit test (0.11.5 budget 10/20/30 s/unlimited never exceeded, ping per family, HTTPS delay + 256 KB bandwidth test, loss only with >=8 samples, near-tie WARP/first; REPRO first-connected-wins and run-4 Psiphon NL must fail) + mutants, net8 and net48
         shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 20   # 0.12.0-e203: 97 race mutants (was 72)
         run: |
           ./tools/suite/both.ps1 tools/racetest/racetest.csproj race-test.log   # net48 + net8 built at once, run one after the other
           if ($LASTEXITCODE -ne 0) { exit 1 }

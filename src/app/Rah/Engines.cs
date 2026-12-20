@@ -1264,7 +1264,7 @@ internal sealed class Tunnel : IDisposable
 			log.Report("⚠ " + Err.Note(Err.RulesMissing, "فقط دامنه‌های .ir مستقیم می‌روند"));
 		Trace before = null; TunVerify lastV = null; TunPath lastPath = TunPath.Warp;
 		var ranked = new List<Candidate> { winner }; ranked.AddRange(Backups); var dropped = new HashSet<Candidate>();
-		// 0.11.5-test: TunGate — TUN فقط برای روشی بالا می‌آید که از داخل SOCKS خودش سرتاسری جواب داد؛ آزمون بعد از TUN حداکثر ۸ ثانیه
+		// 0.11.5-test: TunGate — TUN فقط برای روشی بالا می‌آید که از داخل SOCKS خودش سرتاسری جواب داد؛ آزمون بعد از TUN حداکثر PostTun.WindowMs (0.12.0-e203: ۱۲ تا ۲۰ ثانیه؛ قبلاً ۸)
 		// و رد = TUN همان لحظه پایین (اینترنت مستقیم برمی‌گردد)، بعد نفر بعدی مسابقه. در کل این مدت اینترنت سیستم قطع نمی‌شود.
 		var gate = new TunGate<Candidate, Trace>
 		{
@@ -1305,6 +1305,10 @@ internal sealed class Tunnel : IDisposable
 			StopTun = () => Task.Run(() => StopTun(log)),
 			Drop = c => { dropped.Add(c); if (active == c) active = null; Task.Run(() => Cleanup.DisposeAll(new[] { c }, 15000)); },
 			OnTunUp = c => TunReady?.Invoke(c), OnSwitch = c => TunSwitch?.Invoke(c),
+			// 0.12.0-e203: data-check window by method type and measured speed (12–20 s, was a fixed 8 s); a method that got a TUN but failed
+			// the data check is demoted on this network (scan cache forgotten on disk — it survived reboots —, 10 min out of the races)
+			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),
+			OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),
 		};
 		try
 		{
@@ -1321,7 +1325,35 @@ internal sealed class Tunnel : IDisposable
 		var last = lastV?.Last;
 		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
 		// پیام E203 اول معیار ردشده را می‌گوید، بعد خلاصهٔ آزمون؛ TUN در این لحظه پایین است (اینترنت مستقیم کار می‌کند)
-		throw new RahException(Err.NoSystemTraffic, $"{lastV?.Why ?? gate.LastWhy}؛ {exit}؛ {(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}؛ VPN/پروکسی دیگر را ببندید");
+		// 0.12.0-e203: the hint comes first (the short error banner shows only the start) and names the real cause; «close other VPN/proxy»
+		// only when the check saw a leak (exit = own IP / Iran), never for a data-check timeout
+		bool leak = (lastV?.Why ?? "").StartsWith(TunCheck.CritExit, StringComparison.Ordinal);
+		throw new RahException(Err.NoSystemTraffic, $"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {lastV?.Why ?? gate.LastWhy}؛ {exit}؛ {(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}");
+	}
+
+	/// <summary>
+	/// 0.12.0-e203: a method whose TUN came up but whose in-tunnel data check failed. Its scanned endpoints for this network are forgotten
+	/// on disk (BPB / BPB-NAT64 / warpscout / scan-cache.txt — before, only the in-memory FreshScan flag was set, so after an app restart or a
+	/// reboot the same cached endpoints were picked again), and when the race had alternatives it sits out the races on this network for
+	/// <see cref="RouteCuts.CooldownSec"/> (same rule as a route cut; all cut → all run).
+	/// </summary>
+	internal static void DemoteAfterDataFail(Candidate c, bool alternatives, string uplink, IProgress<string> log)
+	{
+		if (c == null) return;
+		if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now); log?.Report($"{c.Name} آزمون داده داخل تونل را رد کرد → {RouteCuts.CooldownSec / 60:0} دقیقه روی این شبکه در مسابقه نیست"); }
+		_ = Task.Run(() => { var m = ForgetScanCache(c, uplink); if (m != null) log?.Report(m); });
+	}
+
+	/// <summary>0.12.0-e203: forget this method's scanned endpoints for the network (null = nothing cached). Same stores as the route-cut path in MainForm.</summary>
+	internal static string ForgetScanCache(Candidate a, string uplink)
+	{
+		if (a?.ScanPeer == null) return null;
+		const string tail = " با رد آزمون داده کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند";
+		if (a.ScanKey == BpbPlan.ScanKey) return BpbWarpScan.Forget(uplink) ? "نشانی‌های BPB-Warp-Scanner این شبکه" + tail : null;
+		if (BpbPlan.Nat64CcOfScanKey(a.ScanKey) is string cc) return BpbWarpScan.Forget(uplink, cc) ? $"نشانی‌های BPB-Warp-Scanner دروازهٔ NAT64 {cc} این شبکه" + tail : null;
+		if (WarpscoutPlan.KeyOfScanKey(a.ScanKey) is string ws) return WarpscoutScan.Forget(uplink, ws) ? $"نشانی‌های MASQUE (warpscout، {ws}) این شبکه" + tail : null;
+		if (a.ScanKey != null && a.ScanPeer is ScanPlan.Ep ep) return EndpointScan.ForgetPeer(a.ScanKey, ep) ? $"نشانی {ep} ({a.ScanKey})" + tail : null;
+		return null;
 	}
 
 	/// <summary>0.11.5-test: نوشتن پیکربندی sing-box برای این روش، اجرای آن و صبر تا کارت TUN بالا بیاید (حداکثر ۲۰ ثانیه).</summary>
@@ -1414,13 +1446,15 @@ internal sealed class Tunnel : IDisposable
 		return StartTunAsync(a, connIrDirect, log, ct);
 	}
 	/// <summary>
-	/// In-tunnel data check after the recovery: system traffic through the TUN within <see cref="TunGate{TCand,TResult}.PostTunMaxMs"/>.
+	/// In-tunnel data check after the recovery: system traffic through the TUN within <see cref="RecoveryTunWindowMs"/> (0.12.0-e203; was 8 s).
 	/// 0.12.0-test fast recovery: hedged (EngineRecovery.FirstTrueAsync) — a new 2.5 s check every 500 ms, two at once, first success wins;
 	/// was one 3 s check, then 500 ms pause, one after the other. Stops at once when sing-box is gone.
 	/// </summary>
 	internal const int TunCheckEveryMs = 500, TunCheckMs = 2500, TunCheckInFlight = 2;
+	/// <summary>0.12.0-e203: the recovery's in-tunnel check gets the same type floor as the connect's data check (was the fixed 8 s for every method).</summary>
+	internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, a.Hybrid || (a.Outline && !a.Psiphon)), 0);
 	internal Task<bool> TunPassesAsync(CancellationToken ct)
-		=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, TunGate<Candidate, Trace>.PostTunMaxMs, TunCheckInFlight, null, ct,
+		=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight, null, ct,
 			stop: () => { var sb = singBox; return sb == null || sb.Exited; });
 
 	/// <summary>v0.12.0: وضعیت مسیرهای موتور ترکیبی برای لاگ و پیام خطا.</summary>

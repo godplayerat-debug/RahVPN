@@ -20,6 +20,26 @@ namespace Rah { static class P {
 	/// <summary>Tests-plus: mutant runs (tools/racemutants.ps1) set RAH_FAILFAST=1 — a mutant is killed by its first failing check, so the
 	/// run stops there (same verdict, no wait for the slow real-socket probe checks). Normal runs never set it and run every check.</summary>
 	static readonly bool FailFast = Environment.GetEnvironmentVariable("RAH_FAILFAST") == "1";
+	/// <summary>
+	/// 0.12.0-e203: source text for the wiring checks. tools/racemutants.ps1 mutates Engines.cs / MainForm.cs by writing
+	/// «rah-src-override.txt» (lines «relative/path=absolute mutated copy») into the mutant's project folder; this test finds it by walking up
+	/// from its own bin folder. Normal runs have no such file and read the repo's source.
+	/// </summary>
+	static string ReadSrc(string root, string rel)
+	{
+		for (var d = AppDomain.CurrentDomain.BaseDirectory; d != null; d = System.IO.Path.GetDirectoryName(d.TrimEnd('/', '\\')))
+		{
+			var f = System.IO.Path.Combine(d, "rah-src-override.txt");
+			if (!System.IO.File.Exists(f)) continue;
+			foreach (var l in System.IO.File.ReadAllLines(f))
+			{
+				int i = l.IndexOf('=');
+				if (i > 0 && l.Substring(0, i).Trim() == rel) return System.IO.File.ReadAllText(l.Substring(i + 1).Trim());
+			}
+			break;
+		}
+		return System.IO.File.ReadAllText(System.IO.Path.Combine(root, rel));
+	}
 	static List<int> Rep(int ms, int n) => Enumerable.Repeat(ms, n).ToList();
 	static TimeSpan S(double s) => TimeSpan.FromSeconds(s);
 
@@ -332,7 +352,7 @@ namespace Rah { static class P {
 				$"{ScanPlan.KeyOf("wg-nat64-fi", "--wg --peer [2a00::a29f:c001]:2408")} {ScanPlan.KeyOf("wg", "--wg")} {ScanPlan.KeyOf("psiphon", "--psiphon-only")}");
 			string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory)));
 			while (root != null && !System.IO.File.Exists(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"))) root = System.IO.Path.GetDirectoryName(root);
-			string eng = root == null ? "" : System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
+			string eng = root == null ? "" : ReadSrc(root, "src/app/Rah/Engines.cs");
 			int iFor = eng.IndexOf("var all = Candidate.For(mode, v6);"), iFilter = eng.IndexOf("RouteCuts.Filter(all, c => c.Name, cutNow, out var skipped, out bool allCut)"), iRun = eng.IndexOf("var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);");
 			Ok("app wiring: RaceAsync filters the candidates with RouteCuts (this network) before any engine starts", iFor > 0 && iFilter > iFor && iRun > iFilter
 				&& eng.Contains("RouteCuts.Shared.Active(NetWatch.UplinkId, RouteCuts.Now)") && eng.Contains("LastRaceSize = all.Count;"), $"{iFor} {iFilter} {iRun}");
@@ -509,7 +529,7 @@ namespace Rah { static class P {
 			Ok("TUN never started before the method's own end-to-end test passed", !tunWhileNoPre && !ev.Contains("start A"), string.Join(" > ", ev));
 			Ok("failed post-TUN check: TUN torn down at once, before the next candidate", ev.IndexOf("stop") > ev.IndexOf("post B") && ev.IndexOf("stop") < ev.IndexOf("pre C"));
 			Ok("next candidate used after a failure", r.Cand == "C" && r.Result == "ok-C" && tunUp);
-			Ok("post-TUN check capped at 8 s (was 25-60 s)", window > 0 && window <= 8000, $"{window} ms");
+			Ok("post-TUN check window bounded: fast method gets the 12 s base, never the old 25-60 s (0.12.0-e203: was a fixed 8 s)", window == PostTun.BaseMs, $"{window} ms");
 			ev.Clear(); passPost.Clear();
 			var r2 = g.RunAsync(new List<string> { "B", "C" }, 25000, CancellationToken.None).Result;
 			Ok("nothing works: TUN left down (no kill switch, direct internet)", r2.Result == null && !tunUp && ev.Last() != "start C", string.Join(" > ", ev));
@@ -545,6 +565,79 @@ namespace Rah { static class P {
 			var g4 = new TunGate<string, string> { PreVerify = async (c, t) => { await Task.Yield(); return false; }, StartTun = g.StartTun, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop, OnConnected = g.OnConnected };
 			var r4 = g4.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Result;
 			Ok("a method whose own SOCKS test failed never gets a TUN", r4.Result == null && !ev.Contains("start B") && !ev.Contains("UI-connected B"));
+		}
+		// ── 0.12.0-e203: post-TUN data-check window by method type and measured speed; E203 text names the real cause; demotion ──
+		{
+			// field log 2026-12-20 11:12–11:49: SOCKS test 0.4–1.8 s, then one round in the fixed 8 s window, in-tunnel DNS (sing-box DoH via
+			// the engine, 10 s exchange timeout) not yet answered → E203 «close other proxies» on every method
+			Ok("e203: base window above sing-box's 10 s DNS exchange timeout (was 8 s)", PostTun.BaseMs > 10000 && PostTun.WindowMs(0, 400) == PostTun.BaseMs, PostTun.WindowMs(0, 400) + " ms");
+			Ok("e203: window never above 20 s", PostTun.MaxMs == 20000 && PostTun.WindowMs(PostTun.PsiphonFloorMs, 60000) == 20000 && PostTun.WindowMs(0, 30000) == 20000);
+			Ok("e203: Psiphon floor 20 s, Outline/Direct engine and Hybrid 15 s, others the base",
+				PostTun.FloorMs(true, false) == 20000 && PostTun.FloorMs(true, true) == 20000 && PostTun.FloorMs(false, true) == 15000 && PostTun.FloorMs(false, false) == PostTun.BaseMs);
+			Ok("e203: REPRO Psiphon gets 20 s even with a fast SOCKS test (field: psiphon-nl SOCKS 0.4 s, failed in 8 s)", PostTun.WindowMs(PostTun.FloorMs(true, false), 400) == 20000);
+			Ok("e203: slow SOCKS test scales the window (3 × measured + 4 s)", PostTun.WindowMs(0, 3000) == 13000 && PostTun.WindowMs(0, 5000) == 19000 && PostTun.WindowMs(PostTun.EngineFloorMs, 4000) == 16000,
+				$"{PostTun.WindowMs(0, 3000)} / {PostTun.WindowMs(0, 5000)} / {PostTun.WindowMs(PostTun.EngineFloorMs, 4000)}");
+			Ok("e203: the gate's own cap is 20 s", TunGate<string, string>.PostTunMaxMs == 20000);
+
+			var ev = new List<string>(); var windows = new Dictionary<string, int>(); var failed = new List<string>();
+			// «psi» passes only when its check gets ≥ 15 s (a slow Psiphon in the field); «slow» needs ≥ 12.5 s and its SOCKS test takes 3 s
+			var need = new Dictionary<string, int> { ["psi"] = 15000, ["slow"] = 12500, ["dead"] = int.MaxValue, ["fast"] = 0 };
+			TunGate<string, string> Mk() => new TunGate<string, string>
+			{
+				PreVerify = async (c, t) => { if (c == "slow") await Task.Delay(3000, t); else await Task.Yield(); return c != "nosocks"; },
+				StartTun = async (c, t) => { await Task.Yield(); ev.Add("start " + c); },
+				PostVerify = async (c, w, t) => { await Task.Yield(); windows[c] = w; return w >= need[c] ? "ok-" + c : null; },
+				StopTun = async () => { await Task.Yield(); ev.Add("stop"); }, Drop = c => ev.Add("drop " + c),
+				FloorMs = c => PostTun.FloorMs(c == "psi", false), OnDataFail = c => failed.Add(c),
+			};
+			var gp = Mk(); var rp = gp.RunAsync(new List<string> { "psi" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
+			Ok("e203: REPRO slow Psiphon whose data check needs 15 s now connects (the old fixed 8 s gave E203)", rp.Result == "ok-psi" && windows["psi"] == 20000 && gp.LastWindowMs == 20000, $"{(windows.TryGetValue("psi", out var wp) ? wp : -1)} ms");
+			var gs = Mk(); var rs = gs.RunAsync(new List<string> { "slow" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
+			Ok("e203: the gate scales the window by the measured SOCKS-test time (3 s → ≥ 12.5 s)", rs.Result == "ok-slow" && windows["slow"] >= 12900 && windows["slow"] <= 20000, $"{(windows.TryGetValue("slow", out var wsl) ? wsl : -1)} ms");
+			var gf = Mk(); var rf = gf.RunAsync(new List<string> { "fast" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
+			Ok("e203: a fast method keeps the base window", windows["fast"] == PostTun.BaseMs);
+			var gc = Mk(); var rc = gc.RunAsync(new List<string> { "psi" }, 8000, CancellationToken.None).Result;
+			Ok("e203: the caller's cap still holds", windows["psi"] == 8000 && rc.Result == null);
+			failed.Clear(); ev.Clear();
+			var gd = Mk(); var rd = gd.RunAsync(new List<string> { "nosocks", "dead", "fast" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
+			Ok("e203: a method that got a TUN and failed the data check is reported for demotion (not one that failed its SOCKS test, not the winner)",
+				failed.Count == 1 && failed[0] == "dead" && rd.Result == "ok-fast", string.Join(",", failed));
+			var gn = Mk(); gn.RunAsync(new List<string> { "nosocks" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Wait();
+			var gt = Mk(); gt.RunAsync(new List<string> { "dead" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Wait();
+			Ok("e203: the gate tells whether any TUN came up (data check ran) and resets per run", !gn.AnyTunUp && gt.AnyTunUp && gt.LastWindowMs == PostTun.BaseMs);
+			gt.RunAsync(new List<string> { "nosocks" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Wait();
+			Ok("e203: AnyTunUp reset at the start of a run", !gt.AnyTunUp);
+
+			string hTimeout = PostTun.E203Hint(true, false, 20000), hLeak = PostTun.E203Hint(true, true, 20000), hNoTun = PostTun.E203Hint(false, false, 0);
+			Ok("e203: REPRO data-check timeout is not blamed on other proxies (old text ended «VPN/پروکسی دیگر را ببندید» for every E203)",
+				!hTimeout.Contains("را ببندید") && hTimeout.Contains("20 ثانیه") && hTimeout.Contains("نشانهٔ VPN/پروکسی دیگر نیست"), hTimeout);
+			Ok("e203: a leak (exit = own IP / Iran) still says to close another VPN/proxy", hLeak == PostTun.HintLeak && hLeak.Contains("را ببندید"));
+			Ok("e203: no TUN at all (every SOCKS test failed) is not blamed on other proxies", hNoTun == PostTun.HintNoTun && !hNoTun.Contains("را ببندید"));
+
+			string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+			while (root != null && !System.IO.File.Exists(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"))) root = System.IO.Path.GetDirectoryName(root);
+			if (root == null) Ok("repo root found for e203 wiring checks", false);
+			else
+			{
+				string eng = ReadSrc(root, "src/app/Rah/Engines.cs").Replace("\r", "");
+				Ok("e203 wiring: the connect's gate gets the method-type floor and the demotion hook",
+					eng.Contains("FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),")
+					&& eng.Contains("OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),")
+					&& eng.Contains("var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);"));
+				int iThrow = eng.IndexOf("throw new RahException(Err.NoSystemTraffic,");
+				Ok("e203 wiring: E203 detail starts with the cause hint (leak only from the exit criterion); no fixed «close other VPN/proxy»",
+					iThrow > 0 && eng.IndexOf("$\"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ ", iThrow) == eng.IndexOf("$\"", iThrow)
+					&& eng.Contains("bool leak = (lastV?.Why ?? \"\").StartsWith(TunCheck.CritExit, StringComparison.Ordinal);") && !eng.Contains("VPN/پروکسی دیگر را ببندید"));
+				int iD = eng.IndexOf("internal static void DemoteAfterDataFail(");
+				Ok("e203 wiring: demotion forgets the network's scan cache on disk and cuts the method for 10 min only when there are alternatives",
+					iD > 0 && eng.IndexOf("if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now);", iD) > iD && eng.IndexOf("var m = ForgetScanCache(c, uplink);", iD) > iD);
+				int iF = eng.IndexOf("internal static string ForgetScanCache(");
+				Ok("e203 wiring: ForgetScanCache covers BPB, BPB-NAT64, warpscout and scan-cache.txt",
+					iF > 0 && eng.IndexOf("BpbWarpScan.Forget(uplink) ?", iF) > iF && eng.IndexOf("BpbWarpScan.Forget(uplink, cc) ?", iF) > iF
+					&& eng.IndexOf("WarpscoutScan.Forget(uplink, ws) ?", iF) > iF && eng.IndexOf("EndpointScan.ForgetPeer(a.ScanKey, ep) ?", iF) > iF);
+				Ok("e203 wiring: recovery's in-tunnel check uses the method-type window",
+					eng.Contains("internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, a.Hybrid || (a.Outline && !a.Psiphon)), 0);"));
+			}
 		}
 		// ── 0.12.0-test EngineRecovery: engine died/stalled → TUN down at once, engine restarted outside, SOCKS check, TUN back, in-tunnel check ──
 		{
@@ -670,8 +763,8 @@ namespace Rah { static class P {
 			if (root == null) Ok("repo root found for wiring checks", false);
 			else
 			{
-				string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs")).Replace("\r", "");
-				string eng = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs")).Replace("\r", "");
+				string mf = ReadSrc(root, "src/app/Rah/MainForm.cs").Replace("\r", "");
+				string eng = ReadSrc(root, "src/app/Rah/Engines.cs").Replace("\r", "");
 				int iW = mf.IndexOf("async Task Watchdog()"), iDied = mf.IndexOf("if (h == Err.EngineDied && tunnel.Active != null)", iW), iRec = mf.IndexOf("await RecoverEngine(", iDied);
 				Ok("wiring: engine death → RecoverEngine (no in-place respawn under a live TUN, no engineRespawns)", iDied > iW && iRec > iDied && iRec < mf.IndexOf("if (h == Err.SingBoxDied", iDied) && !mf.Contains("engineRespawns"));
 				Ok("wiring: stall (LinkHealth RestartEngine) → RecoverEngine", mf.Contains("if (act == LinkHealth.Act.RestartEngine) {") && mf.IndexOf("await RecoverEngine(", mf.IndexOf("if (act == LinkHealth.Act.RestartEngine) {")) > 0);
@@ -702,7 +795,7 @@ namespace Rah { static class P {
 				Ok("wiring: short per-probe SOCKS cap (RTT-based for slow engines) and give-up on a route-cut verdict",
 					mf.Contains("SocksProbeMs = Math.Max(EngineRecovery.SocksProbeMinMs, health.RttProbeTimeoutMs),") && mf.Contains("GiveUp = () => routeVerdictGen == gen,"));
 				Ok("REPRO wiring: in-tunnel check after the recovery is hedged and stops when sing-box is gone (was 3 s check + 500 ms pause in a row)",
-					eng.Contains("=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, TunGate<Candidate, Trace>.PostTunMaxMs, TunCheckInFlight, null, ct,")
+					eng.Contains("=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight, null, ct,")
 					&& eng.Contains("stop: () => { var sb = singBox; return sb == null || sb.Exited; });") && !eng.Contains("if (await PassesDataAsync(3000)) return true;"));
 			}
 		}
@@ -726,7 +819,7 @@ namespace Rah { static class P {
 			while (root != null && !System.IO.File.Exists(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"))) root = System.IO.Path.GetDirectoryName(root);
 			if (root != null)
 			{
-				string eng = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
+				string eng = ReadSrc(root, "src/app/Rah/Engines.cs");
 				int iStart = eng.IndexOf("StartTun = async (c, t) =>"), iAfter = eng.IndexOf("AfterTunUp = async (c, t) =>"), iWait = eng.IndexOf("Task.WhenAny(beforeTask, Task.Delay(3000, t))");
 				Ok("app wiring: the real-IP wait sits in AfterTunUp, not in StartTun", iStart > 0 && iAfter > iStart && iWait > iAfter, $"{iStart} {iAfter} {iWait}");
 				Ok("app wiring: the race judge gets the 0.11.9 direct-psiphon margin from the mode and the Direct exit choice", eng.Contains("new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch))"));
