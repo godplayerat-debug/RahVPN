@@ -4,8 +4,8 @@
 # real-socket checks after it). -Jobs 1 = the old one-at-a-time order. Nothing about which mutants exist or what kills them changed.
 param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount)))
 $ErrorActionPreference = 'Stop'
-$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs' }
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc' }
+$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs' }
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc' }
 $mutants = [ordered]@{
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   'phase1-ends-at-first-connect' = @('judge', 'if (end < MinPhase1) end = MinPhase1;', '')
@@ -36,8 +36,8 @@ $mutants = [ordered]@{
   'ping-pick-ignores-foreign' = @('judge', 'var f = byPing.FirstOrDefault(e => e.Foreign && e.Ping >= 0);', 'Entry f = null;')
   'foreign-from-label-only' = @('judge', 'if (string.IsNullOrWhiteSpace(loc)) return methodForeign;', 'return methodForeign;')
   'connect-wait-ignored' = @('judge', 'var legacy = ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);', 'var legacy = Legacy(mode);')
-  'connected-only-after-data-test' = @('gate', 'try { OnTunUp?.Invoke(c); } catch { }', '')
-  'last-candidate-torn-down' = @('gate', 'if (KeepLast && tunUp && i + 1 >= ranked.Count && !ct.IsCancellationRequested)', 'if (false)')
+  'tun-up-ui-missing' = @('gate', 'try { OnTunUp?.Invoke(c); } catch { }', '')
+  # 0.12.0-test: 'last-candidate-torn-down' retired with KeepLast (the rule is now the opposite: no TUN without data → 'keep-last-without-data')
   'tun-up-ui-after-slow-work' = @('gate', ('				try { OnTunUp?.Invoke(c); } catch { }' + "`n" + '				if (AfterTunUp != null) await AfterTunUp(c, ct).ConfigureAwait(false);'), ('				if (AfterTunUp != null) await AfterTunUp(c, ct).ConfigureAwait(false);' + "`n" + '				try { OnTunUp?.Invoke(c); } catch { }'))
   'end-to-end-single-host' = @('probe', 'foreach (var (h, p) in targets)', 'foreach (var (h, p) in new[] { targets[0] })')
   # 0.11.6 exit-prefs
@@ -61,6 +61,23 @@ $mutants = [ordered]@{
   'route-cut-single-method-excluded' = @('judge', 'if (all.Count <= 1 || cut == null || cut.Count == 0) return all.ToList();', 'if (cut == null || cut.Count == 0) return all.ToList();')
   'route-cut-never-expires' = @('judge', 'foreach (var k in cuts.Where(kv => now - kv.Value.At >= TimeSpan.FromSeconds(CooldownSec)).Select(kv => kv.Key).ToList()) cuts.Remove(k);', '')
   'route-cut-any-network' = @('judge', 'if (kv.Value.Uplink == null || uplink == null || kv.Value.Uplink == uplink) r.Add(kv.Key);', 'r.Add(kv.Key);')
+  # 0.12.0-test stability rule: «connected» only after the in-tunnel data check; never a TUN without a working engine (EngineRecovery)
+  'keep-last-without-data' = @('gate', 'if (r != null) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }', 'if (r != null || (tunUp && i + 1 >= ranked.Count)) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }')
+  'connected-before-data-check' = @('gate', ('				tunUp = true;' + "`n"), ('				tunUp = true; try { OnConnected?.Invoke(c); } catch { }' + "`n"))
+  'recovery-tun-stays-up' = @('rec', ('		await StopTun().ConfigureAwait(false);' + "`n" + '		TunDown = true;' + "`n" + '		Log?.Invoke("TUN and its routes removed'), '		Log?.Invoke("TUN and its routes removed')
+  'recovery-cap-keeps-tun' = @('rec', '		// 1) the TUN comes down first, always', ('		if (budget.Count(now) >= RecoveryBudget.Max) return Outcome.CapReached;' + "`n" + '		// 1)'))
+  'recovery-wait-before-tun-down' = @('rec', '		// 1) the TUN comes down first, always', ('		if (budget.Count(now) > 0) await Delay(RecoveryBudget.WaitMs[Math.Min(budget.Count(now), 2)], ct).ConfigureAwait(false);' + "`n" + '		// 1)'))
+  'recovery-uncapped' = @('rec', 'if (n >= Max) return false;', '')
+  'recovery-no-backoff' = @('rec', 'waitMs = WaitMs[Math.Min(n, WaitMs.Length - 1)];', 'waitMs = 0;')
+  'recovery-window-never-rolls' = @('rec', 'while (taken.Count > 0 && now - taken.Peek() >= TimeSpan.FromSeconds(WindowSec)) taken.Dequeue();', '')
+  'recovery-no-socks-check' = @('rec', '		if (!socks) return Outcome.EngineDown;', '')
+  'recovery-socks-not-polled' = @('rec', 'if (sw.ElapsedMilliseconds >= SocksWaitMs) break;', 'break;')
+  'recovery-single-engine-try' = @('rec', 'for (int i = 0; i < EngineTries && !socks; i++)', 'for (int i = 0; i < 1 && !socks; i++)')
+  'recovery-no-engine-backoff' = @('rec', 'if (i > 0) await Delay(BackoffMs[Math.Min(i - 1, BackoffMs.Length - 1)], ct).ConfigureAwait(false);', '')
+  'recovery-no-tun-check' = @('rec', '		if (tun) return Outcome.Recovered;', '		return Outcome.Recovered;')
+  'recovery-tun-fail-keeps-tun' = @('rec', ('		if (tun) return Outcome.Recovered;' + "`n" + '		await StopTun().ConfigureAwait(false);'), '		if (tun) return Outcome.Recovered;')
+  'recovery-tun-after-cancel' = @('rec', ('		ct.ThrowIfCancellationRequested();' + "`n" + '		bool tun = false;'), '		bool tun = false;')
+  'recovery-socks-error-counts-ok' = @('rec', '				catch { ok = false; }', '				catch { ok = true; }')
 }
 $bad = 0
 $repo = (Get-Location).Path

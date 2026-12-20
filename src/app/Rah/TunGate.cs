@@ -34,8 +34,8 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 	/// <summary>چرا آخرین نامزد رد شد (برای پیام خطا).</summary>
 	internal string LastWhy;
 	/// <summary>
-	/// 0.11.6 (درخواست کاربر): همین که TUN برای نامزدی بالا آمد (آزمون SOCKS آن قبول شده)، رابط «متصل» نشان می‌دهد؛ منتظر آزمون
-	/// عبور داده نمی‌ماند. اگر آن آزمون رد شد و نامزد دیگری مانده، OnSwitch صدا زده می‌شود.
+	/// 0.11.6: OnTunUp right when the TUN is up (SOCKS test passed); 0.12.0-test: the UI shows «tunnel up, checking data…» there, not
+	/// «connected» (see OnConnected). If the data check fails and another candidate is left, OnSwitch.
 	/// </summary>
 	internal Action<TCand> OnTunUp, OnSwitch;
 	/// <summary>
@@ -44,12 +44,11 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 	/// </summary>
 	internal Func<TCand, CancellationToken, Task> AfterTunUp;
 	/// <summary>
-	/// 0.11.6: آخرین نامزدی که آزمون SOCKS و بالا آمدن TUN را گذراند ولی آزمون عبور داده بعد از TUN را نه، بالا می‌ماند
-	/// (رابط: «متصل ولی داده رد نمی‌کند» و پایش پیوسته/ترمیم خودکار). false = رفتار 0.11.5 (TUN پایین، شکست).
+	/// 0.12.0-test (stability rule, user request 2026-12-20): «connected» only after the in-tunnel data check passed. OnTunUp now only
+	/// tells the UI «tunnel up, checking data…»; OnConnected fires after PostVerify succeeded. KeepLast (0.11.6: the last candidate stayed up
+	/// without data, «connected but no data») is removed: a TUN that carries nothing is torn down at once, so the PC keeps normal internet.
 	/// </summary>
-	internal bool KeepLast;
-	/// <summary>نامزد آخر بدون عبور داده بالا ماند (KeepLast).</summary>
-	internal bool KeptWithoutData;
+	internal Action<TCand> OnConnected;
 
 	internal async Task<(TCand Cand, TResult Result)> RunAsync(IList<TCand> ranked, int postTunMs, CancellationToken ct)
 	{
@@ -85,14 +84,7 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 				LastWhy = $"{c}: {ex.Message}";
 				if (i + 1 >= ranked.Count) { await StopTun().ConfigureAwait(false); throw; }
 			}
-			if (r != null) return (c, r);
-			if (KeepLast && tunUp && i + 1 >= ranked.Count && !ct.IsCancellationRequested)
-			{
-				KeptWithoutData = true;
-				LastWhy ??= $"{c}: ترافیک سیستم از TUN رد نشد";
-				Log?.Invoke($"⚠ {c}: آزمون عبور ترافیک سیستم در {window / 1000} ثانیه رد شد؛ تونل بالا می‌ماند («متصل ولی داده رد نمی‌کند») و پایش/ترمیم خودکار ادامه می‌دهد");
-				return (c, null);
-			}
+			if (r != null) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }
 			if (tunUp && i + 1 < ranked.Count) try { OnSwitch?.Invoke(c); } catch { }
 			// رد: TUN همین حالا پایین می‌آید تا اینترنت مستقیم برگردد، بعد نامزد بعدی
 			await StopTun().ConfigureAwait(false);

@@ -1130,8 +1130,8 @@ internal sealed class MainForm : Form
 					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : ""));
 				}
 			}
-			// 0.11.6: همین که TUN بالا آمد «متصل» (بدون انتظار آزمون عبور داده)؛ اگر آن آزمون رد شد و روش بعدی امتحان می‌شود، «در حال اتصال»
-			t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(State.On, $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده…"); method.Text = c.Title; });
+			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
+			t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده…"); method.Text = c.Title; });
 			t0.TunSwitch = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} داده رد نکرد؛ روش بعدی…"); method.Text = ""; });
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
@@ -1139,8 +1139,8 @@ internal sealed class MainForm : Form
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
 			busy = false;
-			health.Begin(t0.StartedWithoutData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time
-			SetState(t0.StartedWithoutData ? State.OnNoData : State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
+			health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time; 0.12.0-test: never starts without data (KeepLast removed)
+			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc); stExit.FlagCode = t?.Loc; stExit.Note = UiText.ExitNote(a.Hybrid); // 0.11.6 fix: ترکیبی → «گوگل/یوتیوب: مستقیم»
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
@@ -1184,19 +1184,21 @@ internal sealed class MainForm : Form
 	/// <summary>
 	/// نگهبان. 0.11.6: پایش پیوستهٔ عبور داده با LinkHealth (هر ۴ ثانیه؛ در وضعیت بد هر ۱٫۵ ثانیه):
 	///   • دو آزمون ناموفق پشت‌سرهم → «متصل ولی داده رد نمی‌کند» (دکمهٔ قرمز)؛ اولین آزمون موفق → همان لحظه حالت عادی.
-	///   • ترمیم سریع وقتی شبکهٔ فیزیکی بالاست: ۶ ثانیه بی‌داده → اجرای دوبارهٔ موتور (TUN می‌ماند)؛ ۲۸ ثانیه → مسابقهٔ تازه
+	///   • ترمیم سریع وقتی شبکهٔ فیزیکی بالاست: ۶ ثانیه بی‌داده → ترمیم موتور (0.12.0-test: EngineRecovery — TUN پایین، موتور بیرون از تونل، بعد TUN)؛ ۲۸ ثانیه → مسابقهٔ تازه
 	///     (حداکثر ۳ بار در ۵ دقیقه). برگشت شبکه بعد از قطع/تعویض و تونل هنوز بی‌داده → موتور همان لحظه دوباره اجرا می‌شود.
 	///   • موتور روش بسته شد → دوباره اجرا می‌شود (نه قطع)؛ sing-box بسته شد → اتصال دوبارهٔ خودکار (با همان سقف)، وگرنه قطع.
 	/// </summary>
-	DateTime dropAt; int engineRespawns; DateTime engineRespawnWindow;
+	DateTime dropAt;
 	async Task Watchdog()
 	{
 		if (tunnel == null || busy || recovering) return;
 		string h = tunnel.ProcessHealth();
+		// 0.12.0-test stability rule: engine died → TUN/routes down at once (normal internet), engine restarted outside the tunnel, TUN back only
+		// after data passed through its SOCKS and then through the TUN (EngineRecovery; cap RecoveryBudget.Max per 5 min)
 		if (h == Err.EngineDied && tunnel.Active != null)
 		{
-			if ((DateTime.Now - engineRespawnWindow).TotalMinutes > 5) { engineRespawnWindow = DateTime.Now; engineRespawns = 0; }
-			if (++engineRespawns <= 3) { TelClient.Report(Err.EngineRestart, "engine exited"); Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → موتور دوباره اجرا می‌شود (TUN بالا می‌ماند)"); await RecoverEngine("موتور بسته شده بود"); return; }
+			TelClient.Report(Err.EngineRestart, "engine exited"); Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → TUN پایین می‌آید (اینترنت عادی) و موتور بیرون از تونل دوباره اجرا می‌شود");
+			await RecoverEngine("موتور بسته شده بود"); return;
 		}
 		if (h == Err.SingBoxDied && wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
 		{
@@ -1322,19 +1324,59 @@ internal sealed class MainForm : Form
 		_ = AutoReconnect(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد");
 	}
 
-	/// <summary>0.11.6: اجرای دوبارهٔ موتور روش فعال روی همان پورت؛ TUN و sing-box بالا می‌مانند.</summary>
+	/// <summary>
+	/// 0.12.0-test stability rule (engine died or stalled): EngineRecovery — TUN and routes down at once so normal internet works, the engine is
+	/// restarted outside the tunnel, data must pass through its SOCKS, then the TUN comes back and data must pass through it; «connected» only
+	/// then. Never a TUN without a working engine: any failure (or the RecoveryBudget cap, 3 per 5 min) leaves the TUN down and goes to a fresh
+	/// race (auto-reconnect cap) or a clean disconnect. Teardown cancels a running recovery (recCts) and waits for it (recTask).
+	/// </summary>
+	readonly RecoveryBudget recBudget = new RecoveryBudget();
+	CancellationTokenSource recCts; Task recTask = Task.CompletedTask;
 	async Task RecoverEngine(string why)
 	{
 		var t = tunnel; if (t == null || recovering) return;
 		recovering = true; int gen = connGen;
-		try
+		var a = t.Active; var log = new Progress<string>(Log);
+		var cts = new CancellationTokenSource(); recCts = cts;
+		Log($"ترمیم ({why}): TUN پایین، اجرای دوبارهٔ موتور {a?.Name} بیرون از تونل، آزمون SOCKS، بعد TUN و آزمون داده از داخل آن");
+		SetState(State.Reconnecting, $"{a?.Name} • موتور از کار افتاد؛ اینترنت عادی برقرار است، اجرای دوبارهٔ موتور…");
+		var rec = new EngineRecovery
 		{
-			Log($"ترمیم سریع ({why}): اجرای دوبارهٔ موتور {t.Active?.Name}…");
-			bool ok = await Task.Run(() => t.RestartEngine(new Progress<string>(Log)));
-			if (!ok) Log("ترمیم سریع ممکن نشد (تونل در حال بسته شدن)");
+			StopTun = () => t.StopTunForRecovery(log),
+			RestartEngine = c => Task.Run(() => { if (!t.RestartEngineOutside(log)) throw new InvalidOperationException("no active method"); }, c),
+			VerifySocks = c => t.EngineSocksPassesAsync(c),
+			StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c),
+			VerifyTun = c => t.TunPassesAsync(c),
+			Log = m => ((IProgress<string>)log).Report("ترمیم: " + m),
+			SocksWaitMs = (int)Math.Max(15000, health.RestartGap * 1000),
+		};
+		EngineRecovery.Outcome o;
+		var job = rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token); recTask = job;
+		try { o = await job; }
+		catch (OperationCanceledException) { if (gen == connGen) recovering = false; return; } // teardown / disconnect took over
+		catch (Exception ex) { Log("ترمیم: " + ex.GetType().Name + ": " + ex.Message); o = EngineRecovery.Outcome.EngineDown; }
+		finally { if (recCts == cts) recCts = null; cts.Dispose(); }
+		if (gen != connGen || tunnel != t) return;
+		recovering = false;
+		if (o == EngineRecovery.Outcome.Recovered)
+		{
+			health.Begin(false, healthClock.Elapsed, a != null && a.Psiphon ? a.Took.TotalSeconds : 0);
+			deadProbes = 0; dropNoted = false;
+			Log($"ترمیم کامل ✓: موتور {a?.Name} از داخل SOCKS و سپس از داخل TUN داده رد کرد → متصل");
+			SetState(State.On, $"{a?.Name} • ترمیم شد"); method.Text = a?.Title ?? method.Text; _ = RefreshExit(gen);
+			return;
 		}
-		catch (Exception ex) { Log("ترمیم سریع: " + ex.GetType().Name + ": " + ex.Message); }
-		finally { if (gen == connGen) recovering = false; }
+		// TUN is down here (EngineRecovery never leaves a TUN without a working engine)
+		watch.Stop(); // no watchdog tick between here and the teardown of the fresh race / disconnect (would see «sing-box gone» and act twice)
+		string what = o == EngineRecovery.Outcome.CapReached ? $"سقف ترمیم ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است"
+			: o == EngineRecovery.Outcome.EngineDown ? "موتور بیرون از تونل داده رد نکرد" : "TUN بعد از ترمیم داده رد نکرد";
+		if (wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
+		{
+			Log($"ترمیم نشد ({what})؛ TUN پایین است (اینترنت عادی) → مسابقهٔ تازه");
+			TelClient.Report(Err.WatchdogReconnect, "recovery " + o);
+			_ = AutoReconnect("ترمیم موتور نشد");
+		}
+		else await ConnectionDropped(Err.EngineDied, $"{a?.Name}: {what}");
 	}
 
 	/// <summary>
@@ -1417,6 +1459,8 @@ internal sealed class MainForm : Form
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
 		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false; recovering = false;
+		// 0.12.0-test: a running engine recovery is cancelled and finishes before the tunnel is torn down (no TUN started behind the teardown)
+		{ var rc = recCts; recCts = null; try { rc?.Cancel(); } catch { } var rt = recTask; if (!rt.IsCompleted) try { await Task.WhenAny(rt, Task.Delay(15000)); } catch { } }
 		var t = tunnel; tunnel = null; Latency.Reset(); pinging = false;
 		if (t != null)
 		{

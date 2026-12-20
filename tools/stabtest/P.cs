@@ -161,7 +161,7 @@ namespace Rah { static class P {
 			string wg = Sim(0, out double _);
 			Ok("non-Psiphon: still two quick restarts 10 s apart", wg.StartsWith("R") && wg.Split(',').Length >= 2, wg);
 			var r = new LinkHealth(); r.Begin(false, S(0), 0);
-			Ok("wiring: MainForm passes the Psiphon engine's connect time", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("health.Begin(t0.StartedWithoutData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);"));
+			Ok("wiring: MainForm passes the Psiphon engine's connect time", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);"));
 		}
 		Console.WriteLine("── 0.11.9 fix: E301 with DropDiag «route cut» → fresh race, no useless same-engine restarts (field 2026-12-19, wg-nat64-fi) ──");
 		{

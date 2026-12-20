@@ -519,7 +519,7 @@ namespace Rah { static class P {
 			bool threw = false; try { g2.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Wait(); } catch { threw = true; }
 			Ok("TUN start error on the last candidate: TUN torn down, error reported", threw && !tunUp);
 		}
-		// ── 0.11.6: «متصل» همین که TUN بالا آمد؛ آخرین نامزد بی‌داده بالا می‌ماند («متصل ولی داده رد نمی‌کند») ──
+		// ── 0.12.0-test stability rule: «connected» only after the in-tunnel data check; KeepLast removed (no TUN without data) ──
 		{
 			var ev = new List<string>(); bool tunUp = false;
 			var passPost = new HashSet<string>();
@@ -530,25 +530,118 @@ namespace Rah { static class P {
 				PostVerify = async (c, w, t) => { await Task.Delay(30); ev.Add("post " + c); return passPost.Contains(c) ? "ok-" + c : null; },
 				StopTun = async () => { await Task.Yield(); ev.Add("stop"); tunUp = false; },
 				Drop = c => ev.Add("drop " + c),
-				OnTunUp = c => ev.Add("UI-connected " + c), OnSwitch = c => ev.Add("UI-switch " + c),
-				KeepLast = true,
+				OnTunUp = c => ev.Add("UI-tunup " + c), OnSwitch = c => ev.Add("UI-switch " + c), OnConnected = c => ev.Add("UI-connected " + c),
 			};
 			passPost.Add("B");
 			var r = g.RunAsync(new List<string> { "A", "B" }, 8000, CancellationToken.None).Result;
-			Ok("REPRO 0.11.6: «connected» shown right when the TUN is up, before the data-pass test", ev.IndexOf("UI-connected A") == ev.IndexOf("start A") + 1 && ev.IndexOf("UI-connected A") < ev.IndexOf("post A"), string.Join(" > ", ev));
-			Ok("data-pass test failed with another candidate left: UI told about the switch, then the next TUN", ev.Contains("UI-switch A") && ev.IndexOf("UI-switch A") < ev.IndexOf("start B") && r.Cand == "B" && r.Result == "ok-B" && !g.KeptWithoutData);
+			Ok("«connected» only after the in-tunnel data check passed (never for a TUN that failed it)",
+				!ev.Contains("UI-connected A") && ev.Contains("UI-connected B") && ev.IndexOf("UI-connected B") > ev.IndexOf("post B") && r.Result == "ok-B", string.Join(" > ", ev));
+			Ok("data-pass test failed with another candidate left: UI told about the switch, then the next TUN", ev.Contains("UI-switch A") && ev.IndexOf("UI-switch A") < ev.IndexOf("start B") && r.Cand == "B" && r.Result == "ok-B");
 			ev.Clear(); passPost.Clear();
-			var g2 = new TunGate<string, string> { PreVerify = g.PreVerify, StartTun = g.StartTun, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop, OnTunUp = g.OnTunUp, OnSwitch = g.OnSwitch, KeepLast = true };
-			var r2 = g2.RunAsync(new List<string> { "A", "B" }, 8000, CancellationToken.None).Result;
-			Ok("REPRO 0.11.6: last candidate up but no data → tunnel kept (connected, «no data»), not torn down with E203", r2.Cand == "B" && r2.Result == null && g2.KeptWithoutData && tunUp && ev.Last() == "post B", string.Join(" > ", ev));
+			var r2 = g.RunAsync(new List<string> { "A", "B" }, 8000, CancellationToken.None).Result;
+			Ok("REPRO 0.11.6 KeepLast: last candidate up but no data → TUN torn down (normal internet), failure — no TUN without data",
+				r2.Result == null && !tunUp && ev.LastIndexOf("stop") > ev.IndexOf("post B") && !ev.Any(x => x.StartsWith("UI-connected")), string.Join(" > ", ev));
 			ev.Clear();
-			var g3 = new TunGate<string, string> { PreVerify = g.PreVerify, StartTun = g.StartTun, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop };
-			var r3 = g3.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Result;
-			Ok("KeepLast off: 0.11.5 behaviour (TUN down, failure)", r3.Result == null && !g3.KeptWithoutData && !tunUp);
-			ev.Clear();
-			var g4 = new TunGate<string, string> { PreVerify = async (c, t) => { await Task.Yield(); return false; }, StartTun = g.StartTun, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop, KeepLast = true };
+			var g4 = new TunGate<string, string> { PreVerify = async (c, t) => { await Task.Yield(); return false; }, StartTun = g.StartTun, PostVerify = g.PostVerify, StopTun = g.StopTun, Drop = g.Drop, OnConnected = g.OnConnected };
 			var r4 = g4.RunAsync(new List<string> { "B" }, 8000, CancellationToken.None).Result;
-			Ok("KeepLast never keeps a method whose own SOCKS test failed (TUN never started)", r4.Result == null && !g4.KeptWithoutData && !ev.Contains("start B"));
+			Ok("a method whose own SOCKS test failed never gets a TUN", r4.Result == null && !ev.Contains("start B") && !ev.Contains("UI-connected B"));
+		}
+		// ── 0.12.0-test EngineRecovery: engine died/stalled → TUN down at once, engine restarted outside, SOCKS check, TUN back, in-tunnel check ──
+		{
+			var ev = new List<string>(); bool tun = true; int restarts = 0;
+			Func<int, CancellationToken, Task> fakeDelay = async (ms, t) => { ev.Add("wait " + ms); await Task.Delay(Math.Min(ms, 15), t); };
+			EngineRecovery Mk(Func<int, bool> socksOk, Func<bool> tunOk, Func<CancellationToken, Task> startTun = null) => new EngineRecovery
+			{
+				StopTun = async () => { await Task.Yield(); ev.Add("stop-tun"); tun = false; },
+				RestartEngine = async t => { await Task.Yield(); restarts++; ev.Add("restart"); },
+				VerifySocks = async t => { await Task.Yield(); bool ok = socksOk(restarts); ev.Add(ok ? "socks-ok" : "socks-fail"); return ok; },
+				StartTun = startTun ?? (async t => { await Task.Yield(); ev.Add("start-tun"); tun = true; }),
+				VerifyTun = async t => { await Task.Yield(); bool ok = tunOk(); ev.Add(ok ? "tun-ok" : "tun-fail"); return ok; },
+				Delay = fakeDelay, SocksWaitMs = 200,
+			};
+			TimeSpan T(double s) => TimeSpan.FromSeconds(s);
+			var b = new RecoveryBudget();
+			var o1 = Mk(n => true, () => true).RunAsync(b, T(0), CancellationToken.None).Result;
+			string s1 = string.Join(" > ", ev);
+			Ok("REPRO engine died: TUN and routes removed first (before the restart), engine restarted outside the tunnel",
+				ev.Count > 1 && ev[0] == "stop-tun" && ev.IndexOf("restart") > 0, s1);
+			Ok("TUN back only after data passed through the engine's SOCKS, then the in-tunnel check → Recovered",
+				o1 == EngineRecovery.Outcome.Recovered && ev.IndexOf("socks-ok") > ev.IndexOf("restart") && ev.IndexOf("start-tun") > ev.IndexOf("socks-ok") && ev.IndexOf("tun-ok") > ev.IndexOf("start-tun") && tun, s1);
+			Ok("first recovery in the window starts at once (no wait)", !ev.Any(x => x.StartsWith("wait ") && x != "wait " + EngineRecovery.SocksPollMs), s1);
+			// second recovery in the window: the TUN still comes down at once, the backoff comes after it
+			ev.Clear(); tun = true; restarts = 0;
+			var o2 = Mk(n => true, () => true).RunAsync(b, T(20), CancellationToken.None).Result;
+			Ok("backoff: second recovery in 5 min waits 3 s — after the TUN is already down", o2 == EngineRecovery.Outcome.Recovered && ev[0] == "stop-tun" && ev.IndexOf("wait 3000") > 0 && ev.IndexOf("wait 3000") < ev.IndexOf("restart"), string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			Mk(n => true, () => true).RunAsync(b, T(40), CancellationToken.None).Wait();
+			Ok("backoff grows: third recovery waits 10 s", ev.Contains("wait 10000"), string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var o4 = Mk(n => true, () => true).RunAsync(b, T(60), CancellationToken.None).Result;
+			Ok("cap: 3 recoveries per 5 min — the 4th is refused, but the TUN still comes down (never a TUN without an engine)",
+				o4 == EngineRecovery.Outcome.CapReached && ev.Count >= 1 && ev[0] == "stop-tun" && !ev.Contains("restart") && !ev.Contains("start-tun") && !tun, string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var o5 = Mk(n => true, () => true).RunAsync(b, T(301), CancellationToken.None).Result;
+			Ok("cap window rolls: allowed again 5 min after the first one", o5 == EngineRecovery.Outcome.Recovered, string.Join(" > ", ev));
+			Ok("budget waits 0 / 3 / 10 s, cap 3 per 300 s", RecoveryBudget.Max == 3 && RecoveryBudget.WindowSec == 300 && RecoveryBudget.WaitMs[0] == 0 && RecoveryBudget.WaitMs[1] == 3000 && RecoveryBudget.WaitMs[2] == 10000);
+			// engine never carries data through its SOCKS → TUN stays down, engine tried EngineTries times with a backoff between
+			ev.Clear(); tun = true; restarts = 0;
+			var o6 = Mk(n => false, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
+			Ok("engine without data through its SOCKS: TUN never comes back (normal internet), EngineDown",
+				o6 == EngineRecovery.Outcome.EngineDown && !ev.Contains("start-tun") && !tun && restarts == EngineRecovery.EngineTries, string.Join(" > ", ev));
+			Ok("engine retried with a backoff between tries", ev.IndexOf("wait " + EngineRecovery.BackoffMs[0]) > ev.IndexOf("restart") && ev.LastIndexOf("restart") > ev.IndexOf("wait " + EngineRecovery.BackoffMs[0]), string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var o7 = Mk(n => n >= 2, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
+			Ok("second engine try that carries data → Recovered", o7 == EngineRecovery.Outcome.Recovered && restarts == 2 && tun, string.Join(" > ", ev));
+			// SOCKS polled while the engine connects (slow engines): data on the 3rd poll still counts
+			ev.Clear(); tun = true; restarts = 0; int polls = 0;
+			var o8 = Mk(n => ++polls >= 3, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
+			Ok("SOCKS polled until SocksWaitMs (engine still connecting) → Recovered with one restart", o8 == EngineRecovery.Outcome.Recovered && restarts == 1 && polls == 3, string.Join(" > ", ev));
+			// TUN back but no data through it → TUN removed again
+			ev.Clear(); tun = true; restarts = 0;
+			var o9 = Mk(n => true, () => false).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
+			Ok("TUN back but the in-tunnel check fails → TUN removed again (normal internet), TunDown", o9 == EngineRecovery.Outcome.TunDown && !tun && ev.Last() == "stop-tun", string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var o10 = Mk(n => true, () => true, async t => { await Task.Yield(); ev.Add("start-tun"); tun = true; throw new InvalidOperationException("sing-box exited"); }).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
+			Ok("TUN start error → TUN removed, TunDown", o10 == EngineRecovery.Outcome.TunDown && !tun && ev.Last() == "stop-tun", string.Join(" > ", ev));
+			// cancellation (teardown) while the engine is being checked: no TUN started afterwards
+			ev.Clear(); tun = true; restarts = 0;
+			using (var cts = new CancellationTokenSource())
+			{
+				var rc = Mk(n => { cts.Cancel(); return true; }, () => true);
+				bool cancelled = false;
+				try { rc.RunAsync(new RecoveryBudget(), T(0), cts.Token).Wait(); } catch (AggregateException ae) when (ae.InnerException is OperationCanceledException) { cancelled = true; }
+				Ok("teardown cancels the recovery: no TUN started after the cancel", cancelled && !ev.Contains("start-tun") && !tun, string.Join(" > ", ev));
+			}
+			ev.Clear(); tun = true; restarts = 0;
+			var rx = Mk(n => true, () => true); rx.VerifySocks = async t => { await Task.Yield(); throw new System.IO.IOException("socks refused"); };
+			var o11 = rx.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
+			Ok("SOCKS test error counts as no data (TUN stays down)", o11 == EngineRecovery.Outcome.EngineDown && !ev.Contains("start-tun") && !tun, string.Join(" > ", ev));
+		}
+		// ── 0.12.0-test wiring: the watchdog uses EngineRecovery for engine death and stalls; teardown cancels it; KeepLast gone ──
+		{
+			string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+			while (root != null && !System.IO.File.Exists(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"))) root = System.IO.Path.GetDirectoryName(root);
+			if (root == null) Ok("repo root found for wiring checks", false);
+			else
+			{
+				string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs")).Replace("\r", "");
+				string eng = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs")).Replace("\r", "");
+				int iW = mf.IndexOf("async Task Watchdog()"), iDied = mf.IndexOf("if (h == Err.EngineDied && tunnel.Active != null)", iW), iRec = mf.IndexOf("await RecoverEngine(", iDied);
+				Ok("wiring: engine death → RecoverEngine (no in-place respawn under a live TUN, no engineRespawns)", iDied > iW && iRec > iDied && iRec < mf.IndexOf("if (h == Err.SingBoxDied", iDied) && !mf.Contains("engineRespawns"));
+				Ok("wiring: stall (LinkHealth RestartEngine) → RecoverEngine", mf.Contains("if (act == LinkHealth.Act.RestartEngine) {") && mf.IndexOf("await RecoverEngine(", mf.IndexOf("if (act == LinkHealth.Act.RestartEngine) {")) > 0);
+				int iR = mf.IndexOf("async Task RecoverEngine(string why)");
+				Ok("wiring: RecoverEngine runs EngineRecovery with the tunnel's steps and the shared budget", iR > 0 && mf.IndexOf("new EngineRecovery", iR) > iR && mf.Contains("StopTun = () => t.StopTunForRecovery(log)") && mf.Contains("VerifySocks = c => t.EngineSocksPassesAsync(c)")
+					&& mf.Contains("StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c)") && mf.Contains("VerifyTun = c => t.TunPassesAsync(c)") && mf.Contains("rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token)"));
+				int iOk = mf.IndexOf("if (o == EngineRecovery.Outcome.Recovered)", iR), iOn = mf.IndexOf("SetState(State.On", iR);
+				Ok("wiring: «connected» after a recovery only on Recovered (after both data checks)", iOk > iR && iOn > iOk && mf.IndexOf("SetState(State.Reconnecting", iR) < iOk);
+				int iTd = mf.IndexOf("async Task TeardownAsync("), iCancel = mf.IndexOf("rc?.Cancel()", iTd), iWait = mf.IndexOf("await Task.WhenAny(rt, Task.Delay(15000))", iTd), iTear = mf.IndexOf("t.Teardown(", iTd);
+				Ok("wiring: teardown cancels a running recovery and waits for it before tearing the tunnel down", iTd > 0 && iCancel > iTd && iWait > iCancel && iTear > iWait);
+				Ok("wiring: TUN up is not «connected» (TunReady shows connecting/reconnecting); no KeepLast / StartedWithoutData",
+					mf.Contains("t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting,")
+					&& !eng.Contains("KeepLast") && !eng.Contains("StartedWithoutData") && !mf.Contains("StartedWithoutData") && mf.Contains("health.Begin(false, healthClock.Elapsed,"));
+				Ok("wiring: recovery engine restart has no TUN requirement and the SOCKS check uses the engine's port",
+					eng.Contains("internal bool RestartEngineOutside(IProgress<string> log)") && eng.Contains("return RaceProbe.EndToEndAsync(a.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);") && !eng.Contains("internal bool RestartEngine(IProgress<string> log)"));
+			}
 		}
 		// ── 0.11.6 fix: «متصل» پیش از کارهای بعد از TUN (صبر برای IP واقعی تا ۳ ثانیه)، نه بعد از آنها ──
 		{
@@ -563,7 +656,7 @@ namespace Rah { static class P {
 				OnTunUp = c => { ev.Add("UI-connected"); tUi = sw.ElapsedMilliseconds; },
 			};
 			var r = g.RunAsync(new List<string> { "A" }, 8000, CancellationToken.None).Result;
-			Ok("REPRO «Connected» lag: UI connected right at TUN up, before the slow after-TUN work (real-IP wait up to 3 s)",
+			Ok("REPRO «Connected» lag: UI «tunnel up, checking data» right at TUN up, before the slow after-TUN work (real-IP wait up to 3 s)",
 				r.Result == "ok" && ev.IndexOf("UI-connected") == ev.IndexOf("tun-up") + 1 && ev.IndexOf("UI-connected") < ev.IndexOf("after-begin") && ev.IndexOf("after-end") < ev.IndexOf("verify") && tUi - tUp < 300,
 				string.Join(" > ", ev) + $"; UI {tUi - tUp} ms after TUN up");
 			string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory)));

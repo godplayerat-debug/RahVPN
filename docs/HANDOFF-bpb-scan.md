@@ -102,3 +102,35 @@ Generated configs pass `xray run -test`. Through the engine config: `warp=on`.
 ## Unverified
 Not run in Iran; Windows build/GUI only via CI; real-app connect on BPB endpoints only as far as CI's GUI tests exercise
 WireGuard; `hybrid-wg` on xray not field-tested; arm64 package uses the x64 xray.exe under emulation.
+
+## Stability + engine-down rule (2026-12-20, user request)
+- Rule: when the method's engine dies (E303) or stalls (E301 → LinkHealth RestartEngine), the TUN and its routes come down **at once**
+  (normal internet works), the engine is restarted **outside** the tunnel, data must pass through its own SOCKS (polled up to
+  max(15 s, LinkHealth.RestartGap) per try, 2 tries, backoff 2 s), only then the TUN comes back and data must pass through it (≤ 8 s).
+  Any failure → TUN stays down → fresh race (auto-reconnect cap) or clean disconnect. Never a TUN without a working engine.
+  Cap: 3 recoveries per rolling 5 min (waits 0 / 3 / 10 s, always *after* the TUN is down); past the cap the TUN still comes down.
+- `src/app/Rah/EngineRecovery.cs` (pure, steps injected: `EngineRecovery` + `RecoveryBudget`). Engines.cs `Tunnel`: `StopTunForRecovery`,
+  `RestartEngineOutside`, `EngineSocksPassesAsync`, `StartTunForRecovery` (same irDirect/split config), `TunPassesAsync`; old in-place
+  `RestartEngine` (TUN kept up) removed. MainForm: `RecoverEngine` runs EngineRecovery for both death and stall (no `engineRespawns`);
+  `TeardownAsync` cancels a running recovery (`recCts`) and waits for it (≤ 15 s) before tearing the tunnel down.
+- «Connected» only after an in-tunnel data check: TunGate `KeepLast`/`KeptWithoutData` and `Tunnel.StartedWithoutData` removed (the last
+  candidate without data is torn down → E203, normal internet); TunReady shows «tunnel up, checking data…» as Connecting/Reconnecting;
+  new `TunGate.OnConnected` after PostVerify; after a recovery `State.On` only on `Recovered`.
+- Tests: tools/racetest (TunGate connected-after-check + KeepLast REPRO, 14 EngineRecovery checks with fake steps, 7 wiring checks);
+  tools/racemutants.ps1 +17 mutants (recovery-*, keep-last-without-data, connected-before-data-check; `last-candidate-torn-down` retired,
+  `connected-only-after-data-test` renamed `tun-up-ui-missing`) — all 63 killed locally (net8, Linux). stabtest wiring string updated.
+  guitest: engine kill (aether/xray/rah-outline/psiphon/ciadpi) → `ENGINE_KILL routes_gone_after=…` (RahVPN routes + adapter gone ≤ 12 s,
+  direct internet works) and `BREAK_TEST engine_killed … recovered=` (TUN back, «متصل»); guitest stays informational in CI.
+
+## MTU / buffer / UDP / DNS / keepalive review (2026-12-20, live errors 24 h)
+Windows 24 h: E312 199, E301 172, E404 158, E313 99, E311 62, E203 60, E110 59, E120 53, E302 46 (0.12.0w: E404 84, E301 55, E312 50,
+E203 31, E313 29, E120 12, E110 9). The public endpoint gives only the 40 newest rows (no per-engine split for E120/E110), so no
+setting was changed without evidence:
+- E301/E312 (stalls): addressed by the engine-down rule above (the PC no longer sits in a dead TUN while the engine restarts).
+- MTU: TUN 9000 (sing-box default, system stack; TCP is re-originated, so the TUN MTU never reaches the wire); WireGuard inner MTU 1280
+  (BPB/xray, aether) — WG-over-NAT64 outer packet = 1280+32+8+40 = 1360 B, fits a 1400 path. No change.
+- UDP: Psiphon (TCP-only) rejects UDP at once (0.11.6); xray SOCKS inbound has udp:true; hybrid rejects QUIC 443. No change.
+- DNS: system DNS via the engine (dns-remote), engine processes use the network DNS (PickEngineDns), ipv4_only + v6 reject. No change.
+- Keepalive: BPB/xray WG keepAlive 5 (BPB value), aether WG stale 8 s / reconnect 1 s, MASQUE H2 keepalive 5/8 s. No change.
+- E120 / E110 are scan/strategy failures (no WARP gateway / no Direct strategy), not tunnel settings; 0.12.0's BPB scan already cut E120
+  (65 on 0.11.9a/38 on 0.11.9w → 12 on 0.12.0w). Next step needs per-engine details for E110/E120 (worker `recent` is capped at 40).

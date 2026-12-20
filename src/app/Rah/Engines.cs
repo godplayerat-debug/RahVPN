@@ -1242,13 +1242,14 @@ internal sealed class Tunnel : IDisposable
 		log.Report("⚠ " + Err.Note(Err.PortsBusy, string.Join("، ", busy)));
 	}
 
-	/// <summary>0.11.6: TUN برای این روش بالا آمد (رابط همان لحظه «متصل» نشان می‌دهد) / آزمون بعد از TUN رد شد و روش بعدی امتحان می‌شود.</summary>
+	/// <summary>0.11.6: TUN for this method is up (0.12.0-test: the UI says «checking data», not «connected») / the post-TUN data check failed and the next method is tried.</summary>
 	internal Action<Candidate> TunReady, TunSwitch;
-	/// <summary>0.11.6: اتصال برقرار شد ولی آزمون عبور ترافیک سیستم بعد از TUN رد شد (TUN بالا ماند؛ پایش پیوسته).</summary>
-	internal bool StartedWithoutData;
+	/// <summary>0.12.0-test: the irDirect choice of this connection (the engine recovery brings the TUN back with the same config).</summary>
+	bool connIrDirect;
 
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
+		connIrDirect = irDirect;
 		var beforeTask = TunProbe.RealIpAsync(6000); // IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64
 		var winner = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		SingBoxConfig.RuleDir = Paths.Engines;
@@ -1296,13 +1297,12 @@ internal sealed class Tunnel : IDisposable
 			},
 			StopTun = () => Task.Run(() => StopTun(log)),
 			Drop = c => { dropped.Add(c); if (active == c) active = null; Task.Run(() => Cleanup.DisposeAll(new[] { c }, 15000)); },
-			KeepLast = true, OnTunUp = c => TunReady?.Invoke(c), OnSwitch = c => TunSwitch?.Invoke(c),
+			OnTunUp = c => TunReady?.Invoke(c), OnSwitch = c => TunSwitch?.Invoke(c),
 		};
 		try
 		{
 			var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);
 			if (got != null) { active = cand; return got; }
-			if (gate.KeptWithoutData && cand != null) { active = cand; StartedWithoutData = true; return cand.Trace; }
 		}
 		finally
 		{
@@ -1382,14 +1382,42 @@ internal sealed class Tunnel : IDisposable
 		}
 	}
 
-	/// <summary>0.11.6: اجرای دوبارهٔ موتور روش فعال (TUN می‌ماند). false اگر تونل/روشی نیست.</summary>
-	internal bool RestartEngine(IProgress<string> log)
+	// ── 0.12.0-test engine recovery steps (EngineRecovery): TUN down → engine restarted outside the tunnel → data through its SOCKS → TUN back → data through it ──
+	/// <summary>The TUN and its routes come down; the method's engine keeps running.</summary>
+	internal Task StopTunForRecovery(IProgress<string> log) => Task.Run(() => StopTun(log));
+	/// <summary>Restart the active method's engine (the TUN is down, so it starts outside the tunnel). False if no method.</summary>
+	internal bool RestartEngineOutside(IProgress<string> log)
 	{
-		var a = active; if (a == null || singBox == null || singBox.Exited) return false;
+		var a = active; if (a == null) return false;
 		var sw = Stopwatch.StartNew();
 		a.Restart();
-		log?.Report($"موتور {a.Name} دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)؛ TUN بالا ماند");
+		log?.Report($"موتور {a.Name} بیرون از تونل دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)");
 		return true;
+	}
+	/// <summary>One end-to-end HTTPS request through the active engine's SOCKS (no TUN).</summary>
+	internal Task<bool> EngineSocksPassesAsync(CancellationToken ct)
+	{
+		var a = active; if (a == null) return Task.FromResult(false);
+		return RaceProbe.EndToEndAsync(a.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);
+	}
+	/// <summary>Bring the TUN back for the active engine (same split/irDirect settings as the connection).</summary>
+	internal Task StartTunForRecovery(IProgress<string> log, CancellationToken ct)
+	{
+		var a = active ?? throw new InvalidOperationException("no active method");
+		return StartTunAsync(a, connIrDirect, log, ct);
+	}
+	/// <summary>In-tunnel data check after the recovery: system traffic through the TUN within <see cref="TunGate{TCand,TResult}.PostTunMaxMs"/>.</summary>
+	internal async Task<bool> TunPassesAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		while (sw.ElapsedMilliseconds < TunGate<Candidate, Trace>.PostTunMaxMs)
+		{
+			ct.ThrowIfCancellationRequested();
+			var sb = singBox; if (sb == null || sb.Exited) return false;
+			if (await PassesDataAsync(3000)) return true;
+			await Task.Delay(500, ct);
+		}
+		return false;
 	}
 
 	/// <summary>v0.12.0: وضعیت مسیرهای موتور ترکیبی برای لاگ و پیام خطا.</summary>
