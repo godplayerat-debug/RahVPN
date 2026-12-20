@@ -115,6 +115,57 @@ for w in 1 2 3 4 5 6; do [ "$(engines | wc -l)" = 0 ] && break; sleep 2; done
 net_ok 10 && ok "phone internet works at the end" || bad "phone internet DEAD at the end"
 adb logcat -d > $OUT/logcat-end.txt
 grep -cE "RAH_TEARDOWN_TUN|RAH_SERIAL_TIMEOUT|RAH_TUN_DOWN" $OUT/logcat-toggle.txt | sed 's/^/teardown-ish lines: /' >> $R
+grep -o "RAH_STOP_DONE ms=[0-9]*" $OUT/logcat-end.txt | tail -3 | sed 's/^/user stop (in app): /' | tee -a $R
+
+# ── phase 3 (owner: fast recovery): WireGuard connected, winner engine killed (kill -9) 3×. Measured from the kill (logcat -v epoch,
+# marker logged in the same device shell right before the kill):
+#   teardown  = kill → RAH_TUN_DOWN (TUN fd closed, normal internet)         gate: every round ≤ TEARDOWN_MAX_MS
+#   reconnect = kill → RAH_RECOVERED (data verified through the rebuilt TUN) gate: median ≤ RECONNECT_MAX_MS, every round recovered
+#   netback   = kill → first OK shell trace (system traffic, ~1 s resolution) informational (also for the baseline APK)
+TEARDOWN_MAX_MS=1500; RECONNECT_MAX_MS=5000
+QTRACE='(printf "GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n"; sleep 1) | nc -w 2 www.cloudflare.com 80 2>/dev/null | grep -c "^ip="'
+msd() { awk -v a="$1" -v b="$2" 'BEGIN{ if (a == "" || b == "") print "none"; else printf "%d", (b - a) * 1000 }'; }
+adb logcat -c
+adb shell log -p i -t RahVPN "RAH_ROUND speed"
+connect 2
+recs=""; sp_ok=1
+if wait_on 120 speed; then
+  for k in 1 2 3; do
+    sleep 5
+    PID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
+    [ -z "$PID" ] && { bad "speed #$k: no engine pid"; sp_ok=0; continue; }
+    t0=$(date +%s%N)
+    adb shell "log -p i -t RahVPN RAH_KILL_MARK_$k; su 0 kill -9 $PID"
+    netback=none
+    for i in $(seq 1 25); do
+      if [ "$netback" = none ] && [ "$(adb shell "$QTRACE" | tr -d '\r')" = 1 ]; then netback=$(( ($(date +%s%N) - t0) / 1000000 )); fi
+      L=$(adb logcat -d -v epoch -s RahVPN:I | sed -n "/RAH_KILL_MARK_$k/,\$p")
+      if [ "$netback" != none ] && echo "$L" | grep -qE "RAH_RECOVERED|RAH_ENGINE_DOWN .*result=|RAH_CONNECTED"; then break; fi
+      sleep 0.5
+    done
+    sleep 1
+    L=$(adb logcat -d -v epoch -s RahVPN:I | sed -n "/RAH_KILL_MARK_$k/,\$p")
+    tm=$(echo "$L" | head -1 | awk '{print $1}')
+    td=$(echo "$L" | grep -m1 "RAH_TUN_DOWN" | awk '{print $1}')
+    tr=$(echo "$L" | grep -m1 "RAH_RECOVERED" | awk '{print $1}')
+    trs=$(echo "$L" | grep -m1 "RAH_ENGINE_RESPAWN" | awk '{print $1}')
+    down=$(msd "$tm" "$td"); rec=$(msd "$tm" "$tr"); resp=$(msd "$tm" "$trs")
+    echo "speed #$k: teardown_ms=$down respawn_ms=$resp reconnect_ms=$rec netback_ms=$netback ($(echo "$L" | grep -m1 -o 'RAH_TUN_DOWN.*' | cut -c1-90))" | tee -a $R
+    if [ "$EXPECT" = pass ]; then
+      [ "$down" != none ] && [ "$down" -le $TEARDOWN_MAX_MS ] && ok "speed #$k teardown ${down} ms ≤ $TEARDOWN_MAX_MS" || { bad "speed #$k teardown ${down} ms > $TEARDOWN_MAX_MS"; sp_ok=0; }
+      [ "$rec" != none ] && recs="$recs $rec" || { bad "speed #$k not recovered"; sp_ok=0; }
+    fi
+  done
+  adb logcat -d -v epoch > $OUT/logcat-speed.txt
+  if [ "$EXPECT" = pass ] && [ -n "$recs" ]; then
+    med=$(echo $recs | tr ' ' '\n' | sort -n | awk '{a[NR]=$1} END{print a[int((NR+1)/2)]}')
+    [ "$med" -le $RECONNECT_MAX_MS ] && ok "speed reconnect median ${med} ms ≤ $RECONNECT_MAX_MS (all:$recs)" || bad "speed reconnect median ${med} ms > $RECONNECT_MAX_MS (all:$recs)"
+  fi
+else
+  [ "$EXPECT" = pass ] && bad "speed phase: WireGuard did not connect" || echo "speed phase: not connected" | tee -a $R
+fi
+disconnect; sleep 8
+net_ok 10 && ok "phone internet works after the speed phase" || bad "phone internet DEAD after the speed phase"
 
 echo "== $fails failed checks (expect=$EXPECT)" | tee -a $R
 [ "$EXPECT" = pass ] && [ $fails -gt 0 ] && exit 1

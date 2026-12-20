@@ -31,9 +31,11 @@ class RahVpnService : VpnService() {
         starting = false
         when (intent?.action) {
             ACTION_STOP -> {
+                val st0 = android.os.SystemClock.elapsedRealtime()
                 userWanted = false
                 if (State.status == State.S.Connecting || State.status == State.S.NoNetwork) { State.log(Err.note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); teardown("لغو شد") }
                 else teardown("قطع شد")
+                android.util.Log.i("RahVPN", "RAH_STOP_DONE ms=${android.os.SystemClock.elapsedRealtime() - st0} tuns=${gate.openTuns}")
                 // 0.11.11: stopSelfResult(startId), نه stopSelf(): اگر «اتصال» تازه پشت همین «قطع» رسیده، سرویس (و کار آن) نابود نمی‌شود
                 stopForegroundCompat(); stopSelfResult(startId); return START_NOT_STICKY
             }
@@ -152,6 +154,8 @@ class RahVpnService : VpnService() {
         // 0.11.11: موتور بسته‌شده یا گیرکرده → TUN همان لحظه برداشته، ترمیم بیرون از تونل (EngineDown، سقف ۳ در ۵ دقیقه).
         val lh = LinkHealth(history = reconnects); lh.begin(false, System.currentTimeMillis(), w.tookMs / 1000.0)
         watchNetwork(my, w, lh)
+        // 0.11.11 (fast recovery): engine exit → TUN removed on the exit-watch thread within milliseconds, watchdog woken at once
+        watch = { p -> if (my == gen && !w.engineAlive) fastDrop(w, my, p) }
         var lastStats = tunBytes(); var lastStatsAt = System.currentTimeMillis()
         var dropAt = 0L
         /** 0.11.11: ترمیم تمام شد (داده از داخل تونل تأیید شد) → «متصل» و نگهبان از صفر. */
@@ -303,6 +307,23 @@ class RahVpnService : VpnService() {
         while (my == gen) { val left = end - System.currentTimeMillis(); if (left <= 0) break; synchronized(wake) { wake.wait(minOf(left, 1000L)) } }
     }
 
+    @Volatile private var downAt = 0L
+    @Volatile private var fastDownAt = 0L
+    /**
+     * 0.11.11 (fast recovery): called by Proc.onExit (exit-watch thread) when the winner engine exits — the TUN fd is closed right here
+     * (normal internet in milliseconds), then the watchdog is woken to run EngineDown. Logs RAH_TUN_DOWN fast=1 ms=<exit→closed>.
+     */
+    private fun fastDrop(w: Candidate, my: Int, p: Proc) {
+        val had = gate.hasTun
+        if (gate.dropTun(my) && had) {
+            val now = android.os.SystemClock.elapsedRealtime(); fastDownAt = now
+            State.ping = -1; State.noData = false
+            State.set(State.S.Connecting, "موتور ${w.name} بسته شد • تونل برداشته شد (اینترنت عادی) • ترمیم…", w.title, w.name)
+            android.util.Log.i("RahVPN", "RAH_TUN_DOWN method=${w.name} why=exit fast=1 ms=${if (p.exitedAt > 0) now - p.exitedAt else -1} tuns=${gate.openTuns}")
+        }
+        synchronized(wake) { wake.notifyAll() }
+    }
+
     /** آخرین trace تأییدشده از داخل تونل در ترمیم EngineDown. */
     @Volatile private var lastVerified: Trace? = null
 
@@ -312,10 +333,13 @@ class RahVpnService : VpnService() {
      */
     private fun engineDown(w: Candidate, split: SplitConfig, my: Int, why: String): EngineDown.Result {
         lastVerified = null
+        if (fastDownAt > 0) { downAt = fastDownAt; fastDownAt = 0 } else downAt = 0
         val ops = object : EngineDown.Ops {
             override fun cancelled() = my != gen
             override fun dropTun() {
-                if (!gate.dropTun(my)) return
+                val had = gate.hasTun
+                if (!gate.dropTun(my) || !had) return
+                downAt = android.os.SystemClock.elapsedRealtime()
                 State.ping = -1; State.noData = false
                 State.set(State.S.Connecting, "موتور ${w.name} $why • تونل برداشته شد (اینترنت عادی) • ترمیم…", w.title, w.name)
                 foreground("ترمیم موتور… (اینترنت عادی گوشی)")
@@ -323,22 +347,23 @@ class RahVpnService : VpnService() {
             }
             override fun waitNetwork(): Boolean { while (my == gen && NetWatch.uplink(this@RahVpnService) == null) sleepWake(my, 1000); return my == gen }
             override fun sleep(ms: Long): Boolean { sleepWake(my, ms); return my == gen }
-            override fun restartEngine(): Boolean {
+            override fun restartEngine(attempt: Int): Boolean {
                 State.log(Err.note(Err.EngineRestart, "${w.name} — ترمیم ${recoveries.used(System.currentTimeMillis())} از ${RecoveryBudget.MAX} در ۵ دقیقه") + " (بیرون از تونل)")
-                android.util.Log.i("RahVPN", "RAH_ENGINE_RESPAWN method=${w.name}")
-                return my == gen && w.restartEngine()
+                android.util.Log.i("RahVPN", "RAH_ENGINE_RESPAWN method=${w.name} attempt=$attempt reuse_last=${attempt == 0}")
+                return my == gen && w.restartEngine(reuseLast = attempt == 0)
             }
             override fun socksOk(): Boolean {
+                // 0.11.11 (fast recovery): tight probes (2 s timeout, every 200 ms) — the engine's SOCKS answers as soon as it is up
                 val end = System.currentTimeMillis() + if (w.psiphon) 45_000 else if (w.outline) 30_000 else 20_000
-                while (my == gen && System.currentTimeMillis() < end) { if (w.engineAlive && Trace.viaSocks(w.port, 5000) != null) return true; sleepWake(my, 1000) }
+                while (my == gen && System.currentTimeMillis() < end) { if (w.engineAlive && Trace.viaSocks(w.port, FAST_PROBE_MS) != null) return true; sleepWake(my, FAST_POLL_MS) }
                 return false
             }
             override fun rebuildTun(): Boolean = try { my == gen && buildTun(w, split, my) } catch (e: Exception) { State.log("تونل ساخته نشد: ${e.message}"); false }
             override fun tunOk(): Boolean {
                 State.set(State.S.Connecting, "روش ${w.name} • تونل دوباره بالا • بررسی عبور داده…", w.title, w.name)
-                val x = verifyTunnel(w, my, split); lastVerified = x; return x != null
+                val x = verifyTunnel(w, my, split, fast = true); lastVerified = x; return x != null
             }
-            override fun connected() { android.util.Log.i("RahVPN", "RAH_RECOVERED method=${w.name}") }
+            override fun connected() { android.util.Log.i("RahVPN", "RAH_RECOVERED method=${w.name} ms=${if (downAt > 0) android.os.SystemClock.elapsedRealtime() - downAt else -1}") }
             override fun log(s: String) { State.log(s) }
         }
         val r = EngineDown.recover(ops, recoveries) { System.currentTimeMillis() }
@@ -400,7 +425,9 @@ class RahVpnService : VpnService() {
      * برنامه خودش از VPN مستثناست (تا aether حلقه نزند)، پس اگر اندروید اجازهٔ bind به شبکهٔ VPN ندهد (EPERM)،
      * بالا بودن شبکهٔ VPN + hev و یک trace تازه از همان SOCKSی که hev به آن وصل است ملاک است.
      */
-    private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig): Trace? {
+    private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig, fast: Boolean = false): Trace? {
+        // 0.11.11 (fast recovery): after EngineDown the engine SOCKS is already proven → short timeouts, poll every 150 ms
+        val httpMs = if (fast) FAST_PROBE_MS + 500 else 8000; val gapMs = if (fast) 150L else 1500L
         // در حالت «فقط موارد انتخاب‌شده» (یا اگر خود cloudflare.com مستقیم باشد) trace از شبکهٔ VPN ممکن است عمداً مستقیم برود؛
         // پس فقط مسیر SOCKS موتور (همانی که hev/پراکسی جلویی به آن وصل است) ملاک است.
         val netTrace = !split.active || (!split.only && !split.matches("www.cloudflare.com"))
@@ -415,7 +442,7 @@ class RahVpnService : VpnService() {
             if (vpn != null && netTrace) {
                 t = try {
                     val c = vpn.openConnection(URL("http://www.cloudflare.com/cdn-cgi/trace")) as HttpURLConnection
-                    c.connectTimeout = 8000; c.readTimeout = 8000
+                    c.connectTimeout = httpMs; c.readTimeout = httpMs
                     try { Trace.parse(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
                 } catch (e: Exception) { android.util.Log.i("RahVPN", "vpn-network trace: $e"); null }
                 if (t != null) how = "direct trace via VPN network"
@@ -423,7 +450,7 @@ class RahVpnService : VpnService() {
             if (t == null && (vpn != null || !netTrace) && hevRunning && w.engineAlive) {
                 // با پراکسی جلویی (حالت bypass) trace از همان پراکسی می‌گذرد تا مسیر hev → پراکسی → موتور هم سنجیده شود
                 val px = proxy; val viaProxy = px != null && netTrace
-                t = Trace.viaSocks(if (viaProxy) px!!.port else w.port, 8000)
+                t = Trace.viaSocks(if (viaProxy) px!!.port else w.port, httpMs)
                 if (t != null) how = "VPN up + hev running + SOCKS trace" + (if (viaProxy) " via split proxy" else "") + " (app excluded from VPN)"
             }
             last = t
@@ -434,7 +461,7 @@ class RahVpnService : VpnService() {
                 State.log("تونل تأیید شد ($how)")
                 return t
             }
-            Thread.sleep(1500)
+            Thread.sleep(gapMs)
         }
         State.log("خروجی آخر: ${last?.ip} ${last?.loc}/${last?.colo} warp=${last?.warp}، IP برنده ${w.trace?.ip}")
         return null
@@ -531,7 +558,7 @@ class RahVpnService : VpnService() {
         TelClient.session.ended(userWanted, nowS)?.let { TelClient.report(it, why, if (up >= 0) up * 1000 else -1) }
         State.socksPort = null; State.ping = -1; State.exitIp = null; State.exitLoc = null
         netCb?.let { try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } catch (_: Exception) { } }; netCb = null
-        State.noData = false
+        State.noData = false; watch = null
         synchronized(wake) { wake.notifyAll() }
         android.util.Log.i("RahVPN", "RAH_TEARDOWN_TUN tuns=${gate.openTuns} gen=${gate.gen}")
         // 0.11.6a fix: بستن موتورها در صف Disposer (نه رشتهٔ اصلی) — «قطع» همان لحظه؛ مسابقهٔ بعدی با drain منتظر می‌ماند.
@@ -620,6 +647,11 @@ class RahVpnService : VpnService() {
             try { TProxyService.TProxyStopService() } catch (_: Throwable) { }
             proxy?.close(); proxy = null
         }
+        /** 0.11.11 (fast recovery): tight data-check timeout / poll gap during EngineDown. */
+        const val FAST_PROBE_MS = 2000; const val FAST_POLL_MS = 200L
+        /** 0.11.11: the current connection's engine-exit watch (Proc.onExit → fastDrop). */
+        @Volatile private var watch: ((Proc) -> Unit)? = null
+        init { Proc.onExit = { p -> watch?.invoke(p) } }
         /** نگهبان این نسل را بیدار می‌کند (مشترک: قطع از نمونهٔ دیگر سرویس هم بیدارش می‌کند). */
         private val wake = java.lang.Object()
         @Volatile private var netCb: ConnectivityManager.NetworkCallback? = null

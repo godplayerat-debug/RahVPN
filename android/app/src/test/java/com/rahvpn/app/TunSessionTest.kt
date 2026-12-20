@@ -168,13 +168,13 @@ class TunSessionTest {
     class Ops(var socks: List<Boolean> = listOf(true), var tun: List<Boolean> = listOf(true), var net: Boolean = true,
               var cancelAt: String? = null) : EngineDown.Ops {
         val ev = ArrayList<String>(); private var si = 0; private var ti = 0; var cancelled = false
-        val sleeps = ArrayList<Long>()
+        val sleeps = ArrayList<Long>(); val attempts = ArrayList<Int>()
         private fun e(s: String) { ev += s; if (s == cancelAt) cancelled = true }
         override fun cancelled() = cancelled
         override fun dropTun() = e("drop")
         override fun waitNetwork(): Boolean { e("net"); return net }
         override fun sleep(ms: Long): Boolean { sleeps += ms; e("sleep"); return !cancelled }
-        override fun restartEngine(): Boolean { e("restart"); return true }
+        override fun restartEngine(attempt: Int): Boolean { attempts += attempt; e("restart"); return true }
         override fun socksOk(): Boolean { val r = socks[minOf(si++, socks.size - 1)]; e(if (r) "socks+" else "socks-"); return r }
         override fun rebuildTun(): Boolean { e("tun"); return true }
         override fun tunOk(): Boolean { val r = tun[minOf(ti++, tun.size - 1)]; e(if (r) "data+" else "data-"); return r }
@@ -195,7 +195,7 @@ class TunSessionTest {
         assertFalse("REPRO: no TUN while the engine SOCKS passes no data", "tun" in o.ev)
         assertFalse("never «connected»", "connected" in o.ev)
         assertEquals("cap 3 recoveries", 3, o.ev.count { it == "restart" })
-        assertEquals("backoff", listOf(1000L, 2000L, 4000L), o.sleeps)
+        assertEquals("backoff: first attempt immediate, then 1 s, 2 s", listOf(0L, 1000L, 2000L), o.sleeps)
         assertEquals("TUN dropped first", "drop", o.ev.first())
     }
 
@@ -210,16 +210,41 @@ class TunSessionTest {
 
     @Test fun recoveryCapThreePerFiveMinutes() {
         val b = RecoveryBudget()
-        assertEquals(1000L, b.next(0)); assertEquals(2000L, b.next(10_000)); assertEquals(4000L, b.next(20_000))
+        assertEquals(0L, b.next(0)); assertEquals(1000L, b.next(10_000)); assertEquals(2000L, b.next(20_000))
         assertNull("REPRO: 4th recovery within 5 min refused", b.next(60_000))
         assertNull(b.next(299_999))
-        assertEquals("first slot free after 5 min", 4000L, b.next(300_000))
-        assertEquals(8000L, RecoveryBudget.backoffMs(3)); assertEquals(8000L, RecoveryBudget.backoffMs(9))
+        assertEquals("first slot free after 5 min", 2000L, b.next(300_000))
+        assertEquals(4000L, RecoveryBudget.backoffMs(3)); assertEquals(8000L, RecoveryBudget.backoffMs(4)); assertEquals(8000L, RecoveryBudget.backoffMs(9))
         // the budget is shared: a second episode inside the window gets no more than the rest
         val s = RecoveryBudget(); s.next(0); s.next(1)
         val o = Ops(socks = listOf(false))
         EngineDown.recover(o, s) { 2 }
         assertEquals(1, o.ev.count { it == "restart" })
+    }
+
+    /** 0.11.11 (owner: fast recovery): no backoff before the first attempt, which reuses the last good endpoint; later ones rescan. */
+    @Test fun firstRecoveryImmediateAndReusesLastEndpoint() {
+        val o = Ops(socks = listOf(false, false, true))
+        assertEquals(EngineDown.Result.Recovered, EngineDown.recover(o, RecoveryBudget()) { clock })
+        assertEquals("REPRO: first attempt without backoff", 0L, o.sleeps.first())
+        assertEquals("attempt numbers", listOf(0, 1, 2), o.attempts)
+        assertEquals(0L, RecoveryBudget.backoffMs(0)); assertEquals(1000L, RecoveryBudget.backoffMs(1))
+        val a = listOf("libaether.so", "--bind", "127.0.0.1:1", "--no-quick-reconnect", "--config", "x")
+        assertEquals("REPRO: last good endpoint reused (quick reconnect)", listOf("libaether.so", "--bind", "127.0.0.1:1", "--quick-reconnect", "--config", "x"), EngineArgs.reuseLast(a))
+        assertEquals(listOf("a", "--quick-reconnect"), EngineArgs.reuseLast(listOf("a", "--quick-reconnect")))
+    }
+
+    @Test fun fastRecoveryWired() {
+        val s = src("src/main/java/com/rahvpn/app/RahVpnService.kt"); val e = src("src/main/java/com/rahvpn/app/Engines.kt")
+        assertTrue("REPRO: engine exit watched (waitFor), not polled", e.contains("try { p.waitFor() } catch (_: InterruptedException) { return@thread }") && e.contains("try { onExit?.invoke(this) } catch (_: Throwable) { }"))
+        assertTrue("REPRO: exit hook wired to the service", s.contains("init { Proc.onExit = { p -> watch?.invoke(p) } }") && s.contains("watch = { p -> if (my == gen && !w.engineAlive) fastDrop(w, my, p) }"))
+        val fd = s.substring(s.indexOf("private fun fastDrop("), s.indexOf("private fun fastDrop(") + 700)
+        assertTrue("REPRO: TUN closed on the exit thread, watchdog woken", fd.contains("if (gate.dropTun(my) && had) {") && fd.contains("wake.notifyAll()"))
+        assertTrue("REPRO: first restart reuses the last endpoint", s.contains("w.restartEngine(reuseLast = attempt == 0)") && e.contains("val argv = if (reuseLast) this.argv?.let { EngineArgs.reuseLast(it) } else this.argv"))
+        assertTrue("REPRO: tight SOCKS probes", s.contains("Trace.viaSocks(w.port, FAST_PROBE_MS) != null) return true; sleepWake(my, FAST_POLL_MS)") && s.contains("const val FAST_PROBE_MS = 2000; const val FAST_POLL_MS = 200L"))
+        assertTrue("REPRO: fast in-tunnel check after recovery", s.contains("verifyTunnel(w, my, split, fast = true)") && s.contains("val httpMs = if (fast) FAST_PROBE_MS + 500 else 8000; val gapMs = if (fast) 150L else 1500L") && s.contains("Thread.sleep(gapMs)"))
+        val t = src("ci/toggle.sh")
+        assertTrue("emulator timing gates", t.contains("TEARDOWN_MAX_MS=1500") && t.contains("RECONNECT_MAX_MS=5000"))
     }
 
     @Test fun cancelStopsRecoveryWithoutTun() {
@@ -264,14 +289,14 @@ class TunSessionTest {
         val verify = s.indexOf("val first = verifyTunnel(w, my, split)"); val on = s.indexOf("State.set(State.S.On")
         assertTrue("REPRO: «Connected» only after the in-tunnel data check ($verify $on)", verify > 0 && on > verify)
         assertTrue("TUN up shows connecting", s.contains("State.set(State.S.Connecting, \"روش \${w.name} • تونل بالا • بررسی عبور داده…\""))
-        assertEquals("REPRO: the engine restarts only inside EngineDown (never under a live TUN)", 1, Regex("w\\.restartEngine\\(\\)").findAll(s).count())
-        val ed = s.indexOf("private fun engineDown("); val rs = s.indexOf("w.restartEngine()")
+        assertEquals("REPRO: the engine restarts only inside EngineDown (never under a live TUN)", 1, Regex("w\\.restartEngine\\(").findAll(s).count())
+        val ed = s.indexOf("private fun engineDown("); val rs = s.indexOf("w.restartEngine(")
         assertTrue(ed > 0 && rs > ed)
         assertTrue("dead engine → EngineDown", Regex("if \\(my == gen && !w\\.engineAlive\\) \\{[\\s\\S]{0,600}?engineDown\\(w, split, my, \"بسته شد\"\\)").containsMatchIn(s))
         assertTrue("stall (no data / restart) → EngineDown", s.contains("if (!stalled(\"داده رد نمی‌کند\")) return") && s.contains("if (!stalled(\"گیر کرد\")) return"))
         assertTrue("first verify failure → EngineDown", s.contains("when (engineDown(w, split, my, \"داده رد نکرد\"))"))
         assertTrue("shared budget 3/5 min", s.contains("EngineDown.recover(ops, recoveries)") && s.contains("if (!auto) recoveries.clear()"))
-        assertTrue("drop through the gate", s.contains("if (!gate.dropTun(my)) return"))
+        assertTrue("drop through the gate", s.contains("if (!gate.dropTun(my) || !had) return"))
     }
 
     @Test fun emulatorToggleTestWired() {

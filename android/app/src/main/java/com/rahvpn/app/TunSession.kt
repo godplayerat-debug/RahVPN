@@ -87,13 +87,14 @@ class TunGate<T : AutoCloseable, E : Any>(private val stopPump: () -> Unit = {})
 }
 
 /**
- * 0.11.11: سقف ترمیم «موتور از کار افتاد» — حداکثر MAX ترمیم در WINDOW_MS (۳ در ۵ دقیقه) با فاصلهٔ رو به افزایش (۱، ۲، ۴ ثانیه، سقف ۸).
+ * 0.11.11: سقف ترمیم «موتور از کار افتاد» — حداکثر MAX ترمیم در WINDOW_MS (۳ در ۵ دقیقه)؛ اولی بی‌درنگ، بعد ۱، ۲، ۴ ثانیه (سقف ۸).
  * next(now) = تأخیر پیش از ترمیم بعدی، یا null اگر سقف پر است.
  */
 class RecoveryBudget(private val max: Int = MAX, private val windowMs: Long = WINDOW_MS) {
     companion object {
         const val MAX = 3; const val WINDOW_MS = 300_000L; const val BASE_BACKOFF_MS = 1000L; const val MAX_BACKOFF_MS = 8000L
-        fun backoffMs(i: Int): Long = minOf(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl minOf(maxOf(i, 0), 3))
+        /** 0.11.11 (owner: fast recovery): the first recovery has no backoff; then 1, 2, 4 s (cap 8). */
+        fun backoffMs(i: Int): Long = if (i <= 0) 0L else minOf(MAX_BACKOFF_MS, BASE_BACKOFF_MS shl minOf(i - 1, 3))
     }
     private val times = ArrayDeque<Long>()
     @Synchronized fun next(now: Long): Long? {
@@ -122,7 +123,8 @@ object EngineDown {
         fun waitNetwork(): Boolean
         /** false = لغو شد. */
         fun sleep(ms: Long): Boolean
-        fun restartEngine(): Boolean
+        /** attempt = 0 for the first restart of this episode (reuse the last good endpoint). */
+        fun restartEngine(attempt: Int): Boolean
         fun socksOk(): Boolean
         fun rebuildTun(): Boolean
         fun tunOk(): Boolean
@@ -132,12 +134,13 @@ object EngineDown {
 
     fun recover(o: Ops, budget: RecoveryBudget, now: () -> Long): Result {
         o.dropTun()
+        var attempt = 0
         while (true) {
             if (o.cancelled()) return Result.Cancelled
             if (!o.waitNetwork()) return if (o.cancelled()) Result.Cancelled else Result.GaveUp
             val wait = budget.next(now()) ?: return Result.GaveUp
             if (!o.sleep(wait) || o.cancelled()) return Result.Cancelled
-            if (!o.restartEngine()) return if (o.cancelled()) Result.Cancelled else Result.GaveUp
+            if (!o.restartEngine(attempt++)) return if (o.cancelled()) Result.Cancelled else Result.GaveUp
             if (o.cancelled()) return Result.Cancelled
             if (!o.socksOk()) { o.log("engine SOCKS: no data (outside the tunnel) → TUN stays down"); continue }
             if (o.cancelled()) return Result.Cancelled
@@ -148,4 +151,9 @@ object EngineDown {
             o.dropTun()
         }
     }
+}
+
+/** 0.11.11 (fast recovery): aether argv for «reuse the last good endpoint first» (pure, tested in TunSessionTest). */
+object EngineArgs {
+    fun reuseLast(a: List<String>): List<String> = a.map { if (it == "--no-quick-reconnect") "--quick-reconnect" else it }
 }

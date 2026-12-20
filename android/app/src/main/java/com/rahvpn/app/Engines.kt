@@ -74,6 +74,19 @@ class Proc(private val argv: List<String>, workDir: File, logFile: File, append:
                 }
             } catch (_: Exception) { }
         }
+        // 0.11.11 (fast recovery): engine exit is seen the moment it happens (waitFor), not at the watchdog's next poll (up to 4 s)
+        thread(isDaemon = true, name = "exit-$tag") {
+            try { p.waitFor() } catch (_: InterruptedException) { return@thread }
+            exitedAt = android.os.SystemClock.elapsedRealtime()
+            try { onExit?.invoke(this) } catch (_: Throwable) { }
+        }
+    }
+    /** elapsedRealtime of the exit (0 = running). */
+    @Volatile var exitedAt = 0L; private set
+
+    companion object {
+        /** 0.11.11: called on the exit-watch thread right after any engine process exits (RahVpnService removes the TUN at once). */
+        @Volatile var onExit: ((Proc) -> Unit)? = null
     }
 
     val exited: Boolean get() = try { process.exitValue(); true } catch (e: IllegalThreadStateException) { false }
@@ -392,8 +405,10 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
      * 0.11.6a (پورت RestartEngine ویندوز / LinkHealth): اجرای دوبارهٔ موتور(های) همین روش روی همان پورت‌ها، در حالی که TUN و hev
      * می‌مانند (اتصال‌های گیرکرده بسته می‌شوند و موتور با نشانی قبلی سریع وصل می‌شود). false اگر روش لغو شده.
      */
-    fun restartEngine(): Boolean {
+    fun restartEngine(reuseLast: Boolean = false): Boolean {
         if (cancelled) return false
+        // 0.11.11 (fast recovery): the first restart reconnects to the last good endpoint (aether --quick-reconnect) instead of a fresh scan
+        val argv = if (reuseLast) this.argv?.let { EngineArgs.reuseLast(it) } else this.argv
         killTree()
         warps?.forEach { it.killTree() }
         Ports.waitFree(localPorts, 3000)   // موتور تازه روی همان پورت‌ها (بدون E103 از پورت هنوز بسته)

@@ -52,3 +52,15 @@ without an engine swallowed all traffic. A tap on Disconnect before the service 
 Mutants: android/ci/dbgmutants.txt section «0.11.11 BIG BUG» (28: 18 TunSession, 9 service, 1 UI; TunSessionTest added to dbgmutants.sh).
 Removed mutants that encoded the old behaviour: service-no-restart, service-verify-then-on, service-nodata-fails, service-dead-engine-teardown.
 versionName/versionCode not changed (still 0.11.10 / 1110).
+
+### Fast recovery (owner, 2026-12-20)
+- Engine exit seen at once: every engine `Proc` has an exit-watch thread (`waitFor`) → `Proc.onExit` → `RahVpnService.fastDrop` closes the TUN fd
+  on that thread (log `RAH_TUN_DOWN fast=1 ms=<exit→closed>`) and wakes the watchdog (was: noticed at the next 4 s watchdog poll).
+- First recovery without backoff (then 1, 2, 4 s, cap 8); cap 3 per 5 min and the safety rule unchanged.
+- First restart reuses the last good endpoint (`EngineArgs.reuseLast`: aether `--quick-reconnect` instead of `--no-quick-reconnect`).
+- Tight checks: engine SOCKS probe 2 s timeout every 200 ms (was 5 s / 1 s); in-tunnel check after recovery 2.5 s timeout every 150 ms (was 8 s / 1.5 s).
+- `RAH_RECOVERED ms=`, `RAH_STOP_DONE ms=` timing logs.
+- Emulator gate (toggle.sh phase 3, WireGuard, 3× kill -9 of the engine): kill→TUN closed ≤ 1500 ms every round; kill→data through the rebuilt
+  TUN ≤ 5000 ms (median, every round must recover). Baseline leg prints the same numbers for 252bf48.
+- Tests: TunSessionTest.firstRecoveryImmediateAndReusesLastEndpoint, fastRecoveryWired; 10 `fast-*` mutants in dbgmutants.txt.
+- Emulator evidence (run 50584167199, toggle job): 252bf48 left `tun0` + 1 orphan engine after the toggle/stop-vs-reconnect phases; the fix left none.

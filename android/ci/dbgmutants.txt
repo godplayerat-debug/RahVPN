@@ -130,7 +130,7 @@ TunSession.kt|||gate-adopt-stale|||    fun adopt(my: Int, e: E): Boolean = synch
 TunSession.kt|||gate-no-serial|||        while (my == gen && !locked) {|||        while (false) {
 TunSession.kt|||gate-superseded-runs|||        if (my != gen) { if (locked) run.unlock(); return null }|||
 TunSession.kt|||gate-drop-keeps-pump|||        if (pumpUp) { pumpUp = false; try { stopPump() } catch (_: Throwable) { } }|||
-TunSession.kt|||down-no-first-drop|||        o.dropTun()\n        while (true) {|||        while (true) {
+TunSession.kt|||down-no-first-drop|||        o.dropTun()\n        var attempt = 0|||        var attempt = 0
 TunSession.kt|||down-tun-without-socks|||            if (!o.socksOk()) { o.log(|||            if (false && !o.socksOk()) { o.log(
 TunSession.kt|||down-connected-before-data|||            if (o.tunOk()) { o.connected(); return Result.Recovered }|||            if (true) { o.connected(); return Result.Recovered }
 TunSession.kt|||down-keep-dead-tun|||            o.log("TUN rebuilt but no data through it → TUN removed again")\n            o.dropTun()|||            o.log("TUN rebuilt but no data through it → TUN removed again")
@@ -147,3 +147,14 @@ RahVpnService.kt|||svc-restart-under-tun|||                    if (!stalled("گ�
 RahVpnService.kt|||svc-dead-engine-no-rule|||            if (my == gen && !w.engineAlive) {|||            if (false && !w.engineAlive) {
 RahVpnService.kt|||svc-stop-dropped-while-starting|||if (State.status != State.S.Off || starting) send(c, ACTION_STOP)|||if (State.status != State.S.Off) send(c, ACTION_STOP)
 MainActivity.kt|||ui-second-tap-connects|||    private fun toggle() { if (RahVpnService.idle()) connect() else|||    private fun toggle() { if (State.status == State.S.Off) connect() else
+# 0.11.11 fast recovery (owner): TunSessionTest.firstRecoveryImmediateAndReusesLastEndpoint / fastRecoveryWired must FAIL for each
+TunSession.kt|||fast-first-backoff|||if (i <= 0) 0L else|||if (i <= 0) BASE_BACKOFF_MS else
+TunSession.kt|||fast-attempt-lost|||            if (!o.restartEngine(attempt++)) return|||            if (!o.restartEngine(1)) return
+TunSession.kt|||fast-no-reuse-args|||    fun reuseLast(a: List<String>): List<String> = a.map { if (it == "--no-quick-reconnect") "--quick-reconnect" else it }|||    fun reuseLast(a: List<String>): List<String> = a
+Engines.kt|||fast-no-exit-watch|||            try { onExit?.invoke(this) } catch (_: Throwable) { }|||
+RahVpnService.kt|||fast-no-exit-hook|||        watch = { p -> if (my == gen && !w.engineAlive) fastDrop(w, my, p) }|||        watch = null
+RahVpnService.kt|||fast-hook-keeps-tun|||        if (gate.dropTun(my) && had) {|||        if (gate.hasTun && had) {
+RahVpnService.kt|||fast-no-reuse|||w.restartEngine(reuseLast = attempt == 0)|||w.restartEngine(reuseLast = false)
+RahVpnService.kt|||fast-slow-socks-poll|||sleepWake(my, FAST_POLL_MS)|||sleepWake(my, 1000)
+RahVpnService.kt|||fast-slow-verify|||verifyTunnel(w, my, split, fast = true)|||verifyTunnel(w, my, split)
+RahVpnService.kt|||fast-verify-gap-ignored|||            Thread.sleep(gapMs)|||            Thread.sleep(1500)

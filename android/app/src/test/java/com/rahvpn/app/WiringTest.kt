@@ -60,7 +60,7 @@ class WiringTest {
         assertTrue("engines closed off the main thread", Regex("disposer\\.post \\{\\s*a\\?\\.stopGracefully\\(\\)\\s*val n = Candidate\\.killStale").containsMatchIn(s))
         assertTrue("race waits for disposal", s.contains("if (!disposer.drain(15_000))"))
         assertTrue("net change wakes + restarts", s.contains("lh.netChanged(false)") && s.contains("wake.notifyAll()") && s.contains("wake.wait(lh.nextDelayMs"))
-        assertTrue("dead engine recovered outside the tunnel", s.contains("when (engineDown(w, split, my, \"بسته شد\"))") && s.contains("return my == gen && w.restartEngine()"))
+        assertTrue("dead engine recovered outside the tunnel", s.contains("when (engineDown(w, split, my, \"بسته شد\"))") && s.contains("return my == gen && w.restartEngine(reuseLast = attempt == 0)"))
         val e = src("Engines.kt")
         assertTrue("foreign by real exit", e.contains("judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc)"))
         // 0.11.9: the grace-window ForeignPref.close pick became the two-phase judge (RaceJudge.foreignClose, 2x+200; RaceJudgeTest)
