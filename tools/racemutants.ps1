@@ -70,7 +70,7 @@ $mutants = [ordered]@{
   'recovery-cap-keeps-tun' = @('rec', '		// 1) the TUN comes down first, always', ('		if (budget.Count(now) >= RecoveryBudget.Max) return Outcome.CapReached;' + "`n" + '		// 1)'))
   'recovery-wait-before-tun-down' = @('rec', '		// 1) the TUN comes down first, always', ('		if (budget.Count(now) > 0) await Delay(RecoveryBudget.WaitMs[Math.Min(budget.Count(now), 2)], ct).ConfigureAwait(false);' + "`n" + '		// 1)'))
   'recovery-uncapped' = @('rec', 'if (n >= Max) return false;', '')
-  'recovery-no-backoff' = @('rec', 'waitMs = WaitMs[Math.Min(n, WaitMs.Length - 1)];', 'waitMs = 0;')
+  'recovery-no-backoff' = @('rec', 'waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;', 'waitMs = 0;')
   'recovery-window-never-rolls' = @('rec', 'while (taken.Count > 0 && now - taken.Peek() >= TimeSpan.FromSeconds(WindowSec)) taken.Dequeue();', '')
   'recovery-no-socks-check' = @('rec', '		if (!socks) return Outcome.EngineDown;', '')
   'recovery-socks-not-polled' = @('rec', 'tick = null; mayLaunch = true;', 'tick = null; mayLaunch = false;')
@@ -82,6 +82,11 @@ $mutants = [ordered]@{
   'recovery-socks-error-counts-ok' = @('rec', 'catch (Exception) { return false; } // a probe that failed', 'catch (Exception) { return true; } // a probe that failed')
   # 0.12.0-test fast recovery (owner request 2026-12-20): no backoff on the first two recoveries, short retry backoff, last good endpoint first,
   # hedged SOCKS check with a hard per-probe cap, give up on a route-cut verdict
+  # 0.12.0-e203c
+  'e203c-wait-without-quiet' = @('rec', 'waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;', 'waitMs = WaitMs[Math.Min(n, WaitMs.Length - 1)];')
+  'e203c-quiet-from-first' = @('rec', 'taken.Enqueue(now); last = now;', 'taken.Enqueue(now); last ??= now;')
+  'e203c-quiet-too-long' = @('rec', 'internal const double QuietSec = 60;', 'internal const double QuietSec = 120;')
+  'e203c-quiet-too-short' = @('rec', 'internal const double QuietSec = 60;', 'internal const double QuietSec = 30;')
   'recovery-old-budget-waits' = @('rec', 'internal static readonly int[] WaitMs = { 0, 0, 3000 };', 'internal static readonly int[] WaitMs = { 0, 3000, 10000 };')
   'recovery-old-retry-backoff' = @('rec', 'internal static readonly int[] BackoffMs = { 1000, 3000 };', 'internal static readonly int[] BackoffMs = { 2000, 5000 };')
   'recovery-restart-ignores-try' = @('rec', 'try { await RestartEngine(i, ct).ConfigureAwait(false); }', 'try { await RestartEngine(0, ct).ConfigureAwait(false); }')

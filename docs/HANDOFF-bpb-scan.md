@@ -151,3 +151,12 @@ setting was changed without evidence:
   retired (equivalent). All race mutants killed locally (net8, Linux arm64).
 - Seen on the PC, not changed: system proxy 127.0.0.1:20809 = MLM VPN's own xray.exe; sing-box's process_name rule «xray.exe → direct» also
   matches that foreign xray.exe (its traffic bypasses RahVPN's TUN) — worth a process_path rule later.
+
+## Engine-kill gate 5.47 s (CI 50607132190, 20467c7) — E203c
+- Not caused by d0d9c84/20467c7: the recovery path is identical to 40d2f49 (pass, 4.32 s). Both runs paid the RecoveryBudget's 3 s wait,
+  because the GUI test's engine kill is the third recovery of that connection (two dead-tunnel stall repairs ~60 s apart before it). The
+  only difference was the method: 40d2f49 won with gool-classic (SOCKS 0.6 s, TUN 0.3 s), 20467c7 with masque (SOCKS 1.3 s, TUN 0.5 s).
+- Fix: the 0/0/3 s budget wait is a crash-loop guard, so it now applies only when the previous recovery was < `RecoveryBudget.QuietSec`
+  (60 s) ago. A kill after a healthy spell restarts at once (CI case: 96 s after the last repair). Cap unchanged (3 per 5 min).
+- Tests: racetest e203c block (REPRO 0/60/156 s → no wait, RunAsync without any budget wait; loop 50/59 s → still 3 s);
+  racemutants +4 (wait-without-quiet, quiet-from-first, quiet-too-long 120, quiet-too-short 30), `recovery-no-backoff` pattern updated.

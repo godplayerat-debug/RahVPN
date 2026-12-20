@@ -676,6 +676,22 @@ namespace Rah { static class P {
 			ev.Clear(); tun = true; restarts = 0;
 			var o5 = Mk(n => true, () => true).RunAsync(b, T(301), CancellationToken.None).Result;
 			Ok("cap window rolls: allowed again 5 min after the first one", o5 == EngineRecovery.Outcome.Recovered, string.Join(" > ", ev));
+			// 0.12.0-e203c: the 3 s wait is a crash-loop guard — it applies only when the previous recovery was < QuietSec ago.
+			// REPRO CI 50607132190: two stall repairs 60 s apart, then the engine killed 96 s after the last one → waited 3 s, «connected» at 5.47 s
+			{
+				var bq = new RecoveryBudget(); int w0, w1, w2;
+				bq.TryTake(T(0), out w0); bq.TryTake(T(60), out w1); bq.TryTake(T(156), out w2);
+				Ok("REPRO e203c: third recovery 96 s after a healthy spell starts at once (no 3 s wait), cap unchanged", w0 == 0 && w1 == 0 && w2 == 0 && bq.Count(T(156)) == 3 && !bq.TryTake(T(157), out _), $"{w0}/{w1}/{w2}");
+				ev.Clear(); tun = true; restarts = 0;
+				var bq2 = new RecoveryBudget(); bq2.TryTake(T(0), out _); bq2.TryTake(T(60), out _);
+				var oq = Mk(n => true, () => true).RunAsync(bq2, T(156), CancellationToken.None).Result;
+				Ok("REPRO e203c: engine kill after a healthy spell → restart without any budget wait", oq == EngineRecovery.Outcome.Recovered && ev[0] == "stop-tun" && !ev.Any(x => x.StartsWith("wait ") && x != "wait " + EngineRecovery.SocksPollMs), string.Join(" > ", ev));
+				// a loop still waits: measured from the LAST recovery (not the first), and the quiet spell is 60 s
+				var bl = new RecoveryBudget(); int l2, m2;
+				bl.TryTake(T(0), out _); bl.TryTake(T(50), out _); bl.TryTake(T(100), out l2);
+				var bm = new RecoveryBudget(); bm.TryTake(T(0), out _); bm.TryTake(T(10), out _); bm.TryTake(T(69), out m2);
+				Ok("e203c: crash loop still backs off — third recovery 50 s / 59 s after the previous one waits 3 s", l2 == 3000 && m2 == 3000 && RecoveryBudget.QuietSec == 60, $"{l2}/{m2}");
+			}
 			Ok("budget waits 0 / 0 / 3 s (was 0 / 3 / 10), cap still 3 per 300 s", RecoveryBudget.Max == 3 && RecoveryBudget.WindowSec == 300 && RecoveryBudget.WaitMs[0] == 0 && RecoveryBudget.WaitMs[1] == 0 && RecoveryBudget.WaitMs[2] == 3000);
 			// engine never carries data through its SOCKS → TUN stays down, engine tried EngineTries times with a backoff between
 			ev.Clear(); tun = true; restarts = 0; tries.Clear();

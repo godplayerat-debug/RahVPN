@@ -175,9 +175,16 @@ internal sealed class RecoveryBudget
 {
 	internal const int Max = 3;
 	internal const double WindowSec = 300;
-	/// <summary>Wait before the n-th recovery inside the window (0.12.0-test fast recovery: first two at once, the third after 3 s; was 0/3/10 s).</summary>
+	/// <summary>Wait before the n-th recovery inside the window (0.12.0-test fast recovery: first two at once, the third after 3 s; was 0/3/10 s) — only inside <see cref="QuietSec"/> of the previous one.</summary>
 	internal static readonly int[] WaitMs = { 0, 0, 3000 };
+	/// <summary>
+	/// 0.12.0-e203c: the growing wait is a crash-loop guard, so it applies only when the previous recovery was less than QuietSec ago (the
+	/// engine died again soon after it was repaired). A recovery after a healthy spell starts at once (cap unchanged: 3 per 5 min).
+	/// CI 50607132190: engine kill 96 s after two successful stall repairs still waited 3 s → «connected» again at 5.47 s (gate 5 s).
+	/// </summary>
+	internal const double QuietSec = 60;
 	readonly Queue<TimeSpan> taken = new Queue<TimeSpan>();
+	TimeSpan? last;
 
 	internal int Count(TimeSpan now)
 	{
@@ -189,8 +196,8 @@ internal sealed class RecoveryBudget
 		int n = Count(now);
 		waitMs = 0;
 		if (n >= Max) return false;
-		waitMs = WaitMs[Math.Min(n, WaitMs.Length - 1)];
-		taken.Enqueue(now);
+		waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;
+		taken.Enqueue(now); last = now;
 		return true;
 	}
 }
