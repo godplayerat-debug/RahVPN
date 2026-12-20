@@ -548,12 +548,12 @@ namespace Rah { static class P {
 		}
 		// ── 0.12.0-test EngineRecovery: engine died/stalled → TUN down at once, engine restarted outside, SOCKS check, TUN back, in-tunnel check ──
 		{
-			var ev = new List<string>(); bool tun = true; int restarts = 0;
+			var ev = new List<string>(); bool tun = true; int restarts = 0; var tries = new List<int>();
 			Func<int, CancellationToken, Task> fakeDelay = async (ms, t) => { ev.Add("wait " + ms); await Task.Delay(Math.Min(ms, 15), t); };
 			EngineRecovery Mk(Func<int, bool> socksOk, Func<bool> tunOk, Func<CancellationToken, Task> startTun = null) => new EngineRecovery
 			{
 				StopTun = async () => { await Task.Yield(); ev.Add("stop-tun"); tun = false; },
-				RestartEngine = async t => { await Task.Yield(); restarts++; ev.Add("restart"); },
+				RestartEngine = async (n, t) => { await Task.Yield(); restarts++; tries.Add(n); ev.Add("restart"); },
 				VerifySocks = async t => { await Task.Yield(); bool ok = socksOk(restarts); ev.Add(ok ? "socks-ok" : "socks-fail"); return ok; },
 				StartTun = startTun ?? (async t => { await Task.Yield(); ev.Add("start-tun"); tun = true; }),
 				VerifyTun = async t => { await Task.Yield(); bool ok = tunOk(); ev.Add(ok ? "tun-ok" : "tun-fail"); return ok; },
@@ -568,13 +568,14 @@ namespace Rah { static class P {
 			Ok("TUN back only after data passed through the engine's SOCKS, then the in-tunnel check → Recovered",
 				o1 == EngineRecovery.Outcome.Recovered && ev.IndexOf("socks-ok") > ev.IndexOf("restart") && ev.IndexOf("start-tun") > ev.IndexOf("socks-ok") && ev.IndexOf("tun-ok") > ev.IndexOf("start-tun") && tun, s1);
 			Ok("first recovery in the window starts at once (no wait)", !ev.Any(x => x.StartsWith("wait ") && x != "wait " + EngineRecovery.SocksPollMs), s1);
-			// second recovery in the window: the TUN still comes down at once, the backoff comes after it
+			// 0.12.0-test fast recovery: the second recovery in the window also starts at once (CI: engine kill 20 s after a stall repair
+			// waited 3 s here); the third one waits 3 s — after the TUN is already down
 			ev.Clear(); tun = true; restarts = 0;
 			var o2 = Mk(n => true, () => true).RunAsync(b, T(20), CancellationToken.None).Result;
-			Ok("backoff: second recovery in 5 min waits 3 s — after the TUN is already down", o2 == EngineRecovery.Outcome.Recovered && ev[0] == "stop-tun" && ev.IndexOf("wait 3000") > 0 && ev.IndexOf("wait 3000") < ev.IndexOf("restart"), string.Join(" > ", ev));
+			Ok("REPRO fast recovery: second recovery in 5 min starts at once (was a 3 s backoff), TUN down first", o2 == EngineRecovery.Outcome.Recovered && ev[0] == "stop-tun" && !ev.Any(x => x.StartsWith("wait ") && x != "wait " + EngineRecovery.SocksPollMs), string.Join(" > ", ev));
 			ev.Clear(); tun = true; restarts = 0;
 			Mk(n => true, () => true).RunAsync(b, T(40), CancellationToken.None).Wait();
-			Ok("backoff grows: third recovery waits 10 s", ev.Contains("wait 10000"), string.Join(" > ", ev));
+			Ok("backoff grows: third recovery waits 3 s — after the TUN is already down", ev[0] == "stop-tun" && ev.IndexOf("wait 3000") > 0 && ev.IndexOf("wait 3000") < ev.IndexOf("restart"), string.Join(" > ", ev));
 			ev.Clear(); tun = true; restarts = 0;
 			var o4 = Mk(n => true, () => true).RunAsync(b, T(60), CancellationToken.None).Result;
 			Ok("cap: 3 recoveries per 5 min — the 4th is refused, but the TUN still comes down (never a TUN without an engine)",
@@ -582,13 +583,15 @@ namespace Rah { static class P {
 			ev.Clear(); tun = true; restarts = 0;
 			var o5 = Mk(n => true, () => true).RunAsync(b, T(301), CancellationToken.None).Result;
 			Ok("cap window rolls: allowed again 5 min after the first one", o5 == EngineRecovery.Outcome.Recovered, string.Join(" > ", ev));
-			Ok("budget waits 0 / 3 / 10 s, cap 3 per 300 s", RecoveryBudget.Max == 3 && RecoveryBudget.WindowSec == 300 && RecoveryBudget.WaitMs[0] == 0 && RecoveryBudget.WaitMs[1] == 3000 && RecoveryBudget.WaitMs[2] == 10000);
+			Ok("budget waits 0 / 0 / 3 s (was 0 / 3 / 10), cap still 3 per 300 s", RecoveryBudget.Max == 3 && RecoveryBudget.WindowSec == 300 && RecoveryBudget.WaitMs[0] == 0 && RecoveryBudget.WaitMs[1] == 0 && RecoveryBudget.WaitMs[2] == 3000);
 			// engine never carries data through its SOCKS → TUN stays down, engine tried EngineTries times with a backoff between
-			ev.Clear(); tun = true; restarts = 0;
+			ev.Clear(); tun = true; restarts = 0; tries.Clear();
 			var o6 = Mk(n => false, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
 			Ok("engine without data through its SOCKS: TUN never comes back (normal internet), EngineDown",
 				o6 == EngineRecovery.Outcome.EngineDown && !ev.Contains("start-tun") && !tun && restarts == EngineRecovery.EngineTries, string.Join(" > ", ev));
 			Ok("engine retried with a backoff between tries", ev.IndexOf("wait " + EngineRecovery.BackoffMs[0]) > ev.IndexOf("restart") && ev.LastIndexOf("restart") > ev.IndexOf("wait " + EngineRecovery.BackoffMs[0]), string.Join(" > ", ev));
+			Ok("REPRO fast recovery: retry backoff ≤ 1 s (was 2 s)", EngineRecovery.BackoffMs[0] <= 1000, EngineRecovery.BackoffMs[0] + " ms");
+			Ok("REPRO fast recovery: first try reuses the last good endpoint (try 0), the retry rescans (try 1)", tries.Count == 2 && tries[0] == 0 && tries[1] == 1, string.Join(",", tries));
 			ev.Clear(); tun = true; restarts = 0;
 			var o7 = Mk(n => n >= 2, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
 			Ok("second engine try that carries data → Recovered", o7 == EngineRecovery.Outcome.Recovered && restarts == 2 && tun, string.Join(" > ", ev));
@@ -616,6 +619,49 @@ namespace Rah { static class P {
 			var rx = Mk(n => true, () => true); rx.VerifySocks = async t => { await Task.Yield(); throw new System.IO.IOException("socks refused"); };
 			var o11 = rx.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
 			Ok("SOCKS test error counts as no data (TUN stays down)", o11 == EngineRecovery.Outcome.EngineDown && !ev.Contains("start-tun") && !tun, string.Join(" > ", ev));
+
+			// ── 0.12.0-test fast recovery: hedged SOCKS check, hard per-probe cap, give up on a route-cut verdict ──
+			// a probe stuck on a dead connection (first one after the restart) must not hold the next one back
+			ev.Clear(); tun = true; restarts = 0; int calls = 0, inFlight = 0, maxIn = 0;
+			var rh = Mk(n => true, () => true); rh.SocksWaitMs = 5000; rh.SocksProbeMs = 2000;
+			rh.VerifySocks = async t =>
+			{
+				int k = Interlocked.Increment(ref calls); int f = Interlocked.Increment(ref inFlight); lock (ev) maxIn = Math.Max(maxIn, f);
+				try { if (k == 1) { await Task.Delay(2000, t); return false; } await Task.Yield(); return true; }
+				finally { Interlocked.Decrement(ref inFlight); }
+			};
+			var swh = System.Diagnostics.Stopwatch.StartNew();
+			var oh = rh.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
+			Ok("REPRO hedged SOCKS check: a hung first probe does not delay the next (data in < 1 s; sequential: ~2 s)", oh == EngineRecovery.Outcome.Recovered && swh.ElapsedMilliseconds < 1000 && maxIn >= 2, swh.ElapsedMilliseconds + " ms, max in flight " + maxIn);
+			// probes that ignore their token and never finish: each is cut at SocksProbeMs, the check ends at SocksWaitMs (no hang)
+			ev.Clear(); tun = true; restarts = 0; int started = 0;
+			var rn = Mk(n => true, () => true); rn.SocksWaitMs = 300; rn.SocksProbeMs = 150;
+			rn.VerifySocks = t => { Interlocked.Increment(ref started); return new TaskCompletionSource<bool>().Task; };
+			var jn = rn.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None);
+			bool endedN = jn.Wait(8000);
+			Ok("REPRO probe that never answers is cut at SocksProbeMs: EngineDown, TUN stays down (no hang)", endedN && jn.Result == EngineRecovery.Outcome.EngineDown && !tun && !ev.Contains("start-tun"), $"ended={endedN} started={started}");
+			Ok("hedge keeps at most SocksInFlight probes running", EngineRecovery.SocksInFlight >= 2 && EngineRecovery.SocksInFlight <= 4 && EngineRecovery.SocksProbeMinMs <= 3000 && EngineRecovery.SocksPollMs <= 500);
+			// E301 diagnosis «route abroad cut» lands during the recovery: stop waiting for the same engine, no second try
+			ev.Clear(); tun = true; restarts = 0; bool cut = false;
+			var rg = Mk(n => false, () => true); rg.SocksWaitMs = 3000; rg.Delay = async (ms, t) => { ev.Add("wait " + ms); await Task.Delay(Math.Min(ms, 30), t); };
+			rg.VerifySocks = async t => { await Task.Yield(); cut = true; return false; };
+			rg.GiveUp = () => cut;
+			var swg = System.Diagnostics.Stopwatch.StartNew();
+			var og = rg.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
+			Ok("REPRO route-cut verdict during the recovery: check ends at once, no second engine try, TUN stays down (fresh race next)",
+				og == EngineRecovery.Outcome.EngineDown && restarts == 1 && !tun && !ev.Contains("start-tun") && swg.ElapsedMilliseconds < 1500, $"{swg.ElapsedMilliseconds} ms restarts={restarts}");
+			// RestartArgs: try 0 = last good endpoint (--quick-reconnect even after a fresh-scan race), later tries rescan
+			string a0 = "--masque --bind 127.0.0.1:10900 --scan turbo -4 --no-quick-reconnect --fragment --config x";
+			Ok("REPRO restart try 0 reuses the last good endpoint (--no-quick-reconnect → --quick-reconnect)", EngineRecovery.RestartArgs(a0, 0) == a0.Replace("--no-quick-reconnect", "--quick-reconnect"), EngineRecovery.RestartArgs(a0, 0));
+			string q0 = a0.Replace("--no-quick-reconnect", "--quick-reconnect");
+			Ok("restart try 1 rescans (--quick-reconnect → --no-quick-reconnect); try 0 keeps --quick-reconnect", EngineRecovery.RestartArgs(q0, 1) == a0 && EngineRecovery.RestartArgs(q0, 0) == q0 && EngineRecovery.RestartArgs(a0, 1) == a0, EngineRecovery.RestartArgs(q0, 1));
+			Ok("args without the flag (rah-outline, xray) unchanged", EngineRecovery.RestartArgs("-mode outline -listen 127.0.0.1:1", 0) == "-mode outline -listen 127.0.0.1:1" && EngineRecovery.RestartArgs("-mode outline", 1) == "-mode outline" && EngineRecovery.RestartArgs(null, 0) == null);
+			// FirstTrueAsync on its own: stop, cap
+			var f1 = EngineRecovery.FirstTrueAsync(async t => { await Task.Delay(5000, t); return true; }, 50, 5000, 10000, 2, null, CancellationToken.None, stop: () => true);
+			Ok("FirstTrueAsync: stop → false at once", f1.Wait(1000) && !f1.Result);
+			var swf = System.Diagnostics.Stopwatch.StartNew();
+			var f2 = EngineRecovery.FirstTrueAsync(async t => { await Task.Delay(30, t); return false; }, 50, 1000, 300, 2, null, CancellationToken.None);
+			Ok("FirstTrueAsync: all false → false soon after the cap", f2.Wait(3000) && !f2.Result && swf.ElapsedMilliseconds >= 250, swf.ElapsedMilliseconds + " ms");
 		}
 		// ── 0.12.0-test wiring: the watchdog uses EngineRecovery for engine death and stalls; teardown cancels it; KeepLast gone ──
 		{
@@ -631,6 +677,7 @@ namespace Rah { static class P {
 				Ok("wiring: stall (LinkHealth RestartEngine) → RecoverEngine", mf.Contains("if (act == LinkHealth.Act.RestartEngine) {") && mf.IndexOf("await RecoverEngine(", mf.IndexOf("if (act == LinkHealth.Act.RestartEngine) {")) > 0);
 				int iR = mf.IndexOf("async Task RecoverEngine(string why)");
 				Ok("wiring: RecoverEngine runs EngineRecovery with the tunnel's steps and the shared budget", iR > 0 && mf.IndexOf("new EngineRecovery", iR) > iR && mf.Contains("StopTun = () => t.StopTunForRecovery(log)") && mf.Contains("VerifySocks = c => t.EngineSocksPassesAsync(c)")
+					&& mf.Contains("RestartEngine = (n, c) => Task.Run(() => { if (!t.RestartEngineOutside(log, n)) throw")
 					&& mf.Contains("StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c)") && mf.Contains("VerifyTun = c => t.TunPassesAsync(c)") && mf.Contains("rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token)"));
 				int iOk = mf.IndexOf("if (o == EngineRecovery.Outcome.Recovered)", iR), iOn = mf.IndexOf("SetState(State.On", iR);
 				Ok("wiring: «connected» after a recovery only on Recovered (after both data checks)", iOk > iR && iOn > iOk && mf.IndexOf("SetState(State.Reconnecting", iR) < iOk);
@@ -640,7 +687,23 @@ namespace Rah { static class P {
 					mf.Contains("t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting,")
 					&& !eng.Contains("KeepLast") && !eng.Contains("StartedWithoutData") && !mf.Contains("StartedWithoutData") && mf.Contains("health.Begin(false, healthClock.Elapsed,"));
 				Ok("wiring: recovery engine restart has no TUN requirement and the SOCKS check uses the engine's port",
-					eng.Contains("internal bool RestartEngineOutside(IProgress<string> log)") && eng.Contains("return RaceProbe.EndToEndAsync(a.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);") && !eng.Contains("internal bool RestartEngine(IProgress<string> log)"));
+					eng.Contains("internal bool RestartEngineOutside(IProgress<string> log, int attempt = 0)") && eng.Contains("return RaceProbe.EndToEndAsync(a.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);") && !eng.Contains("internal bool RestartEngine(IProgress<string> log)"));
+				// 0.12.0-test fast recovery wiring
+				int iProc = eng.IndexOf("p = new Process { StartInfo = si };"), iStart = eng.IndexOf("p.Start();", iProc);
+				int iE = eng.IndexOf("p.EnableRaisingEvents = true;", iProc), iX = eng.IndexOf("p.Exited += (s, e) => { try { AnyExited?.Invoke(name); } catch { } };", iProc);
+				Ok("REPRO wiring: engine / sing-box exit is an event (EnableRaisingEvents + Exited → Proc.AnyExited) set before Start",
+					iProc > 0 && iE > iProc && iE < iStart && iX > iProc && iX < iStart);
+				Ok("REPRO wiring: a process exit runs the watchdog at once (UI thread, only while connected and idle); unsubscribed on close",
+					mf.Contains("Proc.AnyExited += OnProcExited;") && mf.Contains("Proc.AnyExited -= OnProcExited;")
+					&& mf.Contains("void OnProcExited(string name) => UiPost(() => { if (tunnel != null && wantConnected && !busy && !recovering) _ = Guard(\"نگهبان\", Watchdog); });"));
+				int iRs = eng.IndexOf("internal void Restart(int attempt = 0)");
+				Ok("wiring: restart try reaches the engine args (last good endpoint first)", iRs > 0 && eng.Contains("a.Restart(attempt);") && eng.IndexOf("args = EngineRecovery.RestartArgs(args, attempt);", iRs) > iRs
+					&& eng.IndexOf("args = EngineRecovery.RestartArgs(args, attempt);", iRs) < eng.IndexOf("proc = new Proc(Paths.Engine(exe), args, \"aether-\" + Name);", iRs));
+				Ok("wiring: short per-probe SOCKS cap (RTT-based for slow engines) and give-up on a route-cut verdict",
+					mf.Contains("SocksProbeMs = Math.Max(EngineRecovery.SocksProbeMinMs, health.RttProbeTimeoutMs),") && mf.Contains("GiveUp = () => routeVerdictGen == gen,"));
+				Ok("REPRO wiring: in-tunnel check after the recovery is hedged and stops when sing-box is gone (was 3 s check + 500 ms pause in a row)",
+					eng.Contains("=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, TunGate<Candidate, Trace>.PostTunMaxMs, TunCheckInFlight, null, ct,")
+					&& eng.Contains("stop: () => { var sb = singBox; return sb == null || sb.Exited; });") && !eng.Contains("if (await PassesDataAsync(3000)) return true;"));
 			}
 		}
 		// ── 0.11.6 fix: «متصل» پیش از کارهای بعد از TUN (صبر برای IP واقعی تا ۳ ثانیه)، نه بعد از آنها ──

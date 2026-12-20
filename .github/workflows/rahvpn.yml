@@ -284,6 +284,16 @@ jobs:
         # normally ~9 min; 20 so a hang is killed inside the 60-min job budget and logs/shots/zip still upload
         timeout-minutes: 20
         run: ./tools/guitest.ps1
+      - name: Engine-kill timing gate (0.12.0-test fast recovery — GUI test engine kill → TUN/routes gone <= 1.5 s, connected again <= 5 s; enforced)
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        run: |
+          $l = Get-Content gui-test.log -ErrorAction SilentlyContinue | Select-String 'ENGINE_KILL routes_gone_after=(-?[\d.,]+)s recovered_after=(-?[\d.,]+)s' | Select-Object -Last 1
+          if (-not $l) { "::warning::GUI test did not reach the engine-kill check (no connection on this runner); timing not measured"; exit 0 }
+          $g = [double]($l.Matches[0].Groups[1].Value -replace ',', '.'); $r = [double]($l.Matches[0].Groups[2].Value -replace ',', '.')
+          "engine kill: routes gone after $g s (limit 1.5), connected again after $r s (limit 5)"
+          if ($g -lt 0 -or $g -gt 1.5) { "::error::TUN/routes not gone within 1.5 s after the engine kill ($g s)"; exit 1 }
+          if ($r -lt 0 -or $r -gt 5) { "::error::not connected again within 5 s after the engine kill ($r s)"; exit 1 }
       - name: Package
         env: { RAH_SUITE: post }
         if: always()

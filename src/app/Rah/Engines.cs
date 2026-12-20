@@ -33,6 +33,9 @@ internal sealed class Proc : IDisposable
 		// 0.11.6: برگشت سریع بعد از افت شبکه و بدون sniff اضافه (EngineTune)
 		foreach (var (k, v) in EngineTune.AetherEnv) si.EnvironmentVariables[k] = v;
 		p = new Process { StartInfo = si };
+		// 0.12.0-test fast recovery: the exit is an event (the watchdog acts at once), not something the next 4 s watchdog poll finds
+		p.EnableRaisingEvents = true;
+		p.Exited += (s, e) => { try { AnyExited?.Invoke(name); } catch { } };
 		p.OutputDataReceived += (s, e) => Write(e.Data);
 		p.ErrorDataReceived += (s, e) => Write(e.Data);
 		p.Start();
@@ -41,6 +44,8 @@ internal sealed class Proc : IDisposable
 		p.BeginOutputReadLine(); p.BeginErrorReadLine();
 	}
 	void Write(string l) { if (l != null) lock (log) try { log.WriteLine(l); } catch { } }
+	/// <summary>0.12.0-test: raised (on a pool thread) when any engine / sing-box process exits, also after our own stop; arg = log name.</summary>
+	internal static event Action<string> AnyExited;
 	internal bool Exited { get { try { return p.HasExited; } catch { return true; } } }
 	internal int ExitCode { get { try { return p.HasExited ? p.ExitCode : 0; } catch { return -1; } } }
 	/// <summary>
@@ -762,14 +767,16 @@ internal sealed class Candidate : IDisposable
 	/// نشانی (--quick-reconnect) دوباره وصل می‌شود؛ اتصال‌های گیرکردهٔ برنامه‌ها هم بسته می‌شوند و بی‌درنگ از نو ساخته می‌شوند.
 	/// لاگ قبلی هر موتور در *.prev.log می‌ماند. پردازش می‌سازد و taskkill صدا می‌زند؛ خارج از نخ رابط صدا زده شود.
 	/// </summary>
-	internal void Restart()
+	/// <param name="attempt">0.12.0-test: recovery try; 0 reuses the last good endpoint (--quick-reconnect), later tries rescan (EngineRecovery.RestartArgs)</param>
+	internal void Restart(int attempt = 0)
 	{
 		Proc p, h;
 		lock (pl) { if (disposed) return; p = proc; h = helper; proc = null; helper = null; }
 		var old = new List<IDisposable>(); if (p != null) old.Add(p); if (h != null) old.Add(h);
 		Cleanup.DisposeAll(old, 8000);
-		if (warps != null) foreach (var w in warps) w.Restart();
-		upstream?.Restart();
+		if (warps != null) foreach (var w in warps) w.Restart(attempt);
+		upstream?.Restart(attempt);
+		args = EngineRecovery.RestartArgs(args, attempt);
 		Tunnel.WaitPortFree(Outline ? HelperPort : Port, 3000);
 		lock (pl)
 		{
@@ -1386,12 +1393,12 @@ internal sealed class Tunnel : IDisposable
 	/// <summary>The TUN and its routes come down; the method's engine keeps running.</summary>
 	internal Task StopTunForRecovery(IProgress<string> log) => Task.Run(() => StopTun(log));
 	/// <summary>Restart the active method's engine (the TUN is down, so it starts outside the tunnel). False if no method.</summary>
-	internal bool RestartEngineOutside(IProgress<string> log)
+	internal bool RestartEngineOutside(IProgress<string> log, int attempt = 0)
 	{
 		var a = active; if (a == null) return false;
 		var sw = Stopwatch.StartNew();
-		a.Restart();
-		log?.Report($"موتور {a.Name} بیرون از تونل دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)");
+		a.Restart(attempt);
+		log?.Report($"موتور {a.Name} بیرون از تونل دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه، {(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")})");
 		return true;
 	}
 	/// <summary>One end-to-end HTTPS request through the active engine's SOCKS (no TUN).</summary>
@@ -1406,19 +1413,15 @@ internal sealed class Tunnel : IDisposable
 		var a = active ?? throw new InvalidOperationException("no active method");
 		return StartTunAsync(a, connIrDirect, log, ct);
 	}
-	/// <summary>In-tunnel data check after the recovery: system traffic through the TUN within <see cref="TunGate{TCand,TResult}.PostTunMaxMs"/>.</summary>
-	internal async Task<bool> TunPassesAsync(CancellationToken ct)
-	{
-		var sw = Stopwatch.StartNew();
-		while (sw.ElapsedMilliseconds < TunGate<Candidate, Trace>.PostTunMaxMs)
-		{
-			ct.ThrowIfCancellationRequested();
-			var sb = singBox; if (sb == null || sb.Exited) return false;
-			if (await PassesDataAsync(3000)) return true;
-			await Task.Delay(500, ct);
-		}
-		return false;
-	}
+	/// <summary>
+	/// In-tunnel data check after the recovery: system traffic through the TUN within <see cref="TunGate{TCand,TResult}.PostTunMaxMs"/>.
+	/// 0.12.0-test fast recovery: hedged (EngineRecovery.FirstTrueAsync) — a new 2.5 s check every 500 ms, two at once, first success wins;
+	/// was one 3 s check, then 500 ms pause, one after the other. Stops at once when sing-box is gone.
+	/// </summary>
+	internal const int TunCheckEveryMs = 500, TunCheckMs = 2500, TunCheckInFlight = 2;
+	internal Task<bool> TunPassesAsync(CancellationToken ct)
+		=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, TunGate<Candidate, Trace>.PostTunMaxMs, TunCheckInFlight, null, ct,
+			stop: () => { var sb = singBox; return sb == null || sb.Exited; });
 
 	/// <summary>v0.12.0: وضعیت مسیرهای موتور ترکیبی برای لاگ و پیام خطا.</summary>
 	internal static async Task<string> HybridLine(Candidate c, CancellationToken ct)

@@ -153,25 +153,37 @@ if ($connected) {
   }
   $bt = @{}
   if ((Badge $p.Id) -eq '● متصل') {
-    # 1) 0.12.0-test stability rule: winner engine killed → TUN and its routes removed within ~10 s (normal internet works), the engine is
-    #    restarted outside the tunnel, the TUN comes back only after data passed through it → «connected» again
+    # 1) 0.12.0-test stability rule: winner engine killed → TUN and its routes removed (normal internet works), the engine is restarted
+    #    outside the tunnel, the TUN comes back only after data passed through it → «connected» again.
+    #    0.12.0-test fast recovery: the exit is an event (no watchdog poll) → routes gone ≤ 1.5 s, «connected» + TUN up again ≤ 5 s
+    #    (before: 3.9 s / 10 s). Fine-grained polling so the short TUN-down window is seen; enforced by the «Engine-kill timing gate» step.
     $eng = @('aether','xray','rah-outline','psiphon-tunnel-core','ciadpi')
-    Get-Process $eng -ErrorAction SilentlyContinue | Stop-Process -Force; Log "killed engines ($((Get-Process $eng -ErrorAction SilentlyContinue | Measure-Object).Count) left)"; $tk = Get-Date
-    $routesGoneAt = -1
+    $tk = Get-Date; Get-Process $eng -ErrorAction SilentlyContinue | Stop-Process -Force
+    Log "killed engines ($((Get-Process $eng -ErrorAction SilentlyContinue | Measure-Object).Count) left)"
+    $routesGoneAt = -1; $recoveredAt = -1
     while (((Get-Date) - $tk).TotalSeconds -lt 20) {
       $r = (Get-NetRoute -InterfaceAlias 'RahVPN*' -ErrorAction SilentlyContinue | Measure-Object).Count
       $up = (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RahVPN*' -and $_.Status -eq 'Up' } | Measure-Object).Count
       if ($r -eq 0 -and $up -eq 0) { $routesGoneAt = ((Get-Date) - $tk).TotalSeconds; break }
-      Start-Sleep -Milliseconds 500
+      Start-Sleep -Milliseconds 100
     }
-    $netDown = ''; if ($routesGoneAt -ge 0) { for ($k = 0; $k -lt 3 -and -not $netDown; $k++) { $netDown = (curl.exe -4 -s -m 5 https://icanhazip.com) } }
-    $routesOk = ($routesGoneAt -ge 0 -and $routesGoneAt -le 12)
-    Log ("ENGINE_KILL routes_gone_after={0:0.0}s internet_while_down={1} ip='{2}' EXPECT='TUN+routes gone within ~10 s, normal internet' OK={3}" -f $routesGoneAt, [bool]$netDown, "$netDown".Trim(), ($routesOk -and [bool]$netDown))
+    # «connected» again with the TUN up (polled every 200 ms from the kill; the internet check below runs only after it)
+    if ($routesGoneAt -ge 0) {
+      while (((Get-Date) - $tk).TotalSeconds -lt 90) {
+        if ((Badge $p.Id) -eq '● متصل' -and (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RahVPN*' -and $_.Status -eq 'Up' })) { $recoveredAt = ((Get-Date) - $tk).TotalSeconds; break }
+        Start-Sleep -Milliseconds 200
+      }
+    }
+    $back = ($recoveredAt -ge 0)
+    $netNow = ''; for ($k = 0; $k -lt 3 -and -not $netNow; $k++) { $netNow = (curl.exe -4 -s -m 5 https://icanhazip.com) }
+    $routesOk = ($routesGoneAt -ge 0 -and $routesGoneAt -le 1.5)
+    $fastOk = ($back -and $recoveredAt -le 5)
+    Log ("ENGINE_KILL routes_gone_after={0:0.00}s recovered_after={1:0.00}s internet_after={2} ip='{3}' EXPECT='TUN+routes gone <= 1.5 s, connected again <= 5 s' OK={4}" -f $routesGoneAt, $recoveredAt, [bool]$netNow, "$netNow".Trim(), ($routesOk -and $fastOk -and [bool]$netNow))
     Shot '07a-engine-killed-tun-down'
-    $back = $false; while (((Get-Date) - $tk).TotalSeconds -lt 90) { Start-Sleep 3; if ((Badge $p.Id) -eq '● متصل' -and (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RahVPN*' -and $_.Status -eq 'Up' })) { $back = $true; break } }
-    Log "BREAK_TEST engine_killed routes_gone=$routesOk recovered=$back badge='$(Badge $p.Id)' EXPECT='TUN down at once, engine restarted outside, TUN back after data checks' after $([int]((Get-Date)-$tk).TotalSeconds)s"
-    $bt['engine_killed_routes_gone'] = ($routesOk -and [bool]$netDown)
+    Log "BREAK_TEST engine_killed routes_gone=$routesOk recovered=$back fast=$fastOk badge='$(Badge $p.Id)' EXPECT='TUN down at once, engine restarted outside, TUN back after data checks' after $([int]((Get-Date)-$tk).TotalSeconds)s"
+    $bt['engine_killed_routes_gone'] = ($routesOk -and [bool]$netNow)
     $bt['engine_killed'] = $back
+    $bt['engine_killed_fast'] = $fastOk
     Shot '07b-after-engine-kill'
     if ((Badge $p.Id) -notlike '*متصل*') { ManualConnect 'engine_killed' }
   }

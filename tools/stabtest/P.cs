@@ -103,6 +103,39 @@ namespace Rah { static class P {
 			Ok("external auto-reconnects (sing-box died) share the same cap", x.TakeAutoReconnect(S(0)) && x.TakeAutoReconnect(S(1)) && x.TakeAutoReconnect(S(2)) && !x.TakeAutoReconnect(S(3)));
 		}
 
+		Console.WriteLine("── 0.12.0-test fast stall detection: a stall counts from when the failed probe was SENT ──");
+		{
+			// real watchdog timing: a failing probe takes its whole timeout (4 s when fine, 3 s when failing), then NextDelayMs to the next one.
+			// stall starts at t=0 with a probe in flight. Old: the stall was counted from the first timeout (t=4) → repair at ~13 s.
+			double Timed(bool sent)
+			{
+				var h = new LinkHealth(); double t = 0;
+				for (int i = 0; i < 20; i++)
+				{
+					double at = t; t += h.ProbeTimeoutMs / 1000.0;
+					var a = h.Probe(false, S(t), true, sent ? S(at) : (TimeSpan?)null);
+					if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) return t;
+					t += h.NextDelayMs / 1000.0;
+				}
+				return -1;
+			}
+			double old = Timed(false), now = Timed(true);
+			Ok("REPRO stall repair ≤ 9 s after the stall began (was 13 s: one probe timeout counted twice)", old >= 12 && now > 0 && now <= 9, $"old {old} s, new {now} s");
+			var one = new LinkHealth();
+			Ok("no false positive: one failed probe that ran 10 s (busy link) never repairs on its own — needs «no data» (2 quiet failures)",
+				one.Probe(false, S(10), true, S(0)) == LinkHealth.Act.None && !one.NoData);
+			var two = new LinkHealth(); two.Probe(false, S(4), true, S(0));
+			Ok("second quiet failure after ≥ RestartAfterSec since the first was sent → repair", two.Probe(false, S(8.5), true, S(5.5)) == LinkHealth.Act.RestartEngine);
+			var tr = new LinkHealth(); tr.Probe(false, S(4), true, S(0)); tr.Traffic(500_000, 500_000, 1.0);
+			Ok("no false positive: traffic through the tunnel between the failures still resets the stall", tr.Probe(false, S(8.5), true, S(5.5)) == LinkHealth.Act.None && !tr.NoData);
+			var nt = new LinkHealth();
+			Ok("sentAt after the result time is ignored (clock skew)", nt.Probe(false, S(4), true, S(9)) == LinkHealth.Act.None && nt.Probe(false, S(5.5), true, S(5)) == LinkHealth.Act.ShowNoData
+				&& nt.Probe(false, S(10.5), true, S(9)) == LinkHealth.Act.RestartEngine);
+			string mf0 = File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
+			int iS = mf0.IndexOf("var sentAt = healthClock.Elapsed;"), iP = mf0.IndexOf("bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);");
+			Ok("wiring: the watchdog passes the probe's send time", iS > 0 && iP > iS && mf0.Contains("var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down, sentAt);"));
+		}
+
 		Console.WriteLine("── 0.11.6 fix: no false E301 under upload load (speedtests 2026-12-18) ──");
 		{
 			// REPRO: 10 of 13 speedtests got E301 during upload (loaded latency 2.5–5.3 s > 3–4 s probe timeout) while bytes kept flowing.

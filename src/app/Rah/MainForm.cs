@@ -432,6 +432,7 @@ internal sealed class MainForm : Form
 		// v0.11.2: استثنای هر کار زمان‌دار (async void) لاگ می‌شود؛ قبلاً به Application.ThreadException می‌رسید و هر ۵ ثانیه/هر ساعت
 		// یک MessageBox باز می‌کرد (مثلاً FormatException مقایسهٔ نسخه با رقم فارسی در CheckRemote)
 		watch.Tick += async (s, e) => await Guard("نگهبان", Watchdog);
+		Proc.AnyExited += OnProcExited; // 0.12.0-test fast recovery: engine / sing-box exit → watchdog at once (was: next 4 s tick)
 		clock.Tick += (s, e) => { try { Tick(); } catch (Exception ex) { Log(Err.Note(Err.Unexpected, "Tick: " + ex.GetType().Name + ": " + ex.Message)); } };
 		remoteTimer.Tick += async (s, e) => await Guard("بررسی نسخه", CheckRemote);
 		beatTimer.Tick += async (s, e) => await Guard("heartbeat", Beat);
@@ -439,7 +440,7 @@ internal sealed class MainForm : Form
 		Shown += async (s, e) => { var ur = UpdateClient.ReportLastResult(); if (ur != null) Log(ur); remoteTimer.Start(); beatTimer.Start(); telTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); await Guard("telemetry", TelTick); };
 		FormClosing += (s, e) =>
 		{
-			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; flowCts?.Cancel(); tunnel?.Dispose(null, false);
+			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; Proc.AnyExited -= OnProcExited; flowCts?.Cancel(); tunnel?.Dispose(null, false);
 			// بستن وسط «در حال اتصال»: موتورهای مسابقه هنوز تونل ندارند؛ همین‌جا بسته شوند تا بار بعد E404 نشود
 			try { if (Proc.KillStrays() > 0) { System.Threading.Thread.Sleep(300); Proc.KillStrays(); NetFix.Cleanup(false); } } catch { }
 		};
@@ -1189,6 +1190,12 @@ internal sealed class MainForm : Form
 	///   • موتور روش بسته شد → دوباره اجرا می‌شود (نه قطع)؛ sing-box بسته شد → اتصال دوبارهٔ خودکار (با همان سقف)، وگرنه قطع.
 	/// </summary>
 	DateTime dropAt;
+	/// <summary>
+	/// 0.12.0-test fast recovery (CI: TUN/routes gone 3.9 s after the engine kill, almost all of it the wait for the next watchdog tick):
+	/// a process exit runs the watchdog at once on the UI thread. The watchdog decides only from <see cref="Tunnel.ProcessHealth"/>, so an
+	/// exit we caused ourselves (teardown, race, recovery restart: busy / recovering) changes nothing.
+	/// </summary>
+	void OnProcExited(string name) => UiPost(() => { if (tunnel != null && wantConnected && !busy && !recovering) _ = Guard("نگهبان", Watchdog); });
 	async Task Watchdog()
 	{
 		if (tunnel == null || busy || recovering) return;
@@ -1224,9 +1231,10 @@ internal sealed class MainForm : Form
 		int gen = connGen; string name = tunnel.Active?.Name;
 		try
 		{
+			var sentAt = healthClock.Elapsed; // 0.12.0-test: a stall counts from when the failed probe was sent (LinkHealth.Probe sentAt)
 			bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);
 			if (gen != connGen || tunnel == null || busy || recovering) return; // نتیجهٔ کهنهٔ اتصال قبلی
-			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down);
+			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down, sentAt);
 			if (okData)
 			{
 				if (dropNoted)
@@ -1343,12 +1351,14 @@ internal sealed class MainForm : Form
 		var rec = new EngineRecovery
 		{
 			StopTun = () => t.StopTunForRecovery(log),
-			RestartEngine = c => Task.Run(() => { if (!t.RestartEngineOutside(log)) throw new InvalidOperationException("no active method"); }, c),
+			RestartEngine = (n, c) => Task.Run(() => { if (!t.RestartEngineOutside(log, n)) throw new InvalidOperationException("no active method"); }, c),
 			VerifySocks = c => t.EngineSocksPassesAsync(c),
 			StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c),
 			VerifyTun = c => t.TunPassesAsync(c),
 			Log = m => ((IProgress<string>)log).Report("ترمیم: " + m),
 			SocksWaitMs = (int)Math.Max(15000, health.RestartGap * 1000),
+			SocksProbeMs = Math.Max(EngineRecovery.SocksProbeMinMs, health.RttProbeTimeoutMs), // short per-probe cap; high-RTT engines (Psiphon) get their RTT-based one
+			GiveUp = () => routeVerdictGen == gen, // E301 diagnosis: route abroad cut → no point waiting for the same engine; fresh race now
 		};
 		EngineRecovery.Outcome o;
 		var job = rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token); recTask = job;
@@ -1368,7 +1378,8 @@ internal sealed class MainForm : Form
 		}
 		// TUN is down here (EngineRecovery never leaves a TUN without a working engine)
 		watch.Stop(); // no watchdog tick between here and the teardown of the fresh race / disconnect (would see «sing-box gone» and act twice)
-		string what = o == EngineRecovery.Outcome.CapReached ? $"سقف ترمیم ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است"
+		string what = routeVerdictGen == gen && o == EngineRecovery.Outcome.EngineDown ? "مسیر خارج قطع است (عیب‌یابی E301)"
+			: o == EngineRecovery.Outcome.CapReached ? $"سقف ترمیم ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است"
 			: o == EngineRecovery.Outcome.EngineDown ? "موتور بیرون از تونل داده رد نکرد" : "TUN بعد از ترمیم داده رد نکرد";
 		if (wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
 		{

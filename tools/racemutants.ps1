@@ -71,13 +71,25 @@ $mutants = [ordered]@{
   'recovery-no-backoff' = @('rec', 'waitMs = WaitMs[Math.Min(n, WaitMs.Length - 1)];', 'waitMs = 0;')
   'recovery-window-never-rolls' = @('rec', 'while (taken.Count > 0 && now - taken.Peek() >= TimeSpan.FromSeconds(WindowSec)) taken.Dequeue();', '')
   'recovery-no-socks-check' = @('rec', '		if (!socks) return Outcome.EngineDown;', '')
-  'recovery-socks-not-polled' = @('rec', 'if (sw.ElapsedMilliseconds >= SocksWaitMs) break;', 'break;')
-  'recovery-single-engine-try' = @('rec', 'for (int i = 0; i < EngineTries && !socks; i++)', 'for (int i = 0; i < 1 && !socks; i++)')
+  'recovery-socks-not-polled' = @('rec', 'tick = null; mayLaunch = true;', 'tick = null; mayLaunch = false;')
+  'recovery-single-engine-try' = @('rec', 'for (int i = 0; i < EngineTries && !socks && !(GiveUp?.Invoke() ?? false); i++)', 'for (int i = 0; i < 1 && !socks && !(GiveUp?.Invoke() ?? false); i++)')
   'recovery-no-engine-backoff' = @('rec', 'if (i > 0) await Delay(BackoffMs[Math.Min(i - 1, BackoffMs.Length - 1)], ct).ConfigureAwait(false);', '')
   'recovery-no-tun-check' = @('rec', '		if (tun) return Outcome.Recovered;', '		return Outcome.Recovered;')
   'recovery-tun-fail-keeps-tun' = @('rec', ('		if (tun) return Outcome.Recovered;' + "`n" + '		await StopTun().ConfigureAwait(false);'), '		if (tun) return Outcome.Recovered;')
   'recovery-tun-after-cancel' = @('rec', ('		ct.ThrowIfCancellationRequested();' + "`n" + '		bool tun = false;'), '		bool tun = false;')
-  'recovery-socks-error-counts-ok' = @('rec', '				catch { ok = false; }', '				catch { ok = true; }')
+  'recovery-socks-error-counts-ok' = @('rec', 'catch (Exception) { return false; } // a probe that failed', 'catch (Exception) { return true; } // a probe that failed')
+  # 0.12.0-test fast recovery (owner request 2026-12-20): no backoff on the first two recoveries, short retry backoff, last good endpoint first,
+  # hedged SOCKS check with a hard per-probe cap, give up on a route-cut verdict
+  'recovery-old-budget-waits' = @('rec', 'internal static readonly int[] WaitMs = { 0, 0, 3000 };', 'internal static readonly int[] WaitMs = { 0, 3000, 10000 };')
+  'recovery-old-retry-backoff' = @('rec', 'internal static readonly int[] BackoffMs = { 1000, 3000 };', 'internal static readonly int[] BackoffMs = { 2000, 5000 };')
+  'recovery-restart-ignores-try' = @('rec', 'try { await RestartEngine(i, ct).ConfigureAwait(false); }', 'try { await RestartEngine(0, ct).ConfigureAwait(false); }')
+  'recovery-first-try-stale-endpoint' = @('rec', 'if (attempt <= 0) return args.Contains(nq) ? args.Replace(nq, q) : args;', 'if (attempt <= 0) return args;')
+  'recovery-retry-same-endpoint' = @('rec', 'return args.Contains(q) && !args.Contains(nq) ? args.Replace(q, nq) : args;', 'return args;')
+  'recovery-socks-sequential' = @('rec', 'SocksPollMs = 400, SocksInFlight = 3,', 'SocksPollMs = 400, SocksInFlight = 1,')
+  'recovery-probe-uncapped' = @('rec', 'if (await Task.WhenAny(t, Task.Delay(probeMs)).ConfigureAwait(false) != t) { _ = t.ContinueWith(x => { _ = x.Exception; }, TaskScheduler.Default); return false; }', '')
+  'recovery-giveup-ignored-in-check' = @('rec', 'SocksWaitMs, SocksInFlight, Delay, ct, GiveUp)', 'SocksWaitMs, SocksInFlight, Delay, ct)')
+  'recovery-giveup-retries' = @('rec', 'for (int i = 0; i < EngineTries && !socks && !(GiveUp?.Invoke() ?? false); i++)', 'for (int i = 0; i < EngineTries && !socks; i++)')
+  'recovery-check-ignores-stop' = @('rec', 'if (stop != null && stop()) return false;', '')
 }
 $bad = 0
 $repo = (Get-Location).Path

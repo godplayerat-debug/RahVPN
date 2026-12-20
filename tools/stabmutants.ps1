@@ -59,6 +59,10 @@ $mutants = [ordered]@{
   'route-cut-on-stale-verdict' = @('health', 'if (!noData && fails == 0) return Act.None; // ', '// ')
   'route-cut-reconnect-not-flagged' = @('health', 'badSince = now; restarts = 0; CutReconnect = true;', 'badSince = now; restarts = 0; CutReconnect = false;')
   'route-cut-kept-by-new-tunnel' = @('health', 'lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false;', 'lastRestart = TimeSpan.FromDays(-1);')
+  # 0.12.0-test fast stall detection: stall counted from the send time of the first failed probe; repair only in «no data»
+  'stall-from-result-time' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= now;')
+  'stall-sent-after-result' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= sentAt ?? now;')
+  'stall-repair-on-one-failure' = @('health', '		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure', '		// one quiet failure')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
