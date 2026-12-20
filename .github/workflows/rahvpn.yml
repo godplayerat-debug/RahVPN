@@ -190,10 +190,16 @@ jobs:
           $r = & engines/sing-box.exe rule-set match -f binary engines/geosite-ir.srs google.com 2>&1; if ($r -match 'match') { "RULE FALSE-POSITIVE google.com"; exit 1 }
           $r = & engines/sing-box.exe rule-set match -f binary engines/geoip-ir.srs 2.144.0.1 2>&1; if (-not ($r -match 'match')) { "GEOIP MISS"; exit 1 }
           if (-not (Select-String -Path sb-split.json -Pattern 'geoip-ir' -Quiet)) { "IR RULES NOT IN CONFIG"; exit 1 }
-          if (-not (Select-String -Path sb-default.json -Pattern 'rah-outline.exe' -Quiet)) { "OUTLINE ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
-          if (-not (Select-String -Path sb-default.json -Pattern 'ciadpi.exe' -Quiet)) { "BYEDPI ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
-          if (-not (Select-String -Path sb-default.json -Pattern '"xray.exe"' -Quiet)) { "XRAY (BPB) ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
-          if (-not (Select-String -Path sb-default.json -Pattern '"warpscout.exe"' -Quiet)) { "WARPSCOUT NOT EXCLUDED FROM TUN"; exit 1 }
+          # 0.12.0-e203b: our engines go around the TUN by FULL PATH of our engines folder (process_path_regex); the same file name
+          # elsewhere (another VPN's xray.exe / sing-box.exe, e.g. MLM VPN) must stay inside the tunnel. Checked with the real paths.
+          $dj = Get-Content sb-default.json -Raw | ConvertFrom-Json
+          $dr = @($dj.route.rules | Where-Object { $_.outbound -eq 'direct' -and $_.process_path_regex })
+          $ed = (Resolve-Path engines).Path
+          foreach ($e in 'aether','sing-box','psiphon-tunnel-core','rah-outline','ciadpi','xray','warpscout') {
+            if (-not ($dr.process_path_regex | Where-Object { "$ed\$e.exe" -match $_ })) { "OUR $e.exe NOT EXCLUDED FROM TUN ($ed)"; exit 1 }
+            if ($dr.process_path_regex | Where-Object { "C:\Program Files\MLM VPN\$e.exe" -match $_ }) { "ANOTHER APP'S $e.exe EXCLUDED FROM TUN"; exit 1 }
+          }
+          if (@(@($dj.route.rules) + @($dj.dns.rules) | Where-Object { $_.process_name -match '^(aether|sing-box|psiphon-tunnel-core|rah-outline|ciadpi|xray|warpscout)\.exe$' }).Count) { "ENGINE MATCHED BY BARE NAME"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
       - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
         env: { RAH_SUITE: net }

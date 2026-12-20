@@ -195,7 +195,12 @@ foreach ($p in $prof) { Set-NetFirewallProfile -Name $p.Name -Enabled $p.Enabled
 }
 # B7 the real sing-box TUN with the app's hybrid config
 dotnet build tools/tunverify/tunverify.csproj -c Release --configfile NuGet.Config -o hybrid-tunverify-bin 2>&1 | Out-File hybrid-tunverify-build.log
-$sb = Start-Process "$E\sing-box.exe" -ArgumentList 'run', '-c', 'sb-hybrid.json' -PassThru -NoNewWindow -RedirectStandardError hybrid-singbox.log -RedirectStandardOutput hybrid-singbox.out.log
+# 0.12.0-e203b: the app's config sends only OUR engines folder around the TUN (full path). The WARP stand-in plays aether.exe from
+# hybrid-standin\ (and -Engine may point $RO elsewhere), so the test adds their real paths the same way the app adds its engines folder.
+$hj = Get-Content sb-hybrid.json -Raw
+$extra = (@($standin, $RO) | ForEach-Object { '"' + ('(?i)^' + ($_ -replace '([\\.+*?()|\[\]{}^$])', '\$1') + '$').Replace('\', '\\') + '", ' }) -join ''
+$hj.Replace('"process_path_regex": [', '"process_path_regex": [' + $extra) | Set-Content sb-hybrid-b7.json -Encoding utf8
+$sb = Start-Process "$E\sing-box.exe" -ArgumentList 'run', '-c', 'sb-hybrid-b7.json' -PassThru -NoNewWindow -RedirectStandardError hybrid-singbox.log -RedirectStandardOutput hybrid-singbox.out.log
 $up = $false
 for ($i = 0; $i -lt 40 -and -not $up; $i++) { Start-Sleep 0.5; $up = [bool](Get-NetAdapter -Name RahVPN -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up') }
 Log "B7 TUN up=$up"

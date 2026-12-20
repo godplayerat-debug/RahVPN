@@ -31,8 +31,19 @@ $mutants = [ordered]@{
   'run-forget-noop' = @('run', 'c.Rows.RemoveAll(r => r.Key == key); });', '});')
   'run-cache-never-expires' = @('run', 'c.Rows.Where(r => r.Key == key && now - r.At <= (long)CacheMaxAge.TotalSeconds)', 'c.Rows.Where(r => r.Key == key)')
   'run-no-cap' = @('run', 'WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), capMs, ct)', 'WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), int.MaxValue, ct)')
-  'xray-loops-into-tun' = @('sb', '\"ciadpi.exe\", \"xray.exe\", \"warpscout.exe\"]', '\"ciadpi.exe\", \"warpscout.exe\"]')
-  'warpscout-loops-into-tun' = @('sb', '\"ciadpi.exe\", \"xray.exe\", \"warpscout.exe\"]', '\"ciadpi.exe\", \"xray.exe\"]')
+  'xray-loops-into-tun' = @('sb', '"ciadpi.exe", "xray.exe", "warpscout.exe" };', '"ciadpi.exe", "warpscout.exe" };')
+  'warpscout-loops-into-tun' = @('sb', '"ciadpi.exe", "xray.exe", "warpscout.exe" };', '"ciadpi.exe", "xray.exe" };')
+  # 0.12.0-e203b: our engines go around the TUN by full path of our engines folder; another app's xray.exe / sing-box.exe … must not
+  'engine-by-bare-name' = @('sb', 'string procs = "\"process_path_regex\": [" + string.Join(", ", OwnEngines.Select(e => JStr(EnginePathRegex(e)))) + "]";', 'string procs = "\"process_name\": [" + string.Join(", ", OwnEngines.Select(e => JStr(e))) + "]";')
+  'route-rule-by-name' = @('sb', '      { {{procs}}, "outbound": "direct" },', '      { "process_name": ["aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe"], "outbound": "direct" },')
+  'dns-rule-by-name' = @('sb', '"rules": [{ {{procs}}, "server": "dns-engine" }', '"rules": [{ "process_name": ["aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe"], "server": "dns-engine" }')
+  'tcp53-rule-by-name' = @('sb', '"rules": [{ {{procs}}, "network": "tcp", "port": 53 }', '"rules": [{ "process_name": ["aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe"], "network": "tcp", "port": 53 }')
+  'engine-path-case-sensitive' = @('sb', 'return "(?i)^" + QuoteMeta(', 'return "^" + QuoteMeta(')
+  'engine-path-not-anchored' = @('sb', 'exe))) + "$";', 'exe)));')
+  'engine-path-meta-unquoted' = @('sb', 'if ("\\.+*?()|[]{}^$".IndexOf(c) >= 0)', 'if ("\\".IndexOf(c) >= 0)')
+  'engine-path-backslash-unquoted' = @('sb', 'if ("\\.+*?()|[]{}^$".IndexOf(c) >= 0)', 'if (".+*?()|[]{}^$".IndexOf(c) >= 0)')
+  'engine-path-json-unescaped' = @('sb', 'OwnEngines.Select(e => JStr(EnginePathRegex(e)))', 'OwnEngines.Select(e => "\"" + EnginePathRegex(e) + "\"")')
+  'engine-dir-not-engines-folder' = @('sb', 'EngineDir ?? System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "engines");', 'EngineDir ?? System.AppDomain.CurrentDomain.BaseDirectory;')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

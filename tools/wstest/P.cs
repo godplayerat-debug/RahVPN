@@ -119,12 +119,75 @@ static class P {
 			&& WarpscoutPlan.EngineArgs("masque", "--masque --h2", "masque4", "nope", "www.apple.com") == null);
 		Ok("engine: WARP from inside Psiphon never", WarpscoutPlan.EngineArgs("warp-via-psiphon", "--masque --h2 --psiphon-reverse", "masque4", "162.159.198.5:443", "www.apple.com") == null);
 
-		// ── sing-box: the engines' own traffic stays outside the TUN ──
+		// ── sing-box: the engines' own traffic stays outside the TUN — OUR engines only, by full path ──
+		// 0.12.0-e203b REPRO (user's PC): «process_name: xray.exe» also sent MLM VPN's own xray.exe (127.0.0.1:20809) around RahVPN's tunnel.
+		string ownDir = @"C:\Users\علی رضایی\Desktop\RahVPN 0.12.0 (1)+[x]\engines";
+		SingBoxConfig.EngineDir = ownDir;
 		string sb = SingBoxConfig.Build(10812, true);
-		var procs = Regex.Match(sb, "\\{ \"process_name\": (\\[[^\\]]*\\]), \"outbound\": \"direct\" \\}").Groups[1].Value;
-		Ok("REPRO: xray.exe (BPB WireGuard engine) goes direct, not back into the TUN", procs.Contains("\"xray.exe\""), procs);
-		Ok("warpscout.exe (scan / find-sni running after TUN up) goes direct", procs.Contains("\"warpscout.exe\""), procs);
-		Ok("…and the engines' DNS over TCP 53 too", Regex.IsMatch(sb, "\"process_name\": \\[[^\\]]*\"warpscout.exe\"[^\\]]*\\], \"network\": \"tcp\", \"port\": 53"));
+		string sbOnly = SingBoxConfig.Build(10812, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, null, true);
+		SingBoxConfig.EngineDir = null;
+		string mlm = @"C:\Program Files\MLM VPN\core\xray.exe";
+		Ok("REPRO: another app's xray.exe (MLM VPN) is NOT sent around RahVPN's tunnel (route, DNS, TCP 53)", !Excluded(sb, mlm, RouteDirect) && !Excluded(sb, mlm, DnsEngine) && !Excluded(sb, mlm, Tcp53Direct) && !Excluded(sbOnly, mlm, RouteDirect),
+			string.Join(" ", Matchers(sb).Select(x => x.Key + "=" + x.Vals.Count)));
+		Ok("REPRO: xray.exe (BPB WireGuard engine) from our engines folder goes direct, not back into the TUN", Excluded(sb, ownDir + "\\xray.exe", RouteDirect));
+		Ok("warpscout.exe (scan / find-sni running after TUN up) goes direct", Excluded(sb, ownDir + "\\warpscout.exe", RouteDirect));
+		var miss = new List<string>();
+		foreach (var e in SingBoxConfig.OwnEngines)
+		{
+			string own = ownDir + "\\" + e, other = @"C:\Program Files\Other VPN\" + e;
+			foreach (var (cfg, tail) in new[] { (sb, RouteDirect), (sb, DnsEngine), (sb, Tcp53Direct), (sbOnly, RouteDirect), (sbOnly, Tcp53Direct) })
+			{
+				if (!Excluded(cfg, own, tail)) miss.Add("own " + e + tail);
+				if (Excluded(cfg, other, tail)) miss.Add("other " + e + tail);
+			}
+		}
+		Ok("every engine (aether, sing-box, psiphon-tunnel-core, rah-outline, ciadpi, xray, warpscout): ours direct by full path (route, DNS, TCP 53, «only» mode too), same name elsewhere not",
+			SingBoxConfig.OwnEngines.Length == 7 && miss.Count == 0, string.Join("; ", miss));
+		Ok("no rule matches an engine by bare name", !Regex.IsMatch(sb + sbOnly, "\"process_name\": \\[[^\\]]*\"(aether|sing-box|psiphon-tunnel-core|rah-outline|ciadpi|xray|warpscout)\\.exe\""));
+		Ok("path match ignores case (Windows; the casing the process was started with)", Excluded(sb, ownDir.ToUpperInvariant() + "\\XRAY.EXE", RouteDirect) && Excluded(sb, @"c:\users\علی رضایی\desktop\rahvpn 0.12.0 (1)+[x]\engines\Xray.exe", RouteDirect));
+		Ok("whole path: a file next to / under a folder named like our engine is not us", !Excluded(sb, ownDir + "\\xray.exe.old\\xray.exe", RouteDirect) && !Excluded(sb, ownDir + "\\xray.exe.bak", RouteDirect));
+		Ok("regex characters in the install folder are literal ((1), +, [x], .)", !Excluded(sb, @"C:\Users\علی رضایی\Desktop\RahVPN 0.12.0 1x\engines\xray.exe", RouteDirect)
+			&& !Excluded(sb, @"C:\Users\علی رضایی\Desktop\RahVPN 0x12x0 (1)+[x]\engines\xray.exe", RouteDirect));
+		Ok("default folder = the app's own engines folder (Paths.Engines = <exe dir>\\engines)", Excluded(SingBoxConfig.Build(10812, true), Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "engines", "xray.exe"), RouteDirect)
+			&& !Excluded(SingBoxConfig.Build(10812, true), Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "xray.exe"), RouteDirect));
+		Ok("regex = Go regexp.QuoteMeta of the path (what sing-box compiles)", SingBoxConfig.QuoteMeta(@"C:\a b\(1)+[x]{2}^$|*?.exe") == @"C:\\a b\\\(1\)\+\[x\]\{2\}\^\$\|\*\?\.exe");
+	}
+
+	const string RouteDirect = ", \"outbound\": \"direct\" }", DnsEngine = ", \"server\": \"dns-engine\" }", Tcp53Direct = ", \"network\": \"tcp\", \"port\": 53 }";
+
+	/// <summary>Every process matcher in a sing-box config: «"process_name"|"process_path_regex": [json strings]» + the text right after it.</summary>
+	static List<(string Key, List<string> Vals, string After)> Matchers(string sb)
+	{
+		var l = new List<(string, List<string>, string)>();
+		foreach (Match m in Regex.Matches(sb, "\"(process_name|process_path_regex)\": \\["))
+		{
+			int i = m.Index + m.Length; var vals = new List<string>();
+			while (i < sb.Length && sb[i] != ']')
+			{
+				if (sb[i] != '"') { i++; continue; }
+				var v = new System.Text.StringBuilder(); i++;
+				while (sb[i] != '"') { if (sb[i] == '\\') { i++; v.Append(sb[i] == 'n' ? '\n' : sb[i]); } else v.Append(sb[i]); i++; }
+				i++; vals.Add(v.ToString());
+			}
+			l.Add((m.Groups[1].Value, vals, sb.Substring(i + 1, Math.Min(60, sb.Length - i - 1))));
+		}
+		return l;
+	}
+
+	/// <summary>Would sing-box apply the rule that ends with <paramref name="tail"/> to a process running from <paramref name="exePath"/>?
+	/// process_name = file name; process_path_regex = Go regexp on the full path (same syntax as .NET for what QuoteMeta emits).</summary>
+	static bool Excluded(string sb, string exePath, string tail)
+	{
+		foreach (var (key, vals, after) in Matchers(sb))
+		{
+			if (!after.StartsWith(tail)) continue;
+			foreach (var v in vals)
+			{
+				if (key == "process_name" && string.Equals(v, Path.GetFileName(exePath), StringComparison.OrdinalIgnoreCase)) return true;
+				if (key == "process_path_regex") { try { if (Regex.IsMatch(exePath, v)) return true; } catch (ArgumentException) { } }
+			}
+		}
+		return false;
 	}
 
 	static string Root()

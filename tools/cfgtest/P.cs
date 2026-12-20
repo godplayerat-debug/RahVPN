@@ -8,6 +8,8 @@ namespace Rah { static class P { static void Main(string[] a) {
 			if (System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "engines", "geoip-ir.srs"))) dir = System.IO.Path.Combine(d.FullName, "engines");
 	System.Console.Error.WriteLine("rule dir: " + (dir ?? "NOT FOUND"));
 	SingBoxConfig.RuleDir = dir;
+	// 0.12.0-e203b: engines go around the TUN by full path; the CI/tests run them from this same «engines» folder
+	SingBoxConfig.EngineDir = dir;
 	if (m == "split" || m == "only") System.Console.Write(SingBoxConfig.Build(10801, true, "VPN-Engine-v8.exe", new[] { "chrome.exe", "IDMan.exe" }, new[] { "aparat.com", "digikala.com" }, m == "only"));
 	// v0.11.0: برندهٔ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم: DNS با UDP به خود موتور، /96 دروازه‌ها بیرون از TUN
 	else if (m == "nat64") System.Console.Write(SingBoxConfig.Build(10850, true, "VPN-Engine-v8.exe", null, null, false, dnsViaProxyUdp: true,
