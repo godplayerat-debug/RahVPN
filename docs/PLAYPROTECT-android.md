@@ -11,7 +11,7 @@ https://developers.google.com/android/play-protect/warning-dev-guidance
 | Predictive back (targetSdk 36) | no legacy back handling | unchanged; guard | PlayProtectTest.noLegacyBackHandling |
 | APK signatures | v2 only (AGP drops v1 for minSdk ≥ 24, v3 off) | v1 + v2 + v3, same release key, one signer (AGP 8.10 still drops v1 for minSdk ≥ 24 → CI re-signs the release APKs with apksigner, same keystore) | PlayProtectTest.allSignatureSchemes, CI «Verify APK» `sigs` (apksigner) |
 | specialUse FGS subtype | `vpn` | sentence explaining the user-started VpnService + notification + Disconnect | PlayProtectTest.vpnServiceDeclaration, apkmanifest.py |
-| Cleartext | `usesCleartextTraffic="true"` app-wide | network security config: cleartext only for `www.cloudflare.com` (tunnel trace) | PlayProtectTest.cleartextOnlyForTrace, apkmanifest.py, smoke/insets «CLEARTEXT» checks |
+| Cleartext | `usesCleartextTraffic="true"` app-wide | network security config: no cleartext (the `www.cloudflare.com` trace exemption was dropped with the VALIDATED fix, its EPERM bind is gone) | PlayProtectTest.cleartextOnlyForTrace, apkmanifest.py, smoke/insets «CLEARTEXT» checks |
 | `<queries>` com.android.shell | release manifest | debug manifest only (split-tunnel emulator test) | PlayProtectTest.shellVisibilityDebugOnly, apkmanifest.py |
 | Engine pid | private field reflection (non-SDK interface) | public `Process.toString()` («Process[pid=…»), reflection only as fallback | PlayProtectTest.pidWithoutReflection |
 | Data sent to the stats worker | no disclosure, no switch | Settings «ارسال خودکار آمار و گزارش خطا» (default on) + disclosure text; off = no heartbeat, error report or telemetry | DataShareTest |
@@ -82,3 +82,5 @@ failed` was opportunistic DoT to 1.1.1.1 (does not block VALIDATED). setUnderlyi
 | Emulator: `android/ci/validated.sh`, CI job `validated` (API 36 + 30 after; API 36 «before» = e745936 debug APK, expect=fail): VPN network VALIDATED + INTERNET in `dumpsys connectivity`, generate_204 → 204 through tun0, no NetworkMonitor TransactionTooLargeException, no EPERM bind | job `validated` |
 
 Mutants: 9 `val-*` lines in android/ci/ppmutants.txt (VpnValidatedTest added to ppmutants.sh). versionName/versionCode unchanged (0.11.10 / 1110).
+Cleartext: with the EPERM bind removed the app opens no http:// URL, so the `www.cloudflare.com` cleartext exemption was removed too
+(network security config = no cleartext; PlayProtectTest.cleartextOnlyForTrace: used == allowed == none; mutant nsc-extra-host).

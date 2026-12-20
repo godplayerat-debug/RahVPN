@@ -76,7 +76,7 @@ class PlayProtectTest {
         val allowed = Regex("""<domain[^>]*>([^<]+)</domain>""").findAll(x).map { it.groupValues[1].trim() }.toSet()
         val used = f("src/main/java/com/rahvpn/app").listFiles()!!.filter { it.name.endsWith(".kt") }.flatMap { kt ->
             Regex("""URL\("http://([^/":]+)""").findAll(kt.readText()).map { it.groupValues[1] }.toList() }.toSet()
-        assertTrue("the tunnel trace host is opened over http://", "www.cloudflare.com" in used)
+        // VALIDATED fix: the http:// trace bound to the VPN network (EPERM) is gone → no cleartext host at all
         assertEquals("cleartext allowed exactly for the http:// hosts the app opens", used, allowed)
     }
 
