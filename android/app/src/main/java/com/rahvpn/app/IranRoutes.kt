@@ -26,14 +26,17 @@ object IranRoutes {
     fun apply(ctx: Context, b: VpnService.Builder, irDirect: Boolean) {
         val ir = if (irDirect) load(ctx) else emptyList()
         if (irDirect && ir.isEmpty()) State.log("⚠ فهرست IPهای ایران پیدا نشد؛ فقط شبکهٔ محلی مستقیم است")
-        val excl = PRIVATE + ir
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
+        // 0.11.10 VALIDATED fix: route budget (RoutePlan) — the full list made LinkProperties too big for binder
+        val api33 = android.os.Build.VERSION.SDK_INT >= 33
+        val p = RoutePlan.plan(PRIVATE.map { Cidr.parse(it) }, ir.map { Cidr.parse(it) }, api33)
+        if (api33) {
             b.addRoute("0.0.0.0", 0)
-            for ((a, l) in excludable(excl)) b.excludeRoute(android.net.IpPrefix(java.net.InetAddress.getByName(Cidr.str(a)), l))
+            for ((a, l) in p.excluded) b.excludeRoute(android.net.IpPrefix(java.net.InetAddress.getByName(Cidr.str(a)), l))
         } else {
-            for ((a, l) in Cidr.complement(excl.map { Cidr.parse(it) })) b.addRoute(Cidr.str(a), l)
+            for ((a, l) in p.routes) b.addRoute(Cidr.str(a), l)
         }
-        State.log(if (irDirect) "سایت‌ها و IPهای ایرانی مستقیم می‌روند (${ir.size} بازهٔ IP ایران + شبکهٔ محلی)" else "همهٔ IPها از تونل می‌روند (جز شبکهٔ محلی)")
+        android.util.Log.i("RahVPN", "RAH_ROUTES api33=$api33 entries=${p.entries} max=${RoutePlan.MAX_ROUTES} irKept=${p.irKept}/${p.irTotal} irCover=${"%.3f".format(p.irCover)}")
+        State.log(if (irDirect) "سایت‌ها و IPهای ایرانی مستقیم می‌روند (${p.irKept} از ${p.irTotal} بازهٔ IP ایران، ${(p.irCover * 100).toInt()}٪ نشانی‌ها + شبکهٔ محلی)" else "همهٔ IPها از تونل می‌روند (جز شبکهٔ محلی)")
     }
 }
 
@@ -73,6 +76,16 @@ object Cidr {
         return out
     }
 
+    /** بازه‌ها ادغام‌شده، به کمترین تعداد بلوک هم‌تراز (بدون هم‌پوشانی). */
+    fun minimal(excl: List<Pair<Long, Int>>): List<Pair<Long, Int>> {
+        val iv = excl.map { it.first to it.first + size(it.second) }.sortedBy { it.first }
+        val merged = ArrayList<LongArray>()
+        for ((s, e) in iv) { val last = merged.lastOrNull(); if (last != null && s <= last[1]) last[1] = maxOf(last[1], e) else merged.add(longArrayOf(s, e)) }
+        val out = ArrayList<Pair<Long, Int>>()
+        for (m in merged) cover(m[0], m[1], out)
+        return out
+    }
+
     /** بازهٔ [s، e) با بزرگ‌ترین بلوک‌های هم‌تراز. */
     private fun cover(s0: Long, e: Long, out: MutableList<Pair<Long, Int>>) {
         var s = s0
@@ -81,5 +94,44 @@ object Cidr {
             while (len < 32 && ((s and (size(len) - 1)) != 0L || s + size(len) > e)) len++
             out.add(s to len); s += size(len)
         }
+    }
+}
+
+/**
+ * 0.11.10 VALIDATED fix (owner: «connected, no internet» / «!» while RahVPN carries data).
+ * Root cause: every Iranian range (~1.7–2.3k) went into the VPN LinkProperties — as excludeRoute «throw» routes on Android 13+,
+ * as the complement (~8k routes) before. ConnectivityService could not hand that LinkProperties to NetworkMonitor
+ * (TransactionTooLargeException in notifyNetworkConnected: 321 KB on API 36, 1.3 MB on API 30), so NetworkMonitor never started on
+ * the VPN network, the VPN never became VALIDATED and Android, Google apps and the Wi-Fi icon showed «no internet».
+ * Fix: at most MAX_ROUTES route entries. Private ranges are always excluded; Iranian blocks are kept largest first while the budget
+ * allows; the rest of Iran goes through the tunnel (works, only not direct). Nothing outside the given ranges is ever excluded.
+ */
+object RoutePlan {
+    /** ≈140–160 bytes per route in the parcel → ~48 KB, far under the binder limit. */
+    const val MAX_ROUTES = 300
+
+    class Plan(val routes: List<Pair<Long, Int>>, val excluded: List<Pair<Long, Int>>, val entries: Int,
+               val irKept: Int, val irTotal: Int, val irCover: Double)
+
+    private fun sz(l: Int) = 1L shl (32 - l)
+
+    /** api33 = excludeRoute (entries = 1 default route + exclusions); else complement routes (entries = routes). */
+    fun plan(priv: List<Pair<Long, Int>>, ir: List<Pair<Long, Int>>, api33: Boolean, max: Int = MAX_ROUTES): Plan {
+        val irMin = Cidr.minimal(ir)
+        val ranked = irMin.sortedWith(compareBy<Pair<Long, Int>> { it.second }.thenBy { it.first })
+        fun build(k: Int): Plan {
+            val ex = Cidr.minimal(priv + ranked.take(k))
+            return if (api33) {
+                val e = IranRoutes.excludable(ex.map { "${Cidr.str(it.first)}/${it.second}" })
+                Plan(listOf(0L to 0), e, 1 + e.size, k, irMin.size, 0.0)
+            } else { val r = Cidr.complement(ex); Plan(r, ex, r.size, k, irMin.size, 0.0) }
+        }
+        var lo = 0; var hi = ranked.size
+        while (lo < hi) { val mid = (lo + hi + 1) / 2; if (build(mid).entries <= max) lo = mid else hi = mid - 1 }
+        var k = lo; var p = build(k)
+        while (k > 0 && p.entries > max) { k--; p = build(k) }
+        val all = irMin.sumOf { sz(it.second) }
+        val cov = if (all == 0L) 1.0 else ranked.take(k).sumOf { sz(it.second) }.toDouble() / all
+        return Plan(p.routes, p.excluded, p.entries, k, irMin.size, cov)
     }
 }

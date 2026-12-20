@@ -5,7 +5,7 @@
 # «\n» = newline). Usage (repo root, gradle on PATH): bash android/ci/ppmutants.sh   Optional RUN='cmd' (exit 0 = pass), SHARD=k/m.
 set -u
 D=android/app
-RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.PlayProtectTest --tests com.rahvpn.app.EdgeToEdgeTest --tests com.rahvpn.app.DataShareTest"}
+RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.PlayProtectTest --tests com.rahvpn.app.EdgeToEdgeTest --tests com.rahvpn.app.DataShareTest --tests com.rahvpn.app.VpnValidatedTest"}
 SHARD=${SHARD:-0/1}; SK=${SHARD%/*}; SM=${SHARD#*/}
 bad=0; n=0; i=0
 while IFS= read -r line; do

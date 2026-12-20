@@ -14,8 +14,6 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import hev.htproxy.TProxyService
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.concurrent.thread
 
 /**
@@ -439,15 +437,9 @@ class RahVpnService : VpnService() {
             @Suppress("DEPRECATION")
             val vpn = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
             var how = ""; var t: Trace? = null
-            if (vpn != null && netTrace) {
-                t = try {
-                    val c = vpn.openConnection(URL("http://www.cloudflare.com/cdn-cgi/trace")) as HttpURLConnection
-                    c.connectTimeout = httpMs; c.readTimeout = httpMs
-                    try { Trace.parse(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
-                } catch (e: Exception) { android.util.Log.i("RahVPN", "vpn-network trace: $e"); null }
-                if (t != null) how = "direct trace via VPN network"
-            }
-            if (t == null && (vpn != null || !netTrace) && hevRunning && w.engineAlive) {
+            // 0.11.10 VALIDATED fix: no socket bind to the VPN network — the app is always excluded from its own VPN
+            // (applySplit), so Android refuses it (EPERM, «vpn-network trace» in every connect). The SOCKS trace below is the check.
+            if ((vpn != null || !netTrace) && hevRunning && w.engineAlive) {
                 // با پراکسی جلویی (حالت bypass) trace از همان پراکسی می‌گذرد تا مسیر hev → پراکسی → موتور هم سنجیده شود
                 val px = proxy; val viaProxy = px != null && netTrace
                 t = Trace.viaSocks(if (viaProxy) px!!.port else w.port, httpMs)

@@ -338,3 +338,44 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'android-toggle-${{ matrix.which }}', path: toggle }
+
+  # 0.11.10 VALIDATED fix (owner: «connected, no internet» / «!» while RahVPN carries data): after connect the VPN network must be
+  # VALIDATED + INTERNET in `dumpsys connectivity`, generate_204 must return 204 through tun0, no NetworkMonitor
+  # TransactionTooLargeException. «before» = debug APK of e745936 (run 50587144164) with expect=fail: passes only if the bug reproduces.
+  validated:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 36, which: after }
+          - { api: 30, which: after }
+          - { api: 36, which: before }
+    continue-on-error: ${{ matrix.which == 'before' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: matrix.which == 'after'
+        with: { name: RahVPN-Android-debug-apk-ci-only, path: apk }
+      - uses: actions/download-artifact@v4
+        if: matrix.which == 'before'
+        with: { name: RahVPN-Android-debug-apk-ci-only, path: apk, run-id: 50587144164, github-token: '${{ github.token }}' }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: VPN network VALIDATED + generate_204 through the tunnel on API ${{ matrix.api }} (${{ matrix.which }})
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash android/ci/validated.sh "$(ls apk/RahVPN-*-debug-universal.apk | head -1)" ${{ matrix.which == 'after' && 'pass' || 'fail' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'android-validated-api${{ matrix.api }}-${{ matrix.which }}', path: validated }

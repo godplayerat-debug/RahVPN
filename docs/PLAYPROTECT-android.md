@@ -64,3 +64,21 @@ versionName/versionCode not changed (still 0.11.10 / 1110).
   TUN ≤ 5000 ms (median, every round must recover). Baseline leg prints the same numbers for 252bf48.
 - Tests: TunSessionTest.firstRecoveryImmediateAndReusesLastEndpoint, fastRecoveryWired; 10 `fast-*` mutants in dbgmutants.txt.
 - Emulator evidence (run 50584167199, toggle job): 252bf48 left `tun0` + 1 orphan engine after the toggle/stop-vs-reconnect phases; the fix left none.
+
+## «Connected, no internet» while RahVPN carries data (VPN network never VALIDATED) — same branch, after e745936
+Field (owner): with RahVPN connected and data flowing, Android, Google apps and the Wi-Fi icon said «no internet» («!», not validated).
+Root cause (CI logcat of e745936, API 30 and 36): right after RAH_TUN_UP, ConnectivityService logged
+`NetworkMonitorManager: Error in notifyNetworkConnected … TransactionTooLargeException: data parcel size 321228 bytes` (API 36;
+1.3 MB on API 30). «Iranian sites direct» put every Iranian range into the VPN LinkProperties (~2.3k excludeRoute «throw» routes on
+Android 13+, ~8k complement routes before), too big for the binder call that starts NetworkMonitor on the VPN network → the VPN network
+never got VALIDATED → the default network looked offline to the system. Side clue: `vpn-network trace … Binding socket to network … EPERM`
+was the app's own check trying to bind to its own VPN, from which the app is always excluded (harmless, removed). `resolv: Validation
+failed` was opportunistic DoT to 1.1.1.1 (does not block VALIDATED). setUnderlyingNetworks was already set (underlying{[100]}).
+
+| Change | Test |
+|---|---|
+| `RoutePlan.plan`: at most `MAX_ROUTES` = 300 route entries (≈45 KB). Private ranges always direct; Iranian blocks kept largest-first within the budget (real geoip list: ~88% of Iranian addresses direct on Android 13+, ~63% before); the rest of Iran goes through the tunnel. Nothing outside the given ranges is ever excluded. `RAH_ROUTES` log line | VpnValidatedTest (budget both APIs, private always direct, largest first, never excludes foreign, wiring) |
+| No bind to the VPN network in `verifyTunnel` (EPERM); the SOCKS trace through hev's upstream is the check | VpnValidatedTest.noBindToOwnVpnNetwork |
+| Emulator: `android/ci/validated.sh`, CI job `validated` (API 36 + 30 after; API 36 «before» = e745936 debug APK, expect=fail): VPN network VALIDATED + INTERNET in `dumpsys connectivity`, generate_204 → 204 through tun0, no NetworkMonitor TransactionTooLargeException, no EPERM bind | job `validated` |
+
+Mutants: 9 `val-*` lines in android/ci/ppmutants.txt (VpnValidatedTest added to ppmutants.sh). versionName/versionCode unchanged (0.11.10 / 1110).
