@@ -63,7 +63,18 @@ if [ -z "$C" ]; then bad "no VPN network in dumpsys connectivity"
 elif [ $validated = yes ]; then ok "VPN network VALIDATED + INTERNET (dumpsys connectivity)"
 else bad "VPN network NOT VALIDATED (dumpsys connectivity)"; fi
 
-tun_bytes() { adb shell "cat /sys/class/net/tun0/statistics/tx_bytes /sys/class/net/tun0/statistics/rx_bytes 2>/dev/null" | tr -d '\r' | awk 'NF{s+=$1; n++} END{if (n) print s}'; }
+tun_bytes() {  # tx+rx of tun0 (/sys statistics are not readable by shell on some images → /proc/net/dev, then ip -s link)
+  local v
+  v=$(adb shell "cat /proc/net/dev 2>/dev/null" | tr -d '\r' | awk -F'[: ]+' '{for (i = 1; i <= NF; i++) if ($i == "tun0") { print $(i+1) + $(i+9); exit }}')
+  [ -z "$v" ] && v=$(adb shell "cat /sys/class/net/tun0/statistics/tx_bytes /sys/class/net/tun0/statistics/rx_bytes 2>/dev/null" | tr -d '\r' | awk 'NF{s+=$1; n++} END{if (n) print s}')
+  [ -z "$v" ] && v=$(adb shell "ip -s link show dev tun0 2>/dev/null" | tr -d '\r' | awk '/RX:|TX:/{getline; s+=$1} END{if (s) print s}')
+  echo "$v"
+}
+# exit IP of shell (uid 2000) traffic: same path as the generate_204 requests; must be the tunnel's exit (RAH_VERIFY ip)
+VIP=$(adb logcat -d -s RahVPN:I | grep -o "RAH_VERIFY .* ip=[0-9.]*" | tail -1 | grep -o "ip=[0-9.]*" | head -1 | cut -d= -f2)
+SIP=$(adb shell '(printf "GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n"; sleep 5) | nc www.cloudflare.com 80' | tr -d '\r' | grep "^ip=" | cut -d= -f2)
+echo "shell exit ip=${SIP:-none} tunnel exit ip=${VIP:-none}" | tee -a $R
+via=no; [ -n "$SIP" ] && [ "$SIP" = "$VIP" ] && via=yes
 g204() {  # host path → HTTP status line
   adb shell "(printf 'GET $2 HTTP/1.1\r\nHost: $1\r\nUser-Agent: rahvpn-ci\r\nConnection: close\r\n\r\n'; sleep 5) | nc $1 80 2>&1" | tr -d '\r' | head -1
 }
@@ -75,8 +86,9 @@ for hp in "connectivitycheck.gstatic.com /generate_204" "www.google.com /generat
     if echo "$st" | grep -q " 204"; then got=$st; break; fi
     sleep 2
   done
-  if [ -n "$got" ] && [ -n "$b0" ] && [ -n "$b1" ] && [ "$b1" -gt "$b0" ]; then ok "$1$2 → 204 through the tunnel (tun0 bytes $b0 → $b1)"
-  elif [ -n "$got" ]; then bad "$1$2 → 204 but tun0 bytes did not grow (${b0:-?} → ${b1:-?})"
+  grew=no; [ -n "$b0" ] && [ -n "$b1" ] && [ "$b1" -gt "$b0" ] && grew=yes
+  if [ -n "$got" ] && { [ $grew = yes ] || [ $via = yes ]; }; then ok "$1$2 → 204 through the tunnel (tun0 bytes ${b0:-?} → ${b1:-?}; shell exit ip = tunnel exit: $via)"
+  elif [ -n "$got" ]; then bad "$1$2 → 204 but not shown through the tunnel (tun0 bytes ${b0:-?} → ${b1:-?}, shell ip ${SIP:-none} vs ${VIP:-none})"
   else bad "$1$2 did not return 204 (last: '$st')"; fi
 done
 if adb shell 'command -v curl' > /dev/null 2>&1 && [ "$(adb shell 'command -v curl' | tr -d '\r')" != "" ]; then
