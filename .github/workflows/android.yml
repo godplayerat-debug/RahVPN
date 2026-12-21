@@ -62,6 +62,28 @@ jobs:
           done
           file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
+      - name: Build Xray-core for Android (0.12.0 scanners — the xray BPB-Warp-Scanner v1.1.1 ships = bia-pain-bache/Xray-core v25.5.16, MPL-2.0, pinned commit; GOOS=android + NDK r27 like rah-outline) -> jniLibs/<abi>/libxray.so
+        run: |
+          set -e
+          git clone -q https://github.com/bia-pain-bache/Xray-core /tmp/xray-src
+          cd /tmp/xray-src && git checkout -q e31dfe0921af80f8e3ffffc685624d12dc2ee194
+          test "$(git describe --tags --exact-match)" = v25.5.16
+          go mod verify
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          for t in "arm64 arm64-v8a aarch64-linux-android24" "arm armeabi-v7a armv7a-linux-androideabi24" "amd64 x86_64 x86_64-linux-android24"; do
+            set -- $t
+            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" \
+              -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/libxray.so" ./main
+          done
+          # host xray (same source) for «xray run -test» on the configs the unit tests generate
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false -o /tmp/xray-host ./main && /tmp/xray-host version | head -1
+          file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/libxray.so
+          # licences in the APK: Xray-core MPL-2.0 + BPB-Warp-Scanner GPL-3.0 and notice (the scan method is a port of it)
+          L="$GITHUB_WORKSPACE/android/app/src/main/assets/licenses"; mkdir -p "$L"
+          cp LICENSE "$L/xray-LICENSE-MPL-2.0.txt"
+          cp "$GITHUB_WORKSPACE/licenses/BPB-Warp-Scanner-LICENSE.txt" "$GITHUB_WORKSPACE/licenses/BPB-Warp-Scanner-NOTICE.md" "$L/"
+          ls -la "$L"
       - name: Hybrid sanctioned-Google WARP-only engine test (required; 0.11.9 Android port of 55ee3f3)
         timeout-minutes: 8
         run: cd desktop/src/outline && go test -count=1 -run 'HybridSanctioned|ForeignExit' .
@@ -109,7 +131,21 @@ jobs:
           RAH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           RAH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         # 0.11.9: assembleDebug too — the debug APK (with the CI test hook) is only for the emulator smoke test, never shipped
-        run: gradle -p android --no-daemon testReleaseUnitTest assembleRelease assembleDebug
+        run: RAH_BPB_CFGOUT=/tmp/bpbcfg gradle -p android --no-daemon testReleaseUnitTest assembleRelease assembleDebug
+      - name: BPB-Warp-Scanner configs on the real xray (0.12.0 scanners — xray run -test on the scan and engine configs BpbTest generated)
+        run: |
+          set -e
+          ls /tmp/bpbcfg/*.json
+          for c in /tmp/bpbcfg/*.json; do /tmp/xray-host run -test -c "$c" || { echo "::error::xray rejected $c"; exit 1; }; echo "xray OK $c"; done
+      - name: APK carries xray and the scanner licences (0.12.0 scanners)
+        run: |
+          set -e
+          for A in android/app/build/outputs/apk/release/app-*-release.apk; do
+            unzip -l "$A" | grep -q "assets/licenses/BPB-Warp-Scanner-LICENSE.txt" || { echo "::error::$A lacks the BPB licence"; exit 1; }
+            unzip -l "$A" | grep -q "assets/licenses/xray-LICENSE-MPL-2.0.txt" || { echo "::error::$A lacks the xray licence"; exit 1; }
+          done
+          for abi in arm64-v8a armeabi-v7a x86_64; do unzip -l android/app/build/outputs/apk/release/app-$abi-release.apk | grep -q "lib/$abi/libxray.so" || { echo "::error::$abi APK lacks libxray.so"; exit 1; }; done
+          unzip -l android/app/build/outputs/apk/release/app-universal-release.apk | grep libxray.so
       - name: Re-sign release APKs with APK Signature Scheme v1 + v2 + v3 (0.11.10 Play Protect; same release key, apksigner; AGP leaves v1 out for minSdk >= 24 even with enableV1Signing)
         env:
           RAH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

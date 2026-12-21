@@ -168,7 +168,20 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     /** 0.11.6a: پوشهٔ دادهٔ Psiphon (PsiphonDirs.key: Hybrid با همتای حالت جدا مشترک). */
     private val psDir = File(ctx.filesDir, "id/${PsiphonDirs.key(name)}/psiphon").path
     private val logs = File(ctx.filesDir, "logs").apply { mkdirs() }
-    private val argv: List<String>?
+    /** Engine argv: aether, or (0.12.0 scanners) xray on BPB-Warp-Scanner endpoints after [prepareBpb]; restarts use the current one. */
+    @Volatile private var argv: List<String>?
+    /** aether argv of an Aether method with other args (gool-classic --wiw-outer); null for the other kinds. */
+    private val buildAether: ((String) -> List<String>)?
+    /** 0.12.0 scanners: the argv this method had before a scanned endpoint (aether's own scan) — back to it by [dropPeerIfDue]. */
+    @Volatile private var argvFallback: List<String>? = null
+    @Volatile private var peerDropped = false
+    /** 0.12.0 (port of Windows BpbPlan.Eligible): this WireGuard method connects on BPB-Warp-Scanner endpoints when the race has a BPB result. */
+    val bpbEligible = spec.kind == Spec.Kind.Aether && BpbPlan.eligible(name, spec.args)
+    /** Runs xray on BPB endpoints (instead of aether's own WireGuard scan) and the scan-cache key it came from. */
+    @Volatile var onBpb = false; private set
+    @Volatile private var scanCacheKey: String? = null
+    /** What the engine was given (BPB endpoints) for the log; null = the engine's own scan. */
+    @Volatile var peerNote: String? = null
     private val helperArgv: List<String>?
     private val warps: List<Candidate>?
     /** Hybrid: موتور بالادست بخش «اتصال مستقیم» (NAT64 یا Psiphon)؛ null = مستقیم واقعی. */
@@ -202,8 +215,9 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     (if (chained) listOf("--psiphon-bind", "127.0.0.1:$port") else listOf("--psiphon-config", dnsConfig(ctx, id))) +
                     (if (spec.reverse) listOf("--psiphon-bind", "127.0.0.1:${port + 100}") else emptyList()) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList())
-                argv = listOf("$lib/libaether.so") + spec.args.split(" ").filter { it.isNotEmpty() } + ps +
-                    aetherTail(if (chained) port + 10 else port, if (nat64) "-6" else "-4", if (freshScan) "--no-quick-reconnect" else "--quick-reconnect")
+                val build = { a: String -> listOf("$lib/libaether.so") + a.split(" ").filter { it.isNotEmpty() } + ps +
+                    aetherTail(if (chained) port + 10 else port, if (nat64) "-6" else "-4", if (freshScan) "--no-quick-reconnect" else "--quick-reconnect") }
+                argv = build(spec.args); buildAether = build
                 helperArgv = null; warps = null; upstream = null
             }
             Spec.Kind.Rah -> {
@@ -216,7 +230,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     "--psiphon-config", dnsConfig(ctx, id), "--upstream", "socks5://127.0.0.1:$helperPort", "--psiphon-dir", psDir) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList()) +
                     aetherTail(port, "-4", "--quick-reconnect")
-                warps = null; upstream = null
+                warps = null; upstream = null; buildAether = null
             }
             Spec.Kind.Hybrid -> {
                 // موتورهای WARP و بالادست «مستقیم» از تنظیمات (Plan.hybrid)؛ نسخهٔ قبلی همیشه hybrid-wg + hybrid-masque بود
@@ -228,10 +242,70 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     "-google-listen", "127.0.0.1:$HYBRID_GOOGLE_PORT", "-warp", ws.joinToString(",") { "127.0.0.1:${it.port}" },
                     "-cache", "$id/strategy", "-find-timeout", "90s", "-direct-strategy", "auto", "-ciadpi", "$lib/libciadpi.so") +
                     (spec.upstream?.let { listOf("-direct-upstream", "127.0.0.1:${it.port}") } ?: emptyList())
-                argv = null
+                argv = null; buildAether = null
             }
         }
     }
+
+    /**
+     * 0.12.0 scanners (port of Windows Candidate.PrepareBpbAsync, 76c5c52): WireGuard on BPB-Warp-Scanner endpoints. Waits for this race's BPB
+     * result (cache = instant, scan = BPB's own time, capped by BpbPlan.waitMs); with endpoints the engine is xray (BpbWarp.engineConfig: the
+     * scan's WARP registration, best 3 endpoints behind a best-ping balancer, the same Iran noise as the scan). No result → aether with its own
+     * scan, as before. Not connected by BpbPlan.fallbackSec after xray starts → [dropPeerIfDue].
+     */
+    internal fun prepareBpb() {
+        val f = bpb
+        if (f == null || !bpbEligible || onBpb || peerDropped) return
+        stage = "اسکن BPB-Warp-Scanner"
+        val end = System.currentTimeMillis() + BpbPlan.waitMs(scanTotalSec)
+        while (!f.isDone && !cancelled && System.currentTimeMillis() < end) Thread.sleep(100)
+        stage = null
+        if (cancelled) return
+        val o = if (f.isDone) try { f.get() } catch (_: Exception) { null } else null
+        val xray = "$lib/libxray.so"
+        if (o == null || !o.usable || !File(xray).exists()) { peerNote = null; notice = "BPB-Warp-Scanner نشانی نداد؛ WireGuard با اسکن خود موتور"; return }
+        val cfg = File(idDir, "xray-bpb.json")
+        try { cfg.writeText(BpbWarp.engineConfig(o.endpoints, o.account!!, port)) } catch (_: Exception) { return }
+        synchronized(lock) {
+            argvFallback = argv
+            argv = listOf(xray, "run", "-c", cfg.path); onBpb = true; scanCacheKey = o.netKey
+            peerNote = "BPB " + o.endpoints.take(BpbWarp.ENGINE_ENDPOINTS).joinToString(" ") + if (o.fromCache) " (حافظهٔ همین شبکه)" else ""
+        }
+    }
+
+    /**
+     * 0.12.0 scanners (Windows DropPeerIfDue): the scanned endpoints did not connect within BpbPlan.fallbackSec of the engine start (or xray
+     * exited) → the engine goes back to aether's own scan on the same port and this network's cache of that scan is forgotten.
+     */
+    internal fun dropPeerIfDue(elapsedSec: Double): Boolean {
+        val fb = argvFallback ?: return false
+        if (peerDropped || elapsedSec < BpbPlan.fallbackSec(scanTotalSec)) return false
+        val note = peerNote
+        synchronized(lock) {
+            if (cancelled) return false
+            peerDropped = true
+            proc?.let { p -> killAll(setOf(p.pid)); try { p.process.destroy() } catch (_: Exception) { } }
+            Ports.waitFree(listOf(port), 3000)
+            argv = fb
+            if (onBpb) { onBpb = false; val k = scanCacheKey; if (k != null) thread(isDaemon = true) { BpbScan.forget(bpbDir(ctx), k) } }
+            proc = Proc(fb, workDir, logFile("aether-$name"), true, "aether-$name")
+        }
+        stage = "نشانی اسکن‌شده جواب نداد → اسکن موتور"
+        notice = "نشانی اسکن‌شده ($note) در ${BpbPlan.fallbackSec(scanTotalSec)} ثانیه وصل نشد؛ موتور با اسکن خودش دوباره اجرا شد"
+        return true
+    }
+
+    /** 0.12.0 scanners: «WARP in WARP» (gool-classic) takes the cached BPB best as its WireGuard outer hop (Windows --wiw-outer). */
+    internal fun useWiwOuter(best: String): Boolean {
+        val b = buildAether ?: return false
+        val a = BpbPlan.wiwOuter(name, spec.args, best) ?: return false
+        synchronized(lock) { argv = b(a) }
+        peerNote = "BPB --wiw-outer $best"
+        return true
+    }
+
+    /** 0.12.0 scanners: this method's BPB endpoints failed after it won (route cut / no data through the TUN) → this network scans again next time. */
+    fun forgetScanned(): Boolean { val k = scanCacheKey; return onBpb && k != null && BpbScan.forget(bpbDir(ctx), k) }
 
     private fun logFile(n: String) = File(logs, "$n.log")
     val logName get() = if (outline && !psiphon) name else "aether-$name"
@@ -258,10 +332,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         var t0 = System.currentTimeMillis(); var irHits = 0; var restarts = 0
         try {
             if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() } // زمان اتصال بدون انتظار صف
+            prepareBpb(); if (onBpb) t0 = System.currentTimeMillis()   // 0.12.0: WireGuard waits for BPB-Warp-Scanner; the fallback clock starts with xray
             if (!spawn()) return false
             while (!cancelled && System.currentTimeMillis() - t0 < 180_000) {
                 sleepUnlessCancelled(1500)
                 if (cancelled) return false
+                if (proc!!.exited && onBpb && dropPeerIfDue(Double.MAX_VALUE)) continue   // xray exited → aether's own scan
                 if (proc!!.exited) {
                     // Psiphon بار اول فهرست سرورها را می‌گیرد و گاهی زود می‌بندد؛ دوباره امتحان کن
                     if (!psiphon || ++restarts > 3) { why = "[${Err.EngineExited}] موتور بسته شد (لاگ aether-$name.log)"; return false }
@@ -271,7 +347,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     continue
                 }
                 val t = Trace.viaSocks(port, 7000)
-                if (t == null || !(t.isWarp || psiphon && !spec.reverse)) continue   // Psiphon با warp=off هم قبول است؛ WARP از داخل Psiphon باید warp=on باشد
+                if (t == null || !(t.isWarp || psiphon && !spec.reverse)) { dropPeerIfDue((System.currentTimeMillis() - t0) / 1000.0); continue }   // Psiphon با warp=off هم قبول است؛ WARP از داخل Psiphon باید warp=on باشد
                 // نشتی: خروجی‌ای که هنوز کشور ایران نشان بدهد برای خروجی غیرایرانی قبول نیست
                 if ((foreign || psiphon) && t.loc.equals("IR", ignoreCase = true)) {
                     stage = "خروجی ایران"
@@ -301,7 +377,15 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 helper = Proc(helperArgv!!, workDir, logFile(name), false, name)
             }
             val h = helper!!
-            warps?.forEach { it.spawn() }   // Hybrid: موتورهای WARP هم‌زمان با موتور اصلی گرم می‌شوند
+            // Hybrid: موتورهای WARP هم‌زمان با موتور اصلی گرم می‌شوند؛ 0.12.0: hybrid-wg first waits for its BPB-Warp-Scanner endpoints (own thread,
+            // the main engine does not wait) and goes back to aether's own scan if xray carries nothing by BpbPlan.fallbackSec
+            warps?.forEach { w -> thread(isDaemon = true, name = "warp-${w.name}") {
+                w.prepareBpb(); w.spawn()
+                if (w.onBpb) {
+                    val fb = BpbPlan.fallbackSec(scanTotalSec); w.sleepUnlessCancelled(fb * 1000L)
+                    if (!w.cancelled && Trace.viaSocks(w.port, 3000) == null && w.dropPeerIfDue(fb.toDouble())) w.notice?.let { log -> Log.i("RahVPN", "${w.name}: $log") }
+                }
+            } }
             upstream?.startBackground()      // Hybrid: بالادست بخش «اتصال مستقیم» (NAT64 / Psiphon)
             // ۱) موتور rah-outline آماده شود
             while (true) {
@@ -417,7 +501,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             if (helperArgv != null) helper = Proc(helperArgv, workDir, logFile(name), true, name)
             if (argv != null) proc = Proc(argv, workDir, logFile("aether-$name"), true, "aether-$name")
         }
-        warps?.forEach { w -> synchronized(w.lock) { if (!w.cancelled && w.argv != null) w.proc = Proc(w.argv, w.workDir, w.logFile("aether-${w.name}"), true, "aether-${w.name}") } }
+        warps?.forEach { w -> synchronized(w.lock) { val wa = w.argv; if (!w.cancelled && wa != null) w.proc = Proc(wa, w.workDir, w.logFile("aether-${w.name}"), true, "aether-${w.name}") } }
         upstream?.restartEngine()
         return true
     }
@@ -502,6 +586,11 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
          * و از اول اسکن می‌کند (همان FreshScan ویندوز). بعد از اتصال موفق false.
          */
         @Volatile var freshScan = false
+        /** 0.12.0 scanners: this race's BPB-Warp-Scanner result (cache or scan), set by [race] before the candidates start; null = none. */
+        @Volatile var bpb: java.util.concurrent.Future<BpbScan.Outcome>? = null
+        /** «زمان اسکن» of this race in seconds (0 = unlimited) for the BPB counts, waits and fallback. */
+        @Volatile var scanTotalSec = ScanLevel.DEFAULT
+        fun bpbDir(ctx: Context) = File(ctx.filesDir, "bpb-warp")
         /** نتیجهٔ آخرین تشخیص IPv6 مسابقه. */
         @Volatile var lastV6 = false
         /** 0.11.6a: خلاصهٔ آخرین مسابقهٔ ناموفق (RaceSummary) برای گزارش E102. */
@@ -619,6 +708,26 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
          */
         fun waitPortsFree(ports: List<Int>, maxMs: Long = 5000): List<Int> = Ports.waitFree(ports, maxMs)
 
+        /**
+         * 0.12.0 scanners (port of Windows RaceAsync, 76c5c52): WireGuard endpoints come from BPB-Warp-Scanner (BpbScan) instead of aether's own
+         * scan. Cached per network → instant; otherwise the scan runs in the background and only the WireGuard engines wait for it. The cached BPB
+         * best also feeds gool-classic's WireGuard outer hop (--wiw-outer).
+         */
+        private fun startScans(ctx: Context, all: List<Candidate>, totalSec: Int, log: (String) -> Unit, cancelled: () -> Boolean) {
+            bpb = null; scanTotalSec = totalSec
+            val everyone = all.flatMap { listOf(it) + it.warpsC }
+            if (everyone.none { it.bpbEligible }) return
+            val xray = "${ctx.applicationInfo.nativeLibraryDir}/libxray.so"
+            if (!File(xray).exists()) { log("BPB-Warp-Scanner: libxray.so نیست؛ WireGuard با اسکن خود موتور"); return }
+            val dir = bpbDir(ctx).apply { mkdirs() }; val key = NetWatch.scanNetKey(ctx); val fresh = freshScan; val n = BpbWarp.countFor(totalSec)
+            val cached = if (fresh) null else BpbScan.cached(dir, key)
+            val task = java.util.concurrent.FutureTask { BpbScan.run(dir, xray, key, n, fresh, cancelled = cancelled).also { o -> o.lines.forEach(log) } }
+            bpb = task; thread(isDaemon = true, name = "bpb-scan") { task.run() }
+            log(if (cached != null) "BPB-Warp-Scanner: نشانی‌های WireGuard این شبکه از اسکن قبلی (${cached.ranked.size} نشانی، بدون اسکن تازه)"
+                else "BPB-Warp-Scanner: اسکن $n نشانی WireGuard با نویز UDP (${BpbWarp.NOISE_TYPE} ${BpbWarp.NOISE_PACKET} بایت، ${BpbWarp.NOISE_DELAY} میلی‌ثانیه ×${BpbWarp.NOISE_COUNT}) و آزمون تأخیر واقعی (Xray)")
+            cached?.ranked?.firstOrNull()?.let { best -> all.filter { it.useWiwOuter(best.endpoint) }.forEach { log("${it.name}: WireGuard بیرونی روی بهترین نشانی BPB (${best.endpoint})") } }
+        }
+
         fun race(ctx: Context, mode: Mode, region: String?, opts: MethodOpts, log: (String) -> Unit, cancelled: () -> Boolean, connectWait: Int = 0,
                  scanSec: Int = ScanLevel.DEFAULT, fullScan: Boolean = ScanKind.DEFAULT): Candidate? {
             // 0.11.9: یک بودجهٔ کل از «اتصال» تا انتخاب روش (زمان اسکن / نوع اتصال / مهلت اتصال؛ RaceBudget ویندوز)
@@ -651,6 +760,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 log("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.")
             if (all.any { it.nat64 && !it.outline } && !v6)
                 log("⚠ " + Err.note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"))
+            startScans(ctx, all, budget.level.totalSec, log, cancelled)
             // 0.11.6a: موج‌های شروع (StartPlan) — در خودکار اول Psiphon و WARP ساده، بعد بقیه (رفع E102 زیر بار، پورت 6f0d008)
             StartPlan.delays(all.map { it.spec }).forEachIndexed { i, d -> all[i].startAfter(d) }
             val busy = waitPortsFree(all.flatMap { it.localPorts })
@@ -699,6 +809,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     log("✓ ${c.name} در ${c.tookMs / 1000} ثانیه وصل شد (${c.trace?.loc}، ${c.trace?.colo}، ثانیهٔ ${"%.1f".format(java.util.Locale.US, el() / 1000.0)} از «اتصال»)" +
                         if (c.outline) (if (c.nat64Active) " — NAT64 از دروازهٔ ${c.gateway}" else if (c.psiphon) " — Psiphon از راهبرد عبور" else "") else "")
                     c.notice?.let { log("⚠ $it") }
+                    c.peerNote?.let { log("   ${c.name}: $it") }
                     val firstOne = judge.entries.isEmpty()
                     // 0.11.6a/0.11.9: «خارجی» از خروجی واقعی همین اتصال (loc)، نه فقط برچسب روش
                     val en = judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc), el(), c.trace?.isWarp == true)

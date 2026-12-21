@@ -165,6 +165,22 @@ object NetWatch {
      */
     fun uplinkId(ctx: Context): String? = try { uplink(ctx)?.let { n -> (uplinkName(ctx) ?: "net") + ":" + n.networkHandle } } catch (_: Exception) { null }
 
+    /**
+     * Scanned endpoints (BPB-Warp-Scanner, warpscout) are cached per network, like Windows (uplink adapter id). uplinkId changes every time
+     * Android re-creates the network (networkHandle), so the scan cache keys on what stays the same: Wi-Fi/cable = the default gateway on its
+     * interface, mobile data = the operator (MCC+MNC). No location or phone permission is needed for either (ScanNet.key, pure).
+     */
+    fun scanNetKey(ctx: Context): String = try {
+        val n = uplink(ctx)
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val c = n?.let { cm.getNetworkCapabilities(it) }
+        val cell = c?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        val lp = n?.let { cm.getLinkProperties(it) }
+        val gw = lp?.routes?.firstOrNull { it.isDefaultRoute && it.gateway != null }?.gateway?.hostAddress
+        val op = if (cell) try { ctx.getSystemService(android.telephony.TelephonyManager::class.java)?.networkOperator } catch (_: Exception) { null } else null
+        ScanNet.key(if (n == null) null else if (cell) "cell" else if (c?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) "wifi" else "net", lp?.interfaceName, gw, op)
+    } catch (_: Exception) { ScanNet.key(null, null, null, null) }
+
     fun uplinkName(ctx: Context): String? = uplink(ctx)?.let { n ->
         val c = ctx.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(n)
         when { c == null -> null; c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"; c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "داده همراه"
