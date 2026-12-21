@@ -44,6 +44,14 @@ $mutants = [ordered]@{
   'engine-path-backslash-unquoted' = @('sb', 'if ("\\.+*?()|[]{}^$".IndexOf(c) >= 0)', 'if (".+*?()|[]{}^$".IndexOf(c) >= 0)')
   'engine-path-json-unescaped' = @('sb', 'OwnEngines.Select(e => JStr(EnginePathRegex(e)))', 'OwnEngines.Select(e => "\"" + EnginePathRegex(e) + "\"")')
   'engine-dir-not-engines-folder' = @('sb', 'EngineDir ?? System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "engines");', 'EngineDir ?? System.AppDomain.CurrentDomain.BaseDirectory;')
+  # 0.12.0-scan-window B (field log 2026-12-21: wg-nat64-fi in-method OK, TUN 0/3 + no DNS): our engines' IPv6 endpoints stay outside the TUN as /128
+  'v6-bypass-args-ignored' = @('sb', 'Add(m.Groups[1].Value);', '{ }')
+  'v6-bypass-bpb-endpoints-ignored' = @('sb', 'if (s.StartsWith("[") && c > 0) Add(s.Substring(0, c));', '')
+  'v6-bypass-v4-too' = @('sb', 'ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return;', 'false) return;')
+  'v6-bypass-no-gateway-fallback' = @('sb', 'if (l.Count == 0 && !string.IsNullOrEmpty(nat64Prefix)', 'if (false && !string.IsNullOrEmpty(nat64Prefix)')
+  'v6-bypass-gateway-always' = @('sb', 'if (l.Count == 0 && !string.IsNullOrEmpty(nat64Prefix)', 'if (!string.IsNullOrEmpty(nat64Prefix)')
+  'v6-bypass-merge-drops-outline' = @('sb', 'foreach (var x in lists ?? new string[0][]) foreach', 'foreach (var x in (lists ?? new string[0][]).Skip(1)) foreach')
+  'v6-bypass-merge-empty-key' = @('sb', 'return l.Count > 0 ? l.ToArray() : null;', 'return l.ToArray();')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

@@ -206,6 +206,28 @@ internal sealed class Candidate : IDisposable
 	readonly string argsAuto; volatile bool regionDropped;
 	/// <summary>0.11.5-test: آرگومان‌ها بدون نشانی اسکن‌شده (جایگزین اگر با آن نشانی وصل نشد) و متن نشانی برای لاگ.</summary>
 	string argsNoPeer; volatile bool peerDropped; internal string PeerNote; readonly string rawArgs;
+	/// <summary>0.12.0-scan-window: the endpoints xray (BPB) dials for this method (its config file, not its args); null = none.</summary>
+	string[] bpbEps;
+	/// <summary>0.12.0-scan-window: NAT64 gateway /96 of a «(hybrid-)wg-nat64-cc» / «masque-nat64-cc» method, else null.</summary>
+	internal static string Nat64PrefixOf(string name)
+	{
+		var m = System.Text.RegularExpressions.Regex.Match(name ?? "", @"^(?:hybrid-)?(?:wg|masque)-nat64-([a-z0-9]+)$");
+		return m.Success ? RoutePlan.Nat64Prefixes.FirstOrDefault(g => g.Cc == m.Groups[1].Value).Prefix : null;
+	}
+	/// <summary>
+	/// 0.12.0-scan-window (field log 2026-12-21, wg-nat64-fi: in-method test OK, TUN 0/3 + no DNS): IPv6 endpoints this method's engines
+	/// dial (this one, hybrid's WARP engines, its upstream) as /128 route_exclude_address, so they never enter the TUN they carry.
+	/// </summary>
+	internal string[] V6Bypass()
+	{
+		var all = new List<string[]>();
+		foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))
+		{
+			string a; string[] eps; lock (x.pl) { a = x.args; eps = x.bpbEps; }
+			all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));
+		}
+		return SingBoxConfig.MergeExcludes(all.ToArray()) ?? new string[0];
+	}
 	/// <summary>0.11.9: کلید scan-cache.txt و نشانی اسکن‌شده‌ای که موتور با آن اجرا شد (null اگر نشانی نگرفت یا به اسکن خودش برگشت).</summary>
 	internal string ScanKey; ScanPlan.Ep scanEp; internal ScanPlan.Ep ScanPeer => peerDropped ? null : scanEp;
 	/// <summary>0.11.5-test: (نام، آرگومان پیش از نشانی) موتورهای aether این روش برای ScanPlan.Needed (ترکیبی: موتورهای WARP و بالادست).</summary>
@@ -403,6 +425,7 @@ internal sealed class Candidate : IDisposable
 		{
 			argsNoPeer ??= args; // fallback: the aether args this method had (its own scan)
 			args = $"run -c \"{cfg}\""; exe = "xray.exe"; OnBpb = true;
+			bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray(); // 0.12.0-scan-window: their IPv6 /128s stay outside the TUN (V6Bypass)
 			ScanKey = n64 ? BpbPlan.Nat64ScanKey(BpbNat64Cc) : BpbPlan.ScanKey; scanEp = ScanPlan.Ep.Parse(o.Ranked[0].Endpoint);
 			PeerNote = "BPB " + string.Join(" ", o.Endpoints.Take(BpbWarp.EngineEndpoints)) + (o.FromCache ? " (حافظهٔ همین شبکه)" : "");
 		}
@@ -440,6 +463,7 @@ internal sealed class Candidate : IDisposable
 			proc?.Dispose();
 			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
 			args = argsNoPeer;
+			if (OnBpb) bpbEps = null; // 0.12.0-scan-window: back on aether → no xray endpoints to keep outside the TUN
 			if (OnBpb) { OnBpb = false; exe = "aether.exe"; string bc = BpbNat64Cc; _ = Task.Run(() => bc != null ? BpbWarpScan.Forget(NetWatch.UplinkId, bc) : BpbWarpScan.Forget(NetWatch.UplinkId)); }
 			if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }
 			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
@@ -1465,7 +1489,8 @@ internal sealed class Tunnel : IDisposable
 		// ۱) DNS سیستم با UDP از داخل همان SOCKS به خود موتور می‌رود؛ ۲) پیشوندهای /96 دروازه‌های NAT64 از TUN بیرون می‌مانند.
 		bool engineDirect = c.Outline && !c.Psiphon;
 		bool hybrid = c.Hybrid;
-		string[] v6Exclude = engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null;
+		// 0.12.0-scan-window: + every IPv6 endpoint the method's own engines dial (xray BPB / aether over NAT64) as /128 (V6Bypass)
+		string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass());
 		// 0.11.6 (رفع «اتصال فوری بعد از قطع شکست می‌خورد/اینترنت را می‌برد»): sing-box شناسهٔ کارت را از نامش می‌سازد و اگر کارت
 		// هم‌نامِ در حال حذف هنوز باشد همان را باز می‌کند (مسیرهای کهنه، «already exists»). هر TUN تازه نامی می‌گیرد که الان نیست.
 		string tunName = TunTeardown.PickName(OurAdapterNames(), lastTunName);

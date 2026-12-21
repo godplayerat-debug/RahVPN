@@ -198,6 +198,30 @@ static class P {
 	}
 
 	/// <summary>The app's wiring (Engines.cs / MainForm.cs; same source-check style as bpbtest/stabtest).</summary>
+	/// <summary>
+	/// 0.12.0-scan-window B (field log 2026-12-21: wg-nat64-fi in-method test OK, then TUN 0/3 and no DNS): the IPv6 endpoints our engines
+	/// dial over NAT64 stay outside the TUN as /128 route_exclude_address. REPRO: before, only Outline NAT64 excluded anything, so the
+	/// TUN config of wg-nat64 (xray) / masque-nat64 (aether) had no route_exclude_address at all.
+	/// </summary>
+	static void V6Bypass()
+	{
+		const string fi = "2a01:4f9:c010:3f02:64::";
+		var bpb = new[] { "[2a01:4f9:c010:3f02:64:0:82f:457a]:2371", "[2a01:4f9:c010:3f02:64:0:823:d34c]:946", "162.159.192.1:2408" };
+		var x = SingBoxConfig.EngineV6Bypass("run -c \"C:\\x\\xray-bpb.json\"", bpb, fi);
+		Ok("v6 bypass: xray's BPB NAT64 endpoints as /128 (IPv4 ones not)", x.SequenceEqual(new[] { "2a01:4f9:c010:3f02:64:0:82f:457a/128", "2a01:4f9:c010:3f02:64:0:823:d34c/128" }), string.Join(",", x));
+		var a = SingBoxConfig.EngineV6Bypass("--masque --h2 --peer [2a01:4f9:c010:3f02:64:0:a29f:c68f]:443 --masque-sni www.cloudflare.com --bind 127.0.0.1:10831", null, fi);
+		Ok("v6 bypass: aether --peer [v6]:port as /128", a.SequenceEqual(new[] { "2a01:4f9:c010:3f02:64:0:a29f:c68f/128" }), string.Join(",", a));
+		var n = SingBoxConfig.EngineV6Bypass("--wg --bind 127.0.0.1:10834", null, fi);
+		Ok("v6 bypass: NAT64 method with no literal endpoint → its gateway /96", n.SequenceEqual(new[] { fi + "/96" }), string.Join(",", n));
+		var v4 = SingBoxConfig.EngineV6Bypass("--wg --peer 162.159.192.1:2408 --mim-outer [162.159.198.1]:443", new[] { "188.114.98.97:8886", "[8.6.112.180]:939" }, null);
+		Ok("v6 bypass: IPv4 method → nothing", v4.Length == 0, string.Join(",", v4));
+		var m = SingBoxConfig.MergeExcludes(new[] { "2001:67c:2960:6464::/96" }, x, a, x);
+		Ok("v6 bypass: merged with the Outline /96 list, no duplicates", m != null && m.Length == 4 && m[0] == "2001:67c:2960:6464::/96" && m.Distinct().Count() == 4);
+		Ok("v6 bypass: nothing to exclude → null (no route_exclude_address key)", SingBoxConfig.MergeExcludes(null, new string[0]) == null);
+		var cfg = SingBoxConfig.Build(10834, true, "VPN-Engine-v8.exe", excludeRoutes: SingBoxConfig.MergeExcludes(null, x));
+		Ok("v6 bypass: TUN config of wg-nat64 carries the /128s in route_exclude_address", cfg.Contains("\"route_exclude_address\": [\"2a01:4f9:c010:3f02:64:0:82f:457a/128\", \"2a01:4f9:c010:3f02:64:0:823:d34c/128\"]"), cfg.Length.ToString());
+	}
+
 	static void Wiring()
 	{
 		var r = Root(); if (r == null) { Ok("wiring: repo root found", false); return; }
@@ -354,6 +378,7 @@ static class P {
 		{
 			var realRun = WarpscoutScan.Run;
 			Pure();
+			V6Bypass();
 			Wiring();
 			Runtime().GetAwaiter().GetResult();
 			var ws = Environment.GetEnvironmentVariable("RAH_WARPSCOUT");

@@ -96,6 +96,39 @@ internal static class SingBoxConfig
 
 	internal const string GoogleCcRegex = "(^|\\\\.)google\\\\.(com?\\\\.)?[a-z]{2,3}$";
 
+	/// <summary>
+	/// 0.12.0-scan-window (field log 2026-12-21: wg-nat64-fi passed its in-method end-to-end test, then the TUN data test got 0/3, DNS too):
+	/// the IPv6 endpoints an engine itself dials (aether «--peer [v6]:port» / «--mim-outer», xray's BPB endpoints over NAT64) stay OUTSIDE
+	/// the TUN as /128 routes (route_exclude_address). Before, only Outline's NAT64 had its /96s excluded; xray/aether relied on the
+	/// process_path rule alone, and an IPv6 packet whose process lookup missed (UDP on Windows) hit «ip_version 6 → reject» — WireGuard's
+	/// own packets died inside the tunnel they carry. nat64Prefix: the method's gateway /96, used only when no literal endpoint is known.
+	/// </summary>
+	internal static string[] EngineV6Bypass(string engineArgs, System.Collections.Generic.IEnumerable<string> endpoints, string nat64Prefix = null)
+	{
+		var l = new System.Collections.Generic.List<string>();
+		void Add(string host)
+		{
+			if (!System.Net.IPAddress.TryParse((host ?? "").Trim('[', ']'), out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return;
+			var r = ip.ToString() + "/128"; if (!l.Contains(r)) l.Add(r);
+		}
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(engineArgs ?? "", @"\[([0-9A-Fa-f:.]+)\]:\d+")) Add(m.Groups[1].Value);
+		foreach (var e in endpoints ?? new string[0])
+		{
+			var s = (e ?? "").Trim(); int c = s.LastIndexOf(':');
+			if (s.StartsWith("[") && c > 0) Add(s.Substring(0, c));
+		}
+		if (l.Count == 0 && !string.IsNullOrEmpty(nat64Prefix) && System.Net.IPAddress.TryParse(nat64Prefix, out var pre) && pre.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+			l.Add(pre + "/96");
+		return l.ToArray();
+	}
+	/// <summary>0.12.0-scan-window: union of route_exclude_address lists (order kept, no duplicates); null when empty.</summary>
+	internal static string[] MergeExcludes(params string[][] lists)
+	{
+		var l = new System.Collections.Generic.List<string>();
+		foreach (var x in lists ?? new string[0][]) foreach (var r in x ?? new string[0]) if (!string.IsNullOrEmpty(r) && !l.Contains(r)) l.Add(r);
+		return l.Count > 0 ? l.ToArray() : null;
+	}
+
 	/// <param name="dnsViaProxyUdp">v0.11.0: DNS راه دور با UDP از داخل SOCKS به خود موتور rah-outline (شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم):
 	/// موتور با DoH مسابقه‌ای خودش (همان که در مسابقه جواب داد) جواب می‌دهد؛ برای aether همان DoH 1.1.1.1 از داخل پروکسی.</param>
 	/// <param name="hybridGooglePort">v0.12.0 (حالت ترکیبی): پورت SOCKS «مسیر گوگل» موتور rah-outline؛ دامنه‌های گوگل با route rule به آن

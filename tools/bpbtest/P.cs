@@ -336,6 +336,31 @@ static class P {
 		Ok("n64-no-ipv6-no-scan", FakeXray.Starts == s2 && nr3.ByCc.Count == 0 && nr3.Lines.Any(x => x.Contains("no IPv6")));
 		var nr4 = await BpbWarpScan.RunNat64Async(xray, "{net-N}", gws, 8, true, Task.FromResult(true), CancellationToken.None, regUrl, netUrl);
 		Ok("n64-fresh-rescans-all", FakeXray.Starts == s2 + 1 && last.Eps.Count == 24 && nr4.ByCc.Values.All(o2 => !o2.FromCache));
+		// 9) 0.12.0-scan-window (field log 2026-12-21, scan time 10 s: BPB 11–14 s, pick at 9.5 s). REPRO: before, the engine got nothing
+		// until the whole scan ended and the count never shrank to fit the window.
+		{
+			var earlyAt = new List<(BpbWarpScan.Outcome O, long Ms)>(); var wclk = Stopwatch.StartNew();
+			var ow = await BpbWarpScan.RunAsync(xray, "{net-W}", 40, false, CancellationToken.None, regUrl, netUrl, window: () => 4500, onEarly: e => { lock (earlyAt) earlyAt.Add((e, wclk.ElapsedMilliseconds)); });
+			long wTook = wclk.ElapsedMilliseconds;
+			foreach (var line in ow.Lines) Console.WriteLine("     " + line);
+			int wt = int.Parse(Regex.Match(ow.Lines[0], @"→ (\d+) tries per endpoint").Groups[1].Value);
+			Ok("window-fits-count", ow.Scanned < 40 && ow.Scanned >= BpbWarp.MinFitCount && BpbWarp.StartMs(ow.Scanned - 1, wt - 1) + BpbWarp.ProbeTimeoutMs <= 4500 && ow.Lines.Any(l => l.Contains("scan window 4.5 s →")), $"{ow.Scanned} × {wt}");
+			Ok("window-early-handover", earlyAt.Count == 1 && earlyAt[0].O.Early && earlyAt[0].O.Usable && earlyAt[0].Ms < wTook && earlyAt[0].O.Ranked.All(r => FakeXray.Delay(r.Endpoint) >= 0)
+				&& earlyAt[0].O.Ranked.Count >= BpbWarp.EarlyEndpoints, earlyAt.Count == 0 ? "none" : $"{earlyAt[0].O.Ranked.Count} at {earlyAt[0].Ms} ms, scan {wTook} ms");
+			Ok("window-early-before-deadline", earlyAt.Count == 1 && earlyAt[0].Ms < 4500, earlyAt.Count == 0 ? "none" : $"{earlyAt[0].Ms} ms");
+			Ok("window-cache-gets-full-scan", !ow.Early && BpbWarpScan.Cached("{net-W}")?.Ranked.Count == Math.Min(ow.Ranked.Count, BpbWarpScan.CacheKeep) && earlyAt.Count == 1 && ow.Ranked.Count >= earlyAt[0].O.Ranked.Count);
+			var none = new List<BpbWarpScan.Outcome>();
+			var ou = await BpbWarpScan.RunAsync(xray, "{net-U}", 12, false, CancellationToken.None, regUrl, netUrl, onEarly: e => none.Add(e));
+			Ok("no-window-unchanged", ou.Scanned == 12 && none.Count == 0 && !ou.Lines.Any(l => l.Contains("scan window")), $"{ou.Scanned}, early {none.Count}");
+			var nEarly = new List<(string Cc, BpbWarpScan.Outcome O)>();
+			var nw = await BpbWarpScan.RunNat64Async(xray, "{net-NW}", gws, 20, false, Task.FromResult(true), CancellationToken.None, regUrl, netUrl,
+				onGateway: (cc, oo) => { lock (nEarly) nEarly.Add((cc, oo)); }, window: () => 4500);
+			foreach (var line in nw.Lines) Console.WriteLine("     " + line);
+			Ok("window-nat64-fits", last.Eps.Count < 60 && last.Eps.Count >= BpbWarp.MinFitCount, $"{last.Eps.Count} endpoints");
+			Ok("window-nat64-early-per-gateway", nEarly.Where(x => x.O.Early).All(x => x.O.Usable && x.O.Ranked.All(r => ScanPlan.Ep.Parse(r.Endpoint).Ip.GetAddressBytes().Take(12).SequenceEqual(IPAddress.Parse(gws.First(g => g.Cc == x.Cc).Prefix).GetAddressBytes().Take(12))))
+				&& nEarly.Any(x => x.O.Early) && nEarly.Where(x => x.O.Early).Select(x => x.Cc).Distinct().Count() == nEarly.Count(x => x.O.Early)
+				&& nEarly.Where(x => x.O.Early).All(x => nEarly.IndexOf(x) < nEarly.FindIndex(y => !y.O.Early && y.Cc == x.Cc) || !nEarly.Any(y => !y.O.Early && y.Cc == x.Cc)), string.Join(" ", nEarly.Select(x => x.Cc + (x.O.Early ? "*" : "") + x.O.Ranked.Count)));
+		}
 		reg.Stop.Cancel(); net.Stop.Cancel(); slow.Stop.Cancel();
 	}
 
@@ -374,6 +399,24 @@ static class P {
 		return null;
 	}
 
+	/// <summary>0.12.0-scan-window: BPB inside the scan window (field log 2026-12-21: 11–14 s scans, pick at 9.5 s).</summary>
+	static void Window()
+	{
+		Ok("fit-no-window-unchanged", BpbWarp.Fit(40, 5, null) == (40, 5));
+		Ok("fit-count-first", BpbWarp.Fit(40, 5, 4000) == (13, 5), BpbWarp.Fit(40, 5, 4000).ToString());
+		Ok("fit-tries-down-to-2", BpbWarp.Fit(40, 7, 2500) == (8, 2), BpbWarp.Fit(40, 7, 2500).ToString());
+		Ok("fit-never-more-than-asked", BpbWarp.Fit(5, 3, 10000) == (5, 3));
+		bool within = true;
+		foreach (int ms in new[] { 3000, 3500, 4000, 5000, 6000, 9000 }) foreach (int r in new[] { 3, 5, 7 })
+		{ var (c, rr) = BpbWarp.Fit(100, r, ms); if (c > BpbWarp.MinFitCount && BpbWarp.StartMs(c - 1, rr - 1) + BpbWarp.ProbeTimeoutMs > ms) within = false; }
+		Ok("fit-ends-within-window", within);
+		Ok("net-cap-share", BpbWarp.NetCapFor(null) == BpbWarp.NetTestCapMs && BpbWarp.NetCapFor(6000) == 1500 && BpbWarp.NetCapFor(2000) == 1000 && BpbWarp.NetCapFor(40000) == 4000);
+		Ok("reg-timeout-share", BpbWarp.RegTimeoutFor(null) == 5000 && BpbWarp.RegTimeoutFor(6000) == 2100 && BpbWarp.RegTimeoutFor(1000) == 1500 && BpbWarp.RegTimeoutFor(60000) == 5000);
+		Ok("early-rule", BpbWarp.EarlyReady(3, false) && !BpbWarp.EarlyReady(2, false) && BpbWarp.EarlyReady(1, true) && !BpbWarp.EarlyReady(0, true) && BpbWarp.EarlyEndpoints == 3);
+		var part = BpbWarp.Partial(new[] { "a", "b", "c", "d" }, new[] { new[] { BpbWarp.Pending, 50 }, new long[] { -1, BpbWarp.Pending }, new[] { BpbWarp.Pending, BpbWarp.Pending }, new long[] { 90, -1 } });
+		Ok("partial-skips-pending", part.Count == 2 && part[0].Endpoint == "a" && part[0].Latency == 50 && part[0].Loss == 0 && part[1].Endpoint == "d" && part[1].Loss == 50, string.Join(",", part.Select(r => $"{r.Endpoint}:{r.Latency}/{r.Loss}")));
+	}
+
 	/// <summary>The app's wiring of the port (Engines.cs / MainForm.cs; same source-check style as stabtest/racetest).</summary>
 	static void Wiring()
 	{
@@ -403,6 +446,7 @@ static class P {
 		try
 		{
 			Pure();
+			Window();
 			Wiring();
 			Runtime().GetAwaiter().GetResult();
 			var outDir = Environment.GetEnvironmentVariable("RAH_BPB_CFGOUT");
