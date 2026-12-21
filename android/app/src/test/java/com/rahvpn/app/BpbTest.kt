@@ -1,6 +1,5 @@
 package com.rahvpn.app
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -158,10 +157,6 @@ class BpbTest {
 
     // ── runtime with fakes ──
 
-    /** Fake generate_204 / registration API. */
-    private fun http(handler: (com.sun.net.httpserver.HttpExchange) -> Unit): HttpServer =
-        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 50).apply { createContext("/") { ex -> try { handler(ex) } catch (_: Exception) { } finally { ex.close() } }; executor = java.util.concurrent.Executors.newCachedThreadPool(); start() }
-
     private class FakeXray(val behaviour: (Int) -> Int) {
         val starts = AtomicInteger(); val hits = ConcurrentHashMap<Int, AtomicInteger>(); val first = ConcurrentHashMap<Int, Long>()
         @Volatile var t0 = 0L
@@ -200,15 +195,15 @@ class BpbTest {
 
     @Test fun runtimeScan() {
         val regCalls = AtomicInteger(); val netCalls = AtomicInteger()
-        val reg = http { ex -> regCalls.incrementAndGet(); val b = regJson.toByteArray(); ex.sendResponseHeaders(200, b.size.toLong()); ex.responseBody.write(b) }
-        val net = http { ex -> netCalls.incrementAndGet(); ex.sendResponseHeaders(204, -1) }
+        val reg = FakeHttp { _, _, _ -> regCalls.incrementAndGet(); 200 to regJson }
+        val net = FakeHttp { _, _, _ -> netCalls.incrementAndGet(); 204 to "" }
         // endpoint i: 0,4 silent; 1,5 503; 2,6 204 after 300 ms; 3,7 204 after 20 ms
         val fx = FakeXray { i -> when (i % 4) { 0 -> -1; 1 -> 0; 2 -> 300; else -> 20 } }
         val old = BpbScan.start
         try {
             BpbScan.start = { argv, _ -> fx.start(argv) }
             val dir = tmp(); val xray = File(dir, "libxray.so").apply { writeText("") }.path
-            val regUrl = "http://127.0.0.1:${reg.address.port}/reg"; val netUrl = "http://127.0.0.1:${net.address.port}/generate_204"
+            val regUrl = "http://127.0.0.1:${reg.port}/reg"; val netUrl = "http://127.0.0.1:${net.port}/generate_204"
             val o = BpbScan.run(dir, xray, "wifi-test", 8, false, regUrl, netUrl)
             assertEquals(1, fx.starts.get()); assertEquals(1, regCalls.get()); assertTrue("network test ran", netCalls.get() >= 20)
             assertTrue(o.lines.joinToString("\n"), o.usable && !o.fromCache)
@@ -229,13 +224,13 @@ class BpbTest {
             assertTrue(BpbScan.forget(dir, "wifi-test")); assertFalse(BpbScan.forget(dir, "wifi-test"))
             assertNull(BpbScan.cached(dir, "wifi-test"))
             // registration API down → the last registration is used, the scan still runs
-            reg.stop(0)
+            reg.stop()
             val f = BpbScan.run(dir, xray, "wifi-test", 4, false, regUrl, netUrl)
             assertEquals(4, fx.starts.get()); assertTrue(f.lines.joinToString().contains("last registration")); assertNotNull(f.account)
             // no xray binary → no scan, the engine scans by itself
             val n = BpbScan.run(tmp(), File(dir, "missing.so").path, "x", 4, false, regUrl, netUrl)
             assertFalse(n.usable); assertEquals(4, fx.starts.get()); assertTrue(n.lines[0].contains("xray missing"))
-        } finally { BpbScan.start = old; try { reg.stop(0) } catch (_: Exception) { }; net.stop(0) }
+        } finally { BpbScan.start = old; try { reg.stop() } catch (_: Exception) { }; net.stop() }
     }
 
     @Test fun runtimeProbe() {
