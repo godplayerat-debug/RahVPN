@@ -18,6 +18,14 @@ same CI failure twice → stop and report).
 
 ## Status
 (updated with every push — newest first)
+- FINAL (CI on): 131 freetest checks OK; all 102 mutants in tools/freemutants.ps1 killed locally (run in batches with
+  `-Only @(...)`, pwsh 7.4 on Linux; RAH_FREE_STOPFIRST=1 makes a mutant stop at its first FAIL). Added checks for stage time caps
+  when a socket ignores its timeout, the pool cap keeping previously working configs, and the real SOCKS5 trace probe
+  (FreeProbe.TraceAsync answers at the loc= line; the app's Trace.ProbeAsync reads until close → ~2.3 s on ss in the live run).
+  App builds (net48). NEXT: watch CI (jobs build-test incl. «Free configs on the real xray.exe», unit-free, unit-stab uitest with
+  the new country-hint check); when green give the owner RahVPN-0.12.0-test-Windows-x64.zip size + sha256 + run link.
+  Not done / owner decisions: worker titles for E130–E133 (needs worker deploy); Android port; field test in Iran (raw GitHub
+  often filtered → jsDelivr; first connect without cache needs one of them reachable directly).
 - WIP 3: tools/freetest (≈100 checks, fake network/xray; RAH_FREE_CFGOUT writes configs for xray -test; RAH_FREE_LIVE=auto|CC +
   RAH_XRAY runs a real pick), tools/freemutants.ps1 (~100 mutants), CI: job unit-free, build-test step «Free configs on the real
   xray.exe», licence in package check, uitest hint check for the country list. Locally (Linux arm64, xray 25.5.16 linux build):

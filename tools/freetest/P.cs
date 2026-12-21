@@ -63,13 +63,15 @@ namespace Rah
 		static int Main()
 		{
 			string root = Root();
-			Parsing();
-			Countries();
-			Configs();
-			BudgetChecks();
-			History();
-			Scan().GetAwaiter().GetResult();
-			Wiring(root);
+			// an exception inside a section (e.g. a mutant drops a JSON property the check reads) is a FAIL of that section, not a crash
+			void Run(string n, Action a) { try { a(); } catch (Exception ex) { Ok($"{n}: no exception", false, ex.GetType().Name + ": " + ex.Message); } }
+			Run("parsing", Parsing);
+			Run("countries", Countries);
+			Run("configs", Configs);
+			Run("budget", BudgetChecks);
+			Run("history", History);
+			Run("wiring", () => Wiring(root));
+			Run("scan", () => Scan().GetAwaiter().GetResult());
 			var cfgOut = Environment.GetEnvironmentVariable("RAH_FREE_CFGOUT");
 			if (!string.IsNullOrEmpty(cfgOut)) WriteConfigs(cfgOut);
 			if (Environment.GetEnvironmentVariable("RAH_FREE_LIVE") is string live && live.Length > 0) Live(live).GetAwaiter().GetResult(); // informational
@@ -244,7 +246,7 @@ namespace Rah
 		}
 
 		// ── fake network / xray ─────────────────────────────────────────────────────────────────────────────────────────────────────
-		sealed class Srv { internal int Hs = 50; internal int ProbeMs = 200; internal string Loc = "DE"; internal long Bytes = 256000; internal int DlMs = 1000; }
+		sealed class Srv { internal bool Hang; internal int Hs = 50; internal int ProbeMs = 200; internal string Loc = "DE"; internal long Bytes = 256000; internal int DlMs = 1000; }
 		sealed class Fake
 		{
 			internal readonly Dictionary<string, Srv> Hosts = new();
@@ -256,7 +258,7 @@ namespace Rah
 			{
 				Dir = dir, Now = () => Now,
 				Get = async (u, ms, ct) => { Gets.Add(u); if (GetDelayMs > 0) await Task.Delay(GetDelayMs, ct); return Bodies.TryGetValue(u, out var b) ? b : null; },
-				Handshake = async (h, p, sni, ms, ct) => { Handshaken.Add(h); var s = Hosts.TryGetValue(h, out var x) ? x : null; if (s == null || s.Hs < 0) return -1; await Task.Delay(Math.Min(s.Hs, ms), ct); return s.Hs <= ms ? s.Hs : -1; },
+				Handshake = async (h, p, sni, ms, ct) => { Handshaken.Add(h); var s = Hosts.TryGetValue(h, out var x) ? x : null; if (s == null || s.Hs < 0) return -1; await Task.Delay(s.Hang ? s.Hs : Math.Min(s.Hs, ms), ct); return s.Hs <= ms ? s.Hs : -1; },
 				StartXray = (cfg, log) =>
 				{
 					var j = Js(File.ReadAllText(cfg)); Started++;
@@ -267,13 +269,13 @@ namespace Rah
 				{
 					var h = ScanHosts[port - FreeConfig.ScanBasePort]; Probed.Add(h);
 					var s = Hosts[h]; if (s.ProbeMs < 0) return (-1, null);
-					await Task.Delay(Math.Min(s.ProbeMs, ms), ct);
+					await Task.Delay(s.Hang ? s.ProbeMs : Math.Min(s.ProbeMs, ms), ct); // Hang: a socket that ignores its own timeout (only the stage's cancel ends it)
 					return s.ProbeMs <= ms ? (s.ProbeMs, s.Loc) : (-1, null);
 				},
 				Download = async (port, ms, ct) =>
 				{
 					var h = ScanHosts[port - FreeConfig.ScanBasePort]; Downloaded.Add(h);
-					var s = Hosts[h]; await Task.Delay(Math.Min(50, ms), ct); return (s.Bytes, s.DlMs);
+					var s = Hosts[h]; await Task.Delay(s.Hang ? s.DlMs : Math.Min(50, ms), ct); return (s.Bytes, s.DlMs);
 				},
 			};
 		}
@@ -377,6 +379,39 @@ namespace Rah
 				Ok("success recorded in the history", hist2[FreeConfig.KeyOf(Line("k9"))].Ok == 3 && hist2[FreeConfig.KeyOf(Line("k9"))].LastOk == g.Now);
 			}
 
+			// the real stage-2 probe against a local SOCKS5 server that answers the trace and keeps the connection open (a proxy slow to pass on the close)
+			{
+				var lis = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); lis.Start();
+				int lp = ((System.Net.IPEndPoint)lis.LocalEndpoint).Port; string seenHost = null;
+				var srv = Task.Run(async () =>
+				{
+					using var c = await lis.AcceptTcpClientAsync(); var st = c.GetStream(); var b = new byte[1024];
+					await st.ReadAsync(b, 0, 3); await st.WriteAsync(new byte[] { 5, 0 }, 0, 2);
+					int n = await st.ReadAsync(b, 0, b.Length); seenHost = Encoding.ASCII.GetString(b, 5, b[4]);
+					await st.WriteAsync(new byte[] { 5, 0, 0, 1, 0, 0, 0, 0, 0, 0 }, 0, 10);
+					await st.ReadAsync(b, 0, b.Length);
+					var body = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nfl=1\nh=www.cloudflare.com\nip=1.2.3.4\nloc=NL\ntls=off\n");
+					await st.WriteAsync(body, 0, body.Length); await Task.Delay(5000);
+				});
+				var swt = Stopwatch.StartNew();
+				var tr = await FreeProbe.TraceAsync(lp, 3000, CancellationToken.None);
+				Ok("stage-2 probe: real SOCKS5 + HTTP trace, answer as soon as loc= arrives (server keeps the connection open)", tr.Ms >= 0 && tr.Loc == "NL" && swt.ElapsedMilliseconds < 1500 && seenHost == FreeConfig.ProbeHost,
+					$"{tr.Ms} ms {tr.Loc} host {seenHost}");
+				lis.Stop();
+			}
+
+			// pool cap (the US list has ~1400): a config that worked before is in the pool even far down the list
+			{
+				var dir = Dir(); var f = new Fake(); var hs = Enumerable.Range(0, FreeConfig.PoolCap + 10).Select(i => "p" + i).ToList();
+				f.Bodies[de] = string.Join("\n", hs.Select(h => Line(h)));
+				foreach (var h in hs) f.Hosts[h] = new Srv { Hs = -1 };
+				string last = hs[hs.Count - 1]; f.Hosts[last] = new Srv();
+				var hh = new Dictionary<string, FreeConfig.Hist>(); FreeConfig.Record(hh, FreeConfig.KeyOf(Line(last)), true, f.Now);
+				File.WriteAllLines(FreeConfigScan.HistoryFile(dir), FreeConfig.SaveHistory(hh, f.Now));
+				var o = await FreeConfigScan.RunAsync(f.Io(dir), "DE", B(4000), CancellationToken.None);
+				Ok("pool capped at PoolCap; previously working config kept in it even at the end of the list", f.Handshaken.Count == FreeConfig.PoolCap && f.Handshaken.Contains(last) && o.Ranked.Count == 1, $"{f.Handshaken.Count} handshakes");
+			}
+
 			// quick vs full scan
 			{
 				Fake Mk() { var f = new Fake(); var hs = Enumerable.Range(0, 16).Select(i => "q" + i).ToList(); f.Bodies[de] = string.Join("\n", hs.Select(h => Line(h))); for (int i = 0; i < hs.Count; i++) f.Hosts[hs[i]] = new Srv { Hs = 5 + i * 10, ProbeMs = i < 4 ? 30 : 1500 }; return f; }
@@ -402,6 +437,17 @@ namespace Rah
 				var sw = Stopwatch.StartNew();
 				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "DE", B(3000, true, 40, 5), CancellationToken.None);
 				Ok("slow servers: pick ends within its budget (no wait past the scan time)", sw.ElapsedMilliseconds < 3000 + 900 && o.Ranked.Count == 0, $"{sw.ElapsedMilliseconds} ms");
+				var fh = new Fake(); fh.Bodies[de] = string.Join("\n", hs.Select(h => Line(h)));
+				foreach (var h in hs) fh.Hosts[h] = new Srv { Hs = 6000, Hang = true };
+				sw.Restart(); await FreeConfigScan.RunAsync(fh.Io(Dir()), "DE", B(3000, true, 40, 5), CancellationToken.None);
+				Ok("stage 1 cut at its share of the time even if a handshake ignores its timeout", sw.ElapsedMilliseconds < 3000 + 900, $"{sw.ElapsedMilliseconds} ms");
+				var fp = new Fake(); fp.Bodies[de] = string.Join("\n", hs.Select(h => Line(h)));
+				foreach (var h in hs) fp.Hosts[h] = new Srv { Hs = 5, ProbeMs = 6000, Hang = true };
+				sw.Restart(); await FreeConfigScan.RunAsync(fp.Io(Dir()), "DE", B(3000, true, 40, 5), CancellationToken.None);
+				Ok("stage 2 cut at its share of the time even if a request ignores its timeout", sw.ElapsedMilliseconds < 3000 + 900, $"{sw.ElapsedMilliseconds} ms");
+				var fd = new Fake(); fd.Bodies[de] = Line("d1"); fd.Hosts["d1"] = new Srv { Hs = 5, ProbeMs = 5, DlMs = 6000, Hang = true };
+				sw.Restart(); var od = await FreeConfigScan.RunAsync(fd.Io(Dir()), "DE", B(3000, true), CancellationToken.None);
+				Ok("stage 3 cut at the end of the budget even if a download ignores its timeout (config still used)", sw.ElapsedMilliseconds < 3000 + 900 && od.Ranked.Count == 1, $"{sw.ElapsedMilliseconds} ms");
 				var f2 = new Fake(); f2.Bodies[de] = Line("ok1"); f2.Hosts["ok1"] = new Srv { DlMs = 9000, Bytes = 1000 };
 				sw.Restart();
 				var o2 = await FreeConfigScan.RunAsync(f2.Io(Dir()), "DE", B(3000, true), CancellationToken.None);
