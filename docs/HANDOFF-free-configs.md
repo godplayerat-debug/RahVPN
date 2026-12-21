@@ -18,6 +18,21 @@ same CI failure twice → stop and report).
 
 ## Status
 (updated with every push — newest first)
+- 19:40 CI run 50839017431 on 62a8956 (https://github.com/godplayerat-debug/RahVPN/actions/runs/50839017431): unit-free GREEN
+  (131 checks, ALL 102 FREE MUTANTS KILLED), unit-cf / unit-go / worker-test green, build-test past «Free configs on the real
+  xray.exe» (passed), still running GUI/app steps; unit-race / unit-stab still running (slow runners today).
+  LEFT: wait for the whole run green → download artifact RahVPN-0.12.0-test-Windows-x64 → report zip size + sha256 + run link.
+  If a job fails: fix with a test, push; same failure twice → stop and report.
+
+## How to test (locally, Linux sandbox)
+- `export PATH=/workspace/work/dotnet:$PATH`; `dotnet run --project tools/freetest/freetest.csproj --configfile NuGet.Config` → «ALL FREE CHECKS OK».
+- Mutants: `pwsh -NoProfile -Command "& ./tools/freemutants.ps1 -Only @('name1','name2')"` (whole set ≈ 10 min; run in batches
+  when a shell call is limited to 2 min). pwsh 7.4 arm64 is in /workspace/work/freecfg/pwsh.
+- xray configs: `RAH_FREE_CFGOUT=/tmp/freecfg RAH_FREE_LIST="a.txt;b.txt" dotnet run --no-build --project tools/freetest/freetest.csproj`
+  then `xray run -test -c` each (Linux arm64 xray 25.5.16 in /workspace/work/freecfg/xl).
+- Live pick: `RAH_FREE_LIVE=DE|auto RAH_XRAY=<xray> dotnet run --no-build --project tools/freetest/freetest.csproj`.
+- Other suites touched by the UI change: cftest, stabtest, racetest (net8) pass locally; uitest/layouttest/appmutants are Windows-only (CI).
+- App build check: `dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config -p:EnableWindowsTargeting=true`.
 - FIX after CI 50837740741 (unit-cf failed: cftest wiring check «locked while connecting» looked for the exact text
   `new Control[] { optBranch, optStrat, optDns, cfCombo }`): free combo now added with `.Append(freeCombo)`; Methods.Lines keeps the
   `"scan.kind=" + ScanKind.Format(FullScan) }` text uimutants needs (free.country via `.Append`); Engines budget line uses named args so
