@@ -75,11 +75,20 @@ internal static class FreeConfigScan
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		cts.CancelAfter(Math.Max(500, timeoutMs));
 		var urls = FreeConfig.Urls(file);
-		var tasks = urls.Select((u, i) => Task.Run(async () =>
+		// the next mirror starts after the stagger (at most a third of the time), or at once when the one before has already failed
+		int stagger = Math.Min(FreeConfig.MirrorStaggerMs, Math.Max(200, timeoutMs / 3));
+		var clock = Stopwatch.StartNew();
+		var tasks = new List<Task<string>>();
+		for (int k = 0; k < urls.Length; k++)
 		{
-			if (i > 0) await Task.Delay(i * FreeConfig.MirrorStaggerMs, cts.Token).ConfigureAwait(false);
-			return await io.Get(u, Math.Max(500, timeoutMs - i * FreeConfig.MirrorStaggerMs), cts.Token).ConfigureAwait(false);
-		})).ToList();
+			int i = k; var prev = i > 0 ? tasks[i - 1] : null;
+			tasks.Add(Task.Run(async () =>
+			{
+				if (prev != null) await Task.WhenAny(prev, Task.Delay(stagger, cts.Token)).ConfigureAwait(false);
+				cts.Token.ThrowIfCancellationRequested();
+				return await io.Get(urls[i], Math.Max(300, timeoutMs - (int)clock.ElapsedMilliseconds), cts.Token).ConfigureAwait(false);
+			}));
+		}
 		var left = tasks.ToList();
 		while (left.Count > 0)
 		{
@@ -258,5 +267,56 @@ internal static class FreeProbe
 			return cts.IsCancellationRequested ? -1 : (int)sw.ElapsedMilliseconds;
 		}
 		catch { return -1; }
+	}
+
+	/// <summary>
+	/// Stage 2: real HTTP request (Cloudflare trace) through the config's SOCKS port → (ms to the «loc=» line, loc), or (-1, null). Stops
+	/// reading once the loc line is complete (a proxy that is slow to pass on the server's close must not look slow).
+	/// </summary>
+	internal static async Task<(int Ms, string Loc)> TraceAsync(int port, int timeoutMs, CancellationToken ct)
+	{
+		using var c = new System.Net.Sockets.TcpClient();
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(Math.Max(300, timeoutMs));
+		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			await c.ConnectAsync("127.0.0.1", port).ConfigureAwait(false);
+			var s = c.GetStream(); var b = new byte[4096];
+			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3).ConfigureAwait(false);
+			if (await ReadN(s, b, 2).ConfigureAwait(false) < 2 || b[1] != 0) return (-1, null);
+			var host = Encoding.ASCII.GetBytes(FreeConfig.ProbeHost);
+			var req = new List<byte> { 5, 1, 0, 3, (byte)host.Length }; req.AddRange(host); req.AddRange(new byte[] { 0, 80 });
+			await s.WriteAsync(req.ToArray(), 0, req.Count).ConfigureAwait(false);
+			if (await ReadN(s, b, 4).ConfigureAwait(false) < 4 || b[1] != 0) return (-1, null);
+			int rest = b[3] == 1 ? 6 : b[3] == 4 ? 18 : -1;
+			if (rest < 0) { if (await ReadN(s, b, 1).ConfigureAwait(false) < 1) return (-1, null); rest = b[0] + 2; }
+			if (await ReadN(s, b, rest).ConfigureAwait(false) < rest) return (-1, null);
+			var get = Encoding.ASCII.GetBytes($"GET {FreeConfig.ProbePath} HTTP/1.1\r\nHost: {FreeConfig.ProbeHost}\r\nUser-Agent: RahVPN\r\nConnection: close\r\n\r\n");
+			await s.WriteAsync(get, 0, get.Length).ConfigureAwait(false);
+			var sb = new StringBuilder(); int n;
+			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0)
+			{
+				sb.Append(Encoding.ASCII.GetString(b, 0, n));
+				if (LocOf(sb.ToString()) is string loc) return ((int)sw.ElapsedMilliseconds, loc);
+			}
+			return (-1, null);
+		}
+		catch { return (-1, null); }
+	}
+	/// <summary>Country of a trace body once its «loc=XX» line has ended, else null.</summary>
+	internal static string LocOf(string body)
+	{
+		int i = body.IndexOf("\nloc=", StringComparison.Ordinal); if (i < 0) return null;
+		int e = body.IndexOf('\n', i + 5); if (e < 0) return null;
+		var v = body.Substring(i + 5, e - i - 5).Trim();
+		return v.Length == 0 ? null : v;
+	}
+	static async Task<int> ReadN(System.Net.Sockets.NetworkStream s, byte[] b, int n)
+	{
+		int got = 0, r;
+		while (got < n && (r = await s.ReadAsync(b, got, n - got).ConfigureAwait(false)) > 0) got += r;
+		return got;
 	}
 }

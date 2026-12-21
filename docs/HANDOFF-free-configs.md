@@ -18,6 +18,12 @@ same CI failure twice → stop and report).
 
 ## Status
 (updated with every push — newest first)
+- WIP 3: tools/freetest (≈100 checks, fake network/xray; RAH_FREE_CFGOUT writes configs for xray -test; RAH_FREE_LIVE=auto|CC +
+  RAH_XRAY runs a real pick), tools/freemutants.ps1 (~100 mutants), CI: job unit-free, build-test step «Free configs on the real
+  xray.exe», licence in package check, uitest hint check for the country list. Locally (Linux arm64, xray 25.5.16 linux build):
+  freetest all OK; every parsed link of 14 real country lists (~2400 configs, incl. US 1368/1370) accepted by `xray run -test`;
+  live pick from the sandbox: DE 159 configs → 157 reached → 32/32 verified → best ss DE 295 ms, engine via 10890 OK in ~10 s.
+  Mutants not yet run locally at this point.
 - WIP 2: app code written, compiles (net48 build on Linux with -p:EnableWindowsTargeting=true):
   FreeConfig.cs (parse/configs/budget/history), FreeConfigScan.cs (fetch+cache, stages, FreeProbe), Mode.Free=8, Engines.cs
   (Candidate(bool free), RunFreeAsync, RealFreeIo, xray.exe required), MainForm (9th chip «رایگان» in row 1 = 5 chips,

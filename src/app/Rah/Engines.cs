@@ -704,12 +704,7 @@ internal sealed class Candidate : IDisposable
 		},
 		Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),
 		StartXray = (cfg, log) => new Proc(Paths.Engine("xray.exe"), $"run -c \"{cfg}\"", log),
-		Probe = async (port, ms, ct) =>
-		{
-			var swp = Stopwatch.StartNew();
-			var (t, _) = await Trace.ProbeAsync(port, ms, ct).ConfigureAwait(false);
-			return t == null ? (-1, null) : ((int)swp.ElapsedMilliseconds, t.Loc);
-		},
+		Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),
 		Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),
 	};
 
