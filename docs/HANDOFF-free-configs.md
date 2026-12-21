@@ -1,0 +1,28 @@
+# HANDOFF — feature/free-configs (Windows manual «کانفیگ رایگان»)
+
+Branch `feature/free-configs` from `feature/conn-time` 44003b5. Owner rules: see /workspace/rahvpn-handoff (git identity
+godplayerat-debug <godplayerat@gmail.com>; never touch dev/main; no merge/tag/release; every behaviour has a test that fails
+without it + mutants in the matching *mutants file, all killed; Windows test build x64 only; poll CI ≤ every 20–30 min;
+same CI failure twice → stop and report).
+
+## Feature (owner's spec, 2026-12-21)
+- Windows only, manual mode «کانفیگ رایگان» (chip «رایگان»), NOT in Auto, never labelled «مستقیم».
+- Source: 0xRadikal/Free-v2ray-Configs `Countries/` (~67 per-country files, MIT; attribution in licenses/Free-v2ray-Configs-*).
+- User picks a country or «خودکار». Fetch raw GitHub, jsDelivr mirror fallback, disk cache (used when offline / fetch fails).
+- Parse vless / vmess / trojan / ss links into Xray outbounds (bundled bia-pain-bache Xray v25.5.16).
+- Staged smart pick: 1) quick TCP/TLS handshake on many in parallel; 2) real HTTP request through Xray (one xray, one SOCKS
+  inbound per config) with exit-country check (= chosen country; «خودکار» = any non-IR); 3) 256 KB download on the top few.
+  Connect the best; 2–3 warm backups in the same xray (leastLoad balancer + observatory, cost-weighted so the best carries
+  traffic while alive). Per-config success history (prefer previously working ones). All inside the scan-time /
+  connect-timeout settings.
+
+## Status
+(updated with every push — newest first)
+- WIP 1: branch created, licence + notice, this doc. Nothing coded yet.
+
+## Plan / files
+- src/app/Rah/FreeConfig.cs — pure logic: country table, URLs, link parsing → Xray outbound JSON, scan/engine configs,
+  budget split, ranking, history format, exit check. Tested by tools/freetest (+ tools/freemutants.ps1).
+- src/app/Rah/FreeConfigScan.cs — runtime: fetch+cache, stages 1–3 with injectable probes (fakes in freetest).
+- Engines.cs: Mode.Free candidate (xray on port 10890), RunFreeAsync; MainForm: chip + country row; Methods: free.country.
+- CI: job unit-free (freetest + freemutants), build-test step `xray run -test` on generated configs, package check for the licence.
