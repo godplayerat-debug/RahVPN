@@ -128,6 +128,12 @@ jobs:
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- nat64 > sb-nat64.json
           & engines/sing-box.exe check -c sb-nat64.json 2>&1 | Tee-Object -Append singbox-check.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # 0.12.0-scan-window: WireGuard over NAT64 — the engine's IPv6 endpoints as /128 route_exclude_address
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- wgnat64 > sb-wgnat64.json
+          & engines/sing-box.exe check -c sb-wgnat64.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $w = Get-Content sb-wgnat64.json -Raw | ConvertFrom-Json
+          if (-not ($w.inbounds[0].route_exclude_address -contains '2a01:4f9:c010:3f02:64:0:82f:457a/128')) { "NAT64 ENGINE ENDPOINT NOT OUTSIDE THE TUN"; exit 1 }
           # 0.11.6: TCP-only exit (Psiphon) rejects UDP at once, rotating TUN name, engine DNS = the user's network DNS
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- psiphon > sb-psiphon.json
           & engines/sing-box.exe check -c sb-psiphon.json 2>&1 | Tee-Object -Append singbox-check.log
@@ -425,7 +431,8 @@ jobs:
       - name: BPB-Warp-Scanner port unit test (0.12.0 — BPB constants and Iran noise, endpoint generation, network-quality 3/5/7 tries, registration parse, Xray scan/engine configs, real-delay schedule with a fake xray, per-network cache) + mutants, net8 and net48
         shell: pwsh
         # 0.12.0-test: 33 mutants (NAT64 on BPB added 12); 24 took 12 min on the runner (CI 50510595499) → 25 min
-        timeout-minutes: 25
+        # 0.12.0-scan-window: 47 mutants (+14 scan window) and a longer runtime scenario; 33 took 16 min (CI 50809431415) → 40 min
+        timeout-minutes: 40
         run: |
           ./tools/suite/both.ps1 tools/bpbtest/bpbtest.csproj bpb-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }

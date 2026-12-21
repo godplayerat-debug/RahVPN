@@ -265,8 +265,8 @@ namespace Rah { static class P {
 				&& te.Contains("gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode), n64FallbackOnly);")
 				&& te.IndexOf("plannedAll.TrySetResult(true);") > te.IndexOf("gate.Plan(ScanGate.Warpscout,") && te.Contains("await plannedAll.Task.ConfigureAwait(false); return await gate.EnterAsync(scanner, t)"));
 			Ok("throttle wiring: each scanner takes its turn and frees it when it ends",
-				te.Contains("turn: Turn(ScanGate.Bpb)); } finally { gate.Done(ScanGate.Bpb); }") && te.Contains("turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o)); }")
-				&& te.Contains("finally { gate.Done(ScanGate.BpbNat64); n64Board.Close(); }") && te.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr)); }") && te.Contains("finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }"));
+				te.Contains("turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e)); } finally { gate.Done(ScanGate.Bpb); }") && te.Contains("turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }")
+				&& te.Contains("finally { gate.Done(ScanGate.BpbNat64); n64Board.Close(); }") && te.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }") && te.Contains("finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }"));
 			Ok("throttle wiring: BPB NAT64 that only serves the MASQUE fallback is fallback-only",
 				te.Contains("n64FallbackOnly = planned.Any(c => c.BpbNat64Cc != null) && planned.Where(c => c.BpbNat64Cc != null).All(c => c.FallbackNote != null);"));
 			Ok("throttle wiring: scanners probe only in their turn; cache hits never wait",
@@ -275,11 +275,11 @@ namespace Rah { static class P {
 				&& tb.Split(new[] { "using var slot = turn == null ? null : await turn(ct).ConfigureAwait(false);" }, StringSplitOptions.None).Length == 3
 				&& tb.IndexOf("await turn(") > tb.IndexOf("if (!fresh && Cached(uplinkId) is Outcome cached)") && tb.LastIndexOf("await turn(") > tb.IndexOf("if (todo.Count == 0) { r.Ms = sw.ElapsedMilliseconds; return r; }"));
 			Ok("throttle wiring: per-key results as soon as known (cache hit at once, scan when its job ends)",
-				tw.Contains("Sni = o.Sni }; onKey?.Invoke(kc);") && tw.Contains("			onKey?.Invoke(kr);\n") && tb.Contains("r.ByCc[g.Cc] = c; onGateway?.Invoke(g.Cc, c);") && tb.Contains("r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);"));
+				tw.Contains("Sni = o.Sni }; onKey?.Invoke(kc);") && tw.Contains("			if (!early) onKey?.Invoke(kr); // 0.12.0-scan-window: an early hand-over already went to the engine\n") && tb.Contains("r.ByCc[g.Cc] = c; onGateway?.Invoke(g.Cc, c);") && tb.Contains("r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);"));
 			Ok("throttle wiring: MASQUE / WireGuard-on-NAT64 engines take their own key's result and count their wait from the scan's turn",
 				te.Contains("var key = board.For(WsKey);") && te.Contains("await Task.WhenAny(key, Gate?.Started(ScanGate.Warpscout) ?? Task.CompletedTask).ConfigureAwait(false);")
 				&& te.Contains("var g = Nat64Board.For(BpbNat64Cc);") && te.Contains("await Task.WhenAny(g, Gate?.Started(ScanGate.BpbNat64) ?? Task.CompletedTask).ConfigureAwait(false);")
-				&& te.Contains("await Task.WhenAny(Bpb, Gate?.Started(ScanGate.Bpb) ?? Task.CompletedTask).ConfigureAwait(false);"));
+				&& te.Contains("await Task.WhenAny(b, Gate?.Started(ScanGate.Bpb) ?? Task.CompletedTask).ConfigureAwait(false);"));
 			Ok("throttle wiring: the fallback waits on FallbackClock (primaries' scan end), the race logs it when it really starts",
 				te.Contains("if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }")
 				&& te.Contains("ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0;") && te.Contains("c.Primaries = all.Where(p => p.FallbackNote == null).ToList();")

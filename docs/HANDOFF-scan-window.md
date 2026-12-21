@@ -54,7 +54,12 @@ No Iran link / TUN in the sandbox. B's root cause is inferred from code (process
 avoids the TUN whatever the cause. Real warpscout 0.19.0 accepts `-stream-json` with our flags (checked with the Linux arm64 binary);
 endpoint events' shape taken from warpscout source (json.go/main.go) — not observed live (sandbox network blocks MASQUE).
 
-## Status
-- [ ] A implemented + tests + mutants
-- [ ] B implemented + tests + mutants
-- [ ] CI green, Windows x64 zip size + sha256
+## Status (2026-12-21 ~20:00 Tehran)
+- [x] A implemented + tests + mutants (bpb 14 + 2 re-pointed, ws 10 + 2 re-pointed, race 11 + 2 re-pointed) — all killed locally (Linux net8)
+- [x] B implemented + tests + mutants (ws 7, race 5) — all killed locally; cfgtest «wgnat64» + CI `sing-box check` of a /128 config
+- [x] App builds locally (net48 Release, 0 errors); racetest/stabtest/scantest/tuntest/cftest/bpbtest pass; wstest only its 4 known
+      Windows-path checks fail on Linux (same at 44003b5)
+- [x] CI: BPB step timeout 25 → 40 min (47 mutants)
+- [ ] CI green on the final commit; Windows x64 zip size + sha256 → owner
+- Next: owner field test on 10 s scan time (log lines «پنجرهٔ اسکن», «→ to the engine now», «scan window X s → N endpoints»), and a wg-nat64
+  winner's TUN data test (sing-box config should list the /128s under route_exclude_address).

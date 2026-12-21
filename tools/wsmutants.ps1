@@ -30,7 +30,7 @@ $mutants = [ordered]@{
   'run-nat64-full-sample' = @('run', 'j.Targets == null ? sample : WarpscoutPlan.Nat64Sample', 'sample')
   'run-forget-noop' = @('run', 'c.Rows.RemoveAll(r => r.Key == key); });', '});')
   'run-cache-never-expires' = @('run', 'c.Rows.Where(r => r.Key == key && now - r.At <= (long)CacheMaxAge.TotalSeconds)', 'c.Rows.Where(r => r.Key == key)')
-  'run-no-cap' = @('run', 'WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), capMs, ct)', 'WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), int.MaxValue, ct)')
+  'run-no-cap' = @('run', 'WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), capMs, ct, line =>', 'WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), int.MaxValue, ct, line =>')
   'xray-loops-into-tun' = @('sb', '"ciadpi.exe", "xray.exe", "warpscout.exe" };', '"ciadpi.exe", "warpscout.exe" };')
   'warpscout-loops-into-tun' = @('sb', '"ciadpi.exe", "xray.exe", "warpscout.exe" };', '"ciadpi.exe", "xray.exe" };')
   # 0.12.0-e203b: our engines go around the TUN by full path of our engines folder; another app's xray.exe / sing-box.exe … must not

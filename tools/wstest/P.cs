@@ -220,7 +220,8 @@ static class P {
 		var e = WarpscoutPlan.ParseEndpointEvent(EvLine("[2a01:4f9:c010:3f02:64:0:a29f:c711]:8443", 169, false));
 		Ok("stream: endpoint event parsed as it comes", e != null && e.Endpoint == "[2a01:4f9:c010:3f02:64:0:a29f:c711]:8443" && e.TunPingMs == 169 && !e.Torn);
 		Ok("stream: torn flag kept", WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.198.9:4500", 40, true))?.Torn == true);
-		Ok("stream: progress / done / junk are not endpoints", WarpscoutPlan.ParseEndpointEvent(Progress(3, 14)) == null && WarpscoutPlan.ParseEndpointEvent(Done(Good)) == null && WarpscoutPlan.ParseEndpointEvent("Phase 2: verifying") == null);
+		Ok("stream: progress / done / junk are not endpoints", WarpscoutPlan.ParseEndpointEvent(Progress(3, 14)) == null && WarpscoutPlan.ParseEndpointEvent(Done(Good)) == null && WarpscoutPlan.ParseEndpointEvent("Phase 2: verifying") == null
+			&& WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.198.5:443", 55, false).Replace("\"event\":\"endpoint\"", "\"event\":\"speed\"")) == null); // another event carrying an endpoint is not a pass
 		Ok("stream: early rule (3 passed, or the deadline with 1)", WarpscoutPlan.EarlyReady(3, false) && !WarpscoutPlan.EarlyReady(2, false) && WarpscoutPlan.EarlyReady(1, true) && !WarpscoutPlan.EarlyReady(0, true));
 		var er = WarpscoutPlan.EarlyRanked(new[] { WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.198.5:443", 300, false)), WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.198.9:4500", 40, true)), WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.199.3:8443", 117, false)) });
 		Ok("stream: early order = in-tunnel ping, torn never", er.SequenceEqual(new[] { "162.159.199.3:8443", "162.159.198.5:443" }), string.Join(",", er));
