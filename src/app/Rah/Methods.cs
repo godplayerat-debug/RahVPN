@@ -218,6 +218,7 @@ internal static class Methods
 	internal static string[] Lines() => new[] {
 		"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
 		"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds,
-		"scan.kind=" + ScanKind.Format(FullScan), FreeCountryKey + "=" + FreeCountry }
+		"scan.kind=" + ScanKind.Format(FullScan) }
+		.Append(FreeCountryKey + "=" + FreeCountry) // 0.12.0-free-configs
 		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }

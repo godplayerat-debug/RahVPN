@@ -650,7 +650,7 @@ internal sealed class Candidate : IDisposable
 		{
 			var dir = Path.Combine(Paths.Root, "id", Name);
 			var io = RealFreeIo(dir);
-			var budget = FreeConfig.For(Methods.ScanSeconds, Methods.ConnectSeconds, Methods.FullScan);
+			var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);
 			string cc = FreeConfig.Country(Methods.FreeCountry);
 			Stage = "دریافت و آزمون کانفیگ‌های رایگان";
 			var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);

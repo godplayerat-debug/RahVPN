@@ -1682,7 +1682,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, cfCombo, freeCombo }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, cfCombo }.Append(freeCombo).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

@@ -474,7 +474,7 @@ namespace Rah
 			Ok("engine: Mode.Free = one xray candidate, never in Auto", eng.Contains("if (m == Mode.Free)\n\t\t{\n\t\t\tif (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(true));\n\t\t\treturn l;\n\t\t}")
 				&& !eng.Contains("Mode.Auto, Mode.Free") && !eng.Contains("auto, Mode.Free"));
 			Ok("engine: RunAsync → RunFreeAsync", eng.Contains("if (Free) return await RunFreeAsync(ct);"));
-			Ok("engine: pick uses the user's scan time / connect wait / scan kind and country", eng.Contains("var budget = FreeConfig.For(Methods.ScanSeconds, Methods.ConnectSeconds, Methods.FullScan);")
+			Ok("engine: pick uses the user's scan time / connect wait / scan kind and country", eng.Contains("var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);")
 				&& eng.Contains("string cc = FreeConfig.Country(Methods.FreeCountry);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);"));
 			Ok("engine: best + backups config on the engine port", eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port), new UTF8Encoding(false));") && eng.Contains("Name = \"free\"; Port = FreeConfig.EnginePort; Free = free; exe = \"xray.exe\";"));
 			Ok("engine: exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(cc, t.Loc))"));
@@ -492,7 +492,7 @@ namespace Rah
 			Ok("ui: country row only in this mode", mf.Contains("freeShown = freeCombo != null && m == Mode.Free;") && mf.Contains("if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc);"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));
-			Ok("ui: locked while connecting", mf.Contains("new Control[] { optBranch, optStrat, optDns, cfCombo, freeCombo }"));
+			Ok("ui: locked while connecting", mf.Contains("new Control[] { optBranch, optStrat, optDns, cfCombo }.Append(freeCombo).Concat(rt"));
 			Ok("ui: «خودکار» first in the list", mf.Contains("new[] { new Opt(\"\", FreeConfig.Title(\"\"),"));
 			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:"));
 			Ok("ui: source + licence named in the log", mf.Contains("منبع github.com/{FreeConfig.Repo} (MIT)"));

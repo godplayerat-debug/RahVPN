@@ -18,6 +18,11 @@ same CI failure twice → stop and report).
 
 ## Status
 (updated with every push — newest first)
+- FIX after CI 50837740741 (unit-cf failed: cftest wiring check «locked while connecting» looked for the exact text
+  `new Control[] { optBranch, optStrat, optDns, cfCombo }`): free combo now added with `.Append(freeCombo)`; Methods.Lines keeps the
+  `"scan.kind=" + ScanKind.Format(FullScan) }` text uimutants needs (free.country via `.Append`); Engines budget line uses named args so
+  appmutants' first-match `Methods.ConnectSeconds, Methods.FullScan);` still hits the race budget. Checked every other *mutants.ps1
+  pattern still exists; cftest/stabtest/racetest pass locally. Run 50837740741 cancelled.
 - FINAL (CI on): 131 freetest checks OK; all 102 mutants in tools/freemutants.ps1 killed locally (run in batches with
   `-Only @(...)`, pwsh 7.4 on Linux; RAH_FREE_STOPFIRST=1 makes a mutant stop at its first FAIL). Added checks for stage time caps
   when a socket ignores its timeout, the pool cap keeping previously working configs, and the real SOCKS5 trace probe
