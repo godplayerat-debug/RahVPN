@@ -453,7 +453,11 @@ internal sealed class Candidate : IDisposable
 		catch { return ""; }
 	}
 
-	internal string Title => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	/// <summary>0.12.0-cf: this method runs combined with «مسیر کلادفلر» (the Cloudflare front is up for it; set by Tunnel.StartTunAsync).</summary>
+	internal volatile bool CfFront;
+	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
+	internal string Title => CfPlan.Title(BaseTitle, CfFront);
+	internal string BaseTitle => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -879,6 +883,10 @@ internal sealed class Tunnel : IDisposable
 {
 	Candidate active; Proc singBox;
 	internal Candidate Active => active;
+	/// <summary>0.12.0-cf: mode of this connection (CfPlan: does the winner run combined with «مسیر کلادفلر»).</summary>
+	Mode connMode;
+	/// <summary>0.12.0-cf: the Cloudflare front (rah-outline -mode cf) of a combined method and the method SOCKS port it falls back to.</summary>
+	Proc cfFront; int cfFrontFor;
 	internal bool Alive => ProcessHealth() == null;
 
 	/// <summary>
@@ -1259,7 +1267,7 @@ internal sealed class Tunnel : IDisposable
 
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
-		connIrDirect = irDirect;
+		connIrDirect = irDirect; connMode = mode;
 		var beforeTask = TunProbe.RealIpAsync(6000); // IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64
 		var winner = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		SingBoxConfig.RuleDir = Paths.Engines;
@@ -1375,7 +1383,13 @@ internal sealed class Tunnel : IDisposable
 		while (OurAdapterNames().Contains(tunName, StringComparer.OrdinalIgnoreCase) && goneSw.ElapsedMilliseconds < TunTeardown.GoneWaitMs) await Task.Delay(150, ct);
 		if (goneSw.ElapsedMilliseconds > 300) log.Report($"… صبر برای حذف کامل کارت قبلی ({goneSw.Elapsed.TotalSeconds:0.0} ثانیه)");
 		lastTunName = tunName; currentTunName = tunName;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk), new UTF8Encoding(false)); }
+		// 0.12.0-cf: «مسیر کلادفلر» of a manual mode — the front runs outside the TUN (its rah-outline/ciadpi are our engines → direct), sing-box
+		// sends Cloudflare's ranges (TCP 80/443) to it; everything else, and every edge failure, goes through this method's SOCKS
+		bool onlySplit = Split.OnlyMode && Split.Active;
+		bool cfWant = CfPlan.Runs(connMode, Methods.Route(CfPlan.Key(connMode)), c.Hybrid, c.Direct && c.Pure, onlySplit);
+		bool cfUp = await EnsureFrontAsync(cfWant, c, log, ct);
+		c.CfFront = cfUp;
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp)), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();
@@ -1389,6 +1403,49 @@ internal sealed class Tunnel : IDisposable
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
 		log.Report($"کارت TUN بالا آمد («{tunName}»، {tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
+	}
+
+	/// <summary>
+	/// 0.12.0-cf: start / keep / restart / stop the Cloudflare front for method c (CfPlan.FrontStep). True when the front is up for c
+	/// (its SOCKS port listens). A front that does not come up never blocks the connection: the method runs alone (logged).
+	/// </summary>
+	async Task<bool> EnsureFrontAsync(bool want, Candidate c, IProgress<string> log, CancellationToken ct)
+	{
+		var f = cfFront;
+		switch (CfPlan.FrontStep(want, f != null, f != null && !f.Exited, cfFrontFor, c.Port))
+		{
+			case CfPlan.Step.None: return false;
+			case CfPlan.Step.Keep: return true;
+			case CfPlan.Step.Stop: StopFront(); return false;
+			case CfPlan.Step.Restart: StopFront(); break;
+		}
+		string exe = Paths.Engine("rah-outline.exe"), dpi = Paths.Engine("ciadpi.exe");
+		if (!File.Exists(exe) || !File.Exists(dpi)) { log?.Report("⚠ مسیر کلادفلر: rah-outline.exe/ciadpi.exe پیدا نشد؛ همهٔ سایت‌ها از " + c.Name); return false; }
+		var sw = Stopwatch.StartNew();
+		WaitPortFree(CfPlan.FrontPort, 3000);
+		try
+		{
+			string dir = Path.Combine(Paths.Root, "id", CfPlan.LogName);
+			Directory.CreateDirectory(dir);
+			cfFront = new Proc(exe, CfPlan.FrontArgs(c.Port, dpi, dir, BpbWarpScan.NetKey(NetWatch.UplinkId)), CfPlan.LogName);
+			cfFrontFor = c.Port;
+		}
+		catch (Exception ex) { cfFront = null; cfFrontFor = 0; log?.Report("⚠ مسیر کلادفلر اجرا نشد (" + ex.Message + ")؛ همهٔ سایت‌ها از " + c.Name); return false; }
+		while (sw.ElapsedMilliseconds < CfPlan.ReadyWaitMs)
+		{
+			var fr = cfFront;
+			if (fr == null || fr.Exited) break;
+			if (PortListening(CfPlan.FrontPort)) { log?.Report(CfPlan.UpLine(c.Name, c.Port, sw.Elapsed.TotalSeconds)); return true; }
+			await Task.Delay(100, ct);
+		}
+		log?.Report("⚠ مسیر کلادفلر بالا نیامد (" + LastLines(CfPlan.LogName, 2) + ")؛ همهٔ سایت‌ها از " + c.Name);
+		StopFront();
+		return false;
+	}
+	void StopFront() { var f = cfFront; cfFront = null; cfFrontFor = 0; try { f?.Dispose(); } catch { } }
+	static bool PortListening(int port)
+	{
+		try { return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port); } catch { return false; }
 	}
 
 	/// <summary>
@@ -1490,6 +1547,9 @@ internal sealed class Tunnel : IDisposable
 		if (active == null || singBox == null) return Err.SingBoxDied;
 		if (singBox.Exited) return Err.SingBoxDied;
 		if (!active.EngineAlive) return Err.EngineDied;
+		// 0.12.0-cf: the Cloudflare front of a combined method died → engine death (recovery; StartTun brings the front back)
+		var fr = cfFront;
+		if (CfPlan.FrontDead(fr != null, fr != null && fr.Exited)) return Err.EngineDied;
 		return null;
 	}
 
@@ -1525,10 +1585,12 @@ internal sealed class Tunnel : IDisposable
 		// 0.11.6: قطع موازی — sing-box (Ctrl+C، حداکثر ۳ ثانیه، بعد اجباری) و موتور روش هم‌زمان بسته می‌شوند (قبلاً پشت‌سرهم، تا ۱۲+۸ ثانیه)
 		var sw = Stopwatch.StartNew();
 		var sb = singBox; var a = active; singBox = null; active = null; currentTunName = null;
+		var fr = cfFront; cfFront = null; cfFrontFor = 0; // 0.12.0-cf: the Cloudflare front closes with the method (Ctrl+C: ciadpi writes its memory)
 		bool had = sb != null;
 		var jobs = new List<Task>(); bool forced = false;
 		if (sb != null) jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));
 		if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
+		if (fr != null) jobs.Add(Task.Run(() => fr.StopGracefully(TunTeardown.StopWaitMs)));
 		try { Task.WaitAll(jobs.ToArray(), 15000); } catch { }
 		if (!had && !TunPresent()) return;
 		NetFix.AfterStop(log, sw, probe: repair, forced: forced);

@@ -78,6 +78,14 @@ func newCloudflareFront(dpi transport.StreamDialer, fbKind routeKind, fb func(ct
 	return h, cfPool
 }
 
+// frontStrategy: the edge needs ByeDPI's TLS desync, so the front never runs on "dns" (no desync) or without a strategy.
+func frontStrategy(s string) string {
+	if s == "" || s == "dns" {
+		return "auto"
+	}
+	return s
+}
+
 // runCloudflareFront runs -mode cf until ctx ends. Exit codes as main: 5 bad flags, 6 ciadpi.
 func runCloudflareFront(ctx context.Context, st *state, srv *socksServer, o cfFrontOpts) int {
 	st.mode.Store("cf")
@@ -85,10 +93,7 @@ func runCloudflareFront(ctx context.Context, st *state, srv *socksServer, o cfFr
 		logf("RAH_NO_STRATEGY -mode cf needs -cf-fallback (the chosen method's SOCKS5 address)")
 		return 5
 	}
-	strategy := o.strategy
-	if strategy == "" || strategy == "dns" {
-		strategy = "auto" // the edge needs the desync
-	}
+	strategy := frontStrategy(o.strategy)
 	logf("RAH_MODE cf (Cloudflare-hosted sites → clean Cloudflare edge IP + ByeDPI, no server; everything else and every edge failure → %s)", o.fallback)
 	dpiAddr, err := startDirectEngine(ctx, st, o.ciadpi, strategy, o.listen, o.cache)
 	if err != nil {

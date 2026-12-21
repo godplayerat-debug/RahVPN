@@ -45,6 +45,46 @@ internal static class CfPlan
 		=> $"-mode cf -listen 127.0.0.1:{FrontPort} -cf-fallback 127.0.0.1:{fallbackPort} -direct-strategy auto -ciadpi \"{ciadpiExe}\""
 			+ $" -cache \"{dir}\\strategy\" -cf-cache \"{dir}\\cf-{netKey}.txt\"";
 
-	/// <summary>Title shown for a combined method («WireGuard + مسیر کلادفلر»); never «مستقیم».</summary>
-	internal static string Title(string methodTitle) => methodTitle + " + مسیر کلادفلر";
+	/// <summary>Log name of the front (logs\cf-front.log) and its own folder under id\ (strategy memory + clean IPs per network).</summary>
+	internal const string LogName = "cf-front";
+	/// <summary>How long StartTun waits for the front's SOCKS port (it is ready at once; its scan runs in the background).</summary>
+	internal const int ReadyWaitMs = 4000;
+
+	/// <summary>
+	/// Does the front run for this connected method? <see cref="Combined"/>, and not in split «only these through the tunnel»: there sing-box
+	/// drops the Cloudflare rule (other apps stay direct), so a front would serve nothing.
+	/// </summary>
+	internal static bool Runs(Mode m, string choice, bool hybrid, bool pureDirect, bool onlySplit) => Combined(m, choice, hybrid, pureDirect) && !onlySplit;
+
+	/// <summary>Direct mode with the exit «مستقیم (بدون سرور)»: the only branch is direct-pure, which has the route built in (the row changes nothing).</summary>
+	internal static bool BuiltIn(Mode m, string directBranch) => m == Mode.Direct && directBranch == "direct";
+
+	internal enum Step { None, Start, Keep, Restart, Stop }
+	/// <summary>
+	/// What StartTun does with the front for the method on fallbackPort: keep a live front of the same method (recovery, TUN restart), restart
+	/// a dead one or one of another method (TunGate moved to the next method), stop it when this method does not want it.
+	/// </summary>
+	internal static Step FrontStep(bool want, bool running, bool alive, int runningFor, int fallbackPort)
+		=> !want ? (running ? Step.Stop : Step.None)
+			: !running ? Step.Start
+			: alive && runningFor == fallbackPort ? Step.Keep : Step.Restart;
+
+	/// <summary>Port sing-box sends Cloudflare's ranges to: the front only when it is up (a front that did not start → the method alone).</summary>
+	internal static int ConfigPort(bool frontUp) => frontUp ? FrontPort : 0;
+
+	/// <summary>A dead front of a combined connection is an engine death (ProcessHealth → recovery, which brings the front back in StartTun).</summary>
+	internal static bool FrontDead(bool running, bool exited) => running && exited;
+
+	/// <summary>Title shown for a method: combined → «WireGuard + مسیر کلادفلر»; never «مستقیم» (only the serverless Direct is Direct).</summary>
+	internal static string Title(string methodTitle, bool combined)
+	{
+		if (!combined) return methodTitle;
+		// defensive: a combined method's exit is the method's tunnel for everything but the edge, so «اتصال مستقیم» would be a false label
+		methodTitle = (methodTitle ?? "").Replace("اتصال مستقیم", "ByeDPI").Replace("مستقیم", "ByeDPI");
+		return methodTitle + " + مسیر کلادفلر";
+	}
+
+	/// <summary>Log line when the front came up for a method.</summary>
+	internal static string UpLine(string method, int fallbackPort, double sec)
+		=> $"مسیر کلادفلر روشن: سایت‌های پشت کلادفلر از IP تمیز کلادفلر + ByeDPI (بی‌سرور، پورت {FrontPort})؛ بقیه و هر شکست از {method} (پورت {fallbackPort})، {sec:0.0} ثانیه";
 }

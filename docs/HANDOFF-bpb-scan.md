@@ -188,18 +188,30 @@ Never waits the engine's readiness; nothing found → normal path, rescan every 
   re-pointed to the new code, +16 new (last resort ×3, Direct mode ×13 incl. app/engine wiring); all killed locally (Linux arm64, Go 1.26.12).
 - Licence: SenPaiScanner NOTICE extended (Direct mode, last resort).
 
-### Stage 2 — manual combination (WIP, user request 2026-12-21)
+### Stage 2 — manual combination (user request 2026-12-21) — DONE on the branch, not released
 Goal: «مسیر کلادفلر» as a MANUAL option for every manual mode (WireGuard, MASQUE, Psiphon, Outline, Direct NAT64/Psiphon branches, foreign exit):
 Cloudflare ranges (TCP 80/443) → clean CF edge + ByeDPI, everything else and every edge failure → the chosen method's tunnel. Auto unchanged;
 Hybrid / serverless Direct keep their built-in route; a combined method is never labelled «مستقیم».
-- DONE (engine): `rah-outline -mode cf -cf-fallback 127.0.0.1:<method SOCKS> -ciadpi … -cf-cache …` (cfroute.go `runCloudflareFront`,
-  front engine `newCloudflareFront` with `routeTunnel`; ready at once, scan in background; names resolved by DoH through the tunnel; never
-  Direct). Test TestHybridCloudflareFrontCombined + wiring.
-- DONE (app, not wired yet): src/app/Rah/CfPlan.cs (FrontPort 10880, Ranges = engine list, Offered/Key/Combined/FrontArgs/Title),
-  Methods.CfRoutes + RouteKeys `cf.<mode>` (default off), SingBoxConfig.Build(cfPort): outbound `cf` + rule ip_cidr CF ranges tcp 80/443 → cf
-  after Iran/split rules, not in only-mode; cfgtest modes cf/cfonly/cfranges (sing-box 1.14.7 `check` OK locally). CfPlan.cs added to
-  cfgtest/stabtest/wstest projects (SingBoxConfig uses it).
-- LEFT: Engines.cs Tunnel (connMode; start/keep/stop the front Proc per winner port in StartTunAsync, pass cfPort; ProcessHealth counts a
-  dead front as engine death → recovery restarts it; Dispose); MainForm UI row «مسیر کلادفلر» for manual modes + log line + title via
-  CfPlan.Title; tools/cftest + tools/cfmutants.ps1 + CI step (unit-race) + cfgtest checks in build-test (rule present, ranges = engine's);
-  hybridmutants for -mode cf; docs/NOTICE.
+- Engine: `rah-outline -mode cf -cf-fallback 127.0.0.1:<method SOCKS> -ciadpi … -cf-cache …` (cfroute.go `runCloudflareFront`, front engine
+  `newCloudflareFront` with `routeTunnel`; ready at once, scan in background; names resolved by DoH through the tunnel; never Direct; exit 5
+  without -cf-fallback; `frontStrategy`: "dns"/empty → "auto", the edge always gets the desync). Sanctioned services and Google hosts never
+  go to the edge (they keep the method's exit).
+- App: src/app/Rah/CfPlan.cs — FrontPort 10880 (+ciadpi 10881), Ranges = engine list, Offered/Key/Combined, `Runs` (+ not in split
+  «only these through the tunnel»), `BuiltIn` (Direct exit «direct»), `FrontStep` (None/Start/Keep/Restart/Stop), `ConfigPort`, `FrontDead`,
+  `Title(title, combined)` («… + مسیر کلادفلر», «مستقیم» never kept), FrontArgs, UpLine. Methods.CfRoutes + RouteKeys `cf.<mode>` (default off,
+  methods.txt). SingBoxConfig.Build(cfPort): outbound `cf` + ip_cidr rule TCP 80/443 → cf after app/split/Iran rules; none in only-mode.
+- Engines.cs Tunnel: `connMode` (ConnectAsync); StartTunAsync → `EnsureFrontAsync` (front Proc `cf-front`, logs\cf-front.log, id\cf-front\
+  for its ByeDPI memory + clean IPs per network; waits ≤ 4 s for its SOCKS; a front that does not come up → the method alone, logged) before
+  sing-box, `cfPort: CfPlan.ConfigPort(cfUp)`, `c.CfFront` → Candidate.Title; restart when TunGate moves to the next method or the front died;
+  ProcessHealth: dead front = Err.EngineDied → engine recovery (StartTunForRecovery brings the front back); Dispose stops it (Ctrl+C, parallel).
+- MainForm: row «مسیر کلادفلر» (combo خاموش/روشن + hint) for every manual mode after the method's own options; hidden in Auto/Hybrid; in
+  Direct with exit «مستقیم (بدون سرور)» the hint says it is built in; saved per mode, locked while connecting, logged at connect and on change.
+- Tests: tools/cftest (net8; 90+ checks: modes, combination rules, front lifecycle, title never «مستقیم», args, ranges = engine's
+  cloudflare.go, port free, settings, sing-box rule/order/only-mode, Engines.cs + MainForm.cs wiring) + tools/cfmutants.ps1 (44 mutants, all
+  killed locally, Linux arm64 .NET 8.0.428); CI job `unit-cf`. Go: TestHybridCloudflareFrontFlags + FrontCombined case x.firebaseio.com;
+  hybridmutants +13 «CF front» mutants (105 total), all killed locally (Go 1.26.12). build-test sing-box step: sb-cf.json / sb-cf-only.json
+  checked (front outbound 10880, rule after Iran rules, TCP 80/443, ranges = engine = CfPlan, none in only-mode). layouttest: the row is
+  the last option row of every manual mode, absent in Auto/Hybrid; Psiphon scroll/squeeze no longer asserted (at the 720 px limit).
+- NOT verified: real connect with the front on (no Iran network / no TUN in sandbox); CI GUI tests run with the option off (default).
+- LEFT / ideas: an app-level REPRO (appmutants) that connects WireGuard with cf.wireguard=on on the runner and checks that a Cloudflare IP
+  leaves via the front (cf-front.log `cf=`) — needs a working method on the runner; Android has no equivalent yet.

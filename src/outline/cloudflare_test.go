@@ -515,6 +515,7 @@ func TestHybridCloudflareFrontCombined(t *testing.T) {
 		{"203.0.113.7:443", "www.bbc.com"},          // not on Cloudflare
 		{"104.16.132.229:8443", "alt-port.example"}, // Cloudflare address, other port
 		{cfIP, "play.googleapis.com"},               // sanctioned Google service keeps the method's exit
+		{cfIP, "x.firebaseio.com"},                  // sanctioned service outside the Google route's suffixes: the method's exit too
 		{cfIP, "www.youtube.com"},                   // Google host
 	} {
 		if got, err := request(t, r.srv, c.dst, clientHello(t, c.sni)); err != nil || got != "\x16TUNNEL" {
@@ -618,6 +619,7 @@ func cfModesWiring(main string) error {
 		`if *modeFlag == "direct" && nat == nil && *cfCache != "" && !*noCF && *dpiStrategy != "dns" {`,
 		`startDirectCloudflare(ctx, srv, ciadpiAddr(*listen), resolver, *cfCache)`,
 		`code := runCloudflareFront(ctx, st, srv, cfFrontOpts{listen: *listen, ciadpi: *dpiExe, strategy: *dpiStrategy, cache: *cacheFile, cfCache: *cfCache, fallback: *cfFallback})`,
+		`if *modeFlag != "outline" && *modeFlag != "direct" && *modeFlag != "hybrid" && *modeFlag != "cf" {`,
 	} {
 		if !strings.Contains(main, w) {
 			return errors.New("main.go: missing " + w)
@@ -659,5 +661,29 @@ func TestHybridCloudflareModesWiring(t *testing.T) {
 	// the front is ready at once (before its scan): until the first clean IP every connection goes through the chosen method
 	if !strings.Contains(fs, "st.ready.Store(true) // ready at once") {
 		t.Fatal("cf front not ready at once")
+	}
+}
+
+// 0.12.0-cf stage 2: the front (-mode cf) never runs without the chosen method's SOCKS (it would have nowhere to send the rest:
+// exit 5 before ciadpi starts), and the edge always gets ByeDPI's desync (a "dns" / empty strategy becomes "auto")
+func TestHybridCloudflareFrontFlags(t *testing.T) {
+	st := &state{}
+	srv, err := newSocksServer("127.0.0.1:0", st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if code := runCloudflareFront(ctx, st, srv, cfFrontOpts{listen: "127.0.0.1:0", ciadpi: "no-such-ciadpi.exe", strategy: "auto"}); code != 5 {
+		t.Fatalf("-mode cf without -cf-fallback: exit %d, want 5", code)
+	}
+	if st.ready.Load() {
+		t.Fatal("-mode cf without -cf-fallback reported ready")
+	}
+	for in, want := range map[string]string{"": "auto", "dns": "auto", "auto": "auto", "tlsrec": "tlsrec", "disorder": "disorder"} {
+		if got := frontStrategy(in); got != want {
+			t.Fatalf("frontStrategy(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

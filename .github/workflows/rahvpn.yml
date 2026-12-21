@@ -174,6 +174,31 @@ jobs:
           $cf = (& engines/rah-outline.exe -print-cloudflare-ranges) | Where-Object { $_ }
           if ($cf.Count -ne 22 -or -not ($cf -contains '104.16.0.0/13') -or -not ($cf -contains '2606:4700::/32')) { "ENGINE CLOUDFLARE RANGES: $($cf -join ' ')"; exit 1 }
           "hybrid rule order ok (foreign-exit $iFx < ir $iIr < google $iG < final proxy; $($cf.Count) Cloudflare ranges in the engine)" | Tee-Object -Append singbox-check.log
+          # 0.12.0-cf stage 2: a manual method (WireGuard 10813) combined with «مسیر کلادفلر» — Cloudflare's ranges (TCP 80/443) → the front
+          # (rah-outline -mode cf, 10880) after the app / Iran rules, the rest → the method; same ranges as the engine; none in only-mode
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- cf > sb-cf.json
+          & engines/sing-box.exe check -c sb-cf.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $cj = Get-Content sb-cf.json -Raw | ConvertFrom-Json
+          $co = $cj.outbounds | Where-Object { $_.tag -eq 'cf' }
+          if ($co.type -ne 'socks' -or $co.server_port -ne 10880) { "CF FRONT OUTBOUND MISSING"; exit 1 }
+          if (($cj.outbounds | Where-Object { $_.tag -eq 'proxy' }).server_port -ne 10813 -or $cj.route.final -ne 'proxy') { "CF: THE REST NOT THROUGH THE METHOD"; exit 1 }
+          $crs = @($cj.route.rules)
+          $iC = [array]::FindIndex($crs, [Predicate[object]]{ param($x) $x.outbound -eq 'cf' })
+          $iCir = [array]::FindIndex($crs, [Predicate[object]]{ param($x) $x.outbound -eq 'direct' -and ($x.domain_suffix -contains 'ir') })
+          if ($iC -lt 0 -or $iCir -lt 0 -or $iC -lt $iCir) { "CF RULE ORDER (ir=$iCir cf=$iC)"; exit 1 }
+          $cr = $crs[$iC]
+          if ($cr.network -ne 'tcp' -or ((@($cr.port) | Sort-Object) -join ',') -ne '80,443') { "CF RULE NOT TCP 80/443: $($cr | ConvertTo-Json -Compress)"; exit 1 }
+          $cdiff = Compare-Object $cf @($cr.ip_cidr)
+          if ($cdiff) { "CLOUDFLARE RANGES DIFFER (engine vs sing-box): $($cdiff | Out-String)"; exit 1 }
+          $cfApp = (dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- cfranges) | Where-Object { $_ }
+          if (Compare-Object $cf $cfApp) { "CLOUDFLARE RANGES DIFFER (engine vs CfPlan)"; exit 1 }
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- cfonly > sb-cf-only.json
+          & engines/sing-box.exe check -c sb-cf-only.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ((Get-Content sb-cf-only.json -Raw | ConvertFrom-Json).route.rules | Where-Object { $_.outbound -eq 'cf' }) { "CF RULE IN ONLY-MODE (captures other apps)"; exit 1 }
+          if ((Get-Content sb-default.json -Raw) -match '"cf"') { "DEFAULT CONFIG HAS THE CLOUDFLARE FRONT"; exit 1 }
+          "cf config ok (front 10880, rule $iC after ir $iCir, $($cf.Count) ranges = engine = CfPlan, none in only-mode)" | Tee-Object -Append singbox-check.log
           # split «only these through the tunnel» + hybrid: no global Google rule / QUIC reject (other apps stay direct)
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- hybridonly > sb-hybrid-only.json
           & engines/sing-box.exe check -c sb-hybrid-only.json 2>&1 | Tee-Object -Append singbox-check.log
@@ -418,6 +443,27 @@ jobs:
         if: always()
         with: { name: test-logs-unit-race, path: '*.log' }
 
+  unit-cf:
+    # 0.12.0-cf stage 2: «مسیر کلادفلر» as a manual option combined with every manual method (CfPlan / Methods / SingBoxConfig + app
+    # wiring) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Cloudflare route manual combination unit test (0.12.0-cf — every manual mode, default off, never Auto/Hybrid/serverless Direct, never «مستقیم», front start/keep/restart/stop, dead front = engine death, sing-box rule, settings, UI row + app wiring) + mutants, net8
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          dotnet run --project tools/cftest/cftest.csproj --configfile NuGet.Config 2>&1 | Tee-Object cf-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/cfmutants.ps1 2>&1 | Tee-Object -Append cf-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-cf, path: '*.log' }
+
   unit-stab:
     # Tests-plus: stability / telemetry+update / ping display / UI offscreen unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
@@ -540,7 +586,7 @@ jobs:
 
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
-    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab]   # the universal zip only when every test job passed
+    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab, unit-cf]   # the universal zip only when every test job passed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -571,7 +617,7 @@ jobs:
   suite-report:
     # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's
     # C:\RahVPN-build\full\report.html; artifact «suite-report».
-    needs: [build-test, unit-go, unit-race, unit-stab, windows-arm64, worker-test, windows-universal]
+    needs: [build-test, unit-go, unit-race, unit-stab, unit-cf, windows-arm64, worker-test, windows-universal]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

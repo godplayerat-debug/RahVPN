@@ -25,3 +25,6 @@ are then sent to the best clean edge with their own SNI/Host; WARP takes over wh
 own address) only when the edge and WARP both failed (0.12.0-cf). The same route is in Direct mode (the serverless branch only,
 src/outline/cfroute.go): Cloudflare-hosted sites (a Cloudflare address, or a name whose DNS answer is one) go to the clean edge,
 and Direct takes over when the edge fails.
+0.12.0-cf stage 2: the same scan and route also run as a manual option («مسیر کلادفلر») in front of any manual method (WireGuard,
+MASQUE, Psiphon, Outline, the NAT64/Psiphon branches of Direct, foreign exit): `rah-outline -mode cf` (src/outline/cfroute.go)
+sends Cloudflare-hosted sites to the clean edge and everything else, and every edge failure, through the chosen method's tunnel.
