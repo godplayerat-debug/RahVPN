@@ -149,9 +149,10 @@ internal static class Methods
 
 	/// <summary>0.11.5-test: تنظیم «زمان اسکن» (۱۰ / ۲۰ / ۳۰ ثانیه، ۰ = بدون محدودیت)؛ جدول ScanLevel. پیش‌فرض ۳۰.</summary>
 	internal static int ScanSeconds = ScanLevel.Default;
-	/// <summary>0.11.6: تنظیم «مهلت اتصال» (۰ = خودکار؛ جدول ConnectWait). کلید connect.wait.</summary>
+	/// <summary>0.11.6: تنظیم «مهلت اتصال» (۰ = خودکار؛ جدول ConnectWait). کلید connect.wait. 0.12.0-conn-time: پیش‌فرض ‎-10 = «خودکار (حداقل ۱۰ ثانیه)»؛
+	/// مقدار ذخیره‌شده (هر چه باشد، از جمله ۰) دست نمی‌خورد.</summary>
 	internal static int ConnectSeconds = ConnectWait.Default;
-	/// <summary>0.11.6 exit-prefs: تنظیم «نوع اتصال» (true = اسکن کامل تا زمان تعیین‌شده؛ پیش‌فرض اسکن سریع). کلید scan.kind؛ جدول ScanKind.</summary>
+	/// <summary>0.11.6 exit-prefs: تنظیم «نوع اتصال» (true = اسکن کامل تا زمان تعیین‌شده؛ 0.12.0-conn-time: پیش‌فرض اسکن کامل، مقدار ذخیره‌شده دست نمی‌خورد). کلید scan.kind؛ جدول ScanKind.</summary>
 	internal static bool FullScan = ScanKind.Default;
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
 

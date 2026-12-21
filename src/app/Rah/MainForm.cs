@@ -285,21 +285,22 @@ internal sealed class MainForm : Form
 		look.DropDown.Renderer = new DarkRenderer();
 		// 0.11.5-test: «زمان اسکن» (۱۰ / ۲۰ / ۳۰ ثانیه / بدون محدودیت): سقف اتصال تا انتخاب روش، در خودکار و هر روش دستی (جدول ScanLevel)
 		var scanTime = new ToolStripMenuItem("زمان اسکن و انتخاب روش");
-		scanItems = ScanLevel.Options.Select(o => { var it = new ToolStripMenuItem(ScanLevel.For(o).Title) { Tag = o }; it.Click += (s, e) => SetScanSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		scanItems = ScanLevel.Options.Select(o => { var it = new ToolStripMenuItem(SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)) { Tag = o }; it.Click += (s, e) => SetScanSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		scanTime.DropDownItems.AddRange(scanItems);
 		scanTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)scanTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)scanTime.DropDown).ShowImageMargin = false;
 		scanTime.DropDown.Renderer = new DarkRenderer();
 		scanTime.DropDownOpening += (s, e) => { foreach (var it in scanItems) it.Checked = (int)it.Tag == Methods.ScanSeconds; };
 		// 0.11.6: «مهلت اتصال» (خودکار / ۳۰ / ۶۰ / ۹۰ / ۱۲۰ / ۱۸۰ ثانیه): سقف وصل شدن اولین روش، جدا از زمان اسکن
+		// 0.12.0-conn-time: + «پیش‌فرض: خودکار (حداقل ۱۰ ثانیه)» (انتخاب نه پیش از ثانیهٔ ۱۰)، ۱۰ و ۱۵ ثانیه؛ گزینهٔ پیش‌فرض هر منو «پیش‌فرض: …»
 		var waitTime = new ToolStripMenuItem("مهلت اتصال");
-		waitItems = ConnectWait.Options.Select(o => { var it = new ToolStripMenuItem(ConnectWait.Title(o)) { Tag = o }; it.Click += (s, e) => SetConnectSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		waitItems = ConnectWait.Options.Select(o => { var it = new ToolStripMenuItem(ConnectWait.MenuTitle(o)) { Tag = o }; it.Click += (s, e) => SetConnectSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		waitTime.DropDownItems.AddRange(waitItems);
 		waitTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)waitTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)waitTime.DropDown).ShowImageMargin = false;
 		waitTime.DropDown.Renderer = new DarkRenderer();
 		waitTime.DropDownOpening += (s, e) => { foreach (var it in waitItems) it.Checked = (int)it.Tag == Methods.ConnectSeconds; };
-		// 0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» — اسکن کامل تا پایان زمان اسکن و بعد بهترین، یا اسکن سریع و اتصال سریع (پیش‌فرض، رفتار قبلی)
+		// 0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» — اسکن کامل تا پایان زمان اسکن و بعد بهترین (0.12.0-conn-time: پیش‌فرض)، یا اسکن سریع و اتصال سریع
 		var kindMenu = new ToolStripMenuItem("نوع اتصال");
-		kindItems = new[] { false, true }.Select(f => { var it = new ToolStripMenuItem(ScanKind.Title(f)) { Tag = f }; it.Click += (s, e) => SetFullScan((bool)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		kindItems = new[] { false, true }.Select(f => { var it = new ToolStripMenuItem(ScanKind.MenuTitle(f)) { Tag = f }; it.Click += (s, e) => SetFullScan((bool)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		kindMenu.DropDownItems.AddRange(kindItems);
 		kindMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowImageMargin = false;
 		kindMenu.DropDown.Renderer = new DarkRenderer();

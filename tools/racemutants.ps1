@@ -5,9 +5,10 @@
 param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount)))
 $ErrorActionPreference = 'Stop'
 $files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs'
-  sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'; bpbscan = 'src/app/Rah/BpbWarpScan.cs' }
+  sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'; bpbscan = 'src/app/Rah/BpbWarpScan.cs'
+  mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs' }
 # 0.12.0-e203: 'eng' is not compiled by racetest; its wiring checks read the mutated copy named in <mutant>/rah-src-override.txt
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null }
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null; mf = $null; me = $null }
 # 0.12.0-throttle: 'sg' (ScanGate.cs) is compiled by racetest; 'wsscan' / 'bpbscan' are wiring-only (read through rah-src-override.txt like 'eng')
 $mutants = [ordered]@{
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
@@ -53,7 +54,7 @@ $mutants = [ordered]@{
   'full-scan-ignored' = @('judge', 'var fe = Total.HasValue ? Total.Value - Reserve - Phase2Room : first + FullUnlimitedWait;', 'var fe = first + LateGrace;')
   'full-scan-no-phase2-room' = @('judge', 'Total.Value - Reserve - Phase2Room', 'Total.Value - Reserve')
   'full-scan-few-finalists' = @('judge', 'internal int Finalists => Full ?', 'internal int Finalists => false ?')
-  'scan-kind-not-parsed' = @('judge', 'internal static bool Parse(string v) => string.Equals((v ?? "").Trim(), FullId, StringComparison.OrdinalIgnoreCase);', 'internal static bool Parse(string v) => false;')
+  'scan-kind-not-parsed' = @('judge', '		var t = (v ?? "").Trim();', '		return Default; var t = (v ?? "").Trim();')
   # 0.11.9: direct-psiphon wins phase 2 only when >= 60% better (was 40%) than the best other healthy finalist, except the user's explicit Psiphon exit
   'psiphon-phase2-no-margin' = @('judge', '		if (psiphonHandicap)', '		if (false)')
   'psiphon-margin-too-small' = @('judge', 'psiphonScore <= bestOther * (1 - PsiphonPhase2Margin)', 'psiphonScore <= bestOther * (1 - 0.40)')
@@ -172,6 +173,33 @@ $mutants = [ordered]@{
   'throttle-bpb-no-turn' = @('bpbscan', 'using var slot = turn == null ? null : await turn(ct).ConfigureAwait(false);', 'IDisposable slot = null;')
   'throttle-bpb-n64-cache-late' = @('bpbscan', 'r.ByCc[g.Cc] = c; onGateway?.Invoke(g.Cc, c);', 'r.ByCc[g.Cc] = c;')
   'throttle-bpb-n64-scan-not-reported' = @('bpbscan', 'r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);', 'r.ByCc[g.Cc] = o;')
+  # 0.12.0-conn-time (field log 2026-12-21 14:33: «اسکن کامل تا زمان تعیین‌شده» + 10 s picked at 6.5 s): the pick waits for the scan time in full
+  # scan (and for second 10 with «خودکار (حداقل ۱۰ ثانیه)»); one family keeps phase 1 open; connect wait + 10 / 15 s; new defaults labelled «پیش‌فرض:»
+  'conntime-full-picks-before-scan-time' = @('judge', '			if (Full && Total.HasValue) { var s = Total.Value - Reserve; if (s > t) t = s; }', '')
+  'conntime-second-family-no-phase2-room' = @('judge', 'internal TimeSpan RoomAfterPhase1(int groups) => groups >= 2 ? Phase2Room : PingWait;', 'internal TimeSpan RoomAfterPhase1(int groups) => PingWait;')
+  'conntime-judge-ignores-families' = @('judge', 'Budget.Phase1End(entries.Min(e => e.ConnectedAt), entries.Select(e => e.Group).Distinct().Count())', 'Budget.Phase1End(entries.Min(e => e.ConnectedAt), 1)')
+  'conntime-no-hold' = @('judge', 'internal TimeSpan HoldBeforePick(TimeSpan now) => now >= PickNotBefore ? TimeSpan.Zero : PickNotBefore - now;', 'internal TimeSpan HoldBeforePick(TimeSpan now) => TimeSpan.Zero;')
+  'conntime-full-floor-missing' = @('judge', '			if (fe < floor) fe = floor;', '')
+  'conntime-quick-floor-missing' = @('judge', '		if (end < floor) end = floor; // 0.12.0-conn-time', '		// 0.12.0-conn-time')
+  'conntime-no-min10' = @('judge', 'internal static int MinPickSec(int s) => s == AutoMin10 ? MinPick : 0;', 'internal static int MinPickSec(int s) => 0;')
+  'conntime-min10-is-9' = @('judge', 'internal const int MinPick = 10;', 'internal const int MinPick = 9;')
+  'conntime-min10-not-default' = @('judge', 'internal const int Default = AutoMin10;', 'internal const int Default = Auto;')
+  'conntime-no-10-15-options' = @('judge', '{ AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ AutoMin10, Auto, 30, 60, 90, 120, 180 }')
+  'conntime-no-auto-min10-option' = @('judge', '{ AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ Auto, 10, 15, 30, 60, 90, 120, 180 }')
+  'conntime-old-auto-dropped' = @('judge', '{ AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ AutoMin10, 10, 15, 30, 60, 90, 120, 180 }')
+  'conntime-min10-no-upper-limits' = @('judge', 'var legacy = ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);', 'var legacy = ConnectWaitSec != 0 ? TimeSpan.FromSeconds(Math.Abs(ConnectWaitSec)) : Legacy(mode);')
+  'conntime-full-not-default' = @('judge', 'internal const bool Default = true;', 'internal const bool Default = false;')
+  'conntime-quick-not-parsed' = @('judge', '		if (string.Equals(t, Quick, StringComparison.OrdinalIgnoreCase)) return false;', '')
+  'conntime-no-default-prefix' = @('judge', 'internal static string Of(string title, bool isDefault) => isDefault ? DefaultPrefix + title : title;', 'internal static string Of(string title, bool isDefault) => title;')
+  'conntime-prefix-on-every-option' = @('judge', 'internal static string Of(string title, bool isDefault) => isDefault ? DefaultPrefix + title : title;', 'internal static string Of(string title, bool isDefault) => DefaultPrefix + title;')
+  'conntime-min10-title' = @('judge', 's == AutoMin10 ? "خودکار (حداقل ۱۰ ثانیه)" :', 's == AutoMin10 ? "خودکار" :')
+  'conntime-eng-no-hold' = @('eng', '					try { await Task.Delay(holdPick, ct); } catch (OperationCanceledException) { }', '')
+  'conntime-eng-kind-not-applied' = @('eng', 'Methods.ConnectSeconds, Methods.FullScan);', 'Methods.ConnectSeconds, false);')
+  'conntime-mf-wait-menu-no-prefix' = @('mf', 'new ToolStripMenuItem(ConnectWait.MenuTitle(o))', 'new ToolStripMenuItem(ConnectWait.Title(o))')
+  'conntime-mf-kind-menu-no-prefix' = @('mf', 'new ToolStripMenuItem(ScanKind.MenuTitle(f))', 'new ToolStripMenuItem(ScanKind.Title(f))')
+  'conntime-mf-scan-menu-no-prefix' = @('mf', 'SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)', 'ScanLevel.For(o).Title')
+  'conntime-me-old-wait-default' = @('me', 'internal static int ConnectSeconds = ConnectWait.Default;', 'internal static int ConnectSeconds = 0;')
+  'conntime-me-old-kind-default' = @('me', 'internal static bool FullScan = ScanKind.Default;', 'internal static bool FullScan = false;')
 }
 $bad = 0
 $repo = (Get-Location).Path

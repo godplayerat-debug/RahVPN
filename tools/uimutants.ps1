@@ -19,6 +19,11 @@ $mutants = [ordered]@{
   'direct-branch-not-loaded' = @('me', 'case "direct.branch": DirectBranch = Find(DirectModeBranches, v).Id; break;', 'case "direct.branch": break;')
   'scan-kind-not-loaded' = @('me', 'case "scan.kind": FullScan = ScanKind.Parse(v); break;', 'case "scan.kind": break;')
   'scan-kind-not-saved' = @('me', ('"connect.wait=" + ConnectSeconds,' + "`n" + '		"scan.kind=" + ScanKind.Format(FullScan) }'), '"connect.wait=" + ConnectSeconds }')
+  # 0.12.0-conn-time: new defaults for fresh installs / unset keys; saved values kept; connect.wait 10 / 15 / -10 round trip
+  'conntime-wait-not-loaded' = @('me', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'case "connect.wait": break;')
+  'conntime-old-wait-default' = @('me', 'internal static int ConnectSeconds = ConnectWait.Default;', 'internal static int ConnectSeconds = 0;')
+  'conntime-old-kind-default' = @('me', 'internal static bool FullScan = ScanKind.Default;', 'internal static bool FullScan = false;')
+  'conntime-saved-auto-migrated' = @('me', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) && cw != 0 ? ConnectWait.Valid(cw) : ConnectWait.Default; break;')
   'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
 }
 $bad = 0

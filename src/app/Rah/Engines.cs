@@ -1240,6 +1240,9 @@ internal sealed class Tunnel : IDisposable
 				pings[en] = RaceProbe.PingAsync(c.Port, ct); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
 				if (firstOne && pending.Count > 0)
 					log.Report($"مرحلهٔ ۱ (پینگ): تا ثانیهٔ {judge.Phase1End.Value.TotalSeconds:0} روش‌های دیگر هم فرصت دارند");
+				// 0.12.0-conn-time: a second family connected → phase 1 ends earlier to leave room for phase 2 (full scan / pick floor)
+				else if (!firstOne && pending.Count > 0 && p1.HasValue && judge.Phase1End.Value < p1.Value - TimeSpan.FromMilliseconds(50))
+					log.Report($"مرحلهٔ ۱: روش خانوادهٔ دیگری هم وصل شد؛ مرحلهٔ ۱ تا ثانیهٔ {Math.Max(judge.Phase1End.Value.TotalSeconds, clock.Elapsed.TotalSeconds):0} (جای مرحلهٔ ۲ برای مقایسه)");
 			}
 			if (judge.Entries.Count > 0 && !ct.IsCancellationRequested)
 			{
@@ -1298,6 +1301,14 @@ internal sealed class Tunnel : IDisposable
 					if (!w.Stable) log.Report("⚠ آزمون تأخیر روی هیچ نامزدی پایدار نبود؛ بهترین پینگ انتخاب شد");
 					winner = byEntry[w]; winner.RaceKBps = w.KBps;
 					Backups.AddRange(finalists.Where(e => e != w).OrderBy(e => e.Stable ? 0 : 1).ThenBy(e => e.Score).ThenBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Take(2).Select(e => byEntry[e]));
+				}
+				// 0.12.0-conn-time (field log 2026-12-21: full scan + 10 s picked at 6.5 s): the pick is never made before the scan time in
+				// «اسکن کامل تا زمان تعیین‌شده», nor before second 10 with «خودکار (حداقل ۱۰ ثانیه)»; nothing connected until then = picked at once
+				var holdPick = budget.HoldBeforePick(clock.Elapsed);
+				if (holdPick > TimeSpan.Zero)
+				{
+					log.Report($"انتخاب تا ثانیهٔ {budget.PickNotBefore.TotalSeconds:0.#} نگه داشته می‌شود ({(budget.Full && budget.Total.HasValue ? "نوع اتصال: " + ScanKind.Title(true) : "مهلت اتصال: " + ConnectWait.Title(budget.ConnectWaitSec))})");
+					try { await Task.Delay(holdPick, ct); } catch (OperationCanceledException) { }
 				}
 				log.Report($"انتخاب: {winner.Name} در ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»" + (budget.Total.HasValue ? $" (سقف {budget.Total.Value.TotalSeconds:0})" : ""));
 			}

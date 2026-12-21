@@ -84,7 +84,21 @@ static class UiTest
 
 		Console.WriteLine("── exit-prefs 4: «نوع اتصال» (scan.kind) is saved and loaded ──");
 		{
-			Ok("default is quick scan", !Methods.FullScan);
+			// 0.12.0-conn-time (user request 2026-12-21): new defaults — full scan and «خودکار (حداقل ۱۰ ثانیه)» — for fresh installs / unset keys only
+			Ok("default is full scan («پیش‌فرض: اسکن کامل تا زمان تعیین‌شده»)", Methods.FullScan);
+			Ok("default connect wait is «خودکار (حداقل ۱۰ ثانیه)» (connect.wait=-10)", Methods.ConnectSeconds == ConnectWait.AutoMin10 && Methods.Lines().Contains("connect.wait=-10"), string.Join(" ", Methods.Lines().Where(l => l.StartsWith("connect."))));
+			Methods.Apply(new[] { "outline.branch=race" });
+			Ok("a methods.txt without scan.kind / connect.wait keeps the new defaults", Methods.FullScan && Methods.ConnectSeconds == ConnectWait.AutoMin10);
+			Methods.Apply(new[] { "connect.wait=0", "scan.kind=quick" });
+			Ok("REPRO a saved old «خودکار» (connect.wait=0) and quick scan are kept, not migrated", Methods.ConnectSeconds == 0 && !Methods.FullScan && Methods.Lines().Contains("connect.wait=0") && Methods.Lines().Contains("scan.kind=quick"));
+			foreach (var w in new[] { 10, 15, -10 })
+			{
+				Methods.Apply(new[] { "connect.wait=" + w });
+				Ok($"connect.wait={w} loads and saves back", Methods.ConnectSeconds == w && Methods.Lines().Contains("connect.wait=" + w));
+			}
+			Methods.Apply(new[] { "connect.wait=45" });
+			Ok("an invalid connect.wait falls back to the new default", Methods.ConnectSeconds == ConnectWait.AutoMin10);
+			Methods.Apply(new[] { "scan.kind=quick" });
 			Methods.Apply(new[] { "scan.kind=full" });
 			Ok("REPRO methods.txt «scan.kind=full» loads as full scan", Methods.FullScan);
 			Ok("REPRO full scan is written back to methods.txt (scan.kind=full)", Methods.Lines().Contains("scan.kind=full"), string.Join(" ", Methods.Lines().Where(l => l.StartsWith("scan."))));

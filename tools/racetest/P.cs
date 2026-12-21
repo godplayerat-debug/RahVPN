@@ -507,19 +507,19 @@ namespace Rah { static class P {
 		}
 		// ── 0.11.6 exit-prefs (مورد ۴): «نوع اتصال» — اسکن کامل تا زمان تعیین‌شده / اسکن سریع و اتصال سریع ──
 		{
-			Ok("scan kind: default quick; «full» parsed; anything else quick; round trip", ScanKind.Default == false && ScanKind.Parse("full") && ScanKind.Parse(" FULL ") && !ScanKind.Parse("quick") && !ScanKind.Parse(null) && !ScanKind.Parse("x")
+			Ok("scan kind (0.12.0-conn-time): default full; «full»/«quick» parsed; anything else the default; round trip", ScanKind.Default == true && ScanKind.Parse("full") && ScanKind.Parse(" FULL ") && !ScanKind.Parse("quick") && !ScanKind.Parse(" Quick ") && ScanKind.Parse(null) && ScanKind.Parse("x")
 				&& ScanKind.Parse(ScanKind.Format(true)) && !ScanKind.Parse(ScanKind.Format(false)));
 			Ok("scan kind titles (Persian)", ScanKind.Title(true) == "اسکن کامل تا زمان تعیین‌شده" && ScanKind.Title(false) == "اسکن سریع و اتصال سریع");
 			var quick = RaceBudget.Of(30); var full = RaceBudget.Of(30, 0, true);
 			Ok("quick (default) unchanged: phase 1 ends 3 s after the first connect, min 9 s", quick.Phase1End(S(5)) == S(9) && quick.Phase1End(S(8)) == S(11) && !quick.Full, quick.Phase1End(S(5)).ToString());
-			Ok("REPRO full: phase 1 runs until the scan time minus a full phase 2 (30 s → 20.5 s), not 3 s after the first", full.Phase1End(S(5)) == TimeSpan.FromSeconds(20.5), full.Phase1End(S(5)).ToString());
+			Ok("REPRO full: two families connected → phase 1 runs until the scan time minus a full phase 2 (30 s → 20.5 s), not 3 s after the first", full.Phase1End(S(5), 2) == TimeSpan.FromSeconds(20.5), full.Phase1End(S(5), 2).ToString());
 			foreach (int T in new[] { 10, 20, 30 })
 			{
 				var b = RaceBudget.Of(T, 0, true);
 				foreach (double first in new[] { 0.5, 2, 5, 8 })
 				{
 					if (first >= T) continue;
-					var t1 = b.Phase1End(S(first)); var plan = b.After(t1, b.Finalists);
+					var t1 = b.Phase1End(S(first), 2); var plan = b.After(t1, b.Finalists);
 					bool ok = t1 >= RaceBudget.Of(T).Phase1End(S(first)) && t1 + plan.Sum <= TimeSpan.FromSeconds(T) - RaceBudget.Reserve + TimeSpan.FromMilliseconds(1) && (first > t1.TotalSeconds - 0.01 || plan.Phase2);
 					if (!ok) Ok($"full {T}s first {first}s: phase 1 at least quick's, full phase 2 fits, budget kept", false, $"t1={t1.TotalSeconds} sum={plan.Sum.TotalSeconds} phase2={plan.Phase2}");
 				}
@@ -626,8 +626,62 @@ namespace Rah { static class P {
 			Ok("connect wait never ends before the scan budget", RaceBudget.Of(30, 30).GiveUpAt(Mode.Auto) >= RaceBudget.Of(30, 30).ConnectDeadline(Mode.Auto));
 			Ok("connect wait «auto» keeps the 0.11.5 per-mode waits", RaceBudget.Of(30, 0).GiveUpAt(Mode.Auto) == S(90) && RaceBudget.Of(30, 0).GiveUpAt(Mode.Hybrid) == S(150) && RaceBudget.Of(30, 0).GiveUpAt(Mode.Outline) == S(180));
 			Ok("unlimited scan + connect wait 60 s: both deadlines 60 s", RaceBudget.Of(0, 60).GiveUpAt(Mode.Auto) == S(60) && RaceBudget.Of(0, 60).ConnectDeadline(Mode.Auto) == S(60));
-			Ok("invalid connect wait → auto", ConnectWait.Valid(45) == 0 && ConnectWait.Valid(120) == 120 && RaceBudget.Of(30, 7).ConnectWaitSec == 0);
+			Ok("invalid connect wait → the default", ConnectWait.Valid(45) == ConnectWait.Default && ConnectWait.Valid(120) == 120 && RaceBudget.Of(30, 7).ConnectWaitSec == ConnectWait.Default);
 			Ok("attempt cap leaves room after the connect wait (>= 4 min)", RaceBudget.Of(30, 180).AttemptCap(Mode.Outline) >= S(270) && RaceBudget.Of(30, 30).AttemptCap(Mode.Auto) == TimeSpan.FromMinutes(4));
+		}
+		// ── 0.12.0-conn-time (field log 2026-12-21 14:33): «اسکن کامل تا زمان تعیین‌شده» + ۱۰ ثانیه picked at 6.5 s; connect-time options ──
+		{
+			// the field case: 10 s scan time, full scan, one family (masque-nat64-fi) connected at 2.4 s, the others still trying
+			var b10 = RaceBudget.Of(10, 0, true);
+			var j = new RaceJudge(true, b10); j.Connected("masque-nat64-fi", true, TimeSpan.FromSeconds(2.4), true);
+			var p1 = j.Phase1End.Value; var plan = b10.After(p1, 1);
+			var pickAt = p1 + plan.Sum + b10.HoldBeforePick(p1 + plan.Sum);
+			Ok("REPRO field 14:33 full 10 s, one family at 2.4 s: the others keep trying past 6.5 s (phase 1 to 9 s)", p1 == S(9), $"phase 1 end {p1.TotalSeconds}");
+			Ok("REPRO field 14:33 full 10 s, one family at 2.4 s: the pick is made at the scan time (9.5 s), not 6.5 s", pickAt >= TimeSpan.FromSeconds(9.5) && pickAt <= S(10), $"pick {pickAt.TotalSeconds}");
+			Ok("full: the pick floor is the scan time (Total − Reserve) for 10/20/30 s; none for quick or unlimited", b10.PickNotBefore == TimeSpan.FromSeconds(9.5) && RaceBudget.Of(20, 0, true).PickNotBefore == TimeSpan.FromSeconds(19.5)
+				&& RaceBudget.Of(30, 0, true).PickNotBefore == TimeSpan.FromSeconds(29.5) && RaceBudget.Of(30, 0, false).PickNotBefore == TimeSpan.Zero && RaceBudget.Of(0, 0, true).PickNotBefore == TimeSpan.Zero);
+			Ok("REPRO full: every method finished early (all done at 4 s, phase 2 ends 7 s) → the pick still waits until the scan time", b10.HoldBeforePick(S(7)) == TimeSpan.FromSeconds(2.5) && RaceBudget.Of(30, 0, true).HoldBeforePick(S(12)) == TimeSpan.FromSeconds(17.5));
+			Ok("full: nothing connected until the scan time → first connected is picked at once (no hold)", b10.HoldBeforePick(S(24)) == TimeSpan.Zero && b10.Phase1End(S(24)) == S(24));
+			Ok("quick + old «خودکار»: no hold, phase 1 unchanged (3 s after the first, min 3 at 10 s)", RaceBudget.Of(10, 0, false).HoldBeforePick(S(4)) == TimeSpan.Zero && RaceBudget.Of(10, 0, false).Phase1End(S(2)) == S(3) && RaceBudget.Of(30).Phase1End(S(5), 2) == S(9));
+			Ok("full, one family: phase 1 runs to the scan time minus the ping wait (10 → 9, 20 → 18.5, 30 → 28)", b10.Phase1End(S(2)) == S(9) && RaceBudget.Of(20, 0, true).Phase1End(S(2)) == TimeSpan.FromSeconds(18.5) && RaceBudget.Of(30, 0, true).Phase1End(S(2)) == S(28));
+			var j2 = new RaceJudge(false, RaceBudget.Of(30, 0, true)); j2.Connected("masque", false, S(2)); var before = j2.Phase1End.Value; j2.Connected("wg", false, S(4));
+			Ok("full: a second family moves phase 1 back to make room for phase 2 (28 → 20.5)", before == S(28) && j2.Phase1End.Value == TimeSpan.FromSeconds(20.5), $"{before.TotalSeconds} → {j2.Phase1End.Value.TotalSeconds}");
+			foreach (int T in new[] { 10, 20, 30 })
+				foreach (double first in new[] { 0.5, 2, 5, 8 })
+					foreach (int g in new[] { 1, 2 })
+					{
+						var b = RaceBudget.Of(T, ConnectWait.Default, true); var e = b.Phase1End(S(first), g); var pl = b.After(e, g);
+						var end = e + pl.Sum; var pick = end + b.HoldBeforePick(end);
+						if (pick < b.PickNotBefore || pick > S(T) || b.PickNotBefore < TimeSpan.FromSeconds(T - 0.5)) Ok($"full {T}s first {first}s families {g}: pick between the scan time and the cap", false, $"pick {pick.TotalSeconds}");
+					}
+			Ok("full: every level, first-connect time and family count picks at the scan time, within the cap", true);
+			// connect-time setting («مهلت اتصال»): + 10 s, 15 s, «خودکار (حداقل ۱۰ ثانیه)» (default); the old «خودکار» kept
+			Ok("connect wait options: auto-min-10 (default), auto, 10, 15, 30, 60, 90, 120, 180", ConnectWait.Options.SequenceEqual(new[] { ConnectWait.AutoMin10, 0, 10, 15, 30, 60, 90, 120, 180 }) && ConnectWait.Default == ConnectWait.AutoMin10
+				&& ConnectWait.Valid(10) == 10 && ConnectWait.Valid(15) == 15 && ConnectWait.Valid(0) == 0 && ConnectWait.Valid(-10) == -10 && ConnectWait.Valid(-5) == ConnectWait.Default);
+			Ok("connect wait titles + «پیش‌فرض:» on the default only", ConnectWait.Title(-10) == "خودکار (حداقل ۱۰ ثانیه)" && ConnectWait.MenuTitle(-10) == "پیش‌فرض: خودکار (حداقل ۱۰ ثانیه)"
+				&& ConnectWait.MenuTitle(0) == "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" && ConnectWait.MenuTitle(15) == "15 ثانیه" && ConnectWait.MenuTitle(10) == "10 ثانیه",
+				string.Join(" | ", ConnectWait.Options.Select(ConnectWait.MenuTitle)));
+			Ok("scan kind menu: «پیش‌فرض: اسکن کامل تا زمان تعیین‌شده», quick without the prefix", ScanKind.MenuTitle(true) == "پیش‌فرض: اسکن کامل تا زمان تعیین‌شده" && ScanKind.MenuTitle(false) == "اسکن سریع و اتصال سریع");
+			var m10 = RaceBudget.Of(30, ConnectWait.AutoMin10, false); var a0 = RaceBudget.Of(30, 0, false);
+			Ok("REPRO auto-min-10 (quick, 30 s): first at 1 s → the pick never before second 10", m10.PickNotBefore == S(10) && m10.HoldBeforePick(S(7)) == S(3) && a0.HoldBeforePick(S(7)) == TimeSpan.Zero);
+			Ok("auto-min-10 (quick, 10 s scan): one family → phase 1 to 9.5, pick at 10", RaceBudget.Of(10, ConnectWait.AutoMin10, false).Phase1End(S(1)) == TimeSpan.FromSeconds(9.5) && RaceBudget.Of(10, ConnectWait.AutoMin10, false).HoldBeforePick(TimeSpan.FromSeconds(9.5)) == TimeSpan.FromSeconds(0.5)
+				&& RaceBudget.Of(10, 0, false).Phase1End(S(1)) == S(3));
+			Ok("auto-min-10 keeps the auto upper limits (90 / hybrid 150 / Outline 180) and the attempt cap", m10.GiveUpAt(Mode.Auto) == S(90) && m10.GiveUpAt(Mode.Hybrid) == S(150) && m10.GiveUpAt(Mode.Outline) == S(180) && m10.AttemptCap(Mode.Outline) == a0.AttemptCap(Mode.Outline));
+			Ok("auto-min-10: nothing connected before 10 s → first connected picked at once", m10.HoldBeforePick(S(12)) == TimeSpan.Zero && m10.HoldBeforePick(TimeSpan.FromSeconds(10.2)) == TimeSpan.Zero);
+			Ok("auto-min-10 + full 10 s: the floor is second 10 (higher of the two); one family keeps trying until 9.5", RaceBudget.Of(10, ConnectWait.AutoMin10, true).PickNotBefore == S(10) && RaceBudget.Of(10, ConnectWait.AutoMin10, true).Phase1End(S(2)) == TimeSpan.FromSeconds(9.5));
+			Ok("connect wait 10 / 15 s: a 10 s scan gives up at 10 / 15 s; unlimited scan at 10 / 15 s; no pick floor", RaceBudget.Of(10, 10).GiveUpAt(Mode.Auto) == S(10) && RaceBudget.Of(10, 15).GiveUpAt(Mode.Hybrid) == S(15)
+				&& RaceBudget.Of(0, 15).GiveUpAt(Mode.Auto) == S(15) && RaceBudget.Of(0, 10).ConnectDeadline(Mode.Outline) == S(10) && RaceBudget.Of(30, 15).PickNotBefore == TimeSpan.Zero);
+			Ok("connect wait 15 s never ends before the 30 s scan time", RaceBudget.Of(30, 15).GiveUpAt(Mode.Auto) == TimeSpan.FromSeconds(29.5));
+			// wiring: the race uses the user's connect wait + kind, holds the pick, logs the second-family phase-1 change; the menus show the defaults
+			string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory)));
+			while (root != null && !System.IO.File.Exists(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"))) root = System.IO.Path.GetDirectoryName(root);
+			var eng = ReadSrc(root, "src/app/Rah/Engines.cs"); var mf = ReadSrc(root, "src/app/Rah/MainForm.cs"); var me = ReadSrc(root, "src/app/Rah/Methods.cs");
+			Ok("wiring: the race holds the pick (HoldBeforePick → Task.Delay) before «انتخاب:»", eng.Contains("var holdPick = budget.HoldBeforePick(clock.Elapsed);") && eng.Contains("try { await Task.Delay(holdPick, ct); }")
+				&& eng.IndexOf("try { await Task.Delay(holdPick, ct); }", StringComparison.Ordinal) < eng.IndexOf("log.Report($\"انتخاب: {winner.Name}", StringComparison.Ordinal));
+			Ok("wiring: the race budget gets the user's connect wait and scan kind", eng.Contains("new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds, Methods.FullScan)"));
+			Ok("wiring: menus label the defaults («پیش‌فرض:»)", mf.Contains("new ToolStripMenuItem(ConnectWait.MenuTitle(o))") && mf.Contains("new ToolStripMenuItem(ScanKind.MenuTitle(f))") && mf.Contains("SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)"));
+			Ok("wiring: settings default to the new defaults and keep a saved value", me.Contains("internal static int ConnectSeconds = ConnectWait.Default;") && me.Contains("internal static bool FullScan = ScanKind.Default;")
+				&& me.Contains("case \"connect.wait\": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;") && me.Contains("case \"scan.kind\": FullScan = ScanKind.Parse(v); break;"));
 		}
 		// ── 0.11.5: TunGate — اینترنت سیستم پیش از وصل شدن قطع نمی‌شود ──
 		{
