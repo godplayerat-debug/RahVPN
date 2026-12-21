@@ -185,7 +185,7 @@ namespace Rah { static class P {
 				te.Contains("var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays();")
 				&& te.Contains(" EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));") && !te.Contains("var beforeTask = TunProbe.RealIpAsync"));
 			int uses = 0; for (int i = te.IndexOf("OwnLeftovers.Removable(Whose(x, n))"); i >= 0; i = te.IndexOf("OwnLeftovers.Removable(Whose(x, n))", i + 1)) uses++;
-			Ok("own: app wiring: KillStrays and CountOurs both use the own-leftover rule (not «our folder only»)", uses == 2 && !te.Contains("x.MainModule.FileName.StartsWith(Paths.Engine(\"\")"), $"{uses}");
+			Ok("own: app wiring: KillStrays and CountOurs both use the own-leftover rule (not «our folder only»)", uses == 2 && !te.Contains("n == \"rah-outline\" || x.MainModule"), $"{uses}");
 			Ok("own: app wiring: the rule gets our engines folder, the real file check and the running-app lookup", te.Contains("OwnLeftovers.Classify(exe, n, Paths.Engines, File.Exists, AppLiveIn)"));
 			Ok("own: app wiring: an app counts as running only by its own exe folder, never an engine", te.Contains("if (Array.IndexOf(EngineNames, p.ProcessName) >= 0) continue;"));
 		}

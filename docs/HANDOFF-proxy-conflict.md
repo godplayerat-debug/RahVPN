@@ -31,6 +31,12 @@ Field state of the owner's PC: HKCU Internet Settings ProxyEnable=0 + stale Prox
 - Dynamic port picking (fixed ports are woven through Engines/RoutePlan/configs) NOT done: the ports were held by RahVPN orphans, which
   are now cleaned; a foreign holder still gets E108 as before.
 
+## Verified locally (sandbox, net8)
+- racetest: all 19 «own:» checks pass; the only failures seen were the pre-existing real-socket timing checks (different one each run,
+  machine under load), unrelated.
+- All 22 new mutants killed, each by an «own:» check (run with a python re-implementation of racemutants.ps1, only own-* keys).
+- App (net48) compiles.
+
 ## Next steps
 1. CI on the final commit (.github/workflows/rahvpn.yml): race-test + racemutants must be green.
 2. Give owner the Windows x64 zip (size + sha256 + run link). No merge/tag/release without his order.
