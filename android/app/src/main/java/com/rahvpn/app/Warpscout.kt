@@ -4,7 +4,7 @@ package com.rahvpn.app
  * Android port of the Windows 0.12.0-test MASQUE scan (src/app/Rah/Warpscout.cs on feature/bpb-scan, c7bede9): WARP MASQUE (HTTP/2) endpoints
  * from **warpscout** (https://github.com/vernette/warpscout, v0.19.0, commit 2ffee8fe30466cd08e3e4a840df8b4252ef9b287, MIT, © 2026 Nikita S.;
  * licence in licenses/warpscout-LICENSE.txt, shipped in the APK as assets/licenses/). Replaces aether's own MASQUE scan («--scan turbo»:
- * which never proved that CONNECT-IP works or that data passes). Pure logic — tested in WarpscoutTest; the runtime is [WarpscoutScan].
+ * which never proved that CONNECT-IP works or that data passes). Pure logic (JSON via UpdatePlan's MiniJson) — tested in WarpscoutTest; the runtime is [WarpscoutScan].
  * warpscout settings, all from its README / docs/en/masque.md / source at v0.19.0 (same as Windows):
  *   • `register` once into our own account file (`-a`);
  *   • `scan -p masque-h2`: CONNECT-IP over TCP+TLS/HTTP2 (pools 162.159.198.0/24 + 162.159.199.0/24 × the 7 MASQUE ports);
@@ -18,6 +18,8 @@ package com.rahvpn.app
  */
 object WarpscoutPlan {
     const val VERSION = "0.19.0"; const val COMMIT = "2ffee8fe30466cd08e3e4a840df8b4252ef9b287"
+    /** warpscout built for Android in CI (GOOS=android + NDK), shipped as a «library» so it lands in nativeLibraryDir and can run. */
+    const val LIB = "libwarpscout.so"
     const val PROTO = "masque-h2"
     /** aether's MASQUE SNI default (consts.rs DEFAULT_MASQUE_SNI) — not warpscout's, which Iran resets. */
     const val DEFAULT_SNI = "www.cloudflare.com"
@@ -86,7 +88,7 @@ object WarpscoutPlan {
         if (stdout.isNullOrEmpty()) return null
         val clean = stdout.replace(Regex("\u001b\\[[0-9;]*[A-Za-z]"), "")
         val rx = Regex("\\bscan -proto " + Regex.escape(PROTO) + "(?: -masque-sni (\\S+))?$")
-        for (line in clean.split('\n').map { it.trim() }.reversed()) {
+        for (line in clean.split('\n').map { it.trim() }.asReversed()) {
             val m = rx.find(line) ?: continue
             val sni = m.groups[1]?.value ?: WARPSCOUT_DEFAULT_SNI
             return if (validSni(sni)) sni else null
@@ -140,61 +142,5 @@ object WarpscoutPlan {
             else -> "$a --peer $endpoint"
         }
         return "$inj --masque-sni $sni"
-    }
-}
-
-/** Just enough JSON for warpscout's documents (objects, arrays, strings, numbers, true/false/null); numbers are Double. */
-object MiniJson {
-    fun parse(s: String): Any? { val p = intArrayOf(0); val v = value(s, p); ws(s, p); return v }
-    private fun ws(s: String, p: IntArray) { while (p[0] < s.length && s[p[0]].isWhitespace()) p[0]++ }
-    private fun value(s: String, p: IntArray): Any? {
-        ws(s, p)
-        if (p[0] >= s.length) throw IllegalArgumentException("end")
-        val c = s[p[0]]
-        if (c == '{') {
-            val d = LinkedHashMap<String, Any?>(); p[0]++; ws(s, p)
-            if (s[p[0]] == '}') { p[0]++; return d }
-            while (true) {
-                ws(s, p); val k = str(s, p); ws(s, p)
-                if (s[p[0]++] != ':') throw IllegalArgumentException(":")
-                d[k] = value(s, p); ws(s, p)
-                if (s[p[0]] == ',') { p[0]++; continue }
-                if (s[p[0]] == '}') { p[0]++; return d }
-                throw IllegalArgumentException("}")
-            }
-        }
-        if (c == '[') {
-            val l = ArrayList<Any?>(); p[0]++; ws(s, p)
-            if (s[p[0]] == ']') { p[0]++; return l }
-            while (true) {
-                l.add(value(s, p)); ws(s, p)
-                if (s[p[0]] == ',') { p[0]++; continue }
-                if (s[p[0]] == ']') { p[0]++; return l }
-                throw IllegalArgumentException("]")
-            }
-        }
-        if (c == '"') return str(s, p)
-        if (s.startsWith("true", p[0])) { p[0] += 4; return true }
-        if (s.startsWith("false", p[0])) { p[0] += 5; return false }
-        if (s.startsWith("null", p[0])) { p[0] += 4; return null }
-        val st = p[0]
-        while (p[0] < s.length && "+-0123456789.eE".indexOf(s[p[0]]) >= 0) p[0]++
-        if (p[0] == st) throw IllegalArgumentException("value")
-        return s.substring(st, p[0]).toDouble()
-    }
-    private fun str(s: String, p: IntArray): String {
-        if (s[p[0]] != '"') throw IllegalArgumentException("\"")
-        p[0]++; val sb = StringBuilder()
-        while (s[p[0]] != '"') {
-            if (s[p[0]] == '\\') {
-                p[0]++; val e = s[p[0]++]
-                when (e) {
-                    'n' -> sb.append('\n'); 't' -> sb.append('\t'); 'r' -> sb.append('\r'); 'b' -> sb.append('\b'); 'f' -> sb.append('\u000c')
-                    'u' -> { sb.append(s.substring(p[0], p[0] + 4).toInt(16).toChar()); p[0] += 4 }
-                    else -> sb.append(e)
-                }
-            } else sb.append(s[p[0]++])
-        }
-        p[0]++; return sb.toString()
     }
 }

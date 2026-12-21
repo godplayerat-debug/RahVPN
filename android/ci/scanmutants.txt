@@ -1,0 +1,93 @@
+# file|||name|||pattern|||replacement  (0.12.0 scanners; paths under android/app; BpbTest / BpbNat64Test / WarpscoutTest must FAIL for each)
+# ── WARP WireGuard → BPB-Warp-Scanner (Bpb.kt / BpbScan.kt; Windows bpbmutants) ──
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-noise-packet|||const val NOISE_PACKET = "50-100"|||const val NOISE_PACKET = "10-20"
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-noise-count|||const val NOISE_COUNT = 5|||const val NOISE_COUNT = 1
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-noise-off|||(if (noise) ",\"streamSettings\":{\"sockopt\":{\"dialerProxy\":\"$NOISE_TAG\"}}" else "")|||""
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-retries-moderate|||const val RETRIES_MODERATE = 5|||const val RETRIES_MODERATE = 3
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-poor-latency|||const val POOR_LATENCY_MS = 200L|||const val POOR_LATENCY_MS = 400L
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-204-only|||Regex("^HTTP/1\\.[01] 204\\b")|||Regex("^HTTP/1\\.[01] 20\\d")
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-rank-loss|||rs.filterNotNull().sortedBy { it.latency }|||rs.filterNotNull().sortedBy { it.loss }
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-mtu|||const val MTU = 1280|||const val MTU = 1420
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-best3|||const val ENGINE_ENDPOINTS = 3|||const val ENGINE_ENDPOINTS = 4
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-leastping|||\"strategy\":{\"type\":\"leastPing\"}|||\"strategy\":{\"type\":\"random\"}
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-engine-dns|||{\"servers\":[\"1.1.1.1\"],\"queryStrategy\":\"UseIP\"}|||{\"servers\":[\"8.8.8.8\"],\"queryStrategy\":\"UseIP\"}
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-count-10s|||else if (totalSec <= 10) 40 else|||else if (totalSec <= 10) 100 else
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-eligible-any-wg|||(name == "wg" || name == "hybrid-wg") && args.trim() == "--wg"|||(name.startsWith("wg") || name == "hybrid-wg")
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-stagger|||const val ENDPOINT_STAGGER_MS = 100|||const val ENDPOINT_STAGGER_MS = 0
+src/main/java/com/rahvpn/app/Bpb.kt|||bpb-fallback-10s|||totalSec <= 10 -> 3;|||totalSec <= 10 -> 8;
+src/main/java/com/rahvpn/app/BpbScan.kt|||bpb-cache-age|||const val CACHE_MAX_AGE_SEC = 7L * 24 * 3600|||const val CACHE_MAX_AGE_SEC = 30L * 24 * 3600
+src/main/java/com/rahvpn/app/BpbScan.kt|||bpb-cache-ignored|||if (!fresh) cached(dir, netKey)?.let { c ->|||if (false) cached(dir, netKey)?.let { c ->
+src/main/java/com/rahvpn/app/BpbScan.kt|||bpb-last-registration|||else acc = try { BpbWarp.Account.load(accountFile(dir).takeIf { it.exists() }?.readText()) } catch (_: Exception) { null }|||else acc = null
+src/main/java/com/rahvpn/app/Engines.kt|||bpb-forget-on-fallback|||if (onBpb) { onBpb = false; val k = scanCacheKey; if (k != null) thread(isDaemon = true) { BpbScan.forget(bpbDir(ctx), k) } }|||if (onBpb) { onBpb = false }
+src/main/java/com/rahvpn/app/Engines.kt|||bpb-xray-exit|||                if (proc!!.exited && onBpb && dropPeerIfDue(Double.MAX_VALUE)) continue   // xray exited → aether's own scan\n|||
+src/main/java/com/rahvpn/app/RahVpnService.kt|||bpb-route-cut-keeps|||        if (w.forgetScanned()) State.log(|||        if (false) State.log(
+# ── WireGuard over NAT64 → BPB (Windows a97d4e6) ──
+src/main/java/com/rahvpn/app/Bpb.kt|||n64-same-ip|||"[" + embed(prefix, e.substring(0, c)) + "]:"|||"[" + embed(prefix, "162.159.192.1") + "]:"
+src/main/java/com/rahvpn/app/Bpb.kt|||n64-any-name|||        if (!(name.startsWith("wg-nat64-") || name == "hybrid-wg-nat64")) return null\n|||
+src/main/java/com/rahvpn/app/Bpb.kt|||n64-count-not-shared|||maxOf(5, BpbWarp.countFor(totalSec) / maxOf(1, gateways))|||BpbWarp.countFor(totalSec)
+src/main/java/com/rahvpn/app/BpbScan.kt|||n64-no-v6-scans|||if (!v6) { r.lines.add(|||if (false) { r.lines.add(
+src/main/java/com/rahvpn/app/BpbScan.kt|||n64-no-cache|||val c = if (fresh) null else cached(dir, nat64NetKey(netId, g.first))|||val c: Outcome? = null
+src/main/java/com/rahvpn/app/BpbScan.kt|||n64-not-interleaved|||BpbPlan.interleave(todo.map { it.first to BpbWarp.generateNat64(it.second, perGateway, rnd) })|||todo.flatMap { g -> BpbWarp.generateNat64(g.second, perGateway, rnd).map { g.first to it } }
+src/main/java/com/rahvpn/app/BpbScan.kt|||n64-plain-ports|||NAT64_BASES, "scan-nat64.json"|||PLAIN_BASES, "scan-nat64.json"
+src/main/java/com/rahvpn/app/BpbScan.kt|||n64-shared-key|||netKey = nat64NetKey(netId, g.first); ranked|||netKey = netKey(netId); ranked
+src/main/java/com/rahvpn/app/Engines.kt|||n64-not-started|||            startBpbNat64(ctx, everyone, totalSec, log, cancelled)\n|||
+src/main/java/com/rahvpn/app/Engines.kt|||n64-plain-result|||if (cc != null) bpbNat64 else bpb|||bpb
+src/main/java/com/rahvpn/app/Engines.kt|||n64-not-eligible|||!(bpbEligible || cc != null)|||!bpbEligible
+src/main/java/com/rahvpn/app/Engines.kt|||n64-plain-wait|||if (cc != null) BpbPlan.nat64WaitMs(scanTotalSec, bpbNat64Gateways) else BpbPlan.waitMs(scanTotalSec)|||BpbPlan.waitMs(scanTotalSec)
+src/main/java/com/rahvpn/app/Engines.kt|||n64-full-count|||val per = BpbPlan.nat64Count(totalSec, gws.size)|||val per = BpbWarp.countFor(totalSec)
+src/main/java/com/rahvpn/app/Engines.kt|||n64-ignore-v6|||BpbScan.runNat64(dir, xray, key, gws, per, fresh, v6, cancelled = cancelled)|||BpbScan.runNat64(dir, xray, key, gws, per, fresh, true, cancelled = cancelled)
+src/main/java/com/rahvpn/app/Engines.kt|||scans-not-reset|||bpb = null; bpbNat64 = null; ws = null; scanTotalSec|||bpb = null; scanTotalSec
+# ── MASQUE → warpscout (Windows c7bede9, wsmutants) ──
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-sni-default|||const val DEFAULT_SNI = "www.cloudflare.com"|||const val DEFAULT_SNI = "consumer-masque.cloudflareclient.com"
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-no-tun-ping|||listOf("scan", "-p", PROTO, "-P", "-json"|||listOf("scan", "-p", PROTO, "-json"
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-attempts|||const val ATTEMPTS = 3|||const val ATTEMPTS = 1
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-jobs|||const val JOBS = 14|||const val JOBS = 10
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-quic|||const val PROTO = "masque-h2"|||const val PROTO = "masque"
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-sample|||if (totalSec <= 20) 1 else 2|||if (totalSec <= 20) 2 else 2
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-reverse-too|||if ("--psiphon-reverse" in a || |||if (
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-h3-too|||if ("--masque" !in a || "--h2" !in a) return null|||if ("--masque" !in a) return null
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-torn-used|||if (!w.torn && w.endpoint !in l) l.add(w.endpoint)|||if (w.endpoint !in l) l.add(w.endpoint)
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-torn-best|||if (best != null && working.any { it.endpoint == best && !it.torn }) l.add(best)|||if (best != null) l.add(best)
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-sni-unchecked|||!validEndpoint(endpoint) || !validSni(sni)) return null|||!validEndpoint(endpoint)) return null
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-nat64-one-24|||arrayOf("a29f:c600/120", "a29f:c700/120")|||arrayOf("a29f:c600/120")
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-findsni-default|||?: WARPSCOUT_DEFAULT_SNI|||?: return null
+src/main/java/com/rahvpn/app/Warpscout.kt|||ws-any-version|||if ((d["version"] as? Double) != 1.0) return null|||
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-no-cache|||val hit = if (fresh) emptyList() else fresh(cache, j.first, now)|||val hit = emptyList<String>()
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-fresh-ignored|||val hit = if (fresh) emptyList() else fresh(cache, j.first, now)|||val hit = fresh(cache, j.first, now)
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-age|||now - it.third <= CACHE_MAX_AGE_SEC|||true
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-put-drops-others|||c.rows.clear(); c.rows.addAll(keep); |||c.rows.clear(); 
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-ignore-v6|||toScan.filter { it.second == null || v6 }|||toScan.filter { true }
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-register-every-time|||        if (acc.exists()) return true\n|||
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-nat64-full-sample|||if (j.second == null) sample else WarpscoutPlan.NAT64_SAMPLE|||sample
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-no-find-sni|||if (noneAnywhere && sniSearching|||if (false && sniSearching
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-sni-not-kept|||c.sni = sni; c.rows.clear()|||c.rows.clear()
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-forget-nothing|||had = c.rows.any { it.first == key }; c.rows.removeAll { it.first == key }|||had = c.rows.any { it.first == key }
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-missing-exe-runs|||if (!File(exe).exists()) { o.lines.add("warpscout: ${WarpscoutPlan.LIB} missing|||if (false) { o.lines.add("warpscout: ${WarpscoutPlan.LIB} missing
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-no-account-scans|||if (cancelled() || !ensureAccount(exe, dir, o)) return o|||ensureAccount(exe, dir, o)
+src/main/java/com/rahvpn/app/Engines.kt|||ws-not-prepared|||            prepareWarpscout(); if (onWs) t0 = System.currentTimeMillis()   // 0.12.0: MASQUE waits for warpscout; the fallback clock starts with aether\n|||
+src/main/java/com/rahvpn/app/Engines.kt|||ws-hybrid-not-prepared|||w.prepareWarpscout(); w.prepareBpb(); w.spawn()|||w.prepareBpb(); w.spawn()
+src/main/java/com/rahvpn/app/Engines.kt|||ws-hybrid-no-fallback|||if (w.onBpb || w.onWs) {|||if (w.onBpb) {
+src/main/java/com/rahvpn/app/Engines.kt|||ws-fallback-keeps-key|||            if (onWs) { onWs = false; val k = scanCacheKey; val wk = wsKey; if (k != null && wk != null) thread(isDaemon = true) { WarpscoutScan.forget(wsDir(ctx), k, wk) } }\n|||            if (onWs) { onWs = false }\n
+src/main/java/com/rahvpn/app/Engines.kt|||ws-cut-keeps-key|||return onWs && wk != null && WarpscoutScan.forget(wsDir(ctx), k, wk)|||return false
+src/main/java/com/rahvpn/app/Engines.kt|||ws-default-sni|||WarpscoutPlan.engineArgs(name, spec.args, k, r.best, o.sni)|||WarpscoutPlan.engineArgs(name, spec.args, k, r.best, WarpscoutPlan.DEFAULT_SNI)
+src/main/java/com/rahvpn/app/Engines.kt|||ws-not-started|||            startWarpscout(ctx, everyone, totalSec, log, cancelled)\n|||
+src/main/java/com/rahvpn/app/Engines.kt|||ws-never-fresh|||WarpscoutScan.run(exe, dir, key, jobs, sample, WarpscoutPlan.scanCapMs(totalSec), fresh, v6, cancelled)|||WarpscoutScan.run(exe, dir, key, jobs, sample, WarpscoutPlan.scanCapMs(totalSec), false, v6, cancelled)
+src/main/java/com/rahvpn/app/Engines.kt|||ws-long-wait|||waitFor(f, WarpscoutPlan.waitMs(scanTotalSec).toLong())|||waitFor(f, 120_000L)
+src/main/java/com/rahvpn/app/Engines.kt|||ws-hybrid-keys-missed|||val keys = everyone.mapNotNull { it.wsKey }.distinct()|||val keys = everyone.filter { it.warpsC.isEmpty() }.mapNotNull { it.wsKey }.distinct()
+# ── shipping (workflow, gradle) and the Hybrid SenPai pin (Windows 72345f5) ──
+build.gradle.kts|||ws-stripped|||, "**/libwarpscout.so")|||)
+../../.github/workflows/android.yml|||wf-ws-commit|||git checkout -q 2ffee8fe30466cd08e3e4a840df8b4252ef9b287|||git checkout -q v0.19.0
+../../.github/workflows/android.yml|||wf-ws-not-in-apk|||for b in libxray.so libwarpscout.so|||for b in libxray.so
+../../.github/workflows/android.yml|||wf-ws-flags-unchecked|||RAH_WS_ARGS=/tmp/wsargs |||
+../../.github/workflows/android.yml|||wf-licences|||for l in warpscout-LICENSE.txt warpscout-NOTICE.md SenPaiScanner-LICENSE.txt SenPaiScanner-NOTICE.md|||for l in warpscout-LICENSE.txt
+../../.github/workflows/android.yml|||wf-no-scan-mutants|||        run: bash android/ci/scanmutants.sh\n|||        run: true\n
+../../.github/workflows/android.yml|||wf-senpai-old-pin|||with: { ref: 8c9792bf2492875f286e92a3a40d304ac28a191b, path: desktop|||with: { ref: 55ee3f3dd0d12840cfb14c607087c612bb47bab8, path: desktop
+../../.github/workflows/android.yml|||wf-senpai-tests-dropped|||go test -count=1 -run 'GoogleSenpai|TestGoogleScan|RouteFailover' .|||go test -count=1 -run 'TestGoogleScan|RouteFailover' .
+../ci/enginepin.sh|||pin-no-senpai|||chk google.go   'func senpaiProbe'|||chk google.go   'func googleProbe'
+# ── Android 7.0/7.1 (API 24/25): no API-26 process calls in the scanners ──
+src/main/java/com/rahvpn/app/BpbScan.kt|||api24-bpb-no-log|||        Api24Proc.drain(p.inputStream, java.io.FileOutputStream(log))\n|||
+src/main/java/com/rahvpn/app/BpbScan.kt|||api24-bpb-api26-kill|||AutoCloseable { Api24Proc.kill(p) }|||AutoCloseable { try { p.destroy(); if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly() } catch (_: Exception) { } }
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-ws-api26-wait|||if (!Api24Proc.waitExit(p, capMs.toLong())) {|||if (!p.waitFor(capMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-ws-no-cap|||if (!Api24Proc.waitExit(p, capMs.toLong())) {|||if (!Api24Proc.waitExit(p, 60_000L)) {
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-ws-stderr-mixed|||val t2 = Api24Proc.drain(p.errorStream, se)|||val t2 = Api24Proc.drain(p.errorStream, so)
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-alive-wrong|||try { p.exitValue(); false }|||try { p.exitValue(); true }

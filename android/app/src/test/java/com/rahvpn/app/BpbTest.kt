@@ -96,7 +96,7 @@ class BpbTest {
     }
 
     @Test fun xrayConfigs() {
-        val a = BpbWarp.parseReg(regJson, "cHJpdg==")!!
+        val a = BpbWarp.parseReg(regJson, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")!!   // a real 32-byte key: xray -test rejects anything else (CI 50737031765)
         val sc = BpbWarp.scanConfig(listOf("188.114.96.7:2408", "8.6.112.9:500"), a, true, 31080)
         assertTrue(sc.contains("\"port\":31080,\"tag\":\"http-in-1\"") && sc.contains("\"port\":31081,\"tag\":\"http-in-2\""))
         assertTrue(sc.contains("\"inboundTag\":[\"http-in-2\"],\"outboundTag\":\"proxy-2\""))
@@ -157,7 +157,7 @@ class BpbTest {
 
     // ── runtime with fakes ──
 
-    private class FakeXray(val behaviour: (Int) -> Int) {
+    internal class FakeXray(val behaviour: (Int) -> Int) {
         val starts = AtomicInteger(); val hits = ConcurrentHashMap<Int, AtomicInteger>(); val first = ConcurrentHashMap<Int, Long>()
         @Volatile var t0 = 0L
         /** behaviour(i): -1 silent, 0 = 503, else 204 after that many ms */

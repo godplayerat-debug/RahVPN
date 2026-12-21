@@ -11,4 +11,6 @@ chk hybrid.go   'googleForeignExitSuffixes'         '581b9de sanctioned Google s
 chk hybrid.go   'foreignExitFail'                   '55ee3f3 sanctioned Google services WARP only, no fallback to the Iranian Google route (0.11.6 exit-prefs)'
 chk hybrid.go   'identitytoolkit.googleapis.com'    '55ee3f3 sanctioned list: Firebase auth/app check, Gemini web API, SDK downloads'
 chk hybrid_run.go 'directUpstream'                  'Android -direct-upstream (was engine-patches/0001)'
+chk google.go   'func senpaiProbe'                 '72345f5 Hybrid Google edge scan = SenPaiScanner method (0.12.0 scanners)'
+chk google_senpai_test.go 'func TestGoogleSenpai'   '72345f5 SenPai Google scan tests present'
 exit $bad

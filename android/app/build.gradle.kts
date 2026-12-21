@@ -40,7 +40,7 @@ android {
         }
     }
     // libaether/libpsiphon/librahoutline/libciadpi.so are really executables: they must be extracted to nativeLibraryDir to be runnable
-    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += listOf("**/libaether.so", "**/libpsiphon.so", "**/librahoutline.so", "**/libciadpi.so", "**/libxray.so") } }
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += listOf("**/libaether.so", "**/libpsiphon.so", "**/librahoutline.so", "**/libciadpi.so", "**/libxray.so", "**/libwarpscout.so") } }
     // universal APK + one APK per ABI (smaller downloads)
     splits { abi { isEnable = true; reset(); include("arm64-v8a", "armeabi-v7a", "x86_64"); isUniversalApk = true } }
     buildFeatures { buildConfig = true }

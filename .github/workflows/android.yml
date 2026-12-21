@@ -38,9 +38,9 @@ jobs:
           "$NDK/ndk-build" APP_ABI="arm64-v8a armeabi-v7a x86_64" APP_PLATFORM=android-24 -j"$(nproc)"
           for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libhev-socks5-tunnel.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$abi/"; done
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*
-      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit 55ee3f3 (0.11.6 exit-prefs engine — sanctioned Google WARP-only; before 53972d0, and 2303812 of Dec 16 without the 0.11.2-0.11.6 engine fixes)
+      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit 8c9792b (0.12.0 scanners — the 55ee3f3 0.11.6 exit-prefs engine + only 72345f5 Google edge scan with SenPaiScanner's method + its CRLF test fix; src/outline diff 55ee3f3..8c9792b = google.go, google_senpai_test.go, hybrid_run.go, hybrid_test.go)
         uses: actions/checkout@v4
-        with: { ref: 55ee3f3dd0d12840cfb14c607087c612bb47bab8, path: desktop, sparse-checkout: src/outline }
+        with: { ref: 8c9792bf2492875f286e92a3a40d304ac28a191b, path: desktop, sparse-checkout: src/outline }
       - name: Engine pin guard (0.11.6a — the Android engine must carry DNS-over-TCP-53, relay, DoH-share, Hybrid warm-up, Google-sanctions and -direct-upstream fixes)
         run: bash android/ci/enginepin.sh desktop/src/outline
       - uses: actions/setup-go@v5
@@ -84,6 +84,31 @@ jobs:
           cp LICENSE "$L/xray-LICENSE-MPL-2.0.txt"
           cp "$GITHUB_WORKSPACE/licenses/BPB-Warp-Scanner-LICENSE.txt" "$GITHUB_WORKSPACE/licenses/BPB-Warp-Scanner-NOTICE.md" "$L/"
           ls -la "$L"
+      - name: Build warpscout for Android (0.12.0 scanners — MASQUE endpoints, vernette/warpscout v0.19.0, MIT, pinned commit, unmodified; GOOS=android + NDK r27 like rah-outline; upstream ships android/arm64 only) -> jniLibs/<abi>/libwarpscout.so
+        run: |
+          set -e
+          git clone -q https://github.com/vernette/warpscout /tmp/ws-src
+          cd /tmp/ws-src && git checkout -q 2ffee8fe30466cd08e3e4a840df8b4252ef9b287
+          test "$(git describe --tags --exact-match)" = v0.19.0
+          go mod verify
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          for t in "arm64 arm64-v8a aarch64-linux-android24" "arm armeabi-v7a armv7a-linux-androideabi24" "amd64 x86_64 x86_64-linux-android24"; do
+            set -- $t
+            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.19.0" \
+              -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/libwarpscout.so" .
+          done
+          file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/libwarpscout.so
+          # host warpscout (same source): every flag the app passes must exist in this version (WarpscoutTest writes them to RAH_WS_ARGS)
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-X main.version=0.19.0" -o /tmp/warpscout-host . && /tmp/warpscout-host version || true
+          L="$GITHUB_WORKSPACE/android/app/src/main/assets/licenses"; mkdir -p "$L"
+          cp "$GITHUB_WORKSPACE/licenses/warpscout-LICENSE.txt" "$GITHUB_WORKSPACE/licenses/warpscout-NOTICE.md" "$L/"
+          # SenPaiScanner method (in librahoutline.so, Hybrid's Google route): licence + notice in the APK too
+          cp "$GITHUB_WORKSPACE/licenses/SenPaiScanner-LICENSE.txt" "$GITHUB_WORKSPACE/licenses/SenPaiScanner-NOTICE.md" "$L/"
+          ls -la "$L"
+      - name: Hybrid Google edge scan = SenPaiScanner method (required; 0.12.0 scanners, Windows 72345f5 — 204 only, idle-hold DPI check, healthy >= 2 & loss < 50 %, order, early hand-over, wiring)
+        timeout-minutes: 8
+        run: cd desktop/src/outline && go test -count=1 -run 'GoogleSenpai|TestGoogleScan|RouteFailover' .
       - name: Hybrid sanctioned-Google WARP-only engine test (required; 0.11.9 Android port of 55ee3f3)
         timeout-minutes: 8
         run: cd desktop/src/outline && go test -count=1 -run 'HybridSanctioned|ForeignExit' .
@@ -131,21 +156,30 @@ jobs:
           RAH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           RAH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         # 0.11.9: assembleDebug too — the debug APK (with the CI test hook) is only for the emulator smoke test, never shipped
-        run: RAH_BPB_CFGOUT=/tmp/bpbcfg gradle -p android --no-daemon testReleaseUnitTest assembleRelease assembleDebug
+        run: RAH_BPB_CFGOUT=/tmp/bpbcfg RAH_WS_ARGS=/tmp/wsargs gradle -p android --no-daemon testReleaseUnitTest assembleRelease assembleDebug
       - name: BPB-Warp-Scanner configs on the real xray (0.12.0 scanners — xray run -test on the scan and engine configs BpbTest generated)
         run: |
           set -e
           ls /tmp/bpbcfg/*.json
           for c in /tmp/bpbcfg/*.json; do /tmp/xray-host run -test -c "$c" || { echo "::error::xray rejected $c"; exit 1; }; echo "xray OK $c"; done
+      - name: warpscout flags on the real binary (0.12.0 scanners — every flag of the register / scan / find-sni command lines WarpscoutTest built must be in warpscout v0.19.0's help)
+        run: |
+          set -e
+          ls /tmp/wsargs/*.txt
+          for f in /tmp/wsargs/*.txt; do
+            cmd=$(head -1 "$f"); h=$(/tmp/warpscout-host $cmd -h 2>&1 || true)
+            for fl in $(tail -n +2 "$f"); do echo "$h" | grep -qE -- "(^|[ ,])$fl([ ,=]|$)" || { echo "::error::warpscout $cmd has no $fl"; echo "$h"; exit 1; }; echo "ok warpscout $cmd $fl"; done
+          done
       - name: APK carries xray and the scanner licences (0.12.0 scanners)
         run: |
           set -e
           for A in android/app/build/outputs/apk/release/app-*-release.apk; do
             unzip -l "$A" | grep -q "assets/licenses/BPB-Warp-Scanner-LICENSE.txt" || { echo "::error::$A lacks the BPB licence"; exit 1; }
             unzip -l "$A" | grep -q "assets/licenses/xray-LICENSE-MPL-2.0.txt" || { echo "::error::$A lacks the xray licence"; exit 1; }
+            for l in warpscout-LICENSE.txt warpscout-NOTICE.md SenPaiScanner-LICENSE.txt SenPaiScanner-NOTICE.md; do unzip -l "$A" | grep -q "assets/licenses/$l" || { echo "::error::$A lacks $l"; exit 1; }; done
           done
-          for abi in arm64-v8a armeabi-v7a x86_64; do unzip -l android/app/build/outputs/apk/release/app-$abi-release.apk | grep -q "lib/$abi/libxray.so" || { echo "::error::$abi APK lacks libxray.so"; exit 1; }; done
-          unzip -l android/app/build/outputs/apk/release/app-universal-release.apk | grep libxray.so
+          for abi in arm64-v8a armeabi-v7a x86_64; do for b in libxray.so libwarpscout.so; do unzip -l android/app/build/outputs/apk/release/app-$abi-release.apk | grep -q "lib/$abi/$b" || { echo "::error::$abi APK lacks $b"; exit 1; }; done; done
+          unzip -l android/app/build/outputs/apk/release/app-universal-release.apk | grep -E "libxray.so|libwarpscout.so"
       - name: Re-sign release APKs with APK Signature Scheme v1 + v2 + v3 (0.11.10 Play Protect; same release key, apksigner; AGP leaves v1 out for minSdk >= 24 even with enableV1Signing)
         env:
           RAH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -240,6 +274,9 @@ jobs:
       - name: android-debug + 0.11.9 mutation check (DebugFixTest/PlanTest/WiringTest/RaceJudgeTest/RouteCutTest/LatencyTest must fail with each fix removed)
         env: { SHARD: '${{ matrix.shard }}' }
         run: bash android/ci/dbgmutants.sh
+      - name: 0.12.0 scanners mutation check (BpbTest/WarpscoutTest must fail with each part of BPB / warpscout / NAT64-on-BPB / SenPai pin removed; android/ci/scanmutants.txt)
+        env: { SHARD: '${{ matrix.shard }}' }
+        run: bash android/ci/scanmutants.sh
 
   emulator-test:
     needs: build

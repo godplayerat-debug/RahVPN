@@ -125,7 +125,7 @@ class RahVpnService : VpnService() {
                 EngineDown.Result.Cancelled -> null
                 EngineDown.Result.GaveUp -> {
                     // 0.12.0 scanners: BPB endpoints whose tunnel passed no data are forgotten for this network (next connect scans again)
-                    if (w.forgetScanned()) State.log("${w.name}: نشانی‌های BPB-Warp-Scanner این شبکه کنار رفت")
+                    if (w.forgetScanned()) State.log("${w.name}: نشانی‌های اسکن‌شدهٔ این شبکه (BPB-Warp-Scanner / warpscout) کنار رفت")
                     Candidate.freshScan = true; w.dispose()
                     if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.NoSystemTraffic, "روش ${w.name}") + " • لاگ‌ها: ${File(filesDir, "logs").path}")
                     null
@@ -413,7 +413,7 @@ class RahVpnService : VpnService() {
         } else State.log(Err.note(Err.WatchdogReconnect, "${w.name}") + " — مسیر خارج قطع است → مسابقهٔ تازه (روش ثابت، کنار گذاشته نمی‌شود)")
         android.util.Log.i("RahVPN", "RAH_ROUTE_CUT method=${w.name} excluded=${Candidate.lastRaceSize > 1} restarts=${lh.restartCount}")
         // 0.12.0 scanners (Windows MainForm, 76c5c52): a route cut on BPB endpoints forgets this network's BPB cache (next connect scans again)
-        if (w.forgetScanned()) State.log("${w.name}: نشانی‌های BPB-Warp-Scanner این شبکه کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند")
+        if (w.forgetScanned()) State.log("${w.name}: نشانی‌های اسکن‌شدهٔ این شبکه (BPB-Warp-Scanner / warpscout) کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند")
         Candidate.freshScan = true; autoReconnect(this, mode)
     }
 

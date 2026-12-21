@@ -32,9 +32,11 @@ object BpbScan {
 
     /** Starts xray (argv, log file) and returns a handle that kills it. The service may replace it (tests: a fake xray). */
     @Volatile var start: (List<String>, File) -> AutoCloseable = { argv, log ->
-        val p = ProcessBuilder(argv).redirectErrorStream(true).redirectOutput(log).start()
+        // API 24/25 safe (Api24Proc): no ProcessBuilder.redirectOutput / Process.waitFor(timeout) / destroyForcibly (all API 26)
+        val p = ProcessBuilder(argv).redirectErrorStream(true).start()
         try { p.outputStream.close() } catch (_: Exception) { }
-        AutoCloseable { try { p.destroy(); if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly() } catch (_: Exception) { } }
+        Api24Proc.drain(p.inputStream, java.io.FileOutputStream(log))
+        AutoCloseable { Api24Proc.kill(p) }
     }
 
     class Outcome {

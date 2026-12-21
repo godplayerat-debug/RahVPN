@@ -5,39 +5,46 @@ Goal (user request 2026-12-21): the Android app uses the same proven scanners as
 HANDOFF-bpb-scan.md). Android had no scanner of its own: aether scanned by itself (`--scan turbo`) for WARP WireGuard / MASQUE /
 WG-over-NAT64; Hybrid's Google edge scan is in rah-outline (src/outline, shared Go code, Android pins a desktop commit).
 
-## Status (WIP commit, 2026-12-21 ~08:55 Tehran)
-1. **WARP WireGuard → BPB-Warp-Scanner** — code + tests DONE locally, CI not yet run:
-   - `Bpb.kt` (pure port of Windows BpbWarp.cs/BpbPlan: BPB constants, Iran noise rand 50-100 B / 1-5 ms ×5, endpoint generation,
-     3/5/7 network rule, registration body/parse, Xray scan + engine configs (leastPing over best 3, DNS 1.1.1.1), score/rank,
-     X25519 + Base64 for the WARP key (API 24), ScanNet per-network key, fallback 3/5/8/12 s by «زمان اسکن», gool-classic --wiw-outer).
-   - `BpbScan.kt` (runtime, no Android classes: new registration ∥ network test, one xray, real-delay HEAD generate_204 on BPB's
-     100/200 ms schedule, cache per network 7 days in filesDir/bpb-warp, last-registration fallback; NAT64 variant runNat64 written, not wired).
-   - `Engines.kt`: race → `startScans` (BPB scan for `wg` / `hybrid-wg`, cached = instant); WireGuard candidates `prepareBpb` (wait ≤ BpbPlan.waitMs)
-     then run `libxray.so run -c id/<name>/xray-bpb.json`; not connected by fallbackSec or xray exits → `dropPeerIfDue` back to aether's own
-     scan + cache forgotten; Hybrid WARP engines prepare in their own thread; gool-classic gets the cached BPB best as `--wiw-outer`.
-   - `Diag.kt` NetWatch.scanNetKey (Wi-Fi/cable = interface + default gateway, mobile = MCC+MNC; no permission).
-   - `RahVpnService.kt`: route cut (E301) and «no data after recovery» forget the winner's BPB cache.
-   - CI (.github/workflows/android.yml): build xray from bia-pain-bache/Xray-core v25.5.16 (commit e31dfe0, = BPB's xray) with GOOS=android +
-     NDK r27 for arm64-v8a / armeabi-v7a / x86_64 → jniLibs/<abi>/libxray.so; host xray `run -test` on the configs BpbTest writes
-     (RAH_BPB_CFGOUT); APK must carry libxray.so + assets/licenses (BPB GPL-3.0 + NOTICE, xray MPL-2.0). build.gradle.kts keeps libxray.so unstripped.
-   - Tests: `BpbTest` (13 tests incl. fake-xray runtime, fake registration, fake generate_204, wiring, workflow) — all pass locally
-     (kotlinc + JUnit, Linux arm64); full suite 143 tests, only the 2 pre-existing env failures (PortTest.flagEmoji, DataShareTest.onSendsAsBefore
-     need the Gradle mockable android.jar; they pass in CI). Mutants (android/ci/scanmutants.txt) NOT yet written.
-2. **MASQUE → warpscout v0.19.0** — pure port written (docs/wip/Warpscout.kt.txt, to move into app/src/main/java as Warpscout.kt);
-   runtime WarpscoutScan, wiring (aether `--peer` / NAT64 peer / mim `--mim-outer` + `--masque-sni`), CI build of warpscout from source
-   (commit 2ffee8f, GOOS=android + NDK; armv7 needs cgo), tests, mutants: TODO.
-3. **WireGuard over NAT64 → BPB** — BpbScan.runNat64 + BpbPlan.nat64Cc written; wiring/tests/mutants TODO.
-4. **Google edge (Hybrid) → SenPai** — plan: pin the Android engine checkout to `8c9792b` (= 55ee3f3 engine + only 72345f5 SenPai + CRLF test
-   fix; checked: src/outline diff 55ee3f3..8c9792b is exactly google.go, google_senpai_test.go, hybrid_run.go, hybrid_test.go), enginepin.sh
-   check `senpaiProbe`, required `go test -run GoogleSenpai`, SenPai licence + NOTICE in assets. Locally verified: enginepin passes on 8c9792b,
-   `go test -run 'GoogleSenpai|HybridSanctioned|ForeignExit|TestGoogleScan|RouteFailover'` ok (Linux). TODO in workflow.
+## Status (2026-12-21 ~10:00 Tehran) — all four methods ported; CI see below
+1. **WARP WireGuard → BPB-Warp-Scanner** — `Bpb.kt` (pure port of Windows BpbWarp.cs/BpbPlan), `BpbScan.kt` (runtime), wiring in `Engines.kt`
+   (`startScans` → `BpbScan.run` for `wg` / `hybrid-wg`; `prepareBpb` → xray `libxray.so run -c id/<name>/xray-bpb.json`; `dropPeerIfDue` → aether's
+   own scan + cache forgotten), `Diag.kt` NetWatch.scanNetKey, `RahVpnService.kt` (route cut / no data → `forgetScanned`). xray v25.5.16 (BPB's
+   bia-pain-bache/Xray-core e31dfe0) built in CI for 3 ABIs, `xray run -test` on the generated configs.
+   Fixes after the WIP commit: e74411e — BpbTest used com.sun.net.httpserver (not on the Android unit-test classpath → CI 50735572829 compile
+   error) → `FakeHttp.kt` (plain loopback HTTP); the xray config test used a 4-byte private key, which the real `xray run -test` rejects (CI
+   50737031765) → real 32-byte key in the test.
+2. **WireGuard over NAT64 → BPB** (Windows a97d4e6) — `BpbScan.runNat64` wired: `Candidate.bpbNat64Cc` (BpbPlan.nat64Cc: `wg-nat64-<cc>`,
+   `hybrid-wg-nat64`), `startBpbNat64` (gateways of this race's methods only, BpbPlan.nat64Count shared, own port ranges, only with IPv6,
+   cache per network + gateway), `prepareBpb` takes its gateway's result (`BpbPlan.nat64WaitMs`); same xray engine config (best 3, leastPing,
+   Iran noise); fallback / route cut forget only that gateway. Test: `BpbNat64Test`.
+3. **MASQUE → warpscout v0.19.0** (Windows c7bede9) — `Warpscout.kt` (WarpscoutPlan, moved from docs/wip; JSON via UpdatePlan's MiniJson),
+   `WarpscoutScan.kt` (register once into files/warpscout/warpscout-account.json, one `scan -p masque-h2 -P -json -no-report -masque-sni <sni>
+   -masque-attempts 3 -t 2 -jt 14 [-target NAT64 /120s] -n <1|1|2|5>` per key at once, cache per network + key 7 d, find-sni in the background
+   when nothing passed → SNI kept per network). Engines: `Candidate.wsKey` (masque, hybrid-masque, warp-psiphon, mim outer → masque4;
+   masque-nat64-<cc>, hybrid-masque-nat64 → masque-nat64-<cc>; never QUIC/gool/WireGuard/WARP-from-inside-Psiphon), `prepareWarpscout`
+   (waits ≤ WarpscoutPlan.waitMs; aether stays the engine with `--peer` / NAT64 `--peer` / `--mim-outer` + the proven `--masque-sni`),
+   fallback / route cut / no data forget that key. CI builds warpscout from source (2ffee8f, tag check, GOOS=android + NDK r27, 3 ABIs →
+   `libwarpscout.so`, kept unstripped), checks every flag the app passes against the real binary's help, APK must carry it + licence/notice.
+   Test: `WarpscoutTest`.
+4. **Google edge (Hybrid) → SenPai** (Windows 72345f5) — Android engine checkout pinned to `8c9792b` (= 55ee3f3 + 72345f5 + CRLF test fix);
+   `enginepin.sh` checks `func senpaiProbe` + `TestGoogleSenpai`; required step `go test -run 'GoogleSenpai|TestGoogleScan|RouteFailover'`;
+   SenPaiScanner licence + notice in the APK. Test: `WarpscoutTest.senpaiPin`.
+- Android 7.0/7.1 fix (found while porting): the WIP BpbScan used ProcessBuilder.redirectOutput / Process.waitFor(timeout) / destroyForcibly —
+  API 26, NoSuchMethodError on minSdk 24/25 (an Error, so the scan silently never ran there). Scanner processes now go through `Api24Proc`
+  (exitValue polling, destroy, stream threads); `WarpscoutTest.api24Processes` also bans those calls in all app sources.
+- Mutants: `android/ci/scanmutants.txt` (+ `scanmutants.sh`, run sharded in the CI `mutants` job) — BPB, NAT64-on-BPB, warpscout, wiring,
+  workflow/gradle/pin. All killed locally (kotlinc + JUnit, scanner subset; text-only mutants on the compiled tests).
+- "Direct" untouched: no scanner touches the Rah (serverless) engine (`WarpscoutTest.wiring` asserts it). NAT64 / Psiphon variants stay non-Direct.
 Unchanged by request: Cloudflare clean IP, NAT64 gateway selection, aether fallback scans (still the fallback).
 
 ## How to continue
-- Push: /workspace/work/ghpush.py <repo> <base> feature/android-scanners (Git Data API, identity godplayerat-debug / godplayerat@gmail.com).
+- Push: Git Data API (blobs → tree on the parent's tree → commit → fast-forward ref), identity godplayerat-debug / godplayerat@gmail.com.
 - CI: workflow_dispatch of «RahVPN Android» on feature/android-scanners (push triggers only on dev).
-- Local tests: kotlinc/JUnit (sandbox) or the user's InstaBox x86_64 machine (/data/home/rahvpn-android; Android SDK in /opt/rah/sdk,
+- Local tests: kotlinc 1.9.24 + JUnit 4.13.2 + platform-36 android.jar (sandbox; PortTest.flagEmoji and DataShareTest.onSendsAsBefore
+  need Gradle's mockable android.jar and fail only there) or the user's InstaBox x86_64 machine (/data/home/rahvpn-android; Android SDK in /opt/rah/sdk,
   Gradle 8.11.1 in /opt/rah/gradle-8.11.1) for `gradle testReleaseUnitTest` and mutants.
 
 ## Unverified
-Not run on a phone or in Iran; xray on Android 7–16 only via CI emulator (x86_64); live BPB scan from Android not yet observed.
+Not run on a phone or in Iran; xray / warpscout on Android only via the CI emulator (x86_64, smoke / cycles / toggle do not force a scanner
+method); no live BPB, NAT64-BPB or warpscout scan from Android observed yet (warpscout's endpoint ICMP ping may be unavailable to an app uid —
+the tunnel ping (-P) is what ranks). Release / tag / merge: not done, waits for the owner.
