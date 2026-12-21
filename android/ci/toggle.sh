@@ -12,7 +12,7 @@ R=$OUT/toggle.txt; : > $R
 fails=0
 ok()   { echo "PASS $*" | tee -a $R; }
 bad()  { echo "FAIL $*" | tee -a $R; fails=$((fails+1)); }
-engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon|librahoutline|libciadpi' | grep -v grep; }
+engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon|librahoutline|libciadpi|libxray|libwarpscout' | grep -v grep; }
 tun_ifaces() { adb shell "ls /sys/class/net" | tr -d '\r' | grep -cE '^tun[0-9]+$'; }
 state() {  # last RAH_STATE line after a fresh broadcast (debug build only)
   adb shell log -p i -t RahVPN "RAH_STATE_MARK $1"
@@ -132,7 +132,7 @@ recs=""; sp_ok=1
 if wait_on 120 speed; then
   for k in 1 2 3; do
     sleep 5
-    PID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
+    PID=$(adb shell "ps -A -o PID,ARGS" | grep -E "libaether|libxray" | grep -v grep | awk '{print $1}' | head -1)
     [ -z "$PID" ] && { bad "speed #$k: no engine pid"; sp_ok=0; continue; }
     t0=$(date +%s%N)
     adb shell "log -p i -t RahVPN RAH_KILL_MARK_$k; su 0 kill -9 $PID"

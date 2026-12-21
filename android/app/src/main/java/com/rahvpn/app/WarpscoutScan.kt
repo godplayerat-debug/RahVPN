@@ -23,12 +23,15 @@ object WarpscoutScan {
     const val CACHE_KEEP = 10
     const val ACCOUNT = "warpscout-account.json"
 
-    class Exec { var exit = -1; var out = ""; var err = ""; var timedOut = false }
+    class Exec { var exit = -1; var out = ""; var err = ""; var timedOut = false; var cancelled = false }
 
-    /** Runs warpscout (argv, cap ms, working dir) to completion. The service keeps the default; tests put a fake here. */
-    @Volatile var exec: (List<String>, Int, File) -> Exec = { argv, capMs, dir -> runProcess(argv, capMs, dir) }
+    /**
+     * Runs warpscout (argv, cap ms, working dir, cancelled) to completion; killed at its cap or as soon as the race is cancelled (disconnect:
+     * no scanner outlives the connection). The service keeps the default; tests put a fake here.
+     */
+    @Volatile var exec: (List<String>, Int, File, () -> Boolean) -> Exec = { argv, capMs, dir, cancelled -> runProcess(argv, capMs, dir, cancelled) }
 
-    fun runProcess(argv: List<String>, capMs: Int, dir: File): Exec {
+    fun runProcess(argv: List<String>, capMs: Int, dir: File, cancelled: () -> Boolean = { false }): Exec {
         val r = Exec()
         try {
             dir.mkdirs()
@@ -38,7 +41,12 @@ object WarpscoutScan {
             try { p.outputStream.close() } catch (_: Exception) { }
             val so = java.io.ByteArrayOutputStream(); val se = java.io.ByteArrayOutputStream()
             val t1 = Api24Proc.drain(p.inputStream, so); val t2 = Api24Proc.drain(p.errorStream, se)
-            if (!Api24Proc.waitExit(p, capMs.toLong())) { r.timedOut = true; Api24Proc.kill(p) }
+            val end = System.currentTimeMillis() + capMs
+            while (Api24Proc.alive(p)) {
+                if (cancelled()) { r.cancelled = true; Api24Proc.kill(p); break }
+                if (System.currentTimeMillis() >= end) { r.timedOut = true; Api24Proc.kill(p); break }
+                Thread.sleep(50)
+            }
             t1.join(2000); t2.join(2000)
             r.exit = try { p.exitValue() } catch (_: Exception) { -1 }
             r.out = so.toString("UTF-8"); r.err = se.toString("UTF-8")
@@ -112,11 +120,11 @@ object WarpscoutScan {
     private fun tail(s: String?): String { val l = (s ?: "").split('\n').map { it.trim() }.lastOrNull { it.isNotEmpty() } ?: ""; return if (l.length > 160) l.substring(0, 160) else l }
 
     /** Ensure a warpscout account (register once). false = none (the scan cannot run this time). */
-    fun ensureAccount(exe: String, dir: File, o: Outcome): Boolean {
+    fun ensureAccount(exe: String, dir: File, o: Outcome, cancelled: () -> Boolean = { false }): Boolean {
         val acc = File(dir, ACCOUNT)
         if (acc.exists()) return true
         dir.mkdirs()
-        val r = exec(listOf(exe) + WarpscoutPlan.registerArgs(acc.path), WarpscoutPlan.REGISTER_CAP_MS, dir)
+        val r = exec(listOf(exe) + WarpscoutPlan.registerArgs(acc.path), WarpscoutPlan.REGISTER_CAP_MS, dir, cancelled)
         val ok = acc.exists()
         o.lines.add(if (ok) "warpscout: new WARP account (MASQUE device) registered for scanning"
             else "warpscout: registration failed (exit ${r.exit}${if (r.timedOut) ", timed out" else ""}: ${tail(r.err)}) — MASQUE engines scan by themselves")
@@ -142,7 +150,7 @@ object WarpscoutScan {
         }
         if (toScan.isEmpty()) return o
         if (!File(exe).exists()) { o.lines.add("warpscout: ${WarpscoutPlan.LIB} missing — MASQUE engines scan by themselves"); return o }
-        if (cancelled() || !ensureAccount(exe, dir, o)) return o
+        if (cancelled() || !ensureAccount(exe, dir, o, cancelled)) return o
         val run = toScan.filter { it.second == null || v6 }
         if (run.size < toScan.size) o.lines.add("warpscout: no IPv6 — MASQUE over NAT64 not scanned")
         val acc = File(dir, ACCOUNT).path
@@ -151,7 +159,7 @@ object WarpscoutScan {
         try {
             val fs = run.map { j -> pool.submit {
                 val js = System.currentTimeMillis()
-                val r = exec(listOf(exe) + WarpscoutPlan.scanArgs(acc, o.sni, if (j.second == null) sample else WarpscoutPlan.NAT64_SAMPLE, j.second), capMs, dir)
+                val r = exec(listOf(exe) + WarpscoutPlan.scanArgs(acc, o.sni, if (j.second == null) sample else WarpscoutPlan.NAT64_SAMPLE, j.second), capMs, dir, cancelled)
                 val res = WarpscoutPlan.parseScan(r.out)
                 val kr = KeyResult(j.first, res?.ranked ?: emptyList(), false)
                 val sec = "%.1f".format(java.util.Locale.US, (System.currentTimeMillis() - js) / 1000.0)
@@ -171,7 +179,7 @@ object WarpscoutScan {
             o.lines.add("warpscout: no MASQUE endpoint passed with SNI ${o.sni} → find-sni -p ${WarpscoutPlan.PROTO} in the background (the next connect uses what it finds)")
             o.sniSearch = Thread({
                 try {
-                    val r = exec(listOf(exe) + WarpscoutPlan.findSniArgs(acc), WarpscoutPlan.FIND_SNI_CAP_MS, dir)
+                    val r = exec(listOf(exe) + WarpscoutPlan.findSniArgs(acc), WarpscoutPlan.FIND_SNI_CAP_MS, dir, cancelled)
                     val sni = WarpscoutPlan.parseFindSni(r.out)
                     if (sni != null) update(dir, netKey) { c -> c.sni = sni; c.rows.clear() }
                     o.sniFound = sni

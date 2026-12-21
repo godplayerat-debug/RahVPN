@@ -6,7 +6,7 @@
 set +e
 APK="$1"; PKG=com.rahvpn.app; OUT=cycles; mkdir -p $OUT
 R=$OUT/cycles.txt; : > $R
-engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon|librahoutline|libciadpi' | grep -v grep; }
+engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon|librahoutline|libciadpi|libxray|libwarpscout' | grep -v grep; }
 adb logcat -G 16M || true
 adb install -r "$APK" > $OUT/install.txt 2>&1
 adb shell appops set $PKG ACTIVATE_VPN allow

@@ -35,6 +35,15 @@ WG-over-NAT64; Hybrid's Google edge scan is in rah-outline (src/outline, shared 
 - Mutants: `android/ci/scanmutants.txt` (+ `scanmutants.sh`, run sharded in the CI `mutants` job) — BPB, NAT64-on-BPB, warpscout, wiring,
   workflow/gradle/pin. All killed locally (kotlinc + JUnit, scanner subset; text-only mutants on the compiled tests).
 - "Direct" untouched: no scanner touches the Rah (serverless) engine (`WarpscoutTest.wiring` asserts it). NAT64 / Psiphon variants stay non-Direct.
+- Disconnect kills warpscout (fix after 2e2db19): `WarpscoutScan.exec` / `runProcess` take the race's `cancelled`; register, every scan and the
+  background find-sni are killed as soon as the connection is cancelled (before: they ran to their cap, up to minutes, after a disconnect).
+  `Exec.cancelled` marks it. Test: `WarpscoutTest.api24Processes` (runProcess killed on cancel, run() hands the cancel to every process);
+  mutants `ws-cancel-ignored`, `ws-scan-not-cancelled`; `api24-ws-api26-wait` / `api24-ws-no-cap` / `wss-no-account-scans`
+  reworked for the new code.
+- CI 50740668094 (2e2db19) fixes: `api24Processes` regex missed `waitFor(x.toLong(), TimeUnit…)` (now `\.waitFor\([^;\n]*TimeUnit`), so
+  mutant api24-ws-api26-wait survived; emulator smoke (engine-down watchdog) and toggle (speed phase) killed `libaether` only, but WireGuard
+  mode now runs xray → `smoke.sh` / `toggle.sh` pick the engine pid from `libaether|libxray`, and the leftover-engine checks in
+  `smoke.sh` / `toggle.sh` / `cycles.sh` also count `libxray` and `libwarpscout`.
 Unchanged by request: Cloudflare clean IP, NAT64 gateway selection, aether fallback scans (still the fallback).
 
 ## How to continue

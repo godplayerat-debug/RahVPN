@@ -9,7 +9,7 @@ set -x
 APK="$1"; PKG=com.rahvpn.app; OUT=smoke; mkdir -p $OUT
 # shell (uid 2000) traffic goes through the VPN, unlike the app itself (excluded so aether doesn't loop)
 TRACE_CMD='if command -v curl >/dev/null; then curl -s -m 20 http://www.cloudflare.com/cdn-cgi/trace; else (printf "GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n"; sleep 12) | nc www.cloudflare.com 80; fi; echo "rc=$?"'
-engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon|librahoutline|libciadpi' | grep -v grep; }
+engines() { adb shell "ps -A -o PID,PPID,USER,ARGS" | grep -E 'libaether|libpsiphon|librahoutline|libciadpi|libxray|libwarpscout' | grep -v grep; }
 R=$OUT/result.txt; : > $R
 
 # wait for RAH_CONNECTED, print seconds taken; $1 = max seconds
@@ -233,7 +233,7 @@ TW=$(wait_connected 120)
 WD_OK=0
 if [ "$TW" -ge 0 ]; then
   sleep 3
-  WPID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
+  WPID=$(adb shell "ps -A -o PID,ARGS" | grep -E "libaether|libxray" | grep -v grep | awk '{print $1}' | head -1)
   adb shell "su 0 kill -9 $WPID" 2>&1 | tee -a $OUT/watchdog-kill.txt
   for i in $(seq 1 45); do sleep 1; adb logcat -d -s RahVPN:I | grep -qE "RAH_ENGINE_DOWN .*result=" && break; done
   sleep 2

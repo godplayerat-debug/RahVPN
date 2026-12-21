@@ -63,7 +63,7 @@ src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-no-find-sni|||if (noneAnywhe
 src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-sni-not-kept|||c.sni = sni; c.rows.clear()|||c.rows.clear()
 src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-forget-nothing|||had = c.rows.any { it.first == key }; c.rows.removeAll { it.first == key }|||had = c.rows.any { it.first == key }
 src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-missing-exe-runs|||if (!File(exe).exists()) { o.lines.add("warpscout: ${WarpscoutPlan.LIB} missing|||if (false) { o.lines.add("warpscout: ${WarpscoutPlan.LIB} missing
-src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-no-account-scans|||if (cancelled() || !ensureAccount(exe, dir, o)) return o|||ensureAccount(exe, dir, o)
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||wss-no-account-scans|||if (cancelled() || !ensureAccount(exe, dir, o, cancelled)) return o|||ensureAccount(exe, dir, o, cancelled)
 src/main/java/com/rahvpn/app/Engines.kt|||ws-not-prepared|||            prepareWarpscout(); if (onWs) t0 = System.currentTimeMillis()   // 0.12.0: MASQUE waits for warpscout; the fallback clock starts with aether\n|||
 src/main/java/com/rahvpn/app/Engines.kt|||ws-hybrid-not-prepared|||w.prepareWarpscout(); w.prepareBpb(); w.spawn()|||w.prepareBpb(); w.spawn()
 src/main/java/com/rahvpn/app/Engines.kt|||ws-hybrid-no-fallback|||if (w.onBpb || w.onWs) {|||if (w.onBpb) {
@@ -87,7 +87,9 @@ build.gradle.kts|||ws-stripped|||, "**/libwarpscout.so")|||)
 # ── Android 7.0/7.1 (API 24/25): no API-26 process calls in the scanners ──
 src/main/java/com/rahvpn/app/BpbScan.kt|||api24-bpb-no-log|||        Api24Proc.drain(p.inputStream, java.io.FileOutputStream(log))\n|||
 src/main/java/com/rahvpn/app/BpbScan.kt|||api24-bpb-api26-kill|||AutoCloseable { Api24Proc.kill(p) }|||AutoCloseable { try { p.destroy(); if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly() } catch (_: Exception) { } }
-src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-ws-api26-wait|||if (!Api24Proc.waitExit(p, capMs.toLong())) {|||if (!p.waitFor(capMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
-src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-ws-no-cap|||if (!Api24Proc.waitExit(p, capMs.toLong())) {|||if (!Api24Proc.waitExit(p, 60_000L)) {
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-ws-api26-wait|||            while (Api24Proc.alive(p)) {|||            if (!p.waitFor(capMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)) r.timedOut = true\n            while (Api24Proc.alive(p)) {
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-ws-no-cap|||if (System.currentTimeMillis() >= end) { r.timedOut = true; Api24Proc.kill(p); break }|||
 src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-ws-stderr-mixed|||val t2 = Api24Proc.drain(p.errorStream, se)|||val t2 = Api24Proc.drain(p.errorStream, so)
 src/main/java/com/rahvpn/app/WarpscoutScan.kt|||api24-alive-wrong|||try { p.exitValue(); false }|||try { p.exitValue(); true }
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||ws-cancel-ignored|||                if (cancelled()) { r.cancelled = true; Api24Proc.kill(p); break }\n|||
+src/main/java/com/rahvpn/app/WarpscoutScan.kt|||ws-scan-not-cancelled|||j.second), capMs, dir, cancelled)|||j.second), capMs, dir) { false }

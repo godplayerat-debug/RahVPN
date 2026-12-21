@@ -9,6 +9,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import java.util.Collections
+import kotlin.concurrent.thread
 
 /**
  * 0.12.0 Android scanners, WARP MASQUE → warpscout v0.19.0 (port of Windows c7bede9, tools/wstest): warpscout settings and command lines,
@@ -120,7 +121,7 @@ class WarpscoutTest {
     /** Fake warpscout: register writes the account; scan answers per -target / SNI; find-sni names an SNI. */
     private class FakeWs(val scanOut: (List<String>) -> String, val regOk: Boolean = true, val sniOut: String = "") {
         val calls: MutableList<List<String>> = Collections.synchronizedList(ArrayList())
-        fun exec(argv: List<String>, cap: Int, dir: File): WarpscoutScan.Exec {
+        fun exec(argv: List<String>, cap: Int, dir: File, cancelled: () -> Boolean = { false }): WarpscoutScan.Exec {
             calls.add(argv)
             val r = WarpscoutScan.Exec(); r.exit = 0
             when (argv[1]) {
@@ -141,7 +142,7 @@ class WarpscoutTest {
         val old = WarpscoutScan.exec
         try {
             val fw = FakeWs({ a -> if (a.contains("-target")) scanJson(listOf(Triple("[${de}a29f:c602]:443", 50.0, false)), null) else good })
-            WarpscoutScan.exec = { a, c, d -> fw.exec(a, c, d) }
+            WarpscoutScan.exec = { a, c, d, x -> fw.exec(a, c, d, x) }
             val dir = tmp(); val exe = File(dir, "libwarpscout.so").apply { writeText("") }.path
             val jobs = WarpscoutScan.jobs(listOf("masque4", "masque-nat64-de"), Methods.NAT64_PREFIXES)
             val o = WarpscoutScan.run(exe, dir, "wifi-a", jobs, 2, 5000, false, true)
@@ -175,7 +176,7 @@ class WarpscoutTest {
         val old = WarpscoutScan.exec
         try {
             val fw = FakeWs({ good }, regOk = false)
-            WarpscoutScan.exec = { a, c, d -> fw.exec(a, c, d) }
+            WarpscoutScan.exec = { a, c, d, x -> fw.exec(a, c, d, x) }
             val dir = tmp(); val exe = File(dir, "libwarpscout.so").apply { writeText("") }.path
             val o = WarpscoutScan.run(exe, dir, "wifi-b", listOf("masque4" to null), 1, 5000, false, true)
             assertEquals(0, fw.count("scan")); assertNull(o.forKey("masque4")); assertTrue(o.lines.joinToString().contains("registration failed"))
@@ -188,7 +189,7 @@ class WarpscoutTest {
         try {
             var out = none
             val fw = FakeWs({ out }, sniOut = "warpscout scan -proto masque-h2 -masque-sni www.speedtest.net\n")
-            WarpscoutScan.exec = { a, c, d -> fw.exec(a, c, d) }
+            WarpscoutScan.exec = { a, c, d, x -> fw.exec(a, c, d, x) }
             val dir = tmp(); val exe = File(dir, "libwarpscout.so").apply { writeText("") }.path
             val o = WarpscoutScan.run(exe, dir, "wifi-c", listOf("masque4" to null), 1, 5000, false, true)
             assertNull(o.forKey("masque4")); assertNotNull("nothing passed → find-sni", o.sniSearch)
@@ -258,11 +259,26 @@ class WarpscoutTest {
         val t0 = System.currentTimeMillis()
         val k = WarpscoutScan.runProcess(listOf("/bin/sh", "-c", "echo started; exec sleep 30"), 600, dir)
         assertTrue("killed at its cap", k.timedOut); assertTrue(System.currentTimeMillis() - t0 < 6000); assertTrue(k.out.contains("started"))
+        // disconnect (race cancelled) kills warpscout at once: no scanner outlives the connection
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false); thread(isDaemon = true) { Thread.sleep(300); stop.set(true) }
+        val t2 = System.currentTimeMillis()
+        val c = WarpscoutScan.runProcess(listOf("/bin/sh", "-c", "exec sleep 30"), 20_000, dir) { stop.get() }
+        assertTrue("cancelled → killed", c.cancelled && !c.timedOut && System.currentTimeMillis() - t2 < 5000)
+        // run() hands the race's cancel to every warpscout process (register, scan, find-sni)
+        val old = WarpscoutScan.exec
+        try {
+            val seen = java.util.concurrent.ConcurrentLinkedQueue<Boolean>()
+            WarpscoutScan.exec = { a, _, d, x -> seen.add(x()); if (a[1] == "register") File(a[3]).writeText("{}"); WarpscoutScan.Exec().apply { exit = 0; out = good } }
+            val exe = File(dir, "libwarpscout.so").apply { writeText("") }.path
+            val gone = java.util.concurrent.atomic.AtomicInteger()
+            WarpscoutScan.run(exe, dir, "wifi-z", listOf("masque4" to null), 1, 5000, false, true) { gone.incrementAndGet() > 2 }
+            assertTrue("cancel reaches warpscout: $seen", seen.contains(true))
+        } finally { WarpscoutScan.exec = old }
         val log = File(dir, "x.log"); val h = BpbScan.start(listOf("/bin/sh", "-c", "echo hello; echo err2 1>&2; exec sleep 30"), log)
         Thread.sleep(700); val t1 = System.currentTimeMillis(); h.close(); assertTrue("close kills", System.currentTimeMillis() - t1 < 4000)
         Thread.sleep(300); val lt = log.readText(); assertTrue(lt, lt.contains("hello") && lt.contains("err2"))
         val root = listOf(File("src/main/java"), File("app/src/main/java"), File("android/app/src/main/java")).first { it.exists() }
-        val bad = Regex("""\.redirectOutput\(|\.redirectError\(|\.redirectInput\(|\.destroyForcibly\(|\.isAlive\b|\.waitFor\([^)]*TimeUnit""")
+        val bad = Regex("""\.redirectOutput\(|\.redirectError\(|\.redirectInput\(|\.destroyForcibly\(|\.isAlive\b|\.waitFor\([^;\n]*TimeUnit""")
         for (f in root.walkTopDown().filter { it.extension == "kt" || it.extension == "java" }) f.readLines().forEachIndexed { i, l ->
             val code = l.substringBefore("//")
             if (!code.trim().startsWith("*") && bad.containsMatchIn(code)) fail("${f.name}:${i + 1} uses an API-26 process call: ${l.trim()}")
