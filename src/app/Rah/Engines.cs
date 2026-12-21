@@ -1368,7 +1368,7 @@ internal sealed class Tunnel : IDisposable
 	}
 
 	/// <summary>0.11.5-test: نوشتن پیکربندی sing-box برای این روش، اجرای آن و صبر تا کارت TUN بالا بیاید (حداکثر ۲۰ ثانیه).</summary>
-	async Task StartTunAsync(Candidate c, bool irDirect, IProgress<string> log, CancellationToken ct)
+	async Task StartTunAsync(Candidate c, bool irDirect, IProgress<string> log, CancellationToken ct, bool recovery = false)
 	{
 		string cfg = Path.Combine(Paths.Root, "sing-box.json");
 		// v0.11.0 (رفع E203 کاذب NAT64): شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم — sing-box مستقیم به SOCKS موتور rah-outline وصل است:
@@ -1387,7 +1387,9 @@ internal sealed class Tunnel : IDisposable
 		// sends Cloudflare's ranges (TCP 80/443) to it; everything else, and every edge failure, goes through this method's SOCKS
 		bool onlySplit = Split.OnlyMode && Split.Active;
 		bool cfWant = CfPlan.Runs(connMode, Methods.Route(CfPlan.Key(connMode)), c.Hybrid, c.Direct && c.Pure, onlySplit);
-		bool cfUp = await EnsureFrontAsync(cfWant, c, log, ct);
+		// fix (CI 50738275278, engine-kill gate): off → the front is never touched or waited for; on → its wait is bounded (CfPlan.FrontWaitMs),
+		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
+		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct);
 		c.CfFront = cfUp;
 		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp)), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
@@ -1409,7 +1411,7 @@ internal sealed class Tunnel : IDisposable
 	/// 0.12.0-cf: start / keep / restart / stop the Cloudflare front for method c (CfPlan.FrontStep). True when the front is up for c
 	/// (its SOCKS port listens). A front that does not come up never blocks the connection: the method runs alone (logged).
 	/// </summary>
-	async Task<bool> EnsureFrontAsync(bool want, Candidate c, IProgress<string> log, CancellationToken ct)
+	async Task<bool> EnsureFrontAsync(bool want, Candidate c, int waitMs, IProgress<string> log, CancellationToken ct)
 	{
 		var f = cfFront;
 		switch (CfPlan.FrontStep(want, f != null, f != null && !f.Exited, cfFrontFor, c.Port))
@@ -1422,7 +1424,7 @@ internal sealed class Tunnel : IDisposable
 		string exe = Paths.Engine("rah-outline.exe"), dpi = Paths.Engine("ciadpi.exe");
 		if (!File.Exists(exe) || !File.Exists(dpi)) { log?.Report("⚠ مسیر کلادفلر: rah-outline.exe/ciadpi.exe پیدا نشد؛ همهٔ سایت‌ها از " + c.Name); return false; }
 		var sw = Stopwatch.StartNew();
-		WaitPortFree(CfPlan.FrontPort, 3000);
+		WaitPortFree(CfPlan.FrontPort, waitMs);
 		try
 		{
 			string dir = Path.Combine(Paths.Root, "id", CfPlan.LogName);
@@ -1431,7 +1433,7 @@ internal sealed class Tunnel : IDisposable
 			cfFrontFor = c.Port;
 		}
 		catch (Exception ex) { cfFront = null; cfFrontFor = 0; log?.Report("⚠ مسیر کلادفلر اجرا نشد (" + ex.Message + ")؛ همهٔ سایت‌ها از " + c.Name); return false; }
-		while (sw.ElapsedMilliseconds < CfPlan.ReadyWaitMs)
+		while (sw.ElapsedMilliseconds < waitMs)
 		{
 			var fr = cfFront;
 			if (fr == null || fr.Exited) break;
@@ -1503,7 +1505,7 @@ internal sealed class Tunnel : IDisposable
 	internal Task StartTunForRecovery(IProgress<string> log, CancellationToken ct)
 	{
 		var a = active ?? throw new InvalidOperationException("no active method");
-		return StartTunAsync(a, connIrDirect, log, ct);
+		return StartTunAsync(a, connIrDirect, log, ct, recovery: true);
 	}
 	/// <summary>
 	/// In-tunnel data check after the recovery: system traffic through the TUN within <see cref="RecoveryTunWindowMs"/> (0.12.0-e203; was 8 s).

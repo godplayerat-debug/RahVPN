@@ -72,6 +72,14 @@ namespace Rah
 			Ok("config port only when up", CfPlan.ConfigPort(true) == CfPlan.FrontPort && CfPlan.ConfigPort(false) == 0);
 			Ok("dead front = engine death", CfPlan.FrontDead(true, true) && !CfPlan.FrontDead(true, false) && !CfPlan.FrontDead(false, true));
 
+			// ── fix (CI 50738275278, engine-kill gate: recovered after 12.2 s, limit 5 s): option off → the front is never touched or waited
+			//    for; option on → a recovery waits at most a short bounded time for it (then the method alone), a normal connect its ReadyWaitMs ──
+			Ok("off: no wait for the front (connect or recovery)", CfPlan.FrontWaitMs(false, false) == 0 && CfPlan.FrontWaitMs(false, true) == 0);
+			Ok("off and none running: front not touched", !CfPlan.Touches(false, false));
+			Ok("off but one running: touched (to stop it)", CfPlan.Touches(false, true) && CfPlan.Touches(true, false) && CfPlan.Touches(true, true));
+			Ok("on, recovery: short bounded wait (<= 1.5 s, gate 5 s)", CfPlan.FrontWaitMs(true, true) > 0 && CfPlan.FrontWaitMs(true, true) <= 1500, CfPlan.FrontWaitMs(true, true).ToString());
+			Ok("on, connect: the normal ready wait", CfPlan.FrontWaitMs(true, false) == CfPlan.ReadyWaitMs && CfPlan.ReadyWaitMs > CfPlan.FrontWaitMs(true, true));
+
 			// ── title: combined suffix, never «مستقیم» ──
 			Ok("title: combined", CfPlan.Title("WireGuard", true) == "WireGuard + مسیر کلادفلر", CfPlan.Title("WireGuard", true));
 			Ok("title: not combined unchanged", CfPlan.Title("اتصال مستقیم (بدون سرور)", false) == "اتصال مستقیم (بدون سرور)" && CfPlan.Title("Psiphon", false) == "Psiphon");
@@ -138,7 +146,12 @@ namespace Rah
 			Ok("wiring: connection mode kept", eng.Contains("connIrDirect = irDirect; connMode = mode;"));
 			Ok("wiring: front decided per method", eng.Contains("bool cfWant = CfPlan.Runs(connMode, Methods.Route(CfPlan.Key(connMode)), c.Hybrid, c.Direct && c.Pure, onlySplit);"));
 			Ok("wiring: only-mode passed", eng.Contains("bool onlySplit = Split.OnlyMode && Split.Active;"));
-			Ok("wiring: front started before sing-box", eng.Contains("bool cfUp = await EnsureFrontAsync(cfWant, c, log, ct);") && eng.IndexOf("EnsureFrontAsync(cfWant") < eng.IndexOf("File.WriteAllText(cfg, SingBoxConfig.Build("));
+			Ok("wiring: front started before sing-box", eng.Contains("await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct);") && eng.IndexOf("EnsureFrontAsync(cfWant") < eng.IndexOf("File.WriteAllText(cfg, SingBoxConfig.Build("));
+			Ok("wiring: option off → front not touched / waited for", eng.Contains("bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync("));
+			Ok("wiring: recovery StartTun flagged", eng.Contains("return StartTunAsync(a, connIrDirect, log, ct, recovery: true);")
+				&& eng.Contains("async Task StartTunAsync(Candidate c, bool irDirect, IProgress<string> log, CancellationToken ct, bool recovery = false)"));
+			Ok("wiring: port-free wait bounded", eng.Contains("WaitPortFree(CfPlan.FrontPort, waitMs);"));
+			Ok("wiring: ready wait bounded", eng.Contains("while (sw.ElapsedMilliseconds < waitMs)") && !eng.Contains("< CfPlan.ReadyWaitMs"));
 			Ok("wiring: sing-box gets the front port", eng.Contains("cfPort: CfPlan.ConfigPort(cfUp))"));
 			Ok("wiring: method marked combined", eng.Contains("c.CfFront = cfUp;"));
 			Ok("wiring: front step", eng.Contains("switch (CfPlan.FrontStep(want, f != null, f != null && !f.Exited, cfFrontFor, c.Port))"));

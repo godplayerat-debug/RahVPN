@@ -49,6 +49,15 @@ internal static class CfPlan
 	internal const string LogName = "cf-front";
 	/// <summary>How long StartTun waits for the front's SOCKS port (it is ready at once; its scan runs in the background).</summary>
 	internal const int ReadyWaitMs = 4000;
+	/// <summary>
+	/// Fix (CI 50738275278: engine-kill recovery 12.2 s, gate 5 s): in a recovery (EngineRecovery → StartTunForRecovery) the front gets at most
+	/// this long (port free + SOCKS ready) before the TUN comes back; not up by then → the method alone until the next TUN start (logged).
+	/// </summary>
+	internal const int RecoveryReadyWaitMs = 1000;
+	/// <summary>How long StartTun may wait for the front: 0 when it is not wanted (option off: never waited for), bounded in a recovery.</summary>
+	internal static int FrontWaitMs(bool want, bool recovery) => !want ? 0 : recovery ? RecoveryReadyWaitMs : ReadyWaitMs;
+	/// <summary>Does StartTun touch the front at all? Only when it is wanted or one is running (to stop it); option off and none running → no.</summary>
+	internal static bool Touches(bool want, bool running) => want || running;
 
 	/// <summary>
 	/// Does the front run for this connected method? <see cref="Combined"/>, and not in split «only these through the tunnel»: there sing-box
