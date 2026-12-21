@@ -65,9 +65,10 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
 # last: the last option row (Outline: DNS, since the Shadowsocks row was removed)
 # scroll: on the 1024x768 runner (working area 720) Outline/Direct need more height than fits; Psiphon/Auto fit without a scrollbar
 # squeeze: power button smaller because the options do not fit the 720 px working area (0.11.6; $null = not checked)
+# 0.12.0-nat64gw: Hybrid's last row is «دروازهٔ NAT64» (default WARP route auto uses NAT64); n64 = that row shown.
 # 0.12.0-cf stage 2: every manual mode has a last row «مسیر کلادفلر» (cf=$true: shown and reachable); Auto / Hybrid never show it (cf=$false).
 # Psiphon (country + that row) is now right at the 720 px limit, so its scroll/squeeze are not asserted any more ($null).
-foreach ($m in @(@{i=5; n='Outline'; last='مسیر کلادفلر'; scroll=$true; squeeze=$true; cf=$true}, @{i=6; n='Direct'; last='مسیر کلادفلر'; scroll=$true; squeeze=$true; exits=4; cf=$true}, @{i=4; n='Psiphon'; last='مسیر کلادفلر'; scroll=$null; squeeze=$null; cf=$true}, @{i=0; n='Auto'; last=$null; scroll=$false; squeeze=$false; details=$true; cf=$false}, @{i=7; n='Hybrid'; last='بخش مستقیم'; scroll=$null; note='WARP'; squeeze=$true; cf=$false}, @{i=7; n='Hybrid-Psiphon'; last='بخش مستقیم'; scroll=$true; note='WARP'; squeeze=$true; cf=$false; methods=@('hybrid.warp=psiphon','hybrid.warpRegion=GB')}, @{i=2; n='WireGuard'; last='مسیر کلادفلر'; scroll=$null; cf=$true}, @{i=3; n='MASQUE'; last='مسیر کلادفلر'; scroll=$null; cf=$true})) {
+foreach ($m in @(@{i=5; n='Outline'; last='مسیر کلادفلر'; scroll=$true; squeeze=$true; cf=$true; n64=$true}, @{i=6; n='Direct'; last='مسیر کلادفلر'; scroll=$true; squeeze=$true; exits=4; cf=$true; n64=$true}, @{i=4; n='Psiphon'; last='مسیر کلادفلر'; scroll=$null; squeeze=$null; cf=$true; n64=$false}, @{i=0; n='Auto'; last=$null; scroll=$false; squeeze=$false; details=$true; cf=$false; n64=$false}, @{i=7; n='Hybrid'; last='دروازهٔ NAT64'; scroll=$null; note='WARP'; squeeze=$true; cf=$false; n64=$true}, @{i=7; n='Hybrid-Psiphon'; last='بخش مستقیم'; scroll=$true; note='WARP'; squeeze=$true; cf=$false; n64=$false; methods=@('hybrid.warp=psiphon','hybrid.warpRegion=GB')}, @{i=2; n='WireGuard'; last='مسیر کلادفلر'; scroll=$null; cf=$true; n64=$true}, @{i=3; n='MASQUE'; last='مسیر کلادفلر'; scroll=$null; cf=$true; n64=$true})) {
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
   if ($m.methods) { Set-Content -Path "$env:LOCALAPPDATA\RahVPN\methods.txt" -Value $m.methods -Encoding utf8 } else { Remove-Item "$env:LOCALAPPDATA\RahVPN\methods.txt" -Force -ErrorAction SilentlyContinue }
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
@@ -107,6 +108,13 @@ foreach ($m in @(@{i=5; n='Outline'; last='مسیر کلادفلر'; scroll=$tru
       Log "  exit combo $(Rc $xc): $cnt options (expected $($m.exits)), selected index $cur (expected 0 = «خودکار»)=$ok"
       if (-not $ok) { $fail++ }
     }
+  }
+  # 0.12.0-nat64gw: «دروازهٔ NAT64» row only where the mode's routes leave through NAT64 (default routes: every mode but Auto / Psiphon /
+  # Hybrid with WARP from inside Psiphon); Hybrid's last row is now this one (it has no «مسیر کلادفلر»)
+  if ($null -ne $m.n64) {
+    $nl = $kids | Where-Object { [L]::Text($_) -eq 'دروازهٔ NAT64' } | Select-Object -First 1
+    Log "  «دروازهٔ NAT64» row shown=$([bool]$nl) (expected $($m.n64))"
+    if ([bool]$nl -ne $m.n64) { $fail++ }
   }
   # 0.12.0-cf: «مسیر کلادفلر» row only for manual modes
   if ($null -ne $m.cf) {

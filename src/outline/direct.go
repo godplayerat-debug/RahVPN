@@ -232,7 +232,7 @@ func (d *synthDialer) DialStream(ctx context.Context, raddr string) (transport.S
 		if err == nil {
 			if k != start {
 				d.nat.cur.Store(int32(k))
-				logf("nat64: switched to gateway %s", d.nat.gws[k].Name)
+				logf("%s", d.nat.switchNote(d.nat.gws[k]))
 			}
 			return conn, nil
 		}

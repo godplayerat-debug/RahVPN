@@ -42,6 +42,8 @@ internal static class EndpointScan
 	{
 		internal readonly ScanPlan.Picks Picks = new ScanPlan.Picks();
 		internal readonly List<string> Lines = new List<string>();
+		/// <summary>0.12.0-nat64gw: per NAT64 key («wg-nat64-de2»): endpoints probed and how many answered (sit-out of a gateway that answered 0).</summary>
+		internal readonly Dictionary<string, (int Scanned, int Answered)> Nat64 = new Dictionary<string, (int, int)>();
 	}
 
 	/// <summary>یک دست‌دهی WireGuard: میلی‌ثانیه تا جواب نوع ۲، یا ‎-1.</summary>
@@ -196,6 +198,7 @@ internal static class EndpointScan
 			var ranked = ScanPlan.Rank(snap);
 			lock (res)
 			{
+				if (cc != null) res.Nat64[key] = (pool.Count, ok1);
 				if (ranked.Count > 0)
 				{
 					res.Picks.Best[key] = ranked[0].Key;

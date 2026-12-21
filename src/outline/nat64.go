@@ -106,12 +106,53 @@ func probeGateways(ctx context.Context, gws []gateway, timeout time.Duration) []
 	return ok
 }
 
+// gwCountry is the country of a gateway name the app passes: "level66-de" → de, "nat64net-uk2" → uk, "de2" → de.
+func gwCountry(name string) string {
+	s := strings.ToLower(name)
+	if i := strings.LastIndex(s, "-"); i >= 0 {
+		s = s[i+1:]
+	}
+	return strings.TrimRight(s, "0123456789")
+}
+
+// preferCountry (0.12.0-nat64gw, the app's «دروازهٔ NAT64»): the working gateways with the chosen country's first (fastest first among
+// them), the others after them as the Auto fallback. honoured=false when none of the chosen country answered (the caller logs it: the
+// engine then runs on Auto, the fastest other gateway). Empty country = Auto: the list as probed (fastest first).
+func preferCountry(ok []gateway, country string) ([]gateway, bool) {
+	if country == "" {
+		return ok, true
+	}
+	var mine, rest []gateway
+	for _, g := range ok {
+		if gwCountry(g.Name) == country {
+			mine = append(mine, g)
+		} else {
+			rest = append(rest, g)
+		}
+	}
+	return append(mine, rest...), len(mine) > 0
+}
+
 // nat64Dialer is a transport.StreamDialer that reaches IPv4 destinations through NAT64 gateways
 // (the fastest first, the next one when it fails).
 type nat64Dialer struct {
 	gws     []gateway
 	cur     atomic.Int32
 	network string // "tcp6" (default); tests use "tcp" with the IPv4-mapped prefix
+	country string // 0.12.0-nat64gw: chosen country ("" = Auto); a switch away from it is logged as the Auto fallback
+}
+
+// fellBack: a country was chosen and the active gateway is of another country (Auto fallback); stats n64fb=1.
+func (d *nat64Dialer) fellBack() bool {
+	return d.country != "" && gwCountry(d.Active()) != d.country
+}
+
+// switchNote is the log line of a gateway switch (plain about leaving the chosen country).
+func (d *nat64Dialer) switchNote(g gateway) string {
+	if d.country != "" && gwCountry(g.Name) != d.country {
+		return fmt.Sprintf("nat64: switched to gateway %s — the chosen country %s failed, Auto fallback (fastest other gateway)", g.Name, d.country)
+	}
+	return "nat64: switched to gateway " + g.Name
 }
 
 var _ transport.StreamDialer = (*nat64Dialer)(nil)
@@ -151,7 +192,7 @@ func (d *nat64Dialer) DialStream(ctx context.Context, raddr string) (transport.S
 		if err == nil {
 			if k != start {
 				d.cur.Store(int32(k))
-				logf("nat64: switched to gateway %s", g.Name)
+				logf("%s", d.switchNote(g))
 			}
 			return conn.(*net.TCPConn), nil
 		}

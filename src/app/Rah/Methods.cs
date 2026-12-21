@@ -25,6 +25,23 @@ internal sealed class Opt
 /// </summary>
 internal static class Methods
 {
+	/// <summary>
+	/// دفتر دروازه‌های عمومی NAT64 برای rah-outline (پیشوند /96؛ فهرست https://nat64.xyz/). اپراتورهای مختلف، چون در آذر ۱۴۰۵
+	/// برد Hetzner/OVH/کلادفلر در ایران کند شده است: موتور همه را می‌سنجد و سریع‌ترین جواب‌دهنده را اول می‌گذارد.
+	/// </summary>
+	internal static readonly (string Name, string Prefix)[] Nat64Book =
+	{
+		("level66-de", "2001:67c:2960:6464::"),      // level66.network، آلمان (anycast)
+		("trex-fi", "2001:67c:2b0:db32:0:1::"),      // Trex، فنلاند (تامپره)
+		("nat64net-uk", "2a00:1098:2b::"),           // nat64.net (Kasper Dupont)، لندن روی Mythic Beasts
+		("nat64net-uk2", "2a00:1098:2c:1::"),        // nat64.net، Mythic Beasts
+		("nat64net-de", "2a01:4f8:c2c:123f:64::"),   // nat64.net، Hetzner نورنبرگ
+		("nat64net-fi", "2a01:4f9:c010:3f02:64::"),  // nat64.net، Hetzner هلسینکی
+		("ztvi-us", "2602:fc59:b0:64::"),            // ZTVI، فرمونت آمریکا
+	};
+	/// <remarks>0.12.0-nat64gw: declared first — RouteKeys (below) reads it for the «دروازهٔ NAT64» countries (static init order).</remarks>
+	internal static string Nat64Arg => string.Join(",", Nat64Book.Select(x => $"{x.Name}={x.Prefix}"));
+
 	/// <summary>v0.11.1: «راه خروج» Outline و اتصال مستقیم؛ شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند.</summary>
 	internal static readonly Opt[] Branches =
 	{
@@ -79,7 +96,15 @@ internal static class Methods
 	/// <summary>v0.11.1: کلیدهای راه خروج دستی (همان کلیدهای اندروید) → فهرست گزینه‌ها. 0.12.0-cf: + «مسیر کلادفلر» هر حالت دستی.</summary>
 	internal static readonly (string Key, Opt[] Options)[] RouteKeys =
 		new (string Key, Opt[] Options)[] { ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) }
-			.Concat(CfPlan.Keys.Select(k => (k, CfRoutes))).ToArray();
+			.Concat(CfPlan.Keys.Select(k => (k, CfRoutes)))
+			// 0.12.0-nat64gw: «دروازهٔ NAT64» of every mode that leaves through NAT64 (auto | de | fi | uk | us — only countries its gateways cover)
+			.Concat(Nat64Plan.Keys.Select(k => (k, Nat64Gateways(Enum.GetValues(typeof(Mode)).Cast<Mode>().First(m => Nat64Plan.Key(m) == k))))).ToArray();
+
+	/// <summary>0.12.0-nat64gw: picker options of mode m: Auto + the countries its NAT64 gateways cover (WARP pool / rah-outline book / both).</summary>
+	internal static Opt[] Nat64Gateways(Mode m) => Nat64Plan.Options(Nat64Countries(m)).Select(o => new Opt(o.Id, o.Title, o.Desc, o.Short)).ToArray();
+	internal static string[] Nat64Countries(Mode m) => Nat64Plan.CountriesIn(Nat64Plan.GatewaysOf(m, Nat64Book.Select(b => b.Name)));
+	/// <summary>0.12.0-nat64gw: the country to honour for mode m (methods.txt nat64.&lt;mode&gt;); null = Auto (fastest, the default).</summary>
+	internal static string Nat64Country(Mode m) => Nat64Plan.Key(m) is string k ? Nat64Plan.Choice(Route(k), Nat64Countries(m)) : null;
 	/// <summary>کلیدهای کشور Psiphon هر بخش (کد دوحرفی؛ خالی = خودکار).</summary>
 	internal static readonly string[] RegionKeys = { "outline.region", "direct.region", "wg.region", "masque.region", "hybrid.warpRegion", "hybrid.directRegion" };
 	static readonly Dictionary<string, string> route = new();
@@ -131,21 +156,6 @@ internal static class Methods
 		new("tcp:8.8.8.8:53", "DNS روی TCP", "بدون رمز؛ فقط وقتی فیلتر فقط UDP را دستکاری می‌کند"),
 	};
 
-	/// <summary>
-	/// دفتر دروازه‌های عمومی NAT64 برای rah-outline (پیشوند /96؛ فهرست https://nat64.xyz/). اپراتورهای مختلف، چون در آذر ۱۴۰۵
-	/// برد Hetzner/OVH/کلادفلر در ایران کند شده است: موتور همه را می‌سنجد و سریع‌ترین جواب‌دهنده را اول می‌گذارد.
-	/// </summary>
-	internal static readonly (string Name, string Prefix)[] Nat64Book =
-	{
-		("level66-de", "2001:67c:2960:6464::"),      // level66.network، آلمان (anycast)
-		("trex-fi", "2001:67c:2b0:db32:0:1::"),      // Trex، فنلاند (تامپره)
-		("nat64net-uk", "2a00:1098:2b::"),           // nat64.net (Kasper Dupont)، لندن روی Mythic Beasts
-		("nat64net-uk2", "2a00:1098:2c:1::"),        // nat64.net، Mythic Beasts
-		("nat64net-de", "2a01:4f8:c2c:123f:64::"),   // nat64.net، Hetzner نورنبرگ
-		("nat64net-fi", "2a01:4f9:c010:3f02:64::"),  // nat64.net، Hetzner هلسینکی
-		("ztvi-us", "2602:fc59:b0:64::"),            // ZTVI، فرمونت آمریکا
-	};
-	internal static string Nat64Arg => string.Join(",", Nat64Book.Select(x => $"{x.Name}={x.Prefix}"));
 
 	/// <summary>0.11.5-test: تنظیم «زمان اسکن» (۱۰ / ۲۰ / ۳۰ ثانیه، ۰ = بدون محدودیت)؛ جدول ScanLevel. پیش‌فرض ۳۰.</summary>
 	internal static int ScanSeconds = ScanLevel.Default;

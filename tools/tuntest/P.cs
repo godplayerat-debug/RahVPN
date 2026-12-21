@@ -323,7 +323,7 @@ namespace Rah { static class P {
 			Is("WireGuard direct = wg only", N(RoutePlan.Warp(true, "direct", null, true, true)) == "wg");
 			Is("MASQUE direct = masque,masque-h3", N(RoutePlan.Warp(false, "direct", null, true, true)) == "masque,masque-h3");
 			var wn = RoutePlan.Warp(true, "nat64", null, false, true);
-			Is("explicit NAT64 runs even without IPv6", N(wn) == "wg-nat64-de,wg-nat64-fi,wg-nat64-uk", N(wn));
+			Is("explicit NAT64 runs even without IPv6", N(wn) == string.Join(",", RoutePlan.Nat64Prefixes.Select(g => "wg-nat64-" + g.Cc)) && N(wn).StartsWith("wg-nat64-de,wg-nat64-fi,wg-nat64-uk,"), N(wn)); // 0.12.0-nat64gw: extended pool
 			Is("MASQUE NAT64 peers are IPv6 :443", RoutePlan.Warp(false, "nat64", null, false, true).Where(x => x.Fallback == null).All(x => x.Args.StartsWith("--masque --h2 --peer [") && x.Args.EndsWith(":443")));
 			var wp = RoutePlan.Warp(true, "psiphon", "DE", false, true);
 			Is("WireGuard over Psiphon = MASQUE h2 reverse with country", wp.Count == 1 && wp[0].Args == "--masque --h2 --psiphon-reverse" && wp[0].Region == "DE" && wp[0].Reverse, N(wp));
@@ -453,7 +453,7 @@ namespace Rah { static class P {
 		{
 			var m = RoutePlan.Warp(false, "nat64", null, true, true);
 			var fb = m.Where(x => x.Fallback != null).ToList();
-			Is("REPRO MASQUE + NAT64 has a WireGuard-over-NAT64 fallback (0.11.1: only masque-nat64-*, never connected)", fb.Select(x => x.Name).SequenceEqual(new[] { "wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk" }), string.Join(",", m));
+			Is("REPRO MASQUE + NAT64 has a WireGuard-over-NAT64 fallback (0.11.1: only masque-nat64-*, never connected)", fb.Select(x => x.Name).SequenceEqual(RoutePlan.Nat64Prefixes.Select(g => "wg-nat64-" + g.Cc)) && fb.Count >= 3 /* 0.12.0-nat64gw: extended pool */, string.Join(",", m));
 			Is("fallback starts after 15 s, MASQUE at once", fb.All(x => x.Delay == RoutePlan.MasqueNat64FallbackSec && x.Args.StartsWith("--wg --peer [")) && m.Where(x => x.Fallback == null).All(x => x.Delay == 0 && x.Name.StartsWith("masque-nat64-")));
 			Is("fallback ports differ from the MASQUE ones (both run at once)", m.Select(x => x.Port).Distinct().Count() == m.Count && m.SelectMany(x => new[] { x.Port, x.Port + 10 }).Distinct().Count() == 2 * m.Count, string.Join(",", m.Select(x => x.Port)));
 			Is("fallback log line says what happens", fb[0].Fallback.Contains("WireGuard") && fb[0].Fallback.Contains("15"));

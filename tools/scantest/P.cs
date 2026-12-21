@@ -202,7 +202,7 @@ static class P {
 			Ok("Hybrid WARP engines scanned too", ScanPlan.Inject("hybrid-wg", hy.First(x => x.Name == "hybrid-wg").Args, picks) != null && ScanPlan.Inject("hybrid-masque", hy.First(x => x.Name == "hybrid-masque").Args, picks) != null
 				&& ScanPlan.Inject("hybrid-wg-nat64-fi", hy.First(x => x.Name == "hybrid-wg-nat64-fi").Args, picks) != null);
 			var need = ScanPlan.Needed(wgAuto.Select(x => (x.Name, x.Args)), RoutePlan.Nat64Prefixes.Select(x => x.Cc));
-			Ok("manual WireGuard needs only WireGuard scans (no MASQUE)", need.SetEquals(new[] { "wg4", "wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk" }), string.Join(",", need));
+			Ok("manual WireGuard needs only WireGuard scans (no MASQUE)", need.SetEquals(new[] { "wg4" }.Concat(RoutePlan.Nat64Prefixes.Select(g => "wg-nat64-" + g.Cc))) && need.Contains("wg-nat64-de2") /* 0.12.0-nat64gw: extended pool */, string.Join(",", need));
 			var needPs = ScanPlan.Needed(new[] { ("psiphon", "--psiphon-only"), ("warp-psiphon", "--masque --h2 --psiphon") }, new string[0]);
 			Ok("Psiphon mode: only the WARP+Psiphon MASQUE hop is scanned", needPs.SetEquals(new[] { "masque4" }), string.Join(",", needPs));
 			Ok("peer note for log", ScanPlan.PeerOf("--wg --peer [2a01::1]:500 --bind x") == "--peer [2a01::1]:500");

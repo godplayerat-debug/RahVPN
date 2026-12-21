@@ -137,6 +137,8 @@ internal sealed class MainForm : Form
 	bool optShown, optOutline, noteShown;
 	// 0.12.0-cf: «مسیر کلادفلر» row of every manual mode (CfPlan.Offered): sites on Cloudflare via a clean Cloudflare IP + ByeDPI, the rest through the method
 	readonly Label cfLbl, cfDesc; readonly ComboBox cfCombo; bool cfShown;
+	// 0.12.0-nat64gw: «دروازهٔ NAT64» row of every mode that leaves through NAT64 (Nat64Plan.Offered): Auto (fastest, default) or a country
+	readonly Label n64Lbl, n64Desc; readonly ComboBox n64Combo; bool n64Shown;
 	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
 	readonly System.Windows.Forms.Timer remoteTimer = new() { Interval = 3600_000 }, beatTimer = new() { Interval = 600_000 };
@@ -410,6 +412,8 @@ internal sealed class MainForm : Form
 		for (int k = 0; k < 2; k++) { int kj = k; rt[k].SelectedIndexChanged += (s, e) => RouteChanged(kj); }
 		cfLbl = OL("مسیر کلادفلر"); cfCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.CfRoutes); cfDesc = OD();
 		cfCombo.SelectedIndexChanged += (s, e) => CfChanged();
+		n64Lbl = OL("دروازهٔ NAT64"); n64Combo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.Nat64Gateways(Mode.Hybrid)); n64Desc = OD();
+		n64Combo.SelectedIndexChanged += (s, e) => Nat64Changed();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -558,8 +562,8 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(cfCombo != null ? new[] { cfCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
-		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, cfLbl, cfDesc }) if (l != null) l.ForeColor = Theme.Dim;
+		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(cfCombo != null ? new[] { cfCombo } : new ComboBox[0]).Concat(n64Combo != null ? new[] { n64Combo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, cfLbl, cfDesc, n64Lbl, n64Desc }) if (l != null) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
 		about.LinkColor = Theme.Accent; about.ActiveLinkColor = Theme.Fg;
@@ -702,6 +706,7 @@ internal sealed class MainForm : Form
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { cfLbl, cfCombo, cfDesc });
+		move.AddRange(new Control[] { n64Lbl, n64Combo, n64Desc });
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -757,6 +762,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (cfCombo != null) foreach (var c in new Control[] { cfLbl, cfCombo, cfDesc }) c.Top = 0;
+			if (n64Combo != null) foreach (var c in new Control[] { n64Lbl, n64Combo, n64Desc }) c.Top = 0;
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -781,6 +787,7 @@ internal sealed class MainForm : Form
 		if (rt != null)
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
+		if (n64Combo != null && n64Shown) Row(n64Lbl, n64Combo, n64Desc); // 0.12.0-nat64gw: after the method's own options, before «مسیر کلادفلر»
 		if (cfCombo != null && cfShown) Row(cfLbl, cfCombo, cfDesc); // 0.12.0-cf: after the method's own options
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
@@ -1138,6 +1145,9 @@ internal sealed class MainForm : Form
 					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : ""));
 				}
 				// 0.12.0-cf: «مسیر کلادفلر» of the manual mode
+				// 0.12.0-nat64gw: «دروازهٔ NAT64» of the mode (only when its routes use NAT64)
+				if (Nat64Plan.Offered((Mode)mi) && UsesNat64((Mode)mi))
+					Log("دروازهٔ NAT64: " + (Methods.Nat64Country((Mode)mi) is string n64c ? Nat64Plan.CountryName(n64c) + " (اگر هیچ دروازهٔ آن جواب نداد → خودکار، در لاگ گفته می‌شود)" : "خودکار (سریع‌ترین)") + " — NAT64 عمومی، مستقیم نیست");
 				if (CfPlan.Offered((Mode)mi)) Log("مسیر کلادفلر: " + Methods.Find(Methods.CfRoutes, Methods.Route(CfPlan.Key((Mode)mi))).Title);
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
@@ -1590,6 +1600,17 @@ internal sealed class MainForm : Form
 				optTip.SetToolTip(cfDesc, builtIn ? "«مستقیم (بدون سرور)» سایت‌های پشت کلادفلر را همیشه از IP تمیز کلادفلر می‌برد؛ این گزینه برای راه‌های Psiphon/NAT64 است" : cs.Desc);
 			}
 			if (cfCombo != null) cfLbl.Visible = cfCombo.Visible = cfDesc.Visible = cfShown;
+			// 0.12.0-nat64gw: «دروازهٔ NAT64» whenever this mode's chosen routes can leave through NAT64; only the countries its gateways cover
+			n64Shown = n64Combo != null && Nat64Plan.Offered(m) && UsesNat64(m);
+			if (n64Shown)
+			{
+				var opts = Methods.Nat64Gateways(m);
+				n64Combo.Items.Clear(); n64Combo.Items.AddRange(opts);
+				var ns = Methods.Find(opts, Methods.Route(Nat64Plan.Key(m)));
+				n64Combo.SelectedItem = ns;
+				n64Desc.Text = ns.Hint; optTip.SetToolTip(n64Desc, ns.Desc);
+			}
+			if (n64Combo != null) n64Lbl.Visible = n64Combo.Visible = n64Desc.Visible = n64Shown;
 		}
 		finally { optLoading = was; }
 	}
@@ -1603,6 +1624,30 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, (cfCombo.SelectedItem as Opt)?.Id ?? CfPlan.Off);
 		Methods.Save();
 		Log("مسیر کلادفلر: " + ((cfCombo.SelectedItem as Opt)?.Title ?? "خاموش") + " (از اتصال بعدی)");
+		UpdateRegion();
+	}
+
+	/// <summary>0.12.0-nat64gw: does mode m with its current routes leave through NAT64 anywhere (row shown only then)?</summary>
+	static bool UsesNat64(Mode m) => m switch
+	{
+		Mode.Foreign => true,
+		Mode.WireGuard => Methods.Route("wg.route") is "auto" or "nat64",
+		Mode.Masque => Methods.Route("masque.route") is "auto" or "nat64",
+		Mode.Outline => Methods.OutlineBranch != "direct",
+		Mode.Direct => Methods.DirectBranch != "direct",
+		Mode.Hybrid => Methods.Route("hybrid.warp") is "auto" or "nat64" || Methods.Route("hybrid.direct") == "nat64",
+		_ => false,
+	};
+
+	/// <summary>0.12.0-nat64gw: «دروازهٔ NAT64» changed for the selected mode (methods.txt key nat64.&lt;mode&gt;; from the next connection).</summary>
+	void Nat64Changed()
+	{
+		if (optLoading || loading || n64Combo == null) return;
+		var key = Nat64Plan.Key((Mode)Math.Max(0, mode.SelectedIndex));
+		if (key == null) return;
+		Methods.SetRoute(key, (n64Combo.SelectedItem as Opt)?.Id ?? Nat64Plan.Auto);
+		Methods.Save();
+		Log("دروازهٔ NAT64: " + ((n64Combo.SelectedItem as Opt)?.Title ?? "خودکار (سریع‌ترین)") + " (از اتصال بعدی)");
 		UpdateRegion();
 	}
 
@@ -1626,7 +1671,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, cfCombo }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, cfCombo, n64Combo }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

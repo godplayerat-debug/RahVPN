@@ -171,6 +171,8 @@ internal sealed class Candidate : IDisposable
 	internal string MethodTitle => Hybrid ? "حالت ترکیبی" : Direct ? (Pure ? "اتصال مستقیم" : "ByeDPI") : "Outline";
 	/// <summary>Outline: NAT64 واقعاً فعال شد (IP مقصد = دروازهٔ خارجی) و نام دروازه.</summary>
 	internal volatile bool Nat64Active; internal volatile string Gateway;
+	/// <summary>0.12.0-nat64gw: NAT64 country the engine was asked for (null = Auto) and whether it fell back to Auto (stats n64fb=1).</summary>
+	internal readonly string Nat64Country; internal volatile bool Nat64FellBack;
 	/// <summary>یادداشتی که مسابقه بعد از وصل شدن در لاگ می‌آورد (مثلاً E111/E112 برای Outline).</summary>
 	internal volatile string Notice;
 	/// <summary>نام فایل لاگ موتور این روش (بدون .log).</summary>
@@ -205,6 +207,8 @@ internal sealed class Candidate : IDisposable
 			.Concat(upstream?.ScanItems ?? Enumerable.Empty<(string, string)>());
 	/// <summary>v0.11.2: موتور جایگزینِ تأخیری (مثل WireGuard روی NAT64 برای MASQUE روی NAT64): متن لاگ هنگام شروع.</summary>
 	internal string FallbackNote; internal int Delay => delay;
+	/// <summary>0.12.0-nat64gw: Auto fallback of a chosen NAT64 country (PlanItem.GwFallback): dropped from the race once a method of the choice connected.</summary>
+	internal bool GwFallback;
 	/// <summary>0.11.6: تأخیر شروع از StartPlan (موج‌های مسابقهٔ خودکار)؛ تأخیر خود روش کمتر نمی‌شود.</summary>
 	internal void StartAfter(int sec) { if (sec > delay) { delay = sec; Stage = $"در صف شروع (ثانیهٔ {sec})"; } }
 	Proc proc, helper; volatile bool disposed; readonly object pl = new object();
@@ -230,7 +234,7 @@ internal sealed class Candidate : IDisposable
 	/// v0.11.0: سازندهٔ روش‌های بدون سرور. name = outline-nat64 | outline-psiphon | direct-nat64 | direct-psiphon.
 	/// engineArgs: گزینه‌های راهبرد موتور (‎-tls/-dns/-ss یا ‎-direct-strategy)؛ psiphonArgs: --psiphon-bin/--psiphon-region برای aether.
 	/// </summary>
-	Candidate(string name, int port, int helperPort, bool v6, string engineArgs, string psiphonArgs)
+	Candidate(string name, int port, int helperPort, bool v6, string engineArgs, string psiphonArgs, string n64Country = null)
 	{
 		Name = name; Port = port; HelperPort = helperPort;
 		Outline = true; Direct = name.StartsWith("direct-");
@@ -239,7 +243,9 @@ internal sealed class Candidate : IDisposable
 		string od = Path.Combine(Paths.Root, "id", name);
 		Directory.CreateDirectory(od);
 		// شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
-		string n64 = v6 && !Pure ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
+		// 0.12.0-nat64gw: «دروازهٔ NAT64» of the mode → -nat64-country (engine: that country first, Auto when it fails, logged + stats n64fb=1)
+		string n64 = v6 && !Pure ? $" -nat64 {Methods.Nat64Arg}" + Nat64Plan.RahArg(n64Country) + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
+		Nat64Country = v6 && !Pure ? n64Country : null;
 		helperArgs = $"-mode {(Direct ? "direct" : "outline")} -listen 127.0.0.1:{helperPort}{n64} -cache \"{od}\\strategy\" -find-timeout {Level.FindSec}s {engineArgs}"
 			+ (Direct ? $" -ciadpi \"{Paths.Engine("ciadpi.exe")}\"" : "")
 			// 0.12.0-cf: the truly serverless Direct (no NAT64, no Psiphon) has the Cloudflare route (CF-hosted sites → clean Cloudflare edge IP +
@@ -251,7 +257,7 @@ internal sealed class Candidate : IDisposable
 	}
 
 	/// <summary>v0.12.0: سازندهٔ حالت ترکیبی.</summary>
-	Candidate(bool hybrid, bool v6, bool hasPs)
+	Candidate(bool hybrid, bool v6, bool hasPs, Nat64Plan.Pick n64Pick = null, string n64Country = null)
 	{
 		Name = "hybrid"; Port = HelperPort = HybridPort; GooglePort = HybridGooglePort;
 		Outline = true; Hybrid = hybrid; Direct = false; Psiphon = false; Nat64 = false;
@@ -259,11 +265,11 @@ internal sealed class Candidate : IDisposable
 		string od = Path.Combine(Paths.Root, "id", Name);
 		Directory.CreateDirectory(od);
 		// v0.11.1: موتورهای WARP و بالادست «مستقیم» از تنظیمات (مثل اندروید 2ad889b)؛ قبلاً همیشه hybrid-wg + hybrid-masque
-		warps = RoutePlan.HybridWarps(Methods.Route("hybrid.warp"), Methods.Region("hybrid.warpRegion"), v6, hasPs).Select(Aether).ToArray();
+		warps = RoutePlan.HybridWarps(Methods.Route("hybrid.warp"), Methods.Region("hybrid.warpRegion"), v6, hasPs, n64Pick).Select(Aether).ToArray();
 		var up = RoutePlan.HybridUpstream(Methods.Route("hybrid.direct"), Methods.Region("hybrid.directRegion"), hasPs);
 		if (up != null)
 			upstream = up.Name.EndsWith("-nat64")
-				? new Candidate(up.Name, up.Port, up.Port, v6, up.Args, "")
+				? new Candidate(up.Name, up.Port, up.Port, v6, up.Args, "", n64Country)
 				: Aether(up);
 		// بدون -nat64 و بدون Psiphon: مستقیمِ واقعی. حافظهٔ روش هر سرویس فایل ندارد (فقط داخل پردازش)؛ -cache فقط برای IPهای تمیز
 		// گوگل (اسکن بعدی از همان‌ها شروع می‌کند) و حافظهٔ راهبرد ByeDPI برای هر IP است.
@@ -280,7 +286,7 @@ internal sealed class Candidate : IDisposable
 	{
 		string a = it.Args;
 		if (a.Contains("psiphon")) a += $" --psiphon-bin \"{Paths.Engine("psiphon-tunnel-core.exe")}\"" + (it.Region != null ? " --psiphon-region " + it.Region : "");
-		return new Candidate(it.Name, a, it.Port, it.Delay) { FallbackNote = it.Fallback };
+		return new Candidate(it.Name, a, it.Port, it.Delay) { FallbackNote = it.Fallback, GwFallback = it.GwFallback };
 	}
 
 	Candidate(string name, string args, int port, int delay)
@@ -462,6 +468,8 @@ internal sealed class Candidate : IDisposable
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
 	internal static string PsiphonRegion;
+	/// <summary>0.12.0-nat64gw: NAT64 plan of the last For() (choice, WireGuard and MASQUE picks) for the race log.</summary>
+	internal static (string Country, Nat64Plan.Pick Wg, Nat64Plan.Pick Masque) LastNat64;
 	/// <summary>پیشوندهای /96 سرویس عمومی NAT64 (https://v6tools.kasperd.dk/nat64handoff/service).</summary>
 	internal static (string, string)[] Nat64Prefixes => RoutePlan.Nat64Prefixes.Select(x => (x.Cc, x.Prefix)).ToArray();
 	/// <param name="v6">نتیجهٔ تشخیص IPv6 همین مسابقه (Tunnel.DetectIPv6Async)؛ یک بار برای همهٔ روش‌ها</param>
@@ -470,10 +478,17 @@ internal sealed class Candidate : IDisposable
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
 		bool hasPs = File.Exists(ps);
 		var l = new List<Candidate>();
+		// 0.12.0-nat64gw: «دروازهٔ NAT64» of this mode (null = Auto, always null in Auto mode) and each family's gateways for this race:
+		// the extended pool minus the gateways that answered 0 on this network (sit-out), chosen country first
+		string n64cc = Methods.Nat64Country(m);
+		var n64Out = Nat64Plan.SitOut.Shared.Active(NetWatch.UplinkId, RouteCuts.Now);
+		var wgPick = Nat64Plan.Choose(RoutePlan.Nat64Prefixes, Nat64Plan.IdsOf(n64Out, true), n64cc);
+		var msPick = Nat64Plan.Choose(RoutePlan.Nat64Prefixes, Nat64Plan.IdsOf(n64Out, false), n64cc);
+		LastNat64 = (n64cc, wgPick, msPick);
 		// v0.12.0: حالت ترکیبی فقط یک موتور دارد (در «خودکار» مسابقه نمی‌دهد)
 		if (m == Mode.Hybrid)
 		{
-			if (File.Exists(Paths.Engine("rah-outline.exe")) && File.Exists(Paths.Engine("ciadpi.exe"))) l.Add(new Candidate(true, v6, hasPs));
+			if (File.Exists(Paths.Engine("rah-outline.exe")) && File.Exists(Paths.Engine("ciadpi.exe"))) l.Add(new Candidate(true, v6, hasPs, wgPick, n64cc));
 			return l;
 		}
 		void A(Mode[] ms, string n, string a, int port, int d) { if (ms.Contains(m)) l.Add(new Candidate(n, a, port, d)); }
@@ -482,7 +497,7 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.WireGuard || m == Mode.Masque)
 		{
 			bool wg = m == Mode.WireGuard;
-			foreach (var it in RoutePlan.Warp(wg, Methods.Route(wg ? "wg.route" : "masque.route"), Methods.Region(wg ? "wg.region" : "masque.region"), v6, hasPs))
+			foreach (var it in RoutePlan.Warp(wg, Methods.Route(wg ? "wg.route" : "masque.route"), Methods.Region(wg ? "wg.region" : "masque.region"), v6, hasPs, wg ? wgPick : msPick, wgPick))
 				l.Add(Aether(it));
 			return l;
 		}
@@ -492,13 +507,10 @@ internal sealed class Candidate : IDisposable
 		A(new[] { auto }, "gool-classic", "--gool-classic", 10815, 0);
 		// NAT64 عمومی (nat64.net): از IPv6 به اندپوینت IPv4 کلادفلر؛ کلادفلر IP سرور NAT64 (اروپا) را می‌بیند، پس خروجی ایران نیست.
 		// فقط اگر اینترنت شما IPv6 داشته باشد. ترافیک داخل WARP رمز شده است و NAT64 فقط بستهٔ رمزشده می‌بیند.
-		int np = 10830;
-		var n64 = m == Mode.Auto && !v6 ? new[] { fo } : new[] { auto, fo }; // در خودکار فقط وقتی IPv6 هست
-		foreach (var (cc, pre) in Nat64Prefixes)
-		{
-			A(n64, $"wg-nat64-{cc}", $"--wg --peer [{pre}a29f:c001]:2408", np++, 0);        // 162.159.192.1:2408
-			A(n64, $"masque-nat64-{cc}", $"--masque --h2 --peer [{pre}a29f:c601]:443", np++, 0); // 162.159.198.1:443
-		}
+		// 0.12.0-nat64gw: every gateway of the extended pool (sit-out removed); «خروجی غیرایرانی» with a chosen country: that country first,
+		// the others after Nat64Plan.FallbackSec (Auto fallback). Ports Nat64Plan.PortOf (10900+).
+		if (m == fo || m == auto && v6) // در خودکار فقط وقتی IPv6 هست
+			foreach (var it in RoutePlan.ForeignNat64(wgPick, msPick)) l.Add(Aether(it)); // 162.159.192.1:2408 / 162.159.198.1:443 in each /96
 		A(new[] { auto }, "wg", "--wg", 10813, 0);
 		A(new[] { auto }, "masque", "--masque --h2", 10812, 0);   // HTTP/2 روی TCP؛ QUIC در ایران معمولاً بسته است
 		A(new[] { auto }, "masque-h3", "--masque", 10818, 5);
@@ -524,7 +536,7 @@ internal sealed class Candidate : IDisposable
 					// کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
 					string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region(method == "outline" ? "outline.region" : "direct.region") : null;
 					var pp = ports[$"{method}-{branch}"];
-					l.Add(new Candidate($"{method}-{branch}", pp.Port, pp.Helper, v6, ea, psb + (rg != null ? " --psiphon-region " + rg : "")));
+					l.Add(new Candidate($"{method}-{branch}", pp.Port, pp.Helper, v6, ea, psb + (rg != null ? " --psiphon-region " + rg : ""), n64cc));
 				}
 			}
 		}
@@ -654,6 +666,9 @@ internal sealed class Candidate : IDisposable
 					continue;
 				}
 				Nat64Active = st.Mode == "nat64"; Gateway = st.Gw;
+				// 0.12.0-nat64gw: the chosen NAT64 country did not answer → the engine runs on Auto (fastest); said plainly, never hidden
+				Nat64FellBack = Nat64Active && Nat64Country != null && st.N64Fallback;
+				if (Nat64FellBack) Notice = Nat64Plan.EngineFallbackLine(Nat64Country, st.Gw);
 				if (Hybrid)
 				{
 					HybridStats = st;
@@ -838,6 +853,8 @@ internal sealed class OutlineStats
 	/// <summary>v0.12.0 حالت ترکیبی: مسیر مستقیم/WARP گرم است (1/0)، تعداد IP تمیز گوگل، تعداد سرویس‌های به‌خاطرسپرده؛ ‎-1 = گزارش نشد.</summary>
 	internal int HDirect = -1, HWarp = -1, HGoogle = -1, Mem = -1;
 	internal string Wins = "";
+	/// <summary>0.12.0-nat64gw: country the engine was asked for (n64c=) and whether it runs on another country now (n64fb=1, Auto fallback).</summary>
+	internal string N64Country = ""; internal bool N64Fallback;
 	internal static OutlineStats Parse(string line)
 	{
 		if (line == null || !line.StartsWith("ready=")) return null;
@@ -850,6 +867,7 @@ internal sealed class OutlineStats
 				case "ready": o.Ready = kv[1] == "1"; break; case "mode": o.Mode = kv[1]; break; case "gw": o.Gw = kv[1]; break; case "conns": long.TryParse(kv[1], out o.Conns); break;
 				case "direct": int.TryParse(kv[1], out o.HDirect); break; case "warp": int.TryParse(kv[1], out o.HWarp); break;
 				case "google": int.TryParse(kv[1], out o.HGoogle); break; case "mem": int.TryParse(kv[1], out o.Mem); break; case "wins": o.Wins = kv[1]; break;
+				case "n64c": o.N64Country = kv[1]; break; case "n64fb": o.N64Fallback = kv[1] == "1"; break;
 			}
 		}
 		return o;
@@ -1008,7 +1026,13 @@ internal sealed class Tunnel : IDisposable
 			int perGw = BpbPlan.Nat64Count(lv, gws.Count);
 			string n64Net = NetWatch.UplinkId; bool n64Fresh = Candidate.FreshScan;
 			Candidate.BpbNat64 = Task.Run(() => BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, ct));
-			_ = Candidate.BpbNat64.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
+			_ = Candidate.BpbNat64.ContinueWith(t =>
+			{
+				if (t.Status != TaskStatus.RanToCompletion) return;
+				foreach (var line in t.Result.Lines) log.Report(line);
+				// 0.12.0-nat64gw: a gateway whose BPB scan answered 0 on this network sits out WireGuard-over-NAT64 races for 10 min
+				foreach (var kv in t.Result.ByCc) Nat64Report("wg-nat64-" + kv.Key, kv.Value.Scanned, kv.Value.Ranked.Count, n64Net, log);
+			}, TaskScheduler.Default);
 			log.Report($"BPB-Warp-Scanner: WireGuard روی NAT64 ({string.Join("، ", gws.Select(g => g.Cc))}) با همان روش BPB — {perGw} نشانی داخل /96 هر دروازه" + (n64Fresh ? " (اسکن تازه)" : " (اول حافظهٔ همین شبکه)"));
 		}
 		// 0.12.0-test: MASQUE over HTTP/2 endpoints come from warpscout (WarpscoutScan) instead of the app's TCP+TLS scan «masque4» /
@@ -1028,6 +1052,8 @@ internal sealed class Tunnel : IDisposable
 			{
 				if (t.Status != TaskStatus.RanToCompletion) return;
 				foreach (var line in t.Result.Lines) log.Report(line);
+				// 0.12.0-nat64gw: a NAT64 gateway whose warpscout scan answered 0 on this network sits out MASQUE-over-NAT64 races for 10 min
+				foreach (var kv in t.Result.Keys) Nat64Report(kv.Key, kv.Value.Scanned, kv.Value.Ranked.Count, wsNet, log);
 				t.Result.SniSearch?.ContinueWith(s => log.Report(s.Status == TaskStatus.RanToCompletion && s.Result != null
 					? $"warpscout find-sni: SNI {s.Result} passes this network → the next connect scans MASQUE with it"
 					: "warpscout find-sni: no SNI got a MASQUE endpoint through on this network"), TaskScheduler.Default);
@@ -1046,12 +1072,21 @@ internal sealed class Tunnel : IDisposable
 				if (Candidate.Bpb != null && Candidate.Bpb.IsCompleted && Candidate.Bpb.Status == TaskStatus.RanToCompletion && Candidate.Bpb.Result.Usable
 					&& ScanPlan.Ep.Parse(Candidate.Bpb.Result.Ranked[0].Endpoint) is ScanPlan.Ep bb) sr.Picks.Best["wg4"] = bb;
 				foreach (var line in sr.Lines) log.Report(line);
+				// 0.12.0-nat64gw: the app's own handshake / TLS scan of a NAT64 gateway answered 0 → sit-out (when BPB / warpscout are missing)
+				foreach (var kv in sr.Nat64) Nat64Report(kv.Key, kv.Value.Scanned, kv.Value.Answered, NetWatch.UplinkId, log);
 			}
 			else log.Report("اسکن نشانی‌ها در مهلتش تمام نشد؛ موتورها خودشان اسکن می‌کنند");
 		}
 		catch (OperationCanceledException) { throw; }
 		catch (Exception ex) { log.Report("اسکن نشانی‌ها: " + ex.GetType().Name); }
 		var all = Candidate.For(mode, v6);
+		// 0.12.0-nat64gw: this race's NAT64 gateways (chosen country / Auto fallback / sit-out), in plain words
+		{
+			var (n64cc, wgP, msP) = Candidate.LastNat64;
+			if (all.Any(c => c.Name.StartsWith("wg-nat64-"))) foreach (var line in Nat64Plan.Lines("WireGuard", n64cc, wgP)) log.Report(line);
+			if (all.Any(c => c.Name.StartsWith("masque-nat64-"))) foreach (var line in Nat64Plan.Lines("MASQUE", n64cc, msP)) log.Report(line);
+			if (mode == Mode.Hybrid && all.Count > 0 && n64cc != null) foreach (var line in Nat64Plan.Lines("WARP ترکیبی", n64cc, wgP)) log.Report(line);
+		}
 		// 0.11.9 fix (E301 میدانی): روشی که مسیر خارجش همین تازگی قطع شد (DropDiag Route) ۱۰ دقیقه روی همین شبکه کنار می‌رود (RouteCuts)؛
 		// همه کنار رفته = همه اجرا (هرگز بی‌اتصال)؛ مسابقهٔ تک‌روشی دست نمی‌خورد
 		LastRaceSize = all.Count;
@@ -1155,6 +1190,18 @@ internal sealed class Tunnel : IDisposable
 				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo}، ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»)" + RoutePlan.RaceNote(c.Outline, c.Psiphon, c.Nat64Active, c.Gateway)
 					+ (c.FallbackNote != null ? " — جایگزین خودکار" : "") + (c.PeerNote != null ? $" [نشانی اسکن: {c.PeerNote}]" : ""));
 				if (c.Notice != null) log.Report("⚠ " + c.Notice);
+				// 0.12.0-nat64gw: a method of the chosen NAT64 country (or any non-fallback method) connected → the not-yet-started Auto
+				// fallback gateways leave the race (they exist only for «the chosen country failed»)
+				if (!c.GwFallback)
+				{
+					var gwFb = pending.Where(t => tasks[t].GwFallback && clock.Elapsed.TotalSeconds < tasks[t].Delay).ToList();
+					if (gwFb.Count > 0)
+					{
+						foreach (var t in gwFb) pending.Remove(t);
+						Drop(gwFb.Select(t => tasks[t]).ToList());
+						log.Report($"{c.Name} وصل شد → دروازه‌های جایگزین NAT64 (خودکار) لازم نشدند و کنار رفتند: " + string.Join("، ", gwFb.Select(t => tasks[t].Name)));
+					}
+				}
 				bool firstOne = judge.Entries.Count == 0;
 				// 0.11.6: «خارجی» از خروجی واقعی همین اتصال (loc)، نه فقط برچسب روش
 				var en = judge.Connected(c.Name, RaceJudge.IsForeignExit(c.Foreign, c.Trace?.Loc), clock.Elapsed, c.Trace?.IsWarp == true);
@@ -1240,6 +1287,13 @@ internal sealed class Tunnel : IDisposable
 		}
 		ct.ThrowIfCancellationRequested();
 		return winner;
+	}
+
+	/// <summary>0.12.0-nat64gw: one NAT64 scan result → sit-out book (0 answered = 10 min out on this network; any answer ends it).</summary>
+	static void Nat64Report(string key, int scanned, int answered, string uplink, IProgress<string> log)
+	{
+		if (Nat64Plan.SitOut.Shared.Report(key, scanned, answered, uplink, RouteCuts.Now))
+			log.Report($"{key}: ۰ از {scanned} نشانی جواب داد → این دروازهٔ NAT64 {Nat64Plan.SitOut.CooldownSec / 60:0} دقیقه روی این شبکه در اسکن و مسابقه نیست");
 	}
 
 	/// <summary>v0.10.6: پورت‌های ثابت روش‌ها باید آزاد باشند (پردازش قبلی کامل بسته شده باشد).</summary>

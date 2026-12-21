@@ -111,7 +111,7 @@ internal static class WarpscoutScan
 	/// <summary>SNI scans of this network use: the one find-sni found here, else aether's default.</summary>
 	internal static string SniFor(string uplinkId) => Load(NetKey(uplinkId)).Sni ?? WarpscoutPlan.DefaultSni;
 
-	internal sealed class KeyResult { internal string Key; internal List<string> Ranked = new List<string>(); internal bool FromCache; internal string Best => Ranked.FirstOrDefault(); }
+	internal sealed class KeyResult { internal string Key; internal List<string> Ranked = new List<string>(); internal bool FromCache; /* 0.12.0-nat64gw: endpoints scanned (0 = cache / no result) */ internal int Scanned; internal string Best => Ranked.FirstOrDefault(); }
 	internal sealed class Outcome
 	{
 		internal string Sni; internal string NetKey;
@@ -187,7 +187,7 @@ internal static class WarpscoutScan
 			var js = Stopwatch.StartNew();
 			var r = await Run(exe, WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), capMs, ct).ConfigureAwait(false);
 			var res = WarpscoutPlan.ParseScan(r.Out);
-			var kr = new KeyResult { Key = j.Key, Ranked = res?.Ranked ?? new List<string>() };
+			var kr = new KeyResult { Key = j.Key, Ranked = res?.Ranked ?? new List<string>(), Scanned = res?.Total ?? 0 };
 			lock (o)
 			{
 				o.Keys[j.Key] = kr;

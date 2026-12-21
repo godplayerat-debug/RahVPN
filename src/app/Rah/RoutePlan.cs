@@ -11,6 +11,8 @@ internal sealed class PlanItem
 	internal PlanItem(string name, string args, int port, int delay = 0, string region = null) { Name = name; Args = args; Port = port; Delay = delay; Region = region; }
 	/// <summary>v0.11.2: موتور جایگزین که فقط بعد از Delay ثانیه (اگر هنوز چیزی وصل نشده) شروع می‌شود؛ متن لاگ هنگام شروع.</summary>
 	internal string Fallback;
+	/// <summary>0.12.0-nat64gw: Auto fallback of a chosen NAT64 country (other countries' gateways); dropped once a method of the choice connected.</summary>
+	internal bool GwFallback;
 	/// <summary>WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon.</summary>
 	internal bool Reverse => IsReverse(Args);
 	internal static bool IsReverse(string args) => (" " + args + " ").Contains(" --psiphon-reverse ");
@@ -25,7 +27,9 @@ internal sealed class PlanItem
 internal static class RoutePlan
 {
 	/// <summary>پیشوندهای /96 سرویس عمومی NAT64 (https://v6tools.kasperd.dk/nat64handoff/service).</summary>
-	internal static readonly (string Cc, string Prefix)[] Nat64Prefixes = { ("de", "2a01:4f8:c2c:123f:64::"), ("fi", "2a01:4f9:c010:3f02:64::"), ("uk", "2a00:1098:2b::") };
+	/// <remarks>0.12.0-nat64gw: the extended pool (Nat64Plan.Pool: nat64.net de/fi/uk as before + level66 de, Trex fi, nat64.net uk2, ZTVI us);
+	/// Cc is the gateway id («de2»), its country is Nat64Plan.CountryOf.</remarks>
+	internal static readonly (string Cc, string Prefix)[] Nat64Prefixes = Nat64Plan.Pool.Select(p => (p.Id, p.Prefix)).ToArray();
 
 	/// <summary>پیشوند NAT64 → نشانی دروازهٔ WARP (WireGuard 162.159.192.1:2408، MASQUE 162.159.198.1:443).</summary>
 	internal static string WarpNat64Peer(string prefix, bool wg) => wg ? $"[{prefix}a29f:c001]:2408" : $"[{prefix}a29f:c601]:443";
@@ -73,10 +77,14 @@ internal static class RoutePlan
 	internal static readonly int[] HybridWarpPorts = { 10864, 10866, 10868 };
 
 	/// <summary>حالت WireGuard یا MASQUE با «اتصال WARP» انتخاب‌شده (auto | direct | nat64 | psiphon).</summary>
-	internal static List<PlanItem> Warp(bool wg, string sel, string region, bool v6, bool hasPsiphon)
+	/// <param name="pick">0.12.0-nat64gw: NAT64 gateways of this family (Nat64Plan.Choose: sit-out removed, chosen country first); null = whole pool, Auto</param>
+	/// <param name="wgPick">MASQUE «روی NAT64»: gateways of its WireGuard fallback (WireGuard family sit-out); null = same as pick</param>
+	internal static List<PlanItem> Warp(bool wg, string sel, string region, bool v6, bool hasPsiphon, Nat64Plan.Pick pick = null, Nat64Plan.Pick wgPick = null)
 	{
 		var l = new List<PlanItem>();
 		if (sel != "direct" && sel != "nat64" && sel != "psiphon") sel = "auto";
+		pick ??= Nat64Plan.Choose(Nat64Prefixes, null, null);
+		wgPick ??= pick;
 		if (sel == "auto" || sel == "direct")
 		{
 			if (wg) l.Add(new PlanItem("wg", "--wg", 10813));
@@ -85,19 +93,16 @@ internal static class RoutePlan
 		// خودکار فقط با IPv6؛ انتخاب صریح NAT64 حتی بدون IPv6 اجرا می‌شود (هشدار E105 در لاگ)
 		if (sel == "nat64" || sel == "auto" && v6)
 		{
-			int np = 10830;
-			foreach (var (cc, pre) in Nat64Prefixes)
-				l.Add(wg ? new PlanItem($"wg-nat64-{cc}", "--wg --peer " + WarpNat64Peer(pre, true), np++)
-				         : new PlanItem($"masque-nat64-{cc}", "--masque --h2 --peer " + WarpNat64Peer(pre, false), np++));
+			// 0.12.0-nat64gw: the chosen country's gateways at once, the other countries only after Nat64Plan.FallbackSec (Auto fallback, logged)
+			l.AddRange(Nat64Items(wg, pick, 0));
 			// v0.11.2 (لاگ ایران 0.11.1): MASQUE روی NAT64 (de/fi/uk) در هیچ آزمونی وصل نشد، WireGuard روی NAT64 (fi) در ۱۲ ثانیه شد.
 			// «MASQUE + روی NAT64» حالا اگر تا MasqueNat64FallbackSec ثانیه وصل نشد خودکار WireGuard روی همان دروازه‌ها را هم اجرا می‌کند.
 			if (!wg && sel == "nat64")
-			{
-				int fp = 10833; // جدا از 10830..10832 تا با MASQUE هم‌زمان اجرا شود
-				foreach (var (cc, pre) in Nat64Prefixes)
-					l.Add(new PlanItem($"wg-nat64-{cc}", "--wg --peer " + WarpNat64Peer(pre, true), fp++, MasqueNat64FallbackSec)
-					{ Fallback = $"MASQUE روی NAT64 در {MasqueNat64FallbackSec} ثانیه وصل نشد → جایگزین خودکار: WireGuard روی NAT64" });
-			}
+				foreach (var it in Nat64Items(true, wgPick, MasqueNat64FallbackSec))
+				{
+					if (!it.GwFallback) it.Fallback = $"MASQUE روی NAT64 در {MasqueNat64FallbackSec} ثانیه وصل نشد → جایگزین خودکار: WireGuard روی NAT64";
+					l.Add(it);
+				}
 		}
 		// WireGuard روی UDP است و Psiphon فقط TCP می‌برد؛ پس WARP از داخل Psiphon همیشه MASQUE روی HTTP/2 است.
 		// کشور فقط وقتی کاربر خودش Psiphon را انتخاب کرده (انتخاب‌گر فقط همان‌جا دیده می‌شود).
@@ -107,26 +112,56 @@ internal static class RoutePlan
 	}
 
 	/// <summary>
+	/// 0.12.0-nat64gw: WARP engines of one family over NAT64: pick.Primary at delay, pick.Fallback (the other countries when a country is
+	/// chosen) at delay + Nat64Plan.FallbackSec with the Auto-fallback note. Ports Nat64Plan.PortOf (fixed per gateway and family).
+	/// </summary>
+	internal static List<PlanItem> Nat64Items(bool wg, Nat64Plan.Pick pick, int delay)
+	{
+		var l = new List<PlanItem>();
+		PlanItem It((string Cc, string Prefix) g, int d) => wg ? new PlanItem($"wg-nat64-{g.Cc}", "--wg --peer " + WarpNat64Peer(g.Prefix, true), Nat64Plan.PortOf(g.Cc, true), d)
+			: new PlanItem($"masque-nat64-{g.Cc}", "--masque --h2 --peer " + WarpNat64Peer(g.Prefix, false), Nat64Plan.PortOf(g.Cc, false), d);
+		foreach (var g in pick.Primary) l.Add(It(g, delay));
+		foreach (var g in pick.Fallback)
+		{
+			var it = It(g, delay + Nat64Plan.FallbackSec); it.GwFallback = true; it.Fallback = Nat64Plan.FallbackNote(pick.Country, wg); l.Add(it);
+		}
+		return l;
+	}
+
+	/// <summary>0.12.0-nat64gw: «خروجی غیرایرانی» / Auto: WireGuard and MASQUE over every NAT64 gateway of the plan (each family its own pick).</summary>
+	internal static List<PlanItem> ForeignNat64(Nat64Plan.Pick wgPick, Nat64Plan.Pick masquePick)
+		=> Nat64Items(true, wgPick, 0).Concat(Nat64Items(false, masquePick, 0)).ToList();
+
+	/// <summary>
 	/// موتورهای WARP حالت ترکیبی بر اساس بخش «اتصال WARP».
 	/// باگ (لاگ ایران 0.11.1-test): «روی NAT64» فقط WireGuard روی دروازهٔ de و MASQUE روی NAT64 را اجرا می‌کرد؛ MASQUE روی NAT64 در
 	/// هیچ آزمونی جواب نداد و de هم نه، پس WARP (و چون DNS بخش مستقیم هم به WARP تکیه دارد، کل حالت) تا لغو گرم نمی‌شد. حالا مثل
 	/// حالت WireGuard هر سه دروازهٔ NAT64 با WireGuard (که روی fi در ۲ تا ۶ ثانیه وصل شد) هم‌زمان اجرا می‌شوند.
 	/// </summary>
-	internal static List<PlanItem> HybridWarps(string sel, string region, bool v6, bool hasPsiphon)
+	/// <remarks>0.12.0-nat64gw: the hybrid engine tries its WARP list in order (working ones first), so the chosen country's gateways go
+	/// first and the others follow (Auto fallback inside the engine); three slots, spread over countries. Auto default third engine: fi as
+	/// before unless it sits out / another country is chosen.</remarks>
+	internal static List<PlanItem> HybridWarps(string sel, string region, bool v6, bool hasPsiphon, Nat64Plan.Pick pick = null)
 	{
 		var p = HybridWarpPorts; var l = new List<PlanItem>();
-		string WgN64(int i) => "--wg --peer " + WarpNat64Peer(Nat64Prefixes[i].Prefix, true);
+		pick ??= Nat64Plan.Choose(Nat64Prefixes, null, null);
+		string WgN64((string Cc, string Prefix) g) => "--wg --peer " + WarpNat64Peer(g.Prefix, true);
+		var order = pick.Country != null ? pick.Primary.Concat(Nat64Plan.Spread(pick.Fallback)).ToList() : Nat64Plan.Spread(pick.Primary);
 		switch (sel)
 		{
 			case "nat64":
-				for (int i = 0; i < Nat64Prefixes.Length && i < p.Length; i++) l.Add(new PlanItem($"hybrid-wg-nat64-{Nat64Prefixes[i].Cc}", WgN64(i), p[i]));
+				for (int i = 0; i < order.Count && i < p.Length; i++) l.Add(new PlanItem($"hybrid-wg-nat64-{order[i].Cc}", WgN64(order[i]), p[i]));
 				break;
 			case "psiphon":
 				if (hasPsiphon) { l.Add(new PlanItem("hybrid-warp-via-psiphon", "--masque --h2 --psiphon-reverse", p[0], 0, Blank(region))); break; }
 				goto default;
 			default: // auto / direct: دو موتور مثل قبل؛ خودکار با IPv6 یک WireGuard روی NAT64 (fi) هم اضافه می‌کند
 				l.Add(new PlanItem("hybrid-wg", "--wg", p[0])); l.Add(new PlanItem("hybrid-masque", "--masque --h2", p[1]));
-				if (sel != "direct" && v6) l.Add(new PlanItem("hybrid-wg-nat64-fi", WgN64(1), p[2]));
+				if (sel != "direct" && v6 && order.Count > 0)
+				{
+					var g = pick.Country != null ? order[0] : order.Where(x => x.Cc == "fi").DefaultIfEmpty(order[0]).First();
+					l.Add(new PlanItem($"hybrid-wg-nat64-{g.Cc}", WgN64(g), p[2]));
+				}
 				break;
 		}
 		return l;

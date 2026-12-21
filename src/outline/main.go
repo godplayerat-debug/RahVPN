@@ -62,6 +62,7 @@ type state struct {
 	dead      <-chan struct{} // Direct: closed when ciadpi exits
 	waitChild func()          // Direct: wait for ciadpi to write its cache and exit
 	extra     func() string   // hybrid: route status, memory and race counters
+	n64       func() string   // 0.12.0-nat64gw: " n64c=<country> n64fb=0|1" when a NAT64 country was chosen
 }
 
 func (s *state) line() string {
@@ -78,6 +79,9 @@ func (s *state) line() string {
 	ex := ""
 	if s.extra != nil {
 		ex = " " + s.extra()
+	}
+	if s.n64 != nil {
+		ex += s.n64()
 	}
 	return fmt.Sprintf("ready=%d mode=%s gw=%s conns=%d open=%d %s%s\n", r, mode, gw, s.conns.Load(), s.open.Load(), sel, ex)
 }
@@ -118,6 +122,7 @@ func main() {
 	printForeign := flag.Bool("print-foreign-exit-domains", false, "print the sanctioned Google suffixes that leave on WARP only (hybrid) and exit")
 	listen := flag.String("listen", "127.0.0.1:10840", "local SOCKS5 address")
 	nat64Flag := flag.String("nat64", "", "NAT64 /96 prefixes name=prefix,… (empty: no NAT64)")
+	nat64Country := flag.String("nat64-country", "", "NAT64: preferred gateway country (de, fi, uk, us; the gateway name's last part); its gateways first, Auto (fastest other) when none answers; empty = Auto")
 	fallbackDirect := flag.Bool("nat64-fallback-direct", true, "run the strategies directly when no NAT64 gateway answers")
 	noSystemDNS := flag.Bool("no-system-dns", false, "never use the system resolver")
 	testDomains := flag.String("test", "www.youtube.com,www.bbc.com", "comma-separated test domains (TLS on 443) a strategy must reach")
@@ -210,13 +215,21 @@ func main() {
 			os.Exit(5)
 		}
 		ok := probeGateways(ctx, gws, 5*time.Second)
+		country := strings.ToLower(strings.TrimSpace(*nat64Country))
+		ok, honoured := preferCountry(ok, country)
+		if len(ok) > 0 && !honoured {
+			logf("RAH_NAT64_COUNTRY_DOWN no %s gateway answered; Auto fallback (fastest other gateway): %s", country, ok[0].Name)
+		}
 		if len(ok) > 0 {
 			names := []string{}
 			for _, g := range ok {
 				names = append(names, fmt.Sprintf("%s(%dms)", g.Name, g.RTT.Milliseconds()))
 			}
-			nat = &nat64Dialer{gws: ok}
+			nat = &nat64Dialer{gws: ok, country: country}
 			base, st.nat64, st.gw = nat, true, nat.Active
+			if country != "" {
+				st.n64 = func() string { return nat64Stats(nat) }
+			}
 			st.mode.Store("nat64")
 			logf("RAH_MODE nat64 gateways=%s", strings.Join(names, ","))
 		} else if *fallbackDirect {
@@ -594,3 +607,12 @@ func (c *fileCache) Put(key string, val []byte) {
 }
 
 var _ io.Writer = (*selWriter)(nil)
+
+// nat64Stats is the stats part of the chosen NAT64 country (0.12.0-nat64gw): " n64c=de n64fb=1" while the engine runs on another country.
+func nat64Stats(d *nat64Dialer) string {
+	fb := 0
+	if d.fellBack() {
+		fb = 1
+	}
+	return fmt.Sprintf(" n64c=%s n64fb=%d", d.country, fb)
+}

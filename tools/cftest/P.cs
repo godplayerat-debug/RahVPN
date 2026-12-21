@@ -152,7 +152,7 @@ namespace Rah
 			Ok("ui: row label", mf.Contains("cfLbl = OL(\"مسیر کلادفلر\"); cfCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.CfRoutes);"));
 			Ok("ui: choice saved per mode", mf.Contains("var key = CfPlan.Key((Mode)Math.Max(0, mode.SelectedIndex));") && mf.Contains("Methods.SetRoute(key, (cfCombo.SelectedItem as Opt)?.Id ?? CfPlan.Off);"));
 			Ok("ui: shown choice = saved choice", mf.Contains("var cs = Methods.Find(Methods.CfRoutes, Methods.Route(CfPlan.Key(m)));"));
-			Ok("ui: locked while connecting", mf.Contains("new Control[] { optBranch, optStrat, optDns, cfCombo }"));
+			Ok("ui: locked while connecting", mf.Contains("new Control[] { optBranch, optStrat, optDns, cfCombo"));
 			Ok("ui: log line at connect", mf.Contains("if (CfPlan.Offered((Mode)mi)) Log(\"مسیر کلادفلر: \""));
 
 			Console.WriteLine(fail == 0 ? "ALL CF CHECKS OK" : $"{fail} FAILED");

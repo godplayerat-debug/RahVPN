@@ -215,3 +215,33 @@ Hybrid / serverless Direct keep their built-in route; a combined method is never
 - NOT verified: real connect with the front on (no Iran network / no TUN in sandbox); CI GUI tests run with the option off (default).
 - LEFT / ideas: an app-level REPRO (appmutants) that connects WireGuard with cf.wireguard=on on the runner and checks that a Cloudflare IP
   leaves via the front (cf-front.log `cf=`) — needs a working method on the runner; Android has no equivalent yet.
+
+## NAT64 gateway choice (branch feature/nat64-gateway from feature/cf-route 0fe0da7, 2026-12-21, user request) — not released
+Problem: NAT64 always exited in Finland — every method raced all public gateways and fi (trex-fi / nat64net-fi) answers fastest from Iran.
+Field data (PC, Iran, 2b0ce7c, 09:53–10:08): WARP/MASQUE over the nat64.net **de** and **uk** gateways answered 0 of 13–14 endpoints in
+every run; only nat64.net **fi** worked.
+- **«دروازهٔ NAT64» per mode** (methods.txt `nat64.<mode>`: foreign / wireguard / masque / outline / direct / hybrid): `auto` = «خودکار
+  (سریع‌ترین)» (default, behaviour as before) or a country — only countries the mode's gateway list covers (today de / fi / uk / us).
+  Not in Auto mode (unchanged) and not in Psiphon mode (no NAT64 path). Row shown only when the mode's chosen routes use NAT64
+  (e.g. hidden for WireGuard «WARP مستقیم», Direct/Outline «مستقیم (بدون سرور)», Hybrid with WARP-in-Psiphon + Direct ByeDPI).
+- **Extended WARP/MASQUE-over-NAT64 pool** (`Nat64Plan.Pool` = `RoutePlan.Nat64Prefixes`, also used by BPB NAT64 / warpscout / own scan):
+  de, fi, uk (nat64.net, same ids → caches stay valid) + de2 level66 `2001:67c:2960:6464::`, fi2 Trex `2001:67c:2b0:db32:0:1::`,
+  uk2 nat64.net `2a00:1098:2c:1::`, us ZTVI `2602:fc59:b0:64::`. de/fi/uk have two operators each; **us has one** (ZTVI).
+  Engine ports moved to WireGuard 10900+i / MASQUE 10920+i — 10830.. with 14 engines would reach the Outline ports 10840+.
+  Note: Auto/Non-Iranian exit now race up to 14 NAT64 engines (7 WireGuard + 7 MASQUE) instead of 6; the sit-out trims dead ones.
+- **Chosen country**: WireGuard / MASQUE / Non-Iranian exit run that country's gateways at once and the other countries after
+  `Nat64Plan.FallbackSec` = 20 s (Auto fallback, log «↪ دروازهٔ NAT64 … وصل نشد → خودکار»); once a non-fallback method connected, the
+  not-yet-started fallback engines leave the race. Country with no runnable gateway (all sitting out) → Auto at once, logged with ⚠.
+  Hybrid: the hybrid engine tries its WARP list in order (working ones first) → chosen country's gateways first, three slots spread over
+  countries; Auto default third engine stays fi unless fi sits out / another country is chosen.
+  rah-outline (Outline / Direct NAT64 + Psiphon-over-NAT64 branches, Hybrid «روی NAT64» upstream): `-nat64-country <cc>` — that
+  country's working gateways first, the rest after; none answered → `RAH_NAT64_COUNTRY_DOWN … Auto fallback`, a later switch away is
+  logged «chosen country X failed, Auto fallback», stats `n64c=<cc> n64fb=0|1`; the app shows n64fb=1 as the method's notice.
+- **Sit-out**: a NAT64 scan key (`wg-nat64-<id>` from BPB, `masque-nat64-<id>` from warpscout, either from the app's own scan) that
+  scanned ≥1 endpoint and got 0 answers sits out that family's races on this network for 10 min (`Nat64Plan.SitOut`, same rule as
+  RouteCuts/E203: unknown uplink = same network; any later answer ends it; all sitting out → all run).
+- NAT64 is never labelled «مستقیم» (test checks every option / log line).
+- Tests: tools/nat64test (99 checks) + tools/nat64mutants.ps1 (68 mutants), CI job unit-nat64; Go TestHybridNat64Gateway* (3) +
+  hybridmutants +11; scantest «manual WireGuard needs» updated to the extended pool; layouttest checks the row (Hybrid's last row is now
+  «دروازهٔ NAT64»). Test csprojs that compile RoutePlan/Methods now also compile Nat64Plan.cs.
+- Not covered: the CF front (rah-outline -mode cf) never uses NAT64 — a CF-combined method's NAT64 is the method's own and gets the choice.

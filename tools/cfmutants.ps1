@@ -26,7 +26,7 @@ $mutants = [ordered]@{
   'cf-range-missing' = @('plan', '"162.158.0.0/15", "104.16.0.0/13",', '"162.158.0.0/15",')
   'cf-port-clash' = @('plan', 'internal const int FrontPort = 10880;', 'internal const int FrontPort = 10856;')
   'cf-default-on' = @('methods', 'new(CfPlan.Off, "خاموش",', 'new(CfPlan.On, "خاموش",')
-  'cf-choice-not-saved' = @('methods', '			.Concat(CfPlan.Keys.Select(k => (k, CfRoutes))).ToArray();', '			.ToArray();')
+  'cf-choice-not-saved' = @('methods', '			.Concat(CfPlan.Keys.Select(k => (k, CfRoutes)))', '')   # 0.12.0-nat64gw: the NAT64 keys follow on the next line
   'cf-sb-no-rule' = @('sb', 'string cfRoute = cf ?', 'string cfRoute = false ?')
   'cf-sb-rule-in-only-mode' = @('sb', 'bool cf = cfPort > 0 && !only;', 'bool cf = cfPort > 0;')
   'cf-sb-rule-udp-too' = @('sb', '{J(CfPlan.Ranges)}, \"network\": \"tcp\", ', '{J(CfPlan.Ranges)}, ')
@@ -47,7 +47,7 @@ $mutants = [ordered]@{
   'cf-ui-row-not-laid-out' = @('mf', '		if (cfCombo != null && cfShown) Row(cfLbl, cfCombo, cfDesc);', '')
   'cf-ui-choice-not-saved' = @('mf', '		Methods.SetRoute(key, (cfCombo.SelectedItem as Opt)?.Id ?? CfPlan.Off);' + "`n", '')
   'cf-ui-shows-other-choice' = @('mf', 'var cs = Methods.Find(Methods.CfRoutes, Methods.Route(CfPlan.Key(m)));', 'var cs = Methods.CfRoutes[0];')
-  'cf-ui-not-locked' = @('mf', 'new Control[] { optBranch, optStrat, optDns, cfCombo }', 'new Control[] { optBranch, optStrat, optDns }')
+  'cf-ui-not-locked' = @('mf', 'new Control[] { optBranch, optStrat, optDns, cfCombo,', 'new Control[] { optBranch, optStrat, optDns,')
   'cf-ui-no-log' = @('mf', '				if (CfPlan.Offered((Mode)mi)) Log("مسیر کلادفلر: "', '				if (false) Log("مسیر کلادفلر: "')
 }
 $proj = 'tools/cftest/cftest.csproj'

@@ -464,6 +464,28 @@ jobs:
         if: always()
         with: { name: test-logs-unit-cf, path: '*.log' }
 
+  unit-nat64:
+    # 0.12.0-nat64gw: «دروازهٔ NAT64» — manual NAT64 gateway country per mode (Auto = fastest, default), Auto fallback said in the log, extended
+    # WARP/MASQUE-over-NAT64 pool (level66 / Trex / nat64.net uk2 / ZTVI), 0-answer sit-out per network (Nat64Plan / RoutePlan / Methods + app
+    # wiring) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: NAT64 gateway choice unit test (0.12.0-nat64gw — per-mode country, default Auto, never Auto/Psiphon mode, countries from the gateway lists, extended pool, chosen first + delayed Auto fallback, sit-out 10 min per network, ports, Hybrid slots, never «مستقیم», UI row + app wiring) + mutants, net8
+        shell: pwsh
+        timeout-minutes: 35
+        run: |
+          dotnet run --project tools/nat64test/nat64test.csproj --configfile NuGet.Config 2>&1 | Tee-Object nat64-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/nat64mutants.ps1 2>&1 | Tee-Object -Append nat64-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-nat64, path: '*.log' }
+
   unit-stab:
     # Tests-plus: stability / telemetry+update / ping display / UI offscreen unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
@@ -586,7 +608,7 @@ jobs:
 
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
-    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab, unit-cf]   # the universal zip only when every test job passed
+    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab, unit-cf, unit-nat64]   # the universal zip only when every test job passed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -617,7 +639,7 @@ jobs:
   suite-report:
     # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's
     # C:\RahVPN-build\full\report.html; artifact «suite-report».
-    needs: [build-test, unit-go, unit-race, unit-stab, unit-cf, windows-arm64, worker-test, windows-universal]
+    needs: [build-test, unit-go, unit-race, unit-stab, unit-cf, unit-nat64, windows-arm64, worker-test, windows-universal]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
