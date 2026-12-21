@@ -1257,6 +1257,7 @@ internal sealed class MainForm : Form
 				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود.
 				// 0.11.6 fix: بدون await (نمونهٔ اول تا ۶ ثانیه مهلت دارد و نگهبان نباید منتظر آن بماند)
 				_ = MeasurePing();
+				_ = CfEdgeWatch(gen); // 0.12.0-cf-leak: say when Cloudflare-hosted sites start using the user's own address
 				return;
 			}
 			ShowPing(-1);
@@ -1278,6 +1279,29 @@ internal sealed class MainForm : Form
 			if (gen == connGen) probing = false;
 			if (tunnel != null && watch.Enabled) watch.Interval = health.NextDelayMs;
 		}
+	}
+
+	/// <summary>
+	/// 0.12.0-cf-leak (field report 2026-12-21): a combined method's Cloudflare front switches Cloudflare-hosted sites to the user's own
+	/// (Iranian) address when its first clean IP is ready, ~30-60 s after «connected», and the app said nothing — it looked like a silent
+	/// leak. The watchdog reads the front's stats (loopback, 1.5 s cap) on its healthy ticks and logs each change (CfPlan.EdgeNote).
+	/// </summary>
+	int cfEdgeIps = -1, cfEdgeGen = -1; bool cfEdgeBusy;
+	async Task CfEdgeWatch(int gen)
+	{
+		if (cfEdgeBusy || tunnel?.Active is not { CfFront: true }) return;
+		cfEdgeBusy = true;
+		try
+		{
+			var st = await OutlineStats.GetAsync(CfPlan.FrontPort, 1500, CancellationToken.None);
+			if (gen != connGen || tunnel == null) return;
+			if (cfEdgeGen != gen) { cfEdgeGen = gen; cfEdgeIps = -1; }
+			int now = CfPlan.EdgeIps(st?.Raw);
+			if (CfPlan.EdgeNote(cfEdgeIps, now, CfPlan.Field(st?.Raw, "cfkeep")) is string line) Log(line);
+			if (now >= 0) cfEdgeIps = now;
+		}
+		catch { }
+		finally { cfEdgeBusy = false; }
 	}
 
 	/// <summary>

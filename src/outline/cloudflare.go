@@ -49,6 +49,42 @@ func isCloudflareIP(ip netip.Addr) bool {
 	return false
 }
 
+// cfTunnelOnlySuffixes (0.12.0-cf-leak, field report 2026-12-21 on 6fc87e2): hosts that never take the clean edge in front of a
+// combined manual method, even when they are on Cloudflare. The edge is reached from the user's own (Iranian) address, so once the
+// background scan finds a clean IP (~30-60 s after connect) every Cloudflare-hosted site sees that address: the IP-check pages showed
+// «Irancell» and Cloudflare-hosted services that refuse Iranian addresses stopped opening, while the chosen method still worked.
+// IP / identity checks and sanctioned services keep the method's foreign exit. sing-box sends the same list to the method before
+// its Cloudflare rule (src/app/Rah/CfPlan.cs TunnelOnly; tools/cftest compares the two lists).
+var cfTunnelOnlySuffixes = []string{
+	// IP / leak checks
+	"cloudflare.com", "one.one.one.one", "icanhazip.com", "ip.sb", "ipify.org", "ipinfo.io", "ipapi.co", "ip-api.com", "ipwho.is",
+	"ifconfig.co", "ifconfig.me", "whatismyipaddress.com", "whatismyip.com", "whoer.net", "browserleaks.com", "ipleak.net",
+	"dnsleaktest.com", "myip.com", "iplocation.net", "ip.me", "myip.wtf", "whatismyip.net", "showmyip.com", "iplocation.io",
+	"ipaddress.my", "ip2location.com", "ipx.ac", "speedtest.net", "fast.com",
+	// services that refuse Iranian addresses (sanctions / geo-blocks)
+	"openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com", "claude.ai", "claude.com", "anthropic.com",
+	"x.ai", "grok.com", "perplexity.ai", "character.ai", "poe.com", "mistral.ai", "huggingface.co", "midjourney.com",
+	"canva.com", "gitlab.com", "docker.com", "docker.io", "digitalocean.com", "vercel.com", "netlify.com", "npmjs.com",
+	"coinbase.com", "binance.com", "kraken.com", "bybit.com", "okx.com", "kucoin.com", "paypal.com", "stripe.com", "wise.com",
+	"upwork.com", "fiverr.com", "freelancer.com", "discord.com", "discord.gg", "discordapp.com", "zoom.us", "notion.so", "figma.com",
+}
+
+// cfTunnelOnly: does this connection keep the chosen method's exit instead of the clean edge? A host of cfTunnelOnlySuffixes, or a
+// plain-HTTP request for Cloudflare's own trace page (/cdn-cgi/trace on ANY Cloudflare-hosted site prints the client's address).
+func cfTunnelOnly(host string, first []byte) bool {
+	host = normHost(host)
+	if _, err := netip.ParseAddr(host); err != nil && hasSuffix(host, cfTunnelOnlySuffixes) {
+		return true
+	}
+	if httpMethod(first) != "" {
+		// request line «METHOD PATH VERSION»: the path is the second field
+		if f := strings.Fields(string(first)); len(f) >= 2 && strings.Contains(strings.ToLower(f[1]), "/cdn-cgi/trace") {
+			return true
+		}
+	}
+	return false
+}
+
 // cloudflareWebPort: the edge IPs are used for the web ports only (like the Google route).
 func cloudflareWebPort(port string) bool { return port == "443" || port == "80" }
 

@@ -25,6 +25,24 @@ internal static class CfPlan
 		"104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
 		"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
 	};
+	/// <summary>
+	/// 0.12.0-cf-leak (field report 2026-12-21, 6fc87e2): the edge is reached from the user's own Iranian address, so once the front's
+	/// background scan has a clean IP (~30-60 s after connect) every Cloudflare-hosted site saw that address — the IP checks showed
+	/// «Irancell» and Cloudflare-hosted services that refuse Iran stopped opening while the chosen method still worked. These hosts (IP /
+	/// leak checks, sanctioned services) always keep the method's exit: sing-box sends them to the method before the Cloudflare rule, and
+	/// the front keeps them on the method too (src/outline/cloudflare.go cfTunnelOnlySuffixes — the same list; tools/cftest compares them).
+	/// </summary>
+	internal static readonly string[] TunnelOnly =
+	{
+		"cloudflare.com", "one.one.one.one", "icanhazip.com", "ip.sb", "ipify.org", "ipinfo.io", "ipapi.co", "ip-api.com", "ipwho.is", "ifconfig.co",
+		"ifconfig.me", "whatismyipaddress.com", "whatismyip.com", "whoer.net", "browserleaks.com", "ipleak.net", "dnsleaktest.com", "myip.com",
+		"iplocation.net", "ip.me", "myip.wtf", "whatismyip.net", "showmyip.com", "iplocation.io", "ipaddress.my", "ip2location.com", "ipx.ac",
+		"speedtest.net", "fast.com", "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com", "claude.ai", "claude.com",
+		"anthropic.com", "x.ai", "grok.com", "perplexity.ai", "character.ai", "poe.com", "mistral.ai", "huggingface.co", "midjourney.com", "canva.com",
+		"gitlab.com", "docker.com", "docker.io", "digitalocean.com", "vercel.com", "netlify.com", "npmjs.com", "coinbase.com", "binance.com", "kraken.com",
+		"bybit.com", "okx.com", "kucoin.com", "paypal.com", "stripe.com", "wise.com", "upwork.com", "fiverr.com", "freelancer.com", "discord.com",
+		"discord.gg", "discordapp.com", "zoom.us", "notion.so", "figma.com"
+	};
 	/// <summary>Web ports the edge serves (sing-box sends only these to the front).</summary>
 	internal static readonly int[] Ports = { 80, 443 };
 
@@ -56,6 +74,14 @@ internal static class CfPlan
 	internal const int RecoveryReadyWaitMs = 1000;
 	/// <summary>How long StartTun may wait for the front: 0 when it is not wanted (option off: never waited for), bounded in a recovery.</summary>
 	internal static int FrontWaitMs(bool want, bool recovery) => !want ? 0 : recovery ? RecoveryReadyWaitMs : ReadyWaitMs;
+	/// <summary>0.12.0-cf-leak: a front that is alive but has not written a line yet (first launch of rah-outline.exe, antivirus scan) gets this long from its spawn.</summary>
+	internal const int ColdStartMs = 10000;
+	/// <summary>
+	/// Keep waiting for the front's SOCKS port? In a recovery: the bounded total (port free + ready, RecoveryReadyWaitMs). On a connect: waitMs counted
+	/// from the spawn — before, the port-free wait came out of it — and up to ColdStartMs while the process is still silent.
+	/// </summary>
+	internal static bool KeepWaiting(long sinceStartMs, long sinceSpawnMs, int waitMs, bool recovery, bool spoke)
+		=> recovery ? sinceStartMs < waitMs : sinceSpawnMs < waitMs || (!spoke && sinceSpawnMs < ColdStartMs);
 	/// <summary>Does StartTun touch the front at all? Only when it is wanted or one is running (to stop it); option off and none running → no.</summary>
 	internal static bool Touches(bool want, bool running) => want || running;
 
@@ -91,6 +117,30 @@ internal static class CfPlan
 		// defensive: a combined method's exit is the method's tunnel for everything but the edge, so «اتصال مستقیم» would be a false label
 		methodTitle = (methodTitle ?? "").Replace("اتصال مستقیم", "ByeDPI").Replace("مستقیم", "ByeDPI");
 		return methodTitle + " + مسیر کلادفلر";
+	}
+
+	/// <summary>0.12.0-cf-leak: a field of the front's stats line (rah-stats: «… cf=3 … cfkeep=2 …»), -1 when missing.</summary>
+	internal static long Field(string stats, string key)
+	{
+		foreach (var tok in (stats ?? "").Split(' '))
+			if (tok.StartsWith(key + "=", StringComparison.Ordinal) && long.TryParse(tok.Substring(key.Length + 1), out var v)) return v;
+		return -1;
+	}
+	/// <summary>Clean Cloudflare IPs the front has now (cf=), -1 unknown.</summary>
+	internal static int EdgeIps(string stats) => (int)Field(stats, "cf");
+
+	/// <summary>
+	/// 0.12.0-cf-leak (field report 2026-12-21): the moment the front's first clean IP is ready (~30-60 s after connect) Cloudflare-hosted
+	/// sites start going out from the user's OWN address — before, the app said nothing and the change looked like a silent leak. Logged
+	/// on every change between «no clean IP» and «clean IP ready»; null when nothing changed (or the stats were not read).
+	/// </summary>
+	internal static string EdgeNote(int before, int now, long kept)
+	{
+		if (now < 0 || (before > 0) == (now > 0)) return null;
+		if (now > 0)
+			return $"مسیر کلادفلر فعال شد ({now} IP تمیز): از این لحظه سایت‌های پشت کلادفلر بی‌سرور و با IP ایرانی خود شما باز می‌شوند (سایت‌های نمایش IP و سرویس‌های تحریمی"
+				+ $" همچنان از خروجی روش؛ تا حالا {Math.Max(0, kept)} اتصال)؛ بقیهٔ اینترنت از تونل روش";
+		return "مسیر کلادفلر: IP تمیز نماند → همهٔ سایت‌ها از تونل روش";
 	}
 
 	/// <summary>Log line when the front came up for a method.</summary>

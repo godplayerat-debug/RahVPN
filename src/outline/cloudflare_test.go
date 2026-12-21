@@ -687,3 +687,58 @@ func TestHybridCloudflareFrontFlags(t *testing.T) {
 		}
 	}
 }
+
+// 0.12.0-cf-leak (field report 2026-12-21, 6fc87e2): about a minute after connect (the first clean IP) the IP checks showed the user's
+// Iranian address and Cloudflare-hosted services that refuse Iran stopped opening. In front of a combined method, IP / identity checks,
+// sanctioned services and any /cdn-cgi/trace request keep the chosen method's exit even when they are on Cloudflare and a clean IP is ready.
+func TestHybridCloudflareFrontKeepsIPChecksOnTunnel(t *testing.T) {
+	tun, cf := newFake(t, "TUNNEL", "ok", 0), newFake(t, "CF", "ok", 0)
+	r, _, nc := frontRig(t, routeTunnel, tun, cf, nil)
+	r.srv.hy = r.h
+	go r.srv.serve(context.Background())
+	for _, sni := range []string{"www.cloudflare.com", "icanhazip.com", "ipv4.icanhazip.com", "api.ip.sb", "whatismyipaddress.com",
+		"chatgpt.com", "cdn.oaistatic.com", "claude.ai", "api.anthropic.com", "gitlab.com", "WWW.Canva.com."} {
+		if got, err := request(t, r.srv, cfIP, clientHello(t, sni)); err != nil || got != "\x16TUNNEL" {
+			t.Fatalf("%s on Cloudflare: got %q %v, want the chosen method's exit (never the user's Iranian address)", sni, got, err)
+		}
+	}
+	// a trace page of any Cloudflare-hosted site over plain HTTP prints the client's address: the method's exit
+	trace := []byte("GET /cdn-cgi/trace HTTP/1.1\r\nHost: some-cf-site.example\r\n\r\n")
+	if got, err := request(t, r.srv, "104.16.132.229:80", trace); err != nil || got != "\x16TUNNEL" {
+		t.Fatalf("http /cdn-cgi/trace: got %q %v, want the tunnel", got, err)
+	}
+	if nc.Load() != 0 {
+		t.Fatalf("edge used %d time(s) for IP checks / sanctioned services", nc.Load())
+	}
+	if !strings.Contains(r.h.statsLine(), "cfkeep=12") {
+		t.Fatalf("stats: %s", r.h.statsLine())
+	}
+	// an ordinary Cloudflare-hosted site still takes the edge (the route itself is unchanged); lookalikes are not on the list
+	for _, sni := range []string{"www.cf-hosted.example", "notchatgpt.com", "cloudflare.com.evil.example"} {
+		if got, err := request(t, r.srv, cfIP, clientHello(t, sni)); err != nil || got != "\x16CF" {
+			t.Fatalf("%s: got %q %v, want the edge", sni, got, err)
+		}
+	}
+	cf.set("http", 0)
+	tun.set("http", 0)
+	page := []byte("GET /index.html HTTP/1.1\r\nHost: plain-cf.example\r\n\r\n")
+	if got, err := request(t, r.srv, "104.16.132.229:80", page); err != nil || !strings.HasSuffix(got, "CF") {
+		t.Fatalf("http page: got %q %v, want the edge", got, err)
+	}
+}
+
+func TestHybridCloudflareTunnelOnlyMatch(t *testing.T) {
+	for _, c := range []struct {
+		host  string
+		first string
+		want  bool
+	}{
+		{"chatgpt.com", "", true}, {"ab.chatgpt.com", "", true}, {"xchatgpt.com", "", false}, {"104.16.1.1", "", false},
+		{"", "GET /cdn-cgi/trace HTTP/1.1\r\nHost: a\r\n\r\n", true}, {"", "HEAD /x/CDN-CGI/TRACE?r=1 HTTP/1.1\r\n\r\n", true},
+		{"", "GET / HTTP/1.1\r\nX: /cdn-cgi/trace\r\n\r\n", false}, {"example.com", "\x16\x03\x01", false},
+	} {
+		if got := cfTunnelOnly(c.host, []byte(c.first)); got != c.want {
+			t.Errorf("cfTunnelOnly(%q, %q) = %v, want %v", c.host, c.first, got, c.want)
+		}
+	}
+}

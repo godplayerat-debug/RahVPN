@@ -253,6 +253,7 @@ type hybrid struct {
 	pcancel                           context.CancelFunc
 	viaGoogleListener                 atomic.Int64 // connections that arrived on the Google listener (sing-box route rule)
 	foreignExit                       atomic.Int64 // 0.11.3: sanctioned Google connections sent to WARP (fx=)
+	cfKept                            atomic.Int64 // 0.12.0-cf-leak: Cloudflare-hosted IP checks / sanctioned services kept on the method (cfkeep=)
 	foreignExitFail                   atomic.Int64 // 0.11.6 exit-prefs: sanctioned connections closed because WARP failed (fxfail=)
 	wins                              [nRoutes]atomic.Int64
 	up                                [nRoutes]atomic.Int32 // warm status per route: 1 ok, 0 unknown/down
@@ -298,9 +299,9 @@ func (h *hybrid) statsLine() string {
 	if h.cfpool != nil {
 		cf = h.cfpool()
 	}
-	return fmt.Sprintf("direct=%d warp=%d google=%d cf=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d fxfail=%d cfc=%d cfwarp=%d cfdirect=%d wins=direct:%d,warp:%d,google:%d,cloudflare:%d,tunnel:%d",
+	return fmt.Sprintf("direct=%d warp=%d google=%d cf=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d fxfail=%d cfc=%d cfwarp=%d cfdirect=%d cfkeep=%d wins=direct:%d,warp:%d,google:%d,cloudflare:%d,tunnel:%d",
 		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, cf, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(), h.foreignExit.Load(), h.foreignExitFail.Load(),
-		h.cfConns.Load(), h.cfToWarp.Load(), h.cfToDirect.Load(), h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load(), h.wins[routeCloudflare].Load(), h.wins[routeTunnel].Load())
+		h.cfConns.Load(), h.cfToWarp.Load(), h.cfToDirect.Load(), h.cfKept.Load(), h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load(), h.wins[routeCloudflare].Load(), h.wins[routeTunnel].Load())
 }
 
 // ── first bytes of the client ──
@@ -801,7 +802,12 @@ func (h *hybrid) cloudflare(ctx context.Context, host string, ip netip.Addr, por
 // their own exits — goes to the fallback alone (the chosen method's tunnel, or Direct). Nothing is raced.
 func (h *hybrid) openFront(ctx context.Context, host string, ip netip.Addr, port string, first []byte, send bool) (attempt, error) {
 	if !needsForeignExit(host) && !isGoogleHost(host) && h.cloudflareReady() && isCloudflareIP(ip) && cloudflareWebPort(port) {
-		return h.cloudflare(ctx, host, ip, port, first, send)
+		if cfTunnelOnly(host, first) {
+			// 0.12.0-cf-leak: IP checks and sanctioned services never on the edge (it is the user's own Iranian address)
+			h.cfKept.Add(1)
+		} else {
+			return h.cloudflare(ctx, host, ip, port, first, send)
+		}
 	}
 	// a plain pass-through: the client's bytes go as they are and whatever the fallback answers reaches the client
 	alt := h.cfFallback()

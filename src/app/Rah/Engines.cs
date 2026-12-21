@@ -43,7 +43,9 @@ internal sealed class Proc : IDisposable
 		try { p.StandardInput.Close(); } catch { }
 		p.BeginOutputReadLine(); p.BeginErrorReadLine();
 	}
-	void Write(string l) { if (l != null) lock (log) try { log.WriteLine(l); } catch { } }
+	void Write(string l) { if (l != null) { Spoke = true; lock (log) try { log.WriteLine(l); } catch { } } }
+	/// <summary>0.12.0-cf-leak: the process has written at least one line (stdout/stderr) — started, not a silent cold start.</summary>
+	internal volatile bool Spoke;
 	/// <summary>0.12.0-test: raised (on a pool thread) when any engine / sing-box process exits, also after our own stop; arg = log name.</summary>
 	internal static event Action<string> AnyExited;
 	internal bool Exited { get { try { return p.HasExited; } catch { return true; } } }
@@ -879,10 +881,12 @@ internal sealed class OutlineStats
 	/// <summary>v0.12.0 حالت ترکیبی: مسیر مستقیم/WARP گرم است (1/0)، تعداد IP تمیز گوگل، تعداد سرویس‌های به‌خاطرسپرده؛ ‎-1 = گزارش نشد.</summary>
 	internal int HDirect = -1, HWarp = -1, HGoogle = -1, Mem = -1;
 	internal string Wins = "";
+	/// <summary>0.12.0-cf-leak: the whole stats line (CfPlan.EdgeIps / Kept read the Cloudflare front's fields from it).</summary>
+	internal string Raw = "";
 	internal static OutlineStats Parse(string line)
 	{
 		if (line == null || !line.StartsWith("ready=")) return null;
-		var o = new OutlineStats();
+		var o = new OutlineStats { Raw = line.Trim() };
 		foreach (var tok in line.Trim().Split(' '))
 		{
 			var kv = tok.Split(new[] { '=' }, 2); if (kv.Length != 2) continue;
@@ -1464,7 +1468,7 @@ internal sealed class Tunnel : IDisposable
 		bool cfWant = CfPlan.Runs(connMode, Methods.Route(CfPlan.Key(connMode)), c.Hybrid, c.Direct && c.Pure, onlySplit);
 		// fix (CI 50738275278, engine-kill gate): off → the front is never touched or waited for; on → its wait is bounded (CfPlan.FrontWaitMs),
 		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
-		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct);
+		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct, recovery);
 		c.CfFront = cfUp;
 		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp)), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
@@ -1486,7 +1490,7 @@ internal sealed class Tunnel : IDisposable
 	/// 0.12.0-cf: start / keep / restart / stop the Cloudflare front for method c (CfPlan.FrontStep). True when the front is up for c
 	/// (its SOCKS port listens). A front that does not come up never blocks the connection: the method runs alone (logged).
 	/// </summary>
-	async Task<bool> EnsureFrontAsync(bool want, Candidate c, int waitMs, IProgress<string> log, CancellationToken ct)
+	async Task<bool> EnsureFrontAsync(bool want, Candidate c, int waitMs, IProgress<string> log, CancellationToken ct, bool recovery = false)
 	{
 		var f = cfFront;
 		switch (CfPlan.FrontStep(want, f != null, f != null && !f.Exited, cfFrontFor, c.Port))
@@ -1508,10 +1512,14 @@ internal sealed class Tunnel : IDisposable
 			cfFrontFor = c.Port;
 		}
 		catch (Exception ex) { cfFront = null; cfFrontFor = 0; log?.Report("⚠ مسیر کلادفلر اجرا نشد (" + ex.Message + ")؛ همهٔ سایت‌ها از " + c.Name); return false; }
-		while (sw.ElapsedMilliseconds < waitMs)
+		// 0.12.0-cf-leak fix (field log 2026-12-21 line 19: «بالا نیامد (… | ----)» = alive but not one line written): on a connect the wait
+		// counts from the spawn (the port-free wait no longer eats it) and a silent cold start (first launch, antivirus scan) gets CfPlan.ColdStartMs
+		var spawned = Stopwatch.StartNew();
+		while (true)
 		{
 			var fr = cfFront;
 			if (fr == null || fr.Exited) break;
+			if (!CfPlan.KeepWaiting(sw.ElapsedMilliseconds, spawned.ElapsedMilliseconds, waitMs, recovery, fr.Spoke)) break;
 			if (PortListening(CfPlan.FrontPort)) { log?.Report(CfPlan.UpLine(c.Name, c.Port, sw.Elapsed.TotalSeconds)); return true; }
 			await Task.Delay(100, ct);
 		}

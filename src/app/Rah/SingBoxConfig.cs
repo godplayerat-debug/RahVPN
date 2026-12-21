@@ -160,6 +160,8 @@ internal static class SingBoxConfig
 		bool cf = cfPort > 0 && !only;
 		string cfOut = cf ? $",\n    {{ \"type\": \"socks\", \"tag\": \"cf\", \"server\": \"127.0.0.1\", \"server_port\": {cfPort} }}" : "";
 		string cfRoute = cf ? $",\n      {{ \"ip_cidr\": {J(CfPlan.Ranges)}, \"network\": \"tcp\", \"port\": [{string.Join(", ", CfPlan.Ports)}], \"outbound\": \"cf\" }}" : "";
+		// 0.12.0-cf-leak: IP / leak checks and sanctioned services keep the method's exit even on Cloudflare (CfPlan.TunnelOnly), before the cf rule
+		string cfKeep = cf ? $",\n      {{ \"domain_suffix\": {J(CfPlan.TunnelOnly)}, \"outbound\": \"proxy\" }}" : "";
 		string udpReject = udpOk || only ? "" : ",\n      { \"network\": \"udp\", \"action\": \"reject\" }";
 		return $$"""
 {
@@ -193,7 +195,7 @@ internal static class SingBoxConfig
       { "process_name": [{{self}}], "outbound": "proxy" },
       { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" },
       { "ip_version": 6, "action": "reject" },
-      { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{cfRoute}}{{udpReject}}
+      { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{cfKeep}}{{cfRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",
     "auto_detect_interface": true{{ruleSets}},
