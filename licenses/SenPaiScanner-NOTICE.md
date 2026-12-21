@@ -21,4 +21,7 @@ Cloudflare clean IPs (SenPaiScanner's own target, 0.12.0-test): Hybrid mode's Cl
 `/cdn-cgi/trace` (SNI www.cloudflare.com, one of SenPaiScanner's trace hosts, certificate verified), accepted only with a 2xx/3xx
 answer whose body carries `colo=` — over random addresses of Cloudflare's published ranges (www.cloudflare.com/ips-v4, ips-v6),
 through ByeDPI's desync; healthy IPs are ranked the same way and cached per network. Sites whose address lies in those ranges
-are then sent to the best clean edge with their own SNI/Host; WARP takes over when the edge fails.
+are then sent to the best clean edge with their own SNI/Host; WARP takes over when the edge fails, and Direct (ByeDPI on the site's
+own address) only when the edge and WARP both failed (0.12.0-cf). The same route is in Direct mode (the serverless branch only,
+src/outline/cfroute.go): Cloudflare-hosted sites (a Cloudflare address, or a name whose DNS answer is one) go to the clean edge,
+and Direct takes over when the edge fails.

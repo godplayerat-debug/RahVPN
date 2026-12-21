@@ -112,8 +112,8 @@ func main() {
 	warpUps := flag.String("warp", "", "hybrid: comma-separated SOCKS5 addresses of the WARP engines (aether), e.g. 127.0.0.1:10864,127.0.0.1:10866")
 	printGoogle := flag.Bool("print-google-domains", false, "print the Google domain suffixes of the hybrid mode and exit")
 	printCF := flag.Bool("print-cloudflare-ranges", false, "print Cloudflare's published ranges the hybrid Cloudflare route uses and exit")
-	cfCache := flag.String("cf-cache", "", "hybrid: file of this network's clean Cloudflare IPs (empty = <cache>.cloudflare)")
-	noCF := flag.Bool("no-cloudflare", false, "hybrid: no Cloudflare route (Cloudflare-hosted sites race Direct and WARP like any site)")
+	cfCache := flag.String("cf-cache", "", "hybrid / direct: file of this network's clean Cloudflare IPs (hybrid: empty = <cache>.cloudflare); direct: the Cloudflare route is on only with this file and without NAT64")
+	noCF := flag.Bool("no-cloudflare", false, "hybrid / direct: no Cloudflare route (Cloudflare-hosted sites race Direct and WARP like any site)")
 	printForeign := flag.Bool("print-foreign-exit-domains", false, "print the sanctioned Google suffixes that leave on WARP only (hybrid) and exit")
 	listen := flag.String("listen", "127.0.0.1:10840", "local SOCKS5 address")
 	nat64Flag := flag.String("nat64", "", "NAT64 /96 prefixes name=prefix,… (empty: no NAT64)")
@@ -245,6 +245,10 @@ func main() {
 	}
 	st.dialer.Store(dialer)
 	srv.initDNS(resolver)
+	// 0.12.0-cf: Direct mode's Cloudflare route — only the truly serverless Direct (no NAT64 gateway) and only when the app asks (-cf-cache)
+	if *modeFlag == "direct" && nat == nil && *cfCache != "" && !*noCF && *dpiStrategy != "dns" {
+		startDirectCloudflare(ctx, srv, ciadpiAddr(*listen), resolver, *cfCache)
+	}
 	st.ready.Store(true)
 	logf("RAH_READY %s", strings.TrimSpace(st.line()))
 	select {
@@ -299,8 +303,7 @@ func startDirectEngine(ctx context.Context, st *state, exe, strategy, listen, ca
 			return "", fmt.Errorf("%w: -ciadpi not given", errCiadpi)
 		}
 		// ciadpi listens on the next port (loopback only)
-		lp := parsePortFromAddr(listen)
-		dpiAddr = fmt.Sprintf("127.0.0.1:%d", lp+1)
+		dpiAddr = ciadpiAddr(listen)
 		c := ""
 		if cache != "" {
 			c = cache + ".ciadpi"

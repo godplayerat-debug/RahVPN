@@ -43,6 +43,7 @@ const (
 	routeWarp                        // Cloudflare WARP (aether)
 	routeGoogle                      // clean Google edge IP + ByeDPI desync (no server)
 	routeCloudflare                  // 0.12.0-test: clean Cloudflare edge IP + ByeDPI desync (no server), WARP when it fails
+	routeTunnel                      // 0.12.0-cf: the chosen method's own SOCKS (Cloudflare front of a combined manual method, -mode cf)
 	nRoutes
 )
 
@@ -56,6 +57,8 @@ func (k routeKind) String() string {
 		return "google"
 	case routeCloudflare:
 		return "cloudflare"
+	case routeTunnel:
+		return "tunnel"
 	}
 	return "?"
 }
@@ -255,8 +258,12 @@ type hybrid struct {
 	up                                [nRoutes]atomic.Int32 // warm status per route: 1 ok, 0 unknown/down
 	gpool                             func() int            // clean Google IPs ready
 	cfpool                            func() int            // 0.12.0-test: clean Cloudflare IPs ready (nil = the route is ready whenever configured)
-	cfConns, cfToWarp                 atomic.Int64          // Cloudflare-hosted connections; of them served on WARP (the edge failed / WARP remembered)
-	closed                            atomic.Bool
+	cfConns, cfToWarp                 atomic.Int64          // Cloudflare-hosted connections; of them served on the fallback (WARP / tunnel / Direct: the edge failed / fallback remembered)
+	cfToDirect                        atomic.Int64          // 0.12.0-cf: Cloudflare-hosted connections served on Direct as the last resort (edge and WARP both failed)
+	// front (0.12.0-cf): this engine only serves the Cloudflare route in front of something else — a combined manual method (-mode cf:
+	// the fallback is that method's SOCKS, routeTunnel) or Direct mode (the fallback is Direct itself). No Direct ‖ WARP race, no Google route.
+	front  bool
+	closed atomic.Bool
 }
 
 func newHybrid(routes map[routeKind]routeDialer, resolve func(ctx context.Context, host string) ([]netip.Addr, error)) *hybrid {
@@ -291,9 +298,9 @@ func (h *hybrid) statsLine() string {
 	if h.cfpool != nil {
 		cf = h.cfpool()
 	}
-	return fmt.Sprintf("direct=%d warp=%d google=%d cf=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d fxfail=%d cfc=%d cfwarp=%d wins=direct:%d,warp:%d,google:%d,cloudflare:%d",
+	return fmt.Sprintf("direct=%d warp=%d google=%d cf=%d mem=%d races=%d warpfirst=%d remembered=%d reraced=%d gl=%d fx=%d fxfail=%d cfc=%d cfwarp=%d cfdirect=%d wins=direct:%d,warp:%d,google:%d,cloudflare:%d,tunnel:%d",
 		h.up[routeDirect].Load(), h.up[routeWarp].Load(), g, cf, h.mem.Len(), h.races.Load(), h.warpFirstN.Load(), h.remembered.Load(), h.reraced.Load(), h.viaGoogleListener.Load(), h.foreignExit.Load(), h.foreignExitFail.Load(),
-		h.cfConns.Load(), h.cfToWarp.Load(), h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load(), h.wins[routeCloudflare].Load())
+		h.cfConns.Load(), h.cfToWarp.Load(), h.cfToDirect.Load(), h.wins[routeDirect].Load(), h.wins[routeWarp].Load(), h.wins[routeGoogle].Load(), h.wins[routeCloudflare].Load(), h.wins[routeTunnel].Load())
 }
 
 // ── first bytes of the client ──
@@ -659,6 +666,9 @@ func (h *hybrid) only(ctx context.Context, kind routeKind, host string, ip netip
 // open picks the route for one client connection and returns the upstream with the server's first bytes.
 func (h *hybrid) open(ctx context.Context, host string, ip netip.Addr, port string, first []byte, forceGoogle bool) (attempt, error) {
 	send := replayable(first)
+	if h.front {
+		return h.openFront(ctx, host, ip, port, first, send)
+	}
 	if needsForeignExit(host) {
 		// 0.11.3: sanctioned Google services: WARP only (a foreign exit), never Direct, nothing remembered
 		h.foreignExit.Add(1)
@@ -726,40 +736,102 @@ func (h *hybrid) cloudflareReady() bool {
 	return h.routes[routeCloudflare] != nil && (h.cfpool == nil || h.cfpool() > 0)
 }
 
+// cfFallback is the route a Cloudflare-hosted site falls back to when the clean edge fails: WARP in hybrid mode, the chosen
+// method's tunnel in front of a combined manual method (-mode cf), Direct (ByeDPI on the site's own address) in Direct mode.
+func (h *hybrid) cfFallback() routeKind {
+	for _, k := range []routeKind{routeWarp, routeTunnel, routeDirect} {
+		if h.routes[k] != nil {
+			return k
+		}
+	}
+	return routeWarp
+}
+
 // cloudflare serves a site hosted on Cloudflare (0.12.0-test): a clean Cloudflare edge IP through ByeDPI with the client's
-// own first bytes (original SNI / Host); WARP joins when the edge fails or gives no real answer within the grace. Never
-// Direct: a plain direct connection to a filtered Cloudflare site only gets the filter's answer. A service whose edge
-// connection lost to WARP is remembered on WARP for this session (WARP first, the edge joins only if WARP fails).
+// own first bytes (original SNI / Host); the fallback (cfFallback) joins when the edge fails or gives no real answer within the
+// grace. A service whose edge connection lost to the fallback is remembered on it for this session (fallback first, the edge
+// joins only if it fails). 0.12.0-cf: in hybrid mode Direct (ByeDPI on the site's own address — what the site had before this
+// route) is the last resort when the edge and WARP both failed, so the route never breaks a site that worked before; a block page
+// or a reset is still no answer (validAnswer). It never joins while WARP answers.
 func (h *hybrid) cloudflare(ctx context.Context, host string, ip netip.Addr, port string, first []byte, send bool) (attempt, error) {
 	h.cfConns.Add(1)
 	key := serviceKey(host)
 	if key == "" {
 		key = ip.String()
 	}
-	starts := []start{{routeCloudflare, 0}, {routeWarp, h.rememberedGrace}}
-	if mk, ok := h.mem.Get(key); ok && mk == routeWarp {
-		starts = []start{{routeWarp, 0}, {routeCloudflare, h.rememberedGrace}}
+	alt := h.cfFallback()
+	starts := []start{{routeCloudflare, 0}, {alt, h.rememberedGrace}}
+	if mk, ok := h.mem.Get(key); ok && mk == alt {
+		starts = []start{{alt, 0}, {routeCloudflare, h.rememberedGrace}}
 	}
 	win, lost := h.race(ctx, starts, host, ip, port, first, send)
+	if win.err != nil && alt == routeWarp && h.routes[routeDirect] != nil && ctx.Err() == nil {
+		d := h.try(ctx, routeDirect, host, ip, port, first, send, 0)
+		if d.err == nil {
+			h.cfToDirect.Add(1)
+			h.wins[routeDirect].Add(1)
+			h.log("hybrid: %s (Cloudflare): edge and WARP failed (%s) → direct (last resort)", key, describe(lost))
+			return h.finish(d, first, send)
+		}
+		lost = append(lost, d)
+	}
 	if win.err != nil {
-		h.log("hybrid: %s: Cloudflare edge and WARP failed (%s)", key, describe(lost))
+		h.log("hybrid: %s: Cloudflare edge and %s failed (%s)", key, alt, describe(lost))
 		return win, win.err
 	}
 	if send {
-		if win.kind == routeWarp {
-			h.mem.Put(key, routeWarp)
+		if win.kind == alt {
+			h.mem.Put(key, alt)
 		} else {
-			h.mem.Forget(key, routeWarp)
+			h.mem.Forget(key, alt)
 		}
 	}
-	if win.kind == routeWarp {
+	if win.kind == alt {
 		h.cfToWarp.Add(1)
 		if len(lost) > 0 {
-			h.log("hybrid: %s (Cloudflare) → warp (%s)", key, describe(lost))
+			h.log("hybrid: %s (Cloudflare) → %s (%s)", key, alt, describe(lost))
 		}
 	}
 	h.wins[win.kind].Add(1)
 	return h.finish(win, first, send)
+}
+
+// openFront (0.12.0-cf) serves one connection in front mode: a site on Cloudflare's ranges (web ports, a clean edge IP ready)
+// takes the Cloudflare route with the fallback; everything else — and sanctioned Google services and Google hosts, which keep
+// their own exits — goes to the fallback alone (the chosen method's tunnel, or Direct). Nothing is raced.
+func (h *hybrid) openFront(ctx context.Context, host string, ip netip.Addr, port string, first []byte, send bool) (attempt, error) {
+	if !needsForeignExit(host) && !isGoogleHost(host) && h.cloudflareReady() && isCloudflareIP(ip) && cloudflareWebPort(port) {
+		return h.cloudflare(ctx, host, ip, port, first, send)
+	}
+	// a plain pass-through: the client's bytes go as they are and whatever the fallback answers reaches the client
+	alt := h.cfFallback()
+	a := h.try(ctx, alt, host, ip, port, first, false, 0)
+	if a.err != nil {
+		h.log("hybrid: %s: %s failed (%v)", host, alt, a.err)
+		return a, a.err
+	}
+	h.wins[alt].Add(1)
+	return h.finish(a, first, false)
+}
+
+// wantsCloudflare (0.12.0-cf, Direct mode): does this CONNECT go to the Cloudflare route? A Cloudflare address on a web port, or a
+// name whose DNS answer lies in Cloudflare's ranges; only while a clean edge IP is ready. Google hosts and sanctioned services: no.
+func (h *hybrid) wantsCloudflare(ctx context.Context, addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || !cloudflareWebPort(port) || !h.cloudflareReady() {
+		return false
+	}
+	host = normHost(strings.Trim(host, "[]"))
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return isCloudflareIP(ip)
+	}
+	if needsForeignExit(host) || isGoogleHost(host) || h.resolve == nil {
+		return false
+	}
+	rctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	ips, err := h.resolve(rctx, host)
+	cancel()
+	return err == nil && len(ips) > 0 && isCloudflareIP(ips[0])
 }
 
 // warpFirst serves a service that has no winner yet: the user's connection goes out on WARP at once, so nobody waits for

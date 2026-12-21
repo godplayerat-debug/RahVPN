@@ -87,7 +87,8 @@ Generated configs pass `xray run -test`. Through the engine config: `warp=on`.
    IPv6. Engines: `wg-nat64-<cc>` and `hybrid-wg-nat64-<cc>` wait for their gateway and run xray (best 3); fallback/route cut
    forget only that gateway. Tests: bpbtest (+NAT64 checks, fake-xray runtime) and 12 more mutants (32). Real xray `run -test`
    on the NAT64 configs (local arm64 xray 25.5.16: OK; CI step writes them too). Not live-tested: no IPv6 in sandbox/CI.
-3. **Cloudflare clean IPs** → SenPaiScanner v1.1.1 (MIT, commit 2e5d5ee) read: method sound (real HTTPS /cdn-cgi/trace with
+3. **Cloudflare clean IPs** → SenPaiScanner method — Hybrid route DONE (`cc232b5`), Direct + last-resort fallback on
+   `feature/cf-route` (see «Cloudflare route» below). Original note: SenPaiScanner v1.1.1 (MIT, commit 2e5d5ee) read: method sound (real HTTPS /cdn-cgi/trace with
    colo, 4 tries, idle-hold DPI-RST check, anti-DPI fragmentation, health ≥2 ok & loss <50 %, rank avg/loss/jitter).
    **Not adopted for Cloudflare**: no Windows method takes a CF clean IP (gool/mim/WARP use WARP endpoints; MASQUE uses
    warpscout). A use would be a new "Cloudflare route" in Hybrid/Direct (CF-fronted sites via a clean CF edge + ByeDPI,
@@ -160,3 +161,29 @@ setting was changed without evidence:
   (60 s) ago. A kill after a healthy spell restarts at once (CI case: 96 s after the last repair). Cap unchanged (3 per 5 min).
 - Tests: racetest e203c block (REPRO 0/60/156 s → no wait, RunAsync without any budget wait; loop 50/59 s → still 3 s);
   racemutants +4 (wait-without-quiet, quiet-from-first, quiet-too-long 120, quiet-too-short 30), `recovery-no-backoff` pattern updated.
+
+## Cloudflare route (branch feature/cf-route from a1af179, 2026-12-21, user decision)
+Serverless route for Cloudflare-fronted sites: a site whose address lies in Cloudflare's published ranges (ips-v4/ips-v6, pinned in
+src/outline/cloudflare.go; 15 v4 + 7 v6) — or, in Direct mode, a name whose DNS answer does — on TCP 443/80 goes to the best clean
+Cloudflare edge IP with the client's own ClientHello/Host (original SNI), through ByeDPI's TLS desync. No server, no NAT64, no Psiphon.
+Scan = SenPaiScanner v1.1.1's Phase-1 method (already in `senpaiProbeFor` + `cfTarget`): HTTPS GET /cdn-cgi/trace (SNI www.cloudflare.com,
+cert verified, 2xx/3xx with `colo=`), 4 tries, idle-hold 1.5 s DPI-RST check, through ByeDPI desync, healthy = ≥2 answers and loss < 50 %,
+ranked avg → loss → jitter; random samples of the ranges + the network's cached IPs; each healthy IP joins the pool the moment it is
+measured (the route is usable at the first one; the network's cache makes it usable at once), result cached per network (uplink).
+Never waits the engine's readiness; nothing found → normal path, rescan every 2 min.
+
+- Hybrid (was already in `cc232b5`, not recorded here before): edge first, WARP after the 3 s grace / at once on an edge failure, a service
+  that lost to WARP is remembered on WARP for the session. **New (stage 1):** when the edge AND WARP both fail, Direct (ByeDPI on the site's
+  own address — what the site had before the route) is the last resort, so the route never breaks a site; Direct never joins while WARP
+  answers, a block page/reset is still no answer, the last-resort win is not remembered (`cfdirect=` in the stats line).
+- Direct mode (**new**, stage 1): only the truly serverless branch `direct-pure` (app passes `-cf-cache "<id>\direct-pure\cf-<net>.txt"`;
+  engine enables it only with `-cf-cache`, without NAT64 and with a desync strategy). socks.go sends a CONNECT to `srv.cf` when
+  `wantsCloudflare` (Cloudflare address, or the DoH answer of the name is one; web port; clean IP ready; not Google/sanctioned hosts);
+  everything else keeps the Direct dialer. Edge fails/silent → Direct (ByeDPI on the real address) after the grace / at once.
+  direct-nat64 / direct-psiphon (not Direct) get no Cloudflare route.
+- Code: src/outline/hybrid.go (`cfFallback`, `cloudflare`, `openFront`, `wantsCloudflare`, `routeTunnel`), src/outline/cfroute.go
+  (`newCloudflareFront`, `startDirectCloudflare`), socks.go, main.go; src/app/Rah/Engines.cs (direct-pure `-cf-cache`).
+- Tests: src/outline/cloudflare_test.go — TestHybridCloudflareLastResortDirect, TestHybridCloudflareDirectMode, TestHybridCloudflareModesWiring
+  (+ existing CF tests adapted: the old «both down → no Direct» assertion is now the last-resort test). tools/hybridmutants.ps1: CF mutants
+  re-pointed to the new code, +16 new (last resort ×3, Direct mode ×13 incl. app/engine wiring); all killed locally (Linux arm64, Go 1.26.12).
+- Licence: SenPaiScanner NOTICE extended (Direct mode, last resort).

@@ -123,14 +123,45 @@ func TestHybridCloudflareFallbackToWarp(t *testing.T) {
 	if !strings.Contains(r.h.statsLine(), "cfwarp=4") {
 		t.Fatalf("stats: %s", r.h.statsLine())
 	}
-	// edge and WARP both down: the connection fails (no Direct)
+}
+
+// 0.12.0-cf: edge and WARP both down → Direct (ByeDPI on the site's own address) as the last resort, so the Cloudflare route never
+// breaks a site that Direct ‖ WARP served before; a Direct block page is still no answer; Direct never joins while WARP answers.
+func TestHybridCloudflareLastResortDirect(t *testing.T) {
+	direct, warp := newFake(t, "DIRECT", "ok", 0), newFake(t, "WARP", "reset", 0)
+	cf := newFake(t, "CF", "reset", 0)
+	r, _ := cfRig(t, direct, warp, nil, cf)
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "down-cf.example")); err != nil || got != "\x16DIRECT" {
+		t.Fatalf("edge and WARP down: got %q %v, want Direct as the last resort", got, err)
+	}
+	if !strings.Contains(r.h.statsLine(), "cfdirect=1") {
+		t.Fatalf("stats: %s", r.h.statsLine())
+	}
+	if _, ok := r.h.mem.Get("down-cf.example"); ok {
+		t.Fatal("last-resort Direct remembered (the edge must stay first for the next connection)")
+	}
+	// a silent edge and a silent WARP: Direct still answers after them
+	cf.set("blackhole", 0)
+	warp.set("blackhole", 0)
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "silent2-cf.example")); err != nil || got != "\x16DIRECT" {
+		t.Fatalf("edge and WARP silent: got %q %v, want Direct", got, err)
+	}
+	// Direct only gets the filter's block page: no answer at all (never the block page)
 	cf.set("reset", 0)
 	warp.set("reset", 0)
-	if got, err := request(t, r.srv, cfIP, clientHello(t, "down-cf.example")); err == nil && got != "" {
-		t.Fatalf("both down: got %q, want no answer", got)
+	direct.set("block", 0)
+	if got, _ := request(t, r.srv, "104.16.132.229:80", []byte("GET / HTTP/1.1\r\nHost: blocked-cf.example\r\n\r\n")); strings.Contains(got, "10.10.34") {
+		t.Fatalf("block page reached the client: %q", got)
 	}
-	if r.nd.Load() != 0 {
-		t.Fatal("both down: fell back to Direct")
+	// WARP answers again: Direct is not touched
+	direct.set("ok", 0)
+	warp.set("ok", 0)
+	n0 := r.nd.Load()
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "warp-again-cf.example")); err != nil || got != "\x16WARP" {
+		t.Fatalf("WARP back: got %q %v", got, err)
+	}
+	if r.nd.Load() != n0 {
+		t.Fatal("Direct dialed while WARP answered")
 	}
 }
 
@@ -407,7 +438,7 @@ func cloudflareWiring(run, engines string) error {
 	if !strings.Contains(run, "go runCloudflareScan(wctx, dpi, cfPool, h, cloudflareCacheFile(o))") {
 		return errors.New("Cloudflare scan must run in the background")
 	}
-	if engines != "" && !strings.Contains(engines, `-cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"`) {
+	if engines != "" && !strings.Contains(engines, `-cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"";`) {
 		return errors.New("app: Cloudflare cache not per network")
 	}
 	return nil
@@ -427,5 +458,132 @@ func TestHybridCloudflareWiring(t *testing.T) {
 	}
 	if err := cloudflareWiring(strings.ReplaceAll(string(b), "\n", "\r\n"), eng); err != nil {
 		t.Fatalf("CRLF: %v", err)
+	}
+}
+
+// ── 0.12.0-cf: the Cloudflare route in Direct mode ──
+
+// frontRig: a SOCKS server whose engine is newCloudflareFront with fallback kind fb (the fake "TUNNEL" or "DIRECT" server); the
+// clean edge is the fake cf. A fake Direct route is also registered for the tunnel front, only to prove it is never used.
+func frontRig(t *testing.T, fbKind routeKind, fb, cf, direct *fakeSrv) (r *rig, nf, nc *atomic.Int64) {
+	r = &rig{t: t}
+	nf, nc = &atomic.Int64{}, &atomic.Int64{}
+	fbRoute := fb.route(nf)
+	h, pool := newCloudflareFront(transport.FuncStreamDialer(func(ctx context.Context, raddr string) (transport.StreamConn, error) {
+		return nil, errors.New("no desync in the test")
+	}), fbKind, func(ctx context.Context, ip netip.Addr, port string) (net.Conn, error) {
+		return fbRoute(ctx, "", ip, port, 0)
+	},
+		func(ctx context.Context, host string) ([]netip.Addr, error) {
+			if strings.HasPrefix(host, "cf-") {
+				return []netip.Addr{netip.MustParseAddr("104.16.132.229")}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("203.0.113.7")}, nil
+		})
+	if !h.front || h.routes[fbKind] == nil || h.routes[routeCloudflare] == nil {
+		t.Fatalf("front engine: front=%v routes=%v", h.front, h.routes)
+	}
+	pool.set([]edgeIP{{IP: netip.MustParseAddr("104.16.0.1")}})
+	h.routes[routeCloudflare] = cf.route(nc)
+	if direct != nil {
+		h.routes[routeDirect] = direct.route(&r.nd)
+	}
+	h.respTimeout, h.rememberedGrace = 2*time.Second, 300*time.Millisecond
+	h.log = t.Logf
+	r.h = h
+	r.st = &state{}
+	r.st.ready.Store(true)
+	var err error
+	if r.srv, err = newSocksServer("127.0.0.1:0", r.st); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.srv.close(); h.close() })
+	return r, nf, nc
+}
+
+// Direct mode: Cloudflare-hosted connections (a Cloudflare address, or a name whose DNS answer is one) go to the edge, the rest keep
+// the Direct dialer; an edge failure falls back to Direct (ByeDPI on the site's address), serverless both ways
+func TestHybridCloudflareDirectMode(t *testing.T) {
+	cf, dfb, plain := newFake(t, "CF", "ok", 0), newFake(t, "DIRECT", "ok", 0), newFake(t, "PLAIN", "ok", 0)
+	r, nd, nc := frontRig(t, routeDirect, dfb, cf, nil)
+	var np atomic.Int64
+	r.st.dialer.Store(transport.StreamDialer(transport.FuncStreamDialer(func(ctx context.Context, raddr string) (transport.StreamConn, error) {
+		np.Add(1)
+		var d net.Dialer
+		c, err := d.DialContext(ctx, "tcp", plain.ln.Addr().String())
+		if err != nil {
+			return nil, err
+		}
+		return c.(*net.TCPConn), nil
+	})))
+	r.srv.cf = r.h
+	go r.srv.serve(context.Background())
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "www.cf-hosted.example")); err != nil || got != "\x16CF" {
+		t.Fatalf("Cloudflare address: got %q %v, want the edge", got, err)
+	}
+	if got, err := request(t, r.srv, "cf-name.example:443", clientHello(t, "cf-name.example")); err != nil || got != "\x16CF" {
+		t.Fatalf("name with a Cloudflare DNS answer: got %q %v, want the edge", got, err)
+	}
+	for _, dst := range []string{"203.0.113.7:443", "other.example:443", "104.16.132.229:8443"} {
+		if got, err := request(t, r.srv, dst, clientHello(t, "x.example")); err != nil || got != "\x16PLAIN" {
+			t.Fatalf("%s: got %q %v, want the normal Direct dialer", dst, got, err)
+		}
+	}
+	if nc.Load() != 2 || np.Load() != 3 {
+		t.Fatalf("edge %d (want 2), Direct dialer %d (want 3)", nc.Load(), np.Load())
+	}
+	cf.set("reset", 0)
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "edge-down.example")); err != nil || got != "\x16DIRECT" {
+		t.Fatalf("edge reset: got %q %v, want Direct", got, err)
+	}
+	if nd.Load() == 0 {
+		t.Fatal("Direct fallback not dialed")
+	}
+	r.h.cfpool = func() int { return 0 }
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "nopool.example")); err != nil || got != "\x16PLAIN" {
+		t.Fatalf("no clean IP yet: got %q %v, want the normal Direct dialer", got, err)
+	}
+}
+
+// wiring: Direct mode gets the route only without NAT64 and only when the app asks (-cf-cache)
+func cfModesWiring(main string) error {
+	main = strings.ReplaceAll(main, "\r\n", "\n")
+	for _, w := range []string{
+		`if *modeFlag == "direct" && nat == nil && *cfCache != "" && !*noCF && *dpiStrategy != "dns" {`,
+		`startDirectCloudflare(ctx, srv, ciadpiAddr(*listen), resolver, *cfCache)`,
+	} {
+		if !strings.Contains(main, w) {
+			return errors.New("main.go: missing " + w)
+		}
+	}
+	return nil
+}
+
+func TestHybridCloudflareModesWiring(t *testing.T) {
+	b, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfModesWiring(string(b)); err != nil {
+		t.Fatal(err)
+	}
+	// the app: only the truly serverless Direct (direct-pure) asks for the route, with a cache file per network
+	if e, err := os.ReadFile("../app/Rah/Engines.cs"); err == nil {
+		if !strings.Contains(string(e), `+ (Direct && Pure ? $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"" : "");`) {
+			t.Fatal("app: direct-pure does not pass its per-network -cf-cache (Direct mode's Cloudflare route off)")
+		}
+	}
+	f, err := os.ReadFile("cfroute.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := strings.ReplaceAll(string(f), "\r\n", "\n")
+	for _, w := range []string{
+		"h, cfPool := newCloudflareFront(dpi, routeDirect, socksIP(dpiAddr), hc.lookup4)",
+		"go runCloudflareScan(ctx, dpi, cfPool, h, cacheFile)",
+	} {
+		if !strings.Contains(fs, w) {
+			t.Fatalf("cfroute.go: missing %s", w)
+		}
 	}
 }
