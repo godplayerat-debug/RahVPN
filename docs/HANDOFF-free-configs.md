@@ -18,6 +18,10 @@ same CI failure twice → stop and report).
 
 ## Status
 (updated with every push — newest first)
+- DONE 20:13: CI 50839017431 on 62a8956 fully GREEN (all 10 jobs). Test zip RahVPN-0.12.0-test-Windows-x64.zip = 70,117,087 bytes,
+  sha256 39c11592576077ca9e857a473457d0435910f050940c11b26441827322a06c19 (contains engines/Free-v2ray-Configs.LICENSE-MIT.txt +
+  NOTICE). CI live pick on the runner: «خودکار» 825 configs → 287/300 reached → 32/32 verified → best ss US 602 ms, 6.2 s;
+  engine through 10890 99 ms exit US. NOT field-tested in Iran. Nothing merged/tagged/released.
 - 19:40 CI run 50839017431 on 62a8956 (https://github.com/godplayerat-debug/RahVPN/actions/runs/50839017431): unit-free GREEN
   (131 checks, ALL 102 FREE MUTANTS KILLED), unit-cf / unit-go / worker-test green, build-test past «Free configs on the real
   xray.exe» (passed), still running GUI/app steps; unit-race / unit-stab still running (slow runners today).
