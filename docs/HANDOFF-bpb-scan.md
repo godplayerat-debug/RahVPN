@@ -215,3 +215,33 @@ Hybrid / serverless Direct keep their built-in route; a combined method is never
 - NOT verified: real connect with the front on (no Iran network / no TUN in sandbox); CI GUI tests run with the option off (default).
 - LEFT / ideas: an app-level REPRO (appmutants) that connects WireGuard with cf.wireguard=on on the runner and checks that a Cloudflare IP
   leaves via the front (cf-front.log `cf=`) — needs a working method on the runner; Android has no equivalent yet.
+
+## Scan throttle + MASQUE fallback timer (branch feature/scan-throttle from cf-route 0fe0da7, 2026-12-21)
+Field log 2026-12-21 (build 2b0ce7c, Iran, same network/minute): warpscout masque-nat64-fi passed data 13/14 and 3/14 with 6 methods racing
+(Masque mode) but 1/14 (8 torn down) and 0/14 with 20-21 (Auto); BPB NAT64 fi 5 answered in Masque mode, 0 in Auto; BPB's network test saw
+37-41% loss in Auto and its scan grew 9 s → 16-18 s. Also «↪ MASQUE روی NAT64 در 15 ثانیه وصل نشد → WireGuard روی NAT64» fired at 15 s while
+warpscout was still scanning (14.0 / 14.7 s) and masque-nat64-fi connected 1-2 s later; «پینگ: masque-nat64-fi جواب نداد» although that ping
+was never awaited.
+- src/app/Rah/ScanGate.cs (new, pure): `ScanGate` — every heavy scanner of a race (BPB «bpb», BPB NAT64 «bpb-nat64», warpscout) is planned
+  first, then takes a turn before it probes: at most `Cap` = 2 fresh scans at once, in the mode's order (`Priority`: Masque → warpscout
+  first; Auto/others → BPB, warpscout, BPB NAT64 last); a scan that only serves the delayed WireGuard-on-NAT64 fallback (Masque mode, route
+  NAT64) starts after the primaries' scans are done (`afterPrimary`). Cache hits never take a turn (the scanners call it after their cache
+  check) → a cached race starts exactly as before. Safety: no wait beyond `MaxWaitMs` 30 s; cancel frees the turn. `Started(name)` lets the
+  engines count their scan-wait cap from the scan's turn; `QuietAsync` (≤ `QuietMaxMs` 8 s) holds Outline/Direct (ByeDPI strategy search,
+  not Hybrid) until the scans are done. `ScanBoard<T>`: per-key results as soon as known — before, a cached masque-nat64-fi waited 6 s for
+  the de/uk scans (WarpscoutScan returned only when all keys were done), BPB NAT64 fi (cached) waited 9 s. `FallbackClock.Due`: a delayed
+  fallback's clock starts when its primaries' scan waits ended (Candidate.ScanReadyAt), capped (MaxWaitMs + WarpscoutPlan.WaitMs).
+- Scanners: WarpscoutScan.RunAsync / BpbWarpScan.RunAsync / RunNat64Async take optional `turn` (+ `onKey` / `onGateway`), KeyResult carries
+  its SNI. Engines.cs RaceAsync: one gate per race, `plannedAll` before any turn, each scanner task frees its turn in `finally`; MASQUE /
+  WG-on-NAT64 engines wait for their own key/gateway; fallback candidates wait on FallbackClock (`WaitFallbackAsync`) and the «↪» line is
+  logged when the fallback really starts (`FallbackStarted`, 0.5 s check without «still trying» spam). Text now «… تا 15 ثانیه پس از پایان
+  اسکنش وصل نشد …».
+- Ping: `RaceJudge.PingResult/PingText` — a phase-1 ping still in flight when the budget ended is PingNotMeasured (-2, sorts like unknown)
+  and logged «اندازه‌گیری نشد (وقت مرحلهٔ ۱ تمام بود)», not «جواب نداد». In all four log cases the method connected at/after the scan-time
+  cap (9.0-17.1 s of 10), so PingWait was 0; the winner choice itself was right (only finalist; e2e passed). Not a probe bug.
+- Tests: tools/racetest (+37 checks «throttle…»: gate cap/priority/fallback-only/cancel/safety valve/Started/Quiet, board, FallbackClock with
+  the log's numbers, ping, wiring of Engines.cs/WarpscoutScan.cs/BpbWarpScan.cs) + tools/racemutants.ps1 (+45 mutants, kinds sg/wsscan/
+  bpbscan; all killed locally on Linux arm64 .NET 8.0.428, each by a throttle check). bpbtest/wstest wiring strings updated.
+- NOT verified: a real race on an Iran network (no TUN/Iran link in the sandbox). Expected: Auto fresh scan → BPB + warpscout first, BPB
+  NAT64 after one of them; Masque mode → BPB NAT64 starts when warpscout ends, fallback ≈ scan end + 15 s.
+- Ideas: weight warpscout (4 parallel processes) as 2 slots; cap engines' own scans (aether --scan) too.
