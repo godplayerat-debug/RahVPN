@@ -85,7 +85,7 @@ internal static class WarpscoutPlan
 	/// <param name="targets">null = warpscout's built-in masque-h2 pools; else a -target list (NAT64)</param>
 	internal static string ScanArgs(string account, string sni, int sample, string targets = null)
 	{
-		var sb = new StringBuilder("scan -p " + Proto + " -P -json -no-report -a " + Q(account));
+		var sb = new StringBuilder("scan -p " + Proto + " -P -stream-json -no-report -a " + Q(account)); // 0.12.0-scan-window: -stream-json (endpoints as they pass)
 		sb.Append(" -masque-sni ").Append(sni).Append(" -masque-attempts ").Append(Attempts).Append(" -t ").Append(TimeoutSec).Append(" -jt ").Append(Jobs);
 		if (targets != null) sb.Append(" -target ").Append(targets);
 		sb.Append(" -n ").Append(sample);
@@ -141,12 +141,54 @@ internal static class WarpscoutPlan
 		}
 	}
 
-	/// <summary>scan -json (schema/warpscout-v1.schema.json «result», version 1). null = not that document.</summary>
+	// ── 0.12.0-scan-window (field log 2026-12-21, scan time 10 s: warpscout 11–14 s, masque4 117 ms arrived after the pick at 9.5 s) ──
+	/// <summary>Proven endpoints that make the scan hand over at once; fewer go over at the window's deadline (≥ 1).</summary>
+	internal const int EarlyEndpoints = 3;
+	internal static bool EarlyReady(int passed, bool pastDeadline) => passed >= EarlyEndpoints || pastDeadline && passed > 0;
+	/// <summary>
+	/// One line of <c>scan -stream-json</c> (json.go jsonStreamEmitter): an «endpoint» event = an endpoint that passed its tunnel check
+	/// (meta + the -P burst; emitted when its probe ended, «torn» = DPI tore it down mid-burst). null = any other line.
+	/// </summary>
+	internal static Ep ParseEndpointEvent(string line)
+	{
+		if (string.IsNullOrWhiteSpace(line) || !line.Contains("\"endpoint\"")) return null;
+		try
+		{
+			if (!(MiniJson.Parse(line.Trim()) is Dictionary<string, object> d) || !(d.TryGetValue("event", out var ev) && ev as string == "endpoint")
+				|| !(d.TryGetValue("endpoint", out var eo) && eo is Dictionary<string, object> o)) return null;
+			return EpOf(o);
+		}
+		catch { return null; }
+	}
+	/// <summary>Early hand-over order: passed (not torn) endpoints by in-tunnel ping (unmeasured last), arrival order on ties.</summary>
+	internal static List<string> EarlyRanked(IEnumerable<Ep> passed) =>
+		passed.Where(e => e != null && !e.Torn).Select((e, i) => (e, i)).OrderBy(x => x.e.TunPingMs < 0 ? double.MaxValue : x.e.TunPingMs).ThenBy(x => x.i).Select(x => x.e.Endpoint).Distinct().ToList();
+	static Ep EpOf(Dictionary<string, object> o)
+	{
+		var e = new Ep { Endpoint = o.TryGetValue("endpoint", out var ep) ? ep as string : null };
+		if (e.Endpoint == null || ScanPlan.Ep.Parse(e.Endpoint) == null) return null;
+		if (o.TryGetValue("tun_ping_ms", out var tp) && tp is double tpd) e.TunPingMs = tpd;
+		if (o.TryGetValue("loss_pct", out var lp) && lp is double lpd) e.LossPct = lpd;
+		e.Node = o.TryGetValue("node", out var nd) ? nd as string : null;
+		e.Torn = o.TryGetValue("torn", out var tn) && tn is bool tb && tb;
+		return e;
+	}
+
+	/// <summary>
+	/// scan -json (schema/warpscout-v1.schema.json «result», version 1), or the «done» event of scan -stream-json (its «result» is the
+	/// same document). null = neither.
+	/// </summary>
 	internal static ScanResult ParseScan(string json)
 	{
 		if (string.IsNullOrWhiteSpace(json)) return null;
-		object root;
-		try { int i = json.IndexOf('{'); if (i < 0) return null; root = MiniJson.Parse(json.Substring(i)); } catch { return null; }
+		object root = null;
+		foreach (var line in json.Split('\n').Reverse()) // 0.12.0-scan-window: -stream-json → the last «done» event
+		{
+			if (!line.Contains("\"done\"")) continue;
+			try { if (MiniJson.Parse(line.Trim()) is Dictionary<string, object> ev && ev.TryGetValue("event", out var en) && en as string == "done" && ev.TryGetValue("result", out var rs)) { root = rs; break; } } catch { }
+		}
+		if (root == null)
+			try { int i = json.IndexOf('{'); if (i < 0) return null; root = MiniJson.Parse(json.Substring(i)); } catch { return null; }
 		if (!(root is Dictionary<string, object> d) || !(d.TryGetValue("version", out var v) && v is double ver && ver == 1)) return null;
 		var r = new ScanResult
 		{
@@ -158,13 +200,8 @@ internal static class WarpscoutPlan
 		if (d.TryGetValue("working", out var wl) && wl is List<object> arr)
 			foreach (var o in arr.OfType<Dictionary<string, object>>())
 			{
-				var e = new Ep { Endpoint = o.TryGetValue("endpoint", out var ep) ? ep as string : null };
-				if (e.Endpoint == null || ScanPlan.Ep.Parse(e.Endpoint) == null) continue;
-				if (o.TryGetValue("tun_ping_ms", out var tp) && tp is double tpd) e.TunPingMs = tpd;
-				if (o.TryGetValue("loss_pct", out var lp) && lp is double lpd) e.LossPct = lpd;
-				e.Node = o.TryGetValue("node", out var nd) ? nd as string : null;
-				e.Torn = o.TryGetValue("torn", out var tn) && tn is bool tb && tb;
-				r.Working.Add(e);
+				var e = EpOf(o);
+				if (e != null) r.Working.Add(e);
 			}
 		if (d.TryGetValue("torn", out var tl) && tl is List<object> ta) r.TornCount = ta.Count;
 		if (r.Best != null && ScanPlan.Ep.Parse(r.Best) == null) r.Best = null;

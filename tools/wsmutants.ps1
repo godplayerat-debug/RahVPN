@@ -7,7 +7,7 @@ $files = @{ plan = 'src/app/Rah/Warpscout.cs'; run = 'src/app/Rah/WarpscoutScan.
 $props = @{ plan = 'WsSrc'; run = 'WsScanSrc'; sb = 'SingBoxSrc' }
 $mutants = [ordered]@{
   'quic-not-h2' = @('plan', 'internal const string Proto = "masque-h2";', 'internal const string Proto = "masque";')
-  'no-in-tunnel-check' = @('plan', 'new StringBuilder("scan -p " + Proto + " -P -json -no-report -a "', 'new StringBuilder("scan -p " + Proto + " -json -no-report -a "')
+  'no-in-tunnel-check' = @('plan', 'new StringBuilder("scan -p " + Proto + " -P -stream-json -no-report -a "', 'new StringBuilder("scan -p " + Proto + " -stream-json -no-report -a "')
   'warpscout-sni-iran-resets' = @('plan', 'internal const string DefaultSni = "www.cloudflare.com";', 'internal const string DefaultSni = "consumer-masque.cloudflareclient.com";')
   'one-attempt-flapping' = @('plan', 'internal const int TimeoutSec = 2, Attempts = 3, Jobs = 14;', 'internal const int TimeoutSec = 2, Attempts = 1, Jobs = 14;')
   'engine-without-scan-sni' = @('plan', 'return inj == null ? null : inj + " --masque-sni " + sni;', 'return inj;')
@@ -44,6 +44,18 @@ $mutants = [ordered]@{
   'engine-path-backslash-unquoted' = @('sb', 'if ("\\.+*?()|[]{}^$".IndexOf(c) >= 0)', 'if (".+*?()|[]{}^$".IndexOf(c) >= 0)')
   'engine-path-json-unescaped' = @('sb', 'OwnEngines.Select(e => JStr(EnginePathRegex(e)))', 'OwnEngines.Select(e => "\"" + EnginePathRegex(e) + "\"")')
   'engine-dir-not-engines-folder' = @('sb', 'EngineDir ?? System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "engines");', 'EngineDir ?? System.AppDomain.CurrentDomain.BaseDirectory;')
+  # 0.12.0-scan-window A (field log 2026-12-21, scan time 10 s: warpscout 11–14 s, masque4 117 ms after the pick): streamed endpoints, early hand-over
+  'stream-json-off' = @('plan', '" -P -stream-json -no-report -a "', '" -P -json -no-report -a "')
+  'stream-done-ignored' = @('plan', 'if (!line.Contains("\"done\"")) continue;', 'continue;')
+  'stream-torn-early' = @('plan', 'passed.Where(e => e != null && !e.Torn)', 'passed.Where(e => e != null)')
+  'stream-early-unordered' = @('plan', '.OrderBy(x => x.e.TunPingMs < 0 ? double.MaxValue : x.e.TunPingMs).ThenBy(x => x.i)', '.OrderBy(x => x.i)')
+  'stream-early-ignores-deadline' = @('plan', 'passed >= EarlyEndpoints || pastDeadline && passed > 0;', 'passed >= EarlyEndpoints;')
+  'stream-early-at-first' = @('plan', 'passed >= EarlyEndpoints || pastDeadline && passed > 0;', 'passed > 0;')
+  'stream-event-not-endpoint' = @('plan', '&& ev as string == "endpoint")', '&& ev != null)')
+  'run-no-line-callback' = @('run', 'lock (gl) passed.Add(ep);', '')
+  'run-no-deadline-timer' = @('run', 'lock (gl) past = true; Check();', 'Check();')
+  'run-early-without-window' = @('run', 'if (onKey == null || win == null || sent', 'if (onKey == null || sent')
+  'run-early-twice' = @('run', 'if (!early) onKey?.Invoke(kr);', 'onKey?.Invoke(kr);')
   # 0.12.0-scan-window B (field log 2026-12-21: wg-nat64-fi in-method OK, TUN 0/3 + no DNS): our engines' IPv6 endpoints stay outside the TUN as /128
   'v6-bypass-args-ignored' = @('sb', 'Add(m.Groups[1].Value);', '{ }')
   'v6-bypass-bpb-endpoints-ignored' = @('sb', 'if (s.StartsWith("[") && c > 0) Add(s.Substring(0, c));', '')

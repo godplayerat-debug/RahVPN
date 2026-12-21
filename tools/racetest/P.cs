@@ -143,6 +143,35 @@ namespace Rah { static class P {
 
 	static int Main()
 	{
+		// ── 0.12.0-scan-window (field log 2026-12-21, scan time 10 s: BPB / warpscout scans 11–14 s, pick at 9.5 s; wg-nat64-fi TUN 0/3) ──
+		{
+			Ok("scan window: 10 s → endpoints to the engines by 6.2 s (65 % of the pick at 9.5 s)", ScanWindow.DeliverByMs(ScanLevel.For(10)) == 6175, $"{ScanWindow.DeliverByMs(ScanLevel.For(10))}");
+			Ok("scan window: 20 / 30 s scale with the scan time", ScanWindow.DeliverByMs(ScanLevel.For(20)) == 12675 && ScanWindow.DeliverByMs(ScanLevel.For(30)) == 19175);
+			Ok("scan window: unlimited scan time → no window (scans unchanged)", ScanWindow.DeliverByMs(ScanLevel.For(0)) == null && ScanWindow.LeftMs(ScanLevel.For(0), 5000) == null);
+			Ok("scan window: a scan's share = what is left of the window when its turn comes", ScanWindow.LeftMs(ScanLevel.For(10), 100) == 6075 && ScanWindow.LeftMs(ScanLevel.For(10), 2000) == 4175);
+			Ok("scan window: a late turn still gets the minimum (it hands over at its first answer)", ScanWindow.LeftMs(ScanLevel.For(10), 6100) == ScanWindow.MinLeftMs && ScanWindow.LeftMs(ScanLevel.For(10), 20000) == ScanWindow.MinLeftMs && ScanWindow.MinLeftMs == 3000);
+			var b10 = RaceBudget.Of(10, 0, true);
+			Ok("scan window: REPRO — the window ends early enough for an engine to connect (≥ 3 s) before the full-scan pick", ScanWindow.DeliverByMs(ScanLevel.For(10)).Value + 3000 <= b10.PickNotBefore.TotalMilliseconds, $"{b10.PickNotBefore.TotalMilliseconds}");
+			string sroot = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+			while (sroot != null && !System.IO.File.Exists(System.IO.Path.Combine(sroot, "src/app/Rah/Engines.cs"))) sroot = System.IO.Path.GetDirectoryName(sroot);
+			if (sroot == null) Ok("scan window: repo root found", false);
+			else
+			{
+				string eng = ReadSrc(sroot, "src/app/Rah/Engines.cs").Replace("\r", "");
+				Ok("scan window wiring: each race's window from the scan time and the race clock", eng.Contains("Func<int?> Window = () => ScanWindow.LeftMs(lv, clock.ElapsedMilliseconds);"));
+				Ok("scan window wiring: BPB gets the window and hands endpoints over early", eng.Contains("turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e));")
+					&& eng.Contains("_ = Candidate.Bpb.ContinueWith(t => bpbFirst.TrySetResult(t.Status == TaskStatus.RanToCompletion ? t.Result : null), TaskScheduler.Default);"));
+				Ok("scan window wiring: WireGuard takes the early BPB hand-over", eng.Contains("var b = BpbFirst ?? Bpb;") && eng.Contains("if (await Task.WhenAny(b, Task.Delay(BpbPlan.WaitMs(Level), ct)) == b) o = b.Result;"));
+				Ok("scan window wiring: BPB NAT64 and warpscout get the window", eng.Contains("onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }") && eng.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }"));
+				Ok("scan window wiring: early BPB task reset per race", eng.Contains("Candidate.Bpb = null; Candidate.BpbFirst = null;"));
+				// B: the IPv6 endpoints our engines dial over NAT64 stay outside the TUN (REPRO: only Outline NAT64 excluded its /96s)
+				Ok("NAT64 bypass wiring: TUN excludes every engine IPv6 endpoint of the method (+ Outline's /96s)", eng.Contains("string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + \"/96\").ToArray() : null, c.V6Bypass());"));
+				Ok("NAT64 bypass wiring: the method, hybrid's WARP engines and the upstream all count", eng.Contains("foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))")
+					&& eng.Contains("all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));"));
+				Ok("NAT64 bypass wiring: xray's BPB endpoints kept when it runs on them, dropped when back on aether", eng.Contains("bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray();") && eng.Contains("if (OnBpb) bpbEps = null;"));
+				Ok("NAT64 bypass wiring: gateway of wg-nat64 / masque-nat64 / hybrid-wg-nat64 methods", eng.Contains("@\"^(?:hybrid-)?(?:wg|masque)-nat64-([a-z0-9]+)$\"") && eng.Contains("RoutePlan.Nat64Prefixes.FirstOrDefault(g => g.Cc == m.Groups[1].Value).Prefix"));
+			}
+		}
 		// ── 0.12.0-throttle (field log 2026-12-21, build 2b0ce7c): scanners crowd each other; MASQUE→WireGuard fallback counted the scan ──
 		{
 			bool Done(Task t, int ms = 1000) { try { return t.Wait(ms); } catch (AggregateException) { return t.IsCompleted; } }

@@ -349,6 +349,11 @@ static class P {
 				&& earlyAt[0].O.Ranked.Count >= BpbWarp.EarlyEndpoints, earlyAt.Count == 0 ? "none" : $"{earlyAt[0].O.Ranked.Count} at {earlyAt[0].Ms} ms, scan {wTook} ms");
 			Ok("window-early-before-deadline", earlyAt.Count == 1 && earlyAt[0].Ms < 4500, earlyAt.Count == 0 ? "none" : $"{earlyAt[0].Ms} ms");
 			Ok("window-cache-gets-full-scan", !ow.Early && BpbWarpScan.Cached("{net-W}")?.Ranked.Count == Math.Min(ow.Ranked.Count, BpbWarpScan.CacheKeep) && earlyAt.Count == 1 && ow.Ranked.Count >= earlyAt[0].O.Ranked.Count);
+			// window already over (a scanner that got its turn late): the first endpoint that answers goes to the engine at once
+			var late = new List<BpbWarpScan.Outcome>();
+			var ol = await BpbWarpScan.RunAsync(xray, "{net-L}", 6, false, CancellationToken.None, regUrl, netUrl, window: () => 0, onEarly: e => { lock (late) late.Add(e); });
+			Ok("window-past-deadline-first-answer", late.Count == 1 && late[0].Ranked.Count >= 1 && late[0].Ranked.Count < BpbWarp.EarlyEndpoints && ol.Scanned == 6,
+				late.Count == 0 ? $"none ({ol.Ranked.Count} answered)" : $"{late[0].Ranked.Count} endpoints");
 			var none = new List<BpbWarpScan.Outcome>();
 			var ou = await BpbWarpScan.RunAsync(xray, "{net-U}", 12, false, CancellationToken.None, regUrl, netUrl, onEarly: e => none.Add(e));
 			Ok("no-window-unchanged", ou.Scanned == 12 && none.Count == 0 && !ou.Lines.Any(l => l.Contains("scan window")), $"{ou.Scanned}, early {none.Count}");
@@ -423,7 +428,7 @@ static class P {
 		var r = Root(); if (r == null) { Ok("wiring: repo root found", false); return; }
 		string eng = File.ReadAllText(Path.Combine(r, "src/app/Rah/Engines.cs")), mf = File.ReadAllText(Path.Combine(r, "src/app/Rah/MainForm.cs"));
 		Ok("wiring: race replaces the handshake scan «wg4» with BPB when xray.exe exists", eng.Contains("if (need.Contains(\"wg4\") && File.Exists(Paths.Engine(\"xray.exe\")))") && eng.Contains("need.Remove(\"wg4\");")
-			&& eng.Contains("return await BpbWarpScan.RunAsync(Paths.Engine(\"xray.exe\"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct, turn: Turn(ScanGate.Bpb));")); // 0.12.0-throttle: in its ScanGate turn
+			&& eng.Contains("return await BpbWarpScan.RunAsync(Paths.Engine(\"xray.exe\"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct, turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e));")); // 0.12.0-throttle: in its ScanGate turn
 		Ok("wiring: BPB task is set before the race candidates are built", eng.IndexOf("Candidate.Bpb = Task.Run(") > 0 && eng.IndexOf("Candidate.Bpb = Task.Run(") < eng.IndexOf("var all = Candidate.For(mode, v6);"));
 		Ok("wiring: WireGuard waits for BPB before its engine starts (manual + auto)", Regex.IsMatch(eng, @"await PrepareBpbAsync\(ct\); if \(OnBpb\) sw\.Restart\(\);[^\n]*\r?\n\s*if \(!Spawn\(ct\)\) return false;"));
 		Ok("wiring: hybrid-wg on BPB too", Regex.IsMatch(eng, @"if \(Hybrid\) await Task\.WhenAll\(warps\.Select\(async w => \{[^\n]*await w\.PrepareBpbAsync\(ct\); w\.Spawn\(ct\); \}\)\);")); // 0.12.0-test warpscout: each WARP engine prepares its own scan in parallel

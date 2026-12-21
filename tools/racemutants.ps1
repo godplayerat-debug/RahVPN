@@ -200,6 +200,23 @@ $mutants = [ordered]@{
   'conntime-mf-scan-menu-no-prefix' = @('mf', 'SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)', 'ScanLevel.For(o).Title')
   'conntime-me-old-wait-default' = @('me', 'internal static int ConnectSeconds = ConnectWait.Default;', 'internal static int ConnectSeconds = 0;')
   'conntime-me-old-kind-default' = @('me', 'internal static bool FullScan = ScanKind.Default;', 'internal static bool FullScan = false;')
+  # 0.12.0-scan-window (field log 2026-12-21, 10 s: BPB / warpscout 11–14 s, pick at 9.5 s; wg-nat64-fi in-method OK, TUN 0/3)
+  'window-unlimited-gets-one' = @('sg', 'lv == null || lv.TotalSec <= 0 ? (int?)null :', 'lv == null ? (int?)null :')
+  'window-whole-pick-time' = @('sg', 'internal const double Share = 0.65;', 'internal const double Share = 1.0;')
+  'window-no-minimum' = @('sg', 'return (int)Math.Max(MinLeftMs, d.Value - raceMs);', 'return (int)(d.Value - raceMs);')
+  'window-from-race-start' = @('sg', 'return (int)Math.Max(MinLeftMs, d.Value - raceMs);', 'return (int)Math.Max(MinLeftMs, d.Value);')
+  'window-not-wired' = @('eng', 'Func<int?> Window = () => ScanWindow.LeftMs(lv, clock.ElapsedMilliseconds);', 'Func<int?> Window = () => null;')
+  'bpb-no-early-handover' = @('eng', 'window: Window, onEarly: e => bpbFirst.TrySetResult(e));', 'window: Window);')
+  'bpb-engine-waits-whole-scan' = @('eng', 'var b = BpbFirst ?? Bpb;', 'var b = Bpb;')
+  'bpb-first-never-set-without-early' = @('eng', '_ = Candidate.Bpb.ContinueWith(t => bpbFirst.TrySetResult(t.Status == TaskStatus.RanToCompletion ? t.Result : null), TaskScheduler.Default);', '')
+  'nat64-bpb-no-window' = @('eng', 'onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }', 'onGateway: (cc, o) => n64Board.Set(cc, o)); }')
+  'warpscout-no-window' = @('eng', 'Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }', 'Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr)); }')
+  'bpb-first-stale' = @('eng', 'Candidate.Bpb = null; Candidate.BpbFirst = null;', 'Candidate.Bpb = null;')
+  'tun-v6-only-outline' = @('eng', 'Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass());', 'Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null);')
+  'tun-v6-no-hybrid-warps' = @('eng', 'foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(', 'foreach (var x in new[] { this }.Concat(')
+  'tun-v6-no-bpb-endpoints' = @('eng', 'bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray();', '')
+  'tun-v6-stale-bpb-endpoints' = @('eng', 'if (OnBpb) bpbEps = null;', '')
+  'tun-v6-no-gateway' = @('eng', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, null));')
 }
 $bad = 0
 $repo = (Get-Location).Path

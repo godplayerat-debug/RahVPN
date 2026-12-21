@@ -52,11 +52,11 @@ static class P {
 		var a = WarpscoutPlan.ScanArgs(acc, "www.cloudflare.com", 2);
 		Ok("scan = masque-h2 (TCP), not QUIC masque", a.StartsWith("scan -p masque-h2 "), a);
 		Ok("scan verifies inside the tunnel (-P: meta fetch + 10-echo burst, torn endpoints dropped)", Regex.IsMatch(a, @"(^| )-P( |$)"), a);
-		Ok("scan output = JSON, no report file", a.Contains(" -json ") && a.Contains(" -no-report "), a);
+		Ok("scan output = streamed JSON (-stream-json), no report file", a.Contains(" -stream-json ") && !a.Contains(" -json ") && a.Contains(" -no-report "), a);
 		Ok("own account file (-a, quoted)", a.Contains(" -a \"" + acc + "\""), a);
 		Ok("warpscout defaults kept: 3 attempts (endpoints flap), 2 s timeout", a.Contains(" -masque-attempts 3 ") && a.Contains(" -t 2 "), a);
 		Ok("one batch = find-sni round (2 addresses × 7 ports = -jt 14)", a.Contains(" -jt 14 ") && WarpscoutPlan.Jobs == 14, a);
-		Ok("scan args exact", a == "scan -p masque-h2 -P -json -no-report -a \"C:\\x\\warpscout-account.json\" -masque-sni www.cloudflare.com -masque-attempts 3 -t 2 -jt 14 -n 2", a);
+		Ok("scan args exact", a == "scan -p masque-h2 -P -stream-json -no-report -a \"C:\\x\\warpscout-account.json\" -masque-sni www.cloudflare.com -masque-attempts 3 -t 2 -jt 14 -n 2", a);
 		Ok("Iran: first SNI is aether's www.cloudflare.com, never *.cloudflareclient.com (Iran resets that ClientHello)", WarpscoutPlan.DefaultSni == "www.cloudflare.com" && !WarpscoutPlan.DefaultSni.EndsWith("cloudflareclient.com"));
 		Ok("sample per scan time: 10 s → 1, 20 s → 1, 30 s → 2, unlimited → warpscout default 5", WarpscoutPlan.SampleFor(ScanLevel.For(10)) == 1 && WarpscoutPlan.SampleFor(ScanLevel.For(20)) == 1
 			&& WarpscoutPlan.SampleFor(ScanLevel.For(30)) == 2 && WarpscoutPlan.SampleFor(ScanLevel.For(0)) == 5);
@@ -203,6 +203,57 @@ static class P {
 	/// dial over NAT64 stay outside the TUN as /128 route_exclude_address. REPRO: before, only Outline NAT64 excluded anything, so the
 	/// TUN config of wg-nat64 (xray) / masque-nat64 (aether) had no route_exclude_address at all.
 	/// </summary>
+	// ── 0.12.0-scan-window: warpscout -stream-json (json.go jsonStreamEmitter: progress / endpoint / done events, one per line) ──
+	static string EvLine(string ep, double tun, bool torn) { var c = ep.LastIndexOf(':');
+		return "{\"event\":\"endpoint\",\"endpoint\":{\"endpoint\":\"" + ep + "\",\"ip\":\"" + ep.Substring(0, c).Trim('[', ']') + "\",\"port\":" + ep.Substring(c + 1)
+			+ ",\"seen_as\":\"DE\",\"node\":\"FRA\",\"node_city\":null,\"node_country\":null,\"ping_ms\":null,\"tun_ping_ms\":" + tun.ToString(System.Globalization.CultureInfo.InvariantCulture)
+			+ ",\"loss_pct\":0,\"speed_mbps\":null,\"measured\":true,\"torn\":" + (torn ? "true" : "false") + "}}"; }
+	static string Progress(int done, int total) => "{\"event\":\"progress\",\"phase\":\"tunnels\",\"done\":" + done + ",\"total\":" + total + "}";
+	static string Done(string doc) => "{\"event\":\"done\",\"result\":" + doc.Replace("\n", " ") + "}";
+
+	static void Stream()
+	{
+		var st = string.Join("\n", Progress(0, 28), EvLine("162.159.198.5:443", 55.1, false), Progress(1, 28), Done(Good)) + "\n";
+		var r = WarpscoutPlan.ParseScan(st);
+		Ok("stream: the «done» event's result is the scan result", r != null && r.Best == "162.159.199.17:8443" && r.Total == 28 && r.Ranked.SequenceEqual(new[] { "162.159.199.17:8443", "162.159.198.5:443", "162.159.198.9:4500" }), r == null ? "null" : string.Join(",", r.Ranked));
+		Ok("stream: plain -json document still parsed", WarpscoutPlan.ParseScan(Good)?.Best == "162.159.199.17:8443");
+		var e = WarpscoutPlan.ParseEndpointEvent(EvLine("[2a01:4f9:c010:3f02:64:0:a29f:c711]:8443", 169, false));
+		Ok("stream: endpoint event parsed as it comes", e != null && e.Endpoint == "[2a01:4f9:c010:3f02:64:0:a29f:c711]:8443" && e.TunPingMs == 169 && !e.Torn);
+		Ok("stream: torn flag kept", WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.198.9:4500", 40, true))?.Torn == true);
+		Ok("stream: progress / done / junk are not endpoints", WarpscoutPlan.ParseEndpointEvent(Progress(3, 14)) == null && WarpscoutPlan.ParseEndpointEvent(Done(Good)) == null && WarpscoutPlan.ParseEndpointEvent("Phase 2: verifying") == null);
+		Ok("stream: early rule (3 passed, or the deadline with 1)", WarpscoutPlan.EarlyReady(3, false) && !WarpscoutPlan.EarlyReady(2, false) && WarpscoutPlan.EarlyReady(1, true) && !WarpscoutPlan.EarlyReady(0, true));
+		var er = WarpscoutPlan.EarlyRanked(new[] { WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.198.5:443", 300, false)), WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.198.9:4500", 40, true)), WarpscoutPlan.ParseEndpointEvent(EvLine("162.159.199.3:8443", 117, false)) });
+		Ok("stream: early order = in-tunnel ping, torn never", er.SequenceEqual(new[] { "162.159.199.3:8443", "162.159.198.5:443" }), string.Join(",", er));
+	}
+
+	/// <summary>REPRO (field log 2026-12-21, 10 s: masque4 117 ms arrived after the pick): before, nothing reached the engine until warpscout exited.</summary>
+	static async Task StreamRuntime(string exe)
+	{
+		var v4 = new List<(string, string)> { ("masque4", null) };
+		var f = new Fake();
+		f.Answer = args => args.StartsWith("scan ") ? Ok0(Good) : Ok0("");
+		f.Stream = args => !args.StartsWith("scan ") ? null : new List<(int, string)> { (30, Progress(0, 28)), (20, EvLine("162.159.198.5:443", 300, false)), (20, EvLine("162.159.199.3:8443", 117, false)), (20, EvLine("162.159.198.9:4500", 40, true)), (20, EvLine("162.159.199.17:8443", 42.4, false)), (1500, Progress(28, 28)) };
+		WarpscoutScan.Run = f.Run;
+		var got = new List<(WarpscoutScan.KeyResult K, long Ms)>(); var sw = System.Diagnostics.Stopwatch.StartNew();
+		var o = await WarpscoutScan.RunAsync(exe, "net-S1", v4, 2, 60000, true, Task.FromResult(true), CancellationToken.None, null, k => { lock (got) got.Add((k, sw.ElapsedMilliseconds)); }, () => 6000);
+		long took = sw.ElapsedMilliseconds;
+		Ok("stream run: 3 proven endpoints go to the engine at once, long before warpscout exits", got.Count == 1 && got[0].Ms < 1000 && took >= 1500 && got[0].K.Ranked.SequenceEqual(new[] { "162.159.199.17:8443", "162.159.199.3:8443", "162.159.198.5:443" }) && got[0].K.Sni == "www.cloudflare.com",
+			got.Count == 0 ? "none" : $"{got.Count}× first at {got[0].Ms} ms ({string.Join(",", got[0].K.Ranked)}), run {took} ms");
+		Ok("stream run: the full result still fills the cache", o.For("masque4")?.Best == "162.159.199.17:8443" && WarpscoutScan.ParseCache(File.ReadAllText(Path.Combine(Paths.Root, "warpscout", "net-S1.txt"))).Rows.Count == 3 && o.Lines.Any(l => l.Contains("to the engine now")));
+		// deadline: only one endpoint passed by the window's end → it goes over then
+		got.Clear(); sw.Restart();
+		f.Stream = args => new List<(int, string)> { (20, EvLine("162.159.199.3:8443", 117, false)), (20, EvLine("162.159.198.9:4500", 40, true)), (1500, Progress(14, 14)) };
+		await WarpscoutScan.RunAsync(exe, "net-S2", v4, 2, 60000, true, Task.FromResult(true), CancellationToken.None, null, k => { lock (got) got.Add((k, sw.ElapsedMilliseconds)); }, () => 400);
+		Ok("stream run: at the window's deadline the one proven endpoint goes over", got.Count == 1 && got[0].Ms >= 350 && got[0].Ms < 1200 && got[0].K.Ranked.SequenceEqual(new[] { "162.159.199.3:8443" }),
+			got.Count == 0 ? "none" : $"{got[0].Ms} ms {string.Join(",", got[0].K.Ranked)}");
+		// no window (unlimited scan time): unchanged — the engine gets the whole scan's result when warpscout exits
+		got.Clear(); sw.Restart();
+		f.Stream = args => new List<(int, string)> { (20, EvLine("162.159.198.5:443", 300, false)), (20, EvLine("162.159.199.3:8443", 117, false)), (20, EvLine("162.159.199.17:8443", 42.4, false)), (800, Progress(28, 28)) };
+		await WarpscoutScan.RunAsync(exe, "net-S3", v4, 2, 60000, true, Task.FromResult(true), CancellationToken.None, null, k => { lock (got) got.Add((k, sw.ElapsedMilliseconds)); });
+		Ok("stream run: no window → one hand-over, the full result, at the end", got.Count == 1 && got[0].Ms >= 800 && got[0].K.Ranked.Count == 3 && got[0].K.Best == "162.159.199.17:8443", got.Count == 0 ? "none" : $"{got.Count}× {got[0].Ms} ms");
+		f.Stream = null;
+	}
+
 	static void V6Bypass()
 	{
 		const string fi = "2a01:4f9:c010:3f02:64::";
@@ -246,10 +297,14 @@ static class P {
 	{
 		internal readonly List<string> Calls = new List<string>(); internal readonly List<int> Caps = new List<int>();
 		internal Func<string, WarpscoutScan.Exec> Answer;
-		internal Task<WarpscoutScan.Exec> Run(string exe, string args, int cap, CancellationToken ct)
+		/// <summary>0.12.0-scan-window: optional stream — lines sent to onLine (each after its delay ms) before the run returns.</summary>
+		internal Func<string, List<(int Ms, string Line)>> Stream;
+		internal async Task<WarpscoutScan.Exec> Run(string exe, string args, int cap, CancellationToken ct, Action<string> onLine)
 		{
 			lock (Calls) { Calls.Add(args); Caps.Add(cap); }
-			return Task.FromResult(Answer(args));
+			var st = Stream?.Invoke(args);
+			if (st != null) foreach (var (ms, line) in st) { await Task.Delay(ms); onLine?.Invoke(line); }
+			return Answer(args);
 		}
 		internal int Count(string prefix) { lock (Calls) return Calls.Count(c => c.StartsWith(prefix)); }
 	}
@@ -347,22 +402,23 @@ static class P {
 		f.Calls.Clear();
 		var oX = await WarpscoutScan.RunAsync(Path.Combine(Paths.Root, "nope.exe"), "net-G", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
 		Ok("no warpscout.exe → nothing run", f.Calls.Count == 0 && oX.For("masque4") == null);
+		await StreamRuntime(exe);
 	}
 
 	/// <summary>The real binary: our flags must be accepted (flag errors exit 2 before the account is read).</summary>
-	static async Task Real(string exe, Func<string, string, int, CancellationToken, Task<WarpscoutScan.Exec>> run)
+	static async Task Real(string exe, Func<string, string, int, CancellationToken, Action<string>, Task<WarpscoutScan.Exec>> run)
 	{
 		WarpscoutScan.Run = run;
 		try { File.Delete(WarpscoutScan.AccountFile); } catch { }
 		string missing = Path.Combine(Paths.Root, "no-account.json");
 		foreach (var (what, args) in new[] { ("scan", WarpscoutPlan.ScanArgs(missing, WarpscoutPlan.DefaultSni, 2)), ("scan NAT64", WarpscoutPlan.ScanArgs(missing, "www.apple.com", 1, WarpscoutPlan.Nat64Targets("2a01:4f8:c2c:123f:64::"))), ("find-sni", WarpscoutPlan.FindSniArgs(missing)) })
 		{
-			var r = await WarpscoutScan.Run(exe, args, 20000, CancellationToken.None);
+			var r = await WarpscoutScan.Run(exe, args, 20000, CancellationToken.None, null);
 			Ok($"real warpscout accepts our {what} flags", r.Exit != 2 && r.Err.Contains("no WARP account"), $"exit {r.Exit}: {r.Err.Trim()}");
 		}
-		var bad = await WarpscoutScan.Run(exe, "scan -p masque-h2 -no-such-flag", 20000, CancellationToken.None);
+		var bad = await WarpscoutScan.Run(exe, "scan -p masque-h2 -no-such-flag", 20000, CancellationToken.None, null);
 		Ok("real warpscout rejects an unknown flag with exit 2 (so the check above means something)", bad.Exit == 2, $"exit {bad.Exit}");
-		var ver = await WarpscoutScan.Run(exe, "version", 20000, CancellationToken.None);
+		var ver = await WarpscoutScan.Run(exe, "version", 20000, CancellationToken.None, null);
 		Ok("real warpscout is v0.19.0", ver.Out.Trim() == "0.19.0", ver.Out.Trim());
 		if (Environment.GetEnvironmentVariable("RAH_WS_LIVE") != "1") return;
 		var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -379,6 +435,7 @@ static class P {
 			var realRun = WarpscoutScan.Run;
 			Pure();
 			V6Bypass();
+			Stream();
 			Wiring();
 			Runtime().GetAwaiter().GetResult();
 			var ws = Environment.GetEnvironmentVariable("RAH_WARPSCOUT");

@@ -39,6 +39,21 @@ $mutants = [ordered]@{
   'n64-scans-without-ipv6' = @('run', 'if (!hasV6) { r.Lines.Add(', 'if (false) { r.Lines.Add(')
   'n64-forget-all' = @('run', 'internal static bool Forget(string uplinkId, string nat64Cc) => ForgetKey(Nat64NetKey(uplinkId, nat64Cc));', 'internal static bool Forget(string uplinkId, string nat64Cc) => ForgetKey(NetKey(uplinkId));')
   'n64-rank-merged' = @('run', 'var mine = Enumerable.Range(0, tagged.Count).Where(i => tagged[i].Cc == g.Cc).Select(i => res[i]);', 'var mine = res.AsEnumerable();')
+  # 0.12.0-scan-window (field log 2026-12-21, scan time 10 s: BPB 11–14 s, pick at 9.5 s): fitted to the window, early hand-over
+  'window-no-fit' = @('run', 'var (fc, fr) = Fitted(count, net.Retries, win, sw.ElapsedMilliseconds, o.Lines);', 'var (fc, fr) = (count, net.Retries);')
+  'window-nat64-no-fit' = @('run', 'var (fc, fr) = Fitted(perGateway * todo.Count, net.Retries, win, sw.ElapsedMilliseconds, r.Lines);', 'var (fc, fr) = (perGateway * todo.Count, net.Retries);')
+  'fit-ignores-window' = @('bpb', 'if (probeMs == null) return (count, retries);', 'return (count, retries);')
+  'fit-no-tries-cut' = @('bpb', 'while (c < MinFitCount && rr > MinFitRetries) { rr--; c = Max(rr); }', '')
+  'fit-more-than-asked' = @('bpb', '		c = Math.Min(count, c);', '')
+  'net-cap-no-share' = @('bpb', 'internal static int NetCapFor(int? windowMs) => windowMs == null ?', 'internal static int NetCapFor(int? windowMs) => true ?')
+  'reg-timeout-no-share' = @('bpb', 'internal static int RegTimeoutFor(int? windowMs) => windowMs == null ?', 'internal static int RegTimeoutFor(int? windowMs) => true ?')
+  'early-ignores-deadline' = @('bpb', 'answered >= EarlyEndpoints || pastDeadline && answered > 0;', 'answered >= EarlyEndpoints;')
+  'early-at-first-answer' = @('bpb', 'answered >= EarlyEndpoints || pastDeadline && answered > 0;', 'answered >= 1;')
+  'partial-pending-as-failure' = @('bpb', 'Score(e, tries[i].Where(x => x != Pending).ToList())', 'Score(e, tries[i].ToList())')
+  'no-early-handover' = @('run', '					if (v >= 0) Check();', '')
+  'no-deadline-handover' = @('run', 'lock (gl) past = true; Check();', 'Check();')
+  'early-without-window' = @('run', 'Action<List<BpbWarp.Result>, long> early = onEarly == null || win == null ? null', 'Action<List<BpbWarp.Result>, long> early = onEarly == null ? null')
+  'nat64-early-mixes-gateways' = @('run', 'var groupOf = todo.Select(g => (Func<int, bool>)(k => tagged[k].Cc == g.Cc)).ToList();', 'var groupOf = todo.Select(g => (Func<int, bool>)(k => true)).ToList();')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
