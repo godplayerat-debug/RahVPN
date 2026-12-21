@@ -18,7 +18,12 @@ same CI failure twice → stop and report).
 
 ## Status
 (updated with every push — newest first)
-- WIP 1: branch created, licence + notice, this doc. Nothing coded yet.
+- WIP 2: app code written, compiles (net48 build on Linux with -p:EnableWindowsTargeting=true):
+  FreeConfig.cs (parse/configs/budget/history), FreeConfigScan.cs (fetch+cache, stages, FreeProbe), Mode.Free=8, Engines.cs
+  (Candidate(bool free), RunFreeAsync, RealFreeIo, xray.exe required), MainForm (9th chip «رایگان» in row 1 = 5 chips,
+  «کشور کانفیگ» row, log lines), Methods free.country, Errors E130–E133 (worker titles NOT added — worker deploy is separate),
+  UiText. NOT yet: tools/freetest + freemutants.ps1, CI job, xray -test step, package check, local run against real lists.
+- WIP 1: branch created, licence + notice, this doc.
 
 ## Plan / files
 - src/app/Rah/FreeConfig.cs — pure logic: country table, URLs, link parsing → Xray outbound JSON, scan/engine configs,

@@ -153,6 +153,10 @@ internal sealed class Candidate : IDisposable
 	/// موتور است؛ قطع اتصال موتور را می‌بندد و حافظه پاک می‌شود.
 	/// </summary>
 	internal readonly bool Hybrid;
+	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» — xray with the picked public config (+ warm backups) on FreeConfig.EnginePort.</summary>
+	internal readonly bool Free;
+	/// <summary>0.12.0-free-configs: the race log (set by RaceAsync) for the pick's stage lines.</summary>
+	internal static IProgress<string> FreeLog;
 	/// <summary>v0.12.0: پورت SOCKS «مسیر گوگل» موتور ترکیبی (sing-box دامنه‌های گوگل را به آن می‌فرستد).</summary>
 	internal readonly int GooglePort;
 	/// <summary>v0.12.0: موتورهای WARP حالت ترکیبی (از لحظهٔ اتصال باز و گرم).</summary>
@@ -283,6 +287,14 @@ internal sealed class Candidate : IDisposable
 			+ (upstream != null ? $" -direct-upstream 127.0.0.1:{upstream.Port}" : "")
 			// 0.12.0-test: Cloudflare route (CF-hosted sites → clean Cloudflare edge IP + ByeDPI, WARP on failure); its clean IPs per network
 			+ $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"";
+	}
+
+	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» (one xray; its config is written by RunFreeAsync after the pick).</summary>
+	Candidate(bool free)
+	{
+		Name = "free"; Port = FreeConfig.EnginePort; Free = free; exe = "xray.exe";
+		Foreign = true; // the pick accepts only a verified non-Iranian exit (FreeConfig.ExitOk)
+		Directory.CreateDirectory(Path.Combine(Paths.Root, "id", Name));
 	}
 
 	/// <summary>v0.11.1: موتور aether از یک سطر برنامهٔ مسیر (با psiphon-bin و کشور Psiphon اگر لازم است).</summary>
@@ -487,7 +499,7 @@ internal sealed class Candidate : IDisposable
 	internal volatile bool CfFront;
 	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
 	internal string Title => CfPlan.Title(BaseTitle, CfFront);
-	internal string BaseTitle => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => Free ? "کانفیگ رایگان" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -500,6 +512,12 @@ internal sealed class Candidate : IDisposable
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
 		bool hasPs = File.Exists(ps);
 		var l = new List<Candidate>();
+		// 0.12.0-free-configs: «کانفیگ رایگان» is one manual method (never in Auto / Foreign)
+		if (m == Mode.Free)
+		{
+			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true));
+			return l;
+		}
 		// v0.12.0: حالت ترکیبی فقط یک موتور دارد (در «خودکار» مسابقه نمی‌دهد)
 		if (m == Mode.Hybrid)
 		{
@@ -578,6 +596,7 @@ internal sealed class Candidate : IDisposable
 	internal async Task<bool> RunAsync(CancellationToken ct)
 	{
 		if (Outline) return await RunRahAsync(ct);
+		if (Free) return await RunFreeAsync(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
@@ -619,6 +638,80 @@ internal sealed class Candidate : IDisposable
 		catch (OperationCanceledException) { }
 		return false;
 	}
+
+	/// <summary>
+	/// 0.12.0-free-configs: fetch the lists, staged pick (FreeConfigScan: handshake → real request + exit country through Xray → 256 KB
+	/// download) inside «زمان اسکن» / «مهلت اتصال», then xray with the best + warm backups (FreeConfig.EngineConfig) and the usual trace check.
+	/// </summary>
+	async Task<bool> RunFreeAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			var dir = Path.Combine(Paths.Root, "id", Name);
+			var io = RealFreeIo(dir);
+			var budget = FreeConfig.For(Methods.ScanSeconds, Methods.ConnectSeconds, Methods.FullScan);
+			string cc = FreeConfig.Country(Methods.FreeCountry);
+			Stage = "دریافت و آزمون کانفیگ‌های رایگان";
+			var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);
+			foreach (var line in o.Lines) FreeLog?.Report(line);
+			if (o.Ranked.Count == 0)
+			{
+				var w = (o.Why ?? FreeConfig.FreeNoneWorked + "|").Split(new[] { '|' }, 2);
+				Why = Err.Note(w[0], w.Length > 1 ? w[1] : null); return false;
+			}
+			var cfg = Path.Combine(dir, "xray-free.json");
+			File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port), new UTF8Encoding(false));
+			lock (pl) { args = $"run -c \"{cfg}\""; }
+			PeerNote = $"{o.Ranked[0].Proto} {o.Ranked[0].Host} + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان";
+			Stage = "اتصال کانفیگ انتخاب‌شده";
+			if (!Spawn(ct)) return false;
+			int irHits = 0;
+			while (sw.Elapsed.TotalSeconds < 180)
+			{
+				await Task.Delay(700, ct);
+				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray بسته شد (لاگ aether-{Name}.log)"; return false; }
+				var t = await ProbeTraceAsync(Port, 7000, ct);
+				if (t == null) continue;
+				if (!FreeConfig.ExitOk(cc, t.Loc))
+				{
+					Stage = "خروجی کشور دیگر";
+					if (++irHits >= 3) { Why = Err.Note(FreeConfig.FreeWrongExit, $"خروجی {t.Loc}"); return false; }
+					continue;
+				}
+				Trace = t; Took = sw.Elapsed; return true;
+			}
+			Why = $"[{Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد";
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+
+	/// <summary>0.12.0-free-configs: the real network / process side of FreeConfigScan.</summary>
+	static FreeConfigScan.Io RealFreeIo(string dir) => new FreeConfigScan.Io
+	{
+		Dir = dir,
+		Get = async (url, ms, ct) =>
+		{
+			try
+			{
+				using var h = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromMilliseconds(Math.Max(500, ms)) };
+				h.DefaultRequestHeaders.UserAgent.ParseAdd("RahVPN/" + MainForm.Version);
+				using var r = await h.GetAsync(url, ct).ConfigureAwait(false);
+				return r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync().ConfigureAwait(false) : null;
+			}
+			catch { return null; }
+		},
+		Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),
+		StartXray = (cfg, log) => new Proc(Paths.Engine("xray.exe"), $"run -c \"{cfg}\"", log),
+		Probe = async (port, ms, ct) =>
+		{
+			var swp = Stopwatch.StartNew();
+			var (t, _) = await Trace.ProbeAsync(port, ms, ct).ConfigureAwait(false);
+			return t == null ? (-1, null) : ((int)swp.ElapsedMilliseconds, t.Loc);
+		},
+		Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),
+	};
 
 	/// <summary>0.12.0-throttle: wait until FallbackClock says the delayed fallback may start (its primaries' scans done + its delay).</summary>
 	async Task WaitFallbackAsync(CancellationToken ct)
@@ -1017,6 +1110,8 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
+		if (mode == Mode.Free && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs
+		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		var lv = budget.Level;
 		log.Report($"زمان اسکن: {lv.Title}" + (budget.Total.HasValue ? $" — انتخاب روش حداکثر تا ثانیهٔ {budget.Total.Value.TotalSeconds:0}" : " — بدون سقف کلی (هر مرحله مهلت خودش را دارد)")

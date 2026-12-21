@@ -154,6 +154,9 @@ internal static class Methods
 	internal static int ConnectSeconds = ConnectWait.Default;
 	/// <summary>0.11.6 exit-prefs: تنظیم «نوع اتصال» (true = اسکن کامل تا زمان تعیین‌شده؛ 0.12.0-conn-time: پیش‌فرض اسکن کامل، مقدار ذخیره‌شده دست نمی‌خورد). کلید scan.kind؛ جدول ScanKind.</summary>
 	internal static bool FullScan = ScanKind.Default;
+	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» (code; "" = «خودکار»; validated by FreeConfig.Country at connect). Key free.country.</summary>
+	internal static string FreeCountry = "";
+	internal const string FreeCountryKey = "free.country";
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
@@ -189,6 +192,7 @@ internal static class Methods
 					case "scan.budget": ScanSeconds = int.TryParse(v.Trim(), out int sb) && ScanLevel.Options.Contains(sb) ? sb : ScanLevel.Default; break;
 					case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;
 					case "scan.kind": FullScan = ScanKind.Parse(v); break;
+					case FreeCountryKey: FreeCountry = (v ?? "").Trim().ToUpperInvariant(); break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
 					case "outline.ss": legacySs = true; break;
 					default:
@@ -214,6 +218,6 @@ internal static class Methods
 	internal static string[] Lines() => new[] {
 		"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
 		"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds,
-		"scan.kind=" + ScanKind.Format(FullScan) }
+		"scan.kind=" + ScanKind.Format(FullScan), FreeCountryKey + "=" + FreeCountry }
 		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }
