@@ -143,6 +143,52 @@ namespace Rah { static class P {
 
 	static int Main()
 	{
+		// ── 0.12.0-proxy-conflict (owner report 2026-12-21): E203 «…VPN/پروکسی دیگری … ببندید» + intermittent no-connect with no other proxy on.
+		// Cause: RahVPN's OWN leftovers — the real-IP probe ran before the leftover RahVPN tunnel was cleaned, and engines of another RahVPN
+		// folder were never cleaned. Foreign apps (MLM VPN's xray 20085/20808/20809, socksproxy.exe 8123, Tailscale, warp-svc) stay untouched. ──
+		{
+			const string ours = @"C:\RahVPN-test\0.12.0-conn-time\RahVPN-0.12.0\engines", other = @"C:\RahVPN-test\0.12.0-e203\RahVPN-0.12.0";
+			var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ours + @"\rah-outline.exe", other + @"\engines\rah-outline.exe", @"C:\Tools\rah-outline.exe" };
+			var live = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			OwnLeftovers.Kind K(string exe, string name) => OwnLeftovers.Classify(exe, name, ours, files.Contains, live.Contains);
+			Ok("own: an engine in our engines folder is ours", K(ours + @"\aether.exe", "aether") == OwnLeftovers.Kind.Ours);
+			Ok("own: path compare ignores case and a trailing slash", OwnLeftovers.Classify(ours.ToUpperInvariant() + @"\SING-BOX.EXE", "sing-box", ours + @"\", files.Contains, live.Contains) == OwnLeftovers.Kind.Ours);
+			Ok("own: REPRO orphan sing-box of another RahVPN folder (its app closed) is a removable leftover (was ignored → TUN/ports kept)",
+				K(other + @"\engines\sing-box.exe", "sing-box") == OwnLeftovers.Kind.OrphanRah && OwnLeftovers.Removable(OwnLeftovers.Kind.OrphanRah));
+			live.Add(other);
+			Ok("own: engines of another RahVPN folder whose app is running are left alone", K(other + @"\engines\aether.exe", "aether") == OwnLeftovers.Kind.LiveRah && !OwnLeftovers.Removable(OwnLeftovers.Kind.LiveRah));
+			live.Clear();
+			Ok("own: MLM VPN's xray (20085/20808/20809) is foreign", K(@"C:\Program Files\MLM VPN\core\xray.exe", "xray") == OwnLeftovers.Kind.Foreign && !OwnLeftovers.Removable(OwnLeftovers.Kind.Foreign));
+			Ok("own: another app's «engines» folder without rah-outline.exe is foreign", K(@"C:\Program Files\MLM VPN\engines\xray.exe", "xray") == OwnLeftovers.Kind.Foreign);
+			Ok("own: a folder with rah-outline.exe but not named «engines» is foreign", K(@"C:\Tools\xray.exe", "xray") == OwnLeftovers.Kind.Foreign);
+			Ok("own: unreadable path (other user's / protected process) is foreign", K(null, "sing-box") == OwnLeftovers.Kind.Foreign);
+			Ok("own: socksproxy.exe / Tailscale / warp-svc are foreign", K(@"C:\Program Files\socksproxy\socksproxy.exe", "socksproxy") == OwnLeftovers.Kind.Foreign
+				&& K(@"C:\Program Files\Tailscale\tailscaled.exe", "tailscaled") == OwnLeftovers.Kind.Foreign && K(@"C:\Program Files\Cloudflare\Cloudflare WARP\warp-svc.exe", "warp-svc") == OwnLeftovers.Kind.Foreign);
+			Ok("own: rah-outline from any folder is ours (unchanged)", K(@"D:\old\rah-outline.exe", "rah-outline") == OwnLeftovers.Kind.Ours);
+			Ok("own: app-live lookup failing → not killed", OwnLeftovers.Classify(other + @"\engines\xray.exe", "xray", ours, files.Contains, _ => throw new InvalidOperationException()) == OwnLeftovers.Kind.LiveRah);
+			Ok("own: marker lookup failing → foreign", OwnLeftovers.Classify(other + @"\engines\xray.exe", "xray", ours, _ => throw new UnauthorizedAccessException(), live.Contains) == OwnLeftovers.Kind.Foreign);
+			// REPRO: a leftover RahVPN TUN (previous session) is up; the real-IP probe measures whatever route is current when it starts
+			bool tunLeft = true; var ev = new List<string>();
+			Func<Task<string>> measure = () => { ev.Add("measure"); return Task.FromResult(tunLeft ? "old-tunnel-exit" : "real-ip"); };
+			var got = OwnLeftovers.MeasureAfterCleanup(() => tunLeft, () => { ev.Add("cleanup"); tunLeft = false; }, measure).Result;
+			Ok("own: REPRO real IP is measured only after RahVPN's leftover tunnel is gone (was: old tunnel's exit taken for «your real IP» → «close other proxy»)",
+				got == "real-ip" && string.Join(">", ev) == "cleanup>measure", got + " " + string.Join(">", ev));
+			ev.Clear(); bool cleaned = false;
+			got = OwnLeftovers.MeasureAfterCleanup(() => false, () => cleaned = true, measure).Result;
+			Ok("own: nothing left → no cleanup (no delay)", !cleaned && got == "real-ip");
+			got = OwnLeftovers.MeasureAfterCleanup(() => throw new InvalidOperationException(), () => cleaned = true, measure).Result;
+			Ok("own: leftover check failing → cleanup anyway", cleaned);
+			string troot = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+			while (troot != null && !System.IO.File.Exists(System.IO.Path.Combine(troot, "src/app/Rah/Engines.cs"))) troot = System.IO.Path.GetDirectoryName(troot);
+			string te = troot == null ? "" : ReadSrc(troot, "src/app/Rah/Engines.cs").Replace("\r", "");
+			Ok("own: app wiring: ConnectAsync measures the real IP after cleaning RahVPN's leftovers (KillStrays + EnsureClean)",
+				te.Contains("var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays();")
+				&& te.Contains(" EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));") && !te.Contains("var beforeTask = TunProbe.RealIpAsync"));
+			int uses = 0; for (int i = te.IndexOf("OwnLeftovers.Removable(Whose(x, n))"); i >= 0; i = te.IndexOf("OwnLeftovers.Removable(Whose(x, n))", i + 1)) uses++;
+			Ok("own: app wiring: KillStrays and CountOurs both use the own-leftover rule (not «our folder only»)", uses == 2 && !te.Contains("x.MainModule.FileName.StartsWith(Paths.Engine(\"\")"), $"{uses}");
+			Ok("own: app wiring: the rule gets our engines folder, the real file check and the running-app lookup", te.Contains("OwnLeftovers.Classify(exe, n, Paths.Engines, File.Exists, AppLiveIn)"));
+			Ok("own: app wiring: an app counts as running only by its own exe folder, never an engine", te.Contains("if (Array.IndexOf(EngineNames, p.ProcessName) >= 0) continue;"));
+		}
 		// ── 0.12.0-throttle (field log 2026-12-21, build 2b0ce7c): scanners crowd each other; MASQUE→WireGuard fallback counted the scan ──
 		{
 			bool Done(Task t, int ms = 1000) { try { return t.Wait(ms); } catch (AggregateException) { return t.IsCompleted; } }

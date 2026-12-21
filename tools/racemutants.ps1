@@ -6,9 +6,9 @@ param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]:
 $ErrorActionPreference = 'Stop'
 $files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs'
   sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'; bpbscan = 'src/app/Rah/BpbWarpScan.cs'
-  mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs' }
+  mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs'; own = 'src/app/Rah/OwnLeftovers.cs' }
 # 0.12.0-e203: 'eng' is not compiled by racetest; its wiring checks read the mutated copy named in <mutant>/rah-src-override.txt
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null; mf = $null; me = $null }
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null; mf = $null; me = $null; own = 'OwnLeftoversSrc' }
 # 0.12.0-throttle: 'sg' (ScanGate.cs) is compiled by racetest; 'wsscan' / 'bpbscan' are wiring-only (read through rah-src-override.txt like 'eng')
 $mutants = [ordered]@{
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
@@ -200,6 +200,29 @@ $mutants = [ordered]@{
   'conntime-mf-scan-menu-no-prefix' = @('mf', 'SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)', 'ScanLevel.For(o).Title')
   'conntime-me-old-wait-default' = @('me', 'internal static int ConnectSeconds = ConnectWait.Default;', 'internal static int ConnectSeconds = 0;')
   'conntime-me-old-kind-default' = @('me', 'internal static bool FullScan = ScanKind.Default;', 'internal static bool FullScan = false;')
+  # 0.12.0-proxy-conflict (owner report 2026-12-21): «close other VPN/proxy» came from RahVPN's own leftovers, not a foreign proxy
+  'own-other-folder-ignored' = @('own', 'bool rah; try { rah = exists(Join(dir, Marker)); } catch { rah = false; }', 'bool rah = false;')
+  'own-no-marker-check' = @('own', 'bool rah; try { rah = exists(Join(dir, Marker)); } catch { rah = false; }', 'bool rah = true;')
+  'own-marker-error-kills' = @('own', 'catch { rah = false; }', 'catch { rah = true; }')
+  'own-no-engines-name-check' = @('own', '		if (!string.Equals(Name(dir), "engines", StringComparison.OrdinalIgnoreCase)) return Kind.Foreign;', '')
+  'own-live-killed' = @('own', 'return live ? Kind.LiveRah : Kind.OrphanRah;', 'return Kind.OrphanRah;')
+  'own-live-unsure-killed' = @('own', 'catch { live = true; }', 'catch { live = false; }')
+  'own-case-sensitive' = @('own', 'static bool Same(string a, string b) => string.Equals(Trim(a), Trim(b), StringComparison.OrdinalIgnoreCase);', 'static bool Same(string a, string b) => string.Equals(a, b, StringComparison.Ordinal);')
+  'own-removable-live' = @('own', 'internal static bool Removable(Kind k) => k == Kind.Ours || k == Kind.OrphanRah;', 'internal static bool Removable(Kind k) => k != Kind.Foreign;')
+  'own-removable-foreign' = @('own', 'internal static bool Removable(Kind k) => k == Kind.Ours || k == Kind.OrphanRah;', 'internal static bool Removable(Kind k) => k != Kind.LiveRah;')
+  'own-removable-orphan-kept' = @('own', 'internal static bool Removable(Kind k) => k == Kind.Ours || k == Kind.OrphanRah;', 'internal static bool Removable(Kind k) => k == Kind.Ours;')
+  'own-rah-outline-not-special' = @('own', '		if (string.Equals(name, "rah-outline", StringComparison.OrdinalIgnoreCase)) return Kind.Ours;', '')
+  'own-null-exe-ours' = @('own', 'if (string.IsNullOrEmpty(exe)) return Kind.Foreign;', 'if (string.IsNullOrEmpty(exe)) return Kind.Ours;')
+  'own-measure-no-cleanup' = @('own', '		if (left) try { cleanup(); } catch { }', '')
+  'own-measure-always-cleanup' = @('own', '		if (left) try { cleanup(); } catch { }', '		try { cleanup(); } catch { }')
+  'own-measure-check-error-no-cleanup' = @('own', 'catch { left = true; }', 'catch { left = false; }')
+  'own-measure-before-cleanup' = @('own', ('		if (left) try { cleanup(); } catch { }' + "`n" + '		return await measure().ConfigureAwait(false);'), ('		var r = measure(); if (left) try { cleanup(); } catch { }' + "`n" + '		return await r.ConfigureAwait(false);'))
+  'own-eng-real-ip-first' = @('eng', 'var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));', 'var beforeTask = TunProbe.RealIpAsync(6000);')
+  'own-eng-no-ensureclean' = @('eng', ' EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));', ' }, () => TunProbe.RealIpAsync(6000));')
+  'own-eng-kill-old-rule' = @('eng', 'try { if (OwnLeftovers.Removable(Whose(x, n))) { x.Kill();', 'try { if (n == "rah-outline" || x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) { x.Kill();')
+  'own-eng-count-old-rule' = @('eng', 'try { if (OwnLeftovers.Removable(Whose(x, n))) k++; }', 'try { if (x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) k++; }')
+  'own-eng-no-live-lookup' = @('eng', 'OwnLeftovers.Classify(exe, n, Paths.Engines, File.Exists, AppLiveIn)', 'OwnLeftovers.Classify(exe, n, Paths.Engines, File.Exists, _ => false)')
+  'own-eng-engine-counts-as-app' = @('eng', '				if (Array.IndexOf(EngineNames, p.ProcessName) >= 0) continue;' + "`n", '')
 }
 $bad = 0
 $repo = (Get-Location).Path

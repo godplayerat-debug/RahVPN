@@ -110,7 +110,7 @@ internal sealed class Proc : IDisposable
 		int k = 0;
 		foreach (var n in EngineNames)
 			foreach (var x in Process.GetProcessesByName(n))
-				try { if (x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) k++; } catch { } finally { x.Dispose(); }
+				try { if (OwnLeftovers.Removable(Whose(x, n))) k++; } catch { } finally { x.Dispose(); }
 		return k;
 	}
 	/// <summary>پردازش‌های جامانده از اجرای قبلی (مثلاً بعد از کرش) که از پوشهٔ engines ما اجرا شده‌اند.</summary>
@@ -119,9 +119,29 @@ internal sealed class Proc : IDisposable
 		int k = 0;
 		foreach (var n in EngineNames)
 			foreach (var x in Process.GetProcessesByName(n))
-				// rah-outline فقط مال راه است: هر نسخهٔ جامانده (حتی از پوشهٔ نصب دیگر) بسته می‌شود؛ ciadpi فقط از پوشهٔ engines ما
-				try { if (n == "rah-outline" || x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) { x.Kill(); x.WaitForExit(3000); k++; } } catch { } finally { x.Dispose(); }
+				// rah-outline فقط مال راه است: هر نسخهٔ جامانده (حتی از پوشهٔ نصب دیگر) بسته می‌شود؛ بقیه از پوشهٔ engines ما، یا (0.12.0-proxy-conflict)
+				// از پوشهٔ engines یک نسخهٔ دیگر RahVPN که برنامه‌اش دیگر باز نیست. موتورهای برنامه‌های دیگر (xray‌ی MLM VPN و…) هرگز.
+				try { if (OwnLeftovers.Removable(Whose(x, n))) { x.Kill(); x.WaitForExit(3000); k++; } } catch { } finally { x.Dispose(); }
 		return k;
+	}
+	/// <summary>0.12.0-proxy-conflict: whose engine this process is (OwnLeftovers.Classify with the real file system and process list).</summary>
+	static OwnLeftovers.Kind Whose(Process x, string n)
+	{
+		string exe = null; try { exe = x.MainModule.FileName; } catch { }
+		return OwnLeftovers.Classify(exe, n, Paths.Engines, File.Exists, AppLiveIn);
+	}
+	/// <summary>Is a RahVPN app (any process that is not one of the engines) running from this install root? This process counts.</summary>
+	static bool AppLiveIn(string root)
+	{
+		foreach (var p in Process.GetProcesses())
+			try
+			{
+				if (Array.IndexOf(EngineNames, p.ProcessName) >= 0) continue;
+				string f; try { f = p.MainModule.FileName; } catch { continue; }
+				if (string.Equals(OwnLeftovers.Dir(f), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return true;
+			}
+			finally { p.Dispose(); }
+		return false;
 	}
 }
 
@@ -1358,7 +1378,9 @@ internal sealed class Tunnel : IDisposable
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
 		connIrDirect = irDirect; connMode = mode;
-		var beforeTask = TunProbe.RealIpAsync(6000); // IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64
+		// IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64. 0.12.0-proxy-conflict: فقط بعد از پاک شدن باقی‌ماندهٔ
+		// خود RahVPN (کارت/مسیر/موتور اجرای قبلی)؛ قبلاً از داخل تونل جامانده اندازه گرفته می‌شد و خروجی همان روش «IP واقعی شما» دیده می‌شد → E203 «پروکسی دیگر را ببندید»
+		var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));
 		var winner = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		SingBoxConfig.RuleDir = Paths.Engines;
 		if (irDirect && !(File.Exists(Paths.Engine("geoip-ir.srs")) && File.Exists(Paths.Engine("geosite-ir.srs"))))
