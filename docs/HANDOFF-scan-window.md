@@ -60,6 +60,19 @@ endpoint events' shape taken from warpscout source (json.go/main.go) — not obs
 - [x] App builds locally (net48 Release, 0 errors); racetest/stabtest/scantest/tuntest/cftest/bpbtest pass; wstest only its 4 known
       Windows-path checks fail on Linux (same at 44003b5)
 - [x] CI: BPB step timeout 25 → 40 min (47 mutants)
-- [ ] CI green on the final commit; Windows x64 zip size + sha256 → owner
+- [ ] CI run 50838333947 on code commit db266ab (https://github.com/godplayerat-debug/RahVPN/actions/runs/50838333947) was in progress
+      at 19:37 Tehran (unit-cf, unit-go, worker-test green; build-test / unit-race (BPB mutants, 40 min cap) / unit-stab running).
+      When green: download the Windows x64 zip artifact, give the owner size + sha256. If it fails: read the failing step's log; same
+      failure twice → stop and report.
 - Next: owner field test on 10 s scan time (log lines «پنجرهٔ اسکن», «→ to the engine now», «scan window X s → N endpoints»), and a wg-nat64
   winner's TUN data test (sing-box config should list the /128s under route_exclude_address).
+
+## How to test / continue
+- Local (Linux, .NET 8 at /workspace/work/dotnet): `cd tools/<t> && dotnet run -f net8.0 --configfile ../../NuGet.Config` for wstest, bpbtest,
+  racetest, cfgtest (`-- wgnat64` prints the /128 config). Mutants: `python3 /workspace/work/scanwin/mut.py tools/<x>mutants.ps1 tools/<t>/<t>.csproj [names]`
+  (killed = FAIL line not in the baseline run). `python3 /workspace/work/scanwin/patcheck.py` checks every mutant pattern still exists.
+- Push: commit locally (identity godplayerat-debug <godplayerat@gmail.com>), then `python3 /workspace/work/scanwin/push.py` (Git Data API;
+  diffs against the last pushed local commit in /workspace/work/scanwin/pushed.txt). WIP commits end with [skip ci].
+- Owner field test (x64 zip): scan time 10 s, full scan, fresh network; expect «پنجرهٔ اسکن …تا ثانیهٔ 6.2», «scan window … → N endpoints × R
+  tries», «→ to the engine now» lines before the pick; a wg-nat64 winner should pass the post-TUN data test (sing-box.json lists its /128s).
+- Ideas not done: let a method whose scan result arrives within a small grace after the pick keep competing; weight warpscout as 2 gate slots.
