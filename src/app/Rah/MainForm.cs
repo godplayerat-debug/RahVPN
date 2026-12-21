@@ -1147,6 +1147,7 @@ internal sealed class MainForm : Form
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
+			recBudget.NewConnection(); // 0.12.0 (CI 50747041241): the previous connection's repairs never delay this one's first recovery; cap kept
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
 			busy = false;
 			health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time; 0.12.0-test: never starts without data (KeepLast removed)

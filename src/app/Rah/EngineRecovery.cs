@@ -200,4 +200,10 @@ internal sealed class RecoveryBudget
 		taken.Enqueue(now); last = now;
 		return true;
 	}
+	/// <summary>
+	/// 0.12.0: a new connection starts with no crash-loop timer — repairs of the previous connection never make the first recovery of this
+	/// one wait (CI 50747041241: engine kill 23 s after the new connect waited 3 s for the old connection's repairs → gate 5 s failed).
+	/// The cap (<see cref="Max"/> per <see cref="WindowSec"/>) still counts across connections: <c>taken</c> is kept.
+	/// </summary>
+	internal void NewConnection() { last = null; }
 }

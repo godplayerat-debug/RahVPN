@@ -691,6 +691,13 @@ namespace Rah { static class P {
 				bl.TryTake(T(0), out _); bl.TryTake(T(50), out _); bl.TryTake(T(100), out l2);
 				var bm = new RecoveryBudget(); bm.TryTake(T(0), out _); bm.TryTake(T(10), out _); bm.TryTake(T(69), out m2);
 				Ok("e203c: crash loop still backs off — third recovery 50 s / 59 s after the previous one waits 3 s", l2 == 3000 && m2 == 3000 && RecoveryBudget.QuietSec == 60, $"{l2}/{m2}");
+				// 0.12.0 REPRO CI 50747041241: two repairs on the previous connection (0 s, 58 s), reconnect, engine killed at 81 s (23 s after the
+				// last repair) → waited the 3 s crash-loop backoff, «connected» again after the 5 s gate. A new connection clears the crash-loop timer,
+				// the cap (3 per 5 min) still counts across connections.
+				var bn = new RecoveryBudget(); bn.TryTake(T(0), out _); bn.TryTake(T(58), out _); bn.NewConnection(); bn.TryTake(T(81), out int wn);
+				Ok("REPRO 50747041241: first recovery of a new connection never waits for the previous connection's repairs; cap kept", wn == 0 && bn.Count(T(81)) == 3 && !bn.TryTake(T(82), out _), $"{wn}");
+				var bc = new RecoveryBudget(); bc.TryTake(T(0), out _); bc.NewConnection(); bc.TryTake(T(10), out _); bc.TryTake(T(20), out int wc);
+				Ok("50747041241: inside one connection a crash loop still backs off after NewConnection (third recovery 10 s after the second waits 3 s)", wc == 3000, $"{wc}");
 			}
 			Ok("budget waits 0 / 0 / 3 s (was 0 / 3 / 10), cap still 3 per 300 s", RecoveryBudget.Max == 3 && RecoveryBudget.WindowSec == 300 && RecoveryBudget.WaitMs[0] == 0 && RecoveryBudget.WaitMs[1] == 0 && RecoveryBudget.WaitMs[2] == 3000);
 			// engine never carries data through its SOCKS → TUN stays down, engine tried EngineTries times with a backoff between
@@ -790,6 +797,11 @@ namespace Rah { static class P {
 					&& mf.Contains("StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c)") && mf.Contains("VerifyTun = c => t.TunPassesAsync(c)") && mf.Contains("rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token)"));
 				int iOk = mf.IndexOf("if (o == EngineRecovery.Outcome.Recovered)", iR), iOn = mf.IndexOf("SetState(State.On", iR);
 				Ok("wiring: «connected» after a recovery only on Recovered (after both data checks)", iOk > iR && iOn > iOk && mf.IndexOf("SetState(State.Reconnecting", iR) < iOk);
+				// 0.12.0 (CI 50747041241): the connect-success path (connGen++ after ConnectAsync) starts the budget's new connection
+				int iCa = mf.IndexOf("var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));"), iGen = mf.IndexOf("connGen++; Candidate.FreshScan = false;", iCa),
+					iNc = mf.IndexOf("recBudget.NewConnection();", iGen), iSt = mf.IndexOf("SetState(State.On", iGen);
+				Ok("REPRO wiring 50747041241: successful connect calls recBudget.NewConnection() right after connGen++ (before «connected»)",
+					iCa > 0 && iGen > iCa && iNc > iGen && iSt > iNc && iNc - iGen < 400);
 				int iTd = mf.IndexOf("async Task TeardownAsync("), iCancel = mf.IndexOf("rc?.Cancel()", iTd), iWait = mf.IndexOf("await Task.WhenAny(rt, Task.Delay(15000))", iTd), iTear = mf.IndexOf("t.Teardown(", iTd);
 				Ok("wiring: teardown cancels a running recovery and waits for it before tearing the tunnel down", iTd > 0 && iCancel > iTd && iWait > iCancel && iTear > iWait);
 				Ok("wiring: TUN up is not «connected» (TunReady shows connecting/reconnecting); no KeepLast / StartedWithoutData",

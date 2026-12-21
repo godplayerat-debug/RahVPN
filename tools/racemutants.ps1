@@ -4,9 +4,9 @@
 # real-socket checks after it). -Jobs 1 = the old one-at-a-time order. Nothing about which mutants exist or what kills them changed.
 param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount)))
 $ErrorActionPreference = 'Stop'
-$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs' }
+$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs'; main = 'src/app/Rah/MainForm.cs' }
 # 0.12.0-e203: 'eng' is not compiled by racetest; its wiring checks read the mutated copy named in <mutant>/rah-src-override.txt
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null }
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; main = $null }
 $mutants = [ordered]@{
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   'phase1-ends-at-first-connect' = @('judge', 'if (end < MinPhase1) end = MinPhase1;', '')
@@ -123,6 +123,10 @@ $mutants = [ordered]@{
   'e203-eng-no-route-cut' = @('eng', 'if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now);', 'if (alternatives) {')
   'e203-eng-bpb-cache-kept' = @('eng', 'return BpbWarpScan.Forget(uplink) ?', 'return false ?')
   'e203-eng-recovery-fixed-window' = @('eng', 'TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight', 'TunCheckMs, 8000, TunCheckInFlight')
+  # 0.12.0 (CI 50747041241): a new connection clears the crash-loop timer (cap kept); 'main' (MainForm.cs) is wiring-only, like 'eng'
+  'budget-newconn-noop' = @('rec', 'internal void NewConnection() { last = null; }', 'internal void NewConnection() { }')
+  'budget-newconn-clears-cap' = @('rec', 'internal void NewConnection() { last = null; }', 'internal void NewConnection() { last = null; taken.Clear(); }')
+  'budget-newconn-unwired' = @('main', ('			recBudget.NewConnection(); // 0.12.0'), '			// 0.12.0')
 }
 $bad = 0
 $repo = (Get-Location).Path

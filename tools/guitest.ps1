@@ -158,6 +158,7 @@ if ($connected) {
     #    0.12.0-test fast recovery: the exit is an event (no watchdog poll) → routes gone ≤ 1.5 s, «connected» + TUN up again ≤ 5 s
     #    (before: 3.9 s / 10 s). Fine-grained polling so the short TUN-down window is seen; enforced by the «Engine-kill timing gate» step.
     $eng = @('aether','xray','rah-outline','psiphon-tunnel-core','ciadpi')
+    $killMark = (Get-Content $applog -ErrorAction SilentlyContinue | Measure-Object -Line).Lines   # 0.12.0: recovery phase times from app.log (diagnostics only)
     $tk = Get-Date; Get-Process $eng -ErrorAction SilentlyContinue | Stop-Process -Force
     Log "killed engines ($((Get-Process $eng -ErrorAction SilentlyContinue | Measure-Object).Count) left)"
     $routesGoneAt = -1; $recoveredAt = -1
@@ -178,7 +179,16 @@ if ($connected) {
     $netNow = ''; for ($k = 0; $k -lt 3 -and -not $netNow; $k++) { $netNow = (curl.exe -4 -s -m 5 https://icanhazip.com) }
     $routesOk = ($routesGoneAt -ge 0 -and $routesGoneAt -le 1.5)
     $fastOk = ($back -and $recoveredAt -le 5)
-    Log ("ENGINE_KILL routes_gone_after={0:0.00}s recovered_after={1:0.00}s internet_after={2} ip='{3}' EXPECT='TUN+routes gone <= 1.5 s, connected again <= 5 s' OK={4}" -f $routesGoneAt, $recoveredAt, [bool]$netNow, "$netNow".Trim(), ($routesOk -and $fastOk -and [bool]$netNow))
+    # 0.12.0 (CI 50747041241) diagnostics: recovery phases from the app's own log lines, appended after OK= (the timing gate's regex and
+    # limits are unchanged): budget backoff (0 unless a crash loop), time until data passed through the restarted engine's SOCKS, restart tries
+    $recLog = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $killMark
+    $bo = $recLog | Select-String 'ترمیم: backoff ([\d.,]+) s before the restart' | Select-Object -First 1
+    $sk = $recLog | Select-String "data passes through the restarted engine's SOCKS \(([\d.,]+) s\)" | Select-Object -First 1
+    $backoffMs = if ($bo) { [int]([double]($bo.Matches[0].Groups[1].Value -replace ',', '.') * 1000) } else { 0 }
+    $socksS = if ($sk) { $sk.Matches[0].Groups[1].Value } else { 'n/a' }
+    $recTries = @($recLog | Select-String "no data through the engine's SOCKS in").Count + 1
+    $phases = "backoff_ms=$backoffMs socks_wait=${socksS}s socks_tries=$recTries"
+    Log ("ENGINE_KILL routes_gone_after={0:0.00}s recovered_after={1:0.00}s internet_after={2} ip='{3}' EXPECT='TUN+routes gone <= 1.5 s, connected again <= 5 s' OK={4} {5}" -f $routesGoneAt, $recoveredAt, [bool]$netNow, "$netNow".Trim(), ($routesOk -and $fastOk -and [bool]$netNow), $phases)
     Shot '07a-engine-killed-tun-down'
     Log "BREAK_TEST engine_killed routes_gone=$routesOk recovered=$back fast=$fastOk badge='$(Badge $p.Id)' EXPECT='TUN down at once, engine restarted outside, TUN back after data checks' after $([int]((Get-Date)-$tk).TotalSeconds)s"
     $bt['engine_killed_routes_gone'] = ($routesOk -and [bool]$netNow)
