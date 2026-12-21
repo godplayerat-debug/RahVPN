@@ -143,6 +143,122 @@ namespace Rah { static class P {
 
 	static int Main()
 	{
+		// ── 0.12.0-throttle (field log 2026-12-21, build 2b0ce7c): scanners crowd each other; MASQUE→WireGuard fallback counted the scan ──
+		{
+			bool Done(Task t, int ms = 1000) { try { return t.Wait(ms); } catch (AggregateException) { return t.IsCompleted; } }
+			// REPRO Auto, fresh scan: BPB, warpscout and BPB NAT64 all probed at once (BPB NAT64 fi 5 answered in Masque mode, 0 in Auto)
+			var g = new ScanGate();
+			g.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, Mode.Auto)); g.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, Mode.Auto)); g.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, Mode.Auto));
+			var n64 = g.EnterAsync(ScanGate.BpbNat64, CancellationToken.None);
+			var bpb = g.EnterAsync(ScanGate.Bpb, CancellationToken.None);
+			var ws = g.EnterAsync(ScanGate.Warpscout, CancellationToken.None);
+			Ok("throttle: REPRO Auto — at most ScanGate.Cap (2) fresh scans probe at once; the third waits", Done(bpb) && Done(ws) && !Done(n64, 200) && g.Active == 2 && ScanGate.Cap == 2, $"active {g.Active}");
+			bpb.Result.Dispose();
+			Ok("throttle: the waiting scan starts as soon as one finishes", Done(n64) && g.Active == 2 && g.Peak == 2, $"active {g.Active} peak {g.Peak}");
+			bpb.Result.Dispose(); // idempotent: a second Dispose frees nothing more
+			Ok("throttle: a slot is freed once", g.Active == 2, $"active {g.Active}");
+			ws.Result.Dispose(); n64.Result.Dispose();
+			Ok("throttle: all done → nothing active", g.Active == 0);
+			// the mode's own scanner goes first: a later-priority scan does not jump ahead of one that has not started yet
+			var g2 = new ScanGate();
+			g2.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, Mode.Masque)); g2.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, Mode.Masque));
+			var early = g2.EnterAsync(ScanGate.Bpb, CancellationToken.None);
+			Ok("throttle: a lower-priority scan waits while the mode's first scanner has not started", !Done(early, 200));
+			var first = g2.EnterAsync(ScanGate.Warpscout, CancellationToken.None);
+			Ok("throttle: once it started, the next one runs beside it (cap 2)", Done(first) && Done(early) && g2.Active == 2);
+			first.Result.Dispose(); early.Result.Dispose();
+			var g3 = new ScanGate(); g3.Plan(ScanGate.Bpb, 0); g3.Plan(ScanGate.Warpscout, 1);
+			var w3 = g3.EnterAsync(ScanGate.Warpscout, CancellationToken.None);
+			g3.Done(ScanGate.Bpb); // BPB had this network's cache: no scan
+			Ok("throttle: a cached scanner (Done without a scan) never holds the others back", Done(w3) && g3.Active == 1);
+			w3.Result.Dispose();
+			Ok("throttle: priorities — Masque: warpscout first; Auto/WireGuard: BPB first; BPB NAT64 last",
+				ScanGate.Priority(ScanGate.Warpscout, Mode.Masque) < ScanGate.Priority(ScanGate.Bpb, Mode.Masque) && ScanGate.Priority(ScanGate.Bpb, Mode.Masque) < ScanGate.Priority(ScanGate.BpbNat64, Mode.Masque)
+				&& ScanGate.Priority(ScanGate.Bpb, Mode.Auto) < ScanGate.Priority(ScanGate.Warpscout, Mode.Auto) && ScanGate.Priority(ScanGate.Warpscout, Mode.Auto) < ScanGate.Priority(ScanGate.BpbNat64, Mode.Auto)
+				&& ScanGate.Priority(ScanGate.Bpb, Mode.WireGuard) < ScanGate.Priority(ScanGate.BpbNat64, Mode.WireGuard));
+			// Masque mode: BPB NAT64 serves only the delayed WireGuard fallback → it starts after warpscout is done, even with a free slot
+			var g4 = new ScanGate();
+			g4.Plan(ScanGate.Warpscout, 0); g4.Plan(ScanGate.BpbNat64, 2, true);
+			var p4 = g4.EnterAsync(ScanGate.Warpscout, CancellationToken.None);
+			var f4 = g4.EnterAsync(ScanGate.BpbNat64, CancellationToken.None);
+			Ok("throttle: a fallback-only scan waits for the primary's scan even with a free slot", Done(p4) && !Done(f4, 200) && g4.Active == 1);
+			p4.Result.Dispose();
+			Ok("throttle: …and starts when the primary's scan is done", Done(f4));
+			f4.Result.Dispose();
+			var cts5 = new CancellationTokenSource(); var other = new ScanGate(1); other.Plan("a", 0); other.Plan("b", 1); other.Plan("c", 2);
+			var a5 = other.EnterAsync("a", CancellationToken.None); var b5 = other.EnterAsync("b", cts5.Token); var c5 = other.EnterAsync("c", CancellationToken.None); cts5.Cancel();
+			bool threw = false; try { b5.Wait(1000); } catch (AggregateException) { threw = true; }
+			Done(a5); a5.Result.Dispose();
+			Ok("throttle: a cancelled wait throws and frees its turn (the next scan gets it)", threw && b5.IsCanceled && Done(c5) && other.Active == 1, $"active {other.Active}");
+			Ok("throttle: an unplanned scanner enters at once (tests, other callers)", Done(new ScanGate(1).EnterAsync("never-planned", CancellationToken.None)));
+			var g6 = new ScanGate(1, 300); g6.Plan("p", 0); g6.Plan("q", 1);
+			var q6 = g6.EnterAsync("q", CancellationToken.None);
+			Ok("throttle: a planned scanner that never shows up blocks nobody past MaxWaitMs", Done(q6, 2000) && ScanGate.MaxWaitMs <= 30000);
+			var g7 = new ScanGate(); g7.Plan("s", 0);
+			var st = g7.Started("s"); var quiet = g7.QuietAsync(5000, CancellationToken.None);
+			Ok("throttle: Started/Quiet wait while the scan is planned", !Done(st, 100) && !Done(quiet, 100));
+			var s7 = g7.EnterAsync("s", CancellationToken.None);
+			Ok("throttle: Started completes when the scan gets its turn (consumers count their wait from here)", Done(st) && !Done(quiet, 100));
+			s7.Result.Dispose();
+			Ok("throttle: Quiet completes when every planned scan is done (ByeDPI/Outline strategy search starts then)", Done(quiet));
+			var g8 = new ScanGate(); g8.Plan("s", 0); var sw8 = Stopwatch.StartNew();
+			g8.QuietAsync(300, CancellationToken.None).Wait(3000);
+			Ok("throttle: Quiet never waits past its cap", sw8.ElapsedMilliseconds < 1500 && ScanGate.QuietMaxMs <= 10000, $"{sw8.ElapsedMilliseconds} ms");
+			// cached endpoints first: a cached key is usable before the other keys' scans end
+			var board = new ScanBoard<string>();
+			var fi = board.For("masque-nat64-fi"); var de = board.For("masque-nat64-de");
+			board.Set("masque-nat64-fi", "cached");
+			Ok("throttle: REPRO a cached key's result is there at once (masque-nat64-fi waited 6 s for de/uk scans)", Done(fi, 100) && fi.Result == "cached" && !Done(de, 100));
+			board.Close();
+			Ok("throttle: when the scanner ends, keys without a result get none (null)", Done(de, 100) && de.Result == null && Done(board.For("later"), 100) && board.For("later").Result == null);
+			// REPRO fallback timer: log 10:08:10 → warpscout fi done 14.7 s, fallback fired at 15 s, MASQUE connected at 17.1 s
+			Ok("throttle: REPRO fallback does not fire while the primary is still scanning", !FallbackClock.Due(15, 15.0, new double?[] { 6.2, null, 6.2 }, 60));
+			Ok("throttle: REPRO fallback does not fire 15 s from the race start when the scan ended at 14.7 s", !FallbackClock.Due(15, 17.1, new double?[] { 6.2, 14.7, 6.2 }, 60));
+			Ok("throttle: fallback fires 15 s after the last primary scan ended", FallbackClock.Due(15, 29.8, new double?[] { 6.2, 14.7, 6.2 }, 60) && !FallbackClock.Due(15, 29.6, new double?[] { 6.2, 14.7, 6.2 }, 60));
+			Ok("throttle: cached primaries (scan done at once) → fallback at its usual 15 s", FallbackClock.Due(15, 15.4, new double?[] { 0.3, 0.3, 0.3 }, 60) && !FallbackClock.Due(15, 14.9, new double?[] { 0.3, 0.3, 0.3 }, 60));
+			Ok("throttle: a primary that never reports cannot hold the fallback back past its cap", FallbackClock.Due(15, 75.1, new double?[] { null }, 60) && !FallbackClock.Due(15, 74.0, new double?[] { null }, 60)
+				&& FallbackClock.Due(15, 75.1, new double?[] { 70 }, 60));
+			Ok("throttle: no primaries → the fallback's own delay", FallbackClock.Due(15, 15, new double?[0], 60) && !FallbackClock.Due(15, 14, new double?[0], 60));
+			// REPRO ping: «پینگ: masque-nat64-fi جواب نداد» although the ping was never awaited (no ping wait left after the cap)
+			Ok("throttle: REPRO an unfinished ping is «not measured», not «no answer»", RaceJudge.PingResult(false, -1) == RaceJudge.PingNotMeasured && RaceJudge.PingText(RaceJudge.PingNotMeasured) == RaceJudge.PingNotMeasuredText
+				&& !RaceJudge.PingNotMeasuredText.Contains("جواب نداد"));
+			Ok("throttle: a finished ping keeps its value (-1 = really no answer)", RaceJudge.PingResult(true, -1) == -1 && RaceJudge.PingResult(true, 123) == 123 && RaceJudge.PingText(-1) == null && RaceJudge.PingText(123) == null);
+			var jn = new RaceJudge(false); var en1 = jn.Connected("masque-nat64-fi", true, S(17)); en1.Ping = RaceJudge.PingNotMeasured; var en2 = jn.Connected("wg-nat64-fi", true, S(17.5)); en2.Ping = 300;
+			Ok("throttle: an unmeasured ping sorts like an unknown one (never ahead of a measured ping)", jn.PingWinner(new List<RaceJudge.Entry> { en1, en2 }) == en2);
+			// wiring (source checks; mutated by tools/racemutants.ps1 'eng' / 'wsscan' / 'bpbscan')
+			string troot = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+			while (troot != null && !System.IO.File.Exists(System.IO.Path.Combine(troot, "src/app/Rah/Engines.cs"))) troot = System.IO.Path.GetDirectoryName(troot);
+			string te = troot == null ? "" : ReadSrc(troot, "src/app/Rah/Engines.cs").Replace("\r", "");
+			string tw = troot == null ? "" : ReadSrc(troot, "src/app/Rah/WarpscoutScan.cs").Replace("\r", "");
+			string tb = troot == null ? "" : ReadSrc(troot, "src/app/Rah/BpbWarpScan.cs").Replace("\r", "");
+			Ok("throttle wiring: RaceAsync plans every scanner on one gate before any turn is given",
+				te.Contains("gate.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, mode));") && te.Contains("gate.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, mode));")
+				&& te.Contains("gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode), n64FallbackOnly);")
+				&& te.IndexOf("plannedAll.TrySetResult(true);") > te.IndexOf("gate.Plan(ScanGate.Warpscout,") && te.Contains("await plannedAll.Task.ConfigureAwait(false); return await gate.EnterAsync(scanner, t)"));
+			Ok("throttle wiring: each scanner takes its turn and frees it when it ends",
+				te.Contains("turn: Turn(ScanGate.Bpb)); } finally { gate.Done(ScanGate.Bpb); }") && te.Contains("turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o)); }")
+				&& te.Contains("finally { gate.Done(ScanGate.BpbNat64); n64Board.Close(); }") && te.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr)); }") && te.Contains("finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }"));
+			Ok("throttle wiring: BPB NAT64 that only serves the MASQUE fallback is fallback-only",
+				te.Contains("n64FallbackOnly = planned.Any(c => c.BpbNat64Cc != null) && planned.Where(c => c.BpbNat64Cc != null).All(c => c.FallbackNote != null);"));
+			Ok("throttle wiring: scanners probe only in their turn; cache hits never wait",
+				tw.Contains("var slot = turn == null || run.Count == 0 ? null : await turn(ct).ConfigureAwait(false);") && tw.Contains("finally { slot?.Dispose(); }")
+				&& tw.IndexOf("await turn(") > tw.IndexOf("if (toScan.Count == 0) return o;")
+				&& tb.Split(new[] { "using var slot = turn == null ? null : await turn(ct).ConfigureAwait(false);" }, StringSplitOptions.None).Length == 3
+				&& tb.IndexOf("await turn(") > tb.IndexOf("if (!fresh && Cached(uplinkId) is Outcome cached)") && tb.LastIndexOf("await turn(") > tb.IndexOf("if (todo.Count == 0) { r.Ms = sw.ElapsedMilliseconds; return r; }"));
+			Ok("throttle wiring: per-key results as soon as known (cache hit at once, scan when its job ends)",
+				tw.Contains("Sni = o.Sni }; onKey?.Invoke(kc);") && tw.Contains("			onKey?.Invoke(kr);\n") && tb.Contains("r.ByCc[g.Cc] = c; onGateway?.Invoke(g.Cc, c);") && tb.Contains("r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);"));
+			Ok("throttle wiring: MASQUE / WireGuard-on-NAT64 engines take their own key's result and count their wait from the scan's turn",
+				te.Contains("var key = board.For(WsKey);") && te.Contains("await Task.WhenAny(key, Gate?.Started(ScanGate.Warpscout) ?? Task.CompletedTask).ConfigureAwait(false);")
+				&& te.Contains("var g = Nat64Board.For(BpbNat64Cc);") && te.Contains("await Task.WhenAny(g, Gate?.Started(ScanGate.BpbNat64) ?? Task.CompletedTask).ConfigureAwait(false);")
+				&& te.Contains("await Task.WhenAny(Bpb, Gate?.Started(ScanGate.Bpb) ?? Task.CompletedTask).ConfigureAwait(false);"));
+			Ok("throttle wiring: the fallback waits on FallbackClock (primaries' scan end), the race logs it when it really starts",
+				te.Contains("if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }")
+				&& te.Contains("ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0;") && te.Contains("c.Primaries = all.Where(p => p.FallbackNote == null).ToList();")
+				&& te.Contains("!fbNoted.Contains(x.FallbackNote) && x.FallbackStarted)") && te.Contains("Candidate.RaceClock = clock;"));
+			Ok("throttle wiring: ByeDPI/Outline strategy search starts when the scans are quiet (capped)", te.Contains("if (!Hybrid && Gate != null) { Stage = \"منتظر پایان اسکن نشانی‌ها\"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct);"));
+			Ok("throttle wiring: phase-1 ping log says «not measured» for a ping still in flight",
+				te.Contains("kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion,") && te.Contains("{RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}"));
+		}
 		// ── REPRO: اولین وصل‌شده کند است، سومی سریع؛ برنده باید سریع‌ترین باشد ──
 		{
 			var j = new RaceJudge(false);

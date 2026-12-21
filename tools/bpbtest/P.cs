@@ -380,7 +380,7 @@ static class P {
 		var r = Root(); if (r == null) { Ok("wiring: repo root found", false); return; }
 		string eng = File.ReadAllText(Path.Combine(r, "src/app/Rah/Engines.cs")), mf = File.ReadAllText(Path.Combine(r, "src/app/Rah/MainForm.cs"));
 		Ok("wiring: race replaces the handshake scan «wg4» with BPB when xray.exe exists", eng.Contains("if (need.Contains(\"wg4\") && File.Exists(Paths.Engine(\"xray.exe\")))") && eng.Contains("need.Remove(\"wg4\");")
-			&& eng.Contains("Candidate.Bpb = Task.Run(() => BpbWarpScan.RunAsync(Paths.Engine(\"xray.exe\"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct));"));
+			&& eng.Contains("return await BpbWarpScan.RunAsync(Paths.Engine(\"xray.exe\"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct, turn: Turn(ScanGate.Bpb));")); // 0.12.0-throttle: in its ScanGate turn
 		Ok("wiring: BPB task is set before the race candidates are built", eng.IndexOf("Candidate.Bpb = Task.Run(") > 0 && eng.IndexOf("Candidate.Bpb = Task.Run(") < eng.IndexOf("var all = Candidate.For(mode, v6);"));
 		Ok("wiring: WireGuard waits for BPB before its engine starts (manual + auto)", Regex.IsMatch(eng, @"await PrepareBpbAsync\(ct\); if \(OnBpb\) sw\.Restart\(\);[^\n]*\r?\n\s*if \(!Spawn\(ct\)\) return false;"));
 		Ok("wiring: hybrid-wg on BPB too", Regex.IsMatch(eng, @"if \(Hybrid\) await Task\.WhenAll\(warps\.Select\(async w => \{[^\n]*await w\.PrepareBpbAsync\(ct\); w\.Spawn\(ct\); \}\)\);")); // 0.12.0-test warpscout: each WARP engine prepares its own scan in parallel
@@ -390,7 +390,7 @@ static class P {
 		Ok("wiring: route cut forgets the network's BPB endpoints", mf.Contains("if (a?.ScanKey == BpbPlan.ScanKey && a.ScanPeer != null)") && mf.Contains("BpbWarpScan.Forget(connUplink)"));
 		Ok("wiring: stray xray from our engines folder is cleaned like the other engines", eng.Contains("\"ciadpi\", \"xray\""));
 		Ok("wiring: race replaces the NAT64 handshake scans «wg-nat64-<cc>» with BPB over NAT64 when xray.exe exists", eng.Contains("if (n64Ccs.Count > 0 && File.Exists(Paths.Engine(\"xray.exe\")))") && eng.Contains("foreach (var cc in n64Ccs) need.Remove(\"wg-nat64-\" + cc);")
-			&& eng.Contains("Candidate.BpbNat64 = Task.Run(() => BpbWarpScan.RunNat64Async(Paths.Engine(\"xray.exe\"), n64Net, gws, perGw, n64Fresh, v6Task, ct));"));
+			&& eng.Contains("return await BpbWarpScan.RunNat64Async(Paths.Engine(\"xray.exe\"), n64Net, gws, perGw, n64Fresh, v6Task, ct, turn: Turn(ScanGate.BpbNat64),")); // 0.12.0-throttle
 		Ok("wiring: BPB NAT64 task is set before the race candidates are built and before the handshake scan", eng.IndexOf("Candidate.BpbNat64 = Task.Run(") > 0 && eng.IndexOf("Candidate.BpbNat64 = Task.Run(") < eng.IndexOf("var scanTask = EndpointScan.RunAsync(need"));
 		Ok("wiring: NAT64 WireGuard method waits for its gateway's BPB result and runs xray on it", eng.Contains("BpbNat64Cc = BpbPlan.Nat64Cc(name, args);") && eng.Contains("o = t.Result.For(BpbNat64Cc);")
 			&& eng.Contains("ScanKey = n64 ? BpbPlan.Nat64ScanKey(BpbNat64Cc) : BpbPlan.ScanKey;"));

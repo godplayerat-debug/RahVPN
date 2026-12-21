@@ -199,7 +199,9 @@ internal static class BpbWarpScan
 	/// </summary>
 	/// <param name="count">endpoints to scan (BpbWarp.CountFor)</param>
 	/// <param name="fresh">ignore this network's cache</param>
-	internal static async Task<Outcome> RunAsync(string xrayExe, string uplinkId, int count, bool fresh, CancellationToken ct, string regUrl = BpbWarp.RegUrl, string netUrl = null, Func<int, int> probePortFor = null)
+	/// <param name="turn">0.12.0-throttle: waits for this scanner's turn on the race's ScanGate before probing (a cache hit never waits); null = at once</param>
+	internal static async Task<Outcome> RunAsync(string xrayExe, string uplinkId, int count, bool fresh, CancellationToken ct, string regUrl = BpbWarp.RegUrl, string netUrl = null, Func<int, int> probePortFor = null,
+		Func<CancellationToken, Task<IDisposable>> turn = null)
 	{
 		var sw = Stopwatch.StartNew();
 		string key = NetKey(uplinkId);
@@ -212,6 +214,8 @@ internal static class BpbWarpScan
 		var o = new Outcome { NetKey = key };
 		if (!File.Exists(xrayExe)) { o.Lines.Add("BPB-Warp-Scanner: xray.exe missing — WireGuard falls back to the engine's own scan"); return o; }
 		Directory.CreateDirectory(Dir);
+		using var slot = turn == null ? null : await turn(ct).ConfigureAwait(false); // 0.12.0-throttle: network test + scan only in this scanner's turn
+		sw.Restart(); // the scan's own time (not its wait for a turn)
 		var (acc, net) = await PrepareAsync(o.Lines, regUrl, netUrl, ct).ConfigureAwait(false);
 		if (acc == null) { o.Ms = sw.ElapsedMilliseconds; return o; }
 		o.Account = acc;
@@ -287,8 +291,11 @@ internal static class BpbWarpScan
 	/// each gateway's /96 (BpbWarp.GenerateNat64), interleaved over the gateways. Each gateway has its own cache on this network; only
 	/// gateways without a fresh cache are scanned. No IPv6 → nothing (NAT64 needs IPv6).
 	/// </summary>
+	/// <param name="turn">0.12.0-throttle: waits for this scanner's turn on the race's ScanGate before probing (cached gateways never wait); null = at once</param>
+	/// <param name="onGateway">0.12.0-throttle: each gateway's result as soon as it is known (a cached gateway at once)</param>
 	internal static async Task<Nat64Outcome> RunNat64Async(string xrayExe, string uplinkId, IList<(string Cc, string Prefix)> gateways, int perGateway, bool fresh,
-		Task<bool> v6, CancellationToken ct, string regUrl = BpbWarp.RegUrl, string netUrl = null, Func<int, int> probePortFor = null)
+		Task<bool> v6, CancellationToken ct, string regUrl = BpbWarp.RegUrl, string netUrl = null, Func<int, int> probePortFor = null,
+		Func<CancellationToken, Task<IDisposable>> turn = null, Action<string, Outcome> onGateway = null)
 	{
 		var sw = Stopwatch.StartNew();
 		var r = new Nat64Outcome();
@@ -297,7 +304,7 @@ internal static class BpbWarpScan
 		{
 			if (!fresh && Cached(uplinkId, g.Cc) is Outcome c)
 			{
-				c.NetKey = Nat64NetKey(uplinkId, g.Cc); r.ByCc[g.Cc] = c;
+				c.NetKey = Nat64NetKey(uplinkId, g.Cc); r.ByCc[g.Cc] = c; onGateway?.Invoke(g.Cc, c);
 				r.Lines.Add($"BPB-Warp-Scanner NAT64 {g.Cc}: {c.Ranked.Count} endpoints from this network's last scan (no scan) → best {c.Ranked[0].Endpoint} ({c.Ranked[0].Latency} ms)");
 			}
 			else todo.Add(g);
@@ -308,6 +315,8 @@ internal static class BpbWarpScan
 		if (!hasV6) { r.Lines.Add("BPB-Warp-Scanner NAT64: no IPv6 on this network — WireGuard over NAT64 not scanned"); r.Ms = sw.ElapsedMilliseconds; return r; }
 		if (!File.Exists(xrayExe)) { r.Lines.Add("BPB-Warp-Scanner NAT64: xray.exe missing — WireGuard over NAT64 falls back to the engine's own scan"); r.Ms = sw.ElapsedMilliseconds; return r; }
 		Directory.CreateDirectory(Dir);
+		using var slot = turn == null ? null : await turn(ct).ConfigureAwait(false); // 0.12.0-throttle: network test + scan only in this scanner's turn
+		sw.Restart(); // the scan's own time (not its wait for a turn)
 		var (acc, net) = await PrepareAsync(r.Lines, regUrl, netUrl, ct).ConfigureAwait(false);
 		if (acc == null) { r.Ms = sw.ElapsedMilliseconds; return r; }
 		var rnd = new Random();
@@ -320,7 +329,7 @@ internal static class BpbWarpScan
 		{
 			var mine = Enumerable.Range(0, tagged.Count).Where(i => tagged[i].Cc == g.Cc).Select(i => res[i]);
 			var o = new Outcome { Account = acc, NetKey = Nat64NetKey(uplinkId, g.Cc), Ranked = BpbWarp.Rank(mine), Scanned = tagged.Count(x => x.Cc == g.Cc), Ms = r.Ms };
-			r.ByCc[g.Cc] = o;
+			r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);
 			r.Lines.Add($"BPB-Warp-Scanner NAT64 {g.Cc}: {o.Scanned} endpoints in {g.Prefix}/96, {o.Ranked.Count} answered"
 				+ (o.Ranked.Count > 0 ? $" → best {string.Join(", ", o.Ranked.Take(3).Select(x => $"{x.Endpoint} {x.Latency} ms/{x.Loss:0.#}%"))}" : " → none (engine scans by itself)") + $" — {r.Ms / 1000.0:0.0} s");
 			if (o.Ranked.Count > 0) { try { File.WriteAllText(CacheFile(o.NetKey), FormatCache(acc, o.Ranked, at)); } catch { } }

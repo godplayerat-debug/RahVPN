@@ -96,7 +96,7 @@ internal static class RoutePlan
 				int fp = 10833; // جدا از 10830..10832 تا با MASQUE هم‌زمان اجرا شود
 				foreach (var (cc, pre) in Nat64Prefixes)
 					l.Add(new PlanItem($"wg-nat64-{cc}", "--wg --peer " + WarpNat64Peer(pre, true), fp++, MasqueNat64FallbackSec)
-					{ Fallback = $"MASQUE روی NAT64 در {MasqueNat64FallbackSec} ثانیه وصل نشد → جایگزین خودکار: WireGuard روی NAT64" });
+					{ Fallback = $"MASQUE روی NAT64 تا {MasqueNat64FallbackSec} ثانیه پس از پایان اسکنش وصل نشد → جایگزین خودکار: WireGuard روی NAT64" });
 			}
 		}
 		// WireGuard روی UDP است و Psiphon فقط TCP می‌برد؛ پس WARP از داخل Psiphon همیشه MASQUE روی HTTP/2 است.

@@ -206,11 +206,11 @@ static class P {
 			&& eng.Contains("if (wsKeys.Count > 0 && File.Exists(Paths.Engine(WarpscoutPlan.Exe)))") && eng.Contains("foreach (var k in wsKeys) need.Remove(k);"));
 		Ok("wiring: warpscout task set before EndpointScan and before the race candidates are built", eng.IndexOf("Candidate.Ws = Task.Run(") > 0 && eng.IndexOf("Candidate.Ws = Task.Run(") < eng.IndexOf("var scanTask = EndpointScan.RunAsync(need")
 			&& eng.IndexOf("Candidate.Ws = Task.Run(") < eng.IndexOf("var all = Candidate.For(mode, v6);") && eng.Contains("Candidate.Ws = null;"));
-		Ok("wiring: scan uses the level's sample, cap, fresh-scan flag and the IPv6 detection", eng.Contains("WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct)"));
+		Ok("wiring: scan uses the level's sample, cap, fresh-scan flag and the IPv6 detection", eng.Contains("WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct, Turn(ScanGate.Warpscout),")); // 0.12.0-throttle: + its ScanGate turn
 		Ok("wiring: warpscout processes die with the app (job object)", eng.Contains("WarpscoutScan.Adopt = p => Job.Add(p);"));
 		Ok("wiring: MASQUE waits for warpscout before its engine starts (manual + auto)", Regex.IsMatch(eng, @"await PrepareWarpscoutAsync\(ct\); if \(OnWs\) sw\.Restart\(\);[^\n]*\r?\n\s*await PrepareBpbAsync\(ct\);[^\n]*\r?\n\s*if \(!Spawn\(ct\)\) return false;"));
 		Ok("wiring: hybrid-masque on warpscout too", Regex.IsMatch(eng, @"if \(Hybrid\) await Task\.WhenAll\(warps\.Select\(async w => \{ await w\.PrepareWarpscoutAsync\(ct\);"));
-		Ok("wiring: engine stays aether with the scanned endpoint + SNI", eng.Contains("var inj = r == null ? null : WarpscoutPlan.EngineArgs(Name, rawArgs, WsKey, r.Best, o.Sni);") && eng.Contains("args = build(inj); OnWs = true;"));
+		Ok("wiring: engine stays aether with the scanned endpoint + SNI", eng.Contains("var inj = r == null ? null : WarpscoutPlan.EngineArgs(Name, rawArgs, WsKey, r.Best, r.Sni);") && eng.Contains("args = build(inj); OnWs = true;"));
 		Ok("wiring: method key from WarpscoutPlan.Key", eng.Contains("WsKey = WarpscoutPlan.Key(name, args);"));
 		Ok("wiring: endpoint that never connects → aether own scan + key forgotten for the network", eng.Contains("if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }"));
 		Ok("wiring: route cut forgets the key's warpscout endpoints", mf.Contains("WarpscoutPlan.KeyOfScanKey(a?.ScanKey) is string wsKey && a.ScanPeer != null") && mf.Contains("WarpscoutScan.Forget(connUplink, wsKey)"));

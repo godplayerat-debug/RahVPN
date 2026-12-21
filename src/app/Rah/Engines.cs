@@ -190,6 +190,14 @@ internal sealed class Candidate : IDisposable
 	internal readonly string WsKey; internal volatile bool OnWs;
 	/// <summary>0.12.0-test: warpscout result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
 	internal static Task<WarpscoutScan.Outcome> Ws;
+	/// <summary>0.12.0-throttle: this race's scan gate (ScanGate) and the per-key results of warpscout / BPB NAT64 as soon as each is known.</summary>
+	internal static ScanGate Gate; internal static ScanBoard<WarpscoutScan.KeyResult> WsBoard; internal static ScanBoard<BpbWarpScan.Outcome> Nat64Board;
+	/// <summary>0.12.0-throttle: the race clock (seconds since «اتصال»), set by RaceAsync.</summary>
+	internal static Stopwatch RaceClock;
+	/// <summary>0.12.0-throttle: when this method's scan wait ended on the race clock (null = still waiting for its scan).</summary>
+	internal double? ScanReadyAt;
+	/// <summary>0.12.0-throttle: a delayed fallback's primaries (its clock starts when their scans are done), the cap of that wait, and whether it started.</summary>
+	internal List<Candidate> Primaries; internal double FallbackCapSec = 60; internal volatile bool FallbackStarted;
 	/// <summary>0.12.0-test: the constructor's arg builder (bind port, scan mode, configs), kept for args decided later (warpscout).</summary>
 	readonly Func<string, string> build;
 	/// <summary>v0.11.2: همان args بدون --psiphon-region (فقط WARP از داخل Psiphon با کشور انتخابی)؛ null = کشوری انتخاب نشده.</summary>
@@ -329,19 +337,32 @@ internal sealed class Candidate : IDisposable
 	internal async Task PrepareWarpscoutAsync(CancellationToken ct)
 	{
 		if (WsKey == null || Ws == null || OnWs || peerDropped) return;
-		WarpscoutScan.Outcome o = null;
+		WarpscoutScan.KeyResult r = null;
 		Stage = "اسکن warpscout (MASQUE)";
-		try { if (await Task.WhenAny(Ws, Task.Delay(WarpscoutPlan.WaitMs(Level), ct)) == Ws) o = Ws.Result; } catch (OperationCanceledException) { throw; } catch { }
+		try
+		{
+			// 0.12.0-throttle: this key's result as soon as it is known (cache = at once, not after the other keys' scans); the wait cap
+			// counts from the scanner's turn on the gate, not from the race start
+			var board = WsBoard;
+			if (board != null)
+			{
+				var key = board.For(WsKey);
+				await Task.WhenAny(key, Gate?.Started(ScanGate.Warpscout) ?? Task.CompletedTask).ConfigureAwait(false);
+				if (await Task.WhenAny(key, Task.Delay(WarpscoutPlan.WaitMs(Level), ct)) == key) r = key.Result;
+			}
+			else if (await Task.WhenAny(Ws, Task.Delay(WarpscoutPlan.WaitMs(Level), ct)) == Ws) r = Ws.Result.For(WsKey);
+		}
+		catch (OperationCanceledException) { throw; } catch { }
 		Stage = null;
-		var r = o?.For(WsKey);
-		var inj = r == null ? null : WarpscoutPlan.EngineArgs(Name, rawArgs, WsKey, r.Best, o.Sni);
+		if (r != null && r.Ranked.Count == 0) r = null;
+		var inj = r == null ? null : WarpscoutPlan.EngineArgs(Name, rawArgs, WsKey, r.Best, r.Sni);
 		if (inj == null) { if (PeerNote == "warpscout") PeerNote = null; Notice = "warpscout نشانی MASQUE نداد؛ MASQUE با اسکن خود موتور"; return; }
 		lock (pl)
 		{
 			argsNoPeer ??= args; // fallback: the aether args this method had (its own scan)
 			args = build(inj); OnWs = true;
 			ScanKey = WarpscoutPlan.ScanKey(WsKey); scanEp = ScanPlan.Ep.Parse(r.Best);
-			PeerNote = "warpscout " + ScanPlan.PeerOf(inj) + " SNI " + o.Sni + (r.FromCache ? " (حافظهٔ همین شبکه)" : "");
+			PeerNote = "warpscout " + ScanPlan.PeerOf(inj) + " SNI " + r.Sni + (r.FromCache ? " (حافظهٔ همین شبکه)" : "");
 		}
 	}
 
@@ -360,8 +381,15 @@ internal sealed class Candidate : IDisposable
 		Stage = "اسکن BPB-Warp-Scanner" + (n64 ? " (NAT64 " + BpbNat64Cc + ")" : "");
 		try
 		{
-			if (n64) { var t = BpbNat64; if (await Task.WhenAny(t, Task.Delay(BpbPlan.Nat64WaitMs(Level, RoutePlan.Nat64Prefixes.Length), ct)) == t) o = t.Result.For(BpbNat64Cc); }
-			else if (await Task.WhenAny(Bpb, Task.Delay(BpbPlan.WaitMs(Level), ct)) == Bpb) o = Bpb.Result;
+			if (n64 && Nat64Board != null)
+			{
+				// 0.12.0-throttle: this gateway's result as soon as it is known (a cached gateway at once); the cap counts from the scan's turn
+				var g = Nat64Board.For(BpbNat64Cc);
+				await Task.WhenAny(g, Gate?.Started(ScanGate.BpbNat64) ?? Task.CompletedTask).ConfigureAwait(false);
+				if (await Task.WhenAny(g, Task.Delay(BpbPlan.Nat64WaitMs(Level, RoutePlan.Nat64Prefixes.Length), ct)) == g) o = g.Result;
+			}
+			else if (n64) { var t = BpbNat64; if (await Task.WhenAny(t, Task.Delay(BpbPlan.Nat64WaitMs(Level, RoutePlan.Nat64Prefixes.Length), ct)) == t) o = t.Result.For(BpbNat64Cc); }
+			else { await Task.WhenAny(Bpb, Gate?.Started(ScanGate.Bpb) ?? Task.CompletedTask).ConfigureAwait(false); if (await Task.WhenAny(Bpb, Task.Delay(BpbPlan.WaitMs(Level), ct)) == Bpb) o = Bpb.Result; }
 		}
 		catch (OperationCanceledException) { throw; } catch { }
 		Stage = null;
@@ -551,9 +579,11 @@ internal sealed class Candidate : IDisposable
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
-			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); } // زمان اتصال (Took) بدون انتظار صف
+			// 0.12.0-throttle: a delayed fallback (WireGuard on NAT64 for MASQUE on NAT64) counts its delay from the end of its primaries' scans
+			if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }
+			else if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); } // زمان اتصال (Took) بدون انتظار صف
 			await PrepareWarpscoutAsync(ct); if (OnWs) sw.Restart(); // 0.12.0-test: MASQUE waits for warpscout; PeerFallbackSec counts from aether start
-			await PrepareBpbAsync(ct); if (OnBpb) sw.Restart(); // 0.12.0-test: PeerFallbackSec counts from xray start, not the scan
+			await PrepareBpbAsync(ct); if (OnBpb) sw.Restart(); ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0; // 0.12.0-test: PeerFallbackSec counts from xray start, not the scan; 0.12.0-throttle: ScanReadyAt starts a fallback's clock
 			if (!Spawn(ct)) return false;
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < 180)
@@ -588,6 +618,15 @@ internal sealed class Candidate : IDisposable
 		return false;
 	}
 
+	/// <summary>0.12.0-throttle: wait until FallbackClock says the delayed fallback may start (its primaries' scans done + its delay).</summary>
+	async Task WaitFallbackAsync(CancellationToken ct)
+	{
+		Stage = "جایگزین: منتظر پایان اسکن روش اصلی";
+		while (!FallbackClock.Due(delay, RaceClock?.Elapsed.TotalSeconds ?? double.MaxValue, Primaries.Select(p => p.ScanReadyAt), FallbackCapSec))
+			await Task.Delay(250, ct);
+		FallbackStarted = true;
+	}
+
 	/// <summary>
 	/// v0.11.0: روش‌های بدون سرور (Outline / اتصال مستقیم). اول موتور rah-outline راه عبور را پیدا می‌کند (stats: ready=1)؛
 	/// شاخهٔ NAT64: trace واقعی از داخل همان SOCKS و خروجی غیرایرانی. شاخهٔ Psiphon: بعد aether --psiphon-only با
@@ -601,6 +640,8 @@ internal sealed class Candidate : IDisposable
 		{
 			// 0.11.6: موج شروع (StartPlan) — جستجوی راهبرد Outline/مستقیم سنگین است و دیرتر شروع می‌شود
 			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); }
+			// 0.12.0-throttle: the ByeDPI / Outline strategy search probes hard; it starts when the endpoint scans are done (at most ScanGate.QuietMaxMs later)
+			if (!Hybrid && Gate != null) { Stage = "منتظر پایان اسکن نشانی‌ها"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct); Stage = null; sw.Restart(); }
 			lock (pl)
 			{
 				if (disposed || ct.IsCancellationRequested) return false;
@@ -979,9 +1020,19 @@ internal sealed class Tunnel : IDisposable
 		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود؛ 0.11.5: هم‌زمان با اسکن نشانی‌ها و در بودجهٔ جدول
 		var v6Task = DetectIPv6Async(ct, (int)budget.DetectV6.TotalMilliseconds);
 		// اسکن نشانی‌ها (همان نامزدهای همین حالت؛ کلیدهای لازم از ScanPlan.Inject، پس خودکار و هر روش دستی یکسان)
-		HashSet<string> need;
-		try { need = ScanPlan.Needed(Candidate.For(mode, true).SelectMany(c => c.ScanItems), RoutePlan.Nat64Prefixes.Select(x => x.Cc)); }
+		HashSet<string> need; bool n64FallbackOnly = false;
+		try
+		{
+			var planned = Candidate.For(mode, true);
+			need = ScanPlan.Needed(planned.SelectMany(c => c.ScanItems), RoutePlan.Nat64Prefixes.Select(x => x.Cc));
+			// 0.12.0-throttle: WireGuard on NAT64 only as MASQUE on NAT64's delayed fallback → its BPB scan waits for the primaries' scans
+			n64FallbackOnly = planned.Any(c => c.BpbNat64Cc != null) && planned.Where(c => c.BpbNat64Cc != null).All(c => c.FallbackNote != null);
+		}
 		catch { need = new HashSet<string>(); }
+		// 0.12.0-throttle: at most ScanGate.Cap fresh scans probe the link at once, in the mode's order; cached keys never wait (ScanGate)
+		var gate = Candidate.Gate = new ScanGate(); Candidate.RaceClock = clock; Candidate.WsBoard = null; Candidate.Nat64Board = null;
+		var plannedAll = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		Func<CancellationToken, Task<IDisposable>> Turn(string scanner) => async t => { await plannedAll.Task.ConfigureAwait(false); return await gate.EnterAsync(scanner, t).ConfigureAwait(false); };
 		// 0.12.0-test: WireGuard endpoints come from BPB-Warp-Scanner (BpbWarpScan) instead of the app's handshake scan «wg4».
 		// Cached per network → instant; otherwise the scan runs in the background and only the WireGuard engines wait for it.
 		Candidate.Bpb = null;
@@ -991,7 +1042,8 @@ internal sealed class Tunnel : IDisposable
 			BpbWarpScan.Start = (x, a, n) => new Proc(x, a, n);
 			var cachedBpb = Candidate.FreshScan ? null : BpbWarpScan.Cached(NetWatch.UplinkId);
 			int bpbCount = BpbWarp.CountFor(lv);
-			Candidate.Bpb = Task.Run(() => BpbWarpScan.RunAsync(Paths.Engine("xray.exe"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct));
+			gate.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, mode));
+			Candidate.Bpb = Task.Run(async () => { try { return await BpbWarpScan.RunAsync(Paths.Engine("xray.exe"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct, turn: Turn(ScanGate.Bpb)); } finally { gate.Done(ScanGate.Bpb); } });
 			_ = Candidate.Bpb.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
 			log.Report(cachedBpb != null ? $"BPB-Warp-Scanner: نشانی‌های WireGuard این شبکه از اسکن قبلی ({cachedBpb.Ranked.Count} نشانی، بدون اسکن تازه)"
 				: $"BPB-Warp-Scanner: اسکن {bpbCount} نشانی WireGuard با نویز UDP ({BpbWarp.NoiseType} {BpbWarp.NoisePacket} بایت، {BpbWarp.NoiseDelay} میلی‌ثانیه ×{BpbWarp.NoiseCount}) و آزمون تأخیر واقعی (Xray)");
@@ -1007,7 +1059,13 @@ internal sealed class Tunnel : IDisposable
 			var gws = RoutePlan.Nat64Prefixes.Where(g => n64Ccs.Contains(g.Cc)).ToList();
 			int perGw = BpbPlan.Nat64Count(lv, gws.Count);
 			string n64Net = NetWatch.UplinkId; bool n64Fresh = Candidate.FreshScan;
-			Candidate.BpbNat64 = Task.Run(() => BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, ct));
+			gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode), n64FallbackOnly);
+			var n64Board = Candidate.Nat64Board = new ScanBoard<BpbWarpScan.Outcome>();
+			Candidate.BpbNat64 = Task.Run(async () =>
+			{
+				try { return await BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, ct, turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o)); }
+				finally { gate.Done(ScanGate.BpbNat64); n64Board.Close(); }
+			});
 			_ = Candidate.BpbNat64.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
 			log.Report($"BPB-Warp-Scanner: WireGuard روی NAT64 ({string.Join("، ", gws.Select(g => g.Cc))}) با همان روش BPB — {perGw} نشانی داخل /96 هر دروازه" + (n64Fresh ? " (اسکن تازه)" : " (اول حافظهٔ همین شبکه)"));
 		}
@@ -1023,7 +1081,13 @@ internal sealed class Tunnel : IDisposable
 			var wsJobs = WarpscoutScan.Jobs(wsKeys, RoutePlan.Nat64Prefixes);
 			int wsSample = WarpscoutPlan.SampleFor(lv);
 			string wsNet = NetWatch.UplinkId; bool wsFresh = Candidate.FreshScan;
-			Candidate.Ws = Task.Run(() => WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct));
+			gate.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, mode));
+			var wsBoard = Candidate.WsBoard = new ScanBoard<WarpscoutScan.KeyResult>();
+			Candidate.Ws = Task.Run(async () =>
+			{
+				try { return await WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct, Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr)); }
+				finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }
+			});
 			_ = Candidate.Ws.ContinueWith(t =>
 			{
 				if (t.Status != TaskStatus.RanToCompletion) return;
@@ -1035,6 +1099,7 @@ internal sealed class Tunnel : IDisposable
 			log.Report($"warpscout {WarpscoutPlan.Version}: MASQUE ({WarpscoutPlan.Proto}) endpoints for {string.Join(", ", wsJobs.Select(j => j.Key))} — in-tunnel check (-P), "
 				+ $"{WarpscoutPlan.Targets(wsSample)} endpoints, SNI {WarpscoutScan.SniFor(wsNet)}" + (wsFresh ? " (fresh scan)" : " (this network's cache first)"));
 		}
+		plannedAll.TrySetResult(true); // every scanner of this race is planned: turns are handed out from here
 		var scanTask = EndpointScan.RunAsync(need, RoutePlan.Nat64Prefixes, lv, ct);
 		bool v6 = LastV6 = await v6Task;
 		try
@@ -1073,6 +1138,12 @@ internal sealed class Tunnel : IDisposable
 			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
 		// 0.11.6 رفع E102 زیر بار: موج‌های شروع (StartPlan) — اول روش‌های با نشانی اسکن‌شده و Psiphon ساده، بعد بقیه
 		var starts = StartPlan.Delays(all.Select(c => new StartPlan.Item(c.Name, c.PeerNote != null, c.Outline, c.Delay)).ToList());
+		// 0.12.0-throttle: a delayed fallback's clock starts when its primaries' scans are done (FallbackClock), not at the race start
+		foreach (var c in all.Where(c => c.FallbackNote != null))
+		{
+			c.Primaries = all.Where(p => p.FallbackNote == null).ToList();
+			c.FallbackCapSec = (ScanGate.MaxWaitMs + WarpscoutPlan.WaitMs(lv)) / 1000.0;
+		}
 		foreach (var c in all) c.StartAfter(starts[c.Name]);
 		await WaitPortsFreeAsync(all, log, ct);
 		if (all.Any(c => c.Nat64 && !c.Outline) && !v6)
@@ -1087,7 +1158,7 @@ internal sealed class Tunnel : IDisposable
 		Candidate winner = null;
 		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
-		var fbNoted = new HashSet<string>();
+		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero;
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
 		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
@@ -1132,17 +1203,20 @@ internal sealed class Tunnel : IDisposable
 				foreach (var t in pending)
 				{
 					var x = tasks[t];
-					if (x.FallbackNote != null && !fbNoted.Contains(x.FallbackNote) && clock.Elapsed.TotalSeconds >= x.Delay) { fbNoted.Add(x.FallbackNote); log.Report("↪ " + x.FallbackNote); }
+					if (x.FallbackNote != null && !fbNoted.Contains(x.FallbackNote) && x.FallbackStarted) { fbNoted.Add(x.FallbackNote); log.Report("↪ " + x.FallbackNote); }
 				}
 				var tick = left < TimeSpan.FromSeconds(10) ? left : TimeSpan.FromSeconds(10);
-				var nextFb = pending.Select(t => tasks[t]).Where(x => x.FallbackNote != null && !fbNoted.Contains(x.FallbackNote)).Select(x => TimeSpan.FromSeconds(x.Delay) - clock.Elapsed).Where(d => d > TimeSpan.Zero).DefaultIfEmpty(tick).Min();
-				if (nextFb < tick) tick = nextFb + TimeSpan.FromMilliseconds(50);
+				// 0.12.0-throttle: a fallback starts when its primaries' scans are done + its delay (not a fixed second): look every 0.5 s
+				bool fbWatch = pending.Any(t => tasks[t].FallbackNote != null && !fbNoted.Contains(tasks[t].FallbackNote)) && tick > TimeSpan.FromMilliseconds(500);
+				if (fbWatch) tick = TimeSpan.FromMilliseconds(500);
 				// تایمرها به توکن وصل نیستند؛ لغو با یک Task جدا فهمیده می‌شود تا هرگز «زمان تمام شد» کاذب چاپ نشود
 				var wait = Task.Delay(tick);
 				var done = await Task.WhenAny(pending.Cast<Task>().Append(wait).Append(cancelled));
 				if (done == cancelled) break;
 				if (done == wait)
 				{
+					if (fbWatch && clock.Elapsed < lastProgress + TimeSpan.FromSeconds(10)) continue; // no «still trying» line every 0.5 s
+					lastProgress = clock.Elapsed;
 					if (clock.Elapsed < until && judge.Entries.Count == 0)
 						log.Report($"… {clock.Elapsed.TotalSeconds:0} ثانیه — هنوز تلاش: " + string.Join("، ", pending.Select(t => tasks[t]).Select(x => x.Stage == null ? x.Name : $"{x.Name} ({x.Stage})")));
 					continue;
@@ -1180,8 +1254,9 @@ internal sealed class Tunnel : IDisposable
 				var hardLeft = budget.Left(clock.Elapsed);
 				if (budget.Total.HasValue) hard.CancelAfter(hardLeft);
 				try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(plan.PingWait, hard.Token)); } catch (OperationCanceledException) { }
-				foreach (var kv in pings) kv.Key.Ping = kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1;
-				log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {Latency.Format(e.Ping)}")));
+				// 0.12.0-throttle: a ping still in flight (no ping wait left after the scan-time cap) is «not measured», not «no answer»
+				foreach (var kv in pings) kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion, kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1);
+				log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}")));
 				var finalists = judge.PickFinalists();
 				var losers = judge.Entries.Where(e => !finalists.Contains(e)).Select(e => byEntry[e]).ToList();
 				Drop(losers);

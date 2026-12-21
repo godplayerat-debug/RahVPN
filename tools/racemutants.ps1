@@ -4,9 +4,11 @@
 # real-socket checks after it). -Jobs 1 = the old one-at-a-time order. Nothing about which mutants exist or what kills them changed.
 param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount)))
 $ErrorActionPreference = 'Stop'
-$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs' }
+$files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs'
+  sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'; bpbscan = 'src/app/Rah/BpbWarpScan.cs' }
 # 0.12.0-e203: 'eng' is not compiled by racetest; its wiring checks read the mutated copy named in <mutant>/rah-src-override.txt
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null }
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null }
+# 0.12.0-throttle: 'sg' (ScanGate.cs) is compiled by racetest; 'wsscan' / 'bpbscan' are wiring-only (read through rah-src-override.txt like 'eng')
 $mutants = [ordered]@{
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   'phase1-ends-at-first-connect' = @('judge', 'if (end < MinPhase1) end = MinPhase1;', '')
@@ -123,6 +125,53 @@ $mutants = [ordered]@{
   'e203-eng-no-route-cut' = @('eng', 'if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now);', 'if (alternatives) {')
   'e203-eng-bpb-cache-kept' = @('eng', 'return BpbWarpScan.Forget(uplink) ?', 'return false ?')
   'e203-eng-recovery-fixed-window' = @('eng', 'TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight', 'TunCheckMs, 8000, TunCheckInFlight')
+  # 0.12.0-throttle (field log 2026-12-21): scan gate (at most 2 fresh scans, mode priority, fallback-only scan after the primary, cache never waits),
+  # per-key early results, MASQUE→WireGuard fallback clock from the end of the primaries' scans, honest «not measured» ping
+  'throttle-no-cap' = @('sg', '		if (active >= cap) return false;', '')
+  'throttle-cap-3' = @('sg', 'internal const int Cap = 2;', 'internal const int Cap = 3;')
+  'throttle-no-priority' = @('sg', 'return !regs.Any(x => x != r && (x.State == St.Planned || x.State == St.Waiting) && (x.Prio < r.Prio || x.Prio == r.Prio && x.Seq < r.Seq && x.State == St.Waiting));', 'return true;')
+  'throttle-fallback-scan-not-after-primary' = @('sg', '		if (r.AfterPrimary && regs.Any(x => !x.AfterPrimary && x.State != St.Done)) return false;', '')
+  'throttle-slot-never-freed' = @('sg', '			if (r.State == St.Active) active--;', '')
+  'throttle-cancel-keeps-turn' = @('sg', 'catch (OperationCanceledException) { Done(name); throw; }', 'catch (OperationCanceledException) { throw; }')
+  'throttle-no-safety-valve' = @('sg', 'if (t != r.Go.Task) lock (l) { if (r.State == St.Waiting) Grant(r); } // safety valve', '')
+  'throttle-started-never-signalled' = @('sg', 'if (active > peak) peak = active; r.Go.TrySetResult(true); r.Started.TrySetResult(true); }', 'if (active > peak) peak = active; r.Go.TrySetResult(true); }')
+  'throttle-quiet-ignores-scans' = @('sg', '		if (regs.All(x => x.State == St.Done)) quiet.TrySetResult(true);', '		quiet.TrySetResult(true);')
+  'throttle-quiet-not-reset-by-plan' = @('sg', '			if (quiet.Task.IsCompleted) quiet = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);', '')
+  'throttle-quiet-uncapped' = @('sg', 'await Task.WhenAny(q, Task.Delay(maxMs, ct)).ConfigureAwait(false);', 'await q.ConfigureAwait(false);')
+  'throttle-priority-masque-bpb-first' = @('sg', 'if (mode == Mode.Masque) return scanner == Warpscout ? 0 : scanner == Bpb ? 1 : 2;', '')
+  'throttle-priority-n64-not-last' = @('sg', 'return scanner == Bpb ? 0 : scanner == Warpscout ? 1 : 2;', 'return scanner == Bpb ? 0 : scanner == Warpscout ? 2 : 1;')
+  'throttle-board-key-not-set' = @('sg', 'internal void Set(string key, T value) => Get(key).TrySetResult(value);', 'internal void Set(string key, T value) { }')
+  'throttle-board-close-leaves-waiters' = @('sg', 'closed = true; foreach (var t in m.Values) t.TrySetResult(null);', 'closed = true;')
+  'throttle-board-late-key-waits' = @('sg', '				if (closed) t.TrySetResult(null); // asked after the scanner ended: no result, never a wait', '')
+  'fallback-counts-from-race-start' = @('sg', 'double from = l.Count == 0 ? 0 : l.All(x => x.HasValue) ? l.Max(x => x.Value) : capSec;', 'double from = 0;')
+  'fallback-first-primary-only' = @('sg', 'l.All(x => x.HasValue) ? l.Max(x => x.Value) : capSec;', 'l.Any(x => x.HasValue) ? l.Where(x => x.HasValue).Min(x => x.Value) : capSec;')
+  'fallback-uncapped' = @('sg', '		if (from > capSec) from = capSec;', '')
+  'ping-unmeasured-as-no-answer' = @('judge', 'internal static int PingResult(bool finished, int value) => finished ? value : PingNotMeasured;', 'internal static int PingResult(bool finished, int value) => finished ? value : -1;')
+  'ping-unmeasured-text-missing' = @('judge', 'internal static string PingText(int ping) => ping == PingNotMeasured ? PingNotMeasuredText : null;', 'internal static string PingText(int ping) => null;')
+  'ping-unmeasured-sorts-first' = @('judge', 'internal const int PingNotMeasured = -2;', 'internal const int PingNotMeasured = 0;')
+  'throttle-eng-bpb-no-turn' = @('eng', 'ct, turn: Turn(ScanGate.Bpb)); }', 'ct); }')
+  'throttle-eng-turns-before-plan' = @('eng', '		plannedAll.TrySetResult(true); // every scanner of this race is planned: turns are handed out from here', '')
+  'throttle-eng-ws-gate-not-freed' = @('eng', 'finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }', 'finally { wsBoard.Close(); }')
+  'throttle-eng-n64-not-fallback-only' = @('eng', 'gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode), n64FallbackOnly);', 'gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode));')
+  'throttle-eng-n64-fallback-only-wrong' = @('eng', '.All(c => c.FallbackNote != null);', '.Any(c => c.FallbackNote != null);')
+  'throttle-eng-ws-waits-all-keys' = @('eng', 'var key = board.For(WsKey);', 'var key = Ws.ContinueWith(t => t.Result.For(WsKey));')
+  'throttle-eng-ws-wait-from-race-start' = @('eng', 'await Task.WhenAny(key, Gate?.Started(ScanGate.Warpscout) ?? Task.CompletedTask).ConfigureAwait(false);', '')
+  'throttle-eng-n64-waits-all-gateways' = @('eng', 'var g = Nat64Board.For(BpbNat64Cc);', 'var g = BpbNat64.ContinueWith(t => t.Result.For(BpbNat64Cc));')
+  'throttle-eng-fallback-fixed-delay' = @('eng', 'if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }', 'if (false) { }')
+  'throttle-eng-fallback-note-by-clock' = @('eng', '!fbNoted.Contains(x.FallbackNote) && x.FallbackStarted)', '!fbNoted.Contains(x.FallbackNote) && clock.Elapsed.TotalSeconds >= x.Delay)')
+  'throttle-eng-no-scan-ready' = @('eng', ' ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0;', '')
+  'throttle-eng-no-primaries' = @('eng', '			c.Primaries = all.Where(p => p.FallbackNote == null).ToList();', '')
+  'throttle-eng-outline-not-quiet' = @('eng', 'if (!Hybrid && Gate != null) { Stage = "منتظر پایان اسکن نشانی‌ها"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct); Stage = null; sw.Restart(); }', '')
+  'throttle-eng-ping-dishonest' = @('eng', 'kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion,', 'kv.Key.Ping = RaceJudge.PingResult(true,')
+  'throttle-eng-ping-old-text' = @('eng', '{RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}', '{Latency.Format(e.Ping)}')
+  'throttle-ws-no-turn' = @('wsscan', 'var slot = turn == null || run.Count == 0 ? null : await turn(ct).ConfigureAwait(false);', 'var slot = (IDisposable)null;')
+  'throttle-ws-cache-waits-turn' = @('wsscan', ('		if (toScan.Count == 0) return o;' + "`n"), ('		var slot0 = turn == null ? null : await turn(ct).ConfigureAwait(false);' + "`n" + '		if (toScan.Count == 0) return o;' + "`n"))
+  'throttle-ws-slot-kept' = @('wsscan', 'finally { slot?.Dispose(); }', 'finally { }')
+  'throttle-ws-cache-key-late' = @('wsscan', 'Sni = o.Sni }; onKey?.Invoke(kc);', 'Sni = o.Sni };')
+  'throttle-ws-scan-key-not-reported' = @('wsscan', ('			onKey?.Invoke(kr);' + "`n"), '')
+  'throttle-bpb-no-turn' = @('bpbscan', 'using var slot = turn == null ? null : await turn(ct).ConfigureAwait(false);', 'IDisposable slot = null;')
+  'throttle-bpb-n64-cache-late' = @('bpbscan', 'r.ByCc[g.Cc] = c; onGateway?.Invoke(g.Cc, c);', 'r.ByCc[g.Cc] = c;')
+  'throttle-bpb-n64-scan-not-reported' = @('bpbscan', 'r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);', 'r.ByCc[g.Cc] = o;')
 }
 $bad = 0
 $repo = (Get-Location).Path

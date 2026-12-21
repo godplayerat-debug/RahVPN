@@ -253,6 +253,17 @@ internal sealed class RaceJudge
 		return ok.Count == 0 ? -1 : ok.Min();
 	}
 
+	/// <summary>
+	/// 0.12.0-throttle (log 10:08:27 «پینگ: masque-nat64-fi جواب نداد», then it won): the method connected after the scan-time cap, so
+	/// the ping wait was 0 and its ping was still in flight — not measured, not «no answer». Ping of an unfinished probe = PingNotMeasured
+	/// (sorts like an unknown ping, as before); the log says it was not measured.
+	/// </summary>
+	internal const int PingNotMeasured = -2;
+	internal const string PingNotMeasuredText = "اندازه‌گیری نشد (وقت مرحلهٔ ۱ تمام بود)";
+	internal static int PingResult(bool finished, int value) => finished ? value : PingNotMeasured;
+	/// <summary>Log text of a phase-1 ping; null = the usual latency text (Latency.Format).</summary>
+	internal static string PingText(int ping) => ping == PingNotMeasured ? PingNotMeasuredText : null;
+
 	static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : (int)Demote(e.Name, e.Ping);
 
 	/// <summary>

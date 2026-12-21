@@ -111,7 +111,7 @@ internal static class WarpscoutScan
 	/// <summary>SNI scans of this network use: the one find-sni found here, else aether's default.</summary>
 	internal static string SniFor(string uplinkId) => Load(NetKey(uplinkId)).Sni ?? WarpscoutPlan.DefaultSni;
 
-	internal sealed class KeyResult { internal string Key; internal List<string> Ranked = new List<string>(); internal bool FromCache; internal string Best => Ranked.FirstOrDefault(); }
+	internal sealed class KeyResult { internal string Key; internal List<string> Ranked = new List<string>(); internal bool FromCache; internal string Sni; internal string Best => Ranked.FirstOrDefault(); }
 	internal sealed class Outcome
 	{
 		internal string Sni; internal string NetKey;
@@ -160,7 +160,10 @@ internal static class WarpscoutScan
 	/// The whole warpscout step of one race: account → for each key, this network's cache or a scan (all scans at once) → cache.
 	/// </summary>
 	/// <param name="v6">IPv6 present? (NAT64 jobs are skipped without it); null = unknown, try them</param>
-	internal static async Task<Outcome> RunAsync(string exe, string uplinkId, IList<(string Key, string Targets)> jobs, int sample, int capMs, bool fresh, Task<bool> v6, CancellationToken ct)
+	/// <param name="turn">0.12.0-throttle: waits for this scanner's turn on the race's ScanGate before probing (cache hits never wait); null = at once</param>
+	/// <param name="onKey">0.12.0-throttle: each key's result as soon as it is known (a cache hit at once, a scan when its job ends)</param>
+	internal static async Task<Outcome> RunAsync(string exe, string uplinkId, IList<(string Key, string Targets)> jobs, int sample, int capMs, bool fresh, Task<bool> v6, CancellationToken ct,
+		Func<CancellationToken, Task<IDisposable>> turn = null, Action<KeyResult> onKey = null)
 	{
 		var sw = Stopwatch.StartNew();
 		var o = new Outcome { NetKey = NetKey(uplinkId) };
@@ -171,7 +174,7 @@ internal static class WarpscoutScan
 		foreach (var j in jobs)
 		{
 			var hit = fresh ? new List<string>() : Fresh(cache, j.Key, now);
-			if (hit.Count > 0) { o.Keys[j.Key] = new KeyResult { Key = j.Key, Ranked = hit, FromCache = true }; o.Lines.Add($"warpscout {j.Key}: {hit.Count} endpoints from this network's last scan (no scan) → {hit[0]} (SNI {o.Sni})"); }
+			if (hit.Count > 0) { var kc = o.Keys[j.Key] = new KeyResult { Key = j.Key, Ranked = hit, FromCache = true, Sni = o.Sni }; onKey?.Invoke(kc); o.Lines.Add($"warpscout {j.Key}: {hit.Count} endpoints from this network's last scan (no scan) → {hit[0]} (SNI {o.Sni})"); }
 			else toScan.Add(j);
 		}
 		if (toScan.Count == 0) return o;
@@ -182,12 +185,13 @@ internal static class WarpscoutScan
 		var run = toScan.Where(j => j.Targets == null || hasV6).ToList();
 		if (run.Count < toScan.Count) o.Lines.Add("warpscout: no IPv6 — MASQUE over NAT64 not scanned");
 		bool noneAnywhere = false;
+		var slot = turn == null || run.Count == 0 ? null : await turn(ct).ConfigureAwait(false);
 		var tasks = run.Select(async j =>
 		{
 			var js = Stopwatch.StartNew();
 			var r = await Run(exe, WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), capMs, ct).ConfigureAwait(false);
 			var res = WarpscoutPlan.ParseScan(r.Out);
-			var kr = new KeyResult { Key = j.Key, Ranked = res?.Ranked ?? new List<string>() };
+			var kr = new KeyResult { Key = j.Key, Ranked = res?.Ranked ?? new List<string>(), Sni = o.Sni };
 			lock (o)
 			{
 				o.Keys[j.Key] = kr;
@@ -198,8 +202,10 @@ internal static class WarpscoutScan
 				if (j.Key == "masque4" && res != null && res.Total > 0 && kr.Ranked.Count == 0) noneAnywhere = true;
 			}
 			if (kr.Ranked.Count > 0) Update(o.NetKey, c => Put(c, j.Key, kr.Ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+			onKey?.Invoke(kr);
 		}).ToList();
 		try { await Task.WhenAll(tasks).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { }
+		finally { slot?.Dispose(); } // 0.12.0-throttle: the link is free for the next scanner
 		// warpscout README «If nothing works» → MASQUE: find an SNI that passes this network's DPI (background; next connect uses it)
 		if (noneAnywhere && Interlocked.CompareExchange(ref sniSearching, 1, 0) == 0)
 		{
