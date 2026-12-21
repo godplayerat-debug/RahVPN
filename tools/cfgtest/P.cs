@@ -1,6 +1,6 @@
 namespace Rah { static class P { static void Main(string[] a) {
 	// «dotnet run --configfile X -- split» آرگومان‌های --configfile را هم به برنامه می‌دهد؛ پس دنبال کلمهٔ حالت بگرد
-	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "full" || x == "nat64" || x == "hybrid" || x == "hybridonly" || x == "googlelist" || x == "psiphon") ?? "";
+	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "full" || x == "nat64" || x == "hybrid" || x == "hybridonly" || x == "googlelist" || x == "psiphon" || x == "cf" || x == "cfonly" || x == "cfranges") ?? "";
 	// v0.10.6: قواعد ایران (geoip-ir / geosite-ir) از پوشهٔ engines
 	string dir = null;
 	foreach (var start in new[] { System.IO.Directory.GetCurrentDirectory(), System.AppContext.BaseDirectory })
@@ -19,6 +19,10 @@ namespace Rah { static class P { static void Main(string[] a) {
 	else if (m == "hybridonly") System.Console.Write(SingBoxConfig.Build(10860, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, new[] { "example.com" }, true, dnsViaProxyUdp: true, hybridGooglePort: 10862));
 	// 0.11.6: خروجی فقط-TCP (Psiphon): UDP رد، کارت با نام دوم، DNS موتورها = DNS شبکهٔ کاربر
 	else if (m == "psiphon") System.Console.Write(SingBoxConfig.Build(10817, true, "VPN-Engine-v8.exe", tunName: "RahVPN2", engineDns: "192.168.1.1", udpOk: false));
+	// 0.12.0-cf: a manual method (WireGuard 10813) combined with «مسیر کلادفلر»: Cloudflare ranges TCP 80/443 → the front (CfPlan.FrontPort)
+	else if (m == "cf") System.Console.Write(SingBoxConfig.Build(10813, true, "VPN-Engine-v8.exe", cfPort: CfPlan.FrontPort));
+	else if (m == "cfonly") System.Console.Write(SingBoxConfig.Build(10813, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, new[] { "example.com" }, true, cfPort: CfPlan.FrontPort));
+	else if (m == "cfranges") System.Console.Write(string.Join("\n", CfPlan.Ranges) + "\n");
 	else if (m == "googlelist") System.Console.Write(string.Join("\n", SingBoxConfig.GoogleDomains) + "\n");
 	else System.Console.Write(SingBoxConfig.Build(10801, m != "full"));
 } } }

@@ -100,9 +100,12 @@ internal static class SingBoxConfig
 	/// موتور با DoH مسابقه‌ای خودش (همان که در مسابقه جواب داد) جواب می‌دهد؛ برای aether همان DoH 1.1.1.1 از داخل پروکسی.</param>
 	/// <param name="hybridGooglePort">v0.12.0 (حالت ترکیبی): پورت SOCKS «مسیر گوگل» موتور rah-outline؛ دامنه‌های گوگل با route rule به آن
 	/// می‌روند و بقیه به proxy (مسابقهٔ مستقیم ‖ WARP داخل موتور). QUIC (UDP 443) رد می‌شود تا مرورگر بی‌درنگ به TCP برگردد. 0 = خاموش.</param>
+	/// <param name="cfPort">0.12.0-cf: SOCKS port of the Cloudflare front (rah-outline -mode cf) of a method combined with «مسیر کلادفلر»; TCP 80/443 to
+	/// Cloudflare's published ranges (CfPlan.Ranges) goes there (clean Cloudflare edge + ByeDPI, the method's tunnel on failure), the rest to proxy.
+	/// After the own-engine / app / private / foreign-exit / split / Iran rules; not in «only these through the tunnel» (other apps stay direct). 0 = off.</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0)
 	{
 		engineDns = PickEngineDns(new[] { engineDns });
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
@@ -154,6 +157,9 @@ internal static class SingBoxConfig
 			: "";
 		// 0.11.6: خروجی فقط-TCP (Psiphon/Outline+Psiphon): UDP (QUIC، تماس‌ها) بی‌درنگ رد می‌شود تا برنامه‌ها همان لحظه به TCP برگردند؛
 		// قبلاً هر اتصال QUIC تا مهلت خود برنامه در سیاه‌چاله می‌ماند (کندی یوتیوب/مرورگر روی Psiphon). UDP ایران/شبکهٔ محلی مستقیم می‌ماند.
+		bool cf = cfPort > 0 && !only;
+		string cfOut = cf ? $",\n    {{ \"type\": \"socks\", \"tag\": \"cf\", \"server\": \"127.0.0.1\", \"server_port\": {cfPort} }}" : "";
+		string cfRoute = cf ? $",\n      {{ \"ip_cidr\": {J(CfPlan.Ranges)}, \"network\": \"tcp\", \"port\": [{string.Join(", ", CfPlan.Ports)}], \"outbound\": \"cf\" }}" : "";
 		string udpReject = udpOk || only ? "" : ",\n      { \"network\": \"udp\", \"action\": \"reject\" }";
 		return $$"""
 {
@@ -176,7 +182,7 @@ internal static class SingBoxConfig
   "outbounds": [
     { "type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": {{socksPort}} },
     { "type": "direct", "tag": "direct" },
-    { "type": "direct", "tag": "direct-dns", "connect_timeout": "5s" }{{googleOut}}
+    { "type": "direct", "tag": "direct-dns", "connect_timeout": "5s" }{{googleOut}}{{cfOut}}
   ],
   "route": {
     "rules": [
@@ -187,7 +193,7 @@ internal static class SingBoxConfig
       { "process_name": [{{self}}], "outbound": "proxy" },
       { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" },
       { "ip_version": 6, "action": "reject" },
-      { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{udpReject}}
+      { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{cfRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",
     "auto_detect_interface": true{{ruleSets}},

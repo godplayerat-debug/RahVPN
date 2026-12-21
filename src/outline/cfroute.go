@@ -3,6 +3,9 @@
 //   - Direct mode (-mode direct with -cf-cache, no NAT64): Cloudflare-hosted sites (a Cloudflare address, or a name whose DNS
 //     answer is one) go to a clean Cloudflare edge IP through ByeDPI with the original SNI/Host; when the edge fails, the normal
 //     Direct connection (ByeDPI on the site's own address) takes over. Serverless both ways.
+//   - Front of a combined manual method (-mode cf -cf-fallback <the method's SOCKS>): sing-box sends Cloudflare's ranges (TCP
+//     80/443) here; they go to the clean edge + ByeDPI, and everything else, and every edge failure, goes through the chosen
+//     method's tunnel. Never the user's own connection without the edge (no plain Direct): the combined method is not "Direct".
 //
 // Same scan as hybrid's Cloudflare route (runCloudflareScan: SenPaiScanner's method, cached per network, ready at the first
 // healthy IP). Copyright (C) RahVPN contributors. GPL-3.0 (see repository LICENSE).
@@ -14,10 +17,18 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 
 	"golang.getoutline.org/sdk/dns"
 	"golang.getoutline.org/sdk/transport"
 )
+
+// cfFrontOpts: -mode cf.
+type cfFrontOpts struct {
+	listen, ciadpi, strategy, cache string
+	cfCache                         string // clean Cloudflare IPs of this network (the app names the file per uplink)
+	fallback                        string // SOCKS5 address of the chosen method (its tunnel): everything that is not served on the edge
+}
 
 // socksIP dials ip:port through a SOCKS5 proxy.
 func socksIP(addr string) func(ctx context.Context, ip netip.Addr, port string) (net.Conn, error) {
@@ -65,6 +76,44 @@ func newCloudflareFront(dpi transport.StreamDialer, fbKind routeKind, fb func(ct
 	h.front = true
 	h.cfpool = cfPool.Len
 	return h, cfPool
+}
+
+// runCloudflareFront runs -mode cf until ctx ends. Exit codes as main: 5 bad flags, 6 ciadpi.
+func runCloudflareFront(ctx context.Context, st *state, srv *socksServer, o cfFrontOpts) int {
+	st.mode.Store("cf")
+	if o.fallback == "" {
+		logf("RAH_NO_STRATEGY -mode cf needs -cf-fallback (the chosen method's SOCKS5 address)")
+		return 5
+	}
+	strategy := o.strategy
+	if strategy == "" || strategy == "dns" {
+		strategy = "auto" // the edge needs the desync
+	}
+	logf("RAH_MODE cf (Cloudflare-hosted sites → clean Cloudflare edge IP + ByeDPI, no server; everything else and every edge failure → %s)", o.fallback)
+	dpiAddr, err := startDirectEngine(ctx, st, o.ciadpi, strategy, o.listen, o.cache)
+	if err != nil {
+		logf("RAH_NO_STRATEGY %v", err)
+		return 6
+	}
+	dpi := &socksClient{addr: dpiAddr}
+	tunnel := socksIP(o.fallback)
+	// names (rare: sing-box sends Cloudflare addresses) are resolved over DoH through the chosen method, never the user's line
+	hc := newHostCache(newDoHResolverMulti(ipStreamDialer(tunnel)))
+	h, cfPool := newCloudflareFront(dpi, routeTunnel, tunnel, hc.lookup4)
+	defer h.close()
+	srv.hy = h
+	st.extra = h.statsLine
+	go runCloudflareScan(ctx, dpi, cfPool, h, o.cfCache)
+	st.selected.Store("cf=1")
+	st.ready.Store(true) // ready at once: until the first clean IP every connection goes through the chosen method
+	logf("RAH_READY %s", strings.TrimSpace(st.line()))
+	select {
+	case <-ctx.Done():
+	case <-st.dead:
+		logf("RAH_ENGINE_DOWN ciadpi exited")
+		return 6
+	}
+	return 0
 }
 
 // startDirectCloudflare adds the Cloudflare route to Direct mode (no NAT64): Cloudflare-hosted connections go to srv.cf (edge first,

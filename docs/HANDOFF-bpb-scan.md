@@ -187,3 +187,19 @@ Never waits the engine's readiness; nothing found → normal path, rescan every 
   (+ existing CF tests adapted: the old «both down → no Direct» assertion is now the last-resort test). tools/hybridmutants.ps1: CF mutants
   re-pointed to the new code, +16 new (last resort ×3, Direct mode ×13 incl. app/engine wiring); all killed locally (Linux arm64, Go 1.26.12).
 - Licence: SenPaiScanner NOTICE extended (Direct mode, last resort).
+
+### Stage 2 — manual combination (WIP, user request 2026-12-21)
+Goal: «مسیر کلادفلر» as a MANUAL option for every manual mode (WireGuard, MASQUE, Psiphon, Outline, Direct NAT64/Psiphon branches, foreign exit):
+Cloudflare ranges (TCP 80/443) → clean CF edge + ByeDPI, everything else and every edge failure → the chosen method's tunnel. Auto unchanged;
+Hybrid / serverless Direct keep their built-in route; a combined method is never labelled «مستقیم».
+- DONE (engine): `rah-outline -mode cf -cf-fallback 127.0.0.1:<method SOCKS> -ciadpi … -cf-cache …` (cfroute.go `runCloudflareFront`,
+  front engine `newCloudflareFront` with `routeTunnel`; ready at once, scan in background; names resolved by DoH through the tunnel; never
+  Direct). Test TestHybridCloudflareFrontCombined + wiring.
+- DONE (app, not wired yet): src/app/Rah/CfPlan.cs (FrontPort 10880, Ranges = engine list, Offered/Key/Combined/FrontArgs/Title),
+  Methods.CfRoutes + RouteKeys `cf.<mode>` (default off), SingBoxConfig.Build(cfPort): outbound `cf` + rule ip_cidr CF ranges tcp 80/443 → cf
+  after Iran/split rules, not in only-mode; cfgtest modes cf/cfonly/cfranges (sing-box 1.14.7 `check` OK locally). CfPlan.cs added to
+  cfgtest/stabtest/wstest projects (SingBoxConfig uses it).
+- LEFT: Engines.cs Tunnel (connMode; start/keep/stop the front Proc per winner port in StartTunAsync, pass cfPort; ProcessHealth counts a
+  dead front as engine death → recovery restarts it; Dispose); MainForm UI row «مسیر کلادفلر» for manual modes + log line + title via
+  CfPlan.Title; tools/cftest + tools/cfmutants.ps1 + CI step (unit-race) + cfgtest checks in build-test (rule present, ranges = engine's);
+  hybridmutants for -mode cf; docs/NOTICE.

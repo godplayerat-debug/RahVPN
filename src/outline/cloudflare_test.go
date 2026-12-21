@@ -461,7 +461,7 @@ func TestHybridCloudflareWiring(t *testing.T) {
 	}
 }
 
-// ── 0.12.0-cf: the Cloudflare route in Direct mode ──
+// ── 0.12.0-cf: the Cloudflare route in front of a combined manual method (-mode cf) and in Direct mode ──
 
 // frontRig: a SOCKS server whose engine is newCloudflareFront with fallback kind fb (the fake "TUNNEL" or "DIRECT" server); the
 // clean edge is the fake cf. A fake Direct route is also registered for the tunnel front, only to prove it is never used.
@@ -499,6 +499,72 @@ func frontRig(t *testing.T, fbKind routeKind, fb, cf, direct *fakeSrv) (r *rig, 
 	}
 	t.Cleanup(func() { r.srv.close(); h.close() })
 	return r, nf, nc
+}
+
+// combined manual method: Cloudflare-hosted sites on the edge, everything else and every edge failure through the chosen method's
+// tunnel; never the user's own connection without the edge (no Direct), not even when the edge and the tunnel both fail
+func TestHybridCloudflareFrontCombined(t *testing.T) {
+	tun, cf, direct := newFake(t, "TUNNEL", "ok", 0), newFake(t, "CF", "ok", 0), newFake(t, "DIRECT", "ok", 0)
+	r, nt, nc := frontRig(t, routeTunnel, tun, cf, direct)
+	r.srv.hy = r.h
+	go r.srv.serve(context.Background())
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "www.cf-hosted.example")); err != nil || got != "\x16CF" {
+		t.Fatalf("Cloudflare site: got %q %v, want the edge", got, err)
+	}
+	for _, c := range []struct{ dst, sni string }{
+		{"203.0.113.7:443", "www.bbc.com"},          // not on Cloudflare
+		{"104.16.132.229:8443", "alt-port.example"}, // Cloudflare address, other port
+		{cfIP, "play.googleapis.com"},               // sanctioned Google service keeps the method's exit
+		{cfIP, "www.youtube.com"},                   // Google host
+	} {
+		if got, err := request(t, r.srv, c.dst, clientHello(t, c.sni)); err != nil || got != "\x16TUNNEL" {
+			t.Fatalf("%s %s: got %q %v, want the chosen method's tunnel", c.dst, c.sni, got, err)
+		}
+	}
+	if nc.Load() != 1 {
+		t.Fatalf("edge used %d time(s), want only for the Cloudflare site", nc.Load())
+	}
+	// the edge fails → the tunnel, remembered (tunnel first next time)
+	cf.set("reset", 0)
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "a.cf-down.example")); err != nil || got != "\x16TUNNEL" {
+		t.Fatalf("edge reset: got %q %v, want the tunnel", got, err)
+	}
+	if k, ok := r.h.mem.Get("cf-down.example"); !ok || k != routeTunnel {
+		t.Fatalf("not remembered on the tunnel: %v %v", k, ok)
+	}
+	n0 := nc.Load()
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "b.cf-down.example")); err != nil || got != "\x16TUNNEL" || nc.Load() != n0 {
+		t.Fatalf("remembered: got %q %v, edge dials %d→%d", got, err, n0, nc.Load())
+	}
+	// a silent edge: the tunnel joins after the grace
+	cf.set("blackhole", 0)
+	start := time.Now()
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "silent-front.example")); err != nil || got != "\x16TUNNEL" {
+		t.Fatalf("silent edge: got %q %v", got, err)
+	}
+	if el := time.Since(start); el > r.h.rememberedGrace+1500*time.Millisecond {
+		t.Fatalf("silent edge: tunnel after %v", el)
+	}
+	// no clean IP yet: straight through the tunnel (the front is ready before its scan)
+	r.h.cfpool = func() int { return 0 }
+	cf.set("ok", 0)
+	n0 = nc.Load()
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "nopool-front.example")); err != nil || got != "\x16TUNNEL" || nc.Load() != n0 {
+		t.Fatalf("empty pool: got %q %v", got, err)
+	}
+	r.h.cfpool = func() int { return 1 }
+	// edge and tunnel both down: the connection fails, never the user's own line
+	cf.set("reset", 0)
+	tun.set("reset", 0)
+	if got, err := request(t, r.srv, cfIP, clientHello(t, "both-down-front.example")); err == nil && got != "" {
+		t.Fatalf("both down: got %q", got)
+	}
+	if r.nd.Load() != 0 {
+		t.Fatalf("combined method used Direct %d time(s): a combined method is not Direct", r.nd.Load())
+	}
+	if nt.Load() == 0 || !strings.Contains(r.h.statsLine(), "tunnel:") {
+		t.Fatalf("stats: %s", r.h.statsLine())
+	}
 }
 
 // Direct mode: Cloudflare-hosted connections (a Cloudflare address, or a name whose DNS answer is one) go to the edge, the rest keep
@@ -545,12 +611,13 @@ func TestHybridCloudflareDirectMode(t *testing.T) {
 	}
 }
 
-// wiring: Direct mode gets the route only without NAT64 and only when the app asks (-cf-cache)
+// wiring: Direct mode gets the route only without NAT64 and only when the app asks (-cf-cache); -mode cf is wired with its fallback
 func cfModesWiring(main string) error {
 	main = strings.ReplaceAll(main, "\r\n", "\n")
 	for _, w := range []string{
 		`if *modeFlag == "direct" && nat == nil && *cfCache != "" && !*noCF && *dpiStrategy != "dns" {`,
 		`startDirectCloudflare(ctx, srv, ciadpiAddr(*listen), resolver, *cfCache)`,
+		`code := runCloudflareFront(ctx, st, srv, cfFrontOpts{listen: *listen, ciadpi: *dpiExe, strategy: *dpiStrategy, cache: *cacheFile, cfCache: *cfCache, fallback: *cfFallback})`,
 	} {
 		if !strings.Contains(main, w) {
 			return errors.New("main.go: missing " + w)
@@ -579,11 +646,18 @@ func TestHybridCloudflareModesWiring(t *testing.T) {
 	}
 	fs := strings.ReplaceAll(string(f), "\r\n", "\n")
 	for _, w := range []string{
+		"h, cfPool := newCloudflareFront(dpi, routeTunnel, tunnel, hc.lookup4)",
+		"go runCloudflareScan(ctx, dpi, cfPool, h, o.cfCache)",
+		"hc := newHostCache(newDoHResolverMulti(ipStreamDialer(tunnel)))",
 		"h, cfPool := newCloudflareFront(dpi, routeDirect, socksIP(dpiAddr), hc.lookup4)",
 		"go runCloudflareScan(ctx, dpi, cfPool, h, cacheFile)",
 	} {
 		if !strings.Contains(fs, w) {
 			t.Fatalf("cfroute.go: missing %s", w)
 		}
+	}
+	// the front is ready at once (before its scan): until the first clean IP every connection goes through the chosen method
+	if !strings.Contains(fs, "st.ready.Store(true) // ready at once") {
+		t.Fatal("cf front not ready at once")
 	}
 }

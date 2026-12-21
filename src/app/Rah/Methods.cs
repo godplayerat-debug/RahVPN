@@ -66,9 +66,20 @@ internal static class Methods
 		new("psiphon", "از داخل Psiphon", "این سهم دیگر مستقیم نیست: از سرورهای Psiphon می‌رود؛ کشور خروج را پایین‌تر انتخاب کنید", "مستقیم نیست: از سرورهای Psiphon"),
 	};
 
-	/// <summary>v0.11.1: کلیدهای راه خروج دستی (همان کلیدهای اندروید) → فهرست گزینه‌ها.</summary>
+	/// <summary>
+	/// 0.12.0-cf: «مسیر کلادفلر» of a manual mode (CfPlan): sites hosted on Cloudflare via a clean Cloudflare IP + ByeDPI (no server), the rest
+	/// through the chosen method. Default off; not in Auto/Hybrid. The combined method is not «مستقیم».
+	/// </summary>
+	internal static readonly Opt[] CfRoutes =
+	{
+		new(CfPlan.Off, "خاموش", "همهٔ سایت‌ها از همین روش می‌روند", "همهٔ سایت‌ها از همین روش"),
+		new(CfPlan.On, "روشن: سایت‌های پشت کلادفلر از IP تمیز", "سایت‌های پشت کلادفلر از IP تمیز کلادفلر با شکستن TLS (بدون سرور، IP ایران)؛ بقیه و هر شکست از همین روش", "پشت کلادفلر از IP تمیز (بی‌سرور)؛ بقیه از همین روش"),
+	};
+
+	/// <summary>v0.11.1: کلیدهای راه خروج دستی (همان کلیدهای اندروید) → فهرست گزینه‌ها. 0.12.0-cf: + «مسیر کلادفلر» هر حالت دستی.</summary>
 	internal static readonly (string Key, Opt[] Options)[] RouteKeys =
-		{ ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) };
+		new (string Key, Opt[] Options)[] { ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) }
+			.Concat(CfPlan.Keys.Select(k => (k, CfRoutes))).ToArray();
 	/// <summary>کلیدهای کشور Psiphon هر بخش (کد دوحرفی؛ خالی = خودکار).</summary>
 	internal static readonly string[] RegionKeys = { "outline.region", "direct.region", "wg.region", "masque.region", "hybrid.warpRegion", "hybrid.directRegion" };
 	static readonly Dictionary<string, string> route = new();

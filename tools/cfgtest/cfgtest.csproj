@@ -1,2 +1,2 @@
 <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><LangVersion>12.0</LangVersion></PropertyGroup>
-<ItemGroup><Compile Include="../../src/app/Rah/SingBoxConfig.cs" /></ItemGroup></Project>
+<ItemGroup><Compile Include="../../src/app/Rah/SingBoxConfig.cs" /><Compile Include="../../src/app/Rah/Mode.cs" /><Compile Include="../../src/app/Rah/CfPlan.cs" /></ItemGroup></Project>
