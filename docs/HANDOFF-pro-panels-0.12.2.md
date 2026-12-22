@@ -94,6 +94,8 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 01:40 (Windows worker): run 1 «RahVPN build and test» 51148506189 (03fe4af) = SUCCESS (all jobs, first attempt). Run 2 51157993053
+  (ccb7d37, final code) running.
 - 2026-12-23 01:15 (Windows worker): run 51148506189 (03fe4af): build-test ✓ (incl. layout / GUI / engine-kill gate), unit-* ✓ except unit-race
   still running, windows-arm64 running. Pushing the latest code (ServerKey dedupe, 93 mutants) WITHOUT [skip ci] → run 2 is the final one.
 - 2026-12-23 00:50 (Windows worker): run 51148506189 (03fe4af): unit-pro ✓ (89 mutants), unit-go/cf/free/stab/worker ✓, build-test past
