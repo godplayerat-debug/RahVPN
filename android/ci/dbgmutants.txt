@@ -24,7 +24,7 @@ LinkHealth.kt|||netback-no-restart|||            if (sec(now - lastRestart) >= N
 LinkHealth.kt|||no-reconnect-cap|||            return a.size < MAX_AUTO_RECONNECTS|||            return true
 RahVpnService.kt|||service-old-verify|||val accepted = t != null && VerifyRule.accept(|||val accepted = t != null && t.ip == w.trace?.ip && VerifyRule.accept(
 RahVpnService.kt|||service-fixed-timeout|||            val okData = Trace.viaSocks(w.port, to) != null|||            val okData = Trace.viaSocks(w.port, 4000) != null
-RahVpnService.kt|||service-no-restart|||                    synchronized(this) { if (my == gen) w.restartEngine() }|||
+RahVpnService.kt|||service-no-restart|||                    if (my == gen && !recoverEngine(w, my, split)) {|||                    if (false) {
 RahVpnService.kt|||service-240s-cap|||        val capMs = ConnectWait.attemptCap(mode, wait) * 1000L|||        val capMs = 240_000L
 Engines.kt|||race-no-waves|||            StartPlan.delays(all.map { it.spec }).forEachIndexed { i, d -> all[i].startAfter(d) }|||
 Engines.kt|||race-no-port-wait|||            val busy = waitPortsFree(all.flatMap { it.localPorts })|||            val busy = emptyList<Int>()
@@ -55,7 +55,7 @@ RahVpnService.kt|||service-sync-dispose|||        disposer.post {\n            a
 RahVpnService.kt|||service-no-drain|||        if (!disposer.drain(15_000)) State.log(|||        if (false) State.log(
 RahVpnService.kt|||service-no-netchange|||                lh.netChanged(false)\n|||\n
 RahVpnService.kt|||service-sleep-not-wake|||            synchronized(wake) { wake.wait(lh.nextDelayMs.toLong()) }|||            Thread.sleep(lh.nextDelayMs.toLong())
-RahVpnService.kt|||service-dead-engine-teardown|||                if (respawns.take(System.currentTimeMillis())) {|||                if (false) {
+RahVpnService.kt|||service-dead-engine-teardown|||                if (recoverEngine(w, my, split)) { lastStats|||                if (false) { lastStats
 RahVpnService.kt|||service-manual-keeps-history|||                if (!auto) reconnects.clear()|||
 Engines.kt|||race-foreign-label|||judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc), el()|||judge.connected(c.name, c.foreign, el()
 RaceJudge.kt|||race-foreign-any-latency|||foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS|||foreign >= 0

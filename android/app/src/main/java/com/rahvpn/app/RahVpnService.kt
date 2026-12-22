@@ -54,7 +54,7 @@ class RahVpnService : VpnService() {
                 val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0))) { Mode.Auto }
                 // 0.11.6a: فقط اتصال دوبارهٔ خودکار نگهبان سابقهٔ «۳ بار در ۵ دقیقه» را نگه می‌دارد؛ هر اتصال کاربر از صفر
                 val auto = intent.getBooleanExtra(EXTRA_AUTO, false)
-                if (!auto) reconnects.clear()
+                if (!auto) { reconnects.clear(); recBudget = RecoveryBudget() }   // 0.12.0: سقف ترمیم موتور هم برای هر اتصال کاربر از صفر
                 userWanted = false; teardown(null); userWanted = true
                 val my = ++gen
                 thread(name = "connect") { connect(mode, my, auto) }
@@ -104,8 +104,14 @@ class RahVpnService : VpnService() {
         synchronized(this) {
             if (cancelled()) { w.dispose(); return }
             active = w
-            State.log("برنده: ${w.name} (${w.title}) — راه‌اندازی تونل سراسری…")
-            try {
+            State.log("برنده: ${w.name} (${w.title})" + (w.peerNote?.let { " [$it]" } ?: "") + " — راه‌اندازی تونل سراسری…")
+            try { bringTunUp(w, split) } catch (e: Exception) { fail(my, "تونل ساخته نشد: ${e.message}"); return }
+        }
+        afterTunUp(w, my, split, mode, t0)
+    }
+
+    /** TUN سراسری + hev (+ پراکسی جلویی جداسازی) برای SOCKS روش w؛ خطا = استثنا. 0.12.0: جدا تا ترمیم موتور (EngineRecovery) دوباره بالا بیاورد. */
+    @Synchronized private fun bringTunUp(w: Candidate, split: SplitConfig) {
                 val b = Builder()
                     .setSession(getString(R.string.app_name)).setMtu(1500).setBlocking(false)
                     .setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
@@ -127,8 +133,45 @@ class RahVpnService : VpnService() {
                 if (!TProxyService.TProxyStartService(cfg.path, fd.fd)) throw Exception("hev-socks5-tunnel اجرا نشد")
                 hevRunning = true
                 android.util.Log.i("RahVPN", "RAH_SPLIT_ACTIVE active=${split.active} only=${split.only} apps=${split.apps.size} domains=${split.domains.size} domainProxy=$domainSplit socks=$socksPort")
-            } catch (e: Exception) { fail(my, "تونل ساخته نشد: ${e.message}"); return }
+    }
+
+    /** 0.12.0 (EngineRecovery): فقط TUN، hev و پراکسی جلویی پایین؛ موتور می‌ماند (اینترنت معمولی گوشی همان لحظه برمی‌گردد). */
+    @Synchronized private fun bringTunDown() {
+        if (hevRunning) { try { TProxyService.TProxyStopService() } catch (_: Throwable) { }; hevRunning = false }
+        proxy?.close(); proxy = null
+        try { tun?.close() } catch (_: Exception) { }
+        tun = null
+    }
+
+    /** 0.12.0: سقف ترمیم موتور (۳ بار در ۵ دقیقه، RecoveryBudget)؛ هر اتصال کاربر از صفر. */
+    private var recBudget = RecoveryBudget()
+
+    /**
+     * 0.12.0 (پورت EngineRecovery ویندوز، قاعدهٔ «هرگز TUN بدون موتور سالم»): موتوری که بسته شد (E303) یا گیر کرد (E301 → اجرای دوبارهٔ
+     * موتور): TUN همان لحظه پایین (اینترنت معمولی)، موتور بیرون از تونل دوباره، داده باید از SOCKS خودش رد شود، بعد TUN برمی‌گردد و باید
+     * داده رد کند. true = ترمیم شد؛ false = TUN پایین ماند (فراخواننده مسابقهٔ تازه یا قطع تمیز).
+     */
+    private fun recoverEngine(w: Candidate, my: Int, split: SplitConfig): Boolean {
+        val r = EngineRecovery()
+        r.stopTun = { bringTunDown(); State.socksPort = null; if (my == gen) State.set(State.S.Connecting, "موتور ${w.name} دوباره اجرا می‌شود (تونل پایین؛ اینترنت معمولی گوشی کار می‌کند)…", w.title, w.name) }
+        r.restartEngine = { attempt -> synchronized(this) { if (my != gen || !w.restartEngine(attempt)) throw Exception("لغو شد") } }
+        r.verifySocks = { ms -> Trace.viaSocks(w.port, ms.toInt()) != null }
+        r.socksWaitMs = maxOf(15_000L, (LinkHealth.RESTART_GAP_SEC * 1000).toLong())
+        r.startTun = { synchronized(this) { if (my != gen) throw Exception("لغو شد"); bringTunUp(w, split) }; State.socksPort = w.port }
+        r.verifyTun = { verifyTunnel(w, my, split, RECOVERY_TUN_VERIFY_MS) != null }
+        r.log = { State.log(it) }
+        r.cancelled = { my != gen }
+        r.giveUp = { routeVerdict == my }
+        val o = r.run(recBudget, System.currentTimeMillis() / 1000.0)
+        android.util.Log.i("RahVPN", "RAH_RECOVERY method=${w.name} outcome=$o")
+        if (o == EngineRecovery.Outcome.Recovered && my == gen) {
+            State.set(State.S.On, "روش ${w.name} • موتور دوباره اجرا شد ✓", w.title, w.name)
+            State.log("ترمیم موتور ${w.name} انجام شد: موتور سالم، تونل دوباره بالا و داده رد می‌کند")
         }
+        return o == EngineRecovery.Outcome.Recovered
+    }
+
+    private fun afterTunUp(w: Candidate, my: Int, split: SplitConfig, mode: Mode, t0: Long) {
         // 0.11.6a (Windows 0.11.6 «connected-first»): TUN بالا = «متصل» همان لحظه. همهٔ ترافیک گوشی (جز خود برنامه و موتورها) از این
         // لحظه وارد TUN می‌شود، پس نشتی ندارد. قبلاً «متصل» تا پایان بررسی عبور داده (تا ۶۰ ثانیه برای Psiphon) نشان داده نمی‌شد و اگر
         // بررسی جواب نمی‌داد کل اتصال با E203 بسته می‌شد — حالا «متصل ولی داده رد نمی‌کند» (قرمز) + پایش پیوسته و ترمیم خودکار.
@@ -168,19 +211,20 @@ class RahVpnService : VpnService() {
         // موتور بسته‌شده (E303) مثل قبل تونل را تمیز می‌بندد.
         val lh = LinkHealth(history = reconnects); lh.begin(t == null, System.currentTimeMillis(), w.tookMs / 1000.0)
         var verified = t != null
-        val respawns = RespawnBudget()
         watchNetwork(my, w, lh)
         var lastStats = tunBytes(); var lastStatsAt = System.currentTimeMillis()
         var dropAt = if (t == null) System.currentTimeMillis() else 0L
         while (my == gen) {
             synchronized(wake) { wake.wait(lh.nextDelayMs.toLong()) }   // 0.11.6a: برگشت/تعویض شبکه نگهبان را همان لحظه بیدار می‌کند
             if (my == gen && !w.engineAlive) {
-                // 0.11.6a: موتور بسته‌شده دوباره اجرا می‌شود (TUN و hev می‌مانند)، حداکثر ۳ بار در ۵ دقیقه؛ بیشتر → قطع تمیز (E303)
-                if (respawns.take(System.currentTimeMillis())) {
-                    State.log(Err.note(Err.EngineDied, w.name) + " → موتور دوباره اجرا می‌شود (TUN بالا می‌ماند)")
-                    android.util.Log.i("RahVPN", "RAH_ENGINE_RESPAWN method=${w.name}")
-                    if (my == gen) synchronized(this) { w.restartEngine() }
-                    continue
+                // 0.12.0 (EngineRecovery ویندوز): موتور بسته‌شده → TUN همان لحظه پایین، موتور بیرون از تونل، داده از SOCKS، بعد TUN؛ حداکثر ۳ بار در ۵ دقیقه
+                State.log(Err.note(Err.EngineDied, w.name) + " → ترمیم: تونل پایین، موتور دوباره، بعد تونل")
+                android.util.Log.i("RahVPN", "RAH_ENGINE_RESPAWN method=${w.name}")
+                if (recoverEngine(w, my, split)) { lastStats = tunBytes(); lastStatsAt = System.currentTimeMillis(); continue }
+                if (my != gen) return
+                if (userWanted && lh.autoReconnectAllowed(System.currentTimeMillis())) {
+                    State.log(Err.note(Err.WatchdogReconnect, "${w.name} بعد از ترمیم برنگشت") + " → مسابقهٔ تازه (تونل پایین است؛ اینترنت معمولی)")
+                    Candidate.freshScan = true; autoReconnect(this, mode); return
                 }
                 synchronized(this) { if (my != gen) return; userWanted = false; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
                 stopForegroundCompat(); stopSelf(); return
@@ -227,8 +271,14 @@ class RahVpnService : VpnService() {
                     Telemetry.stallCode(stall)?.let { TelClient.report(it, null, (stall * 1000).toLong()) }
                 }
                 LinkHealth.Act.RestartEngine -> {
-                    State.log(Err.note(Err.EngineRestart, "${w.name} — ${lh.restartCount} از ${LinkHealth.MAX_RESTARTS}") + " (تونل و hev می‌مانند)")
-                    synchronized(this) { if (my == gen) w.restartEngine() }
+                    // 0.12.0 (EngineRecovery ویندوز): گیر کردن موتور هم همان قاعده — هرگز TUN بدون موتور سالم
+                    State.log(Err.note(Err.EngineRestart, "${w.name} — ${lh.restartCount} از ${LinkHealth.MAX_RESTARTS}") + " (تونل پایین تا موتور سالم برگردد)")
+                    if (my == gen && !recoverEngine(w, my, split)) {
+                        if (my != gen) return
+                        State.log(Err.note(Err.WatchdogReconnect, "${w.name} بعد از ترمیم داده رد نکرد") + " → مسابقهٔ تازه (تونل پایین است؛ اینترنت معمولی)")
+                        Candidate.freshScan = true; autoReconnect(this, mode); return
+                    }
+                    lastStats = tunBytes(); lastStatsAt = System.currentTimeMillis()
                 }
                 LinkHealth.Act.Reconnect -> {
                     if (lh.cutReconnect) { cutReconnect(w, mode, my, lh); return }
@@ -298,14 +348,14 @@ class RahVpnService : VpnService() {
      * برنامه خودش از VPN مستثناست (تا aether حلقه نزند)، پس اگر اندروید اجازهٔ bind به شبکهٔ VPN ندهد (EPERM)،
      * بالا بودن شبکهٔ VPN + hev و یک trace تازه از همان SOCKSی که hev به آن وصل است ملاک است.
      */
-    private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig): Trace? {
+    private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig, windowMs: Long? = null): Trace? {
         // در حالت «فقط موارد انتخاب‌شده» (یا اگر خود cloudflare.com مستقیم باشد) trace از شبکهٔ VPN ممکن است عمداً مستقیم برود؛
         // پس فقط مسیر SOCKS موتور (همانی که hev/پراکسی جلویی به آن وصل است) ملاک است.
         val netTrace = !split.active || (!split.only && !split.matches("www.cloudflare.com"))
         val cm = getSystemService(ConnectivityManager::class.java)
         // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ موتور بدون سرور: اولین اتصال‌ها از ciadpi و دروازه کندترند
         // 0.12.0 (TunCheck.PathFor ویندوز free-route): کانفیگ رایگان (balancer بهترین + ۳ پشتیبان) = قاعده و پنجرهٔ Psiphon
-        val end = System.currentTimeMillis() + VerifyRule.windowMs(w.psiphon, w.outline && !w.freeBranch, w.free || w.freeBranch)
+        val end = System.currentTimeMillis() + (windowMs ?: VerifyRule.windowMs(w.psiphon, w.outline && !w.freeBranch, w.free || w.freeBranch))
         var last: Trace? = null
         while (System.currentTimeMillis() < end && my == gen) {
             @Suppress("DEPRECATION")
@@ -497,6 +547,8 @@ class RahVpnService : VpnService() {
     private fun stopForegroundCompat() { if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true) }
 
     companion object {
+        /** 0.12.0: آزمون داده داخل TUN بعد از ترمیم موتور (TunVerify ویندوز ≤ ۸ ث). */
+        const val RECOVERY_TUN_VERIFY_MS = 8_000L
         const val ACTION_CONNECT = "com.rahvpn.app.CONNECT"
         const val ACTION_RECONNECT = "com.rahvpn.app.RECONNECT"
         const val ACTION_STOP = "com.rahvpn.app.STOP"

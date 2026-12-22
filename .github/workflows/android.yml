@@ -1,8 +1,8 @@
 name: RahVPN Android
 on:
   push:
-    branches: [dev]
-    paths: ['android/**', '.github/workflows/android.yml']
+    branches: [dev, feature/android-0.12.0]
+    paths: ['android/**', '.github/workflows/android.yml', 'src/outline/**']
   workflow_dispatch:
 jobs:
   build:
@@ -38,9 +38,31 @@ jobs:
           "$NDK/ndk-build" APP_ABI="arm64-v8a armeabi-v7a x86_64" APP_PLATFORM=android-24 -j"$(nproc)"
           for abi in arm64-v8a armeabi-v7a x86_64; do cp libs/$abi/libhev-socks5-tunnel.so "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$abi/"; done
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*
-      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit 55ee3f3 (0.11.6 exit-prefs engine — sanctioned Google WARP-only; before 53972d0, and 2303812 of Dec 16 without the 0.11.2-0.11.6 engine fixes)
+      - name: Desktop engine sources (rah-outline = Outline SDK + ByeDPI front + hybrid), pinned commit 0f5f22e (Windows 0.12.0 combined — Cloudflare route in Hybrid / serverless Direct, SenPaiScanner Google edge scan; before 55ee3f3 = 0.11.6 exit-prefs)
         uses: actions/checkout@v4
-        with: { ref: 55ee3f3dd0d12840cfb14c607087c612bb47bab8, path: desktop, sparse-checkout: src/outline }
+        with: { ref: 0f5f22ec26824b2120d6f3d4157d5544a847b1e3, path: desktop, sparse-checkout: src/outline }
+      - name: Engine source = this branch's src/outline (0.12.0 merged the shared Go engine from 0f5f22e; the two must be identical)
+        run: diff -r desktop/src/outline src/outline && echo "src/outline == 0f5f22e"
+      - name: Fetch Xray-core v25.5.16 (MPL-2.0) -> jniLibs/<abi>/libxray.so (arm64-v8a / x86_64 official XTLS android builds, sha256-pinned zip + binary; armeabi-v7a built below)
+        run: |
+          set -e
+          fx() { # $1=asset $2=abi $3=zip sha256 $4=binary sha256
+            curl -fsSL -o /tmp/x.zip "https://github.com/XTLS/Xray-core/releases/download/v25.5.16/$1"
+            echo "$3  /tmp/x.zip" | sha256sum -c
+            rm -rf /tmp/xx && mkdir -p /tmp/xx && unzip -q /tmp/x.zip xray -d /tmp/xx
+            echo "$4  /tmp/xx/xray" | sha256sum -c
+            cp /tmp/xx/xray android/app/src/main/jniLibs/$2/libxray.so
+          }
+          fx Xray-android-arm64-v8a.zip arm64-v8a c3c57211428c86b9daef73491683696ea482e496ade1bc4e9a5cd09d98d6d806 9bb77687876bc645658b12c3e450cc82e85512260a5697f44b194dd83bb195e5
+          fx Xray-android-amd64.zip x86_64 aa2a26005716f40c193e327264fdc1821a7a6db96017563e13cd8af4d5a5aced b324a6ac8e3b7cfe6cfa529322bc26bb148a8cc04d65b32e6785b8f1ab68701f
+      - name: Fetch warpscout v0.19.0 (MIT) android_arm64 release (sha256-pinned) -> jniLibs/arm64-v8a/libwarpscout.so (armeabi-v7a / x86_64 built below)
+        run: |
+          set -e
+          curl -fsSL -o /tmp/ws.tgz https://github.com/vernette/warpscout/releases/download/v0.19.0/warpscout_0.19.0_android_arm64.tar.gz
+          echo "47ec351c23fe402dbfec6a5916a87ad9b1fd6153cd1e879d711a154fa0f6a222  /tmp/ws.tgz" | sha256sum -c
+          rm -rf /tmp/wsx && mkdir -p /tmp/wsx && tar xzf /tmp/ws.tgz -C /tmp/wsx warpscout
+          echo "0b7d53e926171669a4a18084d0f882f5dc813e4b5bfe51829c0a389b6fd74aba  /tmp/wsx/warpscout" | sha256sum -c
+          cp /tmp/wsx/warpscout android/app/src/main/jniLibs/arm64-v8a/libwarpscout.so
       - name: Engine pin guard (0.11.6a — the Android engine must carry DNS-over-TCP-53, relay, DoH-share, Hybrid warm-up, Google-sanctions and -direct-upstream fixes)
         run: bash android/ci/enginepin.sh desktop/src/outline
       - uses: actions/setup-go@v5
@@ -57,14 +79,47 @@ jobs:
           go mod verify
           for t in "arm64 arm64-v8a aarch64-linux-android24" "arm armeabi-v7a armv7a-linux-androideabi24" "amd64 x86_64 x86_64-linux-android24"; do
             set -- $t
-            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.9-android" \
+            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.12.0-android" \
               -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/librahoutline.so" .
           done
           file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
+      - name: Build Xray-core v25.5.16 for armeabi-v7a (no official android-arm32 build; tag commit 800b8b5 pinned, GOOS=android GOARCH=arm + NDK r27 clang — a GOOS=linux Go binary can die with SIGSYS under Android seccomp, see rah-outline)
+        run: |
+          set -e
+          git clone -q https://github.com/XTLS/Xray-core /tmp/xray-src
+          cd /tmp/xray-src && git checkout -q 800b8b50cc01e7c8904e6f58a682db0e9b4f795c
+          test "$(git rev-parse HEAD)" = 800b8b50cc01e7c8904e6f58a682db0e9b4f795c
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          CGO_ENABLED=1 CC=$TC/armv7a-linux-androideabi24-clang GOOS=android GOARCH=arm GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" \
+            -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/armeabi-v7a/libxray.so" ./main
+          file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/libxray.so
+      - name: Build warpscout v0.19.0 for armeabi-v7a and x86_64 (commit 2ffee8f pinned; GOOS=android + NDK r27 clang, same flags as its release workflow)
+        run: |
+          set -e
+          git clone -q https://github.com/vernette/warpscout /tmp/ws-src
+          cd /tmp/ws-src && git checkout -q 2ffee8fe30466cd08e3e4a840df8b4252ef9b287
+          go mod verify
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          for t in "arm armeabi-v7a armv7a-linux-androideabi24" "amd64 x86_64 x86_64-linux-android24"; do
+            set -- $t
+            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=0.19.0" \
+              -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/libwarpscout.so" .
+          done
+          file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/libwarpscout.so
+          ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/
+      - name: Generated Xray configs pass «xray run -test» (0.12.0 — free-config scan / engine / via-engine, BPB scan / engine / NAT64; written by the unit tests' RAH_XRAY_CFGOUT, checked with the official linux-64 build of the same version)
+        run: |
+          set -e
+          curl -fsSL -o /tmp/xl.zip https://github.com/XTLS/Xray-core/releases/download/v25.5.16/Xray-linux-64.zip
+          echo "7679da6a3bb9dc2b3ce82d7f9f64ac1bb0e4bd6c3b9a0926613e5fc88abef25a  /tmp/xl.zip" | sha256sum -c
+          rm -rf /tmp/xl && mkdir -p /tmp/xl && unzip -q /tmp/xl.zip -d /tmp/xl
+          echo "XRAY_LINUX=/tmp/xl/xray" >> "$GITHUB_ENV"
       - name: Hybrid sanctioned-Google WARP-only engine test (required; 0.11.9 Android port of 55ee3f3)
         timeout-minutes: 8
-        run: cd desktop/src/outline && go test -count=1 -run 'HybridSanctioned|ForeignExit' .
+        run: cd desktop/src/outline && go test -count=1 -run 'HybridSanctioned|ForeignExit|HybridCloudflare|Senpai' .
       - name: Engine unit tests on Linux (informational; the desktop CI runs them on Windows)
         continue-on-error: true
         timeout-minutes: 8
@@ -109,7 +164,12 @@ jobs:
           RAH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           RAH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         # 0.11.9: assembleDebug too — the debug APK (with the CI test hook) is only for the emulator smoke test, never shipped
-        run: gradle -p android --no-daemon testReleaseUnitTest assembleRelease assembleDebug
+        env: { RAH_XRAY_CFGOUT: /tmp/xraycfg }
+        run: |
+          gradle -p android --no-daemon testReleaseUnitTest assembleRelease assembleDebug
+          # 0.12.0: every Xray config the app writes (free configs, BPB) must load in the real xray of the same version
+          ls /tmp/xraycfg/*.json
+          for c in /tmp/xraycfg/*.json; do "$XRAY_LINUX" run -test -c "$c" > /tmp/xt.log 2>&1 || { cat /tmp/xt.log; echo "::error::xray rejected $(basename $c)"; exit 1; }; echo "xray OK $(basename $c)"; done
       - name: Mutation check (PlanTest must fail when Gool is put back into the non-Iranian-exit mode, the pre-0.11 bug)
         run: |
           set -e
@@ -145,6 +205,8 @@ jobs:
           python3 android/ci/apkversion.py android/app/build.gradle.kts out/*.apk | tee -a apk-verify.log
           # 0.11.9 (Play Protect): every release APK targets API 35 and has no exported test receiver / DUMP entry; the debug APK has the hook
           python3 android/ci/apkmanifest.py release 35 out/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
+          # 0.12.0: every engine (incl. libxray.so / libwarpscout.so) in every ABI APK and every licence text in assets/licenses
+          python3 android/ci/apkengines.py out/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
           mkdir -p dbg && cp android/app/build/outputs/apk/debug/app-universal-debug.apk dbg/RahVPN-$V-debug-universal.apk
           python3 android/ci/apkmanifest.py debug 35 dbg/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
           (cd out && sha256sum *.apk | tee -a ../apk-verify.log)

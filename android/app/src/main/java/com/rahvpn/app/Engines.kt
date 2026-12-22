@@ -449,8 +449,10 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
      * 0.11.6a (پورت RestartEngine ویندوز / LinkHealth): اجرای دوبارهٔ موتور(های) همین روش روی همان پورت‌ها، در حالی که TUN و hev
      * می‌مانند (اتصال‌های گیرکرده بسته می‌شوند و موتور با نشانی قبلی سریع وصل می‌شود). false اگر روش لغو شده.
      */
-    fun restartEngine(): Boolean {
+    fun restartEngine(attempt: Int = 0): Boolean {
         if (cancelled) return false
+        // 0.12.0 (EngineRecovery.RestartArgs ویندوز): تلاش ۰ نشانی آخرِ موفق را دوباره به کار می‌برد، تلاش بعدی از نو اسکن می‌کند
+        argv?.let { a -> if (!free && !onBpb) argv = EngineRecovery.restartArgs(a, attempt) }
         killTree()
         warps?.forEach { it.killTree() }
         Ports.waitFree(localPorts, 3000)   // موتور تازه روی همان پورت‌ها (بدون E103 از پورت هنوز بسته)

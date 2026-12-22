@@ -1,0 +1,69 @@
+# HANDOFF — Android 0.12.0 (branch feature/android-0.12.0, from feature/android-0.11.9 @ d79fbea)
+
+Goal (owner): port Windows 0.12.0 (feature/combined-0.12.0 @ 0f5f22e, CI 50968105330 green) to Android — every feature/fix since
+Windows 0.11.9 that makes sense on Android. State: **code written, compiles, local unit tests green; NOT yet run in CI; no APK built.**
+Last commits are `[skip ci]`. Nothing merged / tagged / released. Git identity godplayerat-debug <godplayerat@gmail.com>.
+
+## Owner rules (must hold)
+- Chip/mode «کانفیگ رایگان»: manual only, never in Auto/Foreign, never titled «مستقیم». Source 0xRadikal/Free-v2ray-Configs Countries/
+  (MIT, attribution), raw GitHub + jsDelivr cdn/fastly/gcore, disk cache, ≥9 s fetch with no cache + 25 s background refill, staged pick
+  (handshake → real request through xray + exit-country → 256 KB), best + 3 warm backups, country selection.
+- «کانفیگ رایگان» also as manual exit: WireGuard/MASQUE «اتصال WARP» (aether --masque --h2 --upstream socks5 via free xray), Hybrid WARP part
+  and «بخش مستقیم», Outline/Direct «راه خروج» (xray dials every server through rah-outline). Never in Auto.
+- «مسیر کلادفلر» row must NOT exist. Hybrid / serverless Direct keep the built-in Cloudflare route (-cf-cache).
+- TUN check for free xray = Psiphon rule (any non-IR exit), 60 s window (fixes false E203 with warm backups).
+- BPB-Warp-Scanner endpoint scan (GPL-3.0 port), warpscout MASQUE scan, scan window 65 %, max 2 fresh scans at once, engine recovery.
+- DO NOT change Psiphon behaviour.
+- Licence texts for every bundled binary in assets/licenses + About/licences entry.
+- Xray: pinned official XTLS v25.5.16 (android-arm64-v8a, android-amd64; armv7 built from tag commit 800b8b5 with GOOS=android + NDK);
+  warpscout: pinned android_arm64 release, armv7/x86_64 built from 2ffee8f with GOOS=android + NDK (seccomp SIGSYS lesson).
+- New branch only; never touch main/dev; no tag/release. versionName 0.12.0, versionCode 1110. Every behaviour change has a unit test that
+  fails without it; keep PlayProtectTest / apkmanifest / emulator tests green. Persian UI strings = Windows. Poll CI ≥ 5 min apart; same
+  failure twice with no new idea → stop and report. When green: download APKs (arm64-v8a, armeabi-v7a, x86_64, universal) to
+  /workspace/work/rel/android/, report sizes + sha256 + Persian changelog.
+
+## Ported (code in android/app/src/main/java/com/rahvpn/app)
+| Windows | Android file | Wired? |
+|---|---|---|
+| FreeConfig.cs / FreeConfigScan.cs (parse, configs, budget, history, staged pick, mirrors, cache) | FreeConfig.kt, FreeConfigScan.kt | yes: Mode.Free (appended, index 9), Spec.Kind.Xray, Candidate.runFree / FreeIo |
+| free-route exits (warp-via-free 10824/xray 10892, hybrid-warp-via-free 10864/10894, hybrid-up-free 10874, outline-free 10848/10876, direct-free 10858/10878) | Plan.kt (Routes options id "free", Plan.FREE_* ports, rahBranches, warpMode, hybrid), Engines.kt (freeUp, prepareFree, freeBranch) | yes |
+| UI: chip «کانفیگ رایگان» (3rd row, wide), «کشور کانفیگ» row (prefs key free.country), FREE_NOTE | MainActivity.kt, NeonUi.kt (Glyph.Free), App.kt | yes |
+| Errors E130–E133 | Errors.kt | yes |
+| TunCheck.PathFor free → Psiphon rule | Plan.kt VerifyRule.windowMs; Spec.foreign (Xray=true) | yes |
+| BpbWarp.cs / BpbWarpScan.cs (+ X25519 key, registration, net test 3/5/7, xray scan, engine config, cache per network, NAT64) | BpbWarp.kt (BpbWarp, BpbPlan, X25519), BpbWarpScan.kt | yes via RaceScans + Candidate.prepareScans (wg / hybrid-wg → xray engine; wg-nat64-cc) |
+| Warpscout.cs / WarpscoutScan.cs | Warpscout.kt | yes (masque, masque-nat64-cc, hybrid-masque, warp-psiphon, mim → --peer/--mim-outer + --masque-sni) |
+| ScanGate / ScanBoard / FallbackClock / ScanWindow | ScanGate.kt, RaceScans.kt | gate+board+window wired; FallbackClock ported but unused (Android has no delayed MASQUE→WG NAT64 fallback) |
+| Peer fallback (DropPeerIfDue, ScanLevel.PeerFallbackSec 3/5/8/12) | Engines.kt dropPeerIfDue, RaceJudge.kt ScanLevel.peerFallbackSec | plain candidates only (not hybrid warps) |
+| Outline/Direct wait for scans (QuietAsync ≤ 8 s) | Engines.kt runRah | yes |
+| EngineRecovery.cs + RecoveryBudget | EngineRecovery.kt; RahVpnService.recoverEngine / bringTunUp / bringTunDown | yes (engine death + LinkHealth RestartEngine; failure → fresh race) |
+| conn-time: ConnectWait AutoMin10 default, 10/15 s, ScanKind default full, PickNotBefore/HoldBeforePick, phase-1 floor, «پیش‌فرض:» labels | Plan.kt ConnectWait, RaceJudge.kt (RaceBudget, ScanKind, SettingLabel), Engines.kt race hold, MainActivity menus | yes |
+| PingNotMeasured | RaceJudge.kt, Engines.kt | yes |
+| LinkHealth sentAt (fast stall) | LinkHealth.kt, RahVpnService | yes |
+| Cloudflare route cache: Hybrid + direct-pure get -cf-cache id/<name>/cf-<net>.txt | Engines.kt (NetWatch.cacheId in Diag.kt = stable per-network id) | yes |
+| src/outline (Go) | checked out from 0f5f22e into this branch; CI pin moved to 0f5f22e + diff check | yes |
+| Licences | assets/licenses/* (19 files + SOURCES.md), Licenses.kt, «درباره و مجوزها» dialog | yes |
+| CI (.github/workflows/android.yml) | push trigger for this branch, xray/warpscout fetch+build, xray run -test on RAH_XRAY_CFGOUT configs, ci/apkengines.py, enginepin.sh 0.12.0 checks, version 0.12.0 / 1110, apkversion HIGHEST_SHIPPED 1109 | written, never run |
+
+## Not applicable on Android (and why)
+OwnLeftovers (multi-folder Windows installs; Android killStale already kills every process of our uid), NAT64 /128 TUN exclusion (the app
+and its engines are addDisallowedApplication → never in the TUN), proxy-conflict / sing-box / WinINET / UI-layout items, TunGate e203
+window (Android has no pre-TUN gate; it uses VerifyRule + LinkHealth).
+
+## Tests
+Local runner: /workspace/work/tools/ktest.sh (JDK17 + kotlinc 1.9.24 + android-35 android.jar in /tmp/tools — re-download if /tmp is gone).
+Green locally: all old tests (only PortTest.flagEmoji fails locally, as documented before — needs gradle mockable jar) + new **FreeConfigTest**
+(10 tests). Updated for owner decisions: PlanTest (Mode list + Free), DebugFixTest (5 exit options, ConnectWait options), RaceJudgeTest
+(ScanKind default full, phase-1 with groups), WiringTest (recoverEngine, free branch NAT64), dbgmutants.txt (2 service patterns re-pointed).
+
+## LEFT (next steps, in order)
+1. Write the remaining unit tests (each must fail without its change): BpbWarpTest (constants, generate/NAT64 embed, network 3/5/7,
+   parseReg, X25519 RFC 7748 vectors, scan/engine configs → RAH_XRAY_CFGOUT, fit/early/partial, cache, BpbPlan; runtime with fake
+   registration/net servers + probePortFor), WarpscoutTest (key/engineArgs/scanArgs/parseScan/parseFindSni/stream events/cache/scan with
+   fake WarpscoutScan.run), ScanGateTest (cap 2, priority per mode, afterPrimary, safety valve, cancel, quiet, board, window),
+   EngineRecoveryTest (TUN down first, cap, quiet wait, tries, EngineDown/TunDown, restartArgs, firstTrue), conn-time + ping tests,
+   LinkHealth sentAt test, LicensesTest (every Licenses.FILES exists, ENGINES covers all jniLibs), wiring for RaceScans/prepareScans.
+   Add new test classes to RUN in android/ci/dbgmutants.sh and add mutants for the new features.
+2. Push without [skip ci], watch the android workflow (build, mutants×3, emulator smoke, cycles). Likely first failures: xray armv7 /
+   warpscout source builds (go version, cgo), apkengines.py, smoke.sh chip/mode indices (Free = 9, new third chip row), release APK size.
+3. Field items not verifiable in CI: real BPB/warpscout scans and free configs from Iran; recovery TUN down/up on a real phone.
+4. When green: artifacts → /workspace/work/rel/android/, report per the brief.
