@@ -34,6 +34,10 @@ internal static class Err
 		WarpNoGateway     = RoutePlan.WarpNoGateway,     // E120 v0.11.1: هیچ دروازهٔ WARP در اسکن جواب نداد
 		WarpTunnelBlocked = RoutePlan.WarpTunnelBlocked, // E121 v0.11.1: دروازه پیدا شد ولی تونل باز نشد (احتمالاً مسدود)
 		WarpNoData        = RoutePlan.WarpNoData,        // E122 v0.11.1: تونل WARP باز شد ولی داده رد نکرد
+		FreeNoList        = FreeConfig.FreeNoList, // E130 0.12.0-free-configs: فهرست «کانفیگ رایگان» دریافت نشد و حافظه‌ای هم نبود
+		FreeNoneReached   = FreeConfig.FreeNoneReached, // E131 0.12.0-free-configs: هیچ سرور کانفیگ رایگان به دست‌دهی TCP/TLS جواب نداد
+		FreeNoneWorked    = FreeConfig.FreeNoneWorked, // E132 0.12.0-free-configs: هیچ کانفیگ رایگان درخواست واقعی از داخل Xray را جواب نداد
+		FreeWrongExit     = FreeConfig.FreeWrongExit, // E133 0.12.0-free-configs: کانفیگ‌های سالم خروجی کشور انتخابی را نداشتند
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -96,6 +100,10 @@ internal static class Err
 		[WarpNoGateway] = "هیچ دروازهٔ WARP در اسکن جواب نداد",
 		[WarpTunnelBlocked] = "دروازهٔ WARP پیدا شد ولی تونل باز نشد (احتمالاً مسدود)",
 		[WarpNoData] = "تونل WARP باز شد ولی داده رد نکرد",
+		[FreeNoList] = "فهرست کانفیگ رایگان دریافت نشد",
+		[FreeNoneReached] = "هیچ سرور کانفیگ رایگان جواب نداد",
+		[FreeNoneWorked] = "هیچ کانفیگ رایگان کار نکرد",
+		[FreeWrongExit] = "کانفیگ رایگانی با خروجی این کشور کار نکرد",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",

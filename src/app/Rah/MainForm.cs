@@ -120,7 +120,8 @@ internal sealed class MainForm : Form
 	}
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)" };
+		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
+		"کانفیگ رایگان (سرورهای عمومی Xray)" }; // 0.12.0-free-configs: Mode.Free = 8
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
@@ -137,6 +138,11 @@ internal sealed class MainForm : Form
 	bool optShown, optOutline, noteShown;
 	// 0.12.0-cf: «مسیر کلادفلر» row of every manual mode (CfPlan.Offered): sites on Cloudflare via a clean Cloudflare IP + ByeDPI, the rest through the method
 	readonly Label cfLbl, cfDesc; readonly ComboBox cfCombo; bool cfShown;
+	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
+	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
+	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
+	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
+		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
 	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
 	readonly System.Windows.Forms.Timer remoteTimer = new() { Interval = 3600_000 }, beatTimer = new() { Interval = 600_000 };
@@ -359,13 +365,14 @@ internal sealed class MainForm : Form
 		mode.Items.AddRange(ModeNames);
 		Controls.Add(mode);
 		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1) };
+		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("رایگان", 8), ("Outline", 5), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1) };
 		chips = new Chip[chipDefs.Length];
-		int c4 = (W - 36 - 24) / 4;
+		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
-			var r = new Rectangle(18 + (k % 4) * (c4 + 8), k < 4 ? 530 : 570, c4, 34);
+			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34);
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
@@ -411,6 +418,8 @@ internal sealed class MainForm : Form
 		for (int k = 0; k < 2; k++) { int kj = k; rt[k].SelectedIndexChanged += (s, e) => RouteChanged(kj); }
 		cfLbl = OL("مسیر کلادفلر"); cfCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.CfRoutes); cfDesc = OD();
 		cfCombo.SelectedIndexChanged += (s, e) => CfChanged();
+		freeLbl = OL("کشور کانفیگ"); freeCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), FreeCountries); freeDesc = OD();
+		freeCombo.SelectedIndexChanged += (s, e) => FreeChanged();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -559,8 +568,8 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(cfCombo != null ? new[] { cfCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
-		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, cfLbl, cfDesc }) if (l != null) l.ForeColor = Theme.Dim;
+		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(cfCombo != null ? new[] { cfCombo } : new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, cfLbl, cfDesc, freeLbl, freeDesc }) if (l != null) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
 		about.LinkColor = Theme.Accent; about.ActiveLinkColor = Theme.Fg;
@@ -702,7 +711,7 @@ internal sealed class MainForm : Form
 		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
-		move.AddRange(new Control[] { cfLbl, cfCombo, cfDesc });
+		move.AddRange(new Control[] { cfLbl, cfCombo, cfDesc, freeLbl, freeCombo, freeDesc });
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -758,6 +767,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (cfCombo != null) foreach (var c in new Control[] { cfLbl, cfCombo, cfDesc }) c.Top = 0;
+			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -782,6 +792,7 @@ internal sealed class MainForm : Form
 		if (rt != null)
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
+		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs
 		if (cfCombo != null && cfShown) Row(cfLbl, cfCombo, cfDesc); // 0.12.0-cf: after the method's own options
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
@@ -1139,6 +1150,7 @@ internal sealed class MainForm : Form
 					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : ""));
 				}
 				// 0.12.0-cf: «مسیر کلادفلر» of the manual mode
+				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 				if (CfPlan.Offered((Mode)mi)) Log("مسیر کلادفلر: " + Methods.Find(Methods.CfRoutes, Methods.Route(CfPlan.Key((Mode)mi))).Title);
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
@@ -1615,6 +1627,15 @@ internal sealed class MainForm : Form
 				optTip.SetToolTip(cfDesc, builtIn ? "«مستقیم (بدون سرور)» سایت‌های پشت کلادفلر را همیشه از IP تمیز کلادفلر می‌برد؛ این گزینه برای راه‌های Psiphon/NAT64 است" : cs.Desc);
 			}
 			if (cfCombo != null) cfLbl.Visible = cfCombo.Visible = cfDesc.Visible = cfShown;
+			// 0.12.0-free-configs: country row only in «کانفیگ رایگان»
+			freeShown = freeCombo != null && m == Mode.Free;
+			if (freeShown)
+			{
+				var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));
+				freeCombo.SelectedItem = fs;
+				freeDesc.Text = fs.Hint; optTip.SetToolTip(freeDesc, fs.Desc + " — منبع: github.com/" + FreeConfig.Repo + " (MIT)");
+			}
+			if (freeCombo != null) freeLbl.Visible = freeCombo.Visible = freeDesc.Visible = freeShown;
 		}
 		finally { optLoading = was; }
 	}
@@ -1628,6 +1649,16 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, (cfCombo.SelectedItem as Opt)?.Id ?? CfPlan.Off);
 		Methods.Save();
 		Log("مسیر کلادفلر: " + ((cfCombo.SelectedItem as Opt)?.Title ?? "خاموش") + " (از اتصال بعدی)");
+		UpdateRegion();
+	}
+
+	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» changed (methods.txt free.country; from the next connection).</summary>
+	void FreeChanged()
+	{
+		if (optLoading || loading || freeCombo == null) return;
+		Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? "";
+		Methods.Save();
+		Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + " (از اتصال بعدی)");
 		UpdateRegion();
 	}
 
@@ -1651,7 +1682,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, cfCombo }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns, cfCombo }.Append(freeCombo).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

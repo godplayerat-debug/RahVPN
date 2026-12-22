@@ -63,7 +63,7 @@ static class UiTest
 		{
 			using var f8 = Theme.F(8f);
 			int width = 380 - 36 - 92 - 6; // cw2 in MainForm
-			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls) };
+			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls), ("FreeCountries", MainForm.FreeCountries) }; // 0.12.0-free-configs: + «کشور کانفیگ»
 			var longOnes = lists.SelectMany(x => x.L.Select(o => (x.N, o, w: TextRenderer.MeasureText(o.Hint, f8).Width))).Where(x => x.w > width - 4).ToList();
 			Ok("REPRO every hint under a combo fits one line (0.11.3: four were cut with «…»)", longOnes.Count == 0, string.Join("; ", longOnes.Select(x => $"{x.N}/{x.o.Id} {x.w}px")));
 			Ok("full descriptions kept for the open list/tooltip", lists.All(x => x.L.All(o => o.Desc.Length >= o.Hint.Length)));

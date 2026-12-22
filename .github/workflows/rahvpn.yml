@@ -45,6 +45,8 @@ jobs:
           # 0.12.0: the Google edge scan in rah-outline ports SenPaiScanner's method (MIT): its licence + NOTICE ship with the engine
           Copy-Item licenses/SenPaiScanner-LICENSE.txt engines/SenPaiScanner.LICENSE-MIT.txt -Force; Copy-Item licenses/SenPaiScanner-NOTICE.md engines/SenPaiScanner.NOTICE.md -Force
           Pin engines/warpscout.exe 232597a2bb66c687b8a1ed60edf370fdf6cd996e3d932f7af45c71dc61d90703
+          # 0.12.0-free-configs: «کانفیگ رایگان» downloads 0xRadikal/Free-v2ray-Configs lists (MIT): licence + NOTICE ship with the app
+          Copy-Item licenses/Free-v2ray-Configs-LICENSE.txt engines/Free-v2ray-Configs.LICENSE-MIT.txt -Force; Copy-Item licenses/Free-v2ray-Configs-NOTICE.md engines/Free-v2ray-Configs.NOTICE.md -Force
           Remove-Item engines/README.md -ErrorAction SilentlyContinue
           Get-ChildItem engines | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
       - uses: actions/setup-go@v5
@@ -253,6 +255,17 @@ jobs:
           $env:RAH_BPB_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_BPB_N = '100'; $env:RAH_OLDSCAN = '1'
           dotnet run --no-build --project tools/bpbtest/bpbtest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append bpb-xray.log
           exit 0
+      - name: Free configs on the real xray.exe (0.12.0-free-configs — generated scan / engine configs pass xray run -test) + live pick from the runner (real lists, handshakes, xray, exit check, download; informational)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:RAH_FREE_CFGOUT = "$PWD/freecfg"
+          dotnet run --project tools/freetest/freetest.csproj --configfile NuGet.Config 2>&1 | Tee-Object free-xray.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($c in Get-ChildItem freecfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append free-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED FREE $($c.Name)" | Tee-Object -Append free-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append free-xray.log }
+          $env:RAH_FREE_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_FREE_LIVE = 'auto'
+          dotnet run --no-build --project tools/freetest/freetest.csproj 2>&1 | Select-String 'LIVE|FAIL|ALL FREE' | Tee-Object -Append free-xray.log
+          exit 0
       - name: warpscout on the real warpscout.exe (v0.19.0 accepts our exact scan / NAT64 / find-sni flags) + live masque-h2 scan from the runner (real registration, in-tunnel check; informational)
         shell: pwsh
         timeout-minutes: 10
@@ -339,7 +352,7 @@ jobs:
           New-Item -ItemType Directory pkg -Force | Out-Null
           Copy-Item VPN-Engine-v8.exe,VPN-Engine-v8.exe.config -Destination pkg -ErrorAction SilentlyContinue
           Copy-Item engines -Destination pkg -Recurse
-          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md','SenPaiScanner.LICENSE-MIT.txt','SenPaiScanner.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
+          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md','SenPaiScanner.LICENSE-MIT.txt','SenPaiScanner.NOTICE.md','Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: RahVPN-Windows-x64-build, path: pkg }
@@ -471,6 +484,27 @@ jobs:
         if: always()
         with: { name: test-logs-unit-cf, path: '*.log' }
 
+  unit-free:
+    # 0.12.0-free-configs: «کانفیگ رایگان» (FreeConfig / FreeConfigScan with a fake network + xray, Methods free.country, app wiring) +
+    # mutants; in parallel with build-test (compiles its own sources, no engines, no network)
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Free configs unit test (0.12.0-free-configs — vless/vmess/trojan/ss → Xray outbounds, raw GitHub → jsDelivr → disk cache, stage 1 handshake, stage 2 real request + exit country, stage 3 256 KB download, best + warm backups balancer, success history, scan-time budget, quick vs full, settings + UI + engine wiring) + mutants, net8
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          dotnet run --project tools/freetest/freetest.csproj --configfile NuGet.Config 2>&1 | Tee-Object free-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/freemutants.ps1 2>&1 | Tee-Object -Append free-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-free, path: '*.log' }
+
   unit-stab:
     # Tests-plus: stability / telemetry+update / ping display / UI offscreen unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
@@ -593,7 +627,7 @@ jobs:
 
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
-    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab, unit-cf]   # the universal zip only when every test job passed
+    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab, unit-cf, unit-free]   # the universal zip only when every test job passed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -624,7 +658,7 @@ jobs:
   suite-report:
     # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's
     # C:\RahVPN-build\full\report.html; artifact «suite-report».
-    needs: [build-test, unit-go, unit-race, unit-stab, unit-cf, windows-arm64, worker-test, windows-universal]
+    needs: [build-test, unit-go, unit-race, unit-stab, unit-cf, unit-free, windows-arm64, worker-test, windows-universal]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
