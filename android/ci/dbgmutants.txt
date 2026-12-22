@@ -123,3 +123,111 @@ RahVpnService.kt|||latency-awaited-by-watchdog|||            if (!pinging) {||| 
 Plan.kt|||psiphon-no-near|||            if (pr.isEmpty()) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,|||            if (false) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,
 Plan.kt|||psiphon-near-ignores-user-country|||            if (pr.isEmpty()) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,|||            if (true) a(arrayOf(auto, Mode.Psiphon), PSIPHON_NEAR_NAME,
 Plan.kt|||psiphon-near-late-wave|||        if (n == "psiphon" || n == Plan.PSIPHON_NEAR_NAME || n == "wg"|||        if (n == "psiphon" || n == "wg"
+# 0.12.0 Android port (Windows 0.12.0 @ 0f5f22e): BpbWarpTest / WarpscoutTest / ScanGateTest / EngineRecoveryTest / ConnTimeTest / LicensesTest / RaceScansTest must FAIL for each
+BpbWarp.kt|||bpb-ports-dropped|||8854, 8886)|||8854)
+BpbWarp.kt|||bpb-count-unlimited-quick|||if (totalSec == 0) NORMAL|||if (totalSec == 0) QUICK
+BpbWarp.kt|||bpb-generate-duplicates|||if (seen.add(e)) l.add(e)|||seen.add(e); l.add(e)
+BpbWarp.kt|||bpb-nat64-embed-order|||(b[0] shl 8) or b[1], (b[2] shl 8) or b[3]|||(b[1] shl 8) or b[0], (b[2] shl 8) or b[3]
+BpbWarp.kt|||bpb-net-median-min|||s.median = ok[ok.size / 2]|||s.median = ok[0]
+BpbWarp.kt|||bpb-net-no-jitter|||(j && s.jitter >= HIGH_JITTER_MS)|||false
+BpbWarp.kt|||bpb-net-no-loss|||s.loss >= HIGH_LOSS || (j && s.jitter >= HIGH_JITTER_MS)|||(j && s.jitter >= HIGH_JITTER_MS)
+BpbWarp.kt|||bpb-reserved-zero|||java.util.Base64.getDecoder().decode(clientId).map { it.toInt() and 0xff }|||listOf(0, 0, 0)
+BpbWarp.kt|||bpb-reg-not-validated|||return Account(privateKey, peer, v6, cfg["client_id"] as? String ?: "").takeIf { it.valid }|||return Account(privateKey, peer, v6, cfg["client_id"] as? String ?: "")
+BpbWarp.kt|||x25519-no-clamp|||        val k = scalar.copyOf(); clamp(k)|||        val k = scalar.copyOf()
+BpbWarp.kt|||bpb-no-noise-dialer|||(if (noise) ",\"streamSettings\":{\"sockopt\":{\"dialerProxy\":\"$NOISE_TAG\"}}" else "")|||""
+BpbWarp.kt|||bpb-engine-all-endpoints|||val eps = endpoints.take(ENGINE_ENDPOINTS)|||val eps = endpoints
+BpbWarp.kt|||bpb-engine-no-v4v6|||(if (forEngine) ",\"domainStrategy\":\"ForceIPv4v6\"" else "")|||""
+BpbWarp.kt|||bpb-rank-by-loss|||sortedBy { it.latency }|||sortedBy { it.loss }
+BpbWarp.kt|||bpb-fit-no-retry-drop|||        while (c < MIN_FIT_COUNT && rr > MIN_FIT_RETRIES) { rr--; c = max(rr) }|||
+BpbWarp.kt|||bpb-fit-no-min8|||return maxOf(minOf(MIN_FIT_COUNT, count), c) to rr|||return c to rr
+BpbWarp.kt|||bpb-early-no-deadline|||answered >= EARLY_ENDPOINTS || pastDeadline && answered > 0|||answered >= EARLY_ENDPOINTS
+BpbWarp.kt|||bpb-partial-pending-as-loss|||tries[i].filter { it != PENDING }|||tries[i].map { if (it == PENDING) -1L else it }
+BpbWarp.kt|||bpb-netcap-no-window|||maxOf(1000, minOf(NET_TEST_CAP_MS, windowMs / 4))|||NET_TEST_CAP_MS
+BpbWarp.kt|||bpbplan-nat64-psiphon|||!a.contains("--psiphon") && |||
+BpbWarp.kt|||bpbplan-no-interleave|||for (i in 0 until max) for (g in groups) if|||for (g in groups) for (i in 0 until max) if
+BpbWarpScan.kt|||bpbscan-cache-never-expires|||        if (now - at > CACHE_MAX_AGE_SEC) return null|||
+BpbWarpScan.kt|||bpbscan-cache-ignored|||        if (!fresh) cached(uplinkId)?.let { c ->|||        if (false) cached(uplinkId)?.let { c ->
+BpbWarpScan.kt|||bpbscan-no-last-registration|||else a = try { if (accountFile.exists()) BpbWarp.Account.load(accountFile.readText()) else null } catch (_: Exception) { null }|||else a = null
+BpbWarpScan.kt|||bpbscan-no-cache-write|||            if (o.ranked.isNotEmpty()) try { cacheFile(key).writeText(formatCache(acc, o.ranked, System.currentTimeMillis() / 1000)) } catch (_: Exception) { }|||
+BpbWarpScan.kt|||bpbscan-probe-any-status|||if (BpbWarp.is204(line) && ms <= timeoutMs) ms else -1|||if (ms <= timeoutMs) ms else -1
+BpbWarpScan.kt|||bpbscan-no-early|||                        if (v >= 0) check()|||
+BpbWarpScan.kt|||bpbscan-nat64-without-ipv6|||        if (!v6) { r.lines.add(|||        if (false) { r.lines.add(
+Warpscout.kt|||ws-key-psiphon-reverse|||has(args, "--psiphon-reverse") || |||
+Warpscout.kt|||ws-key-upstream|||has(args, "--psiphon-only") || has(args, "--upstream")|||has(args, "--psiphon-only")
+Warpscout.kt|||ws-key-quic|||if (!has(args, "--masque") || !h2) return null|||if (!has(args, "--masque")) return null
+Warpscout.kt|||ws-mim-as-peer|||"$args --mim-outer $endpoint"|||"$args --peer $endpoint"
+Warpscout.kt|||ws-nat64-peer-added|||args.replace(Regex("--peer\\s+\\S+"), "--peer $endpoint")|||"$args --peer $endpoint"
+Warpscout.kt|||ws-no-masque-sni|||        return "$inj --masque-sni $sni"|||        return inj
+Warpscout.kt|||ws-scan-no-P|||"scan", "-p", PROTO, "-P", |||"scan", "-p", PROTO, 
+Warpscout.kt|||ws-default-sni|||const val DEFAULT_SNI = "www.cloudflare.com"|||const val DEFAULT_SNI = "consumer-masque.cloudflareclient.com"
+Warpscout.kt|||ws-ranked-torn|||if (!w.torn && w.endpoint !in l) l.add(w.endpoint)|||if (w.endpoint !in l) l.add(w.endpoint)
+Warpscout.kt|||ws-ranked-best-not-first|||            if (best != null && working.any { it.endpoint == best }) l.add(best)|||
+Warpscout.kt|||ws-any-schema|||        if ((d["version"] as? Double) != 1.0) return null|||
+Warpscout.kt|||ws-early-unsorted|||compareBy<IndexedValue<Ep>> { if (it.value.tunPingMs < 0) Double.MAX_VALUE else it.value.tunPingMs }.thenBy { it.index }|||compareBy<IndexedValue<Ep>> { it.index }
+Warpscout.kt|||ws-findsni-no-default|||?: WARPSCOUT_DEFAULT_SNI|||?: return null
+Warpscout.kt|||ws-cache-never-expires|||now - it.third <= CACHE_MAX_AGE_SEC|||true
+Warpscout.kt|||ws-cache-keeps-all|||ranked.take(CACHE_KEEP).map|||ranked.map
+Warpscout.kt|||ws-cache-ignored|||val hit = if (freshScan) emptyList() else fresh(cache, j.first, now)|||val hit = emptyList<String>()
+Warpscout.kt|||ws-nat64-without-ipv6|||val runJobs = toScan.filter { it.second == null || v6 }|||val runJobs = toScan
+Warpscout.kt|||ws-early-twice|||                if (!early) onKey?.invoke(kr)|||                onKey?.invoke(kr)
+Warpscout.kt|||ws-no-find-sni|||if (noneAnywhere && sniSearching.compareAndSet(false, true)) {|||if (false) {
+Warpscout.kt|||ws-nat64-full-sample|||if (j.second == null) sample else WarpscoutPlan.NAT64_SAMPLE|||sample
+ScanGate.kt|||gate-no-cap|||        if (active >= cap) return false|||
+ScanGate.kt|||gate-no-priority|||(x.prio < r.prio || x.prio == r.prio && x.seq < r.seq && x.state == St.Waiting)|||false
+ScanGate.kt|||gate-no-after-primary|||        if (r.afterPrimary && regs.any { !it.afterPrimary && it.state != St.Done }) return false|||
+ScanGate.kt|||gate-no-valve|||            if (System.currentTimeMillis() >= end) { synchronized(this) { if (r.state == St.Waiting) grant(r) }; break } // سوپاپ|||
+ScanGate.kt|||gate-no-cancel|||            if (stop()) { done(name); throw InterruptedException("cancelled") }|||
+ScanGate.kt|||gate-never-quiet|||        if (regs.all { it.state == St.Done }) quiet.countDown()|||
+ScanGate.kt|||gate-masque-order|||            if (mode == Mode.Masque) (if|||            if (false) (if
+ScanGate.kt|||board-last-wins|||synchronized(s) { if (s.latch.count > 0) { s.v = value; s.latch.countDown() } }|||synchronized(s) { s.v = value; s.latch.countDown() }
+ScanGate.kt|||board-close-no-wake|||closed = true; m.values.forEach { it.latch.countDown() }|||closed = true
+ScanGate.kt|||window-share|||    const val SHARE = 0.65|||    const val SHARE = 0.85
+ScanGate.kt|||window-no-min-left|||maxOf(MIN_LEFT_MS.toLong(), d - raceMs).toInt()|||(d - raceMs).toInt()
+ScanGate.kt|||fallback-clock-uncapped|||        if (from > capSec) from = capSec|||
+RaceScans.kt|||scans-engine-wait-not-from-turn|||        while (!stop() && !board.isSet(key) && !gate.isStarted(scanner)) Thread.sleep(50)|||
+RaceScans.kt|||scans-no-nat64|||items.mapNotNull { BpbPlan.nat64Cc(it.first, it.second) }.distinct()|||emptyList<String>()
+RaceScans.kt|||scans-no-hybrid-warps|||specs.flatMap { s -> listOf(s) + s.warps }|||specs
+RaceScans.kt|||scans-ws-board-not-closed|||finally { gate.done(ScanGate.WARPSCOUT); r.ws.close() }|||finally { gate.done(ScanGate.WARPSCOUT) }
+Engines.kt|||race-no-prepare-scans|||            prepareScans()\n            if (cancelled) return false\n|||            if (cancelled) return false\n
+Engines.kt|||race-pick-not-held|||if (winner != null && hold > 0 && !cancelled())|||if (false && winner != null && hold > 0 && !cancelled())
+Engines.kt|||race-ping-no-answer|||e.ping = RaceJudge.pingResult(f.isDone, |||e.ping = maxOf(-1, 
+Engines.kt|||race-peer-fallback-fixed|||ScanLevel.of(it.totalSec).peerFallbackSec } ?: 8|||8 } ?: 8
+Engines.kt|||race-outline-no-quiet|||if (!hybrid && g != null) {|||if (false && g != null) {
+RaceJudge.kt|||pick-floor-ignored|||fun holdBeforePickMs(now: Long): Long = if (now >= pickNotBeforeMs) 0 else pickNotBeforeMs - now|||fun holdBeforePickMs(now: Long): Long = 0L
+RaceJudge.kt|||pick-floor-full-ignored|||        if (full && tot != null) { val s = tot - RESERVE_MS; if (s > t) t = s }|||
+RaceJudge.kt|||phase1-no-floor|||        if (end < floor) end = floor   // 0.12.0-conn-time|||        // 0.12.0-conn-time
+RaceJudge.kt|||ping-not-measured-as-no-answer|||fun pingResult(finished: Boolean, value: Int) = if (finished) value else PING_NOT_MEASURED|||fun pingResult(finished: Boolean, value: Int) = value
+RaceJudge.kt|||peer-fallback-fixed-8|||when (totalSec) { 10 -> 3; 20 -> 5; 30 -> 8; else -> 12 }|||8
+RaceJudge.kt|||scan-kind-no-default-label|||fun menuTitle(full: Boolean) = SettingLabel.of(title(full), full == DEFAULT)|||fun menuTitle(full: Boolean) = title(full)
+Plan.kt|||connect-wait-no-min10|||fun minPickSec(s: Int) = if (s == AUTO_MIN10) MIN_PICK else 0|||fun minPickSec(s: Int) = 0
+Plan.kt|||connect-wait-no-default-label|||fun menuTitle(s: Int) = SettingLabel.of(title(s), s == DEFAULT)|||fun menuTitle(s: Int) = title(s)
+EngineRecovery.kt|||recovery-tun-not-first|||        stopTun(); tunDown = true\n        log("TUN|||        tunDown = true\n        log("TUN
+EngineRecovery.kt|||recovery-no-cap|||        if (n >= MAX) return null|||
+EngineRecovery.kt|||recovery-no-quiet-wait|||val w = if (l != null && now - l < QUIET_SEC) WAIT_MS[minOf(n, WAIT_MS.size - 1)] else 0L|||val w = 0L
+EngineRecovery.kt|||recovery-tun-without-socks|||        if (!socks) return Outcome.EngineDown|||
+EngineRecovery.kt|||recovery-no-tun-check|||        if (tun) return Outcome.Recovered|||        return Outcome.Recovered
+EngineRecovery.kt|||recovery-one-try|||const val ENGINE_TRIES = 2;|||const val ENGINE_TRIES = 1;
+EngineRecovery.kt|||recovery-no-backoff|||            if (i > 0) delay(BACKOFF_MS[minOf(i - 1, BACKOFF_MS.size - 1)])|||
+EngineRecovery.kt|||recovery-ignores-give-up|||while (i < ENGINE_TRIES && !socks && !giveUp())|||while (i < ENGINE_TRIES && !socks)
+EngineRecovery.kt|||recovery-attempt0-scans|||attempt <= 0 -> args.map { if (it == "--no-quick-reconnect") "--quick-reconnect" else it }|||attempt <= 0 -> args
+EngineRecovery.kt|||recovery-probe-not-cut|||q.put(r.poll(probeMs, TimeUnit.MILLISECONDS) ?: false)|||q.put(r.take())
+LinkHealth.kt|||linkhealth-sentat-ignored|||if (badSince == null) badSince = if (sentAt != null && sentAt < now) sentAt else now|||if (badSince == null) badSince = now
+LinkHealth.kt|||linkhealth-sentat-future|||if (sentAt != null && sentAt < now) sentAt else now|||sentAt ?: now
+LinkHealth.kt|||linkhealth-quiet-fail-stalls|||        if (!noData) return if (show) Act.ShowNoData else Act.None   // 0.12.0|||        // 0.12.0
+RahVpnService.kt|||service-no-sentat|||lh.probe(okData, System.currentTimeMillis(), netUp, sentAt)|||lh.probe(okData, System.currentTimeMillis(), netUp)
+RahVpnService.kt|||service-recovery-no-give-up|||r.giveUp = { routeVerdict == my }|||r.giveUp = { false }
+Licenses.kt|||licenses-xray-missing|||"libxray.so" to listOf("xray.LICENSE-MPL-2.0.txt"), |||
+Licenses.kt|||licenses-file-not-shown|||,\n        "Vazirmatn-font.LICENSE-OFL-1.1.txt" to "قلم وزیرمتن (نسخهٔ ویندوز) — OFL-1.1")|||)
+# 0.12.0 «کانفیگ رایگان» (Windows 0.12.0-free-configs / free-route): FreeConfigTest must FAIL for each
+FreeConfig.kt|||free-engine-all-servers|||val use = ranked.take(1 + BACKUPS)|||val use = ranked
+FreeConfig.kt|||free-cost-linear|||fun cost(rank: Int) = (rank + 1) * (rank + 1)|||fun cost(rank: Int) = rank + 1
+FreeConfig.kt|||free-exit-any-country|||return if (c == "") l != "IR" else l == c|||return l != "IR"
+FreeConfig.kt|||free-exit-iran-ok|||return if (c == "") l != "IR" else l == c|||return if (c == "") true else l == c
+FreeConfig.kt|||free-no-dial-via|||via(outboundOf(l, "f-$i"), dialVia)|||outboundOf(l, "f-$i")
+FreeConfig.kt|||free-no-gcore-mirror|||,\n        "https://gcore.jsdelivr.net/gh/$REPO@$BRANCH/Countries/$file.txt")|||)
+FreeConfig.kt|||free-budget-no-connect-cap|||        if (connectSec in 1 until t) t = connectSec|||
+FreeConfig.kt|||free-stage2-no-history|||compareByDescending<T> { bonus(it) }.thenBy { handshakeMs(it) }|||compareBy<T> { handshakeMs(it) }
+FreeConfigScan.kt|||free-no-cache-no-floor|||if (none) maxOf(timeoutMs, FreeConfig.NO_CACHE_FETCH_MS) else timeoutMs|||timeoutMs
+Plan.kt|||free-window-25s|||if (psiphon || free) 60_000|||if (psiphon) 60_000
+Plan.kt|||free-in-auto|||if (!autoMode && sel == FREE) return listOf(FREE)|||if (sel == FREE) return listOf(FREE)
+BpbWarp.kt|||x25519-a24|||BigInteger.valueOf(121665)|||BigInteger.valueOf(121666)

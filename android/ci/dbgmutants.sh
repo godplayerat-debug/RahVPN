@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 0.11.6a android-debug (+0.11.9 RaceJudgeTest): DebugFixTest / PlanTest / WiringTest / RaceJudgeTest must fail with each fix removed (android/ci/dbgmutants.txt;
+# 0.11.6a android-debug (+0.11.9 RaceJudgeTest, +0.12.0 BpbWarpTest/WarpscoutTest/ScanGateTest/EngineRecoveryTest/ConnTimeTest/LicensesTest/RaceScansTest/FreeConfigTest): DebugFixTest / PlanTest / WiringTest / RaceJudgeTest must fail with each fix removed (android/ci/dbgmutants.txt;
 # line = file|||name|||pattern|||replacement, «\n» = newline). Usage (repo root, gradle on PATH): bash android/ci/dbgmutants.sh
 # Optional: RUN='cmd' runs the tests instead of gradle (exit 0 = pass). 0.11.9: SHARD=k/m runs every m-th mutant from the k-th (CI matrix).
 set -u
 D=android/app/src/main/java/com/rahvpn/app
-RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.DebugFixTest --tests com.rahvpn.app.PlanTest --tests com.rahvpn.app.WiringTest --tests com.rahvpn.app.RaceJudgeTest --tests com.rahvpn.app.RouteCutTest --tests com.rahvpn.app.LatencyTest"}
+RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.DebugFixTest --tests com.rahvpn.app.PlanTest --tests com.rahvpn.app.WiringTest --tests com.rahvpn.app.RaceJudgeTest --tests com.rahvpn.app.RouteCutTest --tests com.rahvpn.app.LatencyTest --tests com.rahvpn.app.BpbWarpTest --tests com.rahvpn.app.WarpscoutTest --tests com.rahvpn.app.ScanGateTest --tests com.rahvpn.app.EngineRecoveryTest --tests com.rahvpn.app.ConnTimeTest --tests com.rahvpn.app.LicensesTest --tests com.rahvpn.app.RaceScansTest --tests com.rahvpn.app.FreeConfigTest"}
 SHARD=${SHARD:-0/1}; SK=${SHARD%/*}; SM=${SHARD#*/}
 bad=0; n=0; i=0
 while IFS= read -r line; do

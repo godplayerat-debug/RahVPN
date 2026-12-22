@@ -16,7 +16,7 @@ import java.util.Base64
  */
 class FreeConfigTest {
     private val vless = "vless://11111111-2222-3333-4444-555555555555@de1.example.com:443?security=tls&sni=de1.example.com&type=ws&path=%2Fws&host=de1.example.com&fp=chrome#DE%201"
-    private val reality = "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?security=reality&sni=www.microsoft.com&pbk=abcDEF123&sid=ab12&type=tcp&flow=xtls-rprx-vision#R"
+    private val reality = "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?security=reality&sni=www.microsoft.com&pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc&sid=ab12&type=tcp&flow=xtls-rprx-vision#R"
     private val trojan = "trojan://p%40ss@tr.example.net:443?sni=tr.example.net&type=grpc&serviceName=gs#T"
     private val vmessJson = "{\"v\":\"2\",\"ps\":\"VM\",\"add\":\"vm.example.org\",\"port\":\"8443\",\"id\":\"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\"aid\":\"0\",\"net\":\"ws\",\"path\":\"/v\",\"host\":\"vm.example.org\",\"tls\":\"tls\",\"sni\":\"vm.example.org\"}"
     private val vmess = "vmess://" + Base64.getEncoder().encodeToString(vmessJson.toByteArray())
@@ -30,7 +30,7 @@ class FreeConfigTest {
         assertEquals("de1.example.com" to 443, l[0].host to l[0].port)
         assertTrue(l[0].outbound.contains("\"wsSettings\":{\"path\":\"/ws\",\"host\":\"de1.example.com\"}") && l[0].outbound.contains("\"fingerprint\":\"chrome\""))
         assertEquals("de1.example.com", l[0].tlsSni)
-        assertTrue("reality", l[1].outbound.contains("\"security\":\"reality\"") && l[1].outbound.contains("\"publicKey\":\"abcDEF123\"") && l[1].outbound.contains("\"flow\":\"xtls-rprx-vision\""))
+        assertTrue("reality", l[1].outbound.contains("\"security\":\"reality\"") && l[1].outbound.contains("\"publicKey\":\"SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc\"") && l[1].outbound.contains("\"flow\":\"xtls-rprx-vision\""))
         assertTrue("trojan password unescaped, grpc", l[2].outbound.contains("\"password\":\"p@ss\"") && l[2].outbound.contains("\"grpcSettings\":{\"serviceName\":\"gs\"}"))
         assertTrue("vmess", l[3].host == "vm.example.org" && l[3].port == 8443 && l[3].outbound.contains("\"alterId\":0"))
         assertTrue("ss", l[4].host == "5.6.7.8" && l[4].outbound.contains("\"method\":\"aes-256-gcm\"") && l[4].tlsSni == null)
@@ -164,6 +164,10 @@ class FreeConfigTest {
         assertEquals(Spec.Kind.Xray, Plan.specs(Mode.Free, true, null, o).single().kind)
         assertTrue("free is foreign (Psiphon rule)", Plan.specs(Mode.Free, true, null, o).single().foreign)
         for (m in listOf(Mode.Auto, Mode.Foreign)) assertTrue("never in $m", Plan.specs(m, true, null, o).flatMap { listOf(it) + it.warps + listOfNotNull(it.upstream) }.none { it.kind == Spec.Kind.Xray || it.freePort > 0 || it.name.contains("free") })
+        // … not even when every manual exit is set to «کانفیگ رایگان» (the saved choices stay when the user switches to Auto)
+        val allFree = Routes.ALL.fold(o) { a, sec -> a.with(sec.key, Routes.FREE) }
+        assertTrue(Routes.ALL.all { allFree.pick(it.key) == Routes.FREE })
+        for (m in listOf(Mode.Auto, Mode.Foreign)) assertTrue("never in $m, even with every exit on free", Plan.specs(m, true, null, allFree).flatMap { listOf(it) + it.warps + listOfNotNull(it.upstream) }.none { it.kind == Spec.Kind.Xray || it.freePort > 0 || it.name.contains("free") })
         // every manual exit list has «کانفیگ رایگان», never titled «مستقیم», never the default
         for (m in listOf(Mode.WireGuard, Mode.Masque, Mode.Outline, Mode.Direct, Mode.Hybrid)) for (sec in Routes.sections(m)) {
             val f = sec.options.single { it.id == Routes.FREE }

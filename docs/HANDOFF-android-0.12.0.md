@@ -4,6 +4,18 @@ Goal (owner): port Windows 0.12.0 (feature/combined-0.12.0 @ 0f5f22e, CI 5096810
 Windows 0.11.9 that makes sense on Android. State: **code written, compiles, local unit tests green; NOT yet run in CI; no APK built.**
 Last commits are `[skip ci]`. Nothing merged / tagged / released. Git identity godplayerat-debug <godplayerat@gmail.com>.
 
+## STATUS LOG (newest first; update at every milestone)
+- 2026-12-22: pushed tests + CI fixes WITHOUT [skip ci] → first CI run of «RahVPN Android» on this branch (see next entry for its id/result).
+- 2026-12-22 (worker 2): LEFT item 1 done locally — new test classes BpbWarpTest (10), WarpscoutTest (6), ScanGateTest (6),
+  EngineRecoveryTest (8, incl. LinkHealth sentAt), ConnTimeTest (5), LicensesTest (3), RaceScansTest (3); FreeConfigTest: valid REALITY
+  pbk in test data (xray 25.5.16 rejected «abcDEF123» → CI «xray run -test» would have failed) + «never in Auto even with every exit on
+  free». All (+ FreeConfigTest) added to android/ci/dbgmutants.sh RUN; +106 mutants in dbgmutants.txt (0.12.0 block incl. 12 «کانفیگ رایگان»; all 106 killed locally, 222 in total); mutants job
+  6 shards. Workflow fix: «Build release APK» step had two `env:` keys (invalid YAML for Actions) → merged. Generated BPB + free xray
+  configs pass the real `xray run -test` (v25.5.16) locally. Pinned xray / warpscout sha256 re-checked against the release assets.
+  Local runner: /workspace/work/tools/ktest.sh (base build) + /workspace/work/tools/kmut.sh (fast mutants: recompiles only the mutated
+  file, + the tests when a `const val` changes). Tools in /tmp/tools: aarch64 JDK 17 (sandbox is arm64!), kotlinc 1.9.24, android-35
+  android.jar, junit 4.13.2 + hamcrest 1.3, xray linux-arm64 25.5.16. Push = /workspace/work/tools/ghpush.py (Git Data API).
+
 ## Owner rules (must hold)
 - Chip/mode «کانفیگ رایگان»: manual only, never in Auto/Foreign, never titled «مستقیم». Source 0xRadikal/Free-v2ray-Configs Countries/
   (MIT, attribution), raw GitHub + jsDelivr cdn/fastly/gcore, disk cache, ≥9 s fetch with no cache + 25 s background refill, staged pick
@@ -56,7 +68,7 @@ Green locally: all old tests (only PortTest.flagEmoji fails locally, as document
 (ScanKind default full, phase-1 with groups), WiringTest (recoverEngine, free branch NAT64), dbgmutants.txt (2 service patterns re-pointed).
 
 ## LEFT (next steps, in order)
-1. Write the remaining unit tests (each must fail without its change): BpbWarpTest (constants, generate/NAT64 embed, network 3/5/7,
+1. DONE 2026-12-22 (see STATUS LOG). Was: write the remaining unit tests (each must fail without its change): BpbWarpTest (constants, generate/NAT64 embed, network 3/5/7,
    parseReg, X25519 RFC 7748 vectors, scan/engine configs → RAH_XRAY_CFGOUT, fit/early/partial, cache, BpbPlan; runtime with fake
    registration/net servers + probePortFor), WarpscoutTest (key/engineArgs/scanArgs/parseScan/parseFindSni/stream events/cache/scan with
    fake WarpscoutScan.run), ScanGateTest (cap 2, priority per mode, afterPrimary, safety valve, cancel, quiet, board, window),
