@@ -35,7 +35,7 @@ class WiringTest {
         assertTrue("connect wait deadline", e.contains("val budget = RaceBudget(ScanLevel.of(scanSec), connectWait, fullScan)") && e.contains("val deadline = budget.giveUpAtMs(mode)"))
         assertTrue("Outline/Direct honour wave delay", Regex("private fun runRah\\(\\)[\\s\\S]{0,700}startDelay > 0").containsMatchIn(e))
         assertTrue("pure exit Iran accepted", e.contains("!hybrid && !pure && t.loc.equals(\"IR\""))
-        assertTrue("pure without NAT64", e.contains("if (v6 && !spec.pure && !spec.freeBranch)"))
+        assertTrue("pure without NAT64", e.contains("if (v6 && !spec.pure && !spec.freeBranch && !spec.operaBranch)"))
         assertTrue("psiphon dirs seeded before start", e.contains(".filter { it.seedPsiphon() }"))
         assertTrue("psiphon dir key", e.contains("id/\${PsiphonDirs.key(name)}/psiphon"))
     }

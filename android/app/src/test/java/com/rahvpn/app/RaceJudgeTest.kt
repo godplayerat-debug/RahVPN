@@ -258,7 +258,7 @@ class RaceJudgeTest {
         assertTrue("no first-connected-wins", !e.contains("winner = c") && !e.contains("graceEnd"))
         assertTrue("finalists + phase 2", e.contains("val finalists = judge.pickFinalists()") && e.contains("RaceProbe.delayTest(p, dMs, stop) to RaceProbe.bandwidth(p, bMs, stop)") && e.contains("val w = judge.winner(finalists)!!"))
         assertTrue("no phase 2 → ping winner, only for one finalist or no time", e.contains("val pw = judge.pingWinner(finalists)!!") && e.contains("if (finalists.size == 1 || !plan.phase2) {"))
-        assertTrue("give-up deadline", e.contains("val deadline = budget.giveUpAtMs(mode); val selectBy = budget.connectDeadlineMs(mode)"))
+        assertTrue("give-up deadline", e.contains("val deadline = budget.giveUpAtMs(mode) + OperaPlan.extraSec(mode, opts) * 1000L; val selectBy = budget.connectDeadlineMs(mode)"))
         val s = src("RahVpnService.kt")
         assertTrue("settings passed to the race", s.contains("getInt(\"scanSec\", ScanLevel.DEFAULT)") && s.contains("ScanKind.parse(App.prefs(this).getString(\"scanKind\"") && s.contains("cancelled, wait, scanSec, fullScan)"))
         val m = src("MainActivity.kt")

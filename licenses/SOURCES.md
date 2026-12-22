@@ -11,6 +11,7 @@ Each binary in `engines/` is shipped unmodified, with its licence text next to i
 | xray.exe | MPL-2.0 (`xray.LICENSE-MPL-2.0.txt`) | https://github.com/bia-pain-bache/Xray-core/tree/v25.5.16 |
 | warpscout.exe | MIT (`warpscout.LICENSE-MIT.txt`, `warpscout.NOTICE.md`) | https://github.com/vernette/warpscout/tree/v0.19.0 |
 | ciadpi.exe | MIT (`ciadpi.LICENSE-MIT.txt`) | ByeDPI https://github.com/hufrea/byedpi (commit 97bdf6b), vendored in RahVPN `src/byedpi` |
+| opera-proxy.exe | MIT (`opera-proxy.LICENSE-MIT.txt`, `opera-proxy.NOTICE.md`) | https://github.com/Alexey71/opera-proxy/tree/v1.33.0 (fork of Snawoot/opera-proxy; release opera-proxy.windows-amd64.exe / windows-arm64.exe, sha256-pinned) |
 | rah-outline.exe | RahVPN GPL-3.0 + Outline SDK Apache-2.0 (`rah-outline.LICENSE-Apache-2.0.txt`) | RahVPN `src/outline`; https://github.com/OutlineFoundation/outline-sdk |
 
 RahVPN itself: GPL-3.0 (`LICENSE-RahVPN-GPL-3.0.txt`), source https://github.com/godplayerat-debug/RahVPN.
@@ -21,4 +22,4 @@ Country flags (`flags/*.png`, 80 px): flagcdn.com / Flagpedia.net, public domain
 Ported methods / lists: BPB-Warp-Scanner (GPL-3.0), SenPaiScanner (MIT), Free-v2ray-Configs (MIT) — see their NOTICE files.
 
 Service terms are separate from code licences: the Psiphon network (Psiphon Inc.) and Cloudflare WARP are third-party services,
-and the «کانفیگ رایگان» servers belong to other people.
+the «کانفیگ رایگان» servers belong to other people, and the «Opera» exit uses Opera's free proxy service (Opera / SurfEasy).

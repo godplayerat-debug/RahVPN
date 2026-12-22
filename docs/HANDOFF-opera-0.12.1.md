@@ -1,0 +1,45 @@
+# HANDOFF — Opera exit 0.12.1 (branch feature/opera-exit-0.12.1, from feature/android-0.12.0 @ ec8f885)
+
+Goal (owner, 2026-12-22): «Opera» as a MANUAL non-Iranian exit (never in «خودکار»), exactly where «کانفیگ رایگان» is an exit:
+Outline / Direct «راه خروج», WireGuard / MASQUE «اتصال WARP», Hybrid WARP part and Hybrid «بخش اتصال مستقیم». Opera always connects
+INSIDE the chosen method (opera-proxy `-proxy socks5://127.0.0.1:<method SOCKS>`, `-bootstrap-dns=` so its own DoH never goes direct).
+Default region EU, AS/AM selectable («منطقهٔ Opera» row). Test build 0.12.1 only: NO release, NO tags, never touch main / notifications /
+README / Telegram. Git identity godplayerat-debug <godplayerat@gmail.com>. Branch base ec8f885 = android-0.12.0 head (Windows side =
+combined-0.12.0 @ 0f5f22e byte-for-byte, see docs/HANDOFF-android-0.12.0.md for rules and CI structure).
+
+Engine: Alexey71/opera-proxy v1.33.0 (MIT, fork of Snawoot/opera-proxy; tag commit cb98a6d50f39dc6af13df446d6064aa083aefcf9).
+Pinned sha256: windows-amd64.exe 7ac851f4…caf4e, windows-arm64.exe 418784e5…053b, android-arm64 9ea31f1d…4e54, android-arm b1f88cab…fb40;
+android x86_64 built in CI from the tag commit (GOOS=android + NDK r27). Licence MIT → compatible with GPL-3.0; texts in licenses/ and
+android assets/licenses («درباره و مجوزها»), SOURCES.md updated.
+
+## STATUS LOG (newest first)
+- 2026-12-22 17:40: WIP pushed [skip ci] (see commit list). Code written for both platforms; Windows app builds locally (dotnet 8,
+  EnableWindowsTargeting); tuntest / cftest / freetest pass locally; Android: all unit tests incl. new OperaTest pass locally
+  (only PortTest.flagEmoji fails locally — needs gradle's mockable android.jar, known). NOT yet in CI.
+
+## Design (both platforms)
+- Windows: src/app/Rah/OperaProxy.cs (OperaPlan: ids, regions, ports 10932–10948, Args, StartSec 150, ExtraSec 150, ExitOk, Chosen,
+  E134 no start / E135 wrong exit / E136 opera-proxy exited). Candidate gets `Opera` + `Under` (the method under Opera) and
+  `OperaBranch` (rah-outline «…-opera-via» bypass: ready = done). RunOperaAsync: Under.RunAsync first, then opera-proxy, trace through
+  its SOCKS, non-IR exit. WARP: RoutePlan.Warp("opera") → ordinary wg 10813 / masque(h2) 10812 with OperaPort 10936; hybrid WARP part →
+  hybrid-wg 10864 + Opera 10938 (hybrid -warp dials Opera); hybrid «مستقیم» → Opera 10940 through its own rah-outline -mode direct 10948;
+  Outline/Direct → rah-outline bypass 10942/10944 under Opera 10932/10934. TunCheck = Psiphon rule (any non-IR exit), UdpOk=false.
+  Race deadline + ExtraSec (and MainForm attempt cap). Methods: «Opera» option in all four lists + opera.region setting; MainForm
+  «منطقهٔ Opera» row. CI rahvpn.yml: fetch + pin opera-proxy, package check, «Opera engine» step (enforced -version/flags; live start
+  informational), new job unit-opera (tools/operatest + tools/operamutants.ps1), arm64 job swaps native arm64 opera-proxy,
+  version 0.12.1 / artifacts RahVPN-0.12.1-test-*.
+- Android: OperaProxy.kt (OperaPlan), Spec.Kind.Opera + Spec.under, Candidate.runOpera (same order), libopera.so in jniLibs,
+  MainActivity «منطقهٔ Opera» row, App prefs key opera.region, Licenses + assets, apkengines.py, versionName 0.12.1 / versionCode 1111,
+  apkversion HIGHEST_SHIPPED 1110, android.yml triggers on this branch. Tests: OperaTest.kt (+ added to dbgmutants RUN).
+
+## LEFT (in order)
+1. tools/operatest/P.cs + tools/operamutants.ps1 (Windows) and Android dbgmutants.txt «0.12.1-opera» block (mutants of OperaPlan /
+   Plan / Engines wiring, each killed by OperaTest).
+2. Push without [skip ci]; watch «RahVPN build and test» and «RahVPN Android»; fix until green (expected ~2 rounds). Engine-kill gate
+   flake rule from HANDOFF-android-0.12.0 applies (re-run once).
+3. Artifacts → /workspace/work/opera-0.12.1/ (Windows x64/arm64/universal zips, APKs arm64-v8a/armeabi-v7a/x86_64/universal) +
+   SHA256SUMS.txt; Persian changelog (docs/CHANGELOG-0.12.1.fa.md).
+
+Local helpers (sandbox, not in repo): /workspace/work/tools-local/{ghpush.py (Git Data API push; git over https is blocked),
+patcheck.ps1 (all Windows mutant patterns still match), dbgcheck.py (Android dbgmutants patterns), ktest.sh main|test|run (Kotlin
+compile + JUnit, needs /tmp/tools: JDK17 aarch64, kotlinc 1.9.24, android-35 android.jar, junit/hamcrest, pwsh, dotnet 8)}.

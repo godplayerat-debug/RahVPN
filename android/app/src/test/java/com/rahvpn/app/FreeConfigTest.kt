@@ -212,10 +212,10 @@ class FreeConfigTest {
         assertTrue("exit country checked after connect", e.contains("if (!FreeConfig.exitOk(cc, t.loc))"))
         assertTrue("WARP via free config picks the config first", e.contains("if (!prepareFree()) { why = freeUp.why"))
         assertTrue("Outline/Direct free exit after the bypass", e.contains("if (!fu.runFree()) { why = fu.why"))
-        assertTrue("free branch without NAT64", e.contains("if (v6 && !spec.pure && !spec.freeBranch)"))
+        assertTrue("free branch without NAT64", e.contains("if (v6 && !spec.pure && !spec.freeBranch"))
         assertTrue("hybrid shared upstream", e.contains("val upPort = spec.upstream?.port ?: spec.freePort.takeIf { it > 0 }"))
         val s = src("RahVpnService.kt")
-        assertTrue("free = Psiphon window", s.contains("VerifyRule.windowMs(w.psiphon, w.outline && !w.freeBranch, w.free || w.freeBranch)"))
+        assertTrue("free = Psiphon window", s.contains("VerifyRule.windowMs(w.psiphon, w.outline && !w.freeBranch, w.free || w.freeBranch"))
         val a = src("App.kt")
         assertTrue("country saved", a.contains("+ Routes.FREE_COUNTRY_KEY"))
     }

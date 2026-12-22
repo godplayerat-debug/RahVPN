@@ -131,7 +131,11 @@ class OutlineStats {
 class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: String? = null) {
     val name = spec.name; val port = spec.port
     val psiphon = spec.psiphon; val nat64 = spec.nat64; val foreign = spec.foreign
-    val outline = spec.kind != Spec.Kind.Aether
+    val outline = spec.kind != Spec.Kind.Aether && spec.kind != Spec.Kind.Opera
+    /** 0.12.1-opera: راه خروج «Opera» — opera-proxy روی port که همه‌چیز را از SOCKS روش زیر (under: موتور WARP یا راه عبور rah-outline) می‌برد. */
+    val opera = spec.opera
+    /** 0.12.1-opera: روش انتخابی زیر Opera؛ اول همین وصل می‌شود (آزمون‌های خودش)، بعد Opera از داخل آن. */
+    internal val under: Candidate? = spec.under?.let { Candidate(ctx, it, v6) }
     val direct = name.startsWith("direct-")
     /** 0.11.6a: مستقیمِ واقعی (outline-pure / direct-pure): بدون NAT64 و Psiphon؛ خروجی = اینترنت خود کاربر (ایران). */
     val pure = spec.pure
@@ -153,8 +157,11 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     }
     /** 0.12.0-free-route: پورت SOCKS که سرورهای رایگان از آن شماره‌گیری می‌شوند (راه عبور rah-outline)؛ ۰ = اینترنت خود کاربر. */
     private val freeDialVia = if (free) spec.helperPort else 0
+    /** 0.12.1-opera: نام روش بدون شاخه (برای «… + Opera»). */
+    private val methodTitle: String get() = if (outline && !hybrid && !free) (if (direct) (if (pure) "اتصال مستقیم" else "ByeDPI") else "Outline") else title
     val title: String get() = when {
         free -> "کانفیگ رایگان"
+        opera -> OperaPlan.titleOver(under?.methodTitle)
         hybrid -> "Hybrid"
         outline -> (if (direct) (if (pure) "اتصال مستقیم" else "ByeDPI") else "Outline") + if (psiphon) " + Psiphon" else if (pure) " (بدون سرور)" else if (freeBranch) " + کانفیگ رایگان" else " + NAT64"
         freeUp != null -> "WARP از داخل کانفیگ رایگان"
@@ -214,10 +221,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 helperArgv = null; warps = null; upstream = null
             }
             Spec.Kind.Xray -> { argv = null; helperArgv = null; warps = null; upstream = null }   // 0.12.0: کانفیگ رایگان (argv بعد از انتخاب)
+            // 0.12.1-opera: opera-proxy روی port از داخل SOCKS روش زیر (under.port)؛ منطقه = تنظیم «منطقهٔ Opera»
+            Spec.Kind.Opera -> { argv = listOf("$lib/${OperaPlan.LIB}") + OperaPlan.args(port, spec.under!!.port, operaRegion); helperArgv = null; warps = null; upstream = null }
             Spec.Kind.Rah -> {
                 // شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
                 // 0.12.0-free-route: شاخهٔ کانفیگ رایگان فقط راه عبور لازم دارد (خروجی سرور رایگان است)، بدون NAT64
-                val n64 = if (v6 && !spec.pure && !spec.freeBranch) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
+                val n64 = if (v6 && !spec.pure && !spec.freeBranch && !spec.operaBranch) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
                 helperArgv = listOf("$lib/librahoutline.so", "-mode", if (direct) "direct" else "outline", "-listen", "127.0.0.1:$helperPort") + n64 +
                     listOf("-cache", "$id/strategy", "-find-timeout", "75s") + spec.engineArgs.split(" ").filter { it.isNotEmpty() } +
                     (if (direct) listOf("-ciadpi", "$lib/libciadpi.so") else emptyList()) +
@@ -249,9 +258,9 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     }
 
     private fun logFile(n: String) = File(logs, "$n.log")
-    val logName get() = if (free) "xray-$name" else if (outline && !psiphon) name else "aether-$name"
+    val logName get() = if (opera) "opera-$name" else if (free) "xray-$name" else if (outline && !psiphon) name else "aether-$name"
     /** 0.12.0: نام لاگ پروسهٔ proc (xray برای کانفیگ رایگان و WireGuard روی نشانی‌های BPB، وگرنه aether). */
-    private val procLog get() = if (free || onBpb) "xray-$name" else "aether-$name"
+    private val procLog get() = if (opera) "opera-$name" else if (free || onBpb) "xray-$name" else "aether-$name"
 
     /** 0.11.6a: پوشهٔ Psiphon نیست → از گرم‌ترین پوشهٔ موجود کپی (قبل از اجرا؛ PsiphonDirs). */
     fun seedPsiphon(): Boolean {
@@ -261,7 +270,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
 
     /** موتور این روش (بعد از برنده شدن) هنوز زنده است؟ */
     val engineAlive: Boolean get() = (if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) else proc?.exited == false) &&
-        (freeUp == null || freeUp.engineAlive)   // 0.12.0-free-route: و xray کانفیگ رایگان زیر آن
+        (freeUp == null || freeUp.engineAlive) &&   // 0.12.0-free-route: و xray کانفیگ رایگان زیر آن
+        (under == null || under.engineAlive)   // 0.12.1-opera: و روش زیر Opera
 
     /** ساخت پروسهٔ aether زیر قفل؛ اگر هم‌زمان Dispose شده باشد ساخته نمی‌شود. */
     private fun spawn(restart: Boolean = false): Boolean = synchronized(lock) {
@@ -271,7 +281,43 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     }
 
     /** اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند. */
-    fun run(): Boolean = if (free) runFree() else if (outline) runRah() else runAether()
+    fun run(): Boolean = if (free) runFree() else if (opera) runOpera() else if (outline) runRah() else runAether()   // 0.12.1-opera: + Opera
+
+    /**
+     * 0.12.1-opera (RunOperaAsync ویندوز): اول روش زیر Opera وصل می‌شود (آزمون‌های خودش: trace WARP / آمادگی راه عبور rah-outline)، بعد
+     * opera-proxy از داخل آن اجرا می‌شود و OperaPlan.START_SEC فرصت دارد که از SOCKS خودش trace واقعی با خروجی غیرایرانیِ شناخته‌شده بدهد.
+     * مرگ روش زیر، بسته شدن opera-proxy یا سه بار خروجی ایران / نامعلوم = شکست (E103 / E136 / E135)؛ بی‌جواب = E134.
+     */
+    private fun runOpera(): Boolean {
+        var t0 = System.currentTimeMillis()
+        val u = under ?: return false
+        try {
+            if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() }
+            stage = "روش زیر Opera"
+            if (!u.run()) { why = u.why ?: Err.note(Err.OperaNoStart, "${u.name} وصل نشد"); return false }
+            if (cancelled) return false
+            stage = "Opera (${OperaPlan.title(operaRegion)}) از داخل ${u.name}"
+            if (!spawn()) return false
+            val o0 = System.currentTimeMillis(); var bad = 0
+            while (!cancelled && System.currentTimeMillis() - o0 < OperaPlan.START_SEC * 1000L) {
+                sleepUnlessCancelled(1500)
+                if (cancelled) return false
+                if (proc!!.exited) { why = Err.note(Err.OperaExited, "opera-proxy بسته شد (کد ${proc!!.exitCode}، لاگ $procLog.log)"); return false }
+                if (!u.engineAlive) { why = "[${Err.EngineExited}] موتور ${u.name} زیر Opera بسته شد"; return false }
+                val t = Trace.viaSocks(port, 7000) ?: continue
+                if (!OperaPlan.exitOk(t.loc)) {
+                    stage = "خروجی Opera نامعتبر"
+                    if (++bad >= 3) { why = Err.note(Err.OperaWrongExit, "خروجی ${t.loc}"); return false }
+                    continue
+                }
+                peerNote = "Opera ${OperaPlan.region(operaRegion)} → ${t.loc} از داخل ${u.name}"
+                trace = t; tookMs = System.currentTimeMillis() - t0
+                return true
+            }
+            if (!cancelled) why = Err.note(Err.OperaNoStart, "Opera از داخل ${u.name} در ${OperaPlan.START_SEC} ثانیه جواب نداد (لاگ $procLog.log)")
+        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e") }
+        return false
+    }
 
     private fun runAether(): Boolean {
         var t0 = System.currentTimeMillis(); var irHits = 0; var restarts = 0
@@ -336,6 +382,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             }
             val h = helper!!
             // Hybrid: موتورهای WARP هم‌زمان با موتور اصلی گرم می‌شوند؛ 0.12.0: آن که نشانی اسکن‌شده یا کانفیگ رایگان می‌خواهد پشت صحنه آماده می‌شود
+            // 0.12.1-opera: بخش WARP زیر Opera — اول موتور WARP (با نشانی اسکن‌شده‌اش)، Opera هم‌زمان اجرا می‌شود و تا بالا آمدن WARP دوباره تلاش می‌کند
+            warps?.forEach { w -> w.under?.let { u -> thread(isDaemon = true, name = "hybrid-warp-${u.name}") { u.prepareScans(); u.spawn() } } }
             warps?.forEach { w -> if (w.freeUp != null || w.wantsScan) thread(isDaemon = true, name = "hybrid-warp-${w.name}") {
                 if (w.freeUp == null || w.prepareFree()) { w.prepareScans(); w.spawn() } else notice = Err.note(Err.HybridWarpDown, "کانفیگ رایگان زیر WARP وصل نشد: " + (w.freeUp.why ?: "")) } else w.spawn() }
             upstream?.startBackground()      // Hybrid: بالادست بخش «اتصال مستقیم» (NAT64 / Psiphon / کانفیگ رایگان)
@@ -383,6 +431,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 if (h.exited) { why = "[${Err.EngineExited}] موتور $method زیر کانفیگ رایگان بسته شد"; return false }
                 trace = fu.trace; tookMs = System.currentTimeMillis() - t0; peerNote = fu.peerNote; return true
             }
+            // 0.12.1-opera: راه عبور زیر Opera آماده است — Opera (روش بیرونی) حالا از داخل آن شروع می‌شود
+            if (spec.operaBranch) { stage = "راه عبور آماده؛ Opera از داخل آن"; tookMs = System.currentTimeMillis() - t0; return true }
             if (psiphon && !nat64Active && lastV6) notice = Err.note(Err.OutlineNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود")
             // ۲) شاخهٔ NAT64 و Hybrid: آزمون واقعی از داخل موتور
             if (!psiphon) {
@@ -433,7 +483,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     fun respawnDeadWarps(): List<String> {
         val r = ArrayList<String>()
         if (cancelled) return r
-        warps?.forEach { w ->
+        warps?.flatMap { listOfNotNull(it.under, it) }?.forEach { w ->   // 0.12.1-opera: موتور WARP زیر Opera و خود Opera
             synchronized(w.lock) {
                 val p = w.proc
                 if (w.cancelled || p == null || !p.exited || w.respawns >= 20) return@forEach
@@ -455,6 +505,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         argv?.let { a -> if (!free && !onBpb) argv = EngineRecovery.restartArgs(a, attempt) }
         killTree()
         warps?.forEach { it.killTree() }
+        under?.restartEngine(attempt)   // 0.12.1-opera: اول روش زیر Opera (موتور WARP / راه عبور)، بعد opera-proxy روی همان پورت
         Ports.waitFree(localPorts, 3000)   // موتور تازه روی همان پورت‌ها (بدون E103 از پورت هنوز بسته)
         synchronized(lock) {
             if (cancelled) return false
@@ -463,6 +514,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         }
         warps?.forEach { w -> synchronized(w.lock) { val a = w.argv; if (!w.cancelled && a != null) w.proc = Proc(a, w.workDir, w.logFile(w.procLog), true, w.procLog) } }
         upstream?.restartEngine(); freeUp?.restartEngine()   // 0.12.0-free-route: و xray کانفیگ رایگان زیر آن
+        warps?.forEach { it.under?.restartEngine(attempt) }   // 0.12.1-opera: موتور WARP زیر Opera بخش WARP
         return true
     }
 
@@ -474,6 +526,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         if (!outline && "--psiphon" in spec.args.split(" ")) l.add(port + 10)
         if (spec.reverse) l.add(port + 100)
         warps?.forEach { l.addAll(it.localPorts) }; upstream?.let { l.addAll(it.localPorts) }; freeUp?.let { l.addAll(it.localPorts) }
+        under?.let { l.addAll(it.localPorts) }   // 0.12.1-opera
         if (hybrid) l.add(HYBRID_GOOGLE_PORT)
         return l.distinct()
     }
@@ -481,6 +534,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     /** فقط اجرای پروسه (بدون آزمون): موتور aether، یا موتور rah-outline برای بالادست NAT64؛ 0.12.0: کانفیگ رایگان = انتخاب + xray پشت صحنه. */
     private fun startBackground() {
         if (free) { thread(isDaemon = true, name = "free-$name") { try { if (!runFree()) raceLog?.invoke("⚠ کانفیگ رایگان (بخش مستقیم ترکیبی) وصل نشد: $why") } catch (_: Throwable) { } }; return }
+        if (opera) { under?.startBackground(); spawn(); return }   // 0.12.1-opera: بخش «مستقیم» Hybrid از Opera — راه عبور + opera-proxy (تا آماده شدن راه عبور دوباره تلاش می‌کند)
         if (!outline) { spawn(); return }
         synchronized(lock) { if (!cancelled) helper = Proc(helperArgv!!, workDir, logFile(name), false, name) }
     }
@@ -645,7 +699,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     }
 
     /** موتور و همهٔ زیرپروسه‌هایش (psiphon-tunnel-core، ciadpi، موتورهای WARP حالت Hybrid) را کامل می‌بندد. */
-    fun dispose() { synchronized(lock) { cancelled = true }; warps?.forEach { it.dispose() }; upstream?.dispose(); freeUp?.dispose(); killTree() }
+    fun dispose() { synchronized(lock) { cancelled = true }; warps?.forEach { it.dispose() }; upstream?.dispose(); freeUp?.dispose(); under?.dispose(); killTree() }
 
     /** قطع کاربر: Direct و Hybrid با SIGINT بسته می‌شوند تا ciadpi حافظهٔ «راه جواب‌داده برای هر سایت» را بنویسد. */
     fun stopGracefully() {
@@ -698,6 +752,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         @Volatile var raceScanSec = ScanLevel.DEFAULT; @Volatile var raceConnectWait = ConnectWait.DEFAULT; @Volatile var raceFull = ScanKind.DEFAULT
         /** کشور «کانفیگ رایگان» (کد؛ "" = خودکار). */
         @Volatile var freeCountry = ""
+        /** 0.12.1-opera: منطقهٔ Opera این مسابقه (EU | AS | AM؛ OperaPlan.region). */
+        @Volatile var operaRegion = OperaPlan.DEFAULT_REGION
 
         /** کاندیداهای یک حالت انتخابی (Plan.specs = Candidate.For ویندوز). */
         fun forMode(ctx: Context, m: Mode, region: String?, opts: MethodOpts, v6: Boolean): List<Candidate> =
@@ -818,6 +874,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             raceScanSec = budget.level.totalSec; raceConnectWait = budget.connectWaitSec; raceFull = budget.full
             raceUplink = NetWatch.cacheId(ctx); raceLog = log
             freeCountry = FreeConfig.country(opts.route[Routes.FREE_COUNTRY_KEY]); scans = null
+            operaRegion = OperaPlan.region(opts.route[Routes.OPERA_REGION_KEY])
+            if (OperaPlan.chosen(mode, opts)) log("Opera (${OperaPlan.title(operaRegion)}): از داخل روش انتخابی وصل می‌شود — مهلت اتصال ${OperaPlan.EXTRA_SEC} ثانیه بیشتر • github.com/${OperaPlan.REPO} v${OperaPlan.VERSION} (MIT)؛ مستقیم نیست")
             if (Routes.usesFree(mode, opts)) log("کانفیگ رایگان: کشور ${FreeConfig.title(freeCountry)} • فهرست‌ها از 0xRadikal/Free-v2ray-Configs (MIT)؛ سرورهای عمومی دیگران، مستقیم نیست")
             // Hybrid NAT64 ندارد؛ تشخیص IPv6 لازم نیست
             // Hybrid هم: «خودکار» در بخش WARP با IPv6 یک WireGuard روی NAT64 اضافه می‌کند
@@ -860,7 +918,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             val byEntry = HashMap<RaceJudge.Entry, Candidate>()
             val pings = HashMap<RaceJudge.Entry, java.util.concurrent.Future<Int>>()
             val pool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "race-probe").apply { isDaemon = true } }
-            val deadline = budget.giveUpAtMs(mode); val selectBy = budget.connectDeadlineMs(mode)
+            val deadline = budget.giveUpAtMs(mode) + OperaPlan.extraSec(mode, opts) * 1000L; val selectBy = budget.connectDeadlineMs(mode)   // 0.12.1-opera: Opera بعد از روشش ~۶۰ ثانیه می‌خواهد
             var overNoted = false
             var nextTick = 10_000L
             try {

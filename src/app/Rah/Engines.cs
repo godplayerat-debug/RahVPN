@@ -103,7 +103,7 @@ internal sealed class Proc : IDisposable
 		try { using var k = Process.Start(new ProcessStartInfo("taskkill", $"/PID {pid} /T /F") { UseShellExecute = false, CreateNoWindow = true }); k.WaitForExit(5000); } catch { }
 	}
 	/// <summary>نام پردازش همهٔ موتورها (v0.11.0: rah-outline هم؛ «ترمیم اینترنت سیستم» و پاک‌سازی قبل از مسابقه آن را هم می‌بندند).</summary>
-	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi", "xray", "warpscout" }; // 0.12.0: xray = BPB WARP; warpscout = MASQUE scan
+	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi", "xray", "warpscout", "opera-proxy" }; // 0.12.0: xray = BPB WARP; warpscout = MASQUE scan; 0.12.1-opera: opera-proxy
 	/// <summary>تعداد موتورهای در حال اجرا از پوشهٔ engines ما.</summary>
 	internal static int CountOurs()
 	{
@@ -185,6 +185,14 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool FreeBranch;
 	/// <summary>0.12.0-free-route: SOCKS port the free servers are dialed through (FreeConfig.EngineConfig dialVia), 0 = the user's internet.</summary>
 	readonly int freeDialVia;
+	/// <summary>
+	/// 0.12.1-opera (owner's request 2026-12-22): «Opera» exit — this candidate is opera-proxy (Opera's free proxy as a local SOCKS5 on Port)
+	/// that dials EVERYTHING through <see cref="Under"/>, the chosen method itself (WARP engine, or rah-outline's bypass for Outline / Direct /
+	/// hybrid «مستقیم»). Under connects first (its own race checks); then Opera, and only Opera's exit counts. Never in «خودکار».
+	/// </summary>
+	internal readonly bool Opera; internal readonly Candidate Under;
+	/// <summary>0.12.1-opera: rah-outline bypass under an Opera exit («…-opera-via»): ready = done (no NAT64, no exit check of its own).</summary>
+	internal readonly bool OperaBranch;
 	/// <summary>0.12.0-free-route: the system traffic goes into rah-outline itself (its connection counter proves it), not into aether / xray behind it.</summary>
 	internal bool EngineDirect => Outline && !Psiphon && !FreeBranch;
 	/// <summary>0.12.0-free-configs: the race log (set by RaceAsync) for the pick's stage lines.</summary>
@@ -259,7 +267,8 @@ internal sealed class Candidate : IDisposable
 	internal string[] V6Bypass()
 	{
 		var all = new List<string[]>();
-		foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))
+		foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0])
+			.SelectMany(c => c.Under != null ? new[] { c, c.Under } : new[] { c })) // 0.12.1-opera: the engine under Opera dials the endpoints
 		{
 			string a; string[] eps; lock (x.pl) { a = x.args; eps = x.bpbEps; }
 			all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));
@@ -272,7 +281,8 @@ internal sealed class Candidate : IDisposable
 	internal IEnumerable<(string Name, string Args)> ScanItems =>
 		(rawArgs != null ? new[] { (Name, rawArgs) } : new (string, string)[0])
 			.Concat((warps ?? new Candidate[0]).SelectMany(w => w.ScanItems))
-			.Concat(upstream?.ScanItems ?? Enumerable.Empty<(string, string)>());
+			.Concat(upstream?.ScanItems ?? Enumerable.Empty<(string, string)>())
+			.Concat(Under?.ScanItems ?? Enumerable.Empty<(string, string)>()); // 0.12.1-opera: the WARP engine under Opera gets its scans
 	/// <summary>v0.11.2: موتور جایگزینِ تأخیری (مثل WireGuard روی NAT64 برای MASQUE روی NAT64): متن لاگ هنگام شروع.</summary>
 	internal string FallbackNote; internal int Delay => delay;
 	/// <summary>0.11.6: تأخیر شروع از StartPlan (موج‌های مسابقهٔ خودکار)؛ تأخیر خود روش کمتر نمی‌شود.</summary>
@@ -305,12 +315,13 @@ internal sealed class Candidate : IDisposable
 		Name = name; Port = port; HelperPort = helperPort;
 		Outline = true; Direct = name.StartsWith("direct-");
 		Psiphon = name.EndsWith("-psiphon"); Pure = name.EndsWith("-pure"); FreeBranch = name.EndsWith("-free"); Nat64 = !Psiphon && !Pure && !FreeBranch;
+		OperaBranch = name.EndsWith("-opera-via"); if (OperaBranch) Nat64 = false; // 0.12.1-opera: only the bypass (Opera's servers are the exit)
 		Foreign = !Pure; // مستقیمِ واقعی خروجی ایران (IP خود کاربر) دارد؛ رفع فیلتر است، نه تحریم
 		string od = Path.Combine(Paths.Root, "id", name);
 		Directory.CreateDirectory(od);
 		// شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
 		// 0.12.0-free-route: the free-config branch only needs the bypass (its exit is the free server), no NAT64
-		string n64 = v6 && !Pure && !FreeBranch ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
+		string n64 = v6 && !Pure && !FreeBranch && !OperaBranch ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
 		helperArgs = $"-mode {(Direct ? "direct" : "outline")} -listen 127.0.0.1:{helperPort}{n64} -cache \"{od}\\strategy\" -find-timeout {Level.FindSec}s {engineArgs}"
 			+ (Direct ? $" -ciadpi \"{Paths.Engine("ciadpi.exe")}\"" : "")
 			// 0.12.0-cf: the truly serverless Direct (no NAT64, no Psiphon) has the Cloudflare route (CF-hosted sites → clean Cloudflare edge IP +
@@ -331,9 +342,15 @@ internal sealed class Candidate : IDisposable
 		string od = Path.Combine(Paths.Root, "id", Name);
 		Directory.CreateDirectory(od);
 		// v0.11.1: موتورهای WARP و بالادست «مستقیم» از تنظیمات (مثل اندروید 2ad889b)؛ قبلاً همیشه hybrid-wg + hybrid-masque
-		bool hasFree = File.Exists(Paths.Engine("xray.exe"));
-		warps = RoutePlan.HybridWarps(Methods.Route("hybrid.warp"), Methods.Region("hybrid.warpRegion"), v6, hasPs, hasFree).Select(Aether).ToArray();
+		bool hasFree = File.Exists(Paths.Engine("xray.exe")), hasOpera = File.Exists(Paths.Engine(OperaPlan.Exe));
+		warps = RoutePlan.HybridWarps(Methods.Route("hybrid.warp"), Methods.Region("hybrid.warpRegion"), v6, hasPs, hasFree, hasOpera).Select(Aether).ToArray();
 		var up = RoutePlan.HybridUpstream(Methods.Route("hybrid.direct"), Methods.Region("hybrid.directRegion"), hasPs);
+		// 0.12.1-opera: «مستقیم» part from Opera — opera-proxy (10940) through a serverless ByeDPI bypass of its own (rah-outline -mode direct 10948)
+		if (up != null && up.OperaPort > 0)
+		{
+			upstream = hasOpera ? new Candidate(up.Name, up.OperaPort, new Candidate("direct-hybrid-opera-via", OperaPlan.HybridUpVia, OperaPlan.HybridUpVia, false, "-direct-strategy auto", "")) : null;
+			up = null;
+		}
 		// 0.12.0-free-route: «مستقیم» part from a free config — xray itself is the upstream; with WARP also through a free config, the same
 		// xray serves both (one pick: two at once would share the scan ports)
 		int upPort = 0;
@@ -366,6 +383,19 @@ internal sealed class Candidate : IDisposable
 		Foreign = true; // the pick accepts only a verified non-Iranian exit (FreeConfig.ExitOk)
 		Directory.CreateDirectory(FreeDir);
 	}
+	/// <summary>
+	/// 0.12.1-opera: opera-proxy on <paramref name="port"/> through <paramref name="under"/>'s SOCKS (-proxy socks5://127.0.0.1:under.Port),
+	/// region = the «منطقهٔ Opera» setting. Not EngineDirect (traffic enters opera-proxy), TCP only (UdpOk false).
+	/// </summary>
+	Candidate(string name, int port, Candidate under)
+	{
+		Name = name; Port = port; Under = under; Opera = true; exe = OperaPlan.Exe;
+		Foreign = true; // only a verified non-Iranian exit is accepted (OperaPlan.ExitOk)
+		args = OperaPlan.Args(port, under.Port, Methods.OperaRegion);
+		Directory.CreateDirectory(Path.Combine(Paths.Root, "id", name));
+	}
+	/// <summary>0.12.1-opera: an Opera exit on top of this WARP plan item, or the plain engine.</summary>
+	static Candidate OperaOver(PlanItem it, Candidate c) => it.OperaPort > 0 ? new Candidate(it.Name + "-opera", it.OperaPort, c) : c;
 	/// <summary>0.12.0-free-route: one folder (lists, history) for every free-config xray — the mode and each exit that uses one.</summary>
 	static string FreeDir => Path.Combine(Paths.Root, "id", "free");
 	/// <summary>0.12.0-free-route: hybrid's «مستقیم» part uses the free xray of its WARP part (both chose «کانفیگ رایگان»).</summary>
@@ -379,7 +409,7 @@ internal sealed class Candidate : IDisposable
 		var c = new Candidate(it.Name, a, it.Port, it.Delay) { FallbackNote = it.Fallback };
 		// 0.12.0-free-route: WARP through a free config — its xray (picked first) on it.FreePort
 		if (it.FreePort > 0) c.FreeUp = new Candidate(true, it.Name + "-xray", it.FreePort);
-		return c;
+		return OperaOver(it, c); // 0.12.1-opera: «Opera از داخل WARP» — opera-proxy on it.OperaPort through this engine
 	}
 
 	Candidate(string name, string args, int port, int delay)
@@ -438,6 +468,7 @@ internal sealed class Candidate : IDisposable
 	/// </summary>
 	internal async Task PrepareWarpscoutAsync(CancellationToken ct)
 	{
+		if (Under != null) { await Under.PrepareWarpscoutAsync(ct); return; } // 0.12.1-opera: the scans belong to the method under Opera
 		if (FreeUp != null && !Outline) await PrepareFreeAsync(ct); // 0.12.0-free-route: WARP through a free config — that config first
 		if (WsKey == null || Ws == null || OnWs || peerDropped) return;
 		WarpscoutScan.KeyResult r = null;
@@ -478,6 +509,7 @@ internal sealed class Candidate : IDisposable
 	/// </summary>
 	internal async Task PrepareBpbAsync(CancellationToken ct)
 	{
+		if (Under != null) { await Under.PrepareBpbAsync(ct); return; } // 0.12.1-opera: the scans belong to the method under Opera
 		bool n64 = BpbNat64Cc != null && BpbNat64 != null;
 		if (!(BpbEligible && Bpb != null || n64) || OnBpb || peerDropped) return;
 		BpbWarpScan.Outcome o = null;
@@ -594,7 +626,7 @@ internal sealed class Candidate : IDisposable
 	internal volatile bool CfFront;
 	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
 	internal string Title => CfPlan.Title(BaseTitle, CfFront);
-	internal string BaseTitle => Free ? "کانفیگ رایگان" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => Free ? "کانفیگ رایگان" : Opera ? OperaPlan.TitleOver(Under.Outline ? Under.MethodTitle : Under.BaseTitle) : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -625,7 +657,7 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.WireGuard || m == Mode.Masque)
 		{
 			bool wg = m == Mode.WireGuard;
-			foreach (var it in RoutePlan.Warp(wg, Methods.Route(wg ? "wg.route" : "masque.route"), Methods.Region(wg ? "wg.region" : "masque.region"), v6, hasPs, File.Exists(Paths.Engine("xray.exe"))))
+			foreach (var it in RoutePlan.Warp(wg, Methods.Route(wg ? "wg.route" : "masque.route"), Methods.Region(wg ? "wg.region" : "masque.region"), v6, hasPs, File.Exists(Paths.Engine("xray.exe")), File.Exists(Paths.Engine(OperaPlan.Exe))))
 				l.Add(Aether(it));
 			return l;
 		}
@@ -654,7 +686,8 @@ internal sealed class Candidate : IDisposable
 			var ports = new Dictionary<string, (int Port, int Helper)> {
 				["outline-pure"] = (10846, 10846), ["outline-nat64"] = (10840, 10840), ["outline-psiphon"] = (10844, 10842),
 				["direct-pure"] = (10856, 10856), ["direct-nat64"] = (10850, 10850), ["direct-psiphon"] = (10854, 10852),
-				["outline-free"] = (10848, 10876), ["direct-free"] = (10858, 10878) }; // ciadpi روی پورت+1؛ 0.12.0-free-route: xray روی Port، rah-outline روی Helper
+				["outline-free"] = (10848, 10876), ["direct-free"] = (10858, 10878), // ciadpi روی پورت+1؛ 0.12.0-free-route: xray روی Port، rah-outline روی Helper
+				["outline-opera"] = (OperaPlan.OutlinePort, OperaPlan.OutlineVia), ["direct-opera"] = (OperaPlan.DirectPort, OperaPlan.DirectVia) }; // 0.12.1-opera: opera-proxy روی Port، rah-outline روی Helper
 			foreach (var method in new[] { "outline", "direct" })
 			{
 				bool mine = m == Mode.Auto || (m == Mode.Outline && method == "outline") || (m == Mode.Direct && method == "direct");
@@ -666,6 +699,14 @@ internal sealed class Candidate : IDisposable
 				foreach (var branch in RoutePlan.ModeBranches(method, sel, m == Mode.Auto, v6, hasPs))
 				{
 					if (branch == "free" && !File.Exists(Paths.Engine("xray.exe"))) continue; // 0.12.0-free-route
+					// 0.12.1-opera: Opera through this engine's bypass — rah-outline (no NAT64, no Psiphon) under opera-proxy
+					if (branch == OperaPlan.Id)
+					{
+						if (!File.Exists(Paths.Engine(OperaPlan.Exe))) continue;
+						var op = ports[$"{method}-{branch}"];
+						l.Add(new Candidate($"{method}-{branch}", op.Port, new Candidate($"{method}-opera-via", op.Helper, op.Helper, v6, ea, "")));
+						continue;
+					}
 					// کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
 					string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region(method == "outline" ? "outline.region" : "direct.region") : null;
 					var pp = ports[$"{method}-{branch}"];
@@ -694,6 +735,7 @@ internal sealed class Candidate : IDisposable
 	{
 		if (Outline) return await RunRahAsync(ct);
 		if (Free) return await RunFreeAsync(ct);
+		if (Opera) return await RunOperaAsync(ct); // 0.12.1-opera
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
@@ -734,6 +776,45 @@ internal sealed class Candidate : IDisposable
 				}
 				Trace = t; Took = sw.Elapsed; return true;
 			}
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+
+	/// <summary>
+	/// 0.12.1-opera: the method under Opera connects first (its own checks: WARP trace / rah-outline bypass ready); then opera-proxy starts
+	/// through it and has OperaPlan.StartSec to answer a real trace through its SOCKS with a known non-Iranian exit. The method dying under
+	/// it, opera-proxy exiting, or an Iranian / unknown exit three times = failure with E134 / E136 / E135.
+	/// </summary>
+	async Task<bool> RunOperaAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); }
+			Stage = "روش زیر Opera";
+			if (!await Under.RunAsync(ct)) { Why = Under.Why ?? Err.Note(Err.OperaNoStart, Under.Name + " وصل نشد"); return false; }
+			Stage = $"Opera ({OperaPlan.Title(Methods.OperaRegion)}) از داخل {Under.Name}";
+			if (!Spawn(ct)) return false;
+			var ow = Stopwatch.StartNew(); int bad = 0;
+			while (ow.Elapsed.TotalSeconds < OperaPlan.StartSec)
+			{
+				await Task.Delay(1500, ct);
+				LoopAt = life.Elapsed.TotalSeconds;
+				if (proc.Exited) { Why = Err.Note(Err.OperaExited, $"opera-proxy بسته شد (کد {proc.ExitCode}، لاگ aether-{Name}.log)"); return false; }
+				if (!Under.EngineAlive) { Why = $"[{Err.EngineExited}] موتور {Under.Name} زیر Opera بسته شد"; return false; }
+				var t = await ProbeTraceAsync(Port, 7000, ct);
+				if (t == null) continue;
+				if (!OperaPlan.ExitOk(t.Loc))
+				{
+					Stage = "خروجی Opera نامعتبر";
+					if (++bad >= 3) { Why = Err.Note(Err.OperaWrongExit, $"خروجی {t.Loc}"); return false; }
+					continue;
+				}
+				PeerNote = $"Opera {OperaPlan.Region(Methods.OperaRegion)} → {t.Loc} از داخل {Under.Name}";
+				Trace = t; Took = sw.Elapsed; return true;
+			}
+			Why = Err.Note(Err.OperaNoStart, $"Opera از داخل {Under.Name} در {OperaPlan.StartSec} ثانیه جواب نداد (لاگ aether-{Name}.log)");
 		}
 		catch (OperationCanceledException) { }
 		return false;
@@ -840,7 +921,7 @@ internal sealed class Candidate : IDisposable
 			// v0.12.0: حالت ترکیبی — موتورهای WARP هم‌زمان با موتور اصلی باز می‌شوند تا از لحظهٔ اتصال گرم باشند
 			// 0.12.0-test: hybrid-wg on BPB endpoints, hybrid-masque on warpscout endpoints; each WARP engine starts as soon as its own scan is ready
 			// 0.12.0-free-route: a WARP engine through a free config waits for that config's pick inside PrepareWarpscoutAsync (PrepareFreeAsync)
-			if (Hybrid) await Task.WhenAll(warps.Select(async w => { await w.PrepareWarpscoutAsync(ct); await w.PrepareBpbAsync(ct); w.Spawn(ct); }));
+			if (Hybrid) await Task.WhenAll(warps.Select(async w => { await w.PrepareWarpscoutAsync(ct); await w.PrepareBpbAsync(ct); w.Under?.Spawn(ct); w.Spawn(ct); })); // 0.12.1-opera: WARP under Opera, then opera-proxy (it retries until WARP is up)
 			if (Hybrid && warps.FirstOrDefault(w => w.freeFailed) is Candidate wf) Notice = Err.Note(Err.HybridWarpDown, "کانفیگ رایگان زیر WARP وصل نشد: " + (wf.FreeUp.Why ?? ""));
 			// 0.11.5-test: موتورهای WARP ترکیبی RunAsync ندارند؛ اگر با نشانی اسکن‌شده تا Level.PeerFallbackSec جواب ندادند، با اسکن خودشان
 			if (Hybrid && warps.Any(w => w.PeerNote != null))
@@ -908,6 +989,8 @@ internal sealed class Candidate : IDisposable
 				if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} زیر کانفیگ رایگان بسته شد"; return false; }
 				PeerNote = FreeUp.PeerNote; Trace = FreeUp.Trace; Took = sw.Elapsed; return true;
 			}
+			// 0.12.1-opera: the bypass under an Opera exit is ready — Opera (the outer candidate) starts through it now
+			if (OperaBranch) { Stage = "راه عبور آماده؛ Opera از داخل آن"; Took = sw.Elapsed; return true; }
 			// ۲) شاخهٔ NAT64: آزمون واقعی از داخل موتور
 			if (!Psiphon)
 			{
@@ -973,6 +1056,7 @@ internal sealed class Candidate : IDisposable
 	{
 		// 0.12.0-free-route: hybrid «مستقیم» from a free config — pick + xray in the background (the hybrid engine retries its upstream)
 		if (Free) { _ = Task.Run(async () => { try { if (!await RunFreeAsync(ct)) FreeLog?.Report("⚠ کانفیگ رایگان (بخش مستقیم ترکیبی) وصل نشد: " + Why); } catch { } }); return; }
+		if (Opera) { Under.StartBackground(ct); Spawn(ct); return; } // 0.12.1-opera: hybrid «مستقیم» from Opera — bypass + opera-proxy (it retries until the bypass is up)
 		if (!Outline) { Spawn(ct); return; }
 		lock (pl) { if (!disposed && !ct.IsCancellationRequested) helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name); }
 	}
@@ -996,7 +1080,7 @@ internal sealed class Candidate : IDisposable
 	{
 		var r = new List<string>();
 		if (warps == null || disposed) return r;
-		foreach (var w in warps)
+		foreach (var w in warps.SelectMany(x => x.Under != null ? new[] { x.Under, x } : new[] { x })) // 0.12.1-opera: the WARP engine under Opera and Opera itself
 			lock (w.pl)
 			{
 				if (w.disposed || w.proc == null || !w.proc.Exited || w.respawns >= 20) continue;
@@ -1027,6 +1111,7 @@ internal sealed class Candidate : IDisposable
 		if (warps != null) foreach (var w in warps) w.Restart(attempt);
 		upstream?.Restart(attempt);
 		FreeUp?.Restart(attempt); // 0.12.0-free-route
+		Under?.Restart(attempt); // 0.12.1-opera: the method under Opera first, then opera-proxy on it
 		args = EngineRecovery.RestartArgs(args, attempt);
 		Tunnel.WaitPortFree(Outline ? HelperPort : Port, 3000);
 		lock (pl)
@@ -1048,19 +1133,20 @@ internal sealed class Candidate : IDisposable
 
 	/// <summary>0.11.6: خروجی UDP را می‌برد؟ پراکسی Psiphon فقط TCP است (WARP از داخل Psiphon، یعنی Reverse، UDP را با MASQUE می‌برد).</summary>
 	/// 0.12.0-free-route: the Outline / Direct free-config exit relays through rah-outline (TCP only) → no UDP either.
-	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch;
+	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch && !Opera; // 0.12.1-opera: opera-proxy's SOCKS5 carries TCP only
 
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
 	internal bool EngineAlive => (Outline
 		? helper != null && !helper.Exited && (!Psiphon || (proc != null && !proc.Exited))
-		: proc != null && !proc.Exited) && (FreeUp == null || FreeUp.EngineAlive); // 0.12.0-free-route: and the free xray under it
+		: proc != null && !proc.Exited) && (FreeUp == null || FreeUp.EngineAlive) // 0.12.0-free-route: and the free xray under it
+		&& (Under == null || Under.EngineAlive); // 0.12.1-opera: and the method under Opera
 	public void Dispose()
 	{
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
 		p?.Dispose(); h?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
-		upstream?.Dispose(); FreeUp?.Dispose();
+		upstream?.Dispose(); FreeUp?.Dispose(); Under?.Dispose(); // 0.12.1-opera
 	}
 	/// <summary>v0.11.0: هنگام قطع، اتصال مستقیم با Ctrl+C بسته می‌شود تا ciadpi حافظهٔ «راه جواب‌داده برای هر سایت» را بنویسد.</summary>
 	internal void StopGracefully()
@@ -1071,7 +1157,7 @@ internal sealed class Candidate : IDisposable
 		// v0.12.0: حالت ترکیبی هم با Ctrl+C بسته می‌شود: موتور پایان نشست (پاک شدن حافظهٔ هر سرویس) را در لاگ می‌نویسد و ciadpi حافظه‌اش را
 		if (Direct || Hybrid) h?.StopGracefully(); else h?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
-		upstream?.Dispose(); FreeUp?.Dispose();
+		upstream?.Dispose(); FreeUp?.Dispose(); Under?.StopGracefully(); // 0.12.1-opera: a Direct bypass under Opera writes its ByeDPI memory too
 	}
 }
 
@@ -1220,6 +1306,9 @@ internal sealed class Tunnel : IDisposable
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
 		if (mode == Mode.Free && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs
+		// 0.12.1-opera: Outline / Direct with the «Opera» exit have no other branch → opera-proxy.exe must exist (WARP / hybrid fall back to «خودکار»)
+		if ((mode == Mode.Outline && Methods.OutlineBranch == OperaPlan.Id || mode == Mode.Direct && Methods.DirectBranch == OperaPlan.Id) && !File.Exists(Paths.Engine(OperaPlan.Exe)))
+			throw new RahException(Err.EngineMissing, OperaPlan.Exe);
 		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		var lv = budget.Level;
@@ -1371,6 +1460,9 @@ internal sealed class Tunnel : IDisposable
 		var pending = tasks.Keys.ToList();
 		Candidate winner = null;
 		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
+		// 0.12.1-opera: an Opera exit starts after its method is up and takes ~60 s itself → the race waits OperaPlan.ExtraSec longer
+		int operaExtra = OperaPlan.ExtraFor(mode, Methods.OutlineBranch, Methods.DirectBranch, Methods.Route);
+		if (operaExtra > 0) { deadline += TimeSpan.FromSeconds(operaExtra); log.Report($"Opera ({OperaPlan.Title(Methods.OperaRegion)}): از داخل روش انتخابی وصل می‌شود — مهلت اتصال {operaExtra} ثانیه بیشتر (تا ثانیهٔ {deadline.TotalSeconds:0}) • github.com/{OperaPlan.Repo} v{OperaPlan.Version} (MIT)"); }
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero;
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
@@ -1548,6 +1640,9 @@ internal sealed class Tunnel : IDisposable
 		// 0.11.6: پورت پراکسی Psiphon موتورهای «WARP از داخل Psiphon» (پورت + ۱۰۰) هم باید آزاد باشد
 		var ports = new HashSet<int>(all.SelectMany(c => c.Hybrid ? new[] { c.Port, c.Port + 1, c.GooglePort }.Concat(RoutePlan.HybridWarpPorts).Concat(RoutePlan.HybridWarpPorts.Select(p => p + 100)).Concat(new[] { RoutePlan.HybridUpNat64Port, RoutePlan.HybridUpNat64Port + 1, RoutePlan.HybridUpPsiphonPort }).ToArray()
 			: c.Outline ? new[] { c.Port, c.HelperPort, c.HelperPort + 1 } : c.Reverse ? new[] { c.Port, c.Port + 100 } : new[] { c.Port, c.Port + 10 }));
+		// 0.12.1-opera: opera-proxy's ports and the method under it (bypass + its ciadpi, or the WARP engine)
+		foreach (var c in all.Where(c => c.Hybrid || c.Opera)) ports.UnionWith(OperaPlan.AllPorts);
+		foreach (var u in all.Where(c => c.Under != null).Select(c => c.Under)) ports.UnionWith(u.Outline ? new[] { u.Port, u.HelperPort, u.HelperPort + 1 } : new[] { u.Port, u.Port + 10 });
 		List<int> busy = null;
 		for (int i = 0; i < 10; i++)
 		{
@@ -1599,7 +1694,7 @@ internal sealed class Tunnel : IDisposable
 			{
 				bool engineDirect = c.EngineDirect; // 0.12.0-free-route: not the free-config exit (traffic enters xray)
 				// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp، نه Psiphon
-				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch);
+				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch || c.Opera);
 				var sb = singBox;
 				// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم.
 				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده

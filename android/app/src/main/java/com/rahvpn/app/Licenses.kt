@@ -25,6 +25,8 @@ object Licenses {
         "SenPaiScanner.NOTICE.md" to "SenPaiScanner — یادداشت پورت",
         "Free-v2ray-Configs.LICENSE-MIT.txt" to "Free-v2ray-Configs (فهرست «کانفیگ رایگان») — MIT",
         "Free-v2ray-Configs.NOTICE.md" to "Free-v2ray-Configs — یادداشت استفاده",
+        "opera-proxy.LICENSE-MIT.txt" to "opera-proxy v1.33.0 (libopera.so، راه خروج «Opera») — MIT",
+        "opera-proxy.NOTICE.md" to "opera-proxy — یادداشت استفاده",
         "Vazirmatn-font.LICENSE-OFL-1.1.txt" to "قلم وزیرمتن (نسخهٔ ویندوز) — OFL-1.1")
     /** موتور jniLibs → پرونده‌های مجوزش. */
     val ENGINES = mapOf(
@@ -32,5 +34,6 @@ object Licenses {
         "libxray.so" to listOf("xray.LICENSE-MPL-2.0.txt"), "libwarpscout.so" to listOf("warpscout.LICENSE-MIT.txt"),
         "libhev-socks5-tunnel.so" to listOf("hev-socks5-tunnel.LICENSE-MIT.txt"),
         "librahoutline.so" to listOf("RahVPN.LICENSE-GPL-3.0.txt", "rah-outline.Outline-SDK.LICENSE-Apache-2.0.txt", "SenPaiScanner.LICENSE-MIT.txt"),
-        "libciadpi.so" to listOf("ciadpi.ByeDPI.LICENSE-MIT.txt"))
+        "libciadpi.so" to listOf("ciadpi.ByeDPI.LICENSE-MIT.txt"),
+        "libopera.so" to listOf("opera-proxy.LICENSE-MIT.txt", "opera-proxy.NOTICE.md"))   // 0.12.1-opera
 }

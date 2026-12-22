@@ -63,7 +63,7 @@ static class UiTest
 		{
 			using var f8 = Theme.F(8f);
 			int width = 380 - 36 - 92 - 6; // cw2 in MainForm
-			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls), ("FreeCountries", MainForm.FreeCountries) }; // 0.12.0-free-configs: + «کشور کانفیگ»
+			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls), ("FreeCountries", MainForm.FreeCountries), ("OperaRegions", MainForm.OperaRegions) }; // 0.12.0-free-configs: + «کشور کانفیگ»; 0.12.1-opera: + «منطقهٔ Opera»
 			var longOnes = lists.SelectMany(x => x.L.Select(o => (x.N, o, w: TextRenderer.MeasureText(o.Hint, f8).Width))).Where(x => x.w > width - 4).ToList();
 			Ok("REPRO every hint under a combo fits one line (0.11.3: four were cut with «…»)", longOnes.Count == 0, string.Join("; ", longOnes.Select(x => $"{x.N}/{x.o.Id} {x.w}px")));
 			Ok("full descriptions kept for the open list/tooltip", lists.All(x => x.L.All(o => o.Desc.Length >= o.Hint.Length)));
@@ -73,7 +73,8 @@ static class UiTest
 		{
 			var d = Methods.DirectModeBranches;
 			// 0.12.0-free-route (owner's request 2026-12-22): + «از راه کانفیگ رایگان» after NAT64
-			Ok("REPRO Direct mode offers its exits (0.11.6 07d1fd2 cut it to one) + «کانفیگ رایگان»", d.Length == 5 && d.Select(o => o.Id).SequenceEqual(new[] { "race", "direct", "psiphon", "nat64", "free" }), string.Join(",", d.Select(o => o.Id)));
+			// 0.12.1-opera (owner's request 2026-12-22): + «از راه Opera (با سرور)» after «کانفیگ رایگان»
+			Ok("REPRO Direct mode offers its exits (0.11.6 07d1fd2 cut it to one) + «کانفیگ رایگان» + «Opera»", d.Length == 6 && d.Select(o => o.Id).SequenceEqual(new[] { "race", "direct", "psiphon", "nat64", "free", "opera" }), string.Join(",", d.Select(o => o.Id)));
 			Ok("first option is «خودکار (پیشنهادی)» (race)", d.Length > 0 && d[0].Id == "race" && d[0].Title == "خودکار (پیشنهادی)", d.Length > 0 ? d[0].Id + " " + d[0].Title : "");
 			Ok("default Direct exit is «خودکار» (race)", Methods.DirectBranch == "race", Methods.DirectBranch);
 			var dishonest = d.Where(o => o.Id != "direct" && (o.Title.Contains("مستقیم") || o.Title.Contains("بدون سرور"))).ToList();

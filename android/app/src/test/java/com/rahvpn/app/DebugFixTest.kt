@@ -33,12 +33,13 @@ class DebugFixTest {
         // 0.11.9 (exit-prefs ویندوز Methods.DirectModeBranches): چهار گزینه، اولی (پیش‌فرض) «خودکار»، برچسب‌های صادق
         val d = Routes.sections(Mode.Direct).single()
         // 0.12.0 (free-route ویندوز، درخواست مالک ۲۰۲۶-۱۲-۲۲): پنجمین گزینه «از راه کانفیگ رایگان (با سرور)» — هرگز «مستقیم»
-        assertEquals(listOf("race", "direct", "psiphon", "nat64", "free"), d.options.map { it.id })
-        assertEquals(listOf("خودکار (پیشنهادی)", "مستقیم (بدون سرور)", "از راه Psiphon (با سرور)", "از راه NAT64 (دروازهٔ عمومی)", "از راه کانفیگ رایگان (با سرور)"), d.options.map { it.title })
+        // 0.12.1-opera (درخواست مالک ۲۰۲۶-۱۲-۲۲): ششمین گزینه «از راه Opera (با سرور)» — هرگز «مستقیم»
+        assertEquals(listOf("race", "direct", "psiphon", "nat64", "free", "opera"), d.options.map { it.id })
+        assertEquals(listOf("خودکار (پیشنهادی)", "مستقیم (بدون سرور)", "از راه Psiphon (با سرور)", "از راه NAT64 (دروازهٔ عمومی)", "از راه کانفیگ رایگان (با سرور)", "از راه Opera (با سرور)"), d.options.map { it.title })
         assertEquals("direct.region", d.regionKey)
         assertEquals("race", MethodOpts().directBranch)
-        assertTrue(d.options.drop(1).none { it.title.contains("خودکار") } && !d.options[2].title.contains("بدون سرور") && !d.options[3].title.contains("بدون سرور") && !d.options[4].title.contains("مستقیم"))
-        assertEquals(listOf("race", "direct", "psiphon", "nat64", "free"), Routes.sections(Mode.Outline).single().options.map { it.id })
+        assertTrue(d.options.drop(1).none { it.title.contains("خودکار") } && !d.options[2].title.contains("بدون سرور") && !d.options[3].title.contains("بدون سرور") && !d.options[4].title.contains("مستقیم") && !d.options[5].title.contains("مستقیم"))
+        assertEquals(listOf("race", "direct", "psiphon", "nat64", "free", "opera"), Routes.sections(Mode.Outline).single().options.map { it.id })
     }
 
     // ── موج‌های شروع «خودکار» (پورت 6f0d008) ──

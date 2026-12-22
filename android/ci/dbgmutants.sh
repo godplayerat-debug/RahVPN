@@ -4,7 +4,7 @@
 # Optional: RUN='cmd' runs the tests instead of gradle (exit 0 = pass). 0.11.9: SHARD=k/m runs every m-th mutant from the k-th (CI matrix).
 set -u
 D=android/app/src/main/java/com/rahvpn/app
-RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.DebugFixTest --tests com.rahvpn.app.PlanTest --tests com.rahvpn.app.WiringTest --tests com.rahvpn.app.RaceJudgeTest --tests com.rahvpn.app.RouteCutTest --tests com.rahvpn.app.LatencyTest --tests com.rahvpn.app.BpbWarpTest --tests com.rahvpn.app.WarpscoutTest --tests com.rahvpn.app.ScanGateTest --tests com.rahvpn.app.EngineRecoveryTest --tests com.rahvpn.app.ConnTimeTest --tests com.rahvpn.app.LicensesTest --tests com.rahvpn.app.RaceScansTest --tests com.rahvpn.app.FreeConfigTest"}
+RUN=${RUN:-"gradle -p android -q testReleaseUnitTest --tests com.rahvpn.app.DebugFixTest --tests com.rahvpn.app.PlanTest --tests com.rahvpn.app.WiringTest --tests com.rahvpn.app.RaceJudgeTest --tests com.rahvpn.app.RouteCutTest --tests com.rahvpn.app.LatencyTest --tests com.rahvpn.app.BpbWarpTest --tests com.rahvpn.app.WarpscoutTest --tests com.rahvpn.app.ScanGateTest --tests com.rahvpn.app.EngineRecoveryTest --tests com.rahvpn.app.ConnTimeTest --tests com.rahvpn.app.LicensesTest --tests com.rahvpn.app.RaceScansTest --tests com.rahvpn.app.FreeConfigTest --tests com.rahvpn.app.OperaTest"}
 SHARD=${SHARD:-0/1}; SK=${SHARD%/*}; SM=${SHARD#*/}
 bad=0; n=0; i=0
 while IFS= read -r line; do

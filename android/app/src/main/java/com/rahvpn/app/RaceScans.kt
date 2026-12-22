@@ -30,7 +30,7 @@ class RaceScans(val totalSec: Int, val hasXray: Boolean, val gate: ScanGate, pri
         const val PLAIN = "wg4"
 
         /** (نام، آرگومان) موتورهای aether نامزدها و موتورهای WARP حالت ترکیبی. */
-        fun items(specs: List<Spec>): List<Pair<String, String>> = specs.flatMap { s -> listOf(s) + s.warps }.filter { it.kind == Spec.Kind.Aether }.map { it.name to it.args }
+        fun items(specs: List<Spec>): List<Pair<String, String>> = specs.flatMap { s -> listOf(s) + s.warps }.flatMap { listOfNotNull(it, it.under) }.filter { it.kind == Spec.Kind.Aether }.map { it.name to it.args }
 
         /** کدام اسکن‌ها برای این نامزدها لازم است: (BPB ساده؟، دروازه‌های BPB NAT64، کلیدهای warpscout). */
         fun needed(items: List<Pair<String, String>>): Triple<Boolean, List<String>, List<String>> = Triple(

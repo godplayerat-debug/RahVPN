@@ -73,6 +73,10 @@ object Routes {
     const val FREE_COUNTRY_KEY = FreeConfig.KEY
     /** 0.12.0-free-route: آیا راه خروج این حالت «کانفیگ رایگان» است (ردیف کشور کانفیگ نشان داده می‌شود)؟ */
     fun usesFree(m: Mode, o: MethodOpts) = m == Mode.Free || sections(m).any { o.pick(it.key) == FREE }
+    /** 0.12.1-opera (همان Methods.OperaRoute ویندوز): شناسهٔ راه خروج «Opera» در همان فهرست‌های دستی؛ هرگز در «خودکار». Opera همیشه از داخل روش انتخابی وصل می‌شود. */
+    const val OPERA = OperaPlan.ID
+    /** کلید منطقهٔ Opera (همان ویندوز opera.region). */
+    const val OPERA_REGION_KEY = OperaPlan.KEY
     /** Outline و اتصال مستقیم: شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند. */
     val EXIT = arrayOf(
         Opt("race", "خودکار (پیشنهادی)", "مستقیم واقعی (بدون سرور)، Psiphon و (با IPv6) NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
@@ -80,7 +84,9 @@ object Routes {
         Opt("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید"),
         Opt("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"),
         // 0.12.0 (پورت 0.12.0-free-route ویندوز، درخواست مالک ۲۰۲۶-۱۲-۲۲): «کانفیگ رایگان» مثل Psiphon / NAT64 — xray با کانفیگ انتخاب‌شده از داخل همین موتور
-        Opt(FREE, "کانفیگ رایگان", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل همین راهبرد عبور وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»"))
+        Opt(FREE, "کانفیگ رایگان", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل همین راهبرد عبور وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»"),
+        // 0.12.1-opera (درخواست مالک ۲۰۲۶-۱۲-۲۲): «Opera» مثل «کانفیگ رایگان» — opera-proxy از داخل راه عبور همین موتور به پراکسی رایگان Opera وصل می‌شود
+        Opt(OPERA, "Opera", "خروج از سرورهای رایگان Opera که از داخل همین راهبرد عبور وصل می‌شوند (مستقیم نیست)؛ منطقه پایین‌تر"))
     /**
      * 0.11.9 (پورت 0.11.6 exit-prefs ویندوز، Methods.DirectModeBranches — درخواست کاربر ۲۰۲۶-۱۲-۱۹): «راه خروج» حالت «اتصال مستقیم»
      * دوباره چهار گزینه با برچسب صادق و پیش‌فرض «خودکار» (مستقیم بی‌سرور، Psiphon و با IPv6 NAT64 با هم؛ خروجی خارجی ترجیح دارد).
@@ -91,21 +97,24 @@ object Routes {
         Opt("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)"),
         Opt("psiphon", "از راه Psiphon (با سرور)", "عبور با همین راهبرد و خروج از سرورهای Psiphon (مستقیم نیست)؛ کشور خروج را پایین‌تر انتخاب کنید"),
         Opt("nat64", "از راه NAT64 (دروازهٔ عمومی)", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"),
-        Opt(FREE, "از راه کانفیگ رایگان (با سرور)", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل ByeDPI وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»"))
+        Opt(FREE, "از راه کانفیگ رایگان (با سرور)", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل ByeDPI وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»"),
+        Opt(OPERA, "از راه Opera (با سرور)", "خروج از سرورهای رایگان Opera که از داخل ByeDPI وصل می‌شوند (مستقیم نیست)؛ منطقه پایین‌تر"))
     /** WireGuard / MASQUE / بخش WARP حالت Hybrid: WARP از چه راهی وصل شود. */
     val WARP = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "WARP مستقیم، WARP روی NAT64 (با IPv6) و WARP از داخل Psiphon هم‌زمان؛ اولی که وصل شد می‌ماند"),
         Opt("direct", "WARP مستقیم", "اتصال معمولی به دروازه‌های WARP کلادفلر روی IPv4"),
         Opt("nat64", "WARP روی NAT64", "دروازهٔ WARP از راه IPv6 و دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)"),
         Opt("psiphon", "WARP از داخل Psiphon", "اول Psiphon وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است"),
-        Opt(FREE, "WARP از داخل کانفیگ رایگان", "اول «کانفیگ رایگان» وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است"))
+        Opt(FREE, "WARP از داخل کانفیگ رایگان", "اول «کانفیگ رایگان» وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است"),
+        Opt(OPERA, "Opera از داخل WARP", "اول WARP وصل می‌شود و Opera از داخل آن؛ خروجی سرور Opera است (مستقیم نیست؛ منطقه پایین‌تر)"))
     /** بخش «اتصال مستقیم» حالت Hybrid. */
     val HYBRID_DIRECT = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "مثل قبل: اتصال مستقیم واقعی با ByeDPI، بدون هیچ سروری"),
         Opt("direct", "مستقیم (ByeDPI)", "فقط اتصال مستقیم خود شما با شکستن TLS؛ بدون سرور"),
         Opt("nat64", "روی NAT64", "سهم «مستقیم» از دروازهٔ عمومی NAT64 خارج می‌شود (فقط با اینترنت IPv6)"),
         Opt("psiphon", "از داخل Psiphon", "سهم «مستقیم» از Psiphon می‌رود؛ کشور خروج را پایین‌تر انتخاب کنید"),
-        Opt(FREE, "از داخل کانفیگ رایگان", "این سهم دیگر مستقیم نیست: از سرورهای عمومی «کانفیگ رایگان» می‌رود (کشور در حالت «کانفیگ رایگان»)"))
+        Opt(FREE, "از داخل کانفیگ رایگان", "این سهم دیگر مستقیم نیست: از سرورهای عمومی «کانفیگ رایگان» می‌رود (کشور در حالت «کانفیگ رایگان»)"),
+        Opt(OPERA, "از راه Opera", "این سهم دیگر مستقیم نیست: از سرورهای Opera می‌رود که از داخل ByeDPI وصل می‌شوند (منطقه پایین‌تر)"))
 
     fun sections(m: Mode): List<RouteSection> = when (m) {
         Mode.Outline -> listOf(RouteSection("outline.branch", "راه خروج", EXIT, "outline.region"))
@@ -140,9 +149,15 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
                 val helperPort: Int = 0, val engineArgs: String = "", val region: String? = null,
                 val warps: List<Spec> = emptyList(), val upstream: Spec? = null,
                 /** 0.12.0-free-route: پورت SOCKS xray «کانفیگ رایگان» که این aether از آن می‌گذرد (--upstream)؛ ۰ = هیچ. Hybrid: پورت بالادست مشترک. */
-                val freePort: Int = 0) {
-    /** Xray (0.12.0): «کانفیگ رایگان» — یک پروسهٔ libxray.so با کانفیگ انتخاب‌شده و پشتیبان‌های گرم. */
-    enum class Kind { Aether, Rah, Hybrid, Xray }
+                val freePort: Int = 0,
+                /** 0.12.1-opera: روش زیر Opera (Kind.Opera): opera-proxy روی port از SOCKS همین روش (under.port) شماره می‌گیرد. */
+                val under: Spec? = null) {
+    /** Xray (0.12.0): «کانفیگ رایگان» — یک پروسهٔ libxray.so با کانفیگ انتخاب‌شده و پشتیبان‌های گرم. Opera (0.12.1): libopera.so روی روش under. */
+    enum class Kind { Aether, Rah, Hybrid, Xray, Opera }
+    /** 0.12.1-opera: راه خروج Opera (opera-proxy روی روش under). */
+    val opera get() = kind == Kind.Opera
+    /** 0.12.1-opera: راه عبور rah-outline زیر Opera («…-opera-via»): آماده = تمام (بی NAT64، بی آزمون خروجی خودش). */
+    val operaBranch get() = kind == Kind.Rah && name.endsWith("-opera-via")
     /** 0.12.0-free-route: شاخهٔ Outline / مستقیم با خروج «کانفیگ رایگان» (xray روی port که از rah-outline روی helperPort می‌گذرد). */
     val freeBranch get() = kind == Kind.Rah && name.endsWith("-free")
     val psiphon get() = name.contains("psiphon")
@@ -150,14 +165,15 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
     val pure get() = kind == Kind.Rah && name.endsWith("-pure")
     /** WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon. */
     val reverse get() = "--psiphon-reverse" in args.split(" ")
-    val nat64 get() = kind == Kind.Rah && !psiphon && !pure && !freeBranch || kind == Kind.Aether && name.contains("nat64")
+    val nat64 get() = kind == Kind.Rah && !psiphon && !pure && !freeBranch && !operaBranch || kind == Kind.Aether && name.contains("nat64")
     /** خروجی غیرایرانی؟ (ویندوز: Psiphon || Nat64؛ روش‌های بدون سرور همیشه؛ gool/mim «WARP روی WARP» خروجی ایران دارند) */
-    val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> !pure; Kind.Hybrid -> false; Kind.Xray -> true }   // کانفیگ رایگان: فقط خروجی غیرایرانیِ تأییدشده (FreeConfig.exitOk)
+    val foreign get() = when (kind) { Kind.Opera -> true; Kind.Aether -> psiphon || nat64; Kind.Rah -> !pure; Kind.Hybrid -> false; Kind.Xray -> true }   // کانفیگ رایگان: فقط خروجی غیرایرانیِ تأییدشده (FreeConfig.exitOk)
 }
 
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
 object Plan {
     const val FREE = Routes.FREE
+    const val OPERA = Routes.OPERA   // 0.12.1-opera
     /** 0.12.0-free-route (پورت‌های RoutePlan ویندوز): WARP از داخل کانفیگ رایگان (aether 10824 روی xray 10892؛ ترکیبی aether 10864 روی xray 10894)،
      * بخش «مستقیم» ترکیبی از کانفیگ رایگان (xray 10874)، راه خروج Outline / مستقیم (xray 10848 / 10858 از داخل rah-outline 10876 / 10878). */
     const val FREE_WARP_PORT = 10824; const val FREE_WARP_XRAY_PORT = 10892; const val HYBRID_FREE_WARP_XRAY_PORT = 10894; const val HYBRID_UP_FREE_PORT = 10874
@@ -200,11 +216,15 @@ object Plan {
                 val ea = if (method == "direct") "-direct-strategy " + (if (m == auto) "auto" else o.directStrategy)
                     else if (m == auto) "-tls auto -dns auto" else "-tls ${o.outlineTls} -dns ${o.outlineDns}"
                 val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region(if (method == "outline") "outline.region" else "direct.region") else null
+                // 0.12.1-opera: Opera از داخل راه عبور همین موتور — rah-outline (بی NAT64، بی Psiphon) روی helperPort، opera-proxy روی port
+                if (branch == OPERA) { l.add(OperaPlan.over("$method-$branch", port, Spec(Spec.Kind.Rah, "$method-opera-via", "", helperPort, helperPort = helperPort, engineArgs = ea))); return }
                 l.add(Spec(Spec.Kind.Rah, "$method-$branch", "", port, helperPort = helperPort, engineArgs = ea, region = rg))
             }
             // 0.12.0-free-route: xray روی port (کانفیگ رایگان) که از راه عبور rah-outline روی helperPort شماره می‌گیرد (ciadpi روی helper+1)
             r("outline", FREE, FREE_OUTLINE_PORT, FREE_OUTLINE_HELPER)
             r("direct", FREE, FREE_DIRECT_PORT, FREE_DIRECT_HELPER)
+            r("outline", OPERA, OperaPlan.OUTLINE_PORT, OperaPlan.OUTLINE_VIA)   // 0.12.1-opera
+            r("direct", OPERA, OperaPlan.DIRECT_PORT, OperaPlan.DIRECT_VIA)
             r("outline", "pure", 10846, 10846)
             r("outline", "nat64", 10840, 10840)
             r("outline", "psiphon", 10844, 10842)
@@ -234,6 +254,7 @@ object Plan {
     fun rahBranches(method: String, sel: String, autoMode: Boolean, v6: Boolean, hasPsiphon: Boolean): List<String> {
         // 0.12.0-free-route: فقط شاخهٔ کانفیگ رایگان (از داخل راه عبور همین موتور)؛ هرگز در خودکار
         if (!autoMode && sel == FREE) return listOf(FREE)
+        if (!autoMode && sel == OPERA) return listOf(OPERA)   // 0.12.1-opera: فقط شاخهٔ Opera (از داخل راه عبور همین موتور)؛ هرگز در خودکار
         val s = if (autoMode) "legacy" else if (sel != "direct" && sel != "psiphon" && sel != "nat64") "race" else sel
         val l = ArrayList<String>()
         if (s == "race" || s == "direct") l.add("pure")
@@ -259,6 +280,9 @@ object Plan {
         val region = o.region(if (wg) "wg.region" else "masque.region")
         // 0.12.0-free-route: «WARP از داخل کانفیگ رایگان» — فقط وقتی انتخاب شده (هرگز در خودکار)
         if (sel == FREE) { l.add(Spec(Spec.Kind.Aether, "warp-via-free", freeUpstream(FREE_WARP_XRAY_PORT), FREE_WARP_PORT, freePort = FREE_WARP_XRAY_PORT)); return }
+        // 0.12.1-opera: «Opera از داخل WARP» — موتور WARP معمولی همین حالت (WireGuard / MASQUE روی HTTP/2) و Opera روی آن
+        if (sel == OPERA) { l.add(if (wg) OperaPlan.over("wg-opera", OperaPlan.WARP_PORT, Spec(Spec.Kind.Aether, "wg", "--wg", 10813))
+                                  else OperaPlan.over("masque-opera", OperaPlan.WARP_PORT, Spec(Spec.Kind.Aether, "masque", "--masque --h2", 10812))); return }
         if (sel == "auto" || sel == "direct") {
             if (wg) l.add(Spec(Spec.Kind.Aether, "wg", "--wg", 10813))
             else { l.add(Spec(Spec.Kind.Aether, "masque", "--masque --h2", 10812)); l.add(Spec(Spec.Kind.Aether, "masque-h3", "--masque", 10818)) }
@@ -284,6 +308,8 @@ object Plan {
                          warps.add(Spec(Spec.Kind.Aether, "hybrid-masque-nat64", "--masque --h2 --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[1].second, false)}", ports[1])) }
             "psiphon" -> warps.add(Spec(Spec.Kind.Aether, "hybrid-warp-via-psiphon", "--masque --h2 --psiphon-reverse", ports[0], region = o.region("hybrid.warpRegion")))
             FREE -> warps.add(Spec(Spec.Kind.Aether, "hybrid-warp-via-free", freeUpstream(HYBRID_FREE_WARP_XRAY_PORT), ports[0], freePort = HYBRID_FREE_WARP_XRAY_PORT))   // 0.12.0-free-route
+            // 0.12.1-opera: بخش WARP = Opera از داخل یک WireGuard (نشانی‌های BPB خودش)؛ موتور Hybrid به Opera شماره می‌گیرد
+            OPERA -> warps.add(OperaPlan.over("hybrid-wg-opera", OperaPlan.HYBRID_WARP_PORT, Spec(Spec.Kind.Aether, "hybrid-wg", "--wg", ports[0])))
             else -> {   // auto / direct: دو موتور مثل قبل؛ خودکار با IPv6 یک WireGuard روی NAT64 هم اضافه می‌کند
                 warps.add(Spec(Spec.Kind.Aether, "hybrid-wg", "--wg", ports[0])); warps.add(Spec(Spec.Kind.Aether, "hybrid-masque", "--masque --h2", ports[1]))
                 if (w == "auto" && v6) warps.add(Spec(Spec.Kind.Aether, "hybrid-wg-nat64", "--wg --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[0].second, true)}", ports[2]))
@@ -294,6 +320,8 @@ object Plan {
             "psiphon" -> if (hasPsiphon) Spec(Spec.Kind.Aether, "hybrid-up-psiphon", "--psiphon-only", 10872, region = o.region("hybrid.directRegion")) else null
             // 0.12.0-free-route: خود xray بالادست است؛ وقتی بخش WARP هم کانفیگ رایگان است، همان xray هر دو را می‌برد (یک انتخاب)
             FREE -> if (warps.any { it.freePort > 0 }) null else Spec(Spec.Kind.Xray, "hybrid-up-free", "", HYBRID_UP_FREE_PORT)
+            // 0.12.1-opera: opera-proxy از داخل یک راه عبور ByeDPI بی‌سرور خودش (rah-outline -mode direct) بالادست بخش «مستقیم» است
+            OPERA -> OperaPlan.over("hybrid-up-opera", OperaPlan.HYBRID_UP_PORT, Spec(Spec.Kind.Rah, "direct-hybrid-opera-via", "", OperaPlan.HYBRID_UP_VIA, helperPort = OperaPlan.HYBRID_UP_VIA, engineArgs = "-direct-strategy auto"))
             else -> null
         }
         val shared = if (o.pick("hybrid.direct") == FREE && up == null) warps.firstOrNull { it.freePort > 0 }?.freePort ?: 0 else 0

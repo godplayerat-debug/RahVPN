@@ -355,7 +355,7 @@ class RahVpnService : VpnService() {
         val cm = getSystemService(ConnectivityManager::class.java)
         // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ موتور بدون سرور: اولین اتصال‌ها از ciadpi و دروازه کندترند
         // 0.12.0 (TunCheck.PathFor ویندوز free-route): کانفیگ رایگان (balancer بهترین + ۳ پشتیبان) = قاعده و پنجرهٔ Psiphon
-        val end = System.currentTimeMillis() + (windowMs ?: VerifyRule.windowMs(w.psiphon, w.outline && !w.freeBranch, w.free || w.freeBranch))
+        val end = System.currentTimeMillis() + (windowMs ?: VerifyRule.windowMs(w.psiphon, w.outline && !w.freeBranch, w.free || w.freeBranch || w.opera))   // 0.12.1-opera: Opera = قاعدهٔ Psiphon (هر خروجی غیرایرانی)
         var last: Trace? = null
         while (System.currentTimeMillis() < end && my == gen) {
             @Suppress("DEPRECATION")

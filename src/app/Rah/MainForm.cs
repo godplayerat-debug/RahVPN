@@ -143,6 +143,10 @@ internal sealed class MainForm : Form
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
+	// 0.12.1-opera: «منطقهٔ Opera» row (when a manual exit of the mode is Opera; methods.txt opera.region)
+	readonly Label operaLbl, operaDesc; readonly ComboBox operaCombo; bool operaShown;
+	/// <summary>0.12.1-opera: Opera's regions (EU default, AS, AM).</summary>
+	internal static readonly Opt[] OperaRegions = OperaPlan.Regions.Select(r => new Opt(r.Code, r.Title, r.Desc + " — Opera از داخل روش انتخابی وصل می‌شود؛ مستقیم نیست", r.Desc)).ToArray();
 	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
 	readonly System.Windows.Forms.Timer remoteTimer = new() { Interval = 3600_000 }, beatTimer = new() { Interval = 600_000 };
@@ -419,6 +423,8 @@ internal sealed class MainForm : Form
 		for (int k = 0; k < 2; k++) { int kj = k; rt[k].SelectedIndexChanged += (s, e) => RouteChanged(kj); }
 		freeLbl = OL("کشور کانفیگ"); freeCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), FreeCountries); freeDesc = OD();
 		freeCombo.SelectedIndexChanged += (s, e) => FreeChanged();
+		operaLbl = OL("منطقهٔ Opera"); operaCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), OperaRegions); operaDesc = OD(); // 0.12.1-opera
+		operaCombo.SelectedIndexChanged += (s, e) => OperaChanged();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -567,8 +573,8 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
-		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, freeLbl, freeDesc }) if (l != null) l.ForeColor = Theme.Dim;
+		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo } : new ComboBox[0]).Concat(operaCombo != null ? new[] { operaCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, freeLbl, freeDesc, operaLbl, operaDesc }) if (l != null) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
 		about.LinkColor = Theme.Accent; about.ActiveLinkColor = Theme.Fg;
@@ -711,6 +717,7 @@ internal sealed class MainForm : Form
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc });
+		move.AddRange(new Control[] { operaLbl, operaCombo, operaDesc }); // 0.12.1-opera
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -766,6 +773,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
+			if (operaCombo != null) foreach (var c in new Control[] { operaLbl, operaCombo, operaDesc }) c.Top = 0;
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -791,6 +799,7 @@ internal sealed class MainForm : Form
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
 		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs
+		if (operaCombo != null && operaShown) Row(operaLbl, operaCombo, operaDesc); // 0.12.1-opera
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
 	}
@@ -1119,6 +1128,9 @@ internal sealed class MainForm : Form
 		// سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر
 		using var cap = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		cap.CancelAfter(RaceBudget.Of(Methods.ScanSeconds, Methods.ConnectSeconds).AttemptCap(over ?? (Mode)Math.Max(0, mode.SelectedIndex))); // 0.11.6: با «مهلت اتصال» کاربر
+		// 0.12.1-opera: an Opera exit gets OperaPlan.ExtraSec more in the race → the attempt cap moves with it
+		{ var om = over ?? (Mode)Math.Max(0, mode.SelectedIndex); int ox = OperaPlan.ExtraFor(om, Methods.OutlineBranch, Methods.DirectBranch, Methods.Route);
+		  if (ox > 0) cap.CancelAfter(RaceBudget.Of(Methods.ScanSeconds, Methods.ConnectSeconds).AttemptCap(om) + TimeSpan.FromSeconds(ox)); }
 		var t0 = new Tunnel(); tunnel = t0;
 		// مقادیر رابط روی همین thread خوانده می‌شوند (نه داخل Task.Run)
 		int mi = over.HasValue ? (int)over.Value : Math.Max(0, mode.SelectedIndex); bool ir = irDirect; var token = cap.Token;
@@ -1144,7 +1156,7 @@ internal sealed class MainForm : Form
 				foreach (var (rk, gk) in RouteSlots((Mode)mi))
 				{
 					var o = Methods.Find(rk == "hybrid.direct" ? Methods.HybridDirectRoutes : Methods.WarpRoutes, Methods.Route(rk));
-					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : o.Id == Methods.FreeRoute ? " • کشور کانفیگ رایگان: " + FreeConfig.Title(Methods.FreeCountry) : ""));
+					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : o.Id == Methods.FreeRoute ? " • کشور کانفیگ رایگان: " + FreeConfig.Title(Methods.FreeCountry) : o.Id == Methods.OperaRoute ? " • منطقهٔ Opera: " + OperaPlan.Title(Methods.OperaRegion) : ""));
 				}
 				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
@@ -1623,6 +1635,15 @@ internal sealed class MainForm : Form
 				freeDesc.Text = fs.Hint; optTip.SetToolTip(freeDesc, fs.Desc + " — منبع: github.com/" + FreeConfig.Repo + " (MIT)");
 			}
 			if (freeCombo != null) freeLbl.Visible = freeCombo.Visible = freeDesc.Visible = freeShown;
+			// 0.12.1-opera: «منطقهٔ Opera» row whenever a manual exit of this mode is Opera (one setting for all of them)
+			operaShown = operaCombo != null && OperaPlan.Chosen(m, Methods.OutlineBranch, Methods.DirectBranch, Methods.Route);
+			if (operaShown)
+			{
+				var os = Methods.Find(OperaRegions, OperaPlan.Region(Methods.OperaRegion));
+				operaCombo.SelectedItem = os;
+				operaDesc.Text = os.Hint; optTip.SetToolTip(operaDesc, os.Desc + $" — github.com/{OperaPlan.Repo} (MIT)");
+			}
+			if (operaCombo != null) operaLbl.Visible = operaCombo.Visible = operaDesc.Visible = operaShown;
 		}
 		finally { optLoading = was; }
 	}
@@ -1634,6 +1655,16 @@ internal sealed class MainForm : Form
 		Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? "";
 		Methods.Save();
 		Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + " (از اتصال بعدی)");
+		UpdateRegion();
+	}
+
+	/// <summary>0.12.1-opera: region of every «Opera» exit changed (methods.txt opera.region; from the next connection).</summary>
+	void OperaChanged()
+	{
+		if (optLoading || loading || operaCombo == null) return;
+		Methods.OperaRegion = OperaPlan.Region((operaCombo.SelectedItem as Opt)?.Id);
+		Methods.Save();
+		Log("Opera: منطقهٔ " + OperaPlan.Title(Methods.OperaRegion) + " (از اتصال بعدی)");
 		UpdateRegion();
 	}
 
@@ -1657,7 +1688,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; if (operaCombo != null) operaCombo.Enabled = on; } // 0.12.1-opera: + «منطقهٔ Opera»
 	bool loading;
 	void LoadSettings()
 	{

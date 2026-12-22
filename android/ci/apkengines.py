@@ -3,7 +3,7 @@
 # «کانفیگ رایگان» + BPB WireGuard engine) and libwarpscout.so (warpscout MASQUE scan) — and the licence text of every bundled
 # component in assets/licenses (the in-app «درباره و مجوزها» list, Licenses.kt). Usage: python3 android/ci/apkengines.py APK...
 import re, sys, zipfile
-ENGINES = ["libaether.so", "libpsiphon.so", "libxray.so", "libwarpscout.so", "libhev-socks5-tunnel.so", "librahoutline.so", "libciadpi.so"]
+ENGINES = ["libaether.so", "libpsiphon.so", "libxray.so", "libwarpscout.so", "libhev-socks5-tunnel.so", "librahoutline.so", "libciadpi.so", "libopera.so"]  # 0.12.1-opera: + libopera.so (opera-proxy)
 src = open("android/app/src/main/java/com/rahvpn/app/Licenses.kt", encoding="utf-8").read()
 files = re.findall(r'"([A-Za-z0-9._-]+\.(?:txt|md))" to "', src)
 bad = []

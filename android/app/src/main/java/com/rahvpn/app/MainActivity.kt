@@ -402,6 +402,8 @@ class MainActivity : Activity() {
         }
         // 0.12.0 (free-route ویندوز): کشور «کانفیگ رایگان» در حالت خودش و در هر حالتی که راه خروجش کانفیگ رایگان است
         if (Routes.usesFree(m, o)) row("کشور کانفیگ", FreeConfig.OPTIONS, FreeConfig.country(o.route[Routes.FREE_COUNTRY_KEY])) { x, id -> x.with(Routes.FREE_COUNTRY_KEY, id) }
+        // 0.12.1-opera (همان ویندوز): «منطقهٔ Opera» در هر حالتی که راه خروج دستی‌اش Opera است (اروپا پیش‌فرض، آسیا، آمریکا)
+        if (OperaPlan.chosen(m, o)) row("منطقهٔ Opera", OperaPlan.REGIONS, OperaPlan.region(o.route[Routes.OPERA_REGION_KEY])) { x, id -> x.with(Routes.OPERA_REGION_KEY, id) }
         when (m) {
             Mode.Direct -> row("راهبرد ByeDPI", Methods.DIRECT_STRATEGIES, o.directStrategy) { x, id -> x.copy(directStrategy = id) }
             Mode.Outline -> {

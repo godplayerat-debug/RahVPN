@@ -1,7 +1,7 @@
 name: RahVPN Android
 on:
   push:
-    branches: [dev, feature/android-0.12.0]
+    branches: [dev, feature/android-0.12.0, feature/opera-exit-0.12.1]
     paths: ['android/**', '.github/workflows/android.yml', 'src/outline/**']
   workflow_dispatch:
 jobs:
@@ -63,6 +63,16 @@ jobs:
           rm -rf /tmp/wsx && mkdir -p /tmp/wsx && tar xzf /tmp/ws.tgz -C /tmp/wsx warpscout
           echo "0b7d53e926171669a4a18084d0f882f5dc813e4b5bfe51829c0a389b6fd74aba  /tmp/wsx/warpscout" | sha256sum -c
           cp /tmp/wsx/warpscout android/app/src/main/jniLibs/arm64-v8a/libwarpscout.so
+      - name: Fetch opera-proxy v1.33.0 (MIT, Alexey71/opera-proxy) android-arm64 / android-arm releases (sha256-pinned) -> jniLibs/<abi>/libopera.so (0.12.1-opera; x86_64 built below)
+        run: |
+          set -e
+          fo() { # $1=asset $2=abi $3=sha256
+            curl -fsSL -o /tmp/op "https://github.com/Alexey71/opera-proxy/releases/download/v1.33.0/$1"
+            echo "$3  /tmp/op" | sha256sum -c
+            cp /tmp/op android/app/src/main/jniLibs/$2/libopera.so
+          }
+          fo opera-proxy.android-arm64 arm64-v8a 9ea31f1d1d0bea072da30ae18bd2c29b18332e18d47ada2bcf63d3acf94b4e54
+          fo opera-proxy.android-arm armeabi-v7a b1f88cabc69edd10ce89a12183724b311b33a46c9e573a0c5f8641de83befb40
       - name: Engine pin guard (0.11.6a — the Android engine must carry DNS-over-TCP-53, relay, DoH-share, Hybrid warm-up, Google-sanctions and -direct-upstream fixes)
         run: bash android/ci/enginepin.sh desktop/src/outline
       - uses: actions/setup-go@v5
@@ -79,7 +89,7 @@ jobs:
           go mod verify
           for t in "arm64 arm64-v8a aarch64-linux-android24" "arm armeabi-v7a armv7a-linux-androideabi24" "amd64 x86_64 x86_64-linux-android24"; do
             set -- $t
-            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.12.0-android" \
+            CGO_ENABLED=1 CC=$TC/$3-clang GOOS=android GOARCH=$1 GOARM=7 go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.12.1-android" \
               -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/$2/librahoutline.so" .
           done
           file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/librahoutline.so
@@ -110,6 +120,19 @@ jobs:
           done
           file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/libwarpscout.so
           ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/
+      - name: Build opera-proxy v1.33.0 for x86_64 (0.12.1-opera — no official android-amd64 build; tag commit cb98a6d pinned, GOOS=android GOARCH=amd64 + NDK r27 clang, like warpscout)
+        run: |
+          set -e
+          git clone -q https://github.com/Alexey71/opera-proxy /tmp/op-src
+          cd /tmp/op-src && git checkout -q cb98a6d50f39dc6af13df446d6064aa083aefcf9
+          test "$(git rev-parse HEAD)" = cb98a6d50f39dc6af13df446d6064aa083aefcf9
+          go mod verify
+          NDK=$(ls -d $ANDROID_HOME/ndk/27.* 2>/dev/null | sort -V | tail -1)
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          CGO_ENABLED=1 CC=$TC/x86_64-linux-android24-clang GOOS=android GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags "-s -w" \
+            -o "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/x86_64/libopera.so" .
+          file "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/libopera.so
+          ls -la "$GITHUB_WORKSPACE"/android/app/src/main/jniLibs/*/libopera.so
       - name: Generated Xray configs pass «xray run -test» (0.12.0 — free-config scan / engine / via-engine, BPB scan / engine / NAT64; written by the unit tests' RAH_XRAY_CFGOUT, checked with the official linux-64 build of the same version)
         run: |
           set -e

@@ -28,9 +28,9 @@ RahVpnService.kt|||service-no-restart|||                    if (my == gen && !re
 RahVpnService.kt|||service-240s-cap|||        val capMs = ConnectWait.attemptCap(mode, wait) * 1000L|||        val capMs = 240_000L
 Engines.kt|||race-no-waves|||            StartPlan.delays(all.map { it.spec }).forEachIndexed { i, d -> all[i].startAfter(d) }|||
 Engines.kt|||race-no-port-wait|||            val busy = waitPortsFree(all.flatMap { it.localPorts })|||            val busy = emptyList<Int>()
-Engines.kt|||race-fixed-deadline|||            val deadline = budget.giveUpAtMs(mode); val selectBy|||            val deadline = Plan.deadline(mode) * 1000L; val selectBy
+Engines.kt|||race-fixed-deadline|||            val deadline = budget.giveUpAtMs(mode) + OperaPlan.extraSec(mode, opts) * 1000L; val selectBy|||            val deadline = Plan.deadline(mode) * 1000L; val selectBy
 Engines.kt|||pure-rejects-iran|||                    if (!hybrid && !pure && t.loc.equals("IR", ignoreCase = true)) {|||                    if (!hybrid && t.loc.equals("IR", ignoreCase = true)) {
-Engines.kt|||pure-gets-nat64|||                val n64 = if (v6 && !spec.pure && !spec.freeBranch) listOf(|||                val n64 = if (v6 && !spec.freeBranch) listOf(
+Engines.kt|||pure-gets-nat64|||                val n64 = if (v6 && !spec.pure && !spec.freeBranch && !spec.operaBranch) listOf(|||                val n64 = if (v6 && !spec.freeBranch && !spec.operaBranch) listOf(
 Engines.kt|||rah-ignores-wave|||            if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() }\n            // 0.12.0-throttle|||            // 0.12.0-throttle
 Plan.kt|||psiphon-dir-not-shared|||    fun key(name: String) = when (name) { "hybrid-warp-via-psiphon" -> "warp-via-psiphon"; "hybrid-up-psiphon" -> "psiphon"; else -> name }|||    fun key(name: String) = name
 Plan.kt|||psiphon-no-seed|||        if (from == null || to.exists() || !from.isDirectory) return false|||        if (from == null || to.exists() || !from.isDirectory) return false\n        if (to.path.isNotEmpty()) return false
