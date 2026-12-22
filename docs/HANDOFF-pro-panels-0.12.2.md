@@ -3,6 +3,71 @@
 Created 2026-12-22 22:27 Tehran (+03:30). Base = feature/android-0.12.0 head (= 0.12.0 release code: Windows 0f5f22e content, Android ea4ffcd).
 STATUS: NOTHING IMPLEMENTED YET. Only this file exists. Next agent starts here.
 
+## Shared decisions (Windows worker, 2026-12-22 22:40; Android agent: follow these exactly)
+Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workflows/rahvpn.yml, root docs) on THIS branch; Android (android/**,
+.github/workflows/android.yml) on feature/pro-panels-0.12.2-android, merged into this branch at the end. Windows deliverable = x64/arm64/universal zips only.
+
+### BPB panel pin
+- bia-pain-bache/BPB-Worker-Panel **v5.1.1** (GPL-3.0), asset `worker.js`, 404293 bytes,
+  sha256 `5f411c31573542a609d5172a3d2230cd8c84e709166e68dfe7211504d7634598`
+  (https://github.com/bia-pain-bache/BPB-Worker-Panel/releases/download/v5.1.1/worker.js). The file is BUNDLED (not downloaded at runtime:
+  GitHub is often blocked in Iran). Windows: src/app/bpb/worker.js as EmbeddedResource `Rah.bpb.worker.js`; Android: assets/bpb/worker.js.
+  A unit test checks the bundled file's sha256 == pin. Licence: licenses/BPB-Worker-Panel-LICENSE.txt (GPL-3.0) + BPB-Worker-Panel-NOTICE.md
+  (Android: assets/licenses/BPB-Worker-Panel.LICENSE-GPL-3.0.txt + .NOTICE.md, SOURCES.md entry).
+- v5 has NO env vars (UUID / TR_PASS env => the worker throws). Settings are embedded as a JS prefix, exactly like BPB-Wizard v3 (internal/script.go):
+  `// <email>\n// <UTC timestamp>\n// @ts-nocheck\n<junk vars>\nconst EMBEDED_SETTINGS = <json>;<worker.js>`
+  json keys in this order: accID, accEmail, apiToken, vlUUID, trPass, securePath, proxyIpMode ("proxyip"), proxyIPs ([]), prefixes ([]),
+  fallback (""), dohUrl (""), mainDomain ("<worker>.<sub>.workers.dev"). Junk = 50–150 lines `let __v_<rand>_<i> = <n>;` (wizard does this to
+  vary the script hash). NOTE: BPB embeds the user's API token in the script (BPB design: the panel redeploys itself on settings changes) — say so in the UI.
+- Generators: vlUUID = random UUID v4; trPass = 16–32 chars of `A-Za-z0-9!@$&*_-+;:,.`; securePath = 16–32 chars of `A-Za-z0-9-_`;
+  worker name = `rah-bpb-` + 8 chars `a-z0-9`; panel password = 14 chars, at least one upper, lower, digit (A-Za-z0-9 only);
+  new workers.dev subdomain (only if the account has none) = `rah` + 12 chars `a-z0-9`.
+
+### Cloudflare token
+- Required permissions: Account → **Workers Scripts: Edit**, Account → **Workers KV Storage: Edit**, Account → **Account Settings: Read**,
+  User → **User Details: Read** (email = BPB panel username). Token-create link shown in the UI (BPB-Wizard style):
+  `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=[{"key":"workers_scripts","type":"edit"},{"key":"workers_kv_storage","type":"edit"},{"key":"account_settings","type":"read"},{"key":"user_details","type":"read"}]&accountId=*&zoneId=all&name=RahVPN-BPB` (query URL-encoded).
+- API base `https://api.cloudflare.com/client/v4`, header `Authorization: Bearer <token>`; every reply `{success, errors[{code,message}], result}`.
+- Verify: `GET /user/tokens/verify` → result.status must be "active" (else E134). `GET /accounts` → result[].{id,name} (empty → E135).
+  `GET /user` → result.email (fails / empty → E135 «دسترسی User Details: Read لازم است»). First account is selected; a chooser when >1.
+- Deploy («ساخت پنل BPB»), account A, worker N:
+  1. `GET /accounts/A/workers/subdomain` → result.subdomain; if it fails or is empty: `PUT /accounts/A/workers/subdomain` `{"subdomain":"rah…"}`.
+  2. `POST /accounts/A/storage/kv/namespaces` `{"title":"N-kv"}` → result.id = K.
+  3. `PUT /accounts/A/workers/scripts/N` multipart/form-data: part `metadata` (application/json)
+     `{"main_module":"worker.js","compatibility_date":"<UTC yyyy-MM-dd>","compatibility_flags":["nodejs_compat"],"bindings":[{"type":"kv_namespace","name":"kv","namespace_id":"K"}]}`
+     and part `worker.js` (filename worker.js, Content-Type `application/javascript+module`) = built script.
+  4. `POST /accounts/A/workers/scripts/N/subdomain` `{"enabled":true}`.
+  5. `PUT /accounts/A/storage/kv/namespaces/K/values/pwd` body = panel password (text/plain) → panel login works at once (username = email).
+  Any failed step → E136 with the step name + Cloudflare's error message. Result:
+  panel URL `https://N.<sub>.workers.dev/<securePath>/panel`, subscription URL `https://N.<sub>.workers.dev/<securePath>/sub/raw?app=xray`
+  (plain or base64 vless/trojan links — parsed by the existing FreeConfig parser). A fresh workers.dev subdomain may need 1–5 min to resolve.
+- Stored panel: Windows `%LOCALAPPDATA%\RahVPN\id\bpb\panel.txt` (key=value lines: name, account, email, host, path, password, kv, created);
+  token `id\bpb\cf.txt` (cf.token, cf.account, cf.email). Android: same keys in SharedPreferences.
+
+### Settings / modes
+- `pro.enabled` (default false/0). Windows: `%LOCALAPPDATA%\RahVPN\pro.txt` line `pro.enabled=1`; Android: prefs boolean `pro.enabled`.
+  OFF = exactly 0.12.0 (no tabs, no «پنل‌ها», no BPB chip; a saved BPB mode falls back to «خودکار»).
+- Mode «کانفیگ‌های BPB»: appended to the Mode enum (Windows Mode.Bpb = 9; Android Mode.Bpb = 10, after Free). Manual only, never in Auto/Foreign.
+  Runs like «کانفیگ رایگان» (same staged pick: handshake → real request through xray + non-IR exit → 256 KB, best + 3 warm backups) but the
+  links come only from the user's saved BPB configs (Windows `id\bpb\configs.txt`, one link per line, dedup by FreeConfig.KeyOf; Android prefs
+  `bpb.configs`). Own xray port **10898**, own history folder id/bpb. Country = any non-Iranian exit. TUN check = Psiphon rule (like Free).
+- Adding configs (any time, from «پنل‌ها» and from the BPB mode row): «دریافت از پنل» (GET subscription URL of the saved panel, or a URL the user
+  pastes) or «چسباندن کانفیگ» (vless:// trojan:// vmess:// ss:// lines or base64). Unsupported lines ignored; count reported.
+
+### Error codes
+Windows: E134 توکن کلادفلر پذیرفته نشد • E135 حساب/ایمیل کلادفلر خوانده نشد (دسترسی کم) • E136 ساخت پنل BPB ناموفق •
+E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانفیگ BPB ذخیره نشده • E139 هیچ کانفیگ BPB جواب نداد. Android: E140–E145 in the same order.
+
+### Persian UI strings (use verbatim)
+- Settings switch: «گزینه‌های حرفه‌ای» — hint «بخش «پنل‌ها» و حالت «کانفیگ‌های BPB» (پیش‌فرض: خاموش)».
+- Section/tab: «پنل‌ها»; main tab: «اتصال». Chip/mode: «کانفیگ‌های BPB»; Windows mode name «کانفیگ‌های BPB (پنل خودتان روی کلادفلر)».
+- Token step: title «توکن API کلادفلر», hint «توکن با دسترسی Workers Scripts و Workers KV (ویرایش)، Account Settings و User Details (خواندن)»,
+  link «ساخت توکن در کلادفلر», button «بررسی توکن», ok «حساب کلادفلر پذیرفته شد: {email}», button «حذف توکن».
+- «ساخت پنل BPB» (button), progress «در حال ساخت پنل BPB… ({step})», done «پنل BPB ساخته شد», labels «نشانی پنل», «نام کاربری»,
+  «رمز پنل», «نشانی اشتراک», buttons «کپی», «باز کردن پنل»; note «توکن کلادفلر داخل اسکریپت پنل ذخیره می‌شود (روش خود BPB)».
+- Configs: «افزودن کانفیگ BPB», «دریافت از پنل», «چسباندن کانفیگ», «{n} کانفیگ تازه اضافه شد (مجموع {t})», «پاک کردن همهٔ کانفیگ‌های BPB»,
+  connecting text «کانفیگ‌های BPB: آزمون کانفیگ‌های پنل شما…», mode note «کانفیگ‌های پنل BPB خودتان (روی حساب کلادفلر شما)؛ مستقیم نیست.»
+
 ## Owner request (2026-12-22, verbatim intent)
 1. Drop Opera. The Opera work (feature/opera-exit-0.12.1, green c873a04) is ABANDONED — do not merge it; this branch is based on 0.12.0 without Opera.
 2. Settings: add an on/off switch «گزینه‌های حرفه‌ای» (default OFF). OFF = app exactly as 0.12.0.
@@ -21,4 +86,5 @@ STATUS: NOTHING IMPLEMENTED YET. Only this file exists. Next agent starts here.
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-22 22:40 (Windows worker): split agreed (Windows here, Android on feature/pro-panels-0.12.2-android). Shared decisions section written (BPB v5.1.1 pin, token permissions, API flow, keys, E134–E139/E140–E145, strings). Windows code starts now.
 - 2026-12-22 22:27: branch + this file created. Estimate 6–10 h. Nothing else done.
