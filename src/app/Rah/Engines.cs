@@ -175,6 +175,8 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool Hybrid;
 	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» — xray with the picked public config (+ warm backups) on FreeConfig.EnginePort.</summary>
 	internal readonly bool Free;
+	/// <summary>0.12.2-pro-panels: «کانفیگ‌های BPB» — a Free-style xray whose links are the user's saved BPB configs (BpbPanel.LoadConfigs), own port and folder.</summary>
+	internal bool BpbConfigs;
 	/// <summary>
 	/// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as a manual exit like Psiphon / NAT64 — the xray (picked free config) this
 	/// method needs first: WARP through it (aether --upstream), the hybrid «مستقیم» part from it, or the Outline / Direct exit through it
@@ -594,7 +596,7 @@ internal sealed class Candidate : IDisposable
 	internal volatile bool CfFront;
 	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
 	internal string Title => CfPlan.Title(BaseTitle, CfFront);
-	internal string BaseTitle => Free ? "کانفیگ رایگان" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => BpbConfigs ? BpbPanel.ModeTitle : Free ? "کانفیگ رایگان" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -611,6 +613,12 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.Free)
 		{
 			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true));
+			return l;
+		}
+		// 0.12.2-pro-panels: «کانفیگ‌های BPB» is one manual method too (never in Auto / Foreign): xray on the user's own BPB configs
+		if (m == Mode.Bpb)
+		{
+			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true, "bpb", BpbPanel.EnginePort) { BpbConfigs = true });
 			return l;
 		}
 		// v0.12.0: حالت ترکیبی فقط یک موتور دارد (در «خودکار» مسابقه نمی‌دهد)
@@ -693,6 +701,7 @@ internal sealed class Candidate : IDisposable
 	internal async Task<bool> RunAsync(CancellationToken ct)
 	{
 		if (Outline) return await RunRahAsync(ct);
+		if (BpbConfigs) return await RunBpbAsync(ct);
 		if (Free) return await RunFreeAsync(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
@@ -782,6 +791,55 @@ internal sealed class Candidate : IDisposable
 				Trace = t; Took = sw.Elapsed; return true;
 			}
 			Why = $"[{Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد";
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+
+	/// <summary>
+	/// 0.12.2-pro-panels: «کانفیگ‌های BPB» — the same staged pick as «کانفیگ رایگان» (FreeConfigScan: handshake → real request + non-Iranian exit
+	/// through Xray → 256 KB) but only over the user's saved BPB configs (no list download), then xray with the best + warm backups on BpbPanel.EnginePort.
+	/// </summary>
+	async Task<bool> RunBpbAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			var dir = BpbPanel.Dir(Paths.Root);
+			var links = BpbPanel.LoadConfigs(dir);
+			if (links.Count == 0) { Why = Err.Note(BpbPanel.NoConfigs, "در بخش «پنل‌ها» کانفیگ BPB اضافه کنید"); return false; }
+			var io = RealFreeIo(dir);
+			var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);
+			Stage = "آزمون کانفیگ‌های BPB";
+			var o = await FreeConfigScan.RunAsync(io, "", budget, ct, links);
+			foreach (var line in o.Lines) FreeLog?.Report(line);
+			if (o.Ranked.Count == 0)
+			{
+				var w = (o.Why ?? "|").Split(new[] { '|' }, 2);
+				Why = Err.Note(BpbPanel.NoneWorked, (w.Length > 1 ? w[1] : "") + $" ({links.Count} کانفیگ)"); return false;
+			}
+			var cfg = Path.Combine(dir, "xray-bpb.json");
+			File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port), new UTF8Encoding(false));
+			lock (pl) { args = $"run -c \"{cfg}\""; }
+			PeerNote = $"{o.Ranked[0].Proto} {o.Ranked[0].Host} + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان";
+			Stage = "اتصال کانفیگ BPB انتخاب‌شده";
+			if (!Spawn(ct)) return false;
+			int irHits = 0;
+			while (sw.Elapsed.TotalSeconds < 180)
+			{
+				await Task.Delay(700, ct);
+				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray بسته شد (لاگ aether-{Name}.log)"; return false; }
+				var t = await ProbeTraceAsync(Port, 7000, ct);
+				if (t == null) continue;
+				if (!FreeConfig.ExitOk("", t.Loc))
+				{
+					Stage = "خروجی ایران";
+					if (++irHits >= 3) { Why = Err.Note(BpbPanel.NoneWorked, $"خروجی {t.Loc}"); return false; }
+					continue;
+				}
+				Trace = t; Took = sw.Elapsed; return true;
+			}
+			Why = $"[{Err.RaceFailed}] کانفیگ BPB انتخاب‌شده در مهلت جواب نداد";
 		}
 		catch (OperationCanceledException) { }
 		return false;
@@ -1220,6 +1278,7 @@ internal sealed class Tunnel : IDisposable
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
 		if (mode == Mode.Free && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs
+		if (mode == Mode.Bpb && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.2-pro-panels
 		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		var lv = budget.Level;

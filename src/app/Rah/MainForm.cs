@@ -158,6 +158,9 @@ internal sealed class MainForm : Form
 	readonly System.Diagnostics.Stopwatch rateSw = new();
 	readonly TextBox logBox;
 	readonly ToolStripMenuItem irItem, thSys, thLight, thDark;
+	// 0.12.2-pro-panels: «گزینه‌های حرفه‌ای» (pro.txt, default off) → «پنل‌ها» section (icon tabs «اتصال» / «پنل‌ها») and the «کانفیگ‌های BPB» chip
+	readonly ToolStripMenuItem proItem; bool pro; int section;
+	readonly Chip bpbChip, tabMain, tabPanels; PanelsPage panels;
 	ToolStripMenuItem[] scanItems, waitItems, kindItems;
 	/// <summary>0.11.6 exit-prefs: تنظیم «نوع اتصال» (اسکن کامل تا زمان تعیین‌شده / اسکن سریع و اتصال سریع)؛ ذخیره در methods.txt (scan.kind).</summary>
 	void SetFullScan(bool full)
@@ -311,7 +314,9 @@ internal sealed class MainForm : Form
 		kindMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowImageMargin = false;
 		kindMenu.DropDown.Renderer = new DarkRenderer();
 		kindMenu.DropDownOpening += (s, e) => { foreach (var it in kindItems) it.Checked = (bool)it.Tag == Methods.FullScan; };
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, kindMenu, new ToolStripSeparator(), fix, copy, logs });
+		proItem = new ToolStripMenuItem(BpbPanel.ProTitle) { CheckOnClick = true, Checked = false, ToolTipText = BpbPanel.ProHint, Name = "proItem" };
+		proItem.Click += (s, e) => SetPro(proItem.Checked, true);
+		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, kindMenu, proItem, new ToolStripSeparator(), fix, copy, logs });
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
 		gear.FlatAppearance.BorderSize = 0; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.AccessibleName = "تنظیمات";
@@ -363,6 +368,7 @@ internal sealed class MainForm : Form
 		modeLbl = Lbl("حالت اتصال", Theme.F(9f, FontStyle.Bold), Theme.Dim, 22, 508, 160, 20); Controls.Add(modeLbl);
 		mode = Combo(new Rectangle(0, 0, 10, 10)); mode.Visible = false;
 		mode.Items.AddRange(ModeNames);
+		mode.Items.Add(BpbPanel.ModeName); // 0.12.2-pro-panels: Mode.Bpb = 9 (its chip and selection only with «گزینه‌های حرفه‌ای»)
 		Controls.Add(mode);
 		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
@@ -378,6 +384,15 @@ internal sealed class MainForm : Form
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
 		}
+		// 0.12.2-pro-panels: «کانفیگ‌های BPB» chip — a full-width third row, shown only with «گزینه‌های حرفه‌ای» (off = the 0.12.0 two rows)
+		bpbChip = new Chip { Text = BpbPanel.ModeTitle, Index = (int)Mode.Bpb, Bounds = new Rectangle(18, 610, W - 36, 34), Font = Theme.F(9.5f, FontStyle.Bold), Visible = false, Name = "bpbChip" };
+		bpbChip.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
+		Controls.Add(bpbChip); chips = chips.Append(bpbChip).ToArray();
+		// 0.12.2-pro-panels: section tabs on both sides of the status pill (only with «گزینه‌های حرفه‌ای»)
+		tabMain = new Chip { Text = "⌂ " + BpbPanel.MainTitle, Bounds = new Rectangle(16, 68, 82, 28), Font = Theme.F(8.5f, FontStyle.Bold), Visible = false, Selected = true, Name = "tabMain", AccessibleName = BpbPanel.MainTitle };
+		tabPanels = new Chip { Text = "▦ " + BpbPanel.PanelsTitle, Bounds = new Rectangle(W - 98, 68, 82, 28), Font = Theme.F(8.5f, FontStyle.Bold), Visible = false, Name = "tabPanels", AccessibleName = BpbPanel.PanelsTitle };
+		tabMain.Click += (s, e) => ShowSection(0); tabPanels.Click += (s, e) => ShowSection(1);
+		Controls.Add(tabMain); Controls.Add(tabPanels);
 		mode.EnabledChanged += (s, e) => { foreach (var ch in chips) { ch.Enabled = mode.Enabled; ch.Invalidate(); } };
 		region = Combo(new Rectangle(18, 676, W - 36, 30)); region.Visible = false;
 		foreach (var rg in Regions) region.Items.Add(rg.Code == "" ? rg.Name : $"{rg.Name} ({rg.Code})");
@@ -438,6 +453,9 @@ internal sealed class MainForm : Form
 		Microsoft.Win32.SystemEvents.UserPreferenceChanged += (s, e) => { if (themePref == "system" && !IsDisposed) try { BeginInvoke(new Action(() => ApplyTheme())); } catch { } };
 		ApplyTheme();
 
+		// 0.12.2-pro-panels: the switch is read before the saved mode (a saved «کانفیگ‌های BPB» needs it on)
+		panels = new PanelsPage(Log); panels.ConfigsChanged += () => UiPost(UpdateRegion); Controls.Add(panels);
+		SetPro(BpbPanel.LoadPro(Paths.Root), false);
 		LoadSettings(); Split.Load();
 		Err.Reporter = ReportToWorker;
 		_ = StartupCleanup();
@@ -576,6 +594,8 @@ internal sealed class MainForm : Form
 		ResumeLayout();
 		if (IsHandleCreated) Theme.TitleBar(Handle);
 		foreach (var ch in chips) ch.Invalidate();
+		if (tabMain != null) { tabMain.Invalidate(); tabPanels.Invalidate(); }
+		panels?.ApplyTheme();
 		Invalidate(true); Refresh();
 	}
 
@@ -739,6 +759,7 @@ internal sealed class MainForm : Form
 		ClientSize = new Size(CurW, h);
 		body.Bounds = new Rectangle(1, BodyTop, W - 2, h - BodyTop - FooterH);
 		body.ContentHeight = y - BodyTop; // محتوای واقعی؛ نوار پیمایش (تیره، سمت چپ) فقط وقتی جا نیست
+		if (panels != null) panels.Bounds = body.Bounds; // 0.12.2-pro-panels: «پنل‌ها» takes the body's place
 		details.Top = h - FooterH + 2; var about = Controls["about"]; about.Top = h - FooterH + 2;
 		PlaceDock();
 		// پنجره بیرون از ناحیهٔ کاری نماند (پایین پنجره زیر نوار وظیفه نرود)
@@ -767,7 +788,7 @@ internal sealed class MainForm : Form
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
 		}
-		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
+		int y = design[pro ? chips[chips.Length - 1] : chips[chips.Length - 2]].Bottom + BodyTop - sq + 10; // 0.12.2-pro-panels: the BPB chip row only when shown
 		void Row(Label l, Control c, Label d)
 		{
 			if (apply) { l.Top = Y(y); c.Top = Y(y); }
@@ -955,7 +976,7 @@ internal sealed class MainForm : Form
 	{
 		var sb = new System.Text.StringBuilder();
 		sb.AppendLine($"RahVPN {Version} • {Environment.OSVersion.VersionString} • {(Environment.Is64BitOperatingSystem ? "x64" : "x86")} • {DateTime.Now:yyyy-MM-dd HH:mm}");
-		sb.AppendLine($"حالت: {ModeNames[Math.Max(0, mode.SelectedIndex)]} • ایران مستقیم: {irDirect} • جداسازی: {Split.Apps.Count} برنامه/{Split.Domains.Count} سایت • IPv6: {Tunnel.HasIPv6()}");
+		sb.AppendLine($"حالت: {mode.Items[Math.Max(0, mode.SelectedIndex)]} • ایران مستقیم: {irDirect} • جداسازی: {Split.Apps.Count} برنامه/{Split.Domains.Count} سایت • IPv6: {Tunnel.HasIPv6()}");
 		sb.AppendLine("— کدهای خطا —"); sb.AppendLine(Err.Report());
 		sb.AppendLine("— sing-box —"); sb.AppendLine(Tunnel.LastLines("sing-box", 8));
 		sb.AppendLine("— لاگ برنامه —"); sb.AppendLine(string.Join("\r\n", logBox.Lines.Skip(Math.Max(0, logBox.Lines.Length - 40))));
@@ -1146,6 +1167,7 @@ internal sealed class MainForm : Form
 					var o = Methods.Find(rk == "hybrid.direct" ? Methods.HybridDirectRoutes : Methods.WarpRoutes, Methods.Route(rk));
 					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : o.Id == Methods.FreeRoute ? " • کشور کانفیگ رایگان: " + FreeConfig.Title(Methods.FreeCountry) : ""));
 				}
+				if ((Mode)mi == Mode.Bpb) Log($"{BpbPanel.ModeTitle}: {BpbPanel.LoadConfigs(BpbPanel.Dir(Paths.Root)).Count} کانفیگ ذخیره‌شده • پنل خودتان روی کلادفلر؛ مستقیم نیست"); // 0.12.2-pro-panels
 				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
@@ -1563,7 +1585,10 @@ internal sealed class MainForm : Form
 		// v0.12.0: «ترکیبی» گزینهٔ اضافه ندارد؛ فقط توضیح یک‌خطی زیر تراشه‌ها
 		bool hy = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Hybrid;
 		if (hy) { outlineNote.Text = HybridNote; optTip.SetToolTip(outlineNote, "حالت ترکیبی: سایت‌ها و سرویس‌های گوگل فقط از مسیر گوگل (اتصال مستقیم و بی‌سرور به IPهای تمیز لبهٔ گوگل با شکستن TLS) می‌روند. برای بقیه، هر اتصال تازه هم‌زمان از مستقیم (ByeDPI، بی‌سرور) و WARP شروع می‌شود و راهی که زودتر واقعاً جواب داد برای آن سرویس تا پایان همین اتصال به خاطر سپرده می‌شود."); }
-		if (outlineNote != null) { outlineNote.Visible = ol || hy; noteShown = ol || hy; }
+		// 0.12.2-pro-panels: «کانفیگ‌های BPB» note (never «مستقیم») + how many configs are saved
+		bool bp = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Bpb;
+		if (bp) { int nb = BpbPanel.LoadConfigs(BpbPanel.Dir(Paths.Root)).Count; outlineNote.Text = BpbPanel.ModeNote + (nb == 0 ? " هنوز کانفیگی ندارید: «پنل‌ها»." : $" {nb} کانفیگ."); optTip.SetToolTip(outlineNote, "کانفیگ‌ها را در بخش «پنل‌ها» از پنل BPB خودتان دریافت کنید یا بچسبانید."); }
+		if (outlineNote != null) { outlineNote.Visible = ol || hy || bp; noteShown = ol || hy || bp; }
 		LoadRoutes();
 		Layout2();
 	}
@@ -1658,6 +1683,26 @@ internal sealed class MainForm : Form
 		Methods.Save();
 	}
 	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	/// <summary>0.12.2-pro-panels: «گزینه‌های حرفه‌ای» on/off. Off = 0.12.0: no tabs, no «پنل‌ها», no BPB chip, a chosen BPB mode → «خودکار».</summary>
+	void SetPro(bool on, bool save)
+	{
+		pro = on;
+		if (save) BpbPanel.SavePro(Paths.Root, on);
+		proItem.Checked = on;
+		bpbChip.Visible = on; tabMain.Visible = tabPanels.Visible = on;
+		if (!on && mode.SelectedIndex == (int)Mode.Bpb) mode.SelectedIndex = 0;
+		if (!on) ShowSection(0);
+		if (save) Log(BpbPanel.ProTitle + (on ? ": روشن — بخش «پنل‌ها» و حالت «کانفیگ‌های BPB»" : ": خاموش"));
+		Layout2();
+	}
+	/// <summary>0.12.2-pro-panels: 0 = main screen, 1 = «پنل‌ها» (tab icons; the body and the panels page swap places).</summary>
+	void ShowSection(int k)
+	{
+		section = pro ? k : 0;
+		if (panels != null) { panels.Bounds = body.Bounds; panels.Visible = section == 1; if (section == 1) { panels.Refresh2(); panels.BringToFront(); } }
+		body.Visible = section == 0;
+		tabMain.Selected = section == 0; tabPanels.Selected = section == 1; tabMain.Invalidate(); tabPanels.Invalidate();
+	}
 	bool loading;
 	void LoadSettings()
 	{
@@ -1669,6 +1714,7 @@ internal sealed class MainForm : Form
 		{
 			var s = s0 ?? throw new FileNotFoundException();
 			mode.SelectedIndex = Math.Min(int.Parse(s[0]), ModeNames.Length - 1);
+			if (int.Parse(s[0]) == (int)Mode.Bpb) mode.SelectedIndex = (int)BpbPanel.Effective(int.Parse(s[0]), pro, mode.Items.Count); // 0.12.2-pro-panels
 			irDirect = s[1] == "1";
 			if (s.Length > 2) { int i = Array.FindIndex(Regions, x => x.Code == s[2]); if (i >= 0) region.SelectedIndex = i; }
 		}

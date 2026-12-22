@@ -101,7 +101,7 @@ $mutants = [ordered]@{
   'eng-no-exit-recheck' = @('eng', '				if (!FreeConfig.ExitOk(cc, t.Loc))', '				if (false)')
   'eng-no-log' = @('eng', '			foreach (var line in o.Lines) FreeLog?.Report(line);' + "`n", '')
   'eng-system-proxy' = @('eng', 'new System.Net.Http.HttpClientHandler { UseProxy = false }', 'new System.Net.Http.HttpClientHandler()')
-  'eng-title-direct' = @('eng', 'internal string BaseTitle => Free ? "کانفیگ رایگان" :', 'internal string BaseTitle => Free ? "مستقیم" :')
+  'eng-title-direct' = @('eng', ' Free ? "کانفیگ رایگان" :', ' Free ? "مستقیم" :')
   'eng-no-xray-check' = @('eng', '		if (mode == Mode.Free && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs' + "`n", '')
   'ui-no-chip' = @('mf', '("کانفیگ رایگان", 8), ', '')
   'ui-third-row' = @('mf', 'var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34);', 'var r = new Rectangle(18 + (k % 4) * (c4 + 8), 530 + (k / 4) * 40, c4, 34);')

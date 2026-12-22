@@ -106,7 +106,8 @@ internal static class FreeConfigScan
 	}
 
 	/// <summary>The whole pick: lists → stage 1 → stage 2 → stage 3 → ranked configs (best first) for FreeConfig.EngineConfig.</summary>
-	internal static async Task<Outcome> RunAsync(Io io, string country, FreeConfig.Budget b, CancellationToken ct)
+	/// <param name="given">0.12.2-pro-panels: the links to test instead of the Countries/ lists (Mode.Bpb: the user's saved BPB configs); no fetch.</param>
+	internal static async Task<Outcome> RunAsync(Io io, string country, FreeConfig.Budget b, CancellationToken ct, IList<FreeConfig.Link> given = null)
 	{
 		var o = new Outcome(); var clock = Stopwatch.StartNew();
 		long now = io.Now();
@@ -115,14 +116,16 @@ internal static class FreeConfigScan
 		try { if (File.Exists(HistoryFile(io.Dir))) hist = FreeConfig.LoadHistory(File.ReadAllLines(HistoryFile(io.Dir))); } catch { }
 		string cc = FreeConfig.Country(country);
 		// ── lists ──
-		var files = FreeConfig.FilesFor(cc);
+		var files = given != null ? new string[0] : FreeConfig.FilesFor(cc);
 		var fetched = await Task.WhenAll(files.Select(f => FetchAsync(io, f, b.FetchMs, ct))).ConfigureAwait(false);
 		var links = new List<FreeConfig.Link>(); var keys = new HashSet<string>();
+		if (given != null) foreach (var l in given) if (l != null && keys.Add(l.Key)) links.Add(l);
 		foreach (var (text, _) in fetched) foreach (var l in FreeConfig.ParseAll(text)) if (keys.Add(l.Key)) links.Add(l);
 		o.FromCache = fetched.Any(f => f.Source == "stale-cache");
 		o.Parsed = links.Count;
 		string src = string.Join("، ", fetched.Select(f => f.Source).Where(s => s != null).Distinct().Select(s => s == "net" ? "اینترنت" : s == "cache" ? "حافظه (تازه)" : "حافظهٔ قدیمی (دریافت نشد)"));
-		o.Lines.Add($"کانفیگ رایگان ({FreeConfig.Title(cc)}): {links.Count} کانفیگ از {files.Length} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
+		if (given != null) o.Lines.Add($"کانفیگ‌های BPB: {links.Count} کانفیگ ذخیره‌شده");
+		else o.Lines.Add($"کانفیگ رایگان ({FreeConfig.Title(cc)}): {links.Count} کانفیگ از {files.Length} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
 		if (links.Count == 0) { o.Why = Why(FreeConfig.FreeNoList, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o; }
 		// previously working first, then file order; pool capped
 		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(FreeConfig.PoolCap).Select(x => x.l).ToList();

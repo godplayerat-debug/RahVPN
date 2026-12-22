@@ -86,5 +86,11 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-22 23:20 (Windows worker): WIP pushed [skip ci] — src/app/Rah/BpbPanel.cs (CF API verify/deploy, script build, store, configs),
+  ProPanels.cs («پنل‌ها» page), MainForm (pro switch in settings menu, tabs «اتصال»/«پنل‌ها», BPB chip third row, Mode.Bpb item), Engines
+  (Mode.Bpb candidate «bpb» port 10898, RunBpbAsync = FreeConfigScan over saved configs), FreeConfigScan.RunAsync(given), Errors E134–E139,
+  UiText, Mode.Bpb=9, csproj 0.12.2 + EmbeddedResource bpb/worker.js, licenses/BPB-Worker-Panel-*. Builds locally (dotnet 8, EnableWindowsTargeting).
+  freetest BaseTitle regex + freemutants eng-title-direct pattern adapted. NEXT: tools/protest + promutants.ps1, rahvpn.yml (unit-pro job,
+  0.12.2 names, licence copy/package check), run CI.
 - 2026-12-22 22:40 (Windows worker): split agreed (Windows here, Android on feature/pro-panels-0.12.2-android). Shared decisions section written (BPB v5.1.1 pin, token permissions, API flow, keys, E134–E139/E140–E145, strings). Windows code starts now.
 - 2026-12-22 22:27: branch + this file created. Estimate 6–10 h. Nothing else done.

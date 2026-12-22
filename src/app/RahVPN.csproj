@@ -9,7 +9,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>none</DebugType>
-    <Version>0.12.0</Version>
+    <Version>0.12.2</Version>
     <Product>Rah VPN</Product>
     <Company>Rah VPN</Company>
   </PropertyGroup>
@@ -24,5 +24,7 @@
     <EmbeddedResource Include="flags\*.png" LogicalName="Rah.flag.%(Filename)" />
     <EmbeddedResource Include="Vazirmatn-Regular.ttf" LogicalName="Rah.Vazirmatn-Regular.ttf" />
     <EmbeddedResource Include="Vazirmatn-Bold.ttf" LogicalName="Rah.Vazirmatn-Bold.ttf" />
+    <!-- 0.12.2-pro-panels: BPB-Worker-Panel v5.1.1 worker.js (GPL-3.0, sha256 pinned in BpbPanel.ScriptSha256), deployed only to the user's own Cloudflare account -->
+    <EmbeddedResource Include="bpb\worker.js" LogicalName="Rah.bpb.worker.js" />
   </ItemGroup>
 </Project>
