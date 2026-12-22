@@ -134,12 +134,19 @@ object BpbConfigs {
     class Merge(val stored: String, val added: Int, val total: Int)
     fun links(stored: String?): List<FreeConfig.Link> = FreeConfig.parseAll(stored)
     fun count(stored: String?) = links(stored).size
-    fun merge(stored: String?, incoming: String?): Merge {
-        val old = links(stored); val keys = old.map { it.key }.toHashSet()
-        val add = FreeConfig.parseAll(incoming).filter { keys.add(it.key) }
+    /**
+     * [refreshHost] = میزبان پنلی که اشتراکش همین حالا خوانده شد: BPB در هر پاسخ path تصادفی تازه می‌دهد، پس کانفیگ‌های قبلی همان پنل
+     * (SNI = همان میزبان، بی‌توجه به حروف بزرگ/کوچک) جایگزین می‌شوند به‌جای انباشته شدن.
+     */
+    fun merge(stored: String?, incoming: String?, refreshHost: String? = null): Merge {
+        val inc = FreeConfig.parseAll(incoming)
+        val h = refreshHost?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && inc.isNotEmpty() }
+        val old = links(stored).filter { h == null || it.tlsSni?.lowercase() != h }; val keys = old.map { it.key }.toHashSet()
+        val add = inc.filter { keys.add(it.key) }
         val all = old + add
         return Merge(all.joinToString("\n") { it.raw }, add.size, all.size)
     }
+    fun hostOf(url: String?): String? = try { java.net.URI(url?.trim()).host } catch (_: Exception) { null }
     fun addedText(m: Merge) = "${m.added} کانفیگ تازه اضافه شد (مجموع ${m.total})"
 }
 

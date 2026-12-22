@@ -25,6 +25,9 @@ class BpbPanelTest {
     private val host = "rah-bpb-abcd1234.rahxyz.workers.dev"
     private val v1 = "vless://0e7c0d4a-1f5b-4d6c-9a3b-2f1e0d9c8b7a@104.16.1.2:443?encryption=none&security=tls&sni=$host&fp=chrome&alpn=http%2F1.1&type=ws&host=$host&path=%2FAbCdEf%3Fed%3D2560#%F0%9F%92%A6%201%20VL"
     private val v2 = "vless://0e7c0d4a-1f5b-4d6c-9a3b-2f1e0d9c8b7a@www.speedtest.net:8443?encryption=none&security=tls&sni=$host&fp=chrome&type=ws&host=$host&path=%2FAbCdEf#%F0%9F%92%A6%202%20VL"
+    // دو خط واقعی از /sub/raw?app=xray همان worker.js پین‌شده (اجرای محلی با node، SNI با حروف درهم، path تصادفی)
+    private val r1 = "vless://0e7c0d4a-1f5b-4d6c-9a3b-2f1e0d9c8b7a@rah-bpb-abcd1234.rahxyz.workers.dev:443?encryption=none&host=rah-bpb-abcd1234.rahxyz.workers.dev&type=ws&security=tls&path=%2Fvl%2FRHccvJHGgsCGX2TTAC%3Fed%3D2560&sni=RAH-BPb-ABCd1234.raHxYZ.wORkerS.dev&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%201.%20VLESS%20-%20Domain%20:%20443"
+    private val r2 = "trojan://tr%3Apass!word_123@www.speedtest.net:443?host=rah-bpb-abcd1234.rahxyz.workers.dev&type=ws&security=tls&path=%2Ftr%2FnYFL6m9OCz923VrcU%3Fed%3D2560&sni=rAH-bPb-ABcD1234.rahxyz.wOrKers.DEv&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%202.%20Trojan%20-%20Clean%20IP%20:%20443"
     private val t1 = "trojan://p%40ss%3Aword@172.66.40.3:2053?security=tls&sni=$host&fp=chrome&alpn=http%2F1.1&type=ws&host=$host&path=%2FtrX#%F0%9F%92%A6%203%20TR"
 
     @Test fun workerPinBundledAndLicensed() {
@@ -215,6 +218,15 @@ class BpbPanelTest {
         val m3 = BpbConfigs.merge(m2.stored, ss)
         assertEquals(1, m3.added); assertEquals(4, m3.total); assertEquals(4, BpbConfigs.count(m3.stored)); assertEquals(4, m3.stored.lines().size)
         assertEquals(0, BpbConfigs.count("")); assertEquals(0, BpbConfigs.merge("", "nothing").total)
+        // a fresh subscription of the SAME panel replaces its older links (BPB gives new random paths each time); others stay
+        val real = BpbConfigs.merge(m3.stored, "$r1\n$r2", BpbConfigs.hostOf("https://rah-bpb-abcd1234.rahxyz.workers.dev/p/sub/raw?app=xray"))
+        assertEquals("3 links of that panel replaced by 2, the ss link kept", 3, real.total); assertEquals(2, real.added)
+        val again = BpbConfigs.merge(real.stored, "$r1\n" + r2.replace("nYFL6m9OCz923VrcU", "QQQQ"), "RAH-bpb-abcd1234.rahxyz.workers.dev")
+        assertEquals(3, again.total)
+        assertEquals("pasted links never replace", 5, BpbConfigs.merge(real.stored, "$v1\n$v2").total)
+        assertEquals("empty answer keeps the old ones", 3, BpbConfigs.merge(real.stored, "", "rah-bpb-abcd1234.rahxyz.workers.dev").total)
+        assertNull(BpbConfigs.hostOf("not a url ::"))
+        out("bpb-engine-real.json", FreeConfig.engineConfig(BpbConfigs.links(real.stored), BpbPanel.ENGINE_PORT))
         // the engine config for these links must load in real xray (CI)
         val links = BpbConfigs.links(m3.stored)
         out("bpb-engine.json", FreeConfig.engineConfig(links, BpbPanel.ENGINE_PORT))

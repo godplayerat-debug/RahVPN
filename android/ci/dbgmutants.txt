@@ -277,3 +277,4 @@ MainActivity.kt|||ui-saved-bpb-mode-kept|||modeIdx = ProSections.modeIndex(App.p
 MainActivity.kt|||ui-pro-switch-missing|||        row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro)|||        if (false) row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro)
 Errors.kt|||err-bpb-untitled|||BpbNoConfigs to "هیچ کانفیگ BPB ذخیره نشده", BpbNoneWorked to "هیچ کانفیگ BPB جواب نداد",|||
 Licenses.kt|||licenses-bpb-panel-missing|||        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt" to|||        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt.x" to
+BpbPanel.kt|||bpb-refetch-accumulates|||val old = links(stored).filter { h == null || it.tlsSni?.lowercase() != h }|||val old = links(stored)

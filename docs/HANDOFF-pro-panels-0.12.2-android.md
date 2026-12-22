@@ -7,6 +7,12 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-22 23:50: local end-to-end check of the panel script: the exact prefix format + pinned worker.js run under node 22
+  (cloudflare:sockets stubbed, in-memory KV): /<path>/sub/raw?app=xray → 200 with 2 vless + 2 trojan (ws+tls, random path per
+  fetch, mixed-case SNI); /panel with KV «pwd» → 302 to login; POST /login/authenticate {username: email, password: KV pwd} → 200
+  (so «نام کاربری = ایمیل» + «رمز پنل» work). Two real lines are now test fixtures; the engine config from them passes real
+  `xray run -test` (v25.5.16). Because BPB re-randomises paths, «دریافت از پنل» now REPLACES that panel's older links (same SNI host)
+  instead of piling them up (+1 mutant bpb-refetch-accumulates, killed). CI run 51152985587 («RahVPN Android», f2201dd) in progress.
 - 2026-12-22 23:35: BpbPanelTest (14 tests) + PlanTest Mode list; all local unit tests green (155; only the known PortTest.flagEmoji
   fails locally — needs gradle's mockable android.jar). dbgmutants.txt «0.12.2» block = 46 mutants, ALL killed locally (fast runner:
   /workspace/work/and/tools/kmut.py); BpbPanelTest added to dbgmutants.sh RUN; mutants job 6 → 8 shards (268 mutants). smoke.sh:

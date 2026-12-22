@@ -477,14 +477,14 @@ class MainActivity : Activity() {
             Thread.sleep(if (k == 0) 10_000L else 30_000L)
             val r = BpbCloud.fetchSub(NetHttp(proxyPort()), url)
             val v = r.value
-            if (v != null) { ui.post { addConfigs(v) }; return@Thread }
+            if (v != null) { ui.post { addConfigs(v, url) }; return@Thread }
             if (k == 4) ui.post { val f = r.fail!!; State.log(Err.note(f.code, f.detail)); panelStatus("پنل BPB ساخته شد؛ کانفیگ‌ها هنوز دریافت نشدند — چند دقیقهٔ دیگر «دریافت از پنل» را بزنید", true) }
         }
     }.start()
 
-    private fun addConfigs(text: String?) {
+    private fun addConfigs(text: String?, fromUrl: String? = null) {
         val p = App.prefs(this)
-        val m = BpbConfigs.merge(p.getString(BpbPanel.CONFIGS_KEY, ""), text)
+        val m = BpbConfigs.merge(p.getString(BpbPanel.CONFIGS_KEY, ""), text, BpbConfigs.hostOf(fromUrl))   // اشتراک تازهٔ همان پنل جای قبلی‌اش
         p.edit().putString(BpbPanel.CONFIGS_KEY, m.stored).apply()
         State.log("${BpbPanel.MODE_TITLE}: " + BpbConfigs.addedText(m))
         panelStatus(BpbConfigs.addedText(m), m.added == 0 && m.total == 0)
@@ -510,7 +510,7 @@ class MainActivity : Activity() {
             bg {
                 val r = BpbCloud.fetchSub(NetHttp(proxyPort()), url)
                 val v = r.value; val f = r.fail
-                ui.post { if (v != null) addConfigs(v) else if (f != null) { State.log(Err.note(f.code, f.detail)); panelStatus(f.toString(), true) } }
+                ui.post { if (v != null) addConfigs(v, url) else if (f != null) { State.log(Err.note(f.code, f.detail)); panelStatus(f.toString(), true) } }
             }
         }
     }
