@@ -38,6 +38,12 @@ jobs:
           Pin engines/sing-box.exe 314ef85ceff7a847c8c44d99cbfabfb906b1c00e227655ad38b1dbbb2aa563a3
           Pin engines/wintun.dll e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce
           Copy-Item xr/xray.exe engines/xray.exe -Force; Copy-Item xr/LICENSE engines/xray.LICENSE-MPL-2.0.txt -Force
+          # 0.12.0 licence review (2026-12-22): every bundled binary ships with its own licence text (Aether is AGPL-3.0, Psiphon / sing-box GPL-3.0, wintun its prebuilt-binaries licence)
+          Copy-Item aw/LICENSES/aether-LICENSE.txt engines/aether.LICENSE-AGPL-3.0.txt -Force; Copy-Item aw/LICENSES/THIRD-PARTY-NOTICES.txt engines/aether.THIRD-PARTY-NOTICES.txt -Force
+          Copy-Item aw/LICENSES/psiphon-tunnel-core-LICENSE.txt engines/psiphon-tunnel-core.LICENSE-GPL-3.0.txt -Force; Copy-Item aw/LICENSES/psiphon-tunnel-core-THIRD-PARTY-NOTICES.txt engines/psiphon-tunnel-core.THIRD-PARTY-NOTICES.txt -Force
+          Copy-Item sbx/sing-box-1.14.7-windows-amd64/LICENSE engines/sing-box.LICENSE-GPL-3.0.txt -Force
+          Copy-Item wtx/wintun/LICENSE.txt engines/wintun.LICENSE.txt -Force
+          Copy-Item licenses/SOURCES.md engines/SOURCES.md -Force
           Copy-Item licenses/BPB-Warp-Scanner-LICENSE.txt engines/BPB-Warp-Scanner.LICENSE-GPL-3.0.txt -Force; Copy-Item licenses/BPB-Warp-Scanner-NOTICE.md engines/BPB-Warp-Scanner.NOTICE.md -Force
           Pin engines/xray.exe 529cdb840a27ffbc3194a55706b08dbe3ada88b70fa7d10b82be7cce247d6712
           Copy-Item wsx/warpscout.exe engines/warpscout.exe -Force
@@ -352,6 +358,8 @@ jobs:
           New-Item -ItemType Directory pkg -Force | Out-Null
           Copy-Item VPN-Engine-v8.exe,VPN-Engine-v8.exe.config -Destination pkg -ErrorAction SilentlyContinue
           Copy-Item engines -Destination pkg -Recurse
+          Copy-Item LICENSE pkg/LICENSE-RahVPN-GPL-3.0.txt -Force; Copy-Item src/app/OFL.txt pkg/Vazirmatn-font.LICENSE-OFL-1.1.txt -Force
+          foreach ($f in 'LICENSE-RahVPN-GPL-3.0.txt','Vazirmatn-font.LICENSE-OFL-1.1.txt','engines/aether.LICENSE-AGPL-3.0.txt','engines/psiphon-tunnel-core.LICENSE-GPL-3.0.txt','engines/sing-box.LICENSE-GPL-3.0.txt','engines/wintun.LICENSE.txt','engines/SOURCES.md') { if (-not (Test-Path "pkg/$f")) { throw "$f missing from package" } }
           foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md','SenPaiScanner.LICENSE-MIT.txt','SenPaiScanner.NOTICE.md','Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
       - uses: actions/upload-artifact@v4
         if: always()
