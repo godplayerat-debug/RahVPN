@@ -32,6 +32,8 @@ type socksServer struct {
 	// (sing-box routes Google domains there), whose connections only use the Google route.
 	hy          *hybrid
 	forceGoogle bool
+	// cf (0.12.0-cf, Direct mode): the Cloudflare route; Cloudflare-hosted connections go to it, everything else keeps the dialer
+	cf *hybrid
 }
 
 func newSocksServer(addr string, st *state) (*socksServer, error) {
@@ -146,6 +148,10 @@ func (s *socksServer) handle(ctx context.Context, c net.Conn) {
 				return
 			}
 			s.hy.serve(ctx, c, addr, s.forceGoogle, &s.st.conns, &s.st.open)
+			return
+		}
+		if s.cf != nil && s.st.ready.Load() && s.cf.wantsCloudflare(ctx, addr) {
+			s.cf.serve(ctx, c, addr, false, &s.st.conns, &s.st.open)
 			return
 		}
 		d, _ := s.st.dialer.Load().(transport.StreamDialer)

@@ -29,6 +29,8 @@ type hybridOpts struct {
 	timeout                                       time.Duration
 	warmTimeout                                   time.Duration // 0.11.2: ready with whatever works after this (0 = 40 s)
 	googleKeep, googleConc, googleSamples         int           // 0.11.5: clean Google edge scan size (0 = 8 / 16 / 48, as before); the app sets them from its scan-time level
+	cfCache                                       string        // 0.12.0-test: clean Cloudflare IPs of this network (the app names the file per uplink); empty = <cache>.cloudflare
+	noCloudflare                                  bool          // 0.12.0-test: no Cloudflare route (Cloudflare-hosted sites race Direct ‖ WARP like any site)
 }
 
 // 0.11.2: the WARP warm check — a verified TLS handshake with www.cloudflare.com through one aether upstream, dialed at
@@ -250,7 +252,10 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 	hc := newHostCache(res)
 	pool := &googlePool{}
 	gr := &googleRoute{pool: pool, dpi: dpi, idle: &warmIdle{maxAge: 15 * time.Second}}
-	h := newHybrid(map[routeKind]routeDialer{
+	// 0.12.0-test Cloudflare route: its own pool of clean Cloudflare edge IPs, same desync dialer, never the plain DNS answer
+	cfPool := &googlePool{}
+	cfr := &googleRoute{pool: cfPool, dpi: dpi, poolOnly: true}
+	routes := map[routeKind]routeDialer{
 		routeDirect: func(ctx context.Context, host string, ip netip.Addr, port string, n int) (net.Conn, error) {
 			return directIP(ctx, ip, port)
 		},
@@ -258,8 +263,13 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 			return warp.dialIP(ctx, ip, port)
 		},
 		routeGoogle: gr.dial,
-	}, hc.lookup4)
+	}
+	if !o.noCloudflare {
+		routes[routeCloudflare] = cfr.dial
+	}
+	h := newHybrid(routes, hc.lookup4)
 	h.gpool = pool.Len
+	h.cfpool = cfPool.Len
 	defer h.close() // disconnect: the per-service memory is gone with the session
 	srv.hy = h
 	srv.initDNS(res)
@@ -275,7 +285,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 	defer wcancel()
 	directD := nameDialer(hc, directIP)
 	upCh := make(chan routeKind, 8)
-	var once [3]sync.Once
+	var once [nRoutes]sync.Once
 	markUp := func(k routeKind, ok bool) {
 		if ok {
 			if h.up[k].Swap(1) == 0 {
@@ -338,9 +348,11 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		}(i)
 	}
 	// Google: light scan of clean edge IPs (last session's first), then idle connections to the best one
-	googleDone := make(chan struct{})
+	// googleReady: the scan ended, or (0.12.0-test) its first healthy edge IP is in the pool — whichever comes first
+	googleReady := make(chan struct{})
+	var googleReadyOnce sync.Once
 	go func() {
-		defer close(googleDone)
+		defer googleReadyOnce.Do(func() { close(googleReady) })
 		cacheFile := ""
 		if o.cache != "" {
 			cacheFile = o.cache + ".google"
@@ -355,7 +367,17 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		samples := sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, gSamples)
 		sctx, cancel := context.WithTimeout(wctx, 25*time.Second)
 		start := time.Now()
-		good := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), seeds, samples, gKeep, gConc)
+		// 0.12.0-test: SenPaiScanner's method (senpaiProbe); each healthy IP joins the pool and makes the route ready at once
+		var rmu sync.Mutex
+		rank := map[netip.Addr]edgeIP{}
+		good := scanGoogle(sctx, senpaiProbe(dpi, defaultSenpaiOpts()), seeds, samples, gKeep, gConc, func(e edgeIP) {
+			rmu.Lock()
+			rank[e.IP] = e
+			pool.add(e, rank)
+			rmu.Unlock()
+			h.up[routeGoogle].Store(1)
+			googleReadyOnce.Do(func() { close(googleReady) })
+		})
 		cancel()
 		pool.set(good)
 		if len(good) == 0 {
@@ -368,7 +390,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 					case <-time.After(2 * time.Minute):
 					}
 					sctx, cancel := context.WithTimeout(wctx, 25*time.Second)
-					g := scanGoogle(sctx, tlsProbe(dpi, 5*time.Second), nil, sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, gSamples), gKeep, gConc)
+					g := scanGoogle(sctx, senpaiProbe(dpi, defaultSenpaiOpts()), nil, sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), googleRanges, gSamples), gKeep, gConc, nil)
 					cancel()
 					if len(g) > 0 {
 						pool.set(g)
@@ -393,10 +415,15 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		go gr.keepWarm(wctx, 2)
 	}()
 
+	// 0.12.0-test: Cloudflare edge scan in the background — never waited for (not part of waitHybridReady)
+	if !o.noCloudflare {
+		go runCloudflareScan(wctx, dpi, cfPool, h, cloudflareCacheFile(o))
+	}
+
 	// ready when the Google scan is done and Direct or WARP works; the other gets up to 20 s more to warm up.
 	// 0.11.2: at the warm deadline the engine is ready with whatever route works by then (even Google alone); the others
 	// keep warming in the background. Only when nothing at all works by -find-timeout does the engine give up (code 2).
-	if !waitHybridReady(ctx, st.dead, func(k routeKind) bool { return h.up[k].Load() == 1 }, upCh, googleDone, o.timeout, o.warmTimeout, 20*time.Second) {
+	if !waitHybridReady(ctx, st.dead, func(k routeKind) bool { return h.up[k].Load() == 1 }, upCh, googleReady, o.timeout, o.warmTimeout, 20*time.Second) {
 		if ctx.Err() != nil {
 			return 0
 		}
@@ -451,5 +478,74 @@ func printForeignExitDomains() {
 func printGoogleDomains() {
 	for _, s := range googleSuffixes {
 		fmt.Fprintln(os.Stdout, s)
+	}
+}
+
+// cloudflareCacheFile: the clean Cloudflare IPs of this network (the app passes a file per uplink adapter).
+func cloudflareCacheFile(o hybridOpts) string {
+	if o.cfCache != "" {
+		return o.cfCache
+	}
+	if o.cache != "" {
+		return o.cache + ".cloudflare"
+	}
+	return ""
+}
+
+// runCloudflareScan (0.12.0-test) fills the Cloudflare route's pool: the network's cached clean IPs are usable at once, then
+// SenPaiScanner's probe (senpaiProbeFor + cfTarget) measures the cached IPs first and random samples of Cloudflare's ranges;
+// each healthy IP joins the pool as soon as it is measured, the ranked result replaces the pool and is saved for this network.
+// Nothing found: the scan repeats every 2 minutes. Until the pool has an IP, Cloudflare-hosted sites use the normal path.
+func runCloudflareScan(ctx context.Context, dpi transport.StreamDialer, cfPool *googlePool, h *hybrid, cacheFile string) {
+	seeds := loadEdgeCache(cacheFile)
+	var cached []edgeIP
+	for _, ip := range seeds {
+		if isCloudflareIP(ip) {
+			cached = append(cached, edgeIP{IP: ip})
+		}
+	}
+	if len(cached) > 0 {
+		cfPool.set(cached)
+		h.up[routeCloudflare].Store(1)
+		logf("hybrid: %d clean Cloudflare IP(s) from this network's cache (rechecking in the background)", len(cached))
+	}
+	for wait := time.Duration(0); ctx.Err() == nil; wait = 2 * time.Minute {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		var rmu sync.Mutex
+		rank := map[netip.Addr]edgeIP{}
+		samples := sampleRanges(rand.New(rand.NewSource(time.Now().UnixNano())), cloudflareRanges, cfSamples)
+		sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		start := time.Now()
+		good := scanGoogle(sctx, senpaiProbeFor(dpi, defaultSenpaiOpts(), cfTarget), seeds, samples, cfKeep, cfConc, func(e edgeIP) {
+			rmu.Lock()
+			rank[e.IP] = e
+			cfPool.add(e, rank)
+			rmu.Unlock()
+			h.up[routeCloudflare].Store(1)
+		})
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		if len(good) > 0 {
+			cfPool.set(good)
+			h.up[routeCloudflare].Store(1)
+			saveEdgeCache(cacheFile, cfPool.all())
+			var names []string
+			for _, e := range good {
+				names = append(names, fmt.Sprintf("%s(%dms)", e.IP, e.RTT.Milliseconds()))
+			}
+			logf("hybrid: %d clean Cloudflare IP(s) in %v: %s", len(good), time.Since(start).Round(time.Second), strings.Join(names, " "))
+			return
+		}
+		// the cached IPs did not pass again: drop them (Cloudflare-hosted sites use the normal path until a rescan finds one)
+		cfPool.set(nil)
+		h.up[routeCloudflare].Store(0)
+		seeds = nil
+		logf("RAH_CF_DOWN no clean Cloudflare IP answered in %v; Cloudflare-hosted sites race Direct ‖ WARP; rescan in 2 min", time.Since(start).Round(time.Second))
 	}
 }

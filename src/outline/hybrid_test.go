@@ -447,7 +447,7 @@ func TestHybridGoogleRouteFailover(t *testing.T) {
 		return c.(*net.TCPConn), nil
 	})
 	pool := &googlePool{}
-	pool.set([]edgeIP{{ipBad, time.Millisecond}, {ipGood, 2 * time.Millisecond}})
+	pool.set([]edgeIP{{IP: ipBad, RTT: time.Millisecond}, {IP: ipGood, RTT: 2 * time.Millisecond}})
 	gr := &googleRoute{pool: pool, dpi: dpi}
 	r := newRig(t, newFake(t, "DIRECT", "ok", 0), newFake(t, "WARP", "ok", 0), nil)
 	r.h.routes[routeGoogle] = gr.dial
@@ -478,18 +478,18 @@ func TestHybridGoogleRouteFailover(t *testing.T) {
 func TestGoogleScan(t *testing.T) {
 	rtt := map[string]time.Duration{"142.250.1.1": 40 * time.Millisecond, "142.250.1.2": 10 * time.Millisecond, "142.250.1.3": 25 * time.Millisecond}
 	var probed atomic.Int64
-	probe := func(ctx context.Context, ip netip.Addr) (time.Duration, error) {
+	probe := func(ctx context.Context, ip netip.Addr) (edgeScore, error) {
 		probed.Add(1)
 		if d, ok := rtt[ip.String()]; ok {
-			return d, nil
+			return edgeScore{Avg: d}, nil
 		}
-		return 0, errors.New("blocked")
+		return edgeScore{Loss: 100}, errors.New("blocked")
 	}
 	var seeds []netip.Addr
 	for _, s := range []string{"10.0.0.1", "142.250.1.1", "142.250.1.2", "142.250.1.3"} {
 		seeds = append(seeds, netip.MustParseAddr(s))
 	}
-	got := scanGoogle(context.Background(), probe, seeds, nil, 8, 2)
+	got := scanGoogle(context.Background(), probe, seeds, nil, 8, 2, nil)
 	if len(got) != 3 || got[0].IP.String() != "142.250.1.2" || got[2].IP.String() != "142.250.1.1" {
 		t.Fatalf("scan = %v, want the 3 answering IPs fastest first", got)
 	}
@@ -511,7 +511,7 @@ func TestGoogleScan(t *testing.T) {
 	// stops early once enough answered
 	probed.Store(0)
 	many := append(append([]netip.Addr{}, seeds[1:]...), samples...)
-	if got := scanGoogle(context.Background(), probe, many, nil, 2, 1); len(got) != 2 || probed.Load() > 3 {
+	if got := scanGoogle(context.Background(), probe, many, nil, 2, 1, nil); len(got) != 2 || probed.Load() > 3 {
 		t.Fatalf("early stop: %d results after %d probes", len(got), probed.Load())
 	}
 }

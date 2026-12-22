@@ -106,11 +106,15 @@ func (w *selWriter) Write(p []byte) (int, error) {
 }
 
 func main() {
-	modeFlag := flag.String("mode", "outline", "outline (Outline SDK smart dialer) | direct (ByeDPI desync, serverless) | hybrid (Google route + Direct‖WARP race)")
+	modeFlag := flag.String("mode", "outline", "outline (Outline SDK smart dialer) | direct (ByeDPI desync, serverless) | hybrid (Google route + Direct‖WARP race) | cf (Cloudflare route in front of another method, -cf-fallback)")
 	googleListen := flag.String("google-listen", "", "hybrid: second SOCKS5 address whose connections only use the Google route (sing-box sends Google domains there)")
 	directUpstream := flag.String("direct-upstream", "", "hybrid: SOCKS5 address the Direct route leaves through (NAT64 / Psiphon engine); empty = ByeDPI on your own connection")
 	warpUps := flag.String("warp", "", "hybrid: comma-separated SOCKS5 addresses of the WARP engines (aether), e.g. 127.0.0.1:10864,127.0.0.1:10866")
 	printGoogle := flag.Bool("print-google-domains", false, "print the Google domain suffixes of the hybrid mode and exit")
+	printCF := flag.Bool("print-cloudflare-ranges", false, "print Cloudflare's published ranges the hybrid Cloudflare route uses and exit")
+	cfCache := flag.String("cf-cache", "", "hybrid / direct / cf: file of this network's clean Cloudflare IPs (hybrid: empty = <cache>.cloudflare); direct: the Cloudflare route is on only with this file and without NAT64")
+	noCF := flag.Bool("no-cloudflare", false, "hybrid / direct: no Cloudflare route (Cloudflare-hosted sites race Direct and WARP like any site)")
+	cfFallback := flag.String("cf-fallback", "", "cf: SOCKS5 address of the chosen method; everything not served on a clean Cloudflare edge goes there")
 	printForeign := flag.Bool("print-foreign-exit-domains", false, "print the sanctioned Google suffixes that leave on WARP only (hybrid) and exit")
 	listen := flag.String("listen", "127.0.0.1:10840", "local SOCKS5 address")
 	nat64Flag := flag.String("nat64", "", "NAT64 /96 prefixes name=prefix,… (empty: no NAT64)")
@@ -140,11 +144,15 @@ func main() {
 		printGoogleDomains()
 		return
 	}
+	if *printCF {
+		printCloudflareRanges()
+		return
+	}
 	if *printForeign {
 		printForeignExitDomains()
 		return
 	}
-	if *modeFlag != "outline" && *modeFlag != "direct" && *modeFlag != "hybrid" {
+	if *modeFlag != "outline" && *modeFlag != "direct" && *modeFlag != "hybrid" && *modeFlag != "cf" {
 		logf("bad -mode %q", *modeFlag)
 		os.Exit(5)
 	}
@@ -161,11 +169,25 @@ func main() {
 	}
 	go srv.serve(ctx)
 	logf("rah-outline %s listening on %s (SOCKS5, %s mode)", version, *listen, *modeFlag)
+	if *modeFlag == "cf" {
+		// 0.12.0-cf: Cloudflare route in front of a combined manual method; -nat64 is ignored
+		code := runCloudflareFront(ctx, st, srv, cfFrontOpts{listen: *listen, ciadpi: *dpiExe, strategy: *dpiStrategy, cache: *cacheFile, cfCache: *cfCache, fallback: *cfFallback})
+		logf("stopping")
+		srv.close()
+		if st.waitChild != nil {
+			st.waitChild()
+		}
+		if code != 0 && ctx.Err() == nil {
+			os.Exit(code)
+		}
+		return
+	}
 	if *modeFlag == "hybrid" {
 		// no NAT64 and no Psiphon here: Direct is the user's own connection; -nat64 is ignored
 		code := runHybrid(ctx, st, srv, hybridOpts{listen: *listen, googleListen: *googleListen, ciadpi: *dpiExe, strategy: *dpiStrategy,
 			cache: *cacheFile, directUpstream: *directUpstream, warp: splitList(*warpUps), tests: splitList(*testDomains), timeout: *findTimeout, warmTimeout: *warmTimeout,
-			googleKeep: *googleKeep, googleConc: *googleConc, googleSamples: *googleSamples})
+			googleKeep: *googleKeep, googleConc: *googleConc, googleSamples: *googleSamples,
+			cfCache: *cfCache, noCloudflare: *noCF})
 		logf("stopping")
 		srv.close()
 		if st.waitChild != nil {
@@ -237,6 +259,10 @@ func main() {
 	}
 	st.dialer.Store(dialer)
 	srv.initDNS(resolver)
+	// 0.12.0-cf: Direct mode's Cloudflare route — only the truly serverless Direct (no NAT64 gateway) and only when the app asks (-cf-cache)
+	if *modeFlag == "direct" && nat == nil && *cfCache != "" && !*noCF && *dpiStrategy != "dns" {
+		startDirectCloudflare(ctx, srv, ciadpiAddr(*listen), resolver, *cfCache)
+	}
 	st.ready.Store(true)
 	logf("RAH_READY %s", strings.TrimSpace(st.line()))
 	select {
@@ -291,8 +317,7 @@ func startDirectEngine(ctx context.Context, st *state, exe, strategy, listen, ca
 			return "", fmt.Errorf("%w: -ciadpi not given", errCiadpi)
 		}
 		// ciadpi listens on the next port (loopback only)
-		lp := parsePortFromAddr(listen)
-		dpiAddr = fmt.Sprintf("127.0.0.1:%d", lp+1)
+		dpiAddr = ciadpiAddr(listen)
 		c := ""
 		if cache != "" {
 			c = cache + ".ciadpi"
