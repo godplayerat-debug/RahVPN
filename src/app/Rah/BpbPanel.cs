@@ -411,13 +411,31 @@ internal static class BpbPanel
 	{
 		try { return File.Exists(ConfigsFile(dir)) ? FreeConfig.ParseAll(File.ReadAllText(ConfigsFile(dir))) : new List<FreeConfig.Link>(); } catch { return new List<FreeConfig.Link>(); }
 	}
-	/// <summary>Adds every supported link of a pasted text / subscription body (plain or base64); duplicates (FreeConfig.KeyOf) skipped.</summary>
+	/// <summary>
+	/// Same server = same key: the link without its #name and without «path» (BPB gives every config a fresh random ws path on each
+	/// subscription fetch), query sorted, sni lower-case (BPB randomises its case). A re-fetch updates those configs instead of adding copies.
+	/// </summary>
+	internal static string ServerKey(FreeConfig.Link l)
+	{
+		var raw = l.Raw ?? ""; int h = raw.IndexOf('#'); if (h >= 0) raw = raw.Substring(0, h);
+		int q = raw.IndexOf('?'); if (q < 0) return raw;
+		var ps = raw.Substring(q + 1).Split('&').Where(x => x != "" && !x.StartsWith("path=", StringComparison.OrdinalIgnoreCase))
+			.Select(x => x.StartsWith("sni=", StringComparison.OrdinalIgnoreCase) ? x.ToLowerInvariant() : x).OrderBy(x => x, StringComparer.Ordinal);
+		return raw.Substring(0, q) + "?" + string.Join("&", ps);
+	}
+	/// <summary>Adds every supported link of a pasted text / subscription body (plain or base64); the same server again (ServerKey) replaces its old link.</summary>
 	internal static (int Added, int Total) AddConfigs(string dir, string text)
 	{
-		var have = LoadConfigs(dir); var keys = new HashSet<string>(have.Select(l => l.Key));
-		int added = 0;
-		foreach (var l in FreeConfig.ParseAll(text)) if (keys.Add(l.Key)) { have.Add(l); added++; }
-		if (added > 0) { Directory.CreateDirectory(dir); File.WriteAllLines(ConfigsFile(dir), have.Select(l => l.Raw), new UTF8Encoding(false)); }
+		var have = LoadConfigs(dir); var at = new Dictionary<string, int>();
+		for (int i = 0; i < have.Count; i++) at[ServerKey(have[i])] = i;
+		int added = 0; bool changed = false;
+		foreach (var l in FreeConfig.ParseAll(text))
+		{
+			var k = ServerKey(l);
+			if (at.TryGetValue(k, out int i)) { if (have[i].Raw != l.Raw) { have[i] = l; changed = true; } continue; }
+			at[k] = have.Count; have.Add(l); added++; changed = true;
+		}
+		if (changed) { Directory.CreateDirectory(dir); File.WriteAllLines(ConfigsFile(dir), have.Select(l => l.Raw), new UTF8Encoding(false)); }
 		return (added, have.Count);
 	}
 	internal static void ClearConfigs(string dir) { try { File.Delete(ConfigsFile(dir)); } catch { } }

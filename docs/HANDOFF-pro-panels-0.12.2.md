@@ -55,6 +55,13 @@ Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workfl
 - Adding configs (any time, from «پنل‌ها» and from the BPB mode row): «دریافت از پنل» (GET subscription URL of the saved panel, or a URL the user
   pastes) or «چسباندن کانفیگ» (vless:// trojan:// vmess:// ss:// lines or base64). Unsupported lines ignored; count reported.
 
+### Verified offline (Windows worker, 00:45)
+The script built by BpbPanel.BuildScript (pinned worker.js + settings block) was run under node 22 with a fake KV (cloudflare:sockets stubbed):
+`/<securePath>/sub/raw?app=xray` → 200, base64 of 8 links (4 VLESS + 4 Trojan, ws+tls, port 443, random-case sni, fresh random ws path on
+EVERY fetch); `/<securePath>/login/authenticate` with {username: email, password: KV pwd} → 200 «Successfully generated Auth token».
+Consequence: dedupe of saved BPB configs uses a server key = link without #name and without `path=`, query sorted, `sni=` lower-cased;
+a re-fetch REPLACES the old link of the same server (Windows BpbPanel.ServerKey / AddConfigs). Android should do the same.
+
 ### Error codes
 Windows: E134 توکن کلادفلر پذیرفته نشد • E135 حساب/ایمیل کلادفلر خوانده نشد (دسترسی کم) • E136 ساخت پنل BPB ناموفق •
 E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانفیگ BPB ذخیره نشده • E139 هیچ کانفیگ BPB جواب نداد. Android: E140–E145 in the same order.
@@ -87,6 +94,9 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 00:50 (Windows worker): run 51148506189 (03fe4af): unit-pro ✓ (89 mutants), unit-go/cf/free/stab/worker ✓, build-test past
+  layout/clean-state/hybrid/direct-exit tests, still running. Locally: real BPB v5.1.1 sub checked under node (see Shared decisions), ServerKey
+  dedupe + tests (93 mutants, all killed locally). Next push after run 1 finishes.
 - 2026-12-23 00:15 (Windows worker): CI «RahVPN build and test» 51148506189 on 03fe4af running. docs/CHANGELOG-0.12.2.fa.md added [skip ci].
 - 2026-12-23 00:05 (Windows worker): all 89 pro mutants killed locally (dotnet 8 + pwsh 7.4 linux-arm64; promutants.ps1 parse-checked);
   protest / freetest / cftest / racetest / scantest green locally. BpbPanel.Checked() split out so the pin of the embedded script is testable.

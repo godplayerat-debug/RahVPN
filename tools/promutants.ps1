@@ -52,8 +52,6 @@ $mutants = [ordered]@{
   'sub-url-normal' = @('bpb', '"/sub/raw?app=xray";', '"/sub/normal?app=clash";')
   'panel-url-unescaped' = @('bpb', 'internal string Url => "https://" + Host + "/" + Uri.EscapeDataString(Path) + "/panel";', 'internal string Url => "https://" + Host + "/panel";')
   'cf-token-not-saved' = @('bpb', '"cf.token=" + token,', '"cf.token=",')
-  'configs-dup-added' = @('bpb', 'foreach (var l in FreeConfig.ParseAll(text)) if (keys.Add(l.Key)) { have.Add(l); added++; }', 'foreach (var l in FreeConfig.ParseAll(text)) { have.Add(l); added++; }')
-  'configs-not-saved' = @('bpb', 'if (added > 0) { Directory.CreateDirectory(dir); File.WriteAllLines(', 'if (false) { Directory.CreateDirectory(dir); File.WriteAllLines(')
   'sub-http-allowed' = @('bpb', '|| !url.Trim().StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return', '|| false) return')
   'sub-error-ignored' = @('bpb', 'if (r == null || r.Status < 200 || r.Status >= 300) return', 'if (r == null) return')
   'sub-empty-ok' = @('bpb', 'if (FreeConfig.ParseAll(r.Body).Count == 0) return', 'if (false) return')
@@ -95,6 +93,12 @@ $mutants = [ordered]@{
   'csproj-old-version' = @('csproj', '<Version>0.12.2</Version>', '<Version>0.12.0</Version>')
   'ci-no-licence' = @('yml', '''BPB-Worker-Panel.LICENSE-GPL-3.0.txt'',''BPB-Worker-Panel.NOTICE.md'') {', ') {')
   'ci-zip-without-pro' = @('yml', 'unit-race, unit-pro, unit-stab, unit-cf, unit-free]   # the universal', 'unit-race, unit-stab, unit-cf, unit-free]   # the universal')
+  'configs-dup-added' = @('bpb', 'if (at.TryGetValue(k, out int i)) { if (have[i].Raw != l.Raw) { have[i] = l; changed = true; } continue; }', 'if (false && at.TryGetValue(k, out int i)) { continue; }')
+  'configs-refetch-not-updated' = @('bpb', 'if (have[i].Raw != l.Raw) { have[i] = l; changed = true; }', '{ }')
+  'configs-key-with-path' = @('bpb', '.Where(x => x != "" && !x.StartsWith("path=", StringComparison.OrdinalIgnoreCase))', '.Where(x => x != "")')
+  'configs-key-sni-case' = @('bpb', '.Select(x => x.StartsWith("sni=", StringComparison.OrdinalIgnoreCase) ? x.ToLowerInvariant() : x)', '.Select(x => x)')
+  'configs-key-with-name' = @('bpb', 'var raw = l.Raw ?? ""; int h = raw.IndexOf(''#''); if (h >= 0) raw = raw.Substring(0, h);', 'var raw = l.Raw ?? "";')
+  'configs-not-saved' = @('bpb', 'if (changed) { Directory.CreateDirectory(dir); File.WriteAllLines(', 'if (false) { Directory.CreateDirectory(dir); File.WriteAllLines(')
 }
 $proj = 'tools/protest/protest.csproj'
 $cfg = 'NuGet.Config'

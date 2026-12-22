@@ -198,6 +198,7 @@ namespace Rah
 				var part = Regex.Match(body, "name=\"worker.js\"; filename=\"worker.js\"\r\nContent-Type: application/javascript\\+module\r\n\r\n(.*)\r\n--", RegexOptions.Singleline);
 				Ok("script part is an ES module named worker.js", part.Success);
 				string script = part.Success ? part.Groups[1].Value : "";
+				if (Environment.GetEnvironmentVariable("RAH_PRO_SCRIPTOUT") is string so && so != "") { File.WriteAllText(so, script); File.WriteAllText(so + ".txt", name + ".mysub.workers.dev\n" + d.Panel?.Path + "\n" + d.Panel?.Password); }
 				Ok("script = settings block + the pinned worker.js unchanged", script.EndsWith(worker) && script.IndexOf("const EMBEDED_SETTINGS = ") < script.Length - worker.Length);
 				Ok("no env vars UUID / TR_PASS (BPB v5 refuses them)", !body.Contains("\"plain_text\"") && !body.Contains("\"UUID\""));
 				var sm = Regex.Match(script, "const EMBEDED_SETTINGS = (\\{.*?\\});", RegexOptions.Singleline);
@@ -284,6 +285,27 @@ namespace Rah
 				var f4 = await BpbPanel.FetchSubAsync(io, dir, "http://p.example/good", CancellationToken.None);
 				Ok("non-https subscription refused without a request", f4.Why != null && f4.Why.StartsWith("E137|") && reqs.Count == before);
 				BpbPanel.ClearConfigs(dir); Ok("«پاک کردن» empties the list", BpbPanel.LoadConfigs(dir).Count == 0);
+				// a real BPB-Worker-Panel v5.1.1 «sub/raw?app=xray» answer (the pinned worker.js run under node with a fake KV): 4 VLESS + 4 Trojan over ws/tls
+				var real = new[] {
+					"vless://56033ae7-df94-4dec-b689-f35b4732e33f@rah-bpb-bq6gg48m.mysub.workers.dev:443?encryption=none&host=rah-bpb-bq6gg48m.mysub.workers.dev&type=ws&security=tls&path=%2Fvl%2Fw2hUo22EeFXGKMzQxrEO62C%3Fed%3D2560&sni=rah-bpb-bq6GG48M.mysub.wORkERs.dev&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%201.%20VLESS%20-%20Domain%20:%20443",
+					"vless://56033ae7-df94-4dec-b689-f35b4732e33f@172.67.221.13:443?encryption=none&host=rah-bpb-bq6gg48m.mysub.workers.dev&type=ws&security=tls&path=%2Fvl%2FGYVdqQjIfPeH2DZzko7jqTS33jBWqZ%3Fed%3D2560&sni=rAh-bPB-BQ6gG48m.mysUb.WoRKeRS.dEv&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%202.%20VLESS%20-%20IPv4%20:%20443",
+					"vless://56033ae7-df94-4dec-b689-f35b4732e33f@104.21.62.67:443?encryption=none&host=rah-bpb-bq6gg48m.mysub.workers.dev&type=ws&security=tls&path=%2Fvl%2FPcQIu5fxauGytFln4a%3Fed%3D2560&sni=rAh-Bpb-Bq6Gg48M.mysuB.WorkERs.Dev&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%203.%20VLESS%20-%20IPv4%20:%20443",
+					"vless://56033ae7-df94-4dec-b689-f35b4732e33f@www.speedtest.net:443?encryption=none&host=rah-bpb-bq6gg48m.mysub.workers.dev&type=ws&security=tls&path=%2Fvl%2FGQJ60nBzk4SQB9wtm%3Fed%3D2560&sni=RAH-bPB-BQ6gG48M.mysuB.worKERs.DEV&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%204.%20VLESS%20-%20Clean%20IP%20:%20443",
+					"trojan://m0jFuQxyyt1d-OrJq5YbdGD@rah-bpb-bq6gg48m.mysub.workers.dev:443?host=rah-bpb-bq6gg48m.mysub.workers.dev&type=ws&security=tls&path=%2Ftr%2FDPLy2X12VzJwzBGr1%3Fed%3D2560&sni=rah-bpb-bq6GG48M.mysub.wORkERs.dev&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%201.%20Trojan%20-%20Domain%20:%20443",
+					"trojan://m0jFuQxyyt1d-OrJq5YbdGD@172.67.221.13:443?host=rah-bpb-bq6gg48m.mysub.workers.dev&type=ws&security=tls&path=%2Ftr%2Fz3Le5kVwzV5bWSPzE%3Fed%3D2560&sni=rAh-bPB-BQ6gG48m.mysUb.WoRKeRS.dEv&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%202.%20Trojan%20-%20IPv4%20:%20443",
+					"trojan://m0jFuQxyyt1d-OrJq5YbdGD@104.21.62.67:443?host=rah-bpb-bq6gg48m.mysub.workers.dev&type=ws&security=tls&path=%2Ftr%2F9puvPFSfNhYqGg5Dqa52PA3fHJ%3Fed%3D2560&sni=rAh-Bpb-Bq6Gg48M.mysuB.WorkERs.Dev&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%203.%20Trojan%20-%20IPv4%20:%20443",
+					"trojan://m0jFuQxyyt1d-OrJq5YbdGD@www.speedtest.net:443?host=rah-bpb-bq6gg48m.mysub.workers.dev&type=ws&security=tls&path=%2Ftr%2FuR2hlHqZ5hITDv8hYGPqJqdkuhf%3Fed%3D2560&sni=RAH-bPB-BQ6gG48M.mysuB.worKERs.DEV&fp=chrome&alpn=http%2F1.1#%F0%9F%92%A6%204.%20Trojan%20-%20Clean%20IP%20:%20443" };
+				var (r1, rt1) = BpbPanel.AddConfigs(dir, Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join("\n", real))));
+				Ok("real BPB subscription: all 8 configs parsed (ws + tls, random-case sni)", r1 == 8 && rt1 == 8 && BpbPanel.LoadConfigs(dir).All(l => l.TlsSni != null && l.Port == 443), $"{r1}/{rt1}");
+				// the panel gives every config a fresh ws path on each fetch → a re-fetch must update, not duplicate
+				var again = real.Select(l => System.Text.RegularExpressions.Regex.Replace(l, "path=%2F(vl|tr)%2F[A-Za-z0-9]+", m => m.Value + "X")).Select(l => l.Replace("sni=rAh", "sni=RAH")).ToArray();
+				var (r2, rt2) = BpbPanel.AddConfigs(dir, string.Join("\n", again));
+				Ok("re-fetch of the same panel updates its configs (no copies)", r2 == 0 && rt2 == 8 && BpbPanel.LoadConfigs(dir).All(l => l.Raw.Contains("X%3Fed")), $"{r2}/{rt2}");
+				var (r3, rt3) = BpbPanel.AddConfigs(dir, real[1].Replace("172.67.221.13", "172.67.221.14"));
+				Ok("another server is still added", r3 == 1 && rt3 == 9);
+				var (r4, rt4) = BpbPanel.AddConfigs(dir, real[0].Replace("#%F0", "#renamed%F0"));
+				Ok("the same server under another name is not added", r4 == 0 && rt4 == 9);
+				BpbPanel.ClearConfigs(dir);
 			}
 
 			Console.WriteLine("── «کانفیگ‌های BPB» pick runs on the given links only ──");
