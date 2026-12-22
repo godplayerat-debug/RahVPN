@@ -13,6 +13,11 @@ android x86_64 built in CI from the tag commit (GOOS=android + NDK r27). Licence
 android assets/licenses («درباره و مجوزها»), SOURCES.md updated.
 
 ## STATUS LOG (newest first)
+- 2026-12-22 18:12 (worker 2): LEFT item 1 done — tools/operatest/P.cs (≈95 checks: OperaPlan, RoutePlan, Methods/opera.region, Engines /
+  MainForm / Errors / workflow wiring as text) + tools/operamutants.ps1 (82 mutants, all killed locally with dotnet 8 + pwsh 7.4 on linux-arm64);
+  Android dbgmutants.txt «0.12.1-opera» block (53 mutants of OperaPlan / Plan / Engines / service / UI wiring; all killed by OperaTest
+  locally; OperaTest +2 asserts for the MASQUE route key). Pushed WITHOUT [skip ci] → first CI of this branch (ids in next entry).
+  Sandbox helpers recreated: /workspace/work/tools-local/{ghpush.py, ktest.sh, kmutp.py} (toolchains in /tmp/tools).
 - 2026-12-22 17:40: WIP pushed [skip ci] (see commit list). Code written for both platforms; Windows app builds locally (dotnet 8,
   EnableWindowsTargeting); tuntest / cftest / freetest pass locally; Android: all unit tests incl. new OperaTest pass locally
   (only PortTest.flagEmoji fails locally — needs gradle's mockable android.jar, known). NOT yet in CI.

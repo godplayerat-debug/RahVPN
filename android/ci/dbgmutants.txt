@@ -231,3 +231,57 @@ FreeConfigScan.kt|||free-no-cache-no-floor|||if (none) maxOf(timeoutMs, FreeConf
 Plan.kt|||free-window-25s|||if (psiphon || free) 60_000|||if (psiphon) 60_000
 Plan.kt|||free-in-auto|||if (!autoMode && sel == FREE) return listOf(FREE)|||if (sel == FREE) return listOf(FREE)
 BpbWarp.kt|||x25519-a24|||BigInteger.valueOf(121665)|||BigInteger.valueOf(121666)
+# 0.12.1-opera «Opera» manual exit (OperaPlan / Plan / Engines wiring; Windows tools/operamutants.ps1): OperaTest must FAIL for each
+OperaProxy.kt|||opera-region-default-as|||const val DEFAULT_REGION = "EU"|||const val DEFAULT_REGION = "AS"
+OperaProxy.kt|||opera-region-case-sensitive|||val c = (saved ?: "").trim().uppercase(); return if (REGIONS|||val c = (saved ?: "").trim(); return if (REGIONS
+OperaProxy.kt|||opera-region-any-accepted|||return if (REGIONS.any { it.id == c }) c else DEFAULT_REGION|||return if (c.isNotEmpty()) c else DEFAULT_REGION
+OperaProxy.kt|||opera-args-no-proxy|||"-proxy", "socks5://127.0.0.1:$via", |||
+OperaProxy.kt|||opera-args-proxy-own-port|||"socks5://127.0.0.1:$via"|||"socks5://127.0.0.1:$port"
+OperaProxy.kt|||opera-args-bootstrap-doh|||"-bootstrap-dns=", |||
+OperaProxy.kt|||opera-args-no-socks-mode|||"-socks-mode", |||
+OperaProxy.kt|||opera-args-region-ignored|||listOf("-country", region(region), |||listOf("-country", DEFAULT_REGION, 
+OperaProxy.kt|||opera-start-too-short|||const val START_SEC = 150|||const val START_SEC = 30
+OperaProxy.kt|||opera-no-extra-deadline|||const val EXTRA_SEC = 150|||const val EXTRA_SEC = 0
+OperaProxy.kt|||opera-chosen-in-auto|||        else -> false\n    }\n    fun extraSec|||        Mode.Auto -> true\n        else -> false\n    }\n    fun extraSec
+OperaProxy.kt|||opera-chosen-no-hybrid-direct|||o.pick("hybrid.warp") == ID || o.pick("hybrid.direct") == ID|||o.pick("hybrid.warp") == ID
+OperaProxy.kt|||opera-chosen-masque-key|||Mode.Masque -> o.pick("masque.route") == ID|||Mode.Masque -> o.pick("wg.route") == ID
+OperaProxy.kt|||opera-exit-iran-ok|||l != "T1" && l != "IR"|||l != "T1"
+OperaProxy.kt|||opera-exit-unknown-ok|||l.length == 2 && l != "XX" && l != "T1"|||l.isNotEmpty()
+OperaProxy.kt|||opera-title-direct|||+ " + Opera"|||+ " + مستقیم"
+OperaProxy.kt|||opera-over-not-opera|||Spec(Spec.Kind.Opera, name, "", port, under = under)|||Spec(Spec.Kind.Aether, name, "", port, under = under)
+Plan.kt|||opera-not-foreign|||Kind.Opera -> true; Kind.Aether|||Kind.Opera -> false; Kind.Aether
+Plan.kt|||opera-bypass-is-nat64|||!pure && !freeBranch && !operaBranch|||!pure && !freeBranch
+Plan.kt|||opera-branch-in-auto|||if (!autoMode && sel == OPERA) return listOf(OPERA)|||if (sel == OPERA) return listOf(OPERA)
+Plan.kt|||opera-branch-plain-rah|||if (branch == OPERA) { l.add(OperaPlan.over("$method-$branch", port, Spec(Spec.Kind.Rah, "$method-opera-via", "", helperPort, helperPort = helperPort, engineArgs = ea))); return }|||
+Plan.kt|||opera-branch-ports-swapped|||r("outline", OPERA, OperaPlan.OUTLINE_PORT, OperaPlan.OUTLINE_VIA)|||r("outline", OPERA, OperaPlan.OUTLINE_VIA, OperaPlan.OUTLINE_PORT)
+Plan.kt|||opera-warp-ignored|||if (sel == OPERA) { l.add(if (wg)|||if (false) { l.add(if (wg)
+Plan.kt|||opera-masque-h3|||Spec(Spec.Kind.Aether, "masque", "--masque --h2", 10812))); return }|||Spec(Spec.Kind.Aether, "masque", "--masque", 10812))); return }
+Plan.kt|||opera-warp-port-clash|||OperaPlan.over("wg-opera", OperaPlan.WARP_PORT,|||OperaPlan.over("wg-opera", 10813,
+Plan.kt|||opera-hybrid-warp-ignored|||OPERA -> warps.add(OperaPlan.over("hybrid-wg-opera", OperaPlan.HYBRID_WARP_PORT, Spec(Spec.Kind.Aether, "hybrid-wg", "--wg", ports[0])))|||OPERA -> warps.add(Spec(Spec.Kind.Aether, "hybrid-wg", "--wg", ports[0]))
+Plan.kt|||opera-hybrid-up-ignored|||            OPERA -> OperaPlan.over("hybrid-up-opera", OperaPlan.HYBRID_UP_PORT, Spec(Spec.Kind.Rah, "direct-hybrid-opera-via", "", OperaPlan.HYBRID_UP_VIA, helperPort = OperaPlan.HYBRID_UP_VIA, engineArgs = "-direct-strategy auto"))\n|||
+Plan.kt|||opera-hybrid-up-no-bypass-strategy|||engineArgs = "-direct-strategy auto"))|||engineArgs = ""))
+Plan.kt|||opera-option-warp-missing|||Opt(OPERA, "Opera از داخل WARP"|||Opt("opera-x", "Opera از داخل WARP"
+Plan.kt|||opera-option-titled-direct|||Opt(OPERA, "از راه Opera (با سرور)"|||Opt(OPERA, "مستقیم Opera"
+Plan.kt|||opera-option-claims-direct|||"این سهم دیگر مستقیم نیست: از سرورهای Opera می‌رود|||"این سهم از سرورهای Opera می‌رود
+Engines.kt|||opera-is-outline|||val outline = spec.kind != Spec.Kind.Aether && spec.kind != Spec.Kind.Opera|||val outline = spec.kind != Spec.Kind.Aether
+Engines.kt|||opera-region-ignored|||OperaPlan.args(port, spec.under!!.port, operaRegion)|||OperaPlan.args(port, spec.under!!.port, null)
+Engines.kt|||opera-not-run|||else if (opera) runOpera() else|||else
+Engines.kt|||opera-without-method|||            if (!u.run()) { why = u.why ?: Err.note(Err.OperaNoStart, "${u.name} وصل نشد"); return false }\n|||
+Engines.kt|||opera-no-exit-check|||if (!OperaPlan.exitOk(t.loc)) {|||if (false) {
+Engines.kt|||opera-under-death-ignored|||if (!u.engineAlive) {|||if (false) {
+Engines.kt|||opera-fixed-window|||OperaPlan.START_SEC * 1000L) {|||30_000L) {
+Engines.kt|||opera-alive-ignores-under|||(under == null || under.engineAlive)   // 0.12.1-opera|||true   // 0.12.1-opera
+Engines.kt|||opera-restart-skips-under|||        under?.restartEngine(attempt)   // 0.12.1-opera: اول|||        // 0.12.1-opera: اول
+Engines.kt|||opera-ports-skip-under|||under?.let { l.addAll(it.localPorts) }   // 0.12.1-opera|||// 0.12.1-opera
+Engines.kt|||opera-hybrid-up-no-bypass|||if (opera) { under?.startBackground(); spawn(); return }|||if (opera) { spawn(); return }
+Engines.kt|||opera-no-extra-race|||budget.giveUpAtMs(mode) + OperaPlan.extraSec(mode, opts) * 1000L|||budget.giveUpAtMs(mode)
+Engines.kt|||opera-region-not-read|||operaRegion = OperaPlan.region(opts.route[Routes.OPERA_REGION_KEY])|||operaRegion = OperaPlan.DEFAULT_REGION
+Engines.kt|||opera-bypass-gets-nat64|||!spec.freeBranch && !spec.operaBranch) listOf("-nat64"|||!spec.freeBranch) listOf("-nat64"
+Engines.kt|||opera-bypass-checks-exit|||if (spec.operaBranch) { stage = "راه عبور آماده؛ Opera از داخل آن"|||if (false) { stage = "راه عبور آماده؛ Opera از داخل آن"
+Engines.kt|||opera-dead-warp-under-not-respawned|||warps?.flatMap { listOfNotNull(it.under, it) }?.forEach|||warps?.forEach
+RahVpnService.kt|||opera-tun-warp-rule|||w.free || w.freeBranch || w.opera)|||w.free || w.freeBranch)
+RaceScans.kt|||opera-scans-not-under|||.flatMap { listOfNotNull(it, it.under) }|||
+App.kt|||opera-region-pref-not-read|||+ Routes.FREE_COUNTRY_KEY + Routes.OPERA_REGION_KEY)|||+ Routes.FREE_COUNTRY_KEY)
+MainActivity.kt|||opera-no-region-row|||if (OperaPlan.chosen(m, o)) row("منطقهٔ Opera"|||if (false) row("منطقهٔ Opera"
+Licenses.kt|||opera-licence-not-mapped|||"libopera.so" to listOf(|||"libopera-x.so" to listOf(
+Errors.kt|||opera-error-code|||const val OperaNoStart = OperaPlan.ERR_NO_START|||const val OperaNoStart = "E103"

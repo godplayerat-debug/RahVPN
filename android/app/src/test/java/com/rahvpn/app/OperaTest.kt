@@ -67,6 +67,8 @@ class OperaTest {
         for (m in listOf(Mode.Auto, Mode.Foreign, Mode.Psiphon, Mode.Gool, Mode.Free)) assertFalse("$m never", OperaPlan.chosen(m, all))
         assertTrue(OperaPlan.chosen(Mode.Hybrid, opts("hybrid.direct" to "opera")))
         assertFalse(OperaPlan.chosen(Mode.WireGuard, opts("masque.route" to "opera")))
+        assertFalse(OperaPlan.chosen(Mode.Masque, opts("wg.route" to "opera")))
+        assertTrue(OperaPlan.chosen(Mode.Masque, opts("masque.route" to "opera")))
         assertEquals(0, OperaPlan.extraSec(Mode.Auto, all)); assertEquals(OperaPlan.EXTRA_SEC, OperaPlan.extraSec(Mode.WireGuard, all))
         // REPRO: «خودکار» never races Opera, whatever the manual exits say
         for (v6 in listOf(true, false)) assertTrue(Plan.specs(Mode.Auto, v6, null, all).none { it.opera || it.under != null || it.name.contains("opera") })
