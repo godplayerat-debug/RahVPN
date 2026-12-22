@@ -27,12 +27,12 @@ internal static class WarpscoutScan
 	internal const int CacheKeep = 10;
 
 	internal sealed class Exec { internal int Exit = -1; internal string Out = "", Err = ""; internal bool TimedOut; }
-	/// <summary>Runs warpscout (exe, args, cap ms) to completion and returns its output. The app adds each process to its job object (<see cref="Adopt"/>).</summary>
-	internal static Func<string, string, int, CancellationToken, Task<Exec>> Run = RunProcessAsync;
+	/// <summary>Runs warpscout (exe, args, cap ms, each stdout line as it comes or null) to completion and returns its output. The app adds each process to its job object (<see cref="Adopt"/>).</summary>
+	internal static Func<string, string, int, CancellationToken, Action<string>, Task<Exec>> Run = RunProcessAsync;
 	/// <summary>The app sets this to Job.Add (killed with the app).</summary>
 	internal static Action<Process> Adopt;
 
-	static async Task<Exec> RunProcessAsync(string exe, string args, int capMs, CancellationToken ct)
+	static async Task<Exec> RunProcessAsync(string exe, string args, int capMs, CancellationToken ct, Action<string> onLine)
 	{
 		var r = new Exec();
 		var si = new ProcessStartInfo(exe, args)
@@ -44,7 +44,7 @@ internal static class WarpscoutScan
 		Directory.CreateDirectory(Dir);
 		using var p = new Process { StartInfo = si };
 		var so = new StringBuilder(); var se = new StringBuilder();
-		p.OutputDataReceived += (s, e) => { if (e.Data != null) lock (so) so.AppendLine(e.Data); };
+		p.OutputDataReceived += (s, e) => { if (e.Data == null) return; lock (so) so.AppendLine(e.Data); try { onLine?.Invoke(e.Data); } catch { } }; // 0.12.0-scan-window: -stream-json lines as they come
 		p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (se) se.AppendLine(e.Data); };
 		p.Start();
 		try { Adopt?.Invoke(p); } catch { }
@@ -143,7 +143,7 @@ internal static class WarpscoutScan
 	{
 		if (File.Exists(AccountFile)) return true;
 		Directory.CreateDirectory(Dir);
-		var r = await Run(exe, WarpscoutPlan.RegisterArgs(AccountFile), WarpscoutPlan.RegisterCapMs, ct).ConfigureAwait(false);
+		var r = await Run(exe, WarpscoutPlan.RegisterArgs(AccountFile), WarpscoutPlan.RegisterCapMs, ct, null).ConfigureAwait(false);
 		bool ok = File.Exists(AccountFile);
 		o.Lines.Add(ok ? "warpscout: new WARP account (MASQUE device) registered for scanning"
 			: $"warpscout: registration failed (exit {r.Exit}{(r.TimedOut ? ", timed out" : "")}: {Tail(r.Err)}) — MASQUE engines scan by themselves");
@@ -163,7 +163,7 @@ internal static class WarpscoutScan
 	/// <param name="turn">0.12.0-throttle: waits for this scanner's turn on the race's ScanGate before probing (cache hits never wait); null = at once</param>
 	/// <param name="onKey">0.12.0-throttle: each key's result as soon as it is known (a cache hit at once, a scan when its job ends)</param>
 	internal static async Task<Outcome> RunAsync(string exe, string uplinkId, IList<(string Key, string Targets)> jobs, int sample, int capMs, bool fresh, Task<bool> v6, CancellationToken ct,
-		Func<CancellationToken, Task<IDisposable>> turn = null, Action<KeyResult> onKey = null)
+		Func<CancellationToken, Task<IDisposable>> turn = null, Action<KeyResult> onKey = null, Func<int?> window = null)
 	{
 		var sw = Stopwatch.StartNew();
 		var o = new Outcome { NetKey = NetKey(uplinkId) };
@@ -186,10 +186,34 @@ internal static class WarpscoutScan
 		if (run.Count < toScan.Count) o.Lines.Add("warpscout: no IPv6 — MASQUE over NAT64 not scanned");
 		bool noneAnywhere = false;
 		var slot = turn == null || run.Count == 0 ? null : await turn(ct).ConfigureAwait(false);
+		// 0.12.0-scan-window: ms left (from this scan's turn) to hand endpoints to the engines; null = no window (whole scan, as before)
+		int? win = window?.Invoke(); var wsw = Stopwatch.StartNew();
 		var tasks = run.Select(async j =>
 		{
 			var js = Stopwatch.StartNew();
-			var r = await Run(exe, WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), capMs, ct).ConfigureAwait(false);
+			// 0.12.0-scan-window: proven endpoints go to the engine when EarlyEndpoints passed, or at the window's deadline with ≥ 1;
+			// warpscout keeps scanning and its full result fills this network's cache
+			var passed = new List<WarpscoutPlan.Ep>(); bool sent = false, past = false, over = false; var gl = new object();
+			void Check()
+			{
+				KeyResult ek;
+				lock (gl)
+				{
+					if (onKey == null || win == null || sent || over || !WarpscoutPlan.EarlyReady(passed.Count(x => !x.Torn), past)) return;
+					sent = true; ek = new KeyResult { Key = j.Key, Ranked = WarpscoutPlan.EarlyRanked(passed), Sni = o.Sni };
+				}
+				lock (o) o.Lines.Add($"warpscout {j.Key}: {ek.Ranked.Count} endpoints passed data by {js.ElapsedMilliseconds / 1000.0:0.0} s → to the engine now ({ek.Best}; the scan goes on for this network's cache)");
+				try { onKey(ek); } catch { }
+			}
+			if (win != null) _ = Task.Run(async () => { try { await Task.Delay((int)Math.Max(0, win.Value - wsw.ElapsedMilliseconds), ct).ConfigureAwait(false); } catch { return; } lock (gl) past = true; Check(); });
+			var r = await Run(exe, WarpscoutPlan.ScanArgs(AccountFile, o.Sni, j.Targets == null ? sample : WarpscoutPlan.Nat64Sample, j.Targets), capMs, ct, line =>
+			{
+				var ep = WarpscoutPlan.ParseEndpointEvent(line);
+				if (ep == null || ep.Torn) return;
+				lock (gl) passed.Add(ep);
+				Check();
+			}).ConfigureAwait(false);
+			bool early; lock (gl) { over = true; early = sent; }
 			var res = WarpscoutPlan.ParseScan(r.Out);
 			var kr = new KeyResult { Key = j.Key, Ranked = res?.Ranked ?? new List<string>(), Sni = o.Sni };
 			lock (o)
@@ -202,7 +226,7 @@ internal static class WarpscoutScan
 				if (j.Key == "masque4" && res != null && res.Total > 0 && kr.Ranked.Count == 0) noneAnywhere = true;
 			}
 			if (kr.Ranked.Count > 0) Update(o.NetKey, c => Put(c, j.Key, kr.Ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
-			onKey?.Invoke(kr);
+			if (!early) onKey?.Invoke(kr); // 0.12.0-scan-window: an early hand-over already went to the engine
 		}).ToList();
 		try { await Task.WhenAll(tasks).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { }
 		finally { slot?.Dispose(); } // 0.12.0-throttle: the link is free for the next scanner
@@ -214,7 +238,7 @@ internal static class WarpscoutScan
 			{
 				try
 				{
-					var r = await Run(exe, WarpscoutPlan.FindSniArgs(AccountFile), WarpscoutPlan.FindSniCapMs, CancellationToken.None).ConfigureAwait(false);
+					var r = await Run(exe, WarpscoutPlan.FindSniArgs(AccountFile), WarpscoutPlan.FindSniCapMs, CancellationToken.None, null).ConfigureAwait(false);
 					var sni = WarpscoutPlan.ParseFindSni(r.Out);
 					if (sni != null) Update(o.NetKey, c => { c.Sni = sni; c.Rows.RemoveAll(x => true); });
 					return sni;

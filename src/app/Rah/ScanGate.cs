@@ -191,3 +191,26 @@ internal static class FallbackClock
 		return nowSec >= from + delaySec;
 	}
 }
+
+/// <summary>
+/// 0.12.0-scan-window (field log 2026-12-21, scan time 10 s, «اسکن کامل تا زمان تعیین‌شده»): BPB-Warp-Scanner and warpscout fresh scans took
+/// 11–14 s while the pick is at 9.5 s, so their good endpoints (masque4 117 ms) arrived after it. With a capped scan time every fresh scan
+/// has to hand its endpoints to the engines by <see cref="DeliverByMs"/> = <see cref="Share"/> of the pick time (10 s → 6.2 s; 20 s → 12.7 s;
+/// 30 s → 19.2 s), leaving the engine time to connect and be pinged. The scanners fit their size into what is left (BpbWarp.Fit), hand over
+/// what passed as it passes (3) or at that moment (≥ 1), and keep scanning for the network's cache. «بدون محدودیت» = no window (unchanged).
+/// Pure (tools/racetest).
+/// </summary>
+internal static class ScanWindow
+{
+	internal const double Share = 0.65;
+	/// <summary>A scanner whose turn comes late (window nearly over) still gets this much (it hands over at its first answer).</summary>
+	internal const int MinLeftMs = 3000;
+	/// <summary>ms from «اتصال» by which fresh scans hand their endpoints over; null = no window (unlimited scan time).</summary>
+	internal static int? DeliverByMs(ScanLevel lv) => lv == null || lv.TotalSec <= 0 ? (int?)null : (int)((lv.TotalSec * 1000 - RaceBudget.Reserve.TotalMilliseconds) * Share);
+	/// <summary>Window left for a scanner starting at raceMs (race clock), at least <see cref="MinLeftMs"/>; null = no window.</summary>
+	internal static int? LeftMs(ScanLevel lv, long raceMs)
+	{
+		var d = DeliverByMs(lv); if (d == null) return null;
+		return (int)Math.Max(MinLeftMs, d.Value - raceMs);
+	}
+}

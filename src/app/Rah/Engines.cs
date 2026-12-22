@@ -204,6 +204,8 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool BpbEligible; internal volatile bool OnBpb;
 	/// <summary>0.12.0-test: BPB result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
 	internal static Task<BpbWarpScan.Outcome> Bpb;
+	/// <summary>0.12.0-scan-window: the first BPB endpoints of this race — an early hand-over inside the scan window, else the whole scan.</summary>
+	internal static Task<BpbWarpScan.Outcome> BpbFirst;
 	/// <summary>0.12.0-test: NAT64 gateway of a WireGuard-over-NAT64 method that connects on BPB endpoints (BpbPlan.Nat64Cc), else null.</summary>
 	internal readonly string BpbNat64Cc;
 	/// <summary>0.12.0-test: BPB results of WireGuard over NAT64 for this race (per gateway; cache or scan), set by RaceAsync.</summary>
@@ -226,6 +228,28 @@ internal sealed class Candidate : IDisposable
 	readonly string argsAuto; volatile bool regionDropped;
 	/// <summary>0.11.5-test: آرگومان‌ها بدون نشانی اسکن‌شده (جایگزین اگر با آن نشانی وصل نشد) و متن نشانی برای لاگ.</summary>
 	string argsNoPeer; volatile bool peerDropped; internal string PeerNote; readonly string rawArgs;
+	/// <summary>0.12.0-scan-window: the endpoints xray (BPB) dials for this method (its config file, not its args); null = none.</summary>
+	string[] bpbEps;
+	/// <summary>0.12.0-scan-window: NAT64 gateway /96 of a «(hybrid-)wg-nat64-cc» / «masque-nat64-cc» method, else null.</summary>
+	internal static string Nat64PrefixOf(string name)
+	{
+		var m = System.Text.RegularExpressions.Regex.Match(name ?? "", @"^(?:hybrid-)?(?:wg|masque)-nat64-([a-z0-9]+)$");
+		return m.Success ? RoutePlan.Nat64Prefixes.FirstOrDefault(g => g.Cc == m.Groups[1].Value).Prefix : null;
+	}
+	/// <summary>
+	/// 0.12.0-scan-window (field log 2026-12-21, wg-nat64-fi: in-method test OK, TUN 0/3 + no DNS): IPv6 endpoints this method's engines
+	/// dial (this one, hybrid's WARP engines, its upstream) as /128 route_exclude_address, so they never enter the TUN they carry.
+	/// </summary>
+	internal string[] V6Bypass()
+	{
+		var all = new List<string[]>();
+		foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))
+		{
+			string a; string[] eps; lock (x.pl) { a = x.args; eps = x.bpbEps; }
+			all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));
+		}
+		return SingBoxConfig.MergeExcludes(all.ToArray()) ?? new string[0];
+	}
 	/// <summary>0.11.9: کلید scan-cache.txt و نشانی اسکن‌شده‌ای که موتور با آن اجرا شد (null اگر نشانی نگرفت یا به اسکن خودش برگشت).</summary>
 	internal string ScanKey; ScanPlan.Ep scanEp; internal ScanPlan.Ep ScanPeer => peerDropped ? null : scanEp;
 	/// <summary>0.11.5-test: (نام، آرگومان پیش از نشانی) موتورهای aether این روش برای ScanPlan.Needed (ترکیبی: موتورهای WARP و بالادست).</summary>
@@ -411,7 +435,11 @@ internal sealed class Candidate : IDisposable
 				if (await Task.WhenAny(g, Task.Delay(BpbPlan.Nat64WaitMs(Level, RoutePlan.Nat64Prefixes.Length), ct)) == g) o = g.Result;
 			}
 			else if (n64) { var t = BpbNat64; if (await Task.WhenAny(t, Task.Delay(BpbPlan.Nat64WaitMs(Level, RoutePlan.Nat64Prefixes.Length), ct)) == t) o = t.Result.For(BpbNat64Cc); }
-			else { await Task.WhenAny(Bpb, Gate?.Started(ScanGate.Bpb) ?? Task.CompletedTask).ConfigureAwait(false); if (await Task.WhenAny(Bpb, Task.Delay(BpbPlan.WaitMs(Level), ct)) == Bpb) o = Bpb.Result; }
+			else
+			{
+				var b = BpbFirst ?? Bpb; // 0.12.0-scan-window: the early hand-over (inside the scan window) or the whole scan
+				await Task.WhenAny(b, Gate?.Started(ScanGate.Bpb) ?? Task.CompletedTask).ConfigureAwait(false); if (await Task.WhenAny(b, Task.Delay(BpbPlan.WaitMs(Level), ct)) == b) o = b.Result;
+			}
 		}
 		catch (OperationCanceledException) { throw; } catch { }
 		Stage = null;
@@ -423,6 +451,7 @@ internal sealed class Candidate : IDisposable
 		{
 			argsNoPeer ??= args; // fallback: the aether args this method had (its own scan)
 			args = $"run -c \"{cfg}\""; exe = "xray.exe"; OnBpb = true;
+			bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray(); // 0.12.0-scan-window: their IPv6 /128s stay outside the TUN (V6Bypass)
 			ScanKey = n64 ? BpbPlan.Nat64ScanKey(BpbNat64Cc) : BpbPlan.ScanKey; scanEp = ScanPlan.Ep.Parse(o.Ranked[0].Endpoint);
 			PeerNote = "BPB " + string.Join(" ", o.Endpoints.Take(BpbWarp.EngineEndpoints)) + (o.FromCache ? " (حافظهٔ همین شبکه)" : "");
 		}
@@ -460,6 +489,7 @@ internal sealed class Candidate : IDisposable
 			proc?.Dispose();
 			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
 			args = argsNoPeer;
+			if (OnBpb) bpbEps = null; // 0.12.0-scan-window: back on aether → no xray endpoints to keep outside the TUN
 			if (OnBpb) { OnBpb = false; exe = "aether.exe"; string bc = BpbNat64Cc; _ = Task.Run(() => bc != null ? BpbWarpScan.Forget(NetWatch.UplinkId, bc) : BpbWarpScan.Forget(NetWatch.UplinkId)); }
 			if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }
 			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
@@ -1057,9 +1087,13 @@ internal sealed class Tunnel : IDisposable
 		var gate = Candidate.Gate = new ScanGate(); Candidate.RaceClock = clock; Candidate.WsBoard = null; Candidate.Nat64Board = null;
 		var plannedAll = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 		Func<CancellationToken, Task<IDisposable>> Turn(string scanner) => async t => { await plannedAll.Task.ConfigureAwait(false); return await gate.EnterAsync(scanner, t).ConfigureAwait(false); };
+		// 0.12.0-scan-window (field log 2026-12-21, 10 s: BPB / warpscout scans 11–14 s, pick at 9.5 s): a capped scan time gives each fresh scan a
+		// window (ScanWindow) — it fits its size into it and hands endpoints to the engines as they pass / at its end; unlimited = none
+		Func<int?> Window = () => ScanWindow.LeftMs(lv, clock.ElapsedMilliseconds);
+		if (ScanWindow.DeliverByMs(lv) is int by) log.Report($"پنجرهٔ اسکن: اسکن‌های تازه (BPB، warpscout) نشانی‌ها را تا ثانیهٔ {by / 1000.0:0.0} به موتورها می‌دهند و بعد برای حافظهٔ همین شبکه ادامه می‌دهند");
 		// 0.12.0-test: WireGuard endpoints come from BPB-Warp-Scanner (BpbWarpScan) instead of the app's handshake scan «wg4».
 		// Cached per network → instant; otherwise the scan runs in the background and only the WireGuard engines wait for it.
-		Candidate.Bpb = null;
+		Candidate.Bpb = null; Candidate.BpbFirst = null;
 		if (need.Contains("wg4") && File.Exists(Paths.Engine("xray.exe")))
 		{
 			need.Remove("wg4");
@@ -1067,7 +1101,9 @@ internal sealed class Tunnel : IDisposable
 			var cachedBpb = Candidate.FreshScan ? null : BpbWarpScan.Cached(NetWatch.UplinkId);
 			int bpbCount = BpbWarp.CountFor(lv);
 			gate.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, mode));
-			Candidate.Bpb = Task.Run(async () => { try { return await BpbWarpScan.RunAsync(Paths.Engine("xray.exe"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct, turn: Turn(ScanGate.Bpb)); } finally { gate.Done(ScanGate.Bpb); } });
+			var bpbFirst = new TaskCompletionSource<BpbWarpScan.Outcome>(TaskCreationOptions.RunContinuationsAsynchronously); Candidate.BpbFirst = bpbFirst.Task;
+			Candidate.Bpb = Task.Run(async () => { try { return await BpbWarpScan.RunAsync(Paths.Engine("xray.exe"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct, turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e)); } finally { gate.Done(ScanGate.Bpb); } });
+			_ = Candidate.Bpb.ContinueWith(t => bpbFirst.TrySetResult(t.Status == TaskStatus.RanToCompletion ? t.Result : null), TaskScheduler.Default); // no early hand-over → the whole scan
 			_ = Candidate.Bpb.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
 			log.Report(cachedBpb != null ? $"BPB-Warp-Scanner: نشانی‌های WireGuard این شبکه از اسکن قبلی ({cachedBpb.Ranked.Count} نشانی، بدون اسکن تازه)"
 				: $"BPB-Warp-Scanner: اسکن {bpbCount} نشانی WireGuard با نویز UDP ({BpbWarp.NoiseType} {BpbWarp.NoisePacket} بایت، {BpbWarp.NoiseDelay} میلی‌ثانیه ×{BpbWarp.NoiseCount}) و آزمون تأخیر واقعی (Xray)");
@@ -1087,7 +1123,7 @@ internal sealed class Tunnel : IDisposable
 			var n64Board = Candidate.Nat64Board = new ScanBoard<BpbWarpScan.Outcome>();
 			Candidate.BpbNat64 = Task.Run(async () =>
 			{
-				try { return await BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, ct, turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o)); }
+				try { return await BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, ct, turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }
 				finally { gate.Done(ScanGate.BpbNat64); n64Board.Close(); }
 			});
 			_ = Candidate.BpbNat64.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
@@ -1109,7 +1145,7 @@ internal sealed class Tunnel : IDisposable
 			var wsBoard = Candidate.WsBoard = new ScanBoard<WarpscoutScan.KeyResult>();
 			Candidate.Ws = Task.Run(async () =>
 			{
-				try { return await WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct, Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr)); }
+				try { return await WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct, Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }
 				finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }
 			});
 			_ = Candidate.Ws.ContinueWith(t =>
@@ -1487,7 +1523,8 @@ internal sealed class Tunnel : IDisposable
 		// ۱) DNS سیستم با UDP از داخل همان SOCKS به خود موتور می‌رود؛ ۲) پیشوندهای /96 دروازه‌های NAT64 از TUN بیرون می‌مانند.
 		bool engineDirect = c.Outline && !c.Psiphon;
 		bool hybrid = c.Hybrid;
-		string[] v6Exclude = engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null;
+		// 0.12.0-scan-window: + every IPv6 endpoint the method's own engines dial (xray BPB / aether over NAT64) as /128 (V6Bypass)
+		string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass());
 		// 0.11.6 (رفع «اتصال فوری بعد از قطع شکست می‌خورد/اینترنت را می‌برد»): sing-box شناسهٔ کارت را از نامش می‌سازد و اگر کارت
 		// هم‌نامِ در حال حذف هنوز باشد همان را باز می‌کند (مسیرهای کهنه، «already exists»). هر TUN تازه نامی می‌گیرد که الان نیست.
 		string tunName = TunTeardown.PickName(OurAdapterNames(), lastTunName);

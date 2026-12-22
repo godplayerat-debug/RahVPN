@@ -227,6 +227,39 @@ internal static class BpbWarp
 	/// <summary>Start offset (ms) of retry t of endpoint i, as BPB schedules them.</summary>
 	internal static int StartMs(int endpointIndex, int retry) => endpointIndex * EndpointStaggerMs + retry * RetryStaggerMs;
 
+	// ── 0.12.0-scan-window (field log 2026-12-21, scan time 10 s: BPB scans took 11–14 s, the pick is at 9.5 s) ──
+	/// <summary>A try that has not finished yet (partial snapshots skip it; a finished failure is -1).</summary>
+	internal const long Pending = long.MinValue;
+	/// <summary>Endpoints answered before the scan hands them to the engine (the engine's best-ping balancer takes 3).</summary>
+	internal const int EarlyEndpoints = EngineEndpoints;
+	/// <summary>Fewest endpoints / tries a fitted scan keeps (BPB's network rule picks 3/5/7; a short window may go down to 2).</summary>
+	internal const int MinFitCount = 8, MinFitRetries = 2;
+	/// <summary>Assumed xray start-up inside the window (readiness is polled; typically 0.2–0.6 s).</summary>
+	internal const int XrayStartMs = 500;
+	/// <summary>Network-test cap inside a scan window: a quarter of it, 1–4 s (unlimited: <see cref="NetTestCapMs"/>).</summary>
+	internal static int NetCapFor(int? windowMs) => windowMs == null ? NetTestCapMs : Math.Max(1000, Math.Min(NetTestCapMs, windowMs.Value / 4));
+	/// <summary>Registration timeout inside a scan window: 35 % of it, 1.5–5 s (a slow API → last registration, as before).</summary>
+	internal static int RegTimeoutFor(int? windowMs) => windowMs == null ? 5000 : Math.Max(1500, Math.Min(5000, windowMs.Value * 35 / 100));
+	/// <summary>
+	/// Endpoints and tries that finish on BPB's own schedule (endpoint i at i×100 ms, retry t at +t×200 ms, 2 s timeout) within probeMs:
+	/// the count shrinks first, then the tries (never below <see cref="MinFitRetries"/>); never below <see cref="MinFitCount"/> endpoints
+	/// (the deadline hands over what answered by then anyway). probeMs null = no window (BPB's count and tries unchanged).
+	/// </summary>
+	internal static (int Count, int Retries) Fit(int count, int retries, int? probeMs)
+	{
+		if (probeMs == null) return (count, retries);
+		int Max(int r) => (probeMs.Value - ProbeTimeoutMs - (r - 1) * RetryStaggerMs) / EndpointStaggerMs + 1;
+		int rr = retries, c = Max(rr);
+		while (c < MinFitCount && rr > MinFitRetries) { rr--; c = Max(rr); }
+		c = Math.Min(count, c);
+		return (Math.Max(Math.Min(MinFitCount, count), c), rr);
+	}
+	/// <summary>Hand the endpoints to the engine now? <see cref="EarlyEndpoints"/> answered, or the window's deadline passed with one.</summary>
+	internal static bool EarlyReady(int answered, bool pastDeadline) => answered >= EarlyEndpoints || pastDeadline && answered > 0;
+	/// <summary>Ranking of the tries finished so far (<see cref="Pending"/> skipped): endpoints with ≥ 1 success by average latency.</summary>
+	internal static List<Result> Partial(IList<string> eps, IList<long[]> tries) =>
+		Rank(eps.Select((e, i) => Score(e, tries[i].Where(x => x != Pending).ToList())));
+
 	/// <summary>Is the HTTP status line a 204 (BPB accepts only StatusNoContent)?</summary>
 	internal static bool Is204(string statusLine) => statusLine != null && Regex.IsMatch(statusLine, @"^HTTP/1\.[01] 204\b");
 
