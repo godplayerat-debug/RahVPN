@@ -4,7 +4,9 @@ package com.rahvpn.app
  * حالت‌های اتصال. ترتیب ثابت است (اندیس در تنظیمات و تست CI ذخیره می‌شود)؛ حالت تازه فقط به آخر اضافه شود.
  * Gool (WARP در WARP) فقط در اندروید حالت جدا دارد؛ در ویندوز فقط عضو «خودکار» است.
  */
-enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid }
+enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid,
+    /** 0.12.0 (پورت 0.12.0-free-configs ویندوز): «کانفیگ رایگان» — فقط دستی، هرگز در خودکار؛ به آخر اضافه شد تا اندیس‌های ذخیره‌شده بمانند. */
+    Free }
 
 /** یک گزینهٔ قابل انتخاب: شناسهٔ ثابت (برای موتور و تنظیمات)، عنوان فارسی و توضیح یک‌خطی (هم‌منطق Methods.cs). */
 class Opt(val id: String, val title: String, val desc: String)
@@ -65,12 +67,20 @@ object Methods {
 class RouteSection(val key: String, val title: String, val options: Array<Opt>, val regionKey: String? = null)
 
 object Routes {
+    /** 0.12.0 (پورت Methods.FreeRoute ویندوز): شناسهٔ راه خروج «کانفیگ رایگان» در همهٔ فهرست‌های دستی؛ هرگز در «خودکار». */
+    const val FREE = "free"
+    /** کلید کشور «کانفیگ رایگان» (همان ویندوز free.country). */
+    const val FREE_COUNTRY_KEY = FreeConfig.KEY
+    /** 0.12.0-free-route: آیا راه خروج این حالت «کانفیگ رایگان» است (ردیف کشور کانفیگ نشان داده می‌شود)؟ */
+    fun usesFree(m: Mode, o: MethodOpts) = m == Mode.Free || sections(m).any { o.pick(it.key) == FREE }
     /** Outline و اتصال مستقیم: شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند. */
     val EXIT = arrayOf(
         Opt("race", "خودکار (پیشنهادی)", "مستقیم واقعی (بدون سرور)، Psiphon و (با IPv6) NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
         Opt("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)"),
         Opt("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید"),
-        Opt("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"))
+        Opt("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"),
+        // 0.12.0 (پورت 0.12.0-free-route ویندوز، درخواست مالک ۲۰۲۶-۱۲-۲۲): «کانفیگ رایگان» مثل Psiphon / NAT64 — xray با کانفیگ انتخاب‌شده از داخل همین موتور
+        Opt(FREE, "کانفیگ رایگان", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل همین راهبرد عبور وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»"))
     /**
      * 0.11.9 (پورت 0.11.6 exit-prefs ویندوز، Methods.DirectModeBranches — درخواست کاربر ۲۰۲۶-۱۲-۱۹): «راه خروج» حالت «اتصال مستقیم»
      * دوباره چهار گزینه با برچسب صادق و پیش‌فرض «خودکار» (مستقیم بی‌سرور، Psiphon و با IPv6 NAT64 با هم؛ خروجی خارجی ترجیح دارد).
@@ -80,19 +90,22 @@ object Routes {
         Opt("race", "خودکار (پیشنهادی)", "مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد"),
         Opt("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)"),
         Opt("psiphon", "از راه Psiphon (با سرور)", "عبور با همین راهبرد و خروج از سرورهای Psiphon (مستقیم نیست)؛ کشور خروج را پایین‌تر انتخاب کنید"),
-        Opt("nat64", "از راه NAT64 (دروازهٔ عمومی)", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"))
+        Opt("nat64", "از راه NAT64 (دروازهٔ عمومی)", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"),
+        Opt(FREE, "از راه کانفیگ رایگان (با سرور)", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل ByeDPI وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»"))
     /** WireGuard / MASQUE / بخش WARP حالت Hybrid: WARP از چه راهی وصل شود. */
     val WARP = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "WARP مستقیم، WARP روی NAT64 (با IPv6) و WARP از داخل Psiphon هم‌زمان؛ اولی که وصل شد می‌ماند"),
         Opt("direct", "WARP مستقیم", "اتصال معمولی به دروازه‌های WARP کلادفلر روی IPv4"),
         Opt("nat64", "WARP روی NAT64", "دروازهٔ WARP از راه IPv6 و دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)"),
-        Opt("psiphon", "WARP از داخل Psiphon", "اول Psiphon وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است"))
+        Opt("psiphon", "WARP از داخل Psiphon", "اول Psiphon وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است"),
+        Opt(FREE, "WARP از داخل کانفیگ رایگان", "اول «کانفیگ رایگان» وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است"))
     /** بخش «اتصال مستقیم» حالت Hybrid. */
     val HYBRID_DIRECT = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "مثل قبل: اتصال مستقیم واقعی با ByeDPI، بدون هیچ سروری"),
         Opt("direct", "مستقیم (ByeDPI)", "فقط اتصال مستقیم خود شما با شکستن TLS؛ بدون سرور"),
         Opt("nat64", "روی NAT64", "سهم «مستقیم» از دروازهٔ عمومی NAT64 خارج می‌شود (فقط با اینترنت IPv6)"),
-        Opt("psiphon", "از داخل Psiphon", "سهم «مستقیم» از Psiphon می‌رود؛ کشور خروج را پایین‌تر انتخاب کنید"))
+        Opt("psiphon", "از داخل Psiphon", "سهم «مستقیم» از Psiphon می‌رود؛ کشور خروج را پایین‌تر انتخاب کنید"),
+        Opt(FREE, "از داخل کانفیگ رایگان", "این سهم دیگر مستقیم نیست: از سرورهای عمومی «کانفیگ رایگان» می‌رود (کشور در حالت «کانفیگ رایگان»)"))
 
     fun sections(m: Mode): List<RouteSection> = when (m) {
         Mode.Outline -> listOf(RouteSection("outline.branch", "راه خروج", EXIT, "outline.region"))
@@ -125,20 +138,32 @@ data class MethodOpts(val outlineBranch: String = "race", val directBranch: Stri
  */
 data class Spec(val kind: Kind, val name: String, val args: String, val port: Int, val delay: Int = 0,
                 val helperPort: Int = 0, val engineArgs: String = "", val region: String? = null,
-                val warps: List<Spec> = emptyList(), val upstream: Spec? = null) {
-    enum class Kind { Aether, Rah, Hybrid }
+                val warps: List<Spec> = emptyList(), val upstream: Spec? = null,
+                /** 0.12.0-free-route: پورت SOCKS xray «کانفیگ رایگان» که این aether از آن می‌گذرد (--upstream)؛ ۰ = هیچ. Hybrid: پورت بالادست مشترک. */
+                val freePort: Int = 0) {
+    /** Xray (0.12.0): «کانفیگ رایگان» — یک پروسهٔ libxray.so با کانفیگ انتخاب‌شده و پشتیبان‌های گرم. */
+    enum class Kind { Aether, Rah, Hybrid, Xray }
+    /** 0.12.0-free-route: شاخهٔ Outline / مستقیم با خروج «کانفیگ رایگان» (xray روی port که از rah-outline روی helperPort می‌گذرد). */
+    val freeBranch get() = kind == Kind.Rah && name.endsWith("-free")
     val psiphon get() = name.contains("psiphon")
     /** 0.11.6a: مستقیمِ واقعی (outline-pure / direct-pure): بدون NAT64 و بدون Psiphon، خروجی = اینترنت خود کاربر. */
     val pure get() = kind == Kind.Rah && name.endsWith("-pure")
     /** WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon. */
     val reverse get() = "--psiphon-reverse" in args.split(" ")
-    val nat64 get() = kind == Kind.Rah && !psiphon && !pure || kind == Kind.Aether && name.contains("nat64")
+    val nat64 get() = kind == Kind.Rah && !psiphon && !pure && !freeBranch || kind == Kind.Aether && name.contains("nat64")
     /** خروجی غیرایرانی؟ (ویندوز: Psiphon || Nat64؛ روش‌های بدون سرور همیشه؛ gool/mim «WARP روی WARP» خروجی ایران دارند) */
-    val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> !pure; Kind.Hybrid -> false }
+    val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> !pure; Kind.Hybrid -> false; Kind.Xray -> true }   // کانفیگ رایگان: فقط خروجی غیرایرانیِ تأییدشده (FreeConfig.exitOk)
 }
 
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
 object Plan {
+    const val FREE = Routes.FREE
+    /** 0.12.0-free-route (پورت‌های RoutePlan ویندوز): WARP از داخل کانفیگ رایگان (aether 10824 روی xray 10892؛ ترکیبی aether 10864 روی xray 10894)،
+     * بخش «مستقیم» ترکیبی از کانفیگ رایگان (xray 10874)، راه خروج Outline / مستقیم (xray 10848 / 10858 از داخل rah-outline 10876 / 10878). */
+    const val FREE_WARP_PORT = 10824; const val FREE_WARP_XRAY_PORT = 10892; const val HYBRID_FREE_WARP_XRAY_PORT = 10894; const val HYBRID_UP_FREE_PORT = 10874
+    const val FREE_OUTLINE_PORT = 10848; const val FREE_OUTLINE_HELPER = 10876; const val FREE_DIRECT_PORT = 10858; const val FREE_DIRECT_HELPER = 10878
+    /** 0.12.0-free-route: آرگومان aether برای WARP از داخل کانفیگ رایگان (MASQUE روی HTTP/2 روی TCP است، پس هر کانفیگی آن را می‌برد). */
+    fun freeUpstream(xrayPort: Int) = "--masque --h2 --upstream socks5://127.0.0.1:$xrayPort"
     /** 0.11.9 (PsiphonPlan ویندوز b8917b7): میدانی ۲۰۲۶-۱۲-۱۸ — خروج تصادفی Psiphon (US) ۱٫۱ تا ۱٫۶ ثانیه تا کلادفلر، هلند ۰٫۴۵ ثانیه. */
     const val PSIPHON_NEAR_REGION = "NL"; const val PSIPHON_NEAR_NAME = "psiphon-nl"; const val PSIPHON_NEAR_PORT = 10822
     /** مهلت مسابقه (ثانیه) برای هر حالت، همان ویندوز. */
@@ -146,6 +171,8 @@ object Plan {
 
     fun specs(m: Mode, v6: Boolean, region: String?, o: MethodOpts = MethodOpts(), hasPsiphon: Boolean = true): List<Spec> {
         val l = ArrayList<Spec>()
+        // 0.12.0 (پورت 0.12.0-free-configs ویندوز): «کانفیگ رایگان» یک روش دستی است (هرگز در خودکار / خروجی غیرایرانی)
+        if (m == Mode.Free) { l.add(Spec(Spec.Kind.Xray, "free", "", FreeConfig.ENGINE_PORT)); return l }
         if (m == Mode.Hybrid) { l.add(hybrid(v6, o, hasPsiphon)); return l }
         fun a(ms: Array<Mode>, n: String, args: String, port: Int, d: Int = 0) { if (m in ms) l.add(Spec(Spec.Kind.Aether, n, args, port, d)) }
         val auto = Mode.Auto; val fo = Mode.Foreign
@@ -175,6 +202,9 @@ object Plan {
                 val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region(if (method == "outline") "outline.region" else "direct.region") else null
                 l.add(Spec(Spec.Kind.Rah, "$method-$branch", "", port, helperPort = helperPort, engineArgs = ea, region = rg))
             }
+            // 0.12.0-free-route: xray روی port (کانفیگ رایگان) که از راه عبور rah-outline روی helperPort شماره می‌گیرد (ciadpi روی helper+1)
+            r("outline", FREE, FREE_OUTLINE_PORT, FREE_OUTLINE_HELPER)
+            r("direct", FREE, FREE_DIRECT_PORT, FREE_DIRECT_HELPER)
             r("outline", "pure", 10846, 10846)
             r("outline", "nat64", 10840, 10840)
             r("outline", "psiphon", 10844, 10842)
@@ -202,6 +232,8 @@ object Plan {
      * direct = pure، psiphon / nat64 = همان شاخه.
      */
     fun rahBranches(method: String, sel: String, autoMode: Boolean, v6: Boolean, hasPsiphon: Boolean): List<String> {
+        // 0.12.0-free-route: فقط شاخهٔ کانفیگ رایگان (از داخل راه عبور همین موتور)؛ هرگز در خودکار
+        if (!autoMode && sel == FREE) return listOf(FREE)
         val s = if (autoMode) "legacy" else if (sel != "direct" && sel != "psiphon" && sel != "nat64") "race" else sel
         val l = ArrayList<String>()
         if (s == "race" || s == "direct") l.add("pure")
@@ -225,6 +257,8 @@ object Plan {
         val wg = m == Mode.WireGuard
         val sel = o.pick(if (wg) "wg.route" else "masque.route")
         val region = o.region(if (wg) "wg.region" else "masque.region")
+        // 0.12.0-free-route: «WARP از داخل کانفیگ رایگان» — فقط وقتی انتخاب شده (هرگز در خودکار)
+        if (sel == FREE) { l.add(Spec(Spec.Kind.Aether, "warp-via-free", freeUpstream(FREE_WARP_XRAY_PORT), FREE_WARP_PORT, freePort = FREE_WARP_XRAY_PORT)); return }
         if (sel == "auto" || sel == "direct") {
             if (wg) l.add(Spec(Spec.Kind.Aether, "wg", "--wg", 10813))
             else { l.add(Spec(Spec.Kind.Aether, "masque", "--masque --h2", 10812)); l.add(Spec(Spec.Kind.Aether, "masque-h3", "--masque", 10818)) }
@@ -249,6 +283,7 @@ object Plan {
             "nat64" -> { warps.add(Spec(Spec.Kind.Aether, "hybrid-wg-nat64", "--wg --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[0].second, true)}", ports[0]))
                          warps.add(Spec(Spec.Kind.Aether, "hybrid-masque-nat64", "--masque --h2 --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[1].second, false)}", ports[1])) }
             "psiphon" -> warps.add(Spec(Spec.Kind.Aether, "hybrid-warp-via-psiphon", "--masque --h2 --psiphon-reverse", ports[0], region = o.region("hybrid.warpRegion")))
+            FREE -> warps.add(Spec(Spec.Kind.Aether, "hybrid-warp-via-free", freeUpstream(HYBRID_FREE_WARP_XRAY_PORT), ports[0], freePort = HYBRID_FREE_WARP_XRAY_PORT))   // 0.12.0-free-route
             else -> {   // auto / direct: دو موتور مثل قبل؛ خودکار با IPv6 یک WireGuard روی NAT64 هم اضافه می‌کند
                 warps.add(Spec(Spec.Kind.Aether, "hybrid-wg", "--wg", ports[0])); warps.add(Spec(Spec.Kind.Aether, "hybrid-masque", "--masque --h2", ports[1]))
                 if (w == "auto" && v6) warps.add(Spec(Spec.Kind.Aether, "hybrid-wg-nat64", "--wg --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[0].second, true)}", ports[2]))
@@ -257,9 +292,12 @@ object Plan {
         val up = when (o.pick("hybrid.direct")) {
             "nat64" -> Spec(Spec.Kind.Rah, "hybrid-up-nat64", "", 10870, helperPort = 10870, engineArgs = "-tls auto -dns auto")
             "psiphon" -> if (hasPsiphon) Spec(Spec.Kind.Aether, "hybrid-up-psiphon", "--psiphon-only", 10872, region = o.region("hybrid.directRegion")) else null
+            // 0.12.0-free-route: خود xray بالادست است؛ وقتی بخش WARP هم کانفیگ رایگان است، همان xray هر دو را می‌برد (یک انتخاب)
+            FREE -> if (warps.any { it.freePort > 0 }) null else Spec(Spec.Kind.Xray, "hybrid-up-free", "", HYBRID_UP_FREE_PORT)
             else -> null
         }
-        return Spec(Spec.Kind.Hybrid, "hybrid", "", 10860, helperPort = 10860, warps = warps, upstream = up)
+        val shared = if (o.pick("hybrid.direct") == FREE && up == null) warps.firstOrNull { it.freePort > 0 }?.freePort ?: 0 else 0
+        return Spec(Spec.Kind.Hybrid, "hybrid", "", 10860, helperPort = 10860, warps = warps, upstream = up, freePort = shared)
     }
 
     /**
@@ -312,10 +350,21 @@ object StartPlan {
  * ۰ = خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه). سقف کل یک تلاش = مهلت + ۹۰ ثانیه، حداقل ۴ دقیقه.
  */
 object ConnectWait {
-    const val DEFAULT = 0
-    val OPTIONS = intArrayOf(0, 30, 60, 90, 120, 180)
+    /**
+     * 0.12.0 (پورت 0.12.0-conn-time ویندوز، درخواست کاربر ۲۰۲۶-۱۲-۲۱): + ۱۰ و ۱۵ ثانیه؛ + «خودکار (حداقل ۱۰ ثانیه)» (AUTO_MIN10 = ‎-10):
+     * همان سقف‌های خودکار، ولی انتخاب روش هرگز پیش از ثانیهٔ ۱۰ نیست (RaceBudget.pickNotBeforeMs). پیش‌فرض تازه AUTO_MIN10؛ مقدار
+     * ذخیره‌شده دست نمی‌خورد.
+     */
+    const val AUTO = 0; const val AUTO_MIN10 = -10
+    const val DEFAULT = AUTO_MIN10
+    const val MIN_PICK = 10
+    val OPTIONS = intArrayOf(AUTO_MIN10, AUTO, 10, 15, 30, 60, 90, 120, 180)
     fun valid(s: Int) = if (s in OPTIONS) s else DEFAULT
-    fun title(s: Int) = if (s <= 0) "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" else "$s ثانیه"
+    /** ثانیه‌ای که پیش از آن هیچ روشی انتخاب نمی‌شود (فقط «خودکار (حداقل ۱۰ ثانیه)»). */
+    fun minPickSec(s: Int) = if (s == AUTO_MIN10) MIN_PICK else 0
+    fun title(s: Int) = if (s == AUTO_MIN10) "خودکار (حداقل ۱۰ ثانیه)" else if (s <= 0) "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" else "$s ثانیه"
+    /** 0.12.0-conn-time: برچسب منو («پیش‌فرض: …» روی گزینهٔ پیش‌فرض). */
+    fun menuTitle(s: Int) = SettingLabel.of(title(s), s == DEFAULT)
     /** آخرین لحظهٔ پذیرش اولین اتصال (ثانیه از شروع مسابقه). */
     fun giveUpAt(m: Mode, sel: Int): Int = valid(sel).let { if (it > 0) it else Plan.deadline(m) }
     /** سقف کل تلاش (مسابقه + تونل)، ثانیه. */
@@ -329,6 +378,13 @@ object ConnectWait {
  * پس برای روش با خروجی غیرایرانی کافی است خروجی ایران نباشد. روش‌های با خروجی ایران (مستقیم واقعی، WARP) مثل قبل.
  */
 object VerifyRule {
+    /**
+     * 0.12.0 (پورت TunCheck.PathFor/WindowMs ویندوز 0.12.0-free-route، گزارش میدانی ۲۰۲۶-۱۲-۲۲: «کانفیگ رایگان» NL/FR، ۲۴ از ۲۴ جواب، باز
+     * E203 کاذب): xray کانفیگ رایگان بین بهترین و ۳ پشتیبان گرم تقسیم می‌کند، پس ترافیک گوشی ممکن است از پشتیبان (IP دیگری از همان کشور)
+     * برود — قاعدهٔ Psiphon (هر خروجی غیرایرانی) و پنجرهٔ ۶۰ ثانیه، نه «دقیقاً IP مسابقه». free = کانفیگ رایگان یا راه خروج کانفیگ رایگان.
+     */
+    fun windowMs(psiphon: Boolean, engine: Boolean, free: Boolean): Long = if (psiphon || free) 60_000 else if (engine) 55_000 else 25_000
+
     fun accept(hybrid: Boolean, psiphon: Boolean, outline: Boolean, foreign: Boolean, winnerIp: String?, ip: String, loc: String, warp: Boolean): Boolean {
         if (hybrid) return true
         val ir = loc.equals("IR", ignoreCase = true)
@@ -347,7 +403,9 @@ object RepairPlan {
     /** همهٔ پورت‌های محلی موتورها (Plan.specs، Hybrid، ciadpi، پورت‌های داخلی زنجیره‌ای Psiphon). */
     val PORTS: List<Int> = (listOf(10811, 10812, 10813, 10814, 10815, 10816, 10817, 10818, 10819, 10820, 10821, 10822, 10826, 10829, 10917, 10921) +
         (10830..10835) + listOf(10840, 10842, 10844, 10846, 10850, 10851, 10852, 10853, 10854, 10856, 10857) +
-        listOf(10860, 10861, 10862, 10864, 10866, 10868, 10870, 10872)).distinct()
+        listOf(10860, 10861, 10862, 10864, 10866, 10868, 10870, 10872) +
+        // 0.12.0: کانفیگ رایگان و راه‌های خروج آن (xray، rah-outline، ciadpi)
+        listOf(10824, 10848, 10858, 10874, 10876, 10878, 10879, 10890, 10892, 10894)).distinct()
 
     fun report(strays: Int, busyPorts: List<Int>, vpnStillUp: Boolean, directOk: Boolean, uplink: Boolean): List<String> {
         val l = ArrayList<String>()

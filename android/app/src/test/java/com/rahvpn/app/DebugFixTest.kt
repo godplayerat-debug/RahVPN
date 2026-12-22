@@ -32,12 +32,13 @@ class DebugFixTest {
     @Test fun directExitOptionsRestored() {
         // 0.11.9 (exit-prefs ویندوز Methods.DirectModeBranches): چهار گزینه، اولی (پیش‌فرض) «خودکار»، برچسب‌های صادق
         val d = Routes.sections(Mode.Direct).single()
-        assertEquals(listOf("race", "direct", "psiphon", "nat64"), d.options.map { it.id })
-        assertEquals(listOf("خودکار (پیشنهادی)", "مستقیم (بدون سرور)", "از راه Psiphon (با سرور)", "از راه NAT64 (دروازهٔ عمومی)"), d.options.map { it.title })
+        // 0.12.0 (free-route ویندوز، درخواست مالک ۲۰۲۶-۱۲-۲۲): پنجمین گزینه «از راه کانفیگ رایگان (با سرور)» — هرگز «مستقیم»
+        assertEquals(listOf("race", "direct", "psiphon", "nat64", "free"), d.options.map { it.id })
+        assertEquals(listOf("خودکار (پیشنهادی)", "مستقیم (بدون سرور)", "از راه Psiphon (با سرور)", "از راه NAT64 (دروازهٔ عمومی)", "از راه کانفیگ رایگان (با سرور)"), d.options.map { it.title })
         assertEquals("direct.region", d.regionKey)
         assertEquals("race", MethodOpts().directBranch)
-        assertTrue(d.options.drop(1).none { it.title.contains("خودکار") } && !d.options[2].title.contains("بدون سرور") && !d.options[3].title.contains("بدون سرور"))
-        assertEquals(listOf("race", "direct", "psiphon", "nat64"), Routes.sections(Mode.Outline).single().options.map { it.id })
+        assertTrue(d.options.drop(1).none { it.title.contains("خودکار") } && !d.options[2].title.contains("بدون سرور") && !d.options[3].title.contains("بدون سرور") && !d.options[4].title.contains("مستقیم"))
+        assertEquals(listOf("race", "direct", "psiphon", "nat64", "free"), Routes.sections(Mode.Outline).single().options.map { it.id })
     }
 
     // ── موج‌های شروع «خودکار» (پورت 6f0d008) ──
@@ -62,8 +63,10 @@ class DebugFixTest {
 
     // ── «مهلت اتصال» (پورت ConnectWait ویندوز) ──
     @Test fun connectWaitSetting() {
-        assertEquals(listOf(0, 30, 60, 90, 120, 180), ConnectWait.OPTIONS.toList())
-        assertEquals(0, ConnectWait.valid(45)); assertEquals(60, ConnectWait.valid(60))
+        // 0.12.0 (conn-time ویندوز): + ۱۰ و ۱۵ ثانیه و «خودکار (حداقل ۱۰ ثانیه)» (‎-10) که پیش‌فرض است
+        assertEquals(listOf(-10, 0, 10, 15, 30, 60, 90, 120, 180), ConnectWait.OPTIONS.toList())
+        assertEquals(-10, ConnectWait.valid(45)); assertEquals(60, ConnectWait.valid(60)); assertEquals(0, ConnectWait.valid(0))
+        assertEquals(90, ConnectWait.giveUpAt(Mode.Auto, -10)); assertEquals(240, ConnectWait.attemptCap(Mode.Auto, -10))
         assertEquals(90, ConnectWait.giveUpAt(Mode.Auto, 0)); assertEquals(180, ConnectWait.giveUpAt(Mode.Direct, 0)); assertEquals(150, ConnectWait.giveUpAt(Mode.Hybrid, 0))
         assertEquals(30, ConnectWait.giveUpAt(Mode.Outline, 30)); assertEquals(120, ConnectWait.giveUpAt(Mode.Auto, 120))
         assertEquals(240, ConnectWait.attemptCap(Mode.Auto, 30)); assertEquals(270, ConnectWait.attemptCap(Mode.Auto, 180))

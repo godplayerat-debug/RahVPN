@@ -75,7 +75,7 @@ class RahVpnService : VpnService() {
         val cancelled = { my != gen || timedOut() }
         State.error = null
         if (!waitForNetwork(my)) return
-        State.set(State.S.Connecting, "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…")
+        State.set(State.S.Connecting, if (mode == Mode.Free) "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…" else "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…")
         State.log("نسخهٔ برنامه: $VERSION+${BuildConfig.GIT_SHA} • اندروید ${Build.VERSION.RELEASE} • ${Build.SUPPORTED_ABIS.firstOrNull()}")
         Candidate.killStale(this)
         val region = if (mode == Mode.Psiphon) App.prefs(this).getString("psiphonRegion", "")?.takeIf { it.isNotEmpty() } else null
@@ -90,11 +90,12 @@ class RahVpnService : VpnService() {
         // v0.11.0: راه خروج دستی هر حالت در لاگ (برای گزارش عیب‌یابی)
         for (sec in Routes.sections(mode)) {
             val o = Methods.find(sec.options, opts.pick(sec.key))
-            State.log("${sec.title}: ${o.title}" + if (o.id == "psiphon" || o.id == "race" || o.id == "auto") " • کشور Psiphon: " + (opts.region(sec.regionKey)?.let { MainActivity.regionName(it) } ?: "خودکار") else "")
+            State.log("${sec.title}: ${o.title}" + if (o.id == "psiphon" || o.id == "race" || o.id == "auto") " • کشور Psiphon: " + (opts.region(sec.regionKey)?.let { MainActivity.regionName(it) } ?: "خودکار")
+                else if (o.id == Routes.FREE) " • کشور کانفیگ: " + FreeConfig.title(opts.route[Routes.FREE_COUNTRY_KEY]) else "")
         }
         // 0.11.9: «زمان اسکن» و «نوع اتصال» (پورت ویندوز 0.11.5 / 0.11.6 exit-prefs)؛ بودجه و مسابقهٔ دو مرحله‌ای در Candidate.race
         val scanSec = ScanLevel.valid(App.prefs(this).getInt("scanSec", ScanLevel.DEFAULT))
-        val fullScan = ScanKind.parse(App.prefs(this).getString("scanKind", ScanKind.QUICK))
+        val fullScan = ScanKind.parse(App.prefs(this).getString("scanKind", null))   // 0.12.0-conn-time: نبود کلید = پیش‌فرض تازه (اسکن کامل)
         val w = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled, wait, scanSec, fullScan)
         if (my == gen && timedOut()) { w?.dispose(); Candidate.freshScan = true; if (!retryAuto(mode, my, auto, attempt)) fail(my, Err.note(Err.Timeout, "${capMs / 1000} ثانیه")); return }
         if (cancelled()) { w?.dispose(); return }
@@ -197,11 +198,12 @@ class RahVpnService : VpnService() {
             if (st != null && lastStats != null) lh.traffic(st.first - lastStats.first, st.second - lastStats.second, (nowT - lastStatsAt) / 1000.0)
             lastStats = st; lastStatsAt = nowT
             val to = lh.probeTimeoutMs
+            val sentAt = System.currentTimeMillis()   // 0.12.0: قطعی از لحظهٔ فرستادن آزمون شمرده می‌شود (LinkHealth.probe sentAt)
             val okData = Trace.viaSocks(w.port, to) != null || Latency.measure(w.port, to, pingTls, firstMs = to) >= 0   // آزمون سلامت: مهلت خودش، نه ۶ ثانیه
             if (my != gen) return
             val netUp = NetWatch.uplink(this) != null
             val wasNoData = lh.isNoData
-            when (lh.probe(okData, System.currentTimeMillis(), netUp)) {
+            when (lh.probe(okData, System.currentTimeMillis(), netUp, sentAt)) {
                 LinkHealth.Act.ShowNoData -> {
                     dropAt = System.currentTimeMillis()
                     State.ping = -1; State.noData = true
@@ -302,7 +304,8 @@ class RahVpnService : VpnService() {
         val netTrace = !split.active || (!split.only && !split.matches("www.cloudflare.com"))
         val cm = getSystemService(ConnectivityManager::class.java)
         // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ موتور بدون سرور: اولین اتصال‌ها از ciadpi و دروازه کندترند
-        val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else if (w.outline) 55_000 else 25_000
+        // 0.12.0 (TunCheck.PathFor ویندوز free-route): کانفیگ رایگان (balancer بهترین + ۳ پشتیبان) = قاعده و پنجرهٔ Psiphon
+        val end = System.currentTimeMillis() + VerifyRule.windowMs(w.psiphon, w.outline && !w.freeBranch, w.free || w.freeBranch)
         var last: Trace? = null
         while (System.currentTimeMillis() < end && my == gen) {
             @Suppress("DEPRECATION")

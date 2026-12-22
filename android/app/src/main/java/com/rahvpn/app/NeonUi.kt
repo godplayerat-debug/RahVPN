@@ -137,7 +137,7 @@ class OrbButton(c: Context) : View(c) {
 }
 
 /** نوع آیکون هر روش. */
-enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid }
+enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid, Free }
 
 /** تراشهٔ شیشه‌ای یک روش اتصال: آیکون رنگی + نام؛ انتخاب‌شده با حاشیهٔ نئونی. */
 class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
@@ -154,6 +154,7 @@ class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
         Glyph.Masque -> Color.rgb(192, 132, 252); Glyph.Psiphon -> Color.rgb(244, 114, 182)
         Glyph.Gool -> Color.rgb(56, 189, 248); Glyph.Direct -> Color.rgb(52, 211, 153)
         Glyph.Outline -> Color.rgb(45, 212, 191); Glyph.Hybrid -> Color.rgb(250, 204, 21)
+        Glyph.Free -> Color.rgb(163, 230, 53)
     }
 
     override fun onDraw(cv: Canvas) {
@@ -234,6 +235,15 @@ class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
                 cv.drawCircle(X(8f), Y(12f), 5f * k, p)
                 cv.drawLine(X(13f), Y(12f), X(22f), Y(12f), p)
                 cv.drawLine(X(18f), Y(12f), X(18f), Y(16f), p); cv.drawLine(X(21.5f), Y(12f), X(21.5f), Y(15f), p)
+            }
+            Glyph.Free -> {   // 0.12.0 «کانفیگ رایگان»: بلیت با سوراخ‌های کناری و خط‌چین
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.9f * d
+                path.reset()
+                path.moveTo(X(2f), Y(6f)); path.lineTo(X(22f), Y(6f)); path.lineTo(X(22f), Y(10f))
+                path.cubicTo(X(19.5f), Y(10f), X(19.5f), Y(14f), X(22f), Y(14f)); path.lineTo(X(22f), Y(18f)); path.lineTo(X(2f), Y(18f)); path.lineTo(X(2f), Y(14f))
+                path.cubicTo(X(4.5f), Y(14f), X(4.5f), Y(10f), X(2f), Y(10f)); path.close()
+                cv.drawPath(path, p)
+                for (y in floatArrayOf(7.5f, 11f, 14.5f)) cv.drawLine(X(15f), Y(y), X(15f), Y(y + 1.8f), p)
             }
             Glyph.Hybrid -> {   // دوشاخه: یک مسیر که به دو مسیر تقسیم می‌شود
                 p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d

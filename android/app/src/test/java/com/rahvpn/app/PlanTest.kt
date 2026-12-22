@@ -11,7 +11,7 @@ class PlanTest {
 
     @Test fun modeIndicesStable() {
         // smoke.sh و تنظیمات ذخیره‌شده اندیس‌ها را نگه می‌دارند؛ حالت تازه فقط به آخر
-        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Outline", "Hybrid"), Mode.values().map { it.name })
+        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Outline", "Hybrid", "Free"), Mode.values().map { it.name })   // 0.12.0: Free = «کانفیگ رایگان» به آخر
     }
 
     /** باگ اندروید (قبل از 0.11.0): gool/mim/gool-classic در «خروجی غیرایرانی» بودند و خارجی حساب می‌شدند (ویندوز v0.10.6 آن‌ها را برداشت). */

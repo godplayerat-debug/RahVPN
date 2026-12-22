@@ -104,7 +104,12 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val histor
 
     private fun sec(ms: Long) = ms / 1000.0
 
-    fun probe(ok: Boolean, now: Long, netUp: Boolean): Act {
+    /**
+     * 0.12.0 (پورت «fast stall detection» ویندوز 0.12.0-test): sentAt = لحظهٔ فرستادن آزمون. آزمونی که بعد از ۳–۴ ثانیه به مهلت رسید ثابت
+     * می‌کند تونل از لحظهٔ فرستادن چیزی نبرده، پس قطعی از همان لحظه شمرده می‌شود (قبلاً از لحظهٔ پایان مهلت، که یک مهلت کامل به هر قطعی
+     * اضافه می‌کرد). برای جلوگیری از هشدار کاذب ترمیم همچنان «بی‌داده» (NO_DATA_AFTER_FAILS شکست پیاپی بی ترافیک تونل) لازم دارد.
+     */
+    fun probe(ok: Boolean, now: Long, netUp: Boolean, sentAt: Long? = null): Act {
         val active = maxOf(rxWin, txWin) >= ALIVE_BYTES
         rxWin = 0; txWin = 0
         if (ok) {
@@ -118,7 +123,7 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val histor
             return Act.None
         }
         fails++
-        if (badSince == null) badSince = now
+        if (badSince == null) badSince = if (sentAt != null && sentAt < now) sentAt else now
         var show = false
         if (!noData && fails >= NO_DATA_AFTER_FAILS) { noData = true; show = true }
         if (!netUp) { netWasDown = true; routeCut = false; return if (show) Act.ShowNoData else Act.None }
@@ -132,6 +137,7 @@ class LinkHealth(startNoData: Boolean = false, now: Long = 0, private val histor
             if (cutDue(now)) return takeCutReconnect(now)
             return if (show) Act.ShowNoData else Act.None
         }
+        if (!noData) return if (show) Act.ShowNoData else Act.None   // 0.12.0: یک شکست آرام هرگز گیر نیست (sentAt ممکن است «بد» را همان لحظه بلند کند)
         if (bad >= RECONNECT_AFTER_SEC && sec(now - lastRestart) >= restartGap && autoReconnectAllowed(now)) {
             synchronized(history) { history.times.addLast(now) }
             badSince = now; restarts = 0; cutReconnect = false

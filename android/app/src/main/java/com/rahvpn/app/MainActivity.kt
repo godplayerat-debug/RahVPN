@@ -40,11 +40,14 @@ class MainActivity : Activity() {
         val BG = Color.rgb(11, 18, 34); val CARD = Color.rgb(24, 34, 54); val FG = Color.rgb(226, 232, 240); val DIM = Color.rgb(148, 163, 184)
         val GREEN = Color.rgb(34, 197, 94); val RED = Color.rgb(239, 68, 68); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(59, 130, 246)
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-            "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Outline (بدون سرور: NAT64 / Psiphon)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)")
+            "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Outline (بدون سرور: NAT64 / Psiphon)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
+            "کانفیگ رایگان (سرورهای عمومی؛ مستقیم نیست)")
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
-            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid")
+            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid", Glyph.Free to "کانفیگ رایگان")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
+        /** 0.12.0: توضیح حالت «کانفیگ رایگان» زیر تراشه‌ها (هرگز «مستقیم»؛ سرورهای عمومی دیگران؛ انتساب فهرست). */
+        const val FREE_NOTE = "سرورهای عمومی دیگران (فهرست 0xRadikal/Free-v2ray-Configs، MIT)؛ مستقیم نیست. بهترین با چند پشتیبان گرم وصل می‌شود."
         const val HYBRID_NOTE = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
         val REGIONS = arrayOf(
@@ -166,15 +169,16 @@ class MainActivity : Activity() {
         errLine = tv("", 12f, Neon.RED).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0); visibility = View.GONE }
         col.addView(errLine, LinearLayout.LayoutParams(-1, -2))
 
-        // تراشه‌های روش اتصال: دو ردیف (۵ + ۴)؛ عرض هر تراشه از صفحه، حداکثر ۷۶dp
+        // تراشه‌های روش اتصال: سه ردیف (۵ + ۴ + «کانفیگ رایگان» پهن، مثل ردیف دوم پهن ویندوز)؛ عرض هر تراشه از صفحه، حداکثر ۷۶dp
         val chipW = minOf(dp(76), (dm.widthPixels - dp(24)) / 5 - dp(6))
-        for (rowIdx in 0..1) {
+        for (rowIdx in 0..2) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(12), 0, dp(12), 0) }
-            val range = if (rowIdx == 0) 0 until 5 else 5 until CHIPS.size
+            val range = if (rowIdx == 0) 0 until 5 else if (rowIdx == 1) 5 until 9 else 9 until CHIPS.size
             for (i in range) {
                 val (g, name) = CHIPS[i]
                 val c = ModeChip(this, g, name).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
-                chips.add(c); row.addView(c, LinearLayout.LayoutParams(chipW, dp(76)).apply { marginStart = dp(3); marginEnd = dp(3) })
+                // 0.12.0: «کانفیگ رایگان» برچسب بلند دارد → تراشهٔ دوبرابر پهن و کوتاه‌تر
+                chips.add(c); row.addView(c, LinearLayout.LayoutParams(if (rowIdx == 2) chipW * 2 + dp(6) else chipW, dp(if (rowIdx == 2) 64 else 76)).apply { marginStart = dp(3); marginEnd = dp(3) })
             }
             col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (rowIdx == 0) 14 else 6) })
         }
@@ -259,9 +263,9 @@ class MainActivity : Activity() {
         irRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
         // 0.11.6a: «مهلت اتصال» (همان گزینه‌های ویندوز: خودکار / ۳۰ / ۶۰ / ۹۰ / ۱۲۰ / ۱۸۰ ثانیه)؛ از اتصال بعدی
         var waitRow: TextView? = null
-        row("مهلت اتصال", ConnectWait.title(App.prefs(this).getInt("connectWait", ConnectWait.DEFAULT))) {
+        row("مهلت اتصال", ConnectWait.title(ConnectWait.valid(App.prefs(this).getInt("connectWait", ConnectWait.DEFAULT)))) {
             val cur = ConnectWait.valid(App.prefs(this).getInt("connectWait", ConnectWait.DEFAULT))
-            val items = ConnectWait.OPTIONS.map { ConnectWait.title(it) }.toTypedArray()
+            val items = ConnectWait.OPTIONS.map { ConnectWait.menuTitle(it) }.toTypedArray()   // 0.12.0-conn-time: «پیش‌فرض: …»
             android.app.AlertDialog.Builder(this).setTitle("مهلت اتصال").setSingleChoiceItems(items, ConnectWait.OPTIONS.indexOf(cur)) { d, i ->
                 val v = ConnectWait.OPTIONS[i]; App.prefs(this).edit().putInt("connectWait", v).apply()
                 waitRow?.text = ConnectWait.title(v); State.log("مهلت اتصال: " + ConnectWait.title(v) + " (از اتصال بعدی)"); d.dismiss()
@@ -272,7 +276,7 @@ class MainActivity : Activity() {
         var scanRow: TextView? = null
         row("زمان اسکن", ScanLevel.of(App.prefs(this).getInt("scanSec", ScanLevel.DEFAULT)).title) {
             val cur = ScanLevel.valid(App.prefs(this).getInt("scanSec", ScanLevel.DEFAULT))
-            val items = ScanLevel.OPTIONS.map { ScanLevel.of(it).title }.toTypedArray()
+            val items = ScanLevel.OPTIONS.map { SettingLabel.of(ScanLevel.of(it).title, it == ScanLevel.DEFAULT) }.toTypedArray()
             android.app.AlertDialog.Builder(this).setTitle("زمان اسکن").setSingleChoiceItems(items, ScanLevel.OPTIONS.indexOf(cur)) { d, i ->
                 val v = ScanLevel.OPTIONS[i]; App.prefs(this).edit().putInt("scanSec", v).apply()
                 scanRow?.text = ScanLevel.of(v).title; State.log("زمان اسکن: " + ScanLevel.of(v).title + " (از اتصال بعدی)"); d.dismiss()
@@ -280,9 +284,10 @@ class MainActivity : Activity() {
         }
         scanRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
         var kindRow: TextView? = null
-        row("نوع اتصال", ScanKind.title(ScanKind.parse(App.prefs(this).getString("scanKind", ScanKind.QUICK)))) {
-            val cur = ScanKind.parse(App.prefs(this).getString("scanKind", ScanKind.QUICK))
-            val items = ScanKind.OPTIONS.map { ScanKind.title(it) }.toTypedArray()
+        // 0.12.0-conn-time: نبود کلید = پیش‌فرض تازه (اسکن کامل)؛ مقدار ذخیره‌شده دست نمی‌خورد
+        row("نوع اتصال", ScanKind.title(ScanKind.parse(App.prefs(this).getString("scanKind", null)))) {
+            val cur = ScanKind.parse(App.prefs(this).getString("scanKind", null))
+            val items = ScanKind.OPTIONS.map { ScanKind.menuTitle(it) }.toTypedArray()
             android.app.AlertDialog.Builder(this).setTitle("نوع اتصال").setSingleChoiceItems(items, if (cur) 1 else 0) { d, i ->
                 val v = ScanKind.OPTIONS[i]; App.prefs(this).edit().putString("scanKind", ScanKind.format(v)).apply()
                 kindRow?.text = ScanKind.title(v); State.log("نوع اتصال: " + ScanKind.title(v) + " (از اتصال بعدی)"); d.dismiss()
@@ -296,7 +301,7 @@ class MainActivity : Activity() {
         row("کانال تلگرام", "اخبار و نسخه‌های جدید") { open(TELEGRAM) }
         row("کپی گزارش عیب‌یابی", "برای فرستادن به ما در تلگرام") { copyReport() }
         row("ارسال گزارش عیب‌یابی", "اشتراک گزارش با تلگرام یا هر برنامهٔ دیگر") { shareReport() }
-        row("درباره", "نسخهٔ $VERSION (${BuildConfig.GIT_SHA})", null)
+        row("درباره و مجوزها", "نسخهٔ $VERSION (${BuildConfig.GIT_SHA}) • مجوز نرم‌افزارها و موتورهای همراه برنامه") { openLicenses() }
         return ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
     }
 
@@ -356,6 +361,7 @@ class MainActivity : Activity() {
         buildOpts(m)
         modeNote.visibility = if (rah || m == Mode.Hybrid) View.VISIBLE else View.GONE
         if (m == Mode.Hybrid) modeNote.text = HYBRID_NOTE
+        if (m == Mode.Free) { modeNote.visibility = View.VISIBLE; modeNote.text = FREE_NOTE }
         else if (rah) {
             val o = App.methodOpts(this)
             val br = if (m == Mode.Direct) o.directBranch else o.outlineBranch
@@ -371,7 +377,7 @@ class MainActivity : Activity() {
     private fun buildOpts(m: Mode) {
         optBox.removeAllViews()
         val secs = Routes.sections(m)
-        if (secs.isEmpty()) { optBox.visibility = View.GONE; return }
+        if (secs.isEmpty() && m != Mode.Free) { optBox.visibility = View.GONE; return }
         optBox.visibility = View.VISIBLE
         val o = App.methodOpts(this)
         fun row(label: String, list: Array<Opt>, cur: String, set: (MethodOpts, String) -> MethodOpts) {
@@ -394,6 +400,8 @@ class MainActivity : Activity() {
             val rk = sec.regionKey ?: continue
             if (o.pick(sec.key) == "psiphon") row("کشور Psiphon", REGION_OPTS, o.route[rk] ?: "") { x, id -> x.with(rk, id) }
         }
+        // 0.12.0 (free-route ویندوز): کشور «کانفیگ رایگان» در حالت خودش و در هر حالتی که راه خروجش کانفیگ رایگان است
+        if (Routes.usesFree(m, o)) row("کشور کانفیگ", FreeConfig.OPTIONS, FreeConfig.country(o.route[Routes.FREE_COUNTRY_KEY])) { x, id -> x.with(Routes.FREE_COUNTRY_KEY, id) }
         when (m) {
             Mode.Direct -> row("راهبرد ByeDPI", Methods.DIRECT_STRATEGIES, o.directStrategy) { x, id -> x.copy(directStrategy = id) }
             Mode.Outline -> {
@@ -527,6 +535,34 @@ class MainActivity : Activity() {
     }
 
     /** فهرست اعلان‌ها (جدیدترین اول)؛ باز کردن = همه خوانده شد. */
+    /**
+     * 0.12.0: «درباره و مجوزها» — متن مجوز همهٔ نرم‌افزارها و موتورهای همراه برنامه (assets/licenses، فهرست در Licenses.FILES):
+     * Aether AGPL-3.0، Psiphon GPL-3.0، Xray MPL-2.0، warpscout MIT، hev-socks5-tunnel MIT، Outline SDK Apache-2.0، ByeDPI MIT،
+     * BPB-Warp-Scanner GPL-3.0، SenPaiScanner MIT، Free-v2ray-Configs MIT، Vazirmatn OFL و خود راه VPN GPL-3.0.
+     */
+    private fun openLicenses() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        box.addView(tv("راه VPN نسخهٔ $VERSION — نرم‌افزار آزاد (GPL-3.0)، کد منبع: github.com/godplayerat-debug/RahVPN\nهر موتور همراه برنامه بدون تغییر و با مجوز خودش است:", 12.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, 0, 0, dp(8)) })
+        var dlg: AlertDialog? = null
+        for ((file, title) in Licenses.FILES) {
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); isClickable = true; background = Neon.glass(this@MainActivity, 12, CARD, Neon.GLASS_BORDER) }
+            c.addView(tv(title, 13.5f, FG, true).apply { textDirection = View.TEXT_DIRECTION_ANY_RTL }, LinearLayout.LayoutParams(-1, -2))
+            c.addView(tv(file, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_LTR }, LinearLayout.LayoutParams(-1, -2))
+            c.setOnClickListener { showLicense(file, title) }
+            box.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        if (isFinishing) return
+        dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle("درباره و مجوزها").setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton("بستن", null).show()
+        dlg?.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+    }
+    private fun showLicense(file: String, title: String) {
+        val text = try { assets.open("licenses/$file").bufferedReader().use { r -> val b = CharArray(Licenses.SHOW_MAX); val n = r.read(b); val more = r.read() >= 0
+            String(b, 0, maxOf(0, n)) + if (more) "\n\n… (ادامه در assets/licenses/$file داخل APK)" else "" } } catch (e: Exception) { "پیدا نشد: $file" }
+        val t = TextView(this).apply { this.text = text; textSize = 11f; setTextColor(FG); setPadding(dp(14), dp(10), dp(14), dp(10)); textDirection = View.TEXT_DIRECTION_LTR; setTextIsSelectable(true) }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setView(ScrollView(this).apply { addView(t) }).setNegativeButton("بستن", null).show()
+    }
+
     private fun openNotes() {
         val list = State.notes
         App.markSeen(this, list.map { it.seenKey })

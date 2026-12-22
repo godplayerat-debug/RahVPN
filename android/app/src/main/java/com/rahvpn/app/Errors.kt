@@ -18,6 +18,9 @@ object Err {
     const val HybridNoRoute = "E118"
     // v0.11.0: چرا موتور WARP (aether) در مهلت مسابقه وصل نشد — از لاگ خودش (Plan.warpDiag)
     const val WarpRegister = "E119"; const val WarpNoGateway = "E120"; const val WarpTunnelBlocked = "E121"; const val WarpNoData = "E122"
+    // 0.12.0 (پورت 0.12.0-free-configs ویندوز): «کانفیگ رایگان»
+    const val FreeNoList = FreeConfig.FREE_NO_LIST; const val FreeNoneReached = FreeConfig.FREE_NONE_REACHED
+    const val FreeNoneWorked = FreeConfig.FREE_NONE_WORKED; const val FreeWrongExit = FreeConfig.FREE_WRONG_EXIT
     const val TunMissing = "E202"; const val NoSystemTraffic = "E203"
     const val DeadTunnel = "E301"; const val EngineDied = "E303"; const val NetLost = "E305"; const val NetNotReady = "E308"
     // 0.11.6a: همان کدهای ویندوز — نگهبان (LinkHealth) و «ترمیم اینترنت سیستم»
@@ -37,6 +40,8 @@ object Err {
         HybridDirectDown to "اتصال مستقیم سایت‌های آزمون را باز نکرد", HybridNoRoute to "نه اتصال مستقیم و نه WARP وصل شد",
         WarpRegister to "ثبت‌نام WARP (api.devices.cloudflare.com) جواب نداد", WarpNoGateway to "هیچ دروازهٔ WARP در اسکن جواب نداد",
         WarpTunnelBlocked to "دروازهٔ WARP پیدا شد ولی تونل باز نشد (احتمالاً مسدود)", WarpNoData to "تونل WARP باز شد ولی داده رد نکرد",
+        FreeNoList to "فهرست کانفیگ رایگان دریافت نشد", FreeNoneReached to "هیچ سرور کانفیگ رایگان جواب نداد",
+        FreeNoneWorked to "هیچ کانفیگ رایگان کار نکرد", FreeWrongExit to "کانفیگ رایگانی با خروجی این کشور کار نکرد",
         TunMissing to "تونل VPN ساخته نشد", NoSystemTraffic to "ترافیک گوشی از تونل رد نشد",
         DeadTunnel to "تونل داده رد نمی‌کند", EngineDied to "موتور روش حین اتصال بسته شد", NetLost to "اتصال شبکه (Wi-Fi/داده) قطع شد",
         NetNotReady to "شبکه وصل شد ولی اینترنت هنوز آماده نیست", StraysKilled to "موتورهای جامانده بسته شدند",

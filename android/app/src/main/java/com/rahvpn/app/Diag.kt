@@ -165,6 +165,25 @@ object NetWatch {
      */
     fun uplinkId(ctx: Context): String? = try { uplink(ctx)?.let { n -> (uplinkName(ctx) ?: "net") + ":" + n.networkHandle } } catch (_: Exception) { null }
 
+    /**
+     * 0.12.0: شناسهٔ پایدار شبکه برای حافظه‌های هر شبکه (BPB، warpscout، IPهای تمیز کلادفلر — همان uplink adapter id ویندوز). uplinkId
+     * با هر قطع و وصل عوض می‌شود (networkHandle تازه)؛ این یکی برای Wi-Fi = دروازه + DNS، برای دادهٔ همراه = کد اپراتور (MCC+MNC).
+     */
+    fun cacheId(ctx: Context): String? = try {
+        uplink(ctx)?.let { n ->
+            val cm = ctx.getSystemService(ConnectivityManager::class.java)
+            val c = cm.getNetworkCapabilities(n); val lp = cm.getLinkProperties(n)
+            if (c?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) {
+                val op = try { (ctx.getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager).networkOperator } catch (_: Exception) { null }
+                "cell-" + (op?.takeIf { it.isNotEmpty() } ?: lp?.interfaceName ?: "x")
+            } else {
+                val gw = lp?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }?.gateway?.hostAddress ?: ""
+                val dns = lp?.dnsServers?.firstOrNull()?.hostAddress ?: ""
+                (if (c?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) "wifi-" else "net-") + gw.replace('.', '-') + "-" + dns.replace('.', '-').replace(':', '-')
+            }
+        }
+    } catch (_: Exception) { null }
+
     fun uplinkName(ctx: Context): String? = uplink(ctx)?.let { n ->
         val c = ctx.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(n)
         when { c == null -> null; c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"; c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "داده همراه"

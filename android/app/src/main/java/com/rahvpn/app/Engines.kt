@@ -140,10 +140,24 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         private set
     fun startAfter(sec: Int) { if (sec > startDelay) { startDelay = sec; stage = "در صف شروع (ثانیهٔ $sec)" } }
     val hybrid = spec.kind == Spec.Kind.Hybrid
+    /** 0.12.0: «کانفیگ رایگان» — یک xray با کانفیگ انتخاب‌شده (+ پشتیبان‌های گرم)؛ پیکربندی‌اش بعد از انتخاب نوشته می‌شود (runFree). */
+    val free = spec.kind == Spec.Kind.Xray
+    /** 0.12.0-free-route: شاخهٔ Outline / مستقیم با خروج کانفیگ رایگان (xray روی port از داخل rah-outline روی helperPort). */
+    val freeBranch = spec.freeBranch
     val helperPort = spec.helperPort
+    /** 0.12.0-free-route: xray کانفیگ رایگانی که این روش اول لازم دارد: WARP از داخل آن (aether --upstream) یا راه خروج Outline / مستقیم. */
+    internal val freeUp: Candidate? = when {
+        spec.kind == Spec.Kind.Aether && spec.freePort > 0 -> Candidate(ctx, Spec(Spec.Kind.Xray, "$name-xray", "", spec.freePort), v6)
+        spec.freeBranch -> Candidate(ctx, Spec(Spec.Kind.Xray, "$name-xray", "", spec.port, helperPort = spec.helperPort), v6)
+        else -> null
+    }
+    /** 0.12.0-free-route: پورت SOCKS که سرورهای رایگان از آن شماره‌گیری می‌شوند (راه عبور rah-outline)؛ ۰ = اینترنت خود کاربر. */
+    private val freeDialVia = if (free) spec.helperPort else 0
     val title: String get() = when {
+        free -> "کانفیگ رایگان"
         hybrid -> "Hybrid"
-        outline -> (if (direct) (if (pure) "اتصال مستقیم" else "ByeDPI") else "Outline") + if (psiphon) " + Psiphon" else if (pure) " (بدون سرور)" else " + NAT64"
+        outline -> (if (direct) (if (pure) "اتصال مستقیم" else "ByeDPI") else "Outline") + if (psiphon) " + Psiphon" else if (pure) " (بدون سرور)" else if (freeBranch) " + کانفیگ رایگان" else " + NAT64"
+        freeUp != null -> "WARP از داخل کانفیگ رایگان"
         spec.reverse -> "WARP از داخل Psiphon"
         psiphon -> "Psiphon"; nat64 -> "اتصال با NAT64"; name == "wg" -> "WireGuard"
         name.startsWith("gool") || name == "mim" -> "WARP در WARP"
@@ -155,7 +169,11 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     /** 0.11.6a: پوشهٔ دادهٔ Psiphon (PsiphonDirs.key: Hybrid با همتای حالت جدا مشترک). */
     private val psDir = File(ctx.filesDir, "id/${PsiphonDirs.key(name)}/psiphon").path
     private val logs = File(ctx.filesDir, "logs").apply { mkdirs() }
-    private val argv: List<String>?
+    @Volatile private var argv: List<String>?
+    /** 0.12.0: آرگومان‌های aether پیش از نشانی اسکن‌شده (BPB / warpscout)؛ برگشت به اسکن خود موتور. */
+    @Volatile private var argvNoPeer: List<String>? = null
+    /** 0.12.0: سازندهٔ argv موتور aether از رشتهٔ آرگومان‌ها (برای آرگومان‌های تزریقی warpscout). */
+    private var build: ((String) -> List<String>)? = null
     private val helperArgv: List<String>?
     private val warps: List<Candidate>?
     /** Hybrid: موتور بالادست بخش «اتصال مستقیم» (NAT64 یا Psiphon)؛ null = مستقیم واقعی. */
@@ -189,16 +207,22 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     (if (chained) listOf("--psiphon-bind", "127.0.0.1:$port") else listOf("--psiphon-config", dnsConfig(ctx, id))) +
                     (if (spec.reverse) listOf("--psiphon-bind", "127.0.0.1:${port + 100}") else emptyList()) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList())
-                argv = listOf("$lib/libaether.so") + spec.args.split(" ").filter { it.isNotEmpty() } + ps +
-                    aetherTail(if (chained) port + 10 else port, if (nat64) "-6" else "-4", if (freshScan) "--no-quick-reconnect" else "--quick-reconnect")
+                val tail = aetherTail(if (chained) port + 10 else port, if (nat64) "-6" else "-4", if (freshScan) "--no-quick-reconnect" else "--quick-reconnect")
+                // 0.12.0: سازندهٔ argv برای آرگومان‌هایی که بعداً معلوم می‌شوند (نشانی warpscout + SNI)
+                build = { a -> listOf("$lib/libaether.so") + a.split(" ").filter { it.isNotEmpty() } + ps + tail }
+                argv = build!!(spec.args)
                 helperArgv = null; warps = null; upstream = null
             }
+            Spec.Kind.Xray -> { argv = null; helperArgv = null; warps = null; upstream = null }   // 0.12.0: کانفیگ رایگان (argv بعد از انتخاب)
             Spec.Kind.Rah -> {
                 // شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
-                val n64 = if (v6 && !spec.pure) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
+                // 0.12.0-free-route: شاخهٔ کانفیگ رایگان فقط راه عبور لازم دارد (خروجی سرور رایگان است)، بدون NAT64
+                val n64 = if (v6 && !spec.pure && !spec.freeBranch) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
                 helperArgv = listOf("$lib/librahoutline.so", "-mode", if (direct) "direct" else "outline", "-listen", "127.0.0.1:$helperPort") + n64 +
                     listOf("-cache", "$id/strategy", "-find-timeout", "75s") + spec.engineArgs.split(" ").filter { it.isNotEmpty() } +
-                    (if (direct) listOf("-ciadpi", "$lib/libciadpi.so") else emptyList())
+                    (if (direct) listOf("-ciadpi", "$lib/libciadpi.so") else emptyList()) +
+                    // 0.12.0 (پورت 0.12.0-cf ویندوز): «اتصال مستقیم» واقعاً بی‌سرور مسیر کلادفلر داخلی دارد (IP تمیز کلادفلر + ByeDPI، شکست → مستقیم)
+                    (if (direct && spec.pure) listOf("-cf-cache", "$id/cf-${BpbWarpScan.netKey(raceUplink)}.txt") else emptyList())
                 argv = if (!psiphon) null else listOf("$lib/libaether.so", "--psiphon-only", "--psiphon-bin", "$lib/libpsiphon.so",
                     "--psiphon-config", dnsConfig(ctx, id), "--upstream", "socks5://127.0.0.1:$helperPort", "--psiphon-dir", psDir) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList()) +
@@ -210,18 +234,24 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 val ws = spec.warps.ifEmpty { Plan.hybrid(false, MethodOpts()).warps }
                 warps = ws.map { Candidate(ctx, it, true) }
                 upstream = spec.upstream?.let { Candidate(ctx, it, true) }
+                // 0.12.0-free-route: «مستقیم» و WARP هر دو کانفیگ رایگان → همان xray بخش WARP بالادست است
+                val upPort = spec.upstream?.port ?: spec.freePort.takeIf { it > 0 }
                 // پیش‌فرض بدون -nat64 و بدون Psiphon: مستقیمِ واقعی. حافظهٔ روش هر سرویس فقط داخل پروسهٔ موتور است.
                 helperArgv = listOf("$lib/librahoutline.so", "-mode", "hybrid", "-listen", "127.0.0.1:$HYBRID_PORT",
                     "-google-listen", "127.0.0.1:$HYBRID_GOOGLE_PORT", "-warp", ws.joinToString(",") { "127.0.0.1:${it.port}" },
                     "-cache", "$id/strategy", "-find-timeout", "90s", "-direct-strategy", "auto", "-ciadpi", "$lib/libciadpi.so") +
-                    (spec.upstream?.let { listOf("-direct-upstream", "127.0.0.1:${it.port}") } ?: emptyList())
+                    (upPort?.let { listOf("-direct-upstream", "127.0.0.1:$it") } ?: emptyList()) +
+                    // 0.12.0 (پورت ویندوز): مسیر کلادفلر داخلی ترکیبی — IPهای تمیز هر شبکه
+                    listOf("-cf-cache", "$id/cf-${BpbWarpScan.netKey(raceUplink)}.txt")
                 argv = null
             }
         }
     }
 
     private fun logFile(n: String) = File(logs, "$n.log")
-    val logName get() = if (outline && !psiphon) name else "aether-$name"
+    val logName get() = if (free) "xray-$name" else if (outline && !psiphon) name else "aether-$name"
+    /** 0.12.0: نام لاگ پروسهٔ proc (xray برای کانفیگ رایگان و WireGuard روی نشانی‌های BPB، وگرنه aether). */
+    private val procLog get() = if (free || onBpb) "xray-$name" else "aether-$name"
 
     /** 0.11.6a: پوشهٔ Psiphon نیست → از گرم‌ترین پوشهٔ موجود کپی (قبل از اجرا؛ PsiphonDirs). */
     fun seedPsiphon(): Boolean {
@@ -230,28 +260,42 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     }
 
     /** موتور این روش (بعد از برنده شدن) هنوز زنده است؟ */
-    val engineAlive: Boolean get() = if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) else proc?.exited == false
+    val engineAlive: Boolean get() = (if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) else proc?.exited == false) &&
+        (freeUp == null || freeUp.engineAlive)   // 0.12.0-free-route: و xray کانفیگ رایگان زیر آن
 
     /** ساخت پروسهٔ aether زیر قفل؛ اگر هم‌زمان Dispose شده باشد ساخته نمی‌شود. */
     private fun spawn(restart: Boolean = false): Boolean = synchronized(lock) {
         if (cancelled) return false
-        proc = Proc(argv!!, workDir, logFile("aether-$name"), restart, "aether-$name"); true
+        val a = argv ?: return false
+        proc = Proc(a, workDir, logFile(procLog), restart, procLog); true
     }
 
     /** اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند. */
-    fun run(): Boolean = if (outline) runRah() else runAether()
+    fun run(): Boolean = if (free) runFree() else if (outline) runRah() else runAether()
 
     private fun runAether(): Boolean {
         var t0 = System.currentTimeMillis(); var irHits = 0; var restarts = 0
         try {
             if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() } // زمان اتصال بدون انتظار صف
+            // 0.12.0-free-route: «WARP از داخل کانفیگ رایگان» — اول همان کانفیگ انتخاب و وصل می‌شود
+            if (freeUp != null) {
+                if (!prepareFree()) { why = freeUp.why ?: "[${Err.RaceFailed}] کانفیگ رایگان وصل نشد"; return false }
+                t0 = System.currentTimeMillis()
+            }
+            // 0.12.0: نشانی اسکن‌شدهٔ BPB-Warp-Scanner / warpscout (حافظهٔ همین شبکه بی‌درنگ، اسکن تازه در پنجرهٔ اسکن)
+            prepareScans()
+            if (cancelled) return false
             if (!spawn()) return false
+            var spawnedAt = System.currentTimeMillis()
             while (!cancelled && System.currentTimeMillis() - t0 < 180_000) {
                 sleepUnlessCancelled(1500)
                 if (cancelled) return false
+                if (freeUp != null && freeUp.proc?.exited != false) { why = "[${Err.EngineExited}] xray کانفیگ رایگان زیر WARP بسته شد (لاگ ${freeUp.logName}.log)"; return false }
+                // 0.12.0 (DropPeerIfDue ویندوز): نشانی اسکن‌شده تا peerFallbackSec وصل نشد → اسکن خود موتور + فراموشی همان کلید روی این شبکه
+                if (dropPeerIfDue((System.currentTimeMillis() - spawnedAt) / 1000.0)) { spawnedAt = System.currentTimeMillis(); continue }
                 if (proc!!.exited) {
                     // Psiphon بار اول فهرست سرورها را می‌گیرد و گاهی زود می‌بندد؛ دوباره امتحان کن
-                    if (!psiphon || ++restarts > 3) { why = "[${Err.EngineExited}] موتور بسته شد (لاگ aether-$name.log)"; return false }
+                    if (!psiphon || ++restarts > 3) { why = "[${Err.EngineExited}] موتور بسته شد (لاگ $procLog.log)"; return false }
                     stage = "تلاش دوباره $restarts"
                     killTree(); sleepUnlessCancelled(1000)
                     if (!spawn(true)) return false
@@ -283,13 +327,18 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         try {
             // 0.11.6a: موج شروع (StartPlan) — جستجوی راهبرد Outline/مستقیم سنگین است و در خودکار دیرتر شروع می‌شود
             if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() }
+            // 0.12.0-throttle: جستجوی راهبرد ByeDPI / Outline سنگین است؛ تا پایان اسکن نشانی‌ها (حداکثر ۸ ث) صبر می‌کند (نه Hybrid)
+            val g = scans?.gate
+            if (!hybrid && g != null) { stage = "منتظر پایان اسکن نشانی‌ها"; g.quiet(ScanGate.QUIET_MAX_MS) { cancelled }; stage = null; t0 = System.currentTimeMillis() }
             synchronized(lock) {
                 if (cancelled) return false
                 helper = Proc(helperArgv!!, workDir, logFile(name), false, name)
             }
             val h = helper!!
-            warps?.forEach { it.spawn() }   // Hybrid: موتورهای WARP هم‌زمان با موتور اصلی گرم می‌شوند
-            upstream?.startBackground()      // Hybrid: بالادست بخش «اتصال مستقیم» (NAT64 / Psiphon)
+            // Hybrid: موتورهای WARP هم‌زمان با موتور اصلی گرم می‌شوند؛ 0.12.0: آن که نشانی اسکن‌شده یا کانفیگ رایگان می‌خواهد پشت صحنه آماده می‌شود
+            warps?.forEach { w -> if (w.freeUp != null || w.wantsScan) thread(isDaemon = true, name = "hybrid-warp-${w.name}") {
+                if (w.freeUp == null || w.prepareFree()) { w.prepareScans(); w.spawn() } else notice = Err.note(Err.HybridWarpDown, "کانفیگ رایگان زیر WARP وصل نشد: " + (w.freeUp.why ?: "")) } else w.spawn() }
+            upstream?.startBackground()      // Hybrid: بالادست بخش «اتصال مستقیم» (NAT64 / Psiphon / کانفیگ رایگان)
             // ۱) موتور rah-outline آماده شود
             while (true) {
                 sleepUnlessCancelled(1000)
@@ -325,6 +374,14 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     if (notes.isNotEmpty()) notice = notes.joinToString(" • ")
                 }
                 break
+            }
+            // 0.12.0-free-route: راه خروج «کانفیگ رایگان» — راه عبور آماده است؛ کانفیگ انتخاب می‌شود و xray از داخل rah-outline شماره می‌گیرد
+            if (freeBranch) {
+                val fu = freeUp!!
+                stage = "کانفیگ رایگان از داخل $method"
+                if (!fu.runFree()) { why = fu.why ?: "[${Err.RaceFailed}] کانفیگ رایگان از داخل $method وصل نشد"; return false }
+                if (h.exited) { why = "[${Err.EngineExited}] موتور $method زیر کانفیگ رایگان بسته شد"; return false }
+                trace = fu.trace; tookMs = System.currentTimeMillis() - t0; peerNote = fu.peerNote; return true
             }
             if (psiphon && !nat64Active && lastV6) notice = Err.note(Err.OutlineNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود")
             // ۲) شاخهٔ NAT64 و Hybrid: آزمون واقعی از داخل موتور
@@ -381,7 +438,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 val p = w.proc
                 if (w.cancelled || p == null || !p.exited || w.respawns >= 20) return@forEach
                 w.respawns++
-                w.proc = Proc(w.argv!!, w.workDir, w.logFile("aether-${w.name}"), true, "aether-${w.name}")
+                w.proc = Proc(w.argv!!, w.workDir, w.logFile(w.procLog), true, w.procLog)
                 r.add(w.name)
             }
         }
@@ -400,10 +457,10 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         synchronized(lock) {
             if (cancelled) return false
             if (helperArgv != null) helper = Proc(helperArgv, workDir, logFile(name), true, name)
-            if (argv != null) proc = Proc(argv, workDir, logFile("aether-$name"), true, "aether-$name")
+            argv?.let { a -> proc = Proc(a, workDir, logFile(procLog), true, procLog) }
         }
-        warps?.forEach { w -> synchronized(w.lock) { if (!w.cancelled && w.argv != null) w.proc = Proc(w.argv, w.workDir, w.logFile("aether-${w.name}"), true, "aether-${w.name}") } }
-        upstream?.restartEngine()
+        warps?.forEach { w -> synchronized(w.lock) { val a = w.argv; if (!w.cancelled && a != null) w.proc = Proc(a, w.workDir, w.logFile(w.procLog), true, w.procLog) } }
+        upstream?.restartEngine(); freeUp?.restartEngine()   // 0.12.0-free-route: و xray کانفیگ رایگان زیر آن
         return true
     }
 
@@ -414,15 +471,151 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         if (direct || hybrid) l.add(helperPort + 1)
         if (!outline && "--psiphon" in spec.args.split(" ")) l.add(port + 10)
         if (spec.reverse) l.add(port + 100)
-        warps?.forEach { l.addAll(it.localPorts) }; upstream?.let { l.addAll(it.localPorts) }
+        warps?.forEach { l.addAll(it.localPorts) }; upstream?.let { l.addAll(it.localPorts) }; freeUp?.let { l.addAll(it.localPorts) }
         if (hybrid) l.add(HYBRID_GOOGLE_PORT)
         return l.distinct()
     }
 
-    /** فقط اجرای پروسه (بدون آزمون): موتور aether، یا موتور rah-outline برای بالادست NAT64. */
+    /** فقط اجرای پروسه (بدون آزمون): موتور aether، یا موتور rah-outline برای بالادست NAT64؛ 0.12.0: کانفیگ رایگان = انتخاب + xray پشت صحنه. */
     private fun startBackground() {
+        if (free) { thread(isDaemon = true, name = "free-$name") { try { if (!runFree()) raceLog?.invoke("⚠ کانفیگ رایگان (بخش مستقیم ترکیبی) وصل نشد: $why") } catch (_: Throwable) { } }; return }
         if (!outline) { spawn(); return }
         synchronized(lock) { if (!cancelled) helper = Proc(helperArgv!!, workDir, logFile(name), false, name) }
+    }
+
+    // ── 0.12.0: کانفیگ رایگان و نشانی‌های اسکن‌شده ──
+    private val bpbEligible = spec.kind == Spec.Kind.Aether && BpbPlan.eligible(name, spec.args)
+    private val bpbNat64Cc = if (spec.kind == Spec.Kind.Aether) BpbPlan.nat64Cc(name, spec.args) else null
+    private val wsKey = if (spec.kind == Spec.Kind.Aether) WarpscoutPlan.key(name, spec.args) else null
+    /** این روش در این مسابقه نشانی اسکن‌شده می‌گیرد (اسکنرش برنامه‌ریزی شده)؟ */
+    internal val wantsScan get() = scans?.let { sc -> (bpbEligible && sc.bpbPlanned) || (bpbNat64Cc != null && sc.nat64Planned) || (wsKey != null && sc.wsPlanned) } == true
+    @Volatile var onBpb = false; private set
+    @Volatile var onWs = false; private set
+    @Volatile private var peerDropped = false
+    /** نشانی / کانفیگی که موتور با آن اجرا شد (برای لاگ). */
+    @Volatile var peerNote: String? = null
+    @Volatile private var freeDone = false; @Volatile private var freeOk = false
+
+    /** 0.12.0-free-route: یک بار در هر مسابقه کانفیگ رایگانِ زیر این WARP را انتخاب و وصل کن. */
+    internal fun prepareFree(): Boolean {
+        val fu = freeUp ?: return true
+        synchronized(this) { if (freeDone) return freeOk; freeDone = true }
+        stage = "کانفیگ رایگان (پیش از WARP)"
+        freeOk = fu.runFree()
+        if (freeOk) { peerNote = "WARP از داخل " + fu.peerNote; stage = "WARP از داخل کانفیگ رایگان" }
+        return freeOk
+    }
+
+    /**
+     * 0.12.0 (پورت RunFreeAsync ویندوز): دریافت فهرست‌ها، انتخاب مرحله‌ای (FreeConfigScan: دست‌دهی → درخواست واقعی + کشور خروج از داخل
+     * Xray → دانلود ۲۵۶ KB) در «زمان اسکن» / «مهلت اتصال»، بعد xray با بهترین + پشتیبان‌های گرم و همان آزمون trace.
+     */
+    internal fun runFree(): Boolean {
+        val t0 = System.currentTimeMillis()
+        try {
+            val xray = File(lib, "libxray.so")
+            if (!xray.exists()) { why = Err.note(Err.EngineMissing, "libxray.so"); return false }
+            val dir = File(ctx.filesDir, "id/free").apply { mkdirs() }   // یک پوشه (فهرست‌ها، سابقه) برای همهٔ xrayهای کانفیگ رایگان
+            val budget = FreeConfig.budgetFor(raceScanSec, raceConnectWait, raceFull)
+            val cc = FreeConfig.country(freeCountry)
+            stage = "دریافت و آزمون کانفیگ‌های رایگان"
+            val o = FreeConfigScan.pick(FreeIo(dir, xray.path, workDir, logs), cc, budget) { cancelled }
+            o.lines.forEach { raceLog?.invoke(it) }
+            if (cancelled) return false
+            if (o.ranked.isEmpty()) { val w = (o.why ?: (FreeConfig.FREE_NONE_WORKED + "|")).split('|', limit = 2); why = Err.note(w[0], w.getOrNull(1)); return false }
+            val cfg = File(dir, if (name == "free") "xray-free.json" else "xray-$name.json")
+            cfg.writeText(FreeConfig.engineConfig(o.ranked, port, freeDialVia))
+            argv = listOf(xray.path, "run", "-c", cfg.path)
+            peerNote = "${o.ranked[0].proto} ${o.ranked[0].host} + ${minOf(FreeConfig.BACKUPS, o.ranked.size - 1)} پشتیبان"
+            stage = "اتصال کانفیگ انتخاب‌شده"
+            if (!spawn()) return false
+            var bad = 0
+            while (!cancelled && System.currentTimeMillis() - t0 < 180_000) {
+                sleepUnlessCancelled(700)
+                if (cancelled) return false
+                if (proc?.exited != false) { why = "[${Err.EngineExited}] xray بسته شد (لاگ $procLog.log)"; return false }
+                val t = Trace.viaSocks(port, 7000) ?: continue
+                if (!FreeConfig.exitOk(cc, t.loc)) {
+                    stage = "خروجی کشور دیگر"
+                    if (++bad >= 3) { why = Err.note(Err.FreeWrongExit, "خروجی ${t.loc}"); return false }
+                    continue
+                }
+                trace = t; tookMs = System.currentTimeMillis() - t0; return true
+            }
+            if (!cancelled) why = "[${Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد"
+        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e") }
+        return false
+    }
+
+    /** 0.12.0: سمت واقعی شبکه / پروسهٔ FreeConfigScan. */
+    private class FreeIo(override val dir: File, private val xray: String, private val work: File, private val logs: File) : FreeConfigScan.Io {
+        override fun get(url: String, timeoutMs: Int, stop: () -> Boolean): String? = try {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = maxOf(500, timeoutMs); c.readTimeout = maxOf(500, timeoutMs)
+            c.setRequestProperty("User-Agent", "RahVPN/$VERSION")
+            try { if (c.responseCode == 200) c.inputStream.bufferedReader().readText() else null } finally { c.disconnect() }
+        } catch (_: Exception) { null }
+        override fun handshake(host: String, port: Int, sni: String?, timeoutMs: Int, stop: () -> Boolean) = FreeProbe.handshake(host, port, sni, timeoutMs)
+        override fun startXray(cfg: File, log: String): AutoCloseable = RaceScans.procCloser(listOf(xray, "run", "-c", cfg.path), work, File(logs, "$log.log"), log)
+        override fun probe(port: Int, timeoutMs: Int, stop: () -> Boolean) = FreeProbe.trace(port, timeoutMs)
+        override fun download(port: Int, ms: Int, stop: () -> Boolean): Pair<Long, Int> = RaceProbe.bandwidth(port, ms, stop)
+    }
+
+    /**
+     * 0.12.0 (PrepareBpbAsync / PrepareWarpscoutAsync ویندوز): WireGuard روی نشانی‌های BPB-Warp-Scanner = موتور xray (BpbWarp.engineConfig:
+     * ثبت‌نام همان اسکن، ۳ نشانی بهتر پشت balancer بهترین پینگ، همان نویز ایران)؛ MASQUE روی نشانی warpscout = همان aether با --peer و
+     * --masque-sni اثبات‌شده. بی‌نتیجه → aether با اسکن خودش، مثل قبل.
+     */
+    internal fun prepareScans() {
+        val sc = scans ?: return
+        if (peerDropped || onBpb || onWs) return
+        val stop = { cancelled }
+        if ((bpbEligible && sc.bpbPlanned) || (bpbNat64Cc != null && sc.nat64Planned)) {
+            stage = "اسکن BPB-Warp-Scanner" + (bpbNat64Cc?.let { " (NAT64 $it)" } ?: "")
+            val o = if (bpbNat64Cc != null) sc.awaitNat64(bpbNat64Cc, stop) else sc.awaitBpb(stop)
+            stage = null
+            val acc = o?.account
+            if (o == null || !o.usable || acc == null || !sc.hasXray) { notice = "BPB-Warp-Scanner نشانی نداد؛ WireGuard با اسکن خود موتور"; return }
+            val cfg = File(idDir, "xray-bpb.json"); cfg.writeText(BpbWarp.engineConfig(o.endpoints, acc, port))
+            synchronized(lock) {
+                if (cancelled) return
+                argvNoPeer = argv; argv = listOf("$lib/libxray.so", "run", "-c", cfg.path); onBpb = true
+                peerNote = "BPB " + o.endpoints.take(BpbWarp.ENGINE_ENDPOINTS).joinToString(" ") + if (o.fromCache) " (حافظهٔ همین شبکه)" else ""
+            }
+            return
+        }
+        val k = wsKey ?: return
+        if (!sc.wsPlanned) return
+        stage = "اسکن warpscout (MASQUE)"
+        val r = sc.awaitWs(k, stop)
+        stage = null
+        val inj = r?.let { WarpscoutPlan.engineArgs(name, spec.args, k, it.best, it.sni) }
+        val b = build
+        if (r == null || inj == null || b == null) { notice = "warpscout نشانی MASQUE نداد؛ MASQUE با اسکن خود موتور"; return }
+        synchronized(lock) {
+            if (cancelled) return
+            argvNoPeer = argv; argv = b(inj); onWs = true
+            peerNote = "warpscout --peer ${r.best} SNI ${r.sni}" + if (r.fromCache) " (حافظهٔ همین شبکه)" else ""
+        }
+    }
+
+    /** 0.12.0 (DropPeerIfDue ویندوز): نشانی اسکن‌شده تا peerFallbackSec وصل نشد → موتور با اسکن خودش (آرگومان‌های قبلی) و فراموشی کلید. */
+    internal fun dropPeerIfDue(elapsedSec: Double): Boolean {
+        val np = argvNoPeer ?: return false
+        if (peerDropped || elapsedSec < (scans?.let { ScanLevel.of(it.totalSec).peerFallbackSec } ?: 8)) return false
+        val note = peerNote
+        synchronized(lock) {
+            if (cancelled) return false
+            peerDropped = true
+            proc?.let { p -> try { killAll(setOf(p.pid)) } catch (_: Exception) { }; try { p.process.destroy() } catch (_: Exception) { } }
+            val wasBpb = onBpb; val wk = wsKey; val cc = bpbNat64Cc; val up = raceUplink
+            thread(isDaemon = true) { try { if (wasBpb) { if (cc != null) BpbWarpScan.forget(up, cc) else BpbWarpScan.forget(up) } else if (wk != null) WarpscoutScan.forget(up, wk) } catch (_: Exception) { } }
+            argv = np; onBpb = false; onWs = false; peerNote = null
+            proc = Proc(np, workDir, logFile("aether-$name"), true, "aether-$name")
+        }
+        stage = "نشانی اسکن‌شده جواب نداد → اسکن موتور"
+        notice = "نشانی اسکن‌شده ($note) در ${elapsedSec.toInt()} ثانیه وصل نشد؛ موتور با اسکن خودش دوباره اجرا شد"
+        return true
     }
 
     /** چند خط آخر لاگ aether این روش (برای Plan.warpDiag). */
@@ -450,7 +643,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     }
 
     /** موتور و همهٔ زیرپروسه‌هایش (psiphon-tunnel-core، ciadpi، موتورهای WARP حالت Hybrid) را کامل می‌بندد. */
-    fun dispose() { synchronized(lock) { cancelled = true }; warps?.forEach { it.dispose() }; upstream?.dispose(); killTree() }
+    fun dispose() { synchronized(lock) { cancelled = true }; warps?.forEach { it.dispose() }; upstream?.dispose(); freeUp?.dispose(); killTree() }
 
     /** قطع کاربر: Direct و Hybrid با SIGINT بسته می‌شوند تا ciadpi حافظهٔ «راه جواب‌داده برای هر سایت» را بنویسد. */
     fun stopGracefully() {
@@ -493,6 +686,16 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         @Volatile var lastFailure: String? = null
         /** 0.11.9: تعداد روش‌های آخرین مسابقه پیش از RouteCuts (۱ = روش ثابت بی‌جایگزین؛ کنارگذاری بی‌معنی است). */
         @Volatile var lastRaceSize = 0
+        // ── 0.12.0: زمینهٔ مسابقهٔ جاری (پیش از ساختن نامزدها پر می‌شود) ──
+        /** اسکن‌های نشانی همین مسابقه (BPB / warpscout)؛ null = هیچ. */
+        @Volatile var scans: RaceScans? = null
+        /** شناسهٔ شبکه (NetWatch.uplinkId) برای حافظهٔ هر شبکه (BPB، warpscout، IPهای تمیز کلادفلر). */
+        @Volatile var raceUplink: String? = null
+        /** لاگ مسابقه (خط‌های مراحل انتخاب کانفیگ رایگان). */
+        @Volatile var raceLog: ((String) -> Unit)? = null
+        @Volatile var raceScanSec = ScanLevel.DEFAULT; @Volatile var raceConnectWait = ConnectWait.DEFAULT; @Volatile var raceFull = ScanKind.DEFAULT
+        /** کشور «کانفیگ رایگان» (کد؛ "" = خودکار). */
+        @Volatile var freeCountry = ""
 
         /** کاندیداهای یک حالت انتخابی (Plan.specs = Candidate.For ویندوز). */
         fun forMode(ctx: Context, m: Mode, region: String?, opts: MethodOpts, v6: Boolean): List<Candidate> =
@@ -609,6 +812,11 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 " • مهلت اتصال: ${ConnectWait.title(budget.connectWaitSec)} (تا ثانیهٔ ${budget.giveUpAtMs(mode) / 1000})" + " • نوع اتصال: ${ScanKind.title(budget.full)}")
             val strays = killStale(ctx)
             if (strays > 0) log(Err.note(Err.StraysKilled, "$strays پردازش"))
+            // 0.12.0: زمینهٔ مسابقه برای کانفیگ رایگان و حافظهٔ هر شبکه
+            raceScanSec = budget.level.totalSec; raceConnectWait = budget.connectWaitSec; raceFull = budget.full
+            raceUplink = NetWatch.cacheId(ctx); raceLog = log
+            freeCountry = FreeConfig.country(opts.route[Routes.FREE_COUNTRY_KEY]); scans = null
+            if (Routes.usesFree(mode, opts)) log("کانفیگ رایگان: کشور ${FreeConfig.title(freeCountry)} • فهرست‌ها از 0xRadikal/Free-v2ray-Configs (MIT)؛ سرورهای عمومی دیگران، مستقیم نیست")
             // Hybrid NAT64 ندارد؛ تشخیص IPv6 لازم نیست
             // Hybrid هم: «خودکار» در بخش WARP با IPv6 یک WireGuard روی NAT64 اضافه می‌کند
             val v6 = detectIPv6(ctx)
@@ -638,6 +846,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             val seeded = all.flatMap { listOfNotNull(it, it.upstreamC) + it.warpsC }.filter { it.seedPsiphon() }.map { it.name }
             if (seeded.isNotEmpty()) log("فهرست سرورهای Psiphon برای ${seeded.joinToString("، ")} از اتصال‌های قبلی گرم شد")
             if (busy.isNotEmpty()) log(Err.note(Err.PortsBusy, "پورت‌های ${busy.joinToString(",")} بعد از ۵ ثانیه هنوز آزاد نشده‌اند"))
+            // 0.12.0 (پورت RaceAsync ویندوز): اسکن نشانی‌ها — BPB-Warp-Scanner (WireGuard)، BPB روی NAT64، warpscout (MASQUE)؛ حداکثر ۲ تازه هم‌زمان
+            scans = RaceScans.start(ctx.applicationInfo.nativeLibraryDir, ctx.filesDir, mode, budget.level.totalSec, all.map { it.spec }, v6, freshScan, raceUplink, log, cancelled, start)
             log("اجرای هم‌زمان ${all.size} روش (حالت ${mode.name}${if (freshScan) "، اسکن تازه" else ""}): ${all.joinToString("، ") { it.name + if (it.startDelay > 0) " (+${it.startDelay} ث)" else "" }}")
             val q = LinkedBlockingQueue<Pair<Candidate, Boolean>>()
             all.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") { q.put(c to try { c.run() } catch (_: Throwable) { false }) } }
@@ -700,8 +910,9 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                         while (System.currentTimeMillis() < end && !cancelled() && fs.any { !it.isDone }) Thread.sleep(50)
                     }
                     waitAll(pings.values, plan.pingWaitMs)
-                    for ((e, f) in pings) e.ping = if (f.isDone) try { f.get() } catch (_: Exception) { -1 } else -1
-                    log("پینگ: " + judge.entries.sortedBy { if (it.ping < 0) Int.MAX_VALUE else it.ping }.joinToString("، ") { "${it.name} ${Latency.format(it.ping)}" })
+                    // 0.12.0-throttle: پینگی که هنوز در جریان است «اندازه‌گیری نشد»، نه «جواب نداد»
+                    for ((e, f) in pings) e.ping = RaceJudge.pingResult(f.isDone, if (f.isDone) try { f.get() } catch (_: Exception) { -1 } else -1)
+                    log("پینگ: " + judge.entries.sortedBy { if (it.ping < 0) Int.MAX_VALUE else it.ping }.joinToString("، ") { "${it.name} ${RaceJudge.pingText(it.ping) ?: Latency.format(it.ping)}" })
                     val finalists = judge.pickFinalists()
                     val losers = judge.entries.filter { it !in finalists }.map { byEntry[it]!! }
                     if (losers.isNotEmpty()) thread(isDaemon = true, name = "race-losers") { losers.forEach { it.dispose() } }
@@ -728,6 +939,14 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                         judge.psiphonHeldBack?.let { log("   ${it.name} امتیاز بهتری داشت ولی کمتر از ${(RaceJudge.PSIPHON_PHASE2_MARGIN * 100).toInt()}٪ بهتر از بهترین روش دیگر بود؛ کنار رفت") }
                         if (!w.stable) log("⚠ آزمون تأخیر روی هیچ نامزدی پایدار نبود؛ بهترین پینگ انتخاب شد")
                         winner = byEntry[w]
+                    }
+                    // 0.12.0-conn-time (لاگ میدانی ۲۰۲۶-۱۲-۲۱: اسکن کامل + ۱۰ ث در ثانیهٔ 6.5 انتخاب کرد): انتخاب هرگز پیش از زمان اسکن در
+                    // «اسکن کامل»، و نه پیش از ثانیهٔ ۱۰ با «خودکار (حداقل ۱۰ ثانیه)»؛ هیچ اتصالی تا آن لحظه نبود = همان لحظه
+                    val hold = budget.holdBeforePickMs(el())
+                    if (winner != null && hold > 0 && !cancelled()) {
+                        log("انتخاب تا ثانیهٔ ${"%.1f".format(java.util.Locale.US, budget.pickNotBeforeMs / 1000.0)} نگه داشته می‌شود (" +
+                            (if (budget.full && budget.totalMs != null) "نوع اتصال: " + ScanKind.title(true) else "مهلت اتصال: " + ConnectWait.title(budget.connectWaitSec)) + ")")
+                        val end = System.currentTimeMillis() + hold; while (!cancelled() && System.currentTimeMillis() < end) Thread.sleep(50)
                     }
                     winner?.let { log("انتخاب: ${it.name} در ثانیهٔ ${"%.1f".format(java.util.Locale.US, el() / 1000.0)} از «اتصال»" + (budget.totalMs?.let { t -> " (سقف ${t / 1000})" } ?: "")) }
                 }

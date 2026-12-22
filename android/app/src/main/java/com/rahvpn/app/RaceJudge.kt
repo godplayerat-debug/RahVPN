@@ -14,6 +14,11 @@ package com.rahvpn.app
  */
 class ScanLevel(val totalSec: Int, val minPhase1Sec: Double, val lateGraceSec: Double, val phase1CapSec: Double, val finalists: Int,
                 val pingWaitSec: Double, val delaySec: Double, val bandwidthSec: Double, val minPhase2Sec: Double, val title: String) {
+    /**
+     * 0.12.0 (ستون PeerFallbackSec جدول ScanLevel ویندوز): موتوری که با نشانی اسکن‌شده (BPB / warpscout) تا این مدت پس از شروعش وصل
+     * نشد، بدون آن (اسکن خود aether) دوباره اجرا می‌شود و نشانی‌های همان کلید روی این شبکه فراموش می‌شوند.
+     */
+    val peerFallbackSec: Int get() = when (totalSec) { 10 -> 3; 20 -> 5; 30 -> 8; else -> 12 }
     companion object {
         const val DEFAULT = 30
         val OPTIONS = intArrayOf(10, 20, 30, 0)
@@ -35,11 +40,22 @@ class ScanLevel(val totalSec: Int, val minPhase1Sec: Double, val lateGraceSec: D
  */
 object ScanKind {
     const val QUICK = "quick"; const val FULL = "full"
-    const val DEFAULT = false
+    /** 0.12.0 (پورت 0.12.0-conn-time ویندوز، درخواست کاربر ۲۰۲۶-۱۲-۲۱): پیش‌فرض «اسکن کامل»؛ مقدار ذخیره‌شده (quick یا full) دست نمی‌خورد. */
+    const val DEFAULT = true
     val OPTIONS = booleanArrayOf(false, true)
-    fun parse(v: String?) = (v ?: "").trim().equals(FULL, ignoreCase = true)
+    /** quick / full؛ نبود کلید یا مقدار نامعتبر = پیش‌فرض. */
+    fun parse(v: String?): Boolean { val t = (v ?: "").trim()
+        return if (t.equals(FULL, ignoreCase = true)) true else if (t.equals(QUICK, ignoreCase = true)) false else DEFAULT }
     fun format(full: Boolean) = if (full) FULL else QUICK
     fun title(full: Boolean) = if (full) "اسکن کامل تا زمان تعیین‌شده" else "اسکن سریع و اتصال سریع"
+    /** 0.12.0-conn-time: برچسب منو («پیش‌فرض: …» روی گزینهٔ پیش‌فرض). */
+    fun menuTitle(full: Boolean) = SettingLabel.of(title(full), full == DEFAULT)
+}
+
+/** 0.12.0-conn-time (درخواست کاربر): گزینهٔ پیش‌فرض هر تنظیم در منو با پیشوند «پیش‌فرض:» نشان داده می‌شود. */
+object SettingLabel {
+    const val DEFAULT_PREFIX = "پیش‌فرض: "
+    fun of(title: String, isDefault: Boolean) = if (isDefault) DEFAULT_PREFIX + title else title
 }
 
 /** بودجهٔ زمانی مسابقه (RaceBudget ویندوز). همهٔ زمان‌ها میلی‌ثانیه از لحظهٔ «اتصال»؛ Long.MAX_VALUE = بی‌سقف. */
@@ -81,16 +97,34 @@ class RaceBudget(val level: ScanLevel = ScanLevel.of(ScanLevel.DEFAULT), connect
         return maxOf(legacy, sel)
     }
 
-    /** پایان مرحلهٔ ۱ وقتی اولین روش در first وصل شد. */
-    fun phase1EndMs(first: Long): Long {
+    /**
+     * 0.12.0-conn-time (لاگ میدانی ۲۰۲۶-۱۲-۲۱ ۱۴:۳۳، «اسکن کامل» + ۱۰ ثانیه: «انتخاب … در ثانیهٔ 6.5»): زودترین لحظهٔ انتخاب از «اتصال».
+     * اسکن کامل با زمان اسکن: خود زمان اسکن (Total − Reserve)، نه زودتر. «خودکار (حداقل ۱۰ ثانیه)»: دست‌کم ثانیهٔ ۱۰. صفر = بی‌کف.
+     */
+    val pickNotBeforeMs: Long get() {
+        var t = ConnectWait.minPickSec(connectWaitSec) * 1000L
+        val tot = totalMs
+        if (full && tot != null) { val s = tot - RESERVE_MS; if (s > t) t = s }
+        return t
+    }
+    /** 0.12.0-conn-time: انتخاب در now چقدر دیگر صبر می‌کند. اولین اتصال بعد از کف (اینترنت کند) = بی‌انتظار، همان لحظه (قاعدهٔ E102). */
+    fun holdBeforePickMs(now: Long): Long = if (now >= pickNotBeforeMs) 0 else pickNotBeforeMs - now
+    /** 0.12.0-conn-time: جای پس از مرحلهٔ ۱ پیش از کف انتخاب: مرحلهٔ ۲ کامل با دو خانواده، وگرنه فقط انتظار پینگ. */
+    fun roomAfterPhase1Ms(groups: Int): Long = if (groups >= 2) phase2RoomMs else pingWaitMs
+
+    /** پایان مرحلهٔ ۱ وقتی اولین روش در first وصل شد؛ groups = خانواده‌های وصل‌شده تا این لحظه. */
+    fun phase1EndMs(first: Long, groups: Int = 1): Long {
+        val floor = pickNotBeforeMs - roomAfterPhase1Ms(groups)   // 0.12.0-conn-time: روش‌ها تا پیش از کف انتخاب فرصت دارند
         if (full) {
             val t = totalMs
-            val fe = if (t != null) t - RESERVE_MS - phase2RoomMs else first + FULL_UNLIMITED_WAIT_MS
+            var fe = if (t != null) t - RESERVE_MS - phase2RoomMs else first + FULL_UNLIMITED_WAIT_MS
+            if (fe < floor) fe = floor
             return maxOf(fe, first)
         }
         var end = maxOf(first + lateGraceMs, minPhase1Ms)
         val cap = maxOf(first, phase1CapMs)
         if (end > cap) end = cap
+        if (end < floor) end = floor   // 0.12.0-conn-time: «خودکار (حداقل ۱۰ ثانیه)»
         totalMs?.let { val hard = it - RESERVE_MS; if (end > hard) end = hard }
         return maxOf(end, first)
     }
@@ -123,6 +157,15 @@ class RaceBudget(val level: ScanLevel = ScanLevel.of(ScanLevel.DEFAULT), connect
 class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = RaceBudget(), private val psiphonHandicap: Boolean = true) {
     companion object {
         const val MIN_SUCCESS = 0.6
+        /**
+         * 0.12.0-throttle (لاگ ۱۰:۰۸:۲۷ «پینگ: masque-nat64-fi جواب نداد» و بعد همان برنده شد): روشی که بعد از سقف زمان اسکن وصل شد
+         * پینگش هنوز در جریان بود — «اندازه‌گیری نشد»، نه «جواب نداد». مرتب‌سازی مثل پینگ نامعلوم.
+         */
+        const val PING_NOT_MEASURED = -2
+        const val PING_NOT_MEASURED_TEXT = "اندازه‌گیری نشد (وقت مرحلهٔ ۱ تمام بود)"
+        fun pingResult(finished: Boolean, value: Int) = if (finished) value else PING_NOT_MEASURED
+        /** متن لاگ پینگ مرحلهٔ ۱؛ null = متن معمول (Latency.format). */
+        fun pingText(ping: Int): String? = if (ping == PING_NOT_MEASURED) PING_NOT_MEASURED_TEXT else null
         const val MIN_SAMPLES_FOR_LOSS = 8
         /** خروجی غیرایرانی برنده است اگر حداکثر ۲ برابر + ۲۰۰ باشد (ForeignClose ویندوز 0.11.6). */
         const val FOREIGN_TOLERANCE = 2.0; const val FOREIGN_SLACK_MS = 200.0
@@ -211,7 +254,7 @@ class RaceJudge(private val preferForeign: Boolean, val budget: RaceBudget = Rac
         Entry(name, foreign, warp, at, family(name) + if (preferForeign && foreign) "+exit" else "").also { list.add(it) }
 
     /** پایان مرحلهٔ ۱؛ null = هنوز هیچ روشی وصل نشده. */
-    val phase1EndMs: Long? get() = list.minOfOrNull { it.connectedAt }?.let { budget.phase1EndMs(it) }
+    val phase1EndMs: Long? get() = list.minOfOrNull { it.connectedAt }?.let { budget.phase1EndMs(it, list.map { e -> e.group }.distinct().size) }
 
     internal fun pingKey(e: Entry): Int = if (e.ping < 0) Int.MAX_VALUE else demote(e.name, e.ping.toDouble()).toInt()
 

@@ -177,21 +177,24 @@ class RaceJudgeTest {
         assertEquals("connect wait 30 caps hybrid", s(30.0), RaceBudget.of(10, 30).giveUpAtMs(Mode.Hybrid))
         assertEquals(s(180.0), RaceBudget.of(10, 180).giveUpAtMs(Mode.Auto))
         assertTrue(RaceBudget.of(0, 60).giveUpAtMs(Mode.Auto) == s(60.0) && RaceBudget.of(0, 60).connectDeadlineMs(Mode.Auto) == s(60.0))
-        assertEquals("invalid connect wait → auto", 0, RaceBudget.of(30, 7).connectWaitSec)
+        assertEquals("invalid connect wait → default (0.12.0: «خودکار (حداقل ۱۰ ثانیه)»)", ConnectWait.AUTO_MIN10, RaceBudget.of(30, 7).connectWaitSec)
         assertTrue("scan level table", ScanLevel.of(10).finalists == 2 && ScanLevel.of(20).minPhase1Sec == 6.0 && ScanLevel.of(31).totalSec == 30 && ScanLevel.valid(15) == 30 && ScanLevel.valid(0) == 0)
     }
 
     @Test fun scanKindFull() {
-        assertTrue(!ScanKind.DEFAULT && ScanKind.parse("full") && ScanKind.parse(" FULL ") && !ScanKind.parse("quick") && !ScanKind.parse(null) && ScanKind.parse(ScanKind.format(true)) && !ScanKind.parse(ScanKind.format(false)))
+        // 0.12.0 (conn-time ویندوز): پیش‌فرض اسکن کامل؛ «quick» ذخیره‌شده دست نمی‌خورد؛ نبود کلید / نامعتبر = پیش‌فرض
+        assertTrue(ScanKind.DEFAULT && ScanKind.parse("full") && ScanKind.parse(" FULL ") && !ScanKind.parse("quick") && ScanKind.parse(null) && ScanKind.parse("x") && ScanKind.parse(ScanKind.format(true)) && !ScanKind.parse(ScanKind.format(false)))
         assertTrue(ScanKind.title(true) == "اسکن کامل تا زمان تعیین‌شده" && ScanKind.title(false) == "اسکن سریع و اتصال سریع")
         val quick = RaceBudget.of(30); val full = RaceBudget.of(30, 0, true)
         assertTrue("quick: 3 s after the first, min 9 s", quick.phase1EndMs(s(5.0)) == s(9.0) && quick.phase1EndMs(s(8.0)) == s(11.0))
-        assertEquals("REPRO full: phase 1 until total minus a full phase 2 (20.5 s)", s(20.5), full.phase1EndMs(s(5.0)))
+        // 0.12.0-conn-time: دو خانواده = جای مرحلهٔ ۲ کامل پیش از زمان اسکن (20.5 ث)؛ یک خانواده = تا انتظار پینگ پیش از زمان اسکن (28 ث)
+        assertEquals("REPRO full: phase 1 until total minus a full phase 2 (20.5 s)", s(20.5), full.phase1EndMs(s(5.0), 2))
+        assertEquals("conn-time full, one family: until the ping wait before the scan time", s(28.0), full.phase1EndMs(s(5.0), 1))
         for (T in intArrayOf(10, 20, 30)) {
             val b = RaceBudget.of(T, 0, true)
             for (first in doubleArrayOf(0.5, 2.0, 5.0, 8.0)) {
                 if (first >= T) continue
-                val t1 = b.phase1EndMs(s(first)); val plan = b.after(t1, b.finalists)
+                val t1 = b.phase1EndMs(s(first), 2); val plan = b.after(t1, b.finalists)
                 assertTrue("full $T/$first", t1 >= RaceBudget.of(T).phase1EndMs(s(first)) && t1 + plan.sumMs <= T * 1000 - 500 + 1 && (first * 1000 > t1 - 10 || plan.phase2))
             }
         }

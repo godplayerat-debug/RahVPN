@@ -110,7 +110,7 @@ class App : Application() {
             return MethodOpts(Methods.find(Routes.EXIT, p.getString("outline.branch", null)).id, Methods.find(Routes.DIRECT_EXIT, p.getString("direct.branch", null)).id,
                 Methods.find(Methods.OUTLINE_TLS, p.getString("outline.tls", null)).id, Methods.find(Methods.OUTLINE_DNS, p.getString("outline.dns", null)).id,
                 Methods.find(Methods.DIRECT_STRATEGIES, p.getString("direct.strategy", null)).id,
-                Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) }.distinct().mapNotNull { k -> p.getString(k, null)?.let { k to it } }.toMap())
+                (Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) } + Routes.FREE_COUNTRY_KEY).distinct().mapNotNull { k -> p.getString(k, null)?.let { k to it } }.toMap())   // 0.12.0: + کشور کانفیگ رایگان
         }
         fun saveMethodOpts(c: Context, o: MethodOpts) {
             prefs(c).edit().putString("outline.branch", o.outlineBranch).putString("direct.branch", o.directBranch).putString("outline.tls", o.outlineTls)
