@@ -82,6 +82,7 @@ namespace Rah
 			}
 		}
 
+		static byte[] tampered2() { var b = File.ReadAllBytes(Path.Combine(Root(), "src/app/bpb/worker.js")); b[200] ^= 2; return b; }
 		static async Task<int> Main()
 		{
 			string root = Root();
@@ -94,6 +95,7 @@ namespace Rah
 			Ok("bundled worker.js = the pinned sha256 / size", sha == "5f411c31573542a609d5172a3d2230cd8c84e709166e68dfe7211504d7634598" && BpbPanel.ScriptSha256 == sha && wbytes.Length == 404293 && BpbPanel.ScriptBytes == wbytes.Length, sha);
 			Ok("pin check accepts the bundled file", BpbPanel.PinOk(wbytes));
 			var tampered = (byte[])wbytes.Clone(); tampered[100] ^= 1;
+			Ok("bundled script read back only when pinned", BpbPanel.BundledWorker() == Encoding.UTF8.GetString(wbytes) && BpbPanel.Checked(wbytes) != null && BpbPanel.Checked(tampered2()) == null);
 			Ok("pin check rejects a changed file", !BpbPanel.PinOk(tampered) && !BpbPanel.PinOk(null) && !BpbPanel.PinOk(wbytes.Take(1000).ToArray()));
 			string csproj = Src(root, "src/app/RahVPN.csproj");
 			Ok("worker.js embedded under the name BundledWorker reads", csproj.Contains("<EmbeddedResource Include=\"bpb\\worker.js\" LogicalName=\"Rah.bpb.worker.js\" />") && BpbPanel.ResourceName == "Rah.bpb.worker.js");
@@ -271,7 +273,7 @@ namespace Rah
 
 				var io = new BpbPanel.Io();
 				var reqs = new List<string>();
-				io.Send = (q, ct) => { reqs.Add(q.Url); return Task.FromResult(q.Url.Contains("good") ? new BpbPanel.Resp { Status = 200, Body = Convert.ToBase64String(Encoding.UTF8.GetBytes(l1.Replace("104.16.1.1", "104.16.1.9"))) } : q.Url.Contains("empty") ? new BpbPanel.Resp { Status = 200, Body = "hello" } : new BpbPanel.Resp { Status = 404, Body = "" }); };
+				io.Send = (q, ct) => { reqs.Add(q.Url); return Task.FromResult(q.Url.Contains("good") ? new BpbPanel.Resp { Status = 200, Body = Convert.ToBase64String(Encoding.UTF8.GetBytes(l1.Replace("104.16.1.1", "104.16.1.9"))) } : q.Url.Contains("empty") ? new BpbPanel.Resp { Status = 200, Body = "hello" } : new BpbPanel.Resp { Status = 404, Body = l3.Replace("104.16.1.3", "104.16.9.9") }); };
 				var f1 = await BpbPanel.FetchSubAsync(io, dir, "https://p.example/good/sub/raw?app=xray", CancellationToken.None);
 				Ok("«دریافت از پنل» adds the subscription's links", f1.Why == null && f1.Added == 1 && f1.Total == 4 && reqs.Last().Contains("good"));
 				var f2 = await BpbPanel.FetchSubAsync(io, dir, "https://p.example/missing", CancellationToken.None);

@@ -27,6 +27,7 @@ Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workfl
 - Required permissions: Account → **Workers Scripts: Edit**, Account → **Workers KV Storage: Edit**, Account → **Account Settings: Read**,
   User → **User Details: Read** (email = BPB panel username). Token-create link shown in the UI (BPB-Wizard style):
   `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=[{"key":"workers_scripts","type":"edit"},{"key":"workers_kv_storage","type":"edit"},{"key":"account_settings","type":"read"},{"key":"user_details","type":"read"}]&accountId=*&zoneId=all&name=RahVPN-BPB` (query URL-encoded).
+  UPDATE 23:50: the link carries only workers_scripts:edit, workers_kv_storage:edit, user_details:read (BpbPanel.Permissions; account_settings key not verified as a valid permissionGroupKey — /accounts works without it for account-scoped tokens).
 - API base `https://api.cloudflare.com/client/v4`, header `Authorization: Bearer <token>`; every reply `{success, errors[{code,message}], result}`.
 - Verify: `GET /user/tokens/verify` → result.status must be "active" (else E134). `GET /accounts` → result[].{id,name} (empty → E135).
   `GET /user` → result.email (fails / empty → E135 «دسترسی User Details: Read لازم است»). First account is selected; a chooser when >1.
@@ -86,6 +87,9 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 00:05 (Windows worker): all 89 pro mutants killed locally (dotnet 8 + pwsh 7.4 linux-arm64; promutants.ps1 parse-checked);
+  protest / freetest / cftest / racetest / scantest green locally. BpbPanel.Checked() split out so the pin of the embedded script is testable.
+  Pushed WITHOUT [skip ci] → first «RahVPN build and test» run of this branch (id in the next entry).
 - 2026-12-22 23:45 (Windows worker): tools/protest (≈95 checks, fake Cloudflare API) + tools/promutants.ps1 (90 mutants) + rahvpn.yml (unit-pro job,
   0.12.2 artifact names, BPB licence copy + package check, unit-pro in windows-universal / suite-report needs). protest ALL OK locally, freetest
   ALL OK; 36 text mutants all killed locally; compiled mutants being checked. Local helpers: /workspace/work/tools-local/{ghpush.py, promut.py, promut.json}.

@@ -303,10 +303,12 @@ internal static class BpbPanel
 			using var st = typeof(BpbPanel).Assembly.GetManifestResourceStream(ResourceName);
 			if (st == null) return null;
 			using var ms = new MemoryStream(); st.CopyTo(ms);
-			return PinOk(ms.ToArray()) ? Encoding.UTF8.GetString(ms.ToArray()) : null;
+			return Checked(ms.ToArray());
 		}
 		catch { return null; }
 	}
+	/// <summary>The script text only when its bytes are the pinned release.</summary>
+	internal static string Checked(byte[] b) => PinOk(b) ? Encoding.UTF8.GetString(b) : null;
 	internal static bool PinOk(byte[] b)
 	{
 		using var sha = SHA256.Create();
