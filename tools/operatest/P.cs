@@ -212,6 +212,7 @@ namespace Rah
 				&& eng.Contains("if (operaExtra > 0) { deadline += TimeSpan.FromSeconds(operaExtra);"));
 			Ok("ports freed before start", eng.Contains("foreach (var c in all.Where(c => c.Hybrid || c.Opera)) ports.UnionWith(OperaPlan.AllPorts);")
 				&& eng.Contains("foreach (var u in all.Where(c => c.Under != null).Select(c => c.Under))"));
+			Ok("TUN IPv6 bypass: endpoints of the engine under Opera stay outside the TUN", eng.Contains(".SelectMany(c => c.Under != null ? new[] { c, c.Under } : new[] { c })) // 0.12.1-opera"));
 			Ok("scans belong to the method under Opera", eng.Contains("if (Under != null) { await Under.PrepareWarpscoutAsync(ct); return; }") && eng.Contains("if (Under != null) { await Under.PrepareBpbAsync(ct); return; }"));
 			Ok("hybrid: WARP engine under Opera spawned too", eng.Contains("w.Under?.Spawn(ct); w.Spawn(ct);") && eng.Contains("if (Opera) { Under.StartBackground(ct); Spawn(ct); return; }"));
 			Ok("Outline / Direct with Opera need opera-proxy.exe (E-engine-missing)", eng.Contains("Methods.DirectBranch == OperaPlan.Id) && !File.Exists(Paths.Engine(OperaPlan.Exe)))") && eng.Contains("throw new RahException(Err.EngineMissing, OperaPlan.Exe);"));

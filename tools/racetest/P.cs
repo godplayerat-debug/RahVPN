@@ -212,7 +212,8 @@ namespace Rah { static class P {
 				Ok("scan window wiring: early BPB task reset per race", eng.Contains("Candidate.Bpb = null; Candidate.BpbFirst = null;"));
 				// B: the IPv6 endpoints our engines dial over NAT64 stay outside the TUN (REPRO: only Outline NAT64 excluded its /96s)
 				Ok("NAT64 bypass wiring: TUN excludes every engine IPv6 endpoint of the method (+ Outline's /96s)", eng.Contains("string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + \"/96\").ToArray() : null, c.V6Bypass());"));
-				Ok("NAT64 bypass wiring: the method, hybrid's WARP engines and the upstream all count", eng.Contains("foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))")
+				Ok("NAT64 bypass wiring: the method, hybrid's WARP engines and the upstream all count (0.12.1-opera: + the engine under Opera)", eng.Contains("foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0])")
+					&& eng.Contains(".SelectMany(c => c.Under != null ? new[] { c, c.Under } : new[] { c }))")
 					&& eng.Contains("all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));"));
 				Ok("NAT64 bypass wiring: xray's BPB endpoints kept when it runs on them, dropped when back on aether", eng.Contains("bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray();") && eng.Contains("if (OnBpb) bpbEps = null;"));
 				Ok("NAT64 bypass wiring: gateway of wg-nat64 / masque-nat64 / hybrid-wg-nat64 methods", eng.Contains("@\"^(?:hybrid-)?(?:wg|masque)-nat64-([a-z0-9]+)$\"") && eng.Contains("RoutePlan.Nat64Prefixes.FirstOrDefault(g => g.Cc == m.Groups[1].Value).Prefix"));

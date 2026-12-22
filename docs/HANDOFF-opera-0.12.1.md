@@ -13,6 +13,12 @@ android x86_64 built in CI from the tag commit (GOOS=android + NDK r27). Licence
 android assets/licenses («درباره و مجوزها»), SOURCES.md updated.
 
 ## STATUS LOG (newest first)
+- 2026-12-22 18:25 (worker 2): CI round 1 on 7206f59 — «RahVPN build and test» 51085627814: unit-opera ✓ (82 mutants), unit-go / unit-cf /
+  unit-free / worker-test ✓; unit-race ✗ (racetest «NAT64 bypass wiring» expected the old V6Bypass foreach — Opera added
+  .SelectMany(c.Under)); build-test ✗ «Build Release» (src/app/RahVPN.csproj still <Version>0.12.0</Version>). Locally also found:
+  bpbtest «hybrid-wg on BPB too» regex (w.Under?.Spawn added) and wstest «stray warpscout» (EngineNames now ends with opera-proxy).
+  Round 2: Version 0.12.1, the three tests accept the Opera additions (+ operatest check / mutant for the V6 bypass of the engine
+  under Opera). «RahVPN Android» 51085627706 still running (no Android change in round 2).
 - 2026-12-22 18:12 (worker 2): LEFT item 1 done — tools/operatest/P.cs (≈95 checks: OperaPlan, RoutePlan, Methods/opera.region, Engines /
   MainForm / Errors / workflow wiring as text) + tools/operamutants.ps1 (82 mutants, all killed locally with dotnet 8 + pwsh 7.4 on linux-arm64);
   Android dbgmutants.txt «0.12.1-opera» block (53 mutants of OperaPlan / Plan / Engines / service / UI wiring; all killed by OperaTest

@@ -75,6 +75,7 @@ $mutants = [ordered]@{
   'eng-tun-warp-rule' = @('eng', 'c.Free || c.FreeBranch || c.Opera)', 'c.Free || c.FreeBranch)')
   'eng-no-deadline' = @('eng', 'if (operaExtra > 0) { deadline += TimeSpan.FromSeconds(operaExtra);', 'if (operaExtra > 0) {')
   'eng-ports-not-freed' = @('eng', 'foreach (var c in all.Where(c => c.Hybrid || c.Opera)) ports.UnionWith(OperaPlan.AllPorts);', 'foreach (var c in all.Where(c => c.Hybrid)) ports.UnionWith(OperaPlan.AllPorts);')
+  'eng-v6-bypass-skips-under' = @('eng', '.SelectMany(c => c.Under != null ? new[] { c, c.Under } : new[] { c })) // 0.12.1-opera', ') // 0.12.1-opera')
   'eng-scan-not-under' = @('eng', '		if (Under != null) { await Under.PrepareBpbAsync(ct); return; }', '		')
   'eng-no-missing-check' = @('eng', '			throw new RahException(Err.EngineMissing, OperaPlan.Exe);', '			{ }')
   'eng-title' = @('eng', ': Opera ? OperaPlan.TitleOver(', ': Opera && false ? OperaPlan.TitleOver(')

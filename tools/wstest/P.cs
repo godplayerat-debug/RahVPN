@@ -290,7 +290,7 @@ static class P {
 		Ok("wiring: method key from WarpscoutPlan.Key", eng.Contains("WsKey = WarpscoutPlan.Key(name, args);"));
 		Ok("wiring: endpoint that never connects → aether own scan + key forgotten for the network", eng.Contains("if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }"));
 		Ok("wiring: route cut forgets the key's warpscout endpoints", mf.Contains("WarpscoutPlan.KeyOfScanKey(a?.ScanKey) is string wsKey && a.ScanPeer != null") && mf.Contains("WarpscoutScan.Forget(connUplink, wsKey)"));
-		Ok("wiring: stray warpscout from our engines folder is cleaned like the other engines", eng.Contains("\"xray\", \"warpscout\" };"));
+		Ok("wiring: stray warpscout from our engines folder is cleaned like the other engines", System.Text.RegularExpressions.Regex.IsMatch(eng, "\"xray\", \"warpscout\"(, \"[a-z-]+\")* };")); // 0.12.1-opera: + opera-proxy after it
 	}
 
 	// ── runtime with a fake warpscout ──
