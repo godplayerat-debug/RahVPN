@@ -11,7 +11,8 @@ $mutants = @(
      t = { ./tools/directexittest.ps1 -Exe $exe -Branches direct -Tag '-mut' } }
   @{ n = 'psiphon-option-runs-direct'; k = 'app'; f = 'Rah/Engines.cs'; o = 'string sel = method == "outline" ? Methods.OutlineBranch : Methods.DirectBranch;'; r = 'string sel = method == "outline" ? Methods.OutlineBranch : (Methods.DirectBranch == "psiphon" ? "direct" : Methods.DirectBranch);'
      t = { ./tools/directexittest.ps1 -Exe $exe -Branches psiphon -Tag '-mut' } }
-  @{ n = 'full-scan-ignored'; k = 'app'; f = 'Rah/RaceJudge.cs'; o = 'var fe = Total.HasValue ? Total.Value - Reserve - Phase2Room : first + FullUnlimitedWait;'; r = 'var fe = first + LateGrace;'
+  # 0.12.0-conn-time (field log 2026-12-21: full + 10 s picked at 6.5 s): the full-scan pick floor dropped = the field bug (pick right after phase 1)
+  @{ n = 'full-picks-before-scan-time'; k = 'app'; f = 'Rah/RaceJudge.cs'; o = '			if (Full && Total.HasValue) { var s = Total.Value - Reserve; if (s > t) t = s; }'; r = ''
      t = { ./tools/scankindtest.ps1 -Exe $exe -Kinds full -Tag '-mut' } }
   @{ n = 'scan-kind-not-applied'; k = 'app'; f = 'Rah/Engines.cs'; o = 'Methods.ConnectSeconds, Methods.FullScan);'; r = 'Methods.ConnectSeconds, false);'
      t = { ./tools/scankindtest.ps1 -Exe $exe -Kinds full -Tag '-mut' } }

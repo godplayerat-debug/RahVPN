@@ -130,8 +130,13 @@ internal sealed class LinkHealth
 	/// <summary>
 	/// نتیجهٔ یک آزمون عبور داده. netUp: کارت فیزیکی مسیر پیش‌فرض بالاست. خروجی: یک کار برای رابط/تونل.
 	/// ترتیب اولویت در یک آزمون ناموفق: اتصال دوباره > اجرای دوبارهٔ موتور > نمایش «داده رد نمی‌کند».
+	/// 0.12.0-test fast stall detection: <paramref name="sentAt"/> = when the probe was sent. A probe that timed out after 3-4 s proves the
+	/// tunnel carried nothing since it was SENT, so the stall is counted from then (was: from the moment its timeout fired, which added one
+	/// whole probe timeout to every stall: engine repair at ~13 s after the stall began, now ~8.5 s). Against false positives the repair
+	/// (and the fresh race) still needs «no data» = <see cref="NoDataAfterFails"/> consecutive failed probes without tunnel traffic, so one
+	/// long probe (busy link, 9 s timeout) never repairs on its own.
 	/// </summary>
-	internal Act Probe(bool ok, TimeSpan now, bool netUp)
+	internal Act Probe(bool ok, TimeSpan now, bool netUp, TimeSpan? sentAt = null)
 	{
 		bool active = Math.Max(rxWin, txWin) >= AliveBytes;
 		rxWin = txWin = 0;
@@ -149,7 +154,7 @@ internal sealed class LinkHealth
 			return Act.None;
 		}
 		fails++;
-		badSince ??= now;
+		badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;
 		bool show = false;
 		if (!noData && fails >= NoDataAfterFails) { noData = true; show = true; }
 		if (!netUp) { netWasDown = true; routeCut = false; return show ? Act.ShowNoData : Act.None; }
@@ -166,6 +171,7 @@ internal sealed class LinkHealth
 			if (CutDue(now)) return TakeCutReconnect(now);
 			return show ? Act.ShowNoData : Act.None;
 		}
+		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure is never a stall (sentAt may make «bad» long at once)
 		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now))
 		{
 			autoReconnects.Enqueue(now);

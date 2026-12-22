@@ -18,7 +18,7 @@ internal sealed class RaceBudget
 	internal readonly ScanLevel Level;
 	/// <summary>0.11.6: «مهلت اتصال» انتخابی کاربر (ثانیه؛ ۰ = خودکار: ۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰). جدول ConnectWait.</summary>
 	internal readonly int ConnectWaitSec;
-	/// <summary>0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» = اسکن کامل تا زمان تعیین‌شده (true) یا اسکن سریع و اتصال سریع (false، پیش‌فرض). جدول ScanKind.</summary>
+	/// <summary>0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» = اسکن کامل تا زمان تعیین‌شده (true؛ 0.12.0-conn-time: پیش‌فرض) یا اسکن سریع و اتصال سریع (false). جدول ScanKind.</summary>
 	internal readonly bool Full;
 	internal RaceBudget(ScanLevel level, int connectWaitSec = 0, bool full = false) { Level = level ?? ScanLevel.For(ScanLevel.Default); ConnectWaitSec = ConnectWait.Valid(connectWaitSec); Full = full; }
 	internal static RaceBudget Of(int seconds, int connectWaitSec = 0, bool full = false) => new RaceBudget(ScanLevel.For(seconds), connectWaitSec, full);
@@ -66,13 +66,40 @@ internal sealed class RaceBudget
 	/// <summary>0.11.6: سقف کل یک تلاش (مسابقه + TUN): مهلت اتصال + ۹۰ ثانیه برای آزمون‌ها و TUN، حداقل ۴ دقیقهٔ قبلی.</summary>
 	internal TimeSpan AttemptCap(Mode mode) { var c = GiveUpAt(mode) + TimeSpan.FromSeconds(90); return c > TimeSpan.FromMinutes(4) ? c : TimeSpan.FromMinutes(4); }
 
-	/// <summary>پایان مرحلهٔ ۱ (نسبت به «اتصال») وقتی اولین روش در first وصل شد.</summary>
-	internal TimeSpan Phase1End(TimeSpan first)
+	/// <summary>
+	/// 0.12.0-conn-time (field log 2026-12-21 14:33, «اسکن کامل تا زمان تعیین‌شده» + ۱۰ ثانیه: «انتخاب … در ثانیهٔ 6.5»): the earliest moment
+	/// (from «اتصال») the pick may be made. Full scan with a scan time: the scan time itself (Total − Reserve), not earlier — before, phase 1
+	/// ended at Total − Reserve − Phase2Room and with one family connected (no phase 2) the pick was made right there, 3.5 s early.
+	/// «خودکار (حداقل ۱۰ ثانیه)» (ConnectWait.AutoMin10): at least second 10. Zero = no floor (quick scan, old «خودکار», a chosen wait).
+	/// </summary>
+	internal TimeSpan PickNotBefore
 	{
+		get
+		{
+			var t = TimeSpan.FromSeconds(ConnectWait.MinPickSec(ConnectWaitSec));
+			if (Full && Total.HasValue) { var s = Total.Value - Reserve; if (s > t) t = s; }
+			return t;
+		}
+	}
+	/// <summary>
+	/// 0.12.0-conn-time: how long the pick still waits at now. Nothing connected before the floor (slow internet: the first connect, and so
+	/// now, is past PickNotBefore) = no wait, the first connected method is picked at once (unchanged E102 rule).
+	/// </summary>
+	internal TimeSpan HoldBeforePick(TimeSpan now) => now >= PickNotBefore ? TimeSpan.Zero : PickNotBefore - now;
+	/// <summary>0.12.0-conn-time: room kept after phase 1 before the pick floor: a full phase 2 when two families connected, else the ping wait.</summary>
+	internal TimeSpan RoomAfterPhase1(int groups) => groups >= 2 ? Phase2Room : PingWait;
+
+	/// <summary>پایان مرحلهٔ ۱ (نسبت به «اتصال») وقتی اولین روش در first وصل شد؛ groups = تعداد خانواده‌های وصل‌شده تا این لحظه.</summary>
+	internal TimeSpan Phase1End(TimeSpan first, int groups = 1)
+	{
+		var floor = PickNotBefore - RoomAfterPhase1(groups); // 0.12.0-conn-time: methods keep trying until just before the pick floor
 		if (Full)
 		{
 			// اسکن کامل: روش‌ها تا نزدیک پایان «زمان اسکن» فرصت وصل شدن دارند (نه فقط LateGrace بعد از اولی)؛ بعد مرحلهٔ ۲ کامل و انتخاب
 			var fe = Total.HasValue ? Total.Value - Reserve - Phase2Room : first + FullUnlimitedWait;
+			// 0.12.0-conn-time: the pick floor is the scan time here; one family so far = no phase 2 to make room for, so the others keep
+			// trying until the ping wait before the scan time (floor = PickNotBefore − PingWait); two families = room for a full phase 2
+			if (fe < floor) fe = floor;
 			if (fe < first) fe = first;
 			return fe;
 		}
@@ -80,6 +107,7 @@ internal sealed class RaceBudget
 		if (end < MinPhase1) end = MinPhase1;
 		var cap = first > Phase1Cap ? first : Phase1Cap;
 		if (end > cap) end = cap;
+		if (end < floor) end = floor; // 0.12.0-conn-time: «خودکار (حداقل ۱۰ ثانیه)»
 		if (Total.HasValue) { var hard = Total.Value - Reserve; if (end > hard) end = hard; }
 		if (end < first) end = first; // اولین اتصال بعد از سقف (GiveUpAt): همان لحظه انتخاب، بدون انتظار
 		return end;
@@ -116,25 +144,54 @@ internal sealed class RaceBudget
 
 /// <summary>
 /// 0.11.6 exit-prefs (درخواست کاربر ۲۰۲۶-۱۲-۱۹): تنظیم «نوع اتصال» کنار «زمان اسکن» و «مهلت اتصال». کلید scan.kind در methods.txt.
-///   quick (پیش‌فرض) = «اسکن سریع و اتصال سریع»: رفتار قبلی (مرحلهٔ ۱ چند ثانیه بعد از اولین اتصال تمام می‌شود)؛
-///   full = «اسکن کامل تا زمان تعیین‌شده»: همهٔ روش‌ها تا نزدیک پایان زمان اسکن فرصت دارند و بیشتر نامزد سنجیده می‌شود، بعد بهترین.
+///   quick = «اسکن سریع و اتصال سریع»: رفتار قبلی (مرحلهٔ ۱ چند ثانیه بعد از اولین اتصال تمام می‌شود)؛
+///   full = «اسکن کامل تا زمان تعیین‌شده»: همهٔ روش‌ها تا پایان زمان اسکن فرصت دارند و بیشتر نامزد سنجیده می‌شود، بعد بهترین
+///   (0.12.0-conn-time: انتخاب هرگز پیش از زمان اسکن نیست — RaceBudget.PickNotBefore).
+/// 0.12.0-conn-time (درخواست کاربر ۲۰۲۶-۱۲-۲۱): پیش‌فرض full. مقدار ذخیره‌شده (quick یا full) دست نمی‌خورد؛ فقط نصب تازه یا کلید نبودن
+/// پیش‌فرض تازه را می‌گیرد. مقدار نامعتبر = پیش‌فرض.
 /// </summary>
 internal static class ScanKind
 {
 	internal const string Quick = "quick", FullId = "full";
-	internal const bool Default = false;
-	internal static bool Parse(string v) => string.Equals((v ?? "").Trim(), FullId, StringComparison.OrdinalIgnoreCase);
+	internal const bool Default = true;
+	internal static bool Parse(string v)
+	{
+		var t = (v ?? "").Trim();
+		if (string.Equals(t, FullId, StringComparison.OrdinalIgnoreCase)) return true;
+		if (string.Equals(t, Quick, StringComparison.OrdinalIgnoreCase)) return false;
+		return Default;
+	}
 	internal static string Format(bool full) => full ? FullId : Quick;
 	internal static string Title(bool full) => full ? "اسکن کامل تا زمان تعیین‌شده" : "اسکن سریع و اتصال سریع";
+	/// <summary>0.12.0-conn-time: menu label («پیش‌فرض: …» on the default).</summary>
+	internal static string MenuTitle(bool full) => SettingLabel.Of(Title(full), full == Default);
 }
 
-/// <summary>0.11.6: گزینه‌های تنظیم «مهلت اتصال» (حداکثر انتظار برای وصل شدن اولین روش). ۰ = خودکار.</summary>
+/// <summary>0.12.0-conn-time (درخواست کاربر): گزینهٔ پیش‌فرض هر تنظیم در منو با پیشوند «پیش‌فرض:» نشان داده می‌شود.</summary>
+internal static class SettingLabel
+{
+	internal const string DefaultPrefix = "پیش‌فرض: ";
+	internal static string Of(string title, bool isDefault) => isDefault ? DefaultPrefix + title : title;
+}
+
+/// <summary>
+/// 0.11.6: گزینه‌های تنظیم «مهلت اتصال» (حداکثر انتظار برای وصل شدن اولین روش). ۰ = خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰).
+/// 0.12.0-conn-time (درخواست کاربر ۲۰۲۶-۱۲-۲۱): + ۱۰ و ۱۵ ثانیه؛ + «خودکار (حداقل ۱۰ ثانیه)» (AutoMin10 = ‎-10 در methods.txt): همان سقف‌های
+/// خودکار، ولی انتخاب روش هرگز پیش از ثانیهٔ ۱۰ نیست (RaceBudget.PickNotBefore). پیش‌فرض تازه AutoMin10؛ مقدار ذخیره‌شده دست نمی‌خورد.
+/// نسخه‌های قدیمی ‎-10 را نامعتبر می‌خوانند و «خودکار» می‌گیرند (سازگار رو به عقب).
+/// </summary>
 internal static class ConnectWait
 {
-	internal const int Default = 0;
-	internal static readonly int[] Options = { 0, 30, 60, 90, 120, 180 };
+	internal const int Auto = 0, AutoMin10 = -10;
+	internal const int Default = AutoMin10;
+	internal const int MinPick = 10;
+	internal static readonly int[] Options = { AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 };
 	internal static int Valid(int s) => Array.IndexOf(Options, s) >= 0 ? s : Default;
-	internal static string Title(int s) => s <= 0 ? "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" : s + " ثانیه";
+	/// <summary>Seconds before which no method is picked (only «خودکار (حداقل ۱۰ ثانیه)»).</summary>
+	internal static int MinPickSec(int s) => s == AutoMin10 ? MinPick : 0;
+	internal static string Title(int s) => s == AutoMin10 ? "خودکار (حداقل ۱۰ ثانیه)" : s <= 0 ? "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" : s + " ثانیه";
+	/// <summary>0.12.0-conn-time: menu label («پیش‌فرض: …» on the default).</summary>
+	internal static string MenuTitle(int s) => SettingLabel.Of(Title(s), s == Default);
 }
 
 /// <summary>
@@ -244,7 +301,7 @@ internal sealed class RaceJudge
 	}
 
 	/// <summary>پایان مرحلهٔ ۱ نسبت به «اتصال»؛ null = هنوز هیچ روشی وصل نشده (انتظار تا سقف بودجه).</summary>
-	internal TimeSpan? Phase1End => entries.Count == 0 ? (TimeSpan?)null : Budget.Phase1End(entries.Min(e => e.ConnectedAt));
+	internal TimeSpan? Phase1End => entries.Count == 0 ? (TimeSpan?)null : Budget.Phase1End(entries.Min(e => e.ConnectedAt), entries.Select(e => e.Group).Distinct().Count());
 
 	/// <summary>کمترین نمونهٔ معتبر پینگ (≥0)؛ ‎-1 اگر هیچ.</summary>
 	internal static int BestPing(IEnumerable<int> samples)
@@ -252,6 +309,17 @@ internal sealed class RaceJudge
 		var ok = samples.Where(x => x >= 0).ToList();
 		return ok.Count == 0 ? -1 : ok.Min();
 	}
+
+	/// <summary>
+	/// 0.12.0-throttle (log 10:08:27 «پینگ: masque-nat64-fi جواب نداد», then it won): the method connected after the scan-time cap, so
+	/// the ping wait was 0 and its ping was still in flight — not measured, not «no answer». Ping of an unfinished probe = PingNotMeasured
+	/// (sorts like an unknown ping, as before); the log says it was not measured.
+	/// </summary>
+	internal const int PingNotMeasured = -2;
+	internal const string PingNotMeasuredText = "اندازه‌گیری نشد (وقت مرحلهٔ ۱ تمام بود)";
+	internal static int PingResult(bool finished, int value) => finished ? value : PingNotMeasured;
+	/// <summary>Log text of a phase-1 ping; null = the usual latency text (Latency.Format).</summary>
+	internal static string PingText(int ping) => ping == PingNotMeasured ? PingNotMeasuredText : null;
 
 	static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : (int)Demote(e.Name, e.Ping);
 

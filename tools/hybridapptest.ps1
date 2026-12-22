@@ -102,13 +102,15 @@ else {
   if (-not ($t -match '^[23]') -or -not $routed) { Log '  FAIL: other sites did not go through the race engine'; $fail++ }
   if ((F $s1 'warp') -ne 1) { Log '  (informational: real WARP not warm on this runner)' }
   # a WARP engine that dies mid-session is started again by the app's watchdog (WARP stays in the race), the connection stays
-  $wg = @(Get-CimInstance Win32_Process -Filter "Name='aether.exe'" | Where-Object { $_.CommandLine -match '127\.0\.0\.1:10864' })
+  # hybrid-wg runs on bundled Xray (BPB scan, best 3 endpoints) with aether as fallback: accept either engine on WARP's port
+  function WarpWg { @(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'aether.exe' -and $_.CommandLine -match '127\.0\.0\.1:10864') -or ($_.Name -eq 'xray.exe' -and $_.CommandLine -match 'hybrid-wg\\xray-bpb\.json') }) }
+  $wg = WarpWg
   if ($wg.Count -ne 1) { Log "  FAIL: expected one WARP (WireGuard) engine on 10864, found $($wg.Count)"; $fail++ }
   else {
     Stop-Process -Id $wg[0].ProcessId -Force; $tk = Get-Date; $back = $null
     while (((Get-Date) - $tk).TotalSeconds -lt 30 -and -not $back) {
       Start-Sleep 2
-      $back = Get-CimInstance Win32_Process -Filter "Name='aether.exe'" | Where-Object { $_.CommandLine -match '127\.0\.0\.1:10864' -and $_.ProcessId -ne $wg[0].ProcessId } | Select-Object -First 1
+      $back = WarpWg | Where-Object { $_.ProcessId -ne $wg[0].ProcessId } | Select-Object -First 1
     }
     $note = Get-Content "$L\app.log" -ErrorAction SilentlyContinue | Select-String 'دوباره اجرا شد' | Select-Object -Last 1
     Log "  WARP engine killed → restarted=$([bool]$back) after $([int]((Get-Date) - $tk).TotalSeconds)s badge='$(Badge $mp.Id)' log: $($note.Line)"

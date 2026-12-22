@@ -37,8 +37,8 @@ $mutants = [ordered]@{
   'no-layout-squeeze' = @('ui', 'internal static int Squeeze(int need, int avail) => need <= avail ? 0 : Math.Min(MaxSqueeze, need - avail);', 'internal static int Squeeze(int need, int avail) => 0;')
   'dock-off-screen' = @('ui', ('		int x = left - extra, w = width + extra;' + "`n" + '		if (x + w > waRight) x = waRight - w;' + "`n" + '		if (x < waLeft) x = waLeft;'), '		int x = left - extra, w = width + extra;')
   'hybrid-says-all-methods' = @('ui', 'Mode.Hybrid => ', 'Mode.Hybrid when false => ')
-  'engine-tcp53-hijacked' = @('sb', '      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },' + "`n", '')
-  'engine-tcp53-after-hijack' = @('sb', ('      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },' + "`n" + '      { "protocol": "dns", "action": "hijack-dns" },'), ('      { "protocol": "dns", "action": "hijack-dns" },' + "`n" + '      { "type": "logical", "mode": "and", "rules": [{ "process_name": {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },'))
+  'engine-tcp53-hijacked' = @('sb', '      { "type": "logical", "mode": "and", "rules": [{ {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },' + "`n", '')
+  'engine-tcp53-after-hijack' = @('sb', ('      { "type": "logical", "mode": "and", "rules": [{ {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },' + "`n" + '      { "protocol": "dns", "action": "hijack-dns" },'), ('      { "protocol": "dns", "action": "hijack-dns" },' + "`n" + '      { "type": "logical", "mode": "and", "rules": [{ {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },'))
   'restart-gap-ignores-psiphon-setup' = @('health', 'internal double RestartGap => Math.Max(RestartGapSec, SetupSec > 0 ? Math.Min(MaxSetupGapSec, 1.5 * SetupSec + 5) : 0);', 'internal double RestartGap => RestartGapSec;')
   'reconnect-cuts-psiphon-reestablish' = @('health', ' && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now)', ' && AutoReconnectAllowed(now)')
   'psiphon-setup-gap-uncapped' = @('health', 'Math.Min(MaxSetupGapSec, 1.5 * SetupSec + 5)', '(1.5 * SetupSec + 5)')
@@ -59,6 +59,10 @@ $mutants = [ordered]@{
   'route-cut-on-stale-verdict' = @('health', 'if (!noData && fails == 0) return Act.None; // ', '// ')
   'route-cut-reconnect-not-flagged' = @('health', 'badSince = now; restarts = 0; CutReconnect = true;', 'badSince = now; restarts = 0; CutReconnect = false;')
   'route-cut-kept-by-new-tunnel' = @('health', 'lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false;', 'lastRestart = TimeSpan.FromDays(-1);')
+  # 0.12.0-test fast stall detection: stall counted from the send time of the first failed probe; repair only in «no data»
+  'stall-from-result-time' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= now;')
+  'stall-sent-after-result' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= sentAt ?? now;')
+  'stall-repair-on-one-failure' = @('health', '		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure', '		// one quiet failure')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

@@ -14,6 +14,9 @@ function Read-Workflow($path) {
       [void]$jobs[$job].Steps.Add($st); $k = $Matches[1]; $v = $Matches[2] }
     elseif ($st -and $ln -match '^        ([A-Za-z][\w-]*):\s*(.*)$') { $k = $Matches[1]; $v = $Matches[2] }
     else { continue }
+    # 0.12.0-e203b: YAML trailing comment («timeout-minutes: 20   # …», whitespace before #) is not part of the value; without this the
+    # [int] cast threw and CI run 50605305213 had no suite report. «C#» (no space before #) stays; run: | block lines are script text.
+    $v = $v -replace '\s+#[^''"]*$', ''
     switch ($k) {
       'name' { $st.Name = $v } 'uses' { $st.Uses = $v } 'shell' { $st.Shell = $v } 'timeout-minutes' { $st.Tmo = [int]$v }
       'continue-on-error' { $st.Coe = ($v -eq 'true') }

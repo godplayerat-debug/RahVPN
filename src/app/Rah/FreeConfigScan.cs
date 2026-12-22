@@ -1,0 +1,327 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Rah;
+
+/// <summary>
+/// 0.12.0-free-configs: fetch + staged pick of «کانفیگ رایگان» (FreeConfig). Every outside effect goes through <see cref="Io"/> (real one in
+/// Engines.cs, fakes in tools/freetest), so the stages, the time budget, the cache fallback and the history are testable without network.
+/// </summary>
+internal static class FreeConfigScan
+{
+	internal sealed class Io
+	{
+		/// <summary>GET url → body, or null on any failure / non-200 / timeout.</summary>
+		internal Func<string, int, CancellationToken, Task<string>> Get;
+		/// <summary>TCP connect (sni == null) or TCP + TLS handshake with this SNI → ms, -1 on failure.</summary>
+		internal Func<string, int, string, int, CancellationToken, Task<int>> Handshake;
+		/// <summary>Start xray with a config file (log name) → handle that stops it.</summary>
+		internal Func<string, string, IDisposable> StartXray;
+		/// <summary>Real HTTP request (Cloudflare trace) through a SOCKS port → (ms, loc) or (-1, null).</summary>
+		internal Func<int, int, CancellationToken, Task<(int Ms, string Loc)>> Probe;
+		/// <summary>256 KB download through a SOCKS port within ms → (bytes, ms).</summary>
+		internal Func<int, int, CancellationToken, Task<(long Bytes, int Ms)>> Download;
+		internal Func<long> Now = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+		/// <summary>Folder of the list cache, history.txt and the scan config (…\RahVPN\id\free).</summary>
+		internal string Dir;
+	}
+
+	internal sealed class Outcome
+	{
+		internal readonly List<string> Lines = new();
+		internal List<FreeConfig.Link> Ranked = new();
+		/// <summary>Failed pick: «code|detail» (E130–E133); Engines turns it into Err.Note.</summary>
+		internal string Why;
+		internal int Parsed, Reached, Tested, Verified, WrongExit, Measured;
+		internal bool FromCache;
+		internal string ExitLoc;
+	}
+	static string Why(string code, string detail) => code + "|" + detail;
+
+	internal static string CacheFile(string dir, string file) => Path.Combine(dir, "list-" + file + ".txt");
+	internal static string HistoryFile(string dir) => Path.Combine(dir, "history.txt");
+
+	/// <summary>
+	/// One Countries/ file: a fresh cache (&lt; CacheFresh) at once (refreshed in the background); otherwise raw GitHub, then the jsDelivr mirror
+	/// after MirrorStaggerMs (raced), first body with a link wins, cached; nothing within timeoutMs → the cache of any age.
+	/// </summary>
+	internal static async Task<(string Text, string Source)> FetchAsync(Io io, string file, int timeoutMs, CancellationToken ct)
+	{
+		var cf = CacheFile(io.Dir, file);
+		string cached = null; long age = long.MaxValue;
+		try { if (File.Exists(cf)) { cached = File.ReadAllText(cf); age = io.Now() - new DateTimeOffset(File.GetLastWriteTimeUtc(cf)).ToUnixTimeSeconds(); } } catch { }
+		bool usable(string t) => t != null && FreeConfig.ParseAll(t).Count > 0;
+		if (usable(cached) && age >= 0 && age < (long)FreeConfig.CacheFresh.TotalSeconds)
+		{
+			_ = Task.Run(async () => { try { var t = await Race(io, file, 15000, CancellationToken.None).ConfigureAwait(false); if (usable(t)) Save(cf, t); } catch { } });
+			return (cached, "cache");
+		}
+		string got = null;
+		// 0.12.0-free-route (field log 2026-12-22, AE / GR with no cache: E130 after the 2.1 s fetch of a 10 s scan): no cache → NoCacheFetchMs at least
+		bool none = !usable(cached);
+		Task<string> net = Race(io, file, none ? Math.Max(timeoutMs, FreeConfig.NoCacheFetchMs) : timeoutMs, ct);
+		try { got = await net.ConfigureAwait(false); } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+		if (usable(got)) { Save(cf, got); return (got, "net"); }
+		// still nothing: keep loading in the background so the next connection has the list
+		if (none) _ = Task.Run(async () => { try { var t = await Race(io, file, FreeConfig.NoCacheBackgroundMs, CancellationToken.None).ConfigureAwait(false); if (usable(t)) Save(cf, t); } catch { } });
+		return usable(cached) ? (cached, "stale-cache") : (null, null);
+	}
+	static void Save(string f, string t) { try { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, t, new UTF8Encoding(false)); } catch { } }
+
+	/// <summary>Mirrors raced: each starts MirrorStaggerMs after the previous; the first body with at least one link wins.</summary>
+	static async Task<string> Race(Io io, string file, int timeoutMs, CancellationToken ct)
+	{
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(Math.Max(500, timeoutMs));
+		var urls = FreeConfig.Urls(file);
+		// the next mirror starts after the stagger (at most a third of the time), or at once when the one before has already failed
+		int stagger = Math.Min(FreeConfig.MirrorStaggerMs, Math.Max(200, timeoutMs / 3));
+		var clock = Stopwatch.StartNew();
+		var tasks = new List<Task<string>>();
+		for (int k = 0; k < urls.Length; k++)
+		{
+			int i = k; var prev = i > 0 ? tasks[i - 1] : null;
+			tasks.Add(Task.Run(async () =>
+			{
+				if (prev != null) await Task.WhenAny(prev, Task.Delay(stagger, cts.Token)).ConfigureAwait(false);
+				cts.Token.ThrowIfCancellationRequested();
+				return await io.Get(urls[i], Math.Max(300, timeoutMs - (int)clock.ElapsedMilliseconds), cts.Token).ConfigureAwait(false);
+			}));
+		}
+		var left = tasks.ToList();
+		while (left.Count > 0)
+		{
+			var done = await Task.WhenAny(left).ConfigureAwait(false);
+			left.Remove(done);
+			string body = null; try { body = await done.ConfigureAwait(false); } catch { }
+			if (body != null && FreeConfig.ParseAll(body).Count > 0) { cts.Cancel(); return body; }
+		}
+		return null;
+	}
+
+	/// <summary>The whole pick: lists → stage 1 → stage 2 → stage 3 → ranked configs (best first) for FreeConfig.EngineConfig.</summary>
+	internal static async Task<Outcome> RunAsync(Io io, string country, FreeConfig.Budget b, CancellationToken ct)
+	{
+		var o = new Outcome(); var clock = Stopwatch.StartNew();
+		long now = io.Now();
+		Directory.CreateDirectory(io.Dir);
+		var hist = new Dictionary<string, FreeConfig.Hist>();
+		try { if (File.Exists(HistoryFile(io.Dir))) hist = FreeConfig.LoadHistory(File.ReadAllLines(HistoryFile(io.Dir))); } catch { }
+		string cc = FreeConfig.Country(country);
+		// ── lists ──
+		var files = FreeConfig.FilesFor(cc);
+		var fetched = await Task.WhenAll(files.Select(f => FetchAsync(io, f, b.FetchMs, ct))).ConfigureAwait(false);
+		var links = new List<FreeConfig.Link>(); var keys = new HashSet<string>();
+		foreach (var (text, _) in fetched) foreach (var l in FreeConfig.ParseAll(text)) if (keys.Add(l.Key)) links.Add(l);
+		o.FromCache = fetched.Any(f => f.Source == "stale-cache");
+		o.Parsed = links.Count;
+		string src = string.Join("، ", fetched.Select(f => f.Source).Where(s => s != null).Distinct().Select(s => s == "net" ? "اینترنت" : s == "cache" ? "حافظه (تازه)" : "حافظهٔ قدیمی (دریافت نشد)"));
+		o.Lines.Add($"کانفیگ رایگان ({FreeConfig.Title(cc)}): {links.Count} کانفیگ از {files.Length} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
+		if (links.Count == 0) { o.Why = Why(FreeConfig.FreeNoList, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o; }
+		// previously working first, then file order; pool capped
+		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(FreeConfig.PoolCap).Select(x => x.l).ToList();
+		var (s1, s2, s3) = b.Split(b.TotalMs - (int)clock.ElapsedMilliseconds);
+
+		// ── stage 1: TCP / TLS handshake, many at once ──
+		var hs = new Dictionary<FreeConfig.Link, int>();
+		using (var c1 = CancellationTokenSource.CreateLinkedTokenSource(ct))
+		{
+			c1.CancelAfter(s1);
+			var gate = new SemaphoreSlim(FreeConfig.Stage1Parallel);
+			int reached = 0;
+			var jobs = pool.Select(l => Task.Run(async () =>
+			{
+				try
+				{
+					await gate.WaitAsync(c1.Token).ConfigureAwait(false);
+					try
+					{
+						int ms = await io.Handshake(l.Host, l.Port, l.TlsSni, Math.Min(3000, s1), c1.Token).ConfigureAwait(false);
+						lock (hs) hs[l] = ms;
+						// «اسکن سریع»: enough reached for stage 2 → stage 1 ends now
+						if (ms >= 0 && Interlocked.Increment(ref reached) >= b.Stage2Count && !b.Full) c1.Cancel();
+					}
+					finally { gate.Release(); }
+				}
+				catch { }
+			})).ToList();
+			try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
+		}
+		ct.ThrowIfCancellationRequested();
+		Dictionary<FreeConfig.Link, int> hsSnap; lock (hs) hsSnap = new Dictionary<FreeConfig.Link, int>(hs);
+		o.Reached = hsSnap.Count(kv => kv.Value >= 0);
+		o.Lines.Add($"مرحلهٔ ۱ (دست‌دهی TCP/TLS): {o.Reached} از {hsSnap.Count} جواب دادند ({pool.Count} در صف، {s1 / 1000.0:0.#} ثانیه)");
+		var order = FreeConfig.Stage2Order(hsSnap.Keys, l => hsSnap[l], l => FreeConfig.Bonus(hist, l.Key, now), b.Stage2Count);
+		if (order.Count == 0) { o.Why = Why(FreeConfig.FreeNoneReached, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); SaveHistory(io, hist, now); return o; }
+
+		// ── stage 2: real HTTP request through xray, exit-country check ──
+		var cfg = Path.Combine(io.Dir, "xray-scan.json");
+		File.WriteAllText(cfg, FreeConfig.ScanConfig(order, FreeConfig.ScanBasePort), new UTF8Encoding(false));
+		var res2 = new (int Ms, string Loc)[order.Count];
+		for (int i = 0; i < res2.Length; i++) res2[i] = (-1, null);
+		IDisposable scan = null;
+		try
+		{
+			scan = io.StartXray(cfg, "xray-free-scan");
+			int s2End = (int)clock.ElapsedMilliseconds + s2;
+			int verified = 0;
+			using (var c2 = CancellationTokenSource.CreateLinkedTokenSource(ct))
+			{
+				c2.CancelAfter(s2);
+				var jobs = order.Select((l, i) => Task.Run(async () =>
+				{
+					try
+					{
+						for (int tr = 0; tr < 3 && !c2.IsCancellationRequested; tr++)
+						{
+							var tsw = Stopwatch.StartNew();
+							var r = await io.Probe(FreeConfig.ScanBasePort + i, Math.Max(500, s2End - (int)clock.ElapsedMilliseconds), c2.Token).ConfigureAwait(false);
+							if (r.Ms >= 0) { res2[i] = r; break; }
+							// a quick refusal is usually xray still starting: try again shortly; a slow failure is the config
+							if (tsw.ElapsedMilliseconds > 1500) break;
+							await Task.Delay(400, c2.Token).ConfigureAwait(false);
+						}
+						if (res2[i].Ms >= 0 && FreeConfig.ExitOk(cc, res2[i].Loc) && Interlocked.Increment(ref verified) >= 1 + FreeConfig.Backups && !b.Full) c2.Cancel();
+					}
+					catch { }
+				})).ToList();
+				try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
+			}
+			ct.ThrowIfCancellationRequested();
+			var ok = new List<int>();
+			for (int i = 0; i < order.Count; i++)
+			{
+				var r = res2[i];
+				bool good = r.Ms >= 0 && FreeConfig.ExitOk(cc, r.Loc);
+				if (r.Ms >= 0) o.Tested++;
+				if (r.Ms >= 0 && !good) o.WrongExit++;
+				// only real answers change the history (a config not reached in the time left is not «failed»)
+				if (r.Ms >= 0 || hsSnap[order[i]] >= 0 && b.Full) FreeConfig.Record(hist, order[i].Key, good, now);
+				if (good) ok.Add(i);
+			}
+			o.Verified = ok.Count;
+			o.Lines.Add($"مرحلهٔ ۲ (درخواست واقعی از داخل Xray + کشور خروج): {ok.Count} از {order.Count} قبول" + (o.WrongExit > 0 ? $"، {o.WrongExit} با خروجی کشور دیگر رد شد" : "")
+				+ $" ({s2 / 1000.0:0.#} ثانیه)");
+			if (ok.Count == 0)
+			{
+				o.Why = o.WrongExit > 0 && cc != "" ? Why(FreeConfig.FreeWrongExit, $"کانفیگ‌هایی که کار کردند خروجی {FreeConfig.Title(cc)} نداشتند؛ «خودکار» یا کشور دیگری را امتحان کنید")
+					: Why(FreeConfig.FreeNoneWorked, "هیچ کانفیگ رایگانی از داخل Xray درخواست واقعی را جواب نداد");
+				return o;
+			}
+			// ── stage 3: 256 KB download on the top few ──
+			var top = ok.OrderBy(i => res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now)).Take(b.Stage3Count).ToList();
+			int s3ms = Math.Max(1000, b.TotalMs - (int)clock.ElapsedMilliseconds);
+			var dl = new Dictionary<int, (long Bytes, int Ms)>();
+			using (var c3 = CancellationTokenSource.CreateLinkedTokenSource(ct))
+			{
+				c3.CancelAfter(s3ms);
+				var jobs = top.Select(i => Task.Run(async () =>
+				{
+					try { var r = await io.Download(FreeConfig.ScanBasePort + i, s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
+				})).ToList();
+				try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
+			}
+			ct.ThrowIfCancellationRequested();
+			o.Measured = dl.Count(kv => kv.Value.Bytes > 0);
+			double Sc(int i) => dl.TryGetValue(i, out var d) ? FreeConfig.Score(res2[i].Ms, d.Bytes, d.Ms, FreeConfig.Bonus(hist, order[i].Key, now))
+				: 1e6 + res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now);
+			var ranked = ok.OrderBy(Sc).ToList();
+			o.Ranked = ranked.Select(i => order[i]).ToList();
+			o.ExitLoc = res2[ranked[0]].Loc;
+			o.Lines.Add($"مرحلهٔ ۳ (دانلود {RaceJudge.BwBytes / 1000} کیلوبایت): " + string.Join("، ", top.Select(i => $"{order[i].Proto} {order[i].Host} {res2[i].Loc} {res2[i].Ms} ms"
+				+ (dl.TryGetValue(i, out var d) && d.Bytes > 0 ? $" {d.Bytes / 1000} KB/{d.Ms / 1000.0:0.0}s" : " دانلود نشد"))));
+			o.Lines.Add($"بهترین: {o.Ranked[0].Proto} {o.Ranked[0].Host}:{o.Ranked[0].Port} (خروجی {o.ExitLoc}) + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان گرم؛ انتخاب در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
+			return o;
+		}
+		finally
+		{
+			try { scan?.Dispose(); } catch { }
+			SaveHistory(io, hist, now);
+		}
+	}
+
+	static void SaveHistory(Io io, Dictionary<string, FreeConfig.Hist> hist, long now)
+	{
+		try { File.WriteAllLines(HistoryFile(io.Dir), FreeConfig.SaveHistory(hist, now)); } catch { }
+	}
+}
+
+/// <summary>0.12.0-free-configs stage 1: TCP connect, or TCP + TLS handshake with the config's SNI (certificate not checked; a TLS alert = it answered).</summary>
+internal static class FreeProbe
+{
+	internal static async Task<int> HandshakeAsync(string host, int port, string sni, int timeoutMs, CancellationToken ct)
+	{
+		using var c = new System.Net.Sockets.TcpClient();
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(Math.Max(300, timeoutMs));
+		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			await c.ConnectAsync(host, port).ConfigureAwait(false);
+			if (sni == null) return (int)sw.ElapsedMilliseconds;
+			using var ssl = new System.Net.Security.SslStream(c.GetStream(), false, (a, b, d, e) => true);
+			try { await ssl.AuthenticateAsClientAsync(sni, null, (System.Security.Authentication.SslProtocols)3072 | (System.Security.Authentication.SslProtocols)12288, false).ConfigureAwait(false); }
+			catch (System.Security.Authentication.AuthenticationException) when (!cts.IsCancellationRequested) { }
+			return cts.IsCancellationRequested ? -1 : (int)sw.ElapsedMilliseconds;
+		}
+		catch { return -1; }
+	}
+
+	/// <summary>
+	/// Stage 2: real HTTP request (Cloudflare trace) through the config's SOCKS port → (ms to the «loc=» line, loc), or (-1, null). Stops
+	/// reading once the loc line is complete (a proxy that is slow to pass on the server's close must not look slow).
+	/// </summary>
+	internal static async Task<(int Ms, string Loc)> TraceAsync(int port, int timeoutMs, CancellationToken ct)
+	{
+		using var c = new System.Net.Sockets.TcpClient();
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(Math.Max(300, timeoutMs));
+		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			await c.ConnectAsync("127.0.0.1", port).ConfigureAwait(false);
+			var s = c.GetStream(); var b = new byte[4096];
+			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3).ConfigureAwait(false);
+			if (await ReadN(s, b, 2).ConfigureAwait(false) < 2 || b[1] != 0) return (-1, null);
+			var host = Encoding.ASCII.GetBytes(FreeConfig.ProbeHost);
+			var req = new List<byte> { 5, 1, 0, 3, (byte)host.Length }; req.AddRange(host); req.AddRange(new byte[] { 0, 80 });
+			await s.WriteAsync(req.ToArray(), 0, req.Count).ConfigureAwait(false);
+			if (await ReadN(s, b, 4).ConfigureAwait(false) < 4 || b[1] != 0) return (-1, null);
+			int rest = b[3] == 1 ? 6 : b[3] == 4 ? 18 : -1;
+			if (rest < 0) { if (await ReadN(s, b, 1).ConfigureAwait(false) < 1) return (-1, null); rest = b[0] + 2; }
+			if (await ReadN(s, b, rest).ConfigureAwait(false) < rest) return (-1, null);
+			var get = Encoding.ASCII.GetBytes($"GET {FreeConfig.ProbePath} HTTP/1.1\r\nHost: {FreeConfig.ProbeHost}\r\nUser-Agent: RahVPN\r\nConnection: close\r\n\r\n");
+			await s.WriteAsync(get, 0, get.Length).ConfigureAwait(false);
+			var sb = new StringBuilder(); int n;
+			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0)
+			{
+				sb.Append(Encoding.ASCII.GetString(b, 0, n));
+				if (LocOf(sb.ToString()) is string loc) return ((int)sw.ElapsedMilliseconds, loc);
+			}
+			return (-1, null);
+		}
+		catch { return (-1, null); }
+	}
+	/// <summary>Country of a trace body once its «loc=XX» line has ended, else null.</summary>
+	internal static string LocOf(string body)
+	{
+		int i = body.IndexOf("\nloc=", StringComparison.Ordinal); if (i < 0) return null;
+		int e = body.IndexOf('\n', i + 5); if (e < 0) return null;
+		var v = body.Substring(i + 5, e - i - 5).Trim();
+		return v.Length == 0 ? null : v;
+	}
+	static async Task<int> ReadN(System.Net.Sockets.NetworkStream s, byte[] b, int n)
+	{
+		int got = 0, r;
+		while (got < n && (r = await s.ReadAsync(b, got, n - got).ConfigureAwait(false)) > 0) got += r;
+		return got;
+	}
+}

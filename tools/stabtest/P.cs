@@ -103,6 +103,39 @@ namespace Rah { static class P {
 			Ok("external auto-reconnects (sing-box died) share the same cap", x.TakeAutoReconnect(S(0)) && x.TakeAutoReconnect(S(1)) && x.TakeAutoReconnect(S(2)) && !x.TakeAutoReconnect(S(3)));
 		}
 
+		Console.WriteLine("── 0.12.0-test fast stall detection: a stall counts from when the failed probe was SENT ──");
+		{
+			// real watchdog timing: a failing probe takes its whole timeout (4 s when fine, 3 s when failing), then NextDelayMs to the next one.
+			// stall starts at t=0 with a probe in flight. Old: the stall was counted from the first timeout (t=4) → repair at ~13 s.
+			double Timed(bool sent)
+			{
+				var h = new LinkHealth(); double t = 0;
+				for (int i = 0; i < 20; i++)
+				{
+					double at = t; t += h.ProbeTimeoutMs / 1000.0;
+					var a = h.Probe(false, S(t), true, sent ? S(at) : (TimeSpan?)null);
+					if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) return t;
+					t += h.NextDelayMs / 1000.0;
+				}
+				return -1;
+			}
+			double old = Timed(false), now = Timed(true);
+			Ok("REPRO stall repair ≤ 9 s after the stall began (was 13 s: one probe timeout counted twice)", old >= 12 && now > 0 && now <= 9, $"old {old} s, new {now} s");
+			var one = new LinkHealth();
+			Ok("no false positive: one failed probe that ran 10 s (busy link) never repairs on its own — needs «no data» (2 quiet failures)",
+				one.Probe(false, S(10), true, S(0)) == LinkHealth.Act.None && !one.NoData);
+			var two = new LinkHealth(); two.Probe(false, S(4), true, S(0));
+			Ok("second quiet failure after ≥ RestartAfterSec since the first was sent → repair", two.Probe(false, S(8.5), true, S(5.5)) == LinkHealth.Act.RestartEngine);
+			var tr = new LinkHealth(); tr.Probe(false, S(4), true, S(0)); tr.Traffic(500_000, 500_000, 1.0);
+			Ok("no false positive: traffic through the tunnel between the failures still resets the stall", tr.Probe(false, S(8.5), true, S(5.5)) == LinkHealth.Act.None && !tr.NoData);
+			var nt = new LinkHealth();
+			Ok("sentAt after the result time is ignored (clock skew)", nt.Probe(false, S(4), true, S(9)) == LinkHealth.Act.None && nt.Probe(false, S(5.5), true, S(5)) == LinkHealth.Act.ShowNoData
+				&& nt.Probe(false, S(10.5), true, S(9)) == LinkHealth.Act.RestartEngine);
+			string mf0 = File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
+			int iS = mf0.IndexOf("var sentAt = healthClock.Elapsed;"), iP = mf0.IndexOf("bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);");
+			Ok("wiring: the watchdog passes the probe's send time", iS > 0 && iP > iS && mf0.Contains("var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down, sentAt);"));
+		}
+
 		Console.WriteLine("── 0.11.6 fix: no false E301 under upload load (speedtests 2026-12-18) ──");
 		{
 			// REPRO: 10 of 13 speedtests got E301 during upload (loaded latency 2.5–5.3 s > 3–4 s probe timeout) while bytes kept flowing.
@@ -161,7 +194,7 @@ namespace Rah { static class P {
 			string wg = Sim(0, out double _);
 			Ok("non-Psiphon: still two quick restarts 10 s apart", wg.StartsWith("R") && wg.Split(',').Length >= 2, wg);
 			var r = new LinkHealth(); r.Begin(false, S(0), 0);
-			Ok("wiring: MainForm passes the Psiphon engine's connect time", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("health.Begin(t0.StartedWithoutData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);"));
+			Ok("wiring: MainForm passes the Psiphon engine's connect time", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);"));
 		}
 		Console.WriteLine("── 0.11.9 fix: E301 with DropDiag «route cut» → fresh race, no useless same-engine restarts (field 2026-12-19, wg-nat64-fi) ──");
 		{
@@ -336,7 +369,9 @@ namespace Rah { static class P {
 			Ok("TUN MTU = sing-box default 9000 (0.11.5: 1400, ~6x the packets through Wintun + the system stack)", ps.Contains("\"mtu\": 9000,") && SingBoxConfig.TunMtu == 9000);
 			Ok("engine DNS and TUN name land in the config", ps.Contains("\"tag\": \"dns-engine\", \"server\": \"10.0.0.1\"") && ps.Contains("\"interface_name\": \"RahVPN2\""));
 			// 0.11.6 fix (field test 9792c05, Direct): rah-outline's DNS over TCP 53 was hijacked by sing-box after TUN up (youtube 0/3, google 1/3)
-			int iEng53 = wg.IndexOf("{ \"type\": \"logical\", \"mode\": \"and\", \"rules\": [{ \"process_name\": [\"aether.exe\", \"sing-box.exe\", \"psiphon-tunnel-core.exe\", \"rah-outline.exe\", \"ciadpi.exe\"], \"network\": \"tcp\", \"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }], \"outbound\": \"direct\" }");
+			// 0.12.0-e203b: our engines are matched by full path of our engines folder (process_path_regex), not by bare name
+			string ownProcs = "\"process_path_regex\": [" + string.Join(", ", SingBoxConfig.OwnEngines.Select(e => "\"" + SingBoxConfig.EnginePathRegex(e).Replace("\\", "\\\\") + "\"")) + "]";
+			int iEng53 = wg.IndexOf("{ \"type\": \"logical\", \"mode\": \"and\", \"rules\": [{ " + ownProcs + ", \"network\": \"tcp\", \"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }], \"outbound\": \"direct\" }");
 			int iHijack = wg.IndexOf("{ \"protocol\": \"dns\", \"action\": \"hijack-dns\" }"), iSniff = wg.IndexOf("{ \"action\": \"sniff\" }");
 			Ok("REPRO engines' DNS over TCP 53 to public resolvers goes direct BEFORE hijack-dns (private/TUN DNS still hijacked)", iEng53 > iSniff && iSniff >= 0 && iHijack > iEng53, $"sniff {iSniff} eng53 {iEng53} hijack {iHijack}");
 			Ok("…in every config (split «only» mode too)", only.IndexOf("\"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }") is int k53 && k53 > 0 && k53 < only.IndexOf("\"hijack-dns\""));

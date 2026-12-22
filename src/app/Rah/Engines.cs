@@ -33,6 +33,9 @@ internal sealed class Proc : IDisposable
 		// 0.11.6: برگشت سریع بعد از افت شبکه و بدون sniff اضافه (EngineTune)
 		foreach (var (k, v) in EngineTune.AetherEnv) si.EnvironmentVariables[k] = v;
 		p = new Process { StartInfo = si };
+		// 0.12.0-test fast recovery: the exit is an event (the watchdog acts at once), not something the next 4 s watchdog poll finds
+		p.EnableRaisingEvents = true;
+		p.Exited += (s, e) => { try { AnyExited?.Invoke(name); } catch { } };
 		p.OutputDataReceived += (s, e) => Write(e.Data);
 		p.ErrorDataReceived += (s, e) => Write(e.Data);
 		p.Start();
@@ -40,7 +43,11 @@ internal sealed class Proc : IDisposable
 		try { p.StandardInput.Close(); } catch { }
 		p.BeginOutputReadLine(); p.BeginErrorReadLine();
 	}
-	void Write(string l) { if (l != null) lock (log) try { log.WriteLine(l); } catch { } }
+	void Write(string l) { if (l != null) { Spoke = true; lock (log) try { log.WriteLine(l); } catch { } } }
+	/// <summary>0.12.0-cf-leak: the process has written at least one line (stdout/stderr) — started, not a silent cold start.</summary>
+	internal volatile bool Spoke;
+	/// <summary>0.12.0-test: raised (on a pool thread) when any engine / sing-box process exits, also after our own stop; arg = log name.</summary>
+	internal static event Action<string> AnyExited;
 	internal bool Exited { get { try { return p.HasExited; } catch { return true; } } }
 	internal int ExitCode { get { try { return p.HasExited ? p.ExitCode : 0; } catch { return -1; } } }
 	/// <summary>
@@ -96,14 +103,14 @@ internal sealed class Proc : IDisposable
 		try { using var k = Process.Start(new ProcessStartInfo("taskkill", $"/PID {pid} /T /F") { UseShellExecute = false, CreateNoWindow = true }); k.WaitForExit(5000); } catch { }
 	}
 	/// <summary>نام پردازش همهٔ موتورها (v0.11.0: rah-outline هم؛ «ترمیم اینترنت سیستم» و پاک‌سازی قبل از مسابقه آن را هم می‌بندند).</summary>
-	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi" };
+	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi", "xray", "warpscout" }; // 0.12.0: xray = BPB WARP; warpscout = MASQUE scan
 	/// <summary>تعداد موتورهای در حال اجرا از پوشهٔ engines ما.</summary>
 	internal static int CountOurs()
 	{
 		int k = 0;
 		foreach (var n in EngineNames)
 			foreach (var x in Process.GetProcessesByName(n))
-				try { if (x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) k++; } catch { } finally { x.Dispose(); }
+				try { if (OwnLeftovers.Removable(Whose(x, n))) k++; } catch { } finally { x.Dispose(); }
 		return k;
 	}
 	/// <summary>پردازش‌های جامانده از اجرای قبلی (مثلاً بعد از کرش) که از پوشهٔ engines ما اجرا شده‌اند.</summary>
@@ -112,9 +119,29 @@ internal sealed class Proc : IDisposable
 		int k = 0;
 		foreach (var n in EngineNames)
 			foreach (var x in Process.GetProcessesByName(n))
-				// rah-outline فقط مال راه است: هر نسخهٔ جامانده (حتی از پوشهٔ نصب دیگر) بسته می‌شود؛ ciadpi فقط از پوشهٔ engines ما
-				try { if (n == "rah-outline" || x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) { x.Kill(); x.WaitForExit(3000); k++; } } catch { } finally { x.Dispose(); }
+				// rah-outline فقط مال راه است: هر نسخهٔ جامانده (حتی از پوشهٔ نصب دیگر) بسته می‌شود؛ بقیه از پوشهٔ engines ما، یا (0.12.0-proxy-conflict)
+				// از پوشهٔ engines یک نسخهٔ دیگر RahVPN که برنامه‌اش دیگر باز نیست. موتورهای برنامه‌های دیگر (xray‌ی MLM VPN و…) هرگز.
+				try { if (OwnLeftovers.Removable(Whose(x, n))) { x.Kill(); x.WaitForExit(3000); k++; } } catch { } finally { x.Dispose(); }
 		return k;
+	}
+	/// <summary>0.12.0-proxy-conflict: whose engine this process is (OwnLeftovers.Classify with the real file system and process list).</summary>
+	static OwnLeftovers.Kind Whose(Process x, string n)
+	{
+		string exe = null; try { exe = x.MainModule.FileName; } catch { }
+		return OwnLeftovers.Classify(exe, n, Paths.Engines, File.Exists, AppLiveIn);
+	}
+	/// <summary>Is a RahVPN app (any process that is not one of the engines) running from this install root? This process counts.</summary>
+	static bool AppLiveIn(string root)
+	{
+		foreach (var p in Process.GetProcesses())
+			try
+			{
+				if (Array.IndexOf(EngineNames, p.ProcessName) >= 0) continue;
+				string f; try { f = p.MainModule.FileName; } catch { continue; }
+				if (string.Equals(OwnLeftovers.Dir(f), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return true;
+			}
+			finally { p.Dispose(); }
+		return false;
 	}
 }
 
@@ -146,6 +173,22 @@ internal sealed class Candidate : IDisposable
 	/// موتور است؛ قطع اتصال موتور را می‌بندد و حافظه پاک می‌شود.
 	/// </summary>
 	internal readonly bool Hybrid;
+	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» — xray with the picked public config (+ warm backups) on FreeConfig.EnginePort.</summary>
+	internal readonly bool Free;
+	/// <summary>
+	/// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as a manual exit like Psiphon / NAT64 — the xray (picked free config) this
+	/// method needs first: WARP through it (aether --upstream), the hybrid «مستقیم» part from it, or the Outline / Direct exit through it
+	/// (xray dialing through rah-outline's bypass). null = none.
+	/// </summary>
+	internal Candidate FreeUp;
+	/// <summary>0.12.0-free-route: Outline / Direct branch whose exit is a free config (xray on Port dialing through rah-outline on HelperPort).</summary>
+	internal readonly bool FreeBranch;
+	/// <summary>0.12.0-free-route: SOCKS port the free servers are dialed through (FreeConfig.EngineConfig dialVia), 0 = the user's internet.</summary>
+	readonly int freeDialVia;
+	/// <summary>0.12.0-free-route: the system traffic goes into rah-outline itself (its connection counter proves it), not into aether / xray behind it.</summary>
+	internal bool EngineDirect => Outline && !Psiphon && !FreeBranch;
+	/// <summary>0.12.0-free-configs: the race log (set by RaceAsync) for the pick's stage lines.</summary>
+	internal static IProgress<string> FreeLog;
 	/// <summary>v0.12.0: پورت SOCKS «مسیر گوگل» موتور ترکیبی (sing-box دامنه‌های گوگل را به آن می‌فرستد).</summary>
 	internal readonly int GooglePort;
 	/// <summary>v0.12.0: موتورهای WARP حالت ترکیبی (از لحظهٔ اتصال باز و گرم).</summary>
@@ -171,10 +214,58 @@ internal sealed class Candidate : IDisposable
 	/// <summary>نام فایل لاگ موتور این روش (بدون .log).</summary>
 	internal string LogName => Outline && !Psiphon ? Name : "aether-" + Name;
 	string args; readonly string helperArgs; int delay;
+	/// <summary>0.12.0-test: engine binary of this method (aether.exe, or xray.exe when it runs on BPB-Warp-Scanner endpoints).</summary>
+	string exe = "aether.exe";
+	/// <summary>0.12.0-test: this WireGuard method connects with BPB-Warp-Scanner results (BpbPlan.Eligible) while a scan/cache exists.</summary>
+	internal readonly bool BpbEligible; internal volatile bool OnBpb;
+	/// <summary>0.12.0-test: BPB result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
+	internal static Task<BpbWarpScan.Outcome> Bpb;
+	/// <summary>0.12.0-scan-window: the first BPB endpoints of this race — an early hand-over inside the scan window, else the whole scan.</summary>
+	internal static Task<BpbWarpScan.Outcome> BpbFirst;
+	/// <summary>0.12.0-test: NAT64 gateway of a WireGuard-over-NAT64 method that connects on BPB endpoints (BpbPlan.Nat64Cc), else null.</summary>
+	internal readonly string BpbNat64Cc;
+	/// <summary>0.12.0-test: BPB results of WireGuard over NAT64 for this race (per gateway; cache or scan), set by RaceAsync.</summary>
+	internal static Task<BpbWarpScan.Nat64Outcome> BpbNat64;
+	/// <summary>0.12.0-test: warpscout key of this method's MASQUE-over-HTTP/2 hop (WarpscoutPlan.Key; null = none) and whether it runs on a warpscout endpoint.</summary>
+	internal readonly string WsKey; internal volatile bool OnWs;
+	/// <summary>0.12.0-test: warpscout result of this race (cache or scan), set by RaceAsync before the candidates start.</summary>
+	internal static Task<WarpscoutScan.Outcome> Ws;
+	/// <summary>0.12.0-throttle: this race's scan gate (ScanGate) and the per-key results of warpscout / BPB NAT64 as soon as each is known.</summary>
+	internal static ScanGate Gate; internal static ScanBoard<WarpscoutScan.KeyResult> WsBoard; internal static ScanBoard<BpbWarpScan.Outcome> Nat64Board;
+	/// <summary>0.12.0-throttle: the race clock (seconds since «اتصال»), set by RaceAsync.</summary>
+	internal static Stopwatch RaceClock;
+	/// <summary>0.12.0-throttle: when this method's scan wait ended on the race clock (null = still waiting for its scan).</summary>
+	internal double? ScanReadyAt;
+	/// <summary>0.12.0-throttle: a delayed fallback's primaries (its clock starts when their scans are done), the cap of that wait, and whether it started.</summary>
+	internal List<Candidate> Primaries; internal double FallbackCapSec = 60; internal volatile bool FallbackStarted;
+	/// <summary>0.12.0-test: the constructor's arg builder (bind port, scan mode, configs), kept for args decided later (warpscout).</summary>
+	readonly Func<string, string> build;
 	/// <summary>v0.11.2: همان args بدون --psiphon-region (فقط WARP از داخل Psiphon با کشور انتخابی)؛ null = کشوری انتخاب نشده.</summary>
 	readonly string argsAuto; volatile bool regionDropped;
 	/// <summary>0.11.5-test: آرگومان‌ها بدون نشانی اسکن‌شده (جایگزین اگر با آن نشانی وصل نشد) و متن نشانی برای لاگ.</summary>
-	readonly string argsNoPeer; volatile bool peerDropped; internal string PeerNote; readonly string rawArgs;
+	string argsNoPeer; volatile bool peerDropped; internal string PeerNote; readonly string rawArgs;
+	/// <summary>0.12.0-scan-window: the endpoints xray (BPB) dials for this method (its config file, not its args); null = none.</summary>
+	string[] bpbEps;
+	/// <summary>0.12.0-scan-window: NAT64 gateway /96 of a «(hybrid-)wg-nat64-cc» / «masque-nat64-cc» method, else null.</summary>
+	internal static string Nat64PrefixOf(string name)
+	{
+		var m = System.Text.RegularExpressions.Regex.Match(name ?? "", @"^(?:hybrid-)?(?:wg|masque)-nat64-([a-z0-9]+)$");
+		return m.Success ? RoutePlan.Nat64Prefixes.FirstOrDefault(g => g.Cc == m.Groups[1].Value).Prefix : null;
+	}
+	/// <summary>
+	/// 0.12.0-scan-window (field log 2026-12-21, wg-nat64-fi: in-method test OK, TUN 0/3 + no DNS): IPv6 endpoints this method's engines
+	/// dial (this one, hybrid's WARP engines, its upstream) as /128 route_exclude_address, so they never enter the TUN they carry.
+	/// </summary>
+	internal string[] V6Bypass()
+	{
+		var all = new List<string[]>();
+		foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))
+		{
+			string a; string[] eps; lock (x.pl) { a = x.args; eps = x.bpbEps; }
+			all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));
+		}
+		return SingBoxConfig.MergeExcludes(all.ToArray()) ?? new string[0];
+	}
 	/// <summary>0.11.9: کلید scan-cache.txt و نشانی اسکن‌شده‌ای که موتور با آن اجرا شد (null اگر نشانی نگرفت یا به اسکن خودش برگشت).</summary>
 	internal string ScanKey; ScanPlan.Ep scanEp; internal ScanPlan.Ep ScanPeer => peerDropped ? null : scanEp;
 	/// <summary>0.11.5-test: (نام، آرگومان پیش از نشانی) موتورهای aether این روش برای ScanPlan.Needed (ترکیبی: موتورهای WARP و بالادست).</summary>
@@ -213,14 +304,19 @@ internal sealed class Candidate : IDisposable
 	{
 		Name = name; Port = port; HelperPort = helperPort;
 		Outline = true; Direct = name.StartsWith("direct-");
-		Psiphon = name.EndsWith("-psiphon"); Pure = name.EndsWith("-pure"); Nat64 = !Psiphon && !Pure;
+		Psiphon = name.EndsWith("-psiphon"); Pure = name.EndsWith("-pure"); FreeBranch = name.EndsWith("-free"); Nat64 = !Psiphon && !Pure && !FreeBranch;
 		Foreign = !Pure; // مستقیمِ واقعی خروجی ایران (IP خود کاربر) دارد؛ رفع فیلتر است، نه تحریم
 		string od = Path.Combine(Paths.Root, "id", name);
 		Directory.CreateDirectory(od);
 		// شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
-		string n64 = v6 && !Pure ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
+		// 0.12.0-free-route: the free-config branch only needs the bypass (its exit is the free server), no NAT64
+		string n64 = v6 && !Pure && !FreeBranch ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
 		helperArgs = $"-mode {(Direct ? "direct" : "outline")} -listen 127.0.0.1:{helperPort}{n64} -cache \"{od}\\strategy\" -find-timeout {Level.FindSec}s {engineArgs}"
-			+ (Direct ? $" -ciadpi \"{Paths.Engine("ciadpi.exe")}\"" : "");
+			+ (Direct ? $" -ciadpi \"{Paths.Engine("ciadpi.exe")}\"" : "")
+			// 0.12.0-cf: the truly serverless Direct (no NAT64, no Psiphon) has the Cloudflare route (CF-hosted sites → clean Cloudflare edge IP +
+			// ByeDPI, Direct on failure); its clean IPs per network, like hybrid. The NAT64 / Psiphon branches are not Direct and get no -cf-cache.
+			+ (Direct && Pure ? $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"" : "");
+		if (FreeBranch) FreeUp = new Candidate(true, name + "-xray", port, helperPort);
 		if (Psiphon)
 			args = $"--psiphon-only {psiphonArgs}{PsiphonTune(od)} --upstream socks5://127.0.0.1:{helperPort} --psiphon-dir \"{od}\\psiphon\" --bind 127.0.0.1:{port}"
 				+ $" --scan turbo -4 --quick-reconnect --config \"{od}\\aether.toml\" --masque-config \"{od}\\aether-masque.toml\"";
@@ -235,26 +331,55 @@ internal sealed class Candidate : IDisposable
 		string od = Path.Combine(Paths.Root, "id", Name);
 		Directory.CreateDirectory(od);
 		// v0.11.1: موتورهای WARP و بالادست «مستقیم» از تنظیمات (مثل اندروید 2ad889b)؛ قبلاً همیشه hybrid-wg + hybrid-masque
-		warps = RoutePlan.HybridWarps(Methods.Route("hybrid.warp"), Methods.Region("hybrid.warpRegion"), v6, hasPs).Select(Aether).ToArray();
+		bool hasFree = File.Exists(Paths.Engine("xray.exe"));
+		warps = RoutePlan.HybridWarps(Methods.Route("hybrid.warp"), Methods.Region("hybrid.warpRegion"), v6, hasPs, hasFree).Select(Aether).ToArray();
 		var up = RoutePlan.HybridUpstream(Methods.Route("hybrid.direct"), Methods.Region("hybrid.directRegion"), hasPs);
+		// 0.12.0-free-route: «مستقیم» part from a free config — xray itself is the upstream; with WARP also through a free config, the same
+		// xray serves both (one pick: two at once would share the scan ports)
+		int upPort = 0;
+		var warpFree = warps.FirstOrDefault(w => w.FreeUp != null)?.FreeUp;
+		if (up != null && up.FreePort > 0)
+		{
+			if (!hasFree) up = null;
+			else if (warpFree != null) { upPort = warpFree.Port; up = null; freeShared = true; }
+		}
 		if (up != null)
 			upstream = up.Name.EndsWith("-nat64")
 				? new Candidate(up.Name, up.Port, up.Port, v6, up.Args, "")
+				: up.FreePort > 0 ? new Candidate(true, up.Name, up.Port)
 				: Aether(up);
+		if (upstream != null) upPort = upstream.Port;
 		// بدون -nat64 و بدون Psiphon: مستقیمِ واقعی. حافظهٔ روش هر سرویس فایل ندارد (فقط داخل پردازش)؛ -cache فقط برای IPهای تمیز
 		// گوگل (اسکن بعدی از همان‌ها شروع می‌کند) و حافظهٔ راهبرد ByeDPI برای هر IP است.
 		helperArgs = $"-mode hybrid -listen 127.0.0.1:{HybridPort} -google-listen 127.0.0.1:{HybridGooglePort} -warp "
 			+ string.Join(",", warps.Select(w => "127.0.0.1:" + w.Port))
 			+ $" -cache \"{od}\\strategy\" -find-timeout {(Level.TotalSec == 0 ? 90 : Level.FindSec)}s -warm-timeout {Level.WarmSec}s -google-keep {Level.GoogleKeep} -google-conc {Level.GoogleConc} -google-samples {Level.GoogleSamples} -direct-strategy auto -ciadpi \"{Paths.Engine("ciadpi.exe")}\""
-			+ (upstream != null ? $" -direct-upstream 127.0.0.1:{upstream.Port}" : "");
+			+ (upPort > 0 ? $" -direct-upstream 127.0.0.1:{upPort}" : "")
+			// 0.12.0-test: Cloudflare route (CF-hosted sites → clean Cloudflare edge IP + ByeDPI, WARP on failure); its clean IPs per network
+			+ $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"";
 	}
+
+	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» (one xray; its config is written by RunFreeAsync after the pick).</summary>
+	Candidate(bool free, string name = "free", int port = FreeConfig.EnginePort, int dialVia = 0)
+	{
+		Name = name; Port = port; Free = free; exe = "xray.exe"; freeDialVia = dialVia;
+		Foreign = true; // the pick accepts only a verified non-Iranian exit (FreeConfig.ExitOk)
+		Directory.CreateDirectory(FreeDir);
+	}
+	/// <summary>0.12.0-free-route: one folder (lists, history) for every free-config xray — the mode and each exit that uses one.</summary>
+	static string FreeDir => Path.Combine(Paths.Root, "id", "free");
+	/// <summary>0.12.0-free-route: hybrid's «مستقیم» part uses the free xray of its WARP part (both chose «کانفیگ رایگان»).</summary>
+	bool freeShared;
 
 	/// <summary>v0.11.1: موتور aether از یک سطر برنامهٔ مسیر (با psiphon-bin و کشور Psiphon اگر لازم است).</summary>
 	static Candidate Aether(PlanItem it)
 	{
 		string a = it.Args;
 		if (a.Contains("psiphon")) a += $" --psiphon-bin \"{Paths.Engine("psiphon-tunnel-core.exe")}\"" + (it.Region != null ? " --psiphon-region " + it.Region : "");
-		return new Candidate(it.Name, a, it.Port, it.Delay) { FallbackNote = it.Fallback };
+		var c = new Candidate(it.Name, a, it.Port, it.Delay) { FallbackNote = it.Fallback };
+		// 0.12.0-free-route: WARP through a free config — its xray (picked first) on it.FreePort
+		if (it.FreePort > 0) c.FreeUp = new Candidate(true, it.Name + "-xray", it.FreePort);
+		return c;
 	}
 
 	Candidate(string name, string args, int port, int delay)
@@ -281,12 +406,112 @@ internal sealed class Candidate : IDisposable
 				+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
 			return $"{a} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
 		}
-		rawArgs = args;
+		rawArgs = args; build = Build;
+		BpbEligible = BpbPlan.Eligible(name, args);
+		BpbNat64Cc = BpbPlan.Nat64Cc(name, args);
+		WsKey = WarpscoutPlan.Key(name, args);
 		// 0.11.5-test: نشانی اسکن‌شده (ScanPlan.Inject)؛ اگر تا Level.PeerFallbackSec وصل نشد، همان آرگومان‌های قبلی (اسکن خود موتور)
 		var inj = ScanPlan.Inject(name, args, Picks);
 		this.args = Build(inj ?? args);
 		if (inj != null) { argsNoPeer = Build(args); PeerNote = ScanPlan.PeerOf(inj); ScanKey = ScanPlan.KeyOf(name, args); scanEp = Picks?.Get(ScanKey); }
 		if (Reverse && RoutePlan.HasRegion(this.args)) argsAuto = RoutePlan.WithoutRegion(this.args);
+		if (BpbEligible && Bpb != null || BpbNat64Cc != null && BpbNat64 != null) PeerNote = "BPB-Warp-Scanner";
+		if (WsKey != null && Ws != null && inj == null) PeerNote = "warpscout";
+	}
+
+	/// <summary>0.12.0-free-route: pick + connect the free config this WARP engine dials through (once per race); freeFailed when it did not connect.</summary>
+	internal async Task PrepareFreeAsync(CancellationToken ct)
+	{
+		if (FreeUp == null || freeDone) return;
+		freeDone = true;
+		Stage = "کانفیگ رایگان (پیش از WARP)";
+		freeFailed = !await FreeUp.RunFreeAsync(ct);
+		if (!freeFailed) { PeerNote = "WARP از داخل " + FreeUp.PeerNote; Stage = "WARP از داخل کانفیگ رایگان"; }
+	}
+	volatile bool freeDone, freeFailed;
+
+	/// <summary>
+	/// 0.12.0-test: MASQUE over HTTP/2 on a warpscout endpoint (WarpscoutPlan / WarpscoutScan). Waits for this race's warpscout result
+	/// (cache = instant, scan = its batches, capped by WarpscoutPlan.WaitMs); with an endpoint the engine stays aether, given that
+	/// endpoint (--peer / NAT64 --peer / mim --mim-outer) and the SNI the scan proved (--masque-sni). No result → aether with its own
+	/// scan, as before. Not connected by Level.PeerFallbackSec → DropPeerIfDue: aether's own scan + this key forgotten for the network.
+	/// </summary>
+	internal async Task PrepareWarpscoutAsync(CancellationToken ct)
+	{
+		if (FreeUp != null && !Outline) await PrepareFreeAsync(ct); // 0.12.0-free-route: WARP through a free config — that config first
+		if (WsKey == null || Ws == null || OnWs || peerDropped) return;
+		WarpscoutScan.KeyResult r = null;
+		Stage = "اسکن warpscout (MASQUE)";
+		try
+		{
+			// 0.12.0-throttle: this key's result as soon as it is known (cache = at once, not after the other keys' scans); the wait cap
+			// counts from the scanner's turn on the gate, not from the race start
+			var board = WsBoard;
+			if (board != null)
+			{
+				var key = board.For(WsKey);
+				await Task.WhenAny(key, Gate?.Started(ScanGate.Warpscout) ?? Task.CompletedTask).ConfigureAwait(false);
+				if (await Task.WhenAny(key, Task.Delay(WarpscoutPlan.WaitMs(Level), ct)) == key) r = key.Result;
+			}
+			else if (await Task.WhenAny(Ws, Task.Delay(WarpscoutPlan.WaitMs(Level), ct)) == Ws) r = Ws.Result.For(WsKey);
+		}
+		catch (OperationCanceledException) { throw; } catch { }
+		Stage = null;
+		if (r != null && r.Ranked.Count == 0) r = null;
+		var inj = r == null ? null : WarpscoutPlan.EngineArgs(Name, rawArgs, WsKey, r.Best, r.Sni);
+		if (inj == null) { if (PeerNote == "warpscout") PeerNote = null; Notice = "warpscout نشانی MASQUE نداد؛ MASQUE با اسکن خود موتور"; return; }
+		lock (pl)
+		{
+			argsNoPeer ??= args; // fallback: the aether args this method had (its own scan)
+			args = build(inj); OnWs = true;
+			ScanKey = WarpscoutPlan.ScanKey(WsKey); scanEp = ScanPlan.Ep.Parse(r.Best);
+			PeerNote = "warpscout " + ScanPlan.PeerOf(inj) + " SNI " + r.Sni + (r.FromCache ? " (حافظهٔ همین شبکه)" : "");
+		}
+	}
+
+	/// <summary>
+	/// 0.12.0-test: WireGuard on BPB-Warp-Scanner endpoints. Waits for this race's BPB result (cache = instant, scan = BPB's own
+	/// time, capped by BpbPlan.WaitMs); with endpoints the engine is xray (BpbWarp.EngineConfig: the scan's WARP registration, best 3
+	/// endpoints behind a best-ping balancer, the same Iran noise as the scan). No result → aether with its own scan, as before.
+	/// If xray does not connect by Level.PeerFallbackSec after it starts, DropPeerIfDue goes back to aether and the network's BPB
+	/// cache is forgotten (the next connect scans again).
+	/// </summary>
+	internal async Task PrepareBpbAsync(CancellationToken ct)
+	{
+		bool n64 = BpbNat64Cc != null && BpbNat64 != null;
+		if (!(BpbEligible && Bpb != null || n64) || OnBpb || peerDropped) return;
+		BpbWarpScan.Outcome o = null;
+		Stage = "اسکن BPB-Warp-Scanner" + (n64 ? " (NAT64 " + BpbNat64Cc + ")" : "");
+		try
+		{
+			if (n64 && Nat64Board != null)
+			{
+				// 0.12.0-throttle: this gateway's result as soon as it is known (a cached gateway at once); the cap counts from the scan's turn
+				var g = Nat64Board.For(BpbNat64Cc);
+				await Task.WhenAny(g, Gate?.Started(ScanGate.BpbNat64) ?? Task.CompletedTask).ConfigureAwait(false);
+				if (await Task.WhenAny(g, Task.Delay(BpbPlan.Nat64WaitMs(Level, RoutePlan.Nat64Prefixes.Length), ct)) == g) o = g.Result;
+			}
+			else if (n64) { var t = BpbNat64; if (await Task.WhenAny(t, Task.Delay(BpbPlan.Nat64WaitMs(Level, RoutePlan.Nat64Prefixes.Length), ct)) == t) o = t.Result.For(BpbNat64Cc); }
+			else
+			{
+				var b = BpbFirst ?? Bpb; // 0.12.0-scan-window: the early hand-over (inside the scan window) or the whole scan
+				await Task.WhenAny(b, Gate?.Started(ScanGate.Bpb) ?? Task.CompletedTask).ConfigureAwait(false); if (await Task.WhenAny(b, Task.Delay(BpbPlan.WaitMs(Level), ct)) == b) o = b.Result;
+			}
+		}
+		catch (OperationCanceledException) { throw; } catch { }
+		Stage = null;
+		if (o == null || !o.Usable || !File.Exists(Paths.Engine("xray.exe"))) { PeerNote = null; Notice = "BPB-Warp-Scanner نشانی نداد؛ WireGuard با اسکن خود موتور"; return; }
+		var id = Path.Combine(Paths.Root, "id", Name); Directory.CreateDirectory(id);
+		var cfg = Path.Combine(id, "xray-bpb.json");
+		File.WriteAllText(cfg, BpbWarp.EngineConfig(o.Endpoints, o.Account, Port), new UTF8Encoding(false));
+		lock (pl)
+		{
+			argsNoPeer ??= args; // fallback: the aether args this method had (its own scan)
+			args = $"run -c \"{cfg}\""; exe = "xray.exe"; OnBpb = true;
+			bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray(); // 0.12.0-scan-window: their IPv6 /128s stay outside the TUN (V6Bypass)
+			ScanKey = n64 ? BpbPlan.Nat64ScanKey(BpbNat64Cc) : BpbPlan.ScanKey; scanEp = ScanPlan.Ep.Parse(o.Ranked[0].Endpoint);
+			PeerNote = "BPB " + string.Join(" ", o.Endpoints.Take(BpbWarp.EngineEndpoints)) + (o.FromCache ? " (حافظهٔ همین شبکه)" : "");
+		}
 	}
 
 	/// <summary>
@@ -303,7 +528,7 @@ internal sealed class Candidate : IDisposable
 			proc?.Dispose();
 			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.pinned.log"), true); } catch { }
 			args = argsAuto;
-			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
 		Stage = "کشور Psiphon جواب نداد → خودکار";
 		Notice = $"کشور Psiphon انتخابی در {RoutePlan.PinnedRegionFallbackSec} ثانیه وصل نشد؛ Psiphon با کشور خودکار اجرا شد (خروجی همچنان WARP است)";
@@ -321,7 +546,10 @@ internal sealed class Candidate : IDisposable
 			proc?.Dispose();
 			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
 			args = argsNoPeer;
-			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			if (OnBpb) bpbEps = null; // 0.12.0-scan-window: back on aether → no xray endpoints to keep outside the TUN
+			if (OnBpb) { OnBpb = false; exe = "aether.exe"; string bc = BpbNat64Cc; _ = Task.Run(() => bc != null ? BpbWarpScan.Forget(NetWatch.UplinkId, bc) : BpbWarpScan.Forget(NetWatch.UplinkId)); }
+			if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }
+			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
 		Stage = "نشانی اسکن‌شده جواب نداد → اسکن موتور";
 		Notice = $"نشانی اسکن‌شده ({PeerNote}) در {Level.PeerFallbackSec} ثانیه وصل نشد؛ موتور با اسکن خودش دوباره اجرا شد";
@@ -362,7 +590,11 @@ internal sealed class Candidate : IDisposable
 		catch { return ""; }
 	}
 
-	internal string Title => Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : " + NAT64") : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	/// <summary>0.12.0-cf: this method runs combined with «مسیر کلادفلر» (the Cloudflare front is up for it; set by Tunnel.StartTunAsync).</summary>
+	internal volatile bool CfFront;
+	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
+	internal string Title => CfPlan.Title(BaseTitle, CfFront);
+	internal string BaseTitle => Free ? "کانفیگ رایگان" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -375,6 +607,12 @@ internal sealed class Candidate : IDisposable
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
 		bool hasPs = File.Exists(ps);
 		var l = new List<Candidate>();
+		// 0.12.0-free-configs: «کانفیگ رایگان» is one manual method (never in Auto / Foreign)
+		if (m == Mode.Free)
+		{
+			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true));
+			return l;
+		}
 		// v0.12.0: حالت ترکیبی فقط یک موتور دارد (در «خودکار» مسابقه نمی‌دهد)
 		if (m == Mode.Hybrid)
 		{
@@ -387,7 +625,7 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.WireGuard || m == Mode.Masque)
 		{
 			bool wg = m == Mode.WireGuard;
-			foreach (var it in RoutePlan.Warp(wg, Methods.Route(wg ? "wg.route" : "masque.route"), Methods.Region(wg ? "wg.region" : "masque.region"), v6, hasPs))
+			foreach (var it in RoutePlan.Warp(wg, Methods.Route(wg ? "wg.route" : "masque.route"), Methods.Region(wg ? "wg.region" : "masque.region"), v6, hasPs, File.Exists(Paths.Engine("xray.exe"))))
 				l.Add(Aether(it));
 			return l;
 		}
@@ -415,7 +653,8 @@ internal sealed class Candidate : IDisposable
 			// v0.11.1: شاخه‌ها از RoutePlan.RahBranches (قابل آزمون)؛ «pure» = مستقیمِ واقعی بدون سرور
 			var ports = new Dictionary<string, (int Port, int Helper)> {
 				["outline-pure"] = (10846, 10846), ["outline-nat64"] = (10840, 10840), ["outline-psiphon"] = (10844, 10842),
-				["direct-pure"] = (10856, 10856), ["direct-nat64"] = (10850, 10850), ["direct-psiphon"] = (10854, 10852) }; // ciadpi روی پورت+1
+				["direct-pure"] = (10856, 10856), ["direct-nat64"] = (10850, 10850), ["direct-psiphon"] = (10854, 10852),
+				["outline-free"] = (10848, 10876), ["direct-free"] = (10858, 10878) }; // ciadpi روی پورت+1؛ 0.12.0-free-route: xray روی Port، rah-outline روی Helper
 			foreach (var method in new[] { "outline", "direct" })
 			{
 				bool mine = m == Mode.Auto || (m == Mode.Outline && method == "outline") || (m == Mode.Direct && method == "direct");
@@ -426,6 +665,7 @@ internal sealed class Candidate : IDisposable
 					: m == Mode.Auto ? "-tls auto -dns auto" : $"-tls \"{Methods.OutlineTlsId}\" -dns \"{Methods.OutlineDnsId}\"";
 				foreach (var branch in RoutePlan.ModeBranches(method, sel, m == Mode.Auto, v6, hasPs))
 				{
+					if (branch == "free" && !File.Exists(Paths.Engine("xray.exe"))) continue; // 0.12.0-free-route
 					// کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
 					string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region(method == "outline" ? "outline.region" : "direct.region") : null;
 					var pp = ports[$"{method}-{branch}"];
@@ -453,10 +693,17 @@ internal sealed class Candidate : IDisposable
 	internal async Task<bool> RunAsync(CancellationToken ct)
 	{
 		if (Outline) return await RunRahAsync(ct);
+		if (Free) return await RunFreeAsync(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
-			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); } // زمان اتصال (Took) بدون انتظار صف
+			// 0.12.0-throttle: a delayed fallback (WireGuard on NAT64 for MASQUE on NAT64) counts its delay from the end of its primaries' scans
+			if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }
+			else if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); } // زمان اتصال (Took) بدون انتظار صف
+			// 0.12.0-free-route: «WARP از داخل کانفیگ رایگان» — PrepareWarpscoutAsync picks and connects the free config first (PrepareFreeAsync)
+			if (FreeUp != null) { await PrepareFreeAsync(ct); if (freeFailed) { Why = FreeUp.Why ?? $"[{Err.RaceFailed}] کانفیگ رایگان وصل نشد"; return false; } sw.Restart(); }
+			await PrepareWarpscoutAsync(ct); if (OnWs) sw.Restart(); // 0.12.0-test: MASQUE waits for warpscout; PeerFallbackSec counts from aether start
+			await PrepareBpbAsync(ct); if (OnBpb) sw.Restart(); ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0; // 0.12.0-test: PeerFallbackSec counts from xray start, not the scan; 0.12.0-throttle: ScanReadyAt starts a fallback's clock
 			if (!Spawn(ct)) return false;
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < 180)
@@ -472,6 +719,7 @@ internal sealed class Candidate : IDisposable
 					if (!Spawn(ct)) return false;
 					continue;
 				}
+				if (FreeUp != null && FreeUp.proc != null && FreeUp.proc.Exited) { Why = $"[{Err.EngineExited}] xray کانفیگ رایگان زیر WARP بسته شد (لاگ aether-{FreeUp.Name}.log)"; return false; }
 				if (DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) continue;
 				if (DropPeerIfDue(sw.Elapsed.TotalSeconds, ct)) continue;
 				var t = await ProbeTraceAsync(Port, 7000, ct);
@@ -492,6 +740,84 @@ internal sealed class Candidate : IDisposable
 	}
 
 	/// <summary>
+	/// 0.12.0-free-configs: fetch the lists, staged pick (FreeConfigScan: handshake → real request + exit country through Xray → 256 KB
+	/// download) inside «زمان اسکن» / «مهلت اتصال», then xray with the best + warm backups (FreeConfig.EngineConfig) and the usual trace check.
+	/// </summary>
+	async Task<bool> RunFreeAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			var dir = FreeDir; // 0.12.0-free-route: one folder for every free xray (lists + history)
+			var io = RealFreeIo(dir);
+			var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);
+			string cc = FreeConfig.Country(Methods.FreeCountry);
+			Stage = "دریافت و آزمون کانفیگ‌های رایگان";
+			var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);
+			foreach (var line in o.Lines) FreeLog?.Report(line);
+			if (o.Ranked.Count == 0)
+			{
+				var w = (o.Why ?? FreeConfig.FreeNoneWorked + "|").Split(new[] { '|' }, 2);
+				Why = Err.Note(w[0], w.Length > 1 ? w[1] : null); return false;
+			}
+			var cfg = Path.Combine(dir, Name == "free" ? "xray-free.json" : $"xray-{Name}.json");
+			File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia), new UTF8Encoding(false));
+			lock (pl) { args = $"run -c \"{cfg}\""; }
+			PeerNote = $"{o.Ranked[0].Proto} {o.Ranked[0].Host} + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان";
+			Stage = "اتصال کانفیگ انتخاب‌شده";
+			if (!Spawn(ct)) return false;
+			int irHits = 0;
+			while (sw.Elapsed.TotalSeconds < 180)
+			{
+				await Task.Delay(700, ct);
+				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray بسته شد (لاگ aether-{Name}.log)"; return false; }
+				var t = await ProbeTraceAsync(Port, 7000, ct);
+				if (t == null) continue;
+				if (!FreeConfig.ExitOk(cc, t.Loc))
+				{
+					Stage = "خروجی کشور دیگر";
+					if (++irHits >= 3) { Why = Err.Note(FreeConfig.FreeWrongExit, $"خروجی {t.Loc}"); return false; }
+					continue;
+				}
+				Trace = t; Took = sw.Elapsed; return true;
+			}
+			Why = $"[{Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد";
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+
+	/// <summary>0.12.0-free-configs: the real network / process side of FreeConfigScan.</summary>
+	static FreeConfigScan.Io RealFreeIo(string dir) => new FreeConfigScan.Io
+	{
+		Dir = dir,
+		Get = async (url, ms, ct) =>
+		{
+			try
+			{
+				using var h = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromMilliseconds(Math.Max(500, ms)) };
+				h.DefaultRequestHeaders.UserAgent.ParseAdd("RahVPN/" + MainForm.Version);
+				using var r = await h.GetAsync(url, ct).ConfigureAwait(false);
+				return r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync().ConfigureAwait(false) : null;
+			}
+			catch { return null; }
+		},
+		Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),
+		StartXray = (cfg, log) => new Proc(Paths.Engine("xray.exe"), $"run -c \"{cfg}\"", log),
+		Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),
+		Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),
+	};
+
+	/// <summary>0.12.0-throttle: wait until FallbackClock says the delayed fallback may start (its primaries' scans done + its delay).</summary>
+	async Task WaitFallbackAsync(CancellationToken ct)
+	{
+		Stage = "جایگزین: منتظر پایان اسکن روش اصلی";
+		while (!FallbackClock.Due(delay, RaceClock?.Elapsed.TotalSeconds ?? double.MaxValue, Primaries.Select(p => p.ScanReadyAt), FallbackCapSec))
+			await Task.Delay(250, ct);
+		FallbackStarted = true;
+	}
+
+	/// <summary>
 	/// v0.11.0: روش‌های بدون سرور (Outline / اتصال مستقیم). اول موتور rah-outline راه عبور را پیدا می‌کند (stats: ready=1)؛
 	/// شاخهٔ NAT64: trace واقعی از داخل همان SOCKS و خروجی غیرایرانی. شاخهٔ Psiphon: بعد aether --psiphon-only با
 	/// --upstream روی همین موتور اجرا می‌شود (پس اتصال خود Psiphon از راهبرد عبور و NAT64 رد می‌شود) و trace از داخل Psiphon.
@@ -504,13 +830,18 @@ internal sealed class Candidate : IDisposable
 		{
 			// 0.11.6: موج شروع (StartPlan) — جستجوی راهبرد Outline/مستقیم سنگین است و دیرتر شروع می‌شود
 			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); }
+			// 0.12.0-throttle: the ByeDPI / Outline strategy search probes hard; it starts when the endpoint scans are done (at most ScanGate.QuietMaxMs later)
+			if (!Hybrid && Gate != null) { Stage = "منتظر پایان اسکن نشانی‌ها"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct); Stage = null; sw.Restart(); }
 			lock (pl)
 			{
 				if (disposed || ct.IsCancellationRequested) return false;
 				helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name);
 			}
 			// v0.12.0: حالت ترکیبی — موتورهای WARP هم‌زمان با موتور اصلی باز می‌شوند تا از لحظهٔ اتصال گرم باشند
-			if (Hybrid) foreach (var w in warps) w.Spawn(ct);
+			// 0.12.0-test: hybrid-wg on BPB endpoints, hybrid-masque on warpscout endpoints; each WARP engine starts as soon as its own scan is ready
+			// 0.12.0-free-route: a WARP engine through a free config waits for that config's pick inside PrepareWarpscoutAsync (PrepareFreeAsync)
+			if (Hybrid) await Task.WhenAll(warps.Select(async w => { await w.PrepareWarpscoutAsync(ct); await w.PrepareBpbAsync(ct); w.Spawn(ct); }));
+			if (Hybrid && warps.FirstOrDefault(w => w.freeFailed) is Candidate wf) Notice = Err.Note(Err.HybridWarpDown, "کانفیگ رایگان زیر WARP وصل نشد: " + (wf.FreeUp.Why ?? ""));
 			// 0.11.5-test: موتورهای WARP ترکیبی RunAsync ندارند؛ اگر با نشانی اسکن‌شده تا Level.PeerFallbackSec جواب ندادند، با اسکن خودشان
 			if (Hybrid && warps.Any(w => w.PeerNote != null))
 				_ = Task.Run(async () =>
@@ -569,6 +900,14 @@ internal sealed class Candidate : IDisposable
 			}
 			if (Psiphon && !Nat64Active && Tunnel.LastV6)
 				Notice = Err.Note(Err.OutlineNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود");
+			// 0.12.0-free-route: «کانفیگ رایگان» exit — the bypass is ready; the free config is picked and its xray dials through rah-outline
+			if (FreeBranch)
+			{
+				Stage = "کانفیگ رایگان از داخل " + MethodTitle;
+				if (!await FreeUp.RunFreeAsync(ct)) { Why = FreeUp.Why ?? $"[{Err.RaceFailed}] کانفیگ رایگان از داخل {MethodTitle} وصل نشد"; return false; }
+				if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} زیر کانفیگ رایگان بسته شد"; return false; }
+				PeerNote = FreeUp.PeerNote; Trace = FreeUp.Trace; Took = sw.Elapsed; return true;
+			}
 			// ۲) شاخهٔ NAT64: آزمون واقعی از داخل موتور
 			if (!Psiphon)
 			{
@@ -632,6 +971,8 @@ internal sealed class Candidate : IDisposable
 	/// <summary>v0.11.1: فقط اجرای پروسه (بدون آزمون): موتور aether، یا rah-outline برای بالادست NAT64 حالت ترکیبی.</summary>
 	void StartBackground(CancellationToken ct)
 	{
+		// 0.12.0-free-route: hybrid «مستقیم» from a free config — pick + xray in the background (the hybrid engine retries its upstream)
+		if (Free) { _ = Task.Run(async () => { try { if (!await RunFreeAsync(ct)) FreeLog?.Report("⚠ کانفیگ رایگان (بخش مستقیم ترکیبی) وصل نشد: " + Why); } catch { } }); return; }
 		if (!Outline) { Spawn(ct); return; }
 		lock (pl) { if (!disposed && !ct.IsCancellationRequested) helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name); }
 	}
@@ -641,7 +982,7 @@ internal sealed class Candidate : IDisposable
 		lock (pl)
 		{
 			if (disposed || ct.IsCancellationRequested) return false;
-			proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 			return true;
 		}
 	}
@@ -663,7 +1004,7 @@ internal sealed class Candidate : IDisposable
 				// لاگ موتور بسته‌شده (چرا بسته شد) کنار گذاشته می‌شود؛ Proc تازه همان فایل را از اول می‌نویسد
 				try { File.Copy(Path.Combine(Paths.Logs, $"aether-{w.Name}.log"), Path.Combine(Paths.Logs, $"aether-{w.Name}.prev.log"), true); } catch { }
 				w.respawns++; // قبل از اجرا: اجرایی که خطا بدهد (آنتی‌ویروس، فایل قفل) هم از سقف ۲۰ کم می‌کند، نه تلاش بی‌پایان هر ۵ ثانیه
-				w.proc = new Proc(Paths.Engine("aether.exe"), w.args, "aether-" + w.Name);
+				w.proc = new Proc(Paths.Engine(w.exe), w.args, "aether-" + w.Name);
 				r.Add(w.Name);
 			}
 		return r;
@@ -676,14 +1017,17 @@ internal sealed class Candidate : IDisposable
 	/// نشانی (--quick-reconnect) دوباره وصل می‌شود؛ اتصال‌های گیرکردهٔ برنامه‌ها هم بسته می‌شوند و بی‌درنگ از نو ساخته می‌شوند.
 	/// لاگ قبلی هر موتور در *.prev.log می‌ماند. پردازش می‌سازد و taskkill صدا می‌زند؛ خارج از نخ رابط صدا زده شود.
 	/// </summary>
-	internal void Restart()
+	/// <param name="attempt">0.12.0-test: recovery try; 0 reuses the last good endpoint (--quick-reconnect), later tries rescan (EngineRecovery.RestartArgs)</param>
+	internal void Restart(int attempt = 0)
 	{
 		Proc p, h;
 		lock (pl) { if (disposed) return; p = proc; h = helper; proc = null; helper = null; }
 		var old = new List<IDisposable>(); if (p != null) old.Add(p); if (h != null) old.Add(h);
 		Cleanup.DisposeAll(old, 8000);
-		if (warps != null) foreach (var w in warps) w.Restart();
-		upstream?.Restart();
+		if (warps != null) foreach (var w in warps) w.Restart(attempt);
+		upstream?.Restart(attempt);
+		FreeUp?.Restart(attempt); // 0.12.0-free-route
+		args = EngineRecovery.RestartArgs(args, attempt);
 		Tunnel.WaitPortFree(Outline ? HelperPort : Port, 3000);
 		lock (pl)
 		{
@@ -693,29 +1037,30 @@ internal sealed class Candidate : IDisposable
 				KeepLog(Name);
 				helper = new Proc(Paths.Engine("rah-outline.exe"), helperArgs, Name);
 			}
-			if (!Outline || (Psiphon && args != null))
+			if (!Outline && args != null || (Psiphon && args != null))
 			{
 				KeepLog("aether-" + Name);
-				proc = new Proc(Paths.Engine("aether.exe"), args, "aether-" + Name);
+				proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 			}
 		}
 	}
 	static void KeepLog(string n) { try { File.Copy(Path.Combine(Paths.Logs, n + ".log"), Path.Combine(Paths.Logs, n + ".prev.log"), true); } catch { } }
 
 	/// <summary>0.11.6: خروجی UDP را می‌برد؟ پراکسی Psiphon فقط TCP است (WARP از داخل Psiphon، یعنی Reverse، UDP را با MASQUE می‌برد).</summary>
-	internal bool UdpOk => !(Psiphon && !Reverse);
+	/// 0.12.0-free-route: the Outline / Direct free-config exit relays through rah-outline (TCP only) → no UDP either.
+	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch;
 
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
-	internal bool EngineAlive => Outline
+	internal bool EngineAlive => (Outline
 		? helper != null && !helper.Exited && (!Psiphon || (proc != null && !proc.Exited))
-		: proc != null && !proc.Exited;
+		: proc != null && !proc.Exited) && (FreeUp == null || FreeUp.EngineAlive); // 0.12.0-free-route: and the free xray under it
 	public void Dispose()
 	{
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
 		p?.Dispose(); h?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
-		upstream?.Dispose();
+		upstream?.Dispose(); FreeUp?.Dispose();
 	}
 	/// <summary>v0.11.0: هنگام قطع، اتصال مستقیم با Ctrl+C بسته می‌شود تا ciadpi حافظهٔ «راه جواب‌داده برای هر سایت» را بنویسد.</summary>
 	internal void StopGracefully()
@@ -726,7 +1071,7 @@ internal sealed class Candidate : IDisposable
 		// v0.12.0: حالت ترکیبی هم با Ctrl+C بسته می‌شود: موتور پایان نشست (پاک شدن حافظهٔ هر سرویس) را در لاگ می‌نویسد و ciadpi حافظه‌اش را
 		if (Direct || Hybrid) h?.StopGracefully(); else h?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
-		upstream?.Dispose();
+		upstream?.Dispose(); FreeUp?.Dispose();
 	}
 }
 
@@ -738,10 +1083,12 @@ internal sealed class OutlineStats
 	/// <summary>v0.12.0 حالت ترکیبی: مسیر مستقیم/WARP گرم است (1/0)، تعداد IP تمیز گوگل، تعداد سرویس‌های به‌خاطرسپرده؛ ‎-1 = گزارش نشد.</summary>
 	internal int HDirect = -1, HWarp = -1, HGoogle = -1, Mem = -1;
 	internal string Wins = "";
+	/// <summary>0.12.0-cf-leak: the whole stats line (CfPlan.EdgeIps / Kept read the Cloudflare front's fields from it).</summary>
+	internal string Raw = "";
 	internal static OutlineStats Parse(string line)
 	{
 		if (line == null || !line.StartsWith("ready=")) return null;
-		var o = new OutlineStats();
+		var o = new OutlineStats { Raw = line.Trim() };
 		foreach (var tok in line.Trim().Split(' '))
 		{
 			var kv = tok.Split(new[] { '=' }, 2); if (kv.Length != 2) continue;
@@ -783,6 +1130,10 @@ internal sealed class Tunnel : IDisposable
 {
 	Candidate active; Proc singBox;
 	internal Candidate Active => active;
+	/// <summary>0.12.0-cf: mode of this connection (CfPlan: does the winner run combined with «مسیر کلادفلر»).</summary>
+	Mode connMode;
+	/// <summary>0.12.0-cf: the Cloudflare front (rah-outline -mode cf) of a combined method and the method SOCKS port it falls back to.</summary>
+	Proc cfFront; int cfFrontFor;
 	internal bool Alive => ProcessHealth() == null;
 
 	/// <summary>
@@ -868,6 +1219,8 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
+		if (mode == Mode.Free && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs
+		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		var lv = budget.Level;
 		log.Report($"زمان اسکن: {lv.Title}" + (budget.Total.HasValue ? $" — انتخاب روش حداکثر تا ثانیهٔ {budget.Total.Value.TotalSeconds:0}" : " — بدون سقف کلی (هر مرحله مهلت خودش را دارد)")
@@ -875,9 +1228,92 @@ internal sealed class Tunnel : IDisposable
 		// v0.11.0: IPv6 یک بار و با چند تلاش تشخیص داده می‌شود؛ 0.11.5: هم‌زمان با اسکن نشانی‌ها و در بودجهٔ جدول
 		var v6Task = DetectIPv6Async(ct, (int)budget.DetectV6.TotalMilliseconds);
 		// اسکن نشانی‌ها (همان نامزدهای همین حالت؛ کلیدهای لازم از ScanPlan.Inject، پس خودکار و هر روش دستی یکسان)
-		HashSet<string> need;
-		try { need = ScanPlan.Needed(Candidate.For(mode, true).SelectMany(c => c.ScanItems), RoutePlan.Nat64Prefixes.Select(x => x.Cc)); }
+		HashSet<string> need; bool n64FallbackOnly = false;
+		try
+		{
+			var planned = Candidate.For(mode, true);
+			need = ScanPlan.Needed(planned.SelectMany(c => c.ScanItems), RoutePlan.Nat64Prefixes.Select(x => x.Cc));
+			// 0.12.0-throttle: WireGuard on NAT64 only as MASQUE on NAT64's delayed fallback → its BPB scan waits for the primaries' scans
+			n64FallbackOnly = planned.Any(c => c.BpbNat64Cc != null) && planned.Where(c => c.BpbNat64Cc != null).All(c => c.FallbackNote != null);
+		}
 		catch { need = new HashSet<string>(); }
+		// 0.12.0-throttle: at most ScanGate.Cap fresh scans probe the link at once, in the mode's order; cached keys never wait (ScanGate)
+		var gate = Candidate.Gate = new ScanGate(); Candidate.RaceClock = clock; Candidate.WsBoard = null; Candidate.Nat64Board = null;
+		var plannedAll = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		Func<CancellationToken, Task<IDisposable>> Turn(string scanner) => async t => { await plannedAll.Task.ConfigureAwait(false); return await gate.EnterAsync(scanner, t).ConfigureAwait(false); };
+		// 0.12.0-scan-window (field log 2026-12-21, 10 s: BPB / warpscout scans 11–14 s, pick at 9.5 s): a capped scan time gives each fresh scan a
+		// window (ScanWindow) — it fits its size into it and hands endpoints to the engines as they pass / at its end; unlimited = none
+		Func<int?> Window = () => ScanWindow.LeftMs(lv, clock.ElapsedMilliseconds);
+		if (ScanWindow.DeliverByMs(lv) is int by) log.Report($"پنجرهٔ اسکن: اسکن‌های تازه (BPB، warpscout) نشانی‌ها را تا ثانیهٔ {by / 1000.0:0.0} به موتورها می‌دهند و بعد برای حافظهٔ همین شبکه ادامه می‌دهند");
+		// 0.12.0-test: WireGuard endpoints come from BPB-Warp-Scanner (BpbWarpScan) instead of the app's handshake scan «wg4».
+		// Cached per network → instant; otherwise the scan runs in the background and only the WireGuard engines wait for it.
+		Candidate.Bpb = null; Candidate.BpbFirst = null;
+		if (need.Contains("wg4") && File.Exists(Paths.Engine("xray.exe")))
+		{
+			need.Remove("wg4");
+			BpbWarpScan.Start = (x, a, n) => new Proc(x, a, n);
+			var cachedBpb = Candidate.FreshScan ? null : BpbWarpScan.Cached(NetWatch.UplinkId);
+			int bpbCount = BpbWarp.CountFor(lv);
+			gate.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, mode));
+			var bpbFirst = new TaskCompletionSource<BpbWarpScan.Outcome>(TaskCreationOptions.RunContinuationsAsynchronously); Candidate.BpbFirst = bpbFirst.Task;
+			Candidate.Bpb = Task.Run(async () => { try { return await BpbWarpScan.RunAsync(Paths.Engine("xray.exe"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct, turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e)); } finally { gate.Done(ScanGate.Bpb); } });
+			_ = Candidate.Bpb.ContinueWith(t => bpbFirst.TrySetResult(t.Status == TaskStatus.RanToCompletion ? t.Result : null), TaskScheduler.Default); // no early hand-over → the whole scan
+			_ = Candidate.Bpb.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
+			log.Report(cachedBpb != null ? $"BPB-Warp-Scanner: نشانی‌های WireGuard این شبکه از اسکن قبلی ({cachedBpb.Ranked.Count} نشانی، بدون اسکن تازه)"
+				: $"BPB-Warp-Scanner: اسکن {bpbCount} نشانی WireGuard با نویز UDP ({BpbWarp.NoiseType} {BpbWarp.NoisePacket} بایت، {BpbWarp.NoiseDelay} میلی‌ثانیه ×{BpbWarp.NoiseCount}) و آزمون تأخیر واقعی (Xray)");
+		}
+		// 0.12.0-test: WireGuard over NAT64 («wg-nat64-<cc>») on BPB endpoints too: the same BPB method with its endpoints embedded in each
+		// gateway's /96, one xray for all gateways (BpbWarpScan.RunNat64Async), cached per network + gateway; needs IPv6 (v6Task).
+		Candidate.BpbNat64 = null;
+		var n64Ccs = need.Where(k => k.StartsWith("wg-nat64-")).Select(k => k.Substring("wg-nat64-".Length)).ToList();
+		if (n64Ccs.Count > 0 && File.Exists(Paths.Engine("xray.exe")))
+		{
+			foreach (var cc in n64Ccs) need.Remove("wg-nat64-" + cc);
+			BpbWarpScan.Start = (x, a, n) => new Proc(x, a, n);
+			var gws = RoutePlan.Nat64Prefixes.Where(g => n64Ccs.Contains(g.Cc)).ToList();
+			int perGw = BpbPlan.Nat64Count(lv, gws.Count);
+			string n64Net = NetWatch.UplinkId; bool n64Fresh = Candidate.FreshScan;
+			gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode), n64FallbackOnly);
+			var n64Board = Candidate.Nat64Board = new ScanBoard<BpbWarpScan.Outcome>();
+			Candidate.BpbNat64 = Task.Run(async () =>
+			{
+				try { return await BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, ct, turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }
+				finally { gate.Done(ScanGate.BpbNat64); n64Board.Close(); }
+			});
+			_ = Candidate.BpbNat64.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
+			log.Report($"BPB-Warp-Scanner: WireGuard روی NAT64 ({string.Join("، ", gws.Select(g => g.Cc))}) با همان روش BPB — {perGw} نشانی داخل /96 هر دروازه" + (n64Fresh ? " (اسکن تازه)" : " (اول حافظهٔ همین شبکه)"));
+		}
+		// 0.12.0-test: MASQUE over HTTP/2 endpoints come from warpscout (WarpscoutScan) instead of the app's TCP+TLS scan «masque4» /
+		// «masque-nat64-<cc>». Cached per network and key → instant; otherwise warpscout scans in the background and only the MASQUE
+		// engines wait for it (WarpscoutPlan.WaitMs).
+		Candidate.Ws = null;
+		var wsKeys = need.Where(WarpscoutPlan.IsKey).ToList();
+		if (wsKeys.Count > 0 && File.Exists(Paths.Engine(WarpscoutPlan.Exe)))
+		{
+			foreach (var k in wsKeys) need.Remove(k);
+			WarpscoutScan.Adopt = p => Job.Add(p);
+			var wsJobs = WarpscoutScan.Jobs(wsKeys, RoutePlan.Nat64Prefixes);
+			int wsSample = WarpscoutPlan.SampleFor(lv);
+			string wsNet = NetWatch.UplinkId; bool wsFresh = Candidate.FreshScan;
+			gate.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, mode));
+			var wsBoard = Candidate.WsBoard = new ScanBoard<WarpscoutScan.KeyResult>();
+			Candidate.Ws = Task.Run(async () =>
+			{
+				try { return await WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct, Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }
+				finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }
+			});
+			_ = Candidate.Ws.ContinueWith(t =>
+			{
+				if (t.Status != TaskStatus.RanToCompletion) return;
+				foreach (var line in t.Result.Lines) log.Report(line);
+				t.Result.SniSearch?.ContinueWith(s => log.Report(s.Status == TaskStatus.RanToCompletion && s.Result != null
+					? $"warpscout find-sni: SNI {s.Result} passes this network → the next connect scans MASQUE with it"
+					: "warpscout find-sni: no SNI got a MASQUE endpoint through on this network"), TaskScheduler.Default);
+			}, TaskScheduler.Default);
+			log.Report($"warpscout {WarpscoutPlan.Version}: MASQUE ({WarpscoutPlan.Proto}) endpoints for {string.Join(", ", wsJobs.Select(j => j.Key))} — in-tunnel check (-P), "
+				+ $"{WarpscoutPlan.Targets(wsSample)} endpoints, SNI {WarpscoutScan.SniFor(wsNet)}" + (wsFresh ? " (fresh scan)" : " (this network's cache first)"));
+		}
+		plannedAll.TrySetResult(true); // every scanner of this race is planned: turns are handed out from here
 		var scanTask = EndpointScan.RunAsync(need, RoutePlan.Nat64Prefixes, lv, ct);
 		bool v6 = LastV6 = await v6Task;
 		try
@@ -885,6 +1321,9 @@ internal sealed class Tunnel : IDisposable
 			if (await Task.WhenAny(scanTask, Task.Delay(lv.ScanMs + 700, ct)) == scanTask)
 			{
 				var sr = scanTask.Result; Candidate.Picks = sr.Picks;
+				// 0.12.0-test: cached BPB best also feeds the WireGuard outer hop of «WARP in WARP» (gool-classic --wiw-outer)
+				if (Candidate.Bpb != null && Candidate.Bpb.IsCompleted && Candidate.Bpb.Status == TaskStatus.RanToCompletion && Candidate.Bpb.Result.Usable
+					&& ScanPlan.Ep.Parse(Candidate.Bpb.Result.Ranked[0].Endpoint) is ScanPlan.Ep bb) sr.Picks.Best["wg4"] = bb;
 				foreach (var line in sr.Lines) log.Report(line);
 			}
 			else log.Report("اسکن نشانی‌ها در مهلتش تمام نشد؛ موتورها خودشان اسکن می‌کنند");
@@ -913,6 +1352,12 @@ internal sealed class Tunnel : IDisposable
 			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
 		// 0.11.6 رفع E102 زیر بار: موج‌های شروع (StartPlan) — اول روش‌های با نشانی اسکن‌شده و Psiphon ساده، بعد بقیه
 		var starts = StartPlan.Delays(all.Select(c => new StartPlan.Item(c.Name, c.PeerNote != null, c.Outline, c.Delay)).ToList());
+		// 0.12.0-throttle: a delayed fallback's clock starts when its primaries' scans are done (FallbackClock), not at the race start
+		foreach (var c in all.Where(c => c.FallbackNote != null))
+		{
+			c.Primaries = all.Where(p => p.FallbackNote == null).ToList();
+			c.FallbackCapSec = (ScanGate.MaxWaitMs + WarpscoutPlan.WaitMs(lv)) / 1000.0;
+		}
 		foreach (var c in all) c.StartAfter(starts[c.Name]);
 		await WaitPortsFreeAsync(all, log, ct);
 		if (all.Any(c => c.Nat64 && !c.Outline) && !v6)
@@ -927,7 +1372,7 @@ internal sealed class Tunnel : IDisposable
 		Candidate winner = null;
 		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
-		var fbNoted = new HashSet<string>();
+		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero;
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
 		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
@@ -972,17 +1417,20 @@ internal sealed class Tunnel : IDisposable
 				foreach (var t in pending)
 				{
 					var x = tasks[t];
-					if (x.FallbackNote != null && !fbNoted.Contains(x.FallbackNote) && clock.Elapsed.TotalSeconds >= x.Delay) { fbNoted.Add(x.FallbackNote); log.Report("↪ " + x.FallbackNote); }
+					if (x.FallbackNote != null && !fbNoted.Contains(x.FallbackNote) && x.FallbackStarted) { fbNoted.Add(x.FallbackNote); log.Report("↪ " + x.FallbackNote); }
 				}
 				var tick = left < TimeSpan.FromSeconds(10) ? left : TimeSpan.FromSeconds(10);
-				var nextFb = pending.Select(t => tasks[t]).Where(x => x.FallbackNote != null && !fbNoted.Contains(x.FallbackNote)).Select(x => TimeSpan.FromSeconds(x.Delay) - clock.Elapsed).Where(d => d > TimeSpan.Zero).DefaultIfEmpty(tick).Min();
-				if (nextFb < tick) tick = nextFb + TimeSpan.FromMilliseconds(50);
+				// 0.12.0-throttle: a fallback starts when its primaries' scans are done + its delay (not a fixed second): look every 0.5 s
+				bool fbWatch = pending.Any(t => tasks[t].FallbackNote != null && !fbNoted.Contains(tasks[t].FallbackNote)) && tick > TimeSpan.FromMilliseconds(500);
+				if (fbWatch) tick = TimeSpan.FromMilliseconds(500);
 				// تایمرها به توکن وصل نیستند؛ لغو با یک Task جدا فهمیده می‌شود تا هرگز «زمان تمام شد» کاذب چاپ نشود
 				var wait = Task.Delay(tick);
 				var done = await Task.WhenAny(pending.Cast<Task>().Append(wait).Append(cancelled));
 				if (done == cancelled) break;
 				if (done == wait)
 				{
+					if (fbWatch && clock.Elapsed < lastProgress + TimeSpan.FromSeconds(10)) continue; // no «still trying» line every 0.5 s
+					lastProgress = clock.Elapsed;
 					if (clock.Elapsed < until && judge.Entries.Count == 0)
 						log.Report($"… {clock.Elapsed.TotalSeconds:0} ثانیه — هنوز تلاش: " + string.Join("، ", pending.Select(t => tasks[t]).Select(x => x.Stage == null ? x.Name : $"{x.Name} ({x.Stage})")));
 					continue;
@@ -1002,6 +1450,9 @@ internal sealed class Tunnel : IDisposable
 				pings[en] = RaceProbe.PingAsync(c.Port, ct); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
 				if (firstOne && pending.Count > 0)
 					log.Report($"مرحلهٔ ۱ (پینگ): تا ثانیهٔ {judge.Phase1End.Value.TotalSeconds:0} روش‌های دیگر هم فرصت دارند");
+				// 0.12.0-conn-time: a second family connected → phase 1 ends earlier to leave room for phase 2 (full scan / pick floor)
+				else if (!firstOne && pending.Count > 0 && p1.HasValue && judge.Phase1End.Value < p1.Value - TimeSpan.FromMilliseconds(50))
+					log.Report($"مرحلهٔ ۱: روش خانوادهٔ دیگری هم وصل شد؛ مرحلهٔ ۱ تا ثانیهٔ {Math.Max(judge.Phase1End.Value.TotalSeconds, clock.Elapsed.TotalSeconds):0} (جای مرحلهٔ ۲ برای مقایسه)");
 			}
 			if (judge.Entries.Count > 0 && !ct.IsCancellationRequested)
 			{
@@ -1020,8 +1471,9 @@ internal sealed class Tunnel : IDisposable
 				var hardLeft = budget.Left(clock.Elapsed);
 				if (budget.Total.HasValue) hard.CancelAfter(hardLeft);
 				try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(plan.PingWait, hard.Token)); } catch (OperationCanceledException) { }
-				foreach (var kv in pings) kv.Key.Ping = kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1;
-				log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {Latency.Format(e.Ping)}")));
+				// 0.12.0-throttle: a ping still in flight (no ping wait left after the scan-time cap) is «not measured», not «no answer»
+				foreach (var kv in pings) kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion, kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1);
+				log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}")));
 				var finalists = judge.PickFinalists();
 				var losers = judge.Entries.Where(e => !finalists.Contains(e)).Select(e => byEntry[e]).ToList();
 				Drop(losers);
@@ -1059,6 +1511,14 @@ internal sealed class Tunnel : IDisposable
 					if (!w.Stable) log.Report("⚠ آزمون تأخیر روی هیچ نامزدی پایدار نبود؛ بهترین پینگ انتخاب شد");
 					winner = byEntry[w]; winner.RaceKBps = w.KBps;
 					Backups.AddRange(finalists.Where(e => e != w).OrderBy(e => e.Stable ? 0 : 1).ThenBy(e => e.Score).ThenBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Take(2).Select(e => byEntry[e]));
+				}
+				// 0.12.0-conn-time (field log 2026-12-21: full scan + 10 s picked at 6.5 s): the pick is never made before the scan time in
+				// «اسکن کامل تا زمان تعیین‌شده», nor before second 10 with «خودکار (حداقل ۱۰ ثانیه)»; nothing connected until then = picked at once
+				var holdPick = budget.HoldBeforePick(clock.Elapsed);
+				if (holdPick > TimeSpan.Zero)
+				{
+					log.Report($"انتخاب تا ثانیهٔ {budget.PickNotBefore.TotalSeconds:0.#} نگه داشته می‌شود ({(budget.Full && budget.Total.HasValue ? "نوع اتصال: " + ScanKind.Title(true) : "مهلت اتصال: " + ConnectWait.Title(budget.ConnectWaitSec))})");
+					try { await Task.Delay(holdPick, ct); } catch (OperationCanceledException) { }
 				}
 				log.Report($"انتخاب: {winner.Name} در ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»" + (budget.Total.HasValue ? $" (سقف {budget.Total.Value.TotalSeconds:0})" : ""));
 			}
@@ -1100,21 +1560,24 @@ internal sealed class Tunnel : IDisposable
 		log.Report("⚠ " + Err.Note(Err.PortsBusy, string.Join("، ", busy)));
 	}
 
-	/// <summary>0.11.6: TUN برای این روش بالا آمد (رابط همان لحظه «متصل» نشان می‌دهد) / آزمون بعد از TUN رد شد و روش بعدی امتحان می‌شود.</summary>
+	/// <summary>0.11.6: TUN for this method is up (0.12.0-test: the UI says «checking data», not «connected») / the post-TUN data check failed and the next method is tried.</summary>
 	internal Action<Candidate> TunReady, TunSwitch;
-	/// <summary>0.11.6: اتصال برقرار شد ولی آزمون عبور ترافیک سیستم بعد از TUN رد شد (TUN بالا ماند؛ پایش پیوسته).</summary>
-	internal bool StartedWithoutData;
+	/// <summary>0.12.0-test: the irDirect choice of this connection (the engine recovery brings the TUN back with the same config).</summary>
+	bool connIrDirect;
 
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
-		var beforeTask = TunProbe.RealIpAsync(6000); // IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64
+		connIrDirect = irDirect; connMode = mode;
+		// IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64. 0.12.0-proxy-conflict: فقط بعد از پاک شدن باقی‌ماندهٔ
+		// خود RahVPN (کارت/مسیر/موتور اجرای قبلی)؛ قبلاً از داخل تونل جامانده اندازه گرفته می‌شد و خروجی همان روش «IP واقعی شما» دیده می‌شد → E203 «پروکسی دیگر را ببندید»
+		var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));
 		var winner = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		SingBoxConfig.RuleDir = Paths.Engines;
 		if (irDirect && !(File.Exists(Paths.Engine("geoip-ir.srs")) && File.Exists(Paths.Engine("geosite-ir.srs"))))
 			log.Report("⚠ " + Err.Note(Err.RulesMissing, "فقط دامنه‌های .ir مستقیم می‌روند"));
 		Trace before = null; TunVerify lastV = null; TunPath lastPath = TunPath.Warp;
 		var ranked = new List<Candidate> { winner }; ranked.AddRange(Backups); var dropped = new HashSet<Candidate>();
-		// 0.11.5-test: TunGate — TUN فقط برای روشی بالا می‌آید که از داخل SOCKS خودش سرتاسری جواب داد؛ آزمون بعد از TUN حداکثر ۸ ثانیه
+		// 0.11.5-test: TunGate — TUN فقط برای روشی بالا می‌آید که از داخل SOCKS خودش سرتاسری جواب داد؛ آزمون بعد از TUN حداکثر PostTun.WindowMs (0.12.0-e203: ۱۲ تا ۲۰ ثانیه؛ قبلاً ۸)
 		// و رد = TUN همان لحظه پایین (اینترنت مستقیم برمی‌گردد)، بعد نفر بعدی مسابقه. در کل این مدت اینترنت سیستم قطع نمی‌شود.
 		var gate = new TunGate<Candidate, Trace>
 		{
@@ -1134,9 +1597,9 @@ internal sealed class Tunnel : IDisposable
 			},
 			PostVerify = async (c, windowMs, t) =>
 			{
-				bool engineDirect = c.Outline && !c.Psiphon;
+				bool engineDirect = c.EngineDirect; // 0.12.0-free-route: not the free-config exit (traffic enters xray)
 				// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp، نه Psiphon
-				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse);
+				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch);
 				var sb = singBox;
 				// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم.
 				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده
@@ -1154,13 +1617,16 @@ internal sealed class Tunnel : IDisposable
 			},
 			StopTun = () => Task.Run(() => StopTun(log)),
 			Drop = c => { dropped.Add(c); if (active == c) active = null; Task.Run(() => Cleanup.DisposeAll(new[] { c }, 15000)); },
-			KeepLast = true, OnTunUp = c => TunReady?.Invoke(c), OnSwitch = c => TunSwitch?.Invoke(c),
+			OnTunUp = c => TunReady?.Invoke(c), OnSwitch = c => TunSwitch?.Invoke(c),
+			// 0.12.0-e203: data-check window by method type and measured speed (12–20 s, was a fixed 8 s); a method that got a TUN but failed
+			// the data check is demoted on this network (scan cache forgotten on disk — it survived reboots —, 10 min out of the races)
+			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),
+			OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),
 		};
 		try
 		{
 			var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);
 			if (got != null) { active = cand; return got; }
-			if (gate.KeptWithoutData && cand != null) { active = cand; StartedWithoutData = true; return cand.Trace; }
 		}
 		finally
 		{
@@ -1172,18 +1638,47 @@ internal sealed class Tunnel : IDisposable
 		var last = lastV?.Last;
 		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
 		// پیام E203 اول معیار ردشده را می‌گوید، بعد خلاصهٔ آزمون؛ TUN در این لحظه پایین است (اینترنت مستقیم کار می‌کند)
-		throw new RahException(Err.NoSystemTraffic, $"{lastV?.Why ?? gate.LastWhy}؛ {exit}؛ {(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}؛ VPN/پروکسی دیگر را ببندید");
+		// 0.12.0-e203: the hint comes first (the short error banner shows only the start) and names the real cause; «close other VPN/proxy»
+		// only when the check saw a leak (exit = own IP / Iran), never for a data-check timeout
+		bool leak = (lastV?.Why ?? "").StartsWith(TunCheck.CritExit, StringComparison.Ordinal);
+		throw new RahException(Err.NoSystemTraffic, $"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {lastV?.Why ?? gate.LastWhy}؛ {exit}؛ {(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}");
+	}
+
+	/// <summary>
+	/// 0.12.0-e203: a method whose TUN came up but whose in-tunnel data check failed. Its scanned endpoints for this network are forgotten
+	/// on disk (BPB / BPB-NAT64 / warpscout / scan-cache.txt — before, only the in-memory FreshScan flag was set, so after an app restart or a
+	/// reboot the same cached endpoints were picked again), and when the race had alternatives it sits out the races on this network for
+	/// <see cref="RouteCuts.CooldownSec"/> (same rule as a route cut; all cut → all run).
+	/// </summary>
+	internal static void DemoteAfterDataFail(Candidate c, bool alternatives, string uplink, IProgress<string> log)
+	{
+		if (c == null) return;
+		if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now); log?.Report($"{c.Name} آزمون داده داخل تونل را رد کرد → {RouteCuts.CooldownSec / 60:0} دقیقه روی این شبکه در مسابقه نیست"); }
+		_ = Task.Run(() => { var m = ForgetScanCache(c, uplink); if (m != null) log?.Report(m); });
+	}
+
+	/// <summary>0.12.0-e203: forget this method's scanned endpoints for the network (null = nothing cached). Same stores as the route-cut path in MainForm.</summary>
+	internal static string ForgetScanCache(Candidate a, string uplink)
+	{
+		if (a?.ScanPeer == null) return null;
+		const string tail = " با رد آزمون داده کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند";
+		if (a.ScanKey == BpbPlan.ScanKey) return BpbWarpScan.Forget(uplink) ? "نشانی‌های BPB-Warp-Scanner این شبکه" + tail : null;
+		if (BpbPlan.Nat64CcOfScanKey(a.ScanKey) is string cc) return BpbWarpScan.Forget(uplink, cc) ? $"نشانی‌های BPB-Warp-Scanner دروازهٔ NAT64 {cc} این شبکه" + tail : null;
+		if (WarpscoutPlan.KeyOfScanKey(a.ScanKey) is string ws) return WarpscoutScan.Forget(uplink, ws) ? $"نشانی‌های MASQUE (warpscout، {ws}) این شبکه" + tail : null;
+		if (a.ScanKey != null && a.ScanPeer is ScanPlan.Ep ep) return EndpointScan.ForgetPeer(a.ScanKey, ep) ? $"نشانی {ep} ({a.ScanKey})" + tail : null;
+		return null;
 	}
 
 	/// <summary>0.11.5-test: نوشتن پیکربندی sing-box برای این روش، اجرای آن و صبر تا کارت TUN بالا بیاید (حداکثر ۲۰ ثانیه).</summary>
-	async Task StartTunAsync(Candidate c, bool irDirect, IProgress<string> log, CancellationToken ct)
+	async Task StartTunAsync(Candidate c, bool irDirect, IProgress<string> log, CancellationToken ct, bool recovery = false)
 	{
 		string cfg = Path.Combine(Paths.Root, "sing-box.json");
 		// v0.11.0 (رفع E203 کاذب NAT64): شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم — sing-box مستقیم به SOCKS موتور rah-outline وصل است:
 		// ۱) DNS سیستم با UDP از داخل همان SOCKS به خود موتور می‌رود؛ ۲) پیشوندهای /96 دروازه‌های NAT64 از TUN بیرون می‌مانند.
-		bool engineDirect = c.Outline && !c.Psiphon;
+		bool engineDirect = c.EngineDirect;
 		bool hybrid = c.Hybrid;
-		string[] v6Exclude = engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null;
+		// 0.12.0-scan-window: + every IPv6 endpoint the method's own engines dial (xray BPB / aether over NAT64) as /128 (V6Bypass)
+		string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass());
 		// 0.11.6 (رفع «اتصال فوری بعد از قطع شکست می‌خورد/اینترنت را می‌برد»): sing-box شناسهٔ کارت را از نامش می‌سازد و اگر کارت
 		// هم‌نامِ در حال حذف هنوز باشد همان را باز می‌کند (مسیرهای کهنه، «already exists»). هر TUN تازه نامی می‌گیرد که الان نیست.
 		string tunName = TunTeardown.PickName(OurAdapterNames(), lastTunName);
@@ -1191,7 +1686,15 @@ internal sealed class Tunnel : IDisposable
 		while (OurAdapterNames().Contains(tunName, StringComparer.OrdinalIgnoreCase) && goneSw.ElapsedMilliseconds < TunTeardown.GoneWaitMs) await Task.Delay(150, ct);
 		if (goneSw.ElapsedMilliseconds > 300) log.Report($"… صبر برای حذف کامل کارت قبلی ({goneSw.Elapsed.TotalSeconds:0.0} ثانیه)");
 		lastTunName = tunName; currentTunName = tunName;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk), new UTF8Encoding(false)); }
+		// 0.12.0-cf: «مسیر کلادفلر» of a manual mode — the front runs outside the TUN (its rah-outline/ciadpi are our engines → direct), sing-box
+		// sends Cloudflare's ranges (TCP 80/443) to it; everything else, and every edge failure, goes through this method's SOCKS
+		bool onlySplit = Split.OnlyMode && Split.Active;
+		bool cfWant = CfPlan.Runs(connMode, Methods.Route(CfPlan.Key(connMode)), c.Hybrid, c.Direct && c.Pure, onlySplit);
+		// fix (CI 50738275278, engine-kill gate): off → the front is never touched or waited for; on → its wait is bounded (CfPlan.FrontWaitMs),
+		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
+		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct, recovery);
+		c.CfFront = cfUp;
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp)), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();
@@ -1205,6 +1708,53 @@ internal sealed class Tunnel : IDisposable
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
 		log.Report($"کارت TUN بالا آمد («{tunName}»، {tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
+	}
+
+	/// <summary>
+	/// 0.12.0-cf: start / keep / restart / stop the Cloudflare front for method c (CfPlan.FrontStep). True when the front is up for c
+	/// (its SOCKS port listens). A front that does not come up never blocks the connection: the method runs alone (logged).
+	/// </summary>
+	async Task<bool> EnsureFrontAsync(bool want, Candidate c, int waitMs, IProgress<string> log, CancellationToken ct, bool recovery = false)
+	{
+		var f = cfFront;
+		switch (CfPlan.FrontStep(want, f != null, f != null && !f.Exited, cfFrontFor, c.Port))
+		{
+			case CfPlan.Step.None: return false;
+			case CfPlan.Step.Keep: return true;
+			case CfPlan.Step.Stop: StopFront(); return false;
+			case CfPlan.Step.Restart: StopFront(); break;
+		}
+		string exe = Paths.Engine("rah-outline.exe"), dpi = Paths.Engine("ciadpi.exe");
+		if (!File.Exists(exe) || !File.Exists(dpi)) { log?.Report("⚠ مسیر کلادفلر: rah-outline.exe/ciadpi.exe پیدا نشد؛ همهٔ سایت‌ها از " + c.Name); return false; }
+		var sw = Stopwatch.StartNew();
+		WaitPortFree(CfPlan.FrontPort, waitMs);
+		try
+		{
+			string dir = Path.Combine(Paths.Root, "id", CfPlan.LogName);
+			Directory.CreateDirectory(dir);
+			cfFront = new Proc(exe, CfPlan.FrontArgs(c.Port, dpi, dir, BpbWarpScan.NetKey(NetWatch.UplinkId)), CfPlan.LogName);
+			cfFrontFor = c.Port;
+		}
+		catch (Exception ex) { cfFront = null; cfFrontFor = 0; log?.Report("⚠ مسیر کلادفلر اجرا نشد (" + ex.Message + ")؛ همهٔ سایت‌ها از " + c.Name); return false; }
+		// 0.12.0-cf-leak fix (field log 2026-12-21 line 19: «بالا نیامد (… | ----)» = alive but not one line written): on a connect the wait
+		// counts from the spawn (the port-free wait no longer eats it) and a silent cold start (first launch, antivirus scan) gets CfPlan.ColdStartMs
+		var spawned = Stopwatch.StartNew();
+		while (true)
+		{
+			var fr = cfFront;
+			if (fr == null || fr.Exited) break;
+			if (!CfPlan.KeepWaiting(sw.ElapsedMilliseconds, spawned.ElapsedMilliseconds, waitMs, recovery, fr.Spoke)) break;
+			if (PortListening(CfPlan.FrontPort)) { log?.Report(CfPlan.UpLine(c.Name, c.Port, sw.Elapsed.TotalSeconds)); return true; }
+			await Task.Delay(100, ct);
+		}
+		log?.Report("⚠ مسیر کلادفلر بالا نیامد (" + LastLines(CfPlan.LogName, 2) + ")؛ همهٔ سایت‌ها از " + c.Name);
+		StopFront();
+		return false;
+	}
+	void StopFront() { var f = cfFront; cfFront = null; cfFrontFor = 0; try { f?.Dispose(); } catch { } }
+	static bool PortListening(int port)
+	{
+		try { return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port); } catch { return false; }
 	}
 
 	/// <summary>
@@ -1240,15 +1790,41 @@ internal sealed class Tunnel : IDisposable
 		}
 	}
 
-	/// <summary>0.11.6: اجرای دوبارهٔ موتور روش فعال (TUN می‌ماند). false اگر تونل/روشی نیست.</summary>
-	internal bool RestartEngine(IProgress<string> log)
+	// ── 0.12.0-test engine recovery steps (EngineRecovery): TUN down → engine restarted outside the tunnel → data through its SOCKS → TUN back → data through it ──
+	/// <summary>The TUN and its routes come down; the method's engine keeps running.</summary>
+	internal Task StopTunForRecovery(IProgress<string> log) => Task.Run(() => StopTun(log));
+	/// <summary>Restart the active method's engine (the TUN is down, so it starts outside the tunnel). False if no method.</summary>
+	internal bool RestartEngineOutside(IProgress<string> log, int attempt = 0)
 	{
-		var a = active; if (a == null || singBox == null || singBox.Exited) return false;
+		var a = active; if (a == null) return false;
 		var sw = Stopwatch.StartNew();
-		a.Restart();
-		log?.Report($"موتور {a.Name} دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)؛ TUN بالا ماند");
+		a.Restart(attempt);
+		log?.Report($"موتور {a.Name} بیرون از تونل دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه، {(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")})");
 		return true;
 	}
+	/// <summary>One end-to-end HTTPS request through the active engine's SOCKS (no TUN).</summary>
+	internal Task<bool> EngineSocksPassesAsync(CancellationToken ct)
+	{
+		var a = active; if (a == null) return Task.FromResult(false);
+		return RaceProbe.EndToEndAsync(a.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);
+	}
+	/// <summary>Bring the TUN back for the active engine (same split/irDirect settings as the connection).</summary>
+	internal Task StartTunForRecovery(IProgress<string> log, CancellationToken ct)
+	{
+		var a = active ?? throw new InvalidOperationException("no active method");
+		return StartTunAsync(a, connIrDirect, log, ct, recovery: true);
+	}
+	/// <summary>
+	/// In-tunnel data check after the recovery: system traffic through the TUN within <see cref="RecoveryTunWindowMs"/> (0.12.0-e203; was 8 s).
+	/// 0.12.0-test fast recovery: hedged (EngineRecovery.FirstTrueAsync) — a new 2.5 s check every 500 ms, two at once, first success wins;
+	/// was one 3 s check, then 500 ms pause, one after the other. Stops at once when sing-box is gone.
+	/// </summary>
+	internal const int TunCheckEveryMs = 500, TunCheckMs = 2500, TunCheckInFlight = 2;
+	/// <summary>0.12.0-e203: the recovery's in-tunnel check gets the same type floor as the connect's data check (was the fixed 8 s for every method).</summary>
+	internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, a.Hybrid || (a.Outline && !a.Psiphon)), 0);
+	internal Task<bool> TunPassesAsync(CancellationToken ct)
+		=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight, null, ct,
+			stop: () => { var sb = singBox; return sb == null || sb.Exited; });
 
 	/// <summary>v0.12.0: وضعیت مسیرهای موتور ترکیبی برای لاگ و پیام خطا.</summary>
 	internal static async Task<string> HybridLine(Candidate c, CancellationToken ct)
@@ -1280,6 +1856,9 @@ internal sealed class Tunnel : IDisposable
 		if (active == null || singBox == null) return Err.SingBoxDied;
 		if (singBox.Exited) return Err.SingBoxDied;
 		if (!active.EngineAlive) return Err.EngineDied;
+		// 0.12.0-cf: the Cloudflare front of a combined method died → engine death (recovery; StartTun brings the front back)
+		var fr = cfFront;
+		if (CfPlan.FrontDead(fr != null, fr != null && fr.Exited)) return Err.EngineDied;
 		return null;
 	}
 
@@ -1315,10 +1894,12 @@ internal sealed class Tunnel : IDisposable
 		// 0.11.6: قطع موازی — sing-box (Ctrl+C، حداکثر ۳ ثانیه، بعد اجباری) و موتور روش هم‌زمان بسته می‌شوند (قبلاً پشت‌سرهم، تا ۱۲+۸ ثانیه)
 		var sw = Stopwatch.StartNew();
 		var sb = singBox; var a = active; singBox = null; active = null; currentTunName = null;
+		var fr = cfFront; cfFront = null; cfFrontFor = 0; // 0.12.0-cf: the Cloudflare front closes with the method (Ctrl+C: ciadpi writes its memory)
 		bool had = sb != null;
 		var jobs = new List<Task>(); bool forced = false;
 		if (sb != null) jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));
 		if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
+		if (fr != null) jobs.Add(Task.Run(() => fr.StopGracefully(TunTeardown.StopWaitMs)));
 		try { Task.WaitAll(jobs.ToArray(), 15000); } catch { }
 		if (!had && !TunPresent()) return;
 		NetFix.AfterStop(log, sw, probe: repair, forced: forced);

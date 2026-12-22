@@ -21,7 +21,14 @@ jobs:
           Pin sbx.zip 61b1041bf371c8c275fca15987419110a1a4f4fae3221d89b40c6b4b84cb9924
           Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wtx.zip
           Pin wtx.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
-          Expand-Archive aw.zip -DestinationPath aw -Force; Expand-Archive sbx.zip -DestinationPath sbx -Force; Expand-Archive wtx.zip -DestinationPath wtx -Force
+          # 0.12.0: Xray-core exactly as BPB-Warp-Scanner v1.1.1 ships it (bia-pain-bache/Xray-core v25.5.16) for the BPB WARP scan + WireGuard engine
+          Invoke-WebRequest https://github.com/bia-pain-bache/Xray-core/releases/download/v25.5.16/Xray-windows-amd64.zip -OutFile xr.zip
+          Pin xr.zip 09d7a8b46bde7c9fade3994a6638e57b746b283b2d34fbcff16093c69ca01621
+          # 0.12.0: warpscout v0.19.0 (vernette/warpscout, MIT) — the MASQUE (masque-h2) endpoint scan
+          Invoke-WebRequest https://github.com/vernette/warpscout/releases/download/v0.19.0/warpscout_0.19.0_windows_amd64.zip -OutFile ws.zip
+          Pin ws.zip 94116bf3a5f1a27e9c042693254b1461c90fb97e699bbc9649a730955343f804
+          Expand-Archive ws.zip -DestinationPath wsx -Force
+          Expand-Archive aw.zip -DestinationPath aw -Force; Expand-Archive sbx.zip -DestinationPath sbx -Force; Expand-Archive wtx.zip -DestinationPath wtx -Force; Expand-Archive xr.zip -DestinationPath xr -Force
           New-Item -ItemType Directory engines -Force | Out-Null
           Copy-Item aw/aether.exe engines/aether.exe -Force
           Copy-Item aw/pt/psiphon-tunnel-core.exe engines/psiphon-tunnel-core.exe -Force
@@ -30,6 +37,22 @@ jobs:
           Pin engines/aether.exe 873c855b5ea9a4463ffc40f0e735c6e78ee3a87047ff5c4b4aa8004a223bf608
           Pin engines/sing-box.exe 314ef85ceff7a847c8c44d99cbfabfb906b1c00e227655ad38b1dbbb2aa563a3
           Pin engines/wintun.dll e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce
+          Copy-Item xr/xray.exe engines/xray.exe -Force; Copy-Item xr/LICENSE engines/xray.LICENSE-MPL-2.0.txt -Force
+          # 0.12.0 licence review (2026-12-22): every bundled binary ships with its own licence text (Aether is AGPL-3.0, Psiphon / sing-box GPL-3.0, wintun its prebuilt-binaries licence)
+          Copy-Item aw/LICENSES/aether-LICENSE.txt engines/aether.LICENSE-AGPL-3.0.txt -Force; Copy-Item aw/LICENSES/THIRD-PARTY-NOTICES.txt engines/aether.THIRD-PARTY-NOTICES.txt -Force
+          Copy-Item aw/LICENSES/psiphon-tunnel-core-LICENSE.txt engines/psiphon-tunnel-core.LICENSE-GPL-3.0.txt -Force; Copy-Item aw/LICENSES/psiphon-tunnel-core-THIRD-PARTY-NOTICES.txt engines/psiphon-tunnel-core.THIRD-PARTY-NOTICES.txt -Force
+          Copy-Item sbx/sing-box-1.14.7-windows-amd64/LICENSE engines/sing-box.LICENSE-GPL-3.0.txt -Force
+          Copy-Item wtx/wintun/LICENSE.txt engines/wintun.LICENSE.txt -Force
+          Copy-Item licenses/SOURCES.md engines/SOURCES.md -Force
+          Copy-Item licenses/BPB-Warp-Scanner-LICENSE.txt engines/BPB-Warp-Scanner.LICENSE-GPL-3.0.txt -Force; Copy-Item licenses/BPB-Warp-Scanner-NOTICE.md engines/BPB-Warp-Scanner.NOTICE.md -Force
+          Pin engines/xray.exe 529cdb840a27ffbc3194a55706b08dbe3ada88b70fa7d10b82be7cce247d6712
+          Copy-Item wsx/warpscout.exe engines/warpscout.exe -Force
+          Copy-Item licenses/warpscout-LICENSE.txt engines/warpscout.LICENSE-MIT.txt -Force; Copy-Item licenses/warpscout-NOTICE.md engines/warpscout.NOTICE.md -Force
+          # 0.12.0: the Google edge scan in rah-outline ports SenPaiScanner's method (MIT): its licence + NOTICE ship with the engine
+          Copy-Item licenses/SenPaiScanner-LICENSE.txt engines/SenPaiScanner.LICENSE-MIT.txt -Force; Copy-Item licenses/SenPaiScanner-NOTICE.md engines/SenPaiScanner.NOTICE.md -Force
+          Pin engines/warpscout.exe 232597a2bb66c687b8a1ed60edf370fdf6cd996e3d932f7af45c71dc61d90703
+          # 0.12.0-free-configs: «کانفیگ رایگان» downloads 0xRadikal/Free-v2ray-Configs lists (MIT): licence + NOTICE ship with the app
+          Copy-Item licenses/Free-v2ray-Configs-LICENSE.txt engines/Free-v2ray-Configs.LICENSE-MIT.txt -Force; Copy-Item licenses/Free-v2ray-Configs-NOTICE.md engines/Free-v2ray-Configs.NOTICE.md -Force
           Remove-Item engines/README.md -ErrorAction SilentlyContinue
           Get-ChildItem engines | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
       - uses: actions/setup-go@v5
@@ -42,7 +65,7 @@ jobs:
           go vet ./...; if ($LASTEXITCODE -ne 0) { exit 1 }
           go test ./...; if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
-          go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.9" -o ../../engines/rah-outline.exe .; if ($LASTEXITCODE -ne 0) { exit 1 }
+          go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.12.0" -o ../../engines/rah-outline.exe .; if ($LASTEXITCODE -ne 0) { exit 1 }
           Pop-Location
           Copy-Item src/outline/third_party/smart/LICENSE engines/rah-outline.LICENSE-Apache-2.0.txt -Force
           Get-FileHash engines/rah-outline.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
@@ -96,7 +119,7 @@ jobs:
         run: |
           dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config "-p:SourceRevisionId=${{ github.sha }}" 2>&1 | Tee-Object build.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.11.9*')) { throw "wrong version $v" }
+          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.12.0*')) { throw "wrong version $v" }
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe.config . -Force
       - name: sing-box config check (app-generated)
@@ -113,6 +136,12 @@ jobs:
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- nat64 > sb-nat64.json
           & engines/sing-box.exe check -c sb-nat64.json 2>&1 | Tee-Object -Append singbox-check.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # 0.12.0-scan-window: WireGuard over NAT64 — the engine's IPv6 endpoints as /128 route_exclude_address
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- wgnat64 > sb-wgnat64.json
+          & engines/sing-box.exe check -c sb-wgnat64.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $w = Get-Content sb-wgnat64.json -Raw | ConvertFrom-Json
+          if (-not ($w.inbounds[0].route_exclude_address -contains '2a01:4f9:c010:3f02:64:0:82f:457a/128')) { "NAT64 ENGINE ENDPOINT NOT OUTSIDE THE TUN"; exit 1 }
           # 0.11.6: TCP-only exit (Psiphon) rejects UDP at once, rotating TUN name, engine DNS = the user's network DNS
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- psiphon > sb-psiphon.json
           & engines/sing-box.exe check -c sb-psiphon.json 2>&1 | Tee-Object -Append singbox-check.log
@@ -145,6 +174,45 @@ jobs:
           $diff = Compare-Object $eng @($gr.domain_suffix)
           if ($diff) { "GOOGLE DOMAIN LISTS DIFFER (engine vs sing-box): $($diff | Out-String)"; exit 1 }
           if ((Get-Content sb-default.json -Raw) -match '"google"') { "DEFAULT CONFIG HAS THE GOOGLE ROUTE"; exit 1 }
+          # 0.12.0-test Cloudflare route (engine-side): rule order foreign-exit (WARP only) → Iranian direct → Google → final «proxy» (the
+          # hybrid engine, which sends Cloudflare-hosted sites to a clean edge + ByeDPI, WARP on failure); no rule may take Cloudflare
+          # addresses elsewhere (an ip_cidr rule other than the multicast reject) before the engine sees them.
+          $rules = @($hy.route.rules)
+          $iFx = [array]::FindIndex($rules, [Predicate[object]]{ param($x) $x.outbound -eq 'proxy' -and $x.domain_suffix -contains 'play.googleapis.com' })
+          $iG = [array]::FindIndex($rules, [Predicate[object]]{ param($x) $x.outbound -eq 'google' })
+          $iIr = [array]::FindIndex($rules, [Predicate[object]]{ param($x) $x.outbound -eq 'direct' -and ($x.domain_suffix -contains 'ir') })
+          if ($iFx -lt 0 -or $iG -lt 0 -or $iIr -lt 0 -or -not ($iFx -lt $iIr -and $iIr -lt $iG)) { "HYBRID RULE ORDER (foreign=$iFx ir=$iIr google=$iG)"; exit 1 }
+          if ($hy.route.final -ne 'proxy') { "HYBRID FINAL NOT THE ENGINE"; exit 1 }
+          $cidr = @($rules | Where-Object { $_.ip_cidr -and -not ($_.action -eq 'reject' -and ($_.ip_cidr -contains '224.0.0.0/3')) })
+          if ($cidr.Count -gt 0) { "HYBRID: an ip_cidr rule could take Cloudflare addresses away from the engine: $($cidr | ConvertTo-Json -Compress)"; exit 1 }
+          $cf = (& engines/rah-outline.exe -print-cloudflare-ranges) | Where-Object { $_ }
+          if ($cf.Count -ne 22 -or -not ($cf -contains '104.16.0.0/13') -or -not ($cf -contains '2606:4700::/32')) { "ENGINE CLOUDFLARE RANGES: $($cf -join ' ')"; exit 1 }
+          "hybrid rule order ok (foreign-exit $iFx < ir $iIr < google $iG < final proxy; $($cf.Count) Cloudflare ranges in the engine)" | Tee-Object -Append singbox-check.log
+          # 0.12.0-cf stage 2: a manual method (WireGuard 10813) combined with «مسیر کلادفلر» — Cloudflare's ranges (TCP 80/443) → the front
+          # (rah-outline -mode cf, 10880) after the app / Iran rules, the rest → the method; same ranges as the engine; none in only-mode
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- cf > sb-cf.json
+          & engines/sing-box.exe check -c sb-cf.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $cj = Get-Content sb-cf.json -Raw | ConvertFrom-Json
+          $co = $cj.outbounds | Where-Object { $_.tag -eq 'cf' }
+          if ($co.type -ne 'socks' -or $co.server_port -ne 10880) { "CF FRONT OUTBOUND MISSING"; exit 1 }
+          if (($cj.outbounds | Where-Object { $_.tag -eq 'proxy' }).server_port -ne 10813 -or $cj.route.final -ne 'proxy') { "CF: THE REST NOT THROUGH THE METHOD"; exit 1 }
+          $crs = @($cj.route.rules)
+          $iC = [array]::FindIndex($crs, [Predicate[object]]{ param($x) $x.outbound -eq 'cf' })
+          $iCir = [array]::FindIndex($crs, [Predicate[object]]{ param($x) $x.outbound -eq 'direct' -and ($x.domain_suffix -contains 'ir') })
+          if ($iC -lt 0 -or $iCir -lt 0 -or $iC -lt $iCir) { "CF RULE ORDER (ir=$iCir cf=$iC)"; exit 1 }
+          $cr = $crs[$iC]
+          if ($cr.network -ne 'tcp' -or ((@($cr.port) | Sort-Object) -join ',') -ne '80,443') { "CF RULE NOT TCP 80/443: $($cr | ConvertTo-Json -Compress)"; exit 1 }
+          $cdiff = Compare-Object $cf @($cr.ip_cidr)
+          if ($cdiff) { "CLOUDFLARE RANGES DIFFER (engine vs sing-box): $($cdiff | Out-String)"; exit 1 }
+          $cfApp = (dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- cfranges) | Where-Object { $_ }
+          if (Compare-Object $cf $cfApp) { "CLOUDFLARE RANGES DIFFER (engine vs CfPlan)"; exit 1 }
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- cfonly > sb-cf-only.json
+          & engines/sing-box.exe check -c sb-cf-only.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ((Get-Content sb-cf-only.json -Raw | ConvertFrom-Json).route.rules | Where-Object { $_.outbound -eq 'cf' }) { "CF RULE IN ONLY-MODE (captures other apps)"; exit 1 }
+          if ((Get-Content sb-default.json -Raw) -match '"cf"') { "DEFAULT CONFIG HAS THE CLOUDFLARE FRONT"; exit 1 }
+          "cf config ok (front 10880, rule $iC after ir $iCir, $($cf.Count) ranges = engine = CfPlan, none in only-mode)" | Tee-Object -Append singbox-check.log
           # split «only these through the tunnel» + hybrid: no global Google rule / QUIC reject (other apps stay direct)
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- hybridonly > sb-hybrid-only.json
           & engines/sing-box.exe check -c sb-hybrid-only.json 2>&1 | Tee-Object -Append singbox-check.log
@@ -161,8 +229,16 @@ jobs:
           $r = & engines/sing-box.exe rule-set match -f binary engines/geosite-ir.srs google.com 2>&1; if ($r -match 'match') { "RULE FALSE-POSITIVE google.com"; exit 1 }
           $r = & engines/sing-box.exe rule-set match -f binary engines/geoip-ir.srs 2.144.0.1 2>&1; if (-not ($r -match 'match')) { "GEOIP MISS"; exit 1 }
           if (-not (Select-String -Path sb-split.json -Pattern 'geoip-ir' -Quiet)) { "IR RULES NOT IN CONFIG"; exit 1 }
-          if (-not (Select-String -Path sb-default.json -Pattern 'rah-outline.exe' -Quiet)) { "OUTLINE ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
-          if (-not (Select-String -Path sb-default.json -Pattern 'ciadpi.exe' -Quiet)) { "BYEDPI ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
+          # 0.12.0-e203b: our engines go around the TUN by FULL PATH of our engines folder (process_path_regex); the same file name
+          # elsewhere (another VPN's xray.exe / sing-box.exe, e.g. MLM VPN) must stay inside the tunnel. Checked with the real paths.
+          $dj = Get-Content sb-default.json -Raw | ConvertFrom-Json
+          $dr = @($dj.route.rules | Where-Object { $_.outbound -eq 'direct' -and $_.process_path_regex })
+          $ed = (Resolve-Path engines).Path
+          foreach ($e in 'aether','sing-box','psiphon-tunnel-core','rah-outline','ciadpi','xray','warpscout') {
+            if (-not ($dr.process_path_regex | Where-Object { "$ed\$e.exe" -match $_ })) { "OUR $e.exe NOT EXCLUDED FROM TUN ($ed)"; exit 1 }
+            if ($dr.process_path_regex | Where-Object { "C:\Program Files\MLM VPN\$e.exe" -match $_ }) { "ANOTHER APP'S $e.exe EXCLUDED FROM TUN"; exit 1 }
+          }
+          if (@(@($dj.route.rules) + @($dj.dns.rules) | Where-Object { $_.process_name -match '^(aether|sing-box|psiphon-tunnel-core|rah-outline|ciadpi|xray|warpscout)\.exe$' }).Count) { "ENGINE MATCHED BY BARE NAME"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
       - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
         env: { RAH_SUITE: net }
@@ -174,6 +250,38 @@ jobs:
         shell: pwsh
         timeout-minutes: 16
         run: ./tools/hybridtest.ps1
+      - name: BPB-Warp-Scanner configs on the real xray.exe (xray run -test) + live BPB scan from the runner (real WARP registration, real noise; informational timing vs the 0.11.9 handshake scan)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:RAH_BPB_CFGOUT = "$PWD/bpbcfg"
+          dotnet run --project tools/bpbtest/bpbtest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object bpb-xray.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($c in Get-ChildItem bpbcfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append bpb-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED $($c.Name)" | Tee-Object -Append bpb-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append bpb-xray.log }
+          $env:RAH_BPB_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_BPB_N = '100'; $env:RAH_OLDSCAN = '1'
+          dotnet run --no-build --project tools/bpbtest/bpbtest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append bpb-xray.log
+          exit 0
+      - name: Free configs on the real xray.exe (0.12.0-free-configs — generated scan / engine configs pass xray run -test) + live pick from the runner (real lists, handshakes, xray, exit check, download; informational)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:RAH_FREE_CFGOUT = "$PWD/freecfg"
+          dotnet run --project tools/freetest/freetest.csproj --configfile NuGet.Config 2>&1 | Tee-Object free-xray.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($c in Get-ChildItem freecfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append free-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED FREE $($c.Name)" | Tee-Object -Append free-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append free-xray.log }
+          $env:RAH_FREE_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_FREE_LIVE = 'auto'
+          dotnet run --no-build --project tools/freetest/freetest.csproj 2>&1 | Select-String 'LIVE|FAIL|ALL FREE' | Tee-Object -Append free-xray.log
+          exit 0
+      - name: warpscout on the real warpscout.exe (v0.19.0 accepts our exact scan / NAT64 / find-sni flags) + live masque-h2 scan from the runner (real registration, in-tunnel check; informational)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:RAH_WARPSCOUT = "$PWD/engines/warpscout.exe"
+          dotnet run --project tools/wstest/wstest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object warpscout-real.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:RAH_WS_LIVE = '1'
+          dotnet run --no-build --project tools/wstest/wstest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append warpscout-real.log
+          exit 0
       - name: Engine help output
         shell: pwsh
         continue-on-error: true
@@ -232,6 +340,16 @@ jobs:
         # normally ~9 min; 20 so a hang is killed inside the 60-min job budget and logs/shots/zip still upload
         timeout-minutes: 20
         run: ./tools/guitest.ps1
+      - name: Engine-kill timing gate (0.12.0-test fast recovery — GUI test engine kill → TUN/routes gone <= 1.5 s, connected again <= 5 s; enforced)
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        run: |
+          $l = Get-Content gui-test.log -ErrorAction SilentlyContinue | Select-String 'ENGINE_KILL routes_gone_after=(-?[\d.,]+)s recovered_after=(-?[\d.,]+)s' | Select-Object -Last 1
+          if (-not $l) { "::warning::GUI test did not reach the engine-kill check (no connection on this runner); timing not measured"; exit 0 }
+          $g = [double]($l.Matches[0].Groups[1].Value -replace ',', '.'); $r = [double]($l.Matches[0].Groups[2].Value -replace ',', '.')
+          "engine kill: routes gone after $g s (limit 1.5), connected again after $r s (limit 5)"
+          if ($g -lt 0 -or $g -gt 1.5) { "::error::TUN/routes not gone within 1.5 s after the engine kill ($g s)"; exit 1 }
+          if ($r -lt 0 -or $r -gt 5) { "::error::not connected again within 5 s after the engine kill ($r s)"; exit 1 }
       - name: Package
         env: { RAH_SUITE: post }
         if: always()
@@ -240,7 +358,9 @@ jobs:
           New-Item -ItemType Directory pkg -Force | Out-Null
           Copy-Item VPN-Engine-v8.exe,VPN-Engine-v8.exe.config -Destination pkg -ErrorAction SilentlyContinue
           Copy-Item engines -Destination pkg -Recurse
-          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
+          Copy-Item LICENSE pkg/LICENSE-RahVPN-GPL-3.0.txt -Force; Copy-Item src/app/OFL.txt pkg/Vazirmatn-font.LICENSE-OFL-1.1.txt -Force
+          foreach ($f in 'LICENSE-RahVPN-GPL-3.0.txt','Vazirmatn-font.LICENSE-OFL-1.1.txt','engines/aether.LICENSE-AGPL-3.0.txt','engines/psiphon-tunnel-core.LICENSE-GPL-3.0.txt','engines/sing-box.LICENSE-GPL-3.0.txt','engines/wintun.LICENSE.txt','engines/SOURCES.md') { if (-not (Test-Path "pkg/$f")) { throw "$f missing from package" } }
+          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md','SenPaiScanner.LICENSE-MIT.txt','SenPaiScanner.NOTICE.md','Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: RahVPN-Windows-x64-build, path: pkg }
@@ -248,11 +368,11 @@ jobs:
         env: { RAH_SUITE: post }
         shell: pwsh
         run: |
-          New-Item -ItemType Directory RahVPN-0.11.9-test -Force | Out-Null
-          Copy-Item pkg/* RahVPN-0.11.9-test -Recurse -Force
-          Compress-Archive -Path RahVPN-0.11.9-test -DestinationPath RahVPN-0.11.9-test-Windows-x64.zip -Force
+          New-Item -ItemType Directory RahVPN-0.12.0-test -Force | Out-Null
+          Copy-Item pkg/* RahVPN-0.12.0-test -Recurse -Force
+          Compress-Archive -Path RahVPN-0.12.0-test -DestinationPath RahVPN-0.12.0-test-Windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.11.9-test-Windows-x64, path: RahVPN-0.11.9-test-Windows-x64.zip }
+        with: { name: RahVPN-0.12.0-test-Windows-x64, path: RahVPN-0.12.0-test-Windows-x64.zip }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-logs, path: '*.log' }
@@ -295,7 +415,7 @@ jobs:
     # Tests-plus: race / E203 / E102 thread-pool / endpoint-scan unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -307,7 +427,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Method race unit test (0.11.5 budget 10/20/30 s/unlimited never exceeded, ping per family, HTTPS delay + 256 KB bandwidth test, loss only with >=8 samples, near-tie WARP/first; REPRO first-connected-wins and run-4 Psiphon NL must fail) + mutants, net8 and net48
         shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 20   # 0.12.0-e203: 97 race mutants (was 72)
         run: |
           ./tools/suite/both.ps1 tools/racetest/racetest.csproj race-test.log   # net48 + net8 built at once, run one after the other
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -329,9 +449,69 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./tools/scanmutants.ps1 2>&1 | Tee-Object -Append scan-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: BPB-Warp-Scanner port unit test (0.12.0 — BPB constants and Iran noise, endpoint generation, network-quality 3/5/7 tries, registration parse, Xray scan/engine configs, real-delay schedule with a fake xray, per-network cache) + mutants, net8 and net48
+        shell: pwsh
+        # 0.12.0-test: 33 mutants (NAT64 on BPB added 12); 24 took 12 min on the runner (CI 50510595499) → 25 min
+        # 0.12.0-scan-window: 47 mutants (+14 scan window) and a longer runtime scenario; 33 took 16 min (CI 50809431415) → 40 min
+        timeout-minutes: 40
+        run: |
+          ./tools/suite/both.ps1 tools/bpbtest/bpbtest.csproj bpb-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/bpbmutants.ps1 2>&1 | Tee-Object -Append bpb-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: warpscout MASQUE scan unit test (0.12.0 — masque-h2 + in-tunnel check (-P), Iran SNI then find-sni, JSON parse, NAT64 via -target, engine args = scanned endpoint + proven SNI, per-network cache, xray/warpscout outside the TUN; fake warpscout) + mutants, net8 and net48
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          ./tools/suite/both.ps1 tools/wstest/wstest.csproj ws-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/wsmutants.ps1 2>&1 | Tee-Object -Append ws-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-logs-unit-race, path: '*.log' }
+
+  unit-cf:
+    # 0.12.0-cf stage 2: «مسیر کلادفلر» as a manual option combined with every manual method (CfPlan / Methods / SingBoxConfig + app
+    # wiring) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Cloudflare route manual combination unit test (0.12.0-cf — every manual mode, default off, never Auto/Hybrid/serverless Direct, never «مستقیم», front start/keep/restart/stop, dead front = engine death, sing-box rule, settings, UI row + app wiring) + mutants, net8
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          dotnet run --project tools/cftest/cftest.csproj --configfile NuGet.Config 2>&1 | Tee-Object cf-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/cfmutants.ps1 2>&1 | Tee-Object -Append cf-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-cf, path: '*.log' }
+
+  unit-free:
+    # 0.12.0-free-configs: «کانفیگ رایگان» (FreeConfig / FreeConfigScan with a fake network + xray, Methods free.country, app wiring) +
+    # mutants; in parallel with build-test (compiles its own sources, no engines, no network)
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Free configs unit test (0.12.0-free-configs — vless/vmess/trojan/ss → Xray outbounds, raw GitHub → jsDelivr → disk cache, stage 1 handshake, stage 2 real request + exit country, stage 3 256 KB download, best + warm backups balancer, success history, scan-time budget, quick vs full, settings + UI + engine wiring) + mutants, net8
+        shell: pwsh
+        timeout-minutes: 45
+        run: |
+          dotnet run --project tools/freetest/freetest.csproj --configfile NuGet.Config 2>&1 | Tee-Object free-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/freemutants.ps1 2>&1 | Tee-Object -Append free-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-free, path: '*.log' }
 
   unit-stab:
     # Tests-plus: stability / telemetry+update / ping display / UI offscreen unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
@@ -385,7 +565,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-Windows-x64-build, path: RahVPN-0.11.9-test }
+        with: { name: RahVPN-Windows-x64-build, path: RahVPN-0.12.0-test }
       - uses: actions/download-artifact@v4
         with: { name: sb-configs, path: cfg }
       - name: Swap in arm64 sing-box + wintun (pinned)
@@ -397,19 +577,19 @@ jobs:
           Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wt.zip
           Pin wt.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
           Expand-Archive sb.zip sb -Force; Expand-Archive wt.zip wt -Force
-          Copy-Item sb/sing-box-1.14.7-windows-arm64/sing-box.exe RahVPN-0.11.9-test/engines/sing-box.exe -Force
-          Copy-Item wt/wintun/bin/arm64/wintun.dll RahVPN-0.11.9-test/engines/wintun.dll -Force
-          Get-ChildItem -Recurse RahVPN-0.11.9-test | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object arm64-files.log
+          Copy-Item sb/sing-box-1.14.7-windows-arm64/sing-box.exe RahVPN-0.12.0-test/engines/sing-box.exe -Force
+          Copy-Item wt/wintun/bin/arm64/wintun.dll RahVPN-0.12.0-test/engines/wintun.dll -Force
+          Get-ChildItem -Recurse RahVPN-0.12.0-test | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object arm64-files.log
           "arch: $env:PROCESSOR_ARCHITECTURE" | Tee-Object -Append arm64-files.log
       - name: sing-box arm64 check (app-generated configs)
         shell: pwsh
         run: |
-          & RahVPN-0.11.9-test/engines/sing-box.exe version 2>&1 | Tee-Object arm64-singbox.log
-          foreach ($c in Get-ChildItem cfg/*.json) { & RahVPN-0.11.9-test/engines/sing-box.exe check -c $c.FullName 2>&1 | Tee-Object -Append arm64-singbox.log; if ($LASTEXITCODE -ne 0) { exit 1 }; "OK $($c.Name)" | Tee-Object -Append arm64-singbox.log }
-          & RahVPN-0.11.9-test/engines/aether.exe --version 2>&1 | Tee-Object -Append arm64-singbox.log
+          & RahVPN-0.12.0-test/engines/sing-box.exe version 2>&1 | Tee-Object arm64-singbox.log
+          foreach ($c in Get-ChildItem cfg/*.json) { & RahVPN-0.12.0-test/engines/sing-box.exe check -c $c.FullName 2>&1 | Tee-Object -Append arm64-singbox.log; if ($LASTEXITCODE -ne 0) { exit 1 }; "OK $($c.Name)" | Tee-Object -Append arm64-singbox.log }
+          & RahVPN-0.12.0-test/engines/aether.exe --version 2>&1 | Tee-Object -Append arm64-singbox.log
       - name: App launch smoke test (x64 emulation, stays alive 30s)
         shell: pwsh
-        working-directory: RahVPN-0.11.9-test
+        working-directory: RahVPN-0.12.0-test
         run: |
           $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru
           Start-Sleep 30
@@ -421,16 +601,16 @@ jobs:
         shell: pwsh
         continue-on-error: true
         timeout-minutes: 10
-        working-directory: RahVPN-0.11.9-test
+        working-directory: RahVPN-0.12.0-test
         run: |
           Copy-Item -Recurse . ../guirun -Force
           Set-Location ../guirun
           & "$env:GITHUB_WORKSPACE/tools/guitest.ps1"
       - name: Package zip
         shell: pwsh
-        run: Compress-Archive -Path RahVPN-0.11.9-test -DestinationPath RahVPN-0.11.9-test-Windows-arm64.zip -Force
+        run: Compress-Archive -Path RahVPN-0.12.0-test -DestinationPath RahVPN-0.12.0-test-Windows-arm64.zip -Force
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.11.9-test-Windows-arm64, path: RahVPN-0.11.9-test-Windows-arm64.zip }
+        with: { name: RahVPN-0.12.0-test-Windows-arm64, path: RahVPN-0.12.0-test-Windows-arm64.zip }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -455,38 +635,38 @@ jobs:
 
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
-    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab]   # the universal zip only when every test job passed
+    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab, unit-cf, unit-free]   # the universal zip only when every test job passed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-0.11.9-test-Windows-x64, path: in }
+        with: { name: RahVPN-0.12.0-test-Windows-x64, path: in }
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-0.11.9-test-Windows-arm64, path: in }
+        with: { name: RahVPN-0.12.0-test-Windows-arm64, path: in }
       - name: Build universal zip
         run: |
           set -e
-          U=RahVPN-0.11.9-test-universal
+          U=RahVPN-0.12.0-test-universal
           mkdir -p $U ux ua
-          unzip -q in/RahVPN-0.11.9-test-Windows-x64.zip -d ux
-          unzip -q in/RahVPN-0.11.9-test-Windows-arm64.zip -d ua
-          mv ux/RahVPN-0.11.9-test $U/x64
-          mv ua/RahVPN-0.11.9-test $U/arm64
+          unzip -q in/RahVPN-0.12.0-test-Windows-x64.zip -d ux
+          unzip -q in/RahVPN-0.12.0-test-Windows-arm64.zip -d ua
+          mv ux/RahVPN-0.12.0-test $U/x64
+          mv ua/RahVPN-0.12.0-test $U/arm64
           cp tools/RahVPN.cmd $U/RahVPN.cmd
           test -f $U/x64/VPN-Engine-v8.exe && test -f $U/arm64/VPN-Engine-v8.exe
           test -f $U/x64/engines/sing-box.exe && test -f $U/arm64/engines/sing-box.exe
           grep -q $'\r' $U/RahVPN.cmd
-          zip -q -r -X RahVPN-0.11.9-test-Windows.zip $U
-          unzip -l RahVPN-0.11.9-test-Windows.zip
-          sha256sum RahVPN-0.11.9-test-Windows.zip in/*.zip
+          zip -q -r -X RahVPN-0.12.0-test-Windows.zip $U
+          unzip -l RahVPN-0.12.0-test-Windows.zip
+          sha256sum RahVPN-0.12.0-test-Windows.zip in/*.zip
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.11.9-test-Windows, path: RahVPN-0.11.9-test-Windows.zip }
+        with: { name: RahVPN-0.12.0-test-Windows, path: RahVPN-0.12.0-test-Windows.zip }
 
   suite-report:
     # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's
     # C:\RahVPN-build\full\report.html; artifact «suite-report».
-    needs: [build-test, unit-go, unit-race, unit-stab, windows-arm64, worker-test, windows-universal]
+    needs: [build-test, unit-go, unit-race, unit-stab, unit-cf, unit-free, windows-arm64, worker-test, windows-universal]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -496,6 +676,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { pattern: 'test-logs*', path: logs, merge-multiple: true }
         continue-on-error: true
+      - name: Suite workflow parser test (YAML trailing comments; REPRO run 50605305213 had no report) + mutants
+        shell: pwsh
+        run: |
+          ./tools/suite/workflowtest.ps1; if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/suite/workflowmutants.ps1; if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Suite report (report.html)
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }

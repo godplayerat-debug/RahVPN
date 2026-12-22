@@ -120,7 +120,8 @@ internal sealed class MainForm : Form
 	}
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)" };
+		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
+		"کانفیگ رایگان (سرورهای عمومی Xray)" }; // 0.12.0-free-configs: Mode.Free = 8
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
@@ -135,6 +136,13 @@ internal sealed class MainForm : Form
 	bool optLoading;
 	// v0.11.0: Visible پیش از نمایش فرم همیشه false برمی‌گرداند؛ چیدمان از این پرچم‌ها می‌خواند (نه از Visible)
 	bool optShown, optOutline, noteShown;
+	// 0.12.0-cf: «مسیر کلادفلر» row of every manual mode (CfPlan.Offered): sites on Cloudflare via a clean Cloudflare IP + ByeDPI, the rest through the method
+	// 0.12.0-free-route (owner's request 2026-12-22): the «مسیر کلادفلر» row is removed (no option, no setting, the front never starts)
+	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
+	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
+	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
+	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
+		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
 	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
 	readonly System.Windows.Forms.Timer remoteTimer = new() { Interval = 3600_000 }, beatTimer = new() { Interval = 600_000 };
@@ -283,21 +291,22 @@ internal sealed class MainForm : Form
 		look.DropDown.Renderer = new DarkRenderer();
 		// 0.11.5-test: «زمان اسکن» (۱۰ / ۲۰ / ۳۰ ثانیه / بدون محدودیت): سقف اتصال تا انتخاب روش، در خودکار و هر روش دستی (جدول ScanLevel)
 		var scanTime = new ToolStripMenuItem("زمان اسکن و انتخاب روش");
-		scanItems = ScanLevel.Options.Select(o => { var it = new ToolStripMenuItem(ScanLevel.For(o).Title) { Tag = o }; it.Click += (s, e) => SetScanSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		scanItems = ScanLevel.Options.Select(o => { var it = new ToolStripMenuItem(SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)) { Tag = o }; it.Click += (s, e) => SetScanSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		scanTime.DropDownItems.AddRange(scanItems);
 		scanTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)scanTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)scanTime.DropDown).ShowImageMargin = false;
 		scanTime.DropDown.Renderer = new DarkRenderer();
 		scanTime.DropDownOpening += (s, e) => { foreach (var it in scanItems) it.Checked = (int)it.Tag == Methods.ScanSeconds; };
 		// 0.11.6: «مهلت اتصال» (خودکار / ۳۰ / ۶۰ / ۹۰ / ۱۲۰ / ۱۸۰ ثانیه): سقف وصل شدن اولین روش، جدا از زمان اسکن
+		// 0.12.0-conn-time: + «پیش‌فرض: خودکار (حداقل ۱۰ ثانیه)» (انتخاب نه پیش از ثانیهٔ ۱۰)، ۱۰ و ۱۵ ثانیه؛ گزینهٔ پیش‌فرض هر منو «پیش‌فرض: …»
 		var waitTime = new ToolStripMenuItem("مهلت اتصال");
-		waitItems = ConnectWait.Options.Select(o => { var it = new ToolStripMenuItem(ConnectWait.Title(o)) { Tag = o }; it.Click += (s, e) => SetConnectSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		waitItems = ConnectWait.Options.Select(o => { var it = new ToolStripMenuItem(ConnectWait.MenuTitle(o)) { Tag = o }; it.Click += (s, e) => SetConnectSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		waitTime.DropDownItems.AddRange(waitItems);
 		waitTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)waitTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)waitTime.DropDown).ShowImageMargin = false;
 		waitTime.DropDown.Renderer = new DarkRenderer();
 		waitTime.DropDownOpening += (s, e) => { foreach (var it in waitItems) it.Checked = (int)it.Tag == Methods.ConnectSeconds; };
-		// 0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» — اسکن کامل تا پایان زمان اسکن و بعد بهترین، یا اسکن سریع و اتصال سریع (پیش‌فرض، رفتار قبلی)
+		// 0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» — اسکن کامل تا پایان زمان اسکن و بعد بهترین (0.12.0-conn-time: پیش‌فرض)، یا اسکن سریع و اتصال سریع
 		var kindMenu = new ToolStripMenuItem("نوع اتصال");
-		kindItems = new[] { false, true }.Select(f => { var it = new ToolStripMenuItem(ScanKind.Title(f)) { Tag = f }; it.Click += (s, e) => SetFullScan((bool)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
+		kindItems = new[] { false, true }.Select(f => { var it = new ToolStripMenuItem(ScanKind.MenuTitle(f)) { Tag = f }; it.Click += (s, e) => SetFullScan((bool)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		kindMenu.DropDownItems.AddRange(kindItems);
 		kindMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowImageMargin = false;
 		kindMenu.DropDown.Renderer = new DarkRenderer();
@@ -356,13 +365,15 @@ internal sealed class MainForm : Form
 		mode.Items.AddRange(ModeNames);
 		Controls.Add(mode);
 		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1) };
+		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
+		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1) };
 		chips = new Chip[chipDefs.Length];
-		int c4 = (W - 36 - 24) / 4;
+		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
-			var r = new Rectangle(18 + (k % 4) * (c4 + 8), k < 4 ? 530 : 570, c4, 34);
+			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34);
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
@@ -406,6 +417,8 @@ internal sealed class MainForm : Form
 			int ki = k; rgc.SelectedIndexChanged += (s, e) => PsRegionChanged(ki);
 		}
 		for (int k = 0; k < 2; k++) { int kj = k; rt[k].SelectedIndexChanged += (s, e) => RouteChanged(kj); }
+		freeLbl = OL("کشور کانفیگ"); freeCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), FreeCountries); freeDesc = OD();
+		freeCombo.SelectedIndexChanged += (s, e) => FreeChanged();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -432,6 +445,7 @@ internal sealed class MainForm : Form
 		// v0.11.2: استثنای هر کار زمان‌دار (async void) لاگ می‌شود؛ قبلاً به Application.ThreadException می‌رسید و هر ۵ ثانیه/هر ساعت
 		// یک MessageBox باز می‌کرد (مثلاً FormatException مقایسهٔ نسخه با رقم فارسی در CheckRemote)
 		watch.Tick += async (s, e) => await Guard("نگهبان", Watchdog);
+		Proc.AnyExited += OnProcExited; // 0.12.0-test fast recovery: engine / sing-box exit → watchdog at once (was: next 4 s tick)
 		clock.Tick += (s, e) => { try { Tick(); } catch (Exception ex) { Log(Err.Note(Err.Unexpected, "Tick: " + ex.GetType().Name + ": " + ex.Message)); } };
 		remoteTimer.Tick += async (s, e) => await Guard("بررسی نسخه", CheckRemote);
 		beatTimer.Tick += async (s, e) => await Guard("heartbeat", Beat);
@@ -439,7 +453,7 @@ internal sealed class MainForm : Form
 		Shown += async (s, e) => { var ur = UpdateClient.ReportLastResult(); if (ur != null) Log(ur); remoteTimer.Start(); beatTimer.Start(); telTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); await Guard("telemetry", TelTick); };
 		FormClosing += (s, e) =>
 		{
-			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; flowCts?.Cancel(); tunnel?.Dispose(null, false);
+			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; Proc.AnyExited -= OnProcExited; flowCts?.Cancel(); tunnel?.Dispose(null, false);
 			// بستن وسط «در حال اتصال»: موتورهای مسابقه هنوز تونل ندارند؛ همین‌جا بسته شوند تا بار بعد E404 نشود
 			try { if (Proc.KillStrays() > 0) { System.Threading.Thread.Sleep(300); Proc.KillStrays(); NetFix.Cleanup(false); } } catch { }
 		};
@@ -553,8 +567,8 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
-		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc }) l.ForeColor = Theme.Dim;
+		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, freeLbl, freeDesc }) if (l != null) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
 		about.LinkColor = Theme.Accent; about.ActiveLinkColor = Theme.Fg;
@@ -696,6 +710,7 @@ internal sealed class MainForm : Form
 		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
+		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc });
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -750,6 +765,7 @@ internal sealed class MainForm : Form
 			foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc })
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
+			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -774,6 +790,7 @@ internal sealed class MainForm : Form
 		if (rt != null)
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
+		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
 	}
@@ -1127,11 +1144,12 @@ internal sealed class MainForm : Form
 				foreach (var (rk, gk) in RouteSlots((Mode)mi))
 				{
 					var o = Methods.Find(rk == "hybrid.direct" ? Methods.HybridDirectRoutes : Methods.WarpRoutes, Methods.Route(rk));
-					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : ""));
+					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : o.Id == Methods.FreeRoute ? " • کشور کانفیگ رایگان: " + FreeConfig.Title(Methods.FreeCountry) : ""));
 				}
+				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
-			// 0.11.6: همین که TUN بالا آمد «متصل» (بدون انتظار آزمون عبور داده)؛ اگر آن آزمون رد شد و روش بعدی امتحان می‌شود، «در حال اتصال»
-			t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(State.On, $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده…"); method.Text = c.Title; });
+			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
+			t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده…"); method.Text = c.Title; });
 			t0.TunSwitch = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} داده رد نکرد؛ روش بعدی…"); method.Text = ""; });
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
@@ -1139,8 +1157,8 @@ internal sealed class MainForm : Form
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
 			busy = false;
-			health.Begin(t0.StartedWithoutData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time
-			SetState(t0.StartedWithoutData ? State.OnNoData : State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
+			health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time; 0.12.0-test: never starts without data (KeepLast removed)
+			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc); stExit.FlagCode = t?.Loc; stExit.Note = UiText.ExitNote(a.Hybrid); // 0.11.6 fix: ترکیبی → «گوگل/یوتیوب: مستقیم»
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
@@ -1184,19 +1202,27 @@ internal sealed class MainForm : Form
 	/// <summary>
 	/// نگهبان. 0.11.6: پایش پیوستهٔ عبور داده با LinkHealth (هر ۴ ثانیه؛ در وضعیت بد هر ۱٫۵ ثانیه):
 	///   • دو آزمون ناموفق پشت‌سرهم → «متصل ولی داده رد نمی‌کند» (دکمهٔ قرمز)؛ اولین آزمون موفق → همان لحظه حالت عادی.
-	///   • ترمیم سریع وقتی شبکهٔ فیزیکی بالاست: ۶ ثانیه بی‌داده → اجرای دوبارهٔ موتور (TUN می‌ماند)؛ ۲۸ ثانیه → مسابقهٔ تازه
+	///   • ترمیم سریع وقتی شبکهٔ فیزیکی بالاست: ۶ ثانیه بی‌داده → ترمیم موتور (0.12.0-test: EngineRecovery — TUN پایین، موتور بیرون از تونل، بعد TUN)؛ ۲۸ ثانیه → مسابقهٔ تازه
 	///     (حداکثر ۳ بار در ۵ دقیقه). برگشت شبکه بعد از قطع/تعویض و تونل هنوز بی‌داده → موتور همان لحظه دوباره اجرا می‌شود.
 	///   • موتور روش بسته شد → دوباره اجرا می‌شود (نه قطع)؛ sing-box بسته شد → اتصال دوبارهٔ خودکار (با همان سقف)، وگرنه قطع.
 	/// </summary>
-	DateTime dropAt; int engineRespawns; DateTime engineRespawnWindow;
+	DateTime dropAt;
+	/// <summary>
+	/// 0.12.0-test fast recovery (CI: TUN/routes gone 3.9 s after the engine kill, almost all of it the wait for the next watchdog tick):
+	/// a process exit runs the watchdog at once on the UI thread. The watchdog decides only from <see cref="Tunnel.ProcessHealth"/>, so an
+	/// exit we caused ourselves (teardown, race, recovery restart: busy / recovering) changes nothing.
+	/// </summary>
+	void OnProcExited(string name) => UiPost(() => { if (tunnel != null && wantConnected && !busy && !recovering) _ = Guard("نگهبان", Watchdog); });
 	async Task Watchdog()
 	{
 		if (tunnel == null || busy || recovering) return;
 		string h = tunnel.ProcessHealth();
+		// 0.12.0-test stability rule: engine died → TUN/routes down at once (normal internet), engine restarted outside the tunnel, TUN back only
+		// after data passed through its SOCKS and then through the TUN (EngineRecovery; cap RecoveryBudget.Max per 5 min)
 		if (h == Err.EngineDied && tunnel.Active != null)
 		{
-			if ((DateTime.Now - engineRespawnWindow).TotalMinutes > 5) { engineRespawnWindow = DateTime.Now; engineRespawns = 0; }
-			if (++engineRespawns <= 3) { TelClient.Report(Err.EngineRestart, "engine exited"); Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → موتور دوباره اجرا می‌شود (TUN بالا می‌ماند)"); await RecoverEngine("موتور بسته شده بود"); return; }
+			TelClient.Report(Err.EngineRestart, "engine exited"); Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → TUN پایین می‌آید (اینترنت عادی) و موتور بیرون از تونل دوباره اجرا می‌شود");
+			await RecoverEngine("موتور بسته شده بود"); return;
 		}
 		if (h == Err.SingBoxDied && wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
 		{
@@ -1222,9 +1248,10 @@ internal sealed class MainForm : Form
 		int gen = connGen; string name = tunnel.Active?.Name;
 		try
 		{
+			var sentAt = healthClock.Elapsed; // 0.12.0-test: a stall counts from when the failed probe was sent (LinkHealth.Probe sentAt)
 			bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);
 			if (gen != connGen || tunnel == null || busy || recovering) return; // نتیجهٔ کهنهٔ اتصال قبلی
-			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down);
+			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down, sentAt);
 			if (okData)
 			{
 				if (dropNoted)
@@ -1238,6 +1265,7 @@ internal sealed class MainForm : Form
 				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود.
 				// 0.11.6 fix: بدون await (نمونهٔ اول تا ۶ ثانیه مهلت دارد و نگهبان نباید منتظر آن بماند)
 				_ = MeasurePing();
+				_ = CfEdgeWatch(gen); // 0.12.0-cf-leak: say when Cloudflare-hosted sites start using the user's own address
 				return;
 			}
 			ShowPing(-1);
@@ -1259,6 +1287,29 @@ internal sealed class MainForm : Form
 			if (gen == connGen) probing = false;
 			if (tunnel != null && watch.Enabled) watch.Interval = health.NextDelayMs;
 		}
+	}
+
+	/// <summary>
+	/// 0.12.0-cf-leak (field report 2026-12-21): a combined method's Cloudflare front switches Cloudflare-hosted sites to the user's own
+	/// (Iranian) address when its first clean IP is ready, ~30-60 s after «connected», and the app said nothing — it looked like a silent
+	/// leak. The watchdog reads the front's stats (loopback, 1.5 s cap) on its healthy ticks and logs each change (CfPlan.EdgeNote).
+	/// </summary>
+	int cfEdgeIps = -1, cfEdgeGen = -1; bool cfEdgeBusy;
+	async Task CfEdgeWatch(int gen)
+	{
+		if (cfEdgeBusy || tunnel?.Active is not { CfFront: true }) return;
+		cfEdgeBusy = true;
+		try
+		{
+			var st = await OutlineStats.GetAsync(CfPlan.FrontPort, 1500, CancellationToken.None);
+			if (gen != connGen || tunnel == null) return;
+			if (cfEdgeGen != gen) { cfEdgeGen = gen; cfEdgeIps = -1; }
+			int now = CfPlan.EdgeIps(st?.Raw);
+			if (CfPlan.EdgeNote(cfEdgeIps, now, CfPlan.Field(st?.Raw, "cfkeep")) is string line) Log(line);
+			if (now >= 0) cfEdgeIps = now;
+		}
+		catch { }
+		finally { cfEdgeBusy = false; }
 	}
 
 	/// <summary>
@@ -1306,7 +1357,13 @@ internal sealed class MainForm : Form
 			if (!single && n != null) RouteCuts.Shared.Cut(n, connUplink, RouteCuts.Now);
 			Log(single || n == null ? $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه با همان روش انتخابی {n} (جایگزینی ندارد)"
 				: $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون {n} ({RouteCuts.CooldownSec / 60:0} دقیقه)");
-			if (a?.ScanKey != null && a.ScanPeer is ScanPlan.Ep ep)
+			if (a?.ScanKey == BpbPlan.ScanKey && a.ScanPeer != null) // 0.12.0-test: BPB endpoints of this network failed → next connect scans again
+				_ = Task.Run(() => { if (BpbWarpScan.Forget(connUplink)) Log("نشانی‌های BPB-Warp-Scanner این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
+			else if (BpbPlan.Nat64CcOfScanKey(a?.ScanKey) is string bpbCc && a.ScanPeer != null) // 0.12.0-test: BPB endpoints of this NAT64 gateway failed → next connect scans that gateway again
+				_ = Task.Run(() => { if (BpbWarpScan.Forget(connUplink, bpbCc)) Log($"نشانی‌های BPB-Warp-Scanner دروازهٔ NAT64 {bpbCc} این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
+			else if (WarpscoutPlan.KeyOfScanKey(a?.ScanKey) is string wsKey && a.ScanPeer != null) // 0.12.0-test: warpscout MASQUE endpoints of this network failed → next connect scans that key again
+				_ = Task.Run(() => { if (WarpscoutScan.Forget(connUplink, wsKey)) Log($"نشانی‌های MASQUE (warpscout، {wsKey}) این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
+			else if (a?.ScanKey != null && a.ScanPeer is ScanPlan.Ep ep)
 			{
 				string key = a.ScanKey;
 				_ = Task.Run(() => { if (EndpointScan.ForgetPeer(key, ep)) Log($"نشانی {ep} ({key}) با مسیر قطع از حافظهٔ اسکن برداشته شد"); });
@@ -1316,19 +1373,62 @@ internal sealed class MainForm : Form
 		_ = AutoReconnect(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد");
 	}
 
-	/// <summary>0.11.6: اجرای دوبارهٔ موتور روش فعال روی همان پورت؛ TUN و sing-box بالا می‌مانند.</summary>
+	/// <summary>
+	/// 0.12.0-test stability rule (engine died or stalled): EngineRecovery — TUN and routes down at once so normal internet works, the engine is
+	/// restarted outside the tunnel, data must pass through its SOCKS, then the TUN comes back and data must pass through it; «connected» only
+	/// then. Never a TUN without a working engine: any failure (or the RecoveryBudget cap, 3 per 5 min) leaves the TUN down and goes to a fresh
+	/// race (auto-reconnect cap) or a clean disconnect. Teardown cancels a running recovery (recCts) and waits for it (recTask).
+	/// </summary>
+	readonly RecoveryBudget recBudget = new RecoveryBudget();
+	CancellationTokenSource recCts; Task recTask = Task.CompletedTask;
 	async Task RecoverEngine(string why)
 	{
 		var t = tunnel; if (t == null || recovering) return;
 		recovering = true; int gen = connGen;
-		try
+		var a = t.Active; var log = new Progress<string>(Log);
+		var cts = new CancellationTokenSource(); recCts = cts;
+		Log($"ترمیم ({why}): TUN پایین، اجرای دوبارهٔ موتور {a?.Name} بیرون از تونل، آزمون SOCKS، بعد TUN و آزمون داده از داخل آن");
+		SetState(State.Reconnecting, $"{a?.Name} • موتور از کار افتاد؛ اینترنت عادی برقرار است، اجرای دوبارهٔ موتور…");
+		var rec = new EngineRecovery
 		{
-			Log($"ترمیم سریع ({why}): اجرای دوبارهٔ موتور {t.Active?.Name}…");
-			bool ok = await Task.Run(() => t.RestartEngine(new Progress<string>(Log)));
-			if (!ok) Log("ترمیم سریع ممکن نشد (تونل در حال بسته شدن)");
+			StopTun = () => t.StopTunForRecovery(log),
+			RestartEngine = (n, c) => Task.Run(() => { if (!t.RestartEngineOutside(log, n)) throw new InvalidOperationException("no active method"); }, c),
+			VerifySocks = c => t.EngineSocksPassesAsync(c),
+			StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c),
+			VerifyTun = c => t.TunPassesAsync(c),
+			Log = m => ((IProgress<string>)log).Report("ترمیم: " + m),
+			SocksWaitMs = (int)Math.Max(15000, health.RestartGap * 1000),
+			SocksProbeMs = Math.Max(EngineRecovery.SocksProbeMinMs, health.RttProbeTimeoutMs), // short per-probe cap; high-RTT engines (Psiphon) get their RTT-based one
+			GiveUp = () => routeVerdictGen == gen, // E301 diagnosis: route abroad cut → no point waiting for the same engine; fresh race now
+		};
+		EngineRecovery.Outcome o;
+		var job = rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token); recTask = job;
+		try { o = await job; }
+		catch (OperationCanceledException) { if (gen == connGen) recovering = false; return; } // teardown / disconnect took over
+		catch (Exception ex) { Log("ترمیم: " + ex.GetType().Name + ": " + ex.Message); o = EngineRecovery.Outcome.EngineDown; }
+		finally { if (recCts == cts) recCts = null; cts.Dispose(); }
+		if (gen != connGen || tunnel != t) return;
+		recovering = false;
+		if (o == EngineRecovery.Outcome.Recovered)
+		{
+			health.Begin(false, healthClock.Elapsed, a != null && a.Psiphon ? a.Took.TotalSeconds : 0);
+			deadProbes = 0; dropNoted = false;
+			Log($"ترمیم کامل ✓: موتور {a?.Name} از داخل SOCKS و سپس از داخل TUN داده رد کرد → متصل");
+			SetState(State.On, $"{a?.Name} • ترمیم شد"); method.Text = a?.Title ?? method.Text; _ = RefreshExit(gen);
+			return;
 		}
-		catch (Exception ex) { Log("ترمیم سریع: " + ex.GetType().Name + ": " + ex.Message); }
-		finally { if (gen == connGen) recovering = false; }
+		// TUN is down here (EngineRecovery never leaves a TUN without a working engine)
+		watch.Stop(); // no watchdog tick between here and the teardown of the fresh race / disconnect (would see «sing-box gone» and act twice)
+		string what = routeVerdictGen == gen && o == EngineRecovery.Outcome.EngineDown ? "مسیر خارج قطع است (عیب‌یابی E301)"
+			: o == EngineRecovery.Outcome.CapReached ? $"سقف ترمیم ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است"
+			: o == EngineRecovery.Outcome.EngineDown ? "موتور بیرون از تونل داده رد نکرد" : "TUN بعد از ترمیم داده رد نکرد";
+		if (wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
+		{
+			Log($"ترمیم نشد ({what})؛ TUN پایین است (اینترنت عادی) → مسابقهٔ تازه");
+			TelClient.Report(Err.WatchdogReconnect, "recovery " + o);
+			_ = AutoReconnect("ترمیم موتور نشد");
+		}
+		else await ConnectionDropped(Err.EngineDied, $"{a?.Name}: {what}");
 	}
 
 	/// <summary>
@@ -1411,6 +1511,8 @@ internal sealed class MainForm : Form
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
 		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false; recovering = false;
+		// 0.12.0-test: a running engine recovery is cancelled and finishes before the tunnel is torn down (no TUN started behind the teardown)
+		{ var rc = recCts; recCts = null; try { rc?.Cancel(); } catch { } var rt = recTask; if (!rt.IsCompleted) try { await Task.WhenAny(rt, Task.Delay(15000)); } catch { } }
 		var t = tunnel; tunnel = null; Latency.Reset(); pinging = false;
 		if (t != null)
 		{
@@ -1509,8 +1611,30 @@ internal sealed class MainForm : Form
 			rgShown[0] = bk != null && (m == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon";
 			if (rgShown[0]) SelRegion(rg[0], Methods.Region(bk));
 			rgLbl[0].Visible = rg[0].Visible = rgShown[0];
+			// 0.12.0-free-configs: country row only in «کانفیگ رایگان»
+			// 0.12.0-free-route: also when a manual exit of this mode is «کانفیگ رایگان» (its country is the same setting)
+			bool freeExit = RouteSlots(m).Any(x => Methods.Route(x.Route) == Methods.FreeRoute)
+				|| (m == Mode.Outline && Methods.OutlineBranch == Methods.FreeRoute) || (m == Mode.Direct && Methods.DirectBranch == Methods.FreeRoute);
+			freeShown = freeCombo != null && (m == Mode.Free || freeExit);
+			if (freeShown)
+			{
+				var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));
+				freeCombo.SelectedItem = fs;
+				freeDesc.Text = fs.Hint; optTip.SetToolTip(freeDesc, fs.Desc + " — منبع: github.com/" + FreeConfig.Repo + " (MIT)");
+			}
+			if (freeCombo != null) freeLbl.Visible = freeCombo.Visible = freeDesc.Visible = freeShown;
 		}
 		finally { optLoading = was; }
+	}
+
+	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» changed (methods.txt free.country; from the next connection).</summary>
+	void FreeChanged()
+	{
+		if (optLoading || loading || freeCombo == null) return;
+		Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? "";
+		Methods.Save();
+		Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + " (از اتصال بعدی)");
+		UpdateRegion();
 	}
 
 	void RouteChanged(int k)
@@ -1533,7 +1657,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

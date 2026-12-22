@@ -5,6 +5,18 @@ Windows 0.11.9 that makes sense on Android. State: **code written, compiles, loc
 Last commits are `[skip ci]`. Nothing merged / tagged / released. Git identity godplayerat-debug <godplayerat@gmail.com>.
 
 ## STATUS LOG (newest first; update at every milestone)
+- 2026-12-22 (worker 3): first CI on b0d67a0 — «RahVPN Android» 50997781410: build ✓, mutants shards 0/1/2/5 ✗ (shards 3/4 ✓):
+  4 OLD mutants whose patterns no longer matched the 0.12.0 code (pure-foreign: Spec.foreign got `Kind.Xray -> true`; pure-gets-nat64:
+  n64 guard got `&& !spec.freeBranch`; rah-ignores-wave: runRah now has the scan-quiet wait after the wave sleep; service-manual-keeps-history:
+  manual connect now also resets recBudget) → patterns re-pointed with the SAME mutation (drop the guard / the wave sleep / reconnects.clear()),
+  all killed by WiringTest. 1 survivor service-verify-then-on: WiringTest.stabilityPortWired looked 900 chars before RAH_TUN_UP and now also saw
+  recoverEngine's «موتور دوباره اجرا شد» State.S.On → test tightened to look only inside afterTunUp (mutant now killed).
+  Windows workflow «RahVPN build and test» 50997781422 ✗ (unit-go TestHybridCloudflareWiring / TestHybridCloudflareModesWiring, then
+  build-test «Build rah-outline» + Package): it runs on every feature/** branch and was green on android-0.11.9 (50475007130), so it is not
+  scoped out. Cause: src/outline was taken from 0f5f22e but src/app (Windows) was still 0.11.9 — the 0.12.0 Go tests read
+  ../app/Rah/Engines.cs and require its per-network -cf-cache. Fix: the whole Windows side of this branch (src/app, tools,
+  .github/workflows/rahvpn.yml, engines/README.md) = feature/combined-0.12.0 @ 0f5f22e byte-for-byte (that tree was green in
+  50968105330); feature/combined-0.12.0 itself untouched. README.md and docs left as on this branch.
 - 2026-12-22: pushed tests + CI fixes WITHOUT [skip ci] → first CI run of «RahVPN Android» on this branch (see next entry for its id/result).
 - 2026-12-22 (worker 2): LEFT item 1 done locally — new test classes BpbWarpTest (10), WarpscoutTest (6), ScanGateTest (6),
   EngineRecoveryTest (8, incl. LinkHealth sentAt), ConnTimeTest (5), LicensesTest (3), RaceScansTest (3); FreeConfigTest: valid REALITY

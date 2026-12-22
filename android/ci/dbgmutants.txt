@@ -1,5 +1,5 @@
 # file|||name|||pattern|||replacement  (android-debug 0.11.6a; DebugFixTest/PlanTest/WiringTest must FAIL for each)
-Plan.kt|||pure-foreign|||Kind.Rah -> !pure; Kind.Hybrid -> false }|||Kind.Rah -> true; Kind.Hybrid -> false }
+Plan.kt|||pure-foreign|||Kind.Rah -> !pure; Kind.Hybrid -> false; Kind.Xray -> true }|||Kind.Rah -> true; Kind.Hybrid -> false; Kind.Xray -> true }
 Plan.kt|||pure-is-nat64|||kind == Kind.Rah && !psiphon && !pure|||kind == Kind.Rah && !psiphon
 Plan.kt|||outline-no-pure|||        if (s == "race" || s == "direct") l.add("pure")|||
 Plan.kt|||waves-off|||        val stagger = specs.size >= MIN_TO_STAGGER && specs.any { wave(it) == 0 }|||        val stagger = false
@@ -30,8 +30,8 @@ Engines.kt|||race-no-waves|||            StartPlan.delays(all.map { it.spec }).f
 Engines.kt|||race-no-port-wait|||            val busy = waitPortsFree(all.flatMap { it.localPorts })|||            val busy = emptyList<Int>()
 Engines.kt|||race-fixed-deadline|||            val deadline = budget.giveUpAtMs(mode); val selectBy|||            val deadline = Plan.deadline(mode) * 1000L; val selectBy
 Engines.kt|||pure-rejects-iran|||                    if (!hybrid && !pure && t.loc.equals("IR", ignoreCase = true)) {|||                    if (!hybrid && t.loc.equals("IR", ignoreCase = true)) {
-Engines.kt|||pure-gets-nat64|||                val n64 = if (v6 && !spec.pure) listOf(|||                val n64 = if (v6) listOf(
-Engines.kt|||rah-ignores-wave|||            if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() }\n            synchronized(lock) {|||            synchronized(lock) {
+Engines.kt|||pure-gets-nat64|||                val n64 = if (v6 && !spec.pure && !spec.freeBranch) listOf(|||                val n64 = if (v6 && !spec.freeBranch) listOf(
+Engines.kt|||rah-ignores-wave|||            if (startDelay > 0) { sleepUnlessCancelled(startDelay * 1000L); stage = null; t0 = System.currentTimeMillis() }\n            // 0.12.0-throttle|||            // 0.12.0-throttle
 Plan.kt|||psiphon-dir-not-shared|||    fun key(name: String) = when (name) { "hybrid-warp-via-psiphon" -> "warp-via-psiphon"; "hybrid-up-psiphon" -> "psiphon"; else -> name }|||    fun key(name: String) = name
 Plan.kt|||psiphon-no-seed|||        if (from == null || to.exists() || !from.isDirectory) return false|||        if (from == null || to.exists() || !from.isDirectory) return false\n        if (to.path.isNotEmpty()) return false
 Plan.kt|||psiphon-seed-overwrites|||        if (from == null || to.exists() || !from.isDirectory) return false|||        if (from == null || !from.isDirectory) return false
@@ -56,7 +56,7 @@ RahVpnService.kt|||service-no-drain|||        if (!disposer.drain(15_000)) State
 RahVpnService.kt|||service-no-netchange|||                lh.netChanged(false)\n|||\n
 RahVpnService.kt|||service-sleep-not-wake|||            synchronized(wake) { wake.wait(lh.nextDelayMs.toLong()) }|||            Thread.sleep(lh.nextDelayMs.toLong())
 RahVpnService.kt|||service-dead-engine-teardown|||                if (recoverEngine(w, my, split)) { lastStats|||                if (false) { lastStats
-RahVpnService.kt|||service-manual-keeps-history|||                if (!auto) reconnects.clear()|||
+RahVpnService.kt|||service-manual-keeps-history|||                if (!auto) { reconnects.clear(); recBudget = RecoveryBudget() }|||                if (!auto) { recBudget = RecoveryBudget() }
 Engines.kt|||race-foreign-label|||judge.connected(c.name, ForeignPref.isForeign(c.foreign, c.trace?.loc), el()|||judge.connected(c.name, c.foreign, el()
 RaceJudge.kt|||race-foreign-any-latency|||foreign <= best * FOREIGN_TOLERANCE + FOREIGN_SLACK_MS|||foreign >= 0
 MainActivity.kt|||ui-no-red|||if (State.noData) { status.text = NO_DATA_TEXT; status.setTextColor(Neon.RED) } else |||

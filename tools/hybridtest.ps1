@@ -158,6 +158,18 @@ if (-not ($c -match '^[23]') -or (W $s3 'google') -le (W $s2 'google') -or (F $s
 $c = Code https://www.google.com/generate_204 'socks5h://127.0.0.1:10862'; $s4 = Stats
 Log "B5 google listener: $c | $s4"
 if ($c -ne '204' -or (F $s4 'gl') -lt 1) { Bad 'B5 Google listener' } else { Log 'OK B5 Google listener → Google route' }
+# B5c 0.12.0-test Cloudflare route: once the background scan has a clean Cloudflare IP, a Cloudflare-hosted site (www.cloudflare.com,
+# 104.16.x) is served on the edge route (cfc), not raced. No clean IP on this runner within 60 s → informational only.
+$cfReady = $false
+for ($i = 0; $i -lt 60 -and -not $cfReady; $i++) { $cfReady = [bool](Select-String -Path hybrid-b.log -Pattern 'clean Cloudflare IP\(s\)' -Quiet); if (-not $cfReady) { Start-Sleep 1 } }
+$script:cfReady = $cfReady
+if ($cfReady) {
+  Log "B5c $((Select-String -Path hybrid-b.log -Pattern 'clean Cloudflare IP\(s\)' | Select-Object -Last 1).Line)"
+  $q0 = Stats; $c = Code https://www.cloudflare.com/cdn-cgi/trace 'socks5h://127.0.0.1:10860'; $q1 = Stats
+  Log "B5c www.cloudflare.com: $c | $q1"
+  if (-not ($c -match '^[23]') -or (F $q1 'cfc') -le (F $q0 'cfc') -or (F $q1 'races') -ne (F $q0 'races')) { Bad 'B5c a Cloudflare-hosted site must take the Cloudflare route (edge, WARP on failure), not the race' }
+  else { Log "OK B5c Cloudflare-hosted site → Cloudflare route (edge wins +$((W $q1 'cloudflare') - (W $q0 'cloudflare')), WARP +$((F $q1 'cfwarp') - (F $q0 'cfwarp')))" }
+} else { Log 'B5c (informational) no clean Cloudflare IP on this runner within 60 s; Cloudflare-hosted sites use the normal race'; Tail 'hybrid-b' 6 }
 
 # B6 Direct blocked (firewall blocks ciadpi.exe) → a new service is served on WARP at once; remembered Direct raced again; Google never falls to WARP
 New-NetFirewallRule -DisplayName 'rah-hybrid-test-block-direct' -Direction Outbound -Program "$E\ciadpi.exe" -Action Block | Out-Null
@@ -171,13 +183,24 @@ if (-not ($c -match '^[23]') -or (F $s6 'reraced') -lt 1) { Bad 'B6b a remembere
 $c = Code https://www.google.com/ 'socks5h://127.0.0.1:10860'; $s7 = Stats
 Log "B6c google with Direct blocked: $c | $s7"
 if ((W $s7 'warp') -ne (W $s6 'warp')) { Bad 'B6c a Google host went through WARP' } else { Log 'OK B6c Google never falls back to WARP' }
+if ($script:cfReady) {
+  # B6d the edge route needs ByeDPI (blocked now): the Cloudflare-hosted site moves to WARP, never Direct
+  $c = Code https://www.cloudflare.com/cdn-cgi/trace 'socks5h://127.0.0.1:10860'; $s7b = Stats
+  Log "B6d www.cloudflare.com with ByeDPI blocked: $c | $s7b"
+  if (-not ($c -match '^[23]') -or (F $s7b 'cfwarp') -le (F $s7 'cfwarp') -or (W $s7b 'direct') -ne (W $s7 'direct')) { Bad 'B6d Cloudflare edge down must fall back to WARP (not Direct)' } else { Log 'OK B6d Cloudflare edge down → WARP' }
+}
 Get-NetFirewallRule -DisplayName 'rah-hybrid-test-block-direct' | Remove-NetFirewallRule
 foreach ($p in $prof) { Set-NetFirewallProfile -Name $p.Name -Enabled $p.Enabled -DefaultOutboundAction $p.DefaultOutboundAction }
 
 }
 # B7 the real sing-box TUN with the app's hybrid config
 dotnet build tools/tunverify/tunverify.csproj -c Release --configfile NuGet.Config -o hybrid-tunverify-bin 2>&1 | Out-File hybrid-tunverify-build.log
-$sb = Start-Process "$E\sing-box.exe" -ArgumentList 'run', '-c', 'sb-hybrid.json' -PassThru -NoNewWindow -RedirectStandardError hybrid-singbox.log -RedirectStandardOutput hybrid-singbox.out.log
+# 0.12.0-e203b: the app's config sends only OUR engines folder around the TUN (full path). The WARP stand-in plays aether.exe from
+# hybrid-standin\ (and -Engine may point $RO elsewhere), so the test adds their real paths the same way the app adds its engines folder.
+$hj = Get-Content sb-hybrid.json -Raw
+$extra = (@($standin, $RO) | ForEach-Object { '"' + ('(?i)^' + ($_ -replace '([\\.+*?()|\[\]{}^$])', '\$1') + '$').Replace('\', '\\') + '", ' }) -join ''
+$hj.Replace('"process_path_regex": [', '"process_path_regex": [' + $extra) | Set-Content sb-hybrid-b7.json -Encoding utf8
+$sb = Start-Process "$E\sing-box.exe" -ArgumentList 'run', '-c', 'sb-hybrid-b7.json' -PassThru -NoNewWindow -RedirectStandardError hybrid-singbox.log -RedirectStandardOutput hybrid-singbox.out.log
 $up = $false
 for ($i = 0; $i -lt 40 -and -not $up; $i++) { Start-Sleep 0.5; $up = [bool](Get-NetAdapter -Name RahVPN -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up') }
 Log "B7 TUN up=$up"

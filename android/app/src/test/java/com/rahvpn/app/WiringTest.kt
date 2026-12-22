@@ -50,7 +50,9 @@ class WiringTest {
     @Test fun stabilityPortWired() {
         val s = src("RahVpnService.kt")
         val tunUp = s.indexOf("RAH_TUN_UP"); val verify = s.indexOf("val t = verifyTunnel(w, my, split)")
-        assertTrue("connected at TUN up, before verify", tunUp in 1 until verify && s.substring(tunUp - 900, tunUp).contains("State.set(State.S.On"))
+        // 0.12.0: recoverEngine (just above afterTunUp) also sets On — look only inside afterTunUp, before RAH_TUN_UP
+        val after = s.indexOf("private fun afterTunUp(")
+        assertTrue("connected at TUN up, before verify", after in 1 until tunUp && tunUp in 1 until verify && s.substring(after, tunUp).contains("State.set(State.S.On"))
         assertTrue("verify failure keeps the tunnel (red no-data), no teardown", !s.contains("fail(my, Err.note(Err.NoSystemTraffic") && s.contains("lh.begin(t == null,"))
         assertTrue("red state set", s.contains("State.noData = true") && s.contains("State.noData = false"))
         assertTrue("shared reconnect history", s.contains("LinkHealth(history = reconnects)") && s.contains("if (!auto) { reconnects.clear(); recBudget = RecoveryBudget() }"))

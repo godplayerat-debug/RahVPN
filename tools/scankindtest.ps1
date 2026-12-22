@@ -4,6 +4,9 @@
 # («مرحلهٔ ۱ (پینگ): تا ثانیهٔ X»), pick T2 («انتخاب: … در ثانیهٔ T2»).
 #   quick: X = min(max(T1+3, 9), max(T1, 18), 29.5) and T2 ≤ X + 9 (connects soon after the first good result)
 #   full : X = max(20.5, T1) and, while any method is still trying, T2 ≥ X (uses the scan time); 5 finalists max instead of 3
+#   0.12.0-conn-time (field log 2026-12-21: full + 10 s picked at 6.5 s): X announced at the first connect (one family) = max(28, T1)
+#     (30 − 0.5 − ping wait 1.5; a second family later moves it back to 20.5 for phase 2), and T2 ≥ 29.5 whenever T1 < 29.5 —
+#     the pick waits for the scan time even when every method finished early. connect.wait=0 (old «خودکار») keeps the kind isolated.
 #   both : T2 ≤ 30 (+1 s log rounding) when T1 < 29.5; the app reaches «● متصل».
 # The kind is set in methods.txt (scan.kind, as the settings menu saves it; menu ↔ file is checked in uitest).
 # REPROs: tools/appmutants.ps1 (full ignored / kind not applied / quick waits like full) must make this fail.
@@ -15,7 +18,7 @@ $fail = 0
 function Bad($m) { Log "  FAIL: $m"; $script:fail++ }
 foreach ($k in $Kinds) {
   Log "=== «نوع اتصال» $k (scan 30 s, mode Auto) exe: $Exe"
-  $p = Start-App $Exe @('0', '1', '') @('scan.budget=30', "scan.kind=$k")
+  $p = Start-App $Exe @('0', '1', '') @('scan.budget=30', "scan.kind=$k", 'connect.wait=0')
   $tc = Get-Date; $ok = Connect-App $p 240; $sec = [int]((Get-Date) - $tc).TotalSeconds
   Shot "21-scan-$k-$(if ($ok) { 'on' } else { 'off' })"
   $app = AppLog
@@ -43,10 +46,10 @@ foreach ($k in $Kinds) {
       if ([Math]::Abs($x - $ex) -gt 1.01) { Bad "quick: phase 1 must end at $ex (first + 3 s, at least 9, at most 18), app said $x" } else { Log "  OK quick phase 1 end $x (expected $ex)" }
       if ($t2 -gt $x + 9 + 1) { Bad "quick: pick at $t2 s, later than phase 1 end + phase 2 ($($x + 9))" } else { Log "  OK quick picked $([Math]::Round($t2 - $t1, 1)) s after the first good result" }
     } else {
-      $ex = [Math]::Max(20.5, $t1)
-      if ([Math]::Abs($x - $ex) -gt 1.01) { Bad "full: phase 1 must run to scan time − phase 2 room ($ex), app said $x" } else { Log "  OK full phase 1 end $x (expected $ex)" }
-      if ($pending -gt 0 -and $t2 -lt $ex - 0.6) { Bad "full: picked at $t2 s while $pending method(s) were still trying — before the scan time ($ex)" }
-      elseif ($pending -gt 0) { Log "  OK full used the scan time: pick at $t2 s (≥ $ex)" } else { Log "  (all $n methods had finished before ${ex}: an earlier pick is allowed)" }
+      $ex = [Math]::Max(28, $t1)
+      if ([Math]::Abs($x - $ex) -gt 1.01) { Bad "full: phase 1 (one family) must run to scan time − ping wait ($ex), app said $x" } else { Log "  OK full phase 1 end $x (expected $ex)" }
+      if ($t1 -lt 29.5 -and $t2 -lt 29.5 - 0.6) { Bad "full: picked at $t2 s — before the scan time (29.5 s); $pending method(s) still trying" }
+      elseif ($t1 -lt 29.5) { Log "  OK full used the scan time: pick at $t2 s (≥ 29.5; $pending still trying at the pick)" } else { Log "  (nothing connected before the scan time: first connected picked at once)" }
       if ($fin -gt 5) { Bad "full: $fin finalists (max 5)" }
     }
     if ($t1 -lt 29.5 -and $t2 -gt 31) { Bad "pick at $t2 s exceeds the 30 s scan time" } } 
