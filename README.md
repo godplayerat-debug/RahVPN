@@ -8,28 +8,23 @@
 <p align="center">VPN برای ویندوز و اندروید</p>
 
 ## دانلود
-- [ویندوز 0.11.9](https://github.com/godplayerat-debug/RahVPN/releases/tag/windows-v0.11.9) — Universal، x64 و ARM64
-- [اندروید 0.11.9](https://github.com/godplayerat-debug/RahVPN/releases/tag/android-v0.11.9) — arm64، armv7، x86_64، universal
+- [ویندوز 0.12.0](https://github.com/godplayerat-debug/RahVPN/releases/tag/windows-v0.12.0) — Universal، x64 و ARM64
+- [اندروید 0.12.0](https://github.com/godplayerat-debug/RahVPN/releases/tag/android-v0.12.0) — arm64، armv7، x86_64، universal
 - [همه نسخه‌ها](https://github.com/godplayerat-debug/RahVPN/releases)
 
-> **کاربران 0.10.6 و قدیمی‌تر:** بررسی به‌روزرسانی در این نسخه‌ها نسخهٔ جدید را نمی‌بیند. نسخهٔ 0.11.9 را از لینک‌های بالا دستی دانلود و روی همان نصب کنید (کلید امضا یکی است).
+> **کاربران 0.10.6 و قدیمی‌تر:** بررسی به‌روزرسانی در این نسخه‌ها نسخهٔ جدید را نمی‌بیند. نسخهٔ 0.12.0 را از لینک‌های بالا دستی دانلود و روی همان نصب کنید (کلید امضا یکی است).
 
-## RahVPN 0.11.9 — راه خروج، انتخاب هوشمند روش و اتصال پایدار
+## RahVPN 0.12.0 — کانفیگ رایگان، اسکن WARP و ترمیم خودکار موتور
 
-### راه خروج و نوع اتصال
-- «راه خروج» در اتصال مستقیم: «خودکار (پیشنهادی)»، «مستقیم (بدون سرور)»، «از راه Psiphon (با سرور)» و «از راه NAT64 (دروازهٔ عمومی)». در «خودکار» خروجی خارجی ترجیح دارد.
-- «نوع اتصال» در تنظیمات: «اسکن سریع و اتصال سریع» (پیش‌فرض) یا «اسکن کامل تا زمان تعیین‌شده»؛ «زمان اسکن» ۱۰، ۲۰، ۳۰ ثانیه یا بدون محدودیت.
-- حالت ترکیبی (Hybrid): سرویس‌های تحریمی گوگل (Play، Firebase، Gemini) فقط از WARP می‌روند و با آی‌پی ایرانی باز نمی‌شوند.
+### کانفیگ رایگان
+- حالت «کانفیگ رایگان» (فقط دستی، هیچ‌وقت در حالت خودکار): کانفیگ‌های عمومی Xray با آینه‌های jsDelivr، کش، انتخاب مرحله‌ای، بهترین کانفیگ + ۳ پشتیبان گرم و انتخاب «کشور کانفیگ».
+- «کانفیگ رایگان» به‌عنوان راه خروج دستی در WireGuard/MASQUE، حالت ترکیبی و Outline/اتصال مستقیم هم هست.
 
-### انتخاب هوشمندتر روش
-- مسابقهٔ دومرحله‌ای: اول پینگ هر روش و بهترینِ هر خانواده، بعد آزمون تاخیر HTTPS و سنجش سرعت برای برترین‌ها.
-- خروجی خارجی بر خروجی ایرانی ترجیح دارد؛ «سایفون مستقیم» فقط وقتی برنده می‌شود که به‌وضوح بهتر باشد.
-- وقتی DNS رمزشده بسته است، DNS روی TCP 53 استفاده می‌شود.
-
-### پایداری اتصال
-- پایش پیوستهٔ عبور داده، ترمیم سریع و اتصال دوبارهٔ خودکار (حداکثر ۳ بار در ۵ دقیقه).
-- روشی که داده رد نمی‌کند ۱۰ دقیقه روی همان شبکه کنار می‌ماند.
-- ویندوز: به‌روزرسانی داخل برنامه. اندروید: رفع بسته شدن ناگهانی روی اندروید ۱۴ و پایین‌تر.
+### اسکن و پایداری
+- اسکن WARP به روش BPB-Warp-Scanner و اسکن MASQUE با warpscout؛ حداکثر ۲ اسکن هم‌زمان.
+- ترمیم خودکار موتور: اگر موتور بسته شود یا گیر کند، تونل پایین می‌آید، موتور دوباره اجرا می‌شود و تونل برمی‌گردد.
+- مهلت پیش‌فرض «خودکار (حداقل ۱۰ ثانیه)»؛ تشخیص سریع‌تر قطعی داده؛ رفع E203 اشتباه در کانفیگ رایگان.
+- ردیف «مسیر کلادفلر» حذف شد و کش مسیر برای هر شبکه جداست. رفتار Psiphon تغییری نکرده.
 
 ### فایل‌ها
 - ویندوز: Windows.zip (Universal)، Windows-x64.zip، Windows-arm64.zip (فقط برای کامپیوترهای ARM)
@@ -58,6 +53,8 @@
 - [sing-box](https://github.com/SagerNet/sing-box) 1.14.7
 - [Aether](https://github.com/CluvexStudio/Aether) 2.4.0 (همراه psiphon-tunnel-core)
 - [wintun](https://www.wintun.net/) 0.14.1
+- [Xray-core](https://github.com/XTLS/Xray-core) 25.5.16 (کانفیگ رایگان و اسکن WARP)
+- [warpscout](https://github.com/vernette/warpscout) (اسکن MASQUE)
 - [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) 2.20.0 (اندروید)
 
 ## ساخته‌شده با
@@ -67,6 +64,9 @@ RahVPN این ابزارهای رایگان و متن‌باز را کنار ه�
 - [sing-box](https://github.com/SagerNet/sing-box) — تونل و مسیریابی تفکیکی
 - [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) — تونل در اندروید
 - [Wintun](https://www.wintun.net/) — درایور تونل در ویندوز
+- [Xray-core](https://github.com/XTLS/Xray-core) — کانفیگ رایگان و اسکن WARP
+- [BPB-Warp-Scanner](https://github.com/bia-pain-bache/BPB-Warp-Scanner) و [warpscout](https://github.com/vernette/warpscout) — اسکن نشانی‌های WARP و MASQUE
+- [Free-v2ray-Configs](https://github.com/0xRadikal/Free-v2ray-Configs) — منبع کانفیگ‌های رایگان
 - [Cloudflare WARP](https://one.one.one.one/) — شبکهٔ WARP
 
 ## سازندگان
