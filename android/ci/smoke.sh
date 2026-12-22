@@ -269,6 +269,36 @@ split_set --ez clear true
 adb shell am start -n $PKG/.MainActivity --ei mode 0
 sleep 2
 
+# 0.12.2 «گزینه‌های حرفه‌ای»: OFF (default) = no «پنل‌ها» section / BPB chip; ON = «پنل‌ها» renders (token step), a horizontal swipe
+# goes back to «اتصال», tapping the «پنل‌ها» section icon opens it again, and «کانفیگ‌های BPB» with no saved config fails fast with E144
+# (no network needed), leaving no engine behind; then OFF again.
+uidump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
+PRO_OK=1
+adb shell am start -n $PKG/.MainActivity --ei page 3
+sleep 3; adb exec-out screencap -p > $OUT/screen-pro-off.png; uidump > $OUT/ui-pro-off.xml
+grep -q 'section panels\|توکن API کلادفلر\|mode کانفیگ‌های BPB' $OUT/ui-pro-off.xml && { echo "PRO: panels/BPB visible with the switch OFF"; PRO_OK=0; }
+adb shell am start -n $PKG/.MainActivity --ez pro true --ei page 3
+sleep 3; adb exec-out screencap -p > $OUT/screen-pro-panels.png; uidump > $OUT/ui-pro-panels.xml
+grep -q 'توکن API کلادفلر' $OUT/ui-pro-panels.xml || { echo "PRO: panels page not shown"; PRO_OK=0; }
+grep -q 'section panels' $OUT/ui-pro-panels.xml || { echo "PRO: section icons missing"; PRO_OK=0; }
+SZ=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); SW=${SZ%x*}; SH=${SZ#*x}
+adb shell input swipe $(( SW * 8 / 10 )) $(( SH / 2 )) $(( SW * 2 / 10 )) $(( SH / 2 )) 250   # finger left → «اتصال» (RTL)
+sleep 3; adb exec-out screencap -p > $OUT/screen-pro-swiped-home.png; uidump > $OUT/ui-pro-home.xml
+grep -q 'mode کانفیگ‌های BPB' $OUT/ui-pro-home.xml || { echo "PRO: swipe did not return to «اتصال» with the BPB chip"; PRO_OK=0; }
+grep -q 'توکن API کلادفلر' $OUT/ui-pro-home.xml && { echo "PRO: still on panels after swipe"; PRO_OK=0; }
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 10
+for i in $(seq 1 20); do sleep 2; adb logcat -d | grep -q "E144" && break; done
+adb logcat -d > $OUT/logcat-bpb-empty.txt
+grep -q "E144" $OUT/logcat-bpb-empty.txt || { echo "PRO: BPB mode without configs did not report E144"; PRO_OK=0; }
+adb exec-out screencap -p > $OUT/screen-pro-bpb-e144.png
+adb shell am start -n $PKG/.MainActivity --ez disconnect true; sleep 5
+[ -n "$(adb shell pidof $PKG)" ] || { echo "PRO: app died"; PRO_OK=0; }
+adb shell "ps -A -o ARGS" | grep -q "[l]ibxray" && { echo "PRO: xray left after BPB failure"; PRO_OK=0; }
+adb shell am start -n $PKG/.MainActivity --ez pro false --ei mode 0 --ei page 0
+sleep 2
+[ "$PRO_OK" = 1 ] && echo "PRO_PANELS_VERIFIED" >> $R
+
 fail=0
 [ "$ok" = 1 ] || { echo "FAIL: auto did not connect"; fail=1; }
 grep -q "^TUNNEL_VERIFIED" $R || { echo "FAIL: tunnel not verified"; fail=1; }
@@ -287,5 +317,6 @@ grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; 
 grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
 [ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not restart the dead engine with the tunnel kept (E303 + RAH_ENGINE_RESPAWN)"; fail=1; }
+grep -q "^PRO_PANELS_VERIFIED" $R || { echo "FAIL: 0.12.2 pro options / panels / BPB mode (see PRO: lines)"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

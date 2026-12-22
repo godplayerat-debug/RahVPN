@@ -476,8 +476,9 @@ class MainActivity : Activity() {
         for (k in 0 until 5) {
             Thread.sleep(if (k == 0) 10_000L else 30_000L)
             val r = BpbCloud.fetchSub(NetHttp(proxyPort()), url)
-            if (r.value != null) { ui.post { addConfigs(r.value) }; return@Thread }
-            if (k == 4) ui.post { State.log(Err.note(r.fail!!.code, r.fail.detail)); panelStatus("پنل BPB ساخته شد؛ کانفیگ‌ها هنوز دریافت نشدند — چند دقیقهٔ دیگر «دریافت از پنل» را بزنید", true) }
+            val v = r.value
+            if (v != null) { ui.post { addConfigs(v) }; return@Thread }
+            if (k == 4) ui.post { val f = r.fail!!; State.log(Err.note(f.code, f.detail)); panelStatus("پنل BPB ساخته شد؛ کانفیگ‌ها هنوز دریافت نشدند — چند دقیقهٔ دیگر «دریافت از پنل» را بزنید", true) }
         }
     }.start()
 
@@ -508,7 +509,8 @@ class MainActivity : Activity() {
             panelStatus("دریافت از پنل…")
             bg {
                 val r = BpbCloud.fetchSub(NetHttp(proxyPort()), url)
-                ui.post { if (r.value != null) addConfigs(r.value) else { State.log(Err.note(r.fail!!.code, r.fail.detail)); panelStatus(r.fail.toString(), true) } }
+                val v = r.value; val f = r.fail
+                ui.post { if (v != null) addConfigs(v) else if (f != null) { State.log(Err.note(f.code, f.detail)); panelStatus(f.toString(), true) } }
             }
         }
     }

@@ -7,6 +7,11 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-22 23:35: BpbPanelTest (14 tests) + PlanTest Mode list; all local unit tests green (155; only the known PortTest.flagEmoji
+  fails locally — needs gradle's mockable android.jar). dbgmutants.txt «0.12.2» block = 46 mutants, ALL killed locally (fast runner:
+  /workspace/work/and/tools/kmut.py); BpbPanelTest added to dbgmutants.sh RUN; mutants job 6 → 8 shards (268 mutants). smoke.sh:
+  new required block PRO_PANELS_VERIFIED (OFF hides panels/BPB chip; ON shows «پنل‌ها» token step + section icons; swipe → «اتصال»;
+  «کانفیگ‌های BPB» without configs → E144, no xray left; OFF again). Pushed WITHOUT [skip ci] → first CI run (id in next entry).
 - 2026-12-22 23:05: WIP code pushed [skip ci] — BpbPanel.kt (BpbPanel / BpbConfigs / BpbCloud / NetHttp / ProSections), Mode.Bpb (=10,
   Spec xray "bpb" port 10898), FreeConfigScan.pick(own=…) for saved links (E144/E145), Engines.runFree bpb branch (id/bpb, any non-IR exit),
   RahVpnService mode fallback, MainActivity (pro switch, section bar «اتصال»/«پنل‌ها» + SwipeFrame, panels page, BPB chip/mode row),

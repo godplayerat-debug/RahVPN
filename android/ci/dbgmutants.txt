@@ -231,3 +231,49 @@ FreeConfigScan.kt|||free-no-cache-no-floor|||if (none) maxOf(timeoutMs, FreeConf
 Plan.kt|||free-window-25s|||if (psiphon || free) 60_000|||if (psiphon) 60_000
 Plan.kt|||free-in-auto|||if (!autoMode && sel == FREE) return listOf(FREE)|||if (sel == FREE) return listOf(FREE)
 BpbWarp.kt|||x25519-a24|||BigInteger.valueOf(121665)|||BigInteger.valueOf(121666)
+# 0.12.2 «گزینه‌های حرفه‌ای» / «پنل‌ها» / «کانفیگ‌های BPB» (Shared decisions, HANDOFF-pro-panels-0.12.2): BpbPanelTest (+ PlanTest / LicensesTest) must FAIL for each
+BpbPanel.kt|||bpb-worker-sha-unchecked|||fun workerOk(b: ByteArray?) = b != null && b.size.toLong() == WORKER_SIZE && sha256(b) == WORKER_SHA256|||fun workerOk(b: ByteArray?) = b != null
+BpbPanel.kt|||bpb-token-no-user-details|||"account_settings" to "read", "user_details" to "read")|||"account_settings" to "read")
+BpbPanel.kt|||bpb-token-not-trimmed|||        val t = token.trim()\n        if (!BpbPanel.tokenLooksOk(t))|||        val t = token\n        if (!BpbPanel.tokenLooksOk(t.trim()))
+BpbPanel.kt|||bpb-inactive-token-ok|||if (!v.ok || st != "active")|||if (!v.ok)
+BpbPanel.kt|||bpb-no-account-ok|||if (!a.ok || accs.isEmpty())|||if (!a.ok)
+BpbPanel.kt|||bpb-email-optional|||if (!u.ok || email.isEmpty())|||if (!u.ok)
+BpbPanel.kt|||bpb-email-case|||?.trim()?.lowercase().orEmpty()|||?.trim().orEmpty()
+BpbPanel.kt|||bpb-no-subdomain-create|||        if (sub.isEmpty()) {|||        if (false) {
+BpbPanel.kt|||bpb-proxyip-mode|||\"proxyIpMode\":\"proxyip\"|||\"proxyIpMode\":\"\"
+BpbPanel.kt|||bpb-token-unescaped|||\"apiToken\":\"${esc(s.apiToken)}\"|||\"apiToken\":\"${s.apiToken}\"
+BpbPanel.kt|||bpb-kv-binding-name|||\"name\":\"kv\",\"namespace_id\"|||\"name\":\"KV\",\"namespace_id\"
+BpbPanel.kt|||bpb-no-nodejs-compat|||\"compatibility_flags\":[\"nodejs_compat\"]|||\"compatibility_flags\":[]
+BpbPanel.kt|||bpb-password-not-in-kv|||/values/pwd"|||/values/password"
+BpbPanel.kt|||bpb-subdomain-failure-ignored|||        if (!en.ok) return fail(s, en.error)|||
+BpbPanel.kt|||bpb-password-weak|||if (p.any { it.isUpperCase() } && p.any { it.isLowerCase() } && p.any { it.isDigit() }) return p|||return p
+BpbPanel.kt|||bpb-junk-fixed|||val n = 50 + r.nextInt(101)|||val n = 50
+BpbPanel.kt|||bpb-trpass-fixed-length|||fun trPass(r: Random) = rand(r, TR_CHARS, 16, 32)|||fun trPass(r: Random) = rand(r, TR_CHARS, 16)
+BpbPanel.kt|||bpb-sub-url-normal|||val subUrl get() = "https://$host/$path/sub/raw?app=xray"|||val subUrl get() = "https://$host/$path/sub/normal?app=xray"
+BpbPanel.kt|||bpb-reply-ignores-success|||val ok = http in 200..299 && o?.get("success") == true|||val ok = http in 200..299
+BpbPanel.kt|||bpb-sub-without-links-ok|||        if (FreeConfig.parseAll(body).isEmpty()) return Out(null|||        if (false) return Out(null
+BpbPanel.kt|||bpb-token-sent-to-panel|||val (code, body) = h.call("GET", u, null, null, null)|||val (code, body) = h.call("GET", u, "leak", null, null)
+BpbPanel.kt|||bpb-configs-no-dedup|||val add = FreeConfig.parseAll(incoming).filter { keys.add(it.key) }|||val add = FreeConfig.parseAll(incoming)
+BpbPanel.kt|||pro-default-on|||    const val DEFAULT = false|||    const val DEFAULT = true
+BpbPanel.kt|||pro-off-shows-bpb|||fun modeCount(pro: Boolean) = if (pro) Mode.values().size else Mode.Bpb.ordinal|||fun modeCount(pro: Boolean) = Mode.values().size
+BpbPanel.kt|||pro-swipe-direction|||return if (dx > 0) PANELS else HOME|||return if (dx < 0) PANELS else HOME
+BpbPanel.kt|||pro-swipe-vertical|||if (Math.abs(dx) < minPx || Math.abs(dx) < 1.5f * Math.abs(dy)) return cur|||if (Math.abs(dx) < minPx) return cur
+BpbPanel.kt|||pro-swipe-when-off|||if (!pro || (cur != HOME && cur != PANELS)) return cur|||if (cur != HOME && cur != PANELS) return cur
+BpbPanel.kt|||pro-panels-page-when-off|||fun page(req: Int, pro: Boolean) = if (req in pages(pro)) req else HOME|||fun page(req: Int, pro: Boolean) = req
+Plan.kt|||bpb-in-auto|||        if (m == Mode.Bpb) { l.add(|||        if (m == Mode.Bpb || m == Mode.Auto) { l.add(
+Plan.kt|||bpb-free-port|||Spec(Spec.Kind.Xray, "bpb", "", BpbPanel.ENGINE_PORT)|||Spec(Spec.Kind.Xray, "bpb", "", FreeConfig.ENGINE_PORT)
+FreeConfigScan.kt|||bpb-fetches-public-lists|||val files = if (own != null) emptyList() else FreeConfig.filesFor(cc)|||val files = FreeConfig.filesFor(cc)
+FreeConfigScan.kt|||bpb-country-applied|||val cc = if (own != null) "" else FreeConfig.country(country)|||val cc = FreeConfig.country(country)
+FreeConfigScan.kt|||bpb-own-links-ignored|||        if (own != null) for (l in own.links) if (keys.add(l.key)) links.add(l)|||
+FreeConfigScan.kt|||bpb-free-error-codes|||                    else if (own != null) why(own.noneWorked,|||                    else if (false) why(own!!.noneWorked,
+Engines.kt|||bpb-engine-public-lists|||val own = if (bpb) FreeConfigScan.Own(|||val own = if (false) FreeConfigScan.Own(
+Engines.kt|||bpb-shared-history|||if (bpb) "id/bpb" else "id/free"|||"id/free"
+Engines.kt|||bpb-links-never-loaded|||bpbLinks = if (mode == Mode.Bpb) App.prefs(ctx)|||bpbLinks = if (false) App.prefs(ctx)
+RahVpnService.kt|||service-bpb-when-off|||val mode = ProSections.mode(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0)), App.prefs(this).getBoolean(BpbPanel.PRO_KEY, ProSections.DEFAULT))|||val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0))) { Mode.Auto }
+MainActivity.kt|||ui-bpb-chip-always|||                    if (i >= ProSections.modeCount(false)) visibility = if (pro) View.VISIBLE else View.GONE }|||                    }
+MainActivity.kt|||ui-no-swipe|||val to = ProSections.swipe(pro, tab, dx, dy, minPx); if (to != tab) show(to)|||
+MainActivity.kt|||ui-section-bar-always|||sectionBar.visibility = if (pro && (i == ProSections.HOME || i == ProSections.PANELS)) View.VISIBLE else View.GONE|||sectionBar.visibility = View.VISIBLE
+MainActivity.kt|||ui-saved-bpb-mode-kept|||modeIdx = ProSections.modeIndex(App.prefs(this).getInt("mode", 0), pro)|||modeIdx = App.prefs(this).getInt("mode", 0).coerceIn(0, MODES.size - 1)
+MainActivity.kt|||ui-pro-switch-missing|||        row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro)|||        if (false) row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro)
+Errors.kt|||err-bpb-untitled|||BpbNoConfigs to "هیچ کانفیگ BPB ذخیره نشده", BpbNoneWorked to "هیچ کانفیگ BPB جواب نداد",|||
+Licenses.kt|||licenses-bpb-panel-missing|||        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt" to|||        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt.x" to

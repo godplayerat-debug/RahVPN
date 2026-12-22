@@ -72,7 +72,7 @@ class BpbPanelTest {
         }
         val lens = (1L..300L).map { BpbPanel.trPass(Random(it)).length }.toSet()
         assertTrue("16..32 both ends reachable", 16 in lens && 32 in lens)
-        assertTrue("junk 50..150", (1L..400L).map { BpbPanel.junk(Random(it)).split("\n").size }.let { it.min() == 50 || it.min() < 55 && it.max() > 145 })
+        assertTrue("junk 50..150 (varies)", (1L..400L).map { BpbPanel.junk(Random(it)).split("\n").size }.let { it.min() < 55 && it.max() > 145 })
     }
 
     @Test fun scriptMetadataMultipart() {
@@ -288,7 +288,7 @@ class BpbPanelTest {
     @Test fun wiring() {
         val m = src("MainActivity.kt"); val s = src("RahVpnService.kt"); val e = src("Engines.kt")
         assertTrue("switch default OFF", m.contains("getBoolean(BpbPanel.PRO_KEY, ProSections.DEFAULT)") && s.contains("getBoolean(BpbPanel.PRO_KEY, ProSections.DEFAULT)"))
-        assertTrue("settings row", m.contains("row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro)"))
+        assertTrue("settings row", m.contains("\n        row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro)"))
         assertEquals("گزینه‌های حرفه‌ای", ProSections.SWITCH_TITLE); assertEquals("بخش «پنل‌ها» و حالت «کانفیگ‌های BPB» (پیش‌فرض: خاموش)", ProSections.SWITCH_HINT)
         assertEquals("پنل‌ها", ProSections.PANELS_TAB); assertEquals("اتصال", ProSections.HOME_TAB); assertEquals("کانفیگ‌های BPB", BpbPanel.MODE_TITLE)
         assertTrue("saved mode respects the switch", m.contains("modeIdx = ProSections.modeIndex(App.prefs(this).getInt(\"mode\", 0), pro)") && m.contains("modeIdx = i.coerceIn(0, ProSections.modeCount(pro) - 1)"))
