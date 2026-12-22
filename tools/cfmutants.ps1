@@ -25,8 +25,7 @@ $mutants = [ordered]@{
   'cf-args-cache-not-per-network' = @('plan', '\\cf-{netKey}.txt', '\\cf.txt')
   'cf-range-missing' = @('plan', '"162.158.0.0/15", "104.16.0.0/13",', '"162.158.0.0/15",')
   'cf-port-clash' = @('plan', 'internal const int FrontPort = 10880;', 'internal const int FrontPort = 10856;')
-  'cf-default-on' = @('methods', 'new(CfPlan.Off, "خاموش",', 'new(CfPlan.On, "خاموش",')
-  'cf-choice-not-saved' = @('methods', '			.Concat(CfPlan.Keys.Select(k => (k, CfRoutes))).ToArray();', '			.ToArray();')
+  'cf-removed-key-back' = @('methods', '{ ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) };', '{ ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes), ("cf.wireguard", WarpRoutes) };')
   'cf-sb-no-rule' = @('sb', 'string cfRoute = cf ?', 'string cfRoute = false ?')
   'cf-sb-rule-in-only-mode' = @('sb', 'bool cf = cfPort > 0 && !only;', 'bool cf = cfPort > 0;')
   'cf-sb-rule-udp-too' = @('sb', '{J(CfPlan.Ranges)}, \"network\": \"tcp\", ', '{J(CfPlan.Ranges)}, ')
@@ -76,12 +75,6 @@ $mutants = [ordered]@{
   'cf-eng-title-plain' = @('eng', 'internal string Title => CfPlan.Title(BaseTitle, CfFront);', 'internal string Title => BaseTitle;')
   'cf-eng-dead-front-counts-as-up' = @('eng', "		StopFront();`n		return false;`n	}", "		return true;`n	}")
   'cf-eng-front-step-ignores-port' = @('eng', 'f != null && !f.Exited, cfFrontFor, c.Port))', 'f != null && !f.Exited, c.Port, c.Port))')
-  'cf-ui-row-hidden' = @('mf', 'cfShown = cfCombo != null && CfPlan.Offered(m);', 'cfShown = false;')
-  'cf-ui-row-not-laid-out' = @('mf', '		if (cfCombo != null && cfShown) Row(cfLbl, cfCombo, cfDesc);', '')
-  'cf-ui-choice-not-saved' = @('mf', '		Methods.SetRoute(key, (cfCombo.SelectedItem as Opt)?.Id ?? CfPlan.Off);' + "`n", '')
-  'cf-ui-shows-other-choice' = @('mf', 'var cs = Methods.Find(Methods.CfRoutes, Methods.Route(CfPlan.Key(m)));', 'var cs = Methods.CfRoutes[0];')
-  'cf-ui-not-locked' = @('mf', 'new Control[] { optBranch, optStrat, optDns, cfCombo }', 'new Control[] { optBranch, optStrat, optDns }')
-  'cf-ui-no-log' = @('mf', '				if (CfPlan.Offered((Mode)mi)) Log("مسیر کلادفلر: "', '				if (false) Log("مسیر کلادفلر: "')
 }
 $proj = 'tools/cftest/cftest.csproj'
 $cfg = 'NuGet.Config'

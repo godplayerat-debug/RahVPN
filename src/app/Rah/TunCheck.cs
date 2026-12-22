@@ -186,8 +186,11 @@ internal static class TunCheck
 	/// psiphon دارد مسیر Psiphon و پنجرهٔ ۶۰ ثانیه می‌گرفت، در حالی که خروجی‌اش WARP است (warp=on)؛ بعد از «✓ وصل شد» تا یک
 	/// دقیقه بی‌خبر در «راه‌اندازی تونل سراسری…» می‌ماند. حالا WARP از داخل Psiphon = مسیر Warp با پنجرهٔ ۲۵ ثانیه.
 	/// </summary>
-	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse)
-		=> hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : psiphon && !reverse ? TunPath.Psiphon : TunPath.Warp;
+	/// <remarks>0.12.0-free-route (field log 2026-12-22, «کانفیگ رایگان» NL/FR: 24/24 answers, exit NL, still E203 «خروجی نه IP روش برنده بود
+	/// نه وارپ»): the free xray balances the best + 3 warm backups, so the system traffic may leave from a backup server (another IP of the same
+	/// country) — the Psiphon rule (any exit that is not the user's own IP, not Iran) fits it, not «exactly the race IP».</remarks>
+	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false)
+		=> hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
 	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid ? 55 : 25) * 1000;
 
 	internal const string CritAnswer = "معیار پاسخ", CritExit = "معیار خروجی", CritEngine = "معیار شمارندهٔ موتور", CritDns = "معیار DNS";

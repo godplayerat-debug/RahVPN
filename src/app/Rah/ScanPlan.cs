@@ -247,7 +247,7 @@ internal static class ScanPlan
 	/// </summary>
 	internal static string Inject(string name, string args, Picks picks)
 	{
-		if (picks == null || string.IsNullOrEmpty(args) || Has(args, "--psiphon-reverse") != null || Has(args, "--psiphon-only") != null) return null;
+		if (picks == null || string.IsNullOrEmpty(args) || Has(args, "--psiphon-reverse") != null || Has(args, "--psiphon-only") != null || Has(args, "--upstream") != null) return null; // 0.12.0-free-route: WARP through a free config sees gateways from the free server, not the user's network
 		var m = Nat64Cc.Match(name ?? "");
 		bool h2 = Has(args, "--h2") != null;
 		if (Has(args, "--gool-classic") != null)

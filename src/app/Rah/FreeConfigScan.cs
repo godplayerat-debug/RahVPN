@@ -63,8 +63,13 @@ internal static class FreeConfigScan
 			return (cached, "cache");
 		}
 		string got = null;
-		try { got = await Race(io, file, timeoutMs, ct).ConfigureAwait(false); } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+		// 0.12.0-free-route (field log 2026-12-22, AE / GR with no cache: E130 after the 2.1 s fetch of a 10 s scan): no cache → NoCacheFetchMs at least
+		bool none = !usable(cached);
+		Task<string> net = Race(io, file, none ? Math.Max(timeoutMs, FreeConfig.NoCacheFetchMs) : timeoutMs, ct);
+		try { got = await net.ConfigureAwait(false); } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
 		if (usable(got)) { Save(cf, got); return (got, "net"); }
+		// still nothing: keep loading in the background so the next connection has the list
+		if (none) _ = Task.Run(async () => { try { var t = await Race(io, file, FreeConfig.NoCacheBackgroundMs, CancellationToken.None).ConfigureAwait(false); if (usable(t)) Save(cf, t); } catch { } });
 		return usable(cached) ? (cached, "stale-cache") : (null, null);
 	}
 	static void Save(string f, string t) { try { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, t, new UTF8Encoding(false)); } catch { } }

@@ -80,9 +80,15 @@ internal static class FreeConfig
 	{
 		$"https://raw.githubusercontent.com/{Repo}/{Branch}/Countries/{file}.txt",
 		$"https://cdn.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",
+		// 0.12.0-free-route (field log 2026-12-22, AE / GR: «0 کانفیگ از 1 فهرست (هیچ)» → E130 with no cache): two more jsDelivr fronts
+		$"https://fastly.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",
+		$"https://gcore.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",
 	};
 	/// <summary>Start of each mirror after the first (ms): the mirror is raced, not waited for until raw GitHub times out.</summary>
 	internal const int MirrorStaggerMs = 1500;
+	/// <summary>0.12.0-free-route: a list with no cache at all gets at least this long (nothing can be picked without it), then keeps loading
+	/// in the background (NoCacheBackgroundMs) so the next connection has it.</summary>
+	internal const int NoCacheFetchMs = 9000, NoCacheBackgroundMs = 25000;
 	/// <summary>Combo item text.</summary>
 	internal static string Title(string code) => Country(code) is var c && c == "" ? "خودکار (پیشنهادی)" : $"{Countries.First(x => x.Code == c).Name} ({c})";
 	/// <summary>Is the exit acceptable? Chosen country: exactly it. «خودکار»: any known non-Iranian exit.</summary>
@@ -369,12 +375,16 @@ internal static class FreeConfig
 	/// the observatory probes all of them every ObserveInterval, so a dead best is replaced by the next backup at once. f-0 is also the
 	/// fallback before the first probe.
 	/// </summary>
-	internal static string EngineConfig(IList<Link> ranked, int port)
+	/// <param name="dialVia">0.12.0-free-route: SOCKS port every free server is dialed through (Outline / ByeDPI «کانفیگ رایگان» exit:
+	/// rah-outline's bypass), 0 = straight from the user's internet. xray proxySettings with transportLayer keeps each config's own TLS / transport.</param>
+	internal static string EngineConfig(IList<Link> ranked, int port, int dialVia = 0)
 	{
 		var use = ranked.Take(1 + Backups).ToList();
 		var sb = new StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},");
 		sb.Append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":" + port + ",\"settings\":{\"udp\":true},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"],\"routeOnly\":true},\"tag\":\"socks-in\"}],");
-		sb.Append("\"outbounds\":[").Append(string.Join(",", use.Select((l, i) => OutboundOf(l, "f-" + i)))).Append("],");
+		sb.Append("\"outbounds\":[").Append(string.Join(",", use.Select((l, i) => Via(OutboundOf(l, "f-" + i), dialVia))));
+		if (dialVia > 0) sb.Append(",{\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":" + dialVia + "}]},\"tag\":\"" + ViaTag + "\"}");
+		sb.Append("],");
 		sb.Append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"balancerTag\":\"free\"}],");
 		sb.Append("\"balancers\":[{\"tag\":\"free\",\"selector\":[\"f-\"],\"fallbackTag\":\"f-0\",\"strategy\":{\"type\":\"leastLoad\",\"settings\":{\"expected\":1,\"costs\":[");
 		sb.Append(string.Join(",", use.Select((l, i) => "{\"regexp\":false,\"match\":\"f-" + i + "\",\"value\":" + Cost(i) + "}")));
@@ -382,6 +392,10 @@ internal static class FreeConfig
 		sb.Append("\"observatory\":{\"subjectSelector\":[\"f-\"],\"probeUrl\":" + J(ObserveUrl) + ",\"probeInterval\":" + J(ObserveInterval) + ",\"enableConcurrency\":true}}");
 		return sb.ToString();
 	}
+	/// <summary>0.12.0-free-route: tag of the SOCKS outbound the free servers are dialed through (not matched by the balancer's «f-» selector).</summary>
+	internal const string ViaTag = "via";
+	internal static string Via(string outbound, int dialVia) => dialVia <= 0 || string.IsNullOrEmpty(outbound) || outbound[0] != '{' ? outbound
+		: "{\"proxySettings\":{\"tag\":\"" + ViaTag + "\",\"transportLayer\":true}," + outbound.Substring(1);
 	/// <summary>Balancer cost of rank i (Xray weighs RTT × √cost → 1×, 2×, 3×, 4×).</summary>
 	internal static int Cost(int rank) => (rank + 1) * (rank + 1);
 

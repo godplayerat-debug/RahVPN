@@ -574,6 +574,42 @@ namespace Rah { static class P {
 			Is("NetFix.Run kills a helper that passed its timeout and drains stderr", engP.Contains("if (!k.WaitForExit(timeout)) { try { k.Kill(); } catch { } }") && engP.Contains("k.StandardError.ReadToEndAsync()"));
 		}
 
+		Console.WriteLine("── 0.12.0-free-route: «کانفیگ رایگان» as a manual exit (like Psiphon / NAT64); TUN check of the free xray ──");
+		{
+			var w = RoutePlan.Warp(true, "free", null, true, true, true);
+			Is("WireGuard «WARP از داخل کانفیگ رایگان» = one aether MASQUE/H2 through the free xray", w.Count == 1 && w[0].Name == "warp-via-free" && w[0].FreePort == RoutePlan.FreeWarpXrayPort
+				&& w[0].Args == "--masque --h2 --upstream socks5://127.0.0.1:" + RoutePlan.FreeWarpXrayPort && w[0].Port == RoutePlan.FreeWarpPort, string.Join(",", w.Select(x => x.Name + " " + x.Args)));
+			var mq = RoutePlan.Warp(false, "free", null, false, false, true);
+			Is("MASQUE: the same", mq.Count == 1 && mq[0].Name == "warp-via-free" && RoutePlan.IsFreeUpstream(mq[0].Args));
+			Is("no xray.exe → «خودکار» as before", RoutePlan.Warp(true, "free", null, false, false, false).All(x => x.FreePort == 0) && RoutePlan.Warp(true, "free", null, false, false, false).Any(x => x.Name == "wg"));
+			Is("never in «خودکار»", RoutePlan.Warp(true, "auto", null, true, true, true).All(x => x.FreePort == 0 && !RoutePlan.IsFreeUpstream(x.Args)) && RoutePlan.Warp(false, "auto", null, true, true, true).All(x => x.FreePort == 0));
+			var hw = RoutePlan.HybridWarps("free", null, true, true, true);
+			Is("hybrid WARP part through a free config", hw.Count == 1 && hw[0].Name == "hybrid-warp-via-free" && hw[0].Port == RoutePlan.HybridWarpPorts[0] && hw[0].FreePort == RoutePlan.HybridFreeWarpXrayPort);
+			Is("hybrid WARP part, no xray → default engines", RoutePlan.HybridWarps("free", null, false, true, false).Select(x => x.Name).SequenceEqual(new[] { "hybrid-wg", "hybrid-masque" }));
+			var hu = RoutePlan.HybridUpstream("free", null, true);
+			Is("hybrid «مستقیم» part from a free config (xray is the upstream)", hu != null && hu.Name == "hybrid-up-free" && hu.Port == RoutePlan.HybridUpFreePort && hu.FreePort == RoutePlan.HybridUpFreePort);
+			Is("hybrid «مستقیم» label honest", RoutePlan.HybridDirectLabel("hybrid-up-free") == "کانفیگ رایگان (به‌جای مستقیم)");
+			Is("Outline / Direct exit «کانفیگ رایگان» = the free branch only", string.Join(",", RoutePlan.RahBranches("free", false, true, true)) == "free");
+			Is("global Auto never gets the free branch", !RoutePlan.RahBranches("free", true, true, true).Contains("free") && !RoutePlan.RahBranches("race", false, true, true).Contains("free"));
+			var ports = new[] { RoutePlan.FreeWarpPort, RoutePlan.FreeWarpXrayPort, RoutePlan.HybridFreeWarpXrayPort, RoutePlan.HybridUpFreePort, 10848, 10858, 10876, 10878, 10879 };
+			string engF = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs")), rpF = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/RoutePlan.cs"));
+			Is("free-route ports unique and not used by another engine", ports.Distinct().Count() == ports.Length
+				&& !new[] { 10812, 10813, 10816, 10817, 10818, 10819, 10820, 10821, 10822, 10840, 10846, 10850, 10856, 10860, 10862, 10866, 10868, 10870, 10872, 10880, 10890 }.Intersect(ports).Any());
+			Is("wiring: Outline / Direct free branches on their ports", engF.Contains("[\"outline-free\"] = (10848, 10876), [\"direct-free\"] = (10858, 10878)"));
+			int iFree = engF.IndexOf("if (FreeUp != null) { await PrepareFreeAsync(ct); if (freeFailed) { Why = FreeUp.Why");
+			Is("wiring: free xray picked before WARP dials through it (aether spawned after)", iFree > 0 && iFree < engF.IndexOf("if (!Spawn(ct)) return false;", iFree)
+				&& engF.Contains("if (FreeUp != null && !Outline) await PrepareFreeAsync(ct);") && engF.Contains("freeFailed = !await FreeUp.RunFreeAsync(ct);"));
+			Is("wiring: the Outline / Direct free xray dials through rah-outline", engF.Contains("if (FreeBranch) FreeUp = new Candidate(true, name + \"-xray\", port, helperPort);"));
+			Is("wiring: free branch traffic is not «engine direct» (it enters xray)", engF.Contains("internal bool EngineDirect => Outline && !Psiphon && !FreeBranch;") && engF.Contains("bool engineDirect = c.EngineDirect;"));
+			// REPRO (field log 2026-12-22, «کانفیگ رایگان» NL/FR, 0.12.0+4dc6dae): 24/24 answers, exit NL, still E203 — the system traffic left from a warm backup
+			Is("REPRO free xray → Psiphon rule (any exit but the user's own / Iran), not «exactly the race IP»", TunCheck.PathFor(false, false, false, false, true) == TunPath.Psiphon
+				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch)"));
+			var raceT = Trace.Parse("ip=217.217.212.45\nloc=NL\nwarp=off\n"); var backupT = Trace.Parse("ip=89.222.112.210\nloc=NL\nwarp=off\n"); var realT = Trace.Parse("ip=5.120.1.2\nloc=IR\nwarp=off\n");
+			Is("REPRO exit from a backup server of the same pick passes", TunCheck.Judge(TunCheck.PathFor(false, false, false, false, true), true, false, raceT, realT, backupT, -1, -1) == null);
+			Is("free: the user's own IP still fails", TunCheck.Judge(TunPath.Psiphon, true, false, raceT, realT, realT, -1, -1) != null);
+			Is("WARP through a free config keeps the WARP rule", TunCheck.PathFor(false, false, false, false, false) == TunPath.Warp);
+		}
+
 		foreach (var l in servers) try { l.Stop(); } catch { }
 		Console.WriteLine(fail == 0 ? "TUNCHECK TEST OK" : $"TUNCHECK TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;

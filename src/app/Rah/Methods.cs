@@ -25,6 +25,8 @@ internal sealed class Opt
 /// </summary>
 internal static class Methods
 {
+	/// <summary>0.12.0-free-route: id of the «کانفیگ رایگان» exit in every manual route list (Outline / Direct exit, WARP route, hybrid parts).</summary>
+	internal const string FreeRoute = "free";
 	/// <summary>v0.11.1: «راه خروج» Outline و اتصال مستقیم؛ شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند.</summary>
 	internal static readonly Opt[] Branches =
 	{
@@ -32,6 +34,8 @@ internal static class Methods
 		new("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)", "فقط اینترنت خود شما؛ بی NAT64 و Psiphon"),
 		new("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید", "خروج با Psiphon؛ کشور را پایین انتخاب کنید"),
 		new("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6", "دروازهٔ عمومی NAT64، مستقیم نیست؛ فقط IPv6"),
+		// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as an exit like Psiphon / NAT64 — xray with the picked public config dials through this engine
+		new(FreeRoute, "کانفیگ رایگان", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل همین راهبرد عبور وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»", "کانفیگ رایگان از داخل همین راهبرد؛ مستقیم نیست"),
 	};
 
 	/// <summary>
@@ -46,6 +50,7 @@ internal static class Methods
 		new("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)", "فقط اینترنت خود شما؛ بی NAT64 و Psiphon"),
 		new("psiphon", "از راه Psiphon (با سرور)", "عبور با همین راهبرد و خروج از سرورهای Psiphon (مستقیم نیست)؛ کشور خروج را پایین‌تر انتخاب کنید", "خروج از سرورهای Psiphon؛ مستقیم نیست"),
 		new("nat64", "از راه NAT64 (دروازهٔ عمومی)", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6", "دروازهٔ عمومی NAT64، مستقیم نیست؛ فقط IPv6"),
+		new(FreeRoute, "از راه کانفیگ رایگان (با سرور)", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل ByeDPI وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»", "کانفیگ رایگان از داخل ByeDPI؛ مستقیم نیست"),
 	};
 
 	/// <summary>v0.11.1: WireGuard / MASQUE / بخش WARP حالت ترکیبی: WARP از چه راهی وصل شود.</summary>
@@ -55,6 +60,7 @@ internal static class Methods
 		new("direct", "WARP مستقیم", "اتصال معمولی به دروازه‌های WARP کلادفلر روی IPv4"),
 		new("nat64", "WARP روی NAT64", "دروازهٔ WARP از راه IPv6 و دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)", "WARP از راه IPv6 و دروازهٔ NAT64"),
 		new("psiphon", "WARP از داخل Psiphon", "اول Psiphon وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است", "اول Psiphon، بعد WARP از داخل آن"),
+		new(FreeRoute, "WARP از داخل کانفیگ رایگان", "اول «کانفیگ رایگان» وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است", "اول کانفیگ رایگان، بعد WARP از داخل آن"),
 	};
 
 	/// <summary>v0.11.1: بخش «اتصال مستقیم» حالت ترکیبی.</summary>
@@ -64,22 +70,15 @@ internal static class Methods
 		new("direct", "مستقیم (ByeDPI)", "فقط اتصال مستقیم خود شما با شکستن TLS؛ بدون سرور", "فقط اتصال مستقیم شما؛ بدون سرور"),
 		new("nat64", "روی NAT64", "این سهم دیگر مستقیم نیست: از دروازهٔ عمومی NAT64 خارج می‌شود (فقط با اینترنت IPv6)", "مستقیم نیست: از دروازهٔ NAT64 (فقط IPv6)"),
 		new("psiphon", "از داخل Psiphon", "این سهم دیگر مستقیم نیست: از سرورهای Psiphon می‌رود؛ کشور خروج را پایین‌تر انتخاب کنید", "مستقیم نیست: از سرورهای Psiphon"),
+		new(FreeRoute, "از داخل کانفیگ رایگان", "این سهم دیگر مستقیم نیست: از سرورهای عمومی «کانفیگ رایگان» می‌رود (کشور در حالت «کانفیگ رایگان»)", "مستقیم نیست: از کانفیگ رایگان"),
 	};
 
-	/// <summary>
-	/// 0.12.0-cf: «مسیر کلادفلر» of a manual mode (CfPlan): sites hosted on Cloudflare via a clean Cloudflare IP + ByeDPI (no server), the rest
-	/// through the chosen method. Default off; not in Auto/Hybrid. The combined method is not «مستقیم».
-	/// </summary>
-	internal static readonly Opt[] CfRoutes =
-	{
-		new(CfPlan.Off, "خاموش", "همهٔ سایت‌ها از همین روش می‌روند", "همهٔ سایت‌ها از همین روش"),
-		new(CfPlan.On, "روشن: سایت‌های پشت کلادفلر از IP تمیز", "سایت‌های پشت کلادفلر از IP تمیز کلادفلر با شکستن TLS (بدون سرور، IP ایران)؛ بقیه و هر شکست از همین روش", "پشت کلادفلر از IP تمیز (بی‌سرور)؛ بقیه از همین روش"),
-	};
+	// 0.12.0-free-route (owner's request 2026-12-22): «مسیر کلادفلر» removed — no option list and no cf.<mode> keys any more (a saved one is
+	// dropped on the next save), so CfPlan.Runs never starts the Cloudflare front. Hybrid / the serverless Direct keep their built-in route.
 
-	/// <summary>v0.11.1: کلیدهای راه خروج دستی (همان کلیدهای اندروید) → فهرست گزینه‌ها. 0.12.0-cf: + «مسیر کلادفلر» هر حالت دستی.</summary>
+	/// <summary>v0.11.1: کلیدهای راه خروج دستی (همان کلیدهای اندروید) → فهرست گزینه‌ها. 0.12.0-free-route: بدون «مسیر کلادفلر».</summary>
 	internal static readonly (string Key, Opt[] Options)[] RouteKeys =
-		new (string Key, Opt[] Options)[] { ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) }
-			.Concat(CfPlan.Keys.Select(k => (k, CfRoutes))).ToArray();
+		{ ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) };
 	/// <summary>کلیدهای کشور Psiphon هر بخش (کد دوحرفی؛ خالی = خودکار).</summary>
 	internal static readonly string[] RegionKeys = { "outline.region", "direct.region", "wg.region", "masque.region", "hybrid.warpRegion", "hybrid.directRegion" };
 	static readonly Dictionary<string, string> route = new();

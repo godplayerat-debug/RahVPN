@@ -104,16 +104,11 @@ namespace Rah
 			Ok("ranges = engine's (src/outline/cloudflare.go)", goRanges.Length == 22 && goRanges.SequenceEqual(CfPlan.Ranges), $"{CfPlan.Ranges.Length} vs {goRanges.Length}");
 			Ok("web ports 80/443 only", CfPlan.Ports.OrderBy(x => x).SequenceEqual(new[] { 80, 443 }));
 
-			// ── settings: default off, per mode, saved ──
-			Ok("default off", CfPlan.Keys.All(k => Methods.Route(k) == CfPlan.Off) && Methods.CfRoutes[0].Id == CfPlan.Off);
-			Methods.Apply(new[] { "cf.wireguard=on", "cf.psiphon=off", "cf.auto=on", "cf.hybrid=on" });
-			Ok("saved choice read back", Methods.Route("cf.wireguard") == CfPlan.On && Methods.Route("cf.psiphon") == CfPlan.Off && Methods.Route("cf.masque") == CfPlan.Off);
-			var lines = Methods.Lines();
-			Ok("saved to methods.txt", lines.Contains("cf.wireguard=on") && lines.Contains("cf.psiphon=off"), string.Join(" ", lines));
-			Ok("no Auto / Hybrid key accepted", !lines.Any(l => l.StartsWith("cf.auto") || l.StartsWith("cf.hybrid")));
-			Methods.Apply(new[] { "cf.masque=bogus" });
-			Ok("bad value → off", Methods.Route("cf.masque") == CfPlan.Off);
-			Ok("option titles never «مستقیم»", Methods.CfRoutes.All(o => !o.Title.Contains("مستقیم")));
+			// ── 0.12.0-free-route (owner's request 2026-12-22): «مسیر کلادفلر» removed — no setting, a saved choice is ignored, the front never runs ──
+			Ok("removed: no cf.<mode> setting key", !Methods.RouteKeys.Any(r => r.Key.StartsWith("cf.")), string.Join(",", Methods.RouteKeys.Select(r => r.Key)));
+			Methods.Apply(new[] { "cf.wireguard=on", "cf.psiphon=on", "cf.outline=on" });
+			Ok("removed: an old saved «on» is ignored (front never wanted)", CfPlan.Keys.All(k => !CfPlan.Runs(Mode.WireGuard, Methods.Route(k), false, false, false)) && Methods.Route("cf.wireguard") != CfPlan.On);
+			Ok("removed: not written back to methods.txt", !Methods.Lines().Any(l => l.StartsWith("cf.")), string.Join(" ", Methods.Lines()));
 
 			// ── sing-box: Cloudflare ranges (TCP 80/443) → front, after Iran/split rules; not in only-mode; off without a front ──
 			SingBoxConfig.EngineDir = Path.Combine(root, "engines");
@@ -195,12 +190,10 @@ namespace Rah
 			Ok("wiring: title", eng.Contains("internal string Title => CfPlan.Title(BaseTitle, CfFront);"));
 			Ok("wiring: front never blocks (not up → method alone)", eng.Contains("StopFront();\n\t\treturn false;\n\t}"));
 			string mf = Src(root, "src/app/Rah/MainForm.cs");
-			Ok("ui: row for manual modes", mf.Contains("cfShown = cfCombo != null && CfPlan.Offered(m);") && mf.Contains("if (cfCombo != null && cfShown) Row(cfLbl, cfCombo, cfDesc);"));
-			Ok("ui: row label", mf.Contains("cfLbl = OL(\"مسیر کلادفلر\"); cfCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.CfRoutes);"));
-			Ok("ui: choice saved per mode", mf.Contains("var key = CfPlan.Key((Mode)Math.Max(0, mode.SelectedIndex));") && mf.Contains("Methods.SetRoute(key, (cfCombo.SelectedItem as Opt)?.Id ?? CfPlan.Off);"));
-			Ok("ui: shown choice = saved choice", mf.Contains("var cs = Methods.Find(Methods.CfRoutes, Methods.Route(CfPlan.Key(m)));"));
-			Ok("ui: locked while connecting", mf.Contains("new Control[] { optBranch, optStrat, optDns, cfCombo }"));
-			Ok("ui: log line at connect", mf.Contains("if (CfPlan.Offered((Mode)mi)) Log(\"مسیر کلادفلر: \""));
+			Ok("ui removed: no «مسیر کلادفلر» row, combo or log line", !mf.Contains("cfCombo") && !mf.Contains("cfLbl") && !mf.Contains("CfChanged") && !mf.Contains("Log(\"مسیر کلادفلر: \""));
+			string mt = Src(root, "src/app/Rah/Methods.cs");
+			Ok("removed: no option list", !mt.Contains("CfRoutes") && !mt.Contains("CfPlan.Keys"));
+			Ok("wiring: the front is wanted only through a cf.<mode> setting (now never)", eng.Contains("Methods.Route(CfPlan.Key(connMode))"));
 
 			Ok("ui: cf edge watched on healthy ticks", mf.Contains("_ = MeasurePing();\n\t\t\t\t_ = CfEdgeWatch(gen);"));
 			Ok("ui: cf edge change logged", mf.Contains("if (CfPlan.EdgeNote(cfEdgeIps, now, CfPlan.Field(st?.Raw, \"cfkeep\")) is string line) Log(line);")
