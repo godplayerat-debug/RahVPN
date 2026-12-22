@@ -15,6 +15,9 @@ Each binary in `engines/` is shipped unmodified, with its licence text next to i
 
 RahVPN itself: GPL-3.0 (`LICENSE-RahVPN-GPL-3.0.txt`), source https://github.com/godplayerat-debug/RahVPN.
 Font Vazirmatn: SIL OFL 1.1 (`Vazirmatn-font.LICENSE-OFL-1.1.txt`).
+Iran rule-sets `geoip-ir.srs` / `geosite-ir.srs`: Chocolate4U/Iran-sing-box-rules (GPL-3.0), branch `rule-set`
+(https://github.com/Chocolate4U/Iran-sing-box-rules); geosite-ir.srs is byte-identical to it, geoip-ir.srs an earlier build.
+Country flags (`flags/*.png`, 80 px): flagcdn.com / Flagpedia.net, public domain (https://flagpedia.net/about).
 Ported methods / lists: BPB-Warp-Scanner (GPL-3.0), SenPaiScanner (MIT), Free-v2ray-Configs (MIT) — see their NOTICE files.
 
 Service terms are separate from code licences: the Psiphon network (Psiphon Inc.) and Cloudflare WARP are third-party services,

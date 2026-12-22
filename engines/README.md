@@ -16,4 +16,4 @@ Third-party engine binaries are NOT stored in this repository. The CI workflows 
 Architectures: Windows x64 and arm64 (no 32-bit); Android arm64-v8a, armeabi-v7a, x86_64. 0.11.0 (branch feature/outline-0.11.0): the new
 Outline / Direct engines are built for Windows x64 only for now; Android and Windows arm64 are not part of this pass. Module checksums are pinned in `src/outline/go.sum` and checked with `go mod verify`.
 
-`geoip-ir.srs` and `geosite-ir.srs` are Iran rule-sets used for split tunnelling (Iranian sites go direct).
+`geoip-ir.srs` and `geosite-ir.srs` are Iran rule-sets used for split tunnelling (Iranian sites go direct), from Chocolate4U/Iran-sing-box-rules (branch `rule-set`, GPL-3.0). Country flags in `src/app/flags` are flagcdn.com w80 PNGs (Flagpedia.net, public domain).
