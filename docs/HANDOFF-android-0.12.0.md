@@ -5,6 +5,14 @@ Windows 0.11.9 that makes sense on Android. State: **code written, compiles, loc
 Last commits are `[skip ci]`. Nothing merged / tagged / released. Git identity godplayerat-debug <godplayerat@gmail.com>.
 
 ## STATUS LOG (newest first; update at every milestone)
+- 2026-12-22 (worker 3): pushed ea4ffcd (the fixes below). «RahVPN Android» 51003200292 = ALL GREEN (build, mutants 6/6, emulator-test,
+  cycles before/after). APKs (release artifact RahVPN-Android-apk) → /workspace/work/rel/android/ + SHA256SUMS.txt (Android app code
+  identical to b0d67a0; ea4ffcd only changed WiringTest + dbgmutants.txt on the Android side).
+  «RahVPN build and test» 51003200084 (attempt 1): unit-go / unit-race / unit-stab / unit-free / unit-cf / worker-test ✓; build-test ✗ only at
+  the live «Engine-kill timing gate»: routes gone 0.26 s ✓ but connected again after 57.89 s (limit 5 s). Windows code here = 0f5f22e
+  exactly; 0f5f22e = 792ccb0 + tools/freetest only, and 792ccb0's run 50966857120 measured 1.45 s (0f5f22e's own green run skipped the
+  gate: «no connection on this runner»). → treated as runner-network flake; failed jobs re-run once (attempt 2). If it fails again the
+  same way: stop and report (Windows recovery timing is Windows 0.12.0 code, out of this branch's scope).
 - 2026-12-22 (worker 3): first CI on b0d67a0 — «RahVPN Android» 50997781410: build ✓, mutants shards 0/1/2/5 ✗ (shards 3/4 ✓):
   4 OLD mutants whose patterns no longer matched the 0.12.0 code (pure-foreign: Spec.foreign got `Kind.Xray -> true`; pure-gets-nat64:
   n64 guard got `&& !spec.freeBranch`; rah-ignores-wave: runRah now has the scan-quiet wait after the wave sleep; service-manual-keeps-history:
