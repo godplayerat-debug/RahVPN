@@ -1,7 +1,7 @@
 name: RahVPN Android
 on:
   push:
-    branches: [dev, feature/android-0.12.0]
+    branches: [dev, feature/pro-panels-0.12.2-android]
     paths: ['android/**', '.github/workflows/android.yml', 'src/outline/**']
   workflow_dispatch:
 jobs:

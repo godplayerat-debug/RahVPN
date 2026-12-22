@@ -6,7 +6,9 @@ package com.rahvpn.app
  */
 enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid,
     /** 0.12.0 (پورت 0.12.0-free-configs ویندوز): «کانفیگ رایگان» — فقط دستی، هرگز در خودکار؛ به آخر اضافه شد تا اندیس‌های ذخیره‌شده بمانند. */
-    Free }
+    Free,
+    /** 0.12.2 («گزینه‌های حرفه‌ای»): «کانفیگ‌های BPB» — کانفیگ‌های پنل BPB خود کاربر؛ فقط دستی، هرگز در خودکار؛ به آخر (اندیس ۱۰). */
+    Bpb }
 
 /** یک گزینهٔ قابل انتخاب: شناسهٔ ثابت (برای موتور و تنظیمات)، عنوان فارسی و توضیح یک‌خطی (هم‌منطق Methods.cs). */
 class Opt(val id: String, val title: String, val desc: String)
@@ -173,6 +175,8 @@ object Plan {
         val l = ArrayList<Spec>()
         // 0.12.0 (پورت 0.12.0-free-configs ویندوز): «کانفیگ رایگان» یک روش دستی است (هرگز در خودکار / خروجی غیرایرانی)
         if (m == Mode.Free) { l.add(Spec(Spec.Kind.Xray, "free", "", FreeConfig.ENGINE_PORT)); return l }
+        // 0.12.2: «کانفیگ‌های BPB» — همان موتور xray و انتخاب مرحله‌ای، با کانفیگ‌های ذخیره‌شدهٔ کاربر (پورت خودش)
+        if (m == Mode.Bpb) { l.add(Spec(Spec.Kind.Xray, "bpb", "", BpbPanel.ENGINE_PORT)); return l }
         if (m == Mode.Hybrid) { l.add(hybrid(v6, o, hasPsiphon)); return l }
         fun a(ms: Array<Mode>, n: String, args: String, port: Int, d: Int = 0) { if (m in ms) l.add(Spec(Spec.Kind.Aether, n, args, port, d)) }
         val auto = Mode.Auto; val fo = Mode.Foreign

@@ -51,7 +51,8 @@ class RahVpnService : VpnService() {
             }
             ACTION_CONNECT, ACTION_RECONNECT -> {
                 foreground("در حال اتصال…")
-                val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0))) { Mode.Auto }
+                // 0.12.2: «کانفیگ‌های BPB» فقط با «گزینه‌های حرفه‌ای» روشن؛ وگرنه «خودکار» (ProSections.mode)
+                val mode = ProSections.mode(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0)), App.prefs(this).getBoolean(BpbPanel.PRO_KEY, ProSections.DEFAULT))
                 // 0.11.6a: فقط اتصال دوبارهٔ خودکار نگهبان سابقهٔ «۳ بار در ۵ دقیقه» را نگه می‌دارد؛ هر اتصال کاربر از صفر
                 val auto = intent.getBooleanExtra(EXTRA_AUTO, false)
                 if (!auto) { reconnects.clear(); recBudget = RecoveryBudget() }   // 0.12.0: سقف ترمیم موتور هم برای هر اتصال کاربر از صفر
@@ -75,7 +76,7 @@ class RahVpnService : VpnService() {
         val cancelled = { my != gen || timedOut() }
         State.error = null
         if (!waitForNetwork(my)) return
-        State.set(State.S.Connecting, if (mode == Mode.Free) "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…" else "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…")
+        State.set(State.S.Connecting, if (mode == Mode.Free) "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…" else if (mode == Mode.Bpb) BpbPanel.CONNECTING else "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…")
         State.log("نسخهٔ برنامه: $VERSION+${BuildConfig.GIT_SHA} • اندروید ${Build.VERSION.RELEASE} • ${Build.SUPPORTED_ABIS.firstOrNull()}")
         Candidate.killStale(this)
         val region = if (mode == Mode.Psiphon) App.prefs(this).getString("psiphonRegion", "")?.takeIf { it.isNotEmpty() } else null

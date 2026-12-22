@@ -14,6 +14,9 @@ unmodified unless noted, with its licence text in `assets/licenses/`:
 | libciadpi.so | MIT (`ciadpi.ByeDPI.LICENSE-MIT.txt`) | ByeDPI https://github.com/hufrea/byedpi (commit 97bdf6b) |
 
 RahVPN itself: GPL-3.0 (`RahVPN.LICENSE-GPL-3.0.txt`), source https://github.com/godplayerat-debug/RahVPN.
+BPB-Worker-Panel v5.1.1 (GPL-3.0, bia-pain-bache/BPB-Worker-Panel, tag commit ef09bd95d251cef6c47eff023ba7e48225a2db30): release asset
+worker.js bundled unmodified as assets/bpb/worker.js (sha256 5f411c31573542a609d5172a3d2230cd8c84e709166e68dfe7211504d7634598), deployed
+only to the user's own Cloudflare account («پنل‌ها» → «ساخت پنل BPB», 0.12.2) — see BPB-Worker-Panel.NOTICE.md.
 Ported methods / lists: BPB-Warp-Scanner (GPL-3.0, WireGuard endpoint scan in the app), SenPaiScanner (MIT, Google / Cloudflare clean-IP
 scan in rah-outline), Free-v2ray-Configs (MIT, «کانفیگ رایگان» lists, downloaded at connect time, none bundled) — see their NOTICE files.
 Font Vazirmatn (OFL-1.1) is bundled only by the Windows app; its licence text is here for completeness. sing-box is not bundled on

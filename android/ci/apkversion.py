@@ -4,7 +4,7 @@
 # = 1005/1006/1100, test builds 0.11.1 = 1101, 0.11.2 = 1102, 0.11.6a = 1106), so the APK installs as an update over all of them.
 # Usage: python3 android/ci/apkversion.py GRADLE_FILE APK...   (reads the binary AndroidManifest.xml itself: no aapt needed)
 import re, struct, sys, zipfile
-HIGHEST_SHIPPED = 1109  # 0.12.0: the 0.11.9 test APKs (versionCode 1109) went to the owner (before: 1106 = 0.11.6a)
+HIGHEST_SHIPPED = 1111  # 0.12.2: 0.12.0 (1110) and the abandoned 0.12.1 Opera test (1111) APKs went to the owner
 
 def manifest(apk):
     d = zipfile.ZipFile(apk).read("AndroidManifest.xml"); off = 8; s = []

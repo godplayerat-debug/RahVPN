@@ -142,6 +142,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     val hybrid = spec.kind == Spec.Kind.Hybrid
     /** 0.12.0: «کانفیگ رایگان» — یک xray با کانفیگ انتخاب‌شده (+ پشتیبان‌های گرم)؛ پیکربندی‌اش بعد از انتخاب نوشته می‌شود (runFree). */
     val free = spec.kind == Spec.Kind.Xray
+    /** 0.12.2: «کانفیگ‌های BPB» — همان xray و انتخاب مرحله‌ای با کانفیگ‌های ذخیره‌شدهٔ کاربر (BpbConfigs، Candidate.bpbLinks). */
+    val bpb = free && name == "bpb"
     /** 0.12.0-free-route: شاخهٔ Outline / مستقیم با خروج کانفیگ رایگان (xray روی port از داخل rah-outline روی helperPort). */
     val freeBranch = spec.freeBranch
     val helperPort = spec.helperPort
@@ -154,6 +156,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     /** 0.12.0-free-route: پورت SOCKS که سرورهای رایگان از آن شماره‌گیری می‌شوند (راه عبور rah-outline)؛ ۰ = اینترنت خود کاربر. */
     private val freeDialVia = if (free) spec.helperPort else 0
     val title: String get() = when {
+        bpb -> BpbPanel.MODE_TITLE
         free -> "کانفیگ رایگان"
         hybrid -> "Hybrid"
         outline -> (if (direct) (if (pure) "اتصال مستقیم" else "ByeDPI") else "Outline") + if (psiphon) " + Psiphon" else if (pure) " (بدون سرور)" else if (freeBranch) " + کانفیگ رایگان" else " + NAT64"
@@ -517,11 +520,13 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         try {
             val xray = File(lib, "libxray.so")
             if (!xray.exists()) { why = Err.note(Err.EngineMissing, "libxray.so"); return false }
-            val dir = File(ctx.filesDir, "id/free").apply { mkdirs() }   // یک پوشه (فهرست‌ها، سابقه) برای همهٔ xrayهای کانفیگ رایگان
+            // 0.12.2: «کانفیگ‌های BPB» پوشهٔ سابقهٔ خودش (id/bpb) و هر خروجی غیرایرانی
+            val dir = File(ctx.filesDir, if (bpb) "id/bpb" else "id/free").apply { mkdirs() }   // یک پوشه (فهرست‌ها، سابقه) برای همهٔ xrayهای کانفیگ رایگان
             val budget = FreeConfig.budgetFor(raceScanSec, raceConnectWait, raceFull)
-            val cc = FreeConfig.country(freeCountry)
-            stage = "دریافت و آزمون کانفیگ‌های رایگان"
-            val o = FreeConfigScan.pick(FreeIo(dir, xray.path, workDir, logs), cc, budget) { cancelled }
+            val cc = if (bpb) "" else FreeConfig.country(freeCountry)
+            stage = if (bpb) "آزمون کانفیگ‌های BPB" else "دریافت و آزمون کانفیگ‌های رایگان"
+            val own = if (bpb) FreeConfigScan.Own(BpbConfigs.links(bpbLinks), BpbPanel.MODE_TITLE, Err.BpbNoConfigs, Err.BpbNoneWorked, Err.BpbNoneWorked) else null
+            val o = FreeConfigScan.pick(FreeIo(dir, xray.path, workDir, logs), cc, budget, { cancelled }, own)
             o.lines.forEach { raceLog?.invoke(it) }
             if (cancelled) return false
             if (o.ranked.isEmpty()) { val w = (o.why ?: (FreeConfig.FREE_NONE_WORKED + "|")).split('|', limit = 2); why = Err.note(w[0], w.getOrNull(1)); return false }
@@ -539,12 +544,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 val t = Trace.viaSocks(port, 7000) ?: continue
                 if (!FreeConfig.exitOk(cc, t.loc)) {
                     stage = "خروجی کشور دیگر"
-                    if (++bad >= 3) { why = Err.note(Err.FreeWrongExit, "خروجی ${t.loc}"); return false }
+                    if (++bad >= 3) { why = Err.note(if (bpb) Err.BpbNoneWorked else Err.FreeWrongExit, "خروجی ${t.loc}"); return false }
                     continue
                 }
                 trace = t; tookMs = System.currentTimeMillis() - t0; return true
             }
-            if (!cancelled) why = "[${Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد"
+            if (!cancelled) why = if (bpb) Err.note(Err.BpbNoneWorked, "کانفیگ انتخاب‌شده در مهلت جواب نداد") else "[${Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد"
         } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e") }
         return false
     }
@@ -698,6 +703,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         @Volatile var raceScanSec = ScanLevel.DEFAULT; @Volatile var raceConnectWait = ConnectWait.DEFAULT; @Volatile var raceFull = ScanKind.DEFAULT
         /** کشور «کانفیگ رایگان» (کد؛ "" = خودکار). */
         @Volatile var freeCountry = ""
+        /** 0.12.2: کانفیگ‌های ذخیره‌شدهٔ «کانفیگ‌های BPB» (prefs bpb.configs) برای همین مسابقه. */
+        @Volatile var bpbLinks = ""
 
         /** کاندیداهای یک حالت انتخابی (Plan.specs = Candidate.For ویندوز). */
         fun forMode(ctx: Context, m: Mode, region: String?, opts: MethodOpts, v6: Boolean): List<Candidate> =
@@ -818,6 +825,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             raceScanSec = budget.level.totalSec; raceConnectWait = budget.connectWaitSec; raceFull = budget.full
             raceUplink = NetWatch.cacheId(ctx); raceLog = log
             freeCountry = FreeConfig.country(opts.route[Routes.FREE_COUNTRY_KEY]); scans = null
+            bpbLinks = if (mode == Mode.Bpb) App.prefs(ctx).getString(BpbPanel.CONFIGS_KEY, "") ?: "" else ""
+            if (mode == Mode.Bpb) log("${BpbPanel.MODE_TITLE}: ${BpbConfigs.count(bpbLinks)} کانفیگ ذخیره‌شده (پنل BPB ${BpbPanel.VERSION} خودتان، GPL-3.0)؛ مستقیم نیست")
             if (Routes.usesFree(mode, opts)) log("کانفیگ رایگان: کشور ${FreeConfig.title(freeCountry)} • فهرست‌ها از 0xRadikal/Free-v2ray-Configs (MIT)؛ سرورهای عمومی دیگران، مستقیم نیست")
             // Hybrid NAT64 ندارد؛ تشخیص IPv6 لازم نیست
             // Hybrid هم: «خودکار» در بخش WARP با IPv6 یک WireGuard روی NAT64 اضافه می‌کند

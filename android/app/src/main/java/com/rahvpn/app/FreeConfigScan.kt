@@ -92,22 +92,31 @@ object FreeConfigScan {
     }
 
     /** کل انتخاب: فهرست‌ها → مرحلهٔ ۱ → ۲ → ۳ → کانفیگ‌های رتبه‌بندی‌شده (بهترین اول) برای FreeConfig.engineConfig. */
-    fun pick(io: Io, country: String?, b: FreeConfig.Budget, stop: () -> Boolean): Outcome {
+    /**
+     * 0.12.2 (کانفیگ‌های BPB): کانفیگ‌های خود کاربر به‌جای فهرست‌های عمومی — بدون دریافت، همان انتخاب مرحله‌ای، کدهای خطای خودش
+     * (E144 / E145)، هر خروجی غیرایرانی. null = «کانفیگ رایگان» مثل 0.12.0.
+     */
+    class Own(val links: List<FreeConfig.Link>, val title: String, val noList: String, val noneReached: String, val noneWorked: String)
+
+    fun pick(io: Io, country: String?, b: FreeConfig.Budget, stop: () -> Boolean, own: Own? = null): Outcome {
         val o = Outcome(); val t0 = System.currentTimeMillis(); fun el() = (System.currentTimeMillis() - t0).toInt()
         val now = io.now()
         io.dir.mkdirs()
         val hist = try { if (historyFile(io.dir).exists()) FreeConfig.loadHistory(historyFile(io.dir).readLines()) else HashMap() } catch (_: Exception) { HashMap() }
-        val cc = FreeConfig.country(country)
+        val cc = if (own != null) "" else FreeConfig.country(country)
         // ── فهرست‌ها ──
-        val files = FreeConfig.filesFor(cc)
+        val files = if (own != null) emptyList() else FreeConfig.filesFor(cc)
         val fetched = arrayOfNulls<Pair<String?, String?>>(files.size)
         files.indices.map { i -> thread(isDaemon = true, name = "free-fetch") { fetched[i] = try { fetch(io, files[i], b.fetchMs, stop) } catch (_: Exception) { null to null } } }.forEach { it.join() }
         val links = ArrayList<FreeConfig.Link>(); val keys = HashSet<String>()
         for (f in fetched) for (l in FreeConfig.parseAll(f?.first)) if (keys.add(l.key)) links.add(l)
+        if (own != null) for (l in own.links) if (keys.add(l.key)) links.add(l)
         o.fromCache = fetched.any { it?.second == "stale-cache" }
         o.parsed = links.size
         val src = fetched.mapNotNull { it?.second }.distinct().joinToString("، ") { if (it == "net") "اینترنت" else if (it == "cache") "حافظه (تازه)" else "حافظهٔ قدیمی (دریافت نشد)" }
-        o.lines.add("کانفیگ رایگان (${FreeConfig.title(cc)}): ${links.size} کانفیگ از ${files.size} فهرست (${if (src == "") "هیچ" else src}) در ${"%.1f".format(java.util.Locale.US, el() / 1000.0)} ثانیه")
+        if (own != null) o.lines.add("${own.title}: ${links.size} کانفیگ ذخیره‌شده")
+        else o.lines.add("کانفیگ رایگان (${FreeConfig.title(cc)}): ${links.size} کانفیگ از ${files.size} فهرست (${if (src == "") "هیچ" else src}) در ${"%.1f".format(java.util.Locale.US, el() / 1000.0)} ثانیه")
+        if (links.isEmpty() && own != null) { o.why = why(own.noList, "هنوز کانفیگی اضافه نشده؛ در «پنل‌ها» یا ردیف «افزودن کانفیگ BPB» اضافه کنید"); return o }
         if (links.isEmpty()) { o.why = why(FreeConfig.FREE_NO_LIST, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o }
         val pool = links.withIndex().sortedWith(compareByDescending<IndexedValue<FreeConfig.Link>> { FreeConfig.bonus(hist, it.value.key, now) }.thenBy { it.index })
             .take(FreeConfig.POOL_CAP).map { it.value }
@@ -139,7 +148,7 @@ object FreeConfigScan {
         o.reached = hsSnap.values.count { it >= 0 }
         o.lines.add("مرحلهٔ ۱ (دست‌دهی TCP/TLS): ${o.reached} از ${hsSnap.size} جواب دادند (${pool.size} در صف، ${"%.1f".format(java.util.Locale.US, s1 / 1000.0)} ثانیه)")
         val order = FreeConfig.stage2Order(hsSnap.keys, { hsSnap[it] ?: -1 }, { FreeConfig.bonus(hist, it.key, now) }, b.stage2Count)
-        if (order.isEmpty()) { o.why = why(FreeConfig.FREE_NONE_REACHED, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); saveHist(io, hist, now); return o }
+        if (order.isEmpty()) { o.why = if (own != null) why(own.noneReached, "هیچ کدام از ${links.size} کانفیگ از اینترنت شما جواب نداد") else why(FreeConfig.FREE_NONE_REACHED, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); saveHist(io, hist, now); return o }
 
         // ── مرحلهٔ ۲: درخواست واقعی HTTP از داخل xray، بررسی کشور خروج ──
         val cfg = File(io.dir, "xray-scan.json")
@@ -186,6 +195,7 @@ object FreeConfigScan {
                 " (${"%.1f".format(java.util.Locale.US, s2 / 1000.0)} ثانیه)")
             if (ok.isEmpty()) {
                 o.why = if (o.wrongExit > 0 && cc != "") why(FreeConfig.FREE_WRONG_EXIT, "کانفیگ‌هایی که کار کردند خروجی ${FreeConfig.title(cc)} نداشتند؛ «خودکار» یا کشور دیگری را امتحان کنید")
+                    else if (own != null) why(own.noneWorked, "هیچ کانفیگی از داخل Xray درخواست واقعی را جواب نداد")
                     else why(FreeConfig.FREE_NONE_WORKED, "هیچ کانفیگ رایگانی از داخل Xray درخواست واقعی را جواب نداد")
                 return o
             }

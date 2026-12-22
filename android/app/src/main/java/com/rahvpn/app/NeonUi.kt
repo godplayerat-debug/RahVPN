@@ -137,7 +137,9 @@ class OrbButton(c: Context) : View(c) {
 }
 
 /** نوع آیکون هر روش. */
-enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid, Free }
+enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid, Free,
+    /** 0.12.2: «کانفیگ‌های BPB» (پنل خود کاربر روی کلادفلر) — ابر */
+    Bpb }
 
 /** تراشهٔ شیشه‌ای یک روش اتصال: آیکون رنگی + نام؛ انتخاب‌شده با حاشیهٔ نئونی. */
 class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
@@ -154,7 +156,7 @@ class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
         Glyph.Masque -> Color.rgb(192, 132, 252); Glyph.Psiphon -> Color.rgb(244, 114, 182)
         Glyph.Gool -> Color.rgb(56, 189, 248); Glyph.Direct -> Color.rgb(52, 211, 153)
         Glyph.Outline -> Color.rgb(45, 212, 191); Glyph.Hybrid -> Color.rgb(250, 204, 21)
-        Glyph.Free -> Color.rgb(163, 230, 53)
+        Glyph.Free -> Color.rgb(163, 230, 53); Glyph.Bpb -> Color.rgb(251, 146, 60)
     }
 
     override fun onDraw(cv: Canvas) {
@@ -245,6 +247,14 @@ class ModeChip(c: Context, val glyph: Glyph, val label: String) : View(c) {
                 cv.drawPath(path, p)
                 for (y in floatArrayOf(7.5f, 11f, 14.5f)) cv.drawLine(X(15f), Y(y), X(15f), Y(y + 1.8f), p)
             }
+            Glyph.Bpb -> {   // 0.12.2 «کانفیگ‌های BPB»: ابر (کلادفلر) با یک خط پایین
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.9f * d
+                path.reset()
+                path.moveTo(X(6f), Y(17f)); path.cubicTo(X(1.5f), Y(17f), X(1.5f), Y(10.5f), X(6.5f), Y(10.5f))
+                path.cubicTo(X(7f), Y(5f), X(15f), Y(4.5f), X(16.5f), Y(9f)); path.cubicTo(X(22.5f), Y(8.5f), X(23f), Y(17f), X(18f), Y(17f)); path.close()
+                cv.drawPath(path, p)
+                cv.drawLine(X(8f), Y(20.5f), X(16f), Y(20.5f), p)
+            }
             Glyph.Hybrid -> {   // دوشاخه: یک مسیر که به دو مسیر تقسیم می‌شود
                 p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
                 path.reset(); path.moveTo(X(2f), Y(12f)); path.lineTo(X(9f), Y(12f))
@@ -282,12 +292,12 @@ class ArrowBadge(c: Context, private val up: Boolean) : View(c) {
 
 /** آیکون‌های نوار پایین. */
 class NavIcon(c: Context, val kind: Int) : View(c) {
-    companion object { const val HOME = 0; const val STATS = 1; const val SETTINGS = 2 }
+    companion object { const val HOME = 0; const val STATS = 1; const val SETTINGS = 2; const val PANELS = 3 }
     var active = false
         set(v) { if (field != v) { field = v; invalidate() } }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
-    init { isClickable = true; isFocusable = true; contentDescription = when (kind) { HOME -> "tab home"; STATS -> "tab log"; else -> "settings" } }
+    init { isClickable = true; isFocusable = true; contentDescription = when (kind) { HOME -> "tab home"; STATS -> "tab log"; PANELS -> "tab panels"; else -> "settings" } }
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
@@ -313,6 +323,11 @@ class NavIcon(c: Context, val kind: Int) : View(c) {
                 cv.drawLine(cx - 6 * k, cy + 7 * k, cx - 6 * k, cy + 1 * k, p)
                 cv.drawLine(cx, cy + 7 * k, cx, cy - 7 * k, p)
                 cv.drawLine(cx + 6 * k, cy + 7 * k, cx + 6 * k, cy - 2 * k, p)
+            }
+            PANELS -> {   // 0.12.2 «پنل‌ها»: چهار خانهٔ گرد
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
+                for (dx in floatArrayOf(-1f, 1f)) for (dy in floatArrayOf(-1f, 1f))
+                    cv.drawRoundRect(RectF(cx + dx * 4.5f * k - 3.5f * k, cy + dy * 4.5f * k - 3.5f * k, cx + dx * 4.5f * k + 3.5f * k, cy + dy * 4.5f * k + 3.5f * k), 1.6f * k, 1.6f * k, p)
             }
             else -> {   // چرخ‌دنده
                 p.style = Paint.Style.STROKE

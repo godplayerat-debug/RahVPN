@@ -25,6 +25,8 @@ object Licenses {
         "SenPaiScanner.NOTICE.md" to "SenPaiScanner — یادداشت پورت",
         "Free-v2ray-Configs.LICENSE-MIT.txt" to "Free-v2ray-Configs (فهرست «کانفیگ رایگان») — MIT",
         "Free-v2ray-Configs.NOTICE.md" to "Free-v2ray-Configs — یادداشت استفاده",
+        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt" to "BPB-Worker-Panel v5.1.1 («ساخت پنل BPB»، روی حساب کلادفلر شما) — GPL-3.0",
+        "BPB-Worker-Panel.NOTICE.md" to "BPB-Worker-Panel — یادداشت استفاده (فایل همراه، پین sha256)",
         "Vazirmatn-font.LICENSE-OFL-1.1.txt" to "قلم وزیرمتن (نسخهٔ ویندوز) — OFL-1.1")
     /** موتور jniLibs → پرونده‌های مجوزش. */
     val ENGINES = mapOf(

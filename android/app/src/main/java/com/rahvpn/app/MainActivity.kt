@@ -41,10 +41,12 @@ class MainActivity : Activity() {
         val GREEN = Color.rgb(34, 197, 94); val RED = Color.rgb(239, 68, 68); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(59, 130, 246)
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
             "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Outline (بدون سرور: NAT64 / Psiphon)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-            "کانفیگ رایگان (سرورهای عمومی؛ مستقیم نیست)")
+            "کانفیگ رایگان (سرورهای عمومی؛ مستقیم نیست)",
+            "کانفیگ‌های BPB (پنل خودتان روی کلادفلر)")   // 0.12.2: فقط با «گزینه‌های حرفه‌ای» (ProSections.modeCount)
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
-            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid", Glyph.Free to "کانفیگ رایگان")
+            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid", Glyph.Free to "کانفیگ رایگان",
+            Glyph.Bpb to BpbPanel.MODE_TITLE)
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         /** 0.12.0: توضیح حالت «کانفیگ رایگان» زیر تراشه‌ها (هرگز «مستقیم»؛ سرورهای عمومی دیگران؛ انتساب فهرست). */
         const val FREE_NOTE = "سرورهای عمومی دیگران (فهرست 0xRadikal/Free-v2ray-Configs، MIT)؛ مستقیم نیست. بهترین با چند پشتیبان گرم وصل می‌شود."
@@ -87,6 +89,12 @@ class MainActivity : Activity() {
     private lateinit var pages: Array<View>; private lateinit var navs: Array<NavIcon>; private var tab = 0
     private var bannerUrl: String? = null
     private val refresh: () -> Unit = { render() }
+    /** 0.12.2: «گزینه‌های حرفه‌ای» (پیش‌فرض خاموش = دقیقاً 0.12.0). */
+    private val pro get() = App.prefs(this).getBoolean(BpbPanel.PRO_KEY, ProSections.DEFAULT)
+    private lateinit var sectionBar: LinearLayout; private lateinit var sectionTabs: Array<NavIcon>; private lateinit var sectionLabels: Array<TextView>
+    private lateinit var panelsBox: LinearLayout
+    @Volatile private var panelBusy = false; private var panelStatus: String? = null; private var panelStatusBad = false
+    private var tokenInput: android.widget.EditText? = null
 
     // شمارندهٔ سرعت و زمان اتصال (هر ثانیه)
     private val ui = Handler(Looper.getMainLooper())
@@ -102,7 +110,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Neon.BG_TOP; window.navigationBarColor = Neon.BG_BOTTOM
-        modeIdx = App.prefs(this).getInt("mode", 0).coerceIn(0, MODES.size - 1)
+        modeIdx = ProSections.modeIndex(App.prefs(this).getInt("mode", 0), pro)   // 0.12.2: BPB با «حرفه‌ای» خاموش → «خودکار»
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = Neon.bg(); layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -131,8 +139,25 @@ class MainActivity : Activity() {
         banner.setOnClickListener { if (Updater.offer != null && !r_deprecated()) askUpdate() else bannerUrl?.let { open(it) } }
         root.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(6), dp(20), 0) })
 
-        val content = FrameLayout(this)
-        pages = arrayOf(homePage(), logPage(), settingsPage())
+        // 0.12.2: بخش‌های «اتصال» / «پنل‌ها» (فقط با «گزینه‌های حرفه‌ای»): آیکن هر بخش یا کشیدن چپ/راست روی صفحه
+        sectionBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER; visibility = View.GONE }
+        sectionTabs = arrayOf(NavIcon(this, NavIcon.HOME), NavIcon(this, NavIcon.PANELS))
+        sectionLabels = arrayOf(tv(ProSections.HOME_TAB, 13f, DIM, true), tv(ProSections.PANELS_TAB, 13f, DIM, true))
+        for (k in 0..1) {
+            val target = if (k == 0) ProSections.HOME else ProSections.PANELS
+            val t = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isClickable = true; contentDescription = "section ${if (k == 0) "home" else "panels"}"
+                background = Neon.glass(this@MainActivity, 18, Color.argb(14, 255, 255, 255)); setPadding(dp(6), 0, dp(14), 0); setOnClickListener { show(target) } }
+            sectionTabs[k].setOnClickListener { show(target) }
+            t.addView(sectionTabs[k], LinearLayout.LayoutParams(dp(44), dp(36))); t.addView(sectionLabels[k], LinearLayout.LayoutParams(-2, -2))
+            sectionBar.addView(t, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+        }
+        root.addView(sectionBar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(6), dp(16), 0) })
+
+        val content = SwipeFrame(this).apply {
+            minPx = dp(64).toFloat(); enabledNow = { pro && (tab == ProSections.HOME || tab == ProSections.PANELS) }
+            onSwipe = { dx, dy -> val to = ProSections.swipe(pro, tab, dx, dy, minPx); if (to != tab) show(to) }
+        }
+        pages = arrayOf(homePage(), logPage(), settingsPage(), panelsPage())
         for (p in pages) content.addView(p, FrameLayout.LayoutParams(-1, -1))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -176,7 +201,8 @@ class MainActivity : Activity() {
             val range = if (rowIdx == 0) 0 until 5 else if (rowIdx == 1) 5 until 9 else 9 until CHIPS.size
             for (i in range) {
                 val (g, name) = CHIPS[i]
-                val c = ModeChip(this, g, name).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
+                val c = ModeChip(this, g, name).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) }
+                    if (i >= ProSections.modeCount(false)) visibility = if (pro) View.VISIBLE else View.GONE }   // 0.12.2: «کانفیگ‌های BPB» فقط با «حرفه‌ای»
                 // 0.12.0: «کانفیگ رایگان» برچسب بلند دارد → تراشهٔ دوبرابر پهن و کوتاه‌تر
                 chips.add(c); row.addView(c, LinearLayout.LayoutParams(if (rowIdx == 2) chipW * 2 + dp(6) else chipW, dp(if (rowIdx == 2) 64 else 76)).apply { marginStart = dp(3); marginEnd = dp(3) })
             }
@@ -294,6 +320,11 @@ class MainActivity : Activity() {
             }.show()
         }
         kindRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
+        // 0.12.2: «گزینه‌های حرفه‌ای» (پیش‌فرض خاموش) — روشن: بخش «پنل‌ها» و حالت «کانفیگ‌های BPB»
+        var proRow: TextView? = null
+        row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro); proRow?.text = if (pro) "روشن" else "خاموش" }
+        proRow = tv(if (pro) "روشن" else "خاموش", 12f, Neon.SKY).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }
+        (col.getChildAt(col.childCount - 1) as LinearLayout).addView(proRow)
         // 0.11.6a: «ترمیم اینترنت سیستم» (پورت ویندوز، به اندازهٔ اجازهٔ اندروید)
         row("ترمیم اینترنت سیستم", "اگر بعد از قطع، اینترنت گوشی یا VPNهای دیگر مختل شدند") { RahVpnService.repair(this); show(1) }
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }
@@ -304,6 +335,186 @@ class MainActivity : Activity() {
         row("درباره و مجوزها", "نسخهٔ $VERSION (${BuildConfig.GIT_SHA}) • مجوز نرم‌افزارها و موتورهای همراه برنامه") { openLicenses() }
         return ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
     }
+
+    // ───────────── 0.12.2: «گزینه‌های حرفه‌ای» و بخش «پنل‌ها» ─────────────
+
+    /** روشن/خاموش کردن «گزینه‌های حرفه‌ای»: تراشهٔ «کانفیگ‌های BPB»، نوار بخش‌ها؛ خاموش با حالت BPB → «خودکار» (ذخیره دست نمی‌خورد). */
+    private fun setPro(on: Boolean) {
+        App.prefs(this).edit().putBoolean(BpbPanel.PRO_KEY, on).apply()
+        State.log(ProSections.SWITCH_TITLE + ": " + if (on) "روشن (بخش «پنل‌ها» و حالت «کانفیگ‌های BPB»)" else "خاموش")
+        chips.forEachIndexed { j, c -> if (j >= ProSections.modeCount(false)) c.visibility = if (on) View.VISIBLE else View.GONE }
+        selectMode(ProSections.modeIndex(App.prefs(this).getInt("mode", 0), on), false)
+        show(if (!on && tab == ProSections.PANELS) ProSections.HOME else tab)
+    }
+
+    private fun panelsPage(): View {
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(16), dp(8), dp(16), dp(12)) }
+        col.addView(tv(ProSections.PANELS_TAB, 18f, FG, true).apply { setPadding(dp(4), 0, dp(4), dp(8)) })
+        panelsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(panelsBox, LinearLayout.LayoutParams(-1, -2))
+        return ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(col) }
+    }
+
+    private fun pill(text: String, accent: Boolean = false, onClick: () -> Unit) = tv(text, 13.5f, if (accent) Color.WHITE else Neon.SKY, true).apply {
+        gravity = Gravity.CENTER; setPadding(dp(14), dp(9), dp(14), dp(9)); isClickable = true
+        background = Neon.glass(this@MainActivity, 14, if (accent) Neon.alpha(Neon.CYAN, 90) else Neon.alpha(Neon.CYAN, 24), Neon.alpha(Neon.CYAN, 120))
+        setOnClickListener { if (!panelBusy) onClick() }
+    }
+    private fun copy(label: String, text: String) {
+        getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        android.widget.Toast.makeText(this, "کپی شد", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    private fun panelStatus(text: String?, bad: Boolean = false) { panelStatus = text; panelStatusBad = bad; if (::panelsBox.isInitialized) renderPanels() }
+    private fun proxyPort(): Int? = if (State.status == State.S.On) State.socksPort else null
+
+    /** «پنل‌ها»: ۱) توکن API کلادفلر ۲) «ساخت پنل BPB» / نشانی و رمز پنل ۳) «افزودن کانفیگ BPB». */
+    private fun renderPanels() {
+        if (!::panelsBox.isInitialized) return
+        panelsBox.removeAllViews()
+        val p = App.prefs(this)
+        val token = p.getString(BpbPanel.TOKEN_KEY, null); val email = p.getString(BpbPanel.EMAIL_KEY, null); val account = p.getString(BpbPanel.ACCOUNT_KEY, null)
+        val accepted = !token.isNullOrEmpty() && !email.isNullOrEmpty() && !account.isNullOrEmpty()
+        fun box(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(16), dp(14), dp(16), dp(14)) }
+            .also { panelsBox.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }) }
+        fun line(b: LinearLayout, t: String, sp: Float = 12f, c: Int = DIM, bold: Boolean = false, ltr: Boolean = false) =
+            b.addView(tv(t, sp, c, bold).apply { textDirection = if (ltr) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_ANY_RTL; setPadding(0, dp(3), 0, 0); setTextIsSelectable(ltr) }, LinearLayout.LayoutParams(-1, -2))
+        fun buttons(b: LinearLayout, vararg v: View) {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+            v.forEach { r.addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) }) }
+            b.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        // ۱) توکن
+        val t = box()
+        line(t, "توکن API کلادفلر", 15f, FG, true)
+        line(t, "توکن با دسترسی Workers Scripts و Workers KV (ویرایش)، Account Settings و User Details (خواندن)")
+        if (!accepted) {
+            val e = android.widget.EditText(this).apply {
+                hint = "Cloudflare API Token"; setSingleLine(true); textDirection = View.TEXT_DIRECTION_LTR; setTextColor(FG); setHintTextColor(DIM); textSize = 13f
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                setText(tokenInput?.text?.toString() ?: "")
+            }
+            tokenInput = e
+            t.addView(e, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            buttons(t, pill("بررسی توکن", true) { verifyToken(e.text.toString()) }, pill("ساخت توکن در کلادفلر") { open(BpbPanel.tokenUrl()) })
+        } else {
+            line(t, "حساب کلادفلر پذیرفته شد: $email", 13.5f, Neon.GREEN, true)
+            buttons(t, pill("حذف توکن") { confirm("حذف توکن", "توکن و حساب کلادفلر از این گوشی پاک شود؟ (پنل ساخته‌شده و کانفیگ‌ها می‌مانند)") {
+                App.prefs(this).edit().remove(BpbPanel.TOKEN_KEY).remove(BpbPanel.ACCOUNT_KEY).remove(BpbPanel.EMAIL_KEY).apply(); panelStatus(null) } })
+        }
+        // ۲) پنل BPB
+        val panel = BpbPanel.Panel.from { p.getString(it, null) }
+        if (accepted || panel != null) {
+            val b = box()
+            if (panel != null) {
+                line(b, "پنل BPB ساخته شد", 15f, FG, true)
+                line(b, "نشانی پنل"); line(b, panel.panelUrl, 12.5f, FG, false, true)
+                buttons(b, pill("کپی") { copy("BPB", panel.panelUrl) }, pill("باز کردن پنل") { open(panel.panelUrl) })
+                line(b, "نام کاربری"); line(b, panel.email, 12.5f, FG, false, true)
+                line(b, "رمز پنل"); line(b, panel.password, 13f, FG, true, true)
+                buttons(b, pill("کپی") { copy("BPB", panel.password) })
+                line(b, "نشانی اشتراک"); line(b, panel.subUrl, 12f, FG, false, true)
+                buttons(b, pill("کپی") { copy("BPB", panel.subUrl) })
+            } else line(b, "پنل BPB (bia-pain-bache/BPB-Worker-Panel ${BpbPanel.VERSION}، GPL-3.0) روی حساب کلادفلر خودتان", 13f, FG, true)
+            line(b, BpbPanel.TOKEN_NOTE, 11.5f, Neon.AMBER)
+            if (accepted) buttons(b, pill("ساخت پنل BPB", panel == null) { if (panel == null) deployPanel() else confirm("ساخت پنل BPB", "یک پنل تازه ساخته شود؟ پنل قبلی روی حساب کلادفلر می‌ماند.") { deployPanel() } })
+        }
+        // ۳) کانفیگ‌ها
+        val c = box()
+        val n = BpbConfigs.count(p.getString(BpbPanel.CONFIGS_KEY, ""))
+        line(c, "افزودن کانفیگ BPB", 15f, FG, true)
+        line(c, "$n کانفیگ ذخیره شده • حالت «${BpbPanel.MODE_TITLE}» روی صفحهٔ «${ProSections.HOME_TAB}»")
+        buttons(c, pill("دریافت از پنل") { fetchConfigs() }, pill("چسباندن کانفیگ") { pasteConfigs() })
+        if (n > 0) buttons(c, pill("پاک کردن همهٔ کانفیگ‌های BPB") { clearConfigs() })
+        panelStatus?.let { s -> panelsBox.addView(tv(s, 12.5f, if (panelStatusBad) Neon.RED else Neon.SKY).apply { textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(6), dp(2), dp(6), dp(6)) }, 0) }
+    }
+
+    private fun confirm(title: String, msg: String, yes: () -> Unit) {
+        if (!isFinishing) AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setMessage(msg)
+            .setPositiveButton("بله") { _, _ -> yes() }.setNegativeButton("نه", null).show()
+    }
+    private fun bg(work: () -> Unit) { panelBusy = true; Thread { try { work() } catch (e: Exception) { ui.post { panelStatus(e.message ?: "خطا", true) } } finally { panelBusy = false } }.start() }
+
+    private fun verifyToken(raw: String) {
+        val token = raw.trim()
+        panelStatus("بررسی توکن…")
+        bg {
+            val r = BpbCloud.verify(NetHttp(proxyPort()), token)
+            ui.post {
+                val v = r.value
+                if (v == null) { val f = r.fail!!; State.log(Err.note(f.code, f.detail)); panelStatus(f.toString(), true); return@post }
+                fun save(a: BpbPanel.Account) {
+                    App.prefs(this).edit().putString(BpbPanel.TOKEN_KEY, token).putString(BpbPanel.ACCOUNT_KEY, a.id).putString(BpbPanel.EMAIL_KEY, v.email).apply()
+                    tokenInput = null; State.log("حساب کلادفلر پذیرفته شد: ${v.email} (${a.name})"); panelStatus("حساب کلادفلر پذیرفته شد: ${v.email}")
+                }
+                if (v.accounts.size == 1) save(v.accounts[0])
+                else pick("حساب کلادفلر", v.accounts.map { Opt(it.id, it.name, it.id) }.toTypedArray(), "") { id -> save(v.accounts.first { it.id == id }) }
+            }
+        }
+    }
+
+    private fun deployPanel() {
+        val p = App.prefs(this)
+        val token = p.getString(BpbPanel.TOKEN_KEY, null) ?: return; val account = p.getString(BpbPanel.ACCOUNT_KEY, null) ?: return
+        val email = p.getString(BpbPanel.EMAIL_KEY, null) ?: return
+        panelStatus("در حال ساخت پنل BPB… (اسکریپت BPB)")
+        bg {
+            val worker = try { assets.open(BpbPanel.WORKER_ASSET).use { it.readBytes() } } catch (_: Exception) { null }
+            val r = BpbCloud.deploy(NetHttp(proxyPort(), 60_000), token, account, email, worker) { s -> ui.post { panelStatus("در حال ساخت پنل BPB… ($s)") } }
+            val panel = r.value
+            ui.post {
+                if (panel == null) { val f = r.fail!!; State.log(Err.note(f.code, f.detail)); panelStatus(f.toString(), true); return@post }
+                App.prefs(this).edit().apply { panel.toMap().forEach { (k, v) -> putString(BpbPanel.PANEL_PREFIX + k, v) } }.apply()
+                State.log("پنل BPB ساخته شد: ${panel.panelUrl}")
+                panelStatus("پنل BPB ساخته شد — دریافت کانفیگ‌های آن… (زیردامنهٔ تازه گاهی ۱ تا ۵ دقیقه طول می‌کشد)")
+                autoFetch(panel.subUrl)
+            }
+        }
+    }
+
+    /** بعد از ساختن پنل: چند بار (۱۰ ثانیه، بعد هر ۳۰ ثانیه، حداکثر ۵ بار) اشتراک را بخوان و کانفیگ‌ها را اضافه کن. */
+    private fun autoFetch(url: String) = Thread {
+        for (k in 0 until 5) {
+            Thread.sleep(if (k == 0) 10_000L else 30_000L)
+            val r = BpbCloud.fetchSub(NetHttp(proxyPort()), url)
+            if (r.value != null) { ui.post { addConfigs(r.value) }; return@Thread }
+            if (k == 4) ui.post { State.log(Err.note(r.fail!!.code, r.fail.detail)); panelStatus("پنل BPB ساخته شد؛ کانفیگ‌ها هنوز دریافت نشدند — چند دقیقهٔ دیگر «دریافت از پنل» را بزنید", true) }
+        }
+    }.start()
+
+    private fun addConfigs(text: String?) {
+        val p = App.prefs(this)
+        val m = BpbConfigs.merge(p.getString(BpbPanel.CONFIGS_KEY, ""), text)
+        p.edit().putString(BpbPanel.CONFIGS_KEY, m.stored).apply()
+        State.log("${BpbPanel.MODE_TITLE}: " + BpbConfigs.addedText(m))
+        panelStatus(BpbConfigs.addedText(m), m.added == 0 && m.total == 0)
+        updateMode()
+    }
+
+    /** «افزودن کانفیگ BPB» از ردیف حالت: دریافت از پنل / چسباندن / پاک کردن. */
+    private fun addBpbMenu() = pick("افزودن کانفیگ BPB", arrayOf(Opt("fetch", "دریافت از پنل", "نشانی اشتراک پنل BPB خودتان"), Opt("paste", "چسباندن کانفیگ", "لینک‌های vless:// trojan:// vmess:// ss:// یا base64"),
+        Opt("clear", "پاک کردن همهٔ کانفیگ‌های BPB", "")), "") { id -> when (id) { "fetch" -> fetchConfigs(); "paste" -> pasteConfigs(); else -> clearConfigs() } }
+
+    private fun input(title: String, hint: String, initial: String, multi: Boolean, ok: (String) -> Unit) {
+        val e = android.widget.EditText(this).apply { this.hint = hint; setText(initial); textDirection = View.TEXT_DIRECTION_LTR; textSize = 13f
+            if (multi) { minLines = 4; maxLines = 10; gravity = Gravity.TOP or Gravity.START } else setSingleLine(true) }
+        val f = FrameLayout(this).apply { setPadding(dp(18), dp(8), dp(18), 0); addView(e) }
+        if (!isFinishing) AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setView(f)
+            .setPositiveButton("افزودن") { _, _ -> ok(e.text.toString()) }.setNegativeButton("بستن", null).show()
+    }
+
+    private fun fetchConfigs() {
+        val panel = BpbPanel.Panel.from { App.prefs(this).getString(it, null) }
+        input("دریافت از پنل", "https://…/sub/raw?app=xray", panel?.subUrl ?: "", false) { url ->
+            panelStatus("دریافت از پنل…")
+            bg {
+                val r = BpbCloud.fetchSub(NetHttp(proxyPort()), url)
+                ui.post { if (r.value != null) addConfigs(r.value) else { State.log(Err.note(r.fail!!.code, r.fail.detail)); panelStatus(r.fail.toString(), true) } }
+            }
+        }
+    }
+    private fun pasteConfigs() = input("چسباندن کانفیگ", "vless://… trojan://… (هر خط یک لینک، یا base64)", "", true) { addConfigs(it) }
+    private fun clearConfigs() = confirm("پاک کردن همهٔ کانفیگ‌های BPB", "همهٔ کانفیگ‌های ذخیره‌شدهٔ «${BpbPanel.MODE_TITLE}» پاک شوند؟") {
+        App.prefs(this).edit().remove(BpbPanel.CONFIGS_KEY).apply(); State.log("همهٔ کانفیگ‌های BPB پاک شدند"); panelStatus(null); updateMode() }
 
     /** گزارش عیب‌یابی (DiagReport ویندوز). */
     private fun diagReport(): String {
@@ -324,10 +535,17 @@ class MainActivity : Activity() {
         try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, diagReport()), "گزارش عیب‌یابی")) } catch (_: Exception) { }
     }
 
-    private fun show(i: Int) {
+    private fun show(i0: Int) {
+        val i = ProSections.page(i0, pro)
         tab = i
         pages.forEachIndexed { j, p -> p.visibility = if (j == i) View.VISIBLE else View.GONE }
-        navs.forEachIndexed { j, n -> n.active = j == i }
+        navs.forEachIndexed { j, n -> n.active = j == (if (i == ProSections.PANELS) ProSections.HOME else i) }
+        // 0.12.2: نوار بخش‌ها فقط با «حرفه‌ای» و فقط روی «اتصال» / «پنل‌ها»
+        if (::sectionBar.isInitialized) {
+            sectionBar.visibility = if (pro && (i == ProSections.HOME || i == ProSections.PANELS)) View.VISIBLE else View.GONE
+            sectionTabs.forEachIndexed { k, n -> n.active = (k == 1) == (i == ProSections.PANELS); sectionLabels[k].setTextColor(if (n.active) Neon.SKY else DIM) }
+        }
+        if (i == ProSections.PANELS) renderPanels()
         if (i == 1) logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -344,7 +562,7 @@ class MainActivity : Activity() {
     }
 
     private fun selectMode(i: Int, save: Boolean) {
-        modeIdx = i.coerceIn(0, MODES.size - 1)
+        modeIdx = i.coerceIn(0, ProSections.modeCount(pro) - 1)
         if (save) App.prefs(this).edit().putInt("mode", modeIdx).apply()
         updateMode()
     }
@@ -362,6 +580,7 @@ class MainActivity : Activity() {
         modeNote.visibility = if (rah || m == Mode.Hybrid) View.VISIBLE else View.GONE
         if (m == Mode.Hybrid) modeNote.text = HYBRID_NOTE
         if (m == Mode.Free) { modeNote.visibility = View.VISIBLE; modeNote.text = FREE_NOTE }
+        else if (m == Mode.Bpb) { modeNote.visibility = View.VISIBLE; modeNote.text = BpbPanel.MODE_NOTE }
         else if (rah) {
             val o = App.methodOpts(this)
             val br = if (m == Mode.Direct) o.directBranch else o.outlineBranch
@@ -377,7 +596,7 @@ class MainActivity : Activity() {
     private fun buildOpts(m: Mode) {
         optBox.removeAllViews()
         val secs = Routes.sections(m)
-        if (secs.isEmpty() && m != Mode.Free) { optBox.visibility = View.GONE; return }
+        if (secs.isEmpty() && m != Mode.Free && m != Mode.Bpb) { optBox.visibility = View.GONE; return }
         optBox.visibility = View.VISIBLE
         val o = App.methodOpts(this)
         fun row(label: String, list: Array<Opt>, cur: String, set: (MethodOpts, String) -> MethodOpts) {
@@ -402,6 +621,13 @@ class MainActivity : Activity() {
         }
         // 0.12.0 (free-route ویندوز): کشور «کانفیگ رایگان» در حالت خودش و در هر حالتی که راه خروجش کانفیگ رایگان است
         if (Routes.usesFree(m, o)) row("کشور کانفیگ", FreeConfig.OPTIONS, FreeConfig.country(o.route[Routes.FREE_COUNTRY_KEY])) { x, id -> x.with(Routes.FREE_COUNTRY_KEY, id) }
+        // 0.12.2: «کانفیگ‌های BPB» — شمار کانفیگ‌های ذخیره‌شده؛ زدن = «افزودن کانفیگ BPB» (دریافت از پنل / چسباندن / پاک کردن)
+        if (m == Mode.Bpb) {
+            val n = BpbConfigs.count(App.prefs(this).getString(BpbPanel.CONFIGS_KEY, ""))
+            val bpbOpts = arrayOf(Opt("n", "$n کانفیگ ذخیره شده", "از پنل BPB خودتان در بخش «پنل‌ها»، یا چسباندن لینک‌ها"))
+            row("افزودن کانفیگ BPB", bpbOpts, "n") { x, _ -> x }
+            optBox.getChildAt(optBox.childCount - 1).setOnClickListener { if (State.status == State.S.Off) addBpbMenu() }
+        }
         when (m) {
             Mode.Direct -> row("راهبرد ByeDPI", Methods.DIRECT_STRATEGIES, o.directStrategy) { x, id -> x.copy(directStrategy = id) }
             Mode.Outline -> {
@@ -438,14 +664,15 @@ class MainActivity : Activity() {
     /** برای تست خودکار: am start ... --ez autoconnect true [--ei mode N] [--es region XX] | --ez disconnect true */
     private fun handleIntent(i: Intent?) {
         if (i == null) return
-        if (i.hasExtra("mode")) selectMode(i.getIntExtra("mode", 0), true)
+        if (i.hasExtra("pro")) setPro(i.getBooleanExtra("pro", false))   // 0.12.2 تست خودکار: --ez pro true|false
+        if (i.hasExtra("mode")) selectMode(ProSections.modeIndex(i.getIntExtra("mode", 0), pro), true)
         if (i.hasExtra("region")) {   // تست خودکار: --es region DE
             val code = i.getStringExtra("region") ?: ""
             val idx = REGIONS.indexOfFirst { it.first == code }.coerceAtLeast(0)
             region.setSelection(idx); App.prefs(this).edit().putString("psiphonRegion", REGIONS[idx].first).commit()
         }
         // برای اسکرین‌شات خودکار: --ez open_split true [--es tab sites] | --ez show_menu true | --ei page N
-        if (i.hasExtra("page")) show(i.getIntExtra("page", 0).coerceIn(0, 2))
+        if (i.hasExtra("page")) show(i.getIntExtra("page", 0).coerceIn(0, ProSections.pages(pro).size - 1))
         if (i.getBooleanExtra("open_split", false)) { i.removeExtra("open_split"); openSplit(i.getStringExtra("tab")) }
         if (i.getBooleanExtra("show_menu", false)) { i.removeExtra("show_menu"); show(2) }
         if (i.getBooleanExtra("open_notifs", false)) { i.removeExtra("open_notifs"); bell.post { openNotes() } }
@@ -670,5 +897,35 @@ class BellView(c: Context) : View(c) {
         p.color = MainActivity.BG; cv.drawRoundRect(RectF(r.left - 1.5f * d, r.top - 1.5f * d, r.right + 1.5f * d, r.bottom + 1.5f * d), bh, bh, p)
         p.color = MainActivity.RED; cv.drawRoundRect(r, bh / 2, bh / 2, p)
         p.color = Color.WHITE; cv.drawText(t, r.centerX(), r.centerY() - (p.descent() + p.ascent()) / 2, p)
+    }
+}
+
+/**
+ * 0.12.2: کشیدن افقی بین «اتصال» و «پنل‌ها» (بدون androidx؛ ViewPager-مانند). حرکت افقی‌تر از عمودی بیش از دو برابر touchSlop را از
+ * فرزندان (ScrollView، تراشه‌ها) می‌گیرد و در پایان onSwipe(dx, dy) — تصمیم با ProSections.swipe.
+ */
+class SwipeFrame(c: Context) : FrameLayout(c) {
+    var enabledNow: () -> Boolean = { false }
+    var onSwipe: ((Float, Float) -> Unit)? = null
+    var minPx = 160f
+    private var x0 = 0f; private var y0 = 0f; private var taken = false
+    private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop
+    override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (!enabledNow()) return false
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; taken = false }
+            android.view.MotionEvent.ACTION_MOVE -> { val dx = e.x - x0; val dy = e.y - y0
+                if (Math.abs(dx) > slop * 2 && Math.abs(dx) > 1.5f * Math.abs(dy)) { taken = true; return true } }
+        }
+        return false
+    }
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (!enabledNow()) return false
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { x0 = e.x; y0 = e.y; taken = true }
+            android.view.MotionEvent.ACTION_UP -> { if (taken) onSwipe?.invoke(e.x - x0, e.y - y0); taken = false }
+            android.view.MotionEvent.ACTION_CANCEL -> taken = false
+        }
+        return true
     }
 }
