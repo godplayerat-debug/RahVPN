@@ -13,6 +13,11 @@ android x86_64 built in CI from the tag commit (GOOS=android + NDK r27). Licence
 android assets/licenses («درباره و مجوزها»), SOURCES.md updated.
 
 ## STATUS LOG (newest first)
+- 2026-12-22 18:54 (worker 2): «RahVPN Android» 51085627706 = build ✓, mutants 6/6 ✓, cycles before/after ✓, emulator-test ✗ only at the
+  watchdog step: «killed_pid= E303=0» — the WireGuard winner ran on the BPB xray engine (libxray.so; this network's BPB cache from an
+  earlier connect of the same smoke run) and smoke.sh only looked for libaether (not Opera-related; 0.12.0 behaviour). Fix: smoke.sh
+  watchdog kills libaether OR libxray and counts libxray as an engine left. APKs of 7206f59 kept in /workspace/work/opera-0.12.1/
+  (pins of libopera.so verified); the next Android run rebuilds them (app code unchanged).
 - 2026-12-22 18:37 (worker 2): «RahVPN Android» 51085627706: build ✓ (APKs incl. libopera.so), mutants 6/6 ✓ (275 incl. the 53 Opera),
   emulator / cycles still running. Windows run 1 unit-stab ✗ only at uitest «every hint under a combo fits one line: OperaRegions/EU
   250px» → round 3: MainForm hint of the region row drops «نزدیک‌ترین و » (full text unchanged, = Android). Round 2 = 51088425526.

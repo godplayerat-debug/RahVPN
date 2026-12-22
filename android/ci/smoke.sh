@@ -232,12 +232,14 @@ TW=$(wait_connected 120)
 WD_OK=0
 if [ "$TW" -ge 0 ]; then
   sleep 3
-  WPID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
+  # 0.12.1-opera CI: WireGuard runs on the BPB xray engine (libxray.so) whenever this network's BPB cache has endpoints (an earlier
+  # connect of this smoke run scanned them; CI 51085627706 found no libaether to kill) — the winner engine is either of them
+  WPID=$(adb shell "ps -A -o PID,ARGS" | grep -E 'libaether|libxray' | grep -v grep | awk '{print $1}' | head -1)
   adb shell "su 0 kill -9 $WPID" 2>&1 | tee -a $OUT/watchdog-kill.txt
   sleep 12
   adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
   adb exec-out screencap -p > $OUT/screen-watchdog-error.png
-  engines > $OUT/engines-watchdog.txt
+  { engines; adb shell "ps -A -o PID,PPID,USER,ARGS" | grep libxray | grep -v grep; } > $OUT/engines-watchdog.txt
   # 0.11.6a (Windows 0.11.6 parity): a dead winner engine is restarted with the TUN kept (max 3 per 5 min), not torn down.
   # (the connect's own pre-teardown logs RAH_TEARDOWN too — only a teardown AFTER the respawn counts; CI 50339828320)
   grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_ENGINE_RESPAWN" $OUT/logcat-watchdog.txt && ! sed -n '/RAH_ENGINE_RESPAWN/,$p' $OUT/logcat-watchdog.txt | grep -q "RAH_TEARDOWN" && [ "$(wc -l < $OUT/engines-watchdog.txt)" -gt 0 ] && WD_OK=1
