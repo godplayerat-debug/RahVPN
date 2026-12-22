@@ -146,7 +146,7 @@ internal sealed class MainForm : Form
 	// 0.12.1-opera: «منطقهٔ Opera» row (when a manual exit of the mode is Opera; methods.txt opera.region)
 	readonly Label operaLbl, operaDesc; readonly ComboBox operaCombo; bool operaShown;
 	/// <summary>0.12.1-opera: Opera's regions (EU default, AS, AM).</summary>
-	internal static readonly Opt[] OperaRegions = OperaPlan.Regions.Select(r => new Opt(r.Code, r.Title, r.Desc + " — Opera از داخل روش انتخابی وصل می‌شود؛ مستقیم نیست", r.Desc)).ToArray();
+	internal static readonly Opt[] OperaRegions = OperaPlan.Regions.Select(r => new Opt(r.Code, r.Title, r.Desc + " — Opera از داخل روش انتخابی وصل می‌شود؛ مستقیم نیست", r.Desc.Replace("نزدیک‌ترین و ", ""))).ToArray(); // hint under the combo: one line (uitest item 6)
 	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
 	readonly System.Windows.Forms.Timer remoteTimer = new() { Interval = 3600_000 }, beatTimer = new() { Interval = 600_000 };
