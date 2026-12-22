@@ -98,7 +98,7 @@ object FreeConfigScan {
      */
     class Own(val links: List<FreeConfig.Link>, val title: String, val noList: String, val noneReached: String, val noneWorked: String)
 
-    fun pick(io: Io, country: String?, b: FreeConfig.Budget, stop: () -> Boolean, own: Own? = null): Outcome {
+    fun pick(io: Io, country: String?, b: FreeConfig.Budget, own: Own? = null, stop: () -> Boolean): Outcome {
         val o = Outcome(); val t0 = System.currentTimeMillis(); fun el() = (System.currentTimeMillis() - t0).toInt()
         val now = io.now()
         io.dir.mkdirs()

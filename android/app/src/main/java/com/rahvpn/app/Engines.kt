@@ -526,7 +526,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             val cc = if (bpb) "" else FreeConfig.country(freeCountry)
             stage = if (bpb) "آزمون کانفیگ‌های BPB" else "دریافت و آزمون کانفیگ‌های رایگان"
             val own = if (bpb) FreeConfigScan.Own(BpbConfigs.links(bpbLinks), BpbPanel.MODE_TITLE, Err.BpbNoConfigs, Err.BpbNoneWorked, Err.BpbNoneWorked) else null
-            val o = FreeConfigScan.pick(FreeIo(dir, xray.path, workDir, logs), cc, budget, { cancelled }, own)
+            val o = FreeConfigScan.pick(FreeIo(dir, xray.path, workDir, logs), cc, budget, own) { cancelled }
             o.lines.forEach { raceLog?.invoke(it) }
             if (cancelled) return false
             if (o.ranked.isEmpty()) { val w = (o.why ?: (FreeConfig.FREE_NONE_WORKED + "|")).split('|', limit = 2); why = Err.note(w[0], w.getOrNull(1)); return false }

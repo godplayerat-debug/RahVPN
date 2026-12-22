@@ -45,8 +45,8 @@ class MainActivity : Activity() {
             "کانفیگ‌های BPB (پنل خودتان روی کلادفلر)")   // 0.12.2: فقط با «گزینه‌های حرفه‌ای» (ProSections.modeCount)
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
-            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid", Glyph.Free to "کانفیگ رایگان",
-            Glyph.Bpb to BpbPanel.MODE_TITLE)
+            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid", Glyph.Free to "کانفیگ رایگان") +
+            arrayOf(Glyph.Bpb to BpbPanel.MODE_TITLE)   // 0.12.2: «کانفیگ‌های BPB» (فقط با «گزینه‌های حرفه‌ای»)
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         /** 0.12.0: توضیح حالت «کانفیگ رایگان» زیر تراشه‌ها (هرگز «مستقیم»؛ سرورهای عمومی دیگران؛ انتساب فهرست). */
         const val FREE_NOTE = "سرورهای عمومی دیگران (فهرست 0xRadikal/Free-v2ray-Configs، MIT)؛ مستقیم نیست. بهترین با چند پشتیبان گرم وصل می‌شود."
