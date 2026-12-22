@@ -13,6 +13,16 @@ android x86_64 built in CI from the tag commit (GOOS=android + NDK r27). Licence
 android assets/licenses («درباره و مجوزها»), SOURCES.md updated.
 
 ## STATUS LOG (newest first)
+- 2026-12-22 20:45 (worker 3): CI GREEN on c873a04 (final code commit). «RahVPN build and test» 51095031108 attempt 2 = success
+  (all jobs incl. windows-arm64, windows-universal, suite-report). Attempt 1: build-test ✗ only at bpbtest «run-moderate-5-tries»
+  (fake 150 ms net measured 35% loss on a loaded runner → «poor» 7 tries instead of 5; runner-load flake, same code green in
+  51091172168) → rerun-failed-jobs once → green, no code change. «RahVPN Android» 51095031010 = success (build, mutants 6/6,
+  cycles before/after, emulator-test incl. the libxray watchdog fix). Artifacts in /workspace/work/opera-0.12.1/ (sandbox, not in
+  repo): RahVPN-0.12.1-test-Windows-x64.zip / -arm64.zip / RahVPN-0.12.1-test-Windows.zip (universal) + APKs arm64-v8a /
+  armeabi-v7a / x86_64 / universal, SHA256SUMS.txt; opera-proxy pins re-checked inside them (win x64/arm64, android arm64/arm).
+  docs/CHANGELOG-0.12.1.fa.md added. Not verified: a live Opera exit — CI «Opera engine» live start is informational and did not
+  reach an exit this run (upstream 500 from Opera + a null-array error in the informational script); no field test from Iran yet.
+  Still test build only: NO release, NO tags. LEFT = owner field test (4 paths × EU/AS/AM).
 - 2026-12-22 18:54 (worker 2): «RahVPN Android» 51085627706 = build ✓, mutants 6/6 ✓, cycles before/after ✓, emulator-test ✗ only at the
   watchdog step: «killed_pid= E303=0» — the WireGuard winner ran on the BPB xray engine (libxray.so; this network's BPB cache from an
   earlier connect of the same smoke run) and smoke.sh only looked for libaether (not Opera-related; 0.12.0 behaviour). Fix: smoke.sh
