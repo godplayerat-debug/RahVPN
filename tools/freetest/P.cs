@@ -311,8 +311,11 @@ namespace Rah
 				var f = new Fake(); var dir = Dir();
 				f.Bodies[deMirror] = Line("a.de") + "\n" + Line("b.de");
 				f.Hosts["a.de"] = new Srv(); f.Hosts["b.de"] = new Srv();
+				var swF = Stopwatch.StartNew();
 				var o = await FreeConfigScan.RunAsync(f.Io(dir), "DE", B(4000), CancellationToken.None);
 				Ok("fetch: raw GitHub fails → jsDelivr mirror", o.Parsed == 2 && f.Gets.Contains(de) && f.Gets.Contains(deMirror), o.Lines.FirstOrDefault());
+				// 0.12.0-free-route: with no cache the list gets ≥ 9 s — a failed raw GitHub must still hand over to the mirror at once, not after that wait
+				Ok("fetch: failed source → next mirror at once (no cache: not after the long list wait)", swF.ElapsedMilliseconds < 4000 + 1500, $"{swF.ElapsedMilliseconds} ms");
 				Ok("fetch: list cached on disk", File.Exists(FreeConfigScan.CacheFile(dir, "Germany")) && FreeConfig.ParseAll(File.ReadAllText(FreeConfigScan.CacheFile(dir, "Germany"))).Count == 2);
 				// later: offline (both mirrors down), cache older than CacheFresh → the cache still connects
 				var f2 = new Fake { Now = f.Now }; f2.Hosts["a.de"] = new Srv(); f2.Hosts["b.de"] = new Srv();
