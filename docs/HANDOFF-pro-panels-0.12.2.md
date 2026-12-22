@@ -86,6 +86,9 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-22 23:45 (Windows worker): tools/protest (≈95 checks, fake Cloudflare API) + tools/promutants.ps1 (90 mutants) + rahvpn.yml (unit-pro job,
+  0.12.2 artifact names, BPB licence copy + package check, unit-pro in windows-universal / suite-report needs). protest ALL OK locally, freetest
+  ALL OK; 36 text mutants all killed locally; compiled mutants being checked. Local helpers: /workspace/work/tools-local/{ghpush.py, promut.py, promut.json}.
 - 2026-12-22 23:20 (Windows worker): WIP pushed [skip ci] — src/app/Rah/BpbPanel.cs (CF API verify/deploy, script build, store, configs),
   ProPanels.cs («پنل‌ها» page), MainForm (pro switch in settings menu, tabs «اتصال»/«پنل‌ها», BPB chip third row, Mode.Bpb item), Engines
   (Mode.Bpb candidate «bpb» port 10898, RunBpbAsync = FreeConfigScan over saved configs), FreeConfigScan.RunAsync(given), Errors E134–E139,
