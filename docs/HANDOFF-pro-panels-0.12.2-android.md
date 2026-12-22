@@ -7,6 +7,14 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-23 00:35: CI «RahVPN Android» 51152985587 (f2201dd): build ✓ (unit tests, APKs, apkversion/apkengines, xray -test incl.
+  bpb-engine.json), mutants 8/8 ✓ (268), cycles before/after ✓, emulator-test ✗ on two smoke checks: (1) watchdog «killed_pid= E303=0»
+  = the known 0.12.0 smoke gap (WireGuard winner ran on the BPB xray engine, smoke only killed libaether; same fix as the abandoned
+  0.12.1 branch ported: kill libaether OR libxray); (2) PRO block: the screenshot shows the swipe DID return to «اتصال», but
+  uiautomator cannot dump the home page (orb animation never idle) so the check read a stale ui.xml → page checks now use a
+  «RAH_PAGE page= pro= modes=» log line from MainActivity.show(); added a tap on the «پنل‌ها» section icon. Panels page,
+  section icons and E144 (BPB mode without configs, no xray left) passed. Also fixed the dbgmutants pattern of bpb-configs-no-dedup
+  (code changed in the refresh commit). Test-hook «page» extra now uses ProSections.page (3 only with pro). Pushed → new CI run.
 - 2026-12-22 23:50: local end-to-end check of the panel script: the exact prefix format + pinned worker.js run under node 22
   (cloudflare:sockets stubbed, in-memory KV): /<path>/sub/raw?app=xray → 200 with 2 vless + 2 trojan (ws+tls, random path per
   fetch, mixed-case SNI); /panel with KV «pwd» → 302 to login; POST /login/authenticate {username: email, password: KV pwd} → 200

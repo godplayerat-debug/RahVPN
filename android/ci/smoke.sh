@@ -232,12 +232,14 @@ TW=$(wait_connected 120)
 WD_OK=0
 if [ "$TW" -ge 0 ]; then
   sleep 3
-  WPID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
+  # 0.12.2 (same fix as the abandoned 0.12.1 branch, CI 51085627706 / 51152985587): WireGuard runs on the BPB xray engine (libxray.so)
+  # whenever this network's BPB cache has endpoints (an earlier connect of this smoke run scanned them) — the winner is either engine
+  WPID=$(adb shell "ps -A -o PID,ARGS" | grep -E 'libaether|libxray' | grep -v grep | awk '{print $1}' | head -1)
   adb shell "su 0 kill -9 $WPID" 2>&1 | tee -a $OUT/watchdog-kill.txt
   sleep 12
   adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
   adb exec-out screencap -p > $OUT/screen-watchdog-error.png
-  engines > $OUT/engines-watchdog.txt
+  { engines; adb shell "ps -A -o PID,PPID,USER,ARGS" | grep libxray | grep -v grep; } > $OUT/engines-watchdog.txt
   # 0.11.6a (Windows 0.11.6 parity): a dead winner engine is restarted with the TUN kept (max 3 per 5 min), not torn down.
   # (the connect's own pre-teardown logs RAH_TEARDOWN too — only a teardown AFTER the respawn counts; CI 50339828320)
   grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_ENGINE_RESPAWN" $OUT/logcat-watchdog.txt && ! sed -n '/RAH_ENGINE_RESPAWN/,$p' $OUT/logcat-watchdog.txt | grep -q "RAH_TEARDOWN" && [ "$(wc -l < $OUT/engines-watchdog.txt)" -gt 0 ] && WD_OK=1
@@ -271,21 +273,33 @@ sleep 2
 
 # 0.12.2 «گزینه‌های حرفه‌ای»: OFF (default) = no «پنل‌ها» section / BPB chip; ON = «پنل‌ها» renders (token step), a horizontal swipe
 # goes back to «اتصال», tapping the «پنل‌ها» section icon opens it again, and «کانفیگ‌های BPB» with no saved config fails fast with E144
-# (no network needed), leaving no engine behind; then OFF again.
-uidump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
+# (no network needed), leaving no engine behind; then OFF again. Page changes are checked by the app's «RAH_PAGE page= pro= modes=» log
+# line (uiautomator cannot dump the home page: the orb animation never lets the UI go idle, CI 51152985587 got a stale ui.xml).
+uidump() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml 2>/dev/null; }
+page_is() { for i in $(seq 1 10); do adb logcat -d -s RahVPN:I | grep "RAH_PAGE" | tail -1 | grep -q "$1" && return 0; sleep 1; done; adb logcat -d -s RahVPN:I | grep "RAH_PAGE" | tail -3; return 1; }
 PRO_OK=1
+adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ei page 3
-sleep 3; adb exec-out screencap -p > $OUT/screen-pro-off.png; uidump > $OUT/ui-pro-off.xml
-grep -q 'section panels\|توکن API کلادفلر\|mode کانفیگ‌های BPB' $OUT/ui-pro-off.xml && { echo "PRO: panels/BPB visible with the switch OFF"; PRO_OK=0; }
+sleep 3; adb exec-out screencap -p > $OUT/screen-pro-off.png
+page_is "RAH_PAGE page=0 pro=false modes=10" || { echo "PRO: page 3 / BPB chip reachable with the switch OFF"; PRO_OK=0; }
+adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez pro true --ei page 3
 sleep 3; adb exec-out screencap -p > $OUT/screen-pro-panels.png; uidump > $OUT/ui-pro-panels.xml
-grep -q 'توکن API کلادفلر' $OUT/ui-pro-panels.xml || { echo "PRO: panels page not shown"; PRO_OK=0; }
+page_is "RAH_PAGE page=3 pro=true modes=11" || { echo "PRO: panels page not opened with the switch ON"; PRO_OK=0; }
+grep -q 'توکن API کلادفلر' $OUT/ui-pro-panels.xml || { echo "PRO: panels page has no token step"; PRO_OK=0; }
 grep -q 'section panels' $OUT/ui-pro-panels.xml || { echo "PRO: section icons missing"; PRO_OK=0; }
 SZ=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); SW=${SZ%x*}; SH=${SZ#*x}
+adb logcat -c
 adb shell input swipe $(( SW * 8 / 10 )) $(( SH / 2 )) $(( SW * 2 / 10 )) $(( SH / 2 )) 250   # finger left → «اتصال» (RTL)
-sleep 3; adb exec-out screencap -p > $OUT/screen-pro-swiped-home.png; uidump > $OUT/ui-pro-home.xml
-grep -q 'mode کانفیگ‌های BPB' $OUT/ui-pro-home.xml || { echo "PRO: swipe did not return to «اتصال» with the BPB chip"; PRO_OK=0; }
-grep -q 'توکن API کلادفلر' $OUT/ui-pro-home.xml && { echo "PRO: still on panels after swipe"; PRO_OK=0; }
+sleep 3; adb exec-out screencap -p > $OUT/screen-pro-swiped-home.png
+page_is "RAH_PAGE page=0 pro=true" || { echo "PRO: swipe did not return to «اتصال»"; PRO_OK=0; }
+# tap the «پنل‌ها» section icon (bounds from the panels dump)
+B=$(grep -o 'content-desc="section panels"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' $OUT/ui-pro-panels.xml | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | tr '[],' '   ')
+set -- $B; adb logcat -c
+[ -n "$4" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+sleep 3; adb exec-out screencap -p > $OUT/screen-pro-tapped-panels.png
+page_is "RAH_PAGE page=3 pro=true" || { echo "PRO: tapping the «پنل‌ها» section icon did not open it (bounds: $B)"; PRO_OK=0; }
+adb shell am start -n $PKG/.MainActivity --ei page 0; sleep 2
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 10
 for i in $(seq 1 20); do sleep 2; adb logcat -d | grep -q "E144" && break; done
@@ -295,8 +309,9 @@ adb exec-out screencap -p > $OUT/screen-pro-bpb-e144.png
 adb shell am start -n $PKG/.MainActivity --ez disconnect true; sleep 5
 [ -n "$(adb shell pidof $PKG)" ] || { echo "PRO: app died"; PRO_OK=0; }
 adb shell "ps -A -o ARGS" | grep -q "[l]ibxray" && { echo "PRO: xray left after BPB failure"; PRO_OK=0; }
+adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez pro false --ei mode 0 --ei page 0
-sleep 2
+sleep 2; page_is "RAH_PAGE page=0 pro=false modes=10" || { echo "PRO: switch OFF did not restore the 0.12.0 screen"; PRO_OK=0; }
 [ "$PRO_OK" = 1 ] && echo "PRO_PANELS_VERIFIED" >> $R
 
 fail=0

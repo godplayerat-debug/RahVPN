@@ -253,7 +253,7 @@ BpbPanel.kt|||bpb-sub-url-normal|||val subUrl get() = "https://$host/$path/sub/r
 BpbPanel.kt|||bpb-reply-ignores-success|||val ok = http in 200..299 && o?.get("success") == true|||val ok = http in 200..299
 BpbPanel.kt|||bpb-sub-without-links-ok|||        if (FreeConfig.parseAll(body).isEmpty()) return Out(null|||        if (false) return Out(null
 BpbPanel.kt|||bpb-token-sent-to-panel|||val (code, body) = h.call("GET", u, null, null, null)|||val (code, body) = h.call("GET", u, "leak", null, null)
-BpbPanel.kt|||bpb-configs-no-dedup|||val add = FreeConfig.parseAll(incoming).filter { keys.add(it.key) }|||val add = FreeConfig.parseAll(incoming)
+BpbPanel.kt|||bpb-configs-no-dedup|||val add = inc.filter { keys.add(it.key) }|||val add = inc
 BpbPanel.kt|||pro-default-on|||    const val DEFAULT = false|||    const val DEFAULT = true
 BpbPanel.kt|||pro-off-shows-bpb|||fun modeCount(pro: Boolean) = if (pro) Mode.values().size else Mode.Bpb.ordinal|||fun modeCount(pro: Boolean) = Mode.values().size
 BpbPanel.kt|||pro-swipe-direction|||return if (dx > 0) PANELS else HOME|||return if (dx < 0) PANELS else HOME

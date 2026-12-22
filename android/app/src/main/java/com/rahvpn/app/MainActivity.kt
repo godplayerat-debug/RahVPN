@@ -548,6 +548,7 @@ class MainActivity : Activity() {
             sectionTabs.forEachIndexed { k, n -> n.active = (k == 1) == (i == ProSections.PANELS); sectionLabels[k].setTextColor(if (n.active) Neon.SKY else DIM) }
         }
         if (i == ProSections.PANELS) renderPanels()
+        android.util.Log.i("RahVPN", "RAH_PAGE page=$i pro=$pro modes=${chips.count { it.visibility == View.VISIBLE }}")   // 0.12.2: smoke test
         if (i == 1) logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -674,7 +675,7 @@ class MainActivity : Activity() {
             region.setSelection(idx); App.prefs(this).edit().putString("psiphonRegion", REGIONS[idx].first).commit()
         }
         // برای اسکرین‌شات خودکار: --ez open_split true [--es tab sites] | --ez show_menu true | --ei page N
-        if (i.hasExtra("page")) show(i.getIntExtra("page", 0).coerceIn(0, ProSections.pages(pro).size - 1))
+        if (i.hasExtra("page")) show(ProSections.page(i.getIntExtra("page", 0), pro))   // 0.12.2: «پنل‌ها» (3) فقط با «حرفه‌ای»
         if (i.getBooleanExtra("open_split", false)) { i.removeExtra("open_split"); openSplit(i.getStringExtra("tab")) }
         if (i.getBooleanExtra("show_menu", false)) { i.removeExtra("show_menu"); show(2) }
         if (i.getBooleanExtra("open_notifs", false)) { i.removeExtra("open_notifs"); bell.post { openNotes() } }
