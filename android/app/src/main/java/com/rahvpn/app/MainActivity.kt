@@ -96,6 +96,9 @@ class MainActivity : Activity() {
     @Volatile private var panelBusy = false; private var panelStatus: String? = null; private var panelStatusBad = false
     private var tokenInput: android.widget.EditText? = null
     private var emailInput: android.widget.EditText? = null   // 0.12.2: ایمیل حساب کلادفلر کنار توکن (نام کاربری پنل)
+    // 0.12.2 pro features: نشست و تنظیمات خوانده‌شدهٔ پنل BPB (فقط در حافظه)
+    private var bpbSession: BpbPanelApi.Session? = null; private var bpbSettings: LinkedHashMap<String, Any?>? = null
+    @Volatile private var bpbTesting: String? = null
 
     // شمارندهٔ سرعت و زمان اتصال (هر ثانیه)
     private val ui = Handler(Looper.getMainLooper())
@@ -387,7 +390,7 @@ class MainActivity : Activity() {
         // ۱) توکن
         val t = box()
         line(t, "توکن API کلادفلر", 15f, FG, true)
-        line(t, "توکن با دسترسی Workers Scripts و Workers KV (ویرایش) و Account Settings (خواندن)؛ ایمیل حساب کلادفلر را هم کنارش بنویسید")
+        line(t, BpbPanel.TOKEN_HINT)
         if (!accepted) {
             val e = android.widget.EditText(this).apply {
                 hint = "Cloudflare API Token"; setSingleLine(true); textDirection = View.TEXT_DIRECTION_LTR; setTextColor(FG); setHintTextColor(DIM); textSize = 13f
@@ -427,13 +430,47 @@ class MainActivity : Activity() {
             line(b, BpbPanel.TOKEN_NOTE, 11.5f, Neon.AMBER)
             if (accepted) buttons(b, pill("ساخت پنل BPB", panel == null) { if (panel == null) deployPanel() else confirm("ساخت پنل BPB", "یک پنل تازه ساخته شود؟ پنل قبلی روی حساب کلادفلر می‌ماند.") { deployPanel() } })
         }
-        // ۳) کانفیگ‌ها
+        // ۳) کانفیگ‌ها: افزودن + «انتخاب کانفیگ» (خودکار یا یکی؛ آخرین نتیجهٔ هر کدام) — لمس ردیف = اتصال / آزمون / تغییر نام / کپی / حذف
         val c = box()
-        val n = BpbConfigs.count(p.getString(BpbPanel.CONFIGS_KEY, ""))
+        val stored = p.getString(BpbPanel.CONFIGS_KEY, "")
+        val links = BpbConfigs.links(stored); val n = links.size
         line(c, "افزودن کانفیگ BPB", 15f, FG, true)
         line(c, "$n کانفیگ ذخیره شده • حالت «${BpbPanel.MODE_TITLE}» روی صفحهٔ «${ProSections.HOME_TAB}»")
-        buttons(c, pill("دریافت از پنل") { fetchConfigs() }, pill("چسباندن کانفیگ") { pasteConfigs() })
-        if (n > 0) buttons(c, pill("پاک کردن همهٔ کانفیگ‌های BPB") { clearConfigs() })
+        buttons(c, pill("دریافت از پنل") { fetchConfigs() }, pill("چسباندن کانفیگ") { pasteConfigs() }, pill("ساخت کانفیگ") { openBuilder() })
+        if (n > 0) {
+            val chosenKey = p.getString(BpbChoice.CHOSEN_KEY, "") ?: ""
+            val chosen = BpbChoice.chosen(stored, chosenKey)
+            val res = BpbChoice.results(p.getString(BpbChoice.RESULTS_KEY, ""))
+            val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            val hhmm = { u: Long -> fmt.format(java.util.Date(u * 1000)) }
+            line(c, "انتخاب کانفیگ", 14f, FG, true)
+            fun row(text: String, on: Boolean, desc: String = "", click: () -> Unit) {
+                val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = Neon.glass(this@MainActivity, 12, if (on) Neon.alpha(Neon.CYAN, 34) else CARD, if (on) Neon.CYAN else Neon.GLASS_BORDER)
+                    setOnClickListener { if (!panelBusy) click() } }
+                r.addView(tv((if (on) "● " else "○ ") + text, 12.5f, if (on) Neon.SKY else FG, on).apply { textDirection = View.TEXT_DIRECTION_ANY_RTL }, LinearLayout.LayoutParams(-1, -2))
+                if (desc.isNotEmpty()) r.addView(tv(desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_ANY_RTL }, LinearLayout.LayoutParams(-1, -2))
+                c.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            }
+            row(BpbChoice.AUTO, chosen == null, "بهترین کانفیگ با آزمون مرحله‌ای + ۳ پشتیبان گرم") { choose("") }
+            for (l in links) { val k = BpbChoice.serverKey(l.raw)
+                row(BpbChoice.row(l, res[k], hhmm), chosen?.key == l.key, if (bpbTesting == k) "در حال آزمون…" else "") { configMenu(l) } }
+            buttons(c, pill("پاک کردن همهٔ کانفیگ‌های BPB") { clearConfigs() })
+        }
+        // ۴) تنظیمات پنل BPB (API خود پنل)
+        if (panel != null) {
+            val s = box()
+            line(s, "تنظیمات پنل BPB", 15f, FG, true)
+            line(s, "همهٔ تنظیمات صفحهٔ وب پنل (Proxy IP، IP تمیز، پورت‌ها، پروتکل‌ها، DNS، فرگمنت، WARP، مسیریابی…) از داخل برنامه؛ ورود با ایمیل حساب و رمز پنل")
+            if (bpbSettings == null) buttons(s, pill("ورود به پنل", true) { loadSettings() }, pill("باز کردن پنل در مرورگر") { open(panel.panelUrl) })
+            else {
+                line(s, "وارد پنل شدید؛ تنظیمات دریافت شد (${bpbSettings!!.size} مورد)", 12.5f, Neon.GREEN)
+                buttons(s, pill("تنظیمات پنل BPB", true) { openSettings() }, pill("دریافت تنظیمات") { loadSettings() })
+                buttons(s, pill("تغییر رمز پنل") { changePassword() }, pill("تازه‌سازی حساب‌های Warp") { panelPost("update-warp", "حساب‌های Warp تازه شدند") })
+                buttons(s, pill("بازگردانی تنظیمات پیش‌فرض") { confirm("بازگردانی تنظیمات پیش‌فرض", "همهٔ تنظیمات پنل BPB به پیش‌فرض برگردد؟") { panelPost("reset-settings", "تنظیمات پیش‌فرض شد") } },
+                    pill("باز کردن پنل در مرورگر") { open(panel.panelUrl) })
+            }
+        }
         panelStatus?.let { s -> panelsBox.addView(tv(s, 12.5f, if (panelStatusBad) Neon.RED else Neon.SKY).apply { textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(6), dp(2), dp(6), dp(6)) }, 0) }
     }
 
@@ -494,7 +531,7 @@ class MainActivity : Activity() {
 
     private fun addConfigs(text: String?, fromUrl: String? = null) {
         val p = App.prefs(this)
-        val m = BpbConfigs.merge(p.getString(BpbPanel.CONFIGS_KEY, ""), text, BpbConfigs.hostOf(fromUrl))   // اشتراک تازهٔ همان پنل جای قبلی‌اش
+        val m = BpbConfigs.merge(p.getString(BpbPanel.CONFIGS_KEY, ""), text)   // همان سرور (ServerKey) جای لینک قبلی‌اش
         p.edit().putString(BpbPanel.CONFIGS_KEY, m.stored).apply()
         State.log("${BpbPanel.MODE_TITLE}: " + BpbConfigs.addedText(m))
         panelStatus(BpbConfigs.addedText(m), m.added == 0 && m.total == 0)
@@ -527,6 +564,217 @@ class MainActivity : Activity() {
     private fun pasteConfigs() = input("چسباندن کانفیگ", "vless://… trojan://… (هر خط یک لینک، یا base64)", "", true) { addConfigs(it) }
     private fun clearConfigs() = confirm("پاک کردن همهٔ کانفیگ‌های BPB", "همهٔ کانفیگ‌های ذخیره‌شدهٔ «${BpbPanel.MODE_TITLE}» پاک شوند؟") {
         App.prefs(this).edit().remove(BpbPanel.CONFIGS_KEY).apply(); State.log("همهٔ کانفیگ‌های BPB پاک شدند"); panelStatus(null); updateMode() }
+
+    // ───────────── 0.12.2 pro features: انتخاب کانفیگ، سازندهٔ کانفیگ، تنظیمات پنل BPB ─────────────
+
+    private fun choose(key: String) {
+        App.prefs(this).edit().putString(BpbChoice.CHOSEN_KEY, key).apply()
+        State.log("${BpbPanel.MODE_TITLE}: " + if (key == "") BpbChoice.AUTO else "اتصال با کانفیگ انتخاب‌شده")
+        panelStatus(if (key == "") BpbChoice.AUTO else "کانفیگ انتخاب شد؛ حالت «${BpbPanel.MODE_TITLE}» فقط با همین وصل می‌شود")
+    }
+
+    private fun configMenu(l: FreeConfig.Link) {
+        val k = BpbChoice.serverKey(l.raw)
+        pick(BpbChoice.nameOf(l), arrayOf(Opt("use", "اتصال با این کانفیگ", "${l.proto} ${l.host}:${l.port}"), Opt("test", "آزمون", "دست‌دهی + درخواست واقعی از داخل Xray (دست‌کم ${BpbPanel.MIN_SCAN_SEC} ثانیه)"),
+            Opt("rename", "تغییر نام", ""), Opt("copy", "کپی لینک", ""), Opt("delete", "حذف", "")), "") { id ->
+            val p = App.prefs(this)
+            when (id) {
+                "use" -> choose(k)
+                "test" -> testConfig(l)
+                "copy" -> copy("BPB", l.raw)
+                "rename" -> input("تغییر نام", "نام کانفیگ", BpbChoice.nameOf(l), false) { nm ->
+                    if (nm.isNotBlank()) { p.edit().putString(BpbPanel.CONFIGS_KEY, BpbChoice.rename(p.getString(BpbPanel.CONFIGS_KEY, ""), k, nm)).apply(); panelStatus(null) } }
+                "delete" -> confirm("حذف", "این کانفیگ حذف شود؟") {
+                    val e = p.edit().putString(BpbPanel.CONFIGS_KEY, BpbChoice.delete(p.getString(BpbPanel.CONFIGS_KEY, ""), k))
+                    if (p.getString(BpbChoice.CHOSEN_KEY, "") == k) e.putString(BpbChoice.CHOSEN_KEY, "")
+                    e.apply(); panelStatus(null); updateMode() }
+            }
+        }
+    }
+
+    private fun testConfig(l: FreeConfig.Link) {
+        if (State.status == State.S.Connecting) { panelStatus("هنگام اتصال آزمون نمی‌شود؛ بعد از اتصال یا قطع دوباره بزنید", true); return }
+        bpbTesting = BpbChoice.serverKey(l.raw); panelStatus("آزمون «${BpbChoice.nameOf(l)}»…")
+        bg {
+            val r = try { BpbTester.test(this, l) { isFinishing } } finally { bpbTesting = null }
+            ui.post { panelStatus(if (r.ok) "✓ ${BpbChoice.nameOf(l)}: خروجی ${r.detail} در ${r.ms} ms" else "✗ ${BpbChoice.nameOf(l)}: ${r.detail}", !r.ok) }
+        }
+    }
+
+    /** فرم کوچک: برچسب + خانه (متن / عدد / چندخطی) یا کلید روشن‌خاموش یا فهرست. */
+    private inner class Form {
+        val box = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(18), dp(6), dp(18), dp(6)) }
+        val get = LinkedHashMap<String, () -> String>()
+        fun header(t: String) = box.addView(tv(t, 14f, Neon.SKY, true).apply { setPadding(0, dp(12), 0, dp(2)) })
+        private fun label(t: String) = box.addView(tv(t, 12f, DIM).apply { setPadding(0, dp(6), 0, 0); textDirection = View.TEXT_DIRECTION_ANY_RTL })
+        fun text(key: String, t: String, v: String, multi: Boolean = false, number: Boolean = false) {
+            label(t)
+            val e = android.widget.EditText(this@MainActivity).apply { setText(v); textDirection = View.TEXT_DIRECTION_LTR; setTextColor(FG); textSize = 13f
+                inputType = if (number) android.text.InputType.TYPE_CLASS_NUMBER else android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                    (if (multi) android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+                if (multi) { minLines = 2; maxLines = 8; gravity = Gravity.TOP or Gravity.START } else setSingleLine(true) }
+            box.addView(e, LinearLayout.LayoutParams(-1, -2)); get[key] = { e.text.toString() }
+        }
+        fun bool(key: String, t: String, v: Boolean) {
+            val sw = android.widget.Switch(this@MainActivity).apply { text = t; isChecked = v; setTextColor(FG); textSize = 13f; setPadding(0, dp(6), 0, dp(6)) }
+            box.addView(sw, LinearLayout.LayoutParams(-1, -2)); get[key] = { if (sw.isChecked) "1" else "0" }
+        }
+        fun choice(key: String, t: String, opts: List<String>, v: String) {
+            label(t)
+            val all = if (v in opts || v.isEmpty()) opts else opts + v
+            val sp = spinner(all.toTypedArray()).apply { setSelection(maxOf(0, all.indexOf(v))) }
+            box.addView(sp, LinearLayout.LayoutParams(-1, -2)); get[key] = { all[sp.selectedItemPosition.coerceIn(0, all.size - 1)] }
+        }
+        fun values() = get.mapValues { it.value() }
+        fun dialog(title: String) = AlertDialog.Builder(this@MainActivity, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setView(ScrollView(this@MainActivity).apply { addView(box) })
+    }
+
+    /** «ساخت کانفیگ»: پیش‌فرض‌ها از پنل (میزبان، UUID / رمز Trojan از تنظیمات یا پنل یا کانفیگ‌های ذخیره‌شده). */
+    private fun openBuilder() {
+        val p = App.prefs(this)
+        val panel = BpbPanel.Panel.from { p.getString(it, null) }
+        val stored = p.getString(BpbPanel.CONFIGS_KEY, "")
+        val host = panel?.host ?: BpbConfigs.links(stored).firstOrNull()?.tlsSni?.lowercase() ?: ""
+        val r = java.security.SecureRandom()
+        val f = Form()
+        f.choice("proto", "پروتکل", listOf("vless", "trojan"), "vless")
+        f.text("address", "نشانی (IP تمیز یا دامنه)", host)
+        f.text("port", "پورت (TLS: ${BpbBuilder.TLS_PORTS.joinToString(" ")} • بدون TLS: ${BpbBuilder.PLAIN_PORTS.joinToString(" ")})", "443", number = true)
+        f.choice("tls", "TLS", listOf("خودکار (از پورت)", "روشن", "خاموش"), "خودکار (از پورت)")
+        f.text("sni", "SNI", host); f.text("host", "Host", host)
+        f.text("path", "مسیر ws (خالی = /vl/… یا /tr/… تصادفی)", "")
+        f.text("ed", "Early data (۰ = خاموش)", BpbBuilder.EARLY_DATA.toString(), number = true)
+        f.choice("fp", "اثر انگشت", BpbBuilder.FINGERPRINTS, "chrome")
+        f.choice("alpn", "ALPN", BpbBuilder.ALPNS, "http/1.1")
+        f.bool("insecure", "allowInsecure", false)
+        f.bool("frag", "فرگمنت", false)
+        f.choice("fragPackets", "فرگمنت — بسته‌ها", FreeConfig.FRAG_PACKETS, "tlshello")
+        f.text("fragLength", "فرگمنت — طول", "100-200"); f.text("fragInterval", "فرگمنت — فاصله", "1-1")
+        f.text("name", "نام کانفیگ", "")
+        fun spec(): BpbBuilder.Spec {
+            val v = f.values(); val proto = v["proto"] ?: "vless"; val port = v["port"]?.trim()?.toIntOrNull() ?: -1
+            return BpbBuilder.Spec(proto, BpbBuilder.credFor(proto, bpbSettings, panel, stored), v["address"] ?: "", port,
+                when (v["tls"]) { "روشن" -> true; "خاموش" -> false; else -> BpbBuilder.tlsFor(port) }, v["sni"] ?: "", v["host"] ?: "",
+                (v["path"] ?: "").trim().ifEmpty { BpbBuilder.randomPath(proto, r) }, v["ed"]?.trim()?.toIntOrNull() ?: -1, v["fp"] ?: "chrome", v["alpn"] ?: "http/1.1",
+                v["insecure"] == "1", v["frag"] == "1", v["fragPackets"] ?: "tlshello", (v["fragLength"] ?: "").trim(), (v["fragInterval"] ?: "").trim(), v["name"] ?: "")
+        }
+        fun built(ok: (String) -> Unit) { val o = BpbBuilder.build(spec())
+            if (o.link != null) ok(o.link) else { State.log(Err.note(Err.BpbBuildFailed, o.why)); panelStatus("[${Err.BpbBuildFailed}] ${Err.title(Err.BpbBuildFailed)} — ${o.why}", true) } }
+        if (isFinishing) return
+        f.dialog("ساخت کانفیگ").setPositiveButton("ذخیره در کانفیگ‌های BPB") { _, _ -> built { addConfigs(it) } }
+            .setNeutralButton("کپی لینک") { _, _ -> built { copy("BPB", it) } }.setNegativeButton("بستن", null).show()
+    }
+
+    private fun panelSession(): BpbPanelApi.Session? {
+        val p = App.prefs(this)
+        val panel = BpbPanel.Panel.from { p.getString(it, null) } ?: return null
+        val base = BpbPanelApi.base(panel)
+        bpbSession?.takeIf { it.base == base }?.let { return it }
+        return BpbPanelApi.Session(NetHttp(proxyPort()), base, panel.email, panel.password).also { bpbSession = it }
+    }
+    private fun <T> fail(o: BpbPanelApi.Out<T>) { State.log(Err.note(o.code ?: Err.BpbLoginFailed, o.detail)); panelStatus(o.toString(), true) }
+
+    /** «ورود به پنل» / «دریافت تنظیمات»: GET panel/settings. */
+    private fun loadSettings(then: (() -> Unit)? = null) {
+        val s = panelSession() ?: return
+        panelStatus("ورود به پنل…")
+        bg {
+            val r = s.run { BpbPanelApi.read(NetHttp(proxyPort()), s.base, it) }
+            ui.post { if (r.value == null) fail(r) else { bpbSettings = r.value; storeCreds(r.value); panelStatus("تنظیمات پنل BPB دریافت شد"); then?.invoke() } }
+        }
+    }
+    /** UUID / رمز Trojan تنظیمات در پنل ذخیره‌شده (برای سازندهٔ کانفیگ). */
+    private fun storeCreds(s: Map<String, Any?>) {
+        val p = App.prefs(this); val panel = BpbPanel.Panel.from { p.getString(it, null) } ?: return
+        val n = BpbPanelApi.updatedPanel(panel, s)
+        p.edit().apply { n.toMap().forEach { (k, v) -> putString(BpbPanel.PANEL_PREFIX + k, v) } }.apply()
+    }
+
+    private fun openSettings() {
+        val read = bpbSettings ?: return loadSettings { openSettings() }
+        val f = Form()
+        for (sec in BpbFields.SECTIONS) {
+            val fs = BpbFields.ALL.filter { it.section == sec && read.containsKey(it.key) }
+            if (fs.isEmpty()) continue
+            f.header("── $sec")
+            for (x in fs) { val v = BpbFields.text(x, read[x.key])
+                when (x.type) {
+                    BpbFields.T.BOOL -> f.bool(x.key, x.label, v == "1")
+                    BpbFields.T.CHOICE -> f.choice(x.key, x.label, x.options, v)
+                    BpbFields.T.INT -> f.text(x.key, x.label, v, number = true)
+                    BpbFields.T.TEXT -> f.text(x.key, x.label, v)
+                    else -> f.text(x.key, x.label + (if (x.type == BpbFields.T.NOISES) " (هر خط: type packet delay count)" else " (هر خط یکی)"), v, multi = true)
+                } }
+        }
+        if (isFinishing) return
+        f.dialog("تنظیمات پنل BPB").setPositiveButton("ذخیرهٔ تنظیمات") { _, _ ->
+            val (next, errs) = BpbFields.apply(read, f.values())
+            if (errs.isNotEmpty()) { panelStatus("[${Err.BpbSaveFailed}] ${Err.title(Err.BpbSaveFailed)} — " + errs.joinToString("\n"), true); return@setPositiveButton }
+            val rd = BpbFields.redeploys(read, next)
+            if (rd.isEmpty()) saveSettings(next)
+            else confirm("ذخیرهٔ تنظیمات", "با تغییر ${rd.joinToString("، ") { BpbFields.label(it) }} پنل خودش را دوباره روی کلادفلر می‌سازد" +
+                (if ("securePath" in rd) " و نشانی پنل و اشتراک عوض می‌شود" else "") + ". ادامه؟") { saveSettings(next) }
+        }.setNegativeButton("بستن", null).show()
+    }
+
+    private fun saveSettings(next: LinkedHashMap<String, Any?>) {
+        val s = panelSession() ?: return
+        panelStatus("ذخیرهٔ تنظیمات…")
+        bg {
+            val r = s.run { BpbPanelApi.save(NetHttp(proxyPort()), s.base, it, next) }
+            if (!r.ok) { ui.post { fail(r) }; return@bg }
+            ui.post { bpbSettings = next; storeCreds(next); bpbSession = null }
+            refetchAfterPanelChange("تنظیمات ذخیره شد")
+        }
+    }
+
+    private fun panelPost(what: String, done: String) {
+        val s = panelSession() ?: return
+        panelStatus("در حال انجام…")
+        bg {
+            val r = s.run { BpbPanelApi.post(NetHttp(proxyPort()), s.base, it, what) }
+            if (!r.ok) { ui.post { fail(r) }; return@bg }
+            if (what == "reset-settings") { ui.post { bpbSettings = null; bpbSession = null }; refetchAfterPanelChange(done, reload = true) }
+            else ui.post { panelStatus(done) }
+        }
+    }
+
+    /** بعد از ذخیره / پیش‌فرض: (دوباره خواندن تنظیمات) و دریافت دوبارهٔ اشتراک از نشانی (شاید تازهٔ) پنل؛ Worker گاهی چند ثانیه برای ساخت دوباره لازم دارد. */
+    private fun refetchAfterPanelChange(done: String, reload: Boolean = false) {
+        if (reload) {
+            val s = panelSession()
+            val rr = s?.run { BpbPanelApi.read(NetHttp(proxyPort()), s.base, it) }
+            rr?.value?.let { v -> ui.post { bpbSettings = v; storeCreds(v) } }
+        }
+        Thread.sleep(1500)
+        val panel = BpbPanel.Panel.from { App.prefs(this).getString(it, null) } ?: return
+        for (k in 0 until 4) {
+            val f = BpbCloud.fetchSub(NetHttp(proxyPort()), panel.subUrl)
+            val v = f.value
+            if (v != null) { ui.post { val p = App.prefs(this); val m = BpbConfigs.merge(p.getString(BpbPanel.CONFIGS_KEY, ""), v)
+                p.edit().putString(BpbPanel.CONFIGS_KEY, m.stored).apply(); updateMode()
+                State.log("$done؛ کانفیگ‌ها دوباره دریافت شدند (${m.total})"); panelStatus("تنظیمات ذخیره شد؛ کانفیگ‌ها دوباره دریافت شدند (${m.total})") }; return }
+            Thread.sleep(5000)
+        }
+        ui.post { panelStatus("$done؛ کانفیگ‌ها هنوز دریافت نشدند — چند لحظهٔ دیگر «دریافت از پنل» را بزنید", true) }
+    }
+
+    private fun changePassword() {
+        val panel = BpbPanel.Panel.from { App.prefs(this).getString(it, null) } ?: return
+        input("تغییر رمز پنل", "دست‌کم ۸ نویسه، حرف بزرگ + کوچک + رقم", "", false) { np ->
+            BpbPanelApi.passwordWhy(np, panel.password)?.let { panelStatus("[${Err.BpbSaveFailed}] $it", true); return@input }
+            val s = panelSession() ?: return@input
+            panelStatus("تغییر رمز پنل…")
+            bg {
+                val r = s.run { BpbPanelApi.password(NetHttp(proxyPort()), s.base, it, panel.email, np, panel.password) }
+                ui.post {
+                    if (!r.ok) { fail(r); return@post }
+                    val p = App.prefs(this); p.edit().putString(BpbPanel.PANEL_PREFIX + "password", np).apply()
+                    s.newPassword(np); State.log("رمز پنل BPB عوض شد"); panelStatus("رمز پنل عوض شد")
+                }
+            }
+        }
+    }
 
     /** گزارش عیب‌یابی (DiagReport ویندوز). */
     private fun diagReport(): String {

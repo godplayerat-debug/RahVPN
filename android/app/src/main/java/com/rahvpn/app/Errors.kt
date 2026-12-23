@@ -24,6 +24,8 @@ object Err {
     // 0.12.2: «پنل‌ها» / «کانفیگ‌های BPB» (همان ترتیب E134–E139 ویندوز)
     const val BpbTokenBad = BpbPanel.TOKEN_BAD; const val BpbAccountBad = BpbPanel.ACCOUNT_BAD; const val BpbDeployFailed = BpbPanel.DEPLOY_FAILED
     const val BpbSubFailed = BpbPanel.SUB_FAILED; const val BpbNoConfigs = BpbPanel.NO_CONFIGS; const val BpbNoneWorked = BpbPanel.NONE_WORKED
+    // 0.12.2 pro features (ترتیب E146–E148 ویندوز): ورود به پنل، ذخیرهٔ تنظیمات پنل، سازندهٔ کانفیگ
+    const val BpbLoginFailed = BpbPanelApi.LOGIN_FAILED; const val BpbSaveFailed = BpbPanelApi.SAVE_FAILED; const val BpbBuildFailed = BpbPanelApi.BUILD_FAILED
     const val TunMissing = "E202"; const val NoSystemTraffic = "E203"
     const val DeadTunnel = "E301"; const val EngineDied = "E303"; const val NetLost = "E305"; const val NetNotReady = "E308"
     // 0.11.6a: همان کدهای ویندوز — نگهبان (LinkHealth) و «ترمیم اینترنت سیستم»
@@ -48,6 +50,7 @@ object Err {
         BpbTokenBad to "توکن کلادفلر پذیرفته نشد", BpbAccountBad to "حساب یا ایمیل کلادفلر پذیرفته نشد",
         BpbDeployFailed to "ساخت پنل BPB ناموفق", BpbSubFailed to "دریافت اشتراک پنل BPB ناموفق",
         BpbNoConfigs to "هیچ کانفیگ BPB ذخیره نشده", BpbNoneWorked to "هیچ کانفیگ BPB جواب نداد",
+        BpbLoginFailed to "ورود به پنل BPB ناموفق", BpbSaveFailed to "ذخیرهٔ تنظیمات پنل BPB ناموفق", BpbBuildFailed to "ساخت کانفیگ ناموفق (مقدار نادرست)",
         TunMissing to "تونل VPN ساخته نشد", NoSystemTraffic to "ترافیک گوشی از تونل رد نشد",
         DeadTunnel to "تونل داده رد نمی‌کند", EngineDied to "موتور روش حین اتصال بسته شد", NetLost to "اتصال شبکه (Wi-Fi/داده) قطع شد",
         NetNotReady to "شبکه وصل شد ولی اینترنت هنوز آماده نیست", StraysKilled to "موتورهای جامانده بسته شدند",

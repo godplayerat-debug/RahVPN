@@ -287,7 +287,8 @@ adb shell am start -n $PKG/.MainActivity --ez pro true --ei page 3
 sleep 3; adb exec-out screencap -p > $OUT/screen-pro-panels.png; uidump > $OUT/ui-pro-panels.xml
 page_is "RAH_PAGE page=3 pro=true modes=11" || { echo "PRO: panels page not opened with the switch ON"; PRO_OK=0; }
 grep -q 'توکن API کلادفلر' $OUT/ui-pro-panels.xml || { echo "PRO: panels page has no token step"; PRO_OK=0; }
-grep -q 'ایمیل حساب کلادفلر (نام کاربری پنل BPB)' $OUT/ui-pro-panels.xml || { echo "PRO: panels page has no email field next to the token (0.12.2 cfut_ fix)"; PRO_OK=0; }
+grep -q 'ایمیل حساب Cloudflare (نام کاربری پنل BPB)' $OUT/ui-pro-panels.xml || { echo "PRO: panels page has no email field next to the token (0.12.2 cfut_ fix)"; PRO_OK=0; }
+grep -q 'Account Settings' $OUT/ui-pro-panels.xml && { echo "PRO: token help still asks for Account Settings (Windows: Workers Scripts + KV only)"; PRO_OK=0; }
 grep -q 'User Details' $OUT/ui-pro-panels.xml && { echo "PRO: panels page still asks for User Details"; PRO_OK=0; }
 grep -q 'section panels' $OUT/ui-pro-panels.xml || { echo "PRO: section icons missing"; PRO_OK=0; }
 SZ=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); SW=${SZ%x*}; SH=${SZ#*x}
@@ -314,6 +315,33 @@ adb shell "ps -A -o ARGS" | grep -q "[l]ibxray" && { echo "PRO: xray left after 
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez pro false --ei mode 0 --ei page 0
 sleep 2; page_is "RAH_PAGE page=0 pro=false modes=10" || { echo "PRO: switch OFF did not restore the 0.12.0 screen"; PRO_OK=0; }
+# 0.12.2 pro features: two saved BPB configs (test hook) → «پنل‌ها» lists «انتخاب کانفیگ» with «خودکار (بهترین کانفیگ)» + each row
+# («آزمون نشده») + «ساخت کانفیگ»; a CHOSEN config connects with no automatic pick (log «بدون انتخاب خودکار»), and an unreachable
+# chosen config never falls back to another one. Links point at TEST-NET (192.0.2.x, never routed): no network needed.
+L1='vless://0e7c0d4a-1f5b-4d6c-9a3b-2f1e0d9c8b7a@192.0.2.1:443?encryption=none&type=ws&host=rah.example&path=%2Fvl%2Fa&security=tls&sni=rah.example&fp=chrome#rah-one'
+L2='trojan://pw@192.0.2.2:443?type=ws&host=rah.example&path=%2Ftr%2Fb&security=tls&sni=rah.example&fp=chrome#rah-two'
+adb logcat -c
+adb shell am broadcast -n $PKG/.TestHook -a com.rahvpn.app.TEST_BPB --es links_b64 "$(printf '%s\n%s\n' "$L1" "$L2" | base64 -w0)" --ei chosen 1 >/dev/null
+sleep 1; adb logcat -d -s RahVPN:I | grep -q "RAH_BPB_SET configs=2 chosen=1" || { echo "PRO: test hook did not store the BPB configs"; PRO_OK=0; }
+adb shell am start -n $PKG/.MainActivity --ez pro true --ei page 3
+sleep 3; adb exec-out screencap -p > $OUT/screen-pro-choice.png; uidump > $OUT/ui-pro-choice.xml
+for t in 'انتخاب کانفیگ' 'خودکار (بهترین کانفیگ)' 'rah-one' 'rah-two' 'آزمون نشده' 'ساخت کانفیگ'; do
+  grep -q "$t" $OUT/ui-pro-choice.xml || { echo "PRO: panels page has no «$t» (config choice)"; PRO_OK=0; }
+done
+adb shell am start -n $PKG/.MainActivity --ei page 0; sleep 2
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 10
+for i in $(seq 1 15); do sleep 2; adb logcat -d | grep -q "بدون انتخاب خودکار" && break; done
+adb logcat -d > $OUT/logcat-bpb-chosen.txt
+grep -q "rah-two.*بدون انتخاب خودکار" $OUT/logcat-bpb-chosen.txt || { echo "PRO: the chosen BPB config was not used as-is (no automatic pick)"; PRO_OK=0; }
+grep -q "مرحلهٔ ۱ (دست‌دهی" $OUT/logcat-bpb-chosen.txt && { echo "PRO: a chosen BPB config still ran the automatic pick"; PRO_OK=0; }
+adb shell am start -n $PKG/.MainActivity --ez disconnect true; sleep 5
+[ -n "$(adb shell pidof $PKG)" ] || { echo "PRO: app died (chosen config)"; PRO_OK=0; }
+adb shell "ps -A -o ARGS" | grep -q "[l]ibxray" && { echo "PRO: xray left after the chosen-config disconnect"; PRO_OK=0; }
+adb shell am broadcast -n $PKG/.TestHook -a com.rahvpn.app.TEST_BPB --es links_b64 "" --ei chosen -1 >/dev/null
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ez pro false --ei mode 0 --ei page 0
+sleep 2; page_is "RAH_PAGE page=0 pro=false modes=10" || { echo "PRO: switch OFF (after choice) did not restore the 0.12.0 screen"; PRO_OK=0; }
 [ "$PRO_OK" = 1 ] && echo "PRO_PANELS_VERIFIED" >> $R
 
 fail=0

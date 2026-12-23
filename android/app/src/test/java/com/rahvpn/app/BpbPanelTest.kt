@@ -51,10 +51,11 @@ class BpbPanelTest {
     @Test fun tokenLinkAndShape() {
         val u = java.net.URLDecoder.decode(BpbPanel.tokenUrl(), "UTF-8")
         assertTrue(u.startsWith("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=["))
-        for (k in listOf("{\"key\":\"workers_scripts\",\"type\":\"edit\"}", "{\"key\":\"workers_kv_storage\",\"type\":\"edit\"}", "{\"key\":\"account_settings\",\"type\":\"read\"}"))
+        for (k in listOf("{\"key\":\"workers_scripts\",\"type\":\"edit\"}", "{\"key\":\"workers_kv_storage\",\"type\":\"edit\"}"))
             assertTrue("permission $k", u.contains(k))
         assertTrue(u.contains("&accountId=*&zoneId=all&name=RahVPN-BPB"))
-        assertEquals(3, BpbPanel.PERMISSIONS.size)
+        assertEquals("0.12.2 = Windows BpbPanel.Permissions (no account_settings, no user_details)", 2, BpbPanel.PERMISSIONS.size)
+        assertFalse(u.contains("account_settings"))
         assertFalse("0.12.2: account-owned (cfut_) tokens cannot carry User Details", u.contains("user_details"))
         assertTrue(BpbPanel.tokenLooksOk("  " + "a".repeat(40) + "\n"))
         assertFalse(BpbPanel.tokenLooksOk("")); assertFalse(BpbPanel.tokenLooksOk("short")); assertFalse(BpbPanel.tokenLooksOk("a".repeat(20) + " b".repeat(10)))
@@ -131,7 +132,8 @@ class BpbPanelTest {
         for (bad in listOf(null, "", "   ", "me", "me@", "@example.org", "me@example", "me@example.", "me@.org", "me@@example.org", "a@b@c.org", "m e@example.org", "me@exa mple.org", "me\"@x.org"))
             assertFalse("$bad", BpbPanel.emailOk(bad))
         assertEquals("me@example.org", BpbPanel.normEmail("  Me@Example.ORG \n")); assertEquals("", BpbPanel.normEmail(null))
-        assertEquals("ایمیل حساب Cloudflare را وارد کنید", BpbPanel.EMAIL_MISSING)
+        assertEquals("ایمیل حساب Cloudflare را وارد کنید (کنار توکن؛ همان نام کاربری پنل BPB)", BpbPanel.EMAIL_MISSING)
+        assertEquals("ایمیل حساب Cloudflare (نام کاربری پنل BPB)", BpbPanel.EMAIL_LABEL)
     }
 
     @Test fun verifyToken() {
@@ -152,7 +154,7 @@ class BpbPanelTest {
         for (routes in listOf(cfutVerify(), goodVerify().apply { put("GET /user", okJson("{\"id\":\"u\"}")) }, goodVerify().apply { put("GET /user", okJson("{\"id\":\"u\",\"email\":\"broken\"}")) })) {
             for (em in listOf<String?>(null, "", " \n")) {
                 val miss = BpbCloud.verify(FakeCf(routes), token, em)
-                assertNull(miss.value); assertEquals(BpbPanel.ACCOUNT_BAD, miss.fail!!.code); assertEquals("ایمیل حساب Cloudflare را وارد کنید", miss.fail!!.detail)
+                assertNull(miss.value); assertEquals(BpbPanel.ACCOUNT_BAD, miss.fail!!.code); assertEquals(BpbPanel.EMAIL_MISSING, miss.fail!!.detail)
                 assertFalse(miss.fail!!.detail.contains("User Details"))
             }
         }
@@ -167,7 +169,7 @@ class BpbPanelTest {
         val rejected = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /user/tokens/verify", 401 to "{\"success\":false,\"errors\":[{\"code\":1000,\"message\":\"Invalid API Token\"}]}") }), token, "me@example.org")
         assertEquals(BpbPanel.TOKEN_BAD, rejected.fail!!.code); assertTrue(rejected.fail!!.detail.contains("Invalid API Token"))
         val noAcc = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /accounts", okJson("[]")) }), token, "me@example.org")
-        assertEquals(BpbPanel.ACCOUNT_BAD, noAcc.fail!!.code); assertTrue(noAcc.fail!!.detail.contains("Account Settings"))
+        assertEquals(BpbPanel.ACCOUNT_BAD, noAcc.fail!!.code); assertEquals("این توکن به هیچ حساب کلادفلری دسترسی ندارد", noAcc.fail!!.detail)
         val f2 = FakeCf(goodVerify()); val junk = BpbCloud.verify(f2, "bad token", "me@example.org")
         assertEquals(BpbPanel.TOKEN_BAD, junk.fail!!.code); assertTrue("never sent", f2.calls.isEmpty())
         assertNull(BpbCloud.userEmail(FakeCf(cfutVerify()), token)); assertEquals("me@example.org", BpbCloud.userEmail(FakeCf(goodVerify()), token))
@@ -250,13 +252,15 @@ class BpbPanelTest {
         val m3 = BpbConfigs.merge(m2.stored, ss)
         assertEquals(1, m3.added); assertEquals(4, m3.total); assertEquals(4, BpbConfigs.count(m3.stored)); assertEquals(4, m3.stored.lines().size)
         assertEquals(0, BpbConfigs.count("")); assertEquals(0, BpbConfigs.merge("", "nothing").total)
-        // a fresh subscription of the SAME panel replaces its older links (BPB gives new random paths each time); others stay
-        val real = BpbConfigs.merge(m3.stored, "$r1\n$r2", BpbConfigs.hostOf("https://rah-bpb-abcd1234.rahxyz.workers.dev/p/sub/raw?app=xray"))
-        assertEquals("3 links of that panel replaced by 2, the ss link kept", 3, real.total); assertEquals(2, real.added)
-        val again = BpbConfigs.merge(real.stored, "$r1\n" + r2.replace("nYFL6m9OCz923VrcU", "QQQQ"), "RAH-bpb-abcd1234.rahxyz.workers.dev")
-        assertEquals(3, again.total)
-        assertEquals("pasted links never replace", 5, BpbConfigs.merge(real.stored, "$v1\n$v2").total)
-        assertEquals("empty answer keeps the old ones", 3, BpbConfigs.merge(real.stored, "", "rah-bpb-abcd1234.rahxyz.workers.dev").total)
+        // 0.12.2 (Windows AddConfigs): the same server (ServerKey = no #name, no path=) replaces its old link IN PLACE; BPB gives new random paths each fetch
+        val real = BpbConfigs.merge(m3.stored, "$r1\n$r2")
+        assertEquals(6, real.total); assertEquals(2, real.added)
+        val again = BpbConfigs.merge(real.stored, "$r1\n" + r2.replace("nYFL6m9OCz923VrcU", "QQQQ") + "\n" + r1.replace("#", "#x"))
+        assertEquals("new path / new name = same server → replaced, not added", 6, again.total); assertEquals(0, again.added)
+        assertTrue(again.stored.contains("QQQQ")); assertFalse(again.stored.contains("nYFL6m9OCz923VrcU"))
+        assertEquals("order kept", BpbConfigs.links(real.stored).map { BpbChoice.serverKey(it.raw) }, BpbConfigs.links(again.stored).map { BpbChoice.serverKey(it.raw) })
+        assertEquals("empty answer keeps the old ones", 6, BpbConfigs.merge(real.stored, "").total)
+        assertEquals("کانفیگ تازه‌ای پیدا نشد (مجموع 6)", BpbConfigs.addedText(again))
         assertNull(BpbConfigs.hostOf("not a url ::"))
         out("bpb-engine-real.json", FreeConfig.engineConfig(BpbConfigs.links(real.stored), BpbPanel.ENGINE_PORT))
         // the engine config for these links must load in real xray (CI)
@@ -344,9 +348,11 @@ class BpbPanelTest {
         assertTrue("panels page shown only with pro", m.contains("val i = ProSections.page(i0, pro)"))
         for (t in listOf("توکن API کلادفلر", "ساخت توکن در کلادفلر", "بررسی توکن", "حساب کلادفلر پذیرفته شد: \$email", "حذف توکن", "\"ساخت پنل BPB\"", "در حال ساخت پنل BPB… (\$s)",
                 "پنل BPB ساخته شد", "نشانی پنل", "نام کاربری", "رمز پنل", "نشانی اشتراک", "\"کپی\"", "باز کردن پنل", "افزودن کانفیگ BPB", "دریافت از پنل", "چسباندن کانفیگ",
-                "پاک کردن همهٔ کانفیگ‌های BPB", "توکن با دسترسی Workers Scripts و Workers KV (ویرایش) و Account Settings (خواندن)؛ ایمیل حساب کلادفلر را هم کنارش بنویسید"))
+                "پاک کردن همهٔ کانفیگ‌های BPB", "line(t, BpbPanel.TOKEN_HINT)"))
             assertTrue("UI string $t", m.contains(t))
         assertFalse("0.12.2: no User Details in the help text", m.contains("User Details"))
+        assertEquals("توکن با دسترسی Workers Scripts و Workers KV (ویرایش)؛ ایمیل حساب کلادفلر را هم کنار توکن وارد کنید", BpbPanel.TOKEN_HINT)
+        assertFalse("no Account Settings in the help text (Windows)", m.contains("Account Settings") || BpbPanel.TOKEN_HINT.contains("Account Settings"))
         assertTrue("email field next to the token, typed email sent to verify", m.contains("hint = BpbPanel.EMAIL_HINT") && m.contains("line(t, BpbPanel.EMAIL_LABEL)") &&
             m.contains("verifyToken(e.text.toString(), em.text.toString())") && m.contains("BpbCloud.verify(NetHttp(proxyPort()), token, rawEmail)"))
         assertTrue("email stored as cf.email (= BPB panel username)", m.contains("putString(BpbPanel.EMAIL_KEY, v.email)") && BpbPanel.EMAIL_KEY == "cf.email")

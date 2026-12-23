@@ -29,7 +29,7 @@ object BpbPanel {
     const val CONFIGS_KEY = "bpb.configs"
     const val TOKEN_KEY = "cf.token"; const val ACCOUNT_KEY = "cf.account"; const val EMAIL_KEY = "cf.email"
     const val PANEL_PREFIX = "bpb.panel."
-    val PANEL_KEYS = listOf("name", "account", "email", "host", "path", "password", "kv", "created")
+    val PANEL_KEYS = listOf("name", "account", "email", "host", "path", "password", "kv", "created", "uuid", "trpass")
 
     /** پورت SOCKS موتور xray حالت «کانفیگ‌های BPB» (جدا از کانفیگ رایگان 10890). */
     const val ENGINE_PORT = 10898
@@ -40,6 +40,13 @@ object BpbPanel {
 
     /** 0.12.2 (BpbPanel.MinScanSec / ScanFloor ویندوز): انتخاب BPB دست‌کم ۱۵ ثانیه «زمان اسکن» / «مهلت اتصال» دارد؛ ۰ / منفی دست نمی‌خورد. */
     const val MIN_SCAN_SEC = 15
+    /** 0.12.2 (BpbPanel.ProbeTries ویندوز): تلاش‌های مرحلهٔ ۲ برای هر کانفیگ BPB (کانفیگ رایگان ۳). */
+    const val PROBE_TRIES = 6
+    /** 0.12.2 (WorkerLoc ویندوز): فقط 204 غیرکلادفلری جواب داد = خروجی خود Worker روی کلادفلر (Proxy IP پنل کند / مرده). */
+    const val WORKER_LOC = "CF"
+    /** 0.12.2 (ChosenMisses / ChosenWaitSec ویندوز): کانفیگ انتخاب‌شده بعد از این‌قدر بررسی بی‌جواب و دست‌کم این‌قدر ثانیه → E145. */
+    const val CHOSEN_MISSES = 3; const val CHOSEN_WAIT_SEC = 25
+    const val PROXY_IP_SLOW = "⚠ کانفیگ BPB وصل است ولی سایت‌های پشت کلادفلر از راه Proxy IP پنل جواب ندادند؛ در «پنل‌ها» → «تنظیمات پنل BPB» → Proxy IP دیگری بگذارید"
     fun scanFloor(sec: Int) = if (sec > 0) maxOf(sec, MIN_SCAN_SEC) else sec
     /** 0.12.2 (BpbPanel.ScanWhy ویندوز): توضیح E144 / E145 از «کد|توضیح» FreeConfigScan به زبان BPB (هرگز «کانفیگ رایگان»). */
     fun scanWhy(why: String?): String {
@@ -52,10 +59,10 @@ object BpbPanel {
     // ── توکن ──
     const val API = "https://api.cloudflare.com/client/v4"
     /**
-     * دسترسی‌های لازم: Workers Scripts و Workers KV (ویرایش) و Account Settings (خواندن). 0.12.2 (تصمیم مالک ۲۰۲۶-۱۲-۲۳): بدون User Details —
+     * دسترسی‌های لازم: Workers Scripts و Workers KV (ویرایش)؛ مثل ویندوز بدون Account Settings (‏/accounts برای توکن حساب‌محور بدون آن هم کار می‌کند). 0.12.2 (تصمیم مالک ۲۰۲۶-۱۲-۲۳): بدون User Details —
      * توکن‌های حساب‌محور کلادفلر (cfut_…) آن را نمی‌گیرند و GET /user با 9109 رد می‌شود؛ ایمیل را کاربر کنار توکن می‌نویسد.
      */
-    val PERMISSIONS = listOf("workers_scripts" to "edit", "workers_kv_storage" to "edit", "account_settings" to "read")
+    val PERMISSIONS = listOf("workers_scripts" to "edit", "workers_kv_storage" to "edit")
     fun tokenUrl(): String {
         val perms = PERMISSIONS.joinToString(",", "[", "]") { (k, t) -> "{\"key\":\"$k\",\"type\":\"$t\"}" }
         fun e(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -66,8 +73,9 @@ object BpbPanel {
 
     // ── ایمیل (0.12.2: کاربر کنار توکن می‌نویسد؛ BPB v5.1.1 آن را فقط نام کاربری ورود پنل می‌کند) ──
     const val EMAIL_HINT = "ایمیل حساب Cloudflare"
-    const val EMAIL_LABEL = "ایمیل حساب کلادفلر (نام کاربری پنل BPB)"
-    const val EMAIL_MISSING = "ایمیل حساب Cloudflare را وارد کنید"
+    const val EMAIL_LABEL = "ایمیل حساب Cloudflare (نام کاربری پنل BPB)"
+    const val EMAIL_MISSING = "ایمیل حساب Cloudflare را وارد کنید (کنار توکن؛ همان نام کاربری پنل BPB)"
+    const val TOKEN_HINT = "توکن با دسترسی Workers Scripts و Workers KV (ویرایش)؛ ایمیل حساب کلادفلر را هم کنار توکن وارد کنید"
     /** ایمیل‌مانند؟ چیزی پیش از @، و بعد از @ نقطه‌ای که پس از آن هم چیزی هست؛ بدون فاصله و نویسهٔ کنترلی، حداکثر ۲۵۴ نویسه. */
     fun emailOk(e: String?): Boolean {
         val s = e?.trim() ?: return false
@@ -137,15 +145,20 @@ object BpbPanel {
     private fun numStr(v: Any?): String? = when (v) { null -> null; is Double -> if (v == Math.floor(v)) v.toLong().toString() else v.toString(); else -> v.toString() }
 
     // ── پنل ذخیره‌شده ──
-    class Panel(val name: String, val account: String, val email: String, val host: String, val path: String, val password: String, val kv: String, val created: String) {
+    /** 0.12.2 pro features: uuid / trpass (کلیدهای تازه؛ سازندهٔ کانفیگ) — پنل‌های قدیمی‌تر خالی دارند. */
+    class Panel(val name: String, val account: String, val email: String, val host: String, val path: String, val password: String, val kv: String, val created: String,
+                val uuid: String = "", val trPass: String = "") {
         val panelUrl get() = "https://$host/$path/panel"
         val subUrl get() = "https://$host/$path/sub/raw?app=xray"
-        fun toMap() = mapOf("name" to name, "account" to account, "email" to email, "host" to host, "path" to path, "password" to password, "kv" to kv, "created" to created)
+        fun toMap() = mapOf("name" to name, "account" to account, "email" to email, "host" to host, "path" to path, "password" to password, "kv" to kv, "created" to created,
+            "uuid" to uuid, "trpass" to trPass)
+        fun copy(path: String = this.path, password: String = this.password, uuid: String = this.uuid, trPass: String = this.trPass) =
+            Panel(name, account, email, host, path, password, kv, created, uuid, trPass)
         companion object {
             fun from(get: (String) -> String?): Panel? {
                 val v = PANEL_KEYS.associateWith { (get(PANEL_PREFIX + it) ?: "").trim() }
                 if (v["host"].isNullOrEmpty() || v["path"].isNullOrEmpty() || v["password"].isNullOrEmpty()) return null
-                return Panel(v["name"]!!, v["account"]!!, v["email"]!!, v["host"]!!, v["path"]!!, v["password"]!!, v["kv"]!!, v["created"]!!)
+                return Panel(v["name"]!!, v["account"]!!, v["email"]!!, v["host"]!!, v["path"]!!, v["password"]!!, v["kv"]!!, v["created"]!!, v["uuid"]!!, v["trpass"]!!)
             }
         }
     }
@@ -158,22 +171,27 @@ object BpbPanel {
  */
 object BpbConfigs {
     class Merge(val stored: String, val added: Int, val total: Int)
-    fun links(stored: String?): List<FreeConfig.Link> = FreeConfig.parseAll(stored)
+    /** 0.12.2: فرگمنت لینک‌های سازندهٔ کانفیگ فقط در همین فهرست اجرا می‌شود. */
+    fun links(stored: String?): List<FreeConfig.Link> = FreeConfig.parseAll(stored, true)
     fun count(stored: String?) = links(stored).size
     /**
-     * [refreshHost] = میزبان پنلی که اشتراکش همین حالا خوانده شد: BPB در هر پاسخ path تصادفی تازه می‌دهد، پس کانفیگ‌های قبلی همان پنل
-     * (SNI = همان میزبان، بی‌توجه به حروف بزرگ/کوچک) جایگزین می‌شوند به‌جای انباشته شدن.
+     * همان AddConfigs ویندوز: هر لینک پشتیبانی‌شده اضافه می‌شود؛ همان سرور (BpbChoice.serverKey: بدون #نام و path=، چون BPB در هر دریافت
+     * فقط path تصادفی تازه می‌دهد) لینک قبلی‌اش را سر جای خودش جایگزین می‌کند به‌جای انباشته شدن.
      */
-    fun merge(stored: String?, incoming: String?, refreshHost: String? = null): Merge {
-        val inc = FreeConfig.parseAll(incoming)
-        val h = refreshHost?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && inc.isNotEmpty() }
-        val old = links(stored).filter { h == null || it.tlsSni?.lowercase() != h }; val keys = old.map { it.key }.toHashSet()
-        val add = inc.filter { keys.add(it.key) }
-        val all = old + add
-        return Merge(all.joinToString("\n") { it.raw }, add.size, all.size)
+    fun merge(stored: String?, incoming: String?): Merge {
+        val have = ArrayList(links(stored).map { it.raw }); val at = HashMap<String, Int>()
+        have.forEachIndexed { i, r -> at[BpbChoice.serverKey(r)] = i }
+        var added = 0
+        for (l in FreeConfig.parseAll(incoming, true)) {
+            val k = BpbChoice.serverKey(l.raw)
+            val i = at[k]
+            if (i != null) { have[i] = l.raw; continue }
+            at[k] = have.size; have.add(l.raw); added++
+        }
+        return Merge(have.joinToString("\n"), added, have.size)
     }
     fun hostOf(url: String?): String? = try { java.net.URI(url?.trim()).host } catch (_: Exception) { null }
-    fun addedText(m: Merge) = "${m.added} کانفیگ تازه اضافه شد (مجموع ${m.total})"
+    fun addedText(m: Merge) = if (m.added > 0) "${m.added} کانفیگ تازه اضافه شد (مجموع ${m.total})" else "کانفیگ تازه‌ای پیدا نشد (مجموع ${m.total})"
 }
 
 /**
@@ -209,7 +227,7 @@ object BpbCloud {
         if (!v.ok || st != "active") return Out(null, Fail(BpbPanel.TOKEN_BAD, if (v.ok) "وضعیت توکن: ${st ?: "نامعلوم"}" else v.error))
         val a = get(h, "/accounts?per_page=50", t)
         val accs = (a.result as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let { m -> (m["id"] as? String)?.takeIf { id -> id.isNotEmpty() }?.let { id -> BpbPanel.Account(id, (m["name"] as? String) ?: id) } } } ?: emptyList()
-        if (!a.ok || accs.isEmpty()) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, if (a.ok) "هیچ حسابی با این توکن دیده نشد (دسترسی Account Settings: Read لازم است)" else a.error))
+        if (!a.ok || accs.isEmpty()) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, if (a.ok) "این توکن به هیچ حساب کلادفلری دسترسی ندارد" else a.error))
         val prefilled = mail.isEmpty()
         if (prefilled) mail = userEmail(h, t).orEmpty()
         if (!BpbPanel.emailOk(mail)) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, BpbPanel.EMAIL_MISSING))
@@ -263,7 +281,7 @@ object BpbCloud {
         val pass = BpbPanel.panelPassword(r)
         val pw = h.call("PUT", BpbPanel.API + "/accounts/$a/storage/kv/namespaces/$kvId/values/pwd", t, pass.toByteArray(Charsets.UTF_8), "text/plain").let { BpbPanel.reply(it.first, it.second) }
         if (!pw.ok) return fail(s, pw.error)
-        return Out(BpbPanel.Panel(name, a, email, host, settings.securePath, pass, kvId, utc), null)
+        return Out(BpbPanel.Panel(name, a, email, host, settings.securePath, pass, kvId, utc, settings.vlUuid, settings.trPass), null)
     }
 
     /** اشتراک پنل (یا هر نشانی که کاربر داد) → متن لینک‌ها؛ هیچ لینک پشتیبانی‌شده → E143. */
@@ -278,7 +296,23 @@ object BpbCloud {
 }
 
 /** 0.12.2: HTTP واقعی؛ وقتی وصلیم از SOCKS همان روش (proxyPort) می‌رود، چون خود برنامه بیرون از تونل است. */
-class NetHttp(private val proxyPort: Int? = null, private val timeoutMs: Int = 30_000) : BpbCloud.Http {
+class NetHttp(private val proxyPort: Int? = null, private val timeoutMs: Int = 30_000) : BpbCloud.Http, BpbPanelApi.Web {
+    /** 0.12.2 pro features: API پنل BPB (کوکی jwtToken، بدنهٔ JSON، Set-Cookie‌ها). */
+    override fun call(method: String, url: String, cookie: String?, json: String?): BpbPanelApi.Resp = try {
+        val u = java.net.URL(url)
+        val c = (if (proxyPort != null) u.openConnection(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", proxyPort))) else u.openConnection()) as java.net.HttpURLConnection
+        try {
+            c.requestMethod = method; c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs; c.instanceFollowRedirects = false
+            c.setRequestProperty("User-Agent", "RahVPN/$VERSION"); c.setRequestProperty("Accept", "application/json, text/plain, */*")
+            if (cookie != null) c.setRequestProperty("Cookie", cookie)
+            if (json != null) { val b = json.toByteArray(Charsets.UTF_8); c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.setFixedLengthStreamingMode(b.size); c.outputStream.use { it.write(b) } }
+            val code = c.responseCode
+            val cookies = c.headerFields.entries.filter { it.key?.equals("Set-Cookie", true) == true }.flatMap { it.value }
+            val s = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            BpbPanelApi.Resp(code, s, cookies)
+        } finally { c.disconnect() }
+    } catch (_: Exception) { BpbPanelApi.Resp(-1, null) }
+
     override fun call(method: String, url: String, token: String?, body: ByteArray?, contentType: String?): Pair<Int, String?> = try {
         val u = java.net.URL(url)
         val c = (if (proxyPort != null) u.openConnection(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", proxyPort))) else u.openConnection()) as java.net.HttpURLConnection

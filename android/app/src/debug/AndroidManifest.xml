@@ -11,6 +11,7 @@
             <intent-filter>
                 <action android:name="com.rahvpn.app.TEST_SPLIT" />
                 <action android:name="com.rahvpn.app.TEST_NOTIFS" />
+                <action android:name="com.rahvpn.app.TEST_BPB" />
             </intent-filter>
         </receiver>
     </application>

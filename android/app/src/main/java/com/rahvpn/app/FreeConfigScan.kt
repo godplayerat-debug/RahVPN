@@ -40,7 +40,10 @@ object FreeConfigScan {
         var why: String? = null
         var parsed = 0; var reached = 0; var tested = 0; var verified = 0; var wrongExit = 0; var measured = 0
         var fromCache = false; var exitLoc: String? = null
+        /** 0.12.2 (فقط Own / کانفیگ‌های BPB): نتیجهٔ هر کانفیگ آزموده (ok + ms + کشور خروج، یا شکست + دلیل) برای bpb.results. */
+        val tried = ArrayList<Tried>()
     }
+    class Tried(val link: FreeConfig.Link, val ok: Boolean, val ms: Int, val detail: String)
     private fun why(code: String, detail: String) = "$code|$detail"
 
     fun cacheFile(dir: File, file: String) = File(dir, "list-$file.txt")
@@ -96,7 +99,7 @@ object FreeConfigScan {
      * 0.12.2 (کانفیگ‌های BPB): کانفیگ‌های خود کاربر به‌جای فهرست‌های عمومی — بدون دریافت، همان انتخاب مرحله‌ای، کدهای خطای خودش
      * (E144 / E145)، هر خروجی غیرایرانی. null = «کانفیگ رایگان» مثل 0.12.0.
      */
-    class Own(val links: List<FreeConfig.Link>, val title: String, val noList: String, val noneReached: String, val noneWorked: String)
+    class Own(val links: List<FreeConfig.Link>, val title: String, val noList: String, val noneReached: String, val noneWorked: String, val tries: Int = 3)
 
     fun pick(io: Io, country: String?, b: FreeConfig.Budget, own: Own? = null, stop: () -> Boolean): Outcome {
         val o = Outcome(); val t0 = System.currentTimeMillis(); fun el() = (System.currentTimeMillis() - t0).toInt()
@@ -146,6 +149,7 @@ object FreeConfigScan {
         if (stop()) return o
         val hsSnap = HashMap(hs)
         o.reached = hsSnap.values.count { it >= 0 }
+        if (own != null) for ((l, ms) in hsSnap) if (ms < 0) o.tried.add(Tried(l, false, -1, "دست‌دهی TCP/TLS جواب نداد"))
         o.lines.add("مرحلهٔ ۱ (دست‌دهی TCP/TLS): ${o.reached} از ${hsSnap.size} جواب دادند (${pool.size} در صف، ${"%.1f".format(java.util.Locale.US, s1 / 1000.0)} ثانیه)")
         val order = FreeConfig.stage2Order(hsSnap.keys, { hsSnap[it] ?: -1 }, { FreeConfig.bonus(hist, it.key, now) }, b.stage2Count)
         if (order.isEmpty()) { o.why = if (own != null) why(own.noneReached, "هیچ کدام از ${links.size} کانفیگ از اینترنت شما جواب نداد") else why(FreeConfig.FREE_NONE_REACHED, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); saveHist(io, hist, now); return o }
@@ -164,7 +168,7 @@ object FreeConfigScan {
             for (i in order.indices) thread(isDaemon = true, name = "free-probe") {
                 try {
                     var tr = 0
-                    while (tr < 3 && !halt()) {
+                    while (tr < (own?.tries ?: 3) && !halt()) {
                         val ts = System.currentTimeMillis()
                         val r = io.probe(FreeConfig.SCAN_BASE_PORT + i, maxOf(500, (s2End - System.currentTimeMillis()).toInt()), halt)
                         if (r.first >= 0) { res2[i] = r; break }
@@ -189,6 +193,11 @@ object FreeConfigScan {
                 // فقط جواب واقعی سابقه را عوض می‌کند (کانفیگی که در وقت باقی‌مانده نرسید «شکست» نیست)
                 if (r.first >= 0 || (hsSnap[order[i]] ?: -1) >= 0 && b.full) FreeConfig.record(hist, order[i].key, good, now)
                 if (good) ok.add(i)
+            }
+            if (own != null) for (i in order.indices) {
+                val r = snap[i]
+                if (r.first >= 0) o.tried.add(Tried(order[i], FreeConfig.exitOk(cc, r.second), r.first, if (FreeConfig.exitOk(cc, r.second)) (r.second ?: "") else "خروجی ${r.second ?: "?"}"))
+                else if (ok.size < 1 + FreeConfig.BACKUPS || b.full) o.tried.add(Tried(order[i], false, -1, "از داخل Xray جواب نداد"))
             }
             o.verified = ok.size
             o.lines.add("مرحلهٔ ۲ (درخواست واقعی از داخل Xray + کشور خروج): ${ok.size} از ${order.size} قبول" + (if (o.wrongExit > 0) "، ${o.wrongExit} با خروجی کشور دیگر رد شد" else "") +
@@ -250,6 +259,56 @@ object FreeProbe {
                 (System.currentTimeMillis() - t0).toInt()
             }
         } catch (_: Exception) { -1 }
+    }
+
+    /**
+     * 0.12.2 (FreeProbe.Gen204Async ویندوز): بررسی غیرکلادفلری از داخل SOCKS — GET http://www.gstatic.com/generate_204 → ms وقتی جواب «204»،
+     * وگرنه ‎-1. از داخل Worker پنل BPB مقصد کلادفلری (trace) فقط از راه Proxy IP پنل می‌رسد؛ این یکی نشان می‌دهد خود کانفیگ کار می‌کند.
+     */
+    const val GEN204_HOST = "www.gstatic.com"; const val GEN204_PATH = "/generate_204"
+    fun gen204(port: Int, timeoutMs: Int): Int {
+        val t0 = System.currentTimeMillis()
+        return try {
+            Socket().use { s ->
+                s.soTimeout = maxOf(300, timeoutMs)
+                s.connect(InetSocketAddress("127.0.0.1", port), maxOf(300, timeoutMs))
+                val o = s.getOutputStream(); val i = java.io.DataInputStream(s.getInputStream()); val b = ByteArray(1024)
+                o.write(byteArrayOf(5, 1, 0)); i.readFully(b, 0, 2); if (b[1].toInt() != 0) return -1
+                val host = GEN204_HOST.toByteArray()
+                o.write(byteArrayOf(5, 1, 0, 3, host.size.toByte()) + host + byteArrayOf(0, 80))
+                i.readFully(b, 0, 4); if (b[1].toInt() != 0) return -1
+                val rest = when (b[3].toInt()) { 1 -> 6; 4 -> 18; 3 -> { i.readFully(b, 0, 1); (b[0].toInt() and 0xff) + 2 }; else -> return -1 }
+                i.readFully(b, 0, rest)
+                o.write("GET $GEN204_PATH HTTP/1.1\r\nHost: $GEN204_HOST\r\nUser-Agent: RahVPN\r\nConnection: close\r\n\r\n".toByteArray())
+                val sb = StringBuilder()
+                while (sb.length < 4096 && System.currentTimeMillis() - t0 < timeoutMs) {
+                    val n = i.read(b); if (n <= 0) break; sb.append(String(b, 0, n, Charsets.US_ASCII))
+                    val e = sb.indexOf("\r\n"); if (e > 0) return if (sb.substring(0, e).split(' ').getOrNull(1) == "204") (System.currentTimeMillis() - t0).toInt() else -1
+                }
+                -1
+            }
+        } catch (_: Exception) { -1 }
+    }
+
+    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "bpb-check").apply { isDaemon = true } }
+    /**
+     * 0.12.2 (FreeProbe.BpbAsync ویندوز): بررسی یک کانفیگ BPB (مرحلهٔ ۲ و موتور): trace کلادفلر (کشور خروج) و 204 غیرکلادفلری هم‌زمان. trace اگر
+     * جواب دهد برنده است؛ 204 تنها بعد از حداکثر [graceMs] انتظار برای trace قبول است با خروجی [workerLoc] (خروجی کلادفلری خود Worker).
+     */
+    fun bpb(trace: (Int, Int) -> Pair<Int, String?>, g204: (Int, Int) -> Int, port: Int, timeoutMs: Int, workerLoc: String, graceMs: Int = 2500): Pair<Int, String?> {
+        val t0 = System.currentTimeMillis()
+        val t = java.util.concurrent.CompletableFuture.supplyAsync({ try { trace(port, timeoutMs) } catch (_: Exception) { -1 to null } }, pool)
+        val g = java.util.concurrent.CompletableFuture.supplyAsync({ try { g204(port, timeoutMs) } catch (_: Exception) { -1 } }, pool)
+        val cap = timeoutMs.toLong() + 1500
+        return try {
+            java.util.concurrent.CompletableFuture.anyOf(t, g).get(cap, TimeUnit.MILLISECONDS)
+            if (t.isDone && t.get().first >= 0) return t.get()
+            val ms = g.get(maxOf(1L, cap - (System.currentTimeMillis() - t0)), TimeUnit.MILLISECONDS)
+            if (ms < 0) return t.get(maxOf(1L, cap - (System.currentTimeMillis() - t0)), TimeUnit.MILLISECONDS)
+            val left = maxOf(0, minOf(graceMs, timeoutMs - (System.currentTimeMillis() - t0).toInt()))
+            val tr = try { t.get(left.toLong(), TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) { null }
+            if (tr != null && tr.first >= 0) tr else ms to workerLoc
+        } catch (_: Exception) { -1 to null }
     }
 
     /** کشور یک trace وقتی سطر «loc=XX» آن تمام شده، وگرنه null. */

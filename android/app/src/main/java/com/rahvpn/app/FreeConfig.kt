@@ -82,6 +82,8 @@ object FreeConfig {
     // ── لینک‌ها ──
     class Link(val proto: String, val host: String, val port: Int, val name: String, val outbound: String, val tlsSni: String?) {
         var raw: String = ""; var key: String = ""
+        /** 0.12.2 (سازندهٔ کانفیگ، فقط فهرست BPB): outbound «freedom» فرگمنت که این کانفیگ از آن شماره‌گیری می‌کند (برچسب FRAG_TAG)، یا null. */
+        var frag: String? = null
         override fun toString() = "$proto $host:$port"
     }
 
@@ -92,17 +94,18 @@ object FreeConfig {
         return (0 until 8).joinToString("") { "%02x".format(b[it]) }
     }
 
-    fun parseAll(text: String?): List<Link> {
+    /** [bpbFragment] = 0.12.2: پارامتر «fragment=» لینک (سازندهٔ کانفیگ) فقط برای فهرست «کانفیگ‌های BPB» اجرا می‌شود؛ «کانفیگ رایگان» مثل 0.12.0. */
+    fun parseAll(text: String?, bpbFragment: Boolean = false): List<Link> {
         val r = ArrayList<Link>(); val seen = HashSet<String>()
         if (text.isNullOrEmpty()) return r
         var body: String = text
         val t = text.trim()
         if (!t.contains("://")) tryB64(t.replace("\r", "").replace("\n", ""))?.let { if (it.contains("://")) body = it }
-        for (raw in body.split('\n')) { val l = parse(raw); if (l != null && seen.add(l.key)) r.add(l) }
+        for (raw in body.split('\n')) { val l = parse(raw, bpbFragment); if (l != null && seen.add(l.key)) r.add(l) }
         return r
     }
 
-    fun parse(line: String?): Link? {
+    fun parse(line: String?, bpbFragment: Boolean = false): Link? {
         val s = (line ?: "").trim()
         if (s.isEmpty() || s.startsWith("#")) return null
         return try {
@@ -113,7 +116,9 @@ object FreeConfig {
                 s.startsWith("ss://", true) -> ss(s)
                 else -> null
             }
-            if (l == null || l.host.isEmpty() || l.port <= 0 || l.port > 65535) null else l.also { it.raw = s; it.key = keyOf(s) }
+            if (l == null || l.host.isEmpty() || l.port <= 0 || l.port > 65535) null
+            else if (bpbFragment && (l.proto == "vless" || l.proto == "trojan") && fragOf(s) != null) withFrag(l, fragOf(s)!!).also { it.raw = s; it.key = keyOf(s) }
+            else l.also { it.raw = s; it.key = keyOf(s) }
         } catch (_: Exception) { null }
     }
 
@@ -287,7 +292,33 @@ object FreeConfig {
         return sb.append('"').toString()
     }
 
-    fun outboundOf(l: Link, tag: String) = l.outbound.replace("\"tag\":\"TAG\"", "\"tag\":" + j(tag))
+    fun outboundOf(l: Link, tag: String): String {
+        val o = l.outbound.replace("\"tag\":\"TAG\"", "\"tag\":" + j(tag))
+        val f = l.frag ?: return o
+        return o.replace(j(FRAG_TAG), j(fragTag(tag))) + "," + f.replace(j(FRAG_TAG), j(fragTag(tag)))
+    }
+
+    // ── 0.12.2: فرگمنت لینک‌های سازندهٔ کانفیگ (fragment=<packets>,<length>,<interval>؛ Xray: sockopt.dialerProxy → freedom.fragment) ──
+    const val FRAG_TAG = "FRAGTAG"
+    /** برچسب outbound فرگمنت: «frag-» جلو (نه «-frag» پشت) تا گزینشگر «f-» بالانسر / observatory آن را نگیرد (وگرنه ترافیک مستقیم می‌رفت). */
+    fun fragTag(tag: String) = "frag-$tag"
+    val FRAG_PACKETS = listOf("tlshello", "1-1", "1-2", "1-3", "1-5")
+    private fun range(v: String) = Regex("^[0-9]{1,5}(-[0-9]{1,5})?$").matches(v) && v.split('-').let { p -> p.size == 1 || p[0].toInt() <= p[1].toInt() }
+    /** «fragment=» درست → (packets، length، interval)، وگرنه null (نادرست = بدون فرگمنت). */
+    fun fragOf(link: String): Triple<String, String, String>? {
+        val s = noName(link); val q = s.indexOf('?'); if (q < 0) return null
+        val v = query(s.substring(q + 1))["fragment"] ?: return null
+        val p = v.split(',').map { it.trim() }
+        if (p.size != 3 || p[0] !in FRAG_PACKETS || !range(p[1]) || !range(p[2])) return null
+        return Triple(p[0], p[1], p[2])
+    }
+    private fun withFrag(l: Link, f: Triple<String, String, String>): Link {
+        val k = l.outbound.indexOf(",\"streamSettings\":"); val e = l.outbound.lastIndexOf("},\"tag\":\"TAG\"}")
+        if (k < 0 || e < 0) return l
+        val o = l.outbound.substring(0, e) + ",\"sockopt\":{\"dialerProxy\":${j(FRAG_TAG)}}" + l.outbound.substring(e)
+        return Link(l.proto, l.host, l.port, l.name, o, l.tlsSni).also {
+            it.frag = "{\"protocol\":\"freedom\",\"settings\":{\"fragment\":{\"packets\":${j(f.first)},\"length\":${j(f.second)},\"interval\":${j(f.third)}}},\"tag\":${j(FRAG_TAG)}}" }
+    }
 
     /** xray اسکن مرحلهٔ ۲: یک inbound SOCKS برای هر کانفیگ (basePort+i) به outbound خودش «s-i». */
     fun scanConfig(links: List<Link>, basePort: Int): String {
@@ -301,7 +332,7 @@ object FreeConfig {
     }
 
     const val VIA_TAG = "via"
-    fun via(outbound: String, dialVia: Int): String = if (dialVia <= 0 || outbound.isEmpty() || outbound[0] != '{') outbound
+    fun via(outbound: String, dialVia: Int): String = if (dialVia <= 0 || outbound.isEmpty() || outbound[0] != '{' || outbound.contains("\"dialerProxy\"")) outbound
         else "{\"proxySettings\":{\"tag\":\"$VIA_TAG\",\"transportLayer\":true}," + outbound.substring(1)
     /** هزینهٔ balancer رتبهٔ i (xray: RTT × √هزینه → ۱×، ۲×، ۳×، ۴×). */
     fun cost(rank: Int) = (rank + 1) * (rank + 1)

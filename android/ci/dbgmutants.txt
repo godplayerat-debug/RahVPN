@@ -250,7 +250,7 @@ BpbPanel.kt|||bpb-sub-url-normal|||val subUrl get() = "https://$host/$path/sub/r
 BpbPanel.kt|||bpb-reply-ignores-success|||val ok = http in 200..299 && o?.get("success") == true|||val ok = http in 200..299
 BpbPanel.kt|||bpb-sub-without-links-ok|||        if (FreeConfig.parseAll(body).isEmpty()) return Out(null|||        if (false) return Out(null
 BpbPanel.kt|||bpb-token-sent-to-panel|||val (code, body) = h.call("GET", u, null, null, null)|||val (code, body) = h.call("GET", u, "leak", null, null)
-BpbPanel.kt|||bpb-configs-no-dedup|||val add = inc.filter { keys.add(it.key) }|||val add = inc
+BpbPanel.kt|||bpb-configs-no-dedup|||            val i = at[k]\n|||            val i: Int? = null\n
 BpbPanel.kt|||pro-default-on|||    const val DEFAULT = false|||    const val DEFAULT = true
 BpbPanel.kt|||pro-off-shows-bpb|||fun modeCount(pro: Boolean) = if (pro) Mode.values().size else Mode.Bpb.ordinal|||fun modeCount(pro: Boolean) = Mode.values().size
 BpbPanel.kt|||pro-swipe-direction|||return if (dx > 0) PANELS else HOME|||return if (dx < 0) PANELS else HOME
@@ -274,8 +274,8 @@ MainActivity.kt|||ui-saved-bpb-mode-kept|||modeIdx = ProSections.modeIndex(App.p
 MainActivity.kt|||ui-pro-switch-missing|||        row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro)|||        if (false) row(ProSections.SWITCH_TITLE, ProSections.SWITCH_HINT) { setPro(!pro)
 Errors.kt|||err-bpb-untitled|||BpbNoConfigs to "هیچ کانفیگ BPB ذخیره نشده", BpbNoneWorked to "هیچ کانفیگ BPB جواب نداد",|||
 Licenses.kt|||licenses-bpb-panel-missing|||        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt" to|||        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt.x" to
-BpbPanel.kt|||bpb-refetch-accumulates|||val old = links(stored).filter { h == null || it.tlsSni?.lowercase() != h }|||val old = links(stored)
-BpbPanel.kt|||bpb-token-asks-user-details|||"account_settings" to "read")|||"account_settings" to "read", "user_details" to "read")
+BpbPanel.kt|||bpb-refetch-accumulates|||if (i != null) { have[i] = l.raw; continue }|||if (i != null) { continue }
+BpbPanel.kt|||bpb-token-asks-user-details|||"workers_kv_storage" to "edit")|||"workers_kv_storage" to "edit", "user_details" to "read")
 BpbPanel.kt|||bpb-email-optional|||        if (!BpbPanel.emailOk(mail)) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, BpbPanel.EMAIL_MISSING))|||
 BpbPanel.kt|||bpb-email-case|||fun normEmail(e: String?) = e?.trim()?.lowercase().orEmpty()|||fun normEmail(e: String?) = e?.trim().orEmpty()
 BpbPanel.kt|||bpb-email-shape-loose|||at > 0 && at == s.lastIndexOf('@') && dot > at + 1 && dot < s.length - 1|||at > 0
@@ -283,3 +283,79 @@ BpbPanel.kt|||bpb-typed-email-ignored|||        var mail = BpbPanel.normEmail(em
 BpbPanel.kt|||bpb-requires-user-again|||        val prefilled = mail.isEmpty()|||        if (userEmail(h, t) == null) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, "دسترسی User Details: Read لازم است"))\n        val prefilled = mail.isEmpty()
 BpbPanel.kt|||bpb-bad-email-sent|||        if (mail.isNotEmpty() && !BpbPanel.emailOk(mail)) return|||        if (false) return
 BpbPanel.kt|||bpb-user-overrides-typed|||        if (prefilled) mail = userEmail(h, t).orEmpty()|||        mail = userEmail(h, t) ?: mail
+# 0.12.2 final (2026-12-23): BPB connect hang fix (Trace.complete / bodyDone), BPB pick floor + E144/E145 text, Windows-aligned email/token texts, pro features
+# (config choice + results, config builder + fragment, BPB panel settings API) — BpbProTest (+ BpbPanelTest / FreeConfigTest) must FAIL for each
+Engines.kt|||trace-complete-ignored|||if (complete(out.toByteArray())) break|||if (false && complete(out.toByteArray())) break
+Engines.kt|||trace-complete-ignores-length|||return body >= n }|||return true }
+Engines.kt|||trace-chunked-ignored|||            if (!chunked) return false|||            if (true) return false
+Engines.kt|||trace-bodydone-fallback-removed|||return if (bodyDone(got)) parse(got) else null|||return null
+Engines.kt|||trace-bodydone-no-warp|||, k + 1) > 0 && got.contains("ip=")|||, k + 1) >= -1 && got.contains("ip=")
+Engines.kt|||bpb-scanfloor-not-used|||FreeConfig.budgetFor(BpbPanel.scanFloor(raceScanSec), BpbPanel.scanFloor(raceConnectWait), raceFull)|||FreeConfig.budgetFor(raceScanSec, raceConnectWait, raceFull)
+BpbPanel.kt|||bpb-scanfloor-removed|||fun scanFloor(sec: Int) = if (sec > 0) maxOf(sec, MIN_SCAN_SEC) else sec|||fun scanFloor(sec: Int) = sec
+BpbPanel.kt|||bpb-scanfloor-zero|||fun scanFloor(sec: Int) = if (sec > 0)|||fun scanFloor(sec: Int) = if (sec >= 0)
+BpbPanel.kt|||bpb-scanwhy-free-wording|||        if (d != "" && !d.contains("رایگان")) return d|||        if (d != "") return d
+Engines.kt|||bpb-why-not-scanwhy|||BpbPanel.scanWhy(o.why) + if (c == Err.BpbNoConfigs)|||o.why.orEmpty() + if (c == Err.BpbNoConfigs)
+BpbPanel.kt|||bpb-email-text-short|||const val EMAIL_MISSING = "ایمیل حساب Cloudflare را وارد کنید (کنار توکن؛ همان نام کاربری پنل BPB)"|||const val EMAIL_MISSING = "ایمیل حساب Cloudflare را وارد کنید"
+BpbPanel.kt|||bpb-token-asks-account-settings|||"workers_kv_storage" to "edit")|||"workers_kv_storage" to "edit", "account_settings" to "read")
+BpbPanel.kt|||bpb-links-no-fragment|||fun links(stored: String?): List<FreeConfig.Link> = FreeConfig.parseAll(stored, true)|||fun links(stored: String?): List<FreeConfig.Link> = FreeConfig.parseAll(stored)
+BpbPanel.kt|||bpb-panel-no-creds|||settings.securePath, pass, kvId, utc, settings.vlUuid, settings.trPass)|||settings.securePath, pass, kvId, utc)
+BpbPro.kt|||pro-serverkey-keeps-path|||.filter { it != "" && !it.startsWith("path=", true) }|||.filter { it != "" }
+BpbPro.kt|||pro-serverkey-sni-case|||.map { if (it.startsWith("sni=", true)) it.lowercase() else it }.sorted()|||.sorted()
+BpbPro.kt|||pro-serverkey-unsorted|||.map { if (it.startsWith("sni=", true)) it.lowercase() else it }.sorted()|||.map { if (it.startsWith("sni=", true)) it.lowercase() else it }
+BpbPro.kt|||pro-chosen-stale-key|||firstOrNull { serverKey(it.raw) == k }|||firstOrNull { serverKey(it.raw) == k } ?: BpbConfigs.links(stored).firstOrNull()
+BpbPro.kt|||pro-results-duplicate|||old.values.filter { it.key !in keys }|||old.values
+BpbPro.kt|||pro-results-no-cap|||.take(RESULTS_CAP).joinToString|||.joinToString
+BpbPro.kt|||pro-results-keep-tabs|||(s ?: "").replace('\t', ' ')|||(s ?: "")
+BpbPro.kt|||pro-rename-all|||serverKey(line) == key) { val h|||true) { val h
+BpbPro.kt|||pro-delete-all|||serverKey(line) == key) null else line|||true) null else line
+BpbPro.kt|||pro-row-no-ms|||r.ok -> "✓ ${r.detail} ${r.ms} ms (${hhmm(r.unix)})"|||r.ok -> "✓ ${r.detail}"
+BpbPro.kt|||pro-builder-uuid-unchecked|||if (s.proto == "vless" && !UUID_RE.matches(s.cred))|||if (false)
+BpbPro.kt|||pro-builder-ed-dropped|||if (s.earlyData > 0 && !path.contains("?ed=")) path += "?ed=${s.earlyData}"|||
+BpbPro.kt|||pro-builder-trojan-unescaped|||"trojan://${e(s.cred)}@|||"trojan://${s.cred}@
+BpbPro.kt|||pro-builder-sni-without-tls|||        if (s.tls) {\n            q.append("&sni=|||        if (true) {\n            q.append("&sni=
+BpbPro.kt|||pro-builder-ipv6-unbracketed|||val a = ipv6(addr)?.let { "[$it]" } ?: addr|||val a = addr
+BpbPro.kt|||pro-builder-frag-unchecked|||if (s.fragment && (s.fragPackets !in|||if (false && (s.fragPackets !in
+BpbPro.kt|||pro-builder-tls-every-port|||fun tlsFor(port: Int) = port !in PLAIN_PORTS|||fun tlsFor(port: Int) = true
+BpbPro.kt|||pro-builder-port-unchecked|||if (s.port !in 1..65535) return bad|||if (false) return bad
+BpbPro.kt|||pro-cred-settings-ignored|||        (settings?.get(k) as? String)?.takeIf { it.isNotEmpty() }?.let { return it }\n|||
+FreeConfig.kt|||pro-frag-tag-suffix|||fun fragTag(tag: String) = "frag-$tag"|||fun fragTag(tag: String) = "$tag-frag"
+FreeConfig.kt|||pro-frag-in-free-mode|||else if (bpbFragment && (l.proto == "vless"|||else if ((l.proto == "vless"
+FreeConfig.kt|||pro-frag-no-dialer|||",\"sockopt\":{\"dialerProxy\":${j(FRAG_TAG)}}"|||""
+FreeConfig.kt|||pro-frag-bad-accepted|||if (p.size != 3 || p[0] !in FRAG_PACKETS || !range(p[1]) || !range(p[2])) return null|||if (p.size != 3) return null
+FreeConfig.kt|||pro-via-with-dialer|||outbound[0] != '{' || outbound.contains("\"dialerProxy\""))|||outbound[0] != '{')
+FreeConfigScan.kt|||pro-scan-no-stage1-results|||if (own != null) for ((l, ms) in hsSnap) if (ms < 0)|||if (false) for ((l, ms) in hsSnap) if (ms < 0)
+FreeConfigScan.kt|||pro-scan-iran-ok|||Tried(order[i], FreeConfig.exitOk(cc, r.second), r.first,|||Tried(order[i], true, r.first,
+FreeConfigScan.kt|||pro-scan-free-records|||            if (own != null) for (i in order.indices) {|||            for (i in order.indices) {
+Engines.kt|||pro-engine-chosen-ignored|||val chosen = if (bpb) BpbChoice.chosen(bpbLinks, bpbChosen) else null|||val chosen: FreeConfig.Link? = null
+Engines.kt|||pro-engine-chosen-silent-fallback|||why = if (chosen != null) Err.note(Err.BpbNoneWorked, BpbChoice.CHOSEN_FAILED) else|||why = if (false) Err.note(Err.BpbNoneWorked, BpbChoice.CHOSEN_FAILED) else
+Engines.kt|||pro-engine-no-results|||if (bpb && o.tried.isNotEmpty()) BpbTester.record(ctx, o.tried)|||
+Engines.kt|||pro-test-no-floor|||FreeConfig.budgetFor(BpbPanel.scanFloor(BpbPanel.MIN_SCAN_SEC), BpbPanel.scanFloor(BpbPanel.MIN_SCAN_SEC), false)|||FreeConfig.budgetFor(5, 5, false)
+BpbPro.kt|||pro-api-email-case|||FreeConfig.j(BpbPanel.normEmail(email))},\"password\":${FreeConfig.j(password)}|||FreeConfig.j(email)},\"password\":${FreeConfig.j(password)}
+BpbPro.kt|||pro-api-derived-sent|||Json.write(settings.filterKeys { it !in DERIVED })|||Json.write(settings)
+BpbPro.kt|||pro-api-no-relogin|||                if (r.code != "401") return r|||                return r
+BpbPro.kt|||pro-api-relogin-loop|||            for (k in 0..1) {|||            for (k in 0..4) {
+BpbPro.kt|||pro-api-validation-raw|||return Out(null, SAVE_FAILED, validation(r.body).ifEmpty|||return Out(null, SAVE_FAILED, msg(r.body).ifEmpty
+BpbPro.kt|||pro-api-password-rule-skipped|||        passwordWhy(new, old)?.let { return Out(null, SAVE_FAILED, it) }\n|||
+BpbPro.kt|||pro-api-same-password-ok|||new == old -> "رمز تازه با رمز فعلی یکی است"|||false -> "رمز تازه با رمز فعلی یکی است"
+BpbPro.kt|||pro-api-wrong-cred-code|||if (r.code == 401) return Out(null, LOGIN_FAILED, "نام کاربری (ایمیل) یا رمز پنل درست نیست")|||if (r.code == 401) return Out(null, SAVE_FAILED, "نام کاربری (ایمیل) یا رمز پنل درست نیست")
+BpbPro.kt|||pro-json-int-as-double|||if (v == Math.floor(v) && !v.isInfinite() && Math.abs(v) < 1e15) v.toLong().toString() else v.toString()|||v.toString()
+BpbPro.kt|||pro-fields-lines-as-text|||T.LINES -> if (old is String) t to null else lines() to null|||T.LINES -> t to null
+BpbPro.kt|||pro-fields-ports-unchecked|||if (n.any { it == null || it !in 1..65535 })|||if (false)
+BpbPro.kt|||pro-fields-noise-unchecked|||if (p.size != 4 || p[0] !in listOf("rand", "base64", "hex", "array", "str") || p[3].toIntOrNull() == null)|||if (p.size < 2)
+BpbPro.kt|||pro-redeploy-proxyips-missing|||"proxyIpMode", "proxyIPs", "prefixes"|||"proxyIpMode", "prefixes"
+BpbPro.kt|||pro-updated-panel-old-path|||return p.copy(path = path, |||return p.copy(
+Errors.kt|||pro-e149-untitled|||BpbLoginFailed to "ورود به پنل BPB ناموفق", |||
+MainActivity.kt|||pro-ui-delete-keeps-chosen|||if (p.getString(BpbChoice.CHOSEN_KEY, "") == k) e.putString(BpbChoice.CHOSEN_KEY, "")|||
+MainActivity.kt|||pro-ui-no-builder|||pill("ساخت کانفیگ") { openBuilder() }|||pill("کانفیگ") { openBuilder() }
+Engines.kt|||pro-bpb-stage2-trace-only|||if (bpb) FreeProbe.bpb(FreeProbe::trace, FreeProbe::gen204, port, timeoutMs, BpbPanel.WORKER_LOC) else FreeProbe.trace(port, timeoutMs)|||FreeProbe.trace(port, timeoutMs)
+Engines.kt|||pro-bpb-engine-trace-only|||val t = (if (bpb) bpbCheck(port) else Trace.viaSocks(port, 7000))|||val t = (Trace.viaSocks(port, 7000))
+Engines.kt|||pro-bpb-no-proxyip-warning|||if (bpb && t.loc == BpbPanel.WORKER_LOC) raceLog?.invoke(BpbPanel.PROXY_IP_SLOW)|||
+Engines.kt|||pro-chosen-never-gives-up|||if (chosen != null && ++misses >= BpbPanel.CHOSEN_MISSES && System.currentTimeMillis() - e0 >= BpbPanel.CHOSEN_WAIT_SEC * 1000L)|||if (false)
+Engines.kt|||pro-bpb-three-tries|||Err.BpbNoneWorked, Err.BpbNoneWorked, BpbPanel.PROBE_TRIES) else null|||Err.BpbNoneWorked, Err.BpbNoneWorked) else null
+FreeConfigScan.kt|||pro-scan-tries-ignored|||while (tr < (own?.tries ?: 3) && !halt())|||while (tr < 3 && !halt())
+FreeConfigScan.kt|||pro-gen204-any-status|||split(' ').getOrNull(1) == "204")|||split(' ').getOrNull(1) != null)
+FreeConfigScan.kt|||pro-bpb-check-trace-required|||            if (tr != null && tr.first >= 0) tr else ms to workerLoc|||            if (tr != null && tr.first >= 0) tr else -1 to null
+FreeConfigScan.kt|||pro-bpb-check-no-grace|||val left = maxOf(0, minOf(graceMs, timeoutMs - (System.currentTimeMillis() - t0).toInt()))|||val left = timeoutMs
+FreeConfigScan.kt|||pro-bpb-check-204-first|||            if (t.isDone && t.get().first >= 0) return t.get()|||            if (false) return t.get()
+BpbPanel.kt|||pro-probe-tries-three|||const val PROBE_TRIES = 6|||const val PROBE_TRIES = 3
+BpbPro.kt|||pro-builder-empty-sni|||val sni = s.sni.trim().ifEmpty { host }|||val sni = s.sni.trim()

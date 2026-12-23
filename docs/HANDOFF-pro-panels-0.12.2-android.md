@@ -7,6 +7,41 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-23 15:20 (Android agent pro-final): FINAL CODE pushed WITHOUT [apk-only] / [skip ci] → full «RahVPN Android» (unit tests incl. new BpbProTest,
+  xray -test of the new builder/fragment configs, 8 mutant shards, emulator smoke incl. the new choice block, cycles). Matches Windows «Shared decisions —
+  pro features» + its UPDATE 14:50 (8c45bf9). What changed since 64a1866 (hang fix [apk-only]):
+  (1) BPB connect path: Trace.viaSocks stops at a complete HTTP response (64a1866) — now covered by tests against a fake SOCKS server that NEVER closes
+  (BPB v5.1.1 behaviour): returns in ms with Content-Length, 1.2 s fallback with a full warp= trace, partial = null. NEW (= Windows BpbCheckAsync /
+  FreeProbe.BpbAsync): every BPB check (stage 2 AND the engine check) runs the Cloudflare trace (reachable through the worker only via BPB's proxy IP)
+  and a non-Cloudflare GET http://www.gstatic.com/generate_204 at once; trace wins with its loc; a 204 alone passes after ≤ 2.5 s grace with exit
+  «CF» (BpbPanel.WORKER_LOC, passes exitOk) and logs BpbPanel.PROXY_IP_SLOW. Stage-2 tries per BPB config 6 (Own.tries; Free 3). The lead «proxyIPs []
+  breaks Cloudflare targets» checked: worker.js v5.1.1 replaces an empty proxyIPs with its public default (atob → bpb.yousef.isegaro.com), so the trace
+  works but is slow / depends on that host — the 204 path removes the dependency; deploy keeps proxyIPs [] (same as Windows). E145 detail = BPB wording
+  (scanWhy) + « (N کانفیگ)».
+  (2) Email/token TODOs aligned with Windows: PERMISSIONS = workers_scripts:edit + workers_kv_storage:edit only (no account_settings), hint
+  BpbPanel.TOKEN_HINT «توکن با دسترسی Workers Scripts و Workers KV (ویرایش)؛ ایمیل حساب کلادفلر را هم کنار توکن وارد کنید», label «ایمیل حساب Cloudflare
+  (نام کاربری پنل BPB)», E141 «ایمیل حساب Cloudflare را وارد کنید (کنار توکن؛ همان نام کاربری پنل BPB)», no-account text «این توکن به هیچ حساب
+  کلادفلری دسترسی ندارد». Configs dedupe = Windows AddConfigs: BpbChoice.serverKey (no #name, no path=, sorted, sni lower) replaces IN PLACE (the old
+  «same SNI host replaces all» rule is gone: it deleted builder-made configs); «کانفیگ تازه‌ای پیدا نشد (مجموع N)».
+  (3) Features (new BpbPro.kt; UI in MainActivity «پنل‌ها»): «انتخاب کانفیگ» list («خودکار (بهترین کانفیگ)» + one row per config «{name} • {proto}
+  {addr}:{port} • ✓ loc ms (hh:mm) / ✗ why / آزمون نشده»), tap = «اتصال با این کانفیگ» / «آزمون» (BpbTester.test: staged pick of that link, 15 s floor,
+  trace-or-204) / «تغییر نام» / «کپی لینک» / «حذف»; prefs bpb.chosen (ServerKey, "" = auto) + bpb.results (Windows line format). Mode.Bpb with a chosen
+  config: no pick, xray with that link only, E145 «کانفیگ انتخاب‌شده جواب نداد» after 3 misses and ≥ 25 s, never another config. Every BPB pick records
+  ok/fail per tried config. «ساخت کانفیگ» (BpbBuilder: vless/trojan, address/clean IP, port 1–65535 with TLS auto from port, SNI (empty → Host), Host,
+  ws path (random /vl|tr/…), early data ?ed=, fp incl. none, ALPN, allowInsecure, fragment packets/length/interval, name; UUID / trojan pass from panel
+  settings → stored panel uuid/trpass (NEW keys bpb.panel.uuid / .trpass, written by deploy) → a saved link) → E151 on bad values. fragment= honoured only
+  in the BPB list: sockopt.dialerProxy → freedom.fragment outbound tagged «frag-<tag>». «تنظیمات پنل BPB» (BpbPanelApi): login /login/authenticate
+  (jwtToken cookie sent by hand), GET panel/settings, form of all 90 editable BPB v5.1.1 keys by section (BpbFields = Shared decisions list, each checked against worker.js; unknown keys kept), PUT panel/update-settings
+  without remoteDnsHost/upstreamParams/chainProxyParams/panelVersion, 400 → «label (field): messages», redeploy warning for vlUUID/trPass/securePath/
+  proxyIpMode/proxyIPs/prefixes/fallback/dohUrl, then re-fetch of the (new) sub URL; reset-settings, update-warp, reset-password (≥ 8, upper+lower+digit,
+  not the old), 401 → one re-login. Errors E149 ورود / E150 ذخیره / E151 ساخت کانفیگ.
+  Tests: BpbProTest (18 tests: Trace.complete/bodyDone + never-closing SOCKS, gen204 + trace-or-204, tries, scanFloor/scanWhy, serverKey, choice/results/
+  rename/delete, pick results, builder + rejects, fragment engine/scan configs → RAH_XRAY_CFGOUT, panel API with a fake panel, session re-login, settings
+  form vs worker.js keys, E149–E151) + BpbPanelTest updated → local 173 tests green (only PortTest.flagEmoji, known local-only). dbgmutants.txt: 3 old
+  patterns re-pointed + 80 new «0.12.2 final» mutants (347 total, 8 shards); BpbProTest added to dbgmutants.sh RUN. smoke.sh PRO block: new email label,
+  no «Account Settings», test hook TEST_BPB (debug only) stores 2 TEST-NET configs + chosen → «انتخاب کانفیگ» / «خودکار (بهترین کانفیگ)» / rows /
+  «آزمون نشده» / «ساخت کانفیگ» present; chosen config connects with «بدون انتخاب خودکار» and no stage 1; no xray left after disconnect.
+  NOT verified live: a real BPB panel + real Cloudflare from an Android device (owner field test), the panel-settings dialogs on a device.
 - 2026-12-23 13:16: QUICK TEST BUILD DONE — commit a46f260 ([apk-only]); «RahVPN Android» run 51300309840 = success (build job only:
   assembleRelease + Verify APK incl. release signer / apkversion 0.12.2·1112 / apkmanifest / apkengines; mutants, emulator-test, cycles
   SKIPPED by design). «RahVPN build and test» 51300309914 not waited for (owner). APKs (artifact RahVPN-Android-apk) sha256:

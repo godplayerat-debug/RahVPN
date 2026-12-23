@@ -556,12 +556,16 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             val budget = if (bpb) FreeConfig.budgetFor(BpbPanel.scanFloor(raceScanSec), BpbPanel.scanFloor(raceConnectWait), raceFull) else FreeConfig.budgetFor(raceScanSec, raceConnectWait, raceFull)
             val cc = if (bpb) "" else FreeConfig.country(freeCountry)
             stage = if (bpb) "آزمون کانفیگ‌های BPB" else "دریافت و آزمون کانفیگ‌های رایگان"
-            val own = if (bpb) FreeConfigScan.Own(BpbConfigs.links(bpbLinks), BpbPanel.MODE_TITLE, Err.BpbNoConfigs, Err.BpbNoneWorked, Err.BpbNoneWorked) else null
-            val o = FreeConfigScan.pick(FreeIo(dir, xray.path, workDir, logs), cc, budget, own) { cancelled }
+            val own = if (bpb) FreeConfigScan.Own(BpbConfigs.links(bpbLinks), BpbPanel.MODE_TITLE, Err.BpbNoConfigs, Err.BpbNoneWorked, Err.BpbNoneWorked, BpbPanel.PROBE_TRIES) else null
+            // 0.12.2 pro features: کانفیگ انتخاب‌شدهٔ کاربر = بدون انتخاب خودکار، فقط همان (شکست = E145 «کانفیگ انتخاب‌شده جواب نداد»؛ هرگز کانفیگ دیگری)
+            val chosen = if (bpb) BpbChoice.chosen(bpbLinks, bpbChosen) else null
+            val o = if (chosen != null) FreeConfigScan.Outcome().apply { ranked = listOf(chosen); lines.add("${BpbPanel.MODE_TITLE}: کانفیگ انتخاب‌شده «${BpbChoice.nameOf(chosen)}» (${chosen.proto} ${chosen.host}:${chosen.port})؛ بدون انتخاب خودکار") }
+                else FreeConfigScan.pick(FreeIo(dir, xray.path, workDir, logs, bpb), cc, budget, own) { cancelled }
             o.lines.forEach { raceLog?.invoke(it) }
+            if (bpb && o.tried.isNotEmpty()) BpbTester.record(ctx, o.tried)
             if (cancelled) return false
             if (o.ranked.isEmpty()) {
-                if (bpb) { val c = (o.why ?: "").split('|')[0]; why = Err.note(if (c == Err.BpbNoConfigs) Err.BpbNoConfigs else Err.BpbNoneWorked, BpbPanel.scanWhy(o.why)); return false }
+                if (bpb) { val c = (o.why ?: "").split('|')[0]; why = Err.note(if (c == Err.BpbNoConfigs) Err.BpbNoConfigs else Err.BpbNoneWorked, BpbPanel.scanWhy(o.why) + if (c == Err.BpbNoConfigs) "" else " (${own!!.links.size} کانفیگ)"); return false }
                 val w = (o.why ?: (FreeConfig.FREE_NONE_WORKED + "|")).split('|', limit = 2); why = Err.note(w[0], w.getOrNull(1)); return false
             }
             val cfg = File(dir, if (name == "free") "xray-free.json" else "xray-$name.json")
@@ -570,26 +574,49 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             peerNote = "${o.ranked[0].proto} ${o.ranked[0].host} + ${minOf(FreeConfig.BACKUPS, o.ranked.size - 1)} پشتیبان"
             stage = "اتصال کانفیگ انتخاب‌شده"
             if (!spawn()) return false
-            var bad = 0
+            var bad = 0; var misses = 0; val e0 = System.currentTimeMillis()
             while (!cancelled && System.currentTimeMillis() - t0 < 180_000) {
                 sleepUnlessCancelled(700)
                 if (cancelled) return false
                 if (proc?.exited != false) { why = "[${Err.EngineExited}] xray بسته شد (لاگ $procLog.log)"; return false }
-                val t = Trace.viaSocks(port, 7000) ?: continue
+                // 0.12.2 (BpbCheckAsync ویندوز): BPB = trace کلادفلر (از راه Proxy IP پنل) یا 204 غیرکلادفلری (خود Worker → خروجی «CF»)
+                val t = (if (bpb) bpbCheck(port) else Trace.viaSocks(port, 7000)) ?: run {
+                    // کانفیگ انتخاب‌شده‌ای که هرگز جواب نمی‌دهد: E145 بعد از CHOSEN_MISSES بررسی و دست‌کم CHOSEN_WAIT_SEC (بدون رفتن سراغ کانفیگ دیگر)
+                    if (chosen != null && ++misses >= BpbPanel.CHOSEN_MISSES && System.currentTimeMillis() - e0 >= BpbPanel.CHOSEN_WAIT_SEC * 1000L) {
+                        BpbTester.record(ctx, listOf(FreeConfigScan.Tried(chosen, false, -1, "از داخل Xray جواب نداد")))
+                        why = Err.note(Err.BpbNoneWorked, BpbChoice.CHOSEN_FAILED); return false
+                    }
+                    null
+                } ?: continue
                 if (!FreeConfig.exitOk(cc, t.loc)) {
                     stage = "خروجی کشور دیگر"
-                    if (++bad >= 3) { why = Err.note(if (bpb) Err.BpbNoneWorked else Err.FreeWrongExit, "خروجی ${t.loc}"); return false }
+                    if (++bad >= 3) {
+                        if (chosen != null) BpbTester.record(ctx, listOf(FreeConfigScan.Tried(chosen, false, -1, "خروجی ${t.loc}")))
+                        why = Err.note(if (bpb) Err.BpbNoneWorked else Err.FreeWrongExit, if (chosen != null) "${BpbChoice.CHOSEN_FAILED} (خروجی ${t.loc})" else "خروجی ${t.loc}"); return false
+                    }
                     continue
                 }
-                trace = t; tookMs = System.currentTimeMillis() - t0; return true
+                trace = t; tookMs = System.currentTimeMillis() - t0
+                if (bpb && t.loc == BpbPanel.WORKER_LOC) raceLog?.invoke(BpbPanel.PROXY_IP_SLOW)
+                if (chosen != null) BpbTester.record(ctx, listOf(FreeConfigScan.Tried(chosen, true, tookMs.toInt(), t.loc)))
+                return true
             }
-            if (!cancelled) why = if (bpb) Err.note(Err.BpbNoneWorked, "کانفیگ انتخاب‌شده در مهلت جواب نداد") else "[${Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد"
+            if (!cancelled && chosen != null) BpbTester.record(ctx, listOf(FreeConfigScan.Tried(chosen, false, -1, BpbChoice.CHOSEN_FAILED)))
+            if (!cancelled) why = if (chosen != null) Err.note(Err.BpbNoneWorked, BpbChoice.CHOSEN_FAILED) else if (bpb) Err.note(Err.BpbNoneWorked, "کانفیگ انتخاب‌شده در مهلت جواب نداد") else "[${Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد"
         } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e") }
         return false
     }
 
+    /** 0.12.2: بررسی موتور «کانفیگ‌های BPB» — trace یا (فقط) 204 → Trace با loc «CF». */
+    private fun bpbCheck(port: Int): Trace? {
+        var got: Trace? = null
+        val r = FreeProbe.bpb({ p, m -> Trace.viaSocks(p, m).also { got = it }?.let { 0 to it.loc } ?: (-1 to null) }, FreeProbe::gen204, port, 7000, BpbPanel.WORKER_LOC)
+        if (r.first < 0) return null
+        return got?.takeIf { it.loc == r.second } ?: Trace("", r.second ?: BpbPanel.WORKER_LOC, "", "off")
+    }
+
     /** 0.12.0: سمت واقعی شبکه / پروسهٔ FreeConfigScan. */
-    private class FreeIo(override val dir: File, private val xray: String, private val work: File, private val logs: File) : FreeConfigScan.Io {
+    internal class FreeIo(override val dir: File, private val xray: String, private val work: File, private val logs: File, private val bpb: Boolean = false) : FreeConfigScan.Io {
         override fun get(url: String, timeoutMs: Int, stop: () -> Boolean): String? = try {
             val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             c.connectTimeout = maxOf(500, timeoutMs); c.readTimeout = maxOf(500, timeoutMs)
@@ -598,7 +625,9 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         } catch (_: Exception) { null }
         override fun handshake(host: String, port: Int, sni: String?, timeoutMs: Int, stop: () -> Boolean) = FreeProbe.handshake(host, port, sni, timeoutMs)
         override fun startXray(cfg: File, log: String): AutoCloseable = RaceScans.procCloser(listOf(xray, "run", "-c", cfg.path), work, File(logs, "$log.log"), log)
-        override fun probe(port: Int, timeoutMs: Int, stop: () -> Boolean) = FreeProbe.trace(port, timeoutMs)
+        /** 0.12.2: «کانفیگ‌های BPB» = trace یا 204 غیرکلادفلری (FreeProbe.bpb؛ RealBpbIo ویندوز). */
+        override fun probe(port: Int, timeoutMs: Int, stop: () -> Boolean) =
+            if (bpb) FreeProbe.bpb(FreeProbe::trace, FreeProbe::gen204, port, timeoutMs, BpbPanel.WORKER_LOC) else FreeProbe.trace(port, timeoutMs)
         override fun download(port: Int, ms: Int, stop: () -> Boolean): Pair<Long, Int> = RaceProbe.bandwidth(port, ms, stop)
     }
 
@@ -739,6 +768,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         @Volatile var freeCountry = ""
         /** 0.12.2: کانفیگ‌های ذخیره‌شدهٔ «کانفیگ‌های BPB» (prefs bpb.configs) برای همین مسابقه. */
         @Volatile var bpbLinks = ""
+        /** 0.12.2 pro features: ServerKey کانفیگ انتخاب‌شده (prefs bpb.chosen؛ "" = خودکار). */
+        @Volatile var bpbChosen = ""
 
         /** کاندیداهای یک حالت انتخابی (Plan.specs = Candidate.For ویندوز). */
         fun forMode(ctx: Context, m: Mode, region: String?, opts: MethodOpts, v6: Boolean): List<Candidate> =
@@ -860,6 +891,8 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             raceUplink = NetWatch.cacheId(ctx); raceLog = log
             freeCountry = FreeConfig.country(opts.route[Routes.FREE_COUNTRY_KEY]); scans = null
             bpbLinks = if (mode == Mode.Bpb) App.prefs(ctx).getString(BpbPanel.CONFIGS_KEY, "") ?: "" else ""
+            bpbChosen = if (mode == Mode.Bpb) App.prefs(ctx).getString(BpbChoice.CHOSEN_KEY, "") ?: "" else ""
+            if (mode == Mode.Bpb) BpbChoice.chosen(bpbLinks, bpbChosen)?.let { log("${BpbPanel.MODE_TITLE}: «${BpbChoice.AUTO}» خاموش — کانفیگ انتخاب‌شده: ${BpbChoice.nameOf(it)}") }
             if (mode == Mode.Bpb) log("${BpbPanel.MODE_TITLE}: ${BpbConfigs.count(bpbLinks)} کانفیگ ذخیره‌شده (پنل BPB ${BpbPanel.VERSION} خودتان، GPL-3.0)؛ مستقیم نیست")
             if (Routes.usesFree(mode, opts)) log("کانفیگ رایگان: کشور ${FreeConfig.title(freeCountry)} • فهرست‌ها از 0xRadikal/Free-v2ray-Configs (MIT)؛ سرورهای عمومی دیگران، مستقیم نیست")
             // Hybrid NAT64 ندارد؛ تشخیص IPv6 لازم نیست
@@ -1001,5 +1034,33 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             if (cancelled()) { winner?.dispose(); return null }
             return winner
         }
+    }
+}
+
+/**
+ * 0.12.2 pro features: «آزمون» یک کانفیگ BPB از «پنل‌ها» (همان انتخاب مرحله‌ای FreeConfigScan با given = [آن لینک] و بودجهٔ BpbPanel.scanFloor)،
+ * و نوشتن نتیجه‌ها در prefs bpb.results (هم از آزمون، هم از هر انتخاب حالت «کانفیگ‌های BPB»).
+ */
+object BpbTester {
+    private val lock = Any()
+    fun record(ctx: Context, tried: List<FreeConfigScan.Tried>) = synchronized(lock) {
+        val now = System.currentTimeMillis() / 1000
+        val p = App.prefs(ctx)
+        p.edit().putString(BpbChoice.RESULTS_KEY, BpbChoice.record(p.getString(BpbChoice.RESULTS_KEY, ""), tried.map { BpbChoice.Res(BpbChoice.serverKey(it.link.raw), it.ok, it.ms, now, it.detail) })).apply()
+    }
+    /** یک کانفیگ → (موفق، ms، جزئیات)؛ هم‌زمان با یک اتصال BPB/رایگان در حال انتخاب نباید اجرا شود (پورت‌های اسکن یکی است). */
+    fun test(ctx: Context, link: FreeConfig.Link, stop: () -> Boolean): FreeConfigScan.Tried {
+        val xray = File(ctx.applicationInfo.nativeLibraryDir, "libxray.so")
+        if (!xray.exists()) return FreeConfigScan.Tried(link, false, -1, "libxray.so پیدا نشد")
+        val dir = File(ctx.filesDir, "id/bpb-test").apply { mkdirs() }
+        val logs = File(ctx.filesDir, "logs").apply { mkdirs() }
+        val b = FreeConfig.budgetFor(BpbPanel.scanFloor(BpbPanel.MIN_SCAN_SEC), BpbPanel.scanFloor(BpbPanel.MIN_SCAN_SEC), false)
+        val o = FreeConfigScan.pick(Candidate.FreeIo(dir, xray.path, ctx.filesDir, logs, true), "", b,
+            FreeConfigScan.Own(listOf(link), BpbPanel.MODE_TITLE, Err.BpbNoConfigs, Err.BpbNoneWorked, Err.BpbNoneWorked, BpbPanel.PROBE_TRIES), stop)
+        o.lines.forEach { State.log("آزمون BPB: $it") }
+        val r = o.tried.firstOrNull { it.link.key == link.key }
+            ?: FreeConfigScan.Tried(link, false, -1, if (o.ranked.isNotEmpty()) "?" else BpbPanel.scanWhy(o.why))
+        record(ctx, listOf(r))
+        return r
     }
 }
