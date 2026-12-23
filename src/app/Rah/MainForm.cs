@@ -277,7 +277,7 @@ internal sealed class MainForm : Form
 			{
 				await TeardownAsync(quiet: tunnel == null);
 				Log("ترمیم شبکه: موتورهای جامانده، مسیرها، DNS، کارت مجازی و در صورت نیاز کارت شبکه…");
-				await Task.Run(() => NetFix.Cleanup(true, new Progress<string>(Log)));
+				await Task.Run(() => NetFix.Cleanup(true, LogProgress()));
 				Log(await Task.Run(() => NetFix.Probe()) ? "ترمیم شبکه انجام شد؛ اینترنت مستقیم کار می‌کند ✓" : Err.Note(Err.NetRestartFail));
 			});
 			fix.Enabled = true;
@@ -964,12 +964,24 @@ internal sealed class MainForm : Form
 	static Label Lbl(string t, Font f, Color c, int x, int y, int w, int h) =>
 		new() { Text = t, Font = f, ForeColor = c, BackColor = Color.Transparent, Bounds = new Rectangle(x, y, w, h), UseMnemonic = false };
 
-	void Log(string m)
+	void Log(string m) => LogAt(m, DateTime.Now);
+	/// <summary>
+	/// 0.12.2-pro-panels (owner field log 18:10: 15 min without a line, then everything at 18:26:03): a line keeps the time it was REPORTED,
+	/// not the time the UI thread got to it (Progress&lt;T&gt; stamped it on the UI thread, so a busy / blocked UI made the log look silent).
+	/// </summary>
+	void LogAt(string m, DateTime at)
 	{
 		if (IsDisposed) return;
-		if (InvokeRequired) { try { BeginInvoke(new Action(() => Log(m))); } catch { } return; }
-		logBox.AppendText($"{DateTime.Now:HH:mm:ss}  {m}\r\n");
-		try { Directory.CreateDirectory(Paths.Logs); File.AppendAllText(Path.Combine(Paths.Logs, "app.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {m}\r\n"); } catch { }
+		if (InvokeRequired) { try { BeginInvoke(new Action(() => LogAt(m, at))); } catch { } return; }
+		logBox.AppendText($"{at:HH:mm:ss}  {m}\r\n");
+		try { Directory.CreateDirectory(Paths.Logs); File.AppendAllText(Path.Combine(Paths.Logs, "app.log"), $"{at:yyyy-MM-dd HH:mm:ss}  {m}\r\n"); } catch { }
+	}
+	/// <summary>0.12.2-pro-panels: IProgress for engine / connect logs that stamps each line when it is reported (see LogAt).</summary>
+	IProgress<string> LogProgress() => new StampedLog(this);
+	sealed class StampedLog : IProgress<string>
+	{
+		readonly MainForm f; internal StampedLog(MainForm f) { this.f = f; }
+		public void Report(string m) => f.LogAt(m, DateTime.Now);
 	}
 
 	string DiagReport()
@@ -1037,7 +1049,7 @@ internal sealed class MainForm : Form
 	{
 		await flowGate.WaitAsync();
 		// Pass 5: بعد از پاک‌سازی، تأیید که از اجرای قبلی (کرش/بستن اجباری) هیچ موتور، کارت یا مسیر RahVPN نمانده (EnsureClean، با لاگ)
-		var lg = new Progress<string>(Log);
+		var lg = LogProgress();
 		try { await Task.Run(() => { int k = Proc.KillStrays(); if (k > 0) ((IProgress<string>)lg).Report(Err.Note(Err.StraysKilled, $"{k} پردازش (بعد از کرش قبلی)")); NetFix.Cleanup(false); Tunnel.EnsureClean(lg); }); }
 		catch { }
 		finally { flowGate.Release(); }
@@ -1144,7 +1156,7 @@ internal sealed class MainForm : Form
 		// مقادیر رابط روی همین thread خوانده می‌شوند (نه داخل Task.Run)
 		int mi = over.HasValue ? (int)over.Value : Math.Max(0, mode.SelectedIndex); bool ir = irDirect; var token = cap.Token;
 		var started = System.Diagnostics.Stopwatch.StartNew();
-		var progress = new Progress<string>(Log);
+		var progress = LogProgress();
 		try
 		{
 			CurrentModeIndex = mi;
@@ -1407,7 +1419,7 @@ internal sealed class MainForm : Form
 	{
 		var t = tunnel; if (t == null || recovering) return;
 		recovering = true; int gen = connGen;
-		var a = t.Active; var log = new Progress<string>(Log);
+		var a = t.Active; var log = LogProgress();
 		var cts = new CancellationTokenSource(); recCts = cts;
 		Log($"ترمیم ({why}): TUN پایین، اجرای دوبارهٔ موتور {a?.Name} بیرون از تونل، آزمون SOCKS، بعد TUN و آزمون داده از داخل آن");
 		SetState(State.Reconnecting, $"{a?.Name} • موتور از کار افتاد؛ اینترنت عادی برقرار است، اجرای دوبارهٔ موتور…");
@@ -1548,7 +1560,7 @@ internal sealed class MainForm : Form
 		if (!keepState) SetState(State.Stopping, "بستن تونل و پاک‌سازی شبکه…");
 		else ResetStats();
 		bool r = repair && NetWatch.Evaluate();
-		try { await Task.Run(() => t.Teardown(new Progress<string>(Log), r)); }
+		try { await Task.Run(() => t.Teardown(LogProgress(), r)); }
 		finally { busy = false; stopping = false; if (!keepState) { mode.Enabled = region.Enabled = true; SetOptsEnabled(true); } }
 		method.Text = "";
 		if (!quiet) { SetState(State.Off, "قطع شد"); Log("قطع شد"); }

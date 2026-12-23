@@ -62,6 +62,9 @@ internal sealed class Trace
 				sb.Append(Encoding.ASCII.GetString(b, 0, n));
 				if (Complete(sb.ToString())) break;
 			}
+			// 0.12.2-pro-panels: the time ran out and the socket close ended the read with 0 bytes (Linux; Windows throws) — same as the timeout below,
+			// so a cut trace is never taken for an answer
+			if (cts.IsCancellationRequested && !Complete(sb.ToString())) throw new OperationCanceledException();
 			var t = Parse(sb.ToString());
 			if (t != null) return (t, null);
 			var body = sb.ToString(); int nl = body.IndexOf('\n');

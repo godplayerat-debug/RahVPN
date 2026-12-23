@@ -26,6 +26,26 @@ internal static class FreeConfig
 	internal const int EnginePort = 10890;
 	/// <summary>First SOCKS port of the stage-2 scan xray (one inbound per config).</summary>
 	internal const int ScanBasePort = 46100;
+	/// <summary>
+	/// 0.12.2-pro-panels: first port of a stage-2 scan: <paramref name="want"/> when all <paramref name="count"/> ports are free, else the next
+	/// range up (steps of ScanRangeStep, ScanRangeTries times); <paramref name="want"/> again when none is free (xray then reports the bind error).
+	/// </summary>
+	internal static int PickScanBase(int want, int count, Func<int, bool> free)
+	{
+		for (int k = 0; k < ScanRangeTries; k++)
+		{
+			int b = want + k * ScanRangeStep;
+			if (Enumerable.Range(b, Math.Max(1, count)).All(p => free == null || free(p))) return b;
+		}
+		return want;
+	}
+	internal const int ScanRangeStep = 64, ScanRangeTries = 6;
+	/// <summary>Real check: can 127.0.0.1:port be bound now (exclusive)?</summary>
+	internal static bool PortFreeNow(int port)
+	{
+		try { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port) { ExclusiveAddressUse = true }; l.Start(); l.Stop(); return true; }
+		catch { return false; }
+	}
 	/// <summary>Warm backups next to the best in the connection engine.</summary>
 	internal const int Backups = 3;
 	/// <summary>Stage-1 pool cap (the US list has ~1400 configs) and handshakes in flight at once.</summary>

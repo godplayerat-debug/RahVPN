@@ -28,6 +28,9 @@ internal static class BpbPanel
 	internal const string TokenBad = "E134", AccountBad = "E135", DeployFailed = "E136", SubFailed = "E137", NoConfigs = "E138", NoneWorked = "E139";
 	/// <summary>Own xray port of Mode.Bpb (FreeConfig.EnginePort 10890, free-route 10892/10894 are taken).</summary>
 	internal const int EnginePort = 10898;
+	/// <summary>0.12.2-pro-panels: first SOCKS port of the BPB stage-2 scan (FreeConfigScan.Io.ScanBase) — apart from the free-config scan
+	/// (FreeConfig.ScanBasePort 46100 + its moved ranges up to 46100 + 5 × 64 + 48), so the two never answer each other's probes.</summary>
+	internal const int ScanBasePort = 46600;
 	internal const string ModeTitle = "کانفیگ‌های BPB";
 	/// <summary>0.12.2-pro-panels: least «زمان اسکن» / «مهلت اتصال» (seconds) of the BPB pick; 0 (= no limit) stays 0.</summary>
 	internal const int MinScanSec = 15;

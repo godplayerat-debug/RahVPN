@@ -897,7 +897,11 @@ internal sealed class Candidate : IDisposable
 	static FreeConfigScan.Io RealBpbIo(string dir)
 	{
 		var io = RealFreeIo(dir);
-		io.Probe = (port, ms, ct) => FreeProbe.BpbAsync(FreeProbe.TraceAsync, FreeProbe.Gen204Async, port, ms, BpbPanel.WorkerLoc, ct);
+		// 0.12.2-pro-panels (owner field log 18:26, stage 2 0/8): pass / fail on the non-Cloudflare 204, the trace only adds the exit country;
+		// failure codes in the log; own scan ports; stage-3 download from non-Cloudflare hosts (speed.cloudflare.com only via BPB's proxy IP)
+		io.ScanBase = BpbPanel.ScanBasePort;
+		io.Probe = (port, ms, ct) => FreeProbe.BpbProbeAsync(port, ms, BpbPanel.WorkerLoc, ct);
+		io.Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct, targets: RaceProbe.BwTargetsFor(true));
 		return io;
 	}
 
@@ -1506,6 +1510,7 @@ internal sealed class Tunnel : IDisposable
 		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero;
+		var sleepWatch = new SuspendWatch(); // 0.12.2-pro-panels: field log 18:10 — 15 min silent, then E102 (the PC slept)
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
 		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
@@ -1525,6 +1530,7 @@ internal sealed class Tunnel : IDisposable
 					overNoted = true;
 					log.Report($"⚠ تا سقف {budget.Total.Value.TotalSeconds:0} ثانیه هیچ روشی وصل نشد (اینترنت کند)؛ تا ثانیهٔ {deadline.TotalSeconds:0} منتظر اولین اتصال می‌مانم و همان را بی‌درنگ انتخاب می‌کنم");
 				}
+				if (sleepWatch.NewSleepNote() is string slept) log.Report(slept);
 				if (left <= TimeSpan.Zero)
 				{
 					if (judge.Entries.Count == 0)
@@ -1629,7 +1635,7 @@ internal sealed class Tunnel : IDisposable
 					var tests = finalists.ToDictionary(e => e, e => Task.Run(async () =>
 					{
 						var d = await RaceProbe.DelayTestAsync(byEntry[e].Port, dMs, hard.Token);
-						var b = await RaceProbe.BandwidthAsync(byEntry[e].Port, bMs, hard.Token);
+						var b = await RaceProbe.BandwidthAsync(byEntry[e].Port, bMs, hard.Token, targets: RaceProbe.BwTargetsFor(byEntry[e].BpbConfigs));
 						return (d, b);
 					}));
 					var cap = budget.Total.HasValue ? budget.Left(clock.Elapsed) : plan.Delay + plan.Bandwidth + TimeSpan.FromSeconds(3);

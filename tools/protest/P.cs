@@ -374,6 +374,7 @@ namespace Rah
 
 			await Pro2(root);
 			await Pro3(root);
+			await Pro4(root);
 			Console.WriteLine(fail == 0 ? "ALL PRO CHECKS OK" : $"{fail} PRO CHECK(S) FAILED");
 			return fail == 0 ? 0 : 1;
 		}

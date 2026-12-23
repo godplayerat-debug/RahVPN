@@ -76,7 +76,7 @@ $mutants = [ordered]@{
   'stage1-no-early-stop' = @('scan', '>= b.Stage2Count && !b.Full) c1.Cancel();', '>= b.Stage2Count && false) c1.Cancel();')
   'stage1-no-time-cap' = @('scan', '			c1.CancelAfter(s1);' + "`n", '')
   'stage2-no-exit-check' = @('scan', '				bool good = r.Ms >= 0 && FreeConfig.ExitOk(cc, r.Loc);', '				bool good = r.Ms >= 0;')
-  'stage2-no-early-stop' = @('scan', '>= 1 + FreeConfig.Backups && !b.Full) c2.Cancel();', '>= 1 + FreeConfig.Backups && false) c2.Cancel();')
+  'stage2-no-early-stop' = @('scan', '>= 1 + FreeConfig.Backups && !b.Full) { Volatile.Write(ref enoughStop, 1); c2.Cancel(); }', '>= 1 + FreeConfig.Backups && false) { Volatile.Write(ref enoughStop, 1); c2.Cancel(); }')
   'stage2-no-time-cap' = @('scan', '				c2.CancelAfter(s2);' + "`n", '')
   'stage2-history-not-recorded' = @('scan', 'FreeConfig.Record(hist, order[i].Key, good, now);', '{ }')
   'stage2-xray-not-stopped' = @('scan', '			try { scan?.Dispose(); } catch { }' + "`n", '')
@@ -87,7 +87,7 @@ $mutants = [ordered]@{
   'pool-ignores-history' = @('scan', 'var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i)', 'var pool = links.Select((l, i) => (l, i)).OrderBy(x => x.i)')
   'why-wrong-code' = @('scan', 'o.Why = o.WrongExit > 0 && cc != "" ? Why(FreeConfig.FreeWrongExit,', 'o.Why = false ? Why(FreeConfig.FreeWrongExit,')
   'cancel-swallowed' = @('scan', '		ct.ThrowIfCancellationRequested();' + "`n" + '		Dictionary<FreeConfig.Link, int> hsSnap;', '		Dictionary<FreeConfig.Link, int> hsSnap;')
-  'trace-waits-for-close' = @('scan', '				if (LocOf(sb.ToString()) is string loc) return ((int)sw.ElapsedMilliseconds, loc);', '')
+  'trace-waits-for-close' = @('scan', '				if (enough(sb.ToString())) return ((int)sw.ElapsedMilliseconds, sb.ToString(), null);', '')
   'trace-loc-partial' = @('scan', 'int e = body.IndexOf(''\n'', i + 5); if (e < 0) return null;', 'int e = body.IndexOf(''\n'', i + 5); if (e < 0) e = body.Length;')
   # settings
   'country-not-saved' = @('methods', '		.Append(FreeCountryKey + "=" + FreeCountry) // 0.12.0-free-configs' + "`n", '')

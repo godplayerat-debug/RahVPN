@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -184,6 +185,12 @@ internal static class RaceProbe
 		("proof.ovh.net", "/files/1Mb.dat"),
 		("speedtest.tele2.net", "/1MB.zip"),
 	};
+	/// <summary>
+	/// 0.12.2-pro-panels: download targets of «کانفیگ‌های BPB» — no Cloudflare host (a BPB worker reaches speed.cloudflare.com only through its
+	/// proxy IP, so with a slow / dead proxy IP the first 256 KB try timed out and stage 3 said «دانلود نشد»).
+	/// </summary>
+	internal static readonly (string Host, string Path)[] BpbBwTargets = BwTargets.Where(t => !t.Host.EndsWith("cloudflare.com", System.StringComparison.OrdinalIgnoreCase)).ToArray();
+	internal static (string Host, string Path)[] BwTargetsFor(bool bpb) => bpb ? BpbBwTargets : BwTargets;
 
 	/// <summary>
 	/// 0.11.5-test: آزمون پهنای باند از داخل SOCKS روش: دانلود تا maxBytes بایت در حداکثر durationMs. خروجی (بایت دریافتی بدنه،

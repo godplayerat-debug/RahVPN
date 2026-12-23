@@ -28,6 +28,13 @@ internal static class FreeConfigScan
 		/// <summary>256 KB download through a SOCKS port within ms → (bytes, ms).</summary>
 		internal Func<int, int, CancellationToken, Task<(long Bytes, int Ms)>> Download;
 		internal Func<long> Now = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+		/// <summary>
+		/// 0.12.2-pro-panels: first SOCKS port of the stage-2 scan xray (one per config). «کانفیگ‌های BPB» has its own range (BpbPanel.ScanBasePort)
+		/// so it never shares ports with a free-config scan; a busy range moves up (FreeConfig.PickScanBase).
+		/// </summary>
+		internal int ScanBase = FreeConfig.ScanBasePort;
+		/// <summary>Is this local TCP port free? null = a real bind check on 127.0.0.1.</summary>
+		internal Func<int, bool> PortFree;
 		/// <summary>Folder of the list cache, history.txt and the scan config (…\RahVPN\id\free).</summary>
 		internal string Dir;
 	}
@@ -169,15 +176,19 @@ internal static class FreeConfigScan
 
 		// ── stage 2: real HTTP request through xray, exit-country check ──
 		var cfg = Path.Combine(io.Dir, "xray-scan.json");
-		File.WriteAllText(cfg, FreeConfig.ScanConfig(order, FreeConfig.ScanBasePort), new UTF8Encoding(false));
+		// 0.12.2-pro-panels: a scan port still held (an old scan xray, another program) made every probe of this scan hit the wrong process
+		int scanBase = FreeConfig.PickScanBase(io.ScanBase, order.Count, io.PortFree ?? FreeConfig.PortFreeNow);
+		if (scanBase != io.ScanBase) o.Lines.Add($"   پورت‌های اسکن {io.ScanBase}… گرفته بود؛ اسکن روی {scanBase}…");
+		File.WriteAllText(cfg, FreeConfig.ScanConfig(order, scanBase), new UTF8Encoding(false));
 		var res2 = new (int Ms, string Loc)[order.Count];
 		for (int i = 0; i < res2.Length; i++) res2[i] = (-1, null);
+		var why2 = new string[order.Count]; // 0.12.2-pro-panels: last failure code of each config (FreeProbe.Fail)
 		IDisposable scan = null;
 		try
 		{
 			scan = io.StartXray(cfg, "xray-free-scan");
 			int s2End = (int)clock.ElapsedMilliseconds + s2;
-			int verified = 0;
+			int verified = 0, enoughStop = 0; // enoughStop: stage 2 ended early with enough configs (the probes cut then did not fail)
 			using (var c2 = CancellationTokenSource.CreateLinkedTokenSource(ct))
 			{
 				c2.CancelAfter(s2);
@@ -188,13 +199,14 @@ internal static class FreeConfigScan
 						for (int tr = 0; tr < tries && !c2.IsCancellationRequested; tr++)
 						{
 							var tsw = Stopwatch.StartNew();
-							var r = await io.Probe(FreeConfig.ScanBasePort + i, Math.Max(500, s2End - (int)clock.ElapsedMilliseconds), c2.Token).ConfigureAwait(false);
+							var r = await io.Probe(scanBase + i, Math.Max(500, s2End - (int)clock.ElapsedMilliseconds), c2.Token).ConfigureAwait(false);
 							if (r.Ms >= 0) { res2[i] = r; break; }
+							if (FreeProbe.IsFail(r.Loc) && Volatile.Read(ref enoughStop) == 0) why2[i] = r.Loc;
 							// a quick refusal is usually xray still starting: try again shortly; a slow failure is the config
 							if (tsw.ElapsedMilliseconds > 1500) break;
 							await Task.Delay(400, c2.Token).ConfigureAwait(false);
 						}
-						if (res2[i].Ms >= 0 && FreeConfig.ExitOk(cc, res2[i].Loc) && Interlocked.Increment(ref verified) >= 1 + FreeConfig.Backups && !b.Full) c2.Cancel();
+						if (res2[i].Ms >= 0 && FreeConfig.ExitOk(cc, res2[i].Loc) && Interlocked.Increment(ref verified) >= 1 + FreeConfig.Backups && !b.Full) { Volatile.Write(ref enoughStop, 1); c2.Cancel(); }
 					}
 					catch { }
 				})).ToList();
@@ -210,12 +222,14 @@ internal static class FreeConfigScan
 				if (r.Ms >= 0 && !good) o.WrongExit++;
 				// only real answers change the history (a config not reached in the time left is not «failed»)
 				if (r.Ms >= 0 || hsSnap[order[i]] >= 0 && b.Full) FreeConfig.Record(hist, order[i].Key, good, now);
-				o.Tried.Add((order[i], good ? r.Ms : -1, r.Loc, good ? null : r.Ms >= 0 ? "خروجی " + r.Loc : "از داخل Xray جواب نداد"));
+				o.Tried.Add((order[i], good ? r.Ms : -1, r.Loc, good ? null : r.Ms >= 0 ? "خروجی " + r.Loc : "از داخل Xray جواب نداد" + (FreeProbe.WhyText(why2[i]) is string wt ? $" ({wt})" : "")));
 				if (good) ok.Add(i);
 			}
 			o.Verified = ok.Count;
 			o.Lines.Add($"مرحلهٔ ۲ (درخواست واقعی از داخل Xray + کشور خروج): {ok.Count} از {order.Count} قبول" + (o.WrongExit > 0 ? $"، {o.WrongExit} با خروجی کشور دیگر رد شد" : "")
 				+ $" ({s2 / 1000.0:0.#} ثانیه)");
+			// 0.12.2-pro-panels (owner field log 18:26: stage 2 0/8, nothing said why): the failure kinds of stage 2, counted
+			if (FreeConfigScan.WhySummary(why2.Where((w, i) => res2[i].Ms < 0 && (w != null || enoughStop == 0))) is string ws) o.Lines.Add("   علت جواب نگرفتن مرحلهٔ ۲: " + ws);
 			if (ok.Count == 0)
 			{
 				o.Why = o.WrongExit > 0 && cc != "" ? Why(FreeConfig.FreeWrongExit, $"کانفیگ‌هایی که کار کردند خروجی {FreeConfig.Title(cc)} نداشتند؛ «خودکار» یا کشور دیگری را امتحان کنید")
@@ -231,7 +245,7 @@ internal static class FreeConfigScan
 				c3.CancelAfter(s3ms);
 				var jobs = top.Select(i => Task.Run(async () =>
 				{
-					try { var r = await io.Download(FreeConfig.ScanBasePort + i, s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
+					try { var r = await io.Download(scanBase + i, s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
 				})).ToList();
 				try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
 			}
@@ -252,6 +266,13 @@ internal static class FreeConfigScan
 			try { scan?.Dispose(); } catch { }
 			SaveHistory(io, hist, now);
 		}
+	}
+
+	/// <summary>0.12.2-pro-panels: «n× text، …» of the failure codes (FreeProbe.Fail) of stage 2, most frequent first; null when none.</summary>
+	internal static string WhySummary(IEnumerable<string> codes)
+	{
+		var g = (codes ?? new string[0]).Select(c => FreeProbe.WhyText(c) ?? (c == null ? "بی‌جواب" : null)).Where(t => t != null).GroupBy(t => t).OrderByDescending(x => x.Count()).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
+		return g.Count == 0 ? null : string.Join("، ", g.Select(x => $"{x.Count()}× {x.Key}"));
 	}
 
 	static void SaveHistory(Io io, Dictionary<string, FreeConfig.Hist> hist, long now)
@@ -283,78 +304,106 @@ internal static class FreeProbe
 	}
 
 	/// <summary>
-	/// Stage 2: real HTTP request (Cloudflare trace) through the config's SOCKS port → (ms to the «loc=» line, loc), or (-1, null). Stops
-	/// reading once the loc line is complete (a proxy that is slow to pass on the server's close must not look slow).
+	/// 0.12.2-pro-panels (owner field log 18:26, «کانفیگ‌های BPB» stage 2 0/8 with stage 1 8/8): why a probe through a SOCKS port got no answer,
+	/// carried in the Loc of a failed probe as «!code» so the log / the «انتخاب کانفیگ» row says which side failed:
+	/// socks = nothing listens on the local scan port (xray did not start or the port belongs to another process), xray = xray refused the
+	/// SOCKS request, closed = the server side closed without an answer (wrong UUID / password / path, a blocked or over-quota worker),
+	/// timeout = no answer in time (dead proxy IP, filtered route), http NNN = an HTTP answer that is not the expected one.
 	/// </summary>
-	internal static async Task<(int Ms, string Loc)> TraceAsync(int port, int timeoutMs, CancellationToken ct)
+	internal static string Fail(string code) => "!" + code;
+	internal static bool IsFail(string loc) => loc != null && loc.StartsWith("!", StringComparison.Ordinal);
+	/// <summary>Persian text of a failure code (Fail), null when <paramref name="loc"/> is not one.</summary>
+	internal static string WhyText(string loc)
+	{
+		if (!IsFail(loc)) return null;
+		var parts = loc.Substring(1).Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Select(One).Distinct();
+		var t = string.Join("؛ ", parts);
+		return t.Length == 0 ? null : t;
+		static string One(string c) => c.StartsWith("204:", StringComparison.Ordinal) ? "204 گوگل: " + One(c.Substring(4)) : c.StartsWith("trace:", StringComparison.Ordinal) ? "trace کلادفلر: " + One(c.Substring(6))
+			: c == "socks" ? "Xray اسکن روی پورت محلی در دسترس نبود" : c == "xray" ? "Xray درخواست را رد کرد"
+			: c == "closed" ? "سرور اتصال را بی‌جواب بست" : c == "timeout" ? "در مهلت جوابی نیامد"
+			: c.StartsWith("http ", StringComparison.Ordinal) ? "جواب HTTP " + c.Substring(5) : c;
+	}
+
+	/// <summary>
+	/// HTTP GET http://host/path through a SOCKS5 port (no auth) → ms once <paramref name="enough"/> says the answer so far is complete (the
+	/// connection is not read to its end: a BPB worker never closes it), else (-1, body so far, failure code for Fail).
+	/// </summary>
+	internal static async Task<(int Ms, string Body, string Why)> SocksGetAsync(int port, string host, string path, int timeoutMs, CancellationToken ct, Func<string, bool> enough, int max = 8192)
 	{
 		using var c = new System.Net.Sockets.TcpClient();
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		cts.CancelAfter(Math.Max(300, timeoutMs));
 		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
 		var sw = Stopwatch.StartNew();
+		bool local = false; var sb = new StringBuilder();
 		try
 		{
 			await c.ConnectAsync("127.0.0.1", port).ConfigureAwait(false);
+			local = true;
 			var s = c.GetStream(); var b = new byte[4096];
 			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3).ConfigureAwait(false);
-			if (await ReadN(s, b, 2).ConfigureAwait(false) < 2 || b[1] != 0) return (-1, null);
-			var host = Encoding.ASCII.GetBytes(FreeConfig.ProbeHost);
-			var req = new List<byte> { 5, 1, 0, 3, (byte)host.Length }; req.AddRange(host); req.AddRange(new byte[] { 0, 80 });
+			if (await ReadN(s, b, 2).ConfigureAwait(false) < 2 || b[1] != 0) return (-1, "", "xray");
+			var h = Encoding.ASCII.GetBytes(host);
+			var req = new List<byte> { 5, 1, 0, 3, (byte)h.Length }; req.AddRange(h); req.AddRange(new byte[] { 0, 80 });
 			await s.WriteAsync(req.ToArray(), 0, req.Count).ConfigureAwait(false);
-			if (await ReadN(s, b, 4).ConfigureAwait(false) < 4 || b[1] != 0) return (-1, null);
+			if (await ReadN(s, b, 4).ConfigureAwait(false) < 4) return (-1, "", cts.IsCancellationRequested ? "timeout" : "closed");
+			if (b[1] != 0) return (-1, "", "xray");
 			int rest = b[3] == 1 ? 6 : b[3] == 4 ? 18 : -1;
-			if (rest < 0) { if (await ReadN(s, b, 1).ConfigureAwait(false) < 1) return (-1, null); rest = b[0] + 2; }
-			if (await ReadN(s, b, rest).ConfigureAwait(false) < rest) return (-1, null);
-			var get = Encoding.ASCII.GetBytes($"GET {FreeConfig.ProbePath} HTTP/1.1\r\nHost: {FreeConfig.ProbeHost}\r\nUser-Agent: RahVPN\r\nConnection: close\r\n\r\n");
+			if (rest < 0) { if (await ReadN(s, b, 1).ConfigureAwait(false) < 1) return (-1, "", "closed"); rest = b[0] + 2; }
+			if (await ReadN(s, b, rest).ConfigureAwait(false) < rest) return (-1, "", "closed");
+			var get = Encoding.ASCII.GetBytes($"GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: RahVPN\r\nConnection: close\r\n\r\n");
 			await s.WriteAsync(get, 0, get.Length).ConfigureAwait(false);
-			var sb = new StringBuilder(); int n;
-			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0)
+			int n;
+			while (sb.Length < max && (n = await s.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0)
 			{
 				sb.Append(Encoding.ASCII.GetString(b, 0, n));
-				if (LocOf(sb.ToString()) is string loc) return ((int)sw.ElapsedMilliseconds, loc);
+				if (enough(sb.ToString())) return ((int)sw.ElapsedMilliseconds, sb.ToString(), null);
+				if (Odd(sb) is string odd) return (-1, sb.ToString(), odd); // a 403 / 5xx will not turn into the answer: fail now (the worker keeps the socket open)
 			}
-			return (-1, null);
+			return (-1, sb.ToString(), Odd(sb) ?? (cts.IsCancellationRequested ? "timeout" : sb.Length > 0 ? "http " + Status(sb.ToString()) : "closed"));
 		}
-		catch { return (-1, null); }
+		catch { return (-1, sb.ToString(), Odd(sb) ?? (!local ? "socks" : cts.IsCancellationRequested ? "timeout" : sb.Length > 0 ? "http " + Status(sb.ToString()) : "closed")); } // a local connect never takes long: not done = nothing listens (Windows retries a refused one ~2 s)
+	}
+	/// <summary>An answer whose status line is not 200 (a BPB worker that answers 403 / 5xx and keeps the socket open) → «http NNN», else null.</summary>
+	static string Odd(StringBuilder sb) { var t = sb.ToString(); return t.StartsWith("HTTP/", StringComparison.Ordinal) && t.Contains("\r\n") && Status(t) != "200" ? "http " + Status(t) : null; }
+	static string Status(string t) { int e = t.IndexOf("\r\n", StringComparison.Ordinal); var line = e > 0 ? t.Substring(0, e) : t; return line.Split(' ').ElementAtOrDefault(1) ?? "?"; }
+
+	/// <summary>
+	/// Stage 2: real HTTP request (Cloudflare trace) through the config's SOCKS port → (ms to the «loc=» line, loc), or (-1, «!code», see Fail).
+	/// Stops reading once the loc line is complete (a proxy that is slow to pass on the server's close must not look slow).
+	/// </summary>
+	internal static async Task<(int Ms, string Loc)> TraceAsync(int port, int timeoutMs, CancellationToken ct)
+	{
+		var r = await SocksGetAsync(port, FreeConfig.ProbeHost, FreeConfig.ProbePath, timeoutMs, ct, t => LocOf(t) != null).ConfigureAwait(false);
+		return r.Ms >= 0 ? (r.Ms, LocOf(r.Body)) : (-1, Fail(r.Why));
 	}
 	/// <summary>
 	/// 0.12.2-pro-panels: non-Cloudflare check through a SOCKS port — HTTP GET http://www.gstatic.com/generate_204 → ms when the answer is
 	/// «204», else -1. Through a BPB worker a Cloudflare-hosted target (the trace) is reached only via BPB's proxy IP; this one shows the
 	/// config itself works.
 	/// </summary>
-	internal static async Task<int> Gen204Async(int port, int timeoutMs, CancellationToken ct)
+	internal static async Task<int> Gen204Async(int port, int timeoutMs, CancellationToken ct) => (await Gen204WhyAsync(port, timeoutMs, ct).ConfigureAwait(false)).Ms;
+	/// <summary>Gen204Async with the failure code (Fail) when it did not get its 204.</summary>
+	internal static async Task<(int Ms, string Why)> Gen204WhyAsync(int port, int timeoutMs, CancellationToken ct)
 	{
-		using var c = new System.Net.Sockets.TcpClient();
-		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		cts.CancelAfter(Math.Max(300, timeoutMs));
-		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
-		var sw = Stopwatch.StartNew();
-		try
-		{
-			await c.ConnectAsync("127.0.0.1", port).ConfigureAwait(false);
-			var s = c.GetStream(); var b = new byte[1024];
-			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3).ConfigureAwait(false);
-			if (await ReadN(s, b, 2).ConfigureAwait(false) < 2 || b[1] != 0) return -1;
-			var host = Encoding.ASCII.GetBytes(Gen204Host);
-			var req = new List<byte> { 5, 1, 0, 3, (byte)host.Length }; req.AddRange(host); req.AddRange(new byte[] { 0, 80 });
-			await s.WriteAsync(req.ToArray(), 0, req.Count).ConfigureAwait(false);
-			if (await ReadN(s, b, 4).ConfigureAwait(false) < 4 || b[1] != 0) return -1;
-			int rest = b[3] == 1 ? 6 : b[3] == 4 ? 18 : -1;
-			if (rest < 0) { if (await ReadN(s, b, 1).ConfigureAwait(false) < 1) return -1; rest = b[0] + 2; }
-			if (await ReadN(s, b, rest).ConfigureAwait(false) < rest) return -1;
-			var get = Encoding.ASCII.GetBytes($"GET {Gen204Path} HTTP/1.1\r\nHost: {Gen204Host}\r\nUser-Agent: RahVPN\r\nConnection: close\r\n\r\n");
-			await s.WriteAsync(get, 0, get.Length).ConfigureAwait(false);
-			var sb = new StringBuilder(); int n;
-			while (sb.Length < 4096 && (n = await s.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0)
-			{
-				sb.Append(Encoding.ASCII.GetString(b, 0, n));
-				var t = sb.ToString(); int e = t.IndexOf("\r\n", StringComparison.Ordinal);
-				if (e > 0) return t.Substring(0, e).Split(' ').ElementAtOrDefault(1) == "204" ? (int)sw.ElapsedMilliseconds : -1;
-			}
-			return -1;
-		}
-		catch { return -1; }
+		var r = await SocksGetAsync(port, Gen204Host, Gen204Path, timeoutMs, ct, t => t.IndexOf("\r\n", StringComparison.Ordinal) > 0, 4096).ConfigureAwait(false);
+		if (r.Ms < 0) return (-1, r.Why);
+		var st = Status(r.Body);
+		return st == "204" ? (r.Ms, null) : (-1, "http " + st);
+	}
+	/// <summary>
+	/// 0.12.2-pro-panels (owner field log 18:26): stage 2 / «آزمون» of a BPB config = the non-Cloudflare 204 decides pass / fail, the Cloudflare
+	/// trace only adds the exit country when BPB's proxy IP answers (else the exit is <paramref name="workerLoc"/>, the worker's own egress);
+	/// both failing → (-1, «!204-code|trace-code») so the log tells a dead config from a dead proxy IP.
+	/// </summary>
+	internal static async Task<(int Ms, string Loc)> BpbProbeAsync(int port, int timeoutMs, string workerLoc, CancellationToken ct)
+	{
+		string gw = null;
+		var r = await BpbAsync(TraceAsync, async (p, m, c) => { var g = await Gen204WhyAsync(p, m, c).ConfigureAwait(false); gw = g.Why; return g.Ms; }, port, timeoutMs, workerLoc, ct).ConfigureAwait(false);
+		if (r.Ms >= 0) return r;
+		var tw = IsFail(r.Loc) ? r.Loc.Substring(1) : null;
+		return (-1, Fail("204:" + (gw ?? "timeout") + (tw != null ? "|trace:" + tw : "")));
 	}
 	internal const string Gen204Host = "www.gstatic.com", Gen204Path = "/generate_204";
 
