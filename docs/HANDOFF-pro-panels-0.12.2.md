@@ -104,6 +104,10 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 14:00 (Windows worker): quick-zips run «RahVPN build and test» 51306484991 on 5ebdb78 = SUCCESS (build-test, windows-arm64,
+  windows-universal ✓; tests skipped by design). Zips (sandbox /workspace/work/pro-panels-0.12.2/win3/): x64 7d9494d724e7a75b8f3f6b33d139713e5b9b31ef19f530a09a3bc565fffca7ce,
+  arm64 97ece49e4206ef622cb06bcb0f552c4aba704646fd1bda877055bebab8ceca24, universal da0f3f48b6c2dfb21254c9d943858615923739cf35c0bb372f76cf1fd2d8f63e.
+  The exe in them has the new strings. Owner to re-test «کانفیگ‌های BPB» on Windows.
 - 2026-12-23 13:55 (Windows worker): BPB-MODE HANG FIX (owner field log 13:32, app 0.12.2+883a5a9: pick OK «بهترین: vless … DE» then
   «هنوز تلاش: bpb (اتصال کانفیگ BPB انتخاب‌شده)» forever, no TUN). ROOT CAUSE: the engine check after the pick (Candidate.RunBpbAsync →
   ProbeTraceAsync → Trace.ProbeAsync, TunCheck.cs) read the HTTP trace until the server CLOSED the connection. BPB v5.1.1's worker never closes
