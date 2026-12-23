@@ -442,7 +442,7 @@ internal static class BpbPro
 			case null: return "null";
 			case string s: return BpbPanel.J(s);
 			case bool b: return b ? "true" : "false";
-			case double d: return d == Math.Floor(d) && Math.Abs(d) < 1e15 ? ((long)d).ToString(CultureInfo.InvariantCulture) : d.ToString("R", CultureInfo.InvariantCulture);
+			case double d: return d.ToString("R", CultureInfo.InvariantCulture); // whole numbers without «.0» (30 → "30")
 			case int i: return i.ToString(CultureInfo.InvariantCulture);
 			case long l: return l.ToString(CultureInfo.InvariantCulture);
 			case Dictionary<string, object> o: return "{" + string.Join(",", o.Select(kv => BpbPanel.J(kv.Key) + ":" + ToJson(kv.Value))) + "}";

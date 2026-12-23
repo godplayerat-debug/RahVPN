@@ -194,6 +194,12 @@ Verified offline under node (bundled worker.js v5.1.1, fake KV, fetch stubbed): 
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 15:55 (Windows worker pro-final): CI run 51314430939 (8c45bf9) FAILED → cancelled: (a) unit-pro: protest «panel.txt keeps uuid / trpass»
+  checked "uuid=nu\n" (Windows writes CRLF) → test reads lines now; (b) build-test: tools/bpbtest «window-nat64-fits / window-nat64-early-per-gateway»
+  on a live «network slow/unstable (jitter 10.4 ms)» scan = known BPB-Warp-Scanner timing flake (code untouched); go TestDirectRememberAfterFirstStrategyFails
+  (upstream ciadpi Ctrl+C, informational step). Local promutants (linux, all 185): 181 killed, 4 survived → fixed: builder port / fragment errors now
+  named (tests), noises type check (test «bad 1 2 3»), pro-json-int-decimal was an equivalent mutant → ToJson uses "R" only, mutant dropped (184 now).
+  Re-pushed → full CI again.
 - 2026-12-23 15:05 (Windows worker pro-final): tools/promutants.ps1 now 185 mutants (+89: TunCheck Complete/BodyDone, ScanFloor/ScanWhy, trace-or-204,
   tries, fragment, BpbPro choice/results/rename/delete/builder/panel API/schema/JSON, Engines/ProPanels/ProDialogs/Errors wiring; protest.csproj props
   ProSrc / TunSrc / FreeSrc). All 185 patterns present; local run in progress. CHANGELOG-0.12.2.fa.md updated. Pushed WITHOUT [skip ci]/[quick-zips] → full CI.

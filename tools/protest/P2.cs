@@ -278,6 +278,9 @@ namespace Rah
 					("path", M(s => s.Path = "vl/x")), ("path space", M(s => s.Path = "/vl /x")), ("ed", M(s => s.Ed = -1)), ("ed big", M(s => s.Ed = 20000)), ("fp", M(s => s.Fp = "opera")), ("alpn", M(s => s.Alpn = "h3")),
 					("frag packets", M(s => { s.Fragment = true; s.FragPackets = "x"; })), ("frag length", M(s => { s.Fragment = true; s.FragLength = "200-100"; })), ("frag interval", M(s => { s.Fragment = true; s.FragInterval = "a"; })) };
 				foreach (var (what, s) in bad) { var (l, w) = BpbPro.Build(s); Ok("builder refuses " + what + " → E148", l == null && w != null && w.StartsWith("E148|"), w ?? l); }
+				Ok("bad fragment values named as the fragment", new[] { M(s => { s.Fragment = true; s.FragPackets = "x"; }), M(s => { s.Fragment = true; s.FragLength = "200-100"; }), M(s => { s.Fragment = true; s.FragInterval = "a"; }) }.All(x => BpbPro.Build(x).Why?.Contains("فرگمنت") == true)
+					&& BpbPro.Build(M(s => { s.Fragment = false; s.FragPackets = "x"; })).Why == null);
+				Ok("port outside 1–65535 named as the port", BpbPro.Build(M(s => s.Port = 0)).Why?.Contains("پورت") == true && BpbPro.Build(M(s => s.Port = 65536)).Why?.Contains("پورت") == true && BpbPro.Build(M(s => s.Port = 65535)).Why == null);
 				var ok2 = M(s => { s.Path = "/vl/x?ed=1024"; s.Ed = 2560; });
 				Ok("early data already in the path is kept", BpbPro.Build(ok2).Link?.Contains(Uri.EscapeDataString("/vl/x?ed=1024") + "&") == true);
 				var dir = Tmp("build"); var (l4, _) = BpbPro.Build(d);
@@ -333,7 +336,7 @@ namespace Rah
 				Ok("after save: new secure path / UUID / Trojan password kept (new panel + subscription URL)", ap.Path == "NewPath-2" && ap.Uuid == "nu" && ap.TrPass == "nt" && ap.SubUrl.Contains("/NewPath-2/sub/") && ap.Host == p.Host && ap.Password == p.Password && BpbPro.Applied(p, new Dictionary<string, object>()).Path == p.Path);
 				var dir = Tmp("panel2"); BpbPanel.SavePanel(dir, ap);
 				var back = BpbPanel.LoadPanel(dir);
-				Ok("panel.txt keeps uuid / trpass", back.Uuid == "nu" && back.TrPass == "nt" && File.ReadAllText(BpbPanel.PanelFile(dir)).Contains("uuid=nu\n"));
+				Ok("panel.txt keeps uuid / trpass", back.Uuid == "nu" && back.TrPass == "nt" && File.ReadAllLines(BpbPanel.PanelFile(dir)).Contains("uuid=nu"));
 
 				// form values
 				BpbPro.Field Fk(string k) => BpbPro.Fields.First(f => f.Key == k);
@@ -345,7 +348,7 @@ namespace Rah
 					&& BpbPro.FromText(Fk("logLevel"), "debug").Value as string == "debug" && BpbPro.FromText(Fk("logLevel"), "loud").Why != null);
 				var nz = BpbPro.FromText(Fk("xrayUdpNoises"), "rand 50-100 1-5 5\nhex abcd 10 2");
 				Ok("form: UDP noises «type packet delay count» ↔ objects", BpbPro.ToText(real["xrayUdpNoises"], BpbPro.Kind.Noises) == "rand 50-100 1-5 5" && nz.Value is List<object> nl && nl.Count == 2
-					&& BpbPanel.Get(nl[1], "type") as string == "hex" && (double)BpbPanel.Get(nl[1], "count") == 2.0 && BpbPro.FromText(Fk("xrayUdpNoises"), "bad 1 2").Why != null && BpbPro.FromText(Fk("xrayUdpNoises"), "rand 1 2 0").Why != null);
+					&& BpbPanel.Get(nl[1], "type") as string == "hex" && (double)BpbPanel.Get(nl[1], "count") == 2.0 && BpbPro.FromText(Fk("xrayUdpNoises"), "bad 1 2").Why != null && BpbPro.FromText(Fk("xrayUdpNoises"), "bad 1 2 3").Why != null && BpbPro.FromText(Fk("xrayUdpNoises"), "rand 1 2 0").Why != null);
 				Ok("JSON writer round-trips the real settings", BpbPro.ToJson(BpbPanel.Json(BpbPro.ToJson(real))) == BpbPro.ToJson(real) && BpbPro.ToJson(new Dictionary<string, object> { ["a"] = "x\"y", ["n"] = 1.5, ["i"] = 3.0, ["b"] = false, ["z"] = null }) == "{\"a\":\"x\\\"y\",\"n\":1.5,\"i\":3,\"b\":false,\"z\":null}");
 			}
 

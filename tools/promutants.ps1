@@ -172,7 +172,6 @@ $mutants = [ordered]@{
   'pro-noises-unchecked' = @('pro', 'if (p.Length != 4 || !new[] { "rand", "base64", "hex", "array", "str" }.Contains(p[0])', 'if (p.Length != 4')
   'pro-noise-count-string' = @('pro', '["delay"] = p[2], ["count"] = (double)c });', '["delay"] = p[2], ["count"] = p[3] });')
   'pro-choice-unchecked' = @('pro', 'case Kind.Choice: return f.Options.Contains(text.Trim()) ?', 'case Kind.Choice: return true ?')
-  'pro-json-int-decimal' = @('pro', 'case double d: return d == Math.Floor(d) && Math.Abs(d) < 1e15 ? ((long)d).ToString(CultureInfo.InvariantCulture) :', 'case double d: return false ? "" :')
   'eng-chosen-ignored' = @('eng', 'var chosen = BpbPro.Chosen(dir, links);', 'FreeConfig.Link chosen = null;')
   'eng-chosen-falls-back' = @('eng', 'Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ChosenFailed); return false;', 'continue;')
   'eng-results-not-saved' = @('eng', ('				BpbPro.SaveResults(dir, BpbPro.FromScan(o, io.Now()));' + "`n" + ''), '')
