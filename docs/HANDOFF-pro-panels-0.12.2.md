@@ -104,6 +104,11 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 13:20 (Windows worker): quick-zips run «RahVPN build and test» 51300085828 on 883a5a9 = SUCCESS (build-test, windows-arm64,
+  windows-universal ✓; unit-*, worker-test, suite-report skipped by design; all test steps skipped). Zips (sandbox /workspace/work/pro-panels-0.12.2/win2/):
+  x64 7deebbf1bdc866146057a55d4f0bded6320e17edaefb2b991f5e85821da44164, arm64 d79efc5f994ab5f964784007617ae83b916eb8ba28c32dd0a31e3628e0b82cd0,
+  universal 161131d3c1274fa850ec338f7811aedae05937237085f1786b970f16008a2682. The exe in them has the new email strings and no user_details.
+  Full GUI suite NOT run for this change (see TODO in the previous entry).
 - 2026-12-23 13:20 (Windows worker): EMAIL-NEXT-TO-TOKEN fix (see Cloudflare token UPDATE 13:20). Code: BpbPanel.cs (VerifyAsync(io, token, email, ct),
   IsEmail, EmailMissing, Permissions without user_details), ProPanels.cs (cfEmail box under the token, hint text, prefill / forget), Errors.cs
   (E135 text). Builds locally (dotnet 8, EnableWindowsTargeting); tools/protest updated (9109 + typed email → ok; empty / 8 invalid emails → E135;
