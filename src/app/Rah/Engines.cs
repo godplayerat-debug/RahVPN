@@ -1832,8 +1832,8 @@ internal sealed class Tunnel : IDisposable
 		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
 		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct, recovery);
 		c.CfFront = cfUp;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp),
-			remoteDns: c.BpbConfigs ? SingBoxConfig.BpbRemoteDns : null, engineHosts: c.ServerHosts), new UTF8Encoding(false)); }
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk,
+			remoteDns: c.BpbConfigs ? SingBoxConfig.BpbRemoteDns : null, engineHosts: c.ServerHosts, cfPort: CfPlan.ConfigPort(cfUp)), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();

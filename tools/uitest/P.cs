@@ -174,6 +174,54 @@ static class UiTest
 			Ok("content that fits: no thumb, not marked scrollable", !sb.Scrollable && sb.Text == "" && sb.Offset == 0);
 		}
 
+		Console.WriteLine("── 0.12.2-pro-panels (owner screenshot 15:5x, dark theme): «پنل‌ها» rows not cut, themed list ──");
+		{
+			// «انتخاب کانفیگ»: owner-drawn two-line rows in the theme's colours, nothing wider than the list
+			var list = new ConfigList { Size = new Size(PanelsPage.RowWidth, 4 * ConfigList.RowH + 2), BackColor = Theme.Surface, ForeColor = Theme.Fg, Font = Theme.F(8.5f) };
+			list.Items.Add("○ " + BpbPro.AutoTitle);
+			var lk = new FreeConfig.Link { Proto = "vless", Host = "ja3sax9x.godplayerat.workers.dev", Port = 443, Name = "💦 1. VLESS - Domain : 443", Raw = "vless://u@ja3sax9x.godplayerat.workers.dev:443#x" };
+			var (top, bottom) = BpbPro.RowLines(1, lk, new BpbPro.Result { Ok = true, Ms = 412, At = 1798027620, Detail = "DE" }, TimeSpan.FromHours(3.5));
+			list.Items.Add(new ConfigList.Row { Top = top, Bottom = bottom, Tip = BpbPro.RowTip(lk), Tone = 1, Chosen = true });
+			var lk2 = new FreeConfig.Link { Proto = "trojan", Host = "104.21.76.172", Port = 2096, Name = "IPv4 : 2096", Raw = "trojan://p@104.21.76.172:2096#y" };
+			var (top2, bottom2) = BpbPro.RowLines(2, lk2, new BpbPro.Result { Ok = false, Detail = "از داخل Xray جواب نداد" }, TimeSpan.FromHours(3.5));
+			list.Items.Add(new ConfigList.Row { Top = top2, Bottom = bottom2, Tip = BpbPro.RowTip(lk2), Tone = -1 });
+			using var b = Render(list, Theme.Bg, false); Save(b, "bpb-config-list");
+			int inner = list.ClientSize.Width - 2 * ConfigList.Pad;
+			int wTop = TextRenderer.MeasureText("● " + top, list.Font).Width, wBot = TextRenderer.MeasureText(bottom2, list.Font).Width;
+			Ok("REPRO longest row lines fit the list width (owner: «…workers.dev:443» / «IPv4 : 443 · vless…» cut on both sides)", wTop <= inner && wBot <= inner, $"top {wTop} px, bottom {wBot} px, room {inner} px");
+			Ok("rows are two lines high (address / result)", list.ItemHeight == ConfigList.RowH && ConfigList.RowH >= 2 * TextRenderer.MeasureText("Ag", list.Font).Height - 4, $"{list.ItemHeight} px");
+			bool darkBg = true; for (int i = 0; i < 3; i++) { var c = b.GetPixel(2, i * ConfigList.RowH + 4); if (Math.Abs(Lum(c) - Lum(Theme.Surface)) > 12) darkBg = false; }
+			Ok("REPRO row background is the dark theme surface, not white", darkBg, b.GetPixel(2, ConfigList.RowH + 4).ToString());
+			int green = 0; for (int y = ConfigList.RowH + ConfigList.RowH / 2; y < 2 * ConfigList.RowH - 2; y++) for (int x = 0; x < b.Width; x++) { var c = b.GetPixel(x, y); if (c.G > 120 && c.R < 100) green++; }
+			int red = 0; for (int y = 2 * ConfigList.RowH + ConfigList.RowH / 2; y < 3 * ConfigList.RowH - 2; y++) for (int x = 0; x < b.Width; x++) { var c = b.GetPixel(x, y); if (c.R > 180 && c.G < 110) red++; }
+			Ok("second line drawn: ✓ result green, ✗ result red", green > 20 && red > 20, $"green {green}, red {red}");
+			Ok("no horizontal scrollbar on the list", (GetWindowLong(list.Handle, -16) & 0x00100000) == 0);
+
+			// the whole «پنل‌ها» page at the main window's body size: every control inside the page, no native scrollbar
+			var page = new PanelsPage(_ => { }) { Bounds = new Rectangle(0, 0, PanelsPage.PageWidth, 560), Visible = true };
+			var host = new Host { RightToLeft = RightToLeft.Yes, BackColor = Theme.Bg, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), FormBorderStyle = FormBorderStyle.None, Size = new Size(PanelsPage.PageWidth + 20, 580), Opacity = 0 };
+			host.Controls.Add(page); host.Show(); page.Refresh2(); Application.DoEvents();
+			var pr = page.RectangleToScreen(new Rectangle(Point.Empty, page.Size));
+			var outside = new System.Collections.Generic.List<string>(); var native = new System.Collections.Generic.List<string>();
+			void Walk(Control c)
+			{
+				foreach (Control x in c.Controls)
+				{
+					if (!x.Visible) continue;
+					var r = c.RectangleToScreen(x.Bounds); int l = Math.Min(r.Left, r.Right), rt = Math.Max(r.Left, r.Right);
+					// inside the page and clear of the themed scroll thumb on the left (ScrollBody.ThumbX..ThumbX+ThumbW)
+					if (x.Width > 0 && !(x is ScrollThumb) && !(x is ScrollBody) && !(x.Parent is ScrollBody) && x.Name != "panelsFlow" && (l < pr.Left + ScrollBody.ThumbX + ScrollBody.ThumbW || rt > pr.Right)) outside.Add($"{x.GetType().Name} «{x.Text}» {l - pr.Left}..{rt - pr.Left}");
+					if (!(x is ListBox) && !(x is TextBox) && (GetWindowLong(x.Handle, -16) & 0x00300000) != 0) native.Add(x.GetType().Name + " " + x.Name);
+					Walk(x);
+				}
+			}
+			Walk(page);
+			using (var pb = new Bitmap(page.Width, page.Height)) { page.DrawToBitmap(pb, new Rectangle(0, 0, page.Width, page.Height)); Save(pb, "panels-page", 2); }
+			Ok("REPRO every «پنل‌ها» control lies inside the page, clear of the scroll thumb (334 px rows in a 329 px area were cut on the left/right)", outside.Count == 0, string.Join("; ", outside.Take(6)));
+			Ok("REPRO no native (light) scrollbar on the «پنل‌ها» page (themed ScrollBody)", native.Count == 0, string.Join("; ", native));
+			host.Controls.Remove(page); host.Close();
+		}
+
 		Console.WriteLine(fail == 0 ? "UI TEST OK" : $"UI TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;
 	}

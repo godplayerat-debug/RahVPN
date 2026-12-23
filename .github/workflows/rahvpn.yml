@@ -223,6 +223,26 @@ jobs:
           if ((Get-Content sb-cf-only.json -Raw | ConvertFrom-Json).route.rules | Where-Object { $_.outbound -eq 'cf' }) { "CF RULE IN ONLY-MODE (captures other apps)"; exit 1 }
           if ((Get-Content sb-default.json -Raw) -match '"cf"') { "DEFAULT CONFIG HAS THE CLOUDFLARE FRONT"; exit 1 }
           "cf config ok (front 10880, rule $iC after ir $iCir, $($cf.Count) ranges = engine = CfPlan, none in only-mode)" | Tee-Object -Append singbox-check.log
+          # 0.12.2-pro-panels (owner field log 15:47, E203 in «کانفیگ‌های BPB»): the BPB xray (10898) — system DNS = DoH 8.8.8.8 through it (1.1.1.1 is
+          # a Cloudflare IP: the worker sends it to its proxy IP), its server names resolved outside the TUN (dns-engine), UDP rejected; free configs
+          # keep 1.1.1.1 and get the server-name rule; the default config has none
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- bpb > sb-bpb.json
+          & engines/sing-box.exe check -c sb-bpb.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $bp = Get-Content sb-bpb.json -Raw | ConvertFrom-Json
+          $brd = $bp.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }
+          if ($brd.server -ne '8.8.8.8' -or $brd.type -ne 'https' -or $brd.detour -ne 'proxy') { "BPB SYSTEM DNS IS NOT DoH 8.8.8.8 THROUGH THE ENGINE: $($brd | ConvertTo-Json -Compress)"; exit 1 }
+          $bhr = $bp.dns.rules | Where-Object { $_.server -eq 'dns-engine' -and $_.domain }
+          if (-not $bhr -or -not ($bhr.domain -contains 'ja3sax9x.godplayerat.workers.dev') -or -not ($bhr.domain -contains 'www.speedtest.net') -or ($bhr.domain -contains '104.21.76.172')) { "BPB SERVER NAMES NOT RESOLVED OUTSIDE THE TUN: $($bp.dns.rules | ConvertTo-Json -Compress)"; exit 1 }
+          if (($bp.outbounds | Where-Object { $_.tag -eq 'proxy' }).server_port -ne 10898) { "BPB PROXY PORT"; exit 1 }
+          if (-not ($bp.route.rules | Where-Object { $_.network -eq 'udp' -and $_.action -eq 'reject' -and -not $_.port })) { "BPB UDP NOT REJECTED"; exit 1 }
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- free > sb-free.json
+          & engines/sing-box.exe check -c sb-free.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $fr = Get-Content sb-free.json -Raw | ConvertFrom-Json
+          if (($fr.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }).server -ne '1.1.1.1' -or -not ($fr.dns.rules | Where-Object { $_.server -eq 'dns-engine' -and $_.domain -contains 'de1.example-free.net' })) { "FREE CONFIG DNS / SERVER NAMES"; exit 1 }
+          if ((Get-Content sb-default.json -Raw | ConvertFrom-Json).dns.rules | Where-Object { $_.domain }) { "DEFAULT CONFIG HAS A SERVER-NAME DNS RULE"; exit 1 }
+          "bpb config ok (DoH 8.8.8.8 via 10898, server names via dns-engine, UDP rejected; free keeps 1.1.1.1)" | Tee-Object -Append singbox-check.log
           # split «only these through the tunnel» + hybrid: no global Google rule / QUIC reject (other apps stay direct)
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- hybridonly > sb-hybrid-only.json
           & engines/sing-box.exe check -c sb-hybrid-only.json 2>&1 | Tee-Object -Append singbox-check.log

@@ -3,8 +3,8 @@
 # RahVPN.csproj / the workflow are read as text (RAH_PRO_SRC=<rel>=<copy>, no rebuild).
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
-$files = @{ bpb = 'src/app/Rah/BpbPanel.cs'; scan = 'src/app/Rah/FreeConfigScan.cs'; pro = 'src/app/Rah/BpbPro.cs'; tun = 'src/app/Rah/TunCheck.cs'; fc = 'src/app/Rah/FreeConfig.cs'; dlg = 'src/app/Rah/ProDialogs.cs'; eng = 'src/app/Rah/Engines.cs'; mf = 'src/app/Rah/MainForm.cs'; pp = 'src/app/Rah/ProPanels.cs'; ui = 'src/app/Rah/UiText.cs'; err = 'src/app/Rah/Errors.cs'; csproj = 'src/app/RahVPN.csproj'; yml = '.github/workflows/rahvpn.yml' }
-$props = @{ bpb = 'BpbSrc'; scan = 'FreeScanSrc'; pro = 'ProSrc'; tun = 'TunSrc'; fc = 'FreeSrc' }
+$files = @{ bpb = 'src/app/Rah/BpbPanel.cs'; scan = 'src/app/Rah/FreeConfigScan.cs'; pro = 'src/app/Rah/BpbPro.cs'; tun = 'src/app/Rah/TunCheck.cs'; fc = 'src/app/Rah/FreeConfig.cs'; dlg = 'src/app/Rah/ProDialogs.cs'; eng = 'src/app/Rah/Engines.cs'; mf = 'src/app/Rah/MainForm.cs'; pp = 'src/app/Rah/ProPanels.cs'; ui = 'src/app/Rah/UiText.cs'; err = 'src/app/Rah/Errors.cs'; csproj = 'src/app/RahVPN.csproj'; yml = '.github/workflows/rahvpn.yml'; sb = 'src/app/Rah/SingBoxConfig.cs'; race = 'src/app/Rah/RaceProbe.cs'; cfgt = 'tools/cfgtest/P.cs' }
+$props = @{ bpb = 'BpbSrc'; scan = 'FreeScanSrc'; pro = 'ProSrc'; tun = 'TunSrc'; fc = 'FreeSrc'; sb = 'SbSrc'; race = 'RaceSrc' }
 $mutants = [ordered]@{
   'pin-wrong-sha' = @('bpb', 'internal const string ScriptSha256 = "5f411c31573542a609d5172a3d2230cd8c84e709166e68dfe7211504d7634598";', 'internal const string ScriptSha256 = "0000000000000000000000000000000000000000000000000000000000000000";')
   'pin-not-checked' = @('bpb', 'internal static string Checked(byte[] b) => PinOk(b) ? Encoding.UTF8.GetString(b) : null;', 'internal static string Checked(byte[] b) => Encoding.UTF8.GetString(b);')
@@ -189,6 +189,45 @@ $mutants = [ordered]@{
   'dlg-password-not-saved' = @('dlg', 'panel.Password = pw; BpbPanel.SavePanel(PanelsPage.Dir, panel);', '//')
   'dlg-reset-no-confirm' = @('dlg', 'if (!ProUi.Confirm(this, "همهٔ تنظیمات پنل BPB به پیش‌فرض برگردد؟")) return;', '//')
   'dlg-builder-not-saved' = @('dlg', 'var (added, total) = BpbPanel.AddConfigs(PanelsPage.Dir, link);', 'var (added, total) = (0, 0);')
+  # 0.12.2-pro-panels part 3 (owner field log 15:47: E203 after TUN up in «کانفیگ‌های BPB»; tools/protest/P3.cs)
+  'sb-bpb-dns-cloudflare' = @('sb', 'internal const string BpbRemoteDns = "8.8.8.8", RemoteDns = "1.1.1.1";', 'internal const string BpbRemoteDns = "1.1.1.1", RemoteDns = "1.1.1.1";')
+  'sb-remote-dns-ignored' = @('sb', 'string rdns = string.IsNullOrEmpty(remoteDns) ? RemoteDns : remoteDns;', 'string rdns = RemoteDns;')
+  'sb-no-host-rule' = @('sb', 'string hostDns = hosts != null ?', 'string hostDns = false ?')
+  'sb-host-rule-keeps-ips' = @('sb', ' || System.Net.IPAddress.TryParse(h, out _) ||', ' ||')
+  'sb-host-rule-case' = @('sb', 'var h = (h0 ?? "").Trim().Trim(''['', '']'').TrimEnd(''.'').ToLowerInvariant();', 'var h = (h0 ?? "").Trim().Trim(''['', '']'').TrimEnd(''.'');')
+  'sb-host-rule-direct-dns' = @('sb', '\"server\": \"dns-engine\" }}" : "";', '\"server\": \"dns-remote\" }}" : "";')
+  'tun-bpb-path-psiphon' = @('tun', 'engineDirect ? TunPath.Engine : bpb ? TunPath.Bpb :', 'engineDirect ? TunPath.Engine :')
+  'tun-bpb-targets-1111' = @('tun', 'internal static string[] TargetsFor(TunPath p) => p == TunPath.Bpb ? BpbTargets : Targets;', 'internal static string[] TargetsFor(TunPath p) => Targets;')
+  'tun-bpb-targets-with-1111' = @('tun', 'internal static readonly string[] BpbTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };', 'internal static readonly string[] BpbTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };')
+  'tun-bpb-204-refused' = @('tun', ('			: path == TunPath.Bpb ? null // 204 through the worker itself (exit = its Cloudflare egress); by IP only once DNS answered (below)' + "`n" + ''), '')
+  'tun-bpb-no-exit-rule' = @('tun', ('			case TunPath.Bpb:' + "`n" + '				// Psiphon'), '				// Psiphon')
+  'tun-bpb-window' = @('tun', '(p == TunPath.Psiphon || p == TunPath.Bpb ? 60', '(p == TunPath.Psiphon ? 60')
+  'tun-label-enum' = @('tun', 'internal static string Label(TunPath p, bool free = false) => p == TunPath.Bpb ? "BPB" : p == TunPath.Psiphon && free ? "کانفیگ رایگان" : p.ToString();', 'internal static string Label(TunPath p, bool free = false) => p.ToString();')
+  'race-bpb-ping-1111' = @('race', 'internal static string PingHostFor(bool bpb) => bpb ? BpbPingHost : PingHost;', 'internal static string PingHostFor(bool bpb) => PingHost;')
+  'race-ping-floor-zero' = @('race', 'if (left > w) w = left;', 'if (false) w = left;')
+  'race-ping-floor-short' = @('race', 'internal const int PingFloorMs = 5000;', 'internal const int PingFloorMs = 1500;')
+  'fc-engine-hosts-first-only' = @('fc', '.Take(1 + Backups).Select(l => l.Host)', '.Take(1).Select(l => l.Host)')
+  'pro-row-long' = @('pro', 'return ($"{n}. {l.Proto} {host}:{l.Port}", bottom);', 'return (RowText(l, r, utcOffset), bottom);')
+  'pro-row-no-ms' = @('pro', 'r.Ok ? $"✓ {r.Detail} · {r.Ms} ms · {DateTimeOffset', 'r.Ok ? $"✓ {r.Detail} · {DateTimeOffset')
+  'pro-row-tip-no-link' = @('pro', '+ "\n" + l.Raw;', '+ "\n";')
+  'eng-bpb-dns-not-wired' = @('eng', 'remoteDns: c.BpbConfigs ? SingBoxConfig.BpbRemoteDns : null,', 'remoteDns: null,')
+  'eng-hosts-not-wired' = @('eng', 'engineHosts: c.ServerHosts,', 'engineHosts: null,')
+  'eng-bpb-hosts-not-set' = @('eng', '			ServerHosts = FreeConfig.EngineHosts(use);', '			ServerHosts = null;')
+  'eng-free-hosts-not-set' = @('eng', '			ServerHosts = FreeConfig.EngineHosts(o.Ranked);', '			ServerHosts = null;')
+  'eng-bpb-path-not-wired' = @('eng', 'c.Free || c.FreeBranch, c.BpbConfigs);', 'c.Free || c.FreeBranch);')
+  'eng-bpb-targets-not-wired' = @('eng', 'Targets = TunProbe.TargetsFor(path),', '')
+  'eng-label-enum' = @('eng', 'آزمون عبور ترافیک سیستم ({TunCheck.Label(path, c.Free)}', 'آزمون عبور ترافیک سیستم ({path}')
+  'eng-ping-host-not-wired' = @('eng', 'RaceProbe.PingAsync(c.Port, ct, host: RaceProbe.PingHostFor(c.BpbConfigs));', 'RaceProbe.PingAsync(c.Port, ct);')
+  'eng-ping-floor-not-wired' = @('eng', 'Task.Delay(floorWait, ct)', 'Task.Delay(0, ct)')
+  'eng-bpb-udp-ok' = @('eng', ' && !FreeBranch && !BpbConfigs;', ' && !FreeBranch;')
+  'pp-native-scroll' = @('pp', 'WrapContents = false, AutoScroll = false, RightToLeft = RightToLeft.Yes, Padding = new Padding(16, 6, 16, 12)', 'WrapContents = false, AutoScroll = true, RightToLeft = RightToLeft.Yes, Padding = new Padding(16, 6, 16, 12)')
+  'pp-rows-too-wide' = @('pp', 'internal const int RowWidth = PageWidth - 32 - 8;', 'internal const int RowWidth = PageWidth - 32 - 12 + 8;')
+  'pp-long-rows' = @('pp', 'var (top, bottom) = BpbPro.RowLines(++num, l, r, off);', 'var (top, bottom) = (BpbPro.RowText(l, r, off), ""); ++num;')
+  'pp-list-hscroll' = @('pp', 'IntegralHeight = false; HorizontalScrollbar = false;', 'IntegralHeight = false; HorizontalScrollbar = true;')
+  'pp-no-dark-paste' = @('pp', 'if (multi) ProUi.DarkScroll(b);', '')
+  'dlg-no-dark-theme' = @('dlg', 'Theme.Dark ? "DarkMode_Explorer" : "Explorer"', '"Explorer"')
+  'cfgt-no-bpb-mode' = @('cfgt', 'else if (m == "bpb")', 'else if (m == "bpb-off")')
+  'yml-no-bpb-check' = @('yml', '-- bpb > sb-bpb.json', '-- default > sb-bpb.json')
   'err-e146-missing' = @('err', ('		[BpbLoginFailed] = "ورود به پنل BPB ناموفق",' + "`n" + ''), '')
 }
 $proj = 'tools/protest/protest.csproj'

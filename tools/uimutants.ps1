@@ -2,8 +2,8 @@
 # MainForm.cs / UiText.cs / Methods.cs (same scheme as stabmutants.ps1).
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
-$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs' }
-$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc' }
+$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs'; pp = 'src/app/Rah/ProPanels.cs' }
+$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc'; pp = 'ProPanelsSrc' }
 $mutants = [ordered]@{
   'bidi-lri-pdi-boxes' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return Latin.Replace(s, x => "\u2066" + x.Value + "\u2069");')
   'bidi-no-marks' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return s;')
@@ -25,6 +25,12 @@ $mutants = [ordered]@{
   'conntime-old-kind-default' = @('me', 'internal static bool FullScan = ScanKind.Default;', 'internal static bool FullScan = false;')
   'conntime-saved-auto-migrated' = @('me', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) && cw != 0 ? ConnectWait.Valid(cw) : ConnectWait.Default; break;')
   'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
+  # 0.12.2-pro-panels (owner screenshot 15:5x): «پنل‌ها» rows cut on the left/right, light list in the dark theme
+  'panels-rows-too-wide' = @('pp', 'internal const int RowWidth = PageWidth - 32 - 8;', 'internal const int RowWidth = PageWidth - 32 + 12;')
+  'panels-native-scroll' = @('pp', 'scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll" };', 'scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll", AutoScroll = true };')
+  'list-native-rows' = @('pp', 'DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = RowH;', 'DrawMode = DrawMode.Normal; ItemHeight = RowH;')
+  'list-light-rows' = @('pp', 'using (var bg = new SolidBrush(sel ? Theme.Mix(Theme.Surface, Theme.Accent, 0.35f) : Theme.Surface)) g.FillRectangle(bg, b);', 'using (var bg = new SolidBrush(sel ? Theme.Mix(Theme.Surface, Theme.Accent, 0.35f) : Color.White)) g.FillRectangle(bg, b);')
+  'list-one-line' = @('pp', 'if (it is Row r) return ((r.Chosen ? "● " : "○ ") + r.Top, r.Bottom,', 'if (it is Row r) return ((r.Chosen ? "● " : "○ ") + r.Top + " • " + r.Bottom, null,')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

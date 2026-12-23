@@ -373,6 +373,7 @@ namespace Rah
 			Ok("CI: 0.12.2 test build names", yml.Contains("RahVPN-0.12.2-test-Windows-x64.zip") && yml.Contains("-like '0.12.2*'") && !yml.Contains("RahVPN-0.12.0-test"));
 
 			await Pro2(root);
+			await Pro3(root);
 			Console.WriteLine(fail == 0 ? "ALL PRO CHECKS OK" : $"{fail} PRO CHECK(S) FAILED");
 			return fail == 0 ? 0 : 1;
 		}

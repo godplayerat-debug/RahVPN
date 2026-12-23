@@ -6,6 +6,7 @@
     <MainFormSrc Condition="'$(MainFormSrc)' == ''">../../src/app/Rah/MainForm.cs</MainFormSrc>
     <UiTextSrc Condition="'$(UiTextSrc)' == ''">../../src/app/Rah/UiText.cs</UiTextSrc>
     <MethodsSrc Condition="'$(MethodsSrc)' == ''">../../src/app/Rah/Methods.cs</MethodsSrc>
+    <ProPanelsSrc Condition="'$(ProPanelsSrc)' == ''">../../src/app/Rah/ProPanels.cs</ProPanelsSrc>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
@@ -14,8 +15,8 @@
     <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../src/app/Rah/*.cs" Exclude="../../src/app/Rah/MainForm.cs;../../src/app/Rah/UiText.cs;../../src/app/Rah/Methods.cs" />
-    <Compile Include="$(MainFormSrc)" /><Compile Include="$(UiTextSrc)" /><Compile Include="$(MethodsSrc)" />
+    <Compile Include="../../src/app/Rah/*.cs" Exclude="../../src/app/Rah/MainForm.cs;../../src/app/Rah/UiText.cs;../../src/app/Rah/Methods.cs;../../src/app/Rah/ProPanels.cs" />
+    <Compile Include="$(MainFormSrc)" /><Compile Include="$(UiTextSrc)" /><Compile Include="$(MethodsSrc)" /><Compile Include="$(ProPanelsSrc)" />
     <EmbeddedResource Include="../../src/app/logo.png" LogicalName="Rah.logo.png" />
     <EmbeddedResource Include="../../src/app/flags/*.png" LogicalName="Rah.flag.%(Filename)" />
     <EmbeddedResource Include="../../src/app/Vazirmatn-Regular.ttf" LogicalName="Rah.Vazirmatn-Regular.ttf" />

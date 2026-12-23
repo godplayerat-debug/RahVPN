@@ -309,7 +309,7 @@ internal static class TunCheck
 		if (p == null || !p.Answered) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
 		string w = p.Trace != null ? Judge(path, foreign, nat64, race, before, p.Trace, conns0, conns1)
 			: path == TunPath.Engine || path == TunPath.Hybrid ? EngineCheck(conns0, conns1)
-			: path == TunPath.Bpb ? (p.ViaName ? null : CritDns + ": DNS سیستم از داخل تونل هنوز جواب نداده") // 204 through the worker itself (exit = its Cloudflare egress)
+			: path == TunPath.Bpb ? null // 204 through the worker itself (exit = its Cloudflare egress); by IP only once DNS answered (below)
 			: CritExit + ": جواب بدون اطلاعات خروجی (منتظر trace)";
 		if (w != null) return w;
 		if (!p.ViaName && !dnsOk) return CritDns + ": DNS سیستم از داخل تونل هنوز جواب نداده";
