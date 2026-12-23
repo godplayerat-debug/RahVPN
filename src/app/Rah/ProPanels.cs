@@ -16,10 +16,14 @@ namespace Rah;
 internal sealed class PanelsPage : Panel
 {
 	readonly FlowLayoutPanel flow;
+	// 0.12.2-pro-panels (owner screenshot 15:5x, dark theme: rows and the panel URL cut on the left/right, light boxes): the page scrolls in the
+	// app's own themed ScrollBody (no native 17 px light scrollbar eating the width the rows were sized for — 334 px rows in 329 px)
+	readonly ScrollBody scroll;
+	bool fitting;
 	readonly TextBox token, email, pasteBox, urlBox, userBox, passBox, subBox;
 	readonly Label tokenState, deployState, panelTitle, cfgState, pickState;
 	// 0.12.2-pro-panels (owner request 13:4x): «انتخاب کانفیگ» list (row 0 = «خودکار»), «ساخت کانفیگ», «تنظیمات پنل BPB»
-	readonly ListBox cfgList;
+	readonly ConfigList cfgList;
 	readonly Button chooseBtn, testBtn, renameBtn, deleteBtn, buildBtn, settingsBtn;
 	List<FreeConfig.Link> shown = new();
 	readonly ComboBox accounts;
@@ -36,9 +40,12 @@ internal sealed class PanelsPage : Panel
 	{
 		this.log = log;
 		RightToLeft = RightToLeft.Yes; BackColor = Theme.Bg; Visible = false; Name = "panelsPage";
-		flow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, RightToLeft = RightToLeft.Yes, Padding = new Padding(16, 6, 16, 12), BackColor = Theme.Bg };
-		Controls.Add(flow);
-		int w = MainFormWidth - 2 - 32 - 12;
+		scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll" };
+		Controls.Add(scroll);
+		flow = new FlowLayoutPanel { Location = Point.Empty, Width = PageWidth, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = false, RightToLeft = RightToLeft.Yes, Padding = new Padding(16, 6, 16, 12), BackColor = Theme.Bg, Name = "panelsFlow" };
+		scroll.Content.Controls.Add(flow);
+		flow.Layout += (s, e) => Fit();
+		int w = RowWidth;
 
 		Head(BpbPanel.PanelsTitle, 12f);
 		Head("توکن API کلادفلر", 10f);
@@ -88,7 +95,7 @@ internal sealed class PanelsPage : Panel
 
 		Head("انتخاب کانفیگ", 10f);
 		Hint("حالت «کانفیگ‌های BPB» با کانفیگ انتخاب‌شده وصل می‌شود؛ «" + BpbPro.AutoTitle + "» همه را آزمون می‌کند و بهترین را برمی‌دارد", w);
-		cfgList = new ListBox { Width = w, Height = 150, BackColor = Theme.Surface, ForeColor = Theme.Fg, BorderStyle = BorderStyle.FixedSingle, Font = Theme.F(8.5f), HorizontalScrollbar = true, IntegralHeight = false, Name = "bpbList", Margin = new Padding(0, 2, 0, 2) };
+		cfgList = new ConfigList { Width = w, Height = 4 * ConfigList.RowH + 2, BackColor = Theme.Surface, ForeColor = Theme.Fg, Font = Theme.F(8.5f), Name = "bpbList", Margin = new Padding(0, 2, 0, 2) };
 		flow.Controls.Add(cfgList);
 		var row3 = Row();
 		chooseBtn = Btn("اتصال با این کانفیگ", row3, () => { Choose(); return Task.CompletedTask; });
@@ -108,12 +115,32 @@ internal sealed class PanelsPage : Panel
 	}
 
 	const int MainFormWidth = 380;
+	/// <summary>Width of the page (the main window's body: MainForm W − 2).</summary>
+	internal const int PageWidth = MainFormWidth - 2;
+	/// <summary>Width of every full-width row: the page minus the flow's padding (2 × 16) and the right margin of a full-width button (6) + 2 spare.</summary>
+	internal const int RowWidth = PageWidth - 32 - 8;
+	/// <summary>The flow is as tall as its content; the ScrollBody scrolls it (wheel, themed thumb, WM_VSCROLL).</summary>
+	void Fit()
+	{
+		if (fitting) return;
+		fitting = true;
+		try
+		{
+			int wd = scroll.ClientSize.Width > 0 ? scroll.ClientSize.Width : PageWidth;
+			int h = flow.GetPreferredSize(new Size(wd, 0)).Height;
+			if (flow.Width != wd || flow.Height != h) flow.Bounds = new Rectangle(0, 0, wd, h);
+			if (scroll.ContentHeight != h) scroll.ContentHeight = h;
+		}
+		finally { fitting = false; }
+	}
+	protected override void OnResize(EventArgs e) { base.OnResize(e); if (scroll != null) Fit(); }
 
 	void Head(string t, float size) => flow.Controls.Add(new Label { Text = t, AutoSize = true, Font = Theme.F(size, FontStyle.Bold), ForeColor = Theme.Fg, Margin = new Padding(0, 10, 0, 2) });
 	Label Hint(string t, int w) { var l = new Label { Text = t, AutoSize = true, MaximumSize = new Size(w, 0), Font = Theme.F(8.5f), ForeColor = Theme.Dim, Margin = new Padding(0, 2, 0, 2) }; flow.Controls.Add(l); return l; }
 	TextBox Box(int w, bool multi)
 	{
 		var b = new TextBox { Width = w, Multiline = multi, Height = multi ? 70 : 26, ScrollBars = multi ? ScrollBars.Vertical : ScrollBars.None, BorderStyle = BorderStyle.FixedSingle, BackColor = Theme.Surface, ForeColor = Theme.Fg, Font = Theme.F(9f), Margin = new Padding(0, 2, 0, 2) };
+		if (multi) ProUi.DarkScroll(b); // 0.12.2-pro-panels: its scrollbar follows the theme too
 		flow.Controls.Add(b); return b;
 	}
 	FlowLayoutPanel Row() { var r = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, Margin = new Padding(0, 2, 0, 2) }; flow.Controls.Add(r); return r; }
@@ -154,6 +181,7 @@ internal sealed class PanelsPage : Panel
 		cfgState.Text = n == 0 ? "هنوز کانفیگ BPB ذخیره نشده" : $"{n} کانفیگ BPB ذخیره شده؛ حالت «{BpbPanel.ModeTitle}» از آن‌ها استفاده می‌کند";
 		foreach (var b in new[] { checkBtn, deployBtn, fetchBtn, pasteBtn, clearBtn, chooseBtn, testBtn, renameBtn, deleteBtn, buildBtn, settingsBtn }) if (b != null) b.Enabled = !busy;
 		if (cfgList != null) FillList();
+		if (scroll != null) Fit();
 	}
 
 	/// <summary>«انتخاب کانفیگ» rows: «خودکار» then every saved config with its last result; the chosen one marked ●.</summary>
@@ -165,7 +193,14 @@ internal sealed class PanelsPage : Panel
 		cfgList.BeginUpdate(); cfgList.Items.Clear();
 		cfgList.Items.Add((chosen == null ? "● " : "○ ") + BpbPro.AutoTitle);
 		var off = DateTimeOffset.Now.Offset;
-		foreach (var l in links) cfgList.Items.Add((chosen != null && BpbPanel.ServerKey(l) == BpbPanel.ServerKey(chosen) ? "● " : "○ ") + BpbPro.RowText(l, res.TryGetValue(BpbPanel.ServerKey(l), out var r) ? r : null, off));
+		// 0.12.2-pro-panels (owner screenshot): short two-line rows (number, protocol, address:port / ✓ exit ms or ✗), name + whole link in the tooltip
+		int num = 0;
+		foreach (var l in links)
+		{
+			var r = res.TryGetValue(BpbPanel.ServerKey(l), out var rr) ? rr : null;
+			var (top, bottom) = BpbPro.RowLines(++num, l, r, off);
+			cfgList.Items.Add(new ConfigList.Row { Top = top, Bottom = bottom, Tip = BpbPro.RowTip(l), Chosen = chosen != null && BpbPanel.ServerKey(l) == BpbPanel.ServerKey(chosen), Tone = r == null ? 0 : r.Ok ? 1 : -1 });
+		}
 		cfgList.SelectedIndex = sel >= 0 && sel < cfgList.Items.Count ? sel : (chosen == null ? 0 : links.FindIndex(l => BpbPanel.ServerKey(l) == BpbPanel.ServerKey(chosen)) + 1);
 		cfgList.EndUpdate();
 		pickState.ForeColor = Theme.Dim;
@@ -291,15 +326,15 @@ internal sealed class PanelsPage : Panel
 	/// <summary>Theme change: repaint every child with the current palette.</summary>
 	internal void ApplyTheme()
 	{
-		BackColor = flow.BackColor = Theme.Bg;
+		BackColor = flow.BackColor = scroll.BackColor = Theme.Bg;
 		void Walk(Control c)
 		{
 			foreach (Control x in c.Controls)
 			{
-				if (x is TextBox t) { t.BackColor = Theme.Surface; t.ForeColor = Theme.Fg; }
+				if (x is TextBox t) { t.BackColor = Theme.Surface; t.ForeColor = Theme.Fg; if (t.Multiline) ProUi.DarkScroll(t); }
 				else if (x is Button b) { b.BackColor = Theme.Surface2; b.ForeColor = Theme.Fg; b.FlatAppearance.BorderColor = Theme.Line; }
 				else if (x is ComboBox cb) { cb.BackColor = Theme.Surface; cb.ForeColor = Theme.Fg; }
-				else if (x is ListBox lb) { lb.BackColor = Theme.Surface; lb.ForeColor = Theme.Fg; }
+				else if (x is ListBox lb) { lb.BackColor = Theme.Surface; lb.ForeColor = Theme.Fg; ProUi.DarkScroll(lb); lb.Invalidate(); }
 				else if (x is LinkLabel) { }
 				else if (x is Label l) { if (l.ForeColor != Theme.Green && l.ForeColor != Theme.Red && l.ForeColor != Theme.Amber) l.ForeColor = l.Font.Bold ? Theme.Fg : Theme.Dim; }
 				else x.BackColor = Theme.Bg;
@@ -308,4 +343,66 @@ internal sealed class PanelsPage : Panel
 		}
 		Walk(this);
 	}
+}
+
+/// <summary>
+/// 0.12.2-pro-panels (owner screenshot 15:5x, «انتخاب کانفیگ» in the dark theme: long rows cut on the left and right, light background):
+/// the list draws its own rows in the theme's colours — two lines each, nothing wider than the list (an address that still does not fit
+/// ends with «…»), no horizontal scrollbar; the full name + link in a tooltip; its vertical scrollbar follows the theme (ProUi.DarkScroll).
+/// Row 0 «خودکار» is a plain string; config rows are <see cref="Row"/>.
+/// </summary>
+internal sealed class ConfigList : ListBox
+{
+	internal sealed class Row
+	{
+		internal string Top, Bottom, Tip; internal bool Chosen;
+		/// <summary>1 = last test ok, −1 = failed, 0 = not tested.</summary>
+		internal int Tone;
+		public override string ToString() => (Chosen ? "● " : "○ ") + Top + " • " + Bottom;
+	}
+	internal const int RowH = 38, Pad = 6;
+	readonly ToolTip tip = new() { AutoPopDelay = 20000, InitialDelay = 400, ReshowDelay = 200 };
+	int tipAt = -1;
+	public ConfigList()
+	{
+		DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = RowH; IntegralHeight = false; HorizontalScrollbar = false; BorderStyle = BorderStyle.FixedSingle;
+		RightToLeft = RightToLeft.No; // rows are drawn right-aligned here; the address line is left-to-right text
+		ProUi.DarkScroll(this);
+	}
+	protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); ItemHeight = RowH; }
+	/// <summary>The two lines of item i (row 0 «خودکار»: one line) and their colours.</summary>
+	internal (string Top, string Bottom, Color Bottomc) Lines(int i)
+	{
+		var it = i >= 0 && i < Items.Count ? Items[i] : null;
+		if (it is Row r) return ((r.Chosen ? "● " : "○ ") + r.Top, r.Bottom, r.Tone > 0 ? Theme.Green : r.Tone < 0 ? Theme.Red : Theme.Dim);
+		return (it?.ToString() ?? "", null, Theme.Dim);
+	}
+	protected override void OnDrawItem(DrawItemEventArgs e)
+	{
+		var g = e.Graphics; var b = e.Bounds;
+		bool sel = (e.State & DrawItemState.Selected) != 0;
+		using (var bg = new SolidBrush(sel ? Theme.Mix(Theme.Surface, Theme.Accent, 0.35f) : Theme.Surface)) g.FillRectangle(bg, b);
+		if (e.Index < 0) return;
+		var (top, bottom, bc) = Lines(e.Index);
+		var f = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.Right | TextFormatFlags.VerticalCenter;
+		var inner = new Rectangle(b.X + Pad, b.Y, Math.Max(1, b.Width - 2 * Pad), b.Height);
+		if (bottom == null) { TextRenderer.DrawText(g, top, Font, inner, Theme.Fg, f | TextFormatFlags.RightToLeft); }
+		else
+		{
+			int half = b.Height / 2;
+			TextRenderer.DrawText(g, top, Font, new Rectangle(inner.X, b.Y + 1, inner.Width, half), Theme.Fg, f);
+			TextRenderer.DrawText(g, bottom, Font, new Rectangle(inner.X, b.Y + half - 1, inner.Width, half), bc, f | TextFormatFlags.RightToLeft);
+		}
+		using (var pen = new Pen(Theme.Line)) g.DrawLine(pen, b.Left, b.Bottom - 1, b.Right, b.Bottom - 1);
+	}
+	protected override void OnPaintBackground(PaintEventArgs e) { using var bg = new SolidBrush(Theme.Surface); e.Graphics.FillRectangle(bg, ClientRectangle); }
+	protected override void OnMouseMove(MouseEventArgs e)
+	{
+		base.OnMouseMove(e);
+		int i = IndexFromPoint(e.Location);
+		if (i == tipAt) return;
+		tipAt = i;
+		tip.SetToolTip(this, i >= 0 && i < Items.Count && Items[i] is Row r ? r.Tip : "");
+	}
+	protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
 }

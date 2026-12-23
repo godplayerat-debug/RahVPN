@@ -423,6 +423,8 @@ internal static class FreeConfig
 		sb.Append("\"observatory\":{\"subjectSelector\":[\"f-\"],\"probeUrl\":" + J(ObserveUrl) + ",\"probeInterval\":" + J(ObserveInterval) + ",\"enableConcurrency\":true}}");
 		return sb.ToString();
 	}
+	/// <summary>0.12.2-pro-panels: the server hosts the engine xray dials (the same best + warm backups as EngineConfig), for the TUN's DNS bypass.</summary>
+	internal static string[] EngineHosts(IList<Link> ranked) => (ranked ?? new List<Link>()).Take(1 + Backups).Select(l => l.Host).Where(h => !string.IsNullOrEmpty(h)).Distinct().ToArray();
 	/// <summary>0.12.0-free-route: tag of the SOCKS outbound the free servers are dialed through (not matched by the balancer's «f-» selector).</summary>
 	internal const string ViaTag = "via";
 	internal static string Via(string outbound, int dialVia) => dialVia <= 0 || string.IsNullOrEmpty(outbound) || outbound[0] != '{' ? outbound

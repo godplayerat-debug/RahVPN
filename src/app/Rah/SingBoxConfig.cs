@@ -136,9 +136,41 @@ internal static class SingBoxConfig
 	/// <param name="cfPort">0.12.0-cf: SOCKS port of the Cloudflare front (rah-outline -mode cf) of a method combined with «مسیر کلادفلر»; TCP 80/443 to
 	/// Cloudflare's published ranges (CfPlan.Ranges) goes there (clean Cloudflare edge + ByeDPI, the method's tunnel on failure), the rest to proxy.
 	/// After the own-engine / app / private / foreign-exit / split / Iran rules; not in «only these through the tunnel» (other apps stay direct). 0 = off.</param>
+	/// <summary>
+	/// 0.12.2-pro-panels (owner field log 15:47, «کانفیگ‌های BPB»: TUN up, then 0/3 answers and «DNS نه» → E203, with exit CF and with exit DE):
+	/// the system's DNS went to «dns-remote» = DoH to 1.1.1.1 through the method's SOCKS. Through a BPB worker that never works: a Worker cannot
+	/// open a socket to a Cloudflare IP, BPB re-sends the connection to its proxy IP (another server: TLS for 1.1.1.1 fails there —
+	/// AuthenticationException / timeout in the field log; offline repro in workerd with the bundled worker.js v5.1.1: «1.1.1.1:443» refused →
+	/// retry «bpb.yousef.isegaro.com:443»), so no name resolved inside the tunnel. The BPB engine's remote DNS is Google's DoH on 8.8.8.8 —
+	/// not Cloudflare, so the worker dials it itself (same check for «8.8.8.8:443» in workerd: dialed directly).
+	/// </summary>
+	internal const string BpbRemoteDns = "8.8.8.8", RemoteDns = "1.1.1.1";
+	/// <summary>
+	/// 0.12.2-pro-panels: the server names an xray method dials (BPB: «*.workers.dev», a clean domain such as www.speedtest.net; free configs:
+	/// any domain) → a DNS rule to «dns-engine» (the uplink's resolver, outside the TUN). xray resolves them through Windows' DNS client (the
+	/// query leaves from svchost, not from xray.exe, so the own-engine rule does not catch it): without this rule the lookup went into the
+	/// TUN → dns-remote → through xray itself (a loop once the cached answer expires). IP addresses need nothing (xray.exe is outside the TUN).
+	/// Lower-cased, no IPs, no duplicates, only DNS-name characters; null when none.
+	/// </summary>
+	internal static string[] ServerDomains(System.Collections.Generic.IEnumerable<string> hosts)
+	{
+		var l = new System.Collections.Generic.List<string>();
+		foreach (var h0 in hosts ?? new string[0])
+		{
+			var h = (h0 ?? "").Trim().Trim('[', ']').TrimEnd('.').ToLowerInvariant();
+			if (h.Length == 0 || h.Length > 253 || System.Net.IPAddress.TryParse(h, out _) || !h.Contains(".")) continue;
+			if (h.Any(ch => !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '.' || ch == '_'))) continue;
+			if (!l.Contains(h)) l.Add(h);
+		}
+		return l.Count > 0 ? l.ToArray() : null;
+	}
+
+	/// <param name="remoteDns">0.12.2-pro-panels: server of «dns-remote» (through the method); null = 1.1.1.1 (BPB: <see cref="BpbRemoteDns"/>).</param>
+	/// <param name="engineHosts">0.12.2-pro-panels: server names of the method's own engine, resolved outside the TUN (<see cref="ServerDomains"/>).</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0,
+		string remoteDns = null, string[] engineHosts = null)
 	{
 		engineDns = PickEngineDns(new[] { engineDns });
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
@@ -173,9 +205,12 @@ internal static class SingBoxConfig
 		string splitDnsRules = "", splitRoute = "";
 		if (apps.Length > 0) { splitDnsRules += $", {{ \"process_name\": {J(apps)}, \"server\": \"{splitDns}\" }}"; splitRoute += $",\n      {{ \"process_name\": {J(apps)}, \"outbound\": \"{splitOut}\" }}"; }
 		if (doms.Length > 0) { splitDnsRules += $", {{ \"domain_suffix\": {J(doms)}, \"server\": \"{splitDns}\" }}"; splitRoute += $",\n      {{ \"domain_suffix\": {J(doms)}, \"outbound\": \"{splitOut}\" }}"; }
-		string remoteDns = dnsViaProxyUdp
-			? "{ \"type\": \"udp\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }"
-			: "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }";
+		string rdns = string.IsNullOrEmpty(remoteDns) ? RemoteDns : remoteDns;
+		string remoteDnsSrv = dnsViaProxyUdp
+			? $"{{ \"type\": \"udp\", \"tag\": \"dns-remote\", \"server\": \"{rdns}\", \"detour\": \"proxy\" }}"
+			: $"{{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"{rdns}\", \"detour\": \"proxy\" }}";
+		var hosts = ServerDomains(engineHosts);
+		string hostDns = hosts != null ? $", {{ \"domain\": {J(hosts)}, \"server\": \"dns-engine\" }}" : "";
 		string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ? ", \"route_exclude_address\": " + J(excludeRoutes) : "";
 		string selfDns = $", {{ \"process_name\": [{self}], \"server\": \"dns-remote\" }}";
 		bool hybrid = hybridGooglePort > 0;
@@ -201,12 +236,12 @@ internal static class SingBoxConfig
   "log": { "level": "warn", "timestamp": true },
   "dns": {
     "servers": [
-      {{remoteDns}},
+      {{remoteDnsSrv}},
       { "type": "udp", "tag": "dns-direct", "server": "178.22.122.100", "detour": "direct-dns" },
       { "type": "udp", "tag": "dns-engine", "server": "{{engineDns}}", "detour": "direct-dns" },
       { "type": "local", "tag": "dns-local" }
     ],
-    "rules": [{ {{procs}}, "server": "dns-engine" }{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}],
+    "rules": [{ {{procs}}, "server": "dns-engine" }{{hostDns}}{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}],
     "final": "{{(only ? "dns-direct" : "dns-remote")}}",
     "strategy": "ipv4_only"
   },

@@ -95,6 +95,22 @@ internal static class BpbPro
 		return $"{name} • {l.Proto} {l.Host}:{l.Port} • {last}";
 	}
 
+	/// <summary>
+	/// 0.12.2-pro-panels (owner screenshot 15:5x: rows like «… ja3sax9x.godplayerat.workers.dev:443» and «IPv4 : 443 · vless…» cut on both sides):
+	/// a short two-line row of «انتخاب کانفیگ». Top (left-to-right): «{n}. {proto} {address}:{port}» (IPv6 in [ ]); bottom: «✓ {exit} · {ms} ms · {HH:mm}»,
+	/// «✗ {reason}» or «آزمون نشده». The name and the whole link go to the tooltip (<see cref="RowTip"/>).
+	/// </summary>
+	internal static (string Top, string Bottom) RowLines(int n, FreeConfig.Link l, Result r, TimeSpan utcOffset)
+	{
+		string host = (l.Host ?? "").Contains(":") ? "[" + l.Host + "]" : l.Host;
+		string bottom = r == null ? NotTested
+			: r.Ok ? $"✓ {r.Detail} · {r.Ms} ms · {DateTimeOffset.FromUnixTimeSeconds(r.At).ToOffset(utcOffset):HH:mm}"
+			: $"✗ {r.Detail}";
+		return ($"{n}. {l.Proto} {host}:{l.Port}", bottom);
+	}
+	/// <summary>0.12.2-pro-panels: tooltip of a «انتخاب کانفیگ» row: the name, then the whole link.</summary>
+	internal static string RowTip(FreeConfig.Link l) => (string.IsNullOrWhiteSpace(l.Name) ? "بی‌نام" : l.Name.Trim()) + "\n" + l.Raw;
+
 	internal static void SaveConfigs(string dir, IEnumerable<FreeConfig.Link> links)
 	{
 		Directory.CreateDirectory(dir);

@@ -19,6 +19,19 @@ internal static class ProUi
 		Text = title, Width = w, Height = h, StartPosition = FormStartPosition.CenterParent, RightToLeft = RightToLeft.Yes, RightToLeftLayout = true,
 		BackColor = Theme.Bg, ForeColor = Theme.Fg, Font = Theme.F(9f), MinimizeBox = false, MaximizeBox = false, ShowIcon = false, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.Sizable,
 	};
+	[System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string idList);
+	/// <summary>
+	/// 0.12.2-pro-panels (owner screenshot: light boxes in the dark theme): a list / multi-line box's native scrollbar in the theme's colours
+	/// (Windows 10 1809+ «DarkMode_Explorer»; light theme = the normal look). Applied now or when the window handle is made; no-op elsewhere.
+	/// </summary>
+	internal static void DarkScroll(Control c)
+	{
+		if (c == null) return;
+		void Apply() { try { SetWindowTheme(c.Handle, Theme.Dark ? "DarkMode_Explorer" : "Explorer", null); } catch { } }
+		if (c.IsHandleCreated) Apply();
+		else if (!(c.Tag is string t && t == DarkTag)) { c.Tag = DarkTag; c.HandleCreated += (s, e) => Apply(); }
+	}
+	const string DarkTag = "rah-dark-scroll";
 	internal static FlowLayoutPanel Flow() => new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, RightToLeft = RightToLeft.Yes, Padding = new Padding(12, 8, 12, 8), BackColor = Theme.Bg };
 	internal static Label Label(Control p, string t, bool bold = false, int w = 0)
 	{

@@ -1,7 +1,7 @@
 # HANDOFF — Pro options + Panels (BPB) — branch feature/pro-panels-0.12.2
 
 Created 2026-12-22 22:27 Tehran (+03:30). Base = feature/android-0.12.0 head (= 0.12.0 release code: Windows 0f5f22e content, Android ea4ffcd).
-STATUS: Windows implemented (see STATUS LOG, newest first). Latest: pro features + BPB connect re-verification 2026-12-23 14:50 (pro-final, full CI pending).
+STATUS: Windows implemented (see STATUS LOG, newest first). Latest: 2026-12-23 16:00 BPB system-traffic (TUN) fix in progress (bpb-tun-fix).
 
 ## Shared decisions (Windows worker, 2026-12-22 22:40; Android agent: follow these exactly)
 Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workflows/rahvpn.yml, root docs) on THIS branch; Android (android/**,
@@ -177,6 +177,29 @@ Verified offline under node (bundled worker.js v5.1.1, fake KV, fetch stubbed): 
   BPB panel cookie is `Secure` → send `Cookie: jwtToken=…` by hand (Windows HttpClientHandler UseCookies=false). After password reset the panel clears the cookie.
 - Results rows from a pick: stage-1 no answer → fail «دست‌دهی TCP/TLS جواب نداد»; stage 2 no answer → fail «از داخل Xray جواب نداد»; wrong exit → fail «خروجی XX»; ok → loc.
 
+### UPDATE 2026-12-23 16:00 (Windows worker, BPB system-traffic fix; Android: please match)
+Owner field log 15:47 (Windows 0.12.2+2e8a579, «کانفیگ‌های BPB», 4 tries, exit CF and exit DE/WAW): engine + in-method e2e OK, TUN up, then system
+traffic 0/3 and «DNS نه» → E203. ROOT CAUSE: the TUN's system DNS = DoH to **1.1.1.1** through the method. A Cloudflare Worker cannot open a socket
+to a Cloudflare IP; BPB v5.1.1 re-sends it to its proxy IP (another server) → TLS for 1.1.1.1 fails there (field: AuthenticationException /
+timeout) → no name resolves inside the tunnel → every name target fails (SocketException). Reproduced offline in workerd with the bundled
+worker.js: «DIAL 1.1.1.1:443 (refused) → retry → DIAL bpb.yousef.isegaro.com:443», while «8.8.8.8:443» and «www.gstatic.com:80» are dialed directly.
+Decisions (both platforms, BPB mode only unless said):
+- System DNS through the BPB engine = DoH **8.8.8.8** (Google; not a Cloudflare IP). Windows: SingBoxConfig.BpbRemoteDns. Android: whatever DNS the
+  BPB VPN path sends through xray must not be 1.1.1.1/1.0.0.1 (or any Cloudflare IP) — use 8.8.8.8 (DoH or TCP).
+- Server names of the engine xray (BPB and free configs: best + 3 warm backups, e.g. *.workers.dev, clean domains) are resolved OUTSIDE the TUN
+  (Windows: sing-box DNS rule domain → dns-engine; SingBoxConfig.ServerDomains, FreeConfig.EngineHosts). Android: the app's own xray is excluded
+  from the VPN (addDisallowedApplication) — check its resolver does not go through the tunnel.
+- TUN / system check targets for BPB: www.cloudflare.com trace + www.gstatic.com 204 only (no https://1.1.1.1 — never answers via BPB).
+  A trace passes with the Psiphon rule (not your own IP, not IR); a 204 **by name** (DNS through the tunnel answered) passes too (the worker's
+  own egress, same as the engine check's «CF»). Windows: TunPath.Bpb, TunProbe.BpbTargets / TargetsFor, TunCheck.Accept.
+- Log label of the system check = «BPB» (Free configs: «کانفیگ رایگان»), never «Psiphon» (TunCheck.Label).
+- Ping of the BPB method: HEAD to **www.gstatic.com:80** (not 1.1.1.1:80, a Cloudflare IP) and at least **5 s** from its connect
+  (RaceProbe.BpbPingHost / PingFloorMs / PingFloorWait) — it was always «اندازه‌گیری نشد».
+- UDP: rejected in the TUN for BPB (the worker carries only VLESS DNS) so QUIC falls back to TCP at once (Candidate.UdpOk).
+- «انتخاب کانفیگ» rows: two lines, top «{n}. {proto} {address}:{port}» (left-to-right, IPv6 in [ ], ends with … if still too long), bottom
+  «✓ {exit} · {ms} ms · {HH:mm}» / «✗ {reason}» / «آزمون نشده» (green / red / dim); name + full link in a tooltip (Android: long-press or
+  second text line). BpbPro.RowLines / RowTip. Lists / text boxes in the theme's colours (dark scrollbars), no horizontal scroll, nothing cut.
+
 ## Owner request (2026-12-22, verbatim intent)
 1. Drop Opera. The Opera work (feature/opera-exit-0.12.1, green c873a04) is ABANDONED — do not merge it; this branch is based on 0.12.0 without Opera.
 2. Settings: add an on/off switch «گزینه‌های حرفه‌ای» (default OFF). OFF = app exactly as 0.12.0.
@@ -195,6 +218,11 @@ Verified offline under node (bundled worker.js v5.1.1, fake KV, fetch stubbed): 
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 16:00 (Windows worker bpb-tun-fix): owner field log 15:47 (E203 after TUN up in «کانفیگ‌های BPB», exit CF and DE). Root cause found +
+  reproduced offline (see «UPDATE 2026-12-23 16:00» above): system DNS via DoH 1.1.1.1 through the worker → proxy IP. Code (WIP, [skip ci]):
+  SingBoxConfig (BpbRemoteDns 8.8.8.8, ServerDomains → dns-engine), TunCheck (TunPath.Bpb, BpbTargets, Label), Engines (path/targets/label,
+  ServerHosts, UdpOk, BPB ping host + floor), RaceProbe, FreeConfig.EngineHosts, ProPanels (ScrollBody page, ConfigList two-line owner-drawn rows,
+  dark scrollbars), BpbPro.RowLines/RowTip, ProDialogs ProUi.DarkScroll. Next: tests (tuntest/protest/uitest + REPRO) + mutants, full CI.
 - 2026-12-23 15:30 (Windows worker pro-final): CI «RahVPN build and test» 51317857865 on 2e8a579 (code commit) running: unit-pro ✓ (ALL PRO CHECKS OK,
   ALL 184 PRO MUTANTS KILLED, 15 min), unit-cf / unit-go / unit-free / worker-test ✓; build-test, unit-race, unit-stab running. Local linux: all 184 killed too.
 - 2026-12-23 15:55 (Windows worker pro-final): CI run 51314430939 (8c45bf9) FAILED → cancelled: (a) unit-pro: protest «panel.txt keeps uuid / trpass»

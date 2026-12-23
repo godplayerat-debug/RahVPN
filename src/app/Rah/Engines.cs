@@ -178,6 +178,11 @@ internal sealed class Candidate : IDisposable
 	/// <summary>0.12.2-pro-panels: «کانفیگ‌های BPB» — a Free-style xray whose links are the user's saved BPB configs (BpbPanel.LoadConfigs), own port and folder.</summary>
 	internal bool BpbConfigs;
 	/// <summary>
+	/// 0.12.2-pro-panels: server names the xray of «کانفیگ رایگان» / «کانفیگ‌های BPB» dials (the best + warm backups of FreeConfig.EngineConfig);
+	/// resolved outside the TUN (SingBoxConfig.ServerDomains), set when the engine config is written.
+	/// </summary>
+	internal string[] ServerHosts;
+	/// <summary>
 	/// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as a manual exit like Psiphon / NAT64 — the xray (picked free config) this
 	/// method needs first: WARP through it (aether --upstream), the hybrid «مستقیم» part from it, or the Outline / Direct exit through it
 	/// (xray dialing through rah-outline's bypass). null = none.
@@ -771,6 +776,7 @@ internal sealed class Candidate : IDisposable
 			}
 			var cfg = Path.Combine(dir, Name == "free" ? "xray-free.json" : $"xray-{Name}.json");
 			File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia), new UTF8Encoding(false));
+			ServerHosts = FreeConfig.EngineHosts(o.Ranked);
 			lock (pl) { args = $"run -c \"{cfg}\""; }
 			PeerNote = $"{o.Ranked[0].Proto} {o.Ranked[0].Host} + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان";
 			Stage = "اتصال کانفیگ انتخاب‌شده";
@@ -836,6 +842,7 @@ internal sealed class Candidate : IDisposable
 			}
 			var cfg = Path.Combine(dir, "xray-bpb.json");
 			File.WriteAllText(cfg, FreeConfig.EngineConfig(use, Port), new UTF8Encoding(false));
+			ServerHosts = FreeConfig.EngineHosts(use); // 0.12.2-pro-panels: «*.workers.dev» / clean domains resolved outside the TUN
 			lock (pl) { args = $"run -c \"{cfg}\""; }
 			PeerNote = $"{use[0].Proto} {use[0].Host} + {Math.Min(FreeConfig.Backups, use.Count - 1)} پشتیبان";
 			Stage = chosen != null ? "اتصال کانفیگ BPB انتخاب‌شده (دستی)" : "اتصال کانفیگ BPB انتخاب‌شده";
@@ -1172,7 +1179,8 @@ internal sealed class Candidate : IDisposable
 
 	/// <summary>0.11.6: خروجی UDP را می‌برد؟ پراکسی Psiphon فقط TCP است (WARP از داخل Psiphon، یعنی Reverse، UDP را با MASQUE می‌برد).</summary>
 	/// 0.12.0-free-route: the Outline / Direct free-config exit relays through rah-outline (TCP only) → no UDP either.
-	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch;
+	/// 0.12.2-pro-panels: a BPB worker carries no UDP (only DNS of VLESS) → «کانفیگ‌های BPB» rejects UDP (QUIC falls back to TCP at once).
+	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch && !BpbConfigs;
 
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
 	internal bool EngineAlive => (Outline
@@ -1572,7 +1580,7 @@ internal sealed class Tunnel : IDisposable
 				// 0.11.6: «خارجی» از خروجی واقعی همین اتصال (loc)، نه فقط برچسب روش
 				var en = judge.Connected(c.Name, RaceJudge.IsForeignExit(c.Foreign, c.Trace?.Loc), clock.Elapsed, c.Trace?.IsWarp == true);
 				byEntry[en] = c;
-				pings[en] = RaceProbe.PingAsync(c.Port, ct); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
+				pings[en] = RaceProbe.PingAsync(c.Port, ct, host: RaceProbe.PingHostFor(c.BpbConfigs)); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
 				if (firstOne && pending.Count > 0)
 					log.Report($"مرحلهٔ ۱ (پینگ): تا ثانیهٔ {judge.Phase1End.Value.TotalSeconds:0} روش‌های دیگر هم فرصت دارند");
 				// 0.12.0-conn-time: a second family connected → phase 1 ends earlier to leave room for phase 2 (full scan / pick floor)
@@ -1596,6 +1604,10 @@ internal sealed class Tunnel : IDisposable
 				var hardLeft = budget.Left(clock.Elapsed);
 				if (budget.Total.HasValue) hard.CancelAfter(hardLeft);
 				try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(plan.PingWait, hard.Token)); } catch (OperationCanceledException) { }
+				// 0.12.2-pro-panels (owner field log 15:47: «پینگ: bpb اندازه‌گیری نشد»): the BPB pick uses the whole scan time, so no ping wait was
+				// left; its single method gets RaceProbe.PingFloorMs from its own connect (outside the hard cap — there is no other method to wait for)
+				var floorWait = RaceProbe.PingFloorWait(judge.Entries.Where(e => byEntry[e].BpbConfigs).Select(e => e.ConnectedAt), clock.Elapsed);
+				if (floorWait > TimeSpan.Zero && !Task.WhenAll(pings.Values).IsCompleted) try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(floorWait, ct)); } catch (OperationCanceledException) { }
 				// 0.12.0-throttle: a ping still in flight (no ping wait left after the scan-time cap) is «not measured», not «no answer»
 				foreach (var kv in pings) kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion, kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1);
 				log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}")));
@@ -1724,20 +1736,21 @@ internal sealed class Tunnel : IDisposable
 			{
 				bool engineDirect = c.EngineDirect; // 0.12.0-free-route: not the free-config exit (traffic enters xray)
 				// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp، نه Psiphon
-				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch);
+				// 0.12.2-pro-panels: «کانفیگ‌های BPB» has its own path (no 1.1.1.1 target, the worker's 204 counts — TunPath.Bpb)
+				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.BpbConfigs);
 				var sb = singBox;
 				// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم.
 				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده
 				var v = lastV = new TunVerify
 				{
-					Path = path, Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before,
+					Path = path, Targets = TunProbe.TargetsFor(path), Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before,
 					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : null,
 					Dead = () => sb.Exited,
 					WindowMs = Math.Min(TunCheck.WindowMs(path), windowMs),
 					Progress = m => log.Report("… " + m),
 				};
 				var got = await v.RunAsync(t);
-				log.Report($"آزمون عبور ترافیک سیستم ({path}{(c.Nat64Active ? "، NAT64" : "")}): {v.Summary()}");
+				log.Report($"آزمون عبور ترافیک سیستم ({TunCheck.Label(path, c.Free)}{(c.Nat64Active ? "، NAT64" : "")}): {v.Summary()}");
 				return got;
 			},
 			StopTun = () => Task.Run(() => StopTun(log)),
@@ -1819,7 +1832,8 @@ internal sealed class Tunnel : IDisposable
 		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
 		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct, recovery);
 		c.CfFront = cfUp;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp)), new UTF8Encoding(false)); }
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp),
+			remoteDns: c.BpbConfigs ? SingBoxConfig.BpbRemoteDns : null, engineHosts: c.ServerHosts), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();
