@@ -7,6 +7,31 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-23 15:52 (Android agent, final): CI run 2 on ecc0f84: «RahVPN Android» 51324130897 = build ✓, mutants 8/8 ✓ (no survivors, no Maven 429),
+  emulator-test ✓ (incl. the scrolled «پنل‌ها» choice block; SPLIT_APP_ONLY_NOT_VERIFIED did not repeat), cycles (before) ✓, cycles (after) still
+  running at push time; «RahVPN build and test» 51324130933: worker-test / unit-cf / unit-free / unit-go ✓, unit-stab ✗ = Windows stability timing
+  check «REPRO: direct-internet probe returns at the first answer … old 3005 ms, new 2183 ms» on the hosted runner (Windows code, untouched by this
+  branch) — runner timing, rerun on the final commit.
+  BPB PANEL SETTINGS SAVE «200 but re-read shows old values» = OFFLINE HARNESS BUG, NOT the app and NOT the panel. worker.js v5.1.1 nn()
+  (PUT /panel/update-settings): validate lr() → Promise.all([de(env, body) = merge body over KV proxySettings over defaults, per key list of 75 keys,
+  + panelVersion "5.1.1", kv.put("proxySettings"); oe(body) = redeploy via api.cloudflare.com ONLY when one of vlUUID/trPass/securePath/proxyIpMode/
+  proxyIPs/prefixes/fallback/dohUrl changed (se() compares EMBEDED_SETTINGS)]). GET /panel/settings = ue(): kv.get("proxySettings", {type:"json"}) and
+  `if (t.panelVersion !== "5.1.1") t = de(env)` (= reset to defaults), returned as {...KV settings, ...EMBEDED_SETTINGS minus account keys}. The
+  harness KV stub (main.js in /tmp/andwd and /workspace/work/bpbe2e) only parsed JSON for get(k, "json"), not get(k, {type:"json"}) → the worker got
+  a STRING, panelVersion undefined → every GET rewrote proxySettings with the defaults (also why plain curl showed it). Real Workers KV accepts
+  {type:"json"}. With the stub fixed (t === "json" || t?.type === "json"; copy /workspace/work/and/e2e/harness-main-fixed.js) curl PUT → GET
+  shows the new values, and the APP code (BpbPanelApi.Session/read/save, /workspace/work/and/e2e/Api3.kt) round-trips cleanIPs/bypassIran/ports/
+  fingerprint correctly → no app change needed (body = full proxySettings minus DERIVED, application/json, jwtToken cookie = what the panel expects).
+  Real-panel notes: the 8 embedded keys above only change after BPB's own redeploy (needs the panel's stored apiToken; app already warns); Workers KV is
+  eventually consistent (a re-read from another edge can lag up to ~60 s). RESET-SETTINGS 500 offline = harness only: an() always runs oe(null) =
+  redeploy through api.cloudflare.com (blocked offline → "offline" is not JSON); on a real panel it resets KV to defaults and redeploys with
+  proxyIpMode proxyip / proxyIPs [] / prefixes [] / fallback "" / dohUrl "" (keeps vlUUID, trPass, securePath → sub URL unchanged). Note: de() runs in
+  parallel, so if the real redeploy fails the KV part is already reset while the app shows E150.
+  COSMETIC FIX: BPB 400 «Validation Error» sends the panel's English label as field («Ports», «Clean IPs - Domains», …), not the key → the app showed
+  «Ports (Ports)». BpbFields.errLabel(): known key → «label (key)», BPB label (all 25 names in worker.js v5.1.1, BpbFields.ERR_LABELS) → «Persian label
+  (BPB name)», unknown → the name once. E.g. «پورت‌ها (Ports): At least one TLS port should be selected.». BpbProTest extended (real BPB body, unknown
+  name, every BPB field name mapped); dbgmutants +3 (bpb-err-field-doubled / -no-persian / -key-ignored) → 3/3 killed locally (kmut.py); local unit
+  tests 173 green (only PortTest.flagEmoji, local-only). Final commit + its CI ids: see the next entry / report.
 - 2026-12-23 15:45 (Android agent): CI run 1 «RahVPN Android» 51316623417 (41605d0) = failure, fixed and pushed again (run 2 id in the next entry):
   build ✓ (unit tests incl. BpbProTest, xray -test OK for bpb-builder-frag / -plain / -scan + all older configs), cycles before ✓, mutants 5 of 8 ✓;
   (a) mutants (2/8): Maven Central 429 «Too Many Requests» while gradle resolved deps = infra, not code; (b) mutants (6/8): bpb-panel-no-creds +

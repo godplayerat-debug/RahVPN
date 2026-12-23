@@ -366,7 +366,15 @@ class BpbProTest {
         assertTrue(BpbPanelApi.save(w, base, "J1", r).ok)
         val badPorts = LinkedHashMap(r).apply { put("ports", listOf(70000.0)) }
         val v = BpbPanelApi.save(w, base, "J1", badPorts)
-        assertEquals("E150", v.code); assertEquals("پورت‌ها (ports): Invalid port، At least one TLS port", v.detail); assertEquals("ذخیرهٔ تنظیمات پنل BPB ناموفق", Err.title("E150"))
+        assertEquals("E150", v.code); assertEquals("پورت‌ها (ports): Invalid port، At least one TLS port", v.detail)
+        // BPB v5.1.1 sends its English panel label as «field» (not the key): Persian label + that name once, unknown names once
+        assertEquals("پورت‌ها (Ports): At least one TLS port should be selected.", BpbPanelApi.validation("{\"success\":false,\"status\":400,\"message\":\"Validation Error\",\"body\":[{\"field\":\"Ports\",\"message\":[\"At least one TLS port should be selected.\"]}]}"))
+        assertEquals("IP / دامنهٔ تمیز (Clean IPs - Domains): Invalid IPs or Domains.\nNew Field: x", BpbPanelApi.validation("{\"body\":[{\"field\":\"Clean IPs - Domains\",\"message\":[\"Invalid IPs or Domains.\"]},{\"field\":\"New Field\",\"message\":\"x\"}]}"))
+        for (n in listOf("Anti Sanction DNS", "Chain Proxy", "Clean IPs - Domains", "Custom CDN Addresses", "Custom CDN", "Custom Domain", "ECH Server Name", "External Raw subscriptions",
+            "Fallback Domain", "Local DNS", "MahsaNG Noise", "NAT64 Prefixes", "Panel - Subscriptions Path", "Ports", "Proxy IPs - Domains", "Remote DNS", "Remote Settings URL",
+            "Routing Custom Rules", "Routing Sanction Rules", "Underlying DoH URL", "Upstream Proxy", "Warp Endpoints", "Warp Remote DNS", "Xray Noise Delay", "Xray Noise Packet"))
+            assertTrue("BPB field name $n has a Persian label", BpbFields.errLabel(n).endsWith(" ($n)") && BpbFields.errLabel(n) != "$n ($n)")
+        assertEquals("ذخیرهٔ تنظیمات پنل BPB ناموفق", Err.title("E150"))
         assertTrue(BpbPanelApi.post(w, base, "J1", "reset-settings").ok); assertTrue(BpbPanelApi.post(w, base, "J1", "update-warp").ok)
         assertEquals("401", BpbPanelApi.post(w, base, "x", "update-warp").code)
         assertEquals(listOf("jwtToken=J1"), listOf(BpbPanelApi.jwt(listOf("a=b", "jwtToken=J1; Path=/"))).map { "jwtToken=$it" })

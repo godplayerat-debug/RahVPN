@@ -359,3 +359,6 @@ FreeConfigScan.kt|||pro-bpb-check-no-grace|||val left = maxOf(0, minOf(graceMs, 
 FreeConfigScan.kt|||pro-bpb-check-204-first|||            if (t.isDone && t.get().first >= 0) return t.get()|||            if (false) return t.get()
 BpbPanel.kt|||pro-probe-tries-three|||const val PROBE_TRIES = 6|||const val PROBE_TRIES = 3
 BpbPro.kt|||pro-builder-empty-sni|||val sni = s.sni.trim().ifEmpty { host }|||val sni = s.sni.trim()
+BpbPro.kt|||bpb-err-field-doubled|||    fun errLabel(field: String) = (of(field)?.label ?: ERR_LABELS[field])?.let { "$it ($field)" } ?: field|||    fun errLabel(field: String) = "${label(field)} ($field)"
+BpbPro.kt|||bpb-err-field-no-persian|||    fun errLabel(field: String) = (of(field)?.label ?: ERR_LABELS[field])?.let { "$it ($field)" } ?: field|||    fun errLabel(field: String) = of(field)?.label?.let { "$it ($field)" } ?: field
+BpbPro.kt|||bpb-err-field-key-ignored|||    fun errLabel(field: String) = (of(field)?.label ?: ERR_LABELS[field])?.let { "$it ($field)" } ?: field|||    fun errLabel(field: String) = ERR_LABELS[field]?.let { "$it ($field)" } ?: field

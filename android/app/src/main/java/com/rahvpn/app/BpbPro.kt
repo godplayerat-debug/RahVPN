@@ -198,7 +198,7 @@ object BpbPanelApi {
     fun validation(body: String?): String {
         val b = (MiniJson.parse(body) as? Map<*, *>)?.get("body") as? List<*> ?: return msg(body)
         return b.mapNotNull { e -> (e as? Map<*, *>)?.let { m -> val f = m["field"]?.toString() ?: "?"
-            val ms = (m["message"] as? List<*>)?.joinToString("، ") { it.toString() } ?: m["message"]?.toString().orEmpty(); "${BpbFields.label(f)} ($f): $ms" } }.joinToString("\n")
+            val ms = (m["message"] as? List<*>)?.joinToString("، ") { it.toString() } ?: m["message"]?.toString().orEmpty(); "${BpbFields.errLabel(f)}: $ms" } }.joinToString("\n")
     }
     fun save(w: Web, base: String, jwt: String, settings: Map<String, Any?>): Out<Unit> {
         val r = w.call("PUT", "$base/panel/update-settings", "jwtToken=$jwt", saveBody(settings))
@@ -311,6 +311,18 @@ object BpbFields {
     val SECTIONS = listOf(GENERAL, PROXY_IP, ECH, CDN, FRAG, SUBS, WARP, ROUTING)
     fun of(key: String) = ALL.firstOrNull { it.key == key }
     fun label(key: String) = of(key)?.label ?: key
+    /** نام‌های فیلد در پاسخ 400 «Validation Error» پنل BPB v5.1.1 (برچسب انگلیسی صفحهٔ پنل، نه کلید) → برچسب فارسی. */
+    val ERR_LABELS = mapOf(
+        "Remote DNS" to "DNS راه دور", "Local DNS" to "DNS محلی", "Anti Sanction DNS" to "DNS ضد تحریم", "Warp Remote DNS" to "DNS راه دور WARP",
+        "Clean IPs - Domains" to "IP / دامنهٔ تمیز", "Proxy IPs - Domains" to "Proxy IP / دامنه", "NAT64 Prefixes" to "پیشوندهای NAT64",
+        "Warp Endpoints" to "Endpointها", "Ports" to "پورت‌ها", "Custom Domain" to "دامنهٔ اختصاصی", "Fallback Domain" to "دامنهٔ جایگزین (fallback)",
+        "Underlying DoH URL" to "DoH زیرین", "Panel - Subscriptions Path" to "مسیر پنل و اشتراک", "Upstream Proxy" to "پراکسی TCP بالادستی",
+        "Chain Proxy" to "پراکسی زنجیره‌ای", "Custom CDN" to "CDN اختصاصی", "Custom CDN Addresses" to "CDN اختصاصی — نشانی‌ها",
+        "ECH Server Name" to "نام سرور ECH", "External Raw subscriptions" to "اشتراک‌های خام بیرونی", "Remote Settings URL" to "نشانی تنظیمات راه دور",
+        "Routing Custom Rules" to "قوانین مسیریابی سفارشی", "Routing Sanction Rules" to "دامنه‌های ضد تحریم", "MahsaNG Noise" to "نویز MahsaNG",
+        "Xray Noise Packet" to "نویزهای UDP در Xray — بسته", "Xray Noise Delay" to "نویزهای UDP در Xray — تأخیر")
+    /** «برچسب فارسی (نام BPB)»؛ نام ناشناخته فقط یک بار (نه «Ports (Ports)»). */
+    fun errLabel(field: String) = (of(field)?.label ?: ERR_LABELS[field])?.let { "$it ($field)" } ?: field
 
     /** مقدار تنظیم → متن خانهٔ فرم. */
     fun text(f: F, v: Any?): String = when (f.type) {
