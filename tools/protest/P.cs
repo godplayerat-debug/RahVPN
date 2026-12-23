@@ -19,7 +19,7 @@ namespace Rah
 	internal static class Paths { internal static readonly string Root = Path.Combine(Path.GetTempPath(), "rahvpn-protest"); }
 	internal static class MainForm { internal const string Version = "0.12.2-test"; }
 
-	static class P
+	static partial class P
 	{
 		static int fail;
 		static void Ok(string name, bool cond, string detail = "")
@@ -343,9 +343,9 @@ namespace Rah
 			Ok("engine: Mode.Bpb = one xray candidate on its own port, never in Auto", eng.Contains("if (m == Mode.Bpb)\n\t\t{\n\t\t\tif (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(true, \"bpb\", BpbPanel.EnginePort) { BpbConfigs = true });\n\t\t\treturn l;\n\t\t}") && !eng.Contains("Mode.Auto, Mode.Bpb") && !eng.Contains("auto, Mode.Bpb"));
 			Ok("engine: RunAsync → RunBpbAsync before the free path", eng.Contains("\t\tif (BpbConfigs) return await RunBpbAsync(ct);\n\t\tif (Free) return await RunFreeAsync(ct);"));
 			Ok("engine: no saved configs → E138", eng.Contains("if (links.Count == 0) { Why = Err.Note(BpbPanel.NoConfigs,"));
-			Ok("engine: pick over the saved links only (no country)", eng.Contains("var links = BpbPanel.LoadConfigs(dir);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, \"\", budget, ct, links);") && eng.Contains("var dir = BpbPanel.Dir(Paths.Root);"));
+			Ok("engine: pick over the saved links only (no country)", eng.Contains("var links = BpbPanel.LoadConfigs(dir);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, \"\", budget, ct, links, BpbPanel.ProbeTries);") && eng.Contains("var dir = BpbPanel.Dir(Paths.Root);"));
 			Ok("engine: nothing worked → E139", eng.Contains("Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ScanWhy(o.Why)"));
-			Ok("engine: best + backups on the BPB port, own config file", eng.Contains("var cfg = Path.Combine(dir, \"xray-bpb.json\");") && eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port), new UTF8Encoding(false));"));
+			Ok("engine: best + backups on the BPB port, own config file", eng.Contains("var cfg = Path.Combine(dir, \"xray-bpb.json\");") && eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(use, Port), new UTF8Encoding(false));") && eng.Contains("use = o.Ranked;"));
 			Ok("engine: non-Iranian exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(\"\", t.Loc))"));
 			Ok("engine: xray.exe required for the mode", eng.Contains("if (mode == Mode.Bpb && !File.Exists(Paths.Engine(\"xray.exe\"))) throw new RahException(Err.EngineMissing, \"xray.exe\");"));
 			Ok("engine: title «کانفیگ‌های BPB», never «مستقیم»", eng.Contains("internal string BaseTitle => BpbConfigs ? BpbPanel.ModeTitle : Free ? \"کانفیگ رایگان\""));
@@ -371,6 +371,7 @@ namespace Rah
 			Ok("CI: unit-pro job gates the universal zip", yml.Contains("unit-pro:") && yml.Contains("./tools/promutants.ps1") && Regex.IsMatch(yml, "windows-universal:[^\\n]*\\n[^\\n]*\\n\\s*needs: \\[[^\\]]*unit-pro"));
 			Ok("CI: 0.12.2 test build names", yml.Contains("RahVPN-0.12.2-test-Windows-x64.zip") && yml.Contains("-like '0.12.2*'") && !yml.Contains("RahVPN-0.12.0-test"));
 
+			await Pro2(root);
 			Console.WriteLine(fail == 0 ? "ALL PRO CHECKS OK" : $"{fail} PRO CHECK(S) FAILED");
 			return fail == 0 ? 0 : 1;
 		}

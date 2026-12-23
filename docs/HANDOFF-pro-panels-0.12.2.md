@@ -1,7 +1,7 @@
 # HANDOFF — Pro options + Panels (BPB) — branch feature/pro-panels-0.12.2
 
 Created 2026-12-22 22:27 Tehran (+03:30). Base = feature/android-0.12.0 head (= 0.12.0 release code: Windows 0f5f22e content, Android ea4ffcd).
-STATUS: Windows implemented (see STATUS LOG, newest first). Latest: BPB-mode hang fix 2026-12-23 13:55 (quick-zips build).
+STATUS: Windows implemented (see STATUS LOG, newest first). Latest: pro features + BPB connect re-verification 2026-12-23 14:50 (pro-final, full CI pending).
 
 ## Shared decisions (Windows worker, 2026-12-22 22:40; Android agent: follow these exactly)
 Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workflows/rahvpn.yml, root docs) on THIS branch; Android (android/**,
@@ -161,6 +161,21 @@ Verified offline under node (bundled worker.js v5.1.1, fake KV, fetch stubbed): 
   «بازگردانی تنظیمات پیش‌فرض», «تغییر رمز پنل», «تازه‌سازی حساب‌های Warp», «باز کردن پنل در مرورگر»,
   «تنظیمات ذخیره شد؛ کانفیگ‌ها دوباره دریافت شدند ({n})».
 
+### UPDATE 2026-12-23 14:50 (Windows worker, implemented + verified; Android: please match)
+- BPB connect check = Cloudflare trace OR non-Cloudflare 204, both at once (Windows FreeProbe.BpbAsync, Gen204Async; stage 2 AND the engine check):
+  trace (www.cloudflare.com/cdn-cgi/trace, reached only through BPB's proxy IP) wins with its loc; if only `http://www.gstatic.com/generate_204`
+  answers «204», wait ≤ 2.5 s more for the trace, else the config passes with exit **"CF"** (BpbPanel.WorkerLoc = the worker's Cloudflare egress;
+  passes ExitOk). Engine connected on "CF" only → log BpbPanel.ProxyIpSlow («⚠ … Proxy IP دیگری بگذارید»). Stage-2 tries per BPB config = 6
+  (BpbPanel.ProbeTries; Free stays 3). Reason (offline repro in workerd with the bundled worker.js, see STATUS LOG): with a slow/dead proxy IP the
+  trace fails but the config itself works.
+- Chosen config that never answers: E139 «کانفیگ انتخاب‌شده جواب نداد (…)» after ≥ 3 failed engine checks AND ≥ 25 s (BpbPanel.ChosenMisses / ChosenWaitSec).
+- Fragment outbound tag = **`frag-<tag>`** (not `<tag>-frag`: the balancer / observatory selector «f-» is a prefix match and would pick `f-0-frag`).
+- Builder link query order: `encryption=none&` (vless only) `type=ws&host=…&path=…&security=tls|none[&sni=…][&fp=…][&alpn=…][&allowInsecure=1][&fragment=p%2Cl%2Ci]#name`;
+  empty SNI → Host; fp "none" = no fp=; IPv6 in [ ].
+- Settings form: xrayUdpNoises is a LIST OF OBJECTS {type, packet, delay, count(number)} in the API; the form shows one per line «type packet delay count».
+  BPB panel cookie is `Secure` → send `Cookie: jwtToken=…` by hand (Windows HttpClientHandler UseCookies=false). After password reset the panel clears the cookie.
+- Results rows from a pick: stage-1 no answer → fail «دست‌دهی TCP/TLS جواب نداد»; stage 2 no answer → fail «از داخل Xray جواب نداد»; wrong exit → fail «خروجی XX»; ok → loc.
+
 ## Owner request (2026-12-22, verbatim intent)
 1. Drop Opera. The Opera work (feature/opera-exit-0.12.1, green c873a04) is ABANDONED — do not merge it; this branch is based on 0.12.0 without Opera.
 2. Settings: add an on/off switch «گزینه‌های حرفه‌ای» (default OFF). OFF = app exactly as 0.12.0.
@@ -179,6 +194,18 @@ Verified offline under node (bundled worker.js v5.1.1, fake KV, fetch stubbed): 
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 14:50 (Windows worker pro-final): CODE DONE, local tests green, pushed [skip ci] (WIP before full CI).
+  (1) BPB connect path re-verified END TO END OFFLINE: bundled worker.js v5.1.1 + settings block run in **workerd 2026-12-17** (cloudflare:sockets shim:
+  Cloudflare hosts refuse like a real Worker → BPB retries via its proxy IP, modelled as a delayed local server), real subscription fetched from it (8 links),
+  links pointed at the local worker (security none), Xray 25.5.16 linux-arm64, app sources compiled in a harness. RESULT: new Trace.ProbeAsync 8/8 ok
+  at ~1.5 s; OLD 883a5a9 TunCheck.cs: 3/3 «http: timeout (7000 ms)» = exactly the field hang (REPRO confirmed). Proxy IP dead → trace fails, 204 passes
+  → «CF». Fragment links and builder links (vless+trojan, «!» in password, custom path, ed on/off) pass `xray run -test` and carry traffic through the worker.
+  Panel API shapes (login cookie, settings 84 keys, update 200 / 400 Validation Error / 401, update-warp, reset-password clears cookie) checked live in workerd.
+  Harness: /workspace/work/bpbe2e (gen.js, sock.js, main.js, config.capnp, target.js, h/), workerd at /tmp/wd/workerd-bin, xray /tmp/xr/xray (sandbox only).
+  (2) Features: src/app/Rah/BpbPro.cs (choice/results/rename/delete, builder, panel API, settings schema), ProDialogs.cs (BuilderForm, SettingsForm),
+  ProPanels.cs («انتخاب کانفیگ» list + buttons), Engines.cs (chosen path, results, RealBpbIo, BpbCheckAsync, TestBpbAsync), FreeConfig.cs (fragment),
+  FreeConfigScan.cs (Tried, tries, Gen204Async, BpbAsync), BpbPanel.cs (Cookie/SetCookie, uuid/trpass in panel.txt, constants), Errors.cs E146–E148.
+  (3) tools/protest: P2.cs (+ fixture bpb-settings-5.1.1.json from workerd) → 239 checks ALL OK locally; freetest ALL OK. Mutants: next.
 - 2026-12-23 14:05 (Windows worker, pro features): «Shared decisions — pro features» written (choice / builder / BPB settings API, verified under node). Owner 13:53: tests + mutants + full CI required again; offline end-to-end BPB connect repro first.
 - 2026-12-23 14:00 (Windows worker): quick-zips run «RahVPN build and test» 51306484991 on 5ebdb78 = SUCCESS (build-test, windows-arm64,
   windows-universal ✓; tests skipped by design). Zips (sandbox /workspace/work/pro-panels-0.12.2/win3/): x64 7d9494d724e7a75b8f3f6b33d139713e5b9b31ef19f530a09a3bc565fffca7ce,

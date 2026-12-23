@@ -41,6 +41,8 @@ internal static class FreeConfigScan
 		internal int Parsed, Reached, Tested, Verified, WrongExit, Measured;
 		internal bool FromCache;
 		internal string ExitLoc;
+		/// <summary>0.12.2-pro-panels: every config with a real outcome (stage 1 no answer, stage 2 answer / no answer / wrong exit): Ms -1 = failed, Why = reason.</summary>
+		internal readonly List<(FreeConfig.Link Link, int Ms, string Loc, string Why)> Tried = new();
 	}
 	static string Why(string code, string detail) => code + "|" + detail;
 
@@ -107,7 +109,8 @@ internal static class FreeConfigScan
 
 	/// <summary>The whole pick: lists → stage 1 → stage 2 → stage 3 → ranked configs (best first) for FreeConfig.EngineConfig.</summary>
 	/// <param name="given">0.12.2-pro-panels: the links to test instead of the Countries/ lists (Mode.Bpb: the user's saved BPB configs); no fetch.</param>
-	internal static async Task<Outcome> RunAsync(Io io, string country, FreeConfig.Budget b, CancellationToken ct, IList<FreeConfig.Link> given = null)
+	/// <param name="tries">0.12.2-pro-panels: stage-2 tries per config while each failure is quick (BPB: BpbPanel.ProbeTries).</param>
+	internal static async Task<Outcome> RunAsync(Io io, string country, FreeConfig.Budget b, CancellationToken ct, IList<FreeConfig.Link> given = null, int tries = 3)
 	{
 		var o = new Outcome(); var clock = Stopwatch.StartNew();
 		long now = io.Now();
@@ -159,6 +162,7 @@ internal static class FreeConfigScan
 		ct.ThrowIfCancellationRequested();
 		Dictionary<FreeConfig.Link, int> hsSnap; lock (hs) hsSnap = new Dictionary<FreeConfig.Link, int>(hs);
 		o.Reached = hsSnap.Count(kv => kv.Value >= 0);
+		foreach (var kv in hsSnap) if (kv.Value < 0) o.Tried.Add((kv.Key, -1, null, "دست‌دهی TCP/TLS جواب نداد"));
 		o.Lines.Add($"مرحلهٔ ۱ (دست‌دهی TCP/TLS): {o.Reached} از {hsSnap.Count} جواب دادند ({pool.Count} در صف، {s1 / 1000.0:0.#} ثانیه)");
 		var order = FreeConfig.Stage2Order(hsSnap.Keys, l => hsSnap[l], l => FreeConfig.Bonus(hist, l.Key, now), b.Stage2Count);
 		if (order.Count == 0) { o.Why = Why(FreeConfig.FreeNoneReached, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); SaveHistory(io, hist, now); return o; }
@@ -181,7 +185,7 @@ internal static class FreeConfigScan
 				{
 					try
 					{
-						for (int tr = 0; tr < 3 && !c2.IsCancellationRequested; tr++)
+						for (int tr = 0; tr < tries && !c2.IsCancellationRequested; tr++)
 						{
 							var tsw = Stopwatch.StartNew();
 							var r = await io.Probe(FreeConfig.ScanBasePort + i, Math.Max(500, s2End - (int)clock.ElapsedMilliseconds), c2.Token).ConfigureAwait(false);
@@ -206,6 +210,7 @@ internal static class FreeConfigScan
 				if (r.Ms >= 0 && !good) o.WrongExit++;
 				// only real answers change the history (a config not reached in the time left is not «failed»)
 				if (r.Ms >= 0 || hsSnap[order[i]] >= 0 && b.Full) FreeConfig.Record(hist, order[i].Key, good, now);
+				o.Tried.Add((order[i], good ? r.Ms : -1, r.Loc, good ? null : r.Ms >= 0 ? "خروجی " + r.Loc : "از داخل Xray جواب نداد"));
 				if (good) ok.Add(i);
 			}
 			o.Verified = ok.Count;
@@ -313,6 +318,71 @@ internal static class FreeProbe
 		}
 		catch { return (-1, null); }
 	}
+	/// <summary>
+	/// 0.12.2-pro-panels: non-Cloudflare check through a SOCKS port — HTTP GET http://www.gstatic.com/generate_204 → ms when the answer is
+	/// «204», else -1. Through a BPB worker a Cloudflare-hosted target (the trace) is reached only via BPB's proxy IP; this one shows the
+	/// config itself works.
+	/// </summary>
+	internal static async Task<int> Gen204Async(int port, int timeoutMs, CancellationToken ct)
+	{
+		using var c = new System.Net.Sockets.TcpClient();
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(Math.Max(300, timeoutMs));
+		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			await c.ConnectAsync("127.0.0.1", port).ConfigureAwait(false);
+			var s = c.GetStream(); var b = new byte[1024];
+			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3).ConfigureAwait(false);
+			if (await ReadN(s, b, 2).ConfigureAwait(false) < 2 || b[1] != 0) return -1;
+			var host = Encoding.ASCII.GetBytes(Gen204Host);
+			var req = new List<byte> { 5, 1, 0, 3, (byte)host.Length }; req.AddRange(host); req.AddRange(new byte[] { 0, 80 });
+			await s.WriteAsync(req.ToArray(), 0, req.Count).ConfigureAwait(false);
+			if (await ReadN(s, b, 4).ConfigureAwait(false) < 4 || b[1] != 0) return -1;
+			int rest = b[3] == 1 ? 6 : b[3] == 4 ? 18 : -1;
+			if (rest < 0) { if (await ReadN(s, b, 1).ConfigureAwait(false) < 1) return -1; rest = b[0] + 2; }
+			if (await ReadN(s, b, rest).ConfigureAwait(false) < rest) return -1;
+			var get = Encoding.ASCII.GetBytes($"GET {Gen204Path} HTTP/1.1\r\nHost: {Gen204Host}\r\nUser-Agent: RahVPN\r\nConnection: close\r\n\r\n");
+			await s.WriteAsync(get, 0, get.Length).ConfigureAwait(false);
+			var sb = new StringBuilder(); int n;
+			while (sb.Length < 4096 && (n = await s.ReadAsync(b, 0, b.Length).ConfigureAwait(false)) > 0)
+			{
+				sb.Append(Encoding.ASCII.GetString(b, 0, n));
+				var t = sb.ToString(); int e = t.IndexOf("\r\n", StringComparison.Ordinal);
+				if (e > 0) return t.Substring(0, e).Split(' ').ElementAtOrDefault(1) == "204" ? (int)sw.ElapsedMilliseconds : -1;
+			}
+			return -1;
+		}
+		catch { return -1; }
+	}
+	internal const string Gen204Host = "www.gstatic.com", Gen204Path = "/generate_204";
+
+	/// <summary>
+	/// 0.12.2-pro-panels: stage-2 / engine check of a BPB config: the Cloudflare trace (exit country) and the non-Cloudflare 204 at once. The trace
+	/// wins when it answers; a 204 alone counts after a short wait for the trace (exit = <paramref name="workerLoc"/>, the worker's Cloudflare egress).
+	/// </summary>
+	internal static async Task<(int Ms, string Loc)> BpbAsync(Func<int, int, CancellationToken, Task<(int Ms, string Loc)>> trace, Func<int, int, CancellationToken, Task<int>> gen204,
+		int port, int timeoutMs, string workerLoc, CancellationToken ct, int graceMs = 2500)
+	{
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		var sw = Stopwatch.StartNew();
+		var t = trace(port, timeoutMs, cts.Token);
+		var g = gen204(port, timeoutMs, cts.Token);
+		try
+		{
+			var first = await Task.WhenAny(t, g).ConfigureAwait(false);
+			if (first == t && t.Result.Ms >= 0) { cts.Cancel(); return t.Result; }
+			int ms = await g.ConfigureAwait(false);
+			if (ms < 0) { var tr = await t.ConfigureAwait(false); return tr; }
+			int left = Math.Max(0, Math.Min(graceMs, timeoutMs - (int)sw.ElapsedMilliseconds));
+			if (await Task.WhenAny(t, Task.Delay(left, ct)).ConfigureAwait(false) == t && t.Result.Ms >= 0) return t.Result;
+			cts.Cancel();
+			return (ms, workerLoc);
+		}
+		catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (-1, null); }
+	}
+
 	/// <summary>Country of a trace body once its «loc=XX» line has ended, else null.</summary>
 	internal static string LocOf(string body)
 	{

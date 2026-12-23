@@ -32,6 +32,15 @@ internal static class BpbPanel
 	/// <summary>0.12.2-pro-panels: least «زمان اسکن» / «مهلت اتصال» (seconds) of the BPB pick; 0 (= no limit) stays 0.</summary>
 	internal const int MinScanSec = 15;
 	internal static int ScanFloor(int sec) => sec > 0 ? Math.Max(sec, MinScanSec) : sec;
+	/// <summary>0.12.2-pro-panels: stage-2 tries per BPB config (a quick refusal = the worker's proxy-IP retry failed; the next try may get another proxy IP).</summary>
+	internal const int ProbeTries = 6;
+	/// <summary>0.12.2-pro-panels: exit shown when only the non-Cloudflare check answered through a BPB config (the worker's own Cloudflare egress, never Iran).</summary>
+	internal const string WorkerLoc = "CF";
+	/// <summary>0.12.2-pro-panels: a config chosen by hand fails (E139, no fallback) after this many engine checks without an answer and at least ChosenWaitSec.</summary>
+	internal const int ChosenMisses = 3, ChosenWaitSec = 25;
+	/// <summary>0.12.2-pro-panels: logged when the engine answered only the non-Cloudflare check (sites behind Cloudflare go through the panel's proxy IP).</summary>
+	internal const string ProxyIpSlow = "⚠ کانفیگ BPB وصل است ولی سایت‌های پشت کلادفلر از راه Proxy IP پنل جواب ندادند؛ در «پنل‌ها» → «تنظیمات پنل BPB» → Proxy IP دیگری بگذارید";
+	internal const string ChosenFailed = "کانفیگ انتخاب‌شده جواب نداد (در «پنل‌ها» کانفیگ دیگری یا «خودکار» را انتخاب کنید)";
 	/// <summary>0.12.2-pro-panels: detail of E139 from FreeConfigScan's «code|detail», in BPB words (never «کانفیگ رایگان»).</summary>
 	internal static string ScanWhy(string why)
 	{
@@ -76,8 +85,9 @@ internal static class BpbPanel
 	}
 
 	// ── IO ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-	internal sealed class Req { internal string Method, Url, ContentType, Token; internal byte[] Body; }
-	internal sealed class Resp { internal int Status; internal string Body; }
+	internal sealed class Req { internal string Method, Url, ContentType, Token, Cookie; internal byte[] Body; }
+	/// <summary>SetCookie: the Set-Cookie headers (BPB panel login).</summary>
+	internal sealed class Resp { internal int Status; internal string Body; internal List<string> SetCookie; }
 	internal sealed class Io
 	{
 		/// <summary>One HTTP request → response (Status 0 = network failure).</summary>
@@ -100,10 +110,11 @@ internal static class BpbPanel
 		{
 			try
 			{
-				using var h = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(60) };
+				using var h = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(60) };
 				h.DefaultRequestHeaders.UserAgent.ParseAdd("RahVPN/" + MainForm.Version);
 				using var m = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(q.Method), q.Url);
 				if (q.Token != null) m.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", q.Token);
+				if (q.Cookie != null) m.Headers.TryAddWithoutValidation("Cookie", q.Cookie); // 0.12.2-pro-panels: BPB panel session (jwtToken)
 				if (q.Body != null)
 				{
 					var c = new System.Net.Http.ByteArrayContent(q.Body);
@@ -111,7 +122,7 @@ internal static class BpbPanel
 					m.Content = c;
 				}
 				using var r = await h.SendAsync(m, ct).ConfigureAwait(false);
-				return new Resp { Status = (int)r.StatusCode, Body = await r.Content.ReadAsStringAsync().ConfigureAwait(false) };
+				return new Resp { Status = (int)r.StatusCode, Body = await r.Content.ReadAsStringAsync().ConfigureAwait(false), SetCookie = r.Headers.TryGetValues("Set-Cookie", out var sc) ? sc.ToList() : null };
 			}
 			catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
 			catch (Exception e) { return new Resp { Status = 0, Body = e.Message }; }
@@ -347,14 +358,16 @@ internal static class BpbPanel
 	internal sealed class Panel
 	{
 		internal string Name, Account, Email, Host, Path, Password, Kv, Created;
+		/// <summary>0.12.2-pro-panels: VLESS UUID / Trojan password of the deployed panel (config builder); empty for panels saved before.</summary>
+		internal string Uuid = "", TrPass = "";
 		internal string Url => "https://" + Host + "/" + Uri.EscapeDataString(Path) + "/panel";
 		internal string SubUrl => "https://" + Host + "/" + Uri.EscapeDataString(Path) + "/sub/raw?app=xray";
-		internal string[] Lines() => new[] { "name=" + Name, "account=" + Account, "email=" + Email, "host=" + Host, "path=" + Path, "password=" + Password, "kv=" + Kv, "created=" + Created };
+		internal string[] Lines() => new[] { "name=" + Name, "account=" + Account, "email=" + Email, "host=" + Host, "path=" + Path, "password=" + Password, "kv=" + Kv, "created=" + Created, "uuid=" + Uuid, "trpass=" + TrPass };
 		internal static Panel From(IEnumerable<string> lines)
 		{
 			var d = KeyValues(lines);
 			string G(string k) => d.TryGetValue(k, out var v) ? v : "";
-			var p = new Panel { Name = G("name"), Account = G("account"), Email = G("email"), Host = G("host"), Path = G("path"), Password = G("password"), Kv = G("kv"), Created = G("created") };
+			var p = new Panel { Name = G("name"), Account = G("account"), Email = G("email"), Host = G("host"), Path = G("path"), Password = G("password"), Kv = G("kv"), Created = G("created"), Uuid = G("uuid"), TrPass = G("trpass") };
 			return p.Host == "" || p.Path == "" ? null : p;
 		}
 	}
@@ -405,7 +418,7 @@ internal static class BpbPanel
 		string pw = PanelPassword(io);
 		var pr = await Call(io, token, "PUT", a + "/storage/kv/namespaces/" + kvId + "/values/pwd", null, ct, Encoding.UTF8.GetBytes(pw), "text/plain").ConfigureAwait(false);
 		if (!pr.Ok) { Fail("رمز پنل", pr.Error); return d; }
-		d.Panel = new Panel { Name = name, Account = acc.Id, Email = email, Host = host, Path = set.Path, Password = pw, Kv = kvId, Created = io.UtcNow().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC" };
+		d.Panel = new Panel { Name = name, Account = acc.Id, Email = email, Host = host, Path = set.Path, Password = pw, Kv = kvId, Created = io.UtcNow().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC", Uuid = set.Uuid, TrPass = set.TrPass };
 		return d;
 	}
 
@@ -437,7 +450,7 @@ internal static class BpbPanel
 	/// <summary>Saved BPB configs (one supported link per line, file order).</summary>
 	internal static List<FreeConfig.Link> LoadConfigs(string dir)
 	{
-		try { return File.Exists(ConfigsFile(dir)) ? FreeConfig.ParseAll(File.ReadAllText(ConfigsFile(dir))) : new List<FreeConfig.Link>(); } catch { return new List<FreeConfig.Link>(); }
+		try { return File.Exists(ConfigsFile(dir)) ? FreeConfig.ParseAll(File.ReadAllText(ConfigsFile(dir)), bpbFragment: true) : new List<FreeConfig.Link>(); } catch { return new List<FreeConfig.Link>(); }
 	}
 	/// <summary>
 	/// Same server = same key: the link without its #name and without «path» (BPB gives every config a fresh random ws path on each

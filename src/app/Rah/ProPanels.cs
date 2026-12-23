@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Threading;
@@ -16,7 +17,11 @@ internal sealed class PanelsPage : Panel
 {
 	readonly FlowLayoutPanel flow;
 	readonly TextBox token, email, pasteBox, urlBox, userBox, passBox, subBox;
-	readonly Label tokenState, deployState, panelTitle, cfgState;
+	readonly Label tokenState, deployState, panelTitle, cfgState, pickState;
+	// 0.12.2-pro-panels (owner request 13:4x): «انتخاب کانفیگ» list (row 0 = «خودکار»), «ساخت کانفیگ», «تنظیمات پنل BPB»
+	readonly ListBox cfgList;
+	readonly Button chooseBtn, testBtn, renameBtn, deleteBtn, buildBtn, settingsBtn;
+	List<FreeConfig.Link> shown = new();
 	readonly ComboBox accounts;
 	readonly Button checkBtn, forgetBtn, deployBtn, fetchBtn, pasteBtn, clearBtn, openBtn;
 	readonly Panel panelBox;
@@ -81,6 +86,22 @@ internal sealed class PanelsPage : Panel
 		});
 		clearBtn.Width = w;
 
+		Head("انتخاب کانفیگ", 10f);
+		Hint("حالت «کانفیگ‌های BPB» با کانفیگ انتخاب‌شده وصل می‌شود؛ «" + BpbPro.AutoTitle + "» همه را آزمون می‌کند و بهترین را برمی‌دارد", w);
+		cfgList = new ListBox { Width = w, Height = 150, BackColor = Theme.Surface, ForeColor = Theme.Fg, BorderStyle = BorderStyle.FixedSingle, Font = Theme.F(8.5f), HorizontalScrollbar = true, IntegralHeight = false, Name = "bpbList", Margin = new Padding(0, 2, 0, 2) };
+		flow.Controls.Add(cfgList);
+		var row3 = Row();
+		chooseBtn = Btn("اتصال با این کانفیگ", row3, () => { Choose(); return Task.CompletedTask; });
+		testBtn = Btn("آزمون", row3, async () => await TestAsync());
+		var row4 = Row();
+		renameBtn = Btn("تغییر نام", row4, () => { Rename(); return Task.CompletedTask; });
+		deleteBtn = Btn("حذف", row4, () => { Delete(); return Task.CompletedTask; });
+		pickState = Hint("", w); pickState.Name = "bpbPick";
+		Head("ساخت کانفیگ و تنظیمات پنل", 10f);
+		var row5 = Row();
+		buildBtn = Btn("ساخت کانفیگ", row5, () => { using (var f = new BuilderForm(log, AfterChange, SettingsForm.Last)) f.ShowDialog(FindForm()); return Task.CompletedTask; });
+		settingsBtn = Btn("تنظیمات پنل BPB", row5, () => { using (var f = new SettingsForm(log, AfterChange)) f.ShowDialog(FindForm()); return Task.CompletedTask; });
+
 		var cf = BpbPanel.LoadCf(Dir);
 		if (cf.Token != null) { token.Text = cf.Token; email.Text = cf.Email ?? ""; tokenState.Text = "حساب کلادفلر پذیرفته شد: " + cf.Email; tokenState.ForeColor = Theme.Green; }
 		Refresh2();
@@ -131,7 +152,60 @@ internal sealed class PanelsPage : Panel
 		}
 		int n = BpbPanel.LoadConfigs(Dir).Count;
 		cfgState.Text = n == 0 ? "هنوز کانفیگ BPB ذخیره نشده" : $"{n} کانفیگ BPB ذخیره شده؛ حالت «{BpbPanel.ModeTitle}» از آن‌ها استفاده می‌کند";
-		foreach (var b in new[] { checkBtn, deployBtn, fetchBtn, pasteBtn, clearBtn }) b.Enabled = !busy;
+		foreach (var b in new[] { checkBtn, deployBtn, fetchBtn, pasteBtn, clearBtn, chooseBtn, testBtn, renameBtn, deleteBtn, buildBtn, settingsBtn }) if (b != null) b.Enabled = !busy;
+		if (cfgList != null) FillList();
+	}
+
+	/// <summary>«انتخاب کانفیگ» rows: «خودکار» then every saved config with its last result; the chosen one marked ●.</summary>
+	void FillList()
+	{
+		var links = BpbPanel.LoadConfigs(Dir); var res = BpbPro.LoadResults(Dir); var chosen = BpbPro.Chosen(Dir, links);
+		int sel = cfgList.SelectedIndex;
+		shown = links;
+		cfgList.BeginUpdate(); cfgList.Items.Clear();
+		cfgList.Items.Add((chosen == null ? "● " : "○ ") + BpbPro.AutoTitle);
+		var off = DateTimeOffset.Now.Offset;
+		foreach (var l in links) cfgList.Items.Add((chosen != null && BpbPanel.ServerKey(l) == BpbPanel.ServerKey(chosen) ? "● " : "○ ") + BpbPro.RowText(l, res.TryGetValue(BpbPanel.ServerKey(l), out var r) ? r : null, off));
+		cfgList.SelectedIndex = sel >= 0 && sel < cfgList.Items.Count ? sel : (chosen == null ? 0 : links.FindIndex(l => BpbPanel.ServerKey(l) == BpbPanel.ServerKey(chosen)) + 1);
+		cfgList.EndUpdate();
+		pickState.ForeColor = Theme.Dim;
+		pickState.Text = "اتصال با: " + (chosen == null ? BpbPro.AutoTitle : chosen.Name + " (" + chosen.Host + ":" + chosen.Port + ")");
+	}
+	FreeConfig.Link Selected() => cfgList.SelectedIndex >= 1 && cfgList.SelectedIndex - 1 < shown.Count ? shown[cfgList.SelectedIndex - 1] : null;
+	void AfterChange() { if (InvokeRequired) { BeginInvoke(new Action(AfterChange)); return; } Refresh2(); ConfigsChanged?.Invoke(); }
+
+	void Choose()
+	{
+		var l = Selected();
+		BpbPro.SaveChosen(Dir, l == null ? "" : BpbPanel.ServerKey(l));
+		log($"{BpbPanel.ModeTitle}: اتصال با " + (l == null ? BpbPro.AutoTitle : "«" + l.Name + "» (" + l.Proto + " " + l.Host + ":" + l.Port + ")") + " (از اتصال بعدی)");
+		Refresh2();
+	}
+	async Task TestAsync()
+	{
+		var l = Selected();
+		if (l == null) { pickState.ForeColor = Theme.Amber; pickState.Text = "یک کانفیگ را از فهرست انتخاب کنید"; return; }
+		if (busy) return;
+		SetBusy(true); pickState.ForeColor = Theme.Dim; pickState.Text = "آزمون «" + l.Name + "»…";
+		try
+		{
+			var r = await Candidate.TestBpbAsync(l, CancellationToken.None);
+			log($"{BpbPanel.ModeTitle}: آزمون «{l.Name}» — " + BpbPro.RowText(l, r, DateTimeOffset.Now.Offset).Split('•').Last().Trim());
+		}
+		finally { SetBusy(false); }
+	}
+	void Rename()
+	{
+		var l = Selected(); if (l == null) return;
+		var n = ProUi.Prompt(FindForm(), "تغییر نام", "نام تازهٔ کانفیگ", l.Name);
+		if (n == null || n.Trim() == "") return;
+		if (BpbPro.Rename(Dir, BpbPanel.ServerKey(l), n)) { log("کانفیگ‌های BPB: نام «" + l.Name + "» → «" + n.Trim() + "»"); AfterChange(); }
+	}
+	void Delete()
+	{
+		var l = Selected(); if (l == null) return;
+		if (!ProUi.Confirm(FindForm(), "کانفیگ «" + l.Name + "» حذف شود؟")) return;
+		if (BpbPro.Delete(Dir, BpbPanel.ServerKey(l))) { log("کانفیگ‌های BPB: «" + l.Name + "» حذف شد"); AfterChange(); }
 	}
 
 	void SetBusy(bool on) { busy = on; Refresh2(); }
@@ -225,6 +299,7 @@ internal sealed class PanelsPage : Panel
 				if (x is TextBox t) { t.BackColor = Theme.Surface; t.ForeColor = Theme.Fg; }
 				else if (x is Button b) { b.BackColor = Theme.Surface2; b.ForeColor = Theme.Fg; b.FlatAppearance.BorderColor = Theme.Line; }
 				else if (x is ComboBox cb) { cb.BackColor = Theme.Surface; cb.ForeColor = Theme.Fg; }
+				else if (x is ListBox lb) { lb.BackColor = Theme.Surface; lb.ForeColor = Theme.Fg; }
 				else if (x is LinkLabel) { }
 				else if (x is Label l) { if (l.ForeColor != Theme.Green && l.ForeColor != Theme.Red && l.ForeColor != Theme.Amber) l.ForeColor = l.Font.Bold ? Theme.Fg : Theme.Dim; }
 				else x.BackColor = Theme.Bg;

@@ -63,7 +63,7 @@ $mutants = [ordered]@{
   'eng-bpb-in-auto' = @('eng', ('		if (m == Mode.Bpb)' + "`n" + '		{' + "`n" + '			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true, "bpb", BpbPanel.EnginePort) { BpbConfigs = true });' + "`n" + '			return l;' + "`n" + '		}'), ('		if (m == Mode.Bpb || m == Mode.Auto)' + "`n" + '		{' + "`n" + '			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true, "bpb", BpbPanel.EnginePort) { BpbConfigs = true });' + "`n" + '		}'))
   'eng-bpb-free-port' = @('eng', 'new Candidate(true, "bpb", BpbPanel.EnginePort) { BpbConfigs = true }', 'new Candidate(true) { BpbConfigs = true }')
   'eng-not-run' = @('eng', ('		if (BpbConfigs) return await RunBpbAsync(ct);' + "`n" + ''), '')
-  'eng-free-lists' = @('eng', 'var o = await FreeConfigScan.RunAsync(io, "", budget, ct, links);', 'var o = await FreeConfigScan.RunAsync(io, "", budget, ct);')
+  'eng-free-lists' = @('eng', 'var o = await FreeConfigScan.RunAsync(io, "", budget, ct, links, BpbPanel.ProbeTries);', 'var o = await FreeConfigScan.RunAsync(io, "", budget, ct);')
   'eng-no-config-check' = @('eng', 'if (links.Count == 0) { Why = Err.Note(BpbPanel.NoConfigs,', 'if (false) { Why = Err.Note(BpbPanel.NoConfigs,')
   'eng-exit-unchecked' = @('eng', 'if (!FreeConfig.ExitOk("", t.Loc))', 'if (false)')
   'eng-shared-config-file' = @('eng', 'var cfg = Path.Combine(dir, "xray-bpb.json");', 'var cfg = Path.Combine(dir, "xray-free.json");')

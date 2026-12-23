@@ -808,44 +808,107 @@ internal sealed class Candidate : IDisposable
 			var dir = BpbPanel.Dir(Paths.Root);
 			var links = BpbPanel.LoadConfigs(dir);
 			if (links.Count == 0) { Why = Err.Note(BpbPanel.NoConfigs, "در بخش «پنل‌ها» کانفیگ BPB اضافه کنید"); return false; }
-			var io = RealFreeIo(dir);
-			// 0.12.2-pro-panels (field log 13:32: stage 2 passed 1 / 0 of 8 in 3.5 s): every BPB link reaches the trace host (Cloudflare) through the
-			// user's worker, which cannot dial a Cloudflare IP itself and retries through BPB's proxy IP — slower than a plain server. So the
-			// pick gets at least BpbPanel.MinScanSec (stage 2 ≈ half of it) even with a short «زمان اسکن» / «مهلت اتصال».
-			var budget = FreeConfig.For(BpbPanel.ScanFloor(Methods.ScanSeconds), connectSec: BpbPanel.ScanFloor(Methods.ConnectSeconds), full: Methods.FullScan);
-			Stage = "آزمون کانفیگ‌های BPB";
-			var o = await FreeConfigScan.RunAsync(io, "", budget, ct, links);
-			foreach (var line in o.Lines) FreeLog?.Report(line);
-			if (o.Ranked.Count == 0)
+			var io = RealBpbIo(dir);
+			List<FreeConfig.Link> use;
+			// 0.12.2-pro-panels (owner request 13:4x): a config chosen in «پنل‌ها» connects alone — no pick, no silent fallback to the others
+			var chosen = BpbPro.Chosen(dir, links);
+			if (chosen != null)
 			{
-				// 0.12.2-pro-panels: BPB wording (FreeConfigScan's detail speaks of «کانفیگ رایگان»)
-				Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ScanWhy(o.Why) + $" ({links.Count} کانفیگ)"); return false;
+				FreeLog?.Report($"{BpbPanel.ModeTitle}: کانفیگ انتخاب‌شده «{chosen.Name}» ({chosen.Proto} {chosen.Host}:{chosen.Port}) بدون اسکن");
+				use = new List<FreeConfig.Link> { chosen };
+			}
+			else
+			{
+				// 0.12.2-pro-panels (field log 13:32: stage 2 passed 1 / 0 of 8 in 3.5 s): every BPB link reaches the trace host (Cloudflare) through the
+				// user's worker, which cannot dial a Cloudflare IP itself and retries through BPB's proxy IP — slower than a plain server. So the
+				// pick gets at least BpbPanel.MinScanSec (stage 2 ≈ half of it) even with a short «زمان اسکن» / «مهلت اتصال».
+				var budget = FreeConfig.For(BpbPanel.ScanFloor(Methods.ScanSeconds), connectSec: BpbPanel.ScanFloor(Methods.ConnectSeconds), full: Methods.FullScan);
+				Stage = "آزمون کانفیگ‌های BPB";
+				var o = await FreeConfigScan.RunAsync(io, "", budget, ct, links, BpbPanel.ProbeTries);
+				foreach (var line in o.Lines) FreeLog?.Report(line);
+				BpbPro.SaveResults(dir, BpbPro.FromScan(o, io.Now()));
+				if (o.Ranked.Count == 0)
+				{
+					// 0.12.2-pro-panels: BPB wording (FreeConfigScan's detail speaks of «کانفیگ رایگان»)
+					Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ScanWhy(o.Why) + $" ({links.Count} کانفیگ)"); return false;
+				}
+				use = o.Ranked;
 			}
 			var cfg = Path.Combine(dir, "xray-bpb.json");
-			File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port), new UTF8Encoding(false));
+			File.WriteAllText(cfg, FreeConfig.EngineConfig(use, Port), new UTF8Encoding(false));
 			lock (pl) { args = $"run -c \"{cfg}\""; }
-			PeerNote = $"{o.Ranked[0].Proto} {o.Ranked[0].Host} + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان";
-			Stage = "اتصال کانفیگ BPB انتخاب‌شده";
+			PeerNote = $"{use[0].Proto} {use[0].Host} + {Math.Min(FreeConfig.Backups, use.Count - 1)} پشتیبان";
+			Stage = chosen != null ? "اتصال کانفیگ BPB انتخاب‌شده (دستی)" : "اتصال کانفیگ BPB انتخاب‌شده";
 			if (!Spawn(ct)) return false;
-			int irHits = 0;
+			int irHits = 0, misses = 0;
 			while (sw.Elapsed.TotalSeconds < 180)
 			{
 				await Task.Delay(700, ct);
 				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray بسته شد (لاگ aether-{Name}.log)"; return false; }
-				var t = await ProbeTraceAsync(Port, 7000, ct);
-				if (t == null) continue;
+				// 0.12.2-pro-panels: the trace (Cloudflare, via BPB's proxy IP) or the non-Cloudflare 204 (the worker itself)
+				var t = await BpbCheckAsync(Port, 7000, ct);
+				if (t == null)
+				{
+					// a chosen config that never answers ends with E139 (no silent fallback); «خودکار» keeps waiting for its best as before
+					if (chosen != null && ++misses >= BpbPanel.ChosenMisses && sw.Elapsed.TotalSeconds >= BpbPanel.ChosenWaitSec)
+					{
+						BpbPro.SaveResults(dir, new[] { new BpbPro.Result { Key = BpbPanel.ServerKey(chosen), Ok = false, At = io.Now(), Detail = "از داخل Xray جواب نداد" } });
+						Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ChosenFailed); return false;
+					}
+					continue;
+				}
 				if (!FreeConfig.ExitOk("", t.Loc))
 				{
 					Stage = "خروجی ایران";
 					if (++irHits >= 3) { Why = Err.Note(BpbPanel.NoneWorked, $"خروجی {t.Loc}"); return false; }
 					continue;
 				}
+				if (chosen != null) BpbPro.SaveResults(dir, new[] { new BpbPro.Result { Key = BpbPanel.ServerKey(chosen), Ok = true, Ms = (int)sw.ElapsedMilliseconds, At = io.Now(), Detail = t.Loc } });
+				if (t.Loc == BpbPanel.WorkerLoc) FreeLog?.Report(BpbPanel.ProxyIpSlow);
 				Trace = t; Took = sw.Elapsed; return true;
 			}
 			Why = $"[{Err.RaceFailed}] کانفیگ BPB انتخاب‌شده در مهلت جواب نداد";
 		}
 		catch (OperationCanceledException) { }
 		return false;
+	}
+
+	/// <summary>
+	/// 0.12.2-pro-panels: engine check of «کانفیگ‌های BPB»: the Cloudflare trace through the engine (exit country, via BPB's proxy IP); when only
+	/// the non-Cloudflare 204 answers (the worker works, its proxy IP is slow) the exit is the worker's Cloudflare egress (BpbPanel.WorkerLoc).
+	/// </summary>
+	async Task<Trace> BpbCheckAsync(int port, int ms, CancellationToken ct)
+	{
+		Trace got = null;
+		var r = await FreeProbe.BpbAsync(async (p, m, c) => { var t = await ProbeTraceAsync(p, m, c); got = t; return t != null ? (0, t.Loc ?? "") : (-1, (string)null); },
+			FreeProbe.Gen204Async, port, ms, BpbPanel.WorkerLoc, ct);
+		if (r.Ms < 0) return null;
+		return got != null && r.Loc == got.Loc ? got : new Trace { Loc = r.Loc, Ip = "", Colo = "", Warp = "off" };
+	}
+
+	/// <summary>0.12.2-pro-panels: the FreeConfigScan side of «کانفیگ‌های BPB»: stage 2 = trace or 204 (FreeProbe.BpbAsync).</summary>
+	static FreeConfigScan.Io RealBpbIo(string dir)
+	{
+		var io = RealFreeIo(dir);
+		io.Probe = (port, ms, ct) => FreeProbe.BpbAsync(FreeProbe.TraceAsync, FreeProbe.Gen204Async, port, ms, BpbPanel.WorkerLoc, ct);
+		return io;
+	}
+
+	/// <summary>
+	/// 0.12.2-pro-panels: «آزمون» of one saved BPB config from «پنل‌ها»: the same staged pick with only that link (at least BpbPanel.MinScanSec),
+	/// result saved for its row. Returns the row result.
+	/// </summary>
+	internal static async Task<BpbPro.Result> TestBpbAsync(FreeConfig.Link link, CancellationToken ct)
+	{
+		var dir = BpbPanel.Dir(Paths.Root);
+		var io = RealBpbIo(dir);
+		io.Dir = Path.Combine(dir, "test");
+		var o = await FreeConfigScan.RunAsync(io, "", FreeConfig.For(BpbPanel.MinScanSec, connectSec: BpbPanel.MinScanSec, full: false), ct, new[] { link }, BpbPanel.ProbeTries);
+		var rs = BpbPro.FromScan(o, io.Now());
+		if (rs.Count == 0) rs.Add(new BpbPro.Result { Key = BpbPanel.ServerKey(link), Ok = false, At = io.Now(), Detail = BpbPanel.ScanWhy(o.Why) });
+		var mine = rs.FirstOrDefault(r => r.Key == BpbPanel.ServerKey(link)) ?? rs[0];
+		BpbPro.SaveResults(dir, new[] { mine });
+		return mine;
 	}
 
 	/// <summary>0.12.0-free-configs: the real network / process side of FreeConfigScan.</summary>

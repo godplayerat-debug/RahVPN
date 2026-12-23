@@ -44,6 +44,9 @@ internal static class Err
 		BpbSubFailed      = BpbPanel.SubFailed,    // E137 0.12.2-pro-panels: دریافت اشتراک پنل BPB ناموفق
 		BpbNoConfigs      = BpbPanel.NoConfigs,    // E138 0.12.2-pro-panels: هیچ کانفیگ BPB ذخیره نشده
 		BpbNoneWorked     = BpbPanel.NoneWorked,   // E139 0.12.2-pro-panels: هیچ کانفیگ BPB جواب نداد
+		BpbLoginFailed    = BpbPro.LoginFailed,    // E146 0.12.2-pro-panels: ورود به پنل BPB ناموفق
+		BpbSaveFailed     = BpbPro.SaveFailed,     // E147 0.12.2-pro-panels: ذخیرهٔ تنظیمات پنل BPB ناموفق
+		BpbBuildBad       = BpbPro.BuildBad,       // E148 0.12.2-pro-panels: ساخت کانفیگ ناموفق (مقدار نادرست)
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -116,6 +119,9 @@ internal static class Err
 		[BpbSubFailed] = "دریافت اشتراک پنل BPB ناموفق بود",
 		[BpbNoConfigs] = "هیچ کانفیگ BPB ذخیره نشده؛ از بخش «پنل‌ها» اضافه کنید",
 		[BpbNoneWorked] = "هیچ کانفیگ BPB جواب نداد",
+		[BpbLoginFailed] = "ورود به پنل BPB ناموفق",
+		[BpbSaveFailed] = "ذخیرهٔ تنظیمات پنل BPB ناموفق",
+		[BpbBuildBad] = "ساخت کانفیگ ناموفق (مقدار نادرست)",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",
