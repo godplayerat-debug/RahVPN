@@ -125,30 +125,42 @@ namespace Rah
 			Ok("json: garbage → null", BpbPanel.Json("{\"a\":") == null && BpbPanel.Json("") == null);
 			Ok("json string escaping", BpbPanel.J("a\"b\\c\n") == "\"a\\\"b\\\\c\\u000a\"");
 			var tu = Uri.UnescapeDataString(BpbPanel.TokenUrl());
-			Ok("token link asks Workers Scripts + KV edit and User Details read", tu.StartsWith("https://dash.cloudflare.com/profile/api-tokens?") && tu.Contains("{\"key\":\"workers_scripts\",\"type\":\"edit\"}") && tu.Contains("{\"key\":\"workers_kv_storage\",\"type\":\"edit\"}") && tu.Contains("{\"key\":\"user_details\",\"type\":\"read\"}"), tu);
+			Ok("token link asks Workers Scripts + KV edit, no User Details (account tokens cannot have it)", tu.StartsWith("https://dash.cloudflare.com/profile/api-tokens?") && tu.Contains("{\"key\":\"workers_scripts\",\"type\":\"edit\"}") && tu.Contains("{\"key\":\"workers_kv_storage\",\"type\":\"edit\"}") && !tu.Contains("user_details"), tu);
 
 			Console.WriteLine("── verify token ──");
 			{
 				var cf = new FakeCf(); cf.Good();
-				var v = await BpbPanel.VerifyAsync(cf.Io(), "  " + Tok + " ", CancellationToken.None);
+				var v = await BpbPanel.VerifyAsync(cf.Io(), "  " + Tok + " ", " Me@Example.COM ", CancellationToken.None);
 				Ok("active token → accounts + email", v.Ok && v.Accounts.Count == 2 && v.Accounts[0].Id == "acc1" && v.Accounts[1].Name == "Second" && v.Email == "me@example.com", v.Why ?? "");
-				Ok("calls verify → accounts → user with the trimmed token as Bearer", cf.Log.Select(q => q.Method + " " + q.Url).SequenceEqual(new[] { "GET " + BpbPanel.Api + "/user/tokens/verify", "GET " + BpbPanel.Api + "/accounts", "GET " + BpbPanel.Api + "/user" }) && cf.Log.All(q => q.Token == Tok));
+				Ok("calls verify → accounts (no /user when the email is typed) with the trimmed token as Bearer", cf.Log.Select(q => q.Method + " " + q.Url).SequenceEqual(new[] { "GET " + BpbPanel.Api + "/user/tokens/verify", "GET " + BpbPanel.Api + "/accounts" }) && cf.Log.All(q => q.Token == Tok));
 				var cf2 = new FakeCf(); cf2.Good(); cf2.Routes["GET /user/tokens/verify"] = (200, FakeCf.OkJson("{\"id\":\"t1\",\"status\":\"disabled\"}"));
-				var v2 = await BpbPanel.VerifyAsync(cf2.Io(), Tok, CancellationToken.None);
+				var v2 = await BpbPanel.VerifyAsync(cf2.Io(), Tok, " Me@Example.COM ", CancellationToken.None);
 				Ok("inactive token → E134, no further calls", !v2.Ok && v2.Why.StartsWith("E134|") && cf2.Log.Count == 1, v2.Why);
 				var cf3 = new FakeCf(); cf3.Good(); cf3.Routes["GET /user/tokens/verify"] = (401, "{\"success\":false,\"errors\":[{\"code\":1000,\"message\":\"Invalid API Token\"}]}");
-				var v3 = await BpbPanel.VerifyAsync(cf3.Io(), Tok, CancellationToken.None);
+				var v3 = await BpbPanel.VerifyAsync(cf3.Io(), Tok, " Me@Example.COM ", CancellationToken.None);
 				Ok("rejected token → E134 with Cloudflare's message", !v3.Ok && v3.Why.StartsWith("E134|") && v3.Why.Contains("1000: Invalid API Token"), v3.Why);
-				var cf4 = new FakeCf(); var v4 = await BpbPanel.VerifyAsync(cf4.Io(), "short", CancellationToken.None);
+				var cf4 = new FakeCf(); var v4 = await BpbPanel.VerifyAsync(cf4.Io(), "short", " Me@Example.COM ", CancellationToken.None);
 				Ok("empty / short token → E134 without a request", !v4.Ok && v4.Why.StartsWith("E134|") && cf4.Log.Count == 0);
 				var cf5 = new FakeCf(); cf5.Good(); cf5.Routes["GET /accounts"] = (200, FakeCf.OkJson("[]"));
-				var v5 = await BpbPanel.VerifyAsync(cf5.Io(), Tok, CancellationToken.None);
+				var v5 = await BpbPanel.VerifyAsync(cf5.Io(), Tok, " Me@Example.COM ", CancellationToken.None);
 				Ok("no account → E135", !v5.Ok && v5.Why.StartsWith("E135|"), v5.Why);
 				var cf6 = new FakeCf(); cf6.Good(); cf6.Routes["GET /user"] = (403, "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Unauthorized\"}]}");
-				var v6 = await BpbPanel.VerifyAsync(cf6.Io(), Tok, CancellationToken.None);
-				Ok("no email (User Details missing) → E135 naming the permission", !v6.Ok && v6.Why.StartsWith("E135|") && v6.Why.Contains("User Details"), v6.Why);
+				var v6 = await BpbPanel.VerifyAsync(cf6.Io(), Tok, " Me@Example.COM ", CancellationToken.None);
+				Ok("account token (/user → 9109) + typed email → accepted, email = typed (lower-cased)", v6.Ok && v6.Email == "me@example.com" && !v6.Prefilled, v6.Why ?? "");
+				var cf6b = new FakeCf(); cf6b.Good(); cf6b.Routes["GET /user"] = (403, "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Unauthorized\"}]}");
+				var v6b = await BpbPanel.VerifyAsync(cf6b.Io(), Tok, "  ", CancellationToken.None);
+				Ok("no email typed + /user 9109 → E135 asking for the email", !v6b.Ok && v6b.Why == "E135|" + BpbPanel.EmailMissing, v6b.Why);
+				var cf6c = new FakeCf(); cf6c.Good();
+				var v6c = await BpbPanel.VerifyAsync(cf6c.Io(), Tok, "", CancellationToken.None);
+				Ok("no email typed + /user ok → prefilled from /user", v6c.Ok && v6c.Prefilled && v6c.Email == "me@example.com", v6c.Why ?? "");
+				foreach (var bad in new[] { "me", "me@", "@example.com", "me@example", "me@.com", "me@example.", "m e@example.com", "a@b@c.com" })
+				{
+					var cfb = new FakeCf(); cfb.Good();
+					var vb = await BpbPanel.VerifyAsync(cfb.Io(), Tok, bad, CancellationToken.None);
+					Ok("invalid typed email «" + bad + "» → E135", !vb.Ok && vb.Why.StartsWith("E135|") && !cfb.Log.Any(q => q.Url.EndsWith("/user")), vb.Why ?? "");
+				}
 				var io0 = new BpbPanel.Io { Send = (q, ct) => Task.FromResult(new BpbPanel.Resp { Status = 0, Body = "timeout" }) };
-				var v7 = await BpbPanel.VerifyAsync(io0, Tok, CancellationToken.None);
+				var v7 = await BpbPanel.VerifyAsync(io0, Tok, " Me@Example.COM ", CancellationToken.None);
 				Ok("no network → E134 saying api.cloudflare.com was not reached", !v7.Ok && v7.Why.StartsWith("E134|") && v7.Why.Contains("api.cloudflare.com"), v7.Why);
 			}
 
@@ -349,7 +361,7 @@ namespace Rah
 			Ok("ui: mode note for BPB (count, never «مستقیم»)", mf.Contains("if (bp) { int nb = BpbPanel.LoadConfigs(BpbPanel.Dir(Paths.Root)).Count; outlineNote.Text = BpbPanel.ModeNote") && BpbPanel.ModeNote.Contains("مستقیم نیست"));
 			Ok("ui: diag report names the mode from the list (index 9 safe)", mf.Contains("sb.AppendLine($\"حالت: {mode.Items[Math.Max(0, mode.SelectedIndex)]} •") && !mf.Contains("ModeNames[Math.Max(0, mode.SelectedIndex)]"));
 			Ok("ui: connecting text", ui.Contains("Mode.Bpb => \"کانفیگ‌های BPB: آزمون کانفیگ‌های پنل شما…\""));
-			Ok("panels: token → verify → save", pp.Contains("var v = await BpbPanel.VerifyAsync(BpbPanel.RealIo(), token.Text, CancellationToken.None);") && pp.Contains("BpbPanel.SaveCf(Dir, token.Text.Trim(), v.Accounts[0].Id, v.Email);"));
+			Ok("panels: token → verify → save", pp.Contains("var v = await BpbPanel.VerifyAsync(BpbPanel.RealIo(), token.Text, email.Text, CancellationToken.None);") && pp.Contains("BpbPanel.SaveCf(Dir, token.Text.Trim(), v.Accounts[0].Id, v.Email);"));
 			Ok("panels: «ساخت پنل BPB» only after the account is accepted", pp.Contains("deployBtn.Visible = deployState.Visible = accepted;") && pp.Contains("bool accepted = cf.Token != null || verified?.Ok == true;"));
 			Ok("panels: deploy with the pinned bundled script, panel saved and shown", pp.Contains("BpbPanel.DeployAsync(BpbPanel.RealIo(), cf.Token, acc, cf.Email, BpbPanel.BundledWorker(),") && pp.Contains("BpbPanel.SavePanel(Dir, d.Panel);") && pp.Contains("urlBox.Text = p.Url; userBox.Text = p.Email; passBox.Text = p.Password; subBox.Text = p.SubUrl;"));
 			Ok("panels: add configs any time (subscription or paste)", pp.Contains("BpbPanel.FetchSubAsync(BpbPanel.RealIo(), Dir, url, CancellationToken.None)") && pp.Contains("var (added, total) = BpbPanel.AddConfigs(Dir, text ?? \"\");"));

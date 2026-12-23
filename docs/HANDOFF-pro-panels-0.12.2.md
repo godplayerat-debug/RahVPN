@@ -1,7 +1,7 @@
 # HANDOFF — Pro options + Panels (BPB) — branch feature/pro-panels-0.12.2
 
 Created 2026-12-22 22:27 Tehran (+03:30). Base = feature/android-0.12.0 head (= 0.12.0 release code: Windows 0f5f22e content, Android ea4ffcd).
-STATUS: NOTHING IMPLEMENTED YET. Only this file exists. Next agent starts here.
+STATUS: Windows implemented (see STATUS LOG, newest first). Latest: email-next-to-token fix 2026-12-23 (quick-zips build).
 
 ## Shared decisions (Windows worker, 2026-12-22 22:40; Android agent: follow these exactly)
 Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workflows/rahvpn.yml, root docs) on THIS branch; Android (android/**,
@@ -27,6 +27,15 @@ Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workfl
 - Required permissions: Account → **Workers Scripts: Edit**, Account → **Workers KV Storage: Edit**, Account → **Account Settings: Read**,
   User → **User Details: Read** (email = BPB panel username). Token-create link shown in the UI (BPB-Wizard style):
   `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=[{"key":"workers_scripts","type":"edit"},{"key":"workers_kv_storage","type":"edit"},{"key":"account_settings","type":"read"},{"key":"user_details","type":"read"}]&accountId=*&zoneId=all&name=RahVPN-BPB` (query URL-encoded).
+  **UPDATE 2026-12-23 13:20 (owner decision «فقط ایمیل کنار توکن داشته باشه»; supersedes User Details below):** Cloudflare ACCOUNT-owned tokens
+  (dash.cloudflare.com/<accountId>/api-tokens, prefix `cfut_`) cannot carry User → User Details: Read: verify = active, /accounts + Workers/KV work,
+  but `GET /user` → 9109 Unauthorized (owner verified live). So: «پنل‌ها» has an EMAIL field right under the token field (Windows TextBox `cfEmail`);
+  the user types it with the token. `GET /user` is NOT required: it is called only when the email field is empty, only to prefill it, and its
+  failure never blocks. Email is trimmed + lower-cased (BPB v5.1.1 compares lower-cased; accEmail is only the panel login username) and must look
+  like an email (one @ with text before it, a dot after it not right after @ and not last, no spaces) else **E135 «ایمیل حساب Cloudflare را وارد کنید
+  (کنار توکن؛ همان نام کاربری پنل BPB)»** (BpbPanel.EmailMissing). Stored as cf.email (unchanged). Token link + help text: NO user_details
+  (BpbPanel.Permissions = workers_scripts:edit, workers_kv_storage:edit). Windows: BpbPanel.VerifyAsync(io, token, email, ct) → Verified{Email, Prefilled}.
+  Android must do the same (E141 = its E135).
   UPDATE 23:50: the link carries only workers_scripts:edit, workers_kv_storage:edit, user_details:read (BpbPanel.Permissions; account_settings key not verified as a valid permissionGroupKey — /accounts works without it for account-scoped tokens).
 - API base `https://api.cloudflare.com/client/v4`, header `Authorization: Bearer <token>`; every reply `{success, errors[{code,message}], result}`.
 - Verify: `GET /user/tokens/verify` → result.status must be "active" (else E134). `GET /accounts` → result[].{id,name} (empty → E135).
@@ -69,7 +78,8 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 ### Persian UI strings (use verbatim)
 - Settings switch: «گزینه‌های حرفه‌ای» — hint «بخش «پنل‌ها» و حالت «کانفیگ‌های BPB» (پیش‌فرض: خاموش)».
 - Section/tab: «پنل‌ها»; main tab: «اتصال». Chip/mode: «کانفیگ‌های BPB»; Windows mode name «کانفیگ‌های BPB (پنل خودتان روی کلادفلر)».
-- Token step: title «توکن API کلادفلر», hint «توکن با دسترسی Workers Scripts و Workers KV (ویرایش)، Account Settings و User Details (خواندن)»,
+- Token step (UPDATED 12-23): title «توکن API کلادفلر», hint «توکن با دسترسی Workers Scripts و Workers KV (ویرایش)؛ ایمیل حساب کلادفلر را هم کنار توکن وارد کنید»,
+  email field label «ایمیل حساب Cloudflare (نام کاربری پنل BPB)» directly under the token box,
   link «ساخت توکن در کلادفلر», button «بررسی توکن», ok «حساب کلادفلر پذیرفته شد: {email}», button «حذف توکن».
 - «ساخت پنل BPB» (button), progress «در حال ساخت پنل BPB… ({step})», done «پنل BPB ساخته شد», labels «نشانی پنل», «نام کاربری»,
   «رمز پنل», «نشانی اشتراک», buttons «کپی», «باز کردن پنل»; note «توکن کلادفلر داخل اسکریپت پنل ذخیره می‌شود (روش خود BPB)».
@@ -94,6 +104,17 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 13:20 (Windows worker): EMAIL-NEXT-TO-TOKEN fix (see Cloudflare token UPDATE 13:20). Code: BpbPanel.cs (VerifyAsync(io, token, email, ct),
+  IsEmail, EmailMissing, Permissions without user_details), ProPanels.cs (cfEmail box under the token, hint text, prefill / forget), Errors.cs
+  (E135 text). Builds locally (dotnet 8, EnableWindowsTargeting); tools/protest updated (9109 + typed email → ok; empty / 8 invalid emails → E135;
+  /user not called when typed; token link without user_details) → ALL PRO CHECKS OK locally. promutants.ps1: token-url-no-user → token-url-user-again,
+  verify-email-optional / -case re-pointed, NEW verify-ignores-typed-email, verify-requires-user, verify-user-always-called (96 mutants; patterns
+  checked, NOT run). Workflow: QUICK PATH — commit message containing «[quick-zips]» (env RAH_QUICK) skips every test step in build-test, the
+  arm64 checks / smoke / GUI test, all unit-* jobs, worker-test and suite-report; windows-universal then needs only build-test + windows-arm64.
+  Without the marker the full suite runs exactly as before.
+  **NOT RUN for this change (owner 13:04: small test-build fix, zips only): full GUI suite, engine-kill gate, arm64 GUI test, unit-pro / protest
+  in CI, promutants, all other unit jobs.** TODO for the FINAL version: push WITHOUT [quick-zips] → full «RahVPN build and test» green, incl.
+  unit-pro (protest + 96 mutants: the 3 new ones must be killed), layout test with the extra email row, workflowtest still parsing rahvpn.yml.
 - 2026-12-23 01:40 (Windows worker): run 1 «RahVPN build and test» 51148506189 (03fe4af) = SUCCESS (all jobs, first attempt). Run 2 51157993053
   (ccb7d37, final code) running.
 - 2026-12-23 01:15 (Windows worker): run 51148506189 (03fe4af): build-test ✓ (incl. layout / GUI / engine-kill gate), unit-* ✓ except unit-race

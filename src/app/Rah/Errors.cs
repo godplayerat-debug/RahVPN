@@ -39,7 +39,7 @@ internal static class Err
 		FreeNoneWorked    = FreeConfig.FreeNoneWorked, // E132 0.12.0-free-configs: هیچ کانفیگ رایگان درخواست واقعی از داخل Xray را جواب نداد
 		FreeWrongExit     = FreeConfig.FreeWrongExit, // E133 0.12.0-free-configs: کانفیگ‌های سالم خروجی کشور انتخابی را نداشتند
 		CfTokenBad        = BpbPanel.TokenBad,     // E134 0.12.2-pro-panels: توکن کلادفلر پذیرفته نشد
-		CfAccountBad      = BpbPanel.AccountBad,   // E135 0.12.2-pro-panels: حساب یا ایمیل کلادفلر خوانده نشد (دسترسی کم)
+		CfAccountBad      = BpbPanel.AccountBad,   // E135 0.12.2-pro-panels: حساب کلادفلر خوانده نشد / ایمیل کنار توکن وارد نشده
 		BpbDeployFailed   = BpbPanel.DeployFailed, // E136 0.12.2-pro-panels: ساخت پنل BPB ناموفق
 		BpbSubFailed      = BpbPanel.SubFailed,    // E137 0.12.2-pro-panels: دریافت اشتراک پنل BPB ناموفق
 		BpbNoConfigs      = BpbPanel.NoConfigs,    // E138 0.12.2-pro-panels: هیچ کانفیگ BPB ذخیره نشده
@@ -111,7 +111,7 @@ internal static class Err
 		[FreeNoneWorked] = "هیچ کانفیگ رایگان کار نکرد",
 		[FreeWrongExit] = "کانفیگ رایگانی با خروجی این کشور کار نکرد",
 		[CfTokenBad] = "توکن کلادفلر پذیرفته نشد",
-		[CfAccountBad] = "حساب یا ایمیل کلادفلر خوانده نشد (دسترسی توکن کم است)",
+		[CfAccountBad] = "حساب کلادفلر خوانده نشد یا ایمیل حساب وارد نشده",
 		[BpbDeployFailed] = "ساخت پنل BPB ناموفق بود",
 		[BpbSubFailed] = "دریافت اشتراک پنل BPB ناموفق بود",
 		[BpbNoConfigs] = "هیچ کانفیگ BPB ذخیره نشده؛ از بخش «پنل‌ها» اضافه کنید",

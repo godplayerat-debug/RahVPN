@@ -3,6 +3,10 @@ on:
   push:
     branches: [dev, 'feature/**']
   workflow_dispatch:
+env:
+  # [quick-zips] in the head commit message = quick test-build path: build + package the 3 zips only (no tests / mutants / GUI).
+  # Owner rule 2026-12-23: small test-build fixes only; the final version always runs the full suite (no [quick-zips]).
+  RAH_QUICK: ${{ contains(github.event.head_commit.message, '[quick-zips]') && 'true' || 'false' }}
 jobs:
   build-test:
     runs-on: windows-latest
@@ -65,7 +69,7 @@ jobs:
           Push-Location src/outline
           go mod verify; if ($LASTEXITCODE -ne 0) { exit 1 }
           go vet ./...; if ($LASTEXITCODE -ne 0) { exit 1 }
-          go test ./...; if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($env:RAH_QUICK -ne 'true') { go test ./...; if ($LASTEXITCODE -ne 0) { exit 1 } }
           $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
           go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.12.2" -o ../../engines/rah-outline.exe .; if ($LASTEXITCODE -ne 0) { exit 1 }
           Pop-Location
@@ -95,6 +99,7 @@ jobs:
           Get-FileHash engines/ciadpi.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
           & engines/ciadpi.exe --help 2>&1 | Select-Object -First 3
       - name: Direct per-site memory test (first strategy reset by a fake DPI server → remembered across Ctrl+C + restart; real ciadpi.exe)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         timeout-minutes: 3
         run: |
@@ -103,6 +108,7 @@ jobs:
           go test -count=1 -v -run 'TestDirectRemember|TestAutoGroupArgs|TestPrepareGroupCache' . 2>&1 | Tee-Object ../../direct-memory-test.log
           $rc = $LASTEXITCODE; Pop-Location; if ($rc -ne 0) { exit 1 }
       - name: Same memory test against unpatched upstream ciadpi (informational; shows why src/byedpi-patches exists)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         continue-on-error: true
         timeout-minutes: 3
@@ -112,6 +118,7 @@ jobs:
           go test -count=1 -v -run 'TestDirectRemember' . 2>&1 | Tee-Object ../../direct-memory-test-upstream.log
           $rc = $LASTEXITCODE; Pop-Location; exit $rc
       - name: Engine functional tests (Outline auto + pinned, Shadowsocks key, Direct/ByeDPI every strategy, Psiphon through each, NAT64 refusal)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 14
@@ -125,6 +132,7 @@ jobs:
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe.config . -Force
       - name: sing-box config check (app-generated)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         run: |
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config > sb-default.json
@@ -243,16 +251,19 @@ jobs:
           if (@(@($dj.route.rules) + @($dj.dns.rules) | Where-Object { $_.process_name -match '^(aether|sing-box|psiphon-tunnel-core|rah-outline|ciadpi|xray|warpscout)\.exe$' }).Count) { "ENGINE MATCHED BY BARE NAME"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
       - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 9
         run: ./tools/tunsmoke.ps1
       - name: Hybrid mode end-to-end (real rah-outline + ciadpi + sing-box TUN; real WARP informational; firewall-blocked Direct → WARP; memory cleared on disconnect)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 16
         run: ./tools/hybridtest.ps1
       - name: BPB-Warp-Scanner configs on the real xray.exe (xray run -test) + live BPB scan from the runner (real WARP registration, real noise; informational timing vs the 0.11.9 handshake scan)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -264,6 +275,7 @@ jobs:
           dotnet run --no-build --project tools/bpbtest/bpbtest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append bpb-xray.log
           exit 0
       - name: Free configs on the real xray.exe (0.12.0-free-configs — generated scan / engine configs pass xray run -test) + live pick from the runner (real lists, handshakes, xray, exit check, download; informational)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -275,6 +287,7 @@ jobs:
           dotnet run --no-build --project tools/freetest/freetest.csproj 2>&1 | Select-String 'LIVE|FAIL|ALL FREE' | Tee-Object -Append free-xray.log
           exit 0
       - name: warpscout on the real warpscout.exe (v0.19.0 accepts our exact scan / NAT64 / find-sni flags) + live masque-h2 scan from the runner (real registration, in-tunnel check; informational)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -285,12 +298,14 @@ jobs:
           dotnet run --no-build --project tools/wstest/wstest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append warpscout-real.log
           exit 0
       - name: Engine help output
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         continue-on-error: true
         run: |
           & engines/aether.exe --help 2>&1 | Tee-Object aether-help.log
           & engines/sing-box.exe version 2>&1 | Tee-Object singbox-version.log
       - name: App launch smoke test (stays alive 30s)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         run: |
@@ -301,41 +316,49 @@ jobs:
           "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object app-smoke.log
           Stop-Process -Id $p.Id -Force
       - name: Notifications UI test (bell badge, list, read state; local test configs)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 6
         run: ./tools/notiftest.ps1
       - name: Layout test (1024x768 runner screen; Outline/Direct options fit, Hybrid chip + note, footer visible, body scrolls with its own themed bar, status pill pinned, power button squeezed, details docked in the window)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 4
         run: ./tools/layouttest.ps1
       - name: Clean-state check (3 connect/disconnect cycles, failed connect after TUN, cancel, crash + relaunch, app close; routes/adapter/DNS/NRPT/proxy unchanged, internet works)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 16
         run: ./tools/cleancheck.ps1
       - name: Hybrid app test (real app in «ترکیبی» — Connect click → race, TUN verification without false E203, Google via TUN → Google route, Disconnect clears memory, no leftovers)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 10
         run: ./tools/hybridapptest.ps1
       - name: Direct exit real-app test (each «راه خروج» option picked in the real combo → only its branches race, and the exit actually used matches it — own IP / Psiphon / NAT64 gateway; NAT64 without IPv6 never connects)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 20
         run: ./tools/directexittest.ps1
       - name: Scan kind real-app test («اسکن سریع و اتصال سریع» picks soon after the first good result; «اسکن کامل تا زمان تعیین‌شده» uses the scan time; 30 s budget kept)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 12
         run: ./tools/scankindtest.ps1
       - name: Real-app REPROs (mutated app / rah-outline builds — exit option ignored, scan kind ignored, sanctioned Google falling back to the Google route or Direct — must fail the real tests)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 45
         run: ./tools/appmutants.ps1
       - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         continue-on-error: true
@@ -343,6 +366,7 @@ jobs:
         timeout-minutes: 20
         run: ./tools/guitest.ps1
       - name: Engine-kill timing gate (0.12.0-test fast recovery — GUI test engine kill → TUN/routes gone <= 1.5 s, connected again <= 5 s; enforced)
+        if: env.RAH_QUICK != 'true'
         env: { RAH_SUITE: net }
         shell: pwsh
         run: |
@@ -393,6 +417,7 @@ jobs:
 
 
   unit-go:
+    if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
     # Tests-plus: Go engine unit tests + mutants (hybrid routing); in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
     runs-on: windows-latest
@@ -415,6 +440,7 @@ jobs:
         with: { name: test-logs-unit-go, path: '*.log' }
 
   unit-race:
+    if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
     # Tests-plus: race / E203 / E102 thread-pool / endpoint-scan unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
     runs-on: windows-latest
@@ -475,6 +501,7 @@ jobs:
         with: { name: test-logs-unit-race, path: '*.log' }
 
   unit-cf:
+    if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
     # 0.12.0-cf stage 2: «مسیر کلادفلر» as a manual option combined with every manual method (CfPlan / Methods / SingBoxConfig + app
     # wiring) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
     runs-on: windows-latest
@@ -496,6 +523,7 @@ jobs:
         with: { name: test-logs-unit-cf, path: '*.log' }
 
   unit-free:
+    if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
     # 0.12.0-free-configs: «کانفیگ رایگان» (FreeConfig / FreeConfigScan with a fake network + xray, Methods free.country, app wiring) +
     # mutants; in parallel with build-test (compiles its own sources, no engines, no network)
     runs-on: windows-latest
@@ -517,6 +545,7 @@ jobs:
         with: { name: test-logs-unit-free, path: '*.log' }
 
   unit-pro:
+    if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
     # 0.12.2-pro-panels: «گزینه‌های حرفه‌ای» / «پنل‌ها» / «کانفیگ‌های BPB» (BpbPanel with a fake Cloudflare API, FreeConfigScan over given links,
     # app wiring read as text) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
     runs-on: windows-latest
@@ -538,6 +567,7 @@ jobs:
         with: { name: test-logs-unit-pro, path: '*.log' }
 
   unit-stab:
+    if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
     # Tests-plus: stability / telemetry+update / ping display / UI offscreen unit tests + mutants, net48 and net8; in parallel with build-test. These steps compile their own sources (no build, no engines, no network) and were serial in build-test;
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
     runs-on: windows-latest
@@ -591,6 +621,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: RahVPN-Windows-x64-build, path: RahVPN-0.12.2-test }
       - uses: actions/download-artifact@v4
+        if: env.RAH_QUICK != 'true'
         with: { name: sb-configs, path: cfg }
       - name: Swap in arm64 sing-box + wintun (pinned)
         shell: pwsh
@@ -606,12 +637,14 @@ jobs:
           Get-ChildItem -Recurse RahVPN-0.12.2-test | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object arm64-files.log
           "arch: $env:PROCESSOR_ARCHITECTURE" | Tee-Object -Append arm64-files.log
       - name: sing-box arm64 check (app-generated configs)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         run: |
           & RahVPN-0.12.2-test/engines/sing-box.exe version 2>&1 | Tee-Object arm64-singbox.log
           foreach ($c in Get-ChildItem cfg/*.json) { & RahVPN-0.12.2-test/engines/sing-box.exe check -c $c.FullName 2>&1 | Tee-Object -Append arm64-singbox.log; if ($LASTEXITCODE -ne 0) { exit 1 }; "OK $($c.Name)" | Tee-Object -Append arm64-singbox.log }
           & RahVPN-0.12.2-test/engines/aether.exe --version 2>&1 | Tee-Object -Append arm64-singbox.log
       - name: App launch smoke test (x64 emulation, stays alive 30s)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         working-directory: RahVPN-0.12.2-test
         run: |
@@ -622,6 +655,7 @@ jobs:
           "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object ../arm64-smoke.log
           Stop-Process -Id $p.Id -Force
       - name: GUI connect test on ARM (real app, TUN via arm64 sing-box/wintun)
+        if: env.RAH_QUICK != 'true'
         shell: pwsh
         continue-on-error: true
         timeout-minutes: 10
@@ -645,6 +679,7 @@ jobs:
             guirun/shots
 
   worker-test:
+    if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
     # Stats worker (rahvpn-stats): v1 endpoints unchanged, v2 events/errors, legacy merge, budget, scrub, dashboard; real SQLite behind a D1 shim + mutants
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -660,6 +695,7 @@ jobs:
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
     needs: [build-test, windows-arm64, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free]   # the universal zip only when every test job passed
+    if: ${{ !cancelled() && needs.build-test.result == 'success' && needs.windows-arm64.result == 'success' && (contains(github.event.head_commit.message, '[quick-zips]') || (needs.unit-go.result == 'success' && needs.unit-race.result == 'success' && needs.unit-pro.result == 'success' && needs.unit-stab.result == 'success' && needs.unit-cf.result == 'success' && needs.unit-free.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -691,7 +727,7 @@ jobs:
     # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's
     # C:\RahVPN-build\full\report.html; artifact «suite-report».
     needs: [build-test, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free, windows-arm64, worker-test, windows-universal]
-    if: always()
+    if: ${{ always() && !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: no report
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { actions: read, contents: read }

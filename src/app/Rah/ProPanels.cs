@@ -15,7 +15,7 @@ namespace Rah;
 internal sealed class PanelsPage : Panel
 {
 	readonly FlowLayoutPanel flow;
-	readonly TextBox token, pasteBox, urlBox, userBox, passBox, subBox;
+	readonly TextBox token, email, pasteBox, urlBox, userBox, passBox, subBox;
 	readonly Label tokenState, deployState, panelTitle, cfgState;
 	readonly ComboBox accounts;
 	readonly Button checkBtn, forgetBtn, deployBtn, fetchBtn, pasteBtn, clearBtn, openBtn;
@@ -37,14 +37,17 @@ internal sealed class PanelsPage : Panel
 
 		Head(BpbPanel.PanelsTitle, 12f);
 		Head("توکن API کلادفلر", 10f);
-		Hint("توکن با دسترسی Workers Scripts و Workers KV (ویرایش)، Account Settings و User Details (خواندن)", w);
+		Hint("توکن با دسترسی Workers Scripts و Workers KV (ویرایش)؛ ایمیل حساب کلادفلر را هم کنار توکن وارد کنید", w);
 		var link = new LinkLabel { Text = "ساخت توکن در کلادفلر", AutoSize = true, LinkColor = Theme.Accent, ActiveLinkColor = Theme.Fg, Font = Theme.F(9f), Margin = new Padding(0, 2, 0, 4) };
 		link.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(BpbPanel.TokenUrl()); } catch { } };
 		flow.Controls.Add(link);
 		token = Box(w, false); token.UseSystemPasswordChar = true; token.RightToLeft = RightToLeft.No; token.Name = "cfToken";
+		// email next to the token (= BPB panel username): account-owned tokens (cfut_) cannot read it from GET /user
+		Hint("ایمیل حساب Cloudflare (نام کاربری پنل BPB)", w);
+		email = Box(w, false); email.RightToLeft = RightToLeft.No; email.Name = "cfEmail";
 		var row = Row();
 		checkBtn = Btn("بررسی توکن", row, async () => await CheckAsync());
-		forgetBtn = Btn("حذف توکن", row, () => { BpbPanel.ForgetCf(Dir); verified = null; token.Text = ""; tokenState.Text = ""; accounts.Visible = false; Refresh2(); return Task.CompletedTask; });
+		forgetBtn = Btn("حذف توکن", row, () => { BpbPanel.ForgetCf(Dir); verified = null; token.Text = ""; email.Text = ""; tokenState.Text = ""; accounts.Visible = false; Refresh2(); return Task.CompletedTask; });
 		tokenState = Hint("", w); tokenState.Name = "cfState";
 		accounts = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = w, Visible = false, BackColor = Theme.Surface, ForeColor = Theme.Fg, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f) };
 		flow.Controls.Add(accounts);
@@ -79,7 +82,7 @@ internal sealed class PanelsPage : Panel
 		clearBtn.Width = w;
 
 		var cf = BpbPanel.LoadCf(Dir);
-		if (cf.Token != null) { token.Text = cf.Token; tokenState.Text = "حساب کلادفلر پذیرفته شد: " + cf.Email; tokenState.ForeColor = Theme.Green; }
+		if (cf.Token != null) { token.Text = cf.Token; email.Text = cf.Email ?? ""; tokenState.Text = "حساب کلادفلر پذیرفته شد: " + cf.Email; tokenState.ForeColor = Theme.Green; }
 		Refresh2();
 	}
 
@@ -139,7 +142,7 @@ internal sealed class PanelsPage : Panel
 		SetBusy(true); tokenState.ForeColor = Theme.Dim; tokenState.Text = "بررسی توکن…";
 		try
 		{
-			var v = await BpbPanel.VerifyAsync(BpbPanel.RealIo(), token.Text, CancellationToken.None);
+			var v = await BpbPanel.VerifyAsync(BpbPanel.RealIo(), token.Text, email.Text, CancellationToken.None);
 			verified = v;
 			if (!v.Ok)
 			{
@@ -147,6 +150,7 @@ internal sealed class PanelsPage : Panel
 				tokenState.ForeColor = Theme.Red; tokenState.Text = Err.Note(w[0], w.Length > 1 ? w[1] : null); log(tokenState.Text);
 				return;
 			}
+			email.Text = v.Email;
 			accounts.Items.Clear(); accounts.Items.AddRange(v.Accounts.Cast<object>().ToArray()); accounts.SelectedIndex = 0; accounts.Visible = v.Accounts.Count > 1;
 			BpbPanel.SaveCf(Dir, token.Text.Trim(), v.Accounts[0].Id, v.Email);
 			tokenState.ForeColor = Theme.Green; tokenState.Text = "حساب کلادفلر پذیرفته شد: " + v.Email;

@@ -36,7 +36,9 @@ internal static class BpbPanel
 	internal const string PanelsTitle = "پنل‌ها", MainTitle = "اتصال";
 	internal const string TokenNote = "توکن کلادفلر داخل اسکریپت پنل ذخیره می‌شود (روش خود BPB)";
 	/// <summary>Token permissions (BPB-Wizard keys) for the «ساخت توکن در کلادفلر» link.</summary>
-	internal static readonly string[] Permissions = { "workers_scripts:edit", "workers_kv_storage:edit", "user_details:read" };
+	internal static readonly string[] Permissions = { "workers_scripts:edit", "workers_kv_storage:edit" };
+	/// <summary>E135 text when the e-mail typed next to the token is missing / not an e-mail (account-owned cfut_ tokens cannot read /user → 9109).</summary>
+	internal const string EmailMissing = "ایمیل حساب Cloudflare را وارد کنید (کنار توکن؛ همان نام کاربری پنل BPB)";
 
 	internal static string TokenUrl()
 	{
@@ -212,10 +214,12 @@ internal static class BpbPanel
 	}
 
 	internal sealed class Account { internal string Id, Name; public override string ToString() => Name + " (" + Id + ")"; }
-	internal sealed class Verified { internal List<Account> Accounts = new(); internal string Email; internal string Why; internal bool Ok => Why == null; }
+	internal sealed class Verified { internal List<Account> Accounts = new(); internal string Email; internal bool Prefilled; internal string Why; internal bool Ok => Why == null; }
 
-	/// <summary>«بررسی توکن»: /user/tokens/verify (active) → /accounts (≥ 1) → /user (email = panel username). Why = «code|detail».</summary>
-	internal static async Task<Verified> VerifyAsync(Io io, string token, CancellationToken ct)
+	/// <summary>«بررسی توکن»: /user/tokens/verify (active) → /accounts (≥ 1); email (= BPB panel username) is the one the user typed next to the
+	/// token. GET /user is called ONLY to prefill an empty email field and its failure never blocks (account-owned cfut_ tokens get 9109 there).
+	/// Why = «code|detail».</summary>
+	internal static async Task<Verified> VerifyAsync(Io io, string token, string email, CancellationToken ct)
 	{
 		var v = new Verified();
 		token = (token ?? "").Trim();
@@ -226,10 +230,22 @@ internal static class BpbPanel
 		if (a.Ok && a.Result is List<object> l)
 			foreach (var x in l) if (Get(x, "id") is string id && id != "") v.Accounts.Add(new Account { Id = id, Name = Get(x, "name") as string ?? id });
 		if (v.Accounts.Count == 0) { v.Why = AccountBad + "|" + (a.Error ?? "این توکن به هیچ حساب کلادفلری دسترسی ندارد"); return v; }
-		var u = await Call(io, token, "GET", "/user", null, ct).ConfigureAwait(false);
-		v.Email = (Get(u.Result, "email") as string ?? "").Trim().ToLowerInvariant();
-		if (!u.Ok || v.Email == "") { v.Why = AccountBad + "|ایمیل حساب خوانده نشد؛ دسترسی User Details: Read لازم است" + (u.Error != null ? " (" + u.Error + ")" : ""); return v; }
+		v.Email = (email ?? "").Trim().ToLowerInvariant();
+		if (v.Email == "")
+		{
+			var u = await Call(io, token, "GET", "/user", null, ct).ConfigureAwait(false);   // optional prefill only
+			if (u.Ok) { v.Email = (Get(u.Result, "email") as string ?? "").Trim().ToLowerInvariant(); v.Prefilled = v.Email != ""; }
+		}
+		if (!IsEmail(v.Email)) { v.Why = AccountBad + "|" + EmailMissing; v.Prefilled = false; return v; }
 		return v;
+	}
+
+	/// <summary>Looks like an e-mail: one «@» with text before it, a dot after it (not right after «@», not last), no spaces.</summary>
+	internal static bool IsEmail(string s)
+	{
+		s ??= "";
+		int at = s.IndexOf('@'), dot = s.LastIndexOf('.');
+		return at > 0 && at == s.LastIndexOf('@') && dot > at + 1 && dot < s.Length - 1 && !s.Any(char.IsWhiteSpace);
 	}
 
 	// ── generators ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
