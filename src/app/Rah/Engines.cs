@@ -809,14 +809,17 @@ internal sealed class Candidate : IDisposable
 			var links = BpbPanel.LoadConfigs(dir);
 			if (links.Count == 0) { Why = Err.Note(BpbPanel.NoConfigs, "در بخش «پنل‌ها» کانفیگ BPB اضافه کنید"); return false; }
 			var io = RealFreeIo(dir);
-			var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);
+			// 0.12.2-pro-panels (field log 13:32: stage 2 passed 1 / 0 of 8 in 3.5 s): every BPB link reaches the trace host (Cloudflare) through the
+			// user's worker, which cannot dial a Cloudflare IP itself and retries through BPB's proxy IP — slower than a plain server. So the
+			// pick gets at least BpbPanel.MinScanSec (stage 2 ≈ half of it) even with a short «زمان اسکن» / «مهلت اتصال».
+			var budget = FreeConfig.For(BpbPanel.ScanFloor(Methods.ScanSeconds), connectSec: BpbPanel.ScanFloor(Methods.ConnectSeconds), full: Methods.FullScan);
 			Stage = "آزمون کانفیگ‌های BPB";
 			var o = await FreeConfigScan.RunAsync(io, "", budget, ct, links);
 			foreach (var line in o.Lines) FreeLog?.Report(line);
 			if (o.Ranked.Count == 0)
 			{
-				var w = (o.Why ?? "|").Split(new[] { '|' }, 2);
-				Why = Err.Note(BpbPanel.NoneWorked, (w.Length > 1 ? w[1] : "") + $" ({links.Count} کانفیگ)"); return false;
+				// 0.12.2-pro-panels: BPB wording (FreeConfigScan's detail speaks of «کانفیگ رایگان»)
+				Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ScanWhy(o.Why) + $" ({links.Count} کانفیگ)"); return false;
 			}
 			var cfg = Path.Combine(dir, "xray-bpb.json");
 			File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port), new UTF8Encoding(false));

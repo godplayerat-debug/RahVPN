@@ -29,6 +29,7 @@ internal sealed class Trace
 	{
 		string stage = "connect";
 		var sw = System.Diagnostics.Stopwatch.StartNew();
+		var sb = new StringBuilder();
 		using var c = new TcpClient();
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		cts.CancelAfter(timeoutMs);
@@ -52,14 +53,51 @@ internal sealed class Trace
 			stage = "http";
 			byte[] get = Encoding.ASCII.GetBytes("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n");
 			await s.WriteAsync(get, 0, get.Length);
-			var sb = new StringBuilder(); int n;
-			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length)) > 0) sb.Append(Encoding.ASCII.GetString(b, 0, n));
+			int n;
+			// 0.12.2-pro-panels (field log 13:32, «کانفیگ‌های BPB» hung on «اتصال کانفیگ BPB انتخاب‌شده»): stop once the HTTP response is complete
+			// (Content-Length / last chunk). A BPB worker (VLESS/Trojan over WebSocket) never passes on the server's close, so reading to EOF
+			// timed out every probe although the whole trace had arrived.
+			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length)) > 0)
+			{
+				sb.Append(Encoding.ASCII.GetString(b, 0, n));
+				if (Complete(sb.ToString())) break;
+			}
 			var t = Parse(sb.ToString());
 			if (t != null) return (t, null);
 			var body = sb.ToString(); int nl = body.IndexOf('\n');
 			return (null, $"http: {(body.Length == 0 ? "empty" : (nl > 0 ? body.Substring(0, nl) : body.Substring(0, Math.Min(60, body.Length))).Trim())} ({sw.ElapsedMilliseconds} ms)");
 		}
-		catch (Exception ex) { return (null, $"{stage}: {(cts.IsCancellationRequested && !ct.IsCancellationRequested ? "timeout" : ex.GetType().Name)} ({sw.ElapsedMilliseconds} ms)"); }
+		catch (Exception ex)
+		{
+			// 0.12.2-pro-panels: the time ran out after a whole trace body arrived (its warp= line ended) → that answer counts
+			if (stage == "http" && !ct.IsCancellationRequested && BodyDone(sb.ToString()) && Parse(sb.ToString()) is Trace got) return (got, null);
+			return (null, $"{stage}: {(cts.IsCancellationRequested && !ct.IsCancellationRequested ? "timeout" : ex.GetType().Name)} ({sw.ElapsedMilliseconds} ms)");
+		}
+	}
+
+	/// <summary>0.12.2-pro-panels: the HTTP/1.1 response is complete: headers ended and the body has Content-Length bytes, or its last chunk
+	/// (chunked). Without either the caller reads until the server closes (as before).</summary>
+	internal static bool Complete(string resp)
+	{
+		if (resp == null) return false;
+		int e = resp.IndexOf("\r\n\r\n", StringComparison.Ordinal); if (e < 0) return false;
+		string head = resp.Substring(0, e), body = resp.Substring(e + 4);
+		foreach (var line in head.Split('\n'))
+		{
+			int c = line.IndexOf(':'); if (c <= 0) continue;
+			string k = line.Substring(0, c).Trim(), v = line.Substring(c + 1).Trim();
+			if (k.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) && int.TryParse(v, out int len) && len >= 0) return body.Length >= len;
+			if (k.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase) && v.IndexOf("chunked", StringComparison.OrdinalIgnoreCase) >= 0)
+				return body.StartsWith("0\r\n\r\n", StringComparison.Ordinal) || body.IndexOf("\r\n0\r\n\r\n", StringComparison.Ordinal) >= 0;
+		}
+		return false;
+	}
+	/// <summary>0.12.2-pro-panels: a Cloudflare trace body whose warp= line (always present, after ip= and loc=) has ended.</summary>
+	internal static bool BodyDone(string resp)
+	{
+		if (resp == null) return false;
+		int i = resp.IndexOf("\nwarp=", StringComparison.Ordinal);
+		return i >= 0 && resp.IndexOf('\n', i + 6) > 0;
 	}
 	static async Task<int> ReadN(NetworkStream s, byte[] b, int n)
 	{

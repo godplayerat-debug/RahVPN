@@ -344,7 +344,7 @@ namespace Rah
 			Ok("engine: RunAsync → RunBpbAsync before the free path", eng.Contains("\t\tif (BpbConfigs) return await RunBpbAsync(ct);\n\t\tif (Free) return await RunFreeAsync(ct);"));
 			Ok("engine: no saved configs → E138", eng.Contains("if (links.Count == 0) { Why = Err.Note(BpbPanel.NoConfigs,"));
 			Ok("engine: pick over the saved links only (no country)", eng.Contains("var links = BpbPanel.LoadConfigs(dir);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, \"\", budget, ct, links);") && eng.Contains("var dir = BpbPanel.Dir(Paths.Root);"));
-			Ok("engine: nothing worked → E139", eng.Contains("Why = Err.Note(BpbPanel.NoneWorked, (w.Length > 1 ? w[1] : \"\")"));
+			Ok("engine: nothing worked → E139", eng.Contains("Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ScanWhy(o.Why)"));
 			Ok("engine: best + backups on the BPB port, own config file", eng.Contains("var cfg = Path.Combine(dir, \"xray-bpb.json\");") && eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port), new UTF8Encoding(false));"));
 			Ok("engine: non-Iranian exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(\"\", t.Loc))"));
 			Ok("engine: xray.exe required for the mode", eng.Contains("if (mode == Mode.Bpb && !File.Exists(Paths.Engine(\"xray.exe\"))) throw new RahException(Err.EngineMissing, \"xray.exe\");"));

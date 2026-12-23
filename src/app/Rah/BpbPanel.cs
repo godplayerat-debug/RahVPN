@@ -29,6 +29,18 @@ internal static class BpbPanel
 	/// <summary>Own xray port of Mode.Bpb (FreeConfig.EnginePort 10890, free-route 10892/10894 are taken).</summary>
 	internal const int EnginePort = 10898;
 	internal const string ModeTitle = "کانفیگ‌های BPB";
+	/// <summary>0.12.2-pro-panels: least «زمان اسکن» / «مهلت اتصال» (seconds) of the BPB pick; 0 (= no limit) stays 0.</summary>
+	internal const int MinScanSec = 15;
+	internal static int ScanFloor(int sec) => sec > 0 ? Math.Max(sec, MinScanSec) : sec;
+	/// <summary>0.12.2-pro-panels: detail of E139 from FreeConfigScan's «code|detail», in BPB words (never «کانفیگ رایگان»).</summary>
+	internal static string ScanWhy(string why)
+	{
+		var code = (why ?? "").Split('|')[0];
+		return code == FreeConfig.FreeNoneReached ? "هیچ نشانی کانفیگ‌های BPB از اینترنت شما جواب نداد (دست‌دهی TLS)"
+			: code == FreeConfig.FreeNoList ? "کانفیگ BPB معتبری ذخیره نشده"
+			: code == FreeConfig.FreeWrongExit ? "خروجی کانفیگ‌های BPB ایران بود"
+			: "هیچ کانفیگ BPB از داخل Xray درخواست واقعی را در مهلت جواب نداد";
+	}
 	internal const string ModeName = "کانفیگ‌های BPB (پنل خودتان روی کلادفلر)";
 	internal const string ModeNote = "کانفیگ‌های پنل BPB خودتان (روی حساب کلادفلر شما)؛ مستقیم نیست.";
 	internal const string ProTitle = "گزینه‌های حرفه‌ای";
