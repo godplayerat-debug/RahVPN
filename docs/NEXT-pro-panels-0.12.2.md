@@ -28,3 +28,10 @@ Estimated 3–5 h; told the owner. Quick builds, no tests.
 ## Secrets
 - Cloudflare token for testing saved in vault "Cloudflare API token 2 (RahVPN BPB test)", connected as service cloudflare-bpb (api.cloudflare.com). Account token: /user gives 9109 (no User Details possible).
 - Owner should rotate GitHub token, Telegram bot token, 3x-ui password, and the two Cloudflare tokens pasted in chat.
+
+## Update 2026-12-23 13:55 (quota ran out)
+- Owner REVERSED no-tests rule at 13:53: tests + mutants + full CI (no [quick-zips]/[apk-only]) required again before delivery.
+- Owner's "still doesn't work" log was from OLD build 0.12.2+883a5a9; Windows hang fix 5ebdb78 (zips win3/, x64 sha 7d9494d7…) not yet field-tested.
+- Android agent stopped partway: commit 64a1866 on android branch = trace hang fix + 15 s BPB floor + BPB-specific E144/E145 text ([apk-only], CI 51308474006 / 51308473906 were running). Lead: BPB default proxyIpMode "proxyip" with proxyIPs [] → Cloudflare-hosted check targets (cdn-cgi/trace) may fail through the worker; consider non-Cloudflare e2e/TUN check for BPB or default proxy IPs at deploy (match Windows). Offline e2e harness prepared in /workspace/work/bpbe2e/ (ws, CA, certs; xray at /tmp/xr/xray, may be gone). BPB panel API: /login/authenticate, GET /panel/settings, PUT /panel/update-settings; schema /workspace/work/pp4/h/settings.json.
+- Android TODO: tests (Trace.complete/bodyDone, scanFloor, scanWhy) + mutants, email-fix TODOs, 3 features, full CI, APKs to android3/.
+- Windows agent pro-features-win was still running (features + offline repro + tests); check branch HANDOFF STATUS LOG for its result.
