@@ -8,6 +8,7 @@ Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workfl
 .github/workflows/android.yml) on feature/pro-panels-0.12.2-android, merged into this branch at the end. Windows deliverable = x64/arm64/universal zips only.
 
 ### BPB panel pin
+- 2026-12-23 15:40 (Windows): FULL CI 51317857865 on 2e8a579 GREEN (all jobs; unit-pro 240 checks, 184 mutants killed). Zips delivered to owner: x64 e0245b3a06eddfef3f16d5e535db3f051e27ed58ca27b3c0e8d5ed6c73cfcecb, arm64 8d2574ae85f55ff977fcb162fd4f719d17552b4d9be1ef90e27c5061185db64b, universal 1cd4f9dbb13599979ce6bd65a90d438526b8097cb61a69038a84460e05b32eb5. Awaiting owner field test (BPB connect, manual pick, builder, panel settings).
 - bia-pain-bache/BPB-Worker-Panel **v5.1.1** (GPL-3.0), asset `worker.js`, 404293 bytes,
   sha256 `5f411c31573542a609d5172a3d2230cd8c84e709166e68dfe7211504d7634598`
   (https://github.com/bia-pain-bache/BPB-Worker-Panel/releases/download/v5.1.1/worker.js). The file is BUNDLED (not downloaded at runtime:
