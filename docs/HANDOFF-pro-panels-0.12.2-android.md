@@ -7,6 +7,12 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-23 13:16: QUICK TEST BUILD DONE — commit a46f260 ([apk-only]); «RahVPN Android» run 51300309840 = success (build job only:
+  assembleRelease + Verify APK incl. release signer / apkversion 0.12.2·1112 / apkmanifest / apkengines; mutants, emulator-test, cycles
+  SKIPPED by design). «RahVPN build and test» 51300309914 not waited for (owner). APKs (artifact RahVPN-Android-apk) sha256:
+  arm64-v8a 4a53a2ba8e42086aa570240f4d28944453c0a56a51412bd9f0b9de1d3ce19f7a, armeabi-v7a 5cc2c204d275c1d6fedb97409bba1c9827f008ba335738088a48d87e531d361c,
+  x86_64 9147610aa507c2d15b78d20d3e9a0bd7528ad63d82db242307770bdd8131750e, universal da6099a8c0d043738a8ed11b7094ad00ed15b2d5d03d7a73c61059091db7ba7c.
+  Not verified live: the email field on a device, a real cfut_ token end to end (verify → deploy → panel login with the typed email).
 - 2026-12-23 13:20: cfut_ EMAIL FIX (owner: «فقط ایمیل کنار توکن داشته باشه»). Cloudflare account-owned tokens (cfut_…) cannot carry
   User Details: Read → GET /user = 9109, so 0.12.2 stopped at E141. Now: «پنل‌ها» has an email field (label «ایمیل حساب کلادفلر (نام کاربری
   پنل BPB)», hint «ایمیل حساب Cloudflare») right under the token field; BpbCloud.verify(h, token, email): token shape → typed email
@@ -15,7 +21,7 @@ Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-p
   blocks — empty + no /user email = same E141 text). Stored as cf.email (= BPB panel username) as before. user_details removed from
   PERMISSIONS / token-create link / Persian help line; E141 title now «حساب یا ایمیل کلادفلر پذیرفته نشد». Psiphon / pro OFF unchanged.
   Tests: BpbPanelTest updated (cfut fake /user=9109 + typed email → OK and /user not called; typed beats /user; empty → prefill; empty +
-  9109/no-email → E141; bad email → E141 with no request; emailShape) — 15/15 green LOCALLY (kotlinc runner). dbgmutants.txt 0.12.2 block:
+  9109/no-email → E141; bad email → E141 with no request; emailShape) — 14/14 green LOCALLY (kotlinc runner). dbgmutants.txt 0.12.2 block:
   dropped bpb-token-no-user-details/old bpb-email-optional/old bpb-email-case, added 8 (bpb-token-asks-user-details, bpb-email-optional,
   bpb-email-case, bpb-email-shape-loose, bpb-typed-email-ignored, bpb-requires-user-again, bpb-bad-email-sent, bpb-user-overrides-typed)
   → 8/8 killed LOCALLY (kmut.py). smoke.sh PRO block: + email label present, no «User Details» on the panels page.
