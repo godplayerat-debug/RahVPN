@@ -221,7 +221,7 @@ $mutants = [ordered]@{
   'eng-ping-floor-not-wired' = @('eng', 'Task.Delay(floorWait, ct)', 'Task.Delay(0, ct)')
   'eng-bpb-udp-ok' = @('eng', ' && !FreeBranch && !BpbConfigs;', ' && !FreeBranch;')
   'pp-native-scroll' = @('pp', 'WrapContents = false, AutoScroll = false, RightToLeft = RightToLeft.Yes, Padding = new Padding(24, 6, 16, 12)', 'WrapContents = false, AutoScroll = true, RightToLeft = RightToLeft.Yes, Padding = new Padding(24, 6, 16, 12)')
-  'pp-rows-too-wide' = @('pp', 'internal const int RowWidth = PageWidth - 40 - 8;', 'internal const int RowWidth = PageWidth - 40 - 12 + 8;')
+  'pp-rows-too-wide' = @('pp', 'internal const int RowWidth = PageWidth - 40 - 16;', 'internal const int RowWidth = PageWidth - 40 - 8;')
   'pp-long-rows' = @('pp', 'var (top, bottom) = BpbPro.RowLines(++num, l, r, off);', 'var (top, bottom) = (BpbPro.RowText(l, r, off), ""); ++num;')
   'pp-list-hscroll' = @('pp', 'IntegralHeight = false; HorizontalScrollbar = false;', 'IntegralHeight = false; HorizontalScrollbar = true;')
   'pp-no-dark-paste' = @('pp', 'if (multi) ProUi.DarkScroll(b);', '')

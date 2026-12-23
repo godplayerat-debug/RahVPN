@@ -117,8 +117,9 @@ internal sealed class PanelsPage : Panel
 	const int MainFormWidth = 380;
 	/// <summary>Width of the page (the main window's body: MainForm W − 2).</summary>
 	internal const int PageWidth = MainFormWidth - 2;
-	/// <summary>Width of every full-width row: the page minus the flow's padding (24 + 16: clear of the themed thumb at x 5..11; CI uitest saw rows at 8..346) and the right margin of a full-width button (6) + 2 spare.</summary>
-	internal const int RowWidth = PageWidth - 40 - 8;
+	/// <summary>Width of every full-width row. The RTL top-down flow puts a full-width row at x = page − padding (24 + 16) − width, so «− 8» left
+	/// every row at x 8, over the themed thumb at x 5..11 (CI uitest: 8..346 with padding 16, 8..338 with padding 24). «− 16» → rows at x 16..338.</summary>
+	internal const int RowWidth = PageWidth - 40 - 16;
 	/// <summary>The flow is as tall as its content; the ScrollBody scrolls it (wheel, themed thumb, WM_VSCROLL).</summary>
 	void Fit()
 	{
