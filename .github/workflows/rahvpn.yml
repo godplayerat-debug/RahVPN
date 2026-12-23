@@ -569,14 +569,14 @@ jobs:
     # 0.12.2-pro-panels: «گزینه‌های حرفه‌ای» / «پنل‌ها» / «کانفیگ‌های BPB» (BpbPanel with a fake Cloudflare API, FreeConfigScan over given links,
     # app wiring read as text) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 75   # 0.12.2-pro-panels part 4: 236 pro mutants (part-4 ones fail late in protest, ~30 s each); 40 min ran out at 184+30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
       - name: Pro panels unit test (0.12.2-pro-panels — switch default off, Mode.Bpb only with it, BPB-Worker-Panel v5.1.1 sha256 pin, Cloudflare token verify / accounts / email, deploy = subdomain → KV «kv» → script with the BPB-Wizard v3 settings block → workers.dev → panel password, saved panel + configs, subscription fetch, pick over the saved configs, UI + engine wiring, licence) + mutants, net8
         shell: pwsh
-        timeout-minutes: 35
+        timeout-minutes: 70
         run: |
           dotnet run --project tools/protest/protest.csproj --configfile NuGet.Config 2>&1 | Tee-Object pro-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
