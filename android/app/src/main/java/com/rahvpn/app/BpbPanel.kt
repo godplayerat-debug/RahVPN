@@ -38,6 +38,17 @@ object BpbPanel {
     const val CONNECTING = "کانفیگ‌های BPB: آزمون کانفیگ‌های پنل شما…"
     const val TOKEN_NOTE = "توکن کلادفلر داخل اسکریپت پنل ذخیره می‌شود (روش خود BPB)"
 
+    /** 0.12.2 (BpbPanel.MinScanSec / ScanFloor ویندوز): انتخاب BPB دست‌کم ۱۵ ثانیه «زمان اسکن» / «مهلت اتصال» دارد؛ ۰ / منفی دست نمی‌خورد. */
+    const val MIN_SCAN_SEC = 15
+    fun scanFloor(sec: Int) = if (sec > 0) maxOf(sec, MIN_SCAN_SEC) else sec
+    /** 0.12.2 (BpbPanel.ScanWhy ویندوز): توضیح E144 / E145 از «کد|توضیح» FreeConfigScan به زبان BPB (هرگز «کانفیگ رایگان»). */
+    fun scanWhy(why: String?): String {
+        val p = (why ?: "").split('|', limit = 2); val d = p.getOrNull(1)?.trim() ?: ""
+        if (p[0] == NO_CONFIGS) return if (d != "" && !d.contains("رایگان")) d else "کانفیگ BPB معتبری ذخیره نشده"
+        if (d != "" && !d.contains("رایگان")) return d
+        return "هیچ کانفیگ BPB از داخل Xray درخواست واقعی را در مهلت جواب نداد"
+    }
+
     // ── توکن ──
     const val API = "https://api.cloudflare.com/client/v4"
     /**

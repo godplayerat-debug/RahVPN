@@ -47,11 +47,41 @@ class Trace(val ip: String, val loc: String, val colo: String, val warp: String)
                 }
                 i.readFully(b, 0, rest)
                 o.write("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n".toByteArray())
+                // 0.12.2 (Trace.Complete / BodyDone ویندوز 5ebdb78): پنل BPB v5.1.1 وقتی سرور مقصد می‌بندد WebSocket را نمی‌بندد، پس EOF
+                // هرگز نمی‌رسد — به‌محض کامل شدن پاسخ (Content-Length یا آخرین chunk) خواندن تمام است؛ پایان مهلت با trace کامل (خط warp=) هم قبول
                 val out = ByteArrayOutputStream()
-                while (out.size() < 8192) { val n = i.read(b); if (n <= 0) break; out.write(b, 0, n) }
+                try {
+                    while (out.size() < 8192) { val n = i.read(b); if (n <= 0) break; out.write(b, 0, n); if (complete(out.toByteArray())) break }
+                } catch (e: java.net.SocketTimeoutException) {
+                    val got = out.toString("US-ASCII")
+                    return if (bodyDone(got)) parse(got) else null
+                }
                 parse(out.toString("US-ASCII"))
             }
         } catch (e: Exception) { return null } }
+
+        /** 0.12.2: پاسخ HTTP کامل رسیده؟ (سرآیندها + Content-Length بایت بدنه، یا chunk پایانی «0»). بدون هیچ‌کدام = تا بسته شدن. */
+        internal fun complete(raw: ByteArray): Boolean {
+            val txt = String(raw, Charsets.ISO_8859_1)
+            val he = txt.indexOf("\r\n\r\n"); if (he < 0) return false
+            val body = raw.size - (he + 4)
+            var chunked = false
+            for (line in txt.substring(0, he).split("\r\n").drop(1)) {
+                val k = line.indexOf(':'); if (k <= 0) continue
+                val name = line.substring(0, k).trim().lowercase(); val v = line.substring(k + 1).trim()
+                if (name == "content-length") { val n = v.toIntOrNull() ?: continue; return body >= n }
+                if (name == "transfer-encoding" && v.lowercase().contains("chunked")) chunked = true
+            }
+            if (!chunked) return false
+            val b = txt.substring(he + 4)
+            return b.startsWith("0\r\n") && b.endsWith("\r\n\r\n") || b.contains("\r\n0\r\n\r\n")
+        }
+
+        /** 0.12.2: trace تا خط warp= (و پایان آن خط) رسیده — مهلت تمام شد ولی داده کامل است. */
+        internal fun bodyDone(got: String): Boolean {
+            val k = got.indexOf("\nwarp="); if (k < 0) return false
+            return got.indexOf('\n', k + 1) > 0 && got.contains("ip=")
+        }
     }
 }
 
@@ -522,14 +552,18 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             if (!xray.exists()) { why = Err.note(Err.EngineMissing, "libxray.so"); return false }
             // 0.12.2: «کانفیگ‌های BPB» پوشهٔ سابقهٔ خودش (id/bpb) و هر خروجی غیرایرانی
             val dir = File(ctx.filesDir, if (bpb) "id/bpb" else "id/free").apply { mkdirs() }   // یک پوشه (فهرست‌ها، سابقه) برای همهٔ xrayهای کانفیگ رایگان
-            val budget = FreeConfig.budgetFor(raceScanSec, raceConnectWait, raceFull)
+            // 0.12.2 (BpbPanel.ScanFloor ویندوز): مسیر BPB کند است (Worker به IP کلادفلر وصل نمی‌شود و از proxy IP می‌رود) → دست‌کم ۱۵ ثانیه
+            val budget = if (bpb) FreeConfig.budgetFor(BpbPanel.scanFloor(raceScanSec), BpbPanel.scanFloor(raceConnectWait), raceFull) else FreeConfig.budgetFor(raceScanSec, raceConnectWait, raceFull)
             val cc = if (bpb) "" else FreeConfig.country(freeCountry)
             stage = if (bpb) "آزمون کانفیگ‌های BPB" else "دریافت و آزمون کانفیگ‌های رایگان"
             val own = if (bpb) FreeConfigScan.Own(BpbConfigs.links(bpbLinks), BpbPanel.MODE_TITLE, Err.BpbNoConfigs, Err.BpbNoneWorked, Err.BpbNoneWorked) else null
             val o = FreeConfigScan.pick(FreeIo(dir, xray.path, workDir, logs), cc, budget, own) { cancelled }
             o.lines.forEach { raceLog?.invoke(it) }
             if (cancelled) return false
-            if (o.ranked.isEmpty()) { val w = (o.why ?: (FreeConfig.FREE_NONE_WORKED + "|")).split('|', limit = 2); why = Err.note(w[0], w.getOrNull(1)); return false }
+            if (o.ranked.isEmpty()) {
+                if (bpb) { val c = (o.why ?: "").split('|')[0]; why = Err.note(if (c == Err.BpbNoConfigs) Err.BpbNoConfigs else Err.BpbNoneWorked, BpbPanel.scanWhy(o.why)); return false }
+                val w = (o.why ?: (FreeConfig.FREE_NONE_WORKED + "|")).split('|', limit = 2); why = Err.note(w[0], w.getOrNull(1)); return false
+            }
             val cfg = File(dir, if (name == "free") "xray-free.json" else "xray-$name.json")
             cfg.writeText(FreeConfig.engineConfig(o.ranked, port, freeDialVia))
             argv = listOf(xray.path, "run", "-c", cfg.path)
