@@ -86,6 +86,81 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Configs: «افزودن کانفیگ BPB», «دریافت از پنل», «چسباندن کانفیگ», «{n} کانفیگ تازه اضافه شد (مجموع {t})», «پاک کردن همهٔ کانفیگ‌های BPB»,
   connecting text «کانفیگ‌های BPB: آزمون کانفیگ‌های پنل شما…», mode note «کانفیگ‌های پنل BPB خودتان (روی حساب کلادفلر شما)؛ مستقیم نیست.»
 
+## Shared decisions — pro features (Windows worker, 2026-12-23 14:05; Android agent: follow these exactly)
+Owner request 13:4x: manual config choice, in-app config builder, full BPB panel settings — all inside «پنل‌ها» (pro switch ON only; OFF = 0.12.0).
+Verified offline under node (bundled worker.js v5.1.1, fake KV, fetch stubbed): every API shape below.
+
+### 1. Saved configs: choice, last result, rename, delete, test
+- List stays `id\bpb\configs.txt` (Android prefs `bpb.configs`), one link per line, ServerKey dedupe (unchanged).
+- Chosen config: `id\bpb\chosen.txt` = one line, the **ServerKey** of the chosen link (survives a re-fetch: BPB changes only the ws path); missing/empty = «خودکار».
+  Android prefs string `bpb.chosen` ("" = خودکار). A chosen key no longer in the list counts as «خودکار».
+- Last result per config: `id\bpb\results.txt` lines `ServerKey<TAB>ok|fail<TAB>ms<TAB>unixUtc<TAB>detail` (detail = exit loc for ok, reason for fail; no tabs/newlines).
+  Android prefs string `bpb.results` (same lines, \n). Written by «آزمون» and by every Mode.Bpb pick (ok for the ranked, fail for the rest tested).
+- Rename = rewrite the link's `#name` (Uri.EscapeDataString / Uri.encode of the new name); delete = remove the line (and clear chosen/result if it was that key).
+- Test single («آزمون»): the same staged FreeConfigScan pick with given = [that link], budget BpbPanel.ScanFloor (≥ 15 s); result → results.txt.
+- Mode «کانفیگ‌های BPB» with a chosen config: NO pick; xray engine with only that link (EngineConfig([link])) → the same post-pick trace check; failure = E139
+  «کانفیگ انتخاب‌شده جواب نداد» (no silent fallback to other configs). خودکار = current best-pick (unchanged).
+- Row text: `{name} • {proto} {address}:{port} • {last}` where last = «✓ {loc} {ms} ms ({hh:mm})» / «✗ {detail}» / «آزمون نشده».
+
+### 2. Config builder («ساخت کانفیگ»)
+- Fields (defaults from the stored panel / panel settings): protocol vless|trojan (vless); address (clean IP/domain, default panel host);
+  port (443; list 443 8443 2053 2083 2087 2096 = TLS, 80 8080 8880 2052 2082 2086 2095 = no TLS — free number allowed 1–65535);
+  TLS on/off (auto from port, user can override); SNI (panel host); host header (panel host); ws path (`/vl/<16 rand A-Za-z0-9>` or `/tr/…`;
+  BPB only routes on the first segment vl|tr); early data (2560; 0 = off; written as `?ed=N` inside path, BPB style); fingerprint
+  (chrome firefox safari ios android edge 360 qq random randomized, or none); ALPN (http/1.1 default; h2,http/1.1; none);
+  allowInsecure off; fragment off|on with packets (tlshello|1-1|1-2|1-3|1-5), length (100-200), interval (1-1); name.
+- UUID = panel vlUUID / trojan password = panel trPass: from the logged-in settings (body.proxySettings.vlUUID / trPass), else panel.txt keys
+  `uuid` / `trpass` (NEW keys; DeployAsync now stores them), else taken from a saved BPB link of that protocol. None → E148.
+- Link format (vless; trojan = `trojan://<%-escaped pass>@…` same query, no encryption):
+  `vless://UUID@ADDR:PORT?encryption=none&type=ws&host=HOST&path=<%-escaped /vl/x?ed=2560>&security=tls|none[&sni=SNI&fp=FP&alpn=<%-escaped>]
+  [&fragment=<packets>,<length>,<interval>]#<%-escaped name>`. IPv6 address in [ ].
+- `fragment=` is honoured ONLY for links loaded from the BPB list (FreeConfig.Parse(line, bpbFragment:true)): xray outbound gets
+  `streamSettings.sockopt.dialerProxy = "<tag>-frag"` + an extra `{"protocol":"freedom","settings":{"fragment":{"packets","length","interval"}},"tag":"<tag>-frag"}`
+  (Xray v25.5.16 supports it). «کانفیگ رایگان» lists are unchanged (param ignored there).
+- Save = AddConfigs (dedupe by ServerKey: same server+settings replaces). Also buttons «کپی لینک».
+
+### 3. BPB panel settings («تنظیمات پنل BPB») — panel's own HTTP API (base = https://<host>/<securePath>)
+- Login: `POST base/login/authenticate` JSON `{"username":<cf.email lower>,"password":<panel pwd>}` → 200 + `Set-Cookie: jwtToken=…` (24 h); 401 «Wrong Credentials.»
+  All other calls send `Cookie: jwtToken=<v>`. Every reply = `{success,status,message,body}`.
+- Read: `GET base/panel/settings` → body.proxySettings (all fields below), body.isPassSet; 401 = session expired → log in again once.
+- Save: `PUT base/panel/update-settings` JSON = proxySettings as read, edited, WITHOUT the derived keys remoteDnsHost, upstreamParams, chainProxyParams, panelVersion
+  (the web page doesn't send them; the worker recomputes). 200 ok; 400 «Validation Error» body = [{field, message[]}] → show field: messages.
+  Changing vlUUID / trPass / securePath / proxyIpMode / proxyIPs / prefixes / fallback / dohUrl makes the worker REDEPLOY ITSELF via the CF API
+  (PUT …/workers/scripts/<name>, token in its script) — after 200 store the new path/uuid/trpass in panel.txt (new securePath = new panel + sub URL).
+- `POST base/panel/reset-settings` → defaults (confirm first). `POST base/panel/update-warp` → renew Warp accounts.
+- Password: `POST base/panel/reset-password` JSON `{"password":new}` (with cookie) → 200, cookie cleared; store new password, log in again.
+  App rule = BPB page rule: ≥ 8 chars, upper + lower + digit, not the old one.
+- After every successful save/reset: re-fetch the subscription (FetchSubAsync on the (new) SubUrl) and refresh the list.
+- Button «باز کردن پنل در مرورگر» (Panel.Url). Telegram bot settings of BPB are NOT shown (out of scope).
+- Fields (key → Persian label; type): ── عمومی: remoteDNS «DNS راه دور» (text, DoH/DoT/TCP url, not Cloudflare); localDNS «DNS محلی» (text);
+  antiSanctionDNS «DNS ضد تحریم»; fakeDNS «Fake DNS» (bool); enableIPv6 «IPv6» (bool); allowLANConnection «اتصال از شبکهٔ محلی» (bool);
+  logLevel «سطح لاگ» (none|warning|error|info|debug); customDomain «دامنهٔ اختصاصی»; dohUrl «DoH زیرین»; securePath «مسیر پنل و اشتراک»;
+  fallback «دامنهٔ جایگزین (fallback)»; protocols «پروتکل‌ها» (vless,trojan|vless|trojan); vlUUID «UUID پروتکل VLESS»; trPass «رمز Trojan»;
+  upstreamProxy «پراکسی TCP بالادستی»; chainProxy «پراکسی زنجیره‌ای»; cleanIPs «IP / دامنهٔ تمیز» (lines); fingerprint «اثر انگشت TLS»;
+  bestPingInterval «فاصلهٔ Best Ping (ثانیه)» (int); enableTFO «TCP Fast Open» (bool); ports «پورت‌ها» (int list; ≥ 1 TLS port).
+  ── Proxy IP: proxyIpMode «روش» (proxyip|prefix «NAT64»); proxyIPs «Proxy IP / دامنه» (lines); prefixes «پیشوندهای NAT64» (lines).
+  ── ECH: enableECH «ECH» (bool); echServerName «نام سرور ECH». ── CDN اختصاصی: customCdnAddrs «نشانی‌ها» (lines); customCdnHost «Host»; customCdnSni «SNI».
+  ── فرگمنت: fragmentMode «حالت» (custom|low|medium|high|severe); fragmentPackets «بسته‌ها» (tlshello|1-1|1-2|1-3|1-5); fragmentLengthMin/Max «طول (کمینه/بیشینه)»;
+  fragmentDelayMin/Max «تأخیر»; fragmentMaxSplitMin/Max «بیشینهٔ تکه» (ints).
+  ── اشتراک‌ها: customSubs «اشتراک‌های خام بیرونی» (lines); customConfigs «کانفیگ‌های تکی» (lines); remoteSettings «نشانی تنظیمات راه دور».
+  ── WARP: warpRemoteDNS «DNS راه دور WARP»; warpEndpoints «Endpointها» (lines); warpBestPingInterval «فاصلهٔ Best Ping WARP» (int);
+  warpReservedBytes «Reserved Bytes» (bool); xrayUdpNoises «نویزهای UDP در Xray» (lines `type packet delay count`, type rand|base64|hex|array|str);
+  knockerNoiseMode «نویز MahsaNG — حالت» (none|quic|random|hex); knockerNoiseCountMin/Max, knockerNoiseSizeMin/Max, knockerNoiseDelayMin/Max;
+  amneziaNoiseCount, amneziaNoiseSizeMin/Max «نویز Amnezia» (ints).
+  ── مسیریابی: bypassIran «دور زدن ایران», bypassChina, bypassRussia, bypassOpenAi «ChatGPT», bypassGoogleAi, bypassMicrosoft, bypassOracle,
+  bypassDocker, bypassAdobe, bypassEpicGames, bypassIntel, bypassAmd, bypassNvidia, bypassAsus, bypassHp, bypassLenovo (bool);
+  blockAds «مسدود: تبلیغات», blockPorn, blockUDP443 «QUIC», blockMalware, blockPhishing, blockCryptominers (bool);
+  customBypassRules «IP / دامنهٔ مستقیم» (lines), customBlockRules «IP / دامنهٔ مسدود» (lines), customBypassSanctionRules «دامنه‌های ضد تحریم» (lines).
+  Unknown keys returned by the panel are kept and sent back unchanged.
+
+### 4. Error codes + strings
+- Windows E146 «ورود به پنل BPB ناموفق» • E147 «ذخیرهٔ تنظیمات پنل BPB ناموفق» • E148 «ساخت کانفیگ ناموفق (مقدار نادرست)». Android E149–E151 same order.
+- Persian: «انتخاب کانفیگ», «خودکار (بهترین کانفیگ)», «اتصال با این کانفیگ», «آزمون», «تغییر نام», «حذف», «آزمون نشده»,
+  «ساخت کانفیگ», «پروتکل», «نشانی (IP تمیز یا دامنه)», «پورت», «TLS», «SNI», «Host», «مسیر ws», «Early data», «اثر انگشت», «ALPN», «فرگمنت»,
+  «نام کانفیگ», «ذخیره در کانفیگ‌های BPB», «کپی لینک», «تنظیمات پنل BPB», «ورود به پنل», «دریافت تنظیمات», «ذخیرهٔ تنظیمات»,
+  «بازگردانی تنظیمات پیش‌فرض», «تغییر رمز پنل», «تازه‌سازی حساب‌های Warp», «باز کردن پنل در مرورگر»,
+  «تنظیمات ذخیره شد؛ کانفیگ‌ها دوباره دریافت شدند ({n})».
+
 ## Owner request (2026-12-22, verbatim intent)
 1. Drop Opera. The Opera work (feature/opera-exit-0.12.1, green c873a04) is ABANDONED — do not merge it; this branch is based on 0.12.0 without Opera.
 2. Settings: add an on/off switch «گزینه‌های حرفه‌ای» (default OFF). OFF = app exactly as 0.12.0.
@@ -104,6 +179,7 @@ E137 دریافت اشتراک پنل BPB ناموفق • E138 هیچ کانف�
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 14:05 (Windows worker, pro features): «Shared decisions — pro features» written (choice / builder / BPB settings API, verified under node). Owner 13:53: tests + mutants + full CI required again; offline end-to-end BPB connect repro first.
 - 2026-12-23 14:00 (Windows worker): quick-zips run «RahVPN build and test» 51306484991 on 5ebdb78 = SUCCESS (build-test, windows-arm64,
   windows-universal ✓; tests skipped by design). Zips (sandbox /workspace/work/pro-panels-0.12.2/win3/): x64 7d9494d724e7a75b8f3f6b33d139713e5b9b31ef19f530a09a3bc565fffca7ce,
   arm64 97ece49e4206ef622cb06bcb0f552c4aba704646fd1bda877055bebab8ceca24, universal da0f3f48b6c2dfb21254c9d943858615923739cf35c0bb372f76cf1fd2d8f63e.
