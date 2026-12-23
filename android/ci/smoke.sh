@@ -35,6 +35,10 @@ ipof() { grep "^ip=" "$1" | cut -d= -f2 | tr -d '\r'; }
 # 51316623417), so two WARP exits (104.28.x.y) match; every other exit must be equal. Both must be non-empty.
 same_exit() { [ -n "$1" ] && [ -n "$2" ] || return 1; [ "$1" = "$2" ] && return 0
   case "$1/$2" in 104.28.*/104.28.*) return 0 ;; *) return 1 ;; esac; }
+# self-check (fails the smoke at once if the exit comparison is ever loosened or broken)
+same_exit 104.28.196.77 104.28.196.78 && same_exit 104.28.195.105 104.28.227.106 && same_exit 40.88.15.195 40.88.15.195 \
+  && ! same_exit 40.88.15.195 40.88.15.196 && ! same_exit 40.88.15.195 104.28.1.1 && ! same_exit 104.28.1.1 40.88.15.195 \
+  && ! same_exit "" 104.28.1.1 && ! same_exit 104.28.1.1 "" && ! same_exit "" "" || { echo "SMOKE_SELFTEST_FAIL: same_exit"; exit 1; }
 locof() { grep "^loc=" "$1" | cut -d= -f2 | tr -d '\r'; }
 
 adb logcat -G 16M || true
