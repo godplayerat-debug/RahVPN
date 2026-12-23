@@ -7,6 +7,26 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-23 17:55 (Android agent, CI green): FINAL = 2b7d4de (app code = d10c4e1; only android/ci/smoke.sh changed since).
+  d10c4e1 «RahVPN Android» 51334594289 failed ONLY at emulator-test: SPLIT_SITES_ONLY_NOT_VERIFIED, winner 104.28.196.78 vs ipify 104.28.196.77 =
+  Cloudflare WARP gives every new flow its own egress inside 104.28.0.0/16 (same class as run 51316623417 SPLIT_APP_ONLY 104.28.195.105 vs
+  104.28.227.106) — test flake, not the app. FIX smoke.sh same_exit(): exact match, except two WARP exits (104.28.*) match; empty never matches;
+  used by TUNNEL/RECONNECT/all 5 SPLIT checks (app-bypass uses its negation). Built-in self-check at smoke start (8 cases, exits with
+  SMOKE_SELFTEST_FAIL); 4 hand mutants of same_exit (any-match, always-equal, WARP never matches, no empty guard) all killed locally.
+  e6b9c98 = same fix pushed as a quick APK build → runs cancelled (owner: no Android field test, no quick build). fcaa67f's message quoted the
+  quick-build marker by mistake → quick build, cancelled; 2b7d4de (empty commit, clean message) + workflow_dispatch apk_only=false (an empty commit
+  does not match the android.yml path filter).
+  «RahVPN Android» 51346409371 (dispatch, 2b7d4de) = ALL GREEN: build ✓ (unit tests, xray -test, apkversion 0.12.2·1112), mutants 8/8 ✓, emulator-test ✓
+  (SMOKE_FAIL=0: TUNNEL/RECONNECT/5 SPLIT/PSIPHON/GOOL/DIRECT/HYBRID/CANCEL/WATCHDOG/NOTIF/PRO_PANELS incl. the «انتخاب کانفیگ» choice block and the chosen-
+  config connect with «بدون انتخاب خودکار»; OUTLINE_TUNNEL_NOT_VERIFIED = informational, as before), cycles before/after ✓. App log version 0.12.2+2b7d4de.
+  «RahVPN build and test» 51346240532 (push, 2b7d4de) = ALL GREEN (unit-cf/-free/-go/-race/-stab, worker-test, build-test, windows-arm64/-universal, suite-report).
+  APKs (artifact RahVPN-Android-apk of 51346409371, /workspace/work/pro-panels-0.12.2/android-final/):
+  arm64-v8a 37715637 B a526e2a2fe631bfc0ee1c1d45e81693444266bac7f809a09dbea035d2120c69b, armeabi-v7a 37957123 B aa2ab1b7ed2c1b8d9672bdd3f202c3d05b782fca69c660d6aca163309399efcd,
+  x86_64 40610956 B efe9d32f3e6abd4cbd7ccca6a137b2b9db08075a64e1b0e2c2ba3c9972e3f8b8, universal 113235324 B 2cf8f7e2a8c8e1cade6e400a4f79bbe8abbe809caf0b242845185b8f840384ea.
+  Windows field log 2e8a579 (BPB connects, TUN 0/3, DNS no, Cloudflare targets time out): Android already covered by d10c4e1 (BPB engine answers
+  port-53 DNS via DoH 8.8.8.8 through the tunnel, other UDP blocked, TUN check accepts a 204 by name / via SOCKS when the CF trace fails).
+  NOT verified live: real phone + real BPB panel (system DNS/browsing through the TUN with Trojan configs, the 204 TUN check, panel-settings save
+  on a real Workers KV). Owner does not field-test Android.
 - 2026-12-23 16:10 (Android agent, final): BPB SYSTEM TRAFFIC THROUGH THE TUN (owner field log 15:47 on Windows 2e8a579: engine + in-method e2e OK,
   TUN 0/3 + «DNS نه» → E203; Windows fix = docs/HANDOFF-pro-panels-0.12.2.md shared decision 16:00, followed here). Android path checked:
   (a) routing loop: NOT present — the app and its engine processes (xray) are excluded with addDisallowedApplication(packageName), so the xray

@@ -4,7 +4,7 @@ Read with docs/HANDOFF-pro-panels-0.12.2.md (Shared decisions + STATUS LOG) on b
 
 ## Branches
 - Windows: feature/pro-panels-0.12.2 (code 883a5a9 email field, quick zips run 51300085828 green).
-- Android: feature/pro-panels-0.12.2-android (code a46f260 email field, APK-only run 51300309840 green, head c3abe1f).
+- Android: feature/pro-panels-0.12.2-android — FINAL 2b7d4de (app code d10c4e1), full «RahVPN Android» 51346409371 + «RahVPN build and test» 51346240532 ALL GREEN; APKs in /workspace/work/pro-panels-0.12.2/android-final/ (see HANDOFF-pro-panels-0.12.2-android.md 17:55).
 - Not merged into each other yet; no tags/release; never touch main/README/in-app notifications/Telegram.
 - Opera branch feature/opera-exit-0.12.1 is ABANDONED.
 
@@ -35,3 +35,7 @@ Estimated 3–5 h; told the owner. Quick builds, no tests.
 - Android agent stopped partway: commit 64a1866 on android branch = trace hang fix + 15 s BPB floor + BPB-specific E144/E145 text ([apk-only], CI 51308474006 / 51308473906 were running). Lead: BPB default proxyIpMode "proxyip" with proxyIPs [] → Cloudflare-hosted check targets (cdn-cgi/trace) may fail through the worker; consider non-Cloudflare e2e/TUN check for BPB or default proxy IPs at deploy (match Windows). Offline e2e harness prepared in /workspace/work/bpbe2e/ (ws, CA, certs; xray at /tmp/xr/xray, may be gone). BPB panel API: /login/authenticate, GET /panel/settings, PUT /panel/update-settings; schema /workspace/work/pp4/h/settings.json.
 - Android TODO: tests (Trace.complete/bodyDone, scanFloor, scanWhy) + mutants, email-fix TODOs, 3 features, full CI, APKs to android3/.
 - Windows agent pro-features-win was still running (features + offline repro + tests); check branch HANDOFF STATUS LOG for its result.
+
+## Android update 2026-12-23 17:55 (Android agent)
+- DONE: 3 owner features (manual BPB config choice, in-app config builder, full BPB panel settings incl. save) + BPB DNS/TUN fix (d10c4e1) + smoke WARP-exit flake fix; full CI green (see HANDOFF-pro-panels-0.12.2-android.md). Version in log 0.12.2+2b7d4de, versionCode 1112.
+- Open: no real-device test of BPB mode / panel settings (owner does not field-test Android); branch not merged with the Windows branch; no tags/release.
