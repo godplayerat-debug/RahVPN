@@ -194,6 +194,8 @@ Verified offline under node (bundled worker.js v5.1.1, fake KV, fetch stubbed): 
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 15:30 (Windows worker pro-final): CI «RahVPN build and test» 51317857865 on 2e8a579 (code commit) running: unit-pro ✓ (ALL PRO CHECKS OK,
+  ALL 184 PRO MUTANTS KILLED, 15 min), unit-cf / unit-go / unit-free / worker-test ✓; build-test, unit-race, unit-stab running. Local linux: all 184 killed too.
 - 2026-12-23 15:55 (Windows worker pro-final): CI run 51314430939 (8c45bf9) FAILED → cancelled: (a) unit-pro: protest «panel.txt keeps uuid / trpass»
   checked "uuid=nu\n" (Windows writes CRLF) → test reads lines now; (b) build-test: tools/bpbtest «window-nat64-fits / window-nat64-early-per-gateway»
   on a live «network slow/unstable (jitter 10.4 ms)» scan = known BPB-Warp-Scanner timing flake (code untouched); go TestDirectRememberAfterFirstStrategyFails
