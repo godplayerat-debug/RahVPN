@@ -35,3 +35,13 @@ Estimated 3–5 h; told the owner. Quick builds, no tests.
 - Android agent stopped partway: commit 64a1866 on android branch = trace hang fix + 15 s BPB floor + BPB-specific E144/E145 text ([apk-only], CI 51308474006 / 51308473906 were running). Lead: BPB default proxyIpMode "proxyip" with proxyIPs [] → Cloudflare-hosted check targets (cdn-cgi/trace) may fail through the worker; consider non-Cloudflare e2e/TUN check for BPB or default proxy IPs at deploy (match Windows). Offline e2e harness prepared in /workspace/work/bpbe2e/ (ws, CA, certs; xray at /tmp/xr/xray, may be gone). BPB panel API: /login/authenticate, GET /panel/settings, PUT /panel/update-settings; schema /workspace/work/pp4/h/settings.json.
 - Android TODO: tests (Trace.complete/bodyDone, scanFloor, scanWhy) + mutants, email-fix TODOs, 3 features, full CI, APKs to android3/.
 - Windows agent pro-features-win was still running (features + offline repro + tests); check branch HANDOFF STATUS LOG for its result.
+
+## Update 2026-12-23 17:15 (Windows, quick build of the BPB TUN/E203 fix)
+- Code head 0b4965a ([quick-zips] run 51345360803 green, zips in /workspace/work/pro-panels-0.12.2/win-quick/, sha256 in HANDOFF STATUS LOG). Owner to field-test BPB mode
+  (expect: check label «BPB», DNS بله, pass on gstatic 204 even with the Proxy IP warning).
+- TO DO for the FINAL Windows build (follow-up agent): push a code/test commit WITHOUT [skip ci]/[quick-zips] → full «RahVPN build and test» green.
+  Expected fixes already in 0b4965a: unit-pro protest REPRO TunVerify (dual-stack Http204) and unit-stab uitest «every «پنل‌ها» control lies inside the page»
+  (padding 24 + RowWidth −8). If uitest still fails, read the x positions in its detail: rows must start ≥ 11 px (ScrollBody.ThumbX+ThumbW) from the page's left.
+  Mutants pp-native-scroll / pp-rows-too-wide / panels-rows-too-wide patterns updated to the new strings (not run). Then run promutants + uimutants (in CI),
+  confirm 3 owner features (manual pick, builder, panel settings) in the GUI suite, download 3 zips to win-final/ with sha256, HANDOFF entry.
+- Android: still needs the same TUN decisions (UPDATE 2026-12-23 16:00 in HANDOFF).

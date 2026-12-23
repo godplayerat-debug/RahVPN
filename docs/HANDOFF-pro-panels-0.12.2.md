@@ -1,7 +1,7 @@
 # HANDOFF — Pro options + Panels (BPB) — branch feature/pro-panels-0.12.2
 
 Created 2026-12-22 22:27 Tehran (+03:30). Base = feature/android-0.12.0 head (= 0.12.0 release code: Windows 0f5f22e content, Android ea4ffcd).
-STATUS: Windows implemented (see STATUS LOG, newest first). Latest: 2026-12-23 16:00 BPB system-traffic (TUN) fix in progress (bpb-tun-fix).
+STATUS: Windows implemented (see STATUS LOG, newest first). Latest: 2026-12-23 17:15 QUICK zips of the BPB TUN/E203 fix (0b4965a, untested build); full tests + mutants + full CI still TO DO (see NEXT).
 
 ## Shared decisions (Windows worker, 2026-12-22 22:40; Android agent: follow these exactly)
 Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workflows/rahvpn.yml, root docs) on THIS branch; Android (android/**,
@@ -218,6 +218,19 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 17:15 (Windows worker bpb-tun-quick): owner asked for a QUICK untested build first. Commit **0b4965a** [quick-zips] = 184e872 (BPB TUN/E203 fix:
+  system DNS DoH 8.8.8.8 through BPB, engine server names resolved outside the TUN via dns-engine, BPB check targets cloudflare trace + gstatic 204 by name,
+  label «BPB», UDP rejected for BPB, BPB ping www.gstatic.com + 5 s floor) + «پنل‌ها» page padding 24/16 and RowWidth PageWidth−40−8 (CI uitest on 184e872:
+  TextBoxes / «پاک کردن…» / ConfigList at x 8..346 overlapped the themed thumb 5..11) + protest Http204 listener dual-stack IPv6Any (CI protest on 184e872:
+  «REPRO TunVerify (BPB, proxy IP dead)» failed with «localhost: timeout» = Windows resolves localhost to ::1 first, refused ::1 ≈2 s > TryMs 1500; app code fine).
+  Run 51337272820 (184e872) CANCELLED (unit-pro / unit-stab had failed for the two reasons above). Quick run **51345360803** SUCCESS (build-test, windows-arm64,
+  windows-universal; tests skipped by design). Built version 0.12.2+0b4965a1518501bfe21854dba1a5a2bec9016557 (log: 0.12.2+0b4965a).
+  Zips (/workspace/work/pro-panels-0.12.2/win-quick/): x64 b5d91d8ad660d6d1c97a22f22eafbe20ebc05d9a272e28e2fc279544db2851a4 (70577974 B),
+  arm64 efc2cda5baa841c82efa0e40e04bf76d94b91e7a7c960ff363abb8e220f28274 (67374898 B), universal c112caad6c3a12985c81eac024b0ab27eb986c891db17a6c0c7f5eb7259a9b50 (134750247 B).
+  Field log 16:55 (2e8a579) Auto: Psiphon also failed its TUN check (0/6, DNS no) on a 57–65 % loss network. Judged NOT a regression: 2e8a579 vs base ec8f885 changes
+  in SingBoxConfig/TunGate/RaceProbe = none, TunCheck = only the trace early stop (returns earlier with the same data); 184e872 keeps Psiphon's DNS 1.1.1.1,
+  targets, UDP and adds no domain rule when ServerHosts is null (protest «no server names → default config unchanged»). Not verified live.
+  NOT RUN for 0b4965a: dotnet was not available in the sandbox (no local compile; CI compiled app only), protest / uitest / promutants / uimutants, full CI.
 - 2026-12-23 16:00 (Windows worker bpb-tun-fix): owner field log 15:47 (E203 after TUN up in «کانفیگ‌های BPB», exit CF and DE). Root cause found +
   reproduced offline (see «UPDATE 2026-12-23 16:00» above): system DNS via DoH 1.1.1.1 through the worker → proxy IP. Code (WIP, [skip ci]):
   SingBoxConfig (BpbRemoteDns 8.8.8.8, ServerDomains → dns-engine), TunCheck (TunPath.Bpb, BpbTargets, Label), Engines (path/targets/label,
