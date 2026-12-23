@@ -337,18 +337,34 @@ object FreeConfig {
     /** هزینهٔ balancer رتبهٔ i (xray: RTT × √هزینه → ۱×، ۲×، ۳×، ۴×). */
     fun cost(rank: Int) = (rank + 1) * (rank + 1)
 
+    // ── 0.12.2 (BPB + TUN، گزارش میدانی ویندوز 2e8a579: موتور وصل، ترافیک سیستم 0/3 و «DNS نه» → E203) ──
+    // Worker پنل BPB v5.1.1 روی Trojan اصلاً UDP نمی‌دهد («only TCP (CONNECT) is allowed») و روی VLESS فقط UDP پورت 53 (با DoH خود Worker
+    // به cloudflare-dns.com). بالانسر کانفیگ‌های Trojan و VLESS را با هم دارد، پس DNS سیستم (UDP 1.1.1.1:53 از hev) روی Trojan هیچ‌وقت جواب
+    // نمی‌گرفت و QUIC/UDP دیگر روی هر دو بی‌جواب می‌ماند (آزمون محلی: Trojan قدیم = بی‌جواب، جدید = جواب ≈ 50 ms). مثل کانفیگ‌های خود BPB:
+    // هر درخواست پورت 53 (UDP/TCP) → outbound «dns» Xray → DoH (TCP) به 8.8.8.8 از همان تونل (بالانسر)؛ بقیهٔ UDP (QUIC و …) → blackhole
+    // تا برنامه‌ها بی‌درنگ به TCP برگردند. 8.8.8.8 چون Worker به IPهای کلادفلر (1.1.1.1) مستقیم وصل نمی‌شود (= remoteDNS پیش‌فرض BPB).
+    const val BPB_DOH = "https://8.8.8.8/dns-query"; const val BPB_DNS_TAG = "dns-q"; const val BPB_DNS_OUT = "dns-out"; const val BPB_BLOCK = "block"
+    const val BPB_DNS = "\"dns\":{\"servers\":[\"$BPB_DOH\"],\"queryStrategy\":\"UseIPv4\",\"tag\":\"$BPB_DNS_TAG\"},"
+    const val BPB_DNS_OUTBOUNDS = ",{\"protocol\":\"dns\",\"tag\":\"$BPB_DNS_OUT\"},{\"protocol\":\"blackhole\",\"tag\":\"$BPB_BLOCK\"}"
+    const val BPB_DNS_RULES = "{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"port\":\"53\",\"outboundTag\":\"$BPB_DNS_OUT\"}," +
+        "{\"type\":\"field\",\"inboundTag\":[\"$BPB_DNS_TAG\"],\"balancerTag\":\"free\"}," +
+        "{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"network\":\"udp\",\"outboundTag\":\"$BPB_BLOCK\"},"
+
     /**
      * موتور اتصال: SOCKS روی port → balancer روی بهترین (f-0) و تا BACKUPS پشتیبان گرم؛ leastLoad با هزینه‌های ۱، ۴، ۹، ۱۶. dialVia
      * (0.12.0-free-route): پورت SOCKS که هر سرور رایگان از آن شماره‌گیری می‌شود (راه خروج «کانفیگ رایگان» Outline / مستقیم = راه عبور rah-outline).
      */
-    fun engineConfig(ranked: List<Link>, port: Int, dialVia: Int = 0): String {
+    fun engineConfig(ranked: List<Link>, port: Int, dialVia: Int = 0, bpb: Boolean = false): String {
         val use = ranked.take(1 + BACKUPS)
-        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},")
+        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},")
+        sb.append(if (bpb) BPB_DNS else "\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},")
         sb.append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":$port,\"settings\":{\"udp\":true},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"],\"routeOnly\":true},\"tag\":\"socks-in\"}],")
         sb.append("\"outbounds\":[").append(use.withIndex().joinToString(",") { (i, l) -> via(outboundOf(l, "f-$i"), dialVia) })
         if (dialVia > 0) sb.append(",{\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$dialVia}]},\"tag\":\"$VIA_TAG\"}")
+        if (bpb) sb.append(BPB_DNS_OUTBOUNDS)
         sb.append("],")
-        sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"balancerTag\":\"free\"}],")
+        sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[").append(if (bpb) BPB_DNS_RULES else "")
+        sb.append("{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"balancerTag\":\"free\"}],")
         sb.append("\"balancers\":[{\"tag\":\"free\",\"selector\":[\"f-\"],\"fallbackTag\":\"f-0\",\"strategy\":{\"type\":\"leastLoad\",\"settings\":{\"expected\":1,\"costs\":[")
         sb.append(use.indices.joinToString(",") { i -> "{\"regexp\":false,\"match\":\"f-$i\",\"value\":${cost(i)}}" })
         sb.append("]}}}]},")

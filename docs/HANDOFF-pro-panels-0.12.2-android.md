@@ -7,6 +7,30 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-23 16:10 (Android agent, final): BPB SYSTEM TRAFFIC THROUGH THE TUN (owner field log 15:47 on Windows 2e8a579: engine + in-method e2e OK,
+  TUN 0/3 + «DNS نه» → E203; Windows fix = docs/HANDOFF-pro-panels-0.12.2.md shared decision 16:00, followed here). Android path checked:
+  (a) routing loop: NOT present — the app and its engine processes (xray) are excluded with addDisallowedApplication(packageName), so the xray
+  outbound sockets and its server-name lookups (*.workers.dev, clean IPs/domains; system resolver of the excluded app) never enter the TUN.
+  (b) DNS: PRESENT. The TUN gives the system DNS 1.1.1.1 (plain UDP/53) → hev-socks5-tunnel → SOCKS5 UDP → the BPB engine xray → balancer of the
+  user's BPB configs. worker.js v5.1.1: Trojan has NO UDP («unsupported command, only TCP (CONNECT) is allowed»), VLESS only UDP to port 53 (the
+  worker's own DoH to cloudflare-dns.com); every other UDP (QUIC) fails on both. With Trojan configs in the balancer the phone had no DNS at all.
+  Reproduced offline (workerd + bundled worker.js with REAL outbound sockets for non-Cloudflare hosts, xray 25.5.16, SOCKS5 UDP ASSOCIATE like hev):
+  old trojan engine = UDP DNS «no answer (8 s)», TCP 204 OK. FIX (FreeConfig.engineConfig(…, bpb = true), only for «کانفیگ‌های BPB», Engines passes
+  bpb; «کانفیگ رایگان» unchanged): dns {servers [https://8.8.8.8/dns-query], queryStrategy UseIPv4, tag dns-q}; outbounds + {protocol dns, tag
+  dns-out} + {blackhole, tag block}; rules: socks-in port 53 (TCP+UDP) → dns-out, dns-q → balancer «free» (DoH through the tunnel; 8.8.8.8 because a
+  Worker cannot open sockets to Cloudflare IPs = BPB's own remoteDNS default), socks-in UDP → block (QUIC falls back to TCP at once), then
+  socks-in → balancer. Same offline rig after the fix: trojan AND vless engine → UDP DNS to 1.1.1.1:53 answered (≈ 50 ms) and to 8.8.4.4:53
+  (≈ 15 ms), TCP 204 OK; xray -test OK for all generated configs (new bpb-engine-dns.json + bpb-engine / -real / builder configs now with bpb).
+  (c) TUN check (verifyTunnel): the Cloudflare trace through BPB only answers via the panel's Proxy IP (slow / dead → the «CF» exit case). New
+  BpbVerify (= Windows TunCheck BPB): when no trace came, BPB accepts a non-Cloudflare 204 — first GET http://www.gstatic.com/generate_204 BY NAME on
+  the VPN network (proves DNS inside the tunnel), else a SOCKS 204 through the engine (same condition as the existing SOCKS-trace fallback);
+  exit = the engine trace if it had an IP, else «CF». Log «تونل تأیید شد (BPB: …)». Android has no «Psiphon» label on this check (Windows-only bug).
+  Health probe (LinkHealth) already falls back to a gstatic 204 → unchanged.
+  Tests: BpbProTest.bpbEngineDnsThroughTunnel + bpbTunVerify204, FreeConfigTest wiring string updated; dbgmutants +13 (8 DNS: bpb-engine-dns-not-wired,
+  bpb-dns-cloudflare, bpb-dns-direct, bpb-dns-udp-only, bpb-udp-not-blocked, bpb-dns-rules-missing, bpb-dns-for-free-too, bpb-dns-outbounds-missing;
+  5 verify: bpb-verify-socks-first / -no-socks / -trace-always-cf / -204-off / -204-any-code) → 11 killed locally, the 2 RahVpnService ones only
+  compile in gradle (hev classes; killed by the source checks in bpbTunVerify204). Local unit tests 175, only PortTest.flagEmoji (local-only).
+  NOT verified live: a real phone in «کانفیگ‌های BPB» (system DNS + browsing through the TUN, especially with Trojan configs; the 204 TUN check).
 - 2026-12-23 15:52 (Android agent, final): CI run 2 on ecc0f84: «RahVPN Android» 51324130897 = build ✓, mutants 8/8 ✓ (no survivors, no Maven 429),
   emulator-test ✓ (incl. the scrolled «پنل‌ها» choice block; SPLIT_APP_ONLY_NOT_VERIFIED did not repeat), cycles (before) ✓, cycles (after) still
   running at push time; «RahVPN build and test» 51324130933: worker-test / unit-cf / unit-free / unit-go ✓, unit-stab ✗ = Windows stability timing

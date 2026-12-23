@@ -263,10 +263,10 @@ class BpbPanelTest {
         assertEquals("empty answer keeps the old ones", 6, BpbConfigs.merge(real.stored, "").total)
         assertEquals("کانفیگ تازه‌ای پیدا نشد (مجموع 6)", BpbConfigs.addedText(again))
         assertNull(BpbConfigs.hostOf("not a url ::"))
-        out("bpb-engine-real.json", FreeConfig.engineConfig(BpbConfigs.links(real.stored), BpbPanel.ENGINE_PORT))
+        out("bpb-engine-real.json", FreeConfig.engineConfig(BpbConfigs.links(real.stored), BpbPanel.ENGINE_PORT, 0, true))
         // the engine config for these links must load in real xray (CI)
         val links = BpbConfigs.links(m3.stored)
-        out("bpb-engine.json", FreeConfig.engineConfig(links, BpbPanel.ENGINE_PORT))
+        out("bpb-engine.json", FreeConfig.engineConfig(links, BpbPanel.ENGINE_PORT, 0, true))
         assertTrue(FreeConfig.engineConfig(links, BpbPanel.ENGINE_PORT).contains("\"port\": ${BpbPanel.ENGINE_PORT}") || FreeConfig.engineConfig(links, BpbPanel.ENGINE_PORT).contains("\"port\":${BpbPanel.ENGINE_PORT}"))
     }
 

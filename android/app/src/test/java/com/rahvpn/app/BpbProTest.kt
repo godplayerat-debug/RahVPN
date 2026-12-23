@@ -306,14 +306,55 @@ class BpbProTest {
         val ob = FreeConfig.outboundOf(l, "f-0")
         assertTrue(ob.contains("\"sockopt\":{\"dialerProxy\":\"frag-f-0\"}") && ob.contains("{\"protocol\":\"freedom\",\"settings\":{\"fragment\":{\"packets\":\"1-3\",\"length\":\"10-20\",\"interval\":\"2-5\"}},\"tag\":\"frag-f-0\"}"))
         assertFalse("frag tag never starts with the balancer selector «f-» (traffic would go direct)", FreeConfig.fragTag("f-0").startsWith("f-"))
-        val eng = FreeConfig.engineConfig(BpbConfigs.links("$link\n$r1"), BpbPanel.ENGINE_PORT)
+        val eng = FreeConfig.engineConfig(BpbConfigs.links("$link\n$r1"), BpbPanel.ENGINE_PORT, 0, true)
         assertTrue(eng.contains("\"tag\":\"f-0\"") && eng.contains("\"tag\":\"frag-f-0\"") && eng.contains("\"tag\":\"f-1\"") && !eng.contains("frag-f-1"))
         assertNotNull("engine config is JSON", MiniJson.parse(eng)); assertNotNull(MiniJson.parse(FreeConfig.scanConfig(BpbConfigs.links(link), FreeConfig.SCAN_BASE_PORT)))
         assertEquals("via() never mixes with dialerProxy", ob, FreeConfig.via(ob, 1080))
         for (badFrag in listOf("tlshello,100-200", "x,1-1,1-1", "tlshello,200-100,1-1", "tlshello,a,1-1")) assertNull(badFrag, FreeConfig.fragOf("vless://a@b:1?fragment=$badFrag"))
         out("bpb-builder-frag.json", eng)
         out("bpb-builder-scan.json", FreeConfig.scanConfig(BpbConfigs.links("$link\n" + BpbBuilder.build(spec).link), FreeConfig.SCAN_BASE_PORT))
-        out("bpb-builder-plain.json", FreeConfig.engineConfig(BpbConfigs.links(BpbBuilder.build(BpbBuilder.Spec("trojan", "pw", "1.2.3.4", 80, false, "", host, "/tr/a")).link), BpbPanel.ENGINE_PORT))
+        out("bpb-builder-plain.json", FreeConfig.engineConfig(BpbConfigs.links(BpbBuilder.build(BpbBuilder.Spec("trojan", "pw", "1.2.3.4", 80, false, "", host, "/tr/a")).link), BpbPanel.ENGINE_PORT, 0, true))
+    }
+
+    /** 0.12.2 (Windows field test 2e8a579: BPB engine up, TUN traffic 0/3 + no DNS → E203): BPB trojan has no UDP at all, vless only UDP/53 →
+     *  the BPB engine answers every port-53 query itself (xray «dns» outbound → DoH 8.8.8.8 through the balancer), other UDP → blackhole. */
+    @Test fun bpbEngineDnsThroughTunnel() {
+        val links = BpbConfigs.links("$r1\n" + BpbBuilder.build(BpbBuilder.Spec("trojan", "pw", "1.2.3.4", 443, true, "", host, "/tr/a")).link)
+        val m = MiniJson.parse(FreeConfig.engineConfig(links, BpbPanel.ENGINE_PORT, 0, true)) as Map<*, *>
+        val dns = m["dns"] as Map<*, *>
+        assertEquals(listOf("https://8.8.8.8/dns-query"), dns["servers"]); assertEquals("dns-q", dns["tag"]); assertEquals("UseIPv4", dns["queryStrategy"])
+        assertFalse("never Cloudflare DNS (a Worker cannot reach Cloudflare IPs)", FreeConfig.BPB_DOH.contains("1.1.1.1") || FreeConfig.BPB_DOH.contains("cloudflare"))
+        val obs = (m["outbounds"] as List<*>).map { it as Map<*, *> }
+        assertEquals("dns", obs.first { it["tag"] == "dns-out" }["protocol"]); assertEquals("blackhole", obs.first { it["tag"] == "block" }["protocol"])
+        assertTrue("dns/block outbounds never match the balancer selector «f-»", obs.filter { (it["tag"] as String).startsWith("f-") }.all { it["protocol"] == "vless" || it["protocol"] == "trojan" })
+        val rules = ((m["routing"] as Map<*, *>)["rules"] as List<*>).map { it as Map<*, *> }
+        assertEquals(4, rules.size)
+        assertEquals(listOf("socks-in"), rules[0]["inboundTag"]); assertEquals("53", rules[0]["port"]); assertEquals("dns-out", rules[0]["outboundTag"]); assertNull("TCP and UDP DNS", rules[0]["network"])
+        assertEquals(listOf("dns-q"), rules[1]["inboundTag"]); assertEquals("DoH goes through the tunnel", "free", rules[1]["balancerTag"])
+        assertEquals("udp", rules[2]["network"]); assertEquals("block", rules[2]["outboundTag"])
+        assertEquals("free", rules[3]["balancerTag"]); assertNull(rules[3]["network"])
+        // «کانفیگ رایگان» (real xray servers with UDP) unchanged
+        val free = FreeConfig.engineConfig(links, BpbPanel.ENGINE_PORT)
+        assertTrue(free.contains("\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]}") && !free.contains("dns-out") && !free.contains("blackhole") && !free.contains("dns-q"))
+        assertEquals(1, ((MiniJson.parse(free) as Map<*, *>)["routing"] as Map<*, *>)["rules"].let { (it as List<*>).size })
+        assertTrue("Engines passes bpb to the engine config", src("Engines.kt").contains("FreeConfig.engineConfig(o.ranked, port, freeDialVia, bpb)"))
+        out("bpb-engine-dns.json", FreeConfig.engineConfig(links, BpbPanel.ENGINE_PORT, 0, true))
+    }
+
+    /** 0.12.2 (Windows TunCheck BPB): TUN check accepts a non-Cloudflare 204 when the Cloudflare trace (Proxy IP path) does not answer. */
+    @Test fun bpbTunVerify204() {
+        var socksCalled = false
+        assertEquals(BpbVerify.BY_NAME, BpbVerify.how({ true }, { socksCalled = true; true })); assertFalse("by name first (proves DNS in the tunnel)", socksCalled)
+        assertEquals(BpbVerify.VIA_SOCKS, BpbVerify.how({ false }, { true }))
+        assertNull(BpbVerify.how({ false }, { false }))
+        assertEquals("http://www.gstatic.com/generate_204", BpbVerify.URL204)
+        val eng = Trace("9.8.7.6", "DE", "FRA", "off")
+        assertSame(eng, BpbVerify.trace(eng))
+        assertEquals("CF", BpbVerify.trace(Trace("", "CF", "", "off")).loc); assertEquals("", BpbVerify.trace(null).ip); assertEquals(BpbPanel.WORKER_LOC, BpbVerify.trace(null).loc)
+        val v = src("RahVpnService.kt")
+        assertTrue("wired in verifyTunnel after the trace attempts", v.contains("if (t == null && w.bpb) {") && v.indexOf("if (t == null && w.bpb) {") > v.indexOf("t = Trace.viaSocks(if (viaProxy) px!!.port else w.port, 8000)"))
+        assertTrue(v.contains("BpbVerify.how({ vpn != null && netTrace && vpn204(vpn) }, { (vpn != null || !netTrace) && hevRunning && w.engineAlive && FreeProbe.gen204(w.port, 8000) >= 0 })"))
+        assertTrue(v.contains("c.responseCode == 204") && v.contains("vpn.openConnection(URL(BpbVerify.URL204))") && v.contains("return bt"))
     }
 
     // ───────────── 3. BPB panel settings API ─────────────

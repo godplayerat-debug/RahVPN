@@ -569,7 +569,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                 val w = (o.why ?: (FreeConfig.FREE_NONE_WORKED + "|")).split('|', limit = 2); why = Err.note(w[0], w.getOrNull(1)); return false
             }
             val cfg = File(dir, if (name == "free") "xray-free.json" else "xray-$name.json")
-            cfg.writeText(FreeConfig.engineConfig(o.ranked, port, freeDialVia))
+            cfg.writeText(FreeConfig.engineConfig(o.ranked, port, freeDialVia, bpb))
             argv = listOf(xray.path, "run", "-c", cfg.path)
             peerNote = "${o.ranked[0].proto} ${o.ranked[0].host} + ${minOf(FreeConfig.BACKUPS, o.ranked.size - 1)} پشتیبان"
             stage = "اتصال کانفیگ انتخاب‌شده"

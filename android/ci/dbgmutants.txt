@@ -362,3 +362,16 @@ BpbPro.kt|||pro-builder-empty-sni|||val sni = s.sni.trim().ifEmpty { host }|||va
 BpbPro.kt|||bpb-err-field-doubled|||    fun errLabel(field: String) = (of(field)?.label ?: ERR_LABELS[field])?.let { "$it ($field)" } ?: field|||    fun errLabel(field: String) = "${label(field)} ($field)"
 BpbPro.kt|||bpb-err-field-no-persian|||    fun errLabel(field: String) = (of(field)?.label ?: ERR_LABELS[field])?.let { "$it ($field)" } ?: field|||    fun errLabel(field: String) = of(field)?.label?.let { "$it ($field)" } ?: field
 BpbPro.kt|||bpb-err-field-key-ignored|||    fun errLabel(field: String) = (of(field)?.label ?: ERR_LABELS[field])?.let { "$it ($field)" } ?: field|||    fun errLabel(field: String) = ERR_LABELS[field]?.let { "$it ($field)" } ?: field
+Engines.kt|||bpb-engine-dns-not-wired|||cfg.writeText(FreeConfig.engineConfig(o.ranked, port, freeDialVia, bpb))|||cfg.writeText(FreeConfig.engineConfig(o.ranked, port, freeDialVia))
+FreeConfig.kt|||bpb-dns-cloudflare|||const val BPB_DOH = "https://8.8.8.8/dns-query"|||const val BPB_DOH = "https://1.1.1.1/dns-query"
+FreeConfig.kt|||bpb-dns-direct|||        "{\"type\":\"field\",\"inboundTag\":[\"$BPB_DNS_TAG\"],\"balancerTag\":\"free\"}," +|||
+FreeConfig.kt|||bpb-dns-udp-only|||\"port\":\"53\",\"outboundTag\":\"$BPB_DNS_OUT\"}|||\"port\":\"53\",\"network\":\"udp\",\"outboundTag\":\"$BPB_DNS_OUT\"}
+FreeConfig.kt|||bpb-udp-not-blocked|||        "{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"network\":\"udp\",\"outboundTag\":\"$BPB_BLOCK\"},"|||        ""
+FreeConfig.kt|||bpb-dns-rules-missing|||.append(if (bpb) BPB_DNS_RULES else "")|||.append("")
+FreeConfig.kt|||bpb-dns-for-free-too|||        sb.append(if (bpb) BPB_DNS else "\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},")|||        sb.append(BPB_DNS)
+FreeConfig.kt|||bpb-dns-outbounds-missing|||        if (bpb) sb.append(BPB_DNS_OUTBOUNDS)|||
+BpbPanel.kt|||bpb-verify-socks-first|||fun how(byName: () -> Boolean, socks: () -> Boolean): String? = if (byName()) BY_NAME else if (socks()) VIA_SOCKS else null|||fun how(byName: () -> Boolean, socks: () -> Boolean): String? = if (socks()) VIA_SOCKS else if (byName()) BY_NAME else null
+BpbPanel.kt|||bpb-verify-no-socks|||fun how(byName: () -> Boolean, socks: () -> Boolean): String? = if (byName()) BY_NAME else if (socks()) VIA_SOCKS else null|||fun how(byName: () -> Boolean, socks: () -> Boolean): String? = if (byName()) BY_NAME else null
+BpbPanel.kt|||bpb-verify-trace-always-cf|||fun trace(engine: Trace?): Trace = engine?.takeIf { it.ip.isNotEmpty() } ?: Trace("", BpbPanel.WORKER_LOC, "", "off")|||fun trace(engine: Trace?): Trace = Trace("", BpbPanel.WORKER_LOC, "", "off")
+RahVpnService.kt|||bpb-verify-204-off|||            if (t == null && w.bpb) {|||            if (false) {
+RahVpnService.kt|||bpb-verify-204-any-code|||        try { c.responseCode == 204 } finally { c.disconnect() }|||        try { c.responseCode > 0 } finally { c.disconnect() }

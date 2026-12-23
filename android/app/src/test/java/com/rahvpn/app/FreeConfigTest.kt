@@ -208,7 +208,7 @@ class FreeConfigTest {
         fun src(n: String) = listOf(File("src/main/java/com/rahvpn/app/$n"), File("app/src/main/java/com/rahvpn/app/$n"), File("android/app/src/main/java/com/rahvpn/app/$n")).first { it.exists() }.readText()
         val e = src("Engines.kt")
         assertTrue("free mode runs the pick", e.contains("fun run(): Boolean = if (free) runFree() else") && e.contains("FreeConfigScan.pick(FreeIo("))
-        assertTrue("engine config with dial-via", e.contains("cfg.writeText(FreeConfig.engineConfig(o.ranked, port, freeDialVia))"))
+        assertTrue("engine config with dial-via", e.contains("cfg.writeText(FreeConfig.engineConfig(o.ranked, port, freeDialVia, bpb))"))
         assertTrue("exit country checked after connect", e.contains("if (!FreeConfig.exitOk(cc, t.loc))"))
         assertTrue("WARP via free config picks the config first", e.contains("if (!prepareFree()) { why = freeUp.why"))
         assertTrue("Outline/Direct free exit after the bypass", e.contains("if (!fu.runFree()) { why = fu.why"))

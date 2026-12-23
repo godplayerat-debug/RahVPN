@@ -349,6 +349,13 @@ class RahVpnService : VpnService() {
      * برنامه خودش از VPN مستثناست (تا aether حلقه نزند)، پس اگر اندروید اجازهٔ bind به شبکهٔ VPN ندهد (EPERM)،
      * بالا بودن شبکهٔ VPN + hev و یک trace تازه از همان SOCKSی که hev به آن وصل است ملاک است.
      */
+    /** 0.12.2: GET http://www.gstatic.com/generate_204 با نام از شبکهٔ VPN (نام از DNS خود تونل) → 204. */
+    private fun vpn204(vpn: android.net.Network): Boolean = try {
+        val c = vpn.openConnection(URL(BpbVerify.URL204)) as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 8000; c.instanceFollowRedirects = false
+        try { c.responseCode == 204 } finally { c.disconnect() }
+    } catch (e: Exception) { android.util.Log.i("RahVPN", "vpn-network 204: $e"); false }
+
     private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig, windowMs: Long? = null): Trace? {
         // در حالت «فقط موارد انتخاب‌شده» (یا اگر خود cloudflare.com مستقیم باشد) trace از شبکهٔ VPN ممکن است عمداً مستقیم برود؛
         // پس فقط مسیر SOCKS موتور (همانی که hev/پراکسی جلویی به آن وصل است) ملاک است.
@@ -375,6 +382,16 @@ class RahVpnService : VpnService() {
                 val px = proxy; val viaProxy = px != null && netTrace
                 t = Trace.viaSocks(if (viaProxy) px!!.port else w.port, 8000)
                 if (t != null) how = "VPN up + hev running + SOCKS trace" + (if (viaProxy) " via split proxy" else "") + " (app excluded from VPN)"
+            }
+            if (t == null && w.bpb) {
+                // 0.12.2 (Windows TunCheck BPB): trace از راه Proxy IP پنل کند/خراب است → 204 با نام (DNS تونل) یا از SOCKS موتور
+                val how204 = BpbVerify.how({ vpn != null && netTrace && vpn204(vpn) }, { (vpn != null || !netTrace) && hevRunning && w.engineAlive && FreeProbe.gen204(w.port, 8000) >= 0 })
+                if (how204 != null && my == gen) {
+                    val bt = BpbVerify.trace(w.trace)
+                    android.util.Log.i("RahVPN", "RAH_VERIFY how=$how204 ip=${bt.ip} winnerIp=${w.trace?.ip} loc=${bt.loc} warp=${bt.warp}")
+                    State.log("تونل تأیید شد ($how204)")
+                    return bt
+                }
             }
             last = t
             // Hybrid: هر سرویس جدا بین مستقیم و WARP مسابقه می‌دهد؛ جواب گرفتن کافی است (خروجی ایران هم رفع فیلتر است)

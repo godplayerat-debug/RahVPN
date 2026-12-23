@@ -356,3 +356,17 @@ object ProSections {
         return if (dx > 0) PANELS else HOME
     }
 }
+
+/**
+ * 0.12.2 (= Windows TunCheck BPB, HANDOFF shared decision 16:00): بررسی عبور دادهٔ TUN برای «کانفیگ‌های BPB». trace کلادفلر از راه BPB فقط با
+ * Proxy IP پنل جواب می‌دهد (کند یا از کار افتاده)، پس وقتی trace نیامد یک 204 غیرکلادفلری هم قبول است: اول با نام از شبکهٔ VPN
+ * (= DNS داخل تونل هم جواب داد)، بعد از SOCKS موتور (همان مسیر hev، وقتی bind به شبکهٔ VPN ممکن نیست). خروجی = «CF» (خود Worker).
+ */
+object BpbVerify {
+    const val URL204 = "http://www.gstatic.com/generate_204"
+    const val BY_NAME = "BPB: 204 by name via VPN network (DNS through the tunnel)"; const val VIA_SOCKS = "BPB: VPN up + hev running + SOCKS 204"
+    /** نشانی تأیید یا null؛ byName فقط وقتی شبکهٔ VPN در دسترس است، socks فقط وقتی hev و موتور بالا هستند. */
+    fun how(byName: () -> Boolean, socks: () -> Boolean): String? = if (byName()) BY_NAME else if (socks()) VIA_SOCKS else null
+    /** trace جایگزین: trace موتور اگر IP داشت، وگرنه خروجی «CF» بی‌IP. */
+    fun trace(engine: Trace?): Trace = engine?.takeIf { it.ip.isNotEmpty() } ?: Trace("", BpbPanel.WORKER_LOC, "", "off")
+}
