@@ -30,6 +30,11 @@ ipifyof() { grep -oE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' "$1" | tail -1; }
 # set split via the DUMP-guarded test receiver (same save path as the settings screen: save + reconnect if connected)
 split_set() { adb shell am broadcast -n $PKG/.TestHook -a com.rahvpn.app.TEST_SPLIT "$@" | tee -a $OUT/split-broadcasts.txt; }
 ipof() { grep "^ip=" "$1" | cut -d= -f2 | tr -d '\r'; }
+# same_exit A B: A is the tunnel exit B. Cloudflare WARP gives each new flow its own egress from its 104.28.0.0/16 pool
+# (seen in CI: winner 104.28.196.78 vs ipify 104.28.196.77 on one WARP connection; 104.28.195.105 vs 104.28.227.106 in run
+# 51316623417), so two WARP exits (104.28.x.y) match; every other exit must be equal. Both must be non-empty.
+same_exit() { [ -n "$1" ] && [ -n "$2" ] || return 1; [ "$1" = "$2" ] && return 0
+  case "$1/$2" in 104.28.*/104.28.*) return 0 ;; *) return 1 ;; esac; }
 locof() { grep "^loc=" "$1" | cut -d= -f2 | tr -d '\r'; }
 
 adb logcat -G 16M || true
@@ -94,7 +99,7 @@ WIN_IP=$(echo "$WIN" | grep -o "ip=[^ ]*" | cut -d= -f2); WIN_M=$(echo "$WIN" | 
 AFTER_IP=$(ipof $OUT/trace-after.txt)
 echo "auto: connected_in_app=$ok connect_s=$T1 winner=$WIN_M winner_ip=$WIN_IP before_ip=$BEFORE_IP after_ip=$AFTER_IP after_loc=$(locof $OUT/trace-after.txt)" | tee -a $R
 grep -E "اجرای هم‌زمان|✓|✗|ثانیه —|برنده|RAH_" $OUT/rahvpn-log.txt | sed 's/^/  /' | tee -a $R
-if [ -n "$AFTER_IP" ] && [ "$AFTER_IP" = "$WIN_IP" ] && [ "$AFTER_IP" != "$BEFORE_IP" ]; then echo "TUNNEL_VERIFIED (system traffic exits via winner $WIN_IP)" | tee -a $R; else echo "TUNNEL_NOT_VERIFIED" | tee -a $R; fi
+if [ -n "$AFTER_IP" ] && same_exit "$AFTER_IP" "$WIN_IP" && [ "$AFTER_IP" != "$BEFORE_IP" ]; then echo "TUNNEL_VERIFIED (system traffic exits via winner $WIN_IP)" | tee -a $R; else echo "TUNNEL_NOT_VERIFIED" | tee -a $R; fi
 echo "engines while connected: $(wc -l < $OUT/engines-connected.txt)" | tee -a $R
 
 # ---------- disconnect: every engine must be gone ----------
@@ -117,7 +122,7 @@ R_IP=$(echo "$RW" | grep -o "ip=[^ ]*" | cut -d= -f2); R_M=$(echo "$RW" | grep -
 R_AFTER=$(ipof $OUT/trace-reconnect.txt)
 echo "reconnect: connected_in_app=$rok connect_s=$T2 winner=$R_M winner_ip=$R_IP after_ip=$R_AFTER after_loc=$(locof $OUT/trace-reconnect.txt)" | tee -a $R
 grep " RahVPN" $OUT/logcat-reconnect.txt | grep -E "RAH_|✓|✗" | sed 's/^/  /' | tee -a $R
-if [ -n "$R_AFTER" ] && [ "$R_AFTER" = "$R_IP" ] && [ "$R_AFTER" != "$BEFORE_IP" ]; then echo "RECONNECT_VERIFIED ($R_IP)" | tee -a $R; else echo "RECONNECT_NOT_VERIFIED" | tee -a $R; fi
+if [ -n "$R_AFTER" ] && same_exit "$R_AFTER" "$R_IP" && [ "$R_AFTER" != "$BEFORE_IP" ]; then echo "RECONNECT_VERIFIED ($R_IP)" | tee -a $R; else echo "RECONNECT_NOT_VERIFIED" | tee -a $R; fi
 
 # ---------- split tunnel: each setting is applied while connected (=> automatic reconnect) ----------
 # $1 = label, rest = broadcast extras. Sets CUR_WIN (winner ip after reconnect), CF (cloudflare trace ip), IPF (ipify ip), SOK
@@ -136,19 +141,19 @@ split_pass() {
 }
 # 1) sites bypass: ipify.org direct, everything else via tunnel
 split_pass sites-bypass --es split_mode bypass --es split_domains ipify.org
-if [ "$SOK" = 1 ] && [ -n "$CF" ] && [ "$CF" = "$CUR_WIN" ] && [ "$CF" != "$BEFORE_IP" ] && [ -n "$IPF" ] && [ "$IPF" = "$IPIFY_BEFORE" ]; then echo "SPLIT_SITES_BYPASS_VERIFIED" | tee -a $R; else echo "SPLIT_SITES_BYPASS_NOT_VERIFIED" | tee -a $R; fi
+if [ "$SOK" = 1 ] && [ -n "$CF" ] && same_exit "$CF" "$CUR_WIN" && [ "$CF" != "$BEFORE_IP" ] && [ -n "$IPF" ] && [ "$IPF" = "$IPIFY_BEFORE" ]; then echo "SPLIT_SITES_BYPASS_VERIFIED" | tee -a $R; else echo "SPLIT_SITES_BYPASS_NOT_VERIFIED" | tee -a $R; fi
 # 2) sites only: only ipify.org via tunnel, everything else direct
 split_pass sites-only --es split_mode only --es split_domains ipify.org
-if [ "$SOK" = 1 ] && [ -n "$IPF" ] && [ "$IPF" = "$CUR_WIN" ] && [ "$IPF" != "$IPIFY_BEFORE" ] && [ -n "$CF" ] && [ "$CF" = "$BEFORE_IP" ]; then echo "SPLIT_SITES_ONLY_VERIFIED" | tee -a $R; else echo "SPLIT_SITES_ONLY_NOT_VERIFIED" | tee -a $R; fi
+if [ "$SOK" = 1 ] && [ -n "$IPF" ] && same_exit "$IPF" "$CUR_WIN" && [ "$IPF" != "$IPIFY_BEFORE" ] && [ -n "$CF" ] && [ "$CF" = "$BEFORE_IP" ]; then echo "SPLIT_SITES_ONLY_VERIFIED" | tee -a $R; else echo "SPLIT_SITES_ONLY_NOT_VERIFIED" | tee -a $R; fi
 # 3) app bypass: adb shell (uid 2000 = com.android.shell) goes direct while the VPN stays up and verified
 split_pass app-bypass --es split_mode bypass --es split_apps com.android.shell
-if [ "$SOK" = 1 ] && [ -n "$CUR_WIN" ] && [ -n "$CF" ] && [ "$CF" = "$BEFORE_IP" ] && [ "$CF" != "$CUR_WIN" ]; then echo "SPLIT_APP_BYPASS_VERIFIED" | tee -a $R; else echo "SPLIT_APP_BYPASS_NOT_VERIFIED" | tee -a $R; fi
+if [ "$SOK" = 1 ] && [ -n "$CUR_WIN" ] && [ -n "$CF" ] && [ "$CF" = "$BEFORE_IP" ] && ! same_exit "$CF" "$CUR_WIN"; then echo "SPLIT_APP_BYPASS_VERIFIED" | tee -a $R; else echo "SPLIT_APP_BYPASS_NOT_VERIFIED" | tee -a $R; fi
 # 4) app only: only adb shell goes through the tunnel
 split_pass app-only --es split_mode only --es split_apps com.android.shell
-if [ "$SOK" = 1 ] && [ -n "$CF" ] && [ "$CF" = "$CUR_WIN" ] && [ "$CF" != "$BEFORE_IP" ]; then echo "SPLIT_APP_ONLY_VERIFIED" | tee -a $R; else echo "SPLIT_APP_ONLY_NOT_VERIFIED" | tee -a $R; fi
+if [ "$SOK" = 1 ] && [ -n "$CF" ] && same_exit "$CF" "$CUR_WIN" && [ "$CF" != "$BEFORE_IP" ]; then echo "SPLIT_APP_ONLY_VERIFIED" | tee -a $R; else echo "SPLIT_APP_ONLY_NOT_VERIFIED" | tee -a $R; fi
 # clear -> back to full tunnel
 split_pass cleared --ez clear true
-if [ "$SOK" = 1 ] && [ -n "$CF" ] && [ "$CF" = "$CUR_WIN" ] && [ "$CF" != "$BEFORE_IP" ]; then echo "SPLIT_CLEARED_FULL_TUNNEL_VERIFIED" | tee -a $R; else echo "SPLIT_CLEARED_FULL_TUNNEL_NOT_VERIFIED" | tee -a $R; fi
+if [ "$SOK" = 1 ] && [ -n "$CF" ] && same_exit "$CF" "$CUR_WIN" && [ "$CF" != "$BEFORE_IP" ]; then echo "SPLIT_CLEARED_FULL_TUNNEL_VERIFIED" | tee -a $R; else echo "SPLIT_CLEARED_FULL_TUNNEL_NOT_VERIFIED" | tee -a $R; fi
 
 adb shell am start -n $PKG/.MainActivity --ez disconnect true
 sleep 8
