@@ -7,6 +7,22 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-23 15:45 (Android agent): CI run 1 «RahVPN Android» 51316623417 (41605d0) = failure, fixed and pushed again (run 2 id in the next entry):
+  build ✓ (unit tests incl. BpbProTest, xray -test OK for bpb-builder-frag / -plain / -scan + all older configs), cycles before ✓, mutants 5 of 8 ✓;
+  (a) mutants (2/8): Maven Central 429 «Too Many Requests» while gradle resolved deps = infra, not code; (b) mutants (6/8): bpb-panel-no-creds +
+  pro-ui-no-builder SURVIVED, (1/8): pro-scan-free-records SURVIVED → tests strengthened (deploy keeps vlUUID/trPass in the panel; all «پنل‌ها»
+  buttons wired; the Free-pick check now really reaches stage 2); local runner also found bpb-why-not-scanwhy (string check now exact) and
+  pro-chosen-never-gives-up (replacement did not compile → now «++misses >= 1_000_000»); (c) emulator-test: new choice block failed because
+  uiautomator dumps only the visible part of «پنل‌ها» (rows are below the token box) → smoke now scrolls 3× and appends the dumps; the chosen-config
+  connect check («بدون انتخاب خودکار», no stage 1, no xray left) PASSED; SPLIT_APP_ONLY_NOT_VERIFIED = WARP egress IP changed between the two
+  connections (cloudflare_ip 104.28.195.105 vs winner 104.28.227.106) — unrelated to this change (split code untouched), rerun if it repeats.
+  Local: 173 unit tests green (PortTest.flagEmoji local-only); fast mutant runner (kotlinc single-file, /workspace/work/and/kmut.py): 74/74 of the
+  new block + 3 re-pointed killed or harness-only (MainActivity smart-cast across modules = compiles in gradle).
+  OFFLINE END-TO-END (Android code, real BPB worker): the Windows worker's workerd 2026-12-17 harness (/workspace/work/bpbe2e, bundled worker.js
+  v5.1.1, Cloudflare hosts refused → BPB retries via a slow «proxy IP») + Xray 25.5.16 + the app classes (/workspace/work/and/e2e/E2e.kt): all 8
+  subscription links (4 vless + 4 trojan, real BPB format, pointed at the local worker, security none) and 4 builder links (vless/trojan, ed 2560/0,
+  fragment 1-3/10-20/1-2 and 1-1/100-200/1-1) → engine Trace.viaSocks DE ≈ 1.54 s (worker never closes), gen204 5–40 ms, engine check DE ≈ 1.54 s,
+  stage-2 FreeProbe.bpb DE ≈ 1.54 s → «E2E ALL OK (12 links)».
 - 2026-12-23 15:20 (Android agent pro-final): FINAL CODE pushed WITHOUT [apk-only] / [skip ci] → full «RahVPN Android» (unit tests incl. new BpbProTest,
   xray -test of the new builder/fragment configs, 8 mutant shards, emulator smoke incl. the new choice block, cycles). Matches Windows «Shared decisions —
   pro features» + its UPDATE 14:50 (8c45bf9). What changed since 64a1866 (hang fix [apk-only]):
@@ -38,7 +54,7 @@ Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-p
   Tests: BpbProTest (18 tests: Trace.complete/bodyDone + never-closing SOCKS, gen204 + trace-or-204, tries, scanFloor/scanWhy, serverKey, choice/results/
   rename/delete, pick results, builder + rejects, fragment engine/scan configs → RAH_XRAY_CFGOUT, panel API with a fake panel, session re-login, settings
   form vs worker.js keys, E149–E151) + BpbPanelTest updated → local 173 tests green (only PortTest.flagEmoji, known local-only). dbgmutants.txt: 3 old
-  patterns re-pointed + 80 new «0.12.2 final» mutants (347 total, 8 shards); BpbProTest added to dbgmutants.sh RUN. smoke.sh PRO block: new email label,
+  patterns re-pointed + 74 new «0.12.2 final» mutants (347 total, 8 shards); BpbProTest added to dbgmutants.sh RUN. smoke.sh PRO block: new email label,
   no «Account Settings», test hook TEST_BPB (debug only) stores 2 TEST-NET configs + chosen → «انتخاب کانفیگ» / «خودکار (بهترین کانفیگ)» / rows /
   «آزمون نشده» / «ساخت کانفیگ» present; chosen config connects with «بدون انتخاب خودکار» and no stage 1; no xray left after disconnect.
   NOT verified live: a real BPB panel + real Cloudflare from an Android device (owner field test), the panel-settings dialogs on a device.

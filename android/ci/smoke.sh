@@ -325,6 +325,9 @@ adb shell am broadcast -n $PKG/.TestHook -a com.rahvpn.app.TEST_BPB --es links_b
 sleep 1; adb logcat -d -s RahVPN:I | grep -q "RAH_BPB_SET configs=2 chosen=1" || { echo "PRO: test hook did not store the BPB configs"; PRO_OK=0; }
 adb shell am start -n $PKG/.MainActivity --ez pro true --ei page 3
 sleep 3; adb exec-out screencap -p > $OUT/screen-pro-choice.png; uidump > $OUT/ui-pro-choice.xml
+# uiautomator dumps only what is on screen: the list sits below the token box → scroll the «پنل‌ها» page (vertical swipes never change the section)
+for k in 1 2 3; do adb shell input swipe $(( SW / 2 )) $(( SH * 3 / 4 )) $(( SW / 2 )) $(( SH / 4 )) 400; sleep 1; uidump >> $OUT/ui-pro-choice.xml; done
+adb exec-out screencap -p > $OUT/screen-pro-choice-scrolled.png
 for t in 'انتخاب کانفیگ' 'خودکار (بهترین کانفیگ)' 'rah-one' 'rah-two' 'آزمون نشده' 'ساخت کانفیگ'; do
   grep -q "$t" $OUT/ui-pro-choice.xml || { echo "PRO: panels page has no «$t» (config choice)"; PRO_OK=0; }
 done

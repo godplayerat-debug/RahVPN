@@ -350,7 +350,7 @@ MainActivity.kt|||pro-ui-no-builder|||pill("ساخت کانفیگ") { openBuilde
 Engines.kt|||pro-bpb-stage2-trace-only|||if (bpb) FreeProbe.bpb(FreeProbe::trace, FreeProbe::gen204, port, timeoutMs, BpbPanel.WORKER_LOC) else FreeProbe.trace(port, timeoutMs)|||FreeProbe.trace(port, timeoutMs)
 Engines.kt|||pro-bpb-engine-trace-only|||val t = (if (bpb) bpbCheck(port) else Trace.viaSocks(port, 7000))|||val t = (Trace.viaSocks(port, 7000))
 Engines.kt|||pro-bpb-no-proxyip-warning|||if (bpb && t.loc == BpbPanel.WORKER_LOC) raceLog?.invoke(BpbPanel.PROXY_IP_SLOW)|||
-Engines.kt|||pro-chosen-never-gives-up|||if (chosen != null && ++misses >= BpbPanel.CHOSEN_MISSES && System.currentTimeMillis() - e0 >= BpbPanel.CHOSEN_WAIT_SEC * 1000L)|||if (false)
+Engines.kt|||pro-chosen-never-gives-up|||if (chosen != null && ++misses >= BpbPanel.CHOSEN_MISSES &&|||if (chosen != null && ++misses >= 1_000_000 &&
 Engines.kt|||pro-bpb-three-tries|||Err.BpbNoneWorked, Err.BpbNoneWorked, BpbPanel.PROBE_TRIES) else null|||Err.BpbNoneWorked, Err.BpbNoneWorked) else null
 FreeConfigScan.kt|||pro-scan-tries-ignored|||while (tr < (own?.tries ?: 3) && !halt())|||while (tr < 3 && !halt())
 FreeConfigScan.kt|||pro-gen204-any-status|||split(' ').getOrNull(1) == "204")|||split(' ').getOrNull(1) != null)

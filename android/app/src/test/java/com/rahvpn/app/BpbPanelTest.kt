@@ -204,6 +204,7 @@ class BpbPanelTest {
         val sj = up.substringAfter("const EMBEDED_SETTINGS = ").substringBefore(";Object.assign(globalThis")
         val m = MiniJson.parse(sj) as Map<*, *>
         assertEquals(token, m["apiToken"]); assertEquals("acc1", m["accID"]); assertEquals("me@example.org", m["accEmail"]); assertEquals(p.host, m["mainDomain"]); assertEquals(p.path, m["securePath"])
+        assertEquals("0.12.2 pro: panel keeps vlUUID (builder)", m["vlUUID"], p.uuid); assertEquals("…and trPass", m["trPass"], p.trPass); assertTrue(p.uuid.length == 36 && p.trPass.length >= 16)
         assertTrue("unmodified worker follows the settings", up.contains(";" + String(worker, Charsets.UTF_8) + "\r\n--"))
         assertTrue(up.contains("// me@example.org\n// 2026-12-22T") && up.contains("\n// @ts-nocheck\nlet __v_"))
         // no workers.dev subdomain yet → one is created

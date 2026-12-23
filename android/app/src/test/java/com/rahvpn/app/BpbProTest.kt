@@ -88,7 +88,7 @@ class BpbProTest {
         for (w in listOf("E144|", "E145|", "E132|کانفیگ رایگان", null, "E131|هیچ سرور کانفیگ رایگانی")) assertFalse("never Free wording: $w", BpbPanel.scanWhy(w).contains("رایگان"))
         val e = src("Engines.kt")
         assertTrue("floor applied to BPB only", e.contains("if (bpb) FreeConfig.budgetFor(BpbPanel.scanFloor(raceScanSec), BpbPanel.scanFloor(raceConnectWait), raceFull) else FreeConfig.budgetFor(raceScanSec, raceConnectWait, raceFull)"))
-        assertTrue("BPB failure uses scanWhy", e.contains("BpbPanel.scanWhy(o.why)"))
+        assertTrue("BPB pick failure uses scanWhy + count", e.contains("BpbPanel.scanWhy(o.why) + if (c == Err.BpbNoConfigs) \"\" else \" (\${own!!.links.size} کانفیگ)\""))
         assertTrue("trace read stops at a complete response", e.contains("if (complete(out.toByteArray())) break") && e.contains("return if (bodyDone(got)) parse(got) else null"))
     }
 
@@ -189,9 +189,9 @@ class BpbProTest {
         assertEquals("خودکار (بهترین کانفیگ)", BpbChoice.AUTO); assertEquals("bpb.chosen", BpbChoice.CHOSEN_KEY); assertEquals("bpb.results", BpbChoice.RESULTS_KEY)
     }
 
-    private class OwnIo(override val dir: File, val reach: (String) -> Int = { 20 }, val probeOf: (String) -> Pair<Int, String?>) : FreeConfigScan.Io {
+    private class OwnIo(override val dir: File, val reach: (String) -> Int = { 20 }, val list: String? = null, val probeOf: (String) -> Pair<Int, String?>) : FreeConfigScan.Io {
         var order: List<String> = emptyList()
-        override fun get(url: String, timeoutMs: Int, stop: () -> Boolean): String? = null
+        override fun get(url: String, timeoutMs: Int, stop: () -> Boolean): String? = list
         override fun handshake(host: String, port: Int, sni: String?, timeoutMs: Int, stop: () -> Boolean) = reach(host)
         override fun startXray(cfg: File, log: String): AutoCloseable {
             order = Regex("\"address\":\"([^\"]+)\"").findAll(cfg.readText()).map { it.groupValues[1] }.toList(); return AutoCloseable { } }
@@ -212,7 +212,10 @@ class BpbProTest {
         assertFalse(t["ir.example"]!!.ok); assertEquals("خروجی IR", t["ir.example"]!!.detail)
         assertFalse(t["dead.example"]!!.ok); assertTrue(t["dead.example"]!!.detail.contains("Xray"))
         assertFalse(t["far.example"]!!.ok); assertTrue(t["far.example"]!!.detail.contains("TCP/TLS"))
-        val free = FreeConfigScan.pick(io, "", FreeConfig.budgetFor(8, 0, false), null) { false }
+        val fio = OwnIo(tmp(), reach = { if (it == "far.example") -1 else 20 }, list = links.joinToString("\n") { it.raw },
+            probeOf = { h -> when (h) { "ok.example" -> 300 to "NL"; "ir.example" -> 200 to "IR"; else -> -1 to null } })
+        val free = FreeConfigScan.pick(fio, "", FreeConfig.budgetFor(8, 0, false), null) { false }
+        assertTrue("the Free pick really ran stage 2", free.ranked.isNotEmpty() && free.tested > 0)
         assertTrue("«کانفیگ رایگان» records nothing", free.tried.isEmpty())
     }
 
@@ -230,6 +233,9 @@ class BpbProTest {
                 "مسیر ws", "Early data", "اثر انگشت", "\"ALPN\"", "\"فرگمنت\"", "نام کانفیگ", "ذخیره در کانفیگ‌های BPB", "کپی لینک", "تنظیمات پنل BPB", "ورود به پنل", "دریافت تنظیمات",
                 "ذخیرهٔ تنظیمات", "بازگردانی تنظیمات پیش‌فرض", "تغییر رمز پنل", "تازه‌سازی حساب‌های Warp", "باز کردن پنل در مرورگر", "تنظیمات ذخیره شد؛ کانفیگ‌ها دوباره دریافت شدند (\${m.total})"))
             assertTrue("UI string $t", m.contains(t))
+        assertTrue("buttons wired", m.contains("pill(\"ساخت کانفیگ\") { openBuilder() }") && m.contains("pill(\"دریافت از پنل\") { fetchConfigs() }") &&
+            m.contains("pill(\"ورود به پنل\", true) { loadSettings() }") && m.contains("pill(\"تنظیمات پنل BPB\", true) { openSettings() }") && m.contains("pill(\"تغییر رمز پنل\") { changePassword() }") &&
+            m.contains("panelPost(\"update-warp\"") && m.contains("panelPost(\"reset-settings\"") && m.contains("\"test\" -> testConfig(l)") && m.contains("BpbTester.test(this, l)"))
         assertTrue("choice saved as ServerKey", m.contains("putString(BpbChoice.CHOSEN_KEY, key)") && m.contains("\"use\" -> choose(k)"))
         assertTrue("delete clears the chosen key", m.contains("if (p.getString(BpbChoice.CHOSEN_KEY, \"\") == k) e.putString(BpbChoice.CHOSEN_KEY, \"\")"))
         assertTrue("settings saved via the panel API + re-fetch", m.contains("BpbPanelApi.save(NetHttp(proxyPort()), s.base, it, next)") && m.contains("refetchAfterPanelChange(\"تنظیمات ذخیره شد\")"))
