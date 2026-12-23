@@ -223,6 +223,7 @@ namespace Rah
 					Ok("settings: account, email (= panel username), token", s.GetProperty("accID").GetString() == "acc1" && s.GetProperty("accEmail").GetString() == "me@example.com" && s.GetProperty("apiToken").GetString() == Tok);
 					Ok("settings: proxyip mode, empty lists", s.GetProperty("proxyIpMode").GetString() == "proxyip" && s.GetProperty("proxyIPs").GetArrayLength() == 0 && s.GetProperty("prefixes").GetArrayLength() == 0);
 					Ok("settings: main domain = worker on the account's workers.dev", s.GetProperty("mainDomain").GetString() == name + ".mysub.workers.dev" && d.Panel?.Host == name + ".mysub.workers.dev");
+					Ok("panel keeps the UUID / Trojan password (config builder)", d.Panel?.Uuid == s.GetProperty("vlUUID").GetString() && d.Panel.TrPass == s.GetProperty("trPass").GetString() && d.Panel.Uuid != "");
 					Ok("settings: fresh UUID v4 + Trojan password + secure path", Regex.IsMatch(s.GetProperty("vlUUID").GetString(), "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$") && s.GetProperty("trPass").GetString().Length >= 16 && s.GetProperty("securePath").GetString() == d.Panel?.Path);
 				}
 				Ok("script header: email + @ts-nocheck + junk vars before the settings", script.StartsWith("// me@example.com\n") && script.Contains("// @ts-nocheck\n") && Regex.Matches(script.Substring(0, Math.Max(0, script.IndexOf("const EMBEDED_SETTINGS"))), "^let __v_[a-z0-9]+_\\d+ = \\d+;$", RegexOptions.Multiline).Count >= 50);

@@ -194,6 +194,9 @@ Verified offline under node (bundled worker.js v5.1.1, fake KV, fetch stubbed): 
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 15:05 (Windows worker pro-final): tools/promutants.ps1 now 185 mutants (+89: TunCheck Complete/BodyDone, ScanFloor/ScanWhy, trace-or-204,
+  tries, fragment, BpbPro choice/results/rename/delete/builder/panel API/schema/JSON, Engines/ProPanels/ProDialogs/Errors wiring; protest.csproj props
+  ProSrc / TunSrc / FreeSrc). All 185 patterns present; local run in progress. CHANGELOG-0.12.2.fa.md updated. Pushed WITHOUT [skip ci]/[quick-zips] → full CI.
 - 2026-12-23 14:50 (Windows worker pro-final): CODE DONE, local tests green, pushed [skip ci] (WIP before full CI).
   (1) BPB connect path re-verified END TO END OFFLINE: bundled worker.js v5.1.1 + settings block run in **workerd 2026-12-17** (cloudflare:sockets shim:
   Cloudflare hosts refuse like a real Worker → BPB retries via its proxy IP, modelled as a delayed local server), real subscription fetched from it (8 links),
