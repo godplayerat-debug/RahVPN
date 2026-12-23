@@ -26,7 +26,7 @@ $mutants = [ordered]@{
   'conntime-saved-auto-migrated' = @('me', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) && cw != 0 ? ConnectWait.Valid(cw) : ConnectWait.Default; break;')
   'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
   # 0.12.2-pro-panels (owner screenshot 15:5x): «پنل‌ها» rows cut on the left/right, light list in the dark theme
-  'panels-rows-too-wide' = @('pp', 'internal const int RowWidth = PageWidth - 32 - 8;', 'internal const int RowWidth = PageWidth - 32 + 12;')
+  'panels-rows-too-wide' = @('pp', 'internal const int RowWidth = PageWidth - 40 - 8;', 'internal const int RowWidth = PageWidth - 40 + 12;')
   'panels-native-scroll' = @('pp', 'scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll" };', 'scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll", AutoScroll = true };')
   'list-native-rows' = @('pp', 'DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = RowH;', 'DrawMode = DrawMode.Normal; ItemHeight = RowH;')
   'list-light-rows' = @('pp', 'using (var bg = new SolidBrush(sel ? Theme.Mix(Theme.Surface, Theme.Accent, 0.35f) : Theme.Surface)) g.FillRectangle(bg, b);', 'using (var bg = new SolidBrush(sel ? Theme.Mix(Theme.Surface, Theme.Accent, 0.35f) : Color.White)) g.FillRectangle(bg, b);')

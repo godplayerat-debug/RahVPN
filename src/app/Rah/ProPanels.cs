@@ -42,7 +42,7 @@ internal sealed class PanelsPage : Panel
 		RightToLeft = RightToLeft.Yes; BackColor = Theme.Bg; Visible = false; Name = "panelsPage";
 		scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll" };
 		Controls.Add(scroll);
-		flow = new FlowLayoutPanel { Location = Point.Empty, Width = PageWidth, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = false, RightToLeft = RightToLeft.Yes, Padding = new Padding(16, 6, 16, 12), BackColor = Theme.Bg, Name = "panelsFlow" };
+		flow = new FlowLayoutPanel { Location = Point.Empty, Width = PageWidth, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = false, RightToLeft = RightToLeft.Yes, Padding = new Padding(24, 6, 16, 12), BackColor = Theme.Bg, Name = "panelsFlow" };
 		scroll.Content.Controls.Add(flow);
 		flow.Layout += (s, e) => Fit();
 		int w = RowWidth;
@@ -117,8 +117,8 @@ internal sealed class PanelsPage : Panel
 	const int MainFormWidth = 380;
 	/// <summary>Width of the page (the main window's body: MainForm W − 2).</summary>
 	internal const int PageWidth = MainFormWidth - 2;
-	/// <summary>Width of every full-width row: the page minus the flow's padding (2 × 16) and the right margin of a full-width button (6) + 2 spare.</summary>
-	internal const int RowWidth = PageWidth - 32 - 8;
+	/// <summary>Width of every full-width row: the page minus the flow's padding (24 + 16: clear of the themed thumb at x 5..11; CI uitest saw rows at 8..346) and the right margin of a full-width button (6) + 2 spare.</summary>
+	internal const int RowWidth = PageWidth - 40 - 8;
 	/// <summary>The flow is as tall as its content; the ScrollBody scrolls it (wheel, themed thumb, WM_VSCROLL).</summary>
 	void Fit()
 	{

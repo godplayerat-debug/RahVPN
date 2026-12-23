@@ -42,10 +42,12 @@ namespace Rah
 				=> !CloudflareIp(host) && (!cloudflareName || proxyIpAlive);
 		}
 
-		/// <summary>Plain HTTP server on 127.0.0.1: «/generate_204» → 204; any other path never answers (a dead proxy IP).</summary>
+		/// <summary>Plain HTTP server on loopback, IPv6 + IPv4 (dual mode: Windows resolves «localhost» to ::1 first and a refused ::1 costs ~2 s,
+		/// which timed the 1.5 s try out in CI): «/generate_204» → 204; any other path never answers (a dead proxy IP).</summary>
 		sealed class Http204 : IDisposable
 		{
-			readonly TcpListener l = new(IPAddress.Loopback, 0); readonly List<TcpClient> keep = new(); internal int Port;
+			readonly TcpListener l = Dual(); readonly List<TcpClient> keep = new(); internal int Port;
+			static TcpListener Dual() { try { var d = new TcpListener(IPAddress.IPv6Any, 0); d.Server.DualMode = true; return d; } catch { return new TcpListener(IPAddress.Loopback, 0); } }
 			internal Http204()
 			{
 				l.Start(); Port = ((IPEndPoint)l.LocalEndpoint).Port;
@@ -171,7 +173,7 @@ namespace Rah
 			Ok("panels: two-line rows in an owner-drawn themed list (no horizontal scroll), tooltip", pp.Contains("var (top, bottom) = BpbPro.RowLines(++num, l, r, off);") && pp.Contains("Tip = BpbPro.RowTip(l)")
 				&& pp.Contains("DrawMode = DrawMode.OwnerDrawFixed;") && pp.Contains("HorizontalScrollbar = false;") && !pp.Contains("HorizontalScrollbar = true") && pp.Contains("tip.SetToolTip(this,"));
 			Ok("REPRO panels: the page scrolls in the themed ScrollBody (the native 17 px scrollbar cut 334 px rows to 329 px)", pp.Contains("scroll = new ScrollBody {") && pp.Contains("AutoScroll = false") && !pp.Contains("AutoScroll = true")
-				&& pp.Contains("internal const int RowWidth = PageWidth - 32 - 8;") && pp.Contains("int w = RowWidth;"));
+				&& pp.Contains("internal const int RowWidth = PageWidth - 40 - 8;") && pp.Contains("int w = RowWidth;"));
 			Ok("panels: list / paste box scrollbars follow the theme", pp.Contains("if (multi) ProUi.DarkScroll(b);") && pp.Contains("ProUi.DarkScroll(this);") && dlg.Contains("SetWindowTheme(c.Handle, Theme.Dark ? \"DarkMode_Explorer\" : \"Explorer\", null)"));
 		}
 	}
