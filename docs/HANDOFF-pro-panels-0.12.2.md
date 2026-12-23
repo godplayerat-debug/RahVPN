@@ -1,7 +1,7 @@
 # HANDOFF — Pro options + Panels (BPB) — branch feature/pro-panels-0.12.2
 
 Created 2026-12-22 22:27 Tehran (+03:30). Base = feature/android-0.12.0 head (= 0.12.0 release code: Windows 0f5f22e content, Android ea4ffcd).
-STATUS: Windows implemented (see STATUS LOG, newest first). Latest: 2026-12-23 17:15 QUICK zips of the BPB TUN/E203 fix (0b4965a, untested build); full tests + mutants + full CI still TO DO (see NEXT).
+STATUS: Windows FINAL 0.12.2+c1f1b01 (2026-12-23 21:20): full CI 51383072680 GREEN (all 11 jobs), x64/arm64/universal zips in /workspace/work/pro-panels-0.12.2/win-final/ (sha256 in STATUS LOG). Next: owner field test of BPB stage 2 (see NEXT); Android still open.
 
 ## Shared decisions (Windows worker, 2026-12-22 22:40; Android agent: follow these exactly)
 Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workflows/rahvpn.yml, root docs) on THIS branch; Android (android/**,
@@ -218,6 +218,50 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-23 21:20 (Windows worker pro-final-2): FINAL Windows build **c1f1b01** (code 87db9d3 + unit-pro timeout). Full «RahVPN build and test» **51383072680** (https://github.com/godplayerat-debug/RahVPN/actions/runs/51383072680) GREEN
+  (all jobs: build-test incl. GUI suite / engine-kill gate, unit-race, unit-pro, unit-stab, unit-cf, unit-free, unit-go, worker-test, windows-arm64, windows-universal, suite-report).
+  Version 0.12.2+c1f1b01. Zips (/workspace/work/pro-panels-0.12.2/win-final/):
+  x64 RahVPN-0.12.2-test-Windows-x64.zip 49890fa1888aa6d012b830052136fe63e978e3084b73937e830d966883274345 (70580869 B),
+  arm64 RahVPN-0.12.2-test-Windows-arm64.zip b1080013af58d412500df42462764fedee9fc40e5ed689947b4ae6e2a622ebb0 (67377793 B),
+  universal RahVPN-0.12.2-test-Windows.zip 8db0213ca08348905598c3a24066c46d46c1696d94a95a8bad3e0f71206a75ae (134755491 B); all three unzip -t OK,
+  VPN-Engine-v8.exe in each (x64, arm64, universal x64+arm64) carries 0.12.2+c1f1b01bdd786ed715ef067455e5b92bb2af26f8. SHA256SUMS.txt beside them.
+  CI results 51383072680: build-test ✓ 60 min (GUI suite; engine-kill gate: routes gone 0.29 s ≤ 1.5, connected again 1.96 s ≤ 5; first attempt, no rerun),
+  unit-pro ✓ 42 min (ALL PRO CHECKS OK, ALL 277 PRO MUTANTS KILLED — the 75/70 min timeout held), unit-stab ✓ 23 min (stability / latency / UI mutants all killed),
+  unit-race ✓ 51 min, unit-cf ✓, unit-free ✓, unit-go ✓, worker-test ✓, windows-arm64 ✓ 11 min, windows-universal ✓, suite-report ✓ (48/49 steps PASS, the 49th
+  is the report step itself; 1059 mutant lines killed, 0 problems). Informational, not enforced: GUI BREAK_TESTS net_break=False (firewall-blocked engines
+  did not show E301–E305 within 120 s), same as the earlier green run 51317857865 on 2e8a579.
+  What 87db9d3 changes (owner field log 18:10–18:28 on 0b4965a, /workspace/work/fieldlogs/user-log-1810-0b4965a.txt):
+  (1) stage-2 failure reasons: FreeProbe.SocksGetAsync / Fail («!code») / WhyText / FreeConfigScan.WhySummary — socks (nothing on the local scan port; a local
+  connect not done = socks even on timeout, Windows retries a refused one ≈2 s), xray (SOCKS method / CONNECT refused), closed (server closed without an answer),
+  timeout, http NNN (a non-200 status line ends the read at once: a BPB worker keeps the socket open). Log line «   علت جواب نگرفتن مرحلهٔ ۲: n× …» (not for
+  probes cut by the early stop with enough configs: enoughStop) and the «انتخاب کانفیگ» row «از داخل Xray جواب نداد (…)». Free mode gets the same line.
+  (2) FreeProbe.BpbProbeAsync for BPB stage 2 / «آزمون»: BpbAsync(trace ∥ 204) — the gstatic 204 alone passes (exit «CF» after ≤ 2.5 s grace), trace adds the
+  country; both failing → «!204:<code>|trace:<code>». Engine check after the pick unchanged (BpbCheckAsync).
+  (3) BPB scan SOCKS range from **46600** (BpbPanel.ScanBasePort, FreeConfigScan.Io.ScanBase; free stays 46100); FreeConfig.PickScanBase(want, count, free):
+  first range whose ports are all bindable, steps of 64, 6 tries, else want; log «پورت‌های اسکن A… گرفته بود؛ اسکن روی B…». Ranges never overlap (tested
+  with all 6 moved ranges × 48 ports); BPB-Warp-Scanner bases 31080/33080/36080/38080/41080/43080/51080/53080 (≤ 1000 ports) are clear of 46100–46967.
+  (4) RaceProbe.BpbBwTargets / BwTargetsFor(bpb): BPB stage-3 download and race phase-2 bandwidth without speed.cloudflare.com (proof.ovh.net, speedtest.tele2.net).
+  (5) SuspendWatch (RaceJudge.cs; GetTickCount64 − QueryUnbiasedInterruptTime, injectable clocks): the race loop logs «⚠ رایانه حدود N ثانیه در خواب (Sleep) یا تعلیق
+  بود؛ …» once per new sleep ≥ 5 s, before E102. (6) MainForm.LogAt / StampedLog: every engine / connect / repair / teardown IProgress stamps the line when reported
+  (was Progress<string>(Log) = stamped when the UI thread ran it). (7) TunCheck Trace.ProbeAsync: a read ended by the timeout's socket close with 0 bytes
+  (Linux; Windows throws) is the timeout, never a cut trace taken as an answer (made the P2 «cut trace» check flaky on linux; no mutant: equivalent on Windows).
+  Tests: tools/protest/P4.cs (fake SOCKS BadSocks per failure reason, BPB 204-only pass REPRO, real-probe stage 2 → log + row, early stop, PickScanBase, ranges,
+  busy-port move of config/probes/download/log, BpbBwTargets, SuspendWatch fake clocks, Engines / MainForm wiring); P2 engine wiring check updated; protest.csproj
+  -p:JudgeSrc. promutants.ps1 +50 (scan 26, fc 5, bpb 2, race 2, judge 4, eng 5, mf 6) and eng-trace-only / scan-gen204-any-status re-pointed (236 total by the local count; CI unit-pro 51383072680 printed «ALL 277 PRO MUTANTS KILLED» — difference not reconciled);
+  freemutants trace-waits-for-close / stage2-no-early-stop re-pointed. unit-pro timeouts 75/70 min (CI 51373757312 on 87db9d3: step timed out at 35 min with
+  every mutant so far killed; build-test there green). Local linux: protest ALL OK (344 checks), freetest, tuntest, racetest, cftest OK; the 52 new / re-pointed
+  pro mutants + 2 free mutants all killed (full promutants run only in CI).
+  STAGE-2 FINDING (field log 18:26–18:28, 0.12.2+0b4965a, «کانفیگ‌های BPB» ×4: stage 1 8/8 in 3 s, stage 2 0/8 in 6 s → E139; on 2e8a579 the same panel had 8/8):
+  NOT a code regression: `git diff 2e8a579 0b4965a -- src/app/Rah/FreeConfigScan.cs` is empty; FreeConfig.cs only adds EngineHosts (engine/TUN, not the scan);
+  the stage-2 probe (FreeProbe.BpbAsync = trace ∥ gstatic 204, 6 tries) was byte-identical. Stage 1 = TLS handshake to the clean IP with SNI *.workers.dev
+  worked, so the route to Cloudflare was fine; what failed was everything after the TLS (WS upgrade → worker → outbound) or the local scan xray itself.
+  The 0b4965a log said only «0 از 8 قبول», so the side could not be told. Candidates, NOT verified: (a) the scan xray of an earlier run still holding
+  46100+ (the run came right after a 15-min sleep + E102 and an Auto race; Free and BPB shared 46100) — probes then hit a dead/foreign process;
+  (b) worker refusing (wrong UUID/path after a panel settings change, Cloudflare 1101/1102 error, daily request quota on the free plan) → WS closed;
+  (c) proxy IP and gstatic both unreachable through the worker at that time. 87db9d3 makes the next field log decisive: per-config reason in the
+  log line «علت جواب نگرفتن مرحلهٔ ۲: …» (socks / xray / closed / timeout / http NNN, separately for the 204 and the trace) and in the row; and (a) can no
+  longer happen (own range 46600, held ports move the scan up and say so).
+  NOT verified: a real BPB worker / real Windows sleep (SuspendWatch only with fake clocks; real clocks on Windows CI = no sleep), the real cause of 0/8.
 - 2026-12-23 17:15 (Windows worker bpb-tun-quick): owner asked for a QUICK untested build first. Commit **0b4965a** [quick-zips] = 184e872 (BPB TUN/E203 fix:
   system DNS DoH 8.8.8.8 through BPB, engine server names resolved outside the TUN via dns-engine, BPB check targets cloudflare trace + gstatic 204 by name,
   label «BPB», UDP rejected for BPB, BPB ping www.gstatic.com + 5 s floor) + «پنل‌ها» page padding 24/16 and RowWidth PageWidth−40−8 (CI uitest on 184e872:

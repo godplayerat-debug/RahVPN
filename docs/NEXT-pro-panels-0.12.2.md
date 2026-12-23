@@ -1,4 +1,4 @@
-# NEXT — RahVPN pro-panels 0.12.2 (state at 2026-12-23 13:40 Tehran)
+# NEXT — RahVPN pro-panels 0.12.2 (state at 2026-12-23 21:20 Tehran; newest update at the bottom)
 
 Read with docs/HANDOFF-pro-panels-0.12.2.md (Shared decisions + STATUS LOG) on both branches.
 
@@ -45,3 +45,19 @@ Estimated 3–5 h; told the owner. Quick builds, no tests.
   Mutants pp-native-scroll / pp-rows-too-wide / panels-rows-too-wide patterns updated to the new strings (not run). Then run promutants + uimutants (in CI),
   confirm 3 owner features (manual pick, builder, panel settings) in the GUI suite, download 3 zips to win-final/ with sha256, HANDOFF entry.
 - Android: still needs the same TUN decisions (UPDATE 2026-12-23 16:00 in HANDOFF).
+
+## Update 2026-12-23 21:20 (Windows FINAL build delivered)
+- FINAL Windows: head **c1f1b01** (code 87db9d3 + unit-pro timeout 75/70 min). Full «RahVPN build and test» **51383072680** GREEN, every job
+  (build-test incl. GUI suite + engine-kill gate 0.29 s / 1.96 s, unit-race, unit-pro 277 mutants killed, unit-stab, unit-cf, unit-free, unit-go, worker-test,
+  windows-arm64, windows-universal, suite-report). Version 0.12.2+c1f1b01.
+- Zips in /workspace/work/pro-panels-0.12.2/win-final/ (SHA256SUMS.txt there; sha256 + sizes in HANDOFF STATUS LOG 21:20):
+  x64 RahVPN-0.12.2-test-Windows-x64.zip 49890fa1888aa6d012b830052136fe63e978e3084b73937e830d966883274345 (70580869 B),
+  arm64 RahVPN-0.12.2-test-Windows-arm64.zip b1080013af58d412500df42462764fedee9fc40e5ed689947b4ae6e2a622ebb0 (67377793 B),
+  universal RahVPN-0.12.2-test-Windows.zip 8db0213ca08348905598c3a24066c46d46c1696d94a95a8bad3e0f71206a75ae (134755491 B).
+- Owner field test to do on 0.12.2+c1f1b01: «کانفیگ‌های BPB» connect. The log now says WHY stage 2 fails («علت جواب نگرفتن مرحلهٔ ۲: n× …»:
+  socks / xray / closed / timeout / http NNN, per 204 and trace) — that line decides between the candidates in HANDOFF «STAGE-2 FINDING»
+  (old scan xray holding 46100+ is no longer possible: BPB scans from 46600 and moves off busy ports). Also watch for the «⚠ رایانه … در خواب» line before E102.
+- NOT verified: real BPB worker end-to-end, real Windows sleep (SuspendWatch only with fake clocks), the real cause of the 0/8 on 0b4965a.
+  GUI net_break break-test is informational and stays False on CI runners (same on 2e8a579).
+- Android (feature/pro-panels-0.12.2-android) not touched in this step; still needs the TUN decisions (HANDOFF UPDATE 16:00) and the 87db9d3 diagnostics.
+- Nothing merged, no tags / releases, main / README untouched.
