@@ -116,6 +116,7 @@ namespace Rah
 			var tgs = TunProbe.TargetsFor(TunPath.Bpb);
 			Ok("REPRO BPB targets: none is a Cloudflare IP (https://1.1.1.1 always went to the proxy IP: field «1.1.1.1: AuthenticationException / timeout»)", tgs.Length > 0 && tgs.All(u => !BpbWorker.CloudflareIp(new Uri(u).Host)), string.Join(" ", tgs));
 			Ok("REPRO BPB targets: one answers through the worker with a dead proxy IP (non-Cloudflare, by name)", tgs.Any(u => !TunProbe.IsTrace(u) && !TunProbe.IsIpHost(u) && BpbWorker.Reaches(new Uri(u).Host, false, cloudflareName: new Uri(u).Host.EndsWith("cloudflare.com"))));
+			Ok("BPB targets: the Google 204 is checked BY NAME (www.gstatic.com, DNS through the tunnel), exactly trace + 204", tgs.Length == 2 && tgs.Contains("https://www.gstatic.com/generate_204") && tgs.Count(u => !TunProbe.IsTrace(u)) == 1 && !TunProbe.IsIpHost("https://www.gstatic.com/generate_204"), string.Join(" ", tgs));
 			Ok("BPB targets keep the Cloudflare trace (exit country while the proxy IP works); other paths keep their 3 targets", tgs.Contains("https://www.cloudflare.com/cdn-cgi/trace") && TunProbe.TargetsFor(TunPath.Psiphon) == TunProbe.Targets && TunProbe.Targets.Length == 3);
 			var before = new Trace { Ip = "5.1.2.3", Loc = "IR" }; var race = new Trace { Ip = "", Loc = "CF" };
 			Probe P204(bool byName) => new Probe { Target = byName ? "https://www.gstatic.com/generate_204" : "https://142.250.1.1/generate_204", Answered = true, ViaName = byName };
@@ -174,6 +175,8 @@ namespace Rah
 				&& pp.Contains("DrawMode = DrawMode.OwnerDrawFixed;") && pp.Contains("HorizontalScrollbar = false;") && !pp.Contains("HorizontalScrollbar = true") && pp.Contains("tip.SetToolTip(this,"));
 			Ok("REPRO panels: the page scrolls in the themed ScrollBody (the native 17 px scrollbar cut 334 px rows to 329 px)", pp.Contains("scroll = new ScrollBody {") && pp.Contains("AutoScroll = false") && !pp.Contains("AutoScroll = true")
 				&& pp.Contains("internal const int RowWidth = PageWidth - 40 - 8;") && pp.Contains("int w = RowWidth;"));
+			Ok("REPRO panels: the flow's left padding 24 keeps rows clear of the themed thumb (CI uitest on 184e872: rows at x 8..346 over the thumb 5..11), RowWidth = page − 24 − 16 − 8",
+				pp.Contains("Padding = new Padding(24, 6, 16, 12)") && !pp.Contains("Padding = new Padding(16, 6, 16, 12)") && pp.Contains("internal const int PageWidth = MainFormWidth - 2;"));
 			Ok("panels: list / paste box scrollbars follow the theme", pp.Contains("if (multi) ProUi.DarkScroll(b);") && pp.Contains("ProUi.DarkScroll(this);") && dlg.Contains("SetWindowTheme(c.Handle, Theme.Dark ? \"DarkMode_Explorer\" : \"Explorer\", null)"));
 		}
 	}

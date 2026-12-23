@@ -228,6 +228,12 @@ $mutants = [ordered]@{
   'dlg-no-dark-theme' = @('dlg', 'Theme.Dark ? "DarkMode_Explorer" : "Explorer"', '"Explorer"')
   'cfgt-no-bpb-mode' = @('cfgt', 'else if (m == "bpb")', 'else if (m == "bpb-off")')
   'yml-no-bpb-check' = @('yml', '-- bpb > sb-bpb.json', '-- default > sb-bpb.json')
+  # 0.12.2-pro-panels part 3, follow-up (final build): gaps found in review of 184e872 / 0b4965a
+  'tun-bpb-targets-no-204' = @('tun', 'internal static readonly string[] BpbTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };', 'internal static readonly string[] BpbTargets = { "https://www.cloudflare.com/cdn-cgi/trace" };')
+  'tun-bpb-204-by-ip' = @('tun', 'internal static readonly string[] BpbTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };', 'internal static readonly string[] BpbTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://142.250.185.163/generate_204" };')
+  'tun-bpb-ip-204-no-dns' = @('tun', 'if (!p.ViaName && !dnsOk) return CritDns', 'if (false) return CritDns')
+  'race-bpb-ping-host-cf' = @('race', 'internal const string BpbPingHost = "www.gstatic.com";', 'internal const string BpbPingHost = "1.1.1.1";')
+  'pp-pad-under-thumb' = @('pp', 'Padding = new Padding(24, 6, 16, 12)', 'Padding = new Padding(16, 6, 16, 12)')
   'err-e146-missing' = @('err', ('		[BpbLoginFailed] = "ورود به پنل BPB ناموفق",' + "`n" + ''), '')
 }
 $proj = 'tools/protest/protest.csproj'
