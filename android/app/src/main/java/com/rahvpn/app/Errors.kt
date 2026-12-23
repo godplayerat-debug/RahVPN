@@ -45,7 +45,7 @@ object Err {
         WarpTunnelBlocked to "دروازهٔ WARP پیدا شد ولی تونل باز نشد (احتمالاً مسدود)", WarpNoData to "تونل WARP باز شد ولی داده رد نکرد",
         FreeNoList to "فهرست کانفیگ رایگان دریافت نشد", FreeNoneReached to "هیچ سرور کانفیگ رایگان جواب نداد",
         FreeNoneWorked to "هیچ کانفیگ رایگان کار نکرد", FreeWrongExit to "کانفیگ رایگانی با خروجی این کشور کار نکرد",
-        BpbTokenBad to "توکن کلادفلر پذیرفته نشد", BpbAccountBad to "حساب/ایمیل کلادفلر خوانده نشد (دسترسی کم)",
+        BpbTokenBad to "توکن کلادفلر پذیرفته نشد", BpbAccountBad to "حساب یا ایمیل کلادفلر پذیرفته نشد",
         BpbDeployFailed to "ساخت پنل BPB ناموفق", BpbSubFailed to "دریافت اشتراک پنل BPB ناموفق",
         BpbNoConfigs to "هیچ کانفیگ BPB ذخیره نشده", BpbNoneWorked to "هیچ کانفیگ BPB جواب نداد",
         TunMissing to "تونل VPN ساخته نشد", NoSystemTraffic to "ترافیک گوشی از تونل رد نشد",

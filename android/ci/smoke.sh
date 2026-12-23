@@ -287,6 +287,8 @@ adb shell am start -n $PKG/.MainActivity --ez pro true --ei page 3
 sleep 3; adb exec-out screencap -p > $OUT/screen-pro-panels.png; uidump > $OUT/ui-pro-panels.xml
 page_is "RAH_PAGE page=3 pro=true modes=11" || { echo "PRO: panels page not opened with the switch ON"; PRO_OK=0; }
 grep -q 'توکن API کلادفلر' $OUT/ui-pro-panels.xml || { echo "PRO: panels page has no token step"; PRO_OK=0; }
+grep -q 'ایمیل حساب کلادفلر (نام کاربری پنل BPB)' $OUT/ui-pro-panels.xml || { echo "PRO: panels page has no email field next to the token (0.12.2 cfut_ fix)"; PRO_OK=0; }
+grep -q 'User Details' $OUT/ui-pro-panels.xml && { echo "PRO: panels page still asks for User Details"; PRO_OK=0; }
 grep -q 'section panels' $OUT/ui-pro-panels.xml || { echo "PRO: section icons missing"; PRO_OK=0; }
 SZ=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); SW=${SZ%x*}; SH=${SZ#*x}
 adb logcat -c

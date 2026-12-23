@@ -233,12 +233,9 @@ Plan.kt|||free-in-auto|||if (!autoMode && sel == FREE) return listOf(FREE)|||if 
 BpbWarp.kt|||x25519-a24|||BigInteger.valueOf(121665)|||BigInteger.valueOf(121666)
 # 0.12.2 «گزینه‌های حرفه‌ای» / «پنل‌ها» / «کانفیگ‌های BPB» (Shared decisions, HANDOFF-pro-panels-0.12.2): BpbPanelTest (+ PlanTest / LicensesTest) must FAIL for each
 BpbPanel.kt|||bpb-worker-sha-unchecked|||fun workerOk(b: ByteArray?) = b != null && b.size.toLong() == WORKER_SIZE && sha256(b) == WORKER_SHA256|||fun workerOk(b: ByteArray?) = b != null
-BpbPanel.kt|||bpb-token-no-user-details|||"account_settings" to "read", "user_details" to "read")|||"account_settings" to "read")
 BpbPanel.kt|||bpb-token-not-trimmed|||        val t = token.trim()\n        if (!BpbPanel.tokenLooksOk(t))|||        val t = token\n        if (!BpbPanel.tokenLooksOk(t.trim()))
 BpbPanel.kt|||bpb-inactive-token-ok|||if (!v.ok || st != "active")|||if (!v.ok)
 BpbPanel.kt|||bpb-no-account-ok|||if (!a.ok || accs.isEmpty())|||if (!a.ok)
-BpbPanel.kt|||bpb-email-optional|||if (!u.ok || email.isEmpty())|||if (!u.ok)
-BpbPanel.kt|||bpb-email-case|||?.trim()?.lowercase().orEmpty()|||?.trim().orEmpty()
 BpbPanel.kt|||bpb-no-subdomain-create|||        if (sub.isEmpty()) {|||        if (false) {
 BpbPanel.kt|||bpb-proxyip-mode|||\"proxyIpMode\":\"proxyip\"|||\"proxyIpMode\":\"\"
 BpbPanel.kt|||bpb-token-unescaped|||\"apiToken\":\"${esc(s.apiToken)}\"|||\"apiToken\":\"${s.apiToken}\"
@@ -278,3 +275,11 @@ MainActivity.kt|||ui-pro-switch-missing|||        row(ProSections.SWITCH_TITLE, 
 Errors.kt|||err-bpb-untitled|||BpbNoConfigs to "هیچ کانفیگ BPB ذخیره نشده", BpbNoneWorked to "هیچ کانفیگ BPB جواب نداد",|||
 Licenses.kt|||licenses-bpb-panel-missing|||        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt" to|||        "BPB-Worker-Panel.LICENSE-GPL-3.0.txt.x" to
 BpbPanel.kt|||bpb-refetch-accumulates|||val old = links(stored).filter { h == null || it.tlsSni?.lowercase() != h }|||val old = links(stored)
+BpbPanel.kt|||bpb-token-asks-user-details|||"account_settings" to "read")|||"account_settings" to "read", "user_details" to "read")
+BpbPanel.kt|||bpb-email-optional|||        if (!BpbPanel.emailOk(mail)) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, BpbPanel.EMAIL_MISSING))|||
+BpbPanel.kt|||bpb-email-case|||fun normEmail(e: String?) = e?.trim()?.lowercase().orEmpty()|||fun normEmail(e: String?) = e?.trim().orEmpty()
+BpbPanel.kt|||bpb-email-shape-loose|||at > 0 && at == s.lastIndexOf('@') && dot > at + 1 && dot < s.length - 1|||at > 0
+BpbPanel.kt|||bpb-typed-email-ignored|||        var mail = BpbPanel.normEmail(email)|||        var mail = ""
+BpbPanel.kt|||bpb-requires-user-again|||        val prefilled = mail.isEmpty()|||        if (userEmail(h, t) == null) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, "دسترسی User Details: Read لازم است"))\n        val prefilled = mail.isEmpty()
+BpbPanel.kt|||bpb-bad-email-sent|||        if (mail.isNotEmpty() && !BpbPanel.emailOk(mail)) return|||        if (false) return
+BpbPanel.kt|||bpb-user-overrides-typed|||        if (prefilled) mail = userEmail(h, t).orEmpty()|||        mail = userEmail(h, t) ?: mail

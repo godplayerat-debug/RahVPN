@@ -51,10 +51,11 @@ class BpbPanelTest {
     @Test fun tokenLinkAndShape() {
         val u = java.net.URLDecoder.decode(BpbPanel.tokenUrl(), "UTF-8")
         assertTrue(u.startsWith("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=["))
-        for (k in listOf("{\"key\":\"workers_scripts\",\"type\":\"edit\"}", "{\"key\":\"workers_kv_storage\",\"type\":\"edit\"}", "{\"key\":\"account_settings\",\"type\":\"read\"}", "{\"key\":\"user_details\",\"type\":\"read\"}"))
+        for (k in listOf("{\"key\":\"workers_scripts\",\"type\":\"edit\"}", "{\"key\":\"workers_kv_storage\",\"type\":\"edit\"}", "{\"key\":\"account_settings\",\"type\":\"read\"}"))
             assertTrue("permission $k", u.contains(k))
         assertTrue(u.contains("&accountId=*&zoneId=all&name=RahVPN-BPB"))
-        assertEquals(4, BpbPanel.PERMISSIONS.size)
+        assertEquals(3, BpbPanel.PERMISSIONS.size)
+        assertFalse("0.12.2: account-owned (cfut_) tokens cannot carry User Details", u.contains("user_details"))
         assertTrue(BpbPanel.tokenLooksOk("  " + "a".repeat(40) + "\n"))
         assertFalse(BpbPanel.tokenLooksOk("")); assertFalse(BpbPanel.tokenLooksOk("short")); assertFalse(BpbPanel.tokenLooksOk("a".repeat(20) + " b".repeat(10)))
         assertFalse(BpbPanel.tokenLooksOk("ت".repeat(40)))
@@ -121,24 +122,55 @@ class BpbPanelTest {
         "GET /accounts" to okJson("[{\"id\":\"acc1\",\"name\":\"Me\"},{\"id\":\"acc2\",\"name\":\"Work\"}]"),
         "GET /user" to okJson("{\"id\":\"u\",\"email\":\"Me@Example.ORG\"}"))
 
+    private val e9109 = 403 to "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Unauthorized\"}]}"
+    /** کلادفلر جعلی مثل توکن حساب‌محور cfut_ (زنده، ۲۰۲۶-۱۲-۲۳): verify فعال، /accounts درست، ولی GET /user → 9109. */
+    private fun cfutVerify() = goodVerify().apply { put("GET /user", e9109) }
+
+    @Test fun emailShape() {
+        for (ok in listOf("me@example.org", "  A.B+c@sub.example.co\n", "x@y.io")) assertTrue(ok, BpbPanel.emailOk(ok))
+        for (bad in listOf(null, "", "   ", "me", "me@", "@example.org", "me@example", "me@example.", "me@.org", "me@@example.org", "a@b@c.org", "m e@example.org", "me@exa mple.org", "me\"@x.org"))
+            assertFalse("$bad", BpbPanel.emailOk(bad))
+        assertEquals("me@example.org", BpbPanel.normEmail("  Me@Example.ORG \n")); assertEquals("", BpbPanel.normEmail(null))
+        assertEquals("ایمیل حساب Cloudflare را وارد کنید", BpbPanel.EMAIL_MISSING)
+    }
+
     @Test fun verifyToken() {
-        val f = FakeCf(goodVerify())
-        val v = BpbCloud.verify(f, "  $token\n")
-        assertNull(v.fail); assertEquals("me@example.org", v.value!!.email); assertEquals(listOf("acc1", "acc2"), v.value!!.accounts.map { it.id })
-        assertEquals(listOf("GET /user/tokens/verify", "GET /accounts", "GET /user"), f.calls)
+        // 0.12.2: توکن cfut_ (GET /user → 9109) + ایمیل نوشته‌شده → پذیرفته؛ /user اصلاً خوانده نمی‌شود
+        val f = FakeCf(cfutVerify())
+        val v = BpbCloud.verify(f, "  $token\n", "  Me@Example.ORG ")
+        assertNull(v.fail); assertEquals("me@example.org", v.value!!.email); assertFalse(v.value!!.prefilled); assertEquals(listOf("acc1", "acc2"), v.value!!.accounts.map { it.id })
+        assertEquals(listOf("GET /user/tokens/verify", "GET /accounts"), f.calls)
         assertTrue("Bearer token trimmed", f.tokens.all { it == token })
-        val inactive = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /user/tokens/verify", okJson("{\"status\":\"disabled\"}")) }), token)
+        // ایمیل نوشته‌شده بر ایمیل /user مقدم است (حتی وقتی /user کار می‌کند)
+        val typed = BpbCloud.verify(FakeCf(goodVerify()), token, "typed@mail.example")
+        assertEquals("typed@mail.example", typed.value!!.email); assertFalse(typed.value!!.prefilled)
+        // خانهٔ خالی + /user کار می‌کند → پر می‌شود
+        val f1 = FakeCf(goodVerify()); val pre = BpbCloud.verify(f1, token, "  ")
+        assertNull(pre.fail); assertEquals("me@example.org", pre.value!!.email); assertTrue(pre.value!!.prefilled)
+        assertEquals(listOf("GET /user/tokens/verify", "GET /accounts", "GET /user"), f1.calls)
+        // خانهٔ خالی + 9109 / بی‌ایمیل / null → خطای ایمیل (E141)، نه خطای دسترسی
+        for (routes in listOf(cfutVerify(), goodVerify().apply { put("GET /user", okJson("{\"id\":\"u\"}")) }, goodVerify().apply { put("GET /user", okJson("{\"id\":\"u\",\"email\":\"broken\"}")) })) {
+            for (em in listOf<String?>(null, "", " \n")) {
+                val miss = BpbCloud.verify(FakeCf(routes), token, em)
+                assertNull(miss.value); assertEquals(BpbPanel.ACCOUNT_BAD, miss.fail!!.code); assertEquals("ایمیل حساب Cloudflare را وارد کنید", miss.fail!!.detail)
+                assertFalse(miss.fail!!.detail.contains("User Details"))
+            }
+        }
+        // ایمیل نادرست → E141 پیش از هر درخواست شبکه
+        for (bad in listOf("me", "me@example", "@example.org", "me@exa mple.org")) {
+            val fb = FakeCf(goodVerify()); val r = BpbCloud.verify(fb, token, bad)
+            assertNull("$bad", r.value); assertEquals(BpbPanel.ACCOUNT_BAD, r.fail!!.code); assertTrue(r.fail!!.detail.startsWith("ایمیل حساب Cloudflare را وارد کنید"))
+            assertTrue("$bad never sent", fb.calls.isEmpty())
+        }
+        val inactive = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /user/tokens/verify", okJson("{\"status\":\"disabled\"}")) }), token, "me@example.org")
         assertEquals(BpbPanel.TOKEN_BAD, inactive.fail!!.code)
-        val rejected = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /user/tokens/verify", 401 to "{\"success\":false,\"errors\":[{\"code\":1000,\"message\":\"Invalid API Token\"}]}") }), token)
+        val rejected = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /user/tokens/verify", 401 to "{\"success\":false,\"errors\":[{\"code\":1000,\"message\":\"Invalid API Token\"}]}") }), token, "me@example.org")
         assertEquals(BpbPanel.TOKEN_BAD, rejected.fail!!.code); assertTrue(rejected.fail!!.detail.contains("Invalid API Token"))
-        val noAcc = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /accounts", okJson("[]")) }), token)
-        assertEquals(BpbPanel.ACCOUNT_BAD, noAcc.fail!!.code)
-        val noUser = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /user", 403 to "{\"success\":false,\"errors\":[{\"code\":9109,\"message\":\"Unauthorized\"}]}") }), token)
-        assertEquals(BpbPanel.ACCOUNT_BAD, noUser.fail!!.code); assertTrue(noUser.fail!!.detail.contains("User Details: Read"))
-        val noEmail = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /user", okJson("{\"id\":\"u\"}")) }), token)
-        assertEquals(BpbPanel.ACCOUNT_BAD, noEmail.fail!!.code)
-        val f2 = FakeCf(goodVerify()); val junk = BpbCloud.verify(f2, "bad token")
+        val noAcc = BpbCloud.verify(FakeCf(goodVerify().apply { put("GET /accounts", okJson("[]")) }), token, "me@example.org")
+        assertEquals(BpbPanel.ACCOUNT_BAD, noAcc.fail!!.code); assertTrue(noAcc.fail!!.detail.contains("Account Settings"))
+        val f2 = FakeCf(goodVerify()); val junk = BpbCloud.verify(f2, "bad token", "me@example.org")
         assertEquals(BpbPanel.TOKEN_BAD, junk.fail!!.code); assertTrue("never sent", f2.calls.isEmpty())
+        assertNull(BpbCloud.userEmail(FakeCf(cfutVerify()), token)); assertEquals("me@example.org", BpbCloud.userEmail(FakeCf(goodVerify()), token))
     }
 
     private val worker by lazy { File(app, "src/main/assets/" + BpbPanel.WORKER_ASSET).readBytes() }
@@ -312,8 +344,12 @@ class BpbPanelTest {
         assertTrue("panels page shown only with pro", m.contains("val i = ProSections.page(i0, pro)"))
         for (t in listOf("توکن API کلادفلر", "ساخت توکن در کلادفلر", "بررسی توکن", "حساب کلادفلر پذیرفته شد: \$email", "حذف توکن", "\"ساخت پنل BPB\"", "در حال ساخت پنل BPB… (\$s)",
                 "پنل BPB ساخته شد", "نشانی پنل", "نام کاربری", "رمز پنل", "نشانی اشتراک", "\"کپی\"", "باز کردن پنل", "افزودن کانفیگ BPB", "دریافت از پنل", "چسباندن کانفیگ",
-                "پاک کردن همهٔ کانفیگ‌های BPB", "توکن با دسترسی Workers Scripts و Workers KV (ویرایش)، Account Settings و User Details (خواندن)"))
+                "پاک کردن همهٔ کانفیگ‌های BPB", "توکن با دسترسی Workers Scripts و Workers KV (ویرایش) و Account Settings (خواندن)؛ ایمیل حساب کلادفلر را هم کنارش بنویسید"))
             assertTrue("UI string $t", m.contains(t))
+        assertFalse("0.12.2: no User Details in the help text", m.contains("User Details"))
+        assertTrue("email field next to the token, typed email sent to verify", m.contains("hint = BpbPanel.EMAIL_HINT") && m.contains("line(t, BpbPanel.EMAIL_LABEL)") &&
+            m.contains("verifyToken(e.text.toString(), em.text.toString())") && m.contains("BpbCloud.verify(NetHttp(proxyPort()), token, rawEmail)"))
+        assertTrue("email stored as cf.email (= BPB panel username)", m.contains("putString(BpbPanel.EMAIL_KEY, v.email)") && BpbPanel.EMAIL_KEY == "cf.email")
         assertTrue(BpbPanel.TOKEN_NOTE == "توکن کلادفلر داخل اسکریپت پنل ذخیره می‌شود (روش خود BPB)" && m.contains("BpbPanel.TOKEN_NOTE"))
         assertTrue("deploy uses the bundled pinned worker", m.contains("assets.open(BpbPanel.WORKER_ASSET)") && m.contains("BpbCloud.deploy(NetHttp("))
         assertTrue("panel saved under bpb.panel.*", m.contains("putString(BpbPanel.PANEL_PREFIX + k, v)"))

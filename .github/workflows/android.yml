@@ -4,10 +4,16 @@ on:
     branches: [dev, feature/pro-panels-0.12.2-android]
     paths: ['android/**', '.github/workflows/android.yml', 'src/outline/**']
   workflow_dispatch:
+    inputs:
+      apk_only: { description: 'Quick test build: only the release APKs (no unit tests / mutants / emulator)', type: boolean, default: false }
+# 0.12.2 quick test builds (owner 2026-12-23): «[apk-only]» in the head commit message (or apk_only on dispatch) builds ONLY the 4 signed release
+# APKs — no unit tests, xray config check, mutation checks, debug APK, mutant shards, emulator smoke or cycles. The full suite still runs on every
+# other push (the final version must be pushed WITHOUT [apk-only]).
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    env: { QUICK: "${{ (contains(github.event.head_commit.message, '[apk-only]') || inputs.apk_only) && 'true' || 'false' }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -166,11 +172,13 @@ jobs:
           RAH_XRAY_CFGOUT: /tmp/xraycfg
         # 0.11.9: assembleDebug too — the debug APK (with the CI test hook) is only for the emulator smoke test, never shipped
         run: |
+          if [ "$QUICK" = true ]; then echo "::warning::[apk-only] quick test build — unit tests, mutants and emulator suite NOT run"; gradle -p android --no-daemon assembleRelease; exit 0; fi
           gradle -p android --no-daemon testReleaseUnitTest assembleRelease assembleDebug
           # 0.12.0: every Xray config the app writes (free configs, BPB) must load in the real xray of the same version
           ls /tmp/xraycfg/*.json
           for c in /tmp/xraycfg/*.json; do "$XRAY_LINUX" run -test -c "$c" > /tmp/xt.log 2>&1 || { cat /tmp/xt.log; echo "::error::xray rejected $(basename $c)"; exit 1; }; echo "xray OK $(basename $c)"; done
       - name: Mutation check (PlanTest must fail when Gool is put back into the non-Iranian-exit mode, the pre-0.11 bug)
+        if: env.QUICK != 'true'
         run: |
           set -e
           F=android/app/src/main/java/com/rahvpn/app/Plan.kt; cp $F /tmp/Plan.kt.bak
@@ -180,8 +188,10 @@ jobs:
           grep -o "PlanTest > [a-zA-Z]* FAILED" /tmp/mut.log || true
           cp /tmp/Plan.kt.bak $F; echo "mutant killed"
       - name: Telemetry mutation check (0.11.6 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
+        if: env.QUICK != 'true'
         run: bash android/ci/telmutants.sh
       - name: In-app update mutation check (0.11.6a — UpdatePlanTest must fail without draft/prerelease/platform filter, newest pick, ABI order + universal fallback, sha256 sources/verify, package/versionCode/signer checks, installer status)
+        if: env.QUICK != 'true'
         run: bash android/ci/updmutants.sh
       - name: Verify APK
         run: |
@@ -207,8 +217,10 @@ jobs:
           python3 android/ci/apkmanifest.py release 35 out/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
           # 0.12.0: every engine (incl. libxray.so / libwarpscout.so) in every ABI APK and every licence text in assets/licenses
           python3 android/ci/apkengines.py out/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
-          mkdir -p dbg && cp android/app/build/outputs/apk/debug/app-universal-debug.apk dbg/RahVPN-$V-debug-universal.apk
-          python3 android/ci/apkmanifest.py debug 35 dbg/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
+          if [ "$QUICK" != true ]; then
+            mkdir -p dbg && cp android/app/build/outputs/apk/debug/app-universal-debug.apk dbg/RahVPN-$V-debug-universal.apk
+            python3 android/ci/apkmanifest.py debug 35 dbg/*.apk | tee -a apk-verify.log; test ${PIPESTATUS[0]} -eq 0
+          fi
           (cd out && sha256sum *.apk | tee -a ../apk-verify.log)
       - name: Remove decoded keystore
         if: always()
@@ -216,6 +228,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: RahVPN-Android-apk, path: out/*.apk }
       - uses: actions/upload-artifact@v4
+        if: env.QUICK != 'true'
         with: { name: RahVPN-Android-debug-apk-ci-only, path: dbg/*.apk }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -224,6 +237,7 @@ jobs:
   # 0.11.9: the android-debug + 0.11.9 port mutants (android/ci/dbgmutants.txt, ~110) run in their own parallel jobs (unit tests only,
   # no engines/keystore needed) — in the build job they would take ~40 min on top of the build.
   mutants:
+    if: ${{ !(contains(github.event.head_commit.message, '[apk-only]') || inputs.apk_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -243,6 +257,7 @@ jobs:
         run: bash android/ci/dbgmutants.sh
 
   emulator-test:
+    if: ${{ !(contains(github.event.head_commit.message, '[apk-only]') || inputs.apk_only) }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -272,6 +287,7 @@ jobs:
   # android-debug 0.11.6a: repeated connect/disconnect cycles per mode, fast and slow (emulated latency) link; informational.
   # Matrix: «after» = this run's APK, «before» = APK of the baseline run 50329553110 (3b52a4d = 53972d0 + RAH_FAILED log line only).
   cycles:
+    if: ${{ !(contains(github.event.head_commit.message, '[apk-only]') || inputs.apk_only) }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 85

@@ -7,6 +7,23 @@ never main / notifications / README / Telegram. Git identity godplayerat-debug <
 Follows docs/HANDOFF-pro-panels-0.12.2.md «Shared decisions» (on feature/pro-panels-0.12.2 @ 22bbfd7) exactly; Android error codes E140–E145.
 
 ## STATUS LOG (newest first, Tehran +03:30)
+- 2026-12-23 13:20: cfut_ EMAIL FIX (owner: «فقط ایمیل کنار توکن داشته باشه»). Cloudflare account-owned tokens (cfut_…) cannot carry
+  User Details: Read → GET /user = 9109, so 0.12.2 stopped at E141. Now: «پنل‌ها» has an email field (label «ایمیل حساب کلادفلر (نام کاربری
+  پنل BPB)», hint «ایمیل حساب Cloudflare») right under the token field; BpbCloud.verify(h, token, email): token shape → typed email
+  (trim+lowercase) must be email-like (@ + a dot after it, no spaces) else E141 «ایمیل حساب Cloudflare را وارد کنید» BEFORE any network →
+  /user/tokens/verify → /accounts → GET /user ONLY when the email field is empty (prefill; BpbCloud.userEmail, any failure = null, never
+  blocks — empty + no /user email = same E141 text). Stored as cf.email (= BPB panel username) as before. user_details removed from
+  PERMISSIONS / token-create link / Persian help line; E141 title now «حساب یا ایمیل کلادفلر پذیرفته نشد». Psiphon / pro OFF unchanged.
+  Tests: BpbPanelTest updated (cfut fake /user=9109 + typed email → OK and /user not called; typed beats /user; empty → prefill; empty +
+  9109/no-email → E141; bad email → E141 with no request; emailShape) — 15/15 green LOCALLY (kotlinc runner). dbgmutants.txt 0.12.2 block:
+  dropped bpb-token-no-user-details/old bpb-email-optional/old bpb-email-case, added 8 (bpb-token-asks-user-details, bpb-email-optional,
+  bpb-email-case, bpb-email-shape-loose, bpb-typed-email-ignored, bpb-requires-user-again, bpb-bad-email-sent, bpb-user-overrides-typed)
+  → 8/8 killed LOCALLY (kmut.py). smoke.sh PRO block: + email label present, no «User Details» on the panels page.
+  android.yml: new quick switch «[apk-only]» in the commit message (or workflow_dispatch apk_only) = only the 4 signed release APKs
+  (no unit tests / xray cfg check / mutation steps / debug APK / mutant shards / emulator / cycles); full suite unchanged otherwise.
+  Owner (2026-12-23 13:04): this small fix ships as a quick test build — pushed WITH [apk-only].
+  TODO for the final version (push WITHOUT [apk-only]): full CI — testReleaseUnitTest incl. new BpbPanelTest, all 8 mutant shards
+  (new BPB email mutants), emulator smoke (new email-field check) and cycles; «RahVPN build and test» too. EMULATOR SUITE NOT RUN FOR THIS CHANGE.
 - 2026-12-23 00:35: CI «RahVPN Android» 51152985587 (f2201dd): build ✓ (unit tests, APKs, apkversion/apkengines, xray -test incl.
   bpb-engine.json), mutants 8/8 ✓ (268), cycles before/after ✓, emulator-test ✗ on two smoke checks: (1) watchdog «killed_pid= E303=0»
   = the known 0.12.0 smoke gap (WireGuard winner ran on the BPB xray engine, smoke only killed libaether; same fix as the abandoned

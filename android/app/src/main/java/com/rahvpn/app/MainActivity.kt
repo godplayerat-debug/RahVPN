@@ -95,6 +95,7 @@ class MainActivity : Activity() {
     private lateinit var panelsBox: LinearLayout
     @Volatile private var panelBusy = false; private var panelStatus: String? = null; private var panelStatusBad = false
     private var tokenInput: android.widget.EditText? = null
+    private var emailInput: android.widget.EditText? = null   // 0.12.2: ایمیل حساب کلادفلر کنار توکن (نام کاربری پنل)
 
     // شمارندهٔ سرعت و زمان اتصال (هر ثانیه)
     private val ui = Handler(Looper.getMainLooper())
@@ -386,7 +387,7 @@ class MainActivity : Activity() {
         // ۱) توکن
         val t = box()
         line(t, "توکن API کلادفلر", 15f, FG, true)
-        line(t, "توکن با دسترسی Workers Scripts و Workers KV (ویرایش)، Account Settings و User Details (خواندن)")
+        line(t, "توکن با دسترسی Workers Scripts و Workers KV (ویرایش) و Account Settings (خواندن)؛ ایمیل حساب کلادفلر را هم کنارش بنویسید")
         if (!accepted) {
             val e = android.widget.EditText(this).apply {
                 hint = "Cloudflare API Token"; setSingleLine(true); textDirection = View.TEXT_DIRECTION_LTR; setTextColor(FG); setHintTextColor(DIM); textSize = 13f
@@ -395,7 +396,15 @@ class MainActivity : Activity() {
             }
             tokenInput = e
             t.addView(e, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-            buttons(t, pill("بررسی توکن", true) { verifyToken(e.text.toString()) }, pill("ساخت توکن در کلادفلر") { open(BpbPanel.tokenUrl()) })
+            line(t, BpbPanel.EMAIL_LABEL)
+            val em = android.widget.EditText(this).apply {
+                hint = BpbPanel.EMAIL_HINT; setSingleLine(true); textDirection = View.TEXT_DIRECTION_LTR; setTextColor(FG); setHintTextColor(DIM); textSize = 13f
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                setText(emailInput?.text?.toString() ?: email ?: "")
+            }
+            emailInput = em
+            t.addView(em, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+            buttons(t, pill("بررسی توکن", true) { verifyToken(e.text.toString(), em.text.toString()) }, pill("ساخت توکن در کلادفلر") { open(BpbPanel.tokenUrl()) })
         } else {
             line(t, "حساب کلادفلر پذیرفته شد: $email", 13.5f, Neon.GREEN, true)
             buttons(t, pill("حذف توکن") { confirm("حذف توکن", "توکن و حساب کلادفلر از این گوشی پاک شود؟ (پنل ساخته‌شده و کانفیگ‌ها می‌مانند)") {
@@ -434,17 +443,18 @@ class MainActivity : Activity() {
     }
     private fun bg(work: () -> Unit) { panelBusy = true; Thread { try { work() } catch (e: Exception) { ui.post { panelStatus(e.message ?: "خطا", true) } } finally { panelBusy = false } }.start() }
 
-    private fun verifyToken(raw: String) {
+    private fun verifyToken(raw: String, rawEmail: String) {
         val token = raw.trim()
         panelStatus("بررسی توکن…")
         bg {
-            val r = BpbCloud.verify(NetHttp(proxyPort()), token)
+            val r = BpbCloud.verify(NetHttp(proxyPort()), token, rawEmail)
             ui.post {
                 val v = r.value
                 if (v == null) { val f = r.fail!!; State.log(Err.note(f.code, f.detail)); panelStatus(f.toString(), true); return@post }
+                if (v.prefilled) emailInput?.setText(v.email)
                 fun save(a: BpbPanel.Account) {
                     App.prefs(this).edit().putString(BpbPanel.TOKEN_KEY, token).putString(BpbPanel.ACCOUNT_KEY, a.id).putString(BpbPanel.EMAIL_KEY, v.email).apply()
-                    tokenInput = null; State.log("حساب کلادفلر پذیرفته شد: ${v.email} (${a.name})"); panelStatus("حساب کلادفلر پذیرفته شد: ${v.email}")
+                    tokenInput = null; emailInput = null; State.log("حساب کلادفلر پذیرفته شد: ${v.email} (${a.name})"); panelStatus("حساب کلادفلر پذیرفته شد: ${v.email}")
                 }
                 if (v.accounts.size == 1) save(v.accounts[0])
                 else pick("حساب کلادفلر", v.accounts.map { Opt(it.id, it.name, it.id) }.toTypedArray(), "") { id -> save(v.accounts.first { it.id == id }) }

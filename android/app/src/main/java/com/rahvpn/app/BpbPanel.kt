@@ -40,8 +40,11 @@ object BpbPanel {
 
     // ── توکن ──
     const val API = "https://api.cloudflare.com/client/v4"
-    /** دسترسی‌های لازم: Workers Scripts و Workers KV (ویرایش)، Account Settings و User Details (خواندن؛ ایمیل = نام کاربری پنل). */
-    val PERMISSIONS = listOf("workers_scripts" to "edit", "workers_kv_storage" to "edit", "account_settings" to "read", "user_details" to "read")
+    /**
+     * دسترسی‌های لازم: Workers Scripts و Workers KV (ویرایش) و Account Settings (خواندن). 0.12.2 (تصمیم مالک ۲۰۲۶-۱۲-۲۳): بدون User Details —
+     * توکن‌های حساب‌محور کلادفلر (cfut_…) آن را نمی‌گیرند و GET /user با 9109 رد می‌شود؛ ایمیل را کاربر کنار توکن می‌نویسد.
+     */
+    val PERMISSIONS = listOf("workers_scripts" to "edit", "workers_kv_storage" to "edit", "account_settings" to "read")
     fun tokenUrl(): String {
         val perms = PERMISSIONS.joinToString(",", "[", "]") { (k, t) -> "{\"key\":\"$k\",\"type\":\"$t\"}" }
         fun e(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -49,6 +52,18 @@ object BpbPanel {
     }
     /** توکن ظاهراً درست؟ (فقط نویسه‌های قابل چاپ ASCII بدون فاصله، ۲۰ تا ۲۰۰ نویسه) — توکن خراب هرگز به شبکه نمی‌رود. */
     fun tokenLooksOk(t: String?): Boolean { val s = t?.trim() ?: return false; return s.length in 20..200 && s.all { it in '!'..'~' } }
+
+    // ── ایمیل (0.12.2: کاربر کنار توکن می‌نویسد؛ BPB v5.1.1 آن را فقط نام کاربری ورود پنل می‌کند) ──
+    const val EMAIL_HINT = "ایمیل حساب Cloudflare"
+    const val EMAIL_LABEL = "ایمیل حساب کلادفلر (نام کاربری پنل BPB)"
+    const val EMAIL_MISSING = "ایمیل حساب Cloudflare را وارد کنید"
+    /** ایمیل‌مانند؟ چیزی پیش از @، و بعد از @ نقطه‌ای که پس از آن هم چیزی هست؛ بدون فاصله و نویسهٔ کنترلی، حداکثر ۲۵۴ نویسه. */
+    fun emailOk(e: String?): Boolean {
+        val s = e?.trim() ?: return false
+        val at = s.indexOf('@'); val dot = s.lastIndexOf('.')
+        return s.length <= 254 && at > 0 && at == s.lastIndexOf('@') && dot > at + 1 && dot < s.length - 1 && s.none { it <= ' ' || it == '"' || it == '\\' }
+    }
+    fun normEmail(e: String?) = e?.trim()?.lowercase().orEmpty()
 
     // ── سازنده‌ها ──
     const val LOWER_DIGITS = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -160,27 +175,40 @@ object BpbCloud {
         fun call(method: String, url: String, token: String?, body: ByteArray?, contentType: String?): Pair<Int, String?>
     }
     class Fail(val code: String, val detail: String) { override fun toString() = "[$code] ${Err.title(code)} — $detail" }
-    class Verified(val email: String, val accounts: List<BpbPanel.Account>)
+    /** [prefilled] = ایمیل از GET /user آمد (کاربر چیزی ننوشته بود). */
+    class Verified(val email: String, val accounts: List<BpbPanel.Account>, val prefilled: Boolean = false)
     class Out<T>(val value: T?, val fail: Fail?)
 
     private fun get(h: Http, path: String, t: String) = h.call("GET", BpbPanel.API + path, t, null, null).let { BpbPanel.reply(it.first, it.second) }
     private fun send(h: Http, m: String, path: String, t: String, json: String) =
         h.call(m, BpbPanel.API + path, t, json.toByteArray(Charsets.UTF_8), "application/json").let { BpbPanel.reply(it.first, it.second) }
 
-    /** /user/tokens/verify (status active) → /accounts (دست‌کم یکی) → /user (ایمیل = نام کاربری پنل). */
-    fun verify(h: Http, token: String): Out<Verified> {
+    /**
+     * /user/tokens/verify (status active) → /accounts (دست‌کم یکی) → ایمیل حساب = نام کاربری پنل. 0.12.2: ایمیل را کاربر کنار توکن می‌نویسد
+     * ([email])؛ GET /user فقط وقتی خانهٔ ایمیل خالی است برای پرکردنش خوانده می‌شود و شکستش (مثلاً 9109 برای توکن cfut_) هیچ‌وقت جلوی کار را
+     * نمی‌گیرد — فقط همان خطای «ایمیل را وارد کنید» (E141). ایمیل نوشته‌شدهٔ نادرست پیش از هر درخواست شبکه رد می‌شود.
+     */
+    fun verify(h: Http, token: String, email: String?): Out<Verified> {
         val t = token.trim()
         if (!BpbPanel.tokenLooksOk(t)) return Out(null, Fail(BpbPanel.TOKEN_BAD, "توکن خالی یا نادرست است"))
+        var mail = BpbPanel.normEmail(email)
+        if (mail.isNotEmpty() && !BpbPanel.emailOk(mail)) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, "${BpbPanel.EMAIL_MISSING} (نشانی ایمیل درست نیست)"))
         val v = get(h, "/user/tokens/verify", t)
         val st = (v.result as? Map<*, *>)?.get("status") as? String
         if (!v.ok || st != "active") return Out(null, Fail(BpbPanel.TOKEN_BAD, if (v.ok) "وضعیت توکن: ${st ?: "نامعلوم"}" else v.error))
         val a = get(h, "/accounts?per_page=50", t)
         val accs = (a.result as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let { m -> (m["id"] as? String)?.takeIf { id -> id.isNotEmpty() }?.let { id -> BpbPanel.Account(id, (m["name"] as? String) ?: id) } } } ?: emptyList()
         if (!a.ok || accs.isEmpty()) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, if (a.ok) "هیچ حسابی با این توکن دیده نشد (دسترسی Account Settings: Read لازم است)" else a.error))
-        val u = get(h, "/user", t)
-        val email = ((u.result as? Map<*, *>)?.get("email") as? String)?.trim()?.lowercase().orEmpty()
-        if (!u.ok || email.isEmpty()) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, "دسترسی User Details: Read لازم است" + if (u.ok) "" else " (${u.error})"))
-        return Out(Verified(email, accs), null)
+        val prefilled = mail.isEmpty()
+        if (prefilled) mail = userEmail(h, t).orEmpty()
+        if (!BpbPanel.emailOk(mail)) return Out(null, Fail(BpbPanel.ACCOUNT_BAD, BpbPanel.EMAIL_MISSING))
+        return Out(Verified(mail, accs, prefilled), null)
+    }
+
+    /** فقط برای پرکردن خانهٔ خالی ایمیل: GET /user → ایمیل (کوچک‌شده) یا null (هر شکستی، از جمله 9109). */
+    fun userEmail(h: Http, token: String): String? {
+        val u = get(h, "/user", token.trim())
+        return BpbPanel.normEmail((u.result as? Map<*, *>)?.get("email") as? String).takeIf { u.ok && BpbPanel.emailOk(it) }
     }
 
     /**
