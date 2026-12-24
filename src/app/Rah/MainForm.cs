@@ -121,7 +121,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
 		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-		"کانفیگ رایگان (سرورهای عمومی Xray)" }; // 0.12.0-free-configs: Mode.Free = 8
+		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)" }; // 0.12.0-free-configs: Mode.Free = 8; 0.13.0: Tor = 9, Fenix = 10
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 

@@ -5,7 +5,13 @@ Owner rules: only these two features; Windows only; no issues/PRs/comments; full
 app log must show `0.13.0+<sha>`; before Mozilla sign-in show Persian warning that sign-up/sign-in must be done
 over a VPN with a non-Iranian exit.
 
-## Done (this commit)
+## Done
+- `src/app/Rah/FenixPlan.cs`: pure logic Firefox VPN (status→E180..E185, server list parse, pick, JWT pass/expiry/renew, xray SOCKS→HTTPS CONNECT+Bearer config, PKCE login helpers using Mozilla VPN Windows flow /api/v2/vpn/login/windows + /verify).
+- Errors.cs E170-E172 (Tor), E180-E185 (Fenix); Mode.cs Tor=9, Fenix=10; MainForm ModeNames; csproj + workflow version 0.13.0.
+- `tools/fenixtortest` (net8 console; `dotnet run` in tools/fenixtortest): all pure checks pass; wiring checks (engines/methods/warning/workflow) FAIL until done.
+- RISK: unverified whether Guardian /api/v1/fpn/token accepts the Mozilla VPN desktop-login token (Firefox uses FxA OAuth token service=vpn). If 401 → E180.
+
+## Done (first commit)
 - `src/app/Rah/TorPlan.cs`: pure logic for Tor — transports (snowflake/obfs4/meek/manual), built-in bridges copied
   from Expert Bundle 16.0.4 `pt_config.json`, `ParseBridges`, `Bridges`, `Torrc(...)`, `Bootstrap(line)`.
   Port 10880. methods.txt keys `tor.transport`, `tor.bridges`.

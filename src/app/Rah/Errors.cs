@@ -38,6 +38,15 @@ internal static class Err
 		FreeNoneReached   = FreeConfig.FreeNoneReached, // E131 0.12.0-free-configs: هیچ سرور کانفیگ رایگان به دست‌دهی TCP/TLS جواب نداد
 		FreeNoneWorked    = FreeConfig.FreeNoneWorked, // E132 0.12.0-free-configs: هیچ کانفیگ رایگان درخواست واقعی از داخل Xray را جواب نداد
 		FreeWrongExit     = FreeConfig.FreeWrongExit, // E133 0.12.0-free-configs: کانفیگ‌های سالم خروجی کشور انتخابی را نداشتند
+		TorNoBridge       = "E170", // 0.13.0-tor: «پل دستی» انتخاب شده ولی هیچ پل معتبری وارد نشده
+		TorBootstrap      = "E171", // 0.13.0-tor: tor در مهلت به ۱۰۰٪ بوت نرسید (پل بسته است؟ پل دیگری امتحان کنید)
+		TorMissing        = "E172", // 0.13.0-tor: engines\tor\tor.exe یا lyrebird.exe پیدا نشد
+		FenixLogin        = FenixPlan.LoginNeeded, // E180 0.13.0-fenix: ورود به حساب موزیلا لازم است / منقضی شد
+		FenixNotEntitled  = FenixPlan.NotEntitled, // E181 0.13.0-fenix: حساب اجازهٔ VPN فایرفاکس ندارد (403)
+		FenixQuota        = FenixPlan.Quota,       // E182 0.13.0-fenix: سهمیهٔ ماهانه تمام شد (429)
+		FenixRegion       = FenixPlan.Region,      // E183 0.13.0-fenix: موزیلا این کشور را سرویس نمی‌دهد (451)
+		FenixServer       = FenixPlan.ServerErr,   // E184 0.13.0-fenix: سرور Guardian خطا داد
+		FenixNoServer     = FenixPlan.NoServer,    // E185 0.13.0-fenix: فهرست سرورهای Fastly دریافت نشد
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد

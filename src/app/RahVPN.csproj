@@ -9,7 +9,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>none</DebugType>
-    <Version>0.12.0</Version>
+    <Version>0.13.0</Version>
     <Product>Rah VPN</Product>
     <Company>Rah VPN</Company>
   </PropertyGroup>
