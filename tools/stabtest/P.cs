@@ -449,7 +449,7 @@ namespace Rah { static class P {
 			Ok("sing-box gets the rotating TUN name", eng.Contains("TunTeardown.PickName(OurAdapterNames(), lastTunName)") && sb.Contains("\"interface_name\": \"{{tunName}}\""));
 			Ok("disconnect stops sing-box and the engine in parallel, light cleanup unless something is left", eng.Contains("jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));") && eng.Contains("NetFix.AfterStop(log, sw, probe: repair, forced: forced);"));
 			{
-				int iT = mf.IndexOf("await TeardownAsync(quiet: true, keepState: true);"), iR = iT < 0 ? -1 : mf.IndexOf("TunTeardown.WaitReadyAsync(NetFix.Ready", iT), iC = mf.IndexOf("if (await ConnectOnce(true, ct)) return;");
+				int iT = mf.IndexOf("await TeardownAsync(quiet: true, keepState: true);"), iR = iT < 0 ? -1 : mf.IndexOf("TunTeardown.WaitReadyAsync(NetFix.Ready", iT), iC = iR < 0 ? -1 : mf.IndexOf("if (await ConnectOnce(true, ct)) return;", iR); // 0.12.1: ConnectLoop has its own retry-after-sleep ConnectOnce(true) earlier in the file
 				Ok("REPRO auto-reconnect waits for system DNS between teardown and the new race", iT > 0 && iR > iT && iC > iR, $"{iT} {iR} {iC}");
 				Ok("forced stop runs the DNS/route cleanup", eng.Contains("if (step == TunTeardown.Step.DnsCleanup)") && eng.Contains("CleanupDns();"));
 			}

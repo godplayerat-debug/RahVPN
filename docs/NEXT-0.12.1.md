@@ -2,6 +2,10 @@
 
 Read docs/HANDOFF-0.12.1.md first (rules, scope, STATUS LOG).
 
+## State 2026-12-24 11:30
+- Code for items 1–7 + tests in place (see STATUS LOG). Next: netmutants all killed locally (a few re-runs pending), wsmutants new ones
+  locally (needs the 4 Linux-only path checks skipped locally), then ONE full CI run, look at gui-shots / ui-shots-unit-stab, zips.
+
 ## State 2026-12-24 10:40
 - 22d644b has code for items 1–7 (see HANDOFF STATUS LOG); app compiles. Next: local runs of racetest/freetest/stabtest/wstest + mutants, then tools/nettest +
   netmutants.ps1 + CI job unit-net (NetMemory / FastPath / FastResume / WarmPlan / SessionUsage + wiring), GUI shots, one full CI, zips.

@@ -151,6 +151,8 @@ internal static class RaceProbe
 		internal volatile bool BwSkipped;
 		internal List<int> Delays { get { lock (gate) return new List<int>(delays); } }
 		internal void SetDelays(IList<int> d) { lock (gate) delays = new List<int>(d ?? new List<int>()); }
+		/// <summary>What the race scores: the delay samples, or one lost sample while the delay test has not returned (never «0 از 0»).</summary>
+		internal List<int> Samples => DelayDone ? Delays : new List<int> { -1 };
 	}
 	/// <summary>0.12.1: no download step with less than this left before the stage-2 cap (it could not finish a useful sample).</summary>
 	internal const int Phase2MinBwMs = 300;

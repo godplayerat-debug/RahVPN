@@ -210,6 +210,8 @@ internal sealed class MainForm : Form
 	bool retryAfterSleep;
 	/// <summary>0.12.1: «بهترین روش روی این شبکه» line on the connect screen (shown while disconnected).</summary>
 	Label netBest;
+	/// <summary>0.12.1: the two-line «بهترین روش روی این شبکه» label sits between the power orb (bottom 298) and the info line (top 328).</summary>
+	internal const int NetBestTop = 298, NetBestHeight = 30;
 	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
 	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
 	// گزارش خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه
@@ -351,7 +353,7 @@ internal sealed class MainForm : Form
 		uptime = Lbl("", Theme.F(9f), Theme.Dim, 0, 0, 1, 1); uptime.Visible = false;
 		Controls.AddRange(new Control[] { badge, method, info, errLine });
 		// 0.12.1: the best method of this network (NetMemory), in the method label's place while disconnected
-		netBest = Lbl("", Theme.F(8.5f), Theme.Teal, 20, 304, W - 40, 22); netBest.TextAlign = ContentAlignment.MiddleCenter; netBest.Visible = false; netBest.Name = "netBest";
+		netBest = Lbl("", Theme.F(8f), Theme.Teal, 20, NetBestTop, W - 40, NetBestHeight); // two lines (NetMemory.Text): network, then method • successes netBest.TextAlign = ContentAlignment.MiddleCenter; netBest.Visible = false; netBest.Name = "netBest";
 		netBest.RightToLeft = RightToLeft.Yes; netBest.AutoEllipsis = true;
 		Controls.Add(netBest);
 
@@ -721,7 +723,7 @@ internal sealed class MainForm : Form
 	{
 		body = new ScrollBody { Bounds = new Rectangle(1, BodyTop, W - 2, HCompact - BodyTop - FooterH), RightToLeft = RightToLeft.No, BackColor = Theme.Bg, TabStop = false };
 		body.MouseDown += DragWindow; body.Content.MouseDown += DragWindow;
-		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
+		var move = new System.Collections.Generic.List<Control> { power, method, netBest, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc });
@@ -774,7 +776,7 @@ internal sealed class MainForm : Form
 		{
 			var pr = design[power]; int sz = pr.Width - sq;
 			if (power.Width != sz || power.Top != pr.Y) power.Bounds = new Rectangle(pr.X + sq / 2, pr.Y, sz, sz);
-			foreach (var c in new Control[] { method, info, errLine, statsCard, infoCard, modeLbl }.Concat(chips)) c.Top = design[c].Y - sq;
+			foreach (var c in new Control[] { method, netBest, info, errLine, statsCard, infoCard, modeLbl }.Concat(chips)) c.Top = design[c].Y - sq; // 0.12.1: netBest moves with the method label
 			// کنترل‌های پنهان بالای پنل می‌مانند تا محدودهٔ پیمایش را بزرگ نکنند
 			foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc })
 				if (c != null) c.Top = 0;

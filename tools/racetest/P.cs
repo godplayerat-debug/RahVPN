@@ -1178,6 +1178,9 @@ namespace Rah { static class P {
 				// a download that throws keeps the time it was given (no bytes)
 				var r7 = new RaceProbe.Phase2Result();
 				RaceProbe.Phase2Async(r7, 1, 500, 1000, 3000, ct, (p, ms, t) => Task.FromResult(new List<int> { 80 }), (p, ms, t) => throw new System.IO.IOException("bw")).Wait();
+				var r8 = new RaceProbe.Phase2Result(); var r8s = r8.Samples; r8.SetDelays(new List<int> { 90, 95 }); var r8b = r8.Samples; r8.DelayDone = true; var r8c = r8.Samples;
+				Ok("Q2: a delay test that has not returned by the cap scores as one lost sample (not «0 از 0»); a finished one scores its samples",
+					r8s.Count == 1 && r8s[0] == -1 && r8b.Count == 1 && r8b[0] == -1 && r8c.SequenceEqual(new[] { 90, 95 }), $"{string.Join(",", r8s)} | {string.Join(",", r8b)} | {string.Join(",", r8c)}");
 				Ok("Q2: download that fails = 0 bytes in the time it was given", r7.BwBytes == 0 && r7.BwMs == 1000 && !r7.BwSkipped, $"{r7.BwBytes} B {r7.BwMs} ms");
 				// wiring: the race runs every finalist through Phase2Async and scores what each gathered (never an empty list)
 				string rr = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
@@ -1185,7 +1188,7 @@ namespace Rah { static class P {
 				var e2 = ReadSrc(rr, "src/app/Rah/Engines.cs").Replace("\r", "");
 				Ok("Q2 wiring: RaceAsync uses RaceProbe.Phase2Async with the cap and scores the gathered results",
 					e2.Contains("var tests = finalists.Select(e => RaceProbe.Phase2Async(got[e], byEntry[e].Port, dMs, bMs, capMs, hard.Token,")
-					&& e2.Contains("foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);")
+					&& e2.Contains("foreach (var e in finalists) judge.Scored(e, got[e].Samples, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);")
 					&& !e2.Contains("judge.Scored(kv.Key, new List<int>(), 0, bMs)")
 					&& e2.Contains("int capMs = (int)Math.Max(1, cap.TotalMilliseconds);"));
 				Ok("Q2 wiring: a short grace past the cap only while a delay test is still returning", e2.Contains("if (got.Values.Any(r => !r.DelayDone)) try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(RaceProbe.Phase2GraceMs, ct)); }") && RaceProbe.Phase2GraceMs <= 300);

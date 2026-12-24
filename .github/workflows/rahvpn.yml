@@ -556,6 +556,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-logs-unit-stab, path: '*.log' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ui-shots-unit-stab, path: ui-shots }   # 0.12.1: offscreen renders of the UI test (net-best, session-usage, …) to look at
+
+  unit-net:
+    # 0.12.1: per-network memory and fast paths — «بهترین روش روی این شبکه» (NetMemory), FastPath, FastResume (sleep / network change), warm backup
+    # (WarmPlan + switch wiring), session data usage (SessionUsage) + app wiring read as text; mutants. In parallel with build-test (compiles its own sources, no engines, no network)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Network memory unit test (0.12.1 — best method per Wi-Fi SSID / adapter, tried first and picked at once when it connects first, fast resume after sleep / a network change, warm backup, session data usage) + mutants, net8 and net48
+        shell: pwsh
+        timeout-minutes: 55
+        run: |
+          ./tools/suite/both.ps1 tools/nettest/nettest.csproj net-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/netmutants.ps1 2>&1 | Tee-Object -Append net-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-logs-unit-net, path: '*.log' }
 
   windows-arm64:
     # Same app (x64 .exe, runs under Windows 11 ARM x64 emulation) + native arm64 sing-box and wintun.
@@ -635,7 +659,7 @@ jobs:
 
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
-    needs: [build-test, windows-arm64, unit-go, unit-race, unit-stab, unit-cf, unit-free]   # the universal zip only when every test job passed
+    needs: [build-test, windows-arm64, unit-go, unit-race, unit-net, unit-stab, unit-cf, unit-free]   # the universal zip only when every test job passed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -666,7 +690,7 @@ jobs:
   suite-report:
     # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's
     # C:\RahVPN-build\full\report.html; artifact «suite-report».
-    needs: [build-test, unit-go, unit-race, unit-stab, unit-cf, unit-free, windows-arm64, worker-test, windows-universal]
+    needs: [build-test, unit-go, unit-race, unit-stab, unit-cf, unit-free, unit-net, windows-arm64, worker-test, windows-universal]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

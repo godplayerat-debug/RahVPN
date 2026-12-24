@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -118,12 +119,15 @@ internal static class NetMemory
 	internal static Rec Best(Book b, long now, Func<string, bool> allowed = null) =>
 		b?.Recs.Where(r => Usable(r, now) && (allowed == null || allowed(r.Name))).OrderByDescending(r => r.LastOk).ThenByDescending(r => r.Ok).FirstOrDefault();
 
-	/// <summary>The connect-screen line, e.g. «بهترین روش روی این شبکه (Wi-Fi «Home»): WireGuard (wg) • 3 بار موفق»; null = nothing to show.</summary>
+	/// <summary>
+	/// The connect-screen text, two lines (the label is two lines high so a long Wi-Fi name / method title is not cut):
+	/// «بهترین روش روی این شبکه (Wi-Fi «Home»)» / «WireGuard (wg) • 3 بار موفق»; null = nothing to show.
+	/// </summary>
 	internal static string Text(Book b, long now)
 	{
 		var r = Best(b, now); if (r == null) return null;
 		string t = string.IsNullOrEmpty(r.Title) || r.Title == r.Name ? r.Name : $"{r.Title} ({r.Name})";
-		return $"بهترین روش روی این شبکه ({b.Label ?? "این شبکه"}): {t} • {r.Ok} بار موفق";
+		return $"بهترین روش روی این شبکه ({b.Label ?? "این شبکه"})\n{t} • {r.Ok} بار موفق";
 	}
 
 	// ── files ──
@@ -214,8 +218,15 @@ internal sealed class SessionUsage
 	internal long Down => down; internal long Up => up;
 	internal void Add(long d, long u) { if (d > 0) down += d; if (u > 0) up += u; }
 	internal void Reset() { down = up = 0; }
-	internal static string Bytes(long b) =>
-		b >= 1L << 30 ? $"{b / (double)(1L << 30):0.00} GB" : b >= 1L << 20 ? $"{b / (double)(1L << 20):0.0} MB" : b >= 1L << 10 ? $"{b / 1024.0:0} KB" : $"{Math.Max(0, b)} B";
+	/// <summary>Short sizes (the line sits under «مدت اتصال» in a half-width card): 3 significant digits at most — «512 B», «87 KB», «12.3 MB», «456 MB», «1.23 GB», «12.3 GB», «345 GB».</summary>
+	internal static string Bytes(long b)
+	{
+		if (b < 1024) return $"{Math.Max(0, b)} B";
+		double v = b; string[] u = { "KB", "MB", "GB", "TB" }; int i = -1;
+		do { v /= 1024; i++; } while (v >= 999.5 && i < u.Length - 1);
+		string n = v >= 99.95 ? v.ToString("0", CultureInfo.InvariantCulture) : v >= 9.995 || i == 0 ? v.ToString(i == 0 ? "0" : "0.0", CultureInfo.InvariantCulture) : v.ToString("0.00", CultureInfo.InvariantCulture);
+		return n + " " + u[i];
+	}
 	/// <summary>«مصرف ↓ 12.3 MB ↑ 1.1 MB» (the form wraps the Latin runs with UiText.Isolate).</summary>
 	internal string Text => $"مصرف ↓ {Bytes(down)} ↑ {Bytes(up)}";
 }

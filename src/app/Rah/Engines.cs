@@ -1536,7 +1536,7 @@ internal sealed class Tunnel : IDisposable
 					try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(cap, ct)); } catch (OperationCanceledException) { }
 					// a delay test cancelled at the cap returns its samples a moment later: a short grace so they are not lost
 					if (got.Values.Any(r => !r.DelayDone)) try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(RaceProbe.Phase2GraceMs, ct)); } catch (OperationCanceledException) { }
-					foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);
+					foreach (var e in finalists) judge.Scored(e, got[e].Samples, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);
 					foreach (var e in finalists)
 						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه ({e.BwBytesGot / 1000} کیلوبایت در {e.BwMs / 1000.0:0.0} ثانیه)، امتیاز {e.Score:0} (تأخیر {e.DelayPart:0} + پهنای باند {e.BwPart:0})" + (RaceJudge.Unstable(e.Name) && RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch) ? $" — سایفون مستقیم: فقط با امتیاز دست‌کم {RaceJudge.PsiphonPhase2Margin * 100:0}٪ بهتر از بهترین روش دیگر برنده می‌شود" : "")
 							: $"   {e.Name}: ناپایدار (موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه)");

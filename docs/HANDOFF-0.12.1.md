@@ -27,6 +27,16 @@ Read with docs/NEXT-0.12.1.md (what is left, in order).
 7. Live speed (already there) + session data-usage counter in the UI.
 
 ## STATUS LOG (newest first)
+- 2026-12-24 11:30: local runs (net8; Linux can't run net48 / WinForms): racetest, freetest, stabtest OK; wstest has 4 path checks that fail on Linux
+  only (Windows '\' paths; same 4 fail on the base 0f5f22e) — CI decides. New mutants of 22d644b killed locally: race 12/12, stab 6/6, free 17/17.
+  Fixes: stabtest «auto-reconnect waits for system DNS» looked up the first ConnectOnce(true) (ConnectLoop now has its own) → searched after the wait;
+  stage 2 scores Phase2Result.Samples (an unfinished delay test = one lost sample, never «0 از 0») + racetest check + mutant q2-unfinished-delay-empty.
+  Item 6 UI: netBest label two lines (8 pt, 298..328, NetMemory.Text = network ⏎ method • successes), moves with the body scroll / squeeze (was a
+  fixed form control over the scroll body). Item 7: SessionUsage.Bytes ≤ 7 chars (3 significant digits) so «مصرف ↓ … ↑ …» fits the half card.
+  New tools/nettest (NetMemory / FastPath / FastResume / WarmPlan / SessionUsage + wiring as text) + tools/netmutants.ps1 (130 mutants) + CI job
+  unit-net (gates universal zip + report); uitest: fit checks + shots net-best / session-usage (ui-shots uploaded from unit-stab), uimutant.
+  NOTE (pre-existing, not fixed): in several *mutants.ps1 tables an entry written `'a' + "`n", 'b'` is parsed by PowerShell as 4 array items
+  (comma binds tighter than +); 2-part «line + newline → ''» ones still mutate the same way by accident. netmutants wraps them in ( ).
 - 2026-12-24 10:40: WIP 22d644b (items 1–7 code, untested) picked up by a new agent; app compiles on Linux (EnableWindowsTargeting, dotnet 8.0.428).
   Next: run racetest/freetest/stabtest/wstest + mutants (net8 locally), write tools/nettest + netmutants.ps1 + CI job unit-net.
 - 2026-12-24 ~10:10: WIP commit 22d644b [skip ci] — code for all 7 items + racetest/freetest/stabtest/wstest checks and mutants (previous agent; quota ran out before any test run).

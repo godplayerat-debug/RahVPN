@@ -249,8 +249,9 @@ $mutants = [ordered]@{
   'q2-phase2-no-cancel-at-cap' = @('probe', '		cts.CancelAfter(Math.Max(1, capMs));' + "`n", '')
   'q2-phase2-min-bw' = @('probe', 'internal const int Phase2MinBwMs = 300;', 'internal const int Phase2MinBwMs = 30;')
   'q2-phase2-bw-fail-time-lost' = @('probe', '		catch { into.BwMs = ms; }', '		catch { }')
-  'q2-race-old-phase2' = @('eng', 'foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);', 'foreach (var e in finalists) judge.Scored(e, got[e].DelayDone && tests.All(x => x.IsCompleted) ? got[e].Delays : new List<int>(), got[e].BwBytes, bMs);')
+  'q2-race-old-phase2' = @('eng', 'foreach (var e in finalists) judge.Scored(e, got[e].Samples, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);', 'foreach (var e in finalists) judge.Scored(e, got[e].DelayDone && tests.All(x => x.IsCompleted) ? got[e].Delays : new List<int>(), got[e].BwBytes, bMs);')
   'q2-race-no-grace' = @('eng', 'if (got.Values.Any(r => !r.DelayDone)) try {', 'if (false) try {')
+  'q2-unfinished-delay-empty' = @('probe', 'internal List<int> Samples => DelayDone ? Delays : new List<int> { -1 };', 'internal List<int> Samples => Delays;')
   'q2-race-uncapped' = @('eng', 'int capMs = (int)Math.Max(1, cap.TotalMilliseconds);', 'int capMs = dMs + bMs + 3000;')
   'tun-v6-no-gateway' = @('eng', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, null));')
 }

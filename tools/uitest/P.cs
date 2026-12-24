@@ -138,6 +138,36 @@ static class UiTest
 			Ok("REPRO hybrid exit card draws «گوگل/یوتیوب: مستقیم» under the country", hy.Note == "گوگل/یوتیوب: مستقیم" && teal > 20, $"{teal} note pixels");
 		}
 
+		Console.WriteLine("── 0.12.1: «بهترین روش روی این شبکه» (two lines) and the session data usage under «مدت اتصال» fit without being cut ──");
+		{
+			// the longest texts the app can show: an SSID cut to 18 characters, a long method title + name, three-digit success count; sizes of at most 7 characters
+			var book = new NetMemory.Book { Label = NetMemory.Label("Wi-Fi", "MyVeryLongNetworkName_5GHz_Ext") };
+			long now = 1_800_000_000;
+			NetMemory.RecordOk(book, "warp-via-psiphon", "WARP از داخل Psiphon", now); book.Recs[0].Ok = 128;
+			var texts = new[] { NetMemory.Text(book, now), "بهترین روش روی این شبکه (Wi-Fi «MyVeryLongNetwork…»)\nByeDPI + NAT64 + مسیر کلادفلر (outline-nat64) • 128 بار موفق" };
+			using var f8 = Theme.F(8f);
+			int w = 380 - 40, worstW = 0, worstH = 0;
+			foreach (var t in texts)
+			{
+				foreach (var line in UiText.Isolate(t).Split('\n')) worstW = Math.Max(worstW, TextRenderer.MeasureText(line, f8, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width);
+				worstH = Math.Max(worstH, TextRenderer.MeasureText(UiText.Isolate(t), f8, new Size(w, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height);
+			}
+			Ok("REPRO «بهترین روش روی این شبکه»: each line fits the label width (one line at 8.5 pt cut the method name)", worstW <= w, $"widest line {worstW} px of {w}");
+			Ok("both lines fit the label height between the orb and the info line", worstH <= MainForm.NetBestHeight, $"{worstH} px of {MainForm.NetBestHeight}");
+			var nb = new Label { Text = UiText.Isolate(texts[0]), Font = Theme.F(8f), ForeColor = Theme.Teal, BackColor = Theme.Bg, Size = new Size(w, MainForm.NetBestHeight), TextAlign = ContentAlignment.MiddleCenter, RightToLeft = RightToLeft.Yes, AutoEllipsis = true };
+			using (var nbb = Render(nb, Theme.Bg)) Save(nbb, "net-best", 3);
+
+			var u = new SessionUsage(); u.Add((long)(99.9 * 1024 * 1024), (long)(99.9 * 1024 * 1024));
+			var cell = new StatCell { Title = "مدت اتصال", Value = "12:34:56", Icon = StatCell.Ico.Clock, Small = true, Size = new Size((380 - 36 - 16) / 2, 50), BackColor = Theme.Surface, Note = UiText.Isolate(u.Text), RightToLeft = RightToLeft.Yes };
+			int noteW = cell.Width - 30 - 4 - 8;
+			using var f75 = Theme.F(7.5f);
+			int uw = TextRenderer.MeasureText(cell.Note, f75, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+			Ok("REPRO session usage «مصرف ↓ 99.9 MB ↑ 99.9 MB» fits under «مدت اتصال» (half-width card, 7.5 pt)", uw <= noteW, $"{uw} px of {noteW}: {u.Text}");
+			using var cb = Render(cell, Theme.Surface, false); Save(cb, "session-usage", 4);
+			int teal = 0; for (int y = 36; y < cb.Height; y++) for (int x = 0; x < noteW; x++) { var c = cb.GetPixel(x, y); if (c.G > 120 && c.R < 100) teal++; }
+			Ok("the usage line is drawn under the time", teal > 20, $"{teal} note pixels");
+		}
+
 		Console.WriteLine("── item 1: themed, left-side scroll area ──");
 		{
 			var sb = new ScrollBody { Size = new Size(378, 300), BackColor = Theme.Bg, RightToLeft = RightToLeft.No };
