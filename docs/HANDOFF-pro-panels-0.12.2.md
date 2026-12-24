@@ -218,6 +218,7 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 11:25 (Windows, UI round DELIVERED): full CI 51535381186 on ae44840 GREEN (all jobs, first attempt; ci-gate 1166 mutants killed). Zips x64 c4629f8b…42cb4, arm64 2afaef93…3328a, universal e558f1f2…03d69 (full sha256 in NEXT). Temp branch tmp/ui-shots-0.12.2 deleted.
 - 2026-12-24 12:05 (Windows, agent ui-round-3): local promutants for the 74 pro mutants added since c1f1b01: 73 killed, ui5-me-branch-swapped SURVIVED
   (the only Branch check set both exits to «bpb») → protest P5 «Outline runs outline.branch, Direct runs direct.branch» (psiphon / nat64) → killed.
   Windows temp run 51533326098 on 33abbbd: uitest UI TEST OK, uimutants panels-margins-uneven / panels-empty-hint-shown / list-mark-left /

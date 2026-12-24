@@ -114,3 +114,11 @@ shots-only workflow (not rahvpn.yml), CI sharding/caching (6), workflowtest, the
 ## Update 2026-12-24 12:05 (agent ui-round-3)
 - Full CI «RahVPN build and test» 51535381186 on ae44840 started (the one full run). If it fails: fix, push without [skip ci] again, rerun until green.
   Then zips x64 / arm64 / universal → /workspace/rahvpn/out/ + SHA256SUMS.txt, HANDOFF entry, delete branch tmp/ui-shots-0.12.2.
+
+## Update 2026-12-24 11:25 (UI round DELIVERED)
+- Full CI «RahVPN build and test» 51535381186 on code ae44840 GREEN, every job first attempt; ci-gate 1166/1166 mutants killed (pro 348, bpb 47, tel 63), suite-report 50/51 PASS (51st = report). Wall ≈25 min (old 51383072680 ≈73 min).
+- Zips (sandbox /workspace/rahvpn/out/ + SHA256SUMS.txt):
+  x64 c4629f8b09e866561bb412d741e0f6c2d7029e8127bcb340f945e5a756442cb4
+  arm64 2afaef9314a6dbabb8fc4806077a0e1be39e17c3e9b90c6ad180421df663328a
+  universal e558f1f2675c684267e4df9ab069a825d57731bbfc66ba3e5ece8b96e2103d69
+- Next: owner field test (BPB picker on connect page, BPB as manual exit, 0-of-0 fix, wait after disconnect). Android parity (picker + BPB exit) still open. NOT verified: real BPB worker end to end.
