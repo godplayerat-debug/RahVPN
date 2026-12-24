@@ -789,6 +789,7 @@ internal sealed class Candidate : IDisposable
 			var cfg = Path.Combine(dir, Name == "free" ? "xray-free.json" : $"xray-{Name}.json");
 			File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia), new UTF8Encoding(false));
 			ServerHosts = FreeConfig.EngineHosts(o.Ranked);
+			SetWarm(o.Ranked, cfg, false); // 0.12.2 fast reconnect: the ranked configs after the best are this xray's warm backups
 			lock (pl) { args = $"run -c \"{cfg}\""; }
 			PeerNote = $"{o.Ranked[0].Proto} {o.Ranked[0].Host} + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان";
 			Stage = "اتصال کانفیگ انتخاب‌شده";
@@ -856,6 +857,7 @@ internal sealed class Candidate : IDisposable
 			var cfg = Path.Combine(dir, Name == "bpb" ? "xray-bpb.json" : $"xray-{Name}.json");
 			File.WriteAllText(cfg, FreeConfig.EngineConfig(use, Port, freeDialVia), new UTF8Encoding(false));
 			ServerHosts = FreeConfig.EngineHosts(use); // 0.12.2-pro-panels: «*.workers.dev» / clean domains resolved outside the TUN
+			SetWarm(use, cfg, chosen != null); // 0.12.2 fast reconnect: a chosen config has no warm backup (no silent fallback to another config)
 			lock (pl) { args = $"run -c \"{cfg}\""; }
 			PeerNote = $"{use[0].Proto} {use[0].Host} + {Math.Min(FreeConfig.Backups, use.Count - 1)} پشتیبان";
 			Stage = chosen != null ? "اتصال کانفیگ BPB انتخاب‌شده (دستی)" : "اتصال کانفیگ BPB انتخاب‌شده";
@@ -892,6 +894,32 @@ internal sealed class Candidate : IDisposable
 		}
 		catch (OperationCanceledException) { }
 		return false;
+	}
+
+	// ── 0.12.2 fast reconnect (WarmPlan): the ranked configs of this xray (best first) and the rotation it runs with ──
+	List<FreeConfig.Link> warmLinks; string warmCfg; bool warmChosen; internal int WarmSkip;
+	void SetWarm(List<FreeConfig.Link> links, string cfg, bool chosen) { lock (pl) { warmLinks = links?.ToList(); warmCfg = cfg; warmChosen = chosen; WarmSkip = 0; } }
+	/// <summary>The xray whose configs rotate: this one («کانفیگ رایگان» / «کانفیگ‌های BPB») or the free / BPB exit under it.</summary>
+	internal Candidate WarmXray => warmLinks != null ? this : FreeUp?.warmLinks != null ? FreeUp : null;
+	/// <summary>How many config rotations this method has (WarmPlan.Rotations: none for a user-chosen config).</summary>
+	internal int WarmRotations { get { var x = WarmXray; if (x == null) return 0; lock (x.pl) return WarmPlan.Rotations(x.warmLinks.Count, x.warmChosen); } }
+	/// <summary>
+	/// Rewrite the xray config with the first <paramref name="k"/> ranked configs dropped (k = 0: the original best first); the caller restarts
+	/// the engine. False when there is no such rotation (or a chosen config: never another config).
+	/// </summary>
+	internal bool RotateWarm(int k)
+	{
+		var x = WarmXray; if (x == null) return false;
+		List<FreeConfig.Link> use; string cfg;
+		lock (x.pl)
+		{
+			if (k < 0 || k >= x.warmLinks.Count || (k > 0 && x.warmChosen)) return false;
+			use = x.warmLinks.Skip(k).ToList(); cfg = x.warmCfg;
+		}
+		File.WriteAllText(cfg, FreeConfig.EngineConfig(use, x.Port, x.freeDialVia), new UTF8Encoding(false));
+		x.ServerHosts = FreeConfig.EngineHosts(use);
+		lock (x.pl) x.WarmSkip = k;
+		return true;
 	}
 
 	/// <summary>
@@ -1351,6 +1379,10 @@ internal sealed class Tunnel : IDisposable
 	/// <summary>0.11.5-test: نفرهای بعدی مسابقه (به ترتیب) که زنده نگه داشته می‌شوند تا اگر برنده پیش/پس از TUN رد شد، جایش بیایند (TunGate).</summary>
 	internal readonly List<Candidate> Backups = new List<Candidate>();
 
+	/// <summary>0.12.2 fast reconnect: runner-ups of this connection's race kept running (WarmPlan.KeepWarm) and the network they were raced on.</summary>
+	internal readonly List<Candidate> Warm = new List<Candidate>();
+	internal string WarmUplink; readonly object warmLock = new object();
+
 	/// <summary>0.11.9: تعداد روش‌های آخرین مسابقه پیش از کنارگذاری (RouteCuts)؛ ۱ = روش ثابت بی‌جایگزین (کنارگذاری بی‌معناست).</summary>
 	internal static volatile int LastRaceSize;
 
@@ -1789,6 +1821,12 @@ internal sealed class Tunnel : IDisposable
 			// نفرهای بعدی که استفاده نشدند (یا ردشده‌ها که Drop قبلاً بست) در پس‌زمینه بسته می‌شوند
 			var unused = Backups.Where(x => x != active && !dropped.Contains(x)).ToList();
 			Backups.Clear();
+			// 0.12.2 fast reconnect: up to WarmPlan.MaxRunnerUps runner-ups stay running as warm backups of this connection (not Psiphon, not
+			// combined), tied to this network; the rest close in the background as before. Teardown closes the warm ones.
+			var warm = active != null ? WarmPlan.KeepWarm(unused, x => x.Psiphon, x => x.Hybrid) : new List<Candidate>();
+			lock (warmLock) { Warm.Clear(); Warm.AddRange(warm); WarmUplink = NetWatch.UplinkId; }
+			if (warm.Count > 0) log.Report("پشتیبان گرم این اتصال (روش‌های بعدی همین مسابقه، روشن می‌مانند): " + string.Join("، ", warm.Select(x => x.Name)));
+			unused = unused.Except(warm).ToList();
 			if (unused.Count > 0) _ = Task.Run(() => Cleanup.DisposeAll(unused, 15000));
 		}
 		var last = lastV?.Last;
@@ -1983,6 +2021,77 @@ internal sealed class Tunnel : IDisposable
 		=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight, null, ct,
 			stop: () => { var sb = singBox; return sb == null || sb.Exited; });
 
+	// ── 0.12.2 fast reconnect steps (FastReconnect / WarmPlan): rotate the xray's warm configs, a warm runner-up, or the same engine ──
+	/// <summary>Warm backups for this trigger, in WarmPlan.Order (empty = no warm backup: the old path runs unchanged).</summary>
+	internal List<WarmPlan.Item> WarmItems(WarmPlan.Trigger t)
+	{
+		var a = active; if (a == null) return new List<WarmPlan.Item>();
+		List<(string, bool, object)> ups; string wu;
+		lock (warmLock) { ups = Warm.Select(c => (c.Name, c.EngineAlive, (object)c)).ToList(); wu = WarmUplink; }
+		return WarmPlan.Order(t, a.Name, a.Psiphon, a.WarmRotations, ups, wu, NetWatch.UplinkId);
+	}
+	/// <summary>Get one backup ready; true when an engine was (re)started (its SOCKS check then gets WarmPlan.SocksAfterRestartMs).</summary>
+	internal bool PrepareWarm(WarmPlan.Item it, WarmPlan.Trigger t, IProgress<string> log)
+	{
+		var a = active ?? throw new InvalidOperationException("no active method");
+		var sw = Stopwatch.StartNew();
+		switch (it.Kind)
+		{
+			case WarmPlan.Kind.Rotate:
+				if (!a.RotateWarm(it.Rotation)) throw new InvalidOperationException("کانفیگ پشتیبانی نیست");
+				a.Restart(0);
+				log?.Report($"… {a.Name}: xray با کانفیگ پشتیبان {it.Rotation} به‌عنوان بهترین دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)");
+				return true;
+			case WarmPlan.Kind.RunnerUp:
+				// a warm runner-up is used as it runs; one that died meanwhile is not warm any more (no cold start here)
+				if (!((Candidate)it.Tag).EngineAlive) throw new InvalidOperationException("موتور پشتیبان بسته شده بود");
+				return false;
+			default:
+				// the same engine: back to its original best config (if it rotated), restarted unless it is fine and only sing-box went away
+				bool rotated = a.WarmXray != null && a.WarmXray.WarmSkip != 0 && a.RotateWarm(0);
+				if (!rotated && t == WarmPlan.Trigger.SingBoxDown && a.EngineAlive) return false;
+				a.Restart(0);
+				log?.Report($"… موتور {a.Name} بیرون از تونل با آخرین نشانی سالم دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)");
+				return true;
+		}
+	}
+	Candidate WarmCand(WarmPlan.Item it) => it.Kind == WarmPlan.Kind.RunnerUp ? (Candidate)it.Tag : active;
+	/// <summary>Hedged end-to-end check through the backup's own SOCKS (no TUN) within ms.</summary>
+	internal Task<bool> WarmSocksAsync(WarmPlan.Item it, int ms, CancellationToken ct)
+	{
+		var c = WarmCand(it); if (c == null) return Task.FromResult(false);
+		return EngineRecovery.FirstTrueAsync(x => RaceProbe.EndToEndAsync(c.Port, TunGate<Candidate, Trace>.PreVerifyMs, x), EngineRecovery.SocksPollMs,
+			EngineRecovery.SocksProbeMinMs, ms, EngineRecovery.SocksInFlight, null, ct);
+	}
+	/// <summary>TUN up for the backup (a runner-up becomes the active method only after its in-tunnel check: CommitWarm).</summary>
+	internal Task StartTunForWarm(WarmPlan.Item it, IProgress<string> log, CancellationToken ct)
+	{
+		var c = WarmCand(it) ?? throw new InvalidOperationException("no method");
+		return StartTunAsync(c, connIrDirect, log, ct, recovery: true);
+	}
+	/// <summary>In-tunnel data check (hedged, like the recovery's) within ms.</summary>
+	internal Task<bool> WarmTunPassesAsync(int ms, CancellationToken ct)
+		=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, ms, TunCheckInFlight, null, ct,
+			stop: () => { var sb = singBox; return sb == null || sb.Exited; });
+	/// <summary>The backup carried data through the TUN: a runner-up becomes the active method, the method it replaces closes in the background.</summary>
+	internal Candidate CommitWarm(WarmPlan.Item it)
+	{
+		if (it.Kind != WarmPlan.Kind.RunnerUp) return active;
+		var c = (Candidate)it.Tag; var old = active;
+		lock (warmLock) Warm.Remove(c);
+		active = c;
+		if (old != null && old != c) _ = Task.Run(() => Cleanup.DisposeAll(new[] { old }, 15000));
+		return c;
+	}
+	/// <summary>A runner-up that failed is closed (never tried again in this connection); rotations / the same engine need nothing.</summary>
+	internal void RejectWarm(WarmPlan.Item it)
+	{
+		if (it.Kind != WarmPlan.Kind.RunnerUp) return;
+		var c = (Candidate)it.Tag;
+		lock (warmLock) Warm.Remove(c);
+		_ = Task.Run(() => Cleanup.DisposeAll(new[] { c }, 15000));
+	}
+
 	/// <summary>v0.12.0: وضعیت مسیرهای موتور ترکیبی برای لاگ و پیام خطا.</summary>
 	internal static async Task<string> HybridLine(Candidate c, CancellationToken ct)
 	{
@@ -2054,6 +2163,8 @@ internal sealed class Tunnel : IDisposable
 		var fr = cfFront; cfFront = null; cfFrontFor = 0; // 0.12.0-cf: the Cloudflare front closes with the method (Ctrl+C: ciadpi writes its memory)
 		bool had = sb != null;
 		var jobs = new List<Task>(); bool forced = false;
+		List<Candidate> warm; lock (warmLock) { warm = Warm.ToList(); Warm.Clear(); WarmUplink = null; } // 0.12.2 fast reconnect: warm backups close with the connection
+		if (warm.Count > 0) jobs.Add(Task.Run(() => Cleanup.DisposeAll(warm, 12000)));
 		if (sb != null) jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));
 		if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
 		if (fr != null) jobs.Add(Task.Run(() => fr.StopGracefully(TunTeardown.StopWaitMs)));

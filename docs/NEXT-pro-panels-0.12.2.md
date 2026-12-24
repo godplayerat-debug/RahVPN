@@ -122,3 +122,20 @@ shots-only workflow (not rahvpn.yml), CI sharding/caching (6), workflowtest, the
   arm64 2afaef9314a6dbabb8fc4806077a0e1be39e17c3e9b90c6ad180421df663328a
   universal e558f1f2675c684267e4df9ab069a825d57731bbfc66ba3e5ece8b96e2103d69
 - Next: owner field test (BPB picker on connect page, BPB as manual exit, 0-of-0 fix, wait after disconnect). Android parity (picker + BPB exit) still open. NOT verified: real BPB worker end to end.
+
+## ROUND 2026-12-24 16:05 fast reconnect to warm backup (Windows; agent fast-reconnect) — keep this section current
+Owner request 16:01: after a drop (engine / sing-box gone) or a stall (no data through the TUN) do NOT start a new full scan first; switch at once to the
+warm backups of the last race, verify data (SOCKS, then TUN), only if all fail within a short bound → full scan. Chosen config / country / method: only
+backups consistent with the choice. Network down → wait for network ready first, don't spend backups. Persian log with timings. Psiphon unchanged.
+Design (code in WIP commit, see HANDOFF STATUS LOG):
+- WarmPlan.Order: alive runner-ups of the race on the SAME network (max 2, not Psiphon / hybrid, kept running after the connect = Tunnel.Warm) →
+  rotations of the free / BPB xray (ranked configs after the best, max 3; none for a chosen BPB config) → the same engine (last good endpoint, no scan).
+  sing-box exit: same engine first. No-data (28 s) / route-cut reconnect: same engine not retried. No real warm backup → old path exactly as before.
+- Bounds: SOCKS 5 s (8 s after a restart), TUN 12 s, whole chain 30 s counted from «network ready». All failed → [E152] log → AutoReconnect (full scan) under
+  the existing auto-reconnect cap, else a clean disconnect with E152. Shares recovering / recCts / RecoveryBudget (3 per 5 min) with the engine recovery.
+- User's choice: ChoiceKey snapshot at connect (mode, Psiphon country, methods.txt choices minus scan-time settings, chosen BPB config) must equal the key
+  at the drop (WarmPlan.Usable), else no warm backup.
+- Network gate: NetWatch.Down → wait for the link (state NoNetwork), then TunTeardown.WaitReadyAsync(NetFix.Ready) up to 3×10 s; only then the chain's clock starts.
+Next steps (fresh agent): run racemutants «fast-*» (pwsh tools/racemutants.ps1 -Only <keys> in a /tmp copy), raise EXPECTED_MUTANTS_TOTAL in
+.github/workflows/rahvpn.yml ci-gate by the number of new mutants (base 1166), push ONE commit without [skip ci], fix until green, zips → /workspace/rahvpn/out/.
+NOT verified: real network (no Windows here); GUI engine-kill gate (≤ 5 s) must stay green in CI.

@@ -144,6 +144,7 @@ namespace Rah { static class P {
 
 	static int Main()
 	{
+		FastChecks.Run((n, c, d) => Ok(n, c, d ?? ""), ReadSrc); // 0.12.2 fast reconnect to a warm backup (tools/racetest/Fast.cs)
 		// ── 0.12.0-proxy-conflict (owner report 2026-12-21): E203 «…VPN/پروکسی دیگری … ببندید» + intermittent no-connect with no other proxy on.
 		// Cause: RahVPN's OWN leftovers — the real-IP probe ran before the leftover RahVPN tunnel was cleaned, and engines of another RahVPN
 		// folder were never cleaned. Foreign apps (MLM VPN's xray 20085/20808/20809, socksproxy.exe 8123, Tailscale, warp-svc) stay untouched. ──

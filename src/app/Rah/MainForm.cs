@@ -1221,6 +1221,7 @@ internal sealed class MainForm : Form
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
+			connChoice = ChoiceKey((Mode)mi); // 0.12.2 fast reconnect: warm backups are used only while this choice stays the user's choice
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
 			busy = false;
 			health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time; 0.12.0-test: never starts without data (KeepLast removed)
@@ -1294,7 +1295,7 @@ internal sealed class MainForm : Form
 		{
 			Log(Err.Note(Err.SingBoxDied, Tunnel.LastLines("sing-box", 2)) + " → اتصال دوبارهٔ خودکار");
 			TelClient.Report(Err.WatchdogReconnect, "sing-box exited");
-			_ = AutoReconnect("sing-box بسته شد"); return;
+			_ = FastOrRace(WarmPlan.Trigger.SingBoxDown, "sing-box بسته شد"); return; // 0.12.2: warm backups first, full scan only if they all fail
 		}
 		if (h != null) { await ConnectionDropped(h, h == Err.SingBoxDied ? Tunnel.LastLines("sing-box", 2) : tunnel.Active?.Name); return; }
 		// v0.12.0: حالت ترکیبی — موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
@@ -1436,7 +1437,7 @@ internal sealed class MainForm : Form
 			}
 		}
 		else Log($"⚠ تونل {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه داده رد نکرد → مسابقهٔ تازه (اتصال دوبارهٔ خودکار)");
-		_ = AutoReconnect(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد");
+		_ = FastOrRace(WarmPlan.Trigger.NoData, cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد"); // 0.12.2: warm backups first, then the full scan
 	}
 
 	/// <summary>
@@ -1450,6 +1451,11 @@ internal sealed class MainForm : Form
 	async Task RecoverEngine(string why)
 	{
 		var t = tunnel; if (t == null || recovering) return;
+		// 0.12.2 fast reconnect: with warm backups the switch to them comes first (same engine last); without any, the recovery below runs unchanged
+		var fast = await FastAsync(WarmPlan.Trigger.EngineDown, why);
+		if (fast == Fast.Switched || fast == Fast.Gone) return;
+		if (fast == Fast.Failed) { await FastFailed(why); return; }
+		if (tunnel != t || recovering) return;
 		recovering = true; int gen = connGen;
 		var a = t.Active; var log = LogProgress();
 		var cts = new CancellationTokenSource(); recCts = cts;
@@ -1495,6 +1501,125 @@ internal sealed class MainForm : Form
 			_ = AutoReconnect("ترمیم موتور نشد");
 		}
 		else await ConnectionDropped(Err.EngineDied, $"{a?.Name}: {what}");
+	}
+
+	// ─────────────── 0.12.2 اتصال سریع بدون اسکن به پشتیبان گرم (FastReconnect / WarmPlan) ───────────────
+	enum Fast { NotUsed, Switched, Failed, Gone }
+	/// <summary>The user's choice this connection was raced with (mode, Psiphon country, exits / routes / countries, chosen BPB config).</summary>
+	string connChoice;
+	/// <summary>
+	/// Everything a user picks that decides which methods / configs may carry the traffic: mode, Psiphon country, methods.txt choices
+	/// (exits, routes, their countries, free-config country, TLS / DNS / strategy) without the scan-time settings, and the chosen BPB config.
+	/// </summary>
+	string ChoiceKey(Mode m)
+	{
+		try
+		{
+			var lines = Methods.Lines().Where(l => !l.StartsWith("scan.budget=") && !l.StartsWith("connect.wait=") && !l.StartsWith("scan.kind="));
+			return $"{(int)m}|{region.SelectedIndex}|{string.Join("|", lines)}|bpb={BpbPro.LoadChosen(BpbPanel.Dir(Paths.Root))}";
+		}
+		catch { return null; }
+	}
+
+	/// <summary>
+	/// 0.12.2 (owner request 2026-12-24): the connection dropped or stopped carrying data → no new scan first: the warm backups of the last
+	/// race (Tunnel.WarmItems, WarmPlan.Order) are tried at once, each verified through its SOCKS and then through the TUN (FastReconnect).
+	/// NotUsed = no warm backup / the user's choice changed / recovery cap (the old path runs); Gone = teardown took over.
+	/// Shares the engine recovery's guard (recovering, recCts, recTask, RecoveryBudget: 3 per 5 min).
+	/// </summary>
+	async Task<Fast> FastAsync(WarmPlan.Trigger trig, string why)
+	{
+		var t = tunnel; if (t == null || recovering || !wantConnected) return Fast.NotUsed;
+		var items = t.WarmItems(trig);
+		if (!WarmPlan.UseFast(items)) return Fast.NotUsed;
+		if (!WarmPlan.Usable(connChoice, ChoiceKey((Mode)Math.Max(0, mode.SelectedIndex))))
+		{
+			Log("اتصال سریع: انتخاب شما (حالت، کشور، راه خروج یا کانفیگ) بعد از این اتصال عوض شده؛ پشتیبان‌های گرم استفاده نمی‌شوند");
+			return Fast.NotUsed;
+		}
+		if (!recBudget.TryTake(healthClock.Elapsed, out int waitMs))
+		{
+			Log($"اتصال سریع: سقف ترمیم ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است؛ پشتیبان‌های گرم امتحان نمی‌شوند");
+			return Fast.NotUsed;
+		}
+		recovering = true; int gen = connGen;
+		var log = LogProgress();
+		var cts = new CancellationTokenSource(); recCts = cts;
+		var a0 = t.Active;
+		SetState(State.Reconnecting, $"{a0?.Name} • {why}؛ اتصال سریع به پشتیبان گرم (بدون اسکن)…");
+		var fr = new FastReconnect
+		{
+			StopTun = () => t.StopTunForRecovery(log),
+			NetReady = c => FastNetReadyAsync(waitMs, c),
+			Prepare = (it, c) => Task.Run(() => t.PrepareWarm(it, trig, log), c),
+			VerifySocks = (it, ms, c) => t.WarmSocksAsync(it, ms, c),
+			StartTun = (it, c) => Task.Run(() => t.StartTunForWarm(it, log, c), c),
+			VerifyTun = (it, ms, c) => t.WarmTunPassesAsync(ms, c),
+			Reject = it => t.RejectWarm(it),
+			Log = m => ((IProgress<string>)log).Report(m),
+		};
+		FastReconnect.Outcome o;
+		var job = fr.RunAsync(trig, items, cts.Token); recTask = job;
+		try { o = await job; }
+		catch (OperationCanceledException) { if (gen == connGen) recovering = false; return Fast.Gone; } // teardown / disconnect took over
+		catch (Exception ex) { Log("اتصال سریع: " + ex.GetType().Name + ": " + ex.Message); o = FastReconnect.Outcome.AllFailed; }
+		finally { if (recCts == cts) recCts = null; cts.Dispose(); }
+		if (gen != connGen || tunnel != t) return Fast.Gone;
+		recovering = false;
+		if (o != FastReconnect.Outcome.Switched) return Fast.Failed; // TUN is down here (normal internet)
+		var a = t.CommitWarm(fr.Winner);
+		health.Begin(false, healthClock.Elapsed, 0);
+		deadProbes = 0; dropNoted = false;
+		Log($"متصل با اتصال سریع ✓: {a?.Title} از طریق {a?.Name} (بدون اسکن)");
+		SetState(State.On, $"{a?.Name} • اتصال سریع به پشتیبان گرم"); method.Text = a?.Title ?? method.Text;
+		TelClient.Engine = a?.Name;
+		if (!watch.Enabled) { watch.Interval = health.NextDelayMs; watch.Start(); }
+		_ = RefreshExit(gen); _ = MeasurePing();
+		return Fast.Switched;
+	}
+
+	/// <summary>
+	/// The chain never spends a warm backup while the network itself is down (Wi-Fi off / cable out): it waits for the link (state «منتظر شبکه»),
+	/// then for DHCP / DNS (TunTeardown.WaitReadyAsync with NetFix.Ready, up to 3 rounds), and only then tries the backups.
+	/// </summary>
+	async Task FastNetReadyAsync(int budgetWaitMs, CancellationToken ct)
+	{
+		if (budgetWaitMs > 0) { Log($"اتصال سریع: {budgetWaitMs / 1000.0:0.#} ثانیه مکث (ترمیم پشت‌سرهم)"); await Task.Delay(budgetWaitMs, ct); }
+		NetWatch.Evaluate(false);
+		if (NetWatch.Down)
+		{
+			Log(Err.Note(Err.NetLost) + " — اتصال سریع: پشتیبان‌های گرم نگه داشته می‌شوند و با برگشت شبکه اول همان‌ها امتحان می‌شوند");
+			SetState(State.NoNetwork, "اتصال شبکه قطع است؛ با برگشت Wi-Fi/کابل اول پشتیبان گرم امتحان می‌شود"); method.Text = "";
+			while (NetWatch.Down) { ct.ThrowIfCancellationRequested(); await NetWatch.WaitChangeAsync(15000, ct); NetWatch.Evaluate(false); }
+			await Task.Delay(1500, ct); // فرصت به DHCP/DNS
+			SetState(State.Reconnecting, "شبکه برگشت؛ اتصال سریع به پشتیبان گرم…");
+		}
+		for (int round = 1; ; round++)
+		{
+			if (await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct)) return;
+			if (round >= 3) { Log(Err.Note(Err.NetNotReady, $"اتصال سریع: DNS سیستم تا {3 * TunTeardown.ReadyBeforeRaceMs / 1000} ثانیه جواب نداد؛ پشتیبان‌های گرم به هر حال امتحان می‌شوند")); return; }
+		}
+	}
+
+	/// <summary>Every warm backup failed (TUN down, normal internet): the normal full scan (auto-reconnect cap), else a clean disconnect.</summary>
+	async Task FastFailed(string why)
+	{
+		watch.Stop(); // no watchdog tick between here and the teardown of the full scan / disconnect
+		if (wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
+		{
+			TelClient.Report(Err.WatchdogReconnect, "warm backups failed");
+			_ = AutoReconnect("پشتیبان‌های گرم رد شدند");
+		}
+		else await ConnectionDropped(Err.WarmFailed, $"{why}؛ همهٔ پشتیبان‌های گرم رد شدند");
+	}
+
+	/// <summary>sing-box exit / no-data reconnect: warm backups first; the full scan (AutoReconnect) when there is none or all failed.</summary>
+	async Task FastOrRace(WarmPlan.Trigger trig, string why)
+	{
+		var f = await FastAsync(trig, why);
+		if (f == Fast.Switched || f == Fast.Gone) return;
+		if (f == Fast.Failed) watch.Stop();
+		await AutoReconnect(why);
 	}
 
 	/// <summary>

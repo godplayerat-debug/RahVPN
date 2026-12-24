@@ -47,6 +47,7 @@ internal static class Err
 		BpbLoginFailed    = BpbPro.LoginFailed,    // E146 0.12.2-pro-panels: ورود به پنل BPB ناموفق
 		BpbSaveFailed     = BpbPro.SaveFailed,     // E147 0.12.2-pro-panels: ذخیرهٔ تنظیمات پنل BPB ناموفق
 		BpbBuildBad       = BpbPro.BuildBad,       // E148 0.12.2-pro-panels: ساخت کانفیگ ناموفق (مقدار نادرست)
+		WarmFailed        = WarmPlan.AllFailed,    // E152 0.12.2 fast reconnect: همهٔ پشتیبان‌های گرم رد شدند (بعد اسکن کامل)
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -122,6 +123,7 @@ internal static class Err
 		[BpbLoginFailed] = "ورود به پنل BPB ناموفق",
 		[BpbSaveFailed] = "ذخیرهٔ تنظیمات پنل BPB ناموفق",
 		[BpbBuildBad] = "ساخت کانفیگ ناموفق (مقدار نادرست)",
+		[WarmFailed] = "اتصال سریع به پشتیبان گرم ناموفق",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",
