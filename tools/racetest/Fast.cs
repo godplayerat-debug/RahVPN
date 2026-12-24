@@ -134,7 +134,7 @@ namespace Rah { static partial class FastChecks {
 			&& !mf.Contains("_ = AutoReconnect(cut ?") && !mf.Contains("_ = AutoReconnect(\"sing-box بسته شد\")") && mf.Contains("if (f == Fast.Failed) watch.Stop();\n		await AutoReconnect(why);"), "");
 		Ok("fast wiring: all failed → full scan (auto-reconnect cap) or a clean disconnect with E152", mf.Contains("_ = AutoReconnect(\"پشتیبان‌های گرم رد شدند\");") && mf.Contains("await ConnectionDropped(Err.WarmFailed,"), "");
 		Ok("fast wiring: the user's choice is checked (snapshot at connect, compared at the drop)", mf.Contains("connChoice = ChoiceKey((Mode)mi);") && mf.Contains("if (!WarmPlan.Usable(connChoice, ChoiceKey((Mode)Math.Max(0, mode.SelectedIndex))))")
-			&& mf.Contains("bpb={BpbPro.LoadChosen(BpbPanel.Dir(Paths.Root))}") && mf.Contains("if (!WarmPlan.UseFast(items)) return Fast.NotUsed;"), "");
+			&& mf.Contains("if (!WarmPlan.UseFast(items)) return Fast.NotUsed;"), "");
 		Ok("fast wiring: network gate (link, then DHCP/DNS via TunTeardown.WaitReadyAsync + NetFix.Ready) before any backup", mf.Contains("NetReady = c => OnUi(() => FastNetReadyAsync(waitMs, c)),")
 			&& mf.Contains("while (NetWatch.Down) { ct.ThrowIfCancellationRequested(); await NetWatch.WaitChangeAsync(15000, ct); NetWatch.Evaluate(false); }")
 			&& mf.Contains("if (await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct)) return;"), "");
@@ -143,8 +143,8 @@ namespace Rah { static partial class FastChecks {
 		Ok("fast wiring: runner-ups of the race stay warm (KeepWarm, not Psiphon / combined) tied to the network, closed with the connection",
 			en.Contains("var warm = active != null ? WarmPlan.KeepWarm(unused, x => x.Psiphon, x => x.Hybrid) : new List<Candidate>();") && en.Contains("WarmUplink = NetWatch.UplinkId; }")
 			&& en.Contains("unused = unused.Except(warm).ToList();") && en.Contains("if (warm.Count > 0) jobs.Add(Task.Run(() => Cleanup.DisposeAll(warm, 12000)));"), "");
-		Ok("fast wiring: free / BPB xray remember their ranked configs; a chosen BPB config is marked (no rotation)",
-			en.Contains("SetWarm(o.Ranked, cfg, false);") && en.Contains("SetWarm(use, cfg, chosen != null);") && en.Contains("if (k < 0 || k >= x.warmLinks.Count || (k > 0 && x.warmChosen)) return false;"), "");
+		Ok("fast wiring: the free xray remembers its ranked configs; a chosen (single) config never rotates",
+			en.Contains("SetWarm(o.Ranked, cfg, false);") && en.Contains("if (k < 0 || k >= x.warmLinks.Count || (k > 0 && x.warmChosen)) return false;"), "");
 		Ok("fast wiring: WarmItems passes engine liveness and the current network", en.Contains("ups = Warm.Select(c => (c.Name, c.EngineAlive, (object)c)).ToList();") && en.Contains("return WarmPlan.Order(t, a.Name, a.Psiphon, a.WarmRotations, ups, wu, NetWatch.UplinkId);"), "");
 		Ok("fast wiring: a dead runner-up is rejected, not cold-started", en.Contains("if (!((Candidate)it.Tag).EngineAlive) throw new InvalidOperationException(\"موتور پشتیبان بسته شده بود\");"), "");
 		Ok("fast wiring: E152 has a Persian title", er.Contains("WarmFailed        = WarmPlan.AllFailed,") && er.Contains("[WarmFailed] = \"اتصال سریع به پشتیبان گرم ناموفق\","), "");

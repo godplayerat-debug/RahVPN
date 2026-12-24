@@ -1184,7 +1184,13 @@ namespace Rah { static class P {
 					e2.Contains("var tests = finalists.Select(e => RaceProbe.Phase2Async(got[e], byEntry[e].Port, dMs, bMs, capMs, hard.Token,")
 					&& e2.Contains("foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);")
 					&& !e2.Contains("judge.Scored(kv.Key, new List<int>(), 0, bMs)")
-					&& e2.Contains("targets: RaceProbe.BwTargetsFor(byEntry[e].BpbExit)))).ToList();"));
+					&& e2.Contains("(p, ms, t) => RaceProbe.BandwidthAsync(p, ms, t))).ToList();"));
+				// 0.12.3 (moved from the removed protest P5 with its mutants): «✓ … وصل شد (CF، ، …)» — empty place fields are dropped
+				Ok("where: REPRO exit without colo → «CF، ثانیهٔ …» (was «CF، ، ثانیهٔ …»)", RaceProbe.WhereText("CF", "", 12.34) == "CF، ثانیهٔ 12.3 از «اتصال»", RaceProbe.WhereText("CF", "", 12.34));
+				Ok("where: both → «DE، FRA، ثانیهٔ …»", RaceProbe.WhereText("DE", "FRA", 3) == "DE، FRA، ثانیهٔ 3.0 از «اتصال»");
+				Ok("where: none / blanks / nulls → only the second", RaceProbe.WhereText(null, " ", 0.05) == "ثانیهٔ 0.1 از «اتصال»" && RaceProbe.WhereText("", null, 1) == "ثانیهٔ 1.0 از «اتصال»");
+				Ok("where: fields trimmed", RaceProbe.WhereText(" NL ", " AMS", 2) == "NL، AMS، ثانیهٔ 2.0 از «اتصال»");
+				Ok("where wiring: the race line uses WhereText", e2.Contains("وصل شد ({RaceProbe.WhereText(c.Trace.Loc, c.Trace.Colo, clock.Elapsed.TotalSeconds)})") && !e2.Contains("({c.Trace.Loc}، {c.Trace.Colo}، ثانیهٔ"));
 				Ok("Q2 wiring: a short grace past the cap only while a delay test is still returning", e2.Contains("if (got.Values.Any(r => !r.DelayDone)) try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(RaceProbe.Phase2GraceMs, ct)); }") && RaceProbe.Phase2GraceMs <= 300);
 			}
 			cts.Cancel();

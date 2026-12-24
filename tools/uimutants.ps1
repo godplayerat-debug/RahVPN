@@ -2,9 +2,11 @@
 # MainForm.cs / UiText.cs / Methods.cs (same scheme as stabmutants.ps1).
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
-$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs'; pp = 'src/app/Rah/ProPanels.cs' }
-$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc'; pp = 'ProPanelsSrc' }
+$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs' }
+$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc' }
 $mutants = [ordered]@{
+  'saved-bpb-mode-clamped' = @('mf', 'internal static int SavedMode(int saved, int count) => saved >= 0 && saved < count ? saved : 0;', 'internal static int SavedMode(int saved, int count) => Math.Max(0, Math.Min(saved, count - 1));')
+  'saved-bpb-exit-kept' = @('me', 'internal static string Effective(Opt[] l, string id) => Find(l, id).Id;', 'internal static string Effective(Opt[] l, string id) => id ?? l[0].Id;')
   'bidi-lri-pdi-boxes' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return Latin.Replace(s, x => "\u2066" + x.Value + "\u2069");')
   'bidi-no-marks' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return s;')
   'hints-full-description' = @('me', 'internal string Hint => Short ?? Desc;', 'internal string Hint => Desc;')
@@ -16,7 +18,7 @@ $mutants = [ordered]@{
   'direct-default-serverless' = @('me', 'DirectBranch = "race", OutlineTlsId', 'DirectBranch = "direct", OutlineTlsId')
   'direct-psiphon-titled-direct' = @('me', 'new("psiphon", "از راه Psiphon (با سرور)",', 'new("psiphon", "مستقیم + Psiphon",')
   'direct-auto-hint-too-long' = @('me', ', "هر سه با هم؛ خروجی خارجی ترجیح دارد"),', '),')
-  'direct-branch-not-loaded' = @('me', 'case "direct.branch": DirectBranch = Find(All(DirectModeBranches), v).Id; break;', 'case "direct.branch": break;')
+  'direct-branch-not-loaded' = @('me', 'case "direct.branch": DirectBranch = Find(DirectModeBranches, v).Id; break;', 'case "direct.branch": break;')
   'scan-kind-not-loaded' = @('me', 'case "scan.kind": FullScan = ScanKind.Parse(v); break;', 'case "scan.kind": break;')
   'scan-kind-not-saved' = @('me', ('"connect.wait=" + ConnectSeconds,' + "`n" + '		"scan.kind=" + ScanKind.Format(FullScan) }'), '"connect.wait=" + ConnectSeconds }')
   # 0.12.0-conn-time: new defaults for fresh installs / unset keys; saved values kept; connect.wait 10 / 15 / -10 round trip
@@ -27,14 +29,6 @@ $mutants = [ordered]@{
   'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
   # 0.12.2-pro-panels (owner screenshot 15:5x): «پنل‌ها» rows cut on the left/right, light list in the dark theme
   # 0.12.2-ui polish (gui shots 51530504359 / uitest renders): same margin both sides, no empty status gaps, chosen mark on the right
-  'panels-margins-uneven' = @('pp', 'internal const int RowWidth = PageWidth - 2 * PagePad - 16;', 'internal const int RowWidth = PageWidth - 2 * PagePad - 40;')
-  'panels-empty-hint-shown' = @('pp', ', Visible = t != "" };', ' };')
-  'list-mark-left' = @('pp', 'new Rectangle(inner.Right - mw, b.Y + 1, mw, half)', 'new Rectangle(inner.X, b.Y + 1, mw, half)')
-  'panels-rows-too-wide' = @('pp', 'internal const int RowWidth = PageWidth - 2 * PagePad - 16;', 'internal const int RowWidth = PageWidth - 2 * PagePad - 8;')
-  'panels-native-scroll' = @('pp', 'scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll" };', 'scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll", AutoScroll = true };')
-  'list-native-rows' = @('pp', 'DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = RowH;', 'DrawMode = DrawMode.Normal; ItemHeight = RowH;')
-  'list-light-rows' = @('pp', 'using (var bg = new SolidBrush(sel ? Theme.Mix(Theme.Surface, Theme.Accent, 0.35f) : Theme.Surface)) g.FillRectangle(bg, b);', 'using (var bg = new SolidBrush(sel ? Theme.Mix(Theme.Surface, Theme.Accent, 0.35f) : Color.White)) g.FillRectangle(bg, b);')
-  'list-one-line' = @('pp', 'if (it is Row r) return ((r.Chosen ? "● " : "○ ") + r.Top, r.Bottom,', 'if (it is Row r) return ((r.Chosen ? "● " : "○ ") + r.Top + " • " + r.Bottom, null,')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

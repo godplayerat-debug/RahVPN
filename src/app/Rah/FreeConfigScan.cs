@@ -441,45 +441,7 @@ internal static class FreeProbe
 		var st = Status(r.Body);
 		return st == "204" ? (r.Ms, null) : (-1, "http " + st);
 	}
-	/// <summary>
-	/// 0.12.2-pro-panels (owner field log 18:26): stage 2 / «آزمون» of a BPB config = the non-Cloudflare 204 decides pass / fail, the Cloudflare
-	/// trace only adds the exit country when BPB's proxy IP answers (else the exit is <paramref name="workerLoc"/>, the worker's own egress);
-	/// both failing → (-1, «!204-code|trace-code») so the log tells a dead config from a dead proxy IP.
-	/// </summary>
-	internal static async Task<(int Ms, string Loc)> BpbProbeAsync(int port, int timeoutMs, string workerLoc, CancellationToken ct)
-	{
-		string gw = null;
-		var r = await BpbAsync(TraceAsync, async (p, m, c) => { var g = await Gen204WhyAsync(p, m, c).ConfigureAwait(false); gw = g.Why; return g.Ms; }, port, timeoutMs, workerLoc, ct).ConfigureAwait(false);
-		if (r.Ms >= 0) return r;
-		var tw = IsFail(r.Loc) ? r.Loc.Substring(1) : null;
-		return (-1, Fail("204:" + (gw ?? "timeout") + (tw != null ? "|trace:" + tw : "")));
-	}
 	internal const string Gen204Host = "www.gstatic.com", Gen204Path = "/generate_204";
-
-	/// <summary>
-	/// 0.12.2-pro-panels: stage-2 / engine check of a BPB config: the Cloudflare trace (exit country) and the non-Cloudflare 204 at once. The trace
-	/// wins when it answers; a 204 alone counts after a short wait for the trace (exit = <paramref name="workerLoc"/>, the worker's Cloudflare egress).
-	/// </summary>
-	internal static async Task<(int Ms, string Loc)> BpbAsync(Func<int, int, CancellationToken, Task<(int Ms, string Loc)>> trace, Func<int, int, CancellationToken, Task<int>> gen204,
-		int port, int timeoutMs, string workerLoc, CancellationToken ct, int graceMs = 2500)
-	{
-		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		var sw = Stopwatch.StartNew();
-		var t = trace(port, timeoutMs, cts.Token);
-		var g = gen204(port, timeoutMs, cts.Token);
-		try
-		{
-			var first = await Task.WhenAny(t, g).ConfigureAwait(false);
-			if (first == t && t.Result.Ms >= 0) { cts.Cancel(); return t.Result; }
-			int ms = await g.ConfigureAwait(false);
-			if (ms < 0) { var tr = await t.ConfigureAwait(false); return tr; }
-			int left = Math.Max(0, Math.Min(graceMs, timeoutMs - (int)sw.ElapsedMilliseconds));
-			if (await Task.WhenAny(t, Task.Delay(left, ct)).ConfigureAwait(false) == t && t.Result.Ms >= 0) return t.Result;
-			cts.Cancel();
-			return (ms, workerLoc);
-		}
-		catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (-1, null); }
-	}
 
 	/// <summary>Country of a trace body once its «loc=XX» line has ended, else null.</summary>
 	internal static string LocOf(string body)

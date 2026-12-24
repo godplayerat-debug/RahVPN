@@ -1,6 +1,6 @@
 namespace Rah { static class P { static void Main(string[] a) {
 	// «dotnet run --configfile X -- split» آرگومان‌های --configfile را هم به برنامه می‌دهد؛ پس دنبال کلمهٔ حالت بگرد
-	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "wgnat64" || x == "full" || x == "nat64" || x == "hybrid" || x == "hybridonly" || x == "googlelist" || x == "psiphon" || x == "cf" || x == "cfonly" || x == "cfranges" || x == "bpb" || x == "free") ?? "";
+	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "wgnat64" || x == "full" || x == "nat64" || x == "hybrid" || x == "hybridonly" || x == "googlelist" || x == "psiphon" || x == "cf" || x == "cfonly" || x == "cfranges" || x == "free") ?? "";
 	// v0.10.6: قواعد ایران (geoip-ir / geosite-ir) از پوشهٔ engines
 	string dir = null;
 	foreach (var start in new[] { System.IO.Directory.GetCurrentDirectory(), System.AppContext.BaseDirectory })
@@ -25,10 +25,6 @@ namespace Rah { static class P { static void Main(string[] a) {
 	// 0.12.0-cf: a manual method (WireGuard 10813) combined with «مسیر کلادفلر»: Cloudflare ranges TCP 80/443 → the front (CfPlan.FrontPort)
 	else if (m == "cf") System.Console.Write(SingBoxConfig.Build(10813, true, "VPN-Engine-v8.exe", cfPort: CfPlan.FrontPort));
 	else if (m == "cfonly") System.Console.Write(SingBoxConfig.Build(10813, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, new[] { "example.com" }, true, cfPort: CfPlan.FrontPort));
-	// 0.12.2-pro-panels (owner field log 15:47, E203 in «کانفیگ‌های BPB»): the BPB xray (10898) — system DNS = DoH 8.8.8.8 through it (not 1.1.1.1:
-	// a Cloudflare IP the worker sends to its proxy IP), its server names resolved outside the TUN, UDP rejected (the worker carries no UDP)
-	else if (m == "bpb") System.Console.Write(SingBoxConfig.Build(10898, true, "VPN-Engine-v8.exe", udpOk: false, remoteDns: SingBoxConfig.BpbRemoteDns,
-		engineHosts: new[] { "ja3sax9x.godplayerat.workers.dev", "104.21.76.172", "www.speedtest.net", "[2606:4700::6810:84e5]", "JA3SAX9X.godplayerat.workers.dev." }));
 	// free configs (10891): Cloudflare DoH stays, the servers' names are resolved outside the TUN
 	else if (m == "free") System.Console.Write(SingBoxConfig.Build(10891, true, "VPN-Engine-v8.exe", engineHosts: new[] { "de1.example-free.net", "185.1.2.3" }));
 	else if (m == "cfranges") System.Console.Write(string.Join("\n", CfPlan.Ranges) + "\n");

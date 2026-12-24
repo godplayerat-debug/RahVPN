@@ -29,21 +29,6 @@ internal static class RaceProbe
 		string.Join("، ", new[] { loc, colo }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Append($"ثانیهٔ {sec:0.0} از «اتصال»"));
 
 	internal const string PingHost = "1.1.1.1", DelayHost = "www.gstatic.com", DelayPath = "/generate_204";
-	/// <summary>
-	/// 0.12.2-pro-panels (owner field log 15:47: «پینگ: bpb اندازه‌گیری نشد»): 1.1.1.1 is a Cloudflare IP — a BPB worker cannot dial it and
-	/// sends it to its proxy IP (slow or dead), so «کانفیگ‌های BPB» pings a non-Cloudflare host (the worker's own round trip, like its 204 check).
-	/// </summary>
-	internal const string BpbPingHost = "www.gstatic.com";
-	internal static string PingHostFor(bool bpb) => bpb ? BpbPingHost : PingHost;
-	/// <summary>0.12.2-pro-panels: least time a BPB method's ping gets from its own connect (3 samples × 1.5 s ≈ 4.5 s at worst).</summary>
-	internal const int PingFloorMs = 5000;
-	/// <summary>0.12.2-pro-panels: how much longer to wait for the pings of the given connect times (from «اتصال»); zero when none or already past.</summary>
-	internal static System.TimeSpan PingFloorWait(System.Collections.Generic.IEnumerable<System.TimeSpan> connectedAt, System.TimeSpan now)
-	{
-		var w = System.TimeSpan.Zero;
-		foreach (var at in connectedAt ?? new System.TimeSpan[0]) { var left = at + System.TimeSpan.FromMilliseconds(PingFloorMs) - now; if (left > w) w = left; }
-		return w;
-	}
 
 	/// <summary>اتصال SOCKS5 (بدون احراز هویت) به host:port از داخل پروکسی محلی. خطا = استثنا.</summary>
 	internal static async Task<NetworkStream> SocksAsync(TcpClient c, int socksPort, string host, int port)
@@ -234,12 +219,6 @@ internal static class RaceProbe
 		("proof.ovh.net", "/files/1Mb.dat"),
 		("speedtest.tele2.net", "/1MB.zip"),
 	};
-	/// <summary>
-	/// 0.12.2-pro-panels: download targets of «کانفیگ‌های BPB» — no Cloudflare host (a BPB worker reaches speed.cloudflare.com only through its
-	/// proxy IP, so with a slow / dead proxy IP the first 256 KB try timed out and stage 3 said «دانلود نشد»).
-	/// </summary>
-	internal static readonly (string Host, string Path)[] BpbBwTargets = BwTargets.Where(t => !t.Host.EndsWith("cloudflare.com", System.StringComparison.OrdinalIgnoreCase)).ToArray();
-	internal static (string Host, string Path)[] BwTargetsFor(bool bpb) => bpb ? BpbBwTargets : BwTargets;
 
 	/// <summary>
 	/// 0.11.5-test: آزمون پهنای باند از داخل SOCKS روش: دانلود تا maxBytes بایت در حداکثر durationMs. خروجی (بایت دریافتی بدنه،

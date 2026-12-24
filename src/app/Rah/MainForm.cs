@@ -140,10 +140,7 @@ internal sealed class MainForm : Form
 	// 0.12.0-free-route (owner's request 2026-12-22): the «مسیر کلادفلر» row is removed (no option, no setting, the front never starts)
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
-	// 0.12.2-ui (owner request 2026-12-24): «کانفیگ BPB» picker row — like «کشور کانفیگ»: in «کانفیگ‌های BPB» and with a «کانفیگ‌های BPB» exit; «خودکار (بهترین)»
-	// + every saved config with its last result; writes id\bpb\chosen.txt (the same choice as «انتخاب کانفیگ» in «پنل‌ها»)
-	readonly Label bpbLbl, bpbDesc; readonly ComboBox bpbCombo; bool bpbShown, optsOn = true; int bpbCount;
-	System.Collections.Generic.List<BpbPro.PickItem> bpbItems = new();
+	bool optsOn = true;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -162,9 +159,6 @@ internal sealed class MainForm : Form
 	readonly System.Diagnostics.Stopwatch rateSw = new();
 	readonly TextBox logBox;
 	readonly ToolStripMenuItem irItem, thSys, thLight, thDark;
-	// 0.12.2-pro-panels: «گزینه‌های حرفه‌ای» (pro.txt, default off) → «پنل‌ها» section (icon tabs «اتصال» / «پنل‌ها») and the «کانفیگ‌های BPB» chip
-	readonly ToolStripMenuItem proItem; bool pro; int section;
-	readonly Chip bpbChip, tabMain, tabPanels; PanelsPage panels;
 	ToolStripMenuItem[] scanItems, waitItems, kindItems;
 	/// <summary>0.11.6 exit-prefs: تنظیم «نوع اتصال» (اسکن کامل تا زمان تعیین‌شده / اسکن سریع و اتصال سریع)؛ ذخیره در methods.txt (scan.kind).</summary>
 	void SetFullScan(bool full)
@@ -318,9 +312,8 @@ internal sealed class MainForm : Form
 		kindMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowImageMargin = false;
 		kindMenu.DropDown.Renderer = new DarkRenderer();
 		kindMenu.DropDownOpening += (s, e) => { foreach (var it in kindItems) it.Checked = (bool)it.Tag == Methods.FullScan; };
-		proItem = new ToolStripMenuItem(BpbPanel.ProTitle) { CheckOnClick = true, Checked = false, ToolTipText = BpbPanel.ProHint, Name = "proItem" };
-		proItem.Click += (s, e) => SetPro(proItem.Checked, true);
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, kindMenu, proItem, new ToolStripSeparator(), fix, copy, logs });
+		// 0.12.3: «گزینه‌های حرفه‌ای» (only gated the BPB panel) removed with BPB
+		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, kindMenu, new ToolStripSeparator(), fix, copy, logs });
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
 		gear.FlatAppearance.BorderSize = 0; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.AccessibleName = "تنظیمات";
@@ -372,7 +365,6 @@ internal sealed class MainForm : Form
 		modeLbl = Lbl("حالت اتصال", Theme.F(9f, FontStyle.Bold), Theme.Dim, 22, 508, 160, 20); Controls.Add(modeLbl);
 		mode = Combo(new Rectangle(0, 0, 10, 10)); mode.Visible = false;
 		mode.Items.AddRange(ModeNames);
-		mode.Items.Add(BpbPanel.ModeName); // 0.12.2-pro-panels: Mode.Bpb = 9 (its chip and selection only with «گزینه‌های حرفه‌ای»)
 		Controls.Add(mode);
 		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
@@ -388,15 +380,6 @@ internal sealed class MainForm : Form
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
 		}
-		// 0.12.2-pro-panels: «کانفیگ‌های BPB» chip — a full-width third row, shown only with «گزینه‌های حرفه‌ای» (off = the 0.12.0 two rows)
-		bpbChip = new Chip { Text = BpbPanel.ModeTitle, Index = (int)Mode.Bpb, Bounds = new Rectangle(18, 610, W - 36, 34), Font = Theme.F(9.5f, FontStyle.Bold), Visible = false, Name = "bpbChip" };
-		bpbChip.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
-		Controls.Add(bpbChip); chips = chips.Append(bpbChip).ToArray();
-		// 0.12.2-pro-panels: section tabs on both sides of the status pill (only with «گزینه‌های حرفه‌ای»)
-		tabMain = new Chip { Text = "⌂ " + BpbPanel.MainTitle, Bounds = new Rectangle(16, 68, 82, 28), Font = Theme.F(8.5f, FontStyle.Bold), Visible = false, Selected = true, Name = "tabMain", AccessibleName = BpbPanel.MainTitle };
-		tabPanels = new Chip { Text = "▦ " + BpbPanel.PanelsTitle, Bounds = new Rectangle(W - 98, 68, 82, 28), Font = Theme.F(8.5f, FontStyle.Bold), Visible = false, Name = "tabPanels", AccessibleName = BpbPanel.PanelsTitle };
-		tabMain.Click += (s, e) => ShowSection(0); tabPanels.Click += (s, e) => ShowSection(1);
-		Controls.Add(tabMain); Controls.Add(tabPanels);
 		mode.EnabledChanged += (s, e) => { foreach (var ch in chips) { ch.Enabled = mode.Enabled; ch.Invalidate(); } };
 		region = Combo(new Rectangle(18, 676, W - 36, 30)); region.Visible = false;
 		foreach (var rg in Regions) region.Items.Add(rg.Code == "" ? rg.Name : $"{rg.Name} ({rg.Code})");
@@ -438,9 +421,6 @@ internal sealed class MainForm : Form
 		for (int k = 0; k < 2; k++) { int kj = k; rt[k].SelectedIndexChanged += (s, e) => RouteChanged(kj); }
 		freeLbl = OL("کشور کانفیگ"); freeCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), FreeCountries); freeDesc = OD();
 		freeCombo.SelectedIndexChanged += (s, e) => FreeChanged();
-		bpbLbl = OL("کانفیگ BPB"); bpbCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), new[] { new Opt("", BpbPro.PickAuto, BpbPro.PickNone) }); bpbDesc = OD();
-		bpbCombo.Name = "bpbPick"; bpbLbl.Name = "bpbPickLbl"; bpbDesc.Name = "bpbPickDesc";
-		bpbCombo.SelectedIndexChanged += (s, e) => BpbPickChanged();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -460,9 +440,6 @@ internal sealed class MainForm : Form
 		Microsoft.Win32.SystemEvents.UserPreferenceChanged += (s, e) => { if (themePref == "system" && !IsDisposed) try { BeginInvoke(new Action(() => ApplyTheme())); } catch { } };
 		ApplyTheme();
 
-		// 0.12.2-pro-panels: the switch is read before the saved mode (a saved «کانفیگ‌های BPB» needs it on)
-		panels = new PanelsPage(Log); panels.ConfigsChanged += () => UiPost(UpdateRegion); Controls.Add(panels);
-		SetPro(BpbPanel.LoadPro(Paths.Root), false);
 		LoadSettings(); Split.Load();
 		Err.Reporter = ReportToWorker;
 		_ = StartupCleanup();
@@ -520,11 +497,9 @@ internal sealed class MainForm : Form
 			if (edit) { TextRenderer.DrawText(e.Graphics, o.Title, c.Font, e.Bounds, Theme.Fg, f | TextFormatFlags.VerticalCenter); return; }
 			var top = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 3, e.Bounds.Width - 12, 20);
 			var bot = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 23, e.Bounds.Width - 12, 18);
-			// 0.12.2-ui: a «کانفیگ‌های BPB» exit with no saved config is drawn dim with the hint; picker rows colour their last result
-			bool off = o.Id == Methods.BpbRoute && bpbCount == 0;
-			TextRenderer.DrawText(e.Graphics, o.Title, c.Font, top, off ? Theme.Dim : Theme.Fg, f);
+			TextRenderer.DrawText(e.Graphics, o.Title, c.Font, top, Theme.Fg, f);
 			using var df = Theme.F(8f);
-			TextRenderer.DrawText(e.Graphics, off ? BpbPro.PickNone : o.Desc, df, bot, off ? Theme.Amber : o.Tone > 0 ? Theme.Green : o.Tone < 0 ? Theme.Red : Theme.Dim, f);
+			TextRenderer.DrawText(e.Graphics, o.Desc, df, bot, o.Tone > 0 ? Theme.Green : o.Tone < 0 ? Theme.Red : Theme.Dim, f);
 		};
 		Controls.Add(c);
 		return c;
@@ -541,8 +516,7 @@ internal sealed class MainForm : Form
 		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 		void Sel(ComboBox c, Opt[] l, string id) { if (c.Items.Count != l.Length || c.Items[0] != l[0]) { c.Items.Clear(); c.Items.AddRange(l); } c.SelectedItem = Methods.Find(l, id); }
 		// 0.11.6 exit-prefs (درخواست کاربر): «راه خروج» حالت مستقیم دوباره چهار گزینه دارد (پیش‌فرض «خودکار» با ترجیح خروجی خارجی)
-		// 0.12.2-ui: + «کانفیگ‌های BPB» with «گزینه‌های حرفه‌ای» (Methods.Shown); the option that runs (Methods.Branch)
-		Sel(optBranch, Methods.Shown(direct ? Methods.DirectModeBranches : Methods.Branches), Methods.Branch(direct));
+		Sel(optBranch, direct ? Methods.DirectModeBranches : Methods.Branches, Methods.Branch(direct));
 		Sel(optStrat, direct ? Methods.DirectStrategies : Methods.OutlineTls, direct ? Methods.DirectStrategy : Methods.OutlineTlsId);
 		Sel(optDns, Methods.OutlineDns, Methods.OutlineDnsId);
 		optStratLbl.Text = direct ? "راهبرد ByeDPI" : "راهبرد TLS";
@@ -595,10 +569,8 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo } : new ComboBox[0]).Concat(bpbCombo != null ? new[] { bpbCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
-		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, freeLbl, freeDesc, bpbLbl }) if (l != null) l.ForeColor = Theme.Dim;
-		// 0.12.2-ui polish: the «کانفیگ BPB» hint keeps its tone (green / red / amber / dim) in the new palette
-		if (bpbCombo != null && bpbShown && mode != null) LoadBpbPick((Mode)Math.Max(0, mode.SelectedIndex));
+		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, freeLbl, freeDesc }) if (l != null) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
 		about.LinkColor = Theme.Accent; about.ActiveLinkColor = Theme.Fg;
@@ -606,8 +578,6 @@ internal sealed class MainForm : Form
 		ResumeLayout();
 		if (IsHandleCreated) Theme.TitleBar(Handle);
 		foreach (var ch in chips) ch.Invalidate();
-		if (tabMain != null) { tabMain.Invalidate(); tabPanels.Invalidate(); }
-		panels?.ApplyTheme();
 		Invalidate(true); Refresh();
 	}
 
@@ -743,9 +713,6 @@ internal sealed class MainForm : Form
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc });
-		// 0.12.2-ui polish (CI gui shots 51530504359): the «کانفیگ BPB» row lives in the scrolling body like every other option row — left on the
-		// form it was placed with body coordinates (100 px too high: over the mode chips / «راه خروج»), never scrolled and ran under the footer
-		move.AddRange(new Control[] { bpbLbl, bpbCombo, bpbDesc });
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -774,7 +741,6 @@ internal sealed class MainForm : Form
 		ClientSize = new Size(CurW, h);
 		body.Bounds = new Rectangle(1, BodyTop, W - 2, h - BodyTop - FooterH);
 		body.ContentHeight = y - BodyTop; // محتوای واقعی؛ نوار پیمایش (تیره، سمت چپ) فقط وقتی جا نیست
-		if (panels != null) panels.Bounds = body.Bounds; // 0.12.2-pro-panels: «پنل‌ها» takes the body's place
 		details.Top = h - FooterH + 2; var about = Controls["about"]; about.Top = h - FooterH + 2;
 		PlaceDock();
 		// پنجره بیرون از ناحیهٔ کاری نماند (پایین پنجره زیر نوار وظیفه نرود)
@@ -802,9 +768,8 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
-			if (bpbCombo != null) foreach (var c in new Control[] { bpbLbl, bpbCombo, bpbDesc }) c.Top = 0;
 		}
-		int y = design[pro ? chips[chips.Length - 1] : chips[chips.Length - 2]].Bottom + BodyTop - sq + 10; // 0.12.2-pro-panels: the BPB chip row only when shown
+		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
 		{
 			if (apply) { l.Top = Y(y); c.Top = Y(y); }
@@ -828,7 +793,6 @@ internal sealed class MainForm : Form
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
 		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs
-		if (bpbCombo != null && bpbShown) Row(bpbLbl, bpbCombo, bpbDesc); // 0.12.2-ui: «کانفیگ BPB»
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
 	}
@@ -1195,11 +1159,11 @@ internal sealed class MainForm : Form
 			Candidate.PsiphonRegion = region.SelectedIndex > 0 ? Regions[region.SelectedIndex].Code : null;
 			if (Candidate.PsiphonRegion != null && (Mode)mi == Mode.Psiphon) Log($"کشور سایفون: {Regions[region.SelectedIndex].Name}");
 			if ((Mode)mi == Mode.Outline)
-				Log($"Outline: راه خروج {Methods.Find(Methods.All(Methods.Branches), Methods.Branch(false)).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}");
+				Log($"Outline: راه خروج {Methods.Find(Methods.Branches, Methods.Branch(false)).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}");
 			if ((Mode)mi == Mode.Hybrid)
 				Log("حالت ترکیبی: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ «مستقیم» و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود");
 			if ((Mode)mi == Mode.Direct)
-				Log($"اتصال مستقیم (ByeDPI): راه خروج {Methods.Find(Methods.All(Methods.DirectModeBranches), Methods.Branch(true)).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
+				Log($"اتصال مستقیم (ByeDPI): راه خروج {Methods.Find(Methods.DirectModeBranches, Methods.Branch(true)).Title} • راهبرد {Methods.Find(Methods.DirectStrategies, Methods.DirectStrategy).Title}");
 			// v0.11.1: راه خروج دستی و کشور Psiphon هر بخش در لاگ
 			{
 				var bk = BranchRegionKey((Mode)mi);
@@ -1207,11 +1171,9 @@ internal sealed class MainForm : Form
 					Log("کشور Psiphon: " + (Methods.Region(bk) ?? "خودکار"));
 				foreach (var (rk, gk) in RouteSlots((Mode)mi))
 				{
-					var o = Methods.Find(Methods.All(rk == "hybrid.direct" ? Methods.HybridDirectRoutes : Methods.WarpRoutes), Methods.Route(rk));
+					var o = Methods.Find(rk == "hybrid.direct" ? Methods.HybridDirectRoutes : Methods.WarpRoutes, Methods.Route(rk));
 					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : o.Id == Methods.FreeRoute ? " • کشور کانفیگ رایگان: " + FreeConfig.Title(Methods.FreeCountry) : ""));
 				}
-				if (BpbPickOn((Mode)mi)) Log(BpbPickNote()); // 0.12.2-ui: which BPB config this connection uses
-				if ((Mode)mi == Mode.Bpb) Log($"{BpbPanel.ModeTitle}: {BpbPanel.LoadConfigs(BpbPanel.Dir(Paths.Root)).Count} کانفیگ ذخیره‌شده • پنل خودتان روی کلادفلر؛ مستقیم نیست"); // 0.12.2-pro-panels
 				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
@@ -1505,18 +1467,18 @@ internal sealed class MainForm : Form
 
 	// ─────────────── 0.12.2 اتصال سریع بدون اسکن به پشتیبان گرم (FastReconnect / WarmPlan) ───────────────
 	enum Fast { NotUsed, Switched, Failed, Gone }
-	/// <summary>The user's choice this connection was raced with (mode, Psiphon country, exits / routes / countries, chosen BPB config).</summary>
+	/// <summary>The user's choice this connection was raced with (mode, Psiphon country, exits / routes / countries).</summary>
 	string connChoice;
 	/// <summary>
 	/// Everything a user picks that decides which methods / configs may carry the traffic: mode, Psiphon country, methods.txt choices
-	/// (exits, routes, their countries, free-config country, TLS / DNS / strategy) without the scan-time settings, and the chosen BPB config.
+	/// (exits, routes, their countries, free-config country, TLS / DNS / strategy) without the scan-time settings.
 	/// </summary>
 	string ChoiceKey(Mode m)
 	{
 		try
 		{
 			var lines = Methods.Lines().Where(l => !l.StartsWith("scan.budget=") && !l.StartsWith("connect.wait=") && !l.StartsWith("scan.kind="));
-			return $"{(int)m}|{region.SelectedIndex}|{string.Join("|", lines)}|bpb={BpbPro.LoadChosen(BpbPanel.Dir(Paths.Root))}";
+			return $"{(int)m}|{region.SelectedIndex}|{string.Join("|", lines)}";
 		}
 		catch { return null; }
 	}
@@ -1753,7 +1715,6 @@ internal sealed class MainForm : Form
 			// 0.11.6 exit-prefs: توضیح حالت مستقیم بر اساس راه خروج انتخاب‌شده (با سرور هرگز «مستقیم» نامیده نمی‌شود)
 			// 0.12.2-ui: the free-config / BPB exits get their own note (were described as NAT64 / IPv6 before)
 			outlineNote.Text = br == Methods.FreeRoute ? $"خروج از سرورهای عمومی «کانفیگ رایگان» از داخل {(dm ? "ByeDPI" : "راهبرد عبور")}؛ این راه مستقیم نیست."
-				: br == Methods.BpbRoute ? $"خروج از کانفیگ‌های پنل BPB خودتان از داخل {(dm ? "ByeDPI" : "راهبرد عبور")}؛ این راه مستقیم نیست. کانفیگ را پایین‌تر انتخاب کنید."
 				: dm && br == "direct" ? "اتصال مستقیم واقعی: فقط اینترنت خود شما با شکستن فیلتر؛ بی‌هیچ سروری."
 				: dm && br == "race" ? "خودکار: مستقیم بی‌سرور، Psiphon و" + (Tunnel.HasIPv6() ? " NAT64" : " (با IPv6) NAT64") + " با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد."
 				: dm && br == "psiphon" ? "خروج از سرورهای Psiphon؛ این راه مستقیم نیست. کشور خروج را پایین‌تر انتخاب کنید."
@@ -1767,10 +1728,7 @@ internal sealed class MainForm : Form
 		// v0.12.0: «ترکیبی» گزینهٔ اضافه ندارد؛ فقط توضیح یک‌خطی زیر تراشه‌ها
 		bool hy = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Hybrid;
 		if (hy) { outlineNote.Text = HybridNote; optTip.SetToolTip(outlineNote, "حالت ترکیبی: سایت‌ها و سرویس‌های گوگل فقط از مسیر گوگل (اتصال مستقیم و بی‌سرور به IPهای تمیز لبهٔ گوگل با شکستن TLS) می‌روند. برای بقیه، هر اتصال تازه هم‌زمان از مستقیم (ByeDPI، بی‌سرور) و WARP شروع می‌شود و راهی که زودتر واقعاً جواب داد برای آن سرویس تا پایان همین اتصال به خاطر سپرده می‌شود."); }
-		// 0.12.2-pro-panels: «کانفیگ‌های BPB» note (never «مستقیم») + how many configs are saved
-		bool bp = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Bpb;
-		if (bp) { int nb = BpbPanel.LoadConfigs(BpbPanel.Dir(Paths.Root)).Count; outlineNote.Text = BpbPanel.ModeNote + (nb == 0 ? " هنوز کانفیگی ندارید: «پنل‌ها»." : $" {nb} کانفیگ."); optTip.SetToolTip(outlineNote, "کانفیگ‌ها را در بخش «پنل‌ها» از پنل BPB خودتان دریافت کنید یا بچسبانید."); }
-		if (outlineNote != null) { outlineNote.Visible = ol || hy || bp; noteShown = ol || hy || bp; }
+		if (outlineNote != null) { outlineNote.Visible = ol || hy; noteShown = ol || hy; }
 		LoadRoutes();
 		Layout2();
 	}
@@ -1803,7 +1761,7 @@ internal sealed class MainForm : Form
 				rgShown[k + 1] = false;
 				if (rtShown[k])
 				{
-					var opts = Methods.Shown(k == 1 ? Methods.HybridDirectRoutes : Methods.WarpRoutes); // 0.12.2-ui: + BPB with the pro switch
+					var opts = k == 1 ? Methods.HybridDirectRoutes : Methods.WarpRoutes;
 					if (rt[k].Items.Count != opts.Length || rt[k].Items[opts.Length - 1] != opts[opts.Length - 1]) { rt[k].Items.Clear(); rt[k].Items.AddRange(opts); }
 					var sel = Methods.Find(opts, Methods.Route(slots[k].Route));
 					rt[k].SelectedItem = sel;
@@ -1831,60 +1789,8 @@ internal sealed class MainForm : Form
 				freeDesc.Text = fs.Hint; optTip.SetToolTip(freeDesc, fs.Desc + " — منبع: github.com/" + FreeConfig.Repo + " (MIT)");
 			}
 			if (freeCombo != null) freeLbl.Visible = freeCombo.Visible = freeDesc.Visible = freeShown;
-			LoadBpbPick(m);
 		}
 		finally { optLoading = was; }
-	}
-
-	/// <summary>
-	/// 0.12.2-ui: the «کانفیگ BPB» row is shown in «کانفیگ‌های BPB» and when a manual exit of this mode is «کانفیگ‌های BPB» (like «کشور کانفیگ» of
-	/// «کانفیگ رایگان»), only with «گزینه‌های حرفه‌ای».
-	/// </summary>
-	bool BpbPickOn(Mode m) => pro && (m == Mode.Bpb || RouteSlots(m).Any(x => Methods.Route(x.Route) == Methods.BpbRoute)
-		|| (m == Mode.Outline && Methods.Branch(false) == Methods.BpbRoute) || (m == Mode.Direct && Methods.Branch(true) == Methods.BpbRoute));
-	/// <summary>0.12.2-ui: fills the «کانفیگ BPB» row from the saved configs, their last results and the chosen one (no save).</summary>
-	void LoadBpbPick(Mode m)
-	{
-		if (bpbCombo == null) return;
-		var dir = BpbPanel.Dir(Paths.Root);
-		var links = BpbPanel.LoadConfigs(dir);
-		bpbCount = links.Count;
-		bpbShown = BpbPickOn(m);
-		bpbLbl.Visible = bpbCombo.Visible = bpbDesc.Visible = bpbShown;
-		if (!bpbShown) return;
-		bpbItems = BpbPro.PickItems(links, BpbPro.LoadResults(dir), DateTimeOffset.Now.Offset);
-		bool was = optLoading; optLoading = true;
-		try
-		{
-			bpbCombo.BeginUpdate(); bpbCombo.Items.Clear();
-			foreach (var it in bpbItems) bpbCombo.Items.Add(new Opt(it.Key, it.Title, it.Desc) { Tone = it.Tone });
-			bpbCombo.EndUpdate();
-			int i = BpbPro.PickIndex(bpbItems, BpbPro.LoadChosen(dir));
-			bpbCombo.SelectedIndex = i;
-			// no saved config: shown but disabled (only «خودکار»), with the hint where to add them
-			bpbCombo.Enabled = optsOn && links.Count > 0;
-			bpbDesc.Text = bpbItems[i].Desc; bpbDesc.ForeColor = links.Count == 0 ? Theme.Amber : bpbItems[i].Tone > 0 ? Theme.Green : bpbItems[i].Tone < 0 ? Theme.Red : Theme.Dim;
-			optTip.SetToolTip(bpbDesc, bpbItems[i].Tip); optTip.SetToolTip(bpbCombo, bpbItems[i].Tip);
-		}
-		finally { optLoading = was; }
-	}
-	/// <summary>0.12.2-ui: «کانفیگ BPB» changed → id\bpb\chosen.txt (from the next connection), «پنل‌ها» list follows.</summary>
-	void BpbPickChanged()
-	{
-		if (optLoading || loading || bpbCombo == null) return;
-		int i = bpbCombo.SelectedIndex; if (i < 0 || i >= bpbItems.Count) return;
-		var dir = BpbPanel.Dir(Paths.Root);
-		BpbPro.SaveChosen(dir, bpbItems[i].Key);
-		var link = i == 0 ? null : BpbPanel.LoadConfigs(dir).FirstOrDefault(l => BpbPanel.ServerKey(l) == bpbItems[i].Key);
-		Log(BpbPro.PickLog(link));
-		panels?.Refresh2();
-		UpdateRegion();
-	}
-	/// <summary>0.12.2-ui: log line at «اتصال»: the BPB config this connection uses.</summary>
-	string BpbPickNote()
-	{
-		var dir = BpbPanel.Dir(Paths.Root); var links = BpbPanel.LoadConfigs(dir); var ch = BpbPro.Chosen(dir, links);
-		return $"{BpbPanel.ModeTitle}: " + (ch == null ? $"{BpbPro.PickAuto} از {links.Count} کانفیگ" : $"کانفیگ انتخاب‌شده «{(string.IsNullOrWhiteSpace(ch.Name) ? "بی‌نام" : ch.Name.Trim())}» ({ch.Proto} {ch.Host}:{ch.Port})؛ اگر جواب ندهد به کانفیگ دیگری نمی‌رود");
 	}
 
 	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» changed (methods.txt free.country; from the next connection).</summary>
@@ -1921,29 +1827,9 @@ internal sealed class MainForm : Form
 	{
 		optsOn = on;
 		if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on;
-		if (bpbCombo != null) bpbCombo.Enabled = on && bpbCount > 0; // 0.12.2-ui: disabled without saved configs
 	}
-	/// <summary>0.12.2-pro-panels: «گزینه‌های حرفه‌ای» on/off. Off = 0.12.0: no tabs, no «پنل‌ها», no BPB chip, a chosen BPB mode → «خودکار».</summary>
-	void SetPro(bool on, bool save)
-	{
-		pro = on; Methods.Pro = on; // 0.12.2-ui: the «کانفیگ‌های BPB» exit only with the switch
-		if (save) BpbPanel.SavePro(Paths.Root, on);
-		proItem.Checked = on;
-		bpbChip.Visible = on; tabMain.Visible = tabPanels.Visible = on;
-		if (!on && mode.SelectedIndex == (int)Mode.Bpb) mode.SelectedIndex = 0;
-		if (!on) ShowSection(0);
-		if (save) Log(BpbPanel.ProTitle + (on ? ": روشن — بخش «پنل‌ها» و حالت «کانفیگ‌های BPB»" : ": خاموش"));
-		UpdateRegion(); // 0.12.2-ui: exit lists gain / lose «کانفیگ‌های BPB», the «کانفیگ BPB» row follows
-		Layout2();
-	}
-	/// <summary>0.12.2-pro-panels: 0 = main screen, 1 = «پنل‌ها» (tab icons; the body and the panels page swap places).</summary>
-	void ShowSection(int k)
-	{
-		section = pro ? k : 0;
-		if (panels != null) { panels.Bounds = body.Bounds; panels.Visible = section == 1; if (section == 1) { panels.Refresh2(); panels.BringToFront(); } }
-		body.Visible = section == 0;
-		tabMain.Selected = section == 0; tabPanels.Selected = section == 1; tabMain.Invalidate(); tabPanels.Invalidate();
-	}
+	/// <summary>0.12.3: saved mode index → mode; out of range (the removed «کانفیگ‌های BPB» = 9) = «خودکار» (was clamped to the last mode).</summary>
+	internal static int SavedMode(int saved, int count) => saved >= 0 && saved < count ? saved : 0;
 	bool loading;
 	void LoadSettings()
 	{
@@ -1954,8 +1840,7 @@ internal sealed class MainForm : Form
 		try
 		{
 			var s = s0 ?? throw new FileNotFoundException();
-			mode.SelectedIndex = Math.Min(int.Parse(s[0]), ModeNames.Length - 1);
-			if (int.Parse(s[0]) == (int)Mode.Bpb) mode.SelectedIndex = (int)BpbPanel.Effective(int.Parse(s[0]), pro, mode.Items.Count); // 0.12.2-pro-panels
+			mode.SelectedIndex = SavedMode(int.Parse(s[0]), ModeNames.Length); // 0.12.3: a saved removed mode (9 = «کانفیگ‌های BPB») → «خودکار»
 			irDirect = s[1] == "1";
 			if (s.Length > 2) { int i = Array.FindIndex(Regions, x => x.Code == s[2]); if (i >= 0) region.SelectedIndex = i; }
 		}

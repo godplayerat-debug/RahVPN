@@ -136,15 +136,8 @@ internal static class SingBoxConfig
 	/// <param name="cfPort">0.12.0-cf: SOCKS port of the Cloudflare front (rah-outline -mode cf) of a method combined with «مسیر کلادفلر»; TCP 80/443 to
 	/// Cloudflare's published ranges (CfPlan.Ranges) goes there (clean Cloudflare edge + ByeDPI, the method's tunnel on failure), the rest to proxy.
 	/// After the own-engine / app / private / foreign-exit / split / Iran rules; not in «only these through the tunnel» (other apps stay direct). 0 = off.</param>
-	/// <summary>
-	/// 0.12.2-pro-panels (owner field log 15:47, «کانفیگ‌های BPB»: TUN up, then 0/3 answers and «DNS نه» → E203, with exit CF and with exit DE):
-	/// the system's DNS went to «dns-remote» = DoH to 1.1.1.1 through the method's SOCKS. Through a BPB worker that never works: a Worker cannot
-	/// open a socket to a Cloudflare IP, BPB re-sends the connection to its proxy IP (another server: TLS for 1.1.1.1 fails there —
-	/// AuthenticationException / timeout in the field log; offline repro in workerd with the bundled worker.js v5.1.1: «1.1.1.1:443» refused →
-	/// retry «bpb.yousef.isegaro.com:443»), so no name resolved inside the tunnel. The BPB engine's remote DNS is Google's DoH on 8.8.8.8 —
-	/// not Cloudflare, so the worker dials it itself (same check for «8.8.8.8:443» in workerd: dialed directly).
-	/// </summary>
-	internal const string BpbRemoteDns = "8.8.8.8", RemoteDns = "1.1.1.1";
+	/// <summary>Server of «dns-remote» (DoH through the method's SOCKS).</summary>
+	internal const string RemoteDns = "1.1.1.1";
 	/// <summary>
 	/// 0.12.2-pro-panels: the server names an xray method dials (BPB: «*.workers.dev», a clean domain such as www.speedtest.net; free configs:
 	/// any domain) → a DNS rule to «dns-engine» (the uplink's resolver, outside the TUN). xray resolves them through Windows' DNS client (the
@@ -165,7 +158,7 @@ internal static class SingBoxConfig
 		return l.Count > 0 ? l.ToArray() : null;
 	}
 
-	/// <param name="remoteDns">0.12.2-pro-panels: server of «dns-remote» (through the method); null = 1.1.1.1 (BPB: <see cref="BpbRemoteDns"/>).</param>
+	/// <param name="remoteDns">0.12.2-pro-panels: server of «dns-remote» (through the method); null = 1.1.1.1.</param>
 	/// <param name="engineHosts">0.12.2-pro-panels: server names of the method's own engine, resolved outside the TUN (<see cref="ServerDomains"/>).</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,

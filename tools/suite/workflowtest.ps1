@@ -69,7 +69,7 @@ foreach ($blk in $blocks) {
     }
   }
 }
-Ok 'the sharded mutant calls were found (pro, bpb, tel)' ($nShard -ge 3) "$nShard"
+Ok 'the sharded mutant calls were found (bpb, tel; 0.12.3: pro removed with the BPB panel)' ($nShard -ge 2) "$nShard"
 if ($script:fail -gt 0) { "FAILED $script:fail"; exit 1 }
 'ALL OK'
 exit 0

@@ -134,14 +134,6 @@ internal enum TunPath
 	/// پس خروجی معیار نیست؛ اثبات عبور = شمارندهٔ اتصال موتور بعد از بالا آمدن TUN بالا رفته باشد + جواب واقعی.
 	/// </summary>
 	Hybrid,
-	/// <summary>
-	/// 0.12.2-pro-panels (owner field log 15:47, E203 in «کانفیگ‌های BPB» with exit CF and with exit DE/WAW): xray over the user's own BPB
-	/// worker. A Cloudflare Worker cannot open a socket to a Cloudflare IP; BPB re-sends such a connection to its proxy IP (another server),
-	/// so the 1.1.1.1 trace target (no SNI → TLS lands on the proxy IP: AuthenticationException / timeout) never answers and the Cloudflare
-	/// trace answers only while the proxy IP works. Psiphon exit rule for a trace (any exit but your own IP / Iran); the non-Cloudflare 204
-	/// by name (DNS through the tunnel answered too) also passes, like the engine check (BpbPanel.WorkerLoc «CF»). Targets = TunProbe.BpbTargets.
-	/// </summary>
-	Bpb,
 }
 
 /// <summary>یک درخواست آزمون از داخل TUN.</summary>
@@ -170,10 +162,6 @@ internal static class TunProbe
 	// با HTTPS نام در SNI است و همان راهی را می‌رود که مرورگر می‌رود.
 	internal static readonly string[] Targets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
 	/// <summary>نگهبان (هر ۵ ثانیه، PassesDataAsync): trace کلادفلر و generate_204 گوگل، هر دو HTTPS.</summary>
-	/// <summary>0.12.2-pro-panels: TUN check targets of «کانفیگ‌های BPB» (TunPath.Bpb): no 1.1.1.1 (a Cloudflare IP: the worker sends it to its proxy IP).</summary>
-	internal static readonly string[] BpbTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
-	/// <summary>0.12.2-pro-panels: the targets the TUN check of a path uses.</summary>
-	internal static string[] TargetsFor(TunPath p) => p == TunPath.Bpb ? BpbTargets : Targets;
 	internal static readonly string[] WatchTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
 	/// <summary>IP واقعی پیش از تونل (بدون تونل در ایران): HTTP و HTTPS هر دو، چون هر کدام ممکن است بسته باشد.</summary>
 	internal static readonly string[] RealIpTargets = { "http://www.cloudflare.com/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace" };
@@ -242,14 +230,14 @@ internal static class TunCheck
 	/// <remarks>0.12.0-free-route (field log 2026-12-22, «کانفیگ رایگان» NL/FR: 24/24 answers, exit NL, still E203 «خروجی نه IP روش برنده بود
 	/// نه وارپ»): the free xray balances the best + 3 warm backups, so the system traffic may leave from a backup server (another IP of the same
 	/// country) — the Psiphon rule (any exit that is not the user's own IP, not Iran) fits it, not «exactly the race IP».</remarks>
-	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false, bool bpb = false)
-		=> hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : bpb ? TunPath.Bpb : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
-	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon || p == TunPath.Bpb ? 60 : p == TunPath.Engine || p == TunPath.Hybrid ? 55 : 25) * 1000;
+	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false)
+		=> hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
+	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid ? 55 : 25) * 1000;
 	/// <summary>
 	/// 0.12.2-pro-panels (owner field log 15:47: «آزمون عبور ترافیک سیستم (Psiphon)» in «کانفیگ‌های BPB»): the log label of the check, by the
-	/// method — the enum name «Psiphon» was printed for every xray method (free configs and BPB) that shares the Psiphon exit rule.
+	/// method — the enum name «Psiphon» was printed for every xray method (free configs) that shares the Psiphon exit rule.
 	/// </summary>
-	internal static string Label(TunPath p, bool free = false) => p == TunPath.Bpb ? "BPB" : p == TunPath.Psiphon && free ? "کانفیگ رایگان" : p.ToString();
+	internal static string Label(TunPath p, bool free = false) => p == TunPath.Psiphon && free ? "کانفیگ رایگان" : p.ToString();
 
 	internal const string CritAnswer = "معیار پاسخ", CritExit = "معیار خروجی", CritEngine = "معیار شمارندهٔ موتور", CritDns = "معیار DNS";
 
@@ -282,7 +270,6 @@ internal static class TunCheck
 					return null; // IP دروازه (ممکن است با IP مسابقه فرق کند: چند IPv4 خروجی یا دروازهٔ دیگر)
 				}
 			case TunPath.Psiphon:
-			case TunPath.Bpb:
 				// Psiphon هر بار ممکن است از سرور دیگری خارج شود (E203 کاذب در 0.10.6)؛ کافی است IP با IP واقعی فرق کند
 				if (race != null && now.Ip == race.Ip) return null;
 				if (before == null || string.IsNullOrEmpty(before.Ip)) return null; // IP واقعی نامعلوم؛ خروجی ایرانی بالاتر رد شد
@@ -312,7 +299,6 @@ internal static class TunCheck
 		if (p == null || !p.Answered) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
 		string w = p.Trace != null ? Judge(path, foreign, nat64, race, before, p.Trace, conns0, conns1)
 			: path == TunPath.Engine || path == TunPath.Hybrid ? EngineCheck(conns0, conns1)
-			: path == TunPath.Bpb ? null // 204 through the worker itself (exit = its Cloudflare egress); by IP only once DNS answered (below)
 			: CritExit + ": جواب بدون اطلاعات خروجی (منتظر trace)";
 		if (w != null) return w;
 		if (!p.ViaName && !dnsOk) return CritDns + ": DNS سیستم از داخل تونل هنوز جواب نداده";

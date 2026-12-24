@@ -174,65 +174,14 @@ static class UiTest
 			Ok("content that fits: no thumb, not marked scrollable", !sb.Scrollable && sb.Text == "" && sb.Offset == 0);
 		}
 
-		Console.WriteLine("── 0.12.2-pro-panels (owner screenshot 15:5x, dark theme): «پنل‌ها» rows not cut, themed list ──");
+		Console.WriteLine("── 0.12.3: BPB panel removed — saved 0.12.2 values load safely ──");
 		{
-			// «انتخاب کانفیگ»: owner-drawn two-line rows in the theme's colours, nothing wider than the list
-			var list = new ConfigList { Size = new Size(PanelsPage.RowWidth, 4 * ConfigList.RowH + 2), BackColor = Theme.Surface, ForeColor = Theme.Fg, Font = Theme.F(8.5f) };
-			list.Items.Add("○ " + BpbPro.AutoTitle);
-			var lk = new FreeConfig.Link { Proto = "vless", Host = "ja3sax9x.godplayerat.workers.dev", Port = 443, Name = "💦 1. VLESS - Domain : 443", Raw = "vless://u@ja3sax9x.godplayerat.workers.dev:443#x" };
-			var (top, bottom) = BpbPro.RowLines(1, lk, new BpbPro.Result { Ok = true, Ms = 412, At = 1798027620, Detail = "DE" }, TimeSpan.FromHours(3.5));
-			list.Items.Add(new ConfigList.Row { Top = top, Bottom = bottom, Tip = BpbPro.RowTip(lk), Tone = 1, Chosen = true });
-			var lk2 = new FreeConfig.Link { Proto = "trojan", Host = "104.21.76.172", Port = 2096, Name = "IPv4 : 2096", Raw = "trojan://p@104.21.76.172:2096#y" };
-			var (top2, bottom2) = BpbPro.RowLines(2, lk2, new BpbPro.Result { Ok = false, Detail = "از داخل Xray جواب نداد" }, TimeSpan.FromHours(3.5));
-			list.Items.Add(new ConfigList.Row { Top = top2, Bottom = bottom2, Tip = BpbPro.RowTip(lk2), Tone = -1 });
-			using var b = Render(list, Theme.Bg, false); Save(b, "bpb-config-list");
-			int inner = list.ClientSize.Width - 2 * ConfigList.Pad;
-			int wTop = TextRenderer.MeasureText("● " + top, list.Font).Width, wBot = TextRenderer.MeasureText(bottom2, list.Font).Width;
-			Ok("REPRO longest row lines fit the list width (owner: «…workers.dev:443» / «IPv4 : 443 · vless…» cut on both sides)", wTop <= inner && wBot <= inner, $"top {wTop} px, bottom {wBot} px, room {inner} px");
-			Ok("rows are two lines high (address / result)", list.ItemHeight == ConfigList.RowH && ConfigList.RowH >= 2 * TextRenderer.MeasureText("Ag", list.Font).Height - 4, $"{list.ItemHeight} px");
-			bool darkBg = true; for (int i = 0; i < 3; i++) { var c = b.GetPixel(2, i * ConfigList.RowH + 4); if (Math.Abs(Lum(c) - Lum(Theme.Surface)) > 12) darkBg = false; }
-			Ok("REPRO row background is the dark theme surface, not white", darkBg, b.GetPixel(2, ConfigList.RowH + 4).ToString());
-			int green = 0; for (int y = ConfigList.RowH + ConfigList.RowH / 2; y < 2 * ConfigList.RowH - 2; y++) for (int x = 0; x < b.Width; x++) { var c = b.GetPixel(x, y); if (c.G > 120 && c.R < 100) green++; }
-			int red = 0; for (int y = 2 * ConfigList.RowH + ConfigList.RowH / 2; y < 3 * ConfigList.RowH - 2; y++) for (int x = 0; x < b.Width; x++) { var c = b.GetPixel(x, y); if (c.R > 180 && c.G < 110) red++; }
-			Ok("second line drawn: ✓ result green, ✗ result red", green > 20 && red > 20, $"green {green}, red {red}");
-			Ok("no horizontal scrollbar on the list", (GetWindowLong(list.Handle, -16) & 0x00100000) == 0);
-			// 0.12.2-ui polish: the chosen mark of a config row sits at the RIGHT edge (RTL, like «● خودکار»), not left of the left-to-right address
-			int markR = 0, markL = 0;
-			for (int y = ConfigList.RowH + 2; y < ConfigList.RowH + ConfigList.RowH / 2; y++)
-				for (int x = 0; x < b.Width; x++) { var c = b.GetPixel(x, y); if (Math.Abs(c.R - Theme.Accent.R) < 40 && Math.Abs(c.G - Theme.Accent.G) < 40 && Math.Abs(c.B - Theme.Accent.B) < 40 && Lum(c) > Lum(Theme.Surface) + 30) { if (x >= b.Width - 3 * 24) markR++; else markL++; } }
-			Ok("REPRO chosen mark ● at the right edge of its row (uitest render: «● 1. vless …» had it on the left, the ✓ line on the right)", markR > 6 && markR > 3 * markL, $"right {markR} px, elsewhere {markL} px (text fringes)");
-
-			// the whole «پنل‌ها» page at the main window's body size: every control inside the page, no native scrollbar
-			var page = new PanelsPage(_ => { }) { Bounds = new Rectangle(0, 0, PanelsPage.PageWidth, 560), Visible = true };
-			var host = new Host { RightToLeft = RightToLeft.Yes, BackColor = Theme.Bg, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), FormBorderStyle = FormBorderStyle.None, Size = new Size(PanelsPage.PageWidth + 20, 580), Opacity = 0 };
-			host.Controls.Add(page); host.Show(); page.Refresh2(); Application.DoEvents();
-			var pr = page.RectangleToScreen(new Rectangle(Point.Empty, page.Size));
-			var outside = new System.Collections.Generic.List<string>(); var native = new System.Collections.Generic.List<string>();
-			var fullL = new System.Collections.Generic.List<int>(); var fullR = new System.Collections.Generic.List<int>(); var empty = new System.Collections.Generic.List<string>();
-			void Walk(Control c)
-			{
-				foreach (Control x in c.Controls)
-				{
-					if (!x.Visible) continue;
-					var r = c.RectangleToScreen(x.Bounds); int l = Math.Min(r.Left, r.Right), rt = Math.Max(r.Left, r.Right);
-					// inside the page and clear of the themed scroll thumb on the left (ScrollBody.ThumbX..ThumbX+ThumbW)
-					if (x.Width > 0 && !(x is ScrollThumb) && !(x is ScrollBody) && !(x.Parent is ScrollBody) && x.Name != "panelsFlow" && (l < pr.Left + ScrollBody.ThumbX + ScrollBody.ThumbW || rt > pr.Right)) outside.Add($"{x.GetType().Name} «{x.Text}» {l - pr.Left}..{rt - pr.Left}");
-					if (!(x is ListBox) && !(x is TextBox) && (GetWindowLong(x.Handle, -16) & 0x00300000) != 0) native.Add(x.GetType().Name + " " + x.Name);
-					if (x.Width == PanelsPage.RowWidth && x.Parent?.Name == "panelsFlow") { fullL.Add(l - pr.Left); fullR.Add(pr.Right - rt); }
-					if (x is Label && !(x is LinkLabel) && x.Text == "") empty.Add(x.Name == "" ? "label" : x.Name);
-					Walk(x);
-				}
-			}
-			Walk(page);
-			using (var pb = new Bitmap(page.Width, page.Height)) { page.DrawToBitmap(pb, new Rectangle(0, 0, page.Width, page.Height)); Save(pb, "panels-page", 2); }
-			Ok("REPRO every «پنل‌ها» control lies inside the page, clear of the scroll thumb (334 px rows in a 329 px area were cut on the left/right)", outside.Count == 0, string.Join("; ", outside.Take(6)));
-			Ok("REPRO no native (light) scrollbar on the «پنل‌ها» page (themed ScrollBody)", native.Count == 0, string.Join("; ", native));
-			// 0.12.2-ui polish (gui shots 51530504359: rows at x 16..338 = 16 px on the left, 40 px on the right)
-			int ml = fullL.Count > 0 ? fullL.Min() : -1, mr = fullR.Count > 0 ? fullR.Min() : -1;
-			Ok("REPRO full-width «پنل‌ها» rows have the same margin on both sides (≥ 16 px on the left, clear of the thumb)", fullL.Count >= 3 && ml >= 16 && Math.Abs(ml - mr) <= 2 && fullL.Max() - ml <= 2 && fullR.Max() - mr <= 2,
-				$"{fullL.Count} rows, left {ml}..{(fullL.Count > 0 ? fullL.Max() : -1)} px, right {mr}..{(fullR.Count > 0 ? fullR.Max() : -1)} px");
-			Ok("REPRO no empty status line takes room on «پنل‌ها» (gap under «بررسی توکن»)", empty.Count == 0, string.Join("; ", empty));
-			host.Controls.Remove(page); host.Close();
+			Ok("REPRO saved mode 9 (the removed «کانفیگ‌های BPB») loads as «خودکار», not the last mode («کانفیگ رایگان»)", MainForm.SavedMode(9, 9) == 0, MainForm.SavedMode(9, 9).ToString());
+			Ok("saved modes 0..8 load unchanged; negative → «خودکار»", Enumerable.Range(0, 9).All(i => MainForm.SavedMode(i, 9) == i) && MainForm.SavedMode(-1, 9) == 0);
+			Ok("Mode has no BPB member (9 modes)", Enum.GetNames(typeof(Mode)).Length == 9 && !Enum.GetNames(typeof(Mode)).Any(n => n.IndexOf("bpb", StringComparison.OrdinalIgnoreCase) >= 0));
+			var lists = new[] { Methods.Branches, Methods.DirectModeBranches, Methods.WarpRoutes, Methods.HybridDirectRoutes };
+			Ok("no exit list offers «کانفیگ‌های BPB»", lists.All(l => l.All(o => o.Id != "bpb" && o.Title.IndexOf("BPB", StringComparison.Ordinal) < 0)));
+			Ok("a saved «bpb» exit runs as the list's first option", lists.All(l => Methods.Effective(l, "bpb") == l[0].Id) && Methods.Effective(Methods.Branches, "psiphon") == "psiphon");
 		}
 
 		Console.WriteLine(fail == 0 ? "UI TEST OK" : $"UI TEST FAILED ({fail})");
