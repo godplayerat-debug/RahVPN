@@ -511,7 +511,7 @@ namespace Rah
 				&& FreeProbe.HsSummary(new[] { 10, 20 }) == "" && FreeProbe.HsSummary(null) == "");
 			// real sockets: a closed local port is refused (Windows and Linux both answer RST on loopback)
 			var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); int closed = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop();
-			int rf = await FreeProbe.HandshakeAsync("127.0.0.1", closed, null, 2000, CancellationToken.None);
+			int rf = await FreeProbe.HandshakeAsync("127.0.0.1", closed, null, 8000, CancellationToken.None); // Windows answers a closed loopback port after ~2 s of SYN retries
 			Ok("Q1 real: closed local port → refused (was a bare -1)", rf == FreeProbe.HsRefused, rf.ToString());
 			// a TCP server that closes right after accept: TLS handshake cut
 			var l2 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l2.Start(); int cut = ((System.Net.IPEndPoint)l2.LocalEndpoint).Port;
