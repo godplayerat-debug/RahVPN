@@ -110,3 +110,7 @@ shots-only workflow (not rahvpn.yml), CI sharding/caching (6), workflowtest, the
 
 ## Update 2026-12-24 11:30 (agent ui-round-3)
 - UI polish done + after-shots (ui-shots/after/), ci-speed merged (33abbbd), EXPECTED_MUTANTS_TOTAL 1166. Next: full CI (no [skip ci]), zips → /workspace/rahvpn/out/.
+
+## Update 2026-12-24 12:05 (agent ui-round-3)
+- Full CI «RahVPN build and test» 51535381186 on ae44840 started (the one full run). If it fails: fix, push without [skip ci] again, rerun until green.
+  Then zips x64 / arm64 / universal → /workspace/rahvpn/out/ + SHA256SUMS.txt, HANDOFF entry, delete branch tmp/ui-shots-0.12.2.
