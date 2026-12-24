@@ -144,3 +144,9 @@ NOT verified: real network (no Windows here); GUI engine-kill gate (≤ 5 s) mus
 - Local: racetest ALL OK, racemutants 277/277 killed (58 new fast-*), workflowtest ALL OK, app + uitest build OK. ci-gate EXPECTED_MUTANTS_TOTAL 1224.
 - Full CI «RahVPN build and test» started on the commit after this line's commit (see HANDOFF STATUS LOG for the run id / result). If it fails: fix, push
   without [skip ci], rerun until green; then zips x64 / arm64 / universal → /workspace/rahvpn/out/ + SHA256SUMS.txt.
+
+## Update 2026-12-24 18:00 (agent fast-reconnect-2) — ROUND DELIVERED
+- Full CI 51595839519 on 9fee16c GREEN (attempt 2; attempt 1 = arm64 artifact-upload hang only). ci-gate 1224/1224 killed. Zips + SHA256SUMS.txt in
+  /workspace/rahvpn/out/ (sha256 in HANDOFF STATUS LOG). App log version: 0.12.2+9fee16c.
+- Next: owner field test on a real Windows network — kill sing-box / the engine / stall the tunnel and check the log lines «ترمیم با اتصال سریع بدون اسکن …»,
+  «اتصال سریع به پشتیبان گرم i/n … وصل شد ✓», [E152] fallback to the full scan, and Wi-Fi off → «منتظر شبکه» without spending backups.

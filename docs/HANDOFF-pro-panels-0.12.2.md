@@ -1,7 +1,7 @@
 # HANDOFF — Pro options + Panels (BPB) — branch feature/pro-panels-0.12.2
 
 Created 2026-12-22 22:27 Tehran (+03:30). Base = feature/android-0.12.0 head (= 0.12.0 release code: Windows 0f5f22e content, Android ea4ffcd).
-STATUS (2026-12-24 17:45): fast reconnect to warm backup round — see NEXT «ROUND 2026-12-24 16:05». Earlier: Windows FINAL 0.12.2+c1f1b01 (2026-12-23 21:20): full CI 51383072680 GREEN (all 11 jobs), x64/arm64/universal zips in /workspace/work/pro-panels-0.12.2/win-final/ (sha256 in STATUS LOG). Next: owner field test of BPB stage 2 (see NEXT); Android still open.
+STATUS (2026-12-24 18:00): fast reconnect to warm backup round DELIVERED — Windows 0.12.2+9fee16c, full CI 51595839519 GREEN (attempt 2: only windows-arm64 rerun after an artifact-upload hang), zips in /workspace/rahvpn/out/ (sha256 in STATUS LOG). See NEXT «ROUND 2026-12-24 16:05». Next: owner field test (fast reconnect + BPB stage 2); Android still open.
 
 ## Shared decisions (Windows worker, 2026-12-22 22:40; Android agent: follow these exactly)
 Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workflows/rahvpn.yml, root docs) on THIS branch; Android (android/**,
@@ -218,6 +218,14 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 18:00 (Windows, agent fast-reconnect-2): full CI «RahVPN build and test» **51595839519** on **9fee16c** GREEN, all 26 jobs (build-test, unit-go/race×5/cf/free/pro×5/stab×3,
+  worker-test, gui×4, ci-gate, windows-arm64, windows-universal, suite-report). ci-gate: **1224 mutants killed = 1224**, 0 survivors (race 277 incl. 58 fast-*,
+  pro 348, bpb 47, tel 63, …). Attempt 1: every test job green, windows-arm64 tests + GUI ARM connect + package green but actions/upload-artifact of the arm64
+  zip hung ~13 min then failed and the job hit its 30-min timeout (cancelled, universal skipped) = infra flake, no code change → «re-run failed jobs» (attempt 2)
+  green. Built version 0.12.2+9fee16c1993b47da20453436b0dd061b57b344cc (app log «نسخهٔ برنامه: 0.12.2+9fee16c»). Zips → /workspace/rahvpn/out/ + SHA256SUMS.txt:
+  x64 RahVPN-0.12.2-test-Windows-x64.zip a15393c1c6e16bba2870b28e1106568e91303330a58c51c73fded339c8dcc836 (70591883 B);
+  arm64 RahVPN-0.12.2-test-Windows-arm64.zip 00c06fe1fab3eafd4f2abcf7af7b7d99515003c3bb83f9bd39f288c1d3bce88d (67388807 B);
+  universal RahVPN-0.12.2-test-Windows.zip 272cf1efb9b734375360f999c3a48ae7ae95dd37595c77712632837c3aac8be9 (134783285 B).
 - 2026-12-24 18:20 (Windows, agent fast-reconnect): CI 51592487490 on 595992d: every job green except (1) unit-pro 0/5 — promutant eng-bpb-hosts-not-set
   SURVIVED: protest checks eng.Contains("ServerHosts = FreeConfig.EngineHosts(use);") and the new RotateWarm had the same text (x.ServerHosts = …(use)) →
   RotateWarm's list renamed «rot» (killed locally again, protest ALL PRO CHECKS OK); (2) gui (app) hybrid app test «Google through the TUN did not take
