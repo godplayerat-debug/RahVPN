@@ -102,20 +102,20 @@ $mutants = [ordered]@{
   'eng-no-log' = @('eng', '			foreach (var line in o.Lines) FreeLog?.Report(line);' + "`n", '')
   'eng-system-proxy' = @('eng', 'new System.Net.Http.HttpClientHandler { UseProxy = false }', 'new System.Net.Http.HttpClientHandler()')
   'eng-title-direct' = @('eng', 'internal string BaseTitle => Free ? "کانفیگ رایگان" :', 'internal string BaseTitle => Free ? "مستقیم" :')
-  'eng-no-xray-check' = @('eng', '		if (mode == Mode.Free && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs' + "`n", '')
+  'eng-no-xray-check' = @('eng', '		if ((mode == Mode.Free || mode == Mode.Fenix) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe");', '		if ((mode == Mode.Fenix) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe");')
   'ui-no-chip' = @('mf', '("کانفیگ رایگان", 8), ', '')
   'ui-third-row' = @('mf', 'var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c2 + 8), 610, c2, 34);', 'var r = new Rectangle(18 + (k % 4) * (c4 + 8), 530 + (k / 4) * 40, c4, 34);')
   'ui-row-everywhere' = @('mf', 'freeShown = freeCombo != null && (m == Mode.Free || freeExit);', 'freeShown = freeCombo != null;')
   'ui-row-not-laid-out' = @('mf', '		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs' + "`n", '')
   'ui-country-not-saved' = @('mf', '		Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? "";' + "`n", '')
   'ui-shown-not-saved' = @('mf', 'var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));', 'var fs = FreeCountries[0];')
-  'ui-not-locked' = @('mf', 'new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Concat(rt', 'new Control[] { optBranch, optStrat, optDns }.Concat(rt')
+  'ui-not-locked' = @('mf', 'new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo)', 'new Control[] { optBranch, optStrat, optDns }.Append(torCombo)')
   'ui-mode-name-direct' = @('mf', '"کانفیگ رایگان (سرورهای عمومی Xray)",', '"کانفیگ رایگان (مستقیم)",')
   'ui-no-attribution' = @('mf', 'منبع github.com/{FreeConfig.Repo} (MIT)', 'منبع')
   'ui-connecting-generic' = @('ui', '		Mode.Free => "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…",' + "`n", '')
   'ci-no-licence' = @('yml', "'Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') {", ") {")
   'ci-no-xray-test' = @('yml', '"XRAY REJECTED FREE $($c.Name)"', '"XRAY REJECTED $($c.Name)"')
-  'ci-zip-without-free' = @('yml', 'unit-stab, unit-cf, unit-free]   # the universal', 'unit-stab, unit-cf]   # the universal')
+  'ci-zip-without-free' = @('yml', 'unit-stab, unit-cf, unit-free, unit-fenixtor]   # the universal', 'unit-stab, unit-cf, unit-fenixtor]   # the universal')
 }
 $proj = 'tools/freetest/freetest.csproj'
 $cfg = 'NuGet.Config'

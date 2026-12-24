@@ -499,7 +499,7 @@ namespace Rah
 			Ok("engine: best + backups config on the engine port", eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia), new UTF8Encoding(false));") && eng.Contains("Candidate(bool free, string name = \"free\", int port = FreeConfig.EnginePort, int dialVia = 0)") && eng.Contains("Name = name; Port = port; Free = free; exe = \"xray.exe\"; freeDialVia = dialVia;"));
 			Ok("engine: exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(cc, t.Loc))"));
 			Ok("engine: stage lines in the log", eng.Contains("foreach (var line in o.Lines) FreeLog?.Report(line);") && eng.Contains("Candidate.FreeLog = log;"));
-			Ok("engine: xray.exe required for the mode", eng.Contains("if (mode == Mode.Free && !File.Exists(Paths.Engine(\"xray.exe\"))) throw new RahException(Err.EngineMissing, \"xray.exe\");"));
+			Ok("engine: xray.exe required for the mode", eng.Contains("if ((mode == Mode.Free || mode == Mode.Fenix) && !File.Exists(Paths.Engine(\"xray.exe\"))) throw new RahException(Err.EngineMissing, \"xray.exe\");"));
 			Ok("engine: real IO (raw GitHub/jsDelivr without system proxy, TLS handshake, Cloudflare trace, 256 KB download)", eng.Contains("new System.Net.Http.HttpClientHandler { UseProxy = false }")
 				&& eng.Contains("Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),") && eng.Contains("Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),")
 				&& eng.Contains("Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));
@@ -512,14 +512,14 @@ namespace Rah
 			Ok("ui: country row only in this mode", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || freeExit);") && mf.Contains("if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc);"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));
-			Ok("ui: locked while connecting", mf.Contains("new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Concat(rt"));
+			Ok("ui: locked while connecting", mf.Contains("new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo)"));
 			Ok("ui: «خودکار» first in the list", mf.Contains("new[] { new Opt(\"\", FreeConfig.Title(\"\"),"));
 			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:"));
 			Ok("ui: source + licence named in the log", mf.Contains("منبع github.com/{FreeConfig.Repo} (MIT)"));
 			string yml = Src(root, ".github/workflows/rahvpn.yml");
 			Ok("CI: licence shipped and checked in the package", yml.Contains("Copy-Item licenses/Free-v2ray-Configs-LICENSE.txt engines/Free-v2ray-Configs.LICENSE-MIT.txt -Force") && yml.Contains("'Free-v2ray-Configs.LICENSE-MIT.txt'"));
 			Ok("CI: generated configs accepted by the real xray.exe", yml.Contains("RAH_FREE_CFGOUT") && yml.Contains("XRAY REJECTED FREE"));
-			Ok("CI: freetest + mutants job gates the universal zip", yml.Contains("./tools/freemutants.ps1") && yml.Contains("unit-free]"));
+			Ok("CI: freetest + mutants job gates the universal zip", yml.Contains("./tools/freemutants.ps1") && yml.Contains("unit-free, unit-fenixtor]"));
 		}
 
 		/// <summary>
