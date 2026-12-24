@@ -35,6 +35,39 @@ internal static class NetWatch
 	internal static string UplinkId => uplinkId;
 	internal static string UplinkName => uplinkName;
 
+	// ── 0.12.1: which network this is (Wi-Fi SSID of the uplink adapter; null for wired / mobile) for «بهترین روش روی این شبکه» ──
+	static volatile string ssid; static volatile string ssidFor;
+	internal static string Ssid => ssidFor != null && ssidFor == uplinkId ? ssid : null;
+	/// <summary>Key of this network in NetMemory (adapter + SSID hash).</summary>
+	internal static string NetKey => NetMemory.Key(uplinkId, Ssid);
+	/// <summary>What the user sees for this network.</summary>
+	internal static string NetLabel => NetMemory.Label(uplinkName, Ssid);
+	/// <summary>Raised (thread pool) when the SSID of the uplink is known / changed.</summary>
+	internal static event Action SsidChanged;
+	static System.Threading.Tasks.Task ssidTask = System.Threading.Tasks.Task.CompletedTask;
+	internal static System.Threading.Tasks.Task SsidReady => ssidTask;
+	static void RefreshSsid(string id, string name)
+	{
+		ssidTask = System.Threading.Tasks.Task.Run(() =>
+		{
+			string s = null;
+			try
+			{
+				var n = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => x.Id == id);
+				if (n != null && n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
+				{
+					var si = new System.Diagnostics.ProcessStartInfo("netsh", "wlan show interfaces") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }; // netsh writes in the console code page
+					using var p = System.Diagnostics.Process.Start(si);
+					var outText = p.StandardOutput.ReadToEnd(); p.WaitForExit(3000);
+					s = NetMemory.ParseSsid(outText, name);
+				}
+			}
+			catch { }
+			ssid = s; ssidFor = id;
+			try { SsidChanged?.Invoke(); } catch { }
+		});
+	}
+
 	internal static void Start()
 	{
 		Evaluate(false);
@@ -61,6 +94,7 @@ internal static class NetWatch
 		}
 		if (changed)
 		{
+			if (ok) RefreshSsid(id, name); else ssid = null; // 0.12.1: the Wi-Fi name of the new uplink (per-network best method)
 			fire.TrySetResult(ok);
 			if (raise) try { Changed?.Invoke(ok, id); } catch { }
 		}

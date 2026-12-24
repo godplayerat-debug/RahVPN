@@ -6,6 +6,24 @@ $ErrorActionPreference = 'Stop'
 $files = @{ fc = 'src/app/Rah/FreeConfig.cs'; scan = 'src/app/Rah/FreeConfigScan.cs'; methods = 'src/app/Rah/Methods.cs'; eng = 'src/app/Rah/Engines.cs'; mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; yml = '.github/workflows/rahvpn.yml' }
 $props = @{ fc = 'FreeSrc'; scan = 'FreeScanSrc'; methods = 'MethodsSrc' }
 $mutants = [ordered]@{
+  # 0.12.1 (Q1, owner log: stage 1 «0 از 8» right after a disconnect, no reason): each failed handshake carries its kind, the stage-1 line counts them
+  'q1-handshake-kind-collapsed' = @('scan', 'catch (Exception ex) { return KindOf(ex, tls, cts.IsCancellationRequested); }', 'catch { return -1; }')
+  'q1-kind-no-dns' = @('scan', 'case System.Net.Sockets.SocketError.HostNotFound: case System.Net.Sockets.SocketError.NoData: case System.Net.Sockets.SocketError.TryAgain: return HsDns;', 'case System.Net.Sockets.SocketError.NoData: case System.Net.Sockets.SocketError.TryAgain: return HsDns;')
+  'q1-kind-no-refused' = @('scan', '				case System.Net.Sockets.SocketError.ConnectionRefused: return HsRefused;' + "`n", '')
+  'q1-kind-no-route' = @('scan', 'case System.Net.Sockets.SocketError.NetworkUnreachable: case System.Net.Sockets.SocketError.HostUnreachable: case System.Net.Sockets.SocketError.NetworkDown: return HsRoute;', 'case System.Net.Sockets.SocketError.NetworkUnreachable: return HsRoute;')
+  'q1-kind-socket-timeout-other' = @('scan', '				case System.Net.Sockets.SocketError.TimedOut: return HsTimeout;' + "`n", '')
+  'q1-kind-inner-ignored' = @('scan', 'var se = ex as System.Net.Sockets.SocketException ?? ex?.InnerException as System.Net.Sockets.SocketException;', 'var se = ex as System.Net.Sockets.SocketException;')
+  'q1-kind-cancel-not-timeout' = @('scan', '		if (cancelled) return HsTimeout;' + "`n", '')
+  'q1-kind-tls-as-other' = @('scan', 'return tls ? HsTls : HsOther;', 'return HsOther;')
+  'q1-kind-other-as-tls' = @('scan', 'return tls ? HsTls : HsOther;', 'return HsTls;')
+  'q1-tls-flag-never-set' = @('scan', '			tls = true;' + "`n", '')
+  'q1-text-no-clamp' = @('scan', 'internal static string HsText(int ms) => ms < HsOther ? HsText(HsOther) : ms switch', 'internal static string HsText(int ms) => ms switch')
+  'q1-summary-unsorted' = @('scan', '.OrderByDescending(x => x.Count()).ThenByDescending(x => x.Key);', ';')
+  'q1-summary-tie-order' = @('scan', '.ThenByDescending(x => x.Key);', '.ThenBy(x => x.Key);')
+  'q1-summary-counts-answers' = @('scan', '(results ?? new int[0]).Where(x => x < 0)', '(results ?? new int[0])')
+  'q1-line-no-reason' = @('scan', '(hsWhy == "" ? "" : $"؛ علت جواب نگرفتن: {hsWhy}")', '""')
+  'q1-line-reason-always' = @('scan', '(hsWhy == "" ? "" : $"؛ علت جواب نگرفتن: {hsWhy}")', '$"؛ علت جواب نگرفتن: {hsWhy}"')
+  'q1-timeout-not-minus-one' = @('scan', 'internal const int HsTimeout = -1;', 'internal const int HsTimeout = -7;')
   # links → outbounds
   'reality-no-pbk' = @('fc', ',\"publicKey\":" + J(pbk) + ",\"shortId\":" + J(sid)', ',\"shortId\":" + J(sid)')
   'reality-without-pbk-accepted' = @('fc', '			if (pbk == "") return null;' + "`n", '')

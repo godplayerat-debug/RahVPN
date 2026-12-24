@@ -496,3 +496,36 @@ internal sealed class RouteCuts
 		return keep;
 	}
 }
+
+/// <summary>
+/// 0.12.1 (field log: «اتصال», next line 15 minutes later, then E102 although the race gives up at 90 s): time the computer spent asleep /
+/// suspended since this watch was made = biased tick time (counts sleep) − unbiased interrupt time (does not). The race clock (Stopwatch)
+/// counts sleep too, so after a wake the race ends at once with E102; this says so (and MainForm starts the connect again). The clocks are
+/// injectable for tests; off Windows both fall back to the same clock (0 ms suspended).
+/// </summary>
+internal sealed class SuspendWatch
+{
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern ulong GetTickCount64();
+	[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool QueryUnbiasedInterruptTime(out ulong t);
+	static long TickBiased() { try { return (long)GetTickCount64(); } catch { return Environment.TickCount & int.MaxValue; } }
+	static long TickUnbiased() { try { return QueryUnbiasedInterruptTime(out ulong t) ? (long)(t / 10000) : TickBiased(); } catch { return TickBiased(); } }
+	/// <summary>Milliseconds including sleep.</summary>
+	internal static Func<long> Biased = TickBiased;
+	/// <summary>Milliseconds without sleep.</summary>
+	internal static Func<long> Unbiased = TickUnbiased;
+	readonly long b0, u0; long noted;
+	internal SuspendWatch() { b0 = Biased(); u0 = Unbiased(); }
+	/// <summary>Milliseconds asleep / suspended since the watch was made (never negative).</summary>
+	internal long SuspendedMs => Math.Max(0, (Biased() - b0) - (Unbiased() - u0));
+	/// <summary>Least sleep worth a log line.</summary>
+	internal const int NoteMs = 5000;
+	/// <summary>A new sleep of at least NoteMs since the last call that returned one → the log line, else null.</summary>
+	internal string NewSleepNote()
+	{
+		long s = SuspendedMs;
+		if (s - noted < NoteMs) return null;
+		noted = s;
+		return Note(s);
+	}
+	internal static string Note(long ms) => $"⚠ رایانه حدود {ms / 1000} ثانیه در خواب (Sleep) یا تعلیق بود؛ زمان اتصال در آن مدت گذشت — اتصال از نو شروع می‌شود (روش بهترین این شبکه اول)";
+}

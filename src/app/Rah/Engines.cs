@@ -277,6 +277,8 @@ internal sealed class Candidate : IDisposable
 	internal string FallbackNote; internal int Delay => delay;
 	/// <summary>0.11.6: تأخیر شروع از StartPlan (موج‌های مسابقهٔ خودکار)؛ تأخیر خود روش کمتر نمی‌شود.</summary>
 	internal void StartAfter(int sec) { if (sec > delay) { delay = sec; Stage = $"در صف شروع (ثانیهٔ {sec})"; } }
+	/// <summary>0.12.1: this network's best method (FastPath) starts at once, whatever its wave.</summary>
+	internal void StartFirst() { delay = 0; Stage = null; }
 	Proc proc, helper; volatile bool disposed; readonly object pl = new object();
 	internal Trace Trace; internal string Why; internal volatile string Stage;
 	internal TimeSpan Took;
@@ -1204,7 +1206,14 @@ internal sealed class Tunnel : IDisposable
 	/// <summary>0.11.9: تعداد روش‌های آخرین مسابقه پیش از کنارگذاری (RouteCuts)؛ ۱ = روش ثابت بی‌جایگزین (کنارگذاری بی‌معناست).</summary>
 	internal static volatile int LastRaceSize;
 
-	internal async Task<Candidate> RaceAsync(Mode mode, IProgress<string> log, CancellationToken ct)
+	/// <summary>0.12.1: name of the method the last race picked through FastPath (null = a normal race pick).</summary>
+	internal string FastPicked;
+	/// <summary>0.12.1: the method the last race tried first (FastPath), null = none.</summary>
+	internal string FastTried;
+	/// <summary>0.12.1: milliseconds the computer slept during the last race (SuspendWatch).</summary>
+	internal long RaceSleptMs;
+
+	internal async Task<Candidate> RaceAsync(Mode mode, IProgress<string> log, CancellationToken ct, bool allowFast = true)
 	{
 		ct.ThrowIfCancellationRequested();
 		try { await Task.WhenAny(pendingCleanup, Task.Delay(15000, ct)); } catch (OperationCanceledException) { throw; } catch { }
@@ -1359,6 +1368,24 @@ internal sealed class Tunnel : IDisposable
 			c.FallbackCapSec = (ScanGate.MaxWaitMs + WarpscoutPlan.WaitMs(lv)) / 1000.0;
 		}
 		foreach (var c in all) c.StartAfter(starts[c.Name]);
+		// 0.12.1: this network's best method is tried first (FastPath; per-network memory NetMemory, kept by MainForm after each connect)
+		FastPicked = null; FastTried = null; RaceSleptMs = 0;
+		string fast = null;
+		if (allowFast)
+		{
+			try
+			{
+				var book = NetMemory.Load(Paths.Root, NetWatch.NetKey);
+				var best = NetMemory.Best(book, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), n => all.Any(c => c.Name == n));
+				fast = FastPath.Pick(mode, budget.Full, best, all.Where(c => c.FallbackNote == null).Select(c => (c.Name, c.Psiphon, c.Free || c.FreeBranch, c.Hybrid)));
+				if (fast != null)
+				{
+					all.First(c => c.Name == fast).StartFirst(); FastTried = fast;
+					log.Report($"بهترین روش روی این شبکه ({book.Label ?? NetWatch.NetLabel}): {fast} — اول امتحان می‌شود؛ اگر تا ثانیهٔ {FastPath.WindowSec} اولین روش وصل‌شده باشد، بدون مسابقهٔ کامل انتخاب می‌شود");
+				}
+			}
+			catch { fast = null; }
+		}
 		await WaitPortsFreeAsync(all, log, ct);
 		if (all.Any(c => c.Nat64 && !c.Outline) && !v6)
 			log.Report("⚠ " + Err.Note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"));
@@ -1373,6 +1400,8 @@ internal sealed class Tunnel : IDisposable
 		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero;
+		var sleepWatch = new SuspendWatch(); // 0.12.1: field log — 15 min silent, then E102 (the PC slept)
+		bool fastWon = false;
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
 		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
@@ -1392,6 +1421,7 @@ internal sealed class Tunnel : IDisposable
 					overNoted = true;
 					log.Report($"⚠ تا سقف {budget.Total.Value.TotalSeconds:0} ثانیه هیچ روشی وصل نشد (اینترنت کند)؛ تا ثانیهٔ {deadline.TotalSeconds:0} منتظر اولین اتصال می‌مانم و همان را بی‌درنگ انتخاب می‌کنم");
 				}
+				if (sleepWatch.NewSleepNote() is string slept) { log.Report(slept); RaceSleptMs = sleepWatch.SuspendedMs; }
 				if (left <= TimeSpan.Zero)
 				{
 					if (judge.Entries.Count == 0)
@@ -1444,6 +1474,13 @@ internal sealed class Tunnel : IDisposable
 					+ (c.FallbackNote != null ? " — جایگزین خودکار" : "") + (c.PeerNote != null ? $" [نشانی اسکن: {c.PeerNote}]" : ""));
 				if (c.Notice != null) log.Report("⚠ " + c.Notice);
 				bool firstOne = judge.Entries.Count == 0;
+				// 0.12.1: this network's best method connected first within FastPath.WindowSec → picked at once (no phase 1 wait, no phase 2)
+				if (FastPath.Takes(fast, c.Name, firstOne, clock.Elapsed.TotalSeconds))
+				{
+					winner = c; fastWon = true; FastPicked = c.Name;
+					log.Report($"انتخاب: {c.Name} در ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال» — بهترین روش این شبکه اول وصل شد (بدون مسابقهٔ کامل)");
+					break;
+				}
 				// 0.11.6: «خارجی» از خروجی واقعی همین اتصال (loc)، نه فقط برچسب روش
 				var en = judge.Connected(c.Name, RaceJudge.IsForeignExit(c.Foreign, c.Trace?.Loc), clock.Elapsed, c.Trace?.IsWarp == true);
 				byEntry[en] = c;
@@ -1454,7 +1491,8 @@ internal sealed class Tunnel : IDisposable
 				else if (!firstOne && pending.Count > 0 && p1.HasValue && judge.Phase1End.Value < p1.Value - TimeSpan.FromMilliseconds(50))
 					log.Report($"مرحلهٔ ۱: روش خانوادهٔ دیگری هم وصل شد؛ مرحلهٔ ۱ تا ثانیهٔ {Math.Max(judge.Phase1End.Value.TotalSeconds, clock.Elapsed.TotalSeconds):0} (جای مرحلهٔ ۲ برای مقایسه)");
 			}
-			if (judge.Entries.Count > 0 && !ct.IsCancellationRequested)
+			if (fastWon) race.Cancel(); // 0.12.1: the others stop (cleaned up below with the rest of the race)
+			else if (judge.Entries.Count > 0 && !ct.IsCancellationRequested)
 			{
 				// پایان مرحلهٔ ۱: روش‌های هنوز وصل‌نشده کنار می‌روند (پهنای باند آزمون مرحلهٔ ۲ را نگیرند)
 				race.Cancel();
@@ -1489,19 +1527,16 @@ internal sealed class Tunnel : IDisposable
 				{
 					int dMs = (int)plan.Delay.TotalMilliseconds, bMs = (int)plan.Bandwidth.TotalMilliseconds;
 					log.Report($"مرحلهٔ ۲ (آزمون تأخیر HTTPS {dMs / 1000.0:0.#} ثانیه، بعد دانلود {RaceJudge.BwBytes / 1000} کیلوبایت تا {bMs / 1000.0:0.#} ثانیه): " + string.Join("، ", finalists.Select(e => e.Name)));
-					var tests = finalists.ToDictionary(e => e, e => Task.Run(async () =>
-					{
-						var d = await RaceProbe.DelayTestAsync(byEntry[e].Port, dMs, hard.Token);
-						var b = await RaceProbe.BandwidthAsync(byEntry[e].Port, bMs, hard.Token);
-						return (d, b);
-					}));
+					// 0.12.1 («موفق 0 از 0»): each finalist's results are kept even when the cap ends its test early (the whole task used to be dropped)
 					var cap = budget.Total.HasValue ? budget.Left(clock.Elapsed) : plan.Delay + plan.Bandwidth + TimeSpan.FromSeconds(3);
-					try { await Task.WhenAny(Task.WhenAll(tests.Values), Task.Delay(cap, ct)); } catch (OperationCanceledException) { }
-					foreach (var kv in tests)
-					{
-						if (kv.Value.Status == TaskStatus.RanToCompletion) judge.Scored(kv.Key, kv.Value.Result.d, kv.Value.Result.b.Bytes, kv.Value.Result.b.Ms);
-						else judge.Scored(kv.Key, new List<int>(), 0, bMs);
-					}
+					int capMs = (int)Math.Max(1, cap.TotalMilliseconds);
+					var got = finalists.ToDictionary(e => e, e => new RaceProbe.Phase2Result());
+					var tests = finalists.Select(e => RaceProbe.Phase2Async(got[e], byEntry[e].Port, dMs, bMs, capMs, hard.Token,
+						(p, ms, t) => RaceProbe.DelayTestAsync(p, ms, t), (p, ms, t) => RaceProbe.BandwidthAsync(p, ms, t))).ToList();
+					try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(cap, ct)); } catch (OperationCanceledException) { }
+					// a delay test cancelled at the cap returns its samples a moment later: a short grace so they are not lost
+					if (got.Values.Any(r => !r.DelayDone)) try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(RaceProbe.Phase2GraceMs, ct)); } catch (OperationCanceledException) { }
+					foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);
 					foreach (var e in finalists)
 						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه ({e.BwBytesGot / 1000} کیلوبایت در {e.BwMs / 1000.0:0.0} ثانیه)، امتیاز {e.Score:0} (تأخیر {e.DelayPart:0} + پهنای باند {e.BwPart:0})" + (RaceJudge.Unstable(e.Name) && RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch) ? $" — سایفون مستقیم: فقط با امتیاز دست‌کم {RaceJudge.PsiphonPhase2Margin * 100:0}٪ بهتر از بهترین روش دیگر برنده می‌شود" : "")
 							: $"   {e.Name}: ناپایدار (موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه)");
@@ -1565,6 +1600,51 @@ internal sealed class Tunnel : IDisposable
 	/// <summary>0.12.0-test: the irDirect choice of this connection (the engine recovery brings the TUN back with the same config).</summary>
 	bool connIrDirect;
 
+	/// <summary>0.12.1: the fast pick (FastPath) that failed its checks in the last connect (MainForm records it for the network), null = none.</summary>
+	internal string FastFailed;
+
+	// ── 0.12.1: warm backup — a runner-up of the race kept running after the connect; a drop switches the TUN to it at once (no rescan) ──
+	Candidate warm;
+	internal bool HasWarm => warm != null;
+	internal string WarmName => warm?.Name;
+	/// <summary>Who may be the warm backup: not «ترکیبی» / «کانفیگ رایگان» engines (their own backups), engine still running.</summary>
+	internal static bool WarmEligible(Candidate c) => c != null && !c.Hybrid && !c.Free && !c.FreeBranch && c.EngineAlive;
+	void KeepWarm(List<Candidate> unused, IProgress<string> log)
+	{
+		var w = WarmPlan.Pick(unused, x => x.Name, WarmEligible, active?.Name);
+		if (w == null) return;
+		unused.Remove(w); warm = w;
+		log?.Report($"پشتیبان گرم: {w.Name} روشن می‌ماند (با قطع {active?.Name} بی‌درنگ جایش می‌آید، بدون اسکن تازه)");
+	}
+	/// <summary>
+	/// 0.12.1: the active method dropped → the warm backup, if its engine still passes data through its SOCKS: TUN down, TUN up on the backup,
+	/// in-tunnel data check (same as the engine recovery's). Success = the backup is the active method (the old one is closed in the background);
+	/// failure = TUN down, the old method stays active (the caller goes on with the engine recovery / a full connect), the backup is closed.
+	/// </summary>
+	internal async Task<bool> SwitchToWarmAsync(IProgress<string> log, CancellationToken ct)
+	{
+		var w = warm; warm = null;
+		if (w == null) return false;
+		var sw = Stopwatch.StartNew();
+		bool socks = w.EngineAlive && await RaceProbe.EndToEndAsync(w.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);
+		if (!socks) { log?.Report($"پشتیبان گرم {w.Name} از داخل SOCKS خودش جواب نداد"); _ = Task.Run(() => Cleanup.DisposeAll(new[] { w }, 15000)); return false; }
+		var old = active;
+		StopTun(log);
+		active = w;
+		try { await StartTunAsync(w, connIrDirect, log, ct, recovery: true); }
+		catch (Exception ex) when (!(ex is OperationCanceledException)) { log?.Report($"پشتیبان گرم {w.Name}: TUN بالا نیامد ({ex.Message})"); }
+		if (singBox != null && await TunPassesAsync(ct))
+		{
+			log?.Report($"جابه‌جایی به پشتیبان گرم {w.Name} در {sw.Elapsed.TotalSeconds:0.0} ثانیه ✓");
+			if (old != null) _ = Task.Run(() => Cleanup.DisposeAll(new[] { old }, 15000));
+			return true;
+		}
+		StopTun(log); active = old;
+		log?.Report($"پشتیبان گرم {w.Name} از داخل TUN داده رد نکرد");
+		_ = Task.Run(() => Cleanup.DisposeAll(new[] { w }, 15000));
+		return false;
+	}
+
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
 		connIrDirect = irDirect; connMode = mode;
@@ -1623,17 +1703,30 @@ internal sealed class Tunnel : IDisposable
 			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),
 			OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),
 		};
-		try
+		FastFailed = null;
+		for (int round = 0; ; round++)
 		{
-			var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);
-			if (got != null) { active = cand; return got; }
-		}
-		finally
-		{
-			// نفرهای بعدی که استفاده نشدند (یا ردشده‌ها که Drop قبلاً بست) در پس‌زمینه بسته می‌شوند
-			var unused = Backups.Where(x => x != active && !dropped.Contains(x)).ToList();
-			Backups.Clear();
-			if (unused.Count > 0) _ = Task.Run(() => Cleanup.DisposeAll(unused, 15000));
+			bool connected = false;
+			try
+			{
+				var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);
+				if (got != null) { active = cand; connected = true; return got; }
+			}
+			finally
+			{
+				// نفرهای بعدی که استفاده نشدند (یا ردشده‌ها که Drop قبلاً بست) در پس‌زمینه بسته می‌شوند؛
+				// 0.12.1: after a connect one of them stays running as the warm backup (WarmPlan; instant switch on a drop, no rescan)
+				var unused = Backups.Where(x => x != active && !dropped.Contains(x)).ToList();
+				Backups.Clear();
+				if (connected) KeepWarm(unused, log);
+				if (unused.Count > 0) _ = Task.Run(() => Cleanup.DisposeAll(unused, 15000));
+			}
+			// 0.12.1: this network's best method was picked at once (FastPath) but failed its checks → one full race without the fast path
+			if (round > 0 || FastPicked == null) break;
+			FastFailed = FastPicked;
+			log.Report($"بهترین روش این شبکه ({FastFailed}) آزمون عبور داده را رد کرد → مسابقهٔ کامل بدون آن میان‌بُر");
+			winner = await RaceAsync(mode, log, ct, allowFast: false) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
+			ranked = new List<Candidate> { winner }; ranked.AddRange(Backups); dropped.Clear();
 		}
 		var last = lastV?.Last;
 		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
@@ -1894,11 +1987,13 @@ internal sealed class Tunnel : IDisposable
 		// 0.11.6: قطع موازی — sing-box (Ctrl+C، حداکثر ۳ ثانیه، بعد اجباری) و موتور روش هم‌زمان بسته می‌شوند (قبلاً پشت‌سرهم، تا ۱۲+۸ ثانیه)
 		var sw = Stopwatch.StartNew();
 		var sb = singBox; var a = active; singBox = null; active = null; currentTunName = null;
+		var wb = warm; warm = null; // 0.12.1: the warm backup closes with the connection
 		var fr = cfFront; cfFront = null; cfFrontFor = 0; // 0.12.0-cf: the Cloudflare front closes with the method (Ctrl+C: ciadpi writes its memory)
 		bool had = sb != null;
 		var jobs = new List<Task>(); bool forced = false;
 		if (sb != null) jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));
 		if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
+		if (wb != null) jobs.Add(Task.Run(() => wb.StopGracefully()));
 		if (fr != null) jobs.Add(Task.Run(() => fr.StopGracefully(TunTeardown.StopWaitMs)));
 		try { Task.WaitAll(jobs.ToArray(), 15000); } catch { }
 		if (!had && !TunPresent()) return;
@@ -1916,6 +2011,7 @@ internal sealed class Tunnel : IDisposable
 		int k = Proc.KillStrays();
 		if (k > 0) log?.Report(Err.Note(Err.StraysKilled, $"{k} پردازش"));
 		EnsureClean(log);
+		TunTeardown.StampTeardown(DateTime.UtcNow); // 0.12.1: a manual connect right after this waits for the internet
 	}
 
 	/// <summary>کارت مجازی RahVPN (Wintun) هنوز در سیستم هست؟</summary>

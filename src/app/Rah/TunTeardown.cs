@@ -107,6 +107,19 @@ internal static class TunTeardown
 		}
 	}
 
+	/// <summary>
+	/// 0.12.1 (owner log: «اتصال» right after «قطع» → stage 1 «0 از 8»): a manual connect within this many seconds of the end of the last
+	/// teardown first waits for the system internet (<see cref="WaitReadyAsync"/>, like the automatic reconnect), because DNS and the routes of the
+	/// physical adapter come back a few seconds after the TUN is removed.
+	/// </summary>
+	internal const int RecentTeardownSec = 10;
+	static long lastTeardownTicks; // UTC ticks of the end of the last teardown, 0 = none in this run
+	/// <summary>Stamped by Tunnel.Teardown when it ends.</summary>
+	internal static void StampTeardown(DateTime utcNow) => System.Threading.Interlocked.Exchange(ref lastTeardownTicks, utcNow.Ticks);
+	internal static DateTime? LastTeardownAt { get { long t = System.Threading.Interlocked.Read(ref lastTeardownTicks); return t == 0 ? null : new DateTime(t, DateTimeKind.Utc); } }
+	/// <summary>True when a teardown ended less than <see cref="RecentTeardownSec"/> ago (a clock that went back counts as recent).</summary>
+	internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue && now - last.Value < TimeSpan.FromSeconds(RecentTeardownSec);
+
 	/// <summary>نسخهٔ هم‌زمان (برای کدهای غیر async پاک‌سازی).</summary>
 	internal static bool AnyTrue(IEnumerable<Func<bool>> probes, int capMs)
 		=> AnyTrueAsync(probes.Select(f => Task.Run(() => { try { return f(); } catch { return false; } })), capMs).GetAwaiter().GetResult();

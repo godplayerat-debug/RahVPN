@@ -202,6 +202,14 @@ internal sealed class MainForm : Form
 	bool irDirect = true;
 	// نگهبان اتصال
 	bool wantConnected, probing, dropNoted, recovering; int deadProbes; DateTime connectedAt;
+	/// <summary>0.12.1: data used since «اتصال» was pressed (auto reconnects and warm switches keep counting).</summary>
+	readonly SessionUsage usage = new SessionUsage();
+	/// <summary>0.12.1: when the last wake from sleep / network change was seen while connected (FastResume window), null = none.</summary>
+	DateTime? resumeKickAt;
+	/// <summary>0.12.1: the last connect failed after the PC slept during its race → one more try (ConnectLoop).</summary>
+	bool retryAfterSleep;
+	/// <summary>0.12.1: «بهترین روش روی این شبکه» line on the connect screen (shown while disconnected).</summary>
+	Label netBest;
 	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
 	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
 	// گزارش خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه
@@ -342,6 +350,10 @@ internal sealed class MainForm : Form
 		errLine = Lbl("", Theme.F(8.5f), Theme.Red, 20, 328, W - 40, 20); errLine.TextAlign = ContentAlignment.MiddleCenter; errLine.Visible = false;
 		uptime = Lbl("", Theme.F(9f), Theme.Dim, 0, 0, 1, 1); uptime.Visible = false;
 		Controls.AddRange(new Control[] { badge, method, info, errLine });
+		// 0.12.1: the best method of this network (NetMemory), in the method label's place while disconnected
+		netBest = Lbl("", Theme.F(8.5f), Theme.Teal, 20, 304, W - 40, 22); netBest.TextAlign = ContentAlignment.MiddleCenter; netBest.Visible = false; netBest.Name = "netBest";
+		netBest.RightToLeft = RightToLeft.Yes; netBest.AutoEllipsis = true;
+		Controls.Add(netBest);
 
 		// ── کارت آمار زنده: دانلود، آپلود، تاخیر ──
 		statsCard = new RoundPanel { Bounds = new Rectangle(18, 356, W - 36, 74), BackColor = Theme.Surface };
@@ -441,7 +453,8 @@ internal sealed class MainForm : Form
 		LoadSettings(); Split.Load();
 		Err.Reporter = ReportToWorker;
 		_ = StartupCleanup();
-		NetWatch.Changed += OnNetChanged; NetWatch.Start();
+		NetWatch.Changed += OnNetChanged; NetWatch.SsidChanged += OnSsidChanged; NetWatch.Start();
+		Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerMode; // 0.12.1: fast resume after sleep
 		// v0.11.2: استثنای هر کار زمان‌دار (async void) لاگ می‌شود؛ قبلاً به Application.ThreadException می‌رسید و هر ۵ ثانیه/هر ساعت
 		// یک MessageBox باز می‌کرد (مثلاً FormatException مقایسهٔ نسخه با رقم فارسی در CheckRemote)
 		watch.Tick += async (s, e) => await Guard("نگهبان", Watchdog);
@@ -453,7 +466,7 @@ internal sealed class MainForm : Form
 		Shown += async (s, e) => { var ur = UpdateClient.ReportLastResult(); if (ur != null) Log(ur); remoteTimer.Start(); beatTimer.Start(); telTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); await Guard("telemetry", TelTick); };
 		FormClosing += (s, e) =>
 		{
-			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; Proc.AnyExited -= OnProcExited; flowCts?.Cancel(); tunnel?.Dispose(null, false);
+			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; NetWatch.SsidChanged -= OnSsidChanged; Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerMode; Proc.AnyExited -= OnProcExited; flowCts?.Cancel(); tunnel?.Dispose(null, false);
 			// بستن وسط «در حال اتصال»: موتورهای مسابقه هنوز تونل ندارند؛ همین‌جا بسته شوند تا بار بعد E404 نشود
 			try { if (Proc.KillStrays() > 0) { System.Threading.Thread.Sleep(300); Proc.KillStrays(); NetFix.Cleanup(false); } } catch { }
 		};
@@ -601,7 +614,7 @@ internal sealed class MainForm : Form
 	{
 		if (stDown == null) return;
 		stDown.Value = "—"; stUp.Value = "—"; stPing.Value = "—"; stExit.Value = "—"; stTime.Value = "00:00:00";
-		stExit.Title = "خروجی"; stExit.Flag?.Dispose(); stExit.Flag = null; stExit.FlagCode = null; stExit.Note = null;
+		stExit.Title = "خروجی"; stExit.Flag?.Dispose(); stExit.Flag = null; stExit.FlagCode = null; stExit.Note = null; stTime.Note = null;
 		lastRx = lastTx = lastPRx = lastPTx = -1; pingMs = -1; meter.Reset();
 		foreach (var c in new[] { stDown, stUp, stPing, stExit, stTime }) c.Invalidate();
 	}
@@ -620,7 +633,7 @@ internal sealed class MainForm : Form
 	void Tick()
 	{
 		if (tunnel == null || busy) return;
-		stTime.Value = (DateTime.Now - connectedAt).ToString(@"hh\:mm\:ss"); stTime.Invalidate();
+		stTime.Value = (DateTime.Now - connectedAt).ToString(@"hh\:mm\:ss"); stTime.Note ??= UiText.Isolate(usage.Text); stTime.Invalidate();
 		try
 		{
 			// 0.11.6: نام کارت می‌چرخد (RahVPN / RahVPN2)؛ کارت بالا مقدم است
@@ -645,6 +658,7 @@ internal sealed class MainForm : Form
 				// شمارندهٔ TUN تقریباً ساکن است، پس بایت‌های روی سیم (dRx/dTx) هم ترافیک تونل حساب می‌شوند
 				health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);
 				stDown.Value = Rate((long)(dRx / secs)); stUp.Value = Rate((long)(dTx / secs)); stDown.Invalidate(); stUp.Invalidate();
+				usage.Add(dRx, dTx); stTime.Note = UiText.Isolate(usage.Text); // 0.12.1: data used this session
 			}
 			lastRx = st.BytesReceived; lastTx = st.BytesSent; lastPRx = phys ? prx : -1; lastPTx = phys ? ptx : -1;
 		}
@@ -972,6 +986,7 @@ internal sealed class MainForm : Form
 		if (sub != null) info.Text = UiText.Isolate(sub); // 0.11.6 fix: متن فارسی/انگلیسی با جداسازی دوجهته
 		// 0.11.6 fix (مورد ۶): «در حال قطع» کارت خروجی و مدت اتصال را تا پایان پاک‌سازی نگه می‌دارد (UiText.KeepsStats)
 		if (!UiText.KeepsStats(st)) ResetStats();
+		ShowNetBest(); // 0.12.1
 		power.Invalidate();
 	}
 	State shownState = State.Off;
@@ -1036,7 +1051,7 @@ internal sealed class MainForm : Form
 				Log("اتصال دوباره بعد از پایان پاک‌سازی…");
 				break;
 		}
-		wantConnected = true;
+		wantConnected = true; usage.Reset(); // 0.12.1: a new session
 		await Exclusive(ct => ConnectLoop(false, ct));
 	}
 
@@ -1054,7 +1069,19 @@ internal sealed class MainForm : Form
 		{
 			if (tunnel != null) await TeardownAsync(quiet: true);
 			await WaitForNetworkAsync(ct, force: false);
-			if (!await ConnectOnce(auto, ct)) wantConnected = false;
+			if (TunTeardown.RecentTeardown(TunTeardown.LastTeardownAt, DateTime.UtcNow)) await WaitAfterTeardownAsync(ct); // 0.12.1: «اتصال» right after «قطع»
+			retryAfterSleep = false;
+			if (await ConnectOnce(auto, ct)) return;
+			// 0.12.1 (field log: 15 min silent, then E102 — the PC slept during the race): one more connect once the internet is back
+			if (retryAfterSleep && wantConnected)
+			{
+				retryAfterSleep = false;
+				Log("اتصال قبلی در خواب رایانه تمام شد → یک بار دیگر، بعد از آماده شدن اینترنت (روش بهترین این شبکه اول)");
+				await WaitForNetworkAsync(ct, force: false);
+				await WaitAfterTeardownAsync(ct);
+				if (await ConnectOnce(true, ct)) return;
+			}
+			wantConnected = false;
 		}
 		catch (OperationCanceledException)
 		{
@@ -1062,6 +1089,19 @@ internal sealed class MainForm : Form
 			if (!wantConnected && tunnel == null) SetState(State.Off, "لغو شد");
 			throw;
 		}
+	}
+
+	/// <summary>
+	/// 0.12.1 (owner log: «اتصال» right after «قطع» → stage 1 «0 از 8»): DNS and the routes of the physical adapter return a few seconds after the
+	/// TUN is removed. A connect within TunTeardown.RecentTeardownSec of the last teardown first waits for the system internet the same way the
+	/// automatic reconnect does (TunTeardown.WaitReadyAsync with NetFix.Ready, at most ReadyBeforeRaceMs), then goes on.
+	/// </summary>
+	async Task WaitAfterTeardownAsync(CancellationToken ct)
+	{
+		var sw = System.Diagnostics.Stopwatch.StartNew();
+		bool ready = await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct);
+		if (!ready) Log(Err.Note(Err.NetNotReady, $"بعد از قطع قبلی، DNS سیستم تا {TunTeardown.ReadyBeforeRaceMs / 1000} ثانیه جواب نداد؛ اتصال به هر حال شروع می‌شود"));
+		else if (sw.ElapsedMilliseconds >= TunTeardown.ReadyGapMs) Log($"بعد از قطع قبلی: اینترنت سیستم در {sw.Elapsed.TotalSeconds:0.0} ثانیه آماده شد؛ اتصال شروع می‌شود");
 	}
 
 	/// <summary>
@@ -1155,7 +1195,8 @@ internal sealed class MainForm : Form
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
-			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
+			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart(); resumeKickAt = null;
+			RecordNet(a, t0.FastFailed ?? (t0.FastTried != a.Name ? t0.FastTried : null)); // 0.12.1: «بهترین روش روی این شبکه» (a fast pick that failed counts as a failure)
 			busy = false;
 			health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time; 0.12.0-test: never starts without data (KeepLast removed)
 			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
@@ -1184,6 +1225,8 @@ internal sealed class MainForm : Form
 			string code = ex is RahException re ? re.Code : cancelled ? (ct.IsCancellationRequested ? Err.Cancelled : Err.Timeout) : Err.Unexpected;
 			// v0.10.6 fix2: مسابقه‌ای که شکست خورد، دفعهٔ بعد پایهٔ ذخیره‌شدهٔ aether را کنار می‌گذارد (اسکن تازه)
 			if (code == Err.RaceFailed || code == Err.Timeout || code == Err.NoSystemTraffic) Candidate.FreshScan = true;
+			if ((t0.FastTried ?? t0.FastFailed) is string ft) RecordNetFail(ft); // 0.12.1: the best method of this network did not get us connected
+			retryAfterSleep = FastResume.RetryAfterSleep(t0.RaceSleptMs, code == Err.RaceFailed || code == Err.Timeout || code == Err.NoSystemTraffic, ct.IsCancellationRequested);
 			if (ct.IsCancellationRequested)
 			{
 				// لغو کاربر، یا جریان تازه‌تر (مثلاً قطع شبکه) جای این را گرفته — دیگر بی‌صدا تمام نمی‌شود
@@ -1221,7 +1264,10 @@ internal sealed class MainForm : Form
 		// after data passed through its SOCKS and then through the TUN (EngineRecovery; cap RecoveryBudget.Max per 5 min)
 		if (h == Err.EngineDied && tunnel.Active != null)
 		{
-			TelClient.Report(Err.EngineRestart, "engine exited"); Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → TUN پایین می‌آید (اینترنت عادی) و موتور بیرون از تونل دوباره اجرا می‌شود");
+			TelClient.Report(Err.EngineRestart, "engine exited");
+			if (tunnel.HasWarm) { Log(Err.Note(Err.EngineDied, tunnel.Active.Name)); if (await TrySwitchWarm("موتور بسته شد")) return; } // 0.12.1: warm backup first
+			if (tunnel == null || busy || recovering) return;
+			Log(Err.Note(Err.EngineDied, tunnel.Active?.Name) + " → TUN پایین می‌آید (اینترنت عادی) و موتور بیرون از تونل دوباره اجرا می‌شود");
 			await RecoverEngine("موتور بسته شده بود"); return;
 		}
 		if (h == Err.SingBoxDied && wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
@@ -1269,6 +1315,24 @@ internal sealed class MainForm : Form
 				return;
 			}
 			ShowPing(-1);
+			// 0.12.1: right after a wake from sleep / a network change, the first failed probe acts at once (FastResume)
+			var fr = FastResume.OnFailedProbe(resumeKickAt, DateTime.UtcNow, connUplink, NetWatch.UplinkId);
+			if (fr != FastResume.Act.None)
+			{
+				resumeKickAt = null;
+				if (fr == FastResume.Act.Reconnect && wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
+				{
+					Log("شبکه عوض شده و تونل داده رد نمی‌کند → اتصال تازه روی این شبکه (بهترین روش همین شبکه اول، بدون انتظار)");
+					TelClient.Report(Err.WatchdogReconnect, "network changed");
+					_ = AutoReconnect("شبکه عوض شد"); return;
+				}
+				if (fr == FastResume.Act.Recover)
+				{
+					if (await TrySwitchWarm("بعد از خواب / تغییر شبکه داده رد نشد")) return;
+					if (gen != connGen || tunnel == null || busy || recovering) return;
+					await RecoverEngine("بعد از خواب / تغییر شبکه داده رد نشد (همان روش، بی‌درنگ)"); return;
+				}
+			}
 			if (!dropNoted && health.NoData)
 			{
 				dropNoted = true; dropAt = DateTime.Now.AddSeconds(-health.Fails * LinkHealth.BadIntervalMs / 1000.0);
@@ -1277,6 +1341,9 @@ internal sealed class MainForm : Form
 				_ = Task.Run(async () => { if (!await TelClient.DnsWorksAsync()) TelClient.Report(Err.DnsFail, "system resolver via TUN, 3 s"); }); // 0.11.7: E314
 				// بدون await: نگهبان و رشتهٔ UI منتظر عیب‌یابی نمی‌مانند (گیر GUI test در 9d104df)؛ 0.11.9: داوری به LinkHealth (OnDropVerdict)
 				DropDiag.Start(port, Log, verdict: v => UiPost(() => OnDropVerdict(gen, v)));
+				// 0.12.1: a warm backup takes over at once (no wait for the engine restart at 6 s / the fresh race at 28 s)
+				if (tunnel.HasWarm && await TrySwitchWarm("تونل داده رد نمی‌کند")) return;
+				if (gen != connGen || tunnel == null || busy || recovering) return;
 			}
 			if (health.NoData && badge.Text != NoDataBadge) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
 			if (act == LinkHealth.Act.RestartEngine) { TelClient.Report(Err.EngineRestart, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.EngineRestart, TelNow); await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده"); }
@@ -1489,6 +1556,84 @@ internal sealed class MainForm : Form
 		ShowError(msg.Length > 70 ? msg.Substring(0, 70) + "…" : msg);
 	}
 
+	// ─────────────── 0.12.1: fast resume, warm backup, best method of this network ───────────────
+	void OnPowerMode(object s, Microsoft.Win32.PowerModeChangedEventArgs e) { if (e.Mode == Microsoft.Win32.PowerModes.Resume) UiPost(OnResume); }
+	/// <summary>0.12.1: back from sleep — probe the tunnel at once, or start a connect that was running again (FastResume).</summary>
+	void OnResume()
+	{
+		if (IsDisposed) return;
+		switch (FastResume.OnResume(tunnel != null && !busy && wantConnected, busy && wantConnected && !stopping))
+		{
+			case FastResume.Act.Probe:
+				Log("رایانه از خواب برگشت → آزمون فوری عبور داده (اگر رد نشد: پشتیبان گرم / همان روش، بی‌درنگ)");
+				resumeKickAt = DateTime.UtcNow; health.NetChanged(true);
+				if (watch.Enabled) { watch.Stop(); watch.Interval = 300; watch.Start(); }
+				break;
+			case FastResume.Act.RestartConnect:
+				Log("رایانه وسط «اتصال» به خواب رفته بود → اتصال از نو (روش بهترین این شبکه اول)");
+				_ = Exclusive(ct => ConnectLoop(true, ct));
+				break;
+		}
+	}
+	void OnSsidChanged() => UiPost(ShowNetBest);
+
+	/// <summary>0.12.1: the line «بهترین روش روی این شبکه» (NetMemory) while disconnected, in the method label's place.</summary>
+	void ShowNetBest()
+	{
+		if (netBest == null || IsDisposed) return;
+		string text = null;
+		if (shownState == State.Off)
+			try { var b = NetMemory.Load(Paths.Root, NetWatch.NetKey); b.Label ??= NetWatch.NetLabel; text = NetMemory.Text(b, DateTimeOffset.UtcNow.ToUnixTimeSeconds()); } catch { }
+		netBest.Text = text == null ? "" : UiText.Isolate(text);
+		netBest.Visible = text != null;
+	}
+
+	/// <summary>0.12.1: the method connected and passed data on this network (the race winner, a warm switch); a fast pick that failed is noted.</summary>
+	void RecordNet(Candidate a, string fastFailed = null)
+	{
+		if (a == null || a.Free || a.FreeBranch || a.Hybrid) { if (fastFailed != null) RecordNetFail(fastFailed); return; }
+		string key = NetWatch.NetKey, label = NetWatch.NetLabel, name = a.Name, title = a.Title;
+		_ = Task.Run(() => NetMemory.Update(Paths.Root, key, label, b =>
+		{
+			long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+			if (fastFailed != null && fastFailed != name) NetMemory.RecordFail(b, fastFailed, now);
+			NetMemory.RecordOk(b, name, title, now);
+		}));
+	}
+	void RecordNetFail(string name)
+	{
+		string key = NetWatch.NetKey;
+		_ = Task.Run(() => NetMemory.Update(Paths.Root, key, null, b => NetMemory.RecordFail(b, name, DateTimeOffset.UtcNow.ToUnixTimeSeconds())));
+	}
+
+	/// <summary>
+	/// 0.12.1: the active tunnel dropped → switch to the warm backup at once (Tunnel.SwitchToWarmAsync: its SOCKS, then the TUN on it, then
+	/// data through the TUN); no rescan. true = handled (switched, or a teardown took over); false = no backup / it failed → engine recovery /
+	/// a full connect as before. Runs like a recovery (recovering, recCts / recTask: a teardown cancels and waits for it).
+	/// </summary>
+	async Task<bool> TrySwitchWarm(string why)
+	{
+		var t = tunnel; if (t == null || !t.HasWarm || recovering || busy) return false;
+		recovering = true; int gen = connGen; string from = t.Active?.Name, to = t.WarmName;
+		var cts = new CancellationTokenSource(); recCts = cts;
+		Log($"قطع ({why}) → جابه‌جایی فوری از {from} به پشتیبان گرم {to} (بدون اسکن تازه)");
+		SetState(State.Reconnecting, $"{from} قطع شد؛ جابه‌جایی به پشتیبان گرم {to}…");
+		var job = t.SwitchToWarmAsync(new Progress<string>(Log), cts.Token); recTask = job;
+		bool ok;
+		try { ok = await job; }
+		catch (OperationCanceledException) { if (gen == connGen) recovering = false; return true; } // teardown / disconnect took over
+		catch (Exception ex) { Log("پشتیبان گرم: " + ex.GetType().Name + ": " + ex.Message); ok = false; }
+		finally { if (recCts == cts) recCts = null; cts.Dispose(); }
+		if (gen != connGen || tunnel != t) return true;
+		recovering = false;
+		if (!ok) { Log($"پشتیبان گرم جواب نداد → ترمیم {from} مثل قبل"); return false; }
+		var a = t.Active;
+		health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); deadProbes = 0; dropNoted = false;
+		SetState(State.On, $"{a.Name} • پشتیبان گرم جای {from} آمد"); method.Text = a.Title; _ = RefreshExit(gen);
+		TelClient.Engine = a.Name; RecordNet(a);
+		return true;
+	}
+
 	// ─────────────── شبکهٔ فیزیکی (v0.10.6) ───────────────
 	// فقط گزارش در لاگ؛ قطع یا عوض شدن Wi-Fi/کابل دیگر تونل را خودکار نمی‌بندد و دوباره وصل نمی‌کند.
 	void OnNetChanged(bool up, string id)
@@ -1502,6 +1647,7 @@ internal sealed class MainForm : Form
 		if (IsDisposed || tunnel == null) return;
 		// 0.11.6: تغییر شبکه → آزمون عبور داده بی‌درنگ (برگشت شبکه و تونل بی‌داده = اجرای دوبارهٔ موتور در LinkHealth)
 		health.NetChanged(up);
+		if (up) resumeKickAt = DateTime.UtcNow; // 0.12.1: FastResume — the first failed probe after this acts at once
 		if (watch.Enabled) { watch.Stop(); watch.Interval = up ? 1500 : 500; watch.Start(); }
 		if (!up) Log(Err.Note(Err.NetLost, tunnel.Active?.Name != null ? $"روش {tunnel.Active.Name}" : null) + " — تونل می‌ماند؛ با برگشت شبکه اگر داده رد نشد، موتور خودکار دوباره اجرا می‌شود");
 		else Log("شبکه وصل شد" + (NetWatch.UplinkName != null ? $" ({NetWatch.UplinkName})" : ""));

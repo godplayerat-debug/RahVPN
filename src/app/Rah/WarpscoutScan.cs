@@ -19,6 +19,10 @@ namespace Rah;
 ///     <see cref="Forget"/> drops a key whose endpoint failed (engine never connected / route cut);
 ///   • SNI per network: <see cref="WarpscoutPlan.DefaultSni"/> until a scan with it finds nothing; then <c>find-sni -p masque-h2</c>
 ///     runs in the background (once at a time) and the SNI it finds is kept for this network.
+///   • 0.12.1 (owner field logs: masque-nat64-de / masque-nat64-uk / masque4 «0 passed» on every connect, find-sni never finds an SNI): a key
+///     whose scans on this network returned results with 0 passed <see cref="DeadAfter"/> times in a row is skipped (no scan, the engine goes on
+///     with its own scan at once) until <see cref="DeadMaxAge"/> after its last such scan; one that passes clears it. find-sni does not run
+///     again on a network where it found nothing within <see cref="DeadMaxAge"/>. A new SNI for the network clears every mark.
 /// Every process is killed at its cap. Any failure = no result for that key → the engine scans by itself (aether, as before).
 /// </summary>
 internal static class WarpscoutScan
@@ -69,8 +73,31 @@ internal static class WarpscoutScan
 		return k.Length == 0 ? "default" : k.Length > 64 ? k.Substring(0, 64) : k;
 	}
 
-	// ── cache: «sni=<name>» (found by find-sni for this network), then «key|endpoint|unix» per endpoint, best first ──
-	internal sealed class Cache { internal string Sni; internal readonly List<(string Key, string Endpoint, long At)> Rows = new List<(string, string, long)>(); }
+	// ── cache: «sni=<name>» (found by find-sni for this network), then «key|endpoint|unix» per endpoint, best first;
+	//    0.12.1: «dead=<key>|<zero scans in a row>|<unix of the last>» and «nosni=<unix>» (find-sni found nothing here) ──
+	internal sealed class Cache
+	{
+		internal string Sni; internal readonly List<(string Key, string Endpoint, long At)> Rows = new List<(string, string, long)>();
+		internal readonly Dictionary<string, (int Zeros, long At)> Dead = new Dictionary<string, (int, long)>();
+		internal long NoSniAt;
+	}
+	/// <summary>0.12.1: zero-passed scans in a row after which a key is skipped on this network.</summary>
+	internal const int DeadAfter = 2;
+	/// <summary>0.12.1: how long a dead key / a failed find-sni is remembered for the network (then it is tried again).</summary>
+	internal static readonly TimeSpan DeadMaxAge = TimeSpan.FromDays(3);
+	/// <summary>0.12.1: is this key skipped on this network now (repeated 0 passed, recently)?</summary>
+	internal static bool IsDead(Cache c, string key, long now) =>
+		c != null && key != null && c.Dead.TryGetValue(key, out var d) && d.Zeros >= DeadAfter && now - d.At < (long)DeadMaxAge.TotalSeconds;
+	/// <summary>0.12.1: a scan of the key returned results and none passed.</summary>
+	internal static void MarkZero(Cache c, string key, long now)
+	{
+		int z = c.Dead.TryGetValue(key, out var d) && now - d.At < (long)DeadMaxAge.TotalSeconds ? d.Zeros : 0;
+		c.Dead[key] = (z + 1, now);
+	}
+	/// <summary>0.12.1: a scan of the key found working endpoints: not dead any more.</summary>
+	internal static void MarkPassed(Cache c, string key) => c.Dead.Remove(key);
+	/// <summary>0.12.1: may find-sni run on this network now (it did not fail here within <see cref="DeadMaxAge"/>)?</summary>
+	internal static bool SniSearchAllowed(Cache c, long now) => c == null || c.NoSniAt <= 0 || now - c.NoSniAt >= (long)DeadMaxAge.TotalSeconds;
 	internal static Cache ParseCache(string text)
 	{
 		var c = new Cache();
@@ -78,13 +105,23 @@ internal static class WarpscoutScan
 		{
 			var l = raw.Trim();
 			if (l.StartsWith("sni=")) { var s = l.Substring(4); if (WarpscoutPlan.ValidSni(s)) c.Sni = s; continue; }
+			if (l.StartsWith("nosni=")) { if (long.TryParse(l.Substring(6), out long ns)) c.NoSniAt = ns; continue; }
+			if (l.StartsWith("dead="))
+			{
+				var dp = l.Substring(5).Split('|');
+				if (dp.Length == 3 && WarpscoutPlan.IsKey(dp[0]) && int.TryParse(dp[1], out int z) && z > 0 && long.TryParse(dp[2], out long da)) c.Dead[dp[0]] = (z, da);
+				continue;
+			}
 			var p = l.Split('|');
 			if (p.Length == 3 && WarpscoutPlan.IsKey(p[0]) && ScanPlan.Ep.Parse(p[1]) != null && long.TryParse(p[2], out long at)) c.Rows.Add((p[0], p[1], at));
 		}
 		return c;
 	}
 	internal static string FormatCache(Cache c) =>
-		(c.Sni != null ? "sni=" + c.Sni + "\n" : "") + string.Join("\n", c.Rows.Select(r => r.Key + "|" + r.Endpoint + "|" + r.At));
+		string.Join("\n", (c.Sni != null ? new[] { "sni=" + c.Sni } : new string[0])
+			.Concat(c.NoSniAt > 0 ? new[] { "nosni=" + c.NoSniAt } : new string[0])
+			.Concat(c.Dead.OrderBy(d => d.Key, StringComparer.Ordinal).Select(d => "dead=" + d.Key + "|" + d.Value.Zeros + "|" + d.Value.At))
+			.Concat(c.Rows.Select(r => r.Key + "|" + r.Endpoint + "|" + r.At)));
 	/// <summary>Fresh (≤ 7 days) endpoints of a key, best first.</summary>
 	internal static List<string> Fresh(Cache c, string key, long now) =>
 		c.Rows.Where(r => r.Key == key && now - r.At <= (long)CacheMaxAge.TotalSeconds).Select(r => r.Endpoint).ToList();
@@ -116,6 +153,8 @@ internal static class WarpscoutScan
 	{
 		internal string Sni; internal string NetKey;
 		internal readonly Dictionary<string, KeyResult> Keys = new Dictionary<string, KeyResult>();
+		/// <summary>0.12.1: keys skipped this time (dead on this network).</summary>
+		internal readonly List<string> Skipped = new List<string>();
 		internal readonly List<string> Lines = new List<string>();
 		/// <summary>The find-sni search this outcome started (null = none); tests and the CI wait on it.</summary>
 		internal Task<string> SniSearch;
@@ -175,6 +214,13 @@ internal static class WarpscoutScan
 		{
 			var hit = fresh ? new List<string>() : Fresh(cache, j.Key, now);
 			if (hit.Count > 0) { var kc = o.Keys[j.Key] = new KeyResult { Key = j.Key, Ranked = hit, FromCache = true, Sni = o.Sni }; onKey?.Invoke(kc); o.Lines.Add($"warpscout {j.Key}: {hit.Count} endpoints from this network's last scan (no scan) → {hit[0]} (SNI {o.Sni})"); }
+			else if (IsDead(cache, j.Key, now))
+			{
+				// 0.12.1: this key found nothing on this network again and again → no scan (the engine goes on with its own scan at once)
+				var kd = o.Keys[j.Key] = new KeyResult { Key = j.Key, Sni = o.Sni }; onKey?.Invoke(kd); o.Skipped.Add(j.Key);
+				var dd = cache.Dead[j.Key];
+				o.Lines.Add($"warpscout {j.Key}: skipped — 0 passed in the last {dd.Zeros} scans on this network (SNI {o.Sni}); scanned again from {DateTimeOffset.FromUnixTimeSeconds(dd.At + (long)DeadMaxAge.TotalSeconds):yyyy-MM-dd HH:mm} UTC");
+			}
 			else toScan.Add(j);
 		}
 		if (toScan.Count == 0) return o;
@@ -225,13 +271,17 @@ internal static class WarpscoutScan
 					+ $" — {js.ElapsedMilliseconds / 1000.0:0.0} s");
 				if (j.Key == "masque4" && res != null && res.Total > 0 && kr.Ranked.Count == 0) noneAnywhere = true;
 			}
-			if (kr.Ranked.Count > 0) Update(o.NetKey, c => Put(c, j.Key, kr.Ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+			if (kr.Ranked.Count > 0) Update(o.NetKey, c => { Put(c, j.Key, kr.Ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds()); MarkPassed(c, j.Key); });
+			else if (res != null) Update(o.NetKey, c => MarkZero(c, j.Key, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); // 0.12.1: results, none passed
 			if (!early) onKey?.Invoke(kr); // 0.12.0-scan-window: an early hand-over already went to the engine
 		}).ToList();
 		try { await Task.WhenAll(tasks).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { }
 		finally { slot?.Dispose(); } // 0.12.0-throttle: the link is free for the next scanner
 		// warpscout README «If nothing works» → MASQUE: find an SNI that passes this network's DPI (background; next connect uses it)
-		if (noneAnywhere && Interlocked.CompareExchange(ref sniSearching, 1, 0) == 0)
+		// 0.12.1: not again on a network where it already found nothing (owner field logs: it never finds one)
+		if (noneAnywhere && !SniSearchAllowed(Load(o.NetKey), DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+			o.Lines.Add($"warpscout: no MASQUE endpoint passed with SNI {o.Sni}; find-sni already found nothing on this network — not run again before {DateTimeOffset.FromUnixTimeSeconds(Load(o.NetKey).NoSniAt + (long)DeadMaxAge.TotalSeconds):yyyy-MM-dd HH:mm} UTC");
+		else if (noneAnywhere && Interlocked.CompareExchange(ref sniSearching, 1, 0) == 0)
 		{
 			o.Lines.Add($"warpscout: no MASQUE endpoint passed with SNI {o.Sni} → find-sni -p {WarpscoutPlan.Proto} in the background (the next connect uses what it finds)");
 			o.SniSearch = Task.Run(async () =>
@@ -240,7 +290,8 @@ internal static class WarpscoutScan
 				{
 					var r = await Run(exe, WarpscoutPlan.FindSniArgs(AccountFile), WarpscoutPlan.FindSniCapMs, CancellationToken.None, null).ConfigureAwait(false);
 					var sni = WarpscoutPlan.ParseFindSni(r.Out);
-					if (sni != null) Update(o.NetKey, c => { c.Sni = sni; c.Rows.RemoveAll(x => true); });
+					if (sni != null) Update(o.NetKey, c => { c.Sni = sni; c.Rows.RemoveAll(x => true); c.Dead.Clear(); c.NoSniAt = 0; });
+					else Update(o.NetKey, c => c.NoSniAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()); // 0.12.1: found nothing on this network
 					return sni;
 				}
 				catch { return null; }

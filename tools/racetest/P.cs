@@ -109,7 +109,7 @@ namespace Rah { static class P {
 	}
 
 	/// <summary>SOCKS5 ساختگی که CONNECT را فوراً تأیید می‌کند (مثل موتورهایی که قبل از اتصال واقعی جواب می‌دهند) و همه را به backend می‌برد.</summary>
-	static int Socks(int backend, CancellationToken ct)
+	static int Socks(int backend, CancellationToken ct, int connectDelayMs = 0)
 	{
 		var l = new TcpListener(IPAddress.Loopback, 0); l.Start();
 		ct.Register(() => { try { l.Stop(); } catch { } });
@@ -129,6 +129,7 @@ namespace Rah { static class P {
 						if (rest < 0) { await s.ReadAsync(b, 0, 1); rest = b[0] + 2; }
 						int got = 0; while (got < rest) got += await s.ReadAsync(b, got, rest - got);
 						if (dom && Encoding.ASCII.GetString(b, 0, rest - 2) == "blocked.local") { await s.WriteAsync(new byte[] { 5, 5, 0, 1, 0, 0, 0, 0, 0, 0 }, 0, 10); return; }
+						if (connectDelayMs > 0) await Task.Delay(connectDelayMs); // 0.12.1: an engine slow to open the connection
 						await s.WriteAsync(new byte[] { 5, 0, 0, 1, 127, 0, 0, 1, 0, 0 }, 0, 10);
 						using var up = new TcpClient(); await up.ConnectAsync(IPAddress.Loopback, backend); var us = up.GetStream();
 						var a = s.CopyToAsync(us); var z = us.CopyToAsync(s);
@@ -1140,6 +1141,55 @@ namespace Rah { static class P {
 			foreach (var kv in t) j.Scored(kv.Key, kv.Value.Result);
 			var w = j.Winner(fin);
 			Ok("end-to-end: measured fastest wins over first connected", w == eFast, w?.Name);
+			// ── 0.12.1 («موفق 0 از 0», owner log: Auto stage 2 «ناپایدار (موفق 0 از 0)»): stage 2 keeps what it gathered when the cap is reached ──
+			{
+				// slow engine connect: the connect + TLS ate the whole test → one lost sample (was: no sample → «0 از 0»)
+				var sl = RaceProbe.DelayTestAsync(Socks(fastHttp, ct, 900), 500, ct, "test.local", 80, false, "/generate_204", 2000, 20).Result;
+				Ok("Q2: REPRO delay test whose connect outlasts it = one lost sample, not an empty test", sl.Count == 1 && sl[0] == -1, string.Join(",", sl));
+				Func<int, int, CancellationToken, Task<List<int>>> fakeDelay = async (p, ms, t) => { await Task.Delay(Math.Min(ms, 700)); return new List<int> { 100, 110, 120 }; };
+				var bwAsked = new List<int>();
+				Func<int, int, CancellationToken, Task<(long, int)>> honest = async (p, ms, t) => { lock (bwAsked) bwAsked.Add(ms); try { await Task.Delay(ms, t); } catch { } return (50_000L, ms); };
+				Func<int, int, CancellationToken, Task<(long, int)>> hangs = async (p, ms, t) => { lock (bwAsked) bwAsked.Add(ms); await Task.Delay(60_000); return (1L, 1); };
+				// the download would run past the cap: its time is cut to what is left, the delay samples are kept
+				var r1 = new RaceProbe.Phase2Result(); var sw2 = Stopwatch.StartNew();
+				RaceProbe.Phase2Async(r1, 1, 1500, 3000, 1500, ct, fakeDelay, honest).Wait();
+				var j1 = new RaceJudge(false); var e1 = j1.Connected("wg", false, S(1)); j1.Scored(e1, r1.Delays, r1.BwBytes, r1.BwMs);
+				Ok("Q2: REPRO cap 1500 ms, delay 3 samples at 700 ms → Total 3, Ok 3 (was 0 of 0)", e1.Total == 3 && e1.Ok == 3 && r1.DelayDone, $"{e1.Ok}/{e1.Total}");
+				Ok("Q2: download gets only the time left before the cap", bwAsked.Count == 1 && bwAsked[0] <= 820 && bwAsked[0] >= 550 && r1.BwMs == bwAsked[0] && sw2.ElapsedMilliseconds < 1500 + 400, $"{string.Join(",", bwAsked)} in {sw2.ElapsedMilliseconds} ms");
+				// a download that never returns: the samples are readable at the cap anyway
+				bwAsked.Clear(); var r2 = new RaceProbe.Phase2Result();
+				var t2 = RaceProbe.Phase2Async(r2, 1, 1500, 3000, 1500, ct, fakeDelay, hangs);
+				Task.WhenAny(t2, Task.Delay(1500)).Wait();
+				Ok("Q2: REPRO download stuck past the cap → delay samples still there at the cap", !t2.IsCompleted && r2.DelayDone && r2.Delays.Count == 3 && r2.Delays.All(x => x >= 100), string.Join(",", r2.Delays));
+				// less than Phase2MinBwMs left → no download at all
+				bwAsked.Clear(); var r3 = new RaceProbe.Phase2Result();
+				RaceProbe.Phase2Async(r3, 1, 1500, 3000, 900, ct, fakeDelay, honest).Wait();
+				Ok("Q2: < 300 ms left after the delay test → download skipped", bwAsked.Count == 0 && r3.BwSkipped && r3.BwBytes == 0 && r3.Delays.Count == 3 && RaceProbe.Phase2MinBwMs == 300, string.Join(",", bwAsked));
+				// a delay test that gathered nothing (or threw) counts as one lost sample
+				var r4 = new RaceProbe.Phase2Result();
+				RaceProbe.Phase2Async(r4, 1, 500, 500, 2000, ct, (p, ms, t) => Task.FromResult(new List<int>()), honest).Wait();
+				var r5 = new RaceProbe.Phase2Result();
+				RaceProbe.Phase2Async(r5, 1, 500, 500, 2000, ct, (p, ms, t) => throw new System.IO.IOException("x"), honest).Wait();
+				Ok("Q2: empty / failed delay test = one lost sample", r4.Delays.SequenceEqual(new[] { -1 }) && r5.Delays.SequenceEqual(new[] { -1 }) && r4.DelayDone && r5.DelayDone, string.Join(",", r4.Delays) + " | " + string.Join(",", r5.Delays));
+				// the delay test is given at most the cap, and the cap cancels it
+				int askedD = 0; var r6 = new RaceProbe.Phase2Result(); var sw6 = Stopwatch.StartNew();
+				RaceProbe.Phase2Async(r6, 1, 5000, 3000, 600, ct, async (p, ms, t) => { askedD = ms; try { await Task.Delay(5_000, t); } catch { } return new List<int> { 90 }; }, honest).Wait();
+				Ok("Q2: delay test limited to and cancelled at the cap", askedD == 600 && sw6.ElapsedMilliseconds < 600 + 400 && r6.Delays.SequenceEqual(new[] { 90 }), $"{askedD} ms asked, {sw6.ElapsedMilliseconds} ms");
+				// a download that throws keeps the time it was given (no bytes)
+				var r7 = new RaceProbe.Phase2Result();
+				RaceProbe.Phase2Async(r7, 1, 500, 1000, 3000, ct, (p, ms, t) => Task.FromResult(new List<int> { 80 }), (p, ms, t) => throw new System.IO.IOException("bw")).Wait();
+				Ok("Q2: download that fails = 0 bytes in the time it was given", r7.BwBytes == 0 && r7.BwMs == 1000 && !r7.BwSkipped, $"{r7.BwBytes} B {r7.BwMs} ms");
+				// wiring: the race runs every finalist through Phase2Async and scores what each gathered (never an empty list)
+				string rr = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+				while (rr != null && !System.IO.File.Exists(System.IO.Path.Combine(rr, "src/app/Rah/Engines.cs"))) rr = System.IO.Path.GetDirectoryName(rr);
+				var e2 = ReadSrc(rr, "src/app/Rah/Engines.cs").Replace("\r", "");
+				Ok("Q2 wiring: RaceAsync uses RaceProbe.Phase2Async with the cap and scores the gathered results",
+					e2.Contains("var tests = finalists.Select(e => RaceProbe.Phase2Async(got[e], byEntry[e].Port, dMs, bMs, capMs, hard.Token,")
+					&& e2.Contains("foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);")
+					&& !e2.Contains("judge.Scored(kv.Key, new List<int>(), 0, bMs)")
+					&& e2.Contains("int capMs = (int)Math.Max(1, cap.TotalMilliseconds);"));
+				Ok("Q2 wiring: a short grace past the cap only while a delay test is still returning", e2.Contains("if (got.Values.Any(r => !r.DelayDone)) try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(RaceProbe.Phase2GraceMs, ct)); }") && RaceProbe.Phase2GraceMs <= 300);
+			}
 			cts.Cancel();
 		}
 		Console.WriteLine(fail == 0 ? "ALL RACE TESTS PASSED" : $"{fail} FAILED");

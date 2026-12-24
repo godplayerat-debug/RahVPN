@@ -72,6 +72,7 @@ namespace Rah
 			Run("history", History);
 			Run("wiring", () => Wiring(root));
 			Run("scan", () => Scan().GetAwaiter().GetResult());
+			Run("stage-1 kinds", () => HsKinds().GetAwaiter().GetResult());
 			var cfgOut = Environment.GetEnvironmentVariable("RAH_FREE_CFGOUT");
 			if (!string.IsNullOrEmpty(cfgOut)) WriteConfigs(cfgOut);
 			if (Environment.GetEnvironmentVariable("RAH_FREE_LIVE") is string live && live.Length > 0) Live(live).GetAwaiter().GetResult(); // informational
@@ -275,7 +276,7 @@ namespace Rah
 			{
 				Dir = dir, Now = () => Now,
 				Get = async (u, ms, ct) => { Gets.Add(u); if (GetDelayMs > 0) await Task.Delay(GetDelayMs, ct); return Bodies.TryGetValue(u, out var b) ? b : null; },
-				Handshake = async (h, p, sni, ms, ct) => { Handshaken.Add(h); var s = Hosts.TryGetValue(h, out var x) ? x : null; if (s == null || s.Hs < 0) return -1; await Task.Delay(s.Hang ? s.Hs : Math.Min(s.Hs, ms), ct); return s.Hs <= ms ? s.Hs : -1; },
+				Handshake = async (h, p, sni, ms, ct) => { Handshaken.Add(h); var s = Hosts.TryGetValue(h, out var x) ? x : null; if (s == null) return -1; if (s.Hs < 0) return s.Hs; /* 0.12.1: the failure kind */ await Task.Delay(s.Hang ? s.Hs : Math.Min(s.Hs, ms), ct); return s.Hs <= ms ? s.Hs : -1; },
 				StartXray = (cfg, log) =>
 				{
 					var j = Js(File.ReadAllText(cfg)); Started++;
@@ -479,6 +480,62 @@ namespace Rah
 			var f = new Fake(); f.Bodies[FreeConfig.Urls("Germany")[0]] = Line("c1"); f.Hosts["c1"] = new Srv { Hs = 3000 };
 			using var cts = new CancellationTokenSource(300);
 			try { await FreeConfigScan.RunAsync(f.Io(Dir()), "DE", B(8000), cts.Token); return false; } catch (OperationCanceledException) { return true; }
+		}
+
+		/// <summary>
+		/// 0.12.1 (Q1, owner log: stage 1 «0 از 8» right after a disconnect, no reason given): each failed stage-1 handshake carries its kind
+		/// (DNS / refused / route / TLS cut / timeout) and the «مرحلهٔ ۱» line counts them.
+		/// </summary>
+		static async Task HsKinds()
+		{
+			System.Net.Sockets.SocketException Se(System.Net.Sockets.SocketError e) => new System.Net.Sockets.SocketException((int)e);
+			Ok("Q1 kind: DNS (host not found / no data / try again)", FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.HostNotFound), false, false) == FreeProbe.HsDns
+				&& FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.NoData), false, false) == FreeProbe.HsDns && FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.TryAgain), false, false) == FreeProbe.HsDns);
+			Ok("Q1 kind: refused", FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.ConnectionRefused), false, false) == FreeProbe.HsRefused);
+			Ok("Q1 kind: route (network / host unreachable, network down)", FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.NetworkUnreachable), false, false) == FreeProbe.HsRoute
+				&& FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.HostUnreachable), false, false) == FreeProbe.HsRoute && FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.NetworkDown), false, false) == FreeProbe.HsRoute);
+			Ok("Q1 kind: socket timeout and any cancelled try = timeout", FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.TimedOut), false, false) == FreeProbe.HsTimeout
+				&& FreeProbe.KindOf(Se(System.Net.Sockets.SocketError.HostNotFound), false, true) == FreeProbe.HsTimeout && FreeProbe.KindOf(new IOException("x"), true, true) == FreeProbe.HsTimeout);
+			Ok("Q1 kind: a cut during TLS = TLS; the same error while connecting = other", FreeProbe.KindOf(new IOException("reset"), true, false) == FreeProbe.HsTls
+				&& FreeProbe.KindOf(new IOException("reset", Se(System.Net.Sockets.SocketError.ConnectionReset)), true, false) == FreeProbe.HsTls
+				&& FreeProbe.KindOf(new InvalidOperationException(), true, false) == FreeProbe.HsTls && FreeProbe.KindOf(new IOException("reset"), false, false) == FreeProbe.HsOther && FreeProbe.KindOf(new InvalidOperationException(), false, false) == FreeProbe.HsOther);
+			Ok("Q1 kind: wrapped socket error read from the inner exception", FreeProbe.KindOf(new IOException("x", Se(System.Net.Sockets.SocketError.HostNotFound)), false, false) == FreeProbe.HsDns);
+			Ok("Q1 kinds are distinct negatives (all count as «no answer»)", new[] { FreeProbe.HsTimeout, FreeProbe.HsDns, FreeProbe.HsRefused, FreeProbe.HsRoute, FreeProbe.HsTls, FreeProbe.HsOther }.Distinct().Count() == 6
+				&& new[] { FreeProbe.HsTimeout, FreeProbe.HsDns, FreeProbe.HsRefused, FreeProbe.HsRoute, FreeProbe.HsTls, FreeProbe.HsOther }.All(x => x < 0) && FreeProbe.HsTimeout == -1);
+			Ok("Q1 text of each kind", FreeProbe.HsText(FreeProbe.HsDns) == "نام سرور پیدا نشد (DNS)" && FreeProbe.HsText(FreeProbe.HsRefused) == "سرور اتصال را رد کرد"
+				&& FreeProbe.HsText(FreeProbe.HsRoute) == "مسیر شبکه آماده نبود" && FreeProbe.HsText(FreeProbe.HsTls) == "دست‌دهی TLS قطع شد" && FreeProbe.HsText(FreeProbe.HsOther) == "خطای دیگر"
+				&& FreeProbe.HsText(FreeProbe.HsTimeout) == "در مهلت جوابی نیامد" && FreeProbe.HsText(-99) == "خطای دیگر");
+			var sum = FreeProbe.HsSummary(new[] { 50, -2, -2, -1, -2, -4, 80, -1 });
+			Ok("Q1 summary: counts per kind, most first, answers left out", sum == "3× نام سرور پیدا نشد (DNS)، 2× در مهلت جوابی نیامد، 1× مسیر شبکه آماده نبود", sum);
+			Ok("Q1 summary: a tie lists the kinds in a fixed order; nothing failed = \"\"", FreeProbe.HsSummary(new[] { -1, -3 }) == "1× در مهلت جوابی نیامد، 1× سرور اتصال را رد کرد"
+				&& FreeProbe.HsSummary(new[] { 10, 20 }) == "" && FreeProbe.HsSummary(null) == "");
+			// real sockets: a closed local port is refused (Windows and Linux both answer RST on loopback)
+			var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); int closed = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop();
+			int rf = await FreeProbe.HandshakeAsync("127.0.0.1", closed, null, 8000, CancellationToken.None); // Windows answers a closed loopback port after ~2 s of SYN retries
+			Ok("Q1 real: closed local port → refused (was a bare -1)", rf == FreeProbe.HsRefused, rf.ToString());
+			// a TCP server that closes right after accept: TLS handshake cut
+			var l2 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l2.Start(); int cut = ((System.Net.IPEndPoint)l2.LocalEndpoint).Port;
+			_ = Task.Run(async () => { try { var c = await l2.AcceptTcpClientAsync(); await c.GetStream().ReadAsync(new byte[16], 0, 16); c.Client.LingerState = new System.Net.Sockets.LingerOption(true, 0); c.Close(); } catch { } }); // reads the TLS hello, then resets
+			int tc = await FreeProbe.HandshakeAsync("127.0.0.1", cut, "example.com", 2000, CancellationToken.None); l2.Stop();
+			Ok("Q1 real: server cuts during TLS → TLS kind", tc == FreeProbe.HsTls, tc.ToString());
+			// a TCP server that never answers the TLS hello → timeout
+			var l3 = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l3.Start(); int mute = ((System.Net.IPEndPoint)l3.LocalEndpoint).Port;
+			System.Net.Sockets.TcpClient held = null; _ = Task.Run(async () => { try { held = await l3.AcceptTcpClientAsync(); } catch { } });
+			int to = await FreeProbe.HandshakeAsync("127.0.0.1", mute, "example.com", 400, CancellationToken.None); l3.Stop(); held?.Close();
+			Ok("Q1 real: silent server → timeout", to == FreeProbe.HsTimeout, to.ToString());
+			// the scan: the stage-1 line names the reasons and each failed row keeps its own
+			var f = new Fake(); string de = FreeConfig.Urls("Germany")[0];
+			var hosts = new[] { "ok1", "dns1", "dns2", "ref1", "slow1" };
+			f.Bodies[de] = string.Join("\n", hosts.Select(h => Line(h)));
+			f.Hosts["ok1"] = new Srv(); f.Hosts["dns1"] = new Srv { Hs = FreeProbe.HsDns }; f.Hosts["dns2"] = new Srv { Hs = FreeProbe.HsDns };
+			f.Hosts["ref1"] = new Srv { Hs = FreeProbe.HsRefused }; f.Hosts["slow1"] = new Srv { Hs = -1 };
+			var dir = Path.Combine(Path.GetTempPath(), "rah-free-q1-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+			var o = await FreeConfigScan.RunAsync(f.Io(dir), "DE", B(3000), CancellationToken.None);
+			var s1 = o.Lines.FirstOrDefault(x => x.StartsWith("مرحلهٔ ۱")) ?? "";
+			Ok("Q1 scan: REPRO stage-1 line says why («علت جواب نگرفتن: 2× DNS، 1× رد، 1× مهلت»)", s1.EndsWith("؛ علت جواب نگرفتن: 2× نام سرور پیدا نشد (DNS)، 1× در مهلت جوابی نیامد، 1× سرور اتصال را رد کرد") && s1.Contains("1 از 5 جواب دادند"), s1);
+			var f2 = new Fake(); f2.Bodies[de] = Line("ok2"); f2.Hosts["ok2"] = new Srv();
+			var o2 = await FreeConfigScan.RunAsync(f2.Io(dir + "b"), "DE", B(3000), CancellationToken.None);
+			Ok("Q1 scan: all answered → no reason part", o2.Lines.Any(x => x.StartsWith("مرحلهٔ ۱") && x.EndsWith("ثانیه)")), string.Join(" / ", o2.Lines));
 		}
 
 		static void Wiring(string root)

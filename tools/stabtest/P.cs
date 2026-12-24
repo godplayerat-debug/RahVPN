@@ -320,6 +320,18 @@ namespace Rah { static class P {
 			Ok("both present: the older name (not the last used) is taken", TunTeardown.PickName(new[] { "RahVPN", "RahVPN2" }, "RahVPN2") == "RahVPN");
 			Ok("name check is case-insensitive", TunTeardown.PickName(new[] { "rahvpn" }, null) == "RahVPN2");
 			Ok("all TUN names are ours (cleanup patterns RahVPN* keep working)", TunTeardown.Names.All(TunTeardown.IsOurName) && !TunTeardown.IsOurName("Wi-Fi"));
+			// 0.12.1 (Q1): a manual connect right after a teardown waits for the system internet like the automatic reconnect
+			{
+				var t0 = new DateTime(2026, 12, 24, 5, 0, 0, DateTimeKind.Utc);
+				Ok("Q1: no teardown yet → no wait", !TunTeardown.RecentTeardown(null, t0));
+				Ok("Q1: REPRO connect 2 s / 9.9 s after the teardown → wait for the internet", TunTeardown.RecentTeardown(t0, t0.AddSeconds(2)) && TunTeardown.RecentTeardown(t0, t0.AddSeconds(9.9)) && TunTeardown.RecentTeardownSec == 10);
+				Ok("Q1: 10 s or more after the teardown → no wait", !TunTeardown.RecentTeardown(t0, t0.AddSeconds(10)) && !TunTeardown.RecentTeardown(t0, t0.AddMinutes(5)));
+				Ok("Q1: a clock that went back counts as recent", TunTeardown.RecentTeardown(t0, t0.AddSeconds(-30)));
+				TunTeardown.StampTeardown(t0);
+				Ok("Q1: the stamp is kept (UTC)", TunTeardown.LastTeardownAt == t0 && TunTeardown.LastTeardownAt.Value.Kind == DateTimeKind.Utc);
+				TunTeardown.StampTeardown(t0.AddSeconds(3));
+				Ok("Q1: a later teardown replaces it", TunTeardown.LastTeardownAt == t0.AddSeconds(3));
+			}
 			Ok("adapter gone right after sing-box stopped: done, no heavy cleanup", TunTeardown.Decide(false, false, false, 200) == TunTeardown.Step.Done);
 			Ok("REPRO: adapter still being removed by the driver → wait, no PowerShell/pnputil (0.11.5 ran both on every disconnect)", TunTeardown.Decide(true, false, false, 1500) == TunTeardown.Step.Wait);
 			Ok("adapter left after the grace period → heavy cleanup", TunTeardown.Decide(true, false, false, TunTeardown.GraceMs) == TunTeardown.Step.HeavyCleanup);
@@ -437,7 +449,7 @@ namespace Rah { static class P {
 			Ok("sing-box gets the rotating TUN name", eng.Contains("TunTeardown.PickName(OurAdapterNames(), lastTunName)") && sb.Contains("\"interface_name\": \"{{tunName}}\""));
 			Ok("disconnect stops sing-box and the engine in parallel, light cleanup unless something is left", eng.Contains("jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));") && eng.Contains("NetFix.AfterStop(log, sw, probe: repair, forced: forced);"));
 			{
-				int iT = mf.IndexOf("await TeardownAsync(quiet: true, keepState: true);"), iR = mf.IndexOf("TunTeardown.WaitReadyAsync(NetFix.Ready"), iC = mf.IndexOf("if (await ConnectOnce(true, ct)) return;");
+				int iT = mf.IndexOf("await TeardownAsync(quiet: true, keepState: true);"), iR = iT < 0 ? -1 : mf.IndexOf("TunTeardown.WaitReadyAsync(NetFix.Ready", iT), iC = mf.IndexOf("if (await ConnectOnce(true, ct)) return;");
 				Ok("REPRO auto-reconnect waits for system DNS between teardown and the new race", iT > 0 && iR > iT && iC > iR, $"{iT} {iR} {iC}");
 				Ok("forced stop runs the DNS/route cleanup", eng.Contains("if (step == TunTeardown.Step.DnsCleanup)") && eng.Contains("CleanupDns();"));
 			}

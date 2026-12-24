@@ -391,6 +391,81 @@ static class P {
 		Ok("new SNI → endpoints cached with the old SNI are scanned again with it", oH.For("masque-nat64-de") != null && f.Count("scan ") == 2 && f.Calls.All(x => x.Contains(" -masque-sni www.microsoft.com "))
 			&& oH2.For("masque-nat64-de")?.Best == "[2a01:4f8:c2c:123f:64::a29f:c622]:443" && oH2.Sni == "www.microsoft.com", string.Join(" | ", f.Calls));
 
+		// ── 0.12.1 (owner field logs: masque-nat64-de / -uk / masque4 «0 passed» every time, find-sni never finds one): per-network dead-key memory ──
+		{
+			long now0 = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+			f.Calls.Clear();
+			f.Answer = args => args.StartsWith("scan ") ? new WarpscoutScan.Exec { Exit = 1, Out = None, Err = "no MASQUE endpoint passed data\n" } : args.StartsWith("find-sni ") ? Ok0("no SNI found\n") : Ok0("");
+			var z1 = await WarpscoutScan.RunAsync(exe, "net-Z", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			string zs = z1.SniSearch == null ? "none" : await z1.SniSearch;
+			var cz1 = WarpscoutScan.ParseCache(File.ReadAllText(Path.Combine(Paths.Root, "warpscout", "net-Z.txt")));
+			Ok("dead: first 0-passed scan is remembered (1), the key is still scanned", f.Count("scan ") == 1 && z1.Skipped.Count == 0 && cz1.Dead.TryGetValue("masque4", out var d1) && d1.Zeros == 1 && Math.Abs(d1.At - now0) < 60, string.Join(" | ", f.Calls));
+			Ok("dead: find-sni ran once and found nothing → remembered for this network", f.Count("find-sni ") == 1 && zs == null && cz1.NoSniAt > 0 && !WarpscoutScan.SniSearchAllowed(cz1, now0 + 5), zs ?? "null");
+			f.Calls.Clear();
+			var z2 = await WarpscoutScan.RunAsync(exe, "net-Z", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			var cz2 = WarpscoutScan.ParseCache(File.ReadAllText(Path.Combine(Paths.Root, "warpscout", "net-Z.txt")));
+			Ok("dead: REPRO second 0-passed scan → count 2; find-sni NOT run again on this network", f.Count("scan ") == 1 && f.Count("find-sni ") == 0 && z2.SniSearch == null && cz2.Dead["masque4"].Zeros == 2
+				&& z2.Lines.Any(l => l.Contains("find-sni already found nothing on this network")), string.Join(" | ", z2.Lines));
+			f.Calls.Clear(); var handed = new List<WarpscoutScan.KeyResult>();
+			var z3 = await WarpscoutScan.RunAsync(exe, "net-Z", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None, onKey: kr => handed.Add(kr));
+			Ok("dead: REPRO third connect → no warpscout at all (the scan never answered here), key skipped", f.Calls.Count == 0 && z3.Skipped.SequenceEqual(new[] { "masque4" }) && z3.For("masque4") == null
+				&& z3.Lines.Any(l => l.StartsWith("warpscout masque4: skipped — 0 passed in the last 2 scans on this network")), string.Join(" | ", z3.Lines));
+			Ok("dead: the engine is told at once (empty result → its own scan, no wait for the scanner)", handed.Count == 1 && handed[0].Key == "masque4" && handed[0].Ranked.Count == 0);
+			var z3f = await WarpscoutScan.RunAsync(exe, "net-Z", v4, 2, cap, true, Task.FromResult(true), CancellationToken.None);
+			Ok("dead: a fresh scan (after a failed race) still skips the dead key", f.Calls.Count == 0 && z3f.Skipped.Contains("masque4"));
+			var y = await WarpscoutScan.RunAsync(exe, "net-Y", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			Ok("dead: per network — another network scans the same key", f.Count("scan ") == 1 && y.Skipped.Count == 0);
+			// a scan with no result (crash / cut JSON) is not «0 passed»
+			f.Calls.Clear(); f.Answer = args => new WarpscoutScan.Exec { Exit = -1, TimedOut = true, Out = "{\"version\": 1, \"tot" };
+			await WarpscoutScan.RunAsync(exe, "net-X", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			await WarpscoutScan.RunAsync(exe, "net-X", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			var cx = WarpscoutScan.ParseCache(File.Exists(Path.Combine(Paths.Root, "warpscout", "net-X.txt")) ? File.ReadAllText(Path.Combine(Paths.Root, "warpscout", "net-X.txt")) : "");
+			Ok("dead: a scan with no result never counts as 0 passed", f.Count("scan ") == 2 && cx.Dead.Count == 0);
+			// a passing scan clears the mark: zero, pass, zero → 1 (scanned again next time)
+			f.Answer = args => args.StartsWith("scan ") ? new WarpscoutScan.Exec { Exit = 1, Out = None } : Ok0("");
+			await WarpscoutScan.RunAsync(exe, "net-W", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			f.Answer = args => args.StartsWith("scan ") ? Ok0(Good) : Ok0("");
+			await WarpscoutScan.RunAsync(exe, "net-W", v4, 2, cap, true, Task.FromResult(true), CancellationToken.None);
+			var cw = WarpscoutScan.ParseCache(File.ReadAllText(Path.Combine(Paths.Root, "warpscout", "net-W.txt")));
+			Ok("dead: a scan that passes clears the mark", cw.Dead.Count == 0 && cw.Rows.Count > 0);
+			// NAT64 de dead while the IPv4 key keeps working (owner: nat64-fi works, de / uk never)
+			var jde = WarpscoutScan.Jobs(new[] { "masque4", "masque-nat64-de" }, RoutePlan.Nat64Prefixes);
+			f.Answer = args => args.StartsWith("scan ") ? (args.Contains(" -target ") ? new WarpscoutScan.Exec { Exit = 1, Out = None } : Ok0(Good)) : Ok0("");
+			f.Calls.Clear();
+			await WarpscoutScan.RunAsync(exe, "net-V", jde, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			await WarpscoutScan.RunAsync(exe, "net-V", jde, 2, cap, true, Task.FromResult(true), CancellationToken.None);
+			f.Calls.Clear();
+			var v3 = await WarpscoutScan.RunAsync(exe, "net-V", jde, 2, cap, true, Task.FromResult(true), CancellationToken.None);
+			Ok("dead: NAT64 de skipped after two 0-passed scans while masque4 is still scanned", v3.Skipped.SequenceEqual(new[] { "masque-nat64-de" }) && f.Count("scan ") == 1 && !f.Calls.Any(x => x.Contains(" -target ")) && v3.For("masque4") != null, string.Join(" | ", f.Calls));
+			// a new SNI for the network (find-sni found one) clears every dead mark: the keys are tried again with it
+			f.Answer = args => args.StartsWith("scan ") ? new WarpscoutScan.Exec { Exit = 1, Out = None } : args.StartsWith("find-sni ") ? Ok0("warpscout.exe scan -proto masque-h2 -masque-sni www.apple.com\n") : Ok0("");
+			var u1 = await WarpscoutScan.RunAsync(exe, "net-U", jde, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			string us = u1.SniSearch == null ? null : await u1.SniSearch;
+			var cu = WarpscoutScan.ParseCache(File.ReadAllText(Path.Combine(Paths.Root, "warpscout", "net-U.txt")));
+			Ok("dead: a new SNI clears the marks (and the find-sni failure)", us == "www.apple.com" && cu.Sni == "www.apple.com" && cu.Dead.Count == 0 && cu.NoSniAt == 0, (us ?? "null") + " " + WarpscoutScan.FormatCache(cu));
+			// pure rules
+			var pc = new WarpscoutScan.Cache();
+			WarpscoutScan.MarkZero(pc, "masque4", 1000);
+			Ok("rule: one zero is not dead", !WarpscoutScan.IsDead(pc, "masque4", 1001) && WarpscoutScan.DeadAfter == 2);
+			WarpscoutScan.MarkZero(pc, "masque4", 2000);
+			long age = (long)WarpscoutScan.DeadMaxAge.TotalSeconds;
+			Ok("rule: two zeros in a row → dead until DeadMaxAge (3 days) after the last", WarpscoutScan.IsDead(pc, "masque4", 2001) && WarpscoutScan.IsDead(pc, "masque4", 2000 + age - 1) && !WarpscoutScan.IsDead(pc, "masque4", 2000 + age) && age == 3 * 86400);
+			Ok("rule: other keys / null cache are not dead", !WarpscoutScan.IsDead(pc, "masque-nat64-fi", 2001) && !WarpscoutScan.IsDead(null, "masque4", 2001) && !WarpscoutScan.IsDead(pc, null, 2001));
+			var pe = new WarpscoutScan.Cache(); WarpscoutScan.MarkZero(pe, "masque4", 1000); WarpscoutScan.MarkZero(pe, "masque4", 1000 + age);
+			Ok("rule: a zero after the memory expired starts again at 1", pe.Dead["masque4"].Zeros == 1 && pe.Dead["masque4"].At == 1000 + age);
+			WarpscoutScan.MarkPassed(pc, "masque4");
+			Ok("rule: passed clears", !pc.Dead.ContainsKey("masque4"));
+			var ps = new WarpscoutScan.Cache { NoSniAt = 5000 };
+			Ok("rule: find-sni allowed with no failure, not within 3 days of one, again after", WarpscoutScan.SniSearchAllowed(new WarpscoutScan.Cache(), 5000) && WarpscoutScan.SniSearchAllowed(null, 5000)
+				&& !WarpscoutScan.SniSearchAllowed(ps, 5001) && !WarpscoutScan.SniSearchAllowed(ps, 5000 + age - 1) && WarpscoutScan.SniSearchAllowed(ps, 5000 + age));
+			var rt = new WarpscoutScan.Cache { Sni = "www.apple.com", NoSniAt = 77 }; rt.Dead["masque-nat64-uk"] = (3, 99); rt.Dead["masque4"] = (2, 98); rt.Rows.Add(("masque-nat64-fi", "[2a01::1]:443", 55));
+			var txt = WarpscoutScan.FormatCache(rt); var back = WarpscoutScan.ParseCache(txt);
+			Ok("cache: dead / nosni lines round-trip", txt == "sni=www.apple.com\nnosni=77\ndead=masque-nat64-uk|3|99\ndead=masque4|2|98\nmasque-nat64-fi|[2a01::1]:443|55"
+				&& back.NoSniAt == 77 && back.Dead["masque-nat64-uk"] == (3, 99L) && back.Dead["masque4"] == (2, 98L) && back.Rows.Count == 1 && back.Sni == "www.apple.com", txt);
+			var bad = WarpscoutScan.ParseCache("dead=wg4|2|9\ndead=masque4|0|9\ndead=masque4|x|9\nnosni=abc");
+			Ok("cache: bad dead / nosni lines ignored", bad.Dead.Count == 0 && bad.NoSniAt == 0);
+		}
+
 		// failures never block: no account, garbage output, no exe
 		f.Calls.Clear();
 		File.Delete(WarpscoutScan.AccountFile);
