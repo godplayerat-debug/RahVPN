@@ -3,34 +3,47 @@ on:
   push:
     branches: [dev, 'feature/**']
   workflow_dispatch:
+# CI speed 0.12.2: a newer push to the same branch cancels the run it supersedes (its result is stale anyway); runs on other
+# branches are never touched.
+concurrency:
+  group: rahvpn-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 env:
   # [quick-zips] in the head commit message = quick test-build path: build + package the 3 zips only (no tests / mutants / GUI).
   # Owner rule 2026-12-23: small test-build fixes only; the final version always runs the full suite (no [quick-zips]).
   RAH_QUICK: ${{ contains(github.event.head_commit.message, '[quick-zips]') && 'true' || 'false' }}
 jobs:
   build-test:
+    # CI speed 0.12.2: builds the app + engines once and runs the checks that need the build tree; the real-app / GUI suite runs from
+    # its package in the «gui» matrix (4 runners) and arm64 starts as soon as this job is done.
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 60   # CI speed 0.12.2: build + engine/config checks only (the GUI suite runs in «gui»)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
+      - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
+        with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
+      - uses: actions/cache@v4   # CI speed 0.12.2: pinned engine / zig downloads, key = their sha256 pins (each file is still sha256-checked on use)
+        with: { path: dl, key: engdl-x64-21b14446-61b1041b-07c25618-09d7a8b4-94116bf3-3a0ed1e8 }
+      - uses: actions/cache@v4   # CI speed 0.12.2: zig's content-addressed compile cache (libc / compiler-rt for x86_64-windows-gnu)
+        with: { path: zigcache, key: 'zigcache-0.15.2-3a0ed1e8-${{ hashFiles(''src/byedpi/**'', ''src/byedpi-patches/**'') }}', restore-keys: zigcache-0.15.2-3a0ed1e8- }
       - name: Fetch engines (x64, sha256 pinned; binaries are not stored in this repo)
         shell: pwsh
         run: |
           function Pin($f, $h) { $a = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(); if ($a -ne $h) { throw "sha256 mismatch $f $a" } }
-          Invoke-WebRequest https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-windows-x86_64.zip -OutFile aw.zip
-          Pin aw.zip 21b1444628d37121e873878e2eddd7932215418af1a2a12470caee5809026f1a
-          Invoke-WebRequest https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-windows-amd64.zip -OutFile sbx.zip
-          Pin sbx.zip 61b1041bf371c8c275fca15987419110a1a4f4fae3221d89b40c6b4b84cb9924
-          Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wtx.zip
-          Pin wtx.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+          # CI speed 0.12.2: downloads kept in dl/ (actions/cache, key = the pinned sha256s); the sha256 pin is checked on every use, cache hit or not
+          function Get-Pinned($u, $f, $h) { New-Item -ItemType Directory dl -Force | Out-Null; $c = Join-Path dl $f
+            if ((Test-Path $c) -and (Get-FileHash $c -Algorithm SHA256).Hash.ToLower() -ne $h) { "cached $f does not match its pin: downloading again"; Remove-Item $c -Force }
+            if (Test-Path $c) { "cache hit $f" } else { Invoke-WebRequest $u -OutFile $c }
+            Copy-Item $c $f -Force; Pin $f $h }
+          Get-Pinned https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-windows-x86_64.zip aw.zip 21b1444628d37121e873878e2eddd7932215418af1a2a12470caee5809026f1a
+          Get-Pinned https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-windows-amd64.zip sbx.zip 61b1041bf371c8c275fca15987419110a1a4f4fae3221d89b40c6b4b84cb9924
+          Get-Pinned https://www.wintun.net/builds/wintun-0.14.1.zip wtx.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
           # 0.12.0: Xray-core exactly as BPB-Warp-Scanner v1.1.1 ships it (bia-pain-bache/Xray-core v25.5.16) for the BPB WARP scan + WireGuard engine
-          Invoke-WebRequest https://github.com/bia-pain-bache/Xray-core/releases/download/v25.5.16/Xray-windows-amd64.zip -OutFile xr.zip
-          Pin xr.zip 09d7a8b46bde7c9fade3994a6638e57b746b283b2d34fbcff16093c69ca01621
+          Get-Pinned https://github.com/bia-pain-bache/Xray-core/releases/download/v25.5.16/Xray-windows-amd64.zip xr.zip 09d7a8b46bde7c9fade3994a6638e57b746b283b2d34fbcff16093c69ca01621
           # 0.12.0: warpscout v0.19.0 (vernette/warpscout, MIT) — the MASQUE (masque-h2) endpoint scan
-          Invoke-WebRequest https://github.com/vernette/warpscout/releases/download/v0.19.0/warpscout_0.19.0_windows_amd64.zip -OutFile ws.zip
-          Pin ws.zip 94116bf3a5f1a27e9c042693254b1461c90fb97e699bbc9649a730955343f804
+          Get-Pinned https://github.com/vernette/warpscout/releases/download/v0.19.0/warpscout_0.19.0_windows_amd64.zip ws.zip 94116bf3a5f1a27e9c042693254b1461c90fb97e699bbc9649a730955343f804
           Expand-Archive ws.zip -DestinationPath wsx -Force
           Expand-Archive aw.zip -DestinationPath aw -Force; Expand-Archive sbx.zip -DestinationPath sbx -Force; Expand-Archive wtx.zip -DestinationPath wtx -Force; Expand-Archive xr.zip -DestinationPath xr -Force
           New-Item -ItemType Directory engines -Force | Out-Null
@@ -79,9 +92,16 @@ jobs:
         shell: pwsh
         run: |
           function Pin($f, $h) { $a = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(); if ($a -ne $h) { throw "sha256 mismatch $f $a" } }
-          Invoke-WebRequest https://ziglang.org/download/0.15.2/zig-x86_64-windows-0.15.2.zip -OutFile zig.zip
+          # CI speed 0.12.2: zig.zip from the dl/ cache when it is there (sha256 pin checked either way); unpacked with Windows tar
+          # (Expand-Archive took most of this step's 14 min on ~20k files); zig's own content-addressed build cache is kept (actions/cache)
+          New-Item -ItemType Directory dl -Force | Out-Null
+          if ((Test-Path dl/zig.zip) -and (Get-FileHash dl/zig.zip -Algorithm SHA256).Hash.ToLower() -ne '3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c') { Remove-Item dl/zig.zip -Force }
+          if (-not (Test-Path dl/zig.zip)) { Invoke-WebRequest https://ziglang.org/download/0.15.2/zig-x86_64-windows-0.15.2.zip -OutFile dl/zig.zip } else { "cache hit zig.zip" }
+          Copy-Item dl/zig.zip zig.zip -Force
           Pin zig.zip 3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c
-          Expand-Archive zig.zip -DestinationPath zigd -Force
+          New-Item -ItemType Directory zigd -Force | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf zig.zip -C zigd; if ($LASTEXITCODE -ne 0) { throw "zig unpack failed" }
+          $env:ZIG_GLOBAL_CACHE_DIR = "$PWD\zigcache"; $env:ZIG_LOCAL_CACHE_DIR = "$PWD\zigcache"
           $zig = (Get-ChildItem zigd -Recurse -Filter zig.exe | Select-Object -First 1).FullName
           # unpatched upstream build, only for the informational memory test below (not packaged)
           Push-Location src/byedpi
@@ -270,132 +290,6 @@ jobs:
           }
           if (@(@($dj.route.rules) + @($dj.dns.rules) | Where-Object { $_.process_name -match '^(aether|sing-box|psiphon-tunnel-core|rah-outline|ciadpi|xray|warpscout)\.exe$' }).Count) { "ENGINE MATCHED BY BARE NAME"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
-      - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 9
-        run: ./tools/tunsmoke.ps1
-      - name: Hybrid mode end-to-end (real rah-outline + ciadpi + sing-box TUN; real WARP informational; firewall-blocked Direct → WARP; memory cleared on disconnect)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 16
-        run: ./tools/hybridtest.ps1
-      - name: BPB-Warp-Scanner configs on the real xray.exe (xray run -test) + live BPB scan from the runner (real WARP registration, real noise; informational timing vs the 0.11.9 handshake scan)
-        if: env.RAH_QUICK != 'true'
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          $env:RAH_BPB_CFGOUT = "$PWD/bpbcfg"
-          dotnet run --project tools/bpbtest/bpbtest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object bpb-xray.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          foreach ($c in Get-ChildItem bpbcfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append bpb-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED $($c.Name)" | Tee-Object -Append bpb-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append bpb-xray.log }
-          $env:RAH_BPB_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_BPB_N = '100'; $env:RAH_OLDSCAN = '1'
-          dotnet run --no-build --project tools/bpbtest/bpbtest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append bpb-xray.log
-          exit 0
-      - name: Free configs on the real xray.exe (0.12.0-free-configs — generated scan / engine configs pass xray run -test) + live pick from the runner (real lists, handshakes, xray, exit check, download; informational)
-        if: env.RAH_QUICK != 'true'
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          $env:RAH_FREE_CFGOUT = "$PWD/freecfg"
-          dotnet run --project tools/freetest/freetest.csproj --configfile NuGet.Config 2>&1 | Tee-Object free-xray.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          foreach ($c in Get-ChildItem freecfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append free-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED FREE $($c.Name)" | Tee-Object -Append free-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append free-xray.log }
-          $env:RAH_FREE_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_FREE_LIVE = 'auto'
-          dotnet run --no-build --project tools/freetest/freetest.csproj 2>&1 | Select-String 'LIVE|FAIL|ALL FREE' | Tee-Object -Append free-xray.log
-          exit 0
-      - name: warpscout on the real warpscout.exe (v0.19.0 accepts our exact scan / NAT64 / find-sni flags) + live masque-h2 scan from the runner (real registration, in-tunnel check; informational)
-        if: env.RAH_QUICK != 'true'
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          $env:RAH_WARPSCOUT = "$PWD/engines/warpscout.exe"
-          dotnet run --project tools/wstest/wstest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object warpscout-real.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          $env:RAH_WS_LIVE = '1'
-          dotnet run --no-build --project tools/wstest/wstest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append warpscout-real.log
-          exit 0
-      - name: Engine help output
-        if: env.RAH_QUICK != 'true'
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          & engines/aether.exe --help 2>&1 | Tee-Object aether-help.log
-          & engines/sing-box.exe version 2>&1 | Tee-Object singbox-version.log
-      - name: App launch smoke test (stays alive 30s)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        run: |
-          $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru
-          Start-Sleep 30
-          $p.Refresh()
-          if ($p.HasExited) { "APP EXITED code=$($p.ExitCode)" | Tee-Object app-smoke.log; Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object { $_.ProviderName -match '.NET Runtime|Application Error' } | Format-List TimeCreated,Message | Out-String | Add-Content app-smoke.log; exit 1 }
-          "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object app-smoke.log
-          Stop-Process -Id $p.Id -Force
-      - name: Notifications UI test (bell badge, list, read state; local test configs)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 6
-        run: ./tools/notiftest.ps1
-      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, Hybrid chip + note, footer visible, body scrolls with its own themed bar, status pill pinned, power button squeezed, details docked in the window)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 4
-        run: ./tools/layouttest.ps1
-      - name: Clean-state check (3 connect/disconnect cycles, failed connect after TUN, cancel, crash + relaunch, app close; routes/adapter/DNS/NRPT/proxy unchanged, internet works)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 16
-        run: ./tools/cleancheck.ps1
-      - name: Hybrid app test (real app in «ترکیبی» — Connect click → race, TUN verification without false E203, Google via TUN → Google route, Disconnect clears memory, no leftovers)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 10
-        run: ./tools/hybridapptest.ps1
-      - name: Direct exit real-app test (each «راه خروج» option picked in the real combo → only its branches race, and the exit actually used matches it — own IP / Psiphon / NAT64 gateway; NAT64 without IPv6 never connects)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 20
-        run: ./tools/directexittest.ps1
-      - name: Scan kind real-app test («اسکن سریع و اتصال سریع» picks soon after the first good result; «اسکن کامل تا زمان تعیین‌شده» uses the scan time; 30 s budget kept)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 12
-        run: ./tools/scankindtest.ps1
-      - name: Real-app REPROs (mutated app / rah-outline builds — exit option ignored, scan kind ignored, sanctioned Google falling back to the Google route or Direct — must fail the real tests)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        timeout-minutes: 45
-        run: ./tools/appmutants.ps1
-      - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        continue-on-error: true
-        # normally ~9 min; 20 so a hang is killed inside the 60-min job budget and logs/shots/zip still upload
-        timeout-minutes: 20
-        run: ./tools/guitest.ps1
-      - name: Engine-kill timing gate (0.12.0-test fast recovery — GUI test engine kill → TUN/routes gone <= 1.5 s, connected again <= 5 s; enforced)
-        if: env.RAH_QUICK != 'true'
-        env: { RAH_SUITE: net }
-        shell: pwsh
-        run: |
-          $l = Get-Content gui-test.log -ErrorAction SilentlyContinue | Select-String 'ENGINE_KILL routes_gone_after=(-?[\d.,]+)s recovered_after=(-?[\d.,]+)s' | Select-Object -Last 1
-          if (-not $l) { "::warning::GUI test did not reach the engine-kill check (no connection on this runner); timing not measured"; exit 0 }
-          $g = [double]($l.Matches[0].Groups[1].Value -replace ',', '.'); $r = [double]($l.Matches[0].Groups[2].Value -replace ',', '.')
-          "engine kill: routes gone after $g s (limit 1.5), connected again after $r s (limit 5)"
-          if ($g -lt 0 -or $g -gt 1.5) { "::error::TUN/routes not gone within 1.5 s after the engine kill ($g s)"; exit 1 }
-          if ($r -lt 0 -or $r -gt 5) { "::error::not connected again within 5 s after the engine kill ($r s)"; exit 1 }
       - name: Package
         env: { RAH_SUITE: post }
         if: always()
@@ -425,16 +319,175 @@ jobs:
         with: { name: test-logs, path: '*.log' }
       - uses: actions/upload-artifact@v4
         if: always()
+        with: { name: sb-configs, path: 'sb-*.json' }
+
+  gui:
+    # CI speed 0.12.2: the real-app / GUI suite (was serial in build-test, ~42 min) split over 4 runners, each a fixed subset of the
+    # same steps in their original order, run from the package build-test made (same exe + engines) and the app-generated sb-*.json.
+    # The ci-gate job fails the run unless every one of these steps ran (in exactly the part that owns it) and passed.
+    if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
+    needs: build-test
+    name: gui (${{ matrix.part }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gui, clean, app, engine]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
+        with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.26.12', cache-dependency-path: src/outline/go.sum }
+      - uses: actions/download-artifact@v4
+        with: { name: RahVPN-Windows-x64-build, path: . }
+      - uses: actions/download-artifact@v4
+        with: { name: sb-configs, path: . }
+      - name: Shard check (build-test package in place)
+        shell: pwsh
+        run: |
+          foreach ($f in 'VPN-Engine-v8.exe','engines/sing-box.exe','engines/rah-outline.exe','engines/ciadpi.exe','engines/xray.exe','engines/warpscout.exe','engines/aether.exe','sb-nat64.json','sb-hybrid.json') { if (-not (Test-Path $f)) { throw "$f missing (build-test package / sb-configs)" } }
+          "build-test package in place: $((Get-Item VPN-Engine-v8.exe).VersionInfo.ProductVersion)"
+      - name: TUN smoke test with the NAT64-winner config (real sing-box TUN → real rah-outline; DNS over SOCKS UDP, trace through the TUN)
+        if: matrix.part == 'engine'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 9
+        run: ./tools/tunsmoke.ps1
+      - name: Hybrid mode end-to-end (real rah-outline + ciadpi + sing-box TUN; real WARP informational; firewall-blocked Direct → WARP; memory cleared on disconnect)
+        if: matrix.part == 'engine'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 16
+        run: ./tools/hybridtest.ps1
+      - name: BPB-Warp-Scanner configs on the real xray.exe (xray run -test) + live BPB scan from the runner (real WARP registration, real noise; informational timing vs the 0.11.9 handshake scan)
+        if: matrix.part == 'engine'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:RAH_BPB_CFGOUT = "$PWD/bpbcfg"
+          dotnet run --project tools/bpbtest/bpbtest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object bpb-xray.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($c in Get-ChildItem bpbcfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append bpb-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED $($c.Name)" | Tee-Object -Append bpb-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append bpb-xray.log }
+          $env:RAH_BPB_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_BPB_N = '100'; $env:RAH_OLDSCAN = '1'
+          dotnet run --no-build --project tools/bpbtest/bpbtest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append bpb-xray.log
+          exit 0
+      - name: Free configs on the real xray.exe (0.12.0-free-configs — generated scan / engine configs pass xray run -test) + live pick from the runner (real lists, handshakes, xray, exit check, download; informational)
+        if: matrix.part == 'engine'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:RAH_FREE_CFGOUT = "$PWD/freecfg"
+          dotnet run --project tools/freetest/freetest.csproj --configfile NuGet.Config 2>&1 | Tee-Object free-xray.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($c in Get-ChildItem freecfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append free-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED FREE $($c.Name)" | Tee-Object -Append free-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append free-xray.log }
+          $env:RAH_FREE_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_FREE_LIVE = 'auto'
+          dotnet run --no-build --project tools/freetest/freetest.csproj 2>&1 | Select-String 'LIVE|FAIL|ALL FREE' | Tee-Object -Append free-xray.log
+          exit 0
+      - name: warpscout on the real warpscout.exe (v0.19.0 accepts our exact scan / NAT64 / find-sni flags) + live masque-h2 scan from the runner (real registration, in-tunnel check; informational)
+        if: matrix.part == 'engine'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:RAH_WARPSCOUT = "$PWD/engines/warpscout.exe"
+          dotnet run --project tools/wstest/wstest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object warpscout-real.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:RAH_WS_LIVE = '1'
+          dotnet run --no-build --project tools/wstest/wstest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append warpscout-real.log
+          exit 0
+      - name: Engine help output
+        if: matrix.part == 'engine'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          & engines/aether.exe --help 2>&1 | Tee-Object aether-help.log
+          & engines/sing-box.exe version 2>&1 | Tee-Object singbox-version.log
+      - name: App launch smoke test (stays alive 30s)
+        if: matrix.part == 'clean'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru
+          Start-Sleep 30
+          $p.Refresh()
+          if ($p.HasExited) { "APP EXITED code=$($p.ExitCode)" | Tee-Object app-smoke.log; Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object { $_.ProviderName -match '.NET Runtime|Application Error' } | Format-List TimeCreated,Message | Out-String | Add-Content app-smoke.log; exit 1 }
+          "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object app-smoke.log
+          Stop-Process -Id $p.Id -Force
+      - name: Notifications UI test (bell badge, list, read state; local test configs)
+        if: matrix.part == 'clean'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./tools/notiftest.ps1
+      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, Hybrid chip + note, footer visible, body scrolls with its own themed bar, status pill pinned, power button squeezed, details docked in the window)
+        if: matrix.part == 'clean'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/layouttest.ps1
+      - name: Clean-state check (3 connect/disconnect cycles, failed connect after TUN, cancel, crash + relaunch, app close; routes/adapter/DNS/NRPT/proxy unchanged, internet works)
+        if: matrix.part == 'clean'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 16
+        run: ./tools/cleancheck.ps1
+      - name: Hybrid app test (real app in «ترکیبی» — Connect click → race, TUN verification without false E203, Google via TUN → Google route, Disconnect clears memory, no leftovers)
+        if: matrix.part == 'app'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 10
+        run: ./tools/hybridapptest.ps1
+      - name: Direct exit real-app test (each «راه خروج» option picked in the real combo → only its branches race, and the exit actually used matches it — own IP / Psiphon / NAT64 gateway; NAT64 without IPv6 never connects)
+        if: matrix.part == 'app'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 20
+        run: ./tools/directexittest.ps1
+      - name: Scan kind real-app test («اسکن سریع و اتصال سریع» picks soon after the first good result; «اسکن کامل تا زمان تعیین‌شده» uses the scan time; 30 s budget kept)
+        if: matrix.part == 'app'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./tools/scankindtest.ps1
+      - name: Real-app REPROs (mutated app / rah-outline builds — exit option ignored, scan kind ignored, sanctioned Google falling back to the Google route or Direct — must fail the real tests)
+        if: matrix.part == 'app'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 45
+        run: ./tools/appmutants.ps1
+      - name: GUI test (real app, click Connect, watchdog + dead-tunnel disconnect, screenshots)
+        if: matrix.part == 'gui'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        continue-on-error: true
+        # normally ~9 min; 20 so a hang is killed inside the 60-min job budget and logs/shots/zip still upload
+        timeout-minutes: 20
+        run: ./tools/guitest.ps1
+      - name: Engine-kill timing gate (0.12.0-test fast recovery — GUI test engine kill → TUN/routes gone <= 1.5 s, connected again <= 5 s; enforced)
+        if: matrix.part == 'gui'
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        run: |
+          $l = Get-Content gui-test.log -ErrorAction SilentlyContinue | Select-String 'ENGINE_KILL routes_gone_after=(-?[\d.,]+)s recovered_after=(-?[\d.,]+)s' | Select-Object -Last 1
+          if (-not $l) { "::warning::GUI test did not reach the engine-kill check (no connection on this runner); timing not measured"; exit 0 }
+          $g = [double]($l.Matches[0].Groups[1].Value -replace ',', '.'); $r = [double]($l.Matches[0].Groups[2].Value -replace ',', '.')
+          "engine kill: routes gone after $g s (limit 1.5), connected again after $r s (limit 5)"
+          if ($g -lt 0 -or $g -gt 1.5) { "::error::TUN/routes not gone within 1.5 s after the engine kill ($g s)"; exit 1 }
+          if ($r -lt 0 -or $r -gt 5) { "::error::not connected again within 5 s after the engine kill ($r s)"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'test-logs-gui-${{ matrix.part }}', path: '*.log' }
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: gui-shots
+          name: 'gui-shots-${{ matrix.part }}'
           path: |
             shots
             ui-shots
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: sb-configs, path: 'sb-*.json' }
-
-
+          if-no-files-found: ignore
 
   unit-go:
     if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
@@ -465,16 +518,32 @@ jobs:
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
     runs-on: windows-latest
     timeout-minutes: 60
+    # CI speed 0.12.2: 5 runners — «race» (E203 + race + race mutants), «scan» (pool, endpoint scan, warpscout + their mutants) and the BPB
+    # port test + its 47 mutants split round-robin over 3 runners (-Shard k -Shards 3; every runner runs the full unmutated test first).
+    name: unit-race (${{ matrix.part }}${{ matrix.part == 'bpb' && format(' {0}/3', matrix.shard) || '' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: race, shard: 0 }
+          - { part: scan, shard: 0 }
+          - { part: bpb, shard: 0 }
+          - { part: bpb, shard: 1 }
+          - { part: bpb, shard: 2 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
+      - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
+        with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
       - name: E203 verification unit test (method-aware, several targets/retries, bc1021d repros must fail with the old logic; repair policy)
+        if: matrix.part == 'race'
         shell: pwsh
         run: |
           dotnet run --project tools/tuntest/tuntest.csproj --configfile NuGet.Config 2>&1 | Tee-Object tuncheck-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Method race unit test (0.11.5 budget 10/20/30 s/unlimited never exceeded, ping per family, HTTPS delay + 256 KB bandwidth test, loss only with >=8 samples, near-tie WARP/first; REPRO first-connected-wins and run-4 Psiphon NL must fail) + mutants, net8 and net48
+        if: matrix.part == 'race'
         shell: pwsh
         timeout-minutes: 20   # 0.12.0-e203: 97 race mutants (was 72)
         run: |
@@ -483,6 +552,7 @@ jobs:
           ./tools/racemutants.ps1 2>&1 | Tee-Object -Append race-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: E102 thread-pool test (20+ engines holding pool threads must not delay the race loop; REPRO must fail without PoolTune) + mutants, net48 and net8
+        if: matrix.part == 'scan'
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -491,6 +561,7 @@ jobs:
           ./tools/poolmutants.ps1 2>&1 | Tee-Object -Append pool-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Endpoint scan unit test (0.11.5 WireGuard handshake crypto vectors, 50-endpoint pools, top-10 median ranking, cache, peer injection for auto and manual modes; REPRO first-answer-wins must fail) + mutants, net8 and net48
+        if: matrix.part == 'scan'
         shell: pwsh
         timeout-minutes: 12
         run: |
@@ -499,6 +570,7 @@ jobs:
           ./tools/scanmutants.ps1 2>&1 | Tee-Object -Append scan-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: BPB-Warp-Scanner port unit test (0.12.0 — BPB constants and Iran noise, endpoint generation, network-quality 3/5/7 tries, registration parse, Xray scan/engine configs, real-delay schedule with a fake xray, per-network cache) + mutants, net8 and net48
+        if: matrix.part == 'bpb'
         shell: pwsh
         # 0.12.0-test: 33 mutants (NAT64 on BPB added 12); 24 took 12 min on the runner (CI 50510595499) → 25 min
         # 0.12.0-scan-window: 47 mutants (+14 scan window) and a longer runtime scenario; 33 took 16 min (CI 50809431415) → 40 min
@@ -506,9 +578,10 @@ jobs:
         run: |
           ./tools/suite/both.ps1 tools/bpbtest/bpbtest.csproj bpb-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/bpbmutants.ps1 2>&1 | Tee-Object -Append bpb-test.log
+          ./tools/bpbmutants.ps1 -Shard ${{ matrix.shard }} -Shards 3 2>&1 | Tee-Object -Append bpb-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: warpscout MASQUE scan unit test (0.12.0 — masque-h2 + in-tunnel check (-P), Iran SNI then find-sni, JSON parse, NAT64 via -target, engine args = scanned endpoint + proven SNI, per-network cache, xray/warpscout outside the TUN; fake warpscout) + mutants, net8 and net48
+        if: matrix.part == 'scan'
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -518,7 +591,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: test-logs-unit-race, path: '*.log' }
+        with: { name: 'test-logs-unit-race-${{ matrix.part }}-${{ matrix.shard }}', path: '*.log' }
 
   unit-cf:
     if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
@@ -530,6 +603,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
+      - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
+        with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
       - name: Cloudflare route manual combination unit test (0.12.0-cf — every manual mode, default off, never Auto/Hybrid/serverless Direct, never «مستقیم», front start/keep/restart/stop, dead front = engine death, sing-box rule, settings, UI row + app wiring) + mutants, net8
         shell: pwsh
         timeout-minutes: 25
@@ -552,6 +627,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
+      - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
+        with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
       - name: Free configs unit test (0.12.0-free-configs — vless/vmess/trojan/ss → Xray outbounds, raw GitHub → jsDelivr → disk cache, stage 1 handshake, stage 2 real request + exit country, stage 3 256 KB download, best + warm backups balancer, success history, scan-time budget, quick vs full, settings + UI + engine wiring) + mutants, net8
         shell: pwsh
         timeout-minutes: 45
@@ -569,22 +646,31 @@ jobs:
     # 0.12.2-pro-panels: «گزینه‌های حرفه‌ای» / «پنل‌ها» / «کانفیگ‌های BPB» (BpbPanel with a fake Cloudflare API, FreeConfigScan over given links,
     # app wiring read as text) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
     runs-on: windows-latest
-    timeout-minutes: 75   # 0.12.2-pro-panels part 4: 236 pro mutants (part-4 ones fail late in protest, ~30 s each); 40 min ran out at 184+30
+    timeout-minutes: 75   # (per shard now ~1/5 of it) 0.12.2-pro-panels part 4: 236 pro mutants (part-4 ones fail late in protest, ~30 s each); 40 min ran out at 184+30
+    # CI speed 0.12.2: the pro mutants split round-robin over 5 runners (-Shard k -Shards 5); every runner runs the full unmutated protest
+    # first; ci-gate checks that the 5 shards together killed every pro mutant exactly once.
+    name: unit-pro (${{ matrix.shard }}/5)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
+      - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
+        with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
       - name: Pro panels unit test (0.12.2-pro-panels — switch default off, Mode.Bpb only with it, BPB-Worker-Panel v5.1.1 sha256 pin, Cloudflare token verify / accounts / email, deploy = subdomain → KV «kv» → script with the BPB-Wizard v3 settings block → workers.dev → panel password, saved panel + configs, subscription fetch, pick over the saved configs, UI + engine wiring, licence) + mutants, net8
         shell: pwsh
         timeout-minutes: 70
         run: |
           dotnet run --project tools/protest/protest.csproj --configfile NuGet.Config 2>&1 | Tee-Object pro-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/promutants.ps1 2>&1 | Tee-Object -Append pro-test.log
+          ./tools/promutants.ps1 -Shard ${{ matrix.shard }} -Shards 5 2>&1 | Tee-Object -Append pro-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: test-logs-unit-pro, path: '*.log' }
+        with: { name: 'test-logs-unit-pro-${{ matrix.shard }}', path: '*.log' }
 
   unit-stab:
     if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
@@ -592,11 +678,24 @@ jobs:
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
     runs-on: windows-latest
     timeout-minutes: 60
+    # CI speed 0.12.2: 3 runners — «stab» (stability, ping display, UI offscreen + their mutants) and the telemetry/update test + its
+    # mutants split round-robin over 2 runners (-Shard k -Shards 2; each runs the full unmutated test first).
+    name: unit-stab (${{ matrix.part }}${{ matrix.part == 'tel' && format(' {0}/2', matrix.shard) || '' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: stab, shard: 0 }
+          - { part: tel, shard: 0 }
+          - { part: tel, shard: 1 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
+      - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
+        with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
       - name: Stability unit test (0.11.6 continuous data-pass monitoring + fast repair, «connected but no data» state, fast disconnect, rotating TUN name, first-answer internet probe, engine DNS/UDP/keepalive tuning; REPROs must fail with 0.11.5 logic) + mutants, net8 and net48
+        if: matrix.part == 'stab'
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -605,14 +704,16 @@ jobs:
           ./tools/stabmutants.ps1 2>&1 | Tee-Object -Append stab-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Telemetry + update unit test (0.11.6 — hidden build id …w/…a, queue dedupe/rate limit/cap/batches/backoff/offline file, no IP/host/URL/path in reports, silent drop/stall/slow/latency detectors, release asset pick by CPU arch, sha256/size checks) + mutants, net8 and net48
+        if: matrix.part == 'tel'
         shell: pwsh
         timeout-minutes: 45
         run: |
           ./tools/suite/both.ps1 tools/teltest/teltest.csproj tel-test.log   # net48 + net8 built at once, run one after the other
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/telmutants.ps1 2>&1 | Tee-Object -Append tel-test.log
+          ./tools/telmutants.ps1 -Shard ${{ matrix.shard }} -Shards 2 2>&1 | Tee-Object -Append tel-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Ping display unit test (latency = warm round trip through the tunnel, no answer shown as «جواب نداد», slow engine connection setup still measured, HTTPS for engine methods and Hybrid, probe bytes counted and subtracted) on net8 and net48 + mutants
+        if: matrix.part == 'stab'
         shell: pwsh
         run: |
           ./tools/suite/both.ps1 tools/latencytest/latencytest.csproj latency-test.log   # net48 + net8 built at once, run one after the other
@@ -620,6 +721,7 @@ jobs:
           ./tools/latencymutants.ps1 2>&1 | Tee-Object -Append latency-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: UI offscreen test (0.11.6 — real app controls rendered with DrawToBitmap — bidi marks without boxes and in order, hints fit one line, dark disabled dropdown, Finland flag centred, hybrid exit note, themed left-side scroll area) + mutants
+        if: matrix.part == 'stab'
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -629,9 +731,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: test-logs-unit-stab, path: '*.log' }
+        with: { name: 'test-logs-unit-stab-${{ matrix.part }}-${{ matrix.shard }}', path: '*.log' }
 
   windows-arm64:
+    # CI speed 0.12.2: needs only the x64 build (build-test no longer carries the GUI suite), so it runs beside the gui matrix.
     # Same app (x64 .exe, runs under Windows 11 ARM x64 emulation) + native arm64 sing-box and wintun.
     needs: build-test
     runs-on: windows-11-arm
@@ -643,14 +746,19 @@ jobs:
       - uses: actions/download-artifact@v4
         if: env.RAH_QUICK != 'true'
         with: { name: sb-configs, path: cfg }
+      - uses: actions/cache@v4   # CI speed 0.12.2: pinned arm64 downloads, key = their sha256 pins
+        with: { path: dl, key: engdl-arm64-0a4d6108-07c25618 }
       - name: Swap in arm64 sing-box + wintun (pinned)
         shell: pwsh
         run: |
           function Pin($f, $h) { $a = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(); if ($a -ne $h) { throw "sha256 mismatch $f $a" } }
-          Invoke-WebRequest https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-windows-arm64.zip -OutFile sb.zip
-          Pin sb.zip 0a4d610880ce8f0a262bd766380ba989190a863b794a26b891cc8ac47f60a909
-          Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wt.zip
-          Pin wt.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+          # CI speed 0.12.2: downloads kept in dl/ (actions/cache, key = the pinned sha256s); the sha256 pin is checked on every use
+          function Get-Pinned($u, $f, $h) { New-Item -ItemType Directory dl -Force | Out-Null; $c = Join-Path dl $f
+            if ((Test-Path $c) -and (Get-FileHash $c -Algorithm SHA256).Hash.ToLower() -ne $h) { "cached $f does not match its pin: downloading again"; Remove-Item $c -Force }
+            if (Test-Path $c) { "cache hit $f" } else { Invoke-WebRequest $u -OutFile $c }
+            Copy-Item $c $f -Force; Pin $f $h }
+          Get-Pinned https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-windows-arm64.zip sb.zip 0a4d610880ce8f0a262bd766380ba989190a863b794a26b891cc8ac47f60a909
+          Get-Pinned https://www.wintun.net/builds/wintun-0.14.1.zip wt.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
           Expand-Archive sb.zip sb -Force; Expand-Archive wt.zip wt -Force
           Copy-Item sb/sing-box-1.14.7-windows-arm64/sing-box.exe RahVPN-0.12.2-test/engines/sing-box.exe -Force
           Copy-Item wt/wintun/bin/arm64/wintun.dll RahVPN-0.12.2-test/engines/wintun.dll -Force
@@ -712,10 +820,30 @@ jobs:
           node --experimental-sqlite --no-warnings worker/test/worker.test.mjs worker
           node worker/test/mutants.mjs
 
+  ci-gate:
+    # CI speed 0.12.2: the sharded jobs are only as good as their union. Fails unless every test job (every matrix leg) succeeded, every
+    # run step of those jobs ran in a leg and passed (continue-on-error steps reported), every mutant shard reported and the shards of
+    # each suite together ran its full mutant list exactly once, no mutant survived / broke / lost its pattern, and the total of mutant
+    # lines killed equals the unsharded total (EXPECTED_MUTANTS_TOTAL; 1059 in run 51383072680 on c1f1b01; 1166 with the 0.12.2 UI round: pro +71, free +17,
+    # race +10, stab +6, ui +3 — raise it with new mutants).
+    needs: [build-test, gui, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free, worker-test]
+    if: ${{ always() && !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: no gate (no tests ran)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { actions: read, contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'test-logs*', path: logs }
+      - name: CI gate (every shard ran; mutants killed = unsharded total; zero survivors / skipped)
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}', NEEDS_JSON: '${{ toJSON(needs) }}', EXPECTED_MUTANTS_TOTAL: '1166' }
+        run: ./tools/suite/ci-gate.ps1 -Logs logs
+
   windows-universal:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
-    needs: [build-test, windows-arm64, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free]   # the universal zip only when every test job passed
-    if: ${{ !cancelled() && needs.build-test.result == 'success' && needs.windows-arm64.result == 'success' && (contains(github.event.head_commit.message, '[quick-zips]') || (needs.unit-go.result == 'success' && needs.unit-race.result == 'success' && needs.unit-pro.result == 'success' && needs.unit-stab.result == 'success' && needs.unit-cf.result == 'success' && needs.unit-free.result == 'success')) }}
+    needs: [build-test, gui, ci-gate, windows-arm64, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free]   # the universal zip only when every test job passed
+    if: ${{ !cancelled() && needs.build-test.result == 'success' && needs.windows-arm64.result == 'success' && (contains(github.event.head_commit.message, '[quick-zips]') || (needs.unit-go.result == 'success' && needs.unit-race.result == 'success' && needs.unit-pro.result == 'success' && needs.unit-stab.result == 'success' && needs.unit-cf.result == 'success' && needs.unit-free.result == 'success' && needs.gui.result == 'success' && needs.ci-gate.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -746,7 +874,7 @@ jobs:
   suite-report:
     # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's
     # C:\RahVPN-build\full\report.html; artifact «suite-report».
-    needs: [build-test, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free, windows-arm64, worker-test, windows-universal]
+    needs: [build-test, gui, ci-gate, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free, windows-arm64, worker-test, windows-universal]
     if: ${{ always() && !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: no report
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -754,7 +882,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { pattern: 'test-logs*', path: logs, merge-multiple: true }
+        with: { pattern: 'test-logs*', path: logs }   # CI speed 0.12.2: one folder per artifact (shards write the same log names)
         continue-on-error: true
       - name: Suite workflow parser test (YAML trailing comments; REPRO run 50605305213 had no report) + mutants
         shell: pwsh

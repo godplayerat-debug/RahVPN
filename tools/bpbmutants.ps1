@@ -1,6 +1,9 @@
 # 0.12.0-test: each BPB-Warp-Scanner port check must fail without the part it covers. Builds tools/bpbtest against mutated copies of
 # BpbWarp.cs / BpbWarpScan.cs. Each mutant = one way the port could drift from BPB (or from its Iran settings).
-param([string[]]$Only)
+# CI speed (0.12.2): -Shard k -Shards n runs every n-th mutant (round-robin over the full ordered list, deterministic); the ci-gate
+# job checks that the shards together ran every mutant exactly once. Default = all mutants (unchanged).
+param([string[]]$Only, [int]$Shard = 0, [int]$Shards = 1)
+if ($Shards -lt 1 -or $Shard -lt 0 -or $Shard -ge $Shards) { "BAD SHARD $Shard/$Shards"; exit 1 }
 $ErrorActionPreference = 'Stop'
 $files = @{ bpb = 'src/app/Rah/BpbWarp.cs'; run = 'src/app/Rah/BpbWarpScan.cs' }
 $props = @{ bpb = 'BpbSrc'; run = 'BpbScanSrc' }
@@ -55,9 +58,12 @@ $mutants = [ordered]@{
   'early-without-window' = @('run', 'Action<List<BpbWarp.Result>, long> early = onEarly == null || win == null ? null', 'Action<List<BpbWarp.Result>, long> early = onEarly == null ? null')
   'nat64-early-mixes-gateways' = @('run', 'var groupOf = todo.Select(g => (Func<int, bool>)(k => tagged[k].Cc == g.Cc)).ToList();', 'var groupOf = todo.Select(g => (Func<int, bool>)(k => true)).ToList();')
 }
-$bad = 0
+$bad = 0; $idx = -1; $ran = 0
+"SHARD $Shard/$Shards bpb: total $($mutants.Count)"
 foreach ($m in $mutants.GetEnumerator()) {
+  $idx++; if (($idx % $Shards) -ne $Shard) { continue }
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
+  $ran++
   $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw
   if (-not $src.Contains($m.Value[1])) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
   $f = Join-Path ([IO.Path]::GetTempPath()) "Bpb-$($m.Key).cs"
@@ -66,6 +72,7 @@ foreach ($m in $mutants.GetEnumerator()) {
   if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
   if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL |error' | Select-Object -First 1))" }
 }
+"SHARD $Shard/$Shards bpb: ran $ran of $($mutants.Count)"
 if ($bad -gt 0) { exit 1 }
 "ALL BPB MUTANTS KILLED"
 exit 0

@@ -41,6 +41,35 @@ if ($real) {
   $race = $real['unit-race'].Steps | Where-Object { $_.Name -like 'Method race unit test*' } | Select-Object -First 1
   Ok 'REPRO: the real rahvpn.yml parses; race step timeout = 20 (line carries a comment)' ($race -and $race.Tmo -eq 20) "$($race.Tmo)"
 }
+# CI speed 0.12.2 (merged into the UI round): every sharded mutant call «-Shard ${{ matrix.shard }} -Shards N» must have exactly the matrix legs
+# 0..N-1 (for its «matrix.part» when the step has one) — a missing leg would silently drop 1/N of a suite, a duplicate would run it twice; the
+# ci-gate job must wait for that job and know the suite (it checks at run time that the shards' union = the full list, each mutant once)
+$rawWf = (Get-Content $wf -Raw -Encoding utf8) -replace "`r", ''
+$blocks = [regex]::Split($rawWf, '(?m)^(?=  [a-z0-9-]+:\s*$)')
+$gate = $blocks | Where-Object { $_ -match '^  ci-gate:' } | Select-Object -First 1
+$gateNeeds = if ($gate -match 'needs:\s*\[([^\]]+)\]') { @($Matches[1] -split ',' | ForEach-Object { $_.Trim() }) } else { @() }
+$gateSrc = Get-Content (Join-Path $PSScriptRoot 'ci-gate.ps1') -Raw -Encoding utf8
+$nShard = 0
+foreach ($blk in $blocks) {
+  if ($blk -notmatch '^  ([a-z0-9-]+):') { continue }; $job = $Matches[1]
+  $legs = @()
+  foreach ($m in [regex]::Matches($blk, '- \{ part: (\w+), shard: (\d+) \}')) { $legs += [pscustomobject]@{ P = $m.Groups[1].Value; K = [int]$m.Groups[2].Value } }
+  if ($blk -match '(?m)^\s+shard: \[([0-9, ]+)\]') { foreach ($k in ($Matches[1] -split ',')) { $legs += [pscustomobject]@{ P = ''; K = [int]$k.Trim() } } }
+  $steps = [regex]::Split($blk, '(?m)^(?=      - )')
+  foreach ($st in $steps) {
+    foreach ($m in [regex]::Matches($st, '\./tools/(\w+)\.ps1 -Shard \$\{\{ matrix\.shard \}\} -Shards (\d+)')) {
+      $nShard++; $script = $m.Groups[1].Value; $n = [int]$m.Groups[2].Value
+      $part = if ($st -match "if: matrix\.part == '(\w+)'") { $Matches[1] } else { '' }
+      $ks = @($legs | Where-Object { $_.P -eq $part } | ForEach-Object K | Sort-Object)
+      Ok "shards of $job / $script cover 0..$($n - 1) once$(if ($part) { " (part $part)" })" (($ks -join ',') -eq ((0..($n - 1)) -join ',')) "legs [$($ks -join ',')]"
+      $suite = $script -replace 'mutants$', ''
+      $src = Get-Content (Join-Path $PSScriptRoot "../$script.ps1") -Raw -Encoding utf8
+      Ok "$script prints the SHARD lines ci-gate reads and picks every n-th mutant" ($src.Contains("`"SHARD `$Shard/`$Shards $($suite): total ") -and $src.Contains("`"SHARD `$Shard/`$Shards $($suite): ran ") -and $src.Contains('if (($idx % $Shards) -ne $Shard) { continue }'))
+      Ok "ci-gate waits for $job and checks the $suite shards" (($gateNeeds -contains $job) -and $gateSrc.Contains("n = '$suite'"))
+    }
+  }
+}
+Ok 'the sharded mutant calls were found (pro, bpb, tel)' ($nShard -ge 3) "$nShard"
 if ($script:fail -gt 0) { "FAILED $script:fail"; exit 1 }
 'ALL OK'
 exit 0
