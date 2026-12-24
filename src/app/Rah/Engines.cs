@@ -910,14 +910,14 @@ internal sealed class Candidate : IDisposable
 	internal bool RotateWarm(int k)
 	{
 		var x = WarmXray; if (x == null) return false;
-		List<FreeConfig.Link> use; string cfg;
+		List<FreeConfig.Link> rot; string cfg;
 		lock (x.pl)
 		{
 			if (k < 0 || k >= x.warmLinks.Count || (k > 0 && x.warmChosen)) return false;
-			use = x.warmLinks.Skip(k).ToList(); cfg = x.warmCfg;
+			rot = x.warmLinks.Skip(k).ToList(); cfg = x.warmCfg;
 		}
-		File.WriteAllText(cfg, FreeConfig.EngineConfig(use, x.Port, x.freeDialVia), new UTF8Encoding(false));
-		x.ServerHosts = FreeConfig.EngineHosts(use);
+		File.WriteAllText(cfg, FreeConfig.EngineConfig(rot, x.Port, x.freeDialVia), new UTF8Encoding(false));
+		x.ServerHosts = FreeConfig.EngineHosts(rot);
 		lock (x.pl) x.WarmSkip = k;
 		return true;
 	}

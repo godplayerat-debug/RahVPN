@@ -218,6 +218,12 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 18:20 (Windows, agent fast-reconnect): CI 51592487490 on 595992d: every job green except (1) unit-pro 0/5 — promutant eng-bpb-hosts-not-set
+  SURVIVED: protest checks eng.Contains("ServerHosts = FreeConfig.EngineHosts(use);") and the new RotateWarm had the same text (x.ServerHosts = …(use)) →
+  RotateWarm's list renamed «rot» (killed locally again, protest ALL PRO CHECKS OK); (2) gui (app) hybrid app test «Google through the TUN did not take
+  the Google route» (google_204=000 once; hybrid path untouched by this round — hybrid candidates are never kept warm; same test 204 in 51535381186):
+  treated as a runner flake, rerun by the new full run. GUI engine job: ENGINE_KILL recovered 1.52 s OK, dead tunnel repaired, sing-box kill reconnected.
+  unit-race (race) green with the 58 fast-* mutants. Pushing the fix as a new full run (no [skip ci]).
 - 2026-12-24 17:50 (Windows, agent fast-reconnect): full CI «RahVPN build and test» **51592487490** on code 595992d started (the one full run).
 - 2026-12-24 17:25 (Windows, agent fast-reconnect): the network wait of the chain now runs on the UI thread (MainForm.OnUi; the chain itself runs off it and
   FastNetReadyAsync calls SetState). racetest ALL OK; full racemutants locally: **277/277 killed** (219 old + 58 fast-*, 798 s, 2 jobs).
