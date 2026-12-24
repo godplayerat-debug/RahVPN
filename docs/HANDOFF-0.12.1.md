@@ -27,6 +27,11 @@ Read with docs/NEXT-0.12.1.md (what is left, in order).
 7. Live speed (already there) + session data-usage counter in the UI.
 
 ## STATUS LOG (newest first)
+- 2026-12-24 12:45: CI 51534436612 (5757ccf): unit-net / unit-go / unit-cf / unit-free / worker-test green; unit-stab FAILED in uitest (attempt 1
+  of this failure): two lines at 8 pt = 38 px > 30 px label; «مصرف ↓ 99.9 MB ↑ 99.9 MB» 134 px > 122 px; the CI shot also showed «MB 99.9»
+  (RLM marks put the number on the RTL side). Fixes: netBest 7.5 pt, 38 px high, info / error line moves down 8 px while it is shown (ShiftInfo,
+  kept through Arrange); usage = one total «مصرف <LRM>12.3 MB», not passed through UiText.Isolate. nettest / netmutants / uitest updated.
+  build-test and unit-race still running on that run.
 - 2026-12-24 12:10: warm switch after an engine death takes the TUN down FIRST (stability rule + GUI engine-kill gate «routes gone ≤ 1.5 s»),
   and StopTun runs off the UI thread (Task.Run) in SwitchToWarmAsync. Local, all green on net8: racetest, stabtest, freetest, nettest (wstest:
   only the 4 known Linux path checks). Mutants killed locally: all 133 net, new race 13, stab 6, free 17 + 7 re-run, ws 22 (ws with the 4 Linux

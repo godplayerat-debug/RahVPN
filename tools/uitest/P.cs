@@ -61,7 +61,7 @@ static class UiTest
 
 		Console.WriteLine("── item 6: hints fit one line under the combo ──");
 		{
-			using var f8 = Theme.F(8f);
+			using var f8 = Theme.F(7.5f); // the label font (MainForm netBest)
 			int width = 380 - 36 - 92 - 6; // cw2 in MainForm
 			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls), ("FreeCountries", MainForm.FreeCountries) }; // 0.12.0-free-configs: + «کشور کانفیگ»
 			var longOnes = lists.SelectMany(x => x.L.Select(o => (x.N, o, w: TextRenderer.MeasureText(o.Hint, f8).Width))).Where(x => x.w > width - 4).ToList();
@@ -154,15 +154,23 @@ static class UiTest
 			}
 			Ok("REPRO «بهترین روش روی این شبکه»: each line fits the label width (one line at 8.5 pt cut the method name)", worstW <= w, $"widest line {worstW} px of {w}");
 			Ok("both lines fit the label height between the orb and the info line", worstH <= MainForm.NetBestHeight, $"{worstH} px of {MainForm.NetBestHeight}");
-			var nb = new Label { Text = UiText.Isolate(texts[0]), Font = Theme.F(8f), ForeColor = Theme.Teal, BackColor = Theme.Bg, Size = new Size(w, MainForm.NetBestHeight), TextAlign = ContentAlignment.MiddleCenter, RightToLeft = RightToLeft.Yes, AutoEllipsis = true };
+			var nb = new Label { Text = UiText.Isolate(texts[0]), Font = Theme.F(7.5f), ForeColor = Theme.Teal, BackColor = Theme.Bg, Size = new Size(w, MainForm.NetBestHeight), TextAlign = ContentAlignment.MiddleCenter, RightToLeft = RightToLeft.Yes, AutoEllipsis = true };
 			using (var nbb = Render(nb, Theme.Bg)) Save(nbb, "net-best", 3);
 
-			var u = new SessionUsage(); u.Add((long)(99.9 * 1024 * 1024), (long)(99.9 * 1024 * 1024));
-			var cell = new StatCell { Title = "مدت اتصال", Value = "12:34:56", Icon = StatCell.Ico.Clock, Small = true, Size = new Size((380 - 36 - 16) / 2, 50), BackColor = Theme.Surface, Note = UiText.Isolate(u.Text), RightToLeft = RightToLeft.Yes };
+			// the widest totals SessionUsage.Bytes can give (≤ 7 characters); the card is drawn with the widest
+			SessionUsage u = null; int uwMax = -1;
+			using (var f75w = Theme.F(7.5f))
+				foreach (long t in new long[] { 1023, 999 * 1024, (long)(99.9 * 1024 * 1024), 1023L * 1024 * 1024, (long)(99.9 * (1L << 30)), 999L << 30 })
+				{
+					var v = new SessionUsage(); v.Add(t, 0);
+					int ww = TextRenderer.MeasureText(v.Text, f75w, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+					if (ww > uwMax) { uwMax = ww; u = v; }
+				}
+			var cell = new StatCell { Title = "مدت اتصال", Value = "12:34:56", Icon = StatCell.Ico.Clock, Small = true, Size = new Size((380 - 36 - 16) / 2, 50), BackColor = Theme.Surface, Note = u.Text, RightToLeft = RightToLeft.Yes }; // as MainForm sets it (SessionUsage.Text carries its LRM)
 			int noteW = cell.Width - 30 - 4 - 8;
 			using var f75 = Theme.F(7.5f);
 			int uw = TextRenderer.MeasureText(cell.Note, f75, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
-			Ok("REPRO session usage «مصرف ↓ 99.9 MB ↑ 99.9 MB» fits under «مدت اتصال» (half-width card, 7.5 pt)", uw <= noteW, $"{uw} px of {noteW}: {u.Text}");
+			Ok("REPRO session usage fits under «مدت اتصال» (half-width card, 7.5 pt; «مصرف ↓ 99.9 MB ↑ 99.9 MB» was 134 px of 122)", uw <= noteW, $"{uw} px of {noteW}: {u.Text}");
 			using var cb = Render(cell, Theme.Surface, false); Save(cb, "session-usage", 4);
 			int teal = 0; for (int y = 36; y < cb.Height; y++) for (int x = 0; x < noteW; x++) { var c = cb.GetPixel(x, y); if (c.G > 120 && c.R < 100) teal++; }
 			Ok("the usage line is drawn under the time", teal > 20, $"{teal} note pixels");

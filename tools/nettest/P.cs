@@ -216,7 +216,8 @@ namespace Rah
 				var longest = cases.Select(c => SessionUsage.Bytes(c.B)).Max(s => s.Length);
 				Ok("no size is longer than 7 characters (fits the half-width card)", longest <= 7, longest.ToString());
 				u.Add(5 * 1024 * 1024, 300 * 1024);
-				Ok("text «مصرف ↓ … ↑ …»", u.Text == "مصرف ↓ 5.00 MB ↑ 300 KB", u.Text);
+				Ok("text «مصرف <down + up>» (one total: down / up both did not fit the card on the CI runner)", u.Text == "مصرف \u200E5.29 MB", u.Text);
+				Ok("REPRO the size is one left-to-right run: an LRM right before it (with RLM marks around «99.9 MB» the CI shot showed «MB 99.9»)", u.Text.IndexOf('\u200E') == u.Text.IndexOf("5.29") - 1 && !u.Text.Contains("\u200F"));
 			}
 
 			Console.WriteLine("── wiring in the app ──");
@@ -259,8 +260,12 @@ namespace Rah
 					mf.Contains("if (shownState == State.Off)") && Between(mf, "	void SetState(State st", "	State shownState").Contains("ShowNetBest();") && mf.Contains("void OnSsidChanged() => UiPost(ShowNetBest);")
 					&& mf.Contains("NetWatch.SsidChanged += OnSsidChanged;") && mf.Contains("NetWatch.SsidChanged -= OnSsidChanged;"));
 				Ok("app: the label is two lines high between the orb and the info line, and scrolls / squeezes with the method label",
-					mf.Contains("internal const int NetBestTop = 298, NetBestHeight = 30;") && mf.Contains("Lbl(\"\", Theme.F(8f), Theme.Teal, 20, NetBestTop, W - 40, NetBestHeight)")
+					mf.Contains("internal const int NetBestTop = 298, NetBestHeight = 38, NetBestShift = 8;") && mf.Contains("Lbl(\"\", Theme.F(7.5f), Theme.Teal, 20, NetBestTop, W - 40, NetBestHeight)")
 					&& mf.Contains("{ power, method, netBest, info, errLine, statsCard,") && mf.Contains("new Control[] { method, netBest, info, errLine, statsCard, infoCard, modeLbl }"));
+				Ok("app: while the best method is shown the info / error line moves down (two lines need 38 px), back when hidden, kept through a relayout",
+					Between(mf, "	void ShowNetBest()", "	void ShiftInfo()").Contains("netBest.Visible = netBestShown = text != null;") && Between(mf, "	void ShowNetBest()", "	void ShiftInfo()").Contains("ShiftInfo();")
+					&& mf.Contains("int d = netBestShown ? NetBestShift : -NetBestShift;") && mf.Contains("info.Top += d; errLine.Top += d; infoShifted = netBestShown;")
+					&& mf.Contains("infoShifted = false; ShiftInfo();") && 298 + 38 + 20 <= 356);
 				Ok("app: wake from sleep handled (PowerModeChanged → OnResume; unsubscribed on close)", mf.Contains("Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerMode;") && mf.Contains("Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerMode;")
 					&& mf.Contains("if (e.Mode == Microsoft.Win32.PowerModes.Resume) UiPost(OnResume);"));
 				string res = Between(mf, "	void OnResume()", "	void OnSsidChanged()");
@@ -278,7 +283,8 @@ namespace Rah
 				Ok("app: a warm switch that worked is recorded for this network and resets the health monitor", Between(mf, "async Task<bool> TrySwitchWarm(", "// ───").Contains("TelClient.Engine = a.Name; RecordNet(a);")
 					&& Between(mf, "async Task<bool> TrySwitchWarm(", "// ───").Contains("health.Begin(false, healthClock.Elapsed,"));
 				Ok("app: data used this session — reset on «اتصال», counted with the speed meter, shown under «مدت اتصال», cleared with the stats",
-					mf.Contains("wantConnected = true; usage.Reset();") && mf.Contains("usage.Add(dRx, dTx); stTime.Note = UiText.Isolate(usage.Text);") && mf.Contains("stTime.Note = null;"));
+					mf.Contains("wantConnected = true; usage.Reset();") && mf.Contains("usage.Add(dRx, dTx); stTime.Note = usage.Text;") && mf.Contains("stTime.Note = null;")
+					&& !mf.Contains("UiText.Isolate(usage.Text)"));
 				Ok("NetWatch: the Wi-Fi name is read again whenever the uplink changes (netsh, off the UI thread)", nw.Contains("if (ok) RefreshSsid(id, name); else ssid = null;") && nw.Contains("NetMemory.ParseSsid(outText, name)")
 					&& nw.Contains("internal static string NetKey => NetMemory.Key(uplinkId, Ssid);"));
 				Ok("CI: unit-net job runs nettest (net48 + net8) and netmutants, and the universal zip / report wait for it",

@@ -210,8 +210,13 @@ internal sealed class MainForm : Form
 	bool retryAfterSleep;
 	/// <summary>0.12.1: «بهترین روش روی این شبکه» line on the connect screen (shown while disconnected).</summary>
 	Label netBest;
-	/// <summary>0.12.1: the two-line «بهترین روش روی این شبکه» label sits between the power orb (bottom 298) and the info line (top 328).</summary>
-	internal const int NetBestTop = 298, NetBestHeight = 30;
+	/// <summary>
+	/// 0.12.1: the two-line «بهترین روش روی این شبکه» label (Vazirmatn 7.5 pt; at 8 pt two lines measured 38 px on the CI runner, CI 51534436612) sits under the power orb
+	/// (bottom 298); while it is shown the info / error line moves down by <see cref="NetBestShift"/> (328 → 336, still above the stats card at 356).
+	/// </summary>
+	internal const int NetBestTop = 298, NetBestHeight = 38, NetBestShift = 8;
+	/// <summary>0.12.1: netBest has text (Visible is false before the form is shown) and info / errLine are moved down for it.</summary>
+	bool netBestShown, infoShifted;
 	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
 	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
 	// گزارش خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه
@@ -353,7 +358,7 @@ internal sealed class MainForm : Form
 		uptime = Lbl("", Theme.F(9f), Theme.Dim, 0, 0, 1, 1); uptime.Visible = false;
 		Controls.AddRange(new Control[] { badge, method, info, errLine });
 		// 0.12.1: the best method of this network (NetMemory), in the method label's place while disconnected
-		netBest = Lbl("", Theme.F(8f), Theme.Teal, 20, NetBestTop, W - 40, NetBestHeight); // two lines (NetMemory.Text): network, then method • successes netBest.TextAlign = ContentAlignment.MiddleCenter; netBest.Visible = false; netBest.Name = "netBest";
+		netBest = Lbl("", Theme.F(7.5f), Theme.Teal, 20, NetBestTop, W - 40, NetBestHeight); // two lines (NetMemory.Text): network, then method • successes netBest.TextAlign = ContentAlignment.MiddleCenter; netBest.Visible = false; netBest.Name = "netBest";
 		netBest.RightToLeft = RightToLeft.Yes; netBest.AutoEllipsis = true;
 		Controls.Add(netBest);
 
@@ -635,7 +640,7 @@ internal sealed class MainForm : Form
 	void Tick()
 	{
 		if (tunnel == null || busy) return;
-		stTime.Value = (DateTime.Now - connectedAt).ToString(@"hh\:mm\:ss"); stTime.Note ??= UiText.Isolate(usage.Text); stTime.Invalidate();
+		stTime.Value = (DateTime.Now - connectedAt).ToString(@"hh\:mm\:ss"); stTime.Note ??= usage.Text; stTime.Invalidate();
 		try
 		{
 			// 0.11.6: نام کارت می‌چرخد (RahVPN / RahVPN2)؛ کارت بالا مقدم است
@@ -660,7 +665,7 @@ internal sealed class MainForm : Form
 				// شمارندهٔ TUN تقریباً ساکن است، پس بایت‌های روی سیم (dRx/dTx) هم ترافیک تونل حساب می‌شوند
 				health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);
 				stDown.Value = Rate((long)(dRx / secs)); stUp.Value = Rate((long)(dTx / secs)); stDown.Invalidate(); stUp.Invalidate();
-				usage.Add(dRx, dTx); stTime.Note = UiText.Isolate(usage.Text); // 0.12.1: data used this session
+				usage.Add(dRx, dTx); stTime.Note = usage.Text; // 0.12.1: data used this session (no UiText.Isolate: SessionUsage.Text carries its own LRM)
 			}
 			lastRx = st.BytesReceived; lastTx = st.BytesSent; lastPRx = phys ? prx : -1; lastPTx = phys ? ptx : -1;
 		}
@@ -777,6 +782,7 @@ internal sealed class MainForm : Form
 			var pr = design[power]; int sz = pr.Width - sq;
 			if (power.Width != sz || power.Top != pr.Y) power.Bounds = new Rectangle(pr.X + sq / 2, pr.Y, sz, sz);
 			foreach (var c in new Control[] { method, netBest, info, errLine, statsCard, infoCard, modeLbl }.Concat(chips)) c.Top = design[c].Y - sq; // 0.12.1: netBest moves with the method label
+			infoShifted = false; ShiftInfo(); // 0.12.1: info / error line under a shown netBest
 			// کنترل‌های پنهان بالای پنل می‌مانند تا محدودهٔ پیمایش را بزرگ نکنند
 			foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc })
 				if (c != null) c.Top = 0;
@@ -1587,7 +1593,15 @@ internal sealed class MainForm : Form
 		if (shownState == State.Off)
 			try { var b = NetMemory.Load(Paths.Root, NetWatch.NetKey); b.Label ??= NetWatch.NetLabel; text = NetMemory.Text(b, DateTimeOffset.UtcNow.ToUnixTimeSeconds()); } catch { }
 		netBest.Text = text == null ? "" : UiText.Isolate(text);
-		netBest.Visible = text != null;
+		netBest.Visible = netBestShown = text != null;
+		ShiftInfo();
+	}
+	/// <summary>0.12.1: the info / error line sits NetBestShift lower while «بهترین روش روی این شبکه» is shown (two lines need 38 px), back when hidden.</summary>
+	void ShiftInfo()
+	{
+		if (info == null || errLine == null || netBestShown == infoShifted) return;
+		int d = netBestShown ? NetBestShift : -NetBestShift;
+		info.Top += d; errLine.Top += d; infoShifted = netBestShown;
 	}
 
 	/// <summary>0.12.1: the method connected and passed data on this network (the race winner, a warm switch); a fast pick that failed is noted.</summary>

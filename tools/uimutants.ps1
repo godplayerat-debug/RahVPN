@@ -25,7 +25,7 @@ $mutants = [ordered]@{
   'conntime-old-kind-default' = @('me', 'internal static bool FullScan = ScanKind.Default;', 'internal static bool FullScan = false;')
   'conntime-saved-auto-migrated' = @('me', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) && cw != 0 ? ConnectWait.Valid(cw) : ConnectWait.Default; break;')
   # 0.12.1: «بهترین روش روی این شبکه» is two lines high (one 22 px line cut the method name)
-  'netbest-one-line-high' = @('mf', 'internal const int NetBestTop = 298, NetBestHeight = 30;', 'internal const int NetBestTop = 304, NetBestHeight = 22;')
+  'netbest-one-line-high' = @('mf', 'internal const int NetBestTop = 298, NetBestHeight = 38, NetBestShift = 8;', 'internal const int NetBestTop = 298, NetBestHeight = 30, NetBestShift = 8;')
   'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
 }
 $bad = 0

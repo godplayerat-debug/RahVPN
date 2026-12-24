@@ -227,6 +227,11 @@ internal sealed class SessionUsage
 		string n = v >= 99.95 ? v.ToString("0", CultureInfo.InvariantCulture) : v >= 9.995 || i == 0 ? v.ToString(i == 0 ? "0" : "0.0", CultureInfo.InvariantCulture) : v.ToString("0.00", CultureInfo.InvariantCulture);
 		return n + " " + u[i];
 	}
-	/// <summary>«مصرف ↓ 12.3 MB ↑ 1.1 MB» (the form wraps the Latin runs with UiText.Isolate).</summary>
-	internal string Text => $"مصرف ↓ {Bytes(down)} ↑ {Bytes(up)}";
+	/// <summary>
+	/// «مصرف 12.3 MB» = down + up. One total: «مصرف ↓ 99.9 MB ↑ 99.9 MB» measured 134 px on the CI runner, the line under «مدت اتصال» has 122
+	/// (CI 51534436612 uitest). An LRM (U+200E) right before the size makes «99.9 MB» one left-to-right run in the right-to-left line (with
+	/// UiText.Isolate's RLM marks the number took the RTL side: «MB 99.9», seen in the CI shot) — so the form shows this text as it is.
+	/// </summary>
+	internal string Text => $"مصرف {Lrm}{Bytes(down + up)}";
+	internal const char Lrm = '\u200E';
 }
