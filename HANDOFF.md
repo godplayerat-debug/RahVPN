@@ -1,0 +1,38 @@
+# HANDOFF — 0.13.0 (Firefox VPN «Fenix» + Tor), Windows only
+
+Base: tag `windows-v0.12.0` (commit 0f5f22e). Branch: `feature/0.13.0-fenix-tor`.
+Owner rules: only these two features; Windows only; no issues/PRs/comments; full tests + mutants + one full green CI;
+app log must show `0.13.0+<sha>`; before Mozilla sign-in show Persian warning that sign-up/sign-in must be done
+over a VPN with a non-Iranian exit.
+
+## Done (this commit)
+- `src/app/Rah/TorPlan.cs`: pure logic for Tor — transports (snowflake/obfs4/meek/manual), built-in bridges copied
+  from Expert Bundle 16.0.4 `pt_config.json`, `ParseBridges`, `Bridges`, `Torrc(...)`, `Bootstrap(line)`.
+  Port 10880. methods.txt keys `tor.transport`, `tor.bridges`.
+
+## Facts gathered
+### Tor
+- Tor Expert Bundle 16.0.4 (tor 0.4.9.18) Windows x86_64:
+  https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz
+  sha256 a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9 (matches sha256sums-signed-build.txt)
+  i686: 321a3a27026edbf40d0576515ea0c133b9848e36dd0e4c0e3c318d1704ce9db9
+- Layout: tor/tor.exe, tor/pluggable_transports/{lyrebird.exe,conjure-client.exe,pt_config.json}, data/{geoip,geoip6,torrc-defaults}, docs/*.txt (licences).
+- lyrebird handles meek_lite,obfs4,webtunnel AND snowflake.
+
+### Firefox VPN (IP Protection) — source: mozilla-firefox/firefox toolkit/components/ipprotection
+- Guardian endpoint `https://vpn.mozilla.com`.
+  - `GET /api/v1/fpn/token` with `Authorization: Bearer <FxA OAuth token>` → ProxyPass (JWT) ; status 401 unauthorized,
+    403 not entitled, 429 quota (Retry-After), 451 region unavailable, 5xx server.
+  - `POST /api/v1/fpn/activate` (enroll), `GET /api/v1/fpn/status`, browser enroll flow `/api/v1/fpn/auth?experiment=alpha`
+    → success `/oauth/success?code=...`, error `/api/v1/fpn/error`.
+  - FxA token: `fxAccounts.getOAuthToken({service:"vpn"})`, scopes SCOPE_IPPROTECTION + profile (android IPProtectionFxaAuthFlow.kt).
+- Server list: Remote Settings `https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records`
+  → countries → cities → servers `{hostname: *.m1.fastly-masque.net, port: 2499, quarantined?}`; protocols default "connect"
+  (HTTPS CONNECT proxy, `Proxy-Authorization: Bearer <pass>`), optionally "masque".
+- Plan: sing-box `http` outbound with `tls` (server_name = hostname) + `headers: {Proxy-Authorization: "Bearer <pass>"}`
+  to hostname:2499; renew pass before expiry.
+- Sign-in plan: open system browser to vpn.mozilla.com/api/v1/fpn/auth (or FxA OAuth PKCE), user signs in; capture token.
+  Show warning first (Persian, non-Iranian exit VPN required). Error codes for 401/403/429/451.
+
+## Next
+See NEXT.md.

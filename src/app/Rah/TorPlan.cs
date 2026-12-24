@@ -1,0 +1,119 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace Rah;
+
+/// <summary>
+/// 0.13.0-tor: «Tor» — tor.exe از Tor Expert Bundle 16.0.4 (tor 0.4.9.18، BSD-3) با پل‌های Snowflake، obfs4، meek یا پل دستی؛
+/// lyrebird.exe (BSD-2 / GPL-3 نسخهٔ Tor Project) هر سه حمل‌کننده را دارد. sing-box ترافیک را به SocksPort همین tor می‌فرستد.
+/// منطق بدون دیسک و شبکه است تا در tortest / tormutants آزموده شود.
+/// </summary>
+internal static class TorPlan
+{
+	internal const int Port = 10880;
+	internal const string TransportKey = "tor.transport", BridgesKey = "tor.bridges";
+
+	/// <summary>گزینه‌های «پل Tor» (شناسه در methods.txt).</summary>
+	internal static readonly Opt[] Transports =
+	{
+		new("snowflake", "Snowflake (پیشنهادی)", "پل Snowflake از راه WebRTC و دامنهٔ CDN؛ در ایران بیشتر از بقیه باز می‌ماند", "WebRTC پشت CDN؛ در ایران بیشتر باز است"),
+		new("obfs4", "obfs4", "پل‌های داخلی obfs4 نسخهٔ Tor Browser؛ ترافیک شبیه داده‌ی تصادفی", "پل‌های داخلی obfs4"),
+		new("meek", "meek (پشت CDN)", "پل meek پشت CDN77؛ کند ولی سخت بسته می‌شود", "پشت CDN77؛ کند ولی سخت بسته می‌شود"),
+		new("manual", "پل دستی", "پل‌هایی که خودتان از bridges.torproject.org یا @GetBridgesBot گرفته‌اید (هر خط یک پل)", "پل‌های خودتان؛ هر خط یک پل"),
+	};
+
+	/// <summary>پل‌های داخلی pt_config.json همان Expert Bundle 16.0.4.</summary>
+	internal static readonly Dictionary<string, string[]> BuiltIn = new()
+	{
+		["meek"] = new[] { "meek_lite 192.0.2.20:80 url=https://1603026938.rsc.cdn77.org front=www.phpmyadmin.net utls=HelloRandomizedALPN" },
+		["obfs4"] = new[] {
+			"obfs4 37.218.245.14:38224 D9A82D2F9C2F65A18407B1D2B764F130847F8B5D cert=bjRaMrr1BRiAW8IE9U5z27fQaYgOhX1UCmOpg2pFpoMvo6ZgQMzLsaTzzQNTlm7hNcb+Sg iat-mode=0",
+			"obfs4 209.148.46.65:443 74FAD13168806246602538555B5521A0383A1875 cert=ssH+9rP8dG2NLDN2XuFw63hIO/9MNNinLmxQDpVa+7kTOa9/m+tGWT1SmSYpQ9uTBGa6Hw iat-mode=0",
+			"obfs4 146.57.248.225:22 10A6CD36A537FCE513A322361547444B393989F0 cert=K1gDtDAIcUfeLqbstggjIw2rtgIKqdIhUlHp82XRqNSq/mtAjp1BIC9vHKJ2FAEpGssTPw iat-mode=0",
+			"obfs4 45.145.95.6:27015 C5B7CD6946FF10C5B3E89691A7D3F2C122D2117C cert=TD7PbUO0/0k6xYHMPW3vJxICfkMZNdkRrb63Zhl5j9dW3iRGiCx0A7mPhe5T2EDzQ35+Zw iat-mode=0",
+			"obfs4 51.222.13.177:80 5EDAC3B810E12B01F6FD8050D2FD3E277B289A08 cert=2uplIpLQ0q9+0qMFrK5pkaYRDOe460LL9WHBvatgkuRr/SL31wBOEupaMMJ6koRE6Ld0ew iat-mode=0",
+			"obfs4 212.83.43.95:443 BFE712113A72899AD685764B211FACD30FF52C31 cert=ayq0XzCwhpdysn5o0EyDUbmSOx3X/oTEbzDMvczHOdBJKlvIdHHLJGkZARtT4dcBFArPPg iat-mode=1",
+			"obfs4 212.83.43.74:443 39562501228A4D5E27FCA4C0C81A01EE23AE3EE4 cert=PBwr+S8JTVZo6MPdHnkTwXJPILWADLqfMGoVvhZClMq/Urndyd42BwX9YFJHZnBB3H0XCw iat-mode=1" },
+		["snowflake"] = new[] {
+			"snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=app.datapacket.com,www.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.telnyx.com:3478,stun:stun.hot-chilli.net:3478,stun:stun.fitauto.ru:3478,stun:stun.m-online.net:3478 utls-imitate=hellorandomizedalpn",
+			"snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=app.datapacket.com,www.datapacket.com ice=stun:stun.epygi.com:3478,stun:stun.uls.co.za:3478,stun:stun.voipgate.com:3478,stun:stun.mixvoip.com:3478,stun:stun.telnyx.com:3478,stun:stun.hot-chilli.net:3478,stun:stun.fitauto.ru:3478,stun:stun.m-online.net:3478 utls-imitate=hellorandomizedalpn" },
+	};
+
+	static readonly string[] KnownPts = { "obfs4", "meek_lite", "snowflake", "webtunnel", "obfs3", "scramblesuit" };
+
+	/// <summary>
+	/// متن پل‌های دستی → فهرست پل‌های معتبر. «Bridge » ابتدای خط، خطوط خالی و # حذف؛ فقط حمل‌کنندهٔ شناخته‌شده یا IP:پورت ساده (پل vanilla).
+	/// </summary>
+	internal static List<string> ParseBridges(string text)
+	{
+		var l = new List<string>();
+		foreach (var raw in (text ?? "").Replace("\r", "").Split('\n'))
+		{
+			var s = raw.Trim();
+			if (s.StartsWith("Bridge ", StringComparison.OrdinalIgnoreCase)) s = s.Substring(7).Trim();
+			if (s.Length == 0 || s.StartsWith("#")) continue;
+			var first = s.Split(' ')[0];
+			if (first == "meek") s = "meek_lite" + s.Substring(4);
+			first = s.Split(' ')[0];
+			bool ok = KnownPts.Contains(first) ? s.Split(' ').Length >= 2 && HostPort(s.Split(' ')[1]) : HostPort(first);
+			if (ok && !l.Contains(s)) l.Add(s);
+		}
+		return l;
+	}
+
+	static bool HostPort(string s)
+	{
+		int i = s.LastIndexOf(':'); if (i <= 0 || i == s.Length - 1) return false;
+		if (!int.TryParse(s.Substring(i + 1), out int p) || p < 1 || p > 65535) return false;
+		var h = s.Substring(0, i).Trim('[', ']');
+		return System.Net.IPAddress.TryParse(h, out _);
+	}
+
+	/// <summary>پل‌های این اتصال؛ خالی = پل دستی بدون پل معتبر (خطای E170).</summary>
+	internal static List<string> Bridges(string transport, string manual)
+	{
+		if (transport == "manual") return ParseBridges(manual);
+		return BuiltIn.TryGetValue(transport ?? "", out var b) ? b.ToList() : BuiltIn["snowflake"].ToList();
+	}
+
+	/// <summary>متن torrc. ptDir = پوشهٔ lyrebird.exe؛ dataDir = DataDirectory؛ geo = پوشهٔ geoip.</summary>
+	internal static string Torrc(List<string> bridges, string ptDir, string dataDir, string geoDir, int port = Port)
+	{
+		var sb = new StringBuilder();
+		sb.Append("SocksPort 127.0.0.1:").Append(port).Append('\n');
+		sb.Append("DataDirectory ").Append(Q(dataDir)).Append('\n');
+		if (geoDir != null)
+		{
+			sb.Append("GeoIPFile ").Append(Q(Path.Combine(geoDir, "geoip"))).Append('\n');
+			sb.Append("GeoIPv6File ").Append(Q(Path.Combine(geoDir, "geoip6"))).Append('\n');
+		}
+		sb.Append("AvoidDiskWrites 1\nClientOnly 1\nLog notice stdout\n");
+		// خروجی Tor هرگز ایران نیست
+		sb.Append("ExcludeExitNodes {ir}\nStrictNodes 0\n");
+		if (bridges.Count > 0)
+		{
+			sb.Append("UseBridges 1\n");
+			var pts = bridges.Select(b => b.Split(' ')[0]).Where(KnownPts.Contains).Distinct().ToList();
+			string ly = Q(Path.Combine(ptDir, "lyrebird.exe"));
+			var lyPts = pts.Where(p => p != "snowflake").ToList();
+			if (lyPts.Count > 0) sb.Append("ClientTransportPlugin ").Append(string.Join(",", lyPts)).Append(" exec ").Append(ly).Append('\n');
+			if (pts.Contains("snowflake")) sb.Append("ClientTransportPlugin snowflake exec ").Append(ly).Append('\n');
+			foreach (var b in bridges) sb.Append("Bridge ").Append(b).Append('\n');
+		}
+		return sb.ToString();
+	}
+
+	static string Q(string p) => "\"" + (p ?? "").Replace("\\", "/") + "\"";
+
+	/// <summary>درصد بوت از سطر لاگ tor («Bootstrapped 45% (...)»)؛ -1 = سطر بوت نیست.</summary>
+	internal static int Bootstrap(string line)
+	{
+		if (line == null) return -1;
+		int i = line.IndexOf("Bootstrapped ", StringComparison.Ordinal); if (i < 0) return -1;
+		int j = i + 13, k = j; while (k < line.Length && char.IsDigit(line[k])) k++;
+		return k > j && k < line.Length && line[k] == '%' && int.TryParse(line.Substring(j, k - j), out int v) && v <= 100 ? v : -1;
+	}
+}
