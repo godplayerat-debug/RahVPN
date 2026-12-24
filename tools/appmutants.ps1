@@ -9,7 +9,7 @@ function Log($m) { "[{0:HH:mm:ss}] $m" -f (Get-Date) | Tee-Object -Append $log }
 $mutants = @(
   @{ n = 'direct-option-races-all'; k = 'app'; f = 'Rah/RoutePlan.cs'; o = 'else if (sel != "direct" && sel != "psiphon" && sel != "nat64") sel = "race";'; r = 'else sel = "race";'
      t = { ./tools/directexittest.ps1 -Exe $exe -Branches direct -Tag '-mut' } }
-  @{ n = 'psiphon-option-runs-direct'; k = 'app'; f = 'Rah/Engines.cs'; o = 'string sel = method == "outline" ? Methods.OutlineBranch : Methods.DirectBranch;'; r = 'string sel = method == "outline" ? Methods.OutlineBranch : (Methods.DirectBranch == "psiphon" ? "direct" : Methods.DirectBranch);'
+  @{ n = 'psiphon-option-runs-direct'; k = 'app'; f = 'Rah/Engines.cs'; o = 'string sel = Methods.Branch(method == "direct");'; r = 'string sel = Methods.Branch(method == "direct"); if (method == "direct" && sel == "psiphon") sel = "direct";'
      t = { ./tools/directexittest.ps1 -Exe $exe -Branches psiphon -Tag '-mut' } }
   # 0.12.0-conn-time (field log 2026-12-21: full + 10 s picked at 6.5 s): the full-scan pick floor dropped = the field bug (pick right after phase 1)
   @{ n = 'full-picks-before-scan-time'; k = 'app'; f = 'Rah/RaceJudge.cs'; o = '			if (Full && Total.HasValue) { var s = Total.Value - Reserve; if (s > t) t = s; }'; r = ''

@@ -679,7 +679,7 @@ internal sealed class Candidate : IDisposable
 				["outline-pure"] = (10846, 10846), ["outline-nat64"] = (10840, 10840), ["outline-psiphon"] = (10844, 10842),
 				["direct-pure"] = (10856, 10856), ["direct-nat64"] = (10850, 10850), ["direct-psiphon"] = (10854, 10852),
 				["outline-free"] = (10848, 10876), ["direct-free"] = (10858, 10878),
-				["outline-bpb"] = (10881, 10882), ["direct-bpb"] = (10883, 10884) }; // 0.12.2-ui: «کانفیگ‌های BPB» exit (RoutePlan.BpbId) // ciadpi روی پورت+1؛ 0.12.0-free-route: xray روی Port، rah-outline روی Helper
+				["outline-bpb"] = (10900, 10901), ["direct-bpb"] = (10902, 10903) }; // 0.12.2-ui: «کانفیگ‌های BPB» exit (RoutePlan.BpbId) // ciadpi روی پورت+1؛ 0.12.0-free-route: xray روی Port، rah-outline روی Helper
 			foreach (var method in new[] { "outline", "direct" })
 			{
 				bool mine = m == Mode.Auto || (m == Mode.Outline && method == "outline") || (m == Mode.Direct && method == "direct");

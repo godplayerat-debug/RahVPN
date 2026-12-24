@@ -246,3 +246,5 @@ foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'},
   Get-Process aether, sing-box, rah-outline, ciadpi, psiphon-tunnel-core -ErrorAction SilentlyContinue | Stop-Process -Force
 }
 Get-ChildItem "$env:LOCALAPPDATA\RahVPN\logs" -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName shots\ -Force }
+# 0.12.2-ui round: connect page + «پنل‌ها» with «گزینه‌های حرفه‌ای» and seeded BPB configs (no connection) → ui-shots\app (gui-shots artifact); x64 runner only
+if ($env:RUNNER_ARCH -ne 'ARM64') { try { & (Join-Path $PSScriptRoot 'uishots.ps1') } catch { Log "uishots: $($_.Exception.Message)" } }

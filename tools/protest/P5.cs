@@ -47,7 +47,7 @@ namespace Rah
 					&& BpbPro.PickLog(a) == "کانفیگ‌های BPB: اتصال با «One» (vless 104.16.1.1:443) (از اتصال بعدی)" && BpbPro.PickLog(c).Contains("«بی‌نام»"), BpbPro.PickLog(a));
 				var fl = BpbPro.ChosenFailLog(a, "از داخل Xray جواب نداد");
 				Ok("picker: a chosen config that fails says so and never falls back (like a chosen country)", fl == "✗ کانفیگ‌های BPB: کانفیگ انتخاب‌شده «One» (vless 104.16.1.1:443) جواب نداد (از داخل Xray جواب نداد)؛ به کانفیگ دیگری نمی‌رود (مثل انتخاب کشور). «خودکار (بهترین)» یا کانفیگ دیگری را انتخاب کنید."
-					&& !BpbPro.ChosenFailLog(c, " ").Contains("()") && BpbPro.ChosenFailLog(c, null).Contains("«بی‌نام»"), fl);
+					&& BpbPro.ChosenFailLog(c, " ").Contains("(vless 104.16.1.3:2053) جواب نداد؛ به کانفیگ دیگری نمی‌رود") && BpbPro.ChosenFailLog(c, null).Contains("«بی‌نام» (vless 104.16.1.3:2053) جواب نداد؛"), fl);
 				Ok("E139 detail points at the connect page's «کانفیگ BPB» row", BpbPanel.ChosenFailed.Contains("«کانفیگ BPB»") && BpbPanel.ChosenFailed.Contains("خودکار (بهترین)"));
 				// the same choice as «انتخاب کانفیگ» in «پنل‌ها»: id\bpb\chosen.txt
 				var d = Tmp("pick5"); BpbPanel.AddConfigs(d, a.Raw + "\n" + b.Raw);
@@ -117,13 +117,13 @@ namespace Rah
 				Ok("plan: hybrid label honest", RoutePlan.HybridDirectLabel("hybrid-up-bpb") == "کانفیگ‌های BPB (به‌جای مستقیم)" && RoutePlan.HybridDirectLabel("hybrid-up-free") == "کانفیگ رایگان (به‌جای مستقیم)");
 				Ok("plan: Outline / Direct exit «bpb» = the BPB branch only; global «خودکار» never", RoutePlan.ModeBranches("outline", "bpb", false, true, true).SequenceEqual(new[] { "bpb" })
 					&& RoutePlan.ModeBranches("direct", "bpb", false, true, true).SequenceEqual(new[] { "bpb" }) && !RoutePlan.ModeBranches("direct", "bpb", true, true, true).Contains("bpb") && !RoutePlan.RahBranches("race", false, true, true).Contains("bpb"));
-				var bp = new[] { RoutePlan.BpbWarpPort, RoutePlan.BpbWarpXrayPort, RoutePlan.HybridBpbWarpXrayPort, RoutePlan.HybridUpBpbPort, 10881, 10882, 10883, 10884, 10885 };
-				var used = new[] { 10812, 10813, 10816, 10817, 10818, 10819, 10820, 10821, 10822, 10824, 10840, 10842, 10844, 10846, 10848, 10850, 10852, 10854, 10856, 10858, 10860, 10862, 10864, 10866, 10868, 10870, 10872, 10874, 10876, 10878, 10879, 10880, 10890, 10892, 10894, 10898 };
+				var bp = new[] { RoutePlan.BpbWarpPort, RoutePlan.BpbWarpXrayPort, RoutePlan.HybridBpbWarpXrayPort, RoutePlan.HybridUpBpbPort, 10900, 10901, 10902, 10903, 10904 };
+				var used = new[] { 10812, 10813, 10816, 10817, 10818, 10819, 10820, 10821, 10822, 10824, 10840, 10842, 10844, 10846, 10848, 10850, 10852, 10854, 10856, 10858, 10860, 10862, 10864, 10866, 10868, 10870, 10872, 10874, 10876, 10878, 10879, 10880, 10881, 10890, 10916, 10917, 10918, 10919, 10926, 10892, 10894, 10898 };
 				Ok("plan: BPB-exit ports unique and apart from every other engine / the free-config exits / the BPB mode", bp.Distinct().Count() == bp.Length && !bp.Intersect(used).Any() && RoutePlan.BpbId == Methods.BpbRoute,
 					string.Join(",", bp.Intersect(used)));
 
 				string eng = Src(root, "src/app/Rah/Engines.cs"), mf = Src(root, "src/app/Rah/MainForm.cs");
-				Ok("engine: Outline / Direct BPB branches on their ports", eng.Contains("[\"outline-bpb\"] = (10881, 10882), [\"direct-bpb\"] = (10883, 10884) };"));
+				Ok("engine: Outline / Direct BPB branches on their ports", eng.Contains("[\"outline-bpb\"] = (10900, 10901), [\"direct-bpb\"] = (10902, 10903) };"));
 				Ok("engine: the mode's exit comes from Methods.Branch (pro switch honoured)", eng.Contains("string sel = Methods.Branch(method == \"direct\");") && !eng.Contains("string sel = method == \"outline\" ? Methods.OutlineBranch : Methods.DirectBranch;"));
 				Ok("engine: no xray.exe → no BPB branch", eng.Contains("if ((branch == \"free\" || branch == \"bpb\") && !File.Exists(Paths.Engine(\"xray.exe\"))) continue;"));
 				Ok("engine: a «-bpb» branch is an xray exit behind rah-outline running the saved BPB configs", eng.Contains("FreeBranch = name.EndsWith(\"-free\") || name.EndsWith(\"-bpb\");")

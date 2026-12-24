@@ -47,12 +47,12 @@ internal static class RoutePlan
 	internal static string FreeUpstream(int xrayPort) => $"--masque --h2 --upstream socks5://127.0.0.1:{xrayPort}";
 	/// <summary>
 	/// 0.12.2-ui (owner request 2026-12-24): «کانفیگ‌های BPB» as a manual exit like «کانفیگ رایگان» (only chosen, never in «خودکار»; Methods.Route
-	/// offers it only with «گزینه‌های حرفه‌ای»). Own ports, so a free-config exit and a BPB exit never share one: WARP through BPB = aether 10886 on
-	/// xray 10887 (hybrid: aether 10864 on xray 10888), hybrid «مستقیم» part from BPB = xray 10889, Outline / Direct exit = xray 10881 / 10883 dialing
-	/// through rah-outline 10882 / 10884 (ciadpi 10885).
+	/// offers it only with «گزینه‌های حرفه‌ای»). Own ports 10900–10908 (CfPlan.FrontPort and the port after it stay reserved for the retired Cloudflare front + its ciadpi),
+	/// so a free-config exit and a BPB exit never share one: Outline / Direct exit = xray 10900 / 10902 dialing through rah-outline 10901 / 10903
+	/// (ciadpi 10904), WARP through BPB = aether 10905 on xray 10906 (hybrid: aether 10864 on xray 10907), hybrid «مستقیم» part from BPB = xray 10908.
 	/// </summary>
 	internal const string BpbId = "bpb"; // = Methods.BpbRoute
-	internal const int BpbWarpPort = 10886, BpbWarpXrayPort = 10887, HybridBpbWarpXrayPort = 10888, HybridUpBpbPort = 10889;
+	internal const int BpbWarpPort = 10905, BpbWarpXrayPort = 10906, HybridBpbWarpXrayPort = 10907, HybridUpBpbPort = 10908;
 	internal static bool IsFreeUpstream(string args) => (" " + args + " ").Contains(" --upstream socks5://127.0.0.1:");
 	/// <summary>v0.11.2: بعد از این مدت بی‌نتیجهٔ MASQUE روی NAT64، WireGuard روی NAT64 هم شروع می‌شود.</summary>
 	internal const int MasqueNat64FallbackSec = 15;
