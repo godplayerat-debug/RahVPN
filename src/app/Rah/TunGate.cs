@@ -112,7 +112,7 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 /// 0.12.0-e203 (user bug on 0.12.0: after several connects the TUN never comes up, E203 «close other proxies», survives a reboot).
 /// Field log (PC, 2026-12-20 11:12–11:49): every method (wg, wg-psiphon, psiphon, psiphon-nl, masque-nat64-fi, wg-nat64-fi) passed its own
 /// SOCKS test in 0.4–1.8 s, then the in-tunnel check ran exactly one round in its fixed 8 s window: system DNS through the tunnel (sing-box,
-/// DoH via the engine, 10 s exchange timeout) had not answered yet → E203, while the BPB network test measured 65–96 % loss on that line.
+/// DoH via the engine, 10 s exchange timeout) had not answered yet → E203, while a network test measured 65–96 % loss on that line.
 /// The 8 s window was shorter than one sing-box DNS timeout, so a slow or lossy path could never pass. Now:
 ///   • window = max(type floor, 3 × own SOCKS-test time + 4 s), between <see cref="BaseMs"/> (12 s, above the 10 s DNS timeout) and
 ///     <see cref="MaxMs"/> (20 s); Outline/Direct engine and Hybrid floor 15 s, anything over Psiphon 20 s. A working tunnel still passes at its

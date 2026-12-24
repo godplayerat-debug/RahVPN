@@ -62,7 +62,7 @@ internal static class WarpscoutScan
 	static string Dir => Path.Combine(Paths.Root, "warpscout");
 	internal static string AccountFile => Path.Combine(Dir, "warpscout-account.json");
 	static string CacheFile(string netKey) => Path.Combine(Dir, netKey + ".txt");
-	/// <summary>Same per-network key as BPB's cache (uplink adapter id, file-name safe).</summary>
+	/// <summary>Per-network key of the scan caches (uplink adapter id, file-name safe); also the Cloudflare-route cache key (CfPlan).</summary>
 	internal static string NetKey(string uplinkId)
 	{
 		var k = new string((uplinkId ?? "").Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray());

@@ -13,7 +13,7 @@ namespace Rah;
 /// last race already prepared, in this order (<see cref="Order"/>):
 ///   1) runner-up methods of the last race on the SAME network whose engines are still running (kept after the connect: <see cref="KeepWarm"/>;
 ///      already connected, so they need no start at all; a runner-up whose engine died is not warm any more and is skipped),
-///   2) «پشتیبان گرم» of the same xray (BPB / free configs: the ranked configs after the best — the «+3 پشتیبان گرم» of the pick); the
+///   2) «پشتیبان گرم» of the same xray («کانفیگ رایگان»: the ranked configs after the best — the «+3 پشتیبان گرم» of the pick); the
 ///      engine restarts with the next config as its best (rotation k drops the first k configs; the balancer keeps the ones after it),
 ///   3) the same engine again on its last good endpoint (no scan) — last, except after a sing-box exit (the engine itself was fine → first).
 /// Each backup: its own SOCKS must carry data (hedged, <see cref="SocksMs"/>), then the TUN comes up for it and data must pass through it
@@ -21,8 +21,8 @@ namespace Rah;
 /// <see cref="TotalMs"/> counted from when the network is ready; past the cap or when every backup failed → E152 and the normal full scan.
 /// Rules: the TUN comes down first (stability rule: never a TUN without a working engine); while the network itself is down (Wi-Fi off / no
 /// internet) no backup is tried — the chain waits for the network (NetReady) and only then starts its clock; a backup is used only when it
-/// is consistent with the user's choice (<see cref="Usable"/>: the choice that raced them is still the choice now; a chosen BPB config has no
-/// other config to rotate to; Psiphon methods are never kept warm, so Psiphon's behaviour is unchanged).
+/// is consistent with the user's choice (<see cref="Usable"/>: the choice that raced them is still the choice now; a single user-chosen config
+/// has no other config to rotate to; Psiphon methods are never kept warm, so Psiphon's behaviour is unchanged).
 /// Pure ordering logic (steps injected), tested in tools/racetest; wired into MainForm (RecoverEngine / NoDataReconnect / sing-box exit).
 /// </summary>
 internal static class WarmPlan

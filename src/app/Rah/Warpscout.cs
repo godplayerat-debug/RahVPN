@@ -55,7 +55,7 @@ internal static class WarpscoutPlan
 
 	/// <summary>
 	/// Sampled addresses per /24 (-n) for each «scan time»: warpscout's default 5 (70 endpoints, 5 batches) when unlimited; fewer
-	/// batches when the user capped the time (like BPB Quick/Normal). 10 s → 1 (14 endpoints), 20 s → 1, 30 s → 2, unlimited → 5.
+	/// batches when the user capped the time . 10 s → 1 (14 endpoints), 20 s → 1, 30 s → 2, unlimited → 5.
 	/// </summary>
 	internal static int SampleFor(ScanLevel lv) => lv == null ? 2 : lv.TotalSec == 0 ? 5 : lv.TotalSec <= 20 ? 1 : 2;
 	/// <summary>Endpoints one scan probes: 2 /24s × n addresses × 7 ports.</summary>

@@ -126,8 +126,6 @@ internal static class FreeConfig
 		internal string Proto, Host, Raw, Key, Name, Outbound; internal int Port;
 		/// <summary>TLS / REALITY in front (stage 1 does a TLS handshake with this SNI); null = plain TCP.</summary>
 		internal string TlsSni;
-		/// <summary>0.12.2-pro-panels: «packets,length,interval» of a BPB link's fragment= (only links of the BPB list), else null.</summary>
-		internal string Fragment;
 	}
 
 	/// <summary>Stable id of a config: first 16 hex chars of SHA-1 of the link without its #name (the same server under another name = same id).</summary>
@@ -141,8 +139,7 @@ internal static class FreeConfig
 	}
 
 	/// <summary>Every supported link of a subscription text, duplicates removed, in file order (comments / unsupported lines skipped).</summary>
-	internal static List<Link> ParseAll(string text) => ParseAll(text, false);
-	internal static List<Link> ParseAll(string text, bool bpbFragment)
+	internal static List<Link> ParseAll(string text)
 	{
 		var r = new List<Link>(); var seen = new HashSet<string>();
 		if (string.IsNullOrEmpty(text)) return r;
@@ -151,23 +148,21 @@ internal static class FreeConfig
 		if (!t.Contains("://") && TryB64(t.Replace("\r", "").Replace("\n", "")) is string dec && dec.Contains("://")) text = dec;
 		foreach (var raw in text.Split('\n'))
 		{
-			var l = Parse(raw, bpbFragment);
+			var l = Parse(raw);
 			if (l != null && seen.Add(l.Key)) r.Add(l);
 		}
 		return r;
 	}
 
 	/// <summary>One link → Link with its Xray outbound (tag "TAG"), or null when unsupported / malformed.</summary>
-	/// <param name="bpbFragment">0.12.2-pro-panels: honour «fragment=packets,length,interval» (the «کانفیگ‌های BPB» list and the config builder only).</param>
-	internal static Link Parse(string line) => Parse(line, false);
-	internal static Link Parse(string line, bool bpbFragment)
+	internal static Link Parse(string line)
 	{
 		var s = (line ?? "").Trim();
 		if (s.Length == 0 || s.StartsWith("#")) return null;
 		try
 		{
-			Link l = s.StartsWith("vless://", StringComparison.OrdinalIgnoreCase) ? Vless(s, "vless", bpbFragment)
-				: s.StartsWith("trojan://", StringComparison.OrdinalIgnoreCase) ? Vless(s, "trojan", bpbFragment)
+			Link l = s.StartsWith("vless://", StringComparison.OrdinalIgnoreCase) ? Vless(s, "vless")
+				: s.StartsWith("trojan://", StringComparison.OrdinalIgnoreCase) ? Vless(s, "trojan")
 				: s.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase) ? Vmess(s)
 				: s.StartsWith("ss://", StringComparison.OrdinalIgnoreCase) ? Ss(s)
 				: null;
@@ -204,7 +199,7 @@ internal static class FreeConfig
 	}
 
 	/// <summary>vless://uuid@host:port?… and trojan://password@host:port?… (same query parameters).</summary>
-	static Link Vless(string s, string proto, bool bpbFragment = false)
+	static Link Vless(string s, string proto)
 	{
 		var body = NoName(s).Substring(proto.Length + 3);
 		int q = body.IndexOf('?'); string main = q >= 0 ? body.Substring(0, q) : body, query = q >= 0 ? body.Substring(q + 1) : "";
@@ -222,18 +217,10 @@ internal static class FreeConfig
 		if (stream == null) return null;
 		string flow = G(p, "flow", "");
 		if (flow != "" && flow != "xtls-rprx-vision" && flow != "xtls-rprx-vision-udp443") return null;
-		// 0.12.2-pro-panels: BPB fragment (Xray freedom «fragment» reached through sockopt.dialerProxy); a malformed value → the link is not used
-		string frag = null;
-		if (bpbFragment && G(p, "fragment", "") != "")
-		{
-			frag = FragmentOf(G(p, "fragment", ""));
-			if (frag == null) return null;
-			stream = stream.Substring(0, stream.Length - 1) + ",\"sockopt\":{\"dialerProxy\":\"frag-TAG\"}}";
-		}
 		string settings = proto == "vless"
 			? "{\"vnext\":[{\"address\":" + J(host) + ",\"port\":" + port + ",\"users\":[{\"id\":" + J(cred) + ",\"encryption\":\"none\"" + (flow != "" ? ",\"flow\":" + J(flow) : "") + "}]}]}"
 			: "{\"servers\":[{\"address\":" + J(host) + ",\"port\":" + port + ",\"password\":" + J(cred) + "}]}";
-		return new Link { Proto = proto, Host = host, Port = port, Name = Name(s), TlsSni = sni, Fragment = frag,
+		return new Link { Proto = proto, Host = host, Port = port, Name = Name(s), TlsSni = sni,
 			Outbound = "{\"protocol\":\"" + proto + "\",\"settings\":" + settings + ",\"streamSettings\":" + stream + ",\"tag\":\"TAG\"}" };
 	}
 
@@ -391,21 +378,7 @@ internal static class FreeConfig
 	internal static string OutboundOf(Link l, string tag)
 	{
 		var o = l.Outbound.Replace("\"tag\":\"TAG\"", "\"tag\":" + J(tag));
-		if (l.Fragment == null) return o;
-		// 0.12.2-pro-panels: the fragment outbound «frag-<tag>» (never matched by the «f-» / «s-» selectors) the config dials through
-		var f = l.Fragment.Split(',');
-		return o.Replace("\"dialerProxy\":\"frag-TAG\"", "\"dialerProxy\":" + J("frag-" + tag))
-			+ ",{\"protocol\":\"freedom\",\"settings\":{\"fragment\":{\"packets\":" + J(f[0]) + ",\"length\":" + J(f[1]) + ",\"interval\":" + J(f[2]) + "}},\"tag\":" + J("frag-" + tag) + "}";
-	}
-	/// <summary>0.12.2-pro-panels: BPB «fragment=» value «packets,length,interval» (packets tlshello or n-m; length / interval n or n-m) normalised, else null.</summary>
-	internal static string FragmentOf(string v)
-	{
-		var p = (v ?? "").Split(',').Select(x => x.Trim()).ToArray();
-		if (p.Length != 3) return null;
-		bool range(string x, int min) { var a = x.Split('-'); if (a.Length > 2) return false; int lo = 0, hi = 0; return int.TryParse(a[0], NumberStyles.None, CultureInfo.InvariantCulture, out lo) && (a.Length == 1 || int.TryParse(a[1], NumberStyles.None, CultureInfo.InvariantCulture, out hi)) && lo >= min && (a.Length == 1 || hi >= lo); }
-		if (p[0] != "tlshello" && !range(p[0], 1)) return null;
-		if (!range(p[1], 1) || !range(p[2], 0)) return null;
-		return string.Join(",", p);
+		return o;
 	}
 
 	/// <summary>Stage-2 scan xray: one SOCKS inbound per config (port basePort+i) routed to its own outbound «s-i»; DNS via 1.1.1.1.</summary>

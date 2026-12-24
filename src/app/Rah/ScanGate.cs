@@ -23,14 +23,12 @@ internal sealed class ScanGate
 	internal const int MaxWaitMs = 30000;
 	/// <summary>Outline / Direct (ByeDPI strategy search) wait at most this long for the scans to finish before they start probing.</summary>
 	internal const int QuietMaxMs = 8000;
-	internal const string Bpb = "bpb", BpbNat64 = "bpb-nat64", Warpscout = "warpscout";
+	/// <summary>0.12.3: BPB-Warp-Scanner (and its NAT64 scan) removed; warpscout (MASQUE) is the gate's scanner — WireGuard endpoints come from the
+	/// app's own handshake scan again (EndpointScan «wg4» / «wg-nat64-&lt;cc&gt;»), which never takes a turn here.</summary>
+	internal const string Warpscout = "warpscout";
 
 	/// <summary>Order of the scanners per mode (0 first): the mode's own method first, a fallback-only scan last.</summary>
-	internal static int Priority(string scanner, Mode mode)
-	{
-		if (mode == Mode.Masque) return scanner == Warpscout ? 0 : scanner == Bpb ? 1 : 2;
-		return scanner == Bpb ? 0 : scanner == Warpscout ? 1 : 2;
-	}
+	internal static int Priority(string scanner, Mode mode) => scanner == Warpscout ? 0 : 1;
 
 	enum St { Planned, Waiting, Active, Done }
 	sealed class Reg
