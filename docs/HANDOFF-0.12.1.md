@@ -27,6 +27,16 @@ Read with docs/NEXT-0.12.1.md (what is left, in order).
 7. Live speed (already there) + session data-usage counter in the UI.
 
 ## STATUS LOG (newest first)
+- 2026-12-24 ~12:45 (new agent, picked up 4f81aab): CI 51534436612 rest of the jobs: build-test, unit-race, windows-arm64, suite-report green
+  (universal skipped because unit-stab failed). 4f81aab checked: (a) uitest's old «item 6: hints fit one line under the combo» check had been
+  switched to 7.5 pt by mistake (the netBest measurement right below still used 8 pt) → hints back to 8 pt, netBest measured at its 7.5 pt font;
+  (b) GUI shots of that run: «بهترین روش روی این شبکه» was NEVER shown (09-mode-*-off after a WireGuard connect) — NetWatch.Start runs in the
+  constructor before the handle exists, so its SsidChanged post (UiPost) was dropped and nothing re-read NetMemory on a fresh start → fix:
+  `Shown += (s, e) => ShowNetBest();` + nettest REPRO check + netmutant mf-netbest-not-on-shown; guitest logs «NETBEST <mode> shown=…» on each
+  fresh start and a new enforced build-test step «Best-method gate» fails when it is not shown after a connect on the runner. Usage text in
+  04-result was «KB 7 ↑ KB 15 ↓ مصرف» (reversed) → 4f81aab's single total with an LRM. Local (net8): nettest 94 OK, netmutants 141/141
+  killed, stabtest / freetest / racetest OK (racetest: one timing flake «delay test samples…» under load, OK on re-run), uitest + app compile
+  (uitest only runs on Windows), workflowtest OK, gate script checked on synthetic logs. Next: ONE full CI run on this commit.
 - 2026-12-24 12:45: CI 51534436612 (5757ccf): unit-net / unit-go / unit-cf / unit-free / worker-test green; unit-stab FAILED in uitest (attempt 1
   of this failure): two lines at 8 pt = 38 px > 30 px label; «مصرف ↓ 99.9 MB ↑ 99.9 MB» 134 px > 122 px; the CI shot also showed «MB 99.9»
   (RLM marks put the number on the RTL side). Fixes: netBest 7.5 pt, 38 px high, info / error line moves down 8 px while it is shown (ShiftInfo,

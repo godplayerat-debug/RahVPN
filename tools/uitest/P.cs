@@ -61,7 +61,7 @@ static class UiTest
 
 		Console.WriteLine("── item 6: hints fit one line under the combo ──");
 		{
-			using var f8 = Theme.F(7.5f); // the label font (MainForm netBest)
+			using var f8 = Theme.F(8f);
 			int width = 380 - 36 - 92 - 6; // cw2 in MainForm
 			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls), ("FreeCountries", MainForm.FreeCountries) }; // 0.12.0-free-configs: + «کشور کانفیگ»
 			var longOnes = lists.SelectMany(x => x.L.Select(o => (x.N, o, w: TextRenderer.MeasureText(o.Hint, f8).Width))).Where(x => x.w > width - 4).ToList();
@@ -145,7 +145,7 @@ static class UiTest
 			long now = 1_800_000_000;
 			NetMemory.RecordOk(book, "warp-via-psiphon", "WARP از داخل Psiphon", now); book.Recs[0].Ok = 128;
 			var texts = new[] { NetMemory.Text(book, now), "بهترین روش روی این شبکه (Wi-Fi «MyVeryLongNetwork…»)\nByeDPI + NAT64 + مسیر کلادفلر (outline-nat64) • 128 بار موفق" };
-			using var f8 = Theme.F(8f);
+			using var f8 = Theme.F(7.5f); // the label font (MainForm netBest)
 			int w = 380 - 40, worstW = 0, worstH = 0;
 			foreach (var t in texts)
 			{

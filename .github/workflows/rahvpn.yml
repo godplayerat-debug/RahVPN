@@ -350,6 +350,20 @@ jobs:
           "engine kill: routes gone after $g s (limit 1.5), connected again after $r s (limit 5)"
           if ($g -lt 0 -or $g -gt 1.5) { "::error::TUN/routes not gone within 1.5 s after the engine kill ($g s)"; exit 1 }
           if ($r -lt 0 -or $r -gt 5) { "::error::not connected again within 5 s after the engine kill ($r s)"; exit 1 }
+      - name: Best-method gate (0.12.1 — «بهترین روش روی این شبکه» shown on a fresh start after a connect on this network; enforced)
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        run: |
+          $lines = @(Get-Content gui-test.log -ErrorAction SilentlyContinue | Select-String 'RECONNECT badge=|MODE_TEST \S+ connected=|NETBEST ')
+          $seen = $false; $checked = 0; $bad = 0
+          foreach ($l in $lines) {
+            $t = $l.Line
+            if ($t -match "RECONNECT badge='● متصل'" -or $t -match 'MODE_TEST \S+ connected=True') { $seen = $true; continue }
+            if ($t -match 'NETBEST (\S+) shown=(\w+)') { if ($seen) { $checked++; "$t"; if ($Matches[2] -ne 'True') { $bad++ } } }
+          }
+          if ($checked -eq 0) { "::warning::GUI test had no connect before a fresh start (no connection on this runner); best method not checked"; exit 0 }
+          if ($bad -gt 0) { "::error::«بهترین روش روی این شبکه» not shown on $bad fresh start(s) after a connect"; exit 1 }
+          "best method shown on $checked fresh start(s)"
       - name: Package
         env: { RAH_SUITE: post }
         if: always()

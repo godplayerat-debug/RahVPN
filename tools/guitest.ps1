@@ -230,6 +230,9 @@ foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'},
   $mp = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k=0; $k -lt 3; $k++) { if (Press $mp.Id @('Yes','بله','OK')) { Start-Sleep 2 } }
   Shot "09-mode-$($m.n)-off"
+  # 0.12.1: «بهترین روش روی این شبکه» after an earlier connect on this runner (NetMemory; the gate step after this test enforces it)
+  $nb = @((All $mp.Id) | ForEach-Object { [W]::Text($_) } | Where-Object { $_ -like '*بهترین روش روی این شبکه*' })
+  Log "NETBEST $($m.n) shown=$($nb.Count -gt 0) text='$(($nb -join ' || ') -replace "`r?`n",' / ')'"
   $null = Press $mp.Id @('اتصال'); $tm = Get-Date; $ok = $false
   while (((Get-Date) - $tm).TotalSeconds -lt 200) { Start-Sleep 4; if ((Badge $mp.Id) -eq '● متصل') { $ok = $true; break } }
   $secs = [int]((Get-Date) - $tm).TotalSeconds

@@ -127,6 +127,7 @@ $mutants = [ordered]@{
   'mf-fail-not-recorded' = @('mf', 'if ((t0.FastTried ?? t0.FastFailed) is string ft) RecordNetFail(ft);', '')
   'mf-netbest-when-connected' = @('mf', ('		if (shownState == State.Off)' + "`n"), ('		if (true)' + "`n"))
   'mf-netbest-not-refreshed' = @('mf', ('		ShowNetBest(); // 0.12.1' + "`n"), '')
+  'mf-netbest-not-on-shown' = @('mf', 'Shown += (s, e) => ShowNetBest();', 'Shown += (s, e) => { };')
   'mf-netbest-no-ssid-event' = @('mf', 'NetWatch.SsidChanged += OnSsidChanged;', '')
   'mf-netbest-one-line' = @('mf', 'internal const int NetBestTop = 298, NetBestHeight = 38, NetBestShift = 8;', 'internal const int NetBestTop = 304, NetBestHeight = 22, NetBestShift = 0;')
   'mf-netbest-big-font' = @('mf', 'netBest = Lbl("", Theme.F(7.5f),', 'netBest = Lbl("", Theme.F(8.5f),')

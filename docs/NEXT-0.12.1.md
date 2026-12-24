@@ -2,6 +2,11 @@
 
 Read docs/HANDOFF-0.12.1.md first (rules, scope, STATUS LOG).
 
+## State 2026-12-24 12:55
+- Fix commit pushed WITHOUT [skip ci] (uitest fonts, netBest on Shown, NETBEST GUI gate). Next: watch the full CI run; every job green; look at
+  gui-shots 09-mode-*-off (netBest two lines, info line under it), 04-result / 07-reconnected (usage «مصرف 12.3 MB» left-to-right), ui-shots-unit-stab;
+  then zips x64 / arm64 / universal + SHA256SUMS.txt → /workspace/rahvpn/out-0121/.
+
 ## State 2026-12-24 12:10
 - All local tests + mutants green (see STATUS LOG). Full CI started on this push: check every job; look at gui-shots (04-result: usage under
   «مدت اتصال»; 06-disconnected / 09-mode-*-off: «بهترین روش روی این شبکه») and ui-shots-unit-stab (net-best.png, session-usage.png);

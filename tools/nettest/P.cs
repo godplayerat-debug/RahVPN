@@ -259,6 +259,8 @@ namespace Rah
 				Ok("app: the best method is shown only while disconnected, refreshed on every state change and when the Wi-Fi name is known",
 					mf.Contains("if (shownState == State.Off)") && Between(mf, "	void SetState(State st", "	State shownState").Contains("ShowNetBest();") && mf.Contains("void OnSsidChanged() => UiPost(ShowNetBest);")
 					&& mf.Contains("NetWatch.SsidChanged += OnSsidChanged;") && mf.Contains("NetWatch.SsidChanged -= OnSsidChanged;"));
+				Ok("REPRO app: the best method is read once the window is shown (NetWatch.Start runs before the handle exists, its post is dropped; CI 51534436612 never showed it)",
+					mf.Contains("Shown += (s, e) => ShowNetBest();"));
 				Ok("app: the label is two lines high between the orb and the info line, and scrolls / squeezes with the method label",
 					mf.Contains("internal const int NetBestTop = 298, NetBestHeight = 38, NetBestShift = 8;") && mf.Contains("Lbl(\"\", Theme.F(7.5f), Theme.Teal, 20, NetBestTop, W - 40, NetBestHeight)")
 					&& mf.Contains("{ power, method, netBest, info, errLine, statsCard,") && mf.Contains("new Control[] { method, netBest, info, errLine, statsCard, infoCard, modeLbl }"));

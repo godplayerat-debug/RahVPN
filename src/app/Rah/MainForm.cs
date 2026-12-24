@@ -470,6 +470,7 @@ internal sealed class MainForm : Form
 		remoteTimer.Tick += async (s, e) => await Guard("بررسی نسخه", CheckRemote);
 		beatTimer.Tick += async (s, e) => await Guard("heartbeat", Beat);
 		telTimer.Tick += async (s, e) => await Guard("telemetry", TelTick);
+		Shown += (s, e) => ShowNetBest(); // 0.12.1: NetWatch.Start ran before the handle existed (its SsidChanged post was dropped) → read this network's best method now (CI 51534436612: never shown)
 		Shown += async (s, e) => { var ur = UpdateClient.ReportLastResult(); if (ur != null) Log(ur); remoteTimer.Start(); beatTimer.Start(); telTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); await Guard("telemetry", TelTick); };
 		FormClosing += (s, e) =>
 		{
