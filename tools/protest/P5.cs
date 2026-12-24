@@ -101,6 +101,10 @@ namespace Rah
 					Methods.Apply(new[] { "outline.branch=bpb", "direct.branch=bpb", "wg.route=bpb", "hybrid.direct=bpb" });
 					Ok("exit: «bpb» saved in methods.txt is read back", Methods.OutlineBranch == "bpb" && Methods.DirectBranch == "bpb" && Methods.Lines().Contains("outline.branch=bpb") && Methods.Lines().Contains("wg.route=bpb"));
 					Ok("exit: switch on → it runs", Methods.Branch(false) == "bpb" && Methods.Branch(true) == "bpb" && Methods.Route("wg.route") == "bpb" && Methods.Route("hybrid.direct") == "bpb");
+					// each mode reads its own saved exit (Outline ← outline.branch, Direct ← direct.branch; local promutants run: ui5-me-branch-swapped survived)
+					Methods.Apply(new[] { "outline.branch=psiphon", "direct.branch=nat64" });
+					Ok("exit: Outline runs outline.branch, Direct runs direct.branch (never the other's)", Methods.Branch(false) == "psiphon" && Methods.Branch(true) == "nat64", Methods.Branch(false) + " / " + Methods.Branch(true));
+					Methods.Apply(new[] { "outline.branch=bpb", "direct.branch=bpb", "wg.route=bpb", "hybrid.direct=bpb" });
 					Methods.Pro = false;
 					Ok("exit: switch off → the list's first option runs, the saved value is kept", Methods.Branch(false) == Methods.Branches[0].Id && Methods.Branch(true) == Methods.DirectModeBranches[0].Id
 						&& Methods.Route("wg.route") == Methods.WarpRoutes[0].Id && Methods.Route("hybrid.direct") == Methods.HybridDirectRoutes[0].Id && Methods.OutlineBranch == "bpb" && Methods.Lines().Contains("hybrid.direct=bpb"));

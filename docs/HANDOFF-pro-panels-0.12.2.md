@@ -218,6 +218,11 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 12:05 (Windows, agent ui-round-3): local promutants for the 74 pro mutants added since c1f1b01: 73 killed, ui5-me-branch-swapped SURVIVED
+  (the only Branch check set both exits to «bpb») → protest P5 «Outline runs outline.branch, Direct runs direct.branch» (psiphon / nat64) → killed.
+  Windows temp run 51533326098 on 33abbbd: uitest UI TEST OK, uimutants panels-margins-uneven / panels-empty-hint-shown / list-mark-left /
+  panels-rows-too-wide / list-one-line all killed. race q2-* / free q1-* / stab q1-* were killed locally by ui-round-2 (code unchanged since).
+  This commit = the ONE full «RahVPN build and test» run of the round (no [skip ci]).
 - 2026-12-24 11:30 (Windows, agent ui-round-3): after-shots (temp run 51532629749 on a4fc0ec) → /workspace/work/pro-panels-0.12.2/ui-shots/after/: «کانفیگ BPB»
   row now under the chips / after «راه خروج» and scrolls with the body (02–07), «پنل‌ها» rows x 16..362 (uitest: 5 rows, left 16 / right 16), no empty gap
   under «بررسی توکن», ● at the right edge; uitest on Windows UI TEST OK (3 new checks OK). MERGED origin/feature/ci-speed-0.12.2 (adec71f) → 33abbbd (textual
