@@ -27,5 +27,8 @@ Read with docs/NEXT-0.12.1.md (what is left, in order).
 7. Live speed (already there) + session data-usage counter in the UI.
 
 ## STATUS LOG (newest first)
+- 2026-12-24 10:40: WIP 22d644b (items 1–7 code, untested) picked up by a new agent; app compiles on Linux (EnableWindowsTargeting, dotnet 8.0.428).
+  Next: run racetest/freetest/stabtest/wstest + mutants (net8 locally), write tools/nettest + netmutants.ps1 + CI job unit-net.
+- 2026-12-24 ~10:10: WIP commit 22d644b [skip ci] — code for all 7 items + racetest/freetest/stabtest/wstest checks and mutants (previous agent; quota ran out before any test run).
 - 2026-12-24 10:05: branch feature/0.12.1 created from windows-v0.12.0; version 0.12.1 (csproj, workflow version check, rah-outline -X main.version,
   zip names RahVPN-0.12.1-test-*). Docs created.
