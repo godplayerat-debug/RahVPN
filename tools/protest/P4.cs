@@ -265,7 +265,7 @@ namespace Rah
 				string eng = Src(root, "src/app/Rah/Engines.cs"), mf = Src(root, "src/app/Rah/MainForm.cs");
 				Ok("engine: BPB scan on its own port range", eng.Contains("\t\tvar io = RealFreeIo(dir);\n") && eng.Contains("\t\tio.ScanBase = BpbPanel.ScanBasePort;\n"));
 				Ok("engine: BPB stage-3 download without Cloudflare hosts", eng.Contains("io.Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct, targets: RaceProbe.BwTargetsFor(true));"));
-				Ok("engine: race phase 2 bandwidth of a BPB candidate without Cloudflare hosts", eng.Contains("var b = await RaceProbe.BandwidthAsync(byEntry[e].Port, bMs, hard.Token, targets: RaceProbe.BwTargetsFor(byEntry[e].BpbConfigs));"));
+				Ok("engine: race phase 2 bandwidth of a BPB candidate without Cloudflare hosts", eng.Contains("(p, ms, t) => RaceProbe.BandwidthAsync(p, ms, t, targets: RaceProbe.BwTargetsFor(byEntry[e].BpbExit)))).ToList();"));
 				Ok("engine: free configs keep the plain trace probe and the 0.11.5 download", eng.Contains("Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),\n\t\tDownload = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));
 				Ok("engine: the race watches for sleep and says it in the log", eng.Contains("var sleepWatch = new SuspendWatch();") && eng.Contains("if (sleepWatch.NewSleepNote() is string slept) log.Report(slept);\n\t\t\t\tif (left <= TimeSpan.Zero)"));
 				Ok("ui: a log line keeps the time it was reported", mf.Contains("void Log(string m) => LogAt(m, DateTime.Now);") && mf.Contains("BeginInvoke(new Action(() => LogAt(m, at)))") && mf.Contains("logBox.AppendText($\"{at:HH:mm:ss}  {m}\\r\\n\");") && mf.Contains("File.AppendAllText(Path.Combine(Paths.Logs, \"app.log\"), $\"{at:yyyy-MM-dd HH:mm:ss}  {m}\\r\\n\");"));

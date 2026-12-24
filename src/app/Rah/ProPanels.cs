@@ -214,8 +214,8 @@ internal sealed class PanelsPage : Panel
 	{
 		var l = Selected();
 		BpbPro.SaveChosen(Dir, l == null ? "" : BpbPanel.ServerKey(l));
-		log($"{BpbPanel.ModeTitle}: اتصال با " + (l == null ? BpbPro.AutoTitle : "«" + l.Name + "» (" + l.Proto + " " + l.Host + ":" + l.Port + ")") + " (از اتصال بعدی)");
-		Refresh2();
+		log(BpbPro.PickLog(l));
+		AfterChange(); // 0.12.2-ui: the «کانفیگ BPB» row of the connect page follows
 	}
 	async Task TestAsync()
 	{
@@ -228,7 +228,7 @@ internal sealed class PanelsPage : Panel
 			var r = await Candidate.TestBpbAsync(l, CancellationToken.None);
 			log($"{BpbPanel.ModeTitle}: آزمون «{l.Name}» — " + BpbPro.RowText(l, r, DateTimeOffset.Now.Offset).Split('•').Last().Trim());
 		}
-		finally { SetBusy(false); }
+		finally { SetBusy(false); ConfigsChanged?.Invoke(); } // 0.12.2-ui: the connect page's «کانفیگ BPB» row shows the new result
 	}
 	void Rename()
 	{

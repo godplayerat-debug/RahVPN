@@ -169,8 +169,10 @@ internal static class FreeConfigScan
 		ct.ThrowIfCancellationRequested();
 		Dictionary<FreeConfig.Link, int> hsSnap; lock (hs) hsSnap = new Dictionary<FreeConfig.Link, int>(hs);
 		o.Reached = hsSnap.Count(kv => kv.Value >= 0);
-		foreach (var kv in hsSnap) if (kv.Value < 0) o.Tried.Add((kv.Key, -1, null, "دست‌دهی TCP/TLS جواب نداد"));
-		o.Lines.Add($"مرحلهٔ ۱ (دست‌دهی TCP/TLS): {o.Reached} از {hsSnap.Count} جواب دادند ({pool.Count} در صف، {s1 / 1000.0:0.#} ثانیه)");
+		foreach (var kv in hsSnap) if (kv.Value < 0) o.Tried.Add((kv.Key, -1, null, "دست‌دهی TCP/TLS جواب نداد: " + FreeProbe.HsText(kv.Value)));
+		// 0.12.2-ui (Q1): the stage-1 line says why the others failed («علت: 5× نام سرور پیدا نشد (DNS)، 3× در مهلت جوابی نیامد»)
+		var hsWhy = FreeProbe.HsSummary(hsSnap.Values);
+		o.Lines.Add($"مرحلهٔ ۱ (دست‌دهی TCP/TLS): {o.Reached} از {hsSnap.Count} جواب دادند ({pool.Count} در صف، {s1 / 1000.0:0.#} ثانیه)" + (hsWhy == "" ? "" : $"؛ علت جواب نگرفتن: {hsWhy}"));
 		var order = FreeConfig.Stage2Order(hsSnap.Keys, l => hsSnap[l], l => FreeConfig.Bonus(hist, l.Key, now), b.Stage2Count);
 		if (order.Count == 0) { o.Why = Why(FreeConfig.FreeNoneReached, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); SaveHistory(io, hist, now); return o; }
 
@@ -284,6 +286,51 @@ internal static class FreeConfigScan
 /// <summary>0.12.0-free-configs stage 1: TCP connect, or TCP + TLS handshake with the config's SNI (certificate not checked; a TLS alert = it answered).</summary>
 internal static class FreeProbe
 {
+	// ── 0.12.2-ui (Q1, owner log: stage 1 «0 از 8» right after a disconnect, no reason): why a stage-1 handshake failed, as its negative result ──
+	/// <summary>No answer in time (also: cancelled).</summary>
+	internal const int HsTimeout = -1;
+	/// <summary>The server name did not resolve (DNS not ready / blocked).</summary>
+	internal const int HsDns = -2;
+	/// <summary>The server refused the TCP connection.</summary>
+	internal const int HsRefused = -3;
+	/// <summary>No route: network / host unreachable, network down (the adapter / routes not ready).</summary>
+	internal const int HsRoute = -4;
+	/// <summary>TCP connected but the TLS handshake was cut (reset / closed before any answer).</summary>
+	internal const int HsTls = -5;
+	/// <summary>Any other error.</summary>
+	internal const int HsOther = -6;
+	/// <summary>The failure kind of an exception of the TCP connect (tls = false) or after it, in the TLS handshake (tls = true); cancelled = timeout.</summary>
+	internal static int KindOf(Exception ex, bool tls, bool cancelled)
+	{
+		if (cancelled) return HsTimeout;
+		var se = ex as System.Net.Sockets.SocketException ?? ex?.InnerException as System.Net.Sockets.SocketException;
+		if (se != null)
+			switch (se.SocketErrorCode)
+			{
+				case System.Net.Sockets.SocketError.HostNotFound: case System.Net.Sockets.SocketError.NoData: case System.Net.Sockets.SocketError.TryAgain: return HsDns;
+				case System.Net.Sockets.SocketError.ConnectionRefused: return HsRefused;
+				case System.Net.Sockets.SocketError.NetworkUnreachable: case System.Net.Sockets.SocketError.HostUnreachable: case System.Net.Sockets.SocketError.NetworkDown: return HsRoute;
+				case System.Net.Sockets.SocketError.TimedOut: return HsTimeout;
+			}
+		return tls ? HsTls : HsOther; // after the TCP connect every other error cut the TLS handshake
+	}
+	/// <summary>Persian text of a stage-1 result below 0.</summary>
+	internal static string HsText(int ms) => ms < HsOther ? HsText(HsOther) : ms switch
+	{
+		HsDns => "نام سرور پیدا نشد (DNS)",
+		HsRefused => "سرور اتصال را رد کرد",
+		HsRoute => "مسیر شبکه آماده نبود",
+		HsTls => "دست‌دهی TLS قطع شد",
+		HsOther => "خطای دیگر",
+		_ => "در مهلت جوابی نیامد",
+	};
+	/// <summary>Counts of the stage-1 failure kinds for the «مرحلهٔ ۱» line, most first: «3× نام سرور پیدا نشد (DNS)، 1× …»; "" when none failed.</summary>
+	internal static string HsSummary(IEnumerable<int> results)
+	{
+		var g = (results ?? new int[0]).Where(x => x < 0).GroupBy(x => x < HsOther ? HsOther : x).OrderByDescending(x => x.Count()).ThenByDescending(x => x.Key);
+		return string.Join("، ", g.Select(x => $"{x.Count()}× {HsText(x.Key)}"));
+	}
+
 	internal static async Task<int> HandshakeAsync(string host, int port, string sni, int timeoutMs, CancellationToken ct)
 	{
 		using var c = new System.Net.Sockets.TcpClient();
@@ -291,16 +338,18 @@ internal static class FreeProbe
 		cts.CancelAfter(Math.Max(300, timeoutMs));
 		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
 		var sw = Stopwatch.StartNew();
+		bool tls = false;
 		try
 		{
 			await c.ConnectAsync(host, port).ConfigureAwait(false);
 			if (sni == null) return (int)sw.ElapsedMilliseconds;
+			tls = true;
 			using var ssl = new System.Net.Security.SslStream(c.GetStream(), false, (a, b, d, e) => true);
 			try { await ssl.AuthenticateAsClientAsync(sni, null, (System.Security.Authentication.SslProtocols)3072 | (System.Security.Authentication.SslProtocols)12288, false).ConfigureAwait(false); }
 			catch (System.Security.Authentication.AuthenticationException) when (!cts.IsCancellationRequested) { }
-			return cts.IsCancellationRequested ? -1 : (int)sw.ElapsedMilliseconds;
+			return cts.IsCancellationRequested ? HsTimeout : (int)sw.ElapsedMilliseconds;
 		}
-		catch { return -1; }
+		catch (Exception ex) { return KindOf(ex, tls, cts.IsCancellationRequested); }
 	}
 
 	/// <summary>

@@ -1646,19 +1646,17 @@ internal sealed class Tunnel : IDisposable
 				{
 					int dMs = (int)plan.Delay.TotalMilliseconds, bMs = (int)plan.Bandwidth.TotalMilliseconds;
 					log.Report($"مرحلهٔ ۲ (آزمون تأخیر HTTPS {dMs / 1000.0:0.#} ثانیه، بعد دانلود {RaceJudge.BwBytes / 1000} کیلوبایت تا {bMs / 1000.0:0.#} ثانیه): " + string.Join("، ", finalists.Select(e => e.Name)));
-					var tests = finalists.ToDictionary(e => e, e => Task.Run(async () =>
-					{
-						var d = await RaceProbe.DelayTestAsync(byEntry[e].Port, dMs, hard.Token);
-						var b = await RaceProbe.BandwidthAsync(byEntry[e].Port, bMs, hard.Token, targets: RaceProbe.BwTargetsFor(byEntry[e].BpbExit));
-						return (d, b);
-					}));
+					// 0.12.2-ui (Q2): each finalist's results are kept even when the cap ends its test early (was «موفق 0 از 0»: the whole task was dropped)
 					var cap = budget.Total.HasValue ? budget.Left(clock.Elapsed) : plan.Delay + plan.Bandwidth + TimeSpan.FromSeconds(3);
-					try { await Task.WhenAny(Task.WhenAll(tests.Values), Task.Delay(cap, ct)); } catch (OperationCanceledException) { }
-					foreach (var kv in tests)
-					{
-						if (kv.Value.Status == TaskStatus.RanToCompletion) judge.Scored(kv.Key, kv.Value.Result.d, kv.Value.Result.b.Bytes, kv.Value.Result.b.Ms);
-						else judge.Scored(kv.Key, new List<int>(), 0, bMs);
-					}
+					int capMs = (int)Math.Max(1, cap.TotalMilliseconds);
+					var got = finalists.ToDictionary(e => e, e => new RaceProbe.Phase2Result());
+					var tests = finalists.Select(e => RaceProbe.Phase2Async(got[e], byEntry[e].Port, dMs, bMs, capMs, hard.Token,
+						(p, ms, t) => RaceProbe.DelayTestAsync(p, ms, t),
+						(p, ms, t) => RaceProbe.BandwidthAsync(p, ms, t, targets: RaceProbe.BwTargetsFor(byEntry[e].BpbExit)))).ToList();
+					try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(cap, ct)); } catch (OperationCanceledException) { }
+					// a delay test cancelled at the cap returns its samples a moment later: a short grace so they are not lost
+					if (got.Values.Any(r => !r.DelayDone)) try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(RaceProbe.Phase2GraceMs, ct)); } catch (OperationCanceledException) { }
+					foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);
 					foreach (var e in finalists)
 						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه ({e.BwBytesGot / 1000} کیلوبایت در {e.BwMs / 1000.0:0.0} ثانیه)، امتیاز {e.Score:0} (تأخیر {e.DelayPart:0} + پهنای باند {e.BwPart:0})" + (RaceJudge.Unstable(e.Name) && RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch) ? $" — سایفون مستقیم: فقط با امتیاز دست‌کم {RaceJudge.PsiphonPhase2Margin * 100:0}٪ بهتر از بهترین روش دیگر برنده می‌شود" : "")
 							: $"   {e.Name}: ناپایدار (موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه)");
@@ -2075,6 +2073,7 @@ internal sealed class Tunnel : IDisposable
 		int k = Proc.KillStrays();
 		if (k > 0) log?.Report(Err.Note(Err.StraysKilled, $"{k} پردازش"));
 		EnsureClean(log);
+		TunTeardown.StampTeardown(DateTime.UtcNow); // 0.12.2-ui (Q1): a manual connect right after this waits for the internet
 	}
 
 	/// <summary>کارت مجازی RahVPN (Wintun) هنوز در سیستم هست؟</summary>

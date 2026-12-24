@@ -151,12 +151,12 @@ namespace Rah
 				&& RaceProbe.PingFloorWait(new TimeSpan[0], s1) == TimeSpan.Zero && RaceProbe.PingFloorWait(null, s1) == TimeSpan.Zero);
 
 			// ── app wiring (Engines read as text) ──
-			Ok("engine: BPB TUN gets DNS 8.8.8.8 + its server names", eng.Contains("remoteDns: c.BpbConfigs ? SingBoxConfig.BpbRemoteDns : null, engineHosts: c.ServerHosts"));
+			Ok("engine: BPB TUN gets DNS 8.8.8.8 + its server names", eng.Contains("remoteDns: c.BpbExit ? SingBoxConfig.BpbRemoteDns : null, engineHosts: c.ServerHosts"));
 			Ok("engine: server names set for BPB and free configs", eng.Contains("ServerHosts = FreeConfig.EngineHosts(use);") && eng.Contains("ServerHosts = FreeConfig.EngineHosts(o.Ranked);"));
-			Ok("engine: BPB path + its targets + label in the TUN check", eng.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.BpbConfigs);")
+			Ok("engine: BPB path + its targets + label in the TUN check", eng.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.BpbExit);")
 				&& eng.Contains("Targets = TunProbe.TargetsFor(path),") && eng.Contains("آزمون عبور ترافیک سیستم ({TunCheck.Label(path, c.Free)}"));
-			Ok("engine: BPB ping host + ping floor", eng.Contains("RaceProbe.PingAsync(c.Port, ct, host: RaceProbe.PingHostFor(c.BpbConfigs));")
-				&& eng.Contains("var floorWait = RaceProbe.PingFloorWait(judge.Entries.Where(e => byEntry[e].BpbConfigs).Select(e => e.ConnectedAt), clock.Elapsed);")
+			Ok("engine: BPB ping host + ping floor", eng.Contains("RaceProbe.PingAsync(c.Port, ct, host: RaceProbe.PingHostFor(c.BpbExit));")
+				&& eng.Contains("var floorWait = RaceProbe.PingFloorWait(judge.Entries.Where(e => byEntry[e].BpbExit).Select(e => e.ConnectedAt), clock.Elapsed);")
 				&& eng.Contains("Task.Delay(floorWait, ct)"));
 			Ok("engine: BPB rejects UDP in the TUN", eng.Contains("internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch && !BpbConfigs;"));
 			Ok("CI: sing-box checks the BPB config (8.8.8.8 via proxy, server names, UDP reject)", cfgtest.Contains("else if (m == \"bpb\")") && yml.Contains("-- bpb > sb-bpb.json") && yml.Contains("BPB SYSTEM DNS"));

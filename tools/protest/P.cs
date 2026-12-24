@@ -346,7 +346,7 @@ namespace Rah
 			Ok("engine: no saved configs → E138", eng.Contains("if (links.Count == 0) { Why = Err.Note(BpbPanel.NoConfigs,"));
 			Ok("engine: pick over the saved links only (no country)", eng.Contains("var links = BpbPanel.LoadConfigs(dir);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, \"\", budget, ct, links, BpbPanel.ProbeTries);") && eng.Contains("var dir = BpbPanel.Dir(Paths.Root);"));
 			Ok("engine: nothing worked → E139", eng.Contains("Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ScanWhy(o.Why)"));
-			Ok("engine: best + backups on the BPB port, own config file", eng.Contains("var cfg = Path.Combine(dir, \"xray-bpb.json\");") && eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(use, Port), new UTF8Encoding(false));") && eng.Contains("use = o.Ranked;"));
+			Ok("engine: best + backups on the BPB port, own config file", eng.Contains("var cfg = Path.Combine(dir, Name == \"bpb\" ? \"xray-bpb.json\" : $\"xray-{Name}.json\");") && eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(use, Port, freeDialVia), new UTF8Encoding(false));") && eng.Contains("use = o.Ranked;"));
 			Ok("engine: non-Iranian exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(\"\", t.Loc))"));
 			Ok("engine: xray.exe required for the mode", eng.Contains("if (mode == Mode.Bpb && !File.Exists(Paths.Engine(\"xray.exe\"))) throw new RahException(Err.EngineMissing, \"xray.exe\");"));
 			Ok("engine: title «کانفیگ‌های BPB», never «مستقیم»", eng.Contains("internal string BaseTitle => BpbConfigs ? BpbPanel.ModeTitle : Free ? \"کانفیگ رایگان\""));
@@ -375,6 +375,7 @@ namespace Rah
 			await Pro2(root);
 			await Pro3(root);
 			await Pro4(root);
+			await Pro5(root); // 0.12.2-ui round
 			Console.WriteLine(fail == 0 ? "ALL PRO CHECKS OK" : $"{fail} PRO CHECK(S) FAILED");
 			return fail == 0 ? 0 : 1;
 		}

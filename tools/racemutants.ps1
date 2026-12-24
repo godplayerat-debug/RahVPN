@@ -239,6 +239,17 @@ $mutants = [ordered]@{
   'tun-v6-no-hybrid-warps' = @('eng', 'foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(', 'foreach (var x in new[] { this }.Concat(')
   'tun-v6-no-bpb-endpoints' = @('eng', 'bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray();', '')
   'tun-v6-stale-bpb-endpoints' = @('eng', 'if (OnBpb) bpbEps = null;', '')
+  # 0.12.2-ui (Q2, owner log «ناپایدار (موفق 0 از 0)»): stage 2 keeps what each finalist gathered when the cap is reached
+  'q2-slow-connect-no-sample' = @('probe', 'if (total.ElapsedMilliseconds >= durationMs) { if (samples.Count == 0) samples.Add(-1); break; }', 'if (total.ElapsedMilliseconds >= durationMs) break;')
+  'q2-phase2-drops-delay-on-timeout' = @('probe', ('		into.SetDelays(d != null && d.Count > 0 ? d : new List<int> { -1 });' + "`n" + '		into.DelayDone = true;' + "`n"), '')
+  'q2-phase2-empty-not-lost' = @('probe', 'd != null && d.Count > 0 ? d : new List<int> { -1 }', 'd ?? new List<int>()')
+  'q2-phase2-bw-ignores-cap' = @('probe', 'int ms = Math.Min(bwMs, left);', 'int ms = bwMs;')
+  'q2-phase2-bw-not-skipped' = @('probe', 'if (left < Phase2MinBwMs || ct.IsCancellationRequested)', 'if (ct.IsCancellationRequested)')
+  'q2-phase2-delay-ignores-cap' = @('probe', 'Math.Max(1, Math.Min(delayMs, capMs))', 'Math.Max(1, delayMs)')
+  'q2-phase2-no-cancel-at-cap' = @('probe', '		cts.CancelAfter(Math.Max(1, capMs));' + "`n", '')
+  'q2-phase2-min-bw' = @('probe', 'internal const int Phase2MinBwMs = 300;', 'internal const int Phase2MinBwMs = 30;')
+  'q2-race-old-phase2' = @('eng', 'foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);', 'foreach (var e in finalists) judge.Scored(e, got[e].DelayDone && tests.All(x => x.IsCompleted) ? got[e].Delays : new List<int>(), got[e].BwBytes, bMs);')
+  'q2-race-no-grace' = @('eng', 'if (got.Values.Any(r => !r.DelayDone)) try {', 'if (false) try {')
   'tun-v6-no-gateway' = @('eng', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, null));')
 }
 $bad = 0

@@ -140,7 +140,8 @@ internal static class RaceProbe
 						}
 						else s = ns;
 					}
-					if (total.ElapsedMilliseconds >= durationMs) break;
+					// 0.12.2-ui (Q2, «موفق 0 از 0»): the connect + TLS used the whole duration — one lost sample, not an empty test
+					if (total.ElapsedMilliseconds >= durationMs) { if (samples.Count == 0) samples.Add(-1); break; }
 					var sw = Stopwatch.StartNew();
 					await s.WriteAsync(req, 0, req.Length).ConfigureAwait(false);
 					if (!await ReadResponseAsync(s, buf).ConfigureAwait(false)) throw new IOException("bad response");
@@ -159,6 +160,47 @@ internal static class RaceProbe
 		}
 		finally { Drop(); }
 		return samples;
+	}
+
+	/// <summary>0.12.2-ui: what one stage-2 finalist gathered so far; readable at any time (the race reads it when its cap is reached).</summary>
+	internal sealed class Phase2Result
+	{
+		readonly object gate = new();
+		List<int> delays = new();
+		internal long BwBytes; internal int BwMs;
+		/// <summary>True once the delay test returned (its samples are in <see cref="Delays"/>).</summary>
+		internal volatile bool DelayDone;
+		/// <summary>Bandwidth step skipped: less than <see cref="Phase2MinBwMs"/> left before the cap.</summary>
+		internal volatile bool BwSkipped;
+		internal List<int> Delays { get { lock (gate) return new List<int>(delays); } }
+		internal void SetDelays(IList<int> d) { lock (gate) delays = new List<int>(d ?? new List<int>()); }
+	}
+	/// <summary>0.12.2-ui: no download step with less than this left before the stage-2 cap (it could not finish a useful sample).</summary>
+	internal const int Phase2MinBwMs = 300;
+	/// <summary>0.12.2-ui: how long the race waits past the cap for a delay test that is still returning its samples.</summary>
+	internal const int Phase2GraceMs = 250;
+	/// <summary>
+	/// 0.12.2-ui (Q2, owner log: «ناپایدار (موفق 0 از 0)»): one finalist's stage 2 — HTTPS delay test, then the download — within capMs from now.
+	/// Before, both ran with their full plan times in one task and the race dropped everything when that task missed the cap (a download still
+	/// running threw the gathered delay samples away). Now: the delay test runs first and its samples are stored in <paramref name="into"/> as soon
+	/// as it returns (an empty test counts as one lost sample); the download gets only the time left before the cap (none below
+	/// <see cref="Phase2MinBwMs"/>). Both steps are cancelled at the cap. delayFn / bwFn = (port, ms, ct); fakes in tools/racetest.
+	/// </summary>
+	internal static async Task Phase2Async(Phase2Result into, int port, int delayMs, int bwMs, int capMs, CancellationToken ct,
+		Func<int, int, CancellationToken, Task<List<int>>> delayFn, Func<int, int, CancellationToken, Task<(long Bytes, int Ms)>> bwFn)
+	{
+		var sw = Stopwatch.StartNew();
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(Math.Max(1, capMs));
+		List<int> d = null;
+		try { d = await delayFn(port, Math.Max(1, Math.Min(delayMs, capMs)), cts.Token).ConfigureAwait(false); } catch { }
+		into.SetDelays(d != null && d.Count > 0 ? d : new List<int> { -1 });
+		into.DelayDone = true;
+		int left = capMs - (int)sw.ElapsedMilliseconds;
+		if (left < Phase2MinBwMs || ct.IsCancellationRequested) { into.BwSkipped = true; into.BwMs = bwMs; return; }
+		int ms = Math.Min(bwMs, left);
+		try { var b = await bwFn(port, ms, cts.Token).ConfigureAwait(false); into.BwBytes = b.Bytes; into.BwMs = b.Ms; }
+		catch { into.BwMs = ms; }
 	}
 
 	/// <summary>0.11.5: مقصدهای آزمون سرتاسری پیش از TUN (HTTPS با نام دامنه؛ DNS را خود موتور از داخل تونل حل می‌کند).</summary>

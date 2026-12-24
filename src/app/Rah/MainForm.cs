@@ -143,7 +143,7 @@ internal sealed class MainForm : Form
 	// 0.12.2-ui (owner request 2026-12-24): «کانفیگ BPB» picker row — like «کشور کانفیگ»: in «کانفیگ‌های BPB» and with a «کانفیگ‌های BPB» exit; «خودکار (بهترین)»
 	// + every saved config with its last result; writes id\bpb\chosen.txt (the same choice as «انتخاب کانفیگ» in «پنل‌ها»)
 	readonly Label bpbLbl, bpbDesc; readonly ComboBox bpbCombo; bool bpbShown, optsOn = true; int bpbCount;
-	List<BpbPro.PickItem> bpbItems = new();
+	System.Collections.Generic.List<BpbPro.PickItem> bpbItems = new();
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -1099,6 +1099,7 @@ internal sealed class MainForm : Form
 		{
 			if (tunnel != null) await TeardownAsync(quiet: true);
 			await WaitForNetworkAsync(ct, force: false);
+			if (TunTeardown.RecentTeardown(TunTeardown.LastTeardownAt, DateTime.UtcNow)) await WaitAfterTeardownAsync(ct); // 0.12.2-ui (Q1)
 			if (!await ConnectOnce(auto, ct)) wantConnected = false;
 		}
 		catch (OperationCanceledException)
@@ -1107,6 +1108,19 @@ internal sealed class MainForm : Form
 			if (!wantConnected && tunnel == null) SetState(State.Off, "لغو شد");
 			throw;
 		}
+	}
+
+	/// <summary>
+	/// 0.12.2-ui (Q1, owner log: «اتصال» right after «قطع» → stage 1 «0 از 8» of the BPB / free configs): DNS and the routes of the physical adapter
+	/// return a few seconds after the TUN is removed. A connect within TunTeardown.RecentTeardownSec of the last teardown first waits for the system
+	/// internet the same way the automatic reconnect does (TunTeardown.WaitReadyAsync with NetFix.Ready, at most ReadyBeforeRaceMs), then goes on.
+	/// </summary>
+	async Task WaitAfterTeardownAsync(CancellationToken ct)
+	{
+		var sw = System.Diagnostics.Stopwatch.StartNew();
+		bool ready = await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct);
+		if (!ready) Log(Err.Note(Err.NetNotReady, $"بعد از قطع قبلی، DNS سیستم تا {TunTeardown.ReadyBeforeRaceMs / 1000} ثانیه جواب نداد؛ اتصال به هر حال شروع می‌شود"));
+		else if (sw.ElapsedMilliseconds >= TunTeardown.ReadyGapMs) Log($"بعد از قطع قبلی: اینترنت سیستم در {sw.Elapsed.TotalSeconds:0.0} ثانیه آماده شد؛ اتصال شروع می‌شود");
 	}
 
 	/// <summary>
