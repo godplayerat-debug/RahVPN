@@ -67,13 +67,29 @@ Base: head 036765c (code c1f1b01). Version stays 0.12.2-test; Windows error code
 Owner rule this round: run every local test / mutant first, then ONE full «RahVPN build and test» run (no [skip ci]/[quick-zips]) at the end. WIP commits are [skip ci].
 Requests:
 1. BPB config picker on the CONNECT page (like «کشور کانفیگ» of «کانفیگ رایگان»): «خودکار (بهترین)» + saved configs (proto, address, last stage-2 result / ms / exit / failure reason); persists (id\bpb\chosen.txt, same as «پنل‌ها»);
-   shown in Mode.Bpb and when an exit is «کانفیگ‌های BPB»; no configs → shown disabled with hint. Chosen config fails → E139 + clear log line, NO fallback (same as a chosen country). — IN PROGRESS
+   shown in Mode.Bpb and when an exit is «کانفیگ‌های BPB»; no configs → shown disabled with hint. Chosen config fails → E139 + clear log line, NO fallback (same as a chosen country).
+   CODE WRITTEN (WIP 2nd commit): BpbPro.PickItems/PickIndex/PickLog/ChosenFailLog, MainForm bpbCombo row (LoadBpbPick/BpbPickChanged/BpbPickOn/BpbPickNote), OptCombo Tone colours.
+   TODO: compile check, ProPanels.Choose/Test raise ConfigsChanged, protest checks + promutants, uitest render of the row.
 2. BPB as a MANUAL EXIT in every «راه خروج» list where NAT64 / Psiphon / «کانفیگ رایگان» are (Outline, Direct, WARP route of WireGuard/MASQUE, hybrid WARP + direct parts); pro switch only;
-   uses the same BPB path + the picker. Ports: outline-bpb 10881/10882, direct-bpb 10883/10884(+ciadpi 10885), warp-via-bpb aether 10886 + xray 10887, hybrid warp xray 10888, hybrid up xray 10889. — IN PROGRESS
+   uses the same BPB path + the picker. Ports: outline-bpb 10881/10882, direct-bpb 10883/10884(+ciadpi 10885), warp-via-bpb aether 10886 + xray 10887, hybrid warp xray 10888, hybrid up xray 10889.
+   CODE WRITTEN: Methods.BpbRoute/Pro/All/Shown/Effective/Branch + 4 Bpb* Opts; RoutePlan.BpbId + ports + PlanItem.Bpb; Engines (FreeBranch -bpb, RunExitAsync, ExitTitle, BpbExit for TUN DNS/targets/ping/bw, ports, Methods.Branch).
+   TODO: compile, tests (scantest/bpbtest compile RoutePlan? — add RoutePlan.cs to protest or check via text), mutants, layouttest exits count for Direct with pro, cfgtest sing-box for BpbExit.
 3. UI polish connect page + «پنل‌ها» (spacing, RTL, readable status, no overlap with the scroll thumb, theme); before/after PNGs → /workspace/work/pro-panels-0.12.2/ui-shots/{before,after}/ (GUI shots + uitest renders). — TODO
-4. Empty city in «✓ … وصل شد (CF، ، ثانیهٔ …)» → RaceProbe.WhereText drops empty fields. — DONE in code (test TODO)
-5. Investigations (post-disconnect stage-1 TLS 0/8 for ~25 s; Auto stage-2 «موفق 0 از 0»): owner moved them to ANOTHER read-only agent; findings come via the lead. Not done here.
+4. Empty city in «✓ … وصل شد (CF، ، ثانیهٔ …)» → RaceProbe.WhereText drops empty fields. — DONE in code (protest check + mutant TODO)
+5. Investigation fixes (report /workspace/work/rahvpn-inv-report.md; lead 08:19 says implement, each with tests + mutants) — TODO:
+   Q2 Auto stage-2 «موفق 0 از 0» (real bug, Engines.cs RaceAsync phase 2 ~1634–1647): start DelayTestAsync first, keep its samples when the finalist task misses cap
+   (judge.Scored with delays[e].Result, not an empty list), bandwidth capped to time left before capAt (skip if < 300 ms); RaceProbe.DelayTestAsync slow-connect break
+   (~line 136 «if (total.ElapsedMilliseconds >= durationMs) break;») records −1 when no sample. Move per-finalist body into RaceProbe.Phase2Async(port,dMs,bMs,capAt,ct,delayFn,bwFn)
+   (racetest compiles RaceProbe.cs); racetest: fake delay [100,110,120] @700 ms + bw honouring duration, cap 1500 → Total 3 Ok 3; SOCKS stub with slow connect → [−1].
+   Mutants (racemutants.ps1): phase2-drops-delay-on-timeout, phase2-bw-ignores-cap; wiring check RaceAsync calls RaceProbe.Phase2Async.
+   Q1 post-disconnect stage-1 0/8: (a) FreeProbe.HandshakeAsync records failure kind per dial (dns / route / refused / timeout / tls from SocketErrorCode / IOException)
+   and the stage-1 line prints counts (freetest + mutant handshake-kind-collapsed); (b) manual ConnectOnce (MainForm ~1141) runs
+   TunTeardown.WaitReadyAsync(NetFix.Ready, ReadyBeforeRaceMs, ReadyGapMs, token) when the last teardown ended < 10 s ago (new Tunnel.LastTeardownAt stamped at the end of
+   Teardown), bounded and logged in Persian (Err.NetNotReady if not ready); wiring check + mutant manual-connect-no-ready-gate. NO stage-1 retry.
 6. CI: shard build-test (build once → parallel GUI shards), unit-race + unit-pro matrix shards (disjoint, deterministic), arm64/universal in parallel where possible, suite-report merges shards and checks the SAME step count (48/49) and mutant totals;
    workflowtest.ps1 checks union = full list and shards disjoint; actions/cache (NuGet, Go, engine downloads; sha256 Pin kept after restore); concurrency group cancel-in-progress; report old vs new timings
    (old 51383072680: build-test 60, unit-race 51, unit-pro 42, unit-stab 23, arm64 11 min). Parallel mutants inside one shard: skip if unsafe (shared obj/), use more shards. — TODO
 7. Deliver: zips x64/arm64/universal → /workspace/work/pro-panels-0.12.2/win-ui/ + SHA256SUMS.txt; HANDOFF STATUS LOG + this file; Android parity item: BPB picker + BPB exit (pending on Android).
+Next steps in order (fresh agent): compile app (dotnet build src/app/RahVPN.csproj -p:EnableWindowsTargeting=true), protest checks + promutants for 1/2/4, items 5 (Q2/Q1),
+UI polish (3) + tools/uishots.ps1 (real app, pro on, seeded id\bpb configs, shots of connect page BPB/Outline-BPB/Direct and «پنل‌ها») + before-shots via a temp branch with its own
+shots-only workflow (not rahvpn.yml), CI sharding/caching (6), workflowtest, then ONE full CI, zips, HANDOFF/NEXT. Local work notes: /workspace/work/pro-panels-0.12.2/PLAN-ui-round.md.

@@ -10,6 +10,8 @@ namespace Rah;
 internal sealed class Opt
 {
 	internal readonly string Id, Title, Desc, Short;
+	/// <summary>0.12.2-ui: colour of the second line in the open list (1 green = last test ok, −1 red = failed, 0 dim) — «کانفیگ BPB» picker rows.</summary>
+	internal int Tone;
 	/// <param name="shortDesc">0.11.6 fix (مورد ۶): توضیح کوتاه زیر کومبو (یک خط ۲۴۶ پیکسلی)؛ توضیح کامل در فهرست باز و راهنمای موس.
 	/// قبلاً چهار توضیح زیر کومبو با «…» بریده می‌شدند.</param>
 	internal Opt(string id, string title, string desc, string shortDesc = null) { Id = id; Title = title; Desc = desc; Short = shortDesc; }
@@ -27,6 +29,27 @@ internal static class Methods
 {
 	/// <summary>0.12.0-free-route: id of the «کانفیگ رایگان» exit in every manual route list (Outline / Direct exit, WARP route, hybrid parts).</summary>
 	internal const string FreeRoute = "free";
+	/// <summary>
+	/// 0.12.2-ui (owner request 2026-12-24): id of the «کانفیگ‌های BPB» exit, offered in the same lists as NAT64 / Psiphon / «کانفیگ رایگان» but only with
+	/// «گزینه‌های حرفه‌ای» (<see cref="Pro"/>): xray with the user's saved BPB configs (the config chosen in the «کانفیگ BPB» row, or the best) dials through
+	/// the method. The saved id is kept with the switch off (methods.txt untouched) but runs as the list's first option («خودکار»).
+	/// </summary>
+	internal const string BpbRoute = "bpb";
+	/// <summary>0.12.2-ui: «گزینه‌های حرفه‌ای» is on (set by MainForm.SetPro). Off = the 0.12.0 lists, no BPB exit.</summary>
+	internal static bool Pro;
+	internal static readonly Opt BpbBranch = new(BpbRoute, "کانفیگ‌های BPB", "خروج از کانفیگ‌های پنل BPB خودتان (روی کلادفلر شما) که از داخل همین راهبرد عبور وصل می‌شوند (مستقیم نیست)؛ کانفیگ در ردیف «کانفیگ BPB»", "کانفیگ‌های BPB از داخل همین راهبرد؛ مستقیم نیست");
+	internal static readonly Opt BpbDirectBranch = new(BpbRoute, "از راه کانفیگ‌های BPB (با سرور)", "خروج از کانفیگ‌های پنل BPB خودتان که از داخل ByeDPI وصل می‌شوند (مستقیم نیست)؛ کانفیگ در ردیف «کانفیگ BPB»", "کانفیگ‌های BPB از داخل ByeDPI؛ مستقیم نیست");
+	internal static readonly Opt BpbWarp = new(BpbRoute, "WARP از داخل کانفیگ‌های BPB", "اول کانفیگ BPB شما وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است", "اول کانفیگ BPB، بعد WARP از داخل آن");
+	internal static readonly Opt BpbHybridDirect = new(BpbRoute, "از داخل کانفیگ‌های BPB", "این سهم دیگر مستقیم نیست: از کانفیگ‌های پنل BPB خودتان می‌رود (کانفیگ در ردیف «کانفیگ BPB»)", "مستقیم نیست: از کانفیگ‌های BPB");
+	/// <summary>0.12.2-ui: a list with its «کانفیگ‌های BPB» option appended (every option the saved settings may hold).</summary>
+	internal static Opt[] All(Opt[] l) => l == Branches ? Branches.Append(BpbBranch).ToArray() : l == DirectModeBranches ? DirectModeBranches.Append(BpbDirectBranch).ToArray()
+		: l == WarpRoutes ? WarpRoutes.Append(BpbWarp).ToArray() : l == HybridDirectRoutes ? HybridDirectRoutes.Append(BpbHybridDirect).ToArray() : l;
+	/// <summary>0.12.2-ui: the options shown in the UI: with «گزینه‌های حرفه‌ای» every option incl. «کانفیگ‌های BPB», without it exactly the 0.12.0 list.</summary>
+	internal static Opt[] Shown(Opt[] l) => Pro ? All(l) : l;
+	/// <summary>0.12.2-ui: the option that runs: a saved «کانفیگ‌های BPB» with the switch off runs as the list's first option.</summary>
+	internal static string Effective(Opt[] l, string id) { var o = Find(All(l), id); return o.Id == BpbRoute && !Pro ? l[0].Id : o.Id; }
+	/// <summary>0.12.2-ui: the «راه خروج» of Outline (direct = false) or Direct (direct = true) that runs.</summary>
+	internal static string Branch(bool direct) => direct ? Effective(DirectModeBranches, DirectBranch) : Effective(Branches, OutlineBranch);
 	/// <summary>v0.11.1: «راه خروج» Outline و اتصال مستقیم؛ شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند.</summary>
 	internal static readonly Opt[] Branches =
 	{
@@ -86,7 +109,7 @@ internal static class Methods
 	internal static string Route(string key)
 	{
 		var opts = RouteKeys.FirstOrDefault(r => r.Key == key).Options;
-		return opts == null ? "auto" : Find(opts, route.TryGetValue(key, out var v) ? v : null).Id;
+		return opts == null ? "auto" : Effective(opts, route.TryGetValue(key, out var v) ? v : null); // 0.12.2-ui: «کانفیگ‌های BPB» only with the pro switch
 	}
 	/// <summary>کشور Psiphon یک بخش؛ null = خودکار.</summary>
 	internal static string Region(string key) => route.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
@@ -183,8 +206,8 @@ internal static class Methods
 				string key = line.Substring(0, k), v = line.Substring(k + 1);
 				switch (key)
 				{
-					case "outline.branch": OutlineBranch = Find(Branches, v).Id; break;
-					case "direct.branch": DirectBranch = Find(DirectModeBranches, v).Id; break;
+					case "outline.branch": OutlineBranch = Find(All(Branches), v).Id; break; // 0.12.2-ui: «کانفیگ‌های BPB» kept
+					case "direct.branch": DirectBranch = Find(All(DirectModeBranches), v).Id; break;
 					case "outline.tls": OutlineTlsId = Find(OutlineTls, v).Id; break;
 					case "outline.dns": OutlineDnsId = Find(OutlineDns, v).Id; break;
 					case "direct.strategy": DirectStrategy = Find(DirectStrategies, v).Id; break;
