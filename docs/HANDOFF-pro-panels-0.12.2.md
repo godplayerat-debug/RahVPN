@@ -218,6 +218,7 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 17:50 (Windows, agent fast-reconnect): full CI «RahVPN build and test» **51592487490** on code 595992d started (the one full run).
 - 2026-12-24 17:25 (Windows, agent fast-reconnect): the network wait of the chain now runs on the UI thread (MainForm.OnUi; the chain itself runs off it and
   FastNetReadyAsync calls SetState). racetest ALL OK; full racemutants locally: **277/277 killed** (219 old + 58 fast-*, 798 s, 2 jobs).
   This commit = the ONE full «RahVPN build and test» run of the round (no [skip ci]).
