@@ -1,7 +1,7 @@
 # HANDOFF — Pro options + Panels (BPB) — branch feature/pro-panels-0.12.2
 
 Created 2026-12-22 22:27 Tehran (+03:30). Base = feature/android-0.12.0 head (= 0.12.0 release code: Windows 0f5f22e content, Android ea4ffcd).
-STATUS: Windows FINAL 0.12.2+c1f1b01 (2026-12-23 21:20): full CI 51383072680 GREEN (all 11 jobs), x64/arm64/universal zips in /workspace/work/pro-panels-0.12.2/win-final/ (sha256 in STATUS LOG). Next: owner field test of BPB stage 2 (see NEXT); Android still open.
+STATUS (2026-12-24 17:45): fast reconnect to warm backup round — see NEXT «ROUND 2026-12-24 16:05». Earlier: Windows FINAL 0.12.2+c1f1b01 (2026-12-23 21:20): full CI 51383072680 GREEN (all 11 jobs), x64/arm64/universal zips in /workspace/work/pro-panels-0.12.2/win-final/ (sha256 in STATUS LOG). Next: owner field test of BPB stage 2 (see NEXT); Android still open.
 
 ## Shared decisions (Windows worker, 2026-12-22 22:40; Android agent: follow these exactly)
 Work split (owner, 22:35): Windows side (src/, tools/, licenses/, .github/workflows/rahvpn.yml, root docs) on THIS branch; Android (android/**,
@@ -218,6 +218,9 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 17:25 (Windows, agent fast-reconnect): the network wait of the chain now runs on the UI thread (MainForm.OnUi; the chain itself runs off it and
+  FastNetReadyAsync calls SetState). racetest ALL OK; full racemutants locally: **277/277 killed** (219 old + 58 fast-*, 798 s, 2 jobs).
+  This commit = the ONE full «RahVPN build and test» run of the round (no [skip ci]).
 - 2026-12-24 17:05 (Windows, agent fast-reconnect): local racemutants «fast-*» 58/58 killed (each by its own Fast.cs check); racemutants now copies
   tools/racetest/*.cs (P.cs + Fast.cs) into each mutant folder. ci-gate EXPECTED_MUTANTS_TOTAL 1166 → **1224** (race +58). workflowtest ALL OK,
   uitest + app build OK (Linux, EnableWindowsTargeting). Literal scan: no existing mutant pattern / wiring string lost by the edits.

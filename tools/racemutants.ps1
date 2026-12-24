@@ -294,7 +294,7 @@ $mutants = [ordered]@{
   'fast-mf-no-choice-check' = @('mf', 'if (!WarmPlan.Usable(connChoice, ChoiceKey((Mode)Math.Max(0, mode.SelectedIndex))))', 'if (false)')
   'fast-mf-no-choice-snapshot' = @('mf', '			connChoice = ChoiceKey((Mode)mi);', '')
   'fast-mf-choice-no-bpb' = @('mf', '|bpb={BpbPro.LoadChosen(BpbPanel.Dir(Paths.Root))}', '')
-  'fast-mf-no-net-gate' = @('mf', '			NetReady = c => FastNetReadyAsync(waitMs, c),', '')
+  'fast-mf-no-net-gate' = @('mf', '			NetReady = c => OnUi(() => FastNetReadyAsync(waitMs, c)),', '')
   'fast-mf-no-link-wait' = @('mf', '			while (NetWatch.Down) { ct.ThrowIfCancellationRequested(); await NetWatch.WaitChangeAsync(15000, ct); NetWatch.Evaluate(false); }', '')
   'fast-mf-no-budget' = @('mf', 'if (!recBudget.TryTake(healthClock.Elapsed, out int waitMs))', 'int waitMs = 0; if (false)')
   'fast-mf-not-cancellable' = @('mf', 'var job = fr.RunAsync(trig, items, cts.Token); recTask = job;', 'var job = fr.RunAsync(trig, items, CancellationToken.None);')

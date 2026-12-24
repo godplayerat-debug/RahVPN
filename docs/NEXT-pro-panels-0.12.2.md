@@ -139,3 +139,8 @@ Design (code in WIP commit, see HANDOFF STATUS LOG):
 Next steps (fresh agent): run racemutants «fast-*» (pwsh tools/racemutants.ps1 -Only <keys> in a /tmp copy), raise EXPECTED_MUTANTS_TOTAL in
 .github/workflows/rahvpn.yml ci-gate by the number of new mutants (base 1166), push ONE commit without [skip ci], fix until green, zips → /workspace/rahvpn/out/.
 NOT verified: real network (no Windows here); GUI engine-kill gate (≤ 5 s) must stay green in CI.
+
+## Update 2026-12-24 17:45 (agent fast-reconnect)
+- Local: racetest ALL OK, racemutants 277/277 killed (58 new fast-*), workflowtest ALL OK, app + uitest build OK. ci-gate EXPECTED_MUTANTS_TOTAL 1224.
+- Full CI «RahVPN build and test» started on the commit after this line's commit (see HANDOFF STATUS LOG for the run id / result). If it fails: fix, push
+  without [skip ci], rerun until green; then zips x64 / arm64 / universal → /workspace/rahvpn/out/ + SHA256SUMS.txt.

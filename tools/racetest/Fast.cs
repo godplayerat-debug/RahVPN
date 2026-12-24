@@ -135,7 +135,7 @@ namespace Rah { static partial class FastChecks {
 		Ok("fast wiring: all failed → full scan (auto-reconnect cap) or a clean disconnect with E152", mf.Contains("_ = AutoReconnect(\"پشتیبان‌های گرم رد شدند\");") && mf.Contains("await ConnectionDropped(Err.WarmFailed,"), "");
 		Ok("fast wiring: the user's choice is checked (snapshot at connect, compared at the drop)", mf.Contains("connChoice = ChoiceKey((Mode)mi);") && mf.Contains("if (!WarmPlan.Usable(connChoice, ChoiceKey((Mode)Math.Max(0, mode.SelectedIndex))))")
 			&& mf.Contains("bpb={BpbPro.LoadChosen(BpbPanel.Dir(Paths.Root))}") && mf.Contains("if (!WarmPlan.UseFast(items)) return Fast.NotUsed;"), "");
-		Ok("fast wiring: network gate (link, then DHCP/DNS via TunTeardown.WaitReadyAsync + NetFix.Ready) before any backup", mf.Contains("NetReady = c => FastNetReadyAsync(waitMs, c),")
+		Ok("fast wiring: network gate (link, then DHCP/DNS via TunTeardown.WaitReadyAsync + NetFix.Ready) before any backup", mf.Contains("NetReady = c => OnUi(() => FastNetReadyAsync(waitMs, c)),")
 			&& mf.Contains("while (NetWatch.Down) { ct.ThrowIfCancellationRequested(); await NetWatch.WaitChangeAsync(15000, ct); NetWatch.Evaluate(false); }")
 			&& mf.Contains("if (await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct)) return;"), "");
 		Ok("fast wiring: shares the recovery guard and cap (recovering, recCts, RecoveryBudget)", mf.Contains("if (!recBudget.TryTake(healthClock.Elapsed, out int waitMs))") && mf.Contains("var job = fr.RunAsync(trig, items, cts.Token); recTask = job;"), "");

@@ -1550,7 +1550,7 @@ internal sealed class MainForm : Form
 		var fr = new FastReconnect
 		{
 			StopTun = () => t.StopTunForRecovery(log),
-			NetReady = c => FastNetReadyAsync(waitMs, c),
+			NetReady = c => OnUi(() => FastNetReadyAsync(waitMs, c)), // the chain runs off the UI thread; the network wait updates the UI
 			Prepare = (it, c) => Task.Run(() => t.PrepareWarm(it, trig, log), c),
 			VerifySocks = (it, ms, c) => t.WarmSocksAsync(it, ms, c),
 			StartTun = (it, c) => Task.Run(() => t.StartTunForWarm(it, log, c), c),
@@ -1599,6 +1599,16 @@ internal sealed class MainForm : Form
 			if (await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct)) return;
 			if (round >= 3) { Log(Err.Note(Err.NetNotReady, $"اتصال سریع: DNS سیستم تا {3 * TunTeardown.ReadyBeforeRaceMs / 1000} ثانیه جواب نداد؛ پشتیبان‌های گرم به هر حال امتحان می‌شوند")); return; }
 		}
+	}
+
+	/// <summary>Run an async UI step on the UI thread from any thread (its awaits continue there).</summary>
+	Task OnUi(Func<Task> f)
+	{
+		if (!InvokeRequired) return f();
+		var tcs = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+		try { BeginInvoke(new Action(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } })); }
+		catch (Exception ex) { return Task.FromException(ex); }
+		return tcs.Task.Unwrap();
 	}
 
 	/// <summary>Every warm backup failed (TUN down, normal internet): the normal full scan (auto-reconnect cap), else a clean disconnect.</summary>
