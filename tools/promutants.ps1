@@ -1,7 +1,10 @@
 # 0.12.2-pro-panels: each «گزینه‌های حرفه‌ای» / «پنل‌ها» / «کانفیگ‌های BPB» check (tools/protest) must fail without the part it covers. BpbPanel.cs /
 # FreeConfigScan.cs are compiled into protest from a mutated copy (-p:<Prop>=copy); Engines.cs / MainForm.cs / ProPanels.cs / UiText.cs / Errors.cs /
 # RahVPN.csproj / the workflow are read as text (RAH_PRO_SRC=<rel>=<copy>, no rebuild).
-param([string[]]$Only)
+# CI speed (0.12.2): -Shard k -Shards n runs every n-th mutant of the full ordered list starting at k (round-robin, deterministic);
+# the ci-gate job checks that the shards together ran every mutant exactly once. Default = all mutants (unchanged).
+param([string[]]$Only, [int]$Shard = 0, [int]$Shards = 1)
+if ($Shards -lt 1 -or $Shard -lt 0 -or $Shard -ge $Shards) { "BAD SHARD $Shard/$Shards"; exit 1 }
 $ErrorActionPreference = 'Stop'
 $files = @{ bpb = 'src/app/Rah/BpbPanel.cs'; scan = 'src/app/Rah/FreeConfigScan.cs'; pro = 'src/app/Rah/BpbPro.cs'; tun = 'src/app/Rah/TunCheck.cs'; fc = 'src/app/Rah/FreeConfig.cs'; dlg = 'src/app/Rah/ProDialogs.cs'; eng = 'src/app/Rah/Engines.cs'; mf = 'src/app/Rah/MainForm.cs'; pp = 'src/app/Rah/ProPanels.cs'; ui = 'src/app/Rah/UiText.cs'; err = 'src/app/Rah/Errors.cs'; csproj = 'src/app/RahVPN.csproj'; yml = '.github/workflows/rahvpn.yml'; sb = 'src/app/Rah/SingBoxConfig.cs'; race = 'src/app/Rah/RaceProbe.cs'; judge = 'src/app/Rah/RaceJudge.cs'; cfgt = 'tools/cfgtest/P.cs' }
 $props = @{ bpb = 'BpbSrc'; scan = 'FreeScanSrc'; pro = 'ProSrc'; tun = 'TunSrc'; fc = 'FreeSrc'; sb = 'SbSrc'; race = 'RaceSrc'; judge = 'JudgeSrc' }
@@ -296,7 +299,10 @@ $bad = 0; $done = 0
 $env:RAH_PRO_STOPFIRST = '1'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) 'rah-promut'; New-Item -ItemType Directory $tmp -Force | Out-Null
 $order = @($mutants.GetEnumerator() | Where-Object { -not $props[$_.Value[0]] }) + @($mutants.GetEnumerator() | Where-Object { $props[$_.Value[0]] })
+"SHARD $Shard/$Shards pro: total $($order.Count)"
+$idx = -1
 foreach ($m in $order) {
+  $idx++; if (($idx % $Shards) -ne $Shard) { continue }
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
   $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw -Encoding utf8
   $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
@@ -318,6 +324,7 @@ foreach ($m in $order) {
 dotnet build $proj --configfile $cfg -nologo -v q 2>&1 | Out-Null
 $env:RAH_PRO_STOPFIRST = ''
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+"SHARD $Shard/$Shards pro: ran $done of $($order.Count)"
 if ($bad -gt 0) { "$bad PRO MUTANT(S) NOT KILLED"; exit 1 }
 "ALL $done PRO MUTANTS KILLED"
 exit 0

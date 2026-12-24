@@ -13,16 +13,20 @@ function LogNames($s) {
   @($names | Select-Object -Unique) }
 $rows = @(); $failed = @(); $coe = @(); $n = 0; $t0 = $null; $t1 = $null
 foreach ($j in $wf.Values) {
-  $aj = $api | ? { $_.name -eq $j.Name } | Select-Object -First 1
+  # CI speed 0.12.2: a matrix job runs as several legs («unit-pro (0/5)» …): a step counts in every leg where it was not skipped
+  $aj = @($api | ? { $_.name -eq $j.Name -or $_.name -like "$($j.Name) (*" })
   foreach ($s in $j.Steps) {
     if ($s.Uses -or -not $s.Run.Count) { continue }
     $n++; $id = '{0:D2}' -f $n
-    $as = if ($aj) { $aj.steps | ? { $_.name -eq $s.Name -or $_.name -eq "Run $($s.Run[0])".Trim() } | Select-Object -First 1 }
+    $hits = @($aj | % { $_.steps } | ? { $_.name -eq $s.Name -or $_.name -eq "Run $($s.Run[0])".Trim() })
+    $ranL = @($hits | ? { $_.conclusion -ne 'skipped' })
+    $as = if ($ranL.Count) { @($ranL | ? { $_.conclusion -ne 'success' }) + @($ranL) | Select-Object -First 1 } else { $hits | Select-Object -First 1 }
     $sec = 0; $rc = 'NOT RUN'; $status = 'NOT RUN'
-    if ($as -and $as.started_at -and $as.completed_at) {
-      $a = [datetime]$as.started_at; $b = [datetime]$as.completed_at; $sec = [int]($b - $a).TotalSeconds
-      if (-not $t0 -or $a -lt $t0) { $t0 = $a }; if (-not $t1 -or $b -gt $t1) { $t1 = $b } }
+    foreach ($h in $ranL) { if ($h.started_at -and $h.completed_at) {
+      $a = [datetime]$h.started_at; $b = [datetime]$h.completed_at; $sec = [Math]::Max($sec, [int]($b - $a).TotalSeconds)
+      if (-not $t0 -or $a -lt $t0) { $t0 = $a }; if (-not $t1 -or $b -gt $t1) { $t1 = $b } } }
     if ($as) { switch ($as.conclusion) { 'success' { $rc = '0'; $status = 'PASS' } 'skipped' { $rc = 'skipped'; $status = 'NOT RUN' } $null { $rc = $as.status; $status = 'NOT RUN' } default { $rc = $as.conclusion; $status = 'FAIL' } } }
+    if ($ranL.Count -gt 1) { $rc = "$rc ($($ranL.Count) shards, longest)" }
     $txt = @(); foreach ($ln in LogNames $s) { Get-ChildItem $Logs -Recurse -Filter $ln -ErrorAction SilentlyContinue | % { $txt += Get-Content $_.FullName -Encoding utf8 } }
     $k, $p = Count-Mutants $txt
     if ($status -eq 'FAIL') { if ($s.Coe) { $coe += $id } else { $failed += $id } }

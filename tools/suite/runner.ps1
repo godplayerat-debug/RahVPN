@@ -5,6 +5,8 @@
 #   every other windows-latest job → one parallel lane per job (unit tests + mutants; they compile their own sources, touch no network)
 #   build-test, env RAH_SUITE: net → serial, after the lanes, behind the gate (owner's RahVPN closed gracefully, app data backed up)
 #   build-test, env RAH_SUITE: post → serial at the end (Package, Zip)
+# CI speed 0.12.2: the «gui» job (the real-app suite, a 4-runner matrix in CI) is classed like build-test (net steps behind the gate);
+# matrix shards are run unsharded here (« -Shard ${{ matrix.shard }} -Shards N» dropped = every mutant), the «if: matrix…» lines are ignored.
 # -Repeat N runs every test step N times and reports any step whose result differs (FLAKY). -Lanes caps the parallel lanes.
 # -Override <json> maps a step-name prefix to a local script (PC copies of the CI downloads; same sha256 pins).
 # Results: <Out>\run.log (one line per step, «NN name rc=… in …s»), <Out>\logs\*, <Out>\results.json, <Out>\report.html.
@@ -27,7 +29,7 @@ foreach ($j in $wf.Values) {
   if ($j.RunsOn -ne 'windows-latest') { continue }
   foreach ($s in $j.Steps) {
     if ($s.Uses -or -not $s.Run.Count) { continue }
-    $n++; $cls = if ($j.Name -ne 'build-test') { 'lane' } elseif ($s.Env['RAH_SUITE']) { $s.Env['RAH_SUITE'] } else { 'pre' }
+    $n++; $cls = if ($j.Name -notin 'build-test', 'gui') { 'lane' } elseif ($s.Env['RAH_SUITE']) { $s.Env['RAH_SUITE'] } else { 'pre' }
     $s | Add-Member Id ('{0:D2}' -f $n); $s | Add-Member Class $cls
     $s | Add-Member Test (-not ($s.Name -match '^(Fetch|Build|Package|Zip|Engine help)'))
     $s | Add-Member Results (New-Object Collections.ArrayList)
@@ -38,7 +40,7 @@ if ($Only.Count) { $all = [Collections.ArrayList]@($all | ? { $nm = $_.Name; $_.
 
 function Script-For($s) {
   $body = $null; foreach ($k in $ov.Keys) { if ($s.Name.StartsWith($k)) { $body = [IO.File]::ReadAllText($ov[$k]); break } }
-  if (-not $body) { $body = "`$ErrorActionPreference = 'stop'`r`n[Console]::OutputEncoding = [Text.Encoding]::UTF8`r`n" + (($s.Run -join "`r`n").Replace('${{ github.sha }}', $Sha)) + "`r`nif ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit `$LASTEXITCODE }`r`n" }
+  if (-not $body) { $body = "`$ErrorActionPreference = 'stop'`r`n[Console]::OutputEncoding = [Text.Encoding]::UTF8`r`n" + ((($s.Run -join "`r`n").Replace('${{ github.sha }}', $Sha)) -replace ' -Shard \$\{\{ matrix\.shard \}\} -Shards \d+', '') + "`r`nif ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit `$LASTEXITCODE }`r`n" }
   $f = Join-Path $tmpD "step$($s.Id).ps1"; [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true)); $f }
 function Start-Step($s, [int]$r) {
   $sfx = if ($Repeat -gt 1 -and $s.Test) { "-r$r" } else { '' }
