@@ -175,6 +175,10 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool Hybrid;
 	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» — xray with the picked public config (+ warm backups) on FreeConfig.EnginePort.</summary>
 	internal readonly bool Free;
+	/// <summary>0.13.0-tor: «Tor» — tor.exe (Expert Bundle) with the chosen bridges, SOCKS on TorPlan.Port.</summary>
+	internal readonly bool Tor;
+	/// <summary>0.13.0-fenix: «VPN فایرفاکس» — xray: SOCKS on FenixPlan.Port → Mozilla's HTTPS proxy (Fastly) with the proxy pass.</summary>
+	internal readonly bool Fenix;
 	/// <summary>
 	/// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as a manual exit like Psiphon / NAT64 — the xray (picked free config) this
 	/// method needs first: WARP through it (aether --upstream), the hybrid «مستقیم» part from it, or the Outline / Direct exit through it
@@ -366,6 +370,114 @@ internal sealed class Candidate : IDisposable
 		Foreign = true; // the pick accepts only a verified non-Iranian exit (FreeConfig.ExitOk)
 		Directory.CreateDirectory(FreeDir);
 	}
+	/// <summary>0.13.0: Tor / «VPN فایرفاکس» (one engine each; its config is written by RunTorAsync / RunFenixAsync).</summary>
+	Candidate(Mode kind)
+	{
+		Foreign = true; // Tor never exits in Iran (ExcludeExitNodes {ir}); Mozilla's servers are abroad — both checked by the trace
+		if (kind == Mode.Tor) { Tor = true; Name = "tor"; Port = TorPlan.Port; exe = Path.Combine("tor", "tor.exe"); }
+		else { Fenix = true; Name = "fenix"; Port = FenixPlan.Port; exe = "xray.exe"; }
+	}
+	static string TorDir => Path.Combine(Paths.Root, "id", "tor");
+
+	/// <summary>
+	/// 0.13.0-tor: torrc (TorPlan) → tor.exe → «Bootstrapped N%» lines as the stage → the usual trace through its SOCKS (exit not Iran).
+	/// </summary>
+	async Task<bool> RunTorAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			string torExe = Paths.Engine(Path.Combine("tor", "tor.exe")), pt = Paths.Engine(Path.Combine("tor", "pluggable_transports"));
+			if (!File.Exists(torExe) || !File.Exists(Path.Combine(pt, "lyrebird.exe"))) { Why = $"[{Err.TorMissing}] tor.exe / lyrebird.exe پیدا نشد (آنتی‌ویروس؟)"; return false; }
+			var bridges = TorPlan.Bridges(Methods.TorTransport, Methods.TorBridges);
+			if (bridges.Count == 0) { Why = $"[{Err.TorNoBridge}] «پل دستی» انتخاب شده ولی هیچ پل معتبری وارد نشده"; return false; }
+			Directory.CreateDirectory(TorDir); var data = Path.Combine(TorDir, "data"); Directory.CreateDirectory(data);
+			string geo = Paths.Engine(Path.Combine("tor", "data")); if (!File.Exists(Path.Combine(geo, "geoip"))) geo = null;
+			var rc = Path.Combine(TorDir, "torrc");
+			File.WriteAllText(rc, TorPlan.Torrc(bridges, pt, data, geo, Port), new UTF8Encoding(false));
+			lock (pl) { args = $"-f \"{rc}\""; }
+			PeerNote = Methods.Find(TorPlan.Transports, Methods.TorTransport).Title + $" • {bridges.Count} پل";
+			FreeLog?.Report("Tor: " + PeerNote + " • tor 0.4.9.18 (Expert Bundle 16.0.4)");
+			Stage = "Tor: راه‌اندازی پل";
+			if (!Spawn(ct)) return false;
+			string logf = Path.Combine(Paths.Logs, "aether-" + Name + ".log"); int last = -1, irHits = 0;
+			while (sw.Elapsed.TotalSeconds < 175)
+			{
+				await Task.Delay(1000, ct);
+				if (proc.Exited) { Why = $"[{Err.EngineExited}] tor بسته شد (لاگ aether-{Name}.log)"; return false; }
+				int pct = -1;
+				try { using var fs = new FileStream(logf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var rd = new StreamReader(fs); string ln; while ((ln = rd.ReadLine()) != null) { int b = TorPlan.Bootstrap(ln); if (b >= 0) pct = b; } } catch { }
+				if (pct != last && pct >= 0) { last = pct; Stage = $"Tor: بوت {pct}٪"; }
+				if (pct < 100) continue;
+				var t = await ProbeTraceAsync(Port, 15000, ct);
+				if (t == null) continue;
+				if (t.Loc == "IR") { if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی Tor ایران بود"; return false; } continue; }
+				Trace = t; Took = sw.Elapsed; return true;
+			}
+			Why = $"[{Err.TorBootstrap}] Tor در مهلت به ۱۰۰٪ نرسید (آخرین: {Math.Max(0, last)}٪) — پل دیگری امتحان کنید";
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+
+	/// <summary>
+	/// 0.13.0-fenix: proxy pass from Guardian (FenixNet) → Fastly server (Remote Settings) → xray SOCKS→HTTPS CONNECT with Bearer → trace.
+	/// The pass is renewed in the background before it expires (FenixPlan.RenewDue) and xray restarts on the new one.
+	/// </summary>
+	async Task<bool> RunFenixAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			if (!FenixNet.SignedIn) { Why = Err.Note(Err.FenixLogin, FenixPlan.Text(FenixPlan.LoginNeeded) + " — «ورود / ثبت‌نام موزیلا» را بزنید"); return false; }
+			Stage = "VPN فایرفاکس: دریافت بلیت";
+			var (pass, code) = await FenixNet.PassAsync(ct);
+			if (pass == null) { Why = Err.Note(code, FenixPlan.Text(code)); return false; }
+			Stage = "VPN فایرفاکس: فهرست سرورها";
+			var srv = FenixPlan.Pick(await FenixNet.ServersAsync(ct), Methods.FenixCountry);
+			if (srv == null) { Why = Err.Note(Err.FenixNoServer, FenixPlan.Text(FenixPlan.NoServer)); return false; }
+			Directory.CreateDirectory(FenixNet.Dir);
+			var cfg = Path.Combine(FenixNet.Dir, "xray-fenix.json");
+			File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));
+			lock (pl) { args = $"run -c \"{cfg}\""; }
+			PeerNote = $"{srv.Name} ({srv.Cc}) {srv.Host}:{srv.Port}";
+			Stage = "VPN فایرفاکس: اتصال به " + srv.Name;
+			if (!Spawn(ct)) return false;
+			while (sw.Elapsed.TotalSeconds < 90)
+			{
+				await Task.Delay(700, ct);
+				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray (VPN فایرفاکس) بسته شد (لاگ aether-{Name}.log)"; return false; }
+				var t = await ProbeTraceAsync(Port, 7000, ct);
+				if (t == null) continue;
+				Trace = t; Took = sw.Elapsed;
+				_ = Task.Run(() => FenixRenewLoop(srv, pass, cfg, ct));
+				return true;
+			}
+			Why = $"[{Err.RaceFailed}] سرور VPN فایرفاکس در مهلت جواب نداد";
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+
+	async Task FenixRenewLoop(FenixPlan.Server srv, string pass, string cfg, CancellationToken ct)
+	{
+		try
+		{
+			while (!ct.IsCancellationRequested && !disposed)
+			{
+				await Task.Delay(60000, ct);
+				if (!FenixPlan.RenewDue(FenixPlan.Expiry(pass), DateTimeOffset.UtcNow)) continue;
+				var (np, code) = await FenixNet.PassAsync(ct);
+				if (np == null) { FreeLog?.Report("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + Err.Note(code, FenixPlan.Text(code))); continue; }
+				pass = np;
+				File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));
+				lock (pl) { if (disposed || ct.IsCancellationRequested) return; proc?.Dispose(); proc = new Proc(Paths.Engine(exe), args, "aether-" + Name); }
+				FreeLog?.Report("VPN فایرفاکس: بلیت پروکسی نو شد");
+			}
+		}
+		catch { }
+	}
+
 	/// <summary>0.12.0-free-route: one folder (lists, history) for every free-config xray — the mode and each exit that uses one.</summary>
 	static string FreeDir => Path.Combine(Paths.Root, "id", "free");
 	/// <summary>0.12.0-free-route: hybrid's «مستقیم» part uses the free xray of its WARP part (both chose «کانفیگ رایگان»).</summary>
@@ -594,7 +706,7 @@ internal sealed class Candidate : IDisposable
 	internal volatile bool CfFront;
 	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
 	internal string Title => CfPlan.Title(BaseTitle, CfFront);
-	internal string BaseTitle => Free ? "کانفیگ رایگان" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => Free ? "کانفیگ رایگان" : Tor ? "Tor" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -607,6 +719,9 @@ internal sealed class Candidate : IDisposable
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
 		bool hasPs = File.Exists(ps);
 		var l = new List<Candidate>();
+		// 0.13.0: Tor / «VPN فایرفاکس» — one manual method each (never in Auto / Foreign)
+		if (m == Mode.Tor) { l.Add(new Candidate(Mode.Tor)); return l; }
+		if (m == Mode.Fenix) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Fenix)); return l; }
 		// 0.12.0-free-configs: «کانفیگ رایگان» is one manual method (never in Auto / Foreign)
 		if (m == Mode.Free)
 		{
@@ -694,6 +809,8 @@ internal sealed class Candidate : IDisposable
 	{
 		if (Outline) return await RunRahAsync(ct);
 		if (Free) return await RunFreeAsync(ct);
+		if (Tor) return await RunTorAsync(ct);
+		if (Fenix) return await RunFenixAsync(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
@@ -1048,7 +1165,7 @@ internal sealed class Candidate : IDisposable
 
 	/// <summary>0.11.6: خروجی UDP را می‌برد؟ پراکسی Psiphon فقط TCP است (WARP از داخل Psiphon، یعنی Reverse، UDP را با MASQUE می‌برد).</summary>
 	/// 0.12.0-free-route: the Outline / Direct free-config exit relays through rah-outline (TCP only) → no UDP either.
-	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch;
+	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch && !Tor && !Fenix; // 0.13.0: Tor SOCKS and the HTTPS proxy carry TCP only
 
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
 	internal bool EngineAlive => (Outline
@@ -1219,7 +1336,8 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
-		if (mode == Mode.Free && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs
+		if ((mode == Mode.Free || mode == Mode.Fenix) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
+		if (mode == Mode.Tor && !File.Exists(Paths.Engine(Path.Combine("tor", "tor.exe")))) throw new RahException(Err.TorMissing, @"tor\tor.exe"); // 0.13.0-tor
 		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
 		var lv = budget.Level;

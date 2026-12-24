@@ -140,6 +140,8 @@ internal sealed class MainForm : Form
 	// 0.12.0-free-route (owner's request 2026-12-22): the «مسیر کلادفلر» row is removed (no option, no setting, the front never starts)
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
+	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
+	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc; readonly ComboBox torCombo; readonly TextBox torBridges; readonly Button fxLogin; bool torShown, torBrShown, fxShown;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -367,13 +369,13 @@ internal sealed class MainForm : Form
 		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1) };
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1), ("Tor", 9), ("VPN فایرفاکس", 10) }; // 0.13.0: third row
 		chips = new Chip[chipDefs.Length];
-		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
+		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5, c2 = (W - 36 - 8) / 2;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
-			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34);
+			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c2 + 8), 610, c2, 34);
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
@@ -419,6 +421,16 @@ internal sealed class MainForm : Form
 		for (int k = 0; k < 2; k++) { int kj = k; rt[k].SelectedIndexChanged += (s, e) => RouteChanged(kj); }
 		freeLbl = OL("کشور کانفیگ"); freeCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), FreeCountries); freeDesc = OD();
 		freeCombo.SelectedIndexChanged += (s, e) => FreeChanged();
+		torLbl = OL("پل Tor"); torCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), TorPlan.Transports); torDesc = OD();
+		torCombo.SelectedIndexChanged += (s, e) => TorChanged();
+		torBrLbl = OL("پل‌های دستی");
+		torBridges = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, WordWrap = false, Bounds = new Rectangle(cx, 0, cw2, 64), Visible = false,
+			Font = new Font("Consolas", 8f), BackColor = Theme.Surface, ForeColor = Theme.Fg, BorderStyle = BorderStyle.FixedSingle, RightToLeft = RightToLeft.No };
+		torBridges.Leave += (s, e) => TorBridgesChanged(); Controls.Add(torBridges);
+		fxLbl = OL("حساب موزیلا");
+		fxLogin = new Button { Text = "ورود / ثبت‌نام موزیلا", Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		fxLogin.FlatAppearance.BorderColor = Theme.Line; fxLogin.Click += async (s, e) => await FenixSignInAsync(); Controls.Add(fxLogin);
+		fxDesc = OD();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -710,7 +722,7 @@ internal sealed class MainForm : Form
 		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
-		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc });
+		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc }); // 0.13.0
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -766,6 +778,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc }) c.Top = 0; // 0.13.0
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -791,6 +804,9 @@ internal sealed class MainForm : Form
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
 		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs
+		if (torCombo != null && torShown) Row(torLbl, torCombo, torDesc); // 0.13.0-tor
+		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
+		if (fxLogin != null && fxShown) Row(fxLbl, fxLogin, fxDesc); // 0.13.0-fenix
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
 	}
@@ -1623,8 +1639,64 @@ internal sealed class MainForm : Form
 				freeDesc.Text = fs.Hint; optTip.SetToolTip(freeDesc, fs.Desc + " — منبع: github.com/" + FreeConfig.Repo + " (MIT)");
 			}
 			if (freeCombo != null) freeLbl.Visible = freeCombo.Visible = freeDesc.Visible = freeShown;
+			// 0.13.0-tor / 0.13.0-fenix: their own rows only in their own mode
+			torShown = torCombo != null && m == Mode.Tor;
+			if (torShown)
+			{
+				var ts = Methods.Find(TorPlan.Transports, Methods.TorTransport);
+				torCombo.SelectedItem = ts; torDesc.Text = ts.Hint; optTip.SetToolTip(torDesc, ts.Desc);
+				if (torBridges.Text != (Methods.TorBridges ?? "")) torBridges.Text = Methods.TorBridges ?? "";
+			}
+			torBrShown = torShown && Methods.TorTransport == "manual";
+			if (torCombo != null) { torLbl.Visible = torCombo.Visible = torDesc.Visible = torShown; torBrLbl.Visible = torBridges.Visible = torBrShown; }
+			fxShown = fxLogin != null && m == Mode.Fenix;
+			if (fxShown) { bool inn = FenixNet.SignedIn; fxLogin.Text = inn ? "خروج از حساب موزیلا" : "ورود / ثبت‌نام موزیلا"; fxDesc.Text = inn ? "وارد شده‌اید؛ «اتصال» را بزنید" : "اول با VPN خروجی غیرایرانی وارد شوید"; }
+			if (fxLogin != null) fxLbl.Visible = fxLogin.Visible = fxDesc.Visible = fxShown;
 		}
 		finally { optLoading = was; }
+	}
+
+	/// <summary>0.13.0-tor: «پل Tor» changed (methods.txt tor.transport; from the next connection).</summary>
+	void TorChanged()
+	{
+		if (optLoading || loading || torCombo == null) return;
+		Methods.TorTransport = (torCombo.SelectedItem as Opt)?.Id ?? "snowflake";
+		Methods.Save();
+		Log("Tor: پل " + Methods.Find(TorPlan.Transports, Methods.TorTransport).Title + " (از اتصال بعدی)");
+		UpdateRegion();
+	}
+
+	/// <summary>0.13.0-tor: manual bridges edited (methods.txt tor.bridges, base64).</summary>
+	void TorBridgesChanged()
+	{
+		if (optLoading || loading || torBridges == null) return;
+		if (torBridges.Text == (Methods.TorBridges ?? "")) return;
+		Methods.TorBridges = torBridges.Text; Methods.Save();
+		int n = TorPlan.ParseBridges(Methods.TorBridges).Count;
+		Log($"Tor: {n} پل دستی معتبر ذخیره شد");
+		torDesc.Text = n > 0 ? $"{n} پل معتبر" : $"[{Err.TorNoBridge}] هیچ پل معتبری وارد نشده";
+	}
+
+	/// <summary>
+	/// 0.13.0-fenix: Mozilla sign-in. The owner's rule: warn first that sign-up / sign-in must be done over a VPN with a non-Iranian exit.
+	/// </summary>
+	async Task FenixSignInAsync()
+	{
+		if (FenixNet.SignedIn)
+		{
+			FenixNet.SignOut(); Log("VPN فایرفاکس: از حساب موزیلا خارج شدید"); UpdateRegion(); return;
+		}
+		var ok = MessageBox.Show(this, FenixPlan.SignInWarning, "VPN فایرفاکس — هشدار", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning,
+			MessageBoxDefaultButton.Button2, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+		if (ok != DialogResult.OK) return;
+		fxLogin.Enabled = false; fxDesc.Text = "مرورگر باز شد؛ در صفحهٔ موزیلا وارد شوید…";
+		try
+		{
+			var why = await FenixNet.SignInAsync(new Progress<string>(Log), System.Threading.CancellationToken.None);
+			Log(why == null ? "VPN فایرفاکس: ورود به حساب موزیلا انجام شد" : "VPN فایرفاکس: ورود ناموفق — " + why);
+			if (why != null) fxDesc.Text = why;
+		}
+		finally { fxLogin.Enabled = true; UpdateRegion(); }
 	}
 
 	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» changed (methods.txt free.country; from the next connection).</summary>
@@ -1657,7 +1729,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

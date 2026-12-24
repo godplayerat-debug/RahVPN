@@ -6,6 +6,7 @@ app log must show `0.13.0+<sha>`; before Mozilla sign-in show Persian warning th
 over a VPN with a non-Iranian exit.
 
 ## Done
+- App wiring (builds on Linux: `dotnet build src/app/RahVPN.csproj -c Release -p:EnableWindowsTargeting=true` with dotnet 8 SDK): Engines.cs Candidate(Mode) + RunTorAsync/RunFenixAsync/FenixRenewLoop, For() Tor/Fenix, UdpOk off, BaseTitle, engine checks; FenixNet.cs (DPAPI token, sign-in via browser+HttpListener, PassAsync, ServersAsync); Methods keys tor.transport/tor.bridges(b64)/fenix.country; MainForm chips row 3 (Tor, VPN فایرفاکس), Tor transport combo + manual bridges box, Mozilla sign-in button with SignInWarning dialog; UiText; RaceJudge Legacy Tor=180s; csproj System.Security.
 - `src/app/Rah/FenixPlan.cs`: pure logic Firefox VPN (status→E180..E185, server list parse, pick, JWT pass/expiry/renew, xray SOCKS→HTTPS CONNECT+Bearer config, PKCE login helpers using Mozilla VPN Windows flow /api/v2/vpn/login/windows + /verify).
 - Errors.cs E170-E172 (Tor), E180-E185 (Fenix); Mode.cs Tor=9, Fenix=10; MainForm ModeNames; csproj + workflow version 0.13.0.
 - `tools/fenixtortest` (net8 console; `dotnet run` in tools/fenixtortest): all pure checks pass; wiring checks (engines/methods/warning/workflow) FAIL until done.

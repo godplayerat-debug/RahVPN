@@ -156,6 +156,10 @@ internal static class Methods
 	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» (code; "" = «خودکار»; validated by FreeConfig.Country at connect). Key free.country.</summary>
 	internal static string FreeCountry = "";
 	internal const string FreeCountryKey = "free.country";
+	/// <summary>0.13.0-tor: «پل Tor» (TorPlan.Transports) و متن پل‌های دستی (در methods.txt به base64).</summary>
+	internal static string TorTransport = "snowflake", TorBridges = "";
+	/// <summary>0.13.0-fenix: کشور سرور «VPN فایرفاکس» (کد؛ "" = اولی).</summary>
+	internal static string FenixCountry = "";
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
@@ -192,6 +196,9 @@ internal static class Methods
 					case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;
 					case "scan.kind": FullScan = ScanKind.Parse(v); break;
 					case FreeCountryKey: FreeCountry = (v ?? "").Trim().ToUpperInvariant(); break;
+					case TorPlan.TransportKey: TorTransport = Find(TorPlan.Transports, v.Trim()).Id; break;
+					case TorPlan.BridgesKey: try { TorBridges = Encoding.UTF8.GetString(Convert.FromBase64String(v.Trim())); } catch { TorBridges = ""; } break;
+					case FenixPlan.CountryKey: FenixCountry = (v ?? "").Trim().ToUpperInvariant(); break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
 					case "outline.ss": legacySs = true; break;
 					default:
@@ -219,5 +226,7 @@ internal static class Methods
 		"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds,
 		"scan.kind=" + ScanKind.Format(FullScan) }
 		.Append(FreeCountryKey + "=" + FreeCountry) // 0.12.0-free-configs
+		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
+		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix
 		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }

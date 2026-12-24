@@ -29,7 +29,7 @@ internal sealed class RaceBudget
 	/// <summary>نامزدهای مرحلهٔ ۲: اسکن سریع از جدول؛ اسکن کامل حداقل ۵ (همهٔ خانواده‌های وصل‌شده سنجیده می‌شوند، نه فقط سه تا).</summary>
 	internal int Finalists => Full ? Math.Max(Level.Finalists, FullFinalists) : Level.Finalists;
 	internal const int FullFinalists = 5;
-	static TimeSpan Legacy(Mode mode) => TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct ? 180 : mode == Mode.Hybrid ? 150 : 90);
+	static TimeSpan Legacy(Mode mode) => TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Tor ? 180 : mode == Mode.Hybrid ? 150 : 90);
 
 	/// <summary>سقف سخت از «اتصال» تا انتخاب روش؛ null = بدون محدودیت.</summary>
 	internal TimeSpan? Total => Level.TotalSec > 0 ? TimeSpan.FromSeconds(Level.TotalSec) : (TimeSpan?)null;
