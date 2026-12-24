@@ -218,6 +218,10 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 17:05 (Windows, agent fast-reconnect): local racemutants «fast-*» 58/58 killed (each by its own Fast.cs check); racemutants now copies
+  tools/racetest/*.cs (P.cs + Fast.cs) into each mutant folder. ci-gate EXPECTED_MUTANTS_TOTAL 1166 → **1224** (race +58). workflowtest ALL OK,
+  uitest + app build OK (Linux, EnableWindowsTargeting). Literal scan: no existing mutant pattern / wiring string lost by the edits.
+  CHANGELOG-0.12.2.fa.md bullet added. Next: full racemutants (all 277) locally, then ONE full CI.
 - 2026-12-24 16:45 (Windows, agent fast-reconnect): «اتصال سریع بدون اسکن به پشتیبان گرم» WIP — src/app/Rah/FastReconnect.cs (WarmPlan + FastReconnect),
   Engines.cs (Tunnel.Warm runner-ups kept running, Candidate.SetWarm / RotateWarm for free/BPB xray, WarmItems / PrepareWarm / WarmSocksAsync /
   StartTunForWarm / WarmTunPassesAsync / CommitWarm / RejectWarm, Dispose closes warm), MainForm.cs (FastAsync / FastNetReadyAsync / FastFailed /

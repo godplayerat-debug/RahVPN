@@ -328,7 +328,7 @@ foreach ($m in $mutants.GetEnumerator()) {
   $d = Join-Path $work $m.Key; New-Item -ItemType Directory $d -Force | Out-Null
   $f = Join-Path $work "Race-$($m.Key).cs"   # outside the copy (not globbed twice)
   Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline -Encoding utf8
-  Copy-Item tools/racetest/P.cs $d
+  Copy-Item tools/racetest/*.cs $d   # P.cs + Fast.cs (0.12.2 fast reconnect checks)
   Set-Content -Path (Join-Path $d 'racetest.csproj') -Value $proj -NoNewline -Encoding utf8   # same project file, same relative paths
   if ($props[$kind]) { $arg = "-p:$($props[$kind])=$f" }
   else { Set-Content -Path (Join-Path $d 'rah-src-override.txt') -Value "$($files[$kind])=$f" -Encoding utf8; $arg = '-p:RahNoOverride=1' }   # wiring-only source: read by tools/racetest ReadSrc

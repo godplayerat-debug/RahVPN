@@ -825,7 +825,7 @@ jobs:
     # run step of those jobs ran in a leg and passed (continue-on-error steps reported), every mutant shard reported and the shards of
     # each suite together ran its full mutant list exactly once, no mutant survived / broke / lost its pattern, and the total of mutant
     # lines killed equals the unsharded total (EXPECTED_MUTANTS_TOTAL; 1059 in run 51383072680 on c1f1b01; 1166 with the 0.12.2 UI round: pro +71, free +17,
-    # race +10, stab +6, ui +3 — raise it with new mutants).
+    # race +10, stab +6, ui +3; 1224 with the 0.12.2 fast reconnect to a warm backup: race +58 «fast-*» — raise it with new mutants).
     needs: [build-test, gui, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free, worker-test]
     if: ${{ always() && !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: no gate (no tests ran)
     runs-on: ubuntu-latest
@@ -837,7 +837,7 @@ jobs:
         with: { pattern: 'test-logs*', path: logs }
       - name: CI gate (every shard ran; mutants killed = unsharded total; zero survivors / skipped)
         shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}', NEEDS_JSON: '${{ toJSON(needs) }}', EXPECTED_MUTANTS_TOTAL: '1166' }
+        env: { GH_TOKEN: '${{ github.token }}', NEEDS_JSON: '${{ toJSON(needs) }}', EXPECTED_MUTANTS_TOTAL: '1224' }
         run: ./tools/suite/ci-gate.ps1 -Logs logs
 
   windows-universal:
