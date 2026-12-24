@@ -1,0 +1,336 @@
+{
+ "files": {
+  "tor": "src/app/Rah/TorPlan.cs",
+  "fx": "src/app/Rah/FenixPlan.cs",
+  "eng": "src/app/Rah/Engines.cs",
+  "mf": "src/app/Rah/MainForm.cs",
+  "mode": "src/app/Rah/Mode.cs",
+  "meth": "src/app/Rah/Methods.cs",
+  "err": "src/app/Rah/Errors.cs",
+  "yml": ".github/workflows/rahvpn.yml"
+ },
+ "props": {
+  "tor": "TorSrc",
+  "fx": "FenixSrc"
+ },
+ "mutants": [
+  {
+   "name": "tor-default-obfs4",
+   "file": "tor",
+   "find": "new(\"snowflake\", \"Snowflake (پیشنهادی)\"",
+   "replace": "new(\"snowflake0\", \"Snowflake (پیشنهادی)\""
+  },
+  {
+   "name": "tor-no-manual",
+   "file": "tor",
+   "find": "\t\tnew(\"manual\", \"پل دستی\"",
+   "replace": "\t\tnew(\"manual0\", \"پل دستی\""
+  },
+  {
+   "name": "tor-snowflake-dup",
+   "file": "tor",
+   "find": "\"snowflake 192.0.2.4:80 8838",
+   "replace": "\"snowflake 192.0.2.3:80 8838"
+  },
+  {
+   "name": "tor-unknown-empty",
+   "file": "tor",
+   "find": ": BuiltIn[\"snowflake\"].ToList();",
+   "replace": ": new List<string>();"
+  },
+  {
+   "name": "tor-bridge-prefix-kept",
+   "file": "tor",
+   "find": "\t\t\tif (s.StartsWith(\"Bridge \", StringComparison.OrdinalIgnoreCase)) s = s.Substring(7).Trim();\n",
+   "replace": ""
+  },
+  {
+   "name": "tor-meek-not-renamed",
+   "file": "tor",
+   "find": "\t\t\tif (first == \"meek\") s = \"meek_lite\" + s.Substring(4);\n",
+   "replace": ""
+  },
+  {
+   "name": "tor-no-dedupe",
+   "file": "tor",
+   "find": "if (ok && !l.Contains(s)) l.Add(s);",
+   "replace": "if (ok) l.Add(s);"
+  },
+  {
+   "name": "tor-any-ip",
+   "file": "tor",
+   "find": "\t\treturn System.Net.IPAddress.TryParse(h, out _);",
+   "replace": "\t\treturn h.Length > 0;"
+  },
+  {
+   "name": "tor-port-zero",
+   "file": "tor",
+   "find": "p < 1 || p > 65535",
+   "replace": "p < 0 || p > 65535"
+  },
+  {
+   "name": "tor-pt-no-addr-check",
+   "file": "tor",
+   "find": "? s.Split(' ').Length >= 2 && HostPort(s.Split(' ')[1])",
+   "replace": "? s.Split(' ').Length >= 2"
+  },
+  {
+   "name": "torrc-socks-any",
+   "file": "tor",
+   "find": "sb.Append(\"SocksPort 127.0.0.1:\")",
+   "replace": "sb.Append(\"SocksPort 0.0.0.0:\")"
+  },
+  {
+   "name": "torrc-no-ir-exclude",
+   "file": "tor",
+   "find": "\t\tsb.Append(\"ExcludeExitNodes {ir}\\nStrictNodes 0\\n\");\n",
+   "replace": ""
+  },
+  {
+   "name": "torrc-no-usebridges",
+   "file": "tor",
+   "find": "\t\t\tsb.Append(\"UseBridges 1\\n\");\n",
+   "replace": ""
+  },
+  {
+   "name": "torrc-no-geoip",
+   "file": "tor",
+   "find": "\t\tif (geoDir != null)\n",
+   "replace": "\t\tif (false)\n"
+  },
+  {
+   "name": "torrc-snowflake-merged",
+   "file": "tor",
+   "find": "var lyPts = pts.Where(p => p != \"snowflake\").ToList();",
+   "replace": "var lyPts = pts.ToList();"
+  },
+  {
+   "name": "torrc-backslash",
+   "file": "tor",
+   "find": ".Replace(\"\\\\\", \"/\")",
+   "replace": ".Replace(\"\\\\\", \"\\\\\")"
+  },
+  {
+   "name": "bootstrap-no-percent",
+   "file": "tor",
+   "find": "k < line.Length && line[k] == '%' &&",
+   "replace": "k <= line.Length &&"
+  },
+  {
+   "name": "bootstrap-over-100",
+   "file": "tor",
+   "find": "int.TryParse(line.Substring(j, k - j), out int v) && v <= 100 ?",
+   "replace": "int.TryParse(line.Substring(j, k - j), out int v) ?"
+  },
+  {
+   "name": "fx-403-as-login",
+   "file": "fx",
+   "find": "\t\t403 => NotEntitled,",
+   "replace": "\t\t403 => LoginNeeded,"
+  },
+  {
+   "name": "fx-451-unknown",
+   "file": "fx",
+   "find": "\t\t451 => Region,\n",
+   "replace": ""
+  },
+  {
+   "name": "fx-429-unknown",
+   "file": "fx",
+   "find": "\t\t429 => Quota,\n",
+   "replace": ""
+  },
+  {
+   "name": "fx-warning-no-exit",
+   "file": "fx",
+   "find": "یک VPN با خروجی غیرایرانی روشن کنید",
+   "replace": "یک VPN روشن کنید"
+  },
+  {
+   "name": "fx-locked-used",
+   "file": "fx",
+   "find": "\t\t\tif (B(c, \"locked\")) continue;\n",
+   "replace": ""
+  },
+  {
+   "name": "fx-quarantined-used",
+   "file": "fx",
+   "find": "\t\t\t\t\tif (B(s, \"quarantined\")) continue;\n",
+   "replace": ""
+  },
+  {
+   "name": "fx-host-unchecked",
+   "file": "fx",
+   "find": "if (string.IsNullOrEmpty(h) || !Regex.IsMatch(h, @\"^[a-z0-9.-]+$\")) continue;",
+   "replace": "if (string.IsNullOrEmpty(h)) continue;"
+  },
+  {
+   "name": "fx-default-port-2499",
+   "file": "fx",
+   "find": "(int)(N(s, \"port\") ?? 443)",
+   "replace": "(int)(N(s, \"port\") ?? 2499)"
+  },
+  {
+   "name": "fx-country-case",
+   "file": "fx",
+   "find": "\t\tcc = (cc ?? \"\").Trim().ToUpperInvariant();\n\t\treturn",
+   "replace": "\t\tcc = (cc ?? \"\").Trim();\n\t\treturn"
+  },
+  {
+   "name": "fx-pick-null-on-miss",
+   "file": "fx",
+   "find": ": null) ?? l[0];",
+   "replace": ": null);"
+  },
+  {
+   "name": "fx-pass-not-jwt",
+   "file": "fx",
+   "find": "t.Split('.').Length == 3 &&",
+   "replace": ""
+  },
+  {
+   "name": "fx-pass-any-chars",
+   "file": "fx",
+   "find": "&& Regex.IsMatch(t, @\"^[A-Za-z0-9_\\-\\.]+$\") ? t : null;",
+   "replace": "? t : null;"
+  },
+  {
+   "name": "fx-expiry-no-b64url",
+   "file": "fx",
+   "find": "var p = jwt.Split('.')[1].Replace('-', '+').Replace('_', '/');",
+   "replace": "var p = jwt.Split('.')[1];"
+  },
+  {
+   "name": "fx-renew-late",
+   "file": "fx",
+   "find": "TimeSpan.FromMinutes(5);",
+   "replace": "TimeSpan.FromMinutes(1);"
+  },
+  {
+   "name": "fx-renew-unknown-never",
+   "file": "fx",
+   "find": "=> !exp.HasValue ||",
+   "replace": "=> exp.HasValue &&"
+  },
+  {
+   "name": "fx-no-bearer",
+   "file": "fx",
+   "find": "J(\"Bearer \" + pass)",
+   "replace": "J(pass)"
+  },
+  {
+   "name": "fx-no-tls",
+   "file": "fx",
+   "find": "\\\"security\\\": \\\"tls\\\"",
+   "replace": "\\\"security\\\": \\\"none\\\""
+  },
+  {
+   "name": "fx-no-sni",
+   "file": "fx",
+   "find": "\\\"serverName\\\": {J(s.Host)}",
+   "replace": "\\\"serverName\\\": \\\"\\\""
+  },
+  {
+   "name": "fx-socks-public",
+   "file": "fx",
+   "find": "\\\"listen\\\": \\\"127.0.0.1\\\"",
+   "replace": "\\\"listen\\\": \\\"0.0.0.0\\\""
+  },
+  {
+   "name": "fx-json-not-escaped",
+   "file": "fx",
+   "find": ".Replace(\"\\\"\", \"\\\\\\\"\")",
+   "replace": ".Replace(\"\\\"\", \"\\\"\")"
+  },
+  {
+   "name": "fx-pkce-plain",
+   "file": "fx",
+   "find": "return B64Url(h.ComputeHash(Encoding.ASCII.GetBytes(verifier)));",
+   "replace": "return verifier;"
+  },
+  {
+   "name": "fx-b64url-padded",
+   "file": "fx",
+   "find": "Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_')",
+   "replace": "Convert.ToBase64String(b).Replace('+', '-').Replace('/', '_')"
+  },
+  {
+   "name": "fx-login-no-s256",
+   "file": "fx",
+   "find": "&code_challenge_method=S256",
+   "replace": ""
+  },
+  {
+   "name": "fx-code-not-unescaped",
+   "file": "fx",
+   "find": "m.Success ? Uri.UnescapeDataString(m.Groups[1].Value) : null",
+   "replace": "m.Success ? m.Groups[1].Value + \"x\" : null"
+  },
+  {
+   "name": "fx-token-not-trimmed",
+   "file": "fx",
+   "find": ": t.Trim();",
+   "replace": ": t;"
+  },
+  {
+   "name": "eng-no-tor",
+   "file": "eng",
+   "find": "\t\tif (m == Mode.Tor) { l.Add(new Candidate(Mode.Tor)); return l; }\n",
+   "replace": ""
+  },
+  {
+   "name": "eng-no-fenix-run",
+   "file": "eng",
+   "find": "\t\tif (Fenix) return await RunFenixAsync(ct);\n",
+   "replace": ""
+  },
+  {
+   "name": "eng-udp-on",
+   "file": "eng",
+   "find": "&& !Tor && !Fenix;",
+   "replace": "&& !Fenix;"
+  },
+  {
+   "name": "mf-no-warning",
+   "file": "mf",
+   "find": "MessageBox.Show(this, FenixPlan.SignInWarning,",
+   "replace": "MessageBox.Show(this, \"\","
+  },
+  {
+   "name": "mf-names-dropped",
+   "file": "mf",
+   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\" };",
+   "replace": " };"
+  },
+  {
+   "name": "mode-no-fenix",
+   "file": "mode",
+   "find": "Hybrid, Free, Tor, Fenix }",
+   "replace": "Hybrid, Free, Tor }"
+  },
+  {
+   "name": "meth-no-bridges",
+   "file": "meth",
+   "find": "\t\t\t\t\tcase TorPlan.BridgesKey:",
+   "replace": "\t\t\t\t\tcase \"tor.bridges.x\":"
+  },
+  {
+   "name": "err-no-tor-code",
+   "file": "err",
+   "find": "TorNoBridge       = \"E170\"",
+   "replace": "TorNoBridge       = \"E199\""
+  },
+  {
+   "name": "yml-tor-unpinned",
+   "file": "yml",
+   "find": "Pin teb.tgz a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9",
+   "replace": "Pin teb.tgz 0000"
+  },
+  {
+   "name": "yml-no-test",
+   "file": "yml",
+   "find": "dotnet run --project tools/fenixtortest/fenixtortest.csproj",
+   "replace": "dotnet run --project tools/x/x.csproj"
+  }
+ ]
+}

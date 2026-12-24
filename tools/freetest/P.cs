@@ -506,9 +506,9 @@ namespace Rah
 			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => Free \\? \"([^\"]+)\"");
 			Ok("title «کانفیگ رایگان», never «مستقیم»", title.Success && title.Groups[1].Value == "کانفیگ رایگان" && !title.Groups[1].Value.Contains("مستقیم"));
 			Ok("ui: chip «کانفیگ رایگان» → Mode.Free (0.12.0-free-route: the mode's own name)", mf.Contains("(\"کانفیگ رایگان\", 8)"));
-			var mn = System.Text.RegularExpressions.Regex.Match(mf, "\"کانفیگ رایگان \\(([^\"]*)\\)\" \\}");
+			var mn = System.Text.RegularExpressions.Regex.Match(mf, "\"کانفیگ رایگان \\(([^\"]*)\\)\"[ ,]"); // 0.13.0: Tor / VPN فایرفاکس follow it
 			Ok("ui: mode name, not «مستقیم»", mn.Success && !mn.Value.Contains("مستقیم"));
-			Ok("ui: chips stay two rows (five + four)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34);"));
+			Ok("ui: chips five + four (0.13.0: + a third row of two, Tor and VPN فایرفاکس)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c2 + 8), 610, c2, 34);"));
 			Ok("ui: country row only in this mode", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || freeExit);") && mf.Contains("if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc);"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));

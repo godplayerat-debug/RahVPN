@@ -12,6 +12,8 @@ Each binary in `engines/` is shipped unmodified, with its licence text next to i
 | warpscout.exe | MIT (`warpscout.LICENSE-MIT.txt`, `warpscout.NOTICE.md`) | https://github.com/vernette/warpscout/tree/v0.19.0 |
 | ciadpi.exe | MIT (`ciadpi.LICENSE-MIT.txt`) | ByeDPI https://github.com/hufrea/byedpi (commit 97bdf6b), vendored in RahVPN `src/byedpi` |
 | rah-outline.exe | RahVPN GPL-3.0 + Outline SDK Apache-2.0 (`rah-outline.LICENSE-Apache-2.0.txt`) | RahVPN `src/outline`; https://github.com/OutlineFoundation/outline-sdk |
+| tor/tor.exe | BSD-3-Clause (`tor/docs/tor.txt`; bundled libevent / OpenSSL / zlib: `tor/docs/libevent.txt`, `openssl.txt`, `zlib.txt`) | Tor Expert Bundle 16.0.4, tor 0.4.9.18 — https://dist.torproject.org/tor-0.4.9.18.tar.gz |
+| tor/pluggable_transports/lyrebird.exe | BSD-2-Clause + GPL-3.0 parts (`tor/docs/lyrebird.txt`) | https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird (as built in Tor Expert Bundle 16.0.4) |
 
 RahVPN itself: GPL-3.0 (`LICENSE-RahVPN-GPL-3.0.txt`), source https://github.com/godplayerat-debug/RahVPN.
 Font Vazirmatn: SIL OFL 1.1 (`Vazirmatn-font.LICENSE-OFL-1.1.txt`).
@@ -21,4 +23,5 @@ Country flags (`flags/*.png`, 80 px): flagcdn.com / Flagpedia.net, public domain
 Ported methods / lists: BPB-Warp-Scanner (GPL-3.0), SenPaiScanner (MIT), Free-v2ray-Configs (MIT) — see their NOTICE files.
 
 Service terms are separate from code licences: the Psiphon network (Psiphon Inc.) and Cloudflare WARP are third-party services,
-and the «کانفیگ رایگان» servers belong to other people.
+the «کانفیگ رایگان» servers belong to other people, Tor is run by volunteers (The Tor Project), and «VPN فایرفاکس» is Mozilla's
+service (Mozilla account and terms; logic ported from Firefox's IP Protection, MPL-2.0 — see `tor/Tor.NOTICE.md` / NOTICE).

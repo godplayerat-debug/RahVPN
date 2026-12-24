@@ -1,5 +1,8 @@
-# NEXT steps (in order)
-1. Workflow: fetch Tor Expert Bundle (pinned) → engines/tor/{tor.exe,pluggable_transports/*,data/geoip*} + licences engines/tor/docs; run tools/fenixtortest; add tor licences to licenses/SOURCES.md.
-2. freetest regex «ui: mode name» expects ModeNames to end with the free entry → update to allow Tor/Fenix after it; layouttest/uitest chip rows (5+4 → 5+4+2) update.
-3. tools/fenixtormutants.ps1 + CI step.
-4. Push, watch CI, fix to green, report artifacts + sha256.
+# NEXT steps
+State: all code + tests written; tools/fenixtortest ALL OK locally; all 55 fenix/tor mutants killed locally (python harness = same table tools/fenixtormutants.json).
+1. Watch CI run for this push (Actions, workflow «RahVPN build and test», branch feature/0.13.0-fenix-tor). Fix any red job; known risks:
+   - layouttest (third chip row, 1024x768) ; uitest/notiftest/guitest compile with FenixNet (System.Security ref added in uitest.csproj)
+   - tor --verify-config step on the real tor.exe ; xray run -test on xray-fenix.json (http outbound `headers`)
+2. When green: report run URL, artifacts RahVPN-0.13.0-Windows-x64 / RahVPN-0.13.0-Windows (universal) / arm64 and sha256 of the x64 zip.
+3. Untested on a real network: Tor bootstrap through bridges from Iran; Mozilla sign-in (Mozilla VPN Windows login flow) and whether
+   /api/v1/fpn/token accepts that token (if 401 → E180; then switch to FxA OAuth with Firefox's VPN scope).
