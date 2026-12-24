@@ -1,0 +1,11 @@
+# NEXT — RahVPN 0.12.1 (Windows), branch feature/0.12.1 — newest state at the top
+
+Read docs/HANDOFF-0.12.1.md first (rules, scope, STATUS LOG).
+
+## State 2026-12-24 10:05
+- Done: branch + version 0.12.1 + docs.
+- Next, in order: item 1 (0-of-0, port of pro-panels RaceProbe.Phase2Async + racetest/racemutants), item 2 (TunTeardown.RecentTeardown +
+  MainForm wait, FreeProbe failure kinds + freetest/freemutants/stabtest/stabmutants), item 3 (WarpscoutScan dead-key memory + wstest/wsmutants),
+  items 4–7 (new NetMemory / FastResume / WarmBackup / SessionUsage logic in a new tools/nettest + netmutants.ps1 + CI job unit-net),
+  GUI screenshots, one full CI, zips → /workspace/rahvpn/out-0121/.
+- Local toolchain: /workspace/work/tools/dotnet (8.0.428) + /workspace/work/tools/pwsh (7.4.6) — `export PATH=/workspace/work/tools/dotnet:/workspace/work/tools/pwsh:$PATH`.
