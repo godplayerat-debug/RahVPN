@@ -86,3 +86,6 @@ Leftover (dead, harmless): FreeConfig «fragment=» parsing (only BPB links used
 7. Item 8 GAS relay.
 8. Android parity for everything above.
 
+- 20:20 DONE: 6d62374 full CI 51619460460 green (907 mutants killed); x64 / arm64 / universal zips + sha256 in HANDOFF STATUS LOG.
+  Next round = «Owner list for a LATER round» above (+ the other agent's Firefox / Tor notes). Left as is on purpose: the legacy-migration code
+  (ProSwitch.SavedMode / CleanLegacyBpb, Methods.IsLegacyBpb) and historical «BPB» comments; Android still has its own BPB code (not touched).

@@ -47,3 +47,9 @@ Scope, status table and remaining steps: docs/NEXT-0.12.3.md. Earlier history: d
   locally), uitest «پنل‌ها» check without the BPB list, uimutants 27 → 24, uishots / guitest / hybridapptest / licenses/SOURCES.md without BPB,
   EXPECTED_MUTANTS_TOTAL 907. Local (linux, dotnet 8 + pwsh 7.4): app + uitest build; protest, racetest, tuntest, freetest, cfgtest, cftest,
   stabtest, scantest, pooltest, latencytest, teltest OK; workflowtest ALL OK; wstest only the known 4 Linux-path FAILs. Full CI: next entry.
+- 2026-12-24 ~20:20: full CI «RahVPN build and test» run 51619460460 on 6d62374 = **success** on the first try (every job green, ci-gate:
+  mutant lines killed 907, problems 0; app log shows 0.12.3+6d62374; no BPB file / worker.js in the packages). Zips (CI artifacts, retention per repo setting):
+  - RahVPN-0.12.3-test-Windows-x64.zip — sha256 af92a0b4ec9af095b13df31f4e40f426d6a1319baabd3b96b465c8721464b236 — https://github.com/godplayerat-debug/RahVPN/actions/runs/51619460460/artifacts/17782411307
+  - RahVPN-0.12.3-test-Windows-arm64.zip — sha256 288fe6913222067d842fb30c06d830373f378691dc47e085ee494007937f883f — https://github.com/godplayerat-debug/RahVPN/actions/runs/51619460460/artifacts/17781509196
+  - RahVPN-0.12.3-test-Windows.zip (universal) — sha256 9162890dd519849cfe9b64513b3ca6af7fbdbedea24f5b2c91517766e7edff3a — https://github.com/godplayerat-debug/RahVPN/actions/runs/51619460460/artifacts/17783302201
+  (sha256 of the inner zip; GitHub's artifact wrapper zips differ.) BPB removal round DONE for Windows; Android untouched.
