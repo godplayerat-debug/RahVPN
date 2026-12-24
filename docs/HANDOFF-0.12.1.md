@@ -27,6 +27,31 @@ Read with docs/NEXT-0.12.1.md (what is left, in order).
 7. Live speed (already there) + session data-usage counter in the UI.
 
 ## STATUS LOG (newest first)
+- 2026-12-24 ~13:00: CI 51545831877 (ac3ecfb): worker-test / unit-go / unit-net / unit-cf / unit-free green; build-test FAILED in wstest
+  (attempt 1 of this failure) «dead: a new SNI clears the marks»: test-only race — the net-Y / net-W calls started background find-sni
+  searches that were not awaited, so the one-at-a-time guard (sniSearching) skipped the net-U search → wstest now awaits them. GUI test did
+  not run on that build (steps after the failure skipped). unit-race / unit-stab still running when superseded.
+  OWNER REQUEST (0.12.2+ae44840 from the pro-panels branch does not connect at all): ported pieces re-diffed against windows-v0.12.0:
+  * Phase 2 (RaceProbe.Phase2Async): same cap as 0.12.0 (budget.Left / plan + 3 s); the delay test is capped at the cap and returns its
+    samples on cancel (DelayTestAsync breaks, never throws); a finished test scores its own samples, only an unfinished / empty one = one lost
+    sample (0.12.0 scored an EMPTY list whenever delay + download missed the cap). Judge / winner code unchanged; with every finalist unstable
+    0.12.0's «best ping» pick still applies. New racetest REPRO: two finalists through local SOCKS, the real DelayTestAsync + BandwidthAsync via
+    Phase2Async with the race's cap, scored like RaceAsync → both stable, winner = the fast one. New racemutants q2-samples-always-lost,
+    q2-phase2-scored-as-failed (killed).
+  * Wait after a disconnect: FIXED two things that could add a ≤ 10 s wait (never a block; the wait is capped at ReadyBeforeRaceMs and the
+    connect always goes on): Tunnel.Teardown stamped after EVERY teardown, also a connect that failed before any TUN → now only when a TUN
+    was there (`bool tunWas = singBox != null || TunPresent();` before Dispose); RecentTeardown treated any clock that went back as recent
+    → now only within 10 s either way. A first connect in a new run never waits (no stamp). stabtest REPRO «first manual connect in a new run
+    → no wait» + clock-back checks; nettest wiring checks (stamp only with a TUN; wait gated by RecentTeardown, capped, never throws);
+    mutants q1-clock-back-unbounded / q1-clock-back-never, eng-stamp-without-tun / eng-tun-checked-after-dispose / mf-wait-every-connect /
+    mf-wait-blocks-connect (all killed).
+  * Stage-1 failure kinds (FreeProbe.KindOf / HsSummary): «کانفیگ رایگان» stage-1 log text only; success path unchanged (manual-only mode).
+  * Nothing BPB in this branch's diff vs windows-v0.12.0 (BpbWarp scan files are the released 0.12.0 ones, untouched). Files changed only on
+    pro-panels and NOT here: TunCheck.cs (trace read stops at «Complete()» + throws on a cut body — the in-tunnel check every method passes),
+    SingBoxConfig.cs (remote-DNS server / engine-host DNS rule), RoutePlan.cs, Methods.cs, Mode.cs, Errors.cs, UiText.cs, FreeConfig.cs —
+    the likeliest places for a total connect failure in 0.12.2 (not verified: that branch is out of scope).
+  Local (net8): racetest (3/3 runs green; one load-timing flake of the existing «silent tunnel fails within its timeout» check under
+  parallel load), stabtest, nettest, freetest OK; wstest only the 4 known Linux path checks; new mutants all killed.
 - 2026-12-24 ~12:45 (new agent, picked up 4f81aab): CI 51534436612 rest of the jobs: build-test, unit-race, windows-arm64, suite-report green
   (universal skipped because unit-stab failed). 4f81aab checked: (a) uitest's old «item 6: hints fit one line under the combo» check had been
   switched to 7.5 pt by mistake (the netBest measurement right below still used 8 pt) → hints back to 8 pt, netBest measured at its 7.5 pt font;

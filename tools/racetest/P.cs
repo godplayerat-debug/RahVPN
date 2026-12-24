@@ -1192,6 +1192,25 @@ namespace Rah { static class P {
 					&& !e2.Contains("judge.Scored(kv.Key, new List<int>(), 0, bMs)")
 					&& e2.Contains("int capMs = (int)Math.Max(1, cap.TotalMilliseconds);"));
 				Ok("Q2 wiring: a short grace past the cap only while a delay test is still returning", e2.Contains("if (got.Values.Any(r => !r.DelayDone)) try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(RaceProbe.Phase2GraceMs, ct)); }") && RaceProbe.Phase2GraceMs <= 300);
+				// 0.12.1 (owner: the 0.12.2-test build never connected): stage 2 with normal tunnels picks a winner — the real delay test and download
+				// through local SOCKS, run by Phase2Async with the race's own cap and scored exactly as RaceAsync scores them
+				{
+					int dMs2 = 1500, bMs2 = 2000, capMs2 = dMs2 + bMs2 + 3000; // budget without a total: plan.Delay + plan.Bandwidth + 3 s
+					var fin2 = new[] { (N: "wg", D: Socks(fastHttp, ct), B: Socks(fastB, ct)), (N: "masque", D: Socks(slowHttp, ct), B: Socks(slowB, ct)) };
+					var jn = new RaceJudge(false);
+					var ents = fin2.Select((f, i) => jn.Connected(f.N, false, S(1 + i))).ToList();
+					var res = fin2.Select(_ => new RaceProbe.Phase2Result()).ToList();
+					var swn = Stopwatch.StartNew();
+					var runs = fin2.Select((f, i) => RaceProbe.Phase2Async(res[i], f.D, dMs2, bMs2, capMs2, ct,
+						(p, ms, t) => RaceProbe.DelayTestAsync(p, ms, t, "test.local", 80, false, "/generate_204", 2000, 20),
+						(p, ms, t) => RaceProbe.BandwidthAsync(f.B, ms, t, 256000, tgt, 80, false))).ToList();
+					Task.WhenAny(Task.WhenAll(runs), Task.Delay(capMs2)).Wait();
+					for (int i = 0; i < ents.Count; i++) jn.Scored(ents[i], res[i].Samples, res[i].BwBytes, res[i].BwBytes > 0 ? res[i].BwMs : bMs2);
+					var wn = jn.Winner(ents);
+					Ok("Q2: REPRO stage 2 with normal tunnels: every finalist has all its delay samples, a download, and the race picks a winner (the fast one)",
+						runs.All(t => t.IsCompleted) && ents.All(e => e.Total >= 2 && e.Ok >= e.Total - 1) /* the last request can be cut at the end of the test (pre-existing timing) */ && res.All(r => r.DelayDone && r.BwBytes > 0) && ents[0].Stable && wn == ents[0],
+						string.Join(" | ", ents.Select((e, i) => $"{e.Name}: {e.Ok}/{e.Total} stable={e.Stable} bw={res[i].BwBytes} B")) + $" → {wn?.Name ?? "none"} in {swn.ElapsedMilliseconds} ms");
+				}
 			}
 			cts.Cancel();
 		}

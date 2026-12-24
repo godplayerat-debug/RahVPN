@@ -252,6 +252,8 @@ $mutants = [ordered]@{
   'q2-race-old-phase2' = @('eng', 'foreach (var e in finalists) judge.Scored(e, got[e].Samples, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);', 'foreach (var e in finalists) judge.Scored(e, got[e].DelayDone && tests.All(x => x.IsCompleted) ? got[e].Delays : new List<int>(), got[e].BwBytes, bMs);')
   'q2-race-no-grace' = @('eng', 'if (got.Values.Any(r => !r.DelayDone)) try {', 'if (false) try {')
   'q2-unfinished-delay-empty' = @('probe', 'internal List<int> Samples => DelayDone ? Delays : new List<int> { -1 };', 'internal List<int> Samples => Delays;')
+  'q2-samples-always-lost' = @('probe', 'internal List<int> Samples => DelayDone ? Delays : new List<int> { -1 };', 'internal List<int> Samples => new List<int> { -1 };')
+  'q2-phase2-scored-as-failed' = @('probe', '		into.SetDelays(d != null && d.Count > 0 ? d : new List<int> { -1 });', '		into.SetDelays(new List<int> { -1 });')
   'q2-race-uncapped' = @('eng', 'int capMs = (int)Math.Max(1, cap.TotalMilliseconds);', 'int capMs = dMs + bMs + 3000;')
   'tun-v6-no-gateway' = @('eng', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, null));')
 }

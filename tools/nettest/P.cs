@@ -251,6 +251,18 @@ namespace Rah
 					&& mf.Contains("if (await TrySwitchWarm(\"موتور بسته شد\", downFirst: true)) return;") && mf.Contains("t.SwitchToWarmAsync(new Progress<string>(Log), cts.Token, downFirst)"));
 				Ok("teardown closes the warm backup with the connection, and stamps the time (manual connect right after waits)", eng.Contains("var wb = warm; warm = null;") && eng.Contains("if (wb != null) jobs.Add(Task.Run(() => wb.StopGracefully()));")
 					&& eng.Contains("TunTeardown.StampTeardown(DateTime.UtcNow);"));
+				{
+					string td = Between(eng, "	internal void Teardown(IProgress<string> log, bool repair)", "	/// <summary>");
+					string cl = Between(mf, "	async Task ConnectLoop(bool auto, CancellationToken ct)", "	async Task WaitAfterTeardownAsync(");
+					Ok("REPRO a connect with no earlier TUN never waits: Teardown stamps only when a TUN was there (a connect that failed before any TUN does not stamp)",
+						td.Contains("bool tunWas = singBox != null || TunPresent();") && td.Contains("if (tunWas) TunTeardown.StampTeardown(DateTime.UtcNow);")
+						&& td.IndexOf("bool tunWas = singBox != null || TunPresent();") < td.IndexOf("Dispose(log, repair);"));
+					Ok("manual connect waits only after a recent teardown, and the wait is capped (ReadyBeforeRaceMs) and never stops the connect",
+						cl.Contains("if (TunTeardown.RecentTeardown(TunTeardown.LastTeardownAt, DateTime.UtcNow)) await WaitAfterTeardownAsync(ct);")
+						&& !System.Text.RegularExpressions.Regex.IsMatch(cl, @"(^|[;{]\s*)await WaitAfterTeardownAsync\(ct\);\s*\r?\n\s*retryAfterSleep = false;")
+						&& mf.Contains("bool ready = await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct);")
+						&& Between(mf, "	async Task WaitAfterTeardownAsync(", "	/// <summary>").Contains("اتصال به هر حال شروع می‌شود") && !Between(mf, "	async Task WaitAfterTeardownAsync(", "	/// <summary>").Contains("throw"));
+				}
 
 				Ok("app: a connect records the winner for this network (a fast pick that failed counts as a failure)", mf.Contains("RecordNet(a, t0.FastFailed ?? (t0.FastTried != a.Name ? t0.FastTried : null));")
 					&& mf.Contains("NetMemory.RecordOk(b, name, title, now);") && mf.Contains("if (fastFailed != null && fastFailed != name) NetMemory.RecordFail(b, fastFailed, now);"));

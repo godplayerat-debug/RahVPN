@@ -54,6 +54,7 @@ namespace Rah { static class P {
 
 	static int Main()
 	{
+		var firstStamp = TunTeardown.LastTeardownAt; // 0.12.1 (Q1): nothing stamped in a new run (read before any check stamps one)
 		ThreadPool.SetMinThreads(64, 64); // مثل برنامه (PoolTune): آزمون‌های مسدودکننده نخ‌ها را تمام نکنند
 		Console.WriteLine("── LinkHealth: وضعیت داده (مورد ۳) ──");
 		{
@@ -326,7 +327,9 @@ namespace Rah { static class P {
 				Ok("Q1: no teardown yet → no wait", !TunTeardown.RecentTeardown(null, t0));
 				Ok("Q1: REPRO connect 2 s / 9.9 s after the teardown → wait for the internet", TunTeardown.RecentTeardown(t0, t0.AddSeconds(2)) && TunTeardown.RecentTeardown(t0, t0.AddSeconds(9.9)) && TunTeardown.RecentTeardownSec == 10);
 				Ok("Q1: 10 s or more after the teardown → no wait", !TunTeardown.RecentTeardown(t0, t0.AddSeconds(10)) && !TunTeardown.RecentTeardown(t0, t0.AddMinutes(5)));
-				Ok("Q1: a clock that went back counts as recent", TunTeardown.RecentTeardown(t0, t0.AddSeconds(-30)));
+				Ok("Q1: REPRO first manual connect in a new run (no teardown yet) → no wait (owner: 0.12.2-test never connected)", firstStamp == null && !TunTeardown.RecentTeardown(firstStamp, DateTime.UtcNow), $"{firstStamp}");
+				Ok("Q1: a clock that went back a little counts as recent", TunTeardown.RecentTeardown(t0, t0.AddSeconds(-5)));
+				Ok("Q1: a clock that went back further does not (no wait on every connect)", !TunTeardown.RecentTeardown(t0, t0.AddSeconds(-30)) && !TunTeardown.RecentTeardown(t0, t0.AddHours(-3)));
 				TunTeardown.StampTeardown(t0);
 				Ok("Q1: the stamp is kept (UTC)", TunTeardown.LastTeardownAt == t0 && TunTeardown.LastTeardownAt.Value.Kind == DateTimeKind.Utc);
 				TunTeardown.StampTeardown(t0.AddSeconds(3));

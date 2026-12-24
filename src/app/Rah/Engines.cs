@@ -2010,11 +2010,13 @@ internal sealed class Tunnel : IDisposable
 	/// </summary>
 	internal void Teardown(IProgress<string> log, bool repair)
 	{
+		// 0.12.1: only a real TUN teardown makes the next manual connect wait for the internet (a connect that failed before any TUN does not)
+		bool tunWas = singBox != null || TunPresent();
 		Dispose(log, repair);
 		int k = Proc.KillStrays();
 		if (k > 0) log?.Report(Err.Note(Err.StraysKilled, $"{k} پردازش"));
 		EnsureClean(log);
-		TunTeardown.StampTeardown(DateTime.UtcNow); // 0.12.1: a manual connect right after this waits for the internet
+		if (tunWas) TunTeardown.StampTeardown(DateTime.UtcNow); // 0.12.1: a manual connect right after this waits for the internet
 	}
 
 	/// <summary>کارت مجازی RahVPN (Wintun) هنوز در سیستم هست؟</summary>

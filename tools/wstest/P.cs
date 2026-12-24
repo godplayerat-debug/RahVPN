@@ -414,6 +414,7 @@ static class P {
 			var z3f = await WarpscoutScan.RunAsync(exe, "net-Z", v4, 2, cap, true, Task.FromResult(true), CancellationToken.None);
 			Ok("dead: a fresh scan (after a failed race) still skips the dead key", f.Calls.Count == 0 && z3f.Skipped.Contains("masque4"));
 			var y = await WarpscoutScan.RunAsync(exe, "net-Y", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			if (y.SniSearch != null) await y.SniSearch; // its background find-sni must end before the next one (CI 51545831877: one at a time → the later test got none)
 			Ok("dead: per network — another network scans the same key", f.Count("scan ") == 1 && y.Skipped.Count == 0);
 			// a scan with no result (crash / cut JSON) is not «0 passed»
 			f.Calls.Clear(); f.Answer = args => new WarpscoutScan.Exec { Exit = -1, TimedOut = true, Out = "{\"version\": 1, \"tot" };
@@ -423,7 +424,8 @@ static class P {
 			Ok("dead: a scan with no result never counts as 0 passed", f.Count("scan ") == 2 && cx.Dead.Count == 0);
 			// a passing scan clears the mark: zero, pass, zero → 1 (scanned again next time)
 			f.Answer = args => args.StartsWith("scan ") ? new WarpscoutScan.Exec { Exit = 1, Out = None } : Ok0("");
-			await WarpscoutScan.RunAsync(exe, "net-W", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			var w0 = await WarpscoutScan.RunAsync(exe, "net-W", v4, 2, cap, false, Task.FromResult(true), CancellationToken.None);
+			if (w0.SniSearch != null) await w0.SniSearch;
 			f.Answer = args => args.StartsWith("scan ") ? Ok0(Good) : Ok0("");
 			await WarpscoutScan.RunAsync(exe, "net-W", v4, 2, cap, true, Task.FromResult(true), CancellationToken.None);
 			var cw = WarpscoutScan.ParseCache(File.ReadAllText(Path.Combine(Paths.Root, "warpscout", "net-W.txt")));

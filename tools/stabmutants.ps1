@@ -5,10 +5,12 @@ $files = @{ health = 'src/app/Rah/LinkHealth.cs'; down = 'src/app/Rah/TunTeardow
 $props = @{ health = 'LinkHealthSrc'; down = 'TunTeardownSrc'; sb = 'SingBoxSrc'; ui = 'UiTextSrc' }
 $mutants = [ordered]@{
   # 0.12.1 (Q1): manual connect right after a teardown waits for the internet
-  'q1-recent-never' = @('down', 'internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue && now - last.Value < TimeSpan.FromSeconds(RecentTeardownSec);', 'internal static bool RecentTeardown(DateTime? last, DateTime now) => false;')
-  'q1-recent-always' = @('down', 'internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue && now - last.Value < TimeSpan.FromSeconds(RecentTeardownSec);', 'internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue;')
+  'q1-recent-never' = @('down', 'internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue && now - last.Value < TimeSpan.FromSeconds(RecentTeardownSec) && last.Value - now < TimeSpan.FromSeconds(RecentTeardownSec);', 'internal static bool RecentTeardown(DateTime? last, DateTime now) => false;')
+  'q1-recent-always' = @('down', 'internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue && now - last.Value < TimeSpan.FromSeconds(RecentTeardownSec) && last.Value - now < TimeSpan.FromSeconds(RecentTeardownSec);', 'internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue;')
   'q1-recent-inclusive' = @('down', 'now - last.Value < TimeSpan.FromSeconds(RecentTeardownSec)', 'now - last.Value <= TimeSpan.FromSeconds(RecentTeardownSec)')
   'q1-recent-short' = @('down', 'internal const int RecentTeardownSec = 10;', 'internal const int RecentTeardownSec = 3;')
+  'q1-clock-back-unbounded' = @('down', ' && last.Value - now < TimeSpan.FromSeconds(RecentTeardownSec);', ';')
+  'q1-clock-back-never' = @('down', ' && last.Value - now < TimeSpan.FromSeconds(RecentTeardownSec);', ' && now >= last.Value;')
   'q1-stamp-lost' = @('down', 'internal static void StampTeardown(DateTime utcNow) => System.Threading.Interlocked.Exchange(ref lastTeardownTicks, utcNow.Ticks);', 'internal static void StampTeardown(DateTime utcNow) { }')
   'q1-stamp-local-kind' = @('down', 'new DateTime(t, DateTimeKind.Utc)', 'new DateTime(t, DateTimeKind.Local)')
   'no-data-state-never-shown' = @('health', 'if (!noData && fails >= NoDataAfterFails) { noData = true; show = true; }', 'if (false) { noData = true; show = true; }')

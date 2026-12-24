@@ -117,8 +117,11 @@ internal static class TunTeardown
 	/// <summary>Stamped by Tunnel.Teardown when it ends.</summary>
 	internal static void StampTeardown(DateTime utcNow) => System.Threading.Interlocked.Exchange(ref lastTeardownTicks, utcNow.Ticks);
 	internal static DateTime? LastTeardownAt { get { long t = System.Threading.Interlocked.Read(ref lastTeardownTicks); return t == 0 ? null : new DateTime(t, DateTimeKind.Utc); } }
-	/// <summary>True when a teardown ended less than <see cref="RecentTeardownSec"/> ago (a clock that went back counts as recent).</summary>
-	internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue && now - last.Value < TimeSpan.FromSeconds(RecentTeardownSec);
+	/// <summary>
+	/// True when a teardown ended less than <see cref="RecentTeardownSec"/> ago. A clock that went back by less than that counts as recent; one that
+	/// went back further does not (an unbounded «recent» would make every connect wait for the internet until the clock caught up).
+	/// </summary>
+	internal static bool RecentTeardown(DateTime? last, DateTime now) => last.HasValue && now - last.Value < TimeSpan.FromSeconds(RecentTeardownSec) && last.Value - now < TimeSpan.FromSeconds(RecentTeardownSec);
 
 	/// <summary>نسخهٔ هم‌زمان (برای کدهای غیر async پاک‌سازی).</summary>
 	internal static bool AnyTrue(IEnumerable<Func<bool>> probes, int capMs)

@@ -2,6 +2,10 @@
 
 Read docs/HANDOFF-0.12.1.md first (rules, scope, STATUS LOG).
 
+## State 2026-12-24 13:05
+- Owner's connect-failure review done (see STATUS LOG 13:00); fixes + tests pushed WITHOUT [skip ci] for the full CI. Next: watch it (wstest flake
+  fix, Best-method gate in build-test, uitest in unit-stab), look at gui-shots 09-mode-*-off / 04-result / ui-shots, then zips → /workspace/rahvpn/out-0121/.
+
 ## State 2026-12-24 12:55
 - Fix commit pushed WITHOUT [skip ci] (uitest fonts, netBest on Shown, NETBEST GUI gate). Next: watch the full CI run; every job green; look at
   gui-shots 09-mode-*-off (netBest two lines, info line under it), 04-result / 07-reconnected (usage «مصرف 12.3 MB» left-to-right), ui-shots-unit-stab;
