@@ -72,7 +72,7 @@ $mutants = @(
   @{ n = 'CF: scan blocks the engine (not in the background)'; f = 'hybrid_run.go'; o = 'go runCloudflareScan(wctx, dpi, cfPool, h, cloudflareCacheFile(o))'; r = 'runCloudflareScan(wctx, dpi, cfPool, h, cloudflareCacheFile(o))'; t = 'TestHybridCloudflareWiring' },
   @{ n = 'CF: scan with the Google target'; f = 'hybrid_run.go'; o = 'senpaiProbeFor(dpi, defaultSenpaiOpts(), cfTarget)'; r = 'senpaiProbe(dpi, defaultSenpaiOpts())'; t = 'TestHybridCloudflareWiring' },
   @{ n = 'CF: route not registered in the engine'; f = 'hybrid_run.go'; o = '		routes[routeCloudflare] = cfr.dial'; r = '		_ = cfr.dial'; t = 'TestHybridCloudflareWiring' },
-  @{ n = 'CF: app cache not per network'; f = '../app/Rah/Engines.cs'; o = 'cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"";'; r = 'cf.txt\"";'; t = 'TestHybridCloudflareWiring' },
+  @{ n = 'CF: app cache not per network'; f = '../app/Rah/Engines.cs'; o = 'cf-{WarpscoutScan.NetKey(NetWatch.UplinkId)}.txt\"";'; r = 'cf.txt\"";'; t = 'TestHybridCloudflareWiring' },
   @{ n = 'CF: per-network cache flag ignored'; f = 'hybrid_run.go'; o = "	if o.cfCache != `"`" {`n		return o.cfCache"; r = "	if false {`n		return o.cfCache"; t = 'TestHybridCloudflareCachedPoolReadyAtOnce' },
   # 0.12.0-cf: edge and WARP both failed → Direct as the last resort (never while WARP answers, never remembered); Direct mode's Cloudflare route
   @{ n = 'CF: no last-resort Direct (edge + WARP down breaks the site)'; f = 'hybrid.go'; o = 'if win.err != nil && alt == routeWarp && h.routes[routeDirect] != nil && ctx.Err() == nil {'; r = 'if false {'; t = 'TestHybridCloudflareLastResortDirect' },

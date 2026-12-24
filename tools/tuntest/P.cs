@@ -599,11 +599,11 @@ namespace Rah { static class P {
 			int iFree = engF.IndexOf("if (FreeUp != null) { await PrepareFreeAsync(ct); if (freeFailed) { Why = FreeUp.Why");
 			Is("wiring: free xray picked before WARP dials through it (aether spawned after)", iFree > 0 && iFree < engF.IndexOf("if (!Spawn(ct)) return false;", iFree)
 				&& engF.Contains("if (FreeUp != null && !Outline) await PrepareFreeAsync(ct);") && engF.Contains("freeFailed = !await FreeUp.RunExitAsync(ct);"));
-			Is("wiring: the Outline / Direct free xray dials through rah-outline", engF.Contains("if (FreeBranch) FreeUp = new Candidate(true, name + \"-xray\", port, helperPort) { BpbConfigs = name.EndsWith(\"-bpb\") };"));
+			Is("wiring: the Outline / Direct free xray dials through rah-outline", engF.Contains("if (FreeBranch) FreeUp = new Candidate(true, name + \"-xray\", port, helperPort);"));
 			Is("wiring: free branch traffic is not «engine direct» (it enters xray)", engF.Contains("internal bool EngineDirect => Outline && !Psiphon && !FreeBranch;") && engF.Contains("bool engineDirect = c.EngineDirect;"));
 			// REPRO (field log 2026-12-22, «کانفیگ رایگان» NL/FR, 0.12.0+4dc6dae): 24/24 answers, exit NL, still E203 — the system traffic left from a warm backup
 			Is("REPRO free xray → Psiphon rule (any exit but the user's own / Iran), not «exactly the race IP»", TunCheck.PathFor(false, false, false, false, true) == TunPath.Psiphon
-				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.BpbExit)"));
+				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch);"));
 			var raceT = Trace.Parse("ip=217.217.212.45\nloc=NL\nwarp=off\n"); var backupT = Trace.Parse("ip=89.222.112.210\nloc=NL\nwarp=off\n"); var realT = Trace.Parse("ip=5.120.1.2\nloc=IR\nwarp=off\n");
 			Is("REPRO exit from a backup server of the same pick passes", TunCheck.Judge(TunCheck.PathFor(false, false, false, false, true), true, false, raceT, realT, backupT, -1, -1) == null);
 			Is("free: the user's own IP still fails", TunCheck.Judge(TunPath.Psiphon, true, false, raceT, realT, realT, -1, -1) != null);

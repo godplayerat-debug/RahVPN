@@ -5,12 +5,12 @@
 param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount)))
 $ErrorActionPreference = 'Stop'
 $files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs'
-  sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'; bpbscan = 'src/app/Rah/BpbWarpScan.cs'
+  sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'
   mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs'; own = 'src/app/Rah/OwnLeftovers.cs'
   fast = 'src/app/Rah/FastReconnect.cs'; err = 'src/app/Rah/Errors.cs' }
 # 0.12.0-e203: 'eng' is not compiled by racetest; its wiring checks read the mutated copy named in <mutant>/rah-src-override.txt
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null; mf = $null; me = $null; own = 'OwnLeftoversSrc'; fast = 'FastReconnectSrc'; err = $null }
-# 0.12.0-throttle: 'sg' (ScanGate.cs) is compiled by racetest; 'wsscan' / 'bpbscan' are wiring-only (read through rah-src-override.txt like 'eng')
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; mf = $null; me = $null; own = 'OwnLeftoversSrc'; fast = 'FastReconnectSrc'; err = $null }
+# 0.12.0-throttle: 'sg' (ScanGate.cs) is compiled by racetest; 'wsscan' is wiring-only (read through rah-src-override.txt like 'eng'); 0.12.3: 'bpbscan' gone
 $mutants = [ordered]@{
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   'phase1-ends-at-first-connect' = @('judge', 'if (end < MinPhase1) end = MinPhase1;', '')
@@ -125,7 +125,6 @@ $mutants = [ordered]@{
   'e203-eng-leak-from-any-why' = @('eng', 'bool leak = (lastV?.Why ?? "").StartsWith(TunCheck.CritExit, StringComparison.Ordinal);', 'bool leak = lastV?.Why != null;')
   'e203-eng-cache-kept' = @('eng', '_ = Task.Run(() => { var m = ForgetScanCache(c, uplink); if (m != null) log?.Report(m); });', '')
   'e203-eng-no-route-cut' = @('eng', 'if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now);', 'if (alternatives) {')
-  'e203-eng-bpb-cache-kept' = @('eng', 'return BpbWarpScan.Forget(uplink) ?', 'return false ?')
   'e203-eng-recovery-fixed-window' = @('eng', 'TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight', 'TunCheckMs, 8000, TunCheckInFlight')
   # 0.12.0-throttle (field log 2026-12-21): scan gate (at most 2 fresh scans, mode priority, fallback-only scan after the primary, cache never waits),
   # per-key early results, MASQUE→WireGuard fallback clock from the end of the primaries' scans, honest «not measured» ping
@@ -140,8 +139,6 @@ $mutants = [ordered]@{
   'throttle-quiet-ignores-scans' = @('sg', '		if (regs.All(x => x.State == St.Done)) quiet.TrySetResult(true);', '		quiet.TrySetResult(true);')
   'throttle-quiet-not-reset-by-plan' = @('sg', '			if (quiet.Task.IsCompleted) quiet = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);', '')
   'throttle-quiet-uncapped' = @('sg', 'await Task.WhenAny(q, Task.Delay(maxMs, ct)).ConfigureAwait(false);', 'await q.ConfigureAwait(false);')
-  'throttle-priority-masque-bpb-first' = @('sg', 'if (mode == Mode.Masque) return scanner == Warpscout ? 0 : scanner == Bpb ? 1 : 2;', '')
-  'throttle-priority-n64-not-last' = @('sg', 'return scanner == Bpb ? 0 : scanner == Warpscout ? 1 : 2;', 'return scanner == Bpb ? 0 : scanner == Warpscout ? 2 : 1;')
   'throttle-board-key-not-set' = @('sg', 'internal void Set(string key, T value) => Get(key).TrySetResult(value);', 'internal void Set(string key, T value) { }')
   'throttle-board-close-leaves-waiters' = @('sg', 'closed = true; foreach (var t in m.Values) t.TrySetResult(null);', 'closed = true;')
   'throttle-board-late-key-waits' = @('sg', '				if (closed) t.TrySetResult(null); // asked after the scanner ended: no result, never a wait', '')
@@ -151,17 +148,15 @@ $mutants = [ordered]@{
   'ping-unmeasured-as-no-answer' = @('judge', 'internal static int PingResult(bool finished, int value) => finished ? value : PingNotMeasured;', 'internal static int PingResult(bool finished, int value) => finished ? value : -1;')
   'ping-unmeasured-text-missing' = @('judge', 'internal static string PingText(int ping) => ping == PingNotMeasured ? PingNotMeasuredText : null;', 'internal static string PingText(int ping) => null;')
   'ping-unmeasured-sorts-first' = @('judge', 'internal const int PingNotMeasured = -2;', 'internal const int PingNotMeasured = 0;')
-  'throttle-eng-bpb-no-turn' = @('eng', 'ct, turn: Turn(ScanGate.Bpb), window: Window,', 'ct, window: Window,')
   'throttle-eng-turns-before-plan' = @('eng', '		plannedAll.TrySetResult(true); // every scanner of this race is planned: turns are handed out from here', '')
   'throttle-eng-ws-gate-not-freed' = @('eng', 'finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }', 'finally { wsBoard.Close(); }')
-  'throttle-eng-n64-not-fallback-only' = @('eng', 'gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode), n64FallbackOnly);', 'gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode));')
-  'throttle-eng-n64-fallback-only-wrong' = @('eng', '.All(c => c.FallbackNote != null);', '.Any(c => c.FallbackNote != null);')
   'throttle-eng-ws-waits-all-keys' = @('eng', 'var key = board.For(WsKey);', 'var key = Ws.ContinueWith(t => t.Result.For(WsKey));')
   'throttle-eng-ws-wait-from-race-start' = @('eng', 'await Task.WhenAny(key, Gate?.Started(ScanGate.Warpscout) ?? Task.CompletedTask).ConfigureAwait(false);', '')
-  'throttle-eng-n64-waits-all-gateways' = @('eng', 'var g = Nat64Board.For(BpbNat64Cc);', 'var g = BpbNat64.ContinueWith(t => t.Result.For(BpbNat64Cc));')
   'throttle-eng-fallback-fixed-delay' = @('eng', 'if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }', 'if (false) { }')
   'throttle-eng-fallback-note-by-clock' = @('eng', '!fbNoted.Contains(x.FallbackNote) && x.FallbackStarted)', '!fbNoted.Contains(x.FallbackNote) && clock.Elapsed.TotalSeconds >= x.Delay)')
-  'throttle-eng-no-scan-ready' = @('eng', ' ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0;', '')
+  'throttle-eng-no-scan-ready' = @('eng', 'ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0; // 0.12.0-throttle: ScanReadyAt starts', '// 0.12.0-throttle: ScanReadyAt starts')
+  # 0.12.3: BPB-Warp-Scanner gone — warpscout is the gate's first scanner in every mode
+  'throttle-priority-warpscout-not-first' = @('sg', 'internal static int Priority(string scanner, Mode mode) => scanner == Warpscout ? 0 : 1;', 'internal static int Priority(string scanner, Mode mode) => 0;')
   'throttle-eng-no-primaries' = @('eng', '			c.Primaries = all.Where(p => p.FallbackNote == null).ToList();', '')
   'throttle-eng-outline-not-quiet' = @('eng', 'if (!Hybrid && Gate != null) { Stage = "منتظر پایان اسکن نشانی‌ها"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct); Stage = null; sw.Restart(); }', '')
   'throttle-eng-ping-dishonest' = @('eng', 'kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion,', 'kv.Key.Ping = RaceJudge.PingResult(true,')
@@ -171,9 +166,6 @@ $mutants = [ordered]@{
   'throttle-ws-slot-kept' = @('wsscan', 'finally { slot?.Dispose(); }', 'finally { }')
   'throttle-ws-cache-key-late' = @('wsscan', 'Sni = o.Sni }; onKey?.Invoke(kc);', 'Sni = o.Sni };')
   'throttle-ws-scan-key-not-reported' = @('wsscan', 'if (!early) onKey?.Invoke(kr);', '')
-  'throttle-bpb-no-turn' = @('bpbscan', 'using var slot = turn == null ? null : await turn(ct).ConfigureAwait(false);', 'IDisposable slot = null;')
-  'throttle-bpb-n64-cache-late' = @('bpbscan', 'r.ByCc[g.Cc] = c; onGateway?.Invoke(g.Cc, c);', 'r.ByCc[g.Cc] = c;')
-  'throttle-bpb-n64-scan-not-reported' = @('bpbscan', 'r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);', 'r.ByCc[g.Cc] = o;')
   # 0.12.0-conn-time (field log 2026-12-21 14:33: «اسکن کامل تا زمان تعیین‌شده» + 10 s picked at 6.5 s): the pick waits for the scan time in full
   # scan (and for second 10 with «خودکار (حداقل ۱۰ ثانیه)»); one family keeps phase 1 open; connect wait + 10 / 15 s; new defaults labelled «پیش‌فرض:»
   'conntime-full-picks-before-scan-time' = @('judge', '			if (Full && Total.HasValue) { var s = Total.Value - Reserve; if (s > t) t = s; }', '')
@@ -230,16 +222,9 @@ $mutants = [ordered]@{
   'window-no-minimum' = @('sg', 'return (int)Math.Max(MinLeftMs, d.Value - raceMs);', 'return (int)(d.Value - raceMs);')
   'window-from-race-start' = @('sg', 'return (int)Math.Max(MinLeftMs, d.Value - raceMs);', 'return (int)Math.Max(MinLeftMs, d.Value);')
   'window-not-wired' = @('eng', 'Func<int?> Window = () => ScanWindow.LeftMs(lv, clock.ElapsedMilliseconds);', 'Func<int?> Window = () => null;')
-  'bpb-no-early-handover' = @('eng', 'window: Window, onEarly: e => bpbFirst.TrySetResult(e));', 'window: Window);')
-  'bpb-engine-waits-whole-scan' = @('eng', 'var b = BpbFirst ?? Bpb;', 'var b = Bpb;')
-  'bpb-first-never-set-without-early' = @('eng', '_ = Candidate.Bpb.ContinueWith(t => bpbFirst.TrySetResult(t.Status == TaskStatus.RanToCompletion ? t.Result : null), TaskScheduler.Default);', '')
-  'nat64-bpb-no-window' = @('eng', 'onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }', 'onGateway: (cc, o) => n64Board.Set(cc, o)); }')
   'warpscout-no-window' = @('eng', 'Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }', 'Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr)); }')
-  'bpb-first-stale' = @('eng', 'Candidate.Bpb = null; Candidate.BpbFirst = null;', 'Candidate.Bpb = null;')
   'tun-v6-only-outline' = @('eng', 'Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass());', 'Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null);')
   'tun-v6-no-hybrid-warps' = @('eng', 'foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(', 'foreach (var x in new[] { this }.Concat(')
-  'tun-v6-no-bpb-endpoints' = @('eng', 'bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray();', '')
-  'tun-v6-stale-bpb-endpoints' = @('eng', 'if (OnBpb) bpbEps = null;', '')
   # 0.12.2-ui (Q2, owner log «ناپایدار (موفق 0 از 0)»): stage 2 keeps what each finalist gathered when the cap is reached
   'q2-slow-connect-no-sample' = @('probe', 'if (total.ElapsedMilliseconds >= durationMs) { if (samples.Count == 0) samples.Add(-1); break; }', 'if (total.ElapsedMilliseconds >= durationMs) break;')
   'q2-phase2-drops-delay-on-timeout' = @('probe', ('		into.SetDelays(d != null && d.Count > 0 ? d : new List<int> { -1 });' + "`n" + '		into.DelayDone = true;' + "`n"), '')
@@ -293,7 +278,6 @@ $mutants = [ordered]@{
   'fast-mf-failed-no-race' = @('mf', '			_ = AutoReconnect("پشتیبان‌های گرم رد شدند");', '')
   'fast-mf-no-choice-check' = @('mf', 'if (!WarmPlan.Usable(connChoice, ChoiceKey((Mode)Math.Max(0, mode.SelectedIndex))))', 'if (false)')
   'fast-mf-no-choice-snapshot' = @('mf', '			connChoice = ChoiceKey((Mode)mi);', '')
-  'fast-mf-choice-no-bpb' = @('mf', '|bpb={BpbPro.LoadChosen(BpbPanel.Dir(Paths.Root))}', '')
   'fast-mf-no-net-gate' = @('mf', '			NetReady = c => OnUi(() => FastNetReadyAsync(waitMs, c)),', '')
   'fast-mf-no-link-wait' = @('mf', '			while (NetWatch.Down) { ct.ThrowIfCancellationRequested(); await NetWatch.WaitChangeAsync(15000, ct); NetWatch.Evaluate(false); }', '')
   'fast-mf-no-budget' = @('mf', 'if (!recBudget.TryTake(healthClock.Elapsed, out int waitMs))', 'int waitMs = 0; if (false)')
@@ -303,14 +287,13 @@ $mutants = [ordered]@{
   'fast-eng-no-keep-warm' = @('eng', 'var warm = active != null ? WarmPlan.KeepWarm(unused, x => x.Psiphon, x => x.Hybrid) : new List<Candidate>();', 'var warm = new List<Candidate>();')
   'fast-eng-warm-also-disposed' = @('eng', '			unused = unused.Except(warm).ToList();', '')
   'fast-eng-warm-not-disposed' = @('eng', '		if (warm.Count > 0) jobs.Add(Task.Run(() => Cleanup.DisposeAll(warm, 12000)));', '')
-  'fast-eng-chosen-not-marked' = @('eng', 'SetWarm(use, cfg, chosen != null);', 'SetWarm(use, cfg, false);')
   'fast-eng-free-no-warm' = @('eng', '			SetWarm(o.Ranked, cfg, false);', '')
   'fast-eng-chosen-rotates' = @('eng', 'if (k < 0 || k >= x.warmLinks.Count || (k > 0 && x.warmChosen)) return false;', 'if (k < 0 || k >= x.warmLinks.Count) return false;')
   'fast-eng-dead-runnerup-restarted' = @('eng', 'if (!((Candidate)it.Tag).EngineAlive) throw new InvalidOperationException("موتور پشتیبان بسته شده بود");', 'if (!((Candidate)it.Tag).EngineAlive) ((Candidate)it.Tag).Restart(0);')
   'fast-eng-liveness-ignored' = @('eng', '(c.Name, c.EngineAlive, (object)c)', '(c.Name, true, (object)c)')
   'fast-eng-network-ignored' = @('eng', 'return WarmPlan.Order(t, a.Name, a.Psiphon, a.WarmRotations, ups, wu, NetWatch.UplinkId);', 'return WarmPlan.Order(t, a.Name, a.Psiphon, a.WarmRotations, ups, wu, wu);')
   'fast-err-no-title' = @('err', ('		[WarmFailed] = "اتصال سریع به پشتیبان گرم ناموفق",' + "`n"), '')
-  'tun-v6-no-gateway' = @('eng', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, null));')
+  'tun-v6-no-gateway' = @('eng', 'all.Add(SingBoxConfig.EngineV6Bypass(a, null, Nat64PrefixOf(x.Name)));', 'all.Add(SingBoxConfig.EngineV6Bypass(a, null, null));')
 }
 $bad = 0
 $repo = (Get-Location).Path

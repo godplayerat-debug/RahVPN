@@ -129,7 +129,7 @@ static class P {
 		string mlm = @"C:\Program Files\MLM VPN\core\xray.exe";
 		Ok("REPRO: another app's xray.exe (MLM VPN) is NOT sent around RahVPN's tunnel (route, DNS, TCP 53)", !Excluded(sb, mlm, RouteDirect) && !Excluded(sb, mlm, DnsEngine) && !Excluded(sb, mlm, Tcp53Direct) && !Excluded(sbOnly, mlm, RouteDirect),
 			string.Join(" ", Matchers(sb).Select(x => x.Key + "=" + x.Vals.Count)));
-		Ok("REPRO: xray.exe (BPB WireGuard engine) from our engines folder goes direct, not back into the TUN", Excluded(sb, ownDir + "\\xray.exe", RouteDirect));
+		Ok("REPRO: xray.exe (free-config engine) from our engines folder goes direct, not back into the TUN", Excluded(sb, ownDir + "\\xray.exe", RouteDirect));
 		Ok("warpscout.exe (scan / find-sni running after TUN up) goes direct", Excluded(sb, ownDir + "\\warpscout.exe", RouteDirect));
 		var miss = new List<string>();
 		foreach (var e in SingBoxConfig.OwnEngines)
@@ -197,7 +197,7 @@ static class P {
 		return null;
 	}
 
-	/// <summary>The app's wiring (Engines.cs / MainForm.cs; same source-check style as bpbtest/stabtest).</summary>
+	/// <summary>The app's wiring (Engines.cs / MainForm.cs; same source-check style as stabtest).</summary>
 	/// <summary>
 	/// 0.12.0-scan-window B (field log 2026-12-21: wg-nat64-fi in-method test OK, then TUN 0/3 and no DNS): the IPv6 endpoints our engines
 	/// dial over NAT64 stay outside the TUN as /128 route_exclude_address. REPRO: before, only Outline NAT64 excluded anything, so the
@@ -258,9 +258,9 @@ static class P {
 	static void V6Bypass()
 	{
 		const string fi = "2a01:4f9:c010:3f02:64::";
-		var bpb = new[] { "[2a01:4f9:c010:3f02:64:0:82f:457a]:2371", "[2a01:4f9:c010:3f02:64:0:823:d34c]:946", "162.159.192.1:2408" };
-		var x = SingBoxConfig.EngineV6Bypass("run -c \"C:\\x\\xray-bpb.json\"", bpb, fi);
-		Ok("v6 bypass: xray's BPB NAT64 endpoints as /128 (IPv4 ones not)", x.SequenceEqual(new[] { "2a01:4f9:c010:3f02:64:0:82f:457a/128", "2a01:4f9:c010:3f02:64:0:823:d34c/128" }), string.Join(",", x));
+		var eps = new[] { "[2a01:4f9:c010:3f02:64:0:82f:457a]:2371", "[2a01:4f9:c010:3f02:64:0:823:d34c]:946", "162.159.192.1:2408" };
+		var x = SingBoxConfig.EngineV6Bypass("run -c \"C:\\x\\xray.json\"", eps, fi);
+		Ok("v6 bypass: given NAT64 endpoints as /128 (IPv4 ones not)", x.SequenceEqual(new[] { "2a01:4f9:c010:3f02:64:0:82f:457a/128", "2a01:4f9:c010:3f02:64:0:823:d34c/128" }), string.Join(",", x));
 		var a = SingBoxConfig.EngineV6Bypass("--masque --h2 --peer [2a01:4f9:c010:3f02:64:0:a29f:c68f]:443 --masque-sni www.cloudflare.com --bind 127.0.0.1:10831", null, fi);
 		Ok("v6 bypass: aether --peer [v6]:port as /128", a.SequenceEqual(new[] { "2a01:4f9:c010:3f02:64:0:a29f:c68f/128" }), string.Join(",", a));
 		var n = SingBoxConfig.EngineV6Bypass("--wg --bind 127.0.0.1:10834", null, fi);
@@ -284,7 +284,7 @@ static class P {
 			&& eng.IndexOf("Candidate.Ws = Task.Run(") < eng.IndexOf("var all = Candidate.For(mode, v6);") && eng.Contains("Candidate.Ws = null;"));
 		Ok("wiring: scan uses the level's sample, cap, fresh-scan flag and the IPv6 detection", eng.Contains("WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct, Turn(ScanGate.Warpscout),")); // 0.12.0-throttle: + its ScanGate turn
 		Ok("wiring: warpscout processes die with the app (job object)", eng.Contains("WarpscoutScan.Adopt = p => Job.Add(p);"));
-		Ok("wiring: MASQUE waits for warpscout before its engine starts (manual + auto)", Regex.IsMatch(eng, @"await PrepareWarpscoutAsync\(ct\); if \(OnWs\) sw\.Restart\(\);[^\n]*\r?\n\s*await PrepareBpbAsync\(ct\);[^\n]*\r?\n\s*if \(!Spawn\(ct\)\) return false;"));
+		Ok("wiring: MASQUE waits for warpscout before its engine starts (manual + auto)", Regex.IsMatch(eng, @"await PrepareWarpscoutAsync\(ct\); if \(OnWs\) sw\.Restart\(\);[^\n]*\r?\n\s*ScanReadyAt = [^\n]*\r?\n\s*if \(!Spawn\(ct\)\) return false;"));
 		Ok("wiring: hybrid-masque on warpscout too", Regex.IsMatch(eng, @"if \(Hybrid\) await Task\.WhenAll\(warps\.Select\(async w => \{ await w\.PrepareWarpscoutAsync\(ct\);"));
 		Ok("wiring: engine stays aether with the scanned endpoint + SNI", eng.Contains("var inj = r == null ? null : WarpscoutPlan.EngineArgs(Name, rawArgs, WsKey, r.Best, r.Sni);") && eng.Contains("args = build(inj); OnWs = true;"));
 		Ok("wiring: method key from WarpscoutPlan.Key", eng.Contains("WsKey = WarpscoutPlan.Key(name, args);"));

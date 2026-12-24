@@ -191,7 +191,7 @@ namespace Rah { static class P {
 			Ok("own: app wiring: the rule gets our engines folder, the real file check and the running-app lookup", te.Contains("OwnLeftovers.Classify(exe, n, Paths.Engines, File.Exists, AppLiveIn)"));
 			Ok("own: app wiring: an app counts as running only by its own exe folder, never an engine", te.Contains("if (Array.IndexOf(EngineNames, p.ProcessName) >= 0) continue;"));
 		}
-		// ── 0.12.0-scan-window (field log 2026-12-21, scan time 10 s: BPB / warpscout scans 11–14 s, pick at 9.5 s; wg-nat64-fi TUN 0/3) ──
+		// ── 0.12.0-scan-window (field log 2026-12-21, scan time 10 s: warpscout scans 11–14 s, pick at 9.5 s; wg-nat64-fi TUN 0/3) ──
 		{
 			Ok("scan window: 10 s → endpoints to the engines by 6.2 s (65 % of the pick at 9.5 s)", ScanWindow.DeliverByMs(ScanLevel.For(10)) == 6175, $"{ScanWindow.DeliverByMs(ScanLevel.For(10))}");
 			Ok("scan window: 20 / 30 s scale with the scan time", ScanWindow.DeliverByMs(ScanLevel.For(20)) == 12675 && ScanWindow.DeliverByMs(ScanLevel.For(30)) == 19175);
@@ -207,57 +207,52 @@ namespace Rah { static class P {
 			{
 				string eng = ReadSrc(sroot, "src/app/Rah/Engines.cs").Replace("\r", "");
 				Ok("scan window wiring: each race's window from the scan time and the race clock", eng.Contains("Func<int?> Window = () => ScanWindow.LeftMs(lv, clock.ElapsedMilliseconds);"));
-				Ok("scan window wiring: BPB gets the window and hands endpoints over early", eng.Contains("turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e));")
-					&& eng.Contains("_ = Candidate.Bpb.ContinueWith(t => bpbFirst.TrySetResult(t.Status == TaskStatus.RanToCompletion ? t.Result : null), TaskScheduler.Default);"));
-				Ok("scan window wiring: WireGuard takes the early BPB hand-over", eng.Contains("var b = BpbFirst ?? Bpb;") && eng.Contains("if (await Task.WhenAny(b, Task.Delay(BpbPlan.WaitMs(Level), ct)) == b) o = b.Result;"));
-				Ok("scan window wiring: BPB NAT64 and warpscout get the window", eng.Contains("onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }") && eng.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }"));
-				Ok("scan window wiring: early BPB task reset per race", eng.Contains("Candidate.Bpb = null; Candidate.BpbFirst = null;"));
+				Ok("scan window wiring: warpscout gets the window", eng.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }"));
+				Ok("0.12.3: no BPB-Warp-Scanner in the race (WireGuard on the app's own scan)", !eng.Contains("BpbWarpScan") && !eng.Contains("ScanGate.Bpb") && !eng.Contains("Candidate.Bpb"));
 				// B: the IPv6 endpoints our engines dial over NAT64 stay outside the TUN (REPRO: only Outline NAT64 excluded its /96s)
 				Ok("NAT64 bypass wiring: TUN excludes every engine IPv6 endpoint of the method (+ Outline's /96s)", eng.Contains("string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + \"/96\").ToArray() : null, c.V6Bypass());"));
 				Ok("NAT64 bypass wiring: the method, hybrid's WARP engines and the upstream all count", eng.Contains("foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))")
-					&& eng.Contains("all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));"));
-				Ok("NAT64 bypass wiring: xray's BPB endpoints kept when it runs on them, dropped when back on aether", eng.Contains("bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray();") && eng.Contains("if (OnBpb) bpbEps = null;"));
+					&& eng.Contains("all.Add(SingBoxConfig.EngineV6Bypass(a, null, Nat64PrefixOf(x.Name)));"));
 				Ok("NAT64 bypass wiring: gateway of wg-nat64 / masque-nat64 / hybrid-wg-nat64 methods", eng.Contains("@\"^(?:hybrid-)?(?:wg|masque)-nat64-([a-z0-9]+)$\"") && eng.Contains("RoutePlan.Nat64Prefixes.FirstOrDefault(g => g.Cc == m.Groups[1].Value).Prefix"));
 			}
 		}
 		// ── 0.12.0-throttle (field log 2026-12-21, build 2b0ce7c): scanners crowd each other; MASQUE→WireGuard fallback counted the scan ──
 		{
 			bool Done(Task t, int ms = 1000) { try { return t.Wait(ms); } catch (AggregateException) { return t.IsCompleted; } }
-			// REPRO Auto, fresh scan: BPB, warpscout and BPB NAT64 all probed at once (BPB NAT64 fi 5 answered in Masque mode, 0 in Auto)
+			// REPRO Auto, fresh scan: three scanners probed at once (BPB NAT64 fi 5 answered in Masque mode, 0 in Auto) — 0.12.3: names generic
 			var g = new ScanGate();
-			g.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, Mode.Auto)); g.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, Mode.Auto)); g.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, Mode.Auto));
-			var n64 = g.EnterAsync(ScanGate.BpbNat64, CancellationToken.None);
-			var bpb = g.EnterAsync(ScanGate.Bpb, CancellationToken.None);
+			g.Plan("s1", 0); g.Plan(ScanGate.Warpscout, 1); g.Plan("s3", 2);
+			var n64 = g.EnterAsync("s3", CancellationToken.None);
+			var s1 = g.EnterAsync("s1", CancellationToken.None);
 			var ws = g.EnterAsync(ScanGate.Warpscout, CancellationToken.None);
-			Ok("throttle: REPRO Auto — at most ScanGate.Cap (2) fresh scans probe at once; the third waits", Done(bpb) && Done(ws) && !Done(n64, 200) && g.Active == 2 && ScanGate.Cap == 2, $"active {g.Active}");
-			bpb.Result.Dispose();
+			Ok("throttle: REPRO Auto — at most ScanGate.Cap (2) fresh scans probe at once; the third waits", Done(s1) && Done(ws) && !Done(n64, 200) && g.Active == 2 && ScanGate.Cap == 2, $"active {g.Active}");
+			s1.Result.Dispose();
 			Ok("throttle: the waiting scan starts as soon as one finishes", Done(n64) && g.Active == 2 && g.Peak == 2, $"active {g.Active} peak {g.Peak}");
-			bpb.Result.Dispose(); // idempotent: a second Dispose frees nothing more
+			s1.Result.Dispose(); // idempotent: a second Dispose frees nothing more
 			Ok("throttle: a slot is freed once", g.Active == 2, $"active {g.Active}");
 			ws.Result.Dispose(); n64.Result.Dispose();
 			Ok("throttle: all done → nothing active", g.Active == 0);
 			// the mode's own scanner goes first: a later-priority scan does not jump ahead of one that has not started yet
 			var g2 = new ScanGate();
-			g2.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, Mode.Masque)); g2.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, Mode.Masque));
-			var early = g2.EnterAsync(ScanGate.Bpb, CancellationToken.None);
+			g2.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, Mode.Masque)); g2.Plan("other", ScanGate.Priority("other", Mode.Masque));
+			var early = g2.EnterAsync("other", CancellationToken.None);
 			Ok("throttle: a lower-priority scan waits while the mode's first scanner has not started", !Done(early, 200));
 			var first = g2.EnterAsync(ScanGate.Warpscout, CancellationToken.None);
 			Ok("throttle: once it started, the next one runs beside it (cap 2)", Done(first) && Done(early) && g2.Active == 2);
 			first.Result.Dispose(); early.Result.Dispose();
-			var g3 = new ScanGate(); g3.Plan(ScanGate.Bpb, 0); g3.Plan(ScanGate.Warpscout, 1);
+			var g3 = new ScanGate(); g3.Plan("cached", 0); g3.Plan(ScanGate.Warpscout, 1);
 			var w3 = g3.EnterAsync(ScanGate.Warpscout, CancellationToken.None);
-			g3.Done(ScanGate.Bpb); // BPB had this network's cache: no scan
+			g3.Done("cached"); // that scanner had this network's cache: no scan
 			Ok("throttle: a cached scanner (Done without a scan) never holds the others back", Done(w3) && g3.Active == 1);
 			w3.Result.Dispose();
-			Ok("throttle: priorities — Masque: warpscout first; Auto/WireGuard: BPB first; BPB NAT64 last",
-				ScanGate.Priority(ScanGate.Warpscout, Mode.Masque) < ScanGate.Priority(ScanGate.Bpb, Mode.Masque) && ScanGate.Priority(ScanGate.Bpb, Mode.Masque) < ScanGate.Priority(ScanGate.BpbNat64, Mode.Masque)
-				&& ScanGate.Priority(ScanGate.Bpb, Mode.Auto) < ScanGate.Priority(ScanGate.Warpscout, Mode.Auto) && ScanGate.Priority(ScanGate.Warpscout, Mode.Auto) < ScanGate.Priority(ScanGate.BpbNat64, Mode.Auto)
-				&& ScanGate.Priority(ScanGate.Bpb, Mode.WireGuard) < ScanGate.Priority(ScanGate.BpbNat64, Mode.WireGuard));
-			// Masque mode: BPB NAT64 serves only the delayed WireGuard fallback → it starts after warpscout is done, even with a free slot
+			Ok("throttle: priorities — warpscout first in every mode (0.12.3: the only scanner of the gate), anything else after it",
+				ScanGate.Priority(ScanGate.Warpscout, Mode.Masque) == 0 && ScanGate.Priority(ScanGate.Warpscout, Mode.Auto) == 0 && ScanGate.Priority(ScanGate.Warpscout, Mode.WireGuard) == 0
+				&& ScanGate.Priority("other", Mode.Masque) > ScanGate.Priority(ScanGate.Warpscout, Mode.Masque) && ScanGate.Priority("other", Mode.Auto) > 0);
+			// a fallback-only scan starts after the primary is done, even with a free slot
 			var g4 = new ScanGate();
-			g4.Plan(ScanGate.Warpscout, 0); g4.Plan(ScanGate.BpbNat64, 2, true);
+			g4.Plan(ScanGate.Warpscout, 0); g4.Plan("fallback", 2, true);
 			var p4 = g4.EnterAsync(ScanGate.Warpscout, CancellationToken.None);
-			var f4 = g4.EnterAsync(ScanGate.BpbNat64, CancellationToken.None);
+			var f4 = g4.EnterAsync("fallback", CancellationToken.None);
 			Ok("throttle: a fallback-only scan waits for the primary's scan even with a free slot", Done(p4) && !Done(f4, 200) && g4.Active == 1);
 			p4.Result.Dispose();
 			Ok("throttle: …and starts when the primary's scan is done", Done(f4));
@@ -302,32 +297,23 @@ namespace Rah { static class P {
 			Ok("throttle: a finished ping keeps its value (-1 = really no answer)", RaceJudge.PingResult(true, -1) == -1 && RaceJudge.PingResult(true, 123) == 123 && RaceJudge.PingText(-1) == null && RaceJudge.PingText(123) == null);
 			var jn = new RaceJudge(false); var en1 = jn.Connected("masque-nat64-fi", true, S(17)); en1.Ping = RaceJudge.PingNotMeasured; var en2 = jn.Connected("wg-nat64-fi", true, S(17.5)); en2.Ping = 300;
 			Ok("throttle: an unmeasured ping sorts like an unknown one (never ahead of a measured ping)", jn.PingWinner(new List<RaceJudge.Entry> { en1, en2 }) == en2);
-			// wiring (source checks; mutated by tools/racemutants.ps1 'eng' / 'wsscan' / 'bpbscan')
+			// wiring (source checks; mutated by tools/racemutants.ps1 'eng' / 'wsscan')
 			string troot = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
 			while (troot != null && !System.IO.File.Exists(System.IO.Path.Combine(troot, "src/app/Rah/Engines.cs"))) troot = System.IO.Path.GetDirectoryName(troot);
 			string te = troot == null ? "" : ReadSrc(troot, "src/app/Rah/Engines.cs").Replace("\r", "");
 			string tw = troot == null ? "" : ReadSrc(troot, "src/app/Rah/WarpscoutScan.cs").Replace("\r", "");
-			string tb = troot == null ? "" : ReadSrc(troot, "src/app/Rah/BpbWarpScan.cs").Replace("\r", "");
 			Ok("throttle wiring: RaceAsync plans every scanner on one gate before any turn is given",
-				te.Contains("gate.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, mode));") && te.Contains("gate.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, mode));")
-				&& te.Contains("gate.Plan(ScanGate.BpbNat64, ScanGate.Priority(ScanGate.BpbNat64, mode), n64FallbackOnly);")
+				te.Contains("gate.Plan(ScanGate.Warpscout, ScanGate.Priority(ScanGate.Warpscout, mode));")
 				&& te.IndexOf("plannedAll.TrySetResult(true);") > te.IndexOf("gate.Plan(ScanGate.Warpscout,") && te.Contains("await plannedAll.Task.ConfigureAwait(false); return await gate.EnterAsync(scanner, t)"));
 			Ok("throttle wiring: each scanner takes its turn and frees it when it ends",
-				te.Contains("turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e)); } finally { gate.Done(ScanGate.Bpb); }") && te.Contains("turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }")
-				&& te.Contains("finally { gate.Done(ScanGate.BpbNat64); n64Board.Close(); }") && te.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }") && te.Contains("finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }"));
-			Ok("throttle wiring: BPB NAT64 that only serves the MASQUE fallback is fallback-only",
-				te.Contains("n64FallbackOnly = planned.Any(c => c.BpbNat64Cc != null) && planned.Where(c => c.BpbNat64Cc != null).All(c => c.FallbackNote != null);"));
+				te.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }") && te.Contains("finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }"));
 			Ok("throttle wiring: scanners probe only in their turn; cache hits never wait",
 				tw.Contains("var slot = turn == null || run.Count == 0 ? null : await turn(ct).ConfigureAwait(false);") && tw.Contains("finally { slot?.Dispose(); }")
-				&& tw.IndexOf("await turn(") > tw.IndexOf("if (toScan.Count == 0) return o;")
-				&& tb.Split(new[] { "using var slot = turn == null ? null : await turn(ct).ConfigureAwait(false);" }, StringSplitOptions.None).Length == 3
-				&& tb.IndexOf("await turn(") > tb.IndexOf("if (!fresh && Cached(uplinkId) is Outcome cached)") && tb.LastIndexOf("await turn(") > tb.IndexOf("if (todo.Count == 0) { r.Ms = sw.ElapsedMilliseconds; return r; }"));
+				&& tw.IndexOf("await turn(") > tw.IndexOf("if (toScan.Count == 0) return o;"));
 			Ok("throttle wiring: per-key results as soon as known (cache hit at once, scan when its job ends)",
-				tw.Contains("Sni = o.Sni }; onKey?.Invoke(kc);") && tw.Contains("			if (!early) onKey?.Invoke(kr); // 0.12.0-scan-window: an early hand-over already went to the engine\n") && tb.Contains("r.ByCc[g.Cc] = c; onGateway?.Invoke(g.Cc, c);") && tb.Contains("r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);"));
-			Ok("throttle wiring: MASQUE / WireGuard-on-NAT64 engines take their own key's result and count their wait from the scan's turn",
-				te.Contains("var key = board.For(WsKey);") && te.Contains("await Task.WhenAny(key, Gate?.Started(ScanGate.Warpscout) ?? Task.CompletedTask).ConfigureAwait(false);")
-				&& te.Contains("var g = Nat64Board.For(BpbNat64Cc);") && te.Contains("await Task.WhenAny(g, Gate?.Started(ScanGate.BpbNat64) ?? Task.CompletedTask).ConfigureAwait(false);")
-				&& te.Contains("await Task.WhenAny(b, Gate?.Started(ScanGate.Bpb) ?? Task.CompletedTask).ConfigureAwait(false);"));
+				tw.Contains("Sni = o.Sni }; onKey?.Invoke(kc);") && tw.Contains("			if (!early) onKey?.Invoke(kr); // 0.12.0-scan-window: an early hand-over already went to the engine\n"));
+			Ok("throttle wiring: MASQUE engines take their own key's result and count their wait from the scan's turn",
+				te.Contains("var key = board.For(WsKey);") && te.Contains("await Task.WhenAny(key, Gate?.Started(ScanGate.Warpscout) ?? Task.CompletedTask).ConfigureAwait(false);"));
 			Ok("throttle wiring: the fallback waits on FallbackClock (primaries' scan end), the race logs it when it really starts",
 				te.Contains("if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }")
 				&& te.Contains("ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0;") && te.Contains("c.Primaries = all.Where(p => p.FallbackNote == null).ToList();")
@@ -879,9 +865,8 @@ namespace Rah { static class P {
 				Ok("e203 wiring: demotion forgets the network's scan cache on disk and cuts the method for 10 min only when there are alternatives",
 					iD > 0 && eng.IndexOf("if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now);", iD) > iD && eng.IndexOf("var m = ForgetScanCache(c, uplink);", iD) > iD);
 				int iF = eng.IndexOf("internal static string ForgetScanCache(");
-				Ok("e203 wiring: ForgetScanCache covers BPB, BPB-NAT64, warpscout and scan-cache.txt",
-					iF > 0 && eng.IndexOf("BpbWarpScan.Forget(uplink) ?", iF) > iF && eng.IndexOf("BpbWarpScan.Forget(uplink, cc) ?", iF) > iF
-					&& eng.IndexOf("WarpscoutScan.Forget(uplink, ws) ?", iF) > iF && eng.IndexOf("EndpointScan.ForgetPeer(a.ScanKey, ep) ?", iF) > iF);
+				Ok("e203 wiring: ForgetScanCache covers warpscout and scan-cache.txt (0.12.3: no BPB caches)",
+					iF > 0 && eng.IndexOf("WarpscoutScan.Forget(uplink, ws) ?", iF) > iF && eng.IndexOf("EndpointScan.ForgetPeer(a.ScanKey, ep) ?", iF) > iF);
 				Ok("e203 wiring: recovery's in-tunnel check uses the method-type window",
 					eng.Contains("internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, a.Hybrid || (a.Outline && !a.Psiphon)), 0);"));
 			}
@@ -1184,7 +1169,7 @@ namespace Rah { static class P {
 					e2.Contains("var tests = finalists.Select(e => RaceProbe.Phase2Async(got[e], byEntry[e].Port, dMs, bMs, capMs, hard.Token,")
 					&& e2.Contains("foreach (var e in finalists) judge.Scored(e, got[e].Delays, got[e].BwBytes, got[e].BwBytes > 0 ? got[e].BwMs : bMs);")
 					&& !e2.Contains("judge.Scored(kv.Key, new List<int>(), 0, bMs)")
-					&& e2.Contains("targets: RaceProbe.BwTargetsFor(byEntry[e].BpbExit)))).ToList();"));
+					&& e2.Contains("(p, ms, t) => RaceProbe.BandwidthAsync(p, ms, t))).ToList();"));
 				Ok("Q2 wiring: a short grace past the cap only while a delay test is still returning", e2.Contains("if (got.Values.Any(r => !r.DelayDone)) try { await Task.WhenAny(Task.WhenAll(tests), Task.Delay(RaceProbe.Phase2GraceMs, ct)); }") && RaceProbe.Phase2GraceMs <= 300);
 			}
 			cts.Cancel();

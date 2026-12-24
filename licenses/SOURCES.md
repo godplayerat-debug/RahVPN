@@ -18,9 +18,7 @@ Font Vazirmatn: SIL OFL 1.1 (`Vazirmatn-font.LICENSE-OFL-1.1.txt`).
 Iran rule-sets `geoip-ir.srs` / `geosite-ir.srs`: Chocolate4U/Iran-sing-box-rules (GPL-3.0), branch `rule-set`
 (https://github.com/Chocolate4U/Iran-sing-box-rules); geosite-ir.srs is byte-identical to it, geoip-ir.srs an earlier build.
 Country flags (`flags/*.png`, 80 px): flagcdn.com / Flagpedia.net, public domain (https://flagpedia.net/about).
-Ported methods / lists: BPB-Warp-Scanner (GPL-3.0), SenPaiScanner (MIT), Free-v2ray-Configs (MIT) — see their NOTICE files.
-Bundled worker script (deployed only to the user's own Cloudflare account, «پنل‌ها»): BPB-Worker-Panel v5.1.1 `worker.js` (GPL-3.0,
-`BPB-Worker-Panel.LICENSE-GPL-3.0.txt`, `BPB-Worker-Panel.NOTICE.md`), https://github.com/bia-pain-bache/BPB-Worker-Panel/tree/v5.1.1
+Ported methods / lists: SenPaiScanner (MIT), Free-v2ray-Configs (MIT) — see their NOTICE files.
 
 Service terms are separate from code licences: the Psiphon network (Psiphon Inc.) and Cloudflare WARP are third-party services,
 and the «کانفیگ رایگان» servers belong to other people.

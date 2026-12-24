@@ -69,7 +69,8 @@ foreach ($blk in $blocks) {
     }
   }
 }
-Ok 'the sharded mutant calls were found (pro, bpb, tel)' ($nShard -ge 3) "$nShard"
+Ok 'the sharded mutant calls were found (pro, tel; 0.12.3: no bpb)' ($nShard -ge 2) "$nShard"
+Ok '0.12.3: no BPB-Warp-Scanner shards / suite left' (-not $rawWf.Contains('bpbmutants') -and -not $gateSrc.Contains("n = 'bpb'"))
 if ($script:fail -gt 0) { "FAILED $script:fail"; exit 1 }
 'ALL OK'
 exit 0

@@ -28,7 +28,8 @@ internal sealed class PanelsPage : Panel
 		scroll.Content.Controls.Add(flow);
 		flow.Layout += (s, e) => Fit();
 		Head(Title, 12f);
-		var note = new Label { Text = EmptyNote, AutoSize = true, MaximumSize = new Size(RowWidth, 0), Font = Theme.F(9f), ForeColor = Theme.Dim, Margin = new Padding(0, 6, 0, 4), Name = "panelsEmpty" };
+		var note = new Label { Text = EmptyNote, AutoSize = true, MinimumSize = new Size(RowWidth, 0), MaximumSize = new Size(RowWidth, 0), // full row width (same margins as later panel rows)
+			 Font = Theme.F(9f), ForeColor = Theme.Dim, Margin = new Padding(0, 6, 0, 4), Name = "panelsEmpty" };
 		flow.Controls.Add(note);
 	}
 

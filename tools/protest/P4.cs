@@ -1,9 +1,7 @@
-// 0.12.2-pro-panels part 4 (owner field log 2026-12-23 18:10–18:28, Windows 0.12.2+0b4965a): «کانفیگ‌های BPB» stage 1 8/8 then stage 2 0/8 → E139 with
-// no reason in the log (2e8a579 had 8/8 on the same panel; no stage-2 code changed in between), and an «اتصال» that was silent for 15 min and then
-// ended in E102 (the PC slept). Covered here: the stage-2 failure reasons (FreeProbe.Fail / WhyText / WhySummary, log line + «انتخاب کانفیگ» row),
-// FreeProbe.BpbProbeAsync (the non-Cloudflare 204 is enough; the Cloudflare trace only adds the exit country), the BPB scan's own port range +
-// FreeConfig.PickScanBase, BPB downloads without Cloudflare hosts (RaceProbe.BpbBwTargets), SuspendWatch, and the stamped log (MainForm.LogAt).
-// Mutants: tools/promutants.ps1 (FreeConfigScan.cs / FreeConfig.cs / BpbPanel.cs / RaceProbe.cs / RaceJudge.cs compiled in; Engines.cs / MainForm.cs text).
+// 0.12.2-pro-panels part 4, kept in 0.12.3 without BPB (owner field log 2026-12-23 18:10–18:28): stage-2 failure reasons of the free-config
+// pick (FreeProbe.Fail / WhyText / WhySummary, log line + per-config outcome), the scan's port range that moves when busy
+// (FreeConfig.PickScanBase), SuspendWatch (the PC slept during «اتصال»), and the stamped log (MainForm.LogAt).
+// Mutants: tools/promutants.ps1 (FreeConfigScan.cs / FreeConfig.cs / RaceJudge.cs compiled in; Engines.cs / MainForm.cs text).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -58,7 +56,7 @@ namespace Rah
 									if (how == Bad.Only204Late) await Task.Delay(lateMs);
 									await s.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"));
 								}
-								await Task.Delay(-1); // like a BPB worker: never closes (Silent: never answers either)
+								await Task.Delay(-1); // never closes (Silent: never answers either)
 							}
 							catch { }
 						});
@@ -67,9 +65,10 @@ namespace Rah
 			}
 			public void Dispose() { try { l.Stop(); } catch { } lock (keep) foreach (var c in keep) try { c.Close(); } catch { } }
 		}
+		/// <summary>A scan base other than the free-config default (another caller of FreeConfigScan), for the port-move checks.</summary>
+		const int OtherBase = 46600;
 		static int DeadPort() { var t = new TcpListener(IPAddress.Loopback, 0); t.Start(); int p = ((IPEndPoint)t.LocalEndpoint).Port; t.Stop(); return p; }
-		const string OneBpb = "vless://11111111-2222-4333-8444-555555555555@104.16.1.1:443?encryption=none&security=tls&sni=a.workers.dev&type=ws&host=a.workers.dev&path=%2Fvl%2Fx#1";
-
+		
 		static async Task Pro4(string root)
 		{
 			Console.WriteLine("── stage 2: why a probe got no answer (field log 18:26, 0/8 without a reason) ──");
@@ -88,13 +87,13 @@ namespace Rah
 				var rc = await TraceWhy(Bad.RefuseConnect);
 				Ok("SOCKS CONNECT refused → «xray»", rc == "!xray", rc ?? "null");
 				var cl = await TraceWhy(Bad.CloseAfterConnect);
-				Ok("server side closed without an answer (wrong UUID / path, worker blocked) → «closed»", cl == "!closed" && FreeProbe.WhyText(cl).Contains("بی‌جواب بست"), cl ?? "null");
+				Ok("server side closed without an answer (wrong UUID / path, server blocked) → «closed»", cl == "!closed" && FreeProbe.WhyText(cl).Contains("بی‌جواب بست"), cl ?? "null");
 				var sw = System.Diagnostics.Stopwatch.StartNew();
 				var si = await TraceWhy(Bad.Silent, 1200);
-				Ok("no answer in time (dead proxy IP, filtered route) → «timeout», within the time given", si == "!timeout" && FreeProbe.WhyText(si).Contains("مهلت") && sw.ElapsedMilliseconds < 3000, $"{si} {sw.ElapsedMilliseconds} ms");
+				Ok("no answer in time (filtered route) → «timeout», within the time given", si == "!timeout" && FreeProbe.WhyText(si).Contains("مهلت") && sw.ElapsedMilliseconds < 3000, $"{si} {sw.ElapsedMilliseconds} ms");
 				sw.Restart();
 				var st = await TraceWhy(Bad.Status403, 2500);
-				Ok("HTTP 403 from a worker that keeps the socket open → «http 403» at once, not a timeout", st == "!http 403" && FreeProbe.WhyText(st).Contains("HTTP 403") && sw.ElapsedMilliseconds < 1500, $"{st} {sw.ElapsedMilliseconds} ms");
+				Ok("HTTP 403 from a proxy that keeps the socket open → «http 403» at once, not a timeout", st == "!http 403" && FreeProbe.WhyText(st).Contains("HTTP 403") && sw.ElapsedMilliseconds < 1500, $"{st} {sw.ElapsedMilliseconds} ms");
 				using (var s = new BadSocks(Bad.Status403))
 				{
 					var g = await FreeProbe.Gen204WhyAsync(s.Port, 1500, CancellationToken.None);
@@ -114,36 +113,7 @@ namespace Rah
 				Ok("WhySummary: nothing → null", FreeConfigScan.WhySummary(new string[0]) == null && FreeConfigScan.WhySummary(null) == null);
 			}
 
-			Console.WriteLine("── BPB stage-2 probe: the non-Cloudflare 204 decides ──");
-			{
-				using (var s = new BadSocks(Bad.Only204))
-				{
-					var sw = System.Diagnostics.Stopwatch.StartNew();
-					var r = await FreeProbe.BpbProbeAsync(s.Port, 4000, BpbPanel.WorkerLoc, CancellationToken.None);
-					Ok("REPRO 18:26: 204 answers, the Cloudflare trace never does (proxy IP dead) → passes with the worker's exit «CF»", r.Ms >= 0 && r.Loc == "CF" && sw.ElapsedMilliseconds < 4000, $"{r.Ms} {r.Loc} {sw.ElapsedMilliseconds} ms");
-				}
-				using (var s = new FakeSocks(q => q.Contains("GET /generate_204 ") ? Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n") : Http("200 OK", TraceBody)))
-				{
-					var r = await FreeProbe.BpbProbeAsync(s.Port, 4000, BpbPanel.WorkerLoc, CancellationToken.None);
-					Ok("both answer → the trace's exit country", r.Ms >= 0 && r.Loc == "DE", $"{r.Ms} {r.Loc}");
-				}
-				using (var s = new BadSocks(Bad.Silent))
-				{
-					var r = await FreeProbe.BpbProbeAsync(s.Port, 1200, BpbPanel.WorkerLoc, CancellationToken.None);
-					Ok("neither answers → failure code with both sides", r.Ms < 0 && r.Loc == "!204:timeout|trace:timeout", r.Loc ?? "null");
-				}
-				{
-					var r = await FreeProbe.BpbProbeAsync(DeadPort(), 5000, BpbPanel.WorkerLoc, CancellationToken.None);
-					Ok("scan port dead → «socks» on both sides", r.Ms < 0 && r.Loc == "!204:socks|trace:socks", r.Loc ?? "null");
-				}
-				using (var s = new BadSocks(Bad.Status403))
-				{
-					var r = await FreeProbe.BpbProbeAsync(s.Port, 1500, BpbPanel.WorkerLoc, CancellationToken.None);
-					Ok("worker answers 403 to both → «http 403» named", r.Ms < 0 && FreeProbe.WhyText(r.Loc) == "204 گوگل: جواب HTTP 403؛ trace کلادفلر: جواب HTTP 403", r.Loc ?? "null");
-				}
-			}
-
-			Console.WriteLine("── stage 2 through the real probe: reason in the log line and the «انتخاب کانفیگ» row ──");
+			Console.WriteLine("── stage 2 through the real probe: reason in the log line and the per-config outcome ──");
 			foreach (var (how, want) in new (Bad?, string)[] { (Bad.CloseAfterConnect, "سرور اتصال را بی‌جواب بست"), (Bad.Status403, "جواب HTTP 403"), (null, "Xray اسکن روی پورت محلی در دسترس نبود") })
 			{
 				BadSocks s = how != null ? new BadSocks(how.Value) : null;
@@ -152,14 +122,14 @@ namespace Rah
 					int port = s?.Port ?? DeadPort(); var probed = new List<int>();
 					var sio = new FreeConfigScan.Io
 					{
-						Dir = Tmp("why"), Get = (u, ms, ct) => Task.FromResult<string>(null), Handshake = (h, p, sni, ms, ct) => Task.FromResult(20), StartXray = (c, l) => null,
-						Probe = (p, ms, ct) => { lock (probed) probed.Add(p); return FreeProbe.BpbProbeAsync(p, Math.Min(ms, how == null ? 5000 : 1200), BpbPanel.WorkerLoc, ct); },
+						Dir = Tmp("why"), Get = (u, ms, ct) => Task.FromResult(FreeLink("104.16.1.1")), Handshake = (h, p, sni, ms, ct) => Task.FromResult(20), StartXray = (c, l) => null,
+						Probe = (p, ms, ct) => { lock (probed) probed.Add(p); return FreeProbe.TraceAsync(p, Math.Min(ms, how == null ? 5000 : 1200), ct); },
 						Download = (p, ms, ct) => Task.FromResult((0L, 0)), ScanBase = port, PortFree = _ => true,
 					};
-					var o = await FreeConfigScan.RunAsync(sio, "", FreeConfig.For(15, 0, false), CancellationToken.None, FreeConfig.ParseAll(OneBpb), 2);
+					var o = await FreeConfigScan.RunAsync(sio, "", FreeConfig.For(15, 0, false), CancellationToken.None, 2);
 					var line = o.Lines.FirstOrDefault(x => x.Contains("علت جواب نگرفتن مرحلهٔ ۲")) ?? "";
 					Ok($"{how?.ToString() ?? "no scan xray"}: log «علت جواب نگرفتن مرحلهٔ ۲: 1× …{want}»", line.Contains("1× ") && line.Contains(want), line);
-					Ok($"{how?.ToString() ?? "no scan xray"}: row reason «از داخل Xray جواب نداد (… {want})»", o.Tried.Count == 1 && o.Tried[0].Ms < 0 && o.Tried[0].Why.StartsWith("از داخل Xray جواب نداد (") && o.Tried[0].Why.Contains(want), o.Tried.FirstOrDefault().Why ?? "");
+					Ok($"{how?.ToString() ?? "no scan xray"}: outcome reason «از داخل Xray جواب نداد (… {want})»", o.Tried.Count == 1 && o.Tried[0].Ms < 0 && o.Tried[0].Why.StartsWith("از داخل Xray جواب نداد (") && o.Tried[0].Why.Contains(want), o.Tried.FirstOrDefault().Why ?? "");
 					Ok($"{how?.ToString() ?? "no scan xray"}: probes went to the scan's own port", probed.Count > 0 && probed.All(p => p == port), string.Join(",", probed));
 				}
 				finally { s?.Dispose(); }
@@ -167,9 +137,10 @@ namespace Rah
 			{
 				// stage 2 ended early with enough configs: the probes cut then are not failures
 				int calls = 0;
+				string links6 = string.Join("\n", Enumerable.Range(1, 6).Select(k => FreeLink("104.16.1." + k, k.ToString())));
 				var sio = new FreeConfigScan.Io
 				{
-					Dir = Tmp("why"), Get = (u, ms, ct) => Task.FromResult<string>(null), Handshake = (h, p, sni, ms, ct) => Task.FromResult(20), StartXray = (c, l) => null, PortFree = _ => true,
+					Dir = Tmp("why"), Get = (u, ms, ct) => Task.FromResult(links6), Handshake = (h, p, sni, ms, ct) => Task.FromResult(20), StartXray = (c, l) => null, PortFree = _ => true,
 					Probe = async (p, ms, ct) =>
 					{
 						Interlocked.Increment(ref calls);
@@ -179,12 +150,11 @@ namespace Rah
 					},
 					Download = (p, ms, ct) => Task.FromResult((300000L, 400)),
 				};
-				var links = FreeConfig.ParseAll(string.Join("\n", Enumerable.Range(1, 6).Select(k => OneBpb.Replace("104.16.1.1", "104.16.1." + k).Replace("#1", "#" + k))));
-				var o = await FreeConfigScan.RunAsync(sio, "", FreeConfig.For(15, 0, false), CancellationToken.None, links, 1);
+				var o = await FreeConfigScan.RunAsync(sio, "", FreeConfig.For(15, 0, false), CancellationToken.None, 1);
 				Ok("early stop with 4 good configs: no «علت…» line for the probes cut then", o.Ranked.Count >= 1 && !o.Lines.Any(x => x.Contains("علت جواب نگرفتن")), string.Join(" | ", o.Lines));
 			}
 
-			Console.WriteLine("── scan ports: BPB apart from the free configs; a busy range moves up ──");
+			Console.WriteLine("── scan ports: a busy range moves up ──");
 			{
 				Ok("PickScanBase: all free → the wanted base", FreeConfig.PickScanBase(46600, 8, _ => true) == 46600);
 				Ok("PickScanBase: one busy port in the range → next range up", FreeConfig.PickScanBase(46600, 8, p => p != 46607) == 46600 + FreeConfig.ScanRangeStep);
@@ -195,9 +165,8 @@ namespace Rah
 				Ok("PickScanBase: null check = all free", FreeConfig.PickScanBase(46100, 4, null) == 46100);
 				// every port a scan of up to 48 configs (FreeConfig.For: Stage2Count ≤ 48) can take, moved ranges included
 				IEnumerable<int> All(int b) => Enumerable.Range(0, FreeConfig.ScanRangeTries).SelectMany(k => Enumerable.Range(b + k * FreeConfig.ScanRangeStep, 48));
-				var fr = new HashSet<int>(All(FreeConfig.ScanBasePort)); var bp = new HashSet<int>(All(BpbPanel.ScanBasePort));
-				Ok("BPB scan ports never overlap the free-config scan's (moved ranges included)", BpbPanel.ScanBasePort != FreeConfig.ScanBasePort && !fr.Overlaps(bp), $"{BpbPanel.ScanBasePort} vs {FreeConfig.ScanBasePort}");
-				Ok("scan ports clear of the engine / route ports", !fr.Concat(bp).Any(p => new[] { FreeConfig.EnginePort, BpbPanel.EnginePort, 10892, 10894 }.Contains(p)) && bp.Max() < 65535);
+				var fr = new HashSet<int>(All(FreeConfig.ScanBasePort));
+				Ok("scan ports clear of the engine / route ports", !fr.Any(p => new[] { FreeConfig.EnginePort, 10892, 10894, 10898 }.Contains(p)) && fr.Max() < 65535);
 				Ok("a range step holds the largest stage 2", FreeConfig.ScanRangeStep >= 48 && FreeConfig.For(0, 0, true).Stage2Count <= 48);
 				Ok("real port check: a held port is busy, a released one free", ((Func<bool>)(() => { var t = new TcpListener(IPAddress.Loopback, 0); t.Start(); int p = ((IPEndPoint)t.LocalEndpoint).Port; bool busy = !FreeConfig.PortFreeNow(p); t.Stop(); return busy && FreeConfig.PortFreeNow(p); }))());
 
@@ -205,30 +174,24 @@ namespace Rah
 				var probed = new List<int>(); var dls = new List<int>(); string cfgText = null;
 				var sio = new FreeConfigScan.Io
 				{
-					Dir = Tmp("ports"), Get = (u, ms, ct) => Task.FromResult<string>(null), Handshake = (h, p, sni, ms, ct) => Task.FromResult(20),
-					StartXray = (c, l) => { cfgText = File.ReadAllText(c); return null; }, ScanBase = BpbPanel.ScanBasePort, PortFree = p => p != BpbPanel.ScanBasePort,
+					Dir = Tmp("ports"), Get = (u, ms, ct) => Task.FromResult(FreeLink("104.16.1.1")), Handshake = (h, p, sni, ms, ct) => Task.FromResult(20),
+					StartXray = (c, l) => { cfgText = File.ReadAllText(c); return null; }, ScanBase = OtherBase, PortFree = p => p != OtherBase,
 					Probe = (p, ms, ct) => { lock (probed) probed.Add(p); return Task.FromResult((30, "DE")); },
 					Download = (p, ms, ct) => { lock (dls) dls.Add(p); return Task.FromResult((300000L, 400)); },
 				};
-				var o = await FreeConfigScan.RunAsync(sio, "", FreeConfig.For(15, 0, false), CancellationToken.None, FreeConfig.ParseAll(OneBpb), 1);
-				int moved = BpbPanel.ScanBasePort + FreeConfig.ScanRangeStep;
-				Ok("busy BPB scan port → scan xray config on the next range", cfgText != null && cfgText.Contains("\"port\":" + moved) && !cfgText.Contains("\"port\":" + BpbPanel.ScanBasePort + ","), cfgText ?? "null");
-				Ok("busy BPB scan port → probes and the download on the next range", probed.Count > 0 && probed.All(p => p == moved) && dls.Count > 0 && dls.All(p => p == moved), string.Join(",", probed) + " / " + string.Join(",", dls));
-				Ok("busy scan port said in the log", o.Lines.Any(x => x.Contains($"پورت‌های اسکن {BpbPanel.ScanBasePort}… گرفته بود؛ اسکن روی {moved}…")), string.Join(" | ", o.Lines));
+				var o = await FreeConfigScan.RunAsync(sio, "", FreeConfig.For(15, 0, false), CancellationToken.None, 1);
+				int moved = OtherBase + FreeConfig.ScanRangeStep;
+				Ok("busy scan port → scan xray config on the next range", cfgText != null && cfgText.Contains("\"port\":" + moved) && !cfgText.Contains("\"port\":" + OtherBase + ","), cfgText ?? "null");
+				Ok("busy scan port → probes and the download on the next range", probed.Count > 0 && probed.All(p => p == moved) && dls.Count > 0 && dls.All(p => p == moved), string.Join(",", probed) + " / " + string.Join(",", dls));
+				Ok("busy scan port said in the log", o.Lines.Any(x => x.Contains($"پورت‌های اسکن {OtherBase}… گرفته بود؛ اسکن روی {moved}…")), string.Join(" | ", o.Lines));
 				var sio2 = new FreeConfigScan.Io
 				{
-					Dir = Tmp("ports"), Get = (u, ms, ct) => Task.FromResult<string>(null), Handshake = (h, p, sni, ms, ct) => Task.FromResult(20), StartXray = (c, l) => null, PortFree = _ => true,
+					Dir = Tmp("ports"), Get = (u, ms, ct) => Task.FromResult(FreeLink("104.16.1.1")), Handshake = (h, p, sni, ms, ct) => Task.FromResult(20), StartXray = (c, l) => null, PortFree = _ => true,
 					Probe = (p, ms, ct) => { lock (probed) probed.Add(p); return Task.FromResult((30, "DE")); }, Download = (p, ms, ct) => Task.FromResult((300000L, 400)),
 				};
 				probed.Clear();
-				var o2 = await FreeConfigScan.RunAsync(sio2, "", FreeConfig.For(15, 0, false), CancellationToken.None, FreeConfig.ParseAll(OneBpb), 1);
+				var o2 = await FreeConfigScan.RunAsync(sio2, "", FreeConfig.For(15, 0, false), CancellationToken.None, 1);
 				Ok("free-config scan keeps its own base 46100 (unchanged)", new FreeConfigScan.Io().ScanBase == FreeConfig.ScanBasePort && FreeConfig.ScanBasePort == 46100 && probed.All(p => p == 46100) && !o2.Lines.Any(x => x.Contains("پورت‌های اسکن")));
-			}
-
-			Console.WriteLine("── BPB downloads: no Cloudflare host ──");
-			{
-				Ok("BpbBwTargets: no Cloudflare host, still a target", RaceProbe.BpbBwTargets.Length >= 2 && RaceProbe.BpbBwTargets.All(t => !t.Host.Contains("cloudflare", StringComparison.OrdinalIgnoreCase)), string.Join(",", RaceProbe.BpbBwTargets.Select(t => t.Host)));
-				Ok("BwTargetsFor: BPB → BpbBwTargets, others → the 0.11.5 list (speed.cloudflare.com first, unchanged)", RaceProbe.BwTargetsFor(true) == RaceProbe.BpbBwTargets && RaceProbe.BwTargetsFor(false) == RaceProbe.BwTargets && RaceProbe.BwTargets[0].Host == "speed.cloudflare.com" && RaceProbe.BwTargets.Length == RaceProbe.BpbBwTargets.Length + 1);
 			}
 
 			Console.WriteLine("── SuspendWatch: the PC slept during «اتصال» (field log 18:10, 15 min silent then E102) ──");
@@ -260,12 +223,9 @@ namespace Rah
 				Ok("real clocks (off Windows: the same clock) → no sleep", real.SuspendedMs < 1000 && real.NewSleepNote() == null, real.SuspendedMs.ToString());
 			}
 
-			Console.WriteLine("── app wiring (text): BPB io, race, sleep note, stamped log ──");
+			Console.WriteLine("── app wiring (text): free-config io, race sleep note, stamped log ──");
 			{
 				string eng = Src(root, "src/app/Rah/Engines.cs"), mf = Src(root, "src/app/Rah/MainForm.cs");
-				Ok("engine: BPB scan on its own port range", eng.Contains("\t\tvar io = RealFreeIo(dir);\n") && eng.Contains("\t\tio.ScanBase = BpbPanel.ScanBasePort;\n"));
-				Ok("engine: BPB stage-3 download without Cloudflare hosts", eng.Contains("io.Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct, targets: RaceProbe.BwTargetsFor(true));"));
-				Ok("engine: race phase 2 bandwidth of a BPB candidate without Cloudflare hosts", eng.Contains("(p, ms, t) => RaceProbe.BandwidthAsync(p, ms, t, targets: RaceProbe.BwTargetsFor(byEntry[e].BpbExit)))).ToList();"));
 				Ok("engine: free configs keep the plain trace probe and the 0.11.5 download", eng.Contains("Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),\n\t\tDownload = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));
 				Ok("engine: the race watches for sleep and says it in the log", eng.Contains("var sleepWatch = new SuspendWatch();") && eng.Contains("if (sleepWatch.NewSleepNote() is string slept) log.Report(slept);\n\t\t\t\tif (left <= TimeSpan.Zero)"));
 				Ok("ui: a log line keeps the time it was reported", mf.Contains("void Log(string m) => LogAt(m, DateTime.Now);") && mf.Contains("BeginInvoke(new Action(() => LogAt(m, at)))") && mf.Contains("logBox.AppendText($\"{at:HH:mm:ss}  {m}\\r\\n\");") && mf.Contains("File.AppendAllText(Path.Combine(Paths.Logs, \"app.log\"), $\"{at:yyyy-MM-dd HH:mm:ss}  {m}\\r\\n\");"));

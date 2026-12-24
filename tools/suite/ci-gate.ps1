@@ -2,7 +2,7 @@
 # that was skipped in every leg, or a mutant that no shard ran must fail the run — sharding may only make CI faster, never weaker.
 #   1. every job in NEEDS_JSON (all matrix legs of it) = success
 #   2. every run step of those jobs ran in at least one leg (none skipped everywhere) and passed (continue-on-error ones are reported)
-#   3. each sharded mutant suite (pro / bpb / tel): every shard 0..n-1 reported, same full-list total, the shards' «ran» add up to
+#   3. each sharded mutant suite (pro / tel; 0.12.3: bpb removed): every shard 0..n-1 reported, same full-list total, the shards' «ran» add up to
 #      the total, and the killed mutant names are that many distinct names (every mutant killed exactly once)
 #   4. no SURVIVED / BROKEN / WEAK: / «pattern not found» in any log; mutant lines killed (same count as the suite report) =
 #      EXPECTED_MUTANTS_TOTAL, the unsharded total
@@ -43,7 +43,7 @@ foreach ($jn in $jobNames) {
 
 # 3. sharded mutant suites
 $files = @(Get-ChildItem $Logs -Recurse -File -Filter *.log -ErrorAction SilentlyContinue)
-foreach ($suite in @(@{ n = 'pro'; log = 'pro-test.log' }, @{ n = 'bpb'; log = 'bpb-test.log' }, @{ n = 'tel'; log = 'tel-test.log' })) {
+foreach ($suite in @(@{ n = 'pro'; log = 'pro-test.log' }, @{ n = 'tel'; log = 'tel-test.log' })) {   # 0.12.3: «bpb» gone with BPB-Warp-Scanner
   $sf = @($files | Where-Object { $_.Name -eq $suite.log })
   $heads = @(); $rans = @(); $names = @()
   foreach ($f in $sf) {

@@ -6,7 +6,7 @@ namespace Rah;
 
 /// <summary>
 /// 0.12.2-pro-panels: «گزینه‌های حرفه‌ای» switch (pro.txt: pro.enabled=1; default off) → the «پنل‌ها» section (MainForm icon tabs).
-/// 0.12.3: moved out of the removed BpbPanel; BPB is gone, so the switch now only shows the «پنل‌ها» section.
+/// 0.12.3: moved out of the removed BPB panel code; BPB is gone, so the switch now only shows the «پنل‌ها» section.
 /// Also the one-time clean-up of what 0.12.2 saved for BPB (<see cref="CleanLegacyBpb"/>). Pure file IO (tools/protest).
 /// </summary>
 internal static class ProSwitch

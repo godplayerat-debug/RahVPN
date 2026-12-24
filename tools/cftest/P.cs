@@ -184,7 +184,7 @@ namespace Rah
 			Ok("wiring: sing-box gets the front port", eng.Contains("cfPort: CfPlan.ConfigPort(cfUp))"));
 			Ok("wiring: method marked combined", eng.Contains("c.CfFront = cfUp;"));
 			Ok("wiring: front step", eng.Contains("switch (CfPlan.FrontStep(want, f != null, f != null && !f.Exited, cfFrontFor, c.Port))"));
-			Ok("wiring: front args = method port", eng.Contains("cfFront = new Proc(exe, CfPlan.FrontArgs(c.Port, dpi, dir, BpbWarpScan.NetKey(NetWatch.UplinkId)), CfPlan.LogName);") && eng.Contains("cfFrontFor = c.Port;"));
+			Ok("wiring: front args = method port", eng.Contains("cfFront = new Proc(exe, CfPlan.FrontArgs(c.Port, dpi, dir, WarpscoutScan.NetKey(NetWatch.UplinkId)), CfPlan.LogName);") && eng.Contains("cfFrontFor = c.Port;"));
 			Ok("wiring: dead front = engine death", eng.Contains("if (CfPlan.FrontDead(fr != null, fr != null && fr.Exited)) return Err.EngineDied;"));
 			Ok("wiring: front closed on disconnect", eng.Contains("if (fr != null) jobs.Add(Task.Run(() => fr.StopGracefully(TunTeardown.StopWaitMs)));") && eng.Contains("var fr = cfFront; cfFront = null; cfFrontFor = 0;"));
 			Ok("wiring: title", eng.Contains("internal string Title => CfPlan.Title(BaseTitle, CfFront);"));

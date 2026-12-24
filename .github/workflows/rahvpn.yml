@@ -25,7 +25,7 @@ jobs:
       - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
         with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
       - uses: actions/cache@v4   # CI speed 0.12.2: pinned engine / zig downloads, key = their sha256 pins (each file is still sha256-checked on use)
-        with: { path: dl, key: engdl-x64-21b14446-61b1041b-07c25618-09d7a8b4-94116bf3-3a0ed1e8 }
+        with: { path: dl, key: engdl-x64-21b14446-61b1041b-07c25618-e76d9f73-94116bf3-3a0ed1e8 }
       - uses: actions/cache@v4   # CI speed 0.12.2: zig's content-addressed compile cache (libc / compiler-rt for x86_64-windows-gnu)
         with: { path: zigcache, key: 'zigcache-0.15.2-3a0ed1e8-${{ hashFiles(''src/byedpi/**'', ''src/byedpi-patches/**'') }}', restore-keys: zigcache-0.15.2-3a0ed1e8- }
       - name: Fetch engines (x64, sha256 pinned; binaries are not stored in this repo)
@@ -40,8 +40,8 @@ jobs:
           Get-Pinned https://github.com/CluvexStudio/Aether/releases/download/v2.4.0/aether-windows-x86_64.zip aw.zip 21b1444628d37121e873878e2eddd7932215418af1a2a12470caee5809026f1a
           Get-Pinned https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-windows-amd64.zip sbx.zip 61b1041bf371c8c275fca15987419110a1a4f4fae3221d89b40c6b4b84cb9924
           Get-Pinned https://www.wintun.net/builds/wintun-0.14.1.zip wtx.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
-          # 0.12.0: Xray-core exactly as BPB-Warp-Scanner v1.1.1 ships it (bia-pain-bache/Xray-core v25.5.16) for the BPB WARP scan + WireGuard engine
-          Get-Pinned https://github.com/bia-pain-bache/Xray-core/releases/download/v25.5.16/Xray-windows-amd64.zip xr.zip 09d7a8b46bde7c9fade3994a6638e57b746b283b2d34fbcff16093c69ca01621
+          # 0.12.3: Xray-core v25.5.16 from upstream XTLS/Xray-core (was a third-party fork shipped with the removed WARP scanner) — «کانفیگ رایگان»
+          Get-Pinned https://github.com/XTLS/Xray-core/releases/download/v25.5.16/Xray-windows-64.zip xr.zip e76d9f73f1b243424f471f36a2c0da7c784bca16c55861c9fa6f932d38356437
           # 0.12.0: warpscout v0.19.0 (vernette/warpscout, MIT) — the MASQUE (masque-h2) endpoint scan
           Get-Pinned https://github.com/vernette/warpscout/releases/download/v0.19.0/warpscout_0.19.0_windows_amd64.zip ws.zip 94116bf3a5f1a27e9c042693254b1461c90fb97e699bbc9649a730955343f804
           Expand-Archive ws.zip -DestinationPath wsx -Force
@@ -61,8 +61,7 @@ jobs:
           Copy-Item sbx/sing-box-1.14.7-windows-amd64/LICENSE engines/sing-box.LICENSE-GPL-3.0.txt -Force
           Copy-Item wtx/wintun/LICENSE.txt engines/wintun.LICENSE.txt -Force
           Copy-Item licenses/SOURCES.md engines/SOURCES.md -Force
-          Copy-Item licenses/BPB-Warp-Scanner-LICENSE.txt engines/BPB-Warp-Scanner.LICENSE-GPL-3.0.txt -Force; Copy-Item licenses/BPB-Warp-Scanner-NOTICE.md engines/BPB-Warp-Scanner.NOTICE.md -Force
-          Pin engines/xray.exe 529cdb840a27ffbc3194a55706b08dbe3ada88b70fa7d10b82be7cce247d6712
+          Pin engines/xray.exe 9cf40486436da6f978f184790a3436d35d448d431eb4a3a20b4b49663a398449
           Copy-Item wsx/warpscout.exe engines/warpscout.exe -Force
           Copy-Item licenses/warpscout-LICENSE.txt engines/warpscout.LICENSE-MIT.txt -Force; Copy-Item licenses/warpscout-NOTICE.md engines/warpscout.NOTICE.md -Force
           # 0.12.0: the Google edge scan in rah-outline ports SenPaiScanner's method (MIT): its licence + NOTICE ship with the engine
@@ -70,8 +69,6 @@ jobs:
           Pin engines/warpscout.exe 232597a2bb66c687b8a1ed60edf370fdf6cd996e3d932f7af45c71dc61d90703
           # 0.12.0-free-configs: «کانفیگ رایگان» downloads 0xRadikal/Free-v2ray-Configs lists (MIT): licence + NOTICE ship with the app
           Copy-Item licenses/Free-v2ray-Configs-LICENSE.txt engines/Free-v2ray-Configs.LICENSE-MIT.txt -Force; Copy-Item licenses/Free-v2ray-Configs-NOTICE.md engines/Free-v2ray-Configs.NOTICE.md -Force
-          # 0.12.2-pro-panels: «پنل‌ها» can deploy the bundled BPB-Worker-Panel v5.1.1 worker.js (GPL-3.0, embedded in the app): licence + NOTICE ship with it
-          Copy-Item licenses/BPB-Worker-Panel-LICENSE.txt engines/BPB-Worker-Panel.LICENSE-GPL-3.0.txt -Force; Copy-Item licenses/BPB-Worker-Panel-NOTICE.md engines/BPB-Worker-Panel.NOTICE.md -Force
           Remove-Item engines/README.md -ErrorAction SilentlyContinue
           Get-ChildItem engines | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
       - uses: actions/setup-go@v5
@@ -148,7 +145,7 @@ jobs:
         run: |
           dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config "-p:SourceRevisionId=${{ github.sha }}" 2>&1 | Tee-Object build.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.12.2*')) { throw "wrong version $v" }
+          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.12.3*')) { throw "wrong version $v" }
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe.config . -Force
       - name: sing-box config check (app-generated)
@@ -243,26 +240,15 @@ jobs:
           if ((Get-Content sb-cf-only.json -Raw | ConvertFrom-Json).route.rules | Where-Object { $_.outbound -eq 'cf' }) { "CF RULE IN ONLY-MODE (captures other apps)"; exit 1 }
           if ((Get-Content sb-default.json -Raw) -match '"cf"') { "DEFAULT CONFIG HAS THE CLOUDFLARE FRONT"; exit 1 }
           "cf config ok (front 10880, rule $iC after ir $iCir, $($cf.Count) ranges = engine = CfPlan, none in only-mode)" | Tee-Object -Append singbox-check.log
-          # 0.12.2-pro-panels (owner field log 15:47, E203 in «کانفیگ‌های BPB»): the BPB xray (10898) — system DNS = DoH 8.8.8.8 through it (1.1.1.1 is
-          # a Cloudflare IP: the worker sends it to its proxy IP), its server names resolved outside the TUN (dns-engine), UDP rejected; free configs
-          # keep 1.1.1.1 and get the server-name rule; the default config has none
-          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- bpb > sb-bpb.json
-          & engines/sing-box.exe check -c sb-bpb.json 2>&1 | Tee-Object -Append singbox-check.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          $bp = Get-Content sb-bpb.json -Raw | ConvertFrom-Json
-          $brd = $bp.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }
-          if ($brd.server -ne '8.8.8.8' -or $brd.type -ne 'https' -or $brd.detour -ne 'proxy') { "BPB SYSTEM DNS IS NOT DoH 8.8.8.8 THROUGH THE ENGINE: $($brd | ConvertTo-Json -Compress)"; exit 1 }
-          $bhr = $bp.dns.rules | Where-Object { $_.server -eq 'dns-engine' -and $_.domain }
-          if (-not $bhr -or -not ($bhr.domain -contains 'ja3sax9x.godplayerat.workers.dev') -or -not ($bhr.domain -contains 'www.speedtest.net') -or ($bhr.domain -contains '104.21.76.172')) { "BPB SERVER NAMES NOT RESOLVED OUTSIDE THE TUN: $($bp.dns.rules | ConvertTo-Json -Compress)"; exit 1 }
-          if (($bp.outbounds | Where-Object { $_.tag -eq 'proxy' }).server_port -ne 10898) { "BPB PROXY PORT"; exit 1 }
-          if (-not ($bp.route.rules | Where-Object { $_.network -eq 'udp' -and $_.action -eq 'reject' -and -not $_.port })) { "BPB UDP NOT REJECTED"; exit 1 }
+          # 0.12.2-pro-panels: free configs keep DoH 1.1.1.1 and get the server-name rule (resolved outside the TUN); the default config has none
+          # (0.12.3: the BPB variant of this check is gone with BPB)
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- free > sb-free.json
           & engines/sing-box.exe check -c sb-free.json 2>&1 | Tee-Object -Append singbox-check.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $fr = Get-Content sb-free.json -Raw | ConvertFrom-Json
           if (($fr.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }).server -ne '1.1.1.1' -or -not ($fr.dns.rules | Where-Object { $_.server -eq 'dns-engine' -and $_.domain -contains 'de1.example-free.net' })) { "FREE CONFIG DNS / SERVER NAMES"; exit 1 }
           if ((Get-Content sb-default.json -Raw | ConvertFrom-Json).dns.rules | Where-Object { $_.domain }) { "DEFAULT CONFIG HAS A SERVER-NAME DNS RULE"; exit 1 }
-          "bpb config ok (DoH 8.8.8.8 via 10898, server names via dns-engine, UDP rejected; free keeps 1.1.1.1)" | Tee-Object -Append singbox-check.log
+          "free config ok (DoH 1.1.1.1, server names via dns-engine)" | Tee-Object -Append singbox-check.log
           # split «only these through the tunnel» + hybrid: no global Google rule / QUIC reject (other apps stay direct)
           dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- hybridonly > sb-hybrid-only.json
           & engines/sing-box.exe check -c sb-hybrid-only.json 2>&1 | Tee-Object -Append singbox-check.log
@@ -300,8 +286,9 @@ jobs:
           Copy-Item engines -Destination pkg -Recurse
           Copy-Item LICENSE pkg/LICENSE-RahVPN-GPL-3.0.txt -Force; Copy-Item src/app/OFL.txt pkg/Vazirmatn-font.LICENSE-OFL-1.1.txt -Force
           foreach ($f in 'LICENSE-RahVPN-GPL-3.0.txt','Vazirmatn-font.LICENSE-OFL-1.1.txt','engines/aether.LICENSE-AGPL-3.0.txt','engines/psiphon-tunnel-core.LICENSE-GPL-3.0.txt','engines/sing-box.LICENSE-GPL-3.0.txt','engines/wintun.LICENSE.txt','engines/SOURCES.md') { if (-not (Test-Path "pkg/$f")) { throw "$f missing from package" } }
-          foreach ($f in 'BPB-Worker-Panel.LICENSE-GPL-3.0.txt','BPB-Worker-Panel.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package (0.12.2-pro-panels)" } }
-          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','BPB-Warp-Scanner.LICENSE-GPL-3.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md','SenPaiScanner.LICENSE-MIT.txt','SenPaiScanner.NOTICE.md','Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
+          # 0.12.3: BPB removed — nothing of it may ship (its licence / NOTICE files, its worker.js)
+          if (Get-ChildItem -Recurse pkg | Where-Object { $_.Name -like 'BPB-*' -or $_.Name -eq 'worker.js' }) { throw "BPB file in the package (0.12.3)" }
+          foreach ($f in 'rah-outline.exe','ciadpi.exe','rah-outline.LICENSE-Apache-2.0.txt','ciadpi.LICENSE-MIT.txt','xray.exe','xray.LICENSE-MPL-2.0.txt','warpscout.exe','warpscout.LICENSE-MIT.txt','warpscout.NOTICE.md','SenPaiScanner.LICENSE-MIT.txt','SenPaiScanner.NOTICE.md','Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') { if (-not (Test-Path "pkg/engines/$f")) { throw "$f missing from package" } }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: RahVPN-Windows-x64-build, path: pkg }
@@ -309,11 +296,11 @@ jobs:
         env: { RAH_SUITE: post }
         shell: pwsh
         run: |
-          New-Item -ItemType Directory RahVPN-0.12.2-test -Force | Out-Null
-          Copy-Item pkg/* RahVPN-0.12.2-test -Recurse -Force
-          Compress-Archive -Path RahVPN-0.12.2-test -DestinationPath RahVPN-0.12.2-test-Windows-x64.zip -Force
+          New-Item -ItemType Directory RahVPN-0.12.3-test -Force | Out-Null
+          Copy-Item pkg/* RahVPN-0.12.3-test -Recurse -Force
+          Compress-Archive -Path RahVPN-0.12.3-test -DestinationPath RahVPN-0.12.3-test-Windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.12.2-test-Windows-x64, path: RahVPN-0.12.2-test-Windows-x64.zip }
+        with: { name: RahVPN-0.12.3-test-Windows-x64, path: RahVPN-0.12.3-test-Windows-x64.zip }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-logs, path: '*.log' }
@@ -363,18 +350,6 @@ jobs:
         shell: pwsh
         timeout-minutes: 16
         run: ./tools/hybridtest.ps1
-      - name: BPB-Warp-Scanner configs on the real xray.exe (xray run -test) + live BPB scan from the runner (real WARP registration, real noise; informational timing vs the 0.11.9 handshake scan)
-        if: matrix.part == 'engine'
-        shell: pwsh
-        timeout-minutes: 10
-        run: |
-          $env:RAH_BPB_CFGOUT = "$PWD/bpbcfg"
-          dotnet run --project tools/bpbtest/bpbtest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object bpb-xray.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          foreach ($c in Get-ChildItem bpbcfg/*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append bpb-xray.log; if ($LASTEXITCODE -ne 0) { "XRAY REJECTED $($c.Name)" | Tee-Object -Append bpb-xray.log; exit 1 }; "xray OK $($c.Name)" | Tee-Object -Append bpb-xray.log }
-          $env:RAH_BPB_CFGOUT = ''; $env:RAH_XRAY = "$PWD/engines/xray.exe"; $env:RAH_BPB_N = '100'; $env:RAH_OLDSCAN = '1'
-          dotnet run --no-build --project tools/bpbtest/bpbtest.csproj -f net8.0 2>&1 | Select-String 'LIVE|FAIL|ALL OK' | Tee-Object -Append bpb-xray.log
-          exit 0
       - name: Free configs on the real xray.exe (0.12.0-free-configs — generated scan / engine configs pass xray run -test) + live pick from the runner (real lists, handshakes, xray, exit check, download; informational)
         if: matrix.part == 'engine'
         shell: pwsh
@@ -518,18 +493,15 @@ jobs:
     # tools/suite/runner.ps1 runs this job as one parallel lane on the PC.
     runs-on: windows-latest
     timeout-minutes: 60
-    # CI speed 0.12.2: 5 runners — «race» (E203 + race + race mutants), «scan» (pool, endpoint scan, warpscout + their mutants) and the BPB
-    # port test + its 47 mutants split round-robin over 3 runners (-Shard k -Shards 3; every runner runs the full unmutated test first).
-    name: unit-race (${{ matrix.part }}${{ matrix.part == 'bpb' && format(' {0}/3', matrix.shard) || '' }})
+    # CI speed 0.12.2: «race» (E203 + race + race mutants) and «scan» (pool, endpoint scan, warpscout + their mutants).
+    # 0.12.3: the 3 WARP-scanner legs of BPB (its unit test + 47 mutants) are gone with BPB.
+    name: unit-race (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - { part: race, shard: 0 }
           - { part: scan, shard: 0 }
-          - { part: bpb, shard: 0 }
-          - { part: bpb, shard: 1 }
-          - { part: bpb, shard: 2 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -568,17 +540,6 @@ jobs:
           ./tools/suite/both.ps1 tools/scantest/scantest.csproj scan-test.log   # net48 + net8 built at once, run one after the other
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./tools/scanmutants.ps1 2>&1 | Tee-Object -Append scan-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: BPB-Warp-Scanner port unit test (0.12.0 — BPB constants and Iran noise, endpoint generation, network-quality 3/5/7 tries, registration parse, Xray scan/engine configs, real-delay schedule with a fake xray, per-network cache) + mutants, net8 and net48
-        if: matrix.part == 'bpb'
-        shell: pwsh
-        # 0.12.0-test: 33 mutants (NAT64 on BPB added 12); 24 took 12 min on the runner (CI 50510595499) → 25 min
-        # 0.12.0-scan-window: 47 mutants (+14 scan window) and a longer runtime scenario; 33 took 16 min (CI 50809431415) → 40 min
-        timeout-minutes: 40
-        run: |
-          ./tools/suite/both.ps1 tools/bpbtest/bpbtest.csproj bpb-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/bpbmutants.ps1 -Shard ${{ matrix.shard }} -Shards 3 2>&1 | Tee-Object -Append bpb-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: warpscout MASQUE scan unit test (0.12.0 — masque-h2 + in-tunnel check (-P), Iran SNI then find-sni, JSON parse, NAT64 via -target, engine args = scanned endpoint + proven SNI, per-network cache, xray/warpscout outside the TUN; fake warpscout) + mutants, net8 and net48
         if: matrix.part == 'scan'
@@ -643,10 +604,10 @@ jobs:
 
   unit-pro:
     if: ${{ !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: skipped
-    # 0.12.2-pro-panels: «گزینه‌های حرفه‌ای» / «پنل‌ها» / «کانفیگ‌های BPB» (BpbPanel with a fake Cloudflare API, FreeConfigScan over given links,
-    # app wiring read as text) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
+    # 0.12.3: «گزینه‌های حرفه‌ای» / «پنل‌ها» (no BPB any more: saved 0.12.2 BPB data ignored / cleaned), free-config scan reasons / ports, sleep note, stamped log,
+    # app wiring read as text + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
     runs-on: windows-latest
-    timeout-minutes: 75   # (per shard now ~1/5 of it) 0.12.2-pro-panels part 4: 236 pro mutants (part-4 ones fail late in protest, ~30 s each); 40 min ran out at 184+30
+    timeout-minutes: 75   # (per shard now ~1/5 of it; 0.12.3: 99 pro mutants) 0.12.2-pro-panels part 4: 236 pro mutants (part-4 ones fail late in protest, ~30 s each); 40 min ran out at 184+30
     # CI speed 0.12.2: the pro mutants split round-robin over 5 runners (-Shard k -Shards 5); every runner runs the full unmutated protest
     # first; ci-gate checks that the 5 shards together killed every pro mutant exactly once.
     name: unit-pro (${{ matrix.shard }}/5)
@@ -660,7 +621,7 @@ jobs:
         with: { dotnet-version: '8.0.x' }
       - uses: actions/cache@v4   # CI speed 0.12.2: NuGet packages (keyed by every project file + NuGet.Config; restore still checks them)
         with: { path: ~/.nuget/packages, key: 'nuget-${{ runner.os }}-${{ hashFiles(''**/*.csproj'', ''NuGet.Config'') }}' }
-      - name: Pro panels unit test (0.12.2-pro-panels — switch default off, Mode.Bpb only with it, BPB-Worker-Panel v5.1.1 sha256 pin, Cloudflare token verify / accounts / email, deploy = subdomain → KV «kv» → script with the BPB-Wizard v3 settings block → workers.dev → panel password, saved panel + configs, subscription fetch, pick over the saved configs, UI + engine wiring, licence) + mutants, net8
+      - name: Pro unit test (0.12.3 — switch default off, «پنل‌ها», BPB removed + saved 0.12.2 BPB data ignored / cleaned, free-config scan reasons / ports, TunCheck.Complete, sleep note, stamped log, WhereText, Q1 wait, UI + engine wiring)
         shell: pwsh
         timeout-minutes: 70
         run: |
@@ -742,7 +703,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-Windows-x64-build, path: RahVPN-0.12.2-test }
+        with: { name: RahVPN-Windows-x64-build, path: RahVPN-0.12.3-test }
       - uses: actions/download-artifact@v4
         if: env.RAH_QUICK != 'true'
         with: { name: sb-configs, path: cfg }
@@ -760,21 +721,21 @@ jobs:
           Get-Pinned https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-windows-arm64.zip sb.zip 0a4d610880ce8f0a262bd766380ba989190a863b794a26b891cc8ac47f60a909
           Get-Pinned https://www.wintun.net/builds/wintun-0.14.1.zip wt.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
           Expand-Archive sb.zip sb -Force; Expand-Archive wt.zip wt -Force
-          Copy-Item sb/sing-box-1.14.7-windows-arm64/sing-box.exe RahVPN-0.12.2-test/engines/sing-box.exe -Force
-          Copy-Item wt/wintun/bin/arm64/wintun.dll RahVPN-0.12.2-test/engines/wintun.dll -Force
-          Get-ChildItem -Recurse RahVPN-0.12.2-test | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object arm64-files.log
+          Copy-Item sb/sing-box-1.14.7-windows-arm64/sing-box.exe RahVPN-0.12.3-test/engines/sing-box.exe -Force
+          Copy-Item wt/wintun/bin/arm64/wintun.dll RahVPN-0.12.3-test/engines/wintun.dll -Force
+          Get-ChildItem -Recurse RahVPN-0.12.3-test | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object arm64-files.log
           "arch: $env:PROCESSOR_ARCHITECTURE" | Tee-Object -Append arm64-files.log
       - name: sing-box arm64 check (app-generated configs)
         if: env.RAH_QUICK != 'true'
         shell: pwsh
         run: |
-          & RahVPN-0.12.2-test/engines/sing-box.exe version 2>&1 | Tee-Object arm64-singbox.log
-          foreach ($c in Get-ChildItem cfg/*.json) { & RahVPN-0.12.2-test/engines/sing-box.exe check -c $c.FullName 2>&1 | Tee-Object -Append arm64-singbox.log; if ($LASTEXITCODE -ne 0) { exit 1 }; "OK $($c.Name)" | Tee-Object -Append arm64-singbox.log }
-          & RahVPN-0.12.2-test/engines/aether.exe --version 2>&1 | Tee-Object -Append arm64-singbox.log
+          & RahVPN-0.12.3-test/engines/sing-box.exe version 2>&1 | Tee-Object arm64-singbox.log
+          foreach ($c in Get-ChildItem cfg/*.json) { & RahVPN-0.12.3-test/engines/sing-box.exe check -c $c.FullName 2>&1 | Tee-Object -Append arm64-singbox.log; if ($LASTEXITCODE -ne 0) { exit 1 }; "OK $($c.Name)" | Tee-Object -Append arm64-singbox.log }
+          & RahVPN-0.12.3-test/engines/aether.exe --version 2>&1 | Tee-Object -Append arm64-singbox.log
       - name: App launch smoke test (x64 emulation, stays alive 30s)
         if: env.RAH_QUICK != 'true'
         shell: pwsh
-        working-directory: RahVPN-0.12.2-test
+        working-directory: RahVPN-0.12.3-test
         run: |
           $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru
           Start-Sleep 30
@@ -787,16 +748,16 @@ jobs:
         shell: pwsh
         continue-on-error: true
         timeout-minutes: 10
-        working-directory: RahVPN-0.12.2-test
+        working-directory: RahVPN-0.12.3-test
         run: |
           Copy-Item -Recurse . ../guirun -Force
           Set-Location ../guirun
           & "$env:GITHUB_WORKSPACE/tools/guitest.ps1"
       - name: Package zip
         shell: pwsh
-        run: Compress-Archive -Path RahVPN-0.12.2-test -DestinationPath RahVPN-0.12.2-test-Windows-arm64.zip -Force
+        run: Compress-Archive -Path RahVPN-0.12.3-test -DestinationPath RahVPN-0.12.3-test-Windows-arm64.zip -Force
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.12.2-test-Windows-arm64, path: RahVPN-0.12.2-test-Windows-arm64.zip }
+        with: { name: RahVPN-0.12.3-test-Windows-arm64, path: RahVPN-0.12.3-test-Windows-arm64.zip }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -825,7 +786,8 @@ jobs:
     # run step of those jobs ran in a leg and passed (continue-on-error steps reported), every mutant shard reported and the shards of
     # each suite together ran its full mutant list exactly once, no mutant survived / broke / lost its pattern, and the total of mutant
     # lines killed equals the unsharded total (EXPECTED_MUTANTS_TOTAL; 1059 in run 51383072680 on c1f1b01; 1166 with the 0.12.2 UI round: pro +71, free +17,
-    # race +10, stab +6, ui +3; 1224 with the 0.12.2 fast reconnect to a warm backup: race +58 «fast-*» — raise it with new mutants).
+    # race +10, stab +6, ui +3; 1224 with the 0.12.2 fast reconnect to a warm backup: race +58 «fast-*»; 907 in 0.12.3 with BPB removed:
+    # bpb −47, pro 348 → 99, race 277 → 259, ui 27 → 24 — raise it with new mutants).
     needs: [build-test, gui, unit-go, unit-race, unit-pro, unit-stab, unit-cf, unit-free, worker-test]
     if: ${{ always() && !contains(github.event.head_commit.message, '[quick-zips]') }}   # [quick-zips]: no gate (no tests ran)
     runs-on: ubuntu-latest
@@ -837,7 +799,7 @@ jobs:
         with: { pattern: 'test-logs*', path: logs }
       - name: CI gate (every shard ran; mutants killed = unsharded total; zero survivors / skipped)
         shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}', NEEDS_JSON: '${{ toJSON(needs) }}', EXPECTED_MUTANTS_TOTAL: '1224' }
+        env: { GH_TOKEN: '${{ github.token }}', NEEDS_JSON: '${{ toJSON(needs) }}', EXPECTED_MUTANTS_TOTAL: '907' }
         run: ./tools/suite/ci-gate.ps1 -Logs logs
 
   windows-universal:
@@ -849,27 +811,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-0.12.2-test-Windows-x64, path: in }
+        with: { name: RahVPN-0.12.3-test-Windows-x64, path: in }
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-0.12.2-test-Windows-arm64, path: in }
+        with: { name: RahVPN-0.12.3-test-Windows-arm64, path: in }
       - name: Build universal zip
         run: |
           set -e
-          U=RahVPN-0.12.2-test-universal
+          U=RahVPN-0.12.3-test-universal
           mkdir -p $U ux ua
-          unzip -q in/RahVPN-0.12.2-test-Windows-x64.zip -d ux
-          unzip -q in/RahVPN-0.12.2-test-Windows-arm64.zip -d ua
-          mv ux/RahVPN-0.12.2-test $U/x64
-          mv ua/RahVPN-0.12.2-test $U/arm64
+          unzip -q in/RahVPN-0.12.3-test-Windows-x64.zip -d ux
+          unzip -q in/RahVPN-0.12.3-test-Windows-arm64.zip -d ua
+          mv ux/RahVPN-0.12.3-test $U/x64
+          mv ua/RahVPN-0.12.3-test $U/arm64
           cp tools/RahVPN.cmd $U/RahVPN.cmd
           test -f $U/x64/VPN-Engine-v8.exe && test -f $U/arm64/VPN-Engine-v8.exe
           test -f $U/x64/engines/sing-box.exe && test -f $U/arm64/engines/sing-box.exe
           grep -q $'\r' $U/RahVPN.cmd
-          zip -q -r -X RahVPN-0.12.2-test-Windows.zip $U
-          unzip -l RahVPN-0.12.2-test-Windows.zip
-          sha256sum RahVPN-0.12.2-test-Windows.zip in/*.zip
+          zip -q -r -X RahVPN-0.12.3-test-Windows.zip $U
+          unzip -l RahVPN-0.12.3-test-Windows.zip
+          sha256sum RahVPN-0.12.3-test-Windows.zip in/*.zip
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.12.2-test-Windows, path: RahVPN-0.12.2-test-Windows.zip }
+        with: { name: RahVPN-0.12.3-test-Windows, path: RahVPN-0.12.3-test-Windows.zip }
 
   suite-report:
     # Tests-plus: one report for the whole run (step / job / pass-fail / duration / mutant lines / links), same page as the PC runner's

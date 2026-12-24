@@ -562,7 +562,7 @@ namespace Rah
 			Ok("engine: real IO (raw GitHub/jsDelivr without system proxy, TLS handshake, Cloudflare trace, 256 KB download)", eng.Contains("new System.Net.Http.HttpClientHandler { UseProxy = false }")
 				&& eng.Contains("Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),") && eng.Contains("Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),")
 				&& eng.Contains("Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));
-			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => (?:BpbConfigs \\? BpbPanel.ModeTitle : )?Free \\? \"([^\"]+)\"");
+			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => Free \\? \"([^\"]+)\"");
 			Ok("title «کانفیگ رایگان», never «مستقیم»", title.Success && title.Groups[1].Value == "کانفیگ رایگان" && !title.Groups[1].Value.Contains("مستقیم"));
 			Ok("ui: chip «کانفیگ رایگان» → Mode.Free (0.12.0-free-route: the mode's own name)", mf.Contains("(\"کانفیگ رایگان\", 8)"));
 			var mn = System.Text.RegularExpressions.Regex.Match(mf, "\"کانفیگ رایگان \\(([^\"]*)\\)\" \\}");

@@ -102,8 +102,8 @@ else {
   if (-not ($t -match '^[23]') -or -not $routed) { Log '  FAIL: other sites did not go through the race engine'; $fail++ }
   if ((F $s1 'warp') -ne 1) { Log '  (informational: real WARP not warm on this runner)' }
   # a WARP engine that dies mid-session is started again by the app's watchdog (WARP stays in the race), the connection stays
-  # hybrid-wg runs on bundled Xray (BPB scan, best 3 endpoints) with aether as fallback: accept either engine on WARP's port
-  function WarpWg { @(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'aether.exe' -and $_.CommandLine -match '127\.0\.0\.1:10864') -or ($_.Name -eq 'xray.exe' -and $_.CommandLine -match 'hybrid-wg\\xray-bpb\.json') }) }
+  # 0.12.3: hybrid-wg runs on aether only (the BPB WARP scanner / its Xray engine are removed)
+  function WarpWg { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'aether.exe' -and $_.CommandLine -match '127\.0\.0\.1:10864' }) }
   $wg = WarpWg
   if ($wg.Count -ne 1) { Log "  FAIL: expected one WARP (WireGuard) engine on 10864, found $($wg.Count)"; $fail++ }
   else {

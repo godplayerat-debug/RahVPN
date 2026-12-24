@@ -58,7 +58,7 @@ $mutants = [ordered]@{
   'run-early-twice' = @('run', 'if (!early) onKey?.Invoke(kr);', 'onKey?.Invoke(kr);')
   # 0.12.0-scan-window B (field log 2026-12-21: wg-nat64-fi in-method OK, TUN 0/3 + no DNS): our engines' IPv6 endpoints stay outside the TUN as /128
   'v6-bypass-args-ignored' = @('sb', 'Add(m.Groups[1].Value);', '{ }')
-  'v6-bypass-bpb-endpoints-ignored' = @('sb', 'if (s.StartsWith("[") && c > 0) Add(s.Substring(0, c));', '')
+  'v6-bypass-endpoints-ignored' = @('sb', 'if (s.StartsWith("[") && c > 0) Add(s.Substring(0, c));', '')
   'v6-bypass-v4-too' = @('sb', 'ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return;', 'false) return;')
   'v6-bypass-no-gateway-fallback' = @('sb', 'if (l.Count == 0 && !string.IsNullOrEmpty(nat64Prefix)', 'if (false && !string.IsNullOrEmpty(nat64Prefix)')
   'v6-bypass-gateway-always' = @('sb', 'if (l.Count == 0 && !string.IsNullOrEmpty(nat64Prefix)', 'if (!string.IsNullOrEmpty(nat64Prefix)')
