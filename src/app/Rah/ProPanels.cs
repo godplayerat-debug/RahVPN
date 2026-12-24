@@ -42,7 +42,7 @@ internal sealed class PanelsPage : Panel
 		RightToLeft = RightToLeft.Yes; BackColor = Theme.Bg; Visible = false; Name = "panelsPage";
 		scroll = new ScrollBody { Dock = DockStyle.Fill, BackColor = Theme.Bg, RightToLeft = RightToLeft.No, TabStop = false, Name = "panelsScroll" };
 		Controls.Add(scroll);
-		flow = new FlowLayoutPanel { Location = Point.Empty, Width = PageWidth, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = false, RightToLeft = RightToLeft.Yes, Padding = new Padding(24, 6, 16, 12), BackColor = Theme.Bg, Name = "panelsFlow" };
+		flow = new FlowLayoutPanel { Location = Point.Empty, Width = PageWidth, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = false, RightToLeft = RightToLeft.Yes, Padding = new Padding(PagePad, 6, PagePad, 12), BackColor = Theme.Bg, Name = "panelsFlow" };
 		scroll.Content.Controls.Add(flow);
 		flow.Layout += (s, e) => Fit();
 		int w = RowWidth;
@@ -117,9 +117,11 @@ internal sealed class PanelsPage : Panel
 	const int MainFormWidth = 380;
 	/// <summary>Width of the page (the main window's body: MainForm W − 2).</summary>
 	internal const int PageWidth = MainFormWidth - 2;
-	/// <summary>Width of every full-width row. The RTL top-down flow puts a full-width row at x = page − padding (24 + 16) − width, so «− 8» left
-	/// every row at x 8, over the themed thumb at x 5..11 (CI uitest: 8..346 with padding 16, 8..338 with padding 24). «− 16» → rows at x 16..338.</summary>
-	internal const int RowWidth = PageWidth - 40 - 16;
+	/// <summary>Width of every full-width row. The RTL top-down flow puts a full-width row at x = page − padding (left + right) − width
+	/// (CI uitest: 8..346 with padding 16 + 16, 8..338 with padding 24 + 16). 0.12.2-ui polish (gui shots 51530504359: 40 px empty on the right,
+	/// 16 on the left): padding 8 + 8 and «− 16» → rows at x 16..362, the same 16 px margin on both sides, clear of the thumb at x 5..11.</summary>
+	internal const int PagePad = 8;
+	internal const int RowWidth = PageWidth - 2 * PagePad - 16;
 	/// <summary>The flow is as tall as its content; the ScrollBody scrolls it (wheel, themed thumb, WM_VSCROLL).</summary>
 	void Fit()
 	{
@@ -137,7 +139,14 @@ internal sealed class PanelsPage : Panel
 	protected override void OnResize(EventArgs e) { base.OnResize(e); if (scroll != null) Fit(); }
 
 	void Head(string t, float size) => flow.Controls.Add(new Label { Text = t, AutoSize = true, Font = Theme.F(size, FontStyle.Bold), ForeColor = Theme.Fg, Margin = new Padding(0, 10, 0, 2) });
-	Label Hint(string t, int w) { var l = new Label { Text = t, AutoSize = true, MaximumSize = new Size(w, 0), Font = Theme.F(8.5f), ForeColor = Theme.Dim, Margin = new Padding(0, 2, 0, 2) }; flow.Controls.Add(l); return l; }
+	/// <summary>A dim hint / status line. 0.12.2-ui polish: an empty one is hidden (an empty AutoSize label still took a line + margins: a gap under
+	/// «بررسی توکن» and «حذف»); it shows again as soon as it gets a text.</summary>
+	Label Hint(string t, int w)
+	{
+		var l = new Label { Text = t, AutoSize = true, MaximumSize = new Size(w, 0), Font = Theme.F(8.5f), ForeColor = Theme.Dim, Margin = new Padding(0, 2, 0, 4), Visible = t != "" };
+		l.TextChanged += (s, e) => l.Visible = l.Text != "";
+		flow.Controls.Add(l); return l;
+	}
 	TextBox Box(int w, bool multi)
 	{
 		var b = new TextBox { Width = w, Multiline = multi, Height = multi ? 70 : 26, ScrollBars = multi ? ScrollBars.Vertical : ScrollBars.None, BorderStyle = BorderStyle.FixedSingle, BackColor = Theme.Surface, ForeColor = Theme.Fg, Font = Theme.F(9f), Margin = new Padding(0, 2, 0, 2) };
@@ -390,9 +399,16 @@ internal sealed class ConfigList : ListBox
 		if (bottom == null) { TextRenderer.DrawText(g, top, Font, inner, Theme.Fg, f | TextFormatFlags.RightToLeft); }
 		else
 		{
+			// 0.12.2-ui polish (uitest render: «● 1. vless …» put the chosen mark on the LEFT of the left-to-right address, the ✓ / ✗ line on the
+			// right): the mark sits at the right edge (where «● خودکار» has it), both lines right-aligned next to it
 			int half = b.Height / 2;
-			TextRenderer.DrawText(g, top, Font, new Rectangle(inner.X, b.Y + 1, inner.Width, half), Theme.Fg, f);
-			TextRenderer.DrawText(g, bottom, Font, new Rectangle(inner.X, b.Y + half - 1, inner.Width, half), bc, f | TextFormatFlags.RightToLeft);
+			var r = (Row)Items[e.Index];
+			string mark = r.Chosen ? "●" : "○";
+			int mw = TextRenderer.MeasureText(mark + " ", Font, Size.Empty, TextFormatFlags.NoPadding).Width + 2;
+			TextRenderer.DrawText(g, mark, Font, new Rectangle(inner.Right - mw, b.Y + 1, mw, half), r.Chosen ? Theme.Accent : Theme.Dim, f);
+			var text = new Rectangle(inner.X, b.Y, Math.Max(1, inner.Width - mw), b.Height);
+			TextRenderer.DrawText(g, r.Top, Font, new Rectangle(text.X, b.Y + 1, text.Width, half), Theme.Fg, f);
+			TextRenderer.DrawText(g, bottom, Font, new Rectangle(text.X, b.Y + half - 1, text.Width, half), bc, f | TextFormatFlags.RightToLeft);
 		}
 		using (var pen = new Pen(Theme.Line)) g.DrawLine(pen, b.Left, b.Bottom - 1, b.Right, b.Bottom - 1);
 	}

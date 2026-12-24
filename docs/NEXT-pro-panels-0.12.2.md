@@ -100,3 +100,10 @@ shots-only workflow (not rahvpn.yml), CI sharding/caching (6), workflowtest, the
 - CI 51517426236 on 855cc08 = first full run; download gui-shots → ui-shots/app/*.png = before-polish shots.
 - Next: UI polish of connect page + «پنل‌ها» (MainForm / ProPanels only), merge origin/feature/ci-speed-0.12.2 when its HANDOFF says ready (do NOT edit
   .github/workflows yourself), final full CI, zips x64/arm64/universal → /workspace/rahvpn/out/ with sha256.
+
+## Update 2026-12-24 10:55 (agent ui-round-3)
+- Toolchain: source /workspace/work/tools/env.sh (dotnet 8 + pwsh 7.4 linux-arm64). Run tests in a /tmp copy (JuiceFS is slow; another agent shares the CPU).
+- Shots: branch tmp/ui-shots-0.12.2 (temp workflow; edit shots-refs.txt before=/after=<sha> and push → artifacts ui-shots-before / ui-shots-after with
+  app/*.png + uitest/*.png + ui-test.log). Delete the branch at the end of the round.
+- Done: before-shots, UI polish WIP (see HANDOFF 10:55). Next: after-shots + uitest on Windows via the temp workflow, merge origin/feature/ci-speed-0.12.2
+  (clean textual merge checked; raise EXPECTED_MUTANTS_TOTAL in the ci-gate step by the mutants added since c1f1b01), ONE full CI, zips → /workspace/rahvpn/out/.

@@ -218,6 +218,18 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 10:55 (Windows, agent ui-round-3, resumed after ui-round-2's quota ran out): local toolchain rebuilt (/workspace/work/tools: dotnet 8.0.428 +
+  pwsh 7.4.6 linux-arm64; env in tools/env.sh). App compiles (EnableWindowsTargeting). Local net8 tests on 76acaff: protest, racetest, freetest, stabtest,
+  cftest, cfgtest, scantest, pooltest, latencytest, teltest, tuntest, bpbtest ALL OK; wstest 4 FAIL = Windows path checks only (backslash / case-insensitive
+  process paths; wstest + Warpscout/SingBoxConfig unchanged since c1f1b01, green on Windows CI) — not a regression. Pro mutants new since c1f1b01 (74) running locally.
+  Before-shots: temp branch tmp/ui-shots-0.12.2 (own workflow .github/workflows/uishots-tmp.yml, NOT rahvpn.yml; builds the app at a ref, puts it into the
+  RahVPN-Windows-x64-build artifact of run 51519368071, runs tools/uishots.ps1 + uitest) run 51530504359 → /workspace/work/pro-panels-0.12.2/ui-shots/before/.
+  FOUND (before-shots 02/03/04/06/07): the connect page «کانفیگ BPB» row was never moved into the scrolling body (BuildBody move list) → drawn 100 px too high
+  over the mode chips / «راه خروج», not scrolled, under the footer. UI polish (item 3) WIP: row moved into the body + theme repaint; «پنل‌ها» padding 8+8 /
+  RowWidth page−32 (rows x 16..362, same margin both sides; was 16 / 40), empty status lines hidden, chosen ● at the right edge of config rows.
+  Tests: protest P5 +2 checks (row in body, theme), P3 padding check updated; uitest +3 (mark right, even margins, no empty status line); mutants promutants
+  +3 ui6-* (+3 re-pointed pp-*), uimutants +3 (panels-margins-uneven, panels-empty-hint-shown, list-mark-left) + panels-rows-too-wide re-pointed.
+  Local: protest ALL OK, the 6 new/re-pointed pro mutants killed; uitest/uimutants need Windows (after-shots run next).
 - 2026-12-24 08:58 (Windows, agent ui-round-2): head 855cc08, full CI «RahVPN build and test» 51517426236 started (first full run of the UI round;
   its GUI suite renders tools/uishots.ps1 → gui-shots/ui-shots/app = the «before polish» shots). Done + tested locally (dotnet 8 + pwsh 7.4 linux-arm64):
   item 1 BPB picker (BpbPro.PickItems/PickIndex/PickLog/ChosenFailLog, MainForm row, ProPanels raises ConfigsChanged), item 2 BPB exit (Methods.All/Shown/

@@ -66,6 +66,14 @@ namespace Rah
 					&& mf.Contains("int i = BpbPro.PickIndex(bpbItems, BpbPro.LoadChosen(dir));") && mf.Contains("if (bpbCombo != null) bpbCombo.Enabled = on && bpbCount > 0;"));
 				Ok("ui: a pick saves chosen.txt, logs it and refreshes «پنل‌ها»", mf.Contains("BpbPro.SaveChosen(dir, bpbItems[i].Key);") && mf.Contains("Log(BpbPro.PickLog(link));") && mf.Contains("panels?.Refresh2();"));
 				Ok("ui: a load never saves (optLoading guard)", mf.Contains("if (optLoading || loading || bpbCombo == null) return;"));
+				// 0.12.2-ui polish (gui shots 51530504359): the row was left on the form with body coordinates → 100 px too high over the mode chips /
+				// «راه خروج», not scrolled, under the footer
+				Ok("REPRO ui: the «کانفیگ BPB» row is moved into the scrolling body like every option row",
+					mf.Contains("\t\tmove.AddRange(new Control[] { freeLbl, freeCombo, freeDesc });\n") && mf.Contains("\t\tmove.AddRange(new Control[] { bpbLbl, bpbCombo, bpbDesc });\n")
+					&& mf.IndexOf("move.AddRange(new Control[] { bpbLbl, bpbCombo, bpbDesc });") < mf.IndexOf("foreach (var c in move)"));
+				Ok("ui: a theme switch repaints the «کانفیگ BPB» row (combo, label, hint tone)",
+					mf.Contains(".Concat(bpbCombo != null ? new[] { bpbCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }")
+					&& mf.Contains("freeLbl, freeDesc, bpbLbl }) if (l != null) l.ForeColor = Theme.Dim;") && mf.Contains("if (bpbCombo != null && bpbShown && mode != null) LoadBpbPick((Mode)Math.Max(0, mode.SelectedIndex));"));
 				Ok("ui: the connect log names the BPB config of this connection", mf.Contains("if (BpbPickOn((Mode)mi)) Log(BpbPickNote());"));
 				Ok("«پنل‌ها»: a choice or a test there updates the connect page's row", pp.Contains("log(BpbPro.PickLog(l));\n\t\tAfterChange();") && pp.Contains("finally { SetBusy(false); ConfigsChanged?.Invoke(); }")
 					&& mf.Contains("panels.ConfigsChanged += () => UiPost(UpdateRegion);"));

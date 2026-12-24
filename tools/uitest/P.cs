@@ -196,6 +196,11 @@ static class UiTest
 			int red = 0; for (int y = 2 * ConfigList.RowH + ConfigList.RowH / 2; y < 3 * ConfigList.RowH - 2; y++) for (int x = 0; x < b.Width; x++) { var c = b.GetPixel(x, y); if (c.R > 180 && c.G < 110) red++; }
 			Ok("second line drawn: ✓ result green, ✗ result red", green > 20 && red > 20, $"green {green}, red {red}");
 			Ok("no horizontal scrollbar on the list", (GetWindowLong(list.Handle, -16) & 0x00100000) == 0);
+			// 0.12.2-ui polish: the chosen mark of a config row sits at the RIGHT edge (RTL, like «● خودکار»), not left of the left-to-right address
+			int markR = 0, markL = 0;
+			for (int y = ConfigList.RowH + 2; y < ConfigList.RowH + ConfigList.RowH / 2; y++)
+				for (int x = 0; x < b.Width; x++) { var c = b.GetPixel(x, y); if (Math.Abs(c.R - Theme.Accent.R) < 40 && Math.Abs(c.G - Theme.Accent.G) < 40 && Math.Abs(c.B - Theme.Accent.B) < 40 && Lum(c) > Lum(Theme.Surface) + 30) { if (x >= b.Width - 3 * 24) markR++; else markL++; } }
+			Ok("REPRO chosen mark ● at the right edge of its row (uitest render: «● 1. vless …» had it on the left, the ✓ line on the right)", markR > 6 && markR > 3 * markL, $"right {markR} px, elsewhere {markL} px (text fringes)");
 
 			// the whole «پنل‌ها» page at the main window's body size: every control inside the page, no native scrollbar
 			var page = new PanelsPage(_ => { }) { Bounds = new Rectangle(0, 0, PanelsPage.PageWidth, 560), Visible = true };
@@ -203,6 +208,7 @@ static class UiTest
 			host.Controls.Add(page); host.Show(); page.Refresh2(); Application.DoEvents();
 			var pr = page.RectangleToScreen(new Rectangle(Point.Empty, page.Size));
 			var outside = new System.Collections.Generic.List<string>(); var native = new System.Collections.Generic.List<string>();
+			var fullL = new System.Collections.Generic.List<int>(); var fullR = new System.Collections.Generic.List<int>(); var empty = new System.Collections.Generic.List<string>();
 			void Walk(Control c)
 			{
 				foreach (Control x in c.Controls)
@@ -212,6 +218,8 @@ static class UiTest
 					// inside the page and clear of the themed scroll thumb on the left (ScrollBody.ThumbX..ThumbX+ThumbW)
 					if (x.Width > 0 && !(x is ScrollThumb) && !(x is ScrollBody) && !(x.Parent is ScrollBody) && x.Name != "panelsFlow" && (l < pr.Left + ScrollBody.ThumbX + ScrollBody.ThumbW || rt > pr.Right)) outside.Add($"{x.GetType().Name} «{x.Text}» {l - pr.Left}..{rt - pr.Left}");
 					if (!(x is ListBox) && !(x is TextBox) && (GetWindowLong(x.Handle, -16) & 0x00300000) != 0) native.Add(x.GetType().Name + " " + x.Name);
+					if (x.Width == PanelsPage.RowWidth && x.Parent?.Name == "panelsFlow") { fullL.Add(l - pr.Left); fullR.Add(pr.Right - rt); }
+					if (x is Label && !(x is LinkLabel) && x.Text == "") empty.Add(x.Name == "" ? "label" : x.Name);
 					Walk(x);
 				}
 			}
@@ -219,6 +227,11 @@ static class UiTest
 			using (var pb = new Bitmap(page.Width, page.Height)) { page.DrawToBitmap(pb, new Rectangle(0, 0, page.Width, page.Height)); Save(pb, "panels-page", 2); }
 			Ok("REPRO every «پنل‌ها» control lies inside the page, clear of the scroll thumb (334 px rows in a 329 px area were cut on the left/right)", outside.Count == 0, string.Join("; ", outside.Take(6)));
 			Ok("REPRO no native (light) scrollbar on the «پنل‌ها» page (themed ScrollBody)", native.Count == 0, string.Join("; ", native));
+			// 0.12.2-ui polish (gui shots 51530504359: rows at x 16..338 = 16 px on the left, 40 px on the right)
+			int ml = fullL.Count > 0 ? fullL.Min() : -1, mr = fullR.Count > 0 ? fullR.Min() : -1;
+			Ok("REPRO full-width «پنل‌ها» rows have the same margin on both sides (≥ 16 px on the left, clear of the thumb)", fullL.Count >= 3 && ml >= 16 && Math.Abs(ml - mr) <= 2 && fullL.Max() - ml <= 2 && fullR.Max() - mr <= 2,
+				$"{fullL.Count} rows, left {ml}..{(fullL.Count > 0 ? fullL.Max() : -1)} px, right {mr}..{(fullR.Count > 0 ? fullR.Max() : -1)} px");
+			Ok("REPRO no empty status line takes room on «پنل‌ها» (gap under «بررسی توکن»)", empty.Count == 0, string.Join("; ", empty));
 			host.Controls.Remove(page); host.Close();
 		}
 
