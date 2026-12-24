@@ -243,7 +243,11 @@ namespace Rah
 				string sw = Between(eng, "internal async Task<bool> SwitchToWarmAsync(", "internal async Task<Trace> ConnectAsync(");
 				Ok("warm switch: its SOCKS first, then the TUN on it, then data through the TUN; failure → old method back, backup closed",
 					sw.Contains("bool socks = w.EngineAlive && await RaceProbe.EndToEndAsync(w.Port,") && sw.Contains("await StartTunAsync(w, connIrDirect, log, ct, recovery: true);")
-					&& sw.Contains("if (singBox != null && await TunPassesAsync(ct))") && sw.Contains("StopTun(log); active = old;") && sw.IndexOf("EndToEndAsync") < sw.IndexOf("StartTunAsync"));
+					&& sw.Contains("if (singBox != null && await TunPassesAsync(ct))") && sw.Contains("await Task.Run(() => StopTun(log)); active = old;") && sw.IndexOf("EndToEndAsync") < sw.IndexOf("StartTunAsync"));
+				Ok("warm switch after an engine death: the TUN goes down first (normal internet at once); never a blocking StopTun on the UI thread",
+					sw.Contains("if (downFirst) await Task.Run(() => StopTun(log));") && sw.IndexOf("if (downFirst) await Task.Run(() => StopTun(log));") < sw.IndexOf("EndToEndAsync")
+					&& sw.Contains("if (!downFirst) await Task.Run(() => StopTun(log));") && !System.Text.RegularExpressions.Regex.IsMatch(sw, @"(^|[;{]\s*)StopTun\(log\);")
+					&& mf.Contains("if (await TrySwitchWarm(\"موتور بسته شد\", downFirst: true)) return;") && mf.Contains("t.SwitchToWarmAsync(new Progress<string>(Log), cts.Token, downFirst)"));
 				Ok("teardown closes the warm backup with the connection, and stamps the time (manual connect right after waits)", eng.Contains("var wb = warm; warm = null;") && eng.Contains("if (wb != null) jobs.Add(Task.Run(() => wb.StopGracefully()));")
 					&& eng.Contains("TunTeardown.StampTeardown(DateTime.UtcNow);"));
 
@@ -269,8 +273,8 @@ namespace Rah
 				Ok("app: a connect that failed because the PC slept → one more try after the internet is back", mf.Contains("retryAfterSleep = FastResume.RetryAfterSleep(t0.RaceSleptMs,")
 					&& Between(mf, "if (retryAfterSleep && wantConnected)", "wantConnected = false;").Contains("if (await ConnectOnce(true, ct)) return;"));
 				Ok("app: a drop (no data / engine died) goes to the warm backup first, then the old recovery", mf.Contains("if (tunnel.HasWarm && await TrySwitchWarm(\"تونل داده رد نمی‌کند\")) return;")
-					&& mf.Contains("if (tunnel.HasWarm) { Log(Err.Note(Err.EngineDied, tunnel.Active.Name)); if (await TrySwitchWarm(\"موتور بسته شد\")) return; }")
-					&& Between(mf, "async Task<bool> TrySwitchWarm(", "// ───").Contains("var job = t.SwitchToWarmAsync(new Progress<string>(Log), cts.Token); recTask = job;"));
+					&& mf.Contains("if (tunnel.HasWarm) { Log(Err.Note(Err.EngineDied, tunnel.Active.Name)); if (await TrySwitchWarm(\"موتور بسته شد\", downFirst: true)) return; }")
+					&& Between(mf, "async Task<bool> TrySwitchWarm(", "// ───").Contains("var job = t.SwitchToWarmAsync(new Progress<string>(Log), cts.Token, downFirst); recTask = job;"));
 				Ok("app: a warm switch that worked is recorded for this network and resets the health monitor", Between(mf, "async Task<bool> TrySwitchWarm(", "// ───").Contains("TelClient.Engine = a.Name; RecordNet(a);")
 					&& Between(mf, "async Task<bool> TrySwitchWarm(", "// ───").Contains("health.Begin(false, healthClock.Elapsed,"));
 				Ok("app: data used this session — reset on «اتصال», counted with the speed meter, shown under «مدت اتصال», cleared with the stats",

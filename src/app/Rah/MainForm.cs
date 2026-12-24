@@ -1267,7 +1267,7 @@ internal sealed class MainForm : Form
 		if (h == Err.EngineDied && tunnel.Active != null)
 		{
 			TelClient.Report(Err.EngineRestart, "engine exited");
-			if (tunnel.HasWarm) { Log(Err.Note(Err.EngineDied, tunnel.Active.Name)); if (await TrySwitchWarm("موتور بسته شد")) return; } // 0.12.1: warm backup first
+			if (tunnel.HasWarm) { Log(Err.Note(Err.EngineDied, tunnel.Active.Name)); if (await TrySwitchWarm("موتور بسته شد", downFirst: true)) return; } // 0.12.1: warm backup first
 			if (tunnel == null || busy || recovering) return;
 			Log(Err.Note(Err.EngineDied, tunnel.Active?.Name) + " → TUN پایین می‌آید (اینترنت عادی) و موتور بیرون از تونل دوباره اجرا می‌شود");
 			await RecoverEngine("موتور بسته شده بود"); return;
@@ -1613,14 +1613,14 @@ internal sealed class MainForm : Form
 	/// data through the TUN); no rescan. true = handled (switched, or a teardown took over); false = no backup / it failed → engine recovery /
 	/// a full connect as before. Runs like a recovery (recovering, recCts / recTask: a teardown cancels and waits for it).
 	/// </summary>
-	async Task<bool> TrySwitchWarm(string why)
+	async Task<bool> TrySwitchWarm(string why, bool downFirst = false)
 	{
 		var t = tunnel; if (t == null || !t.HasWarm || recovering || busy) return false;
 		recovering = true; int gen = connGen; string from = t.Active?.Name, to = t.WarmName;
 		var cts = new CancellationTokenSource(); recCts = cts;
 		Log($"قطع ({why}) → جابه‌جایی فوری از {from} به پشتیبان گرم {to} (بدون اسکن تازه)");
 		SetState(State.Reconnecting, $"{from} قطع شد؛ جابه‌جایی به پشتیبان گرم {to}…");
-		var job = t.SwitchToWarmAsync(new Progress<string>(Log), cts.Token); recTask = job;
+		var job = t.SwitchToWarmAsync(new Progress<string>(Log), cts.Token, downFirst); recTask = job;
 		bool ok;
 		try { ok = await job; }
 		catch (OperationCanceledException) { if (gen == connGen) recovering = false; return true; } // teardown / disconnect took over

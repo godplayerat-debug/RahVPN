@@ -27,6 +27,11 @@ Read with docs/NEXT-0.12.1.md (what is left, in order).
 7. Live speed (already there) + session data-usage counter in the UI.
 
 ## STATUS LOG (newest first)
+- 2026-12-24 12:10: warm switch after an engine death takes the TUN down FIRST (stability rule + GUI engine-kill gate «routes gone ≤ 1.5 s»),
+  and StopTun runs off the UI thread (Task.Run) in SwitchToWarmAsync. Local, all green on net8: racetest, stabtest, freetest, nettest (wstest:
+  only the 4 known Linux path checks). Mutants killed locally: all 133 net, new race 13, stab 6, free 17 + 7 re-run, ws 22 (ws with the 4 Linux
+  path checks skipped in a throw-away worktree only). All mutant patterns of every *mutants.ps1 still found in the sources.
+  Next: ONE full CI run (this commit, no [skip ci]).
 - 2026-12-24 11:30: local runs (net8; Linux can't run net48 / WinForms): racetest, freetest, stabtest OK; wstest has 4 path checks that fail on Linux
   only (Windows '\' paths; same 4 fail on the base 0f5f22e) — CI decides. New mutants of 22d644b killed locally: race 12/12, stab 6/6, free 17/17.
   Fixes: stabtest «auto-reconnect waits for system DNS» looked up the first ConnectOnce(true) (ConnectLoop now has its own) → searched after the wait;

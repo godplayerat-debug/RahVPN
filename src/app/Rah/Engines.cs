@@ -1620,16 +1620,19 @@ internal sealed class Tunnel : IDisposable
 	/// 0.12.1: the active method dropped → the warm backup, if its engine still passes data through its SOCKS: TUN down, TUN up on the backup,
 	/// in-tunnel data check (same as the engine recovery's). Success = the backup is the active method (the old one is closed in the background);
 	/// failure = TUN down, the old method stays active (the caller goes on with the engine recovery / a full connect), the backup is closed.
+	/// downFirst (the engine died): the TUN goes down before anything else, as the stability rule wants (normal internet at once, no TUN
+	/// into a dead engine while the backup is checked). The TUN is stopped off the UI thread (StopTun waits for sing-box).
 	/// </summary>
-	internal async Task<bool> SwitchToWarmAsync(IProgress<string> log, CancellationToken ct)
+	internal async Task<bool> SwitchToWarmAsync(IProgress<string> log, CancellationToken ct, bool downFirst = false)
 	{
 		var w = warm; warm = null;
 		if (w == null) return false;
 		var sw = Stopwatch.StartNew();
+		if (downFirst) await Task.Run(() => StopTun(log));
 		bool socks = w.EngineAlive && await RaceProbe.EndToEndAsync(w.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);
 		if (!socks) { log?.Report($"پشتیبان گرم {w.Name} از داخل SOCKS خودش جواب نداد"); _ = Task.Run(() => Cleanup.DisposeAll(new[] { w }, 15000)); return false; }
 		var old = active;
-		StopTun(log);
+		if (!downFirst) await Task.Run(() => StopTun(log));
 		active = w;
 		try { await StartTunAsync(w, connIrDirect, log, ct, recovery: true); }
 		catch (Exception ex) when (!(ex is OperationCanceledException)) { log?.Report($"پشتیبان گرم {w.Name}: TUN بالا نیامد ({ex.Message})"); }
@@ -1639,7 +1642,7 @@ internal sealed class Tunnel : IDisposable
 			if (old != null) _ = Task.Run(() => Cleanup.DisposeAll(new[] { old }, 15000));
 			return true;
 		}
-		StopTun(log); active = old;
+		await Task.Run(() => StopTun(log)); active = old;
 		log?.Report($"پشتیبان گرم {w.Name} از داخل TUN داده رد نکرد");
 		_ = Task.Run(() => Cleanup.DisposeAll(new[] { w }, 15000));
 		return false;
