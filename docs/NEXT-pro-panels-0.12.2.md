@@ -93,3 +93,10 @@ Requests:
 Next steps in order (fresh agent): compile app (dotnet build src/app/RahVPN.csproj -p:EnableWindowsTargeting=true), protest checks + promutants for 1/2/4, items 5 (Q2/Q1),
 UI polish (3) + tools/uishots.ps1 (real app, pro on, seeded id\bpb configs, shots of connect page BPB/Outline-BPB/Direct and «پنل‌ها») + before-shots via a temp branch with its own
 shots-only workflow (not rahvpn.yml), CI sharding/caching (6), workflowtest, then ONE full CI, zips, HANDOFF/NEXT. Local work notes: /workspace/work/pro-panels-0.12.2/PLAN-ui-round.md.
+
+## Update 2026-12-24 08:58 (agent ui-round-2)
+- Items 1, 2, 4, Q1, Q2 implemented + tests + mutants (see HANDOFF STATUS LOG 08:58). BPB exit ports are now 10900/10901 (outline-bpb), 10902/10903
+  (+ciadpi 10904, direct-bpb), aether 10905 + xray 10906 (WARP via BPB), xray 10907 (hybrid WARP via BPB), xray 10908 (hybrid up BPB).
+- CI 51517426236 on 855cc08 = first full run; download gui-shots → ui-shots/app/*.png = before-polish shots.
+- Next: UI polish of connect page + «پنل‌ها» (MainForm / ProPanels only), merge origin/feature/ci-speed-0.12.2 when its HANDOFF says ready (do NOT edit
+  .github/workflows yourself), final full CI, zips x64/arm64/universal → /workspace/rahvpn/out/ with sha256.

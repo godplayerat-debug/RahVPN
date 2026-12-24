@@ -218,6 +218,15 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 08:58 (Windows, agent ui-round-2): head 855cc08, full CI «RahVPN build and test» 51517426236 started (first full run of the UI round;
+  its GUI suite renders tools/uishots.ps1 → gui-shots/ui-shots/app = the «before polish» shots). Done + tested locally (dotnet 8 + pwsh 7.4 linux-arm64):
+  item 1 BPB picker (BpbPro.PickItems/PickIndex/PickLog/ChosenFailLog, MainForm row, ProPanels raises ConfigsChanged), item 2 BPB exit (Methods.All/Shown/
+  Effective/Branch, RoutePlan Bpb items, Engines BpbExit/RunExitAsync; ports moved to 10900–10908 because 10881 = CF front's ciadpi), item 4 WhereText,
+  Q2 «0 از 0» (RaceProbe.Phase2Async keeps delay samples at the cap, bw capped to the time left, slow connect = 1 lost sample), Q1 (FreeProbe stage-1
+  failure kinds + «علت جواب نگرفتن» in the stage-1 line; manual connect within 10 s of a teardown waits like the auto-reconnect: TunTeardown.RecentTeardown
+  + MainForm.WaitAfterTeardownAsync). Tests: protest P5 (new), racetest/freetest/stabtest Q-checks; mutants killed locally: race q2-* 11/11, free q1-* 17/17,
+  stab q1-* 6/6; pro ui5-/q1- (≈68) running locally. CI speed-ups (item 7) are done by another agent on feature/ci-speed-0.12.2 — merge before the final run.
+  Still TODO: UI polish (item 6) from the before-shots, after-shots, final full CI, zips → /workspace/rahvpn/out/.
 - 2026-12-23 21:20 (Windows worker pro-final-2): FINAL Windows build **c1f1b01** (code 87db9d3 + unit-pro timeout). Full «RahVPN build and test» **51383072680** (https://github.com/godplayerat-debug/RahVPN/actions/runs/51383072680) GREEN
   (all jobs: build-test incl. GUI suite / engine-kill gate, unit-race, unit-pro, unit-stab, unit-cf, unit-free, unit-go, worker-test, windows-arm64, windows-universal, suite-report).
   Version 0.12.2+c1f1b01. Zips (/workspace/work/pro-panels-0.12.2/win-final/):
