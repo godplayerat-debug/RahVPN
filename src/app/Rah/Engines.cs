@@ -840,8 +840,9 @@ internal sealed class Candidate : IDisposable
 				}
 				use = o.Ranked;
 			}
-			var cfg = Path.Combine(dir, "xray-bpb.json");
-			File.WriteAllText(cfg, FreeConfig.EngineConfig(use, Port), new UTF8Encoding(false));
+			// 0.12.2-ui: also the xray of a «کانفیگ‌های BPB» exit (Outline / ByeDPI / WARP / hybrid part): its own file, port and dial-through SOCKS
+			var cfg = Path.Combine(dir, Name == "bpb" ? "xray-bpb.json" : $"xray-{Name}.json");
+			File.WriteAllText(cfg, FreeConfig.EngineConfig(use, Port, freeDialVia), new UTF8Encoding(false));
 			ServerHosts = FreeConfig.EngineHosts(use); // 0.12.2-pro-panels: «*.workers.dev» / clean domains resolved outside the TUN
 			lock (pl) { args = $"run -c \"{cfg}\""; }
 			PeerNote = $"{use[0].Proto} {use[0].Host} + {Math.Min(FreeConfig.Backups, use.Count - 1)} پشتیبان";
@@ -860,6 +861,7 @@ internal sealed class Candidate : IDisposable
 					if (chosen != null && ++misses >= BpbPanel.ChosenMisses && sw.Elapsed.TotalSeconds >= BpbPanel.ChosenWaitSec)
 					{
 						BpbPro.SaveResults(dir, new[] { new BpbPro.Result { Key = BpbPanel.ServerKey(chosen), Ok = false, At = io.Now(), Detail = "از داخل Xray جواب نداد" } });
+						FreeLog?.Report(BpbPro.ChosenFailLog(chosen, "از داخل Xray جواب نداد")); // 0.12.2-ui: no fallback, said plainly
 						Why = Err.Note(BpbPanel.NoneWorked, BpbPanel.ChosenFailed); return false;
 					}
 					continue;
@@ -1579,7 +1581,7 @@ internal sealed class Tunnel : IDisposable
 				var c = tasks[dt];
 				bool okc; try { okc = await dt; } catch (Exception ex) { okc = false; c.Why ??= $"[{Err.EngineExited}] {ex.GetType().Name}: {ex.Message}"; }
 				if (!okc) { log.Report($"✗ {c.Name}: {c.Why ?? "وصل نشد"}"); continue; }
-				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo}، ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»)" + RoutePlan.RaceNote(c.Outline, c.Psiphon, c.Nat64Active, c.Gateway)
+				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({RaceProbe.WhereText(c.Trace.Loc, c.Trace.Colo, clock.Elapsed.TotalSeconds)})" + RoutePlan.RaceNote(c.Outline, c.Psiphon, c.Nat64Active, c.Gateway)
 					+ (c.FallbackNote != null ? " — جایگزین خودکار" : "") + (c.PeerNote != null ? $" [نشانی اسکن: {c.PeerNote}]" : ""));
 				if (c.Notice != null) log.Report("⚠ " + c.Notice);
 				bool firstOne = judge.Entries.Count == 0;

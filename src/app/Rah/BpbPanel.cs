@@ -43,7 +43,7 @@ internal static class BpbPanel
 	internal const int ChosenMisses = 3, ChosenWaitSec = 25;
 	/// <summary>0.12.2-pro-panels: logged when the engine answered only the non-Cloudflare check (sites behind Cloudflare go through the panel's proxy IP).</summary>
 	internal const string ProxyIpSlow = "⚠ کانفیگ BPB وصل است ولی سایت‌های پشت کلادفلر از راه Proxy IP پنل جواب ندادند؛ در «پنل‌ها» → «تنظیمات پنل BPB» → Proxy IP دیگری بگذارید";
-	internal const string ChosenFailed = "کانفیگ انتخاب‌شده جواب نداد (در «پنل‌ها» کانفیگ دیگری یا «خودکار» را انتخاب کنید)";
+	internal const string ChosenFailed = "کانفیگ انتخاب‌شده جواب نداد (در ردیف «کانفیگ BPB» صفحهٔ اتصال کانفیگ دیگری یا «خودکار (بهترین)» را انتخاب کنید)";
 	/// <summary>0.12.2-pro-panels: detail of E139 from FreeConfigScan's «code|detail», in BPB words (never «کانفیگ رایگان»).</summary>
 	internal static string ScanWhy(string why)
 	{

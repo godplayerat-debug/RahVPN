@@ -21,6 +21,13 @@ namespace Rah;
 /// </summary>
 internal static class RaceProbe
 {
+	/// <summary>
+	/// 0.12.2-ui (owner field log 08:03–08:08 on c1f1b01: «✓ bpb … وصل شد (CF، ، ثانیهٔ 12.3 از «اتصال»)»): the place part of the «✓ … وصل شد» line —
+	/// exit, Cloudflare colo, race second — with empty fields dropped (a BPB check that passed on the 204 alone has exit «CF» and no colo).
+	/// </summary>
+	internal static string WhereText(string loc, string colo, double sec) =>
+		string.Join("، ", new[] { loc, colo }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Append($"ثانیهٔ {sec:0.0} از «اتصال»"));
+
 	internal const string PingHost = "1.1.1.1", DelayHost = "www.gstatic.com", DelayPath = "/generate_204";
 	/// <summary>
 	/// 0.12.2-pro-panels (owner field log 15:47: «پینگ: bpb اندازه‌گیری نشد»): 1.1.1.1 is a Cloudflare IP — a BPB worker cannot dial it and

@@ -61,3 +61,19 @@ Estimated 3–5 h; told the owner. Quick builds, no tests.
   GUI net_break break-test is informational and stays False on CI runners (same on 2e8a579).
 - Android (feature/pro-panels-0.12.2-android) not touched in this step; still needs the TUN decisions (HANDOFF UPDATE 16:00) and the 87db9d3 diagnostics.
 - Nothing merged, no tags / releases, main / README untouched.
+
+## ROUND 2026-12-24 (Windows UI round, owner requests 08:09–08:17; agent: ui-round) — keep this section current
+Base: head 036765c (code c1f1b01). Version stays 0.12.2-test; Windows error codes E134–E139 for new errors; Psiphon unchanged; never touch main/README/notifications/Telegram/Android branch; no tags/releases.
+Owner rule this round: run every local test / mutant first, then ONE full «RahVPN build and test» run (no [skip ci]/[quick-zips]) at the end. WIP commits are [skip ci].
+Requests:
+1. BPB config picker on the CONNECT page (like «کشور کانفیگ» of «کانفیگ رایگان»): «خودکار (بهترین)» + saved configs (proto, address, last stage-2 result / ms / exit / failure reason); persists (id\bpb\chosen.txt, same as «پنل‌ها»);
+   shown in Mode.Bpb and when an exit is «کانفیگ‌های BPB»; no configs → shown disabled with hint. Chosen config fails → E139 + clear log line, NO fallback (same as a chosen country). — IN PROGRESS
+2. BPB as a MANUAL EXIT in every «راه خروج» list where NAT64 / Psiphon / «کانفیگ رایگان» are (Outline, Direct, WARP route of WireGuard/MASQUE, hybrid WARP + direct parts); pro switch only;
+   uses the same BPB path + the picker. Ports: outline-bpb 10881/10882, direct-bpb 10883/10884(+ciadpi 10885), warp-via-bpb aether 10886 + xray 10887, hybrid warp xray 10888, hybrid up xray 10889. — IN PROGRESS
+3. UI polish connect page + «پنل‌ها» (spacing, RTL, readable status, no overlap with the scroll thumb, theme); before/after PNGs → /workspace/work/pro-panels-0.12.2/ui-shots/{before,after}/ (GUI shots + uitest renders). — TODO
+4. Empty city in «✓ … وصل شد (CF، ، ثانیهٔ …)» → RaceProbe.WhereText drops empty fields. — DONE in code (test TODO)
+5. Investigations (post-disconnect stage-1 TLS 0/8 for ~25 s; Auto stage-2 «موفق 0 از 0»): owner moved them to ANOTHER read-only agent; findings come via the lead. Not done here.
+6. CI: shard build-test (build once → parallel GUI shards), unit-race + unit-pro matrix shards (disjoint, deterministic), arm64/universal in parallel where possible, suite-report merges shards and checks the SAME step count (48/49) and mutant totals;
+   workflowtest.ps1 checks union = full list and shards disjoint; actions/cache (NuGet, Go, engine downloads; sha256 Pin kept after restore); concurrency group cancel-in-progress; report old vs new timings
+   (old 51383072680: build-test 60, unit-race 51, unit-pro 42, unit-stab 23, arm64 11 min). Parallel mutants inside one shard: skip if unsafe (shared obj/), use more shards. — TODO
+7. Deliver: zips x64/arm64/universal → /workspace/work/pro-panels-0.12.2/win-ui/ + SHA256SUMS.txt; HANDOFF STATUS LOG + this file; Android parity item: BPB picker + BPB exit (pending on Android).

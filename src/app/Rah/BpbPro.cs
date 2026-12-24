@@ -108,6 +108,49 @@ internal static class BpbPro
 			: $"✗ {r.Detail}";
 		return ($"{n}. {l.Proto} {host}:{l.Port}", bottom);
 	}
+	// ── 0.12.2-ui: «کانفیگ BPB» picker on the connect page (owner request 2026-12-24, like the «کشور کانفیگ» picker of «کانفیگ رایگان») ──
+	/// <summary>Title of the picker's first item (no chosen config: every saved config is tested and the best connects).</summary>
+	internal const string PickAuto = "خودکار (بهترین)";
+	/// <summary>Hint under the picker when nothing is saved (the picker is shown but disabled, only «خودکار»).</summary>
+	internal const string PickNone = "هنوز کانفیگ BPB ذخیره نشده؛ از بخش «پنل‌ها» اضافه کنید";
+	/// <summary>One picker item: Key = ServerKey ("" = «خودکار»), Title = «{n}. {proto} {address}:{port}» (left-to-right, starts with U+200E so the
+	/// number stays at the left in the right-to-left list), Desc = last result («✓ {exit} · {ms} ms · {HH:mm}» / «✗ {reason}» / «آزمون نشده»),
+	/// Tip = name + whole link, Tone = 1 ok, −1 failed, 0 not tested.</summary>
+	internal sealed class PickItem { internal string Key, Title, Desc, Tip; internal int Tone; }
+	/// <summary>«خودکار (بهترین)» then every saved config in list order with its last stage-2 result; same rows as «انتخاب کانفیگ» in «پنل‌ها».</summary>
+	internal static List<PickItem> PickItems(IList<FreeConfig.Link> links, IDictionary<string, Result> results, TimeSpan utcOffset)
+	{
+		links ??= new List<FreeConfig.Link>();
+		var l = new List<PickItem> { new PickItem { Key = "", Title = PickAuto,
+			Desc = links.Count == 0 ? PickNone : $"همهٔ {links.Count} کانفیگ آزمون می‌شوند و بهترین وصل می‌شود (+ پشتیبان‌ها)", Tip = AutoTitle } };
+		int n = 0;
+		foreach (var k in links)
+		{
+			var key = BpbPanel.ServerKey(k);
+			Result r = null; if (results != null) results.TryGetValue(key, out r);
+			var (top, bottom) = RowLines(++n, k, r, utcOffset);
+			l.Add(new PickItem { Key = key, Title = "\u200E" + top, Desc = bottom, Tip = RowTip(k), Tone = r == null ? 0 : r.Ok ? 1 : -1 });
+		}
+		return l;
+	}
+	/// <summary>Index of the chosen config among <see cref="PickItems"/> (0 = «خودکار», also for a chosen key no longer saved).</summary>
+	internal static int PickIndex(IList<PickItem> items, string chosenKey)
+	{
+		if (string.IsNullOrWhiteSpace(chosenKey) || items == null) return 0;
+		for (int i = 1; i < items.Count; i++) if (items[i].Key == chosenKey.Trim()) return i;
+		return 0;
+	}
+	/// <summary>Log line of a picker change («از اتصال بعدی»).</summary>
+	internal static string PickLog(FreeConfig.Link l) => $"{BpbPanel.ModeTitle}: اتصال با " + (l == null ? PickAuto
+		: "«" + (string.IsNullOrWhiteSpace(l.Name) ? "بی‌نام" : l.Name.Trim()) + "» (" + l.Proto + " " + l.Host + ":" + l.Port + ")") + " (از اتصال بعدی)";
+	/// <summary>
+	/// Log line when the chosen config did not answer. Like the «کشور کانفیگ» picker of «کانفیگ رایگان» (a chosen country never falls back to another
+	/// country), a chosen BPB config never falls back to the other saved configs: the connection ends with E139 and this line says so.
+	/// </summary>
+	internal static string ChosenFailLog(FreeConfig.Link l, string why) =>
+		$"✗ {BpbPanel.ModeTitle}: کانفیگ انتخاب‌شده «{(string.IsNullOrWhiteSpace(l?.Name) ? "بی‌نام" : l.Name.Trim())}» ({l?.Proto} {l?.Host}:{l?.Port}) جواب نداد"
+		+ (string.IsNullOrWhiteSpace(why) ? "" : $" ({why.Trim()})") + $"؛ به کانفیگ دیگری نمی‌رود (مثل انتخاب کشور). «{PickAuto}» یا کانفیگ دیگری را انتخاب کنید.";
+
 	/// <summary>0.12.2-pro-panels: tooltip of a «انتخاب کانفیگ» row: the name, then the whole link.</summary>
 	internal static string RowTip(FreeConfig.Link l) => (string.IsNullOrWhiteSpace(l.Name) ? "بی‌نام" : l.Name.Trim()) + "\n" + l.Raw;
 
