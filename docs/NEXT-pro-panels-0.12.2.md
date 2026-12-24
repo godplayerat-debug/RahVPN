@@ -107,3 +107,6 @@ shots-only workflow (not rahvpn.yml), CI sharding/caching (6), workflowtest, the
   app/*.png + uitest/*.png + ui-test.log). Delete the branch at the end of the round.
 - Done: before-shots, UI polish WIP (see HANDOFF 10:55). Next: after-shots + uitest on Windows via the temp workflow, merge origin/feature/ci-speed-0.12.2
   (clean textual merge checked; raise EXPECTED_MUTANTS_TOTAL in the ci-gate step by the mutants added since c1f1b01), ONE full CI, zips → /workspace/rahvpn/out/.
+
+## Update 2026-12-24 11:30 (agent ui-round-3)
+- UI polish done + after-shots (ui-shots/after/), ci-speed merged (33abbbd), EXPECTED_MUTANTS_TOTAL 1166. Next: full CI (no [skip ci]), zips → /workspace/rahvpn/out/.

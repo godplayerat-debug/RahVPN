@@ -218,6 +218,14 @@ Decisions (both platforms, BPB mode only unless said):
 - Owner should rotate GitHub token, Telegram bot token and 3x-ui panel password (they were pasted in chat).
 
 ## STATUS LOG (newest first)
+- 2026-12-24 11:30 (Windows, agent ui-round-3): after-shots (temp run 51532629749 on a4fc0ec) → /workspace/work/pro-panels-0.12.2/ui-shots/after/: «کانفیگ BPB»
+  row now under the chips / after «راه خروج» and scrolls with the body (02–07), «پنل‌ها» rows x 16..362 (uitest: 5 rows, left 16 / right 16), no empty gap
+  under «بررسی توکن», ● at the right edge; uitest on Windows UI TEST OK (3 new checks OK). MERGED origin/feature/ci-speed-0.12.2 (adec71f) → 33abbbd (textual
+  merge clean). ci-gate EXPECTED_MUTANTS_TOTAL 1059 → 1166: counted the c1f1b01 logs (run 51383072680 test-logs*) the ci-gate way = 1059 = per-suite
+  definition counts (pro 277, free 102, race 209, stab 56, ui 24 …); since then pro +71 (348), free +17 (119), race +10 (219), stab +6 (62), ui +3 (27).
+  workflowtest + workflowmutants ALL OK locally; workflowtest now also checks each sharded call (pro 5, bpb 3, tel 2) has matrix legs 0..N-1 once, prints
+  the SHARD lines and is gated by ci-gate (checked by hand: shard list [0..3] → FAIL). All 979 mutant patterns of pro/free/race/stab/ui/bpb/scan/cf/ws/
+  latency present in the merged tree (AST check). protest ALL OK on the merged tree. Next: ONE full «RahVPN build and test».
 - 2026-12-24 10:55 (Windows, agent ui-round-3, resumed after ui-round-2's quota ran out): local toolchain rebuilt (/workspace/work/tools: dotnet 8.0.428 +
   pwsh 7.4.6 linux-arm64; env in tools/env.sh). App compiles (EnableWindowsTargeting). Local net8 tests on 76acaff: protest, racetest, freetest, stabtest,
   cftest, cfgtest, scantest, pooltest, latencytest, teltest, tuntest, bpbtest ALL OK; wstest 4 FAIL = Windows path checks only (backslash / case-insensitive
