@@ -46,20 +46,30 @@ namespace Rah
 			Ok("manual parse", man.Count == 4 && man[0] == "obfs4 1.2.3.4:443 ABCDEF cert=x iat-mode=0" && man[1].StartsWith("meek_lite 192.0.2.20:80") && man[2] == "5.6.7.8:9001 FP" && man[3].StartsWith("webtunnel [2001:db8::1]:443"), string.Join(" | ", man));
 			Ok("manual empty -> none", TorPlan.Bridges("manual", "  \n# x\n").Count == 0);
 			Ok("manual uses text", TorPlan.Bridges("manual", "obfs4 1.2.3.4:443 A cert=c").Count == 1);
-			var rc = TorPlan.Torrc(sf, @"C:\e\tor\pt", @"C:\d", @"C:\e\tor\data");
+			var rc = TorPlan.Torrc(sf, @"C:\d", @"C:\e\tor\data");
 			Ok("torrc socks", rc.Contains("SocksPort 127.0.0.1:10880\n"));
 			Ok("torrc data", rc.Contains("DataDirectory \"C:/d\"\n"));
 			Ok("torrc geoip", rc.Contains("GeoIPFile \"C:/e/tor/data/geoip\"\n") && rc.Contains("GeoIPv6File \"C:/e/tor/data/geoip6\"\n"));
 			Ok("torrc no ir exit", rc.Contains("ExcludeExitNodes {ir}\n"));
 			Ok("torrc bridges", rc.Contains("UseBridges 1\n") && rc.Split('\n').Count(l => l.StartsWith("Bridge snowflake ")) == 2);
-			Ok("torrc snowflake plugin", rc.Contains("ClientTransportPlugin snowflake exec \"C:/e/tor/pt/lyrebird.exe\"\n") && !rc.Contains("ClientTransportPlugin obfs4"));
-			var rc2 = TorPlan.Torrc(TorPlan.Bridges("obfs4", "").Concat(TorPlan.Bridges("meek", "")).ToList(), "p", "d", null, 1234);
-			Ok("torrc lyrebird plugin", rc2.Contains("ClientTransportPlugin obfs4,meek_lite exec \"p/lyrebird.exe\"\n") && !rc2.Contains("snowflake") && rc2.Contains("SocksPort 127.0.0.1:1234\n") && !rc2.Contains("GeoIPFile"));
+			Ok("torrc snowflake plugin", rc.Contains("ClientTransportPlugin snowflake exec pluggable_transports\\lyrebird.exe\n") && !rc.Contains("ClientTransportPlugin obfs4"));
+			var rc2 = TorPlan.Torrc(TorPlan.Bridges("obfs4", "").Concat(TorPlan.Bridges("meek", "")).ToList(), "d", null, 1234);
+			Ok("torrc lyrebird plugin", rc2.Contains("ClientTransportPlugin obfs4,meek_lite exec pluggable_transports\\lyrebird.exe\n") && !rc2.Contains("snowflake") && rc2.Contains("SocksPort 127.0.0.1:1234\n") && !rc2.Contains("GeoIPFile"));
 			Ok("torrc one plugin line for snowflake", rc.Split('\n').Count(l => l.StartsWith("ClientTransportPlugin ")) == 1);
-			var rc4 = TorPlan.Torrc(TorPlan.Bridges("obfs4", "").Concat(sf).ToList(), "p", "d", null);
-			Ok("torrc obfs4 + snowflake plugins apart", rc4.Contains("ClientTransportPlugin obfs4 exec \"p/lyrebird.exe\"\n") && rc4.Contains("ClientTransportPlugin snowflake exec \"p/lyrebird.exe\"\n"));
-			var rc3 = TorPlan.Torrc(new List<string>(), "p", "d", null);
+			var rc4 = TorPlan.Torrc(TorPlan.Bridges("obfs4", "").Concat(sf).ToList(), "d", null);
+			Ok("torrc obfs4 + snowflake plugins apart", rc4.Contains("ClientTransportPlugin obfs4 exec pluggable_transports\\lyrebird.exe\n") && rc4.Contains("ClientTransportPlugin snowflake exec pluggable_transports\\lyrebird.exe\n"));
+			// 0.13.0-test2 REPRO (field log: «Tor: بوت 0٪» 46–83 s): tor splits ClientTransportPlugin on whitespace and keeps quotes, so a quoted
+			// (or absolute, maybe spaced) exec path never launches lyrebird. Every plugin line: exactly «<pts> exec <relative path>», no quote, no drive.
+			var spaced = TorPlan.Torrc(TorPlan.Bridges("obfs4", "").Concat(sf).Concat(TorPlan.Bridges("meek", "")).ToList(), @"C:\Users\Ali Reza\AppData\Rah\id\tor\data", @"C:\Program Files\Rah VPN\engines\tor\data");
+			var plug = spaced.Split('\n').Where(l => l.StartsWith("ClientTransportPlugin ")).ToList();
+			Ok("REPRO: plugin exec path unquoted, relative, no spaces (tor does not strip quotes here)", plug.Count == 2 && plug.All(l => { var w = l.Split(' '); return w.Length == 4 && w[2] == "exec" && w[3] == TorPlan.PtExec && !w[3].Contains('"') && !w[3].Contains(':') && !Path.IsPathRooted(w[3]); }), string.Join(" | ", plug));
+			Ok("pt exec = Tor Browser layout", TorPlan.PtExec == @"pluggable_transports\lyrebird.exe" && !TorPlan.PtExec.Contains(' '));
+			Ok("torrc spaced dirs whole-value quoted", spaced.Contains("DataDirectory \"C:/Users/Ali Reza/AppData/Rah/id/tor/data\"\n") && spaced.Contains("GeoIPFile \"C:/Program Files/Rah VPN/engines/tor/data/geoip\"\n"));
+			var rc3 = TorPlan.Torrc(new List<string>(), "d", null);
 			Ok("torrc without bridges", !rc3.Contains("UseBridges") && !rc3.Contains("ClientTransportPlugin"));
+			Ok("pt launch failure lines", TorPlan.PtFailed("Dec 25 [warn] Managed proxy at 'pluggable_transports\\lyrebird.exe' failed at launch.")
+				&& TorPlan.PtFailed("[warn] Managed proxy at '\"C:/x/lyrebird.exe\"' failed at launch.") && TorPlan.PtFailed("[warn] Managed proxy at 'x' failed the configuration protocol and will be destroyed."));
+			Ok("pt relayed log not a failure", !TorPlan.PtFailed("[notice] Managed proxy \"lyrebird\": snowflake: failed to connect to broker") && !TorPlan.PtFailed("Bootstrapped 0% (starting): Starting") && !TorPlan.PtFailed(null));
 			Ok("bootstrap parse", TorPlan.Bootstrap("Dec 24 [notice] Bootstrapped 45% (requesting_descriptors): x") == 45 && TorPlan.Bootstrap("Bootstrapped 100% (done): Done") == 100);
 			Ok("bootstrap non-lines", TorPlan.Bootstrap("hello") == -1 && TorPlan.Bootstrap(null) == -1 && TorPlan.Bootstrap("Bootstrapped x%") == -1 && TorPlan.Bootstrap("Bootstrapped 101%") == -1 && TorPlan.Bootstrap("Bootstrapped 45 (x)") == -1);
 
@@ -95,7 +105,8 @@ namespace Rah
 			Ok("xray bearer", xc.Contains("\"Proxy-Authorization\": \"Bearer " + jwt + "\""));
 			var v = FenixPlan.Verifier();
 			Ok("pkce", v.Length == 43 && FenixPlan.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
-			Ok("login url", FenixPlan.LoginUrl("abc", 51000) == "https://vpn.mozilla.com/api/v2/vpn/login/windows?code_challenge=abc&code_challenge_method=S256&port=51000&user_agent=RahVPN");
+			Ok("guardian host vpn.mozilla.org (vpn.mozilla.com is NXDOMAIN)", FenixPlan.Guardian == "https://vpn.mozilla.org" && new Uri(FenixPlan.Guardian).Host == "vpn.mozilla.org" && FenixPlan.VerifyUrl.StartsWith("https://vpn.mozilla.org/"));
+			Ok("login url", FenixPlan.LoginUrl("abc", 51000) == "https://vpn.mozilla.org/api/v2/vpn/login/windows?code_challenge=abc&code_challenge_method=S256&port=51000&user_agent=RahVPN");
 			Ok("verify body", FenixPlan.VerifyBody("c\"1", "v") == "{\"code\":\"c\\\"1\",\"code_verifier\":\"v\"}");
 			Ok("code from query", FenixPlan.CodeFromQuery("/?code=ab-c.1") == "ab-c.1" && FenixPlan.CodeFromQuery("/?x=1&code=z") == "z" && FenixPlan.CodeFromQuery("/?error=denied") == null);
 			Ok("account token", FenixPlan.AccountToken("{\"token\":\" t1 \",\"user\":{}}") == "t1" && FenixPlan.AccountToken("{}") == null);
@@ -106,14 +117,14 @@ namespace Rah
 			{
 				Directory.CreateDirectory(outDir);
 				var eng0 = Environment.GetEnvironmentVariable("RAH_FT_ENGINES") ?? outDir;
-				string pt = Path.Combine(eng0, "tor", "pluggable_transports"), geo = Path.Combine(eng0, "tor", "data");
+				string geo = Path.Combine(eng0, "tor", "data");
 				foreach (var t in new[] { "snowflake", "obfs4", "meek" })
 				{
 					var dd = Path.Combine(outDir, "data-" + t); Directory.CreateDirectory(dd);
-					File.WriteAllText(Path.Combine(outDir, "torrc-" + t), TorPlan.Torrc(TorPlan.Bridges(t, ""), pt, dd, geo));
+					File.WriteAllText(Path.Combine(outDir, "torrc-" + t), TorPlan.Torrc(TorPlan.Bridges(t, ""), dd, geo));
 				}
 				var dm = Path.Combine(outDir, "data-manual"); Directory.CreateDirectory(dm);
-				File.WriteAllText(Path.Combine(outDir, "torrc-manual"), TorPlan.Torrc(TorPlan.Bridges("manual", "obfs4 192.0.2.10:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=AAAA iat-mode=0\nwebtunnel [2001:db8::1]:443 0123456789ABCDEF0123456789ABCDEF01234567 url=https://example.com/x"), pt, dm, geo));
+				File.WriteAllText(Path.Combine(outDir, "torrc-manual"), TorPlan.Torrc(TorPlan.Bridges("manual", "obfs4 192.0.2.10:443 0123456789ABCDEF0123456789ABCDEF01234567 cert=AAAA iat-mode=0\nwebtunnel [2001:db8::1]:443 0123456789ABCDEF0123456789ABCDEF01234567 url=https://example.com/x"), dm, geo));
 				File.WriteAllText(Path.Combine(outDir, "xray-fenix.json"), FenixPlan.XrayConfig(sv[0], jwt));
 				Ok("cfgout written", Directory.GetFiles(outDir, "torrc-*").Length == 4);
 			}
@@ -125,6 +136,9 @@ namespace Rah
 			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix }"));
 			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\" };"));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
+			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port)") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
+			Ok("engines tor pt failure fast", eng.Contains("TorPlan.PtFailed(ln)") && eng.Contains("if (ptErr != null)"));
+			Ok("workflow tor live bootstrap", wf.Contains("./tools/torlive.ps1") && Src(root, "tools/torlive.ps1").Contains("-WorkingDirectory $tordir"));
 			Ok("engines fenix", eng.Contains("if (m == Mode.Fenix)") && eng.Contains("RunFenixAsync(ct)") && eng.Contains("FenixPlan.XrayConfig("));
 			Ok("udp off", eng.Contains("&& !Tor && !Fenix"));
 			Ok("errors", err.Contains("TorNoBridge       = \"E170\"") && err.Contains("FenixRegion       = FenixPlan.Region"));

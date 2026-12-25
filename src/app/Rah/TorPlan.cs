@@ -79,8 +79,18 @@ internal static class TorPlan
 		return BuiltIn.TryGetValue(transport ?? "", out var b) ? b.ToList() : BuiltIn["snowflake"].ToList();
 	}
 
-	/// <summary>متن torrc. ptDir = پوشهٔ lyrebird.exe؛ dataDir = DataDirectory؛ geo = پوشهٔ geoip.</summary>
-	internal static string Torrc(List<string> bridges, string ptDir, string dataDir, string geoDir, int port = Port)
+	/// <summary>
+	/// 0.13.0-test2: lyrebird path in ClientTransportPlugin, relative to tor.exe's folder (Proc starts tor with WorkingDirectory = engines\tor),
+	/// unquoted and without spaces — exactly like Tor Browser's torrc-defaults («exec TorBrowser\Tor\PluggableTransports\lyrebird.exe»).
+	/// REPRO (field log, Iran, «Tor: بوت 0٪» for 46–83 s): tor splits the ClientTransportPlugin value on whitespace and keeps quotes
+	/// (config.c pt_parse_transport_line → smartlist_split_string; confline.c unescapes only a value that STARTS with a quote), so
+	/// exec "C:/Users/…/lyrebird.exe" became argv[0] with literal quotes → the managed proxy never launched → bootstrap stuck at 0%.
+	/// An absolute path cannot be used here either: a folder with a space (C:\Users\Ali Reza\…) would be split into two arguments.
+	/// </summary>
+	internal const string PtExec = @"pluggable_transports\lyrebird.exe";
+
+	/// <summary>متن torrc. dataDir = DataDirectory؛ geo = پوشهٔ geoip (هر دو کل مقدار در گیومه — tor آن را باز می‌کند). lyrebird = PtExec نسبی.</summary>
+	internal static string Torrc(List<string> bridges, string dataDir, string geoDir, int port = Port)
 	{
 		var sb = new StringBuilder();
 		sb.Append("SocksPort 127.0.0.1:").Append(port).Append('\n');
@@ -97,7 +107,7 @@ internal static class TorPlan
 		{
 			sb.Append("UseBridges 1\n");
 			var pts = bridges.Select(b => b.Split(' ')[0]).Where(KnownPts.Contains).Distinct().ToList();
-			string ly = Q(Path.Combine(ptDir, "lyrebird.exe"));
+			string ly = PtExec; // never Q(): quotes are not stripped on this line (see PtExec)
 			var lyPts = pts.Where(p => p != "snowflake").ToList();
 			if (lyPts.Count > 0) sb.Append("ClientTransportPlugin ").Append(string.Join(",", lyPts)).Append(" exec ").Append(ly).Append('\n');
 			if (pts.Contains("snowflake")) sb.Append("ClientTransportPlugin snowflake exec ").Append(ly).Append('\n');
@@ -107,6 +117,14 @@ internal static class TorPlan
 	}
 
 	static string Q(string p) => "\"" + (p ?? "").Replace("\\", "/") + "\"";
+
+	/// <summary>
+	/// 0.13.0-test2: سطر لاگ tor که می‌گوید پل (managed proxy / lyrebird) اجرا نشد یا بسته شد — بی‌درنگ خطا، نه ۱۷۵ ثانیه انتظار در «بوت 0٪».
+	/// </summary>
+	/// tor (transports.c): «Managed proxy at '…' failed at launch.» / «… failed the configuration protocol …». A PT's own relayed log line
+	/// («Managed proxy "lyrebird": … failed …») is not a launch failure and is ignored.
+	internal static bool PtFailed(string line) =>
+		line != null && line.Contains("Managed proxy at '") && (line.Contains("' failed at launch") || line.Contains("' failed the configuration protocol"));
 
 	/// <summary>درصد بوت از سطر لاگ tor («Bootstrapped 45% (...)»)؛ -1 = سطر بوت نیست.</summary>
 	internal static int Bootstrap(string line)

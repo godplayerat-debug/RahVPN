@@ -123,6 +123,42 @@
    "replace": "int.TryParse(line.Substring(j, k - j), out int v) ?"
   },
   {
+   "name": "torrc-quoted-exec",
+   "file": "tor",
+   "find": "string ly = PtExec;",
+   "replace": "string ly = Q(PtExec);"
+  },
+  {
+   "name": "torrc-absolute-exec",
+   "file": "tor",
+   "find": "string ly = PtExec;",
+   "replace": "string ly = Path.Combine(@\"C:\\Program Files\\Rah VPN\\engines\\tor\", PtExec);"
+  },
+  {
+   "name": "torrc-ptexec-quoted-const",
+   "file": "tor",
+   "find": "internal const string PtExec = @\"pluggable_transports\\lyrebird.exe\";",
+   "replace": "internal const string PtExec = \"\\\"pluggable_transports/lyrebird.exe\\\"\";"
+  },
+  {
+   "name": "ptfailed-never",
+   "file": "tor",
+   "find": "\t\tline != null && line.Contains(\"Managed proxy at '\")",
+   "replace": "\t\tline == \"\" && line.Contains(\"Managed proxy at '\")"
+  },
+  {
+   "name": "ptfailed-relayed-log",
+   "file": "tor",
+   "find": "line.Contains(\"Managed proxy at '\") && (line.Contains(\"' failed at launch\") || line.Contains(\"' failed the configuration protocol\"))",
+   "replace": "line.Contains(\"Managed proxy\") && line.Contains(\"failed\")"
+  },
+  {
+   "name": "fx-guardian-com",
+   "file": "fx",
+   "find": "internal const string Guardian = \"https://vpn.mozilla.org\";",
+   "replace": "internal const string Guardian = \"https://vpn.mozilla.com\";"
+  },
+  {
    "name": "fx-403-as-login",
    "file": "fx",
    "find": "\t\t403 => NotEntitled,",
@@ -331,6 +367,24 @@
    "file": "yml",
    "find": "dotnet run --project tools/fenixtortest/fenixtortest.csproj",
    "replace": "dotnet run --project tools/x/x.csproj"
+  },
+  {
+   "name": "eng-tor-cwd-not-tor-folder",
+   "file": "eng",
+   "find": "WorkingDirectory = Path.GetDirectoryName(exe), StandardOutputEncoding",
+   "replace": "WorkingDirectory = Paths.Root, StandardOutputEncoding"
+  },
+  {
+   "name": "eng-tor-pt-failure-ignored",
+   "file": "eng",
+   "find": "if (ptErr == null && TorPlan.PtFailed(ln)) ptErr = ln; ",
+   "replace": ""
+  },
+  {
+   "name": "yml-no-torlive",
+   "file": "yml",
+   "find": "        run: ./tools/torlive.ps1",
+   "replace": "        run: echo skipped"
   }
  ]
 }

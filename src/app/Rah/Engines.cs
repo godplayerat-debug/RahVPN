@@ -387,14 +387,16 @@ internal sealed class Candidate : IDisposable
 		var sw = Stopwatch.StartNew();
 		try
 		{
-			string torExe = Paths.Engine(Path.Combine("tor", "tor.exe")), pt = Paths.Engine(Path.Combine("tor", "pluggable_transports"));
-			if (!File.Exists(torExe) || !File.Exists(Path.Combine(pt, "lyrebird.exe"))) { Why = $"[{Err.TorMissing}] tor.exe / lyrebird.exe پیدا نشد (آنتی‌ویروس؟)"; return false; }
+			// 0.13.0-test2: tor runs with WorkingDirectory = engines\tor (Proc: the exe's folder), so the torrc names lyrebird by the relative,
+			// unquoted TorPlan.PtExec — the old quoted absolute path never launched (bootstrap stuck at 0%)
+			string torExe = Paths.Engine(Path.Combine("tor", "tor.exe"));
+			if (!File.Exists(torExe) || !File.Exists(Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec))) { Why = $"[{Err.TorMissing}] tor.exe / lyrebird.exe پیدا نشد (آنتی‌ویروس؟)"; return false; }
 			var bridges = TorPlan.Bridges(Methods.TorTransport, Methods.TorBridges);
 			if (bridges.Count == 0) { Why = $"[{Err.TorNoBridge}] «پل دستی» انتخاب شده ولی هیچ پل معتبری وارد نشده"; return false; }
 			Directory.CreateDirectory(TorDir); var data = Path.Combine(TorDir, "data"); Directory.CreateDirectory(data);
 			string geo = Paths.Engine(Path.Combine("tor", "data")); if (!File.Exists(Path.Combine(geo, "geoip"))) geo = null;
 			var rc = Path.Combine(TorDir, "torrc");
-			File.WriteAllText(rc, TorPlan.Torrc(bridges, pt, data, geo, Port), new UTF8Encoding(false));
+			File.WriteAllText(rc, TorPlan.Torrc(bridges, data, geo, Port), new UTF8Encoding(false));
 			lock (pl) { args = $"-f \"{rc}\""; }
 			PeerNote = Methods.Find(TorPlan.Transports, Methods.TorTransport).Title + $" • {bridges.Count} پل";
 			FreeLog?.Report("Tor: " + PeerNote + " • tor 0.4.9.18 (Expert Bundle 16.0.4)");
@@ -405,8 +407,9 @@ internal sealed class Candidate : IDisposable
 			{
 				await Task.Delay(1000, ct);
 				if (proc.Exited) { Why = $"[{Err.EngineExited}] tor بسته شد (لاگ aether-{Name}.log)"; return false; }
-				int pct = -1;
-				try { using var fs = new FileStream(logf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var rd = new StreamReader(fs); string ln; while ((ln = rd.ReadLine()) != null) { int b = TorPlan.Bootstrap(ln); if (b >= 0) pct = b; } } catch { }
+				int pct = -1; string ptErr = null;
+				try { using var fs = new FileStream(logf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var rd = new StreamReader(fs); string ln; while ((ln = rd.ReadLine()) != null) { int b = TorPlan.Bootstrap(ln); if (b >= 0) pct = b; if (ptErr == null && TorPlan.PtFailed(ln)) ptErr = ln; } } catch { }
+				if (ptErr != null) { Why = $"[{Err.TorBootstrap}] پل Tor (lyrebird) اجرا نشد — آنتی‌ویروس؟ (لاگ aether-{Name}.log)"; FreeLog?.Report("Tor: " + ptErr.Trim()); return false; }
 				if (pct != last && pct >= 0) { last = pct; Stage = $"Tor: بوت {pct}٪"; }
 				if (pct < 100) continue;
 				var t = await ProbeTraceAsync(Port, 15000, ct);

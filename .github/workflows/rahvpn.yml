@@ -293,6 +293,22 @@ jobs:
           & engines/tor/tor.exe --version 2>&1 | Tee-Object -Append fenixtor-real.log
           foreach ($c in Get-ChildItem ftcfg/torrc-*) { & engines/tor/tor.exe --verify-config -f $c.FullName 2>&1 | Tee-Object -Append fenixtor-real.log; if ($LASTEXITCODE -ne 0) { throw "tor --verify-config failed: $($c.Name)" }; "OK $($c.Name)" | Tee-Object -Append fenixtor-real.log }
           foreach ($c in Get-ChildItem ftcfg/xray-fenix*.json) { & engines/xray.exe run -test -c $c.FullName 2>&1 | Tee-Object -Append fenixtor-real.log; if ($LASTEXITCODE -ne 0) { throw "xray run -test failed: $($c.Name)" }; "OK $($c.Name)" | Tee-Object -Append fenixtor-real.log }
+      - name: Tor live bootstrap on the runner (0.13.0-test2 — the app's torrc, tor started from its own folder like the app, built-in obfs4 then snowflake, ~90 s each; lyrebird must launch, no «Managed proxy failed», >= 10% on at least one; REPRO old quoted exec path informational)
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 8
+        run: ./tools/torlive.ps1
+      - name: Firefox VPN Guardian reachability from the runner (0.13.0-test2 — vpn.mozilla.org answers HTTP; vpn.mozilla.com was NXDOMAIN; informational, never fails)
+        env: { RAH_SUITE: net }
+        shell: pwsh
+        timeout-minutes: 2
+        continue-on-error: true
+        run: |
+          & { foreach ($u in 'https://vpn.mozilla.org/__heartbeat__', 'https://vpn.mozilla.org/api/v1/vpn/versions', 'https://vpn.mozilla.com/') {
+            try { $r = Invoke-WebRequest $u -TimeoutSec 20 -SkipHttpErrorCheck -UseBasicParsing; "GUARDIAN $u -> HTTP $([int]$r.StatusCode)" }
+            catch { "GUARDIAN $u -> no HTTP answer: $($_.Exception.Message)" }
+          } } | Tee-Object guardian-reach.log
+          exit 0
       - name: warpscout on the real warpscout.exe (v0.19.0 accepts our exact scan / NAT64 / find-sni flags) + live masque-h2 scan from the runner (real registration, in-tunnel check; informational)
         shell: pwsh
         timeout-minutes: 10

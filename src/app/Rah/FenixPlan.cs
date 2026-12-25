@@ -9,7 +9,7 @@ namespace Rah;
 
 /// <summary>
 /// 0.13.0-fenix: «VPN فایرفاکس» — همان VPN رایگان داخل فایرفاکس (IP Protection؛ Fenix روی اندروید). منبع:
-/// mozilla-firefox/firefox toolkit/components/ipprotection (MPL-2.0). مسیر: ورود به حساب موزیلا (Guardian، vpn.mozilla.com)
+/// mozilla-firefox/firefox toolkit/components/ipprotection (MPL-2.0). مسیر: ورود به حساب موزیلا (Guardian، vpn.mozilla.org)
 /// → «بلیت پروکسی» (GET /api/v1/fpn/token، JWT کوتاه‌عمر) → پروکسی HTTPS CONNECT روی سرورهای Fastly (*.fastly-masque.net:2499)
 /// با Proxy-Authorization: Bearer. xray.exe همان بلیت را روی SOCKS محلی (Port) می‌گذارد و sing-box مثل بقیهٔ روش‌ها به آن وصل می‌شود.
 /// منطق بدون شبکه و دیسک است (fenixtest / fenixmutants).
@@ -17,7 +17,8 @@ namespace Rah;
 internal static class FenixPlan
 {
 	internal const int Port = 10884;
-	internal const string Guardian = "https://vpn.mozilla.com";
+	// 0.13.0-test2: REPRO «ERR_NAME_NOT_RESOLVED» on sign-in — vpn.mozilla.com is NXDOMAIN; Guardian (Mozilla VPN client, Firefox IP Protection) is vpn.mozilla.org
+	internal const string Guardian = "https://vpn.mozilla.org";
 	internal const string ServerList = "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records";
 	internal const string CountryKey = "fenix.country";
 

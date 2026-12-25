@@ -25,9 +25,13 @@ over a VPN with a non-Iranian exit.
   i686: 321a3a27026edbf40d0576515ea0c133b9848e36dd0e4c0e3c318d1704ce9db9
 - Layout: tor/tor.exe, tor/pluggable_transports/{lyrebird.exe,conjure-client.exe,pt_config.json}, data/{geoip,geoip6,torrc-defaults}, docs/*.txt (licences).
 - lyrebird handles meek_lite,obfs4,webtunnel AND snowflake.
+- 0.13.0-test2: ClientTransportPlugin exec path must be UNQUOTED and without spaces — tor splits that value on whitespace and keeps
+  quotes (config.c pt_parse_transport_line); only a value that starts with a quote (DataDirectory "…", GeoIPFile "…") is unescaped.
+  TorPlan.PtExec = `pluggable_transports\lyrebird.exe`, relative to tor.exe's folder (Proc WorkingDirectory), like Tor Browser's torrc-defaults.
+  CI tools/torlive.ps1 really runs tor with the app's torrc (obfs4, snowflake) — `--verify-config` never launches PTs.
 
 ### Firefox VPN (IP Protection) — source: mozilla-firefox/firefox toolkit/components/ipprotection
-- Guardian endpoint `https://vpn.mozilla.com`.
+- Guardian endpoint `https://vpn.mozilla.org`.
   - `GET /api/v1/fpn/token` with `Authorization: Bearer <FxA OAuth token>` → ProxyPass (JWT) ; status 401 unauthorized,
     403 not entitled, 429 quota (Retry-After), 451 region unavailable, 5xx server.
   - `POST /api/v1/fpn/activate` (enroll), `GET /api/v1/fpn/status`, browser enroll flow `/api/v1/fpn/auth?experiment=alpha`
@@ -38,7 +42,7 @@ over a VPN with a non-Iranian exit.
   (HTTPS CONNECT proxy, `Proxy-Authorization: Bearer <pass>`), optionally "masque".
 - Plan: sing-box `http` outbound with `tls` (server_name = hostname) + `headers: {Proxy-Authorization: "Bearer <pass>"}`
   to hostname:2499; renew pass before expiry.
-- Sign-in plan: open system browser to vpn.mozilla.com/api/v1/fpn/auth (or FxA OAuth PKCE), user signs in; capture token.
+- Sign-in plan: open system browser to vpn.mozilla.org/api/v1/fpn/auth (or FxA OAuth PKCE), user signs in; capture token.
   Show warning first (Persian, non-Iranian exit VPN required). Error codes for 401/403/429/451.
 
 ## Next

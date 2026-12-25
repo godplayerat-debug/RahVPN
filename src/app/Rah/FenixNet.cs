@@ -44,7 +44,7 @@ internal static class FenixNet
 
 	/// <summary>
 	/// Mozilla sign-in in the system browser (PKCE, the Mozilla VPN Windows flow): local listener on 127.0.0.1 → browser to
-	/// vpn.mozilla.com/api/v2/vpn/login/windows → redirect back with ?code= → POST /api/v2/vpn/login/verify → account token. null = OK.
+	/// vpn.mozilla.org/api/v2/vpn/login/windows → redirect back with ?code= → POST /api/v2/vpn/login/verify → account token. null = OK.
 	/// </summary>
 	internal static async Task<string> SignInAsync(IProgress<string> log, CancellationToken ct)
 	{
