@@ -20,7 +20,8 @@ Set-Content -Path $out -Value "tor live bootstrap — $(Get-Date -Format o)" -En
 Say "tor folder: $tordir"
 
 # the app's torrc for each transport (same code path as RunTorAsync: TorPlan.Torrc(bridges, data, geo))
-$env:RAH_FT_CFGOUT = Join-Path $root 'cfg'; $env:RAH_FT_ENGINES = $root
+$cfg = Join-Path $root 'cfg'   # kept in a variable: the env vars are cleared after generation
+$env:RAH_FT_CFGOUT = $cfg; $env:RAH_FT_ENGINES = $root
 $gen = dotnet run --project tools/fenixtortest/fenixtortest.csproj --configfile NuGet.Config 2>&1
 $genOk = $LASTEXITCODE -eq 0
 $env:RAH_FT_CFGOUT = ''; $env:RAH_FT_ENGINES = ''
@@ -63,15 +64,15 @@ function Run-Tor($name, $rc, $limit, [switch]$StopOnFail) {
 
 $res = @()
 foreach ($t in 'obfs4', 'snowflake') {
-  $r = Run-Tor $t (Join-Path $env:RAH_FT_CFGOUT "torrc-$t") $Secs
+  $r = Run-Tor $t (Join-Path $cfg "torrc-$t") $Secs
   $res += $r
   Say ("TORLIVE {0}: pt_launched={1} (lyrebird running={2}, conn_done_pt={3}) max={4}% {5}in {6} s{7}{8}" -f $r.Name, $r.Pt, $r.Lyrebird, $r.ConnDonePt, $r.Max, $(if ($r.T10) { "(10% at $($r.T10) s) " } else { '' }), $r.Secs, $(if ($r.Exited) { ' tor EXITED' } else { '' }), $(if ($r.Fail) { " PT FAILED: $($r.Fail)" } else { '' }))
 }
 
 # REPRO (informational): the 0.13.0-test torrc line — quoted absolute exec path (with a space in it here)
-$rp = Join-Path $env:RAH_FT_CFGOUT 'torrc-repro-quoted'
+$rp = Join-Path $cfg 'torrc-repro-quoted'
 $abs = (Join-Path $tordir 'pluggable_transports\lyrebird.exe').Replace('\', '/')
-(Get-Content (Join-Path $env:RAH_FT_CFGOUT 'torrc-obfs4')) | ForEach-Object { if ($_ -like 'ClientTransportPlugin*') { "ClientTransportPlugin obfs4 exec `"$abs`"" } elseif ($_ -like 'DataDirectory*') { "DataDirectory `"$(($root + '/cfg/data-repro').Replace('\', '/'))`"" } else { $_ } } | Set-Content $rp -Encoding ascii
+(Get-Content (Join-Path $cfg 'torrc-obfs4')) | ForEach-Object { if ($_ -like 'ClientTransportPlugin*') { "ClientTransportPlugin obfs4 exec `"$abs`"" } elseif ($_ -like 'DataDirectory*') { "DataDirectory `"$(($root + '/cfg/data-repro').Replace('\', '/'))`"" } else { $_ } } | Set-Content $rp -Encoding ascii
 $q = Run-Tor 'repro-quoted' $rp 25 -StopOnFail
 Say ("REPRO old quoted exec path: PT failed={0} max={1}% lyrebird running={2}{3}" -f [bool]$q.Fail, $q.Max, $q.Lyrebird, $(if ($q.Fail) { " — $($q.Fail)" } else { '' }))
 
