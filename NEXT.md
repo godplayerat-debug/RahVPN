@@ -1,4 +1,23 @@
-# NEXT steps — 0.13.0-test2 (updated 2026-12-25 12:40 Tehran)
+# NEXT steps — 0.13.0-test3 (updated 2026-12-25 15:15 Tehran)
+Branch feature/0.13.0-fenix-tor only. Owner rules: only this branch (never touch feature/0.10.7-stable or others); Windows only;
+no issues/PRs/comments/releases/tags; full tests + mutants + ONE full green CI; app log must show `نسخهٔ برنامه: 0.13.0+<sha>`.
+Write access: GitHub REST git-data API (blobs → tree → commit → PATCH ref) or contents API; git push with token does not work.
+
+## test3 — GREEN
+- Run https://github.com/godplayerat-debug/RahVPN/actions/runs/51772492085 (commit 05e4ca5), all 11 jobs success. App log: `نسخهٔ برنامه: 0.13.0+05e4ca5`.
+- RahVPN-0.13.0-test3-Windows-x64.zip (unwrapped from artifact 17845960330), sha256 b8a7fb2ffd78e5f565f78fd1bde6097e38d6bdbf3ae013cb4c004ca8c9321647, 86229610 bytes.
+- torlive: obfs4 100%, snowflake 100% (10% at 2 s, 32 s); REPRO quoted path still 0%.
+- 05e4ca5 changes:
+  1) Tor false E203 (field log 0d9a69d: 26/30 answers, exit T1, E203): TunPath.Tor; accept only with a positive Tor signal (loc T1 or race IP),
+     never IR / real IP, AND tor's own stream counter (ControlPort 127.0.0.1:10881 + cookie, TorControl.cs) grew after TUN up.
+     Counter unavailable → only T1 passes. Second reviewer asked for this positive signal. tuntest Tor section + 13 tun mutants.
+  2) Firefox VPN sign-in: paid /api/v2/vpn/login (free accounts got the subscribe page, no redirect) → free route FxA /account/login (onepw,
+     email-2fa, errno 107 retry) → /session/verify_code (Hawk) → /oauth/token (VPN scope, offline, refresh) → Guardian /api/v1/fpn activate/status/token.
+     401/403 refresh once → E180; 429 → E182; 406 → E186 (opens the check page). Password never stored; DPAPI tokens only; 15 min timeout;
+     Persian log per step. Protocol after FoxyVPN / firefox-vpn-client (MIT), no code copied (licenses/Tor-NOTICE.md). fenixtor mutants 62 → 109.
+- Open: live FxA sign-in + email code + 406 check untested on a real account; Tor counter path untested from Iran.
+
+## Previous: NEXT steps — 0.13.0-test2 (updated 2026-12-25 12:40 Tehran)
 Branch feature/0.13.0-fenix-tor only. Owner rules: only this branch (never touch feature/0.10.7-stable or others); Windows only;
 no issues/PRs/comments/releases/tags; full tests + mutants + ONE full green CI; app log must show `نسخهٔ برنامه: 0.13.0+<sha>`.
 Write access: GitHub REST git-data API (blobs → tree → commit → PATCH ref) or contents API; git push with token does not work.
