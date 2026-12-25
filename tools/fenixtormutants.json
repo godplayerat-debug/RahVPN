@@ -10,12 +10,16 @@
   "yml": ".github/workflows/rahvpn.yml",
   "fnet": "src/app/Rah/FenixNet.cs",
   "fforms": "src/app/Rah/FenixForms.cs",
-  "tctl": "src/app/Rah/TorControl.cs"
+  "tctl": "src/app/Rah/TorControl.cs",
+  "ghost": "src/app/Rah/GhostPlan.cs",
+  "gnet": "src/app/Rah/GhostNet.cs",
+  "sing": "src/app/Rah/SingBoxConfig.cs"
  },
  "props": {
   "tor": "TorSrc",
   "fx": "FenixSrc",
-  "tctl": "TorControlSrc"
+  "tctl": "TorControlSrc",
+  "ghost": "GhostSrc"
  },
  "mutants": [
   {
@@ -839,6 +843,42 @@
    "file": "eng",
    "find": "await FenixNet.PassAsync(ct); // background",
    "replace": "await FenixNet.PassAsync(System.Threading.CancellationToken.None); // background"
+  },
+  {
+   "name": "ghost-pick-wg-first",
+   "file": "ghost",
+   "find": "TransportOrder = { \"reality\", \"hysteria2\", \"amneziawg\", \"wireguard\" }",
+   "replace": "TransportOrder = { \"wireguard\", \"amneziawg\", \"hysteria2\", \"reality\" }"
+  },
+  {
+   "name": "ghost-allowed-ignored",
+   "file": "ghost",
+   "find": "if (!B(s, \"allowed\") || !B(s, \"available\")) continue;",
+   "replace": "if (!B(s, \"available\")) continue;"
+  },
+  {
+   "name": "ghost-no-uplink-chain",
+   "file": "ghost",
+   "find": "string via = uplinkPort > 0",
+   "replace": "string via = uplinkPort > 99999"
+  },
+  {
+   "name": "ghost-quota-code",
+   "file": "ghost",
+   "find": "\"data_limit\" => Quota,",
+   "replace": "\"data_limit\" => NoServer,"
+  },
+  {
+   "name": "ghost-api-direct",
+   "file": "gnet",
+   "find": "CallAsync(\"GET\", \"/v1/servers?country=IR\", null, tok.Access, uplinkPort, ct)",
+   "replace": "CallAsync(\"GET\", \"/v1/servers?country=IR\", null, tok.Access, 0, ct)"
+  },
+  {
+   "name": "killswitch-off",
+   "file": "sing",
+   "find": "if (killSwitch) irDirect = false;",
+   "replace": "if (false) irDirect = false;"
   }
  ]
 }

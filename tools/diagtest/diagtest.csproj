@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFrameworks>net8.0;net48</TargetFrameworks><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><LangVersion>12.0</LangVersion><DiagSrc Condition="'$(DiagSrc)' == ''">../../src/app/Rah/DiagPlan.cs</DiagSrc><CleanExitSrc Condition="'$(CleanExitSrc)' == ''">../../src/app/Rah/CleanExitPlan.cs</CleanExitSrc></PropertyGroup>
+<!-- Redacted diagnostics (DiagPlan) + free clean-exit scoring (CleanExitPlan): pure logic only. The *Src properties let a mutants script swap the sources, as in tools/latencytest. -->
+<ItemGroup Condition="'$(TargetFramework)' == 'net48'"><PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" /><Reference Include="System.Net.Http" /></ItemGroup>
+<ItemGroup><Compile Include="$(DiagSrc)" /><Compile Include="$(CleanExitSrc)" /></ItemGroup></Project>

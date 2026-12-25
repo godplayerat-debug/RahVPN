@@ -121,7 +121,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
 		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)" }; // 0.12.0-free-configs: Mode.Free = 8; 0.13.0: Tor = 9, Fenix = 10
+		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)" }; // 0.13.0-test5: Ghostunnel = 11
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
@@ -141,7 +141,7 @@ internal sealed class MainForm : Form
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
-	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc; readonly ComboBox torCombo; readonly TextBox torBridges; readonly Button fxLogin; bool torShown, torBrShown, fxShown;
+	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, ghLbl, ghDesc; readonly ComboBox torCombo; readonly TextBox torBridges; readonly Button fxLogin, ghLogin; bool torShown, torBrShown, fxShown, ghShown;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -369,9 +369,9 @@ internal sealed class MainForm : Form
 		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1), ("Tor", 9), ("VPN فایرفاکس", 10) }; // 0.13.0: third row
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1), ("Tor", 9), ("VPN فایرفاکس", 10), ("Ghostunnel", 11) }; // 0.13.0-test5
 		chips = new Chip[chipDefs.Length];
-		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5, c2 = (W - 36 - 8) / 2;
+		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5, c2 = (W - 36 - 16) / 3;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
@@ -431,6 +431,10 @@ internal sealed class MainForm : Form
 		fxLogin = new Button { Text = FenixPlan.SignInButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		fxLogin.FlatAppearance.BorderColor = Theme.Line; fxLogin.Click += async (s, e) => await FenixSignInAsync(); Controls.Add(fxLogin);
 		fxDesc = OD();
+		ghLbl = OL("حساب Ghostunnel");
+		ghLogin = new Button { Text = GhostPlan.SignInButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		ghLogin.FlatAppearance.BorderColor = Theme.Line; ghLogin.Click += async (s, e) => await GhostSignInAsync(); Controls.Add(ghLogin);
+		ghDesc = OD();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -722,7 +726,7 @@ internal sealed class MainForm : Form
 		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
-		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc }); // 0.13.0
+		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, ghLbl, ghLogin, ghDesc }); // 0.13.0-test5
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -778,7 +782,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
-			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc }) c.Top = 0; // 0.13.0
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, ghLbl, ghLogin, ghDesc }) c.Top = 0; // 0.13.0-test5
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -807,6 +811,7 @@ internal sealed class MainForm : Form
 		if (torCombo != null && torShown) Row(torLbl, torCombo, torDesc); // 0.13.0-tor
 		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
 		if (fxLogin != null && fxShown) Row(fxLbl, fxLogin, fxDesc); // 0.13.0-fenix
+		if (ghLogin != null && ghShown) Row(ghLbl, ghLogin, ghDesc); // 0.13.0-test5
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
 	}
@@ -975,7 +980,7 @@ internal sealed class MainForm : Form
 		sb.AppendLine("— کدهای خطا —"); sb.AppendLine(Err.Report());
 		sb.AppendLine("— sing-box —"); sb.AppendLine(Tunnel.LastLines("sing-box", 8));
 		sb.AppendLine("— لاگ برنامه —"); sb.AppendLine(string.Join("\r\n", logBox.Lines.Skip(Math.Max(0, logBox.Lines.Length - 40))));
-		return sb.ToString();
+		return DiagPlan.Redact(sb.ToString()); // 0.13.0-test5: گزارش بدون IP/توکن/مسیر کاربر
 	}
 
 	// ─────────────── وضعیت و اتصال ───────────────
@@ -1666,11 +1671,14 @@ internal sealed class MainForm : Form
 				torCombo.SelectedItem = ts; torDesc.Text = ts.Hint; optTip.SetToolTip(torDesc, ts.Desc);
 				if (torBridges.Text != (Methods.TorBridges ?? "")) torBridges.Text = Methods.TorBridges ?? "";
 			}
-			torBrShown = torShown && Methods.TorTransport == "manual";
+			torBrShown = torShown && (Methods.TorTransport == "manual" || Methods.TorTransport == "webtunnel");
 			if (torCombo != null) { torLbl.Visible = torCombo.Visible = torDesc.Visible = torShown; torBrLbl.Visible = torBridges.Visible = torBrShown; }
 			fxShown = fxLogin != null && m == Mode.Fenix;
 			if (fxShown) { bool inn = FenixNet.SignedIn; fxLogin.Text = inn ? "خروج از حساب موزیلا" : FenixPlan.SignInButton; fxDesc.Text = inn ? "وارد شده‌اید؛ «اتصال» را بزنید" : "اول با VPN خروجی غیرایرانی وارد شوید"; }
 			if (fxLogin != null) fxLbl.Visible = fxLogin.Visible = fxDesc.Visible = fxShown;
+			ghShown = ghLogin != null && m == Mode.Ghostunnel;
+			if (ghShown) { bool inn = GhostNet.SignedIn; ghLogin.Text = inn ? "خروج از حساب Ghostunnel" : GhostPlan.SignInButton; ghDesc.Text = inn ? "وارد شده‌اید؛ «اتصال» را بزنید (واسط خودکار وصل می‌شود)" : "اول RahVPN یا VPN خارجی را وصل کنید، بعد وارد شوید"; }
+			if (ghLogin != null) ghLbl.Visible = ghLogin.Visible = ghDesc.Visible = ghShown;
 		}
 		finally { optLoading = was; }
 	}
@@ -1721,6 +1729,22 @@ internal sealed class MainForm : Form
 		finally { fxLogin.Enabled = true; UpdateRegion(); }
 	}
 
+	/// <summary>0.13.0-test5: Ghostunnel sign-in (email/password; password never stored).</summary>
+	async Task GhostSignInAsync()
+	{
+		if (GhostNet.SignedIn) { GhostNet.SignOut(); Log("Ghostunnel: از حساب خارج شدید"); UpdateRegion(); return; }
+		var (email, password, otp) = GhostForms.Ask(this);
+		if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password)) return;
+		ghLogin.Enabled = false; ghDesc.Text = "در حال ورود…";
+		try
+		{
+			var why = await GhostNet.SignInAsync(email, password, otp, new Progress<string>(Log), System.Threading.CancellationToken.None);
+			Log(why == null ? "Ghostunnel: ورود انجام شد" : "Ghostunnel: ورود ناموفق — " + why);
+			if (why != null) ghDesc.Text = why;
+		}
+		finally { ghLogin.Enabled = true; UpdateRegion(); }
+	}
+
 	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» changed (methods.txt free.country; from the next connection).</summary>
 	void FreeChanged()
 	{
@@ -1751,7 +1775,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Append(ghLogin).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

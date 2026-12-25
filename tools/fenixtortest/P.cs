@@ -112,7 +112,7 @@ namespace Rah
 			var live = Environment.GetEnvironmentVariable("RAH_FT_TORCTL");
 			if (!string.IsNullOrEmpty(live)) return TorCtlLive(live);
 			// ---------- Tor ----------
-			Ok("tor transports", TorPlan.Transports.Select(t => t.Id).SequenceEqual(new[] { "snowflake", "obfs4", "meek", "manual" }));
+			Ok("tor transports", TorPlan.Transports.Select(t => t.Id).SequenceEqual(new[] { "snowflake", "obfs4", "meek", "auto", "webtunnel", "manual" }));
 			Ok("tor default snowflake", Methods.Find(TorPlan.Transports, null).Id == "snowflake");
 			var sf = TorPlan.Bridges("snowflake", "");
 			Ok("snowflake bridges", sf.Count == 2 && sf.Select(b => b.Split(' ')[1]).Distinct().Count() == 2 && sf.All(b => b.StartsWith("snowflake 192.0.2.") && b.Contains("url=https://1098762253.rsc.cdn77.org/")));
@@ -121,6 +121,7 @@ namespace Rah
 			Ok("unknown transport -> snowflake", TorPlan.Bridges("xx", "").SequenceEqual(sf));
 			var man = TorPlan.ParseBridges("# c\r\nBridge obfs4 1.2.3.4:443 ABCDEF cert=x iat-mode=0\n\nmeek 192.0.2.20:80 url=https://a front=b\n5.6.7.8:9001 FP\nbogus line\nobfs4 1.2.3.4:443 ABCDEF cert=x iat-mode=0\nobfs4 999.1.1.1:443 X\nwebtunnel [2001:db8::1]:443 FP url=https://x\nobfs4 1.2.3.4:0 X");
 			Ok("manual parse", man.Count == 4 && man[0] == "obfs4 1.2.3.4:443 ABCDEF cert=x iat-mode=0" && man[1].StartsWith("meek_lite 192.0.2.20:80") && man[2] == "5.6.7.8:9001 FP" && man[3].StartsWith("webtunnel [2001:db8::1]:443"), string.Join(" | ", man));
+			Ok("tor auto+webtunnel", TorPlan.Bridges("auto", "").Count == 10 && TorPlan.Bridges("webtunnel", "webtunnel [2001:db8::1]:443 FP url=https://x\nobfs4 1.2.3.4:443 A cert=c").Count == 1);
 			Ok("manual empty -> none", TorPlan.Bridges("manual", "  \n# x\n").Count == 0);
 			Ok("manual uses text", TorPlan.Bridges("manual", "obfs4 1.2.3.4:443 A cert=c").Count == 1);
 			var rc = TorPlan.Torrc(sf, @"C:\d", @"C:\e\tor\data");
@@ -264,12 +265,110 @@ namespace Rah
 				Ok("cfgout written", Directory.GetFiles(outDir, "torrc-*").Length == 4);
 			}
 
+			// ---------- Tor bridges / WebTunnel plan (TorBridgePlan) ----------
+			string fp40 = "0123456789ABCDEF0123456789ABCDEF01234567";
+			string wt = "webtunnel [2001:db8::1]:443 " + fp40 + " url=https://cdn.example.com/s3cr3tpath ver=0.0.1";
+			Ok("tbp: webtunnel parse", TorBridgePlan.TryParse("Bridge " + wt, out var bwt, out _) && bwt.Transport == "webtunnel" && bwt.Host == "2001:db8::1" && bwt.Port == 443
+				&& bwt.Fingerprint == fp40 && bwt.Arg("url") == "https://cdn.example.com/s3cr3tpath" && bwt.Arg("ver") == "0.0.1" && bwt.Line == wt && bwt.Supported);
+			Ok("tbp: webtunnel no fingerprint / ver optional", TorBridgePlan.TryParse("webtunnel 192.0.2.3:1 url=https://x.example/abc", out var bwt2, out _) && bwt2.Fingerprint == null && bwt2.Arg("ver") == null);
+			Ok("tbp: webtunnel rejects http/missing url/bad ver", !TorBridgePlan.TryParse("webtunnel 192.0.2.3:443 " + fp40 + " url=http://x.example/a ver=0.0.1", out _, out var wUrl) && wUrl == "url"
+				&& !TorBridgePlan.TryParse("webtunnel 192.0.2.3:443 " + fp40 + " ver=0.0.1", out _, out var wUrl2) && wUrl2 == "url"
+				&& !TorBridgePlan.TryParse("webtunnel 192.0.2.3:443 " + fp40 + " url=https://x.example/a ver=1", out _, out var wVer) && wVer == "ver"
+				&& !TorBridgePlan.TryParse("webtunnel 192.0.2.3:443 " + fp40 + " url=https://user@x.example/a", out _, out var wUi) && wUi == "url");
+			string cert = "bjRaMrr1BRiAW8IE9U5z27fQaYgOhX1UCmOpg2pFpoMvo6ZgQMzLsaTzzQNTlm7hNcb+Sg";
+			Ok("tbp: obfs4 parse + normalized fingerprint case", TorBridgePlan.TryParse("obfs4 37.218.245.14:38224 " + fp40.ToLowerInvariant() + " cert=" + cert + " iat-mode=1", out var bob, out _)
+				&& bob.Fingerprint == fp40 && bob.Line == "obfs4 37.218.245.14:38224 " + fp40 + " cert=" + cert + " iat-mode=1");
+			Ok("tbp: obfs4 rejects missing/short cert, bad iat-mode, short fingerprint", !TorBridgePlan.TryParse("obfs4 1.2.3.4:443 " + fp40 + " iat-mode=0", out _, out var wCert) && wCert == "cert"
+				&& !TorBridgePlan.TryParse("obfs4 1.2.3.4:443 " + fp40 + " cert=AAAA iat-mode=0", out _, out var wCert2) && wCert2 == "cert"
+				&& !TorBridgePlan.TryParse("obfs4 1.2.3.4:443 " + fp40 + " cert=" + cert + " iat-mode=9", out _, out var wIat) && wIat == "iat-mode"
+				&& !TorBridgePlan.TryParse("obfs4 1.2.3.4:443 ABCDEF cert=" + cert, out _, out var wFp) && wFp == "fingerprint");
+			var sfLine = TorPlan.Bridges("snowflake", "")[0];
+			Ok("tbp: built-in snowflake/meek/obfs4 lines all validate", TorPlan.Bridges("snowflake", "").Concat(TorPlan.Bridges("meek", "")).Concat(TorPlan.Bridges("obfs4", ""))
+				.All(l => TorBridgePlan.TryParse(l, out var bb, out _) && bb.Supported && bb.Line == l));
+			Ok("tbp: snowflake fingerprint mismatch / bad ice rejected", !TorBridgePlan.TryParse(sfLine.Replace("fingerprint=2B28", "fingerprint=3B28"), out _, out var wSf) && wSf == "fingerprint"
+				&& !TorBridgePlan.TryParse("snowflake 192.0.2.3:80 " + fp40 + " url=https://broker.example/ ice=http://x:3478", out _, out var wIce) && wIce == "ice");
+			Ok("tbp: meek alias normalized, front validated", TorBridgePlan.TryParse("meek 192.0.2.20:80 url=https://1603026938.rsc.cdn77.org front=www.phpmyadmin.net", out var bmk, out _)
+				&& bmk.Transport == "meek_lite" && bmk.Line.StartsWith("meek_lite 192.0.2.20:80")
+				&& !TorBridgePlan.TryParse("meek_lite 192.0.2.20:80 url=https://a.example front=nodot", out _, out var wFront) && wFront == "front");
+			Ok("tbp: vanilla + address strictness", TorBridgePlan.TryParse("5.6.7.8:9001 " + fp40, out var bvn, out _) && bvn.Transport == "vanilla" && bvn.Line == "5.6.7.8:9001 " + fp40
+				&& !TorBridgePlan.TryParse("example.com:9001 " + fp40, out _, out var wHost) && wHost == "transport"
+				&& !TorBridgePlan.TryParse("obfs4 01.2.3.4:443 " + fp40 + " cert=" + cert, out _, out var wLz) && wLz == "address"
+				&& !TorBridgePlan.TryParse("obfs4 999.1.1.1:443 " + fp40 + " cert=" + cert, out _, out var wIp) && wIp == "address"
+				&& !TorBridgePlan.TryParse("obfs4 1.2.3.4:0 " + fp40 + " cert=" + cert, out _, out var wPort) && wPort == "port"
+				&& !TorBridgePlan.TryParse("webtunnel 2001:db8::1:443 " + fp40 + " url=https://x.example/a", out _, out var wV6) && wV6 == "address");
+			Ok("tbp: arg strictness (dup key, bare token, empty value)", !TorBridgePlan.TryParse("webtunnel 192.0.2.3:443 url=https://x.example/a url=https://y.example/b", out _, out var wDup) && wDup == "arg"
+				&& !TorBridgePlan.TryParse("webtunnel 192.0.2.3:443 url=https://x.example/a junk", out _, out var wBare) && wBare == "arg"
+				&& !TorBridgePlan.TryParse("webtunnel 192.0.2.3:443 url=", out _, out var wEmpty) && wEmpty == "arg"
+				&& !TorBridgePlan.TryParse("bogus 1.2.3.4:443 " + fp40, out _, out var wTr) && wTr == "transport");
+			var rep = TorBridgePlan.ParseAll("# c\r\nBridge " + wt + "\n\n" + wt + "\nobfs4 1.2.3.4:443 ABCDEF cert=x\n5.6.7.8:9001 " + fp40 + "\n");
+			Ok("tbp: ParseAll dedupe/reject report (no raw line in reasons)", rep.Bridges.Count == 2 && rep.Duplicates == 1 && rep.Rejected == 1
+				&& rep.Reasons.SequenceEqual(new[] { "fingerprint" }) && TorBridgePlan.ParseAll(null).Bridges.Count == 0);
+			Ok("tbp: preference incl webtunnel first", TorBridgePlan.Preference.SequenceEqual(new[] { "webtunnel", "snowflake", "obfs4", "meek_lite", "vanilla" })
+				&& TorBridgePlan.Rank("webtunnel") == 0 && TorBridgePlan.Rank("meek") == 3 && TorBridgePlan.Rank("bogus") == 5);
+			Ok("tbp: sorted/best/order/next fallback chain", TorBridgePlan.Sorted(rep.Bridges).Select(b => b.Transport).SequenceEqual(new[] { "webtunnel", "vanilla" })
+				&& TorBridgePlan.BestTransport(rep.Bridges) == "webtunnel" && TorBridgePlan.BestTransport(new List<TorBridgePlan.Bridge>()) == null
+				&& TorBridgePlan.OrderFrom("obfs4").SequenceEqual(new[] { "obfs4", "meek_lite", "vanilla", "webtunnel", "snowflake" })
+				&& TorBridgePlan.OrderFrom("manual").SequenceEqual(TorBridgePlan.Preference)
+				&& TorBridgePlan.NextAfter("snowflake", new[] { "snowflake", "obfs4" }) == "meek_lite"
+				&& TorBridgePlan.NextAfter("snowflake", TorBridgePlan.Preference) == null);
+			// Moat request plan
+			var rq = TorBridgePlan.SettingsRequest("IR", new[] { "obfs4", "webtunnel", "obfs4", "bogus" });
+			Ok("tbp: moat settings request", rq.Method == "POST" && rq.Url == "https://bridges.torproject.org/moat/circumvention/settings"
+				&& rq.Type == "application/vnd.api+json" && rq.Body == "{\"country\":\"ir\",\"transports\":[\"webtunnel\",\"obfs4\"]}", rq.Body);
+			Ok("tbp: moat defaults/builtin/map + bad country omitted + default transports",
+				TorBridgePlan.DefaultsRequest("ir").Url == "https://bridges.torproject.org/moat/circumvention/defaults"
+				&& TorBridgePlan.DefaultsRequest("iran!").Body == "{\"transports\":[\"webtunnel\",\"snowflake\",\"obfs4\",\"meek_lite\"]}"
+				&& TorBridgePlan.BuiltinRequest() is var rb && rb.Method == "GET" && rb.Url == "https://bridges.torproject.org/moat/circumvention/builtin" && rb.Body == null
+				&& TorBridgePlan.MapRequest().Url == "https://bridges.torproject.org/moat/circumvention/map"
+				&& TorBridgePlan.Country(" IR ") == "ir" && TorBridgePlan.Country("i1") == null && TorBridgePlan.Country(null) == null);
+			Ok("tbp: bridges page + bot + status error", TorBridgePlan.BridgesPageUrl("webtunnel") == "https://bridges.torproject.org/bridges/?transport=webtunnel"
+				&& TorBridgePlan.BridgesPageUrl("bogus") == "https://bridges.torproject.org/bridges/?transport=webtunnel"
+				&& TorBridgePlan.GetBridgesBot == "@GetBridgesBot"
+				&& TorBridgePlan.StatusError(200) == null && TorBridgePlan.StatusError(429) == "E174" && TorBridgePlan.StatusError(0) == "E174");
+			string settingsJson = "{\"settings\":[{\"bridges\":{\"type\":\"obfs4\",\"source\":\"bridgedb\",\"bridge_strings\":[\"obfs4 37.218.245.14:38224 " + fp40 + " cert=" + cert + " iat-mode=0\",\"junk line\"]}},"
+				+ "{\"bridges\":{\"type\":\"webtunnel\",\"source\":\"bridgedb\",\"bridge_strings\":[\"" + wt + "\"]}}],\"country\":\"ir\"}";
+			var fromMoat = TorBridgePlan.ParseSettings(settingsJson);
+			Ok("tbp: parse moat settings (validated, webtunnel first, junk dropped)", fromMoat.Count == 2 && fromMoat[0].Transport == "webtunnel" && fromMoat[1].Transport == "obfs4"
+				&& TorBridgePlan.ParseSettings("not json").Count == 0 && TorBridgePlan.ParseSettings(null).Count == 0 && TorBridgePlan.ParseSettings("{}").Count == 0);
+			Ok("tbp: moat errors extracted", TorBridgePlan.SettingsErrors("{\"errors\":[{\"code\":404,\"detail\":\"no bridges\"},{\"code\":500}]}").SequenceEqual(new[] { "404: no bridges", "500" })
+				&& TorBridgePlan.SettingsErrors(settingsJson).Count == 0);
+			string builtinJson = "{\"obfs4\":[\"obfs4 37.218.245.14:38224 " + fp40 + " cert=" + cert + " iat-mode=0\"],\"meek_azure\":[\"meek_lite 192.0.2.20:80 url=https://1603026938.rsc.cdn77.org front=www.phpmyadmin.net\"],\"snowflake\":[\"" + sfLine + "\"]}";
+			Ok("tbp: parse builtin (preference order)", TorBridgePlan.ParseBuiltin(builtinJson).Select(b => b.Transport).SequenceEqual(new[] { "snowflake", "obfs4", "meek_lite" })
+				&& TorBridgePlan.ParseBuiltin("[]").Count == 0);
+			// torrc lines
+			var mixed = TorBridgePlan.ParseAll(wt + "\n" + sfLine + "\nobfs4 37.218.245.14:38224 " + fp40 + " cert=" + cert + " iat-mode=0\n5.6.7.8:9001 " + fp40 + "\nobfs3 9.9.9.9:443 " + fp40).Bridges;
+			string tlines = TorBridgePlan.TorrcLines(mixed);
+			Ok("tbp: torrc lines (plugin grouping, snowflake apart, obfs3 excluded)", tlines.StartsWith("UseBridges 1\n")
+				&& tlines.Contains("ClientTransportPlugin webtunnel,obfs4 exec pluggable_transports\\lyrebird.exe\n")
+				&& tlines.Contains("ClientTransportPlugin snowflake exec pluggable_transports\\lyrebird.exe\n")
+				&& tlines.Split('\n').Count(l => l.StartsWith("Bridge ")) == 4 && !tlines.Contains("obfs3")
+				&& tlines.IndexOf("Bridge webtunnel") < tlines.IndexOf("Bridge snowflake") && tlines.IndexOf("Bridge snowflake") < tlines.IndexOf("Bridge obfs4")
+				&& !tlines.Contains('"'), tlines.Replace("\n", " | "));
+			Ok("tbp: torrc empty/unsupported-only + unsupported list", TorBridgePlan.TorrcLines(new List<TorBridgePlan.Bridge>()) == ""
+				&& TorBridgePlan.TorrcLines(TorBridgePlan.ParseAll("obfs3 9.9.9.9:443 " + fp40).Bridges) == ""
+				&& TorBridgePlan.Unsupported(mixed).Select(b => b.Transport).SequenceEqual(new[] { "obfs3" }));
+			Ok("tbp: torrc vanilla needs no plugin", TorBridgePlan.TorrcLines(TorBridgePlan.ParseAll("5.6.7.8:9001 " + fp40).Bridges)
+				== "UseBridges 1\nBridge 5.6.7.8:9001 " + fp40 + "\n");
+			// error codes + Persian logs (secrets never logged)
+			Ok("tbp: E173/E174 constants + texts", TorBridgePlan.InvalidBridge == "E173" && TorBridgePlan.BridgeFetch == "E174"
+				&& TorBridgePlan.Text("E173").Contains("نامعتبر") && TorBridgePlan.Text("E174").Contains("BridgeDB"));
+			Ok("tbp: describe redacts webtunnel secret path + cert", TorBridgePlan.Describe(bwt) == "webtunnel cdn.example.com"
+				&& !TorBridgePlan.UsingLog(bwt).Contains("s3cr3tpath") && TorBridgePlan.UsingLog(bwt) == "Tor: استفاده از پل webtunnel cdn.example.com"
+				&& TorBridgePlan.Describe(bob) == "obfs4 37.218.245.14:38224" && !TorBridgePlan.Describe(bob).Contains(cert)
+				&& TorBridgePlan.Describe(bvn).Contains("پل ساده") && TorBridgePlan.Describe(null).Contains("نامشخص"));
+			Ok("tbp: Persian fetch/fallback logs", TorBridgePlan.FetchLog("ir") == "Tor: درخواست پل تازه از BridgeDB (کشور: IR)…"
+				&& TorBridgePlan.FetchLog(null) == "Tor: درخواست پل تازه از BridgeDB…"
+				&& TorBridgePlan.FetchedLog(3).Contains("3 پل تازه") && TorBridgePlan.InvalidLog(2).Contains("[E173]")
+				&& TorBridgePlan.FetchFailedLog(503).Contains("HTTP 503") && TorBridgePlan.FetchFailedLog(503).Contains("[E174]")
+				&& TorBridgePlan.FetchFailedLog(0).Contains("شبکه") && TorBridgePlan.FallbackLog("webtunnel", "snowflake").Contains("تلاش با snowflake"));
+			Ok("tbp: json escape", TorBridgePlan.JsonStr("a\"b\\c\nd") == "\"a\\\"b\\\\c\\u000ad\"");
+
 			// ---------- wiring (read as text) ----------
 			var root = Root();
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
 				err = Src(root, "src/app/Rah/Errors.cs"), wf = Src(root, ".github/workflows/rahvpn.yml"), proj = Src(root, "src/app/RahVPN.csproj"), meth = Src(root, "src/app/Rah/Methods.cs");
-			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix }"));
-			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\" };"));
+			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel }"));
+			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\" };"));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port)") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
 			Ok("engines tor pt failure fast", eng.Contains("TorPlan.PtFailed(ln)") && eng.Contains("if (ptErr != null)"));
@@ -305,6 +404,38 @@ namespace Rah
 			Ok("version", proj.Contains("<Version>0.13.0</Version>") && wf.Contains("'0.13.0*'") && wf.Contains("main.version=0.13.0"));
 			Ok("workflow tor pinned", wf.Contains("tor-expert-bundle-windows-x86_64-16.0.4.tar.gz") && wf.Contains("a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9"));
 			Ok("workflow runs test", wf.Contains("tools/fenixtortest"));
+
+
+			// 0.13.0-test5: Ghostunnel via intermediate
+			Ok("ghost errors", GhostPlan.StatusError(422, "data_limit") == GhostPlan.Quota && GhostPlan.StatusError(401, "invalid_credentials") == GhostPlan.LoginNeeded
+				&& GhostPlan.StatusError(422, "device_limit") == GhostPlan.DeviceLimit && GhostPlan.StatusError(401, "two_factor_required") == GhostPlan.TwoFactor);
+			var gservers = GhostPlan.ParseServers("{\"data\":[{\"id\":3,\"name\":\"Singapore 1\",\"country\":{\"code\":\"SG\"},\"city\":\"Singapore\",\"allowed\":true,\"available\":true,\"load\":25,\"transports\":[{\"protocol\":\"wireguard\",\"host\":\"203.0.113.5\",\"port\":51820},{\"protocol\":\"reality\",\"host\":\"203.0.113.5\",\"port\":443}]},{\"id\":4,\"name\":\"Sydney 1\",\"country\":{\"code\":\"AU\"},\"allowed\":true,\"available\":true,\"load\":5,\"transports\":[{\"protocol\":\"reality\",\"host\":\"203.0.113.6\",\"port\":443}]},{\"id\":5,\"name\":\"Premium\",\"country\":{\"code\":\"SG\"},\"allowed\":false,\"available\":true,\"load\":1,\"transports\":[{\"protocol\":\"reality\",\"host\":\"x\",\"port\":443}]}]}");
+			var (gsrv, gtr) = GhostPlan.Pick(gservers, "");
+			Ok("ghost pick reality SG first", gservers.Count == 2 && gsrv.Id == 3 && gtr == "reality");
+			Ok("ghost bodies", GhostPlan.AuthBody("a@b.c", "p\"x").Contains("\\\"") && GhostPlan.DeviceBody("0.13.0").Contains("\"platform\":\"windows\"")
+				&& GhostPlan.TunnelBody(3, "reality", null) == "{\"server_id\":3,\"transport\":\"reality\",\"name\":\"RahVPN\"}"
+				&& GhostPlan.TunnelBody(3, "wireguard", "PK=").Contains("\"public_key\":\"PK=\""));
+			var gtun = "{\"uuid\":\"u1\",\"transport\":\"reality\",\"server\":{\"name\":\"Singapore 1\"},\"config\":{\"protocol\":\"vless\",\"address\":\"203.0.113.5\",\"port\":443,\"id\":\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\",\"flow\":\"xtls-rprx-vision\",\"reality\":{\"serverName\":\"www.microsoft.com\",\"publicKey\":\"Hy3\",\"shortId\":\"a1b2\",\"fingerprint\":\"chrome\"}}}";
+			var gout = GhostPlan.RealityOutbound(gtun);
+			Ok("ghost reality outbound", gout != null && gout.Contains("\"protocol\":\"vless\"") && gout.Contains("www.microsoft.com") && gout.Contains("\"shortId\":\"a1b2\""));
+			var gcfg = GhostPlan.XrayConfig(gout, 10886);
+			Ok("ghost xray chained via uplink", gcfg.Contains("\"proxySettings\":{\"tag\":\"uplink\"") && gcfg.Contains("\"port\": 10886") && gcfg.Contains("\"port\": " + GhostPlan.Port));
+			var gwg = "{\"config\":{\"interface\":{\"address\":\"10.200.0.2/32\",\"dns\":[\"10.200.0.1\"]},\"peer\":{\"public_key\":\"PUB=\",\"endpoint\":\"203.0.113.5:51820\",\"allowed_ips\":[\"0.0.0.0/0\"],\"persistent_keepalive\":21}}}";
+			Ok("ghost wg outbound", (GhostPlan.WireGuardOutbound(gwg, "PRIV=") ?? "").Contains("\"endpoint\":\"203.0.113.5:51820\""));
+			// RFC 7748 test vector
+			var gscalar = Convert.FromHexString("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+			var gu = Convert.FromHexString("0900000000000000000000000000000000000000000000000000000000000000");
+			Ok("ghost x25519 rfc7748", Convert.ToHexString(GhostPlan.X25519(gscalar, gu)).ToLowerInvariant() == "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");
+			var (gpriv, gpub) = GhostPlan.NewKeyPair();
+			Ok("ghost keypair valid + clamped", GhostPlan.ValidKey(gpriv) && GhostPlan.ValidKey(gpub) && gpriv != gpub);
+			Ok("ghost quota text", (GhostPlan.QuotaText("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":5368709120}}") ?? "").Contains("5"));
+			Ok("ghost wiring", eng.Contains("if (m == Mode.Ghostunnel)") && eng.Contains("RunGhostAsync(ct)") && eng.Contains("GhostNet.ConnectAsync(winner.Port")
+				&& form.Contains("GhostForms.Ask(this)") && meth.Contains("case GhostPlan.CountryKey:") && err.Contains("GhostApiDown      = GhostPlan.ApiDown"));
+			string gnet = Src(root, "src/app/Rah/GhostNet.cs");
+			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*uplinkPort").Count == 2 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
+				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
+			Ok("kill switch wiring", Src(root, "src/app/Rah/SingBoxConfig.cs").Contains("if (killSwitch) irDirect = false;")
+				&& eng.Contains("killSwitch: Methods.KillSwitch") && meth.Contains("kill.switch"));
 
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
 			return fail == 0 ? 0 : 1;

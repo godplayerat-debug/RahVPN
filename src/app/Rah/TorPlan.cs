@@ -27,6 +27,8 @@ internal static class TorPlan
 		new("snowflake", "Snowflake (پیشنهادی)", "پل Snowflake از راه WebRTC و دامنهٔ CDN؛ در ایران بیشتر از بقیه باز می‌ماند", "WebRTC پشت CDN؛ در ایران بیشتر باز است"),
 		new("obfs4", "obfs4", "پل‌های داخلی obfs4 نسخهٔ Tor Browser؛ ترافیک شبیه داده‌ی تصادفی", "پل‌های داخلی obfs4"),
 		new("meek", "meek (پشت CDN)", "پل meek پشت CDN77؛ کند ولی سخت بسته می‌شود", "پشت CDN77؛ کند ولی سخت بسته می‌شود"),
+		new("auto", "خودکار (همهٔ پل‌های داخلی)", "Snowflake و obfs4 و meek با هم؛ Tor خودش راه باز را پیدا می‌کند", "همهٔ پل‌های داخلی با هم"),
+		new("webtunnel", "WebTunnel (پل دستی)", "پل WebTunnel خودتان از bridges.torproject.org (در کادر پل دستی؛ شبیه HTTPS معمولی)", "پل WebTunnel در کادر پل دستی"),
 		new("manual", "پل دستی", "پل‌هایی که خودتان از bridges.torproject.org یا @GetBridgesBot گرفته‌اید (هر خط یک پل)", "پل‌های خودتان؛ هر خط یک پل"),
 	};
 
@@ -81,6 +83,9 @@ internal static class TorPlan
 	internal static List<string> Bridges(string transport, string manual)
 	{
 		if (transport == "manual") return ParseBridges(manual);
+		// 0.13.0-test5: WebTunnel bridges are per-user (BridgeDB/Moat); take the webtunnel lines of the manual box
+		if (transport == "webtunnel") return ParseBridges(manual).Where(s => s.StartsWith("webtunnel ")).ToList();
+		if (transport == "auto") return BuiltIn["snowflake"].Concat(BuiltIn["obfs4"]).Concat(BuiltIn["meek"]).ToList();
 		return BuiltIn.TryGetValue(transport ?? "", out var b) ? b.ToList() : BuiltIn["snowflake"].ToList();
 	}
 

@@ -201,3 +201,16 @@ Untested on a real network:
 1. Tor bootstrap from Iran through snowflake / obfs4 / meek / manual bridges (CI only verifies configs, no bootstrap).
 2. Mozilla sign-in (Mozilla VPN Windows login flow /api/v2/vpn/login/windows + /verify) end-to-end with a real account, incl. the Persian warning flow.
 3. Whether Guardian /api/v1/fpn/token accepts that token (if 401 → E180; then switch to FxA OAuth with Firefox's VPN scope), entitlement (403/451 from Iran exit), and proxy-pass renewal + real traffic via *.fastly-masque.net:2499.
+
+## 0.13.0-test4 GREEN (2026-12-25)
+- CI run 51805303685 on d3e14c6: all 11 jobs green. Fix: cleancheck scenario 2 follows KeepLast (kept-no-data/E301/recovery, disconnect before clean check) + wiring test + 2 mutants killed.
+- Zip: RahVPN-0.13.0-test4-Windows-x64.zip sha256 b4e4c4929a4718bd0716a69915b126a28c649a5dff592e0715fb1eef44d36c65. Version line 0.13.0+d3e14c6 confirmed in test-logs.
+- Owner next: test sign-in with a Google-created Firefox account, send log.
+- Roadmap (owner approved, fast combined versions): Ghostunnel method via intermediate tunnel (like Psiphon/NAT64/free non-Iranian exits; API also via intermediate since filtered in Iran) + health monitor/auto-reconnect/failover + kill switch; then Tor bridges/WebTunnel + redacted diagnostics + update check + free clean-exit mode. Proton/Windscribe not now; Fenix stays.
+
+## 0.13.0-test5 (local, not pushed yet)
+- Ghostunnel mode (11) via intermediate: uplinks race (WARP/Psiphon/free/Fenix), API + tunnel via uplink SOCKS, reality>hysteria2(skipped: no core)>amneziawg/wireguard, DPAPI tokens, E187-E194.
+- Kill switch default on (kill.switch): no direct/IR escape while TUN up. Health/watchdog unchanged (KeepLast preserved).
+- Tor: auto (all built-in) + WebTunnel (manual box) transports; TorBridgePlan (BridgeDB/Moat plan, parse/validate).
+- Redacted diagnostics (DiagPlan in copy-report), CleanExitPlan scoring/stickiness, diagtest in CI unit-fenixtor.
+- Update check already existed (UpdateClient). Deferred: Hysteria2 core, Moat live fetch in app, Ghostunnel terms permission for public distribution.
