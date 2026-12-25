@@ -15,10 +15,14 @@ The Firefox VPN (IP Protection) client logic follows Mozilla's Firefox source (t
 Guardian endpoints, status codes and the Remote Settings server list. No Mozilla code is copied into RahVPN. The service, its
 servers (Fastly) and the Mozilla account are Mozilla's, under Mozilla's terms. RahVPN is not affiliated with Mozilla.
 
-## Sign-in to the free Firefox VPN (0.13.0-test3)
+## Sign-in to the free Firefox VPN (0.13.0-test4)
 
-RahVPN's Mozilla-account sign-in (Firefox Accounts onepw `authPW`, Hawk request signing, OAuth token with the VPN scope, and the
-Guardian `/api/v1/fpn` endpoints) is written from the protocol, following how these MIT-licensed clients use it:
+RahVPN's Mozilla-account sign-in (OAuth 2.0 authorization code + PKCE in the user's own browser with Firefox for Android's public
+client and Mozilla's success-page redirect, token exchange at oauth.accounts.firefox.com, the VPN scope, the control-plane
+User-Agent, and the Guardian `/api/v1/fpn` endpoints) is written from the protocol, following how these clients use it:
+
+- firefox-vpn-proxy — https://github.com/tututu-patch/firefox-vpn-proxy (`vpnclient/auth_browser.go`: client id, redirect, scope,
+  PKCE; its repository carries no licence, so only these protocol facts were taken, no code)
 
 - FoxyVPN — https://github.com/vauth/foxyvpn (MIT License, Copyright (c) 2026 Vauth)
 - firefox-vpn-client — https://github.com/UjuiUjuMandan/firefox-vpn-client (the project FoxyVPN was ported from; its repository
@@ -42,4 +46,4 @@ No source code from them is copied into RahVPN. FoxyVPN's licence notice, as its
 > ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
 > THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Test vectors used by tools/fenixtortest: the FxA onepw protocol vectors (Mozilla) and the Hawk README examples (hueniverse/hawk).
+Test vector used by tools/fenixtortest: RFC 7636 appendix B (PKCE S256).

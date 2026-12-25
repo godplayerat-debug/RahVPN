@@ -439,7 +439,7 @@ internal sealed class Candidate : IDisposable
 		var sw = Stopwatch.StartNew();
 		try
 		{
-			if (!FenixNet.SignedIn) { Why = Err.Note(Err.FenixLogin, FenixPlan.Text(FenixPlan.LoginNeeded) + " — «ورود / ثبت‌نام موزیلا» را بزنید"); return false; }
+			if (!FenixNet.SignedIn) { Why = Err.Note(Err.FenixLogin, FenixPlan.Text(FenixPlan.LoginNeeded) + " — «" + FenixPlan.SignInButton + "» را بزنید"); return false; }
 			Stage = "VPN فایرفاکس: دریافت بلیت";
 			var (pass, code) = await FenixNet.PassAsync(ct);
 			if (pass == null) { Why = Err.Note(code, FenixPlan.Text(code)); return false; }
@@ -477,7 +477,7 @@ internal sealed class Candidate : IDisposable
 			{
 				await Task.Delay(60000, ct);
 				if (!FenixPlan.RenewDue(FenixPlan.Expiry(pass), DateTimeOffset.UtcNow)) continue;
-				var (np, code) = await FenixNet.PassAsync(ct, false); // background: never opens a browser page
+				var (np, code) = await FenixNet.PassAsync(ct); // background: PassAsync never opens a browser page
 				if (np == null) { FreeLog?.Report("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + Err.Note(code, FenixPlan.Text(code))); continue; }
 				pass = np;
 				File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));

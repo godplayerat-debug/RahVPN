@@ -181,56 +181,57 @@ namespace Rah
 			Ok("xray http+tls outbound", xc.Contains("\"protocol\": \"http\"") && xc.Contains("\"address\": \"faor73.m1.fastly-masque.net\", \"port\": 2499") && xc.Contains("\"security\": \"tls\"") && xc.Contains("\"serverName\": \"faor73.m1.fastly-masque.net\""));
 			Ok("xray bearer", xc.Contains("\"Proxy-Authorization\": \"Bearer " + jwt + "\""));
 			Ok("guardian host vpn.mozilla.org (vpn.mozilla.com is NXDOMAIN)", FenixPlan.Guardian == "https://vpn.mozilla.org" && new Uri(FenixPlan.Guardian).Host == "vpn.mozilla.org" && FenixPlan.Fpn == "https://vpn.mozilla.org/api/v1/fpn");
-			// 0.13.0-test3: the FREE Firefox VPN sign-in (FxA password → emailed code → OAuth VPN scope → Guardian fpn), not the paid /api/v2/vpn/login flow
-			Ok("fxa endpoints", FenixPlan.Fxa == "https://api.accounts.firefox.com/v1" && FenixPlan.ClientId == "5882386c6d801776" && FenixPlan.Scope == "profile https://identity.mozilla.com/apps/vpn");
-			Ok("signup link", FenixPlan.SignupUrl == "https://accounts.firefox.com/signup" && FenixPlan.AccountsUrl == "https://accounts.firefox.com/");
-			// FxA onepw published test vector (mozilla/ecosystem-platform «onepw protocol»)
-			Ok("authPW onepw vector", FenixPlan.AuthPw("andré@example.org", "pässwörd") == "247b675ffb4c46310bc87e26d712153abe5e1c90ef00a4784594f97ef54f2375", FenixPlan.AuthPw("andré@example.org", "pässwörd"));
-			Ok("quickStretch (PBKDF2-SHA256, 1000) vector", FenixPlan.Hex(FenixPlan.Pbkdf2(System.Text.Encoding.UTF8.GetBytes("pässwörd"), System.Text.Encoding.UTF8.GetBytes("identity.mozilla.com/picl/v1/quickStretch:andré@example.org"), 1000, 32)) == "e4e8889bd8bd61ad6de6b95c059d56e7b50dacdaf62bd84644af7e2add84345d");
-			// RFC 6070-style PBKDF2-HMAC-SHA256 vector (P="password", S="salt", c=2, dkLen=32) and a 40-byte output (two blocks)
-			Ok("pbkdf2 c=2", FenixPlan.Hex(FenixPlan.Pbkdf2(System.Text.Encoding.ASCII.GetBytes("password"), System.Text.Encoding.ASCII.GetBytes("salt"), 2, 32)) == "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43");
-			Ok("pbkdf2 two blocks", FenixPlan.Hex(FenixPlan.Pbkdf2(System.Text.Encoding.ASCII.GetBytes("passwordPASSWORDpassword"), System.Text.Encoding.ASCII.GetBytes("saltSALTsaltSALTsaltSALTsaltSALTsalt"), 4096, 40)) == "348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9");
-			// RFC 5869 test case 3 (SHA-256, empty salt, empty info) — our Hkdf takes info as a string, so empty info
-			Ok("hkdf rfc5869 case 3", FenixPlan.Hex(FenixPlan.Hkdf(Enumerable.Repeat((byte)0x0b, 22).ToArray(), "", 42)) == "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8");
-			var (hid, hkey) = FenixPlan.HawkCreds("a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf");
-			Ok("sessionToken → Hawk id/key (onepw vector)", hid == "c0a29dcf46174973da1378696e4c82ae10f723cf4f4d9f75e39f4ae3851595ab" && FenixPlan.Hex(hkey) == "9d8f22998ee7f5798b887042466b72d53e56ab0c094388bf65831f702d2febc0", hid);
-			Ok("hawk creds of junk", FenixPlan.HawkCreds("zz").Id == null && FenixPlan.HawkCreds(null).Id == null);
-			// Hawk 1 spec vectors (hueniverse/hawk README): GET without payload, POST with payload, both with ext
-			var hk = System.Text.Encoding.ASCII.GetBytes("werxhqb98rpaxn39848xrunpaw3489ruxnpa98w4rxn");
-			var h1 = FenixPlan.HawkHeader("GET", new Uri("http://example.com:8000/resource/1?b=1&a=2"), "dh37fgj492je", hk, null, null, 1353832234, "j4h3g2", "some-app-ext-data");
-			Ok("hawk spec GET vector", h1 == "Hawk id=\"dh37fgj492je\", ts=\"1353832234\", nonce=\"j4h3g2\", ext=\"some-app-ext-data\", mac=\"6R4rV5iE+NPoym+WwjeHzjAGXUtLNIxmo1vpMofpLAE=\"", h1);
-			Ok("hawk spec payload hash", FenixPlan.PayloadHash("text/plain", "Thank you for flying Hawk") == "Yi9LfIIFRtBEPt74PVmbTF/xVAwPn7ub15ePICfgnuY=");
-			var h2 = FenixPlan.HawkHeader("post", new Uri("http://example.com:8000/resource/1?b=1&a=2"), "dh37fgj492je", hk, "text/plain", "Thank you for flying Hawk", 1353832234, "j4h3g2", "some-app-ext-data");
-			Ok("hawk spec POST vector", h2.EndsWith("mac=\"aSe1DERmZuRl3pI36/9BdZmnErTw3sNzOOAUlfeKjVw=\"") && h2.Contains("hash=\"Yi9LfIIFRtBEPt74PVmbTF/xVAwPn7ub15ePICfgnuY=\""), h2);
-			// our own FxA call with a fixed ts / nonce (expected values from an independent Python hashlib/hmac computation)
-			var h3 = FenixPlan.HawkHeader("POST", new Uri(FenixPlan.Fxa + "/oauth/token"), hid, hkey, "application/json", FenixPlan.OAuthBody(), 1700000000, "AbCdEfGh");
-			Ok("hawk fxa oauth fixed ts/nonce", h3 == "Hawk id=\"c0a29dcf46174973da1378696e4c82ae10f723cf4f4d9f75e39f4ae3851595ab\", ts=\"1700000000\", nonce=\"AbCdEfGh\", hash=\"9yqFNj5ft5dZizMmfcQJFt4Y7H8s0k+W85/KwrJnPII=\", mac=\"A+0Wav1zFUk7ctqGLB2lo+z58CorTwzpMz7vAPztvVg=\"", h3);
-			Ok("nonce", FenixPlan.Nonce().Length == 8 && FenixPlan.Nonce() != FenixPlan.Nonce());
-			Ok("oauth body", FenixPlan.OAuthBody() == "{\"client_id\":\"5882386c6d801776\",\"grant_type\":\"fxa-credentials\",\"scope\":\"profile https://identity.mozilla.com/apps/vpn\",\"access_type\":\"offline\"}");
-			Ok("refresh body", FenixPlan.RefreshBody("r1") == "{\"client_id\":\"5882386c6d801776\",\"grant_type\":\"refresh_token\",\"refresh_token\":\"r1\",\"scope\":\"profile https://identity.mozilla.com/apps/vpn\"}");
-			Ok("login body", FenixPlan.LoginBody("a@b.c", "ff", true) == "{\"email\":\"a@b.c\",\"authPW\":\"ff\",\"verificationMethod\":\"email-2fa\"}" && FenixPlan.LoginBody("a\"@b.c", "ff", false) == "{\"email\":\"a\\\"@b.c\",\"authPW\":\"ff\"}");
-			Ok("code body", FenixPlan.CodeBody(" 123456 ") == "{\"code\":\"123456\"}" && FenixPlan.CodeBody("a\nb") == "{\"code\":\"a\\u000ab\"}");
-			string sess = new string('a', 64);
-			Ok("parse login", FenixPlan.ParseLogin("{\"uid\":\"u\",\"sessionToken\":\"" + sess + "\",\"verified\":false}") == (sess, false) && FenixPlan.ParseLogin("{\"sessionToken\":\"" + sess + "\",\"verified\":true}").Verified
-				&& FenixPlan.ParseLogin("{\"sessionToken\":\"xyz\"}").Session == null && FenixPlan.ParseLogin("{\"sessionToken\":\"abcd\"}").Session == null && FenixPlan.ParseLogin("junk").Session == null);
-			Ok("errno", FenixPlan.Errno("{\"code\":400,\"errno\":107,\"message\":\"x\"}") == 107 && FenixPlan.Errno("<html>") == -1);
-			Ok("retry without email-code method only on 400/107", FenixPlan.RetryWithoutMethod(400, 107) && !FenixPlan.RetryWithoutMethod(400, 103) && !FenixPlan.RetryWithoutMethod(401, 107));
-			Ok("fxa texts", FenixPlan.FxaText(400, 103).Contains("رمز") && FenixPlan.FxaText(400, 102).Contains("ساخت حساب") && FenixPlan.FxaText(429, 114).Contains("محدود") && FenixPlan.FxaText(500, -1).Contains("HTTP 500") && FenixPlan.FxaText(400, 183).Contains("کد"));
-			Ok("bad emailed code asks again", FenixPlan.BadCode(183) && FenixPlan.BadCode(105) && FenixPlan.BadCode(152) && !FenixPlan.BadCode(103) && !FenixPlan.BadCode(-1));
-			Ok("server time (clock skew)", FenixPlan.ServerTime("{\"errno\":111,\"serverTime\":1767000000}") == 1767000000 && FenixPlan.ServerTime("{\"errno\":111}") == null);
-			var tk = FenixPlan.ParseOAuth("{\"access_token\":\"A1\",\"refresh_token\":\"R1\",\"expires_in\":21600,\"scope\":\"x\"}", 1000);
-			Ok("parse oauth", tk != null && tk.Access == "A1" && tk.Refresh == "R1" && tk.Exp == 22600);
-			var tk2 = FenixPlan.ParseOAuth("{\"access_token\":\"A2\"}", 1000, "R1");
-			Ok("refresh answer keeps old refresh token, 1 day default", tk2.Refresh == "R1" && tk2.Exp == 87400 && FenixPlan.ParseOAuth("{\"refresh_token\":\"R\"}", 0) == null && FenixPlan.ParseOAuth("x", 0) == null);
+			// 0.13.0-test4: sign-in in the user's own browser (OAuth code + PKCE, Firefox for Android's public client), no password in the app
+			Ok("oauth client / scope / hosts", FenixPlan.ClientId == "a2270f727f45f648" && FenixPlan.Scope == "profile https://identity.mozilla.com/apps/vpn"
+				&& FenixPlan.Redirect == "https://accounts.firefox.com/oauth/success/a2270f727f45f648" && FenixPlan.AuthorizeUrl == "https://accounts.firefox.com/authorization"
+				&& FenixPlan.TokenUrl == "https://oauth.accounts.firefox.com/v1/token" && FenixPlan.OldClientId == "5882386c6d801776");
+			Ok("pkce S256 (RFC 7636 appendix B vector)", FenixPlan.Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+			var vf = FenixPlan.Verifier();
+			Ok("pkce verifier 43 unreserved chars, random", vf.Length == 43 && System.Text.RegularExpressions.Regex.IsMatch(vf, "^[A-Za-z0-9_-]{43}$") && vf != FenixPlan.Verifier(), vf);
+			var stt = FenixPlan.State();
+			Ok("state 32 hex, random", System.Text.RegularExpressions.Regex.IsMatch(stt, "^[0-9a-f]{32}$") && stt != FenixPlan.State(), stt);
+			var au = FenixPlan.AuthUrl("st1", "ch1");
+			Ok("authorization url", au == "https://accounts.firefox.com/authorization?client_id=a2270f727f45f648&scope=profile%20https%3A%2F%2Fidentity.mozilla.com%2Fapps%2Fvpn&response_type=code&access_type=offline"
+				+ "&redirect_uri=https%3A%2F%2Faccounts.firefox.com%2Foauth%2Fsuccess%2Fa2270f727f45f648&state=st1&code_challenge=ch1&code_challenge_method=S256", au);
+			string cd = "8a1f" + new string('0', 56) + "beef", ok1 = FenixPlan.Redirect + "?code=" + cd + "&state=st1";
+			Ok("redirect: success url → code", FenixPlan.ParseRedirect(ok1, "st1", false)?.Code == cd && FenixPlan.ParseRedirect("  \"" + ok1 + "\" ", "st1", false)?.Code == cd
+				&& FenixPlan.ParseRedirect("accounts.firefox.com/oauth/success/a2270f727f45f648/?state=st1&code=" + cd.ToUpperInvariant(), "st1", false)?.Code == cd);
+			Ok("redirect: wrong state = old sign-in (error, not used)", FenixPlan.ParseRedirect(FenixPlan.Redirect + "?code=" + cd + "&state=other", "st1", false) is var w1 && w1 != null && w1.Code == null && w1.Error.Contains("قبلی")
+				&& FenixPlan.ParseRedirect(FenixPlan.Redirect + "?code=" + cd, "st1", false)?.Code == null);
+			Ok("redirect: mozilla error page", FenixPlan.ParseRedirect(FenixPlan.Redirect + "?error=access_denied&state=st1", "st1", false)?.Error?.Contains("access_denied") == true);
+			Ok("redirect: other hosts / clients / http ignored", FenixPlan.ParseRedirect("https://evil.example/oauth/success/a2270f727f45f648?code=" + cd + "&state=st1", "st1", false) == null
+				&& FenixPlan.ParseRedirect("https://accounts.firefox.com/oauth/success/5882386c6d801776?code=" + cd + "&state=st1", "st1", false) == null
+				&& FenixPlan.ParseRedirect("http://accounts.firefox.com/oauth/success/a2270f727f45f648?code=" + cd + "&state=st1", "st1", false) == null
+				&& FenixPlan.ParseRedirect("https://accounts.firefox.com.evil.example/oauth/success/a2270f727f45f648?code=" + cd + "&state=st1", "st1", false) == null);
+			Ok("redirect: page without code keeps waiting", FenixPlan.ParseRedirect(FenixPlan.Redirect, "st1", false) == null && FenixPlan.ParseRedirect("hello", "st1", false) == null && FenixPlan.ParseRedirect(null, "st1", false) == null && FenixPlan.ParseRedirect("", "st1", true) == null);
+			Ok("redirect: bare code only when pasted (never from the clipboard watch)", FenixPlan.ParseRedirect(cd, "st1", true)?.Code == cd && FenixPlan.ParseRedirect(cd, "st1", false) == null && FenixPlan.ParseRedirect(cd.Substring(2), "st1", true) == null);
+			Ok("redirect: junk code rejected", FenixPlan.ParseRedirect(FenixPlan.Redirect + "?code=abc%20def&state=st1", "st1", false)?.Error != null && FenixPlan.ParseRedirect(FenixPlan.Redirect + "?code=" + new string('a', 4100) + "&state=st1", "st1", false) == null);
+			Ok("code body (pkce)", FenixPlan.CodeBody("c1", "v1") == "{\"client_id\":\"a2270f727f45f648\",\"grant_type\":\"authorization_code\",\"code\":\"c1\",\"code_verifier\":\"v1\"}" && FenixPlan.CodeBody("a\"b", "v").Contains("\"a\\\"b\"") && FenixPlan.CodeBody("a\nb", "v").Contains("\"a\\u000ab\""));
+			Ok("refresh body names the token's client", FenixPlan.RefreshBody("r1", null) == "{\"client_id\":\"a2270f727f45f648\",\"grant_type\":\"refresh_token\",\"refresh_token\":\"r1\",\"scope\":\"profile https://identity.mozilla.com/apps/vpn\"}"
+				&& FenixPlan.RefreshBody("r1", "5882386c6d801776").StartsWith("{\"client_id\":\"5882386c6d801776\""));
+			Ok("errno", FenixPlan.Errno("{\"code\":400,\"errno\":105,\"message\":\"x\"}") == 105 && FenixPlan.Errno("<html>") == -1);
+			Ok("fxa texts", FenixPlan.FxaText(400, 105).Contains("منقضی") && FenixPlan.FxaText(429, 114).Contains("محدود") && FenixPlan.FxaText(500, -1).Contains("HTTP 500") && FenixPlan.FxaText(406, -1).Contains("406"));
+			Ok("agents: never a browser «Mozilla/5.0» agent on the API (Fastly 406)", !FenixPlan.BrowserAgent(FenixPlan.ApiAgent) && !FenixPlan.BrowserAgent(FenixPlan.AltAgent) && FenixPlan.ApiAgent != FenixPlan.AltAgent
+				&& FenixPlan.BrowserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0") && FenixPlan.BrowserAgent(" mozilla/5.0 Firefox/149.0") && !FenixPlan.BrowserAgent(null)
+				&& !FenixPlan.AltAgent.StartsWith("Mozilla"));
+			Ok("406: one retry with the other agent, then E186", FenixPlan.RetryAfterCheck(406, 0) && !FenixPlan.RetryAfterCheck(406, 1) && !FenixPlan.RetryAfterCheck(401, 0) && !FenixPlan.RetryAfterCheck(200, 0));
+			var tk = FenixPlan.ParseOAuth("{\"access_token\":\"A1\",\"refresh_token\":\"R1\",\"expires_in\":21600,\"scope\":\"profile https://identity.mozilla.com/apps/vpn\"}", 1000);
+			Ok("oauth answer", tk.Access == "A1" && tk.Refresh == "R1" && tk.Exp == 22600 && tk.Client == "a2270f727f45f648");
+			var tk2 = FenixPlan.ParseOAuth("{\"access_token\":\"A2\"}", 1000, "R1", "5882386c6d801776");
+			Ok("refresh answer keeps old refresh token + client, 1 day default", tk2.Refresh == "R1" && tk2.Client == "5882386c6d801776" && tk2.Exp == 87400 && FenixPlan.ParseOAuth("{\"refresh_token\":\"R\"}", 0) == null && FenixPlan.ParseOAuth("x", 0) == null);
+			Ok("vpn scope granted", FenixPlan.VpnScope("{\"access_token\":\"a\",\"scope\":\"profile https://identity.mozilla.com/apps/vpn\"}") && FenixPlan.VpnScope("{\"access_token\":\"a\"}")
+				&& !FenixPlan.VpnScope("{\"access_token\":\"a\",\"scope\":\"profile\"}") && !FenixPlan.VpnScope("{\"scope\":\"https://identity.mozilla.com/apps/vpnx\"}"));
 			Ok("access refresh 2 min early", FenixPlan.AccessDue(1000, 880) && !FenixPlan.AccessDue(1000, 879));
-			Ok("refresh rejected = signed out", FenixPlan.RefreshSignedOut(400) && FenixPlan.RefreshSignedOut(401) && FenixPlan.RefreshSignedOut(403) && !FenixPlan.RefreshSignedOut(500) && !FenixPlan.RefreshSignedOut(429));
+			Ok("refresh rejected = signed out", FenixPlan.RefreshSignedOut(400) && FenixPlan.RefreshSignedOut(401) && FenixPlan.RefreshSignedOut(403) && !FenixPlan.RefreshSignedOut(500) && !FenixPlan.RefreshSignedOut(429) && !FenixPlan.RefreshSignedOut(406));
 			Ok("guardian rejected = refresh once", FenixPlan.Rejected(401) && FenixPlan.Rejected(403) && !FenixPlan.Rejected(429) && !FenixPlan.Rejected(200));
 			var st0 = FenixPlan.ParseStore(FenixPlan.StoreText(tk));
-			Ok("store round trip (no password field)", st0.Access == "A1" && st0.Refresh == "R1" && st0.Exp == 22600 && !FenixPlan.StoreText(tk).Contains("pass") && FenixPlan.ParseStore("old-paid-flow-token") == null);
+			Ok("store round trip (tokens + client, no password field)", st0.Access == "A1" && st0.Refresh == "R1" && st0.Client == "a2270f727f45f648" && st0.Exp == 22600 && !FenixPlan.StoreText(tk).Contains("pass") && FenixPlan.ParseStore("old-paid-flow-token") == null);
+			Ok("test3 store (no client) refreshes with the desktop client", FenixPlan.ParseStore("{\"access\":\"A\",\"refresh\":\"R\",\"exp\":5}").Client == "5882386c6d801776");
 			Ok("status parse", FenixPlan.ParseStatus("{\"subscribed\":false,\"limited_bandwidth\":true,\"maxBytes\":53687091200}") == (false, true, 53687091200L) && FenixPlan.ParseStatus("{\"maxBytes\":null}").MaxBytes == null);
 			Ok("quota text", FenixPlan.QuotaText("53687091200", "42949672960") == "40 گیگابایت از 50 گیگابایت مانده" && FenixPlan.QuotaText(null, null) == null && FenixPlan.QuotaText("53687091200", null) == "سهمیه 50 گیگابایت");
-			Ok("406 = browser check E186", FenixPlan.StatusError(406) == "E186" && FenixPlan.Text("E186").Contains("406") && FenixPlan.CheckText("vpn.mozilla.org").Contains("vpn.mozilla.org"));
+			Ok("406 = E186, no browser page promised", FenixPlan.StatusError(406) == "E186" && FenixPlan.Text("E186").Contains("406") && FenixPlan.CheckText("vpn.mozilla.org").Contains("vpn.mozilla.org") && !FenixPlan.CheckText("x").Contains("مرورگر باز"));
 			Ok("sign-in timeout 15 min", FenixPlan.SignInTimeout == TimeSpan.FromMinutes(15) && FenixPlan.SignInTimeoutText == "۱۵ دقیقه");
+			Ok("one sign-in button (Google too)", FenixPlan.SignInButton == "ورود با حساب فایرفاکس (یا Google)");
 			Ok("old paid flow gone", !File.ReadAllText(Path.Combine(Root(), "src/app/Rah/FenixPlan.cs")).Contains("/api/v2/vpn/login") && !Src(Root(), "src/app/Rah/FenixNet.cs").Contains("/api/v2/vpn/login") && !Src(Root(), "src/app/Rah/FenixNet.cs").Contains("HttpListener"));
 
 			// ---------- Tor control port (stream counter for the post-TUN data check) ----------
@@ -279,18 +280,28 @@ namespace Rah
 			Ok("methods keys", meth.Contains("case TorPlan.TransportKey:") && meth.Contains("case TorPlan.BridgesKey:") && meth.Contains("case FenixPlan.CountryKey:"));
 			Ok("warning shown", form.Contains("FenixPlan.SignInWarning"));
 			string fnet = Src(root, "src/app/Rah/FenixNet.cs"), fforms = Src(root, "src/app/Rah/FenixForms.cs");
-			Ok("sign-in: in-app dialog, password not kept", form.Contains("var login = FenixForm.AskLogin(this);") && form.Contains("FenixForm.AskCode(this, note)") && form.Contains("login = null;")
-				&& fforms.Contains("UseSystemPasswordChar = true") && fforms.Contains("FenixPlan.SignupUrl"));
-			Ok("sign-in: free fpn flow steps", fnet.Contains("FxaAsync(\"/account/login\", FenixPlan.LoginBody(email, authPw, true)") && fnet.Contains("FenixPlan.RetryWithoutMethod(st, FenixPlan.Errno(b))")
-				&& fnet.Contains("FxaAsync(\"/session/verify_code\", FenixPlan.CodeBody(code), session, t)") && fnet.Contains("FxaAsync(\"/oauth/token\", FenixPlan.OAuthBody(), session, t)")
-				&& fnet.Contains("FenixPlan.Fpn + \"/activate\", null, null, tok.Access") && fnet.Contains("FenixPlan.Fpn + \"/token\""));
-			Ok("sign-in: 15 min, Persian log at each step", fnet.Contains("cts.CancelAfter(FenixPlan.SignInTimeout);") && fnet.Contains("درخواست ورود به حساب موزیلا فرستاده شد") && fnet.Contains("منتظر کد ایمیل‌شده")
-				&& fnet.Contains("توکن OAuth (دسترسی VPN) دریافت") && fnet.Contains("سهمیهٔ رایگان فعال است") && !System.Text.RegularExpressions.Regex.IsMatch(fnet, "(?<!۱)۵ دقیقه") && !System.Text.RegularExpressions.Regex.IsMatch(form, "(?<!۱)۵ دقیقه مهلت"));
-			Ok("sign-in: only tokens stored (DPAPI), never the password", fnet.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(FenixPlan.StoreText(t))") && !fnet.Contains("Save(password") && !fnet.Contains("Report(password") && !System.Text.RegularExpressions.Regex.IsMatch(fnet, @"Report\([^;]*(password|authPw|Access|Refresh|session)\b"));
+			Ok("sign-in: browser + code dialog, no password in the app", form.Contains("FenixNet.SignInAsync((state, deadline, reopen) => Task.FromResult(FenixCodeForm.Wait(this, state, deadline, reopen))")
+				&& !form.Contains("AskLogin") && !fforms.Contains("UseSystemPasswordChar") && !fnet.Contains("/account/login") && !fnet.Contains("string password")
+				&& form.Contains("fxLogin = new Button { Text = FenixPlan.SignInButton,") && form.Contains(": FenixPlan.SignInButton;") && eng.Contains("FenixPlan.SignInButton"));
+			Ok("sign-in: pkce oauth steps", fnet.Contains("string state = FenixPlan.State(), verifier = FenixPlan.Verifier();") && fnet.Contains("FenixPlan.AuthUrl(state, FenixPlan.Challenge(verifier))")
+				&& fnet.Contains("await waitCode(state, deadline, Open);") && fnet.Contains("SendAsync(HttpMethod.Post, FenixPlan.TokenUrl, FenixPlan.CodeBody(code, verifier), null, t)")
+				&& fnet.Contains("if (!FenixPlan.VpnScope(b))") && fnet.Contains("FenixPlan.Fpn + \"/activate\", null, tok.Access") && fnet.Contains("FenixPlan.Fpn + \"/token\""));
+			Ok("sign-in: browser opened once, re-open only by the user", System.Text.RegularExpressions.Regex.Matches(fnet, @"Process\.Start").Count == 1 && System.Text.RegularExpressions.Regex.Matches(fnet, @"\bOpen\(\)").Count == 2
+				&& fforms.Contains("again.Click += (s, e) => note.Text = reopen()") && System.Text.RegularExpressions.Regex.Matches(fforms, @"reopen\(\)").Count == 1);
+			Ok("code dialog: clipboard watch (not pasted), paste box (pasted), deadline", fforms.Contains("Try(clip, false);") && fforms.Contains("box.TextChanged += (s, e) => Try(box.Text, true);")
+				&& fforms.Contains("FenixPlan.ParseRedirect(text, state, pasted)") && fforms.Contains("if (rest <= TimeSpan.Zero) { DialogResult = DialogResult.Cancel; Close(); return; }") && fforms.Contains("Continue with Google")
+				&& !System.Text.RegularExpressions.Regex.IsMatch(fforms, @"Log\(|Report\("));
+			Ok("sign-in: 15 min, Persian log at each step", fnet.Contains("cts.CancelAfter(FenixPlan.SignInTimeout);") && fnet.Contains("var deadline = DateTime.UtcNow + FenixPlan.SignInTimeout;") && fnet.Contains("صفحهٔ ورود موزیلا در مرورگر باز شد")
+				&& fnet.Contains("کد ورود از صفحهٔ موزیلا دریافت شد") && fnet.Contains("توکن OAuth (دسترسی VPN) دریافت") && fnet.Contains("سهمیهٔ رایگان فعال است") && !System.Text.RegularExpressions.Regex.IsMatch(fnet, "(?<!۱)۵ دقیقه") && !System.Text.RegularExpressions.Regex.IsMatch(form, "(?<!۱)۵ دقیقه مهلت"));
+			Ok("sign-in: only tokens stored (DPAPI), never logged", fnet.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(FenixPlan.StoreText(t))") && !System.Text.RegularExpressions.Regex.IsMatch(fnet, @"Report\([^;]*\b(code|verifier|state|url|Access|Refresh)\b"));
+			Ok("api agent: control-plane identity, 406 retried once with the other agent", fnet.Contains("attempt == 0 ? FenixPlan.ApiAgent : FenixPlan.AltAgent") && fnet.Contains("if (FenixPlan.RetryAfterCheck(st, attempt)) { r.Dispose(); continue; }")
+				&& fnet.Contains("if (st == 406) throw new CheckNeeded(u.Host);") && !fnet.Contains("FxaAgent") && !fnet.Contains("api.accounts.firefox.com"));
 			Ok("pass: rejected token refreshed once, then E180", fnet.Contains("if (FenixPlan.Rejected(st) && attempt == 0)") && fnet.Contains("(access, code) = await AccessAsync(true, ct);") && fnet.Contains("if (st == 401) SignOut();"));
-			Ok("refresh: 400/401/403 → signed out", fnet.Contains("if (FenixPlan.RefreshSignedOut(st)) { SignOut(); return (null, FenixPlan.LoginNeeded); }"));
-			Ok("406 → check page opened, E186", fnet.Contains("if ((int)r.StatusCode == 406) throw new CheckNeeded(u.Host);") && fnet.Contains("Err.Note(FenixPlan.BrowserCheck, FenixPlan.CheckText(host))") && err.Contains("FenixCheck        = FenixPlan.BrowserCheck"));
-			Ok("renew loop never opens a browser", eng.Contains("await FenixNet.PassAsync(ct, false);"));
+			Ok("refresh: token host + the token's client; 400/401/403 → signed out", fnet.Contains("SendAsync(HttpMethod.Post, FenixPlan.TokenUrl, FenixPlan.RefreshBody(s.Refresh, s.Client), null, ct)") && fnet.Contains("FenixPlan.ParseOAuth(b, Now, s.Refresh, s.Client)")
+				&& fnet.Contains("if (FenixPlan.RefreshSignedOut(st)) { SignOut(); return (null, FenixPlan.LoginNeeded); }"));
+			Ok("406 → E186, never a browser page", fnet.Contains("static string CheckError(string host) => Err.Note(FenixPlan.BrowserCheck, FenixPlan.CheckText(host));") && fnet.Contains("catch (CheckNeeded) { return (null, FenixPlan.BrowserCheck); }")
+				&& err.Contains("FenixCheck        = FenixPlan.BrowserCheck") && !fnet.Contains("AccountsUrl"));
+			Ok("renew loop never opens a browser", eng.Contains("await FenixNet.PassAsync(ct); // background") && !eng.Contains("PassAsync(ct, "));
 			Ok("version", proj.Contains("<Version>0.13.0</Version>") && wf.Contains("'0.13.0*'") && wf.Contains("main.version=0.13.0"));
 			Ok("workflow tor pinned", wf.Contains("tor-expert-bundle-windows-x86_64-16.0.4.tar.gz") && wf.Contains("a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9"));
 			Ok("workflow runs test", wf.Contains("tools/fenixtortest"));

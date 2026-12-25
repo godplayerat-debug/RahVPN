@@ -428,7 +428,7 @@ internal sealed class MainForm : Form
 			Font = new Font("Consolas", 8f), BackColor = Theme.Surface, ForeColor = Theme.Fg, BorderStyle = BorderStyle.FixedSingle, RightToLeft = RightToLeft.No };
 		torBridges.Leave += (s, e) => TorBridgesChanged(); Controls.Add(torBridges);
 		fxLbl = OL("حساب موزیلا");
-		fxLogin = new Button { Text = "ورود / ثبت‌نام موزیلا", Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		fxLogin = new Button { Text = FenixPlan.SignInButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		fxLogin.FlatAppearance.BorderColor = Theme.Line; fxLogin.Click += async (s, e) => await FenixSignInAsync(); Controls.Add(fxLogin);
 		fxDesc = OD();
 
@@ -1669,7 +1669,7 @@ internal sealed class MainForm : Form
 			torBrShown = torShown && Methods.TorTransport == "manual";
 			if (torCombo != null) { torLbl.Visible = torCombo.Visible = torDesc.Visible = torShown; torBrLbl.Visible = torBridges.Visible = torBrShown; }
 			fxShown = fxLogin != null && m == Mode.Fenix;
-			if (fxShown) { bool inn = FenixNet.SignedIn; fxLogin.Text = inn ? "خروج از حساب موزیلا" : "ورود / ثبت‌نام موزیلا"; fxDesc.Text = inn ? "وارد شده‌اید؛ «اتصال» را بزنید" : "اول با VPN خروجی غیرایرانی وارد شوید"; }
+			if (fxShown) { bool inn = FenixNet.SignedIn; fxLogin.Text = inn ? "خروج از حساب موزیلا" : FenixPlan.SignInButton; fxDesc.Text = inn ? "وارد شده‌اید؛ «اتصال» را بزنید" : "اول با VPN خروجی غیرایرانی وارد شوید"; }
 			if (fxLogin != null) fxLbl.Visible = fxLogin.Visible = fxDesc.Visible = fxShown;
 		}
 		finally { optLoading = was; }
@@ -1708,15 +1708,13 @@ internal sealed class MainForm : Form
 		var ok = MessageBox.Show(this, FenixPlan.SignInWarning, "VPN فایرفاکس — هشدار", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning,
 			MessageBoxDefaultButton.Button2, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
 		if (ok != DialogResult.OK) return;
-		// 0.13.0-test3: the free Firefox VPN sign-in in the app (email + password, then the emailed code) — not the paid Mozilla VPN browser flow
-		var login = FenixForm.AskLogin(this);
-		if (login == null) return;
-		fxLogin.Enabled = false; fxDesc.Text = "در حال ورود به حساب موزیلا…";
+		// 0.13.0-test4: sign-in in the user's own browser (Mozilla's page: password, sign-up or «Continue with Google»); the app never sees a password.
+		// test3's in-app password dialog is gone: Mozilla's CDN answers 406 to every non-browser /account/login.
+		fxLogin.Enabled = false; fxDesc.Text = "منتظر ورود در مرورگر…";
 		try
 		{
-			var why = await FenixNet.SignInAsync(login.Value.Email, login.Value.Password, note => { fxDesc.Text = "منتظر کد ایمیل‌شده…"; return Task.FromResult(FenixForm.AskCode(this, note)); },
+			var why = await FenixNet.SignInAsync((state, deadline, reopen) => Task.FromResult(FenixCodeForm.Wait(this, state, deadline, reopen)),
 				new Progress<string>(Log), System.Threading.CancellationToken.None);
-			login = null;
 			Log(why == null ? "VPN فایرفاکس: ورود به حساب موزیلا انجام شد" : "VPN فایرفاکس: ورود ناموفق — " + why);
 			if (why != null) fxDesc.Text = why;
 		}

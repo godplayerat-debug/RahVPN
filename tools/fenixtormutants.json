@@ -355,102 +355,6 @@
    "replace": "        run: echo skipped"
   },
   {
-   "name": "fx-authpw-salt-no-email",
-   "file": "fx",
-   "find": "Proto + \"quickStretch:\" + (email ?? \"\")",
-   "replace": "Proto + \"quickStretch:\""
-  },
-  {
-   "name": "fx-authpw-rounds",
-   "file": "fx",
-   "find": ", 1000, 32);",
-   "replace": ", 999, 32);"
-  },
-  {
-   "name": "fx-hkdf-no-extract",
-   "file": "fx",
-   "find": "var prk = Hmac(new byte[32], ikm);",
-   "replace": "var prk = ikm;"
-  },
-  {
-   "name": "fx-hkdf-counter-0",
-   "file": "fx",
-   "find": "m[m.Length - 1] = (byte)i;",
-   "replace": "m[m.Length - 1] = (byte)(i - 1);"
-  },
-  {
-   "name": "fx-pbkdf2-one-round-less",
-   "file": "fx",
-   "find": "for (int r = 1; r < rounds; r++)",
-   "replace": "for (int r = 2; r < rounds; r++)"
-  },
-  {
-   "name": "fx-pbkdf2-block-index",
-   "file": "fx",
-   "find": "s1[salt.Length + 3] = (byte)block;",
-   "replace": "s1[salt.Length + 3] = (byte)(block + 1);"
-  },
-  {
-   "name": "fx-hawk-id-from-key",
-   "file": "fx",
-   "find": "return (Hex(x.Take(32).ToArray()), key);",
-   "replace": "return (Hex(key), key);"
-  },
-  {
-   "name": "fx-hawk-key-first-half",
-   "file": "fx",
-   "find": "Buffer.BlockCopy(x, 32, key, 0, 32);",
-   "replace": "Buffer.BlockCopy(x, 0, key, 0, 32);"
-  },
-  {
-   "name": "fx-hawk-no-payload-prefix",
-   "file": "fx",
-   "find": "\"hawk.1.payload\\n\" + contentType",
-   "replace": "contentType"
-  },
-  {
-   "name": "fx-hawk-fixed-port",
-   "file": "fx",
-   "find": "+ url.Port + \"\\n\" + hash",
-   "replace": "+ \"443\" + \"\\n\" + hash"
-  },
-  {
-   "name": "fx-hawk-path-no-query",
-   "file": "fx",
-   "find": "url.PathAndQuery",
-   "replace": "url.AbsolutePath"
-  },
-  {
-   "name": "fx-hawk-method-case",
-   "file": "fx",
-   "find": "method.ToUpperInvariant()",
-   "replace": "method"
-  },
-  {
-   "name": "fx-hawk-no-hash-attr",
-   "file": "fx",
-   "find": "(hash.Length > 0 ? $\", hash=\\\"{hash}\\\"\" : \"\")",
-   "replace": "\"\""
-  },
-  {
-   "name": "fx-login-no-email-code",
-   "file": "fx",
-   "find": "(emailCode ? \",\\\"verificationMethod\\\":\\\"email-2fa\\\"\" : \"\")",
-   "replace": "\"\""
-  },
-  {
-   "name": "fx-oauth-not-offline",
-   "file": "fx",
-   "find": "+ \",\\\"access_type\\\":\\\"offline\\\"}\"",
-   "replace": "+ \"}\""
-  },
-  {
-   "name": "fx-retry-any-400",
-   "file": "fx",
-   "find": "status == 400 && errno == 107",
-   "replace": "status == 400"
-  },
-  {
    "name": "fx-refresh-token-lost",
    "file": "fx",
    "find": "string.IsNullOrWhiteSpace(rf) ? oldRefresh : rf.Trim()",
@@ -493,12 +397,6 @@
    "replace": "\"\"+"
   },
   {
-   "name": "fx-session-any-length",
-   "file": "fx",
-   "find": "t.Length >= 32 ? t : null",
-   "replace": "true ? t : null"
-  },
-  {
    "name": "fx-signin-timeout-5",
    "file": "fx",
    "find": "TimeSpan.FromMinutes(15);",
@@ -515,24 +413,6 @@
    "file": "fx",
    "find": "else if (ch < 0x20)",
    "replace": "else if (false)"
-  },
-  {
-   "name": "fx-badcode-wrong-password",
-   "file": "fx",
-   "find": "internal static bool BadCode(int errno) => errno == 105 ||",
-   "replace": "internal static bool BadCode(int errno) => errno == 103 || errno == 105 ||"
-  },
-  {
-   "name": "fx-unverified-as-verified",
-   "file": "fx",
-   "find": "B(r, \"verified\"));",
-   "replace": "true);"
-  },
-  {
-   "name": "fx-servertime-none",
-   "file": "fx",
-   "find": "return v.HasValue && v.Value > 1e9 ? (long)v.Value : null;",
-   "replace": "return null;"
   },
   {
    "name": "tor-no-control-port",
@@ -613,64 +493,352 @@
    "replace": "cts.CancelAfter(TimeSpan.FromMinutes(5));"
   },
   {
-   "name": "fnet-no-code-step",
-   "file": "fnet",
-   "find": "FxaAsync(\"/session/verify_code\", FenixPlan.CodeBody(code), session, t)",
-   "replace": "FxaAsync(\"/session/verify_code\", FenixPlan.CodeBody(code), null, t)"
-  },
-  {
-   "name": "fnet-no-activate",
-   "file": "fnet",
-   "find": "FenixPlan.Fpn + \"/activate\", null, null, tok.Access",
-   "replace": "FenixPlan.Fpn + \"/status\", null, null, tok.Access"
-  },
-  {
-   "name": "fnet-406-silent",
-   "file": "fnet",
-   "find": "if ((int)r.StatusCode == 406) throw new CheckNeeded(u.Host);",
-   "replace": ""
-  },
-  {
-   "name": "fnet-password-logged",
-   "file": "fnet",
-   "find": "log?.Report(\"VPN فایرفاکس: رمز عبور پذیرفته شد\"",
-   "replace": "log?.Report(\"VPN فایرفاکس: رمز عبور پذیرفته شد \" + authPw"
-  },
-  {
    "name": "fnet-no-quota-log",
    "file": "fnet",
    "find": "\"VPN فایرفاکس: سهمیهٔ رایگان فعال است\"",
    "replace": "\"VPN فایرفاکس: بلیت صادر شد\""
   },
   {
-   "name": "eng-renew-opens-browser",
-   "file": "eng",
-   "find": "await FenixNet.PassAsync(ct, false);",
-   "replace": "await FenixNet.PassAsync(ct);"
+   "name": "fx4-client-desktop",
+   "file": "fx",
+   "find": "internal const string ClientId = \"a2270f727f45f648\";",
+   "replace": "internal const string ClientId = \"5882386c6d801776\";"
   },
   {
-   "name": "mf-password-kept",
-   "file": "mf",
-   "find": "\t\t\tlogin = null;\n",
+   "name": "fx4-token-api-host",
+   "file": "fx",
+   "find": "\"https://oauth.accounts.firefox.com/v1/token\"",
+   "replace": "\"https://api.accounts.firefox.com/v1/oauth/token\""
+  },
+  {
+   "name": "fx4-pkce-plain",
+   "file": "fx",
+   "find": "{ using var h = SHA256.Create(); return B64Url(h.ComputeHash(Encoding.ASCII.GetBytes(verifier ?? \"\"))); }",
+   "replace": "{ return verifier ?? \"\"; }"
+  },
+  {
+   "name": "fx4-pkce-padded",
+   "file": "fx",
+   "find": "Convert.ToBase64String(b).TrimEnd('=')",
+   "replace": "Convert.ToBase64String(b)"
+  },
+  {
+   "name": "fx4-verifier-short",
+   "file": "fx",
+   "find": "internal static string Verifier() => B64Url(Random(32));",
+   "replace": "internal static string Verifier() => B64Url(Random(16));"
+  },
+  {
+   "name": "fx4-state-fixed",
+   "file": "fx",
+   "find": "internal static string State() => Hex(Random(16));",
+   "replace": "internal static string State() => new string('0', 32);"
+  },
+  {
+   "name": "fx4-auth-no-s256",
+   "file": "fx",
+   "find": "\"&code_challenge_method=S256\"",
+   "replace": "\"\""
+  },
+  {
+   "name": "fx4-auth-not-offline",
+   "file": "fx",
+   "find": "\"&response_type=code&access_type=offline\"",
+   "replace": "\"&response_type=code\""
+  },
+  {
+   "name": "fx4-auth-scope-raw",
+   "file": "fx",
+   "find": "\"&scope=\" + Uri.EscapeDataString(Scope)",
+   "replace": "\"&scope=\" + Scope"
+  },
+  {
+   "name": "fx4-redirect-state-unchecked",
+   "file": "fx",
+   "find": "if (st != state) return",
+   "replace": "if (false) return"
+  },
+  {
+   "name": "fx4-redirect-any-host",
+   "file": "fx",
+   "find": "!u.Host.Equals(\"accounts.firefox.com\", StringComparison.OrdinalIgnoreCase) ||",
    "replace": ""
   },
   {
-   "name": "mf-old-browser-flow",
+   "name": "fx4-redirect-host-suffix",
+   "file": "fx",
+   "find": "!u.Host.Equals(\"accounts.firefox.com\", StringComparison.OrdinalIgnoreCase)",
+   "replace": "!u.Host.StartsWith(\"accounts.firefox.com\", StringComparison.OrdinalIgnoreCase)"
+  },
+  {
+   "name": "fx4-redirect-any-client",
+   "file": "fx",
+   "find": "|| !u.AbsolutePath.TrimEnd('/').Equals(\"/oauth/success/\" + ClientId, StringComparison.OrdinalIgnoreCase)",
+   "replace": ""
+  },
+  {
+   "name": "fx4-redirect-http",
+   "file": "fx",
+   "find": "if (u.Scheme != \"https\" ||",
+   "replace": "if ("
+  },
+  {
+   "name": "fx4-redirect-bare-from-clipboard",
+   "file": "fx",
+   "find": "if (pasted && Regex.IsMatch(t, \"^[0-9a-fA-F]{64}$\"))",
+   "replace": "if (Regex.IsMatch(t, \"^[0-9a-fA-F]{64}$\"))"
+  },
+  {
+   "name": "fx4-redirect-error-ignored",
+   "file": "fx",
+   "find": "if (!string.IsNullOrEmpty(err)) return new Redirected { Error = \"موزیلا ورود را نپذیرفت: \" + err };",
+   "replace": ""
+  },
+  {
+   "name": "fx4-redirect-code-unchecked",
+   "file": "fx",
+   "find": "return Regex.IsMatch(code, \"^[0-9a-fA-F]{16,128}$\") ?",
+   "replace": "return true ?"
+  },
+  {
+   "name": "fx4-redirect-no-length-cap",
+   "file": "fx",
+   "find": "if (t.Length == 0 || t.Length > 4096) return null;",
+   "replace": "if (t.Length == 0) return null;"
+  },
+  {
+   "name": "fx4-redirect-no-trim",
+   "file": "fx",
+   "find": "var t = (text ?? \"\").Trim().Trim('\"', '\\'', '<', '>');",
+   "replace": "var t = text ?? \"\";"
+  },
+  {
+   "name": "fx4-codebody-no-verifier",
+   "file": "fx",
+   "find": "+ \",\\\"code_verifier\\\":\" + J(verifier) ",
+   "replace": ""
+  },
+  {
+   "name": "fx4-refresh-client-ignored",
+   "file": "fx",
+   "find": "J(string.IsNullOrEmpty(client) ? ClientId : client)",
+   "replace": "J(ClientId)"
+  },
+  {
+   "name": "fx4-store-old-default-new",
+   "file": "fx",
+   "find": "Client = S(r, \"client\") ?? OldClientId",
+   "replace": "Client = S(r, \"client\") ?? ClientId"
+  },
+  {
+   "name": "fx4-store-no-client",
+   "file": "fx",
+   "find": "+ \",\\\"client\\\":\" + J(t.Client ?? ClientId) ",
+   "replace": ""
+  },
+  {
+   "name": "fx4-oauth-client-lost",
+   "file": "fx",
+   "find": "Client = client, Exp",
+   "replace": "Client = ClientId, Exp"
+  },
+  {
+   "name": "fx4-vpnscope-substring",
+   "file": "fx",
+   "find": "sc.Split(' ').Contains(\"https://identity.mozilla.com/apps/vpn\")",
+   "replace": "sc.Contains(\"https://identity.mozilla.com/apps/vpn\")"
+  },
+  {
+   "name": "fx4-vpnscope-missing-rejected",
+   "file": "fx",
+   "find": "return sc == null ||",
+   "replace": "return sc != null &&"
+  },
+  {
+   "name": "fx4-agent-browser",
+   "file": "fx",
+   "find": "internal const string ApiAgent = \"MozillaVPN/2.35.0 (sys:windows; iap:false)\";",
+   "replace": "internal const string ApiAgent = \"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0\";"
+  },
+  {
+   "name": "fx4-alt-agent-same",
+   "file": "fx",
+   "find": "internal const string AltAgent = \"RahVPN/0.13.0 (Windows)\";",
+   "replace": "internal const string AltAgent = \"MozillaVPN/2.35.0 (sys:windows; iap:false)\";"
+  },
+  {
+   "name": "fx4-browseragent-case",
+   "file": "fx",
+   "find": ".StartsWith(\"Mozilla/\", StringComparison.OrdinalIgnoreCase)",
+   "replace": ".StartsWith(\"Mozilla/\", StringComparison.Ordinal)"
+  },
+  {
+   "name": "fx4-retry-406-forever",
+   "file": "fx",
+   "find": "status == 406 && attempt == 0;",
+   "replace": "status == 406;"
+  },
+  {
+   "name": "fx4-retry-any-status",
+   "file": "fx",
+   "find": "status == 406 && attempt == 0;",
+   "replace": "attempt == 0;"
+  },
+  {
+   "name": "fx4-refresh-406-signs-out",
+   "file": "fx",
+   "find": "status == 400 || status == 401 || status == 403;",
+   "replace": "status == 400 || status == 401 || status == 403 || status == 406;"
+  },
+  {
+   "name": "fx4-checktext-browser",
+   "file": "fx",
+   "find": "سرور VPN خارجی را عوض کنید و دوباره امتحان کنید\";",
+   "replace": "صفحه در مرورگر باز شد\";"
+  },
+  {
+   "name": "fx4-button-no-google",
+   "file": "fx",
+   "find": "\"ورود با حساب فایرفاکس (یا Google)\"",
+   "replace": "\"ورود / ثبت‌نام موزیلا\""
+  },
+  {
+   "name": "fx4-text-105",
+   "file": "fx",
+   "find": "105 => \"کد ورود منقضی شده",
+   "replace": "104 => \"کد ورود منقضی شده"
+  },
+  {
+   "name": "fnet4-agent-browser-only",
+   "file": "fnet",
+   "find": "attempt == 0 ? FenixPlan.ApiAgent : FenixPlan.AltAgent",
+   "replace": "FenixPlan.ApiAgent"
+  },
+  {
+   "name": "fnet4-406-no-retry",
+   "file": "fnet",
+   "find": "if (FenixPlan.RetryAfterCheck(st, attempt)) { r.Dispose(); continue; }",
+   "replace": ""
+  },
+  {
+   "name": "fnet4-406-silent",
+   "file": "fnet",
+   "find": "if (st == 406) throw new CheckNeeded(u.Host);",
+   "replace": ""
+  },
+  {
+   "name": "fnet4-406-opens-browser",
+   "file": "fnet",
+   "find": "static string CheckError(string host) => Err.Note(",
+   "replace": "static string CheckError(string host) => (Process.Start(\"https://\" + host + \"/\") == null ? \"\" : \"\") + Err.Note("
+  },
+  {
+   "name": "fnet4-pass-opens-browser",
+   "file": "fnet",
+   "find": "catch (CheckNeeded) { return (null, FenixPlan.BrowserCheck); }",
+   "replace": "catch (CheckNeeded c) { Process.Start(\"https://\" + c.Host + \"/\"); return (null, FenixPlan.BrowserCheck); }"
+  },
+  {
+   "name": "fnet4-browser-loop",
+   "file": "fnet",
+   "find": "var code = await waitCode(state, deadline, Open);",
+   "replace": "var code = await waitCode(state, deadline, Open); while (string.IsNullOrEmpty(code) && Open()) code = await waitCode(state, deadline, Open);"
+  },
+  {
+   "name": "fnet4-no-pkce-verifier",
+   "file": "fnet",
+   "find": "FenixPlan.CodeBody(code, verifier)",
+   "replace": "FenixPlan.CodeBody(code, state)"
+  },
+  {
+   "name": "fnet4-scope-unchecked",
+   "file": "fnet",
+   "find": "if (!FenixPlan.VpnScope(b))",
+   "replace": "if (false)"
+  },
+  {
+   "name": "fnet4-no-activate",
+   "file": "fnet",
+   "find": "var (ast, ab, _) = await SendAsync(HttpMethod.Post, FenixPlan.Fpn + \"/activate\", null, tok.Access, t);",
+   "replace": "var (ast, ab) = (200, \"{}\");"
+  },
+  {
+   "name": "fnet4-refresh-client-lost",
+   "file": "fnet",
+   "find": "FenixPlan.RefreshBody(s.Refresh, s.Client)",
+   "replace": "FenixPlan.RefreshBody(s.Refresh, null)"
+  },
+  {
+   "name": "fnet4-refresh-api-host",
+   "file": "fnet",
+   "find": "SendAsync(HttpMethod.Post, FenixPlan.TokenUrl, FenixPlan.RefreshBody(",
+   "replace": "SendAsync(HttpMethod.Post, \"https://api.accounts.firefox.com/v1/oauth/token\", FenixPlan.RefreshBody("
+  },
+  {
+   "name": "fnet4-deadline-not-shared",
+   "file": "fnet",
+   "find": "var deadline = DateTime.UtcNow + FenixPlan.SignInTimeout;",
+   "replace": "var deadline = DateTime.UtcNow.AddMinutes(5);"
+  },
+  {
+   "name": "fnet4-code-logged",
+   "file": "fnet",
+   "find": "log?.Report(\"VPN فایرفاکس: کد ورود از صفحهٔ موزیلا دریافت شد؛ گرفتن توکن OAuth…\");",
+   "replace": "log?.Report(\"VPN فایرفاکس: کد ورود از صفحهٔ موزیلا دریافت شد؛ گرفتن توکن OAuth… \" + code);"
+  },
+  {
+   "name": "fnet4-no-open-log",
+   "file": "fnet",
+   "find": "صفحهٔ ورود موزیلا در مرورگر باز شد",
+   "replace": "صفحه باز شد"
+  },
+  {
+   "name": "forms4-clipboard-as-pasted",
+   "file": "fforms",
+   "find": "Try(clip, false);",
+   "replace": "Try(clip, true);"
+  },
+  {
+   "name": "forms4-no-paste-box",
+   "file": "fforms",
+   "find": "box.TextChanged += (s, e) => Try(box.Text, true);",
+   "replace": ""
+  },
+  {
+   "name": "forms4-no-deadline",
+   "file": "fforms",
+   "find": "if (rest <= TimeSpan.Zero) { DialogResult = DialogResult.Cancel; Close(); return; }",
+   "replace": ""
+  },
+  {
+   "name": "forms4-auto-reopen",
+   "file": "fforms",
+   "find": "if (clip != null && clip != lastClip)",
+   "replace": "if (reopen() && clip != null && clip != lastClip)"
+  },
+  {
+   "name": "forms4-no-google-hint",
+   "file": "fforms",
+   "find": "«Continue with Google»",
+   "replace": "«ادامه»"
+  },
+  {
+   "name": "mf4-deadline-not-passed",
    "file": "mf",
-   "find": "var login = FenixForm.AskLogin(this);",
-   "replace": "var login = ((string, string)?)(\"\", \"\");"
+   "find": "FenixCodeForm.Wait(this, state, deadline, reopen)",
+   "replace": "FenixCodeForm.Wait(this, state, DateTime.UtcNow.AddMinutes(5), reopen)"
   },
   {
-   "name": "forms-password-visible",
-   "file": "fforms",
-   "find": "UseSystemPasswordChar = true",
-   "replace": "UseSystemPasswordChar = false"
+   "name": "mf4-button-old-text",
+   "file": "mf",
+   "find": ": FenixPlan.SignInButton;",
+   "replace": ": \"ورود / ثبت‌نام موزیلا\";"
   },
   {
-   "name": "forms-no-signup-link",
-   "file": "fforms",
-   "find": "FenixPlan.SignupUrl",
-   "replace": "\"https://accounts.firefox.com/\""
+   "name": "eng4-renew-other-call",
+   "file": "eng",
+   "find": "await FenixNet.PassAsync(ct); // background",
+   "replace": "await FenixNet.PassAsync(System.Threading.CancellationToken.None); // background"
   }
  ]
 }
