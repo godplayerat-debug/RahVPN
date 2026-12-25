@@ -6,9 +6,9 @@ param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]:
 $ErrorActionPreference = 'Stop'
 $files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs'
   sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'; bpbscan = 'src/app/Rah/BpbWarpScan.cs'
-  mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs'; own = 'src/app/Rah/OwnLeftovers.cs'; lh = 'src/app/Rah/LinkHealth.cs' }
+  mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs'; own = 'src/app/Rah/OwnLeftovers.cs'; lh = 'src/app/Rah/LinkHealth.cs'; cc = 'tools/cleancheck.ps1' }
 # 0.12.0-e203: 'eng' is not compiled by racetest; its wiring checks read the mutated copy named in <mutant>/rah-src-override.txt
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null; mf = $null; me = $null; own = 'OwnLeftoversSrc'; lh = 'LinkHealthSrc' }
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null; mf = $null; me = $null; own = 'OwnLeftoversSrc'; lh = 'LinkHealthSrc'; cc = $null }
 # 0.13.0-test2: RecoveryBudget moved to LinkHealth.cs ('lh', compiled by racetest through LinkHealthSrc)
 # 0.12.0-throttle: 'sg' (ScanGate.cs) is compiled by racetest; 'wsscan' / 'bpbscan' are wiring-only (read through rah-src-override.txt like 'eng')
 $mutants = [ordered]@{
@@ -71,6 +71,9 @@ $mutants = [ordered]@{
   'route-cut-any-network' = @('judge', 'if (kv.Value.Uplink == null || uplink == null || kv.Value.Uplink == uplink) r.Add(kv.Key);', 'r.Add(kv.Key);')
   # 0.12.0-test stability rule: «connected» only after the in-tunnel data check; never a TUN without a working engine (EngineRecovery)
   'keep-last-without-data' = @('gate', 'if (r != null) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }', 'if (r != null || (tunUp && i + 1 >= ranked.Count)) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }')
+  # 0.13.0-test4 (CI 51794670701): cleancheck scenario 2 must follow KeepLast — kept-no-data accepted, disconnect before the clean Check
+  'clean-kept-no-data-ignored' = @('cc', "`$path = 'kept-no-data'", "`$path = ''")
+  'clean-no-disconnect-before-check' = @('cc', "for (`$k = 0; `$k -lt 3 -and -not `$off; `$k++) { `$null = Press `$p.Id @('قطع','لغو'); `$off = WaitBadge `$p '● وصل نیست' 30 }", "`$off = WaitBadge `$p '● وصل نیست' 90")
   'connected-before-data-check' = @('gate', ('				tunUp = AnyTunUp = true;' + "`n"), ('				tunUp = AnyTunUp = true; try { OnConnected?.Invoke(c); } catch { }' + "`n"))
   'recovery-tun-stays-up' = @('rec', ('			await StopTun().ConfigureAwait(false);' + "`n" + '			TunDown = true;' + "`n" + '			Log?.Invoke("TUN and its routes removed'), '			Log?.Invoke("TUN and its routes removed')  # 0.13.0-test2: death path (keepTun=false) only
   'recovery-cap-keeps-tun' = @('rec', '			// 1) engine died: the TUN comes down first, always', ('			if (budget.Count(now) >= RecoveryBudget.Max) return Outcome.CapReached;' + "`n" + '			// 1) engine died: the TUN comes down first, always'))

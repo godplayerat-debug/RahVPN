@@ -2,8 +2,10 @@
 # Real app, WireGuard mode (fastest on the runner). Before anything, a snapshot of: all IPv4/IPv6 routes, RahVPN adapters (also
 # hidden / PnP), DNS servers of every interface, NRPT rules, WinINet proxy (ProxyEnable/ProxyServer/ProxyOverride/AutoConfigURL/
 # AutoDetect), WinHTTP proxy. After each scenario the same snapshot must match, no engine may run, and direct internet + system DNS
-# must work. Scenarios: 3 connect/disconnect cycles; failed connect after the TUN came up (verification fails: the engine is frozen
-# the moment the TUN stage starts → E203 → failure cleanup); cancel during the race; crash while connected (app killed) + next launch.
+# must work. Scenarios: 3 connect/disconnect cycles; failed connect after the TUN came up (the engine is frozen the moment the TUN
+# stage starts; since 0.13.0-test2 KeepLast the last method whose own SOCKS test passed is kept as «متصل ولی داده رد نمی‌کند» under the
+# watchdog instead of E203 teardown, so this scenario accepts verification-failure cleanup, kept-no-data, or watchdog recovery —
+# then disconnects and still requires the clean snapshot); cancel during the race; crash while connected (app killed) + next launch.
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
@@ -24,6 +26,7 @@ public static class CW {
   public static List<IntPtr> Kids(IntPtr t){ var r=new List<IntPtr>(); EnumChildWindows(t,(h,l)=>{ if(IsWindowVisible(h)) r.Add(h); return true;},IntPtr.Zero); return r; }
   public static bool Enabled(IntPtr h){ return IsWindowEnabled(h); }
   [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
+  [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);
 }
 "@
 $log = 'clean-check.log'
@@ -114,7 +117,10 @@ for ($c = 1; $c -le 3; $c++) {
   Check "cycle$c-disconnect"
 }
 
-# ── 2) failed connect AFTER the TUN came up: freeze the engine the moment the TUN stage starts → verification fails → cleanup ──
+# ── 2) failed connect AFTER the TUN came up: freeze the engine the moment the TUN stage starts ──
+# Intended outcomes (0.13.0-test2 KeepLast): (a) verification fails (E203/E302/E303) → automatic cleanup → «● وصل نیست»;
+# (b) the last method's own SOCKS test had passed → TUN kept as «● متصل ولی داده رد نمی‌کند» (log «TUN می‌ماند» / watchdog E301);
+# (c) the watchdog recovers it to «● متصل». In (b)/(c) we press «قطع» ourselves; either way the clean snapshot below must hold.
 $m = LogMark
 $null = Press $p.Id @('اتصال'); $t = Get-Date; $frozen = $false
 while (((Get-Date) - $t).TotalSeconds -lt 150 -and -not $frozen) {
@@ -122,12 +128,26 @@ while (((Get-Date) - $t).TotalSeconds -lt 150 -and -not $frozen) {
     Get-Process aether -ErrorAction SilentlyContinue | ForEach-Object { [CW]::NtSuspendProcess($_.Handle) | Out-Null }; $frozen = $true
   } else { Start-Sleep -Milliseconds 150 }
 }
-$t2 = Get-Date; $failed = $false
-while (((Get-Date) - $t2).TotalSeconds -lt 120) { $new = LogSince $m; if ($new | Select-String 'E203|E302|E303' -Quiet) { $failed = $true; break }; if ((Badge $p.Id) -eq '● متصل') { break }; Start-Sleep 2 }
+$t2 = Get-Date; $path = ''
+while (((Get-Date) - $t2).TotalSeconds -lt 120 -and -not $path) {
+  $new = LogSince $m; $badge = Badge $p.Id
+  if ($badge -eq '● متصل ولی داده رد نمی‌کند' -or ($new | Select-String 'TUN می‌ماند|\[E301\]' -Quiet)) { $path = 'kept-no-data' }
+  elseif ($badge -eq '● متصل') { $path = 'connected-or-recovered' }
+  elseif (($new | Select-String 'E203|E302|E303' -Quiet) -and $badge -eq '● وصل نیست') { $path = 'verification-failed-cleanup' }
+  else { Start-Sleep 2 }
+}
 $tunSeen = [bool](LogSince $m | Select-String 'آزمون عبور ترافیک سیستم' -Quiet)
-Log "failed-connect: engine frozen at TUN stage=$frozen, verification failed=$failed (verification ran=$tunSeen) badge='$(Badge $p.Id)' :: $((LogSince $m | Select-String 'E203|آزمون عبور' | Select-Object -Last 2) -join ' || ')"
-if ((Badge $p.Id) -eq '● متصل') { Log "  (verification passed before the freeze; disconnecting)"; $null = Press $p.Id @('قطع') }
-$null = WaitBadge $p '● وصل نیست' 90
+Log "failed-connect: engine frozen at TUN stage=$frozen, path=$(if ($path) { $path } else { 'timeout' }) (verification ran=$tunSeen) badge='$(Badge $p.Id)' :: $((LogSince $m | Select-String 'E203|E301|TUN می‌ماند|آزمون عبور' | Select-Object -Last 2) -join ' || ')"
+# unfreeze the engine before any teardown so cleanup can never hang on a suspended process
+Get-Process aether -ErrorAction SilentlyContinue | ForEach-Object { [CW]::NtResumeProcess($_.Handle) | Out-Null }
+if (-not $path) { $fails += 'failed-connect-after-tun-no-outcome' }
+if ((Badge $p.Id) -ne '● وصل نیست') {
+  Log "  (disconnecting before the clean check; badge='$(Badge $p.Id)')"
+  $off = $false
+  for ($k = 0; $k -lt 3 -and -not $off; $k++) { $null = Press $p.Id @('قطع','لغو'); $off = WaitBadge $p '● وصل نیست' 30 }
+  Log "  disconnected=$off badge='$(Badge $p.Id)'"
+  if (-not $off) { $fails += 'failed-connect-after-tun-still-connected' }
+}
 Check 'failed-connect-after-tun'
 
 # ── 3) cancel during the race ──

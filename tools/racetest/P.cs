@@ -1104,6 +1104,20 @@ namespace Rah { static class P {
 					mf.Contains("t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting,")
 					&& eng.Contains("KeepLast = c => (lastV?.Why ?? \"\").StartsWith(TunCheck.CritExit, StringComparison.Ordinal) ? null : (lastV?.Last ?? c.Trace),")
 					&& eng.Contains("StartedNoData = gate.KeptWithoutData;") && mf.Contains("health.Begin(t0.StartedNoData, healthClock.Elapsed,"));
+				// 0.13.0-test4: cleancheck scenario 2 follows KeepLast semantics (CI 51794670701: kept-no-data was judged as leftovers).
+				// It must accept verification-failure cleanup, kept-no-data and watchdog recovery, unfreeze aether, and disconnect
+				// («● وصل نیست») before the clean-state Check so leftovers are still verified.
+				{
+					string cc = ReadSrc(root, "tools/cleancheck.ps1").Replace("\r", "");
+					int i2 = cc.IndexOf("# ── 2)"), i3 = cc.IndexOf("# ── 3)", i2);
+					string sc2 = i2 >= 0 && i3 > i2 ? cc.Substring(i2, i3 - i2) : "";
+					int iPress = sc2.IndexOf("for ($k = 0; $k -lt 3 -and -not $off; $k++) { $null = Press $p.Id @('قطع','لغو'); $off = WaitBadge $p '● وصل نیست' 30 }");
+					int iCheck = sc2.IndexOf("Check 'failed-connect-after-tun'");
+					Ok("REPRO wiring: cleancheck scenario 2 accepts kept-no-data / E301 / recovery, resumes aether, disconnects before Check",
+						sc2.Contains("$path = 'kept-no-data'") && sc2.Contains("● متصل ولی داده رد نمی‌کند") && sc2.Contains("TUN می‌ماند") && sc2.Contains("\\[E301\\]")
+						&& sc2.Contains("$path = 'verification-failed-cleanup'") && sc2.Contains("$path = 'connected-or-recovered'")
+						&& sc2.Contains("[CW]::NtResumeProcess($_.Handle)") && iPress > 0 && iCheck > iPress);
+				}
 				Ok("wiring: recovery engine restart has no TUN requirement and the SOCKS check uses the engine's port",
 					eng.Contains("internal bool RestartEngineOutside(IProgress<string> log, int attempt = 0)") && eng.Contains("return RaceProbe.EndToEndAsync(a.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);") && !eng.Contains("internal bool RestartEngine(IProgress<string> log)"));
 				// 0.12.0-test fast recovery wiring
