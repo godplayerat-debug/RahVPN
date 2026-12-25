@@ -1,9 +1,40 @@
-# NEXT steps — 0.13.0-test2 (handoff 2026-12-25 10:35 Tehran)
+# NEXT steps — 0.13.0-test2 (updated 2026-12-25 12:40 Tehran)
 Branch feature/0.13.0-fenix-tor only. Owner rules: only this branch (never touch feature/0.10.7-stable or others); Windows only;
 no issues/PRs/comments/releases/tags; full tests + mutants + ONE full green CI; app log must show `نسخهٔ برنامه: 0.13.0+<sha>`.
-Write access: GitHub REST git-data API (blobs → tree → commit → PATCH ref); git clone with token does not work.
+Write access: GitHub REST git-data API (blobs → tree → commit → PATCH ref) or contents API; git push with token does not work.
 
-## State
+## test2 — GREEN
+- Green run (all 11 jobs success, incl. arm64, universal, suite-report): https://github.com/godplayerat-debug/RahVPN/actions/runs/51753628380 (commit 0d9a69d). App log: `نسخهٔ برنامه: 0.13.0+0d9a69d`.
+- RahVPN-0.13.0-test2-Windows-x64.zip (unwrapped from artifact RahVPN-0.13.0-Windows-x64, id 17837453085)
+  sha256 2c17f1e5095215e2e81035ad7536e4a6bc380a43c25f878e8317ea5250568623, 86218441 bytes.
+- torlive (runner): obfs4 100% (10% at 4 s, 16 s), snowflake 100% (10% at 2 s, 38 s); REPRO old quoted exec path → «Managed proxy … failed at launch», 0%.
+- guardian-reach: vpn.mozilla.org/__heartbeat__ 200, /api/v1/vpn/versions 200, vpn.mozilla.com NXDOMAIN.
+
+## Fix history after 06548f8 (each found by CI)
+- 724acba: bpbtest wiring expected scan token `ct`; S2 made it `sct`.
+- 04cefc5: race mutants e203-no-engine-floor / conntime-min10-no-upper-limits were equivalent → e203-engine-floor-psiphon, conntime-min10-kept.
+- 249e7e5: torlive.ps1 read $env:RAH_FT_CFGOUT after clearing it (Join-Path empty path) → `$cfg`.
+- 5562139: E404/E405 + Tor (reviewed with a second agent):
+  * every background disposal tracked (Cleanup.Track/Background/Pending/Busy in Policy.cs: TunGate Drop, unused backups, early drops,
+    race losers); RaceAsync, ConnectAsync (before the real-IP measure) and Teardown wait for them (cap 15 s) before KillStrays → no E404
+    for our own exiting engines;
+  * EnsureClean → OwnLeftovers.Settle: re-check every 250 ms up to TunTeardown.GraceMs (4 s), longer (≤15 s) only while tracked disposals run;
+    E405 only for what is still left;
+  * tor / lyrebird: in Proc.EngineNames; OwnLeftovers.EnginesDirOf maps engines\tor\tor.exe and engines\tor\pluggable_transports\lyrebird.exe
+    to the engines folder (stray tor kept port 10880); SingBoxConfig.OwnEngines += tor\tor.exe, tor\pluggable_transports\lyrebird.exe
+    (Tor mode: tor's own bridge/broker traffic went back into the TUN → loop);
+  * wstest wiring followed sct + new names. Tests: racetest (15 checks, REPROs), tuntest, wstest REPRO; 14 race + 3 ws mutants, all killed.
+- 0d9a69d: UI mutants conntime-old-wait-default / conntime-old-kind-default / conntime-saved-auto-migrated were equivalent → conntime-wait-default-30,
+  conntime-kind-default-full, conntime-migration-lost, conntime-saved-wait-not-validated.
+
+## Still open
+- E404 from a genuinely dirty exit (crash / kill) — needs dirty-exit telemetry; orphans of another install folder rely on the 4 s grace only.
+- StopFront (Cloudflare front) is a synchronous dispose — watch for hangs, not a stray/leftover miscount.
+- Untested on a real network: Tor from Iran (now with the TUN-loop fix), Mozilla sign-in, Guardian token (401→E180, 403, 451).
+- Cosmetic: «Bearer» in the unit-fenixtor step name is masked by GitHub → suite-report shows it NOT RUN.
+
+## Previous handoff (10:35)
+### State
 - 68749e9 (pushed): Tor PT exec path unquoted + relative (`pluggable_transports\lyrebird.exe`, cwd = tor folder), PtFailed fast fail,
   Guardian host vpn.mozilla.org (vpn.mozilla.com is NXDOMAIN), tools/torlive.ps1 live Tor bootstrap CI step + Guardian reachability step.
 - CI 51735888523 on 68749e9: all unit jobs green; build-test FAILED only at «Tor live bootstrap on the runner» — NOT a Tor/lyrebird
