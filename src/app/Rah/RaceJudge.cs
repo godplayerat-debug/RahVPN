@@ -27,8 +27,13 @@ internal sealed class RaceBudget
 	/// <summary>اسکن کامل بدون سقف کلی («بدون محدودیت»): مرحلهٔ ۱ تا وقتی همهٔ روش‌ها تمام شوند، حداکثر این مدت بعد از اولین اتصال.</summary>
 	internal static readonly TimeSpan FullUnlimitedWait = TimeSpan.FromSeconds(60);
 	/// <summary>نامزدهای مرحلهٔ ۲: اسکن سریع از جدول؛ اسکن کامل حداقل ۵ (همهٔ خانواده‌های وصل‌شده سنجیده می‌شوند، نه فقط سه تا).</summary>
-	internal int Finalists => Full ? Math.Max(Level.Finalists, FullFinalists) : Level.Finalists;
-	internal const int FullFinalists = 5;
+	/// <remarks>
+	/// 0.13.0-test2 (owner 2026-12-25; E316 «connect &gt; 30 s» 15 % of 0.12.0w → 35 % of 0.13.0w events): quick scan (the default again) =
+	/// first good method wins at once — one finalist, no phase 2. Full scan compares at most <see cref="FullFinalists"/> (was 5) and phase 2
+	/// measures them one at a time (Engines: speed tests no longer run on every finalist at once over the same weak link).
+	/// </remarks>
+	internal int Finalists => Full ? Math.Min(Math.Max(Level.Finalists, 2), FullFinalists) : 1;
+	internal const int FullFinalists = 3;
 	static TimeSpan Legacy(Mode mode) => TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Tor ? 180 : mode == Mode.Hybrid ? 150 : 90);
 
 	/// <summary>سقف سخت از «اتصال» تا انتخاب روش؛ null = بدون محدودیت.</summary>
@@ -76,7 +81,8 @@ internal sealed class RaceBudget
 	{
 		get
 		{
-			var t = TimeSpan.FromSeconds(ConnectWait.MinPickSec(ConnectWaitSec));
+			// 0.13.0-test2: no pick floor in quick scan (first good method wins at once); the scan-time floor only for a chosen full scan
+			var t = TimeSpan.Zero;
 			if (Full && Total.HasValue) { var s = Total.Value - Reserve; if (s > t) t = s; }
 			return t;
 		}
@@ -103,14 +109,9 @@ internal sealed class RaceBudget
 			if (fe < first) fe = first;
 			return fe;
 		}
-		var end = first + LateGrace;
-		if (end < MinPhase1) end = MinPhase1;
-		var cap = first > Phase1Cap ? first : Phase1Cap;
-		if (end > cap) end = cap;
-		if (end < floor) end = floor; // 0.12.0-conn-time: «خودکار (حداقل ۱۰ ثانیه)»
-		if (Total.HasValue) { var hard = Total.Value - Reserve; if (end > hard) end = hard; }
-		if (end < first) end = first; // اولین اتصال بعد از سقف (GiveUpAt): همان لحظه انتخاب، بدون انتظار
-		return end;
+		// 0.13.0-test2: quick scan = first good method wins immediately (no late grace, no minimum phase 1, no cap, no floor; the old
+		// first + LateGrace / MinPhase1 / Phase1Cap / hard-cap clamps were unreachable after this rule and are gone)
+		return first;
 	}
 
 	internal readonly struct Plan
@@ -153,7 +154,8 @@ internal sealed class RaceBudget
 internal static class ScanKind
 {
 	internal const string Quick = "quick", FullId = "full";
-	internal const bool Default = true;
+	/// <summary>0.13.0-test2: quick scan is the default again (0.12.0-conn-time made full scan the default → every connect ≥ 30 s).</summary>
+	internal const bool Default = false;
 	internal static bool Parse(string v)
 	{
 		var t = (v ?? "").Trim();
@@ -183,12 +185,12 @@ internal static class SettingLabel
 internal static class ConnectWait
 {
 	internal const int Auto = 0, AutoMin10 = -10;
-	internal const int Default = AutoMin10;
-	internal const int MinPick = 10;
-	internal static readonly int[] Options = { AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 };
-	internal static int Valid(int s) => Array.IndexOf(Options, s) >= 0 ? s : Default;
-	/// <summary>Seconds before which no method is picked (only «خودکار (حداقل ۱۰ ثانیه)»).</summary>
-	internal static int MinPickSec(int s) => s == AutoMin10 ? MinPick : 0;
+	/// <summary>0.13.0-test2: «خودکار» again; the 10 s pick floor (AutoMin10) is gone — a saved ‎-10 reads as «خودکار».</summary>
+	internal const int Default = Auto;
+	internal static readonly int[] Options = { Auto, 10, 15, 30, 60, 90, 120, 180 };
+	internal static int Valid(int s) => s == AutoMin10 ? Auto : Array.IndexOf(Options, s) >= 0 ? s : Default;
+	/// <summary>Seconds before which no method is picked: none any more (0.13.0-test2 removed the 10 s floor).</summary>
+	internal static int MinPickSec(int s) => 0;
 	internal static string Title(int s) => s == AutoMin10 ? "خودکار (حداقل ۱۰ ثانیه)" : s <= 0 ? "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" : s + " ثانیه";
 	/// <summary>0.12.0-conn-time: menu label («پیش‌فرض: …» on the default).</summary>
 	internal static string MenuTitle(int s) => SettingLabel.Of(Title(s), s == Default);
@@ -256,6 +258,8 @@ internal sealed class RaceJudge
 	internal const double TieTolerance = 1.10;
 	/// <summary>حجم آزمون پهنای باند و وزن/سقف جریمهٔ آن (میلی‌ثانیهٔ لازم برای ۲۵۶ کیلوبایت × وزن).</summary>
 	internal const int BwBytes = 256000;
+	/// <summary>0.13.0-test2: bandwidth time of one finalist when the downloads run one after another (at least 1 s each).</summary>
+	internal static int BwSliceMs(int bandwidthMs, int finalists) => Math.Max(1000, bandwidthMs / Math.Max(1, finalists));
 	internal const double BwWeight = 0.25, BwMaxPenalty = 3000;
 
 	internal sealed class Entry
@@ -449,7 +453,8 @@ internal sealed class RaceJudge
 /// </summary>
 internal sealed class RouteCuts
 {
-	internal const double CooldownSec = 600;
+	/// <summary>0.13.0-test2: a benched method sits out 90 s (was 10 min: one failed data check took the method that usually works away for 10 min).</summary>
+	internal const double CooldownSec = 90;
 	internal static readonly RouteCuts Shared = new RouteCuts();
 	static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 	/// <summary>ساعت یکنواخت برنامه برای <see cref="Shared"/> (نه DateTime).</summary>
@@ -494,5 +499,89 @@ internal sealed class RouteCuts
 		if (keep.Count == 0) { allCut = true; return all.ToList(); }
 		skipped = all.Where(c => cut.Contains(name(c))).Select(name).ToList();
 		return keep;
+	}
+}
+
+/// <summary>
+/// 0.13.0-test2 (owner's log: wg passed its in-engine test, failed the TUN data check ONCE → benched 10 min and its saved endpoints wiped
+/// from disk; the next connect rescanned and picked a worse method). A method's saved endpoints for a network are forgotten only after
+/// <see cref="Need"/> failures (data check or route cut) of that method on that network within <see cref="WindowSec"/>; a success clears
+/// its count. Pure (clock injected), tested in tools/racetest.
+/// </summary>
+internal sealed class CacheStrikes
+{
+	internal const int Need = 2;
+	internal const double WindowSec = 1800;
+	internal static readonly CacheStrikes Shared = new CacheStrikes();
+	readonly Dictionary<string, (int N, TimeSpan At)> hits = new Dictionary<string, (int, TimeSpan)>();
+	readonly object gate = new object();
+	static string K(string name, string uplink) => (uplink ?? "") + "|" + (name ?? "");
+
+	/// <summary>One failure of name on uplink; true = forget its saved endpoints now (the count starts again).</summary>
+	internal bool Hit(string name, string uplink, TimeSpan now)
+	{
+		if (string.IsNullOrEmpty(name)) return false;
+		lock (gate)
+		{
+			var k = K(name, uplink);
+			int n = hits.TryGetValue(k, out var h) && now - h.At < TimeSpan.FromSeconds(WindowSec) ? h.N + 1 : 1;
+			if (n >= Need) { hits.Remove(k); return true; }
+			hits[k] = (n, now);
+			return false;
+		}
+	}
+	/// <summary>name carried data on uplink: its failures are forgiven.</summary>
+	internal void Ok(string name, string uplink) { lock (gate) hits.Remove(K(name, uplink)); }
+	internal int Count(string name, string uplink) { lock (gate) return hits.TryGetValue(K(name, uplink), out var h) ? h.N : 0; }
+}
+
+/// <summary>
+/// 0.13.0-test2 (owner 2026-12-25, audit C1: 15–21 engines + 3 scanners at once on a weak link; field log 92a058c9: WireGuard handshakes
+/// 95 ms → 6.5 s under that load, E102). Auto mode runs at most <see cref="MaxConcurrent"/> methods at once: the methods that connected on
+/// THIS network before come first (most wins, then most recent), then the race's own order; the rest wait in a queue and start one by one
+/// as running methods fail. Wins are kept per network (id/method-wins.txt). Pure ranking (no disk), tested in tools/racetest.
+/// </summary>
+internal static class MethodHistory
+{
+	internal const int MaxConcurrent = 6, Keep = 40;
+
+	/// <summary>Order names by this network's wins (count desc, last win desc), the rest in their given order; stable.</summary>
+	internal static List<string> Rank(IList<string> names, IEnumerable<string> lines, string uplink)
+	{
+		var wins = Parse(lines, uplink);
+		return names.Select((n, i) => (n, i)).OrderByDescending(x => wins.TryGetValue(x.n, out var w) ? w.N : 0)
+			.ThenByDescending(x => wins.TryGetValue(x.n, out var w) ? w.Last : 0).ThenBy(x => x.i).Select(x => x.n).ToList();
+	}
+
+	/// <summary>Split a ranked list into the ones started now and the queue (Auto only; other modes run all).</summary>
+	internal static (List<T> Now, List<T> Queue) Split<T>(IList<T> ranked, bool cap)
+	{
+		if (!cap || ranked.Count <= MaxConcurrent) return (ranked.ToList(), new List<T>());
+		return (ranked.Take(MaxConcurrent).ToList(), ranked.Skip(MaxConcurrent).ToList());
+	}
+
+	/// <summary>Lines «uplink|name|wins|unixLast»; returns this network's wins.</summary>
+	internal static Dictionary<string, (int N, long Last)> Parse(IEnumerable<string> lines, string uplink)
+	{
+		var d = new Dictionary<string, (int, long)>();
+		foreach (var l in lines ?? Enumerable.Empty<string>())
+		{
+			var p = (l ?? "").Split('|');
+			if (p.Length != 4 || p[0] != (uplink ?? "") || !int.TryParse(p[2], out int n) || !long.TryParse(p[3], out long t)) continue;
+			d[p[1]] = (n, t);
+		}
+		return d;
+	}
+
+	/// <summary>The file lines after name won on uplink at unix time t (newest entries kept, at most Keep lines).</summary>
+	internal static List<string> Won(IEnumerable<string> lines, string uplink, string name, long t)
+	{
+		var all = (lines ?? Enumerable.Empty<string>()).Where(l => (l ?? "").Split('|').Length == 4).ToList();
+		var key = (uplink ?? "") + "|" + name + "|";
+		var old = all.FirstOrDefault(l => l.StartsWith(key, StringComparison.Ordinal));
+		int n = old != null && int.TryParse(old.Split('|')[2], out int x) ? x + 1 : 1;
+		all.Remove(old);
+		all.Add(key + n + "|" + t);
+		return all.Skip(Math.Max(0, all.Count - Keep)).ToList();
 	}
 }

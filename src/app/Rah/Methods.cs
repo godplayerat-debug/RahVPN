@@ -179,7 +179,7 @@ internal static class Methods
 	/// <summary>سطرهای methods.txt را اعمال می‌کند (بدون دیسک؛ قابل آزمون در uitest). خروجی: کلید قدیمی دیده شد (باید دوباره ذخیره شود).</summary>
 	internal static bool Apply(IEnumerable<string> lines)
 	{
-		bool legacySs = false;
+		bool legacySs = false, defaults13 = false, sawFull = false;
 		{
 			foreach (var line in lines)
 			{
@@ -194,7 +194,8 @@ internal static class Methods
 					case "direct.strategy": DirectStrategy = Find(DirectStrategies, v).Id; break;
 					case "scan.budget": ScanSeconds = int.TryParse(v.Trim(), out int sb) && ScanLevel.Options.Contains(sb) ? sb : ScanLevel.Default; break;
 					case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;
-					case "scan.kind": FullScan = ScanKind.Parse(v); break;
+					case "scan.kind": FullScan = ScanKind.Parse(v); sawFull = FullScan; break;
+					case DefaultsKey: defaults13 = v.Trim() == DefaultsVersion; break;
 					case FreeCountryKey: FreeCountry = (v ?? "").Trim().ToUpperInvariant(); break;
 					case TorPlan.TransportKey: TorTransport = Find(TorPlan.Transports, v.Trim()).Id; break;
 					case TorPlan.BridgesKey: try { TorBridges = Encoding.UTF8.GetString(Convert.FromBase64String(v.Trim())); } catch { TorBridges = ""; } break;
@@ -207,8 +208,13 @@ internal static class Methods
 				}
 			}
 		}
-		return legacySs;
+		// 0.13.0-test2: methods.txt written by 0.12.x always holds scan.kind=full (that version's default was saved like a choice), so the
+		// quick-scan default would never reach existing users. Once (no «defaults=13» yet): full → quick; a full scan chosen after this sticks.
+		bool migrate = !defaults13;
+		if (migrate && sawFull) FullScan = ScanKind.Default;
+		return legacySs || migrate;
 	}
+	internal const string DefaultsKey = "defaults", DefaultsVersion = "13";
 
 	internal static void Save()
 	{
@@ -224,7 +230,7 @@ internal static class Methods
 	internal static string[] Lines() => new[] {
 		"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
 		"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds,
-		"scan.kind=" + ScanKind.Format(FullScan) }
+		"scan.kind=" + ScanKind.Format(FullScan), DefaultsKey + "=" + DefaultsVersion }
 		.Append(FreeCountryKey + "=" + FreeCountry) // 0.12.0-free-configs
 		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
 		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix

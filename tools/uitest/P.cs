@@ -85,25 +85,29 @@ static class UiTest
 
 		Console.WriteLine("── exit-prefs 4: «نوع اتصال» (scan.kind) is saved and loaded ──");
 		{
-			// 0.12.0-conn-time (user request 2026-12-21): new defaults — full scan and «خودکار (حداقل ۱۰ ثانیه)» — for fresh installs / unset keys only
-			Ok("default is full scan («پیش‌فرض: اسکن کامل تا زمان تعیین‌شده»)", Methods.FullScan);
-			Ok("default connect wait is «خودکار (حداقل ۱۰ ثانیه)» (connect.wait=-10)", Methods.ConnectSeconds == ConnectWait.AutoMin10 && Methods.Lines().Contains("connect.wait=-10"), string.Join(" ", Methods.Lines().Where(l => l.StartsWith("connect."))));
-			Methods.Apply(new[] { "outline.branch=race" });
-			Ok("a methods.txt without scan.kind / connect.wait keeps the new defaults", Methods.FullScan && Methods.ConnectSeconds == ConnectWait.AutoMin10);
-			Methods.Apply(new[] { "connect.wait=0", "scan.kind=quick" });
-			Ok("REPRO a saved old «خودکار» (connect.wait=0) and quick scan are kept, not migrated", Methods.ConnectSeconds == 0 && !Methods.FullScan && Methods.Lines().Contains("connect.wait=0") && Methods.Lines().Contains("scan.kind=quick"));
-			foreach (var w in new[] { 10, 15, -10 })
+			// 0.13.0-test2 (owner 2026-12-25; E316 15 % → 35 % of events): quick scan and plain «خودکار» are the defaults again; no 10 s floor
+			Ok("default is quick scan («پیش‌فرض: اسکن سریع و اتصال سریع»)", !Methods.FullScan && ScanKind.MenuTitle(false).StartsWith(SettingLabel.DefaultPrefix));
+			Ok("default connect wait is «خودکار» (connect.wait=0), no «حداقل ۱۰ ثانیه» option", Methods.ConnectSeconds == ConnectWait.Auto && Methods.Lines().Contains("connect.wait=0") && !ConnectWait.Options.Contains(ConnectWait.AutoMin10), string.Join(" ", Methods.Lines().Where(l => l.StartsWith("connect."))));
+			Methods.Apply(new[] { "outline.branch=race", "defaults=13" });
+			Ok("a methods.txt without scan.kind / connect.wait keeps the new defaults", !Methods.FullScan && Methods.ConnectSeconds == ConnectWait.Auto);
+			Ok("REPRO a 0.12.x methods.txt (scan.kind=full saved as the old default, no «defaults=13») migrates once to quick scan and asks to be saved",
+				Methods.Apply(new[] { "scan.kind=full", "connect.wait=-10" }) && !Methods.FullScan && Methods.ConnectSeconds == ConnectWait.Auto && Methods.Lines().Contains("defaults=13") && Methods.Lines().Contains("connect.wait=0"));
+			Methods.Apply(new[] { "connect.wait=0", "scan.kind=quick", "defaults=13" });
+			Ok("a saved «خودکار» (connect.wait=0) and quick scan are kept", Methods.ConnectSeconds == 0 && !Methods.FullScan && Methods.Lines().Contains("connect.wait=0") && Methods.Lines().Contains("scan.kind=quick"));
+			foreach (var w in new[] { 10, 15 })
 			{
-				Methods.Apply(new[] { "connect.wait=" + w });
+				Methods.Apply(new[] { "connect.wait=" + w, "defaults=13" });
 				Ok($"connect.wait={w} loads and saves back", Methods.ConnectSeconds == w && Methods.Lines().Contains("connect.wait=" + w));
 			}
-			Methods.Apply(new[] { "connect.wait=45" });
-			Ok("an invalid connect.wait falls back to the new default", Methods.ConnectSeconds == ConnectWait.AutoMin10);
-			Methods.Apply(new[] { "scan.kind=quick" });
-			Methods.Apply(new[] { "scan.kind=full" });
-			Ok("REPRO methods.txt «scan.kind=full» loads as full scan", Methods.FullScan);
-			Ok("REPRO full scan is written back to methods.txt (scan.kind=full)", Methods.Lines().Contains("scan.kind=full"), string.Join(" ", Methods.Lines().Where(l => l.StartsWith("scan."))));
-			Methods.Apply(new[] { "scan.kind=quick" });
+			Methods.Apply(new[] { "connect.wait=-10", "defaults=13" });
+			Ok("REPRO a saved ‎-10 («خودکار (حداقل ۱۰ ثانیه)») reads as «خودکار» (no pick floor)", Methods.ConnectSeconds == ConnectWait.Auto && ConnectWait.MinPickSec(-10) == 0);
+			Methods.Apply(new[] { "connect.wait=45", "defaults=13" });
+			Ok("an invalid connect.wait falls back to the new default", Methods.ConnectSeconds == ConnectWait.Auto);
+			Methods.Apply(new[] { "scan.kind=quick", "defaults=13" });
+			Methods.Apply(new[] { "scan.kind=full", "defaults=13" });
+			Ok("a full scan chosen after the migration loads as full scan", Methods.FullScan);
+			Ok("full scan is written back to methods.txt (scan.kind=full)", Methods.Lines().Contains("scan.kind=full"), string.Join(" ", Methods.Lines().Where(l => l.StartsWith("scan."))));
+			Methods.Apply(new[] { "scan.kind=quick", "defaults=13" });
 			Ok("scan.kind=quick switches back", !Methods.FullScan && Methods.Lines().Contains("scan.kind=quick"));
 		}
 

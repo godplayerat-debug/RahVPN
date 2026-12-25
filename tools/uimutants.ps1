@@ -17,8 +17,8 @@ $mutants = [ordered]@{
   'direct-psiphon-titled-direct' = @('me', 'new("psiphon", "از راه Psiphon (با سرور)",', 'new("psiphon", "مستقیم + Psiphon",')
   'direct-auto-hint-too-long' = @('me', ', "هر سه با هم؛ خروجی خارجی ترجیح دارد"),', '),')
   'direct-branch-not-loaded' = @('me', 'case "direct.branch": DirectBranch = Find(DirectModeBranches, v).Id; break;', 'case "direct.branch": break;')
-  'scan-kind-not-loaded' = @('me', 'case "scan.kind": FullScan = ScanKind.Parse(v); break;', 'case "scan.kind": break;')
-  'scan-kind-not-saved' = @('me', ('"connect.wait=" + ConnectSeconds,' + "`n" + '		"scan.kind=" + ScanKind.Format(FullScan) }'), '"connect.wait=" + ConnectSeconds }')
+  'scan-kind-not-loaded' = @('me', 'case "scan.kind": FullScan = ScanKind.Parse(v); sawFull = FullScan; break;', 'case "scan.kind": break;')
+  'scan-kind-not-saved' = @('me', ('"connect.wait=" + ConnectSeconds,' + "`n" + '		"scan.kind=" + ScanKind.Format(FullScan), DefaultsKey + "=" + DefaultsVersion }'), '"connect.wait=" + ConnectSeconds, DefaultsKey + "=" + DefaultsVersion }')
   # 0.12.0-conn-time: new defaults for fresh installs / unset keys; saved values kept; connect.wait 10 / 15 / -10 round trip
   'conntime-wait-not-loaded' = @('me', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'case "connect.wait": break;')
   'conntime-old-wait-default' = @('me', 'internal static int ConnectSeconds = ConnectWait.Default;', 'internal static int ConnectSeconds = 0;')

@@ -20,8 +20,18 @@ namespace Rah;
 internal sealed class LinkHealth
 {
 	internal const int OkIntervalMs = 4000, BadIntervalMs = 1500, OkProbeTimeoutMs = 4000, BadProbeTimeoutMs = 3000;
-	internal const int NoDataAfterFails = 2, MaxRestarts = 2, MaxAutoReconnects = 3;
-	internal const double RestartAfterSec = 6, RestartGapSec = 10, ReconnectAfterSec = 28, AutoReconnectWindowSec = 300, NetBackRestartGapSec = 4;
+	/// <summary>
+	/// 0.13.0-test2 stability (owner 2026-12-25; telemetry 0.12.x–0.13.0w: E312 «no data» restarts after 3 s, E313 «recovery CapReached»):
+	/// a short stall is NOT repaired any more — the engine usually recovers by itself (0.10.6 behaviour: only watch). An automatic action
+	/// needs a long, confirmed outage: RestartAfterSec (30 s) of failed probes AND no tunnel traffic AND the physical network up; one engine
+	/// restart per outage (in place, the TUN stays: MainForm stall recovery), a fresh race only after ReconnectAfterSec. How many automatic
+	/// actions may run is decided by ONE limiter for everything (engine death, stall, fresh race): <see cref="Budget"/> (RecoveryBudget).
+	/// Before: RestartAfterSec 6, two restarts 10 s apart, reconnect at 28 s, its own reconnect cap + a second cap in EngineRecovery.
+	/// </summary>
+	internal const int NoDataAfterFails = 2, MaxRestarts = 1, MaxAutoReconnects = RecoveryBudget.Max;
+	internal const double RestartAfterSec = 30, RestartGapSec = 30, ReconnectAfterSec = 75, AutoReconnectWindowSec = RecoveryBudget.WindowSec;
+	/// <summary>The one limiter of automatic actions (shared with MainForm's engine recovery).</summary>
+	internal readonly RecoveryBudget Budget;
 
 	internal enum Act { None, ShowNoData, ShowOk, RestartEngine, Reconnect }
 
@@ -49,11 +59,13 @@ internal sealed class LinkHealth
 	internal bool Busy => rate >= BusyBytesPerSec;
 
 	bool noData, netWasDown; int fails, restarts; TimeSpan? badSince; TimeSpan lastRestart = TimeSpan.FromDays(-1);
-	readonly System.Collections.Generic.Queue<TimeSpan> autoReconnects = new System.Collections.Generic.Queue<TimeSpan>();
+	/// <summary>0.13.0-test2: last probe window in which data (≥ AliveBytes) passed the tunnel — the outage clock never starts before it.</summary>
+	TimeSpan? lastTraffic;
 
 	/// <param name="startNoData">TUN بالا آمد ولی آزمون پس از TUN رد شد (اتصال با وضعیت «داده رد نمی‌کند» شروع می‌شود)</param>
-	internal LinkHealth(bool startNoData = false, TimeSpan? now = null)
+	internal LinkHealth(bool startNoData = false, TimeSpan? now = null, RecoveryBudget budget = null)
 	{
+		Budget = budget ?? new RecoveryBudget();
 		if (startNoData) { noData = true; fails = NoDataAfterFails; badSince = now ?? TimeSpan.Zero; }
 	}
 
@@ -62,7 +74,7 @@ internal sealed class LinkHealth
 	{
 		SetupSec = engineSetupSec > 0 ? engineSetupSec : 0;
 		noData = startNoData; fails = startNoData ? NoDataAfterFails : 0; badSince = startNoData ? now : (TimeSpan?)null;
-		restarts = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false;
+		restarts = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false; lastTraffic = null;
 	}
 
 	/// <summary>
@@ -85,13 +97,20 @@ internal sealed class LinkHealth
 		routeCut = true;
 		return CutDue(now) ? TakeCutReconnect(now) : Act.None;
 	}
-	bool CutDue(TimeSpan now) => routeCut && badSince.HasValue && now - badSince.Value >= TimeSpan.FromSeconds(RestartAfterSec)
-		&& now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now);
+	bool CutDue(TimeSpan now) => routeCut && badSince.HasValue && Quiet(now) >= TimeSpan.FromSeconds(RestartAfterSec)
+		&& now - lastRestart >= TimeSpan.FromSeconds(RestartGap); // 0.13.0-test2: the cap is taken in TakeCutReconnect (one shared RecoveryBudget)
 	Act TakeCutReconnect(TimeSpan now)
 	{
-		autoReconnects.Enqueue(now);
+		if (!TakeAutoReconnect(now)) return Act.None;
 		badSince = now; restarts = 0; CutReconnect = true;
 		return Act.Reconnect;
+	}
+	/// <summary>0.13.0-test2: confirmed outage length — failed probes AND no tunnel traffic since (the later of the two clocks).</summary>
+	TimeSpan Quiet(TimeSpan now)
+	{
+		if (!badSince.HasValue) return TimeSpan.Zero;
+		var from = lastTraffic.HasValue && lastTraffic.Value > badSince.Value ? lastTraffic.Value : badSince.Value;
+		return now - from;
 	}
 
 	/// <summary>
@@ -140,6 +159,7 @@ internal sealed class LinkHealth
 	{
 		bool active = Math.Max(rxWin, txWin) >= AliveBytes;
 		rxWin = txWin = 0;
+		if (active) lastTraffic = now; // 0.13.0-test2: no automatic action while data still passes the tunnel
 		if (ok)
 		{
 			bool was = noData;
@@ -158,13 +178,10 @@ internal sealed class LinkHealth
 		bool show = false;
 		if (!noData && fails >= NoDataAfterFails) { noData = true; show = true; }
 		if (!netUp) { netWasDown = true; routeCut = false; return show ? Act.ShowNoData : Act.None; }
-		// شبکه برگشت ولی تونل هنوز داده رد نمی‌کند: موتور (با اتصال‌های مرده به شبکهٔ قبلی) همین حالا دوباره اجرا شود
-		if (netWasDown)
-		{
-			netWasDown = false;
-			if (now - lastRestart >= TimeSpan.FromSeconds(NetBackRestartGapSec)) { restarts++; lastRestart = now; badSince = now; return Act.RestartEngine; }
-		}
-		var bad = now - badSince.Value;
+		// 0.13.0-test2: network back but the tunnel still silent → the outage is counted from now (network up); no instant engine restart
+		// (was: restart on the first failed probe after the network came back — aether redials by itself within seconds)
+		if (netWasDown) { netWasDown = false; badSince = now; }
+		var bad = Quiet(now);
 		// 0.11.9: مسیر خارج قطع است (DropDiag Route) → بدون ترمیم بی‌فایدهٔ همان موتور، مسابقهٔ تازه
 		if (routeCut && AutoReconnectAllowed(now))
 		{
@@ -172,13 +189,12 @@ internal sealed class LinkHealth
 			return show ? Act.ShowNoData : Act.None;
 		}
 		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure is never a stall (sentAt may make «bad» long at once)
-		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now))
+		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && TakeAutoReconnect(now))
 		{
-			autoReconnects.Enqueue(now);
 			badSince = now; restarts = 0; CutReconnect = false;
 			return Act.Reconnect;
 		}
-		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGap))
+		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now))
 		{
 			restarts++; lastRestart = now;
 			return Act.RestartEngine;
@@ -186,18 +202,10 @@ internal sealed class LinkHealth
 		return show ? Act.ShowNoData : Act.None;
 	}
 
-	/// <summary>سقف اتصال دوبارهٔ خودکار (تونلی که هرگز داده رد نمی‌کند، مثلاً به‌خاطر VPN دیگر، حلقهٔ بی‌پایان نسازد).</summary>
-	internal bool AutoReconnectAllowed(TimeSpan now)
-	{
-		while (autoReconnects.Count > 0 && now - autoReconnects.Peek() > TimeSpan.FromSeconds(AutoReconnectWindowSec)) autoReconnects.Dequeue();
-		return autoReconnects.Count < MaxAutoReconnects;
-	}
-	/// <summary>یک اتصال دوبارهٔ خودکار از بیرون (مثلاً sing-box بسته شد) ثبت می‌شود؛ false اگر سقف پر است.</summary>
-	internal bool TakeAutoReconnect(TimeSpan now)
-	{
-		if (!AutoReconnectAllowed(now)) return false;
-		autoReconnects.Enqueue(now); return true;
-	}
+	/// <summary>سقف کارهای خودکار (0.13.0-test2: همان یک RecoveryBudget برای مرگ موتور، ترمیم و مسابقهٔ تازه).</summary>
+	internal bool AutoReconnectAllowed(TimeSpan now) => Budget.Count(now) < RecoveryBudget.Max;
+	/// <summary>یک کار خودکار (مسابقهٔ تازه) از همان سقف مشترک برداشته می‌شود؛ false اگر سقف پر است.</summary>
+	internal bool TakeAutoReconnect(TimeSpan now) => Budget.TryTake(now, out _);
 
 	/// <summary>
 	/// تأخیر تلاش بعدی وقتی اتصال دوبارهٔ خودکار وصل نشد (شبکهٔ ضعیف): کوتاه و با سقف کم (۲، ۴، ۸، بعد همیشه ۱۰ ثانیه)؛
@@ -275,11 +283,50 @@ internal static class EngineTune
 {
 	internal static readonly (string Key, string Value)[] AetherEnv =
 	{
-		("AETHER_MASQUE_H2_KEEPALIVE_SECS", "5"), ("AETHER_MASQUE_H2_KEEPALIVE_TIMEOUT_SECS", "8"),
-		("AETHER_WG_STALE_SECS", "8"), ("AETHER_MASQUE_RECONNECT_SECS", "1"), ("AETHER_WG_RECONNECT_SECS", "1"),
+		// 0.13.0-test2: keepalive / dead-detection back to aether's own defaults (MASQUE 15 + 20 s, WireGuard stale 10 s, redial 2 s).
+		// REPRO 0.11.6–0.13.0: 5 + 8 s / 8 s / 1 s declared lossy, high-RTT Iranian links dead and redialled them over and over (micro-drops
+		// that the watchdog turned into full resets). Written out explicitly so an older aether default can't drift; only the sniff stays off.
+		("AETHER_MASQUE_H2_KEEPALIVE_SECS", "15"), ("AETHER_MASQUE_H2_KEEPALIVE_TIMEOUT_SECS", "20"),
+		("AETHER_WG_STALE_SECS", "10"), ("AETHER_MASQUE_RECONNECT_SECS", "2"), ("AETHER_WG_RECONNECT_SECS", "2"),
 		("AETHER_ROUTE_SNIFF", "0"),
 	};
 	/// <summary>حداکثر زمان تا دیده شدن اتصال مردهٔ MASQUE/HTTP2 (keepalive + مهلت جواب).</summary>
 	internal static int MasqueDeadDetectSec => Get("AETHER_MASQUE_H2_KEEPALIVE_SECS", 15) + Get("AETHER_MASQUE_H2_KEEPALIVE_TIMEOUT_SECS", 20);
 	internal static int Get(string key, int def) { foreach (var (k, v) in AetherEnv) if (k == key && int.TryParse(v, out int x)) return x; return def; }
+}
+
+/// <summary>
+/// The ONE cap of automatic actions (0.13.0-test2: engine-death recovery, stall restart and fresh race / auto-reconnect all take from the
+/// same budget — before, EngineRecovery's budget and LinkHealth's reconnect queue limited the same outage twice, so a failed recovery
+/// fell through to a reconnect and the two caps together allowed 6 interruptions per 5 min plus «CapReached» disconnects):
+/// <see cref="Max"/> per rolling <see cref="WindowSec"/>, growing backoff only for a crash loop (<see cref="QuietSec"/>).
+/// </summary>
+internal sealed class RecoveryBudget
+{
+	internal const int Max = 3;
+	internal const double WindowSec = 300;
+	/// <summary>Wait before the n-th recovery inside the window (0.12.0-test fast recovery: first two at once, the third after 3 s; was 0/3/10 s) — only inside <see cref="QuietSec"/> of the previous one.</summary>
+	internal static readonly int[] WaitMs = { 0, 0, 3000 };
+	/// <summary>
+	/// 0.12.0-e203c: the growing wait is a crash-loop guard, so it applies only when the previous recovery was less than QuietSec ago (the
+	/// engine died again soon after it was repaired). A recovery after a healthy spell starts at once (cap unchanged: 3 per 5 min).
+	/// </summary>
+	internal const double QuietSec = 60;
+	readonly System.Collections.Generic.Queue<TimeSpan> taken = new System.Collections.Generic.Queue<TimeSpan>();
+	TimeSpan? last;
+
+	internal int Count(TimeSpan now)
+	{
+		while (taken.Count > 0 && now - taken.Peek() >= TimeSpan.FromSeconds(WindowSec)) taken.Dequeue();
+		return taken.Count;
+	}
+	internal bool TryTake(TimeSpan now, out int waitMs)
+	{
+		int n = Count(now);
+		waitMs = 0;
+		if (n >= Max) return false;
+		waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;
+		taken.Enqueue(now); last = now;
+		return true;
+	}
 }

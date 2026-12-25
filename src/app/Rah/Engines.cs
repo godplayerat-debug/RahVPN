@@ -1366,6 +1366,9 @@ internal sealed class Tunnel : IDisposable
 		// window (ScanWindow) — it fits its size into it and hands endpoints to the engines as they pass / at its end; unlimited = none
 		Func<int?> Window = () => ScanWindow.LeftMs(lv, clock.ElapsedMilliseconds);
 		if (ScanWindow.DeliverByMs(lv) is int by) log.Report($"پنجرهٔ اسکن: اسکن‌های تازه (BPB، warpscout) نشانی‌ها را تا ثانیهٔ {by / 1000.0:0.0} به موتورها می‌دهند و بعد برای حافظهٔ همین شبکه ادامه می‌دهند");
+		// 0.13.0-test2 (S2): every endpoint scanner of this race runs on scanCts, cancelled at the pick (or when the race ends) — before, the
+		// scans kept probing the same physical link for up to 150 s after «connected» and made the watchdog's probes fail under that load
+		var scanCts = CancellationTokenSource.CreateLinkedTokenSource(ct); var sct = scanCts.Token;
 		// 0.12.0-test: WireGuard endpoints come from BPB-Warp-Scanner (BpbWarpScan) instead of the app's handshake scan «wg4».
 		// Cached per network → instant; otherwise the scan runs in the background and only the WireGuard engines wait for it.
 		Candidate.Bpb = null; Candidate.BpbFirst = null;
@@ -1377,7 +1380,7 @@ internal sealed class Tunnel : IDisposable
 			int bpbCount = BpbWarp.CountFor(lv);
 			gate.Plan(ScanGate.Bpb, ScanGate.Priority(ScanGate.Bpb, mode));
 			var bpbFirst = new TaskCompletionSource<BpbWarpScan.Outcome>(TaskCreationOptions.RunContinuationsAsynchronously); Candidate.BpbFirst = bpbFirst.Task;
-			Candidate.Bpb = Task.Run(async () => { try { return await BpbWarpScan.RunAsync(Paths.Engine("xray.exe"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, ct, turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e)); } finally { gate.Done(ScanGate.Bpb); } });
+			Candidate.Bpb = Task.Run(async () => { try { return await BpbWarpScan.RunAsync(Paths.Engine("xray.exe"), NetWatch.UplinkId, bpbCount, Candidate.FreshScan, sct, turn: Turn(ScanGate.Bpb), window: Window, onEarly: e => bpbFirst.TrySetResult(e)); } finally { gate.Done(ScanGate.Bpb); } });
 			_ = Candidate.Bpb.ContinueWith(t => bpbFirst.TrySetResult(t.Status == TaskStatus.RanToCompletion ? t.Result : null), TaskScheduler.Default); // no early hand-over → the whole scan
 			_ = Candidate.Bpb.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
 			log.Report(cachedBpb != null ? $"BPB-Warp-Scanner: نشانی‌های WireGuard این شبکه از اسکن قبلی ({cachedBpb.Ranked.Count} نشانی، بدون اسکن تازه)"
@@ -1398,7 +1401,7 @@ internal sealed class Tunnel : IDisposable
 			var n64Board = Candidate.Nat64Board = new ScanBoard<BpbWarpScan.Outcome>();
 			Candidate.BpbNat64 = Task.Run(async () =>
 			{
-				try { return await BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, ct, turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }
+				try { return await BpbWarpScan.RunNat64Async(Paths.Engine("xray.exe"), n64Net, gws, perGw, n64Fresh, v6Task, sct, turn: Turn(ScanGate.BpbNat64), onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }
 				finally { gate.Done(ScanGate.BpbNat64); n64Board.Close(); }
 			});
 			_ = Candidate.BpbNat64.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) foreach (var line in t.Result.Lines) log.Report(line); }, TaskScheduler.Default);
@@ -1420,7 +1423,7 @@ internal sealed class Tunnel : IDisposable
 			var wsBoard = Candidate.WsBoard = new ScanBoard<WarpscoutScan.KeyResult>();
 			Candidate.Ws = Task.Run(async () =>
 			{
-				try { return await WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct, Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }
+				try { return await WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, sct, Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }
 				finally { gate.Done(ScanGate.Warpscout); wsBoard.Close(); }
 			});
 			_ = Candidate.Ws.ContinueWith(t =>
@@ -1466,6 +1469,19 @@ internal sealed class Tunnel : IDisposable
 			else if (allCut) log.Report("مسیر خارج همهٔ روش‌های این حالت تازه قطع شده بود → همه دوباره امتحان می‌شوند (بی‌اتصال نمی‌مانید)");
 			all = kept;
 		}
+		// 0.13.0-test2 (C1): Auto runs at most MethodHistory.MaxConcurrent methods at once — this network's past winners first, then quick
+		// starters (scanned endpoint / Psiphon), delayed fallbacks last; the rest wait and start one by one as running methods fail
+		var queued = new List<Candidate>();
+		if (mode == Mode.Auto && all.Count > MethodHistory.MaxConcurrent)
+		{
+			var pre = all.Select((c, i) => (c, i)).OrderBy(x => x.c.FallbackNote != null ? 1 : 0)
+				.ThenBy(x => StartPlan.Wave(new StartPlan.Item(x.c.Name, x.c.PeerNote != null, x.c.Outline, x.c.Delay))).ThenBy(x => x.i).Select(x => x.c).ToList();
+			var order = MethodHistory.Rank(pre.Select(c => c.Name).ToList(), WinLines(), NetWatch.UplinkId);
+			var byName = pre.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First());
+			var split = MethodHistory.Split(order.Select(n => byName[n]).ToList(), true);
+			all = split.Now; queued = split.Queue;
+			log.Report($"حالت خودکار: حداکثر {MethodHistory.MaxConcurrent} روش هم‌زمان (اول روش‌هایی که روی این شبکه وصل شده‌اند)؛ در صف: " + string.Join("، ", queued.Select(c => c.Name)));
+		}
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
 				(mode == Mode.Outline || mode == Mode.Direct) && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
@@ -1489,6 +1505,7 @@ internal sealed class Tunnel : IDisposable
 		PoolTune.Ensure(all.Count + all.Count(c => c.Outline) * 2 + (all.Any(c => c.Hybrid) ? 8 : 0));
 		var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);
+		var started = new List<Candidate>(all); // 0.13.0-test2: + queued methods started later (cleanup covers every started one)
 		var pending = tasks.Keys.ToList();
 		Candidate winner = null;
 		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
@@ -1560,7 +1577,18 @@ internal sealed class Tunnel : IDisposable
 				pending.Remove(dt);
 				var c = tasks[dt];
 				bool okc; try { okc = await dt; } catch (Exception ex) { okc = false; c.Why ??= $"[{Err.EngineExited}] {ex.GetType().Name}: {ex.Message}"; }
-				if (!okc) { log.Report($"✗ {c.Name}: {c.Why ?? "وصل نشد"}"); continue; }
+				if (!okc)
+				{
+					log.Report($"✗ {c.Name}: {c.Why ?? "وصل نشد"}");
+					// 0.13.0-test2: a slot is free → the next queued method starts now (Auto cap)
+					if (queued.Count > 0 && !race.IsCancellationRequested)
+					{
+						var nx = queued[0]; queued.RemoveAt(0); started.Add(nx);
+						nx.StartAfter(0); var nt = nx.RunAsync(race.Token); tasks[nt] = nx; pending.Add(nt);
+						log.Report($"↪ {nx.Name} از صف شروع شد (جای {c.Name})");
+					}
+					continue;
+				}
 				log.Report($"✓ {c.Name} در {c.Took.TotalSeconds:0} ثانیه وصل شد ({c.Trace.Loc}، {c.Trace.Colo}، ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»)" + RoutePlan.RaceNote(c.Outline, c.Psiphon, c.Nat64Active, c.Gateway)
 					+ (c.FallbackNote != null ? " — جایگزین خودکار" : "") + (c.PeerNote != null ? $" [نشانی اسکن: {c.PeerNote}]" : ""));
 				if (c.Notice != null) log.Report("⚠ " + c.Notice);
@@ -1610,18 +1638,23 @@ internal sealed class Tunnel : IDisposable
 				{
 					int dMs = (int)plan.Delay.TotalMilliseconds, bMs = (int)plan.Bandwidth.TotalMilliseconds;
 					log.Report($"مرحلهٔ ۲ (آزمون تأخیر HTTPS {dMs / 1000.0:0.#} ثانیه، بعد دانلود {RaceJudge.BwBytes / 1000} کیلوبایت تا {bMs / 1000.0:0.#} ثانیه): " + string.Join("، ", finalists.Select(e => e.Name)));
-					var tests = finalists.ToDictionary(e => e, e => Task.Run(async () =>
+					// 0.13.0-test2 (C1): the light HTTPS delay tests run side by side, the 256 KB downloads one finalist at a time (each gets
+					// its share of the bandwidth time) — before, every finalist downloaded at once over the same weak link and they slowed each other
+					var delays = finalists.ToDictionary(e => e, e => Task.Run(() => RaceProbe.DelayTestAsync(byEntry[e].Port, dMs, hard.Token)));
+					var bws = new System.Collections.Concurrent.ConcurrentDictionary<RaceJudge.Entry, (long Bytes, int Ms)>();
+					int slice = RaceJudge.BwSliceMs(bMs, finalists.Count);
+					var phase2 = Task.Run(async () =>
 					{
-						var d = await RaceProbe.DelayTestAsync(byEntry[e].Port, dMs, hard.Token);
-						var b = await RaceProbe.BandwidthAsync(byEntry[e].Port, bMs, hard.Token);
-						return (d, b);
-					}));
+						try { await Task.WhenAll(delays.Values); } catch { }
+						foreach (var e in finalists) { if (hard.IsCancellationRequested) break; try { bws[e] = await RaceProbe.BandwidthAsync(byEntry[e].Port, slice, hard.Token); } catch { } }
+					});
 					var cap = budget.Total.HasValue ? budget.Left(clock.Elapsed) : plan.Delay + plan.Bandwidth + TimeSpan.FromSeconds(3);
-					try { await Task.WhenAny(Task.WhenAll(tests.Values), Task.Delay(cap, ct)); } catch (OperationCanceledException) { }
-					foreach (var kv in tests)
+					try { await Task.WhenAny(phase2, Task.Delay(cap, ct)); } catch (OperationCanceledException) { }
+					foreach (var kv in delays)
 					{
-						if (kv.Value.Status == TaskStatus.RanToCompletion) judge.Scored(kv.Key, kv.Value.Result.d, kv.Value.Result.b.Bytes, kv.Value.Result.b.Ms);
-						else judge.Scored(kv.Key, new List<int>(), 0, bMs);
+						var d = kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : new List<int>();
+						if (bws.TryGetValue(kv.Key, out var b)) judge.Scored(kv.Key, d, b.Bytes, b.Ms);
+						else judge.Scored(kv.Key, d, 0, slice);
 					}
 					foreach (var e in finalists)
 						log.Report(e.Stable ? $"   {e.Name}: میانه {Latency.Format(e.Median)}، موفق {e.Ok} از {e.Total}، دانلود {e.KBps:0} کیلوبایت بر ثانیه ({e.BwBytesGot / 1000} کیلوبایت در {e.BwMs / 1000.0:0.0} ثانیه)، امتیاز {e.Score:0} (تأخیر {e.DelayPart:0} + پهنای باند {e.BwPart:0})" + (RaceJudge.Unstable(e.Name) && RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch) ? $" — سایفون مستقیم: فقط با امتیاز دست‌کم {RaceJudge.PsiphonPhase2Margin * 100:0}٪ بهتر از بهترین روش دیگر برنده می‌شود" : "")
@@ -1647,13 +1680,15 @@ internal sealed class Tunnel : IDisposable
 		}
 		finally
 		{
+			// 0.13.0-test2 (S2): the pick (or the end of the race) stops every endpoint scan of this race
+			try { scanCts.Cancel(); } catch { }
 			// 0.11.5-test: پاک‌سازی بازنده‌ها در پس‌زمینه (هم‌زمان، هر کدام taskkill /T)؛ انتخاب روش منتظرش نمی‌ماند و مسابقهٔ بعد اول منتظر آن است
 			race.Cancel();
 			var keep = new HashSet<Candidate>(Backups); if (winner != null) keep.Add(winner); var allTasks = tasks.Keys.ToList(); var jobs = earlyJobs.ToList(); var gone = early.ToList();
 			pendingCleanup = Task.Run(async () =>
 			{
 				try { await Task.WhenAny(Task.WhenAll(allTasks), Task.Delay(5000)); } catch { }
-				Cleanup.DisposeAll(all.Where(c => !keep.Contains(c) && !gone.Contains(c)), 15000);
+				Cleanup.DisposeAll(started.Concat(queued).Distinct().Where(c => !keep.Contains(c) && !gone.Contains(c)), 15000);
 				try { await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(15000)); } catch { }
 				race.Dispose();
 			});
@@ -1743,11 +1778,22 @@ internal sealed class Tunnel : IDisposable
 			// the data check is demoted on this network (scan cache forgotten on disk — it survived reboots —, 10 min out of the races)
 			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),
 			OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),
+			// 0.13.0-test2 (C2): never drop the last remaining method whose own SOCKS test passed — the TUN stays, the watchdog starts in
+			// «connected, no data» (LinkHealth startNoData) and the method gets its chance; a leak (exit = own IP / Iran) is never kept
+			KeepLast = c => (lastV?.Why ?? "").StartsWith(TunCheck.CritExit, StringComparison.Ordinal) ? null : (lastV?.Last ?? c.Trace),
 		};
 		try
 		{
 			var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);
-			if (got != null) { active = cand; return got; }
+			if (got != null)
+			{
+				active = cand;
+				// 0.13.0-test2: this method carried data on this network → its strikes are forgiven and its win ranks it first next time (Auto cap)
+				CacheStrikes.Shared.Ok(cand.Name, NetWatch.UplinkId);
+				if (!gate.KeptWithoutData) RecordWin(NetWatch.UplinkId, cand.Name);
+				StartedNoData = gate.KeptWithoutData;
+				return got;
+			}
 		}
 		finally
 		{
@@ -1756,6 +1802,7 @@ internal sealed class Tunnel : IDisposable
 			Backups.Clear();
 			if (unused.Count > 0) _ = Task.Run(() => Cleanup.DisposeAll(unused, 15000));
 		}
+		StartedNoData = false;
 		var last = lastV?.Last;
 		string exit = $"خروجی {(string.IsNullOrEmpty(last?.Loc) ? "?" : last.Loc)}/{(string.IsNullOrEmpty(last?.Colo) ? "?" : last.Colo)}";
 		// پیام E203 اول معیار ردشده را می‌گوید، بعد خلاصهٔ آزمون؛ TUN در این لحظه پایین است (اینترنت مستقیم کار می‌کند)
@@ -1764,6 +1811,17 @@ internal sealed class Tunnel : IDisposable
 		bool leak = (lastV?.Why ?? "").StartsWith(TunCheck.CritExit, StringComparison.Ordinal);
 		throw new RahException(Err.NoSystemTraffic, $"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {lastV?.Why ?? gate.LastWhy}؛ {exit}؛ {(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}");
 	}
+
+	/// <summary>0.13.0-test2: the TunGate kept the last method up although its first data check failed (the watchdog starts in «no data»).</summary>
+	internal bool StartedNoData { get; private set; }
+	static string WinsFile => Path.Combine(Paths.Root, "id", "method-wins.txt");
+	static readonly object winsLock = new object();
+	static void RecordWin(string uplink, string name)
+	{
+		try { lock (winsLock) { var l = File.Exists(WinsFile) ? File.ReadAllLines(WinsFile) : new string[0]; Directory.CreateDirectory(Path.GetDirectoryName(WinsFile)); File.WriteAllLines(WinsFile, MethodHistory.Won(l, uplink, name, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } }
+		catch { }
+	}
+	static string[] WinLines() { try { lock (winsLock) return File.Exists(WinsFile) ? File.ReadAllLines(WinsFile) : new string[0]; } catch { return new string[0]; } }
 
 	/// <summary>
 	/// 0.12.0-e203: a method whose TUN came up but whose in-tunnel data check failed. Its scanned endpoints for this network are forgotten
@@ -1774,8 +1832,10 @@ internal sealed class Tunnel : IDisposable
 	internal static void DemoteAfterDataFail(Candidate c, bool alternatives, string uplink, IProgress<string> log)
 	{
 		if (c == null) return;
-		if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now); log?.Report($"{c.Name} آزمون داده داخل تونل را رد کرد → {RouteCuts.CooldownSec / 60:0} دقیقه روی این شبکه در مسابقه نیست"); }
-		_ = Task.Run(() => { var m = ForgetScanCache(c, uplink); if (m != null) log?.Report(m); });
+		if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now); log?.Report($"{c.Name} آزمون داده داخل تونل را رد کرد → {RouteCuts.CooldownSec:0} ثانیه روی این شبکه در مسابقه نیست"); }
+		// 0.13.0-test2: saved endpoints are forgotten only after the second failure on this network (CacheStrikes), never on one
+		if (CacheStrikes.Shared.Hit(c.Name, uplink, RouteCuts.Now)) _ = Task.Run(() => { var m = ForgetScanCache(c, uplink); if (m != null) log?.Report(m); });
+		else log?.Report($"{c.Name}: نشانی‌های ذخیره‌شدهٔ این شبکه می‌مانند (اولین رد؛ پاک شدن فقط بعد از {CacheStrikes.Need} رد)");
 	}
 
 	/// <summary>0.12.0-e203: forget this method's scanned endpoints for the network (null = nothing cached). Same stores as the route-cut path in MainForm.</summary>
@@ -1969,6 +2029,18 @@ internal sealed class Tunnel : IDisposable
 			return string.Join(" | ", l.Skip(Math.Max(0, l.Count - n))).Replace("\r", "");
 		}
 		catch { return ""; }
+	}
+
+	/// <summary>
+	/// 0.13.0-test2 (X2): is this process exit (Proc log name) one the watchdog must look at at once — sing-box, the Cloudflare front or the
+	/// active method's own engines? Race losers, scanners and backups exit all the time and wait for the normal tick.
+	/// </summary>
+	internal bool IsActiveProc(string logName)
+	{
+		if (string.IsNullOrEmpty(logName)) return false;
+		if (logName == "sing-box" || logName == CfPlan.LogName) return true;
+		var a = active;
+		return a != null && (logName == a.LogName || logName.IndexOf(a.Name, StringComparison.Ordinal) >= 0);
 	}
 
 	/// <summary>سلامت پردازش‌ها؛ null یعنی سالم، وگرنه کد خطا.</summary>

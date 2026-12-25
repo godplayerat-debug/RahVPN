@@ -81,9 +81,11 @@ namespace Rah { static class P {
 			var acts = Run(h, Dead(0, 30));
 			var restarts = acts.Where(a => a.A == LinkHealth.Act.RestartEngine).Select(a => a.T).ToList();
 			var rec = acts.Where(a => a.A == LinkHealth.Act.Reconnect).Select(a => a.T).ToList();
-			Ok("REPRO: engine restarted after ~6 s without data (0.11.5: never)", restarts.Count >= 1 && restarts[0] >= 6 && restarts[0] < 8, string.Join(",", restarts));
-			Ok("second engine restart ≥10 s later, at most 2", restarts.Count == 2 && restarts[1] - restarts[0] >= 10, string.Join(",", restarts));
-			Ok("then a fresh race after ~28 s without data", rec.Count == 1 && rec[0] >= 28 && rec[0] < 30, string.Join(",", rec));
+			// 0.13.0-test2 (owner 2026-12-25; telemetry: E312 «no data» restarts 3 s into a stall): short stalls are left alone (0.10.6)
+			Ok("REPRO 0.13.0-test2: no engine restart on a short stall — first (and only) restart after a confirmed 30 s outage (was ~6 s, twice)", restarts.Count == 1 && restarts[0] >= LinkHealth.RestartAfterSec && restarts[0] < LinkHealth.RestartAfterSec + 1.5, string.Join(",", restarts));
+			var acts2 = Run(new LinkHealth(), Dead(0, 80));
+			var rec2 = acts2.Where(a => a.A == LinkHealth.Act.Reconnect).Select(a => a.T).ToList();
+			Ok("then a fresh race only after 75 s of confirmed outage (was 28 s)", rec.Count == 0 && rec2.Count == 1 && rec2[0] >= LinkHealth.ReconnectAfterSec && rec2[0] < LinkHealth.ReconnectAfterSec + 1.5, string.Join(",", rec2));
 			// tunnel that never passes data (other VPN): at most 3 automatic reconnects per 5 minutes
 			var k = new LinkHealth(); int n = 0;
 			for (double t = 0; t < 280; t += 1.5) { if (k.Probe(false, S(t), true) == LinkHealth.Act.Reconnect) { n++; k.Begin(true, S(t)); } }
@@ -93,9 +95,10 @@ namespace Rah { static class P {
 			var w = new LinkHealth();
 			var a1 = Run(w, Dead(0, 30, 1.5, net: false));
 			Ok("no engine restart / reconnect while the physical network is down", a1.All(a => a.A == LinkHealth.Act.ShowNoData), string.Join(",", a1.Select(a => $"{a.T}:{a.A}")));
-			Ok("REPRO: network back but tunnel still dead → engine restarted on the next probe", w.Probe(false, S(31.5), true) == LinkHealth.Act.RestartEngine);
+			Ok("REPRO 0.13.0-test2: network back but tunnel still silent → no instant restart; the outage counts from the return (network up)",
+				w.Probe(false, S(31.5), true) == LinkHealth.Act.None && w.Probe(false, S(60), true) == LinkHealth.Act.None && w.Probe(false, S(61.5), true) == LinkHealth.Act.RestartEngine);
 			var w2 = new LinkHealth(); w2.Probe(true, S(0), true); w2.NetChanged(false);
-			Ok("network change event + failed probe → immediate restart (no 6 s wait)", w2.Probe(false, S(2), true) == LinkHealth.Act.RestartEngine);
+			Ok("network change event + failed probe → no immediate restart (aether redials by itself)", w2.Probe(false, S(2), true) == LinkHealth.Act.None);
 			Ok("data back after a restart resets the repair counters", w2.Probe(true, S(4), true) == LinkHealth.Act.None && w2.Restarts == 0);
 			Ok("retry after a failed automatic reconnect: short and capped (2, 4, 8, 10, 10 s)",
 				LinkHealth.RetryDelayMs(0) == 2000 && LinkHealth.RetryDelayMs(1) == 4000 && LinkHealth.RetryDelayMs(2) == 8000 && LinkHealth.RetryDelayMs(3) == 10000 && LinkHealth.RetryDelayMs(9) == 10000);
@@ -120,17 +123,17 @@ namespace Rah { static class P {
 				return -1;
 			}
 			double old = Timed(false), now = Timed(true);
-			Ok("REPRO stall repair ≤ 9 s after the stall began (was 13 s: one probe timeout counted twice)", old >= 12 && now > 0 && now <= 9, $"old {old} s, new {now} s");
+			Ok("REPRO 0.13.0-test2: a stall is repaired only after ≥ 30 s of confirmed outage, counted from when the failed probe was sent", now >= LinkHealth.RestartAfterSec && now <= LinkHealth.RestartAfterSec + 4 && old >= now, $"old {old} s, new {now} s");
 			var one = new LinkHealth();
-			Ok("no false positive: one failed probe that ran 10 s (busy link) never repairs on its own — needs «no data» (2 quiet failures)",
-				one.Probe(false, S(10), true, S(0)) == LinkHealth.Act.None && !one.NoData);
+			Ok("no false positive: one failed probe that ran 31 s (busy link; longer than RestartAfterSec) never repairs on its own — needs «no data» (2 quiet failures)",
+				one.Probe(false, S(31), true, S(0)) == LinkHealth.Act.None && !one.NoData);
 			var two = new LinkHealth(); two.Probe(false, S(4), true, S(0));
-			Ok("second quiet failure after ≥ RestartAfterSec since the first was sent → repair", two.Probe(false, S(8.5), true, S(5.5)) == LinkHealth.Act.RestartEngine);
+			Ok("second quiet failure 8.5 s in → no repair yet; ≥ RestartAfterSec since the first was sent → repair", two.Probe(false, S(8.5), true, S(5.5)) == LinkHealth.Act.ShowNoData && two.Probe(false, S(30.5), true, S(27)) == LinkHealth.Act.RestartEngine);
 			var tr = new LinkHealth(); tr.Probe(false, S(4), true, S(0)); tr.Traffic(500_000, 500_000, 1.0);
 			Ok("no false positive: traffic through the tunnel between the failures still resets the stall", tr.Probe(false, S(8.5), true, S(5.5)) == LinkHealth.Act.None && !tr.NoData);
 			var nt = new LinkHealth();
 			Ok("sentAt after the result time is ignored (clock skew)", nt.Probe(false, S(4), true, S(9)) == LinkHealth.Act.None && nt.Probe(false, S(5.5), true, S(5)) == LinkHealth.Act.ShowNoData
-				&& nt.Probe(false, S(10.5), true, S(9)) == LinkHealth.Act.RestartEngine);
+				&& nt.Probe(false, S(10.5), true, S(9)) == LinkHealth.Act.None && nt.Probe(false, S(34.5), true, S(33)) == LinkHealth.Act.RestartEngine);
 			string mf0 = File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
 			int iS = mf0.IndexOf("var sentAt = healthClock.Elapsed;"), iP = mf0.IndexOf("bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);");
 			Ok("wiring: the watchdog passes the probe's send time", iS > 0 && iP > iS && mf0.Contains("var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down, sentAt);"));
@@ -184,17 +187,22 @@ namespace Rah { static class P {
 				return string.Join(",", log);
 			}
 			string ps = Sim(17, out double psOk);
-			Ok("REPRO Psiphon (setup 17 s, re-establish 25 s): data back without an auto reconnect (old: 2nd restart at +10 s, then reconnect)", psOk > 0 && psOk <= 40 && !ps.Contains("X"), ps + " ok@" + psOk);
+			Ok("REPRO Psiphon (setup 17 s, re-establish 25 s): one restart, data back without an auto reconnect", psOk > 0 && psOk <= 60 && ps == "R30", ps + " ok@" + psOk);
 			var g = new LinkHealth(); g.Begin(false, S(0), 17);
 			Ok("Psiphon restart gap = 1.5 × setup + 5 s", Math.Abs(g.RestartGap - 30.5) < 0.01, g.RestartGap.ToString());
 			var w = new LinkHealth(); w.Begin(false, S(0), 46);
 			Ok("Psiphon gap capped (MaxSetupGapSec)", w.RestartGap == LinkHealth.MaxSetupGapSec, w.RestartGap.ToString());
+			// 0.13.0-test2: the fresh race (75 s) also waits the slow engine's restart gap after the in-place restart (was only checked on the old 28 s path)
+			var pg = new LinkHealth(); pg.Begin(true, S(0), 46);
+			var pgl = Run(pg, Dead(1.5, 150)).Where(x => x.A == LinkHealth.Act.RestartEngine || x.A == LinkHealth.Act.Reconnect).ToList();
+			Ok("slow Psiphon (gap 60 s): one restart, the fresh race only a full restart gap later (its re-establish is not cut short)",
+				pgl.Count >= 2 && pgl[0].A == LinkHealth.Act.RestartEngine && pgl[1].A == LinkHealth.Act.Reconnect && pgl[1].T - pgl[0].T >= LinkHealth.MaxSetupGapSec, string.Join(",", pgl.Select(x => x.A + "@" + x.T)));
 			var f = new LinkHealth(); f.Begin(false, S(0));
 			Ok("non-Psiphon engines keep the fast 10 s repair gap", f.RestartGap == LinkHealth.RestartGapSec);
 			string wg = Sim(0, out double _);
-			Ok("non-Psiphon: still two quick restarts 10 s apart", wg.StartsWith("R") && wg.Split(',').Length >= 2, wg);
+			Ok("non-Psiphon: one restart after the 30 s outage (no second restart 10 s later), data back", wg == "R30", wg);
 			var r = new LinkHealth(); r.Begin(false, S(0), 0);
-			Ok("wiring: MainForm passes the Psiphon engine's connect time", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);"));
+			Ok("wiring: MainForm passes the Psiphon engine's connect time", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("health.Begin(t0.StartedNoData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);"));
 		}
 		Console.WriteLine("── 0.11.9 fix: E301 with DropDiag «route cut» → fresh race, no useless same-engine restarts (field 2026-12-19, wg-nat64-fi) ──");
 		{
@@ -216,27 +224,37 @@ namespace Rah { static class P {
 			var old = Seq(new LinkHealth(), -1, 40, out double oldRec);
 			var h1 = new LinkHealth();
 			var nw = Seq(h1, 5, 40, out double rec1);
-			Ok("REPRO route cut: old watchdog restarts the same engine twice before a fresh race (~28 s)", old.Split(',').Count(x => x.StartsWith("RestartEngine")) == 2 && oldRec >= LinkHealth.ReconnectAfterSec, old);
+			Ok("without a verdict: one in-place restart at 30 s, no fresh race before 75 s", old == "RestartEngine@30" && oldRec < 0, old);
 			Ok("REPRO route cut: Route verdict → fresh race as soon as the tunnel was RestartAfterSec without data, no engine restart", !nw.Contains("RestartEngine") && rec1 >= LinkHealth.RestartAfterSec && rec1 <= LinkHealth.RestartAfterSec + 1.5 && h1.CutReconnect, nw);
-			var h3 = new LinkHealth(); for (double t = 0; t <= 4.5; t += 1.5) h3.Probe(false, S(t), true);
-			var a3 = h3.RouteCut(S(6.5));
-			Ok("RouteCut itself returns Reconnect when already due (no wait for the next probe)", a3 == LinkHealth.Act.Reconnect && h3.CutReconnect, a3.ToString());
+			var h3 = new LinkHealth(); for (double t = 0; t <= 28.5; t += 1.5) h3.Probe(false, S(t), true);
+			var a3e = new LinkHealth(); a3e.Probe(false, S(0), true); a3e.Probe(false, S(1.5), true);
+			var a3 = h3.RouteCut(S(30.5));
+			Ok("RouteCut itself returns Reconnect when already due (30 s outage; no wait for the next probe); not on a short stall", a3 == LinkHealth.Act.Reconnect && h3.CutReconnect && a3e.RouteCut(S(6.5)) == LinkHealth.Act.None, a3.ToString());
 			// slow engine (Psiphon, setup 17 s → gap 30.5 s): a restart already ran; the verdict does not cut its re-establish short and does not restart again
 			var h4 = new LinkHealth(); h4.Begin(true, S(0), 17);
 			var p4 = Seq(h4, 9, 60, out double rec4, 1.5);
-			Ok("route cut respects the restart gap of slow engines (Psiphon re-establish) and adds no second restart", p4.Split(',').Count(x => x.StartsWith("RestartEngine")) == 1 && rec4 >= 6 + h4.RestartGap - 1.5 && rec4 < 6 + h4.RestartGap + 1.6, p4);
+			Ok("route cut (slow engine): no useless restart, a fresh race once the outage is 30 s", !p4.Contains("RestartEngine") && rec4 >= LinkHealth.RestartAfterSec && rec4 < LinkHealth.RestartAfterSec + 1.6, p4);
 			// auto-reconnect cap full: old behaviour (engine restart is the only repair left)
 			var h5 = new LinkHealth(); for (int i = 0; i < LinkHealth.MaxAutoReconnects; i++) h5.TakeAutoReconnect(S(i));
 			h5.Begin(true, S(10)); var a5 = h5.RouteCut(S(17));
-			Ok("route cut with the auto-reconnect cap full: no Reconnect, quick repair as before", a5 == LinkHealth.Act.None && h5.Probe(false, S(17.5), true) == LinkHealth.Act.RestartEngine, a5.ToString());
+			Ok("REPRO 0.13.0-test2 one shared cap full: no Reconnect and no restart — the tunnel is left alone (was: quick repair loop)", a5 == LinkHealth.Act.None && h5.Probe(false, S(17.5), true) == LinkHealth.Act.None && h5.Probe(false, S(45), true) == LinkHealth.Act.None, a5.ToString());
+			// 0.13.0-test2: shared cap full and a 34 s outage → the Route verdict starts no fresh race either
+			var h5b = new LinkHealth(); for (int i = 0; i < RecoveryBudget.Max; i++) h5b.TakeAutoReconnect(S(i)); for (double t = 0; t <= 33; t += 1.5) h5b.Probe(false, S(t), true);
+			var a5b = h5b.RouteCut(S(34));
+			Ok("route cut with the shared cap full: no fresh race (the verdict takes from the same RecoveryBudget)", a5b == LinkHealth.Act.None && !h5b.CutReconnect, a5b.ToString());
+			// 0.13.0-test2: an in-place restart already ran (slow engine, gap 30.5 s): a later Route verdict waits the restart gap before the fresh race
+			var h4b = new LinkHealth(); h4b.Begin(true, S(0), 17);
+			var p4b = Seq(h4b, 33, 120, out double rec4b, 1.5);
+			var r4b = p4b.Split(',').Where(x => x.StartsWith("RestartEngine@")).Select(x => double.Parse(x.Substring(14), System.Globalization.CultureInfo.InvariantCulture)).FirstOrDefault();
+			Ok("route cut after an in-place restart: the fresh race waits the restart gap (re-establish not cut short)", r4b > 0 && rec4b > 0 && rec4b - r4b >= h4b.RestartGap - 1e-9, p4b);
 			var h6 = new LinkHealth(); h6.Probe(false, S(0), true); h6.Probe(false, S(1.5), true); h6.Probe(true, S(3), true);
 			Ok("stale verdict (data already back) is ignored", h6.RouteCut(S(4)) == LinkHealth.Act.None && !h6.RouteCutKnown);
 			var h7 = new LinkHealth(); h7.Probe(false, S(0), true); h7.Probe(false, S(1.5), true); h7.RouteCut(S(3)); h7.Probe(true, S(4), true);
 			var s7 = Seq(h7, -1, 40, out double _, 5);
 			Ok("data back clears the verdict: the next drop gets the normal quick repair", s7.StartsWith("RestartEngine"), s7);
 			var h8 = new LinkHealth(); h8.Probe(false, S(0), true); h8.Probe(false, S(1.5), true); h8.RouteCut(S(4)); h8.NetChanged(false);
-			var s8 = Seq(h8, -1, 30, out double _, 6);
-			Ok("network change clears the verdict (it was about the old network): restart on return, then the normal second restart", s8.StartsWith("RestartEngine@6,RestartEngine@") && !s8.Split(',')[1].StartsWith("Reconnect"), s8);
+			var s8 = Seq(h8, -1, 40, out double _, 6);
+			Ok("network change clears the verdict (it was about the old network): no restart on return, the normal 30 s rule from then", s8 == "RestartEngine@36" && !h8.RouteCutKnown, s8);
 			// other verdicts (WiFi/Isp/Engine/Unknown) never reach LinkHealth: unchanged behaviour
 			var h9 = new LinkHealth(); var s9 = Seq(h9, -1, 40, out double rec9);
 			Ok("no Route verdict: two restarts, then the normal fresh race, not flagged as a route cut", s9 == old && !h9.CutReconnect && rec9 == oldRec, s9);
@@ -355,8 +373,9 @@ namespace Rah { static class P {
 
 		Console.WriteLine("── موتورها و sing-box: برگشت سریع و سربار کمتر (موارد ۴ و ۷) ──");
 		{
-			Ok("REPRO: a dead MASQUE/HTTP2 link is noticed within 15 s (aether default 15 + 20 = 35 s)", EngineTune.MasqueDeadDetectSec <= 15, EngineTune.MasqueDeadDetectSec + " s");
-			Ok("WireGuard: dead after 8 s silence, reconnect after 1 s (defaults 10 / 2)", EngineTune.Get("AETHER_WG_STALE_SECS", 10) <= 8 && EngineTune.Get("AETHER_WG_RECONNECT_SECS", 2) <= 1 && EngineTune.Get("AETHER_MASQUE_RECONNECT_SECS", 2) <= 1);
+			// 0.13.0-test2 (owner 2026-12-25): aether's own keepalive defaults again — 5 + 8 s / 8 s / 1 s redialled lossy Iranian links over and over
+			Ok("REPRO 0.13.0-test2: MASQUE/HTTP2 keepalive 15 s + 20 s timeout (aether defaults; was 5 + 8)", EngineTune.MasqueDeadDetectSec == 35 && EngineTune.Get("AETHER_MASQUE_H2_KEEPALIVE_SECS", 0) == 15 && EngineTune.Get("AETHER_MASQUE_H2_KEEPALIVE_TIMEOUT_SECS", 0) == 20, EngineTune.MasqueDeadDetectSec + " s");
+			Ok("REPRO 0.13.0-test2: WireGuard stale 10 s, redial 2 s (aether defaults; was 8 / 1)", EngineTune.Get("AETHER_WG_STALE_SECS", 0) == 10 && EngineTune.Get("AETHER_WG_RECONNECT_SECS", 0) == 2 && EngineTune.Get("AETHER_MASQUE_RECONNECT_SECS", 0) == 2);
 			Ok("aether's own 400 ms sniff off (sing-box sniffs; aether routing rules unused)", EngineTune.Get("AETHER_ROUTE_SNIFF", 1) == 0);
 			Ok("REPRO: engine DNS after TUN = the user's network DNS (0.11.5: always 1.1.1.1:53, tampered in Iran)", SingBoxConfig.PickEngineDns(new[] { "fe80::1", "127.0.0.1", "172.19.0.2", "192.168.1.1", "8.8.8.8" }) == "192.168.1.1");
 			Ok("engine DNS falls back to 1.1.1.1 when the network has none", SingBoxConfig.PickEngineDns(new string[0]) == "1.1.1.1" && SingBoxConfig.PickEngineDns(null) == "1.1.1.1" && SingBoxConfig.PickEngineDns(new[] { "x", "" }) == "1.1.1.1");
@@ -455,6 +474,42 @@ namespace Rah { static class P {
 			Ok("ping: engine methods and Hybrid measured over HTTPS, watchdog does not wait for it", mf.Contains("Latency.MeasureAsync(gen, url: PingUrl())") && mf.Contains("Latency.UrlFor(tunnel?.Active?.Outline == true, tunnel?.Active?.Hybrid == true)") && !mf.Contains("int ms = await Latency.MeasureAsync(gen);"));
 			Ok("hybrid: WARP engines that exit while warming are started again (0.11.5: only after «connected»)", eng.Contains("if (Hybrid) foreach (var wn in RespawnDeadWarps())"));
 			Ok("IPv6 detection ignores every RahVPN adapter (RahVPN2 too)", eng.Contains("!NetWatch.IsOurs(n)) ") || eng.Contains("&& !NetWatch.IsOurs(n))"));
+		}
+
+		Console.WriteLine("── 0.13.0-test2: LinkHealth soak (1000 probes) — bounded automatic actions ──");
+		{
+			// 1) flaky link: 20 % of probes fail at random (seeded), no tunnel traffic → never a restart / fresh race
+			var rnd = new Random(1213); var h = new LinkHealth(); double t = 0; int acts = 0, shows = 0;
+			for (int i = 0; i < 1000; i++)
+			{
+				bool ok = rnd.NextDouble() >= 0.2;
+				var a = h.Probe(ok, S(t), true, S(Math.Max(0, t - 3)));
+				if (a == LinkHealth.Act.RestartEngine) { acts++; h.Budget.TryTake(S(t), out _); }
+				if (a == LinkHealth.Act.Reconnect) { acts++; h.Begin(true, S(t)); }
+				if (a == LinkHealth.Act.ShowNoData) shows++;
+				t += h.NextDelayMs / 1000.0 + h.ProbeTimeoutMs / 1000.0 * (ok ? 0.1 : 1);
+			}
+			Ok("REPRO 0.13.0-test2 soak: 1000 probes, 20 % random failures → 0 engine restarts / fresh races (was: a restart on every 2 failures ≥ 6 s apart)", acts == 0, $"actions {acts}, «no data» flips {shows}, {t / 60:0} min");
+			// 2) dead tunnel for 1000 probes: actions per rolling 5 min never above the one shared cap
+			var d = new LinkHealth(); t = 0; var at = new List<double>();
+			for (int i = 0; i < 1000; i++)
+			{
+				var a = d.Probe(false, S(t), true);
+				if (a == LinkHealth.Act.RestartEngine) { if (d.Budget.TryTake(S(t), out _)) at.Add(t); }
+				if (a == LinkHealth.Act.Reconnect) { at.Add(t); d.Begin(true, S(t)); }
+				t += 1.5;
+			}
+			int worst = at.Select(x => at.Count(y => y >= x && y < x + RecoveryBudget.WindowSec)).DefaultIfEmpty(0).Max();
+			double perMin = at.Count / (t / 60);
+			Ok("REPRO 0.13.0-test2 soak: dead tunnel, 1000 probes → automatic actions ≤ 3 per 5 min (one shared cap), never more than 1 per minute on average", at.Count > 0 && worst <= RecoveryBudget.Max && perMin <= 1, $"{at.Count} actions in {t / 60:0} min, worst 5-min window {worst}, {perMin:0.00}/min");
+			// 3) traffic still flowing while probes fail (busy link): never an action
+			var b = new LinkHealth(); int ba = 0; t = 0;
+			for (int i = 0; i < 1000; i++) { b.Traffic(300_000, 300_000, 1.0); var a = b.Probe(false, S(t), true); if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) ba++; t += 1.5; }
+			Ok("REPRO 0.13.0-test2 soak: data still passing (≥ 128 KB per probe window) → never a restart or fresh race, even after the display override cap", ba == 0, ba.ToString());
+			// 4) network down half the time: nothing while down, the clock restarts at each return
+			var n = new LinkHealth(); int na = 0; t = 0;
+			for (int i = 0; i < 1000; i++) { bool up = (i / 10) % 2 == 0; if (!up) n.NetChanged(false); var a = n.Probe(false, S(t), up); if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) na++; t += 1.5; }
+			Ok("soak: network flapping every 15 s → no action (outage never 30 s with the network up)", na == 0, na.ToString());
 		}
 
 		Console.WriteLine(fail == 0 ? "STABILITY TEST OK" : $"STABILITY TEST FAILED ({fail})");

@@ -1173,8 +1173,10 @@ internal sealed class MainForm : Form
 			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
 			busy = false;
-			health.Begin(false, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0); // 0.11.6: Psiphon re-establish time; 0.12.0-test: never starts without data (KeepLast removed)
-			SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
+			// 0.11.6: Psiphon re-establish time; 0.13.0-test2: the last method kept without a passed data check starts in «no data» (TunGate.KeepLast)
+			health.Begin(t0.StartedNoData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);
+			if (t0.StartedNoData) SetState(State.OnNoData, $"{a.Name} • تونل بالاست ولی آزمون داده هنوز جواب نداده؛ پایش ادامه دارد");
+			else SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc); stExit.FlagCode = t?.Loc; stExit.Note = UiText.ExitNote(a.Hybrid); // 0.11.6 fix: ترکیبی → «گوگل/یوتیوب: مستقیم»
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
@@ -1228,7 +1230,12 @@ internal sealed class MainForm : Form
 	/// a process exit runs the watchdog at once on the UI thread. The watchdog decides only from <see cref="Tunnel.ProcessHealth"/>, so an
 	/// exit we caused ourselves (teardown, race, recovery restart: busy / recovering) changes nothing.
 	/// </summary>
-	void OnProcExited(string name) => UiPost(() => { if (tunnel != null && wantConnected && !busy && !recovering) _ = Guard("نگهبان", Watchdog); });
+	/// <remarks>
+	/// 0.13.0-test2: Process.Exited fires on a thread-pool thread — everything here goes through UiPost (BeginInvoke) and touches no
+	/// control directly. Only the active method's engine or sing-box counts, and only while the watchdog runs (race losers, scanners and
+	/// our own restarts exit all the time; each used to start a watchdog run of its own).
+	/// </remarks>
+	void OnProcExited(string name) => UiPost(() => { if (tunnel != null && wantConnected && !busy && !recovering && watch.Enabled && tunnel.IsActiveProc(name)) _ = Guard("نگهبان", Watchdog); });
 	async Task Watchdog()
 	{
 		if (tunnel == null || busy || recovering) return;
@@ -1295,7 +1302,7 @@ internal sealed class MainForm : Form
 				DropDiag.Start(port, Log, verdict: v => UiPost(() => OnDropVerdict(gen, v)));
 			}
 			if (health.NoData && badge.Text != NoDataBadge) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
-			if (act == LinkHealth.Act.RestartEngine) { TelClient.Report(Err.EngineRestart, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.EngineRestart, TelNow); await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده"); }
+			if (act == LinkHealth.Act.RestartEngine) { TelClient.Report(Err.EngineRestart, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.EngineRestart, TelNow); await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده", stall: true); }
 			else if (act == LinkHealth.Act.Reconnect) NoDataReconnect();
 		}
 		finally
@@ -1372,8 +1379,10 @@ internal sealed class MainForm : Form
 			bool single = Tunnel.LastRaceSize <= 1;
 			if (!single && n != null) RouteCuts.Shared.Cut(n, connUplink, RouteCuts.Now);
 			Log(single || n == null ? $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه با همان روش انتخابی {n} (جایگزینی ندارد)"
-				: $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون {n} ({RouteCuts.CooldownSec / 60:0} دقیقه)");
-			if (a?.ScanKey == BpbPlan.ScanKey && a.ScanPeer != null) // 0.12.0-test: BPB endpoints of this network failed → next connect scans again
+				: $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون {n} ({RouteCuts.CooldownSec:0} ثانیه)");
+			// 0.13.0-test2: saved endpoints of this network are forgotten only at the second failure (CacheStrikes), never on one route cut
+			if (n != null && !CacheStrikes.Shared.Hit(n, connUplink, RouteCuts.Now)) Log($"{n}: نشانی‌های ذخیره‌شدهٔ این شبکه می‌مانند (اولین قطعی)");
+			else if (a?.ScanKey == BpbPlan.ScanKey && a.ScanPeer != null) // 0.12.0-test: BPB endpoints of this network failed → next connect scans again
 				_ = Task.Run(() => { if (BpbWarpScan.Forget(connUplink)) Log("نشانی‌های BPB-Warp-Scanner این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
 			else if (BpbPlan.Nat64CcOfScanKey(a?.ScanKey) is string bpbCc && a.ScanPeer != null) // 0.12.0-test: BPB endpoints of this NAT64 gateway failed → next connect scans that gateway again
 				_ = Task.Run(() => { if (BpbWarpScan.Forget(connUplink, bpbCc)) Log($"نشانی‌های BPB-Warp-Scanner دروازهٔ NAT64 {bpbCc} این شبکه با مسیر قطع کنار رفت؛ اتصال بعدی دوباره اسکن می‌کند"); });
@@ -1395,16 +1404,20 @@ internal sealed class MainForm : Form
 	/// then. Never a TUN without a working engine: any failure (or the RecoveryBudget cap, 3 per 5 min) leaves the TUN down and goes to a fresh
 	/// race (auto-reconnect cap) or a clean disconnect. Teardown cancels a running recovery (recCts) and waits for it (recTask).
 	/// </summary>
-	readonly RecoveryBudget recBudget = new RecoveryBudget();
+	RecoveryBudget recBudget => health.Budget; // 0.13.0-test2: ONE cap for every automatic action (death, stall, fresh race), shared with LinkHealth
 	CancellationTokenSource recCts; Task recTask = Task.CompletedTask;
-	async Task RecoverEngine(string why)
+	async Task RecoverEngine(string why, bool stall = false)
 	{
 		var t = tunnel; if (t == null || recovering) return;
 		recovering = true; int gen = connGen;
 		var a = t.Active; var log = new Progress<string>(Log);
 		var cts = new CancellationTokenSource(); recCts = cts;
-		Log($"ترمیم ({why}): TUN پایین، اجرای دوبارهٔ موتور {a?.Name} بیرون از تونل، آزمون SOCKS، بعد TUN و آزمون داده از داخل آن");
-		SetState(State.Reconnecting, $"{a?.Name} • موتور از کار افتاد؛ اینترنت عادی برقرار است، اجرای دوبارهٔ موتور…");
+		if (stall) Log($"ترمیم ({why}، قطعی تأییدشده): اجرای دوبارهٔ موتور {a?.Name} در جای خودش؛ TUN بالا می‌ماند");
+		else
+		{
+			Log($"ترمیم ({why}): TUN پایین، اجرای دوبارهٔ موتور {a?.Name} بیرون از تونل، آزمون SOCKS، بعد TUN و آزمون داده از داخل آن");
+			SetState(State.Reconnecting, $"{a?.Name} • موتور از کار افتاد؛ اینترنت عادی برقرار است، اجرای دوبارهٔ موتور…");
+		}
 		var rec = new EngineRecovery
 		{
 			StopTun = () => t.StopTunForRecovery(log),
@@ -1418,7 +1431,7 @@ internal sealed class MainForm : Form
 			GiveUp = () => routeVerdictGen == gen, // E301 diagnosis: route abroad cut → no point waiting for the same engine; fresh race now
 		};
 		EngineRecovery.Outcome o;
-		var job = rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token); recTask = job;
+		var job = rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token, keepTun: stall); recTask = job;
 		try { o = await job; }
 		catch (OperationCanceledException) { if (gen == connGen) recovering = false; return; } // teardown / disconnect took over
 		catch (Exception ex) { Log("ترمیم: " + ex.GetType().Name + ": " + ex.Message); o = EngineRecovery.Outcome.EngineDown; }
@@ -1431,6 +1444,12 @@ internal sealed class MainForm : Form
 			deadProbes = 0; dropNoted = false;
 			Log($"ترمیم کامل ✓: موتور {a?.Name} از داخل SOCKS و سپس از داخل TUN داده رد کرد → متصل");
 			SetState(State.On, $"{a?.Name} • ترمیم شد"); method.Text = a?.Title ?? method.Text; _ = RefreshExit(gen);
+			return;
+		}
+		// 0.13.0-test2: a stall over the shared cap touched nothing (TUN still up): keep watching, «connected, no data» — never a teardown
+		if (stall && o == EngineRecovery.Outcome.CapReached && !rec.TunDown)
+		{
+			Log($"سقف کارهای خودکار ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است → تونل دست نمی‌خورد و پایش ادامه دارد");
 			return;
 		}
 		// TUN is down here (EngineRecovery never leaves a TUN without a working engine)

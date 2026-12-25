@@ -227,6 +227,8 @@ internal static class BpbWarpScan
 		Action<List<BpbWarp.Result>, long> early = onEarly == null || win == null ? null : (part, ms) =>
 		{
 			lock (o.Lines) o.Lines.Add($"BPB-Warp-Scanner: {part.Count} endpoints answered by {(sw.ElapsedMilliseconds) / 1000.0:0.0} s → to the engine now (best {part[0].Endpoint} {part[0].Latency} ms; the scan goes on for this network's cache)");
+			// 0.13.0-test2: scans are cancelled at the pick now → what the engine got is this network's cache (the full scan may never end)
+			try { File.WriteAllText(CacheFile(key), FormatCache(acc, part, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } catch { }
 			onEarly(new Outcome { Account = acc, Ranked = part, NetKey = key, Early = true, Scanned = eps.Count, Ms = sw.ElapsedMilliseconds });
 		};
 		var res = await ProbeAllAsync(xrayExe, eps, acc, fr, PlainBases, "scan.json", "xray-bpb-scan", o.Lines, ct, probePortFor,

@@ -20,6 +20,13 @@ internal sealed class Trace
 		return new Trace { Ip = G("ip"), Loc = G("loc"), Colo = G("colo"), Warp = G("warp") };
 	}
 	internal bool IsWarp => Warp == "on" || Warp == "plus";
+	/// <summary>0.13.0-test2: the trace body has every field the app reads (ip, loc and a finished «warp=» line) — no need to wait for EOF.</summary>
+	internal static bool Complete(string body)
+	{
+		if (body == null) return false;
+		int w = body.IndexOf("\nwarp=", StringComparison.Ordinal);
+		return w >= 0 && body.IndexOf('\n', w + 6) > 0 && body.IndexOf("\nloc=", StringComparison.Ordinal) >= 0 && Parse(body) != null;
+	}
 
 	/// <summary>درخواست HTTP واقعی از داخل SOCKS5 (همان مسیری که sing-box استفاده خواهد کرد).</summary>
 	internal static async Task<Trace> ViaSocksAsync(int port, int timeoutMs, CancellationToken ct) => (await ProbeAsync(port, timeoutMs, ct).ConfigureAwait(false)).Trace;
@@ -53,7 +60,11 @@ internal sealed class Trace
 			byte[] get = Encoding.ASCII.GetBytes("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n");
 			await s.WriteAsync(get, 0, get.Length);
 			var sb = new StringBuilder(); int n;
-			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length)) > 0) sb.Append(Encoding.ASCII.GetString(b, 0, n));
+			// 0.13.0-test2 REPRO (owner's free-config log: best shadowsocks config picked at 7 s, then «اتصال کانفیگ انتخاب‌شده» never
+			// completed — this probe timed out every 7 s until E102 at 90 s): the trace body had arrived, but many free servers (and some
+			// engines) pass the server's close on late or never, and this loop waited for EOF. The free-config scan's own probe stops at the
+			// loc line (FreeProbe.TraceAsync), so the same config passed the scan and failed here. Now: stop as soon as the trace is complete.
+			while (sb.Length < 8192 && (n = await s.ReadAsync(b, 0, b.Length)) > 0) { sb.Append(Encoding.ASCII.GetString(b, 0, n)); if (Complete(sb.ToString())) break; }
 			var t = Parse(sb.ToString());
 			if (t != null) return (t, null);
 			var body = sb.ToString(); int nl = body.IndexOf('\n');

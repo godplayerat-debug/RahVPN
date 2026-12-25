@@ -6,13 +6,16 @@ param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]:
 $ErrorActionPreference = 'Stop'
 $files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs'
   sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'; bpbscan = 'src/app/Rah/BpbWarpScan.cs'
-  mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs'; own = 'src/app/Rah/OwnLeftovers.cs' }
+  mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs'; own = 'src/app/Rah/OwnLeftovers.cs'; lh = 'src/app/Rah/LinkHealth.cs' }
 # 0.12.0-e203: 'eng' is not compiled by racetest; its wiring checks read the mutated copy named in <mutant>/rah-src-override.txt
-$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null; mf = $null; me = $null; own = 'OwnLeftoversSrc' }
+$props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc'; rec = 'EngineRecoverySrc'; eng = $null; sg = 'ScanGateSrc'; wsscan = $null; bpbscan = $null; mf = $null; me = $null; own = 'OwnLeftoversSrc'; lh = 'LinkHealthSrc' }
+# 0.13.0-test2: RecoveryBudget moved to LinkHealth.cs ('lh', compiled by racetest through LinkHealthSrc)
 # 0.12.0-throttle: 'sg' (ScanGate.cs) is compiled by racetest; 'wsscan' / 'bpbscan' are wiring-only (read through rah-src-override.txt like 'eng')
 $mutants = [ordered]@{
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
-  'phase1-ends-at-first-connect' = @('judge', 'if (end < MinPhase1) end = MinPhase1;', '')
+  # 0.13.0-test2: quick scan = first good method wins (Phase1End returns first); the old quick-path clamps were unreachable and are gone, so
+  # 'phase1-ends-at-first-connect', 'no-phase1-cap', 'phase1-past-hard-cap' and 'conntime-quick-floor-missing' are retired; replaced by the old waits coming back
+  'quick-min-phase1-back' = @('judge', '		return first;', '		return first < MinPhase1 ? MinPhase1 : first;')
   'no-family-grouping' = @('judge', '.Select(g => g.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).First())', '.SelectMany(g => g)')
   'no-stability-check' = @('judge', 'if (good.Count == 0 || success < MinSuccess)', 'if (good.Count == 0)')
   'no-jitter-penalty' = @('judge', 'return median + 0.5 * sd +', 'return median + 0 * sd +')
@@ -21,8 +24,8 @@ $mutants = [ordered]@{
   'loss-penalty-on-4-samples' = @('judge', 'double loss = samples.Count >= MinSamplesForLoss ? (1 - success) * 1000 : 0;', 'double loss = (1 - success) * 1000;')
   'no-bandwidth-in-score' = @('judge', 'e.Score = e.DelayPart + e.BwPart;', 'e.Score = e.DelayPart;')
   'no-near-tie-rule' = @('judge', '.OrderByDescending(e => e.Warp).ThenBy(e => e.ConnectedAt).First();', '.OrderBy(e => e.Score).First();')
-  'no-phase1-cap' = @('judge', 'if (end > cap) end = cap;', '')
-  'phase1-past-hard-cap' = @('judge', 'if (Total.HasValue) { var hard = Total.Value - Reserve; if (end > hard) end = hard; }', '')
+  'quick-late-grace-back' = @('judge', '		return first;', '		return first + LateGrace;')
+  # (retired: 'phase1-past-hard-cap' — see above)
   'phase2-ignores-budget' = @('judge', 'var left = Left(t1);', 'var left = TimeSpan.FromSeconds(30);')
   'manual-modes-old-deadlines' = @('judge', 'internal TimeSpan ConnectDeadline(Mode mode) => Total.HasValue ?', 'internal TimeSpan ConnectDeadline(Mode mode) => false ?')
   'unlimited-gets-a-cap' = @('judge', 'internal TimeSpan? Total => Level.TotalSec > 0 ?', 'internal TimeSpan? Total => Level.TotalSec >= 0 ?')
@@ -34,7 +37,7 @@ $mutants = [ordered]@{
   # 0.12.0-e203: 'long-post-tun-window' retired — the 20 s bound now lives in PostTun.WindowMs ('e203-window-uncapped'), the gate's Math.Min with
   # PostTunMaxMs became an equivalent mutant; the caller's cap is covered by 'e203-gate-ignores-caller-cap'
   'e102-give-up-at-budget' = @('judge', 'return legacy > sel ? legacy : sel;', 'return sel;')
-  'e102-late-first-waits' = @('judge', 'if (end < first) end = first;', '')
+  'e102-late-first-waits' = @('judge', '			if (fe < first) fe = first;', '')  # 0.13.0-test2: the clamp lives in the full-scan path only (quick returns first)
   # 0.11.6
   'foreign-old-tolerance' = @('judge', 'foreign <= best * ForeignTolerance + ForeignSlackMs', 'foreign <= best * 1.5')
   'no-foreign-finalist' = @('judge', 'if (f != null) top[k - 1] = f;', '')
@@ -69,13 +72,13 @@ $mutants = [ordered]@{
   # 0.12.0-test stability rule: «connected» only after the in-tunnel data check; never a TUN without a working engine (EngineRecovery)
   'keep-last-without-data' = @('gate', 'if (r != null) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }', 'if (r != null || (tunUp && i + 1 >= ranked.Count)) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }')
   'connected-before-data-check' = @('gate', ('				tunUp = AnyTunUp = true;' + "`n"), ('				tunUp = AnyTunUp = true; try { OnConnected?.Invoke(c); } catch { }' + "`n"))
-  'recovery-tun-stays-up' = @('rec', ('		await StopTun().ConfigureAwait(false);' + "`n" + '		TunDown = true;' + "`n" + '		Log?.Invoke("TUN and its routes removed'), '		Log?.Invoke("TUN and its routes removed')
-  'recovery-cap-keeps-tun' = @('rec', '		// 1) the TUN comes down first, always', ('		if (budget.Count(now) >= RecoveryBudget.Max) return Outcome.CapReached;' + "`n" + '		// 1)'))
-  'recovery-wait-before-tun-down' = @('rec', '		// 1) the TUN comes down first, always', ('		if (budget.Count(now) > 0) await Delay(RecoveryBudget.WaitMs[Math.Min(budget.Count(now), 2)], ct).ConfigureAwait(false);' + "`n" + '		// 1)'))
-  'recovery-uncapped' = @('rec', 'if (n >= Max) return false;', '')
-  'recovery-no-backoff' = @('rec', 'waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;', 'waitMs = 0;')
-  'recovery-window-never-rolls' = @('rec', 'while (taken.Count > 0 && now - taken.Peek() >= TimeSpan.FromSeconds(WindowSec)) taken.Dequeue();', '')
-  'recovery-no-socks-check' = @('rec', '		if (!socks) return Outcome.EngineDown;', '')
+  'recovery-tun-stays-up' = @('rec', ('			await StopTun().ConfigureAwait(false);' + "`n" + '			TunDown = true;' + "`n" + '			Log?.Invoke("TUN and its routes removed'), '			Log?.Invoke("TUN and its routes removed')  # 0.13.0-test2: death path (keepTun=false) only
+  'recovery-cap-keeps-tun' = @('rec', '			// 1) engine died: the TUN comes down first, always', ('			if (budget.Count(now) >= RecoveryBudget.Max) return Outcome.CapReached;' + "`n" + '			// 1) engine died: the TUN comes down first, always'))
+  'recovery-wait-before-tun-down' = @('rec', '			// 1) engine died: the TUN comes down first, always', ('			if (budget.Count(now) > 0) await Delay(RecoveryBudget.WaitMs[Math.Min(budget.Count(now), 2)], ct).ConfigureAwait(false);' + "`n" + '			// 1) engine died: the TUN comes down first, always'))
+  'recovery-uncapped' = @('lh', 'if (n >= Max) return false;', '')
+  'recovery-no-backoff' = @('lh', 'waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;', 'waitMs = 0;')
+  'recovery-window-never-rolls' = @('lh', 'while (taken.Count > 0 && now - taken.Peek() >= TimeSpan.FromSeconds(WindowSec)) taken.Dequeue();', '')
+  'recovery-no-socks-check' = @('rec', ('		if (!socks)' + "`n" + '		{'), ('		if (false)' + "`n" + '		{'))
   'recovery-socks-not-polled' = @('rec', 'tick = null; mayLaunch = true;', 'tick = null; mayLaunch = false;')
   'recovery-single-engine-try' = @('rec', 'for (int i = 0; i < EngineTries && !socks && !(GiveUp?.Invoke() ?? false); i++)', 'for (int i = 0; i < 1 && !socks && !(GiveUp?.Invoke() ?? false); i++)')
   'recovery-no-engine-backoff' = @('rec', 'if (i > 0) await Delay(BackoffMs[Math.Min(i - 1, BackoffMs.Length - 1)], ct).ConfigureAwait(false);', '')
@@ -86,11 +89,11 @@ $mutants = [ordered]@{
   # 0.12.0-test fast recovery (owner request 2026-12-20): no backoff on the first two recoveries, short retry backoff, last good endpoint first,
   # hedged SOCKS check with a hard per-probe cap, give up on a route-cut verdict
   # 0.12.0-e203c
-  'e203c-wait-without-quiet' = @('rec', 'waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;', 'waitMs = WaitMs[Math.Min(n, WaitMs.Length - 1)];')
-  'e203c-quiet-from-first' = @('rec', 'taken.Enqueue(now); last = now;', 'taken.Enqueue(now); last ??= now;')
-  'e203c-quiet-too-long' = @('rec', 'internal const double QuietSec = 60;', 'internal const double QuietSec = 120;')
-  'e203c-quiet-too-short' = @('rec', 'internal const double QuietSec = 60;', 'internal const double QuietSec = 30;')
-  'recovery-old-budget-waits' = @('rec', 'internal static readonly int[] WaitMs = { 0, 0, 3000 };', 'internal static readonly int[] WaitMs = { 0, 3000, 10000 };')
+  'e203c-wait-without-quiet' = @('lh', 'waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;', 'waitMs = WaitMs[Math.Min(n, WaitMs.Length - 1)];')
+  'e203c-quiet-from-first' = @('lh', 'taken.Enqueue(now); last = now;', 'taken.Enqueue(now); last ??= now;')
+  'e203c-quiet-too-long' = @('lh', 'internal const double QuietSec = 60;', 'internal const double QuietSec = 120;')
+  'e203c-quiet-too-short' = @('lh', 'internal const double QuietSec = 60;', 'internal const double QuietSec = 30;')
+  'recovery-old-budget-waits' = @('lh', 'internal static readonly int[] WaitMs = { 0, 0, 3000 };', 'internal static readonly int[] WaitMs = { 0, 3000, 10000 };')
   'recovery-old-retry-backoff' = @('rec', 'internal static readonly int[] BackoffMs = { 1000, 3000 };', 'internal static readonly int[] BackoffMs = { 2000, 5000 };')
   'recovery-restart-ignores-try' = @('rec', 'try { await RestartEngine(i, ct).ConfigureAwait(false); }', 'try { await RestartEngine(0, ct).ConfigureAwait(false); }')
   'recovery-first-try-stale-endpoint' = @('rec', 'if (attempt <= 0) return args.Contains(nq) ? args.Replace(nq, q) : args;', 'if (attempt <= 0) return args;')
@@ -101,8 +104,8 @@ $mutants = [ordered]@{
   'recovery-giveup-retries' = @('rec', 'for (int i = 0; i < EngineTries && !socks && !(GiveUp?.Invoke() ?? false); i++)', 'for (int i = 0; i < EngineTries && !socks; i++)')
   'recovery-check-ignores-stop' = @('rec', 'if (stop != null && stop()) return false;', '')
   # 0.12.0-e203: post-TUN data-check window by method type / measured speed (was a fixed 8 s), E203 text by cause, demotion after a data-check failure
-  'e203-old-fixed-8s-window' = @('gate', 'internal const int BaseMs = 12000, EngineFloorMs = 15000, PsiphonFloorMs = 20000, MaxMs = 20000;', 'internal const int BaseMs = 8000, EngineFloorMs = 8000, PsiphonFloorMs = 8000, MaxMs = 8000;')
-  'e203-base-below-dns-timeout' = @('gate', 'internal const int BaseMs = 12000,', 'internal const int BaseMs = 8000,')
+  'e203-old-fixed-8s-window' = @('gate', 'internal const int BaseMs = 25000, EngineFloorMs = 25000, PsiphonFloorMs = 60000, MaxMs = 60000;', 'internal const int BaseMs = 8000, EngineFloorMs = 8000, PsiphonFloorMs = 8000, MaxMs = 8000;')
+  'e203-base-below-dns-timeout' = @('gate', 'internal const int BaseMs = 25000,', 'internal const int BaseMs = 8000,')
   'e203-no-psiphon-floor' = @('gate', 'psiphon ? PsiphonFloorMs : engineOrHybrid', 'psiphon ? BaseMs : engineOrHybrid')
   'e203-no-engine-floor' = @('gate', 'engineOrHybrid ? EngineFloorMs : BaseMs', 'engineOrHybrid ? BaseMs : BaseMs')
   'e203-not-scaled-by-speed' = @('gate', 'if (preMs > 0) w = Math.Max(w, preMs * PreFactor + PreSlackMs);', '')
@@ -180,19 +183,24 @@ $mutants = [ordered]@{
   'conntime-judge-ignores-families' = @('judge', 'Budget.Phase1End(entries.Min(e => e.ConnectedAt), entries.Select(e => e.Group).Distinct().Count())', 'Budget.Phase1End(entries.Min(e => e.ConnectedAt), 1)')
   'conntime-no-hold' = @('judge', 'internal TimeSpan HoldBeforePick(TimeSpan now) => now >= PickNotBefore ? TimeSpan.Zero : PickNotBefore - now;', 'internal TimeSpan HoldBeforePick(TimeSpan now) => TimeSpan.Zero;')
   'conntime-full-floor-missing' = @('judge', '			if (fe < floor) fe = floor;', '')
-  'conntime-quick-floor-missing' = @('judge', '		if (end < floor) end = floor; // 0.12.0-conn-time', '		// 0.12.0-conn-time')
-  'conntime-no-min10' = @('judge', 'internal static int MinPickSec(int s) => s == AutoMin10 ? MinPick : 0;', 'internal static int MinPickSec(int s) => 0;')
-  'conntime-min10-is-9' = @('judge', 'internal const int MinPick = 10;', 'internal const int MinPick = 9;')
-  'conntime-min10-not-default' = @('judge', 'internal const int Default = AutoMin10;', 'internal const int Default = Auto;')
-  'conntime-no-10-15-options' = @('judge', '{ AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ AutoMin10, Auto, 30, 60, 90, 120, 180 }')
-  'conntime-no-auto-min10-option' = @('judge', '{ AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ Auto, 10, 15, 30, 60, 90, 120, 180 }')
-  'conntime-old-auto-dropped' = @('judge', '{ AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ AutoMin10, 10, 15, 30, 60, 90, 120, 180 }')
+  # (retired: 'conntime-quick-floor-missing' — quick scan has no floor; 'conntime-quick-floor-back' covers it coming back)
+  # 0.13.0-test2: 'conntime-no-min10' / 'conntime-min10-is-9' retired (the 10 s pick floor and MinPick are gone); replaced by the floor coming back
+  'conntime-quick-floor-back' = @('judge', '			var t = TimeSpan.Zero;', '			var t = TimeSpan.FromSeconds(Full ? 0 : 10);')
+  'conntime-min10-floor-back' = @('judge', 'internal static int MinPickSec(int s) => 0;', 'internal static int MinPickSec(int s) => s == AutoMin10 ? 10 : 0;')
+  'conntime-min10-not-default' = @('judge', 'internal const int Default = Auto;', 'internal const int Default = AutoMin10;')  # 0.13.0-test2: «خودکار» is the default again
+  'conntime-no-10-15-options' = @('judge', '{ Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ Auto, 30, 60, 90, 120, 180 }')
+  # 0.13.0-test2: 'conntime-no-auto-min10-option' retired (the option is gone on purpose); replaced by it coming back
+  'conntime-min10-option-back' = @('judge', '{ Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 }')
+  'conntime-old-auto-dropped' = @('judge', '{ Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ 10, 15, 30, 60, 90, 120, 180 }')
   'conntime-min10-no-upper-limits' = @('judge', 'var legacy = ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);', 'var legacy = ConnectWaitSec != 0 ? TimeSpan.FromSeconds(Math.Abs(ConnectWaitSec)) : Legacy(mode);')
-  'conntime-full-not-default' = @('judge', 'internal const bool Default = true;', 'internal const bool Default = false;')
-  'conntime-quick-not-parsed' = @('judge', '		if (string.Equals(t, Quick, StringComparison.OrdinalIgnoreCase)) return false;', '')
+  # 0.13.0-test2: 'conntime-full-not-default' retired (quick scan is the default again); replaced by full coming back as the default
+  'conntime-full-default-back' = @('judge', 'internal const bool Default = false;', 'internal const bool Default = true;')
+  # 0.13.0-test2: 'conntime-quick-not-parsed' retired (equivalent: «quick» and an unknown value both give the quick default now); replaced by
+  'conntime-full-not-parsed' = @('judge', '		if (string.Equals(t, FullId, StringComparison.OrdinalIgnoreCase)) return true;', '')
   'conntime-no-default-prefix' = @('judge', 'internal static string Of(string title, bool isDefault) => isDefault ? DefaultPrefix + title : title;', 'internal static string Of(string title, bool isDefault) => title;')
   'conntime-prefix-on-every-option' = @('judge', 'internal static string Of(string title, bool isDefault) => isDefault ? DefaultPrefix + title : title;', 'internal static string Of(string title, bool isDefault) => DefaultPrefix + title;')
-  'conntime-min10-title' = @('judge', 's == AutoMin10 ? "خودکار (حداقل ۱۰ ثانیه)" :', 's == AutoMin10 ? "خودکار" :')
+  # 0.13.0-test2: 'conntime-min10-title' retired (‎-10 is never shown: Valid turns it into «خودکار»); replaced by a saved ‎-10 being kept
+  'conntime-saved-min10-kept' = @('judge', 'internal static int Valid(int s) => s == AutoMin10 ? Auto :', 'internal static int Valid(int s) => s == AutoMin10 ? AutoMin10 :')
   'conntime-eng-no-hold' = @('eng', '					try { await Task.Delay(holdPick, ct); } catch (OperationCanceledException) { }', '')
   'conntime-eng-kind-not-applied' = @('eng', 'Methods.ConnectSeconds, Methods.FullScan);', 'Methods.ConnectSeconds, false);')
   'conntime-mf-wait-menu-no-prefix' = @('mf', 'new ToolStripMenuItem(ConnectWait.MenuTitle(o))', 'new ToolStripMenuItem(ConnectWait.Title(o))')

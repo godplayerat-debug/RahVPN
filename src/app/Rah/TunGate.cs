@@ -58,10 +58,18 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 	/// without data, «connected but no data») is removed: a TUN that carries nothing is torn down at once, so the PC keeps normal internet.
 	/// </summary>
 	internal Action<TCand> OnConnected;
+	/// <summary>
+	/// 0.13.0-test2 (C2, E203 2.4 % → 9.5 % of events when KeepLast was removed in 29536b22c): the LAST candidate whose own SOCKS test passed
+	/// but whose in-tunnel check did not answer in its window is kept up instead of being torn down («connected, no data»; the watchdog
+	/// decides later). Returns the result to report, or null = do not keep (e.g. a leak). Never used while another candidate is left.
+	/// </summary>
+	internal Func<TCand, TResult> KeepLast;
+	/// <summary>The returned candidate was kept by <see cref="KeepLast"/> (its data check had failed).</summary>
+	internal bool KeptWithoutData;
 
 	internal async Task<(TCand Cand, TResult Result)> RunAsync(IList<TCand> ranked, int postTunMs, CancellationToken ct)
 	{
-		int cap = Math.Min(postTunMs, PostTunMaxMs); AnyTunUp = false; LastWindowMs = 0;
+		int cap = Math.Min(postTunMs, PostTunMaxMs); AnyTunUp = false; LastWindowMs = 0; KeptWithoutData = false;
 		for (int i = 0; i < ranked.Count; i++)
 		{
 			ct.ThrowIfCancellationRequested();
@@ -96,6 +104,17 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 				if (i + 1 >= ranked.Count) { await StopTun().ConfigureAwait(false); throw; }
 			}
 			if (r != null) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }
+			if (tunUp && i + 1 >= ranked.Count && KeepLast != null)
+			{
+				TResult k = null; try { k = KeepLast(c); } catch { }
+				if (k != null)
+				{
+					KeptWithoutData = true;
+					Log?.Invoke($"⚠ {c}: ترافیک سیستم در {window / 1000.0:0.#} ثانیه از TUN جواب نداد، ولی آخرین روش است و آزمون خودش رد شد → TUN می‌ماند («متصل، داده رد نمی‌کند»؛ نگهبان ادامه می‌دهد)");
+					try { OnConnected?.Invoke(c); } catch { }
+					return (c, k);
+				}
+			}
 			if (tunUp) try { OnDataFail?.Invoke(c); } catch { }
 			if (tunUp && i + 1 < ranked.Count) try { OnSwitch?.Invoke(c); } catch { }
 			// رد: TUN همین حالا پایین می‌آید تا اینترنت مستقیم برگردد، بعد نامزد بعدی
@@ -122,7 +141,8 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 /// </summary>
 internal static class PostTun
 {
-	internal const int BaseMs = 12000, EngineFloorMs = 15000, PsiphonFloorMs = 20000, MaxMs = 20000;
+	/// <summary>0.13.0-test2: 25 s data-check window, 60 s over Psiphon (0.10.6's windows; was 12–20 s). A working tunnel still passes at its first answer.</summary>
+	internal const int BaseMs = 25000, EngineFloorMs = 25000, PsiphonFloorMs = 60000, MaxMs = 60000;
 	/// <summary>Per measured second of the method's own SOCKS test, three seconds of data-check window, plus a fixed slack.</summary>
 	internal const int PreFactor = 3, PreSlackMs = 4000;
 

@@ -59,16 +59,35 @@ internal sealed class EngineRecovery
 	/// <summary>True while the TUN is down because of this recovery (for the UI: normal internet, reconnecting).</summary>
 	internal bool TunDown { get; private set; }
 
-	internal async Task<Outcome> RunAsync(RecoveryBudget budget, TimeSpan now, CancellationToken ct)
+	/// <param name="keepTun">
+	/// 0.13.0-test2 (owner 2026-12-25): true = a STALL (the engine process is alive, LinkHealth confirmed a long outage): the engine is
+	/// restarted in place and the TUN stays up — no teardown, no route/DNS churn, no new adapter (0.11.6 behaviour). Only when the
+	/// restarted engine carries no data through its SOCKS, or the TUN check fails, does the TUN come down. Over the cap nothing is touched
+	/// (CapReached with the TUN still up: the watchdog keeps watching). false = the engine process DIED: TUN down first (unchanged rule).
+	/// </param>
+	internal async Task<Outcome> RunAsync(RecoveryBudget budget, TimeSpan now, CancellationToken ct, bool keepTun = false)
 	{
-		// 1) the TUN comes down first, always — before any wait, before the cap check decides anything
-		await StopTun().ConfigureAwait(false);
-		TunDown = true;
-		Log?.Invoke("TUN and its routes removed at once: normal internet works while the engine is restarted");
-		if (!budget.TryTake(now, out int waitMs))
+		int waitMs;
+		if (keepTun)
 		{
-			Log?.Invoke($"recovery cap reached ({RecoveryBudget.Max} in {RecoveryBudget.WindowSec / 60:0} min): TUN stays down");
-			return Outcome.CapReached;
+			if (!budget.TryTake(now, out waitMs))
+			{
+				Log?.Invoke($"recovery cap reached ({RecoveryBudget.Max} in {RecoveryBudget.WindowSec / 60:0} min): nothing restarted, TUN stays as it is");
+				return Outcome.CapReached;
+			}
+			Log?.Invoke("stall: the engine is restarted in place, the TUN stays up");
+		}
+		else
+		{
+			// 1) engine died: the TUN comes down first, always — before any wait, before the cap check decides anything
+			await StopTun().ConfigureAwait(false);
+			TunDown = true;
+			Log?.Invoke("TUN and its routes removed at once: normal internet works while the engine is restarted");
+			if (!budget.TryTake(now, out waitMs))
+			{
+				Log?.Invoke($"recovery cap reached ({RecoveryBudget.Max} in {RecoveryBudget.WindowSec / 60:0} min): TUN stays down");
+				return Outcome.CapReached;
+			}
 		}
 		if (waitMs > 0) { Log?.Invoke($"backoff {waitMs / 1000.0:0.#} s before the restart"); await Delay(waitMs, ct).ConfigureAwait(false); }
 		// 2) + 3) engine restarted outside the tunnel until data passes through its own SOCKS
@@ -84,13 +103,17 @@ internal sealed class EngineRecovery
 			socks = await FirstTrueAsync(VerifySocks, SocksPollMs, SocksProbeMs, SocksWaitMs, SocksInFlight, Delay, ct, GiveUp).ConfigureAwait(false);
 			Log?.Invoke(socks ? $"data passes through the restarted engine's SOCKS ({sw.Elapsed.TotalSeconds:0.0} s)" : $"no data through the engine's SOCKS in {SocksWaitMs / 1000} s (try {i + 1}/{EngineTries})");
 		}
-		if (!socks) return Outcome.EngineDown;
-		// 4) TUN back only now, and it must carry data
+		if (!socks)
+		{
+			if (keepTun) { await StopTun().ConfigureAwait(false); TunDown = true; Log?.Invoke("the restarted engine carries no data: TUN removed (normal internet)"); }
+			return Outcome.EngineDown;
+		}
+		// 4) TUN back only now (kept up for a stall), and it must carry data
 		ct.ThrowIfCancellationRequested();
 		bool tun = false;
 		try
 		{
-			await StartTun(ct).ConfigureAwait(false);
+			if (!keepTun) await StartTun(ct).ConfigureAwait(false);
 			TunDown = false;
 			tun = await VerifyTun(ct).ConfigureAwait(false);
 		}
@@ -170,34 +193,4 @@ internal sealed class EngineRecovery
 	}
 }
 
-/// <summary>Cap of engine recoveries (death or stall): <see cref="Max"/> per rolling <see cref="WindowSec"/>, growing backoff.</summary>
-internal sealed class RecoveryBudget
-{
-	internal const int Max = 3;
-	internal const double WindowSec = 300;
-	/// <summary>Wait before the n-th recovery inside the window (0.12.0-test fast recovery: first two at once, the third after 3 s; was 0/3/10 s) — only inside <see cref="QuietSec"/> of the previous one.</summary>
-	internal static readonly int[] WaitMs = { 0, 0, 3000 };
-	/// <summary>
-	/// 0.12.0-e203c: the growing wait is a crash-loop guard, so it applies only when the previous recovery was less than QuietSec ago (the
-	/// engine died again soon after it was repaired). A recovery after a healthy spell starts at once (cap unchanged: 3 per 5 min).
-	/// CI 50607132190: engine kill 96 s after two successful stall repairs still waited 3 s → «connected» again at 5.47 s (gate 5 s).
-	/// </summary>
-	internal const double QuietSec = 60;
-	readonly Queue<TimeSpan> taken = new Queue<TimeSpan>();
-	TimeSpan? last;
-
-	internal int Count(TimeSpan now)
-	{
-		while (taken.Count > 0 && now - taken.Peek() >= TimeSpan.FromSeconds(WindowSec)) taken.Dequeue();
-		return taken.Count;
-	}
-	internal bool TryTake(TimeSpan now, out int waitMs)
-	{
-		int n = Count(now);
-		waitMs = 0;
-		if (n >= Max) return false;
-		waitMs = last.HasValue && now - last.Value < TimeSpan.FromSeconds(QuietSec) ? WaitMs[Math.Min(n, WaitMs.Length - 1)] : 0;
-		taken.Enqueue(now); last = now;
-		return true;
-	}
-}
+// RecoveryBudget (the one cap of automatic actions) lives in LinkHealth.cs since 0.13.0-test2 (shared with LinkHealth).

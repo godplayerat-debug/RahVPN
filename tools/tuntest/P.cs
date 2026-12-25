@@ -503,7 +503,7 @@ namespace Rah { static class P {
 			Is("TunVerify reports every round after the first (no silent minute)", prog.Count >= 2 && prog[0].Contains("دور 2"), prog.Count + " lines: " + (prog.FirstOrDefault() ?? ""));
 			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
 			Is("ConnectAsync logs TUN up and passes the progress", engSrc.Contains("Progress = m => log.Report(\"… \" + m)") && engSrc.Contains("کارت TUN بالا آمد"));
-			Is("race losers are disposed in parallel", engSrc.Contains("Cleanup.DisposeAll(all.Where(c => !keep.Contains(c) && !gone.Contains(c)), 15000)") /* 0.11.5: winner and TunGate backups kept */ && !engSrc.Contains("foreach (var c in all) if (c != winner) c.Dispose();"));
+			Is("race losers are disposed in parallel", engSrc.Contains("Cleanup.DisposeAll(started.Concat(queued).Distinct().Where(c => !keep.Contains(c) && !gone.Contains(c)), 15000)") /* 0.11.5: winner and TunGate backups kept; 0.13.0-test2: + queued (Auto cap) */ && !engSrc.Contains("foreach (var c in all) if (c != winner) c.Dispose();"));
 			var sw = Stopwatch.StartNew();
 			var items = Enumerable.Range(0, 5).Select(i => (IDisposable)new SlowDispose(i == 2)).ToList();
 			bool allDone = Cleanup.DisposeAll(items, 5000);
@@ -608,6 +608,41 @@ namespace Rah { static class P {
 			Is("REPRO exit from a backup server of the same pick passes", TunCheck.Judge(TunCheck.PathFor(false, false, false, false, true), true, false, raceT, realT, backupT, -1, -1) == null);
 			Is("free: the user's own IP still fails", TunCheck.Judge(TunPath.Psiphon, true, false, raceT, realT, realT, -1, -1) != null);
 			Is("WARP through a free config keeps the WARP rule", TunCheck.PathFor(false, false, false, false, false) == TunPath.Warp);
+		}
+
+		Console.WriteLine("── 0.13.0-test2: the SOCKS trace probe does not wait for the server's close (free-config «اتصال کانفیگ انتخاب‌شده» E102) ──");
+		{
+			// fake SOCKS5 proxy: answers the trace at once and then keeps the connection open (a free shadowsocks server that never passes the close on)
+			var fake = new TcpListener(IPAddress.Loopback, 0); fake.Start(); servers.Add(fake);
+			int fport = ((IPEndPoint)fake.LocalEndpoint).Port; var hold = new List<TcpClient>();
+			_ = Task.Run(async () =>
+			{
+				while (true)
+				{
+					TcpClient c; try { c = await fake.AcceptTcpClientAsync(); } catch { return; }
+					hold.Add(c);
+					_ = Task.Run(async () =>
+					{
+						try
+						{
+							var st = c.GetStream(); var buf = new byte[1024];
+							await st.ReadAsync(buf, 0, 3); await st.WriteAsync(new byte[] { 5, 0 }, 0, 2);
+							int n = await st.ReadAsync(buf, 0, buf.Length);
+							await st.WriteAsync(new byte[] { 5, 0, 0, 1, 127, 0, 0, 1, 0, 80 }, 0, 10);
+							await st.ReadAsync(buf, 0, buf.Length);
+							var body = "fl=1\nh=www.cloudflare.com\nip=3.123.36.7\nts=1\nvisit_scheme=http\nuag=RahVPN\ncolo=FRA\nsliver=none\nhttp=http/1.1\nloc=DE\ntls=off\nsni=off\nwarp=off\ngateway=off\nrbi=off\nkex=none\n";
+							var resp = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: " + body.Length + "\r\n\r\n" + body);
+							await st.WriteAsync(resp, 0, resp.Length); // … and never closes
+						}
+						catch { }
+					});
+				}
+			});
+			var swF = Stopwatch.StartNew();
+			var (tr, why) = await Trace.ProbeAsync(fport, 7000, CancellationToken.None);
+			Is("REPRO 0.13.0-test2: trace through a proxy that never passes the close → read at once (was: 7 s timeout every time → E102 at 90 s)", tr != null && tr.Loc == "DE" && tr.Ip == "3.123.36.7" && swF.ElapsedMilliseconds < 3000, $"{swF.ElapsedMilliseconds} ms {why}");
+			Is("a trace is complete only with ip, loc and a finished warp line", Trace.Complete("ip=1.2.3.4\nloc=DE\nwarp=off\n") && !Trace.Complete("ip=1.2.3.4\nloc=DE\nwarp=of") && !Trace.Complete("ip=1.2.3.4\nwarp=off\n") && !Trace.Complete(null));
+			foreach (var c in hold) try { c.Close(); } catch { }
 		}
 
 		foreach (var l in servers) try { l.Stop(); } catch { }

@@ -1,4 +1,67 @@
-# NEXT steps
+# NEXT steps — 0.13.0-test2 (handoff 2026-12-25 10:35 Tehran)
+Branch feature/0.13.0-fenix-tor only. Owner rules: only this branch (never touch feature/0.10.7-stable or others); Windows only;
+no issues/PRs/comments/releases/tags; full tests + mutants + ONE full green CI; app log must show `نسخهٔ برنامه: 0.13.0+<sha>`.
+Write access: GitHub REST git-data API (blobs → tree → commit → PATCH ref); git clone with token does not work.
+
+## State
+- 68749e9 (pushed): Tor PT exec path unquoted + relative (`pluggable_transports\lyrebird.exe`, cwd = tor folder), PtFailed fast fail,
+  Guardian host vpn.mozilla.org (vpn.mozilla.com is NXDOMAIN), tools/torlive.ps1 live Tor bootstrap CI step + Guardian reachability step.
+- CI 51735888523 on 68749e9: all unit jobs green; build-test FAILED only at «Tor live bootstrap on the runner» — NOT a Tor/lyrebird
+  problem: tools/torlive.ps1 line 41 had `"---- $name: torrc …"` → PowerShell ParserError (`$name:` read as a drive-scoped variable),
+  the script never started tor, no torlive.log. Steps after it (Guardian, warpscout, real-app tests, zip) were skipped.
+- THIS commit (wip, [skip ci], NOT yet CI-tested) contains:
+  * torlive.ps1 fix: `${name}:`; pass criterion = lyrebird launched (process or conn_done_pt) + no «Managed proxy … failed»;
+    bootstrap % is now a ::warning:: only (runner network); workflow step name updated. All tools/*.ps1 parse with pwsh 7.
+  * the 8 stability fixes below, their unit tests (racetest / stabtest / tuntest / fenixtortest / uitest updated),
+  * mutant updates (see «Mutants»), scankindtest.ps1 for quick-scan default.
+
+## 8 stability fixes (owner 2026-12-25; telemetry 0.12.x–0.13.0w)
+1. Stall recovery: 30 s confirmed outage (failed probes AND no tunnel traffic AND network up) → ONE in-place engine restart, TUN stays up
+   (EngineRecovery.RunAsync keepTun); fresh race only after 75 s; one shared RecoveryBudget 3 per 5 min (now in LinkHealth.cs) for death,
+   stall and fresh race; no instant restart on network return (outage counted from the return). Engine death path unchanged (TUN down first).
+2. Keepalives back to aether defaults: MASQUE 15 s + 20 s timeout, WG stale 10 s, redial 2 s (was 5+8 / 8 / 1).
+3. Quick scan default again, first good method wins at once (Finalists 1, no phase 2, no 10 s floor, AutoMin10 removed → saved ‎-10 = «خودکار»);
+   one-time migration of 0.12.x methods.txt (no `defaults=13`: scan.kind=full → quick); full scan compares ≤ 3 finalists.
+4. Auto runs ≤ 6 methods at once (MethodHistory: this network's past winners first, id/method-wins.txt), rest queued; phase-2 downloads
+   one finalist at a time (RaceJudge.BwSliceMs); scans cancelled at the pick (BPB cache written from what was found).
+5. TunGate data-check window 25 s / Psiphon 60 s (PostTun); KeepLast keeps the last SOCKS-passing method («متصل، داده رد نمی‌کند»).
+6. Bench 90 s (was 10 min); saved endpoints wiped only after the 2nd failure in 30 min (CacheStrikes).
+7. Free-config / engine trace probe stops when the trace is complete (TunCheck.Complete) — was waiting for server close → E102.
+8. Process.Exited watchdog only for the active engine; PoolTune check.
+
+## User-report table
+| Code | Meaning | Status in test2 |
+|---|---|---|
+| E316 | connect > 30 s (15 % → 35 % of events) | fixed: quick default, first wins, no floor, ≤6 concurrent, migration |
+| E312/E313 | restart after 3 s no-data / recovery CapReached | fixed: 30 s confirmed stall, one in-place restart, one shared budget |
+| E301 | dead tunnel | mitigated: aether keepalive defaults, no restart on network return, traffic counts as alive |
+| E404 | strays killed (dirty exit) | OPEN: needs dirty-exit telemetry to find the cause |
+| E203 | TUN up, no system traffic | fixed: 25/60 s windows, KeepLast SOCKS-passing method |
+| E405 | teardown incomplete | OPEN: teardown wait not changed |
+| E302/E303 | sing-box / engine died | watchdog only for active engine; death recovery unchanged |
+| E110 | Outline/Direct no strategy | unchanged (free-config E102 trace fix is related only by symptom) |
+
+## Mutants (local results, net8, sandbox)
+- 27 stale (pattern not found) were updated: racemutants.ps1 21 (recovery-*/e203c-* → file key `lh` = LinkHealth.cs via new
+  racetest LinkHealthSrc property; recovery-tun-stays-up/cap-keeps-tun/wait-before-tun-down/no-socks-check retargeted to the death path;
+  e203-* to 25/60 s; conntime-* retargeted or retired with killed replacements), stabmutants.ps1 4, uimutants.ps1 2.
+- Full runs then showed survivors caused by the new code; fixed: stab reconnect-cuts-psiphon-reestablish, route-cut-ignores-restart-gap,
+  route-cut-uncapped, stall-repair-on-one-failure (new/stricter stabtest checks; CutDue no longer double-checks the cap);
+  race phase1-*/no-phase1-cap/e102-late-first-waits/conntime-quick-floor-missing (unreachable quick-path code removed from
+  RaceJudge.Phase1End, replaced by quick-*-back mutants), e203-gate-ignores-speed (racetest slow SOCKS 8 s), conntime-quick-not-parsed,
+  conntime-min10-title (equivalent, replaced). ALL STABILITY MUTANTS KILLED locally; the 6 new race mutants killed; a full race re-run was
+  in progress at handoff. uimutants (net48 WinForms) only runnable in CI. Other suites (bpb/cf/free/fenixtor/pool/…) not re-run locally.
+
+## Remaining steps
+1. Push a CI-triggering commit (this one is [skip ci]; e.g. re-touch NEXT.md without [skip ci] or the next fix) → watch ALL jobs.
+2. Fix real failures with minimal commits; if the same failure loops more than twice, stop and report.
+3. Real-app checks to watch: scankindtest.ps1 (quick: X ≈ T1, pick ≤ T1 + 4 s, no phase 2; full: ≤ 3 finalists; methods.txt gets
+   `defaults=13`), guitest (now runs with quick default; dead-tunnel check relies on E301 text), uitest (quick default + migration),
+   torlive (lyrebird launched; report obfs4/snowflake bootstrap %), Guardian reachability log (guardian-reach.log in test-logs).
+4. When green: app log must show 0.13.0+<sha>; unwrap artifact RahVPN-0.13.0-Windows-x64 → RahVPN-0.13.0-test2-Windows-x64.zip,
+   give sha256; update this file with [skip ci] (run URL, sha, torlive %, Guardian result).
+
+## Previous (0.13.0 first green)
 State: 0.13.0 DONE — one full green CI.
 - Green run: https://github.com/godplayerat-debug/RahVPN/actions/runs/51725479687 (commit fa7c641, 2026-12-25 08:05–09:00 Tehran).
   All 11 jobs success: build-test, unit-go, unit-race, unit-stab, unit-cf, unit-free, unit-fenixtor, worker-test, windows-arm64, windows-universal, suite-report.

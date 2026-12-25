@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 
 namespace Rah { static class P {
 	static int fail;
+	static bool Do(Action a) { a(); return true; }
 	static void Ok(string name, bool cond, string detail = "")
 	{
 		Console.WriteLine($"{(cond ? "OK  " : "FAIL")} {name}{(detail.Length > 0 ? ": " + detail : "")}");
@@ -336,11 +337,14 @@ namespace Rah { static class P {
 		}
 		// ── REPRO: اولین وصل‌شده کند است، سومی سریع؛ برنده باید سریع‌ترین باشد ──
 		{
-			var j = new RaceJudge(false);
+			// 0.13.0-test2: quick scan (default) = first good method wins at once; the comparison below is the chosen full scan
+			var q = new RaceJudge(false); q.Connected("gool", false, S(1));
+			Ok("REPRO 0.13.0-test2 quick scan (default): phase 1 ends at the first connect (first good method wins, no 9 s minimum)", q.Phase1End == S(1) && q.Budget.Finalists == 1, q.Phase1End?.ToString());
+			var j = new RaceJudge(false, RaceBudget.Of(30, 0, true));
 			var slow = j.Connected("gool", false, S(1)); slow.Ping = 450;
 			var fast = j.Connected("wg", false, S(6)); fast.Ping = 90;
 			var mid = j.Connected("masque", false, S(7)); mid.Ping = 120;
-			Ok("phase1 lasts 9 s even when one method connects at 1 s", j.Phase1End == S(9), j.Phase1End?.ToString());
+			Ok("full scan: phase 1 keeps the others trying (3 families → to 20.5 s) even when one connects at 1 s", j.Phase1End == TimeSpan.FromSeconds(20.5), j.Phase1End?.ToString());
 			var f = j.PickFinalists();
 			Ok("finalists = top 3 by ping", f.Count == 3 && f[0] == fast && f[1] == mid && f[2] == slow, string.Join(",", f.Select(e => e.Name)));
 			j.Scored(slow, Rep(420, 12)); j.Scored(fast, Rep(110, 14)); j.Scored(mid, Rep(140, 13));
@@ -349,7 +353,7 @@ namespace Rah { static class P {
 		}
 		// ── یک بهترین برای هر خانواده (WireGuard: wg / wg-nat64 / wg-psiphon) ──
 		{
-			var j = new RaceJudge(false);
+			var j = new RaceJudge(false, RaceBudget.Of(30, 0, true));
 			var a = j.Connected("wg", false, S(2)); a.Ping = 300;
 			var b = j.Connected("wg-nat64-de", true, S(3)); b.Ping = 80;
 			var c = j.Connected("wg-psiphon", true, S(4)); c.Ping = 200;
@@ -366,7 +370,7 @@ namespace Rah { static class P {
 			var j = new RaceJudge(false);
 			Ok("no phase1 end before any connect", j.Phase1End == null);
 			j.Connected("psiphon", true, S(12));
-			Ok("late first connect → +3 s", j.Phase1End == S(15), j.Phase1End?.ToString());
+			Ok("late first connect → picked at once (quick scan: first good method wins)", j.Phase1End == S(12), j.Phase1End?.ToString());
 			var j2 = new RaceJudge(false); j2.Connected("psiphon", true, S(20));
 			Ok("30 s budget: first connect after the 18 s phase-1 cap ends phase 1 at once", j2.Phase1End == S(20), j2.Phase1End?.ToString());
 		}
@@ -417,7 +421,7 @@ namespace Rah { static class P {
 			j.Scored(ir, Rep(90, 10), 256000, 300); j.Scored(fo, Rep(220, 10), 256000, 600);
 			Ok("REPRO 0.11.6: a reasonably close foreign exit beats a faster Iranian one", j.Winner(new List<RaceJudge.Entry> { ir, fo }) == fo, $"ir={ir.Score:0} fo={fo.Score:0}");
 			// ۲) خارجی‌ها پینگ بالاتری دارند و قبلاً به مرحلهٔ ۲ نمی‌رسیدند (سه نامزد = سه خانوادهٔ ایرانیِ سریع‌تر)
-			var k = new RaceJudge(true);
+			var k = new RaceJudge(true, RaceBudget.Of(30, 0, true));
 			var a = k.Connected("wg", false, S(1)); a.Ping = 50;
 			var b = k.Connected("masque", false, S(1.5)); b.Ping = 70;
 			var c = k.Connected("gool", false, S(2)); c.Ping = 80;
@@ -517,7 +521,7 @@ namespace Rah { static class P {
 			Ok("REPRO E301 route cut: the auto-reconnect race does not run wg-nat64-fi (and so cannot pick it)", !kept.Contains("wg-nat64-fi") && Race(kept).Name != "wg-nat64-fi"
 				&& skipped.SequenceEqual(new[] { "wg-nat64-fi" }) && !allCut, $"{string.Join(",", kept)} → {Race(kept).Name}");
 			Ok("only the cut method is left out (its NAT64 siblings and other families still race)", kept.Count == auto.Count - 1 && kept.Contains("wg-nat64-de") && kept.Contains("masque-nat64-fi"));
-			Ok("cooldown 10 minutes: still out at 9:59, back at 10:00", RouteCuts.CooldownSec == 600 && book.Active("wifi-1", S(100 + 599)).Contains("wg-nat64-fi") && !book.Active("wifi-1", S(100 + 600)).Contains("wg-nat64-fi"));
+			Ok("REPRO 0.13.0-test2 bench 90 s (was 10 min): still out at 89 s, back at 90 s", RouteCuts.CooldownSec == 90 && book.Active("wifi-1", S(100 + 89)).Contains("wg-nat64-fi") && !book.Active("wifi-1", S(100 + 90)).Contains("wg-nat64-fi"));
 			var b2 = new RouteCuts(); b2.Cut("wg-nat64-fi", "wifi-1", S(0));
 			Ok("other physical network (Wi-Fi → mobile): not left out; unknown uplink counts as the same network", !b2.Active("mobile-2", S(5)).Contains("wg-nat64-fi") && b2.Active(null, S(5)).Contains("wg-nat64-fi"));
 			var b3 = new RouteCuts(); foreach (var n in new[] { "wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk" }) b3.Cut(n, null, S(0));
@@ -582,11 +586,11 @@ namespace Rah { static class P {
 		}
 		// ── 0.11.6 exit-prefs (مورد ۴): «نوع اتصال» — اسکن کامل تا زمان تعیین‌شده / اسکن سریع و اتصال سریع ──
 		{
-			Ok("scan kind (0.12.0-conn-time): default full; «full»/«quick» parsed; anything else the default; round trip", ScanKind.Default == true && ScanKind.Parse("full") && ScanKind.Parse(" FULL ") && !ScanKind.Parse("quick") && !ScanKind.Parse(" Quick ") && ScanKind.Parse(null) && ScanKind.Parse("x")
+			Ok("REPRO scan kind (0.13.0-test2): default quick again; «full»/«quick» parsed; anything else the default; round trip", ScanKind.Default == false && ScanKind.Parse("full") && ScanKind.Parse(" FULL ") && !ScanKind.Parse("quick") && !ScanKind.Parse(" Quick ") && !ScanKind.Parse(null) && !ScanKind.Parse("x")
 				&& ScanKind.Parse(ScanKind.Format(true)) && !ScanKind.Parse(ScanKind.Format(false)));
 			Ok("scan kind titles (Persian)", ScanKind.Title(true) == "اسکن کامل تا زمان تعیین‌شده" && ScanKind.Title(false) == "اسکن سریع و اتصال سریع");
 			var quick = RaceBudget.Of(30); var full = RaceBudget.Of(30, 0, true);
-			Ok("quick (default) unchanged: phase 1 ends 3 s after the first connect, min 9 s", quick.Phase1End(S(5)) == S(9) && quick.Phase1End(S(8)) == S(11) && !quick.Full, quick.Phase1End(S(5)).ToString());
+			Ok("quick (default): phase 1 ends at the first connect (first good method wins)", quick.Phase1End(S(5)) == S(5) && quick.Phase1End(S(8)) == S(8) && !quick.Full && quick.HoldBeforePick(S(1)) == TimeSpan.Zero, quick.Phase1End(S(5)).ToString());
 			Ok("REPRO full: two families connected → phase 1 runs until the scan time minus a full phase 2 (30 s → 20.5 s), not 3 s after the first", full.Phase1End(S(5), 2) == TimeSpan.FromSeconds(20.5), full.Phase1End(S(5), 2).ToString());
 			foreach (int T in new[] { 10, 20, 30 })
 			{
@@ -601,10 +605,10 @@ namespace Rah { static class P {
 			}
 			Ok("full: every level keeps its total and a full phase 2", true);
 			Ok("full unlimited: waits up to 60 s after the first connect for the rest", RaceBudget.Of(0, 0, true).Phase1End(S(5)) == S(65));
-			Ok("REPRO full: more finalists measured (5, quick 3)", full.Finalists == 5 && quick.Finalists == 3);
+			Ok("REPRO 0.13.0-test2: full compares at most 3 (was 5), quick one (first good wins)", full.Finalists == 3 && quick.Finalists == 1 && RaceBudget.Of(10, 0, true).Finalists == 2 && RaceBudget.Of(0, 0, true).Finalists == 3);
 			var j = new RaceJudge(false, full);
 			foreach (var (n, p) in new[] { ("wg", 50), ("masque", 60), ("gool", 70), ("psiphon", 200), ("direct-pure", 80), ("outline-pure", 90) }) { var e = j.Connected(n, false, S(1)); e.Ping = p; }
-			Ok("full: judge sends 5 families to phase 2", j.PickFinalists().Count == 5 && new RaceJudge(false, quick).PickFinalists().Count == 0);
+			Ok("full: judge sends 3 families to phase 2", j.PickFinalists().Count == 3 && new RaceJudge(false, quick).PickFinalists().Count == 0);
 		}
 		// ── 0.11.5: REPRO اجرای ۴ (0.11.4): یک درخواست گیرکرده از ۴ نمونه نباید ۲۵۰ امتیاز جریمه بگیرد ──
 		{
@@ -717,7 +721,7 @@ namespace Rah { static class P {
 				&& RaceBudget.Of(30, 0, true).PickNotBefore == TimeSpan.FromSeconds(29.5) && RaceBudget.Of(30, 0, false).PickNotBefore == TimeSpan.Zero && RaceBudget.Of(0, 0, true).PickNotBefore == TimeSpan.Zero);
 			Ok("REPRO full: every method finished early (all done at 4 s, phase 2 ends 7 s) → the pick still waits until the scan time", b10.HoldBeforePick(S(7)) == TimeSpan.FromSeconds(2.5) && RaceBudget.Of(30, 0, true).HoldBeforePick(S(12)) == TimeSpan.FromSeconds(17.5));
 			Ok("full: nothing connected until the scan time → first connected is picked at once (no hold)", b10.HoldBeforePick(S(24)) == TimeSpan.Zero && b10.Phase1End(S(24)) == S(24));
-			Ok("quick + old «خودکار»: no hold, phase 1 unchanged (3 s after the first, min 3 at 10 s)", RaceBudget.Of(10, 0, false).HoldBeforePick(S(4)) == TimeSpan.Zero && RaceBudget.Of(10, 0, false).Phase1End(S(2)) == S(3) && RaceBudget.Of(30).Phase1End(S(5), 2) == S(9));
+			Ok("quick + «خودکار»: no hold, phase 1 ends at the first connect", RaceBudget.Of(10, 0, false).HoldBeforePick(S(4)) == TimeSpan.Zero && RaceBudget.Of(10, 0, false).Phase1End(S(2)) == S(2) && RaceBudget.Of(30).Phase1End(S(5), 2) == S(5));
 			Ok("full, one family: phase 1 runs to the scan time minus the ping wait (10 → 9, 20 → 18.5, 30 → 28)", b10.Phase1End(S(2)) == S(9) && RaceBudget.Of(20, 0, true).Phase1End(S(2)) == TimeSpan.FromSeconds(18.5) && RaceBudget.Of(30, 0, true).Phase1End(S(2)) == S(28));
 			var j2 = new RaceJudge(false, RaceBudget.Of(30, 0, true)); j2.Connected("masque", false, S(2)); var before = j2.Phase1End.Value; j2.Connected("wg", false, S(4));
 			Ok("full: a second family moves phase 1 back to make room for phase 2 (28 → 20.5)", before == S(28) && j2.Phase1End.Value == TimeSpan.FromSeconds(20.5), $"{before.TotalSeconds} → {j2.Phase1End.Value.TotalSeconds}");
@@ -731,19 +735,18 @@ namespace Rah { static class P {
 					}
 			Ok("full: every level, first-connect time and family count picks at the scan time, within the cap", true);
 			// connect-time setting («مهلت اتصال»): + 10 s, 15 s, «خودکار (حداقل ۱۰ ثانیه)» (default); the old «خودکار» kept
-			Ok("connect wait options: auto-min-10 (default), auto, 10, 15, 30, 60, 90, 120, 180", ConnectWait.Options.SequenceEqual(new[] { ConnectWait.AutoMin10, 0, 10, 15, 30, 60, 90, 120, 180 }) && ConnectWait.Default == ConnectWait.AutoMin10
-				&& ConnectWait.Valid(10) == 10 && ConnectWait.Valid(15) == 15 && ConnectWait.Valid(0) == 0 && ConnectWait.Valid(-10) == -10 && ConnectWait.Valid(-5) == ConnectWait.Default);
-			Ok("connect wait titles + «پیش‌فرض:» on the default only", ConnectWait.Title(-10) == "خودکار (حداقل ۱۰ ثانیه)" && ConnectWait.MenuTitle(-10) == "پیش‌فرض: خودکار (حداقل ۱۰ ثانیه)"
-				&& ConnectWait.MenuTitle(0) == "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" && ConnectWait.MenuTitle(15) == "15 ثانیه" && ConnectWait.MenuTitle(10) == "10 ثانیه",
+			// 0.13.0-test2 (owner 2026-12-25): «خودکار» is the default again; the «حداقل ۱۰ ثانیه» option and its pick floor are gone (a saved ‎-10 reads as «خودکار»)
+			Ok("connect wait options: auto (default), 10, 15, 30, 60, 90, 120, 180", ConnectWait.Options.SequenceEqual(new[] { 0, 10, 15, 30, 60, 90, 120, 180 }) && ConnectWait.Default == ConnectWait.Auto
+				&& ConnectWait.Valid(10) == 10 && ConnectWait.Valid(15) == 15 && ConnectWait.Valid(0) == 0 && ConnectWait.Valid(-10) == ConnectWait.Auto && ConnectWait.Valid(-5) == ConnectWait.Default);
+			Ok("connect wait titles + «پیش‌فرض:» on the default only", ConnectWait.MenuTitle(0) == "پیش‌فرض: خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" && ConnectWait.MenuTitle(15) == "15 ثانیه" && ConnectWait.MenuTitle(10) == "10 ثانیه",
 				string.Join(" | ", ConnectWait.Options.Select(ConnectWait.MenuTitle)));
-			Ok("scan kind menu: «پیش‌فرض: اسکن کامل تا زمان تعیین‌شده», quick without the prefix", ScanKind.MenuTitle(true) == "پیش‌فرض: اسکن کامل تا زمان تعیین‌شده" && ScanKind.MenuTitle(false) == "اسکن سریع و اتصال سریع");
+			Ok("scan kind menu: «پیش‌فرض: اسکن سریع و اتصال سریع», full without the prefix", ScanKind.MenuTitle(false) == "پیش‌فرض: اسکن سریع و اتصال سریع" && ScanKind.MenuTitle(true) == "اسکن کامل تا زمان تعیین‌شده");
 			var m10 = RaceBudget.Of(30, ConnectWait.AutoMin10, false); var a0 = RaceBudget.Of(30, 0, false);
-			Ok("REPRO auto-min-10 (quick, 30 s): first at 1 s → the pick never before second 10", m10.PickNotBefore == S(10) && m10.HoldBeforePick(S(7)) == S(3) && a0.HoldBeforePick(S(7)) == TimeSpan.Zero);
-			Ok("auto-min-10 (quick, 10 s scan): one family → phase 1 to 9.5, pick at 10", RaceBudget.Of(10, ConnectWait.AutoMin10, false).Phase1End(S(1)) == TimeSpan.FromSeconds(9.5) && RaceBudget.Of(10, ConnectWait.AutoMin10, false).HoldBeforePick(TimeSpan.FromSeconds(9.5)) == TimeSpan.FromSeconds(0.5)
-				&& RaceBudget.Of(10, 0, false).Phase1End(S(1)) == S(3));
-			Ok("auto-min-10 keeps the auto upper limits (90 / hybrid 150 / Outline 180) and the attempt cap", m10.GiveUpAt(Mode.Auto) == S(90) && m10.GiveUpAt(Mode.Hybrid) == S(150) && m10.GiveUpAt(Mode.Outline) == S(180) && m10.AttemptCap(Mode.Outline) == a0.AttemptCap(Mode.Outline));
-			Ok("auto-min-10: nothing connected before 10 s → first connected picked at once", m10.HoldBeforePick(S(12)) == TimeSpan.Zero && m10.HoldBeforePick(TimeSpan.FromSeconds(10.2)) == TimeSpan.Zero);
-			Ok("auto-min-10 + full 10 s: the floor is second 10 (higher of the two); one family keeps trying until 9.5", RaceBudget.Of(10, ConnectWait.AutoMin10, true).PickNotBefore == S(10) && RaceBudget.Of(10, ConnectWait.AutoMin10, true).Phase1End(S(2)) == TimeSpan.FromSeconds(9.5));
+			Ok("REPRO 0.13.0-test2 no 10 s pick floor: a saved ‎-10 picks at the first connect (was: held until second 10)", m10.PickNotBefore == TimeSpan.Zero && m10.HoldBeforePick(S(1)) == TimeSpan.Zero && m10.Phase1End(S(1)) == S(1) && ConnectWait.MinPickSec(ConnectWait.AutoMin10) == 0);
+			Ok("REPRO 0.13.0-test2 RaceBudget table: quick picks at the first connect for every scan time and connect wait",
+				new[] { 10, 20, 30, 0 }.All(T => ConnectWait.Options.Append(ConnectWait.AutoMin10).All(w => { var b = RaceBudget.Of(T, w, false); return new[] { 0.5, 2, 5, 12 }.All(f => b.Phase1End(S(f)) == S(f) && b.HoldBeforePick(S(f)) == TimeSpan.Zero) && b.Finalists == 1; })));
+			Ok("auto keeps its upper limits (90 / hybrid 150 / Outline 180) and the attempt cap", m10.GiveUpAt(Mode.Auto) == S(90) && m10.GiveUpAt(Mode.Hybrid) == S(150) && m10.GiveUpAt(Mode.Outline) == S(180) && m10.AttemptCap(Mode.Outline) == a0.AttemptCap(Mode.Outline));
+			Ok("full 10 s keeps its scan-time floor (a chosen full scan still compares); one family keeps trying until 9", RaceBudget.Of(10, ConnectWait.Auto, true).PickNotBefore == TimeSpan.FromSeconds(9.5) && RaceBudget.Of(10, ConnectWait.Auto, true).Phase1End(S(2)) == S(9));
 			Ok("connect wait 10 / 15 s: a 10 s scan gives up at 10 / 15 s; unlimited scan at 10 / 15 s; no pick floor", RaceBudget.Of(10, 10).GiveUpAt(Mode.Auto) == S(10) && RaceBudget.Of(10, 15).GiveUpAt(Mode.Hybrid) == S(15)
 				&& RaceBudget.Of(0, 15).GiveUpAt(Mode.Auto) == S(15) && RaceBudget.Of(0, 10).ConnectDeadline(Mode.Outline) == S(10) && RaceBudget.Of(30, 15).PickNotBefore == TimeSpan.Zero);
 			Ok("connect wait 15 s never ends before the 30 s scan time", RaceBudget.Of(30, 15).GiveUpAt(Mode.Auto) == TimeSpan.FromSeconds(29.5));
@@ -756,7 +759,8 @@ namespace Rah { static class P {
 			Ok("wiring: the race budget gets the user's connect wait and scan kind", eng.Contains("new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds, Methods.FullScan)"));
 			Ok("wiring: menus label the defaults («پیش‌فرض:»)", mf.Contains("new ToolStripMenuItem(ConnectWait.MenuTitle(o))") && mf.Contains("new ToolStripMenuItem(ScanKind.MenuTitle(f))") && mf.Contains("SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)"));
 			Ok("wiring: settings default to the new defaults and keep a saved value", me.Contains("internal static int ConnectSeconds = ConnectWait.Default;") && me.Contains("internal static bool FullScan = ScanKind.Default;")
-				&& me.Contains("case \"connect.wait\": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;") && me.Contains("case \"scan.kind\": FullScan = ScanKind.Parse(v); break;"));
+				&& me.Contains("case \"connect.wait\": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;") && me.Contains("case \"scan.kind\": FullScan = ScanKind.Parse(v); sawFull = FullScan; break;")
+				&& me.Contains("if (migrate && sawFull) FullScan = ScanKind.Default;"));
 		}
 		// ── 0.11.5: TunGate — اینترنت سیستم پیش از وصل شدن قطع نمی‌شود ──
 		{
@@ -816,29 +820,31 @@ namespace Rah { static class P {
 			// field log 2026-12-20 11:12–11:49: SOCKS test 0.4–1.8 s, then one round in the fixed 8 s window, in-tunnel DNS (sing-box DoH via
 			// the engine, 10 s exchange timeout) not yet answered → E203 «close other proxies» on every method
 			Ok("e203: base window above sing-box's 10 s DNS exchange timeout (was 8 s)", PostTun.BaseMs > 10000 && PostTun.WindowMs(0, 400) == PostTun.BaseMs, PostTun.WindowMs(0, 400) + " ms");
-			Ok("e203: window never above 20 s", PostTun.MaxMs == 20000 && PostTun.WindowMs(PostTun.PsiphonFloorMs, 60000) == 20000 && PostTun.WindowMs(0, 30000) == 20000);
-			Ok("e203: Psiphon floor 20 s, Outline/Direct engine and Hybrid 15 s, others the base",
-				PostTun.FloorMs(true, false) == 20000 && PostTun.FloorMs(true, true) == 20000 && PostTun.FloorMs(false, true) == 15000 && PostTun.FloorMs(false, false) == PostTun.BaseMs);
-			Ok("e203: REPRO Psiphon gets 20 s even with a fast SOCKS test (field: psiphon-nl SOCKS 0.4 s, failed in 8 s)", PostTun.WindowMs(PostTun.FloorMs(true, false), 400) == 20000);
-			Ok("e203: slow SOCKS test scales the window (3 × measured + 4 s)", PostTun.WindowMs(0, 3000) == 13000 && PostTun.WindowMs(0, 5000) == 19000 && PostTun.WindowMs(PostTun.EngineFloorMs, 4000) == 16000,
-				$"{PostTun.WindowMs(0, 3000)} / {PostTun.WindowMs(0, 5000)} / {PostTun.WindowMs(PostTun.EngineFloorMs, 4000)}");
-			Ok("e203: the gate's own cap is 20 s", TunGate<string, string>.PostTunMaxMs == 20000);
+			// 0.13.0-test2 (C2, owner 2026-12-25): 0.10.6's windows again — 25 s, 60 s over Psiphon (was 12–20 s)
+			Ok("REPRO 0.13.0-test2: data-check window 25 s, never above 60 s", PostTun.BaseMs == 25000 && PostTun.MaxMs == 60000 && PostTun.WindowMs(PostTun.PsiphonFloorMs, 90000) == 60000 && PostTun.WindowMs(0, 30000) == 60000);
+			Ok("e203: Psiphon floor 60 s, Outline/Direct engine and Hybrid 25 s, others the base 25 s",
+				PostTun.FloorMs(true, false) == 60000 && PostTun.FloorMs(true, true) == 60000 && PostTun.FloorMs(false, true) == 25000 && PostTun.FloorMs(false, false) == PostTun.BaseMs);
+			Ok("REPRO 0.13.0-test2: Psiphon gets 60 s even with a fast SOCKS test (field: psiphon-nl SOCKS 0.4 s, failed in 8 s)", PostTun.WindowMs(PostTun.FloorMs(true, false), 400) == 60000);
+			Ok("e203: slow SOCKS test scales the window (3 × measured + 4 s) above the 25 s base", PostTun.WindowMs(0, 3000) == 25000 && PostTun.WindowMs(0, 9000) == 31000 && PostTun.WindowMs(PostTun.EngineFloorMs, 10000) == 34000,
+				$"{PostTun.WindowMs(0, 3000)} / {PostTun.WindowMs(0, 9000)} / {PostTun.WindowMs(PostTun.EngineFloorMs, 10000)}");
+			Ok("e203: the gate's own cap is 60 s", TunGate<string, string>.PostTunMaxMs == 60000);
 
 			var ev = new List<string>(); var windows = new Dictionary<string, int>(); var failed = new List<string>();
-			// «psi» passes only when its check gets ≥ 15 s (a slow Psiphon in the field); «slow» needs ≥ 12.5 s and its SOCKS test takes 3 s
-			var need = new Dictionary<string, int> { ["psi"] = 15000, ["slow"] = 12500, ["dead"] = int.MaxValue, ["fast"] = 0 };
+			// «psi» passes only when its check gets ≥ 15 s (a slow Psiphon in the field); «slow» needs ≥ 26 s and its SOCKS test takes 8 s
+			// (0.13.0-test2: 3 × 8 + 4 = 28 s is above the 25 s base, so only the speed rule gives it enough; was 3 s / 12.5 s under the 12 s base)
+			var need = new Dictionary<string, int> { ["psi"] = 15000, ["slow"] = 26000, ["dead"] = int.MaxValue, ["fast"] = 0 };
 			TunGate<string, string> Mk() => new TunGate<string, string>
 			{
-				PreVerify = async (c, t) => { if (c == "slow") await Task.Delay(3000, t); else await Task.Yield(); return c != "nosocks"; },
+				PreVerify = async (c, t) => { if (c == "slow") await Task.Delay(8000, t); else await Task.Yield(); return c != "nosocks"; },
 				StartTun = async (c, t) => { await Task.Yield(); ev.Add("start " + c); },
 				PostVerify = async (c, w, t) => { await Task.Yield(); windows[c] = w; return w >= need[c] ? "ok-" + c : null; },
 				StopTun = async () => { await Task.Yield(); ev.Add("stop"); }, Drop = c => ev.Add("drop " + c),
 				FloorMs = c => PostTun.FloorMs(c == "psi", false), OnDataFail = c => failed.Add(c),
 			};
 			var gp = Mk(); var rp = gp.RunAsync(new List<string> { "psi" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
-			Ok("e203: REPRO slow Psiphon whose data check needs 15 s now connects (the old fixed 8 s gave E203)", rp.Result == "ok-psi" && windows["psi"] == 20000 && gp.LastWindowMs == 20000, $"{(windows.TryGetValue("psi", out var wp) ? wp : -1)} ms");
+			Ok("e203: REPRO slow Psiphon whose data check needs 15 s now connects (the old fixed 8 s gave E203)", rp.Result == "ok-psi" && windows["psi"] == 60000 && gp.LastWindowMs == 60000, $"{(windows.TryGetValue("psi", out var wp) ? wp : -1)} ms");
 			var gs = Mk(); var rs = gs.RunAsync(new List<string> { "slow" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
-			Ok("e203: the gate scales the window by the measured SOCKS-test time (3 s → ≥ 12.5 s)", rs.Result == "ok-slow" && windows["slow"] >= 12900 && windows["slow"] <= 20000, $"{(windows.TryGetValue("slow", out var wsl) ? wsl : -1)} ms");
+			Ok("e203: the gate scales a slow method's window above the 25 s base (8 s SOCKS test → ≥ 28 s)", rs.Result == "ok-slow" && windows["slow"] >= 27900 && windows["slow"] <= 60000, $"{(windows.TryGetValue("slow", out var wsl) ? wsl : -1)} ms");
 			var gf = Mk(); var rf = gf.RunAsync(new List<string> { "fast" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
 			Ok("e203: a fast method keeps the base window", windows["fast"] == PostTun.BaseMs);
 			var gc = Mk(); var rc = gc.RunAsync(new List<string> { "psi" }, 8000, CancellationToken.None).Result;
@@ -1004,6 +1010,26 @@ namespace Rah { static class P {
 			var og = rg.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None).Result;
 			Ok("REPRO route-cut verdict during the recovery: check ends at once, no second engine try, TUN stays down (fresh race next)",
 				og == EngineRecovery.Outcome.EngineDown && restarts == 1 && !tun && !ev.Contains("start-tun") && swg.ElapsedMilliseconds < 1500, $"{swg.ElapsedMilliseconds} ms restarts={restarts}");
+			// 0.13.0-test2 (owner 2026-12-25, telemetry E312 «no data» restarts 3 s into a stall): a STALL restarts the engine in place, the TUN stays
+			ev.Clear(); tun = true; restarts = 0;
+			var ok1 = Mk(n => true, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, keepTun: true).Result;
+			Ok("REPRO 0.13.0-test2 stall recovery keeps the TUN: no stop-tun / start-tun, engine restarted, SOCKS then in-tunnel check → Recovered",
+				ok1 == EngineRecovery.Outcome.Recovered && tun && !ev.Contains("stop-tun") && !ev.Contains("start-tun") && ev.IndexOf("restart") >= 0 && ev.IndexOf("tun-ok") > ev.IndexOf("socks-ok"), string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var full = new RecoveryBudget(); for (int i = 0; i < RecoveryBudget.Max; i++) full.TryTake(T(i), out _);
+			var ok2 = Mk(n => true, () => true).RunAsync(full, T(10), CancellationToken.None, keepTun: true).Result;
+			Ok("stall over the shared cap: nothing touched (TUN up, no restart) → CapReached", ok2 == EngineRecovery.Outcome.CapReached && tun && ev.Count == 0, string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var ok3 = Mk(n => false, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, keepTun: true).Result;
+			Ok("stall: the restarted engine carries nothing → only then the TUN comes down (EngineDown)", ok3 == EngineRecovery.Outcome.EngineDown && !tun && ev.Last() == "stop-tun" && ev.IndexOf("stop-tun") > ev.IndexOf("restart"), string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var ok4 = Mk(n => true, () => false).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, keepTun: true).Result;
+			Ok("stall: in-tunnel check fails after the restart → TUN removed (TunDown)", ok4 == EngineRecovery.Outcome.TunDown && !tun && ev.Last() == "stop-tun" && !ev.Contains("start-tun"), string.Join(" > ", ev));
+			// ONE limiter: LinkHealth and the engine recovery take from the same RecoveryBudget (was two caps → up to 6 interruptions per 5 min)
+			var lh = new LinkHealth();
+			Ok("REPRO 0.13.0-test2 one shared cap: 2 recoveries + 1 fresh race fill it; a 4th action of either kind is refused",
+				lh.Budget.TryTake(T(0), out _) && lh.Budget.TryTake(T(1), out _) && lh.TakeAutoReconnect(T(2)) && !lh.TakeAutoReconnect(T(3)) && !lh.AutoReconnectAllowed(T(3)) && !lh.Budget.TryTake(T(4), out _)
+				&& lh.AutoReconnectAllowed(T(301)) && LinkHealth.MaxAutoReconnects == RecoveryBudget.Max);
 			// RestartArgs: try 0 = last good endpoint (--quick-reconnect even after a fresh-scan race), later tries rescan
 			string a0 = "--masque --bind 127.0.0.1:10900 --scan turbo -4 --no-quick-reconnect --fragment --config x";
 			Ok("REPRO restart try 0 reuses the last good endpoint (--no-quick-reconnect → --quick-reconnect)", EngineRecovery.RestartArgs(a0, 0) == a0.Replace("--no-quick-reconnect", "--quick-reconnect"), EngineRecovery.RestartArgs(a0, 0));
@@ -1029,17 +1055,18 @@ namespace Rah { static class P {
 				int iW = mf.IndexOf("async Task Watchdog()"), iDied = mf.IndexOf("if (h == Err.EngineDied && tunnel.Active != null)", iW), iRec = mf.IndexOf("await RecoverEngine(", iDied);
 				Ok("wiring: engine death → RecoverEngine (no in-place respawn under a live TUN, no engineRespawns)", iDied > iW && iRec > iDied && iRec < mf.IndexOf("if (h == Err.SingBoxDied", iDied) && !mf.Contains("engineRespawns"));
 				Ok("wiring: stall (LinkHealth RestartEngine) → RecoverEngine", mf.Contains("if (act == LinkHealth.Act.RestartEngine) {") && mf.IndexOf("await RecoverEngine(", mf.IndexOf("if (act == LinkHealth.Act.RestartEngine) {")) > 0);
-				int iR = mf.IndexOf("async Task RecoverEngine(string why)");
+				int iR = mf.IndexOf("async Task RecoverEngine(string why, bool stall = false)");
 				Ok("wiring: RecoverEngine runs EngineRecovery with the tunnel's steps and the shared budget", iR > 0 && mf.IndexOf("new EngineRecovery", iR) > iR && mf.Contains("StopTun = () => t.StopTunForRecovery(log)") && mf.Contains("VerifySocks = c => t.EngineSocksPassesAsync(c)")
 					&& mf.Contains("RestartEngine = (n, c) => Task.Run(() => { if (!t.RestartEngineOutside(log, n)) throw")
-					&& mf.Contains("StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c)") && mf.Contains("VerifyTun = c => t.TunPassesAsync(c)") && mf.Contains("rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token)"));
+					&& mf.Contains("StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c)") && mf.Contains("VerifyTun = c => t.TunPassesAsync(c)") && mf.Contains("rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token, keepTun: stall)") && mf.Contains("RecoveryBudget recBudget => health.Budget;"));
 				int iOk = mf.IndexOf("if (o == EngineRecovery.Outcome.Recovered)", iR), iOn = mf.IndexOf("SetState(State.On", iR);
 				Ok("wiring: «connected» after a recovery only on Recovered (after both data checks)", iOk > iR && iOn > iOk && mf.IndexOf("SetState(State.Reconnecting", iR) < iOk);
 				int iTd = mf.IndexOf("async Task TeardownAsync("), iCancel = mf.IndexOf("rc?.Cancel()", iTd), iWait = mf.IndexOf("await Task.WhenAny(rt, Task.Delay(15000))", iTd), iTear = mf.IndexOf("t.Teardown(", iTd);
 				Ok("wiring: teardown cancels a running recovery and waits for it before tearing the tunnel down", iTd > 0 && iCancel > iTd && iWait > iCancel && iTear > iWait);
-				Ok("wiring: TUN up is not «connected» (TunReady shows connecting/reconnecting); no KeepLast / StartedWithoutData",
+				Ok("wiring: TUN up is not «connected» (TunReady shows connecting/reconnecting); 0.13.0-test2 KeepLast → health starts in «no data»",
 					mf.Contains("t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting,")
-					&& !eng.Contains("KeepLast") && !eng.Contains("StartedWithoutData") && !mf.Contains("StartedWithoutData") && mf.Contains("health.Begin(false, healthClock.Elapsed,"));
+					&& eng.Contains("KeepLast = c => (lastV?.Why ?? \"\").StartsWith(TunCheck.CritExit, StringComparison.Ordinal) ? null : (lastV?.Last ?? c.Trace),")
+					&& eng.Contains("StartedNoData = gate.KeptWithoutData;") && mf.Contains("health.Begin(t0.StartedNoData, healthClock.Elapsed,"));
 				Ok("wiring: recovery engine restart has no TUN requirement and the SOCKS check uses the engine's port",
 					eng.Contains("internal bool RestartEngineOutside(IProgress<string> log, int attempt = 0)") && eng.Contains("return RaceProbe.EndToEndAsync(a.Port, TunGate<Candidate, Trace>.PreVerifyMs, ct);") && !eng.Contains("internal bool RestartEngine(IProgress<string> log)"));
 				// 0.12.0-test fast recovery wiring
@@ -1047,9 +1074,10 @@ namespace Rah { static class P {
 				int iE = eng.IndexOf("p.EnableRaisingEvents = true;", iProc), iX = eng.IndexOf("p.Exited += (s, e) => { try { AnyExited?.Invoke(name); } catch { } };", iProc);
 				Ok("REPRO wiring: engine / sing-box exit is an event (EnableRaisingEvents + Exited → Proc.AnyExited) set before Start",
 					iProc > 0 && iE > iProc && iE < iStart && iX > iProc && iX < iStart);
-				Ok("REPRO wiring: a process exit runs the watchdog at once (UI thread, only while connected and idle); unsubscribed on close",
+				Ok("REPRO wiring: a process exit runs the watchdog at once (UI thread via BeginInvoke, only while connected, idle and watching, only for the active engine / sing-box); unsubscribed on close",
 					mf.Contains("Proc.AnyExited += OnProcExited;") && mf.Contains("Proc.AnyExited -= OnProcExited;")
-					&& mf.Contains("void OnProcExited(string name) => UiPost(() => { if (tunnel != null && wantConnected && !busy && !recovering) _ = Guard(\"نگهبان\", Watchdog); });"));
+					&& mf.Contains("void OnProcExited(string name) => UiPost(() => { if (tunnel != null && wantConnected && !busy && !recovering && watch.Enabled && tunnel.IsActiveProc(name)) _ = Guard(\"نگهبان\", Watchdog); });")
+					&& mf.Contains("void UiPost(Action a) { if (IsDisposed || !IsHandleCreated) return; try { BeginInvoke(a); } catch { } }"));
 				int iRs = eng.IndexOf("internal void Restart(int attempt = 0)");
 				Ok("wiring: restart try reaches the engine args (last good endpoint first)", iRs > 0 && eng.Contains("a.Restart(attempt);") && eng.IndexOf("args = EngineRecovery.RestartArgs(args, attempt);", iRs) > iRs
 					&& eng.IndexOf("args = EngineRecovery.RestartArgs(args, attempt);", iRs) < eng.IndexOf("proc = new Proc(Paths.Engine(exe), args, \"aether-\" + Name);", iRs));
@@ -1141,6 +1169,64 @@ namespace Rah { static class P {
 			var w = j.Winner(fin);
 			Ok("end-to-end: measured fastest wins over first connected", w == eFast, w?.Name);
 			cts.Cancel();
+		}
+		// ── 0.13.0-test2: TunGate keeps the last method (C2), cache strikes (D4), Auto cap + network win history (C1), sequential bandwidth ──
+		{
+			var ev = new List<string>(); var dataFail = new List<string>();
+			TunGate<string, string> G(Func<string, string> keep) => new TunGate<string, string>
+			{
+				PreVerify = async (c, t) => { await Task.Yield(); return c != "nosocks"; },
+				StartTun = async (c, t) => { await Task.Yield(); ev.Add("start " + c); },
+				PostVerify = async (c, w, t) => { await Task.Yield(); return c == "good" ? "ok-" + c : null; },
+				StopTun = async () => { await Task.Yield(); ev.Add("stop"); }, Drop = c => ev.Add("drop " + c), OnDataFail = c => dataFail.Add(c), KeepLast = keep,
+			};
+			var g1 = G(c => "kept-" + c); var r1 = g1.RunAsync(new List<string> { "a", "b" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
+			Ok("REPRO 0.13.0-test2 KeepLast: the last method whose own SOCKS test passed stays up without a passed data check (no E203, no teardown)",
+				r1.Cand == "b" && r1.Result == "kept-b" && g1.KeptWithoutData && ev.SequenceEqual(new[] { "start a", "stop", "drop a", "start b" }) && dataFail.SequenceEqual(new[] { "a" }), string.Join(" > ", ev));
+			ev.Clear(); dataFail.Clear();
+			var g2 = G(c => null); var r2 = g2.RunAsync(new List<string> { "a" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
+			Ok("KeepLast null (a leak) → torn down as before", r2.Result == null && !g2.KeptWithoutData && ev.Contains("stop") && ev.Contains("drop a"), string.Join(" > ", ev));
+			ev.Clear(); dataFail.Clear();
+			var g3 = G(c => "kept-" + c); var r3 = g3.RunAsync(new List<string> { "a", "nosocks" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
+			Ok("KeepLast never keeps a method while another candidate is left, nor one whose SOCKS test failed", r3.Result == null && !g3.KeptWithoutData, string.Join(" > ", ev));
+			ev.Clear(); dataFail.Clear();
+			var g4 = G(c => "kept-" + c); var r4 = g4.RunAsync(new List<string> { "good" }, TunGate<string, string>.PostTunMaxMs, CancellationToken.None).Result;
+			Ok("a passing method is connected normally (not «kept»)", r4.Result == "ok-good" && !g4.KeptWithoutData);
+
+			var cs = new CacheStrikes(); var t0 = TimeSpan.FromSeconds(100);
+			Ok("REPRO 0.13.0-test2 one failure never wipes the saved endpoints; the second within 30 min does",
+				!cs.Hit("wg", "wifi", t0) && cs.Count("wg", "wifi") == 1 && cs.Hit("wg", "wifi", t0 + TimeSpan.FromSeconds(60)) && cs.Count("wg", "wifi") == 0);
+			Ok("strikes are per network and per method; a success forgives; old strikes expire",
+				!cs.Hit("wg", "wifi", t0) && !cs.Hit("wg", "lte", t0) && !cs.Hit("masque", "wifi", t0) && Do(() => cs.Ok("wg", "wifi")) && !cs.Hit("wg", "wifi", t0 + TimeSpan.FromSeconds(1))
+				&& !cs.Hit("masque", "wifi", t0 + TimeSpan.FromSeconds(CacheStrikes.WindowSec + 1)));
+
+			var names = new List<string> { "wg", "masque", "gool", "mim", "psiphon", "psiphon-nl", "warp-psiphon", "wg-psiphon", "masque-h3", "outline-psiphon" };
+			var lines = MethodHistory.Won(MethodHistory.Won(MethodHistory.Won(new string[0], "wifi", "psiphon-nl", 100), "wifi", "psiphon-nl", 200), "wifi", "masque-h3", 300);
+			lines = MethodHistory.Won(lines, "lte", "wg", 400);
+			var rk = MethodHistory.Rank(names, lines, "wifi");
+			Ok("REPRO 0.13.0-test2 Auto order: this network's winners first (most wins, then latest), the rest in race order",
+				rk[0] == "psiphon-nl" && rk[1] == "masque-h3" && rk[2] == "wg" && rk[3] == "masque" && rk.Count == names.Count, string.Join(",", rk));
+			var sp = MethodHistory.Split(rk, true); var sp2 = MethodHistory.Split(rk, false);
+			Ok("REPRO 0.13.0-test2 Auto cap: at most 6 methods at once, the rest queued; other modes run all",
+				MethodHistory.MaxConcurrent == 6 && sp.Now.Count == 6 && sp.Queue.Count == names.Count - 6 && sp.Now[0] == "psiphon-nl" && sp2.Now.Count == names.Count && sp2.Queue.Count == 0);
+			var many = new List<string>(); for (int i = 0; i < 100; i++) many = MethodHistory.Won(many, "n" + i, "wg", i);
+			Ok("win file stays small (newest 40 lines) and ignores junk", many.Count == MethodHistory.Keep && MethodHistory.Parse(new[] { "x", "wifi|wg|z|1", "wifi|wg|2|5" }, "wifi")["wg"].N == 2);
+			Ok("REPRO 0.13.0-test2 phase 2: downloads one finalist at a time, each at least 1 s of the bandwidth time", RaceJudge.BwSliceMs(4000, 3) == 1333 && RaceJudge.BwSliceMs(1300, 2) == 1000 && RaceJudge.BwSliceMs(4000, 0) == 4000);
+			Ok("REPRO 0.13.0-test2 PoolTune floor covers the capped race (6 engines + helpers + 3 scanners + sing-box, 2 blocked readers each)", PoolTune.Needed(40) >= (MethodHistory.MaxConcurrent * 3 + 3 + 1) * PoolTune.PerEngine);
+
+			string root2 = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+			while (root2 != null && !System.IO.File.Exists(System.IO.Path.Combine(root2, "src/app/Rah/Engines.cs"))) root2 = System.IO.Path.GetDirectoryName(root2);
+			var e2 = ReadSrc(root2, "src/app/Rah/Engines.cs").Replace("\r", ""); var m2 = ReadSrc(root2, "src/app/Rah/MainForm.cs").Replace("\r", "");
+			Ok("wiring: Auto cap + queue (a free slot starts the next queued method)", e2.Contains("if (mode == Mode.Auto && all.Count > MethodHistory.MaxConcurrent)") && e2.Contains("var nx = queued[0]; queued.RemoveAt(0); started.Add(nx);")
+				&& e2.Contains("Cleanup.DisposeAll(started.Concat(queued).Distinct()"));
+			Ok("REPRO wiring: every endpoint scanner runs on scanCts, cancelled at the pick (S2)", e2.Contains("Candidate.FreshScan, sct, turn: Turn(ScanGate.Bpb)") && e2.Contains("n64Fresh, v6Task, sct, turn:") && e2.Contains("wsFresh, v6Task, sct, Turn(ScanGate.Warpscout)")
+				&& e2.IndexOf("try { scanCts.Cancel(); } catch { }", StringComparison.Ordinal) > e2.IndexOf("log.Report($\"انتخاب: {winner.Name}", StringComparison.Ordinal));
+			Ok("wiring: phase 2 downloads run one after another", e2.Contains("foreach (var e in finalists) { if (hard.IsCancellationRequested) break; try { bws[e] = await RaceProbe.BandwidthAsync(byEntry[e].Port, slice, hard.Token); }"));
+			Ok("wiring: a data-check failure forgets saved endpoints only on the second strike; a success forgives + records the win",
+				e2.Contains("if (CacheStrikes.Shared.Hit(c.Name, uplink, RouteCuts.Now)) _ = Task.Run(() => { var m = ForgetScanCache(c, uplink);") && e2.Contains("CacheStrikes.Shared.Ok(cand.Name, NetWatch.UplinkId);")
+				&& e2.Contains("if (!gate.KeptWithoutData) RecordWin(NetWatch.UplinkId, cand.Name);") && m2.Contains("if (n != null && !CacheStrikes.Shared.Hit(n, connUplink, RouteCuts.Now))"));
+			Ok("wiring: stall → RecoverEngine(stall: true) (TUN kept); a stall over the cap keeps the tunnel and watches",
+				m2.Contains("ثانیه بی‌داده\", stall: true); }") && m2.Contains("if (stall && o == EngineRecovery.Outcome.CapReached && !rec.TunDown)"));
 		}
 		Console.WriteLine(fail == 0 ? "ALL RACE TESTS PASSED" : $"{fail} FAILED");
 		return fail == 0 ? 0 : 1;
