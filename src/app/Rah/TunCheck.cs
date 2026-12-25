@@ -104,6 +104,13 @@ internal enum TunPath
 	/// پس خروجی معیار نیست؛ اثبات عبور = شمارندهٔ اتصال موتور بعد از بالا آمدن TUN بالا رفته باشد + جواب واقعی.
 	/// </summary>
 	Hybrid,
+	/// <summary>
+	/// 0.13.0-test3: Tor — a fresh circuit (and exit) per destination, so the exit IP of a probe differs from the race IP although the traffic went
+	/// through Tor (field log 0.13.0+0d9a69d: 26/30 answers, exit T1/TXL, still E203 «نه IP روش برنده بود نه وارپ»). Proof = a Tor-specific exit
+	/// (Cloudflare marks Tor exits loc=T1, or the race IP itself) AND this tor's stream counter grew after the TUN came up; never Iran, never the
+	/// user's own IP.
+	/// </summary>
+	Tor,
 }
 
 /// <summary>یک درخواست آزمون از داخل TUN.</summary>
@@ -200,8 +207,10 @@ internal static class TunCheck
 	/// <remarks>0.12.0-free-route (field log 2026-12-22, «کانفیگ رایگان» NL/FR: 24/24 answers, exit NL, still E203 «خروجی نه IP روش برنده بود
 	/// نه وارپ»): the free xray balances the best + 3 warm backups, so the system traffic may leave from a backup server (another IP of the same
 	/// country) — the Psiphon rule (any exit that is not the user's own IP, not Iran) fits it, not «exactly the race IP».</remarks>
-	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false)
-		=> hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
+	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false, bool tor = false)
+		=> tor ? TunPath.Tor : hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
+	/// <summary>0.13.0-test3: Cloudflare's trace «loc» for a Tor exit node.</summary>
+	internal const string TorExitLoc = "T1";
 	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid ? 55 : 25) * 1000;
 
 	internal const string CritAnswer = "معیار پاسخ", CritExit = "معیار خروجی", CritEngine = "معیار شمارندهٔ موتور", CritDns = "معیار DNS";
@@ -240,6 +249,21 @@ internal static class TunCheck
 				if (before == null || string.IsNullOrEmpty(before.Ip)) return null; // IP واقعی نامعلوم؛ خروجی ایرانی بالاتر رد شد
 				if (now.Ip != before.Ip) return null;
 				return CritExit + ": خروجی همان IP واقعی شما بود (نه Psiphon)";
+			case TunPath.Tor:
+				{
+					// 0.13.0-test3: never Iran and never the user's own IP (filters) …
+					if (string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return CritExit + ": خروجی ایران بود (ترافیک از Tor نرفت)";
+					if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return CritExit + ": خروجی همان IP واقعی شما بود (نه Tor)";
+					// … plus a positive Tor signal: a Tor exit (loc=T1) or the race's own Tor exit IP — another foreign path (stale WARP, another
+					// proxy, a leftover tunnel) has neither
+					bool t1 = string.Equals(now.Loc, TorExitLoc, StringComparison.OrdinalIgnoreCase);
+					bool raceIp = race != null && !string.IsNullOrEmpty(race.Ip) && now.Ip == race.Ip;
+					if (!t1 && !raceIp) return CritExit + ": خروجی نه گره خروجی Tor (T1) بود نه IP مسابقهٔ Tor";
+					// … and THIS tor carried a new stream after the TUN came up (its control-port counter). Counter not available at all
+					// (control port did not open): only a T1 exit is accepted, not the race IP alone.
+					if (conns0 < 0 && conns1 < 0) return t1 ? null : CritEngine + ": شمارندهٔ جریان‌های Tor خوانده نشد";
+					return EngineCheck(conns0, conns1);
+				}
 			default:
 				if ((race != null && now.Ip == race.Ip) || now.IsWarp) return null;
 				return CritExit + ": خروجی نه IP روش برنده بود نه وارپ";

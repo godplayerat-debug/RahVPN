@@ -7,11 +7,15 @@
   "mode": "src/app/Rah/Mode.cs",
   "meth": "src/app/Rah/Methods.cs",
   "err": "src/app/Rah/Errors.cs",
-  "yml": ".github/workflows/rahvpn.yml"
+  "yml": ".github/workflows/rahvpn.yml",
+  "fnet": "src/app/Rah/FenixNet.cs",
+  "fforms": "src/app/Rah/FenixForms.cs",
+  "tctl": "src/app/Rah/TorControl.cs"
  },
  "props": {
   "tor": "TorSrc",
-  "fx": "FenixSrc"
+  "fx": "FenixSrc",
+  "tctl": "TorControlSrc"
  },
  "mutants": [
   {
@@ -273,42 +277,6 @@
    "replace": "\\\"listen\\\": \\\"0.0.0.0\\\""
   },
   {
-   "name": "fx-json-not-escaped",
-   "file": "fx",
-   "find": ".Replace(\"\\\"\", \"\\\\\\\"\")",
-   "replace": ".Replace(\"\\\"\", \"\\\"\")"
-  },
-  {
-   "name": "fx-pkce-plain",
-   "file": "fx",
-   "find": "return B64Url(h.ComputeHash(Encoding.ASCII.GetBytes(verifier)));",
-   "replace": "return verifier;"
-  },
-  {
-   "name": "fx-b64url-padded",
-   "file": "fx",
-   "find": "Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_')",
-   "replace": "Convert.ToBase64String(b).Replace('+', '-').Replace('/', '_')"
-  },
-  {
-   "name": "fx-login-no-s256",
-   "file": "fx",
-   "find": "&code_challenge_method=S256",
-   "replace": ""
-  },
-  {
-   "name": "fx-code-not-unescaped",
-   "file": "fx",
-   "find": "m.Success ? Uri.UnescapeDataString(m.Groups[1].Value) : null",
-   "replace": "m.Success ? m.Groups[1].Value + \"x\" : null"
-  },
-  {
-   "name": "fx-token-not-trimmed",
-   "file": "fx",
-   "find": ": t.Trim();",
-   "replace": ": t;"
-  },
-  {
    "name": "eng-no-tor",
    "file": "eng",
    "find": "\t\tif (m == Mode.Tor) { l.Add(new Candidate(Mode.Tor)); return l; }\n",
@@ -385,6 +353,324 @@
    "file": "yml",
    "find": "        run: ./tools/torlive.ps1",
    "replace": "        run: echo skipped"
+  },
+  {
+   "name": "fx-authpw-salt-no-email",
+   "file": "fx",
+   "find": "Proto + \"quickStretch:\" + (email ?? \"\")",
+   "replace": "Proto + \"quickStretch:\""
+  },
+  {
+   "name": "fx-authpw-rounds",
+   "file": "fx",
+   "find": ", 1000, 32);",
+   "replace": ", 999, 32);"
+  },
+  {
+   "name": "fx-hkdf-no-extract",
+   "file": "fx",
+   "find": "var prk = Hmac(new byte[32], ikm);",
+   "replace": "var prk = ikm;"
+  },
+  {
+   "name": "fx-hkdf-counter-0",
+   "file": "fx",
+   "find": "m[m.Length - 1] = (byte)i;",
+   "replace": "m[m.Length - 1] = (byte)(i - 1);"
+  },
+  {
+   "name": "fx-pbkdf2-one-round-less",
+   "file": "fx",
+   "find": "for (int r = 1; r < rounds; r++)",
+   "replace": "for (int r = 2; r < rounds; r++)"
+  },
+  {
+   "name": "fx-pbkdf2-block-index",
+   "file": "fx",
+   "find": "s1[salt.Length + 3] = (byte)block;",
+   "replace": "s1[salt.Length + 3] = (byte)(block + 1);"
+  },
+  {
+   "name": "fx-hawk-id-from-key",
+   "file": "fx",
+   "find": "return (Hex(x.Take(32).ToArray()), key);",
+   "replace": "return (Hex(key), key);"
+  },
+  {
+   "name": "fx-hawk-key-first-half",
+   "file": "fx",
+   "find": "Buffer.BlockCopy(x, 32, key, 0, 32);",
+   "replace": "Buffer.BlockCopy(x, 0, key, 0, 32);"
+  },
+  {
+   "name": "fx-hawk-no-payload-prefix",
+   "file": "fx",
+   "find": "\"hawk.1.payload\\n\" + contentType",
+   "replace": "contentType"
+  },
+  {
+   "name": "fx-hawk-fixed-port",
+   "file": "fx",
+   "find": "+ url.Port + \"\\n\" + hash",
+   "replace": "+ \"443\" + \"\\n\" + hash"
+  },
+  {
+   "name": "fx-hawk-path-no-query",
+   "file": "fx",
+   "find": "url.PathAndQuery",
+   "replace": "url.AbsolutePath"
+  },
+  {
+   "name": "fx-hawk-method-case",
+   "file": "fx",
+   "find": "method.ToUpperInvariant()",
+   "replace": "method"
+  },
+  {
+   "name": "fx-hawk-no-hash-attr",
+   "file": "fx",
+   "find": "(hash.Length > 0 ? $\", hash=\\\"{hash}\\\"\" : \"\")",
+   "replace": "\"\""
+  },
+  {
+   "name": "fx-login-no-email-code",
+   "file": "fx",
+   "find": "(emailCode ? \",\\\"verificationMethod\\\":\\\"email-2fa\\\"\" : \"\")",
+   "replace": "\"\""
+  },
+  {
+   "name": "fx-oauth-not-offline",
+   "file": "fx",
+   "find": "+ \",\\\"access_type\\\":\\\"offline\\\"}\"",
+   "replace": "+ \"}\""
+  },
+  {
+   "name": "fx-retry-any-400",
+   "file": "fx",
+   "find": "status == 400 && errno == 107",
+   "replace": "status == 400"
+  },
+  {
+   "name": "fx-refresh-token-lost",
+   "file": "fx",
+   "find": "string.IsNullOrWhiteSpace(rf) ? oldRefresh : rf.Trim()",
+   "replace": "rf"
+  },
+  {
+   "name": "fx-access-refresh-late",
+   "file": "fx",
+   "find": "exp - 120 <= now",
+   "replace": "exp <= now"
+  },
+  {
+   "name": "fx-refresh-any-error-signs-out",
+   "file": "fx",
+   "find": "status == 400 || status == 401 || status == 403;",
+   "replace": "status >= 400;"
+  },
+  {
+   "name": "fx-rejected-any",
+   "file": "fx",
+   "find": "internal static bool Rejected(int status) => status == 401 || status == 403;",
+   "replace": "internal static bool Rejected(int status) => status >= 400;"
+  },
+  {
+   "name": "fx-406-not-check",
+   "file": "fx",
+   "find": "\t\t406 => BrowserCheck,\n",
+   "replace": ""
+  },
+  {
+   "name": "fx-quota-swapped",
+   "file": "fx",
+   "find": "$\"{G(rv)} از {G(lv)} مانده\"",
+   "replace": "$\"{G(lv)} از {G(rv)} مانده\""
+  },
+  {
+   "name": "fx-store-no-refresh",
+   "file": "fx",
+   "find": "\",\\\"refresh\\\":\" + J(t.Refresh) + ",
+   "replace": "\"\"+"
+  },
+  {
+   "name": "fx-session-any-length",
+   "file": "fx",
+   "find": "t.Length >= 32 ? t : null",
+   "replace": "true ? t : null"
+  },
+  {
+   "name": "fx-signin-timeout-5",
+   "file": "fx",
+   "find": "TimeSpan.FromMinutes(15);",
+   "replace": "TimeSpan.FromMinutes(5);"
+  },
+  {
+   "name": "fx-json-not-escaped",
+   "file": "fx",
+   "find": "if (ch == '\"' || ch == '\\\\') sb.Append('\\\\').Append(ch);",
+   "replace": "if (false) sb.Append('\\\\').Append(ch);"
+  },
+  {
+   "name": "fx-json-control-raw",
+   "file": "fx",
+   "find": "else if (ch < 0x20)",
+   "replace": "else if (false)"
+  },
+  {
+   "name": "fx-badcode-wrong-password",
+   "file": "fx",
+   "find": "internal static bool BadCode(int errno) => errno == 105 ||",
+   "replace": "internal static bool BadCode(int errno) => errno == 103 || errno == 105 ||"
+  },
+  {
+   "name": "fx-unverified-as-verified",
+   "file": "fx",
+   "find": "B(r, \"verified\"));",
+   "replace": "true);"
+  },
+  {
+   "name": "fx-servertime-none",
+   "file": "fx",
+   "find": "return v.HasValue && v.Value > 1e9 ? (long)v.Value : null;",
+   "replace": "return null;"
+  },
+  {
+   "name": "tor-no-control-port",
+   "file": "tor",
+   "find": "\t\tsb.Append(\"ControlPort 127.0.0.1:\").Append(control).Append(\"\\nCookieAuthentication 1\\n\");\n",
+   "replace": ""
+  },
+  {
+   "name": "tor-control-any-iface",
+   "file": "tor",
+   "find": "\"ControlPort 127.0.0.1:\"",
+   "replace": "\"ControlPort 0.0.0.0:\""
+  },
+  {
+   "name": "tor-stream-dir-counted",
+   "file": "tor",
+   "find": "return purpose == null || !purpose.Substring(8).StartsWith(\"DIR\", StringComparison.Ordinal);",
+   "replace": "return true;"
+  },
+  {
+   "name": "tor-stream-any-state",
+   "file": "tor",
+   "find": "w[3] != \"SUCCEEDED\"",
+   "replace": "w[3] == \"CLOSED\""
+  },
+  {
+   "name": "tor-auth-any-cookie",
+   "file": "tor",
+   "find": "cookie.Length != 32",
+   "replace": "cookie.Length < 1"
+  },
+  {
+   "name": "tor-reply-prefix",
+   "file": "tor",
+   "find": "line.TrimEnd() == \"250 OK\"",
+   "replace": "line.StartsWith(\"250\")"
+  },
+  {
+   "name": "torctl-counts-all",
+   "file": "tctl",
+   "find": "if (TorPlan.UserStreamSucceeded(l)) Interlocked.Increment",
+   "replace": "if (l.StartsWith(\"650\")) Interlocked.Increment"
+  },
+  {
+   "name": "torctl-dead-still-live",
+   "file": "tctl",
+   "find": "\t\tlive = false; // tor closed",
+   "replace": "\t\t// tor closed"
+  },
+  {
+   "name": "torctl-auth-unchecked",
+   "file": "tctl",
+   "find": "if (!TorPlan.ReplyOk(a))",
+   "replace": "if (false)"
+  },
+  {
+   "name": "torctl-not-live",
+   "file": "tctl",
+   "find": "\t\t\tt.live = true;\n",
+   "replace": ""
+  },
+  {
+   "name": "fnet-no-refresh-once",
+   "file": "fnet",
+   "find": "if (FenixPlan.Rejected(st) && attempt == 0)",
+   "replace": "if (false)"
+  },
+  {
+   "name": "fnet-refresh-no-signout",
+   "file": "fnet",
+   "find": "if (FenixPlan.RefreshSignedOut(st)) { SignOut(); return (null, FenixPlan.LoginNeeded); }",
+   "replace": ""
+  },
+  {
+   "name": "fnet-timeout-not-applied",
+   "file": "fnet",
+   "find": "cts.CancelAfter(FenixPlan.SignInTimeout);",
+   "replace": "cts.CancelAfter(TimeSpan.FromMinutes(5));"
+  },
+  {
+   "name": "fnet-no-code-step",
+   "file": "fnet",
+   "find": "FxaAsync(\"/session/verify_code\", FenixPlan.CodeBody(code), session, t)",
+   "replace": "FxaAsync(\"/session/verify_code\", FenixPlan.CodeBody(code), null, t)"
+  },
+  {
+   "name": "fnet-no-activate",
+   "file": "fnet",
+   "find": "FenixPlan.Fpn + \"/activate\", null, null, tok.Access",
+   "replace": "FenixPlan.Fpn + \"/status\", null, null, tok.Access"
+  },
+  {
+   "name": "fnet-406-silent",
+   "file": "fnet",
+   "find": "if ((int)r.StatusCode == 406) throw new CheckNeeded(u.Host);",
+   "replace": ""
+  },
+  {
+   "name": "fnet-password-logged",
+   "file": "fnet",
+   "find": "log?.Report(\"VPN فایرفاکس: رمز عبور پذیرفته شد\"",
+   "replace": "log?.Report(\"VPN فایرفاکس: رمز عبور پذیرفته شد \" + authPw"
+  },
+  {
+   "name": "fnet-no-quota-log",
+   "file": "fnet",
+   "find": "\"VPN فایرفاکس: سهمیهٔ رایگان فعال است\"",
+   "replace": "\"VPN فایرفاکس: بلیت صادر شد\""
+  },
+  {
+   "name": "eng-renew-opens-browser",
+   "file": "eng",
+   "find": "await FenixNet.PassAsync(ct, false);",
+   "replace": "await FenixNet.PassAsync(ct);"
+  },
+  {
+   "name": "mf-password-kept",
+   "file": "mf",
+   "find": "\t\t\tlogin = null;\n",
+   "replace": ""
+  },
+  {
+   "name": "mf-old-browser-flow",
+   "file": "mf",
+   "find": "var login = FenixForm.AskLogin(this);",
+   "replace": "var login = ((string, string)?)(\"\", \"\");"
+  },
+  {
+   "name": "forms-password-visible",
+   "file": "fforms",
+   "find": "UseSystemPasswordChar = true",
+   "replace": "UseSystemPasswordChar = false"
+  },
+  {
+   "name": "forms-no-signup-link",
+   "file": "fforms",
+   "find": "FenixPlan.SignupUrl",
+   "replace": "\"https://accounts.firefox.com/\""
   }
  ]
 }

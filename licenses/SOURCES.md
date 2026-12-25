@@ -24,4 +24,5 @@ Ported methods / lists: BPB-Warp-Scanner (GPL-3.0), SenPaiScanner (MIT), Free-v2
 
 Service terms are separate from code licences: the Psiphon network (Psiphon Inc.) and Cloudflare WARP are third-party services,
 the «کانفیگ رایگان» servers belong to other people, Tor is run by volunteers (The Tor Project), and «VPN فایرفاکس» is Mozilla's
-service (Mozilla account and terms; logic ported from Firefox's IP Protection, MPL-2.0 — see `tor/Tor.NOTICE.md` / NOTICE).
+service (Mozilla account and terms; logic ported from Firefox's IP Protection, MPL-2.0; the free-VPN sign-in follows FoxyVPN (MIT) /
+firefox-vpn-client — see `tor/Tor.NOTICE.md` / NOTICE).

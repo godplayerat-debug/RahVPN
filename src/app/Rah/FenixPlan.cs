@@ -39,6 +39,7 @@ internal static class FenixPlan
 		403 => NotEntitled,
 		429 => Quota,
 		451 => Region,
+		406 => BrowserCheck,
 		_ => status >= 500 && status <= 599 ? ServerErr : ServerErr,
 	};
 
@@ -50,6 +51,7 @@ internal static class FenixPlan
 		Quota => "سهمیهٔ ماهانهٔ VPN فایرفاکس تمام شده است",
 		Region => "موزیلا VPN فایرفاکس را در این کشور ارائه نمی‌دهد (451)",
 		NoServer => "فهرست سرورهای VPN فایرفاکس دریافت نشد",
+		BrowserCheck => "موزیلا بررسی مرورگر خواست (406)",
 		_ => "سرور موزیلا جواب درست نداد",
 	};
 
@@ -117,7 +119,12 @@ internal static class FenixPlan
 	/// <summary>بلیت باید از الان نو شود؟ (۵ دقیقه پیش از انقضا)</summary>
 	internal static bool RenewDue(DateTimeOffset? exp, DateTimeOffset now) => !exp.HasValue || exp.Value - now < TimeSpan.FromMinutes(5);
 
-	static string J(string v) => "\"" + (v ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+	static string J(string v)
+	{
+		var sb = new StringBuilder("\"");
+		foreach (var ch in v ?? "") { if (ch == '"' || ch == '\\') sb.Append('\\').Append(ch); else if (ch < 0x20) sb.Append("\\u").Append(((int)ch).ToString("x4")); else sb.Append(ch); }
+		return sb.Append('"').ToString();
+	}
 
 	/// <summary>پیکربندی xray: SOCKS محلی → پروکسی HTTPS موزیلا با Bearer.</summary>
 	internal static string XrayConfig(Server s, string pass, int port = Port) =>
@@ -127,31 +134,168 @@ internal static class FenixPlan
 		$"\"headers\": {{ \"Proxy-Authorization\": {J("Bearer " + pass)} }} }}, " +
 		$"\"streamSettings\": {{ \"security\": \"tls\", \"tlsSettings\": {{ \"serverName\": {J(s.Host)}, \"alpn\": [ \"http/1.1\" ] }} }} }} ]\n}}\n";
 
-	// ورود: همان روش برنامهٔ ویندوز Mozilla VPN (mozilla-mobile/mozilla-vpn-client): PKCE + بازگشت به localhost
-	internal static string Verifier()
+	// ───── 0.13.0-test3: sign-in to the FREE Firefox VPN (Firefox's built-in VPN, «fpn») ─────
+	// REPRO (owner, 0.13.0-test2): the old sign-in used Mozilla VPN's PAID desktop flow (the browser «login/windows» + «verify» endpoints of the Mozilla VPN client);
+	// an account without a subscription is sent to Mozilla's subscribe page and never comes back to localhost → RahVPN waited 5 min in silence.
+	// Now: Mozilla account (FxA) password sign-in → emailed code if asked → OAuth token with the VPN scope → Guardian /api/v1/fpn
+	// (activate / status / token). Protocol facts (FxA onepw + Hawk + OAuth, Guardian fpn endpoints, client id) as used by FoxyVPN
+	// (https://github.com/vauth/foxyvpn, MIT, © 2026 Vauth) and firefox-vpn-client (https://github.com/UjuiUjuMandan/firefox-vpn-client);
+	// written here from that protocol, no code copied — see licenses/Tor-NOTICE.md (shipped as engines\tor\Tor.NOTICE.md).
+	internal const string Fxa = "https://api.accounts.firefox.com/v1";
+	internal const string Fpn = Guardian + "/api/v1/fpn";
+	/// <summary>Mozilla VPN's OAuth client id (the VPN scope is granted to it).</summary>
+	internal const string ClientId = "5882386c6d801776";
+	internal const string Scope = "profile https://identity.mozilla.com/apps/vpn";
+	internal const string SignupUrl = "https://accounts.firefox.com/signup", AccountsUrl = "https://accounts.firefox.com/";
+	/// <summary>FxA wants a Firefox identity; Guardian wants Mozilla VPN's (what the reference clients send).</summary>
+	internal const string FxaAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0", GuardianAgent = "MozillaVPN/2.35.0 (sys:windows; iap:false)";
+	/// <summary>E186: Mozilla's CDN (Fastly) asked for a browser check (HTTP 406).</summary>
+	internal const string BrowserCheck = "E186";
+	/// <summary>Owner's request (test3): the whole sign-in may take 15 minutes (was 5).</summary>
+	internal static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(15);
+	internal const string SignInTimeoutText = "۱۵ دقیقه";
+	const string Proto = "identity.mozilla.com/picl/v1/";
+
+	internal static byte[] Hmac(byte[] key, byte[] data) { using var h = new HMACSHA256(key); return h.ComputeHash(data); }
+	/// <summary>HKDF-SHA256 (RFC 5869) with an empty salt (= 32 zero bytes).</summary>
+	internal static byte[] Hkdf(byte[] ikm, string info, int length)
 	{
-		var b = new byte[32]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(b);
-		return B64Url(b);
+		var prk = Hmac(new byte[32], ikm);
+		var inf = Encoding.UTF8.GetBytes(info);
+		var o = new byte[length]; var t = new byte[0];
+		for (int done = 0, i = 1; done < length; i++)
+		{
+			var m = new byte[t.Length + inf.Length + 1];
+			Buffer.BlockCopy(t, 0, m, 0, t.Length); Buffer.BlockCopy(inf, 0, m, t.Length, inf.Length); m[m.Length - 1] = (byte)i;
+			t = Hmac(prk, m);
+			int n = Math.Min(t.Length, length - done); Buffer.BlockCopy(t, 0, o, done, n); done += n;
+		}
+		return o;
 	}
-	internal static string Challenge(string verifier)
+	/// <summary>PBKDF2-HMAC-SHA256 (RFC 8018).</summary>
+	internal static byte[] Pbkdf2(byte[] password, byte[] salt, int rounds, int length)
+	{
+		using var mac = new HMACSHA256(password);
+		var o = new byte[length];
+		for (int block = 1, done = 0; done < length; block++)
+		{
+			var s1 = new byte[salt.Length + 4]; Buffer.BlockCopy(salt, 0, s1, 0, salt.Length);
+			s1[salt.Length] = (byte)(block >> 24); s1[salt.Length + 1] = (byte)(block >> 16); s1[salt.Length + 2] = (byte)(block >> 8); s1[salt.Length + 3] = (byte)block;
+			var u = mac.ComputeHash(s1); var t = (byte[])u.Clone();
+			for (int r = 1; r < rounds; r++) { u = mac.ComputeHash(u); for (int k = 0; k < t.Length; k++) t[k] ^= u[k]; }
+			int n = Math.Min(t.Length, length - done); Buffer.BlockCopy(t, 0, o, done, n); done += n;
+		}
+		return o;
+	}
+	internal static string Hex(byte[] b) { var sb = new StringBuilder(b.Length * 2); foreach (var x in b) sb.Append(x.ToString("x2")); return sb.ToString(); }
+	/// <summary>Lower/upper-case hex → bytes; null = not hex.</summary>
+	internal static byte[] Unhex(string h)
+	{
+		if (h == null || h.Length % 2 != 0 || !Regex.IsMatch(h, "^[0-9a-fA-F]*$")) return null;
+		var b = new byte[h.Length / 2];
+		for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(h.Substring(i * 2, 2), 16);
+		return b;
+	}
+
+	/// <summary>FxA onepw: authPW = HKDF(PBKDF2(password, «quickStretch:»+email, 1000), «authPW») as hex. The password itself never leaves the PC.</summary>
+	internal static string AuthPw(string email, string password)
+	{
+		var quick = Pbkdf2(Encoding.UTF8.GetBytes(password ?? ""), Encoding.UTF8.GetBytes(Proto + "quickStretch:" + (email ?? "")), 1000, 32);
+		return Hex(Hkdf(quick, Proto + "authPW", 32));
+	}
+	/// <summary>Hawk credentials of an FxA session token: id = hex(first 32 bytes), key = last 32 bytes of HKDF(token, «sessionToken», 64).</summary>
+	internal static (string Id, byte[] Key) HawkCreds(string sessionHex)
+	{
+		var t = Unhex(sessionHex); if (t == null || t.Length == 0) return (null, null);
+		var x = Hkdf(t, Proto + "sessionToken", 64);
+		var key = new byte[32]; Buffer.BlockCopy(x, 32, key, 0, 32);
+		return (Hex(x.Take(32).ToArray()), key);
+	}
+	/// <summary>Hawk 1 payload hash: base64(sha256(«hawk.1.payload\n» + content type + «\n» + body + «\n»)).</summary>
+	internal static string PayloadHash(string contentType, string body)
 	{
 		using var h = SHA256.Create();
-		return B64Url(h.ComputeHash(Encoding.ASCII.GetBytes(verifier)));
+		return Convert.ToBase64String(h.ComputeHash(Encoding.UTF8.GetBytes("hawk.1.payload\n" + contentType + "\n" + (body ?? "") + "\n")));
 	}
-	internal static string B64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-	internal static string LoginUrl(string challenge, int port) =>
-		$"{Guardian}/api/v2/vpn/login/windows?code_challenge={Uri.EscapeDataString(challenge)}&code_challenge_method=S256&port={port}&user_agent=RahVPN";
-	internal static string VerifyUrl => Guardian + "/api/v2/vpn/login/verify";
-	internal static string VerifyBody(string code, string verifier) => "{\"code\":" + J(code) + ",\"code_verifier\":" + J(verifier) + "}";
-	/// <summary>کد بازگشتی از نشانی localhost («/?code=...»)؛ null = خطا/نبود.</summary>
-	internal static string CodeFromQuery(string pathAndQuery)
+	/// <summary>Hawk 1 Authorization header. body null = no payload hash. ts / nonce given by the caller (tests use fixed ones).</summary>
+	internal static string HawkHeader(string method, Uri url, string id, byte[] key, string contentType, string body, long ts, string nonce, string ext = null)
 	{
-		var m = Regex.Match(pathAndQuery ?? "", @"[?&]code=([A-Za-z0-9_\-\.%]+)");
-		return m.Success ? Uri.UnescapeDataString(m.Groups[1].Value) : null;
+		string hash = body == null ? "" : PayloadHash(contentType, body);
+		string norm = "hawk.1.header\n" + ts + "\n" + nonce + "\n" + method.ToUpperInvariant() + "\n" + url.PathAndQuery + "\n" + url.Host.ToLowerInvariant() + "\n" + url.Port + "\n" + hash + "\n" + (ext ?? "") + "\n";
+		string mac = Convert.ToBase64String(Hmac(key, Encoding.UTF8.GetBytes(norm)));
+		return $"Hawk id=\"{id}\", ts=\"{ts}\", nonce=\"{nonce}\"" + (hash.Length > 0 ? $", hash=\"{hash}\"" : "") + (string.IsNullOrEmpty(ext) ? "" : $", ext=\"{ext}\"") + $", mac=\"{mac}\"";
 	}
-	/// <summary>توکن حساب از پاسخ /login/verify.</summary>
-	internal static string AccountToken(string json)
+	internal static string Nonce() { var b = new byte[6]; using (var r = RandomNumberGenerator.Create()) r.GetBytes(b); return Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_'); }
+
+	internal static string LoginBody(string email, string authPw, bool emailCode) =>
+		"{\"email\":" + J(email) + ",\"authPW\":" + J(authPw) + (emailCode ? ",\"verificationMethod\":\"email-2fa\"" : "") + "}";
+	internal static string CodeBody(string code) => "{\"code\":" + J((code ?? "").Trim()) + "}";
+	internal static string OAuthBody() => "{\"client_id\":" + J(ClientId) + ",\"grant_type\":\"fxa-credentials\",\"scope\":" + J(Scope) + ",\"access_type\":\"offline\"}";
+	internal static string RefreshBody(string refresh) => "{\"client_id\":" + J(ClientId) + ",\"grant_type\":\"refresh_token\",\"refresh_token\":" + J(refresh) + ",\"scope\":" + J(Scope) + "}";
+
+	/// <summary>/account/login answer: session token (hex) and whether the session is already verified; null session = bad answer.</summary>
+	internal static (string Session, bool Verified) ParseLogin(string json)
 	{
-		var t = S(Root(json), "token"); return string.IsNullOrWhiteSpace(t) ? null : t.Trim();
+		var r = Root(json); var t = S(r, "sessionToken");
+		return (t != null && Unhex(t) != null && t.Length >= 32 ? t : null, B(r, "verified"));
 	}
+	/// <summary>FxA error body → errno (-1 = none).</summary>
+	internal static int Errno(string json) => (int)(N(Root(json), "errno") ?? -1);
+	/// <summary>FxA's clock from an «invalid timestamp» (errno 111) answer («serverTime», unix seconds); null = none.</summary>
+	internal static long? ServerTime(string json) { var v = N(Root(json), "serverTime"); return v.HasValue && v.Value > 1e9 ? (long)v.Value : null; }
+	/// <summary>errno 107 «invalid parameter» on /account/login = the account cannot take verificationMethod: try again without it.</summary>
+	internal static bool RetryWithoutMethod(int status, int errno) => status == 400 && errno == 107;
+	/// <summary>Persian text of an FxA error (status + errno).</summary>
+	internal static string FxaText(int status, int errno) => errno switch
+	{
+		102 => "این ایمیل حساب موزیلا ندارد — اول «ساخت حساب رایگان فایرفاکس» را بزنید",
+		103 => "رمز عبور حساب موزیلا درست نیست",
+		105 or 152 or 183 => "کد ایمیل‌شده درست نیست یا منقضی شده",
+		114 or 125 => "موزیلا موقتاً تلاش‌ها را محدود کرده؛ کمی بعد دوباره امتحان کنید",
+		120 => "ایمیل باید همان ایمیل ثبت‌نام (با همان حروف بزرگ و کوچک) باشد",
+		_ => status == 406 ? "موزیلا بررسی مرورگر خواست" : $"حساب موزیلا خطا داد (HTTP {status}{(errno >= 0 ? ", errno " + errno : "")})",
+	};
+	/// <summary>Wrong emailed code → ask again (not the end of the sign-in).</summary>
+	internal static bool BadCode(int errno) => errno == 105 || errno == 152 || errno == 183;
+
+	internal sealed class Tokens { internal string Access, Refresh; internal long Exp; }
+	/// <summary>/oauth/token answer; null = no access token. expires_in missing → one day. A refresh answer without a new refresh token keeps the old one.</summary>
+	internal static Tokens ParseOAuth(string json, long now, string oldRefresh = null)
+	{
+		var r = Root(json); var a = S(r, "access_token");
+		if (string.IsNullOrWhiteSpace(a)) return null;
+		var rf = S(r, "refresh_token"); var ei = N(r, "expires_in") ?? 0;
+		return new Tokens { Access = a.Trim(), Refresh = string.IsNullOrWhiteSpace(rf) ? oldRefresh : rf.Trim(), Exp = now + (ei > 0 ? (long)ei : 86400) };
+	}
+	/// <summary>The access token must be refreshed (2 minutes before it expires).</summary>
+	internal static bool AccessDue(long exp, long now) => exp - 120 <= now;
+	/// <summary>A refresh answered 400 / 401 / 403 = the stored sign-in is gone for good (E180).</summary>
+	internal static bool RefreshSignedOut(int status) => status == 400 || status == 401 || status == 403;
+	/// <summary>Guardian rejected the access token (401 / 403): refresh it once and try again.</summary>
+	internal static bool Rejected(int status) => status == 401 || status == 403;
+
+	/// <summary>What is stored (DPAPI): access + refresh token + expiry. Never the password.</summary>
+	internal static string StoreText(Tokens t) => "{\"access\":" + J(t.Access) + ",\"refresh\":" + J(t.Refresh) + ",\"exp\":" + t.Exp + "}";
+	internal static Tokens ParseStore(string text)
+	{
+		var r = Root(text); var a = S(r, "access");
+		return string.IsNullOrEmpty(a) ? null : new Tokens { Access = a, Refresh = S(r, "refresh"), Exp = (long)(N(r, "exp") ?? 0) };
+	}
+
+	/// <summary>/fpn/status (and /activate) answer → (subscribed, limited, maxBytes).</summary>
+	internal static (bool Subscribed, bool Limited, long? MaxBytes) ParseStatus(string json)
+	{
+		var r = Root(json); var m = N(r, "maxBytes");
+		return (B(r, "subscribed"), B(r, "limited_bandwidth"), m.HasValue && m.Value >= 0 ? (long)m.Value : null);
+	}
+	/// <summary>Persian quota line from X-Quota-Limit / X-Quota-Remaining (bytes); null = no headers.</summary>
+	internal static string QuotaText(string limit, string remaining)
+	{
+		bool l = long.TryParse(limit, out var lv), r = long.TryParse(remaining, out var rv);
+		if (!l && !r) return null;
+		string G(long b) => (b / 1073741824.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " گیگابایت";
+		return l && r ? $"{G(rv)} از {G(lv)} مانده" : l ? $"سهمیه {G(lv)}" : $"{G(rv)} مانده";
+	}
+	/// <summary>Text of E186 with the host that asked for the browser check.</summary>
+	internal static string CheckText(string host) => $"{host} بررسی مرورگر خواست (HTTP 406) — صفحهٔ {host} در مرورگر باز شد؛ آن را کامل باز کنید (با همان VPN خارجی) و دوباره «ورود» را بزنید";
 }

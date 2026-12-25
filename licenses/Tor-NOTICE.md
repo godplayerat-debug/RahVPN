@@ -14,3 +14,32 @@ The built-in bridges RahVPN offers (Snowflake / obfs4 / meek) are the ones in th
 The Firefox VPN (IP Protection) client logic follows Mozilla's Firefox source (toolkit/components/ipprotection, MPL-2.0):
 Guardian endpoints, status codes and the Remote Settings server list. No Mozilla code is copied into RahVPN. The service, its
 servers (Fastly) and the Mozilla account are Mozilla's, under Mozilla's terms. RahVPN is not affiliated with Mozilla.
+
+## Sign-in to the free Firefox VPN (0.13.0-test3)
+
+RahVPN's Mozilla-account sign-in (Firefox Accounts onepw `authPW`, Hawk request signing, OAuth token with the VPN scope, and the
+Guardian `/api/v1/fpn` endpoints) is written from the protocol, following how these MIT-licensed clients use it:
+
+- FoxyVPN — https://github.com/vauth/foxyvpn (MIT License, Copyright (c) 2026 Vauth)
+- firefox-vpn-client — https://github.com/UjuiUjuMandan/firefox-vpn-client (the project FoxyVPN was ported from; its repository
+  carries no separate licence file)
+
+No source code from them is copied into RahVPN. FoxyVPN's licence notice, as its terms ask:
+
+> MIT License
+>
+> Copyright (c) 2026 Vauth
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files
+> (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge,
+> publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+> subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+> MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+> ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
+> THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Test vectors used by tools/fenixtortest: the FxA onepw protocol vectors (Mozilla) and the Hawk README examples (hueniverse/hawk).

@@ -1708,10 +1708,15 @@ internal sealed class MainForm : Form
 		var ok = MessageBox.Show(this, FenixPlan.SignInWarning, "VPN فایرفاکس — هشدار", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning,
 			MessageBoxDefaultButton.Button2, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
 		if (ok != DialogResult.OK) return;
-		fxLogin.Enabled = false; fxDesc.Text = "مرورگر باز شد؛ در صفحهٔ موزیلا وارد شوید…";
+		// 0.13.0-test3: the free Firefox VPN sign-in in the app (email + password, then the emailed code) — not the paid Mozilla VPN browser flow
+		var login = FenixForm.AskLogin(this);
+		if (login == null) return;
+		fxLogin.Enabled = false; fxDesc.Text = "در حال ورود به حساب موزیلا…";
 		try
 		{
-			var why = await FenixNet.SignInAsync(new Progress<string>(Log), System.Threading.CancellationToken.None);
+			var why = await FenixNet.SignInAsync(login.Value.Email, login.Value.Password, note => { fxDesc.Text = "منتظر کد ایمیل‌شده…"; return Task.FromResult(FenixForm.AskCode(this, note)); },
+				new Progress<string>(Log), System.Threading.CancellationToken.None);
+			login = null;
 			Log(why == null ? "VPN فایرفاکس: ورود به حساب موزیلا انجام شد" : "VPN فایرفاکس: ورود ناموفق — " + why);
 			if (why != null) fxDesc.Text = why;
 		}

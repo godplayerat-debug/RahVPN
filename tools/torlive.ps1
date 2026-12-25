@@ -54,12 +54,20 @@ function Run-Tor($name, $rc, $limit, [switch]$StopOnFail) {
     if ($max -ge 100 -or $p.HasExited) { break }
   }
   $secs = [math]::Round($sw.Elapsed.TotalSeconds); $exited = $p.HasExited
+  # 0.13.0-test3: the app's TorControl against this real tor — cookie auth on the torrc's ControlPort, one SOCKS stream, the counter must grow
+  $ctlRc = $null; $ctlLine = $null
+  if ($max -ge 100 -and -not $exited -and $name -ne 'repro-quoted') {
+    $env:RAH_FT_TORCTL = "10881|$(Join-Path $cfg "data-$name/control_auth_cookie")|10880"
+    $o = dotnet run --no-build --project tools/fenixtortest/fenixtortest.csproj 2>&1; $ctlRc = $LASTEXITCODE
+    $env:RAH_FT_TORCTL = ''
+    $ctlLine = "$(($o | Select-String 'TORCTL' | Select-Object -Last 1))"; Say "  $ctlLine (rc $ctlRc)"
+  }
   Stop-Ours
   $txt = Read-Shared $log
   $connPt = $txt -match 'conn_done_pt'
   Copy-Item $log (Join-Path $repo "torlive-$name.log") -Force -ErrorAction SilentlyContinue
   Say "  last lines:"; ($txt -split "`r?`n" | Where-Object { $_ } | Select-Object -Last 14) | ForEach-Object { Say "    $_" }
-  [pscustomobject]@{ Name = $name; Max = [math]::Max(0, $max); Pt = ($ly -or $connPt -or $max -ge 2); Lyrebird = $ly; ConnDonePt = $connPt; Fail = $fail; Secs = $secs; T10 = $t10; Exited = $exited }
+  [pscustomobject]@{ Name = $name; Max = [math]::Max(0, $max); Pt = ($ly -or $connPt -or $max -ge 2); Lyrebird = $ly; ConnDonePt = $connPt; Fail = $fail; Secs = $secs; T10 = $t10; Exited = $exited; CtlRc = $ctlRc; Ctl = $ctlLine }
 }
 
 $res = @()
@@ -81,7 +89,12 @@ foreach ($r in $res) {
   if ($r.Fail) { Say "::error::tor $($r.Name): managed proxy failed — $($r.Fail)"; $bad++ }
   elseif (-not $r.Pt) { Say "::error::tor $($r.Name): lyrebird never launched (no lyrebird.exe process, no conn_done_pt), max $($r.Max)%"; $bad++ }
   elseif ($r.Max -lt 10) { Say "::warning::tor $($r.Name): PT launched but bootstrap only reached $($r.Max)% in $($r.Secs) s on the runner" }
+  # 0.13.0-test3 stream counter (only when tor reached 100%): control/auth failure or a stream that went through uncounted is a hard failure
+  if ($r.CtlRc -eq 2 -or $r.CtlRc -eq 3) { Say "::error::tor $($r.Name): stream counter (TorControl) — $($r.Ctl)"; $bad++ }
+  elseif ($r.CtlRc -eq 4) { Say "::warning::tor $($r.Name): SOCKS stream through tor failed on the runner — $($r.Ctl)" }
+  elseif ($null -eq $r.CtlRc) { Say "::warning::tor $($r.Name): stream counter not checked (bootstrap $($r.Max)%)" }
 }
+if (-not ($res | Where-Object { $_.CtlRc -eq 0 })) { Say "::warning::the tor stream counter was not proven live on the runner (no transport reached 100% with a working SOCKS stream)" }
 # bootstrap % depends on the runner's network (bridges / snowflake brokers): reported softly, never a failure
 if (-not ($res | Where-Object { $_.Max -ge 10 })) { Say "::warning::neither obfs4 nor snowflake reached Bootstrapped 10% on the runner (obfs4 $($res[0].Max)%, snowflake $($res[1].Max)%) — PT launch is the hard check" }
 Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue

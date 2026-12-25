@@ -16,18 +16,26 @@ namespace Rah { static class P {
 	{
 		bool pass = got == null;
 		Console.WriteLine($"{(pass == wantPass ? "OK  " : "FAIL")} {name}: {(got ?? "pass")}");
-		if (pass != wantPass) fail++;
+		if (pass != wantPass) { fail++; StopFirst(); }
 	}
+	static void StopFirst() { if (Environment.GetEnvironmentVariable("RAH_TT_STOPFIRST") == "1") { Console.WriteLine("STOP at first FAIL"); Environment.Exit(1); } }
 	static void Is(string name, bool cond, string detail = "")
 	{
 		Console.WriteLine($"{(cond ? "OK  " : "FAIL")} {name}{(detail.Length > 0 ? ": " + detail : "")}");
-		if (!cond) fail++;
+		if (!cond) { fail++; StopFirst(); }
 	}
 	static string FindRoot()
 	{
 		var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
 		while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "src/app/Rah/MainForm.cs"))) d = d.Parent;
 		return d?.FullName ?? System.IO.Directory.GetCurrentDirectory();
+	}
+	/// <summary>0.13.0-test3: RAH_TT_SRC=«rel=path» replaces one text-read source with a mutated copy (tools/tunmutants.ps1).</summary>
+	static string Src(string rel)
+	{
+		var o = Environment.GetEnvironmentVariable("RAH_TT_SRC");
+		if (!string.IsNullOrEmpty(o)) { int i = o.IndexOf('='); if (i > 0 && o.Substring(0, i).Replace('\\', '/') == rel) return System.IO.File.ReadAllText(o.Substring(i + 1)); }
+		return System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), rel));
 	}
 	static Trace T(string ip, string loc, string colo = "FRA", string warp = "off") => Trace.Parse($"fl=1\nip={ip}\nloc={loc}\ncolo={colo}\nwarp={warp}\n");
 
@@ -121,6 +129,49 @@ namespace Rah { static class P {
 	static int Main() => MainAsync().GetAwaiter().GetResult();
 	static async Task<int> MainAsync()
 	{
+		// 0.13.0-test3: first, so a mutant (tools/tunmutants.ps1, RAH_TT_STOPFIRST=1) stops here without the slow real-socket checks below
+		Console.WriteLine("── 0.13.0-test3: Tor — own rule (T1 / race-IP exit + this tor's stream counter), never Iran / the user's IP ──");
+		{
+			// field log 0.13.0+0d9a69d: «10 دور، جواب 26/30، DNS بله»، exit T1/TXL, E203 «خروجی نه IP روش برنده بود نه وارپ»
+			var torRace = T("185.220.101.4", "T1", "FRA"); var torNow = T("192.42.116.16", "T1", "TXL"); var real = T("5.120.33.9", "IR", "IKA");
+			var torPath = TunCheck.PathFor(false, false, false, false, false, true);
+			Is("tor → its own path (log label «Tor», not «Warp»)", torPath == TunPath.Tor && torPath.ToString() == "Tor" && TunCheck.PathFor(true, true, true, true, true, true) == TunPath.Tor);
+			Is("not tor → unchanged paths", TunCheck.PathFor(false, false, false, false, false, false) == TunPath.Warp && TunCheck.PathFor(false, false, true, false, false, false) == TunPath.Psiphon);
+			Is("REPRO field log: the old default (Warp) rule rejects a working Tor exit", LegacyJudge(TunPath.Warp, true, false, torRace, real, torNow, -1, -1) != null
+				&& TunCheck.Judge(TunPath.Warp, true, false, torRace, real, torNow, -1, -1) != null);
+			Ok("T1 exit (other circuit) + stream counter grew → pass", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, torNow, 4, 6), true);
+			Ok("race IP exit (not T1) + counter grew → pass", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, T("185.220.101.4", "DE"), 4, 5), true);
+			Ok("T1 exit but the counter did not grow → fail (not through this tor)", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, torNow, 6, 6), false);
+			Is("… and the reason names the engine counter", (TunCheck.Judge(TunPath.Tor, true, false, torRace, real, torNow, 6, 6) ?? "").StartsWith(TunCheck.CritEngine));
+			Ok("non-T1 foreign exit ≠ race IP (stale WARP / other proxy) → fail even with the counter grown", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, T("104.28.1.2", "DE", "FRA", "on"), 4, 9), false);
+			Is("… as an exit (leak) reason", (TunCheck.Judge(TunPath.Tor, true, false, torRace, real, T("104.28.1.2", "DE"), 4, 9) ?? "").StartsWith(TunCheck.CritExit));
+			Ok("Iran exit → fail (even with foreign=false and the counter grown)", TunCheck.Judge(TunPath.Tor, false, false, torRace, real, T("2.176.1.1", "IR"), 4, 9), false);
+			Ok("Iran exit → fail even when it is the race IP (foreign=false, counter grown)", TunCheck.Judge(TunPath.Tor, false, false, T("2.176.1.1", "IR"), real, T("2.176.1.1", "IR"), 4, 9), false);
+			Is("… as an exit (leak) reason", (TunCheck.Judge(TunPath.Tor, false, false, torRace, real, T("2.176.1.1", "IR"), 4, 9) ?? "").StartsWith(TunCheck.CritExit));
+			Ok("the user's real IP → fail (counter grown)", TunCheck.Judge(TunPath.Tor, true, false, torRace, T("5.120.33.9", "DE"), T("5.120.33.9", "DE"), 4, 9), false);
+			Ok("the user's real IP even if marked T1 → fail", TunCheck.Judge(TunPath.Tor, true, false, torRace, T("5.120.33.9", "T1"), T("5.120.33.9", "T1"), 4, 9), false);
+			Ok("race IP = real IP (odd race) still fails", TunCheck.Judge(TunPath.Tor, true, false, real, real, real, 4, 9), false);
+			Ok("no answer → fail", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, null, 4, 9), false);
+			Ok("counter unavailable (control port did not open): T1 still passes", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, torNow, -1, -1), true);
+			Ok("counter unavailable: race IP alone (not T1) fails", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, T("185.220.101.4", "DE"), -1, -1), false);
+			Ok("counter half-read → fail", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, torNow, 4, -1), false);
+			Ok("real IP unknown: T1 + counter → pass", TunCheck.Judge(TunPath.Tor, true, false, torRace, null, torNow, 1, 2), true);
+			Ok("race unknown: T1 + counter → pass", TunCheck.Judge(TunPath.Tor, true, false, null, real, torNow, 1, 2), true);
+			Ok("race unknown: non-T1 → fail", TunCheck.Judge(TunPath.Tor, true, false, null, real, T("9.9.9.9", "DE"), 1, 2), false);
+			Ok("t1 lower-case loc accepted", TunCheck.Judge(TunPath.Tor, true, false, torRace, real, T("192.42.116.16", "t1"), 1, 2), true);
+			// Accept: a 204 (no exit info) is never enough for Tor; an IP target trace waits for DNS like the others
+			Ok("Accept: 204 only → wait for a trace", TunCheck.Accept(TunPath.Tor, true, false, torRace, real, new Probe { Answered = true, ViaName = true }, true, 1, 5), false);
+			Ok("Accept: T1 trace by name + counter → pass", TunCheck.Accept(TunPath.Tor, true, false, torRace, real, new Probe { Answered = true, ViaName = true, Trace = torNow }, true, 1, 5), true);
+			Ok("Accept: T1 trace via IP, DNS not yet → wait", TunCheck.Accept(TunPath.Tor, true, false, torRace, real, new Probe { Answered = true, ViaName = false, Trace = torNow }, false, 1, 5), false);
+			Is("tor window 25 s like the other single-exit methods", TunCheck.WindowMs(TunPath.Tor) == 25000);
+			string engT = Src("src/app/Rah/Engines.cs");
+			Is("wiring: PathFor gets c.Tor", engT.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor)"));
+			Is("wiring: the data check reads this tor's stream counter", engT.Contains("Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : null,")
+				&& engT.Contains("internal Task<long> TorStreamsAsync(CancellationToken ct) => Task.FromResult(torCtl?.Streams ?? -1);"));
+			Is("wiring: the control connection opens after bootstrap and closes with the engine", engT.Contains("await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)")
+				&& engT.Contains("p?.Dispose(); h?.Dispose(); torCtl?.Dispose();") && engT.Contains("p?.Dispose(); torCtl?.Dispose();"));
+		}
+
 		var user = T("5.120.10.20", "IR", "IKA");             // IP واقعی کاربر ایرانی
 		var race = T("185.10.20.30", "DE");                     // آزمون مسابقه از دروازهٔ NAT64 (level66)
 		var gwOther = T("185.10.20.31", "DE");                  // همان دروازه، IPv4 دیگری از استخر خروجی
@@ -607,7 +658,7 @@ namespace Rah { static class P {
 			Is("wiring: free branch traffic is not «engine direct» (it enters xray)", engF.Contains("internal bool EngineDirect => Outline && !Psiphon && !FreeBranch;") && engF.Contains("bool engineDirect = c.EngineDirect;"));
 			// REPRO (field log 2026-12-22, «کانفیگ رایگان» NL/FR, 0.12.0+4dc6dae): 24/24 answers, exit NL, still E203 — the system traffic left from a warm backup
 			Is("REPRO free xray → Psiphon rule (any exit but the user's own / Iran), not «exactly the race IP»", TunCheck.PathFor(false, false, false, false, true) == TunPath.Psiphon
-				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch)"));
+				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor)"));
 			var raceT = Trace.Parse("ip=217.217.212.45\nloc=NL\nwarp=off\n"); var backupT = Trace.Parse("ip=89.222.112.210\nloc=NL\nwarp=off\n"); var realT = Trace.Parse("ip=5.120.1.2\nloc=IR\nwarp=off\n");
 			Is("REPRO exit from a backup server of the same pick passes", TunCheck.Judge(TunCheck.PathFor(false, false, false, false, true), true, false, raceT, realT, backupT, -1, -1) == null);
 			Is("free: the user's own IP still fails", TunCheck.Judge(TunPath.Psiphon, true, false, raceT, realT, realT, -1, -1) != null);

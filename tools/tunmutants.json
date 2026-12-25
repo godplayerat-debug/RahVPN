@@ -1,0 +1,89 @@
+{
+ "files": {
+  "tc": "src/app/Rah/TunCheck.cs",
+  "eng": "src/app/Rah/Engines.cs"
+ },
+ "props": {
+  "tc": "TunCheckSrc"
+ },
+ "mutants": [
+  {
+   "name": "tor-path-missing",
+   "file": "tc",
+   "find": "=> tor ? TunPath.Tor : hybrid ?",
+   "replace": "=> hybrid ?"
+  },
+  {
+   "name": "tor-path-not-wired",
+   "file": "eng",
+   "find": "c.Free || c.FreeBranch, c.Tor);",
+   "replace": "c.Free || c.FreeBranch);"
+  },
+  {
+   "name": "tor-no-counter",
+   "file": "eng",
+   "find": "Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : null,",
+   "replace": "Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : null,"
+  },
+  {
+   "name": "tor-counter-ignored",
+   "file": "tc",
+   "find": "\t\t\t\t\treturn EngineCheck(conns0, conns1);\n\t\t\t\t}",
+   "replace": "\t\t\t\t\treturn null;\n\t\t\t\t}"
+  },
+  {
+   "name": "tor-unknown-counter-any-exit",
+   "file": "tc",
+   "find": "return t1 ? null : CritEngine + \": شمارندهٔ جریان‌های Tor خوانده نشد\";",
+   "replace": "return null;"
+  },
+  {
+   "name": "tor-no-positive-signal",
+   "file": "tc",
+   "find": "if (!t1 && !raceIp) return CritExit",
+   "replace": "if (false) return CritExit"
+  },
+  {
+   "name": "tor-race-ip-not-accepted",
+   "file": "tc",
+   "find": "bool raceIp = race != null && !string.IsNullOrEmpty(race.Ip) && now.Ip == race.Ip;",
+   "replace": "bool raceIp = false;"
+  },
+  {
+   "name": "tor-t1-case-sensitive",
+   "file": "tc",
+   "find": "bool t1 = string.Equals(now.Loc, TorExitLoc, StringComparison.OrdinalIgnoreCase);",
+   "replace": "bool t1 = now.Loc == TorExitLoc;"
+  },
+  {
+   "name": "tor-iran-accepted",
+   "file": "tc",
+   "find": "\t\t\t\t\tif (string.Equals(now.Loc, \"IR\", StringComparison.OrdinalIgnoreCase)) return CritExit + \": خروجی ایران بود (ترافیک از Tor نرفت)\";\n",
+   "replace": ""
+  },
+  {
+   "name": "tor-real-ip-accepted",
+   "file": "tc",
+   "find": "\t\t\t\t\tif (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return CritExit + \": خروجی همان IP واقعی شما بود (نه Tor)\";\n",
+   "replace": ""
+  },
+  {
+   "name": "tor-psiphon-rule",
+   "file": "tc",
+   "find": "=> tor ? TunPath.Tor : hybrid ?",
+   "replace": "=> tor ? TunPath.Psiphon : hybrid ?"
+  },
+  {
+   "name": "tor-ctl-not-closed",
+   "file": "eng",
+   "find": "p?.Dispose(); h?.Dispose(); torCtl?.Dispose();",
+   "replace": "p?.Dispose(); h?.Dispose();"
+  },
+  {
+   "name": "tor-ctl-not-opened",
+   "file": "eng",
+   "find": "await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)",
+   "replace": "await Task.FromResult<(TorControl, string)>((null, \"off\"))"
+  }
+ ]
+}

@@ -458,10 +458,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
-      - name: E203 verification unit test (method-aware, several targets/retries, bc1021d repros must fail with the old logic; repair policy)
+      - name: E203 verification unit test (method-aware, several targets/retries, bc1021d repros must fail with the old logic; repair policy; 0.13.0-test3 Tor rule T1 / race IP + stream counter) + mutants
         shell: pwsh
+        timeout-minutes: 20
         run: |
           dotnet run --project tools/tuntest/tuntest.csproj --configfile NuGet.Config 2>&1 | Tee-Object tuncheck-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/tunmutants.ps1 2>&1 | Tee-Object -Append tuncheck-test.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Method race unit test (0.11.5 budget 10/20/30 s/unlimited never exceeded, ping per family, HTTPS delay + 256 KB bandwidth test, loss only with >=8 samples, near-tie WARP/first; REPRO first-connected-wins and run-4 Psiphon NL must fail) + mutants, net8 and net48
         shell: pwsh
@@ -559,7 +562,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
-      - name: Tor + Firefox VPN unit test (0.13.0 — bridges snowflake/obfs4/meek/manual, torrc, bootstrap, Guardian status codes E180–E185, Fastly server list, proxy pass expiry/renew, xray HTTPS CONNECT + Bearer config, PKCE sign-in helpers, Persian warning, settings/UI/engine/workflow wiring) + mutants, net8
+      - name: Tor + Firefox VPN unit test (0.13.0 — bridges snowflake/obfs4/meek/manual, torrc, bootstrap, Guardian status codes E180–E186, Fastly server list, proxy pass expiry/renew, xray HTTPS CONNECT proxy config, free Firefox VPN sign-in (FxA onepw authPW, Hawk, OAuth, Guardian fpn), tor control-port stream counter, Persian warning, settings/UI/engine/workflow wiring) + mutants, net8
         shell: pwsh
         timeout-minutes: 25
         run: |

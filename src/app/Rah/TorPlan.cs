@@ -14,6 +14,11 @@ namespace Rah;
 internal static class TorPlan
 {
 	internal const int Port = 10880;
+	/// <summary>
+	/// 0.13.0-test3: tor's control port (127.0.0.1 only, cookie auth). RahVPN counts the user streams this tor carried (STREAM events) to prove
+	/// that the system traffic of the post-TUN data check really went through THIS tor process (TunCheck.Judge, TunPath.Tor).
+	/// </summary>
+	internal const int ControlPort = 10881;
 	internal const string TransportKey = "tor.transport", BridgesKey = "tor.bridges";
 
 	/// <summary>گزینه‌های «پل Tor» (شناسه در methods.txt).</summary>
@@ -90,10 +95,12 @@ internal static class TorPlan
 	internal const string PtExec = @"pluggable_transports\lyrebird.exe";
 
 	/// <summary>متن torrc. dataDir = DataDirectory؛ geo = پوشهٔ geoip (هر دو کل مقدار در گیومه — tor آن را باز می‌کند). lyrebird = PtExec نسبی.</summary>
-	internal static string Torrc(List<string> bridges, string dataDir, string geoDir, int port = Port)
+	internal static string Torrc(List<string> bridges, string dataDir, string geoDir, int port = Port, int control = ControlPort)
 	{
 		var sb = new StringBuilder();
 		sb.Append("SocksPort 127.0.0.1:").Append(port).Append('\n');
+		// 0.13.0-test3: control port for the stream counter (loopback only; the cookie file in DataDirectory, readable by this user only)
+		sb.Append("ControlPort 127.0.0.1:").Append(control).Append("\nCookieAuthentication 1\n");
 		sb.Append("DataDirectory ").Append(Q(dataDir)).Append('\n');
 		if (geoDir != null)
 		{
@@ -133,5 +140,31 @@ internal static class TorPlan
 		int i = line.IndexOf("Bootstrapped ", StringComparison.Ordinal); if (i < 0) return -1;
 		int j = i + 13, k = j; while (k < line.Length && char.IsDigit(line[k])) k++;
 		return k > j && k < line.Length && line[k] == '%' && int.TryParse(line.Substring(j, k - j), out int v) && v <= 100 ? v : -1;
+	}
+
+	// ───── 0.13.0-test3: control port (stream counter) — tor control-spec.txt ─────
+	/// <summary>tor writes the 32-byte auth cookie here (CookieAuthentication 1, default CookieAuthFile).</summary>
+	internal static string CookieFile(string dataDir) => Path.Combine(dataDir ?? "", "control_auth_cookie");
+	/// <summary>AUTHENTICATE with the cookie as hex; null = not a 32-byte cookie.</summary>
+	internal static string AuthLine(byte[] cookie)
+	{
+		if (cookie == null || cookie.Length != 32) return null;
+		var sb = new StringBuilder("AUTHENTICATE ");
+		foreach (var b in cookie) sb.Append(b.ToString("X2"));
+		return sb.Append("\r\n").ToString();
+	}
+	/// <summary>A final «250 OK» reply line (AUTHENTICATE / SETEVENTS).</summary>
+	internal static bool ReplyOk(string line) => line != null && line.TrimEnd() == "250 OK";
+	/// <summary>
+	/// An async «650 STREAM &lt;id&gt; SUCCEEDED &lt;circ&gt; &lt;target&gt; …» event of a client stream (a SOCKS connection through this tor).
+	/// tor's own directory streams (PURPOSE=DIR_FETCH / DIR_UPLOAD) are not counted; streams without a PURPOSE field are.
+	/// </summary>
+	internal static bool UserStreamSucceeded(string line)
+	{
+		if (line == null || !line.StartsWith("650 STREAM ", StringComparison.Ordinal)) return false;
+		var w = line.TrimEnd().Split(' ');
+		if (w.Length < 6 || w[3] != "SUCCEEDED") return false;
+		var purpose = w.FirstOrDefault(x => x.StartsWith("PURPOSE=", StringComparison.Ordinal));
+		return purpose == null || !purpose.Substring(8).StartsWith("DIR", StringComparison.Ordinal);
 	}
 }

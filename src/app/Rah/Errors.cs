@@ -47,6 +47,7 @@ internal static class Err
 		FenixRegion       = FenixPlan.Region,      // E183 0.13.0-fenix: موزیلا این کشور را سرویس نمی‌دهد (451)
 		FenixServer       = FenixPlan.ServerErr,   // E184 0.13.0-fenix: سرور Guardian خطا داد
 		FenixNoServer     = FenixPlan.NoServer,    // E185 0.13.0-fenix: فهرست سرورهای Fastly دریافت نشد
+		FenixCheck        = FenixPlan.BrowserCheck, // E186 0.13.0-test3: Fastly (CDN موزیلا) بررسی مرورگر خواست (406)
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -113,6 +114,7 @@ internal static class Err
 		[FreeNoneReached] = "هیچ سرور کانفیگ رایگان جواب نداد",
 		[FreeNoneWorked] = "هیچ کانفیگ رایگان کار نکرد",
 		[FreeWrongExit] = "کانفیگ رایگانی با خروجی این کشور کار نکرد",
+		[FenixCheck] = "موزیلا بررسی مرورگر خواست",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",

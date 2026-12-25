@@ -412,6 +412,13 @@ internal sealed class Candidate : IDisposable
 				if (ptErr != null) { Why = $"[{Err.TorBootstrap}] پل Tor (lyrebird) اجرا نشد — آنتی‌ویروس؟ (لاگ aether-{Name}.log)"; FreeLog?.Report("Tor: " + ptErr.Trim()); return false; }
 				if (pct != last && pct >= 0) { last = pct; Stage = $"Tor: بوت {pct}٪"; }
 				if (pct < 100) continue;
+				if (torCtl == null || !torCtl.Live) // a restarted tor has a new cookie: reconnect
+				{
+					// 0.13.0-test3: stream counter for the post-TUN data check (TunPath.Tor); without it only a T1 exit passes that check
+					var (ctl, cwhy) = await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct);
+					lock (pl) { if (disposed) { ctl?.Dispose(); return false; } torCtl?.Dispose(); torCtl = ctl; }
+					FreeLog?.Report(ctl != null ? "Tor: درگاه کنترل وصل شد (شمارش جریان‌ها برای آزمون عبور ترافیک)" : "⚠ Tor: درگاه کنترل وصل نشد (" + cwhy + ") — آزمون عبور ترافیک فقط خروجی T1 را می‌پذیرد");
+				}
 				var t = await ProbeTraceAsync(Port, 15000, ct);
 				if (t == null) continue;
 				if (t.Loc == "IR") { if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی Tor ایران بود"; return false; } continue; }
@@ -470,7 +477,7 @@ internal sealed class Candidate : IDisposable
 			{
 				await Task.Delay(60000, ct);
 				if (!FenixPlan.RenewDue(FenixPlan.Expiry(pass), DateTimeOffset.UtcNow)) continue;
-				var (np, code) = await FenixNet.PassAsync(ct);
+				var (np, code) = await FenixNet.PassAsync(ct, false); // background: never opens a browser page
 				if (np == null) { FreeLog?.Report("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + Err.Note(code, FenixPlan.Text(code))); continue; }
 				pass = np;
 				File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));
@@ -1082,6 +1089,9 @@ internal sealed class Candidate : IDisposable
 	}
 
 	/// <summary>Outline: تعداد اتصال‌هایی که موتور تا الان رد کرده (برای اثبات عبور ترافیک سیستم از موتور)؛ ‎-1 اگر جواب نداد.</summary>
+	/// <summary>0.13.0-test3: client streams this tor carried since its control connection opened (TorControl); -1 = unknown.</summary>
+	internal Task<long> TorStreamsAsync(CancellationToken ct) => Task.FromResult(torCtl?.Streams ?? -1);
+	TorControl torCtl;
 	internal async Task<long> OutlineConnsAsync(CancellationToken ct) => (await OutlineStats.GetAsync(HelperPort, 3000, ct))?.Conns ?? -1;
 
 	/// <summary>
@@ -1178,7 +1188,7 @@ internal sealed class Candidate : IDisposable
 	{
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
-		p?.Dispose(); h?.Dispose();
+		p?.Dispose(); h?.Dispose(); torCtl?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
 		upstream?.Dispose(); FreeUp?.Dispose();
 	}
@@ -1187,7 +1197,7 @@ internal sealed class Candidate : IDisposable
 	{
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
-		p?.Dispose();
+		p?.Dispose(); torCtl?.Dispose();
 		// v0.12.0: حالت ترکیبی هم با Ctrl+C بسته می‌شود: موتور پایان نشست (پاک شدن حافظهٔ هر سرویس) را در لاگ می‌نویسد و ciadpi حافظه‌اش را
 		if (Direct || Hybrid) h?.StopGracefully(); else h?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
@@ -1756,14 +1766,15 @@ internal sealed class Tunnel : IDisposable
 			{
 				bool engineDirect = c.EngineDirect; // 0.12.0-free-route: not the free-config exit (traffic enters xray)
 				// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp، نه Psiphon
-				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch);
+				// 0.13.0-test3: Tor has its own rule (a T1 / race-IP exit + this tor's stream counter), and the log says «Tor», not «Warp»
+				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor);
 				var sb = singBox;
 				// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم.
 				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده
 				var v = lastV = new TunVerify
 				{
 					Path = path, Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before,
-					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : null,
+					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : null,
 					Dead = () => sb.Exited,
 					WindowMs = Math.Min(TunCheck.WindowMs(path), windowMs),
 					Progress = m => log.Report("… " + m),

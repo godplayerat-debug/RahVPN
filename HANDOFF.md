@@ -11,6 +11,10 @@ over a VPN with a non-Iranian exit.
 - Errors.cs E170-E172 (Tor), E180-E185 (Fenix); Mode.cs Tor=9, Fenix=10; MainForm ModeNames; csproj + workflow version 0.13.0.
 - `tools/fenixtortest` (net8 console; `dotnet run` in tools/fenixtortest): all pure checks pass; wiring checks (engines/methods/warning/workflow) FAIL until done.
 - RISK: unverified whether Guardian /api/v1/fpn/token accepts the Mozilla VPN desktop-login token (Firefox uses FxA OAuth token service=vpn). If 401 → E180.
+- 0.13.0-test3: sign-in replaced by the FREE Firefox VPN route (FxA /account/login + authPW, emailed code /session/verify_code (Hawk),
+  /oauth/token client 5882386c6d801776 scope «profile https://identity.mozilla.com/apps/vpn», Guardian /api/v1/fpn activate/status/token);
+  the paid /api/v2/vpn/login flow is gone. Pure part in FenixPlan.cs, network in FenixNet.cs, dialogs in FenixForms.cs. 406 → E186.
+- 0.13.0-test3: Tor E203 rule TunPath.Tor (T1 / race-IP exit + stream counter via tor ControlPort 10881, TorControl.cs); tools/tunmutants.*.
 
 ## Done (first commit)
 - `src/app/Rah/TorPlan.cs`: pure logic for Tor — transports (snowflake/obfs4/meek/manual), built-in bridges copied
