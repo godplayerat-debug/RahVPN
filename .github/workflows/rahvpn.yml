@@ -66,7 +66,7 @@ jobs:
           # 0.12.0-free-configs: «کانفیگ رایگان» downloads 0xRadikal/Free-v2ray-Configs lists (MIT): licence + NOTICE ship with the app
           Copy-Item licenses/Free-v2ray-Configs-LICENSE.txt engines/Free-v2ray-Configs.LICENSE-MIT.txt -Force; Copy-Item licenses/Free-v2ray-Configs-NOTICE.md engines/Free-v2ray-Configs.NOTICE.md -Force
           Remove-Item engines/README.md -ErrorAction SilentlyContinue
-          Get-ChildItem engines | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
+          Get-ChildItem engines -File | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
       - uses: actions/setup-go@v5
         with: { go-version: '1.26.12', cache-dependency-path: src/outline/go.sum }
       - name: Build rah-outline (Outline SDK sdk v0.1.1 + x v0.4.0 + ByeDPI front; Windows x64, static, reproducible)
