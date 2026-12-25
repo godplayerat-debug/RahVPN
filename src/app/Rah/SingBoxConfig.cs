@@ -10,12 +10,15 @@ internal static class SingBoxConfig
 	internal static string RuleDir;
 	static string Esc(string p) => p.Replace("\\", "/").Replace("\"", "");
 
+	// 0.13.0-test2: Tor's own connections (bridges, snowflake broker / WebRTC via lyrebird) go direct, not back into the TUN that points at
+	// tor's SOCKS (a loop once the TUN is up). They run from engines\tor and engines\tor\pluggable_transports (TorPlan.PtExec).
+	internal static readonly string TorExe = System.IO.Path.Combine("tor", "tor.exe"), LyrebirdExe = System.IO.Path.Combine("tor", "pluggable_transports", "lyrebird.exe");
 	/// <summary>
 	/// 0.12.0-e203b fix: the engines RahVPN itself runs (all from its own «engines» folder, Paths.Engines). sing-box sends them straight out
 	/// (outside the TUN) by FULL PATH, never by bare name: «process_name: xray.exe» also matched other apps' xray.exe / sing-box.exe
 	/// (e.g. MLM VPN's xray on 127.0.0.1:20809), so their traffic bypassed RahVPN's tunnel.
 	/// </summary>
-	internal static readonly string[] OwnEngines = { "aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe" };
+	internal static readonly string[] OwnEngines = { "aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe", TorExe, LyrebirdExe };
 	/// <summary>Folder the engines run from; null = the app's own «engines» folder (same as Paths.Engines). Tests/cfgtest set it.</summary>
 	internal static string EngineDir;
 	/// <summary>Go regexp.QuoteMeta (sing-box compiles process_path_regex with Go's regexp).</summary>

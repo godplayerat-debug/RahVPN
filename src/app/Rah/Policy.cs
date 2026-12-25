@@ -68,6 +68,27 @@ internal static class Cleanup
 	/// بسته می‌شدند و با ۵ تا ۸ روش، بین «✓ وصل شد» و «راه‌اندازی تونل سراسری» چند ثانیه تا ده‌ها ثانیه بی‌خبر می‌گذشت.
 	/// حداکثر capMs صبر؛ استثنای هر Dispose بلعیده می‌شود. true اگر همه در مهلت تمام شدند.
 	/// </summary>
+	/// <summary>
+	/// 0.13.0-test2 (E404/E405): every background disposal is tracked. Before, only the race's own pendingCleanup was awaited by the next race;
+	/// engines dropped by the TUN gate and unused backups were disposed fire-and-forget, so a reconnect that started while they were still exiting
+	/// killed them as «strays» (E404) and counted them as leftovers (E405).
+	/// </summary>
+	static readonly List<System.Threading.Tasks.Task> pending = new List<System.Threading.Tasks.Task>();
+	internal static System.Threading.Tasks.Task Track(System.Threading.Tasks.Task t)
+	{
+		lock (pending) { pending.RemoveAll(x => x.IsCompleted); pending.Add(t); }
+		return t;
+	}
+	/// <summary>Dispose these in the background (DisposeAll, capMs), tracked.</summary>
+	internal static System.Threading.Tasks.Task Background(IEnumerable<IDisposable> items, int capMs)
+	{
+		var l = items.Where(x => x != null).ToList();
+		return Track(System.Threading.Tasks.Task.Run(() => { DisposeAll(l, capMs); }));
+	}
+	/// <summary>Completes when every tracked disposal started so far has finished.</summary>
+	internal static System.Threading.Tasks.Task Pending() { lock (pending) { pending.RemoveAll(x => x.IsCompleted); return System.Threading.Tasks.Task.WhenAll(pending.ToArray()); } }
+	internal static bool Busy { get { lock (pending) { pending.RemoveAll(x => x.IsCompleted); return pending.Count > 0; } } }
+
 	internal static bool DisposeAll(IEnumerable<IDisposable> items, int capMs)
 	{
 		// نخ جدا برای هر موتور (نه Task.Run): Dispose با taskkill/WaitForExit مسدود می‌شود و روی ماشین کم‌هسته استخر نخ‌ها

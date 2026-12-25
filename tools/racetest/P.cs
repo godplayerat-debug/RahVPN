@@ -189,6 +189,43 @@ namespace Rah { static class P {
 			Ok("own: app wiring: KillStrays and CountOurs both use the own-leftover rule (not «our folder only»)", uses == 2 && !te.Contains("n == \"rah-outline\" || x.MainModule"), $"{uses}");
 			Ok("own: app wiring: the rule gets our engines folder, the real file check and the running-app lookup", te.Contains("OwnLeftovers.Classify(exe, n, Paths.Engines, File.Exists, AppLiveIn)"));
 			Ok("own: app wiring: an app counts as running only by its own exe folder, never an engine", te.Contains("if (Array.IndexOf(EngineNames, p.ProcessName) >= 0) continue;"));
+			// ── 0.13.0-test2 (E404/E405 review): Tor's engines live one / two folders below «engines»; teardown settles before E405; disposals tracked ──
+			Ok("own: REPRO tor.exe in engines\\tor is ours (was foreign: a stray tor kept port 10880 and was never killed or counted)", K(ours + @"\tor\tor.exe", "tor") == OwnLeftovers.Kind.Ours);
+			Ok("own: REPRO lyrebird.exe in engines\\tor\\pluggable_transports is ours", K(ours + @"\tor\pluggable_transports\lyrebird.exe", "lyrebird") == OwnLeftovers.Kind.Ours);
+			Ok("own: tor / lyrebird of another RahVPN folder (its app closed) are orphans", K(other + @"\engines\tor\tor.exe", "tor") == OwnLeftovers.Kind.OrphanRah
+				&& K(other + @"\engines\tor\pluggable_transports\lyrebird.exe", "lyrebird") == OwnLeftovers.Kind.OrphanRah);
+			Ok("own: Tor Browser's own tor.exe / lyrebird.exe are foreign", K(@"C:\Users\Ali Reza\Desktop\Tor Browser\Browser\TorBrowser\Tor\tor.exe", "tor") == OwnLeftovers.Kind.Foreign
+				&& K(@"C:\Users\Ali Reza\Desktop\Tor Browser\Browser\TorBrowser\Tor\PluggableTransports\lyrebird.exe", "lyrebird") == OwnLeftovers.Kind.Foreign);
+			Ok("own: only tor / lyrebird get the Tor layout (a sing-box in engines\\tor, a lyrebird not under tor, a tor in pluggable_transports are foreign)",
+				K(ours + @"\tor\sing-box.exe", "sing-box") == OwnLeftovers.Kind.Foreign && K(ours + @"\pluggable_transports\lyrebird.exe", "lyrebird") == OwnLeftovers.Kind.Foreign
+				&& K(ours + @"\tor\pluggable_transports\tor.exe", "tor") == OwnLeftovers.Kind.Foreign && K(ours + @"\other\pluggable_transports\lyrebird.exe", "lyrebird") == OwnLeftovers.Kind.Foreign);
+			Ok("own: Tor layout ignores case", K(ours + @"\TOR\Pluggable_Transports\LYREBIRD.EXE", "LYREBIRD") == OwnLeftovers.Kind.Ours && K(ours + @"\Tor\tor.exe", "Tor") == OwnLeftovers.Kind.Ours);
+			Ok("own: app wiring: tor and lyrebird are engine names (KillStrays / CountOurs see them)", te.Contains("\"xray\", \"warpscout\", \"tor\", \"lyrebird\" };"));
+			{
+				int slept = 0, looks = 0; var seq = new Queue<string>(new[] { "1 موتور", "کارت RahVPN", null });
+				string Left() { looks++; return seq.Count > 0 ? seq.Dequeue() : null; }
+				var r = OwnLeftovers.Settle(Left, () => false, ms => slept += ms, 4000, 15000, 250);
+				Ok("settle: REPRO a slow but normal teardown (adapter gone after 0.5 s) is clean, no E405 (was reported at the first look)", r == null && slept == 500 && looks == 3, $"{r} {slept} {looks}");
+				slept = 0; r = OwnLeftovers.Settle(() => "کارت RahVPN", () => false, ms => slept += ms, 4000, 15000, 250);
+				Ok("settle: still left after the grace → reported, waited exactly the grace", r == "کارت RahVPN" && slept == 4000, $"{r} {slept}");
+				slept = 0; int busyFor = 6000; r = OwnLeftovers.Settle(() => slept < 7000 ? "2 موتور" : null, () => slept < busyFor, ms => slept += ms, 4000, 15000, 250);
+				Ok("settle: our own disposals still running → keeps waiting past the grace until they finish", r == "2 موتور" && slept == 6000, $"{r} {slept}");
+				slept = 0; r = OwnLeftovers.Settle(() => "1 موتور", () => true, ms => slept += ms, 4000, 15000, 250);
+				Ok("settle: pending disposals never finishing → capped", r == "1 موتور" && slept == 15000, $"{r} {slept}");
+				slept = 0; r = OwnLeftovers.Settle(() => null, () => true, ms => slept += ms, 4000, 15000, 250);
+				Ok("settle: clean at once → no wait at all", r == null && slept == 0);
+				slept = 0; r = OwnLeftovers.Settle(() => throw new InvalidOperationException(), () => throw new InvalidOperationException(), ms => slept += ms, 4000, 15000, 250);
+				Ok("settle: a failing check counts as left (waits the grace only)", r == "?" && slept == 4000, $"{r} {slept}");
+			}
+			Ok("own: app wiring: EnsureClean settles (grace + our disposals) before its first E405",
+				te.Contains("var left = OwnLeftovers.Settle(Leftovers, () => Cleanup.Busy, Thread.Sleep, TunTeardown.GraceMs, 15000, 250);") && !te.Contains("		var left = Leftovers();\n		if (left == null) return true;"));
+			Ok("own: app wiring: REPRO every background disposal is tracked (TunGate drop, unused backups, early drops, race losers) — none fire-and-forget",
+				!te.Contains("Task.Run(() => Cleanup.DisposeAll(") && te.Contains("Drop = c => { dropped.Add(c); if (active == c) active = null; Cleanup.Background(new[] { c }, 15000); },")
+				&& te.Contains("if (unused.Count > 0) Cleanup.Background(unused, 15000);") && te.Contains("earlyJobs.Add(Cleanup.Background(l, 15000));") && te.Contains("pendingCleanup = Cleanup.Track(Task.Run(async () =>"));
+			Ok("own: app wiring: a race, a connect and a teardown wait for our own disposals before counting strays (E404)",
+				te.Contains("await Task.WhenAny(Task.WhenAll(pendingCleanup, Cleanup.Pending()), Task.Delay(15000, ct));")
+				&& te.Contains("try { await Task.WhenAny(Cleanup.Pending(), Task.Delay(15000)); } catch { } // 0.13.0-test2: a reconnect waits")
+				&& te.Contains("try { Cleanup.Pending().Wait(15000); } catch { } // 0.13.0-test2: our own background disposals are not strays (E404)\n		int k = Proc.KillStrays();"));
 		}
 		// ── 0.12.0-scan-window (field log 2026-12-21, scan time 10 s: BPB / warpscout scans 11–14 s, pick at 9.5 s; wg-nat64-fi TUN 0/3) ──
 		{

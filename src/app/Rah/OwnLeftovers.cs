@@ -47,13 +47,48 @@ internal static class OwnLeftovers
 		// rah-outline is RahVPN's alone: any copy is ours (unchanged since v0.11.0)
 		if (string.Equals(name, "rah-outline", StringComparison.OrdinalIgnoreCase)) return Kind.Ours;
 		if (string.IsNullOrEmpty(exe)) return Kind.Foreign;
-		string dir = Dir(exe);
+		string dir = EnginesDirOf(Dir(exe), name);
 		if (Same(dir, ours)) return Kind.Ours;
 		if (!string.Equals(Name(dir), "engines", StringComparison.OrdinalIgnoreCase)) return Kind.Foreign;
 		bool rah; try { rah = exists(Join(dir, Marker)); } catch { rah = false; }
 		if (!rah) return Kind.Foreign;
 		bool live; try { live = appLive(Dir(dir)); } catch { live = true; } // unsure → leave it alone
 		return live ? Kind.LiveRah : Kind.OrphanRah;
+	}
+
+	/// <summary>
+	/// 0.13.0-test2 (E404/E405 review, Tor): the Tor Expert Bundle runs tor.exe from engines\tor and lyrebird.exe from
+	/// engines\tor\pluggable_transports. Their folder was compared to the engines folder as-is, so a stray tor / lyrebird (crash, dirty exit)
+	/// was «foreign»: never killed, never counted, and it kept SOCKS port 10880 so the next Tor connect failed. Only these two names, only
+	/// in exactly that layout, map to the engines folder; Tor Browser's own tor.exe (…\TorBrowser\Tor\tor.exe) stays foreign by the
+	/// usual «engines» + marker rule.
+	/// </summary>
+	internal static string EnginesDirOf(string dir, string name)
+	{
+		if (string.Equals(name, "tor", StringComparison.OrdinalIgnoreCase) && string.Equals(Name(dir), TorDir, StringComparison.OrdinalIgnoreCase)) return Dir(dir);
+		if (string.Equals(name, "lyrebird", StringComparison.OrdinalIgnoreCase) && string.Equals(Name(dir), PtDir, StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(Name(Dir(dir)), TorDir, StringComparison.OrdinalIgnoreCase)) return Dir(Dir(dir));
+		return dir;
+	}
+	internal const string TorDir = "tor", PtDir = "pluggable_transports";
+
+	/// <summary>
+	/// 0.13.0-test2 (E405 false positives): what is still left of the last tunnel after the teardown grace. EnsureClean reported E405 on its
+	/// FIRST look, while Wintun removes the RahVPN adapter asynchronously (TunTeardown.GraceMs) and dropped race engines were still being
+	/// disposed in the background. Now: look again every stepMs up to graceMs, and longer (up to pendingCapMs) while our own tracked disposals
+	/// are still running; null = clean. A failing check counts as «something left».
+	/// </summary>
+	internal static string Settle(Func<string> leftovers, Func<bool> pending, Action<int> sleep, int graceMs, int pendingCapMs, int stepMs)
+	{
+		string Look() { try { return leftovers(); } catch { return "?"; } }
+		bool Busy() { try { return pending(); } catch { return false; } }
+		string left = Look();
+		for (int waited = 0; left != null && (waited < graceMs || (waited < pendingCapMs && Busy())); waited += stepMs)
+		{
+			sleep(stepMs);
+			left = Look();
+		}
+		return left;
 	}
 
 	/// <summary>Kill (and count as a leftover) only our engines and orphans of another RahVPN folder; never a foreign or live one.</summary>

@@ -508,6 +508,10 @@ namespace Rah { static class P {
 			var items = Enumerable.Range(0, 5).Select(i => (IDisposable)new SlowDispose(i == 2)).ToList();
 			bool allDone = Cleanup.DisposeAll(items, 5000);
 			Is("DisposeAll: 5 × 400 ms engines closed at once, a throwing Dispose is swallowed", allDone && sw.ElapsedMilliseconds < 1500 && items.All(x => ((SlowDispose)x).Done), sw.ElapsedMilliseconds + " ms");
+			// 0.13.0-test2 (E404/E405): background disposals are tracked, so the next race / connect / teardown can wait for them
+			var slow = new SlowDispose(false); var bg = Cleanup.Background(new IDisposable[] { slow, null }, 5000);
+			bool busyNow = Cleanup.Busy, pendingDone = Cleanup.Pending().Wait(3000);
+			Is("Background disposal is tracked: busy while it runs, Pending completes with it, then idle", busyNow && pendingDone && bg.IsCompleted && slow.Done && !Cleanup.Busy, $"{busyNow} {pendingDone} {slow.Done}");
 		}
 		Console.WriteLine("── v0.11.2: system-traffic probes are HTTPS (SNI) ──");
 		{

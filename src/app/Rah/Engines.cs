@@ -103,7 +103,7 @@ internal sealed class Proc : IDisposable
 		try { using var k = Process.Start(new ProcessStartInfo("taskkill", $"/PID {pid} /T /F") { UseShellExecute = false, CreateNoWindow = true }); k.WaitForExit(5000); } catch { }
 	}
 	/// <summary>نام پردازش همهٔ موتورها (v0.11.0: rah-outline هم؛ «ترمیم اینترنت سیستم» و پاک‌سازی قبل از مسابقه آن را هم می‌بندند).</summary>
-	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi", "xray", "warpscout" }; // 0.12.0: xray = BPB WARP; warpscout = MASQUE scan
+	internal static readonly string[] EngineNames = { "sing-box", "psiphon-tunnel-core", "aether", "rah-outline", "ciadpi", "xray", "warpscout", "tor", "lyrebird" }; // 0.12.0: xray = BPB WARP; warpscout = MASQUE scan
 	/// <summary>تعداد موتورهای در حال اجرا از پوشهٔ engines ما.</summary>
 	internal static int CountOurs()
 	{
@@ -1327,7 +1327,7 @@ internal sealed class Tunnel : IDisposable
 	internal async Task<Candidate> RaceAsync(Mode mode, IProgress<string> log, CancellationToken ct)
 	{
 		ct.ThrowIfCancellationRequested();
-		try { await Task.WhenAny(pendingCleanup, Task.Delay(15000, ct)); } catch (OperationCanceledException) { throw; } catch { }
+		try { await Task.WhenAny(Task.WhenAll(pendingCleanup, Cleanup.Pending()), Task.Delay(15000, ct)); } catch (OperationCanceledException) { throw; } catch { } // 0.13.0-test2: every tracked disposal (E404)
 		// 0.11.5-test: یک بودجهٔ کل از «اتصال» تا انتخاب روش (تنظیم «زمان اسکن»، جدول ScanLevel)؛ همهٔ حالت‌ها
 		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
 		var budget = new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds, Methods.FullScan); // 0.11.6 exit-prefs: «نوع اتصال»
@@ -1516,7 +1516,7 @@ internal sealed class Tunnel : IDisposable
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
 		var pings = new Dictionary<RaceJudge.Entry, Task<int>>();
 		var early = new List<Candidate>(); var earlyJobs = new List<Task>(); // موتورهایی که پیش از انتخاب بسته شدند (پهنای باند مرحلهٔ ۲ را نگیرند)
-		void Drop(List<Candidate> l) { if (l.Count == 0) return; early.AddRange(l); earlyJobs.Add(Task.Run(() => Cleanup.DisposeAll(l, 15000))); }
+		void Drop(List<Candidate> l) { if (l.Count == 0) return; early.AddRange(l); earlyJobs.Add(Cleanup.Background(l, 15000)); }
 		try
 		{
 			while (pending.Count > 0)
@@ -1685,13 +1685,13 @@ internal sealed class Tunnel : IDisposable
 			// 0.11.5-test: پاک‌سازی بازنده‌ها در پس‌زمینه (هم‌زمان، هر کدام taskkill /T)؛ انتخاب روش منتظرش نمی‌ماند و مسابقهٔ بعد اول منتظر آن است
 			race.Cancel();
 			var keep = new HashSet<Candidate>(Backups); if (winner != null) keep.Add(winner); var allTasks = tasks.Keys.ToList(); var jobs = earlyJobs.ToList(); var gone = early.ToList();
-			pendingCleanup = Task.Run(async () =>
+			pendingCleanup = Cleanup.Track(Task.Run(async () =>
 			{
 				try { await Task.WhenAny(Task.WhenAll(allTasks), Task.Delay(5000)); } catch { }
 				Cleanup.DisposeAll(started.Concat(queued).Distinct().Where(c => !keep.Contains(c) && !gone.Contains(c)), 15000);
 				try { await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(15000)); } catch { }
 				race.Dispose();
-			});
+			}));
 			if (winner == null) { try { await Task.WhenAny(pendingCleanup, Task.Delay(15000)); } catch { } }
 		}
 		ct.ThrowIfCancellationRequested();
@@ -1726,6 +1726,7 @@ internal sealed class Tunnel : IDisposable
 		connIrDirect = irDirect; connMode = mode;
 		// IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64. 0.12.0-proxy-conflict: فقط بعد از پاک شدن باقی‌ماندهٔ
 		// خود RahVPN (کارت/مسیر/موتور اجرای قبلی)؛ قبلاً از داخل تونل جامانده اندازه گرفته می‌شد و خروجی همان روش «IP واقعی شما» دیده می‌شد → E203 «پروکسی دیگر را ببندید»
+		try { await Task.WhenAny(Cleanup.Pending(), Task.Delay(15000)); } catch { } // 0.13.0-test2: a reconnect waits for our own background disposals (E404)
 		var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));
 		var winner = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		SingBoxConfig.RuleDir = Paths.Engines;
@@ -1772,7 +1773,7 @@ internal sealed class Tunnel : IDisposable
 				return got;
 			},
 			StopTun = () => Task.Run(() => StopTun(log)),
-			Drop = c => { dropped.Add(c); if (active == c) active = null; Task.Run(() => Cleanup.DisposeAll(new[] { c }, 15000)); },
+			Drop = c => { dropped.Add(c); if (active == c) active = null; Cleanup.Background(new[] { c }, 15000); },
 			OnTunUp = c => TunReady?.Invoke(c), OnSwitch = c => TunSwitch?.Invoke(c),
 			// 0.12.0-e203: data-check window by method type and measured speed (12–20 s, was a fixed 8 s); a method that got a TUN but failed
 			// the data check is demoted on this network (scan cache forgotten on disk — it survived reboots —, 10 min out of the races)
@@ -1800,7 +1801,7 @@ internal sealed class Tunnel : IDisposable
 			// نفرهای بعدی که استفاده نشدند (یا ردشده‌ها که Drop قبلاً بست) در پس‌زمینه بسته می‌شوند
 			var unused = Backups.Where(x => x != active && !dropped.Contains(x)).ToList();
 			Backups.Clear();
-			if (unused.Count > 0) _ = Task.Run(() => Cleanup.DisposeAll(unused, 15000));
+			if (unused.Count > 0) Cleanup.Background(unused, 15000);
 		}
 		StartedNoData = false;
 		var last = lastV?.Last;
@@ -2106,6 +2107,7 @@ internal sealed class Tunnel : IDisposable
 	internal void Teardown(IProgress<string> log, bool repair)
 	{
 		Dispose(log, repair);
+		try { Cleanup.Pending().Wait(15000); } catch { } // 0.13.0-test2: our own background disposals are not strays (E404)
 		int k = Proc.KillStrays();
 		if (k > 0) log?.Report(Err.Note(Err.StraysKilled, $"{k} پردازش"));
 		EnsureClean(log);
@@ -2136,7 +2138,8 @@ internal sealed class Tunnel : IDisposable
 	/// </summary>
 	internal static bool EnsureClean(IProgress<string> log)
 	{
-		var left = Leftovers();
+		// 0.13.0-test2: E405 only for what is still left after the adapter's teardown grace and our own tracked disposals
+		var left = OwnLeftovers.Settle(Leftovers, () => Cleanup.Busy, Thread.Sleep, TunTeardown.GraceMs, 15000, 250);
 		if (left == null) return true;
 		log?.Report(Err.Note(Err.TeardownIncomplete, left + " → پاک‌سازی دوباره"));
 		for (int i = 0; i < 2 && left != null; i++)

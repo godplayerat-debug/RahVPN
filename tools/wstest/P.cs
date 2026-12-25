@@ -141,8 +141,12 @@ static class P {
 				if (Excluded(cfg, other, tail)) miss.Add("other " + e + tail);
 			}
 		}
-		Ok("every engine (aether, sing-box, psiphon-tunnel-core, rah-outline, ciadpi, xray, warpscout): ours direct by full path (route, DNS, TCP 53, «only» mode too), same name elsewhere not",
-			SingBoxConfig.OwnEngines.Length == 7 && miss.Count == 0, string.Join("; ", miss));
+		Ok("every engine (aether, sing-box, psiphon-tunnel-core, rah-outline, ciadpi, xray, warpscout, tor, lyrebird): ours direct by full path (route, DNS, TCP 53, «only» mode too), same name elsewhere not",
+			SingBoxConfig.OwnEngines.Length == 9 && miss.Count == 0, string.Join("; ", miss));
+		// 0.13.0-test2: Tor mode — the TUN points at tor's SOCKS; tor's own bridge / broker connections must not loop back into it
+		Ok("REPRO 0.13.0: tor.exe (engines\\tor) and lyrebird.exe (engines\\tor\\pluggable_transports) go direct, not back into the TUN",
+			Excluded(sb, ownDir + "\\tor\\tor.exe", RouteDirect) && Excluded(sb, ownDir + "\\tor\\pluggable_transports\\lyrebird.exe", RouteDirect) && Excluded(sbOnly, ownDir + "\\tor\\tor.exe", RouteDirect)
+			&& !Excluded(sb, @"C:\Users\a\Desktop\Tor Browser\Browser\TorBrowser\Tor\tor.exe", RouteDirect) && !Excluded(sb, ownDir + "\\tor.exe", RouteDirect));
 		Ok("no rule matches an engine by bare name", !Regex.IsMatch(sb + sbOnly, "\"process_name\": \\[[^\\]]*\"(aether|sing-box|psiphon-tunnel-core|rah-outline|ciadpi|xray|warpscout)\\.exe\""));
 		Ok("path match ignores case (Windows; the casing the process was started with)", Excluded(sb, ownDir.ToUpperInvariant() + "\\XRAY.EXE", RouteDirect) && Excluded(sb, @"c:\users\علی رضایی\desktop\rahvpn 0.12.0 (1)+[x]\engines\Xray.exe", RouteDirect));
 		Ok("whole path: a file next to / under a folder named like our engine is not us", !Excluded(sb, ownDir + "\\xray.exe.old\\xray.exe", RouteDirect) && !Excluded(sb, ownDir + "\\xray.exe.bak", RouteDirect));
@@ -282,7 +286,7 @@ static class P {
 			&& eng.Contains("if (wsKeys.Count > 0 && File.Exists(Paths.Engine(WarpscoutPlan.Exe)))") && eng.Contains("foreach (var k in wsKeys) need.Remove(k);"));
 		Ok("wiring: warpscout task set before EndpointScan and before the race candidates are built", eng.IndexOf("Candidate.Ws = Task.Run(") > 0 && eng.IndexOf("Candidate.Ws = Task.Run(") < eng.IndexOf("var scanTask = EndpointScan.RunAsync(need")
 			&& eng.IndexOf("Candidate.Ws = Task.Run(") < eng.IndexOf("var all = Candidate.For(mode, v6);") && eng.Contains("Candidate.Ws = null;"));
-		Ok("wiring: scan uses the level's sample, cap, fresh-scan flag and the IPv6 detection", eng.Contains("WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, ct, Turn(ScanGate.Warpscout),")); // 0.12.0-throttle: + its ScanGate turn
+		Ok("wiring: scan uses the level's sample, cap, fresh-scan flag and the IPv6 detection", eng.Contains("WarpscoutScan.RunAsync(Paths.Engine(WarpscoutPlan.Exe), wsNet, wsJobs, wsSample, WarpscoutPlan.ScanCapMs(lv), wsFresh, v6Task, sct, Turn(ScanGate.Warpscout),")); // 0.12.0-throttle: + its ScanGate turn
 		Ok("wiring: warpscout processes die with the app (job object)", eng.Contains("WarpscoutScan.Adopt = p => Job.Add(p);"));
 		Ok("wiring: MASQUE waits for warpscout before its engine starts (manual + auto)", Regex.IsMatch(eng, @"await PrepareWarpscoutAsync\(ct\); if \(OnWs\) sw\.Restart\(\);[^\n]*\r?\n\s*await PrepareBpbAsync\(ct\);[^\n]*\r?\n\s*if \(!Spawn\(ct\)\) return false;"));
 		Ok("wiring: hybrid-masque on warpscout too", Regex.IsMatch(eng, @"if \(Hybrid\) await Task\.WhenAll\(warps\.Select\(async w => \{ await w\.PrepareWarpscoutAsync\(ct\);"));
@@ -290,7 +294,7 @@ static class P {
 		Ok("wiring: method key from WarpscoutPlan.Key", eng.Contains("WsKey = WarpscoutPlan.Key(name, args);"));
 		Ok("wiring: endpoint that never connects → aether own scan + key forgotten for the network", eng.Contains("if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }"));
 		Ok("wiring: route cut forgets the key's warpscout endpoints", mf.Contains("WarpscoutPlan.KeyOfScanKey(a?.ScanKey) is string wsKey && a.ScanPeer != null") && mf.Contains("WarpscoutScan.Forget(connUplink, wsKey)"));
-		Ok("wiring: stray warpscout from our engines folder is cleaned like the other engines", eng.Contains("\"xray\", \"warpscout\" };"));
+		Ok("wiring: stray warpscout from our engines folder is cleaned like the other engines", eng.Contains("\"xray\", \"warpscout\", \"tor\", \"lyrebird\" };"));
 	}
 
 	// ── runtime with a fake warpscout ──
