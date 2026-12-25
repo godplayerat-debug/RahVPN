@@ -21,9 +21,12 @@ $mutants = [ordered]@{
   'scan-kind-not-saved' = @('me', ('"connect.wait=" + ConnectSeconds,' + "`n" + '		"scan.kind=" + ScanKind.Format(FullScan), DefaultsKey + "=" + DefaultsVersion }'), '"connect.wait=" + ConnectSeconds, DefaultsKey + "=" + DefaultsVersion }')
   # 0.12.0-conn-time: new defaults for fresh installs / unset keys; saved values kept; connect.wait 10 / 15 / -10 round trip
   'conntime-wait-not-loaded' = @('me', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'case "connect.wait": break;')
-  'conntime-old-wait-default' = @('me', 'internal static int ConnectSeconds = ConnectWait.Default;', 'internal static int ConnectSeconds = 0;')
-  'conntime-old-kind-default' = @('me', 'internal static bool FullScan = ScanKind.Default;', 'internal static bool FullScan = false;')
-  'conntime-saved-auto-migrated' = @('me', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) && cw != 0 ? ConnectWait.Valid(cw) : ConnectWait.Default; break;')
+  # 0.13.0-test2: 'conntime-old-wait-default', 'conntime-old-kind-default' and 'conntime-saved-auto-migrated' retired (equivalent: the defaults are
+  # «خودکار» = 0 and quick scan = false again, so each mutant wrote the same value); replaced by the 0.12.x defaults coming back and the one-time migration lost
+  'conntime-wait-default-30' = @('me', 'internal static int ConnectSeconds = ConnectWait.Default;', 'internal static int ConnectSeconds = 30;')
+  'conntime-kind-default-full' = @('me', 'internal static bool FullScan = ScanKind.Default;', 'internal static bool FullScan = true;')
+  'conntime-migration-lost' = @('me', '		if (migrate && sawFull) FullScan = ScanKind.Default;', '')
+  'conntime-saved-wait-not-validated' = @('me', 'out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'out int cw) ? cw : ConnectWait.Default; break;')
   'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
 }
 $bad = 0
