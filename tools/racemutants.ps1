@@ -107,7 +107,8 @@ $mutants = [ordered]@{
   'e203-old-fixed-8s-window' = @('gate', 'internal const int BaseMs = 25000, EngineFloorMs = 25000, PsiphonFloorMs = 60000, MaxMs = 60000;', 'internal const int BaseMs = 8000, EngineFloorMs = 8000, PsiphonFloorMs = 8000, MaxMs = 8000;')
   'e203-base-below-dns-timeout' = @('gate', 'internal const int BaseMs = 25000,', 'internal const int BaseMs = 8000,')
   'e203-no-psiphon-floor' = @('gate', 'psiphon ? PsiphonFloorMs : engineOrHybrid', 'psiphon ? BaseMs : engineOrHybrid')
-  'e203-no-engine-floor' = @('gate', 'engineOrHybrid ? EngineFloorMs : BaseMs', 'engineOrHybrid ? BaseMs : BaseMs')
+  # 0.13.0-test2: 'e203-no-engine-floor' retired (equivalent: BaseMs = EngineFloorMs = 25 s); replaced by the engine floor taking Psiphon's 60 s
+  'e203-engine-floor-psiphon' = @('gate', 'engineOrHybrid ? EngineFloorMs : BaseMs', 'engineOrHybrid ? PsiphonFloorMs : BaseMs')
   'e203-not-scaled-by-speed' = @('gate', 'if (preMs > 0) w = Math.Max(w, preMs * PreFactor + PreSlackMs);', '')
   'e203-window-uncapped' = @('gate', 'return (int)Math.Min(w, MaxMs);', 'return (int)w;')
   'e203-gate-ignores-floor' = @('gate', 'PostTun.WindowMs(FloorMs?.Invoke(c) ?? 0, preMs)', 'PostTun.WindowMs(0, preMs)')
@@ -192,7 +193,9 @@ $mutants = [ordered]@{
   # 0.13.0-test2: 'conntime-no-auto-min10-option' retired (the option is gone on purpose); replaced by it coming back
   'conntime-min10-option-back' = @('judge', '{ Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ AutoMin10, Auto, 10, 15, 30, 60, 90, 120, 180 }')
   'conntime-old-auto-dropped' = @('judge', '{ Auto, 10, 15, 30, 60, 90, 120, 180 }', '{ 10, 15, 30, 60, 90, 120, 180 }')
-  'conntime-min10-no-upper-limits' = @('judge', 'var legacy = ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);', 'var legacy = ConnectWaitSec != 0 ? TimeSpan.FromSeconds(Math.Abs(ConnectWaitSec)) : Legacy(mode);')
+  # 0.13.0-test2: 'conntime-min10-no-upper-limits' retired (equivalent: ConnectWait.Valid maps a saved -10 to Auto, ConnectWaitSec is never negative);
+  # replaced by the saved -10 kept as its own value instead of «خودکار»
+  'conntime-min10-kept' = @('judge', 'internal static int Valid(int s) => s == AutoMin10 ? Auto :', 'internal static int Valid(int s) => s == AutoMin10 ? AutoMin10 :')
   # 0.13.0-test2: 'conntime-full-not-default' retired (quick scan is the default again); replaced by full coming back as the default
   'conntime-full-default-back' = @('judge', 'internal const bool Default = false;', 'internal const bool Default = true;')
   # 0.13.0-test2: 'conntime-quick-not-parsed' retired (equivalent: «quick» and an unknown value both give the quick default now); replaced by
