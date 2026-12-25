@@ -14,7 +14,7 @@ over a VPN with a non-Iranian exit.
 - 0.13.0-test3: sign-in replaced by the FREE Firefox VPN route (FxA /account/login + authPW, emailed code /session/verify_code (Hawk),
   /oauth/token client 5882386c6d801776 scope «profile https://identity.mozilla.com/apps/vpn», Guardian /api/v1/fpn activate/status/token);
   the paid /api/v2/vpn/login flow is gone. Pure part in FenixPlan.cs, network in FenixNet.cs, dialogs in FenixForms.cs. 406 → E186.
-- 0.13.0-test4: field test of test3 — every non-browser POST api.accounts.firefox.com/v1/account/login gets Fastly 406 (curl, any UA), so the
+- 0.13.0-test4 (38e67e6, CI 51787047559 CANCELLED at owner handoff — no green run yet; full research + next steps in NEXT.md): field test of test3 — every non-browser POST api.accounts.firefox.com/v1/account/login gets Fastly 406 (curl, any UA), so the
   in-app password sign-in is gone. Sign-in now = OAuth code + PKCE in the user's default browser (Google works there), client a2270f727f45f648
   (Firefox for Android), redirect https://accounts.firefox.com/oauth/success/a2270f727f45f648, code taken from the copied success URL
   (clipboard watch while FenixCodeForm is open) or pasted; token/refresh at https://oauth.accounts.firefox.com/v1/token; API agent

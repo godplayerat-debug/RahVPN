@@ -1,4 +1,73 @@
-# NEXT steps — 0.13.0-test3 (updated 2026-12-25 15:15 Tehran)
+# NEXT steps — 0.13.0-test4 HANDOFF (updated 2026-12-25 16:50 Tehran) — owner handed off to another AI
+Branch feature/0.13.0-fenix-tor only.
+
+## Standing rules (owner)
+- Windows only; test builds only (zip name has -test); NO release / tag / issue / PR / comment; never revert old versions; touch only this branch.
+- Every code change = unit tests + mutants (tools/*mutants.json/.ps1; kill all new ones; retire only truly equivalent/obsolete ones) + ONE full green CI
+  (all 11 jobs incl. unit-race, windows-arm64, windows-universal, suite-report). App log must show `نسخهٔ برنامه: 0.13.0+<sha>`.
+- Same CI failure > 2 times → stop and report. Small follow-up commits for CI fixes. Cancel superseded runs you start.
+- Write access: GitHub REST git-data API (blobs → tree → commit → PATCH ref) or contents API; git push does not work.
+- Keep: 15-min sign-in timeout, Persian log line per step, no password stored/logged, DPAPI tokens only, E18x codes (E186 = 406 check).
+
+## State
+- 38e67e6 = test4 code (sign-in in the user's browser). CI run https://github.com/godplayerat-debug/RahVPN/actions/runs/51787047559
+  was CANCELLED at the handoff (not a failure): unit-go, unit-stab, unit-cf, unit-free, worker-test and unit-fenixtor (fenixtortest ALL OK +
+  all 137 fenix/tor mutants) were already SUCCESS; build-test (12 steps left, real-app tests) and unit-race were still running; arm64 / universal /
+  suite-report never started. So test4 has NO full green CI yet and no -test4 zip.
+- This commit: NEXT.md / HANDOFF.md only ([skip ci]).
+
+## Research (2026-12-25, curl from a non-Iran IP)
+- 406 cause: Fastly bot check. POST https://api.accounts.firefox.com/v1/account/login → 406 for EVERY User-Agent (any non-browser client) ⇒ in-app
+  email/password (onepw) login is impossible without solving Fastly's JS challenge (FoxyVPN has FastlyChallengeSolver.kt, MIT: pow/pat/clientmetrics).
+  api.accounts.firefox.com/v1/oauth/token → 406 when UA starts with «Mozilla» (incl. «MozillaVPN/…»), 400 (normal) otherwise.
+  https://oauth.accounts.firefox.com/v1/token → never 406 (any UA). vpn.mozilla.org /api/v1/fpn/{status,token,activate} → 406 with «Mozilla/5.0 …»
+  UA, 401 (normal, bad bearer) with «MozillaVPN/2.35.0 (sys:windows; iap:false)», «RahVPN/0.13.0», empty, Go UA.
+  ⇒ test3 sent a Firefox browser UA to FxA → 406 → opened Chrome (dead end).
+- tututu-patch/firefox-vpn-proxy (NO licence → facts only) vpnclient/auth_browser.go: authorization https://oauth.accounts.firefox.com/v1/authorization
+  (302 → https://accounts.firefox.com/authorization), client_id a2270f727f45f648 (Firefox for Android, public, trusted), redirect_uri
+  https://accounts.firefox.com/oauth/success/a2270f727f45f648, scope «profile https://identity.mozilla.com/apps/vpn», response_type=code,
+  access_type=offline, state, PKCE S256 (required for public clients, errno 169). It does NOT receive the code automatically: the user copies
+  the code / success URL and pastes it. Token: POST oauth.accounts.firefox.com/v1/token {client_id, grant_type authorization_code, code,
+  code_verifier[, redirect_uri]} (form or JSON; both pass schema — verified with a fake code → errno 105 «Unknown code»).
+- FxA clients (GET https://oauth.accounts.firefox.com/v1/client/<id>): 5882386c6d801776 Firefox desktop redirect urn:ietf:wg:oauth:2.0:oob:oauth-redirect-webchannel;
+  a2270f727f45f648 / 1b1a3e44c54fbb58 (iOS) / 3c49430b43dfba77 / 85da77264642d6a1 all redirect to accounts.firefox.com/oauth/success/<id>.
+  No loopback redirect exists ⇒ no fully automatic system-browser flow.
+- FoxyVPN (https://github.com/vauth/foxyvpn, MIT): Android WebView on https://accounts.firefox.com/?context=fx_desktop_v3&service=sync&action=email
+  with Firefox UA + JS hook on WebChannel «fxaccounts:login» → sessionToken → /oauth/token grant fxa-credentials client 5882386c6d801776.
+  Live config https://raw.githubusercontent.com/Vauth/FoxyConfig/main/config.json: control-plane/guardian UA «MozillaVPN/2.24.0 (sys:android …)»,
+  oauthToken https://oauth.accounts.firefox.com/v1/token, fallback api.accounts…/v1/oauth/token, failoverCodes [406,451] → relayers.
+- mlmvpn_android (GPL-3, not read for code): signInWithSession = same WebView sessionToken idea.
+- Google-created accounts: work in the user's own browser on Mozilla's page («Continue with Google»); Google blocks embedded web views, so a
+  WebView2 design would likely fail for them. The project is net48 WinForms with no NuGet runtime deps (no WebView2).
+
+## Chosen design (in 38e67e6)
+- One button «ورود با حساب فایرفاکس (یا Google)» → warning (non-Iranian exit VPN) → FenixPlan.AuthUrl (accounts.firefox.com/authorization,
+  client a2270f727f45f648, PKCE S256, state 32 hex, offline) opened ONCE in the default browser → FenixCodeForm: watches the clipboard every
+  500 ms while open (only a success URL of OUR client with OUR state; bare 64-hex code accepted only when pasted) + paste box + «re-open page»
+  button (user only) + 15-min deadline → POST https://oauth.accounts.firefox.com/v1/token CodeBody → VPN scope checked → DPAPI store
+  {access, refresh, client, exp} → Guardian /activate + /token as in test3.
+- All API calls: UA FenixPlan.ApiAgent «MozillaVPN/2.35.0 (sys:windows; iap:false)»; 406 → one retry with AltAgent «RahVPN/0.13.0 (Windows)» → E186
+  text «…سرور VPN خارجی را عوض کنید»; the browser is NEVER opened for a 406 (no loop). Refresh uses the token's stored client
+  (test3 tokens without client → 5882386c6d801776).
+- Retired: password dialog, onepw/PBKDF2/HKDF/Hawk code, FxaAgent, AccountsUrl/SignupUrl, PassAsync(interactive) and their 29 mutants.
+  57 new mutants (fx4-*, fnet4-*, forms4-*, mf4-*, eng4-*), all killed locally and in CI unit-fenixtor.
+
+## Untested / open
+1. Live: real FxA account + Google-created account through the browser flow; whether accounts.firefox.com really grants the VPN scope to
+   a2270f727f45f648 for a free account; exact success-page URL shape (assumed ?code=…&state=…; parser also accepts the fragment).
+2. Whether users find «copy the address bar» easy; the dialog text is in FenixCodeForm.Steps.
+3. 406 on refresh / Guardian from Iran-adjacent exits (IP-based Fastly checks) — then E186; a fix would be FoxyVPN's Fastly challenge solver
+   (MIT, can be ported with attribution) or a relay.
+4. FenixCodeForm layout (560 px wide) never seen on a real screen.
+
+## Exact next steps
+1. Start ONE CI run on the branch head (any non-[skip ci] commit, e.g. an empty-tree NEXT.md touch without [skip ci]) and watch all 11 jobs.
+2. Fix real failures with small commits (≤ 2 repeats of the same failure).
+3. When green: check test-logs for `نسخهٔ برنامه: 0.13.0+<sha>`; download artifact RahVPN-0.13.0-Windows-x64, unwrap the inner zip →
+   RahVPN-0.13.0-test4-Windows-x64.zip, sha256; add a short «test4 — GREEN» section here with [skip ci].
+4. Owner field test: sign in with a Google-created Firefox account; report log lines «VPN فایرفاکس: …».
+
+## Previous: NEXT steps — 0.13.0-test3 (updated 2026-12-25 15:15 Tehran)
 Branch feature/0.13.0-fenix-tor only. Owner rules: only this branch (never touch feature/0.10.7-stable or others); Windows only;
 no issues/PRs/comments/releases/tags; full tests + mutants + ONE full green CI; app log must show `نسخهٔ برنامه: 0.13.0+<sha>`.
 Write access: GitHub REST git-data API (blobs → tree → commit → PATCH ref) or contents API; git push with token does not work.
