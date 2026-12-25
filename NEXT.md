@@ -53,7 +53,8 @@ Write access: GitHub REST git-data API (blobs → tree → commit → PATCH ref)
   in progress at handoff. uimutants (net48 WinForms) only runnable in CI. Other suites (bpb/cf/free/fenixtor/pool/…) not re-run locally.
 
 ## Remaining steps
-1. Push a CI-triggering commit (this one is [skip ci]; e.g. re-touch NEXT.md without [skip ci] or the next fix) → watch ALL jobs.
+1. 888cdc2 = the wip code ([skip ci]); the next commit (NEXT.md only, no [skip ci]) triggers the first CI of test2 — find it under
+   Actions for this branch and watch ALL jobs (build-test real-app steps, unit-race/stab/ui mutants, torlive).
 2. Fix real failures with minimal commits; if the same failure loops more than twice, stop and report.
 3. Real-app checks to watch: scankindtest.ps1 (quick: X ≈ T1, pick ≤ T1 + 4 s, no phase 2; full: ≤ 3 finalists; methods.txt gets
    `defaults=13`), guitest (now runs with quick default; dead-tunnel check relies on E301 text), uitest (quick default + migration),
