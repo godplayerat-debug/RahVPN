@@ -1,7 +1,7 @@
 name: RahVPN build and test
 on:
   push:
-    branches: [dev]
+    branches: [dev, 'feature/0.10.7-stable']
   workflow_dispatch:
 jobs:
   build-test:
@@ -35,11 +35,17 @@ jobs:
       - name: Build Release
         shell: pwsh
         run: |
-          dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config 2>&1 | Tee-Object build.log
+          dotnet build src/app/RahVPN.csproj -c Release --configfile NuGet.Config "-p:SourceRevisionId=${{ github.sha }}" 2>&1 | Tee-Object build.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.10.6*')) { throw "wrong version $v" }
+          $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.10.7+*')) { throw "wrong version $v" }
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe.config . -Force
+      - name: Stable-line unit tests (tools/stabletest, 0.10.7 backports)
+        shell: pwsh
+        run: |
+          dotnet run --project tools/stabletest/stabletest.csproj --configfile NuGet.Config 2>&1 | Tee-Object stabletest.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Path stabletest.log -Pattern 'STABLE TEST OK' -Quiet)) { exit 1 }
       - name: sing-box config check (app-generated)
         shell: pwsh
         run: |
@@ -75,6 +81,8 @@ jobs:
           $p.Refresh()
           if ($p.HasExited) { "APP EXITED code=$($p.ExitCode)" | Tee-Object app-smoke.log; Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object { $_.ProviderName -match '.NET Runtime|Application Error' } | Format-List TimeCreated,Message | Out-String | Add-Content app-smoke.log; exit 1 }
           "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object app-smoke.log
+          $short = '${{ github.sha }}'.Substring(0, 7)
+          if (-not ($p.MainWindowTitle -like "*0.10.7+$short*")) { "WRONG TITLE (want 0.10.7+$short)" | Tee-Object -Append app-smoke.log; Stop-Process -Id $p.Id -Force; exit 1 }
           Stop-Process -Id $p.Id -Force
       - name: Notifications UI test (bell badge, list, read state; local test configs)
         shell: pwsh
@@ -98,11 +106,11 @@ jobs:
       - name: Zip x64 release
         shell: pwsh
         run: |
-          New-Item -ItemType Directory RahVPN-0.10.6 -Force | Out-Null
-          Copy-Item pkg/* RahVPN-0.10.6 -Recurse -Force
-          Compress-Archive -Path RahVPN-0.10.6 -DestinationPath RahVPN-0.10.6-Windows-x64.zip -Force
+          New-Item -ItemType Directory RahVPN-0.10.7-test -Force | Out-Null
+          Copy-Item pkg/* RahVPN-0.10.7-test -Recurse -Force
+          Compress-Archive -Path RahVPN-0.10.7-test -DestinationPath RahVPN-0.10.7-test-Windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.10.6-Windows-x64, path: RahVPN-0.10.6-Windows-x64.zip }
+        with: { name: RahVPN-0.10.7-test-Windows-x64, path: RahVPN-0.10.7-test-Windows-x64.zip }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: test-logs, path: '*.log' }
@@ -121,7 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-Windows-x64-build, path: RahVPN-0.10.6 }
+        with: { name: RahVPN-Windows-x64-build, path: RahVPN-0.10.7-test }
       - uses: actions/download-artifact@v4
         with: { name: sb-configs, path: cfg }
       - name: Swap in arm64 sing-box + wintun (pinned)
@@ -133,19 +141,19 @@ jobs:
           Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wt.zip
           Pin wt.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
           Expand-Archive sb.zip sb -Force; Expand-Archive wt.zip wt -Force
-          Copy-Item sb/sing-box-1.14.7-windows-arm64/sing-box.exe RahVPN-0.10.6/engines/sing-box.exe -Force
-          Copy-Item wt/wintun/bin/arm64/wintun.dll RahVPN-0.10.6/engines/wintun.dll -Force
-          Get-ChildItem -Recurse RahVPN-0.10.6 | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object arm64-files.log
+          Copy-Item sb/sing-box-1.14.7-windows-arm64/sing-box.exe RahVPN-0.10.7-test/engines/sing-box.exe -Force
+          Copy-Item wt/wintun/bin/arm64/wintun.dll RahVPN-0.10.7-test/engines/wintun.dll -Force
+          Get-ChildItem -Recurse RahVPN-0.10.7-test | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name } | Tee-Object arm64-files.log
           "arch: $env:PROCESSOR_ARCHITECTURE" | Tee-Object -Append arm64-files.log
       - name: sing-box arm64 check (app-generated configs)
         shell: pwsh
         run: |
-          & RahVPN-0.10.6/engines/sing-box.exe version 2>&1 | Tee-Object arm64-singbox.log
-          foreach ($c in Get-ChildItem cfg/*.json) { & RahVPN-0.10.6/engines/sing-box.exe check -c $c.FullName 2>&1 | Tee-Object -Append arm64-singbox.log; if ($LASTEXITCODE -ne 0) { exit 1 }; "OK $($c.Name)" | Tee-Object -Append arm64-singbox.log }
-          & RahVPN-0.10.6/engines/aether.exe --version 2>&1 | Tee-Object -Append arm64-singbox.log
+          & RahVPN-0.10.7-test/engines/sing-box.exe version 2>&1 | Tee-Object arm64-singbox.log
+          foreach ($c in Get-ChildItem cfg/*.json) { & RahVPN-0.10.7-test/engines/sing-box.exe check -c $c.FullName 2>&1 | Tee-Object -Append arm64-singbox.log; if ($LASTEXITCODE -ne 0) { exit 1 }; "OK $($c.Name)" | Tee-Object -Append arm64-singbox.log }
+          & RahVPN-0.10.7-test/engines/aether.exe --version 2>&1 | Tee-Object -Append arm64-singbox.log
       - name: App launch smoke test (x64 emulation, stays alive 30s)
         shell: pwsh
-        working-directory: RahVPN-0.10.6
+        working-directory: RahVPN-0.10.7-test
         run: |
           $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru
           Start-Sleep 30
@@ -157,16 +165,16 @@ jobs:
         shell: pwsh
         continue-on-error: true
         timeout-minutes: 10
-        working-directory: RahVPN-0.10.6
+        working-directory: RahVPN-0.10.7-test
         run: |
           Copy-Item -Recurse . ../guirun -Force
           Set-Location ../guirun
           & "$env:GITHUB_WORKSPACE/tools/guitest.ps1"
       - name: Package zip
         shell: pwsh
-        run: Compress-Archive -Path RahVPN-0.10.6 -DestinationPath RahVPN-0.10.6-Windows-arm64.zip -Force
+        run: Compress-Archive -Path RahVPN-0.10.7-test -DestinationPath RahVPN-0.10.7-test-Windows-arm64.zip -Force
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.10.6-Windows-arm64, path: RahVPN-0.10.6-Windows-arm64.zip }
+        with: { name: RahVPN-0.10.7-test-Windows-arm64, path: RahVPN-0.10.7-test-Windows-arm64.zip }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -184,24 +192,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-0.10.6-Windows-x64, path: in }
+        with: { name: RahVPN-0.10.7-test-Windows-x64, path: in }
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-0.10.6-Windows-arm64, path: in }
+        with: { name: RahVPN-0.10.7-test-Windows-arm64, path: in }
       - name: Build universal zip
         run: |
           set -e
-          U=RahVPN-0.10.6-universal
+          U=RahVPN-0.10.7-test-universal
           mkdir -p $U ux ua
-          unzip -q in/RahVPN-0.10.6-Windows-x64.zip -d ux
-          unzip -q in/RahVPN-0.10.6-Windows-arm64.zip -d ua
-          mv ux/RahVPN-0.10.6 $U/x64
-          mv ua/RahVPN-0.10.6 $U/arm64
+          unzip -q in/RahVPN-0.10.7-test-Windows-x64.zip -d ux
+          unzip -q in/RahVPN-0.10.7-test-Windows-arm64.zip -d ua
+          mv ux/RahVPN-0.10.7-test $U/x64
+          mv ua/RahVPN-0.10.7-test $U/arm64
           cp tools/RahVPN.cmd $U/RahVPN.cmd
           test -f $U/x64/VPN-Engine-v8.exe && test -f $U/arm64/VPN-Engine-v8.exe
           test -f $U/x64/engines/sing-box.exe && test -f $U/arm64/engines/sing-box.exe
           grep -q $'\r' $U/RahVPN.cmd
-          zip -q -r -X RahVPN-0.10.6-Windows.zip $U
-          unzip -l RahVPN-0.10.6-Windows.zip
-          sha256sum RahVPN-0.10.6-Windows.zip in/*.zip
+          zip -q -r -X RahVPN-0.10.7-test-Windows.zip $U
+          unzip -l RahVPN-0.10.7-test-Windows.zip
+          sha256sum RahVPN-0.10.7-test-Windows.zip in/*.zip
       - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-0.10.6-Windows, path: RahVPN-0.10.6-Windows.zip }
+        with: { name: RahVPN-0.10.7-test-Windows, path: RahVPN-0.10.7-test-Windows.zip }
