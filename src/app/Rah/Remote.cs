@@ -134,13 +134,8 @@ internal static class Remote
 		catch { return "unknown"; }
 	}
 
-	internal static int Cmp(string a, string b)
-	{
-		static int[] P(string s) => Regex.Matches(s ?? "", "\\d+").Cast<Match>().Take(4).Select(x => int.Parse(x.Value)).Concat(new int[4]).Take(4).ToArray();
-		var x = P(a); var y = P(b);
-		for (int k = 0; k < 4; k++) if (x[k] != y[k]) return x[k].CompareTo(y[k]);
-		return 0;
-	}
+	/// <summary>0.10.7 (f4c5945d9): VersionCmp (رقم فارسی/عربی و عدد بزرگ دیگر استثنا نمی‌دهند).</summary>
+	internal static int Cmp(string a, string b) => VersionCmp.Compare(a, b);
 
 	/// <summary>آرایهٔ "notifications": اشیای تخت داخل [...] (رشته‌ها با کروشه/آکولاد داخلشان درست رد می‌شوند).</summary>
 	internal static List<Note> ParseNotes(string json)

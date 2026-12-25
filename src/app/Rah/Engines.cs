@@ -48,18 +48,22 @@ internal sealed class Proc : IDisposable
 	/// powershell پاک‌سازی) هندل stdin کهنه/بازاستفاده‌شده به ارث می‌برد و پرچم «نادیده گرفتن Ctrl+C» هم بین پردازش‌ها نشت می‌کرد.
 	/// حالا Ctrl+C را یک نمونهٔ جدا و کوتاه‌عمر از همین exe (--ctrlc pid) می‌فرستد؛ وضعیت کنسول این پردازش هرگز عوض نمی‌شود.
 	/// </summary>
-	internal void StopGracefully()
+	/// <returns>0.10.7 (f727f260b): true اگر خودش (پیش از بستن اجباری) بسته شد؛ false یعنی کشته شد و ممکن است DNS/مسیرهایش مانده باشد.</returns>
+	internal bool StopGracefully(int waitMs = StopPolicy.SingBoxStopWaitMs)
 	{
+		bool graceful = false;
 		try
 		{
-			if (p.HasExited) { Dispose(); return; }
+			if (p.HasExited) { Dispose(); return true; }
 			var self = System.Windows.Forms.Application.ExecutablePath;
+			var sw = Stopwatch.StartNew();
 			using (var h = Process.Start(new ProcessStartInfo(self, "--ctrlc " + p.Id) { UseShellExecute = false, CreateNoWindow = true }))
-				h?.WaitForExit(4000);
-			p.WaitForExit(8000);
+				h?.WaitForExit(Math.Min(4000, waitMs));
+			graceful = p.WaitForExit(Math.Max(500, waitMs - (int)sw.ElapsedMilliseconds));
 		}
 		catch { }
 		Dispose();
+		return graceful;
 	}
 	/// <summary>حالت کمکی exe: فرستادن Ctrl+C به کنسول پردازش pid (فقط از Program.Main صدا زده می‌شود).</summary>
 	internal static int SendCtrlC(int pid)
@@ -79,6 +83,9 @@ internal sealed class Proc : IDisposable
 		// کل درخت پردازش: psiphon-tunnel-core فرزند aether است و اگر زنده بماند قفل پوشهٔ دادهٔ Psiphon را نگه می‌دارد
 		try { KillTree(p.Id); } catch { }
 		try { if (!p.HasExited) p.Kill(); p.WaitForExit(3000); } catch { }
+		// 0.10.7 (0ac2d143d): هندل پردازش و خواندن خروجی هم آزاد می‌شود (قبلاً هر اتصال چند هندل Process باز جا می‌گذاشت تا GC)
+		try { p.CancelOutputRead(); p.CancelErrorRead(); } catch { }
+		try { p.Dispose(); } catch { }
 		lock (log) try { log.Dispose(); } catch { }
 	}
 	internal static void KillTree(int pid)
@@ -440,7 +447,10 @@ internal sealed class Tunnel : IDisposable
 
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
-		var beforeTask = Trace.DirectAsync(6000); // IP واقعی قبل از تونل؛ برای Psiphon که IP خروجی‌اش عوض می‌شود
+		// IP واقعی قبل از تونل؛ برای Psiphon که IP خروجی‌اش عوض می‌شود.
+		// 0.10.7 (ایدهٔ 3fa4c41cc): فقط بعد از پاک شدن باقی‌ماندهٔ خود RahVPN سنجیده می‌شود (وگرنه از تونل جامانده رد می‌شد → E203 کاذب)
+		ct.ThrowIfCancellationRequested();
+		var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => Trace.DirectAsync(6000));
 		active = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		log.Report($"برنده: {active.Name} ({active.Title}) — راه‌اندازی تونل سراسری…");
 		string cfg = Path.Combine(Paths.Root, "sing-box.json");
@@ -528,11 +538,15 @@ internal sealed class Tunnel : IDisposable
 	internal void Dispose(IProgress<string> log, bool repair = true)
 	{
 		bool had = singBox != null;
-		singBox?.StopGracefully(); singBox = null;
+		// 0.10.7 (f727f260b): sing-box که به Ctrl+C (۸ ثانیه، مثل 0.10.6) جواب نداد کشته می‌شود؛ پاک‌سازی DNS/مسیرش انجام نشده
+		bool forced = had && !singBox.StopGracefully(StopPolicy.SingBoxStopWaitMs); singBox = null;
+		if (forced) { StopForced = true; log?.Report("sing-box مؤدبانه بسته نشد (کشته شد)؛ پاک‌سازی مسیرها و DNS سیستم"); }
 		active?.Dispose(); active = null;
-		if (!had && !TunPresent()) return;
+		if (!StopPolicy.NeedsCleanup(had, forced, TunPresent())) return;
 		if (repair) NetFix.AfterDisconnect(log); else NetFix.Cleanup(false, log);
 	}
+	/// <summary>0.10.7: آخرین بستن این تونل sing-box را به‌اجبار کشت (پیش از مسابقهٔ بعدی صبر برای DNS سیستم).</summary>
+	internal bool StopForced { get; private set; }
 	public void Dispose() => Dispose(null);
 
 	/// <summary>
@@ -717,7 +731,9 @@ internal static class NetFix
 		{
 			using var k = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
 			var o = k.StandardOutput.ReadToEndAsync();
-			k.WaitForExit(timeout);
+			var e = k.StandardError.ReadToEndAsync(); // 0.10.7 (0ac2d143d): stderr هم خوانده می‌شود (لولهٔ پرشده پردازش را تا مهلت نگه می‌داشت)
+			// 0.10.7 (0ac2d143d): پردازشی که از مهلت گذشت (powershell/netsh گیرکرده) کشته می‌شود؛ قبلاً یتیم می‌ماند
+			if (!k.WaitForExit(timeout)) { try { k.Kill(); } catch { } }
 			return o.Wait(1000) ? o.Result : "";
 		}
 		catch { return ""; }

@@ -93,7 +93,17 @@ internal static class Theme
 
 internal sealed class MainForm : Form
 {
-	internal const string Version = "0.10.6";
+	/// <summary>
+	/// 0.10.7 (f4c5945d9): نسخه از خود فایل (InformationalVersion = &lt;Version&gt; فایل csproj)، نه یک ثابت دستی که ممکن است جا بماند.
+	/// </summary>
+	internal static readonly string Version = VersionCmp.Plain(InfoVersion(), "0.10.7");
+	static string InfoVersion()
+	{
+		try { return ((System.Reflection.AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(typeof(MainForm).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute)))?.InformationalVersion; }
+		catch { return null; }
+	}
+	/// <summary>0.10.7: نسخه + commit ساخت (InformationalVersion، در CI با SourceRevisionId پر می‌شود)، مثل «0.10.7+1a2b3c4».</summary>
+	internal static readonly string Build = VersionCmp.Short(InfoVersion(), Version);
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon" };
 
@@ -140,7 +150,7 @@ internal sealed class MainForm : Form
 
 	internal MainForm()
 	{
-		Text = "راه VPN " + Version;
+		Text = "راه VPN " + Build; // 0.10.7: عنوان پنجره نسخه + commit ساخت را نشان می‌دهد
 		themePref = ReadThemePref(); Theme.Set(themePref == "system" ? Theme.SystemDark() : themePref == "dark");
 		Font = Theme.F(10f);
 		BackColor = Theme.Bg; ForeColor = Theme.Fg;
@@ -296,11 +306,13 @@ internal sealed class MainForm : Form
 		Err.Reporter = ReportToWorker;
 		_ = StartupCleanup();
 		NetWatch.Changed += OnNetChanged; NetWatch.Start();
-		watch.Tick += async (s, e) => await Watchdog();
-		clock.Tick += (s, e) => Tick();
-		remoteTimer.Tick += async (s, e) => await CheckRemote();
-		beatTimer.Tick += async (s, e) => await Beat();
-		Shown += async (s, e) => { remoteTimer.Start(); beatTimer.Start(); await CheckRemote(); await Beat(); };
+		// 0.10.7 (9c38605f8): استثنای هر کار زمان‌دار (async void) لاگ می‌شود؛ قبلاً به Application.ThreadException می‌رسید و هر ۵ ثانیه/هر ساعت
+		// یک MessageBox باز می‌کرد (مثلاً FormatException مقایسهٔ نسخه با رقم فارسی در CheckRemote)
+		watch.Tick += async (s, e) => await Guard("نگهبان", Watchdog);
+		clock.Tick += (s, e) => { try { Tick(); } catch (Exception ex) { Log(Err.Note(Err.Unexpected, "Tick: " + ex.GetType().Name + ": " + ex.Message)); } };
+		remoteTimer.Tick += async (s, e) => await Guard("بررسی نسخه", CheckRemote);
+		beatTimer.Tick += async (s, e) => await Guard("heartbeat", Beat);
+		Shown += async (s, e) => { Log("نسخهٔ برنامه: " + Build); remoteTimer.Start(); beatTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); };
 		FormClosing += (s, e) =>
 		{
 			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; flowCts?.Cancel(); tunnel?.Dispose(null, false);
@@ -482,6 +494,12 @@ internal sealed class MainForm : Form
 	}
 	volatile int CurrentModeIndex;
 
+	async Task Guard(string what, Func<Task> f)
+	{
+		try { await f(); }
+		catch (Exception ex) { Log(Err.Note(Err.Unexpected, what + ": " + ex.GetType().Name + ": " + ex.Message)); }
+	}
+
 	async Task CheckRemote()
 	{
 		var r = await Remote.CheckAsync(); remote = r;
@@ -496,11 +514,16 @@ internal sealed class MainForm : Form
 			if (seen.Add("dep")) MessageBox.Show(this, (r.DeprecatedMsg ?? "این نسخه منسوخ شده است.") + "\n\n" + r.Download, "راه", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 			return;
 		}
-		if (Remote.IsNewer(r.Latest))
+		// 0.10.7 (خط پایدار): به‌روزرسانی خودکار وجود ندارد؛ نوار «نسخهٔ جدید» فقط برای نسخهٔ جدیدترِ همین خط 0.10.x.
+		// نسخه‌های خط آزمایشی (0.11+/0.12/0.13) فقط یک بار در لاگ گفته می‌شوند.
+		var offer = UpdatePolicy.For(r.Latest, Version);
+		if (offer == UpdatePolicy.Offer.Banner)
 		{
 			ShowBanner($"نسخهٔ جدید {r.Latest} آمد — دانلود", r.Download);
 			if (seen.Add("v" + r.Latest)) Log($"نسخهٔ جدید {r.Latest}: {r.Changelog?.Split('\n').FirstOrDefault()}");
 		}
+		else if (offer == UpdatePolicy.Offer.LogOnly && seen.Add("b" + r.Latest))
+			Log($"نسخهٔ آزمایشی {r.Latest} موجود است (در خط پایدار {Version} پیشنهاد/نصب خودکار نمی‌شود)");
 		// v0.10.6: announcement قدیمی دیگر پنجرهٔ تک‌باره یا نوار بالا ندارد؛ یکی از اعلان‌های بخش اعلان‌هاست
 		if (r.CmdId != null && !Seen("c:" + r.CmdId))
 		{
@@ -638,9 +661,18 @@ internal sealed class MainForm : Form
 
 	async Task Toggle()
 	{
-		if (stopping) return;                                                        // در حال قطع
-		if (flowCts != null) { wantConnected = false; Log(Err.Note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); flowCts.Cancel(); return; }   // لغو اتصال / تلاش بعدی / انتظار شبکه
-		if (tunnel != null) { wantConnected = false; await DisconnectAsync(); return; }
+		// 0.10.7 (f4c5945d9): لغو و بلافاصله اتصال دوباره — کلیک روی جریانِ در حال لغو/قطع گم نمی‌شود و بعد از پاک‌سازی وصل می‌کند (FlowPolicy)
+		var c0 = flowCts;
+		switch (FlowPolicy.Toggle(stopping, c0 != null, c0 != null && c0.IsCancellationRequested, tunnel != null))
+		{
+			case FlowPolicy.ToggleAction.Cancel:
+				wantConnected = false; Log(Err.Note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); try { c0.Cancel(); } catch (ObjectDisposedException) { } return;   // لغو اتصال / تلاش بعدی / انتظار شبکه
+			case FlowPolicy.ToggleAction.Disconnect:
+				wantConnected = false; await DisconnectAsync(); return;
+			case FlowPolicy.ToggleAction.QueueConnect:
+				Log("اتصال دوباره بعد از پایان پاک‌سازی…");
+				break;
+		}
 		wantConnected = true;
 		await Exclusive(ct => ConnectLoop(false, ct));
 	}
@@ -658,6 +690,7 @@ internal sealed class MainForm : Form
 		try
 		{
 			if (tunnel != null) await TeardownAsync(quiet: true);
+			await ReadyAfterForcedStopAsync(ct);
 			await WaitForNetworkAsync(ct, force: false);
 			if (!await ConnectOnce(auto, ct)) wantConnected = false;
 		}
@@ -715,6 +748,19 @@ internal sealed class MainForm : Form
 		Log("⚠ اینترنت پس از ۳۰ ثانیه هم کامل آماده نشد؛ مسابقه به هر حال شروع می‌شود");
 	}
 
+	/// <summary>
+	/// 0.10.7 (f727f260b): اگر بستن قبلی sing-box را کشت (به Ctrl+C جواب نداد)، پیش از مسابقهٔ تازه حداکثر ۱۰ ثانیه صبر تا DNS سیستم و
+	/// یک مقصد مستقیم جواب بدهند (قبلاً مسابقه بلافاصله شروع می‌شد و مرورگر حدود ۲۴ ثانیه DNS_PROBE_FINISHED_NO_INTERNET می‌دید).
+	/// </summary>
+	async Task ReadyAfterForcedStopAsync(CancellationToken ct)
+	{
+		if (!lastStopForced) return;
+		lastStopForced = false;
+		if (!await StopPolicy.WaitReadyAsync(NetFix.Ready, StopPolicy.ReadyAfterForcedStopMs, StopPolicy.ReadyGapMs, ct))
+			Log(Err.Note(Err.NetNotReady, "DNS سیستم بعد از قطع هنوز جواب نمی‌دهد؛ مسابقه به هر حال شروع می‌شود"));
+	}
+	bool lastStopForced;
+
 	/// <summary>یک تلاش کامل (یک مسابقه + تونل). true یعنی متصل شد. در صورت شکست، همه‌چیز تا آخر پاک می‌شود.</summary>
 	async Task<bool> ConnectOnce(bool auto, CancellationToken ct, Mode? over = null)
 	{
@@ -732,6 +778,7 @@ internal sealed class MainForm : Form
 		try
 		{
 			CurrentModeIndex = mi;
+			Log("نسخهٔ برنامه: " + Build); // 0.10.7: هر گزارش نشان می‌دهد با کدام ساخت (commit) اجرا شده
 			Candidate.PsiphonRegion = region.SelectedIndex > 0 ? Regions[region.SelectedIndex].Code : null;
 			if (Candidate.PsiphonRegion != null && (Mode)mi == Mode.Psiphon) Log($"کشور سایفون: {Regions[region.SelectedIndex].Name}");
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
@@ -755,6 +802,7 @@ internal sealed class MainForm : Form
 			bool online = NetWatch.Evaluate();
 			// پاک‌سازی کامل و منتظر ماندن برایش: sing-box، موتور برنده، هر موتور جامانده (پورت‌ها آزاد)
 			await Task.Run(() => t0.Teardown(progress, repair: online));
+			if (t0.StopForced) lastStopForced = true;
 			bool cancelled = ex is OperationCanceledException;
 			string code = ex is RahException re ? re.Code : cancelled ? (ct.IsCancellationRequested ? Err.Cancelled : Err.Timeout) : Err.Unexpected;
 			// v0.10.6 fix2: مسابقه‌ای که شکست خورد، دفعهٔ بعد پایهٔ ذخیره‌شدهٔ aether را کنار می‌گذارد (اسکن تازه)
@@ -840,7 +888,7 @@ internal sealed class MainForm : Form
 		else ResetStats();
 		bool r = repair && NetWatch.Evaluate();
 		try { await Task.Run(() => t.Teardown(new Progress<string>(Log), r)); }
-		finally { busy = false; stopping = false; }
+		finally { busy = false; stopping = false; if (t.StopForced) lastStopForced = true; }
 		method.Text = "";
 		if (!quiet) { SetState(State.Off, "قطع شد"); Log("قطع شد"); }
 	}
