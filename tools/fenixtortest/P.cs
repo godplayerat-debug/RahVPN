@@ -519,7 +519,8 @@ namespace Rah
 				&& r64x.Contains("\"port\": " + Route64Plan.Port) && r64x.Contains("{ \"type\": \"field\", \"ip\": [\"::/0\"], \"outboundTag\": \"route64\" }")
 				&& r64x.Contains("{ \"type\": \"field\", \"ip\": [\"0.0.0.0/0\"], \"outboundTag\": \"uplink\" }")
 				&& r64x.Contains("\"allowedIPs\": [\"::/0\"]") && r64x.Contains("\"domainStrategy\": \"ForceIPv6\"") && r64x.Contains("\"queryStrategy\": \"UseIP\"")
-				&& r64x.Contains("{ \"type\": \"field\", \"inboundTag\": [\"dns\"], \"outboundTag\": \"route64\" }"));
+				&& r64x.Contains("{ \"type\": \"field\", \"inboundTag\": [\"dns\"], \"outboundTag\": \"route64\" }")
+				&& r64x.Contains("\"address\": [\"2001:db8:64::2/128\"]") && !r64x.Contains("2001:db8:64::2/64"));
 			string r64xb = Route64Plan.XrayConfig(r64, 10891, Route64Plan.Ipv4Block);
 			Ok("route64 xray ipv4 blocked", r64xb.Contains("{ \"type\": \"field\", \"ip\": [\"0.0.0.0/0\"], \"outboundTag\": \"block\" }")
 				&& r64xb.Contains("\"protocol\": \"blackhole\"") && r64xb.Contains("\"queryStrategy\": \"UseIPv6\"")

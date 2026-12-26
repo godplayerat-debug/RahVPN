@@ -1090,6 +1090,12 @@
    "file": "eng",
    "find": "\t\tchainUp?.Restart(attempt);",
    "replace": ""
+  },
+  {
+   "name": "r64-address-prefix-kept",
+   "file": "r64",
+   "find": "c.Addresses.Select(a => J(HostAddress(a)))",
+   "replace": "c.Addresses.Select(J)"
   }
  ]
 }

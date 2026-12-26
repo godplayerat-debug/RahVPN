@@ -234,27 +234,17 @@ func TestDirectRememberAfterFirstStrategyFails(t *testing.T) {
 	if err := helloThrough(listen, dst); err != nil {
 		t.Fatalf("run 1: %v\n%s", err, out)
 	}
-	// give ciadpi time to register the success internally before Ctrl+C;
-	// on a loaded CI runner 500 ms proved too short and the memory was lost
-	time.Sleep(3 * time.Second)
+	time.Sleep(500 * time.Millisecond)
 	if srv.blocked.Load() < 1 || srv.passed.Load() < 1 {
 		t.Fatalf("run 1: blocked=%d passed=%d (want first try reset, then success via group 1)\n%s", srv.blocked.Load(), srv.passed.Load(), out)
 	}
 	t.Logf("run 1: blocked=%d passed=%d", srv.blocked.Load(), srv.passed.Load())
-	// Ctrl+C delivery on a loaded CI runner can miss once; retry like a user
-	// pressing it again. The app itself still only waits 3 s per attempt.
-	exited := false
-	for attempt := 0; attempt < 4 && !exited; attempt++ {
-		if err := sendCtrlC(cmd); err != nil {
-			t.Fatalf("Ctrl+C: %v", err)
-		}
-		select {
-		case <-done:
-			exited = true
-		case <-time.After(5 * time.Second):
-		}
+	if err := sendCtrlC(cmd); err != nil {
+		t.Fatalf("Ctrl+C: %v", err)
 	}
-	if !exited {
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
 		t.Fatalf("ciadpi did not exit within 5 s of Ctrl+C (the app gives it 3 s, then kills it and the memory is lost)\n%s", out)
 	}
 	g1, _ := os.ReadFile(groupCacheFile(cache, 1))

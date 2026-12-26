@@ -177,6 +177,9 @@ internal static class Route64Plan
 		return port >= 1 && port <= 65535 ? (host, port) : ((string, int)?)null;
 	}
 
+	/// <summary>xray فقط آدرس میزبان می‌پذیرد (/128 برای IPv6)؛ پیشوند کانفیگ route64 (مثل /64) باید حذف شود وگرنه xray اصلاً بالا نمی‌آید.</summary>
+	internal static string HostAddress(string a) => NormIp((a ?? "").Split('/')[0]) + "/128";
+
 	static string J(string v)
 	{
 		var sb = new StringBuilder("\"");
@@ -201,7 +204,7 @@ internal static class Route64Plan
 			+ $"  \"inbounds\": [ {{ \"listen\": \"127.0.0.1\", \"port\": {port}, \"protocol\": \"socks\", \"tag\": \"socks-in\", \"settings\": {{ \"udp\": true, \"auth\": \"noauth\" }}, \"sniffing\": {{ \"enabled\": true, \"destOverride\": [\"http\", \"tls\", \"quic\"], \"routeOnly\": true }} }} ],\n"
 			+ "  \"outbounds\": [\n"
 			+ "    { \"protocol\": \"wireguard\", \"tag\": \"route64\", \"proxySettings\": { \"tag\": \"uplink\", \"transportLayer\": true }, \"settings\": { \"secretKey\": " + J(c.PrivateKey)
-			+ ", \"address\": [" + string.Join(", ", c.Addresses.Select(J)) + "], \"mtu\": " + c.Mtu + ", \"noKernelTun\": true, \"domainStrategy\": \"ForceIPv6\""
+			+ ", \"address\": [" + string.Join(", ", c.Addresses.Select(a => J(HostAddress(a)))) + "], \"mtu\": " + c.Mtu + ", \"noKernelTun\": true, \"domainStrategy\": \"ForceIPv6\""
 			+ ", \"peers\": [{ \"publicKey\": " + J(c.PublicKey) + (c.PresharedKey != null ? ", \"preSharedKey\": " + J(c.PresharedKey) : "")
 			+ ", \"endpoint\": " + J(c.Endpoint) + ", \"keepAlive\": " + c.KeepAlive + ", \"allowedIPs\": [\"::/0\"] }] } },\n"
 			+ "    { \"protocol\": \"socks\", \"tag\": \"uplink\", \"settings\": { \"servers\": [{ \"address\": \"127.0.0.1\", \"port\": " + uplinkPort + " }] } },\n"
