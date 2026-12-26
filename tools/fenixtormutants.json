@@ -295,8 +295,8 @@
   {
    "name": "eng-udp-on",
    "file": "eng",
-   "find": "&& !Tor && !Fenix;",
-   "replace": "&& !Fenix;"
+   "find": "&& !Tor && !Fenix && !Ghost;",
+   "replace": "&& !Fenix && !Ghost;"
   },
   {
    "name": "mf-no-warning",
@@ -307,14 +307,14 @@
   {
    "name": "mf-names-dropped",
    "file": "mf",
-   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\" };",
+   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\" };",
    "replace": " };"
   },
   {
    "name": "mode-no-fenix",
    "file": "mode",
-   "find": "Hybrid, Free, Tor, Fenix }",
-   "replace": "Hybrid, Free, Tor }"
+   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel }",
+   "replace": "Hybrid, Free, Tor, Ghostunnel }"
   },
   {
    "name": "meth-no-bridges",
