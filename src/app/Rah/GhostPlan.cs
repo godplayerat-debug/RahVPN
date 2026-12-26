@@ -214,6 +214,7 @@ internal static class GhostPlan
 		string via = uplinkPort > 0
 			? "{\"proxySettings\":{\"tag\":\"uplink\",\"transportLayer\":true}," + outbound.Substring(1) : outbound;
 		return "{\n  \"log\": { \"loglevel\": \"warning\" },\n"
+			+ "  \"dns\": { \"servers\": [ \"https://1.1.1.1/dns-query\" ], \"queryStrategy\": \"UseIPv4\" },\n"
 			+ $"  \"inbounds\": [ {{ \"listen\": \"127.0.0.1\", \"port\": {port}, \"protocol\": \"socks\", \"settings\": {{ \"udp\": true, \"auth\": \"noauth\" }} }} ],\n"
 			+ "  \"outbounds\": [ " + via
 			+ (uplinkPort > 0 ? ", { \"protocol\": \"socks\", \"tag\": \"uplink\", \"settings\": { \"servers\": [ { \"address\": \"127.0.0.1\", \"port\": " + uplinkPort + " } ] } }" : "")

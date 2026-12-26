@@ -179,7 +179,10 @@ internal static class SingBoxConfig
 		if (doms.Length > 0) { splitDnsRules += $", {{ \"domain_suffix\": {J(doms)}, \"server\": \"{splitDns}\" }}"; splitRoute += $",\n      {{ \"domain_suffix\": {J(doms)}, \"outbound\": \"{splitOut}\" }}"; }
 		// 0.13.0-test6 field fix (Fenix 0/6, E301 x3): Mozilla's Fastly HTTPS proxy accepts CONNECT by domain (the in-method trace
 		// passed) but not by IP literal, which is what TUN traffic + DoH to 1.1.1.1 became after sing-box resolved names itself.
-		// domainProxy: sniff overrides the destination with the sniffed domain, and DoH goes to one.one.one.one by name.
+		// 0.13.0-test7 field fix (E201 + Ghost 0/6): bundled sing-box 1.14 removed sniff override_destination (unknown field,
+		// TUN never came up), and Ghostunnel TUN died on DoH-through-proxy/IP-literal destinations while its domain trace passed.
+		// domainProxy (Fenix + Ghostunnel) now uses fake-IP DNS: names get 198.18.x answers locally, sing-box maps them back
+		// to the domain and hands the DOMAIN to the SOCKS engine (CONNECT by name / VLESS domain); DoH by name stays for the rest.
 		string remoteDns = ipv6Exit
 			? "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"2606:4700:4700::1111\", \"detour\": \"proxy\" }"
 			: domainProxy
@@ -187,7 +190,10 @@ internal static class SingBoxConfig
 			: dnsViaProxyUdp
 			? "{ \"type\": \"udp\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }"
 			: "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }";
-		string sniff = domainProxy ? "{ \"action\": \"sniff\", \"override_destination\": true }" : "{ \"action\": \"sniff\" }";
+		string sniff = "{ \"action\": \"sniff\" }";
+		string fakeServer = domainProxy ? ",\n      { \"type\": \"fakeip\", \"tag\": \"dns-fake\", \"inet4_range\": \"198.18.0.0/15\" }" : "";
+		string fakeDnsRule = domainProxy ? ", { \"query_type\": [\"A\"], \"server\": \"dns-fake\" }" : "";
+		string fakeRoute = domainProxy ? ",\n      { \"ip_cidr\": [\"198.18.0.0/15\"], \"outbound\": \"proxy\" }" : "";
 		string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ? ", \"route_exclude_address\": " + J(excludeRoutes) : "";
 		string selfDns = $", {{ \"process_name\": [{self}], \"server\": \"dns-remote\" }}";
 		bool hybrid = hybridGooglePort > 0;
@@ -216,12 +222,12 @@ internal static class SingBoxConfig
   "log": { "level": "warn", "timestamp": true },
   "dns": {
     "servers": [
-      {{remoteDns}},
+      {{remoteDns}}{{fakeServer}},
       { "type": "udp", "tag": "dns-direct", "server": "178.22.122.100", "detour": "direct-dns" },
       { "type": "udp", "tag": "dns-engine", "server": "{{engineDns}}", "detour": "direct-dns" },
       { "type": "local", "tag": "dns-local" }
     ],
-    "rules": [{ {{procs}}, "server": "dns-engine" }{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}],
+    "rules": [{ {{procs}}, "server": "dns-engine" }{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}{{fakeDnsRule}}],
     "final": "{{(only ? "dns-direct" : "dns-remote")}}",
     "strategy": "{{dnsStrategy}}"
   },
@@ -241,7 +247,7 @@ internal static class SingBoxConfig
       { "protocol": "dns", "action": "hijack-dns" },
       { {{procs}}, "outbound": "direct" },
       { "process_name": [{{self}}], "outbound": "proxy" },
-      { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" }{{v6Reject}},
+      { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" }{{v6Reject}}{{fakeRoute}},
       { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{cfKeep}}{{cfRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",

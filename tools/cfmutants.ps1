@@ -65,7 +65,7 @@ $mutants = [ordered]@{
   'cf-eng-recovery-not-flagged' = @('eng', 'return StartTunAsync(a, connIrDirect, log, ct, recovery: true);', 'return StartTunAsync(a, connIrDirect, log, ct);')
   'cf-eng-port-wait-unbounded' = @('eng', 'WaitPortFree(CfPlan.FrontPort, waitMs);', 'WaitPortFree(CfPlan.FrontPort, 3000);')
   'cf-eng-ready-wait-unbounded' = @('eng', 'spawned.ElapsedMilliseconds, waitMs, recovery, fr.Spoke)', 'spawned.ElapsedMilliseconds, CfPlan.ReadyWaitMs, recovery, fr.Spoke)')
-  'cf-eng-singbox-without-front' = @('eng', 'cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix, ipv6Exit: c.Route64)', 'cfPort: 0, killSwitch: Methods.KillSwitch, domainProxy: c.Fenix, ipv6Exit: c.Route64)')
+  'cf-eng-singbox-without-front' = @('eng', 'cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost, ipv6Exit: c.Route64)', 'cfPort: 0, killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost, ipv6Exit: c.Route64)')
   'cf-eng-not-marked-combined' = @('eng', '		c.CfFront = cfUp;' + "`n", '')
   'cf-eng-dead-front-ignored' = @('eng', '		if (CfPlan.FrontDead(fr != null, fr != null && fr.Exited)) return Err.EngineDied;' + "`n", '')
   'cf-eng-front-left-running' = @('eng', '		if (fr != null) jobs.Add(Task.Run(() => fr.StopGracefully(TunTeardown.StopWaitMs)));' + "`n", '')

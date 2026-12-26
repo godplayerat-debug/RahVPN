@@ -1096,6 +1096,24 @@
    "file": "r64",
    "find": "c.Addresses.Select(a => J(HostAddress(a)))",
    "replace": "c.Addresses.Select(J)"
+  },
+  {
+   "name": "r64-autologin-no-wireguard-pick",
+   "file": "r64",
+   "find": "o.T.IndexOf(\"wireguard\"",
+   "replace": "o.T.IndexOf(\"gre\""
+  },
+  {
+   "name": "r64-autologin-no-config-extract",
+   "file": "r64",
+   "find": "return Parse(text).Cfg != null ? text : null;",
+   "replace": "return null;"
+  },
+  {
+   "name": "r64-autologin-no-csrf",
+   "file": "r64net",
+   "find": "[\"csrfmiddlewaretoken\"] = Route64Plan.Csrf(login.Html) ?? \"\"",
+   "replace": "[\"csrfmiddlewaretoken\"] = \"\""
   }
  ]
 }

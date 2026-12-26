@@ -19,7 +19,7 @@ internal static class Route64Plan
 {
 	internal const int Port = 10889;
 	internal const string ManagerUrl = "https://manager.route64.org";
-	internal const string ImportButton = "وارد کردن کانفیگ route64";
+	internal const string ImportButton = "ورود به route64";
 	internal const string Ipv4Key = "route64.ipv4";
 	internal const string Ipv4Uplink = "uplink", Ipv4Block = "block";
 	internal const string NoConfig = "E195", BadConfig = "E196", NoUplink = "E197", Handshake = "E198", Leak = "E199";
@@ -234,5 +234,81 @@ internal static class Route64Plan
 		if (!string.IsNullOrEmpty(homeIp) && NormIp(homeIp) == v4)
 			return (false, "خروجی IPv4 همان IP واقعی شماست (" + v4 + ") — از واسط نرفته است");
 		return (true, "آزمون نشتی ✓ خروجی IPv6 ‏" + v6 + " (route64) و IPv4 ‏" + v4 + " (از واسط، نه IP واقعی شما)");
+	}
+
+	// ── ورود و ساخت خودکار تونل در manager (مالک: کاربر فقط حساب+رمز می‌دهد، مثل فایرفاکس) ──
+	// API عمومی برای ساخت تونل نیست؛ مدیر Django/allauth است: فرم ورود /account/login/ (csrfmiddlewaretoken+login+password)
+	// و فرم‌های وب Tunnelbroker. برنامه همان فرم‌ها را خودش پر می‌کند؛ وارد کردن دستی فقط پشتیبان است.
+	internal const string LoginButton = "ورود به route64 و ساخت خودکار تونل";
+	internal static string Csrf(string html)
+	{
+		var m = System.Text.RegularExpressions.Regex.Match(html ?? "", "name=[\"']csrfmiddlewaretoken[\"'][^>]*value=[\"']([^\"']+)[\"']|value=[\"']([^\"']+)[\"'][^>]*name=[\"']csrfmiddlewaretoken[\"']");
+		return m.Success ? (m.Groups[1].Value.Length > 0 ? m.Groups[1].Value : m.Groups[2].Value) : null;
+	}
+	/// <summary>پیوندهای صفحه (href + متن) برای پیدا کردن Tunnelbroker / Add / Show Config بدون حدس مسیر ثابت.</summary>
+	internal static List<(string Href, string Text)> Links(string html)
+	{
+		var l = new List<(string, string)>();
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html ?? "", "<a[^>]+href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		{
+			string t = System.Text.RegularExpressions.Regex.Replace(m.Groups[2].Value, "<[^>]+>", " ").Trim();
+			l.Add((System.Net.WebUtility.HtmlDecode(m.Groups[1].Value), System.Net.WebUtility.HtmlDecode(t)));
+		}
+		return l;
+	}
+	internal static string FindLink(string html, params string[] needles) =>
+		Links(html).FirstOrDefault(x => needles.Any(n => (x.Href + " " + x.Text).IndexOf(n, StringComparison.OrdinalIgnoreCase) >= 0)).Href;
+	/// <summary>متن کانفیگ WireGuard از صفحهٔ مدیر (Show Config)؛ null = نیست. برچسب‌های HTML و &amp; پاک می‌شوند.</summary>
+	internal static string ExtractConfig(string html)
+	{
+		string t = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(html ?? "", "<br\\s*/?>|</p>|</div>|</pre>|</code>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+		t = System.Text.RegularExpressions.Regex.Replace(t, "<[^>]+>", "");
+		int i = t.IndexOf("[Interface]", StringComparison.OrdinalIgnoreCase);
+		if (i < 0) return null;
+		string c = t.Substring(i);
+		int j = c.IndexOf("[Peer]", StringComparison.OrdinalIgnoreCase);
+		if (j < 0) return null;
+		// تا پایان خط‌های کلید/مقدار بعد از [Peer]
+		var lines = c.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+		var keep = new List<string>(); bool peer = false;
+		foreach (var ln in lines)
+		{
+			if (ln.StartsWith("[")) { keep.Add(ln); peer = ln.IndexOf("Peer", StringComparison.OrdinalIgnoreCase) >= 0; continue; }
+			if (System.Text.RegularExpressions.Regex.IsMatch(ln, "^[A-Za-z]+\\s*=")) keep.Add(ln);
+			else if (peer && keep.Count > 3) break;
+		}
+		string text = string.Join("\n", keep);
+		return Parse(text).Cfg != null ? text : null;
+	}
+	/// <summary>فیلدهای فرم ساخت تونل: انتخاب WireGuard و Frankfurt (یا اولین شهر)، endpoint = IP خروجی واسط.</summary>
+	internal static Dictionary<string, string> TunnelForm(string html, string endpointIp)
+	{
+		var d = new Dictionary<string, string>();
+		string csrf = Csrf(html); if (csrf != null) d["csrfmiddlewaretoken"] = csrf;
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html ?? "", "<input[^>]+>", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		{
+			string tag = m.Value;
+			string name = Attr(tag, "name"); if (name == null || d.ContainsKey(name)) continue;
+			string type = (Attr(tag, "type") ?? "text").ToLowerInvariant();
+			if (type == "submit" || type == "button" || type == "checkbox" || type == "radio" || type == "file") continue;
+			string v = Attr(tag, "value") ?? "";
+			if (name.IndexOf("endpoint", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("remote", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("ipv4", StringComparison.OrdinalIgnoreCase) >= 0) v = endpointIp ?? v;
+			d[name] = v;
+		}
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html ?? "", "<select[^>]*name=[\"']([^\"']+)[\"'][^>]*>(.*?)</select>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		{
+			var opts = System.Text.RegularExpressions.Regex.Matches(m.Groups[2].Value, "<option[^>]*value=[\"']([^\"']*)[\"'][^>]*>(.*?)</option>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+				.Cast<System.Text.RegularExpressions.Match>().Select(o => (V: o.Groups[1].Value, T: System.Text.RegularExpressions.Regex.Replace(o.Groups[2].Value, "<[^>]+>", "").Trim())).Where(o => o.V.Length > 0).ToList();
+			if (opts.Count == 0) continue;
+			var pick = opts.FirstOrDefault(o => o.T.IndexOf("wireguard", StringComparison.OrdinalIgnoreCase) >= 0 || o.V.IndexOf("wireguard", StringComparison.OrdinalIgnoreCase) >= 0);
+			if (pick.V == null) pick = opts.FirstOrDefault(o => o.T.IndexOf("frankfurt", StringComparison.OrdinalIgnoreCase) >= 0 || o.V.IndexOf("fra", StringComparison.OrdinalIgnoreCase) >= 0);
+			d[m.Groups[1].Value] = pick.V ?? opts[0].V;
+		}
+		return d;
+	}
+	static string Attr(string tag, string name)
+	{
+		var m = System.Text.RegularExpressions.Regex.Match(tag, name + "=[\"']([^\"']*)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value) : null;
 	}
 }

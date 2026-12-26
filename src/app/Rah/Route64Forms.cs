@@ -12,23 +12,28 @@ namespace Rah;
 internal static class Route64Forms
 {
 	internal const string Steps =
-		"۱) در manager.route64.org حساب بسازید (رایگان؛ اگر باز نشد، اول RahVPN یا VPN خارجی را وصل کنید).\n" +
-		"۲) «IPv6 Tunnelbroker ← Add tunnelbroker»: شهر نزدیک (مثلاً Frankfurt) و نوع WireGuard را انتخاب کنید.\n" +
-		"۳) کانفیگ WireGuard (فایل ‎.conf) را دانلود کنید و متن آن را اینجا بچسبانید یا فایل را انتخاب کنید.\n" +
-		"اتصال مستقیم route64 روی بعضی شبکه‌های ایران جواب نمی‌دهد؛ RahVPN آن را از داخل واسط (WARP/کانفیگ رایگان) وصل می‌کند. " +
-		"خروجی IPv6 از route64 است و IPv4 از واسط می‌رود یا بسته می‌شود (گزینهٔ زیر دکمه). کلید خصوصی فقط رمزگذاری‌شده روی همین دستگاه می‌ماند.";
+		"حساب route64 را وارد کنید؛ RahVPN خودش وارد می‌شود، تونل WireGuard می‌سازد و کانفیگ را می‌گیرد. رمز ذخیره نمی‌شود.\n" +
+		"اگر manager مستقیم باز نمی‌شود، اول یک روش دیگر (خودکار/WARP) را وصل کنید و بعد این دکمه را بزنید.\n" +
+		"حساب ندارید؟ در manager.route64.org رایگان بسازید و برگردید. وارد کردن دستی کانفیگ پایین پنجره فقط پشتیبان است.";
 
 	/// <summary>true اگر کانفیگ ذخیره یا حذف شد (رابط تازه شود).</summary>
 	internal static bool Ask(IWin32Window owner, IProgress<string> log)
 	{
 		using var f = new Form
 		{
-			Text = "کانفیگ route64 (خروجی IPv6)", ClientSize = new Size(560, 560), FormBorderStyle = FormBorderStyle.FixedDialog,
+			Text = "route64 (خروجی IPv6)", ClientSize = new Size(560, 660), FormBorderStyle = FormBorderStyle.FixedDialog,
 			StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
 			RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, BackColor = Theme.Bg, ForeColor = Theme.Fg, Font = Theme.F(9.5f),
 		};
 		int y = 16;
-		f.Controls.Add(new Label { Text = Steps, Bounds = new Rectangle(20, y, 520, 132), Font = Theme.F(9.5f) }); y += 140;
+		f.Controls.Add(new Label { Text = Steps, Bounds = new Rectangle(20, y, 520, 84), Font = Theme.F(9.5f) }); y += 92;
+		var userBox = new TextBox { Bounds = new Rectangle(20, y, 256, 34), Font = Theme.F(10f), BackColor = Theme.Surface, ForeColor = Theme.Fg, BorderStyle = BorderStyle.FixedSingle, RightToLeft = RightToLeft.No };
+		var passBox = new TextBox { Bounds = new Rectangle(284, y, 256, 34), Font = Theme.F(10f), BackColor = Theme.Surface, ForeColor = Theme.Fg, BorderStyle = BorderStyle.FixedSingle, RightToLeft = RightToLeft.No, UseSystemPasswordChar = true };
+		f.Controls.Add(new Label { Text = "نام کاربری / ایمیل", Bounds = new Rectangle(20, y - 22, 256, 20), Font = Theme.F(9f), ForeColor = Theme.Dim });
+		f.Controls.Add(new Label { Text = "رمز", Bounds = new Rectangle(284, y - 22, 256, 20), Font = Theme.F(9f), ForeColor = Theme.Dim });
+		f.Controls.AddRange(new Control[] { userBox, passBox }); y += 46;
+		var auto = new Button { Text = Route64Plan.LoginButton, Bounds = new Rectangle(20, y, 520, 44), Font = Theme.F(10f, FontStyle.Bold), FlatStyle = FlatStyle.Flat, BackColor = Theme.Accent, ForeColor = Color.White };
+		auto.FlatAppearance.BorderColor = Theme.Line; f.Controls.Add(auto); y += 56;
 		var box = new TextBox
 		{
 			Multiline = true, ScrollBars = ScrollBars.Vertical, WordWrap = false, Bounds = new Rectangle(20, y, 520, 180),
@@ -50,6 +55,14 @@ internal static class Route64Forms
 		del.Enabled = Route64Net.HasConfig;
 		var cancel = B("لغو", 376, 164); cancel.DialogResult = DialogResult.Cancel; cancel.FlatAppearance.BorderColor = Theme.Line;
 		bool changed = false;
+		auto.Click += async (s2, e2) =>
+		{
+			auto.Enabled = false; err.Text = "در حال ورود و ساخت تونل…";
+			string why = await Route64Net.SetupAsync(userBox.Text, passBox.Text, log, System.Threading.CancellationToken.None);
+			passBox.Clear(); auto.Enabled = true;
+			if (why != null) { err.Text = why; return; }
+			changed = true; f.DialogResult = DialogResult.OK; f.Close();
+		};
 		save.Click += (s, e) =>
 		{
 			var (cfg, perr) = Route64Plan.Parse(box.Text);

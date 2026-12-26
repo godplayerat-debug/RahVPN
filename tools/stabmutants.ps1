@@ -65,7 +65,8 @@ $mutants = [ordered]@{
   # 0.12.0-test fast stall detection: stall counted from the send time of the first failed probe; repair only in «no data»
   'stall-from-result-time' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= now;')
   'stall-sent-after-result' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= sentAt ?? now;')
-  'fenix-ip-literal-connect' = @('sb', 'string sniff = domainProxy ?', 'string sniff = false ?')
+  'fenix-ip-literal-connect' = @('sb', 'string fakeServer = domainProxy ?', 'string fakeServer = false ?')
+  'ghost-fakeip-route-direct' = @('sb', 'string fakeRoute = domainProxy ?', 'string fakeRoute = false ?')
   'fenix-doh-ip-literal' = @('sb', "`t`t`t: domainProxy", "`t`t`t: false")
   'stall-repair-on-one-failure' = @('health', '		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure', '		// one quiet failure')
 }

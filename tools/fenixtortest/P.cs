@@ -181,6 +181,7 @@ namespace Rah
 			Ok("xray socks inbound", xc.Contains("\"port\": 10884") && xc.Contains("\"protocol\": \"socks\"") && xc.Contains("\"listen\": \"127.0.0.1\""));
 			Ok("xray http+tls outbound", xc.Contains("\"protocol\": \"http\"") && xc.Contains("\"address\": \"faor73.m1.fastly-masque.net\", \"port\": 2499") && xc.Contains("\"security\": \"tls\"") && xc.Contains("\"serverName\": \"faor73.m1.fastly-masque.net\""));
 			Ok("xray bearer", xc.Contains("\"Proxy-Authorization\": \"Bearer " + jwt + "\""));
+			Ok("REPRO test7: fenix xray resolves Fastly host via DoH IP literal after TUN hijacks system DNS", xc.Contains("\"dns\": { \"servers\": [ \"https://1.1.1.1/dns-query\" ]"));
 			Ok("guardian host vpn.mozilla.org (vpn.mozilla.com is NXDOMAIN)", FenixPlan.Guardian == "https://vpn.mozilla.org" && new Uri(FenixPlan.Guardian).Host == "vpn.mozilla.org" && FenixPlan.Fpn == "https://vpn.mozilla.org/api/v1/fpn");
 			// 0.13.0-test4: sign-in in the user's own browser (OAuth code + PKCE, Firefox for Android's public client), no password in the app
 			Ok("oauth client / scope / hosts", FenixPlan.ClientId == "a2270f727f45f648" && FenixPlan.Scope == "profile https://identity.mozilla.com/apps/vpn"
@@ -444,6 +445,7 @@ namespace Rah
 			Ok("ghost reality outbound", gout != null && gout.Contains("\"protocol\":\"vless\"") && gout.Contains("www.microsoft.com") && gout.Contains("\"shortId\":\"a1b2\""));
 			var gcfg = GhostPlan.XrayConfig(gout, 10886);
 			Ok("ghost xray chained via uplink", gcfg.Contains("\"proxySettings\":{\"tag\":\"uplink\"") && gcfg.Contains("\"port\": 10886") && gcfg.Contains("\"port\": " + GhostPlan.Port));
+			Ok("REPRO test7 Ghost TUN 0/6: xray resolves Ghost server via DoH IP literal after TUN hijacks system DNS", gcfg.Contains("\"dns\": { \"servers\": [ \"https://1.1.1.1/dns-query\" ]"));
 			var gwg = "{\"config\":{\"interface\":{\"address\":\"10.200.0.2/32\",\"dns\":[\"10.200.0.1\"]},\"peer\":{\"public_key\":\"PUB=\",\"endpoint\":\"203.0.113.5:51820\",\"allowed_ips\":[\"0.0.0.0/0\"],\"persistent_keepalive\":21}}}";
 			Ok("ghost wg outbound", (GhostPlan.WireGuardOutbound(gwg, "PRIV=") ?? "").Contains("\"endpoint\":\"203.0.113.5:51820\""));
 			// RFC 7748 test vector
@@ -525,6 +527,14 @@ namespace Rah
 			Ok("route64 xray ipv4 blocked", r64xb.Contains("{ \"type\": \"field\", \"ip\": [\"0.0.0.0/0\"], \"outboundTag\": \"block\" }")
 				&& r64xb.Contains("\"protocol\": \"blackhole\"") && r64xb.Contains("\"queryStrategy\": \"UseIPv6\"")
 				&& Route64Plan.XrayConfig(null, 10891, "uplink") == null && Route64Plan.XrayConfig(r64, 0, "uplink") == null);
+			Ok("route64 auto-login: csrf + tunnelbroker link found in manager pages", Route64Plan.Csrf("<input name=\"csrfmiddlewaretoken\" value=\"tok123\">") == "tok123"
+				&& Route64Plan.FindLink("<a href=\"/tb/list/\">IPv6 Tunnelbroker</a>", "tunnelbroker") == "/tb/list/");
+			Ok("route64 auto-login: config extracted from Show Config page", Route64Plan.ExtractConfig("<pre>" + r64conf.Replace("\n", "<br>") + "</pre>") != null
+				&& Route64Plan.ExtractConfig("<p>no tunnel</p>") == null);
+			var r64form = Route64Plan.TunnelForm("<form><input name=\"csrfmiddlewaretoken\" value=\"t\"><input name=\"remote_endpoint\" value=\"\">"
+				+ "<select name=\"tunnel_type\"><option value=\"gre\">GRE</option><option value=\"wg\">WireGuard</option></select>"
+				+ "<select name=\"region\"><option value=\"ams\">Amsterdam</option><option value=\"fra\">Frankfurt</option></select></form>", "198.51.100.9");
+			Ok("route64 auto-login: tunnel form picks WireGuard + Frankfurt + endpoint", r64form["tunnel_type"] == "wg" && r64form["region"] == "fra" && r64form["remote_endpoint"] == "198.51.100.9" && r64form["csrfmiddlewaretoken"] == "t");
 			Ok("route64 leak verdict", Route64Plan.LeakVerdict("2001:db8:64::2", "198.51.100.9", r64, "192.0.2.55", "uplink").Ok
 				&& Route64Plan.LeakVerdict("2001:db8:64::2", null, r64, "192.0.2.55", "block").Ok
 				&& !Route64Plan.LeakVerdict("2001:db8:99::2", "198.51.100.9", r64, null, "uplink").Ok

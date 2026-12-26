@@ -394,7 +394,9 @@ namespace Rah { static class P {
 			int iHijack = wg.IndexOf("{ \"protocol\": \"dns\", \"action\": \"hijack-dns\" }"), iSniff = wg.IndexOf("{ \"action\": \"sniff\" }");
 			Ok("REPRO engines' DNS over TCP 53 to public resolvers goes direct BEFORE hijack-dns (private/TUN DNS still hijacked)", iEng53 > iSniff && iSniff >= 0 && iHijack > iEng53, $"sniff {iSniff} eng53 {iEng53} hijack {iHijack}");
 			string fx = SingBoxConfig.Build(10884, false, udpOk: false, domainProxy: true);
-			Ok("REPRO Fenix TUN 0/6: sniff overrides destination with domain (Fastly proxy rejects IP-literal CONNECT)", fx.Contains("{ \"action\": \"sniff\", \"override_destination\": true }") && !wg.Contains("override_destination"));
+			Ok("REPRO test7 E201: no override_destination anywhere (sing-box 1.14 removed it; TUN never came up)", !fx.Contains("override_destination") && fx.Contains("{ \"action\": \"sniff\" }"));
+			Ok("REPRO Fenix/Ghost TUN: fake-IP DNS hands the domain to the engine (Fastly rejects IP-literal CONNECT; Ghost DoH-through-proxy died)", fx.Contains("\"type\": \"fakeip\", \"tag\": \"dns-fake\", \"inet4_range\": \"198.18.0.0/15\"") && fx.Contains("{ \"query_type\": [\"A\"], \"server\": \"dns-fake\" }") && !wg.Contains("dns-fake"));
+			Ok("REPRO fake-IP range routes to proxy before the private-direct rule (never leaks direct)", fx.IndexOf("{ \"ip_cidr\": [\"198.18.0.0/15\"], \"outbound\": \"proxy\" }") is int iFake && iFake > 0 && iFake < fx.IndexOf("\"ip_is_private\": true, \"outbound\": \"direct\""));
 			Ok("REPRO Fenix DNS: DoH by domain one.one.one.one via proxy, not 1.1.1.1 IP literal", fx.Contains("\"server\": \"one.one.one.one\", \"domain_resolver\": \"dns-direct\", \"detour\": \"proxy\"") && wg.Contains("\"server\": \"1.1.1.1\""));
 			Ok("…in every config (split «only» mode too)", only.IndexOf("\"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }") is int k53 && k53 > 0 && k53 < only.IndexOf("\"hijack-dns\""));
 		}

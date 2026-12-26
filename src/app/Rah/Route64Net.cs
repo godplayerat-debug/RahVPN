@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -121,5 +122,75 @@ internal static class Route64Net
 		string v4 = await ProbeAsync(socksPort, "api4.ipify.org", block ? 4000 : 8000, ct);
 		var (ok, fa) = Route64Plan.LeakVerdict(v6, v4, cfg, homeIp, ipv4Mode);
 		return (ok, fa, v6);
+	}
+
+	/// <summary>
+	/// ورود خودکار به manager.route64.org با حساب+رمز کاربر (رمز ذخیره/لاگ نمی‌شود)، ساخت تونل WireGuard اگر نبود،
+	/// گرفتن کانفیگ و ذخیرهٔ DPAPI. از تونل سیستم می‌رود (اگر RahVPN وصل است از همان واسط). null = موفق.
+	/// </summary>
+	internal static async Task<string> SetupAsync(string user, string password, IProgress<string> log, CancellationToken ct)
+	{
+		if (string.IsNullOrWhiteSpace(user) || string.IsNullOrEmpty(password)) return "نام کاربری و رمز route64 را وارد کنید";
+		try
+		{
+			using var handler = new System.Net.Http.HttpClientHandler { CookieContainer = new CookieContainer(), AllowAutoRedirect = true };
+			using var http = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+			http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) RahVPN/0.13.0");
+			async Task<(string Url, string Html)> Get(string url)
+			{
+				using var r = await http.GetAsync(new Uri(new Uri(Route64Plan.ManagerUrl), url), ct);
+				return (r.RequestMessage.RequestUri.ToString(), await r.Content.ReadAsStringAsync());
+			}
+			async Task<(string Url, string Html)> Post(string url, Dictionary<string, string> form)
+			{
+				using var r = await http.PostAsync(new Uri(new Uri(Route64Plan.ManagerUrl), url), new System.Net.Http.FormUrlEncodedContent(form), ct);
+				return (r.RequestMessage.RequestUri.ToString(), await r.Content.ReadAsStringAsync());
+			}
+			log?.Report("route64: ورود به حساب…");
+			var login = await Get("/account/login/");
+			var after = await Post("/account/login/", new Dictionary<string, string>
+			{
+				["csrfmiddlewaretoken"] = Route64Plan.Csrf(login.Html) ?? "", ["login"] = user.Trim(), ["password"] = password, ["remember"] = "on",
+			});
+			if (after.Url.IndexOf("/account/login", StringComparison.OrdinalIgnoreCase) >= 0)
+				return "ورود route64 رد شد؛ نام کاربری/رمز را چک کنید (اگر حساب ندارید، اول در manager.route64.org بسازید)";
+			log?.Report("route64: وارد شدید؛ بررسی تونل‌ها…");
+			string home = after.Html;
+			string listUrl = Route64Plan.FindLink(home, "tunnelbroker") ?? "/tunnelbroker/";
+			var list = await Get(listUrl);
+			string cfg = Route64Plan.ExtractConfig(list.Html);
+			if (cfg == null)
+			{
+				string show = Route64Plan.FindLink(list.Html, "show config", "config", "download");
+				if (show != null) cfg = Route64Plan.ExtractConfig((await Get(show)).Html);
+			}
+			if (cfg == null)
+			{
+				log?.Report("route64: تونل آماده نیست؛ ساخت تونل WireGuard…");
+				string addUrl = Route64Plan.FindLink(list.Html, "add tunnelbroker", "add new", "add") ?? Route64Plan.FindLink(home, "add tunnelbroker", "add");
+				if (addUrl == null) return "صفحهٔ ساخت تونل route64 پیدا نشد؛ وارد کردن دستی کانفیگ پایین همین پنجره هست";
+				var add = await Get(addUrl);
+				string ep = null;
+				try { ep = (await http.GetStringAsync("https://api4.ipify.org")).Trim(); } catch { }
+				var form = Route64Plan.TunnelForm(add.Html, ep);
+				string action = System.Text.RegularExpressions.Regex.Match(add.Html, "<form[^>]+action=[\"']([^\"']*)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value;
+				var made = await Post(string.IsNullOrEmpty(action) ? addUrl : action, form);
+				cfg = Route64Plan.ExtractConfig(made.Html);
+				if (cfg == null)
+				{
+					var list2 = await Get(listUrl);
+					cfg = Route64Plan.ExtractConfig(list2.Html);
+					string show = Route64Plan.FindLink(list2.Html, "show config", "config", "download");
+					if (cfg == null && show != null) cfg = Route64Plan.ExtractConfig((await Get(show)).Html);
+				}
+			}
+			if (cfg == null) return "تونل ساخته شد ولی کانفیگ از صفحهٔ مدیر خوانده نشد؛ وارد کردن دستی کانفیگ پایین همین پنجره هست";
+			string err = Save(cfg);
+			if (err != null) return err;
+			log?.Report("route64: تونل آماده و کانفیگ رمزگذاری‌شده ذخیره شد — «اتصال» را بزنید");
+			return null;
+		}
+		catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+		catch (Exception ex) { return "رسیدن به manager.route64.org نشد (" + ex.GetType().Name + ")؛ اول یک روش دیگر را وصل کنید و دوباره بزنید"; }
 	}
 }
