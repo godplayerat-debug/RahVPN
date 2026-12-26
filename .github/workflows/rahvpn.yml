@@ -21,9 +21,10 @@ jobs:
           Pin sbx.zip 61b1041bf371c8c275fca15987419110a1a4f4fae3221d89b40c6b4b84cb9924
           Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wtx.zip
           Pin wtx.zip 07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
-          # 0.12.0: Xray-core exactly as BPB-Warp-Scanner v1.1.1 ships it (bia-pain-bache/Xray-core v25.5.16) for the BPB WARP scan + WireGuard engine
-          Invoke-WebRequest https://github.com/bia-pain-bache/Xray-core/releases/download/v25.5.16/Xray-windows-amd64.zip -OutFile xr.zip
-          Pin xr.zip 09d7a8b46bde7c9fade3994a6638e57b746b283b2d34fbcff16093c69ca01621
+          # Hark item1: Xray-core exactly as BPB-Warp-Scanner v1.1.1 ships it (core/xray.exe in its own release zip; bia-pain-bache/Xray-core
+          # v25.5.16) for the BPB WARP scan + WireGuard engine — fetched from the BPB-Warp-Scanner release, xray.exe pin below unchanged
+          Invoke-WebRequest https://github.com/bia-pain-bache/BPB-Warp-Scanner/releases/download/v1.1.1/BPB-Warp-Scanner-windows-amd64.zip -OutFile xr.zip
+          Pin xr.zip 7425ebe0dece83c99175bc6a27b3a9b6a1ed4b46568843f11decb7f9f1dbceda
           # 0.12.0: warpscout v0.19.0 (vernette/warpscout, MIT) — the MASQUE (masque-h2) endpoint scan
           Invoke-WebRequest https://github.com/vernette/warpscout/releases/download/v0.19.0/warpscout_0.19.0_windows_amd64.zip -OutFile ws.zip
           Pin ws.zip 94116bf3a5f1a27e9c042693254b1461c90fb97e699bbc9649a730955343f804
@@ -37,7 +38,7 @@ jobs:
           Pin engines/aether.exe 873c855b5ea9a4463ffc40f0e735c6e78ee3a87047ff5c4b4aa8004a223bf608
           Pin engines/sing-box.exe 314ef85ceff7a847c8c44d99cbfabfb906b1c00e227655ad38b1dbbb2aa563a3
           Pin engines/wintun.dll e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce
-          Copy-Item xr/xray.exe engines/xray.exe -Force; Copy-Item xr/LICENSE engines/xray.LICENSE-MPL-2.0.txt -Force
+          Copy-Item xr/core/xray.exe engines/xray.exe -Force; Copy-Item xr/core/LICENSE engines/xray.LICENSE-MPL-2.0.txt -Force
           # 0.12.0 licence review (2026-12-22): every bundled binary ships with its own licence text (Aether is AGPL-3.0, Psiphon / sing-box GPL-3.0, wintun its prebuilt-binaries licence)
           Copy-Item aw/LICENSES/aether-LICENSE.txt engines/aether.LICENSE-AGPL-3.0.txt -Force; Copy-Item aw/LICENSES/THIRD-PARTY-NOTICES.txt engines/aether.THIRD-PARTY-NOTICES.txt -Force
           Copy-Item aw/LICENSES/psiphon-tunnel-core-LICENSE.txt engines/psiphon-tunnel-core.LICENSE-GPL-3.0.txt -Force; Copy-Item aw/LICENSES/psiphon-tunnel-core-THIRD-PARTY-NOTICES.txt engines/psiphon-tunnel-core.THIRD-PARTY-NOTICES.txt -Force
@@ -232,6 +233,31 @@ jobs:
           $ho = Get-Content sb-hybrid-only.json -Raw | ConvertFrom-Json
           if (($ho.route.rules | Where-Object { $_.outbound -eq 'google' -or ($_.network -eq 'udp' -and $_.action -eq 'reject') }) -or $ho.route.final -ne 'direct') { "HYBRID + ONLY-MODE CAPTURES OTHER APPS"; exit 1 }
           "hybrid config ok ($($eng.Count) Google suffixes, same list in engine and sing-box)" | Tee-Object -Append singbox-check.log
+          # Hark item15: «VPN فایرفاکس» TUN config (domainProxy fake-IP, TCP-only) plain / only-mode / kill switch — each checked by sing-box
+          # (sb-*.json also feeds the arm64 check); fake-IP DNS + DoH-by-name via the Fenix SOCKS (10884) so CONNECT goes by domain
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- fenix > sb-fenix.json
+          & engines/sing-box.exe check -c sb-fenix.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- fenix-only > sb-fenix-only.json
+          & engines/sing-box.exe check -c sb-fenix-only.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet run --project tools/cfgtest/cfgtest.csproj --configfile NuGet.Config -- fenix-kill > sb-fenix-kill.json
+          & engines/sing-box.exe check -c sb-fenix-kill.json 2>&1 | Tee-Object -Append singbox-check.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($fm in 'fenix','fenix-only','fenix-kill') {
+            $fj = Get-Content "sb-$fm.json" -Raw | ConvertFrom-Json
+            if (($fj.outbounds | Where-Object { $_.tag -eq 'proxy' }).server_port -ne 10884) { "FENIX $fm PROXY PORT"; exit 1 }
+            if (($fj.dns.servers | Where-Object { $_.tag -eq 'dns-fake' }).type -ne 'fakeip') { "FENIX $fm NO FAKE-IP DNS"; exit 1 }
+            if (-not ($fj.dns.rules | Where-Object { $_.server -eq 'dns-fake' -and ($_.query_type -contains 'A') })) { "FENIX $fm NO FAKE-IP DNS RULE"; exit 1 }
+            $rd = $fj.dns.servers | Where-Object { $_.tag -eq 'dns-remote' }
+            if ($rd.server -ne 'one.one.one.one' -or $rd.detour -ne 'proxy') { "FENIX $fm REMOTE DNS NOT DOH-BY-NAME VIA PROXY"; exit 1 }
+            $udpRej = @($fj.route.rules | Where-Object { $_.network -eq 'udp' -and $_.action -eq 'reject' -and -not $_.port }).Count
+            $irDirect = @($fj.route.rules | Where-Object { $_.outbound -eq 'direct' -and ($_.domain_suffix -contains 'ir') }).Count
+            if ($fm -eq 'fenix' -and ($fj.route.final -ne 'proxy' -or $udpRej -ne 1 -or $irDirect -ne 1)) { "FENIX PLAIN (final=$($fj.route.final) udpReject=$udpRej irDirect=$irDirect)"; exit 1 }
+            if ($fm -eq 'fenix-only' -and ($fj.route.final -ne 'direct' -or $udpRej -ne 0)) { "FENIX ONLY-MODE CAPTURES OTHER APPS (final=$($fj.route.final) udpReject=$udpRej)"; exit 1 }
+            if ($fm -eq 'fenix-kill' -and ($fj.route.final -ne 'proxy' -or $udpRej -ne 1 -or $irDirect -ne 0)) { "FENIX KILL SWITCH LEAKS DIRECT (final=$($fj.route.final) udpReject=$udpRej irDirect=$irDirect)"; exit 1 }
+            "fenix $fm config ok" | Tee-Object -Append singbox-check.log
+          }
           & engines/sing-box.exe check -c sb-split.json 2>&1 | Tee-Object -Append singbox-check.log
           if ($LASTEXITCODE -ne 0) { exit 1 }
           & engines/sing-box.exe check -c sb-only.json 2>&1 | Tee-Object -Append singbox-check.log
