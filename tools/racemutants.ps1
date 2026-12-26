@@ -72,6 +72,7 @@ $mutants = [ordered]@{
   # 0.12.0-test stability rule: «connected» only after the in-tunnel data check; never a TUN without a working engine (EngineRecovery)
   'keep-last-without-data' = @('gate', 'if (r != null) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }', 'if (r != null || (tunUp && i + 1 >= ranked.Count)) { try { OnConnected?.Invoke(c); } catch { } return (c, r); }')
   # 0.13.0-test4 (CI 51794670701): cleancheck scenario 2 must follow KeepLast — kept-no-data accepted, disconnect before the clean Check
+  'ghost-peer-exclude-dropped' = @('eng', 'c.Ghost && c.GhostPeerExclude != null ? new[] { c.GhostPeerExclude } : null', 'null')
   'clean-kept-no-data-ignored' = @('cc', "`$path = 'kept-no-data'", "`$path = ''")
   'clean-no-disconnect-before-check' = @('cc', "for (`$k = 0; `$k -lt 3 -and -not `$off; `$k++) { `$null = Press `$p.Id @('قطع','لغو'); `$off = WaitBadge `$p '● وصل نیست' 30 }", "`$off = WaitBadge `$p '● وصل نیست' 90")
   'connected-before-data-check' = @('gate', ('				tunUp = AnyTunUp = true;' + "`n"), ('				tunUp = AnyTunUp = true; try { OnConnected?.Invoke(c); } catch { }' + "`n"))
