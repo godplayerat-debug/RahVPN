@@ -559,9 +559,9 @@ namespace Rah
 				&& r64forms.Contains("Route64Plan.Parse(box.Text)"));
 			if (!string.IsNullOrEmpty(outDir))
 			{
-				File.WriteAllText(Path.Combine(outDir, "xray-route64.json"), r64x);
-				File.WriteAllText(Path.Combine(outDir, "xray-route64-block.json"), r64xb);
-				Ok("route64 cfgout for xray -test", wf.Contains("ftcfg/xray-*.json"));
+				File.WriteAllText(Path.Combine(outDir, "xray-fenix-route64.json"), r64x);
+				File.WriteAllText(Path.Combine(outDir, "xray-fenix-route64-block.json"), r64xb);
+				Ok("route64 cfgout for xray -test", wf.Contains("ftcfg/xray-fenix*.json"));
 			}
 
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");

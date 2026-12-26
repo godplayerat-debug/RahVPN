@@ -66,7 +66,7 @@ $mutants = [ordered]@{
   'stall-from-result-time' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= now;')
   'stall-sent-after-result' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= sentAt ?? now;')
   'fenix-ip-literal-connect' = @('sb', 'string sniff = domainProxy ?', 'string sniff = false ?')
-  'fenix-doh-ip-literal' = @('sb', 'string remoteDns = domainProxy', 'string remoteDns = false')
+  'fenix-doh-ip-literal' = @('sb', "`t`t`t: domainProxy", "`t`t`t: false")
   'stall-repair-on-one-failure' = @('health', '		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure', '		// one quiet failure')
 }
 $bad = 0
