@@ -13,7 +13,8 @@
   "tctl": "src/app/Rah/TorControl.cs",
   "ghost": "src/app/Rah/GhostPlan.cs",
   "gnet": "src/app/Rah/GhostNet.cs",
-  "sing": "src/app/Rah/SingBoxConfig.cs"
+  "sing": "src/app/Rah/SingBoxConfig.cs",
+  "gforms": "src/app/Rah/GhostForms.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -879,6 +880,78 @@
    "file": "sing",
    "find": "if (killSwitch) irDirect = false;",
    "replace": "if (false) irDirect = false;"
+  },
+  {
+   "name": "fx-country-fastest-ignored",
+   "file": "fx",
+   "find": "if (choice == FastestPick && latency != null && latency.Count > 0)",
+   "replace": "if (false && latency != null && latency.Count > 0)"
+  },
+  {
+   "name": "fx-country-normalize",
+   "file": "fx",
+   "find": "if (v == FastestPick) return FastestPick;",
+   "replace": "if (v == \"never\") return FastestPick;"
+  },
+  {
+   "name": "fx-accounts-dedupe",
+   "file": "fx",
+   "find": "var a = acc.List.FirstOrDefault(x => x.Label == label);",
+   "replace": "FenixPlan.Account a = null;"
+  },
+  {
+   "name": "fx-accounts-quota-store",
+   "file": "fx",
+   "find": "\"qr\\\":\" + (a.QuotaRemaining?.ToString() ?? \"null\")",
+   "replace": "\"qr\\\":null\""
+  },
+  {
+   "name": "fx-accounts-legacy",
+   "file": "fx",
+   "find": "var t = ParseStore(text);",
+   "replace": "Tokens t = null;"
+  },
+  {
+   "name": "fx-accounts-remove-active",
+   "file": "fx",
+   "find": "if (acc.ActiveId == id) acc.ActiveId = acc.List.FirstOrDefault()?.Id;",
+   "replace": ""
+  },
+  {
+   "name": "ghost-show-password",
+   "file": "gforms",
+   "find": "pass.UseSystemPasswordChar = !show.Checked;",
+   "replace": "pass.UseSystemPasswordChar = true;"
+  },
+  {
+   "name": "ghost-email-validation",
+   "file": "gforms",
+   "find": "if (!ValidEmail(email.Text))",
+   "replace": "if (false)"
+  },
+  {
+   "name": "ghost-device-keynotfound",
+   "file": "ghost",
+   "find": "Device = S(Get(r, \"device\"), \"uuid\")",
+   "replace": "Device = S(Obj(r)[\"device\"], \"uuid\")"
+  },
+  {
+   "name": "ghost-auth-email-case",
+   "file": "ghost",
+   "find": "(email ?? \"\").Trim().ToLowerInvariant()",
+   "replace": "email"
+  },
+  {
+   "name": "ghost-signin-google-hint",
+   "file": "ghost",
+   "find": "ApiCode(json) == \"invalid_credentials\"",
+   "replace": "ApiCode(json) == \"never\""
+  },
+  {
+   "name": "ghost-socks-atyp",
+   "file": "gnet",
+   "find": "int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException(\"socks atyp\");",
+   "replace": "int addr = 4;"
   }
  ]
 }

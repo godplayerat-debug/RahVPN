@@ -141,7 +141,7 @@ internal static class SingBoxConfig
 	/// After the own-engine / app / private / foreign-exit / split / Iran rules; not in «only these through the tunnel» (other apps stay direct). 0 = off.</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false)
 	{
 		engineDns = PickEngineDns(new[] { engineDns });
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
@@ -177,9 +177,15 @@ internal static class SingBoxConfig
 		string splitDnsRules = "", splitRoute = "";
 		if (apps.Length > 0) { splitDnsRules += $", {{ \"process_name\": {J(apps)}, \"server\": \"{splitDns}\" }}"; splitRoute += $",\n      {{ \"process_name\": {J(apps)}, \"outbound\": \"{splitOut}\" }}"; }
 		if (doms.Length > 0) { splitDnsRules += $", {{ \"domain_suffix\": {J(doms)}, \"server\": \"{splitDns}\" }}"; splitRoute += $",\n      {{ \"domain_suffix\": {J(doms)}, \"outbound\": \"{splitOut}\" }}"; }
-		string remoteDns = dnsViaProxyUdp
+		// 0.13.0-test6 field fix (Fenix 0/6, E301 x3): Mozilla's Fastly HTTPS proxy accepts CONNECT by domain (the in-method trace
+		// passed) but not by IP literal, which is what TUN traffic + DoH to 1.1.1.1 became after sing-box resolved names itself.
+		// domainProxy: sniff overrides the destination with the sniffed domain, and DoH goes to one.one.one.one by name.
+		string remoteDns = domainProxy
+			? "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"one.one.one.one\", \"domain_resolver\": \"dns-direct\", \"detour\": \"proxy\" }"
+			: dnsViaProxyUdp
 			? "{ \"type\": \"udp\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }"
 			: "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }";
+		string sniff = domainProxy ? "{ \"action\": \"sniff\", \"override_destination\": true }" : "{ \"action\": \"sniff\" }";
 		string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ? ", \"route_exclude_address\": " + J(excludeRoutes) : "";
 		string selfDns = $", {{ \"process_name\": [{self}], \"server\": \"dns-remote\" }}";
 		bool hybrid = hybridGooglePort > 0;
@@ -225,7 +231,7 @@ internal static class SingBoxConfig
   ],
   "route": {
     "rules": [
-      { "action": "sniff" },
+      {{sniff}},
       { "type": "logical", "mode": "and", "rules": [{ {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },
       { "protocol": "dns", "action": "hijack-dns" },
       { {{procs}}, "outbound": "direct" },

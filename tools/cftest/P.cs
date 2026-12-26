@@ -181,7 +181,7 @@ namespace Rah
 				&& eng.Contains("async Task StartTunAsync(Candidate c, bool irDirect, IProgress<string> log, CancellationToken ct, bool recovery = false)"));
 			Ok("wiring: port-free wait bounded", eng.Contains("WaitPortFree(CfPlan.FrontPort, waitMs);"));
 			Ok("wiring: ready wait bounded", eng.Contains("CfPlan.KeepWaiting(sw.ElapsedMilliseconds, spawned.ElapsedMilliseconds, waitMs, recovery, fr.Spoke)") && !eng.Contains("< CfPlan.ReadyWaitMs"));
-			Ok("wiring: sing-box gets the front port", eng.Contains("cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch)"));
+			Ok("wiring: sing-box gets the front port", eng.Contains("cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix)"));
 			Ok("wiring: method marked combined", eng.Contains("c.CfFront = cfUp;"));
 			Ok("wiring: front step", eng.Contains("switch (CfPlan.FrontStep(want, f != null, f != null && !f.Exited, cfFrontFor, c.Port))"));
 			Ok("wiring: front args = method port", eng.Contains("cfFront = new Proc(exe, CfPlan.FrontArgs(c.Port, dpi, dir, BpbWarpScan.NetKey(NetWatch.UplinkId)), CfPlan.LogName);") && eng.Contains("cfFrontFor = c.Port;"));

@@ -141,7 +141,7 @@ internal sealed class MainForm : Form
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
-	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, ghLbl, ghDesc; readonly ComboBox torCombo; readonly TextBox torBridges; readonly Button fxLogin, ghLogin; bool torShown, torBrShown, fxShown, ghShown;
+	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc; readonly ComboBox torCombo, fxCountry, fxAcct; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -431,6 +431,19 @@ internal sealed class MainForm : Form
 		fxLogin = new Button { Text = FenixPlan.SignInButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		fxLogin.FlatAppearance.BorderColor = Theme.Line; fxLogin.Click += async (s, e) => await FenixSignInAsync(); Controls.Add(fxLogin);
 		fxDesc = OD();
+		fxCountryLbl = OL("کشور موزیلا");
+		fxCountry = Combo(new Rectangle(cx, 0, cw2, 30)); fxCountry.Visible = false; fxCountry.Font = Theme.F(9.5f, FontStyle.Bold);
+		fxCountry.Items.AddRange(new object[] { FenixPlan.CountryTitle(FenixPlan.MozillaPick), FenixPlan.CountryTitle(FenixPlan.FastestPick) });
+		fxCountry.SelectedIndex = 0; Controls.Add(fxCountry);
+		fxCountry.SelectedIndexChanged += (s, e) => FenixCountryChanged();
+		fxCountryDesc = OD();
+		fxAcctLbl = OL("حساب فعال"); fxBtnLbl = OL("سهمیه و حساب");
+		fxAcct = Combo(new Rectangle(cx, 0, cw2, 30)); fxAcct.Visible = false; fxAcct.Font = Theme.F(9.5f, FontStyle.Bold); Controls.Add(fxAcct);
+		fxAcct.SelectedIndexChanged += (s, e) => FenixAccountChanged();
+		fxQuota = new Button { Text = "به‌روزرسانی سهمیه‌ها", Bounds = new Rectangle(cx, 0, cw2 / 2 - 4, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		fxQuota.FlatAppearance.BorderColor = Theme.Line; fxQuota.Click += async (s, e) => { fxQuota.Enabled = false; try { await FenixNet.RefreshQuotasAsync(new Progress<string>(Log), System.Threading.CancellationToken.None); } finally { fxQuota.Enabled = true; UpdateRegion(); } }; Controls.Add(fxQuota);
+		fxRemove = new Button { Text = "حذف حساب فعال", Bounds = new Rectangle(cx + cw2 / 2 + 4, 0, cw2 / 2 - 4, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		fxRemove.FlatAppearance.BorderColor = Theme.Line; fxRemove.Click += (s, e) => { var id = FenixNet.ActiveId; if (id != null && FenixNet.RemoveAccount(id)) Log("VPN فایرفاکس: حساب حذف شد"); UpdateRegion(); }; Controls.Add(fxRemove);
 		ghLbl = OL("حساب Ghostunnel");
 		ghLogin = new Button { Text = GhostPlan.SignInButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		ghLogin.FlatAppearance.BorderColor = Theme.Line; ghLogin.Click += async (s, e) => await GhostSignInAsync(); Controls.Add(ghLogin);
@@ -726,7 +739,7 @@ internal sealed class MainForm : Form
 		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
-		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, ghLbl, ghLogin, ghDesc }); // 0.13.0-test5
+		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc }); // 0.13.0-test5
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -782,7 +795,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
-			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, ghLbl, ghLogin, ghDesc }) c.Top = 0; // 0.13.0-test5
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc }) c.Top = 0; // 0.13.0-test5
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -810,7 +823,7 @@ internal sealed class MainForm : Form
 		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs
 		if (torCombo != null && torShown) Row(torLbl, torCombo, torDesc); // 0.13.0-tor
 		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
-		if (fxLogin != null && fxShown) Row(fxLbl, fxLogin, fxDesc); // 0.13.0-fenix
+		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
 		if (ghLogin != null && ghShown) Row(ghLbl, ghLogin, ghDesc); // 0.13.0-test5
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
@@ -1674,10 +1687,22 @@ internal sealed class MainForm : Form
 			torBrShown = torShown && (Methods.TorTransport == "manual" || Methods.TorTransport == "webtunnel");
 			if (torCombo != null) { torLbl.Visible = torCombo.Visible = torDesc.Visible = torShown; torBrLbl.Visible = torBridges.Visible = torBrShown; }
 			fxShown = fxLogin != null && m == Mode.Fenix;
-			if (fxShown) { bool inn = FenixNet.SignedIn; fxLogin.Text = inn ? "خروج از حساب موزیلا" : FenixPlan.SignInButton; fxDesc.Text = inn ? "وارد شده‌اید؛ «اتصال» را بزنید" : "اول با VPN خروجی غیرایرانی وارد شوید"; }
-			if (fxLogin != null) fxLbl.Visible = fxLogin.Visible = fxDesc.Visible = fxShown;
+			if (fxShown)
+			{
+				var accts = FenixNet.AccountList; var active = accts.FirstOrDefault(a => a.Id == FenixNet.ActiveId);
+				fxLogin.Text = accts.Count > 0 ? "افزودن حساب موزیلای تازه" : FenixPlan.SignInButton;
+				fxDesc.Text = active != null ? active.Label + " — " + active.QuotaLine : "اول با VPN خروجی غیرایرانی وارد شوید";
+				fxAcct.Items.Clear();
+				foreach (var a in accts) fxAcct.Items.Add(a.Label + " — " + a.QuotaLine);
+				if (accts.Count == 0) fxAcct.Items.Add("حسابی نیست");
+				fxAcct.SelectedIndex = Math.Max(0, accts.FindIndex(a => a.Id == FenixNet.ActiveId));
+				fxCountryDesc.Text = FenixPlan.NormalizeCountry(Methods.FenixCountry) switch
+				{ FenixPlan.FastestPick => "تأخیر همهٔ کشورها هنگام اتصال اندازه‌گیری می‌شود", FenixPlan.MozillaPick => "اولین سرور فهرست خود موزیلا", var cc => "فقط خروجی " + cc };
+				_ = LoadFenixCountriesAsync();
+			}
+			if (fxLogin != null) fxLbl.Visible = fxLogin.Visible = fxDesc.Visible = fxCountryLbl.Visible = fxCountry.Visible = fxCountryDesc.Visible = fxAcctLbl.Visible = fxAcct.Visible = fxBtnLbl.Visible = fxQuota.Visible = fxRemove.Visible = fxShown;
 			ghShown = ghLogin != null && m == Mode.Ghostunnel;
-			if (ghShown) { bool inn = GhostNet.SignedIn; ghLogin.Text = inn ? "خروج از حساب Ghostunnel" : GhostPlan.SignInButton; ghDesc.Text = inn ? "وارد شده‌اید؛ «اتصال» را بزنید (واسط خودکار وصل می‌شود)" : "اول RahVPN یا VPN خارجی را وصل کنید، بعد وارد شوید"; }
+			if (ghShown) { bool inn = GhostNet.SignedIn; ghLogin.Text = inn ? "خروج از حساب Ghostunnel" : GhostPlan.SignInButton; ghDesc.Text = inn ? "وارد شده‌اید" + (GhostNet.LastQuota != null ? " — " + GhostNet.LastQuota : "") + "؛ «اتصال» را بزنید (واسط خودکار وصل می‌شود)" : "اول RahVPN یا VPN خارجی را وصل کنید، بعد وارد شوید"; }
 			if (ghLogin != null) ghLbl.Visible = ghLogin.Visible = ghDesc.Visible = ghShown;
 		}
 		finally { optLoading = was; }
@@ -1704,15 +1729,48 @@ internal sealed class MainForm : Form
 		torDesc.Text = n > 0 ? $"{n} پل معتبر" : $"[{Err.TorNoBridge}] هیچ پل معتبری وارد نشده";
 	}
 
+	async System.Threading.Tasks.Task LoadFenixCountriesAsync()
+	{
+		if (fxCountriesLoaded) return; fxCountriesLoaded = true;
+		try
+		{
+			var servers = await FenixNet.ServersAsync(System.Threading.CancellationToken.None);
+			if (servers.Count == 0) { fxCountriesLoaded = false; return; }
+			var cur = FenixPlan.NormalizeCountry(Methods.FenixCountry);
+			fxCountry.Items.Clear();
+			fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.MozillaPick));
+			fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.FastestPick));
+			foreach (var c in FenixPlan.Countries(servers)) fxCountry.Items.Add(FenixPlan.CountryTitle(c.Cc, c.Name));
+			fxCountry.SelectedIndex = cur == FenixPlan.MozillaPick ? 0 : cur == FenixPlan.FastestPick ? 1
+				: Math.Max(0, 2 + FenixPlan.Countries(servers).FindIndex(c => c.Cc == cur));
+		}
+		catch { fxCountriesLoaded = false; }
+	}
+	void FenixCountryChanged()
+	{
+		if (optLoading || loading || fxCountry == null || fxCountry.SelectedIndex < 0) return;
+		string t = fxCountry.SelectedItem?.ToString() ?? "";
+		Methods.FenixCountry = fxCountry.SelectedIndex == 0 ? FenixPlan.MozillaPick
+			: fxCountry.SelectedIndex == 1 ? FenixPlan.FastestPick
+			: t.Length >= 3 && t.EndsWith(")") ? t.Substring(t.Length - 3, 2) : FenixPlan.MozillaPick;
+		Methods.Save();
+		Log("VPN فایرفاکس: کشور " + FenixPlan.CountryTitle(Methods.FenixCountry) + " (از اتصال بعدی)");
+		UpdateRegion();
+	}
+	void FenixAccountChanged()
+	{
+		if (optLoading || loading || fxAcct == null) return;
+		var accts = FenixNet.AccountList; int i = fxAcct.SelectedIndex;
+		if (i < 0 || i >= accts.Count || accts[i].Id == FenixNet.ActiveId) return;
+		if (FenixNet.SwitchAccount(accts[i].Id)) Log("VPN فایرفاکس: حساب فعال " + accts[i].Label + " — " + accts[i].QuotaLine);
+		UpdateRegion();
+	}
+
 	/// <summary>
 	/// 0.13.0-fenix: Mozilla sign-in. The owner's rule: warn first that sign-up / sign-in must be done over a VPN with a non-Iranian exit.
 	/// </summary>
 	async Task FenixSignInAsync()
 	{
-		if (FenixNet.SignedIn)
-		{
-			FenixNet.SignOut(); Log("VPN فایرفاکس: از حساب موزیلا خارج شدید"); UpdateRegion(); return;
-		}
 		var ok = MessageBox.Show(this, FenixPlan.SignInWarning, "VPN فایرفاکس — هشدار", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning,
 			MessageBoxDefaultButton.Button2, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
 		if (ok != DialogResult.OK) return;
@@ -1775,7 +1833,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Append(ghLogin).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Append(fxCountry).Append(fxAcct).Append(fxQuota).Append(fxRemove).Append(ghLogin).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

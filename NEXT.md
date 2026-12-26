@@ -1,3 +1,10 @@
+# test5 — GREEN (updated 2026-12-26 07:45 Tehran)
+- CI run https://github.com/godplayerat-debug/RahVPN/actions/runs/51889489907 on 268f5a1 (branch feature/0.13.0-fenix-tor): all 11 jobs success (unit-free, unit-stab, unit-race, worker-test, unit-go, build-test, unit-fenixtor, unit-cf, windows-arm64, windows-universal, suite-report).
+- App log (test-logs artifact 17890627321): `نسخهٔ برنامه: 0.13.0+268f5a1`.
+- RahVPN-0.13.0-test5-Windows-x64.zip unwrapped from artifact RahVPN-0.13.0-Windows-x64 (17890941584), 86254970 bytes, sha256 aeffde8a83eb2279a94824df3faaa68c403f22a3e1d8b8c5598a2fe13ba21f0e. Delivered to owner 2026-12-26.
+- test5 contents: Ghostunnel via intermediate + kill switch + Tor auto bridges/WebTunnel + redacted diagnostics + clean-exit plan. Previous failed runs: 51836708533, 51881317513 (fixed in 268f5a1).
+- Open: owner field test (Ghostunnel account via intermediate, kill switch, Tor bridges, Firefox/Google sign-in). Not a proven final release until field-tested.
+
 # NEXT steps — 0.13.0-test4 HANDOFF (updated 2026-12-25 16:50 Tehran) — owner handed off to another AI
 Branch feature/0.13.0-fenix-tor only.
 

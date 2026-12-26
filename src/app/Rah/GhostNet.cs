@@ -65,9 +65,10 @@ internal static class GhostNet
 				req[5 + host.Length] = (byte)(uri.Port >> 8); req[6 + host.Length] = (byte)uri.Port;
 				await s.WriteAsync(req, 0, req.Length, t);
 				if (await ReadN(s, buf, 4, t) < 4 || buf[1] != 0) throw new IOException("socks connect");
-				int skip = buf[3] == 1 ? 4 : buf[3] == 3 ? buf[4] : 16;
-				if (buf[3] == 3) { /* طول نام در بایت چهارم خوانده شد */ }
-				await ReadN(s, buf, skip + 2 - (buf[3] == 3 ? 1 : 0), t);
+				// نشانی مقصد در پاسخ SOCKS: IPv4=۴ بایت، نام=۱ بایت طول + نام، IPv6=۱۶ بایت؛ بعد ۲ بایت پورت
+				int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException("socks atyp");
+				if (addr < 0) { if (await ReadN(s, buf, 1, t) < 1) throw new IOException("socks connect"); addr = buf[0]; }
+				await ReadN(s, buf, addr + 2, t);
 			}
 			else await tcp.ConnectAsync(uri.Host, uri.Port);
 			using var ssl = new SslStream(tcp.GetStream(), false);
@@ -129,12 +130,13 @@ internal static class GhostNet
 			if (st != 200 || tok == null)
 			{
 				var code = GhostPlan.StatusError(st, GhostPlan.ApiCode(b));
-				return Err.Note(code, GhostPlan.Text(code) + (code == GhostPlan.ApiDown ? " — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید" : ""));
+				return Err.Note(code, GhostPlan.SignInError(st, b) + (code == GhostPlan.ApiDown ? " — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید" : ""));
 			}
 			log?.Report("Ghostunnel: وارد شدید؛ ثبت این دستگاه…");
 			var (dst, db) = await CallAsync("POST", "/v1/devices", GhostPlan.DeviceBody(MainForm.Version), tok.Access, 0, ct);
-			var dev = GhostPlan.ParseTokens(db, tok.Refresh);
-			if (dst != 201 || dev == null) return Err.Note(GhostPlan.ApiDown, "ثبت دستگاه Ghostunnel انجام نشد (HTTP " + dst + ")");
+			var dev = GhostPlan.ParseTokens(db, tok.Refresh) ?? tok;
+			dev.Device = GhostPlan.DeviceUuid(db) ?? dev.Device;
+			if (dst != 201 && dst != 200) return Err.Note(GhostPlan.StatusError(dst, GhostPlan.ApiCode(db)), "ثبت دستگاه Ghostunnel انجام نشد (HTTP " + dst + ")");
 			Save(dev);
 			log?.Report("Ghostunnel: دستگاه ثبت و توکن‌ها رمزگذاری‌شده ذخیره شد؛ «اتصال» را بزنید");
 			return null;

@@ -159,7 +159,7 @@ internal static class Methods
 	/// <summary>0.13.0-tor: «پل Tor» (TorPlan.Transports) و متن پل‌های دستی (در methods.txt به base64).</summary>
 	internal static string TorTransport = "snowflake", TorBridges = "";
 	/// <summary>0.13.0-fenix: کشور سرور «VPN فایرفاکس» (کد؛ "" = اولی).</summary>
-	internal static string FenixCountry = "";
+	internal static string FenixCountry = FenixPlan.MozillaPick;
 	/// <summary>0.13.0-test5: کشور Ghostunnel (کد؛ "" = سنگاپور) و کلید قطع اضطراری (kill switch).</summary>
 	internal static string GhostCountry = "";
 	internal static bool KillSwitch = true;
@@ -202,7 +202,7 @@ internal static class Methods
 					case FreeCountryKey: FreeCountry = (v ?? "").Trim().ToUpperInvariant(); break;
 					case TorPlan.TransportKey: TorTransport = Find(TorPlan.Transports, v.Trim()).Id; break;
 					case TorPlan.BridgesKey: try { TorBridges = Encoding.UTF8.GetString(Convert.FromBase64String(v.Trim())); } catch { TorBridges = ""; } break;
-					case FenixPlan.CountryKey: FenixCountry = (v ?? "").Trim().ToUpperInvariant(); break;
+					case FenixPlan.CountryKey: FenixCountry = FenixPlan.NormalizeCountry(v); break;
 					case GhostPlan.CountryKey: GhostCountry = (v ?? "").Trim().ToUpperInvariant(); break;
 					case "kill.switch": KillSwitch = v.Trim() != "0"; break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود

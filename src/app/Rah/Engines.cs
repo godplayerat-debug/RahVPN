@@ -449,7 +449,10 @@ internal sealed class Candidate : IDisposable
 			var (pass, code) = await FenixNet.PassAsync(ct);
 			if (pass == null) { Why = Err.Note(code, FenixPlan.Text(code)); return false; }
 			Stage = "VPN فایرفاکس: فهرست سرورها";
-			var srv = FenixPlan.Pick(await FenixNet.ServersAsync(ct), Methods.FenixCountry);
+			var servers = await FenixNet.ServersAsync(ct);
+			var lat = FenixPlan.NormalizeCountry(Methods.FenixCountry) == FenixPlan.FastestPick ? await FenixNet.LatenciesAsync(servers, ct) : null;
+			var srv = FenixPlan.Pick(servers, Methods.FenixCountry, lat);
+			if (srv != null) FreeLog?.Report("VPN فایرفاکس: کشور " + FenixPlan.CountryTitle(Methods.FenixCountry, srv.Name) + " → " + srv.Name + " (" + srv.Cc + ")" + (lat != null && lat.TryGetValue(srv.Host, out var ms) ? $"، تأخیر {ms} ms" : ""));
 			if (srv == null) { Why = Err.Note(Err.FenixNoServer, FenixPlan.Text(FenixPlan.NoServer)); return false; }
 			Directory.CreateDirectory(FenixNet.Dir);
 			var cfg = Path.Combine(FenixNet.Dir, "xray-fenix.json");
@@ -1955,7 +1958,7 @@ internal sealed class Tunnel : IDisposable
 		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
 		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct, recovery);
 		c.CfFront = cfUp;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch), new UTF8Encoding(false)); }
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();

@@ -88,12 +88,45 @@ internal static class FenixPlan
 		return l;
 	}
 
-	/// <summary>سرور کشور انتخابی (خالی = اولی)؛ null = هیچ.</summary>
-	internal static Server Pick(List<Server> l, string cc)
+	// ───── انتخاب کشور: «پیشنهاد موزیلا» (ترتیب فهرست موزیلا) / «سریع‌ترین» (کمترین تأخیر اندازه‌گیری‌شده) / کد کشور ─────
+	internal const string MozillaPick = "mozilla", FastestPick = "fastest";
+	/// <summary>مقدار ذخیره‌شدهٔ انتخاب کشور → شکل درستش (خالی/نامعتبر = پیشنهاد موزیلا).</summary>
+	internal static string NormalizeCountry(string v)
+	{
+		v = (v ?? "").Trim().ToLowerInvariant();
+		if (v == FastestPick) return FastestPick;
+		if (v.Length == 2 && v.All(c => c >= 'a' && c <= 'z')) return v.ToUpperInvariant();
+		return MozillaPick;
+	}
+	/// <summary>کشورهای فهرست موزیلا (هر کشور یک بار، به ترتیب خود فهرست).</summary>
+	internal static List<Server> Countries(List<Server> l)
+	{
+		var seen = new HashSet<string>(); var r = new List<Server>();
+		foreach (var s in l ?? new List<Server>()) if (s.Cc.Length == 2 && seen.Add(s.Cc)) r.Add(s);
+		return r;
+	}
+	/// <summary>عنوان فارسی انتخاب کشور.</summary>
+	internal static string CountryTitle(string choice, string name = null) => NormalizeCountry(choice) switch
+	{
+		MozillaPick => "پیشنهاد موزیلا",
+		FastestPick => "سریع‌ترین",
+		var cc => (string.IsNullOrEmpty(name) ? cc : name) + " (" + cc + ")",
+	};
+	/// <summary>
+	/// سرور بر اساس انتخاب کشور؛ null = هیچ سروری نیست. پیشنهاد موزیلا = اولین سرور فهرست موزیلا؛
+	/// سریع‌ترین = کمترین تأخیر (latency: میزبان → میلی‌ثانیه؛ بدون اندازه‌گیری = پیشنهاد موزیلا)؛ کد کشور = اولین سرور آن کشور.
+	/// </summary>
+	internal static Server Pick(List<Server> l, string choice, IReadOnlyDictionary<string, int> latency = null)
 	{
 		if (l == null || l.Count == 0) return null;
-		cc = (cc ?? "").Trim().ToUpperInvariant();
-		return (cc.Length > 0 ? l.FirstOrDefault(s => s.Cc == cc) : null) ?? l[0];
+		choice = NormalizeCountry(choice);
+		if (choice == FastestPick && latency != null && latency.Count > 0)
+		{
+			Server best = null; int bestMs = int.MaxValue;
+			foreach (var s in l) if (latency.TryGetValue(s.Host, out var ms) && ms >= 0 && ms < bestMs) { best = s; bestMs = ms; }
+			if (best != null) return best;
+		}
+		return (choice.Length == 2 ? l.FirstOrDefault(s => s.Cc == choice) : null) ?? l[0];
 	}
 
 	/// <summary>بلیت پروکسی (JWT) از پاسخ /api/v1/fpn/token؛ null = نامعتبر.</summary>
@@ -265,6 +298,72 @@ internal static class FenixPlan
 	{
 		var r = Root(text); var a = S(r, "access");
 		return string.IsNullOrEmpty(a) ? null : new Tokens { Access = a, Refresh = S(r, "refresh"), Client = S(r, "client") ?? OldClientId, Exp = (long)(N(r, "exp") ?? 0) };
+	}
+
+	// ───── چند حساب موزیلا: هر حساب توکن‌های خودش (DPAPI در FenixNet) و سهمیهٔ خودش را دارد ─────
+	internal sealed class Account
+	{
+		internal string Id, Label; internal Tokens Tok;
+		internal long? QuotaLimit, QuotaRemaining; internal long QuotaAt; // unix; 0 = هنوز خوانده نشده
+		internal string QuotaLine => QuotaText(QuotaLimit?.ToString(), QuotaRemaining?.ToString()) ?? "سهمیه خوانده نشده";
+	}
+	internal sealed class Accounts
+	{
+		internal readonly List<Account> List = new List<Account>();
+		internal string ActiveId;
+		internal Account Active => List.FirstOrDefault(a => a.Id == ActiveId) ?? List.FirstOrDefault();
+	}
+	/// <summary>برچسب حساب: ایمیل پروفایل موزیلا اگر باشد، وگرنه «حساب N».</summary>
+	internal static string AccountLabel(string email, int index) =>
+		!string.IsNullOrWhiteSpace(email) && email.Contains("@") ? email.Trim() : "حساب " + (index + 1);
+	/// <summary>ایمیل از پاسخ پروفایل FxA؛ null = نیست.</summary>
+	internal static string ProfileEmail(string json) { var e = S(Root(json), "email"); return e != null && e.Contains("@") ? e.Trim() : null; }
+	internal const string ProfileUrl = "https://profile.accounts.firefox.com/v1/profile";
+	/// <summary>حساب تازه را اضافه/جایگزین می‌کند (همان برچسب = همان حساب، توکن‌ها تازه می‌شوند) و فعالش می‌کند.</summary>
+	internal static Account Upsert(Accounts acc, string label, Tokens tok)
+	{
+		var a = acc.List.FirstOrDefault(x => x.Label == label);
+		if (a == null) { a = new Account { Id = Hex(Random(8)), Label = label }; acc.List.Add(a); }
+		a.Tok = tok; acc.ActiveId = a.Id; return a;
+	}
+	/// <summary>حذف حساب؛ اگر فعال بود، حساب بعدی فعال می‌شود. false = نبود.</summary>
+	internal static bool Remove(Accounts acc, string id)
+	{
+		int i = acc.List.FindIndex(a => a.Id == id); if (i < 0) return false;
+		acc.List.RemoveAt(i);
+		if (acc.ActiveId == id) acc.ActiveId = acc.List.FirstOrDefault()?.Id;
+		return true;
+	}
+	/// <summary>ذخیرهٔ همهٔ حساب‌ها (DPAPI در FenixNet). هرگز رمز عبور نیست.</summary>
+	internal static string AccountsText(Accounts acc) =>
+		"{\"v\":2,\"active\":" + J(acc.ActiveId ?? "") + ",\"accounts\":[" + string.Join(",", acc.List.Select(a =>
+			"{\"id\":" + J(a.Id) + ",\"label\":" + J(a.Label) + ",\"access\":" + J(a.Tok.Access) + ",\"refresh\":" + J(a.Tok.Refresh) +
+			",\"client\":" + J(a.Tok.Client ?? ClientId) + ",\"exp\":" + a.Tok.Exp +
+			",\"ql\":" + (a.QuotaLimit?.ToString() ?? "null") + ",\"qr\":" + (a.QuotaRemaining?.ToString() ?? "null") + ",\"qa\":" + a.QuotaAt + "}")) + "]}";
+	/// <summary>خواندن حساب‌ها؛ قالب قدیمی تک‌حسابی هم خوانده می‌شود (مهاجرت).</summary>
+	internal static Accounts ParseAccounts(string text)
+	{
+		var acc = new Accounts(); var r = Root(text);
+		if (r == null) return acc;
+		foreach (var o in Arr(r, "accounts"))
+		{
+			var a = S(o, "access"); if (string.IsNullOrEmpty(a)) continue;
+			acc.List.Add(new Account
+			{
+				Id = S(o, "id") ?? Hex(Random(8)), Label = S(o, "label") ?? AccountLabel(null, acc.List.Count),
+				Tok = new Tokens { Access = a, Refresh = S(o, "refresh"), Client = S(o, "client") ?? OldClientId, Exp = (long)(N(o, "exp") ?? 0) },
+				QuotaLimit = N(o, "ql") is double ql ? (long)ql : null,
+				QuotaRemaining = N(o, "qr") is double qr ? (long)qr : null,
+				QuotaAt = (long)(N(o, "qa") ?? 0),
+			});
+		}
+		if (acc.List.Count == 0)
+		{
+			var t = ParseStore(text);
+			if (t != null) acc.List.Add(new Account { Id = Hex(Random(8)), Label = AccountLabel(null, 0), Tok = t });
+		}
+		acc.ActiveId = acc.List.Any(a => a.Id == S(r, "active")) ? S(r, "active") : acc.List.FirstOrDefault()?.Id;
+		return acc;
 	}
 
 	/// <summary>/fpn/status (and /activate) answer → (subscribed, limited, maxBytes).</summary>

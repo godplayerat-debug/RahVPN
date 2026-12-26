@@ -49,6 +49,8 @@ internal static class GhostPlan
 	};
 
 	static Dictionary<string, object> Obj(object o) => o as Dictionary<string, object>;
+	/// <summary>فیلد اختیاری بدون KeyNotFoundException (پاسخ API ممکن است device/country/limits نداشته باشد).</summary>
+	static object Get(object o, string k) => Obj(o) != null && Obj(o).TryGetValue(k, out var v) ? v : null;
 	static List<object> Arr(object o, string k) => Obj(o) != null && Obj(o).TryGetValue(k, out var v) && v is List<object> l ? l : new List<object>();
 	static string S(object o, string k) => Obj(o) != null && Obj(o).TryGetValue(k, out var v) ? v as string : null;
 	static bool B(object o, string k, bool dflt = false) => Obj(o) != null && Obj(o).TryGetValue(k, out var v) && v is bool b ? b : dflt;
@@ -60,11 +62,36 @@ internal static class GhostPlan
 		foreach (var ch in v ?? "") { if (ch == '"' || ch == '\\') sb.Append('\\').Append(ch); else if (ch < 0x20) sb.Append("\\u").Append(((int)ch).ToString("x4")); else sb.Append(ch); }
 		return sb.Append('"').ToString();
 	}
-	internal static string ApiCode(string json) => S(Root(json), "code");
+	internal static string ApiCode(string json)
+	{
+		var r = Root(json);
+		return S(r, "code") ?? S(Get(r, "error"), "code") ?? S(Get(r, "data"), "code");
+	}
+	/// <summary>راهنمای ورود ناموفق: حساب ساخته‌شده با Google ممکن است رمز نداشته باشد.</summary>
+	internal const string GoogleHint = "اگر حساب Ghostunnel را با Google ساخته‌اید، ممکن است رمز نداشته باشد؛ با واسط غیرایرانی وارد سایت Ghostunnel شوید و برای حساب رمز بگذارید، بعد اینجا با همان ایمیل و رمز وارد شوید.";
+	/// <summary>متن خطای ورود از پاسخ API (کد + راهنمای Google برای invalid_credentials).</summary>
+	internal static string SignInError(int status, string json)
+	{
+		var code = StatusError(status, ApiCode(json));
+		string msg = ApiMessage(json);
+		return Text(code) + (msg != null ? " (" + msg + ")" : "") + (ApiCode(json) == "invalid_credentials" ? " — ایمیل و رمز را بررسی کنید. " + GoogleHint : "");
+	}
+	/// <summary>پیام سرور در پاسخ خطا (بدون اطلاعات حساس)؛ null = نیست.</summary>
+	internal static string ApiMessage(string json)
+	{
+		var m = S(Root(json), "message");
+		return string.IsNullOrWhiteSpace(m) ? null : m.Trim().Substring(0, Math.Min(120, m.Trim().Length));
+	}
+	/// <summary>uuid دستگاه از پاسخ ثبت دستگاه (مستقیم یا داخل data)؛ null = نیست.</summary>
+	internal static string DeviceUuid(string json)
+	{
+		var r = Root(json);
+		return S(r, "uuid") ?? S(Get(r, "data"), "uuid") ?? S(Get(r, "device"), "uuid");
+	}
 
 	// ── درخواست‌ها ──
 	internal static string AuthBody(string email, string password, string otp = null) =>
-		"{\"email\":" + J(email) + ",\"password\":" + J(password) + (string.IsNullOrEmpty(otp) ? "" : ",\"otp_code\":" + J(otp)) + "}";
+		"{\"email\":" + J((email ?? "").Trim().ToLowerInvariant()) + ",\"password\":" + J(password) + (string.IsNullOrWhiteSpace(otp) ? "" : ",\"otp_code\":" + J(otp.Trim())) + "}";
 	internal static string DeviceBody(string version) =>
 		"{\"name\":\"RahVPN\",\"platform\":\"windows\",\"app_version\":" + J(version) + "}";
 	internal static string RefreshBody(string refresh) => "{\"token\":" + J(refresh) + "}";
@@ -75,10 +102,11 @@ internal static class GhostPlan
 	internal sealed class Tokens { internal string Access, Refresh, Device; }
 	internal static Tokens ParseTokens(string json, string oldRefresh = null)
 	{
-		var r = Root(json); var a = S(r, "access_token");
+		var r = Root(json); var d = Get(r, "data");
+		var a = S(r, "access_token") ?? S(d, "access_token");
 		if (string.IsNullOrWhiteSpace(a)) return null;
-		var rf = S(r, "refresh_token");
-		return new Tokens { Access = a.Trim(), Refresh = string.IsNullOrWhiteSpace(rf) ? oldRefresh : rf.Trim(), Device = S(Obj(r)?["device"], "uuid") };
+		var rf = S(r, "refresh_token") ?? S(d, "refresh_token");
+		return new Tokens { Access = a.Trim(), Refresh = string.IsNullOrWhiteSpace(rf) ? oldRefresh : rf.Trim(), Device = S(Get(r, "device"), "uuid") ?? S(Get(d, "device"), "uuid") };
 	}
 	internal static string StoreText(Tokens t) => "{\"access\":" + J(t.Access) + ",\"refresh\":" + J(t.Refresh) + ",\"device\":" + J(t.Device) + "}";
 	internal static Tokens ParseStore(string text)
@@ -113,7 +141,7 @@ internal static class GhostPlan
 			var srv = new Server
 			{
 				Id = (int)(N(s, "id") ?? 0), Load = (int)(N(s, "load") ?? 100),
-				Name = S(s, "name") ?? "", City = S(s, "city") ?? "", Cc = (S(Obj(s)?["country"], "code") ?? "").ToUpperInvariant(),
+				Name = S(s, "name") ?? "", City = S(s, "city") ?? "", Cc = (S(Get(s, "country"), "code") ?? "").ToUpperInvariant(),
 			};
 			foreach (var t in Arr(s, "transports"))
 			{
@@ -140,7 +168,7 @@ internal static class GhostPlan
 	// ── اشتراک/سهمیه ──
 	internal static string QuotaText(string json)
 	{
-		var r = Root(json); var lim = Obj(r)?["limits"]; var use = Obj(r)?["usage"];
+		var r = Root(json); var lim = Get(r, "limits"); var use = Get(r, "usage");
 		var max = N(lim, "monthly_data_bytes"); var used = N(use, "data_used_bytes");
 		if (!max.HasValue || max.Value <= 0) return null;
 		double left = Math.Max(0, max.Value - (used ?? 0)) / 1073741824.0;
@@ -151,14 +179,14 @@ internal static class GhostPlan
 	internal sealed class Tunnel { internal string Uuid, Transport, ServerName, ConfigJson; }
 	internal static Tunnel ParseTunnel(string json)
 	{
-		var r = Root(json); var cfg = Obj(r)?["config"];
+		var r = Root(json); var cfg = Get(r, "config");
 		if (cfg == null) return null;
-		return new Tunnel { Uuid = S(r, "uuid"), Transport = S(r, "transport"), ServerName = S(Obj(r)?["server"], "name"), ConfigJson = json };
+		return new Tunnel { Uuid = S(r, "uuid"), Transport = S(r, "transport"), ServerName = S(Get(r, "server"), "name"), ConfigJson = json };
 	}
 	/// <summary>خروجی xray برای REALITY از config پاسخ API؛ null = ناقص.</summary>
 	internal static string RealityOutbound(string tunnelJson)
 	{
-		var c = Obj(Root(tunnelJson))?["config"]; var re = Obj(c)?["reality"];
+		var c = Get(Root(tunnelJson), "config"); var re = Get(c, "reality");
 		string addr = S(c, "address"), id = S(c, "id"); int port = (int)(N(c, "port") ?? 443);
 		if (string.IsNullOrEmpty(addr) || string.IsNullOrEmpty(id) || re == null) return null;
 		return "{\"protocol\":\"vless\",\"tag\":\"ghost\",\"settings\":{\"vnext\":[{\"address\":" + J(addr) + ",\"port\":" + port
@@ -170,7 +198,7 @@ internal static class GhostPlan
 	/// <summary>خروجی xray برای WireGuard/AmneziaWG از config پاسخ API + کلید خصوصی دستگاه؛ null = ناقص.</summary>
 	internal static string WireGuardOutbound(string tunnelJson, string privateKey)
 	{
-		var c = Obj(Root(tunnelJson))?["config"]; var iface = Obj(c)?["interface"]; var peer = Obj(c)?["peer"];
+		var c = Get(Root(tunnelJson), "config"); var iface = Get(c, "interface"); var peer = Get(c, "peer");
 		string addr = S(iface, "address"), ep = S(peer, "endpoint"), pub = S(peer, "public_key");
 		if (string.IsNullOrEmpty(addr) || string.IsNullOrEmpty(ep) || string.IsNullOrEmpty(pub) || string.IsNullOrEmpty(privateKey)) return null;
 		int ci = ep.LastIndexOf(':'); if (ci <= 0 || !int.TryParse(ep.Substring(ci + 1), out int port)) return null;

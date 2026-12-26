@@ -363,6 +363,30 @@ namespace Rah
 				&& TorBridgePlan.FetchFailedLog(0).Contains("شبکه") && TorBridgePlan.FallbackLog("webtunnel", "snowflake").Contains("تلاش با snowflake"));
 			Ok("tbp: json escape", TorBridgePlan.JsonStr("a\"b\\c\nd") == "\"a\\\"b\\\\c\\u000ad\"");
 
+			// انتخاب کشور موزیلا: پیشنهاد موزیلا / سریع‌ترین / کشور
+			Ok("fenix country normalize", FenixPlan.NormalizeCountry("") == "mozilla" && FenixPlan.NormalizeCountry("FASTEST") == "fastest"
+				&& FenixPlan.NormalizeCountry(" de ") == "DE" && FenixPlan.NormalizeCountry("x1") == "mozilla" && FenixPlan.NormalizeCountry(null) == "mozilla");
+			Ok("fenix countries distinct in mozilla order", FenixPlan.Countries(sv).Select(c => c.Cc).SequenceEqual(new[] { "ZA", "DE" }) && FenixPlan.Countries(null).Count == 0);
+			Ok("fenix pick mozilla/fastest/country", FenixPlan.Pick(sv, "mozilla").Cc == "ZA" && FenixPlan.Pick(sv, "DE").Cc == "DE"
+				&& FenixPlan.Pick(sv, "fastest", new Dictionary<string, int> { ["faor73.m1.fastly-masque.net"] = 300, ["fra1.m1.fastly-masque.net"] = 90 }).Cc == "DE"
+				&& FenixPlan.Pick(sv, "fastest").Cc == "ZA" && FenixPlan.Pick(sv, "fastest", new Dictionary<string, int>()).Cc == "ZA");
+			Ok("fenix country titles", FenixPlan.CountryTitle("mozilla") == "پیشنهاد موزیلا" && FenixPlan.CountryTitle("fastest") == "سریع‌ترین" && FenixPlan.CountryTitle("DE", "Germany") == "Germany (DE)");
+			// چند حساب موزیلا + سهمیهٔ هر حساب
+			var acc = new FenixPlan.Accounts();
+			var a1 = FenixPlan.Upsert(acc, "a@example.com", tk); a1.QuotaLimit = 53687091200L; a1.QuotaRemaining = 42949672960L; a1.QuotaAt = 123;
+			var a2 = FenixPlan.Upsert(acc, "b@example.com", tk2);
+			Ok("fenix accounts add + active switches to newest", acc.List.Count == 2 && acc.Active.Label == "b@example.com" && a1.Id != a2.Id);
+			FenixPlan.Upsert(acc, "a@example.com", tk2);
+			Ok("fenix accounts same label replaces tokens, no duplicate", acc.List.Count == 2 && acc.Active.Label == "a@example.com");
+			var acc2 = FenixPlan.ParseAccounts(FenixPlan.AccountsText(acc));
+			Ok("fenix accounts store round trip with quotas", acc2.List.Count == 2 && acc2.Active.Label == "a@example.com"
+				&& acc2.List[0].QuotaLine == "40 گیگابایت از 50 گیگابایت مانده" && acc2.List[1].QuotaLine == "سهمیه خوانده نشده"
+				&& !FenixPlan.AccountsText(acc).Contains("password"));
+			Ok("fenix accounts legacy single-account migration", FenixPlan.ParseAccounts(FenixPlan.StoreText(tk)) is var lg && lg.List.Count == 1 && lg.Active.Tok.Access == "A1" && lg.Active.Label == "حساب 1");
+			Ok("fenix accounts remove active -> next active", FenixPlan.Remove(acc2, acc2.ActiveId) && acc2.List.Count == 1 && acc2.Active.Label == "b@example.com" && acc2.ActiveId == acc2.List[0].Id && !FenixPlan.Remove(acc2, "nope"));
+			Ok("fenix profile email + label", FenixPlan.ProfileEmail("{\"email\":\"x@y.z\"}") == "x@y.z" && FenixPlan.ProfileEmail("{}") == null
+				&& FenixPlan.AccountLabel("x@y.z", 0) == "x@y.z" && FenixPlan.AccountLabel(null, 1) == "حساب 2" && FenixPlan.ProfileUrl == "https://profile.accounts.firefox.com/v1/profile");
+
 			// ---------- wiring (read as text) ----------
 			var root = Root();
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
@@ -392,12 +416,12 @@ namespace Rah
 				&& !System.Text.RegularExpressions.Regex.IsMatch(fforms, @"Log\(|Report\("));
 			Ok("sign-in: 15 min, Persian log at each step", fnet.Contains("cts.CancelAfter(FenixPlan.SignInTimeout);") && fnet.Contains("var deadline = DateTime.UtcNow + FenixPlan.SignInTimeout;") && fnet.Contains("صفحهٔ ورود موزیلا در مرورگر باز شد")
 				&& fnet.Contains("کد ورود از صفحهٔ موزیلا دریافت شد") && fnet.Contains("توکن OAuth (دسترسی VPN) دریافت") && fnet.Contains("سهمیهٔ رایگان فعال است") && !System.Text.RegularExpressions.Regex.IsMatch(fnet, "(?<!۱)۵ دقیقه") && !System.Text.RegularExpressions.Regex.IsMatch(form, "(?<!۱)۵ دقیقه مهلت"));
-			Ok("sign-in: only tokens stored (DPAPI), never logged", fnet.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(FenixPlan.StoreText(t))") && !System.Text.RegularExpressions.Regex.IsMatch(fnet, @"Report\([^;]*\b(code|verifier|state|url|Access|Refresh)\b"));
+			Ok("sign-in: only tokens stored (DPAPI), never logged", fnet.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(FenixPlan.AccountsText(acc))") && !System.Text.RegularExpressions.Regex.IsMatch(fnet, @"Report\([^;]*\b(code|verifier|state|url|Access|Refresh)\b"));
 			Ok("api agent: control-plane identity, 406 retried once with the other agent", fnet.Contains("attempt == 0 ? FenixPlan.ApiAgent : FenixPlan.AltAgent") && fnet.Contains("if (FenixPlan.RetryAfterCheck(st, attempt)) { r.Dispose(); continue; }")
 				&& fnet.Contains("if (st == 406) throw new CheckNeeded(u.Host);") && !fnet.Contains("FxaAgent") && !fnet.Contains("api.accounts.firefox.com"));
-			Ok("pass: rejected token refreshed once, then E180", fnet.Contains("if (FenixPlan.Rejected(st) && attempt == 0)") && fnet.Contains("(access, code) = await AccessAsync(true, ct);") && fnet.Contains("if (st == 401) SignOut();"));
+			Ok("pass: rejected token refreshed once, then E180", fnet.Contains("if (FenixPlan.Rejected(st) && attempt == 0)") && fnet.Contains("(access, code) = await AccessAsync(true, ct, accountId);") && fnet.Contains("if (a != null) RemoveAccount(a.Id);"));
 			Ok("refresh: token host + the token's client; 400/401/403 → signed out", fnet.Contains("SendAsync(HttpMethod.Post, FenixPlan.TokenUrl, FenixPlan.RefreshBody(s.Refresh, s.Client), null, ct)") && fnet.Contains("FenixPlan.ParseOAuth(b, Now, s.Refresh, s.Client)")
-				&& fnet.Contains("if (FenixPlan.RefreshSignedOut(st)) { SignOut(); return (null, FenixPlan.LoginNeeded); }"));
+				&& fnet.Contains("if (FenixPlan.RefreshSignedOut(st)) { RemoveAccount(a.Id); return (null, FenixPlan.LoginNeeded); }"));
 			Ok("406 → E186, never a browser page", fnet.Contains("static string CheckError(string host) => Err.Note(FenixPlan.BrowserCheck, FenixPlan.CheckText(host));") && fnet.Contains("catch (CheckNeeded) { return (null, FenixPlan.BrowserCheck); }")
 				&& err.Contains("FenixCheck        = FenixPlan.BrowserCheck") && !fnet.Contains("AccountsUrl"));
 			Ok("renew loop never opens a browser", eng.Contains("await FenixNet.PassAsync(ct); // background") && !eng.Contains("PassAsync(ct, "));
@@ -429,11 +453,34 @@ namespace Rah
 			var (gpriv, gpub) = GhostPlan.NewKeyPair();
 			Ok("ghost keypair valid + clamped", GhostPlan.ValidKey(gpriv) && GhostPlan.ValidKey(gpub) && gpriv != gpub);
 			Ok("ghost quota text", (GhostPlan.QuotaText("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":5368709120}}") ?? "").Contains("5"));
+			// ورود Ghostunnel: شکل‌های واقعی OpenAPI (TokenPair تخت، خطای {code,message}، دستگاه بدون device در پاسخ auth)
+			Ok("ghost auth body per openapi", GhostPlan.AuthBody("  User@Example.COM ", "p@ss", " 123456 ") == "{\"email\":\"user@example.com\",\"password\":\"p@ss\",\"otp_code\":\"123456\"}"
+				&& GhostPlan.AuthBody("a@b.c", "x") == "{\"email\":\"a@b.c\",\"password\":\"x\"}");
+			Ok("ghost tokenpair flat, no device field (KeyNotFound regression)", GhostPlan.ParseTokens("{\"access_token\":\"A\",\"refresh_token\":\"R\"}") is var gt && gt.Access == "A" && gt.Refresh == "R" && gt.Device == null
+				&& GhostPlan.ParseTokens("{\"data\":{\"access_token\":\"A2\",\"refresh_token\":\"R2\"}}").Access == "A2");
+			Ok("ghost device uuid shapes", GhostPlan.DeviceUuid("{\"access_token\":\"A\",\"refresh_token\":\"R\",\"device\":{\"uuid\":\"u1\"}}") == "u1"
+				&& GhostPlan.DeviceUuid("{\"data\":{\"uuid\":\"u2\"}}") == "u2" && GhostPlan.DeviceUuid("{}") == null);
+			Ok("ghost error shape + google hint + server message", GhostPlan.ApiCode("{\"code\":\"invalid_credentials\",\"message\":\"account not found\"}") == "invalid_credentials"
+				&& GhostPlan.SignInError(401, "{\"code\":\"invalid_credentials\",\"message\":\"account not found\"}").Contains("account not found")
+				&& GhostPlan.SignInError(401, "{\"code\":\"invalid_credentials\"}").Contains("Google")
+				&& GhostPlan.SignInError(401, "{\"code\":\"two_factor_required\",\"two_factor_required\":true}").Contains("دومرحله‌ای"));
+			Ok("ghost optional fields never throw", GhostPlan.ParseServers("{\"data\":[{\"id\":1,\"allowed\":true,\"available\":true,\"transports\":[{\"protocol\":\"reality\"}]}]}").Count == 1
+				&& GhostPlan.QuotaText("{}") == null && GhostPlan.ParseTunnel("{}") == null && GhostPlan.RealityOutbound("{}") == null && GhostPlan.WireGuardOutbound("{}", "k") == null);
 			Ok("ghost wiring", eng.Contains("if (m == Mode.Ghostunnel)") && eng.Contains("RunGhostAsync(ct)") && eng.Contains("GhostNet.ConnectAsync(winner.Port")
 				&& form.Contains("GhostForms.Ask(this)") && meth.Contains("case GhostPlan.CountryKey:") && err.Contains("GhostApiDown      = GhostPlan.ApiDown"));
 			string gnet = Src(root, "src/app/Rah/GhostNet.cs");
 			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*uplinkPort").Count == 2 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
+			Ok("fenix country+accounts wiring", form.Contains("fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.MozillaPick))") && form.Contains("FenixPlan.Countries(servers)")
+				&& form.Contains("FenixNet.SwitchAccount(accts[i].Id)") && form.Contains("FenixNet.RefreshQuotasAsync") && form.Contains("FenixNet.RemoveAccount(id)")
+				&& eng.Contains("FenixNet.LatenciesAsync(servers, ct)") && eng.Contains("FenixPlan.Pick(servers, Methods.FenixCountry, lat)")
+				&& fnet.Contains("FenixPlan.Upsert(acc, FenixPlan.AccountLabel(email, acc.List.Count), tok)") && fnet.Contains("a.QuotaRemaining = qr")
+				&& meth.Contains("FenixCountry = FenixPlan.NormalizeCountry(v)"));
+			string gforms = Src(root, "src/app/Rah/GhostForms.cs");
+			Ok("ghost sign-in page: steps, show password, validation, themed", gforms.Contains("GhostForms") && gforms.Contains("نمایش رمز")
+				&& gforms.Contains("pass.UseSystemPasswordChar = !show.Checked") && gforms.Contains("ValidEmail(email.Text)")
+				&& gforms.Contains("Theme.Bg") && gforms.Contains("خروجی غیرایرانی") && gforms.Contains("کد دومرحله‌ای")
+				&& form.Contains("GhostNet.LastQuota"));
 			Ok("kill switch wiring", Src(root, "src/app/Rah/SingBoxConfig.cs").Contains("if (killSwitch) irDirect = false;")
 				&& eng.Contains("killSwitch: Methods.KillSwitch") && meth.Contains("kill.switch"));
 

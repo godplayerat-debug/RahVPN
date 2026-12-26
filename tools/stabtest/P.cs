@@ -393,6 +393,9 @@ namespace Rah { static class P {
 			int iEng53 = wg.IndexOf("{ \"type\": \"logical\", \"mode\": \"and\", \"rules\": [{ " + ownProcs + ", \"network\": \"tcp\", \"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }], \"outbound\": \"direct\" }");
 			int iHijack = wg.IndexOf("{ \"protocol\": \"dns\", \"action\": \"hijack-dns\" }"), iSniff = wg.IndexOf("{ \"action\": \"sniff\" }");
 			Ok("REPRO engines' DNS over TCP 53 to public resolvers goes direct BEFORE hijack-dns (private/TUN DNS still hijacked)", iEng53 > iSniff && iSniff >= 0 && iHijack > iEng53, $"sniff {iSniff} eng53 {iEng53} hijack {iHijack}");
+			string fx = SingBoxConfig.Build(10884, false, udpOk: false, domainProxy: true);
+			Ok("REPRO Fenix TUN 0/6: sniff overrides destination with domain (Fastly proxy rejects IP-literal CONNECT)", fx.Contains("{ \"action\": \"sniff\", \"override_destination\": true }") && !wg.Contains("override_destination"));
+			Ok("REPRO Fenix DNS: DoH by domain one.one.one.one via proxy, not 1.1.1.1 IP literal", fx.Contains("\"server\": \"one.one.one.one\", \"domain_resolver\": \"dns-direct\", \"detour\": \"proxy\"") && wg.Contains("\"server\": \"1.1.1.1\""));
 			Ok("…in every config (split «only» mode too)", only.IndexOf("\"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }") is int k53 && k53 > 0 && k53 < only.IndexOf("\"hijack-dns\""));
 		}
 

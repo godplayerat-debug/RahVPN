@@ -27,25 +27,38 @@ internal static class FenixNet
 	static readonly byte[] Entropy = Encoding.UTF8.GetBytes("RahVPN-fenix-0.13.0");
 	static readonly object fileLock = new object();
 
-	internal static bool SignedIn => Load() != null;
+	internal static bool SignedIn => Load().Active != null;
 	/// <summary>Last quota line Guardian sent with a proxy pass (X-Quota-*), for the log; null = none yet.</summary>
 	internal static string LastQuota;
+	/// <summary>همهٔ حساب‌های موزیلا (برچسب + سهمیهٔ هرکدام) برای رابط کاربری.</summary>
+	internal static List<FenixPlan.Account> AccountList => Load().List;
+	internal static string ActiveId => Load().Active?.Id;
 
-	static FenixPlan.Tokens Load()
+	static FenixPlan.Accounts Load()
 	{
-		try { lock (fileLock) return File.Exists(TokenFile) ? FenixPlan.ParseStore(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(TokenFile), Entropy, DataProtectionScope.CurrentUser))) : null; }
-		catch { return null; }
+		try { lock (fileLock) return File.Exists(TokenFile) ? FenixPlan.ParseAccounts(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(TokenFile), Entropy, DataProtectionScope.CurrentUser))) : new FenixPlan.Accounts(); }
+		catch { return new FenixPlan.Accounts(); }
 	}
-	static void Save(FenixPlan.Tokens t)
+	static void Save(FenixPlan.Accounts acc)
 	{
 		lock (fileLock)
 		{
 			Directory.CreateDirectory(Dir);
-			File.WriteAllBytes(TokenFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(FenixPlan.StoreText(t)), Entropy, DataProtectionScope.CurrentUser));
+			if (acc.List.Count == 0) { try { File.Delete(TokenFile); } catch { } }
+			else File.WriteAllBytes(TokenFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(FenixPlan.AccountsText(acc)), Entropy, DataProtectionScope.CurrentUser));
 			try { File.Delete(OldTokenFile); } catch { }
 		}
 	}
-	internal static void SignOut() { lock (fileLock) { try { File.Delete(TokenFile); } catch { } try { File.Delete(OldTokenFile); } catch { } } }
+	/// <summary>حساب فعال را عوض می‌کند؛ false = چنین حسابی نیست.</summary>
+	internal static bool SwitchAccount(string id)
+	{
+		var acc = Load(); if (!acc.List.Any(a => a.Id == id)) return false;
+		acc.ActiveId = id; Save(acc); return true;
+	}
+	/// <summary>یک حساب را حذف می‌کند (توکن‌هایش پاک می‌شوند).</summary>
+	internal static bool RemoveAccount(string id) { var acc = Load(); bool ok = FenixPlan.Remove(acc, id); if (ok) Save(acc); return ok; }
+	/// <summary>خروج از حساب فعال (بقیهٔ حساب‌ها می‌مانند).</summary>
+	internal static void SignOut() { var acc = Load(); var a = acc.Active; if (a != null && FenixPlan.Remove(acc, a.Id)) Save(acc); }
 
 	static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -107,8 +120,10 @@ internal static class FenixNet
 			if (!FenixPlan.VpnScope(b)) return Err.Note(FenixPlan.NotEntitled, "موزیلا دسترسی VPN را به این ورود نداد");
 			var tok = FenixPlan.ParseOAuth(b, Now);
 			if (tok == null) return "پاسخ OAuth موزیلا توکن نداشت";
-			Save(tok);
-			log?.Report("VPN فایرفاکس: توکن OAuth (دسترسی VPN) دریافت و رمزگذاری‌شده ذخیره شد");
+			string email = null;
+			try { var (pst, pb, _) = await SendAsync(HttpMethod.Get, FenixPlan.ProfileUrl, null, tok.Access, t); if (pst == 200) email = FenixPlan.ProfileEmail(pb); } catch (Exception e) when (!(e is OperationCanceledException)) { }
+			var acc = Load(); var acct = FenixPlan.Upsert(acc, FenixPlan.AccountLabel(email, acc.List.Count), tok); Save(acc);
+			log?.Report("VPN فایرفاکس: توکن OAuth (دسترسی VPN) دریافت و رمزگذاری‌شده ذخیره شد — حساب: " + acct.Label);
 			// Guardian: switch the free allowance on (harmless when on), then one pass to read the quota
 			var (ast, ab, _) = await SendAsync(HttpMethod.Post, FenixPlan.Fpn + "/activate", null, tok.Access, t);
 			if (ast == 200)
@@ -128,36 +143,48 @@ internal static class FenixNet
 	}
 
 	/// <summary>A valid FxA access token (refreshed 2 minutes before it expires, or now when force). (token, null) or (null, error code).</summary>
-	static async Task<(string Access, string Code)> AccessAsync(bool force, CancellationToken ct)
+	static async Task<(string Access, string Code)> AccessAsync(bool force, CancellationToken ct, string accountId = null)
 	{
-		var s = Load();
-		if (s == null) return (null, FenixPlan.LoginNeeded);
+		var acc = Load(); var a = accountId == null ? acc.Active : acc.List.FirstOrDefault(x => x.Id == accountId);
+		if (a == null) return (null, FenixPlan.LoginNeeded);
+		var s = a.Tok;
 		if (!force && !FenixPlan.AccessDue(s.Exp, Now)) return (s.Access, null);
-		if (string.IsNullOrEmpty(s.Refresh)) { SignOut(); return (null, FenixPlan.LoginNeeded); }
+		if (string.IsNullOrEmpty(s.Refresh)) { RemoveAccount(a.Id); return (null, FenixPlan.LoginNeeded); }
 		var (st, b, _) = await SendAsync(HttpMethod.Post, FenixPlan.TokenUrl, FenixPlan.RefreshBody(s.Refresh, s.Client), null, ct);
-		if (FenixPlan.RefreshSignedOut(st)) { SignOut(); return (null, FenixPlan.LoginNeeded); }
+		if (FenixPlan.RefreshSignedOut(st)) { RemoveAccount(a.Id); return (null, FenixPlan.LoginNeeded); }
 		if (st != 200) return (null, FenixPlan.ServerErr);
 		var n = FenixPlan.ParseOAuth(b, Now, s.Refresh, s.Client);
 		if (n == null) return (null, FenixPlan.ServerErr);
-		Save(n); return (n.Access, null);
+		a.Tok = n; Save(acc); return (n.Access, null);
+	}
+
+	/// <summary>سهمیهٔ همهٔ حساب‌ها را از Guardian می‌خواند و ذخیره می‌کند (برای هر حساب یک بلیت آزمایشی).</summary>
+	internal static async Task RefreshQuotasAsync(IProgress<string> log, CancellationToken ct)
+	{
+		foreach (var a in Load().List)
+		{
+			var (pass, errCode) = await PassAsync(ct, a.Id);
+			log?.Report(pass != null ? $"VPN فایرفاکس: سهمیهٔ {a.Label}: {Load().List.FirstOrDefault(x => x.Id == a.Id)?.QuotaLine}"
+				: $"⚠ VPN فایرفاکس: سهمیهٔ {a.Label} خوانده نشد — {Err.Note(errCode, FenixPlan.Text(errCode))}");
+		}
 	}
 
 	/// <summary>
 	/// A fresh proxy pass (GET /api/v1/fpn/token). A rejected access token (401/403) is refreshed once (403: the free allowance is switched on
 	/// again too); still 401 → signed out (E180), 403 → E181, 429 → E182 (quota), 406 twice → E186. Never opens a browser page.
 	/// </summary>
-	internal static async Task<(string Pass, string Code)> PassAsync(CancellationToken ct)
+	internal static async Task<(string Pass, string Code)> PassAsync(CancellationToken ct, string accountId = null)
 	{
 		try
 		{
-			var (access, code) = await AccessAsync(false, ct);
+			var (access, code) = await AccessAsync(false, ct, accountId);
 			if (access == null) return (null, code);
 			for (int attempt = 0; ; attempt++)
 			{
 				var (st, b, r) = await SendAsync(HttpMethod.Get, FenixPlan.Fpn + "/token", null, access, ct);
 				if (FenixPlan.Rejected(st) && attempt == 0)
 				{
-					(access, code) = await AccessAsync(true, ct);
+					(access, code) = await AccessAsync(true, ct, accountId);
 					if (access == null) return (null, code);
 					if (st == 403) try { await SendAsync(HttpMethod.Post, FenixPlan.Fpn + "/activate", null, access, ct); } catch (CheckNeeded) { throw; } catch (Exception e) when (!(e is OperationCanceledException)) { }
 					continue;
@@ -166,11 +193,14 @@ internal static class FenixNet
 				{
 					string H(string k) => r.Headers.TryGetValues(k, out var v) ? v.FirstOrDefault() : null;
 					LastQuota = FenixPlan.QuotaText(H("X-Quota-Limit"), H("X-Quota-Remaining")) ?? LastQuota;
+					var acc = Load(); var a = accountId == null ? acc.Active : acc.List.FirstOrDefault(x => x.Id == accountId);
+					if (a != null && long.TryParse(H("X-Quota-Limit"), out var ql) && long.TryParse(H("X-Quota-Remaining"), out var qr))
+					{ a.QuotaLimit = ql; a.QuotaRemaining = qr; a.QuotaAt = Now; Save(acc); }
 					var pass = FenixPlan.PassToken(b);
 					return pass != null ? (pass, null) : (null, FenixPlan.ServerErr);
 				}
 				var err = FenixPlan.StatusError(st) ?? FenixPlan.ServerErr;
-				if (st == 401) SignOut();
+				if (st == 401) { var acc = Load(); var a = accountId == null ? acc.Active : acc.List.FirstOrDefault(x => x.Id == accountId); if (a != null) RemoveAccount(a.Id); }
 				return (null, err);
 			}
 		}
@@ -192,5 +222,24 @@ internal static class FenixNet
 		}
 		catch (Exception e) when (!(e is OperationCanceledException)) { }
 		try { return File.Exists(cache) ? FenixPlan.ParseServers(File.ReadAllText(cache)) : new List<FenixPlan.Server>(); } catch { return new List<FenixPlan.Server>(); }
+	}
+
+	/// <summary>تأخیر TCP تا سرور هر کشور (برای «سریع‌ترین»)؛ میزبان → میلی‌ثانیه.</summary>
+	internal static async Task<Dictionary<string, int>> LatenciesAsync(List<FenixPlan.Server> servers, CancellationToken ct)
+	{
+		var r = new Dictionary<string, int>();
+		var tasks = FenixPlan.Countries(servers).Select(async srv =>
+		{
+			var sw = System.Diagnostics.Stopwatch.StartNew();
+			try
+			{
+				using var c = new System.Net.Sockets.TcpClient();
+				var connect = c.ConnectAsync(srv.Host, srv.Port);
+				if (await Task.WhenAny(connect, Task.Delay(3000, ct)) == connect && c.Connected) { lock (r) r[srv.Host] = (int)sw.ElapsedMilliseconds; }
+			}
+			catch (Exception e) when (!(e is OperationCanceledException)) { }
+		});
+		await Task.WhenAll(tasks);
+		return r;
 	}
 }
