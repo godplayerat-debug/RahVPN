@@ -55,12 +55,37 @@ internal static class Route64Forms
 		del.Enabled = Route64Net.HasConfig;
 		var cancel = B("لغو", 376, 164); cancel.DialogResult = DialogResult.Cancel; cancel.FlatAppearance.BorderColor = Theme.Line;
 		bool changed = false;
+		System.Threading.CancellationTokenSource setupCts = null;
+		bool closing = false;
+		// بستن پنجره وسط ورود، درخواست را لغو می‌کند؛ بعد از بسته‌شدن هیچ کنترلی دست نمی‌خورد.
+		f.FormClosing += (s, e) => { closing = true; try { setupCts?.Cancel(); } catch { } };
+		// Enter وقتی فوکوس روی نام کاربری/رمز است یعنی ورود، نه ذخیرهٔ کانفیگ دستی.
+		void EnterSignIn(object s, KeyEventArgs e)
+		{
+			if (e.KeyCode != Keys.Enter) return;
+			e.SuppressKeyPress = true;
+			if (auto.Enabled) auto.PerformClick();
+		}
+		userBox.KeyDown += EnterSignIn;
+		passBox.KeyDown += EnterSignIn;
 		auto.Click += async (s2, e2) =>
 		{
-			auto.Enabled = false; err.Text = "در حال ورود و ساخت تونل…";
-			string why = await Route64Net.SetupAsync(userBox.Text, passBox.Text, log, System.Threading.CancellationToken.None);
-			passBox.Clear(); auto.Enabled = true;
-			if (why != null) { err.Text = why; return; }
+			if (setupCts != null) return;
+			string user = userBox.Text, pass = passBox.Text;
+			passBox.Clear(); // رمز پیش از هر await از صفحه پاک می‌شود؛ فقط در متغیر محلی تا پایان درخواست می‌ماند
+			auto.Enabled = false; userBox.Enabled = false; passBox.Enabled = false;
+			err.Text = "در حال ورود و ساخت تونل…";
+			var cts = new System.Threading.CancellationTokenSource();
+			setupCts = cts;
+			cts.CancelAfter(TimeSpan.FromSeconds(90)); // سقف کل ورود و ساخت تونل
+			string why;
+			try { why = await Route64Net.SetupAsync(user, pass, log, cts.Token); }
+			catch (OperationCanceledException) { why = closing ? Route64Plan.CancelledError : Route64Plan.TimeoutError; }
+			catch (Exception ex) { why = "ورود route64 ناموفق بود (" + ex.GetType().Name + ")"; }
+			finally { if (setupCts == cts) setupCts = null; cts.Dispose(); }
+			if (closing || f.IsDisposed) return;
+			auto.Enabled = true; userBox.Enabled = true; passBox.Enabled = true;
+			if (why != null) { err.Text = why; passBox.Focus(); return; }
 			changed = true; f.DialogResult = DialogResult.OK; f.Close();
 		};
 		save.Click += (s, e) =>

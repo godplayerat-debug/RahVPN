@@ -181,7 +181,8 @@ namespace Rah
 			Ok("xray socks inbound", xc.Contains("\"port\": 10884") && xc.Contains("\"protocol\": \"socks\"") && xc.Contains("\"listen\": \"127.0.0.1\""));
 			Ok("xray http+tls outbound", xc.Contains("\"protocol\": \"http\"") && xc.Contains("\"address\": \"faor73.m1.fastly-masque.net\", \"port\": 2499") && xc.Contains("\"security\": \"tls\"") && xc.Contains("\"serverName\": \"faor73.m1.fastly-masque.net\""));
 			Ok("xray bearer", xc.Contains("\"Proxy-Authorization\": \"Bearer " + jwt + "\""));
-			Ok("REPRO test7: fenix xray resolves Fastly host via DoH IP literal after TUN hijacks system DNS", xc.Contains("\"dns\": { \"servers\": [ \"https://1.1.1.1/dns-query\" ]"));
+			Ok("REPRO test7: fenix xray resolves Fastly host via DoH IP literal after TUN hijacks system DNS", xc.Contains("\"dns\": { \"servers\": [ \"https://1.1.1.1/dns-query\", \"localhost\" ], \"queryStrategy\": \"UseIPv4\" }"));
+			Ok("fenix xray outbound domainStrategy UseIPv4 (never an AAAA for the Fastly host)", xc.Contains("\"tag\": \"fenix\", \"domainStrategy\": \"UseIPv4\""));
 			Ok("guardian host vpn.mozilla.org (vpn.mozilla.com is NXDOMAIN)", FenixPlan.Guardian == "https://vpn.mozilla.org" && new Uri(FenixPlan.Guardian).Host == "vpn.mozilla.org" && FenixPlan.Fpn == "https://vpn.mozilla.org/api/v1/fpn");
 			// 0.13.0-test4: sign-in in the user's own browser (OAuth code + PKCE, Firefox for Android's public client), no password in the app
 			Ok("oauth client / scope / hosts", FenixPlan.ClientId == "a2270f727f45f648" && FenixPlan.Scope == "profile https://identity.mozilla.com/apps/vpn"
@@ -429,6 +430,19 @@ namespace Rah
 			Ok("version", proj.Contains("<Version>0.13.0</Version>") && wf.Contains("'0.13.0*'") && wf.Contains("main.version=0.13.0"));
 			Ok("workflow tor pinned", wf.Contains("tor-expert-bundle-windows-x86_64-16.0.4.tar.gz") && wf.Contains("a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9"));
 			Ok("workflow runs test", wf.Contains("tools/fenixtortest"));
+			// Hark item1: xray.exe comes from the BPB-Warp-Scanner v1.1.1 release zip (core/xray.exe + core/LICENSE), zip and exe both pinned
+			Ok("workflow xray from BPB-Warp-Scanner release, pinned, core/ paths", wf.Contains("https://github.com/bia-pain-bache/BPB-Warp-Scanner/releases/download/v1.1.1/BPB-Warp-Scanner-windows-amd64.zip")
+				&& wf.Contains("Pin xr.zip 7425ebe0dece83c99175bc6a27b3a9b6a1ed4b46568843f11decb7f9f1dbceda")
+				&& wf.Contains("Pin engines/xray.exe 529cdb840a27ffbc3194a55706b08dbe3ada88b70fa7d10b82be7cce247d6712")
+				&& wf.Contains("Copy-Item xr/core/xray.exe engines/xray.exe") && wf.Contains("Copy-Item xr/core/LICENSE engines/xray.LICENSE-MPL-2.0.txt")
+				&& !wf.Contains("bia-pain-bache/Xray-core/releases"));
+			// Hark item15: cfgtest fenix / fenix-only / fenix-kill (domainProxy fake-IP, TCP-only, kill switch) each sing-box-checked in CI
+			string cfg = Src(root, "tools/cfgtest/P.cs");
+			Ok("workflow fenix sing-box check (plain/only/kill)", wf.Contains("-- fenix > sb-fenix.json") && wf.Contains("-- fenix-only > sb-fenix-only.json") && wf.Contains("-- fenix-kill > sb-fenix-kill.json")
+				&& wf.Contains("check -c sb-fenix.json") && wf.Contains("check -c sb-fenix-only.json") && wf.Contains("check -c sb-fenix-kill.json")
+				&& System.Text.RegularExpressions.Regex.Matches(cfg, "domainProxy: true").Count == 3
+				&& System.Text.RegularExpressions.Regex.Matches(cfg, "killSwitch: true").Count == 1
+				&& cfg.Contains("Build(10884, true"));
 
 
 			// 0.13.0-test5: Ghostunnel via intermediate
@@ -491,6 +505,51 @@ namespace Rah
 			Ok("kill switch wiring", Src(root, "src/app/Rah/SingBoxConfig.cs").Contains("if (killSwitch) irDirect = false;")
 				&& eng.Contains("killSwitch: Methods.KillSwitch") && meth.Contains("kill.switch"));
 
+			// ---------- fake-IP hardening (domainProxy = Fenix + Ghostunnel) ----------
+			string sbFake = SingBoxConfig.Build(10884, true, "RahVPN.exe", udpOk: false, domainProxy: true, cacheFile: @"C:\Users\x\AppData\Local\RahVPN\id\sing-box-cache.db");
+			string sbPlain = SingBoxConfig.Build(10885, true, "RahVPN.exe", cacheFile: @"C:\Users\x\AppData\Local\RahVPN\id\sing-box-cache.db");
+			Ok("fake-ip table persists: experimental.cache_file store_fakeip at the given path",
+				sbFake.Contains("\"experimental\": { \"cache_file\": { \"enabled\": true, \"path\": \"C:\\\\Users\\\\x\\\\AppData\\\\Local\\\\RahVPN\\\\id\\\\sing-box-cache.db\", \"store_fakeip\": true } }"));
+			Ok("cache_file only for domainProxy with a path", !sbPlain.Contains("cache_file")
+				&& !SingBoxConfig.Build(10884, true, "RahVPN.exe", domainProxy: true).Contains("cache_file"));
+			Ok("cache_file wiring: Paths.Root\\id\\sing-box-cache.db, folder created first",
+				eng.Contains("cacheFile: Path.Combine(Paths.Root, \"id\", \"sing-box-cache.db\")")
+				&& eng.Contains("Directory.CreateDirectory(Path.Combine(Paths.Root, \"id\")); // sing-box cache_file"));
+			Ok("fake-IP answers rewrite_ttl 10 (clients re-ask soon after the TUN drops)",
+				sbFake.Contains("{ \"query_type\": [\"A\"], \"server\": \"dns-fake\", \"rewrite_ttl\": 10 }"));
+			Ok("dead 198.18 route rule removed (sing-box restores the domain before routing)",
+				!sbFake.Contains("\"ip_cidr\": [\"198.18.0.0/15\"]") && sbFake.Contains("\"inet4_range\": \"198.18.0.0/15\""));
+			Ok("sing-box log info for domainProxy (PostVerify diagnostics), warn otherwise",
+				sbFake.Contains("\"log\": { \"level\": \"info\"") && sbPlain.Contains("\"log\": { \"level\": \"warn\""));
+			Ok("PostVerify failure logs the last sing-box info lines",
+				eng.Contains("if (got == null && (c.Fenix || c.Ghost)) { string sbLog = LastLines(\"sing-box\", 4);")
+				&& eng.Contains("log.Report(\"sing-box (info): \" + sbLog);"));
+			int iTunMissing = eng.IndexOf("Err.TunMissing"), iFlush = eng.IndexOf("NetFix.FlushDns(); // drop pre-TUN cached answers");
+			Ok("FlushDns right after TunUp (pre-TUN cached answers dropped before the data check)",
+				iFlush > iTunMissing && iTunMissing > 0 && eng.IndexOf("کارت TUN بالا آمد", iFlush) > iFlush);
+			Ok("direct outbound resolves via dns-engine (never dns-local = this TUN = a fake IP to dial direct)",
+				sbFake.Contains("{ \"type\": \"direct\", \"tag\": \"direct\", \"domain_resolver\": \"dns-engine\" }")
+				&& sbPlain.Contains("{ \"type\": \"direct\", \"tag\": \"direct\", \"domain_resolver\": \"dns-engine\" }"));
+			string canary = "{ \"domain\": [\"use-application-dns.net\"], \"action\": \"predefined\", \"rcode\": \"NXDOMAIN\" }";
+			string httpsSVCB = "{ \"query_type\": [\"HTTPS\", \"SVCB\"], \"action\": \"predefined\", \"rcode\": \"NOERROR\" }";
+			Ok("DNS predefined: Firefox DoH canary NXDOMAIN + HTTPS/SVCB empty NOERROR (no IP hints past fake-IP), every mode",
+				sbFake.Contains(canary) && sbFake.Contains(httpsSVCB) && sbPlain.Contains(canary) && sbPlain.Contains(httpsSVCB));
+			Ok("predefined rules after the engines' dns-engine rule, before the fake-IP A rule",
+				sbFake.IndexOf("\"server\": \"dns-engine\" }") < sbFake.IndexOf(canary)
+				&& sbFake.IndexOf(httpsSVCB) < sbFake.IndexOf("\"server\": \"dns-fake\""));
+			Ok("ghost peer IPv4 -> /32 route_exclude (reality address + wireguard endpoint)",
+				GhostPlan.PeerExclude(gtun) == "203.0.113.5/32" && GhostPlan.PeerExclude(gwg) == "203.0.113.5/32");
+			Ok("ghost peer exclude: hostname / IPv6 / loopback / junk -> null",
+				GhostPlan.PeerExclude("{\"config\":{\"address\":\"ghost.example.com\"}}") == null
+				&& GhostPlan.PeerExclude("{\"config\":{\"peer\":{\"endpoint\":\"[2001:db8::1]:51820\"}}}") == null
+				&& GhostPlan.PeerExclude("{\"config\":{\"address\":\"127.0.0.1\"}}") == null
+				&& GhostPlan.PeerExclude("{}") == null && GhostPlan.PeerExclude(null) == null);
+			Ok("ghost peer exclude wiring: GhostNet returns it, Candidate keeps it, StartTun merges it into route_exclude",
+				gnet.Contains("GhostPlan.PeerExclude(tb)") && eng.Contains("GhostPeerExclude = peerExclude;")
+				&& eng.Contains("c.Ghost && c.GhostPeerExclude != null ? new[] { c.GhostPeerExclude } : null")
+				&& SingBoxConfig.Build(10885, true, "RahVPN.exe", domainProxy: true, excludeRoutes: new[] { "203.0.113.5/32" })
+					.Contains("\"route_exclude_address\": [\"203.0.113.5/32\"]"));
+
 
 			// ---------- route64: خروجی IPv6 با WireGuard از داخل واسط UDP ----------
 			string r64priv = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
@@ -531,10 +590,100 @@ namespace Rah
 				&& Route64Plan.FindLink("<a href=\"/tb/list/\">IPv6 Tunnelbroker</a>", "tunnelbroker") == "/tb/list/");
 			Ok("route64 auto-login: config extracted from Show Config page", Route64Plan.ExtractConfig("<pre>" + r64conf.Replace("\n", "<br>") + "</pre>") != null
 				&& Route64Plan.ExtractConfig("<p>no tunnel</p>") == null);
+			Ok("route64 login: password only over https to manager itself; TLS error distinct",
+				Route64Plan.IsHttpsManager("https://manager.route64.org/account/login/")
+				&& !Route64Plan.IsHttpsManager("http://manager.route64.org/account/login/")
+				&& !Route64Plan.IsHttpsManager("https://evil.example/account/login/")
+				&& !Route64Plan.IsHttpsManager("/account/login/") && !Route64Plan.IsHttpsManager(null)
+				&& Route64Plan.IsTlsFailure("HttpRequestException: AuthenticationException certificate")
+				&& !Route64Plan.IsTlsFailure("SocketException connection refused")
+				&& Route64Plan.NotHttps.Contains("رمز فرستاده نشد") && Route64Plan.TlsError.Contains("گواهی") && Route64Plan.TlsError.Contains("رمز فرستاده نشد"));
 			var r64form = Route64Plan.TunnelForm("<form><input name=\"csrfmiddlewaretoken\" value=\"t\"><input name=\"remote_endpoint\" value=\"\">"
 				+ "<select name=\"tunnel_type\"><option value=\"gre\">GRE</option><option value=\"wg\">WireGuard</option></select>"
 				+ "<select name=\"region\"><option value=\"ams\">Amsterdam</option><option value=\"fra\">Frankfurt</option></select></form>", "198.51.100.9");
 			Ok("route64 auto-login: tunnel form picks WireGuard + Frankfurt + endpoint", r64form["tunnel_type"] == "wg" && r64form["region"] == "fra" && r64form["remote_endpoint"] == "198.51.100.9" && r64form["csrfmiddlewaretoken"] == "t");
+			// Hark 2-8: فرم ورود allauth از خود صفحه (csrf + bid_ls از data-browser-id + login/password/remember)
+			string r64loginHtml = "<body data-browser-id=\"bid-42\"><form action=\"/search/\"><input name=\"csrfmiddlewaretoken\" value=\"wrong\"><input name=\"q\"></form>"
+				+ "<form method=\"post\" action=\"/account/login/\"><input type=\"hidden\" name=\"csrfmiddlewaretoken\" value=\"tok9\">"
+				+ "<input type=\"hidden\" name=\"bid_ls\" value=\"\"><input type=\"hidden\" name=\"next\" value=\"/tunnelbroker/\">"
+				+ "<input name=\"login\"><input type=\"password\" name=\"password\"><input type=\"checkbox\" name=\"remember\" value=\"on\"></form></body>";
+			var r64lf = Route64Plan.LoginForm(r64loginHtml, "  user@example.com ", "s3cret");
+			Ok("route64 LoginForm: csrf+bid_ls(data-browser-id)+login+password+remember from the login form only",
+				r64lf["csrfmiddlewaretoken"] == "tok9" && r64lf["bid_ls"] == "bid-42" && r64lf["login"] == "user@example.com"
+				&& r64lf["password"] == "s3cret" && r64lf["remember"] == "on" && r64lf["next"] == "/tunnelbroker/" && !r64lf.ContainsKey("q"));
+			var r64lf2 = Route64Plan.LoginForm("<form action=\"/account/login/\"><input name=\"csrfmiddlewaretoken\" value=\"t2\">"
+				+ "<input type=\"hidden\" name=\"bid_ls\" value=\"ready-7\"><input name=\"login\"><input type=\"password\" name=\"password\"></form>", "u", "p");
+			Ok("route64 LoginForm: ready bid_ls value kept, remember defaults on",
+				r64lf2["bid_ls"] == "ready-7" && r64lf2["remember"] == "on" && r64lf2["csrfmiddlewaretoken"] == "t2");
+			Ok("route64 form actions: same-host https login/tunnel only, external or http rejected",
+				Route64Plan.LoginAction(r64loginHtml, Route64Plan.LoginUrl) == "https://manager.route64.org/account/login/"
+				&& Route64Plan.LoginAction("<form action=\"https://evil.example/account/login/\"><input type=\"password\" name=\"password\"></form>", Route64Plan.LoginUrl) == null
+				&& Route64Plan.LoginAction("<form action=\"http://manager.route64.org/account/login/\"><input type=\"password\" name=\"password\"></form>", Route64Plan.LoginUrl) == null
+				&& Route64Plan.LoginAction("<form><input type=\"password\" name=\"password\"></form>", Route64Plan.LoginUrl) == Route64Plan.LoginUrl
+				&& Route64Plan.TunnelAction("<form action=\"/tunnelbroker/add/\"><input name=\"remote_endpoint\"></form>", "https://manager.route64.org/tunnelbroker/add/") == "https://manager.route64.org/tunnelbroker/add/"
+				&& Route64Plan.TunnelAction("<form action=\"https://evil.example/tunnelbroker/add/\"><input name=\"remote_endpoint\"></form>", "https://manager.route64.org/tunnelbroker/add/") == null
+				&& Route64Plan.ResolveManager(Route64Plan.LoginUrl, "//evil.example/tunnelbroker/") == null
+				&& Route64Plan.ResolveManager(Route64Plan.LoginUrl, "http://manager.route64.org/tunnelbroker/") == null
+				&& Route64Plan.MaxRedirects == 5 && Route64Plan.Origin == "https://manager.route64.org");
+			Ok("route64 login verdict: success vs wrong password vs 403 vs 429 distinct",
+				Route64Plan.LoginVerdict(200, "https://manager.route64.org/tunnelbroker/", "<p>welcome</p>") == null
+				&& Route64Plan.LoginVerdict(200, Route64Plan.LoginUrl, "<ul class=\"errorlist\"><li>bad</li></ul>") == Route64Plan.LoginFailedError
+				&& Route64Plan.LoginVerdict(200, "https://manager.route64.org/", "<div class=\"alert alert-danger\">bad</div>") == Route64Plan.LoginFailedError
+				&& Route64Plan.LoginVerdict(403, Route64Plan.LoginUrl, "<p>forbidden</p>") == Route64Plan.ForbiddenError
+				&& Route64Plan.LoginVerdict(429, Route64Plan.LoginUrl, "") == Route64Plan.RateLimitError
+				&& Route64Plan.ForbiddenError.Contains("403") && Route64Plan.ForbiddenError != Route64Plan.LoginFailedError
+				&& Route64Plan.RateLimitError.Contains("429") && Route64Plan.HttpPageError(403) == Route64Plan.ForbiddenError
+				&& Route64Plan.HttpPageError(200) == null && (Route64Plan.HttpPageError(500) ?? "").Contains("500"));
+			Ok("route64 login verdict: 2fa and confirm-email distinct from wrong password",
+				Route64Plan.LoginVerdict(200, "https://manager.route64.org/account/2fa/", "<input name=\"code\">") == Route64Plan.TwoFactorError
+				&& Route64Plan.LoginVerdict(200, "https://manager.route64.org/account/mfa/authenticate/", "") == Route64Plan.TwoFactorError
+				&& Route64Plan.LoginVerdict(200, "https://manager.route64.org/account/confirm-email/", "") == Route64Plan.ConfirmEmailError
+				&& Route64Plan.LoginVerdict(200, "https://manager.route64.org/account/login/", "<p>verify your email</p>") == Route64Plan.ConfirmEmailError
+				&& Route64Plan.TwoFactorError.Contains("دومرحله") && Route64Plan.ConfirmEmailError.Contains("تأیید"));
+			Ok("route64 tls/timeout: inner AuthenticationException and WebException statuses distinct",
+				Route64Plan.IsTlsFailure(new Exception("outer", new System.Security.Authentication.AuthenticationException("cert")))
+				&& Route64Plan.IsTlsFailure(new System.Net.WebException("tls", null, System.Net.WebExceptionStatus.TrustFailure, null))
+				&& Route64Plan.IsTlsFailure(new System.Net.WebException("tls", null, System.Net.WebExceptionStatus.SecureChannelFailure, null))
+				&& Route64Plan.IsTlsFailure("WebException TrustFailure") && Route64Plan.IsTlsFailure("SecureChannelFailure")
+				&& !Route64Plan.IsTlsFailure(new System.Net.WebException("refused", null, System.Net.WebExceptionStatus.ConnectFailure, null))
+				&& Route64Plan.IsTimeout(new TimeoutException()) && Route64Plan.IsTimeout(new OperationCanceledException())
+				&& Route64Plan.IsTimeout(new System.Net.WebException("slow", null, System.Net.WebExceptionStatus.Timeout, null))
+				&& !Route64Plan.IsTimeout(new Exception("boom")) && Route64Plan.TimeoutError != Route64Plan.TlsError
+				&& Route64Plan.TimeoutError.Contains("مهلت"));
+			Ok("route64 FindLink: same-host tunnel links only",
+				Route64Plan.FindLink("<a href=\"https://evil.example/tunnelbroker/\">Tunnelbroker</a><a href=\"/tunnelbroker/\">Tunnelbroker</a>", "tunnelbroker") == "/tunnelbroker/"
+				&& Route64Plan.FindLink("<a href=\"http://manager.route64.org/tunnelbroker/\">Tunnelbroker</a>", "tunnelbroker") == null
+				&& Route64Plan.FindLink("<a href=\"/account/add-email/\">Add email</a><a href=\"/tunnelbroker/add/\">Add</a>", "add tunnelbroker") == "/tunnelbroker/add/"
+				&& Route64Plan.FindLink("<a href=\"/account/logout/\">Logout tunnel</a>", "tunnel") == null
+				&& Route64Plan.FindLink("<a href=\"/tunnelbroker/5/config/\">Show config</a>", "show config") == "/tunnelbroker/5/config/"
+				&& Route64Plan.FindLink("<a href=\"/help/config/\">Show config</a>", "show config") == null);
+			string r64tunnelHtml = "<form action=\"/search/\"><input name=\"q\" value=\"x\"><input name=\"csrfmiddlewaretoken\" value=\"wrong\"></form>"
+				+ "<form method=\"post\" action=\"/tunnelbroker/add/\">"
+				+ "<input type=\"hidden\" name=\"csrfmiddlewaretoken\" value=\"tokT\">"
+				+ "<input name=\"name\" value=\"rah\"><input name=\"ipv4_address\" value=\"203.0.113.44\">"
+				+ "<input name=\"remote_endpoint\" value=\"\"><input type=\"password\" name=\"password\" value=\"no\">"
+				+ "<input type=\"checkbox\" name=\"ipv4_enabled\" value=\"yes\" checked>"
+				+ "<input type=\"checkbox\" name=\"ipv6_only\" value=\"yes\">"
+				+ "<input type=\"radio\" name=\"proto\" value=\"gre\"><input type=\"radio\" name=\"proto\" value=\"wg\" checked>"
+				+ "<input type=\"checkbox\" name=\"terms\" checked>"
+				+ "<input name=\"disabled_field\" value=\"x\" disabled>"
+				+ "<select name=\"tunnel_type\"><option value=\"gre\" selected>GRE</option><option value=\"wg\">WireGuard</option></select>"
+				+ "<select name=\"location\"><option value=\"ams\">Amsterdam</option><option value=\"fra1\">Frankfurt</option></select>"
+				+ "<select name=\"prefix\"><option value=\"64\">/64</option><option value=\"48\" selected>/48</option></select>"
+				+ "<textarea name=\"description\"> hi </textarea></form>";
+			var r64tf = Route64Plan.TunnelForm(r64tunnelHtml, "198.51.100.9");
+			Ok("route64 TunnelForm: tunnel form only, checkbox/radio/select defaults, ipv4 not overwritten",
+				r64tf["csrfmiddlewaretoken"] == "tokT" && !r64tf.ContainsKey("q") && !r64tf.ContainsKey("password") && !r64tf.ContainsKey("disabled_field")
+				&& r64tf["ipv4_address"] == "203.0.113.44" && r64tf["remote_endpoint"] == "198.51.100.9"
+				&& r64tf["ipv4_enabled"] == "yes" && !r64tf.ContainsKey("ipv6_only") && r64tf["proto"] == "wg" && r64tf["terms"] == "on"
+				&& r64tf["tunnel_type"] == "wg" && r64tf["location"] == "fra1" && r64tf["prefix"] == "48" && r64tf["description"] == "hi");
+			var r64tf2 = Route64Plan.TunnelForm("<form action=\"/tunnelbroker/add/\"><input name=\"csrfmiddlewaretoken\" value=\"t\">"
+				+ "<input name=\"ipv4_address\" value=\"\"></form>", "198.51.100.9");
+			Ok("route64 TunnelForm: empty ipv4 endpoint filled, bad endpoint ip ignored, error form detected",
+				r64tf2["ipv4_address"] == "198.51.100.9"
+				&& Route64Plan.TunnelForm(r64tunnelHtml, "not-an-ip")["remote_endpoint"] == ""
+				&& Route64Plan.TunnelForm("<form action=\"/search/\"><input name=\"q\"></form>", "198.51.100.9").Count == 0
+				&& Route64Plan.FormHasError("<ul class=\"errorlist\">") && !Route64Plan.FormHasError("<p>ok</p>"));
 			Ok("route64 leak verdict", Route64Plan.LeakVerdict("2001:db8:64::2", "198.51.100.9", r64, "192.0.2.55", "uplink").Ok
 				&& Route64Plan.LeakVerdict("2001:db8:64::2", null, r64, "192.0.2.55", "block").Ok
 				&& !Route64Plan.LeakVerdict("2001:db8:99::2", "198.51.100.9", r64, null, "uplink").Ok
@@ -563,8 +712,24 @@ namespace Rah
 				&& Src(root, "src/app/Rah/UiText.cs").Contains("Mode.Route64 =>"));
 			string r64net = Src(root, "src/app/Rah/Route64Net.cs"), r64forms = Src(root, "src/app/Rah/Route64Forms.cs");
 			Ok("route64 config DPAPI only, leak probes api6/api4, key never logged", r64net.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(text.Trim())")
+				&& r64net.Contains("Route64Plan.LoginForm(login.Html, user, password)")
+				&& r64net.Contains("if (!Route64Plan.IsHttpsManager(login.Url)) return Route64Plan.NotHttps;")
+				&& r64net.Contains("if (Route64Plan.IsTlsFailure(ex)) return Route64Plan.TlsError;")
 				&& r64net.Contains("\"api6.ipify.org\"") && r64net.Contains("\"api4.ipify.org\"") && r64net.Contains("DeleteXray")
 				&& !System.Text.RegularExpressions.Regex.IsMatch(r64net + r64forms, @"Report\([^;]*PrivateKey"));
+			Ok("route64 net: manual same-host redirects, referer+origin, form actions checked", r64net.Contains("AllowAutoRedirect = false")
+				&& r64net.Contains("hop >= Route64Plan.MaxRedirects") && r64net.Contains("Route64Plan.ResolveManager(cur, loc)")
+				&& r64net.Contains("req.Headers.Referrer = new Uri(refer)") && r64net.Contains("TryAddWithoutValidation(\"Origin\", Route64Plan.Origin)")
+				&& r64net.Contains("Route64Plan.LoginAction(login.Html, login.Url)") && r64net.Contains("Route64Plan.TunnelAction(add.Html, add.Url)")
+				&& r64net.Contains("Route64Plan.LoginVerdict(after.Status, after.Url, after.Html)")
+				&& r64net.Contains("if (Route64Plan.IsTimeout(ex)) return Route64Plan.TimeoutError;"));
+			Ok("route64 forms: cancel on close, 90s deadline, disposed guard, password cleared before await, enter signs in",
+				r64forms.Contains("f.FormClosing += (s, e) => { closing = true; try { setupCts?.Cancel(); }")
+				&& r64forms.Contains("cts.CancelAfter(TimeSpan.FromSeconds(90))")
+				&& r64forms.Contains("if (closing || f.IsDisposed) return;")
+				&& r64forms.IndexOf("passBox.Clear();") >= 0 && r64forms.IndexOf("passBox.Clear();") < r64forms.IndexOf("await Route64Net.SetupAsync")
+				&& r64forms.Contains("userBox.KeyDown += EnterSignIn;") && r64forms.Contains("passBox.KeyDown += EnterSignIn;")
+				&& r64forms.Contains("if (auto.Enabled) auto.PerformClick();"));
 			Ok("route64 import page: manager steps, file, delete, themed", r64forms.Contains("manager.route64.org") && r64forms.Contains("نام کاربری / ایمیل") && r64forms.Contains("Route64Plan.LoginButton")
 				&& r64forms.Contains("OpenFileDialog") && r64forms.Contains("حذف کانفیگ ذخیره‌شده") && r64forms.Contains("Theme.Bg")
 				&& r64forms.Contains("Route64Plan.Parse(box.Text)"));

@@ -114,6 +114,18 @@
    "file": "tc",
    "find": "path != TunPath.Route64 && string.Equals(now.Loc, \"IR\"",
    "replace": "string.Equals(now.Loc, \"IR\""
+  },
+  {
+   "name": "fenix-tunverify-ip-target-kept",
+   "file": "tc",
+   "find": "Targets.Where(u => !IsIpHost(u))",
+   "replace": "Targets"
+  },
+  {
+   "name": "fenix-tunverify-targets-not-wired",
+   "file": "eng",
+   "find": "Targets = TunProbe.TargetsFor(c.Fenix),",
+   "replace": ""
   }
  ]
 }

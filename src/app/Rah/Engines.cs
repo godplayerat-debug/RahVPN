@@ -182,6 +182,8 @@ internal sealed class Candidate : IDisposable
 	/// <summary>0.13.0-test5: «Ghostunnel» — خروجی غیرایرانی با واسط: اول یک روش واسط (WARP/Psiphon/کانفیگ رایگان/فنیکس) وصل می‌شود،
 	/// بعد API و اتصال Ghostunnel از داخل همان واسط (xray روی GhostPlan.Port).</summary>
 	internal readonly bool Ghost;
+	/// <summary>Ghostunnel: IPv4 همتا به شکل «x/32» (GhostPlan.PeerExclude) تا بیرون از TUN بماند؛ null = نام دامنه/نامعلوم.</summary>
+	internal string GhostPeerExclude;
 	/// <summary>route64: خروجی IPv6 با WireGuard از داخل واسط UDP (WARP/کانفیگ رایگان)؛ IPv4 از واسط یا بسته.</summary>
 	internal readonly bool Route64;
 	/// <summary>واسط روش زنجیره‌ای (Ghostunnel/route64)؛ با برنده می‌ماند و با آن بسته می‌شود.</summary>
@@ -535,8 +537,9 @@ internal sealed class Candidate : IDisposable
 			chainUp = winner;
 			FreeLog?.Report($"Ghostunnel: واسط {winner.Name} وصل شد (خروجی {winner.Trace.Loc})؛ ساخت تونل Ghostunnel…");
 			Stage = "Ghostunnel: ساخت تونل از داخل واسط";
-			var (cfgText, title, code) = await GhostNet.ConnectAsync(winner.Port, FreeLog, ct);
+			var (cfgText, title, code, peerExclude) = await GhostNet.ConnectAsync(winner.Port, FreeLog, ct);
 			if (cfgText == null) { Why = Err.Note(code ?? Err.GhostTransport, GhostPlan.Text(code ?? GhostPlan.TransportDown)); return false; }
+			GhostPeerExclude = peerExclude;
 			Directory.CreateDirectory(GhostNet.Dir);
 			var cfg = Path.Combine(GhostNet.Dir, "xray-ghost.json");
 			File.WriteAllText(cfg, cfgText, new UTF8Encoding(false));
@@ -1924,6 +1927,7 @@ internal sealed class Tunnel : IDisposable
 				var v = lastV = new TunVerify
 				{
 					Path = path, Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before,
+					Targets = TunProbe.TargetsFor(c.Fenix), // Fenix: no 1.1.1.1 IP-literal target (Fastly CONNECT is by domain only)
 					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : null,
 					Dead = () => sb.Exited,
 					WindowMs = Math.Min(TunCheck.WindowMs(path), windowMs),
@@ -1931,6 +1935,8 @@ internal sealed class Tunnel : IDisposable
 				};
 				var got = await v.RunAsync(t);
 				log.Report($"آزمون عبور ترافیک سیستم ({path}{(c.Nat64Active ? "، NAT64" : "")}): {v.Summary()}");
+				// domainProxy runs sing-box at info level; on a failed data check its last lines (DNS/fake-IP/routing) go to the log
+				if (got == null && (c.Fenix || c.Ghost)) { string sbLog = LastLines("sing-box", 4); if (sbLog.Length > 0) log.Report("sing-box (info): " + sbLog); }
 				return got;
 			},
 			StopTun = () => Task.Run(() => StopTun(log)),
@@ -2021,7 +2027,8 @@ internal sealed class Tunnel : IDisposable
 		bool engineDirect = c.EngineDirect;
 		bool hybrid = c.Hybrid;
 		// 0.12.0-scan-window: + every IPv6 endpoint the method's own engines dial (xray BPB / aether over NAT64) as /128 (V6Bypass)
-		string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass());
+		string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass(),
+			c.Ghost && c.GhostPeerExclude != null ? new[] { c.GhostPeerExclude } : null); // Ghost peer IPv4 /32 stays outside the TUN
 		// 0.11.6 (رفع «اتصال فوری بعد از قطع شکست می‌خورد/اینترنت را می‌برد»): sing-box شناسهٔ کارت را از نامش می‌سازد و اگر کارت
 		// هم‌نامِ در حال حذف هنوز باشد همان را باز می‌کند (مسیرهای کهنه، «already exists»). هر TUN تازه نامی می‌گیرد که الان نیست.
 		string tunName = TunTeardown.PickName(OurAdapterNames(), lastTunName);
@@ -2037,7 +2044,8 @@ internal sealed class Tunnel : IDisposable
 		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
 		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct, recovery);
 		c.CfFront = cfUp;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost, ipv6Exit: c.Route64), new UTF8Encoding(false)); }
+		if (c.Fenix || c.Ghost) Directory.CreateDirectory(Path.Combine(Paths.Root, "id")); // sing-box cache_file (store_fakeip) lives there
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost, ipv6Exit: c.Route64), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();
@@ -2050,6 +2058,7 @@ internal sealed class Tunnel : IDisposable
 			await Task.Delay(150, ct);
 		}
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
+		NetFix.FlushDns(); // drop pre-TUN cached answers: apps re-ask through the TUN (fake-IP in domainProxy) instead of dialing a stale real IP
 		log.Report($"کارت TUN بالا آمد («{tunName}»، {tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
 	}
 

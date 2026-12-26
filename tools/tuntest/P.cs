@@ -586,6 +586,10 @@ namespace Rah { static class P {
 			Is("REPRO probe targets were plain HTTP (no SNI: desync strategies do nothing, Iran's Host filter resets) — now all HTTPS",
 				TunProbe.Targets.All(u => u.StartsWith("https://")) && TunProbe.Targets.Count(TunProbe.IsTrace) == 2, string.Join(" ", TunProbe.Targets));
 			Is("watchdog targets HTTPS", TunProbe.WatchTargets.All(u => u.StartsWith("https://")));
+			Is("Fenix TunVerify targets exclude the 1.1.1.1 IP literal (Fastly CONNECT is by domain only); others keep all three",
+				TunProbe.TargetsFor(true).SequenceEqual(new[] { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" })
+				&& TunProbe.TargetsFor(false).SequenceEqual(TunProbe.Targets)
+				&& Src("src/app/Rah/Engines.cs").Contains("Targets = TunProbe.TargetsFor(c.Fenix),"));
 			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
 			Is("PassesDataAsync uses the watchdog targets", !engSrc.Contains("\"http://www.gstatic.com/generate_204\"") && engSrc.Contains("TunProbe.WatchTargets[1]"));
 		}

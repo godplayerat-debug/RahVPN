@@ -11,5 +11,5 @@ freedom outbound (rand 50-100 B, 1-5 ms, ×5), real-delay HEAD http://www.gstati
 staggering and 2 s timeout, ranking by average latency.
 
 The scan and the WireGuard connection run on **Xray-core** v25.5.16 as shipped by BPB-Warp-Scanner
-(https://github.com/bia-pain-bache/Xray-core/releases/tag/v25.5.16, Xray-windows-amd64.zip), MPL-2.0
+(https://github.com/bia-pain-bache/BPB-Warp-Scanner/releases/download/v1.1.1/BPB-Warp-Scanner-windows-amd64.zip, core/xray.exe), MPL-2.0
 (engines/xray.LICENSE-MPL-2.0.txt in the package).

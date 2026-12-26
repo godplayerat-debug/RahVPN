@@ -1,6 +1,6 @@
 namespace Rah { static class P { static void Main(string[] a) {
 	// «dotnet run --configfile X -- split» آرگومان‌های --configfile را هم به برنامه می‌دهد؛ پس دنبال کلمهٔ حالت بگرد
-	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "wgnat64" || x == "full" || x == "nat64" || x == "hybrid" || x == "hybridonly" || x == "googlelist" || x == "psiphon" || x == "cf" || x == "cfonly" || x == "cfranges") ?? "";
+	string m = System.Linq.Enumerable.FirstOrDefault(a, x => x == "split" || x == "only" || x == "wgnat64" || x == "full" || x == "nat64" || x == "hybrid" || x == "hybridonly" || x == "googlelist" || x == "psiphon" || x == "cf" || x == "cfonly" || x == "cfranges" || x == "fenix" || x == "fenix-only" || x == "fenix-kill") ?? "";
 	// v0.10.6: قواعد ایران (geoip-ir / geosite-ir) از پوشهٔ engines
 	string dir = null;
 	foreach (var start in new[] { System.IO.Directory.GetCurrentDirectory(), System.AppContext.BaseDirectory })
@@ -25,6 +25,11 @@ namespace Rah { static class P { static void Main(string[] a) {
 	// 0.12.0-cf: a manual method (WireGuard 10813) combined with «مسیر کلادفلر»: Cloudflare ranges TCP 80/443 → the front (CfPlan.FrontPort)
 	else if (m == "cf") System.Console.Write(SingBoxConfig.Build(10813, true, "VPN-Engine-v8.exe", cfPort: CfPlan.FrontPort));
 	else if (m == "cfonly") System.Console.Write(SingBoxConfig.Build(10813, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, new[] { "example.com" }, true, cfPort: CfPlan.FrontPort));
+	// Hark item15: «VPN فایرفاکس» TUN config exactly as Engines builds it (FenixPlan.Port 10884, domainProxy fake-IP so CONNECT goes by
+	// domain, TCP-only so UDP is rejected) — plain / «only these through the tunnel» / kill switch; CI runs sing-box check on each
+	else if (m == "fenix") System.Console.Write(SingBoxConfig.Build(10884, true, "VPN-Engine-v8.exe", udpOk: false, domainProxy: true, cacheFile: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rahvpn-sing-box-cache.db")));
+	else if (m == "fenix-only") System.Console.Write(SingBoxConfig.Build(10884, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, new[] { "example.com" }, true, udpOk: false, domainProxy: true, cacheFile: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rahvpn-sing-box-cache.db")));
+	else if (m == "fenix-kill") System.Console.Write(SingBoxConfig.Build(10884, true, "VPN-Engine-v8.exe", udpOk: false, killSwitch: true, domainProxy: true, cacheFile: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rahvpn-sing-box-cache.db")));
 	else if (m == "cfranges") System.Console.Write(string.Join("\n", CfPlan.Ranges) + "\n");
 	else if (m == "googlelist") System.Console.Write(string.Join("\n", SingBoxConfig.GoogleDomains) + "\n");
 	else System.Console.Write(SingBoxConfig.Build(10801, m != "full"));

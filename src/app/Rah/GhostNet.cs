@@ -162,17 +162,17 @@ internal static class GhostNet
 	/// ساخت تونل Ghostunnel از داخل واسط: توکن تازه ← سرورها ← بهترین (پروتکل، سرور) ← POST تونل ← پیکربندی xray.
 	/// خروجی: (پیکربندی، عنوان) یا (null، کد خطا).
 	/// </summary>
-	internal static async Task<(string Cfg, string Title, string Code)> ConnectAsync(int uplinkPort, IProgress<string> log, CancellationToken ct)
+	internal static async Task<(string Cfg, string Title, string Code, string PeerExclude)> ConnectAsync(int uplinkPort, IProgress<string> log, CancellationToken ct)
 	{
 		try
 		{
 			var tok = await FreshAsync(uplinkPort, ct);
-			if (tok == null) return (null, null, GhostPlan.LoginNeeded);
+			if (tok == null) return (null, null, GhostPlan.LoginNeeded, null);
 			log?.Report("Ghostunnel: فهرست سرورها از داخل واسط…");
 			var (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, uplinkPort, ct);
 			if (sst == 401) { tok = await FreshAsync(uplinkPort, ct); if (tok != null) (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, uplinkPort, ct); }
 			var servers = GhostPlan.ParseServers(sb);
-			if (sst != 200 || servers.Count == 0) return (null, null, sst == 200 ? GhostPlan.NoServer : GhostPlan.StatusError(sst, GhostPlan.ApiCode(sb)));
+			if (sst != 200 || servers.Count == 0) return (null, null, sst == 200 ? GhostPlan.NoServer : GhostPlan.StatusError(sst, GhostPlan.ApiCode(sb)), null);
 			try
 			{
 				var (qst, qb) = await CallAsync("GET", "/v1/subscription", null, tok.Access, uplinkPort, ct);
@@ -194,7 +194,7 @@ internal static class GhostNet
 				{
 					var code = GhostPlan.StatusError(tst, GhostPlan.ApiCode(tb));
 					log?.Report("⚠ Ghostunnel: " + Err.Note(code, GhostPlan.Text(code) + $" ({transport})"));
-					if (code == GhostPlan.Quota || code == GhostPlan.DeviceLimit || code == GhostPlan.LoginNeeded) return (null, null, code);
+					if (code == GhostPlan.Quota || code == GhostPlan.DeviceLimit || code == GhostPlan.LoginNeeded) return (null, null, code, null);
 					continue;
 				}
 				var tun = GhostPlan.ParseTunnel(tb);
@@ -203,14 +203,14 @@ internal static class GhostNet
 					: GhostPlan.WireGuardOutbound(tb, priv);
 				if (outbound == null) { log?.Report($"⚠ Ghostunnel: پروتکل {transport} در این نسخه پشتیبانی نمی‌شود؛ بعدی…"); continue; }
 				var cfg = GhostPlan.XrayConfig(outbound, uplinkPort);
-				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}", null);
+				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}", null, GhostPlan.PeerExclude(tb));
 			}
-			return (null, null, GhostPlan.TransportDown);
+			return (null, null, GhostPlan.TransportDown, null);
 		}
 		catch (Exception e) when (!(e is OperationCanceledException))
 		{
 			log?.Report("⚠ Ghostunnel: " + e.GetType().Name);
-			return (null, null, GhostPlan.ApiDown);
+			return (null, null, GhostPlan.ApiDown, null);
 		}
 	}
 }

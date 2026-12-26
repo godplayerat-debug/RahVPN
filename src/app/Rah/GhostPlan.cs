@@ -207,6 +207,27 @@ internal static class GhostPlan
 			+ ",\"address\":[" + J(addr) + "],\"peers\":[{\"publicKey\":" + J(pub) + ",\"endpoint\":" + J(host + ":" + port)
 			+ ",\"keepAlive\":21}],\"mtu\":1280}}";
 	}
+	/// <summary>
+	/// نشانی IPv4 همتای Ghostunnel (REALITY: config.address؛ WireGuard: config.peer.endpoint) به شکل «x/32» برای
+	/// route_exclude_address کارت TUN؛ null = نام دامنه/IPv6/نامعتبر. همتا از داخل واسط شماره گرفته می‌شود، ولی بسته‌های
+	/// UDP آن (WireGuard) اگر تطبیق پردازهٔ sing-box را از دست بدهند وارد TUN خودشان می‌شوند و حلقه می‌سازند؛ /32 آن را
+	/// از اول بیرون از TUN نگه می‌دارد.
+	/// </summary>
+	internal static string PeerExclude(string tunnelJson)
+	{
+		var c = Get(Root(tunnelJson), "config");
+		string host = S(c, "address");
+		if (string.IsNullOrEmpty(host))
+		{
+			string ep = S(Get(c, "peer"), "endpoint") ?? "";
+			int ci = ep.LastIndexOf(':');
+			host = ci > 0 ? ep.Substring(0, ci).Trim('[', ']') : ep.Trim('[', ']');
+		}
+		if (!System.Net.IPAddress.TryParse((host ?? "").Trim(), out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return null;
+		var b = ip.GetAddressBytes();
+		if (b[0] == 0 || b[0] == 127) return null;
+		return ip + "/32";
+	}
 	/// <summary>پیکربندی کامل xray: SOCKS روی Port ← خروجی Ghostunnel که از داخل واسط (SOCKS بالادست) شماره می‌گیرد.</summary>
 	internal static string XrayConfig(string outbound, int uplinkPort, int port = Port)
 	{

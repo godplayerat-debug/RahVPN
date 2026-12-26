@@ -66,7 +66,10 @@ $mutants = [ordered]@{
   'stall-from-result-time' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= now;')
   'stall-sent-after-result' = @('health', 'badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;', 'badSince ??= sentAt ?? now;')
   'fenix-ip-literal-connect' = @('sb', 'string fakeServer = domainProxy ?', 'string fakeServer = false ?')
-  'ghost-fakeip-route-direct' = @('sb', 'string fakeRoute = domainProxy ?', 'string fakeRoute = false ?')
+  'fakeip-ttl-long' = @('sb', '\"rewrite_ttl\": 10', '\"rewrite_ttl\": 3600')
+  'fakeip-dead-route-back' = @('sb', '{ "ip_is_private": true, "outbound": "direct" }', '{ "ip_cidr": ["198.18.0.0/15"], "outbound": "proxy" }, { "ip_is_private": true, "outbound": "direct" }')
+  'dns-https-svcb-not-predefined' = @('sb', ', { "query_type": ["HTTPS", "SVCB"], "action": "predefined", "rcode": "NOERROR" }', '')
+  'direct-resolver-local' = @('sb', '"tag": "direct", "domain_resolver": "dns-engine"', '"tag": "direct", "domain_resolver": "dns-local"')
   'fenix-doh-ip-literal' = @('sb', "`t`t`t: domainProxy", "`t`t`t: false")
   'stall-repair-on-one-failure' = @('health', '		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure', '		// one quiet failure')
 }

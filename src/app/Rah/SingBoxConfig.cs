@@ -141,7 +141,7 @@ internal static class SingBoxConfig
 	/// After the own-engine / app / private / foreign-exit / split / Iran rules; not in «only these through the tunnel» (other apps stay direct). 0 = off.</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false, bool ipv6Exit = false)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false, bool ipv6Exit = false, string cacheFile = null)
 	{
 		engineDns = PickEngineDns(new[] { engineDns });
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
@@ -183,6 +183,9 @@ internal static class SingBoxConfig
 		// TUN never came up), and Ghostunnel TUN died on DoH-through-proxy/IP-literal destinations while its domain trace passed.
 		// domainProxy (Fenix + Ghostunnel) now uses fake-IP DNS: names get 198.18.x answers locally, sing-box maps them back
 		// to the domain and hands the DOMAIN to the SOCKS engine (CONNECT by name / VLESS domain); DoH by name stays for the rest.
+		// The fake-IP table persists in experimental.cache_file (store_fakeip, cacheFile = Paths.Root\id\sing-box-cache.db from
+		// Engines) so a sing-box restart does not reassign a held fake IP to another name; rewrite_ttl 10 keeps clients re-asking
+		// soon after the TUN drops. No 198.18 route rule: sing-box restores the domain before routing, so it never matched.
 		string remoteDns = ipv6Exit
 			? "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"2606:4700:4700::1111\", \"detour\": \"proxy\" }"
 			: domainProxy
@@ -192,8 +195,9 @@ internal static class SingBoxConfig
 			: "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }";
 		string sniff = "{ \"action\": \"sniff\" }";
 		string fakeServer = domainProxy ? ",\n      { \"type\": \"fakeip\", \"tag\": \"dns-fake\", \"inet4_range\": \"198.18.0.0/15\" }" : "";
-		string fakeDnsRule = domainProxy ? ", { \"query_type\": [\"A\"], \"server\": \"dns-fake\" }" : "";
-		string fakeRoute = domainProxy ? ",\n      { \"ip_cidr\": [\"198.18.0.0/15\"], \"outbound\": \"proxy\" }" : "";
+		string fakeDnsRule = domainProxy ? ", { \"query_type\": [\"A\"], \"server\": \"dns-fake\", \"rewrite_ttl\": 10 }" : "";
+		string experimental = domainProxy && !string.IsNullOrEmpty(cacheFile)
+			? ",\n  \"experimental\": { \"cache_file\": { \"enabled\": true, \"path\": " + JStr(cacheFile) + ", \"store_fakeip\": true } }" : "";
 		string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ? ", \"route_exclude_address\": " + J(excludeRoutes) : "";
 		string selfDns = $", {{ \"process_name\": [{self}], \"server\": \"dns-remote\" }}";
 		bool hybrid = hybridGooglePort > 0;
@@ -215,11 +219,16 @@ internal static class SingBoxConfig
 		string cfKeep = cf ? $",\n      {{ \"domain_suffix\": {J(CfPlan.TunnelOnly)}, \"outbound\": \"proxy\" }}" : "";
 		string udpReject = udpOk || only ? "" : ",\n      { \"network\": \"udp\", \"action\": \"reject\" }";
 		// route64: خروجی IPv6 واقعی است — DNS اول AAAA می‌خواهد و IPv6 وارد TUN می‌شود (وگرنه خروجی route64 هیچ‌وقت استفاده نمی‌شود)
+		// The direct outbound resolves names via dns-engine (the uplink resolver), never dns-local: the system resolver is this
+		// TUN, so in domainProxy it would hand direct a fake 198.18.x address to dial outside the tunnel.
+		// DNS predefined (every mode, after our engines' own dns-engine rule): HTTPS/SVCB answers carry IP hints + ECH keys that
+		// would let a browser dial a real address and skip fake-IP / domain routing, so they get an empty NOERROR; the Firefox
+		// DoH canary use-application-dns.net gets NXDOMAIN, which tells Firefox to keep using the system DNS (this TUN).
 		string dnsStrategy = ipv6Exit ? "prefer_ipv6" : "ipv4_only";
 		string v6Reject = ipv6Exit ? "" : ",\n      { \"ip_version\": 6, \"action\": \"reject\" }";
 		return $$"""
 {
-  "log": { "level": "warn", "timestamp": true },
+  "log": { "level": "{{(domainProxy ? "info" : "warn")}}", "timestamp": true },
   "dns": {
     "servers": [
       {{remoteDns}}{{fakeServer}},
@@ -227,7 +236,7 @@ internal static class SingBoxConfig
       { "type": "udp", "tag": "dns-engine", "server": "{{engineDns}}", "detour": "direct-dns" },
       { "type": "local", "tag": "dns-local" }
     ],
-    "rules": [{ {{procs}}, "server": "dns-engine" }{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}{{fakeDnsRule}}],
+    "rules": [{ {{procs}}, "server": "dns-engine" }, { "domain": ["use-application-dns.net"], "action": "predefined", "rcode": "NXDOMAIN" }, { "query_type": ["HTTPS", "SVCB"], "action": "predefined", "rcode": "NOERROR" }{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}{{fakeDnsRule}}],
     "final": "{{(only ? "dns-direct" : "dns-remote")}}",
     "strategy": "{{dnsStrategy}}"
   },
@@ -237,7 +246,7 @@ internal static class SingBoxConfig
   ],
   "outbounds": [
     { "type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": {{socksPort}} },
-    { "type": "direct", "tag": "direct" },
+    { "type": "direct", "tag": "direct", "domain_resolver": "dns-engine" },
     { "type": "direct", "tag": "direct-dns", "connect_timeout": "5s" }{{googleOut}}{{cfOut}}
   ],
   "route": {
@@ -247,13 +256,13 @@ internal static class SingBoxConfig
       { "protocol": "dns", "action": "hijack-dns" },
       { {{procs}}, "outbound": "direct" },
       { "process_name": [{{self}}], "outbound": "proxy" },
-      { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" }{{v6Reject}}{{fakeRoute}},
+      { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" }{{v6Reject}},
       { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{cfKeep}}{{cfRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",
     "auto_detect_interface": true{{ruleSets}},
     "default_domain_resolver": "dns-local"
-  }
+  }{{experimental}}
 }
 """;
 	}

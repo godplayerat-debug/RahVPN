@@ -239,25 +239,238 @@ internal static class Route64Plan
 	// ── ورود و ساخت خودکار تونل در manager (مالک: کاربر فقط حساب+رمز می‌دهد، مثل فایرفاکس) ──
 	// API عمومی برای ساخت تونل نیست؛ مدیر Django/allauth است: فرم ورود /account/login/ (csrfmiddlewaretoken+login+password)
 	// و فرم‌های وب Tunnelbroker. برنامه همان فرم‌ها را خودش پر می‌کند؛ وارد کردن دستی فقط پشتیبان است.
+	// امنیت: هر نشانی (ریدایرکت، پیوند، action فرم) پیش از درخواست باید HTTPS و خود manager.route64.org باشد؛
+	// رمز هرگز به میزبان دیگر یا http نمی‌رود. خطاها از هم جدا هستند: 403 ≠ رمز اشتباه ≠ 429 ≠ TLS ≠ مهلت.
 	internal const string LoginButton = "ورود به route64 و ساخت خودکار تونل";
+	internal const string LoginUrl = ManagerUrl + "/account/login/";
+	internal const string Origin = ManagerUrl; // Origin درخواست‌های POST فرم مدیر
+	internal const int MaxRedirects = 5;
+
+	/// <summary>رمز فقط روی HTTPS و فقط به خود manager می‌رود؛ ریدایرکت به http یا میزبان دیگر = توقف پیش از POST رمز.</summary>
+	internal static bool IsHttpsManager(string url) =>
+		Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.Host == "manager.route64.org"
+		&& u.Port == 443 && string.IsNullOrEmpty(u.UserInfo);
+	internal const string NotHttps = "ورود route64 متوقف شد: صفحهٔ ورود روی HTTPS امن manager.route64.org نیست؛ رمز فرستاده نشد";
+	internal const string BadFormAction = "ورود route64 متوقف شد: مقصد فرم روی HTTPS امن manager.route64.org نیست؛ رمز فرستاده نشد";
+	internal const string TlsError = "گواهی امن (TLS) manager.route64.org تأیید نشد؛ رمز فرستاده نشد. اول یک روش دیگر را وصل کنید و دوباره بزنید";
+	internal const string TimeoutError = "مهلت رسیدن به manager.route64.org تمام شد (پاسخی نیامد)؛ اول یک روش دیگر را وصل کنید و دوباره بزنید";
+	internal const string CancelledError = "ورود route64 لغو شد";
+	internal const string ForbiddenError = "manager.route64.org درخواست را رد کرد (403)؛ این خطای نام کاربری/رمز نیست — بررسی امنیتی یا CSRF مدیر است. اول یک روش دیگر را وصل کنید، یا یک بار در مرورگر وارد manager شوید و دوباره بزنید";
+	internal const string RateLimitError = "manager.route64.org فعلاً درخواست‌های ورود را محدود کرده است (429)؛ چند دقیقه صبر کنید و دوباره بزنید";
+	internal const string LoginFailedError = "ورود route64 رد شد؛ نام کاربری/رمز را چک کنید (اگر حساب ندارید، اول در manager.route64.org بسازید)";
+	internal const string TwoFactorError = "حساب route64 کد دومرحله‌ای (2FA) می‌خواهد؛ یک بار در مرورگر در manager.route64.org وارد شوید و کد را بزنید، یا وارد کردن دستی کانفیگ پایین همین پنجره را استفاده کنید";
+	internal const string ConfirmEmailError = "ایمیل حساب route64 هنوز تأیید نشده است؛ پیوند تأیید را از ایمیل‌تان باز کنید و بعد دوباره بزنید";
+	internal const string TooManyRedirectsError = "manager.route64.org بیش از حد ریدایرکت کرد؛ ورود route64 متوقف شد و رمز به مقصد نامعلوم فرستاده نشد";
+
+	/// <summary>خطای HTTP صفحه‌های مدیر (غیر از داوری ورود): 403 و 429 جدا از بقیه‌اند؛ null = صفحه سالم است.</summary>
+	internal static string HttpPageError(int status) => status switch
+	{
+		403 => ForbiddenError,
+		429 => RateLimitError,
+		>= 400 => "manager.route64.org پاسخ خطا داد (HTTP " + status + ")؛ اول یک روش دیگر را وصل کنید و دوباره بزنید",
+		_ => null,
+	};
+
+	/// <summary>خطای TLS/گواهی از متن زنجیرهٔ استثنا جدا می‌شود تا با «سایت باز نشد» یکی نشود.</summary>
+	internal static bool IsTlsFailure(string chain) => chain != null &&
+		(chain.IndexOf("AuthenticationException", StringComparison.OrdinalIgnoreCase) >= 0
+		|| chain.IndexOf("TrustFailure", StringComparison.OrdinalIgnoreCase) >= 0
+		|| chain.IndexOf("SecureChannelFailure", StringComparison.OrdinalIgnoreCase) >= 0
+		|| chain.IndexOf("certificate", StringComparison.OrdinalIgnoreCase) >= 0
+		|| chain.IndexOf("SSL", StringComparison.OrdinalIgnoreCase) >= 0
+		|| chain.IndexOf("TLS", StringComparison.OrdinalIgnoreCase) >= 0);
+
+	/// <summary>
+	/// خطای TLS از خود استثنا و زنجیرهٔ داخلی‌اش: AuthenticationException یا WebException با وضعیت
+	/// TrustFailure/SecureChannelFailure (در net48 خطای گواهی HttpClient همین‌طور بالا می‌آید).
+	/// </summary>
+	internal static bool IsTlsFailure(Exception ex)
+	{
+		for (var e = ex; e != null; e = e.InnerException)
+		{
+			if (e is System.Security.Authentication.AuthenticationException) return true;
+			if (e is WebException we && (we.Status == WebExceptionStatus.TrustFailure || we.Status == WebExceptionStatus.SecureChannelFailure)) return true;
+			if (e is AggregateException agg && agg.InnerExceptions.Any(IsTlsFailure)) return true;
+		}
+		return false;
+	}
+
+	/// <summary>تمام شدن مهلت (نه لغو کاربر): TimeoutException، WebException.Timeout یا لغو داخلی HttpClient.</summary>
+	internal static bool IsTimeout(Exception ex)
+	{
+		for (var e = ex; e != null; e = e.InnerException)
+		{
+			if (e is TimeoutException) return true;
+			if (e is WebException we && we.Status == WebExceptionStatus.Timeout) return true;
+			if (e is SocketException se && se.SocketErrorCode == SocketError.TimedOut) return true;
+			if (e is AggregateException agg && agg.InnerExceptions.Any(IsTimeout)) return true;
+		}
+		return ex is OperationCanceledException; // لغو کاربر پیش از این جدا می‌شود؛ لغو باقی‌مانده مهلت HttpClient است
+	}
+
+	// ── خواندن فرم‌های HTML مدیر ──
+	static string Attr(string tag, string name)
+	{
+		var m = System.Text.RegularExpressions.Regex.Match(tag ?? "", "(?:^|\\s)" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		if (!m.Success) return null;
+		string v = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+		return System.Net.WebUtility.HtmlDecode(v);
+	}
+	static bool HasAttr(string tag, string name) =>
+		System.Text.RegularExpressions.Regex.IsMatch(tag ?? "", "(?:^|\\s)" + name + "(?:\\s*=|\\s|>|/>)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+	static List<string> InputTags(string html) =>
+		System.Text.RegularExpressions.Regex.Matches(html ?? "", "<input\\b[^>]*>", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+			.Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
+
+	/// <summary>فرم‌های صفحه: (برچسب آغازین فرم، بدنه). صفحهٔ بی‌فرم = یک فرم ضمنی با کل صفحه (قطعه‌های آزمایشی).</summary>
+	static List<(string Tag, string Body)> Forms(string html)
+	{
+		var l = new List<(string, string)>();
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html ?? "", "<form\\b([^>]*)>(.*?)</form\\s*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+			l.Add(("<form" + m.Groups[1].Value + ">", m.Groups[2].Value));
+		if (l.Count == 0 && (html ?? "").IndexOf("<input", StringComparison.OrdinalIgnoreCase) >= 0) l.Add(("", html));
+		return l;
+	}
+
 	internal static string Csrf(string html)
 	{
-		var m = System.Text.RegularExpressions.Regex.Match(html ?? "", "name=[\"']csrfmiddlewaretoken[\"'][^>]*value=[\"']([^\"']+)[\"']|value=[\"']([^\"']+)[\"'][^>]*name=[\"']csrfmiddlewaretoken[\"']");
-		return m.Success ? (m.Groups[1].Value.Length > 0 ? m.Groups[1].Value : m.Groups[2].Value) : null;
+		foreach (var tag in InputTags(html))
+			if (string.Equals(Attr(tag, "name"), "csrfmiddlewaretoken", StringComparison.OrdinalIgnoreCase))
+				return Attr(tag, "value");
+		return null;
 	}
+
+	/// <summary>شناسهٔ مرورگر مدیر: اسکریپت صفحه آن را در data-browser-id می‌گذارد و فرم ورود در bid_ls می‌فرستد.</summary>
+	internal static string BrowserId(string html)
+	{
+		var m = System.Text.RegularExpressions.Regex.Match(html ?? "", "data-browser-id\\s*=\\s*(?:\"([^\"]+)\"|'([^']+)')", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) : null;
+	}
+
+	/// <summary>فرم ورود = فرمی که فیلد رمز دارد (نه فرم جست‌وجو/خروج/ورود اجتماعی کنار صفحه).</summary>
+	static (string Tag, string Body)? LoginFormTag(string html)
+	{
+		var forms = Forms(html);
+		foreach (var f in forms)
+			if (InputTags(f.Body).Any(t => string.Equals(Attr(t, "type"), "password", StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(Attr(t, "name"), "password", StringComparison.OrdinalIgnoreCase))) return f;
+		foreach (var f in forms)
+			if (InputTags(f.Body).Any(t => string.Equals(Attr(t, "name"), "login", StringComparison.OrdinalIgnoreCase))) return f;
+		return forms.Count > 0 ? forms[0] : ((string, string)?)null;
+	}
+
+	/// <summary>
+	/// فیلدهای POST ورود allauth از خود صفحه: csrfmiddlewaretoken و hiddenهای همان فرم، bid_ls از
+	/// data-browser-id (یا مقدار آمادهٔ خود فیلد)، login، password و remember. رمز فقط همین‌جا می‌نشیند.
+	/// </summary>
+	internal static Dictionary<string, string> LoginForm(string html, string user, string password)
+	{
+		var d = new Dictionary<string, string>();
+		var form = LoginFormTag(html);
+		string body = form?.Body ?? "";
+		string remember = null;
+		foreach (var tag in InputTags(body))
+		{
+			string name = Attr(tag, "name"); if (name == null || HasAttr(tag, "disabled")) continue;
+			string type = (Attr(tag, "type") ?? "text").ToLowerInvariant();
+			if (type == "hidden" && !d.ContainsKey(name)) d[name] = Attr(tag, "value") ?? "";
+			else if (string.Equals(name, "remember", StringComparison.OrdinalIgnoreCase)) remember = Attr(tag, "value") ?? "on";
+		}
+		string csrf = Csrf(body); if (csrf != null) d["csrfmiddlewaretoken"] = csrf;
+		string bid = d.TryGetValue("bid_ls", out var ready) && ready.Length > 0 ? ready : BrowserId(html);
+		if (bid != null) d["bid_ls"] = bid;
+		else if (InputTags(body).Any(t => string.Equals(Attr(t, "name"), "bid_ls", StringComparison.OrdinalIgnoreCase))) d["bid_ls"] = "";
+		d["login"] = (user ?? "").Trim();
+		d["password"] = password ?? "";
+		d["remember"] = string.IsNullOrEmpty(remember) ? "on" : remember;
+		return d;
+	}
+
+	/// <summary>نشانی نسبی/مطلق نسبت به صفحهٔ فعلی → فقط اگر HTTPS و خود manager باشد؛ وگرنه null (توقف پیش از درخواست).</summary>
+	internal static string ResolveManager(string baseUrl, string href)
+	{
+		if (string.IsNullOrWhiteSpace(href)) return IsHttpsManager(baseUrl) ? baseUrl : null;
+		if (!Uri.TryCreate(IsHttpsManager(baseUrl) ? new Uri(baseUrl) : new Uri(ManagerUrl + "/"), href.Trim(), out var u)) return null;
+		return IsHttpsManager(u.ToString()) ? u.ToString() : null;
+	}
+
+	static bool IsTunnelPath(string url)
+	{
+		if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+		return u.AbsolutePath.Split('/').Any(s => s.IndexOf("tunnel", StringComparison.OrdinalIgnoreCase) >= 0
+			|| string.Equals(s, "tb", StringComparison.OrdinalIgnoreCase));
+	}
+
+	/// <summary>
+	/// مقصد POST فرم ورود: action خود فرم، فقط HTTPS و خود manager و مسیر ورود (یا خود صفحهٔ فعلی)؛
+	/// action خالی = همان صفحه. null = مقصد نامعتبر و رمز فرستاده نمی‌شود.
+	/// </summary>
+	internal static string LoginAction(string html, string baseUrl)
+	{
+		var form = LoginFormTag(html);
+		string action = form == null ? null : Attr(form.Value.Tag, "action");
+		string url = ResolveManager(baseUrl, action);
+		if (url == null) return null;
+		return url == baseUrl || new Uri(url).AbsolutePath.IndexOf("login", StringComparison.OrdinalIgnoreCase) >= 0 ? url : null;
+	}
+
+	/// <summary>
+	/// داوری پاسخ ورود: null = وارد شدیم. 429 و 403 جدا، بعد کد دومرحله‌ای و تأیید ایمیل (از نشانی/صفحه)،
+	/// بعد errorlist/alert-danger خود Django و ماندن روی صفحهٔ ورود = نام کاربری/رمز رد شد.
+	/// </summary>
+	internal static string LoginVerdict(int status, string url, string html)
+	{
+		if (status == 429) return RateLimitError;
+		if (status == 403) return ForbiddenError;
+		string u = (url ?? "").ToLowerInvariant(), h = html ?? "";
+		string hl = h.ToLowerInvariant();
+		if (u.Contains("confirm-email") || u.Contains("email-confirmation") || u.Contains("verify-email")
+			|| hl.Contains("verify your email") || hl.Contains("confirm your email") || hl.Contains("email verification"))
+			return ConfirmEmailError;
+		if (u.Contains("mfa") || u.Contains("two-factor") || u.Contains("2fa") || u.Contains("verify-code") || u.Contains("confirm-login-code")
+			|| hl.Contains("authenticator code") || hl.Contains("two-factor authentication") || hl.Contains("کد دومرحله"))
+			return TwoFactorError;
+		if (status >= 400) return HttpPageError(status);
+		if (hl.Contains("errorlist") || hl.Contains("alert-danger")) return LoginFailedError;
+		if (u.Contains("/account/login")) return LoginFailedError;
+		if (InputTags(h).Any(t => string.Equals(Attr(t, "name"), "password", StringComparison.OrdinalIgnoreCase))
+			&& InputTags(h).Any(t => string.Equals(Attr(t, "name"), "login", StringComparison.OrdinalIgnoreCase)))
+			return LoginFailedError;
+		return null;
+	}
+
 	/// <summary>پیوندهای صفحه (href + متن) برای پیدا کردن Tunnelbroker / Add / Show Config بدون حدس مسیر ثابت.</summary>
 	internal static List<(string Href, string Text)> Links(string html)
 	{
 		var l = new List<(string, string)>();
-		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html ?? "", "<a[^>]+href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html ?? "", "<a\\b[^>]*href\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')[^>]*>(.*?)</a\\s*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
 		{
-			string t = System.Text.RegularExpressions.Regex.Replace(m.Groups[2].Value, "<[^>]+>", " ").Trim();
-			l.Add((System.Net.WebUtility.HtmlDecode(m.Groups[1].Value), System.Net.WebUtility.HtmlDecode(t)));
+			string href = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+			string t = System.Text.RegularExpressions.Regex.Replace(m.Groups[3].Value, "<[^>]+>", " ").Trim();
+			l.Add((System.Net.WebUtility.HtmlDecode(href), System.Net.WebUtility.HtmlDecode(t)));
 		}
 		return l;
 	}
-	internal static string FindLink(string html, params string[] needles) =>
-		Links(html).FirstOrDefault(x => needles.Any(n => (x.Href + " " + x.Text).IndexOf(n, StringComparison.OrdinalIgnoreCase) >= 0)).Href;
+
+	/// <summary>
+	/// پیوند تونل از صفحه: فقط هم‌میزبان manager روی HTTPS و فقط پیوند تونل (مسیر tunnel/tb یا متن tunnel)؛
+	/// پیوند بیرونی، http، حساب/خروج/ورود هرگز برگردانده نمی‌شود. سوزن چندکلمه‌ای = همهٔ کلمه‌ها در href+متن.
+	/// </summary>
+	internal static string FindLink(string html, params string[] needles)
+	{
+		foreach (var x in Links(html))
+		{
+			string url = ResolveManager(LoginUrl, x.Href);
+			if (url == null) continue;
+			string path = new Uri(url).AbsolutePath.ToLowerInvariant();
+			if (path.Contains("/account/") || path.Contains("logout") || path.Contains("login")) continue;
+			if (!IsTunnelPath(url) && (x.Href + " " + x.Text).IndexOf("tunnel", StringComparison.OrdinalIgnoreCase) < 0) continue;
+			string hay = (x.Href + " " + x.Text).ToLowerInvariant();
+			if (needles.Any(n => n.ToLowerInvariant().Split(' ').Where(w => w.Length > 0).All(w => hay.Contains(w)))) return x.Href;
+		}
+		return null;
+	}
+
 	/// <summary>متن کانفیگ WireGuard از صفحهٔ مدیر (Show Config)؛ null = نیست. برچسب‌های HTML و &amp; پاک می‌شوند.</summary>
 	internal static string ExtractConfig(string html)
 	{
@@ -280,35 +493,105 @@ internal static class Route64Plan
 		string text = string.Join("\n", keep);
 		return Parse(text).Cfg != null ? text : null;
 	}
-	/// <summary>فیلدهای فرم ساخت تونل: انتخاب WireGuard و Frankfurt (یا اولین شهر)، endpoint = IP خروجی واسط.</summary>
+
+	/// <summary>فرم ساخت تونل = فرمی با action هم‌میزبانِ تونل یا فیلد endpoint/type/location؛ فرم‌های دیگر صفحه نادیده گرفته می‌شوند.</summary>
+	static (string Tag, string Body)? TunnelFormTag(string html, string baseUrl)
+	{
+		(string, string)? best = null; int bestScore = -1;
+		foreach (var f in Forms(html))
+		{
+			string action = Attr(f.Tag, "action");
+			string url = ResolveManager(baseUrl ?? LoginUrl, action);
+			if (!string.IsNullOrWhiteSpace(action) && url == null) continue; // action بیرونی/http: این فرم ما نیست
+			string names = string.Join(" ", InputTags(f.Body).Select(t => (Attr(t, "name") ?? "").ToLowerInvariant()));
+			names += " " + string.Join(" ", System.Text.RegularExpressions.Regex.Matches(f.Body, "<select\\b[^>]*>", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+				.Cast<System.Text.RegularExpressions.Match>().Select(m => (Attr(m.Value, "name") ?? "").ToLowerInvariant()));
+			int score = (url != null && IsTunnelPath(url) ? 4 : 0)
+				+ (names.Contains("endpoint") || names.Contains("remote") ? 4 : 0)
+				+ (names.Contains("tunnel") ? 2 : 0)
+				+ (names.Contains("location") || names.Contains("region") || names.Contains("server") ? 1 : 0);
+			if (score > bestScore) { bestScore = score; best = f; }
+		}
+		return bestScore > 0 ? best : ((string, string)?)null;
+	}
+
+	/// <summary>مقصد POST فرم ساخت تونل: فقط HTTPS، خود manager و مسیر تونل (یا خود صفحهٔ ساخت)؛ وگرنه null.</summary>
+	internal static string TunnelAction(string html, string baseUrl)
+	{
+		var form = TunnelFormTag(html, baseUrl);
+		if (form == null) return null;
+		string url = ResolveManager(baseUrl, Attr(form.Value.Tag, "action"));
+		if (url == null) return null;
+		return url == baseUrl || IsTunnelPath(url) ? url : null;
+	}
+
+	static bool IsEndpointField(string name)
+	{
+		string n = name.ToLowerInvariant();
+		return n.Contains("endpoint") || n.Contains("remote")
+			|| n == "ipv4" || n.Contains("ipv4_endpoint") || n.Contains("ipv4_address") || n.Contains("client_ipv4");
+	}
+
+	/// <summary>
+	/// فیلدهای فرم ساخت تونل، همان‌طور که مرورگر می‌فرستاد: فقط فیلدهای خود فرم تونل (نه جست‌وجو/خروج)،
+	/// checkbox/radio فقط اگر checked باشند (پیش‌فرض صفحه)، select با WireGuard/Frankfurt یا گزینهٔ selected،
+	/// و endpoint فقط اگر خالی باشد با IP خروجی واسط پر می‌شود — مقدار آمادهٔ فیلد ipv4 هرگز بازنویسی نمی‌شود.
+	/// </summary>
 	internal static Dictionary<string, string> TunnelForm(string html, string endpointIp)
 	{
 		var d = new Dictionary<string, string>();
-		string csrf = Csrf(html); if (csrf != null) d["csrfmiddlewaretoken"] = csrf;
-		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html ?? "", "<input[^>]+>", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		var form = TunnelFormTag(html, LoginUrl);
+		if (form == null) return d;
+		string body = form.Value.Body;
+		bool epOk = IPAddress.TryParse((endpointIp ?? "").Trim(), out var ep) && ep.AddressFamily == AddressFamily.InterNetwork;
+		foreach (var tag in InputTags(body))
 		{
-			string tag = m.Value;
-			string name = Attr(tag, "name"); if (name == null || d.ContainsKey(name)) continue;
+			string name = Attr(tag, "name"); if (name == null || HasAttr(tag, "disabled")) continue;
 			string type = (Attr(tag, "type") ?? "text").ToLowerInvariant();
-			if (type == "submit" || type == "button" || type == "checkbox" || type == "radio" || type == "file") continue;
+			if (type == "submit" || type == "button" || type == "image" || type == "reset" || type == "file" || type == "password") continue;
+			if (type == "checkbox" || type == "radio")
+			{
+				if (!HasAttr(tag, "checked") || d.ContainsKey(name)) continue;
+				d[name] = Attr(tag, "value") ?? "on";
+				continue;
+			}
+			if (d.ContainsKey(name)) continue;
 			string v = Attr(tag, "value") ?? "";
-			if (name.IndexOf("endpoint", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("remote", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("ipv4", StringComparison.OrdinalIgnoreCase) >= 0) v = endpointIp ?? v;
+			if (v.Length == 0 && epOk && IsEndpointField(name)) v = ep.ToString();
 			d[name] = v;
 		}
-		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html ?? "", "<select[^>]*name=[\"']([^\"']+)[\"'][^>]*>(.*?)</select>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(body, "<select\\b([^>]*)>(.*?)</select\\s*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
 		{
-			var opts = System.Text.RegularExpressions.Regex.Matches(m.Groups[2].Value, "<option[^>]*value=[\"']([^\"']*)[\"'][^>]*>(.*?)</option>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-				.Cast<System.Text.RegularExpressions.Match>().Select(o => (V: o.Groups[1].Value, T: System.Text.RegularExpressions.Regex.Replace(o.Groups[2].Value, "<[^>]+>", "").Trim())).Where(o => o.V.Length > 0).ToList();
+			string tag = "<select" + m.Groups[1].Value + ">";
+			string name = Attr(tag, "name"); if (name == null || HasAttr(tag, "disabled") || d.ContainsKey(name)) continue;
+			var opts = System.Text.RegularExpressions.Regex.Matches(m.Groups[2].Value, "<option\\b([^>]*)>(.*?)</option\\s*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+				.Cast<System.Text.RegularExpressions.Match>()
+				.Select(o => (Tag: "<option" + o.Groups[1].Value + ">", Text: System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(o.Groups[2].Value, "<[^>]+>", "").Trim())))
+				.Where(o => !HasAttr(o.Tag, "disabled"))
+				.Select(o => (V: Attr(o.Tag, "value") ?? o.Text, o.Text, Sel: HasAttr(o.Tag, "selected"))).ToList();
 			if (opts.Count == 0) continue;
-			var pick = opts.FirstOrDefault(o => o.T.IndexOf("wireguard", StringComparison.OrdinalIgnoreCase) >= 0 || o.V.IndexOf("wireguard", StringComparison.OrdinalIgnoreCase) >= 0);
-			if (pick.V == null) pick = opts.FirstOrDefault(o => o.T.IndexOf("frankfurt", StringComparison.OrdinalIgnoreCase) >= 0 || o.V.IndexOf("fra", StringComparison.OrdinalIgnoreCase) >= 0);
-			d[m.Groups[1].Value] = pick.V ?? opts[0].V;
+			string n = name.ToLowerInvariant();
+			(string V, string Text, bool Sel) pick = (null, null, false);
+			if (n.Contains("type") || n.Contains("protocol") || n.Contains("kind"))
+				pick = opts.FirstOrDefault(o => o.Text.IndexOf("wireguard", StringComparison.OrdinalIgnoreCase) >= 0 || o.V.IndexOf("wireguard", StringComparison.OrdinalIgnoreCase) >= 0);
+			else if (n.Contains("location") || n.Contains("region") || n.Contains("server") || n.Contains("city") || n.Contains("country") || n.Contains("datacenter") || n.Contains("site"))
+				pick = opts.FirstOrDefault(o => o.Text.IndexOf("frankfurt", StringComparison.OrdinalIgnoreCase) >= 0
+					|| string.Equals(o.V, "fra", StringComparison.OrdinalIgnoreCase) || o.V.StartsWith("fra", StringComparison.OrdinalIgnoreCase));
+			if (pick.V == null) pick = opts.FirstOrDefault(o => o.Sel);
+			if (pick.V == null) pick = opts.FirstOrDefault(o => o.V.Length > 0);
+			d[name] = pick.V ?? opts[0].V;
+		}
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(body, "<textarea\\b([^>]*)>(.*?)</textarea\\s*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+		{
+			string tag = "<textarea" + m.Groups[1].Value + ">";
+			string name = Attr(tag, "name"); if (name == null || HasAttr(tag, "disabled") || d.ContainsKey(name)) continue;
+			d[name] = System.Net.WebUtility.HtmlDecode(m.Groups[2].Value).Trim();
 		}
 		return d;
 	}
-	static string Attr(string tag, string name)
-	{
-		var m = System.Text.RegularExpressions.Regex.Match(tag, name + "=[\"']([^\"']*)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-		return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value) : null;
-	}
+
+	/// <summary>فرم برگشتی خطا دارد؟ (errorlist/alert-danger خود Django روی فرم ساخت تونل)</summary>
+	internal static bool FormHasError(string html) =>
+		(html ?? "").IndexOf("errorlist", StringComparison.OrdinalIgnoreCase) >= 0
+		|| (html ?? "").IndexOf("alert-danger", StringComparison.OrdinalIgnoreCase) >= 0;
 }

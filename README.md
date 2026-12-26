@@ -35,7 +35,7 @@ RahVPN این ابزارهای رایگان و متن‌باز را کنار ه�
 - [Outline SDK](https://github.com/OutlineFoundation/outline-sdk) (Jigsaw، Apache-2.0؛ sdk v0.1.1 و x v0.4.0) — موتور Outline (rah-outline)
 - [ByeDPI](https://github.com/hufrea/byedpi) (MIT) — راهبردهای اتصال مستقیم (ciadpi)
 - [BPB-Warp-Scanner](https://github.com/bia-pain-bache/BPB-Warp-Scanner) (bia-pain-bache، GPL-3.0) — روش اسکن نشانی‌های WARP (نسخهٔ ویندوز؛ licenses/BPB-Warp-Scanner-NOTICE.md)
-- [Xray-core](https://github.com/XTLS/Xray-core) (MPL-2.0؛ ساختهٔ bia-pain-bache/Xray-core v25.5.16) — اسکن و اتصال WireGuard با نویز UDP
+- [Xray-core](https://github.com/XTLS/Xray-core) (MPL-2.0؛ از BPB-Warp-Scanner v1.1.1 (core/xray.exe)) — اسکن و اتصال WireGuard با نویز UDP
 - [warpscout](https://github.com/vernette/warpscout) (vernette، MIT؛ v0.19.0) — اسکن نشانی‌های MASQUE روی HTTP/2 با آزمون داده از داخل تونل (نسخهٔ ویندوز؛ licenses/warpscout-NOTICE.md)
 - [SenPaiScanner](https://github.com/MatinSenPai/SenPaiScanner) (MatinSenPai، MIT؛ v1.1.1) — روش اسکن IPهای تمیز (۴ تلاش HTTPS واقعی + آزمون نگه‌داشتن اتصال بی‌کار در برابر DPI) برای IPهای لبهٔ گوگل و کلادفلر در حالت ترکیبی (licenses/SenPaiScanner-NOTICE.md)
 - [sing-box](https://github.com/SagerNet/sing-box) — تونل و مسیریابی تفکیکی

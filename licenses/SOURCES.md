@@ -8,7 +8,7 @@ Each binary in `engines/` is shipped unmodified, with its licence text next to i
 | psiphon-tunnel-core.exe | GPL-3.0 (`psiphon-tunnel-core.LICENSE-GPL-3.0.txt`) | https://github.com/Psiphon-Labs/psiphon-tunnel-core (as built by Aether v2.4.0) |
 | sing-box.exe | GPL-3.0-or-later (`sing-box.LICENSE-GPL-3.0.txt`) | https://github.com/SagerNet/sing-box/tree/v1.14.7 |
 | wintun.dll | Wintun prebuilt-binaries licence (`wintun.LICENSE.txt`); used only through its API by sing-box | https://www.wintun.net/ (0.14.1) |
-| xray.exe | MPL-2.0 (`xray.LICENSE-MPL-2.0.txt`) | https://github.com/bia-pain-bache/Xray-core/tree/v25.5.16 |
+| xray.exe | MPL-2.0 (`xray.LICENSE-MPL-2.0.txt`) | https://github.com/bia-pain-bache/BPB-Warp-Scanner/releases/tag/v1.1.1 (core/xray.exe) |
 | warpscout.exe | MIT (`warpscout.LICENSE-MIT.txt`, `warpscout.NOTICE.md`) | https://github.com/vernette/warpscout/tree/v0.19.0 |
 | ciadpi.exe | MIT (`ciadpi.LICENSE-MIT.txt`) | ByeDPI https://github.com/hufrea/byedpi (commit 97bdf6b), vendored in RahVPN `src/byedpi` |
 | rah-outline.exe | RahVPN GPL-3.0 + Outline SDK Apache-2.0 (`rah-outline.LICENSE-Apache-2.0.txt`) | RahVPN `src/outline`; https://github.com/OutlineFoundation/outline-sdk |

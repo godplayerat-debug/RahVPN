@@ -143,6 +143,11 @@ internal static class TunProbe
 	// (ByeDPI/Outline، مسیر گوگل حالت ترکیبی) روی آن کاری نمی‌کنند و فیلتر Host در ایران اتصال را می‌بندد یا به صفحهٔ فیلتر می‌برد.
 	// با HTTPS نام در SNI است و همان راهی را می‌رود که مرورگر می‌رود.
 	internal static readonly string[] Targets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
+	/// <summary>
+	/// مقصدهای آزمون بعد از TUN برای این روش. Fenix (پروکسی HTTPS موزیلا) CONNECT با IP لفظی را رد می‌کند و فقط نام دامنه
+	/// می‌پذیرد، پس مقصد 1.1.1.1 برای آن حذف می‌شود (همیشه بی‌جواب بود و سهم پاسخ‌ها را خراب می‌کرد)؛ بقیه همان Targets.
+	/// </summary>
+	internal static string[] TargetsFor(bool fenix) => fenix ? Targets.Where(u => !IsIpHost(u)).ToArray() : Targets;
 	/// <summary>نگهبان (هر ۵ ثانیه، PassesDataAsync): trace کلادفلر و generate_204 گوگل، هر دو HTTPS.</summary>
 	internal static readonly string[] WatchTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
 	/// <summary>IP واقعی پیش از تونل (بدون تونل در ایران): HTTP و HTTPS هر دو، چون هر کدام ممکن است بسته باشد.</summary>

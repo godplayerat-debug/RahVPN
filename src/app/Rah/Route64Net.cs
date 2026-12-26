@@ -127,61 +127,123 @@ internal static class Route64Net
 	/// <summary>
 	/// ورود خودکار به manager.route64.org با حساب+رمز کاربر (رمز ذخیره/لاگ نمی‌شود)، ساخت تونل WireGuard اگر نبود،
 	/// گرفتن کانفیگ و ذخیرهٔ DPAPI. از تونل سیستم می‌رود (اگر RahVPN وصل است از همان واسط). null = موفق.
+	/// ریدایرکت دستی است (AllowAutoRedirect=false): حداکثر ۵ تا، هر کدام پیش از درخواست باید HTTPS و خود
+	/// manager باشد؛ action فرم‌ها هم همین‌طور چک می‌شود تا رمز هرگز به http یا میزبان دیگر نرود.
+	/// POSTها Referer صفحهٔ فرم و Origin خود manager را دارند (Django/allauth بدون این‌ها 403 می‌دهد).
 	/// </summary>
 	internal static async Task<string> SetupAsync(string user, string password, IProgress<string> log, CancellationToken ct)
 	{
 		if (string.IsNullOrWhiteSpace(user) || string.IsNullOrEmpty(password)) return "نام کاربری و رمز route64 را وارد کنید";
 		try
 		{
-			using var handler = new System.Net.Http.HttpClientHandler { CookieContainer = new CookieContainer(), AllowAutoRedirect = true };
-			using var http = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+			using var handler = new System.Net.Http.HttpClientHandler { CookieContainer = new CookieContainer(), AllowAutoRedirect = false };
+			using var http = new System.Net.Http.HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
 			http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) RahVPN/0.13.0");
-			async Task<(string Url, string Html)> Get(string url)
+			http.DefaultRequestHeaders.Accept.ParseAdd("text/html,application/xhtml+xml");
+
+			// یک درخواست + دنبال‌کردن دستی ریدایرکت‌ها؛ Error = متن فارسی توقف (مقصد نامعتبر/ریدایرکت زیاد)
+			async Task<(int Status, string Url, string Html, string Error)> Send(string method, string url, Dictionary<string, string> form, string referer)
 			{
-				using var r = await http.GetAsync(new Uri(new Uri(Route64Plan.ManagerUrl), url), ct);
-				return (r.RequestMessage.RequestUri.ToString(), await r.Content.ReadAsStringAsync());
+				string cur = Route64Plan.ResolveManager(Route64Plan.LoginUrl, url);
+				if (cur == null) return (0, url, null, Route64Plan.NotHttps);
+				string m = method; var body = form; string refer = referer;
+				for (int hop = 0; ; hop++)
+				{
+					using var req = new System.Net.Http.HttpRequestMessage(new System.Net.Http.HttpMethod(m), cur);
+					if (Route64Plan.IsHttpsManager(refer)) req.Headers.Referrer = new Uri(refer);
+					if (m == "POST")
+					{
+						req.Headers.TryAddWithoutValidation("Origin", Route64Plan.Origin);
+						req.Content = new System.Net.Http.FormUrlEncodedContent(body ?? new Dictionary<string, string>());
+					}
+					using var r = await http.SendAsync(req, ct);
+					int status = (int)r.StatusCode;
+					bool redirect = status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+					string loc = r.Headers.Location?.ToString();
+					if (!redirect || loc == null)
+						return (status, cur, await r.Content.ReadAsStringAsync(), null);
+					if (hop >= Route64Plan.MaxRedirects) return (status, cur, null, Route64Plan.TooManyRedirectsError);
+					string next = Route64Plan.ResolveManager(cur, loc);
+					if (next == null) return (status, cur, null, Route64Plan.NotHttps); // ریدایرکت به http/میزبان دیگر: بدن و رمز دنبالش نمی‌رود
+					refer = cur; cur = next;
+					if (status == 303 || ((status == 301 || status == 302) && m == "POST")) { m = "GET"; body = null; }
+				}
 			}
-			async Task<(string Url, string Html)> Post(string url, Dictionary<string, string> form)
-			{
-				using var r = await http.PostAsync(new Uri(new Uri(Route64Plan.ManagerUrl), url), new System.Net.Http.FormUrlEncodedContent(form), ct);
-				return (r.RequestMessage.RequestUri.ToString(), await r.Content.ReadAsStringAsync());
-			}
+			async Task<(int Status, string Url, string Html, string Error)> Get(string url, string referer) => await Send("GET", url, null, referer);
+
 			log?.Report("route64: ورود به حساب…");
-			var login = await Get("/account/login/");
-			var after = await Post("/account/login/", new Dictionary<string, string>
-			{
-				["csrfmiddlewaretoken"] = Route64Plan.Csrf(login.Html) ?? "", ["login"] = user.Trim(), ["password"] = password, ["remember"] = "on",
-			});
-			if (after.Url.IndexOf("/account/login", StringComparison.OrdinalIgnoreCase) >= 0)
-				return "ورود route64 رد شد؛ نام کاربری/رمز را چک کنید (اگر حساب ندارید، اول در manager.route64.org بسازید)";
+			var login = await Get("/account/login/", Route64Plan.ManagerUrl + "/");
+			if (login.Error != null) return login.Error;
+			if (login.Status == 403 || login.Status == 429) return Route64Plan.LoginVerdict(login.Status, login.Url, login.Html);
+			if (Route64Plan.HttpPageError(login.Status) is string loginPageErr) return loginPageErr;
+			if (!Route64Plan.IsHttpsManager(login.Url)) return Route64Plan.NotHttps;
+			string loginAction = Route64Plan.LoginAction(login.Html, login.Url);
+			if (loginAction == null) return Route64Plan.BadFormAction;
+			// رمز به صورت string در حافظه است (net48 پاک‌سازی قطعی ندارد)؛ ذخیره/لاگ نمی‌شود و فقط روی HTTPS خود manager می‌رود.
+			var after = await Send("POST", loginAction, Route64Plan.LoginForm(login.Html, user, password), login.Url);
+			if (after.Error != null) return after.Error;
+			string verdict = Route64Plan.LoginVerdict(after.Status, after.Url, after.Html);
+			if (verdict != null) return verdict;
 			log?.Report("route64: وارد شدید؛ بررسی تونل‌ها…");
-			string home = after.Html;
-			string listUrl = Route64Plan.FindLink(home, "tunnelbroker") ?? "/tunnelbroker/";
-			var list = await Get(listUrl);
+			string home = after.Html, lastUrl = after.Url;
+			string listUrl = Route64Plan.FindLink(home, "tunnelbroker", "tunnels", "tunnel") ?? "/tunnelbroker/";
+			var list = await Get(listUrl, lastUrl);
+			if (list.Error != null) return list.Error;
+			if (Route64Plan.HttpPageError(list.Status) is string listErr) return listErr;
+			lastUrl = list.Url;
 			string cfg = Route64Plan.ExtractConfig(list.Html);
 			if (cfg == null)
 			{
-				string show = Route64Plan.FindLink(list.Html, "show config", "config", "download");
-				if (show != null) cfg = Route64Plan.ExtractConfig((await Get(show)).Html);
+				string show = Route64Plan.FindLink(list.Html, "show config", "download config", "config", "download");
+				if (show != null)
+				{
+					var shown = await Get(show, lastUrl);
+					if (shown.Error == null && Route64Plan.HttpPageError(shown.Status) == null) { cfg = Route64Plan.ExtractConfig(shown.Html); lastUrl = shown.Url; }
+				}
 			}
 			if (cfg == null)
 			{
 				log?.Report("route64: تونل آماده نیست؛ ساخت تونل WireGuard…");
-				string addUrl = Route64Plan.FindLink(list.Html, "add tunnelbroker", "add new", "add") ?? Route64Plan.FindLink(home, "add tunnelbroker", "add");
+				string addUrl = Route64Plan.FindLink(list.Html, "add tunnelbroker", "add tunnel", "add new tunnel", "new tunnel", "create tunnel")
+					?? Route64Plan.FindLink(home, "add tunnelbroker", "add tunnel", "new tunnel", "create tunnel");
 				if (addUrl == null) return "صفحهٔ ساخت تونل route64 پیدا نشد؛ وارد کردن دستی کانفیگ پایین همین پنجره هست";
-				var add = await Get(addUrl);
+				var add = await Get(addUrl, lastUrl);
+				if (add.Error != null) return add.Error;
+				if (Route64Plan.HttpPageError(add.Status) is string addErr) return addErr;
 				string ep = null;
-				try { ep = (await http.GetStringAsync("https://api4.ipify.org")).Trim(); } catch { }
+				try
+				{
+					using var ipHttp = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+					using var ipResp = await ipHttp.GetAsync("https://api4.ipify.org", ct);
+					string seen = (await ipResp.Content.ReadAsStringAsync()).Trim();
+					if (IPAddress.TryParse(seen, out var seenIp) && seenIp.AddressFamily == AddressFamily.InterNetwork) ep = seenIp.ToString();
+				}
+				catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+				catch { }
 				var form = Route64Plan.TunnelForm(add.Html, ep);
-				string action = System.Text.RegularExpressions.Regex.Match(add.Html, "<form[^>]+action=[\"']([^\"']*)[\"']", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value;
-				var made = await Post(string.IsNullOrEmpty(action) ? addUrl : action, form);
+				if (form.Count == 0 || !form.ContainsKey("csrfmiddlewaretoken"))
+					return "فرم ساخت تونل route64 در صفحهٔ مدیر پیدا نشد؛ وارد کردن دستی کانفیگ پایین همین پنجره هست";
+				string action = Route64Plan.TunnelAction(add.Html, add.Url);
+				if (action == null) return Route64Plan.BadFormAction;
+				var made = await Send("POST", action, form, add.Url);
+				if (made.Error != null) return made.Error;
+				if (Route64Plan.HttpPageError(made.Status) is string madeErr) return madeErr;
 				cfg = Route64Plan.ExtractConfig(made.Html);
+				if (cfg == null && Route64Plan.FormHasError(made.Html))
+					return "ساخت تونل route64 از طرف مدیر رد شد (فرم خطا داد)؛ وارد کردن دستی کانفیگ پایین همین پنجره هست";
 				if (cfg == null)
 				{
-					var list2 = await Get(listUrl);
-					cfg = Route64Plan.ExtractConfig(list2.Html);
-					string show = Route64Plan.FindLink(list2.Html, "show config", "config", "download");
-					if (cfg == null && show != null) cfg = Route64Plan.ExtractConfig((await Get(show)).Html);
+					var list2 = await Get(listUrl, made.Url);
+					if (list2.Error == null && Route64Plan.HttpPageError(list2.Status) == null)
+					{
+						cfg = Route64Plan.ExtractConfig(list2.Html);
+						string show = Route64Plan.FindLink(list2.Html, "show config", "download config", "config", "download");
+						if (cfg == null && show != null)
+						{
+							var shown = await Get(show, list2.Url);
+							if (shown.Error == null && Route64Plan.HttpPageError(shown.Status) == null) cfg = Route64Plan.ExtractConfig(shown.Html);
+						}
+					}
 				}
 			}
 			if (cfg == null) return "تونل ساخته شد ولی کانفیگ از صفحهٔ مدیر خوانده نشد؛ وارد کردن دستی کانفیگ پایین همین پنجره هست";
@@ -191,6 +253,11 @@ internal static class Route64Net
 			return null;
 		}
 		catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-		catch (Exception ex) { return "رسیدن به manager.route64.org نشد (" + ex.GetType().Name + ")؛ اول یک روش دیگر را وصل کنید و دوباره بزنید"; }
+		catch (Exception ex)
+		{
+			if (Route64Plan.IsTlsFailure(ex)) return Route64Plan.TlsError;
+			if (Route64Plan.IsTimeout(ex)) return Route64Plan.TimeoutError;
+			return "رسیدن به manager.route64.org نشد (" + ex.GetType().Name + ")؛ اول یک روش دیگر را وصل کنید و دوباره بزنید";
+		}
 	}
 }
