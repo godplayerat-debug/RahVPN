@@ -141,7 +141,7 @@ internal static class SingBoxConfig
 	/// After the own-engine / app / private / foreign-exit / split / Iran rules; not in «only these through the tunnel» (other apps stay direct). 0 = off.</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false, bool ipv6Exit = false)
 	{
 		engineDns = PickEngineDns(new[] { engineDns });
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
@@ -180,7 +180,9 @@ internal static class SingBoxConfig
 		// 0.13.0-test6 field fix (Fenix 0/6, E301 x3): Mozilla's Fastly HTTPS proxy accepts CONNECT by domain (the in-method trace
 		// passed) but not by IP literal, which is what TUN traffic + DoH to 1.1.1.1 became after sing-box resolved names itself.
 		// domainProxy: sniff overrides the destination with the sniffed domain, and DoH goes to one.one.one.one by name.
-		string remoteDns = domainProxy
+		string remoteDns = ipv6Exit
+			? "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"2606:4700:4700::1111\", \"detour\": \"proxy\" }"
+			: domainProxy
 			? "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"one.one.one.one\", \"domain_resolver\": \"dns-direct\", \"detour\": \"proxy\" }"
 			: dnsViaProxyUdp
 			? "{ \"type\": \"udp\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }"
@@ -206,6 +208,9 @@ internal static class SingBoxConfig
 		// 0.12.0-cf-leak: IP / leak checks and sanctioned services keep the method's exit even on Cloudflare (CfPlan.TunnelOnly), before the cf rule
 		string cfKeep = cf ? $",\n      {{ \"domain_suffix\": {J(CfPlan.TunnelOnly)}, \"outbound\": \"proxy\" }}" : "";
 		string udpReject = udpOk || only ? "" : ",\n      { \"network\": \"udp\", \"action\": \"reject\" }";
+		// route64: خروجی IPv6 واقعی است — DNS اول AAAA می‌خواهد و IPv6 وارد TUN می‌شود (وگرنه خروجی route64 هیچ‌وقت استفاده نمی‌شود)
+		string dnsStrategy = ipv6Exit ? "prefer_ipv6" : "ipv4_only";
+		string v6Reject = ipv6Exit ? "" : ",\n      { \"ip_version\": 6, \"action\": \"reject\" }";
 		return $$"""
 {
   "log": { "level": "warn", "timestamp": true },
@@ -218,7 +223,7 @@ internal static class SingBoxConfig
     ],
     "rules": [{ {{procs}}, "server": "dns-engine" }{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}],
     "final": "{{(only ? "dns-direct" : "dns-remote")}}",
-    "strategy": "ipv4_only"
+    "strategy": "{{dnsStrategy}}"
   },
   "inbounds": [
     { "type": "tun", "tag": "tun-in", "interface_name": "{{tunName}}", "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"], "mtu": {{TunMtu}},
@@ -236,8 +241,7 @@ internal static class SingBoxConfig
       { "protocol": "dns", "action": "hijack-dns" },
       { {{procs}}, "outbound": "direct" },
       { "process_name": [{{self}}], "outbound": "proxy" },
-      { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" },
-      { "ip_version": 6, "action": "reject" },
+      { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" }{{v6Reject}},
       { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{cfKeep}}{{cfRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",

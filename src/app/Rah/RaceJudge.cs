@@ -34,7 +34,7 @@ internal sealed class RaceBudget
 	/// </remarks>
 	internal int Finalists => Full ? Math.Min(Math.Max(Level.Finalists, 2), FullFinalists) : 1;
 	internal const int FullFinalists = 3;
-	static TimeSpan Legacy(Mode mode) => TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Tor ? 180 : mode == Mode.Hybrid ? 150 : 90);
+	static TimeSpan Legacy(Mode mode) => TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Tor ? 180 : mode == Mode.Ghostunnel || mode == Mode.Route64 ? 210 : mode == Mode.Hybrid ? 150 : 90); // Ghostunnel/route64: واسط + تونل زنجیره‌ای
 
 	/// <summary>سقف سخت از «اتصال» تا انتخاب روش؛ null = بدون محدودیت.</summary>
 	internal TimeSpan? Total => Level.TotalSec > 0 ? TimeSpan.FromSeconds(Level.TotalSec) : (TimeSpan?)null;

@@ -14,13 +14,19 @@
   "ghost": "src/app/Rah/GhostPlan.cs",
   "gnet": "src/app/Rah/GhostNet.cs",
   "sing": "src/app/Rah/SingBoxConfig.cs",
-  "gforms": "src/app/Rah/GhostForms.cs"
+  "gforms": "src/app/Rah/GhostForms.cs",
+  "r64": "src/app/Rah/Route64Plan.cs",
+  "r64net": "src/app/Rah/Route64Net.cs",
+  "r64forms": "src/app/Rah/Route64Forms.cs",
+  "uitext": "src/app/Rah/UiText.cs"
  },
  "props": {
   "tor": "TorSrc",
   "fx": "FenixSrc",
   "tctl": "TorControlSrc",
-  "ghost": "GhostSrc"
+  "ghost": "GhostSrc",
+  "r64": "Route64Src",
+  "sing": "SingBoxSrc"
  },
  "mutants": [
   {
@@ -308,14 +314,14 @@
   {
    "name": "mf-names-dropped",
    "file": "mf",
-   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\" };",
+   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"route64 (خروجی IPv6 با واسط)\" };",
    "replace": " };"
   },
   {
    "name": "mode-no-fenix",
    "file": "mode",
-   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel }",
-   "replace": "Hybrid, Free, Tor, Ghostunnel }"
+   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Route64 }",
+   "replace": "Hybrid, Free, Tor, Ghostunnel, Route64 }"
   },
   {
    "name": "meth-no-bridges",
@@ -952,6 +958,138 @@
    "file": "gnet",
    "find": "int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException(\"socks atyp\");",
    "replace": "int addr = 4;"
+  },
+  {
+   "name": "r64-allowed-any",
+   "file": "r64",
+   "find": "bool allV6 = allowed.Contains",
+   "replace": "bool allV6 = true || allowed.Contains"
+  },
+  {
+   "name": "r64-ula-accepted",
+   "file": "r64",
+   "find": "return (ip.GetAddressBytes()[0] & 0xE0) == 0x20;",
+   "replace": "return true;"
+  },
+  {
+   "name": "r64-mtu-not-clamped",
+   "file": "r64",
+   "find": "c.Mtu = 1240;",
+   "replace": "c.Mtu = 1420;"
+  },
+  {
+   "name": "r64-keepalive-not-clamped",
+   "file": "r64",
+   "find": "Math.Max(10, Math.Min(25, c.KeepAlive))",
+   "replace": "c.KeepAlive"
+  },
+  {
+   "name": "r64-v4-not-blocked",
+   "file": "r64",
+   "find": "(block ? \"block\" : \"uplink\")",
+   "replace": "(block ? \"uplink\" : \"uplink\")"
+  },
+  {
+   "name": "r64-v6-via-uplink",
+   "file": "r64",
+   "find": "\\\"ip\\\": [\\\"::/0\\\"], \\\"outboundTag\\\": \\\"route64\\\"",
+   "replace": "\\\"ip\\\": [\\\"::/0\\\"], \\\"outboundTag\\\": \\\"uplink\\\""
+  },
+  {
+   "name": "r64-dns-not-via-route64",
+   "file": "r64",
+   "find": "\\\"inboundTag\\\": [\\\"dns\\\"], \\\"outboundTag\\\": \\\"route64\\\"",
+   "replace": "\\\"inboundTag\\\": [\\\"dns\\\"], \\\"outboundTag\\\": \\\"uplink\\\""
+  },
+  {
+   "name": "r64-block-dns-useip",
+   "file": "r64",
+   "find": "(block ? \"UseIPv6\" : \"UseIP\")",
+   "replace": "(block ? \"UseIP\" : \"UseIP\")"
+  },
+  {
+   "name": "r64-leak-v6-any",
+   "file": "r64",
+   "find": "if (c == null || !c.Addresses.Any(a => NormIp(a.Split('/')[0]) == v6))",
+   "replace": "if (false)"
+  },
+  {
+   "name": "r64-leak-home-ok",
+   "file": "r64",
+   "find": "if (!string.IsNullOrEmpty(homeIp) && NormIp(homeIp) == v4)",
+   "replace": "if (false && !string.IsNullOrEmpty(homeIp) && NormIp(homeIp) == v4)"
+  },
+  {
+   "name": "r64-leak-block-v4-ok",
+   "file": "r64",
+   "find": "return v4 == null",
+   "replace": "return true"
+  },
+  {
+   "name": "r64-no-ipv6exit",
+   "file": "eng",
+   "find": "ipv6Exit: c.Route64",
+   "replace": "ipv6Exit: false"
+  },
+  {
+   "name": "r64-chainup-not-watched",
+   "file": "eng",
+   "find": " && (chainUp == null || chainUp.EngineAlive)",
+   "replace": ""
+  },
+  {
+   "name": "r64-xray-key-kept",
+   "file": "eng",
+   "find": "if (Route64) Route64Net.DeleteXray();",
+   "replace": ""
+  },
+  {
+   "name": "r64-singbox-ipv4only",
+   "file": "sing",
+   "find": "\"prefer_ipv6\"",
+   "replace": "\"ipv4_only\""
+  },
+  {
+   "name": "r64-chip-wrong-mode",
+   "file": "mf",
+   "find": "(\"route64\", 12)",
+   "replace": "(\"route64\", 11)"
+  },
+  {
+   "name": "r64-methods-key-dropped",
+   "file": "meth",
+   "find": "\t\t\t\t\tcase Route64Plan.Ipv4Key: Route64Ipv4 = Route64Plan.Ipv4Mode(v.Trim()); break;\n",
+   "replace": ""
+  },
+  {
+   "name": "r64-config-not-dpapi",
+   "file": "r64net",
+   "find": "ProtectedData.Protect(Encoding.UTF8.GetBytes(text.Trim())",
+   "replace": "Encoding.UTF8.GetBytes(text.Trim()"
+  },
+  {
+   "name": "r64-leak-probe-v4only",
+   "file": "r64net",
+   "find": "\"api6.ipify.org\"",
+   "replace": "\"api4.ipify.org\""
+  },
+  {
+   "name": "r64-import-no-manager",
+   "file": "r64forms",
+   "find": "manager.route64.org",
+   "replace": "example.org"
+  },
+  {
+   "name": "r64-no-connecting-text",
+   "file": "uitext",
+   "find": "Mode.Route64 =>",
+   "replace": "Mode.Ghostunnel =>"
+  },
+  {
+   "name": "r64-chainup-not-restarted",
+   "file": "eng",
+   "find": "\t\tchainUp?.Restart(attempt);",
+   "replace": ""
   }
  ]
 }

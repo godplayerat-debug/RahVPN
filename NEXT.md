@@ -221,3 +221,24 @@ Untested on a real network:
 - Tor: auto (all built-in) + WebTunnel (manual box) transports; TorBridgePlan (BridgeDB/Moat plan, parse/validate).
 - Redacted diagnostics (DiagPlan in copy-report), CleanExitPlan scoring/stickiness, diagtest in CI unit-fenixtor.
 - Update check already existed (UpdateClient). Deferred: Hysteria2 core, Moat live fetch in app, Ghostunnel terms permission for public distribution.
+
+## route64 (local, not pushed; owner request 2026-12-26)
+- Mode 12 «route64 (خروجی IPv6 با واسط)»: user imports the WireGuard .conf from manager.route64.org (Persian step guide,
+  paste or file; Route64Forms). Config stored DPAPI only (id\route64\route64.bin); private key never logged; the xray
+  config file holding it is deleted on disconnect/failure.
+- Direct route64 handshake failed on the owner's network, so WireGuard is chained via an intermediate that relays UDP
+  (WARP wg/masque or free config race; Psiphon/Fenix are TCP-only and are NOT uplinks here). Uplink exit may be IR —
+  final exit is the route64 IPv6. xray routing by destination family: ::/0 → route64 WG (proxySettings via uplink),
+  0.0.0.0/0 → uplink or blackhole (route64.ipv4 = uplink|block, default uplink). xray DNS via route64 (dns tag);
+  block mode queries AAAA only. sing-box for this mode: dns prefer_ipv6, no ip_version-6 reject, DoH over IPv6 via proxy
+  (otherwise the IPv6 exit would never be used). Ghost/route64 legacy connect cap 210 s; chainUp watched by EngineAlive
+  and restarted with the engine (recovery). Post-TUN data check has its own TunPath.Route64 rule (IPv6 exit must be the
+  route64 address; IPv4 intermediate exit may be loc=IR, never the real IP) — the Warp rule would E203 a working tunnel.
+- Leak test before connected (E199 on real leak, E198 handshake timeout, E195 no config, E196 bad config, E197 no uplink):
+  api6.ipify.org exit must equal the assigned route64 address; api4.ipify.org must not be the user's real IP
+  (uplink mode) / must not answer (block mode). Persian logs per step.
+- Tests: fenixtortest route64 section + 22 new mutants, tuntest route64 rule + 5 mutants, killed locally;
+  freetest/cftest wiring updated; CI xray -test
+  now covers ftcfg/xray-*.json (fenix + route64 + route64-block). NOT field-tested: handshake via WARP/free uplink from
+  Iran, xray WG allowedIPs/domainStrategy on the bundled fork, sing-box prefer_ipv6 TUN path. Next: owner field test
+  with their route64 config (report only handshake/leak-test/log lines, never the config or keys), then push + full CI.

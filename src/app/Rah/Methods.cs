@@ -163,6 +163,8 @@ internal static class Methods
 	/// <summary>0.13.0-test5: کشور Ghostunnel (کد؛ "" = سنگاپور) و کلید قطع اضطراری (kill switch).</summary>
 	internal static string GhostCountry = "";
 	internal static bool KillSwitch = true;
+	/// <summary>route64: IPv4 از واسط (uplink) یا بسته (block)؛ کلید route64.ipv4.</summary>
+	internal static string Route64Ipv4 = Route64Plan.Ipv4Uplink;
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
@@ -205,6 +207,7 @@ internal static class Methods
 					case FenixPlan.CountryKey: FenixCountry = FenixPlan.NormalizeCountry(v); break;
 					case GhostPlan.CountryKey: GhostCountry = (v ?? "").Trim().ToUpperInvariant(); break;
 					case "kill.switch": KillSwitch = v.Trim() != "0"; break;
+					case Route64Plan.Ipv4Key: Route64Ipv4 = Route64Plan.Ipv4Mode(v.Trim()); break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
 					case "outline.ss": legacySs = true; break;
 					default:
@@ -240,5 +243,6 @@ internal static class Methods
 		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
 		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix
 		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5
+		.Append(Route64Plan.Ipv4Key + "=" + Route64Ipv4) // route64
 		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }

@@ -165,11 +165,28 @@ namespace Rah { static class P {
 			Ok("Accept: T1 trace via IP, DNS not yet → wait", TunCheck.Accept(TunPath.Tor, true, false, torRace, real, new Probe { Answered = true, ViaName = false, Trace = torNow }, false, 1, 5), false);
 			Is("tor window 25 s like the other single-exit methods", TunCheck.WindowMs(TunPath.Tor) == 25000);
 			string engT = Src("src/app/Rah/Engines.cs");
-			Is("wiring: PathFor gets c.Tor", engT.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor)"));
+			Is("wiring: PathFor gets c.Tor", engT.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor, c.Route64)"));
 			Is("wiring: the data check reads this tor's stream counter", engT.Contains("Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : null,")
 				&& engT.Contains("internal Task<long> TorStreamsAsync(CancellationToken ct) => Task.FromResult(torCtl?.Streams ?? -1);"));
 			Is("wiring: the control connection opens after bootstrap and closes with the engine", engT.Contains("await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)")
 				&& engT.Contains("p?.Dispose(); h?.Dispose(); torCtl?.Dispose();") && engT.Contains("p?.Dispose(); torCtl?.Dispose();"));
+		}
+
+		// route64: IPv6 exit = the assigned route64 address; IPv4 exit = the intermediate (may be loc=IR), never the real IP.
+		// The old default (Warp) rule rejected both (E203 on a working tunnel), so it has its own path.
+		Console.WriteLine("── route64: own TUN rule (IPv6 = route64 address, IPv4 = intermediate, never the real IP) ──");
+		{
+			var r64Race = T("2001:db8:64::2", "DE", "FRA"); var real = T("5.120.33.9", "IR", "IKA");
+			Is("route64 → its own path", TunCheck.PathFor(false, false, false, false, false, false, true) == TunPath.Route64
+				&& TunCheck.PathFor(true, true, true, true, true, true, true) == TunPath.Route64
+				&& TunCheck.PathFor(false, false, false, false, false, true, false) == TunPath.Tor);
+			Ok("IPv6 exit = route64 race address → pass", TunCheck.Judge(TunPath.Route64, true, false, r64Race, real, T("2001:db8:64::2", "DE"), -1, -1), true);
+			Ok("IPv6 exit ≠ route64 address (own IPv6 / other tunnel = leak) → fail", TunCheck.Judge(TunPath.Route64, true, false, r64Race, real, T("2001:db8:99::2", "DE"), -1, -1), false);
+			Is("… as an exit (leak) reason", (TunCheck.Judge(TunPath.Route64, true, false, r64Race, real, T("2001:db8:99::2", "DE"), -1, -1) ?? "").StartsWith(TunCheck.CritExit));
+			Ok("IPv4 exit = intermediate, loc=IR (same-region WARP) → pass", TunCheck.Judge(TunPath.Route64, true, false, r64Race, real, T("104.28.1.2", "IR", "IKA", "on"), -1, -1), true);
+			Ok("IPv4 exit = the user's real IP (bypassed the TUN) → fail", TunCheck.Judge(TunPath.Route64, true, false, r64Race, real, T("5.120.33.9", "IR"), -1, -1), false);
+			Ok("no answer → fail", TunCheck.Judge(TunPath.Route64, true, false, r64Race, real, null, -1, -1), false);
+			Is("route64 window 25 s", TunCheck.WindowMs(TunPath.Route64) == 25000);
 		}
 
 		var user = T("5.120.10.20", "IR", "IKA");             // IP واقعی کاربر ایرانی
@@ -658,7 +675,7 @@ namespace Rah { static class P {
 			Is("wiring: free branch traffic is not «engine direct» (it enters xray)", engF.Contains("internal bool EngineDirect => Outline && !Psiphon && !FreeBranch;") && engF.Contains("bool engineDirect = c.EngineDirect;"));
 			// REPRO (field log 2026-12-22, «کانفیگ رایگان» NL/FR, 0.12.0+4dc6dae): 24/24 answers, exit NL, still E203 — the system traffic left from a warm backup
 			Is("REPRO free xray → Psiphon rule (any exit but the user's own / Iran), not «exactly the race IP»", TunCheck.PathFor(false, false, false, false, true) == TunPath.Psiphon
-				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor)"));
+				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor, c.Route64)"));
 			var raceT = Trace.Parse("ip=217.217.212.45\nloc=NL\nwarp=off\n"); var backupT = Trace.Parse("ip=89.222.112.210\nloc=NL\nwarp=off\n"); var realT = Trace.Parse("ip=5.120.1.2\nloc=IR\nwarp=off\n");
 			Is("REPRO exit from a backup server of the same pick passes", TunCheck.Judge(TunCheck.PathFor(false, false, false, false, true), true, false, raceT, realT, backupT, -1, -1) == null);
 			Is("free: the user's own IP still fails", TunCheck.Judge(TunPath.Psiphon, true, false, raceT, realT, realT, -1, -1) != null);

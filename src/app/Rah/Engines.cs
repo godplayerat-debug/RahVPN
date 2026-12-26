@@ -182,7 +182,10 @@ internal sealed class Candidate : IDisposable
 	/// <summary>0.13.0-test5: «Ghostunnel» — خروجی غیرایرانی با واسط: اول یک روش واسط (WARP/Psiphon/کانفیگ رایگان/فنیکس) وصل می‌شود،
 	/// بعد API و اتصال Ghostunnel از داخل همان واسط (xray روی GhostPlan.Port).</summary>
 	internal readonly bool Ghost;
-	Candidate ghostUp;
+	/// <summary>route64: خروجی IPv6 با WireGuard از داخل واسط UDP (WARP/کانفیگ رایگان)؛ IPv4 از واسط یا بسته.</summary>
+	internal readonly bool Route64;
+	/// <summary>واسط روش زنجیره‌ای (Ghostunnel/route64)؛ با برنده می‌ماند و با آن بسته می‌شود.</summary>
+	Candidate chainUp;
 	/// <summary>
 	/// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as a manual exit like Psiphon / NAT64 — the xray (picked free config) this
 	/// method needs first: WARP through it (aether --upstream), the hybrid «مستقیم» part from it, or the Outline / Direct exit through it
@@ -380,6 +383,7 @@ internal sealed class Candidate : IDisposable
 		Foreign = true; // Tor never exits in Iran (ExcludeExitNodes {ir}); Mozilla's servers are abroad — both checked by the trace
 		if (kind == Mode.Tor) { Tor = true; Name = "tor"; Port = TorPlan.Port; exe = Path.Combine("tor", "tor.exe"); }
 		else if (kind == Mode.Ghostunnel) { Ghost = true; Name = "ghost"; Port = GhostPlan.Port; exe = "xray.exe"; }
+		else if (kind == Mode.Route64) { Route64 = true; Name = "route64"; Port = Route64Plan.Port; exe = "xray.exe"; }
 		else { Fenix = true; Name = "fenix"; Port = FenixPlan.Port; exe = "xray.exe"; }
 	}
 	static string TorDir => Path.Combine(Paths.Root, "id", "tor");
@@ -528,7 +532,7 @@ internal sealed class Candidate : IDisposable
 			upCts.Cancel();
 			foreach (var u in ups) if (u != winner) u.Dispose();
 			if (winner == null) { Why = Err.Note(Err.GhostApiDown, "هیچ واسطی برای رسیدن به Ghostunnel وصل نشد"); return false; }
-			ghostUp = winner;
+			chainUp = winner;
 			FreeLog?.Report($"Ghostunnel: واسط {winner.Name} وصل شد (خروجی {winner.Trace.Loc})؛ ساخت تونل Ghostunnel…");
 			Stage = "Ghostunnel: ساخت تونل از داخل واسط";
 			var (cfgText, title, code) = await GhostNet.ConnectAsync(winner.Port, FreeLog, ct);
@@ -545,13 +549,85 @@ internal sealed class Candidate : IDisposable
 			{
 				await Task.Delay(700, ct);
 				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray (Ghostunnel) بسته شد (لاگ aether-{Name}.log)"; return false; }
-				if (ghostUp.proc != null && ghostUp.proc.Exited) { Why = Err.Note(Err.GhostTransport, "واسط Ghostunnel قطع شد"); return false; }
+				if (chainUp.proc != null && chainUp.proc.Exited) { Why = Err.Note(Err.GhostTransport, "واسط Ghostunnel قطع شد"); return false; }
 				var tr = await ProbeTraceAsync(Port, 7000, ct);
 				if (tr == null) continue;
 				if (string.Equals(tr.Loc, "IR", StringComparison.OrdinalIgnoreCase)) { if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی Ghostunnel ایران بود"; return false; } continue; }
 				Trace = tr; Took = sw.Elapsed; return true;
 			}
 			Why = Err.Note(Err.GhostTransport, GhostPlan.Text(GhostPlan.TransportDown));
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+
+	/// <summary>
+	/// route64 با واسط: اتصال مستقیم روی شبکهٔ مالک دست‌دهی نگرفت، پس WireGuard از داخل واسطی که UDP رد می‌کند
+	/// (WARP ‏wg/masque یا کانفیگ رایگان؛ Psiphon و VPN فایرفاکس TCP-only‌اند) شماره می‌گیرد. خروجی واسط می‌تواند
+	/// ایران باشد؛ خروجی نهایی IPv6 ‏route64 است و با آزمون نشتی (api6/api4) ثابت می‌شود، وگرنه روش رد می‌شود.
+	/// </summary>
+	async Task<bool> RunRoute64Async(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			var cfg = Route64Net.Load();
+			if (cfg == null) { Why = Err.Note(Err.Route64NoConfig, Route64Plan.Text(Route64Plan.NoConfig) + " — «" + Route64Plan.ImportButton + "» را بزنید"); return false; }
+			foreach (var w in cfg.Warnings) FreeLog?.Report("⚠ route64: " + w);
+			FreeLog?.Report("route64: " + cfg.Summary + "؛ اتصال مستقیم جواب نداده، از داخل واسط وصل می‌شود (IPv4: " + (Methods.Route64Ipv4 == Route64Plan.Ipv4Block ? "بسته" : "از واسط") + ")");
+			var homeTask = Trace.DirectAsync(5000); // IP واقعی پیش از تونل، برای آزمون نشتی IPv4
+			var ups = new List<Candidate>
+			{
+				new Candidate("route64-up-wg", "--wg", 10891, 0),
+				new Candidate("route64-up-masque", "--masque --h2", 10895, 0),
+			};
+			if (File.Exists(Paths.Engine("xray.exe"))) ups.Add(new Candidate(true, "route64-up-free", 10893));
+			Stage = "route64: اتصال واسط";
+			FreeLog?.Report("route64: واسط‌های UDP شروع شدند (" + string.Join("، ", ups.Select(u => u.Name)) + ")؛ Psiphon/VPN فایرفاکس UDP رد نمی‌کنند و واسط این روش نیستند");
+			using var upCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+			var tasks = ups.Select(u => Task.Run(async () => (Up: u, Ok: await u.RunAsync(upCts.Token)))).ToList();
+			Candidate winner = null;
+			while (tasks.Count > 0 && sw.Elapsed.TotalSeconds < 150)
+			{
+				var done = await Task.WhenAny(tasks);
+				tasks.Remove(done);
+				var (up, ok) = await done;
+				if (ok && up.Trace != null) { winner = up; break; } // خروجی واسط می‌تواند ایران باشد؛ خروجی نهایی IPv6 ‏route64 است
+				FreeLog?.Report("route64: واسط " + up.Name + " جواب نداد" + (up.Why != null ? " — " + up.Why : ""));
+			}
+			upCts.Cancel();
+			foreach (var u in ups) if (u != winner) u.Dispose();
+			if (winner == null) { Why = Err.Note(Err.Route64NoUplink, Route64Plan.Text(Route64Plan.NoUplink)); return false; }
+			chainUp = winner;
+			FreeLog?.Report($"route64: واسط {winner.Name} وصل شد (خروجی واسط {winner.Trace.Loc})؛ دست‌دهی WireGuard با {cfg.Endpoint} از داخل واسط…");
+			Directory.CreateDirectory(Route64Net.Dir);
+			var xcfg = Route64Net.XrayFile;
+			File.WriteAllText(xcfg, Route64Plan.XrayConfig(cfg, winner.Port, Methods.Route64Ipv4), new UTF8Encoding(false));
+			lock (pl) { args = $"run -c \"{xcfg}\""; }
+			PeerNote = cfg.Summary + " • واسط " + winner.Name;
+			Stage = "route64: دست‌دهی و آزمون نشتی";
+			if (!Spawn(ct)) return false;
+			string homeIp = null;
+			try { if (await Task.WhenAny(homeTask, Task.Delay(3000, ct)) == homeTask) homeIp = homeTask.Result?.Ip; } catch (OperationCanceledException) { throw; } catch { }
+			string lastFa = null;
+			while (sw.Elapsed.TotalSeconds < 210)
+			{
+				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray (route64) بسته شد (لاگ aether-{Name}.log)"; return false; }
+				if (chainUp.proc != null && chainUp.proc.Exited) { Why = Err.Note(Err.Route64NoUplink, "واسط route64 قطع شد"); return false; }
+				var (ok, fa, v6) = await Route64Net.LeakCheckAsync(Port, cfg, homeIp, Methods.Route64Ipv4, ct);
+				if (ok)
+				{
+					FreeLog?.Report("route64: " + fa);
+					var tr = await ProbeTraceAsync(Port, 7000, ct);
+					Trace = tr != null && tr.Ip != null && tr.Ip.Contains(":") ? tr : new Trace { Ip = v6, Loc = "", Colo = "", Warp = "off" };
+					Took = sw.Elapsed; return true;
+				}
+				if (fa != lastFa) { lastFa = fa; FreeLog?.Report("route64: " + fa + "…"); }
+				// نشتی واقعی (خروجی IPv6 بیگانه یا IPv4 مستقیم) با صبر درست نمی‌شود؛ دست‌دهی ناتمام چرا
+				if (fa.Contains("نشتی") || fa.Contains("IP واقعی")) { Why = Err.Note(Err.Route64Leak, fa); return false; }
+				await Task.Delay(1500, ct);
+			}
+			Why = Err.Note(Err.Route64Handshake, Route64Plan.Text(Route64Plan.Handshake) + (lastFa != null ? " — " + lastFa : ""));
 		}
 		catch (OperationCanceledException) { }
 		return false;
@@ -785,7 +861,7 @@ internal sealed class Candidate : IDisposable
 	internal volatile bool CfFront;
 	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
 	internal string Title => CfPlan.Title(BaseTitle, CfFront);
-	internal string BaseTitle => Free ? "کانفیگ رایگان" : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => Free ? "کانفیگ رایگان" : Tor ? "Tor" : Ghost ? "Ghostunnel" : Route64 ? "route64 (IPv6)" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : " + NAT64") : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -802,6 +878,7 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.Tor) { l.Add(new Candidate(Mode.Tor)); return l; }
 		if (m == Mode.Fenix) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Fenix)); return l; }
 		if (m == Mode.Ghostunnel) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Ghostunnel)); return l; }
+		if (m == Mode.Route64) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Route64)); return l; }
 		// 0.12.0-free-configs: «کانفیگ رایگان» is one manual method (never in Auto / Foreign)
 		if (m == Mode.Free)
 		{
@@ -892,6 +969,7 @@ internal sealed class Candidate : IDisposable
 		if (Tor) return await RunTorAsync(ct);
 		if (Fenix) return await RunFenixAsync(ct);
 		if (Ghost) return await RunGhostAsync(ct);
+		if (Route64) return await RunRoute64Async(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
@@ -1228,6 +1306,7 @@ internal sealed class Candidate : IDisposable
 		if (warps != null) foreach (var w in warps) w.Restart(attempt);
 		upstream?.Restart(attempt);
 		FreeUp?.Restart(attempt); // 0.12.0-free-route
+		chainUp?.Restart(attempt); // route64/Ghostunnel: واسط زنجیره‌ای هم با موتور اصلی برمی‌گردد (همان پورت SOCKS)
 		args = EngineRecovery.RestartArgs(args, attempt);
 		Tunnel.WaitPortFree(Outline ? HelperPort : Port, 3000);
 		lock (pl)
@@ -1249,19 +1328,19 @@ internal sealed class Candidate : IDisposable
 
 	/// <summary>0.11.6: خروجی UDP را می‌برد؟ پراکسی Psiphon فقط TCP است (WARP از داخل Psiphon، یعنی Reverse، UDP را با MASQUE می‌برد).</summary>
 	/// 0.12.0-free-route: the Outline / Direct free-config exit relays through rah-outline (TCP only) → no UDP either.
-	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch && !Tor && !Fenix && !Ghost; // 0.13.0: Tor SOCKS and the HTTPS proxy carry TCP only
+	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch && !Tor && !Fenix && !Ghost; // 0.13.0: Tor SOCKS and the HTTPS proxy carry TCP only; route64 UDP را می‌برد (IPv6 با WireGuard، IPv4 از واسط یا بسته در xray)
 
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
 	internal bool EngineAlive => (Outline
 		? helper != null && !helper.Exited && (!Psiphon || (proc != null && !proc.Exited))
-		: proc != null && !proc.Exited) && (FreeUp == null || FreeUp.EngineAlive); // 0.12.0-free-route: and the free xray under it
+		: proc != null && !proc.Exited) && (FreeUp == null || FreeUp.EngineAlive) && (chainUp == null || chainUp.EngineAlive); // 0.12.0-free-route + واسط زنجیره‌ای Ghostunnel/route64
 	public void Dispose()
 	{
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
 		p?.Dispose(); h?.Dispose(); torCtl?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
-		upstream?.Dispose(); FreeUp?.Dispose(); ghostUp?.Dispose();
+		upstream?.Dispose(); FreeUp?.Dispose(); chainUp?.Dispose(); if (Route64) Route64Net.DeleteXray();
 	}
 	/// <summary>v0.11.0: هنگام قطع، اتصال مستقیم با Ctrl+C بسته می‌شود تا ciadpi حافظهٔ «راه جواب‌داده برای هر سایت» را بنویسد.</summary>
 	internal void StopGracefully()
@@ -1272,7 +1351,7 @@ internal sealed class Candidate : IDisposable
 		// v0.12.0: حالت ترکیبی هم با Ctrl+C بسته می‌شود: موتور پایان نشست (پاک شدن حافظهٔ هر سرویس) را در لاگ می‌نویسد و ciadpi حافظه‌اش را
 		if (Direct || Hybrid) h?.StopGracefully(); else h?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
-		upstream?.Dispose(); FreeUp?.Dispose();
+		upstream?.Dispose(); FreeUp?.Dispose(); chainUp?.Dispose(); if (Route64) Route64Net.DeleteXray();
 	}
 }
 
@@ -1420,7 +1499,7 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
-		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
+		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Route64) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
 		if (mode == Mode.Tor && !File.Exists(Paths.Engine(Path.Combine("tor", "tor.exe")))) throw new RahException(Err.TorMissing, @"tor\tor.exe"); // 0.13.0-tor
 		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
@@ -1838,7 +1917,7 @@ internal sealed class Tunnel : IDisposable
 				bool engineDirect = c.EngineDirect; // 0.12.0-free-route: not the free-config exit (traffic enters xray)
 				// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp، نه Psiphon
 				// 0.13.0-test3: Tor has its own rule (a T1 / race-IP exit + this tor's stream counter), and the log says «Tor», not «Warp»
-				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor);
+				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor, c.Route64); // route64: خروجی IPv6 = آدرس route64؛ IPv4 واسط می‌تواند IR باشد
 				var sb = singBox;
 				// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم.
 				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده
@@ -1958,7 +2037,7 @@ internal sealed class Tunnel : IDisposable
 		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
 		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct, recovery);
 		c.CfFront = cfUp;
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix), new UTF8Encoding(false)); }
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix, ipv6Exit: c.Route64), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();

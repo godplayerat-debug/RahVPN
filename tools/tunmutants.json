@@ -10,14 +10,14 @@
   {
    "name": "tor-path-missing",
    "file": "tc",
-   "find": "=> tor ? TunPath.Tor : hybrid ?",
-   "replace": "=> hybrid ?"
+   "find": ": tor ? TunPath.Tor : hybrid ?",
+   "replace": ": hybrid ?"
   },
   {
    "name": "tor-path-not-wired",
    "file": "eng",
-   "find": "c.Free || c.FreeBranch, c.Tor);",
-   "replace": "c.Free || c.FreeBranch);"
+   "find": "c.Free || c.FreeBranch, c.Tor, c.Route64);",
+   "replace": "c.Free || c.FreeBranch, false, c.Route64);"
   },
   {
    "name": "tor-no-counter",
@@ -70,8 +70,8 @@
   {
    "name": "tor-psiphon-rule",
    "file": "tc",
-   "find": "=> tor ? TunPath.Tor : hybrid ?",
-   "replace": "=> tor ? TunPath.Psiphon : hybrid ?"
+   "find": ": tor ? TunPath.Tor : hybrid ?",
+   "replace": ": tor ? TunPath.Psiphon : hybrid ?"
   },
   {
    "name": "tor-ctl-not-closed",
@@ -84,6 +84,36 @@
    "file": "eng",
    "find": "await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)",
    "replace": "await Task.FromResult<(TorControl, string)>((null, \"off\"))"
+  },
+  {
+   "name": "r64-tun-path-missing",
+   "file": "tc",
+   "find": "=> route64 ? TunPath.Route64 : tor ?",
+   "replace": "=> tor ?"
+  },
+  {
+   "name": "r64-tun-path-not-wired",
+   "file": "eng",
+   "find": "c.Free || c.FreeBranch, c.Tor, c.Route64);",
+   "replace": "c.Free || c.FreeBranch, c.Tor);"
+  },
+  {
+   "name": "r64-tun-v6-any-accepted",
+   "file": "tc",
+   "find": "return race != null && now.Ip == race.Ip ? null : CritExit",
+   "replace": "return null; // CritExit"
+  },
+  {
+   "name": "r64-tun-real-ip-accepted",
+   "file": "tc",
+   "find": "if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip)\n\t\t\t\t\t\treturn CritExit + \": خروجی IPv4 همان IP واقعی شما بود (از واسط نرفت)\";",
+   "replace": "if (false)\n\t\t\t\t\t\treturn CritExit + \": خروجی IPv4 همان IP واقعی شما بود (از واسط نرفت)\";"
+  },
+  {
+   "name": "r64-tun-iran-v4-rejected",
+   "file": "tc",
+   "find": "path != TunPath.Route64 && string.Equals(now.Loc, \"IR\"",
+   "replace": "string.Equals(now.Loc, \"IR\""
   }
  ]
 }

@@ -111,6 +111,11 @@ internal enum TunPath
 	/// user's own IP.
 	/// </summary>
 	Tor,
+	/// <summary>
+	/// route64: خروجی IPv6 باید دقیقاً آدرس route64 مسابقه باشد (آزمون نشتی پیش از TUN همان را ثابت کرده)؛ خروجی IPv4 از واسط
+	/// است و می‌تواند loc=IR داشته باشد (WARP هم‌منطقه) — فقط نباید IP واقعی کاربر باشد. داوری Warp این را رد می‌کرد (E203 کاذب).
+	/// </summary>
+	Route64,
 }
 
 /// <summary>یک درخواست آزمون از داخل TUN.</summary>
@@ -207,8 +212,8 @@ internal static class TunCheck
 	/// <remarks>0.12.0-free-route (field log 2026-12-22, «کانفیگ رایگان» NL/FR: 24/24 answers, exit NL, still E203 «خروجی نه IP روش برنده بود
 	/// نه وارپ»): the free xray balances the best + 3 warm backups, so the system traffic may leave from a backup server (another IP of the same
 	/// country) — the Psiphon rule (any exit that is not the user's own IP, not Iran) fits it, not «exactly the race IP».</remarks>
-	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false, bool tor = false)
-		=> tor ? TunPath.Tor : hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
+	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false, bool tor = false, bool route64 = false)
+		=> route64 ? TunPath.Route64 : tor ? TunPath.Tor : hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
 	/// <summary>0.13.0-test3: Cloudflare's trace «loc» for a Tor exit node.</summary>
 	internal const string TorExitLoc = "T1";
 	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid ? 55 : 25) * 1000;
@@ -226,7 +231,7 @@ internal static class TunCheck
 	{
 		if (now == null) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
 		bool ownIp = (path == TunPath.Engine && !nat64) || path == TunPath.Hybrid; // اتصال مستقیم بدون NAT64 / حالت ترکیبی: خروجی می‌تواند IP خود کاربر باشد
-		if (foreign && !ownIp && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return CritExit + ": خروجی ایران بود (ترافیک از تونل نرفت)";
+		if (foreign && !ownIp && path != TunPath.Route64 && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return CritExit + ": خروجی ایران بود (ترافیک از تونل نرفت)";
 		switch (path)
 		{
 			case TunPath.Hybrid:
@@ -263,6 +268,17 @@ internal static class TunCheck
 					// (control port did not open): only a T1 exit is accepted, not the race IP alone.
 					if (conns0 < 0 && conns1 < 0) return t1 ? null : CritEngine + ": شمارندهٔ جریان‌های Tor خوانده نشد";
 					return EngineCheck(conns0, conns1);
+				}
+			case TunPath.Route64:
+				{
+					// IPv6: only the assigned route64 address (the race/leak-test exit) proves system traffic took the tunnel;
+					// any other IPv6 is the user's own or another tunnel (leak). IPv4: the intermediate's exit, which may
+					// legitimately be loc=IR (same-region WARP) — it just must not be the user's real IP.
+					if (now.Ip != null && now.Ip.Contains(":"))
+						return race != null && now.Ip == race.Ip ? null : CritExit + ": خروجی IPv6 آدرس route64 نبود (ترافیک از تونل نرفت)";
+					if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip)
+						return CritExit + ": خروجی IPv4 همان IP واقعی شما بود (از واسط نرفت)";
+					return null;
 				}
 			default:
 				if ((race != null && now.Ip == race.Ip) || now.IsWarp) return null;

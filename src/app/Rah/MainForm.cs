@@ -121,7 +121,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
 		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)" }; // 0.13.0-test5: Ghostunnel = 11
+		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)", "route64 (خروجی IPv6 با واسط)" }; // 0.13.0-test5: Ghostunnel = 11؛ route64 = 12
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
@@ -141,7 +141,7 @@ internal sealed class MainForm : Form
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
-	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc; readonly ComboBox torCombo, fxCountry, fxAcct; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded;
+	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, r64Lbl, r64Desc, r64Ipv4Lbl, r64Ipv4Desc; readonly ComboBox torCombo, fxCountry, fxAcct, r64Ipv4; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, r64Import; bool torShown, torBrShown, fxShown, ghShown, r64Shown, fxCountriesLoaded;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -369,13 +369,13 @@ internal sealed class MainForm : Form
 		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1), ("Tor", 9), ("VPN فایرفاکس", 10), ("Ghostunnel", 11) }; // 0.13.0-test5
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1), ("Tor", 9), ("VPN فایرفاکس", 10), ("Ghostunnel", 11), ("route64", 12) }; // 0.13.0-test5؛ route64 = 12
 		chips = new Chip[chipDefs.Length];
-		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5, c2 = (W - 36 - 16) / 3;
+		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
-			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c2 + 8), 610, c2, 34);
+			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c4 + 8), 610, c4, 34); // route64: ردیف سوم چهار تراشه
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
@@ -448,6 +448,13 @@ internal sealed class MainForm : Form
 		ghLogin = new Button { Text = GhostPlan.SignInButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		ghLogin.FlatAppearance.BorderColor = Theme.Line; ghLogin.Click += async (s, e) => await GhostSignInAsync(); Controls.Add(ghLogin);
 		ghDesc = OD();
+		r64Lbl = OL("کانفیگ route64");
+		r64Import = new Button { Text = Route64Plan.ImportButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		r64Import.FlatAppearance.BorderColor = Theme.Line; r64Import.Click += (s, e) => { if (Route64Forms.Ask(this, new Progress<string>(Log))) UpdateRegion(); }; Controls.Add(r64Import);
+		r64Desc = OD();
+		r64Ipv4Lbl = OL("IPv4");
+		r64Ipv4 = OptCombo(new Rectangle(cx, 0, cw2, 30), Route64Plan.Ipv4Options); r64Ipv4Desc = OD();
+		r64Ipv4.SelectedIndexChanged += (s, e) => Route64Ipv4Changed();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -739,7 +746,7 @@ internal sealed class MainForm : Form
 		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
-		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc }); // 0.13.0-test5
+		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, r64Lbl, r64Import, r64Desc, r64Ipv4Lbl, r64Ipv4, r64Ipv4Desc }); // 0.13.0-test5؛ route64
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -795,7 +802,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
-			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc }) c.Top = 0; // 0.13.0-test5
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, r64Lbl, r64Import, r64Desc, r64Ipv4Lbl, r64Ipv4, r64Ipv4Desc }) c.Top = 0; // 0.13.0-test5؛ route64
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -825,6 +832,7 @@ internal sealed class MainForm : Form
 		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
 		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
 		if (ghLogin != null && ghShown) Row(ghLbl, ghLogin, ghDesc); // 0.13.0-test5
+		if (r64Import != null && r64Shown) { Row(r64Lbl, r64Import, r64Desc); Row(r64Ipv4Lbl, r64Ipv4, r64Ipv4Desc); } // route64
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
 	}
@@ -1180,6 +1188,7 @@ internal sealed class MainForm : Form
 					var o = Methods.Find(rk == "hybrid.direct" ? Methods.HybridDirectRoutes : Methods.WarpRoutes, Methods.Route(rk));
 					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : o.Id == Methods.FreeRoute ? " • کشور کانفیگ رایگان: " + FreeConfig.Title(Methods.FreeCountry) : ""));
 				}
+				if ((Mode)mi == Mode.Route64) Log("route64: خروجی IPv6 با WireGuard از داخل واسط UDP؛ IPv4 " + (Methods.Route64Ipv4 == Route64Plan.Ipv4Block ? "بسته" : "از واسط") + "؛ آزمون نشتی پیش از اتصال");
 				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
@@ -1704,6 +1713,15 @@ internal sealed class MainForm : Form
 			ghShown = ghLogin != null && m == Mode.Ghostunnel;
 			if (ghShown) { bool inn = GhostNet.SignedIn; ghLogin.Text = inn ? "خروج از حساب Ghostunnel" : GhostPlan.SignInButton; ghDesc.Text = inn ? "وارد شده‌اید" + (GhostNet.LastQuota != null ? " — " + GhostNet.LastQuota : "") + "؛ «اتصال» را بزنید (واسط خودکار وصل می‌شود)" : "اول RahVPN یا VPN خارجی را وصل کنید، بعد وارد شوید"; }
 			if (ghLogin != null) ghLbl.Visible = ghLogin.Visible = ghDesc.Visible = ghShown;
+			r64Shown = r64Import != null && m == Mode.Route64;
+			if (r64Shown)
+			{
+				var rcfg = Route64Net.Load();
+				r64Desc.Text = rcfg != null ? rcfg.Summary + "؛ «اتصال» را بزنید (واسط خودکار وصل می‌شود)" : "از manager.route64.org کانفیگ WireGuard بگیرید و وارد کنید";
+				var ropt = Methods.Find(Route64Plan.Ipv4Options, Methods.Route64Ipv4);
+				r64Ipv4.SelectedItem = ropt; r64Ipv4Desc.Text = ropt.Hint; optTip.SetToolTip(r64Ipv4Desc, ropt.Desc);
+			}
+			if (r64Import != null) r64Lbl.Visible = r64Import.Visible = r64Desc.Visible = r64Ipv4Lbl.Visible = r64Ipv4.Visible = r64Ipv4Desc.Visible = r64Shown;
 		}
 		finally { optLoading = was; }
 	}
@@ -1803,6 +1821,16 @@ internal sealed class MainForm : Form
 		finally { ghLogin.Enabled = true; UpdateRegion(); }
 	}
 
+	/// <summary>route64: IPv4 از واسط یا بسته (methods.txt route64.ipv4؛ از اتصال بعدی).</summary>
+	void Route64Ipv4Changed()
+	{
+		if (optLoading || loading || r64Ipv4 == null) return;
+		Methods.Route64Ipv4 = (r64Ipv4.SelectedItem as Opt)?.Id ?? Route64Plan.Ipv4Uplink;
+		Methods.Save();
+		Log("route64: IPv4 " + (Methods.Route64Ipv4 == Route64Plan.Ipv4Block ? "بسته است (فقط IPv6)" : "از واسط می‌رود") + " (از اتصال بعدی)");
+		UpdateRegion();
+	}
+
 	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» changed (methods.txt free.country; from the next connection).</summary>
 	void FreeChanged()
 	{
@@ -1833,7 +1861,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Append(fxCountry).Append(fxAcct).Append(fxQuota).Append(fxRemove).Append(ghLogin).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Append(fxCountry).Append(fxAcct).Append(fxQuota).Append(fxRemove).Append(ghLogin).Append(r64Import).Append(r64Ipv4).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{
