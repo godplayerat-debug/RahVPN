@@ -565,7 +565,7 @@ namespace Rah
 			Ok("route64 config DPAPI only, leak probes api6/api4, key never logged", r64net.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(text.Trim())")
 				&& r64net.Contains("\"api6.ipify.org\"") && r64net.Contains("\"api4.ipify.org\"") && r64net.Contains("DeleteXray")
 				&& !System.Text.RegularExpressions.Regex.IsMatch(r64net + r64forms, @"Report\([^;]*PrivateKey"));
-			Ok("route64 import page: manager steps, file, delete, themed", r64forms.Contains("manager.route64.org") && r64forms.Contains("Add tunnelbroker")
+			Ok("route64 import page: manager steps, file, delete, themed", r64forms.Contains("manager.route64.org") && r64forms.Contains("نام کاربری / ایمیل") && r64forms.Contains("Route64Plan.LoginButton")
 				&& r64forms.Contains("OpenFileDialog") && r64forms.Contains("حذف کانفیگ ذخیره‌شده") && r64forms.Contains("Theme.Bg")
 				&& r64forms.Contains("Route64Plan.Parse(box.Text)"));
 			if (!string.IsNullOrEmpty(outDir))
