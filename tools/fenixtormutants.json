@@ -218,8 +218,8 @@
   {
    "name": "fx-country-case",
    "file": "fx",
-   "find": "\t\tcc = (cc ?? \"\").Trim().ToUpperInvariant();\n\t\treturn",
-   "replace": "\t\tcc = (cc ?? \"\").Trim();\n\t\treturn"
+   "find": "if (v.Length == 2 && v.All(c => c >= 'a' && c <= 'z')) return v.ToUpperInvariant();",
+   "replace": "if (v.Length == 2 && v.All(c => c >= 'a' && c <= 'z')) return v;"
   },
   {
    "name": "fx-pick-null-on-miss",
@@ -488,7 +488,7 @@
   {
    "name": "fnet-refresh-no-signout",
    "file": "fnet",
-   "find": "if (FenixPlan.RefreshSignedOut(st)) { SignOut(); return (null, FenixPlan.LoginNeeded); }",
+   "find": "if (FenixPlan.RefreshSignedOut(st)) { RemoveAccount(a.Id); return (null, FenixPlan.LoginNeeded); }",
    "replace": ""
   },
   {

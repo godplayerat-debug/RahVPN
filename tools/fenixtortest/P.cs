@@ -471,6 +471,9 @@ namespace Rah
 			string gnet = Src(root, "src/app/Rah/GhostNet.cs");
 			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*uplinkPort").Count == 2 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
+			// پاسخ SOCKS5 واسط: طول نشانی مقصد بر اساس atyp (IPv4=4، نام=طول+نام، IPv6=16) و بعد ۲ بایت پورت خوانده می‌شود
+			Ok("ghost socks reply atyp lengths", gnet.Contains("int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException(\"socks atyp\");")
+				&& gnet.Contains("if (addr < 0)") && gnet.Contains("addr = buf[0];") && gnet.Contains("await ReadN(s, buf, addr + 2, t);"));
 			Ok("fenix country+accounts wiring", form.Contains("fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.MozillaPick))") && form.Contains("FenixPlan.Countries(servers)")
 				&& form.Contains("FenixNet.SwitchAccount(accts[i].Id)") && form.Contains("FenixNet.RefreshQuotasAsync") && form.Contains("FenixNet.RemoveAccount(id)")
 				&& eng.Contains("FenixNet.LatenciesAsync(servers, ct)") && eng.Contains("FenixPlan.Pick(servers, Methods.FenixCountry, lat)")
