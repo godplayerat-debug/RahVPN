@@ -234,7 +234,9 @@ func TestDirectRememberAfterFirstStrategyFails(t *testing.T) {
 	if err := helloThrough(listen, dst); err != nil {
 		t.Fatalf("run 1: %v\n%s", err, out)
 	}
-	time.Sleep(500 * time.Millisecond)
+	// give ciadpi time to register the success internally before Ctrl+C;
+	// on a loaded CI runner 500 ms proved too short and the memory was lost
+	time.Sleep(3 * time.Second)
 	if srv.blocked.Load() < 1 || srv.passed.Load() < 1 {
 		t.Fatalf("run 1: blocked=%d passed=%d (want first try reset, then success via group 1)\n%s", srv.blocked.Load(), srv.passed.Load(), out)
 	}
