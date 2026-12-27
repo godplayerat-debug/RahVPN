@@ -575,7 +575,7 @@ namespace Rah
 			Ok("ghost settings round trip", Methods.GhostCountry == "DE" && Methods.GhostTransport == "amneziawg"
 				&& Methods.Lines().Contains("ghost.country=DE") && Methods.Lines().Contains("ghost.transport=amneziawg"));
 			Methods.Apply(new[] { "ghost.country=", "ghost.transport=auto" });
-			Ok("ghost in supported-method lists", Methods.Branches.Any(o => o.Id == "ghost") && Methods.DirectModeBranches.Any(o => o.Id == "ghost")
+			Ok("ghost in supported-method lists", meth.Split(new[] { "new(GhostPlan.Id," }, StringSplitOptions.None).Length >= 5 && Methods.Branches.Any(o => o.Id == "ghost") && Methods.DirectModeBranches.Any(o => o.Id == "ghost")
 				&& Methods.WarpRoutes.Any(o => o.Id == "ghost") && Methods.HybridDirectRoutes.Any(o => o.Id == "ghost"));
 			string gnet2 = Src(root, "src/app/Rah/GhostNet.cs");
 			Ok("ghost wiring: quota/countries static, branch + warp-through-ghost, settings rows",

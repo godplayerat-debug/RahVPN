@@ -72,7 +72,7 @@ $mutants = [ordered]@{
   'direct-resolver-local' = @('sb', '"tag": "direct", "domain_resolver": "dns-engine"', '"tag": "direct", "domain_resolver": "dns-local"')
   'fakeip-before-split-ir' = @('sb', 'string dnsTail = (only ? "" : splitDnsRules) + (irDns.Length > 0 ? ", " + irDns : "") + fakeDnsRule + selfDns + (only ? splitDnsRules : "");', 'string dnsTail = fakeDnsRule + selfDns + splitDnsRules + (irDns.Length > 0 ? ", " + irDns : "");')
   'nat64-exclude-dropped' = @('sb', 'string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ?', 'string exclude = false ?')
-  'fenix-doh-ip-literal' = @('sb', "`t`t`t: domainProxy", "`t`t`t: false")
+  'fenix-doh-ip-literal' = @('sb', 'string remoteDns = domainProxy', 'string remoteDns = false')
   'stall-repair-on-one-failure' = @('health', '		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure', '		// one quiet failure')
 }
 $bad = 0
