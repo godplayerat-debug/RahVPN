@@ -265,7 +265,7 @@ $mutants = [ordered]@{
   'nat64-bpb-no-window' = @('eng', 'onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }', 'onGateway: (cc, o) => n64Board.Set(cc, o)); }')
   'warpscout-no-window' = @('eng', 'Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }', 'Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr)); }')
   'bpb-first-stale' = @('eng', 'Candidate.Bpb = null; Candidate.BpbFirst = null;', 'Candidate.Bpb = null;')
-  'tun-v6-only-outline' = @('eng', 'Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass());', 'Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null);')
+  'tun-v6-only-outline' = @('eng', 'Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass(),', 'Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null,')
   'tun-v6-no-hybrid-warps' = @('eng', 'foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(', 'foreach (var x in new[] { this }.Concat(')
   'tun-v6-no-bpb-endpoints' = @('eng', 'bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray();', '')
   'tun-v6-stale-bpb-endpoints' = @('eng', 'if (OnBpb) bpbEps = null;', '')

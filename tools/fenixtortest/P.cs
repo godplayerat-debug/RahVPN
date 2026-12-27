@@ -593,6 +593,8 @@ namespace Rah
 			Ok("route64 login: password only over https to manager itself; TLS error distinct",
 				Route64Plan.IsHttpsManager("https://manager.route64.org/account/login/")
 				&& !Route64Plan.IsHttpsManager("http://manager.route64.org/account/login/")
+				// http روی پورت 443 هم رد است: چک scheme جدا از چک پورت است، وگرنه ریدایرکت به http:443 رمز را لو می‌دهد
+				&& !Route64Plan.IsHttpsManager("http://manager.route64.org:443/account/login/")
 				&& !Route64Plan.IsHttpsManager("https://evil.example/account/login/")
 				&& !Route64Plan.IsHttpsManager("/account/login/") && !Route64Plan.IsHttpsManager(null)
 				&& Route64Plan.IsTlsFailure("HttpRequestException: AuthenticationException certificate")
@@ -619,6 +621,8 @@ namespace Rah
 				Route64Plan.LoginAction(r64loginHtml, Route64Plan.LoginUrl) == "https://manager.route64.org/account/login/"
 				&& Route64Plan.LoginAction("<form action=\"https://evil.example/account/login/\"><input type=\"password\" name=\"password\"></form>", Route64Plan.LoginUrl) == null
 				&& Route64Plan.LoginAction("<form action=\"http://manager.route64.org/account/login/\"><input type=\"password\" name=\"password\"></form>", Route64Plan.LoginUrl) == null
+				&& Route64Plan.LoginAction("<form action=\"http://manager.route64.org:443/account/login/\"><input type=\"password\" name=\"password\"></form>", Route64Plan.LoginUrl) == null
+				&& Route64Plan.ResolveManager(Route64Plan.LoginUrl, "http://manager.route64.org:443/account/login/") == null
 				&& Route64Plan.LoginAction("<form><input type=\"password\" name=\"password\"></form>", Route64Plan.LoginUrl) == Route64Plan.LoginUrl
 				&& Route64Plan.TunnelAction("<form action=\"/tunnelbroker/add/\"><input name=\"remote_endpoint\"></form>", "https://manager.route64.org/tunnelbroker/add/") == "https://manager.route64.org/tunnelbroker/add/"
 				&& Route64Plan.TunnelAction("<form action=\"https://evil.example/tunnelbroker/add/\"><input name=\"remote_endpoint\"></form>", "https://manager.route64.org/tunnelbroker/add/") == null
