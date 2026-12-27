@@ -1086,7 +1086,7 @@
   {
    "name": "ghost-transport-pref-ignored",
    "file": "ghost",
-   "find": "return pref == \"auto\" ? TransportOrder : new[] { pref };",
+   "find": "return pref == \"auto\" ? TransportOrder : pref == DirectReality ? new[] { \"reality\" } : new[] { pref };",
    "replace": "return TransportOrder;"
   },
   {
