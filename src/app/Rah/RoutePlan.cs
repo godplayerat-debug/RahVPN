@@ -13,6 +13,8 @@ internal sealed class PlanItem
 	internal string Fallback;
 	/// <summary>0.12.0-free-route: SOCKS port of the «کانفیگ رایگان» xray this aether dials through (--upstream), 0 = none.</summary>
 	internal int FreePort;
+	/// <summary>SOCKS port of the Ghostunnel xray this aether dials through (--upstream), 0 = none.</summary>
+	internal int GhostPort;
 	/// <summary>WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon.</summary>
 	internal bool Reverse => IsReverse(Args);
 	internal static bool IsReverse(string args) => (" " + args + " ").Contains(" --psiphon-reverse ");
@@ -40,6 +42,8 @@ internal static class RoutePlan
 	/// Never in «خودکار» (the pick fetches public lists and tests dozens of servers).
 	/// </summary>
 	internal const string FreeId = "free"; // = Methods.FreeRoute
+	internal const string GhostId = "ghost"; // = GhostPlan.Id
+	internal const int GhostWarpPort = 10825, GhostWarpXrayPort = 10889, HybridGhostWarpXrayPort = 10899, HybridUpGhostPort = 10875;
 	internal const int FreeWarpPort = 10824, FreeWarpXrayPort = 10892, HybridFreeWarpXrayPort = 10894, HybridUpFreePort = 10874;
 	/// <summary>0.12.0-free-route: aether args of WARP through a free config (MASQUE over HTTP/2 is TCP, so any free config carries it).</summary>
 	internal static string FreeUpstream(int xrayPort) => $"--masque --h2 --upstream socks5://127.0.0.1:{xrayPort}";
@@ -78,7 +82,7 @@ internal static class RoutePlan
 	/// انتخاب کرده، قبلاً باز هم «مستقیم ✓» نشان داده می‌شد.
 	/// </summary>
 	internal static string HybridDirectLabel(string upstreamName) => upstreamName == null ? "مستقیم"
-		: upstreamName.EndsWith("-nat64") ? "NAT64 (به‌جای مستقیم)" : upstreamName.EndsWith("-free") ? "کانفیگ رایگان (به‌جای مستقیم)" : "Psiphon (به‌جای مستقیم)";
+		: upstreamName.EndsWith("-nat64") ? "NAT64 (به‌جای مستقیم)" : upstreamName.EndsWith("-free") ? "کانفیگ رایگان (به‌جای مستقیم)" : upstreamName.EndsWith("-ghost") ? "Ghostunnel (به‌جای مستقیم)" : "Psiphon (به‌جای مستقیم)";
 	/// <summary>همان برای خط «✓ … وصل شد» مسابقه.</summary>
 	internal static string RaceNote(bool outline, bool psiphon, bool nat64Active, string gateway)
 		=> !outline ? "" : psiphon ? " — Psiphon از راهبرد عبور" + (nat64Active ? $" (رسیدن به Psiphon از دروازهٔ NAT64 {gateway})" : "")
@@ -91,6 +95,7 @@ internal static class RoutePlan
 		var l = new List<PlanItem>();
 		// 0.12.0-free-route: «WARP از داخل کانفیگ رایگان» — only when chosen (never in «خودکار»); without xray.exe → «خودکار»
 		if (sel == FreeId && hasFree) { l.Add(new PlanItem("warp-via-free", FreeUpstream(FreeWarpXrayPort), FreeWarpPort) { FreePort = FreeWarpXrayPort }); return l; }
+		if (sel == GhostId && hasFree) { l.Add(new PlanItem("warp-via-ghost", FreeUpstream(GhostWarpXrayPort), GhostWarpPort) { GhostPort = GhostWarpXrayPort }); return l; }
 		if (sel != "direct" && sel != "nat64" && sel != "psiphon") sel = "auto";
 		if (sel == "auto" || sel == "direct")
 		{
@@ -142,6 +147,9 @@ internal static class RoutePlan
 			case FreeId: // 0.12.0-free-route
 				if (hasFree) { l.Add(new PlanItem("hybrid-warp-via-free", FreeUpstream(HybridFreeWarpXrayPort), p[0]) { FreePort = HybridFreeWarpXrayPort }); break; }
 				goto default;
+			case GhostId:
+				if (hasFree) { l.Add(new PlanItem("hybrid-warp-via-ghost", FreeUpstream(HybridGhostWarpXrayPort), p[0]) { GhostPort = HybridGhostWarpXrayPort }); break; }
+				goto default;
 			default: // auto / direct: دو موتور مثل قبل؛ خودکار با IPv6 یک WireGuard روی NAT64 (fi) هم اضافه می‌کند
 				l.Add(new PlanItem("hybrid-wg", "--wg", p[0])); l.Add(new PlanItem("hybrid-masque", "--masque --h2", p[1]));
 				if (sel != "direct" && v6) l.Add(new PlanItem("hybrid-wg-nat64-fi", WgN64(1), p[2]));
@@ -160,6 +168,7 @@ internal static class RoutePlan
 		var l = new List<string>();
 		if (autoMode) sel = "legacy";
 		else if (sel == FreeId) { l.Add("free"); return l; } // 0.12.0-free-route: only the free-config branch (through this engine's bypass)
+		else if (sel == GhostId) { l.Add("ghost"); return l; } // Ghostunnel exit through this engine's bypass
 		else if (sel != "direct" && sel != "psiphon" && sel != "nat64") sel = "race";
 		if (sel == "race" || sel == "direct") l.Add("pure");
 		if (v6 && (sel == "race" || sel == "nat64" || sel == "legacy")) l.Add("nat64");
@@ -184,6 +193,7 @@ internal static class RoutePlan
 		"nat64" => new PlanItem("hybrid-up-nat64", "-tls auto -dns auto", HybridUpNat64Port),
 		"psiphon" when hasPsiphon => new PlanItem("hybrid-up-psiphon", "--psiphon-only", HybridUpPsiphonPort, 0, Blank(region)),
 		FreeId => new PlanItem("hybrid-up-free", "", HybridUpFreePort) { FreePort = HybridUpFreePort }, // 0.12.0-free-route: xray itself is the upstream
+		GhostId => new PlanItem("hybrid-up-ghost", "", HybridUpGhostPort) { GhostPort = HybridUpGhostPort }, // Ghostunnel xray itself is the upstream
 		_ => null,
 	};
 

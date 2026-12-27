@@ -15,9 +15,6 @@
   "gnet": "src/app/Rah/GhostNet.cs",
   "sing": "src/app/Rah/SingBoxConfig.cs",
   "gforms": "src/app/Rah/GhostForms.cs",
-  "r64": "src/app/Rah/Route64Plan.cs",
-  "r64net": "src/app/Rah/Route64Net.cs",
-  "r64forms": "src/app/Rah/Route64Forms.cs",
   "uitext": "src/app/Rah/UiText.cs",
   "cfg": "tools/cfgtest/P.cs"
  },
@@ -26,7 +23,6 @@
   "fx": "FenixSrc",
   "tctl": "TorControlSrc",
   "ghost": "GhostSrc",
-  "r64": "Route64Src",
   "sing": "SingBoxSrc"
  },
  "mutants": [
@@ -311,18 +307,6 @@
    "file": "mf",
    "find": "MessageBox.Show(this, FenixPlan.SignInWarning,",
    "replace": "MessageBox.Show(this, \"\","
-  },
-  {
-   "name": "mf-names-dropped",
-   "file": "mf",
-   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"route64 (خروجی IPv6 با واسط)\" };",
-   "replace": " };"
-  },
-  {
-   "name": "mode-no-fenix",
-   "file": "mode",
-   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Route64 }",
-   "replace": "Hybrid, Free, Tor, Ghostunnel, Route64 }"
   },
   {
    "name": "meth-no-bridges",
@@ -961,180 +945,6 @@
    "replace": "int addr = 4;"
   },
   {
-   "name": "r64-allowed-any",
-   "file": "r64",
-   "find": "bool allV6 = allowed.Contains",
-   "replace": "bool allV6 = true || allowed.Contains"
-  },
-  {
-   "name": "r64-ula-accepted",
-   "file": "r64",
-   "find": "return (ip.GetAddressBytes()[0] & 0xE0) == 0x20;",
-   "replace": "return true;"
-  },
-  {
-   "name": "r64-mtu-not-clamped",
-   "file": "r64",
-   "find": "c.Mtu = 1240;",
-   "replace": "c.Mtu = 1420;"
-  },
-  {
-   "name": "r64-keepalive-not-clamped",
-   "file": "r64",
-   "find": "Math.Max(10, Math.Min(25, c.KeepAlive))",
-   "replace": "c.KeepAlive"
-  },
-  {
-   "name": "r64-v4-not-blocked",
-   "file": "r64",
-   "find": "(block ? \"block\" : \"uplink\")",
-   "replace": "(block ? \"uplink\" : \"uplink\")"
-  },
-  {
-   "name": "r64-v6-via-uplink",
-   "file": "r64",
-   "find": "\\\"ip\\\": [\\\"::/0\\\"], \\\"outboundTag\\\": \\\"route64\\\"",
-   "replace": "\\\"ip\\\": [\\\"::/0\\\"], \\\"outboundTag\\\": \\\"uplink\\\""
-  },
-  {
-   "name": "r64-dns-not-via-route64",
-   "file": "r64",
-   "find": "\\\"inboundTag\\\": [\\\"dns\\\"], \\\"outboundTag\\\": \\\"route64\\\"",
-   "replace": "\\\"inboundTag\\\": [\\\"dns\\\"], \\\"outboundTag\\\": \\\"uplink\\\""
-  },
-  {
-   "name": "r64-block-dns-useip",
-   "file": "r64",
-   "find": "(block ? \"UseIPv6\" : \"UseIP\")",
-   "replace": "(block ? \"UseIP\" : \"UseIP\")"
-  },
-  {
-   "name": "r64-leak-v6-any",
-   "file": "r64",
-   "find": "if (c == null || !c.Addresses.Any(a => NormIp(a.Split('/')[0]) == v6))",
-   "replace": "if (false)"
-  },
-  {
-   "name": "r64-leak-home-ok",
-   "file": "r64",
-   "find": "if (!string.IsNullOrEmpty(homeIp) && NormIp(homeIp) == v4)",
-   "replace": "if (false && !string.IsNullOrEmpty(homeIp) && NormIp(homeIp) == v4)"
-  },
-  {
-   "name": "r64-leak-block-v4-ok",
-   "file": "r64",
-   "find": "return v4 == null",
-   "replace": "return true"
-  },
-  {
-   "name": "r64-no-ipv6exit",
-   "file": "eng",
-   "find": "ipv6Exit: c.Route64",
-   "replace": "ipv6Exit: false"
-  },
-  {
-   "name": "r64-chainup-not-watched",
-   "file": "eng",
-   "find": " && (chainUp == null || chainUp.EngineAlive)",
-   "replace": ""
-  },
-  {
-   "name": "r64-xray-key-kept",
-   "file": "eng",
-   "find": "if (Route64) Route64Net.DeleteXray();",
-   "replace": ""
-  },
-  {
-   "name": "r64-singbox-ipv4only",
-   "file": "sing",
-   "find": "\"prefer_ipv6\"",
-   "replace": "\"ipv4_only\""
-  },
-  {
-   "name": "r64-chip-wrong-mode",
-   "file": "mf",
-   "find": "(\"route64\", 12)",
-   "replace": "(\"route64\", 11)"
-  },
-  {
-   "name": "r64-methods-key-dropped",
-   "file": "meth",
-   "find": "\t\t\t\t\tcase Route64Plan.Ipv4Key: Route64Ipv4 = Route64Plan.Ipv4Mode(v.Trim()); break;\n",
-   "replace": ""
-  },
-  {
-   "name": "r64-config-not-dpapi",
-   "file": "r64net",
-   "find": "ProtectedData.Protect(Encoding.UTF8.GetBytes(text.Trim())",
-   "replace": "Encoding.UTF8.GetBytes(text.Trim()"
-  },
-  {
-   "name": "r64-leak-probe-v4only",
-   "file": "r64net",
-   "find": "\"api6.ipify.org\"",
-   "replace": "\"api4.ipify.org\""
-  },
-  {
-   "name": "r64-import-no-manager",
-   "file": "r64forms",
-   "find": "manager.route64.org",
-   "replace": "example.org"
-  },
-  {
-   "name": "r64-no-connecting-text",
-   "file": "uitext",
-   "find": "Mode.Route64 =>",
-   "replace": "Mode.Ghostunnel =>"
-  },
-  {
-   "name": "r64-chainup-not-restarted",
-   "file": "eng",
-   "find": "\t\tchainUp?.Restart(attempt);",
-   "replace": ""
-  },
-  {
-   "name": "r64-address-prefix-kept",
-   "file": "r64",
-   "find": "c.Addresses.Select(a => J(HostAddress(a)))",
-   "replace": "c.Addresses.Select(J)"
-  },
-  {
-   "name": "r64-autologin-no-wireguard-pick",
-   "file": "r64",
-   "find": "o.Text.IndexOf(\"wireguard\"",
-   "replace": "o.Text.IndexOf(\"gre\""
-  },
-  {
-   "name": "r64-autologin-no-config-extract",
-   "file": "r64",
-   "find": "return Parse(text).Cfg != null ? text : null;",
-   "replace": "return null;"
-  },
-  {
-   "name": "r64-autologin-no-csrf",
-   "file": "r64net",
-   "find": "Route64Plan.LoginForm(login.Html, user, password)",
-   "replace": "new Dictionary<string, string>()"
-  },
-  {
-   "name": "r64-login-http-allowed",
-   "file": "r64",
-   "find": "u.Scheme == Uri.UriSchemeHttps",
-   "replace": "true"
-  },
-  {
-   "name": "r64-login-any-host",
-   "file": "r64",
-   "find": "u.Host == \"manager.route64.org\"",
-   "replace": "true"
-  },
-  {
-   "name": "r64-tls-error-not-distinct",
-   "file": "r64net",
-   "find": "if (Route64Plan.IsTlsFailure(ex)) return Route64Plan.TlsError;",
-   "replace": ""
-  },
-  {
    "name": "yml-xray-old-url",
    "file": "yml",
    "find": "https://github.com/bia-pain-bache/BPB-Warp-Scanner/releases/download/v1.1.1/BPB-Warp-Scanner-windows-amd64.zip",
@@ -1169,204 +979,6 @@
    "file": "cfg",
    "find": "udpOk: false, killSwitch: true, domainProxy: true",
    "replace": "udpOk: false, domainProxy: true"
-  },
-  {
-   "name": "r64-loginform-no-bid-ls",
-   "file": "r64",
-   "find": "if (bid != null) d[\"bid_ls\"] = bid;",
-   "replace": "if (bid != null) d[\"bid_ls\"] = \"\";"
-  },
-  {
-   "name": "r64-loginform-wrong-form",
-   "file": "r64",
-   "find": "string body = form?.Body ?? \"\";",
-   "replace": "string body = html ?? \"\";"
-  },
-  {
-   "name": "r64-loginform-login-not-trimmed",
-   "file": "r64",
-   "find": "d[\"login\"] = (user ?? \"\").Trim();",
-   "replace": "d[\"login\"] = user ?? \"\";"
-  },
-  {
-   "name": "r64-loginform-no-remember",
-   "file": "r64",
-   "find": "d[\"remember\"] = string.IsNullOrEmpty(remember) ? \"on\" : remember;",
-   "replace": "d[\"remember\"] = \"\";"
-  },
-  {
-   "name": "r64-csrf-not-read",
-   "file": "r64",
-   "find": "return Attr(tag, \"value\");",
-   "replace": "return null;"
-  },
-  {
-   "name": "r64-resolve-any-host",
-   "file": "r64",
-   "find": "return IsHttpsManager(u.ToString()) ? u.ToString() : null;",
-   "replace": "return u.ToString();"
-  },
-  {
-   "name": "r64-verdict-403-as-bad-password",
-   "file": "r64",
-   "find": "if (status == 403) return ForbiddenError;",
-   "replace": "if (status == 403) return LoginFailedError;"
-  },
-  {
-   "name": "r64-verdict-429-as-bad-password",
-   "file": "r64",
-   "find": "if (status == 429) return RateLimitError;",
-   "replace": "if (status == 429) return LoginFailedError;"
-  },
-  {
-   "name": "r64-verdict-no-2fa",
-   "file": "r64",
-   "find": "return TwoFactorError;",
-   "replace": "return LoginFailedError;"
-  },
-  {
-   "name": "r64-verdict-no-confirm-email",
-   "file": "r64",
-   "find": "return ConfirmEmailError;",
-   "replace": "return LoginFailedError;"
-  },
-  {
-   "name": "r64-verdict-no-errorlist",
-   "file": "r64",
-   "find": "if (hl.Contains(\"errorlist\") || hl.Contains(\"alert-danger\")) return LoginFailedError;",
-   "replace": ""
-  },
-  {
-   "name": "r64-tls-no-trustfailure",
-   "file": "r64",
-   "find": "(we.Status == WebExceptionStatus.TrustFailure || we.Status == WebExceptionStatus.SecureChannelFailure)",
-   "replace": "(we.Status == WebExceptionStatus.SecureChannelFailure)"
-  },
-  {
-   "name": "r64-timeout-not-detected",
-   "file": "r64",
-   "find": "if (e is TimeoutException) return true;",
-   "replace": ""
-  },
-  {
-   "name": "r64-findlink-non-tunnel",
-   "file": "r64",
-   "find": "if (!IsTunnelPath(url) &&",
-   "replace": "if (false && !IsTunnelPath(url) &&"
-  },
-  {
-   "name": "r64-tunnelform-unchecked-boxes",
-   "file": "r64",
-   "find": "if (!HasAttr(tag, \"checked\") || d.ContainsKey(name)) continue;",
-   "replace": "if (d.ContainsKey(name)) continue;"
-  },
-  {
-   "name": "r64-tunnelform-ipv4-overwritten",
-   "file": "r64",
-   "find": "if (v.Length == 0 && epOk && IsEndpointField(name)) v = ep.ToString();",
-   "replace": "if (epOk && IsEndpointField(name)) v = ep.ToString();"
-  },
-  {
-   "name": "r64-tunnelform-any-form",
-   "file": "r64",
-   "find": "return bestScore > 0 ? best : ((string, string)?)null;",
-   "replace": "return best;"
-  },
-  {
-   "name": "r64-tunnelform-selected-ignored",
-   "file": "r64",
-   "find": "if (pick.V == null) pick = opts.FirstOrDefault(o => o.Sel);",
-   "replace": ""
-  },
-  {
-   "name": "r64-tunnelform-no-frankfurt",
-   "file": "r64",
-   "find": "o.Text.IndexOf(\"frankfurt\"",
-   "replace": "o.Text.IndexOf(\"amsterdam\""
-  },
-  {
-   "name": "r64-max-redirects-raised",
-   "file": "r64",
-   "find": "internal const int MaxRedirects = 5;",
-   "replace": "internal const int MaxRedirects = 50;"
-  },
-  {
-   "name": "r64-net-auto-redirect",
-   "file": "r64net",
-   "find": "AllowAutoRedirect = false",
-   "replace": "AllowAutoRedirect = true"
-  },
-  {
-   "name": "r64-net-no-origin",
-   "file": "r64net",
-   "find": "req.Headers.TryAddWithoutValidation(\"Origin\", Route64Plan.Origin);",
-   "replace": ""
-  },
-  {
-   "name": "r64-net-no-referer",
-   "file": "r64net",
-   "find": "if (Route64Plan.IsHttpsManager(refer)) req.Headers.Referrer = new Uri(refer);",
-   "replace": ""
-  },
-  {
-   "name": "r64-net-login-action-unchecked",
-   "file": "r64net",
-   "find": "string loginAction = Route64Plan.LoginAction(login.Html, login.Url);",
-   "replace": "string loginAction = login.Url;"
-  },
-  {
-   "name": "r64-net-tunnel-action-unchecked",
-   "file": "r64net",
-   "find": "string action = Route64Plan.TunnelAction(add.Html, add.Url);",
-   "replace": "string action = add.Url;"
-  },
-  {
-   "name": "r64-net-verdict-unused",
-   "file": "r64net",
-   "find": "string verdict = Route64Plan.LoginVerdict(after.Status, after.Url, after.Html);",
-   "replace": "string verdict = null;"
-  },
-  {
-   "name": "r64-net-timeout-not-distinct",
-   "file": "r64net",
-   "find": "if (Route64Plan.IsTimeout(ex)) return Route64Plan.TimeoutError;",
-   "replace": ""
-  },
-  {
-   "name": "r64-net-redirect-cap-raised",
-   "file": "r64net",
-   "find": "if (hop >= Route64Plan.MaxRedirects)",
-   "replace": "if (hop >= 50)"
-  },
-  {
-   "name": "r64-forms-no-cancel-on-close",
-   "file": "r64forms",
-   "find": "try { setupCts?.Cancel(); }",
-   "replace": "try { }"
-  },
-  {
-   "name": "r64-forms-deadline-raised",
-   "file": "r64forms",
-   "find": "cts.CancelAfter(TimeSpan.FromSeconds(90))",
-   "replace": "cts.CancelAfter(TimeSpan.FromSeconds(900))"
-  },
-  {
-   "name": "r64-forms-no-disposed-guard",
-   "file": "r64forms",
-   "find": "if (closing || f.IsDisposed) return;",
-   "replace": ""
-  },
-  {
-   "name": "r64-forms-password-not-cleared",
-   "file": "r64forms",
-   "find": "passBox.Clear();",
-   "replace": "passBox.Text = pass;"
-  },
-  {
-   "name": "r64-forms-enter-not-signin",
-   "file": "r64forms",
-   "find": "passBox.KeyDown += EnterSignIn;",
-   "replace": ""
   },
   {
    "name": "fakeip-cache-not-stored",
@@ -1423,9 +1035,15 @@
    "replace": ""
   },
   {
+   "name": "fenix-dns-not-local",
+   "file": "fx",
+   "find": "https+local://1.1.1.1/dns-query",
+   "replace": "https://1.1.1.1/dns-query"
+  },
+  {
    "name": "fenix-no-domain-strategy",
    "file": "fx",
-   "find": "\\\"domainStrategy\\\": \\\"UseIPv4\\\", ",
+   "find": ", \\\"sockopt\\\": {{ \\\"domainStrategy\\\": \\\"UseIPv4\\\" }}",
    "replace": ""
   },
   {
@@ -1451,6 +1069,54 @@
    "file": "sing",
    "find": "{ \"ip_is_private\": true, \"outbound\": \"direct\" }",
    "replace": "{ \"ip_cidr\": [\"198.18.0.0/15\"], \"outbound\": \"proxy\" }, { \"ip_is_private\": true, \"outbound\": \"direct\" }"
+  },
+  {
+   "name": "fakeip-after-self-dns",
+   "file": "sing",
+   "find": "{{fakeDnsRule}}{{selfDns}}",
+   "replace": "{{selfDns}}{{fakeDnsRule}}"
+  },
+  {
+   "name": "ghost-pick-auto-sg",
+   "file": "ghost",
+   "find": "bool any = cc.Length == 0 || cc == FastestPick;",
+   "replace": "bool any = false; cc = cc.Length == 0 ? \"SG\" : cc;"
+  },
+  {
+   "name": "ghost-transport-pref-ignored",
+   "file": "ghost",
+   "find": "return pref == \"auto\" ? TransportOrder : new[] { pref };",
+   "replace": "return TransportOrder;"
+  },
+  {
+   "name": "ghost-quota-used-zero",
+   "file": "ghost",
+   "find": "return ((long)Math.Max(0, used ?? 0), (long)max.Value);",
+   "replace": "return (0, (long)max.Value);"
+  },
+  {
+   "name": "ghost-countries-empty",
+   "file": "ghost",
+   "find": "internal static List<(string Cc, string City)> Countries(string json) => CountriesOf(ParseServers(json));",
+   "replace": "internal static List<(string Cc, string City)> Countries(string json) => new List<(string, string)>();"
+  },
+  {
+   "name": "mf-names-dropped",
+   "file": "mf",
+   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\" };",
+   "replace": " };"
+  },
+  {
+   "name": "mode-no-fenix",
+   "file": "mode",
+   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel }",
+   "replace": "Hybrid, Free, Tor, Ghostunnel }"
+  },
+  {
+   "name": "ghost-supported-route-dropped",
+   "file": "meth",
+   "find": "new(GhostPlan.Id, \"Ghostunnel\"",
+   "replace": "new(\"ghostx\", \"Ghostunnel\""
   }
  ]
 }

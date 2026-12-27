@@ -55,12 +55,7 @@ internal static class Err
 		GhostApiDown      = GhostPlan.ApiDown,     // E191 API از داخل واسط جواب نداد
 		GhostTransport    = GhostPlan.TransportDown, // E192
 		GhostPremium      = GhostPlan.Premium,     // E193
-		GhostTwoFactor    = GhostPlan.TwoFactor,   // E194
-		Route64NoConfig   = Route64Plan.NoConfig,  // E195 route64: کانفیگ وارد نشده
-		Route64BadConfig  = Route64Plan.BadConfig, // E196 کانفیگ route64 درست نیست
-		Route64NoUplink   = Route64Plan.NoUplink,  // E197 هیچ واسطی برای route64 وصل نشد
-		Route64Handshake  = Route64Plan.Handshake, // E198 دست‌دهی WireGuard از داخل واسط انجام نشد
-		Route64Leak       = Route64Plan.Leak,      // E199 آزمون نشتی route64 رد شد
+		GhostTwoFactor    = GhostPlan.TwoFactor,   // E194 (E195–E199 retired with route64, not reused)
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -136,11 +131,6 @@ internal static class Err
 		[GhostTransport] = "اتصال Ghostunnel برقرار نشد",
 		[GhostPremium] = "لوکیشن Ghostunnel پولی است",
 		[GhostTwoFactor] = "کد دومرحله‌ای Ghostunnel لازم است",
-		[Route64NoConfig] = "کانفیگ route64 وارد نشده است",
-		[Route64BadConfig] = "کانفیگ route64 درست نیست",
-		[Route64NoUplink] = "هیچ واسطی برای route64 وصل نشد",
-		[Route64Handshake] = "دست‌دهی route64 از داخل واسط انجام نشد",
-		[Route64Leak] = "آزمون نشتی route64 رد شد",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",

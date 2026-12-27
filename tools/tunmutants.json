@@ -1,7 +1,8 @@
 {
  "files": {
   "tc": "src/app/Rah/TunCheck.cs",
-  "eng": "src/app/Rah/Engines.cs"
+  "eng": "src/app/Rah/Engines.cs",
+  "sb": "src/app/Rah/SingBoxConfig.cs"
  },
  "props": {
   "tc": "TunCheckSrc"
@@ -10,14 +11,14 @@
   {
    "name": "tor-path-missing",
    "file": "tc",
-   "find": ": tor ? TunPath.Tor : hybrid ?",
-   "replace": ": hybrid ?"
+   "find": "=> tor ? TunPath.Tor : domainProxy ?",
+   "replace": "=> domainProxy ?"
   },
   {
    "name": "tor-path-not-wired",
    "file": "eng",
-   "find": "c.Free || c.FreeBranch, c.Tor, c.Route64);",
-   "replace": "c.Free || c.FreeBranch, false, c.Route64);"
+   "find": "c.Free || c.FreeBranch, c.Tor, c.Fenix || c.Ghost || c.GhostBranch);",
+   "replace": "c.Free || c.FreeBranch, false, c.Fenix || c.Ghost || c.GhostBranch);"
   },
   {
    "name": "tor-no-counter",
@@ -70,8 +71,8 @@
   {
    "name": "tor-psiphon-rule",
    "file": "tc",
-   "find": ": tor ? TunPath.Tor : hybrid ?",
-   "replace": ": tor ? TunPath.Psiphon : hybrid ?"
+   "find": "=> tor ? TunPath.Tor : domainProxy ?",
+   "replace": "=> tor ? TunPath.Psiphon : domainProxy ?"
   },
   {
    "name": "tor-ctl-not-closed",
@@ -86,36 +87,6 @@
    "replace": "await Task.FromResult<(TorControl, string)>((null, \"off\"))"
   },
   {
-   "name": "r64-tun-path-missing",
-   "file": "tc",
-   "find": "=> route64 ? TunPath.Route64 : tor ?",
-   "replace": "=> tor ?"
-  },
-  {
-   "name": "r64-tun-path-not-wired",
-   "file": "eng",
-   "find": "c.Free || c.FreeBranch, c.Tor, c.Route64);",
-   "replace": "c.Free || c.FreeBranch, c.Tor);"
-  },
-  {
-   "name": "r64-tun-v6-any-accepted",
-   "file": "tc",
-   "find": "return race != null && now.Ip == race.Ip ? null : CritExit",
-   "replace": "return null; // CritExit"
-  },
-  {
-   "name": "r64-tun-real-ip-accepted",
-   "file": "tc",
-   "find": "if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip)\n\t\t\t\t\t\treturn CritExit + \": خروجی IPv4 همان IP واقعی شما بود (از واسط نرفت)\";",
-   "replace": "if (false)\n\t\t\t\t\t\treturn CritExit + \": خروجی IPv4 همان IP واقعی شما بود (از واسط نرفت)\";"
-  },
-  {
-   "name": "r64-tun-iran-v4-rejected",
-   "file": "tc",
-   "find": "path != TunPath.Route64 && string.Equals(now.Loc, \"IR\"",
-   "replace": "string.Equals(now.Loc, \"IR\""
-  },
-  {
    "name": "fenix-tunverify-ip-target-kept",
    "file": "tc",
    "find": "Targets.Where(u => !IsIpHost(u))",
@@ -124,8 +95,44 @@
   {
    "name": "fenix-tunverify-targets-not-wired",
    "file": "eng",
-   "find": "Targets = TunProbe.TargetsFor(c.Fenix),",
-   "replace": ""
+   "find": "Targets = TunProbe.TargetsFor(c.Fenix || c.Ghost || c.GhostBranch),",
+   "replace": "Targets = TunProbe.Targets,"
+  },
+  {
+   "name": "fenix-ghost-foreign-exit-missing",
+   "file": "tc",
+   "find": ": domainProxy ? TunPath.ForeignExit : hybrid ?",
+   "replace": ": hybrid ?"
+  },
+  {
+   "name": "fenix-ghost-foreign-exit-not-wired",
+   "file": "eng",
+   "find": "c.Tor, c.Fenix || c.Ghost || c.GhostBranch);",
+   "replace": "c.Tor, false);"
+  },
+  {
+   "name": "tor-min-answers-1",
+   "file": "tc",
+   "find": "internal int MinAnswers => Path == TunPath.Tor ? 2 : 1;",
+   "replace": "internal int MinAnswers => 1;"
+  },
+  {
+   "name": "per-host-summary-dropped",
+   "file": "tc",
+   "find": "string errs = HostCounts.Count == 0 ? \"\" : \"؛ \" + HostSummary();",
+   "replace": "string errs = \"\";"
+  },
+  {
+   "name": "hijack-dns-any-port",
+   "file": "sb",
+   "find": "{ \"protocol\": \"dns\", \"port\": 53, \"action\": \"hijack-dns\" }",
+   "replace": "{ \"protocol\": \"dns\", \"action\": \"hijack-dns\" }"
+  },
+  {
+   "name": "ghost-branch-not-foreign",
+   "file": "eng",
+   "find": "c.Tor, c.Fenix || c.Ghost || c.GhostBranch);",
+   "replace": "c.Tor, c.Fenix || c.Ghost);"
   }
  ]
 }

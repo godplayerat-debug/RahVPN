@@ -163,11 +163,11 @@ internal static class FenixPlan
 	/// ربوده شده)، بعد localhost (حل‌کنندهٔ سیستم؛ برای xray قانون sing-box آن را به dns-engine می‌فرستد)؛ هر دو فقط IPv4.</summary>
 	internal static string XrayConfig(Server s, string pass, int port = Port) =>
 		"{\n  \"log\": { \"loglevel\": \"warning\" },\n" +
-		"  \"dns\": { \"servers\": [ \"https://1.1.1.1/dns-query\", \"localhost\" ], \"queryStrategy\": \"UseIPv4\" },\n" +
+		"  \"dns\": { \"servers\": [ \"https+local://1.1.1.1/dns-query\", \"localhost\" ], \"queryStrategy\": \"UseIPv4\" },\n" +
 		$"  \"inbounds\": [ {{ \"listen\": \"127.0.0.1\", \"port\": {port}, \"protocol\": \"socks\", \"settings\": {{ \"udp\": false, \"auth\": \"noauth\" }} }} ],\n" +
-		$"  \"outbounds\": [ {{ \"protocol\": \"http\", \"tag\": \"fenix\", \"domainStrategy\": \"UseIPv4\", \"settings\": {{ \"servers\": [ {{ \"address\": {J(s.Host)}, \"port\": {s.Port} }} ], " +
+		$"  \"outbounds\": [ {{ \"protocol\": \"http\", \"tag\": \"fenix\", \"settings\": {{ \"servers\": [ {{ \"address\": {J(s.Host)}, \"port\": {s.Port} }} ], " +
 		$"\"headers\": {{ \"Proxy-Authorization\": {J("Bearer " + pass)} }} }}, " +
-		$"\"streamSettings\": {{ \"security\": \"tls\", \"tlsSettings\": {{ \"serverName\": {J(s.Host)}, \"alpn\": [ \"http/1.1\" ] }} }} }} ]\n}}\n";
+		$"\"streamSettings\": {{ \"security\": \"tls\", \"tlsSettings\": {{ \"serverName\": {J(s.Host)}, \"alpn\": [ \"http/1.1\" ] }}, \"sockopt\": {{ \"domainStrategy\": \"UseIPv4\" }} }} }} ]\n}}\n";
 
 	// ───── 0.13.0-test4: sign-in to the FREE Firefox VPN in the user's own browser (OAuth code + PKCE) ─────
 	// REPRO (owner, field test of test3 0.13.0+05e4ca5): «ورود» opened accounts.firefox.com in Chrome at once — Mozilla's CDN (Fastly) answers

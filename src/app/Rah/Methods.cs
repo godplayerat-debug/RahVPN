@@ -36,6 +36,7 @@ internal static class Methods
 		new("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6", "دروازهٔ عمومی NAT64، مستقیم نیست؛ فقط IPv6"),
 		// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as an exit like Psiphon / NAT64 — xray with the picked public config dials through this engine
 		new(FreeRoute, "کانفیگ رایگان", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل همین راهبرد عبور وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»", "کانفیگ رایگان از داخل همین راهبرد؛ مستقیم نیست"),
+		new(GhostPlan.Id, "Ghostunnel", "خروج از Ghostunnel که از داخل همین راهبرد عبور وصل می‌شود (مستقیم نیست)؛ کشور و پروتکل در حالت «Ghostunnel»", "Ghostunnel از داخل همین راهبرد؛ مستقیم نیست"),
 	};
 
 	/// <summary>
@@ -51,6 +52,7 @@ internal static class Methods
 		new("psiphon", "از راه Psiphon (با سرور)", "عبور با همین راهبرد و خروج از سرورهای Psiphon (مستقیم نیست)؛ کشور خروج را پایین‌تر انتخاب کنید", "خروج از سرورهای Psiphon؛ مستقیم نیست"),
 		new("nat64", "از راه NAT64 (دروازهٔ عمومی)", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6", "دروازهٔ عمومی NAT64، مستقیم نیست؛ فقط IPv6"),
 		new(FreeRoute, "از راه کانفیگ رایگان (با سرور)", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل ByeDPI وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»", "کانفیگ رایگان از داخل ByeDPI؛ مستقیم نیست"),
+		new(GhostPlan.Id, "از راه Ghostunnel (با سرور)", "خروج از Ghostunnel که از داخل ByeDPI وصل می‌شود (مستقیم نیست)؛ کشور و پروتکل در حالت «Ghostunnel»", "Ghostunnel از داخل ByeDPI؛ مستقیم نیست"),
 	};
 
 	/// <summary>v0.11.1: WireGuard / MASQUE / بخش WARP حالت ترکیبی: WARP از چه راهی وصل شود.</summary>
@@ -61,6 +63,7 @@ internal static class Methods
 		new("nat64", "WARP روی NAT64", "دروازهٔ WARP از راه IPv6 و دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)", "WARP از راه IPv6 و دروازهٔ NAT64"),
 		new("psiphon", "WARP از داخل Psiphon", "اول Psiphon وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است", "اول Psiphon، بعد WARP از داخل آن"),
 		new(FreeRoute, "WARP از داخل کانفیگ رایگان", "اول «کانفیگ رایگان» وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است", "اول کانفیگ رایگان، بعد WARP از داخل آن"),
+		new(GhostPlan.Id, "WARP از داخل Ghostunnel", "اول Ghostunnel با واسط وصل می‌شود و WARP (MASQUE روی HTTP/2) از داخل آن؛ خروجی WARP است", "اول Ghostunnel، بعد WARP از داخل آن"),
 	};
 
 	/// <summary>v0.11.1: بخش «اتصال مستقیم» حالت ترکیبی.</summary>
@@ -71,6 +74,7 @@ internal static class Methods
 		new("nat64", "روی NAT64", "این سهم دیگر مستقیم نیست: از دروازهٔ عمومی NAT64 خارج می‌شود (فقط با اینترنت IPv6)", "مستقیم نیست: از دروازهٔ NAT64 (فقط IPv6)"),
 		new("psiphon", "از داخل Psiphon", "این سهم دیگر مستقیم نیست: از سرورهای Psiphon می‌رود؛ کشور خروج را پایین‌تر انتخاب کنید", "مستقیم نیست: از سرورهای Psiphon"),
 		new(FreeRoute, "از داخل کانفیگ رایگان", "این سهم دیگر مستقیم نیست: از سرورهای عمومی «کانفیگ رایگان» می‌رود (کشور در حالت «کانفیگ رایگان»)", "مستقیم نیست: از کانفیگ رایگان"),
+		new(GhostPlan.Id, "از داخل Ghostunnel", "این سهم دیگر مستقیم نیست: از Ghostunnel می‌رود (کشور و پروتکل در حالت «Ghostunnel»)", "مستقیم نیست: از Ghostunnel"),
 	};
 
 	// 0.12.0-free-route (owner's request 2026-12-22): «مسیر کلادفلر» removed — no option list and no cf.<mode> keys any more (a saved one is
@@ -162,9 +166,9 @@ internal static class Methods
 	internal static string FenixCountry = FenixPlan.MozillaPick;
 	/// <summary>0.13.0-test5: کشور Ghostunnel (کد؛ "" = سنگاپور) و کلید قطع اضطراری (kill switch).</summary>
 	internal static string GhostCountry = "";
+	/// <summary>پروتکل Ghostunnel (GhostPlan.TransportOptions؛ کلید ghost.transport).</summary>
+	internal static string GhostTransport = "auto";
 	internal static bool KillSwitch = true;
-	/// <summary>route64: IPv4 از واسط (uplink) یا بسته (block)؛ کلید route64.ipv4.</summary>
-	internal static string Route64Ipv4 = Route64Plan.Ipv4Uplink;
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
@@ -206,8 +210,8 @@ internal static class Methods
 					case TorPlan.BridgesKey: try { TorBridges = Encoding.UTF8.GetString(Convert.FromBase64String(v.Trim())); } catch { TorBridges = ""; } break;
 					case FenixPlan.CountryKey: FenixCountry = FenixPlan.NormalizeCountry(v); break;
 					case GhostPlan.CountryKey: GhostCountry = (v ?? "").Trim().ToUpperInvariant(); break;
+					case GhostPlan.TransportKey: GhostTransport = GhostPlan.NormalizeTransport(v); break;
 					case "kill.switch": KillSwitch = v.Trim() != "0"; break;
-					case Route64Plan.Ipv4Key: Route64Ipv4 = Route64Plan.Ipv4Mode(v.Trim()); break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
 					case "outline.ss": legacySs = true; break;
 					default:
@@ -242,7 +246,6 @@ internal static class Methods
 		.Append(FreeCountryKey + "=" + FreeCountry) // 0.12.0-free-configs
 		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
 		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix
-		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5
-		.Append(Route64Plan.Ipv4Key + "=" + Route64Ipv4) // route64
+		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append(GhostPlan.TransportKey + "=" + GhostTransport).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5
 		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }

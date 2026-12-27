@@ -141,7 +141,7 @@ internal static class SingBoxConfig
 	/// After the own-engine / app / private / foreign-exit / split / Iran rules; not in «only these through the tunnel» (other apps stay direct). 0 = off.</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false, bool ipv6Exit = false, string cacheFile = null)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false, string cacheFile = null)
 	{
 		engineDns = PickEngineDns(new[] { engineDns });
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
@@ -183,12 +183,12 @@ internal static class SingBoxConfig
 		// TUN never came up), and Ghostunnel TUN died on DoH-through-proxy/IP-literal destinations while its domain trace passed.
 		// domainProxy (Fenix + Ghostunnel) now uses fake-IP DNS: names get 198.18.x answers locally, sing-box maps them back
 		// to the domain and hands the DOMAIN to the SOCKS engine (CONNECT by name / VLESS domain); DoH by name stays for the rest.
+		// Fake-IP rule precedes the self-process dns-remote rule: RahVPN probes must get fake IPs too, else their DNS goes
+		// DoH-through-proxy and Ghost 0/6 / Fenix probe timeouts (test8 field). Direct/ir domains still route by name.
 		// The fake-IP table persists in experimental.cache_file (store_fakeip, cacheFile = Paths.Root\id\sing-box-cache.db from
 		// Engines) so a sing-box restart does not reassign a held fake IP to another name; rewrite_ttl 10 keeps clients re-asking
 		// soon after the TUN drops. No 198.18 route rule: sing-box restores the domain before routing, so it never matched.
-		string remoteDns = ipv6Exit
-			? "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"2606:4700:4700::1111\", \"detour\": \"proxy\" }"
-			: domainProxy
+		string remoteDns = domainProxy
 			? "{ \"type\": \"https\", \"tag\": \"dns-remote\", \"server\": \"one.one.one.one\", \"domain_resolver\": \"dns-direct\", \"detour\": \"proxy\" }"
 			: dnsViaProxyUdp
 			? "{ \"type\": \"udp\", \"tag\": \"dns-remote\", \"server\": \"1.1.1.1\", \"detour\": \"proxy\" }"
@@ -218,14 +218,13 @@ internal static class SingBoxConfig
 		// 0.12.0-cf-leak: IP / leak checks and sanctioned services keep the method's exit even on Cloudflare (CfPlan.TunnelOnly), before the cf rule
 		string cfKeep = cf ? $",\n      {{ \"domain_suffix\": {J(CfPlan.TunnelOnly)}, \"outbound\": \"proxy\" }}" : "";
 		string udpReject = udpOk || only ? "" : ",\n      { \"network\": \"udp\", \"action\": \"reject\" }";
-		// route64: خروجی IPv6 واقعی است — DNS اول AAAA می‌خواهد و IPv6 وارد TUN می‌شود (وگرنه خروجی route64 هیچ‌وقت استفاده نمی‌شود)
 		// The direct outbound resolves names via dns-engine (the uplink resolver), never dns-local: the system resolver is this
 		// TUN, so in domainProxy it would hand direct a fake 198.18.x address to dial outside the tunnel.
 		// DNS predefined (every mode, after our engines' own dns-engine rule): HTTPS/SVCB answers carry IP hints + ECH keys that
 		// would let a browser dial a real address and skip fake-IP / domain routing, so they get an empty NOERROR; the Firefox
 		// DoH canary use-application-dns.net gets NXDOMAIN, which tells Firefox to keep using the system DNS (this TUN).
-		string dnsStrategy = ipv6Exit ? "prefer_ipv6" : "ipv4_only";
-		string v6Reject = ipv6Exit ? "" : ",\n      { \"ip_version\": 6, \"action\": \"reject\" }";
+		string dnsStrategy = "ipv4_only";
+		string v6Reject = ",\n      { \"ip_version\": 6, \"action\": \"reject\" }";
 		return $$"""
 {
   "log": { "level": "{{(domainProxy ? "info" : "warn")}}", "timestamp": true },
@@ -236,7 +235,7 @@ internal static class SingBoxConfig
       { "type": "udp", "tag": "dns-engine", "server": "{{engineDns}}", "detour": "direct-dns" },
       { "type": "local", "tag": "dns-local" }
     ],
-    "rules": [{ {{procs}}, "server": "dns-engine" }, { "domain": ["use-application-dns.net"], "action": "predefined", "rcode": "NXDOMAIN" }, { "query_type": ["HTTPS", "SVCB"], "action": "predefined", "rcode": "NOERROR" }{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}{{fakeDnsRule}}],
+    "rules": [{ {{procs}}, "server": "dns-engine" }, { "domain": ["use-application-dns.net"], "action": "predefined", "rcode": "NXDOMAIN" }, { "query_type": ["HTTPS", "SVCB"], "action": "predefined", "rcode": "NOERROR" }{{fakeDnsRule}}{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}],
     "final": "{{(only ? "dns-direct" : "dns-remote")}}",
     "strategy": "{{dnsStrategy}}"
   },
@@ -253,7 +252,7 @@ internal static class SingBoxConfig
     "rules": [
       {{sniff}},
       { "type": "logical", "mode": "and", "rules": [{ {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },
-      { "protocol": "dns", "action": "hijack-dns" },
+      { "protocol": "dns", "port": 53, "action": "hijack-dns" },
       { {{procs}}, "outbound": "direct" },
       { "process_name": [{{self}}], "outbound": "proxy" },
       { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" }{{v6Reject}},

@@ -111,11 +111,9 @@ internal enum TunPath
 	/// user's own IP.
 	/// </summary>
 	Tor,
-	/// <summary>
-	/// route64: خروجی IPv6 باید دقیقاً آدرس route64 مسابقه باشد (آزمون نشتی پیش از TUN همان را ثابت کرده)؛ خروجی IPv4 از واسط
-	/// است و می‌تواند loc=IR داشته باشد (WARP هم‌منطقه) — فقط نباید IP واقعی کاربر باشد. داوری Warp این را رد می‌کرد (E203 کاذب).
-	/// </summary>
-	Route64,
+	/// <summary>0.13.0-test8 field: Fenix/Ghostunnel exit IP rotates per connection (Fastly/Ghost pool, DE/MUC 18/20 answers yet E203
+	/// under the Warp rule «exactly race IP or warp=on»). Proof = foreign exit, never Iran, never the user's own IP.</summary>
+	ForeignExit,
 }
 
 /// <summary>یک درخواست آزمون از داخل TUN.</summary>
@@ -147,7 +145,7 @@ internal static class TunProbe
 	/// مقصدهای آزمون بعد از TUN برای این روش. Fenix (پروکسی HTTPS موزیلا) CONNECT با IP لفظی را رد می‌کند و فقط نام دامنه
 	/// می‌پذیرد، پس مقصد 1.1.1.1 برای آن حذف می‌شود (همیشه بی‌جواب بود و سهم پاسخ‌ها را خراب می‌کرد)؛ بقیه همان Targets.
 	/// </summary>
-	internal static string[] TargetsFor(bool fenix) => fenix ? Targets.Where(u => !IsIpHost(u)).ToArray() : Targets;
+	internal static string[] TargetsFor(bool domainProxy) => domainProxy ? Targets.Where(u => !IsIpHost(u)).ToArray() : Targets;
 	/// <summary>نگهبان (هر ۵ ثانیه، PassesDataAsync): trace کلادفلر و generate_204 گوگل، هر دو HTTPS.</summary>
 	internal static readonly string[] WatchTargets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
 	/// <summary>IP واقعی پیش از تونل (بدون تونل در ایران): HTTP و HTTPS هر دو، چون هر کدام ممکن است بسته باشد.</summary>
@@ -217,8 +215,8 @@ internal static class TunCheck
 	/// <remarks>0.12.0-free-route (field log 2026-12-22, «کانفیگ رایگان» NL/FR: 24/24 answers, exit NL, still E203 «خروجی نه IP روش برنده بود
 	/// نه وارپ»): the free xray balances the best + 3 warm backups, so the system traffic may leave from a backup server (another IP of the same
 	/// country) — the Psiphon rule (any exit that is not the user's own IP, not Iran) fits it, not «exactly the race IP».</remarks>
-	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false, bool tor = false, bool route64 = false)
-		=> route64 ? TunPath.Route64 : tor ? TunPath.Tor : hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
+	internal static TunPath PathFor(bool hybrid, bool engineDirect, bool psiphon, bool reverse, bool free = false, bool tor = false, bool domainProxy = false)
+		=> tor ? TunPath.Tor : domainProxy ? TunPath.ForeignExit : hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
 	/// <summary>0.13.0-test3: Cloudflare's trace «loc» for a Tor exit node.</summary>
 	internal const string TorExitLoc = "T1";
 	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid ? 55 : 25) * 1000;
@@ -236,7 +234,7 @@ internal static class TunCheck
 	{
 		if (now == null) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
 		bool ownIp = (path == TunPath.Engine && !nat64) || path == TunPath.Hybrid; // اتصال مستقیم بدون NAT64 / حالت ترکیبی: خروجی می‌تواند IP خود کاربر باشد
-		if (foreign && !ownIp && path != TunPath.Route64 && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return CritExit + ": خروجی ایران بود (ترافیک از تونل نرفت)";
+		if (foreign && !ownIp && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return CritExit + ": خروجی ایران بود (ترافیک از تونل نرفت)";
 		switch (path)
 		{
 			case TunPath.Hybrid:
@@ -254,6 +252,7 @@ internal static class TunCheck
 					return null; // IP دروازه (ممکن است با IP مسابقه فرق کند: چند IPv4 خروجی یا دروازهٔ دیگر)
 				}
 			case TunPath.Psiphon:
+			case TunPath.ForeignExit:
 				// Psiphon هر بار ممکن است از سرور دیگری خارج شود (E203 کاذب در 0.10.6)؛ کافی است IP با IP واقعی فرق کند
 				if (race != null && now.Ip == race.Ip) return null;
 				if (before == null || string.IsNullOrEmpty(before.Ip)) return null; // IP واقعی نامعلوم؛ خروجی ایرانی بالاتر رد شد
@@ -273,17 +272,6 @@ internal static class TunCheck
 					// (control port did not open): only a T1 exit is accepted, not the race IP alone.
 					if (conns0 < 0 && conns1 < 0) return t1 ? null : CritEngine + ": شمارندهٔ جریان‌های Tor خوانده نشد";
 					return EngineCheck(conns0, conns1);
-				}
-			case TunPath.Route64:
-				{
-					// IPv6: only the assigned route64 address (the race/leak-test exit) proves system traffic took the tunnel;
-					// any other IPv6 is the user's own or another tunnel (leak). IPv4: the intermediate's exit, which may
-					// legitimately be loc=IR (same-region WARP) — it just must not be the user's real IP.
-					if (now.Ip != null && now.Ip.Contains(":"))
-						return race != null && now.Ip == race.Ip ? null : CritExit + ": خروجی IPv6 آدرس route64 نبود (ترافیک از تونل نرفت)";
-					if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip)
-						return CritExit + ": خروجی IPv4 همان IP واقعی شما بود (از واسط نرفت)";
-					return null;
 				}
 			default:
 				if ((race != null && now.Ip == race.Ip) || now.IsWarp) return null;
@@ -339,6 +327,11 @@ internal sealed class TunVerify
 	// نتیجه برای لاگ/پیام E203
 	internal Trace Last; internal long C0 = -1, C1 = -1; internal int Rounds, Answers, Sent; internal bool DnsOk; internal string Why;
 	internal readonly Dictionary<string, string> LastError = new Dictionary<string, string>();
+	/// <summary>Per-host answered/total across all rounds (the last round's error alone contradicted 18/20 in the test8 field log).</summary>
+	internal readonly Dictionary<string, (int Answered, int Total)> HostCounts = new Dictionary<string, (int, int)>();
+	internal string HostSummary() => string.Join("، ", HostCounts.Select(kv => $"{kv.Key}: {kv.Value.Answered}/{kv.Value.Total}" + (LastError.TryGetValue(kv.Key, out var e) && kv.Value.Answered < kv.Value.Total ? " (" + e + ")" : "")));
+	/// <summary>Tor needs at least this many answered probes before «connected» (test8 field: accepted on 1 round, 1/3).</summary>
+	internal int MinAnswers => Path == TunPath.Tor ? 2 : 1;
 
 	internal static async Task<bool> DefaultDns(int timeoutMs)
 	{
@@ -371,7 +364,7 @@ internal sealed class TunVerify
 			ct.ThrowIfCancellationRequested();
 			if (Conns != null && C0 < 0) C0 = C1 = await ReadConns(ct).ConfigureAwait(false);
 			Rounds++;
-			if (Rounds > 1 && (lastProgress < 0 || sw.ElapsedMilliseconds - lastProgress >= ProgressEveryMs)) try { lastProgress = sw.ElapsedMilliseconds; Progress?.Invoke($"آزمون عبور ترافیک سیستم: دور {Rounds} ({sw.ElapsedMilliseconds / 1000} از {WindowMs / 1000} ثانیه)؛ تا حالا جواب {Answers}/{Sent}" + (LastError.Count > 0 ? "؛ " + string.Join("، ", LastError.Select(kv => kv.Key + ": " + kv.Value)) : "")); } catch { }
+			if (Rounds > 1 && (lastProgress < 0 || sw.ElapsedMilliseconds - lastProgress >= ProgressEveryMs)) try { lastProgress = sw.ElapsedMilliseconds; Progress?.Invoke($"آزمون عبور ترافیک سیستم: دور {Rounds} ({sw.ElapsedMilliseconds / 1000} از {WindowMs / 1000} ثانیه)؛ تا حالا جواب {Answers}/{Sent}" + (HostCounts.Count > 0 ? "؛ " + HostSummary() : "")); } catch { }
 			int left = (int)(WindowMs - sw.ElapsedMilliseconds);
 			int tmo = Math.Max(1500, Math.Min(TryMs, left));
 			var pending = Targets.Select(u => TunProbe.OneAsync(u, TunProbe.IsTrace(u), tmo, ct)).ToList();
@@ -383,7 +376,9 @@ internal sealed class TunVerify
 			{
 				var d = await Task.WhenAny(pending).ConfigureAwait(false); pending.Remove(d);
 				var p = d.Result;
-				if (!p.Answered) { LastError[TunProbe.Short(p.Target)] = p.Error ?? "?"; continue; }
+				string host = TunProbe.Short(p.Target);
+				HostCounts.TryGetValue(host, out var hc); HostCounts[host] = (hc.Answered + (p.Answered ? 1 : 0), hc.Total + 1);
+				if (!p.Answered) { LastError[host] = p.Error ?? "?"; continue; }
 				Answers++;
 				if (p.Trace != null) Last = p.Trace;
 				if (p.ViaName) DnsOk = true;
@@ -393,12 +388,14 @@ internal sealed class TunVerify
 				if (dnsWait != null && DnsOk && exitBad == null)
 				{
 					Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, dnsWait, DnsOk, C0, C1);
-					if (Why == null) return dnsWait.Trace;
+					if (Why == null && Answers >= MinAnswers) return dnsWait.Trace;
+					if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
 					dnsWait = null;
 				}
 				if (p.Trace == null) { answerOnly ??= p; continue; }
 				Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1);
-				if (Why == null) return p.Trace;
+				if (Why == null && Answers >= MinAnswers) return p.Trace;
+				if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
 				if (Why.StartsWith(TunCheck.CritExit, StringComparison.Ordinal)) exitBad = Why;
 				else if (Why.StartsWith(TunCheck.CritDns, StringComparison.Ordinal)) dnsWait = p;
 			}
@@ -410,7 +407,8 @@ internal sealed class TunVerify
 				{
 					if (Conns != null) await RefreshConns(ct).ConfigureAwait(false);
 					Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, answerOnly, DnsOk, C0, C1);
-					if (Why == null) return Last ?? Race;
+					if (Why == null && Answers >= MinAnswers) return Last ?? Race;
+					if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
 				}
 			}
 			try { if (!DnsOk && await dns.ConfigureAwait(false)) DnsOk = true; } catch { }
@@ -426,7 +424,7 @@ internal sealed class TunVerify
 	/// <summary>خلاصهٔ آزمون برای پیام E203 و لاگ: دورها، جواب‌ها، خطای هر مقصد، DNS، شمارندهٔ موتور.</summary>
 	internal string Summary()
 	{
-		string errs = LastError.Count == 0 ? "" : "؛ " + string.Join("، ", LastError.Select(kv => kv.Key + ": " + kv.Value));
+		string errs = HostCounts.Count == 0 ? "" : "؛ " + HostSummary();
 		return $"{Rounds} دور، جواب {Answers}/{Sent}، DNS {(DnsOk ? "بله" : "نه")}" + (Conns != null ? $"، اتصال‌های موتور {C0}→{C1}" : "") + errs;
 	}
 }

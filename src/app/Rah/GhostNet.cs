@@ -25,6 +25,9 @@ internal static class GhostNet
 	static readonly object fileLock = new object();
 	internal static bool SignedIn => Load() != null;
 	internal static string LastQuota;
+	/// <summary>آخرین سهمیه (مصرف/کل بایت) و کشورهای فهرست سرورها؛ برای رابط و MethodCatalog هارک.</summary>
+	internal static (long Used, long Total)? LastQuotaValues;
+	internal static System.Collections.Generic.List<(string Cc, string City)> LastCountries;
 
 	static GhostPlan.Tokens Load()
 	{
@@ -158,11 +161,37 @@ internal static class GhostNet
 		n.Device = s.Device; Save(n); return n;
 	}
 
+	/// <summary>سهمیهٔ فعلی (مصرف/کل بایت + متن فارسی) از داخل واسط (uplinkPort=0 یعنی مستقیم/تونل سیستم)؛ null = نامعلوم/وارد نشده.</summary>
+	internal static async Task<(long Used, long Total, string Text)?> QuotaAsync(int uplinkPort, CancellationToken ct)
+	{
+		try
+		{
+			var tok = await FreshAsync(uplinkPort, ct); if (tok == null) return null;
+			var (st, b) = await CallAsync("GET", "/v1/subscription", null, tok.Access, uplinkPort, ct);
+			if (st != 200) return null;
+			LastQuota = GhostPlan.QuotaText(b); LastQuotaValues = GhostPlan.QuotaValues(b);
+			return LastQuotaValues == null ? null : (LastQuotaValues.Value.Used, LastQuotaValues.Value.Total, LastQuota);
+		}
+		catch (Exception e) when (!(e is OperationCanceledException)) { return null; }
+	}
+	/// <summary>کشورهای Ghostunnel از فهرست سرورها (از داخل واسط)؛ خالی = نامعلوم. نتیجه در LastCountries هم می‌ماند.</summary>
+	internal static async Task<System.Collections.Generic.List<(string Cc, string City)>> CountriesAsync(int uplinkPort, CancellationToken ct)
+	{
+		try
+		{
+			var tok = await FreshAsync(uplinkPort, ct); if (tok == null) return LastCountries ?? new System.Collections.Generic.List<(string, string)>();
+			var (st, b) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, uplinkPort, ct);
+			if (st == 200) { var cs = GhostPlan.Countries(b); if (cs.Count > 0) LastCountries = cs; }
+		}
+		catch (Exception e) when (!(e is OperationCanceledException)) { }
+		return LastCountries ?? new System.Collections.Generic.List<(string, string)>();
+	}
+
 	/// <summary>
 	/// ساخت تونل Ghostunnel از داخل واسط: توکن تازه ← سرورها ← بهترین (پروتکل، سرور) ← POST تونل ← پیکربندی xray.
 	/// خروجی: (پیکربندی، عنوان) یا (null، کد خطا).
 	/// </summary>
-	internal static async Task<(string Cfg, string Title, string Code, string PeerExclude)> ConnectAsync(int uplinkPort, IProgress<string> log, CancellationToken ct)
+	internal static async Task<(string Cfg, string Title, string Code, string PeerExclude)> ConnectAsync(int uplinkPort, IProgress<string> log, CancellationToken ct, int port = GhostPlan.Port)
 	{
 		try
 		{
@@ -172,18 +201,19 @@ internal static class GhostNet
 			var (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, uplinkPort, ct);
 			if (sst == 401) { tok = await FreshAsync(uplinkPort, ct); if (tok != null) (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, uplinkPort, ct); }
 			var servers = GhostPlan.ParseServers(sb);
+			if (servers.Count > 0) LastCountries = GhostPlan.CountriesOf(servers);
 			if (sst != 200 || servers.Count == 0) return (null, null, sst == 200 ? GhostPlan.NoServer : GhostPlan.StatusError(sst, GhostPlan.ApiCode(sb)), null);
 			try
 			{
 				var (qst, qb) = await CallAsync("GET", "/v1/subscription", null, tok.Access, uplinkPort, ct);
-				if (qst == 200) { LastQuota = GhostPlan.QuotaText(qb); if (LastQuota != null) log?.Report("Ghostunnel: " + LastQuota); }
+				if (qst == 200) { LastQuota = GhostPlan.QuotaText(qb); LastQuotaValues = GhostPlan.QuotaValues(qb); if (LastQuota != null) log?.Report("Ghostunnel: " + LastQuota); }
 			}
 			catch (Exception e) when (!(e is OperationCanceledException)) { }
 			var tried = new System.Collections.Generic.HashSet<string>();
 			for (int attempt = 0; attempt < 4; attempt++)
 			{
 				var pool = servers.FindAll(s => s.Transports.Exists(t => !tried.Contains(s.Id + ":" + t)));
-				var (srv, transport) = GhostPlan.Pick(pool, Methods.GhostCountry);
+				var (srv, transport) = GhostPlan.Pick(pool, Methods.GhostCountry, Methods.GhostTransport);
 				if (srv == null) break;
 				tried.Add(srv.Id + ":" + transport);
 				string priv = null, pub = null;
@@ -202,7 +232,7 @@ internal static class GhostNet
 					: transport == "hysteria2" ? null // xray هستهٔ Hysteria ندارد؛ در این نسخه رد می‌شود و پروتکل بعدی امتحان می‌شود
 					: GhostPlan.WireGuardOutbound(tb, priv);
 				if (outbound == null) { log?.Report($"⚠ Ghostunnel: پروتکل {transport} در این نسخه پشتیبانی نمی‌شود؛ بعدی…"); continue; }
-				var cfg = GhostPlan.XrayConfig(outbound, uplinkPort);
+				var cfg = GhostPlan.XrayConfig(outbound, uplinkPort, port);
 				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}", null, GhostPlan.PeerExclude(tb));
 			}
 			return (null, null, GhostPlan.TransportDown, null);

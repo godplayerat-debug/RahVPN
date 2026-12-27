@@ -19,6 +19,25 @@ internal static class GhostPlan
 	internal const int Port = 10885;
 	internal const string Api = "https://api.ghostunnel.com";
 	internal const string CountryKey = "ghost.country";
+	internal const string TransportKey = "ghost.transport";
+	/// <summary>Stable method id for Hark's MethodCatalog.</summary>
+	internal const string Id = "ghost";
+	/// <summary>Country picks: "" = auto (least-loaded server anywhere), "FAST" = same by load, else a country code from the server list.</summary>
+	internal const string AutoPick = "", FastestPick = "FAST";
+	/// <summary>Transport preference options (ghost.transport); auto = TransportOrder.</summary>
+	internal static readonly Opt[] TransportOptions =
+	{
+		new("auto", "خودکار (پیشنهادی)", "REALITY، بعد AmneziaWG و WireGuard؛ اولی که وصل شد", "REALITY ← AmneziaWG ← WireGuard"),
+		new("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین", "فقط REALITY (TCP/443)"),
+		new("amneziawg", "فقط AmneziaWG", "WireGuard مبهم‌سازی‌شده روی UDP", "فقط AmneziaWG (UDP)"),
+		new("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP", "فقط WireGuard (UDP)"),
+	};
+	internal static string NormalizeTransport(string v) => TransportOptions.Any(o => o.Id == (v ?? "").Trim().ToLowerInvariant()) ? (v ?? "").Trim().ToLowerInvariant() : "auto";
+	internal static string[] TransportOrderFor(string pref)
+	{
+		pref = NormalizeTransport(pref);
+		return pref == "auto" ? TransportOrder : new[] { pref };
+	}
 	internal const string SignInButton = "ورود به حساب Ghostunnel";
 	internal const string LoginNeeded = "E187", Quota = "E188", DeviceLimit = "E189", NoServer = "E190",
 		ApiDown = "E191", TransportDown = "E192", Premium = "E193", TwoFactor = "E194";
@@ -152,27 +171,51 @@ internal static class GhostPlan
 		}
 		return l;
 	}
-	/// <summary>بهترین (سرور، پروتکل): کشور انتخابی اول (پیش‌فرض SG)، کم‌بارترین، پروتکل به ترتیب TransportOrder.</summary>
-	internal static (Server Srv, string Transport) Pick(List<Server> l, string cc)
+	/// <summary>بهترین (سرور، پروتکل): کشور انتخابی اول (خالی/FAST = کم‌بارترین هرجا)، بعد کم‌بارترین، پروتکل به ترتیب ترجیح کاربر.</summary>
+	internal static (Server Srv, string Transport) Pick(List<Server> l, string cc, string transportPref = "auto")
 	{
 		if (l == null || l.Count == 0) return (null, null);
-		cc = string.IsNullOrWhiteSpace(cc) ? "SG" : cc.Trim().ToUpperInvariant();
-		foreach (var t in TransportOrder)
+		cc = (cc ?? "").Trim().ToUpperInvariant();
+		bool any = cc.Length == 0 || cc == FastestPick;
+		foreach (var t in TransportOrderFor(transportPref))
 		{
-			var c = l.Where(s => s.Transports.Contains(t)).OrderBy(s => s.Cc == cc ? 0 : 1).ThenBy(s => s.Load).FirstOrDefault();
+			var c = l.Where(s => s.Transports.Contains(t)).OrderBy(s => any || s.Cc == cc ? 0 : 1).ThenBy(s => s.Load).FirstOrDefault();
 			if (c != null) return (c, t);
 		}
 		return (null, null);
 	}
+	/// <summary>کشورهای فهرست سرورها (کد + نام شهر نمونه)، مرتب؛ برای انتخاب‌گر کشور و MethodCatalog هارک.</summary>
+	internal static List<(string Cc, string City)> Countries(string json) => CountriesOf(ParseServers(json));
+	internal static List<(string Cc, string City)> CountriesOf(List<Server> l) =>
+		(l ?? new List<Server>()).Where(s => s.Cc.Length == 2).GroupBy(s => s.Cc)
+			.Select(g => (g.Key, g.OrderBy(s => s.Load).First().City)).OrderBy(x => x.Key).ToList();
+	/// <summary>گزینه‌های کشور: خودکار، سریع‌ترین، بعد هر کشور فهرست سرورها (SG/AU پیش‌فرض تا وقتی فهرست نیامده).</summary>
+	internal static Opt[] CountryOptions(List<(string Cc, string City)> countries)
+	{
+		var list = new List<Opt>
+		{
+			new(AutoPick, "خودکار (پیشنهادی)", "کم‌بارترین سرور Ghostunnel در هر کشوری", "کم‌بارترین سرور، هر کشور"),
+			new(FastestPick, "سریع‌ترین (کم‌بارترین)", "سروری با کمترین بار در فهرست Ghostunnel", "کمترین بار در فهرست"),
+		};
+		var cs = countries != null && countries.Count > 0 ? countries : new List<(string, string)> { ("SG", "Singapore"), ("AU", "Australia") };
+		foreach (var (cc, city) in cs) list.Add(new Opt(cc, cc + (string.IsNullOrEmpty(city) ? "" : " — " + city), "فقط سرورهای Ghostunnel در " + cc, "فقط " + cc));
+		return list.ToArray();
+	}
 
 	// ── اشتراک/سهمیه ──
-	internal static string QuotaText(string json)
+	/// <summary>سهمیهٔ مصرف‌شده/کل (بایت) از پاسخ اشتراک؛ null = نامعلوم. برای MethodCatalog هارک.</summary>
+	internal static (long Used, long Total)? QuotaValues(string json)
 	{
 		var r = Root(json); var lim = Get(r, "limits"); var use = Get(r, "usage");
 		var max = N(lim, "monthly_data_bytes"); var used = N(use, "data_used_bytes");
 		if (!max.HasValue || max.Value <= 0) return null;
-		double left = Math.Max(0, max.Value - (used ?? 0)) / 1073741824.0;
-		return $"{left:0.#} از {max.Value / 1073741824.0:0.#} گیگابایت Ghostunnel مانده";
+		return ((long)Math.Max(0, used ?? 0), (long)max.Value);
+	}
+	internal static string QuotaText(string json)
+	{
+		var q = QuotaValues(json); if (q == null) return null;
+		double left = Math.Max(0, q.Value.Total - q.Value.Used) / 1073741824.0;
+		return $"{left:0.#} از {q.Value.Total / 1073741824.0:0.#} گیگابایت Ghostunnel مانده (مصرف {q.Value.Used / 1073741824.0:0.#} گیگابایت)";
 	}
 
 	// ── تونل ساخته‌شده → پیکربندی xray (SOCKS محلی ← Ghostunnel از داخل واسط) ──
