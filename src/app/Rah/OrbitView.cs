@@ -174,6 +174,8 @@ internal sealed class OrbitView : Control
 		catch (Exception) { PaintErrors++; try { e.Graphics.Clear(Color.Black); } catch { } }
 	}
 	internal int PaintErrors;
+	/// <summary>Test hook: OnPaint called directly (a paint exception reaches the caller instead of WinForms' error dialog).</summary>
+	internal void PaintTo(Graphics g) => OnPaint(new PaintEventArgs(g, ClientRectangle));
 	void PaintView(PaintEventArgs e)
 	{
 		if (cacheSize != ClientSize || bgCache == null) Rebuild();

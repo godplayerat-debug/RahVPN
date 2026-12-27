@@ -201,11 +201,11 @@ static class UiTest
 			// owner 2026-12-27: red X «Parameter is not valid» on disconnect — the stats card disposed the flag the view was still drawing
 			var card = new Bitmap(24, 16); using (var gg = Graphics.FromImage(card)) gg.Clear(Color.Red);
 			v.ExitFlag = card; card.Dispose(); // what MainForm does on disconnect (stExit.Flag?.Dispose())
-			bool threw = false; try { v.DrawToBitmap(bmp, new Rectangle(0, 0, 1280, 720)); } catch { threw = true; }
+			bool threw = false; try { using var pg = Graphics.FromImage(bmp); v.PaintTo(pg); } catch { threw = true; }
 			Ok("orbit: flag disposed by the card after hand-over still draws (own copy, no paint error)", !threw && v.PaintErrors == 0 && v.ExitFlag != null && v.ExitFlag.Width == 24);
 			var dead = new Bitmap(4, 4); dead.Dispose();
 			typeof(OrbitView).GetField("flag", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(v, dead);
-			threw = false; try { v.DrawToBitmap(bmp, new Rectangle(0, 0, 1280, 720)); } catch { threw = true; }
+			threw = false; try { using var pg = Graphics.FromImage(bmp); v.PaintTo(pg); } catch { threw = true; }
 			Ok("orbit: a paint error never escapes (no red X), it is counted", !threw && v.PaintErrors >= 1);
 		}
 		Console.WriteLine(fail == 0 ? "UI TEST OK" : $"UI TEST FAILED ({fail})");
