@@ -1,3 +1,25 @@
+# HANDOFF — START HERE (updated 2026-12-27 19:15 Tehran by Hark)
+
+Branch `feature/0.13.0-fenix-tor` (repo godplayerat-debug/RahVPN, private). No release/tag/issue/PR.
+Owner rules: every change = unit tests + mutants + one full green CI; app log `0.13.0+<sha>`; same CI failure > 2 times → stop and report;
+desktop builds = Windows x64 + ARM64 + universal (owner 2026-12-27 18:26); Android 0.13.0 too (owner 18:35).
+
+## Who owns what (owner decision 2026-12-27 18:36 / 19:05)
+- Windows: Hark. Done today: «خورشید» full-screen UI (OrbitView.cs), Ghostunnel «REALITY مستقیم» (GhostPlan.DirectReality/UplinkFor),
+  orbit red-X fix (own flag copy, paint errors caught). Aston: Firefox quota refresh (f8df6d4). Windows code last changed at 5911a83;
+  Windows reference CI = run 52128840623 (5911a83). Later commits are Android-only, so their Windows runs were cancelled as duplicates.
+- Android UI + pure logic: Aston (portal UI = owner option 4, PortalUi.kt; stage-1 port of Tor/Fenix/Ghost/Windscribe/Proton/free-config plans, modes 9-14).
+- Android engines: Hark. Android had NO xray and NO tor binary (jniLibs: aether, psiphon, rahoutline, ciadpi, hev-socks5-tunnel).
+
+## Android engines — state
+- Step 1 (this commit): Xray-core v25.5.16 from the XTLS release zips (sha256-pinned in android.yml) → jniLibs/<abi>/libxray.so;
+  `XrayEngine.kt`: XrayPlan.config (SOCKS 127.0.0.1:<port> UDP on → outbound, optional SOCKS uplink like Windows GhostPlan.XrayConfig),
+  argv, geo check, trace judge; XrayRunner (writes filesDir/xray/xray-<name>.json, runs it, waits for a non-IR trace). Tests XrayPlanTest,
+  mutants android/ci/xraymutants.{sh,txt} (7). No geoip/geosite files ship → configs must not use geo rules.
+- NEXT (Hark): wire XrayRunner into Engines.kt race for Mode.FreeConfig → Ghost (API calls via uplink, like Windows GhostNet) → Fenix
+  (pass token + Fastly proxy, Windows FenixNet/RunFenixAsync). Then Tor (tor-android binary + lyrebird/snowflake), ports from TorPlan.kt.
+- Sign-in UIs (Mozilla, Ghostunnel) are Aston's side; the engine reads tokens from the stores the UI writes.
+
 # HANDOFF — 0.13.0 (Firefox VPN «Fenix» + Tor), Windows only
 
 Base: tag `windows-v0.12.0` (commit 0f5f22e). Branch: `feature/0.13.0-fenix-tor`.

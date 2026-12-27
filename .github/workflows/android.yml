@@ -26,6 +26,20 @@ jobs:
           fetch arm64  arm64-v8a   02f1a1d673cf2f3e5592c90ce7ef4d6f03e218d41a333bdd175e0da92ce2073c
           fetch armv7  armeabi-v7a 13a170d175eab5a64d69c6fa3c174430754f01171d616a00eba0b3598315da1d
           fetch x86_64 x86_64      b8d18baf6b1efe120d04109f819d08ca822c1fafeb3d61297b0e035cf095ae07
+      - name: Fetch Xray-core v25.5.16 Android binaries (XTLS release zips, pinned sha256) -> jniLibs/<abi>/libxray.so (0.13.0 Fenix/Ghostunnel/free configs)
+        run: |
+          set -e
+          get() { # $1=asset $2=abi $3=sha256
+            curl -fsSL -o /tmp/xray-$2.zip https://github.com/XTLS/Xray-core/releases/download/v25.5.16/Xray-$1.zip
+            echo "$3  /tmp/xray-$2.zip" | sha256sum -c -
+            rm -rf /tmp/xr && mkdir -p /tmp/xr && unzip -q /tmp/xray-$2.zip -d /tmp/xr
+            mkdir -p android/app/src/main/jniLibs/$2
+            cp /tmp/xr/xray android/app/src/main/jniLibs/$2/libxray.so
+          }
+          get android-arm64-v8a arm64-v8a c3c57211428c86b9daef73491683696ea482e496ade1bc4e9a5cd09d98d6d806
+          get linux-arm32-v7a armeabi-v7a 9b3c6dabca58cd8ca6812e222da1fc29bf943c40e6024192ac64d6becf097e1c
+          get android-amd64 x86_64 aa2a26005716f40c193e327264fdc1821a7a6db96017563e13cd8af4d5a5aced
+          file android/app/src/main/jniLibs/*/libxray.so
       - name: Build hev-socks5-tunnel 2.20.0 (ndk-build, JNI; MapDNS for per-site split tunnel)
         run: |
           set -e
@@ -118,6 +132,8 @@ jobs:
         run: bash android/ci/updmutants.sh
       - name: Version mutation check (0.13.0 — VersionTest must fail if versionName/versionCode drift)
         run: bash android/ci/vermutants.sh
+      - name: Xray mutation check (0.13.0-android — XrayPlanTest must fail without UDP, uplink, input checks, run verb, geo check, Iran check)
+        run: bash android/ci/xraymutants.sh
       - name: Verify APK
         run: |
           set -e
@@ -128,6 +144,7 @@ jobs:
           $BT/apksigner verify --print-certs $APK | tee apk-verify.log
           grep -q "certificate SHA-256 digest: $EXPECTED" apk-verify.log || { echo "::error::APK not signed with the release key"; exit 1; }
           unzip -l $APK | grep -E "lib/|classes" | tee -a apk-verify.log
+          [ "$(unzip -l $APK | grep -cE 'lib/(arm64-v8a|armeabi-v7a|x86_64)/libxray.so')" -eq 3 ] || { echo "::error::libxray.so missing from the universal APK"; exit 1; }
           ls -la android/app/build/outputs/apk/release/ | tee -a apk-verify.log
           V=$(grep -o 'versionName = "[^"]*"' android/app/build.gradle.kts | cut -d'"' -f2); echo "version=$V" | tee -a apk-verify.log
           mkdir -p out && cp $APK out/RahVPN-$V-universal.apk

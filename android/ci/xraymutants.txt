@@ -1,0 +1,8 @@
+# name|||find|||replace  (exact text in XrayEngine.kt; XrayPlanTest must fail for each)
+udp-off|||\"settings\":{\"udp\":true,\"auth\":\"noauth\"}|||\"settings\":{\"auth\":\"noauth\"}
+uplink-ignored|||val via = if (uplinkPort > 0) "{\"proxySettings\|||val via = if (false) "{\"proxySettings
+bad-json-accepted|||if (!o.startsWith("{") || !o.endsWith("}") || port|||if (port
+same-port-accepted||| || uplinkPort == port) return null||| ) return null
+argv-wrong-verb|||listOf(File(libDir, LIB).path, "run", "-c", cfgPath)|||listOf(File(libDir, LIB).path, "-c", cfgPath)
+geo-not-detected|||fun usesGeo(cfg: String) = cfg.contains("geoip:") || cfg.contains("geosite:")|||fun usesGeo(cfg: String) = false
+iran-accepted|||t.loc.equals("IR", ignoreCase = true) -> Probe.Iran|||false -> Probe.Iran
