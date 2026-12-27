@@ -1,7 +1,7 @@
 name: RahVPN Android
 on:
   push:
-    branches: [dev]
+    branches: [dev, feature/0.13.0-fenix-tor]
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 jobs:
@@ -116,6 +116,8 @@ jobs:
         run: bash android/ci/telmutants.sh
       - name: In-app update mutation check (0.11.6a — UpdatePlanTest must fail without draft/prerelease/platform filter, newest pick, ABI order + universal fallback, sha256 sources/verify, package/versionCode/signer checks, installer status)
         run: bash android/ci/updmutants.sh
+      - name: Version mutation check (0.13.0 — VersionTest must fail if versionName/versionCode drift)
+        run: bash android/ci/vermutants.sh
       - name: Verify APK
         run: |
           set -e
