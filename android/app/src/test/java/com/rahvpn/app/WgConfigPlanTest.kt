@@ -221,6 +221,8 @@ class WgConfigPlanTest {
         assertTrue(safe.contains("PrivateKey = ***")); assertTrue(safe.contains("de-fra-001.example.net:51820"))
         assertTrue(safe.contains("country=DE"))
         assertEquals("", WgConfigPlan.redact(null))
+        // a PrivateKey line is redacted by name, not only when the value happens to be key-shaped
+        assertFalse(WgConfigPlan.redact("PrivateKey = notAKeyButStillSecret").contains("notAKeyButStillSecret"))
         val c = ok(conf(extraPeer = "PresharedKey = $psk"), name = "DE")
         val line = WgConfigPlan.summary(c)
         assertFalse(line.contains(priv)); assertFalse(line.contains(psk))
