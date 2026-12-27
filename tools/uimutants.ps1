@@ -13,6 +13,7 @@ $mutants = [ordered]@{
   'exit-note-not-drawn' = @('mf', 'if (note) using (var fN = Theme.F(7.5f))', 'if (false) using (var fN = Theme.F(7.5f))')
   'scroll-thumb-hidden' = @('mf', '		thumb.Visible = sc;', '		thumb.Visible = false;')
   'direct-exits-cut-to-one' = @('me', '		new("race", "خودکار (پیشنهادی)", "مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد", "هر سه با هم؛ خروجی خارجی ترجیح دارد"),', '')
+  'direct-ghost-dropped' = @('me', 'new(GhostPlan.Id, "از راه Ghostunnel (با سرور)"', 'new("ghostx", "از راه Ghostunnel (با سرور)"')
   'direct-default-serverless' = @('me', 'DirectBranch = "race", OutlineTlsId', 'DirectBranch = "direct", OutlineTlsId')
   'direct-psiphon-titled-direct' = @('me', 'new("psiphon", "از راه Psiphon (با سرور)",', 'new("psiphon", "مستقیم + Psiphon",')
   'direct-auto-hint-too-long' = @('me', ', "هر سه با هم؛ خروجی خارجی ترجیح دارد"),', '),')

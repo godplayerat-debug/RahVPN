@@ -16,7 +16,8 @@
   "sing": "src/app/Rah/SingBoxConfig.cs",
   "gforms": "src/app/Rah/GhostForms.cs",
   "uitext": "src/app/Rah/UiText.cs",
-  "cfg": "tools/cfgtest/P.cs"
+  "cfg": "tools/cfgtest/P.cs",
+  "gui": "tools/guitest.ps1"
  },
  "props": {
   "tor": "TorSrc",
@@ -1117,6 +1118,12 @@
    "file": "meth",
    "find": "new(GhostPlan.Id, \"Ghostunnel\"",
    "replace": "new(\"ghostx\", \"Ghostunnel\""
+  },
+  {
+   "name": "guitest-xray-not-killed",
+   "file": "gui",
+   "find": "psiphon-tunnel-core, xray, tor, lyrebird, warpscout",
+   "replace": "psiphon-tunnel-core"
   }
  ]
 }

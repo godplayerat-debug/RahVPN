@@ -44,6 +44,10 @@ function Press($procId, [string[]]$names) {
 }
 function Dump($procId) { foreach ($h in (All $procId)) { $t = [W]::Text($h); if ($t) { Log ("  [{0}] {1}" -f ([W]::Cls($h) -replace 'WindowsForms10\.','' -replace '\..*',''), ($t -replace "`r?`n",' | ').Substring(0,[Math]::Min(600,$t.Length))) } } }
 function Badge($procId) { foreach ($h in (All $procId)) { $t = [W]::Text($h); if ($t -like '●*') { return $t } }; '' }
+# REPRO test9 CI: after the last mode (Direct) the script finished but the step hung to its 20-min timeout —
+# a leftover engine (xray from the new Ghostunnel branch) inherited the step's stdout pipe, so pwsh exit
+# never closed it. Kill every engine the app can spawn, then exit explicitly.
+function KillEngines { Get-Process aether, sing-box, rah-outline, ciadpi, psiphon-tunnel-core, xray, tor, lyrebird, warpscout -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
 
 # --- Psiphon smoke (US runner) ---
 foreach ($c in @(@{n='psiphon-only';a='--psiphon-only';port=10917}, @{n='warp-psiphon';a="--masque --h2 --psiphon --psiphon-bind 127.0.0.1:10916";port=10916}, @{n='psiphon-DE';a='--psiphon-only --psiphon-region DE';port=10918}, @{n='psiphon-JP';a='--psiphon-only --psiphon-region JP';port=10919})) {
@@ -219,7 +223,7 @@ Start-Sleep 2
 Set-Content -Path "$env:LOCALAPPDATA\RahVPN\split.txt" -Value @("mode=bypass", "app:curl.exe", "dom:icanhazip.com", "dom:aparat.com") -Encoding utf8
 $sp = Start-Process -FilePath .\VPN-Engine-v8.exe -ArgumentList '--split-ui' -PassThru; Start-Sleep 12; Shot '08-split-apps'
 Stop-Process -Id $sp.Id -Force -ErrorAction SilentlyContinue
-Get-Process aether, sing-box, psiphon-tunnel-core -ErrorAction SilentlyContinue | Stop-Process -Force
+KillEngines
 
 # --- v0.10.6: هر حالت جداگانه (WireGuard=2، MASQUE=3): اتصال، ترافیک واقعی از تونل، قطع، اینترنت مستقیم ---
 Remove-Item "$env:LOCALAPPDATA\RahVPN\split.txt" -Force -ErrorAction SilentlyContinue
@@ -243,6 +247,9 @@ foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'},
   $net = (curl.exe -4 -s -m 8 https://icanhazip.com)
   Log "MODE_TEST $($m.n) disconnect: internet_ok=$([bool]$net) ip='$("$net".Trim())' (direct=$directIp) after $([int]((Get-Date)-$td).TotalSeconds)s engines_left=$(@(Get-Process aether, sing-box, rah-outline, ciadpi -ErrorAction SilentlyContinue).Count)"
   Stop-Process -Id $mp.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 3
-  Get-Process aether, sing-box, rah-outline, ciadpi, psiphon-tunnel-core -ErrorAction SilentlyContinue | Stop-Process -Force
+  KillEngines
 }
+KillEngines
 Get-ChildItem "$env:LOCALAPPDATA\RahVPN\logs" -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName shots\ -Force }
+Log "GUI_TEST_DONE"
+exit 0

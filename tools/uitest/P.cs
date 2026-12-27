@@ -73,7 +73,7 @@ static class UiTest
 		{
 			var d = Methods.DirectModeBranches;
 			// 0.12.0-free-route (owner's request 2026-12-22): + «از راه کانفیگ رایگان» after NAT64
-			Ok("REPRO Direct mode offers its exits (0.11.6 07d1fd2 cut it to one) + «کانفیگ رایگان»", d.Length == 5 && d.Select(o => o.Id).SequenceEqual(new[] { "race", "direct", "psiphon", "nat64", "free" }), string.Join(",", d.Select(o => o.Id)));
+			Ok("REPRO Direct mode offers its exits (0.11.6 07d1fd2 cut it to one) + «کانفیگ رایگان» + Ghostunnel", d.Length == 6 && d.Select(o => o.Id).SequenceEqual(new[] { "race", "direct", "psiphon", "nat64", "free", "ghost" }), string.Join(",", d.Select(o => o.Id)));
 			Ok("first option is «خودکار (پیشنهادی)» (race)", d.Length > 0 && d[0].Id == "race" && d[0].Title == "خودکار (پیشنهادی)", d.Length > 0 ? d[0].Id + " " + d[0].Title : "");
 			Ok("default Direct exit is «خودکار» (race)", Methods.DirectBranch == "race", Methods.DirectBranch);
 			var dishonest = d.Where(o => o.Id != "direct" && (o.Title.Contains("مستقیم") || o.Title.Contains("بدون سرور"))).ToList();
