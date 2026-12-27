@@ -18,6 +18,15 @@ object Err {
     const val HybridNoRoute = "E118"
     // v0.11.0: چرا موتور WARP (aether) در مهلت مسابقه وصل نشد — از لاگ خودش (Plan.warpDiag)
     const val WarpRegister = "E119"; const val WarpNoGateway = "E120"; const val WarpTunnelBlocked = "E121"; const val WarpNoData = "E122"
+    // ۰٫۱۳: کانفیگ WireGuard (رایگان/Windscribe/Proton) — همان E130–E133 ویندوز (FreeConfig)
+    const val FreeNoList = "E130"; const val FreeNoneReached = "E131"; const val FreeNoneWorked = "E132"; const val FreeWrongExit = "E133"
+    // ۰٫۱۳: Tor — همان E170–E172 ویندوز
+    const val TorNoBridge = "E170"; const val TorBootstrap = "E171"; const val TorMissing = "E172"
+    // ۰٫۱۳: فنیکس (E180–E186، همان FenixPlan) و Ghostunnel (E187–E194؛ E195–E199 با route64 بازنشسته و دوباره استفاده نمی‌شوند)
+    const val FenixLogin = "E180"; const val FenixNotEntitled = "E181"; const val FenixQuota = "E182"; const val FenixRegion = "E183"
+    const val FenixServer = "E184"; const val FenixNoServer = "E185"; const val FenixCheck = "E186"
+    const val GhostLogin = "E187"; const val GhostQuota = "E188"; const val GhostDeviceLimit = "E189"; const val GhostNoServer = "E190"
+    const val GhostApiDown = "E191"; const val GhostTransport = "E192"; const val GhostPremium = "E193"; const val GhostTwoFactor = "E194"
     const val TunMissing = "E202"; const val NoSystemTraffic = "E203"
     const val DeadTunnel = "E301"; const val EngineDied = "E303"; const val NetLost = "E305"; const val NetNotReady = "E308"
     const val StraysKilled = "E404"; const val TeardownIncomplete = "E405"
@@ -34,6 +43,18 @@ object Err {
         HybridDirectDown to "اتصال مستقیم سایت‌های آزمون را باز نکرد", HybridNoRoute to "نه اتصال مستقیم و نه WARP وصل شد",
         WarpRegister to "ثبت‌نام WARP (api.devices.cloudflare.com) جواب نداد", WarpNoGateway to "هیچ دروازهٔ WARP در اسکن جواب نداد",
         WarpTunnelBlocked to "دروازهٔ WARP پیدا شد ولی تونل باز نشد (احتمالاً مسدود)", WarpNoData to "تونل WARP باز شد ولی داده رد نکرد",
+        FreeNoList to "کانفیگ WireGuard در دسترس نیست", FreeNoneReached to "هیچ سرور کانفیگ به دست‌دهی جواب نداد",
+        FreeNoneWorked to "هیچ کانفیگ WireGuard درخواست واقعی را جواب نداد", FreeWrongExit to "کانفیگ سالم با خروجی کشور انتخابی نبود",
+        TorNoBridge to "پل دستی Tor وارد نشده است", TorBootstrap to "Tor در مهلت به بوت کامل نرسید (پل بسته است؟)",
+        TorMissing to "فایل موتور Tor یا lyrebird پیدا نشد",
+        FenixLogin to "ورود به حساب فایرفاکس لازم است (یا ورود منقضی شده)", FenixNotEntitled to "حساب اجازهٔ VPN فایرفاکس ندارد",
+        FenixQuota to "سهمیهٔ VPN فایرفاکس تمام شده است", FenixRegion to "موزیلا این کشور را سرویس نمی‌دهد",
+        FenixServer to "سرور VPN فایرفاکس خطا داد", FenixNoServer to "فهرست سرورهای VPN فایرفاکس دریافت نشد",
+        FenixCheck to "CDN موزیلا بررسی مرورگر خواست",
+        GhostLogin to "ورود به حساب Ghostunnel لازم است (یا ورود منقضی شده)", GhostQuota to "سهمیهٔ Ghostunnel تمام شده است",
+        GhostDeviceLimit to "همهٔ اتصال‌های پلن Ghostunnel در حال استفاده‌اند", GhostNoServer to "سرور Ghostunnel در دسترس نیست",
+        GhostApiDown to "API ‏Ghostunnel از داخل واسط جواب نداد", GhostTransport to "اتصال Ghostunnel برقرار نشد",
+        GhostPremium to "این لوکیشن Ghostunnel پولی است", GhostTwoFactor to "کد تأیید دومرحله‌ای Ghostunnel لازم است",
         TunMissing to "تونل VPN ساخته نشد", NoSystemTraffic to "ترافیک گوشی از تونل رد نشد",
         DeadTunnel to "تونل داده رد نمی‌کند", EngineDied to "موتور روش حین اتصال بسته شد", NetLost to "اتصال شبکه (Wi-Fi/داده) قطع شد",
         NetNotReady to "شبکه وصل شد ولی اینترنت هنوز آماده نیست", StraysKilled to "موتورهای جامانده بسته شدند",

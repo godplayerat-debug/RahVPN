@@ -25,5 +25,15 @@ G=android/app/src/main/java/com/rahvpn/app/GhostPlan.kt
 mut ghost-direct-via-uplink "$G" 's/if (isDirect(pref)) 0 else uplinkPort/uplinkPort/' 'Int = uplinkPort' GhostPlanTest
 W=android/app/src/main/java/com/rahvpn/app/WgConfigPlan.kt
 mut wg-redact-keeps-key "$W" 's/(?:PrivateKey|PresharedKey|Password|Token|Secret)/(?:PresharedKey|Password|Token|Secret)/' '(?:PresharedKey|Password|Token|Secret)' WgConfigPlanTest
+# Engines wiring (Plan specs for the ported modes): Auto must race only configured
+# Fenix/Ghost/Free, ported exits are foreign, ports must not collide.
+mut auto-fenix-unconfigured "$P" 's/if (Mode.Fenix in configured) l.add(fenixSpec())/if (true) l.add(fenixSpec())/' 'if (true) l.add(fenixSpec())' PlanTest
+mut auto-ghost-unconfigured "$P" 's/if (Mode.Ghost in configured) l.add(ghostSpec())/if (true) l.add(ghostSpec())/' 'if (true) l.add(ghostSpec())' PlanTest
+mut ported-not-foreign "$P" 's/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg -> true/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg -> false/' 'Kind.Wg -> false' PlanTest
+mut ghost-port-collides-fenix "$P" 's/const val GHOST_PORT = 10885/const val GHOST_PORT = 10884/' 'const val GHOST_PORT = 10884' PlanTest
+mut free-source-wrong "$P" 's/Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free")/Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Proton, FREE_PORT, "free")/' 'Source.Proton, FREE_PORT' PlanTest
+mut ghost-uplink-fenix-same-port "$P" 's/const val GHOST_FENIX_PORT = 10889/const val GHOST_FENIX_PORT = 10884/' 'const val GHOST_FENIX_PORT = 10884' PlanTest
+E=android/app/src/main/java/com/rahvpn/app/Errors.kt
+mut ghost-login-code-wrong "$E" 's/const val GhostLogin = "E187"/const val GhostLogin = "E180"/' 'GhostLogin = "E180"' PlanTest
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

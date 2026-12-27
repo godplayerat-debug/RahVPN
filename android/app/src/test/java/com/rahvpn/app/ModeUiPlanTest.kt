@@ -1,0 +1,139 @@
+package com.rahvpn.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 0.13.0 Android: بخش تنظیمات روش‌های تازه (Tor/فینیکس/Ghostunnel/Windscribe/Proton/کانفیگ) — حساب خالص ModeUiPlan. */
+class ModeUiPlanTest {
+    @Test fun newModesHaveSectionsOldModesDoNot() {
+        assertEquals(ModeUiPlan.Section.Tor, ModeUiPlan.sectionFor(Mode.Tor))
+        assertEquals(ModeUiPlan.Section.Fenix, ModeUiPlan.sectionFor(Mode.Fenix))
+        assertEquals(ModeUiPlan.Section.Ghost, ModeUiPlan.sectionFor(Mode.Ghost))
+        assertEquals(ModeUiPlan.Section.Windscribe, ModeUiPlan.sectionFor(Mode.Windscribe))
+        assertEquals(ModeUiPlan.Section.Proton, ModeUiPlan.sectionFor(Mode.Proton))
+        assertEquals(ModeUiPlan.Section.Free, ModeUiPlan.sectionFor(Mode.FreeConfig))
+        for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon,
+            Mode.Gool, Mode.Direct, Mode.Outline, Mode.Hybrid))
+            assertEquals(m.name, ModeUiPlan.Section.None, ModeUiPlan.sectionFor(m))
+    }
+
+    @Test fun wgSourcesOnlyForImportedConfigModes() {
+        assertEquals(WgConfigPlan.Source.Windscribe, ModeUiPlan.sourceFor(Mode.Windscribe))
+        assertEquals(WgConfigPlan.Source.Proton, ModeUiPlan.sourceFor(Mode.Proton))
+        assertEquals(WgConfigPlan.Source.Free, ModeUiPlan.sourceFor(Mode.FreeConfig))
+        assertNull(ModeUiPlan.sourceFor(Mode.Tor))
+        assertNull(ModeUiPlan.sourceFor(Mode.Fenix))
+        assertNull(ModeUiPlan.sourceFor(Mode.Ghost))
+        assertNull(ModeUiPlan.sourceFor(Mode.Auto))
+    }
+
+    @Test fun manualBridgesOnlyForManualAndWebtunnel() {
+        assertTrue(ModeUiPlan.needsManualBridges("manual"))
+        assertTrue(ModeUiPlan.needsManualBridges("webtunnel"))
+        assertFalse(ModeUiPlan.needsManualBridges("snowflake"))
+        assertFalse(ModeUiPlan.needsManualBridges("obfs4"))
+        assertFalse(ModeUiPlan.needsManualBridges("auto"))
+        assertFalse(ModeUiPlan.needsManualBridges(null))
+    }
+
+    @Test fun bridgeLineWarnsOnlyWhenManualHasNone() {
+        assertTrue(ModeUiPlan.bridgeLine("manual", "").startsWith("⚠"))
+        assertTrue(ModeUiPlan.bridgeLine("webtunnel", "garbage line").startsWith("⚠"))
+        assertFalse(ModeUiPlan.bridgeLine("snowflake", "").startsWith("⚠"))
+        val one = "obfs4 37.218.245.14:38224 D9A82D2F9C2F65A18407B1D2B764F130847F8B5D cert=abc iat-mode=0"
+        assertTrue(ModeUiPlan.bridgeLine("manual", one).startsWith("1 "))
+        assertTrue(ModeUiPlan.bridgeLine("manual", "$one\n$one").startsWith("1 "))   // تکراری یک بار
+    }
+
+    @Test fun ghostFormValidation() {
+        assertNull(ModeUiPlan.ghostSignInError("a@b.co", "secret", ""))
+        assertNull(ModeUiPlan.ghostSignInError("a@b.co", "secret", "123 456"))
+        assertNull(ModeUiPlan.ghostSignInError("a@b.co", "secret", null))
+        assertTrue(ModeUiPlan.ghostSignInError("not-an-email", "secret", "")!!.contains("ایمیل"))
+        assertTrue(ModeUiPlan.ghostSignInError("a@b", "secret", "")!!.contains("ایمیل"))
+        assertTrue(ModeUiPlan.ghostSignInError("a b@c.co", "secret", "")!!.contains("ایمیل"))
+        assertTrue(ModeUiPlan.ghostSignInError("a@b.co", "", "")!!.contains("رمز"))
+        assertTrue(ModeUiPlan.ghostSignInError("a@b.co", null, "")!!.contains("رمز"))
+        assertTrue(ModeUiPlan.ghostSignInError("a@b.co", "secret", "12345")!!.contains("دومرحله‌ای"))
+        assertTrue(ModeUiPlan.ghostSignInError("a@b.co", "secret", "123456789")!!.contains("دومرحله‌ای"))
+        assertTrue(ModeUiPlan.ghostSignInError("a@b.co", "secret", "abcdef")!!.contains("دومرحله‌ای"))
+    }
+
+    @Test fun fenixPasteAcceptsUrlOrBareCode() {
+        assertNull(ModeUiPlan.fenixPasteError("https://accounts.firefox.com/oauth/success/x?code=abc123&state=y"))
+        assertNull(ModeUiPlan.fenixPasteError("  abc12345  "))
+        assertTrue(ModeUiPlan.fenixPasteError("") != null)
+        assertTrue(ModeUiPlan.fenixPasteError(null) != null)
+        assertTrue(ModeUiPlan.fenixPasteError("short") != null)
+        assertTrue(ModeUiPlan.fenixPasteError("two words here") != null)
+    }
+
+    @Test fun configPasteNeedsInterfaceAndPeer() {
+        assertNull(ModeUiPlan.configPasteError("[Interface]\nPrivateKey = x\n[Peer]\nPublicKey = y"))
+        assertNull(ModeUiPlan.configPasteError("[interface]\n[peer]"))
+        assertTrue(ModeUiPlan.configPasteError("[Interface]\nPrivateKey = x") != null)
+        assertTrue(ModeUiPlan.configPasteError("hello") != null)
+        assertTrue(ModeUiPlan.configPasteError("") != null)
+        assertTrue(ModeUiPlan.configPasteError(null) != null)
+    }
+
+    @Test fun importSizeCap() {
+        assertTrue(ModeUiPlan.importSizeOk(1))
+        assertTrue(ModeUiPlan.importSizeOk(ModeUiPlan.MAX_IMPORT_BYTES))
+        assertFalse(ModeUiPlan.importSizeOk(0))
+        assertFalse(ModeUiPlan.importSizeOk(ModeUiPlan.MAX_IMPORT_BYTES + 1))
+        assertEquals(256 * 1024, ModeUiPlan.MAX_IMPORT_BYTES)
+    }
+
+    @Test fun importSummaryCountsAndCountries() {
+        assertTrue(ModeUiPlan.importSummary(0, emptyList()).contains("هنوز"))
+        assertEquals("3 کانفیگ وارد شده (DE، NL)", ModeUiPlan.importSummary(3, listOf("NL", "DE", "DE", null, "xx")))
+        assertEquals("1 کانفیگ وارد شده", ModeUiPlan.importSummary(1, listOf(null)))
+    }
+
+    @Test fun fenixCountryOptionsKeepSavedPick() {
+        val opts = ModeUiPlan.fenixCountryOptions("DE") { it }
+        assertEquals(FenixPlan.MOZILLA_PICK, opts[0].id)
+        assertEquals(FenixPlan.FASTEST_PICK, opts[1].id)
+        assertEquals(1, opts.count { it.id == "DE" })
+        // کشور ذخیره‌شدهٔ بیرون از فهرست رایج هم گم نمی‌شود
+        assertTrue(ModeUiPlan.fenixCountryOptions("NZ") { it }.any { it.id == "NZ" })
+        // مقدار نامعتبر = پیشنهاد موزیلا، بدون گزینهٔ اضافه
+        val bad = ModeUiPlan.fenixCountryOptions("junk!") { it }
+        assertEquals(2 + ModeUiPlan.FENIX_COUNTRIES.size, bad.size)
+    }
+
+    @Test fun ghostCountryOptionsKeepSavedPick() {
+        val opts = ModeUiPlan.ghostCountryOptions("AU") { it }
+        assertEquals(GhostPlan.AUTO_PICK, opts[0].id)
+        assertEquals(GhostPlan.FASTEST_PICK, opts[1].id)
+        assertEquals(1, opts.count { it.id == "AU" })
+        assertTrue(ModeUiPlan.ghostCountryOptions("DE") { it }.any { it.id == "DE" })
+        assertEquals(1, ModeUiPlan.ghostCountryOptions("FAST") { it }.count { it.id == "FAST" })
+        // فهرست سرور خوانده‌شده جای پیش‌فرض‌ها را می‌گیرد
+        val known = ModeUiPlan.ghostCountryOptions("", listOf("DE", "NL")) { it }
+        assertEquals(listOf("", "FAST", "DE", "NL"), known.map { it.id })
+    }
+
+    @Test fun wgCountryOptionsFromImportedCountries() {
+        val opts = ModeUiPlan.wgCountryOptions(listOf("NL", "DE", "DE", null, "xx"), "") { it }
+        assertEquals(listOf("", "FAST", "DE", "NL"), opts.map { it.id })
+        // انتخاب ذخیره‌شده حتی بدون کانفیگ آن کشور می‌ماند
+        val kept = ModeUiPlan.wgCountryOptions(emptyList(), "FR") { it }
+        assertEquals(listOf("", "FAST", "FR"), kept.map { it.id })
+        // نام کشور در عنوان می‌آید
+        assertTrue(ModeUiPlan.wgCountryOptions(listOf("DE"), "") { "آلمان" }.any { it.title.contains("آلمان") })
+    }
+
+    @Test fun accountAndQuotaLines() {
+        assertEquals("به حساب فایرفاکس وارد نشده‌اید", ModeUiPlan.accountLine("فایرفاکس", false, "10 گیگ"))
+        assertEquals("وارد حساب Ghostunnel شده‌اید", ModeUiPlan.accountLine("Ghostunnel", true, null))
+        assertEquals("وارد حساب Ghostunnel شده‌اید — 2 گیگ مانده", ModeUiPlan.accountLine("Ghostunnel", true, "2 گیگ مانده"))
+        assertEquals("سهمیه خوانده نشده", ModeUiPlan.quotaLine(null))
+        assertEquals("سهمیه خوانده نشده", ModeUiPlan.quotaLine("  "))
+        assertEquals("2 گیگ مانده", ModeUiPlan.quotaLine(" 2 گیگ مانده "))
+    }
+}

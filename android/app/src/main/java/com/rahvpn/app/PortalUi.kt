@@ -86,6 +86,150 @@ object PortalPlan {
     }
 }
 
+/**
+ * حساب خالص بخش تنظیمات روش‌های تازهٔ ۰٫۱۳ (Tor / فینیکس / Ghostunnel / Windscribe / Proton / کانفیگ رایگان):
+ * کدام بخش زیر کدام روش بیاید، گزینه‌های کشور، بررسی ورودی فرم‌ها و متن‌های خلاصه.
+ * بدون API اندروید و بدون شبکه/دیسک تا ModeUiPlanTest روی JVM اجرا شود (موتانت: android/ci/uimutants.sh).
+ * خودِ ورود/سهمیه/ذخیرهٔ کانفیگ با FenixNet / GhostNet / WgStore است؛ این‌جا فقط تصمیم‌های نمایشی.
+ */
+object ModeUiPlan {
+    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free }
+
+    /** بخش تنظیمات هر روش؛ روش‌های قدیمی بخش تازه ندارند (گزینه‌هایشان همان Routes است). */
+    fun sectionFor(m: Mode): Section = when (m) {
+        Mode.Tor -> Section.Tor
+        Mode.Fenix -> Section.Fenix
+        Mode.Ghost -> Section.Ghost
+        Mode.Windscribe -> Section.Windscribe
+        Mode.Proton -> Section.Proton
+        Mode.FreeConfig -> Section.Free
+        else -> Section.None
+    }
+
+    /** منبع کانفیگ WireGuard هر روش؛ null = این روش کانفیگ وارداتی ندارد. */
+    fun sourceFor(m: Mode): WgConfigPlan.Source? = when (m) {
+        Mode.Windscribe -> WgConfigPlan.Source.Windscribe
+        Mode.Proton -> WgConfigPlan.Source.Proton
+        Mode.FreeConfig -> WgConfigPlan.Source.Free
+        else -> null
+    }
+
+    // ───── Tor ─────
+    /** پل دستی فقط برای این دو حمل‌کننده لازم است؛ بقیه پل داخلی دارند. */
+    fun needsManualBridges(transport: String?): Boolean = transport == "manual" || transport == "webtunnel"
+
+    /** خط زیر «پل دستی»: چند پل معتبر ذخیره شده؛ برای حمل‌کنندهٔ دستیِ بدون پل، هشدار (اتصال با E170 می‌میرد). */
+    fun bridgeLine(transport: String?, manualText: String?): String {
+        val manual = TorPlan.parseBridges(manualText)
+        val n = if (transport == "webtunnel") manual.count { it.startsWith("webtunnel ") } else manual.size
+        return when {
+            needsManualBridges(transport) && n == 0 -> "⚠ هنوز پل معتبری وارد نشده؛ بدون پل این روش وصل نمی‌شود"
+            n == 0 -> "پل دستی وارد نشده (پل‌های داخلی استفاده می‌شوند)"
+            else -> "$n پل معتبر ذخیره شده"
+        }
+    }
+
+    // ───── Ghostunnel: بررسی فرم ورود (همان GhostForms.ValidEmail ویندوز) ─────
+    fun validEmail(e: String?): Boolean {
+        val s = (e ?: "").trim()
+        return s.contains("@") && s.contains(".") && !s.contains(" ")
+    }
+
+    /** کد دومرحله‌ای: خالی یعنی ندارم؛ وگرنه ۶ تا ۸ رقم (فاصله و خط تیره نادیده گرفته می‌شود). */
+    fun validOtp(otp: String?): Boolean {
+        val s = (otp ?: "").replace(" ", "").replace("-", "")
+        return s.isEmpty() || (s.length in 6..8 && s.all { it.isDigit() })
+    }
+
+    /** اولین خطای فرم ورود Ghostunnel؛ null = فرم درست است. رمز هرگز ذخیره/لاگ نمی‌شود. */
+    fun ghostSignInError(email: String?, password: String?, otp: String?): String? = when {
+        !validEmail(email) -> "ایمیل درست وارد نشده است"
+        password.isNullOrEmpty() -> "رمز را وارد کنید"
+        !validOtp(otp) -> "کد دومرحله‌ای باید ۶ تا ۸ رقم باشد (یا خالی بماند)"
+        else -> null
+    }
+
+    // ───── فینیکس: چسباندن نشانی صفحهٔ موفقیت ─────
+    /** کاربر نشانی کامل صفحهٔ موفقیت موزیلا (با code=) یا خود کد را می‌چسباند؛ هر چیز دیگر خطاست. */
+    fun fenixPasteError(pasted: String?): String? {
+        val s = (pasted ?: "").trim()
+        if (s.isEmpty()) return "نشانی صفحهٔ موفقیت موزیلا را بچسبانید"
+        if (s.contains("code=")) return null
+        if (!s.contains(" ") && s.length >= 8) return null   // خود کد، بدون نشانی
+        return "در این متن کدی پیدا نشد؛ نشانی کامل صفحهٔ موفقیت را کپی کنید"
+    }
+
+    // ───── کانفیگ WireGuard وارداتی ─────
+    /** سقف اندازهٔ فایل/متن کانفیگ وارداتی؛ کانفیگ واقعی چند صد بایت است. */
+    const val MAX_IMPORT_BYTES = 256 * 1024
+    fun importSizeOk(bytes: Int): Boolean = bytes in 1..MAX_IMPORT_BYTES
+
+    /** متن چسبانده‌شده باید دست‌کم بخش‌های [Interface] و [Peer] را داشته باشد؛ بررسی کامل با WgConfigPlan است. */
+    fun configPasteError(text: String?): String? {
+        val s = (text ?: "").lowercase()
+        if (s.isBlank()) return "متن کانفیگ WireGuard را بچسبانید"
+        if (!s.contains("[interface]") || !s.contains("[peer]"))
+            return "این متن کانفیگ WireGuard نیست (بخش [Interface] و [Peer] ندارد)"
+        return null
+    }
+
+    /** خلاصهٔ کانفیگ‌های واردشده: تعداد و کشورها (هرگز کلید/نشانی سرور در متن نمی‌آید). */
+    fun importSummary(count: Int, countries: List<String?>): String {
+        if (count <= 0) return "هنوز کانفیگی وارد نشده است"
+        val cs = countries.mapNotNull { WgConfigPlan.countryCode(it) }.distinct().sorted()
+        return "$count کانفیگ وارد شده" + if (cs.isEmpty()) "" else " (${cs.joinToString("، ")})"
+    }
+
+    // ───── گزینه‌های کشور ─────
+    /** کشورهای رایج فینیکس تا وقتی فهرست سرور موزیلا نیامده؛ انتخاب ذخیره‌شده همیشه در فهرست می‌ماند. */
+    val FENIX_COUNTRIES = listOf("DE", "NL", "GB", "FR", "US", "CA", "SE", "CH", "AT", "BE", "IE", "ES", "IT", "PL", "JP", "SG", "AU")
+
+    fun fenixCountryOptions(saved: String?, nameOf: (String) -> String): Array<Opt> {
+        val cur = FenixPlan.normalizeCountry(saved)
+        val codes = (FENIX_COUNTRIES + listOfNotNull(cur.takeIf { it.length == 2 })).distinct()
+        val list = arrayListOf(
+            Opt(FenixPlan.MOZILLA_PICK, "پیشنهاد موزیلا", "ترتیب خود موزیلا؛ اولین سرور فهرست"),
+            Opt(FenixPlan.FASTEST_PICK, "سریع‌ترین", "کمترین تأخیر اندازه‌گیری‌شده میان سرورها"))
+        for (cc in codes) list.add(Opt(cc, "${nameOf(cc)} ($cc)", "فقط سرورهای فینیکس در ${nameOf(cc)}"))
+        return list.toTypedArray()
+    }
+
+    /** کشور Ghostunnel: خودکار/سریع‌ترین + کشورهای فهرست سرور ([known]؛ خالی = پیش‌فرض GhostPlan)؛ انتخاب ذخیره‌شده گم نمی‌شود. */
+    fun ghostCountryOptions(saved: String?, known: List<String> = emptyList(), nameOf: (String) -> String): Array<Opt> {
+        val cur = (saved ?: "").trim().uppercase()
+        val base = if (known.isNotEmpty()) known else GhostPlan.countryOptions(null).map { it.id }.filter { it.length == 2 }
+        val codes = base +
+            listOfNotNull(cur.takeIf { it.length == 2 && it != GhostPlan.FASTEST_PICK })
+        val list = arrayListOf(
+            Opt(GhostPlan.AUTO_PICK, "خودکار (پیشنهادی)", "کم‌بارترین سرور Ghostunnel در هر کشوری"),
+            Opt(GhostPlan.FASTEST_PICK, "سریع‌ترین (کم‌بارترین)", "سروری با کمترین بار در فهرست Ghostunnel"))
+        for (cc in codes.distinct()) list.add(Opt(cc, "${nameOf(cc)} ($cc)", "فقط سرورهای Ghostunnel در ${nameOf(cc)}"))
+        return list.toTypedArray()
+    }
+
+    /** کشور کانفیگ‌های وارداتی: خودکار/سریع‌ترین + کشورهایی که واقعاً کانفیگ دارند؛ انتخاب ذخیره‌شده می‌ماند. */
+    fun wgCountryOptions(countries: List<String?>, saved: String?, nameOf: (String) -> String): Array<Opt> {
+        val cur = WgConfigPlan.normalizePick(saved)
+        val codes = (countries.mapNotNull { WgConfigPlan.countryCode(it) } +
+            listOfNotNull(cur.takeIf { it.length == 2 })).distinct().sorted()
+        val list = arrayListOf(
+            Opt(WgConfigPlan.AUTO_PICK, "خودکار (پیشنهادی)", "بهترین کانفیگ واردشده، هر کشوری"),
+            Opt(WgConfigPlan.FASTEST_PICK, "سریع‌ترین", "کمترین تأخیر اندازه‌گیری‌شده میان کانفیگ‌ها"))
+        for (cc in codes) list.add(Opt(cc, "${nameOf(cc)} ($cc)", "فقط کانفیگ‌های ${nameOf(cc)}"))
+        return list.toTypedArray()
+    }
+
+    // ───── متن حساب/سهمیه ─────
+    /** خط حساب: وارد شده/نشده + سهمیه اگر خوانده شده باشد. */
+    fun accountLine(service: String, signedIn: Boolean, quota: String?): String =
+        if (!signedIn) "به حساب $service وارد نشده‌اید"
+        else "وارد حساب $service شده‌اید" + if (quota.isNullOrBlank()) "" else " — $quota"
+
+    /** خط سهمیه؛ خوانده‌نشده صریح گفته می‌شود، نه خالی. */
+    fun quotaLine(quota: String?): String =
+        if (quota.isNullOrBlank()) "سهمیه خوانده نشده" else quota.trim()
+}
+
 /** رنگ‌ها و ابزارهای طرح پورتال. */
 object Portal {
     val BG_TOP = Color.rgb(4, 7, 24); val BG_BOTTOM = Color.rgb(2, 4, 14)

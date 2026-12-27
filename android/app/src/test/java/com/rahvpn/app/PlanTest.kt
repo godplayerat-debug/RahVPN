@@ -128,6 +128,63 @@ class PlanTest {
         assertEquals(null, Plan.warpDiag(emptyList()))
     }
 
+    /** هر حالت ۰٫۱۳ یک کاندیدای تنها با موتور و پورت خودش دارد (پورت‌ها همان ویندوز) و خروجی‌اش خارجی است. */
+    @Test fun portedDirectSpecs() {
+        val want = listOf(
+            Triple(Mode.Tor, Spec.Kind.Tor, 10880), Triple(Mode.Fenix, Spec.Kind.Fenix, 10884),
+            Triple(Mode.Ghost, Spec.Kind.Ghost, 10885), Triple(Mode.Windscribe, Spec.Kind.Wg, 10891),
+            Triple(Mode.Proton, Spec.Kind.Wg, 10892), Triple(Mode.FreeConfig, Spec.Kind.Wg, 10890))
+        for ((m, kind, port) in want) {
+            val s = Plan.specs(m, true, null).single()
+            assertEquals(kind, s.kind); assertEquals(port, s.port); assertTrue(s.foreign); assertTrue(s.ported); assertFalse(s.nat64)
+        }
+        assertEquals("windscribe", Plan.specs(Mode.Windscribe, false, null).single().source)
+        assertEquals("proton", Plan.specs(Mode.Proton, false, null).single().source)
+        assertEquals("free", Plan.specs(Mode.FreeConfig, false, null).single().source)
+        assertEquals(TorPlan.PORT, Plan.torSpec().port); assertEquals(FenixPlan.PORT, Plan.fenixSpec().port)
+        assertEquals(90, Plan.deadline(Mode.Windscribe)); assertEquals(90, Plan.deadline(Mode.FreeConfig))
+    }
+
+    /** خودکار/خارجی فقط روش ۰٫۱۳ تنظیم‌شده را مسابقه می‌دهند؛ Tor و Windscribe/Proton در خودکار نیستند. */
+    @Test fun autoOnlyConfiguredPorted() {
+        val plain = names(Mode.Auto, v6 = true)
+        assertFalse(plain.any { it in listOf("fenix", "ghost", "free", "tor", "windscribe", "proton") })
+        val cfg = setOf(Mode.Fenix, Mode.Ghost, Mode.FreeConfig, Mode.Windscribe, Mode.Tor)
+        val a = Plan.specs(Mode.Auto, true, null, configured = cfg)
+        assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free")))
+        assertFalse(a.any { it.name in listOf("tor", "windscribe", "proton") })
+        assertTrue(a.filter { it.ported }.all { it.foreign })
+        val f = Plan.specs(Mode.Foreign, true, null, configured = cfg).map { it.name }
+        assertTrue(f.containsAll(listOf("fenix", "ghost", "free")))
+        // پورت هیچ دو کاندیدای خودکار (با helperها) یکی نیست و واسط‌های Ghost هم با آن‌ها برخورد نمی‌کنند
+        val ports = a.flatMap { listOf(it.port) + if (it.helperPort > 0 && it.helperPort != it.port) listOf(it.helperPort) else emptyList() } +
+            Plan.ghostUplinks().map { it.port }
+        assertEquals(ports.size, ports.toSet().size)
+        assertEquals(150, Plan.raceDeadline(Mode.Auto, a))
+        assertEquals(90, Plan.raceDeadline(Mode.Auto, Plan.specs(Mode.Auto, true, null)))
+    }
+
+    /** واسط‌های Ghostunnel همان ویندوزند؛ فنیکسِ واسط پورت جدا دارد تا با فنیکس خودکار برخورد نکند. */
+    @Test fun ghostUplinkSpecs() {
+        val u = Plan.ghostUplinks()
+        assertEquals(listOf("ghost-up-wg", "ghost-up-psiphon", "ghost-up-free", "ghost-up-fenix"), u.map { it.name })
+        assertEquals(listOf(10886, 10887, 10888, 10889), u.map { it.port })
+        assertEquals(Spec.Kind.Wg, u[2].kind); assertEquals("free", u[2].source)
+        assertEquals(Spec.Kind.Fenix, u[3].kind); assertTrue(u[3].port != FenixPlan.PORT)
+        assertEquals(listOf("ghost-up-wg", "ghost-up-free", "ghost-up-fenix"), Plan.ghostUplinks(hasPsiphon = false).map { it.name })
+        assertEquals(175, Plan.runDeadlineSec(Plan.torSpec()))
+        assertTrue(Plan.runDeadlineSec(Plan.ghostSpec()) > Plan.runDeadlineSec(Plan.portedSpec(Mode.FreeConfig)!!))
+    }
+
+    /** کدهای خطای ۰٫۱۳ همان ویندوزند و متن فارسی دارند (نه «خطا»ی پیش‌فرض). */
+    @Test fun portedErrorCodes() {
+        assertEquals(FenixPlan.LOGIN_NEEDED, Err.FenixLogin); assertEquals(FenixPlan.BROWSER_CHECK, Err.FenixCheck)
+        assertEquals("E130", Err.FreeNoList); assertEquals("E170", Err.TorNoBridge)
+        assertEquals("E187", Err.GhostLogin); assertEquals("E191", Err.GhostApiDown); assertEquals("E194", Err.GhostTwoFactor)
+        for (c in listOf(Err.FreeNoList, Err.FreeWrongExit, Err.TorBootstrap, Err.FenixQuota, Err.GhostTransport))
+            assertTrue(Err.title(c) != "خطا")
+    }
+
     /** حالت‌های ۰٫۱۳ فقط به آخر اضافه شدند؛ اندیس ذخیره‌شدهٔ نه حالت قبلی عوض نمی‌شود. */
     @Test fun portedModesAppended() {
         assertEquals(15, Mode.values().size)

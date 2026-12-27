@@ -21,17 +21,21 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     companion object {
@@ -84,6 +88,11 @@ class MainActivity : Activity() {
     private lateinit var pages: Array<View>; private lateinit var navs: Array<NavIcon>; private var tab = 0
     private var bannerUrl: String? = null
     private val refresh: () -> Unit = { render() }
+    // بخش‌های روش‌های تازه: منبع کانفیگ در انتظار فایل، سهمیهٔ خوانده‌شدهٔ Ghostunnel، کار پس‌زمینهٔ در حال انجام
+    private var pendingImport: WgConfigPlan.Source? = null
+    private var ghostQuota: String? = null; private var ghostQuotaTried = false
+    private var busy = false
+    private val settingHints = ArrayList<Pair<Mode, TextView>>()
 
     // شمارندهٔ سرعت و زمان اتصال (هر ثانیه)
     private val ui = Handler(Looper.getMainLooper())
@@ -277,6 +286,15 @@ class MainActivity : Activity() {
             if (::orb.isInitialized) orb.reducedMotion = v
         }
         rmRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
+        // روش‌های تازهٔ ۰٫۱۳: خلاصهٔ حساب/کانفیگ؛ زدن هر ردیف همان روش را در خانه باز می‌کند (بخش تنظیماتش زیر تراشه‌هاست)
+        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig)) {
+            row(MODES[m.ordinal], modeHint(m)) {
+                if (State.status == State.S.Off) selectMode(m.ordinal, true)
+                show(0)
+            }
+            val hint = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
+            settingHints.add(m to hint)
+        }
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }
         row("اعلان‌ها", "خبرها و پیام‌های برنامه") { openNotes() }
         row("کانال تلگرام", "اخبار و نسخه‌های جدید") { open(TELEGRAM) }
@@ -305,11 +323,23 @@ class MainActivity : Activity() {
         try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, diagReport()), "گزارش عیب‌یابی")) } catch (_: Exception) { }
     }
 
+    /** خلاصهٔ یک‌خطی روش تازه برای صفحهٔ تنظیمات (حساب/سهمیه/کانفیگ‌ها). */
+    private fun modeHint(m: Mode): String = when (m) {
+        Mode.Tor -> "پل: " + Methods.find(TorPlan.TRANSPORTS, pref(TorPlan.TRANSPORT_KEY)).title
+        Mode.Fenix -> ModeUiPlan.accountLine("فایرفاکس", FenixNet.signedIn(this),
+            if (FenixNet.signedIn(this)) FenixNet.quotaText(this) else null)
+        Mode.Ghost -> ModeUiPlan.accountLine("Ghostunnel", GhostNet.signedIn(this), ghostQuota)
+        else -> ModeUiPlan.sourceFor(m)?.let { s ->
+            val cs = WgStore.configs(this, s); ModeUiPlan.importSummary(cs.size, cs.map { it.country })
+        } ?: ""
+    }
+
     private fun show(i: Int) {
         tab = i
         pages.forEachIndexed { j, p -> p.visibility = if (j == i) View.VISIBLE else View.GONE }
         navs.forEachIndexed { j, n -> n.active = j == i }
         if (i == 1) logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        if (i == 2) for ((m, hint) in settingHints) hint.text = modeHint(m)
     }
 
     private fun spinner(items: Array<String>) = Spinner(this).apply {
@@ -354,28 +384,18 @@ class MainActivity : Activity() {
     /**
      * زیر تراشهٔ حالت: بخش‌های «راه خروج / اتصال WARP» (Routes.sections) و، وقتی Psiphon انتخاب شده، کشور Psiphon؛
      * بعد گزینه‌های Outline (راهبرد TLS، DNS) یا اتصال مستقیم (راهبرد ByeDPI). هر ردیف با توضیح یک‌خطی.
+     * روش‌های تازهٔ ۰٫۱۳ (Tor / فینیکس / Ghostunnel / Windscribe / Proton / کانفیگ رایگان) بخش حساب و تنظیمات خودشان را دارند.
+     * ورود/سهمیه/ذخیرهٔ کانفیگ با FenixNet / GhostNet / WgStore است؛ این‌جا فقط نمایش و گرفتن ورودی کاربر.
      */
     private fun buildOpts(m: Mode) {
         optBox.removeAllViews()
         val secs = Routes.sections(m)
-        if (secs.isEmpty()) { optBox.visibility = View.GONE; return }
+        val section = ModeUiPlan.sectionFor(m)
+        if (secs.isEmpty() && section == ModeUiPlan.Section.None) { optBox.visibility = View.GONE; return }
         optBox.visibility = View.VISIBLE
         val o = App.methodOpts(this)
-        fun row(label: String, list: Array<Opt>, cur: String, set: (MethodOpts, String) -> MethodOpts) {
-            val sel = Methods.find(list, cur)
-            val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true }
-            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            top.addView(tv(label, 12f, DIM, true), LinearLayout.LayoutParams(-2, -2))
-            top.addView(tv(sel.title, 14f, FG, true).apply { gravity = Gravity.START; textDirection = View.TEXT_DIRECTION_RTL; setPaddingRelative(dp(10), 0, dp(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
-            top.addView(tv("▾", 14f, Portal.LILAC), LinearLayout.LayoutParams(-2, -2))
-            r.addView(top, LinearLayout.LayoutParams(-1, -2))
-            if (sel.desc.isNotEmpty()) r.addView(tv(sel.desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
-            r.setOnClickListener {
-                if (State.status != State.S.Off) return@setOnClickListener
-                pick(label, list, sel.id) { id -> App.saveMethodOpts(this, set(App.methodOpts(this), id)); updateMode() }
-            }
-            optBox.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-        }
+        fun row(label: String, list: Array<Opt>, cur: String, set: (MethodOpts, String) -> MethodOpts) =
+            optRow(label, list, cur) { id -> App.saveMethodOpts(this, set(App.methodOpts(this), id)); updateMode() }
         for (sec in secs) {
             row(sec.title, sec.options, o.pick(sec.key)) { x, id -> x.with(sec.key, id) }
             val rk = sec.regionKey ?: continue
@@ -388,6 +408,306 @@ class MainActivity : Activity() {
                 row("DNS", Methods.OUTLINE_DNS, o.outlineDns) { x, id -> x.copy(outlineDns = id) }
             }
             else -> {}
+        }
+        when (section) {
+            ModeUiPlan.Section.Tor -> torSection()
+            ModeUiPlan.Section.Fenix -> fenixSection()
+            ModeUiPlan.Section.Ghost -> ghostSection()
+            ModeUiPlan.Section.Windscribe -> wgSection(WgConfigPlan.Source.Windscribe, "Windscribe")
+            ModeUiPlan.Section.Proton -> wgSection(WgConfigPlan.Source.Proton, "Proton VPN")
+            ModeUiPlan.Section.Free -> wgSection(WgConfigPlan.Source.Free, "کانفیگ رایگان")
+            ModeUiPlan.Section.None -> {}
+        }
+    }
+
+    /** ردیف گزینه‌ای (برچسب + مقدار فعلی + توضیح)؛ انتخاب از فهرست [pick] و فقط وقتی قطع است. */
+    private fun optRow(label: String, list: Array<Opt>, cur: String, onPick: (String) -> Unit) {
+        val sel = Methods.find(list, cur)
+        val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(tv(label, 12f, DIM, true), LinearLayout.LayoutParams(-2, -2))
+        top.addView(tv(sel.title, 14f, FG, true).apply { gravity = Gravity.START; textDirection = View.TEXT_DIRECTION_RTL; setPaddingRelative(dp(10), 0, dp(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(tv("▾", 14f, Portal.LILAC), LinearLayout.LayoutParams(-2, -2))
+        r.addView(top, LinearLayout.LayoutParams(-1, -2))
+        if (sel.desc.isNotEmpty()) r.addView(tv(sel.desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+        r.setOnClickListener { if (needOff()) pick(label, list, sel.id, onPick) }
+        optBox.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+    }
+
+    /** ردیف کنشی بخش‌های تازه (ورود، وارد کردن کانفیگ، خروج از حساب…) با توضیح یک‌خطی. */
+    private fun actionRow(title: String, desc: String, onClick: () -> Unit) {
+        val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true }
+        r.addView(tv(title, 14f, Portal.LILAC, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
+        if (desc.isNotEmpty()) r.addView(tv(desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+        r.setOnClickListener { onClick() }
+        optBox.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+    }
+
+    /** خط اطلاعاتی داخل بخش (حساب، سهمیه، هشدار). */
+    private fun infoRow(text: String, color: Int = DIM) {
+        optBox.addView(tv(text, 12f, color).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(dp(4), dp(2), dp(4), dp(6)) },
+            LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun pref(key: String) = App.prefs(this).getString(key, null)
+    private fun savePref(key: String, v: String) { App.prefs(this).edit().putString(key, v).apply() }
+    private fun toast(t: String) { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
+
+    /** تغییر تنظیمات/حساب فقط وقتی قطع است (مثل تراشه‌ها و ردیف‌های گزینه‌ای). */
+    private fun needOff(): Boolean {
+        if (State.status == State.S.Off) return true
+        toast("برای تغییر تنظیمات اول اتصال را قطع کنید"); return false
+    }
+
+    /** کار شبکه‌ای/دیسکی روی نخ پس‌زمینه؛ نتیجه روی نخ اصلی. هم‌زمان فقط یکی. */
+    private fun <T> bgValue(work: () -> T, done: (T?, String?) -> Unit) {
+        if (busy) { toast("در حال انجام است؛ کمی صبر کنید"); return }
+        busy = true
+        Thread {
+            var v: T? = null; var err: String? = null
+            try { v = work() } catch (e: Exception) { err = e.message ?: "خطا" }
+            ui.post { busy = false; if (!isFinishing) done(v, err) }
+        }.start()
+    }
+
+    /** کادر ورودی متن لاتین (ایمیل/رمز/نشانی/کانفیگ/پل) با ظاهر پورتال. */
+    private fun input(hint: String, multiline: Boolean = false, password: Boolean = false, initial: String = "") = EditText(this).apply {
+        this.hint = hint; setText(initial); setTextColor(FG); setHintTextColor(DIM); textSize = 14f
+        background = card(); setPadding(dp(12), dp(10), dp(12), dp(10))
+        textDirection = View.TEXT_DIRECTION_LTR; gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        inputType = when {
+            password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            multiline -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        if (multiline) { minLines = 4; maxLines = 8; gravity = Gravity.START or Gravity.TOP }
+    }
+
+    /**
+     * فرم داخل دیالوگ راست‌چین: [fields] زیر هم، دکمهٔ تأیید با [onOk] (false = فرم بماند، مثل خطای بررسی).
+     * [neutral] دکمهٔ سوم اختیاری (مثلاً «گرفتن پل») که فرم را نمی‌بندد.
+     */
+    private fun formDialog(title: String, note: String?, fields: List<View>, okText: String,
+                           neutral: Pair<String, () -> Unit>? = null, onOk: () -> Boolean) {
+        if (isFinishing) return
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(16), dp(8), dp(16), dp(4)) }
+        if (!note.isNullOrEmpty()) box.addView(tv(note, 12.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, 0, 0, dp(10)) }, LinearLayout.LayoutParams(-1, -2))
+        for (f in fields) box.addView(f, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val b = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(okText, null).setNegativeButton("لغو", null)
+        if (neutral != null) b.setNeutralButton(neutral.first, null)
+        val dlg = b.show()
+        dlg.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { if (onOk()) dlg.dismiss() }
+        if (neutral != null) dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { neutral.second() }
+    }
+
+    /** تأیید کار برگشت‌ناپذیر (خروج از حساب، حذف کانفیگ‌ها). */
+    private fun confirm(title: String, msg: String, okText: String, onOk: () -> Unit) {
+        if (isFinishing) return
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(title).setMessage(msg)
+            .setPositiveButton(okText) { _, _ -> onOk() }.setNegativeButton("لغو", null).show()
+            .window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+    }
+
+    // ───── بخش Tor: حمل‌کننده + پل دستی ─────
+    private fun torSection() {
+        val transport = Methods.find(TorPlan.TRANSPORTS, pref(TorPlan.TRANSPORT_KEY)).id
+        optRow("پل Tor", TorPlan.TRANSPORTS, transport) { id -> savePref(TorPlan.TRANSPORT_KEY, id); updateMode() }
+        val bridges = pref(TorPlan.BRIDGES_KEY) ?: ""
+        actionRow("پل دستی Tor", ModeUiPlan.bridgeLine(transport, bridges) +
+            " — پل‌ها را از bridges.torproject.org یا ربات @GetBridgesBot بگیرید (هر خط یک پل)") {
+            if (!needOff()) return@actionRow
+            val f = input("obfs4 1.2.3.4:443 …", multiline = true, initial = bridges)
+            formDialog("پل دستی Tor", "هر خط یک پل؛ خط‌های نامعتبر نادیده گرفته می‌شوند.", listOf(f), "ذخیره",
+                neutral = "گرفتن پل" to { open("https://bridges.torproject.org/") }) {
+                val text = f.text.toString()
+                savePref(TorPlan.BRIDGES_KEY, text)
+                State.log("پل دستی Tor ذخیره شد: ${TorPlan.parseBridges(text).size} پل معتبر")
+                updateMode(); true
+            }
+        }
+    }
+
+    // ───── بخش فینیکس: ورود با چسباندن نشانی، حساب‌ها، کشور، سهمیه ─────
+    private fun fenixSection() {
+        val signed = FenixNet.signedIn(this)
+        val quota = if (signed) FenixNet.quotaText(this) else null
+        infoRow(ModeUiPlan.accountLine("فایرفاکس", signed, quota), if (signed) GREEN else DIM)
+        if (signed) {
+            infoRow("سهمیه: ${ModeUiPlan.quotaLine(quota)}")
+            val accounts = FenixNet.accounts(this)
+            val activeId = FenixNet.activeAccount(this)?.id
+            for (a in accounts) {
+                val active = a.id == activeId
+                actionRow((if (active) "● " else "○ ") + a.label, ModeUiPlan.quotaLine(a.quotaLine) +
+                    if (active) " — حساب فعال" else " — برای فعال‌کردن یا حذف بزنید") {
+                    if (!needOff()) return@actionRow
+                    val items = if (active) arrayOf("حذف این حساب") else arrayOf("فعال‌کردن این حساب", "حذف این حساب")
+                    AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(a.label)
+                        .setItems(items) { _, which ->
+                            if (!active && which == 0) { FenixNet.switchAccount(this, a.id); State.log("حساب فایرفاکس فعال عوض شد: ${a.label}") }
+                            else confirm("حذف حساب", "حساب «${a.label}» از برنامه حذف شود؟", "حذف") {
+                                FenixNet.removeAccount(this, a.id); State.log("حساب فایرفاکس حذف شد: ${a.label}"); updateMode()
+                            }
+                            updateMode()
+                        }.setNegativeButton("لغو", null).show()
+                        .window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+            }
+        } else infoRow(FenixPlan.SIGN_IN_WARNING, AMBER)
+        actionRow(if (signed) "افزودن حساب فایرفاکس دیگر" else FenixPlan.SIGN_IN_BUTTON,
+            "صفحهٔ ورود موزیلا در مرورگر باز می‌شود (با رمز یا Continue with Google)؛ بعد نشانی صفحهٔ موفقیت را این‌جا بچسبانید. مهلت ورود: ${FenixPlan.SIGN_IN_TIMEOUT_TEXT}") {
+            if (needOff()) { open(FenixNet.signInUrl(this)); State.log("صفحهٔ ورود موزیلا باز شد؛ بعد از ورود نشانی صفحهٔ موفقیت را در راه بچسبانید") }
+        }
+        actionRow("چسباندن نشانی صفحهٔ موفقیت", "نشانی کامل صفحه‌ای که موزیلا بعد از ورود نشان می‌دهد (با code=) این‌جا چسبانده می‌شود") {
+            if (!needOff()) return@actionRow
+            val f = input("https://accounts.firefox.com/oauth/success/…?code=…")
+            formDialog("ورود فینیکس", null, listOf(f), "ورود") {
+                val pasted = f.text.toString()
+                ModeUiPlan.fenixPasteError(pasted)?.let { toast(it); return@formDialog false }
+                bgValue({ FenixNet.completeSignIn(this, pasted) }) { err, ex ->
+                    when {
+                        ex != null -> toast("ورود فینیکس نشد: $ex")
+                        err != null -> toast(err)
+                        else -> { toast("ورود به حساب فایرفاکس انجام شد"); State.log("ورود فینیکس انجام شد") }
+                    }
+                    updateMode()
+                }
+                true
+            }
+        }
+        if (signed) {
+            actionRow("به‌روزرسانی سهمیهٔ فینیکس", ModeUiPlan.quotaLine(quota)) {
+                bgValue({ FenixNet.refreshQuota(this) }) { q, ex ->
+                    toast(when { ex != null -> "خواندن سهمیه نشد: $ex"
+                        q == null -> FenixNet.lastError ?: "خواندن سهمیه نشد"
+                        else -> ModeUiPlan.quotaLine(q) }); updateMode()
+                }
+            }
+            actionRow("خروج از حساب فایرفاکس", "حساب فعال از برنامه حذف می‌شود") {
+                if (needOff()) confirm("خروج از حساب", "از حساب فعال فایرفاکس خارج شوید؟", "خروج") {
+                    FenixNet.signOut(this); State.log("از حساب فایرفاکس خارج شدید"); updateMode()
+                }
+            }
+        }
+        optRow("کشور خروجی فینیکس", ModeUiPlan.fenixCountryOptions(FenixNet.country(this)) { cc -> "${flag(cc)} ${countryName(cc)}" },
+            FenixNet.country(this)) { id -> FenixNet.setCountry(this, id); updateMode() }
+    }
+
+    // ───── بخش Ghostunnel: ایمیل/رمز/کد دومرحله‌ای، کشور، پروتکل، سهمیه ─────
+    private fun ghostSection() {
+        val signed = GhostNet.signedIn(this)
+        if (ghostQuota == null) ghostQuota = GhostNet.lastQuota
+        if (signed && !ghostQuotaTried && !busy) {
+            ghostQuotaTried = true
+            bgValue({ GhostNet.quota(this) }) { q, _ -> ghostQuota = q; if (Mode.values()[modeIdx] == Mode.Ghost) updateMode() }
+        }
+        infoRow(ModeUiPlan.accountLine("Ghostunnel", signed, ghostQuota), if (signed) GREEN else DIM)
+        if (signed) infoRow("سهمیه: ${ModeUiPlan.quotaLine(ghostQuota)}")
+        else infoRow("Ghostunnel در ایران مستقیم فیلتر است؛ اول یک روش با خروجی غیرایرانی را وصل کنید، بعد وارد شوید. رمز ذخیره نمی‌شود.", AMBER)
+        if (!signed) actionRow("ورود به حساب Ghostunnel", "ایمیل، رمز و کد دومرحله‌ای (اگر دارید)") {
+            if (!needOff()) return@actionRow
+            val email = input("email@example.com"); val pass = input("رمز", password = true); val otp = input("کد دومرحله‌ای (اگر دارید)")
+            otp.inputType = InputType.TYPE_CLASS_NUMBER
+            val show = CheckBox(this).apply {
+                text = "نمایش رمز"; setTextColor(DIM); textSize = 13f
+                setOnCheckedChangeListener { _, on ->
+                    pass.inputType = InputType.TYPE_CLASS_TEXT or
+                        if (on) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
+            }
+            formDialog("ورود به حساب Ghostunnel",
+                "حساب ندارید؟ در سایت Ghostunnel با همان واسط غیرایرانی بسازید. رمز فقط برای همین ورود استفاده می‌شود و ذخیره نمی‌شود.",
+                listOf(email, pass, show, otp), "ورود") {
+                val e = email.text.toString().trim(); val p = pass.text.toString(); val o = otp.text.toString().trim()
+                ModeUiPlan.ghostSignInError(e, p, o)?.let { toast(it); return@formDialog false }
+                bgValue({ GhostNet.signIn(this, e, p, o) }) { err, ex ->
+                    when {
+                        ex != null -> toast("ورود Ghostunnel نشد: $ex")
+                        err != null -> toast(err)
+                        else -> { ghostQuota = null; ghostQuotaTried = false; toast("ورود به Ghostunnel انجام شد"); State.log("ورود Ghostunnel انجام شد") }
+                    }
+                    updateMode()
+                }
+                true
+            }
+        } else {
+            actionRow("به‌روزرسانی سهمیهٔ Ghostunnel", ModeUiPlan.quotaLine(ghostQuota)) {
+                bgValue({ GhostNet.quota(this) }) { q, ex ->
+                    if (q != null) ghostQuota = q
+                    toast(when { ex != null -> "خواندن سهمیه نشد: $ex"
+                        q == null -> GhostNet.lastError ?: "خواندن سهمیه نشد"
+                        else -> ModeUiPlan.quotaLine(q) }); updateMode()
+                }
+            }
+            actionRow("خروج از حساب Ghostunnel", "توکن‌های ذخیره‌شده حذف می‌شوند") {
+                if (needOff()) confirm("خروج از حساب", "از حساب Ghostunnel خارج شوید؟", "خروج") {
+                    GhostNet.signOut(this); ghostQuota = null; ghostQuotaTried = false
+                    State.log("از حساب Ghostunnel خارج شدید"); updateMode()
+                }
+            }
+        }
+        optRow("پروتکل Ghostunnel", GhostPlan.TRANSPORT_OPTIONS, GhostNet.transport(this)) { id -> GhostNet.setTransport(this, id); updateMode() }
+        optRow("کشور خروجی Ghostunnel", ModeUiPlan.ghostCountryOptions(GhostNet.country(this),
+            GhostNet.lastCountries.map { it.first }) { cc -> "${flag(cc)} ${countryName(cc)}" },
+            GhostNet.country(this)) { id -> GhostNet.setCountry(this, id); updateMode() }
+    }
+
+    // ───── بخش Windscribe / Proton / کانفیگ رایگان: سایت رسمی + وارد کردن کانفیگ + کشور ─────
+    private fun wgSection(source: WgConfigPlan.Source, service: String) {
+        val configs = WgStore.configs(this, source)
+        infoRow(ModeUiPlan.importSummary(configs.size, configs.map { it.country }),
+            if (configs.isEmpty()) AMBER else GREEN)
+        source.officialSite?.let { site ->
+            actionRow("باز کردن سایت رسمی $service",
+                "در سایت رسمی با حساب خودتان وارد شوید و کانفیگ WireGuard کشور دلخواه را بگیرید؛ بعد این‌جا واردش کنید") { open(site) }
+        }
+        if (source == WgConfigPlan.Source.Free)
+            infoRow("کانفیگ WireGuard خودتان را از فایل یا با چسباندن متن وارد کنید؛ حساب لازم نیست.")
+        actionRow("وارد کردن کانفیگ از فایل", "فایل .conf کانفیگ WireGuard") {
+            if (!needOff()) return@actionRow
+            pendingImport = source
+            try {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*"), 10)
+            } catch (_: Exception) { toast("برنامه‌ای برای انتخاب فایل پیدا نشد") }
+        }
+        actionRow("چسباندن متن کانفیگ", "متن کامل کانفیگ WireGuard (بخش‌های [Interface] و [Peer])") {
+            if (!needOff()) return@actionRow
+            val f = input("[Interface]\nPrivateKey = …", multiline = true)
+            formDialog("وارد کردن کانفیگ $service", null, listOf(f), "وارد کردن") {
+                val text = f.text.toString()
+                ModeUiPlan.configPasteError(text)?.let { toast(it); return@formDialog false }
+                importConfigs(source, listOf(WgConfigPlan.Import(text)))
+                true
+            }
+        }
+        optRow("کشور خروجی $service", ModeUiPlan.wgCountryOptions(configs.map { it.country }, WgStore.country(this, source)) { cc -> "${flag(cc)} ${countryName(cc)}" },
+            WgStore.country(this, source)) { id -> WgStore.setCountry(this, source, id); updateMode() }
+        if (configs.isNotEmpty()) actionRow("حذف همهٔ کانفیگ‌های $service", "${configs.size} کانفیگ واردشده حذف می‌شود") {
+            if (needOff()) confirm("حذف کانفیگ‌ها", "همهٔ کانفیگ‌های $service حذف شوند؟", "حذف") {
+                WgStore.clear(this, source); State.log("کانفیگ‌های $service حذف شدند"); updateMode()
+            }
+        }
+    }
+
+    /**
+     * وارد کردن دستی کانفیگ روی نخ پس‌زمینه: اول با WgConfigPlan بررسی، بعد ادغام با قبلی‌ها (addImports؛
+     * saveImports برای دستهٔ تازهٔ سایت رسمی است و جایگزین می‌کند). کلیدها هرگز لاگ نمی‌شوند.
+     */
+    private fun importConfigs(source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>) {
+        bgValue({
+            val ok = imports.filter { WgConfigPlan.parse(it.text, source, it.name, it.country).ok }
+            if (ok.isEmpty()) -1 else WgStore.addImports(this, source, ok)
+        }) { n, ex ->
+            when {
+                ex != null -> toast("وارد کردن کانفیگ نشد: $ex")
+                n == null || n < 0 -> toast("کانفیگ معتبری در این متن/فایل نبود")
+                else -> { toast("کانفیگ وارد شد؛ حالا $n کانفیگ ذخیره شده است"); State.log("کانفیگ WireGuard وارد شد (${source.id})؛ مجموع $n") }
+            }
+            updateMode()
         }
     }
 
@@ -448,6 +768,33 @@ class MainActivity : Activity() {
         super.onActivityResult(req, res, data)
         if (req == 1 && res == RESULT_OK) RahVpnService.start(this, Mode.values()[modeIdx])
         else if (req == 1) State.log("مجوز VPN داده نشد")
+        else if (req == 10) {   // فایل کانفیگ WireGuard انتخاب‌شده
+            val source = pendingImport; pendingImport = null
+            val uri = data?.data
+            if (res != RESULT_OK || source == null || uri == null) return
+            val name = uri.lastPathSegment ?: ""
+            bgValue({
+                val out = java.io.ByteArrayOutputStream()
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = ins.read(buf); if (n < 0) break
+                        out.write(buf, 0, n)
+                        if (out.size() > ModeUiPlan.MAX_IMPORT_BYTES) break
+                    }
+                } ?: throw IllegalStateException("فایل خوانده نشد")
+                val bytes = out.toByteArray()
+                if (!ModeUiPlan.importSizeOk(bytes.size)) throw IllegalStateException("فایل کانفیگ بیش از حد بزرگ است")
+                String(bytes, Charsets.UTF_8)
+            }) { text, ex ->
+                when {
+                    ex != null -> toast("خواندن فایل نشد: $ex")
+                    text == null -> toast("فایل خالی است")
+                    else -> ModeUiPlan.configPasteError(text)?.let { toast(it) }
+                        ?: importConfigs(source, listOf(WgConfigPlan.Import(text, name)))
+                }
+            }
+        }
     }
 
     private fun openSplit(tab: String? = null) = startActivity(Intent(this, SplitActivity::class.java).putExtra("tab", tab ?: "apps"))

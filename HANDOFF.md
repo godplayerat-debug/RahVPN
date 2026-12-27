@@ -1,3 +1,11 @@
+# HANDOFF — START HERE (updated 2026-12-27 21:00 Tehran by Aston)
+
+## Android full port stage 2 (local commit on 13aa3a1, NOT pushed — owner approval + card needed; workflow file may need Hark token route, connector 403)
+- All Windows methods now wired on Android: Tor (libtor.so tor-android 0.4.9.18.1 + liblyrebird.so 0.6.2, sha256-pinned in android.yml, geoip assets, TorEngine.kt), Fenix (FenixNet.kt browser OAuth/PKCE paste-URL, Guardian pass/quota/accounts, xray domain CONNECT), Ghost (GhostNet.kt sign-in/quota/countries/transport incl. reality-direct, API+tunnel via uplink race wg/psiphon/free/fenix), Windscribe/Proton/FreeConfig (WgStore.kt official-site open + config import file/paste, country pick, xray WG; NO hidden sign-in impersonation). SecureStore.kt = AndroidKeyStore AES-GCM for tokens/configs, no password storage.
+- Engines.kt/Plan.kt: direct modes 9-14 run; Auto/Foreign add Fenix/Ghost/FreeConfig only when configured. MainActivity/PortalUi: Persian settings section per mode + Settings summary rows.
+- Basic tests: 180 @Test total; new FenixNet/GhostNet/WgStore/TorEngine/ModeUiPlan tests; mutants netmutants(22)+tormutants(9)+uimutants(16)+portmutants(16) all wired in android.yml. Local: TorEngineTest 8/8 + 9 mutants killed (stub compile); rest static/symbol/mutant-pattern verified only — NO JDK/Gradle on VM, full proof = one Android CI after push approval. Then owner field test from Iran per method (log without config/key/password).
+- APK size: universal +~72MB libs +~27MB geoip pre-compression.
+
 # HANDOFF — START HERE (updated 2026-12-27 19:15 Tehran by Hark)
 
 Branch `feature/0.13.0-fenix-tor` (repo godplayerat-debug/RahVPN, private). No release/tag/issue/PR.

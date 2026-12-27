@@ -127,21 +127,28 @@ class OutlineStats {
  *  - Aether: یک پروسهٔ libaether.so (WARP، NAT64، Psiphon، Gool)
  *  - Rah: موتور librahoutline.so (Outline یا اتصال مستقیم = ByeDPI) با شاخهٔ NAT64، یا شاخهٔ Psiphon (aether --upstream روی همان موتور)
  *  - Hybrid: rah-outline -mode hybrid + دو موتور WARP (WireGuard و MASQUE) که از لحظهٔ اتصال گرم‌اند
+ *  - ۰٫۱۳: Tor (TorRunner، SOCKS روی 10880)، Fenix/Ghost/Wg (xray روی پورت خودشان؛ Ghost با واسط مسابقه‌ای یا REALITY مستقیم)
  */
-class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: String? = null) {
+class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolean, region: String? = null) {
     val name = spec.name; val port = spec.port
     val psiphon = spec.psiphon; val nat64 = spec.nat64; val foreign = spec.foreign
-    val outline = spec.kind != Spec.Kind.Aether
+    val outline = spec.kind == Spec.Kind.Rah || spec.kind == Spec.Kind.Hybrid
     val direct = name.startsWith("direct-")
     val hybrid = spec.kind == Spec.Kind.Hybrid
     val helperPort = spec.helperPort
-    val title: String get() = when {
-        hybrid -> "Hybrid"
-        outline -> (if (direct) "اتصال مستقیم" else "Outline") + if (psiphon) " + Psiphon" else " + NAT64"
-        spec.reverse -> "WARP از داخل Psiphon"
-        psiphon -> "Psiphon"; nat64 -> "اتصال با NAT64"; name == "wg" -> "WireGuard"
-        name.startsWith("gool") || name == "mim" -> "WARP در WARP"
-        else -> "MASQUE"
+    val title: String get() = when (spec.kind) {
+        Spec.Kind.Tor -> "Tor"
+        Spec.Kind.Fenix -> "VPN فایرفاکس"
+        Spec.Kind.Ghost -> "Ghostunnel"
+        Spec.Kind.Wg -> when (spec.source) { "windscribe" -> "Windscribe"; "proton" -> "Proton VPN"; else -> "کانفیگ رایگان" }
+        else -> when {
+            hybrid -> "Hybrid"
+            outline -> (if (direct) "اتصال مستقیم" else "Outline") + if (psiphon) " + Psiphon" else " + NAT64"
+            spec.reverse -> "WARP از داخل Psiphon"
+            psiphon -> "Psiphon"; nat64 -> "اتصال با NAT64"; name == "wg" -> "WireGuard"
+            name.startsWith("gool") || name == "mim" -> "WARP در WARP"
+            else -> "MASQUE"
+        }
     }
     private val lib = ctx.applicationInfo.nativeLibraryDir
     private val workDir = ctx.filesDir
@@ -163,6 +170,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     @Volatile var gateway: String? = null
     @Volatile var hybridStats: OutlineStats? = null
     private var respawns = 0
+    /** موتور xray روش‌های Fenix/Ghost/Wg و موتور Tor؛ بعد از برنده شدن زنده می‌مانند تا dispose. */
+    @Volatile private var xray: XrayRunner? = null
+    @Volatile private var tor: TorRunner? = null
+    /** Ghost: واسط برندهٔ مسابقه (تا پایان اتصال Ghost زنده می‌ماند) و همهٔ واسط‌های شروع‌شده برای پاک‌سازی. */
+    @Volatile private var chainUp: Candidate? = null
+    @Volatile private var ghostUps: List<Candidate> = emptyList()
     var trace: Trace? = null; var tookMs = 0L
 
     init {
@@ -207,14 +220,26 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     (spec.upstream?.let { listOf("-direct-upstream", "127.0.0.1:${it.port}") } ?: emptyList())
                 argv = null
             }
+            // روش‌های ۰٫۱۳ پروسهٔ aether/rah-outline ندارند؛ موتورشان در run* ساخته می‌شود (xray یا tor)
+            Spec.Kind.Tor, Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg -> {
+                argv = null; helperArgv = null; warps = null; upstream = null
+            }
         }
     }
 
     private fun logFile(n: String) = File(logs, "$n.log")
-    val logName get() = if (outline && !psiphon) name else "aether-$name"
+    val logName get() = when (spec.kind) {
+        Spec.Kind.Tor -> "tor"; Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg -> "xray-$name"
+        else -> if (outline && !psiphon) name else "aether-$name"
+    }
 
-    /** موتور این روش (بعد از برنده شدن) هنوز زنده است؟ */
-    val engineAlive: Boolean get() = if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) else proc?.exited == false
+    /** موتور این روش (بعد از برنده شدن) هنوز زنده است؟ Ghost با واسط، واسطش هم باید زنده باشد. */
+    val engineAlive: Boolean get() = when (spec.kind) {
+        Spec.Kind.Tor -> tor?.proc?.exited == false
+        Spec.Kind.Fenix, Spec.Kind.Wg -> xray?.proc?.exited == false
+        Spec.Kind.Ghost -> xray?.proc?.exited == false && (chainUp?.engineAlive ?: true)
+        else -> if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) else proc?.exited == false
+    }
 
     /** ساخت پروسهٔ aether زیر قفل؛ اگر هم‌زمان Dispose شده باشد ساخته نمی‌شود. */
     private fun spawn(restart: Boolean = false): Boolean = synchronized(lock) {
@@ -223,7 +248,139 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
     }
 
     /** اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند. */
-    fun run(): Boolean = if (outline) runRah() else runAether()
+    fun run(): Boolean = when (spec.kind) {
+        Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg()
+        else -> if (outline) runRah() else runAether()
+    }
+
+    /** Tor: TorRunner پل‌ها را از تنظیمات می‌خواند و SOCKS را روی TorPlan.PORT (10880) می‌دهد؛ trace سالم = برنده. */
+    private fun runTor(): Boolean {
+        val t0 = System.currentTimeMillis()
+        try {
+            stage = "Tor: اتصال از پل"
+            val r = TorRunner(ctx); tor = r
+            if (!r.run(Plan.runDeadlineSec(spec)) { cancelled }) {
+                why = r.why ?: Err.note(Err.TorBootstrap, "Tor وصل نشد"); return false
+            }
+            trace = r.trace ?: Trace.viaSocks(port, 7000)
+            if (trace == null) { why = Err.note(Err.TorBootstrap, "Tor بالا آمد ولی آزمون خروجی جواب نداد"); return false }
+            tookMs = System.currentTimeMillis() - t0; return true
+        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+    }
+
+    /** فنیکس: کانفیگ xray از حساب واردشده (FenixNet)؛ null = ورود نیست/منقضی یا سهمیه/سرور جواب نداد. */
+    private fun runFenix(): Boolean {
+        val t0 = System.currentTimeMillis()
+        try {
+            stage = "VPN فایرفاکس: ساخت کانفیگ"
+            val cfg = FenixNet.xrayConfigOrNull(ctx, port)
+            if (cfg == null) { why = FenixNet.lastError ?: Err.note(Err.FenixLogin, "کانفیگ VPN فایرفاکس ساخته نشد؛ ورود، سهمیه و کشور را بررسی کنید"); return false }
+            if (cancelled) return false
+            notice = listOfNotNull(FenixNet.lastTitle, FenixNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
+            stage = "VPN فایرفاکس: اتصال نهایی"
+            val r = XrayRunner(ctx, name, port, cfg); xray = r
+            if (!r.run(Plan.runDeadlineSec(spec)) { cancelled }) { why = r.why; return false }
+            trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
+        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+    }
+
+    /**
+     * کانفیگ WireGuard (Windscribe/Proton/رایگان): کانفیگ انتخاب‌شدهٔ کاربر (کشور ذخیره‌شده) اول، بعد پشتیبان‌های
+     * رتبه‌بندی‌شده — هر کدام با xray و آزمون trace واقعی؛ اولی که خروجی غیرایرانی داد می‌ماند.
+     */
+    private fun runWg(): Boolean {
+        val t0 = System.currentTimeMillis()
+        try {
+            val source = WgConfigPlan.Source.of(spec.source)
+            val configs = WgStore.configs(ctx, source)
+            if (configs.isEmpty()) {
+                why = Err.note(Err.FreeNoList, "کانفیگی برای $title نیست؛ از سایت رسمی وارد شوید یا فایل .conf وارد کنید"); return false
+            }
+            val pick = WgStore.country(ctx, source)
+            val ranked = WgConfigPlan.ranked(configs, pick, nowSec = System.currentTimeMillis() / 1000)
+            if (ranked.isEmpty()) {
+                why = Err.note(Err.FreeWrongExit, "$title: کانفیگ سالم با کشور انتخابی نیست (منقضی یا خروجی ایران)"); return false
+            }
+            val attempts = ranked.take(1 + WgConfigPlan.BACKUPS)
+            for ((i, c) in attempts.withIndex()) {
+                if (cancelled) return false
+                stage = "$title: ${c.country ?: "??"} (${i + 1}/${attempts.size})"
+                val cfg = WgConfigPlan.xrayConfig(c, port) ?: continue
+                val r = XrayRunner(ctx, name, port, cfg); xray = r
+                if (r.run(22) { cancelled }) {
+                    trace = r.trace; tookMs = System.currentTimeMillis() - t0
+                    if (i > 0) notice = "$title: کانفیگ اول جواب نداد؛ پشتیبان ${c.country ?: ""} وصل شد"
+                    return true
+                }
+                why = r.why; r.dispose(); xray = null
+            }
+            if (!cancelled && why == null) why = Err.note(Err.FreeNoneWorked, title)
+            return false
+        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+    }
+
+    /**
+     * Ghostunnel: با «REALITY مستقیم» API و تونل مستقیم ساخته می‌شود؛ وگرنه واسط‌ها (WARP/Psiphon/کانفیگ رایگان/فنیکس)
+     * مسابقه می‌دهند و API و تونل از داخل واسط برنده ساخته می‌شود (GhostNet.connectConfig کانفیگ xray روی GHOST_PORT می‌دهد).
+     */
+    private fun runGhost(): Boolean {
+        val t0 = System.currentTimeMillis()
+        try {
+            val pref = GhostNet.transport(ctx)
+            val uplinkPort: Int
+            if (GhostPlan.isDirect(pref)) {
+                stage = "Ghostunnel: ساخت تونل REALITY مستقیم"; uplinkPort = 0
+            } else {
+                stage = "Ghostunnel: اتصال واسط"
+                val up = raceGhostUplinks(t0) ?: run {
+                    if (!cancelled) why = Err.note(Err.GhostApiDown, "هیچ واسطی برای رسیدن به Ghostunnel وصل نشد")
+                    return false
+                }
+                chainUp = up; uplinkPort = up.port
+                stage = "Ghostunnel: ساخت تونل از داخل واسط ${up.name}"
+            }
+            if (cancelled) return false
+            val cfg = GhostNet.connectConfig(ctx, uplinkPort)
+            if (cfg == null) {
+                why = GhostNet.lastError ?: Err.note(Err.GhostApiDown, "تونل Ghostunnel ساخته نشد؛ ورود، سهمیه و کشور را بررسی کنید"); return false
+            }
+            if (cancelled) return false
+            notice = listOfNotNull(GhostNet.lastTitle, GhostNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
+            stage = "Ghostunnel: اتصال نهایی"
+            val r = XrayRunner(ctx, name, port, cfg); xray = r
+            val left = Plan.runDeadlineSec(spec) - ((System.currentTimeMillis() - t0) / 1000).toInt()
+            if (!r.run(maxOf(left, 30)) { cancelled }) { why = r.why; return false }
+            trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
+        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+    }
+
+    /**
+     * مسابقهٔ واسط‌های Ghostunnel: اولی که trace سالم داد؛ خروجی ایران (WARP محلی) فقط وقتی قبول است که تا ۱۵ ثانیه
+     * واسط غیرایرانی نیاید — API ممکن است از IP ایران هم جواب بدهد، ولی خروجی خارجی مطمئن‌تر است.
+     */
+    private fun raceGhostUplinks(t0: Long): Candidate? {
+        val ups = Plan.ghostUplinks().map { Candidate(ctx, it, v6) }
+        ghostUps = ups
+        val q = LinkedBlockingQueue<Pair<Candidate, Boolean>>()
+        ups.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") { q.put(c to try { c.run() } catch (_: Throwable) { false }) } }
+        val pending = ups.toMutableList()
+        var iranFallback: Candidate? = null; var graceEnd = Long.MAX_VALUE
+        val deadline = t0 + 100_000
+        while (pending.isNotEmpty() && !cancelled) {
+            val now = System.currentTimeMillis()
+            if (now >= minOf(graceEnd, deadline)) break
+            val (c, ok) = q.poll(minOf(minOf(graceEnd, deadline) - now, 500).coerceAtLeast(1), TimeUnit.MILLISECONDS) ?: continue
+            pending.remove(c)
+            if (!ok) continue
+            if (c.trace?.loc?.equals("IR", ignoreCase = true) != true) {
+                ups.forEach { if (it !== c) it.dispose() }; return c
+            }
+            if (iranFallback == null) { iranFallback = c; graceEnd = now + 15_000 }
+        }
+        ups.forEach { if (it !== iranFallback) it.dispose() }
+        if (cancelled) { iranFallback?.dispose(); return null }
+        return iranFallback
+    }
 
     private fun runAether(): Boolean {
         val t0 = System.currentTimeMillis(); var irHits = 0; var restarts = 0
@@ -370,8 +527,9 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         return r
     }
 
-    /** فقط اجرای پروسه (بدون آزمون): موتور aether، یا موتور rah-outline برای بالادست NAT64. */
+    /** فقط اجرای پروسه (بدون آزمون): موتور aether، یا موتور rah-outline برای بالادست NAT64؛ روش ۰٫۱۳ در رشتهٔ جدا اجرا می‌شود. */
     private fun startBackground() {
+        if (spec.ported) { thread(isDaemon = true, name = "cand-$name") { try { run() } catch (_: Throwable) { } }; return }
         if (!outline) { spawn(); return }
         synchronized(lock) { if (!cancelled) helper = Proc(helperArgv!!, workDir, logFile(name), false, name) }
     }
@@ -400,8 +558,15 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
         return f.path
     }
 
-    /** موتور و همهٔ زیرپروسه‌هایش (psiphon-tunnel-core، ciadpi، موتورهای WARP حالت Hybrid) را کامل می‌بندد. */
-    fun dispose() { synchronized(lock) { cancelled = true }; warps?.forEach { it.dispose() }; upstream?.dispose(); killTree() }
+    /** موتور و همهٔ زیرپروسه‌هایش (psiphon-tunnel-core، ciadpi، موتورهای WARP حالت Hybrid، xray/tor و واسط Ghost) را کامل می‌بندد. */
+    fun dispose() {
+        synchronized(lock) { cancelled = true }
+        warps?.forEach { it.dispose() }; upstream?.dispose()
+        ghostUps.forEach { it.dispose() }; chainUp?.dispose()
+        try { xray?.dispose() } catch (_: Exception) { }
+        try { tor?.dispose() } catch (_: Exception) { }
+        killTree()
+    }
 
     /** قطع کاربر: Direct و Hybrid با SIGINT بسته می‌شوند تا ciadpi حافظهٔ «راه جواب‌داده برای هر سایت» را بنویسد. */
     fun stopGracefully() {
@@ -418,12 +583,12 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
 
     private fun killTree() {
         val roots = HashSet<Int>()
-        listOfNotNull(proc, helper).forEach { p -> p.pid.takeIf { it > 0 }?.let { roots.add(it) } }
+        listOfNotNull(proc, helper, xray?.proc, tor?.proc).forEach { p -> p.pid.takeIf { it > 0 }?.let { roots.add(it) } }
         // هر پروسه‌ای که با فایل‌های همین روش اجرا شده (aether با --config id/<name>/…، psiphon و ciadpi با پوشهٔ id/<name>/)
         val tag = "$idDir/"
         procTable().forEach { (pid, e) -> if (e.cmd.contains(tag)) roots.add(pid) }
         killAll(roots)
-        for (p in listOfNotNull(proc, helper)) {
+        for (p in listOfNotNull(proc, helper, xray?.proc, tor?.proc)) {
             try { p.process.destroy() } catch (_: Exception) { }
             val end = System.currentTimeMillis() + 3000
             while (!p.exited && System.currentTimeMillis() < end) Thread.sleep(50)
@@ -443,7 +608,19 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
 
         /** کاندیداهای یک حالت انتخابی (Plan.specs = Candidate.For ویندوز). */
         fun forMode(ctx: Context, m: Mode, region: String?, opts: MethodOpts, v6: Boolean): List<Candidate> =
-            Plan.specs(m, v6, region, opts).map { Candidate(ctx, it, v6, region) }
+            Plan.specs(m, v6, region, opts, configured = configuredModes(ctx)).map { Candidate(ctx, it, v6, region) }
+
+        /**
+         * روش‌های ۰٫۱۳ که واقعاً تنظیم شده‌اند و می‌توانند در «خودکار»/«خروجی غیرایرانی» مسابقه بدهند:
+         * ورود فنیکس/Ghostunnel ذخیره‌شده، یا کانفیگ رایگان ذخیره‌شده. خطای هر فروشگاه = تنظیم‌نشده (مسابقه ادامه دارد).
+         */
+        fun configuredModes(ctx: Context): Set<Mode> {
+            val s = HashSet<Mode>()
+            try { if (FenixNet.signedIn(ctx)) s.add(Mode.Fenix) } catch (_: Exception) { }
+            try { if (GhostNet.signedIn(ctx)) s.add(Mode.Ghost) } catch (_: Exception) { }
+            try { if (WgStore.configs(ctx, WgConfigPlan.Source.Free).isNotEmpty()) s.add(Mode.FreeConfig) } catch (_: Exception) { }
+            return s
+        }
 
         /**
          * تشخیص IPv6 مقاوم در برابر لحظهٔ قطع/وصل شبکه (DetectIPv6Async ویندوز): تا ۲٫۵ ثانیه دنبال آدرس IPv6 سراسری،
@@ -559,7 +736,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
             val pending = all.toMutableList()
             var winner: Candidate? = null; var fallback: Candidate? = null
             var graceEnd = Long.MAX_VALUE
-            val dl = Plan.deadline(mode)
+            val dl = Plan.raceDeadline(mode, all.map { it.spec })
             val start = System.currentTimeMillis(); val deadline = start + dl * 1000L
             var nextTick = start + 10_000
             while (pending.isNotEmpty() && winner == null && !cancelled()) {
@@ -568,7 +745,7 @@ class Candidate(private val ctx: Context, val spec: Spec, v6: Boolean, region: S
                     if (fallback == null) {
                         log("[${Err.RaceFailed}] زمان $dl ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + pending.joinToString("، ") { it.name })
                         // v0.11.0: aether با دروازهٔ بسته خارج نمی‌شود؛ علت هر موتور WARP از لاگ خودش (E119–E122)
-                        pending.filter { !it.outline }.forEach { c -> Plan.warpDiag(c.logTail())?.let { (code, d) -> log("✗ ${c.name}: " + Err.note(code, d)) } }
+                        pending.filter { it.spec.kind == Spec.Kind.Aether }.forEach { c -> Plan.warpDiag(c.logTail())?.let { (code, d) -> log("✗ ${c.name}: " + Err.note(code, d)) } }
                     }
                     break
                 }
