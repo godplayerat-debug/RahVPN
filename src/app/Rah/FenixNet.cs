@@ -158,15 +158,22 @@ internal static class FenixNet
 		a.Tok = n; Save(acc); return (n.Access, null);
 	}
 
-	/// <summary>سهمیهٔ همهٔ حساب‌ها را از Guardian می‌خواند و ذخیره می‌کند (برای هر حساب یک بلیت آزمایشی).</summary>
+	/// <summary>سهمیهٔ همهٔ حساب‌ها را از Guardian می‌خواند و ذخیره می‌کند (برای هر حساب یک بلیت آزمایشی؛ دکمهٔ «به‌روزرسانی سهمیه‌ها» همیشه می‌خواند).</summary>
 	internal static async Task RefreshQuotasAsync(IProgress<string> log, CancellationToken ct)
 	{
-		foreach (var a in Load().List)
-		{
-			var (pass, errCode) = await PassAsync(ct, a.Id);
-			log?.Report(pass != null ? $"VPN فایرفاکس: سهمیهٔ {a.Label}: {Load().List.FirstOrDefault(x => x.Id == a.Id)?.QuotaLine}"
-				: $"⚠ VPN فایرفاکس: سهمیهٔ {a.Label} خوانده نشد — {Err.Note(errCode, FenixPlan.Text(errCode))}");
-		}
+		foreach (var a in Load().List) await RefreshOneQuotaAsync(a, log, ct);
+	}
+	/// <summary>سهمیهٔ حساب فعال را اگر کهنه باشد تازه می‌کند (اتصال/قطع؛ مصرفِ نشست قبلی، مثلاً Ghostunnel از داخل فینیکس، در عدد ذخیره‌شده نیست).</summary>
+	internal static async Task RefreshQuotaAsync(IProgress<string> log, CancellationToken ct)
+	{
+		var a = Load().Active;
+		if (a != null && FenixPlan.QuotaRefreshDue(a.QuotaAt, Now)) await RefreshOneQuotaAsync(a, log, ct);
+	}
+	static async Task RefreshOneQuotaAsync(FenixPlan.Account a, IProgress<string> log, CancellationToken ct)
+	{
+		var (pass, errCode) = await PassAsync(ct, a.Id);
+		log?.Report(pass != null ? $"VPN فایرفاکس: سهمیهٔ {a.Label}: {Load().List.FirstOrDefault(x => x.Id == a.Id)?.QuotaLine}"
+			: $"⚠ VPN فایرفاکس: سهمیهٔ {a.Label} خوانده نشد — {Err.Note(errCode, FenixPlan.Text(errCode))}");
 	}
 
 	/// <summary>

@@ -309,6 +309,8 @@ internal static class FenixPlan
 		internal long? QuotaLimit, QuotaRemaining; internal long QuotaAt; // unix; 0 = هنوز خوانده نشده
 		internal string QuotaLine => QuotaText(QuotaLimit?.ToString(), QuotaRemaining?.ToString()) ?? "سهمیه خوانده نشده";
 	}
+	/// <summary>سهمیه کهنه است و باید دوباره از Guardian خوانده شود؟ (هرگز خوانده نشده، یا دست‌کم ۶۰ ثانیه از خواندنش گذشته — مصرفِ داخل نشست در سهمیهٔ ذخیره‌شده دیده نمی‌شود.)</summary>
+	internal static bool QuotaRefreshDue(long quotaAt, long now) => quotaAt <= 0 || now - quotaAt >= 60;
 	internal sealed class Accounts
 	{
 		internal readonly List<Account> List = new List<Account>();

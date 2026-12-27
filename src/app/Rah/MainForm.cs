@@ -141,7 +141,7 @@ internal sealed class MainForm : Form
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
-	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded;
+	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -1306,6 +1306,7 @@ internal sealed class MainForm : Form
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc); stExit.FlagCode = t?.Loc; stExit.Note = UiText.ExitNote(a.Hybrid); // 0.11.6 fix: ترکیبی → «گوگل/یوتیوب: مستقیم»
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
 			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
+			_ = RefreshFenixQuotaAsync(); // سهمیهٔ فایرفاکس تازه (اگر کهنه باشد) + نمایش عدد ذخیره‌شده
 			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
 			watch.Interval = health.NextDelayMs; watch.Start(); clock.Start(); _ = Beat();
 			// 0.11.7 telemetry: context + slow connect (E316) / slow winner (E315)
@@ -1667,6 +1668,15 @@ internal sealed class MainForm : Form
 		else Log("شبکه وصل شد" + (NetWatch.UplinkName != null ? $" ({NetWatch.UplinkName})" : ""));
 	}
 
+	/// <summary>سهمیهٔ فایرفاکس بعد از اتصال و بعد از قطع تازه می‌شود تا مصرف نشست (مثلاً Ghostunnel از داخل فینیکس) در عدد نشان‌داده‌شده بیاید؛ دکمهٔ سهمیه همیشه همهٔ حساب‌ها را می‌خواند.</summary>
+	async Task RefreshFenixQuotaAsync()
+	{
+		if (fxQuotaBusy || !FenixNet.SignedIn) { UpdateRegion(); return; }
+		fxQuotaBusy = true;
+		try { await FenixNet.RefreshQuotaAsync(new Progress<string>(Log), System.Threading.CancellationToken.None); }
+		finally { fxQuotaBusy = false; UpdateRegion(); }
+	}
+
 	/// <summary>قطع کامل تونل فعلی (اگر هست) و پاک‌سازی؛ فقط از داخل جریان تکی صدا زده می‌شود.</summary>
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
@@ -1689,7 +1699,7 @@ internal sealed class MainForm : Form
 		try { await Task.Run(() => t.Teardown(new Progress<string>(Log), r)); }
 		finally { busy = false; stopping = false; if (!keepState) { mode.Enabled = region.Enabled = true; SetOptsEnabled(true); } }
 		method.Text = "";
-		if (!quiet) { SetState(State.Off, "قطع شد"); Log("قطع شد"); }
+		if (!quiet) { SetState(State.Off, "قطع شد"); Log("قطع شد"); _ = RefreshFenixQuotaAsync(); } // مصرف همین نشست در سهمیهٔ فایرفاکس بیاید
 	}
 
 	void UpdateRegion()

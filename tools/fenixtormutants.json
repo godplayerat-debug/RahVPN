@@ -1154,6 +1154,42 @@
    "file": "eng",
    "find": "await GhostNet.ConnectAsync(gup, FreeLog, ct, Port)",
    "replace": "await GhostNet.ConnectAsync(ghostUplinkPort, FreeLog, ct, Port)"
+  },
+  {
+   "name": "fx-quota-refresh-never",
+   "file": "fx",
+   "find": "now - quotaAt >= 60",
+   "replace": "now - quotaAt >= 86400"
+  },
+  {
+   "name": "fx-quota-refresh-always",
+   "file": "fx",
+   "find": "quotaAt <= 0 || now - quotaAt >= 60",
+   "replace": "true || now - quotaAt >= 60"
+  },
+  {
+   "name": "mf-quota-no-connect",
+   "file": "mf",
+   "find": "_ = RefreshFenixQuotaAsync(); // سهمیهٔ فایرفاکس تازه",
+   "replace": "// سهمیهٔ فایرفاکس تازه"
+  },
+  {
+   "name": "mf-quota-no-disconnect",
+   "file": "mf",
+   "find": "Log(\"قطع شد\"); _ = RefreshFenixQuotaAsync();",
+   "replace": "Log(\"قطع شد\");"
+  },
+  {
+   "name": "fnet-quota-refresh-ungated",
+   "file": "fnet",
+   "find": "if (a != null && FenixPlan.QuotaRefreshDue(a.QuotaAt, Now)) await RefreshOneQuotaAsync(a, log, ct);",
+   "replace": "if (a != null) await RefreshOneQuotaAsync(a, log, ct);"
+  },
+  {
+   "name": "mf-quota-button-not-force",
+   "file": "mf",
+   "find": "await FenixNet.RefreshQuotasAsync(new Progress<string>(Log), System.Threading.CancellationToken.None); } finally { fxQuota.Enabled = true;",
+   "replace": "await FenixNet.RefreshQuotaAsync(new Progress<string>(Log), System.Threading.CancellationToken.None); } finally { fxQuota.Enabled = true;"
   }
  ]
 }

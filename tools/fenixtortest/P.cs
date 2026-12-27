@@ -497,6 +497,14 @@ namespace Rah
 				&& eng.Contains("FenixNet.LatenciesAsync(servers, ct)") && eng.Contains("FenixPlan.Pick(servers, Methods.FenixCountry, lat)")
 				&& fnet.Contains("FenixPlan.Upsert(acc, FenixPlan.AccountLabel(email, acc.List.Count), tok)") && fnet.Contains("a.QuotaRemaining = qr")
 				&& meth.Contains("FenixCountry = FenixPlan.NormalizeCountry(v)"));
+			// سهمیهٔ فایرفاکس کهنه نمی‌ماند: بعد از اتصال و بعد از قطع (اگر دست‌کم ۶۰ ثانیه از خواندن گذشته) تازه خوانده می‌شود؛ دکمه همیشه همهٔ حساب‌ها را می‌خواند
+			Ok("fenix quota refresh due: never read or 60s old", FenixPlan.QuotaRefreshDue(0, 1000) && FenixPlan.QuotaRefreshDue(940, 1000)
+				&& !FenixPlan.QuotaRefreshDue(941, 1000) && !FenixPlan.QuotaRefreshDue(1000, 1000));
+			Ok("fenix quota refresh on connect + disconnect + button", System.Text.RegularExpressions.Regex.Matches(form, "_ = RefreshFenixQuotaAsync\\(\\);").Count == 2
+				&& form.Contains("await FenixNet.RefreshQuotaAsync(new Progress<string>(Log), System.Threading.CancellationToken.None);")
+				&& form.Contains("fxQuota.Click += async") && form.Contains("await FenixNet.RefreshQuotasAsync(new Progress<string>(Log), System.Threading.CancellationToken.None);")
+				&& fnet.Contains("if (a != null && FenixPlan.QuotaRefreshDue(a.QuotaAt, Now)) await RefreshOneQuotaAsync(a, log, ct);")
+				&& fnet.Contains("foreach (var a in Load().List) await RefreshOneQuotaAsync(a, log, ct);"));
 			string gforms = Src(root, "src/app/Rah/GhostForms.cs");
 			Ok("ghost sign-in page: steps, show password, validation, themed", gforms.Contains("GhostForms") && gforms.Contains("نمایش رمز")
 				&& gforms.Contains("pass.UseSystemPasswordChar = !show.Checked") && gforms.Contains("ValidEmail(email.Text)")
