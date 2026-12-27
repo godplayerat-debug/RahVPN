@@ -1,3 +1,9 @@
+# test8 — GREEN (2026-12-27)
+- CI run 52053860916 on e10d5c9: all 11 jobs success (worker-test, unit-fenixtor, unit-stab, unit-cf, unit-free, unit-race, build-test, unit-go, windows-arm64, windows-universal, suite-report).
+- App log: `نسخهٔ برنامه: 0.13.0+e10d5c9`.
+- RahVPN-0.13.0-test8-Windows-x64.zip, 86286171 bytes, sha256 8f5438223040d318a28b8661fc2675bcac0ac6388d2b269e56ceb09821301a63.
+- Contents: fake-IP Fenix/Ghost, route64 in-app login, Hark 16 fixes. Open: owner field test Fenix TUN, Ghost TUN, route64 login/handshake from Iran.
+
 # test5 — GREEN (updated 2026-12-26 07:45 Tehran)
 - CI run https://github.com/godplayerat-debug/RahVPN/actions/runs/51889489907 on 268f5a1 (branch feature/0.13.0-fenix-tor): all 11 jobs success (unit-free, unit-stab, unit-race, worker-test, unit-go, build-test, unit-fenixtor, unit-cf, windows-arm64, windows-universal, suite-report).
 - App log (test-logs artifact 17890627321): `نسخهٔ برنامه: 0.13.0+268f5a1`.
