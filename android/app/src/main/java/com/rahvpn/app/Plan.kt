@@ -4,7 +4,7 @@ package com.rahvpn.app
  * حالت‌های اتصال. ترتیب ثابت است (اندیس در تنظیمات و تست CI ذخیره می‌شود)؛ حالت تازه فقط به آخر اضافه شود.
  * Gool (WARP در WARP) فقط در اندروید حالت جدا دارد؛ در ویندوز فقط عضو «خودکار» است.
  */
-enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid }
+enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, FreeConfig }
 
 /** یک گزینهٔ قابل انتخاب: شناسهٔ ثابت (برای موتور و تنظیمات)، عنوان فارسی و توضیح یک‌خطی (هم‌منطق Methods.cs). */
 class Opt(val id: String, val title: String, val desc: String)
@@ -127,7 +127,10 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
 object Plan {
     /** مهلت مسابقه (ثانیه) برای هر حالت، همان ویندوز. */
-    fun deadline(m: Mode) = when (m) { Mode.Outline, Mode.Direct -> 180; Mode.Hybrid -> 150; else -> 90 }
+    fun deadline(m: Mode) = when (m) { Mode.Outline, Mode.Direct, Mode.Tor -> 180; Mode.Hybrid, Mode.Fenix, Mode.Ghost -> 150; else -> 90 }
+
+    /** حالت‌های ۰٫۱۳ منتقل‌شده از ویندوز (موتورشان xray/tor است، نه aether/rah-outline). */
+    val PORTED = setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig)
 
     fun specs(m: Mode, v6: Boolean, region: String?, o: MethodOpts = MethodOpts(), hasPsiphon: Boolean = true): List<Spec> {
         val l = ArrayList<Spec>()

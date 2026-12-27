@@ -58,8 +58,8 @@ object PortalPlan {
     /** قطر پورتال (dp) نسبت به ارتفاع صحنه. */
     fun portalDp(stageHeightDp: Int): Int = (stageHeightDp * 0.94).toInt().coerceIn(250, 335)
 
-    /** رنگ نئونی هر روش (ARGB)؛ نه رنگ جدا برای نه روش. */
-    fun methodColor(index: Int): Int = when (index.mod(9)) {
+    /** رنگ نئونی هر روش (ARGB)؛ پانزده رنگ جدا برای پانزده روش. */
+    fun methodColor(index: Int): Int = when (index.mod(15)) {
         0 -> 0xFF22D3EE.toInt()   // خودکار: فیروزه‌ای
         1 -> 0xFF38BDF8.toInt()   // NAT64: آسمانی
         2 -> 0xFF818CF8.toInt()   // WireGuard: نیلی
@@ -68,7 +68,13 @@ object PortalPlan {
         5 -> 0xFF2DD4BF.toInt()   // Gool: سبزآبی
         6 -> 0xFF34D399.toInt()   // مستقیم: سبز
         7 -> 0xFFF472B6.toInt()   // Outline: صورتی
-        else -> 0xFFFBBF24.toInt() // Hybrid: کهربایی
+        8 -> 0xFFFBBF24.toInt()   // Hybrid: کهربایی
+        9 -> 0xFF7C3AED.toInt()   // Tor: بنفش تیره
+        10 -> 0xFFFF7139.toInt()  // Fenix: نارنجی فایرفاکس
+        11 -> 0xFFA3E635.toInt()  // Ghostunnel: لایم
+        12 -> 0xFF60A5FA.toInt()  // Windscribe: آبی
+        13 -> 0xFF059669.toInt()  // Proton: سبز تیره
+        else -> 0xFFFDE68A.toInt() // کانفیگ رایگان: کرم طلایی
     }
 
     /** جای ذرهٔ [seed] به‌صورت کسر ۰..۱ از صحنه (قطعی، بدون Random تا هر فریم نلرزد). */
@@ -245,7 +251,7 @@ class PortalButton(c: Context) : View(c) {
 }
 
 /** نوع آیکون هر روش. */
-enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid }
+enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, Free }
 
 /**
  * دایرهٔ یک روش اتصال: حلقهٔ نئونی دور آیکون و نام زیرش؛
@@ -372,6 +378,49 @@ class MethodChip(c: Context, val glyph: Glyph, val label: String, val index: Int
                 cv.drawRoundRect(RectF(X(2f), Y(8.5f), X(14f), Y(15.5f)), 3.5f * k, 3.5f * k, p)
                 cv.drawRoundRect(RectF(X(10f), Y(8.5f), X(22f), Y(15.5f)), 3.5f * k, 3.5f * k, p)
                 cv.restore()
+            }
+            Glyph.Tor -> {   // پیاز: لایه‌های هم‌مرکز
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.9f * d
+                cv.drawCircle(cx, cy, 10f * k, p); cv.drawCircle(cx, cy, 6.5f * k, p); cv.drawCircle(cx, cy, 3f * k, p)
+                cv.drawLine(X(12f), Y(2f), X(14f), Y(-1f), p)
+            }
+            Glyph.Fenix -> {   // شعله
+                p.style = Paint.Style.FILL
+                path.reset(); path.moveTo(X(12f), Y(1f))
+                path.cubicTo(X(17f), Y(7f), X(21f), Y(10f), X(21f), Y(15f))
+                path.cubicTo(X(21f), Y(20f), X(17f), Y(23f), X(12f), Y(23f))
+                path.cubicTo(X(7f), Y(23f), X(3f), Y(20f), X(3f), Y(15f))
+                path.cubicTo(X(3f), Y(11f), X(6f), Y(8f), X(8f), Y(5f))
+                path.cubicTo(X(9f), Y(8f), X(10f), Y(9f), X(12f), Y(10f))
+                path.cubicTo(X(11f), Y(6f), X(11f), Y(3f), X(12f), Y(1f)); path.close()
+                cv.drawPath(path, p)
+            }
+            Glyph.Ghost -> {   // روح
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
+                path.reset(); path.moveTo(X(5f), Y(21f)); path.lineTo(X(5f), Y(11f))
+                path.cubicTo(X(5f), Y(5f), X(19f), Y(5f), X(19f), Y(11f)); path.lineTo(X(19f), Y(21f))
+                path.lineTo(X(15.5f), Y(17.5f)); path.lineTo(X(12f), Y(21f)); path.lineTo(X(8.5f), Y(17.5f)); path.close()
+                cv.drawPath(path, p)
+                p.style = Paint.Style.FILL; cv.drawCircle(X(9.5f), Y(11f), 1.4f * k, p); cv.drawCircle(X(14.5f), Y(11f), 1.4f * k, p)
+            }
+            Glyph.Windscribe -> {   // باد
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2.1f * d
+                cv.drawLine(X(2f), Y(8f), X(15f), Y(8f), p); cv.drawArc(RectF(X(13f), Y(4f), X(21f), Y(12f)), -90f, 180f, false, p)
+                cv.drawLine(X(2f), Y(13f), X(18f), Y(13f), p)
+                cv.drawLine(X(2f), Y(18f), X(12f), Y(18f), p); cv.drawArc(RectF(X(10f), Y(14f), X(18f), Y(22f)), 90f, 180f, false, p)
+            }
+            Glyph.Proton -> {   // سپر
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
+                path.reset(); path.moveTo(X(12f), Y(2f)); path.lineTo(X(20f), Y(5f)); path.lineTo(X(20f), Y(12f))
+                path.cubicTo(X(20f), Y(18f), X(16f), Y(21f), X(12f), Y(23f))
+                path.cubicTo(X(8f), Y(21f), X(4f), Y(18f), X(4f), Y(12f)); path.lineTo(X(4f), Y(5f)); path.close()
+                cv.drawPath(path, p)
+                cv.drawLine(X(8.5f), Y(12f), X(11f), Y(14.5f), p); cv.drawLine(X(11f), Y(14.5f), X(15.5f), Y(9.5f), p)
+            }
+            Glyph.Free -> {   // سند/کانفیگ
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
+                cv.drawRoundRect(RectF(X(5f), Y(2f), X(19f), Y(22f)), 2f * k, 2f * k, p)
+                cv.drawLine(X(8.5f), Y(8f), X(15.5f), Y(8f), p); cv.drawLine(X(8.5f), Y(12f), X(15.5f), Y(12f), p); cv.drawLine(X(8.5f), Y(16f), X(13f), Y(16f), p)
             }
         }
     }}

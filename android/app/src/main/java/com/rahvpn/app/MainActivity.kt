@@ -38,10 +38,12 @@ class MainActivity : Activity() {
         val BG = Color.rgb(4, 7, 24); val CARD = Color.rgb(13, 18, 44); val FG = Color.rgb(236, 254, 255); val DIM = Color.rgb(148, 184, 220)
         val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-            "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Outline (بدون سرور: NAT64 / Psiphon)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)")
+            "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Outline (بدون سرور: NAT64 / Psiphon)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
+            "Tor (پل Snowflake / obfs4 / meek)", "Firefox VPN (فینیکس)", "Ghostunnel (REALITY)", "Windscribe", "Proton VPN", "کانفیگ رایگان")
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
-            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid")
+            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid",
+            Glyph.Tor to "Tor", Glyph.Fenix to "فینیکس", Glyph.Ghost to "Ghost", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "کانفیگ")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         const val HYBRID_NOTE = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */

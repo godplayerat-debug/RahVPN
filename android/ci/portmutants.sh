@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# 0.13.0 Android port (Tor/Fenix/Ghost/Windscribe/Proton/free config): the pure-logic
+# plan tests must fail if key ported decisions regress.
+# Usage (repo root, gradle on PATH): bash android/ci/portmutants.sh
+set -u
+bad=0
+mut() { # $1=name $2=file $3=sed-expr $4=grep-pattern-that-must-appear $5=test-class
+  local F="$2"; cp "$F" /tmp/portmut.bak; sed -i "$3" "$F"
+  if ! grep -qF "$4" "$F"; then echo "MUTANT $1: pattern not found"; bad=$((bad+1)); cp /tmp/portmut.bak "$F"; return; fi
+  if gradle -p android --no-daemon -q testReleaseUnitTest --tests "com.rahvpn.app.$5" > /tmp/portmut.log 2>&1; then
+    echo "MUTANT $1 SURVIVED"; bad=$((bad+1)); else echo "mutant $1 killed"; fi
+  cp /tmp/portmut.bak "$F"
+}
+P=android/app/src/main/java/com/rahvpn/app/Plan.kt
+mut ported-modes-dropped "$P" 's/Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig/Mode.Tor/' 'val PORTED = setOf(Mode.Tor)' PlanTest
+mut tor-deadline-90 "$P" 's/Mode.Outline, Mode.Direct, Mode.Tor -> 180/Mode.Outline, Mode.Direct -> 180/' 'Mode.Outline, Mode.Direct -> 180' PlanTest
+T=android/app/src/main/java/com/rahvpn/app/TorPlan.kt
+mut tor-port-wrong "$T" 's/const val PORT = 10880/const val PORT = 10881/' 'const val PORT = 10881' TorPlanTest
+mut tor-exit-ir-allowed "$T" 's/ExcludeExitNodes {ir}/ExcludeExitNodes {de}/' 'ExcludeExitNodes {de}' TorPlanTest
+F=android/app/src/main/java/com/rahvpn/app/FenixPlan.kt
+mut fenix-doh-not-local "$F" 's|https+local://1.1.1.1|https://1.1.1.1|' 'https://1.1.1.1/dns-query' FenixPlanTest
+mut fenix-quota-due-never "$F" 's/now - quotaAt >= 60/now - quotaAt >= 60000/' '>= 60000' FenixPlanTest
+G=android/app/src/main/java/com/rahvpn/app/GhostPlan.kt
+mut ghost-direct-via-uplink "$G" 's/if (isDirect(pref)) 0 else uplinkPort/uplinkPort/' 'Int = uplinkPort' GhostPlanTest
+W=android/app/src/main/java/com/rahvpn/app/WgConfigPlan.kt
+mut wg-redact-keeps-key "$W" 's/(?:PrivateKey|PresharedKey|Password|Token|Secret)/(?:PresharedKey|Password|Token|Secret)/' '(?:PresharedKey|Password|Token|Secret)' WgConfigPlanTest
+echo "port mutants done, $bad problems"
+[ "$bad" -eq 0 ]

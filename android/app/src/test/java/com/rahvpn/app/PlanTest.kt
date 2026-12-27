@@ -127,4 +127,14 @@ class PlanTest {
         assertEquals(Err.WarpNoData, Plan.warpDiag(base + "[+] socks5 server listening on 127.0.0.1:10812")?.first)
         assertEquals(null, Plan.warpDiag(emptyList()))
     }
+
+    /** حالت‌های ۰٫۱۳ فقط به آخر اضافه شدند؛ اندیس ذخیره‌شدهٔ نه حالت قبلی عوض نمی‌شود. */
+    @Test fun portedModesAppended() {
+        assertEquals(15, Mode.values().size)
+        assertEquals(0, Mode.Auto.ordinal); assertEquals(8, Mode.Hybrid.ordinal)
+        assertEquals(9, Mode.Tor.ordinal); assertEquals(10, Mode.Fenix.ordinal); assertEquals(11, Mode.Ghost.ordinal)
+        assertEquals(12, Mode.Windscribe.ordinal); assertEquals(13, Mode.Proton.ordinal); assertEquals(14, Mode.FreeConfig.ordinal)
+        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig), Plan.PORTED)
+        assertEquals(180, Plan.deadline(Mode.Tor)); assertEquals(150, Plan.deadline(Mode.Fenix)); assertEquals(150, Plan.deadline(Mode.Ghost))
+    }
 }
