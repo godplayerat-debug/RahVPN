@@ -284,7 +284,7 @@ object FenixNet {
     private fun access(ctx: Context, force: Boolean, accountId: String?): String? {
         val store = SecureStore(ctx)
         val acc = loadAccounts(store)
-        val a = if (accountId == null) acc.active else acc.list.firstOrNull { it.id == accountId }
+        val a = (if (accountId == null) acc.active else acc.list.firstOrNull { it.id == accountId })
             ?: run { fail(FenixPlan.LOGIN_NEEDED); return null }
         val s = a.tok
         if (!force && !FenixPlan.accessDue(s.exp, nowSec())) return s.access

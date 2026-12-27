@@ -700,7 +700,7 @@ class MainActivity : Activity() {
     private fun importConfigs(source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>) {
         bgValue({
             val ok = imports.filter { WgConfigPlan.parse(it.text, source, it.name, it.country).ok }
-            if (ok.isEmpty()) -1 else WgStore.addImports(this, source, ok)
+            if (ok.isEmpty()) -1 else WgStore.addImportsDetailed(this, source, ok)
         }) { n, ex ->
             when {
                 ex != null -> toast("وارد کردن کانفیگ نشد: $ex")
