@@ -178,6 +178,27 @@ static class UiTest
 			Ok("content that fits: no thumb, not marked scrollable", !sb.Scrollable && sb.Text == "" && sb.Offset == 0);
 		}
 
+
+		Console.WriteLine("── 0.13.0-ui: «خورشید» view (OrbitMath + OrbitView) ──");
+		{
+			Ok("orbit: no frames while hidden/minimized", OrbitMath.FrameMs(false, false, true, 0) == 0);
+			Ok("orbit: «حرکت کمتر» idle = timer stopped, busy = 5 fps", OrbitMath.FrameMs(true, true, false, 0) == 0 && OrbitMath.FrameMs(true, true, true, 0) == 200);
+			Ok("orbit: connecting 20 fps, normal 12.5 fps, idle > 60 s 5 fps", OrbitMath.FrameMs(true, false, true, 0) == 50 && OrbitMath.FrameMs(true, false, false, 5) == 80 && OrbitMath.FrameMs(true, false, false, 61) == 200);
+			Ok("orbit: numbers left-to-right, Persian right-to-left", !OrbitMath.Rtl("84.2 Mb/s") && !OrbitMath.Rtl("23 ms") && OrbitMath.Rtl("آلمان") && OrbitMath.Rtl("VPN فایرفاکس"));
+			var modes = OrbitMath.Planets.Select(x => x.Mode).OrderBy(x => x).ToArray();
+			Ok("orbit: one planet for every method (Mode), none twice", modes.SequenceEqual(Enumerable.Range(0, Enum.GetValues(typeof(Mode)).Length)));
+			var orb = OrbitMath.Orbit(new Size(1920, 1080)); var top = OrbitMath.Planet(orb, 0, 12, 0);
+			Ok("orbit: first planet starts at the top centre", Math.Abs(top.X - 960) < 0.5 && Math.Abs(top.Y - orb.Y) < 0.5);
+			Ok("orbit: paused on hover, one turn in 60 s", OrbitMath.Advance(1.0, 5000, true) == 1.0 && Math.Abs(OrbitMath.Advance(0, 60000, false)) < 1e-9 && OrbitMath.Advance(0, 15000, false) > 1.5);
+			Ok("orbit: small planets still clickable (18 px)", OrbitMath.HitPlanet(new[] { new PointF(100, 100) }, new[] { 4f }, new Point(115, 100)) == 0 && OrbitMath.HitPlanet(new[] { new PointF(100, 100) }, new[] { 4f }, new Point(130, 100)) == -1);
+			var sun = new PointF(960, 450);
+			Ok("orbit: a back planet behind the sun has no label, a front one keeps it", OrbitMath.LabelHidden(new PointF(1000, 300), sun, 160, false) && !OrbitMath.LabelHidden(new PointF(1000, 300), sun, 160, true) && !OrbitMath.LabelHidden(new PointF(1500, 300), sun, 160, false));
+			Ok("orbit: sun click inside, not outside", OrbitMath.HitSun(new Size(1920, 1080), sun, new Point(1000, 450)) && !OrbitMath.HitSun(new Size(1920, 1080), sun, new Point(1300, 450)));
+			using var v = new OrbitView { Bounds = new Rectangle(0, 0, 1280, 720), Connected = true, Status = "وصل است", Timer = "00:01:02", Down = "84.2 Mb/s", Up = "41.5 Mb/s", Ping = "23 ms", Exit = "آلمان", ActiveMode = 2 };
+			using var bmp = new Bitmap(1280, 720); v.DrawToBitmap(bmp, new Rectangle(0, 0, 1280, 720)); bmp.Save(Path.Combine(Out, "orbit.png"));
+			int lit = 0; for (int y = 200; y < 420; y += 8) for (int x = 480; x < 800; x += 8) if (Lum(bmp.GetPixel(x, y)) > 140) lit++;
+			Ok("orbit: renders the sun art (embedded orbit-bg.jpg) in the middle", lit > 40);
+		}
 		Console.WriteLine(fail == 0 ? "UI TEST OK" : $"UI TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;
 	}

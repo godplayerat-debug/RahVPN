@@ -313,7 +313,12 @@ internal sealed class MainForm : Form
 		kindMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowImageMargin = false;
 		kindMenu.DropDown.Renderer = new DarkRenderer();
 		kindMenu.DropDownOpening += (s, e) => { foreach (var it in kindItems) it.Checked = (bool)it.Tag == Methods.FullScan; };
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, kindMenu, new ToolStripSeparator(), fix, copy, logs });
+		var motion = new ToolStripMenuItem("حرکت کمتر (مصرف کمتر پردازنده)") { CheckOnClick = true, Checked = OrbitPrefs.ReduceMotion };
+		motion.CheckedChanged += (s, e) => { OrbitPrefs.ReduceMotion = motion.Checked; OrbitPrefs.Save(); if (orbit != null) { orbit.ReduceMotion = motion.Checked; orbit.Retime(); } };
+		var classic = new ToolStripMenuItem("رابط کلاسیک (پنجرهٔ کوچک)") { CheckOnClick = true, Checked = OrbitPrefs.Classic };
+		classic.CheckedChanged += (s, e) => { OrbitPrefs.Classic = classic.Checked; OrbitPrefs.Save(); Log("رابط " + (classic.Checked ? "کلاسیک" : "خورشید") + " از اجرای بعدی برنامه"); };
+		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, kindMenu, motion, classic, new ToolStripSeparator(), fix, copy, logs });
+		this.settingsMenu = settingsMenu;
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
 		gear.FlatAppearance.BorderSize = 0; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.AccessibleName = "تنظیمات";
@@ -471,6 +476,7 @@ internal sealed class MainForm : Form
 		about.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(Telegram); } catch { Clipboard.SetText(Telegram); } };
 		Controls.Add(about);
 		BuildBody();
+		BuildOrbit(); // 0.13.0-ui: full-screen «خورشید» view (classic UI with RAHVPN_CLASSIC_UI=1 or the settings menu)
 		Layout2();
 		HandleCreated += (s, e) => Theme.TitleBar(Handle);
 		Microsoft.Win32.SystemEvents.UserPreferenceChanged += (s, e) => { if (themePref == "system" && !IsDisposed) try { BeginInvoke(new Action(() => ApplyTheme())); } catch { } };
@@ -635,6 +641,95 @@ internal sealed class MainForm : Form
 		e.Graphics.DrawLine(pen, 16, 58, ClientSize.Width - 17, 58); // جداکنندهٔ نوار عنوان
 	}
 
+	// ─────────────── 0.13.0-ui: نمای تمام‌صفحهٔ «خورشید» ───────────────
+	// owner (2026-12-27): full screen is the normal mode, Persian, the app's own logo, simple; the sun connects, each planet is a method,
+	// the method's options open in a drawer on the right, the log in a drawer on the left; low CPU (OrbitMath.FrameMs).
+	OrbitView orbit; ContextMenuStrip settingsMenu; bool drawerOn, logOn, fullOn;
+	readonly System.Windows.Forms.Timer orbitSync = new() { Interval = 1000 };
+	void BuildOrbit()
+	{
+		OrbitPrefs.Load();
+		if (OrbitPrefs.Classic || Environment.GetEnvironmentVariable("RAHVPN_CLASSIC_UI") == "1") return;
+		orbit = new OrbitView { Bounds = ClientRectangle, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, ReduceMotion = OrbitPrefs.ReduceMotion, Name = "orbit" };
+		Controls.Add(orbit);
+		orbit.BringToFront(); body.BringToFront(); logPanel.BringToFront(); banner.BringToFront();
+		body.Visible = false;
+		orbit.SunClicked += async () => await Toggle();
+		orbit.PlanetClicked += m =>
+		{
+			if (!mode.Enabled) { Log("وسط اتصال نمی‌شود روش را عوض کرد؛ اول قطع کنید"); return; }
+			if (mode.SelectedIndex == m) { drawerOn = !drawerOn; Layout2(); return; } // روی سیارهٔ فعال: تنظیمات همان روش
+			mode.SelectedIndex = m; // UpdateRegion → Layout2
+		};
+		orbit.SettingsClicked += () => settingsMenu?.Show(orbit, new Point(Math.Max(0, orbit.Width - 300), 64));
+		orbit.BellClicked += () => OpenNotes();
+		orbit.LogClicked += () => { logOn = !logOn; PlaceDock(); if (logOn) { logBox.SelectionStart = logBox.TextLength; logBox.ScrollToCaret(); } };
+		orbit.CloseClicked += () => Close();
+		orbit.MinClicked += () => WindowState = FormWindowState.Minimized;
+		orbit.FullClicked += () => SetFull(!fullOn);
+		mode.SelectedIndexChanged += (s, e) => SyncOrbit();
+		orbitSync.Tick += (s, e) => SyncOrbit(); orbitSync.Start();
+		Resize += (s, e) => orbit.Retime();
+		Load += (s, e) => SetFull(false);
+		KeyPreview = true;
+		SyncOrbit();
+	}
+	/// <summary>Normal = the working area (taskbar visible); F11 = the whole screen.</summary>
+	void SetFull(bool full)
+	{
+		if (orbit == null) return;
+		fullOn = full; orbit.Fullscreen = full;
+		Rectangle r; try { var sc = Screen.FromControl(this); r = full ? sc.Bounds : sc.WorkingArea; } catch { r = new Rectangle(0, 0, 1280, 720); }
+		WindowState = FormWindowState.Normal; Bounds = r;
+		Layout2(); orbit.Invalidate();
+	}
+	protected override bool ProcessCmdKey(ref Message msg, Keys key)
+	{
+		if (orbit != null && key == Keys.F11) { SetFull(!fullOn); return true; }
+		if (orbit != null && key == Keys.Escape)
+		{
+			if (drawerOn || logOn) { drawerOn = logOn = false; Layout2(); return true; }
+			if (fullOn) { SetFull(false); return true; }
+		}
+		return base.ProcessCmdKey(ref msg, key);
+	}
+	/// <summary>Options drawer: the classic body without its top part (power, stats, chips — the sun and planets replace them).</summary>
+	void OrbitLayout(int y)
+	{
+		int skip = chips[chips.Length - 1].Bottom + 10, h = ClientSize.Height;
+		foreach (Control c in body.Content.Controls) c.Top -= skip;
+		int content = Math.Max(0, y - BodyTop - skip), dh = Math.Min(content + 24, Math.Max(120, h - 100 - 170));
+		body.Bounds = new Rectangle(24, 90, W - 2, dh); // mirrored: x from the right edge
+		body.ContentHeight = content + 12;
+		body.Visible = drawerOn && content > 0;
+		if (drawerOn && content <= 0) { drawerOn = false; Log("این روش تنظیم جداگانه ندارد"); }
+		PlaceDock();
+		body.Invalidate(true);
+	}
+	static string PersianCountry(string cc, string fallback)
+	{
+		if (!string.IsNullOrEmpty(cc)) foreach (var r in Regions) if (string.Equals(r.Code, cc, StringComparison.OrdinalIgnoreCase)) return r.Name;
+		return fallback;
+	}
+	void SyncOrbit()
+	{
+		if (orbit == null) return;
+		var st = shownState; bool on = st == State.On || st == State.OnNoData;
+		orbit.Connected = on; orbit.Warn = st == State.OnNoData;
+		orbit.Busy = st == State.Connecting || st == State.Reconnecting || st == State.Stopping || st == State.NoNetwork;
+		orbit.Status = st switch { State.On => "وصل است", State.OnNoData => "وصل، بدون داده", State.Connecting => "در حال اتصال…", State.Reconnecting => "اتصال دوباره…", State.Stopping => "در حال قطع…", State.NoNetwork => "منتظر شبکه…", _ => "وصل نیست" };
+		orbit.Hint = errLine.Visible && !string.IsNullOrEmpty(errLine.Text) ? errLine.Text : on ? "برای قطع، روی خورشید بزنید" : orbit.Busy ? (string.IsNullOrEmpty(info.Text) ? "برای لغو، روی خورشید بزنید" : info.Text) : "برای اتصال روی خورشید بزنید؛ روش را با سیاره‌ها انتخاب کنید";
+		orbit.Timer = on ? stTime.Value : "";
+		orbit.Down = stDown.Value; orbit.Up = stUp.Value; orbit.Ping = stPing.Value; orbit.Exit = PersianCountry(stExit.FlagCode, stExit.Value);
+		orbit.ExitFlag = stExit.Flag;
+		orbit.ActiveMode = Math.Max(0, mode.SelectedIndex);
+		orbit.Method = on ? UiText.Isolate(method.Text) : "";
+		orbit.HasNotes = notes != null && notes.Count > 0;
+		int pi = OrbitMath.PlanetOf(orbit.ActiveMode); orbit.Ms[pi] = on && pingMs >= 0 ? pingMs + " ms" : null;
+		orbit.Retime(); orbit.Invalidate();
+	}
+
+
 	void ResetStats()
 	{
 		if (stDown == null) return;
@@ -732,6 +827,7 @@ internal sealed class MainForm : Form
 	void PlaceDock()
 	{
 		int h = ClientSize.Height;
+		if (orbit != null) { logPanel.Bounds = new Rectangle(ClientSize.Width - 24 - 440, 90, 440, Math.Max(120, h - 90 - 190)); logPanel.Visible = logOn; return; } // 0.13.0-ui: left drawer (mirrored x)
 		logPanel.Bounds = new Rectangle(W + 6, 66, LogW - 18, Math.Max(100, h - 66 - 12));
 		logPanel.Visible = detailsOn;
 		closeBtn.Left = CurW - 46; minBtn.Left = CurW - 78;
@@ -773,6 +869,7 @@ internal sealed class MainForm : Form
 		try { wa = Screen.FromControl(this).WorkingArea; avail = wa.Height - 16; } catch { }
 		int sq = UiText.Squeeze(Arrange(0, false) + FooterH, avail);
 		int y = Arrange(sq, true);
+		if (orbit != null) { OrbitLayout(y); return; } // 0.13.0-ui: the window keeps its full-screen size; options live in the right drawer
 		int need = Math.Max(y + FooterH, sq > 0 ? 0 : HCompact), h = Math.Max(MinH, Math.Min(need, avail));
 		ClientSize = new Size(CurW, h);
 		body.Bounds = new Rectangle(1, BodyTop, W - 2, h - BodyTop - FooterH);
@@ -1016,6 +1113,7 @@ internal sealed class MainForm : Form
 		// 0.11.6 fix (مورد ۶): «در حال قطع» کارت خروجی و مدت اتصال را تا پایان پاک‌سازی نگه می‌دارد (UiText.KeepsStats)
 		if (!UiText.KeepsStats(st)) ResetStats();
 		power.Invalidate();
+		SyncOrbit();
 	}
 	State shownState = State.Off;
 	static Color ToneColor(UiText.Tone t) => t switch { UiText.Tone.Green => Theme.Green, UiText.Tone.Red => Theme.Red, UiText.Tone.Amber => Theme.Amber, _ => Theme.Dim };
@@ -2468,5 +2566,20 @@ internal sealed class NotesForm : Form
 		var close = new Button { Text = "بستن", Bounds = new Rectangle(130, 426, 100, 32), FlatStyle = FlatStyle.Flat, BackColor = Theme.Surface2, ForeColor = Theme.Fg, DialogResult = DialogResult.OK };
 		close.FlatAppearance.BorderColor = Theme.Line;
 		Controls.Add(close); AcceptButton = close; CancelButton = close;
+	}
+}
+
+/// <summary>0.13.0-ui: UI preferences («حرکت کمتر», «رابط کلاسیک») in ui.txt, apart from settings.txt (whose line format other tests read).</summary>
+internal static class OrbitPrefs
+{
+	internal static bool ReduceMotion, Classic;
+	static string FilePath => Path.Combine(Paths.Root, "ui.txt");
+	internal static void Load()
+	{
+		try { if (!File.Exists(FilePath)) return; var l = File.ReadAllLines(FilePath); ReduceMotion = l.Contains("motion=reduce"); Classic = l.Contains("ui=classic"); } catch { }
+	}
+	internal static void Save()
+	{
+		try { Directory.CreateDirectory(Paths.Root); File.WriteAllLines(FilePath, new[] { ReduceMotion ? "motion=reduce" : "motion=full", Classic ? "ui=classic" : "ui=orbit" }); } catch { }
 	}
 }

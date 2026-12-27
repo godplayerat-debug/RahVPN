@@ -22,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="logo.png" LogicalName="Rah.logo.png" />
+    <EmbeddedResource Include="orbit-bg.jpg" LogicalName="Rah.orbit-bg.jpg" />
     <EmbeddedResource Include="flags\*.png" LogicalName="Rah.flag.%(Filename)" />
     <EmbeddedResource Include="Vazirmatn-Regular.ttf" LogicalName="Rah.Vazirmatn-Regular.ttf" />
     <EmbeddedResource Include="Vazirmatn-Bold.ttf" LogicalName="Rah.Vazirmatn-Bold.ttf" />

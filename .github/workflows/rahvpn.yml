@@ -7,6 +7,8 @@ jobs:
   build-test:
     runs-on: windows-latest
     timeout-minutes: 120
+    # 0.13.0-ui: the real-app GUI tests drive the classic window; the «خورشید» view has its own test (tools/orbittest.ps1)
+    env: { RAHVPN_CLASSIC_UI: '1' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -361,6 +363,11 @@ jobs:
           if ($p.HasExited) { "APP EXITED code=$($p.ExitCode)" | Tee-Object app-smoke.log; Get-WinEvent -LogName Application -MaxEvents 30 | Where-Object { $_.ProviderName -match '.NET Runtime|Application Error' } | Format-List TimeCreated,Message | Out-String | Add-Content app-smoke.log; exit 1 }
           "APP ALIVE after 30s, window='$($p.MainWindowTitle)'" | Tee-Object app-smoke.log
           Stop-Process -Id $p.Id -Force
+      - name: Orbit UI real-app test (0.13.0-ui «خورشید»: opens on the working area, orbit view present, F11 full screen, Esc back, screenshots)
+        env: { RAH_SUITE: net, RAHVPN_CLASSIC_UI: '0' }
+        shell: pwsh
+        timeout-minutes: 4
+        run: ./tools/orbittest.ps1
       - name: Notifications UI test (bell badge, list, read state; local test configs)
         env: { RAH_SUITE: net }
         shell: pwsh
@@ -447,6 +454,7 @@ jobs:
           path: |
             shots
             ui-shots
+            orbit-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: sb-configs, path: 'sb-*.json' }

@@ -2,8 +2,8 @@
 # MainForm.cs / UiText.cs / Methods.cs (same scheme as stabmutants.ps1).
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
-$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs' }
-$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc' }
+$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs'; ov = 'src/app/Rah/OrbitView.cs' }
+$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc'; ov = 'OrbitSrc' }
 $mutants = [ordered]@{
   'bidi-lri-pdi-boxes' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return Latin.Replace(s, x => "\u2066" + x.Value + "\u2069");')
   'bidi-no-marks' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return s;')
@@ -29,6 +29,16 @@ $mutants = [ordered]@{
   'conntime-migration-lost' = @('me', '		if (migrate && sawFull) FullScan = ScanKind.Default;', '')
   'conntime-saved-wait-not-validated' = @('me', 'out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;', 'out int cw) ? cw : ConnectWait.Default; break;')
   'scroll-ignores-wm-vscroll' = @('mf', '		if (m.Msg == WM_VSCROLL)', '		if (false)')
+  # 0.13.0-ui: «خورشید» view (owner 2026-12-27: full screen, simple, low CPU)
+  'orbit-frames-while-hidden' = @('ov', '		if (!visible) return 0;                 // 0 = timer stopped', '')
+  'orbit-reduce-motion-ignored' = @('ov', '		if (reduceMotion) return busy ? 200 : 0; // only the busy pulse, at 5 fps', '')
+  'orbit-idle-not-slowed' = @('ov', 'return idleSeconds > 60 ? 200 : 80;', 'return 80;')
+  'orbit-numbers-rtl' = @('ov', 'internal static bool Rtl(string s) { if (s == null) return false; foreach', 'internal static bool Rtl(string s) { if (s != null) return true; foreach')
+  'orbit-ghostunnel-missing' = @('ov', '(10, "VPN فایرفاکس"), (11, "Ghostunnel"),', '(10, "VPN فایرفاکس"),')
+  'orbit-not-paused-on-hover' = @('ov', 'paused ? phase : (phase', 'false ? phase : (phase')
+  'orbit-hit-too-small' = @('ov', 'Math.Max(18, radii[i] + 8)', '(double)radii[i]')
+  'orbit-back-label-on-sun' = @('ov', '=> !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f', '=> false && Math.Abs(planet.X - sun.X) < sunR * 0.95f')
+  'orbit-background-missing' = @('ov', 'GetManifestResourceStream("Rah.orbit-bg.jpg")', 'GetManifestResourceStream("Rah.orbit-bg-missing.jpg")')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

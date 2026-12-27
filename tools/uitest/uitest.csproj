@@ -6,6 +6,7 @@
     <MainFormSrc Condition="'$(MainFormSrc)' == ''">../../src/app/Rah/MainForm.cs</MainFormSrc>
     <UiTextSrc Condition="'$(UiTextSrc)' == ''">../../src/app/Rah/UiText.cs</UiTextSrc>
     <MethodsSrc Condition="'$(MethodsSrc)' == ''">../../src/app/Rah/Methods.cs</MethodsSrc>
+    <OrbitSrc Condition="'$(OrbitSrc)' == ''">../../src/app/Rah/OrbitView.cs</OrbitSrc>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
@@ -14,9 +15,10 @@
     <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../src/app/Rah/*.cs" Exclude="../../src/app/Rah/MainForm.cs;../../src/app/Rah/UiText.cs;../../src/app/Rah/Methods.cs" />
-    <Compile Include="$(MainFormSrc)" /><Compile Include="$(UiTextSrc)" /><Compile Include="$(MethodsSrc)" />
+    <Compile Include="../../src/app/Rah/*.cs" Exclude="../../src/app/Rah/MainForm.cs;../../src/app/Rah/UiText.cs;../../src/app/Rah/Methods.cs;../../src/app/Rah/OrbitView.cs" />
+    <Compile Include="$(MainFormSrc)" /><Compile Include="$(UiTextSrc)" /><Compile Include="$(MethodsSrc)" /><Compile Include="$(OrbitSrc)" />
     <EmbeddedResource Include="../../src/app/logo.png" LogicalName="Rah.logo.png" />
+    <EmbeddedResource Include="../../src/app/orbit-bg.jpg" LogicalName="Rah.orbit-bg.jpg" />
     <EmbeddedResource Include="../../src/app/flags/*.png" LogicalName="Rah.flag.%(Filename)" />
     <EmbeddedResource Include="../../src/app/Vazirmatn-Regular.ttf" LogicalName="Rah.Vazirmatn-Regular.ttf" />
     <EmbeddedResource Include="../../src/app/Vazirmatn-Bold.ttf" LogicalName="Rah.Vazirmatn-Bold.ttf" />
