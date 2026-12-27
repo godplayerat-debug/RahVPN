@@ -1,6 +1,6 @@
 # name|||find|||replace  (exact text in XrayEngine.kt; XrayPlanTest must fail for each)
 udp-off|||\"settings\":{\"udp\":true,\"auth\":\"noauth\"}|||\"settings\":{\"auth\":\"noauth\"}
-uplink-ignored|||val via = if (uplinkPort > 0) "{\"proxySettings\|||val via = if (false) "{\"proxySettings
+uplink-ignored|||if (uplinkPort > 0) "{\"proxySettings\":|||if (uplinkPort < 0) "{\"proxySettings\":
 bad-json-accepted|||if (!o.startsWith("{") || !o.endsWith("}") || port|||if (port
 same-port-accepted||| || uplinkPort == port) return null||| ) return null
 argv-wrong-verb|||listOf(File(libDir, LIB).path, "run", "-c", cfgPath)|||listOf(File(libDir, LIB).path, "-c", cfgPath)
