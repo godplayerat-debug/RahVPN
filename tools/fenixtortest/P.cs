@@ -554,14 +554,14 @@ namespace Rah
 
 
 			// ---------- Ghostunnel countries / settings / quota / supported-method routes ----------
-			string gservers = "{\"data\":[{\"id\":1,\"name\":\"Singapore 1\",\"city\":\"Singapore\",\"load\":40,\"allowed\":true,\"available\":true,\"country\":{\"code\":\"SG\"},\"transports\":[{\"protocol\":\"reality\",\"available\":true},{\"protocol\":\"wireguard\",\"available\":true}]},"
+			string gserversJson = "{\"data\":[{\"id\":1,\"name\":\"Singapore 1\",\"city\":\"Singapore\",\"load\":40,\"allowed\":true,\"available\":true,\"country\":{\"code\":\"SG\"},\"transports\":[{\"protocol\":\"reality\",\"available\":true},{\"protocol\":\"wireguard\",\"available\":true}]},"
 				+ "{\"id\":2,\"name\":\"Sydney 1\",\"city\":\"Sydney\",\"load\":10,\"allowed\":true,\"available\":true,\"country\":{\"code\":\"AU\"},\"transports\":[{\"protocol\":\"reality\",\"available\":true}]},"
 				+ "{\"id\":3,\"name\":\"Frankfurt 1\",\"city\":\"Frankfurt\",\"load\":20,\"allowed\":true,\"available\":true,\"country\":{\"code\":\"DE\"},\"transports\":[{\"protocol\":\"amneziawg\",\"available\":true}]}]}";
-			var gcs = GhostPlan.Countries(gservers);
+			var gcs = GhostPlan.Countries(gserversJson);
 			Ok("ghost countries from server list", gcs.Select(c => c.Cc).SequenceEqual(new[] { "AU", "DE", "SG" })
 				&& GhostPlan.CountryOptions(gcs).Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "AU", "DE", "SG" })
 				&& GhostPlan.CountryOptions(null).Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "SG", "AU" }));
-			var glist = GhostPlan.ParseServers(gservers);
+			var glist = GhostPlan.ParseServers(gserversJson);
 			Ok("ghost pick: auto/fastest = least load, country pins, transport pref respected",
 				GhostPlan.Pick(glist, "").Srv.Cc == "AU" && GhostPlan.Pick(glist, "FAST").Srv.Cc == "AU"
 				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.Pick(glist, "", "amneziawg").Transport == "amneziawg"

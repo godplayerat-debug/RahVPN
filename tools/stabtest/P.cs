@@ -391,7 +391,7 @@ namespace Rah { static class P {
 			// 0.12.0-e203b: our engines are matched by full path of our engines folder (process_path_regex), not by bare name
 			string ownProcs = "\"process_path_regex\": [" + string.Join(", ", SingBoxConfig.OwnEngines.Select(e => "\"" + SingBoxConfig.EnginePathRegex(e).Replace("\\", "\\\\") + "\"")) + "]";
 			int iEng53 = wg.IndexOf("{ \"type\": \"logical\", \"mode\": \"and\", \"rules\": [{ " + ownProcs + ", \"network\": \"tcp\", \"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }], \"outbound\": \"direct\" }");
-			int iHijack = wg.IndexOf("{ \"protocol\": \"dns\", \"action\": \"hijack-dns\" }"), iSniff = wg.IndexOf("{ \"action\": \"sniff\" }");
+			int iHijack = wg.IndexOf("{ \"protocol\": \"dns\", \"port\": 53, \"action\": \"hijack-dns\" }"), iSniff = wg.IndexOf("{ \"action\": \"sniff\" }");
 			Ok("REPRO engines' DNS over TCP 53 to public resolvers goes direct BEFORE hijack-dns (private/TUN DNS still hijacked)", iEng53 > iSniff && iSniff >= 0 && iHijack > iEng53, $"sniff {iSniff} eng53 {iEng53} hijack {iHijack}");
 			string fx = SingBoxConfig.Build(10884, false, udpOk: false, domainProxy: true);
 			Ok("REPRO test7 E201: no override_destination anywhere (sing-box 1.14 removed it; TUN never came up)", !fx.Contains("override_destination") && fx.Contains("{ \"action\": \"sniff\" }"));

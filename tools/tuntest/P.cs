@@ -192,7 +192,7 @@ namespace Rah { static class P {
 			tv.HostCounts["www.cloudflare.com"] = (9, 10); tv.HostCounts["www.gstatic.com"] = (0, 10); tv.LastError["www.gstatic.com"] = "timeout";
 			Is("per-host answered/total in summary", tv.HostSummary().Contains("www.cloudflare.com: 9/10") && tv.HostSummary().Contains("www.gstatic.com: 0/10 (timeout)"));
 			string sbSrc = Src("src/app/Rah/SingBoxConfig.cs");
-			Is("hijack-dns only protocol dns on port 53 after sniff", sbSrc.Contains("{ \"action\": \"sniff\" }") && sbSrc.Contains("{ \"protocol\": \"dns\", \"port\": 53, \"action\": \"hijack-dns\" }")
+			Is("hijack-dns only protocol dns on port 53 after sniff", sbSrc.Contains("{{sniff}},") && sbSrc.Contains("{ \"protocol\": \"dns\", \"port\": 53, \"action\": \"hijack-dns\" }")
 				&& sbSrc.IndexOf("\"sniff\"") < sbSrc.IndexOf("hijack-dns"));
 			Ok("no answer fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,null,-1,-1), false);
 		}
