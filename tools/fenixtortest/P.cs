@@ -397,6 +397,8 @@ namespace Rah
 			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\" };") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port)") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
+			Ok("engines ghost REALITY direct skips the uplinks", eng.Contains("int gup = GhostPlan.UplinkFor(Methods.GhostTransport, ghostUplinkPort);")
+				&& eng.Contains("if (gup > 0 || ghostDirect)") && eng.Contains("await GhostNet.ConnectAsync(gup, FreeLog, ct, Port)"));
 			Ok("engines tor pt failure fast", eng.Contains("TorPlan.PtFailed(ln)") && eng.Contains("if (ptErr != null)"));
 			Ok("workflow tor live bootstrap", wf.Contains("./tools/torlive.ps1") && Src(root, "tools/torlive.ps1").Contains("-WorkingDirectory $tordir"));
 			Ok("engines fenix", eng.Contains("if (m == Mode.Fenix)") && eng.Contains("RunFenixAsync(ct)") && eng.Contains("FenixPlan.XrayConfig("));
@@ -567,6 +569,11 @@ namespace Rah
 				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.Pick(glist, "", "amneziawg").Transport == "amneziawg"
 				&& GhostPlan.Pick(glist, "", "wireguard").Srv.Cc == "SG"
 				&& GhostPlan.NormalizeTransport("junk") == "auto" && GhostPlan.NormalizeTransport("REALITY") == "reality");
+			Ok("ghost REALITY direct: option kept, reality only, no uplink; others keep the uplink",
+				GhostPlan.NormalizeTransport("Reality-Direct") == "reality-direct" && GhostPlan.TransportOrderFor("reality-direct").SequenceEqual(new[] { "reality" })
+				&& GhostPlan.Pick(glist, "", "reality-direct").Transport == "reality"
+				&& GhostPlan.IsDirect("reality-direct") && !GhostPlan.IsDirect("reality") && !GhostPlan.IsDirect("auto")
+				&& GhostPlan.UplinkFor("reality-direct", 10886) == 0 && GhostPlan.UplinkFor("reality", 10886) == 10886 && GhostPlan.UplinkFor("auto", 10886) == 10886);
 			var gq = GhostPlan.QuotaValues("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":2147483648}}");
 			Ok("ghost quota used/total + text", gq != null && gq.Value.Used == 2147483648L && gq.Value.Total == 10737418240L
 				&& GhostPlan.QuotaText("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":2147483648}}").Contains("8 از 10")

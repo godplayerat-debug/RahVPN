@@ -524,10 +524,13 @@ internal sealed class Candidate : IDisposable
 		try
 		{
 			if (!GhostNet.SignedIn) { Why = Err.Note(Err.GhostLogin, GhostPlan.Text(GhostPlan.LoginNeeded) + " — «" + GhostPlan.SignInButton + "» را بزنید"); return false; }
-			if (ghostUplinkPort > 0)
+			bool ghostDirect = GhostPlan.IsDirect(Methods.GhostTransport); // «REALITY مستقیم»: بدون واسط
+			int gup = GhostPlan.UplinkFor(Methods.GhostTransport, ghostUplinkPort);
+			if (gup > 0 || ghostDirect)
 			{
-				Stage = "Ghostunnel: ساخت تونل از داخل راهبرد عبور";
-				var (fcfg, ftitle, fcode, fpeer) = await GhostNet.ConnectAsync(ghostUplinkPort, FreeLog, ct, Port);
+				Stage = ghostDirect ? "Ghostunnel: ساخت تونل REALITY مستقیم" : "Ghostunnel: ساخت تونل از داخل راهبرد عبور";
+				if (ghostDirect) FreeLog?.Report("Ghostunnel: REALITY مستقیم، بدون واسط");
+				var (fcfg, ftitle, fcode, fpeer) = await GhostNet.ConnectAsync(gup, FreeLog, ct, Port);
 				if (fcfg == null) { Why = Err.Note(fcode ?? Err.GhostTransport, GhostPlan.Text(fcode ?? GhostPlan.TransportDown)); return false; }
 				GhostPeerExclude = fpeer;
 				Directory.CreateDirectory(GhostNet.Dir);

@@ -81,7 +81,15 @@ internal sealed class OrbitView : Control
 	internal event Action SunClicked, LogClicked, SettingsClicked, CloseClicked, MinClicked, FullClicked, BellClicked;
 	internal event Action<int> PlanetClicked; // Mode index
 	internal string Status = "وصل نیست", Hint = "برای اتصال روی خورشید بزنید", Timer = "", Down = "—", Up = "—", Ping = "—", Exit = "—", Method = "";
-	internal Image ExitFlag; internal int ActiveMode; internal bool Busy, Connected, Warn, ReduceMotion, Fullscreen, HasNotes;
+	/// <summary>0.13.0-ui fix (owner 2026-12-27 red X «Parameter is not valid» on disconnect): the view keeps its OWN copy of the flag, so the
+	/// stats card disposing its flag can never leave the view drawing a disposed image.</summary>
+	internal Image ExitFlag
+	{
+		get => flag;
+		set { if (ReferenceEquals(value, flagSrc)) return; flagSrc = value; var old = flag; flag = null; try { if (value != null) flag = new Bitmap(value); } catch { } old?.Dispose(); }
+	}
+	Image flag, flagSrc;
+	internal int ActiveMode; internal bool Busy, Connected, Warn, ReduceMotion, Fullscreen, HasNotes;
 	internal string[] Ms = new string[OrbitMath.Planets.Length]; // optional per-method latency text (only the active one is shown)
 
 	readonly System.Windows.Forms.Timer anim = new();
@@ -159,7 +167,14 @@ internal sealed class OrbitView : Control
 		}
 	}
 
+	/// <summary>A paint error must never turn the whole window into WinForms' red X: draw what we can and log once.</summary>
 	protected override void OnPaint(PaintEventArgs e)
+	{
+		try { PaintView(e); }
+		catch (Exception) { PaintErrors++; try { e.Graphics.Clear(Color.Black); } catch { } }
+	}
+	internal int PaintErrors;
+	void PaintView(PaintEventArgs e)
 	{
 		if (cacheSize != ClientSize || bgCache == null) Rebuild();
 		var g = e.Graphics;
@@ -307,7 +322,7 @@ internal sealed class OrbitView : Control
 	}
 	protected override void Dispose(bool disposing)
 	{
-		if (disposing) { anim.Dispose(); bgCache?.Dispose(); barCache?.Dispose(); bgSrc?.Dispose(); logo?.Dispose(); }
+		if (disposing) { anim.Dispose(); flag?.Dispose(); bgCache?.Dispose(); barCache?.Dispose(); bgSrc?.Dispose(); logo?.Dispose(); }
 		base.Dispose(disposing);
 	}
 }

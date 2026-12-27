@@ -31,12 +31,18 @@ internal static class GhostPlan
 		new("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین", "فقط REALITY (TCP/443)"),
 		new("amneziawg", "فقط AmneziaWG", "WireGuard مبهم‌سازی‌شده روی UDP", "فقط AmneziaWG (UDP)"),
 		new("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP", "فقط WireGuard (UDP)"),
+		new(DirectReality, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ API و تونل بدون WARP/سایفون/فینیکس", "REALITY مستقیم، بدون واسط"),
 	};
+	/// <summary>0.13.0 (owner 2026-12-27): REALITY straight from the user's own network, no uplink (API + tunnel dialed directly).</summary>
+	internal const string DirectReality = "reality-direct";
+	internal static bool IsDirect(string pref) => NormalizeTransport(pref) == DirectReality;
+	/// <summary>SOCKS uplink port the Ghostunnel API + tunnel go through; 0 = direct (REALITY مستقیم).</summary>
+	internal static int UplinkFor(string pref, int uplinkPort) => IsDirect(pref) ? 0 : uplinkPort;
 	internal static string NormalizeTransport(string v) => TransportOptions.Any(o => o.Id == (v ?? "").Trim().ToLowerInvariant()) ? (v ?? "").Trim().ToLowerInvariant() : "auto";
 	internal static string[] TransportOrderFor(string pref)
 	{
 		pref = NormalizeTransport(pref);
-		return pref == "auto" ? TransportOrder : new[] { pref };
+		return pref == "auto" ? TransportOrder : pref == DirectReality ? new[] { "reality" } : new[] { pref };
 	}
 	internal const string SignInButton = "ورود به حساب Ghostunnel";
 	internal const string LoginNeeded = "E187", Quota = "E188", DeviceLimit = "E189", NoServer = "E190",

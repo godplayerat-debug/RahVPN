@@ -218,7 +218,7 @@ internal static class GhostNet
 				tried.Add(srv.Id + ":" + transport);
 				string priv = null, pub = null;
 				if (transport == "wireguard" || transport == "amneziawg") { (priv, pub) = GhostPlan.NewKeyPair(); }
-				log?.Report($"Ghostunnel: ساخت تونل {transport} روی {srv.Name} ({srv.Cc}) از داخل واسط…");
+				log?.Report($"Ghostunnel: ساخت تونل {transport} روی {srv.Name} ({srv.Cc}) " + (uplinkPort > 0 ? "از داخل واسط…" : "مستقیم…"));
 				var (tst, tb) = await CallAsync("POST", "/v1/tunnels", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, uplinkPort, ct);
 				if (tst != 201)
 				{

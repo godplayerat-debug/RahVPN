@@ -1124,6 +1124,36 @@
    "file": "gui",
    "find": "psiphon-tunnel-core, xray, tor, lyrebird, warpscout",
    "replace": "psiphon-tunnel-core"
+  },
+  {
+   "name": "ghost-direct-uplink-kept",
+   "file": "ghost",
+   "find": "internal static int UplinkFor(string pref, int uplinkPort) => IsDirect(pref) ? 0 : uplinkPort;",
+   "replace": "internal static int UplinkFor(string pref, int uplinkPort) => uplinkPort;"
+  },
+  {
+   "name": "ghost-direct-any-transport",
+   "file": "ghost",
+   "find": "pref == DirectReality ? new[] { \"reality\" } : new[] { pref };",
+   "replace": "new[] { pref };"
+  },
+  {
+   "name": "ghost-direct-option-gone",
+   "file": "ghost",
+   "find": "\t\tnew(DirectReality, ",
+   "replace": "\t\t//new(DirectReality, "
+  },
+  {
+   "name": "eng-ghost-direct-ignored",
+   "file": "eng",
+   "find": "if (gup > 0 || ghostDirect)",
+   "replace": "if (ghostUplinkPort > 0)"
+  },
+  {
+   "name": "eng-ghost-direct-via-uplink",
+   "file": "eng",
+   "find": "await GhostNet.ConnectAsync(gup, FreeLog, ct, Port)",
+   "replace": "await GhostNet.ConnectAsync(ghostUplinkPort, FreeLog, ct, Port)"
   }
  ]
 }

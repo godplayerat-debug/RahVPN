@@ -38,6 +38,8 @@ $mutants = [ordered]@{
   'orbit-not-paused-on-hover' = @('ov', 'paused ? phase : (phase', 'false ? phase : (phase')
   'orbit-hit-too-small' = @('ov', 'Math.Max(18, radii[i] + 8)', '(double)radii[i]')
   'orbit-back-label-on-sun' = @('ov', '=> !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f', '=> false && Math.Abs(planet.X - sun.X) < sunR * 0.95f')
+  'orbit-flag-not-copied' = @('ov', 'if (value != null) flag = new Bitmap(value);', 'flag = value;')
+  'orbit-paint-error-escapes' = @('ov', 'catch (Exception) { PaintErrors++; try { e.Graphics.Clear(Color.Black); } catch { } }', 'catch (Exception) { throw; }')
   'orbit-background-missing' = @('ov', 'GetManifestResourceStream("Rah.orbit-bg.jpg")', 'GetManifestResourceStream("Rah.orbit-bg-missing.jpg")')
 }
 $bad = 0
