@@ -127,6 +127,17 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
         Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg -> true }
     /** روش ۰٫۱۳ با موتور xray/tor (نه aether/rah-outline). */
     val ported get() = kind == Kind.Tor || kind == Kind.Fenix || kind == Kind.Ghost || kind == Kind.Wg
+    /**
+     * حکم تأیید TUN اندروید. روش‌های ۰٫۱۳ (Tor/Fenix/Ghost/Wg) خروجی چرخان دارند:
+     * IP trace تونل با IP برندهٔ مسابقه یکی نیست (تست میدانی 37767bc: Tor خروجی T1/TXL
+     * با IP متفاوت از برنده E203 گرفت)؛ پس خروجی غیرایرانی کافی است و IP ایران رد است.
+     * بقیه: همان قانون قبلی (IP یکی یا warp=on برای غیر Psiphon/Outline، و خروجی خارجیِ ایران رد).
+     */
+    fun tunAccepted(traceIp: String, loc: String, isWarp: Boolean, winnerIp: String?): Boolean = when {
+        kind == Kind.Hybrid -> true
+        ported -> loc.isNotEmpty() && !loc.equals("IR", true)
+        else -> (traceIp == winnerIp || (!psiphon && kind != Kind.Rah && isWarp)) && !(foreign && loc.equals("IR", true))
+    }
 }
 
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */

@@ -197,7 +197,7 @@ class RahVpnService : VpnService() {
             }
             last = t
             // Hybrid: هر سرویس جدا بین مستقیم و WARP مسابقه می‌دهد؛ جواب گرفتن کافی است (خروجی ایران هم رفع فیلتر است)
-            val accepted = t != null && (w.hybrid || ((t.ip == w.trace?.ip || (!w.psiphon && !w.outline && t.isWarp)) && !(w.foreign && t.loc.equals("IR", true))))
+            val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip)
             if (t != null && accepted) {
                 android.util.Log.i("RahVPN", "RAH_VERIFY how=$how ip=${t.ip} winnerIp=${w.trace?.ip} loc=${t.loc} warp=${t.warp}")
                 State.log("تونل تأیید شد ($how)")

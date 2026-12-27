@@ -145,6 +145,22 @@ class PlanTest {
         assertEquals(90, Plan.deadline(Mode.Windscribe)); assertEquals(90, Plan.deadline(Mode.FreeConfig))
     }
 
+    /** حکم TUN: خروجی چرخان Tor/Fenix/Ghost/Wg با IP متفاوت از برنده قبول است؛ ایران و loc خالی رد است. */
+    @Test fun portedTunVerdictForeignExit() {
+        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Proton)) {
+            val s = Plan.specs(m, true, null).single()
+            assertTrue(s.tunAccepted("185.220.101.24", "T1", false, "192.42.116.52"))
+            assertFalse(s.tunAccepted("185.220.101.24", "IR", false, "192.42.116.52"))
+            assertFalse(s.tunAccepted("185.220.101.24", "ir", false, "185.220.101.24"))
+            assertFalse(s.tunAccepted("185.220.101.24", "", false, "185.220.101.24"))
+        }
+        // روش‌های قدیمی همان قانون قبلی: IP یکی قبول، IP متفاوت بدون warp رد، warp برای غیر Psiphon قبول
+        val wg = Plan.specs(Mode.WireGuard, true, null).first()
+        assertTrue(wg.tunAccepted("1.2.3.4", "DE", false, "1.2.3.4"))
+        assertFalse(wg.tunAccepted("1.2.3.4", "DE", false, "5.6.7.8"))
+        assertTrue(wg.tunAccepted("1.2.3.4", "DE", true, "5.6.7.8"))
+    }
+
     /** خودکار/خارجی فقط روش ۰٫۱۳ تنظیم‌شده را مسابقه می‌دهند؛ Tor و Windscribe/Proton در خودکار نیستند. */
     @Test fun autoOnlyConfiguredPorted() {
         val plain = names(Mode.Auto, v6 = true)
