@@ -134,6 +134,10 @@ jobs:
         run: bash android/ci/vermutants.sh
       - name: Xray mutation check (0.13.0-android — XrayPlanTest must fail without UDP, uplink, input checks, run verb, geo check, Iran check)
         run: bash android/ci/xraymutants.sh
+      - name: Portal UI mutation check (0.13.0-android-ui — PortalPlanTest must fail without each portal UI rule)
+        run: bash android/ci/uimutants.sh
+      - name: Port mutation check (0.13.0-android-port — ported plan tests must fail without each ported rule)
+        run: bash android/ci/portmutants.sh
       - name: Verify APK
         run: |
           set -e
