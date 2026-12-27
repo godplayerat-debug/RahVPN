@@ -35,8 +35,8 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     companion object {
-        val BG = Color.rgb(11, 18, 34); val CARD = Color.rgb(24, 34, 54); val FG = Color.rgb(226, 232, 240); val DIM = Color.rgb(148, 163, 184)
-        val GREEN = Color.rgb(34, 197, 94); val RED = Color.rgb(239, 68, 68); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(59, 130, 246)
+        val BG = Color.rgb(4, 7, 24); val CARD = Color.rgb(13, 18, 44); val FG = Color.rgb(236, 254, 255); val DIM = Color.rgb(148, 184, 220)
+        val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
             "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Outline (بدون سرور: NAT64 / Psiphon)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)")
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
@@ -70,9 +70,9 @@ class MainActivity : Activity() {
         fun clock(sec: Long) = String.format(java.util.Locale.US, "%02d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60)
     }
 
-    private lateinit var banner: TextView; private lateinit var orb: OrbButton
-    private lateinit var status: TextView; private lateinit var sub: TextView
-    private val chips = ArrayList<ModeChip>(); private var modeIdx = 0
+    private lateinit var banner: TextView; private lateinit var orb: PortalButton
+    private lateinit var status: TextView; private lateinit var sub: TextView; private lateinit var methodLine: TextView
+    private val chips = ArrayList<MethodChip>(); private var modeIdx = 0
     private lateinit var region: Spinner; private lateinit var v6warn: TextView; private lateinit var splitLine: TextView
     private lateinit var optBox: LinearLayout; private lateinit var modeNote: TextView
     private lateinit var downVal: TextView; private lateinit var upVal: TextView; private lateinit var pingVal: TextView
@@ -92,28 +92,28 @@ class MainActivity : Activity() {
     private fun tv(text: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         this.text = text; textSize = sp; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
     }
-    private fun card() = Neon.glass(this, 16)
+    private fun card() = Portal.glass(this, 20)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Neon.BG_TOP; window.navigationBarColor = Neon.BG_BOTTOM
+        window.statusBarColor = Portal.BG_TOP; window.navigationBarColor = Portal.BG_BOTTOM
         modeIdx = App.prefs(this).getInt("mode", 0).coerceIn(0, MODES.size - 1)
 
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = Neon.bg(); layoutDirection = View.LAYOUT_DIRECTION_RTL
+            orientation = LinearLayout.VERTICAL; background = Portal.bg(); layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
         // سربرگ: لوگو + «rah vpn»، زنگولهٔ اعلان‌ها
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(14), dp(16), dp(4)) }
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.rah_logo); scaleType = ImageView.ScaleType.FIT_CENTER; contentDescription = "rah vpn"
-            background = Neon.glass(this@MainActivity, 12, Color.argb(16, 255, 255, 255)); setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = Portal.glass(this@MainActivity, 14, Color.argb(30, 34, 211, 238), Color.argb(120, 34, 211, 238)); setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         head.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.RIGHT; setPadding(dp(12), 0, dp(12), 0) }
-        val title = GradientText(this, "rah vpn", 24f)
+        val title = GradientText(this, "راه‌وی‌پی‌ان", 24f)
         titles.addView(title, LinearLayout.LayoutParams(-2, -2))
-        titles.addView(tv("v$VERSION", 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_LTR })
+        titles.addView(tv("RahVPN · v$VERSION", 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_LTR })
         head.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         bell = BellView(this).apply { contentDescription = "notifications"; setOnClickListener { openNotes() } }
         head.addView(bell, LinearLayout.LayoutParams(dp(36), dp(36)))
@@ -121,7 +121,7 @@ class MainActivity : Activity() {
 
         banner = tv("", 13f, AMBER, true).apply {
             gravity = Gravity.CENTER; visibility = View.GONE; setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = Neon.glass(this@MainActivity, 12, Color.argb(30, 245, 158, 11), Color.argb(90, 245, 158, 11))
+            background = Portal.glass(this@MainActivity, 12, Color.argb(30, 245, 158, 11), Color.argb(90, 245, 158, 11))
         }
         banner.setOnClickListener { if (Updater.offer != null && !r_deprecated()) askUpdate() else bannerUrl?.let { open(it) } }
         root.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(6), dp(20), 0) })
@@ -134,7 +134,7 @@ class MainActivity : Activity() {
         // نوار پایین: خانه، گزارش، تنظیمات
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Neon.glass(this@MainActivity, 22, Color.argb(22, 255, 255, 255)); setPadding(dp(8), 0, dp(8), 0)
+            background = Portal.glass(this@MainActivity, 22, Color.argb(22, 255, 255, 255)); setPadding(dp(8), 0, dp(8), 0)
         }
         navs = arrayOf(NavIcon(this, NavIcon.HOME), NavIcon(this, NavIcon.STATS), NavIcon(this, NavIcon.SETTINGS))
         navs.forEachIndexed { i, n -> n.setOnClickListener { show(i) }; nav.addView(n, LinearLayout.LayoutParams(0, dp(56), 1f)) }
@@ -147,35 +147,47 @@ class MainActivity : Activity() {
         handleIntent(intent)
     }
 
-    /** صفحهٔ اصلی: گوی، وضعیت، تراشهٔ روش‌ها، کارت‌های سرعت. */
+    /** صفحهٔ اصلی ۰٫۱۳ «پورتال» (گزینهٔ ۴ مالک): پورتال دکمهٔ اتصال، روش‌ها دایره‌های نئونی زیر آن. */
     private fun homePage(): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(4), 0, dp(12)) }
 
-        // اندازهٔ گوی با صفحه تنظیم می‌شود تا در گوشی‌های کوچک هم کارت‌های سرعت دیده شوند
         val dm = resources.displayMetrics
-        val orbPx = minOf(dp(250), (dm.widthPixels * 0.64f).toInt(), (dm.heightPixels * 0.31f).toInt())
-        orb = OrbButton(this).apply { contentDescription = "connect"; setOnClickListener { toggle() } }
-        col.addView(FrameLayout(this).apply { addView(orb, FrameLayout.LayoutParams(orbPx, orbPx, Gravity.CENTER)) },
-            LinearLayout.LayoutParams(-1, orbPx + dp(6)).apply { topMargin = dp(2) })
+        val stageH = PortalPlan.stageHeightDp((dm.heightPixels / dm.density).toInt())
+        val reduced = App.prefs(this).getBoolean("reducedMotion", false)
+        orb = PortalButton(this).apply {
+            contentDescription = "اتصال"; reducedMotion = reduced; setOnClickListener { toggle() }
+        }
+        val stage = PortalStage(this)
+        val portalPx = dp(PortalPlan.portalDp(stageH))
+        stage.addView(orb, FrameLayout.LayoutParams(portalPx, portalPx))
+        col.addView(stage, LinearLayout.LayoutParams(-1, dp(stageH)))
 
         status = tv("قطع", 30f, FG, true).apply { gravity = Gravity.CENTER }
-        sub = tv("روی دکمه بزنید", 13.5f, DIM).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0) }
-        col.addView(status, LinearLayout.LayoutParams(-1, -2)); col.addView(sub, LinearLayout.LayoutParams(-1, -2))
-        errLine = tv("", 12f, Neon.RED).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0); visibility = View.GONE }
+        sub = tv("روی پورتال بزنید", 13.5f, DIM).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0) }
+        col.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) }); col.addView(sub, LinearLayout.LayoutParams(-1, -2))
+        errLine = tv("", 12f, Portal.RED).apply { gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL; setPadding(dp(20), dp(2), dp(20), 0); visibility = View.GONE }
         col.addView(errLine, LinearLayout.LayoutParams(-1, -2))
 
-        // تراشه‌های روش اتصال: دو ردیف (۵ + ۴)؛ عرض هر تراشه از صفحه، حداکثر ۷۶dp
-        val chipW = minOf(dp(76), (dm.widthPixels - dp(24)) / 5 - dp(6))
-        for (rowIdx in 0..1) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(12), 0, dp(12), 0) }
-            val range = if (rowIdx == 0) 0 until 5 else 5 until CHIPS.size
-            for (i in range) {
+        // روش اتصال: سربرگ + شبکهٔ دایره‌های نئونی (سه‌تا در هر ردیف، مثل طرح پورتال)
+        val mHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(2)) }
+        mHead.addView(tv("روش اتصال", 16f, FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(0, -2, 1f))
+        mHead.addView(tv("یکی از ${CHIPS.size} روش را انتخاب کنید", 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-2, -2))
+        col.addView(mHead, LinearLayout.LayoutParams(-1, -2))
+        CHIPS.indices.chunked(3).forEach { rowIdx ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(12), 0, dp(12), 0) }
+            for (i in rowIdx) {
                 val (g, name) = CHIPS[i]
-                val c = ModeChip(this, g, name).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
-                chips.add(c); row.addView(c, LinearLayout.LayoutParams(chipW, dp(76)).apply { marginStart = dp(3); marginEnd = dp(3) })
+                val c = MethodChip(this, g, name, i).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
+                chips.add(c); row.addView(c, LinearLayout.LayoutParams(0, dp(96), 1f))
             }
-            col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (rowIdx == 0) 14 else 6) })
+            repeat(3 - rowIdx.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(96), 1f)) }
+            col.addView(row, LinearLayout.LayoutParams(-1, -2))
         }
+        // روش انتخاب‌شده همیشه با نام کامل دیده می‌شود تا کاربر بین دایره‌ها گم نشود
+        methodLine = tv("", 13.5f, Portal.CYAN, true).apply {
+            gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_RTL; setPadding(dp(20), dp(4), dp(20), 0)
+        }
+        col.addView(methodLine, LinearLayout.LayoutParams(-1, -2))
 
         // کشور سایفون، هشدار IPv6، خلاصهٔ جداسازی
         val opts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, dp(20), 0) }
@@ -196,7 +208,7 @@ class MainActivity : Activity() {
         opts.addView(optBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         modeNote = tv("", 12f, AMBER).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
         opts.addView(modeNote, LinearLayout.LayoutParams(-1, -2))
-        splitLine = tv("", 12f, Neon.SKY).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0); setOnClickListener { openSplit() } }
+        splitLine = tv("", 12f, Portal.LILAC).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0); setOnClickListener { openSplit() } }
         opts.addView(splitLine, LinearLayout.LayoutParams(-1, -2))
         col.addView(opts, LinearLayout.LayoutParams(-1, -2))
 
@@ -254,7 +266,15 @@ class MainActivity : Activity() {
             State.log(if (v) "سایت‌های ایرانی مستقیم می‌روند (دامنه‌های ایرانی + IPهای ایران)" else "همهٔ سایت‌ها از تونل می‌روند")
             if (State.status == State.S.On) { State.log("اعمال روی اتصال فعلی…"); RahVpnService.reconnect(this) }
         }
-        irRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Neon.SKY) }
+        irRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
+        val rmOn = { App.prefs(this).getBoolean("reducedMotion", false) }
+        var rmRow: TextView? = null
+        row("حرکت کمتر", if (rmOn()) "روشن — حلقه‌های پورتال نمی‌چرخند" else "خاموش — حلقه‌های پورتال آرام می‌چرخند") {
+            val v = !rmOn(); App.prefs(this).edit().putBoolean("reducedMotion", v).apply()
+            rmRow?.text = if (v) "روشن — حلقه‌های پورتال نمی‌چرخند" else "خاموش — حلقه‌های پورتال آرام می‌چرخند"
+            if (::orb.isInitialized) orb.reducedMotion = v
+        }
+        rmRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }
         row("اعلان‌ها", "خبرها و پیام‌های برنامه") { openNotes() }
         row("کانال تلگرام", "اخبار و نسخه‌های جدید") { open(TELEGRAM) }
@@ -311,7 +331,8 @@ class MainActivity : Activity() {
     /** انتخاب کشور فقط در حالت Psiphon؛ هشدار IPv6 فقط در حالت NAT64؛ گزینه‌ها و توضیح Outline / مستقیم / Hybrid (UpdateRegion ویندوز). */
     private fun updateMode() {
         if (!::region.isInitialized || !::v6warn.isInitialized) return
-        chips.forEachIndexed { j, c -> c.chosen = j == modeIdx }
+        chips.forEachIndexed { j, c -> c.chosen = j == modeIdx; if (Build.VERSION.SDK_INT >= 30) c.stateDescription = if (j == modeIdx) "انتخاب‌شده" else "" }
+        if (::methodLine.isInitialized) methodLine.text = "روش انتخاب‌شده: ${MODES[modeIdx]}"
         val m = Mode.values()[modeIdx]
         region.visibility = if (m == Mode.Psiphon) View.VISIBLE else View.GONE
         val v6 = Candidate.hasIPv6(this)
@@ -344,7 +365,7 @@ class MainActivity : Activity() {
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             top.addView(tv(label, 12f, DIM, true), LinearLayout.LayoutParams(-2, -2))
             top.addView(tv(sel.title, 14f, FG, true).apply { gravity = Gravity.START; textDirection = View.TEXT_DIRECTION_RTL; setPaddingRelative(dp(10), 0, dp(6), 0) }, LinearLayout.LayoutParams(0, -2, 1f))
-            top.addView(tv("▾", 14f, Neon.SKY), LinearLayout.LayoutParams(-2, -2))
+            top.addView(tv("▾", 14f, Portal.LILAC), LinearLayout.LayoutParams(-2, -2))
             r.addView(top, LinearLayout.LayoutParams(-1, -2))
             if (sel.desc.isNotEmpty()) r.addView(tv(sel.desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
             r.setOnClickListener {
@@ -376,9 +397,9 @@ class MainActivity : Activity() {
             val chosen = o.id == cur
             val c = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); isClickable = true
-                background = Neon.glass(this@MainActivity, 12, if (chosen) Neon.alpha(Neon.CYAN, 34) else CARD, if (chosen) Neon.CYAN else Neon.GLASS_BORDER)
+                background = Portal.glass(this@MainActivity, 12, if (chosen) Portal.alpha(Portal.CYAN, 34) else CARD, if (chosen) Portal.CYAN else Portal.GLASS_BORDER)
             }
-            c.addView(tv(o.title, 14f, if (chosen) Neon.SKY else FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
+            c.addView(tv(o.title, 14f, if (chosen) Portal.LILAC else FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
             if (o.desc.isNotEmpty()) c.addView(tv(o.desc, 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(2), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
             c.setOnClickListener { dlg?.dismiss(); if (!chosen) done(o.id) }
             box.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
@@ -461,11 +482,12 @@ class MainActivity : Activity() {
 
     private fun render() {
         when (State.status) {
-            State.S.Off -> { orb.state = OrbButton.St.Off; status.text = "قطع"; status.setTextColor(FG); onSince = 0 }
-            State.S.Connecting -> { orb.state = OrbButton.St.Connecting; status.text = "در حال اتصال…"; status.setTextColor(Neon.AMBER); onSince = 0 }
-            State.S.NoNetwork -> { orb.state = OrbButton.St.Connecting; status.text = "منتظر شبکه"; status.setTextColor(Neon.RED); onSince = 0 }
-            State.S.On -> { orb.state = OrbButton.St.On; status.text = "متصل"; status.setTextColor(Neon.SKY); if (onSince == 0L) onSince = SystemClock.elapsedRealtime() }
+            State.S.Off -> { orb.state = PortalButton.St.Off; status.text = "قطع"; status.setTextColor(FG); onSince = 0 }
+            State.S.Connecting -> { orb.state = PortalButton.St.Connecting; status.text = "در حال اتصال…"; status.setTextColor(Portal.AMBER); onSince = 0 }
+            State.S.NoNetwork -> { orb.state = PortalButton.St.Connecting; status.text = "منتظر شبکه"; status.setTextColor(Portal.RED); onSince = 0 }
+            State.S.On -> { orb.state = PortalButton.St.On; status.text = "متصل"; status.setTextColor(Portal.CYAN); if (onSince == 0L) onSince = SystemClock.elapsedRealtime() }
         }
+        orb.contentDescription = if (State.status == State.S.On || State.status == State.S.Connecting) "قطع اتصال" else "اتصال"
         renderSub()
         val err = State.error
         errLine.visibility = if (err != null && State.status == State.S.Off) View.VISIBLE else View.GONE
@@ -498,11 +520,11 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(14), dp(8), dp(14), dp(8)) }
         if (list.isEmpty()) box.addView(tv("اعلانی نیست", 14f, DIM).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(16)) }, LinearLayout.LayoutParams(-1, -2))
         for (n in list) {
-            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Neon.glass(this@MainActivity, 12, CARD); setPadding(dp(12), dp(10), dp(12), dp(10)) }
+            val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Portal.glass(this@MainActivity, 12, CARD); setPadding(dp(12), dp(10), dp(12), dp(10)) }
             c.addView(tv(n.title, 15f, FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
             if (!n.date.isNullOrEmpty()) c.addView(tv(n.date, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
             if (n.message.isNotEmpty()) c.addView(tv(n.message, 13f, FG).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(4), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
-            n.url?.let { u -> c.addView(tv("باز کردن لینک", 13f, Neon.SKY, true).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(6), 0, dp(2)); setOnClickListener { open(u) } }, LinearLayout.LayoutParams(-1, -2)) }
+            n.url?.let { u -> c.addView(tv("باز کردن لینک", 13f, Portal.LILAC, true).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(6), 0, dp(2)); setOnClickListener { open(u) } }, LinearLayout.LayoutParams(-1, -2)) }
             box.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
         val sv = ScrollView(this).apply { addView(box) }
@@ -558,15 +580,15 @@ class MainActivity : Activity() {
     }
 }
 
-/** متن با گرادیان فیروزه‌ای روشن (عنوان «rah vpn»). */
+/** متن با گرادیان فیروزه‌ای/بنفش (عنوان «راه‌وی‌پی‌ان»). */
 class GradientText(c: Context, text: String, sp: Float) : TextView(c) {
     init {
         this.text = text; textSize = sp; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        setTextColor(Neon.SKY); textDirection = View.TEXT_DIRECTION_LTR; letterSpacing = 0.02f
+        setTextColor(Portal.CYAN); textDirection = View.TEXT_DIRECTION_RTL; letterSpacing = 0f
     }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
-        paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(Neon.CYAN, Neon.SKY, Color.rgb(196, 181, 253)), null, Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(Portal.CYAN, Portal.VIOLET, Portal.PINK), null, Shader.TileMode.CLAMP)
     }
 }
 
