@@ -219,7 +219,7 @@ internal static class TunCheck
 		=> tor ? TunPath.Tor : domainProxy ? TunPath.ForeignExit : hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
 	/// <summary>0.13.0-test3: Cloudflare's trace «loc» for a Tor exit node.</summary>
 	internal const string TorExitLoc = "T1";
-	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid ? 55 : 25) * 1000;
+	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid || p == TunPath.ForeignExit ? 55 : 25) * 1000;
 
 	internal const string CritAnswer = "معیار پاسخ", CritExit = "معیار خروجی", CritEngine = "معیار شمارندهٔ موتور", CritDns = "معیار DNS";
 
@@ -252,12 +252,21 @@ internal static class TunCheck
 					return null; // IP دروازه (ممکن است با IP مسابقه فرق کند: چند IPv4 خروجی یا دروازهٔ دیگر)
 				}
 			case TunPath.Psiphon:
-			case TunPath.ForeignExit:
 				// Psiphon هر بار ممکن است از سرور دیگری خارج شود (E203 کاذب در 0.10.6)؛ کافی است IP با IP واقعی فرق کند
 				if (race != null && now.Ip == race.Ip) return null;
 				if (before == null || string.IsNullOrEmpty(before.Ip)) return null; // IP واقعی نامعلوم؛ خروجی ایرانی بالاتر رد شد
 				if (now.Ip != before.Ip) return null;
 				return CritExit + ": خروجی همان IP واقعی شما بود (نه Psiphon)";
+			case TunPath.ForeignExit:
+				{
+					// Colleague-3 review: «foreign and not you» alone also passes a stale/other foreign route. Require positive proof
+					// THIS engine carried traffic after the TUN came up (its SOCKS connection counter grew, Engines.SocksConnsAsync),
+					// and treat an unknown real IP as inconclusive unless the exit is exactly the race IP.
+					if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return CritExit + ": خروجی همان IP واقعی شما بود";
+					bool raceIp = race != null && !string.IsNullOrEmpty(race.Ip) && now.Ip == race.Ip;
+					if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip))) return CritExit + ": IP واقعی نامعلوم است؛ خروجی قابل داوری نیست";
+					return EngineCheck(conns0, conns1);
+				}
 			case TunPath.Tor:
 				{
 					// 0.13.0-test3: never Iran and never the user's own IP (filters) …
@@ -374,7 +383,12 @@ internal sealed class TunVerify
 			Probe answerOnly = null, dnsWait = null; string exitBad = null;
 			while (pending.Count > 0)
 			{
-				var d = await Task.WhenAny(pending).ConfigureAwait(false); pending.Remove(d);
+				// Poll the engine counter while probes run: a SOCKS connection to this engine may open and close between answers
+				// (ForeignExit proof), so sampling only after an answer would miss it.
+				var tick = Task.Delay(100, ct);
+				var any = await Task.WhenAny(pending.Cast<Task>().Concat(new Task[] { tick })).ConfigureAwait(false);
+				if (any == tick) { if (Conns != null) await RefreshConns(ct).ConfigureAwait(false); continue; }
+				var d = (Task<Probe>)any; pending.Remove(d);
 				var p = d.Result;
 				string host = TunProbe.Short(p.Target);
 				HostCounts.TryGetValue(host, out var hc); HostCounts[host] = (hc.Answered + (p.Answered ? 1 : 0), hc.Total + 1);

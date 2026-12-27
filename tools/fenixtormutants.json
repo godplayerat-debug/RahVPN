@@ -1073,8 +1073,8 @@
   {
    "name": "fakeip-after-self-dns",
    "file": "sing",
-   "find": "{{fakeDnsRule}}{{selfDns}}",
-   "replace": "{{selfDns}}{{fakeDnsRule}}"
+   "find": "+ fakeDnsRule + selfDns +",
+   "replace": "+ selfDns + fakeDnsRule +"
   },
   {
    "name": "ghost-pick-auto-sg",

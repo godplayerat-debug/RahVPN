@@ -166,7 +166,7 @@ namespace Rah { static class P {
 			Is("tor window 25 s like the other single-exit methods", TunCheck.WindowMs(TunPath.Tor) == 25000);
 			string engT = Src("src/app/Rah/Engines.cs");
 			Is("wiring: PathFor gets c.Tor", engT.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor, c.Fenix || c.Ghost || c.GhostBranch)"));
-			Is("wiring: the data check reads this tor's stream counter", engT.Contains("Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : null,")
+			Is("wiring: the data check reads this tor's stream counter", engT.Contains("Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,")
 				&& engT.Contains("internal Task<long> TorStreamsAsync(CancellationToken ct) => Task.FromResult(torCtl?.Streams ?? -1);"));
 			Is("wiring: the control connection opens after bootstrap and closes with the engine", engT.Contains("await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)")
 				&& engT.Contains("p?.Dispose(); h?.Dispose(); torCtl?.Dispose();") && engT.Contains("p?.Dispose(); torCtl?.Dispose();"));
@@ -179,9 +179,14 @@ namespace Rah { static class P {
 		{
 			var raceF = T("185.10.20.30", "DE", "MUC"); var realF = T("5.120.33.9", "IR", "IKA");
 			Is("domainProxy -> ForeignExit", TunCheck.PathFor(false,false,false,false,false,false,true) == TunPath.ForeignExit);
-			Ok("rotated DE exit != race IP passes", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("185.10.20.99","DE","MUC"),-1,-1), true);
-			Ok("IR exit fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("5.120.1.1","IR"),-1,-1), false);
-			Ok("own IP fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,realF,-1,-1), false);
+			Ok("rotated DE exit != race IP passes with engine proof", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("185.10.20.99","DE","MUC"),3,7), true);
+			Ok("foreign exit but engine idle (stale/other route) fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("185.10.20.99","DE","MUC"),7,7), false);
+			Ok("foreign exit but engine counter unreadable fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("185.10.20.99","DE","MUC"),-1,-1), false);
+			Ok("real IP unknown + rotated exit = inconclusive, not accept", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,null,T("185.10.20.99","DE","MUC"),3,7), false);
+			Ok("real IP unknown + exact race IP + engine proof passes", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,null,raceF,3,7), true);
+			Ok("IR exit fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("5.120.1.1","IR"),3,7), false);
+			Ok("own IP fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,realF,3,7), false);
+			Is("ForeignExit window 55 s (rotation/latency, was 25)", TunCheck.WindowMs(TunPath.ForeignExit) == 55000);
 			Is("ghost branch -> ForeignExit + ghost route in supported lists", TunCheck.PathFor(false,false,false,false,false,false,true) == TunPath.ForeignExit
 				&& string.Join(",", RoutePlan.RahBranches("ghost", false, true, true)) == "ghost"
 				&& RoutePlan.Warp(false, "ghost", null, true, true)[0].GhostPort == RoutePlan.GhostWarpXrayPort

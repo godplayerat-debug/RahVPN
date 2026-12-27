@@ -70,6 +70,8 @@ $mutants = [ordered]@{
   'fakeip-dead-route-back' = @('sb', '{ "ip_is_private": true, "outbound": "direct" }', '{ "ip_cidr": ["198.18.0.0/15"], "outbound": "proxy" }, { "ip_is_private": true, "outbound": "direct" }')
   'dns-https-svcb-not-predefined' = @('sb', ', { "query_type": ["HTTPS", "SVCB"], "action": "predefined", "rcode": "NOERROR" }', '')
   'direct-resolver-local' = @('sb', '"tag": "direct", "domain_resolver": "dns-engine"', '"tag": "direct", "domain_resolver": "dns-local"')
+  'fakeip-before-split-ir' = @('sb', 'string dnsTail = (only ? "" : splitDnsRules) + (irDns.Length > 0 ? ", " + irDns : "") + fakeDnsRule + selfDns + (only ? splitDnsRules : "");', 'string dnsTail = fakeDnsRule + selfDns + splitDnsRules + (irDns.Length > 0 ? ", " + irDns : "");')
+  'nat64-exclude-dropped' = @('sb', 'string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ?', 'string exclude = false ?')
   'fenix-doh-ip-literal' = @('sb', "`t`t`t: domainProxy", "`t`t`t: false")
   'stall-repair-on-one-failure' = @('health', '		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure', '		// one quiet failure')
 }

@@ -404,6 +404,20 @@ namespace Rah { static class P {
 				&& fx.Contains("{ \"query_type\": [\"HTTPS\", \"SVCB\"], \"action\": \"predefined\", \"rcode\": \"NOERROR\" }")
 				&& wg.Contains("\"use-application-dns.net\"") && wg.Contains("\"HTTPS\", \"SVCB\""));
 			Ok("REPRO Fenix DNS: DoH by domain one.one.one.one via proxy, not 1.1.1.1 IP literal", fx.Contains("\"server\": \"one.one.one.one\", \"domain_resolver\": \"dns-direct\", \"detour\": \"proxy\"") && wg.Contains("\"server\": \"1.1.1.1\""));
+			// colleague-3/Hark: split-direct + .ir DNS before fake-IP catch-all; only-mode split after (proxy by domain); self after fake-IP
+			string fxSplit = SingBoxConfig.Build(10884, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, new[] { "example.com" }, false, udpOk: false, domainProxy: true);
+			int iFake = fxSplit.IndexOf("\"server\": \"dns-fake\"");
+			Ok("fake-IP after split-direct and .ir DNS rules, before self dns-remote", iFake > fxSplit.IndexOf("{ \"domain_suffix\": [\"example.com\"], \"server\": \"dns-direct\" }")
+				&& iFake > fxSplit.IndexOf("{ \"domain_suffix\": [\"ir\", \"xn--mgba3a4f16a\"], \"server\": \"dns-direct\" }")
+				&& iFake < fxSplit.IndexOf("{ \"process_name\": [\"VPN-Engine-v8.exe\"], \"server\": \"dns-remote\" }"), "fake " + iFake);
+			string fxOnly = SingBoxConfig.Build(10884, true, "VPN-Engine-v8.exe", null, new[] { "example.com" }, true, udpOk: false, domainProxy: true);
+			Ok("only-mode split DNS after fake-IP (domain restored for proxy), .ir still before", fxOnly.IndexOf("\"server\": \"dns-fake\"") < fxOnly.IndexOf("{ \"domain_suffix\": [\"example.com\"], \"server\": \"dns-remote\" }")
+				&& fxOnly.IndexOf("{ \"domain_suffix\": [\"ir\", \"xn--mgba3a4f16a\"], \"server\": \"dns-direct\" }") < fxOnly.IndexOf("\"server\": \"dns-fake\""));
+			// NAT64 regression after route64 removal: gateway /96 excluded from TUN, other IPv6 rejected, ipv4_only DNS
+			string nat = SingBoxConfig.Build(10817, false, excludeRoutes: SingBoxConfig.EngineV6Bypass("", null, "64:ff9b::"));
+			Ok("NAT64 /96 route_exclude_address kept + v6 reject + ipv4_only", nat.Contains("\"route_exclude_address\": [\"64:ff9b::/96\"]")
+				&& nat.Contains("{ \"ip_version\": 6, \"action\": \"reject\" }") && nat.Contains("\"strategy\": \"ipv4_only\"")
+				&& SingBoxConfig.EngineV6Bypass("--peer [2001:db8::1]:51820", null, "64:ff9b::")[0] == "2001:db8::1/128");
 			Ok("…in every config (split «only» mode too)", only.IndexOf("\"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }") is int k53 && k53 > 0 && k53 < only.IndexOf("\"hijack-dns\""));
 		}
 

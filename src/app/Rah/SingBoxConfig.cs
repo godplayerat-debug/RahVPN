@@ -184,7 +184,10 @@ internal static class SingBoxConfig
 		// domainProxy (Fenix + Ghostunnel) now uses fake-IP DNS: names get 198.18.x answers locally, sing-box maps them back
 		// to the domain and hands the DOMAIN to the SOCKS engine (CONNECT by name / VLESS domain); DoH by name stays for the rest.
 		// Fake-IP rule precedes the self-process dns-remote rule: RahVPN probes must get fake IPs too, else their DNS goes
-		// DoH-through-proxy and Ghost 0/6 / Fenix probe timeouts (test8 field). Direct/ir domains still route by name.
+		// DoH-through-proxy and Ghost 0/6 / Fenix probe timeouts (test8 field). But split-direct and .ir/IR DNS rules come
+		// BEFORE fake-IP (colleague-3 review, Hark confirmed): the catch-all A rule otherwise fake-IPs Iranian/split domains
+		// and forces them through the proxy. Only-mode split stays after fake-IP: those domains go through the proxy and need
+		// the domain restored before routing (CONNECT/VLESS by name).
 		// The fake-IP table persists in experimental.cache_file (store_fakeip, cacheFile = Paths.Root\id\sing-box-cache.db from
 		// Engines) so a sing-box restart does not reassign a held fake IP to another name; rewrite_ttl 10 keeps clients re-asking
 		// soon after the TUN drops. No 198.18 route rule: sing-box restores the domain before routing, so it never matched.
@@ -223,6 +226,7 @@ internal static class SingBoxConfig
 		// DNS predefined (every mode, after our engines' own dns-engine rule): HTTPS/SVCB answers carry IP hints + ECH keys that
 		// would let a browser dial a real address and skip fake-IP / domain routing, so they get an empty NOERROR; the Firefox
 		// DoH canary use-application-dns.net gets NXDOMAIN, which tells Firefox to keep using the system DNS (this TUN).
+		string dnsTail = (only ? "" : splitDnsRules) + (irDns.Length > 0 ? ", " + irDns : "") + fakeDnsRule + selfDns + (only ? splitDnsRules : "");
 		string dnsStrategy = "ipv4_only";
 		string v6Reject = ",\n      { \"ip_version\": 6, \"action\": \"reject\" }";
 		return $$"""
@@ -235,7 +239,7 @@ internal static class SingBoxConfig
       { "type": "udp", "tag": "dns-engine", "server": "{{engineDns}}", "detour": "direct-dns" },
       { "type": "local", "tag": "dns-local" }
     ],
-    "rules": [{ {{procs}}, "server": "dns-engine" }, { "domain": ["use-application-dns.net"], "action": "predefined", "rcode": "NXDOMAIN" }, { "query_type": ["HTTPS", "SVCB"], "action": "predefined", "rcode": "NOERROR" }{{fakeDnsRule}}{{selfDns}}{{splitDnsRules}}{{(irDns.Length > 0 ? ", " + irDns : "")}}],
+    "rules": [{ {{procs}}, "server": "dns-engine" }, { "domain": ["use-application-dns.net"], "action": "predefined", "rcode": "NXDOMAIN" }, { "query_type": ["HTTPS", "SVCB"], "action": "predefined", "rcode": "NOERROR" }{{dnsTail}}],
     "final": "{{(only ? "dns-direct" : "dns-remote")}}",
     "strategy": "{{dnsStrategy}}"
   },

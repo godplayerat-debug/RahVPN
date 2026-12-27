@@ -23,8 +23,8 @@
   {
    "name": "tor-no-counter",
    "file": "eng",
-   "find": "Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : null,",
-   "replace": "Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : null,"
+   "find": "Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,",
+   "replace": "Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,"
   },
   {
    "name": "tor-counter-ignored",
@@ -133,6 +133,30 @@
    "file": "eng",
    "find": "c.Tor, c.Fenix || c.Ghost || c.GhostBranch);",
    "replace": "c.Tor, c.Fenix || c.Ghost);"
+  },
+  {
+   "name": "foreign-exit-no-engine-proof",
+   "file": "tc",
+   "find": "\t\t\t\t\treturn EngineCheck(conns0, conns1);\n\t\t\t\t}\n\t\t\tcase TunPath.Tor:",
+   "replace": "\t\t\t\t\treturn null;\n\t\t\t\t}\n\t\t\tcase TunPath.Tor:"
+  },
+  {
+   "name": "foreign-exit-before-null-accepts",
+   "file": "tc",
+   "find": "if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip))) return CritExit",
+   "replace": "if (false) return CritExit"
+  },
+  {
+   "name": "foreign-exit-counter-not-wired",
+   "file": "eng",
+   "find": "c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,",
+   "replace": "null,"
+  },
+  {
+   "name": "foreign-exit-window-25",
+   "file": "tc",
+   "find": "p == TunPath.ForeignExit ? 55",
+   "replace": "p == TunPath.ForeignExit ? 25"
   }
  ]
 }

@@ -1233,6 +1233,22 @@ internal sealed class Candidate : IDisposable
 	internal Task<long> TorStreamsAsync(CancellationToken ct) => Task.FromResult(torCtl?.Streams ?? -1);
 	TorControl torCtl;
 	internal async Task<long> OutlineConnsAsync(CancellationToken ct) => (await OutlineStats.GetAsync(HelperPort, 3000, ct))?.Conns ?? -1;
+	readonly HashSet<int> socksSeen = new HashSet<int>();
+	/// <summary>Colleague-3 review: cumulative distinct loopback TCP connections INTO this candidate's SOCKS port (sing-box → xray).
+	/// ForeignExit (Fenix/Ghostunnel) has no engine stats API, so this is the positive «this engine carried it» proof; -1 = unreadable.</summary>
+	internal Task<long> SocksConnsAsync(CancellationToken ct)
+	{
+		try
+		{
+			lock (socksSeen)
+			{
+				foreach (var c in IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections())
+					if (c.RemoteEndPoint.Port == Port && System.Net.IPAddress.IsLoopback(c.RemoteEndPoint.Address)) socksSeen.Add(c.LocalEndPoint.Port);
+				return Task.FromResult((long)socksSeen.Count);
+			}
+		}
+		catch { return Task.FromResult(-1L); }
+	}
 
 	/// <summary>
 	/// v0.10.6: ساخت پردازش زیر قفل؛ اگر مسابقه همزمان این روش را Dispose کرده باشد، پردازش تازه همان‌جا بسته می‌شود
@@ -1918,7 +1934,7 @@ internal sealed class Tunnel : IDisposable
 				{
 					Path = path, Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before,
 					Targets = TunProbe.TargetsFor(c.Fenix || c.Ghost || c.GhostBranch), // domainProxy: no 1.1.1.1 IP-literal target (CONNECT/VLESS by domain)
-					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : null,
+					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,
 					Dead = () => sb.Exited,
 					WindowMs = Math.Min(TunCheck.WindowMs(path), windowMs),
 					Progress = m => log.Report("… " + m),
