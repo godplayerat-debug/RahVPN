@@ -221,22 +221,29 @@ engines > $OUT/engines-cancel.txt
 CANCEL_OK=0; grep -q "E501" $OUT/logcat-cancel.txt && [ "$(wc -l < $OUT/engines-cancel.txt)" = 0 ] && CANCEL_OK=1
 echo "cancel: E501_logged=$(grep -c E501 $OUT/logcat-cancel.txt) engines_left=$(wc -l < $OUT/engines-cancel.txt) CANCEL_OK=$CANCEL_OK" | tee -a $R
 
-# ---------- v0.11.0: watchdog — winner engine killed while connected (WireGuard) => E303, tunnel closed, no engine left ----------
+# ---------- watchdog — winner engine killed while connected (WireGuard) => E303, teardown, bounded auto-reconnect ----------
+# 0.13.0: sustained engine death auto-reconnects (Plan.autoReconnect, max 3, >=60s apart), so the pass
+# condition is E303 + teardown + a SECOND RAH_CONNECTED after the kill (not zero engines: the new
+# generation's engine is supposed to be running). Zero engines is still required after the disconnect below.
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 2
 TW=$(wait_connected 120)
-WD_OK=0
+WD_OK=0; WD_RECONNECTED=0
 if [ "$TW" -ge 0 ]; then
   sleep 3
   WPID=$(adb shell "ps -A -o PID,ARGS" | grep libaether | grep -v grep | awk '{print $1}' | head -1)
   adb shell "su 0 kill -9 $WPID" 2>&1 | tee -a $OUT/watchdog-kill.txt
-  sleep 12
+  for i in $(seq 1 45); do
+    sleep 2
+    NCONN=$(adb logcat -d -s RahVPN:I | grep -c RAH_CONNECTED)
+    [ "$NCONN" -ge 2 ] && { WD_RECONNECTED=1; break; }
+  done
   adb logcat -d -s RahVpn:* RahVPN:* > $OUT/logcat-watchdog.txt
   adb exec-out screencap -p > $OUT/screen-watchdog-error.png
   engines > $OUT/engines-watchdog.txt
-  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_TEARDOWN" $OUT/logcat-watchdog.txt && [ "$(wc -l < $OUT/engines-watchdog.txt)" = 0 ] && WD_OK=1
+  grep -q "E303" $OUT/logcat-watchdog.txt && grep -q "RAH_TEARDOWN" $OUT/logcat-watchdog.txt && [ "$WD_RECONNECTED" = 1 ] && [ "$(wc -l < $OUT/engines-watchdog.txt)" -ge 1 ] && WD_OK=1
 fi
-echo "watchdog: connect_s=$TW killed_pid=$WPID E303=$(grep -c E303 $OUT/logcat-watchdog.txt 2>/dev/null) engines_left=$(wc -l < $OUT/engines-watchdog.txt 2>/dev/null) WATCHDOG_OK=$WD_OK" | tee -a $R
+echo "watchdog: connect_s=$TW killed_pid=$WPID E303=$(grep -c E303 $OUT/logcat-watchdog.txt 2>/dev/null) reconnected=$WD_RECONNECTED engines_left=$(wc -l < $OUT/engines-watchdog.txt 2>/dev/null) WATCHDOG_OK=$WD_OK" | tee -a $R
 grep -E "E30[0-9]|نگهبان|تاخیر" $OUT/logcat-watchdog.txt 2>/dev/null | sed 's/^/  /' | tee -a $R
 adb shell am start -n $PKG/.MainActivity --ez disconnect true
 sleep 4
@@ -278,6 +285,6 @@ grep -q "^DIRECT_TUNNEL_VERIFIED" $R || { echo "FAIL: Direct (ByeDPI) did not co
 grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; fail=1; }
 grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
-[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not close the tunnel after the engine died (E303)"; fail=1; }
+[ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not auto-reconnect after the engine died (E303)"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail
