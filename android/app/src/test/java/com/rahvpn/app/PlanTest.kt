@@ -308,6 +308,24 @@ class PlanTest {
         assertEquals("20", Plan.ENGINE_ENV["AETHER_WG_ENDPOINT_COOLDOWN_SECS"])
     }
 
+    /** دادهٔ تونل: یک پروب ناموفق هنوز متصل است، دو پیاپی «وصل ولی بدون داده»، یک موفق برگشت به متصل. */
+    @Test fun linkHealthTwoFailsNoDataOneOkBack() {
+        assertEquals(1 to Plan.Link.On, Plan.linkAfter(0, dataOk = false))
+        assertEquals(2 to Plan.Link.NoData, Plan.linkAfter(1, dataOk = false))
+        assertEquals(3 to Plan.Link.NoData, Plan.linkAfter(2, dataOk = false))
+        assertEquals(0 to Plan.Link.On, Plan.linkAfter(2, dataOk = true))
+        assertEquals(0 to Plan.Link.On, Plan.linkAfter(0, dataOk = true))
+    }
+
+    /** اثبات TUN: trace از SOCKS وقتی trace باید از شبکهٔ VPN برود قبول نیست؛ جداسازی عمدی استثناست. */
+    @Test fun tunProofNeedsVpnNetworkFetch() {
+        assertTrue(Plan.tunProofAccepted(netTrace = true, viaVpnNetwork = true, traceAccepted = true))
+        assertFalse(Plan.tunProofAccepted(netTrace = true, viaVpnNetwork = false, traceAccepted = true))
+        assertFalse(Plan.tunProofAccepted(netTrace = true, viaVpnNetwork = true, traceAccepted = false))
+        assertTrue(Plan.tunProofAccepted(netTrace = false, viaVpnNetwork = false, traceAccepted = true))
+        assertFalse(Plan.tunProofAccepted(netTrace = false, viaVpnNetwork = false, traceAccepted = false))
+    }
+
     /** نگهبان: اتصال دوبارهٔ خودکار فقط بعد از مرگ پایدار، با سقف تلاش و فاصلهٔ ضد حلقه. */
     @Test fun watchdogAutoReconnectBounds() {
         assertFalse(Plan.autoReconnect(5, 0, Long.MAX_VALUE / 2))     // هنوز مرگ پایدار نیست

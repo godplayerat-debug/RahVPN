@@ -116,6 +116,10 @@ class ModeUiPlanTest {
         // فهرست سرور خوانده‌شده جای پیش‌فرض‌ها را می‌گیرد
         val known = ModeUiPlan.ghostCountryOptions("", listOf("DE", "NL")) { it }
         assertEquals(listOf("", "FAST", "DE", "NL"), known.map { it.id })
+        // رگرسیون کرش کانفیگ رایگان→Ghost: ورودی خراب سرور/کش/تنظیمات گزینهٔ جعلی یا تکراری نمی‌سازد
+        val dirty = ModeUiPlan.ghostCountryOptions("XX", listOf("", "FAST", "de", "D1", "DEU", "DE", "DE")) { it }
+        assertEquals(listOf("", "FAST", "DE"), dirty.map { it.id })
+        assertEquals(listOf("", "FAST", "GB"), ModeUiPlan.ghostCountryOptions("uk", listOf("GB")) { it }.map { it.id })
     }
 
     @Test fun wgCountryOptionsFromImportedCountries() {
@@ -164,5 +168,21 @@ class ModeUiPlanTest {
         assertEquals(ModeUiPlan.ChipTap.Switch, ModeUiPlan.chipTap(off = false, same = false))
         assertEquals(ModeUiPlan.ChipTap.Already, ModeUiPlan.chipTap(off = false, same = true))
         assertEquals(ModeUiPlan.ChipTap.Already, ModeUiPlan.chipTap(off = true, same = true))
+    }
+
+    /** تنظیمات/ورود هنگام اتصال باز است؛ فقط کار برگشت‌ناپذیر تأیید می‌خواهد. */
+    @Test fun settingsUsableWhileConnected() {
+        assertTrue(ModeUiPlan.settingsActionAllowed(connected = true, destructive = false, confirmed = false))
+        assertTrue(ModeUiPlan.settingsActionAllowed(connected = false, destructive = false, confirmed = false))
+        assertFalse(ModeUiPlan.settingsActionAllowed(connected = true, destructive = true, confirmed = false))
+        assertTrue(ModeUiPlan.settingsActionAllowed(connected = true, destructive = true, confirmed = true))
+    }
+
+    /** ضربهٔ تند پشت‌سرهم فقط یکی مؤثر است؛ بعد از فاصلهٔ امن دوباره مجاز. */
+    @Test fun rapidTapDebounced() {
+        assertTrue(ModeUiPlan.tapAllowed(0, 10_000))
+        assertFalse(ModeUiPlan.tapAllowed(10_000, 10_100))
+        assertFalse(ModeUiPlan.tapAllowed(10_000, 10_799))
+        assertTrue(ModeUiPlan.tapAllowed(10_000, 10_800))
     }
 }

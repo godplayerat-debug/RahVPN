@@ -100,14 +100,25 @@ class OfficialSiteActivity : Activity() {
                     completeFenix(url); return true
                 }
                 if (OfficialSitePlan.allowed(site, url)) return false
-                // بیرون از فهرست مجاز داخل برنامه باز نمی‌شود؛ کاربر خودش با مرورگر خارجی می‌رود
-                toast("این نشانی بیرون از سایت رسمی ${site.title} است و داخل راه باز نمی‌شود")
+                // ورود اجتماعی: پیام روشن روی خط راهنما می‌ماند (نه فقط toast/دیالوگ گذرا) تا کاربر بداند راه بعدی چیست
+                if (OfficialSitePlan.socialBlocked(url)) {
+                    guideLine.text = OfficialSitePlan.socialBlockedMessage(site)
+                    guideLine.setTextColor(Portal.AMBER)
+                }
+                // بیرون از فهرست مجاز داخل برنامه باز نمی‌شود و بن‌بست هم نیست: همان نشانی با مرورگر خارجی (از تونل) پیشنهاد می‌شود
+                android.app.AlertDialog.Builder(this@OfficialSiteActivity)
+                    .setMessage(OfficialSitePlan.blockedMessage(site, url))
+                    .setPositiveButton("مرورگر خارجی") { _, _ -> openExternal(url) }
+                    .setNegativeButton("ماندن همین‌جا", null).show()
                 return true
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 hostLine.text = OfficialSitePlan.hostOf(url) ?: url
-                guideLine.text = guideText(OfficialSitePlan.stepFor(site, url))
+                if (!OfficialSitePlan.socialBlocked(url)) {
+                    guideLine.setTextColor(Portal.DIM)
+                    guideLine.text = guideText(OfficialSitePlan.stepFor(site, url))
+                }
                 if (site == OfficialSitePlan.Site.Fenix && OfficialSitePlan.isFenixSuccess(url)) completeFenix(url)
             }
         }

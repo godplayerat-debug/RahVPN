@@ -49,6 +49,7 @@ decode-ignores-length|||WgStore|||val text = blob.substring(pos, pos + len); pos
 merge-oldest-wins|||WgStore|||if (oldAt == null || imp.fetchedAtSec >= oldAt)|||if (oldAt == null || imp.fetchedAtSec < oldAt)|||WgStoreTest
 picked-ignores-country|||WgStore|||WgConfigPlan.pick(configs(store, source), pick, nowSec = nowSec)|||WgConfigPlan.pick(configs(store, source), "", nowSec = nowSec)|||WgStoreTest
 clear-wrong-source|||WgStore|||fun clear(store: KeyValueStore, source: WgConfigPlan.Source) = store.remove(key(source))|||fun clear(store: KeyValueStore, source: WgConfigPlan.Source) = store.remove(key(WgConfigPlan.Source.Free))|||WgStoreTest
+ghost-api-ignores-connected-socks|||GhostNet|||systemSocks != null && systemSocks in 1..65535 -> systemSocks|||false -> systemSocks|||GhostNetTest
 save-merges-instead-of-replacing|||WgStore|||val usable = usableImports(source, imports)|||val usable = usableImports(source, decodeImports(store.get(key(source))) + imports)|||WgStoreTest
 LIST
 for f in FenixNet GhostNet WgStore; do cp "/tmp/$f.kt.netmut.bak" "$D/$f.kt"; done

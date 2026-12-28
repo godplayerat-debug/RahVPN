@@ -196,10 +196,11 @@ object ModeUiPlan {
 
     /** کشور Ghostunnel: خودکار/سریع‌ترین + کشورهای فهرست سرور ([known]؛ خالی = پیش‌فرض GhostPlan)؛ انتخاب ذخیره‌شده گم نمی‌شود. */
     fun ghostCountryOptions(saved: String?, known: List<String> = emptyList(), nameOf: (String) -> String): Array<Opt> {
-        val cur = (saved ?: "").trim().uppercase()
-        val base = if (known.isNotEmpty()) known else GhostPlan.countryOptions(null).map { it.id }.filter { it.length == 2 }
-        val codes = base +
-            listOfNotNull(cur.takeIf { it.length == 2 && it != GhostPlan.FASTEST_PICK })
+        // ورودی سرور/کش/تنظیمات قدیمی sanitize می‌شود (مثل wgCountryOptions): کد نامعتبر، تکراری و FASTِ داخل فهرست گزینهٔ جعلی نمی‌سازد
+        val cur = WgConfigPlan.normalizePick(saved)
+        val knownCodes = known.mapNotNull { WgConfigPlan.countryCode(it) }.distinct()
+        val base = knownCodes.ifEmpty { GhostPlan.countryOptions(null).mapNotNull { WgConfigPlan.countryCode(it.id) } }
+        val codes = base + listOfNotNull(cur.takeIf { it.length == 2 })
         val list = arrayListOf(
             Opt(GhostPlan.AUTO_PICK, "خودکار (پیشنهادی)", "نزدیک‌ترین منطقه به ایران (خاورمیانه و اروپا اول)، بعد سریع‌ترین سرور با اندازه‌گیری واقعی اتصال"),
             Opt(GhostPlan.FASTEST_PICK, "سریع‌ترین", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال، در هر کشوری"))
@@ -244,6 +245,17 @@ object ModeUiPlan {
         off -> ChipTap.Select
         else -> ChipTap.Switch
     }
+
+    /**
+     * تنظیمات و ورود حساب هنگام اتصال هم بازند (ورود Ghost/Fenix به خروجی خارجی نیاز دارد)؛
+     * فقط کار برگشت‌ناپذیر (خروج از حساب، حذف کانفیگ) تأیید می‌خواهد، نه قطع‌کردن اتصال.
+     */
+    fun settingsActionAllowed(connected: Boolean, destructive: Boolean, confirmed: Boolean): Boolean =
+        !destructive || confirmed
+
+    /** ضربهٔ تند پشت‌سرهم روی تراشه/دکمهٔ اتصال نباید چند سوییچ/شروع هم‌زمان بسازد (کرش تست میدانی ویندوز): حداقل فاصلهٔ دو ضربهٔ مؤثر. */
+    const val TAP_GAP_MS = 800L
+    fun tapAllowed(lastMs: Long, nowMs: Long): Boolean = nowMs - lastMs >= TAP_GAP_MS
 
     // ───── متن حساب/سهمیه ─────
     /** خط حساب: وارد شده/نشده + سهمیه اگر خوانده شده باشد. */
@@ -334,7 +346,7 @@ class PortalStage(c: Context) : FrameLayout(c) {
  * خاموش = کم‌نور و ساکن، در حال اتصال = تپنده و تندتر، متصل = روشن و آرام.
  */
 class PortalButton(c: Context) : View(c) {
-    enum class St { Off, Connecting, On }
+    enum class St { Off, Connecting, On, NoData }
     var state = St.Off
         set(v) { if (field != v) { field = v; restart(); invalidate() } }
     var reducedMotion = false
@@ -353,7 +365,7 @@ class PortalButton(c: Context) : View(c) {
     private fun restart() {
         anim?.cancel(); anim = null
         if (!isAttachedToWindow || reducedMotion || state == St.Off) { elapsed = 0; phase = 0f; return }
-        val dur = if (state == St.Connecting) 6_000L else PortalPlan.SPIN_MS
+        val dur = if (state == St.Connecting || state == St.NoData) 6_000L else PortalPlan.SPIN_MS
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = dur; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
             addUpdateListener {
@@ -368,11 +380,11 @@ class PortalButton(c: Context) : View(c) {
         val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
         val cx = w / 2; val cy = h / 2; val R = minOf(w, h) / 2 * 0.97f
         val live = state != St.Off
-        val pulse = if (state == St.Connecting) 0.5f + 0.5f * sin(phase * 4.0).toFloat() else 1f
+        val pulse = if (state == St.Connecting || state == St.NoData) 0.5f + 0.5f * sin(phase * 4.0).toFloat() else 1f
         val ringCols = intArrayOf(Portal.CYAN, Portal.VIOLET, Portal.CYAN, Portal.PINK, Portal.BLUE)
 
         // هالهٔ مرکزی
-        val glowA = when (state) { St.On -> 130; St.Connecting -> (70 + 80 * pulse).toInt(); St.Off -> 30 }
+        val glowA = when (state) { St.On -> 130; St.Connecting, St.NoData -> (70 + 80 * pulse).toInt(); St.Off -> 30 }
         p.style = Paint.Style.FILL
         p.shader = RadialGradient(cx, cy, R, intArrayOf(Portal.alpha(Portal.CYAN, glowA), Portal.alpha(Portal.VIOLET, glowA / 3), Color.TRANSPARENT),
             floatArrayOf(0.18f, 0.55f, 1f), Shader.TileMode.CLAMP)
@@ -382,8 +394,8 @@ class PortalButton(c: Context) : View(c) {
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
         for (ring in 0..4) {
             val rr = R * PortalPlan.ringRadius(ring).toFloat()
-            val col = if (live) ringCols[ring] else Portal.SLATE
-            val a = when (state) { St.On -> 235 - ring * 22; St.Connecting -> (150 + 85 * pulse).toInt() - ring * 18; St.Off -> 105 - ring * 12 }
+            val col = if (state == St.NoData) Portal.RED else if (live) ringCols[ring] else Portal.SLATE
+            val a = when (state) { St.On -> 235 - ring * 22; St.Connecting, St.NoData -> (150 + 85 * pulse).toInt() - ring * 18; St.Off -> 105 - ring * 12 }
             p.color = Portal.alpha(col, a.coerceIn(40, 255))
             p.strokeWidth = (if (ring == 0) 1.4f else 2.4f - ring * 0.25f) * d
             val start = PortalPlan.ringAngleDeg(ring, elapsed, reducedMotion).toFloat()
@@ -396,18 +408,18 @@ class PortalButton(c: Context) : View(c) {
         // کمان‌های بلند درخشان روی حلقهٔ دوم (امضای طرح پورتال)
         if (live) {
             val rr = R * PortalPlan.ringRadius(1).toFloat()
-            p.strokeWidth = 3.2f * d; p.color = Portal.alpha(Portal.CYAN, 200)
+            p.strokeWidth = 3.2f * d; p.color = Portal.alpha(if (state == St.NoData) Portal.RED else Portal.CYAN, 200)
             val start = PortalPlan.ringAngleDeg(1, elapsed, reducedMotion).toFloat()
             val box = RectF(cx - rr, cy - rr, cx + rr, cy + rr)
             cv.drawArc(box, start + 20f, 70f, false, p); cv.drawArc(box, start + 200f, 70f, false, p)
         }
 
         // هستهٔ نورانی
-        val coreR = R * 0.20f * (if (state == St.Connecting) 0.92f + 0.16f * pulse else 1f)
+        val coreR = R * 0.20f * (if (state == St.Connecting || state == St.NoData) 0.92f + 0.16f * pulse else 1f)
         p.style = Paint.Style.FILL
         p.shader = RadialGradient(cx, cy, coreR * 2.1f,
             intArrayOf(Color.argb(if (live) 255 else 190, 255, 255, 255),
-                Portal.alpha(if (live) Portal.CYAN else Portal.SLATE, if (live) 220 else 120), Color.TRANSPARENT),
+                Portal.alpha(if (state == St.NoData) Portal.RED else if (live) Portal.CYAN else Portal.SLATE, if (live) 220 else 120), Color.TRANSPARENT),
             floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP)
         cv.drawCircle(cx, cy, coreR * 2.1f, p); p.shader = null
 

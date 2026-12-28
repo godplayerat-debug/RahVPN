@@ -39,6 +39,14 @@ class GhostNetTest {
         assertEquals(Proxy.NO_PROXY, GhostNet.proxyFor(70000))
     }
 
+    @Test fun effectiveUplinkUsesConnectedSocks() {
+        assertEquals(10887, GhostNet.effectiveUplink(10887, 10808))  // واسط صریح اول
+        assertEquals(10808, GhostNet.effectiveUplink(0, 10808))      // متصل NAT64: API از SOCKS همان اتصال
+        assertEquals(0, GhostNet.effectiveUplink(0, null))
+        assertEquals(0, GhostNet.effectiveUplink(0, 70000))
+        assertEquals(10808, GhostNet.effectiveUplink(-1, 10808))
+    }
+
     @Test fun exceptionTextFullMessage() {
         assertEquals("IllegalArgumentException: bad host",
             GhostNet.exceptionText(IllegalArgumentException("bad host")))
@@ -236,6 +244,8 @@ class GhostNetTest {
         assertTrue(GhostNet.decodeCountries("").isEmpty())
         assertTrue(GhostNet.decodeCountries("garbage\nXX\nTOOLONG\tCity").isEmpty())
         assertEquals(listOf("DE" to "Berlin"), GhostNet.decodeCountries("DE\tBerlin\njunk"))
+        assertTrue(GhostNet.decodeCountries("12\tCity\nXX\tCity").isEmpty())
+        assertEquals(listOf("DE" to "Berlin"), GhostNet.decodeCountries("de\tBerlin\nDE\tMunich"))
     }
 
     @Test fun x25519Rfc7748Vector() {

@@ -51,6 +51,18 @@ adb shell am start -n $PKG/.MainActivity --ei page 1
 sleep 2; adb exec-out screencap -p > $OUT/screen-log.png
 adb shell am start -n $PKG/.MainActivity --ei page 0
 sleep 2
+# regression: select FreeConfig (14) then Ghostunnel (11) while idle — settings section build must not crash
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ei mode 14
+sleep 2
+adb shell am start -n $PKG/.MainActivity --ei mode 11
+sleep 2; adb exec-out screencap -p > $OUT/screen-free-ghost.png
+adb shell pidof $PKG > $OUT/free-ghost-pid.txt || true
+adb logcat -d > $OUT/logcat-free-ghost.txt
+FREE_GHOST_OK=0; [ -s $OUT/free-ghost-pid.txt ] && ! grep -q "FATAL EXCEPTION" $OUT/logcat-free-ghost.txt && FREE_GHOST_OK=1
+echo "free->ghost selection: FREE_GHOST_OK=$FREE_GHOST_OK" | tee -a $R
+adb shell am start -n $PKG/.MainActivity --ei mode 0
+sleep 2
 
 # ---------- v0.10.6 notifications (bell): local test configs via the DUMP-guarded test receiver ----------
 NJSON='{ "announcement": { "id": "a-test", "title": "اعلان قدیمی (announcement)", "message": "قالب قدیمی هم یک اعلان حساب می‌شود." },
@@ -286,5 +298,6 @@ grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; 
 grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
 [ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not auto-reconnect after the engine died (E303)"; fail=1; }
+[ "$FREE_GHOST_OK" = 1 ] || { echo "FAIL: FreeConfig->Ghost selection crashed"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

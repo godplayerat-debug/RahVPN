@@ -18,7 +18,7 @@ const val TELEGRAM = "https://t.me/rahvpnconnect"
 
 /** وضعیت مشترک بین سرویس VPN و صفحه (یک پروسه). */
 object State {
-    enum class S { Off, Connecting, On, NoNetwork }
+    enum class S { Off, Connecting, On, NoData, NoNetwork }
     @Volatile var status = S.Off
     @Volatile var title = ""        // عنوان روش برنده
     @Volatile var winner: String? = null
@@ -103,10 +103,12 @@ class App : Application() {
         /** تنظیمات Outline / اتصال مستقیم (methods.txt ویندوز). */
         fun methodOpts(c: Context): MethodOpts {
             val p = prefs(c)
-            return MethodOpts(Methods.find(Methods.BRANCHES, p.getString("outline.branch", null)).id, Methods.find(Methods.BRANCHES, p.getString("direct.branch", null)).id,
-                Methods.find(Methods.OUTLINE_TLS, p.getString("outline.tls", null)).id, Methods.find(Methods.OUTLINE_DNS, p.getString("outline.dns", null)).id,
-                Methods.find(Methods.DIRECT_STRATEGIES, p.getString("direct.strategy", null)).id,
-                Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) }.distinct().mapNotNull { k -> p.getString(k, null)?.let { k to it } }.toMap())
+            // تنظیمات خراب/قدیمی با نوع اشتباه نباید ساخت بخش روش را کرش کند (ClassCastException)
+            fun str(k: String): String? = try { p.getString(k, null) } catch (_: Exception) { null }
+            return MethodOpts(Methods.find(Methods.BRANCHES, str("outline.branch")).id, Methods.find(Methods.BRANCHES, str("direct.branch")).id,
+                Methods.find(Methods.OUTLINE_TLS, str("outline.tls")).id, Methods.find(Methods.OUTLINE_DNS, str("outline.dns")).id,
+                Methods.find(Methods.DIRECT_STRATEGIES, str("direct.strategy")).id,
+                Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) }.distinct().mapNotNull { k -> str(k)?.let { k to it } }.toMap())
         }
         fun saveMethodOpts(c: Context, o: MethodOpts) {
             prefs(c).edit().putString("outline.branch", o.outlineBranch).putString("direct.branch", o.directBranch).putString("outline.tls", o.outlineTls)
@@ -118,7 +120,7 @@ class App : Application() {
             val id = UUID.randomUUID().toString().replace("-", ""); p.edit().putString("clientId", id).apply(); return id
         }
         /** v0.10.6: آیا این کلید (اعلان) خوانده شده؟ (بدون علامت زدن) */
-        fun isSeen(c: Context, key: String) = key in prefs(c).getStringSet("seen", emptySet())!!
+        fun isSeen(c: Context, key: String) = key in (try { prefs(c).getStringSet("seen", emptySet()) } catch (_: Exception) { null } ?: emptySet())
         /** علامت «خوانده شد» برای چند کلید با هم (باز کردن فهرست اعلان‌ها) */
         fun markSeen(c: Context, keys: Collection<String>) {
             val p = prefs(c); val s = p.getStringSet("seen", emptySet())!!

@@ -23,11 +23,18 @@ object OfficialSitePlan {
         companion object { fun of(id: String?): Site? = values().firstOrNull { it.id == (id ?: "").trim().lowercase() } }
     }
 
-    /** میزبان‌های مجاز هر سایت (خودش و زیردامنه‌هایش). ورود با گوگل میزبان خودش را دارد. */
+    /**
+     * میزبان‌های مجاز هر سایت (خودش و زیردامنه‌هایش) + میزبان‌های کپچا.
+     * accounts.google.com عمداً مجاز نیست: گوگل ورود OAuth داخل WebView را مسدود می‌کند
+     * (disallowed_useragent) و اجازه‌دادنش کاربر را وسط کد تأیید گیر می‌اندازد؛ به‌جای آن
+     * پیام روشن [socialBlockedMessage] می‌آید. User-Agent هم جعل نمی‌شود.
+     */
     private val HOSTS = mapOf(
-        Site.Proton to listOf("protonvpn.com", "proton.me", "accounts.google.com"),
-        Site.Windscribe to listOf("windscribe.com", "accounts.google.com"),
-        Site.Fenix to listOf("accounts.firefox.com", "accounts.mozilla.org", "accounts.google.com"))
+        Site.Proton to listOf("protonvpn.com", "proton.me"),
+        Site.Windscribe to listOf("windscribe.com"),
+        Site.Fenix to listOf("accounts.firefox.com", "accounts.mozilla.org"))
+    /** کپچای صفحهٔ ورود/کد: فقط همین میزبان‌ها، نه وبِ باز. */
+    private val CAPTCHA_HOSTS = listOf("hcaptcha.com", "challenges.cloudflare.com")
 
     fun hostOf(url: String?): String? = try {
         val u = URI((url ?: "").trim())
@@ -37,27 +44,51 @@ object OfficialSitePlan {
     /** فقط https و فقط میزبان‌های خود سرویس (و گوگل برای ورود اجتماعی) داخل برنامه باز می‌شود. */
     fun allowed(site: Site, url: String?): Boolean {
         val h = hostOf(url) ?: return false
-        return HOSTS[site].orEmpty().any { h == it || h.endsWith(".$it") }
+        if (HOSTS[site].orEmpty().any { h == it || h.endsWith(".$it") }) return true
+        if (CAPTCHA_HOSTS.any { h == it || h.endsWith(".$it") }) return true
+        // چالش reCAPTCHA گوگل وسط ورود اجتماعی روی www.google.com/recaptcha می‌رود؛ فقط همان مسیر، نه کل گوگل
+        val path = try { URI((url ?: "").trim()).path ?: "" } catch (_: Exception) { "" }
+        return h == "www.google.com" && path.startsWith("/recaptcha")
     }
+
+    /** ورود اجتماعی (گوگل/اپل) داخل WebView از طرف خودشان مسدود است؛ این نشانی‌ها پیام مخصوص می‌گیرند. */
+    fun socialBlocked(url: String?): Boolean {
+        val h = hostOf(url) ?: return false
+        return h == "accounts.google.com" || h.endsWith(".accounts.google.com") ||
+            h == "appleid.apple.com" || h.endsWith(".appleid.apple.com")
+    }
+
+    /** پیام روشن ورود اجتماعی؛ روی خط راهنمای صفحه هم می‌نشیند، نه فقط toast. */
+    fun socialBlockedMessage(site: Site): String = when (site) {
+        Site.Windscribe -> "ورود با گوگل داخل برنامه ممکن نیست (گوگل اجازه نمی‌دهد). با ایمیل/نام کاربری و رمز Windscribe وارد شوید، یا در مرورگر خودتان وارد شوید و فایل .conf را با «وارد کردن از فایل» بدهید."
+        Site.Proton -> "ورود با گوگل داخل برنامه ممکن نیست (گوگل اجازه نمی‌دهد). با ایمیل/نام کاربری و رمز Proton وارد شوید، یا در مرورگر خودتان وارد شوید و فایل .conf را با «وارد کردن از فایل» بدهید."
+        Site.Fenix -> "ورود با گوگل داخل برنامه ممکن نیست (گوگل اجازه نمی‌دهد). با ایمیل و رمز حساب فایرفاکس وارد شوید، یا در مرورگر خودتان وارد شوید و نشانی صفحهٔ موفقیت را بچسبانید."
+    }
+
+    /** نشانی مسدودشده بن‌بست نیست: پیام فارسی + پیشنهاد مرورگر خارجی (که از تونل می‌رود). */
+    fun blockedMessage(site: Site, url: String?): String =
+        if (socialBlocked(url)) socialBlockedMessage(site)
+        else "این نشانی (${hostOf(url) ?: "نامشخص"}) بیرون از سایت رسمی ${site.title} است و داخل راه باز نمی‌شود؛ " +
+            "«مرورگر خارجی» را بزنید تا همان صفحه از تونل باز شود"
 
     /** راهنمای گام‌به‌گام فارسی بالای صفحه؛ گام جاری از نشانی حدس زده می‌شود. */
     fun guide(site: Site): List<String> = when (site) {
         Site.Proton -> listOf(
-            "۱) با حساب Proton خودتان وارد شوید (حساب ندارید؟ همان‌جا بسازید).",
+            "۱) با ایمیل/نام کاربری و رمز Proton وارد شوید (حساب ندارید؟ همان‌جا بسازید؛ ورود با گوگل داخل برنامه ممکن نیست).",
             "۲) در بخش Downloads، WireGuard و کشور دلخواه را انتخاب و فایل .conf را دانلود کنید.",
             "۳) دانلود که زده شد، کانفیگ خودش وارد راه می‌شود و برمی‌گردید؛ بعد فقط «اتصال» را بزنید.")
         Site.Windscribe -> listOf(
-            "۱) با حساب Windscribe خودتان وارد شوید (حساب ندارید؟ همان‌جا بسازید).",
+            "۱) با ایمیل/نام کاربری و رمز Windscribe وارد شوید (حساب ندارید؟ همان‌جا بسازید؛ ورود با گوگل داخل برنامه ممکن نیست).",
             "۲) کشور و سرور را انتخاب و روی ساخت/دانلود کانفیگ WireGuard بزنید.",
             "۳) دانلود که زده شد، کانفیگ خودش وارد راه می‌شود و برمی‌گردید؛ بعد فقط «اتصال» را بزنید.")
         Site.Fenix -> listOf(
-            "۱) با حساب فایرفاکس وارد شوید (رمز یا Continue with Google).",
+            "۱) با ایمیل و رمز حساب فایرفاکس وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
             "۲) ورود که تمام شد، خودکار به راه برمی‌گردید؛ چیزی را کپی نکنید.",
             "۳) بعد فقط «اتصال» را بزنید. مهلت ورود ۱۵ دقیقه است.")
     }
 
     const val DIRECT_NOTE =
-        "این صفحه داخل راه مستقیم باز می‌شود (از تونل نمی‌رود). اگر باز نشد یا ورود با گوگل گیر کرد، «مرورگر خارجی» را بزنید؛ آن از تونل می‌رود."
+        "این صفحه داخل راه مستقیم باز می‌شود (از تونل نمی‌رود). اگر باز نشد، «مرورگر خارجی» را بزنید؛ آن از تونل می‌رود. ورود با گوگل داخل برنامه ممکن نیست."
 
     /** گام جاری راهنما از روی نشانی (۰ = ورود، ۱ = دانلود/پایان)؛ فقط برای برجسته‌کردن متن است. */
     fun stepFor(site: Site, url: String?): Int {

@@ -140,7 +140,8 @@ class RahVpnService : VpnService() {
             if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
             if (my != gen) return
             if (!budgetReset && System.currentTimeMillis() - connectedAt > 600_000) { budgetReset = true; autoAttempts = 0 }
-            val okData = Trace.viaSocks(w.port, 4000) != null || Latency.measure(w.port, 4000) >= 0
+            // پروب داده همان اثبات TUN است (fetch واقعی از شبکهٔ VPN)، نه فقط SOCKS موتور
+            val okData = probeTunnel(w, split, 4000) != null
             if (my != gen) return
             // قطع فقط با دو بررسی پیاپیِ «موتور مرده + داده رد نمی‌شود»؛ یک نمونهٔ لحظه‌ای اتصال سالم را نمی‌بندد
             deadEngine = Plan.deadEngineStreak(deadEngine, w.engineAlive, okData)
@@ -150,6 +151,10 @@ class RahVpnService : VpnService() {
                 stopForegroundCompat(); stopSelf(); return
             }
             if (okData) {
+                if (State.status == State.S.NoData) {
+                    State.set(State.S.On, "روش ${w.name} • IP ${State.exitIp ?: ""} (${State.exitLoc ?: ""})", w.title, w.name)
+                    foreground("متصل • ${w.title} • ${State.exitLoc ?: ""}")
+                }
                 if (dropNoted) {
                     State.log("تونل دوباره داده رد می‌کند ✓ (قطعی حدود ${(System.currentTimeMillis() - dropAt) / 1000} ثانیه)")
                     val stall = (System.currentTimeMillis() - dropAt) / 1000.0 // 0.11.2: E311 with the stall length
@@ -162,7 +167,11 @@ class RahVpnService : VpnService() {
                 continue
             }
             State.ping = -1; State.changed()
-            dead++
+            val (streak, link) = Plan.linkAfter(dead, false); dead = streak
+            if (link == Plan.Link.NoData && State.status == State.S.On) {
+                State.set(State.S.NoData, "وصل، ولی داده رد نمی‌کند — روش ${w.name}", w.title, w.name)
+                foreground("وصل، ولی داده رد نمی‌کند • ${w.title}")
+            }
             if (dead >= 3 && !dropNoted) {
                 dropNoted = true; dropAt = System.currentTimeMillis() - 10_000
                 State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — اگر برنگردد، راه خودش دوباره مسابقه می‌دهد")
@@ -174,47 +183,51 @@ class RahVpnService : VpnService() {
     }
 
     /**
-     * trace مستقیم از داخل شبکهٔ VPN؛ باید IP آن با IP برندهٔ مسابقه یکی باشد (یا برای روش غیر Psiphon، warp=on).
-     * برنامه خودش از VPN مستثناست (تا aether حلقه نزند)، پس اگر اندروید اجازهٔ bind به شبکهٔ VPN ندهد (EPERM)،
-     * بالا بودن شبکهٔ VPN + hev و یک trace تازه از همان SOCKSی که hev به آن وصل است ملاک است.
+     * یک پروب دادهٔ واقعی: fetch از شبکهٔ VPN (TUN) با cache-bust و بدون کش، پاسخ ۲۰۰ و
+     * حکم [Spec.tunAccepted]. trace از SOCKS موتور به‌تنهایی اثبات TUN نیست (برنامه از TUN
+     * مستثناست) و فقط وقتی ملاک است که جداسازی عمداً همان میزبان را مستقیم کرده باشد.
+     * خروجی null = داده ثابت نشد.
      */
-    private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig): Trace? {
-        // در حالت «فقط موارد انتخاب‌شده» (یا اگر خود cloudflare.com مستقیم باشد) trace از شبکهٔ VPN ممکن است عمداً مستقیم برود؛
-        // پس فقط مسیر SOCKS موتور (همانی که hev/پراکسی جلویی به آن وصل است) ملاک است.
+    private fun probeTunnel(w: Candidate, split: SplitConfig, timeoutMs: Int): Trace? {
         val netTrace = !split.active || (!split.only && !split.matches("www.cloudflare.com"))
         val cm = getSystemService(ConnectivityManager::class.java)
-        // Psiphon بعد از عوض شدن مسیرها دوباره وصل می‌شود؛ موتور بدون سرور: اولین اتصال‌ها از ciadpi و دروازه کندترند
-        val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else if (w.outline) 55_000 else 25_000
-        var last: Trace? = null
-        while (System.currentTimeMillis() < end && my == gen) {
-            @Suppress("DEPRECATION")
-            val vpn = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
-            var how = ""; var t: Trace? = null
-            if (vpn != null && netTrace) {
-                t = try {
-                    val c = vpn.openConnection(URL("http://www.cloudflare.com/cdn-cgi/trace")) as HttpURLConnection
-                    c.connectTimeout = 8000; c.readTimeout = 8000
-                    try { Trace.parse(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
-                } catch (e: Exception) { android.util.Log.i("RahVPN", "vpn-network trace: $e"); null }
-                if (t != null) how = "direct trace via VPN network"
-            }
-            if (t == null && (vpn != null || !netTrace) && hevRunning && w.engineAlive) {
-                // با پراکسی جلویی (حالت bypass) trace از همان پراکسی می‌گذرد تا مسیر hev → پراکسی → موتور هم سنجیده شود
-                val px = proxy; val viaProxy = px != null && netTrace
-                t = Trace.viaSocks(if (viaProxy) px!!.port else w.port, 8000)
-                if (t != null) how = "VPN up + hev running + SOCKS trace" + (if (viaProxy) " via split proxy" else "") + " (app excluded from VPN)"
-            }
-            last = t
-            // Hybrid: هر سرویس جدا بین مستقیم و WARP مسابقه می‌دهد؛ جواب گرفتن کافی است (خروجی ایران هم رفع فیلتر است)
+        @Suppress("DEPRECATION")
+        val vpn = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        if (netTrace) {
+            if (vpn == null || !hevRunning) return null
+            val t = try {
+                val bust = System.nanoTime()
+                val c = vpn.openConnection(URL("https://www.cloudflare.com/cdn-cgi/trace?rah=$bust")) as HttpURLConnection
+                c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs
+                c.useCaches = false
+                c.setRequestProperty("Cache-Control", "no-cache")
+                c.setRequestProperty("Pragma", "no-cache")
+                try {
+                    if (c.responseCode != 200) null else Trace.parse(c.inputStream.bufferedReader().readText())
+                } finally { c.disconnect() }
+            } catch (e: Exception) { android.util.Log.i("RahVPN", "vpn-network trace: $e"); null }
             val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip)
-            if (t != null && accepted) {
-                android.util.Log.i("RahVPN", "RAH_VERIFY how=$how ip=${t.ip} winnerIp=${w.trace?.ip} loc=${t.loc} warp=${t.warp}")
-                State.log("تونل تأیید شد ($how)")
+            return if (Plan.tunProofAccepted(netTrace = true, viaVpnNetwork = true, traceAccepted = accepted)) t else null
+        }
+        if (!hevRunning || !w.engineAlive) return null
+        val px = proxy
+        val t = Trace.viaSocks(px?.port ?: w.port, timeoutMs)
+        val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip)
+        return if (Plan.tunProofAccepted(netTrace = false, viaVpnNetwork = false, traceAccepted = accepted)) t else null
+    }
+
+    private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig): Trace? {
+        val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else if (w.outline) 55_000 else 25_000
+        while (System.currentTimeMillis() < end && my == gen) {
+            val t = probeTunnel(w, split, 8000)
+            if (t != null) {
+                android.util.Log.i("RahVPN", "RAH_VERIFY ip=${t.ip} winnerIp=${w.trace?.ip} loc=${t.loc} warp=${t.warp}")
+                State.log("تونل تأیید شد (fetch واقعی از شبکهٔ VPN/TUN)")
                 return t
             }
             Thread.sleep(1500)
         }
-        State.log("خروجی آخر: ${last?.ip} ${last?.loc}/${last?.colo} warp=${last?.warp}، IP برنده ${w.trace?.ip}")
+        State.log("آزمون عبور داده از TUN جواب نداد؛ «متصل» اعلام نمی‌شود")
         return null
     }
 

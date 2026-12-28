@@ -177,6 +177,8 @@ class GhostPlanTest {
         assertEquals(listOf("AU" to "Sydney", "DE" to "Berlin", "JP" to "Tokyo", "SG" to "Singapore"), cs)
         assertTrue(GhostPlan.countriesOf(null).isEmpty())
         assertTrue(GhostPlan.countriesOf(listOf(GhostPlan.Server(1, 1, "x", "USA", "NYC", listOf("reality")))).isEmpty())
+        assertTrue(GhostPlan.countriesOf(listOf(GhostPlan.Server(1, 1, "x", "12", "Nowhere", listOf("reality")))).isEmpty())
+        assertEquals(listOf("", "FAST", "DE"), GhostPlan.countryOptions(listOf("12" to "X", "de" to "Berlin", "DE" to "Munich")).map { it.id })
 
         val dflt = GhostPlan.countryOptions(null)
         assertEquals(listOf("", "FAST", "SG", "AU"), dflt.map { it.id })        // SG/AU until a server list arrives

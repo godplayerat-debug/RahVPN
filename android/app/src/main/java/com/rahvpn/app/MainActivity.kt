@@ -79,6 +79,7 @@ class MainActivity : Activity() {
     private lateinit var banner: TextView; private lateinit var orb: PortalButton
     private lateinit var status: TextView; private lateinit var sub: TextView; private lateinit var methodLine: TextView
     private val chips = ArrayList<MethodChip>(); private var modeIdx = 0
+    private var lastTapMs = 0L   // debounce ضربهٔ تند روی تراشه/دکمهٔ اتصال (ModeUiPlan.tapAllowed)
     private lateinit var region: Spinner; private lateinit var v6warn: TextView; private lateinit var splitLine: TextView
     private lateinit var optBox: LinearLayout; private lateinit var modeNote: TextView
     private lateinit var downVal: TextView; private lateinit var upVal: TextView; private lateinit var pingVal: TextView
@@ -189,6 +190,9 @@ class MainActivity : Activity() {
             for (i in rowIdx) {
                 val (g, name) = CHIPS[i]
                 val c = MethodChip(this, g, name, i).apply { setOnClickListener {
+                    val now = SystemClock.elapsedRealtime()
+                    if (!ModeUiPlan.tapAllowed(lastTapMs, now)) return@setOnClickListener
+                    lastTapMs = now
                     when (ModeUiPlan.chipTap(State.status == State.S.Off, i == modeIdx)) {
                         ModeUiPlan.ChipTap.Select -> selectMode(i, true)
                         ModeUiPlan.ChipTap.Switch -> switchMode(i)
@@ -281,7 +285,7 @@ class MainActivity : Activity() {
             val v = !irOn(); App.prefs(this).edit().putBoolean("irDirect", v).apply()
             irRow?.text = if (v) "روشن" else "خاموش"
             State.log(if (v) "سایت‌های ایرانی مستقیم می‌روند (دامنه‌های ایرانی + IPهای ایران)" else "همهٔ سایت‌ها از تونل می‌روند")
-            if (State.status == State.S.On) { State.log("اعمال روی اتصال فعلی…"); RahVpnService.reconnect(this) }
+            if (State.status == State.S.On || State.status == State.S.NoData) { State.log("اعمال روی اتصال فعلی…"); RahVpnService.reconnect(this) }
         }
         irRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
         val rmOn = { App.prefs(this).getBoolean("reducedMotion", false) }
@@ -395,7 +399,19 @@ class MainActivity : Activity() {
      * ورود/سهمیه/ذخیرهٔ کانفیگ با FenixNet / GhostNet / WgStore است؛ این‌جا فقط نمایش و گرفتن ورودی کاربر.
      */
     private fun buildOpts(m: Mode) {
+        // خطای ساخت بخش تنظیمات یک روش (مثلاً Ghost بعد از کانفیگ رایگان) نباید کل برنامه را بخواباند
+        // و بخش نیمه‌ساخته هم نمی‌ماند: هرچه در این تلاش اضافه شد در catch برداشته می‌شود
         optBox.removeAllViews()
+        try { buildOptsInner(m) } catch (e: Exception) {
+            optBox.removeAllViews()
+            optBox.visibility = View.VISIBLE
+            State.log("ساخت تنظیمات روش ${MODES[modeIdx]} نشد: ${e.javaClass.simpleName}: ${e.message}\n" +
+                e.stackTrace.take(6).joinToString("\n") { "  at $it" })
+            infoRow("تنظیمات این روش باز نشد؛ روش دیگری را انتخاب کنید یا برنامه را دوباره باز کنید.", AMBER)
+        }
+    }
+
+    private fun buildOptsInner(m: Mode) {
         val secs = Routes.sections(m)
         val section = ModeUiPlan.sectionFor(m)
         if (secs.isEmpty() && section == ModeUiPlan.Section.None) { optBox.visibility = View.GONE; return }
@@ -427,7 +443,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** ردیف گزینه‌ای (برچسب + مقدار فعلی + توضیح)؛ انتخاب از فهرست [pick] و فقط وقتی قطع است. */
+    /** ردیف گزینه‌ای (برچسب + مقدار فعلی + توضیح)؛ هنگام اتصال هم باز است و انتخاب روی اتصال بعدی اعمال می‌شود. */
     private fun optRow(label: String, list: Array<Opt>, cur: String, onPick: (String) -> Unit) {
         val sel = Methods.find(list, cur)
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true }
@@ -437,7 +453,7 @@ class MainActivity : Activity() {
         top.addView(tv("▾", 14f, Portal.LILAC), LinearLayout.LayoutParams(-2, -2))
         r.addView(top, LinearLayout.LayoutParams(-1, -2))
         if (sel.desc.isNotEmpty()) r.addView(tv(sel.desc, 11f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(3), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
-        r.setOnClickListener { if (needOff()) pick(label, list, sel.id, onPick) }
+        r.setOnClickListener { pick(label, list, sel.id, onPick) }
         optBox.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
     }
 
@@ -460,11 +476,6 @@ class MainActivity : Activity() {
     private fun savePref(key: String, v: String) { App.prefs(this).edit().putString(key, v).apply() }
     private fun toast(t: String) { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
 
-    /** تغییر تنظیمات/حساب فقط وقتی قطع است (مثل تراشه‌ها و ردیف‌های گزینه‌ای). */
-    private fun needOff(): Boolean {
-        if (State.status == State.S.Off) return true
-        toast("برای تغییر تنظیمات اول اتصال را قطع کنید"); return false
-    }
 
     /** کار شبکه‌ای/دیسکی روی نخ پس‌زمینه؛ نتیجه روی نخ اصلی. هم‌زمان فقط یکی. */
     private fun <T> bgValue(work: () -> T, done: (T?, String?) -> Unit) {
@@ -473,7 +484,7 @@ class MainActivity : Activity() {
         Thread {
             var v: T? = null; var err: String? = null
             try { v = work() } catch (e: Exception) { err = e.message ?: "خطا" }
-            ui.post { busy = false; if (!isFinishing) done(v, err) }
+            ui.post { busy = false; if (!isFinishing && !isDestroyed) done(v, err) }
         }.start()
     }
 
@@ -525,7 +536,6 @@ class MainActivity : Activity() {
         val bridges = pref(TorPlan.BRIDGES_KEY) ?: ""
         actionRow("پل دستی Tor", ModeUiPlan.bridgeLine(transport, bridges) +
             " — پل‌ها را از bridges.torproject.org یا ربات @GetBridgesBot بگیرید (هر خط یک پل)") {
-            if (!needOff()) return@actionRow
             val f = input("obfs4 1.2.3.4:443 …", multiline = true, initial = bridges)
             formDialog("پل دستی Tor", "هر خط یک پل؛ خط‌های نامعتبر نادیده گرفته می‌شوند.", listOf(f), "ذخیره",
                 neutral = "گرفتن پل" to { open("https://bridges.torproject.org/") }) {
@@ -550,7 +560,6 @@ class MainActivity : Activity() {
                 val active = a.id == activeId
                 actionRow((if (active) "● " else "○ ") + a.label, ModeUiPlan.quotaLine(a.quotaLine) +
                     if (active) " — حساب فعال" else " — برای فعال‌کردن یا حذف بزنید") {
-                    if (!needOff()) return@actionRow
                     val items = if (active) arrayOf("حذف این حساب") else arrayOf("فعال‌کردن این حساب", "حذف این حساب")
                     AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert).setTitle(a.label)
                         .setItems(items) { _, which ->
@@ -594,7 +603,7 @@ class MainActivity : Activity() {
                 }
             }
             actionRow("خروج از حساب فایرفاکس", "حساب فعال از برنامه حذف می‌شود") {
-                if (needOff()) confirm("خروج از حساب", "از حساب فعال فایرفاکس خارج شوید؟", "خروج") {
+                confirm("خروج از حساب", "از حساب فعال فایرفاکس خارج شوید؟", "خروج") {
                     FenixNet.signOut(this); State.log("از حساب فایرفاکس خارج شدید"); updateMode()
                 }
             }
@@ -649,7 +658,7 @@ class MainActivity : Activity() {
                 }
             }
             actionRow("خروج از حساب Ghostunnel", "توکن‌های ذخیره‌شده حذف می‌شوند") {
-                if (needOff()) confirm("خروج از حساب", "از حساب Ghostunnel خارج شوید؟", "خروج") {
+                confirm("خروج از حساب", "از حساب Ghostunnel خارج شوید؟", "خروج") {
                     GhostNet.signOut(this); ghostQuota = null; ghostQuotaTried = false
                     State.log("از حساب Ghostunnel خارج شدید"); updateMode()
                 }
@@ -700,7 +709,7 @@ class MainActivity : Activity() {
         optRow("کشور خروجی $service", ModeUiPlan.wgCountryOptions(configs.map { it.country }, WgStore.country(this, source)) { cc -> "${flag(cc)} ${countryName(cc)}" },
             WgStore.country(this, source)) { id -> WgStore.setCountry(this, source, id); updateMode() }
         if (configs.isNotEmpty()) actionRow("حذف همهٔ کانفیگ‌های $service", "${configs.size} کانفیگ واردشده حذف می‌شود") {
-            if (needOff()) confirm("حذف کانفیگ‌ها", "همهٔ کانفیگ‌های $service حذف شوند؟", "حذف") {
+            confirm("حذف کانفیگ‌ها", "همهٔ کانفیگ‌های $service حذف شوند؟", "حذف") {
                 WgStore.clear(this, source); State.log("کانفیگ‌های $service حذف شدند"); updateMode()
             }
         }
@@ -768,7 +777,12 @@ class MainActivity : Activity() {
     override fun onResume() { super.onResume(); State.listen(refresh); if (::optBox.isInitialized) updateMode(); render(); lastRx = -1; ui.removeCallbacks(tick); ui.post(tick) }
     override fun onPause() { ui.removeCallbacks(tick); State.unlisten(refresh); super.onPause() }
 
-    private fun toggle() { if (State.status == State.S.Off) connect() else RahVpnService.stop(this) }
+    private fun toggle() {
+        val now = SystemClock.elapsedRealtime()
+        if (!ModeUiPlan.tapAllowed(lastTapMs, now)) return
+        lastTapMs = now
+        if (State.status == State.S.Off) connect() else RahVpnService.stop(this)
+    }
 
     /** دلیل خاکستری‌بودن دکمهٔ اتصال برای روش داده‌شده؛ null = اتصال مجاز (حساب/کانفیگ آماده است). */
     private fun connectGate(m: Mode = Mode.values()[modeIdx]): String? {
@@ -785,7 +799,8 @@ class MainActivity : Activity() {
      */
     private fun switchMode(i: Int) {
         val m = Mode.values()[i]
-        connectGate(m)?.let { toast(it); return }
+        // روش حسابیِ آماده‌نشده هنگام اتصال: اتصال فعلی می‌ماند، دلیل گفته می‌شود و تنظیمات همان روش باز می‌شود تا کاربر همان‌جا وارد شود
+        connectGate(m)?.let { selectMode(i, true); toast(it); return }
         if (State.remote?.deprecated == true) return
         selectMode(i, true)
         State.log("سوییچ مستقیم به روش «${MODES[i]}»…")
@@ -876,11 +891,12 @@ class MainActivity : Activity() {
             State.S.Connecting -> { orb.state = PortalButton.St.Connecting; status.text = "در حال اتصال…"; status.setTextColor(Portal.AMBER); onSince = 0 }
             State.S.NoNetwork -> { orb.state = PortalButton.St.Connecting; status.text = "منتظر شبکه"; status.setTextColor(Portal.RED); onSince = 0 }
             State.S.On -> { orb.state = PortalButton.St.On; status.text = "متصل"; status.setTextColor(Portal.CYAN); if (onSince == 0L) onSince = SystemClock.elapsedRealtime() }
+            State.S.NoData -> { orb.state = PortalButton.St.NoData; status.text = "وصل، ولی داده رد نمی‌کند"; status.setTextColor(Portal.RED); onSince = 0 }
         }
         val gate = if (State.status == State.S.Off) connectGate() else null
         orb.isEnabled = gate == null
         orb.contentDescription = when {
-            State.status == State.S.On || State.status == State.S.Connecting -> "قطع اتصال"
+            State.status == State.S.On || State.status == State.S.NoData || State.status == State.S.Connecting -> "قطع اتصال"
             gate != null -> gate
             else -> "اتصال"
         }

@@ -37,6 +37,9 @@ mut gate-fenix-open    's/Mode.Fenix -> if (fenixSignedIn) null/Mode.Fenix -> if
 mut gate-wg-open       's/Mode.Proton -> if (wgCount > 0) null/Mode.Proton -> if (true) null/' 'Mode.Proton -> if (true) null' $M
 mut gate-ghost-open    's/Mode.Ghost -> if (ghostSignedIn) null/Mode.Ghost -> if (true) null/' 'Mode.Ghost -> if (true) null' $M
 mut chip-tap-connected-blocked 's/else -> ChipTap.Switch/else -> ChipTap.Already/' 'else -> ChipTap.Already' $M
+mut ghost-country-dirty     's/known.mapNotNull { WgConfigPlan.countryCode(it) }.distinct()/known.distinct()/' 'val knownCodes = known.distinct()' $M
+mut settings-connected-locked 's/!destructive || confirmed/!connected \&\& (!destructive || confirmed)/' '!connected && (!destructive' $M
+mut tap-gap-zero      's/TAP_GAP_MS = 800L/TAP_GAP_MS = 0L/' 'TAP_GAP_MS = 0L' $M
 cp /tmp/PortalUi.kt.bak "$F"
-echo "20 mutants, $bad problems"
+echo "23 mutants, $bad problems"
 [ "$bad" -eq 0 ]

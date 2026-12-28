@@ -209,6 +209,19 @@ object Plan {
     fun deadEngineStreak(prev: Int, engineAlive: Boolean, dataOk: Boolean): Int =
         if (!engineAlive && !dataOk) prev + 1 else 0
 
+    /** وضعیت دادهٔ تونل بعد از «متصل»: دو پروب ناموفق پیاپی = وصل ولی بدون داده؛ یک پروب موفق = برگشت به متصل. */
+    enum class Link { On, NoData }
+    fun linkAfter(prevFailStreak: Int, dataOk: Boolean): Pair<Int, Link> =
+        if (dataOk) 0 to Link.On else (prevFailStreak + 1).let { it to if (it >= 2) Link.NoData else Link.On }
+
+    /**
+     * اثبات عبور از TUN: وقتی trace باید از شبکهٔ VPN برود، trace از SOCKS موتور به‌تنهایی قبول نیست
+     * (برنامه از TUN مستثناست و SOCKS سالم می‌تواند کنار TUN خراب باشد). فقط در جداسازیِ
+     * عمدیِ همان میزبان، مسیر SOCKS ملاک است.
+     */
+    fun tunProofAccepted(netTrace: Boolean, viaVpnNetwork: Boolean, traceAccepted: Boolean): Boolean =
+        traceAccepted && (viaVpnNetwork || !netTrace)
+
     /**
      * نگهبان قطعی طولانی: بعد از مرگ پایدار داده (۶ نمونهٔ ۵ثانیه‌ای = ۳۰ ثانیه) خودش
      * دوباره مسابقه می‌دهد، نه این‌که کاربر دستی قطع/وصل کند. محدود: حداکثر ۳ تلاش

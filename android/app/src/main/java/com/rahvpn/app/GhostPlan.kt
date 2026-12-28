@@ -187,7 +187,8 @@ object GhostPlan {
     fun countries(json: String?): List<Pair<String, String>> = countriesOf(parseServers(json))
 
     fun countriesOf(servers: List<Server>?): List<Pair<String, String>> =
-        (servers ?: emptyList()).filter { it.cc.length == 2 }.groupBy { it.cc }
+        (servers ?: emptyList()).mapNotNull { srv -> WgConfigPlan.countryCode(srv.cc)?.let { it to srv } }
+            .groupBy({ it.first }, { it.second })
             .map { (cc, g) -> cc to g.minByOrNull { it.load }!!.city }
             .sortedBy { it.first }
 
@@ -196,7 +197,9 @@ object GhostPlan {
         val list = arrayListOf(
             Opt(AUTO_PICK, "خودکار (پیشنهادی)", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال؛ در تساوی نزدیک‌ترین منطقه به ایران، بار آخر"),
             Opt(FASTEST_PICK, "سریع‌ترین", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال، در هر کشوری"))
-        val cs = if (!countries.isNullOrEmpty()) countries else listOf("SG" to "Singapore", "AU" to "Australia")
+        val clean = (countries ?: emptyList()).mapNotNull { (cc, city) -> WgConfigPlan.countryCode(cc)?.let { it to city } }
+            .distinctBy { it.first }
+        val cs = clean.ifEmpty { listOf("SG" to "Singapore", "AU" to "Australia") }
         for ((cc, city) in cs)
             list.add(Opt(cc, cc + if (city.isEmpty()) "" else " — $city", "فقط سرورهای Ghostunnel در $cc"))
         return list.toTypedArray()

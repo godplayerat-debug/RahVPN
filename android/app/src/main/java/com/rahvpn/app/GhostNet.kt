@@ -128,7 +128,7 @@ object GhostNet {
 
     // ── transport / country prefs (ghost.transport / ghost.country) ──
     fun transport(ctx: Context): String =
-        GhostPlan.normalizeTransport(App.prefs(ctx).getString(GhostPlan.TRANSPORT_KEY, null))
+        GhostPlan.normalizeTransport(try { App.prefs(ctx).getString(GhostPlan.TRANSPORT_KEY, null) } catch (_: Exception) { null })
 
     fun setTransport(ctx: Context, pref: String?) {
         App.prefs(ctx).edit().putString(GhostPlan.TRANSPORT_KEY, GhostPlan.normalizeTransport(pref)).apply()
@@ -136,7 +136,7 @@ object GhostNet {
 
     /** Saved country pick: "" (auto), "FAST", or a country code from the server list. */
     fun country(ctx: Context): String =
-        (App.prefs(ctx).getString(GhostPlan.COUNTRY_KEY, null) ?: "").trim().uppercase(Locale.ROOT)
+        WgConfigPlan.normalizePick(try { App.prefs(ctx).getString(GhostPlan.COUNTRY_KEY, null) } catch (_: Exception) { null })
 
     fun setCountry(ctx: Context, pick: String?) {
         App.prefs(ctx).edit()
@@ -152,15 +152,16 @@ object GhostNet {
      * Null = signed in; otherwise a Persian error line. Blocking network work.
      */
     fun signIn(ctx: Context, email: String, password: String, otp: String?, uplinkPort: Int = 0): String? {
+        val uplink = effectiveUplink(uplinkPort, State.socksPort)
         return try {
-            val r = call("POST", "/v1/auth", authBody(email, password, otp), null, uplinkPort)
+            val r = call("POST", "/v1/auth", authBody(email, password, otp), null, uplink)
             val tok = parseTokens(r.body)
             if (r.status != 200 || tok == null) {
                 val code = statusError(r.status, apiCode(r.body))
                 return fail(code, signInError(r.status, r.body) +
-                    if (code == API_DOWN) " — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید" else "")
+                    if (code == API_DOWN && uplink == 0) " — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید" else "")
             }
-            val d = call("POST", "/v1/devices", deviceBody(VERSION), tok.access, uplinkPort)
+            val d = call("POST", "/v1/devices", deviceBody(VERSION), tok.access, uplink)
             val dev = parseTokens(d.body, tok.refresh) ?: tok
             val withDevice = Tokens(dev.access, dev.refresh, deviceUuid(d.body) ?: dev.device)
             if (d.status != 201 && d.status != 200)
@@ -170,7 +171,8 @@ object GhostNet {
             lastErrorCode = null; lastError = null
             null
         } catch (e: Exception) {
-            fail(API_DOWN, text(API_DOWN) + " (" + exceptionText(e) + ") — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید")
+            fail(API_DOWN, text(API_DOWN) + " (" + exceptionText(e) + ")" +
+                if (uplink == 0) " — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید" else "")
         }
     }
 
@@ -187,9 +189,10 @@ object GhostNet {
 
     /** Current quota (used, total) in bytes; null = unknown / signed out. Blocking network work. */
     fun quotaValues(ctx: Context, uplinkPort: Int = 0): Pair<Long, Long>? {
+        val uplink = effectiveUplink(uplinkPort, State.socksPort)
         return try {
-            val tok = fresh(ctx, uplinkPort) ?: return null
-            val r = call("GET", "/v1/subscription", null, tok.access, uplinkPort)
+            val tok = fresh(ctx, uplink) ?: return null
+            val r = call("GET", "/v1/subscription", null, tok.access, uplink)
             if (r.status != 200) { fail(statusError(r.status, apiCode(r.body))); return null }
             lastQuota = GhostPlan.quotaText(r.body)
             lastQuotaValues = GhostPlan.quotaValues(r.body)
@@ -203,10 +206,11 @@ object GhostNet {
      * Blocking network work.
      */
     fun countries(ctx: Context, uplinkPort: Int = 0): List<Pair<String, String>> {
+        val uplink = effectiveUplink(uplinkPort, State.socksPort)
         try {
-            val tok = fresh(ctx, uplinkPort)
+            val tok = fresh(ctx, uplink)
             if (tok != null) {
-                val r = call("GET", "/v1/servers?country=IR", null, tok.access, uplinkPort)
+                val r = call("GET", "/v1/servers?country=IR", null, tok.access, uplink)
                 if (r.status == 200) {
                     val cs = GhostPlan.countries(r.body)
                     if (cs.isNotEmpty()) {
@@ -228,8 +232,9 @@ object GhostNet {
     fun decodeCountries(text: String?): List<Pair<String, String>> =
         (text ?: "").split('\n').mapNotNull { line ->
             val f = line.split('\t')
-            if (f.size == 2 && f[0].length == 2) f[0] to f[1] else null
-        }
+            val cc = if (f.size == 2) WgConfigPlan.countryCode(f[0]) else null
+            if (cc != null) cc to f[1] else null
+        }.distinctBy { it.first }
 
     // ── connect ──
     /**
@@ -403,6 +408,18 @@ object GhostNet {
     class Resp(val status: Int, val body: String)
 
     fun apiUrl(path: String): String = API + if (path.startsWith("/")) path else "/" + path
+
+    /**
+     * Uplink actually used for an API call: the explicit intermediate when given, else the
+     * currently connected method's SOCKS ([State.socksPort]). The app itself is excluded
+     * from the TUN, so a plain direct call while NAT64 is connected would NOT ride the
+     * tunnel and the filtered API would fail with a misleading "connect first" message.
+     */
+    fun effectiveUplink(requested: Int, systemSocks: Int?): Int = when {
+        requested in 1..65535 -> requested
+        systemSocks != null && systemSocks in 1..65535 -> systemSocks
+        else -> 0
+    }
 
     /** SOCKS proxy for the intermediate method's uplink port; NO_PROXY when direct (0/invalid). */
     fun proxyFor(uplinkPort: Int): Proxy =

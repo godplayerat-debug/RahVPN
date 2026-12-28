@@ -82,9 +82,16 @@ mut free-stage2-one-wave "$FC" 's/if (sortedCount > STAGE2_COUNT)/if (false)/' '
 mut free-hostport-dupes "$FC" 's/seenHostPort.add(link.host.lowercase() + ":" + link.port)/true/' 'seen.add(link.key) && true' FreeConfigPlanTest
 mut free-dns-plain "$FC" 's|https://1.1.1.1/dns-query|1.1.1.1|' '1.1.1.1\",\"https://8.8.8.8' FreeConfigPlanTest
 OS=android/app/src/main/java/com/rahvpn/app/OfficialSitePlan.kt
-mut site-allowlist-open "$OS" 's/return HOSTS\[site\].orEmpty().any/return true || HOSTS[site].orEmpty().any/' 'return true || HOSTS[site]' OfficialSitePlanTest
+mut site-allowlist-open "$OS" 's/if (HOSTS\[site\].orEmpty().any/if (true || HOSTS[site].orEmpty().any/' 'if (true || HOSTS[site]' OfficialSitePlanTest
+mut site-recaptcha-whole-google "$OS" 's|path.startsWith("/recaptcha")|true|' 'h == "www.google.com" && true' OfficialSitePlanTest
 mut site-http-allowed "$OS" 's/if (!u.scheme.equals("https", true)) null/if (false) null/' 'if (false) null else u.host' OfficialSitePlanTest
 mut fenix-success-no-state "$OS" 's/return "code" in params \&\& "state" in params/return "code" in params/' 'return "code" in params' OfficialSitePlanTest
 mut download-any-file "$OS" 's/if (!name.endsWith(".conf")) return false/if (false) return false/' 'if (false) return false' OfficialSitePlanTest
+mut link-nodata-one-fail "$P" 's/if (it >= 2) Link.NoData/if (it >= 1) Link.NoData/' 'if (it >= 1) Link.NoData' PlanTest
+mut link-nodata-never "$P" 's/if (it >= 2) Link.NoData/if (it >= 99) Link.NoData/' 'if (it >= 99) Link.NoData' PlanTest
+mut tun-proof-socks-ok "$P" 's/traceAccepted && (viaVpnNetwork || !netTrace)/traceAccepted/' 'Boolean = traceAccepted' PlanTest
+mut site-google-allowed "$OS" 's/Site.Windscribe to listOf("windscribe.com")/Site.Windscribe to listOf("windscribe.com", "accounts.google.com")/' 'accounts.google.com' OfficialSitePlanTest
+mut site-captcha-blocked "$OS" 's/private val CAPTCHA_HOSTS = listOf("hcaptcha.com", "challenges.cloudflare.com")/private val CAPTCHA_HOSTS = emptyList<String>()/' 'CAPTCHA_HOSTS = emptyList' OfficialSitePlanTest
+mut site-social-message-generic "$OS" 's/if (socialBlocked(url)) socialBlockedMessage(site)/if (false) socialBlockedMessage(site)/' 'if (false) socialBlockedMessage' OfficialSitePlanTest
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]
