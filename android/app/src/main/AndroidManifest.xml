@@ -37,6 +37,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- مرورگر داخلی سایت رسمی Proton/Windscribe/فینیکس؛ چرخش صفحه نشست ورود را از بین نمی‌برد -->
+        <activity
+            android:name=".OfficialSiteActivity"
+            android:exported="false"
+            android:label="سایت رسمی"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".SplitActivity"
             android:exported="false"

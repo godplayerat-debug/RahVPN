@@ -112,11 +112,22 @@ object FreeConfigNet {
         // خودکار = هر ۶۶ فهرست؛ دریافت با هم‌زمانی محدود (۱۲) و ترتیب ثابت فایل‌ها تا
         // نمونه‌برداری مساوی بین کشورها ممکن شود (ترتیب رسیدن شبکه نباید برنده را تعیین کند).
         val fetched = arrayOfNulls<Pair<String?, String?>>(files.size)
-        val fetchExec = Executors.newFixedThreadPool(minOf(12, files.size))
-        val fetchLatch = java.util.concurrent.CountDownLatch(files.size)
+        val readyLists = java.util.concurrent.atomic.AtomicInteger(0)
+        val doneLists = java.util.concurrent.atomic.AtomicInteger(0)
+        val fetchExec = Executors.newFixedThreadPool(minOf(12, files.size)) { r -> Thread(r, "free-fetch").apply { isDaemon = true } }
         files.forEachIndexed { i, f -> fetchExec.execute {
-            try { fetched[i] = fetch(ctx, f, 8000, cancelled) } finally { fetchLatch.countDown() } } }
-        fetchLatch.await(60, TimeUnit.SECONDS); fetchExec.shutdownNow()
+            try {
+                val r = fetch(ctx, f, 8000, cancelled); fetched[i] = r
+                if (r.first != null) readyLists.incrementAndGet()
+            } finally { doneLists.incrementAndGet() } } }
+        // خودکار: با ۲۰ فهرست یا ۱۲ ثانیه اسکن شروع می‌شود (قبلاً منتظر کندترین فهرست می‌ماندیم و ۴۶ ثانیه طول می‌کشید)؛
+        // کشور صریح صبر کامل دارد. بقیهٔ دریافت‌ها در پس‌زمینه کش را تازه می‌کنند.
+        val explicit = FreeConfigPlan.country(saved).isNotEmpty()
+        val fetchT0 = System.currentTimeMillis()
+        while (!cancelled() && doneLists.get() < files.size &&
+            !FreeConfigPlan.fetchDone(explicit, readyLists.get(), files.size, System.currentTimeMillis() - fetchT0) &&
+            System.currentTimeMillis() - fetchT0 < 60_000) Thread.sleep(200)
+        fetchExec.shutdownNow()
         if (cancelled()) return null
         val texts = fetched.mapNotNull { it?.first }
         val sources = fetched.mapNotNull { it?.second }.toCollection(LinkedHashSet())
@@ -132,24 +143,34 @@ object FreeConfigNet {
         // پس ۳۰۰ تای اول سهم مساوی همهٔ کشورهاست، نه فقط فهرست‌های بزرگ اول.
         val pool = FreeConfigPlan.interleave(perCountry)
         val hs = ConcurrentHashMap<FreeConfigPlan.Link, Int>()
-        val exec = Executors.newFixedThreadPool(FreeConfigPlan.STAGE1_PARALLEL)
-        val latch = java.util.concurrent.CountDownLatch(pool.size)
+        val doneHs = java.util.concurrent.atomic.AtomicInteger(0)
+        val exec = Executors.newFixedThreadPool(FreeConfigPlan.STAGE1_PARALLEL) { r -> Thread(r, "free-hs").apply { isDaemon = true } }
         pool.forEach { l ->
             exec.execute {
                 try { if (!cancelled()) { val ms = handshake(l, 4000); if (ms >= 0) hs[l] = ms } }
-                finally { latch.countDown() }
+                finally { doneHs.incrementAndGet() }
             }
         }
-        latch.await(30, TimeUnit.SECONDS); exec.shutdownNow()
+        // خروج زودهنگام: ۶۴ دست‌دهی موفق یا ۸ ثانیه کافی است؛ منتظر کندترین سرورها نمی‌مانیم
+        val hsT0 = System.currentTimeMillis()
+        while (!cancelled() && !FreeConfigPlan.stage1Done(hs.size, doneHs.get(), pool.size, System.currentTimeMillis() - hsT0) &&
+            System.currentTimeMillis() - hsT0 < 30_000) Thread.sleep(150)
+        exec.shutdownNow()
         if (cancelled()) return null
-        val order = hs.entries.sortedBy { it.value }.map { it.key }.take(FreeConfigPlan.STAGE2_COUNT)
+        val order = hs.entries.sortedBy { it.value }.map { it.key }.take(2 * FreeConfigPlan.STAGE2_COUNT)
         if (order.isEmpty()) {
             lastError = Err.note(Err.FreeNoneReached, "هیچ سرور کانفیگ رایگانی از اینترنت شما دسترس‌پذیر نبود")
             return null
         }
-        // مرحلهٔ ۲: trace واقعی از داخل ایکس‌ری اسکن + کشور خروجی
-        stage("کانفیگ رایگان: آزمون واقعی ${order.size} کانفیگ")
-        val ranked = scanTrace(ctx, order, saved, cancelled)
+        // مرحلهٔ ۲: trace واقعی از داخل ایکس‌ری اسکن + کشور خروجی؛ موج اول ۳۲ تا، اگر همه شکست خوردند موج دوم ۳۲ تای بعدی
+        var ranked: List<FreeConfigPlan.Link> = emptyList()
+        for ((wave, range) in FreeConfigPlan.stage2Waves(order.size).withIndex()) {
+            if (cancelled()) return null
+            val slice = order.slice(range)
+            stage("کانفیگ رایگان: آزمون واقعی ${slice.size} کانفیگ" + if (wave > 0) " (موج دوم)" else "")
+            ranked = scanTrace(ctx, slice, saved, cancelled)
+            if (ranked.isNotEmpty()) break
+        }
         if (ranked.isEmpty()) {
             if (!cancelled()) lastError = Err.note(Err.FreeNoneWorked, "کانفیگ رایگان: هیچ‌کدام خروجی ${FreeConfigPlan.title(saved)} ندادند")
             return null

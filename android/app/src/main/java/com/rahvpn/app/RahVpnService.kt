@@ -34,12 +34,13 @@ class RahVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                userWanted = false
+                userWanted = false; autoAttempts = 0; lastAutoAt = 0
                 if (State.status == State.S.Connecting || State.status == State.S.NoNetwork) { State.log(Err.note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); teardown("لغو شد") }
                 else teardown("قطع شد")
                 stopForegroundCompat(); stopSelf(); return START_NOT_STICKY
             }
             ACTION_CONNECT, ACTION_RECONNECT -> {
+                if (intent.action == ACTION_CONNECT) { autoAttempts = 0; lastAutoAt = 0 }   // اتصال دستی کاربر = بودجهٔ تازه
                 foreground("در حال اتصال…")
                 val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0))) { Mode.Auto }
                 userWanted = false; teardown(null); userWanted = true
@@ -59,7 +60,7 @@ class RahVpnService : VpnService() {
         if (!waitForNetwork(my)) return
         State.set(State.S.Connecting, "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…")
         State.log("نسخهٔ برنامه: $VERSION+${BuildConfig.GIT_SHA} • اندروید ${Build.VERSION.RELEASE} • ${Build.SUPPORTED_ABIS.firstOrNull()}")
-        Candidate.killStale(this)
+        // killStale داخل Candidate.race انجام و لاگ می‌شود؛ این‌جا تکرار نمی‌شود
         val region = if (mode == Mode.Psiphon) App.prefs(this).getString("psiphonRegion", "")?.takeIf { it.isNotEmpty() } else null
         if (region != null) State.log("کشور سایفون: ${MainActivity.regionName(region)}")
         val opts = App.methodOpts(this)
@@ -129,18 +130,22 @@ class RahVpnService : VpnService() {
         thread(isDaemon = true) { val ms = Latency.measure(w.port); TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }; if (my == gen) { State.ping = ms; State.changed(); State.log(if (ms >= 0) "تاخیر از داخل تونل: ${Latency.format(ms)}" else "تاخیر از داخل تونل: جواب نداد") } }
         watchNetwork(my, w)
         // نگهبان (هر ۵ ثانیه، Watchdog ویندوز): ۱) موتور زنده است؟ ۲) درخواست واقعی از تونل برای پینگ و وضعیت.
-        // اتصال دوبارهٔ خودکار حذف شده: اگر موتور بسته شد تونل تمیز بسته می‌شود؛ اگر تونل پاسخ نداد فقط در لاگ (E301) گفته می‌شود.
+        // مرگ پایدار داده/موتور خودش دوباره مسابقه می‌دهد (Plan.autoReconnect: حداکثر ۳ تلاش، فاصلهٔ ۶۰ ثانیه)؛
+        // کاربر لازم نیست دستی قطع/وصل کند. اتصال سالمِ بالای ۱۰ دقیقه بودجه را تازه می‌کند.
         var dead = 0; var dropNoted = false; var dropAt = 0L; var deadEngine = 0
+        val connectedAt = System.currentTimeMillis(); var budgetReset = false
         while (my == gen) {
             Thread.sleep(5000)
             // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
             if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
             if (my != gen) return
+            if (!budgetReset && System.currentTimeMillis() - connectedAt > 600_000) { budgetReset = true; autoAttempts = 0 }
             val okData = Trace.viaSocks(w.port, 4000) != null || Latency.measure(w.port, 4000) >= 0
             if (my != gen) return
             // قطع فقط با دو بررسی پیاپیِ «موتور مرده + داده رد نمی‌شود»؛ یک نمونهٔ لحظه‌ای اتصال سالم را نمی‌بندد
             deadEngine = Plan.deadEngineStreak(deadEngine, w.engineAlive, okData)
             if (deadEngine >= 2) {
+                if (tryAutoReconnect(mode, my, 6, Err.note(Err.EngineDied, w.name))) return
                 synchronized(this) { if (my != gen) return; userWanted = false; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
                 stopForegroundCompat(); stopSelf(); return
             }
@@ -157,12 +162,14 @@ class RahVpnService : VpnService() {
                 continue
             }
             State.ping = -1; State.changed()
-            if (++dead >= 3 && !dropNoted) {
+            dead++
+            if (dead >= 3 && !dropNoted) {
                 dropNoted = true; dropAt = System.currentTimeMillis() - 10_000
-                State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — اتصال دوبارهٔ خودکار انجام نمی‌شود؛ برای اتصال دوباره «قطع» و بعد «اتصال» را بزنید")
+                State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — اگر برنگردد، راه خودش دوباره مسابقه می‌دهد")
                 DropDiag.start(this, w.port) { State.log(it) }
                 thread(isDaemon = true) { if (!TelClient.dnsWorks()) TelClient.report(TelCodes.DnsFail, "system resolver via VPN, 3 s") } // 0.11.2: E314
             }
+            if (tryAutoReconnect(mode, my, dead, Err.note(Err.DeadTunnel, "روش ${w.name}"))) return
         }
     }
 
@@ -273,6 +280,20 @@ class RahVpnService : VpnService() {
     }
     private var netCb: ConnectivityManager.NetworkCallback? = null
 
+    /**
+     * اتصال دوبارهٔ خودکار نگهبان از همان مسیر اتصال موجود (ACTION_RECONNECT = teardown + مسابقهٔ تازه)،
+     * با نگهبان Plan.autoReconnect. true یعنی نسل تازه شروع شد و حلقهٔ نگهبان باید تمام شود.
+     */
+    private fun tryAutoReconnect(mode: Mode, my: Int, deadStreak: Int, why: String): Boolean {
+        if (my != gen || !userWanted) return false
+        val now = System.currentTimeMillis()
+        if (!Plan.autoReconnect(deadStreak, autoAttempts, if (lastAutoAt == 0L) Long.MAX_VALUE / 2 else now - lastAutoAt)) return false
+        autoAttempts++; lastAutoAt = now
+        State.log("$why — اتصال دوبارهٔ خودکار (تلاش $autoAttempts از ۳)…")
+        reconnect(this, mode)
+        return true
+    }
+
     private fun fail(my: Int, msg: String) {
         if (my != gen) return
         userWanted = false
@@ -337,6 +358,9 @@ class RahVpnService : VpnService() {
         const val ACTION_RECONNECT = "com.rahvpn.app.RECONNECT"
         const val ACTION_STOP = "com.rahvpn.app.STOP"
         const val EXTRA_MODE = "mode"
+        /** بودجهٔ اتصال دوبارهٔ خودکار نگهبان؛ با اتصال/قطع دستی کاربر صفر می‌شود و بین نسل‌ها می‌ماند. */
+        @Volatile var autoAttempts = 0
+        @Volatile var lastAutoAt = 0L
 
         private fun send(c: Context, action: String, mode: Mode? = null) {
             val i = Intent(c, RahVpnService::class.java).setAction(action)

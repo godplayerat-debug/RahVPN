@@ -157,4 +157,12 @@ class ModeUiPlanTest {
         assertTrue(ModeUiPlan.connectGate(Mode.Tor, false, false, 0, "manual", "")!!.contains("پل"))
         assertTrue(ModeUiPlan.connectGate(Mode.Tor, false, false, 0, "webtunnel", "obfs4 1.2.3.4:443 ABC")!!.contains("پل"))
     }
+
+    /** تراشه‌ها هرگز خاکستری نمی‌شوند: هنگام اتصال کلیک = انتخاب برای اتصال بعدی؛ دروازه فقط دکمهٔ اتصال است. */
+    @Test fun chipTapNeverGreyed() {
+        assertEquals(ModeUiPlan.ChipTap.Select, ModeUiPlan.chipTap(off = true, same = false))
+        assertEquals(ModeUiPlan.ChipTap.SelectForNext, ModeUiPlan.chipTap(off = false, same = false))
+        assertEquals(ModeUiPlan.ChipTap.Already, ModeUiPlan.chipTap(off = false, same = true))
+        assertEquals(ModeUiPlan.ChipTap.Already, ModeUiPlan.chipTap(off = true, same = true))
+    }
 }

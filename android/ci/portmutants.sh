@@ -42,7 +42,7 @@ mut ported-tun-needs-same-ip "$P" 's/ported -> loc.isNotEmpty()/ported -> traceI
 mut ported-tun-iran-allowed "$P" 's/!loc.equals("IR", true)/true/' 'ported -> loc.isNotEmpty() && true' PlanTest
 mut grace-cap-30 "$P" 's/coerceIn(5.0, 10.0)/coerceIn(10.0, 30.0)/' 'coerceIn(10.0, 30.0)' PlanTest
 mut dead-engine-one-sample "$P" 's/if (!engineAlive \&\& !dataOk) prev + 1 else 0/if (!engineAlive) prev + 2 else 0/' 'prev + 2' PlanTest
-mut masque-h3-delay-back "$P" 's/"masque-h3", "--masque", 10818)/"masque-h3", "--masque", 10818, 5)/' '"masque-h3", "--masque", 10818, 5)' PlanTest
+mut masque-h3-no-delay "$P" 's/"masque-h3", "--masque", 10818, 5)/"masque-h3", "--masque", 10818)/' '"masque-h3", "--masque", 10818)' PlanTest
 FC=android/app/src/main/java/com/rahvpn/app/FreeConfigPlan.kt
 mut free-exit-iran-ok "$FC" 's/return if (c == "") l != "IR" else l == c/return true/' 'return true' FreeConfigPlanTest
 mut free-mirror-raw-only "$FC" 's|https://cdn.jsdelivr.net/gh/|https://raw.githubusercontent.com/|' 'raw.githubusercontent.com/$REPO@$BRANCH' FreeConfigPlanTest
@@ -56,5 +56,35 @@ mut ghost-fastest-ignored "$G" 's/it.latencyMs ?: Int.MAX_VALUE/it.load + 100000
 mut ghost-unmeasured-fastest "$G" 's/it.latencyMs ?: Int.MAX_VALUE/it.latencyMs ?: 0/' 'it.latencyMs ?: 0' GhostPlanTest
 mut ghost-probe-explicit-fills "$G" 's/\.filter { it.server.cc == want }/.filter { true }/' 'filter { true }' GhostPlanTest
 mut free-reality-no-pbk "$FC" 's/if (pbk.isEmpty()) return null/if (false) return null/' 'if (false) return null' FreeConfigPlanTest
+# Field-test batch 2026-12-28: wave stagger, deadlines, hybrid/masque NAT64, psiphon
+# chain TUN verdict, psiphon config/dir/seed, route sniff, watchdog bounds, free-config
+# speed caps/waves/dedupe/DoH, official-site allowlist/success/download rules.
+mut masque-psiphon-deadline-90 "$P" 's/Mode.Masque, Mode.Psiphon -> 150/Mode.Masque, Mode.Psiphon -> 90/' 'Mode.Masque, Mode.Psiphon -> 90' PlanTest
+mut hybrid-nat64-masque-back "$P" 's/hybrid-wg-nat64-${gp.first}/hybrid-masque-nat64-${gp.first}/' 'hybrid-masque-nat64-${gp.first}' PlanTest
+mut hybrid-auto-peer-de "$P" 's/NAT64_PREFIXES\[1\]/NAT64_PREFIXES[0]/' 'NAT64_PREFIXES[0].second, true)}", ports[2]' PlanTest
+mut masque-nat64-no-wg-fallback "$P" 's/if (!wg \&\& sel == "nat64")/if (false)/' 'if (false) {' PlanTest
+mut warp-via-psiphon-no-delay "$P" 's/if (sel == "auto") 5 else 0/if (sel == "auto") 0 else 0/' 'if (sel == "auto") 0 else 0' PlanTest
+mut auto-ghost-no-delay "$P" 's/ghostSpec().copy(delay = 10)/ghostSpec().copy(delay = 0)/' 'ghostSpec().copy(delay = 0)' PlanTest
+mut auto-free-no-delay "$P" 's/"free").copy(delay = 12)/"free").copy(delay = 0)/' '"free").copy(delay = 0)' PlanTest
+mut auto-psiphon-chain-no-delay "$P" 's/"warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 8)/"warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 0)/' '10816, 0)' PlanTest
+mut auto-outline-psiphon-no-delay "$P" 's/if (m == auto \&\& branch == "psiphon") 6 else 0/if (m == auto \&\& branch == "psiphon") 0 else 0/' 'branch == "psiphon") 0 else 0' PlanTest
+mut psiphon-tun-needs-ip "$P" 's/psiphon -> loc.isNotEmpty()/psiphon -> traceIp == winnerIp \&\& loc.isNotEmpty()/' 'psiphon -> traceIp == winnerIp' PlanTest
+mut reverse-tun-no-warp "$P" 's/reverse -> isWarp \&\&/reverse -> true \&\&/' 'reverse -> true &&' PlanTest
+mut psiphon-pool-small "$P" 's/ConnectionWorkerPoolSize\\": 30/ConnectionWorkerPoolSize\\": 3/' 'ConnectionWorkerPoolSize\": 3' PlanTest
+mut psiphon-dir-not-shared "$P" 's/"hybrid-warp-via-psiphon" -> "warp-via-psiphon"/"hybrid-warp-via-psiphon" -> "hybrid-warp-via-psiphon"/' '"hybrid-warp-via-psiphon" -> "hybrid-warp-via-psiphon"' PlanTest
+mut psiphon-seed-overwrites "$P" 's/name == "psiphon-cdn" \&\& targetEmpty/name == "psiphon-cdn"/' 'Boolean = name == "psiphon-cdn"' PlanTest
+mut route-sniff-on "$P" 's/"AETHER_ROUTE_SNIFF" to "0"/"AETHER_ROUTE_SNIFF" to "1"/' '"AETHER_ROUTE_SNIFF" to "1"' PlanTest
+mut watchdog-no-cap "$P" 's/attempts < 3/attempts < 99/' 'attempts < 99' PlanTest
+mut watchdog-one-sample "$P" 's/deadStreak >= 6/deadStreak >= 1/' 'deadStreak >= 1' PlanTest
+mut free-fetch-wait-all "$FC" 's/listsReady >= FETCH_ENOUGH_LISTS/listsReady >= 999/' 'listsReady >= 999' FreeConfigPlanTest
+mut free-stage1-wait-all "$FC" 's/handshakes >= STAGE1_ENOUGH/handshakes >= 9999/' 'handshakes >= 9999' FreeConfigPlanTest
+mut free-stage2-one-wave "$FC" 's/if (sortedCount > STAGE2_COUNT)/if (false)/' 'return if (false) listOf(first' FreeConfigPlanTest
+mut free-hostport-dupes "$FC" 's/seenHostPort.add(link.host.lowercase() + ":" + link.port)/true/' 'seen.add(link.key) && true' FreeConfigPlanTest
+mut free-dns-plain "$FC" 's|https://1.1.1.1/dns-query|1.1.1.1|' '1.1.1.1\",\"https://8.8.8.8' FreeConfigPlanTest
+OS=android/app/src/main/java/com/rahvpn/app/OfficialSitePlan.kt
+mut site-allowlist-open "$OS" 's/return HOSTS\[site\].orEmpty().any/return true || HOSTS[site].orEmpty().any/' 'return true || HOSTS[site]' OfficialSitePlanTest
+mut site-http-allowed "$OS" 's/if (!u.scheme.equals("https", true)) null/if (false) null/' 'if (false) null else u.host' OfficialSitePlanTest
+mut fenix-success-no-state "$OS" 's/return "code" in params \&\& "state" in params/return "code" in params/' 'return "code" in params' OfficialSitePlanTest
+mut download-any-file "$OS" 's/if (!name.endsWith(".conf")) return false/if (false) return false/' 'if (false) return false' OfficialSitePlanTest
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

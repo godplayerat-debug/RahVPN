@@ -61,8 +61,9 @@ class Proc(private val argv: List<String>, workDir: File, logFile: File, append:
 
     init {
         val pb = ProcessBuilder(argv).directory(workDir).redirectErrorStream(true)
-        // aether پایه‌ای را که دو بار پشت‌سرهم زود قطع شده ۳۰۰ ثانیه کنار می‌گذارد؛ بعد از برگشت شبکه همان پایه‌ها تنها راه‌های باز هستند
-        pb.environment()["AETHER_WG_ENDPOINT_COOLDOWN_SECS"] = "20"
+        // aether پایه‌ای را که دو بار پشت‌سرهم زود قطع شده ۳۰۰ ثانیه کنار می‌گذارد؛ بعد از برگشت شبکه همان پایه‌ها تنها راه‌های باز هستند.
+        // AETHER_ROUTE_SNIFF=0: sniff مسیر خاموش (فشار/کندی بی‌دلیل در تست میدانی).
+        for ((k, v) in Plan.ENGINE_ENV) pb.environment()[k] = v
         process = pb.start()
         process.outputStream.close()
         val p = process
@@ -153,6 +154,8 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     private val lib = ctx.applicationInfo.nativeLibraryDir
     private val workDir = ctx.filesDir
     private val idDir = File(ctx.filesDir, "id/$name").apply { mkdirs() }.path
+    /** پوشهٔ دادهٔ Psiphon (ممکن است با روش هم‌خانواده شریک باشد: Plan.psiphonDirKey). */
+    private val psiphonDir = File(ctx.filesDir, "id/${Plan.psiphonDirKey(name)}/psiphon").apply { mkdirs() }.path
     private val logs = File(ctx.filesDir, "logs").apply { mkdirs() }
     private val argv: List<String>?
     private val helperArgv: List<String>?
@@ -188,8 +191,12 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 // با --psiphon پروکسی خروجی خارجی روی --psiphon-bind است (= port)؛ تونل خود aether روی port+10
                 val chained = "--psiphon" in spec.args.split(" ")
                 // WARP از داخل Psiphon (--psiphon-reverse): تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک 1821)
-                val ps = if (!psiphon) emptyList() else listOf("--psiphon-bin", "$lib/libpsiphon.so", "--psiphon-dir", "$id/psiphon") +
-                    (if (chained) listOf("--psiphon-bind", "127.0.0.1:$port") else listOf("--psiphon-config", dnsConfig(ctx, id))) +
+                // --psiphon-config همیشه هست (حتی زنجیره‌ای warp-psiphon/wg-psiphon): بدون آن psiphon-tunnel-core
+                // در اندروید DNS ندارد و زنجیره هرگز وصل نمی‌شد (تست میدانی: WARP در Psiphon خراب بود)
+                seedPsiphonDir()
+                val ps = if (!psiphon) emptyList() else listOf("--psiphon-bin", "$lib/libpsiphon.so", "--psiphon-dir", psiphonDir,
+                    "--psiphon-config", dnsConfig(ctx, id)) +
+                    (if (chained) listOf("--psiphon-bind", "127.0.0.1:$port") else emptyList()) +
                     (if (spec.reverse) listOf("--psiphon-bind", "127.0.0.1:${port + 100}") else emptyList()) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList())
                 argv = listOf("$lib/libaether.so") + spec.args.split(" ").filter { it.isNotEmpty() } + ps +
@@ -203,7 +210,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                     listOf("-cache", "$id/strategy", "-find-timeout", "75s") + spec.engineArgs.split(" ").filter { it.isNotEmpty() } +
                     (if (direct) listOf("-ciadpi", "$lib/libciadpi.so") else emptyList())
                 argv = if (!psiphon) null else listOf("$lib/libaether.so", "--psiphon-only", "--psiphon-bin", "$lib/libpsiphon.so",
-                    "--psiphon-config", dnsConfig(ctx, id), "--upstream", "socks5://127.0.0.1:$helperPort", "--psiphon-dir", "$id/psiphon") +
+                    "--psiphon-config", dnsConfig(ctx, id), "--upstream", "socks5://127.0.0.1:$helperPort", "--psiphon-dir", psiphonDir) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList()) +
                     aetherTail(port, "-4", "--quick-reconnect")
                 warps = null; upstream = null
@@ -227,6 +234,22 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         }
     }
 
+    /** psiphon-cdn از دادهٔ آموخته‌شدهٔ psiphon بذر می‌گیرد، فقط اگر پوشهٔ خودش خالی است. */
+    private fun seedPsiphonDir() {
+        try {
+            val target = File(psiphonDir)
+            if (!Plan.shouldSeedPsiphon(name, target.listFiles().isNullOrEmpty())) return
+            val src = File(ctx.filesDir, "id/psiphon/psiphon")
+            if (!src.isDirectory) return
+            src.walkTopDown().forEach { f ->
+                if (f.isFile) {
+                    val dst = File(target, f.relativeTo(src).path)
+                    if (!dst.exists()) { dst.parentFile?.mkdirs(); f.copyTo(dst) }
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
     private fun logFile(n: String) = File(logs, "$n.log")
     val logName get() = when (spec.kind) {
         Spec.Kind.Tor -> "tor"; Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg -> "xray-$name"
@@ -248,9 +271,13 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     }
 
     /** اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند. */
-    fun run(): Boolean = when (spec.kind) {
-        Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg()
-        else -> if (outline) runRah() else runAether()
+    fun run(): Boolean {
+        // تأخیر موجی مسابقهٔ خودکار/خارجی برای همهٔ موتورها (aether/rah/xray) یک‌جا اعمال می‌شود
+        if (spec.delay > 0) { stage = "در صف (موج بعد)"; sleepUnlessCancelled(spec.delay * 1000L); if (cancelled) return false }
+        return when (spec.kind) {
+            Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg()
+            else -> if (outline) runRah() else runAether()
+        }
     }
 
     /** Tor: TorRunner پل‌ها را از تنظیمات می‌خواند و SOCKS را روی TorPlan.PORT (10880) می‌دهد؛ trace سالم = برنده. */
@@ -394,11 +421,11 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             pending.remove(c)
             if (!ok) continue
             if (c.trace?.loc?.equals("IR", ignoreCase = true) != true) {
-                ups.forEach { if (it !== c) it.dispose() }; return c
+                disposeAllParallel(ups.filter { it !== c }); return c
             }
             if (iranFallback == null) { iranFallback = c; graceEnd = now + 15_000 }
         }
-        ups.forEach { if (it !== iranFallback) it.dispose() }
+        disposeAllParallel(ups.filter { it !== iranFallback })
         if (cancelled) { iranFallback?.dispose(); return null }
         return iranFallback
     }
@@ -406,7 +433,6 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     private fun runAether(): Boolean {
         val t0 = System.currentTimeMillis(); var irHits = 0; var restarts = 0
         try {
-            if (spec.delay > 0) sleepUnlessCancelled(spec.delay * 1000L)
             if (!spawn()) return false
             while (!cancelled && System.currentTimeMillis() - t0 < 180_000) {
                 sleepUnlessCancelled(1500)
@@ -575,7 +601,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         } catch (_: Exception) { }
         dns.addAll(listOf("1.1.1.1", "8.8.8.8", "9.9.9.9"))
         val f = File(id, "psiphon-dns.json")
-        f.writeText("{\"DNSResolverAlternateServers\": [" + dns.distinct().joinToString(",") { "\"$it\"" } + "]}")
+        f.writeText(Plan.psiphonConfigJson(dns))
         return f.path
     }
 
@@ -617,6 +643,12 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     }
 
     companion object {
+        /** بستن موازی بازنده‌های مسابقه: killTree هر کدام تا چند ثانیه صبر دارد و پشت‌سرهم یعنی تأخیر محسوس. */
+        fun disposeAllParallel(list: List<Candidate>) {
+            val ts = list.map { c -> thread(isDaemon = true, name = "dispose-${c.name}") { try { c.dispose() } catch (_: Throwable) { } } }
+            ts.forEach { it.join(10_000) }
+        }
+
         const val HYBRID_PORT = 10860; const val HYBRID_GOOGLE_PORT = 10862
         val HYBRID_WARP_PORTS = intArrayOf(10864, 10866)
         /**
@@ -633,13 +665,13 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
 
         /**
          * روش‌های ۰٫۱۳ که واقعاً تنظیم شده‌اند و می‌توانند در «خودکار»/«خروجی غیرایرانی» مسابقه بدهند:
-         * ورود فنیکس/Ghostunnel ذخیره‌شده، یا کانفیگ رایگان ذخیره‌شده. خطای هر فروشگاه = تنظیم‌نشده (مسابقه ادامه دارد).
+         * ورود فنیکس/Ghostunnel ذخیره‌شده. کانفیگ رایگان همیشه در خودکار هست. خطای هر فروشگاه = تنظیم‌نشده (مسابقه ادامه دارد).
          */
         fun configuredModes(ctx: Context): Set<Mode> {
             val s = HashSet<Mode>()
             try { if (FenixNet.signedIn(ctx)) s.add(Mode.Fenix) } catch (_: Exception) { }
             try { if (GhostNet.signedIn(ctx)) s.add(Mode.Ghost) } catch (_: Exception) { }
-            try { if (WgStore.configs(ctx, WgConfigPlan.Source.Free).isNotEmpty()) s.add(Mode.FreeConfig) } catch (_: Exception) { }
+            // کانفیگ رایگان همیشه در خودکار هست (خودش می‌گیرد)؛ این‌جا فقط روش‌های حسابی‌اند
             return s
         }
 
@@ -751,9 +783,17 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 log("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.")
             if (all.any { it.nat64 && !it.outline } && !v6)
                 log("⚠ " + Err.note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"))
-            log("اجرای هم‌زمان ${all.size} روش (حالت ${mode.name}${if (freshScan) "، اسکن تازه" else ""}): ${all.joinToString("، ") { it.name }}")
+            log("اجرای هم‌زمان ${all.size} روش (حالت ${mode.name}${if (freshScan) "، اسکن تازه" else ""}): " +
+                all.joinToString("، ") { it.name + if (it.spec.delay > 0) " (+${it.spec.delay}s)" else "" })
             val q = LinkedBlockingQueue<Pair<Candidate, Boolean>>()
-            all.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") { q.put(c to try { c.run() } catch (_: Throwable) { false }) } }
+            val raceT0 = System.currentTimeMillis()
+            all.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") {
+                log("▶ ${c.name} شروع شد (${(System.currentTimeMillis() - raceT0) / 1000}s از شروع مسابقه" +
+                    if (c.spec.delay > 0) "، موج +${c.spec.delay}s" else "") + ")")
+                val ok = try { c.run() } catch (_: Throwable) { false }
+                if (ok) log("⏱ ${c.name} اولین موفقیت در ${(System.currentTimeMillis() - raceT0) / 1000}s (خود روش ${c.tookMs / 1000}s)")
+                q.put(c to ok)
+            } }
             val pending = all.toMutableList()
             var winner: Candidate? = null; var fallback: Candidate? = null
             var graceEnd = Long.MAX_VALUE
@@ -790,7 +830,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 }
             }
             if (winner == null) winner = fallback
-            all.forEach { if (it !== winner) it.dispose() }
+            disposeAllParallel(all.filter { it !== winner })
             if (cancelled()) { winner?.dispose(); return null }
             return winner
         }

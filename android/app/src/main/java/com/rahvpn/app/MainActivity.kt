@@ -188,7 +188,13 @@ class MainActivity : Activity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(12), 0, dp(12), 0) }
             for (i in rowIdx) {
                 val (g, name) = CHIPS[i]
-                val c = MethodChip(this, g, name, i).apply { setOnClickListener { if (State.status == State.S.Off) selectMode(i, true) } }
+                val c = MethodChip(this, g, name, i).apply { setOnClickListener {
+                    when (ModeUiPlan.chipTap(State.status == State.S.Off, i == modeIdx)) {
+                        ModeUiPlan.ChipTap.Select -> selectMode(i, true)
+                        ModeUiPlan.ChipTap.SelectForNext -> { selectMode(i, true); toast("«${MODES[i]}» برای اتصال بعدی انتخاب شد؛ اتصال فعلی دست نخورده ماند") }
+                        ModeUiPlan.ChipTap.Already -> if (State.status != State.S.Off) toast("«${MODES[i]}» انتخاب شده است؛ منوی تنظیماتش پایین صفحه است")
+                    }
+                } }
                 chips.add(c); row.addView(c, LinearLayout.LayoutParams(0, dp(96), 1f))
             }
             repeat(3 - rowIdx.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(96), 1f)) }
@@ -289,7 +295,7 @@ class MainActivity : Activity() {
         // روش‌های تازهٔ ۰٫۱۳: خلاصهٔ حساب/کانفیگ؛ زدن هر ردیف همان روش را در خانه باز می‌کند (بخش تنظیماتش زیر تراشه‌هاست)
         for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig)) {
             row(MODES[m.ordinal], modeHint(m)) {
-                if (State.status == State.S.Off) selectMode(m.ordinal, true)
+                selectMode(m.ordinal, true)
                 show(0)
             }
             val hint = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
@@ -559,11 +565,11 @@ class MainActivity : Activity() {
             }
         } else infoRow(FenixPlan.SIGN_IN_WARNING, AMBER)
         actionRow(if (signed) "افزودن حساب فایرفاکس دیگر" else FenixPlan.SIGN_IN_BUTTON,
-            "صفحهٔ ورود موزیلا در مرورگر باز می‌شود (با رمز یا Continue with Google)؛ بعد نشانی صفحهٔ موفقیت را این‌جا بچسبانید. مهلت ورود: ${FenixPlan.SIGN_IN_TIMEOUT_TEXT}") {
-            if (needOff()) { open(FenixNet.signInUrl(this)); State.log("صفحهٔ ورود موزیلا باز شد؛ بعد از ورود نشانی صفحهٔ موفقیت را در راه بچسبانید") }
+            "صفحهٔ رسمی موزیلا داخل راه باز می‌شود (با رمز یا Continue with Google) و بعد از ورود خودکار برمی‌گردید. مهلت ورود: ${FenixPlan.SIGN_IN_TIMEOUT_TEXT}") {
+            startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.Fenix, FenixNet.signInUrl(this)))
+            State.log("صفحهٔ رسمی ورود موزیلا داخل راه باز شد")
         }
-        actionRow("چسباندن نشانی صفحهٔ موفقیت", "نشانی کامل صفحه‌ای که موزیلا بعد از ورود نشان می‌دهد (با code=) این‌جا چسبانده می‌شود") {
-            if (!needOff()) return@actionRow
+        actionRow("چسباندن نشانی صفحهٔ موفقیت (راه پشتیبان)", "اگر با مرورگر خارجی وارد شدید، نشانی کامل صفحهٔ موفقیت موزیلا (با code=) این‌جا چسبانده می‌شود") {
             val f = input("https://accounts.firefox.com/oauth/success/…?code=…")
             formDialog("ورود فینیکس", null, listOf(f), "ورود") {
                 val pasted = f.text.toString()
@@ -608,8 +614,7 @@ class MainActivity : Activity() {
         infoRow(ModeUiPlan.accountLine("Ghostunnel", signed, ghostQuota), if (signed) GREEN else DIM)
         if (signed) infoRow("سهمیه: ${ModeUiPlan.quotaLine(ghostQuota)}")
         else infoRow("Ghostunnel در ایران مستقیم فیلتر است؛ اول یک روش با خروجی غیرایرانی را وصل کنید، بعد وارد شوید. رمز ذخیره نمی‌شود.", AMBER)
-        if (!signed) actionRow("ورود به حساب Ghostunnel", "ایمیل، رمز و کد دومرحله‌ای (اگر دارید)") {
-            if (!needOff()) return@actionRow
+        if (!signed) actionRow("ورود به حساب Ghostunnel", "ایمیل، رمز و کد دومرحله‌ای (اگر دارید)؛ هنگام اتصال با خروجی غیرایرانی هم می‌شود") {
             val email = input("email@example.com"); val pass = input("رمز", password = true); val otp = input("کد دومرحله‌ای (اگر دارید)")
             otp.inputType = InputType.TYPE_CLASS_NUMBER
             val show = CheckBox(this).apply {
@@ -661,9 +666,12 @@ class MainActivity : Activity() {
         val configs = WgStore.configs(this, source)
         infoRow(ModeUiPlan.importSummary(configs.size, configs.map { it.country }),
             if (configs.isEmpty()) AMBER else GREEN)
-        source.officialSite?.let { site ->
-            actionRow("باز کردن سایت رسمی $service",
-                "در سایت رسمی با حساب خودتان وارد شوید و کانفیگ WireGuard کشور دلخواه را بگیرید؛ بعد این‌جا واردش کنید") { open(site) }
+        source.officialSite?.let {
+            actionRow("ورود و گرفتن کانفیگ از سایت رسمی $service",
+                "سایت رسمی داخل راه باز می‌شود؛ با حساب خودتان وارد شوید و کانفیگ WireGuard کشور دلخواه را دانلود کنید تا خودش وارد شود") {
+                val sitePlan = OfficialSitePlan.Site.of(source.id)
+                if (sitePlan != null) startActivity(OfficialSiteActivity.intent(this, sitePlan))
+            }
         }
         if (source == WgConfigPlan.Source.Free) {
             infoRow("کانفیگ‌ها خودکار از فهرست عمومی کشورها گرفته و اسکن می‌شوند؛ حساب لازم نیست. کانفیگ وارداتی فقط پشتیبان است.", GREEN)
@@ -674,7 +682,6 @@ class MainActivity : Activity() {
             }
         }
         actionRow("وارد کردن کانفیگ از فایل", "فایل .conf کانفیگ WireGuard") {
-            if (!needOff()) return@actionRow
             pendingImport = source
             try {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
@@ -682,7 +689,6 @@ class MainActivity : Activity() {
             } catch (_: Exception) { toast("برنامه‌ای برای انتخاب فایل پیدا نشد") }
         }
         actionRow("چسباندن متن کانفیگ", "متن کامل کانفیگ WireGuard (بخش‌های [Interface] و [Peer])") {
-            if (!needOff()) return@actionRow
             val f = input("[Interface]\nPrivateKey = …", multiline = true)
             formDialog("وارد کردن کانفیگ $service", null, listOf(f), "وارد کردن") {
                 val text = f.text.toString()
@@ -759,7 +765,7 @@ class MainActivity : Activity() {
         if (i.getBooleanExtra("autoconnect", false) && State.status == State.S.Off) { i.removeExtra("autoconnect"); connect() }
     }
 
-    override fun onResume() { super.onResume(); State.listen(refresh); render(); lastRx = -1; ui.removeCallbacks(tick); ui.post(tick) }
+    override fun onResume() { super.onResume(); State.listen(refresh); if (::optBox.isInitialized) updateMode(); render(); lastRx = -1; ui.removeCallbacks(tick); ui.post(tick) }
     override fun onPause() { ui.removeCallbacks(tick); State.unlisten(refresh); super.onPause() }
 
     private fun toggle() { if (State.status == State.S.Off) connect() else RahVpnService.stop(this) }
@@ -868,8 +874,8 @@ class MainActivity : Activity() {
         val err = State.error
         errLine.visibility = if (err != null && State.status == State.S.Off) View.VISIBLE else View.GONE
         errLine.text = err ?: ""
-        val idle = State.status == State.S.Off
-        chips.forEach { it.isEnabled = idle }; region.isEnabled = idle
+        // تراشه‌ها و انتخاب کشور همیشه فعال‌اند (منوها هنگام اتصال هم در دسترس‌اند)؛ خاکستری فقط دکمهٔ اتصال است
+        chips.forEach { it.isEnabled = true }; region.isEnabled = true
         renderSplit()
         logView.text = synchronized(State.logs) { if (State.logs.isEmpty()) "هنوز گزارشی نیست؛ بعد از اتصال اینجا پر می‌شود." else State.logs.joinToString("\n") }
         if (tab == 1) logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
@@ -912,7 +918,8 @@ class MainActivity : Activity() {
         val r = State.remote ?: return
         when {
             r.deprecated -> {
-                orb.isEnabled = false; showBanner("این نسخه منسوخ شده؛ برای دریافت نسخهٔ جدید بزنید", r.download)
+                if (State.status == State.S.Off) orb.isEnabled = false
+                showBanner("این نسخه منسوخ شده؛ برای دریافت نسخهٔ جدید بزنید", r.download)
                 sub.text = r.deprecatedMsg ?: "این نسخه دیگر پشتیبانی نمی‌شود."
                 if (!App.seen(this, "dep-$VERSION")) dialog("rah vpn", (r.deprecatedMsg ?: "این نسخه منسوخ شده است.") + "\n\n" + r.download)
                 return

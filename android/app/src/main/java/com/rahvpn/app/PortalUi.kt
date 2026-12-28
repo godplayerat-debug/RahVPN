@@ -237,6 +237,14 @@ object ModeUiPlan {
         else -> null
     }
 
+    /** کلیک تراشهٔ روش: تراشه‌ها هرگز خاکستری/غیرفعال نمی‌شوند؛ هنگام اتصال، انتخاب برای اتصال بعدی است و اتصال فعلی دست نمی‌خورد. */
+    enum class ChipTap { Select, SelectForNext, Already }
+    fun chipTap(off: Boolean, same: Boolean): ChipTap = when {
+        same -> ChipTap.Already
+        off -> ChipTap.Select
+        else -> ChipTap.SelectForNext
+    }
+
     // ───── متن حساب/سهمیه ─────
     /** خط حساب: وارد شده/نشده + سهمیه اگر خوانده شده باشد. */
     fun accountLine(service: String, signedIn: Boolean, quota: String?): String =
@@ -426,7 +434,8 @@ class MethodChip(c: Context, val glyph: Glyph, val label: String, val index: Int
     private val path = Path()
 
     init { isClickable = true; isFocusable = true; contentDescription = "روش $label" }
-    override fun setEnabled(enabled: Boolean) { super.setEnabled(enabled); alpha = if (enabled || chosen) 1f else 0.45f }
+    // تراشهٔ روش هرگز خاکستری نمی‌شود (حتی هنگام اتصال یا بدون حساب)؛ خاکستری فقط دکمهٔ اتصال است
+    override fun setEnabled(enabled: Boolean) { super.setEnabled(enabled); alpha = 1f }
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density

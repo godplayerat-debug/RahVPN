@@ -109,5 +109,34 @@ class FreeConfigPlanTest {
         assertFalse(eng.contains("\"tag\":\"f-4\""))   // بهترین + ۳ پشتیبان
         assertEquals(1, FreeConfigPlan.cost(0)); assertEquals(16, FreeConfigPlan.cost(3))
         assertFalse(FreeConfigPlan.outboundOf(links[0], "f-0").contains("\"TAG\""))
+        // DNS رمزشده (DoH) در اسکن و موتور، نه DNS سادهٔ شبکه
+        assertTrue(scan.contains("https://1.1.1.1/dns-query")); assertTrue(eng.contains("https://8.8.8.8/dns-query"))
+    }
+
+    /** سرعت: سقف انتظار دریافت/مرحلهٔ ۱، موج دوم مرحلهٔ ۲، حذف تکراری host:port در استخر. */
+    @Test fun speedCapsWavesAndHostPortDedupe() {
+        // خودکار: ۲۰ فهرست یا ۱۲ ثانیه کافی است؛ کشور صریح صبر کامل
+        assertFalse(FreeConfigPlan.fetchDone(false, 19, 66, 11_999))
+        assertTrue(FreeConfigPlan.fetchDone(false, 20, 66, 0))
+        assertTrue(FreeConfigPlan.fetchDone(false, 3, 66, 12_000))
+        assertFalse(FreeConfigPlan.fetchDone(true, 0, 1, 60_000))
+        assertTrue(FreeConfigPlan.fetchDone(true, 1, 1, 0))
+        // مرحلهٔ ۱: ۶۴ دست‌دهی یا ۸ ثانیه
+        assertFalse(FreeConfigPlan.stage1Done(63, 100, 300, 7_999))
+        assertTrue(FreeConfigPlan.stage1Done(64, 100, 300, 0))
+        assertTrue(FreeConfigPlan.stage1Done(2, 100, 300, 8_000))
+        assertTrue(FreeConfigPlan.stage1Done(0, 300, 300, 0))
+        // موج‌های مرحلهٔ ۲
+        assertEquals(emptyList<IntRange>(), FreeConfigPlan.stage2Waves(0))
+        assertEquals(listOf(0 until 10), FreeConfigPlan.stage2Waves(10))
+        assertEquals(listOf(0 until 32, 32 until 64), FreeConfigPlan.stage2Waves(64))
+        assertEquals(listOf(0 until 32, 32 until 40), FreeConfigPlan.stage2Waves(40))
+        // یک host:port با چند کانفیگ فقط یک جای استخر می‌گیرد
+        val dup = FreeConfigPlan.parseAll(
+            "vless://u1@same.example:443#a\nvless://u2@same.example:443#b\ntrojan://p@same.example:443#c\nvless://u@other.example:443#d\n")
+        assertEquals(4, dup.size)
+        val pool = FreeConfigPlan.interleave(listOf(dup), 10)
+        assertEquals(2, pool.size)
+        assertEquals(setOf("same.example", "other.example"), pool.map { it.host }.toSet())
     }
 }

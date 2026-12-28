@@ -25,6 +25,13 @@ object FreeConfigPlan {
     const val CACHE_FRESH_SEC = 30 * 60L
     const val MIRROR_STAGGER_MS = 1500
     const val NO_CACHE_FETCH_MS = 9000
+    // سرعت (تست میدانی: ۴۶ ثانیه برای ۲۰۷۶ کانفیگ/۶۵ فهرست): در خودکار منتظر همهٔ فهرست‌ها نمی‌مانیم
+    const val FETCH_ENOUGH_LISTS = 20
+    const val FETCH_WAIT_MS = 12_000L
+    const val STAGE1_ENOUGH = 64
+    const val STAGE1_WAIT_MS = 8_000L
+    /** DNS رمزشدهٔ ایکس‌ری اسکن/موتور؛ DNS سادهٔ شبکه در ایران جعلی/کند است. */
+    const val DNS_JSON = "{\"servers\":[\"https://1.1.1.1/dns-query\",\"https://8.8.8.8/dns-query\",\"1.1.1.1\"]}"
     const val OBSERVE_URL = "https://www.gstatic.com/generate_204"
     const val OBSERVE_INTERVAL = "10s"
 
@@ -89,7 +96,8 @@ object FreeConfigPlan {
      */
     fun interleave(lists: List<List<Link>>, cap: Int = POOL_CAP): List<Link> {
         if (cap <= 0) return emptyList()
-        val seen = HashSet<String>(); val out = ArrayList<Link>(minOf(cap, lists.sumOf { it.size }))
+        val seen = HashSet<String>(); val seenHostPort = HashSet<String>()
+        val out = ArrayList<Link>(minOf(cap, lists.sumOf { it.size }))
         var i = 0
         while (out.size < cap) {
             var any = false
@@ -97,7 +105,8 @@ object FreeConfigPlan {
                 if (i < l.size) {
                     any = true
                     val link = l[i]
-                    if (seen.add(link.key)) { out.add(link); if (out.size >= cap) return out }
+                    // یک سرور با چند کانفیگ/نام نباید چند جای استخر اسکن را بگیرد
+                    if (seen.add(link.key) && seenHostPort.add(link.host.lowercase() + ":" + link.port)) { out.add(link); if (out.size >= cap) return out }
                 }
             }
             if (!any) break
@@ -124,6 +133,25 @@ object FreeConfigPlan {
         if (l.length != 2 || l == "XX" || l == "T1") return false
         val c = country(saved)
         return if (c == "") l != "IR" else l == c
+    }
+
+    /**
+     * دریافت فهرست‌ها تمام‌شده حساب شود؟ کشور صریح: صبر کامل تا همهٔ فایل‌ها (یکی است).
+     * خودکار: با ۲۰ فهرست رسیده یا ۱۲ ثانیه، اسکن شروع می‌شود؛ بقیه در پس‌زمینه کش می‌شوند.
+     */
+    fun fetchDone(explicitCountry: Boolean, listsReady: Int, listsTotal: Int, elapsedMs: Long): Boolean =
+        listsReady >= listsTotal || !explicitCountry && (listsReady >= FETCH_ENOUGH_LISTS || elapsedMs >= FETCH_WAIT_MS)
+
+    /** مرحلهٔ ۱ (دست‌دهی) زود تمام شود: ۶۴ دست‌دهی موفق یا ۸ ثانیه کافی است؛ منتظر کندترین‌ها نمی‌مانیم. */
+    fun stage1Done(handshakes: Int, completed: Int, total: Int, elapsedMs: Long): Boolean =
+        completed >= total || handshakes >= STAGE1_ENOUGH || elapsedMs >= STAGE1_WAIT_MS
+
+    /** موج‌های مرحلهٔ ۲: اول ۳۲ تای برتر؛ اگر همه شکست خوردند، ۳۲ تای بعدی (نه شروع از صفر). */
+    fun stage2Waves(sortedCount: Int): List<IntRange> {
+        if (sortedCount <= 0) return emptyList()
+        val first = 0 until minOf(STAGE2_COUNT, sortedCount)
+        return if (sortedCount > STAGE2_COUNT) listOf(first, STAGE2_COUNT until minOf(2 * STAGE2_COUNT, sortedCount))
+               else listOf(first)
     }
 
     // ───── لینک‌ها ─────
@@ -376,7 +404,7 @@ object FreeConfigPlan {
 
     /** ایکس‌ری اسکن مرحلهٔ ۲: برای هر کانفیگ یک SOCKS ورودی (basePort+i) به outbound خودش. */
     fun scanConfig(links: List<Link>, basePort: Int): String {
-        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},\"inbounds\":[")
+        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":" + DNS_JSON + ",\"inbounds\":[")
         sb.append(links.mapIndexed { i, _ -> "{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":${basePort + i},\"settings\":{\"udp\":false},\"tag\":\"in-$i\"}" }.joinToString(","))
         sb.append("],\"outbounds\":[").append(links.mapIndexed { i, l -> outboundOf(l, "s-$i") }.joinToString(","))
         sb.append("],\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[")
@@ -391,7 +419,7 @@ object FreeConfigPlan {
     /** موتور اتصال: SOCKS روی port → balancer روی بهترین (f-0) و پشتیبان‌های گرم. */
     fun engineConfig(ranked: List<Link>, port: Int): String {
         val use = ranked.take(1 + BACKUPS)
-        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},")
+        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":" + DNS_JSON + ",")
         sb.append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":$port,\"settings\":{\"udp\":true},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"],\"routeOnly\":true},\"tag\":\"socks-in\"}],")
         sb.append("\"outbounds\":[").append(use.mapIndexed { i, l -> outboundOf(l, "f-$i") }.joinToString(",")).append("],")
         sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"balancerTag\":\"free\"}],")

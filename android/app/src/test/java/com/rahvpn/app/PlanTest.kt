@@ -55,6 +55,7 @@ class PlanTest {
     @Test fun deadlines() {
         assertEquals(180, Plan.deadline(Mode.Direct)); assertEquals(180, Plan.deadline(Mode.Outline))
         assertEquals(150, Plan.deadline(Mode.Hybrid)); assertEquals(90, Plan.deadline(Mode.Gool))
+        assertEquals(150, Plan.deadline(Mode.Masque)); assertEquals(150, Plan.deadline(Mode.Psiphon))   // تست میدانی: ۹۰ ثانیه برای این دو کم بود
     }
 
     // ── v0.11.0: راه خروج دستی هر حالت ──
@@ -75,7 +76,7 @@ class PlanTest {
         // انتخاب صریح NAT64 حتی بدون IPv6 اجرا می‌شود (هشدار E105 در لاگ)
         assertEquals(listOf("wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk"), names(Mode.WireGuard, false, o("wg.route" to "nat64")))
         val m = Plan.specs(Mode.Masque, false, null, o("masque.route" to "nat64"))
-        assertTrue(m.all { it.nat64 && it.args.startsWith("--masque --h2 --peer [") && it.args.endsWith(":443") })
+        assertTrue(m.take(3).all { it.nat64 && it.args.startsWith("--masque --h2 --peer [") && it.args.endsWith(":443") })
         val p = Plan.specs(Mode.WireGuard, false, null, o("wg.route" to "psiphon", "wg.region" to "DE")).single()
         assertEquals("--masque --h2 --psiphon-reverse", p.args)   // WireGuard (UDP) از Psiphon (TCP) رد نمی‌شود → MASQUE h2
         assertTrue(p.reverse && p.psiphon && p.foreign); assertEquals("DE", p.region)
@@ -97,7 +98,14 @@ class PlanTest {
         assertEquals(listOf("hybrid-wg", "hybrid-masque"), d.warps.map { it.name }); assertEquals(null, d.upstream)   // پیش‌فرض = رفتار قبلی
         assertEquals(listOf(10864, 10866, 10868), Plan.hybrid(true, MethodOpts()).warps.map { it.port })               // خودکار + IPv6: WireGuard روی NAT64
         assertEquals(2, Plan.hybrid(true, o("hybrid.warp" to "direct")).warps.size)
-        assertTrue(Plan.hybrid(false, o("hybrid.warp" to "nat64")).warps.all { it.nat64 && "--peer [" in it.args })
+        // NAT64 هیبرید: هر سه دروازه WireGuard (MASQUE روی NAT64 وصل نمی‌شود)، پورت‌های 10864/66/68
+        val hn = Plan.hybrid(false, o("hybrid.warp" to "nat64")).warps
+        assertEquals(listOf("hybrid-wg-nat64-de", "hybrid-wg-nat64-fi", "hybrid-wg-nat64-uk"), hn.map { it.name })
+        assertEquals(listOf(10864, 10866, 10868), hn.map { it.port })
+        assertTrue(hn.all { it.nat64 && it.args.startsWith("--wg --peer [") && it.args.endsWith(":2408") })
+        // خودکار+IPv6: همتای NAT64 از دروازهٔ fi است (سریع‌ترین در تست میدانی)
+        val autoNat = Plan.hybrid(true, MethodOpts()).warps.first { it.name == "hybrid-wg-nat64" }
+        assertTrue(autoNat.args.contains(Methods.NAT64_PREFIXES[1].second))
         val ps = Plan.hybrid(false, o("hybrid.warp" to "psiphon", "hybrid.warpRegion" to "SE")).warps.single()
         assertTrue(ps.reverse); assertEquals("SE", ps.region)
         val n = Plan.hybrid(true, o("hybrid.direct" to "nat64")).upstream!!
@@ -161,10 +169,12 @@ class PlanTest {
         assertTrue(wg.tunAccepted("1.2.3.4", "DE", true, "5.6.7.8"))
     }
 
-    /** خودکار/خارجی فقط روش ۰٫۱۳ تنظیم‌شده را مسابقه می‌دهند؛ Tor و Windscribe/Proton در خودکار نیستند. */
+    /** خودکار/خارجی: فنیکس/Ghost فقط تنظیم‌شده؛ کانفیگ رایگان همیشه (خودش می‌گیرد)؛ Tor و Windscribe/Proton در خودکار نیستند. */
     @Test fun autoOnlyConfiguredPorted() {
         val plain = names(Mode.Auto, v6 = true)
-        assertFalse(plain.any { it in listOf("fenix", "ghost", "free", "tor", "windscribe", "proton") })
+        assertFalse(plain.any { it in listOf("fenix", "ghost", "tor", "windscribe", "proton") })
+        assertTrue("free" in plain)
+        assertTrue("free" in names(Mode.Foreign, v6 = true))
         val cfg = setOf(Mode.Fenix, Mode.Ghost, Mode.FreeConfig, Mode.Windscribe, Mode.Tor)
         val a = Plan.specs(Mode.Auto, true, null, configured = cfg)
         assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free")))
@@ -211,9 +221,28 @@ class PlanTest {
         assertEquals(180, Plan.deadline(Mode.Tor)); assertEquals(150, Plan.deadline(Mode.Fenix)); assertEquals(150, Plan.deadline(Mode.Ghost))
     }
 
-    /** تأخیر مصنوعی روش‌ها حذف شده و فرصت خروجی خارجی سقف ۱۰ ثانیه دارد (اتصال آماده دیر نمی‌شود). */
-    @Test fun noArtificialSpecDelayAndGraceCap() {
-        for (m in Mode.values()) for (s in Plan.specs(m, true, null)) assertEquals(0, s.delay)
+    /**
+     * تأخیر موجی فقط در خودکار/خارجی: NAT64 سریع در موج صفر، روش‌های سنگین (زنجیرهٔ Psiphon،
+     * Outline/Direct+Psiphon، Ghost، کانفیگ رایگان) دیرتر؛ حالت صریح بی‌تأخیر است (جز masque-h3
+     * و پشتیبان WG مسیر NAT64 ماسک). فرصت خروجی خارجی سقف ۱۰ ثانیه دارد.
+     */
+    @Test fun waveStaggerAndGraceCap() {
+        val auto = Plan.specs(Mode.Auto, true, null, configured = setOf(Mode.Ghost)).associateBy { it.name }
+        for (n in listOf("wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk", "outline-nat64", "direct-nat64", "wg", "gool"))
+            assertEquals("$n wave0", 0, auto[n]!!.delay)
+        assertEquals(5, auto["masque-h3"]!!.delay)
+        assertEquals(8, auto["warp-psiphon"]!!.delay); assertEquals(8, auto["wg-psiphon"]!!.delay)
+        assertEquals(6, auto["outline-psiphon"]!!.delay); assertEquals(6, auto["direct-psiphon"]!!.delay)
+        assertEquals(10, auto["ghost"]!!.delay); assertEquals(12, auto["free"]!!.delay)
+        val fo = Plan.specs(Mode.Foreign, true, null).associateBy { it.name }
+        assertEquals(0, fo["wg-nat64-fi"]!!.delay); assertEquals(8, fo["warp-psiphon"]!!.delay); assertEquals(12, fo["free"]!!.delay)
+        // حالت‌های صریح: هیچ تأخیری جز masque-h3 (+۵) و پشتیبان‌های WG مسیر NAT64 ماسک (+۱۵)
+        for (m in listOf(Mode.Psiphon, Mode.Outline, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig))
+            for (sp in Plan.specs(m, true, null)) assertEquals("${m}/${sp.name}", 0, sp.delay)
+        // WireGuard با مسیر خودکار: فقط warp-via-psiphon موج +۵ دارد
+        for (sp in Plan.specs(Mode.WireGuard, true, null))
+            assertEquals("WireGuard/${sp.name}", if (sp.name == "warp-via-psiphon") 5 else 0, sp.delay)
+        assertEquals(5, Plan.specs(Mode.Masque, true, null).first { it.name == "masque-h3" }.delay)
         assertEquals(5, Plan.foreignGraceSec(0))
         assertEquals(5, Plan.foreignGraceSec(3_000))
         assertEquals(9, Plan.foreignGraceSec(6_000))
@@ -228,5 +257,63 @@ class PlanTest {
         assertEquals(0, Plan.deadEngineStreak(1, engineAlive = false, dataOk = true))
         assertEquals(0, Plan.deadEngineStreak(1, engineAlive = true, dataOk = false))
         assertEquals(0, Plan.deadEngineStreak(0, engineAlive = true, dataOk = true))
+    }
+
+    /** حکم TUN زنجیره‌های Psiphon: IP دقیق لازم نیست؛ کشور غیرایران (و برای reverse، warp=on) کافی است. */
+    @Test fun psiphonChainTunVerdict() {
+        val warpPsi = Plan.specs(Mode.Auto, true, null).first { it.name == "warp-psiphon" }
+        assertTrue(warpPsi.tunAccepted("9.9.9.9", "DE", false, "1.1.1.1"))
+        assertFalse(warpPsi.tunAccepted("9.9.9.9", "IR", true, "1.1.1.1"))
+        assertFalse(warpPsi.tunAccepted("9.9.9.9", "", true, "1.1.1.1"))
+        val outlinePsi = Plan.specs(Mode.Auto, true, null).first { it.name == "outline-psiphon" }
+        assertTrue(outlinePsi.tunAccepted("9.9.9.9", "NL", false, "1.1.1.1"))
+        assertFalse(outlinePsi.tunAccepted("9.9.9.9", "ir", false, "9.9.9.9"))
+        // WARP از داخل Psiphon (reverse): بدون warp=on رد، با warp=on و خروجی خارجی قبول، ایران رد
+        val rev = Plan.specs(Mode.WireGuard, false, null, o("wg.route" to "psiphon")).single()
+        assertTrue(rev.reverse)
+        assertTrue(rev.tunAccepted("9.9.9.9", "DE", true, "1.1.1.1"))
+        assertFalse(rev.tunAccepted("9.9.9.9", "DE", false, "9.9.9.9"))
+        assertFalse(rev.tunAccepted("9.9.9.9", "IR", true, "9.9.9.9"))
+        assertFalse(rev.tunAccepted("9.9.9.9", "", true, "9.9.9.9"))
+    }
+
+    /** مسیر صریح NAT64 ماسک: پشتیبان WireGuard روی هر سه دروازه با تأخیر ۱۵ و پورت‌های 10833-35. */
+    @Test fun masqueNat64RouteWgFallback() {
+        val m = Plan.specs(Mode.Masque, false, null, o("masque.route" to "nat64"))
+        assertEquals(listOf("masque-nat64-de", "masque-nat64-fi", "masque-nat64-uk", "wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk"), m.map { it.name })
+        assertEquals(listOf(10830, 10831, 10832, 10833, 10834, 10835), m.map { it.port })
+        assertTrue(m.take(3).all { it.delay == 0 && it.args.startsWith("--masque") })
+        assertTrue(m.drop(3).all { it.delay == 15 && it.args.startsWith("--wg --peer [") && it.args.endsWith(":2408") })
+        // در «خودکار» ماسک پشتیبان WG نیست (wg-nat64 در خودکارِ کلی هست، این‌جا نه)
+        assertFalse(names(Mode.Masque, v6 = true).any { it.startsWith("wg-nat64") })
+        // warp-via-psiphon: در خودکار +۵، صریح بی‌تأخیر
+        assertEquals(5, Plan.specs(Mode.Masque, true, null).first { it.name == "warp-via-psiphon" }.delay)
+        assertEquals(0, Plan.specs(Mode.Masque, true, null, o("masque.route" to "psiphon")).single().delay)
+    }
+
+    /** کانفیگ Psiphon: DNS جایگزین + ConnectionWorkerPoolSize=30؛ پوشهٔ مشترک Hybrid؛ بذر psiphon-cdn؛ env موتور. */
+    @Test fun psiphonConfigDirSeedEnv() {
+        val j = Plan.psiphonConfigJson(listOf("1.1.1.1", "8.8.8.8", "1.1.1.1"))
+        assertTrue(j.contains("\"ConnectionWorkerPoolSize\": 30"))
+        assertTrue(j.contains("\"1.1.1.1\"") && j.contains("\"8.8.8.8\""))
+        assertEquals(1, j.split("1.1.1.1").size - 1)   // تکراری حذف می‌شود
+        assertEquals("warp-via-psiphon", Plan.psiphonDirKey("hybrid-warp-via-psiphon"))
+        assertEquals("psiphon", Plan.psiphonDirKey("hybrid-up-psiphon"))
+        assertEquals("psiphon-cdn", Plan.psiphonDirKey("psiphon-cdn"))
+        assertEquals("warp-psiphon", Plan.psiphonDirKey("warp-psiphon"))
+        assertTrue(Plan.shouldSeedPsiphon("psiphon-cdn", targetEmpty = true))
+        assertFalse(Plan.shouldSeedPsiphon("psiphon-cdn", targetEmpty = false))
+        assertFalse(Plan.shouldSeedPsiphon("psiphon", targetEmpty = true))
+        assertEquals("0", Plan.ENGINE_ENV["AETHER_ROUTE_SNIFF"])
+        assertEquals("20", Plan.ENGINE_ENV["AETHER_WG_ENDPOINT_COOLDOWN_SECS"])
+    }
+
+    /** نگهبان: اتصال دوبارهٔ خودکار فقط بعد از مرگ پایدار، با سقف تلاش و فاصلهٔ ضد حلقه. */
+    @Test fun watchdogAutoReconnectBounds() {
+        assertFalse(Plan.autoReconnect(5, 0, Long.MAX_VALUE / 2))     // هنوز مرگ پایدار نیست
+        assertTrue(Plan.autoReconnect(6, 0, Long.MAX_VALUE / 2))
+        assertTrue(Plan.autoReconnect(20, 2, 60_000))
+        assertFalse(Plan.autoReconnect(20, 3, Long.MAX_VALUE / 2))    // سقف ۳ تلاش
+        assertFalse(Plan.autoReconnect(20, 1, 59_999))                // فاصلهٔ ضد حلقه
     }
 }

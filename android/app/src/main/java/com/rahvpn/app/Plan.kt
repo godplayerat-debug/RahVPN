@@ -136,14 +136,19 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
     fun tunAccepted(traceIp: String, loc: String, isWarp: Boolean, winnerIp: String?): Boolean = when {
         kind == Kind.Hybrid -> true
         ported -> loc.isNotEmpty() && !loc.equals("IR", true)
-        else -> (traceIp == winnerIp || (!psiphon && kind != Kind.Rah && isWarp)) && !(foreign && loc.equals("IR", true))
+        // WARP از داخل Psiphon: خروجی WARP چرخان است؛ warp=on و کشور غیرایران کافی است، IP دقیق لازم نیست
+        reverse -> isWarp && loc.isNotEmpty() && loc.uppercase() != "IR"
+        // روش‌های Psiphon (warp-psiphon/wg-psiphon/outline-psiphon/…): IP خروجی هر بار عوض می‌شود؛
+        // کشور غیرایران شناخته‌شده کافی است و IP دقیق برنده لازم نیست (تست میدانی: رد اشتباه E203)
+        psiphon -> loc.isNotEmpty() && loc.uppercase() != "IR"
+        else -> (traceIp == winnerIp || (kind != Kind.Rah && isWarp)) && !(foreign && loc.equals("IR", true))
     }
 }
 
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
 object Plan {
     /** مهلت مسابقه (ثانیه) برای هر حالت، همان ویندوز. */
-    fun deadline(m: Mode) = when (m) { Mode.Outline, Mode.Direct, Mode.Tor -> 180; Mode.Hybrid, Mode.Fenix, Mode.Ghost -> 150; else -> 90 }
+    fun deadline(m: Mode) = when (m) { Mode.Outline, Mode.Direct, Mode.Tor -> 180; Mode.Hybrid, Mode.Fenix, Mode.Ghost, Mode.Masque, Mode.Psiphon -> 150; else -> 90 }
 
     /** حالت‌های ۰٫۱۳ منتقل‌شده از ویندوز (موتورشان xray/tor است، نه aether/rah-outline). */
     val PORTED = setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig)
@@ -204,12 +209,41 @@ object Plan {
     fun deadEngineStreak(prev: Int, engineAlive: Boolean, dataOk: Boolean): Int =
         if (!engineAlive && !dataOk) prev + 1 else 0
 
+    /**
+     * نگهبان قطعی طولانی: بعد از مرگ پایدار داده (۶ نمونهٔ ۵ثانیه‌ای = ۳۰ ثانیه) خودش
+     * دوباره مسابقه می‌دهد، نه این‌که کاربر دستی قطع/وصل کند. محدود: حداکثر ۳ تلاش
+     * در هر نشست کاربر و دست‌کم ۶۰ ثانیه فاصله بین تلاش‌ها (ضد حلقهٔ قطع/وصل).
+     */
+    fun autoReconnect(deadStreak: Int, attempts: Int, msSinceLastAttempt: Long): Boolean =
+        deadStreak >= 6 && attempts < 3 && msSinceLastAttempt >= 60_000
+
+    /** محیط پروسه‌های موتور: کول‌داون کوتاه پایهٔ WG و خاموش‌کردن sniff مسیر aether (فشار/کندی بی‌دلیل). */
+    val ENGINE_ENV = mapOf("AETHER_WG_ENDPOINT_COOLDOWN_SECS" to "20", "AETHER_ROUTE_SNIFF" to "0")
+
+    /** کانفیگ psiphon-tunnel-core: DNS جایگزین (اندروید resolv.conf ندارد) + استخر کارگر اتصال ۳۰. */
+    fun psiphonConfigJson(dns: List<String>): String =
+        "{\"DNSResolverAlternateServers\": [" + dns.distinct().joinToString(",") { "\"$it\"" } +
+            "], \"ConnectionWorkerPoolSize\": 30}"
+
+    /**
+     * پوشهٔ دادهٔ Psiphon هر روش: روش‌های Hybrid پوشهٔ روش هم‌خانوادهٔ خودکار را شریک می‌شوند
+     * تا فهرست سرور/کلیدهای آموخته‌شده دوباره از صفر گرفته نشود.
+     */
+    fun psiphonDirKey(name: String): String = when (name) {
+        "hybrid-warp-via-psiphon" -> "warp-via-psiphon"
+        "hybrid-up-psiphon" -> "psiphon"
+        else -> name
+    }
+
+    /** بذر psiphon-cdn از پوشهٔ psiphon فقط وقتی پوشهٔ مقصد خالی است (فایل موجود هرگز بازنویسی نمی‌شود). */
+    fun shouldSeedPsiphon(name: String, targetEmpty: Boolean): Boolean = name == "psiphon-cdn" && targetEmpty
+
     /** مهلت کل مسابقه با کاندیداهای واقعی: خودکار/خارجی با فنیکس یا Ghostunnel تنظیم‌شده تا ۱۵۰ ثانیه صبر می‌کند. */
     fun raceDeadline(m: Mode, specs: List<Spec>): Int =
         if (specs.any { it.kind == Spec.Kind.Fenix || it.kind == Spec.Kind.Ghost }) maxOf(deadline(m), 150) else deadline(m)
 
     /**
-     * [configured] = حالت‌های ۰٫۱۳ که واقعاً تنظیم شده‌اند (ورود فنیکس/Ghostunnel، کانفیگ رایگان ذخیره‌شده)؛
+     * [configured] = حالت‌های ۰٫۱۳ حسابی که واقعاً تنظیم شده‌اند (ورود فنیکس/Ghostunnel)؛ کانفیگ رایگان همیشه هست؛
      * فقط همان‌ها به مسابقهٔ «خودکار» و «خروجی غیرایرانی» اضافه می‌شوند تا کاربر بدون حساب، واسط Ghostunnel
      * را بیهوده در هر مسابقه راه نیندازد. Tor و Windscribe/Proton فقط حالت مستقیم دارند.
      */
@@ -218,8 +252,9 @@ object Plan {
         val l = ArrayList<Spec>()
         portedSpec(m)?.let { l.add(it); return l }
         if (m == Mode.Hybrid) { l.add(hybrid(v6, o, hasPsiphon)); return l }
-        fun a(ms: Array<Mode>, n: String, args: String, port: Int, d: Int = 0) { if (m in ms) l.add(Spec(Spec.Kind.Aether, n, args, port, d)) }
+        // تأخیر موجی فقط در مسابقهٔ خودکار/خارجی است تا روش‌های سنگین به روش‌های سریع فشار نیاورند؛ حالت صریح همیشه بی‌تأخیر شروع می‌شود
         val auto = Mode.Auto; val fo = Mode.Foreign
+        fun a(ms: Array<Mode>, n: String, args: String, port: Int, d: Int = 0) { if (m in ms) l.add(Spec(Spec.Kind.Aether, n, args, port, if (m == auto || m == fo) d else 0)) }
         // فقط رفع فیلتر (خروجی معمولاً ایران)؛ در «خروجی غیرایرانی» اجرا نمی‌شوند (v0.10.6 ویندوز). Gool: حالت جدای اندروید.
         a(arrayOf(auto, Mode.Gool), "gool", "--gool", 10811)
         a(arrayOf(auto, Mode.Gool), "mim", "--mim --h2", 10814)
@@ -233,7 +268,7 @@ object Plan {
         if (m == Mode.WireGuard || m == Mode.Masque) { warpMode(l, m, v6, o, hasPsiphon); return l }
         a(arrayOf(auto), "wg", "--wg", 10813)
         a(arrayOf(auto), "masque", "--masque --h2", 10812)
-        a(arrayOf(auto), "masque-h3", "--masque", 10818)
+        a(arrayOf(auto), "masque-h3", "--masque", 10818, 5)
         // Outline و اتصال مستقیم (ByeDPI)، هر کدام با دو شاخه: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد
         if (m == auto || m == Mode.Outline || m == Mode.Direct) {
             fun r(method: String, branch: String, port: Int, helperPort: Int) {
@@ -245,7 +280,7 @@ object Plan {
                 val ea = if (method == "direct") "-direct-strategy " + (if (m == auto) "auto" else o.directStrategy)
                     else if (m == auto) "-tls auto -dns auto" else "-tls ${o.outlineTls} -dns ${o.outlineDns}"
                 val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region(if (method == "outline") "outline.region" else "direct.region") else null
-                l.add(Spec(Spec.Kind.Rah, "$method-$branch", "", port, helperPort = helperPort, engineArgs = ea, region = rg))
+                l.add(Spec(Spec.Kind.Rah, "$method-$branch", "", port, if (m == auto && branch == "psiphon") 6 else 0, helperPort = helperPort, engineArgs = ea, region = rg))
             }
             r("outline", "nat64", 10840, 10840)
             r("outline", "psiphon", 10844, 10842)
@@ -255,16 +290,18 @@ object Plan {
         if (hasPsiphon) {
             val pr = if (m == Mode.Psiphon && !region.isNullOrEmpty()) " --psiphon-region $region" else ""
             // خروجی واقعاً خارجی: aether → warp → psiphon؛ در «خروجی غیرایرانی» هم (اگر NAT64 وصل نشد)
-            a(arrayOf(auto, fo, Mode.Psiphon), "warp-psiphon", "--masque --h2 --psiphon$pr", 10816)
-            a(arrayOf(auto, fo, Mode.Psiphon), "wg-psiphon", "--wg --psiphon$pr", 10819)
-            a(arrayOf(auto, Mode.Psiphon), "psiphon", "--psiphon-only$pr", 10817)
-            a(arrayOf(auto, Mode.Psiphon), "psiphon-cdn", "--psiphon-only --psiphon-mode cdn$pr", 10820)
+            a(arrayOf(auto, fo, Mode.Psiphon), "warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 8)
+            a(arrayOf(auto, fo, Mode.Psiphon), "wg-psiphon", "--wg --psiphon$pr", 10819, 8)
+            a(arrayOf(auto, Mode.Psiphon), "psiphon", "--psiphon-only$pr", 10817, 4)
+            a(arrayOf(auto, Mode.Psiphon), "psiphon-cdn", "--psiphon-only --psiphon-mode cdn$pr", 10820, 6)
         }
         // روش‌های ۰٫۱۳ تنظیم‌شده هم در «خودکار» و «خروجی غیرایرانی» مسابقه می‌دهند (خروجی همه خارجی است)
         if (m == auto || m == fo) {
             if (Mode.Fenix in configured) l.add(fenixSpec())
-            if (Mode.Ghost in configured) l.add(ghostSpec())
-            if (Mode.FreeConfig in configured) l.add(wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free"))
+            if (Mode.Ghost in configured) l.add(ghostSpec().copy(delay = 10))
+            // کانفیگ رایگان حساب/واردکردن نمی‌خواهد و خودش از فهرست کشور می‌گیرد؛ همیشه در خودکار هست،
+            // ولی با تأخیر تا دریافت/اسکنش به روش‌های سریع (NAT64) فشار نیاورد
+            l.add(wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free").copy(delay = 12))
         }
         return l
     }
@@ -283,17 +320,24 @@ object Plan {
         val region = o.region(if (wg) "wg.region" else "masque.region")
         if (sel == "auto" || sel == "direct") {
             if (wg) l.add(Spec(Spec.Kind.Aether, "wg", "--wg", 10813))
-            else { l.add(Spec(Spec.Kind.Aether, "masque", "--masque --h2", 10812)); l.add(Spec(Spec.Kind.Aether, "masque-h3", "--masque", 10818)) }
+            else { l.add(Spec(Spec.Kind.Aether, "masque", "--masque --h2", 10812)); l.add(Spec(Spec.Kind.Aether, "masque-h3", "--masque", 10818, 5)) }
         }
         if (sel == "nat64" || sel == "auto" && v6) {
             var np = 10830
             for ((cc, pre) in Methods.NAT64_PREFIXES)
                 l.add(if (wg) Spec(Spec.Kind.Aether, "wg-nat64-$cc", "--wg --peer ${warpNat64Peer(pre, true)}", np++)
                       else Spec(Spec.Kind.Aether, "masque-nat64-$cc", "--masque --h2 --peer ${warpNat64Peer(pre, false)}", np++))
+            // MASQUE روی NAT64 در تست میدانی هرگز وصل نشد؛ در مسیر صریح NAT64، WireGuard روی همان
+            // دروازه‌ها با ۱۵ ثانیه تأخیر پشتیبان است تا حالت MASQUE هم خروجی NAT64 بگیرد
+            if (!wg && sel == "nat64") {
+                var wp = 10833
+                for ((cc, pre) in Methods.NAT64_PREFIXES)
+                    l.add(Spec(Spec.Kind.Aether, "wg-nat64-$cc", "--wg --peer ${warpNat64Peer(pre, true)}", wp++, 15))
+            }
         }
         // WireGuard روی UDP است و Psiphon فقط TCP می‌برد؛ پس WARP از داخل Psiphon همیشه MASQUE روی HTTP/2 است
         if ((sel == "psiphon" || sel == "auto") && hasPsiphon)
-            l.add(Spec(Spec.Kind.Aether, "warp-via-psiphon", "--masque --h2 --psiphon-reverse", 10821, 0,
+            l.add(Spec(Spec.Kind.Aether, "warp-via-psiphon", "--masque --h2 --psiphon-reverse", 10821, if (sel == "auto") 5 else 0,
                 region = if (sel == "psiphon") region else null))   // کشور فقط وقتی کاربر خودش Psiphon را انتخاب کرده (انتخاب‌گر فقط همان‌جا دیده می‌شود)
     }
 
@@ -302,12 +346,13 @@ object Plan {
         val ports = intArrayOf(10864, 10866, 10868)
         val warps = ArrayList<Spec>()
         when (val w = o.pick("hybrid.warp")) {
-            "nat64" -> { warps.add(Spec(Spec.Kind.Aether, "hybrid-wg-nat64", "--wg --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[0].second, true)}", ports[0]))
-                         warps.add(Spec(Spec.Kind.Aether, "hybrid-masque-nat64", "--masque --h2 --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[1].second, false)}", ports[1])) }
+            // MASQUE روی NAT64 وصل نمی‌شود؛ هر سه دروازه WireGuard روی NAT64‌اند (de/fi/uk)
+            "nat64" -> for ((i, gp) in Methods.NAT64_PREFIXES.withIndex())
+                warps.add(Spec(Spec.Kind.Aether, "hybrid-wg-nat64-${gp.first}", "--wg --peer ${warpNat64Peer(gp.second, true)}", ports[i]))
             "psiphon" -> warps.add(Spec(Spec.Kind.Aether, "hybrid-warp-via-psiphon", "--masque --h2 --psiphon-reverse", ports[0], region = o.region("hybrid.warpRegion")))
             else -> {   // auto / direct: دو موتور مثل قبل؛ خودکار با IPv6 یک WireGuard روی NAT64 هم اضافه می‌کند
                 warps.add(Spec(Spec.Kind.Aether, "hybrid-wg", "--wg", ports[0])); warps.add(Spec(Spec.Kind.Aether, "hybrid-masque", "--masque --h2", ports[1]))
-                if (w == "auto" && v6) warps.add(Spec(Spec.Kind.Aether, "hybrid-wg-nat64", "--wg --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[0].second, true)}", ports[2]))
+                if (w == "auto" && v6) warps.add(Spec(Spec.Kind.Aether, "hybrid-wg-nat64", "--wg --peer ${warpNat64Peer(Methods.NAT64_PREFIXES[1].second, true)}", ports[2]))   // fi: سریع‌ترین دروازه در تست میدانی
             }
         }
         val up = when (o.pick("hybrid.direct")) {
