@@ -36,7 +36,7 @@ mut quota-blank-shown  's/if (quota.isNullOrBlank()) "سهمیه خوانده ن
 mut gate-fenix-open    's/Mode.Fenix -> if (fenixSignedIn) null/Mode.Fenix -> if (true) null/' 'Mode.Fenix -> if (true) null' $M
 mut gate-wg-open       's/Mode.Proton -> if (wgCount > 0) null/Mode.Proton -> if (true) null/' 'Mode.Proton -> if (true) null' $M
 mut gate-ghost-open    's/Mode.Ghost -> if (ghostSignedIn) null/Mode.Ghost -> if (true) null/' 'Mode.Ghost -> if (true) null' $M
-mut chip-tap-connected-blocked 's/else -> ChipTap.SelectForNext/else -> ChipTap.Already/' 'else -> ChipTap.Already' $M
+mut chip-tap-connected-blocked 's/else -> ChipTap.Switch/else -> ChipTap.Already/' 'else -> ChipTap.Already' $M
 cp /tmp/PortalUi.kt.bak "$F"
 echo "20 mutants, $bad problems"
 [ "$bad" -eq 0 ]

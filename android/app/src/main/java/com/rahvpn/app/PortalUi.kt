@@ -237,12 +237,12 @@ object ModeUiPlan {
         else -> null
     }
 
-    /** کلیک تراشهٔ روش: تراشه‌ها هرگز خاکستری/غیرفعال نمی‌شوند؛ هنگام اتصال، انتخاب برای اتصال بعدی است و اتصال فعلی دست نمی‌خورد. */
-    enum class ChipTap { Select, SelectForNext, Already }
+    /** کلیک تراشهٔ روش: تراشه‌ها هرگز خاکستری/غیرفعال نمی‌شوند؛ هنگام اتصال، کلیک روش دیگر مستقیم سوییچ می‌کند (قطع فعلی + اتصال روش تازه، مثل ویندوز)، نه انتخاب برای اتصال بعدی. دروازهٔ حساب/کانفیگ پیش از سوییچ چک می‌شود تا اتصال سالم بی‌دلیل قطع نشود. */
+    enum class ChipTap { Select, Switch, Already }
     fun chipTap(off: Boolean, same: Boolean): ChipTap = when {
         same -> ChipTap.Already
         off -> ChipTap.Select
-        else -> ChipTap.SelectForNext
+        else -> ChipTap.Switch
     }
 
     // ───── متن حساب/سهمیه ─────

@@ -191,7 +191,7 @@ class MainActivity : Activity() {
                 val c = MethodChip(this, g, name, i).apply { setOnClickListener {
                     when (ModeUiPlan.chipTap(State.status == State.S.Off, i == modeIdx)) {
                         ModeUiPlan.ChipTap.Select -> selectMode(i, true)
-                        ModeUiPlan.ChipTap.SelectForNext -> { selectMode(i, true); toast("«${MODES[i]}» برای اتصال بعدی انتخاب شد؛ اتصال فعلی دست نخورده ماند") }
+                        ModeUiPlan.ChipTap.Switch -> switchMode(i)
                         ModeUiPlan.ChipTap.Already -> if (State.status != State.S.Off) toast("«${MODES[i]}» انتخاب شده است؛ منوی تنظیماتش پایین صفحه است")
                     }
                 } }
@@ -770,12 +770,27 @@ class MainActivity : Activity() {
 
     private fun toggle() { if (State.status == State.S.Off) connect() else RahVpnService.stop(this) }
 
-    /** دلیل خاکستری‌بودن دکمهٔ اتصال برای روش فعلی؛ null = اتصال مجاز (حساب/کانفیگ آماده است). */
-    private fun connectGate(): String? {
-        val m = Mode.values()[modeIdx]
+    /** دلیل خاکستری‌بودن دکمهٔ اتصال برای روش داده‌شده؛ null = اتصال مجاز (حساب/کانفیگ آماده است). */
+    private fun connectGate(m: Mode = Mode.values()[modeIdx]): String? {
         val wg = ModeUiPlan.sourceFor(m)?.let { WgStore.configs(this, it).size } ?: 0
         return ModeUiPlan.connectGate(m, FenixNet.signedIn(this), GhostNet.signedIn(this), wg,
             pref(TorPlan.TRANSPORT_KEY), pref(TorPlan.BRIDGES_KEY))
+    }
+
+    /**
+     * سوییچ مستقیم روش هنگام اتصال (هم‌تراز ویندوز): کلیک تراشهٔ روش دیگر اتصال فعلی را
+     * قطع و روش تازه را وصل می‌کند. دروازهٔ حساب/کانفیگ اول چک می‌شود؛ اگر روش تازه آماده
+     * نیست هشدار فارسی می‌آید و اتصال فعلی دست نمی‌خورد. منوها در هر حال فعال می‌مانند.
+     * ACTION_CONNECT در سرویس teardown نسل قبلی + مسابقهٔ تازه است، پس قطع و اتصال یکی است.
+     */
+    private fun switchMode(i: Int) {
+        val m = Mode.values()[i]
+        connectGate(m)?.let { toast(it); return }
+        if (State.remote?.deprecated == true) return
+        selectMode(i, true)
+        State.log("سوییچ مستقیم به روش «${MODES[i]}»…")
+        val p = VpnService.prepare(this)
+        if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, m)
     }
 
     private fun connect() {
