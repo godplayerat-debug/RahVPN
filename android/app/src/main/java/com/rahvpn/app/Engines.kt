@@ -789,7 +789,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val raceT0 = System.currentTimeMillis()
             all.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") {
                 log("▶ ${c.name} شروع شد (${(System.currentTimeMillis() - raceT0) / 1000}s از شروع مسابقه" +
-                    if (c.spec.delay > 0) "، موج +${c.spec.delay}s" else "") + ")")
+                    (if (c.spec.delay > 0) "، موج +${c.spec.delay}s" else "") + ")")
                 val ok = try { c.run() } catch (_: Throwable) { false }
                 if (ok) log("⏱ ${c.name} اولین موفقیت در ${(System.currentTimeMillis() - raceT0) / 1000}s (خود روش ${c.tookMs / 1000}s)")
                 q.put(c to ok)
