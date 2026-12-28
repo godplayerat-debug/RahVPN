@@ -35,6 +35,7 @@ $mutants = [ordered]@{
   'orbit-idle-not-slowed' = @('ov', 'return idleSeconds > 60 ? 200 : 80;', 'return 80;')
   'orbit-numbers-rtl' = @('ov', 'internal static bool Rtl(string s) { if (s == null) return false; foreach', 'internal static bool Rtl(string s) { if (s != null) return true; foreach')
   'orbit-ghostunnel-missing' = @('ov', '(10, "VPN فایرفاکس"), (11, "Ghostunnel"),', '(10, "VPN فایرفاکس"),')
+  'orbit-wg-planets-missing' = @('ov', ' (12, "Windscribe"), (13, "Proton"), // batch 2', ' // batch 2')
   'orbit-not-paused-on-hover' = @('ov', 'paused ? phase : (phase', 'false ? phase : (phase')
   'orbit-hit-too-small' = @('ov', 'Math.Max(18, radii[i] + 8)', '(double)radii[i]')
   'orbit-back-label-on-sun' = @('ov', '=> !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f', '=> false && Math.Abs(planet.X - sun.X) < sunR * 0.95f')

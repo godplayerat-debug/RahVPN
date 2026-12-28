@@ -63,7 +63,7 @@ internal static class OrbitMath
 	internal static readonly (int Mode, string Label)[] Planets =
 	{
 		(0, "خودکار"), (2, "WireGuard"), (3, "MASQUE"), (4, "Psiphon"), (5, "Outline"), (8, "کانفیگ رایگان"),
-		(6, "مستقیم"), (7, "ترکیبی"), (1, "خروجی غیرایرانی"), (9, "Tor"), (10, "VPN فایرفاکس"), (11, "Ghostunnel"),
+		(6, "مستقیم"), (7, "ترکیبی"), (1, "خروجی غیرایرانی"), (9, "Tor"), (10, "VPN فایرفاکس"), (11, "Ghostunnel"), (12, "Windscribe"), (13, "Proton"), // batch 2
 	};
 	/// <summary>Right-to-left only for text with Persian letters: «84.2 Mb/s» drawn RTL came out «Mb/s 84.2» (preview on the owner's PC 2026-12-27).</summary>
 	internal static bool Rtl(string s) { if (s == null) return false; foreach (var ch in s) if (ch >= '\u0600' && ch <= '\u06FF') return true; return false; }
@@ -71,7 +71,7 @@ internal static class OrbitMath
 	internal static bool LabelHidden(PointF planet, PointF sun, float sunR, bool front) => !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f && planet.Y > sun.Y - sunR * 1.05f;
 	internal static int PlanetOf(int mode) { for (int i = 0; i < Planets.Length; i++) if (Planets[i].Mode == mode) return i; return 0; }
 	/// <summary>Planet colours (one per method, stable).</summary>
-	internal static readonly int[] Colors = { 0xFFD678, 0x78DCFF, 0xBEA0FF, 0xFF966E, 0x7FE3B0, 0xF5C542, 0x6EC8FF, 0xFFB0D0, 0xA0E070, 0xAA78DC, 0xFF8C3C, 0x96E6BE };
+	internal static readonly int[] Colors = { 0xFFD678, 0x78DCFF, 0xBEA0FF, 0xFF966E, 0x7FE3B0, 0xF5C542, 0x6EC8FF, 0xFFB0D0, 0xA0E070, 0xAA78DC, 0xFF8C3C, 0x96E6BE, 0x60A5FA, 0x059669 }; // batch 2: Windscribe blue, Proton dark green (Android PortalUi.methodColor)
 }
 
 /// <summary>0.13.0-ui: the full-screen «خورشید» view. Paints everything itself (one double-buffered control, cached layers) and raises events;

@@ -18,7 +18,10 @@
   "uitext": "src/app/Rah/UiText.cs",
   "cfg": "tools/cfgtest/P.cs",
   "gui": "tools/guitest.ps1",
-  "gate": "src/app/Rah/ConnectGate.cs"
+  "gate": "src/app/Rah/ConnectGate.cs",
+  "wg": "src/app/Rah/WgConfig.cs",
+  "wgforms": "src/app/Rah/WgForms.cs",
+  "wgstore": "src/app/Rah/WgStore.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -26,7 +29,8 @@
   "tctl": "TorControlSrc",
   "ghost": "GhostSrc",
   "sing": "SingBoxSrc",
-  "gate": "GateSrc"
+  "gate": "GateSrc",
+  "wg": "WgSrc"
  },
  "mutants": [
   {
@@ -1106,14 +1110,14 @@
   {
    "name": "mf-names-dropped",
    "file": "mf",
-   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\" };",
+   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\" };",
    "replace": " };"
   },
   {
    "name": "mode-no-fenix",
    "file": "mode",
-   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel }",
-   "replace": "Hybrid, Free, Tor, Ghostunnel }"
+   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton }",
+   "replace": "Hybrid, Free, Tor, Ghostunnel, Windscribe, Proton }"
   },
   {
    "name": "ghost-supported-route-dropped",
@@ -1341,6 +1345,312 @@
    "name": "gate-stale-after-sign-in",
    "file": "mf",
    "find": "else if (g == null && showingGate) ShowError(null);",
+   "replace": ""
+  },
+  {
+   "name": "wg-split-allowed",
+   "file": "wg",
+   "find": "if (allowed.Count > 0 && !allowed.Any(a => IsDefaultRoute(a, false))) problems.Add",
+   "replace": "if (false) problems.Add"
+  },
+  {
+   "name": "wg-v6-split-allowed",
+   "file": "wg",
+   "find": "if (hasV6 && allowed.Count > 0 && !allowed.Any(a => IsDefaultRoute(a, true))) problems.Add",
+   "replace": "if (false) problems.Add"
+  },
+  {
+   "name": "wg-script-allowed",
+   "file": "wg",
+   "find": "if (iface.ContainsKey(script)) problems.Add",
+   "replace": "if (false) problems.Add"
+  },
+  {
+   "name": "wg-two-peers-allowed",
+   "file": "wg",
+   "find": "if (peerMaps.Count > 1) problems.Add",
+   "replace": "if (false) problems.Add"
+  },
+  {
+   "name": "wg-duplicate-allowed",
+   "file": "wg",
+   "find": "if (current.ContainsKey(key)) problems.Add(\"duplicate \" + key);",
+   "replace": ""
+  },
+  {
+   "name": "wg-key-length-loose",
+   "file": "wg",
+   "find": "if (s == null || s.Length != 44 ||",
+   "replace": "if (s == null || s.Length < 40 ||"
+  },
+  {
+   "name": "wg-country-replaced",
+   "file": "wg",
+   "find": "(want == AutoPick || want == FastestPick || c.Country == want)",
+   "replace": "true"
+  },
+  {
+   "name": "wg-iran-exit-kept",
+   "file": "wg",
+   "find": "c.Peers.Count > 0 && c.Country != \"IR\" &&",
+   "replace": "c.Peers.Count > 0 &&"
+  },
+  {
+   "name": "wg-expired-used",
+   "file": "wg",
+   "find": "(nowSec <= 0 || !Expired(c, nowSec))",
+   "replace": "true"
+  },
+  {
+   "name": "wg-rtt-ignored",
+   "file": "wg",
+   "find": ".OrderBy(x => rttMs != null && rttMs.TryGetValue(x.c.Id, out int ms) && ms >= 0 ? ms : int.MaxValue).ThenBy(x => x.i)",
+   "replace": ".OrderBy(x => x.i)"
+  },
+  {
+   "name": "wg-lowercase-two-letters",
+   "file": "wg",
+   "find": "if (t.Length == 2 && t == t.ToUpperInvariant() && CountryCode(t) is string cc)",
+   "replace": "if (t.Length == 2 && CountryCode(t) is string cc)"
+  },
+  {
+   "name": "wg-tld-read",
+   "file": "wg",
+   "find": "labels.Take(Math.Max(0, labels.Length - 1))",
+   "replace": "labels"
+  },
+  {
+   "name": "wg-redact-no-bare-key",
+   "file": "wg",
+   "find": "return BareKey.Replace(s, \"***\");",
+   "replace": "return s;"
+  },
+  {
+   "name": "wg-redact-no-lines",
+   "file": "wg",
+   "find": "string s = SecretLine.Replace(text, m => m.Groups[1].Value + \"***\");",
+   "replace": "string s = text;"
+  },
+  {
+   "name": "wg-xray-no-psk",
+   "file": "wg",
+   "find": "(p.PresharedKey != null ? \",\\\"preSharedKey\\\":\" + J(p.PresharedKey) : \"\")",
+   "replace": "\"\""
+  },
+  {
+   "name": "wg-xray-host-not-ip",
+   "file": "wg",
+   "find": "string h = i == 0 && host0 != null ? host0 : p.EndpointHost;",
+   "replace": "string h = p.EndpointHost;"
+  },
+  {
+   "name": "wg-xray-mtu-1420",
+   "file": "wg",
+   "find": "\\\"mtu\\\":\" + (c.Mtu ?? DefaultMtu) + \",\\\"noKernelTun\\\"",
+   "replace": "\\\"mtu\\\":1420,\\\"noKernelTun\\\""
+  },
+  {
+   "name": "wg-xray-same-port",
+   "file": "wg",
+   "find": "|| uplinkPort == port) return null;",
+   "replace": ") return null;"
+  },
+  {
+   "name": "wg-decode-unbounded",
+   "file": "wg",
+   "find": "if (!int.TryParse(f[4], out int len) || len < 0 || pos + len > blob.Length) return none;",
+   "replace": "if (!int.TryParse(f[4], out int len) || len < 0) return none;"
+  },
+  {
+   "name": "wg-newest-loses",
+   "file": "wg",
+   "find": "else if (imp.FetchedAtSec >= at[i]) { outp[i] = imp; at[i] = imp.FetchedAtSec; }",
+   "replace": ""
+  },
+  {
+   "name": "wg-unusable-kept",
+   "file": "wg",
+   "find": "if (!r.Ok) continue;\n\t\t\tint i = ids.IndexOf",
+   "replace": "if (r.Config == null) continue;\n\t\t\tint i = ids.IndexOf"
+  },
+  {
+   "name": "wg-official-lookalike",
+   "file": "wg",
+   "find": "h == x || h.EndsWith(\".\" + x, StringComparison.Ordinal)",
+   "replace": "h.EndsWith(x, StringComparison.Ordinal)"
+  },
+  {
+   "name": "wg-official-http",
+   "file": "wg",
+   "find": "if (u.Scheme != \"https\") return false;",
+   "replace": ""
+  },
+  {
+   "name": "wg-refresh-unknown-age",
+   "file": "wg",
+   "find": "c.FetchedAtSec > 0 ? nowSec - c.FetchedAtSec >= MaxAgeSec : true;",
+   "replace": "c.FetchedAtSec > 0 ? nowSec - c.FetchedAtSec >= MaxAgeSec : false;"
+  },
+  {
+   "name": "wg-expiry-ignored",
+   "file": "wg",
+   "find": "return new DateTimeOffset(y, mo, d, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();",
+   "replace": "return 0;"
+  },
+  {
+   "name": "wg-pick-no-fastest",
+   "file": "wg",
+   "find": "return c == FastestPick ? FastestPick : CountryCode(c) ?? AutoPick;",
+   "replace": "return CountryCode(c) ?? AutoPick;"
+  },
+  {
+   "name": "wg-countries-iran",
+   "file": "wg",
+   "find": ".Where(c => c != null && c != \"IR\").Distinct()",
+   "replace": ".Where(c => c != null).Distinct()"
+  },
+  {
+   "name": "wg-options-lose-saved",
+   "file": "wg",
+   "find": ".Concat(cur.Length == 2 ? new[] { cur } : new string[0])",
+   "replace": ".Concat(new string[0])"
+  },
+  {
+   "name": "wg-proton-port-clash",
+   "file": "wg",
+   "find": "ProtonPort = 10893",
+   "replace": "ProtonPort = 10892"
+  },
+  {
+   "name": "wg-paste-no-peer",
+   "file": "wg",
+   "find": "if (!s.Contains(\"[interface]\") || !s.Contains(\"[peer]\"))",
+   "replace": "if (!s.Contains(\"[interface]\"))"
+  },
+  {
+   "name": "wg-ipv4-unchecked",
+   "file": "wg",
+   "find": "return p.All(x => x.Length > 0 && x.Length <= 3 && x.All(ch => ch >= '0' && ch <= '9') && (x.Length == 1 || x[0] != '0') && int.Parse(x) <= 255);",
+   "replace": "return p.All(x => x.Length > 0);"
+  },
+  {
+   "name": "gate-windscribe-open",
+   "file": "gate",
+   "find": "Mode.Windscribe => wgCount > 0 ? null : WindscribeText,",
+   "replace": "Mode.Windscribe => null,"
+  },
+  {
+   "name": "gate-proton-open",
+   "file": "gate",
+   "find": "Mode.Proton => wgCount > 0 ? null : ProtonText,",
+   "replace": "Mode.Proton => null,"
+  },
+  {
+   "name": "gate-wg-text-not-recognised",
+   "file": "gate",
+   "find": " || s == WindscribeText || s == ProtonText",
+   "replace": ""
+  },
+  {
+   "name": "mf-gate-no-wgcount",
+   "file": "mf",
+   "find": ", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));",
+   "replace": ", 0);"
+  },
+  {
+   "name": "mf-wg-rows-hidden",
+   "file": "mf",
+   "find": "wgShown = wgSite != null && ws != null;",
+   "replace": "wgShown = false;"
+  },
+  {
+   "name": "mf-wg-no-browser-fallback",
+   "file": "mf",
+   "find": "WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": سایت رسمی در مرورگر",
+   "replace": "Log(s.Title + \": سایت رسمی در مرورگر"
+  },
+  {
+   "name": "mf-wg-clear-while-connected",
+   "file": "mf",
+   "find": "if (tunnel != null || busy) { Log(\"برای تغییر تنظیمات اول اتصال را قطع کنید\"); return; }",
+   "replace": ""
+  },
+  {
+   "name": "eng-wg-not-run",
+   "file": "eng",
+   "find": "if (Wg != null) return await RunWgAsync(ct);",
+   "replace": ""
+  },
+  {
+   "name": "eng-wg-no-backups",
+   "file": "eng",
+   "find": "ranked.Take(1 + WgConfig.Backups)",
+   "replace": "ranked.Take(1)"
+  },
+  {
+   "name": "eng-wg-peer-in-tun",
+   "file": "eng",
+   "find": "c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null",
+   "replace": "null"
+  },
+  {
+   "name": "eng-wg-not-resolved",
+   "file": "eng",
+   "find": "string ip = await WgStore.ResolveV4Async(c.EndpointHost, ct);",
+   "replace": "string ip = null;"
+  },
+  {
+   "name": "eng-wg-not-a-candidate",
+   "file": "eng",
+   "find": "if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(m)); return l; }",
+   "replace": ""
+  },
+  {
+   "name": "wgforms-any-host",
+   "file": "wgforms",
+   "find": "if (WgConfig.OfficialUrl(src, e.Uri)) return;",
+   "replace": "return;"
+  },
+  {
+   "name": "wgforms-download-bar",
+   "file": "wgforms",
+   "find": "e.ResultFilePath = tmp; e.Handled = true;",
+   "replace": "e.ResultFilePath = tmp;"
+  },
+  {
+   "name": "wgforms-password-saved",
+   "file": "wgforms",
+   "find": "cw.Settings.IsPasswordAutosaveEnabled = false; ",
+   "replace": ""
+  },
+  {
+   "name": "wgforms-temp-kept",
+   "file": "wgforms",
+   "find": "finally { try { File.Delete(tmp); } catch { } }",
+   "replace": "finally { }"
+  },
+  {
+   "name": "wgforms-script-injected",
+   "file": "wgforms",
+   "find": "cw.Navigate(src.GeneratorUrl);",
+   "replace": "cw.Navigate(src.GeneratorUrl); _ = cw.ExecuteScriptAsync(\"1\");"
+  },
+  {
+   "name": "wgstore-plain-text",
+   "file": "wgstore",
+   "find": "File.WriteAllBytes(FileOf(s), ProtectedData.Protect(Encoding.UTF8.GetBytes(WgConfig.EncodeImports(imports)), Entropy, DataProtectionScope.CurrentUser));",
+   "replace": "File.WriteAllText(FileOf(s), WgConfig.EncodeImports(imports));"
+  },
+  {
+   "name": "yml-no-webview2-in-package",
+   "file": "yml",
+   "find": "Copy-Item Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll -Destination pkg -ErrorAction SilentlyContinue; ",
+   "replace": ""
+  },
+  {
+   "name": "meth-wg-country-not-loaded",
+   "file": "meth",
+   "find": "case WindscribeCountryKey: WindscribeCountry = WgConfig.NormalizePick(v); break;",
    "replace": ""
   }
  ]

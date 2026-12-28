@@ -137,6 +137,9 @@ jobs:
           $v = (Get-Item src/app/bin/Release/net48/VPN-Engine-v8.exe).VersionInfo.ProductVersion; "built version: $v"; if (-not ($v -like '0.13.0*')) { throw "wrong version $v" }
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe . -Force
           Copy-Item src/app/bin/Release/net48/VPN-Engine-v8.exe.config . -Force
+          # batch 2: WebView2 SDK (Windscribe / Proton official-site window) next to the exe; the loader in runtimes\win-x64\native like the build output
+          Copy-Item src/app/bin/Release/net48/Microsoft.Web.WebView2.Core.dll,src/app/bin/Release/net48/Microsoft.Web.WebView2.WinForms.dll . -Force
+          New-Item -ItemType Directory runtimes/win-x64/native -Force | Out-Null; Copy-Item src/app/bin/Release/net48/runtimes/win-x64/native/WebView2Loader.dll runtimes/win-x64/native/ -Force
       - name: sing-box config check (app-generated)
         shell: pwsh
         run: |
@@ -427,6 +430,9 @@ jobs:
         run: |
           New-Item -ItemType Directory pkg -Force | Out-Null
           Copy-Item VPN-Engine-v8.exe,VPN-Engine-v8.exe.config -Destination pkg -ErrorAction SilentlyContinue
+          Copy-Item Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll -Destination pkg -ErrorAction SilentlyContinue; Copy-Item runtimes -Destination pkg -Recurse -ErrorAction SilentlyContinue # batch 2
+          Copy-Item licenses/WebView2-LICENSE.txt pkg/Microsoft.Web.WebView2.LICENSE.txt -Force
+          foreach ($f in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','runtimes/win-x64/native/WebView2Loader.dll','Microsoft.Web.WebView2.LICENSE.txt') { if (-not (Test-Path "pkg/$f")) { throw "$f missing from package (batch 2 WebView2)" } }
           Copy-Item engines -Destination pkg -Recurse
           Copy-Item LICENSE pkg/LICENSE-RahVPN-GPL-3.0.txt -Force; Copy-Item src/app/OFL.txt pkg/Vazirmatn-font.LICENSE-OFL-1.1.txt -Force
           foreach ($f in 'LICENSE-RahVPN-GPL-3.0.txt','Vazirmatn-font.LICENSE-OFL-1.1.txt','engines/aether.LICENSE-AGPL-3.0.txt','engines/psiphon-tunnel-core.LICENSE-GPL-3.0.txt','engines/sing-box.LICENSE-GPL-3.0.txt','engines/wintun.LICENSE.txt','engines/SOURCES.md') { if (-not (Test-Path "pkg/$f")) { throw "$f missing from package" } }

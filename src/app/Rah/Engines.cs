@@ -184,6 +184,10 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool Ghost;
 	/// <summary>Ghostunnel: IPv4 همتا به شکل «x/32» (GhostPlan.PeerExclude) تا بیرون از TUN بماند؛ null = نام دامنه/نامعلوم.</summary>
 	internal string GhostPeerExclude;
+	/// <summary>Batch 2 (Android parity): Windscribe / Proton VPN — xray with the user's own WireGuard config of this source (WgStore), SOCKS on Wg.Port; null = not this kind.</summary>
+	internal readonly WgConfig.Source Wg;
+	/// <summary>Batch 2: the connected WireGuard peer's IPv4 as «x/32» (WgConfig.PeerExclude), kept outside the TUN; null = unknown.</summary>
+	internal string WgPeerExclude;
 	/// <summary>واسط روش زنجیره‌ای (Ghostunnel)؛ با برنده می‌ماند و با آن بسته می‌شود.</summary>
 	Candidate chainUp;
 	/// <summary>
@@ -398,6 +402,7 @@ internal sealed class Candidate : IDisposable
 		Foreign = true; // Tor never exits in Iran (ExcludeExitNodes {ir}); Mozilla's servers are abroad — both checked by the trace
 		if (kind == Mode.Tor) { Tor = true; Name = "tor"; Port = TorPlan.Port; exe = Path.Combine("tor", "tor.exe"); }
 		else if (kind == Mode.Ghostunnel) { Ghost = true; Name = "ghost"; Port = GhostPlan.Port; exe = "xray.exe"; }
+		else if (WgConfig.Source.For(kind) is WgConfig.Source ws) { Wg = ws; Name = ws.Id; Port = ws.Port; exe = "xray.exe"; } // batch 2: Windscribe / Proton
 		else { Fenix = true; Name = "fenix"; Port = FenixPlan.Port; exe = "xray.exe"; }
 	}
 	static string TorDir => Path.Combine(Paths.Root, "id", "tor");
@@ -846,7 +851,7 @@ internal sealed class Candidate : IDisposable
 	internal volatile bool CfFront;
 	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
 	internal string Title => CfPlan.Title(BaseTitle, CfFront);
-	internal string BaseTitle => Free ? "کانفیگ رایگان" : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => Free ? "کانفیگ رایگان" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -863,6 +868,7 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.Tor) { l.Add(new Candidate(Mode.Tor)); return l; }
 		if (m == Mode.Fenix) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Fenix)); return l; }
 		if (m == Mode.Ghostunnel) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Ghostunnel)); return l; }
+		if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(m)); return l; } // batch 2: Windscribe / Proton (manual only, like Android)
 		// 0.12.0-free-configs: «کانفیگ رایگان» is one manual method (never in Auto / Foreign)
 		if (m == Mode.Free)
 		{
@@ -953,6 +959,7 @@ internal sealed class Candidate : IDisposable
 		if (Tor) return await RunTorAsync(ct);
 		if (Fenix) return await RunFenixAsync(ct);
 		if (Ghost) return await RunGhostAsync(ct);
+		if (Wg != null) return await RunWgAsync(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
@@ -1047,6 +1054,63 @@ internal sealed class Candidate : IDisposable
 		catch (OperationCanceledException) { }
 		return false;
 	}
+
+	/// <summary>
+	/// Batch 2 (Android runWg parity): Windscribe / Proton VPN. The user's stored configs of this source (WgStore), ranked by the saved country
+	/// pick (WgConfig.Ranked: expired / Iranian exits out, a chosen country never replaced) — the pick first, then up to WgConfig.Backups
+	/// backups, each one xray + the usual trace (exit not Iran). The peer host is resolved to IPv4 here, before the TUN exists, and that /32
+	/// stays outside the TUN. Keys never reach a log (WgConfig.Summary / Redact).
+	/// </summary>
+	async Task<bool> RunWgAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			var configs = WgStore.Configs(Wg);
+			if (configs.Count == 0) { Why = Err.Note(Err.FreeNoList, $"کانفیگی برای {Wg.Title} نیست؛ از سایت رسمی بگیرید یا فایل .conf وارد کنید"); return false; }
+			var ranked = WgConfig.Ranked(configs, WgStore.Country(Wg), nowSec: WgStore.Now);
+			if (ranked.Count == 0) { Why = Err.Note(Err.FreeWrongExit, $"{Wg.Title}: کانفیگ سالم با کشور انتخابی نیست (منقضی یا خروجی ایران)"); return false; }
+			var attempts = ranked.Take(1 + WgConfig.Backups).ToList();
+			Directory.CreateDirectory(WgStore.Dir);
+			var cfgPath = Path.Combine(WgStore.Dir, "xray-" + Name + ".json");
+			for (int i = 0; i < attempts.Count; i++)
+			{
+				ct.ThrowIfCancellationRequested();
+				var c = attempts[i];
+				Stage = $"{Wg.Title}: {c.Country ?? "??"} ({i + 1}/{attempts.Count})";
+				string ip = await WgStore.ResolveV4Async(c.EndpointHost, ct);
+				string cfg = WgConfig.XrayConfig(c, Port, 0, ip);
+				if (cfg == null) continue;
+				WgPeerExclude = WgConfig.PeerExclude(ip);
+				File.WriteAllText(cfgPath, cfg, new UTF8Encoding(false));
+				lock (pl) { args = $"run -c \"{cfgPath}\""; if (proc != null) { proc.Dispose(); proc = null; } }
+				PeerNote = WgConfig.Summary(c);
+				FreeLog?.Report(Wg.Title + ": " + PeerNote);
+				if (!Spawn(ct)) return false;
+				var tsw = Stopwatch.StartNew(); int irHits = 0; bool exited = false;
+				while (tsw.Elapsed.TotalSeconds < WgAttemptSec)
+				{
+					await Task.Delay(700, ct);
+					if (proc.Exited) { exited = true; break; }
+					var t = await ProbeTraceAsync(Port, 7000, ct);
+					if (t == null) continue;
+					if (string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase)) { if (++irHits >= 3) break; continue; }
+					Trace = t; Took = sw.Elapsed;
+					if (i > 0) Notice = $"{Wg.Title}: کانفیگ اول جواب نداد؛ پشتیبان {c.Country ?? ""} وصل شد";
+					return true;
+				}
+				Why = exited ? $"[{Err.EngineExited}] xray ({Wg.Title}) بسته شد (لاگ aether-{Name}.log)" : irHits >= 3 ? $"[{Err.ExitIran}] خروجی {Wg.Title} ایران بود" : null;
+				FreeLog?.Report($"{Wg.Title}: کانفیگ {c.Country ?? "??"} جواب نداد" + (i + 1 < attempts.Count ? "؛ پشتیبان بعدی" : ""));
+				lock (pl) { if (proc != null) { proc.Dispose(); proc = null; } }
+				WgPeerExclude = null;
+			}
+			Why ??= Err.Note(Err.FreeNoneWorked, Wg.Title);
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
+	/// <summary>Batch 2: how long one Windscribe / Proton config may take to pass the trace before the next backup (Android XrayRunner.run(22)).</summary>
+	internal const int WgAttemptSec = 22;
 
 	/// <summary>0.12.0-free-configs: the real network / process side of FreeConfigScan.</summary>
 	static FreeConfigScan.Io RealFreeIo(string dir) => new FreeConfigScan.Io
@@ -1512,7 +1576,7 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
-		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
+		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
 		if (mode == Mode.Tor && !File.Exists(Paths.Engine(Path.Combine("tor", "tor.exe")))) throw new RahException(Err.TorMissing, @"tor\tor.exe"); // 0.13.0-tor
 		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
@@ -1930,7 +1994,7 @@ internal sealed class Tunnel : IDisposable
 				bool engineDirect = c.EngineDirect; // 0.12.0-free-route: not the free-config exit (traffic enters xray)
 				// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp، نه Psiphon
 				// 0.13.0-test3: Tor has its own rule (a T1 / race-IP exit + this tor's stream counter), and the log says «Tor», not «Warp»
-				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor, c.Fenix || c.Ghost || c.GhostBranch);
+				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch || c.Wg != null, c.Tor, c.Fenix || c.Ghost || c.GhostBranch);
 				var sb = singBox;
 				// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم.
 				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده
@@ -2038,7 +2102,9 @@ internal sealed class Tunnel : IDisposable
 		bool hybrid = c.Hybrid;
 		// 0.12.0-scan-window: + every IPv6 endpoint the method's own engines dial (xray BPB / aether over NAT64) as /128 (V6Bypass)
 		string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass(),
-			(c.Ghost || c.GhostBranch) && c.GhostPeerExclude != null ? new[] { c.GhostPeerExclude } : null); // Ghost peer IPv4 /32 stays outside the TUN
+			(c.Ghost || c.GhostBranch) && c.GhostPeerExclude != null ? new[] { c.GhostPeerExclude } : null, // Ghost peer IPv4 /32 stays outside the TUN
+			c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null); // batch 2: the WireGuard peer (UDP) of Windscribe / Proton too
+
 		// 0.11.6 (رفع «اتصال فوری بعد از قطع شکست می‌خورد/اینترنت را می‌برد»): sing-box شناسهٔ کارت را از نامش می‌سازد و اگر کارت
 		// هم‌نامِ در حال حذف هنوز باشد همان را باز می‌کند (مسیرهای کهنه، «already exists»). هر TUN تازه نامی می‌گیرد که الان نیست.
 		string tunName = TunTeardown.PickName(OurAdapterNames(), lastTunName);

@@ -121,7 +121,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
 		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)" }; // 0.13.0-test5: Ghostunnel = 11
+		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)", "Windscribe", "Proton VPN" }; // 0.13.0-test5: Ghostunnel = 11; batch 2: Windscribe = 12, Proton = 13 (Android names)
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
@@ -142,6 +142,8 @@ internal sealed class MainForm : Form
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
 	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy;
+	// batch 2: Windscribe / Proton VPN rows (one set, texts of the chosen source): exit country, official site, import file | paste, delete all
+	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgClearLbl; readonly ComboBox wgCountry; readonly Button wgSite, wgFile, wgPaste, wgClear; bool wgShown;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "همهٔ ۶۶ کشور با سهم مساوی (نوبتی)؛ هر خروجی غیرایرانی قبول است", "۶۶ کشور نوبتی؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -374,13 +376,13 @@ internal sealed class MainForm : Form
 		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1), ("Tor", 9), ("VPN فایرفاکس", 10), ("Ghostunnel", 11) }; // 0.13.0-test5
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1), ("Tor", 9), ("VPN فایرفاکس", 10), ("Ghostunnel", 11), ("Windscribe", 12), ("Proton", 13) }; // 0.13.0-test5; batch 2: third row five chips
 		chips = new Chip[chipDefs.Length];
 		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
 		for (int k = 0; k < chipDefs.Length; k++)
 		{
 			var d = chipDefs[k];
-			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c4 + 8), 610, c4, 34); // ردیف سوم تراشه‌ها
+			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34); // ردیف سوم تراشه‌ها (batch 2: پنج‌تایی؛ متن بلند خودش کوچک می‌شود)
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
 			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
 			chips[k] = ch; Controls.Add(ch);
@@ -462,6 +464,15 @@ internal sealed class MainForm : Form
 		ghQuotaLbl = OL("سهمیه Ghostunnel");
 		ghQuota = new Button { Text = "دیدن سهمیه", Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		ghQuota.FlatAppearance.BorderColor = Theme.Line; ghQuota.Click += async (s, e) => { ghQuota.Enabled = false; try { var q = await GhostNet.QuotaAsync(0, System.Threading.CancellationToken.None); Log(q != null ? "Ghostunnel: " + q.Value.Text : "Ghostunnel: سهمیه خوانده نشد (اول با خروجی غیرایرانی وصل شوید)"); _ = LoadGhostCountriesAsync(); } finally { ghQuota.Enabled = true; UpdateRegion(); } }; Controls.Add(ghQuota);
+
+		// batch 2 (Android wgSection parity): Windscribe / Proton VPN
+		wgCountryLbl = OL("کشور خروجی"); wgCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), WgConfig.CountryOptions(null, "", Theme.CountryName)); wgCountryDesc = OD();
+		wgCountry.SelectedIndexChanged += (s, e) => WgCountryChanged();
+		Button WB(string t, int x, int w) { var b = new Button { Text = t, Bounds = new Rectangle(x, 0, w, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg }; b.FlatAppearance.BorderColor = Theme.Line; Controls.Add(b); return b; }
+		wgSiteLbl = OL("سایت رسمی"); wgSite = WB("", cx, cw2); wgSiteDesc = OD(); wgSite.Click += (s, e) => WgOpenSite();
+		wgImpLbl = OL("وارد کردن"); wgFile = WB("از فایل .conf", cx, cw2 / 2 - 4); wgPaste = WB("چسباندن متن", cx + cw2 / 2 + 4, cw2 / 2 - 4); wgImpDesc = OD();
+		wgFile.Click += (s, e) => WgImport(true); wgPaste.Click += (s, e) => WgImport(false);
+		wgClearLbl = OL("کانفیگ‌ها"); wgClear = WB("", cx, cw2); wgClear.Click += (s, e) => WgClear();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -901,7 +912,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
-			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }) c.Top = 0; // 0.13.0-test5
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgFile, wgPaste, wgImpDesc, wgClearLbl, wgClear }) c.Top = 0; // 0.13.0-test5; batch 2
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -931,6 +942,7 @@ internal sealed class MainForm : Form
 		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
 		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
 		if (ghLogin != null && ghShown) { Row(ghCountryLbl, ghCountry, ghCountryDesc); Row(ghTransportLbl, ghTransport, ghTransportDesc); Row(ghLbl, ghLogin, ghDesc); Row(ghQuotaLbl, ghQuota, null); } // Ghostunnel: کشور + پروتکل + حساب + سهمیه
+		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); Row(wgImpLbl, wgFile, wgImpDesc); wgPaste.Top = wgFile.Top; Row(wgClearLbl, wgClear, null); } // batch 2: Windscribe / Proton — کشور + سایت رسمی + وارد کردن + حذف
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
 	}
@@ -1744,7 +1756,7 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>Batch 1 (Android parity): why the chosen method may not connect yet (ConnectGate: Fenix / Ghostunnel sign-in, Tor bridges); null = allowed.</summary>
-	string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges);
+	string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges, WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));
 	/// <summary>Batch 1: while idle, the gate reason shows under the sun / power button; it goes away once the sign-in / bridge is there (never hides another error).</summary>
 	void RefreshGate()
 	{
@@ -1848,6 +1860,20 @@ internal sealed class MainForm : Form
 				_ = LoadGhostCountriesAsync();
 			}
 			if (ghLogin != null) ghLbl.Visible = ghLogin.Visible = ghDesc.Visible = ghCountryLbl.Visible = ghCountry.Visible = ghCountryDesc.Visible = ghTransportLbl.Visible = ghTransport.Visible = ghTransportDesc.Visible = ghQuotaLbl.Visible = ghQuota.Visible = ghShown;
+			// batch 2: Windscribe / Proton rows only in their own mode (Android ModeUiPlan.sectionFor)
+			var ws = WgConfig.Source.For(m);
+			wgShown = wgSite != null && ws != null;
+			if (wgShown)
+			{
+				var cfgs = WgStore.Configs(ws);
+				var opts = WgConfig.CountryOptions(cfgs.Select(x => x.Country), WgStore.Country(ws), Theme.CountryName);
+				wgCountry.Items.Clear(); wgCountry.Items.AddRange(opts);
+				var co = Methods.Find(opts, WgStore.Country(ws)); wgCountry.SelectedItem = co; wgCountryDesc.Text = co.Hint; optTip.SetToolTip(wgCountryDesc, co.Desc);
+				wgSite.Text = WgConfig.SiteButton(ws); wgSiteDesc.Text = ws.FreeNote; optTip.SetToolTip(wgSiteDesc, WgConfig.SiteSteps(ws));
+				wgImpDesc.Text = WgConfig.ImportSummary(cfgs.Count, cfgs.Select(x => x.Country)); wgImpDesc.ForeColor = cfgs.Count == 0 ? Theme.Amber : Theme.Dim;
+				wgClear.Text = "حذف همهٔ کانفیگ‌های " + ws.Title; wgClear.Enabled = cfgs.Count > 0 && !busy;
+			}
+			if (wgSite != null) wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgFile.Visible = wgPaste.Visible = wgImpDesc.Visible = wgClearLbl.Visible = wgClear.Visible = wgShown;
 		}
 		finally { optLoading = was; }
 	}
@@ -1931,6 +1957,48 @@ internal sealed class MainForm : Form
 		finally { fxLogin.Enabled = true; UpdateRegion(); }
 	}
 
+	/// <summary>Batch 2: Windscribe / Proton of the chosen mode (null in any other mode).</summary>
+	WgConfig.Source WgSrc => WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex));
+	void WgCountryChanged()
+	{
+		if (optLoading || loading || wgCountry == null || WgSrc == null) return;
+		WgStore.SetCountry(WgSrc, (wgCountry.SelectedItem as Opt)?.Id ?? "");
+		Log(WgSrc.Title + ": کشور " + ((wgCountry.SelectedItem as Opt)?.Title ?? "خودکار") + " (از اتصال بعدی)");
+		UpdateRegion();
+	}
+	/// <summary>Batch 2: the provider's official site inside RahVPN (WebView2); the user signs in there and the generator's download is stored. No WebView2 → the user's browser + import.</summary>
+	void WgOpenSite()
+	{
+		var s = WgSrc; if (s == null) return;
+		Log(s.Title + ": سایت رسمی باز شد — با حساب خودتان وارد شوید و از سازندهٔ کانفیگ WireGuard دانلود کنید");
+		if (!WgForms.TryOpenSite(this, s, (n, line) => { Log(line); UpdateRegion(); }, Log))
+		{
+			WgForms.OpenInBrowser(s);
+			Log(s.Title + ": سایت رسمی در مرورگر شما باز شد؛ فایل .conf دانلودشده را با «از فایل .conf» وارد کنید");
+		}
+	}
+	/// <summary>Batch 2: manual import (fallback): .conf files or pasted text, merged with the stored ones (WgStore.Add); keys never logged.</summary>
+	void WgImport(bool file)
+	{
+		var s = WgSrc; if (s == null) return;
+		System.Collections.Generic.List<WgConfig.Import> l;
+		if (file) l = WgForms.PickFiles(this);
+		else { var t = WgForms.AskPaste(this, s); l = t == null ? new System.Collections.Generic.List<WgConfig.Import>() : new System.Collections.Generic.List<WgConfig.Import> { new WgConfig.Import(t, fetchedAtSec: WgStore.Now) }; }
+		if (l.Count == 0) return;
+		int n = WgStore.Add(s, l);
+		Log(WgConfig.ImportedText(s, n, n < 0 ? WgConfig.FirstProblem(s, l) : null));
+		UpdateRegion();
+	}
+	/// <summary>Batch 2: forget every stored config of this source (Android «حذف همهٔ کانفیگ‌های …», confirmed; only while disconnected).</summary>
+	void WgClear()
+	{
+		var s = WgSrc; if (s == null) return;
+		if (tunnel != null || busy) { Log("برای تغییر تنظیمات اول اتصال را قطع کنید"); return; }
+		int n = WgStore.Count(s); if (n == 0) return;
+		if (MessageBox.Show(this, $"همهٔ کانفیگ‌های {s.Title} ({n} کانفیگ) حذف شوند؟", "حذف کانفیگ‌ها", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading) != DialogResult.Yes) return;
+		WgStore.Clear(s); Log("کانفیگ‌های " + s.Title + " حذف شدند"); UpdateRegion();
+	}
+
 	/// <summary>0.13.0-test5: Ghostunnel sign-in (email/password; password never stored).</summary>
 	async Task GhostSignInAsync()
 	{
@@ -2012,7 +2080,7 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Append(fxCountry).Append(fxAcct).Append(fxQuota).Append(fxRemove).Append(ghLogin).Append(ghCountry).Append(ghTransport).Append(ghQuota).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Append(fxCountry).Append(fxAcct).Append(fxQuota).Append(fxRemove).Append(ghLogin).Append(ghCountry).Append(ghTransport).Append(ghQuota).Append(wgCountry).Append(wgSite).Append(wgFile).Append(wgPaste).Append(wgClear).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
 	bool loading;
 	void LoadSettings()
 	{

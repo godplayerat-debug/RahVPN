@@ -168,6 +168,9 @@ internal static class Methods
 	internal static string GhostCountry = "";
 	/// <summary>پروتکل Ghostunnel (GhostPlan.TransportOptions؛ کلید ghost.transport).</summary>
 	internal static string GhostTransport = "auto";
+	/// <summary>Batch 2 (Android WgStore.country parity): exit country of Windscribe / Proton VPN ("" = خودکار, "FAST" = سریع‌ترین, else a code; WgConfig.NormalizePick).</summary>
+	internal static string WindscribeCountry = "", ProtonCountry = "";
+	internal const string WindscribeCountryKey = "windscribe.country", ProtonCountryKey = "proton.country";
 	internal static bool KillSwitch = true;
 	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
 
@@ -211,6 +214,8 @@ internal static class Methods
 					case FenixPlan.CountryKey: FenixCountry = FenixPlan.NormalizeCountry(v); break;
 					case GhostPlan.CountryKey: GhostCountry = (v ?? "").Trim().ToUpperInvariant(); break;
 					case GhostPlan.TransportKey: GhostTransport = GhostPlan.NormalizeTransport(v); break;
+					case WindscribeCountryKey: WindscribeCountry = WgConfig.NormalizePick(v); break; // batch 2
+					case ProtonCountryKey: ProtonCountry = WgConfig.NormalizePick(v); break;
 					case "kill.switch": KillSwitch = v.Trim() != "0"; break;
 					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
 					case "outline.ss": legacySs = true; break;
@@ -247,5 +252,6 @@ internal static class Methods
 		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
 		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix
 		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append(GhostPlan.TransportKey + "=" + GhostTransport).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5
+		.Append(WindscribeCountryKey + "=" + WindscribeCountry).Append(ProtonCountryKey + "=" + ProtonCountry) // batch 2
 		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }

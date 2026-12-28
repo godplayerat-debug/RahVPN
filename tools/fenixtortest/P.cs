@@ -393,8 +393,8 @@ namespace Rah
 			var root = Root();
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
 				err = Src(root, "src/app/Rah/Errors.cs"), wf = Src(root, ".github/workflows/rahvpn.yml"), proj = Src(root, "src/app/RahVPN.csproj"), meth = Src(root, "src/app/Rah/Methods.cs");
-			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel }") && !mode.Contains("Ghostunnel, Route64"));
-			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\" };") && !form.Contains("\"route64\""));
+			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton }") && !mode.Contains("Ghostunnel, Route64"));
+			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\" };") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port)") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
 			Ok("engines ghost REALITY direct skips the uplinks", eng.Contains("int gup = GhostPlan.UplinkFor(Methods.GhostTransport, ghostUplinkPort);")
@@ -643,11 +643,11 @@ namespace Rah
 				&& ConnectGate.For(Mode.Tor, false, false, "webtunnel", "obfs4 1.2.3.4:443 ABC") == ConnectGate.TorText
 				&& ConnectGate.For(Mode.Tor, false, false, "manual", "obfs4 1.2.3.4:443 ABC") == null);
 			Ok("gate: methods without an account never gated (free configs fetch by themselves)",
-				Enum.GetValues(typeof(Mode)).Cast<Mode>().Where(x => x != Mode.Fenix && x != Mode.Ghostunnel && x != Mode.Tor).All(x => ConnectGate.For(x, false, false, "manual", "") == null));
+				Enum.GetValues(typeof(Mode)).Cast<Mode>().Where(x => x != Mode.Fenix && x != Mode.Ghostunnel && x != Mode.Tor && x != Mode.Windscribe && x != Mode.Proton).All(x => ConnectGate.For(x, false, false, "manual", "") == null));
 			Ok("gate texts recognised (cleared once open, other errors never hidden)", ConnectGate.IsGateText(ConnectGate.FenixText) && ConnectGate.IsGateText(ConnectGate.GhostText)
 				&& ConnectGate.IsGateText(ConnectGate.TorText) && !ConnectGate.IsGateText("E187") && !ConnectGate.IsGateText(null));
 			Ok("gate wiring: connect click refused before any race, reason shown while idle, refreshed on mode/sign-in changes",
-				form.Contains("string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges);")
+				form.Contains("string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges, WgStore.Count(")
 				&& form.Contains("if (gate != null) { wantConnected = false; Log(gate); ShowError(gate); SyncOrbit(); return; }")
 				&& form.IndexOf("var gate = Gate();") > form.IndexOf("async Task Toggle()") && form.IndexOf("var gate = Gate();") < form.IndexOf("await Exclusive(ct => ConnectLoop(false, ct));")
 				&& form.IndexOf("RefreshGate();", form.IndexOf("void UpdateRegion()")) < form.IndexOf("string Gate() =>") && form.Contains("if (st == State.Off) RefreshGate();")
@@ -674,6 +674,125 @@ namespace Rah
 				&& eng.Contains("await GhostUp.RunGhostAsync(ct)") && eng.Contains("PrepareGhostAsync(ct)")
 				&& form.Contains("ghCountry = OptCombo") && form.Contains("ghTransport = OptCombo") && form.Contains("GhostNet.QuotaAsync(0,"));
 			Ok("route64 removed", !eng.Contains("Route64") && !meth.Contains("Route64") && !err.Contains("Route64Plan"));
+
+			// ---------- batch 2: Windscribe (12) / Proton VPN (13) — Android WgConfigPlan / WgStore / ModeUiPlan parity ----------
+			{
+				string K(int seed) => Convert.ToBase64String(Enumerable.Range(0, 32).Select(i => (byte)(i * 7 + seed)).ToArray());
+				string priv = K(1), pub = K(2), psk = K(3), pub2 = K(4);
+				var W = WgConfig.Source.Windscribe; var Pv = WgConfig.Source.Proton;
+				string ws = "[Interface]\nPrivateKey = " + priv + "\nAddress = 100.70.1.2/32\nDNS = 10.255.255.3\n\n[Peer]\nPublicKey = " + pub + "\nPresharedKey = " + psk
+					+ "\nAllowedIPs = 0.0.0.0/0\nEndpoint = fra-374-wg.whiskergalaxy.com:443\n";
+				string pr = "\uFEFF[Interface]\r\n# Key for wg-NL-FREE-7\r\nPrivateKey = " + priv + "\r\nAddress = 10.2.0.2/32, 2a07:b944::2:2/128\r\nDNS = 10.2.0.1\r\n[Peer]\r\n# NL-FREE#7\r\nPublicKey = " + pub2
+					+ "\r\nAllowedIPs = 0.0.0.0/0, ::/0\r\nEndpoint = 185.107.56.1:51820\r\nPersistentKeepalive = 25 # proton\r\n";
+				var rw = WgConfig.Parse(ws, W, "Windscribe-Frankfurt-Bratwurst.conf", "", 1000);
+				Ok("wg parse: Windscribe config (host endpoint, PSK, DNS) usable, country from the file name", rw.Ok && rw.Config.Country == "DE" && rw.Config.EndpointHost == "fra-374-wg.whiskergalaxy.com"
+					&& rw.Config.EndpointPort == 443 && rw.Config.Peers[0].PresharedKey == psk && rw.Config.Dns.SequenceEqual(new[] { "10.255.255.3" }) && rw.Config.Name == "Windscribe-Frankfurt-Bratwurst", string.Join(";", rw.Problems));
+				var rp = WgConfig.Parse(pr, Pv, "wg-NL-FREE-7.conf");
+				Ok("wg parse: Proton config (BOM, CRLF, IPv6 + ::/0, inline comment) usable, NL", rp.Ok && rp.Config.Country == "NL" && rp.Config.Addresses.Count == 2 && rp.Config.Peers[0].KeepAliveSec == 25, string.Join(";", rp.Problems));
+				Ok("wg parse: a split tunnel is refused (no 0.0.0.0/0)", !WgConfig.Parse(ws.Replace("0.0.0.0/0", "10.0.0.0/8"), W).Ok);
+				Ok("wg parse: IPv6 address without ::/0 is refused (v6 would leak)", !WgConfig.Parse(pr.Replace("0.0.0.0/0, ::/0", "0.0.0.0/0"), Pv).Ok);
+				Ok("wg parse: PostUp / PreUp scripts are refused (an import never runs code)", !WgConfig.Parse(ws.Replace("DNS = ", "PostUp = calc.exe\nDNS = "), W).Ok && !WgConfig.Parse(ws.Replace("DNS = ", "PreUp = x\nDNS = "), W).Ok);
+				Ok("wg parse: bad / short keys refused", !WgConfig.Parse(ws.Replace(priv, priv.Substring(4)), W).Ok && !WgConfig.Parse(ws.Replace(pub, "AAAA"), W).Ok
+					&& !WgConfig.IsKey(K(1).Replace("=", "A")) && WgConfig.IsKey(K(9)) && !WgConfig.IsKey(Convert.ToBase64String(new byte[31]) + "AAA=") && !WgConfig.IsKey(null));
+				Ok("wg parse: two peers, duplicate keys, no [Interface], empty → refused", !WgConfig.Parse(ws + "[Peer]\nPublicKey = " + pub2 + "\nAllowedIPs = 0.0.0.0/0\nEndpoint = 1.2.3.4:51820\n", W).Ok
+					&& !WgConfig.Parse(ws.Replace("DNS = 10.255.255.3", "DNS = 10.255.255.3\nDNS = 1.1.1.1"), W).Ok && !WgConfig.Parse("[Peer]\nPublicKey = " + pub, W).Ok
+					&& WgConfig.Parse("", W).Config == null && WgConfig.Parse(null, W).Problems.Count == 1);
+				Ok("wg parse: bad MTU / DNS / endpoint refused; problems never echo a key", !WgConfig.Parse(ws.Replace("DNS = 10.255.255.3", "MTU = 70000"), W).Ok && !WgConfig.Parse(ws.Replace("10.255.255.3", "dns.example"), W).Ok
+					&& !WgConfig.Parse(ws.Replace(":443", ""), W).Ok && WgConfig.Parse(ws.Replace("PrivateKey = ", "PrivateKey "), W).Problems.All(x => !x.Contains(priv)));
+				Ok("wg country: two letters only in upper case, names before cities, endpoint labels, TLD never read, IP → none",
+					WgConfig.CountryOf("", "my-config", new string[0], "1.2.3.4") == null && WgConfig.CountryOf("", "MADE IN GERMANY", new string[0], null) == "DE"
+					&& WgConfig.CountryOf("", "", new string[0], "de1-x.example.net") == "DE" && WgConfig.CountryOf("", "", new string[0], "server.io") == null
+					&& WgConfig.CountryOf("", "", new[] { "CH-12" }, null) == "CH" && WgConfig.CountryOf("uk", "Germany", new string[0], null) == "GB" && WgConfig.CountryOf("", "", new string[0], "ams3.wg.example.com") == "NL");
+				Ok("wg endpoint parse", WgConfig.EndpointOf("[2001:db8::1]:51820") == ("2001:db8::1", 51820) && WgConfig.EndpointOf("a.b:0") == null && WgConfig.EndpointOf("a.b") == null
+					&& WgConfig.EndpointOf("-x.com:1") == null && WgConfig.EndpointOf("1.2.3.4:65535") == ("1.2.3.4", 65535));
+				Ok("wg pick normalize: FAST / UK→GB / junk → auto", WgConfig.NormalizePick("fast") == "FAST" && WgConfig.NormalizePick(" uk ") == "GB" && WgConfig.NormalizePick("xx") == "" && WgConfig.NormalizePick(null) == "");
+
+				WgConfig.Config C(string cc, int seed, long exp = 0) { var c = WgConfig.Parse(ws.Replace(pub, K(seed)), W, "", cc, 100, exp).Config; return c; }
+				var de = C("DE", 10); var nl = C("NL", 11); var ir = C("IR", 12); var old = C("FR", 13, 500); var de2 = C("DE", 14);
+				var all = new List<WgConfig.Config> { de, nl, ir, old, de2 };
+				Ok("wg ranked: a chosen country is matched exactly, never replaced", WgConfig.Ranked(all, "DE").SequenceEqual(new[] { de, de2 }) && WgConfig.Ranked(all, "SE").Count == 0 && WgConfig.Pick(all, "SE") == null);
+				Ok("wg ranked: Iranian exits and expired configs out", !WgConfig.Ranked(all, "", nowSec: 1000).Contains(ir) && !WgConfig.Ranked(all, "", nowSec: 1000).Contains(old) && WgConfig.Ranked(all, "", nowSec: 0).Contains(old));
+				Ok("wg ranked: measured first (fastest), unmeasured keep order", WgConfig.Ranked(all, "FAST", new Dictionary<string, int> { [de2.Id] = 40, [nl.Id] = 90 }, 1000).Take(3).SequenceEqual(new[] { de2, nl, de }));
+				Ok("wg countries: present ones, sorted, never IR", WgConfig.Countries(all).SequenceEqual(new[] { "DE", "FR", "NL" }));
+				Ok("wg config id: stable 16 hex, no key inside", de.Id.Length == 16 && de.Id == C("DE", 10).Id && de.Id != de2.Id && !WgConfig.Summary(de).Contains(priv) && WgConfig.Summary(de).Contains("DE fra-374-wg.whiskergalaxy.com:443"));
+				Ok("wg expiry comment + refresh due", WgConfig.ExpiryOf(new[] { "Expires: 2027-01-31" }) == 1801353600 && WgConfig.ExpiryOf(new[] { "valid until 2027-02-30" }) == 0 && WgConfig.ExpiryOf(new[] { "2027-01-31" }) == 0
+					&& WgConfig.RefreshDue(old, 500 - 3600) && !WgConfig.RefreshDue(old, 500 - 2 * 86400) && WgConfig.RefreshDue(WgConfig.Parse(ws, W).Config, 5) && !WgConfig.RefreshDue(de, 100 + 86400)
+					&& WgConfig.RefreshDue(de, 100 + WgConfig.MaxAgeSec) && WgConfig.RefreshDue(new List<WgConfig.Config>(), 0) && WgConfig.Expired(old, 500) && !WgConfig.Expired(de, long.MaxValue));
+				string red = WgConfig.Redact(ws + "Password = hunter2\n{\"secretKey\":\"abc\"} https://x/?token=zz&a=1");
+				Ok("wg redact: private / preshared / any bare key, password, JSON secret, token= gone; endpoint stays", !red.Contains(priv) && !red.Contains(psk) && !red.Contains(pub) && red.Contains("PrivateKey = ***")
+					&& red.Contains("Password = ***") && red.Contains("\"secretKey\":\"***\"") && red.Contains("token=***&a=1") && red.Contains("fra-374-wg.whiskergalaxy.com:443"));
+				string b2xc = WgConfig.XrayConfig(rw.Config, W.Port, 0, "203.0.113.9");
+				bool xjson = false; try { using var jd = System.Text.Json.JsonDocument.Parse(b2xc); xjson = jd.RootElement.GetProperty("outbounds")[0].GetProperty("protocol").GetString() == "wireguard"; } catch { }
+				Ok("wg xray: valid JSON, SOCKS 127.0.0.1 (UDP) → wireguard, keys + PSK, peer dialed by the pre-resolved IPv4, default MTU 1280, no kernel TUN, provider DNS",
+					xjson && b2xc.Contains("\"listen\":\"127.0.0.1\",\"port\":10891,\"protocol\":\"socks\",\"settings\":{\"udp\":true") && b2xc.Contains("\"secretKey\":\"" + priv + "\"")
+					&& b2xc.Contains("\"preSharedKey\":\"" + psk + "\"") && b2xc.Contains("\"endpoint\":\"203.0.113.9:443\"") && !b2xc.Contains("whiskergalaxy") && b2xc.Contains("\"mtu\":1280,\"noKernelTun\":true")
+					&& b2xc.Contains("\"servers\":[\"10.255.255.3\"]") && !b2xc.Contains("proxySettings"), b2xc == null ? "null" : WgConfig.Redact(b2xc));
+				string xh = WgConfig.XrayConfig(rp.Config, Pv.Port, 10886, null);
+				Ok("wg xray: no resolved IP → the config's own endpoint; uplink chain; bad ports / configs → null", xh.Contains("\"endpoint\":\"185.107.56.1:51820\"") && xh.Contains("\"proxySettings\":{\"tag\":\"uplink\",\"transportLayer\":true}")
+					&& xh.Contains("\"port\":10886") && !xh.Contains("preSharedKey") && WgConfig.XrayConfig(rw.Config, 10891, 10891) == null && WgConfig.XrayConfig(rw.Config, 0) == null
+					&& WgConfig.XrayConfig(null, 10891) == null && WgConfig.XrayConfig(rw.Config, 10891, 0, "2001:db8::1").Contains("whiskergalaxy.com:443"));
+				Ok("wg peer exclude: IPv4 /32 only", WgConfig.PeerExclude("203.0.113.9") == "203.0.113.9/32" && WgConfig.PeerExclude(null) == null && WgConfig.PeerExclude("2001:db8::1") == null);
+
+				var i1 = new WgConfig.Import(ws, "a\tb.conf", "DE", 10); var i2 = new WgConfig.Import(ws, "new.conf", "DE", 20); var i3 = new WgConfig.Import(pr, "wg-NL-FREE-7.conf", "", 5, 9);
+				var bad = new WgConfig.Import("[Interface]\nPrivateKey = x", "bad.conf");
+				var split = new WgConfig.Import(ws.Replace(pub, K(30)).Replace("0.0.0.0/0", "10.0.0.0/8"), "split.conf", "DE", 30);
+				var u = WgConfig.UsableImports(W, new[] { i1, bad, split, i3, i2 });
+				Ok("wg store: only usable imports, same server keeps the newest fetch in its first place", u.Count == 2 && u[0] == i2 && u[1] == i3);
+				Ok("wg store: merge old + new by the same rule", WgConfig.MergeImports(W, new[] { i2 }, new[] { i1 }).Single() == i2 && WgConfig.MergeImports(W, new[] { i1 }, new[] { i2 }).Single() == i2);
+				var dec = WgConfig.DecodeImports(WgConfig.EncodeImports(new[] { i1, i3 }));
+				Ok("wg store blob round trip (tabs in a name cleaned, text verbatim)", dec.Count == 2 && dec[0].Text == ws && dec[0].Name == "a b.conf" && dec[0].Country == "DE" && dec[0].FetchedAtSec == 10
+					&& dec[1].Text == pr && dec[1].ExpiresAtSec == 9 && WgConfig.EncodeImports(new WgConfig.Import[0]) == "RAHWG1\n0\n");
+				Ok("wg store blob: malformed → nothing, never a crash", WgConfig.DecodeImports("RAHWG1\n1\nn\tc\t0\t0\t99999\nshort\n").Count == 0 && WgConfig.DecodeImports("RAHWG2\n0\n").Count == 0
+					&& WgConfig.DecodeImports(null).Count == 0 && WgConfig.DecodeImports("RAHWG1\n-1\n").Count == 0 && WgConfig.DecodeImports("RAHWG1\n1\nx\t0\n").Count == 0);
+				Ok("wg official site only: provider hosts over https (+ blob/data downloads); look-alikes, http, other providers → own browser",
+					WgConfig.OfficialUrl(W, "https://windscribe.com/myaccount/config-generator#wireguard") && WgConfig.OfficialUrl(W, "https://www.windscribe.com/login")
+					&& !WgConfig.OfficialUrl(W, "https://evil-windscribe.com/") && !WgConfig.OfficialUrl(W, "https://windscribe.com.evil.net/") && !WgConfig.OfficialUrl(W, "http://windscribe.com/")
+					&& !WgConfig.OfficialUrl(W, "https://account.proton.me/") && WgConfig.OfficialUrl(Pv, "https://account.proton.me/login") && WgConfig.OfficialUrl(Pv, "https://account.protonvpn.com/downloads")
+					&& WgConfig.OfficialUrl(Pv, "blob:https://account.protonvpn.com/1") && !WgConfig.OfficialUrl(Pv, "file:///c:/x") && !WgConfig.OfficialUrl(null, "https://windscribe.com") && !WgConfig.OfficialUrl(W, "not a url"));
+				Ok("wg sources: modes 12 / 13, own ports and keys, official generator pages, free-plan notes",
+					WgConfig.Source.For(Mode.Windscribe) == W && WgConfig.Source.For(Mode.Proton) == Pv && WgConfig.Source.For(Mode.Ghostunnel) == null && (int)Mode.Windscribe == 12 && (int)Mode.Proton == 13
+					&& W.Port == 10891 && Pv.Port == 10893 && new[] { GhostPlan.Port, FenixPlan.Port, TorPlan.Port, FreeConfig.EnginePort, TorPlan.ControlPort }.All(x => x != W.Port && x != Pv.Port)
+					&& !Src(root, "src/app/Rah/RoutePlan.cs").Contains(" " + Pv.Port.ToString()) && !Src(root, "src/app/Rah/RoutePlan.cs").Contains(" " + W.Port.ToString())
+					&& W.CountryKey == "windscribe.country" && Pv.CountryKey == "proton.country" && W.GeneratorUrl.StartsWith("https://windscribe.com/") && Pv.GeneratorUrl.StartsWith("https://account.protonvpn.com/")
+					&& W.FreeNote.Contains("پولی") && Pv.FreeNote.Contains("کشور") && WgConfig.Source.Of("PROTON") == Pv && WgConfig.Source.Of("x") == null);
+				Ok("wg ui texts (Android ModeUiPlan)", WgConfig.PasteError("") != null && WgConfig.PasteError("[Interface]\nx") != null && WgConfig.PasteError("[interface]\n[peer]") == null
+					&& WgConfig.ImportSummary(0, null) == "هنوز کانفیگی وارد نشده است" && WgConfig.ImportSummary(3, new[] { "nl", "DE", null, "DE" }) == "3 کانفیگ وارد شده (DE، NL)"
+					&& WgConfig.ImportSizeOk(1) && !WgConfig.ImportSizeOk(0) && !WgConfig.ImportSizeOk(256 * 1024 + 1)
+					&& WgConfig.ImportedText(W, -1, "bad PrivateKey").Contains("bad PrivateKey") && WgConfig.ImportedText(Pv, 4).Contains("4 کانفیگ")
+					&& WgConfig.SiteSteps(W).Contains(W.FreeNote) && WgConfig.SiteSteps(Pv).Contains("رمز شما در RahVPN ذخیره نمی‌شود") && WgConfig.SiteButton(Pv) == "باز کردن سایت رسمی Proton VPN"
+					&& WgConfig.FirstProblem(W, new[] { bad }) != null && WgConfig.FirstProblem(W, new[] { i1 }) == null);
+				var co = WgConfig.CountryOptions(new[] { "NL", "de", "IR", null }, "SE", cc => "n" + cc);
+				Ok("wg country options: auto, fastest, then the countries with a config + the saved pick, sorted", co.Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "DE", "IR", "NL", "SE" }) && co[2].Title == "nDE (DE)" && co[0].Title == "خودکار (پیشنهادی)");
+				Methods.Apply(new[] { "windscribe.country=de", "proton.country=fast" });
+				Ok("wg settings round trip (methods.txt)", Methods.WindscribeCountry == "DE" && Methods.ProtonCountry == "FAST" && Methods.Lines().Contains("windscribe.country=DE") && Methods.Lines().Contains("proton.country=FAST")
+					&& meth.Contains("case WindscribeCountryKey: WindscribeCountry = WgConfig.NormalizePick(v); break;") && meth.Contains("case ProtonCountryKey: ProtonCountry = WgConfig.NormalizePick(v); break;"));
+				Methods.Apply(new[] { "windscribe.country=", "proton.country=" });
+
+				Ok("gate: Windscribe / Proton need a usable WireGuard config", ConnectGate.For(Mode.Windscribe, true, true, "snowflake", "", 0) == ConnectGate.WindscribeText && ConnectGate.WindscribeText.Contains("Windscribe")
+					&& ConnectGate.For(Mode.Windscribe, false, false, "manual", "", 1) == null && ConnectGate.For(Mode.Proton, true, true, "snowflake", "") == ConnectGate.ProtonText
+					&& ConnectGate.ProtonText.Contains("Proton VPN") && ConnectGate.For(Mode.Proton, false, false, "manual", "", 2) == null && ConnectGate.For(Mode.Auto, false, false, "snowflake", "", 0) == null);
+				Ok("gate: Windscribe / Proton texts recognised", ConnectGate.IsGateText(ConnectGate.WindscribeText) && ConnectGate.IsGateText(ConnectGate.ProtonText));
+
+				string wforms = Src(root, "src/app/Rah/WgForms.cs"), wstore = Src(root, "src/app/Rah/WgStore.cs"), wcfg = Src(root, "src/app/Rah/WgConfig.cs");
+				Ok("wg wiring: engines run the stored configs (pick + backups, pre-resolved peer kept outside the TUN), manual only",
+					eng.Contains("if (Wg != null) return await RunWgAsync(ct);") && eng.Contains("WgConfig.Ranked(configs, WgStore.Country(Wg), nowSec: WgStore.Now)") && eng.Contains("ranked.Take(1 + WgConfig.Backups)")
+					&& eng.Contains("string ip = await WgStore.ResolveV4Async(c.EndpointHost, ct);") && eng.Contains("c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null")
+					&& eng.Contains("if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(m)); return l; }")
+					&& eng.Contains("mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists") && eng.Contains("Err.Note(Err.FreeNoList,") && eng.Contains("Err.Note(Err.FreeWrongExit,"));
+				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site + import + fallback browser",
+					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));") && form.Contains("wgShown = wgSite != null && ws != null;")
+					&& form.Contains("(\"Windscribe\", 12), (\"Proton\", 13)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": سایت رسمی در مرورگر")
+					&& form.Contains("int n = WgStore.Add(s, l);") && form.Contains("if (tunnel != null || busy) { Log(\"برای تغییر تنظیمات اول اتصال را قطع کنید\"); return; }"));
+				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, nothing injected / no private API / no spoofed header",
+					wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
+					&& wforms.Contains("cw.Settings.IsPasswordAutosaveEnabled = false; ") && wforms.Contains("cw.Navigate(src.GeneratorUrl);")
+					&& new[] { wforms, wstore, wcfg }.All(t => !t.Contains("ExecuteScriptAsync") && !t.Contains("AddScriptToExecuteOnDocumentCreated") && !t.Contains("UserAgent") && !t.Contains("HttpClient")
+						&& !t.Contains("WebResourceRequested") && !t.Contains("/api/") && !t.Contains("api.windscribe") && !t.Contains("api.protonvpn") && !t.Contains("SRPAuth")));
+				Ok("wg configs DPAPI at rest, never plain", wstore.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(WgConfig.EncodeImports(imports)), Entropy, DataProtectionScope.CurrentUser)") && !wstore.Contains("File.WriteAllText"));
+				Ok("wg package: WebView2 SDK + loader + licence shipped and checked", proj.Contains("<PackageReference Include=\"Microsoft.Web.WebView2\" Version=\"1.0.4443.33\" />")
+					&& wf.Contains("Copy-Item Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll -Destination pkg") && wf.Contains("'runtimes/win-x64/native/WebView2Loader.dll'")
+					&& wf.Contains("Copy-Item src/app/bin/Release/net48/runtimes/win-x64/native/WebView2Loader.dll runtimes/win-x64/native/ -Force"));
+			}
 
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
 			return fail == 0 ? 0 : 1;
