@@ -39,6 +39,14 @@ class GhostNetTest {
         assertEquals(Proxy.NO_PROXY, GhostNet.proxyFor(70000))
     }
 
+    @Test fun exceptionTextFullMessage() {
+        assertEquals("IllegalArgumentException: bad host",
+            GhostNet.exceptionText(IllegalArgumentException("bad host")))
+        assertEquals("IllegalStateException", GhostNet.exceptionText(IllegalStateException()))
+        assertEquals("IllegalStateException", GhostNet.exceptionText(IllegalStateException("  ")))
+        assertTrue(GhostNet.exceptionText(RuntimeException("x".repeat(300))).length < 230)
+    }
+
     @Test fun authBody() {
         assertEquals("""{"email":"user@example.com","password":"s3cret"}""",
             GhostNet.authBody("  User@Example.COM ", "s3cret", null))

@@ -7,7 +7,8 @@ import kotlin.math.max
  * Ghostunnel («ghost») pure logic, ported from Windows src/app/Rah/GhostPlan.cs (same ids, keys, option
  * texts and pick/quota semantics; Android [Opt] has no short-text field, so that 4th Windows string is
  * dropped). No Android API, network, disk or credentials here — sign-in/tunnel wiring lives elsewhere.
- * The API and tunnel normally go through an existing uplink method; "reality-direct" dials directly.
+ * The API always goes through an existing uplink method when one is available (it is filtered
+ * directly in Iran); "reality-direct" dials only the tunnel data directly.
  */
 object GhostPlan {
     /** Stable method id (Windows GhostPlan.Id). */
@@ -19,7 +20,7 @@ object GhostPlan {
     const val AUTO_PICK = ""
     const val FASTEST_PICK = "FAST"
 
-    /** REALITY straight from the user's own network, no uplink (API + tunnel dialed directly). */
+    /** REALITY tunnel straight from the user's own network; API still rides the uplink. */
     const val DIRECT_REALITY = "reality-direct"
 
     /** Transport preference options (ghost.transport); auto = [TRANSPORT_ORDER]. */
@@ -28,7 +29,7 @@ object GhostPlan {
         Opt("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین"),
         Opt("amneziawg", "فقط AmneziaWG", "WireGuard مبهم‌سازی‌شده روی UDP"),
         Opt("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP"),
-        Opt(DIRECT_REALITY, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ API و تونل بدون WARP/سایفون/فینیکس"))
+        Opt(DIRECT_REALITY, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ فقط دادهٔ تونل مستقیم است و API از واسط می‌رود"))
 
     /** Attempt order for Iran's network: REALITY (TCP/443) ← Hysteria2 (UDP/443) ← AmneziaWG ← WireGuard. */
     val TRANSPORT_ORDER = listOf("reality", "hysteria2", "amneziawg", "wireguard")
@@ -46,8 +47,24 @@ object GhostPlan {
 
     fun isDirect(pref: String?): Boolean = normalizeTransport(pref) == DIRECT_REALITY
 
-    /** SOCKS uplink port the Ghostunnel API + tunnel go through; 0 = direct (REALITY مستقیم). */
-    fun uplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort
+    /** SOCKS uplink port for Ghostunnel API calls: always the intermediate when available,
+     *  even in REALITY-direct mode — the API is filtered directly in Iran, so direct API
+     *  calls die before any tunnel exists (owner field log 2026-12-28). 0 = no uplink. */
+    fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort
+
+    /** SOCKS uplink port the tunnel data is dialed through; 0 = direct (REALITY مستقیم). */
+    fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort
+
+    /** Server list to use: the fresh API list when it arrived, else the cached list
+     *  (direct mode with no intermediate, or a transient API failure). */
+    fun chooseServers(fresh: List<Server>, cachedJson: String?): List<Server> = if (fresh.isNotEmpty()) fresh else parseServers(cachedJson)
+
+    /** E191 text for the mode actually used, so the log never claims an uplink that was not there. */
+    fun apiDownText(direct: Boolean, hasUplink: Boolean): String = when {
+        direct && hasUplink -> "API ‏Ghostunnel از داخل واسط جواب نداد (تونل REALITY مستقیم است؛ واسط API قطع یا فیلتر است)"
+        direct -> "API ‏Ghostunnel مستقیم جواب نداد (در ایران فیلتر است و واسطی برای API وصل نشد)"
+        else -> "API ‏Ghostunnel از داخل واسط جواب نداد (فیلتر یا واسط قطع است)"
+    }
 
     // ── servers ──
     /** [latencyMs]: measured connect time when known (API field or GhostNet probe); null = unmeasured. [host]: probe target when the API lists one. */
@@ -131,12 +148,18 @@ object GhostPlan {
      * Bounded probe set (default 6) spread across regions, so measured-latency-first can
      * actually find a far-but-fast server: round-robin by region rank (nearest first),
      * load order inside a region, already-measured servers first. Explicit country =
-     * plain [candidates] inside that country.
+     * only that country's servers (probing others would waste the probe budget and could
+     * pick a country the user did not choose); fallback elsewhere only when the chosen
+     * country has no server at all, matching [pick].
      */
     fun probeCandidates(servers: List<Server>?, cc: String?, transportPref: String? = "auto", limit: Int = 6): List<Pick> {
         if (servers.isNullOrEmpty() || limit <= 0) return emptyList()
         val want = (cc ?: "").trim().uppercase(Locale.ROOT)
-        if (want.isNotEmpty() && want != FASTEST_PICK) return candidates(servers, cc, transportPref, limit)
+        if (want.isNotEmpty() && want != FASTEST_PICK) {
+            val inside = candidates(servers, cc, transportPref, servers.size)
+                .filter { it.server.cc == want }.take(limit)
+            return if (inside.isNotEmpty()) inside else candidates(servers, cc, transportPref, limit)
+        }
         for (t in transportOrderFor(transportPref)) {
             val pool = servers.filter { t in it.transports }
             if (pool.isEmpty()) continue

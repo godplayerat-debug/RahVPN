@@ -22,7 +22,10 @@ F=android/app/src/main/java/com/rahvpn/app/FenixPlan.kt
 mut fenix-doh-not-local "$F" 's|https+local://1.1.1.1|https://1.1.1.1|' 'https://1.1.1.1/dns-query' FenixPlanTest
 mut fenix-quota-due-never "$F" 's/now - quotaAt >= 60/now - quotaAt >= 60000/' '>= 60000' FenixPlanTest
 G=android/app/src/main/java/com/rahvpn/app/GhostPlan.kt
-mut ghost-direct-via-uplink "$G" 's/if (isDirect(pref)) 0 else uplinkPort/uplinkPort/' 'Int = uplinkPort' GhostPlanTest
+mut ghost-direct-via-uplink "$G" 's/fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/' 'tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort' GhostPlanTest
+mut ghost-api-direct "$G" 's/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/' 'apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0' GhostPlanTest
+mut ghost-cache-ignored "$G" 's/if (fresh.isNotEmpty()) fresh else parseServers(cachedJson)/fresh/' 'List<Server> = fresh' GhostPlanTest
+mut ghost-apidown-text-wrong "$G" 's/direct -> "API/direct \&\& hasUplink -> "API/' 'direct && hasUplink -> "API ‏Ghostunnel مستقیم' GhostPlanTest
 W=android/app/src/main/java/com/rahvpn/app/WgConfigPlan.kt
 mut wg-redact-keeps-key "$W" 's/(?:PrivateKey|PresharedKey|Password|Token|Secret)/(?:PresharedKey|Password|Token|Secret)/' '(?:PresharedKey|Password|Token|Secret)' WgConfigPlanTest
 # Engines wiring (Plan specs for the ported modes): Auto must race only configured
@@ -51,6 +54,7 @@ mut ghost-probe-one-region "$G" 's/while (out.size < limit && byRegion.any { it.
 mut ghost-region-au-near "$G" 's/"RU", "MT", "IS" -> 1/"RU", "MT", "IS", "AU" -> 0/' '"AU" -> 0' GhostPlanTest
 mut ghost-fastest-ignored "$G" 's/it.latencyMs ?: Int.MAX_VALUE/it.load + 100000/' 'it.load + 100000' GhostPlanTest
 mut ghost-unmeasured-fastest "$G" 's/it.latencyMs ?: Int.MAX_VALUE/it.latencyMs ?: 0/' 'it.latencyMs ?: 0' GhostPlanTest
+mut ghost-probe-explicit-fills "$G" 's/\.filter { it.server.cc == want }/.filter { true }/' 'filter { true }' GhostPlanTest
 mut free-reality-no-pbk "$FC" 's/if (pbk.isEmpty()) return null/if (false) return null/' 'if (false) return null' FreeConfigPlanTest
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

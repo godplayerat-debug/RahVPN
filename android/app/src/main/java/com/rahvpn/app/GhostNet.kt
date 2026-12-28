@@ -15,11 +15,11 @@ import java.util.Locale
  * Windows src/app/Rah/GhostNet.cs + the parts of GhostPlan.cs the Android GhostPlan does not
  * carry yet (API bodies, tokens, tunnel → xray, X25519 key pairs).
  *
- * The Ghostunnel API is filtered directly in Iran, so connect-time calls go through the
- * intermediate method's SOCKS uplink ([uplinkPort] > 0, via java.net.Proxy SOCKS — Android needs
- * no hand-rolled SOCKS like net48 did), or directly when the transport pick is
- * [GhostPlan.DIRECT_REALITY] / uplinkPort = 0 (then they ride whatever system tunnel is up,
- * which is also how sign-in normally happens).
+ * The Ghostunnel API is filtered directly in Iran, so connect-time API calls always go through
+ * the intermediate method's SOCKS uplink ([uplinkPort] > 0, via java.net.Proxy SOCKS — Android
+ * needs no hand-rolled SOCKS like net48 did), even in [GhostPlan.DIRECT_REALITY] mode: only the
+ * tunnel data is dialed directly there. uplinkPort = 0 means no intermediate could connect; API
+ * calls then ride whatever system tunnel is up and the cached server list is the fallback.
  *
  * The password is used for the sign-in call only: never stored, never logged. Only the API
  * tokens are kept, in [SecureStore] (AndroidKeyStore AES-GCM, the DPAPI equivalent). The
@@ -48,7 +48,7 @@ object GhostNet {
         QUOTA -> "سهمیهٔ ماهانهٔ Ghostunnel تمام شده است (رایگان: ۱۰ گیگابایت)"
         DEVICE_LIMIT -> "همهٔ اتصال‌های پلن Ghostunnel در حال استفاده‌اند"
         NO_SERVER -> "سرور Ghostunnel در دسترس نیست"
-        API_DOWN -> "API ‏Ghostunnel از داخل واسط جواب نداد (فیلتر یا واسط قطع است)"
+        API_DOWN -> "API ‏Ghostunnel جواب نداد (فیلتر یا واسط قطع است)"
         TRANSPORT_DOWN -> "اتصال Ghostunnel برقرار نشد"
         PREMIUM -> "این لوکیشن Ghostunnel پولی است"
         TWO_FACTOR -> "کد تأیید دومرحله‌ای Ghostunnel لازم است"
@@ -68,6 +68,7 @@ object GhostNet {
 
     private const val KEY_TOKENS = "ghost.tokens"
     private const val KEY_COUNTRIES = "ghost.countries"
+    private const val KEY_SERVERS = "ghost.servers"
 
     /** Last quota line read from the subscription; null = none yet this run. */
     @Volatile var lastQuota: String? = null
@@ -97,6 +98,10 @@ object GhostNet {
         lastError = "[$code] " + (detail ?: text(code))
         return lastError!!
     }
+
+    /** Full exception for the log: type + message, never the type alone (ArgumentException taught us). */
+    fun exceptionText(e: Exception): String =
+        e.javaClass.simpleName + (e.message?.takeIf { it.isNotBlank() }?.let { ": " + it.take(200) } ?: "")
 
     // ── account (disk) ──
     fun signedIn(ctx: Context): Boolean = loadTokens(SecureStore(ctx)) != null
@@ -164,8 +169,8 @@ object GhostNet {
             synchronized(lock) { saveTokens(SecureStore(ctx), withDevice) }
             lastErrorCode = null; lastError = null
             null
-        } catch (_: Exception) {
-            fail(API_DOWN, text(API_DOWN) + " — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید")
+        } catch (e: Exception) {
+            fail(API_DOWN, text(API_DOWN) + " (" + exceptionText(e) + ") — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید")
         }
     }
 
@@ -189,7 +194,7 @@ object GhostNet {
             lastQuota = GhostPlan.quotaText(r.body)
             lastQuotaValues = GhostPlan.quotaValues(r.body)
             lastQuotaValues
-        } catch (_: Exception) { fail(API_DOWN); null }
+        } catch (e: Exception) { fail(API_DOWN, text(API_DOWN) + " (" + exceptionText(e) + ")"); null }
     }
 
     /**
@@ -206,7 +211,8 @@ object GhostNet {
                     val cs = GhostPlan.countries(r.body)
                     if (cs.isNotEmpty()) {
                         lastCountries = cs
-                        App.prefs(ctx).edit().putString(KEY_COUNTRIES, encodeCountries(cs)).apply()
+                        App.prefs(ctx).edit().putString(KEY_COUNTRIES, encodeCountries(cs))
+                            .putString(KEY_SERVERS, r.body).apply()
                     }
                 }
             }
@@ -229,7 +235,8 @@ object GhostNet {
     /**
      * Build a Ghostunnel tunnel and return the whole xray config (SOCKS on [port] → Ghostunnel,
      * dialed through the intermediate method's SOCKS [uplinkPort]; the reality-direct transport
-     * pick forces direct for both API and tunnel). Fresh token → server list → best
+     * pick dials only the tunnel data directly — API calls still ride [uplinkPort], and with
+     * no uplink the cached server list is used). Fresh token → server list → best
      * (transport, server) by the ghost.transport / ghost.country picks → POST tunnel → outbound,
      * retrying the next transport/server up to 4 attempts (hysteria2 has no xray core: skipped).
      * Null on failure, with [lastErrorCode]/[lastError] set; [lastTitle]/[lastPeerExclude]/
@@ -238,21 +245,40 @@ object GhostNet {
      */
     fun connectConfig(ctx: Context, uplinkPort: Int, port: Int = PORT): String? {
         lastErrorCode = null; lastError = null
-        val uplink = GhostPlan.uplinkFor(transport(ctx), uplinkPort)
+        val pref = transport(ctx)
+        val uplink = GhostPlan.apiUplinkFor(pref, uplinkPort)       // API: intermediate when available
+        val tunnelUplink = GhostPlan.tunnelUplinkFor(pref, uplinkPort) // data: direct in reality-direct
         return try {
             var tok = fresh(ctx, uplink) ?: return null
-            var r = call("GET", "/v1/servers?country=IR", null, tok.access, uplink)
+            var r = try { call("GET", "/v1/servers?country=IR", null, tok.access, uplink) }
+                    catch (e: Exception) {
+                        val cached = GhostPlan.chooseServers(emptyList(),
+                            App.prefs(ctx).getString(KEY_SERVERS, null))
+                        if (cached.isEmpty()) {
+                            fail(API_DOWN, GhostPlan.apiDownText(GhostPlan.isDirect(pref), uplink > 0) +
+                                " (" + exceptionText(e) + ")")
+                            return null
+                        }
+                        Resp(200, App.prefs(ctx).getString(KEY_SERVERS, null) ?: "")
+                    }
             if (r.status == 401) {
                 tok = fresh(ctx, uplink, force = true) ?: return null
                 r = call("GET", "/v1/servers?country=IR", null, tok.access, uplink)
             }
-            val servers = GhostPlan.parseServers(r.body)
-            if (servers.isNotEmpty()) {
+            val freshServers = if (r.status == 200) GhostPlan.parseServers(r.body) else emptyList()
+            val servers = GhostPlan.chooseServers(freshServers,
+                App.prefs(ctx).getString(KEY_SERVERS, null))
+            if (freshServers.isNotEmpty()) {
+                lastCountries = GhostPlan.countriesOf(freshServers)
+                App.prefs(ctx).edit().putString(KEY_COUNTRIES, encodeCountries(lastCountries))
+                    .putString(KEY_SERVERS, r.body).apply()
+            } else if (servers.isNotEmpty()) {
                 lastCountries = GhostPlan.countriesOf(servers)
-                App.prefs(ctx).edit().putString(KEY_COUNTRIES, encodeCountries(lastCountries)).apply()
             }
-            if (r.status != 200 || servers.isEmpty()) {
-                fail(if (r.status == 200) NO_SERVER else statusError(r.status, apiCode(r.body)))
+            if (servers.isEmpty()) {
+                fail(if (r.status == 200) NO_SERVER else statusError(r.status, apiCode(r.body)),
+                    if (statusError(r.status, apiCode(r.body)) == API_DOWN)
+                        GhostPlan.apiDownText(GhostPlan.isDirect(pref), uplink > 0) else null)
                 return null
             }
             try {
@@ -269,7 +295,7 @@ object GhostNet {
             // extra tunnels can hit Ghostunnel device_limit (Hark). No address in the
             // server list = unmeasured, ordering falls back to region then load.
             val pickCountry = country(ctx)
-            probeHosts(servers, pickCountry, transport(ctx), uplink)
+            probeHosts(servers, pickCountry, transport(ctx), tunnelUplink) // probe the path the tunnel will take
 
             class Attempt(val cfg: String?, val ms: Int, val abort: Boolean, val title: String? = null, val peer: String? = null)
             fun attempt(pick: GhostPlan.Pick): Attempt {
@@ -293,7 +319,7 @@ object GhostNet {
                     fail(TRANSPORT_DOWN, "پروتکل " + transport + " در این نسخه پشتیبانی نمی‌شود")
                     return Attempt(null, Int.MAX_VALUE, false)
                 }
-                val cfg = xrayConfig(outbound, uplink, port) ?: return Attempt(null, Int.MAX_VALUE, false)
+                val cfg = xrayConfig(outbound, tunnelUplink, port) ?: return Attempt(null, Int.MAX_VALUE, false)
                 // Latency was measured pre-tunnel by probeHosts; MAX = unmeasured.
                 val ms = srv.latencyMs ?: Int.MAX_VALUE
                 lastErrorCode = null; lastError = null
@@ -314,8 +340,9 @@ object GhostNet {
             }
             if (lastErrorCode == null) fail(TRANSPORT_DOWN)
             null
-        } catch (_: Exception) {
-            fail(API_DOWN)
+        } catch (e: Exception) {
+            fail(API_DOWN, GhostPlan.apiDownText(GhostPlan.isDirect(pref), uplink > 0) +
+                " (" + exceptionText(e) + ")")
             null
         }
     }
@@ -360,7 +387,7 @@ object GhostNet {
         if (s.refresh.isNullOrEmpty()) { signOut(ctx); fail(LOGIN_NEEDED); return null }
         val r = try {
             call("POST", "/v1/tokens/refresh", refreshBody(s.refresh), null, uplinkPort)
-        } catch (_: Exception) { fail(API_DOWN); return null }
+        } catch (e: Exception) { fail(API_DOWN, text(API_DOWN) + " (" + exceptionText(e) + ")"); return null }
         val n = parseTokens(r.body)
         if (r.status != 200 || n == null) {
             if (r.status == 401) signOut(ctx)

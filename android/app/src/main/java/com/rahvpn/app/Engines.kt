@@ -336,24 +336,29 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     }
 
     /**
-     * Ghostunnel: با «REALITY مستقیم» API و تونل مستقیم ساخته می‌شود؛ وگرنه واسط‌ها (WARP/Psiphon/کانفیگ رایگان/فنیکس)
-     * مسابقه می‌دهند و API و تونل از داخل واسط برنده ساخته می‌شود (GhostNet.connectConfig کانفیگ xray روی GHOST_PORT می‌دهد).
+     * Ghostunnel: واسط‌ها (WARP/Psiphon/کانفیگ رایگان/فنیکس) مسابقه می‌دهند و API از داخل واسط برنده
+     * می‌رود (در ایران مستقیم فیلتر است)؛ با «REALITY مستقیم» فقط دادهٔ تونل مستقیم است و اگر واسطی
+     * وصل نشد، فهرست کش‌شدهٔ سرورها به کار می‌رود. GhostNet.connectConfig کانفیگ xray روی GHOST_PORT می‌دهد.
      */
     private fun runGhost(): Boolean {
         val t0 = System.currentTimeMillis()
         try {
             val pref = GhostNet.transport(ctx)
+            val direct = GhostPlan.isDirect(pref)
+            stage = if (direct) "Ghostunnel: واسط برای API (تونل REALITY مستقیم)" else "Ghostunnel: اتصال واسط"
+            val up = raceGhostUplinks(t0)
             val uplinkPort: Int
-            if (GhostPlan.isDirect(pref)) {
-                stage = "Ghostunnel: ساخت تونل REALITY مستقیم"; uplinkPort = 0
-            } else {
-                stage = "Ghostunnel: اتصال واسط"
-                val up = raceGhostUplinks(t0) ?: run {
+            if (up == null) {
+                if (!direct) {
                     if (!cancelled) why = Err.note(Err.GhostApiDown, "هیچ واسطی برای رسیدن به Ghostunnel وصل نشد")
                     return false
                 }
+                uplinkPort = 0   // no intermediate: cached server list fallback in GhostNet
+                stage = "Ghostunnel: ساخت تونل REALITY مستقیم (بدون واسط API)"
+            } else {
                 chainUp = up; uplinkPort = up.port
-                stage = "Ghostunnel: ساخت تونل از داخل واسط ${up.name}"
+                stage = if (direct) "Ghostunnel: ساخت تونل REALITY مستقیم (API از واسط ${up.name})"
+                        else "Ghostunnel: ساخت تونل از داخل واسط ${up.name}"
             }
             if (cancelled) return false
             val cfg = GhostNet.connectConfig(ctx, uplinkPort)

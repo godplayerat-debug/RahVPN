@@ -58,9 +58,25 @@ class GhostPlanTest {
     @Test fun directAndUplink() {
         assertTrue(GhostPlan.isDirect("reality-direct")); assertTrue(GhostPlan.isDirect(" REALITY-DIRECT "))
         assertFalse(GhostPlan.isDirect("reality")); assertFalse(GhostPlan.isDirect("auto")); assertFalse(GhostPlan.isDirect(null))
-        assertEquals(0, GhostPlan.uplinkFor("reality-direct", 10808))
-        assertEquals(10808, GhostPlan.uplinkFor("auto", 10808)); assertEquals(10808, GhostPlan.uplinkFor(null, 10808))
-        assertEquals(0, GhostPlan.uplinkFor("auto", 0))
+        // REALITY-direct: only tunnel data is direct; API still rides the intermediate
+        // (API is filtered directly in Iran — direct API died before any tunnel, 2026-12-28)
+        assertEquals(10808, GhostPlan.apiUplinkFor("reality-direct", 10808))
+        assertEquals(0, GhostPlan.tunnelUplinkFor("reality-direct", 10808))
+        assertEquals(10808, GhostPlan.apiUplinkFor("auto", 10808)); assertEquals(10808, GhostPlan.tunnelUplinkFor("auto", 10808))
+        assertEquals(10808, GhostPlan.apiUplinkFor(null, 10808)); assertEquals(10808, GhostPlan.tunnelUplinkFor(null, 10808))
+        assertEquals(0, GhostPlan.apiUplinkFor("reality-direct", 0)); assertEquals(0, GhostPlan.tunnelUplinkFor("auto", 0))
+        // cached server list fallback: fresh wins, cache only when fresh is empty
+        val fresh = GhostPlan.parseServers(serversJson)
+        assertEquals(fresh.map { it.id }, GhostPlan.chooseServers(fresh, null).map { it.id })
+        assertEquals(fresh.map { it.id }, GhostPlan.chooseServers(emptyList(), serversJson).map { it.id })
+        assertTrue(GhostPlan.chooseServers(emptyList(), null).isEmpty())
+        assertTrue(GhostPlan.chooseServers(emptyList(), "{").isEmpty())
+        // E191 text names the path actually used
+        assertTrue(GhostPlan.apiDownText(direct = true, hasUplink = true).contains("از داخل واسط"))
+        assertTrue(GhostPlan.apiDownText(direct = true, hasUplink = true).contains("تونل REALITY مستقیم"))
+        assertTrue(GhostPlan.apiDownText(direct = true, hasUplink = false).contains("مستقیم جواب نداد"))
+        assertFalse(GhostPlan.apiDownText(direct = true, hasUplink = false).contains("از داخل واسط جواب نداد"))
+        assertTrue(GhostPlan.apiDownText(direct = false, hasUplink = true).contains("از داخل واسط"))
     }
 
     @Test fun parseServers() {
