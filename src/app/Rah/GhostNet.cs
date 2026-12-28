@@ -54,26 +54,7 @@ internal static class GhostNet
 		TcpClient tcp = new TcpClient();
 		try
 		{
-			if (uplinkPort > 0)
-			{
-				await tcp.ConnectAsync(IPAddress.Loopback, uplinkPort);
-				var s = tcp.GetStream();
-				await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3, t);
-				var buf = new byte[512];
-				if (await ReadN(s, buf, 2, t) < 2 || buf[1] != 0) throw new IOException("socks auth");
-				var host = Encoding.ASCII.GetBytes(uri.Host);
-				var req = new byte[7 + host.Length];
-				req[0] = 5; req[1] = 1; req[2] = 0; req[3] = 3; req[4] = (byte)host.Length;
-				Array.Copy(host, 0, req, 5, host.Length);
-				req[5 + host.Length] = (byte)(uri.Port >> 8); req[6 + host.Length] = (byte)uri.Port;
-				await s.WriteAsync(req, 0, req.Length, t);
-				if (await ReadN(s, buf, 4, t) < 4 || buf[1] != 0) throw new IOException("socks connect");
-				// نشانی مقصد در پاسخ SOCKS: IPv4=۴ بایت، نام=۱ بایت طول + نام، IPv6=۱۶ بایت؛ بعد ۲ بایت پورت
-				int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException("socks atyp");
-				if (addr < 0) { if (await ReadN(s, buf, 1, t) < 1) throw new IOException("socks connect"); addr = buf[0]; }
-				await ReadN(s, buf, addr + 2, t);
-			}
-			else await tcp.ConnectAsync(uri.Host, uri.Port);
+			await DialAsync(tcp, uri.Host, uri.Port, uplinkPort, t);
 			using var ssl = new SslStream(tcp.GetStream(), false);
 			await ssl.AuthenticateAsClientAsync(uri.Host);
 			var sb = new StringBuilder();
@@ -94,6 +75,72 @@ internal static class GhostNet
 		}
 		finally { tcp.Dispose(); }
 	}
+	/// <summary>TCP to host:port through the uplink SOCKS5 (hand-rolled: net48 has no SOCKS proxy), or directly when uplinkPort = 0.</summary>
+	static async Task DialAsync(TcpClient tcp, string hostName, int port, int uplinkPort, CancellationToken t)
+	{
+		if (uplinkPort > 0)
+		{
+			await tcp.ConnectAsync(IPAddress.Loopback, uplinkPort);
+			var s = tcp.GetStream();
+			await s.WriteAsync(new byte[] { 5, 1, 0 }, 0, 3, t);
+			var buf = new byte[512];
+			if (await ReadN(s, buf, 2, t) < 2 || buf[1] != 0) throw new IOException("socks auth");
+			var host = Encoding.ASCII.GetBytes(hostName);
+			var req = new byte[7 + host.Length];
+			req[0] = 5; req[1] = 1; req[2] = 0; req[3] = 3; req[4] = (byte)host.Length;
+			Array.Copy(host, 0, req, 5, host.Length);
+			req[5 + host.Length] = (byte)(port >> 8); req[6 + host.Length] = (byte)port;
+			await s.WriteAsync(req, 0, req.Length, t);
+			if (await ReadN(s, buf, 4, t) < 4 || buf[1] != 0) throw new IOException("socks connect");
+			// نشانی مقصد در پاسخ SOCKS: IPv4=۴ بایت، نام=۱ بایت طول + نام، IPv6=۱۶ بایت؛ بعد ۲ بایت پورت
+			int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException("socks atyp");
+			if (addr < 0) { if (await ReadN(s, buf, 1, t) < 1) throw new IOException("socks connect"); addr = buf[0]; }
+			await ReadN(s, buf, addr + 2, t);
+		}
+		else await tcp.ConnectAsync(hostName, port);
+	}
+
+	/// <summary>
+	/// Batch 1 (Android parity e2ec35d): connect time (ms) to a Ghostunnel server's REALITY address on host:port through the path the tunnel
+	/// will take (uplink SOCKS, or direct when 0), BEFORE any tunnel exists (extra tunnels can hit device_limit). TCP + a TLS handshake: an
+	/// xray/aether SOCKS inbound may answer CONNECT before it dials, so the TLS round trip is what reaches the server. A TLS error after the
+	/// server answered (REALITY forwards an unknown SNI to its cover site) still counts as reached. -1 = failed / timeout.
+	/// </summary>
+	internal static async Task<int> ProbeMsAsync(string host, int port, int uplinkPort, int timeoutMs, CancellationToken ct)
+	{
+		if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535) return -1;
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(Math.Max(100, timeoutMs));
+		var sw = System.Diagnostics.Stopwatch.StartNew();
+		var tcp = new TcpClient();
+		using var reg = cts.Token.Register(() => { try { tcp.Close(); } catch { } });
+		try
+		{
+			await DialAsync(tcp, host, port, uplinkPort, cts.Token);
+			using var ssl = new SslStream(tcp.GetStream(), false, (a, b, c, d) => true);
+			try { await ssl.AuthenticateAsClientAsync(host); }
+			catch (System.Security.Authentication.AuthenticationException) when (!cts.IsCancellationRequested) { }
+			if (cts.IsCancellationRequested) return -1;
+			return Math.Max(1, (int)sw.ElapsedMilliseconds);
+		}
+		catch { return -1; }
+		finally { tcp.Dispose(); }
+	}
+
+	/// <summary>
+	/// Measures GhostPlan.ProbeCandidates (≤ ProbeCount, spread across regions) in parallel, each ≤ ProbeTimeoutMs, all ≤ ProbeBudgetMs, and
+	/// stamps Server.LatencyMs for GhostPlan.Pick. A server without a listed address stays unmeasured (order falls back to region, then load).
+	/// </summary>
+	internal static async Task ProbeHostsAsync(System.Collections.Generic.List<GhostPlan.Server> servers, string cc, string transportPref, int uplinkPort, IProgress<string> log, CancellationToken ct)
+	{
+		var cands = GhostPlan.ProbeCandidates(servers, cc, transportPref).ConvertAll(x => x.Srv).FindAll(s => s.Host.Length > 0 && s.LatencyMs == null);
+		if (cands.Count == 0) return;
+		var jobs = cands.ConvertAll(srv => Task.Run(async () => { int ms = await ProbeMsAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, ct); if (ms >= 0) srv.LatencyMs = ms; }));
+		await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(GhostPlan.ProbeBudgetMs, ct));
+		int got = cands.FindAll(s => s.LatencyMs != null).Count;
+		log?.Report($"Ghostunnel: تأخیر {got} از {cands.Count} سرور اندازه‌گیری شد (پیش از ساخت تونل)");
+	}
+
 	static async Task<int> ReadN(NetworkStream s, byte[] buf, int count, CancellationToken t)
 	{
 		int got = 0;
@@ -209,6 +256,8 @@ internal static class GhostNet
 				if (qst == 200) { LastQuota = GhostPlan.QuotaText(qb); LastQuotaValues = GhostPlan.QuotaValues(qb); if (LastQuota != null) log?.Report("Ghostunnel: " + LastQuota); }
 			}
 			catch (Exception e) when (!(e is OperationCanceledException)) { }
+			// Batch 1 (Android parity): fastest = measured latency first, then nearest region, load last — measured before any tunnel
+			await ProbeHostsAsync(servers, Methods.GhostCountry, Methods.GhostTransport, uplinkPort, log, ct);
 			var tried = new System.Collections.Generic.HashSet<string>();
 			for (int attempt = 0; attempt < 4; attempt++)
 			{
@@ -233,7 +282,7 @@ internal static class GhostNet
 					: GhostPlan.WireGuardOutbound(tb, priv);
 				if (outbound == null) { log?.Report($"⚠ Ghostunnel: پروتکل {transport} در این نسخه پشتیبانی نمی‌شود؛ بعدی…"); continue; }
 				var cfg = GhostPlan.XrayConfig(outbound, uplinkPort, port);
-				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}", null, GhostPlan.PeerExclude(tb));
+				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}" + (srv.LatencyMs != null ? $" • {srv.LatencyMs}ms" : ""), null, GhostPlan.PeerExclude(tb));
 			}
 			return (null, null, GhostPlan.TransportDown, null);
 		}

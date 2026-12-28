@@ -168,7 +168,23 @@ namespace Rah
 			Ok("saved country validated (lower case ok, unknown → خودکار)", FreeConfig.Country("de") == "DE" && FreeConfig.Country("ZZ") == "" && FreeConfig.Country(null) == "" && FreeConfig.Country("IR") == "");
 			Ok("country → its one file", FreeConfig.FilesFor("FI").SequenceEqual(new[] { "Finland" }));
 			var auto = FreeConfig.FilesFor("");
-			Ok("«خودکار» → several countries' files (not the 385 KB US list, not Iran)", auto.Length >= 4 && !auto.Contains("United_States") && !auto.Contains("Iran") && auto.Contains("Germany"), string.Join(",", auto));
+			// batch 1 (Android parity e2ec35d FreeConfigPlan.AUTO_CODES): «خودکار» = all 66 country lists in table order (was 8 near ones), never Iran
+			Ok("«خودکار» → all 66 countries' files in table order, not Iran", auto.Length == 66 && auto.SequenceEqual(FreeConfig.Countries.Select(c => c.File))
+				&& FreeConfig.AutoCodes.SequenceEqual(FreeConfig.Countries.Select(c => c.Code)) && auto.Contains("Finland") && auto.Contains("Canada") && auto.Contains("Thailand") && !auto.Contains("Iran"), string.Join(",", auto));
+			// batch 1: equal sampling across countries (round-robin) — a big first list no longer takes the whole PoolCap
+			{
+				List<FreeConfig.Link> Ls(string tag, int n) => Enumerable.Range(0, n).Select(i => FreeConfig.Parse("vless://u@" + tag + i + ".example:443")).ToList();
+				var big = Ls("gb", 300); var nl = Ls("nl", 3); var fi = Ls("fi", 3);
+				var pool = FreeConfig.Interleave(new List<List<FreeConfig.Link>> { big, nl, fi });
+				Ok("interleave: cap PoolCap, small countries all in, big one gets the rest", pool.Count == FreeConfig.PoolCap && nl.All(pool.Contains) && fi.All(pool.Contains) && pool.Count(big.Contains) == 294);
+				Ok("interleave: first round = one from each list, in list order", FreeConfig.Interleave(new List<List<FreeConfig.Link>> { big, nl, fi }, 3).SequenceEqual(new[] { big[0], nl[0], fi[0] }));
+				Ok("interleave: cap honoured inside a round", FreeConfig.Interleave(new List<List<FreeConfig.Link>> { big, nl, fi }, 2).SequenceEqual(new[] { big[0], nl[0] }));
+				Ok("interleave: duplicates across countries once; cap 0 / no lists empty; null list skipped; uncapped takes all",
+					FreeConfig.Interleave(new List<List<FreeConfig.Link>> { nl, nl }, 10).Count == 3 && FreeConfig.Interleave(new List<List<FreeConfig.Link>> { big }, 0).Count == 0
+					&& FreeConfig.Interleave(new List<List<FreeConfig.Link>>()).Count == 0 && FreeConfig.Interleave(null).Count == 0
+					&& FreeConfig.Interleave(new List<List<FreeConfig.Link>> { null, nl }, 10).Count == 3
+					&& FreeConfig.Interleave(new List<List<FreeConfig.Link>> { nl, fi }, int.MaxValue).Count == 6);
+			}
 			Ok("exit check: chosen country only", FreeConfig.ExitOk("DE", "DE") && FreeConfig.ExitOk("de", "de") && !FreeConfig.ExitOk("DE", "NL"));
 			Ok("exit check: «خودکار» = any non-Iranian exit", FreeConfig.ExitOk("", "US") && FreeConfig.ExitOk("", "NL") && !FreeConfig.ExitOk("", "IR"));
 			Ok("exit check: unknown exit never accepted", !FreeConfig.ExitOk("", "") && !FreeConfig.ExitOk("", null) && !FreeConfig.ExitOk("", "XX") && !FreeConfig.ExitOk("", "T1"));
@@ -340,8 +356,20 @@ namespace Rah
 			{
 				var f = new Fake();
 				foreach (var file in FreeConfig.FilesFor("")) { f.Bodies[FreeConfig.Urls(file)[0]] = Line(file + ".x"); f.Hosts[file + ".x"] = new Srv { Loc = "NL" }; }
-				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "", B(4000), CancellationToken.None);
+				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "", B(4000, true, FreeConfig.FilesFor("").Length), CancellationToken.None);
 				Ok("«خودکار»: every listed country's file fetched and merged", o.Parsed == FreeConfig.FilesFor("").Length && o.Verified == o.Parsed, $"{o.Parsed}/{o.Verified}");
+			}
+			// batch 1: «خودکار» pool is round-robin across the 66 lists — the first list (US, PoolCap + 10 configs) no longer fills the pool alone
+			{
+				var f = new Fake(); var files = FreeConfig.FilesFor("");
+				var us = Enumerable.Range(0, FreeConfig.PoolCap + 10).Select(i => "us" + i).ToList();
+				f.Bodies[FreeConfig.Urls(files[0])[0]] = string.Join("\n", us.Select(h => Line(h)));
+				foreach (var h in us) f.Hosts[h] = new Srv { Hs = -1 };
+				foreach (var file in files.Skip(1)) { f.Bodies[FreeConfig.Urls(file)[0]] = Line(file + ".x"); f.Hosts[file + ".x"] = new Srv { Loc = "NL" }; }
+				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "", B(4000, true, 12), CancellationToken.None);
+				string lastC = files[files.Length - 1] + ".x";
+				Ok("«خودکار»: pool sampled round-robin across all countries (last country tested, US capped to its share)", f.Handshaken.Count == FreeConfig.PoolCap && f.Handshaken.Contains(lastC)
+					&& f.Handshaken.Count(h => h.StartsWith("us")) == FreeConfig.PoolCap - (files.Length - 1) && o.Ranked.Count > 0, $"{f.Handshaken.Count} handshakes");
 			}
 
 			// stage 1 filters, stage 2 exit country, stage 3 download decides
@@ -500,6 +528,7 @@ namespace Rah
 			Ok("engine: exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(cc, t.Loc))"));
 			Ok("engine: stage lines in the log", eng.Contains("foreach (var line in o.Lines) FreeLog?.Report(line);") && eng.Contains("Candidate.FreeLog = log;"));
 			Ok("engine: xray.exe required for the mode", eng.Contains("if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel) && !File.Exists(Paths.Engine(\"xray.exe\"))) throw new RahException(Err.EngineMissing, \"xray.exe\");"));
+			Ok("engine: «خودکار» list fetch allows FetchParallel connections per host (net48 default 2; Android 12)", eng.Contains("hh.MaxConnectionsPerServer = FreeConfig.FetchParallel;") && FreeConfig.FetchParallel >= 12);
 			Ok("engine: real IO (raw GitHub/jsDelivr without system proxy, TLS handshake, Cloudflare trace, 256 KB download)", eng.Contains("new System.Net.Http.HttpClientHandler { UseProxy = false }")
 				&& eng.Contains("Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),") && eng.Contains("Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),")
 				&& eng.Contains("Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));

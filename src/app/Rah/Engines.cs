@@ -1056,7 +1056,8 @@ internal sealed class Candidate : IDisposable
 		{
 			try
 			{
-				using var h = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromMilliseconds(Math.Max(500, ms)) };
+				var hh = new System.Net.Http.HttpClientHandler { UseProxy = false }; hh.MaxConnectionsPerServer = FreeConfig.FetchParallel; // batch 1: «خودکار» fetches 66 lists (net48: 2 per host)
+				using var h = new System.Net.Http.HttpClient(hh) { Timeout = TimeSpan.FromMilliseconds(Math.Max(500, ms)) };
 				h.DefaultRequestHeaders.UserAgent.ParseAdd("RahVPN/" + MainForm.Version);
 				using var r = await h.GetAsync(url, ct).ConfigureAwait(false);
 				return r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync().ConfigureAwait(false) : null;

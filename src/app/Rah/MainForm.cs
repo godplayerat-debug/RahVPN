@@ -143,7 +143,7 @@ internal sealed class MainForm : Form
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
 	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
-	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "فهرست چند کشور نزدیک؛ هر خروجی غیرایرانی قبول است", "چند کشور؛ هر خروجی غیرایرانی") }
+	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "همهٔ ۶۶ کشور با سهم مساوی (نوبتی)؛ هر خروجی غیرایرانی قبول است", "۶۶ کشور نوبتی؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
 	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
@@ -1114,6 +1114,7 @@ internal sealed class MainForm : Form
 		if (!UiText.KeepsStats(st)) ResetStats();
 		power.Invalidate();
 		SyncOrbit();
+		if (st == State.Off) RefreshGate(); // batch 1: idle again → the gate reason (if any) is back
 	}
 	State shownState = State.Off;
 	static Color ToneColor(UiText.Tone t) => t switch { UiText.Tone.Green => Theme.Green, UiText.Tone.Red => Theme.Red, UiText.Tone.Amber => Theme.Amber, _ => Theme.Dim };
@@ -1177,6 +1178,9 @@ internal sealed class MainForm : Form
 				Log("اتصال دوباره بعد از پایان پاک‌سازی…");
 				break;
 		}
+		// Batch 1 (Android parity): a sign-in / bridge method that is not set up never starts a race (it would only end in E187 / E180 / E171)
+		var gate = Gate();
+		if (gate != null) { wantConnected = false; Log(gate); ShowError(gate); SyncOrbit(); return; }
 		wantConnected = true;
 		await Exclusive(ct => ConnectLoop(false, ct));
 	}
@@ -1736,6 +1740,20 @@ internal sealed class MainForm : Form
 		if (outlineNote != null) { outlineNote.Visible = ol || hy; noteShown = ol || hy; }
 		LoadRoutes();
 		Layout2();
+		RefreshGate();
+	}
+
+	/// <summary>Batch 1 (Android parity): why the chosen method may not connect yet (ConnectGate: Fenix / Ghostunnel sign-in, Tor bridges); null = allowed.</summary>
+	string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges);
+	/// <summary>Batch 1: while idle, the gate reason shows under the sun / power button; it goes away once the sign-in / bridge is there (never hides another error).</summary>
+	void RefreshGate()
+	{
+		if (errLine == null || info == null || mode == null) return;
+		string g = shownState == State.Off && tunnel == null && !busy ? Gate() : null;
+		bool showingGate = errLine.Visible && ConnectGate.IsGateText(errLine.Text);
+		if (g != null && (!errLine.Visible || showingGate)) ShowError(g);
+		else if (g == null && showingGate) ShowError(null);
+		SyncOrbit();
 	}
 
 	/// <summary>v0.11.1: کلیدهای راه خروج دستی هر حالت (همان کلیدهای اندروید): ردیف مسیر و کشور Psiphon آن.</summary>

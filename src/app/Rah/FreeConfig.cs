@@ -60,8 +60,37 @@ internal static class FreeConfig
 		("ME", "Montenegro", "مونته‌نگرو"), ("MY", "Malaysia", "مالزی"), ("AE", "United_Arab_Emirates", "امارات"), ("GR", "Greece", "یونان"),
 		("MM", "Myanmar", "میانمار"), ("TH", "Thailand", "تایلند"),
 	};
-	/// <summary>«خودکار»: lists of these countries together (big, near Iran, not the 385 KB US list); any non-Iranian exit counts.</summary>
-	internal static readonly string[] AutoCodes = { "DE", "NL", "GB", "FR", "SE", "FI", "CH", "CA" };
+	/// <summary>
+	/// «خودکار»: all 66 country lists of the source (batch 1, Android parity e2ec35d FreeConfigPlan.AUTO_CODES; was 8 near ones), sampled
+	/// equally (Interleave, round-robin) so no country starves the PoolCap; any non-Iranian exit counts.
+	/// </summary>
+	internal static readonly string[] AutoCodes = Countries.Select(c => c.Code).ToArray();
+	/// <summary>Connections per list host at once while «خودکار» fetches 66 lists (net48 default is 2 per host; Android fetches 12 at once).</summary>
+	internal const int FetchParallel = 12;
+
+	/// <summary>
+	/// Equal sampling across country lists: round-robin (one from each list in list order, then the next round), duplicates dropped, at most
+	/// cap. Before batch 1 the lists were concatenated and the first PoolCap taken, so the first big list took the whole pool and the last
+	/// countries were never tested. Same as Android FreeConfigPlan.interleave.
+	/// </summary>
+	internal static List<Link> Interleave(IList<List<Link>> lists, int cap = PoolCap)
+	{
+		var r = new List<Link>();
+		if (cap <= 0 || lists == null) return r;
+		var seen = new HashSet<string>();
+		for (int i = 0; r.Count < cap; i++)
+		{
+			bool any = false;
+			foreach (var l in lists)
+			{
+				if (l == null || i >= l.Count) continue;
+				any = true;
+				if (seen.Add(l[i].Key)) { r.Add(l[i]); if (r.Count >= cap) return r; }
+			}
+			if (!any) break;
+		}
+		return r;
+	}
 
 	/// <summary>Valid saved country (upper case) or "" = «خودکار».</summary>
 	internal static string Country(string saved)

@@ -117,14 +117,14 @@ internal static class FreeConfigScan
 		// ── lists ──
 		var files = FreeConfig.FilesFor(cc);
 		var fetched = await Task.WhenAll(files.Select(f => FetchAsync(io, f, b.FetchMs, ct))).ConfigureAwait(false);
-		var links = new List<FreeConfig.Link>(); var keys = new HashSet<string>();
-		foreach (var (text, _) in fetched) foreach (var l in FreeConfig.ParseAll(text)) if (keys.Add(l.Key)) links.Add(l);
+		// batch 1 (Android parity): lists in the fixed file order, sampled round-robin (FreeConfig.Interleave) — network arrival order never decides
+		var links = FreeConfig.Interleave(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(), int.MaxValue);
 		o.FromCache = fetched.Any(f => f.Source == "stale-cache");
 		o.Parsed = links.Count;
 		string src = string.Join("، ", fetched.Select(f => f.Source).Where(s => s != null).Distinct().Select(s => s == "net" ? "اینترنت" : s == "cache" ? "حافظه (تازه)" : "حافظهٔ قدیمی (دریافت نشد)"));
 		o.Lines.Add($"کانفیگ رایگان ({FreeConfig.Title(cc)}): {links.Count} کانفیگ از {files.Length} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
 		if (links.Count == 0) { o.Why = Why(FreeConfig.FreeNoList, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o; }
-		// previously working first, then file order; pool capped
+		// previously working first, then the round-robin order across countries; pool capped
 		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(FreeConfig.PoolCap).Select(x => x.l).ToList();
 		var (s1, s2, s3) = b.Split(b.TotalMs - (int)clock.ElapsedMilliseconds);
 

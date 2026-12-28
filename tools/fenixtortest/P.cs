@@ -452,7 +452,8 @@ namespace Rah
 				&& GhostPlan.StatusError(422, "device_limit") == GhostPlan.DeviceLimit && GhostPlan.StatusError(401, "two_factor_required") == GhostPlan.TwoFactor);
 			var gservers = GhostPlan.ParseServers("{\"data\":[{\"id\":3,\"name\":\"Singapore 1\",\"country\":{\"code\":\"SG\"},\"city\":\"Singapore\",\"allowed\":true,\"available\":true,\"load\":25,\"transports\":[{\"protocol\":\"wireguard\",\"host\":\"203.0.113.5\",\"port\":51820},{\"protocol\":\"reality\",\"host\":\"203.0.113.5\",\"port\":443}]},{\"id\":4,\"name\":\"Sydney 1\",\"country\":{\"code\":\"AU\"},\"allowed\":true,\"available\":true,\"load\":5,\"transports\":[{\"protocol\":\"reality\",\"host\":\"203.0.113.6\",\"port\":443}]},{\"id\":5,\"name\":\"Premium\",\"country\":{\"code\":\"SG\"},\"allowed\":false,\"available\":true,\"load\":1,\"transports\":[{\"protocol\":\"reality\",\"host\":\"x\",\"port\":443}]}]}");
 			var (gsrv, gtr) = GhostPlan.Pick(gservers, "");
-			Ok("ghost pick reality least-load first (auto)", gservers.Count == 2 && gsrv.Id == 4 && gtr == "reality" && GhostPlan.Pick(gservers, "SG").Srv.Id == 3);
+			// batch 1 (Android parity e2ec35d): nothing measured → nearest region before load (SG beats the less-loaded Sydney)
+			Ok("ghost pick reality first; auto unmeasured = nearest region, then load", gservers.Count == 2 && gsrv.Id == 3 && gtr == "reality" && GhostPlan.Pick(gservers, "SG").Srv.Id == 3 && GhostPlan.Pick(gservers, "AU").Srv.Id == 4);
 			Ok("ghost bodies", GhostPlan.AuthBody("a@b.c", "p\"x").Contains("\\\"") && GhostPlan.DeviceBody("0.13.0").Contains("\"platform\":\"windows\"")
 				&& GhostPlan.TunnelBody(3, "reality", null) == "{\"server_id\":3,\"transport\":\"reality\",\"name\":\"RahVPN\"}"
 				&& GhostPlan.TunnelBody(3, "wireguard", "PK=").Contains("\"public_key\":\"PK=\""));
@@ -572,8 +573,8 @@ namespace Rah
 				&& GhostPlan.CountryOptions(gcs).Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "AU", "DE", "SG" })
 				&& GhostPlan.CountryOptions(null).Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "SG", "AU" }));
 			var glist = GhostPlan.ParseServers(gserversJson);
-			Ok("ghost pick: auto/fastest = least load, country pins, transport pref respected",
-				GhostPlan.Pick(glist, "").Srv.Cc == "AU" && GhostPlan.Pick(glist, "FAST").Srv.Cc == "AU"
+			Ok("ghost pick: auto/fastest unmeasured = nearest region (SG before AU), country pins, transport pref respected",
+				GhostPlan.Pick(glist, "").Srv.Cc == "SG" && GhostPlan.Pick(glist, "FAST").Srv.Cc == "SG" && GhostPlan.Pick(glist, "AU").Srv.Cc == "AU"
 				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.Pick(glist, "", "amneziawg").Transport == "amneziawg"
 				&& GhostPlan.Pick(glist, "", "wireguard").Srv.Cc == "SG"
 				&& GhostPlan.NormalizeTransport("junk") == "auto" && GhostPlan.NormalizeTransport("REALITY") == "reality");
@@ -582,6 +583,76 @@ namespace Rah
 				&& GhostPlan.Pick(glist, "", "reality-direct").Transport == "reality"
 				&& GhostPlan.IsDirect("reality-direct") && !GhostPlan.IsDirect("reality") && !GhostPlan.IsDirect("auto")
 				&& GhostPlan.UplinkFor("reality-direct", 10886) == 0 && GhostPlan.UplinkFor("reality", 10886) == 10886 && GhostPlan.UplinkFor("auto", 10886) == 10886);
+			// ---------- batch 1: Ghost Auto = measured RTT first, then nearest region, then load (Android GhostPlanTest parity) ----------
+			GhostPlan.Server GS(int id, int load, string cc, int? ms = null, string host = "") => new GhostPlan.Server { Id = id, Load = load, Name = cc, Cc = cc, City = "", Transports = { "reality" }, LatencyMs = ms, Host = host };
+			{
+				var b1l = new List<GhostPlan.Server> { GS(1, 1, "AU"), GS(2, 50, "DE"), GS(3, 90, "TR"), GS(4, 5, "US") };
+				Ok("ghost auto unmeasured: nearest region (TR) even with more load; then Europe; America before Oceania; explicit country kept",
+					GhostPlan.Pick(b1l, "").Srv.Id == 3 && GhostPlan.Pick(b1l, null).Srv.Id == 3 && GhostPlan.Pick(b1l, "FAST").Srv.Id == 3
+					&& GhostPlan.Pick(b1l.Where(x => x.Cc != "TR").ToList(), "").Srv.Id == 2
+					&& GhostPlan.Pick(b1l.Where(x => x.Cc == "AU" || x.Cc == "US").ToList(), "").Srv.Id == 4
+					&& GhostPlan.Pick(b1l, "AU").Srv.Id == 1 && GhostPlan.Pick(b1l, "XX").Srv.Id == 3
+					&& GhostPlan.Pick(new List<GhostPlan.Server> { GS(1, 1, "SG"), GS(2, 90, "TR") }, "").Srv.Id == 2);
+				Ok("ghost region ranks (Android table)", GhostPlan.RegionRank("tr") == 0 && GhostPlan.RegionRank("DE") == 1 && GhostPlan.RegionRank("SG") == 2
+					&& GhostPlan.RegionRank("US") == 3 && GhostPlan.RegionRank("AU") == 4 && GhostPlan.RegionRank(null) == 4 && GhostPlan.RegionRank("IS") == 1);
+				var b1m = new List<GhostPlan.Server> { GS(1, 1, "TR", 800), GS(2, 90, "TR", 300), GS(3, 5, "DE", 50), GS(4, 1, "AU", 10) };
+				Ok("ghost auto: measured latency first (far AU 10 ms beats near TR 300 ms); FAST same; explicit country = fastest inside it",
+					GhostPlan.Pick(b1m, "").Srv.Id == 4 && GhostPlan.Pick(b1m, "FAST").Srv.Id == 4 && GhostPlan.Pick(b1m, "TR").Srv.Id == 2);
+				var b1un = new List<GhostPlan.Server> { GS(1, 40, "TR"), GS(2, 5, "TR"), GS(3, 1, "DE") };
+				Ok("ghost probe failed everywhere: load decides inside the nearest region", GhostPlan.Pick(b1un, "").Srv.Id == 2 && GhostPlan.Pick(b1un, "FAST").Srv.Id == 2);
+				Ok("ghost measured beats unmeasured in the same region even when the unmeasured one is least loaded",
+					GhostPlan.Pick(new List<GhostPlan.Server> { GS(1, 1, "TR"), GS(2, 90, "TR", 900) }, "").Srv.Id == 2);
+				var b1tie = new List<GhostPlan.Server> { GS(1, 1, "AU", 100), GS(2, 90, "TR", 100), GS(3, 5, "DE", 100) };
+				Ok("ghost candidates ordered + bounded; latency tie → nearest region, then load",
+					GhostPlan.Candidates(b1m, "", "auto", 3).Select(x => x.Srv.Id).SequenceEqual(new[] { 4, 3, 2 })
+					&& GhostPlan.Pick(b1tie, "").Srv.Id == 2 && GhostPlan.Candidates(b1tie, "", "auto", 3).Select(x => x.Srv.Id).SequenceEqual(new[] { 2, 3, 1 })
+					&& GhostPlan.Candidates(b1m, "FAST", "auto", 6).Select(x => x.Srv.Id).SequenceEqual(new[] { 4, 3, 2, 1 })
+					&& GhostPlan.Candidates(b1m, "", "auto", 0).Count == 0 && GhostPlan.Candidates(null, "", "auto", 6).Count == 0);
+				var b1many = new List<GhostPlan.Server> { GS(1, 1, "TR"), GS(2, 2, "TR"), GS(3, 3, "DE"), GS(4, 4, "SG"), GS(5, 5, "US"), GS(6, 6, "AU"), GS(7, 7, "DE") };
+				Ok("ghost probe set: one per region (nearest first) before a second from any, cap 6; explicit country stays inside it",
+					GhostPlan.ProbeCandidates(b1many, "", "auto", 6).Select(x => x.Srv.Id).SequenceEqual(new[] { 1, 3, 4, 5, 6, 2 })
+					&& GhostPlan.ProbeCandidates(b1many, "TR", "auto", 6).Select(x => x.Srv.Id).SequenceEqual(new[] { 1, 2 })
+					&& GhostPlan.ProbeCandidates(b1many, "", "auto", 0).Count == 0 && GhostPlan.ProbeCount == 6);
+				var b1mixed = new List<GhostPlan.Server> { GS(1, 1, "TR"), GS(2, 2, "DE", 70), GS(3, 3, "AU") };
+				Ok("ghost probe set: already-measured first, explicit country with no server falls back elsewhere",
+					GhostPlan.ProbeCandidates(b1mixed, "", "auto", 2).Select(x => x.Srv.Id).SequenceEqual(new[] { 2, 1 })
+					&& GhostPlan.ProbeCandidates(b1mixed, "JP", "auto", 6).Count == 3);
+				var b1parsed = GhostPlan.ParseServers("{\"data\":[{\"id\":7,\"load\":3,\"name\":\"tr1\",\"city\":\"Istanbul\",\"country\":{\"code\":\"TR\"},\"allowed\":true,\"available\":true,\"latency_ms\":123,\"host\":\"tr1.example:443\",\"transports\":[{\"protocol\":\"reality\",\"available\":true}]},"
+					+ "{\"id\":8,\"load\":3,\"country\":{\"code\":\"DE\"},\"allowed\":true,\"available\":true,\"ping\":-5,\"address\":\"[2001:db8::1]\",\"transports\":[{\"protocol\":\"reality\"}]}]}");
+				Ok("ghost latency/host parsed when the API lists them; absent/negative = unmeasured / no host",
+					b1parsed.Count == 2 && b1parsed[0].LatencyMs == 123 && b1parsed[0].Host == "tr1.example" && b1parsed[1].LatencyMs == null
+					&& glist.All(x => x.LatencyMs == null && x.Host == ""));
+				var b1opts = GhostPlan.CountryOptions(null);
+				Ok("ghost auto/fastest labels say fastest, not least load", b1opts[1].Title == "سریع‌ترین" && b1opts[0].Desc.Contains("سریع‌ترین") && !b1opts[0].Desc.Contains("کم‌بار") && !b1opts[1].Desc.Contains("کمترین بار"));
+				Ok("ghost probe wiring: measured before any tunnel, through the tunnel's path, TLS round trip, bounded, title shows ms",
+					gnet.Contains("await ProbeHostsAsync(servers, Methods.GhostCountry, Methods.GhostTransport, uplinkPort, log, ct);")
+					&& gnet.IndexOf("await ProbeHostsAsync(servers") < gnet.IndexOf("CallAsync(\"POST\", \"/v1/tunnels\"")
+					&& gnet.Contains("GhostPlan.ProbeCandidates(servers, cc, transportPref)") && gnet.Contains("s.Host.Length > 0 && s.LatencyMs == null")
+					&& gnet.Contains("await ssl.AuthenticateAsClientAsync(host);") && gnet.Contains("Task.Delay(GhostPlan.ProbeBudgetMs, ct)")
+					&& gnet.Contains("if (ms >= 0) srv.LatencyMs = ms;") && gnet.Contains("(srv.LatencyMs != null ? $\" • {srv.LatencyMs}ms\" : \"\")"));
+			}
+
+			// ---------- batch 1: connect gate (Android ModeUiPlan.connectGate parity) ----------
+			Ok("gate: Fenix needs its sign-in", ConnectGate.For(Mode.Fenix, false, true, "snowflake", "") == ConnectGate.FenixText && ConnectGate.FenixText.Contains("فایرفاکس")
+				&& ConnectGate.For(Mode.Fenix, true, false, "snowflake", "") == null);
+			Ok("gate: Ghostunnel needs its sign-in", ConnectGate.For(Mode.Ghostunnel, true, false, "snowflake", "") == ConnectGate.GhostText && ConnectGate.GhostText.Contains("Ghostunnel")
+				&& ConnectGate.For(Mode.Ghostunnel, false, true, "snowflake", "") == null);
+			Ok("gate: Tor built-in bridges open; manual / webtunnel without a valid bridge closed, with one open",
+				ConnectGate.For(Mode.Tor, false, false, "snowflake", "") == null && ConnectGate.For(Mode.Tor, false, false, "auto", "") == null
+				&& ConnectGate.For(Mode.Tor, false, false, "manual", "") == ConnectGate.TorText && ConnectGate.TorText.Contains("پل")
+				&& ConnectGate.For(Mode.Tor, false, false, "webtunnel", "obfs4 1.2.3.4:443 ABC") == ConnectGate.TorText
+				&& ConnectGate.For(Mode.Tor, false, false, "manual", "obfs4 1.2.3.4:443 ABC") == null);
+			Ok("gate: methods without an account never gated (free configs fetch by themselves)",
+				Enum.GetValues(typeof(Mode)).Cast<Mode>().Where(x => x != Mode.Fenix && x != Mode.Ghostunnel && x != Mode.Tor).All(x => ConnectGate.For(x, false, false, "manual", "") == null));
+			Ok("gate texts recognised (cleared once open, other errors never hidden)", ConnectGate.IsGateText(ConnectGate.FenixText) && ConnectGate.IsGateText(ConnectGate.GhostText)
+				&& ConnectGate.IsGateText(ConnectGate.TorText) && !ConnectGate.IsGateText("E187") && !ConnectGate.IsGateText(null));
+			Ok("gate wiring: connect click refused before any race, reason shown while idle, refreshed on mode/sign-in changes",
+				form.Contains("string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges);")
+				&& form.Contains("if (gate != null) { wantConnected = false; Log(gate); ShowError(gate); SyncOrbit(); return; }")
+				&& form.IndexOf("var gate = Gate();") > form.IndexOf("async Task Toggle()") && form.IndexOf("var gate = Gate();") < form.IndexOf("await Exclusive(ct => ConnectLoop(false, ct));")
+				&& form.IndexOf("RefreshGate();", form.IndexOf("void UpdateRegion()")) < form.IndexOf("string Gate() =>") && form.Contains("if (st == State.Off) RefreshGate();")
+				&& form.Contains("if (g != null && (!errLine.Visible || showingGate)) ShowError(g);") && form.Contains("else if (g == null && showingGate) ShowError(null);"));
+
 			var gq = GhostPlan.QuotaValues("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":2147483648}}");
 			Ok("ghost quota used/total + text", gq != null && gq.Value.Used == 2147483648L && gq.Value.Total == 10737418240L
 				&& GhostPlan.QuotaText("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":2147483648}}").Contains("8 از 10")

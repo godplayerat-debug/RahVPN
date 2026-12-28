@@ -17,14 +17,16 @@
   "gforms": "src/app/Rah/GhostForms.cs",
   "uitext": "src/app/Rah/UiText.cs",
   "cfg": "tools/cfgtest/P.cs",
-  "gui": "tools/guitest.ps1"
+  "gui": "tools/guitest.ps1",
+  "gate": "src/app/Rah/ConnectGate.cs"
  },
  "props": {
   "tor": "TorSrc",
   "fx": "FenixSrc",
   "tctl": "TorControlSrc",
   "ghost": "GhostSrc",
-  "sing": "SingBoxSrc"
+  "sing": "SingBoxSrc",
+  "gate": "GateSrc"
  },
  "mutants": [
   {
@@ -1190,6 +1192,156 @@
    "file": "mf",
    "find": "await FenixNet.RefreshQuotasAsync(new Progress<string>(Log), System.Threading.CancellationToken.None); } finally { fxQuota.Enabled = true;",
    "replace": "await FenixNet.RefreshQuotaAsync(new Progress<string>(Log), System.Threading.CancellationToken.None); } finally { fxQuota.Enabled = true;"
+  },
+  {
+   "name": "ghost-auto-load-only",
+   "file": "ghost",
+   "find": ".ThenBy(s => RegionRank(s.Cc)).ThenBy(s => s.Load).Take(limit)",
+   "replace": ".ThenBy(s => 0).ThenBy(s => s.Load).Take(limit)"
+  },
+  {
+   "name": "ghost-region-before-latency",
+   "file": "ghost",
+   "find": ".ThenBy(s => s.LatencyMs ?? int.MaxValue).ThenBy(s => RegionRank(s.Cc))",
+   "replace": ".ThenBy(s => RegionRank(s.Cc)).ThenBy(s => s.LatencyMs ?? int.MaxValue)"
+  },
+  {
+   "name": "ghost-fastest-ignored",
+   "file": "ghost",
+   "find": ".ThenBy(s => s.LatencyMs ?? int.MaxValue)",
+   "replace": ".ThenBy(s => 0)"
+  },
+  {
+   "name": "ghost-unmeasured-fastest",
+   "file": "ghost",
+   "find": "s.LatencyMs ?? int.MaxValue",
+   "replace": "s.LatencyMs ?? 0"
+  },
+  {
+   "name": "ghost-region-au-near",
+   "file": "ghost",
+   "find": "or \"RU\" or \"MT\" or \"IS\" => 1,",
+   "replace": "or \"RU\" or \"MT\" or \"IS\" or \"AU\" => 1,"
+  },
+  {
+   "name": "ghost-probe-one-region",
+   "file": "ghost",
+   "find": "while (outL.Count < limit && byRegion.Any(q => q.Count > 0))",
+   "replace": "while (false)"
+  },
+  {
+   "name": "ghost-probe-explicit-fills",
+   "file": "ghost",
+   "find": ".Where(x => x.Srv.Cc == want)",
+   "replace": ".Where(x => true)"
+  },
+  {
+   "name": "ghost-probe-measured-dropped",
+   "file": "ghost",
+   "find": "var outL = pool.Where(s => s.LatencyMs != null)",
+   "replace": "var outL = pool.Where(s => false)"
+  },
+  {
+   "name": "ghost-latency-not-parsed",
+   "file": "ghost",
+   "find": "LatencyMs = LatencyOf(s), Host = HostOf(s),",
+   "replace": "LatencyMs = null, Host = HostOf(s),"
+  },
+  {
+   "name": "ghost-host-port-kept",
+   "file": "ghost",
+   "find": "int c = h.IndexOf(':'); if (c >= 0) h = h.Substring(0, c);",
+   "replace": ""
+  },
+  {
+   "name": "ghost-negative-latency-ok",
+   "file": "ghost",
+   "find": "return v.Value >= 0 ? (int)v.Value : null;",
+   "replace": "return (int)v.Value;"
+  },
+  {
+   "name": "ghost-labels-least-load",
+   "file": "ghost",
+   "find": "new(FastestPick, \"سریع‌ترین\", ",
+   "replace": "new(FastestPick, \"سریع‌ترین (کم‌بارترین)\", "
+  },
+  {
+   "name": "ghost-probe-skipped",
+   "file": "gnet",
+   "find": "await ProbeHostsAsync(servers, Methods.GhostCountry, Methods.GhostTransport, uplinkPort, log, ct);",
+   "replace": ""
+  },
+  {
+   "name": "ghost-probe-tcp-only",
+   "file": "gnet",
+   "find": "await ssl.AuthenticateAsClientAsync(host);",
+   "replace": "await Task.CompletedTask;"
+  },
+  {
+   "name": "ghost-probe-unbounded",
+   "file": "gnet",
+   "find": "Task.Delay(GhostPlan.ProbeBudgetMs, ct)",
+   "replace": "Task.Delay(-1, ct)"
+  },
+  {
+   "name": "gate-fenix-open",
+   "file": "gate",
+   "find": "Mode.Fenix => fenixSignedIn ? null : FenixText,",
+   "replace": "Mode.Fenix => null,"
+  },
+  {
+   "name": "gate-ghost-open",
+   "file": "gate",
+   "find": "Mode.Ghostunnel => ghostSignedIn ? null : GhostText,",
+   "replace": "Mode.Ghostunnel => null,"
+  },
+  {
+   "name": "gate-tor-open",
+   "file": "gate",
+   "find": "Mode.Tor => TorPlan.Bridges(torTransport, torBridges).Count == 0 ? TorText : null,",
+   "replace": "Mode.Tor => null,"
+  },
+  {
+   "name": "gate-everything-closed",
+   "file": "gate",
+   "find": "\t\t_ => null,\n\t};",
+   "replace": "\t\t_ => GhostText,\n\t};"
+  },
+  {
+   "name": "gate-fenix-swapped",
+   "file": "gate",
+   "find": "Mode.Fenix => fenixSignedIn ? null : FenixText,",
+   "replace": "Mode.Fenix => ghostSignedIn ? null : FenixText,"
+  },
+  {
+   "name": "gate-text-not-recognised",
+   "file": "gate",
+   "find": "s == FenixText || s == GhostText || s == TorText",
+   "replace": "s == GhostText || s == TorText"
+  },
+  {
+   "name": "gate-click-not-refused",
+   "file": "mf",
+   "find": "if (gate != null) { wantConnected = false; Log(gate); ShowError(gate); SyncOrbit(); return; }",
+   "replace": "if (false) { wantConnected = false; Log(gate); ShowError(gate); SyncOrbit(); return; }"
+  },
+  {
+   "name": "gate-not-back-when-idle",
+   "file": "mf",
+   "find": "if (st == State.Off) RefreshGate();",
+   "replace": "if (false) RefreshGate();"
+  },
+  {
+   "name": "gate-hides-other-errors",
+   "file": "mf",
+   "find": "if (g != null && (!errLine.Visible || showingGate)) ShowError(g);",
+   "replace": "if (g != null) ShowError(g);"
+  },
+  {
+   "name": "gate-stale-after-sign-in",
+   "file": "mf",
+   "find": "else if (g == null && showingGate) ShowError(null);",
+   "replace": ""
   }
  ]
 }

@@ -22,7 +22,7 @@ internal static class GhostPlan
 	internal const string TransportKey = "ghost.transport";
 	/// <summary>Stable method id for Hark's MethodCatalog.</summary>
 	internal const string Id = "ghost";
-	/// <summary>Country picks: "" = auto (least-loaded server anywhere), "FAST" = same by load, else a country code from the server list.</summary>
+	/// <summary>Country picks: "" = auto and "FAST" = fastest measured first, then nearest region to Iran, load last (Android parity, owner 2026-12-28); else a country code (fastest inside it).</summary>
 	internal const string AutoPick = "", FastestPick = "FAST";
 	/// <summary>Transport preference options (ghost.transport); auto = TransportOrder.</summary>
 	internal static readonly Opt[] TransportOptions =
@@ -154,7 +154,8 @@ internal static class GhostPlan
 	internal static bool AccessDue(string access, long now) { var e = JwtExp(access); return !e.HasValue || e.Value - 120 <= now; }
 
 	// ── سرورها ──
-	internal sealed class Server { internal int Id, Load; internal string Name, Cc, City; internal List<string> Transports = new(); }
+	/// <summary>LatencyMs: measured connect time when known (API field or GhostNet probe), null = unmeasured. Host: probe target when the API lists one ("" = none).</summary>
+	internal sealed class Server { internal int Id, Load; internal string Name, Cc, City; internal List<string> Transports = new(); internal int? LatencyMs; internal string Host = ""; }
 	/// <summary>ترتیب تلاش ما برای شبکهٔ ایران: REALITY (TCP/443) ← Hysteria2 (UDP/443) ← AmneziaWG ← WireGuard.</summary>
 	internal static readonly string[] TransportOrder = { "reality", "hysteria2", "amneziawg", "wireguard" };
 	internal static List<Server> ParseServers(string json)
@@ -167,6 +168,7 @@ internal static class GhostPlan
 			{
 				Id = (int)(N(s, "id") ?? 0), Load = (int)(N(s, "load") ?? 100),
 				Name = S(s, "name") ?? "", City = S(s, "city") ?? "", Cc = (S(Get(s, "country"), "code") ?? "").ToUpperInvariant(),
+				LatencyMs = LatencyOf(s), Host = HostOf(s),
 			};
 			foreach (var t in Arr(s, "transports"))
 			{
@@ -177,18 +179,103 @@ internal static class GhostPlan
 		}
 		return l;
 	}
-	/// <summary>بهترین (سرور، پروتکل): کشور انتخابی اول (خالی/FAST = کم‌بارترین هرجا)، بعد کم‌بارترین، پروتکل به ترتیب ترجیح کاربر.</summary>
-	internal static (Server Srv, string Transport) Pick(List<Server> l, string cc, string transportPref = "auto")
+	/// <summary>Latency the API may list for a server (first of latency_ms / latency / ping_ms / ping / rtt_ms, ≥ 0); null = unmeasured.</summary>
+	static int? LatencyOf(object s)
 	{
-		if (l == null || l.Count == 0) return (null, null);
+		foreach (var k in new[] { "latency_ms", "latency", "ping_ms", "ping", "rtt_ms" }) { var v = N(s, k); if (v.HasValue) return v.Value >= 0 ? (int)v.Value : null; }
+		return null;
+	}
+	/// <summary>Probe target the API may list for a server (first non-empty of host / hostname / address / endpoint / ip, port and [] stripped); "" = none.</summary>
+	static string HostOf(object s)
+	{
+		foreach (var k in new[] { "host", "hostname", "address", "endpoint", "ip" })
+		{
+			var h = (S(s, k) ?? "").Trim(); if (h.Length == 0) continue;
+			int c = h.IndexOf(':'); if (c >= 0) h = h.Substring(0, c);
+			return h.Trim('[', ']');
+		}
+		return "";
+	}
+
+	/// <summary>
+	/// نزدیکی منطقه به ایران برای «خودکار»: ۰ خاورمیانه/قفقاز/آسیای مرکزی، ۱ اروپا، ۲ آسیای جنوبی/شرقی، ۳ قارهٔ آمریکا/آفریقا، ۴ اقیانوسیه و بقیه.
+	/// لاگ میدانی: خودکار با معیار فقط بار، سیدنی (AU، ۴۳۹ms) را برداشت و بعد ~۱۰ دقیقه E301 شد. همان جدول اندروید (GhostPlan.regionRank).
+	/// </summary>
+	internal static int RegionRank(string cc) => (cc ?? "").Trim().ToUpperInvariant() switch
+	{
+		"TR" or "AE" or "QA" or "SA" or "KW" or "OM" or "BH" or "IL" or "EG" or "GE" or "AM" or "AZ"
+			or "KZ" or "TM" or "TJ" or "UZ" or "KG" or "AF" or "IQ" or "JO" or "LB" or "CY" => 0,
+		"DE" or "NL" or "FR" or "GB" or "CH" or "AT" or "BE" or "LU" or "PL" or "CZ" or "SK" or "HU"
+			or "RO" or "BG" or "RS" or "HR" or "SI" or "BA" or "ME" or "MK" or "AL" or "GR" or "IT" or "ES"
+			or "PT" or "IE" or "DK" or "SE" or "NO" or "FI" or "EE" or "LV" or "LT" or "UA" or "MD" or "BY"
+			or "RU" or "MT" or "IS" => 1,
+		"IN" or "PK" or "NP" or "LK" or "BD" or "SG" or "HK" or "JP" or "KR" or "TW" or "ID" or "MY"
+			or "TH" or "VN" or "PH" or "CN" or "KH" or "MM" => 2,
+		"US" or "CA" or "MX" or "BR" or "AR" or "CO" or "PE" or "CL" or "ZA" or "NG" or "KE" => 3,
+		_ => 4,
+	};
+
+	/// <summary>
+	/// Ordered candidates for the first transport (preference order) that has any server: chosen-country servers before others
+	/// ("" / FAST = anywhere), then fastest measured latency first (unmeasured last), nearest region to Iran breaks latency ties,
+	/// load last (nothing measured → all tie on latency, so region then load decides). Android GhostPlan.candidates.
+	/// </summary>
+	internal static List<(Server Srv, string Transport)> Candidates(List<Server> l, string cc, string transportPref = "auto", int limit = ProbeCount)
+	{
+		var r = new List<(Server, string)>();
+		if (l == null || l.Count == 0 || limit <= 0) return r;
 		cc = (cc ?? "").Trim().ToUpperInvariant();
 		bool any = cc.Length == 0 || cc == FastestPick;
 		foreach (var t in TransportOrderFor(transportPref))
 		{
-			var c = l.Where(s => s.Transports.Contains(t)).OrderBy(s => any || s.Cc == cc ? 0 : 1).ThenBy(s => s.Load).FirstOrDefault();
-			if (c != null) return (c, t);
+			var c = l.Where(s => s.Transports.Contains(t)).OrderBy(s => any || s.Cc == cc ? 0 : 1)
+				.ThenBy(s => s.LatencyMs ?? int.MaxValue).ThenBy(s => RegionRank(s.Cc)).ThenBy(s => s.Load).Take(limit).ToList();
+			if (c.Count > 0) { foreach (var s in c) r.Add((s, t)); return r; }
 		}
-		return (null, null);
+		return r;
+	}
+
+	/// <summary>Servers measured before any tunnel exists (GhostNet.ProbeHostsAsync): at most this many, each within ProbeTimeoutMs, all within ProbeBudgetMs.</summary>
+	internal const int ProbeCount = 6, ProbeTimeoutMs = 1500, ProbeBudgetMs = 2000;
+
+	/// <summary>
+	/// Bounded probe set spread across regions, so measured-latency-first can find a far-but-fast server: already-measured servers first,
+	/// then round-robin by region rank (nearest first), load order inside a region. Explicit country = only that country's servers;
+	/// elsewhere only when the chosen country has none at all (matches Pick). Android GhostPlan.probeCandidates (d72f5f2).
+	/// </summary>
+	internal static List<(Server Srv, string Transport)> ProbeCandidates(List<Server> l, string cc, string transportPref = "auto", int limit = ProbeCount)
+	{
+		var r = new List<(Server, string)>();
+		if (l == null || l.Count == 0 || limit <= 0) return r;
+		var want = (cc ?? "").Trim().ToUpperInvariant();
+		if (want.Length > 0 && want != FastestPick)
+		{
+			var inside = Candidates(l, cc, transportPref, l.Count).Where(x => x.Srv.Cc == want).Take(limit).ToList();
+			return inside.Count > 0 ? inside : Candidates(l, cc, transportPref, limit);
+		}
+		foreach (var t in TransportOrderFor(transportPref))
+		{
+			var pool = l.Where(s => s.Transports.Contains(t)).ToList();
+			if (pool.Count == 0) continue;
+			var outL = pool.Where(s => s.LatencyMs != null).OrderBy(s => s.LatencyMs).ThenBy(s => RegionRank(s.Cc)).ThenBy(s => s.Load).ToList();
+			var byRegion = pool.Where(s => s.LatencyMs == null).GroupBy(s => RegionRank(s.Cc)).OrderBy(g => g.Key)
+				.Select(g => new Queue<Server>(g.OrderBy(s => s.Load))).ToList();
+			while (outL.Count < limit && byRegion.Any(q => q.Count > 0))
+				foreach (var q in byRegion) if (q.Count > 0 && outL.Count < limit) outL.Add(q.Dequeue());
+			foreach (var s in outL.Take(limit)) r.Add((s, t));
+			return r;
+		}
+		return r;
+	}
+
+	/// <summary>
+	/// بهترین (سرور، پروتکل) = اولین Candidates: پروتکل به ترتیب ترجیح کاربر؛ کشور انتخابی اول (اگر آن کشور برای این پروتکل سروری ندارد،
+	/// سریع‌ترین جای دیگر با همان پروتکل، پیش از پروتکل بعدی)؛ بعد کمترین تأخیر اندازه‌گیری‌شده، نزدیک‌ترین منطقه، بار آخر.
+	/// </summary>
+	internal static (Server Srv, string Transport) Pick(List<Server> l, string cc, string transportPref = "auto")
+	{
+		var c = Candidates(l, cc, transportPref, 1);
+		return c.Count > 0 ? c[0] : (null, null);
 	}
 	/// <summary>کشورهای فهرست سرورها (کد + نام شهر نمونه)، مرتب؛ برای انتخاب‌گر کشور و MethodCatalog هارک.</summary>
 	internal static List<(string Cc, string City)> Countries(string json) => CountriesOf(ParseServers(json));
@@ -200,8 +287,8 @@ internal static class GhostPlan
 	{
 		var list = new List<Opt>
 		{
-			new(AutoPick, "خودکار (پیشنهادی)", "کم‌بارترین سرور Ghostunnel در هر کشوری", "کم‌بارترین سرور، هر کشور"),
-			new(FastestPick, "سریع‌ترین (کم‌بارترین)", "سروری با کمترین بار در فهرست Ghostunnel", "کمترین بار در فهرست"),
+			new(AutoPick, "خودکار (پیشنهادی)", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال؛ در تساوی نزدیک‌ترین منطقه به ایران، بار آخر", "سریع‌ترین، بعد نزدیک‌ترین منطقه"),
+			new(FastestPick, "سریع‌ترین", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال، در هر کشوری", "سریع‌ترین، هر کشور"),
 		};
 		var cs = countries != null && countries.Count > 0 ? countries : new List<(string, string)> { ("SG", "Singapore"), ("AU", "Australia") };
 		foreach (var (cc, city) in cs) list.Add(new Opt(cc, cc + (string.IsNullOrEmpty(city) ? "" : " — " + city), "فقط سرورهای Ghostunnel در " + cc, "فقط " + cc));
