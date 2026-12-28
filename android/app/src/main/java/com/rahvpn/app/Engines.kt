@@ -292,6 +292,22 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         val t0 = System.currentTimeMillis()
         try {
             val source = WgConfigPlan.Source.of(spec.source)
+            // کانفیگ رایگان مثل ویندوز خودکار گرفته می‌شود (فهرست کشور + اسکن)؛ کانفیگ وارداتی فقط پشتیبان است
+            if (source == WgConfigPlan.Source.Free) {
+                val ranked = FreeConfigNet.pick(ctx, { cancelled }) { stage = it }
+                if (cancelled) return false
+                if (ranked != null) {
+                    notice = FreeConfigNet.lastTitle
+                    stage = "کانفیگ رایگان: اتصال نهایی"
+                    val r = XrayRunner(ctx, name, port, FreeConfigPlan.engineConfig(ranked, port)); xray = r
+                    if (r.run(30) { cancelled }) { trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true }
+                    why = r.why; r.dispose(); xray = null
+                } else if (WgStore.configs(ctx, source).isEmpty()) {
+                    why = FreeConfigNet.lastError ?: Err.note(Err.FreeNoList, "کانفیگ رایگان گرفته نشد"); return false
+                } else {
+                    notice = "دریافت خودکار نشد؛ کانفیگ واردشده استفاده می‌شود"
+                }
+            }
             val configs = WgStore.configs(ctx, source)
             if (configs.isEmpty()) {
                 why = Err.note(Err.FreeNoList, "کانفیگی برای $title نیست؛ از سایت رسمی وارد شوید یا فایل .conf وارد کنید"); return false
@@ -763,7 +779,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 if (c.foreign || !foreignLeft || mode != Mode.Auto) winner = c
                 else if (fallback == null) {
                     fallback = c
-                    val grace = (c.tookMs / 1000.0 * 1.5).coerceIn(10.0, 30.0).toInt()
+                    val grace = Plan.foreignGraceSec(c.tookMs)
                     graceEnd = System.currentTimeMillis() + grace * 1000L
                     log("… $grace ثانیه فرصت به روش‌های با خروجی غیرایرانی (NAT64/Psiphon) داده شد")
                 }

@@ -15,7 +15,7 @@ object GhostPlan {
     const val COUNTRY_KEY = "ghost.country"
     const val TRANSPORT_KEY = "ghost.transport"
 
-    /** Country picks: "" = auto (least-loaded server anywhere), "FAST" = same by load, else a country code. */
+    /** Country picks: "" = auto and "FAST" = fastest measured first, then nearest region, load last (Windows parity, owner 2026-12-28); else a country code (fastest inside it). */
     const val AUTO_PICK = ""
     const val FASTEST_PICK = "FAST"
 
@@ -50,7 +50,9 @@ object GhostPlan {
     fun uplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort
 
     // ── servers ──
-    class Server(val id: Int, val load: Int, val name: String, val cc: String, val city: String, val transports: List<String>)
+    /** [latencyMs]: measured connect time when known (API field or GhostNet probe); null = unmeasured. [host]: probe target when the API lists one. */
+    class Server(val id: Int, val load: Int, val name: String, val cc: String, val city: String, val transports: List<String>,
+                 var latencyMs: Int? = null, val host: String = "")
     class Pick(val server: Server, val transport: String)
 
     @Suppress("UNCHECKED_CAST")
@@ -75,30 +77,88 @@ object GhostPlan {
             val srv = Server(
                 id = (num(s, "id") ?: 0.0).toInt(), load = (num(s, "load") ?: 100.0).toInt(),
                 name = str(s, "name") ?: "", cc = (str(get(s, "country"), "code") ?: "").uppercase(Locale.ROOT),
-                city = str(s, "city") ?: "", transports = transports)
+                city = str(s, "city") ?: "", transports = transports,
+                latencyMs = listOf("latency_ms", "latency", "ping_ms", "ping", "rtt_ms")
+                    .firstNotNullOfOrNull { num(s, it) }?.toInt()?.takeIf { it >= 0 },
+                host = listOf("host", "hostname", "address", "endpoint", "ip")
+                    .firstNotNullOfOrNull { str(s, it)?.trim()?.takeIf { h -> h.isNotEmpty() } }
+                    ?.substringBefore(':')?.trim('[', ']') ?: "")
             if (srv.id > 0 && srv.transports.isNotEmpty()) out.add(srv)
         }
         return out
     }
 
     /**
-     * Best (server, transport): transport preference first (outer loop), then chosen-country servers
-     * before others ("" / "FAST" = anywhere), then least load. Like Windows, a chosen country with no
-     * server for a transport falls back to the least-loaded server elsewhere for that same transport
-     * before the next transport is tried. Null when nothing matches.
+     * نزدیکی منطقه به ایران برای «خودکار»: ۰ خاورمیانه/قفقاز/آسیای مرکزی، ۱ اروپا،
+     * ۲ آسیای جنوبی/شرقی، ۳ قارهٔ آمریکا/آفریقا، ۴ اقیانوسیه و بقیه. لاگ میدانی: خودکار با
+     * معیار فقط بار، سیدنی (AU، ۴۳۹ms) را برداشت و بعد ~۱۰ دقیقه E301 شد.
      */
-    fun pick(servers: List<Server>?, cc: String?, transportPref: String? = "auto"): Pick? {
-        if (servers.isNullOrEmpty()) return null
+    fun regionRank(cc: String?): Int = when ((cc ?: "").trim().uppercase(Locale.ROOT)) {
+        "TR", "AE", "QA", "SA", "KW", "OM", "BH", "IL", "EG", "GE", "AM", "AZ",
+        "KZ", "TM", "TJ", "UZ", "KG", "AF", "IQ", "JO", "LB", "CY" -> 0
+        "DE", "NL", "FR", "GB", "CH", "AT", "BE", "LU", "PL", "CZ", "SK", "HU",
+        "RO", "BG", "RS", "HR", "SI", "BA", "ME", "MK", "AL", "GR", "IT", "ES",
+        "PT", "IE", "DK", "SE", "NO", "FI", "EE", "LV", "LT", "UA", "MD", "BY",
+        "RU", "MT", "IS" -> 1
+        "IN", "PK", "NP", "LK", "BD", "SG", "HK", "JP", "KR", "TW", "ID", "MY",
+        "TH", "VN", "PH", "CN", "KH", "MM" -> 2
+        "US", "CA", "MX", "BR", "AR", "CO", "PE", "CL", "ZA", "NG", "KE" -> 3
+        else -> 4
+    }
+
+    /**
+     * Ordered candidates for the first transport (preference order) that has any server:
+     * chosen-country servers before others, then fastest measured latency first (unmeasured
+     * last), nearest region to Iran breaks latency ties, load last (fallback when nothing
+     * was measured: unmeasured all tie, so region then load decides).
+     */
+    fun candidates(servers: List<Server>?, cc: String?, transportPref: String? = "auto", limit: Int = 6): List<Pick> {
+        if (servers.isNullOrEmpty() || limit <= 0) return emptyList()
         val want = (cc ?: "").trim().uppercase(Locale.ROOT)
         val any = want.isEmpty() || want == FASTEST_PICK
         for (t in transportOrderFor(transportPref)) {
             val c = servers.filter { t in it.transports }
-                .sortedWith(compareBy<Server> { if (any || it.cc == want) 0 else 1 }.thenBy { it.load })
-                .firstOrNull()
-            if (c != null) return Pick(c, t)
+                .sortedWith(compareBy<Server> { if (any || it.cc == want) 0 else 1 }
+                    .thenBy { it.latencyMs ?: Int.MAX_VALUE }
+                    .thenBy { regionRank(it.cc) }
+                    .thenBy { it.load })
+            if (c.isNotEmpty()) return c.take(limit).map { Pick(it, t) }
         }
-        return null
+        return emptyList()
     }
+
+    /**
+     * Bounded probe set (default 6) spread across regions, so measured-latency-first can
+     * actually find a far-but-fast server: round-robin by region rank (nearest first),
+     * load order inside a region, already-measured servers first. Explicit country =
+     * plain [candidates] inside that country.
+     */
+    fun probeCandidates(servers: List<Server>?, cc: String?, transportPref: String? = "auto", limit: Int = 6): List<Pick> {
+        if (servers.isNullOrEmpty() || limit <= 0) return emptyList()
+        val want = (cc ?: "").trim().uppercase(Locale.ROOT)
+        if (want.isNotEmpty() && want != FASTEST_PICK) return candidates(servers, cc, transportPref, limit)
+        for (t in transportOrderFor(transportPref)) {
+            val pool = servers.filter { t in it.transports }
+            if (pool.isEmpty()) continue
+            val measured = pool.filter { it.latencyMs != null }
+                .sortedWith(compareBy<Server> { it.latencyMs }.thenBy { regionRank(it.cc) }.thenBy { it.load })
+            val byRegion = pool.filter { it.latencyMs == null }.groupBy { regionRank(it.cc) }
+                .toSortedMap().values.map { g -> g.sortedBy { it.load }.toMutableList() }
+            val out = measured.toMutableList()
+            while (out.size < limit && byRegion.any { it.isNotEmpty() })
+                for (g in byRegion) { if (g.isNotEmpty() && out.size < limit) out.add(g.removeAt(0)) }
+            return out.take(limit).map { Pick(it, t) }
+        }
+        return emptyList()
+    }
+
+    /**
+     * Best (server, transport) = first of [candidates]. A chosen country with no server for a
+     * transport falls back to the fastest-measured server elsewhere for that same transport
+     * before the next transport is tried. Null when nothing matches.
+     */
+    fun pick(servers: List<Server>?, cc: String?, transportPref: String? = "auto"): Pick? =
+        candidates(servers, cc, transportPref, 1).firstOrNull()
 
     /** Countries in the server list (code + a sample city: the least-loaded server's), sorted by code. */
     fun countries(json: String?): List<Pair<String, String>> = countriesOf(parseServers(json))
@@ -111,8 +171,8 @@ object GhostPlan {
     /** Country options: auto, fastest, then each listed country (SG/AU defaults until a list arrives). */
     fun countryOptions(countries: List<Pair<String, String>>?): Array<Opt> {
         val list = arrayListOf(
-            Opt(AUTO_PICK, "خودکار (پیشنهادی)", "کم‌بارترین سرور Ghostunnel در هر کشوری"),
-            Opt(FASTEST_PICK, "سریع‌ترین (کم‌بارترین)", "سروری با کمترین بار در فهرست Ghostunnel"))
+            Opt(AUTO_PICK, "خودکار (پیشنهادی)", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال؛ در تساوی نزدیک‌ترین منطقه به ایران، بار آخر"),
+            Opt(FASTEST_PICK, "سریع‌ترین", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال، در هر کشوری"))
         val cs = if (!countries.isNullOrEmpty()) countries else listOf("SG" to "Singapore", "AU" to "Australia")
         for ((cc, city) in cs)
             list.add(Opt(cc, cc + if (city.isEmpty()) "" else " — $city", "فقط سرورهای Ghostunnel در $cc"))

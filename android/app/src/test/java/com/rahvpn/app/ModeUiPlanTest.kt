@@ -136,4 +136,25 @@ class ModeUiPlanTest {
         assertEquals("سهمیه خوانده نشده", ModeUiPlan.quotaLine("  "))
         assertEquals("2 گیگ مانده", ModeUiPlan.quotaLine(" 2 گیگ مانده "))
     }
+
+    @Test fun connectGateBlocksUnconfiguredAccountModes() {
+        // بدون حساب/کانفیگ: دلیل فارسی، دکمه خاکستری؛ با حساب/کانفیگ: مجاز
+        assertTrue(ModeUiPlan.connectGate(Mode.Fenix, false, true, 5)!!.contains("فایرفاکس"))
+        assertEquals(null, ModeUiPlan.connectGate(Mode.Fenix, true, false, 0))
+        assertTrue(ModeUiPlan.connectGate(Mode.Ghost, true, false, 5)!!.contains("Ghostunnel"))
+        assertEquals(null, ModeUiPlan.connectGate(Mode.Ghost, false, true, 0))
+        for (m in listOf(Mode.Windscribe, Mode.Proton)) {
+            assertTrue(ModeUiPlan.connectGate(m, true, true, 0)!!.contains("کانفیگ"))
+            assertEquals(null, ModeUiPlan.connectGate(m, false, false, 1))
+        }
+        // کانفیگ رایگان خودکار گرفته می‌شود؛ بدون کانفیگ وارداتی هم دکمه فعال است
+        assertEquals(null, ModeUiPlan.connectGate(Mode.FreeConfig, false, false, 0))
+        // روش‌های بدون حساب همیشه مجازند
+        for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon, Mode.Gool, Mode.Direct, Mode.Outline, Mode.Hybrid))
+            assertEquals(null, ModeUiPlan.connectGate(m, false, false, 0))
+        // Tor: پل داخلی مجاز؛ دستی/وب‌تونل بدون پل معتبر مسدود، با پل مجاز
+        assertEquals(null, ModeUiPlan.connectGate(Mode.Tor, false, false, 0, "snowflake", ""))
+        assertTrue(ModeUiPlan.connectGate(Mode.Tor, false, false, 0, "manual", "")!!.contains("پل"))
+        assertTrue(ModeUiPlan.connectGate(Mode.Tor, false, false, 0, "webtunnel", "obfs4 1.2.3.4:443 ABC")!!.contains("پل"))
+    }
 }

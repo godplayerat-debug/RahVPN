@@ -210,4 +210,23 @@ class PlanTest {
         assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig), Plan.PORTED)
         assertEquals(180, Plan.deadline(Mode.Tor)); assertEquals(150, Plan.deadline(Mode.Fenix)); assertEquals(150, Plan.deadline(Mode.Ghost))
     }
+
+    /** تأخیر مصنوعی روش‌ها حذف شده و فرصت خروجی خارجی سقف ۱۰ ثانیه دارد (اتصال آماده دیر نمی‌شود). */
+    @Test fun noArtificialSpecDelayAndGraceCap() {
+        for (m in Mode.values()) for (s in Plan.specs(m, true, null)) assertEquals(0, s.delay)
+        assertEquals(5, Plan.foreignGraceSec(0))
+        assertEquals(5, Plan.foreignGraceSec(3_000))
+        assertEquals(9, Plan.foreignGraceSec(6_000))
+        assertEquals(10, Plan.foreignGraceSec(20_000))
+        assertEquals(10, Plan.foreignGraceSec(90_000))
+    }
+
+    /** نگهبان: یک نمونهٔ مرگ موتور قطع نمی‌کند؛ دو پیاپیِ مرده+بی‌داده قطع می‌کند؛ دادهٔ سالم شمارنده را صفر می‌کند. */
+    @Test fun deadEngineStreakNeedsTwoNoData() {
+        assertEquals(1, Plan.deadEngineStreak(0, engineAlive = false, dataOk = false))
+        assertEquals(2, Plan.deadEngineStreak(1, engineAlive = false, dataOk = false))
+        assertEquals(0, Plan.deadEngineStreak(1, engineAlive = false, dataOk = true))
+        assertEquals(0, Plan.deadEngineStreak(1, engineAlive = true, dataOk = false))
+        assertEquals(0, Plan.deadEngineStreak(0, engineAlive = true, dataOk = true))
+    }
 }

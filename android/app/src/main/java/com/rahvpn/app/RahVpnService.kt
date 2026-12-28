@@ -130,18 +130,20 @@ class RahVpnService : VpnService() {
         watchNetwork(my, w)
         // نگهبان (هر ۵ ثانیه، Watchdog ویندوز): ۱) موتور زنده است؟ ۲) درخواست واقعی از تونل برای پینگ و وضعیت.
         // اتصال دوبارهٔ خودکار حذف شده: اگر موتور بسته شد تونل تمیز بسته می‌شود؛ اگر تونل پاسخ نداد فقط در لاگ (E301) گفته می‌شود.
-        var dead = 0; var dropNoted = false; var dropAt = 0L
+        var dead = 0; var dropNoted = false; var dropAt = 0L; var deadEngine = 0
         while (my == gen) {
             Thread.sleep(5000)
-            if (my == gen && !w.engineAlive) {
-                synchronized(this) { if (my != gen) return; userWanted = false; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
-                stopForegroundCompat(); stopSelf(); return
-            }
             // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
             if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
             if (my != gen) return
             val okData = Trace.viaSocks(w.port, 4000) != null || Latency.measure(w.port, 4000) >= 0
             if (my != gen) return
+            // قطع فقط با دو بررسی پیاپیِ «موتور مرده + داده رد نمی‌شود»؛ یک نمونهٔ لحظه‌ای اتصال سالم را نمی‌بندد
+            deadEngine = Plan.deadEngineStreak(deadEngine, w.engineAlive, okData)
+            if (deadEngine >= 2) {
+                synchronized(this) { if (my != gen) return; userWanted = false; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
+                stopForegroundCompat(); stopSelf(); return
+            }
             if (okData) {
                 if (dropNoted) {
                     State.log("تونل دوباره داده رد می‌کند ✓ (قطعی حدود ${(System.currentTimeMillis() - dropAt) / 1000} ثانیه)")

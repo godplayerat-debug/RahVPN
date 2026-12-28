@@ -86,9 +86,67 @@ class GhostPlanTest {
         assertEquals(1, GhostPlan.pick(l, "XX")?.server?.id)
     }
 
+    @Test fun pickAutoNearestRegionNotSydney() {
+        fun srv(id: Int, load: Int, cc: String) =
+            GhostPlan.Server(id, load, cc, cc, "", listOf("reality"))
+        val l = listOf(srv(1, 1, "AU"), srv(2, 50, "DE"), srv(3, 90, "TR"), srv(4, 5, "US"))
+        assertEquals(3, GhostPlan.pick(l, "")?.server?.id)        // خودکار: نزدیک‌ترین منطقه (TR) حتی با بار بیشتر
+        assertEquals(3, GhostPlan.pick(l, null)?.server?.id)
+        assertEquals(3, GhostPlan.pick(l, "FAST")?.server?.id)    // بدون اندازه‌گیری: منطقه بعد بار (fallback)
+        assertEquals(2, GhostPlan.pick(l.filter { it.cc != "TR" }, "")?.server?.id)  // بعد اروپا، نه AU/US
+        assertEquals(4, GhostPlan.pick(l.filter { it.cc == "AU" || it.cc == "US" }, "")?.server?.id) // نبود نزدیک‌تر → آمریکا قبل اقیانوسیه
+        assertEquals(1, GhostPlan.pick(l, "AU")?.server?.id)      // انتخاب صریح کشور دست نخورده
+        assertEquals(3, GhostPlan.pick(l, "XX")?.server?.id)      // fallback کشور ناموجود هم نزدیک‌ترین
+        assertEquals(0, GhostPlan.regionRank("tr")); assertEquals(1, GhostPlan.regionRank("DE"))
+        assertEquals(4, GhostPlan.regionRank("AU")); assertEquals(4, GhostPlan.regionRank(null))
+    }
+
+    @Test fun pickAutoFastestBeatsLeastLoad() {
+        fun srv(id: Int, load: Int, cc: String, ms: Int?) =
+            GhostPlan.Server(id, load, cc, cc, "", listOf("reality"), latencyMs = ms)
+        // same region: fastest measured wins over least-loaded (owner: servers are low-load already)
+        val l = listOf(srv(1, 1, "TR", 800), srv(2, 90, "TR", 300), srv(3, 5, "DE", 50), srv(4, 1, "AU", 10))
+        assertEquals(4, GhostPlan.pick(l, "")?.server?.id)         // auto: measured latency first — far AU 10ms beats near TR 300ms
+        assertEquals(4, GhostPlan.pick(l, "FAST")?.server?.id)     // FAST: fastest anywhere, region ignored
+        assertEquals(2, GhostPlan.pick(l, "TR")?.server?.id)       // explicit country: fastest inside it
+        // probe failed everywhere (all unmeasured): load fallback inside nearest region
+        val unmeasured = listOf(srv(1, 40, "TR", null), srv(2, 5, "TR", null), srv(3, 1, "DE", null))
+        assertEquals(2, GhostPlan.pick(unmeasured, "")?.server?.id)
+        assertEquals(2, GhostPlan.pick(unmeasured, "FAST")?.server?.id)   // unmeasured FAST: region, then load
+        // measured beats unmeasured in the same region even when unmeasured is least-loaded
+        val mixed = listOf(srv(1, 1, "TR", null), srv(2, 90, "TR", 900))
+        assertEquals(2, GhostPlan.pick(mixed, "")?.server?.id)
+        // candidates: ordered + bounded for probing
+        assertEquals(listOf(4, 3, 2), GhostPlan.candidates(l, "", "auto", 3).map { it.server.id })
+        // latency tie: nearest region wins; then load
+        val tie = listOf(srv(1, 1, "AU", 100), srv(2, 90, "TR", 100), srv(3, 5, "DE", 100))
+        assertEquals(2, GhostPlan.pick(tie, "")?.server?.id)
+        assertEquals(listOf(2, 3, 1), GhostPlan.candidates(tie, "", "auto", 3).map { it.server.id })
+        // probe set spreads across regions (cap 6): one per region before a second from any
+        val many = listOf(srv(1, 1, "TR", null), srv(2, 2, "TR", null), srv(3, 3, "DE", null),
+            srv(4, 4, "SG", null), srv(5, 5, "US", null), srv(6, 6, "AU", null), srv(7, 7, "DE", null))
+        assertEquals(listOf(1, 3, 4, 5, 6, 2), GhostPlan.probeCandidates(many, "", "auto", 6).map { it.server.id })
+        assertEquals(listOf(1, 2), GhostPlan.probeCandidates(many, "TR", "auto", 6).map { it.server.id })
+        assertEquals(listOf(4, 3, 2, 1), GhostPlan.candidates(l, "FAST", "auto", 6).map { it.server.id })
+        assertTrue(GhostPlan.candidates(l, "", "auto", 0).isEmpty())
+        // latency/host parsed when the API provides them, absent = unmeasured/no host
+        val parsed = GhostPlan.parseServers(
+            """{"data":[{"id":7,"load":3,"name":"tr1","city":"Istanbul","country":{"code":"TR"},
+               "allowed":true,"available":true,"latency_ms":123,"host":"tr1.example:443",
+               "transports":[{"protocol":"reality","available":true}]}]}""")
+        assertEquals(123, parsed[0].latencyMs); assertEquals("tr1.example", parsed[0].host)
+        assertNull(GhostPlan.parseServers(serversJson)[0].latencyMs)
+        assertEquals("", GhostPlan.parseServers(serversJson)[0].host)
+        // UI labels say fastest, not least-load
+        val opts = GhostPlan.countryOptions(null)
+        assertEquals("سریع‌ترین", opts[1].title)
+        assertTrue(opts[0].desc.contains("سریع‌ترین")); assertFalse(opts[0].desc.contains("کم‌بار"))
+        assertFalse(opts[1].desc.contains("کمترین بار"))
+    }
+
     @Test fun pickTransportPref() {
         val l = GhostPlan.parseServers(serversJson)
-        assertEquals(2, GhostPlan.pick(l, "", "wireguard")?.server?.id)          // least-loaded WireGuard
+        assertEquals(1, GhostPlan.pick(l, "", "wireguard")?.server?.id)          // auto: nearest region (DE) before SG, load is only a tiebreak
         assertEquals(1, GhostPlan.pick(l, "DE", "wireguard")?.server?.id)
         assertEquals(6, GhostPlan.pick(l, "AU", "amneziawg")?.server?.id)
         assertEquals(1, GhostPlan.pick(l, "", "reality-direct")?.server?.id)

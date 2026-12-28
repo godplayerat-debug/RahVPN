@@ -189,6 +189,21 @@ object Plan {
         Spec.Kind.Tor -> 175; Spec.Kind.Fenix, Spec.Kind.Ghost -> 210; Spec.Kind.Wg -> 85; else -> deadline(Mode.Auto)
     }
 
+    /**
+     * فرصت روش‌های خروجی خارجی بعد از وصل‌شدن روش خروجی‌ایران در خودکار (ثانیه).
+     * قبلاً ۱۰ تا ۳۰ ثانیه بود و اتصال آماده را مشکوک دیر می‌کرد؛ سقف ۱۰ ثانیه است.
+     */
+    fun foreignGraceSec(winnerTookMs: Long): Int = (winnerTookMs / 1000.0 * 1.5).coerceIn(5.0, 10.0).toInt()
+
+    /**
+     * نگهبان قطعی: یک نمونهٔ «موتور مرده» اتصال را نمی‌بندد (واسط Ghost یا پروسهٔ
+     * در حال respawn می‌تواند لحظه‌ای مرده دیده شود)؛ فقط وقتی داده هم رد نمی‌شود
+     * و دو بررسی پیاپی (هر ۵ ثانیه) هر دو مرده‌اند، قطع می‌شود.
+     * خروجی: شمارندهٔ تازهٔ مرگ پیاپی؛ >=2 یعنی قطع.
+     */
+    fun deadEngineStreak(prev: Int, engineAlive: Boolean, dataOk: Boolean): Int =
+        if (!engineAlive && !dataOk) prev + 1 else 0
+
     /** مهلت کل مسابقه با کاندیداهای واقعی: خودکار/خارجی با فنیکس یا Ghostunnel تنظیم‌شده تا ۱۵۰ ثانیه صبر می‌کند. */
     fun raceDeadline(m: Mode, specs: List<Spec>): Int =
         if (specs.any { it.kind == Spec.Kind.Fenix || it.kind == Spec.Kind.Ghost }) maxOf(deadline(m), 150) else deadline(m)
@@ -218,7 +233,7 @@ object Plan {
         if (m == Mode.WireGuard || m == Mode.Masque) { warpMode(l, m, v6, o, hasPsiphon); return l }
         a(arrayOf(auto), "wg", "--wg", 10813)
         a(arrayOf(auto), "masque", "--masque --h2", 10812)
-        a(arrayOf(auto), "masque-h3", "--masque", 10818, 5)
+        a(arrayOf(auto), "masque-h3", "--masque", 10818)
         // Outline و اتصال مستقیم (ByeDPI)، هر کدام با دو شاخه: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد
         if (m == auto || m == Mode.Outline || m == Mode.Direct) {
             fun r(method: String, branch: String, port: Int, helperPort: Int) {
@@ -278,7 +293,7 @@ object Plan {
         }
         // WireGuard روی UDP است و Psiphon فقط TCP می‌برد؛ پس WARP از داخل Psiphon همیشه MASQUE روی HTTP/2 است
         if ((sel == "psiphon" || sel == "auto") && hasPsiphon)
-            l.add(Spec(Spec.Kind.Aether, "warp-via-psiphon", "--masque --h2 --psiphon-reverse", 10821, if (sel == "auto") 5 else 0,
+            l.add(Spec(Spec.Kind.Aether, "warp-via-psiphon", "--masque --h2 --psiphon-reverse", 10821, 0,
                 region = if (sel == "psiphon") region else null))   // کشور فقط وقتی کاربر خودش Psiphon را انتخاب کرده (انتخاب‌گر فقط همان‌جا دیده می‌شود)
     }
 

@@ -1,0 +1,113 @@
+package com.rahvpn.app
+
+import org.junit.Assert.*
+import org.junit.Test
+
+/** کانفیگ رایگان خودکار: فهرست کشور، نشانی آینه‌ها، تجزیهٔ لینک‌ها و کانفیگ ایکس‌ری (پورت FreeConfig.cs). */
+class FreeConfigPlanTest {
+
+    @Test fun countriesAndFiles() {
+        assertEquals(66, FreeConfigPlan.COUNTRIES.size)
+        assertFalse(FreeConfigPlan.COUNTRIES.any { it.code == "IR" })
+        assertEquals("DE", FreeConfigPlan.country(" de "))
+        assertEquals("", FreeConfigPlan.country("XX"))
+        assertEquals("", FreeConfigPlan.country(null))
+        assertEquals(listOf("Germany"), FreeConfigPlan.filesFor("DE"))
+        assertEquals(66, FreeConfigPlan.AUTO_CODES.size)   // خودکار = همهٔ کشورها، نه فقط ۸ تای اول
+        assertEquals(FreeConfigPlan.COUNTRIES.map { it.code }, FreeConfigPlan.AUTO_CODES)
+        assertEquals(66, FreeConfigPlan.filesFor("").size)
+        assertTrue(FreeConfigPlan.filesFor("").contains("Finland"))
+        assertTrue(FreeConfigPlan.filesFor("").contains("Canada"))
+        assertTrue(FreeConfigPlan.filesFor("junk").contains("Germany"))
+        assertTrue(FreeConfigPlan.title("").contains("خودکار"))
+        assertTrue(FreeConfigPlan.title("DE").contains("آلمان"))
+    }
+
+    @Test fun interleaveEqualSampling() {
+        fun links(tag: String, n: Int) = (0 until n).map {
+            FreeConfigPlan.parse("vless://u@$tag$it.example:443")!! }
+        val big = links("gb", 300); val nl = links("nl", 3); val fi = links("fi", 3)
+        val pool = FreeConfigPlan.interleave(listOf(big, nl, fi))
+        assertEquals(300, pool.size)                        // سقف همان ۳۰۰
+        assertTrue(pool.containsAll(nl)); assertTrue(pool.containsAll(fi))  // کشورهای کوچک گرسنه نمی‌مانند
+        assertEquals(294, pool.count { it in big })
+        // دور اول: از هر کشور یکی، به ترتیب فهرست‌ها
+        val first = FreeConfigPlan.interleave(listOf(big, nl, fi), 3)
+        assertEquals(listOf(big[0], nl[0], fi[0]), first)
+        // تکراری بین کشورها یک بار؛ سقف صفر/منفی خالی؛ فهرست خالی امن
+        assertEquals(3, FreeConfigPlan.interleave(listOf(nl, nl), 10).size)
+        assertTrue(FreeConfigPlan.interleave(listOf(big), 0).isEmpty())
+        assertTrue(FreeConfigPlan.interleave(emptyList()).isEmpty())
+        assertEquals(6, FreeConfigPlan.interleave(listOf(nl, fi), Int.MAX_VALUE).size)
+    }
+
+    @Test fun mirrorUrlsOrder() {
+        val u = FreeConfigPlan.urls("Germany")
+        assertEquals(4, u.size)
+        assertTrue(u[0].startsWith("https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/Countries/Germany.txt"))
+        assertTrue(u[1].contains("cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/Countries/Germany.txt"))
+        assertTrue(u[2].contains("fastly.jsdelivr.net"))
+        assertTrue(u[3].contains("gcore.jsdelivr.net"))
+    }
+
+    @Test fun exitOkRules() {
+        assertTrue(FreeConfigPlan.exitOk("", "DE"))
+        assertFalse(FreeConfigPlan.exitOk("", "IR"))
+        assertFalse(FreeConfigPlan.exitOk("", "T1"))
+        assertFalse(FreeConfigPlan.exitOk("", "XX"))
+        assertFalse(FreeConfigPlan.exitOk("", null))
+        assertTrue(FreeConfigPlan.exitOk("DE", "de"))
+        assertFalse(FreeConfigPlan.exitOk("DE", "NL"))
+    }
+
+    @Test fun parseVlessRealityAndTrojanWs() {
+        val v = FreeConfigPlan.parse(
+            "vless://11111111-2222-3333-4444-555555555555@example.com:443?security=reality&pbk=PUBKEY&sid=ab&sni=www.microsoft.com&flow=xtls-rprx-vision&type=tcp#DE-1")!!
+        assertEquals("vless", v.proto); assertEquals("example.com", v.host); assertEquals(443, v.port)
+        assertEquals("www.microsoft.com", v.tlsSni)
+        assertTrue(v.outbound.contains("\"realitySettings\""))
+        assertTrue(v.outbound.contains("\"flow\":\"xtls-rprx-vision\""))
+        val t = FreeConfigPlan.parse("trojan://secret@host.example:8443?security=tls&type=ws&path=%2Fws&host=cdn.example#x")!!
+        assertEquals("trojan", t.proto)
+        assertTrue(t.outbound.contains("\"wsSettings\""))
+        assertTrue(t.outbound.contains("\"password\":\"secret\""))
+        // بدون pbk واقعیت رد است؛ جریان ناشناخته رد است
+        assertNull(FreeConfigPlan.parse("vless://u@h.example:443?security=reality"))
+        assertNull(FreeConfigPlan.parse("vless://u@h.example:443?flow=bad"))
+        assertNull(FreeConfigPlan.parse("hysteria2://u@h.example:443"))
+    }
+
+    @Test fun parseSsAndVmessAndDedupe() {
+        val ss = FreeConfigPlan.parse("ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:8388#ss1")!!
+        assertEquals("shadowsocks", ss.proto); assertEquals("1.2.3.4", ss.host)
+        assertTrue(ss.outbound.contains("\"method\":\"aes-256-gcm\""))
+        assertNull(FreeConfigPlan.parse("ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:8388?plugin=obfs"))
+        val vmessJson = "{\"v\":\"2\",\"ps\":\"vm1\",\"add\":\"vm.example\",\"port\":\"443\",\"id\":\"uuid-1\",\"aid\":\"0\",\"net\":\"ws\",\"path\":\"/p\",\"host\":\"h.example\",\"tls\":\"tls\"}"
+        val b64 = java.util.Base64.getEncoder().encodeToString(vmessJson.toByteArray())
+        val vm = FreeConfigPlan.parse("vmess://$b64")!!
+        assertEquals("vmess", vm.proto); assertEquals("vm.example", vm.host)
+        assertTrue(vm.outbound.contains("\"wsSettings\""))
+        val all = FreeConfigPlan.parseAll(
+            "# comment\nvless://u@a.example:443#one\nvless://u@a.example:443#two\nbad line\ntrojan://p@b.example:443\n")
+        assertEquals(2, all.size)
+        // کل اشتراک base64 هم باز می‌شود
+        val sub = java.util.Base64.getEncoder().encodeToString("vless://u@a.example:443\n".toByteArray())
+        assertEquals(1, FreeConfigPlan.parseAll(sub).size)
+    }
+
+    @Test fun scanAndEngineConfigShape() {
+        val links = FreeConfigPlan.parseAll("vless://u@a.example:443\ntrojan://p@b.example:8443\nss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:8388\nvless://u@c.example:443\nvless://u@d.example:443\n")
+        assertEquals(5, links.size)
+        val scan = FreeConfigPlan.scanConfig(links.take(2), FreeConfigPlan.SCAN_BASE_PORT)
+        assertTrue(scan.contains("\"port\":46100")); assertTrue(scan.contains("\"port\":46101"))
+        assertTrue(scan.contains("\"outboundTag\":\"s-1\""))
+        val eng = FreeConfigPlan.engineConfig(links, FreeConfigPlan.ENGINE_PORT)
+        assertTrue(eng.contains("\"port\":10890"))
+        assertTrue(eng.contains("\"balancerTag\":\"free\""))
+        assertTrue(eng.contains("\"fallbackTag\":\"f-0\""))
+        assertTrue(eng.contains("\"tag\":\"f-3\""))
+        assertFalse(eng.contains("\"tag\":\"f-4\""))   // بهترین + ۳ پشتیبان
+        assertEquals(1, FreeConfigPlan.cost(0)); assertEquals(16, FreeConfigPlan.cost(3))
+        assertFalse(FreeConfigPlan.outboundOf(links[0], "f-0").contains("\"TAG\""))
+    }
+}

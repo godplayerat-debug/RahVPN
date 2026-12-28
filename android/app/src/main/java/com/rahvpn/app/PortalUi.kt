@@ -201,8 +201,8 @@ object ModeUiPlan {
         val codes = base +
             listOfNotNull(cur.takeIf { it.length == 2 && it != GhostPlan.FASTEST_PICK })
         val list = arrayListOf(
-            Opt(GhostPlan.AUTO_PICK, "خودکار (پیشنهادی)", "کم‌بارترین سرور Ghostunnel در هر کشوری"),
-            Opt(GhostPlan.FASTEST_PICK, "سریع‌ترین (کم‌بارترین)", "سروری با کمترین بار در فهرست Ghostunnel"))
+            Opt(GhostPlan.AUTO_PICK, "خودکار (پیشنهادی)", "نزدیک‌ترین منطقه به ایران (خاورمیانه و اروپا اول)، بعد سریع‌ترین سرور با اندازه‌گیری واقعی اتصال"),
+            Opt(GhostPlan.FASTEST_PICK, "سریع‌ترین", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال، در هر کشوری"))
         for (cc in codes.distinct()) list.add(Opt(cc, "${nameOf(cc)} ($cc)", "فقط سرورهای Ghostunnel در ${nameOf(cc)}"))
         return list.toTypedArray()
     }
@@ -217,6 +217,24 @@ object ModeUiPlan {
             Opt(WgConfigPlan.FASTEST_PICK, "سریع‌ترین", "کمترین تأخیر اندازه‌گیری‌شده میان کانفیگ‌ها"))
         for (cc in codes) list.add(Opt(cc, "${nameOf(cc)} ($cc)", "فقط کانفیگ‌های ${nameOf(cc)}"))
         return list.toTypedArray()
+    }
+
+    /**
+     * دروازهٔ دکمهٔ اتصال: روش حسابی/کانفیگی بدون حساب یا کانفیگ نباید با ضربهٔ اتصال
+     * شروع شود و بعد خطا بدهد؛ دکمه خاکستری/غیرفعال می‌شود و دلیل فارسی زیر پورتال می‌آید.
+     * خروجی null = اتصال مجاز است. [wgCount] تعداد کانفیگ ذخیره‌شدهٔ منبع همان روش است.
+     */
+    fun connectGate(m: Mode, fenixSignedIn: Boolean, ghostSignedIn: Boolean, wgCount: Int,
+                    torTransport: String? = null, torBridges: String? = null): String? = when (m) {
+        Mode.Fenix -> if (fenixSignedIn) null else "برای فینیکس اول از تنظیمات وارد حساب فایرفاکس شوید"
+        Mode.Ghost -> if (ghostSignedIn) null else "برای Ghostunnel اول از تنظیمات وارد حساب شوید"
+        Mode.Windscribe -> if (wgCount > 0) null else "برای Windscribe اول کانفیگ WireGuard وارد کنید"
+        Mode.Proton -> if (wgCount > 0) null else "برای Proton VPN اول کانفیگ WireGuard وارد کنید"
+        Mode.FreeConfig -> null   // خودکار از فهرست کشور گرفته می‌شود؛ حساب/کانفیگ لازم نیست
+        Mode.Tor -> if (needsManualBridges(torTransport) &&
+            TorPlan.parseBridges(torBridges).none { torTransport != "webtunnel" || it.startsWith("webtunnel ") })
+            "برای این پل Tor اول پل معتبر وارد کنید" else null
+        else -> null
     }
 
     // ───── متن حساب/سهمیه ─────

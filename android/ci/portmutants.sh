@@ -37,5 +37,20 @@ E=android/app/src/main/java/com/rahvpn/app/Errors.kt
 mut ghost-login-code-wrong "$E" 's/const val GhostLogin = "E187"/const val GhostLogin = "E180"/' 'GhostLogin = "E180"' PlanTest
 mut ported-tun-needs-same-ip "$P" 's/ported -> loc.isNotEmpty()/ported -> traceIp == winnerIp \&\& loc.isNotEmpty()/' 'ported -> traceIp == winnerIp' PlanTest
 mut ported-tun-iran-allowed "$P" 's/!loc.equals("IR", true)/true/' 'ported -> loc.isNotEmpty() && true' PlanTest
+mut grace-cap-30 "$P" 's/coerceIn(5.0, 10.0)/coerceIn(10.0, 30.0)/' 'coerceIn(10.0, 30.0)' PlanTest
+mut dead-engine-one-sample "$P" 's/if (!engineAlive \&\& !dataOk) prev + 1 else 0/if (!engineAlive) prev + 2 else 0/' 'prev + 2' PlanTest
+mut masque-h3-delay-back "$P" 's/"masque-h3", "--masque", 10818)/"masque-h3", "--masque", 10818, 5)/' '"masque-h3", "--masque", 10818, 5)' PlanTest
+FC=android/app/src/main/java/com/rahvpn/app/FreeConfigPlan.kt
+mut free-exit-iran-ok "$FC" 's/return if (c == "") l != "IR" else l == c/return true/' 'return true' FreeConfigPlanTest
+mut free-mirror-raw-only "$FC" 's|https://cdn.jsdelivr.net/gh/|https://raw.githubusercontent.com/|' 'raw.githubusercontent.com/$REPO@$BRANCH' FreeConfigPlanTest
+mut free-auto-one-country "$FC" 's/val AUTO_CODES = COUNTRIES.map { it.code }/val AUTO_CODES = listOf("DE")/' 'AUTO_CODES = listOf("DE")' FreeConfigPlanTest
+mut free-interleave-concat "$FC" 's/if (i < l.size)/if (i == 0 \&\& l.isNotEmpty())/' 'if (i == 0 && l.isNotEmpty())' FreeConfigPlanTest
+mut ghost-auto-load-only "$G" 's/\.thenBy { regionRank(it.cc) }/.thenBy { 0 }/' 'thenBy { 0 }' GhostPlanTest
+mut ghost-region-before-latency "$G" 's/\.thenBy { it.latencyMs ?: Int.MAX_VALUE }/.thenBy { regionRank(it.cc) }/' 'thenBy { regionRank(it.cc) }' GhostPlanTest
+mut ghost-probe-one-region "$G" 's/while (out.size < limit && byRegion.any { it.isNotEmpty() })/while (false)/' 'while (false)' GhostPlanTest
+mut ghost-region-au-near "$G" 's/"RU", "MT", "IS" -> 1/"RU", "MT", "IS", "AU" -> 0/' '"AU" -> 0' GhostPlanTest
+mut ghost-fastest-ignored "$G" 's/it.latencyMs ?: Int.MAX_VALUE/it.load + 100000/' 'it.load + 100000' GhostPlanTest
+mut ghost-unmeasured-fastest "$G" 's/it.latencyMs ?: Int.MAX_VALUE/it.latencyMs ?: 0/' 'it.latencyMs ?: 0' GhostPlanTest
+mut free-reality-no-pbk "$FC" 's/if (pbk.isEmpty()) return null/if (false) return null/' 'if (false) return null' FreeConfigPlanTest
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

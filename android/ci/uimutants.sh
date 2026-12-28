@@ -33,6 +33,9 @@ mut config-peer-skip   's/|| !s.contains("\[peer\]")//'                         
 mut summary-dupes      's/}.distinct().sorted()/}.sorted()/'                                    '}.sorted()' $M
 mut fenix-saved-lost   's/(FENIX_COUNTRIES + listOfNotNull(cur.takeIf { it.length == 2 }))/(FENIX_COUNTRIES)/' '(FENIX_COUNTRIES).distinct()' $M
 mut quota-blank-shown  's/if (quota.isNullOrBlank()) "سهمیه خوانده نشده"/if (false) "سهمیه خوانده نشده"/' 'if (false) "سهمیه خوانده نشده"' $M
+mut gate-fenix-open    's/Mode.Fenix -> if (fenixSignedIn) null/Mode.Fenix -> if (true) null/' 'Mode.Fenix -> if (true) null' $M
+mut gate-wg-open       's/Mode.Proton -> if (wgCount > 0) null/Mode.Proton -> if (true) null/' 'Mode.Proton -> if (true) null' $M
+mut gate-ghost-open    's/Mode.Ghost -> if (ghostSignedIn) null/Mode.Ghost -> if (true) null/' 'Mode.Ghost -> if (true) null' $M
 cp /tmp/PortalUi.kt.bak "$F"
-echo "16 mutants, $bad problems"
+echo "19 mutants, $bad problems"
 [ "$bad" -eq 0 ]

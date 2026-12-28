@@ -1,0 +1,404 @@
+package com.rahvpn.app
+
+import java.net.URLDecoder
+import java.security.MessageDigest
+import java.util.Base64
+
+/**
+ * کانفیگ رایگان خودکار اندروید — پورت منطق خالص Windows (FreeConfig.cs):
+ * فهرست عمومی هر کشور از 0xRadikal/Free-v2ray-Configs (پوشهٔ Countries، MIT)
+ * از raw GitHub و آینه‌های jsDelivr گرفته می‌شود و لینک‌های vless/vmess/trojan/ss
+ * به outbound ایکس‌ری تبدیل می‌شوند. بدون شبکه/دیسک تا FreeConfigPlanTest روی JVM اجرا شود.
+ * دریافت و اسکن با FreeConfigNet است. سرورها شخص ثالث‌اند؛ هرگز «مستقیم» حساب نمی‌شود.
+ */
+object FreeConfigPlan {
+    const val REPO = "0xRadikal/Free-v2ray-Configs"
+    const val BRANCH = "main"
+    /** کلید تنظیم کشور انتخاب‌شده؛ خالی = خودکار (همان free.country ویندوز). */
+    const val KEY = "free.country"
+    const val ENGINE_PORT = 10890
+    const val SCAN_BASE_PORT = 46100
+    const val BACKUPS = 3
+    const val POOL_CAP = 300
+    const val STAGE1_PARALLEL = 48
+    const val STAGE2_COUNT = 32
+    const val CACHE_FRESH_SEC = 30 * 60L
+    const val MIRROR_STAGGER_MS = 1500
+    const val NO_CACHE_FETCH_MS = 9000
+    const val OBSERVE_URL = "https://www.gstatic.com/generate_204"
+    const val OBSERVE_INTERVAL = "10s"
+
+    data class Country(val code: String, val file: String, val name: String)
+
+    /** فایل‌های Countries/ منبع (کد، فایل، نام فارسی) — همان فهرست ویندوز؛ ایران نیست (خروجی به درد نمی‌خورد). */
+    val COUNTRIES = listOf(
+        Country("US", "United_States", "آمریکا"), Country("GB", "United_Kingdom", "انگلستان"),
+        Country("DE", "Germany", "آلمان"), Country("CA", "Canada", "کانادا"),
+        Country("NL", "The_Netherlands", "هلند"), Country("FR", "France", "فرانسه"),
+        Country("JP", "Japan", "ژاپن"), Country("BE", "Belgium", "بلژیک"),
+        Country("CH", "Switzerland", "سوئیس"), Country("SG", "Singapore", "سنگاپور"),
+        Country("IT", "Italy", "ایتالیا"), Country("SE", "Sweden", "سوئد"),
+        Country("ES", "Spain", "اسپانیا"), Country("HK", "Hong_Kong", "هنگ‌کنگ"),
+        Country("TR", "Turkey", "ترکیه"), Country("AT", "Austria", "اتریش"),
+        Country("KR", "South_Korea", "کرهٔ جنوبی"), Country("PL", "Poland", "لهستان"),
+        Country("FI", "Finland", "فنلاند"), Country("AU", "Australia", "استرالیا"),
+        Country("KZ", "Kazakhstan", "قزاقستان"), Country("IN", "India", "هند"),
+        Country("SK", "Slovakia", "اسلواکی"), Country("LU", "Luxembourg", "لوکزامبورگ"),
+        Country("LV", "Latvia", "لتونی"), Country("TM", "Turkmenistan", "ترکمنستان"),
+        Country("MX", "Mexico", "مکزیک"), Country("NP", "Nepal", "نپال"),
+        Country("RO", "Romania", "رومانی"), Country("BG", "Bulgaria", "بلغارستان"),
+        Country("IS", "Iceland", "ایسلند"), Country("MD", "Moldova", "مولداوی"),
+        Country("NO", "Norway", "نروژ"), Country("TJ", "Tajikistan", "تاجیکستان"),
+        Country("AR", "Argentina", "آرژانتین"), Country("BR", "Brazil", "برزیل"),
+        Country("EG", "Egypt", "مصر"), Country("NZ", "New_Zealand", "نیوزیلند"),
+        Country("UA", "Ukraine", "اوکراین"), Country("ID", "Indonesia", "اندونزی"),
+        Country("IE", "Ireland", "ایرلند"), Country("IL", "Israel", "اسرائیل"),
+        Country("LT", "Lithuania", "لیتوانی"), Country("TW", "Taiwan", "تایوان"),
+        Country("ZA", "South_Africa", "آفریقای جنوبی"), Country("PH", "Philippines", "فیلیپین"),
+        Country("PT", "Portugal", "پرتغال"), Country("RS", "Serbia", "صربستان"),
+        Country("CZ", "Czechia", "چک"), Country("HR", "Croatia", "کرواسی"),
+        Country("HU", "Hungary", "مجارستان"), Country("VN", "Vietnam", "ویتنام"),
+        Country("CO", "Colombia", "کلمبیا"), Country("DK", "Denmark", "دانمارک"),
+        Country("EE", "Estonia", "استونی"), Country("NG", "Nigeria", "نیجریه"),
+        Country("PE", "Peru", "پرو"), Country("BY", "Belarus", "بلاروس"),
+        Country("KH", "Cambodia", "کامبوج"), Country("LK", "Sri_Lanka", "سریلانکا"),
+        Country("ME", "Montenegro", "مونته‌نگرو"), Country("MY", "Malaysia", "مالزی"),
+        Country("AE", "United_Arab_Emirates", "امارات"), Country("GR", "Greece", "یونان"),
+        Country("MM", "Myanmar", "میانمار"), Country("TH", "Thailand", "تایلند"))
+
+    /** «خودکار»: همهٔ ۶۶ فهرست کشوری منبع؛ نمونه‌برداری مساوی (interleave) تا سقف ۳۰۰ هیچ کشوری را گرسنه نگذارد. */
+    val AUTO_CODES = COUNTRIES.map { it.code }
+
+    /** کشور ذخیره‌شدهٔ معتبر (بزرگ) یا "" = خودکار. */
+    fun country(saved: String?): String {
+        val c = (saved ?: "").trim().uppercase()
+        return if (COUNTRIES.any { it.code == c }) c else ""
+    }
+
+    /** فایل‌های Countries/ برای یک انتخاب: فایل همان کشور، یا فایل‌های خودکار. */
+    fun filesFor(saved: String?): List<String> {
+        val c = country(saved)
+        return if (c == "") AUTO_CODES.map { a -> COUNTRIES.first { it.code == a }.file }
+        else listOf(COUNTRIES.first { it.code == c }.file)
+    }
+
+    /**
+     * نمونه‌برداری مساوی بین فهرست کشورها: نوبت‌گردان (round-robin) — از هر فهرست یکی، بعد دور بعد —
+     * با حذف تکراری و سقف [cap]. قبلاً فهرست‌ها پشت سر هم چیده و ۳۰۰ تای اول برداشته می‌شد،
+     * پس کشور بزرگ اول (GB) همه را می‌گرفت و کشورهای آخر اصلاً تست نمی‌شدند.
+     */
+    fun interleave(lists: List<List<Link>>, cap: Int = POOL_CAP): List<Link> {
+        if (cap <= 0) return emptyList()
+        val seen = HashSet<String>(); val out = ArrayList<Link>(minOf(cap, lists.sumOf { it.size }))
+        var i = 0
+        while (out.size < cap) {
+            var any = false
+            for (l in lists) {
+                if (i < l.size) {
+                    any = true
+                    val link = l[i]
+                    if (seen.add(link.key)) { out.add(link); if (out.size >= cap) return out }
+                }
+            }
+            if (!any) break
+            i++
+        }
+        return out
+    }
+
+    /** نشانی‌های دانلود یک فایل به ترتیب: raw GitHub، بعد آینه‌های jsDelivr (raw در ایران اغلب فیلتر است). */
+    fun urls(file: String) = listOf(
+        "https://raw.githubusercontent.com/$REPO/$BRANCH/Countries/$file.txt",
+        "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/Countries/$file.txt",
+        "https://fastly.jsdelivr.net/gh/$REPO@$BRANCH/Countries/$file.txt",
+        "https://gcore.jsdelivr.net/gh/$REPO@$BRANCH/Countries/$file.txt")
+
+    fun title(code: String?): String {
+        val c = country(code)
+        return if (c == "") "خودکار (پیشنهادی)" else "${COUNTRIES.first { it.code == c }.name} ($c)"
+    }
+
+    /** خروجی قابل قبول؟ کشور انتخاب‌شده: دقیقاً همان؛ خودکار: هر خروجی غیرایرانی شناخته‌شده. */
+    fun exitOk(saved: String?, loc: String?): Boolean {
+        val l = (loc ?: "").trim().uppercase()
+        if (l.length != 2 || l == "XX" || l == "T1") return false
+        val c = country(saved)
+        return if (c == "") l != "IR" else l == c
+    }
+
+    // ───── لینک‌ها ─────
+    class Link(val proto: String, val host: String, val port: Int, val raw: String,
+               val key: String, val name: String, val outbound: String, val tlsSni: String?)
+
+    /** شناسهٔ پایدار کانفیگ: ۱۶ نویسهٔ اول هگز SHA-1 لینک بدون #نام. */
+    fun keyOf(link: String?): String {
+        var s = (link ?: "").trim()
+        val h = s.indexOf('#'); if (h >= 0) s = s.substring(0, h)
+        val b = MessageDigest.getInstance("SHA-1").digest(s.toByteArray(Charsets.UTF_8))
+        return b.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    /** همهٔ لینک‌های پشتیبانی‌شدهٔ متن اشتراک، بدون تکراری، به ترتیب فایل. */
+    fun parseAll(text: String?): List<Link> {
+        if (text.isNullOrEmpty()) return emptyList()
+        var t = text
+        val trimmed = t.trim()
+        if (!trimmed.contains("://")) {
+            val dec = tryB64(trimmed.replace("\r", "").replace("\n", ""))
+            if (dec != null && dec.contains("://")) t = dec
+        }
+        val seen = HashSet<String>(); val r = ArrayList<Link>()
+        for (raw in t.split('\n')) {
+            val l = parse(raw) ?: continue
+            if (seen.add(l.key)) r.add(l)
+        }
+        return r
+    }
+
+    /** یک لینک → Link با outbound ایکس‌ری (tag «TAG»)، یا null اگر پشتیبانی نمی‌شود/خراب است. */
+    fun parse(line: String?): Link? {
+        val s = (line ?: "").trim()
+        if (s.isEmpty() || s.startsWith("#")) return null
+        return try {
+            val l = when {
+                s.startsWith("vless://", true) -> vless(s, "vless")
+                s.startsWith("trojan://", true) -> vless(s, "trojan")
+                s.startsWith("vmess://", true) -> vmess(s)
+                s.startsWith("ss://", true) -> ss(s)
+                else -> null
+            } ?: return null
+            if (l.host.isEmpty() || l.port !in 1..65535) null else l
+        } catch (_: Exception) { null }
+    }
+
+    private fun nameOf(s: String): String {
+        val h = s.indexOf('#')
+        return if (h >= 0) try { URLDecoder.decode(s.substring(h + 1), "UTF-8") } catch (_: Exception) { s.substring(h + 1) } else ""
+    }
+    private fun noName(s: String): String { val h = s.indexOf('#'); return if (h >= 0) s.substring(0, h) else s }
+
+    private fun query(q: String): Map<String, String> {
+        val d = HashMap<String, String>()
+        for (kv in q.split('&')) {
+            if (kv.isEmpty()) continue
+            val e = kv.indexOf('=')
+            val k = (if (e < 0) kv else kv.substring(0, e)).lowercase()
+            var v = if (e < 0) "" else kv.substring(e + 1)
+            v = try { URLDecoder.decode(v, "UTF-8") } catch (_: Exception) { v }
+            d[k] = v
+        }
+        return d
+    }
+
+    private fun hostPort(hp: String): Pair<String, Int>? {
+        val t = hp.trim().trimEnd('/')
+        val c = t.lastIndexOf(':'); if (c <= 0) return null
+        val h = t.substring(0, c).trim('[', ']')
+        val p = t.substring(c + 1).toIntOrNull() ?: return null
+        return h to p
+    }
+
+    private fun vless(s: String, proto: String): Link? {
+        val body = noName(s).substring(proto.length + 3)
+        val q = body.indexOf('?')
+        val main = if (q >= 0) body.substring(0, q) else body
+        val p = query(if (q >= 0) body.substring(q + 1) else "")
+        val at = main.lastIndexOf('@'); if (at <= 0) return null
+        val cred = try { URLDecoder.decode(main.substring(0, at), "UTF-8") } catch (_: Exception) { main.substring(0, at) }
+        val (host, port) = hostPort(main.substring(at + 1)) ?: return null
+        if (cred.isEmpty()) return null
+        fun g(k: String, def: String) = p[k.lowercase()] ?: def
+        val sec = g("security", if (proto == "trojan") "tls" else "none").lowercase()
+        if (sec !in listOf("none", "tls", "reality")) return null
+        if (proto == "vless" && g("encryption", "none") != "none") return null
+        val (stream, sni) = stream(g("type", "tcp"), g("path", ""), g("host", ""), g("serviceName", ""),
+            g("mode", ""), g("headerType", ""), sec, g("sni", g("peer", "")), g("fp", ""), g("alpn", ""),
+            g("pbk", ""), g("sid", ""), g("spx", ""), g("allowInsecure", g("insecure", "0")) == "1", host) ?: return null
+        val flow = g("flow", "")
+        if (flow !in listOf("", "xtls-rprx-vision", "xtls-rprx-vision-udp443")) return null
+        val settings = if (proto == "vless")
+            "{\"vnext\":[{\"address\":${j(host)},\"port\":$port,\"users\":[{\"id\":${j(cred)},\"encryption\":\"none\"" +
+                (if (flow != "") ",\"flow\":${j(flow)}" else "") + "}]}]}"
+        else "{\"servers\":[{\"address\":${j(host)},\"port\":$port,\"password\":${j(cred)}}]}"
+        return Link(proto, host, port, s, keyOf(s), nameOf(s),
+            "{\"protocol\":\"$proto\",\"settings\":$settings,\"streamSettings\":$stream,\"tag\":\"TAG\"}", sni)
+    }
+
+    private fun vmess(s: String): Link? {
+        val js = tryB64(noName(s).substring(8)) ?: return null
+        val d = flatJson(js) ?: return null
+        fun g(k: String, def: String) = d[k.lowercase()] ?: def
+        val host = g("add", ""); val id = g("id", "")
+        val port = g("port", "").toIntOrNull() ?: return null
+        if (host.isEmpty() || id.isEmpty()) return null
+        val tls = g("tls", "").lowercase()
+        val sec = if (tls == "tls") "tls" else if (tls == "reality") "reality" else "none"
+        val (stream, sni) = stream(g("net", "tcp"), g("path", ""), g("host", ""), g("path", ""),
+            g("mode", ""), g("type", ""), sec, g("sni", ""), g("fp", ""), g("alpn", ""),
+            g("pbk", ""), g("sid", ""), g("spx", ""), false, host) ?: return null
+        val aid = g("aid", "0").toIntOrNull() ?: 0
+        val scy = g("scy", "auto").ifEmpty { "auto" }
+        return Link("vmess", host, port, s, keyOf(s), g("ps", ""),
+            "{\"protocol\":\"vmess\",\"settings\":{\"vnext\":[{\"address\":${j(host)},\"port\":$port,\"users\":[{\"id\":${j(id)},\"alterId\":$aid,\"security\":${j(scy)}}]}]},\"streamSettings\":$stream,\"tag\":\"TAG\"}", sni)
+    }
+
+    val SS_CIPHERS = listOf("aes-128-gcm", "aes-256-gcm", "chacha20-poly1305", "chacha20-ietf-poly1305",
+        "xchacha20-poly1305", "xchacha20-ietf-poly1305", "2022-blake3-aes-128-gcm",
+        "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305", "none", "plain")
+
+    private fun ss(s: String): Link? {
+        var body = noName(s).substring(5)
+        val q = body.indexOf('?')
+        if (q >= 0) {
+            val p = query(body.substring(q + 1))
+            if (!p["plugin"].isNullOrEmpty()) return null
+            body = body.substring(0, q)
+        }
+        body = body.trimEnd('/')
+        val at = body.lastIndexOf('@')
+        val userinfo: String; val hp: String
+        if (at > 0) {
+            var u = try { URLDecoder.decode(body.substring(0, at), "UTF-8") } catch (_: Exception) { body.substring(0, at) }
+            if (!u.contains(":")) u = tryB64(u) ?: return null
+            userinfo = u; hp = body.substring(at + 1)
+        } else {
+            val all = tryB64(body) ?: return null
+            val a2 = all.lastIndexOf('@'); if (a2 <= 0) return null
+            userinfo = all.substring(0, a2); hp = all.substring(a2 + 1)
+        }
+        val c = userinfo.indexOf(':'); if (c <= 0) return null
+        val method = userinfo.substring(0, c).lowercase(); val pass = userinfo.substring(c + 1)
+        if (method !in SS_CIPHERS) return null
+        val (host, port) = hostPort(hp) ?: return null
+        return Link("shadowsocks", host, port, s, keyOf(s), nameOf(s),
+            "{\"protocol\":\"shadowsocks\",\"settings\":{\"servers\":[{\"address\":${j(host)},\"port\":$port,\"method\":${j(method)},\"password\":${j(pass)}}]},\"tag\":\"TAG\"}", null)
+    }
+
+    /** streamSettings ایکس‌ری یا null اگر پشتیبانی نمی‌شود؛ دومین خروجی SNI مرحلهٔ ۱ است. */
+    private fun stream(net0: String, path: String, host: String, service: String, mode: String, header: String,
+                       sec: String, sni: String, fp: String, alpn: String, pbk: String, sid: String, spx: String,
+                       insecure: Boolean, address: String): Pair<String, String?>? {
+        var net = net0.lowercase(); if (net == "" || net == "raw") net = "tcp"
+        if (net == "splithttp") net = "xhttp"
+        val sb = StringBuilder("{\"network\":${j(net)}")
+        when (net) {
+            "tcp" -> {
+                if (header.lowercase() == "http")
+                    sb.append(",\"tcpSettings\":{\"header\":{\"type\":\"http\",\"request\":{\"path\":[${j(path.ifEmpty { "/" })}]" +
+                        (if (host != "") ",\"headers\":{\"Host\":[${host.split(',').joinToString(",") { j(it.trim()) }}]}" else "") + "}}}")
+                else if (header.isNotEmpty() && header != "none") return null
+            }
+            "ws" -> sb.append(",\"wsSettings\":{\"path\":${j(path.ifEmpty { "/" })}" + (if (host != "") ",\"host\":${j(host)}" else "") + "}")
+            "httpupgrade" -> sb.append(",\"httpupgradeSettings\":{\"path\":${j(path.ifEmpty { "/" })}" + (if (host != "") ",\"host\":${j(host)}" else "") + "}")
+            "xhttp" -> sb.append(",\"xhttpSettings\":{\"path\":${j(path.ifEmpty { "/" })}" + (if (host != "") ",\"host\":${j(host)}" else "") + ",\"mode\":${j(mode.ifEmpty { "auto" })}}")
+            "grpc" -> sb.append(",\"grpcSettings\":{\"serviceName\":${j(service)}" + (if (mode == "multi") ",\"multiMode\":true" else "") + "}")
+            else -> return null
+        }
+        val server = when {
+            sni != "" -> sni
+            host != "" && net != "grpc" -> host.split(',')[0].trim()
+            else -> address
+        }
+        var tlsSni: String? = null
+        if (sec == "tls") {
+            sb.append(",\"security\":\"tls\",\"tlsSettings\":{\"serverName\":${j(server)}" +
+                (if (insecure) ",\"allowInsecure\":true" else "") +
+                (if (fp != "") ",\"fingerprint\":${j(fp)}" else "") +
+                (if (alpn != "") ",\"alpn\":[${alpn.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",") { j(it) }}]" else "") + "}")
+            tlsSni = server
+        } else if (sec == "reality") {
+            if (pbk.isEmpty()) return null
+            sb.append(",\"security\":\"reality\",\"realitySettings\":{\"serverName\":${j(server)},\"fingerprint\":${j(fp.ifEmpty { "chrome" })},\"publicKey\":${j(pbk)},\"shortId\":${j(sid)}" +
+                (if (spx != "") ",\"spiderX\":${j(spx)}" else "") + "}")
+            tlsSni = server
+        }
+        sb.append("}")
+        return sb.toString() to tlsSni
+    }
+
+    /** base64 استاندارد یا URL-safe با/بدون padding → متن UTF-8؛ null اگر base64 نیست. */
+    fun tryB64(s0: String?): String? {
+        if (s0.isNullOrEmpty()) return null
+        var s = s0.trim().replace('-', '+').replace('_', '/')
+        if (s.any { !(it.isLetterOrDigit() && it.code < 128 || it == '+' || it == '/' || it == '=') }) return null
+        s = s.trimEnd('='); s += "=".repeat((4 - s.length % 4) % 4)
+        return try { String(Base64.getDecoder().decode(s), Charsets.UTF_8) } catch (_: Exception) { null }
+    }
+
+    /** شیء JSON تخت (مقدار رشته/عدد/بولین) → نقشه؛ برای لینک vmess کافی است. */
+    fun flatJson(js0: String): Map<String, String>? {
+        val js = js0.trim()
+        if (js.length < 2 || js[0] != '{') return null
+        val d = HashMap<String, String>()
+        var i = 1
+        fun skip() { while (i < js.length && js[i].isWhitespace()) i++ }
+        fun str(): String? {
+            if (i >= js.length || js[i] != '"') return null
+            i++; val sb = StringBuilder()
+            while (i < js.length && js[i] != '"') {
+                if (js[i] == '\\' && i + 1 < js.length) {
+                    val e = js[++i]
+                    when (e) {
+                        'u' -> if (i + 4 < js.length) { sb.append(js.substring(i + 1, i + 5).toIntOrNull(16)?.toChar() ?: '?'); i += 4 } else sb.append('u')
+                        'n' -> sb.append('\n'); 't' -> sb.append('\t'); 'r' -> sb.append('\r')
+                        'b' -> sb.append('\b'); 'f' -> sb.append('\u000C'); else -> sb.append(e)
+                    }
+                } else sb.append(js[i])
+                i++
+            }
+            i++; return sb.toString()
+        }
+        while (i < js.length) {
+            skip(); if (i >= js.length) return null
+            if (js[i] == '}') return d
+            if (js[i] == ',') { i++; continue }
+            val k = str() ?: return null
+            skip(); if (i >= js.length || js[i] != ':') return null
+            i++; skip(); if (i >= js.length) return null
+            val v: String = if (js[i] == '"') str() ?: return null
+            else { val st = i; while (i < js.length && js[i] != ',' && js[i] != '}') i++; js.substring(st, i).trim().let { if (it == "null") "" else it } }
+            d[k.lowercase()] = v
+        }
+        return null
+    }
+
+    /** رشتهٔ JSON. */
+    fun j(s: String?): String {
+        val sb = StringBuilder("\"")
+        for (ch in s ?: "") sb.append(when (ch) {
+            '"' -> "\\\""; '\\' -> "\\\\"
+            else -> if (ch.code < 0x20) "\\u%04x".format(ch.code) else ch.toString()
+        })
+        return sb.append('"').toString()
+    }
+
+    fun outboundOf(l: Link, tag: String) = l.outbound.replace("\"tag\":\"TAG\"", "\"tag\":${j(tag)}")
+
+    /** ایکس‌ری اسکن مرحلهٔ ۲: برای هر کانفیگ یک SOCKS ورودی (basePort+i) به outbound خودش. */
+    fun scanConfig(links: List<Link>, basePort: Int): String {
+        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},\"inbounds\":[")
+        sb.append(links.mapIndexed { i, _ -> "{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":${basePort + i},\"settings\":{\"udp\":false},\"tag\":\"in-$i\"}" }.joinToString(","))
+        sb.append("],\"outbounds\":[").append(links.mapIndexed { i, l -> outboundOf(l, "s-$i") }.joinToString(","))
+        sb.append("],\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[")
+        sb.append(links.mapIndexed { i, _ -> "{\"type\":\"field\",\"inboundTag\":[\"in-$i\"],\"outboundTag\":\"s-$i\"}" }.joinToString(","))
+        sb.append("]}}")
+        return sb.toString()
+    }
+
+    /** هزینهٔ balancer رتبهٔ i (ایکس‌ری RTT × √cost را می‌سنجد → ۱×،۲×،۳×،۴×). */
+    fun cost(rank: Int) = (rank + 1) * (rank + 1)
+
+    /** موتور اتصال: SOCKS روی port → balancer روی بهترین (f-0) و پشتیبان‌های گرم. */
+    fun engineConfig(ranked: List<Link>, port: Int): String {
+        val use = ranked.take(1 + BACKUPS)
+        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},")
+        sb.append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":$port,\"settings\":{\"udp\":true},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"],\"routeOnly\":true},\"tag\":\"socks-in\"}],")
+        sb.append("\"outbounds\":[").append(use.mapIndexed { i, l -> outboundOf(l, "f-$i") }.joinToString(",")).append("],")
+        sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"balancerTag\":\"free\"}],")
+        sb.append("\"balancers\":[{\"tag\":\"free\",\"selector\":[\"f-\"],\"fallbackTag\":\"f-0\",\"strategy\":{\"type\":\"leastLoad\",\"settings\":{\"expected\":1,\"costs\":[")
+        sb.append(use.mapIndexed { i, _ -> "{\"regexp\":false,\"match\":\"f-$i\",\"value\":${cost(i)}}" }.joinToString(","))
+        sb.append("]}}}]},")
+        sb.append("\"observatory\":{\"subjectSelector\":[\"f-\"],\"probeUrl\":${j(OBSERVE_URL)},\"probeInterval\":${j(OBSERVE_INTERVAL)},\"enableConcurrency\":true}}")
+        return sb.toString()
+    }
+}

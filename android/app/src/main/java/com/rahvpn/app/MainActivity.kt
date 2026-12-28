@@ -379,6 +379,7 @@ class MainActivity : Activity() {
             modeNote.text = if (v6) (if (br == "psiphon") "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." else "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور) هم مسابقه می‌دهد.")
                 else (if (br == "nat64") "⚠ اینترنت شما IPv6 ندارد؛ «فقط NAT64» اجرا نمی‌شود. «Psiphon» یا «هر دو» را انتخاب کنید." else "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.")
         }
+        if (::orb.isInitialized && ::status.isInitialized) render()   // دروازهٔ حساب/کانفیگ با روش تازه
     }
 
     /**
@@ -664,8 +665,14 @@ class MainActivity : Activity() {
             actionRow("باز کردن سایت رسمی $service",
                 "در سایت رسمی با حساب خودتان وارد شوید و کانفیگ WireGuard کشور دلخواه را بگیرید؛ بعد این‌جا واردش کنید") { open(site) }
         }
-        if (source == WgConfigPlan.Source.Free)
-            infoRow("کانفیگ WireGuard خودتان را از فایل یا با چسباندن متن وارد کنید؛ حساب لازم نیست.")
+        if (source == WgConfigPlan.Source.Free) {
+            infoRow("کانفیگ‌ها خودکار از فهرست عمومی کشورها گرفته و اسکن می‌شوند؛ حساب لازم نیست. کانفیگ وارداتی فقط پشتیبان است.", GREEN)
+            val opts = (listOf(Opt("", FreeConfigPlan.title(""), "فهرست چند کشور نزدیک با هم؛ بهترین خروجی غیرایرانی")) +
+                FreeConfigPlan.COUNTRIES.map { Opt(it.code, "${flag(it.code)} ${it.name} (${it.code})", "فقط سرورهای ${it.name}") }).toTypedArray()
+            optRow("کشور کانفیگ رایگان", opts, FreeConfigPlan.country(pref(FreeConfigPlan.KEY))) { id ->
+                savePref(FreeConfigPlan.KEY, id); updateMode()
+            }
+        }
         actionRow("وارد کردن کانفیگ از فایل", "فایل .conf کانفیگ WireGuard") {
             if (!needOff()) return@actionRow
             pendingImport = source
@@ -757,7 +764,16 @@ class MainActivity : Activity() {
 
     private fun toggle() { if (State.status == State.S.Off) connect() else RahVpnService.stop(this) }
 
+    /** دلیل خاکستری‌بودن دکمهٔ اتصال برای روش فعلی؛ null = اتصال مجاز (حساب/کانفیگ آماده است). */
+    private fun connectGate(): String? {
+        val m = Mode.values()[modeIdx]
+        val wg = ModeUiPlan.sourceFor(m)?.let { WgStore.configs(this, it).size } ?: 0
+        return ModeUiPlan.connectGate(m, FenixNet.signedIn(this), GhostNet.signedIn(this), wg,
+            pref(TorPlan.TRANSPORT_KEY), pref(TorPlan.BRIDGES_KEY))
+    }
+
     private fun connect() {
+        connectGate()?.let { toast(it); render(); return }
         if (State.remote?.deprecated == true) return
         val p = VpnService.prepare(this)
         if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, Mode.values()[modeIdx])
@@ -826,7 +842,11 @@ class MainActivity : Activity() {
     /** خط زیر وضعیت: روش برنده و زمان اتصال، یا پیام جاری. */
     private fun renderSub() {
         if (!::sub.isInitialized) return
-        sub.text = if (State.status == State.S.On && State.title.isNotEmpty()) "${State.title} · ${clock((SystemClock.elapsedRealtime() - onSince) / 1000)}" else State.info
+        sub.text = when {
+            State.status == State.S.Off && connectGate() != null -> connectGate()!!
+            State.status == State.S.On && State.title.isNotEmpty() -> "${State.title} · ${clock((SystemClock.elapsedRealtime() - onSince) / 1000)}"
+            else -> State.info
+        }
     }
 
     private fun render() {
@@ -836,7 +856,14 @@ class MainActivity : Activity() {
             State.S.NoNetwork -> { orb.state = PortalButton.St.Connecting; status.text = "منتظر شبکه"; status.setTextColor(Portal.RED); onSince = 0 }
             State.S.On -> { orb.state = PortalButton.St.On; status.text = "متصل"; status.setTextColor(Portal.CYAN); if (onSince == 0L) onSince = SystemClock.elapsedRealtime() }
         }
-        orb.contentDescription = if (State.status == State.S.On || State.status == State.S.Connecting) "قطع اتصال" else "اتصال"
+        val gate = if (State.status == State.S.Off) connectGate() else null
+        orb.isEnabled = gate == null
+        orb.contentDescription = when {
+            State.status == State.S.On || State.status == State.S.Connecting -> "قطع اتصال"
+            gate != null -> gate
+            else -> "اتصال"
+        }
+        if (gate != null && ::sub.isInitialized) sub.text = gate
         renderSub()
         val err = State.error
         errLine.visibility = if (err != null && State.status == State.S.Off) View.VISIBLE else View.GONE

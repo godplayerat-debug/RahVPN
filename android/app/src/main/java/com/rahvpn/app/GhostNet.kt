@@ -5,6 +5,7 @@ import java.math.BigInteger
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.Socket
 import java.net.URL
 import java.security.SecureRandom
 import java.util.Locale
@@ -262,12 +263,17 @@ object GhostNet {
                 }
             } catch (_: Exception) { /* quota is informational here */ }
 
-            val tried = HashSet<String>()
-            repeat(4) {
-                val pool = servers.filter { srv -> srv.transports.any { (srv.id.toString() + ":" + it) !in tried } }
-                val pick = GhostPlan.pick(pool, country(ctx), transport(ctx)) ?: return@repeat
+            // Fastest = measured latency first, region, load last (owner 2026-12-28, Windows
+            // parity): TCP-connect probe to each candidate's REALITY address through the
+            // uplink BEFORE any tunnel exists. Never create tunnels for measurement —
+            // extra tunnels can hit Ghostunnel device_limit (Hark). No address in the
+            // server list = unmeasured, ordering falls back to region then load.
+            val pickCountry = country(ctx)
+            probeHosts(servers, pickCountry, transport(ctx), uplink)
+
+            class Attempt(val cfg: String?, val ms: Int, val abort: Boolean, val title: String? = null, val peer: String? = null)
+            fun attempt(pick: GhostPlan.Pick): Attempt {
                 val srv = pick.server; val transport = pick.transport
-                tried.add(srv.id.toString() + ":" + transport)
                 var priv: String? = null; var pub: String? = null
                 if (transport == "wireguard" || transport == "amneziawg") {
                     val kp = newKeyPair(); priv = kp.first; pub = kp.second
@@ -276,8 +282,7 @@ object GhostNet {
                 if (t.status != 201) {
                     val code = statusError(t.status, apiCode(t.body))
                     fail(code, text(code) + " (" + transport + ")")
-                    if (code == QUOTA || code == DEVICE_LIMIT || code == LOGIN_NEEDED) return null
-                    return@repeat
+                    return Attempt(null, Int.MAX_VALUE, code == QUOTA || code == DEVICE_LIMIT || code == LOGIN_NEEDED)
                 }
                 val outbound = when (transport) {
                     "reality" -> realityOutbound(t.body)
@@ -286,19 +291,64 @@ object GhostNet {
                 }
                 if (outbound == null) {
                     fail(TRANSPORT_DOWN, "پروتکل " + transport + " در این نسخه پشتیبانی نمی‌شود")
-                    return@repeat
+                    return Attempt(null, Int.MAX_VALUE, false)
                 }
-                val cfg = xrayConfig(outbound, uplink, port) ?: return@repeat
-                lastTitle = "Ghostunnel " + srv.name + " (" + srv.cc + ") • " + transport
-                lastPeerExclude = peerExclude(t.body)
+                val cfg = xrayConfig(outbound, uplink, port) ?: return Attempt(null, Int.MAX_VALUE, false)
+                // Latency was measured pre-tunnel by probeHosts; MAX = unmeasured.
+                val ms = srv.latencyMs ?: Int.MAX_VALUE
                 lastErrorCode = null; lastError = null
-                return cfg
+                return Attempt(cfg, ms, false,
+                    "Ghostunnel " + srv.name + " (" + srv.cc + ") • " + transport +
+                        if (ms != Int.MAX_VALUE) " • " + ms + "ms" else "",
+                    peerExclude(t.body))
+            }
+
+            val tried = HashSet<String>()
+            repeat(4) {
+                val pool = servers.filter { srv -> srv.transports.any { (srv.id.toString() + ":" + it) !in tried } }
+                val pick = GhostPlan.pick(pool, pickCountry, transport(ctx)) ?: return@repeat
+                tried.add(pick.server.id.toString() + ":" + pick.transport)
+                val a = attempt(pick)
+                if (a.abort) return null
+                if (a.cfg != null) { lastTitle = a.title; lastPeerExclude = a.peer; return a.cfg }
             }
             if (lastErrorCode == null) fail(TRANSPORT_DOWN)
             null
         } catch (_: Exception) {
             fail(API_DOWN)
             null
+        }
+    }
+
+    /** TCP connect time (ms) to host:port through the uplink SOCKS (0 = direct); MAX = failed/timeout. */
+    fun probeMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int = 1200): Int {
+        if (host.isEmpty() || port !in 1..65535) return Int.MAX_VALUE
+        val t0 = System.nanoTime()
+        return try {
+            Socket(proxyFor(uplinkPort)).use { it.connect(InetSocketAddress(host, port), timeoutMs) }
+            ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1)
+        } catch (_: Exception) { Int.MAX_VALUE }
+    }
+
+    /**
+     * Measure candidate REALITY addresses (server-list host/address/endpoint/ip fields)
+     * in parallel through the uplink, before any tunnel is created (bounded: 6 hosts
+     * spread across regions, 1.2s each, 2s join); stamp latencyMs for GhostPlan.pick.
+     * No address in the list = no-op, ordering falls back to region then load.
+     */
+    fun probeHosts(servers: List<GhostPlan.Server>, cc: String, transportPref: String, uplink: Int) {
+        val cands = GhostPlan.probeCandidates(servers, cc, transportPref, 6).map { it.server }
+            .filter { it.host.isNotEmpty() && it.latencyMs == null }
+        if (cands.isEmpty()) return
+        val threads = cands.map { srv ->
+            Thread { val ms = probeMs(srv.host, 443, uplink); if (ms != Int.MAX_VALUE) srv.latencyMs = ms }
+                .apply { isDaemon = true; start() }
+        }
+        val deadline = System.currentTimeMillis() + 2000
+        for (th in threads) {
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0) break
+            try { th.join(left) } catch (_: InterruptedException) { break }
         }
     }
 
