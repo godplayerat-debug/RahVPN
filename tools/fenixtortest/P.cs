@@ -28,8 +28,8 @@ namespace Rah
 		static string Src(string root, string rel)
 		{
 			var o = Environment.GetEnvironmentVariable("RAH_FT_SRC");
-			if (!string.IsNullOrEmpty(o)) { int i = o.IndexOf('='); if (i > 0 && o.Substring(0, i).Replace('\\', '/') == rel) return File.ReadAllText(o.Substring(i + 1)); }
-			return File.ReadAllText(Path.Combine(root, rel));
+			if (!string.IsNullOrEmpty(o)) { int i = o.IndexOf('='); if (i > 0 && o.Substring(0, i).Replace('\\', '/') == rel) return File.ReadAllText(o.Substring(i + 1)).Replace("\r", ""); }
+			return File.ReadAllText(Path.Combine(root, rel)).Replace("\r", ""); // CRLF checkout on Windows = same text as the mutant copies
 		}
 
 		/// <summary>A fake tor control port: checks the cookie, answers SETEVENTS, sends STREAM events; TorControl must count only user SUCCEEDED ones.</summary>

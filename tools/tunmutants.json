@@ -17,8 +17,8 @@
   {
    "name": "tor-path-not-wired",
    "file": "eng",
-   "find": "c.Free || c.FreeBranch, c.Tor, c.Fenix || c.Ghost || c.GhostBranch);",
-   "replace": "c.Free || c.FreeBranch, false, c.Fenix || c.Ghost || c.GhostBranch);"
+   "find": "c.Free || c.FreeBranch || c.Wg != null, c.Tor, c.Fenix || c.Ghost || c.GhostBranch);",
+   "replace": "c.Free || c.FreeBranch || c.Wg != null, false, c.Fenix || c.Ghost || c.GhostBranch);"
   },
   {
    "name": "tor-no-counter",

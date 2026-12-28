@@ -34,8 +34,8 @@ namespace Rah { static class P {
 	static string Src(string rel)
 	{
 		var o = Environment.GetEnvironmentVariable("RAH_TT_SRC");
-		if (!string.IsNullOrEmpty(o)) { int i = o.IndexOf('='); if (i > 0 && o.Substring(0, i).Replace('\\', '/') == rel) return System.IO.File.ReadAllText(o.Substring(i + 1)); }
-		return System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), rel));
+		if (!string.IsNullOrEmpty(o)) { int i = o.IndexOf('='); if (i > 0 && o.Substring(0, i).Replace('\\', '/') == rel) return System.IO.File.ReadAllText(o.Substring(i + 1)).Replace("\r", ""); }
+		return System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), rel)).Replace("\r", ""); // CRLF checkout on Windows = same text as the mutant copies
 	}
 	static Trace T(string ip, string loc, string colo = "FRA", string warp = "off") => Trace.Parse($"fl=1\nip={ip}\nloc={loc}\ncolo={colo}\nwarp={warp}\n");
 
@@ -165,7 +165,7 @@ namespace Rah { static class P {
 			Ok("Accept: T1 trace via IP, DNS not yet → wait", TunCheck.Accept(TunPath.Tor, true, false, torRace, real, new Probe { Answered = true, ViaName = false, Trace = torNow }, false, 1, 5), false);
 			Is("tor window 25 s like the other single-exit methods", TunCheck.WindowMs(TunPath.Tor) == 25000);
 			string engT = Src("src/app/Rah/Engines.cs");
-			Is("wiring: PathFor gets c.Tor", engT.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor, c.Fenix || c.Ghost || c.GhostBranch)"));
+			Is("wiring: PathFor gets c.Tor", engT.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch || c.Wg != null, c.Tor, c.Fenix || c.Ghost || c.GhostBranch)"));
 			Is("wiring: the data check reads this tor's stream counter", engT.Contains("Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,")
 				&& engT.Contains("internal Task<long> TorStreamsAsync(CancellationToken ct) => Task.FromResult(torCtl?.Streams ?? -1);"));
 			Is("wiring: the control connection opens after bootstrap and closes with the engine", engT.Contains("await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)")
@@ -692,7 +692,7 @@ namespace Rah { static class P {
 			Is("wiring: free branch traffic is not «engine direct» (it enters xray)", engF.Contains("internal bool EngineDirect => Outline && !Psiphon && !FreeBranch && !GhostBranch;") && engF.Contains("bool engineDirect = c.EngineDirect;"));
 			// REPRO (field log 2026-12-22, «کانفیگ رایگان» NL/FR, 0.12.0+4dc6dae): 24/24 answers, exit NL, still E203 — the system traffic left from a warm backup
 			Is("REPRO free xray → Psiphon rule (any exit but the user's own / Iran), not «exactly the race IP»", TunCheck.PathFor(false, false, false, false, true) == TunPath.Psiphon
-				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch, c.Tor, c.Fenix || c.Ghost || c.GhostBranch)"));
+				&& engF.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch || c.Wg != null, c.Tor, c.Fenix || c.Ghost || c.GhostBranch)"));
 			var raceT = Trace.Parse("ip=217.217.212.45\nloc=NL\nwarp=off\n"); var backupT = Trace.Parse("ip=89.222.112.210\nloc=NL\nwarp=off\n"); var realT = Trace.Parse("ip=5.120.1.2\nloc=IR\nwarp=off\n");
 			Is("REPRO exit from a backup server of the same pick passes", TunCheck.Judge(TunCheck.PathFor(false, false, false, false, true), true, false, raceT, realT, backupT, -1, -1) == null);
 			Is("free: the user's own IP still fails", TunCheck.Judge(TunPath.Psiphon, true, false, raceT, realT, realT, -1, -1) != null);
