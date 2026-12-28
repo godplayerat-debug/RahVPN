@@ -86,3 +86,5 @@ over a VPN with a non-Iranian exit.
 
 ## Next
 See NEXT.md.
+
+- 2026-12-28 (Hark): android.yml build job timeout 40 → 75 min (CI 52189243874 on 4a5ba01 cancelled at 40 min during Net mutation check; not a test failure). Windows CI 52189243910 on 4a5ba01 green.
