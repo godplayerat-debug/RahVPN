@@ -2031,6 +2031,30 @@
    "file": "mf",
    "find": "ghCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.CountryOptions(GhostNet.KnownCountries()));",
    "replace": "ghCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.CountryOptions(GhostNet.LastCountries));"
+  },
+  {
+   "name": "gate-setting-never-reconnects",
+   "file": "gate",
+   "find": "internal static bool ReconnectOnSetting(bool live, bool usesMethod) => live && usesMethod;",
+   "replace": "internal static bool ReconnectOnSetting(bool live, bool usesMethod) => false;"
+  },
+  {
+   "name": "gate-setting-reconnects-other-method",
+   "file": "gate",
+   "find": "internal static bool ReconnectOnSetting(bool live, bool usesMethod) => live && usesMethod;",
+   "replace": "internal static bool ReconnectOnSetting(bool live, bool usesMethod) => live;"
+  },
+  {
+   "name": "mf-ghost-country-next-connect-only",
+   "file": "mf",
+   "find": "_ = ReconnectForGhostSetting(\"Ghostunnel: کشور \"",
+   "replace": "Log(\"Ghostunnel: کشور \""
+  },
+  {
+   "name": "mf-ghost-branch-not-counted",
+   "file": "mf",
+   "find": "(act.Ghost || act.GhostBranch || act.GhostUp != null)",
+   "replace": "(act.Ghost)"
   }
  ]
 }

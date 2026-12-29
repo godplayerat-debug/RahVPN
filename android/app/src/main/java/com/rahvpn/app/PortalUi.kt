@@ -239,6 +239,10 @@ object ModeUiPlan {
     }
 
     /** کلیک تراشهٔ روش: تراشه‌ها هرگز خاکستری/غیرفعال نمی‌شوند؛ هنگام اتصال، کلیک روش دیگر مستقیم سوییچ می‌کند (قطع فعلی + اتصال روش تازه، مثل ویندوز)، نه انتخاب برای اتصال بعدی. دروازهٔ حساب/کانفیگ پیش از سوییچ چک می‌شود تا اتصال سالم بی‌دلیل قطع نشود. */
+    /** 2026-12-29 owner item 6 (Windows ModeSettings.ReconnectOnSetting): a Ghostunnel country / protocol change while connecting or connected
+     *  reconnects at once when the live connection uses Ghostunnel; otherwise it applies to the next connect. */
+    fun reconnectOnSetting(live: Boolean, usesMethod: Boolean): Boolean = live && usesMethod
+
     enum class ChipTap { Select, Switch, Already }
     fun chipTap(off: Boolean, same: Boolean): ChipTap = when {
         same -> ChipTap.Already

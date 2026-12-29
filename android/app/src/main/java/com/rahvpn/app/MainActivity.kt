@@ -664,10 +664,10 @@ class MainActivity : Activity() {
                 }
             }
         }
-        optRow("پروتکل Ghostunnel", GhostPlan.TRANSPORT_OPTIONS, GhostNet.transport(this)) { id -> GhostNet.setTransport(this, id); updateMode() }
+        optRow("پروتکل Ghostunnel", GhostPlan.TRANSPORT_OPTIONS, GhostNet.transport(this)) { id -> GhostNet.setTransport(this, id); updateMode(); ghostSettingChanged("پروتکل " + id) }
         optRow("کشور خروجی Ghostunnel", ModeUiPlan.ghostCountryOptions(GhostNet.country(this),
             GhostNet.knownCountries(this).map { it.first }) { cc -> "${flag(cc)} ${countryName(cc)}" },
-            GhostNet.country(this)) { id -> GhostNet.setCountry(this, id); updateMode() }
+            GhostNet.country(this)) { id -> GhostNet.setCountry(this, id); updateMode(); ghostSettingChanged("کشور " + id.ifEmpty { "خودکار" }) }
     }
 
     // ───── بخش Windscribe / Proton / کانفیگ رایگان: سایت رسمی + وارد کردن کانفیگ + کشور ─────
@@ -806,6 +806,17 @@ class MainActivity : Activity() {
         State.log("سوییچ مستقیم به روش «${MODES[i]}»…")
         val p = VpnService.prepare(this)
         if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, m)
+    }
+
+    /** Item 6: a Ghostunnel country / protocol change reconnects a live Ghostunnel connection with the new pick (ModeUiPlan.reconnectOnSetting). */
+    private fun ghostSettingChanged(what: String) {
+        val live = State.status != State.S.Off
+        val uses = Mode.values()[modeIdx] == Mode.Ghost || State.title.contains("Ghostunnel")
+        if (!ModeUiPlan.reconnectOnSetting(live, uses)) { State.log("Ghostunnel: $what (از اتصال بعدی)"); return }
+        if (State.remote?.deprecated == true) return
+        State.log("Ghostunnel: $what — اتصال فعلی با تنظیم تازه دوباره وصل می‌شود")
+        val p = VpnService.prepare(this)
+        if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, Mode.values()[modeIdx])
     }
 
     private fun connect() {

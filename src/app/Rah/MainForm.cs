@@ -2024,16 +2024,27 @@ internal sealed class MainForm : Form
 		if (optLoading || loading || ghCountry == null) return;
 		Methods.GhostCountry = (ghCountry.SelectedItem as Opt)?.Id ?? "";
 		Methods.Save();
-		Log("Ghostunnel: کشور " + ((ghCountry.SelectedItem as Opt)?.Title ?? "خودکار") + " (از اتصال بعدی)");
 		UpdateRegion();
+		_ = ReconnectForGhostSetting("Ghostunnel: کشور " + ((ghCountry.SelectedItem as Opt)?.Title ?? "خودکار"));
+	}
+	/// <summary>Item 6 (owner 2026-12-29): a Ghostunnel country / protocol change reconnects a live Ghostunnel connection (ModeSettings.ReconnectOnSetting).</summary>
+	async System.Threading.Tasks.Task ReconnectForGhostSetting(string what)
+	{
+		bool live = wantConnected && !stopping && (tunnel != null || busy || flowCts != null);
+		var act = tunnel?.Active;
+		bool usesGhost = (Mode)Math.Max(0, mode.SelectedIndex) == Mode.Ghostunnel || (act != null && (act.Ghost || act.GhostBranch || act.GhostUp != null));
+		if (!ModeSettings.ReconnectOnSetting(live, usesGhost)) { Log(what + " (از اتصال بعدی)"); return; }
+		Log(what + " — اتصال فعلی با تنظیم تازه دوباره وصل می‌شود");
+		wantConnected = true; ShowError(null);
+		await Exclusive(ct => ConnectLoop(false, ct));
 	}
 	void GhostTransportChanged()
 	{
 		if (optLoading || loading || ghTransport == null) return;
 		Methods.GhostTransport = GhostPlan.NormalizeTransport((ghTransport.SelectedItem as Opt)?.Id);
 		Methods.Save();
-		Log("Ghostunnel: پروتکل " + Methods.Find(GhostPlan.TransportOptions, Methods.GhostTransport).Title + " (از اتصال بعدی)");
 		UpdateRegion();
+		_ = ReconnectForGhostSetting("Ghostunnel: پروتکل " + Methods.Find(GhostPlan.TransportOptions, Methods.GhostTransport).Title);
 	}
 	async System.Threading.Tasks.Task LoadGhostCountriesAsync()
 	{

@@ -185,4 +185,14 @@ class ModeUiPlanTest {
         assertFalse(ModeUiPlan.tapAllowed(10_000, 10_799))
         assertTrue(ModeUiPlan.tapAllowed(10_000, 10_800))
     }
+
+    // 2026-12-29 owner item 6: Ghostunnel country / protocol change while connected reconnects (was: next connect only)
+    @Test fun ghostSettingChangeReconnectsLiveGhost() {
+        assertTrue(ModeUiPlan.reconnectOnSetting(true, true))
+        assertFalse(ModeUiPlan.reconnectOnSetting(false, true))
+        assertFalse(ModeUiPlan.reconnectOnSetting(true, false))
+        val src = (java.io.File("src/main/java/com/rahvpn/app/MainActivity.kt").takeIf { it.exists() } ?: java.io.File("app/src/main/java/com/rahvpn/app/MainActivity.kt")).readText()
+        assertEquals(2, Regex("""updateMode\(\); ghostSettingChanged\(""").findAll(src).count())
+        assertTrue(src.contains("if (!ModeUiPlan.reconnectOnSetting(live, uses))"))
+    }
 }

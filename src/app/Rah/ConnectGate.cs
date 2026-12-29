@@ -73,6 +73,9 @@ internal static class ModeSettings
 	internal enum PickAction { ToggleDrawer, Select, Switch, SelectKeep }
 	internal static PickAction OnPick(bool same, bool live, bool gateOpen) =>
 		same ? PickAction.ToggleDrawer : !live ? PickAction.Select : gateOpen ? PickAction.Switch : PickAction.SelectKeep;
+	/// <summary>2026-12-29 owner item 6: changing Ghostunnel's country / protocol while connecting or connected reconnects at once when the live
+	/// connection uses Ghostunnel (was: «از اتصال بعدی» — the old server stayed until a manual reconnect); otherwise it applies to the next connect.</summary>
+	internal static bool ReconnectOnSetting(bool live, bool usesMethod) => live && usesMethod;
 	/// <summary>Sun / power button greyed only while idle with a closed gate; never while connecting / connected (it is the cancel / disconnect button then).</summary>
 	internal static bool SunLocked(string gate, bool idle) => gate != null && idle;
 	/// <summary>Header title while connected: the connected method, plus the selected method when it differs (a pick whose gate is closed keeps the

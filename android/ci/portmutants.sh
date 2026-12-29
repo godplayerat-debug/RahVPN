@@ -116,6 +116,12 @@ mut ir-direct-beats-explicit "$SP" 's/if (cfg.matches(host)) return !cfg.only/if
 # 2026-12-29 item 4: Iranian sites direct for every method (front proxy), radiojavan never direct
 mut ir-front-proxy-off-default "$SP" 's/if (!active) irDirect else/if (!active) false else/' 'if (!active) false else' SplitTest
 mut ir-radiojavan-direct "$SP" 's/val NOT_IRAN_HOSTED = setOf("radiojavan.com")/val NOT_IRAN_HOSTED = setOf<String>()/' 'NOT_IRAN_HOSTED = setOf<String>()' SplitTest
+# 2026-12-29 owner item 6: Ghostunnel setting change reconnects a live Ghostunnel connection
+UI=android/app/src/main/java/com/rahvpn/app/PortalUi.kt
+mut ghost-setting-never-reconnects "$UI" 's/fun reconnectOnSetting(live: Boolean, usesMethod: Boolean): Boolean = live \&\& usesMethod/fun reconnectOnSetting(live: Boolean, usesMethod: Boolean): Boolean = false/' 'Boolean = false' ModeUiPlanTest
+mut ghost-setting-reconnects-any "$UI" 's/fun reconnectOnSetting(live: Boolean, usesMethod: Boolean): Boolean = live \&\& usesMethod/fun reconnectOnSetting(live: Boolean, usesMethod: Boolean): Boolean = live \/\/ any/' 'Boolean = live // any' ModeUiPlanTest
+MA=android/app/src/main/java/com/rahvpn/app/MainActivity.kt
+mut ghost-country-next-only "$MA" 's/GhostNet.setCountry(this, id); updateMode(); ghostSettingChanged(/GhostNet.setCountry(this, id); updateMode(); (/' 'GhostNet.setCountry(this, id); updateMode(); (' ModeUiPlanTest
 mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

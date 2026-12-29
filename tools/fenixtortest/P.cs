@@ -917,6 +917,12 @@ namespace Rah
 					!form3.Contains("mode.Enabled = region.Enabled = false") && !form3.Contains("mode.Enabled = false") && !form3.Contains("SetOptsEnabled(") && !form3.Contains(".Enabled = !busy")
 					&& !form3.Contains("وسط اتصال نمی‌شود روش را عوض کرد") && !form3.Contains("اول قطع کنید") && !form3.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید")
 					&& !form3.Contains("if (mode.Enabled) mode.SelectedIndex") && form3.Contains("finally { busy = false; }") && form3.Contains("finally { busy = false; stopping = false; }"));
+				Ok("item 6: Ghostunnel country / protocol change while live reconnects a Ghostunnel connection; idle or other method = next connect",
+					ModeSettings.ReconnectOnSetting(true, true) && !ModeSettings.ReconnectOnSetting(false, true) && !ModeSettings.ReconnectOnSetting(true, false));
+				Ok("item 6 wiring: both Ghostunnel settings call ReconnectForGhostSetting (ConnectLoop through Exclusive), Ghost / Ghost branch / WARP-through-Ghost count",
+					System.Text.RegularExpressions.Regex.Matches(form3, @"_ = ReconnectForGhostSetting\(""Ghostunnel: (کشور|پروتکل) ").Count == 2
+					&& form3.Contains("if (!ModeSettings.ReconnectOnSetting(live, usesGhost)) { Log(what + \" (از اتصال بعدی)\"); return; }")
+					&& form3.Contains("(act.Ghost || act.GhostBranch || act.GhostUp != null)") && form3.Contains("await Exclusive(ct => ConnectLoop(false, ct));\n\t}\n\tvoid GhostTransportChanged()"));
 				Ok("ui: a pick while live switches cleanly when its gate is open, keeps the connection when closed; idle = select; same = drawer",
 					ModeSettings.OnPick(true, true, true) == ModeSettings.PickAction.ToggleDrawer && ModeSettings.OnPick(true, false, false) == ModeSettings.PickAction.ToggleDrawer
 					&& ModeSettings.OnPick(false, false, true) == ModeSettings.PickAction.Select && ModeSettings.OnPick(false, false, false) == ModeSettings.PickAction.Select
