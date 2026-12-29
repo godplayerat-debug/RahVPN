@@ -44,6 +44,8 @@ function Press($procId, [string[]]$names) {
 }
 function Dump($procId) { foreach ($h in (All $procId)) { $t = [W]::Text($h); if ($t) { Log ("  [{0}] {1}" -f ([W]::Cls($h) -replace 'WindowsForms10\.','' -replace '\..*',''), ($t -replace "`r?`n",' | ').Substring(0,[Math]::Min(600,$t.Length))) } } }
 function Badge($procId) { foreach ($h in (All $procId)) { $t = [W]::Text($h); if ($t -like '●*') { return $t } }; '' }
+# 2026-12-29 owner (item 1): «متصل» shows at TUN up while the data check still runs behind it → the steady-state break tests wait until it ended
+function Checking($procId) { foreach ($h in (All $procId)) { if ([W]::Text($h) -like '*آزمون عبور داده در پس‌زمینه*') { return $true } }; $false }
 # REPRO test9 CI: after the last mode (Direct) the script finished but the step hung to its 20-min timeout —
 # a leftover engine (xray from the new Ghostunnel branch) inherited the step's stdout pipe, so pwsh exit
 # never closed it. Kill every engine the app can spawn, then exit explicitly.
@@ -125,7 +127,7 @@ if ($connected) {
   Log "orphans after disconnect: $((Get-Process psiphon-tunnel-core,aether -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ',')"
   # اتصال دوباره (باگ قفل Psiphon بعد از قطع)
   $null = Press $p.Id @('اتصال'); $t1 = Get-Date
-  while (((Get-Date) - $t1).TotalSeconds -lt 120) { Start-Sleep 4; if ((Badge $p.Id) -like '*متصل*') { break } }
+  while (((Get-Date) - $t1).TotalSeconds -lt 120) { Start-Sleep 4; if ((Badge $p.Id) -like '*متصل*' -and -not (Checking $p.Id)) { break } }
   Log "RECONNECT badge='$(Badge $p.Id)' after $([int]((Get-Date)-$t1).TotalSeconds)s"; Shot '07-reconnected'; Dump $p.Id
   # --- v0.10.6 (no auto-reconnect): after a connection BREAKS, the app must clean up and show «قطع» (disconnected),
   #     and must NOT start a new race by itself. The user reconnects with the button.
@@ -152,7 +154,7 @@ if ($connected) {
   }
   function ManualConnect($label) {
     $null = Press $p.Id @('اتصال'); $tm = Get-Date
-    while (((Get-Date) - $tm).TotalSeconds -lt 150) { Start-Sleep 4; if ((Badge $p.Id) -eq '● متصل') { break } }
+    while (((Get-Date) - $tm).TotalSeconds -lt 150) { Start-Sleep 4; if ((Badge $p.Id) -eq '● متصل' -and -not (Checking $p.Id)) { break } }
     Log "MANUAL_CONNECT after $label badge='$(Badge $p.Id)' after $([int]((Get-Date)-$tm).TotalSeconds)s"
   }
   $bt = @{}
