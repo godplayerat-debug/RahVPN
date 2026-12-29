@@ -561,6 +561,16 @@ internal sealed class Candidate : IDisposable
 	/// </summary>
 	async Task<bool> RunGhostAsync(CancellationToken ct)
 	{
+		ghostServerId = 0;
+		bool ok = await RunGhostCoreAsync(ct);
+		// items 5 / 7 (owner 2026-12-29): a built Ghostunnel tunnel that did not carry data is not picked again for 10 min (next server next time)
+		if (!ok && ghostServerId > 0 && !ct.IsCancellationRequested) GhostNet.MarkDead(ghostServerId, "تونل ساخته شد ولی جواب نداد", FreeLog);
+		return ok;
+	}
+	/// <summary>Items 5 / 7: the Ghostunnel server this candidate's tunnel was built on (0 = none yet).</summary>
+	internal int ghostServerId;
+	async Task<bool> RunGhostCoreAsync(CancellationToken ct)
+	{
 		var sw = Stopwatch.StartNew();
 		try
 		{
@@ -574,6 +584,7 @@ internal sealed class Candidate : IDisposable
 				Stage = "Ghostunnel: ساخت تونل از داخل راهبرد عبور";
 				var (fcfg, ftitle, fcode, fpeer) = await GhostNet.ConnectAsync(gup, FreeLog, ct, Port);
 				if (fcfg == null) { Why = Err.Note(fcode ?? Err.GhostTransport, GhostPlan.Text(fcode ?? GhostPlan.TransportDown)); return false; }
+				ghostServerId = GhostNet.LastServerId;
 				GhostPeerExclude = fpeer;
 				Directory.CreateDirectory(GhostNet.Dir);
 				var fpath = Path.Combine(GhostNet.Dir, "xray-ghost-" + Name + ".json");
@@ -634,6 +645,7 @@ internal sealed class Candidate : IDisposable
 			// REALITY-direct: the intermediate was needed for the API only; the tunnel no longer depends on it
 			apiOnly?.Dispose();
 			if (cfgText == null) { Why = Err.Note(code ?? Err.GhostTransport, GhostPlan.Text(code ?? GhostPlan.TransportDown)); return false; }
+			ghostServerId = GhostNet.LastServerId;
 			GhostPeerExclude = peerExclude;
 			Directory.CreateDirectory(GhostNet.Dir);
 			var cfg = Path.Combine(GhostNet.Dir, "xray-ghost-" + Name + ".json");
@@ -2156,6 +2168,9 @@ internal sealed class Tunnel : IDisposable
 	internal static void DemoteAfterDataFail(Candidate c, bool alternatives, string uplink, IProgress<string> log)
 	{
 		if (c == null) return;
+		// items 5 / 7: its Ghostunnel server carried no data through the TUN → the next connect / auto fallback takes another server
+		int gid = c.ghostServerId > 0 ? c.ghostServerId : c.GhostUp?.ghostServerId ?? 0;
+		if (gid > 0) GhostNet.MarkDead(gid, "آزمون داده داخل تونل رد شد", log);
 		if (alternatives) { RouteCuts.Shared.Cut(c.Name, uplink, RouteCuts.Now); log?.Report($"{c.Name} آزمون داده داخل تونل را رد کرد → {RouteCuts.CooldownSec:0} ثانیه روی این شبکه در مسابقه نیست"); }
 		// 0.13.0-test2: saved endpoints are forgotten only after the second failure on this network (CacheStrikes), never on one
 		if (CacheStrikes.Shared.Hit(c.Name, uplink, RouteCuts.Now)) _ = Task.Run(() => { var m = ForgetScanCache(c, uplink); if (m != null) log?.Report(m); });

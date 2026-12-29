@@ -348,6 +348,7 @@ internal static class GhostNet
 					: GhostPlan.WireGuardOutbound(tb, priv);
 				if (outbound == null) { log?.Report($"⚠ Ghostunnel: پروتکل {transport} در این نسخه پشتیبانی نمی‌شود؛ بعدی…"); continue; }
 				var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);
+				if (cfg != null) LastServerId = srv.Id;
 				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}" + (srv.LatencyMs != null ? $" • {srv.LatencyMs}ms" : ""), null, GhostPlan.PeerExclude(tb));
 			}
 			return (null, null, GhostPlan.TransportDown, null);

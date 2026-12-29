@@ -120,6 +120,7 @@ class RahVpnService : VpnService() {
         Candidate.freshScan = t == null
         if (t != null) { State.exitIp = t.ip; State.exitLoc = t.loc }
         if (Plan.initialLink(t != null) == Plan.Link.NoData) {
+            GhostNet.markDead(w.ghostServerId, "آزمون داده داخل تونل رد شد") // items 5 / 7: the next reconnect takes another Ghostunnel server
             State.set(State.S.NoData, "وصل، ولی داده رد نمی‌کند — روش ${w.name}", w.title, w.name)
             foreground("وصل، ولی داده رد نمی‌کند • ${w.title}")
             State.log(Err.note(Err.NoSystemTraffic, "روش ${w.name}") + " — تونل بالا می‌ماند؛ نگهبان ادامه می‌دهد")

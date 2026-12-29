@@ -397,10 +397,18 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             stage = "Ghostunnel: اتصال نهایی"
             val r = XrayRunner(ctx, name, port, cfg); xray = r
             val left = Plan.runDeadlineSec(spec) - ((System.currentTimeMillis() - t0) / 1000).toInt()
-            if (!r.run(maxOf(left, 30)) { cancelled }) { why = r.why; return false }
+            ghostServerId = GhostNet.lastServerId
+            if (!r.run(maxOf(left, 30)) { cancelled }) {
+                why = r.why
+                // items 5 / 7: the built tunnel carried nothing → not picked again for 10 min (next connect / auto fallback = next server)
+                if (!cancelled) GhostNet.markDead(ghostServerId, "تونل ساخته شد ولی جواب نداد")
+                return false
+            }
             trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
         } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
     }
+    /** Items 5 / 7: the Ghostunnel server this candidate's tunnel was built on (0 = none). */
+    @Volatile var ghostServerId = 0
 
     /**
      * مسابقهٔ واسط‌های Ghostunnel: اولی که trace سالم داد؛ خروجی ایران (WARP محلی) فقط وقتی قبول است که تا ۱۵ ثانیه

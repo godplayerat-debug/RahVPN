@@ -622,6 +622,34 @@ namespace Rah
 				&& GhostPlan.Pick(glist, "", "reality-direct").Transport == "reality"
 				&& GhostPlan.IsDirect("reality-direct") && !GhostPlan.IsDirect("reality") && !GhostPlan.IsDirect("auto")
 				&& GhostPlan.TunnelUplinkFor("reality-direct", 10886) == 0 && GhostPlan.TunnelUplinkFor("reality", 10886) == 10886 && GhostPlan.TunnelUplinkFor("auto", 10886) == 10886);
+			// ---------- 2026-12-29 owner items 5 + 7: next server on retry, dead servers last, no hysteria2, cached countries, saved quota ----------
+			{
+				GhostPlan.Server S(int id, string cc, int? ms, params string[] t) { var x = new GhostPlan.Server { Id = id, Cc = cc, Name = "s" + id, Load = id, LatencyMs = ms }; x.Transports.AddRange(t); return x; }
+				var l5 = new List<GhostPlan.Server> { S(1, "DE", null, "reality", "wireguard"), S(2, "NL", null, "reality"), S(3, "TR", null, "wireguard") };
+				var tried5 = new HashSet<string>(); var order5 = new List<string>();
+				for (int i = 0; i < 4; i++) { var (sv5, tp5) = GhostPlan.NextPick(l5, "", "auto", tried5); if (sv5 == null) break; var k = GhostPlan.TryKey(sv5, tp5); if (!tried5.Add(k)) { order5.Add("DUP " + k); break; } order5.Add(k); }
+				Ok("REPRO item 5: retry never repeats a (server, transport) pair (field: same server 4×); REALITY servers first", order5.Count == 4 && order5.Distinct().Count() == 4 && !order5.Any(x => x.StartsWith("DUP")) && order5[0].EndsWith(":reality") && order5[1].EndsWith(":reality"), string.Join(",", order5));
+				var dl = new GhostPlan.DeadServers(); dl.Mark(1, 1000);
+				var l7 = new List<GhostPlan.Server> { S(1, "TR", 10, "reality"), S(2, "DE", 50, "reality") };
+				Ok("item 7: a server that failed is skipped for 10 min, used only when nothing else is left",
+					GhostPlan.NextPick(l7, "", "auto", new HashSet<string>(), id => dl.IsDead(id, 1100)).Srv.Id == 2
+					&& GhostPlan.NextPick(l7, "", "auto", new HashSet<string> { "2:reality" }, id => dl.IsDead(id, 1100)).Srv.Id == 1
+					&& GhostPlan.NextPick(l7, "", "auto", new HashSet<string>(), id => dl.IsDead(id, 1000 + GhostPlan.DeadServers.DeadSec)).Srv.Id == 1
+					&& GhostPlan.DeadServers.DeadSec == 600 && GhostPlan.NextPick(l7, "", "reality", new HashSet<string> { "1:reality", "2:reality" }).Srv == null);
+				Ok("item 5: hysteria2 never attempted (bundled xray has no Hysteria2 core)", !GhostPlan.Buildable("hysteria2") && GhostPlan.Buildable("reality")
+					&& GhostPlan.TransportOrderFor("auto").SequenceEqual(new[] { "reality", "amneziawg", "wireguard" })
+					&& GhostPlan.NextPick(new List<GhostPlan.Server> { S(9, "JP", null, "hysteria2") }, "", "auto", new HashSet<string>()).Srv == null);
+				var l5h = GhostPlan.ParseServers("{\"data\":[{\"id\":7,\"load\":3,\"name\":\"tr1\",\"country\":{\"code\":\"TR\"},\"allowed\":true,\"available\":true,\"transports\":[{\"protocol\":\"wireguard\",\"endpoint\":\"9.9.9.9:51820\"},{\"protocol\":\"reality\",\"address\":\"tr1.example.net\",\"port\":443}]},"
+					+ "{\"id\":8,\"load\":3,\"country\":{\"code\":\"DE\"},\"allowed\":true,\"available\":true,\"transports\":[{\"protocol\":\"wireguard\",\"endpoint\":\"[2001:db8::1]:51820\"}]}]}");
+				Ok("item 5: probe host from the REALITY transport (fastest / REALITY-direct measure something)", l5h.Count == 2 && l5h[0].Host == "tr1.example.net" && l5h[1].Host == "2001:db8::1");
+				Ok("item 5: quota store round trip", GhostPlan.ParseQuotaStore(GhostPlan.QuotaStoreText(5, 10, 99)) == (5L, 10L, 99L) && GhostPlan.ParseQuotaStore(null) == null && GhostPlan.ParseQuotaStore("1 0 3") == null
+					&& GhostPlan.QuotaTextOf(2684354560, 10737418240) == GhostPlan.QuotaText("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":2684354560}}"));
+				Ok("item 5/7 wiring: NextPick + dead list in ConnectAsync, dead marked on a failed build and on a failed TUN data check, quota on disk, cached countries in the UI",
+					gnet.Contains("GhostPlan.NextPick(servers, Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec))") && !gnet.Contains("servers.FindAll(s => s.Transports.Exists(t => !tried.Contains(")
+					&& gnet.Contains("if (cfg != null) LastServerId = srv.Id;") && gnet.Contains("SaveQuota(value.Value.Used, value.Value.Total)") && gnet.Contains("GhostPlan.Countries(LoadServerCache())")
+					&& eng.Contains("if (!ok && ghostServerId > 0 && !ct.IsCancellationRequested) GhostNet.MarkDead(ghostServerId,") && eng.Contains("if (gid > 0) GhostNet.MarkDead(gid,")
+					&& eng.Contains("ghostServerId = GhostNet.LastServerId;") && form.Contains("GhostPlan.CountryOptions(GhostNet.KnownCountries())") && !form.Contains("GhostPlan.CountryOptions(GhostNet.LastCountries)"));
+			}
 			// ---------- batch 3: REALITY-direct API through an intermediate (Android d72f5f2), cached server list, full exception text ----------
 			Ok("ghost REALITY direct: API still rides the intermediate (field E191: direct API filtered in Iran)",
 				GhostPlan.ApiUplinkFor("reality-direct", 10886) == 10886 && GhostPlan.ApiUplinkFor("auto", 10886) == 10886 && GhostPlan.ApiUplinkFor(null, 10886) == 10886

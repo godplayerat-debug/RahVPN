@@ -2027,6 +2027,18 @@
    "replace": "var cs = new System.Collections.Generic.List<(string Cc, string City)>();"
   },
   {
+   "name": "eng-ghost-failed-build-not-dead",
+   "file": "eng",
+   "find": "if (!ok && ghostServerId > 0 && !ct.IsCancellationRequested) GhostNet.MarkDead(ghostServerId,",
+   "replace": "if (false) GhostNet.MarkDead(ghostServerId,"
+  },
+  {
+   "name": "eng-ghost-datafail-not-dead",
+   "file": "eng",
+   "find": "if (gid > 0) GhostNet.MarkDead(gid,",
+   "replace": "if (false) GhostNet.MarkDead(gid,"
+  },
+  {
    "name": "mf-ghost-countries-sg-au",
    "file": "mf",
    "find": "ghCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.CountryOptions(GhostNet.KnownCountries()));",
