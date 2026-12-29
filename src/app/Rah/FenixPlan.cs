@@ -151,6 +151,13 @@ internal static class FenixPlan
 
 	/// <summary>بلیت باید از الان نو شود؟ (۵ دقیقه پیش از انقضا)</summary>
 	internal static bool RenewDue(DateTimeOffset? exp, DateTimeOffset now) => !exp.HasValue || exp.Value - now < TimeSpan.FromMinutes(5);
+	/// <summary>
+	/// Batch 3 (field: Ghostunnel through the Fenix intermediate went dark 15–20 min in; the renewal at 05:54 failed with E184 and the next try was a
+	/// whole minute later, so the pass could run out under a live tunnel): wait before the next renewal check — RenewCheckMs normally,
+	/// RenewRetryMs right after a failed renewal (≈ 20 tries inside the 5-minute RenewDue window instead of 5).
+	/// </summary>
+	internal const int RenewCheckMs = 60000, RenewRetryMs = 15000;
+	internal static int RenewWaitMs(bool lastFailed) => lastFailed ? RenewRetryMs : RenewCheckMs;
 
 	static string J(string v)
 	{

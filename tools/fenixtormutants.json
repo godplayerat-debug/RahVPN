@@ -21,7 +21,8 @@
   "gate": "src/app/Rah/ConnectGate.cs",
   "wg": "src/app/Rah/WgConfig.cs",
   "wgforms": "src/app/Rah/WgForms.cs",
-  "wgstore": "src/app/Rah/WgStore.cs"
+  "wgstore": "src/app/Rah/WgStore.cs",
+  "orb": "src/app/Rah/OrbitView.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -1134,8 +1135,8 @@
   {
    "name": "ghost-direct-uplink-kept",
    "file": "ghost",
-   "find": "internal static int UplinkFor(string pref, int uplinkPort) => IsDirect(pref) ? 0 : uplinkPort;",
-   "replace": "internal static int UplinkFor(string pref, int uplinkPort) => uplinkPort;"
+   "find": "internal static int TunnelUplinkFor(string pref, int uplinkPort) => IsDirect(pref) ? 0 : uplinkPort;",
+   "replace": "internal static int TunnelUplinkFor(string pref, int uplinkPort) => uplinkPort;"
   },
   {
    "name": "ghost-direct-any-transport",
@@ -1152,8 +1153,8 @@
   {
    "name": "eng-ghost-direct-ignored",
    "file": "eng",
-   "find": "if (gup > 0 || ghostDirect)",
-   "replace": "if (ghostUplinkPort > 0)"
+   "find": "if (!ghostDirect || ct.IsCancellationRequested) { Why = Err.Note(Err.GhostApiDown, \"هیچ واسطی برای رسیدن به Ghostunnel وصل نشد\"); return false; }",
+   "replace": "if (true) { Why = Err.Note(Err.GhostApiDown, \"هیچ واسطی برای رسیدن به Ghostunnel وصل نشد\"); return false; }"
   },
   {
    "name": "eng-ghost-direct-via-uplink",
@@ -1272,7 +1273,7 @@
   {
    "name": "ghost-probe-skipped",
    "file": "gnet",
-   "find": "await ProbeHostsAsync(servers, Methods.GhostCountry, Methods.GhostTransport, uplinkPort, log, ct);",
+   "find": "await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);",
    "replace": ""
   },
   {
@@ -1560,7 +1561,7 @@
   {
    "name": "mf-wg-rows-hidden",
    "file": "mf",
-   "find": "wgShown = wgSite != null && ws != null;",
+   "find": "wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);",
    "replace": "wgShown = false;"
   },
   {
@@ -1572,8 +1573,8 @@
   {
    "name": "mf-wg-clear-while-connected",
    "file": "mf",
-   "find": "if (tunnel != null || busy) { Log(\"برای تغییر تنظیمات اول اتصال را قطع کنید\"); return; }",
-   "replace": ""
+   "find": "\t\tint n = WgStore.Count(s); if (n == 0) return;",
+   "replace": "\t\tif (tunnel != null || busy) { Log(\"برای تغییر تنظیمات اول اتصال را قطع کنید\"); return; }\n\t\tint n = WgStore.Count(s); if (n == 0) return;"
   },
   {
    "name": "eng-wg-not-run",
@@ -1652,6 +1653,300 @@
    "file": "meth",
    "find": "case WindscribeCountryKey: WindscribeCountry = WgConfig.NormalizePick(v); break;",
    "replace": ""
+  },
+  {
+   "name": "b3-ghost-api-direct",
+   "file": "ghost",
+   "find": "internal static int ApiUplinkFor(string pref, int uplinkPort) => uplinkPort;",
+   "replace": "internal static int ApiUplinkFor(string pref, int uplinkPort) => IsDirect(pref) ? 0 : uplinkPort;"
+  },
+  {
+   "name": "b3-ghost-keep-uplink-direct",
+   "file": "ghost",
+   "find": "internal static bool KeepUplinkAfterBuild(string pref) => !IsDirect(pref);",
+   "replace": "internal static bool KeepUplinkAfterBuild(string pref) => true;"
+  },
+  {
+   "name": "b3-ghost-cache-ignored",
+   "file": "ghost",
+   "find": "fresh != null && fresh.Count > 0 ? fresh : ParseServers(cachedJson);",
+   "replace": "fresh ?? new List<Server>();"
+  },
+  {
+   "name": "b3-ghost-apidown-text-wrong",
+   "file": "ghost",
+   "find": "direct && hasUplink ? \"API",
+   "replace": "direct ? \"API"
+  },
+  {
+   "name": "b3-ghost-exception-bare-type",
+   "file": "ghost",
+   "find": "return x.GetType().Name + (m.Length > 0 ? \": \" + (m.Length > 200 ? m.Substring(0, 200) : m) : \"\");",
+   "replace": "return x.GetType().Name;"
+  },
+  {
+   "name": "b3-ghost-exception-no-inner",
+   "file": "ghost",
+   "find": "if (inner != null && inner.Message != e.Message) s += \" ← \" + One(inner);",
+   "replace": ""
+  },
+  {
+   "name": "b3-ghost-direct-desc-old",
+   "file": "ghost",
+   "find": "فقط دادهٔ تونل مستقیم است و API از واسط می‌رود",
+   "replace": "API و تونل بدون WARP/سایفون/فینیکس"
+  },
+  {
+   "name": "b3-gnet-api-via-tunnel-uplink",
+   "file": "gnet",
+   "find": "int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp",
+   "replace": "int apiUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort), tunUp"
+  },
+  {
+   "name": "b3-gnet-xray-via-api-uplink",
+   "file": "gnet",
+   "find": "var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);",
+   "replace": "var cfg = GhostPlan.XrayConfig(outbound, apiUp, port);"
+  },
+  {
+   "name": "b3-gnet-probe-wrong-path",
+   "file": "gnet",
+   "find": "await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);",
+   "replace": "await ProbeHostsAsync(servers, Methods.GhostCountry, pref, apiUp, log, ct);"
+  },
+  {
+   "name": "b3-eng-direct-skips-uplinks-again",
+   "file": "eng",
+   "find": "int gup = ghostUplinkPort;",
+   "replace": "int gup = GhostPlan.TunnelUplinkFor(Methods.GhostTransport, ghostUplinkPort);"
+  },
+  {
+   "name": "b3-eng-apionly-kept",
+   "file": "eng",
+   "find": "\t\t\tapiOnly?.Dispose();\n",
+   "replace": ""
+  },
+  {
+   "name": "b3-gate-sun-locked-busy",
+   "file": "gate",
+   "find": "internal static bool SunLocked(string gate, bool idle) => gate != null && idle;",
+   "replace": "internal static bool SunLocked(string gate, bool idle) => gate != null;"
+  },
+  {
+   "name": "b3-mf-sun-not-greyed",
+   "file": "mf",
+   "find": "orbit.Locked = sunLocked && !on && !orbit.Busy;",
+   "replace": "orbit.Locked = false;"
+  },
+  {
+   "name": "b3-orb-sun-locked-not-drawn",
+   "file": "orb",
+   "find": "var glowC = Locked ? Color.FromArgb(150, 150, 150) : Warn",
+   "replace": "var glowC = Warn"
+  },
+  {
+   "name": "b3-mf-mode-locked-again",
+   "file": "mf",
+   "find": "\t\tbusy = true; ShowError(null);",
+   "replace": "\t\tbusy = true; mode.Enabled = region.Enabled = false; SetOptsEnabled(false); ShowError(null);"
+  },
+  {
+   "name": "b3-gate-section-wg-none",
+   "file": "gate",
+   "find": "\t\tMode.Windscribe or Mode.Proton => Wg,\n",
+   "replace": "\t\tMode.Windscribe => Wg,\n"
+  },
+  {
+   "name": "b3-gate-section-ghost-none",
+   "file": "gate",
+   "find": "\t\tMode.Ghostunnel => Ghost,\n",
+   "replace": ""
+  },
+  {
+   "name": "b3-gate-section-routes-missing-hybrid",
+   "file": "gate",
+   "find": "Mode.WireGuard or Mode.Masque or Mode.Hybrid => Routes,",
+   "replace": "Mode.WireGuard or Mode.Masque => Routes,"
+  },
+  {
+   "name": "b3-gate-route-ghost-ignored",
+   "file": "gate",
+   "find": "if (id == GhostPlan.Id && !l.Contains(Ghost)) l.Add(Ghost);",
+   "replace": ""
+  },
+  {
+   "name": "b3-mf-wg-rows-not-in-drawer",
+   "file": "mf",
+   "find": "\t\tmove.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgFile, wgPaste, wgImpDesc, wgClearLbl, wgClear });\n",
+   "replace": ""
+  },
+  {
+   "name": "b3-mf-ghost-rows-own-mode-only",
+   "file": "mf",
+   "find": "ghShown = ghLogin != null && secs.Contains(ModeSettings.Ghost);",
+   "replace": "ghShown = ghLogin != null && m == Mode.Ghostunnel;"
+  },
+  {
+   "name": "b3-mf-planet-select-no-drawer",
+   "file": "mf",
+   "find": "\t\tif (drawer) drawerOn = has;\n\t\tmode.SelectedIndex = m;",
+   "replace": "\t\tmode.SelectedIndex = m;"
+  },
+  {
+   "name": "b3-gate-header-no-next",
+   "file": "gate",
+   "find": "? connectedMethod + \" • اتصال بعدی: \" + selectedLabel : connectedMethod;",
+   "replace": "? connectedMethod : connectedMethod;"
+  },
+  {
+   "name": "b3-ghost-http-per-chunk-decode",
+   "file": "ghost",
+   "find": "\t\t\tbody.Write(raw, from, n);",
+   "replace": "\t\t\t{ var t = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(raw, from, n)); body.Write(t, 0, t.Length); }"
+  },
+  {
+   "name": "b3-ghost-http-ext-not-stripped",
+   "file": "ghost",
+   "find": "int semi = size.IndexOf(';'); if (semi >= 0) size = size.Substring(0, semi);",
+   "replace": ""
+  },
+  {
+   "name": "b3-ghost-http-short-chunk",
+   "file": "ghost",
+   "find": "int from = eol + 2, n = Math.Min(len, raw.Length - from);",
+   "replace": "int from = eol + 2, n = len;"
+  },
+  {
+   "name": "b3-ghost-http-chunked-case",
+   "file": "ghost",
+   "find": "if (!head.ToLowerInvariant().Contains(\"transfer-encoding: chunked\"))",
+   "replace": "if (!head.Contains(\"transfer-encoding: chunked\"))"
+  },
+  {
+   "name": "b3-ghost-http-bad-size-kept",
+   "file": "ghost",
+   "find": "out int len) || len <= 0) break;",
+   "replace": "out int len)) { i = eol + 2; continue; } if (len <= 0) break;"
+  },
+  {
+   "name": "b3-gnet-http-string-parse",
+   "file": "gnet",
+   "find": "return GhostPlan.ParseHttp(ms.ToArray());",
+   "replace": "return GhostPlan.ParseHttp(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(ms.ToArray())));"
+  },
+  {
+   "name": "b3-ghost-chain-swap-any-age",
+   "file": "ghost",
+   "find": "swapAgoSec.Value >= 0 && swapAgoSec.Value <= ChainSwapRecentSec",
+   "replace": "swapAgoSec.Value >= 0"
+  },
+  {
+   "name": "b3-ghost-chain-alive-ignored",
+   "file": "ghost",
+   "find": "(upAlive ? \": موتور زنده\" : \": موتور بسته شده\")",
+   "replace": "\": موتور زنده\""
+  },
+  {
+   "name": "b3-eng-chain-alive-true",
+   "file": "eng",
+   "find": "return GhostPlan.ChainNote(up.Name, up.proc != null && !up.proc.Exited,",
+   "replace": "return GhostPlan.ChainNote(up.Name, true,"
+  },
+  {
+   "name": "b3-eng-swap-not-stamped",
+   "file": "eng",
+   "find": "proc = new Proc(Paths.Engine(exe), args, \"aether-\" + Name); EngineSwapAt = DateTime.UtcNow; }",
+   "replace": "proc = new Proc(Paths.Engine(exe), args, \"aether-\" + Name); }"
+  },
+  {
+   "name": "b3-mf-e301-no-chain-note",
+   "file": "mf",
+   "find": " + (tunnel.Active?.ChainNote ?? \"\"));",
+   "replace": ");"
+  },
+  {
+   "name": "b3-fx-renew-retry-ignored",
+   "file": "fx",
+   "find": "lastFailed ? RenewRetryMs : RenewCheckMs;",
+   "replace": "RenewCheckMs;"
+  },
+  {
+   "name": "b3-fx-renew-retry-slow",
+   "file": "fx",
+   "find": "internal const int RenewCheckMs = 60000, RenewRetryMs = 15000;",
+   "replace": "internal const int RenewCheckMs = 60000, RenewRetryMs = 60000;"
+  },
+  {
+   "name": "b3-eng-renew-failed-not-set",
+   "file": "eng",
+   "find": "\t\t\t\tfailed = np == null; //",
+   "replace": "\t\t\t\t//"
+  },
+  {
+   "name": "b3-eng-renew-fixed-minute",
+   "file": "eng",
+   "find": "await Task.Delay(FenixPlan.RenewWaitMs(failed), ct);",
+   "replace": "await Task.Delay(60000, ct);"
+  },
+  {
+   "name": "b3-fnet-e184-detail-dropped",
+   "file": "fnet",
+   "find": "LastErrorDetail = GhostPlan.ExceptionText(e); return (null, FenixPlan.ServerErr);",
+   "replace": "return (null, FenixPlan.ServerErr);"
+  },
+  {
+   "name": "b3-gate-pick-always-switch",
+   "file": "gate",
+   "find": "gateOpen ? PickAction.Switch : PickAction.SelectKeep;",
+   "replace": "PickAction.Switch;"
+  },
+  {
+   "name": "b3-gate-pick-idle-connects",
+   "file": "gate",
+   "find": "same ? PickAction.ToggleDrawer : !live ? PickAction.Select : gateOpen",
+   "replace": "same ? PickAction.ToggleDrawer : gateOpen"
+  },
+  {
+   "name": "b3-gate-pick-same-switches",
+   "file": "gate",
+   "find": "same ? PickAction.ToggleDrawer : !live",
+   "replace": "!live"
+  },
+  {
+   "name": "b3-mf-pick-no-switch",
+   "file": "mf",
+   "find": "wantConnected = true; ShowError(null);\n\t\t\t\tawait Exclusive(ct => ConnectLoop(false, ct));",
+   "replace": "wantConnected = true; ShowError(null);"
+  },
+  {
+   "name": "b3-mf-pick-live-ignores-stopping",
+   "file": "mf",
+   "find": "bool live = wantConnected && !stopping && (tunnel != null || busy || flowCts != null);",
+   "replace": "bool live = tunnel != null;"
+  },
+  {
+   "name": "b3-mf-chip-old-guard",
+   "file": "mf",
+   "find": "ch.Click += async (s, e) => await PickMethod(((Chip)s).Index, false);",
+   "replace": "ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };"
+  },
+  {
+   "name": "b3-mf-planet-old-guard",
+   "file": "mf",
+   "find": "orbit.PlanetClicked += async m => await PickMethod(m, true);",
+   "replace": "orbit.PlanetClicked += async m => { if (busy || tunnel != null) { Log(\"وسط اتصال نمی‌شود روش را عوض کرد؛ اول قطع کنید\"); return; } await PickMethod(m, true); };"
+  },
+  {
+   "name": "b3-mf-teardown-locks-again",
+   "file": "mf",
+   "find": "\t\tbusy = true; stopping = true;\n",
+   "replace": "\t\tbusy = true; stopping = true; mode.Enabled = region.Enabled = false; SetOptsEnabled(false);\n"
+  },
+  {
+   "name": "b3-mf-gate-before-select",
+   "file": "mf",
+   "find": "\t\tmode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings\n\t\tstring label = OrbitMath.Planets.FirstOrDefault(x => x.Mode == m).Label, gate = Gate();",
+   "replace": "\t\tstring label = OrbitMath.Planets.FirstOrDefault(x => x.Mode == m).Label, gate = Gate();\n\t\tmode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings"
   }
  ]
 }

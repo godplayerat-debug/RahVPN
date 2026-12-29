@@ -90,6 +90,8 @@ internal sealed class OrbitView : Control
 	}
 	Image flag, flagSrc;
 	internal int ActiveMode; internal bool Busy, Connected, Warn, ReduceMotion, Fullscreen, HasNotes;
+	/// <summary>Batch 3 (owner): the connect gate is closed (sign-in / bridge / config missing) — only the sun is drawn grey; the reason is the Hint under it.</summary>
+	internal bool Locked;
 	internal string[] Ms = new string[OrbitMath.Planets.Length]; // optional per-method latency text (only the active one is shown)
 
 	readonly System.Windows.Forms.Timer anim = new();
@@ -213,14 +215,15 @@ internal sealed class OrbitView : Control
 		// pulse: glow alpha breathes while busy; steady when connected; dim red tint when warning
 		double t = clock.Elapsed.TotalSeconds; int a = Busy ? 70 + (int)(50 * (1 + Math.Sin(t * 4)) / 2) : Connected ? 90 : 40;
 		if (sunHover) a += 30;
-		var glowC = Warn ? Color.FromArgb(240, 90, 70) : Color.FromArgb(255, 200, 90);
+		if (Locked) a = Math.Min(a, 28); // batch 3: greyed connect button while the gate is closed
+		var glowC = Locked ? Color.FromArgb(150, 150, 150) : Warn ? Color.FromArgb(240, 90, 70) : Color.FromArgb(255, 200, 90);
 		var gr = new RectangleF(c.X - r * 1.5f, c.Y - r * 1.5f, r * 3f, r * 3f);
 		using (var gp = new GraphicsPath()) { gp.AddEllipse(gr); using var pb = new PathGradientBrush(gp) { CenterColor = Color.FromArgb(a, glowC), SurroundColors = new[] { Color.FromArgb(0, glowC) } }; g.FillEllipse(pb, gr); }
 		// dark core so the text reads on the bright ring of the background art
 		var cr = new RectangleF(c.X - r * 0.78f, c.Y - r * 0.78f, r * 1.56f, r * 1.56f);
-		using (var gp = new GraphicsPath()) { gp.AddEllipse(cr); using var pb = new PathGradientBrush(gp) { CenterColor = Color.FromArgb(Connected ? 150 : 190, 0, 0, 0), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } }; g.FillEllipse(pb, cr); }
+		using (var gp = new GraphicsPath()) { gp.AddEllipse(cr); using var pb = new PathGradientBrush(gp) { CenterColor = Color.FromArgb(Connected ? 150 : Locked ? 225 : 190, 0, 0, 0), SurroundColors = new[] { Color.FromArgb(0, 0, 0, 0) } }; g.FillEllipse(pb, cr); }
 		var tr = new Rectangle((int)(c.X - r), (int)(c.Y - r * 0.55f), (int)(2 * r), (int)(r * 0.55f));
-		Text_(g, Status, Theme.F(Math.Max(16f, r * 0.20f), FontStyle.Bold), Warn ? Color.FromArgb(255, 150, 130) : White, tr);
+		Text_(g, Status, Theme.F(Math.Max(16f, r * 0.20f), FontStyle.Bold), Locked ? Dimc : Warn ? Color.FromArgb(255, 150, 130) : White, tr);
 		if (!string.IsNullOrEmpty(Timer)) Text_(g, Timer, Theme.F(Math.Max(11f, r * 0.11f), FontStyle.Bold), Gold2, new Rectangle(tr.X, tr.Bottom, tr.Width, (int)(r * 0.25f)));
 		Text_(g, Hint, Theme.F(Math.Max(9f, r * 0.065f)), Dimc, new Rectangle(tr.X - 40, tr.Bottom + (int)(r * 0.28f), tr.Width + 80, (int)(r * 0.22f)));
 	}

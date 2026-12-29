@@ -116,7 +116,7 @@ $mutants = [ordered]@{
   'ui-row-not-laid-out' = @('mf', '		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs' + "`n", '')
   'ui-country-not-saved' = @('mf', '		Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? "";' + "`n", '')
   'ui-shown-not-saved' = @('mf', 'var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));', 'var fs = FreeCountries[0];')
-  'ui-not-locked' = @('mf', 'new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo)', 'new Control[] { optBranch, optStrat, optDns }.Append(torCombo)')
+  'ui-locked-again' = @('mf', '		busy = true; ShowError(null);', '		busy = true; freeCombo.Enabled = false; ShowError(null);') # batch 3: was ui-not-locked (the lock itself is gone by owner rule)
   'ui-mode-name-direct' = @('mf', '"کانفیگ رایگان (سرورهای عمومی Xray)",', '"کانفیگ رایگان (مستقیم)",')
   'ui-no-attribution' = @('mf', 'منبع github.com/{FreeConfig.Repo} (MIT)', 'منبع')
   'ui-connecting-generic' = @('ui', '		Mode.Free => "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…",' + "`n", '')

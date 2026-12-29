@@ -28,6 +28,18 @@ internal static class GhostNet
 	/// <summary>آخرین سهمیه (مصرف/کل بایت) و کشورهای فهرست سرورها؛ برای رابط و MethodCatalog هارک.</summary>
 	internal static (long Used, long Total)? LastQuotaValues;
 	internal static System.Collections.Generic.List<(string Cc, string City)> LastCountries;
+	/// <summary>Batch 3 (Android d72f5f2 KEY_SERVERS): last good /v1/servers body (no secrets: public server list), used only when the API cannot be
+	/// reached (REALITY-direct with no intermediate, transient failure).</summary>
+	static string ServersFile => Path.Combine(Dir, "servers.json");
+	internal static string LoadServerCache()
+	{
+		try { lock (fileLock) return File.Exists(ServersFile) ? File.ReadAllText(ServersFile, Encoding.UTF8) : null; }
+		catch { return null; }
+	}
+	static void SaveServerCache(string body)
+	{
+		try { lock (fileLock) { Directory.CreateDirectory(Dir); File.WriteAllText(ServersFile, body, new UTF8Encoding(false)); } } catch { }
+	}
 
 	static GhostPlan.Tokens Load()
 	{
@@ -71,7 +83,7 @@ internal static class GhostNet
 			using var ms = new MemoryStream();
 			var rb = new byte[8192]; int n;
 			while ((n = await ssl.ReadAsync(rb, 0, rb.Length, t)) > 0) ms.Write(rb, 0, n);
-			return ParseHttp(Encoding.UTF8.GetString(ms.ToArray()));
+			return GhostPlan.ParseHttp(ms.ToArray()); // batch 3: parsed as bytes (chunk sizes are byte counts), decoded once
 		}
 		finally { tcp.Dispose(); }
 	}
@@ -147,28 +159,6 @@ internal static class GhostNet
 		while (got < count) { int n = await s.ReadAsync(buf, got, count - got, t); if (n == 0) break; got += n; }
 		return got;
 	}
-	/// <summary>پاسخ HTTP/1.1 (با chunked) → (وضعیت، بدنه). محض و قابل آزمون.</summary>
-	internal static (int St, string Body) ParseHttp(string raw)
-	{
-		if (string.IsNullOrEmpty(raw)) return (0, "");
-		int sp = raw.IndexOf(' '), he = raw.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-		if (sp < 0 || he < 0 || !int.TryParse(raw.Substring(sp + 1, 3), out int st)) return (0, "");
-		string head = raw.Substring(0, he).ToLowerInvariant(), body = raw.Substring(he + 4);
-		if (head.Contains("transfer-encoding: chunked"))
-		{
-			var sb = new StringBuilder(); int i = 0;
-			while (i < body.Length)
-			{
-				int eol = body.IndexOf("\r\n", i, StringComparison.Ordinal); if (eol < 0) break;
-				if (!int.TryParse(body.Substring(i, eol - i).Trim(), System.Globalization.NumberStyles.HexNumber, null, out int len) || len <= 0) break;
-				sb.Append(body, eol + 2, Math.Min(len, body.Length - eol - 2));
-				i = eol + 2 + len + 2;
-			}
-			body = sb.ToString();
-		}
-		return (st, body);
-	}
-
 	/// <summary>ورود با ایمیل/رمز (رمز ذخیره نمی‌شود) + ثبت دستگاه؛ null = موفق، وگرنه متن خطای فارسی.</summary>
 	internal static async Task<string> SignInAsync(string email, string password, string otp, IProgress<string> log, CancellationToken ct)
 	{
@@ -193,7 +183,7 @@ internal static class GhostNet
 		}
 		catch (Exception e) when (!(e is OperationCanceledException))
 		{
-			return Err.Note(GhostPlan.ApiDown, GhostPlan.Text(GhostPlan.ApiDown) + " — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید (" + e.GetType().Name + ")");
+			return Err.Note(GhostPlan.ApiDown, GhostPlan.Text(GhostPlan.ApiDown) + " — اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید (" + GhostPlan.ExceptionText(e) + ")");
 		}
 	}
 
@@ -228,47 +218,81 @@ internal static class GhostNet
 		{
 			var tok = await FreshAsync(uplinkPort, ct); if (tok == null) return LastCountries ?? new System.Collections.Generic.List<(string, string)>();
 			var (st, b) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, uplinkPort, ct);
-			if (st == 200) { var cs = GhostPlan.Countries(b); if (cs.Count > 0) LastCountries = cs; }
+			if (st == 200) { var cs = GhostPlan.Countries(b); if (cs.Count > 0) { LastCountries = cs; if (GhostPlan.ParseServers(b).Count > 0) SaveServerCache(b); } }
 		}
 		catch (Exception e) when (!(e is OperationCanceledException)) { }
 		return LastCountries ?? new System.Collections.Generic.List<(string, string)>();
 	}
 
 	/// <summary>
-	/// ساخت تونل Ghostunnel از داخل واسط: توکن تازه ← سرورها ← بهترین (پروتکل، سرور) ← POST تونل ← پیکربندی xray.
-	/// خروجی: (پیکربندی، عنوان) یا (null، کد خطا).
+	/// ساخت تونل Ghostunnel: توکن تازه ← سرورها ← بهترین (پروتکل، سرور) ← POST تونل ← پیکربندی xray. خروجی: (پیکربندی، عنوان) یا (null، کد خطا).
+	/// Batch 3 (Android d72f5f2): API calls always ride the intermediate (apiUplink = GhostPlan.ApiUplinkFor), the tunnel data is dialed through
+	/// GhostPlan.TunnelUplinkFor (0 in REALITY-direct). The cached server list is used only when the fresh one cannot be fetched. Quota is read in
+	/// the background (with no intermediate it would only stall the connect on a filtered call). The log carries the full exception text
+	/// (GhostPlan.ExceptionText), never a bare type name.
 	/// </summary>
 	internal static async Task<(string Cfg, string Title, string Code, string PeerExclude)> ConnectAsync(int uplinkPort, IProgress<string> log, CancellationToken ct, int port = GhostPlan.Port)
 	{
+		string pref = Methods.GhostTransport;
+		bool direct = GhostPlan.IsDirect(pref);
+		int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);
 		try
 		{
-			var tok = await FreshAsync(uplinkPort, ct);
+			var tok = await FreshAsync(apiUp, ct);
 			if (tok == null) return (null, null, GhostPlan.LoginNeeded, null);
-			log?.Report("Ghostunnel: فهرست سرورها از داخل واسط…");
-			var (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, uplinkPort, ct);
-			if (sst == 401) { tok = await FreshAsync(uplinkPort, ct); if (tok != null) (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, uplinkPort, ct); }
-			var servers = GhostPlan.ParseServers(sb);
-			if (servers.Count > 0) LastCountries = GhostPlan.CountriesOf(servers);
-			if (sst != 200 || servers.Count == 0) return (null, null, sst == 200 ? GhostPlan.NoServer : GhostPlan.StatusError(sst, GhostPlan.ApiCode(sb)), null);
+			// Batch 3 (Android d72f5f2): the fresh list first; the cached one only when the API cannot be reached (REALITY-direct with no intermediate,
+			// filtered / timed-out call) — the log then says which path failed and the full exception, never a bare type name
+			string cached = LoadServerCache();
+			log?.Report(apiUp > 0 ? "Ghostunnel: فهرست سرورها از داخل واسط…" : "Ghostunnel: فهرست سرورها (بدون واسط)…");
+			int sst; string sb;
 			try
 			{
-				var (qst, qb) = await CallAsync("GET", "/v1/subscription", null, tok.Access, uplinkPort, ct);
-				if (qst == 200) { LastQuota = GhostPlan.QuotaText(qb); LastQuotaValues = GhostPlan.QuotaValues(qb); if (LastQuota != null) log?.Report("Ghostunnel: " + LastQuota); }
+				(sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, apiUp, ct);
+				if (sst == 401) { tok = await FreshAsync(apiUp, ct); if (tok != null) (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, apiUp, ct); }
 			}
-			catch (Exception e) when (!(e is OperationCanceledException)) { }
-			// Batch 1 (Android parity): fastest = measured latency first, then nearest region, load last — measured before any tunnel
-			await ProbeHostsAsync(servers, Methods.GhostCountry, Methods.GhostTransport, uplinkPort, log, ct);
+			catch (Exception e) when (!(e is OperationCanceledException))
+			{
+				if (GhostPlan.ParseServers(cached).Count == 0) { log?.Report("⚠ Ghostunnel: " + Err.Note(GhostPlan.ApiDown, GhostPlan.ApiDownText(direct, apiUp > 0) + " (" + GhostPlan.ExceptionText(e) + ")")); return (null, null, GhostPlan.ApiDown, null); }
+				log?.Report("⚠ Ghostunnel: فهرست تازهٔ سرورها نیامد (" + GhostPlan.ExceptionText(e) + ")؛ فهرست ذخیره‌شده به کار می‌رود");
+				(sst, sb) = (0, null);
+			}
+			var freshList = sst == 200 ? GhostPlan.ParseServers(sb) : new System.Collections.Generic.List<GhostPlan.Server>();
+			var servers = GhostPlan.ChooseServers(freshList, cached);
+			if (freshList.Count > 0) SaveServerCache(sb);
+			else if (servers.Count > 0 && sb != null) log?.Report("⚠ Ghostunnel: فهرست تازهٔ سرورها نیامد (HTTP " + sst + ")؛ فهرست ذخیره‌شده به کار می‌رود");
+			if (servers.Count == 0)
+			{
+				var code = sst == 200 ? GhostPlan.NoServer : GhostPlan.StatusError(sst, GhostPlan.ApiCode(sb));
+				if (code == GhostPlan.ApiDown) log?.Report("⚠ Ghostunnel: " + Err.Note(code, GhostPlan.ApiDownText(direct, apiUp > 0) + " (HTTP " + sst + ")"));
+				return (null, null, code, null);
+			}
+			LastCountries = GhostPlan.CountriesOf(servers);
+			if (tok == null) return (null, null, GhostPlan.LoginNeeded, null);
+			// quota only informs the log/UI: read in the background, never on the connect path (batch 3 connect-time audit)
+			var qTok = tok.Access;
+			_ = Task.Run(async () =>
+			{
+				try
+				{
+					var (qst, qb) = await CallAsync("GET", "/v1/subscription", null, qTok, apiUp, ct);
+					if (qst == 200) { LastQuota = GhostPlan.QuotaText(qb); LastQuotaValues = GhostPlan.QuotaValues(qb); if (LastQuota != null) log?.Report("Ghostunnel: " + LastQuota); }
+				}
+				catch { }
+			});
+			// Batch 1 (Android parity): fastest = measured latency first, then nearest region, load last — measured before any tunnel, on the path
+			// the tunnel data will take (direct in REALITY-direct)
+			await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);
 			var tried = new System.Collections.Generic.HashSet<string>();
 			for (int attempt = 0; attempt < 4; attempt++)
 			{
 				var pool = servers.FindAll(s => s.Transports.Exists(t => !tried.Contains(s.Id + ":" + t)));
-				var (srv, transport) = GhostPlan.Pick(pool, Methods.GhostCountry, Methods.GhostTransport);
+				var (srv, transport) = GhostPlan.Pick(pool, Methods.GhostCountry, pref);
 				if (srv == null) break;
 				tried.Add(srv.Id + ":" + transport);
 				string priv = null, pub = null;
 				if (transport == "wireguard" || transport == "amneziawg") { (priv, pub) = GhostPlan.NewKeyPair(); }
-				log?.Report($"Ghostunnel: ساخت تونل {transport} روی {srv.Name} ({srv.Cc}) " + (uplinkPort > 0 ? "از داخل واسط…" : "مستقیم…"));
-				var (tst, tb) = await CallAsync("POST", "/v1/tunnels", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, uplinkPort, ct);
+				log?.Report($"Ghostunnel: ساخت تونل {transport} روی {srv.Name} ({srv.Cc}) " + (tunUp > 0 ? "از داخل واسط…" : apiUp > 0 ? "مستقیم (API از واسط)…" : "مستقیم…"));
+				var (tst, tb) = await CallAsync("POST", "/v1/tunnels", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, ct);
 				if (tst != 201)
 				{
 					var code = GhostPlan.StatusError(tst, GhostPlan.ApiCode(tb));
@@ -276,19 +300,18 @@ internal static class GhostNet
 					if (code == GhostPlan.Quota || code == GhostPlan.DeviceLimit || code == GhostPlan.LoginNeeded) return (null, null, code, null);
 					continue;
 				}
-				var tun = GhostPlan.ParseTunnel(tb);
 				string outbound = transport == "reality" ? GhostPlan.RealityOutbound(tb)
 					: transport == "hysteria2" ? null // xray هستهٔ Hysteria ندارد؛ در این نسخه رد می‌شود و پروتکل بعدی امتحان می‌شود
 					: GhostPlan.WireGuardOutbound(tb, priv);
 				if (outbound == null) { log?.Report($"⚠ Ghostunnel: پروتکل {transport} در این نسخه پشتیبانی نمی‌شود؛ بعدی…"); continue; }
-				var cfg = GhostPlan.XrayConfig(outbound, uplinkPort, port);
+				var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);
 				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}" + (srv.LatencyMs != null ? $" • {srv.LatencyMs}ms" : ""), null, GhostPlan.PeerExclude(tb));
 			}
 			return (null, null, GhostPlan.TransportDown, null);
 		}
 		catch (Exception e) when (!(e is OperationCanceledException))
 		{
-			log?.Report("⚠ Ghostunnel: " + e.GetType().Name);
+			log?.Report("⚠ Ghostunnel: " + Err.Note(GhostPlan.ApiDown, GhostPlan.ApiDownText(direct, apiUp > 0) + " (" + GhostPlan.ExceptionText(e) + ")"));
 			return (null, null, GhostPlan.ApiDown, null);
 		}
 	}

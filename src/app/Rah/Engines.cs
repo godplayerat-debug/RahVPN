@@ -190,6 +190,22 @@ internal sealed class Candidate : IDisposable
 	internal string WgPeerExclude;
 	/// <summary>واسط روش زنجیره‌ای (Ghostunnel)؛ با برنده می‌ماند و با آن بسته می‌شود.</summary>
 	Candidate chainUp;
+	/// <summary>Batch 3: when this engine was last restarted in place for a renewed Fenix pass (UTC); null = never. Read by ChainNote for the E301 log.</summary>
+	internal DateTime? EngineSwapAt;
+	/// <summary>
+	/// Batch 3 (field 284043c: Ghostunnel Auto via fenix / psiphon, one E301 with ~8 s outage that healed by itself): the E301 log line now says
+	/// which intermediate carries the Ghostunnel tunnel, whether its engine is alive and whether it was just restarted for a new Fenix pass —
+	/// so the next field log shows whether the intermediate caused the stall. "" when there is no intermediate (REALITY-direct, other methods).
+	/// </summary>
+	internal string ChainNote
+	{
+		get
+		{
+			var up = chainUp; if (up == null) return "";
+			var swap = up.EngineSwapAt;
+			return GhostPlan.ChainNote(up.Name, up.proc != null && !up.proc.Exited, swap.HasValue ? (DateTime.UtcNow - swap.Value).TotalSeconds : (double?)null);
+		}
+	}
 	/// <summary>
 	/// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as a manual exit like Psiphon / NAT64 — the xray (picked free config) this
 	/// method needs first: WARP through it (aether --upstream), the hybrid «مستقیم» part from it, or the Outline / Direct exit through it
@@ -460,7 +476,8 @@ internal sealed class Candidate : IDisposable
 
 	/// <summary>
 	/// 0.13.0-fenix: proxy pass from Guardian (FenixNet) → Fastly server (Remote Settings) → xray SOCKS→HTTPS CONNECT with Bearer → trace.
-	/// The pass is renewed in the background before it expires (FenixPlan.RenewDue) and xray restarts on the new one.
+	/// The pass is renewed in the background before it expires (FenixPlan.RenewDue) and xray restarts on the new one; a failed renewal is retried
+	/// after FenixPlan.RenewRetryMs (batch 3).
 	/// </summary>
 	async Task<bool> RunFenixAsync(CancellationToken ct)
 	{
@@ -504,16 +521,18 @@ internal sealed class Candidate : IDisposable
 	{
 		try
 		{
+			bool failed = false;
 			while (!ct.IsCancellationRequested && !disposed)
 			{
-				await Task.Delay(60000, ct);
+				await Task.Delay(FenixPlan.RenewWaitMs(failed), ct);
 				if (!FenixPlan.RenewDue(FenixPlan.Expiry(pass), DateTimeOffset.UtcNow)) continue;
 				var (np, code) = await FenixNet.PassAsync(ct); // background: PassAsync never opens a browser page
-				if (np == null) { FreeLog?.Report("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + Err.Note(code, FenixPlan.Text(code))); continue; }
+				failed = np == null; // batch 3: a failed renewal is retried after FenixPlan.RenewRetryMs, not a whole minute later
+				if (np == null) { FreeLog?.Report("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + Err.Note(code, FenixPlan.Text(code)) + (FenixNet.LastErrorDetail != null ? " (" + FenixNet.LastErrorDetail + ")" : "") + $"؛ تلاش دوباره {FenixPlan.RenewRetryMs / 1000} ثانیهٔ دیگر"); continue; }
 				pass = np;
 				File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));
-				lock (pl) { if (disposed || ct.IsCancellationRequested) return; proc?.Dispose(); proc = new Proc(Paths.Engine(exe), args, "aether-" + Name); }
-				FreeLog?.Report("VPN فایرفاکس: بلیت پروکسی نو شد");
+				lock (pl) { if (disposed || ct.IsCancellationRequested) return; proc?.Dispose(); proc = new Proc(Paths.Engine(exe), args, "aether-" + Name); EngineSwapAt = DateTime.UtcNow; }
+				FreeLog?.Report("VPN فایرفاکس: بلیت پروکسی نو شد (موتور واسط دوباره اجرا شد)");
 			}
 		}
 		catch { }
@@ -529,12 +548,13 @@ internal sealed class Candidate : IDisposable
 		try
 		{
 			if (!GhostNet.SignedIn) { Why = Err.Note(Err.GhostLogin, GhostPlan.Text(GhostPlan.LoginNeeded) + " — «" + GhostPlan.SignInButton + "» را بزنید"); return false; }
-			bool ghostDirect = GhostPlan.IsDirect(Methods.GhostTransport); // «REALITY مستقیم»: بدون واسط
-			int gup = GhostPlan.UplinkFor(Methods.GhostTransport, ghostUplinkPort);
-			if (gup > 0 || ghostDirect)
+			// Batch 3 (Android d72f5f2): «REALITY مستقیم» = only the tunnel data is direct; the API still needs an intermediate (filtered directly in
+			// Iran: field log 11:26:44 «REALITY مستقیم، بدون واسط» → SocketException → E191). So the intermediates race in both modes.
+			bool ghostDirect = GhostPlan.IsDirect(Methods.GhostTransport);
+			int gup = ghostUplinkPort; // a given route uplink (WARP / strategy chain) carries API and tunnel; ConnectAsync splits them per mode
+			if (gup > 0)
 			{
-				Stage = ghostDirect ? "Ghostunnel: ساخت تونل REALITY مستقیم" : "Ghostunnel: ساخت تونل از داخل راهبرد عبور";
-				if (ghostDirect) FreeLog?.Report("Ghostunnel: REALITY مستقیم، بدون واسط");
+				Stage = "Ghostunnel: ساخت تونل از داخل راهبرد عبور";
 				var (fcfg, ftitle, fcode, fpeer) = await GhostNet.ConnectAsync(gup, FreeLog, ct, Port);
 				if (fcfg == null) { Why = Err.Note(fcode ?? Err.GhostTransport, GhostPlan.Text(fcode ?? GhostPlan.TransportDown)); return false; }
 				GhostPeerExclude = fpeer;
@@ -564,8 +584,8 @@ internal sealed class Candidate : IDisposable
 			if (File.Exists(ps)) ups.Add(new Candidate("ghost-up-psiphon", $"--psiphon-only --psiphon-bin \"{ps}\"", 10887, 0));
 			if (File.Exists(Paths.Engine("xray.exe"))) ups.Add(new Candidate(true, "ghost-up-free", 10888));
 			if (FenixNet.SignedIn) ups.Add(new Candidate(Mode.Fenix));
-			Stage = "Ghostunnel: اتصال واسط";
-			FreeLog?.Report("Ghostunnel: واسط‌ها شروع شدند (" + string.Join("، ", ups.Select(u => u.Name)) + ")");
+			Stage = ghostDirect ? "Ghostunnel: واسط برای API (تونل REALITY مستقیم)" : "Ghostunnel: اتصال واسط";
+			FreeLog?.Report((ghostDirect ? "Ghostunnel: REALITY مستقیم — واسط‌ها فقط برای API شروع شدند (" : "Ghostunnel: واسط‌ها شروع شدند (") + string.Join("، ", ups.Select(u => u.Name)) + ")");
 			using var upCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 			var tasks = ups.Select(u => Task.Run(async () => (Up: u, Ok: await u.RunAsync(upCts.Token)))).ToList();
 			Candidate winner = null;
@@ -579,18 +599,30 @@ internal sealed class Candidate : IDisposable
 			}
 			upCts.Cancel();
 			foreach (var u in ups) if (u != winner) u.Dispose();
-			if (winner == null) { Why = Err.Note(Err.GhostApiDown, "هیچ واسطی برای رسیدن به Ghostunnel وصل نشد"); return false; }
-			chainUp = winner;
-			FreeLog?.Report($"Ghostunnel: واسط {winner.Name} وصل شد (خروجی {winner.Trace.Loc})؛ ساخت تونل Ghostunnel…");
-			Stage = "Ghostunnel: ساخت تونل از داخل واسط";
-			var (cfgText, title, code, peerExclude) = await GhostNet.ConnectAsync(winner.Port, FreeLog, ct, Port);
+			Candidate apiOnly = null;
+			if (winner == null)
+			{
+				// REALITY-direct with no intermediate: Android parity — try with the cached server list (API calls then ride whatever route exists)
+				if (!ghostDirect || ct.IsCancellationRequested) { Why = Err.Note(Err.GhostApiDown, "هیچ واسطی برای رسیدن به Ghostunnel وصل نشد"); return false; }
+				FreeLog?.Report("Ghostunnel: هیچ واسطی وصل نشد؛ تونل REALITY مستقیم با فهرست ذخیره‌شدهٔ سرورها");
+			}
+			else if (GhostPlan.KeepUplinkAfterBuild(Methods.GhostTransport))
+			{
+				chainUp = winner;
+				FreeLog?.Report($"Ghostunnel: واسط {winner.Name} وصل شد (خروجی {winner.Trace.Loc})؛ ساخت تونل Ghostunnel…");
+			}
+			else { apiOnly = winner; FreeLog?.Report($"Ghostunnel: واسط API {winner.Name} وصل شد (خروجی {winner.Trace.Loc})؛ ساخت تونل REALITY مستقیم…"); }
+			Stage = ghostDirect ? "Ghostunnel: ساخت تونل REALITY مستقیم" + (winner != null ? " (API از واسط " + winner.Name + ")" : " (بدون واسط API)") : "Ghostunnel: ساخت تونل از داخل واسط";
+			var (cfgText, title, code, peerExclude) = await GhostNet.ConnectAsync(winner?.Port ?? 0, FreeLog, ct, Port);
+			// REALITY-direct: the intermediate was needed for the API only; the tunnel no longer depends on it
+			apiOnly?.Dispose();
 			if (cfgText == null) { Why = Err.Note(code ?? Err.GhostTransport, GhostPlan.Text(code ?? GhostPlan.TransportDown)); return false; }
 			GhostPeerExclude = peerExclude;
 			Directory.CreateDirectory(GhostNet.Dir);
 			var cfg = Path.Combine(GhostNet.Dir, "xray-ghost-" + Name + ".json");
 			File.WriteAllText(cfg, cfgText, new UTF8Encoding(false));
 			lock (pl) { args = $"run -c \"{cfg}\""; }
-			PeerNote = title + " • واسط " + winner.Name;
+			PeerNote = title + (chainUp != null ? " • واسط " + chainUp.Name : " • مستقیم");
 			Stage = "Ghostunnel: اتصال نهایی";
 			if (!Spawn(ct)) return false;
 			int irHits = 0;
@@ -598,7 +630,7 @@ internal sealed class Candidate : IDisposable
 			{
 				await Task.Delay(700, ct);
 				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray (Ghostunnel) بسته شد (لاگ aether-{Name}.log)"; return false; }
-				if (chainUp.proc != null && chainUp.proc.Exited) { Why = Err.Note(Err.GhostTransport, "واسط Ghostunnel قطع شد"); return false; }
+				if (chainUp?.proc != null && chainUp.proc.Exited) { Why = Err.Note(Err.GhostTransport, "واسط Ghostunnel قطع شد"); return false; }
 				var tr = await ProbeTraceAsync(Port, 7000, ct);
 				if (tr == null) continue;
 				if (string.Equals(tr.Loc, "IR", StringComparison.OrdinalIgnoreCase)) { if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی Ghostunnel ایران بود"; return false; } continue; }

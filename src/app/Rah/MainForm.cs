@@ -384,7 +384,7 @@ internal sealed class MainForm : Form
 			var d = chipDefs[k];
 			var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34); // ردیف سوم تراشه‌ها (batch 2: پنج‌تایی؛ متن بلند خودش کوچک می‌شود)
 			var ch = new Chip { Text = d.T, Index = d.M, Bounds = r, Font = Theme.F(9.5f, FontStyle.Bold) };
-			ch.Click += (s, e) => { if (mode.Enabled) mode.SelectedIndex = ((Chip)s).Index; };
+			ch.Click += async (s, e) => await PickMethod(((Chip)s).Index, false); // batch 3: chips never disabled; a pick while connected switches (PickMethod)
 			chips[k] = ch; Controls.Add(ch);
 		}
 		mode.EnabledChanged += (s, e) => { foreach (var ch in chips) { ch.Enabled = mode.Enabled; ch.Invalidate(); } };
@@ -666,12 +666,7 @@ internal sealed class MainForm : Form
 		orbit.BringToFront(); body.BringToFront(); logPanel.BringToFront(); banner.BringToFront();
 		body.Visible = false;
 		orbit.SunClicked += async () => await Toggle();
-		orbit.PlanetClicked += m =>
-		{
-			if (!mode.Enabled) { Log("وسط اتصال نمی‌شود روش را عوض کرد؛ اول قطع کنید"); return; }
-			if (mode.SelectedIndex == m) { drawerOn = !drawerOn; Layout2(); return; } // روی سیارهٔ فعال: تنظیمات همان روش
-			mode.SelectedIndex = m; // UpdateRegion → Layout2
-		};
+		orbit.PlanetClicked += async m => await PickMethod(m, true); // batch 3: opens that method's own settings; works while connecting / connected
 		orbit.SettingsClicked += () => settingsMenu?.Show(orbit, new Point(Math.Max(0, orbit.Width - 300), 64));
 		orbit.BellClicked += () => OpenNotes();
 		orbit.LogClicked += () => { logOn = !logOn; PlaceDock(); if (logOn) { logBox.SelectionStart = logBox.TextLength; logBox.ScrollToCaret(); } };
@@ -713,7 +708,7 @@ internal sealed class MainForm : Form
 		body.Bounds = new Rectangle(24, 90, W - 2, dh); // mirrored: x from the right edge
 		body.ContentHeight = content + 12;
 		body.Visible = drawerOn && content > 0;
-		if (drawerOn && content <= 0) { drawerOn = false; Log("این روش تنظیم جداگانه ندارد"); }
+		if (drawerOn && content <= 0) { drawerOn = false; body.Visible = false; if (!ModeSettings.HasSettings((Mode)Math.Max(0, mode.SelectedIndex))) Log("این روش تنظیم جداگانه ندارد"); }
 		PlaceDock();
 		body.Invalidate(true);
 	}
@@ -725,16 +720,17 @@ internal sealed class MainForm : Form
 	void SyncOrbit()
 	{
 		if (orbit == null) return;
-		var st = shownState; bool on = st == State.On || st == State.OnNoData;
+		var st = shownState; bool on = UiText.ShowsConnected(st);
 		orbit.Connected = on; orbit.Warn = st == State.OnNoData;
-		orbit.Busy = st == State.Connecting || st == State.Reconnecting || st == State.Stopping || st == State.NoNetwork;
-		orbit.Status = st switch { State.On => "وصل است", State.OnNoData => "وصل، بدون داده", State.Connecting => "در حال اتصال…", State.Reconnecting => "اتصال دوباره…", State.Stopping => "در حال قطع…", State.NoNetwork => "منتظر شبکه…", _ => "وصل نیست" };
-		orbit.Hint = errLine.Visible && !string.IsNullOrEmpty(errLine.Text) ? errLine.Text : on ? "برای قطع، روی خورشید بزنید" : orbit.Busy ? (string.IsNullOrEmpty(info.Text) ? "برای لغو، روی خورشید بزنید" : info.Text) : "برای اتصال روی خورشید بزنید؛ روش را با سیاره‌ها انتخاب کنید";
+		orbit.Busy = st == State.Connecting || st == State.Reconnecting || st == State.Stopping || st == State.NoNetwork || st == State.Verifying;
+		orbit.Status = st switch { State.On => "وصل است", State.OnNoData => "وصل، بدون داده", State.Verifying => "آزمون عبور داده…", State.Connecting => "در حال اتصال…", State.Reconnecting => "اتصال دوباره…", State.Stopping => "در حال قطع…", State.NoNetwork => "منتظر شبکه…", _ => "وصل نیست" };
+		orbit.Hint = errLine.Visible && !string.IsNullOrEmpty(errLine.Text) ? errLine.Text : on || st == State.Verifying ? "برای قطع، روی خورشید بزنید" : orbit.Busy ? (string.IsNullOrEmpty(info.Text) ? "برای لغو، روی خورشید بزنید" : info.Text) : "برای اتصال روی خورشید بزنید؛ روش را با سیاره‌ها انتخاب کنید";
 		orbit.Timer = on ? stTime.Value : "";
 		orbit.Down = stDown.Value; orbit.Up = stUp.Value; orbit.Ping = stPing.Value; orbit.Exit = PersianCountry(stExit.FlagCode, stExit.Value);
 		orbit.ExitFlag = stExit.Flag;
 		orbit.ActiveMode = Math.Max(0, mode.SelectedIndex);
-		orbit.Method = on ? UiText.Isolate(method.Text) : "";
+		orbit.Method = on ? UiText.Isolate(ModeSettings.HeaderTitle(method.Text, tunnelMode, Math.Max(0, mode.SelectedIndex), OrbitMath.Planets.FirstOrDefault(x => x.Mode == mode.SelectedIndex).Label)) : "";
+		orbit.Locked = sunLocked && !on && !orbit.Busy;
 		orbit.HasNotes = notes != null && notes.Count > 0;
 		int pi = OrbitMath.PlanetOf(orbit.ActiveMode); orbit.Ms[pi] = on && pingMs >= 0 ? pingMs + " ms" : null;
 		orbit.Retime(); orbit.Invalidate();
@@ -856,6 +852,8 @@ internal sealed class MainForm : Form
 			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }); // 0.13.0-test5
+		// batch 3: the Windscribe / Proton rows live in the drawer too (they were left on the form: empty dark drawer + «تنظیم جداگانه ندارد»)
+		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgFile, wgPaste, wgImpDesc, wgClearLbl, wgClear });
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -1270,7 +1268,7 @@ internal sealed class MainForm : Form
 	/// <summary>یک تلاش کامل (یک مسابقه + تونل). true یعنی متصل شد. در صورت شکست، همه‌چیز تا آخر پاک می‌شود.</summary>
 	async Task<bool> ConnectOnce(bool auto, CancellationToken ct, Mode? over = null)
 	{
-		busy = true; mode.Enabled = region.Enabled = false; SetOptsEnabled(false); ShowError(null);
+		busy = true; ShowError(null);
 		SetState(auto ? State.Reconnecting : State.Connecting, UiText.Connecting(over ?? (Mode)Math.Max(0, mode.SelectedIndex))); // 0.11.6 fix: متن بر اساس حالت
 		method.Text = "";
 		// سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر
@@ -1279,6 +1277,7 @@ internal sealed class MainForm : Form
 		var t0 = new Tunnel(); tunnel = t0;
 		// مقادیر رابط روی همین thread خوانده می‌شوند (نه داخل Task.Run)
 		int mi = over.HasValue ? (int)over.Value : Math.Max(0, mode.SelectedIndex); bool ir = irDirect; var token = cap.Token;
+		tunnelMode = mi; // batch 3: header names the connected method (ModeSettings.HeaderTitle); chips / menus are never disabled (Android d368676)
 		var started = System.Diagnostics.Stopwatch.StartNew();
 		var progress = new Progress<string>(Log);
 		try
@@ -1316,12 +1315,12 @@ internal sealed class MainForm : Form
 			busy = false;
 			// 0.11.6: Psiphon re-establish time; 0.13.0-test2: the last method kept without a passed data check starts in «no data» (TunGate.KeepLast)
 			health.Begin(t0.StartedNoData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);
-			if (t0.StartedNoData) SetState(State.OnNoData, $"{a.Name} • تونل بالاست ولی آزمون داده هنوز جواب نداده؛ پایش ادامه دارد");
+			if (UiText.AfterTunnel(t0.StartedNoData) == State.Verifying) SetState(State.Verifying, $"{a.Name} • تونل بالا آمد؛ آزمون عبور داده…");
 			else SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc); stExit.FlagCode = t?.Loc; stExit.Note = UiText.ExitNote(a.Hybrid); // 0.11.6 fix: ترکیبی → «گوگل/یوتیوب: مستقیم»
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
-			Log($"متصل: {a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
+			Log((t0.StartedNoData ? "تونل بالا (هنوز بدون عبور داده؛ «متصل» بعد از اولین آزمون موفق): " : "متصل: ") + $"{a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
 			_ = RefreshFenixQuotaAsync(); // سهمیهٔ فایرفاکس تازه (اگر کهنه باشد) + نمایش عدد ذخیره‌شده
 			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
 			watch.Interval = health.NextDelayMs; watch.Start(); clock.Start(); _ = Beat();
@@ -1356,7 +1355,7 @@ internal sealed class MainForm : Form
 			Log("خطا: " + msg); ShowError(msg.Length > 70 ? msg.Substring(0, 70) + "…" : msg);
 			return false;
 		}
-		finally { busy = false; mode.Enabled = region.Enabled = true; SetOptsEnabled(true); }
+		finally { busy = false; }
 	}
 
 	/// <summary>
@@ -1426,7 +1425,7 @@ internal sealed class MainForm : Form
 					if (Telemetry.StallCode(stall) is string st) TelClient.Report(st, null, (long)(stall * 1000));
 				}
 				deadProbes = 0; dropNoted = false;
-				if (act == LinkHealth.Act.ShowOk) { SetState(State.On, $"{name} • داده دوباره رد می‌شود"); method.Text = tunnel.Active?.Title ?? method.Text; _ = RefreshExit(gen); }
+				if (act == LinkHealth.Act.ShowOk) { if (shownState == State.Verifying) { connectedAt = DateTime.Now; Log($"عبور داده تأیید شد ✓ → متصل ({name})"); } SetState(State.On, shownState == State.Verifying ? $"{name} • عبور داده تأیید شد" : $"{name} • داده دوباره رد می‌شود"); method.Text = tunnel.Active?.Title ?? method.Text; _ = RefreshExit(gen); }
 				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود.
 				// 0.11.6 fix: بدون await (نمونهٔ اول تا ۶ ثانیه مهلت دارد و نگهبان نباید منتظر آن بماند)
 				_ = MeasurePing();
@@ -1437,13 +1436,13 @@ internal sealed class MainForm : Form
 			if (!dropNoted && health.NoData)
 			{
 				dropNoted = true; dropAt = DateTime.Now.AddSeconds(-health.Fails * LinkHealth.BadIntervalMs / 1000.0);
-				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — «متصل ولی داده رد نمی‌کند»؛ پایش پیوسته و ترمیم خودکار");
+				Log(Err.Note(Err.DeadTunnel, $"روش {name}") + " — «متصل ولی داده رد نمی‌کند»؛ پایش پیوسته و ترمیم خودکار" + (tunnel.Active?.ChainNote ?? "")); // batch 3: intermediate state (Ghostunnel)
 				int port = tunnel.Active?.Port ?? 0;
 				_ = Task.Run(async () => { if (!await TelClient.DnsWorksAsync()) TelClient.Report(Err.DnsFail, "system resolver via TUN, 3 s"); }); // 0.11.7: E314
 				// بدون await: نگهبان و رشتهٔ UI منتظر عیب‌یابی نمی‌مانند (گیر GUI test در 9d104df)؛ 0.11.9: داوری به LinkHealth (OnDropVerdict)
 				DropDiag.Start(port, Log, verdict: v => UiPost(() => OnDropVerdict(gen, v)));
 			}
-			if (health.NoData && badge.Text != NoDataBadge) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
+			if (health.NoData && badge.Text != NoDataBadge && UiText.OnDataLoss(shownState) == State.OnNoData) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
 			if (act == LinkHealth.Act.RestartEngine) { TelClient.Report(Err.EngineRestart, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.EngineRestart, TelNow); await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده", stall: true); }
 			else if (act == LinkHealth.Act.Reconnect) NoDataReconnect();
 		}
@@ -1616,27 +1615,23 @@ internal sealed class MainForm : Form
 	{
 		await Exclusive(async ct =>
 		{
-			try
+			await TeardownAsync(quiet: true, keepState: true);
+			// 0.11.6 fix (مورد ۵): DNS/اینترنت مستقیم سیستم پیش از مسابقهٔ تازه برگشته باشد (قبلاً ~۲۴ ثانیه DNS_PROBE_FINISHED_NO_INTERNET)
+			if (!await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct))
+				Log(Err.Note(Err.NetNotReady, "DNS سیستم بعد از قطع هنوز جواب نمی‌دهد؛ مسابقه به هر حال شروع می‌شود"));
+			for (int attempt = 0; attempt < 6 && wantConnected; attempt++)
 			{
-				await TeardownAsync(quiet: true, keepState: true);
-				// 0.11.6 fix (مورد ۵): DNS/اینترنت مستقیم سیستم پیش از مسابقهٔ تازه برگشته باشد (قبلاً ~۲۴ ثانیه DNS_PROBE_FINISHED_NO_INTERNET)
-				if (!await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct))
-					Log(Err.Note(Err.NetNotReady, "DNS سیستم بعد از قطع هنوز جواب نمی‌دهد؛ مسابقه به هر حال شروع می‌شود"));
-				for (int attempt = 0; attempt < 6 && wantConnected; attempt++)
+				ct.ThrowIfCancellationRequested();
+				if (attempt > 0)
 				{
-					ct.ThrowIfCancellationRequested();
-					if (attempt > 0)
-					{
-						int d = LinkHealth.RetryDelayMs(attempt - 1);
-						SetState(State.Reconnecting, $"وصل نشد؛ تلاش دوباره تا {d / 1000} ثانیه دیگر ({why})");
-						await Task.Delay(d, ct);
-					}
-					await WaitForNetworkAsync(ct, force: false);
-					if (await ConnectOnce(true, ct)) return;
+					int d = LinkHealth.RetryDelayMs(attempt - 1);
+					SetState(State.Reconnecting, $"وصل نشد؛ تلاش دوباره تا {d / 1000} ثانیه دیگر ({why})");
+					await Task.Delay(d, ct);
 				}
-				wantConnected = false;
+				await WaitForNetworkAsync(ct, force: false);
+				if (await ConnectOnce(true, ct)) return;
 			}
-			finally { if (!busy) { mode.Enabled = region.Enabled = true; SetOptsEnabled(true); } } // 0.11.6 fix: قفل قطعِ keepState همیشه باز شود
+			wantConnected = false; // batch 3: no unlock step any more (chips / options are never locked)
 		});
 	}
 
@@ -1708,12 +1703,11 @@ internal sealed class MainForm : Form
 		}
 		if (t == null) { if (!quiet) SetState(State.Off, "قطع شد"); return; }
 		busy = true; stopping = true;
-		mode.Enabled = region.Enabled = false; SetOptsEnabled(false); // 0.11.6 fix: حالت/گزینه‌ها هنگام قطع هم قفل‌اند
 		if (!keepState) SetState(State.Stopping, "بستن تونل و پاک‌سازی شبکه…");
 		else ResetStats();
 		bool r = repair && NetWatch.Evaluate();
 		try { await Task.Run(() => t.Teardown(new Progress<string>(Log), r)); }
-		finally { busy = false; stopping = false; if (!keepState) { mode.Enabled = region.Enabled = true; SetOptsEnabled(true); } }
+		finally { busy = false; stopping = false; } // batch 3 (owner, Android d368676): methods / chips / menus are never locked, not even while disconnecting
 		method.Text = "";
 		if (!quiet) { SetState(State.Off, "قطع شد"); Log("قطع شد"); _ = RefreshFenixQuotaAsync(); } // مصرف همین نشست در سهمیهٔ فایرفاکس بیاید
 	}
@@ -1757,6 +1751,8 @@ internal sealed class MainForm : Form
 
 	/// <summary>Batch 1 (Android parity): why the chosen method may not connect yet (ConnectGate: Fenix / Ghostunnel sign-in, Tor bridges); null = allowed.</summary>
 	string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges, WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));
+	/// <summary>Batch 3: the connect gate is closed while idle — only the sun / power button is drawn grey (ModeSettings.SunLocked).</summary>
+	bool sunLocked;
 	/// <summary>Batch 1: while idle, the gate reason shows under the sun / power button; it goes away once the sign-in / bridge is there (never hides another error).</summary>
 	void RefreshGate()
 	{
@@ -1765,6 +1761,9 @@ internal sealed class MainForm : Form
 		bool showingGate = errLine.Visible && ConnectGate.IsGateText(errLine.Text);
 		if (g != null && (!errLine.Visible || showingGate)) ShowError(g);
 		else if (g == null && showingGate) ShowError(null);
+		// batch 3 (owner): a closed gate greys ONLY the sun / power button (reason under it); methods, chips and menus are never greyed by it
+		sunLocked = ModeSettings.SunLocked(g, shownState == State.Off && tunnel == null && !busy);
+		if (power != null && power.Locked != sunLocked) { power.Locked = sunLocked; power.Invalidate(); }
 		SyncOrbit();
 	}
 
@@ -1815,6 +1814,10 @@ internal sealed class MainForm : Form
 			// 0.12.0-free-route: also when a manual exit of this mode is «کانفیگ رایگان» (its country is the same setting)
 			bool freeExit = RouteSlots(m).Any(x => Methods.Route(x.Route) == Methods.FreeRoute)
 				|| (m == Mode.Outline && Methods.OutlineBranch == Methods.FreeRoute) || (m == Mode.Direct && Methods.DirectBranch == Methods.FreeRoute);
+			// batch 3: sections from ModeSettings (own section + «کانفیگ رایگان» / Ghostunnel when an exit goes through them)
+			var routeIds = RouteSlots(m).Select(x => Methods.Route(x.Route)).ToList();
+			if (m == Mode.Outline) routeIds.Add(Methods.OutlineBranch); else if (m == Mode.Direct) routeIds.Add(Methods.DirectBranch);
+			var secs = ModeSettings.Sections(m, routeIds);
 			freeShown = freeCombo != null && (m == Mode.Free || freeExit);
 			if (freeShown)
 			{
@@ -1824,7 +1827,7 @@ internal sealed class MainForm : Form
 			}
 			if (freeCombo != null) freeLbl.Visible = freeCombo.Visible = freeDesc.Visible = freeShown;
 			// 0.13.0-tor / 0.13.0-fenix: their own rows only in their own mode
-			torShown = torCombo != null && m == Mode.Tor;
+			torShown = torCombo != null && secs.Contains(ModeSettings.Tor);
 			if (torShown)
 			{
 				var ts = Methods.Find(TorPlan.Transports, Methods.TorTransport);
@@ -1833,7 +1836,7 @@ internal sealed class MainForm : Form
 			}
 			torBrShown = torShown && (Methods.TorTransport == "manual" || Methods.TorTransport == "webtunnel");
 			if (torCombo != null) { torLbl.Visible = torCombo.Visible = torDesc.Visible = torShown; torBrLbl.Visible = torBridges.Visible = torBrShown; }
-			fxShown = fxLogin != null && m == Mode.Fenix;
+			fxShown = fxLogin != null && secs.Contains(ModeSettings.Fenix);
 			if (fxShown)
 			{
 				var accts = FenixNet.AccountList; var active = accts.FirstOrDefault(a => a.Id == FenixNet.ActiveId);
@@ -1848,7 +1851,7 @@ internal sealed class MainForm : Form
 				_ = LoadFenixCountriesAsync();
 			}
 			if (fxLogin != null) fxLbl.Visible = fxLogin.Visible = fxDesc.Visible = fxCountryLbl.Visible = fxCountry.Visible = fxCountryDesc.Visible = fxAcctLbl.Visible = fxAcct.Visible = fxBtnLbl.Visible = fxQuota.Visible = fxRemove.Visible = fxShown;
-			ghShown = ghLogin != null && m == Mode.Ghostunnel;
+			ghShown = ghLogin != null && secs.Contains(ModeSettings.Ghost);
 			if (ghShown)
 			{
 				bool inn = GhostNet.SignedIn; ghLogin.Text = inn ? "خروج از حساب Ghostunnel" : GhostPlan.SignInButton;
@@ -1862,7 +1865,7 @@ internal sealed class MainForm : Form
 			if (ghLogin != null) ghLbl.Visible = ghLogin.Visible = ghDesc.Visible = ghCountryLbl.Visible = ghCountry.Visible = ghCountryDesc.Visible = ghTransportLbl.Visible = ghTransport.Visible = ghTransportDesc.Visible = ghQuotaLbl.Visible = ghQuota.Visible = ghShown;
 			// batch 2: Windscribe / Proton rows only in their own mode (Android ModeUiPlan.sectionFor)
 			var ws = WgConfig.Source.For(m);
-			wgShown = wgSite != null && ws != null;
+			wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);
 			if (wgShown)
 			{
 				var cfgs = WgStore.Configs(ws);
@@ -1989,11 +1992,10 @@ internal sealed class MainForm : Form
 		Log(WgConfig.ImportedText(s, n, n < 0 ? WgConfig.FirstProblem(s, l) : null));
 		UpdateRegion();
 	}
-	/// <summary>Batch 2: forget every stored config of this source (Android «حذف همهٔ کانفیگ‌های …», confirmed; only while disconnected).</summary>
+	/// <summary>Batch 2: forget every stored config of this source (Android «حذف همهٔ کانفیگ‌های …», confirmed). Batch 3: any time, connected too (owner rule: menus never locked).</summary>
 	void WgClear()
 	{
 		var s = WgSrc; if (s == null) return;
-		if (tunnel != null || busy) { Log("برای تغییر تنظیمات اول اتصال را قطع کنید"); return; }
 		int n = WgStore.Count(s); if (n == 0) return;
 		if (MessageBox.Show(this, $"همهٔ کانفیگ‌های {s.Title} ({n} کانفیگ) حذف شوند؟", "حذف کانفیگ‌ها", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading) != DialogResult.Yes) return;
 		WgStore.Clear(s); Log("کانفیگ‌های " + s.Title + " حذف شدند"); UpdateRegion();
@@ -2080,7 +2082,41 @@ internal sealed class MainForm : Form
 		Methods.SetRoute(key, i > 0 ? Regions[i].Code : "");
 		Methods.Save();
 	}
-	void SetOptsEnabled(bool on) { if (optBranch == null) return; foreach (var c in new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo).Append(torBridges).Append(fxLogin).Append(fxCountry).Append(fxAcct).Append(fxQuota).Append(fxRemove).Append(ghLogin).Append(ghCountry).Append(ghTransport).Append(ghQuota).Append(wgCountry).Append(wgSite).Append(wgFile).Append(wgPaste).Append(wgClear).Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0])) if (c != null) c.Enabled = on; }
+	/// <summary>Batch 3: the method of the current / last tunnel (−1 = none yet), for the header (ModeSettings.HeaderTitle).</summary>
+	int tunnelMode = -1;
+	/// <summary>
+	/// Batch 3 (owner, Android d368676): one entry for planet and chip picks. Methods are never disabled. Picking the selected planet toggles its
+	/// settings drawer; picking another selects it and opens ITS settings (ModeSettings.HasSettings). While connecting / connected
+	/// (ModeSettings.OnPick): an open gate switches cleanly (the current flow is cancelled / torn down inside Exclusive, then the new method
+	/// connects); a closed gate (sign-in / bridge / config missing) keeps the current connection — Ghostunnel / Fenix sign-in needs a non-Iranian
+	/// exit — and says why the new method cannot connect yet.
+	/// </summary>
+	async Task PickMethod(int m, bool drawer)
+	{
+		if (mode == null || m < 0 || m >= mode.Items.Count) return;
+		bool same = mode.SelectedIndex == m, has = ModeSettings.HasSettings((Mode)m);
+		bool live = wantConnected && !stopping && (tunnel != null || busy || flowCts != null);
+		if (same)
+		{
+			if (!drawer) return;
+			drawerOn = !drawerOn && has; if (!has) Log("این روش تنظیم جداگانه ندارد");
+			Layout2(); return;
+		}
+		if (drawer) drawerOn = has;
+		mode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings
+		string label = OrbitMath.Planets.FirstOrDefault(x => x.Mode == m).Label, gate = Gate();
+		switch (ModeSettings.OnPick(false, live, gate == null))
+		{
+			case ModeSettings.PickAction.Switch:
+				Log("روش «" + label + "» انتخاب شد؛ اتصال فعلی قطع و با این روش وصل می‌شود");
+				wantConnected = true; ShowError(null);
+				await Exclusive(ct => ConnectLoop(false, ct));
+				break;
+			case ModeSettings.PickAction.SelectKeep:
+				Log("روش «" + label + "» انتخاب شد ولی هنوز وصل نمی‌شود: " + gate + " — اتصال فعلی ماند (ورود به حساب از همین اتصال می‌رود)؛ بعد از آماده شدن، خورشید را بزنید");
+				break;
+		}
+	}
 	bool loading;
 	void LoadSettings()
 	{
@@ -2261,6 +2297,8 @@ internal sealed class PowerOrb : Button
 {
 	internal enum Look { Off, Busy, On, Warn }
 	internal Look Mode = Look.Off;
+	/// <summary>Batch 3: connect gate closed — drawn grey (still clickable: the click shows the reason).</summary>
+	internal bool Locked;
 	readonly System.Windows.Forms.Timer anim = new() { Interval = 33 };
 	float angle, pulse;
 	public PowerOrb()
@@ -2316,7 +2354,7 @@ internal sealed class PowerOrb : Button
 					g.DrawArc(p, ring, angle, 120);
 		}
 		// آیکون پاور
-		Color ic = lit ? Color.White : Mode == Look.Busy ? Theme.Indigo : Theme.Dim;
+		Color ic = lit ? Color.White : Mode == Look.Busy ? Theme.Indigo : Locked ? Color.FromArgb(110, Theme.Dim) : Theme.Dim;
 		int cx = Width / 2, cy = Height / 2 - 14;
 		var icon = new Rectangle(cx - 20, cy - 20, 40, 40);
 		using (var pen = new Pen(ic, 4.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })

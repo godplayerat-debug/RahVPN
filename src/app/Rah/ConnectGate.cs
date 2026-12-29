@@ -28,3 +28,56 @@ internal static class ConnectGate
 	/// <summary>Is this line one of the gate reasons (so the form can clear it once the gate opens, and never hide another error)?</summary>
 	internal static bool IsGateText(string s) => s == FenixText || s == GhostText || s == TorText || s == WindscribeText || s == ProtonText;
 }
+
+/// <summary>
+/// Batch 3 (owner field log 2026-12-28: tapping the Windscribe planet while connected logged «این روش تنظیم جداگانه ندارد» and showed an empty
+/// dark drawer — the Windscribe/Proton rows were never moved into the drawer). Every selectable method maps to its own settings section; only
+/// Auto and «خروجی غیرایرانی» truly have none. A route that goes through «کانفیگ رایگان» or Ghostunnel (WARP / Outline / Direct / Hybrid exits —
+/// the «supported methods» lists, Methods.*Routes) also opens that method's section, so Ghostunnel's sign-in / protocol / country are reachable
+/// wherever Ghostunnel is offered. Android ModeUiPlan.sectionFor has the account sections; Windows adds the route / region / option sections.
+/// </summary>
+internal static class ModeSettings
+{
+	internal const string None = "none", Routes = "routes", Region = "region", Opts = "opts", Free = "free", Tor = "tor", Fenix = "fenix", Ghost = "ghost", Wg = "wg";
+	internal static string SectionFor(Mode m) => m switch
+	{
+		Mode.WireGuard or Mode.Masque or Mode.Hybrid => Routes,
+		Mode.Psiphon => Region,
+		Mode.Outline or Mode.Direct => Opts,
+		Mode.Free => Free,
+		Mode.Tor => Tor,
+		Mode.Fenix => Fenix,
+		Mode.Ghostunnel => Ghost,
+		Mode.Windscribe or Mode.Proton => Wg,
+		_ => None, // Auto, Foreign
+	};
+	/// <summary>Sections the drawer shows for mode m whose exits / branches are routeIds: its own, plus «کانفیگ رایگان» / Ghostunnel when an exit goes through them.</summary>
+	internal static System.Collections.Generic.List<string> Sections(Mode m, System.Collections.Generic.IEnumerable<string> routeIds)
+	{
+		var l = new System.Collections.Generic.List<string>();
+		var own = SectionFor(m); if (own != None) l.Add(own);
+		foreach (var id in routeIds ?? new string[0])
+		{
+			if (id == Methods.FreeRoute && !l.Contains(Free)) l.Add(Free);
+			if (id == GhostPlan.Id && !l.Contains(Ghost)) l.Add(Ghost);
+		}
+		return l;
+	}
+	internal static bool HasSettings(Mode m) => SectionFor(m) != None;
+	/// <summary>
+	/// Owner rule (batch 3, Android d368676): methods, chips and menus are never disabled — not while connecting, connected or disconnecting; only the
+	/// connect button is gated. What a pick does: the selected method again → its settings drawer opens / closes; another method while idle (or while
+	/// disconnecting) → selected; while connecting / connected (live) → Switch when its gate is open (the old connection goes, the new method
+	/// connects), SelectKeep when it is closed (the current connection stays: Ghostunnel / Fenix sign-in needs a non-Iranian exit).
+	/// </summary>
+	internal enum PickAction { ToggleDrawer, Select, Switch, SelectKeep }
+	internal static PickAction OnPick(bool same, bool live, bool gateOpen) =>
+		same ? PickAction.ToggleDrawer : !live ? PickAction.Select : gateOpen ? PickAction.Switch : PickAction.SelectKeep;
+	/// <summary>Sun / power button greyed only while idle with a closed gate; never while connecting / connected (it is the cancel / disconnect button then).</summary>
+	internal static bool SunLocked(string gate, bool idle) => gate != null && idle;
+	/// <summary>Header title while connected: the connected method, plus the selected method when it differs (a pick whose gate is closed keeps the
+	/// current connection: PickAction.SelectKeep) — field: header «Ghostunnel» while the Windscribe planet was the selected one, nothing said which was which.</summary>
+	internal static string HeaderTitle(string connectedMethod, int connectedMode, int selectedMode, string selectedLabel) =>
+		string.IsNullOrEmpty(connectedMethod) ? "" : connectedMode >= 0 && selectedMode != connectedMode && !string.IsNullOrEmpty(selectedLabel)
+			? connectedMethod + " • اتصال بعدی: " + selectedLabel : connectedMethod;
+}

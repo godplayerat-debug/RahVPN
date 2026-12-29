@@ -176,6 +176,8 @@ internal static class FenixNet
 			: $"⚠ VPN فایرفاکس: سهمیهٔ {a.Label} خوانده نشد — {Err.Note(errCode, FenixPlan.Text(errCode))}");
 	}
 
+	/// <summary>Batch 3: full exception text of the last PassAsync network failure (E184), for the log (the renewal log line said only E184); null = none.</summary>
+	internal static volatile string LastErrorDetail;
 	/// <summary>
 	/// A fresh proxy pass (GET /api/v1/fpn/token). A rejected access token (401/403) is refreshed once (403: the free allowance is switched on
 	/// again too); still 401 → signed out (E180), 403 → E181, 429 → E182 (quota), 406 twice → E186. Never opens a browser page.
@@ -184,6 +186,7 @@ internal static class FenixNet
 	{
 		try
 		{
+			LastErrorDetail = null;
 			var (access, code) = await AccessAsync(false, ct, accountId);
 			if (access == null) return (null, code);
 			for (int attempt = 0; ; attempt++)
@@ -212,7 +215,7 @@ internal static class FenixNet
 			}
 		}
 		catch (CheckNeeded) { return (null, FenixPlan.BrowserCheck); }
-		catch (Exception e) when (!(e is OperationCanceledException)) { return (null, FenixPlan.ServerErr); }
+		catch (Exception e) when (!(e is OperationCanceledException)) { LastErrorDetail = GhostPlan.ExceptionText(e); return (null, FenixPlan.ServerErr); }
 	}
 
 	/// <summary>Fastly servers from Firefox's Remote Settings (cached copy when the fetch fails).</summary>

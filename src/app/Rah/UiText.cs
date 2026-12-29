@@ -47,7 +47,7 @@ internal static class UiText
 	}
 
 	/// <summary>0.11.6 fix (مورد ۶): وضعیت رابط و ظاهر نشان وضعیت/دکمه — جدا از فرم تا آزمون واحد داشته باشد.</summary>
-	internal enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork, OnNoData }
+	internal enum State { Off, Connecting, On, Reconnecting, Stopping, NoNetwork, OnNoData, Verifying }
 	internal enum Tone { Neutral, Amber, Green, Red }
 	internal const string NoDataBadge = "● متصل ولی داده رد نمی‌کند";
 	/// <summary>
@@ -62,12 +62,22 @@ internal static class UiText
 		State.NoNetwork => ("● منتظر شبکه", Tone.Amber, "لغو"),
 		State.On => ("● متصل", Tone.Green, "قطع"),
 		State.OnNoData => (NoDataBadge, Tone.Red, "قطع"),
+		State.Verifying => ("● آزمون عبور داده", Tone.Amber, "قطع"),
 		_ => ("● وصل نیست", Tone.Neutral, "اتصال"),
 	};
 	/// <summary>
 	/// کارت خروجی، مدت اتصال و سرعت در این حالت می‌مانند؟ 0.11.6 fix (مورد ۶): «در حال قطع» هم نگه می‌دارد — قبلاً همان لحظهٔ کلیک
 	/// قطع «— / 00:00:00» می‌شد در حالی که تونل هنوز بسته نشده بود؛ حالا تا پایان پاک‌سازی (حالت «وصل نیست»).
 	/// </summary>
+	/// <summary>
+	/// 0.13.0 field fix: «متصل» only after a passed data check. A tunnel kept without a passed check (TunGate.KeepLast / StartedNoData)
+	/// starts in Verifying (amber, not connected, no timer); the first passing probe (LinkHealth ShowOk) makes it On.
+	/// </summary>
+	internal static State AfterTunnel(bool startedNoData) => startedNoData ? State.Verifying : State.On;
+	/// <summary>Data lost: red «connected but no data» only after a verified On; still unverified stays Verifying.</summary>
+	internal static State OnDataLoss(State cur) => cur == State.Verifying ? State.Verifying : State.OnNoData;
+	/// <summary>Counts as connected (orbit/sun look, timer): On and OnNoData only, never before a passed data check.</summary>
+	internal static bool ShowsConnected(State s) => s == State.On || s == State.OnNoData;
 	internal static bool KeepsStats(State s) => s == State.On || s == State.OnNoData || s == State.Stopping;
 
 	/// <summary>

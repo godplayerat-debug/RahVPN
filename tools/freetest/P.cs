@@ -541,7 +541,8 @@ namespace Rah
 			Ok("ui: country row only in this mode", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || freeExit);") && mf.Contains("if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc);"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));
-			Ok("ui: locked while connecting", mf.Contains("new Control[] { optBranch, optStrat, optDns }.Append(freeCombo).Append(torCombo)"));
+			// batch 3 (owner rule, Android d368676): menus are never locked, not even while connecting / connected (was: locked while connecting)
+			Ok("ui: free-config list never locked (only the connect button is gated)", !mf.Contains("SetOptsEnabled(") && !mf.Contains("freeCombo.Enabled = false") && mf.Contains("freeCombo"));
 			Ok("ui: «خودکار» first in the list", mf.Contains("new[] { new Opt(\"\", FreeConfig.Title(\"\"),"));
 			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:"));
 			Ok("ui: source + licence named in the log", mf.Contains("منبع github.com/{FreeConfig.Repo} (MIT)"));

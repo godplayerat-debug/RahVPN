@@ -31,13 +31,92 @@ internal static class GhostPlan
 		new("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین", "فقط REALITY (TCP/443)"),
 		new("amneziawg", "فقط AmneziaWG", "WireGuard مبهم‌سازی‌شده روی UDP", "فقط AmneziaWG (UDP)"),
 		new("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP", "فقط WireGuard (UDP)"),
-		new(DirectReality, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ API و تونل بدون WARP/سایفون/فینیکس", "REALITY مستقیم، بدون واسط"),
+		new(DirectReality, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ فقط دادهٔ تونل مستقیم است و API از واسط می‌رود", "REALITY مستقیم (API از واسط)"),
 	};
-	/// <summary>0.13.0 (owner 2026-12-27): REALITY straight from the user's own network, no uplink (API + tunnel dialed directly).</summary>
+	/// <summary>0.13.0 (owner 2026-12-27): REALITY tunnel straight from the user's own network. Batch 3 (Android d72f5f2): only the tunnel DATA is
+	/// direct; the API still rides an intermediate (it is filtered directly in Iran: field log 2026-12-28 11:26 «REALITY مستقیم، بدون واسط» →
+	/// SocketException → E191, while Auto via the fenix intermediate connected in 9 s).</summary>
 	internal const string DirectReality = "reality-direct";
 	internal static bool IsDirect(string pref) => NormalizeTransport(pref) == DirectReality;
-	/// <summary>SOCKS uplink port the Ghostunnel API + tunnel go through; 0 = direct (REALITY مستقیم).</summary>
-	internal static int UplinkFor(string pref, int uplinkPort) => IsDirect(pref) ? 0 : uplinkPort;
+	/// <summary>SOCKS uplink port for Ghostunnel API calls: always the intermediate when there is one, REALITY-direct included. 0 = no uplink.</summary>
+	internal static int ApiUplinkFor(string pref, int uplinkPort) => uplinkPort;
+	/// <summary>SOCKS uplink port the tunnel data is dialed through; 0 = direct (REALITY مستقیم).</summary>
+	internal static int TunnelUplinkFor(string pref, int uplinkPort) => IsDirect(pref) ? 0 : uplinkPort;
+	/// <summary>REALITY-direct: the intermediate is only needed for the API calls, so the built tunnel does not depend on it (Windows keeps it
+	/// only while it carries the tunnel data).</summary>
+	internal static bool KeepUplinkAfterBuild(string pref) => !IsDirect(pref);
+	/// <summary>Server list to use: the fresh API list when it arrived, else the cached list (no intermediate in direct mode, or a transient API failure).</summary>
+	internal static List<Server> ChooseServers(List<Server> fresh, string cachedJson) => fresh != null && fresh.Count > 0 ? fresh : ParseServers(cachedJson);
+	/// <summary>E191 text for the path actually used, so the log never claims an uplink that was not there.</summary>
+	internal static string ApiDownText(bool direct, bool hasUplink) =>
+		direct && hasUplink ? "API ‏Ghostunnel از داخل واسط جواب نداد (تونل REALITY مستقیم است؛ واسط API قطع یا فیلتر است)"
+		: direct ? "API ‏Ghostunnel مستقیم جواب نداد (در ایران فیلتر است و واسطی برای API وصل نشد)"
+		: !hasUplink ? "API ‏Ghostunnel مستقیم جواب نداد (فیلتر است؛ اول RahVPN یا یک VPN با خروجی غیرایرانی را وصل کنید)"
+		: "API ‏Ghostunnel از داخل واسط جواب نداد (فیلتر یا واسط قطع است)";
+	/// <summary>
+	/// Batch 3 (field 284043c, Ghostunnel Auto: one E301 with ~8 s outage that healed by itself; cause not provable from the log): the E301 line says
+	/// which intermediate carries the tunnel, whether its engine is alive, and — when it was restarted for a new Fenix pass within ChainSwapRecentSec —
+	/// how long ago. "" = no intermediate (REALITY-direct / other methods).
+	/// </summary>
+	internal const int ChainSwapRecentSec = 120;
+	internal static string ChainNote(string upName, bool upAlive, double? swapAgoSec)
+	{
+		if (string.IsNullOrEmpty(upName)) return "";
+		var s = " • واسط " + upName + (upAlive ? ": موتور زنده" : ": موتور بسته شده");
+		if (swapAgoSec.HasValue && swapAgoSec.Value >= 0 && swapAgoSec.Value <= ChainSwapRecentSec)
+			s += $"، {swapAgoSec.Value:0} ثانیه پیش برای بلیت تازهٔ فایرفاکس دوباره اجرا شد";
+		return s;
+	}
+	/// <summary>Full exception for the log: type + message (+ the first inner exception), never the bare type ("SocketException" taught us).</summary>
+	internal static string ExceptionText(Exception e)
+	{
+		if (e == null) return "";
+		static string One(Exception x) { var m = (x.Message ?? "").Replace("\r", " ").Replace("\n", " ").Trim(); return x.GetType().Name + (m.Length > 0 ? ": " + (m.Length > 200 ? m.Substring(0, 200) : m) : ""); }
+		var s = One(e);
+		var inner = e.InnerException;
+		if (inner != null && inner.Message != e.Message) s += " ← " + One(inner);
+		if (e is System.Net.Sockets.SocketException se) s += " (" + se.SocketErrorCode + ")";
+		else if (inner is System.Net.Sockets.SocketException ise) s += " (" + ise.SocketErrorCode + ")";
+		return s;
+	}
+	/// <summary>
+	/// Batch 3: HTTP/1.1 response bytes (chunked or not) → (status, UTF-8 body). Chunk sizes are BYTE counts, so the body is cut and joined as bytes
+	/// and decoded once at the end (was GhostNet.ParseHttp on the decoded string: chunks cut by chars, which corrupted multi-byte UTF-8 — Persian /
+	/// emoji city names — and could throw on a short last chunk). Chunk extensions («;name=value») are ignored; a bad / zero size ends the body.
+	/// </summary>
+	internal static (int St, string Body) ParseHttp(byte[] raw)
+	{
+		if (raw == null || raw.Length == 0) return (0, "");
+		int he = Find(raw, 0, 13, 10, 13, 10);
+		if (he < 0) return (0, "");
+		string head = Encoding.ASCII.GetString(raw, 0, he);
+		int sp = head.IndexOf(' ');
+		if (sp < 0 || head.Length < sp + 4 || !int.TryParse(head.Substring(sp + 1, 3), out int st)) return (0, "");
+		int bs = he + 4;
+		if (!head.ToLowerInvariant().Contains("transfer-encoding: chunked")) return (st, Encoding.UTF8.GetString(raw, bs, raw.Length - bs));
+		var body = new System.IO.MemoryStream();
+		int i = bs;
+		while (i < raw.Length)
+		{
+			int eol = Find(raw, i, 13, 10); if (eol < 0) break;
+			string size = Encoding.ASCII.GetString(raw, i, eol - i); int semi = size.IndexOf(';'); if (semi >= 0) size = size.Substring(0, semi);
+			if (!int.TryParse(size.Trim(), System.Globalization.NumberStyles.HexNumber, null, out int len) || len <= 0) break;
+			int from = eol + 2, n = Math.Min(len, raw.Length - from);
+			if (n <= 0) break;
+			body.Write(raw, from, n);
+			i = from + len + 2;
+		}
+		return (st, Encoding.UTF8.GetString(body.ToArray()));
+	}
+	static int Find(byte[] a, int from, params byte[] pat)
+	{
+		for (int i = Math.Max(0, from); i + pat.Length <= a.Length; i++)
+		{
+			int k = 0; while (k < pat.Length && a[i + k] == pat[k]) k++;
+			if (k == pat.Length) return i;
+		}
+		return -1;
+	}
 	internal static string NormalizeTransport(string v) => TransportOptions.Any(o => o.Id == (v ?? "").Trim().ToLowerInvariant()) ? (v ?? "").Trim().ToLowerInvariant() : "auto";
 	internal static string[] TransportOrderFor(string pref)
 	{
@@ -54,7 +133,7 @@ internal static class GhostPlan
 		Quota => "سهمیهٔ ماهانهٔ Ghostunnel تمام شده است (رایگان: ۱۰ گیگابایت)",
 		DeviceLimit => "همهٔ اتصال‌های پلن Ghostunnel در حال استفاده‌اند",
 		NoServer => "سرور Ghostunnel در دسترس نیست",
-		ApiDown => "API ‏Ghostunnel از داخل واسط جواب نداد (فیلتر یا واسط قطع است)",
+		ApiDown => "API ‏Ghostunnel جواب نداد (فیلتر یا واسط قطع است)",
 		TransportDown => "اتصال Ghostunnel برقرار نشد",
 		Premium => "این لوکیشن Ghostunnel پولی است",
 		TwoFactor => "کد تأیید دومرحله‌ای Ghostunnel لازم است",

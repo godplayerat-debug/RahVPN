@@ -127,7 +127,7 @@ internal static class Err
 		[GhostQuota] = "سهمیهٔ Ghostunnel تمام شده است",
 		[GhostDeviceLimit] = "اتصال‌های Ghostunnel پر است",
 		[GhostNoServer] = "سرور Ghostunnel در دسترس نیست",
-		[GhostApiDown] = "API ‏Ghostunnel از داخل واسط جواب نداد",
+		[GhostApiDown] = "API ‏Ghostunnel جواب نداد (فیلتر یا واسط قطع است)",
 		[GhostTransport] = "اتصال Ghostunnel برقرار نشد",
 		[GhostPremium] = "لوکیشن Ghostunnel پولی است",
 		[GhostTwoFactor] = "کد دومرحله‌ای Ghostunnel لازم است",

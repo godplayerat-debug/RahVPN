@@ -463,6 +463,17 @@ namespace Rah { static class P {
 				&& !new[] { UiText.State.Off, UiText.State.Connecting, UiText.State.Reconnecting, UiText.State.Stopping, UiText.State.NoNetwork, UiText.State.On }.Any(x => UiText.Look(x).Tone == UiText.Tone.Red));
 			Ok("waiting for the network no longer says «قطع»", !UiText.Look(UiText.State.NoNetwork).Badge.Contains("قطع"));
 			Ok("REPRO disconnect keeps exit card/timer until teardown finished (0.11.3 cleared them on click)", UiText.KeepsStats(UiText.State.Stopping) && UiText.KeepsStats(UiText.State.On) && UiText.KeepsStats(UiText.State.OnNoData) && !UiText.KeepsStats(UiText.State.Off) && !UiText.KeepsStats(UiText.State.Connecting));
+			// 0.13.0 field fix: «متصل» only after a passed data check (Windows showed «وصل، بدون داده» as connected right after the tunnel came up)
+			Ok("REPRO tunnel kept without a passed data check starts Verifying, not connected", UiText.AfterTunnel(true) == UiText.State.Verifying && !UiText.ShowsConnected(UiText.AfterTunnel(true)) && UiText.AfterTunnel(false) == UiText.State.On);
+			Ok("Verifying is amber «آزمون عبور داده», button «قطع», no timer/exit card", UiText.Look(UiText.State.Verifying).Tone == UiText.Tone.Amber && UiText.Look(UiText.State.Verifying).Badge.Contains("آزمون عبور داده")
+				&& !UiText.Look(UiText.State.Verifying).Badge.Contains("متصل") && UiText.Look(UiText.State.Verifying).Button == "قطع" && !UiText.KeepsStats(UiText.State.Verifying));
+			Ok("only On / OnNoData show connected", UiText.ShowsConnected(UiText.State.On) && UiText.ShowsConnected(UiText.State.OnNoData)
+				&& !new[] { UiText.State.Off, UiText.State.Connecting, UiText.State.Reconnecting, UiText.State.Stopping, UiText.State.NoNetwork, UiText.State.Verifying }.Any(UiText.ShowsConnected));
+			Ok("data loss: red «no data» only after a verified On; unverified stays Verifying", UiText.OnDataLoss(UiText.State.On) == UiText.State.OnNoData && UiText.OnDataLoss(UiText.State.Verifying) == UiText.State.Verifying);
+			{
+				var lh = new LinkHealth(); lh.Begin(true, TimeSpan.Zero);
+				Ok("first passing probe after a kept-without-data start reports ShowOk (Verifying → On)", lh.Probe(true, TimeSpan.FromSeconds(2), true) == LinkHealth.Act.ShowOk);
+			}
 			Ok("REPRO hybrid exit card says Google/YouTube go direct; other modes no note", UiText.ExitNote(true) == "گوگل/یوتیوب: مستقیم" && UiText.ExitNote(false) == null);
 			Ok("REPRO Nordic cross flags cropped around the cross (Finland looked cut off on the left)", UiText.FlagFocusX("FI") < 0.4f && UiText.FlagFocusX("se") < 0.4f && UiText.FlagFocusX("DE") == 0.5f && UiText.FlagFocusX(null) == 0.5f);
 			// Hybrid + WARP از داخل Psiphon + کشور + بخش مستقیم: محتوا 835 پیکسل، ناحیهٔ کاری کاربر 816 (حداکثر پنجره 800)
@@ -486,6 +497,9 @@ namespace Rah { static class P {
 				Ok("forced stop runs the DNS/route cleanup", eng.Contains("if (step == TunTeardown.Step.DnsCleanup)") && eng.Contains("CleanupDns();"));
 			}
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
+			Ok("wiring: connect → UiText.AfterTunnel, data loss → UiText.OnDataLoss, orbit → UiText.ShowsConnected",
+				mf.Contains("if (UiText.AfterTunnel(t0.StartedNoData) == State.Verifying) SetState(State.Verifying,") && mf.Contains("UiText.OnDataLoss(shownState) == State.OnNoData) SetState(State.OnNoData,")
+				&& mf.Contains("bool on = UiText.ShowsConnected(st);") && !mf.Contains("if (t0.StartedNoData) SetState(State.OnNoData"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
 			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter (with backlog; wire bytes count as tunnel traffic)", mf.Contains("health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);") && mf.Contains("meter.Next(tRx, tTx,") && mf.IndexOf("meter.Next(tRx, tTx,") < mf.IndexOf("health.Traffic(Math.Max(tRx, dRx)") && mf.Contains("meter.Reset();") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
 			Ok("status pill and button from UiText.Look; stats kept per UiText.KeepsStats; hybrid exit note set on connect",
@@ -493,8 +507,12 @@ namespace Rah { static class P {
 			Ok("layout: squeeze via UiText.Squeeze; details dock via UiText.DockLeft (no separate log window)", mf.Contains("UiText.Squeeze(Arrange(0, false) + FooterH, avail)") && mf.Contains("UiText.DockLeft(Left, Width, LogW") && !mf.Contains("logWin"));
 			Ok("subtitle goes through UiText.Isolate; connecting text from UiText.Connecting", mf.Contains("info.Text = UiText.Isolate(sub);") && mf.Contains("UiText.Connecting(over ?? (Mode)Math.Max(0, mode.SelectedIndex))") && !mf.Contains("State.Connecting, \"همهٔ روش‌ها هم‌زمان امتحان می‌شوند…\""));
 			{
-				int iTd = mf.IndexOf("async Task TeardownAsync("), iLock = mf.IndexOf("mode.Enabled = region.Enabled = false; SetOptsEnabled(false); // 0.11.6 fix", iTd);
-				Ok("REPRO mode chips/options locked while disconnecting too (were only locked while connecting)", iTd > 0 && iLock > iTd && iLock < mf.IndexOf("t.Teardown(", iTd));
+				int iTd = mf.IndexOf("async Task TeardownAsync("), iRun = mf.IndexOf("t.Teardown(", iTd);
+				// batch 3 (owner rule, Android d368676): chips / options are never locked — not while disconnecting either (0.11.6 locked them here);
+				// the busy / stopping flags still serialise the flows (Exclusive), and the unlock in finally is gone with the lock
+				string td = iTd > 0 && iRun > iTd ? mf.Substring(iTd, iRun - iTd) : "";
+				Ok("disconnect: busy + stopping set before the teardown runs; chips / options stay usable (no lock, owner rule batch 3)",
+					td.Contains("busy = true; stopping = true;") && !td.Contains("Enabled = false") && !td.Contains("SetOptsEnabled(") && !mf.Contains("SetOptsEnabled(false)"));
 			}
 			Ok("ping: engine methods and Hybrid measured over HTTPS, watchdog does not wait for it", mf.Contains("Latency.MeasureAsync(gen, url: PingUrl())") && mf.Contains("Latency.UrlFor(tunnel?.Active?.Outline == true, tunnel?.Active?.Hybrid == true)") && !mf.Contains("int ms = await Latency.MeasureAsync(gen);"));
 			Ok("hybrid: WARP engines that exit while warming are started again (0.11.5: only after «connected»)", eng.Contains("if (Hybrid) foreach (var wn in RespawnDeadWarps())"));

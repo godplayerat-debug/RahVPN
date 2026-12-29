@@ -397,8 +397,11 @@ namespace Rah
 			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\" };") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port)") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
-			Ok("engines ghost REALITY direct skips the uplinks", eng.Contains("int gup = GhostPlan.UplinkFor(Methods.GhostTransport, ghostUplinkPort);")
-				&& eng.Contains("if (gup > 0 || ghostDirect)") && eng.Contains("await GhostNet.ConnectAsync(gup, FreeLog, ct, Port)"));
+			Ok("engines ghost REALITY direct: intermediates still race for the API; tunnel built direct, API-only intermediate dropped after the build",
+				eng.Contains("int gup = ghostUplinkPort;") && eng.Contains("if (gup > 0)\n") && !eng.Contains("if (gup > 0 || ghostDirect)") && eng.Contains("await GhostNet.ConnectAsync(gup, FreeLog, ct, Port)")
+				&& eng.Contains("else if (GhostPlan.KeepUplinkAfterBuild(Methods.GhostTransport))") && eng.Contains("await GhostNet.ConnectAsync(winner?.Port ?? 0, FreeLog, ct, Port);\n\t\t\t// REALITY-direct: the intermediate was needed for the API only; the tunnel no longer depends on it\n\t\t\tapiOnly?.Dispose();")
+				&& eng.Contains("if (!ghostDirect || ct.IsCancellationRequested) { Why = Err.Note(Err.GhostApiDown, \"هیچ واسطی برای رسیدن به Ghostunnel وصل نشد\"); return false; }")
+				&& !eng.Contains("Ghostunnel: REALITY مستقیم، بدون واسط\""));
 			Ok("engines tor pt failure fast", eng.Contains("TorPlan.PtFailed(ln)") && eng.Contains("if (ptErr != null)"));
 			Ok("workflow tor live bootstrap", wf.Contains("./tools/torlive.ps1") && Src(root, "tools/torlive.ps1").Contains("-WorkingDirectory $tordir"));
 			Ok("engines fenix", eng.Contains("if (m == Mode.Fenix)") && eng.Contains("RunFenixAsync(ct)") && eng.Contains("FenixPlan.XrayConfig("));
@@ -485,10 +488,13 @@ namespace Rah
 				&& GhostPlan.SignInError(401, "{\"code\":\"two_factor_required\",\"two_factor_required\":true}").Contains("دومرحله‌ای"));
 			Ok("ghost optional fields never throw", GhostPlan.ParseServers("{\"data\":[{\"id\":1,\"allowed\":true,\"available\":true,\"transports\":[{\"protocol\":\"reality\"}]}]}").Count == 1
 				&& GhostPlan.QuotaText("{}") == null && GhostPlan.ParseTunnel("{}") == null && GhostPlan.RealityOutbound("{}") == null && GhostPlan.WireGuardOutbound("{}", "k") == null);
-			Ok("ghost wiring", eng.Contains("if (m == Mode.Ghostunnel)") && eng.Contains("RunGhostAsync(ct)") && eng.Contains("GhostNet.ConnectAsync(winner.Port")
+			Ok("ghost wiring", eng.Contains("if (m == Mode.Ghostunnel)") && eng.Contains("RunGhostAsync(ct)") && eng.Contains("GhostNet.ConnectAsync(winner?.Port ?? 0")
 				&& form.Contains("GhostForms.Ask(this)") && meth.Contains("case GhostPlan.CountryKey:") && err.Contains("GhostApiDown      = GhostPlan.ApiDown"));
 			string gnet = Src(root, "src/app/Rah/GhostNet.cs");
-			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*uplinkPort").Count == 3 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
+			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*(apiUp|uplinkPort)\\b").Count == 3 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
+				&& gnet.Contains("int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);")
+				&& gnet.Contains("CallAsync(\"POST\", \"/v1/tunnels\", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, ct)") && gnet.Contains("var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);")
+				&& gnet.Contains("var tok = await FreshAsync(apiUp, ct);")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
 			// پاسخ SOCKS5 واسط: طول نشانی مقصد بر اساس atyp (IPv4=4، نام=طول+نام، IPv6=16) و بعد ۲ بایت پورت خوانده می‌شود
 			Ok("ghost socks reply atyp lengths", gnet.Contains("int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException(\"socks atyp\");")
@@ -578,11 +584,69 @@ namespace Rah
 				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.Pick(glist, "", "amneziawg").Transport == "amneziawg"
 				&& GhostPlan.Pick(glist, "", "wireguard").Srv.Cc == "SG"
 				&& GhostPlan.NormalizeTransport("junk") == "auto" && GhostPlan.NormalizeTransport("REALITY") == "reality");
-			Ok("ghost REALITY direct: option kept, reality only, no uplink; others keep the uplink",
+			Ok("ghost REALITY direct: option kept, reality only, tunnel data direct; others keep the uplink",
 				GhostPlan.NormalizeTransport("Reality-Direct") == "reality-direct" && GhostPlan.TransportOrderFor("reality-direct").SequenceEqual(new[] { "reality" })
 				&& GhostPlan.Pick(glist, "", "reality-direct").Transport == "reality"
 				&& GhostPlan.IsDirect("reality-direct") && !GhostPlan.IsDirect("reality") && !GhostPlan.IsDirect("auto")
-				&& GhostPlan.UplinkFor("reality-direct", 10886) == 0 && GhostPlan.UplinkFor("reality", 10886) == 10886 && GhostPlan.UplinkFor("auto", 10886) == 10886);
+				&& GhostPlan.TunnelUplinkFor("reality-direct", 10886) == 0 && GhostPlan.TunnelUplinkFor("reality", 10886) == 10886 && GhostPlan.TunnelUplinkFor("auto", 10886) == 10886);
+			// ---------- batch 3: REALITY-direct API through an intermediate (Android d72f5f2), cached server list, full exception text ----------
+			Ok("ghost REALITY direct: API still rides the intermediate (field E191: direct API filtered in Iran)",
+				GhostPlan.ApiUplinkFor("reality-direct", 10886) == 10886 && GhostPlan.ApiUplinkFor("auto", 10886) == 10886 && GhostPlan.ApiUplinkFor(null, 10886) == 10886
+				&& GhostPlan.ApiUplinkFor("reality-direct", 0) == 0 && GhostPlan.TunnelUplinkFor("auto", 0) == 0
+				&& !GhostPlan.KeepUplinkAfterBuild("reality-direct") && GhostPlan.KeepUplinkAfterBuild("auto") && GhostPlan.KeepUplinkAfterBuild("reality")
+				&& GhostPlan.TransportOptions.First(o => o.Id == "reality-direct").Desc.Contains("API از واسط"));
+			{
+				var fresh3 = GhostPlan.ParseServers(gserversJson);
+				Ok("ghost cached server list: fresh wins, cache only when fresh is empty, junk = empty",
+					GhostPlan.ChooseServers(fresh3, null).Select(x => x.Id).SequenceEqual(fresh3.Select(x => x.Id))
+					&& GhostPlan.ChooseServers(new List<GhostPlan.Server>(), gserversJson).Select(x => x.Id).SequenceEqual(fresh3.Select(x => x.Id))
+					&& GhostPlan.ChooseServers(null, gserversJson).Count == fresh3.Count && GhostPlan.ChooseServers(new List<GhostPlan.Server>(), null).Count == 0
+					&& GhostPlan.ChooseServers(new List<GhostPlan.Server>(), "{").Count == 0 && fresh3.Count > 0);
+			}
+			Ok("ghost E191 text names the path actually used",
+				GhostPlan.ApiDownText(true, true).Contains("از داخل واسط") && GhostPlan.ApiDownText(true, true).Contains("تونل REALITY مستقیم")
+				&& GhostPlan.ApiDownText(true, false).Contains("مستقیم جواب نداد") && !GhostPlan.ApiDownText(true, false).Contains("از داخل واسط")
+				&& GhostPlan.ApiDownText(false, true).Contains("از داخل واسط") && !GhostPlan.ApiDownText(false, false).Contains("از داخل واسط")
+				&& !GhostPlan.Text(GhostPlan.ApiDown).Contains("از داخل واسط"));
+			Ok("ghost full exception text: type + message (+ inner + socket code), never the bare type",
+				GhostPlan.ExceptionText(new ArgumentException("bad host")) == "ArgumentException: bad host"
+				&& GhostPlan.ExceptionText(new System.Net.Sockets.SocketException(10060)).StartsWith("SocketException: ") && GhostPlan.ExceptionText(new System.Net.Sockets.SocketException(10060)).EndsWith("(TimedOut)")
+				&& GhostPlan.ExceptionText(new System.IO.IOException("socks connect", new System.Net.Sockets.SocketException(10061))).Contains("socks connect ← SocketException")
+				&& GhostPlan.ExceptionText(new System.IO.IOException("socks connect", new System.Net.Sockets.SocketException(10061))).EndsWith("(ConnectionRefused)")
+				&& GhostPlan.ExceptionText(new Exception(new string('x', 300))).Length < 230 && GhostPlan.ExceptionText(null) == ""
+				&& GhostPlan.ExceptionText(new InvalidOperationException("a\r\nb")) == "InvalidOperationException: a  b");
+			{
+				// batch 3: GhostNet response parsing by BYTES (chunk sizes are byte counts; was cut by chars → corrupted multi-byte UTF-8)
+				byte[] B(string x) => System.Text.Encoding.UTF8.GetBytes(x);
+				byte[] Cat(params byte[][] parts) { var l = new List<byte>(); foreach (var p in parts) l.AddRange(p); return l.ToArray(); }
+				string fa = "{\"city\":\"سنگاپور 🌏\",\"cc\":\"SG\"}";
+				byte[] fb = B(fa); int cut = 14; // inside the Persian text: a char-based cut lands elsewhere
+				byte[] chunked = Cat(B("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"),
+					B(cut.ToString("x") + "\r\n"), fb.Take(cut).ToArray(), B("\r\n"), B((fb.Length - cut).ToString("x") + ";ext=1\r\n"), fb.Skip(cut).ToArray(), B("\r\n0\r\n\r\n"));
+				bool httpOk; string httpWhy = "";
+				try
+				{
+					var r1 = GhostPlan.ParseHttp(chunked);
+					var r2 = GhostPlan.ParseHttp(Cat(B("HTTP/1.1 201 Created\r\nContent-Length: " + fb.Length + "\r\n\r\n"), fb));
+					var r3 = GhostPlan.ParseHttp(Cat(B("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"), B("40\r\n"), B("{\"a\":1}")));
+					var r4 = GhostPlan.ParseHttp(Cat(B("HTTP/1.1 200 OK\r\nTRANSFER-ENCODING: Chunked\r\n\r\n"), B("2\r\nab\r\n"), B("zz\r\nxx\r\n"), B("1\r\nc\r\n0\r\n\r\n")));
+					httpOk = r1.St == 200 && r1.Body == fa && r2.St == 201 && r2.Body == fa && r3.St == 200 && r3.Body == "{\"a\":1}" && r4.Body == "ab"
+						&& GhostPlan.ParseHttp(null).St == 0 && GhostPlan.ParseHttp(new byte[0]).St == 0 && GhostPlan.ParseHttp(B("HTTP/1.1 200 OK\r\n")).St == 0
+						&& GhostPlan.ParseHttp(B("garbage\r\n\r\n")).St == 0 && GhostPlan.ParseHttp(B("HTTP/1.1 2\r\n\r\n")).St == 0;
+					httpWhy = r1.Body + " | " + r4.Body;
+				}
+				catch (Exception ex) { httpOk = false; httpWhy = ex.GetType().Name; } // a short / bad chunk must never throw
+				Ok("ghost http parse by bytes: chunked multi-byte UTF-8 intact, extensions ignored, plain body, short last chunk, bad size ends body, junk = 0, never throws", httpOk, httpWhy);
+				string gnetP = Src(root, "src/app/Rah/GhostNet.cs");
+				Ok("ghost http wiring: CallAsync hands the raw bytes to GhostPlan.ParseHttp (no string-based parser left)",
+					gnetP.Contains("return GhostPlan.ParseHttp(ms.ToArray());") && !gnetP.Contains("ParseHttp(Encoding.UTF8.GetString(") && !gnetP.Contains("static (int St, string Body) ParseHttp(string"));
+			}
+			Ok("ghost E301 chain note: intermediate, engine state, recent Fenix pass swap only",
+				GhostPlan.ChainNote(null, true, 3) == "" && GhostPlan.ChainNote("", true, null) == ""
+				&& GhostPlan.ChainNote("fenix", true, null) == " • واسط fenix: موتور زنده" && GhostPlan.ChainNote("ghost-up-psiphon", false, null) == " • واسط ghost-up-psiphon: موتور بسته شده"
+				&& GhostPlan.ChainNote("fenix", true, 7.4) == " • واسط fenix: موتور زنده، 7 ثانیه پیش برای بلیت تازهٔ فایرفاکس دوباره اجرا شد"
+				&& GhostPlan.ChainNote("fenix", true, GhostPlan.ChainSwapRecentSec).Contains("دوباره اجرا شد") && !GhostPlan.ChainNote("fenix", true, GhostPlan.ChainSwapRecentSec + 1).Contains("دوباره اجرا شد")
+				&& !GhostPlan.ChainNote("fenix", true, -1).Contains("دوباره اجرا شد") && GhostPlan.ChainSwapRecentSec == 120);
 			// ---------- batch 1: Ghost Auto = measured RTT first, then nearest region, then load (Android GhostPlanTest parity) ----------
 			GhostPlan.Server GS(int id, int load, string cc, int? ms = null, string host = "") => new GhostPlan.Server { Id = id, Load = load, Name = cc, Cc = cc, City = "", Transports = { "reality" }, LatencyMs = ms, Host = host };
 			{
@@ -625,7 +689,7 @@ namespace Rah
 				var b1opts = GhostPlan.CountryOptions(null);
 				Ok("ghost auto/fastest labels say fastest, not least load", b1opts[1].Title == "سریع‌ترین" && b1opts[0].Desc.Contains("سریع‌ترین") && !b1opts[0].Desc.Contains("کم‌بار") && !b1opts[1].Desc.Contains("کمترین بار"));
 				Ok("ghost probe wiring: measured before any tunnel, through the tunnel's path, TLS round trip, bounded, title shows ms",
-					gnet.Contains("await ProbeHostsAsync(servers, Methods.GhostCountry, Methods.GhostTransport, uplinkPort, log, ct);")
+					gnet.Contains("await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);")
 					&& gnet.IndexOf("await ProbeHostsAsync(servers") < gnet.IndexOf("CallAsync(\"POST\", \"/v1/tunnels\"")
 					&& gnet.Contains("GhostPlan.ProbeCandidates(servers, cc, transportPref)") && gnet.Contains("s.Host.Length > 0 && s.LatencyMs == null")
 					&& gnet.Contains("await ssl.AuthenticateAsClientAsync(host);") && gnet.Contains("Task.Delay(GhostPlan.ProbeBudgetMs, ct)")
@@ -668,7 +732,7 @@ namespace Rah
 			Ok("ghost wiring: quota/countries static, branch + warp-through-ghost, settings rows",
 				gnet2.Contains("internal static async Task<(long Used, long Total, string Text)?> QuotaAsync(int uplinkPort, CancellationToken ct)")
 				&& gnet2.Contains("CountriesAsync(int uplinkPort, CancellationToken ct)")
-				&& gnet2.Contains("GhostPlan.Pick(pool, Methods.GhostCountry, Methods.GhostTransport)")
+				&& gnet2.Contains("string pref = Methods.GhostTransport;") && gnet2.Contains("GhostPlan.Pick(pool, Methods.GhostCountry, pref)")
 				&& eng.Contains("if (GhostBranch) GhostUp = new Candidate(name + \"-xray\", port, helperPort);")
 				&& eng.Contains("if (it.GhostPort > 0) c.GhostUp = new Candidate(it.Name + \"-xray\", it.GhostPort, 0);")
 				&& eng.Contains("await GhostUp.RunGhostAsync(ct)") && eng.Contains("PrepareGhostAsync(ct)")
@@ -780,9 +844,9 @@ namespace Rah
 					&& eng.Contains("if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(m)); return l; }")
 					&& eng.Contains("mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists") && eng.Contains("Err.Note(Err.FreeNoList,") && eng.Contains("Err.Note(Err.FreeWrongExit,"));
 				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site + import + fallback browser",
-					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));") && form.Contains("wgShown = wgSite != null && ws != null;")
+					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
 					&& form.Contains("(\"Windscribe\", 12), (\"Proton\", 13)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": سایت رسمی در مرورگر")
-					&& form.Contains("int n = WgStore.Add(s, l);") && form.Contains("if (tunnel != null || busy) { Log(\"برای تغییر تنظیمات اول اتصال را قطع کنید\"); return; }"));
+					&& form.Contains("int n = WgStore.Add(s, l);") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, nothing injected / no private API / no spoofed header",
 					wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
 					&& wforms.Contains("cw.Settings.IsPasswordAutosaveEnabled = false; ") && wforms.Contains("cw.Navigate(src.GeneratorUrl);")
@@ -792,6 +856,81 @@ namespace Rah
 				Ok("wg package: WebView2 SDK + loader + licence shipped and checked", proj.Contains("<PackageReference Include=\"Microsoft.Web.WebView2\" Version=\"1.0.4443.33\" />")
 					&& wf.Contains("Copy-Item Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll -Destination pkg") && wf.Contains("'runtimes/win-x64/native/WebView2Loader.dll'")
 					&& wf.Contains("Copy-Item src/app/bin/Release/net48/runtimes/win-x64/native/WebView2Loader.dll runtimes/win-x64/native/ -Force"));
+			}
+
+			// ---------- batch 3 ----------
+			{
+				string root3 = Root();
+				string eng3 = Src(root3, "src/app/Rah/Engines.cs"), form3 = Src(root3, "src/app/Rah/MainForm.cs"), orb3 = Src(root3, "src/app/Rah/OrbitView.cs"), fnet3 = Src(root3, "src/app/Rah/FenixNet.cs");
+				// 1) Fenix pass renewal: a failed renewal is retried after 15 s (was a whole minute: E184 at 05:54 left an expiring pass under Ghostunnel)
+				Ok("fenix renew: retry after 15 s when the renewal failed, normal check every 60 s; wired into the renew loop",
+					FenixPlan.RenewWaitMs(false) == 60000 && FenixPlan.RenewWaitMs(true) == 15000 && FenixPlan.RenewRetryMs < FenixPlan.RenewCheckMs
+					&& eng3.Contains("bool failed = false;\n\t\t\twhile (!ct.IsCancellationRequested && !disposed)") && eng3.Contains("await Task.Delay(FenixPlan.RenewWaitMs(failed), ct);")
+					&& eng3.Contains("failed = np == null;") && !eng3.Contains("await Task.Delay(60000, ct);\n\t\t\t\tif (!FenixPlan.RenewDue("));
+				Ok("fenix renew: still swaps the engine (a pass that runs out kills new CONNECTs), stamps the swap, logs the full E184 cause",
+					eng3.Contains("proc?.Dispose(); proc = new Proc(Paths.Engine(exe), args, \"aether-\" + Name); EngineSwapAt = DateTime.UtcNow; }")
+					&& eng3.Contains("(FenixNet.LastErrorDetail != null ? \" (\" + FenixNet.LastErrorDetail + \")\" : \"\")")
+					&& fnet3.Contains("LastErrorDetail = GhostPlan.ExceptionText(e); return (null, FenixPlan.ServerErr);") && fnet3.Contains("LastErrorDetail = null;\n\t\t\tvar (access, code) = await AccessAsync(false, ct, accountId);"));
+				Ok("E301 log names the Ghostunnel intermediate, its engine state and a recent pass swap",
+					form3.Contains("+ \" — «متصل ولی داده رد نمی‌کند»؛ پایش پیوسته و ترمیم خودکار\" + (tunnel.Active?.ChainNote ?? \"\"));")
+					&& eng3.Contains("return GhostPlan.ChainNote(up.Name, up.proc != null && !up.proc.Exited, swap.HasValue ? (DateTime.UtcNow - swap.Value).TotalSeconds : (double?)null);")
+					&& eng3.Contains("var up = chainUp; if (up == null) return \"\";"));
+				// 2) owner UI rule (Android d368676): the gate greys only the sun; methods / chips / menus are never disabled
+				Ok("ui: sun locked only while idle with a closed gate",
+					ModeSettings.SunLocked("x", true) && !ModeSettings.SunLocked("x", false) && !ModeSettings.SunLocked(null, true)
+					&& form3.Contains("sunLocked = ModeSettings.SunLocked(g, shownState == State.Off && tunnel == null && !busy);") && form3.Contains("orbit.Locked = sunLocked && !on && !orbit.Busy;")
+					&& orb3.Contains("var glowC = Locked ? Color.FromArgb(150, 150, 150)") && form3.Contains("Locked ? Color.FromArgb(110, Theme.Dim)"));
+				Ok("ui: chips / mode / options never disabled — not while connecting, connected or disconnecting; no «اول قطع کنید»",
+					!form3.Contains("mode.Enabled = region.Enabled = false") && !form3.Contains("mode.Enabled = false") && !form3.Contains("SetOptsEnabled(") && !form3.Contains(".Enabled = !busy")
+					&& !form3.Contains("وسط اتصال نمی‌شود روش را عوض کرد") && !form3.Contains("اول قطع کنید") && !form3.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید")
+					&& !form3.Contains("if (mode.Enabled) mode.SelectedIndex") && form3.Contains("finally { busy = false; }") && form3.Contains("finally { busy = false; stopping = false; }"));
+				Ok("ui: a pick while live switches cleanly when its gate is open, keeps the connection when closed; idle = select; same = drawer",
+					ModeSettings.OnPick(true, true, true) == ModeSettings.PickAction.ToggleDrawer && ModeSettings.OnPick(true, false, false) == ModeSettings.PickAction.ToggleDrawer
+					&& ModeSettings.OnPick(false, false, true) == ModeSettings.PickAction.Select && ModeSettings.OnPick(false, false, false) == ModeSettings.PickAction.Select
+					&& ModeSettings.OnPick(false, true, true) == ModeSettings.PickAction.Switch && ModeSettings.OnPick(false, true, false) == ModeSettings.PickAction.SelectKeep);
+				{
+					int iP = form3.IndexOf("async Task PickMethod(int m, bool drawer)"), iSel = form3.IndexOf("mode.SelectedIndex = m;", iP), iGate = form3.IndexOf("gate = Gate();", iP),
+						iSw = form3.IndexOf("case ModeSettings.PickAction.Switch:", iP), iEx = form3.IndexOf("await Exclusive(ct => ConnectLoop(false, ct));", iP), iKeep = form3.IndexOf("case ModeSettings.PickAction.SelectKeep:", iP);
+					Ok("ui wiring: planets and chips go through PickMethod; new pick selected before the gate is read; switch = Exclusive(ConnectLoop) (old flow cancelled / torn down first)",
+						iP > 0 && iSel > iP && iGate > iSel && iSw > iGate && iEx > iSw && iKeep > iEx
+						&& form3.Contains("bool live = wantConnected && !stopping && (tunnel != null || busy || flowCts != null);")
+						&& form3.Contains("switch (ModeSettings.OnPick(false, live, gate == null))")
+						&& form3.Contains("orbit.PlanetClicked += async m => await PickMethod(m, true);") && form3.Contains("ch.Click += async (s, e) => await PickMethod(((Chip)s).Index, false);")
+						&& form3.Contains("if (await ConnectOnce(true, ct)) return;") && form3.Contains("if (tunnel != null) await TeardownAsync(quiet: true);\n\t\t\tawait WaitForNetworkAsync(ct, force: false);"));
+				}
+				// 3) every selectable method opens its own settings section (field: Windscribe planet → «تنظیم جداگانه ندارد» + empty drawer)
+				var want = new Dictionary<Mode, string> { [Mode.Auto] = ModeSettings.None, [Mode.Foreign] = ModeSettings.None, [Mode.WireGuard] = ModeSettings.Routes, [Mode.Masque] = ModeSettings.Routes,
+					[Mode.Psiphon] = ModeSettings.Region, [Mode.Outline] = ModeSettings.Opts, [Mode.Direct] = ModeSettings.Opts, [Mode.Hybrid] = ModeSettings.Routes, [Mode.Free] = ModeSettings.Free,
+					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg };
+				var bad = ((Mode[])Enum.GetValues(typeof(Mode))).Where(m => !want.ContainsKey(m) || ModeSettings.SectionFor(m) != want[m]).ToList();
+				Ok("ui: mode id → settings section (every mode mapped; only Auto / Foreign have none)", bad.Count == 0 && want.Count == Enum.GetValues(typeof(Mode)).Length, string.Join(",", bad));
+				Ok("ui: Ghostunnel / free-config exits open their sections too (route lists)",
+					ModeSettings.Sections(Mode.WireGuard, new[] { "ghost" }).SequenceEqual(new[] { ModeSettings.Routes, ModeSettings.Ghost })
+					&& ModeSettings.Sections(Mode.Outline, new[] { "free", "ghost" }).SequenceEqual(new[] { ModeSettings.Opts, ModeSettings.Free, ModeSettings.Ghost })
+					&& ModeSettings.Sections(Mode.Auto, null).Count == 0 && ModeSettings.Sections(Mode.Ghostunnel, new[] { "ghost" }).Count == 1
+					&& Methods.WarpRoutes.Any(o => o.Id == GhostPlan.Id) && form3.Contains("ghShown = ghLogin != null && secs.Contains(ModeSettings.Ghost);")
+					&& form3.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);") && form3.Contains("torShown = torCombo != null && secs.Contains(ModeSettings.Tor);")
+					&& form3.Contains("fxShown = fxLogin != null && secs.Contains(ModeSettings.Fenix);"));
+				{
+					int iMove = form3.IndexOf("var move = new System.Collections.Generic.List<Control>"), iEnd = form3.IndexOf("SuspendLayout(); body.SuspendLayout();", iMove);
+					string mv = iMove > 0 && iEnd > iMove ? form3.Substring(iMove, iEnd - iMove) : "";
+					var rows = new Dictionary<string, string[]> {
+						["wg"] = new[] { "wgCountryLbl", "wgCountry", "wgCountryDesc", "wgSiteLbl", "wgSite", "wgSiteDesc", "wgImpLbl", "wgFile", "wgPaste", "wgImpDesc", "wgClearLbl", "wgClear" },
+						["ghost"] = new[] { "ghLbl", "ghLogin", "ghDesc", "ghCountryLbl", "ghCountry", "ghCountryDesc", "ghTransportLbl", "ghTransport", "ghTransportDesc", "ghQuotaLbl", "ghQuota" },
+						["fenix"] = new[] { "fxLbl", "fxLogin", "fxDesc", "fxCountryLbl", "fxCountry", "fxCountryDesc", "fxAcctLbl", "fxAcct", "fxBtnLbl", "fxQuota", "fxRemove" },
+						["tor"] = new[] { "torLbl", "torCombo", "torDesc", "torBrLbl", "torBridges" }, ["free"] = new[] { "freeLbl", "freeCombo", "freeDesc" }, ["region"] = new[] { "region" },
+						["opts"] = new[] { "optBranchLbl", "optBranch", "optBranchDesc", "optStratLbl", "optStrat", "optStratDesc" } };
+					var missing = rows.SelectMany(kv => kv.Value.Where(c => !System.Text.RegularExpressions.Regex.IsMatch(mv, "\\b" + c + "\\b")).Select(c => kv.Key + ":" + c)).ToList();
+					Ok("ui: every section's controls live in the settings drawer (body move list; Windscribe / Proton rows were left on the form = empty drawer top-right)", mv.Length > 0 && missing.Count == 0, string.Join(",", missing));
+				}
+				Ok("ui: a pick opens that method's settings; «no settings» only for methods without any",
+					form3.Contains("if (drawer) drawerOn = has;\n\t\tmode.SelectedIndex = m;") && form3.Contains("drawerOn = !drawerOn && has; if (!has) Log(\"این روش تنظیم جداگانه ندارد\");")
+					&& form3.Contains("if (drawerOn && content <= 0) { drawerOn = false; body.Visible = false; if (!ModeSettings.HasSettings((Mode)Math.Max(0, mode.SelectedIndex))) Log(\"این روش تنظیم جداگانه ندارد\"); }")
+					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel));
+				Ok("ui: header shows the connected method, and the selected one when a closed gate kept the connection",
+					ModeSettings.HeaderTitle("Ghostunnel", 11, 12, "Windscribe") == "Ghostunnel • اتصال بعدی: Windscribe" && ModeSettings.HeaderTitle("Ghostunnel", 11, 11, "Ghostunnel") == "Ghostunnel"
+					&& ModeSettings.HeaderTitle("", 11, 12, "Windscribe") == "" && ModeSettings.HeaderTitle("WARP", -1, 3, "MASQUE") == "WARP"
+					&& form3.Contains("orbit.Method = on ? UiText.Isolate(ModeSettings.HeaderTitle(method.Text, tunnelMode,") && form3.Contains("tunnelMode = mi;"));
 			}
 
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
