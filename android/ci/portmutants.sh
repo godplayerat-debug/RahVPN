@@ -31,6 +31,13 @@ mut ghost-direct-via-uplink "$G" 's/fun tunnelUplinkFor(pref: String?, uplinkPor
 mut ghost-api-direct "$G" 's/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/' 'apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0' GhostPlanTest
 mut ghost-cache-ignored "$G" 's/if (fresh.isNotEmpty()) fresh else parseServers(cachedJson)/fresh/' 'List<Server> = fresh' GhostPlanTest
 mut ghost-apidown-text-wrong "$G" 's/direct -> "API/direct \&\& hasUplink -> "API/' 'direct && hasUplink -> "API ‏Ghostunnel مستقیم' GhostPlanTest
+# 2026-12-29 owner items 5 + 7: next untried server, dead servers last, no hysteria2 attempt, no invented SG/AU, REALITY host from transports
+mut ghost-hysteria-attempted "$G" 's/"auto" -> TRANSPORT_ORDER.filter { buildable(it) }/"auto" -> TRANSPORT_ORDER.toList()/' 'TRANSPORT_ORDER.toList()' GhostPlanTest
+mut ghost-next-repeats-pair "$G" 's/t in it.transports \&\& tryKey(it, t) !in tried \&\& /t in it.transports \&\& /' 'filter { t in it.transports && (allowDead' GhostPlanTest
+mut ghost-dead-ignored "$G" 's/(allowDead || dead == null || !dead(it.id))/true/' 'tried && true }' GhostPlanTest
+mut ghost-dead-never-expires "$G" 's/nowSec - it < DEAD_SEC/true/' 'let { true }' GhostPlanTest
+mut ghost-sg-au-invented "$G" 's/for ((cc, city) in clean)/for ((cc, city) in clean.ifEmpty { listOf("SG" to "Singapore", "AU" to "Australia") })/' 'clean.ifEmpty { listOf("SG"' GhostPlanTest
+mut ghost-host-transports-ignored "$G" 's/for (want in listOf("reality", null))/for (want in listOf<String?>())/' 'listOf<String?>()' GhostPlanTest
 W=android/app/src/main/java/com/rahvpn/app/WgConfigPlan.kt
 mut wg-redact-keeps-key "$W" 's/(?:PrivateKey|PresharedKey|Password|Token|Secret)/(?:PresharedKey|Password|Token|Secret)/' '(?:PresharedKey|Password|Token|Secret)' WgConfigPlanTest
 # Engines wiring (Plan specs for the ported modes): Auto must race only configured

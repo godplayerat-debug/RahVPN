@@ -39,8 +39,14 @@ object GhostPlan {
         return if (TRANSPORT_OPTIONS.any { it.id == t }) t else "auto"
     }
 
+    /**
+     * 2026-12-29 (owner item 5, Windows parity): transports this build can turn into an engine config. hysteria2 cannot be built — the
+     * bundled Xray-core has no Hysteria2 outbound — so it is never requested from the API (each POST /v1/tunnels costs a device slot).
+     */
+    fun buildable(transport: String): Boolean = transport == "reality" || transport == "amneziawg" || transport == "wireguard"
+
     fun transportOrderFor(pref: String?): List<String> = when (val p = normalizeTransport(pref)) {
-        "auto" -> TRANSPORT_ORDER
+        "auto" -> TRANSPORT_ORDER.filter { buildable(it) }
         DIRECT_REALITY -> listOf("reality")
         else -> listOf(p)
     }
@@ -97,12 +103,27 @@ object GhostPlan {
                 city = str(s, "city") ?: "", transports = transports,
                 latencyMs = listOf("latency_ms", "latency", "ping_ms", "ping", "rtt_ms")
                     .firstNotNullOfOrNull { num(s, it) }?.toInt()?.takeIf { it >= 0 },
-                host = listOf("host", "hostname", "address", "endpoint", "ip")
-                    .firstNotNullOfOrNull { str(s, it)?.trim()?.takeIf { h -> h.isNotEmpty() } }
-                    ?.substringBefore(':')?.trim('[', ']') ?: "")
+                host = hostOf(s))
             if (srv.id > 0 && srv.transports.isNotEmpty()) out.add(srv)
         }
         return out
+    }
+
+    /** Probe target: a server-level address field, else (item 5, batch-1 open point) the REALITY transport's address, else any transport's. */
+    private fun hostOf(s: Any?): String {
+        hostField(s).let { if (it.isNotEmpty()) return it }
+        for (want in listOf("reality", null))
+            for (t in arr(s, "transports")) {
+                if (want != null && str(t, "protocol") != want) continue
+                hostField(t).let { if (it.isNotEmpty()) return it }
+            }
+        return ""
+    }
+    private fun hostField(s: Any?): String {
+        val h = listOf("host", "hostname", "address", "endpoint", "ip", "server")
+            .firstNotNullOfOrNull { str(s, it)?.trim()?.takeIf { v -> v.isNotEmpty() } } ?: return ""
+        if (h.startsWith("[")) return h.substringAfter('[').substringBefore(']')
+        return (if (h.count { it == ':' } == 1) h.substringBefore(':') else h).trim('[', ']')
     }
 
     /**
@@ -183,6 +204,32 @@ object GhostPlan {
     fun pick(servers: List<Server>?, cc: String?, transportPref: String? = "auto"): Pick? =
         candidates(servers, cc, transportPref, 1).firstOrNull()
 
+    /**
+     * 2026-12-29 (owner items 5 + 7, field: the same failed server was retried 4 times): next (server, transport) = first in [pick] order
+     * whose pair is not in [tried] and whose server did not fail recently ([dead]); recently failed servers only when nothing else is left.
+     */
+    fun nextPick(servers: List<Server>?, cc: String?, transportPref: String?, tried: Set<String>, dead: ((Int) -> Boolean)? = null): Pick? {
+        if (servers.isNullOrEmpty()) return null
+        for (allowDead in listOf(false, true)) {
+            if (allowDead && dead == null) break
+            for (t in transportOrderFor(transportPref)) {
+                val pool = servers.filter { t in it.transports && tryKey(it, t) !in tried && (allowDead || dead == null || !dead(it.id)) }
+                candidates(pool, cc, t, 1).firstOrNull()?.let { return it }
+            }
+        }
+        return null
+    }
+    fun tryKey(s: Server, transport: String): String = "${s.id}:$transport"
+
+    /** Servers whose tunnel failed (build error, no data): skipped for [DEAD_SEC] by [nextPick]. Thread-safe. */
+    class DeadServers {
+        private val at = HashMap<Int, Long>()
+        @Synchronized fun mark(id: Int, nowSec: Long) { if (id > 0) at[id] = nowSec }
+        @Synchronized fun isDead(id: Int, nowSec: Long): Boolean = at[id]?.let { nowSec - it < DEAD_SEC } ?: false
+        @Synchronized fun clear() = at.clear()
+    }
+    const val DEAD_SEC = 600L
+
     /** Countries in the server list (code + a sample city: the least-loaded server's), sorted by code. */
     fun countries(json: String?): List<Pair<String, String>> = countriesOf(parseServers(json))
 
@@ -192,15 +239,15 @@ object GhostPlan {
             .map { (cc, g) -> cc to g.minByOrNull { it.load }!!.city }
             .sortedBy { it.first }
 
-    /** Country options: auto, fastest, then each listed country (SG/AU defaults until a list arrives). */
+    /** Country options: auto, fastest, then each listed country (the cached list while disconnected; none before the first read). */
     fun countryOptions(countries: List<Pair<String, String>>?): Array<Opt> {
         val list = arrayListOf(
             Opt(AUTO_PICK, "خودکار (پیشنهادی)", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال؛ در تساوی نزدیک‌ترین منطقه به ایران، بار آخر"),
             Opt(FASTEST_PICK, "سریع‌ترین", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال، در هر کشوری"))
         val clean = (countries ?: emptyList()).mapNotNull { (cc, city) -> WgConfigPlan.countryCode(cc)?.let { it to city } }
             .distinctBy { it.first }
-        val cs = clean.ifEmpty { listOf("SG" to "Singapore", "AU" to "Australia") }
-        for ((cc, city) in cs)
+        // 2026-12-29 (item 5): no invented SG/AU while disconnected — callers pass the cached list (GhostNet.knownCountries)
+        for ((cc, city) in clean)
             list.add(Opt(cc, cc + if (city.isEmpty()) "" else " — $city", "فقط سرورهای Ghostunnel در $cc"))
         return list.toTypedArray()
     }
@@ -217,9 +264,20 @@ object GhostPlan {
 
     fun quotaText(json: String?): String? {
         val q = quotaValues(json) ?: return null
+        return quotaTextOf(q.first, q.second)
+    }
+    fun quotaTextOf(used: Long, total: Long): String {
         val gib = 1073741824.0
-        val left = max(0L, q.second - q.first) / gib
-        return "${fmt(left)} از ${fmt(q.second / gib)} گیگابایت Ghostunnel مانده (مصرف ${fmt(q.first / gib)} گیگابایت)"
+        val left = max(0L, total - used) / gib
+        return "${fmt(left)} از ${fmt(total / gib)} گیگابایت Ghostunnel مانده (مصرف ${fmt(used / gib)} گیگابایت)"
+    }
+    /** 2026-12-29 (item 5: quota lost on restart): stored quota "used total unixSec" (no secrets). */
+    fun quotaStoreText(used: Long, total: Long, atSec: Long): String = "$used $total $atSec"
+    fun parseQuotaStore(text: String?): Triple<Long, Long, Long>? {
+        val f = (text ?: "").trim().split(' ')
+        if (f.size != 3) return null
+        val u = f[0].toLongOrNull() ?: return null; val t = f[1].toLongOrNull() ?: return null; val a = f[2].toLongOrNull() ?: return null
+        return if (t > 0 && u >= 0) Triple(u, t, a) else null
     }
 
     /** Windows "{0:0.#}": at most one decimal, no trailing ".0". */

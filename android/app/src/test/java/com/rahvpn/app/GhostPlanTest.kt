@@ -49,8 +49,10 @@ class GhostPlanTest {
         assertEquals("auto", GhostPlan.normalizeTransport("hysteria2"))   // attempt-order only, not a preference option
         assertEquals("reality-direct", GhostPlan.normalizeTransport(" Reality-Direct "))
         assertEquals("wireguard", GhostPlan.normalizeTransport("WIREGUARD"))
-        assertEquals(GhostPlan.TRANSPORT_ORDER, GhostPlan.transportOrderFor("auto"))
-        assertEquals(GhostPlan.TRANSPORT_ORDER, GhostPlan.transportOrderFor(null))
+        // 2026-12-29 item 5: hysteria2 (no xray core) is never attempted
+        assertEquals(listOf("reality", "amneziawg", "wireguard"), GhostPlan.transportOrderFor("auto"))
+        assertEquals(listOf("reality", "amneziawg", "wireguard"), GhostPlan.transportOrderFor(null))
+        assertFalse(GhostPlan.buildable("hysteria2")); assertTrue(GhostPlan.buildable("reality"))
         assertEquals(listOf("reality"), GhostPlan.transportOrderFor("reality-direct"))
         assertEquals(listOf("amneziawg"), GhostPlan.transportOrderFor("amneziawg"))
     }
@@ -181,9 +183,9 @@ class GhostPlanTest {
         assertEquals(listOf("", "FAST", "DE"), GhostPlan.countryOptions(listOf("12" to "X", "de" to "Berlin", "DE" to "Munich")).map { it.id })
 
         val dflt = GhostPlan.countryOptions(null)
-        assertEquals(listOf("", "FAST", "SG", "AU"), dflt.map { it.id })        // SG/AU until a server list arrives
-        assertEquals(listOf("", "FAST", "SG", "AU"), GhostPlan.countryOptions(emptyList()).map { it.id })
-        assertEquals("خودکار (پیشنهادی)", dflt[0].title); assertEquals("SG — Singapore", dflt[2].title)
+        assertEquals(listOf("", "FAST"), dflt.map { it.id })        // 2026-12-29 item 5: no invented SG/AU before a list was read
+        assertEquals(listOf("", "FAST"), GhostPlan.countryOptions(emptyList()).map { it.id })
+        assertEquals("خودکار (پیشنهادی)", dflt[0].title)
 
         val opts = GhostPlan.countryOptions(cs)
         assertEquals(listOf("", "FAST", "AU", "DE", "JP", "SG"), opts.map { it.id })
@@ -207,5 +209,38 @@ class GhostPlanTest {
         assertEquals("0 از 10 گیگابایت Ghostunnel مانده (مصرف 12 گیگابایت)",   // over-used: left clamps at 0
             GhostPlan.quotaText("""{"limits":{"monthly_data_bytes":10737418240},"usage":{"data_used_bytes":12884901888}}"""))
         assertNull(GhostPlan.quotaText("{}"))
+    }
+
+    // ── 2026-12-29 owner items 5 + 7 ──
+    private fun srv(id: Int, cc: String, vararg t: String, ms: Int? = null) = GhostPlan.Server(id, id, "s$id", cc, "", t.toList(), ms)
+
+    @Test fun nextPickNeverRepeatsATriedPair() {
+        // REPRO: the old loop kept servers with any untried transport and picked the preference transport again → reality on #1 four times
+        val l = listOf(srv(1, "DE", "reality", "wireguard"), srv(2, "NL", "reality"), srv(3, "TR", "wireguard"))
+        val tried = HashSet<String>(); val order = ArrayList<String>()
+        repeat(4) { val p = GhostPlan.nextPick(l, "", "auto", tried) ?: return@repeat; val k = GhostPlan.tryKey(p.server, p.transport); assertTrue(k, tried.add(k)); order.add(k) }
+        assertEquals(4, order.size); assertEquals(order.size, order.toSet().size)
+        assertEquals("reality", order[0].substringAfter(':')); assertEquals("reality", order[1].substringAfter(':'))   // every REALITY server first
+        assertNull(GhostPlan.nextPick(l, "", "reality", setOf("1:reality", "2:reality")))
+    }
+
+    @Test fun nextPickSkipsDeadServersUntilNothingElse() {
+        val l = listOf(srv(1, "TR", "reality", ms = 10), srv(2, "DE", "reality", ms = 50))
+        val dead = GhostPlan.DeadServers(); dead.mark(1, 1000)
+        assertEquals(2, GhostPlan.nextPick(l, "", "auto", emptySet()) { dead.isDead(it, 1100) }?.server?.id)   // the dead fastest is skipped
+        assertEquals(1, GhostPlan.nextPick(l, "", "auto", setOf("2:reality")) { dead.isDead(it, 1100) }?.server?.id) // only the dead one left
+        assertEquals(1, GhostPlan.nextPick(l, "", "auto", emptySet()) { dead.isDead(it, 1000 + GhostPlan.DEAD_SEC) }?.server?.id) // expired
+        assertEquals(600L, GhostPlan.DEAD_SEC)
+        dead.mark(0, 1); assertFalse(dead.isDead(0, 1))
+    }
+
+    @Test fun hostFromRealityTransportAndQuotaStore() {
+        val l = GhostPlan.parseServers("""{"data":[{"id":7,"load":3,"name":"tr1","country":{"code":"TR"},"allowed":true,"available":true,
+            "transports":[{"protocol":"wireguard","endpoint":"9.9.9.9:51820"},{"protocol":"reality","available":true,"address":"tr1.example.net","port":443}]},
+            {"id":8,"load":3,"name":"de1","country":{"code":"DE"},"allowed":true,"available":true,"transports":[{"protocol":"wireguard","endpoint":"[2001:db8::1]:51820"}]}]}""")
+        assertEquals("tr1.example.net", l[0].host); assertEquals("2001:db8::1", l[1].host)
+        assertEquals(Triple(5L, 10L, 99L), GhostPlan.parseQuotaStore(GhostPlan.quotaStoreText(5, 10, 99)))
+        assertNull(GhostPlan.parseQuotaStore(null)); assertNull(GhostPlan.parseQuotaStore("1 0 3")); assertNull(GhostPlan.parseQuotaStore("x y z"))
+        assertEquals(GhostPlan.quotaText("""{"limits":{"monthly_data_bytes":10737418240},"usage":{"data_used_bytes":2684354560}}"""), GhostPlan.quotaTextOf(2684354560, 10737418240))
     }
 }

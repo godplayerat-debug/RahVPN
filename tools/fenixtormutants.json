@@ -1093,7 +1093,7 @@
   {
    "name": "ghost-transport-pref-ignored",
    "file": "ghost",
-   "find": "return pref == \"auto\" ? TransportOrder : pref == DirectReality ? new[] { \"reality\" } : new[] { pref };",
+   "find": "return pref == \"auto\" ? TransportOrder.Where(Buildable).ToArray() : pref == DirectReality ? new[] { \"reality\" } : new[] { pref };",
    "replace": "return TransportOrder;"
   },
   {
@@ -1255,7 +1255,7 @@
   {
    "name": "ghost-host-port-kept",
    "file": "ghost",
-   "find": "int c = h.IndexOf(':'); if (c >= 0) h = h.Substring(0, c);",
+   "find": "int c = h.IndexOf(':'); if (c >= 0 && h.IndexOf(':', c + 1) < 0) h = h.Substring(0, c);",
    "replace": ""
   },
   {
@@ -1965,6 +1965,72 @@
    "file": "sing",
    "find": "\"aparat.com\", \"filimo.com\",",
    "replace": "\"aparat.com\","
+  },
+  {
+   "name": "ghost-hysteria-attempted",
+   "file": "ghost",
+   "find": "return pref == \"auto\" ? TransportOrder.Where(Buildable).ToArray() :",
+   "replace": "return pref == \"auto\" ? TransportOrder :"
+  },
+  {
+   "name": "ghost-next-repeats-pair",
+   "file": "ghost",
+   "find": "x.Transports.Contains(t) && !tried.Contains(TryKey(x, t)) && ",
+   "replace": "x.Transports.Contains(t) && "
+  },
+  {
+   "name": "ghost-dead-ignored",
+   "file": "ghost",
+   "find": "(allowDead || dead == null || !dead(x.Id))",
+   "replace": "true"
+  },
+  {
+   "name": "ghost-dead-never-expires",
+   "file": "ghost",
+   "find": "at.TryGetValue(id, out var t) && nowSec - t < DeadSec;",
+   "replace": "at.TryGetValue(id, out var t);"
+  },
+  {
+   "name": "ghost-sg-au-invented",
+   "file": "ghost",
+   "find": "var cs = countries ?? new List<(string, string)>();",
+   "replace": "var cs = countries != null && countries.Count > 0 ? countries : new List<(string, string)> { (\"SG\", \"Singapore\"), (\"AU\", \"Australia\") };"
+  },
+  {
+   "name": "ghost-host-transports-ignored",
+   "file": "ghost",
+   "find": "foreach (var want in new[] { \"reality\", null })",
+   "replace": "foreach (var want in new string[0])"
+  },
+  {
+   "name": "ghost-quota-store-accepts-zero",
+   "file": "ghost",
+   "find": "|| t <= 0 || u < 0) return null;",
+   "replace": ") return null;"
+  },
+  {
+   "name": "gnet-old-retry-loop",
+   "file": "gnet",
+   "find": "var (srv, transport) = GhostPlan.NextPick(servers, Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec));",
+   "replace": "var (srv, transport) = GhostPlan.Pick(servers.FindAll(s => s.Transports.Exists(t => !tried.Contains(s.Id + \":\" + t))), Methods.GhostCountry, pref);"
+  },
+  {
+   "name": "gnet-quota-not-saved",
+   "file": "gnet",
+   "find": "if (value != null) SaveQuota(value.Value.Used, value.Value.Total);",
+   "replace": ""
+  },
+  {
+   "name": "gnet-countries-no-cache",
+   "file": "gnet",
+   "find": "var cs = GhostPlan.Countries(LoadServerCache());",
+   "replace": "var cs = new System.Collections.Generic.List<(string Cc, string City)>();"
+  },
+  {
+   "name": "mf-ghost-countries-sg-au",
+   "file": "mf",
+   "find": "ghCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.CountryOptions(GhostNet.KnownCountries()));",
+   "replace": "ghCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.CountryOptions(GhostNet.LastCountries));"
   }
  ]
 }

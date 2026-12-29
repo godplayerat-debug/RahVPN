@@ -199,7 +199,7 @@ object ModeUiPlan {
         // ورودی سرور/کش/تنظیمات قدیمی sanitize می‌شود (مثل wgCountryOptions): کد نامعتبر، تکراری و FASTِ داخل فهرست گزینهٔ جعلی نمی‌سازد
         val cur = WgConfigPlan.normalizePick(saved)
         val knownCodes = known.mapNotNull { WgConfigPlan.countryCode(it) }.distinct()
-        val base = knownCodes.ifEmpty { GhostPlan.countryOptions(null).mapNotNull { WgConfigPlan.countryCode(it.id) } }
+        val base = knownCodes // item 5: the cached server list while disconnected; no invented SG/AU
         val codes = base + listOfNotNull(cur.takeIf { it.length == 2 })
         val list = arrayListOf(
             Opt(GhostPlan.AUTO_PICK, "خودکار (پیشنهادی)", "نزدیک‌ترین منطقه به ایران (خاورمیانه و اروپا اول)، بعد سریع‌ترین سرور با اندازه‌گیری واقعی اتصال"),

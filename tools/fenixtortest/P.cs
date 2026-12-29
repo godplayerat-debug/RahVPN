@@ -610,7 +610,7 @@ namespace Rah
 			var gcs = GhostPlan.Countries(gserversJson);
 			Ok("ghost countries from server list", gcs.Select(c => c.Cc).SequenceEqual(new[] { "AU", "DE", "SG" })
 				&& GhostPlan.CountryOptions(gcs).Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "AU", "DE", "SG" })
-				&& GhostPlan.CountryOptions(null).Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "SG", "AU" }));
+				&& GhostPlan.CountryOptions(null).Select(o => o.Id).SequenceEqual(new[] { "", "FAST" })); // 2026-12-29 item 5: no invented SG/AU
 			var glist = GhostPlan.ParseServers(gserversJson);
 			Ok("ghost pick: auto/fastest unmeasured = nearest region (SG before AU), country pins, transport pref respected",
 				GhostPlan.Pick(glist, "").Srv.Cc == "SG" && GhostPlan.Pick(glist, "FAST").Srv.Cc == "SG" && GhostPlan.Pick(glist, "AU").Srv.Cc == "AU"
@@ -765,7 +765,7 @@ namespace Rah
 			Ok("ghost wiring: quota/countries static, branch + warp-through-ghost, settings rows",
 				gnet2.Contains("internal static async Task<(long Used, long Total, string Text)?> QuotaAsync(int uplinkPort, CancellationToken ct)")
 				&& gnet2.Contains("CountriesAsync(int uplinkPort, CancellationToken ct)")
-				&& gnet2.Contains("string pref = Methods.GhostTransport;") && gnet2.Contains("GhostPlan.Pick(pool, Methods.GhostCountry, pref)")
+				&& gnet2.Contains("string pref = Methods.GhostTransport;") && gnet2.Contains("GhostPlan.NextPick(servers, Methods.GhostCountry, pref, tried,")
 				&& eng.Contains("if (GhostBranch) GhostUp = new Candidate(name + \"-xray\", port, helperPort);")
 				&& eng.Contains("if (it.GhostPort > 0) c.GhostUp = new Candidate(it.Name + \"-xray\", it.GhostPort, 0);")
 				&& eng.Contains("await GhostUp.RunGhostAsync(ct)") && eng.Contains("PrepareGhostAsync(ct)")

@@ -456,7 +456,7 @@ internal sealed class MainForm : Form
 		ghLogin.FlatAppearance.BorderColor = Theme.Line; ghLogin.Click += async (s, e) => await GhostSignInAsync(); Controls.Add(ghLogin);
 		ghDesc = OD();
 		ghCountryLbl = OL("کشور Ghostunnel");
-		ghCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.CountryOptions(GhostNet.LastCountries)); ghCountryDesc = OD();
+		ghCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.CountryOptions(GhostNet.KnownCountries())); ghCountryDesc = OD();
 		ghCountry.SelectedIndexChanged += (s, e) => GhostCountryChanged();
 		ghTransportLbl = OL("پروتکل Ghostunnel");
 		ghTransport = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.TransportOptions); ghTransportDesc = OD();
@@ -1858,7 +1858,7 @@ internal sealed class MainForm : Form
 			{
 				bool inn = GhostNet.SignedIn; ghLogin.Text = inn ? "خروج از حساب Ghostunnel" : GhostPlan.SignInButton;
 				ghDesc.Text = inn ? "وارد شده‌اید" + (GhostNet.LastQuota != null ? " — " + GhostNet.LastQuota : "") + "؛ «اتصال» را بزنید (واسط خودکار وصل می‌شود)" : "اول RahVPN یا VPN خارجی را وصل کنید، بعد وارد شوید";
-				var copt = Methods.Find(GhostPlan.CountryOptions(GhostNet.LastCountries), Methods.GhostCountry);
+				var copt = Methods.Find(GhostPlan.CountryOptions(GhostNet.KnownCountries()), Methods.GhostCountry);
 				ghCountry.SelectedItem = copt; ghCountryDesc.Text = copt.Hint; optTip.SetToolTip(ghCountryDesc, copt.Desc);
 				var topt = Methods.Find(GhostPlan.TransportOptions, Methods.GhostTransport);
 				ghTransport.SelectedItem = topt; ghTransportDesc.Text = topt.Hint; optTip.SetToolTip(ghTransportDesc, topt.Desc);

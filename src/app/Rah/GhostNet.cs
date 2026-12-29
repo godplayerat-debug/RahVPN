@@ -24,10 +24,49 @@ internal static class GhostNet
 	static readonly byte[] Entropy = Encoding.UTF8.GetBytes("RahVPN-ghost-0.13.0");
 	static readonly object fileLock = new object();
 	internal static bool SignedIn => Load() != null;
-	internal static string LastQuota;
+	/// <summary>2026-12-29 (item 5): the last quota survives a restart (id\ghost\quota.txt, «used total unixSec», no secrets).</summary>
+	static string QuotaFile => Path.Combine(Dir, "quota.txt");
+	static string lastQuota; static (long Used, long Total)? lastQuotaValues; static bool quotaLoaded;
+	internal static string LastQuota { get { LoadQuota(); return lastQuota; } set { lastQuota = value; } }
 	/// <summary>آخرین سهمیه (مصرف/کل بایت) و کشورهای فهرست سرورها؛ برای رابط و MethodCatalog هارک.</summary>
-	internal static (long Used, long Total)? LastQuotaValues;
+	internal static (long Used, long Total)? LastQuotaValues
+	{
+		get { LoadQuota(); return lastQuotaValues; }
+		set { lastQuotaValues = value; quotaLoaded = true; if (value != null) SaveQuota(value.Value.Used, value.Value.Total); }
+	}
+	static void LoadQuota()
+	{
+		if (quotaLoaded) return; quotaLoaded = true;
+		try
+		{
+			string t; lock (fileLock) t = File.Exists(QuotaFile) ? File.ReadAllText(QuotaFile) : null;
+			var q = GhostPlan.ParseQuotaStore(t);
+			if (q != null) { lastQuotaValues = (q.Value.Used, q.Value.Total); lastQuota ??= GhostPlan.QuotaTextOf(q.Value.Used, q.Value.Total); }
+		}
+		catch { }
+	}
+	static void SaveQuota(long used, long total)
+	{
+		try { lock (fileLock) { Directory.CreateDirectory(Dir); File.WriteAllText(QuotaFile, GhostPlan.QuotaStoreText(used, total, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } } catch { }
+	}
 	internal static System.Collections.Generic.List<(string Cc, string City)> LastCountries;
+	/// <summary>2026-12-29 (item 5: only SG/AU while disconnected): this run's list, else the countries of the cached server list; empty = never read.</summary>
+	internal static System.Collections.Generic.List<(string Cc, string City)> KnownCountries()
+	{
+		if (LastCountries != null && LastCountries.Count > 0) return LastCountries;
+		var cs = GhostPlan.Countries(LoadServerCache());
+		if (cs.Count > 0) LastCountries = cs;
+		return cs;
+	}
+	/// <summary>Items 5 / 7: servers whose tunnel failed this session (10 min), and the server the last ConnectAsync built.</summary>
+	internal static readonly GhostPlan.DeadServers Dead = new GhostPlan.DeadServers();
+	internal static int LastServerId;
+	internal static void MarkDead(int id, string why, IProgress<string> log)
+	{
+		if (id <= 0) return;
+		Dead.Mark(id, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+		log?.Report($"Ghostunnel: سرور {id} ({why}) تا ۱۰ دقیقه دوباره انتخاب نمی‌شود؛ سرور بعدی");
+	}
 	/// <summary>Batch 3 (Android d72f5f2 KEY_SERVERS): last good /v1/servers body (no secrets: public server list), used only when the API cannot be
 	/// reached (REALITY-direct with no intermediate, transient failure).</summary>
 	static string ServersFile => Path.Combine(Dir, "servers.json");
@@ -54,7 +93,7 @@ internal static class GhostNet
 			File.WriteAllBytes(TokenFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(GhostPlan.StoreText(t)), Entropy, DataProtectionScope.CurrentUser));
 		}
 	}
-	internal static void SignOut() { lock (fileLock) { try { File.Delete(TokenFile); } catch { } } }
+	internal static void SignOut() { lock (fileLock) { try { File.Delete(TokenFile); } catch { } try { File.Delete(QuotaFile); } catch { } } lastQuota = null; lastQuotaValues = null; }
 
 	// ── HTTPS روی SOCKS5 واسط (یا مستقیم وقتی uplinkPort=0) ──
 	internal static async Task<(int St, string Body)> CallAsync(string method, string path, string body, string bearer, int uplinkPort, CancellationToken ct)
@@ -221,7 +260,7 @@ internal static class GhostNet
 			if (st == 200) { var cs = GhostPlan.Countries(b); if (cs.Count > 0) { LastCountries = cs; if (GhostPlan.ParseServers(b).Count > 0) SaveServerCache(b); } }
 		}
 		catch (Exception e) when (!(e is OperationCanceledException)) { }
-		return LastCountries ?? new System.Collections.Generic.List<(string, string)>();
+		return KnownCountries();
 	}
 
 	/// <summary>
@@ -283,12 +322,15 @@ internal static class GhostNet
 			// the tunnel data will take (direct in REALITY-direct)
 			await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);
 			var tried = new System.Collections.Generic.HashSet<string>();
+			long nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+			LastServerId = 0;
 			for (int attempt = 0; attempt < 4; attempt++)
 			{
-				var pool = servers.FindAll(s => s.Transports.Exists(t => !tried.Contains(s.Id + ":" + t)));
-				var (srv, transport) = GhostPlan.Pick(pool, Methods.GhostCountry, pref);
+				// items 5 / 7: next untried pair, servers that failed this session last (was: the same server/transport four times)
+				var (srv, transport) = GhostPlan.NextPick(servers, Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec));
 				if (srv == null) break;
-				tried.Add(srv.Id + ":" + transport);
+				tried.Add(GhostPlan.TryKey(srv, transport));
+				if (Dead.IsDead(srv.Id, nowSec)) log?.Report($"Ghostunnel: سرور سالم دیگری نماند؛ دوباره {srv.Name} (چند دقیقه پیش ناموفق بود)");
 				string priv = null, pub = null;
 				if (transport == "wireguard" || transport == "amneziawg") { (priv, pub) = GhostPlan.NewKeyPair(); }
 				log?.Report($"Ghostunnel: ساخت تونل {transport} روی {srv.Name} ({srv.Cc}) " + (tunUp > 0 ? "از داخل واسط…" : apiUp > 0 ? "مستقیم (API از واسط)…" : "مستقیم…"));
@@ -296,8 +338,9 @@ internal static class GhostNet
 				if (tst != 201)
 				{
 					var code = GhostPlan.StatusError(tst, GhostPlan.ApiCode(tb));
-					log?.Report("⚠ Ghostunnel: " + Err.Note(code, GhostPlan.Text(code) + $" ({transport})"));
+					log?.Report("⚠ Ghostunnel: " + Err.Note(code, GhostPlan.Text(code) + $" ({transport} روی {srv.Name})"));
 					if (code == GhostPlan.Quota || code == GhostPlan.DeviceLimit || code == GhostPlan.LoginNeeded) return (null, null, code, null);
+					if (code == GhostPlan.NoServer) Dead.Mark(srv.Id, nowSec);
 					continue;
 				}
 				string outbound = transport == "reality" ? GhostPlan.RealityOutbound(tb)

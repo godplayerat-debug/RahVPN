@@ -615,7 +615,7 @@ class MainActivity : Activity() {
     // ───── بخش Ghostunnel: ایمیل/رمز/کد دومرحله‌ای، کشور، پروتکل، سهمیه ─────
     private fun ghostSection() {
         val signed = GhostNet.signedIn(this)
-        if (ghostQuota == null) ghostQuota = GhostNet.lastQuota
+        if (ghostQuota == null) ghostQuota = GhostNet.savedQuota(this) // item 5: the last read quota survives a restart
         if (signed && !ghostQuotaTried && !busy) {
             ghostQuotaTried = true
             bgValue({ GhostNet.quota(this) }) { q, _ -> ghostQuota = q; if (Mode.values()[modeIdx] == Mode.Ghost) updateMode() }
@@ -666,7 +666,7 @@ class MainActivity : Activity() {
         }
         optRow("پروتکل Ghostunnel", GhostPlan.TRANSPORT_OPTIONS, GhostNet.transport(this)) { id -> GhostNet.setTransport(this, id); updateMode() }
         optRow("کشور خروجی Ghostunnel", ModeUiPlan.ghostCountryOptions(GhostNet.country(this),
-            GhostNet.lastCountries.map { it.first }) { cc -> "${flag(cc)} ${countryName(cc)}" },
+            GhostNet.knownCountries(this).map { it.first }) { cc -> "${flag(cc)} ${countryName(cc)}" },
             GhostNet.country(this)) { id -> GhostNet.setCountry(this, id); updateMode() }
     }
 

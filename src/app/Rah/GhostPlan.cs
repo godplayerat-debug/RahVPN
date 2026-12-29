@@ -121,8 +121,14 @@ internal static class GhostPlan
 	internal static string[] TransportOrderFor(string pref)
 	{
 		pref = NormalizeTransport(pref);
-		return pref == "auto" ? TransportOrder : pref == DirectReality ? new[] { "reality" } : new[] { pref };
+		return pref == "auto" ? TransportOrder.Where(Buildable).ToArray() : pref == DirectReality ? new[] { "reality" } : new[] { pref };
 	}
+	/// <summary>
+	/// 2026-12-29 (owner item 5): transports this build can turn into an engine config. hysteria2 cannot be built: the bundled Xray-core
+	/// (Windows and Android) has no Hysteria2 outbound, and sing-box here only runs the TUN; so it is never requested from the API (each
+	/// POST /v1/tunnels costs a device slot) — it was asked for and then dropped («پشتیبانی نمی‌شود»), wasting an attempt.
+	/// </summary>
+	internal static bool Buildable(string transport) => transport == "reality" || transport == "amneziawg" || transport == "wireguard";
 	internal const string SignInButton = "ورود به حساب Ghostunnel";
 	internal const string LoginNeeded = "E187", Quota = "E188", DeviceLimit = "E189", NoServer = "E190",
 		ApiDown = "E191", TransportDown = "E192", Premium = "E193", TwoFactor = "E194";
@@ -267,10 +273,25 @@ internal static class GhostPlan
 	/// <summary>Probe target the API may list for a server (first non-empty of host / hostname / address / endpoint / ip, port and [] stripped); "" = none.</summary>
 	static string HostOf(object s)
 	{
-		foreach (var k in new[] { "host", "hostname", "address", "endpoint", "ip" })
+		var h = HostField(s);
+		if (h.Length > 0) return h;
+		// 2026-12-29 (item 5, batch-1 open point): the live list puts the address inside transports[] — the REALITY one first (it is what the
+		// probe measures: TCP/443), then any other transport's; without it «fastest» / REALITY-direct never measured anything
+		foreach (var want in new[] { "reality", null })
+			foreach (var t in Arr(s, "transports"))
+			{
+				if (want != null && S(t, "protocol") != want) continue;
+				h = HostField(t); if (h.Length > 0) return h;
+			}
+		return "";
+	}
+	static string HostField(object s)
+	{
+		foreach (var k in new[] { "host", "hostname", "address", "endpoint", "ip", "server" })
 		{
 			var h = (S(s, k) ?? "").Trim(); if (h.Length == 0) continue;
-			int c = h.IndexOf(':'); if (c >= 0) h = h.Substring(0, c);
+			if (h.StartsWith("[")) { int e = h.IndexOf(']'); return e > 0 ? h.Substring(1, e - 1) : h.Trim('[', ']'); }
+			int c = h.IndexOf(':'); if (c >= 0 && h.IndexOf(':', c + 1) < 0) h = h.Substring(0, c);
 			return h.Trim('[', ']');
 		}
 		return "";
@@ -356,12 +377,45 @@ internal static class GhostPlan
 		var c = Candidates(l, cc, transportPref, 1);
 		return c.Count > 0 ? c[0] : (null, null);
 	}
+	/// <summary>
+	/// 2026-12-29 (owner items 5 + 7, field: the same failed server was retried 4 times): the next (server, transport) to try = the first in
+	/// Pick order whose pair was not tried in this connect and whose server did not fail recently (DeadServers); servers that failed recently
+	/// only when nothing else is left. The old loop filtered servers by «has any untried transport» and then picked the preference-order
+	/// transport again, so a server with reality + wireguard got reality four times.
+	/// </summary>
+	internal static (Server Srv, string Transport) NextPick(List<Server> l, string cc, string transportPref, ICollection<string> tried, Func<int, bool> dead = null)
+	{
+		if (l == null || l.Count == 0) return (null, null);
+		tried ??= new List<string>();
+		foreach (bool allowDead in new[] { false, true })
+		{
+			if (allowDead && dead == null) break;
+			foreach (var t in TransportOrderFor(transportPref))
+			{
+				var pool = l.Where(x => x.Transports.Contains(t) && !tried.Contains(TryKey(x, t)) && (allowDead || dead == null || !dead(x.Id))).ToList();
+				var c = Candidates(pool, cc, t, 1);
+				if (c.Count > 0) return c[0];
+			}
+		}
+		return (null, null);
+	}
+	internal static string TryKey(Server s, string transport) => s.Id + ":" + transport;
+	/// <summary>Servers whose tunnel failed (build error, no data, engine died): skipped for DeadSec by NextPick (items 5 / 7). Thread-safe.</summary>
+	internal sealed class DeadServers
+	{
+		internal const long DeadSec = 600;
+		readonly Dictionary<int, long> at = new();
+		internal void Mark(int id, long nowSec) { if (id <= 0) return; lock (at) at[id] = nowSec; }
+		internal bool IsDead(int id, long nowSec) { lock (at) return at.TryGetValue(id, out var t) && nowSec - t < DeadSec; }
+		internal void Clear() { lock (at) at.Clear(); }
+	}
+
 	/// <summary>کشورهای فهرست سرورها (کد + نام شهر نمونه)، مرتب؛ برای انتخاب‌گر کشور و MethodCatalog هارک.</summary>
 	internal static List<(string Cc, string City)> Countries(string json) => CountriesOf(ParseServers(json));
 	internal static List<(string Cc, string City)> CountriesOf(List<Server> l) =>
 		(l ?? new List<Server>()).Where(s => s.Cc.Length == 2).GroupBy(s => s.Cc)
 			.Select(g => (g.Key, g.OrderBy(s => s.Load).First().City)).OrderBy(x => x.Key).ToList();
-	/// <summary>گزینه‌های کشور: خودکار، سریع‌ترین، بعد هر کشور فهرست سرورها (SG/AU پیش‌فرض تا وقتی فهرست نیامده).</summary>
+	/// <summary>گزینه‌های کشور: خودکار، سریع‌ترین، بعد هر کشور فهرست سرورها (آخرین فهرست ذخیره‌شده وقتی وصل نیستید).</summary>
 	internal static Opt[] CountryOptions(List<(string Cc, string City)> countries)
 	{
 		var list = new List<Opt>
@@ -369,7 +423,8 @@ internal static class GhostPlan
 			new(AutoPick, "خودکار (پیشنهادی)", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال؛ در تساوی نزدیک‌ترین منطقه به ایران، بار آخر", "سریع‌ترین، بعد نزدیک‌ترین منطقه"),
 			new(FastestPick, "سریع‌ترین", "سریع‌ترین سرور با اندازه‌گیری واقعی اتصال، در هر کشوری", "سریع‌ترین، هر کشور"),
 		};
-		var cs = countries != null && countries.Count > 0 ? countries : new List<(string, string)> { ("SG", "Singapore"), ("AU", "Australia") };
+		// 2026-12-29 (item 5): no invented SG/AU list while disconnected — the caller passes the cached server list's countries (GhostNet.KnownCountries)
+		var cs = countries ?? new List<(string, string)>();
 		foreach (var (cc, city) in cs) list.Add(new Opt(cc, cc + (string.IsNullOrEmpty(city) ? "" : " — " + city), "فقط سرورهای Ghostunnel در " + cc, "فقط " + cc));
 		return list.ToArray();
 	}
@@ -383,11 +438,23 @@ internal static class GhostPlan
 		if (!max.HasValue || max.Value <= 0) return null;
 		return ((long)Math.Max(0, used ?? 0), (long)max.Value);
 	}
+	/// <summary>2026-12-29 (item 5: quota was lost on restart): the last read quota on disk (no secrets) — "used total unixSec".</summary>
+	internal static string QuotaStoreText(long used, long total, long atSec) => used + " " + total + " " + atSec;
+	internal static (long Used, long Total, long At)? ParseQuotaStore(string text)
+	{
+		var f = (text ?? "").Trim().Split(' ');
+		if (f.Length != 3 || !long.TryParse(f[0], out var u) || !long.TryParse(f[1], out var t) || !long.TryParse(f[2], out var a) || t <= 0 || u < 0) return null;
+		return (u, t, a);
+	}
+	internal static string QuotaTextOf(long used, long total)
+	{
+		double left = Math.Max(0, total - used) / 1073741824.0;
+		return $"{left:0.#} از {total / 1073741824.0:0.#} گیگابایت Ghostunnel مانده (مصرف {used / 1073741824.0:0.#} گیگابایت)";
+	}
 	internal static string QuotaText(string json)
 	{
 		var q = QuotaValues(json); if (q == null) return null;
-		double left = Math.Max(0, q.Value.Total - q.Value.Used) / 1073741824.0;
-		return $"{left:0.#} از {q.Value.Total / 1073741824.0:0.#} گیگابایت Ghostunnel مانده (مصرف {q.Value.Used / 1073741824.0:0.#} گیگابایت)";
+		return QuotaTextOf(q.Value.Used, q.Value.Total);
 	}
 
 	// ── تونل ساخته‌شده → پیکربندی xray (SOCKS محلی ← Ghostunnel از داخل واسط) ──

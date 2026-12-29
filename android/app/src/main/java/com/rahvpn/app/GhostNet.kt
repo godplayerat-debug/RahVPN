@@ -69,6 +69,30 @@ object GhostNet {
     private const val KEY_TOKENS = "ghost.tokens"
     private const val KEY_COUNTRIES = "ghost.countries"
     private const val KEY_SERVERS = "ghost.servers"
+    private const val KEY_QUOTA = "ghost.quota"
+
+    /** Items 5 / 7: servers whose tunnel failed this session (10 min) and the server the last [connectConfig] built. */
+    val dead = GhostPlan.DeadServers()
+    @Volatile var lastServerId = 0
+    fun markDead(id: Int, why: String) {
+        if (id <= 0) return
+        dead.mark(id, nowSec())
+        State.log("Ghostunnel: سرور $id ($why) تا ۱۰ دقیقه دوباره انتخاب نمی‌شود؛ سرور بعدی")
+    }
+    /** 2026-12-29 item 5: quota read once survives a restart (prefs, «used total unixSec»). */
+    private fun keepQuota(ctx: Context, body: String?) {
+        lastQuota = GhostPlan.quotaText(body)
+        lastQuotaValues = GhostPlan.quotaValues(body)
+        lastQuotaValues?.let { App.prefs(ctx).edit().putString(KEY_QUOTA, GhostPlan.quotaStoreText(it.first, it.second, nowSec())).apply() }
+    }
+    fun savedQuota(ctx: Context): String? = lastQuota ?: GhostPlan.parseQuotaStore(App.prefs(ctx).getString(KEY_QUOTA, null))
+        ?.let { (u, t, _) -> lastQuotaValues = u to t; GhostPlan.quotaTextOf(u, t).also { q -> lastQuota = q } }
+    /** 2026-12-29 item 5 (only SG/AU while disconnected): this run's list, else the cached one. */
+    fun knownCountries(ctx: Context): List<Pair<String, String>> {
+        if (lastCountries.isEmpty()) lastCountries = decodeCountries(App.prefs(ctx).getString(KEY_COUNTRIES, null))
+        if (lastCountries.isEmpty()) lastCountries = GhostPlan.countries(App.prefs(ctx).getString(KEY_SERVERS, null))
+        return lastCountries
+    }
 
     /** Last quota line read from the subscription; null = none yet this run. */
     @Volatile var lastQuota: String? = null
@@ -108,7 +132,7 @@ object GhostNet {
 
     fun signOut(ctx: Context) {
         synchronized(lock) { SecureStore(ctx).remove(KEY_TOKENS) }
-        lastQuota = null; lastQuotaValues = null
+        lastQuota = null; lastQuotaValues = null; App.prefs(ctx).edit().remove(KEY_QUOTA).apply()
     }
 
     class Tokens(val access: String, val refresh: String?, val device: String?)
@@ -194,8 +218,7 @@ object GhostNet {
             val tok = fresh(ctx, uplink) ?: return null
             val r = call("GET", "/v1/subscription", null, tok.access, uplink)
             if (r.status != 200) { fail(statusError(r.status, apiCode(r.body))); return null }
-            lastQuota = GhostPlan.quotaText(r.body)
-            lastQuotaValues = GhostPlan.quotaValues(r.body)
+            keepQuota(ctx, r.body)
             lastQuotaValues
         } catch (e: Exception) { fail(API_DOWN, text(API_DOWN) + " (" + exceptionText(e) + ")"); null }
     }
@@ -221,9 +244,7 @@ object GhostNet {
                 }
             }
         } catch (_: Exception) { /* cached list below */ }
-        if (lastCountries.isEmpty())
-            lastCountries = decodeCountries(App.prefs(ctx).getString(KEY_COUNTRIES, null))
-        return lastCountries
+        return knownCountries(ctx)
     }
 
     fun encodeCountries(cs: List<Pair<String, String>>): String =
@@ -288,10 +309,7 @@ object GhostNet {
             }
             try {
                 val q = call("GET", "/v1/subscription", null, tok.access, uplink)
-                if (q.status == 200) {
-                    lastQuota = GhostPlan.quotaText(q.body)
-                    lastQuotaValues = GhostPlan.quotaValues(q.body)
-                }
+                if (q.status == 200) keepQuota(ctx, q.body)
             } catch (_: Exception) { /* quota is informational here */ }
 
             // Fastest = measured latency first, region, load last (owner 2026-12-28, Windows
@@ -334,14 +352,16 @@ object GhostNet {
                     peerExclude(t.body))
             }
 
+            // items 5 / 7: next untried (server, transport), servers that failed this session last (was: the same pair up to 4 times)
             val tried = HashSet<String>()
+            val now = nowSec(); lastServerId = 0
             repeat(4) {
-                val pool = servers.filter { srv -> srv.transports.any { (srv.id.toString() + ":" + it) !in tried } }
-                val pick = GhostPlan.pick(pool, pickCountry, transport(ctx)) ?: return@repeat
-                tried.add(pick.server.id.toString() + ":" + pick.transport)
+                val pick = GhostPlan.nextPick(servers, pickCountry, transport(ctx), tried) { dead.isDead(it, now) } ?: return@repeat
+                tried.add(GhostPlan.tryKey(pick.server, pick.transport))
                 val a = attempt(pick)
                 if (a.abort) return null
-                if (a.cfg != null) { lastTitle = a.title; lastPeerExclude = a.peer; return a.cfg }
+                if (a.cfg != null) { lastTitle = a.title; lastPeerExclude = a.peer; lastServerId = pick.server.id; return a.cfg }
+                if (lastErrorCode == NO_SERVER) dead.mark(pick.server.id, now)
             }
             if (lastErrorCode == null) fail(TRANSPORT_DOWN)
             null
