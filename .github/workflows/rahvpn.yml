@@ -260,7 +260,7 @@ jobs:
             $irDirect = @($fj.route.rules | Where-Object { $_.outbound -eq 'direct' -and ($_.domain_suffix -contains 'ir') }).Count
             if ($fm -eq 'fenix' -and ($fj.route.final -ne 'proxy' -or $udpRej -ne 1 -or $irDirect -ne 1)) { "FENIX PLAIN (final=$($fj.route.final) udpReject=$udpRej irDirect=$irDirect)"; exit 1 }
             if ($fm -eq 'fenix-only' -and ($fj.route.final -ne 'direct' -or $udpRej -ne 0)) { "FENIX ONLY-MODE CAPTURES OTHER APPS (final=$($fj.route.final) udpReject=$udpRej)"; exit 1 }
-            if ($fm -eq 'fenix-kill' -and ($fj.route.final -ne 'proxy' -or $udpRej -ne 1 -or $irDirect -ne 0)) { "FENIX KILL SWITCH LEAKS DIRECT (final=$($fj.route.final) udpReject=$udpRej irDirect=$irDirect)"; exit 1 }
+            if ($fm -eq 'fenix-kill' -and ($fj.route.final -ne 'proxy' -or $udpRej -ne 1 -or $irDirect -ne 1)) { "FENIX KILL SWITCH: FOREIGN LEAK OR IRAN NOT DIRECT (final=$($fj.route.final) udpReject=$udpRej irDirect=$irDirect)"; exit 1 }
             "fenix $fm config ok" | Tee-Object -Append singbox-check.log
           }
           & engines/sing-box.exe check -c sb-split.json 2>&1 | Tee-Object -Append singbox-check.log
