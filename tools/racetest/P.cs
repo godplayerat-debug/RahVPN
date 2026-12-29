@@ -144,6 +144,40 @@ namespace Rah { static class P {
 
 	static int Main()
 	{
+		// ── 0.13.0-tunfix (CI 52520540992: engine-kill recovery 57.3 s, gate 5 s; the in-TUN check waited 25-27 s before any next path) ──
+		{
+			Ok("REPRO tunfix: the recovery's in-TUN check budget is short (6 s, Psiphon 12 s), far below the connect's 25 s / 60 s",
+				RecoveryTun.WindowMs(false) == 6000 && RecoveryTun.WindowMs(true) == 12000 && RecoveryTun.BaseMs < PostTun.BaseMs && RecoveryTun.PsiphonMs < PostTun.PsiphonFloorMs,
+				$"{RecoveryTun.WindowMs(false)} / {RecoveryTun.WindowMs(true)}");
+			// the recovery with a TUN that never answers: TunDown, TUN removed again, quickly (ordering of EngineRecovery with the hedged check)
+			var rev = new List<string>(); var rsw = Stopwatch.StartNew();
+			var rec = new EngineRecovery
+			{
+				StopTun = async () => { await Task.Yield(); rev.Add("stop"); },
+				RestartEngine = async (n, c) => { await Task.Yield(); rev.Add("restart"); },
+				VerifySocks = async c => { await Task.Yield(); return true; },
+				StartTun = async c => { await Task.Yield(); rev.Add("tun"); },
+				VerifyTun = c => EngineRecovery.FirstTrueAsync(x => Task.FromResult(false), 50, 100, 300, 2, null, c),
+			};
+			var ro = rec.RunAsync(new RecoveryBudget(), TimeSpan.FromSeconds(1000), CancellationToken.None).Result;
+			Ok("tunfix: a recovered engine whose TUN never answers → TUN down again at the end of the (short) budget, no hang",
+				ro == EngineRecovery.Outcome.TunDown && rec.TunDown && string.Join(">", rev) == "stop>restart>tun>stop" && rsw.ElapsedMilliseconds < 3000, $"{ro} {string.Join(">", rev)} {rsw.ElapsedMilliseconds} ms");
+			string rootT = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+			while (rootT != null && !System.IO.File.Exists(System.IO.Path.Combine(rootT, "src/app/Rah/Engines.cs"))) rootT = System.IO.Path.GetDirectoryName(rootT);
+			if (rootT == null) Ok("repo root found for tunfix wiring checks", false);
+			else
+			{
+				string engT = ReadSrc(rootT, "src/app/Rah/Engines.cs").Replace("\r", ""), mfT = ReadSrc(rootT, "src/app/Rah/MainForm.cs").Replace("\r", "");
+				int iSt = engT.IndexOf("async Task StartTunAsync(Candidate c, bool irDirect,"), iV4 = engT.IndexOf("internal string[] V4Bypass()");
+				Ok("REPRO tunfix wiring: every TUN excludes the method's IPv4 engine endpoints (BPB xray WireGuard) — this engine, hybrid's WARP engines, its upstream",
+					iSt > 0 && engT.IndexOf("c.V4Bypass()); // 0.13.0-tunfix", iSt) > iSt && engT.IndexOf("c.V4Bypass()); // 0.13.0-tunfix", iSt) < engT.IndexOf("SingBoxConfig.Build(c.Port", iSt)
+					&& iV4 > 0 && engT.IndexOf("all.Add(SingBoxConfig.EngineV4Bypass(a, eps));", iV4) > iV4
+					&& engT.IndexOf("foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))", iV4) > iV4);
+				int iDem = mfT.IndexOf("if (o == EngineRecovery.Outcome.TunDown) Tunnel.DemoteAfterDataFail(a, Tunnel.LastRaceSize > 1, NetWatch.UplinkId, log);");
+				Ok("tunfix wiring: a repair whose TUN carried no data demotes the method before the fresh race (next path first)",
+					iDem > 0 && iDem < mfT.IndexOf("_ = AutoReconnect(\"ترمیم موتور نشد\");") && iDem > mfT.IndexOf("if (stall && o == EngineRecovery.Outcome.CapReached && !rec.TunDown)"));
+			}
+		}
 		// ── 0.12.0-proxy-conflict (owner report 2026-12-21): E203 «…VPN/پروکسی دیگری … ببندید» + intermittent no-connect with no other proxy on.
 		// Cause: RahVPN's OWN leftovers — the real-IP probe ran before the leftover RahVPN tunnel was cleaned, and engines of another RahVPN
 		// folder were never cleaned. Foreign apps (MLM VPN's xray 20085/20808/20809, socksproxy.exe 8123, Tailscale, warp-svc) stay untouched. ──
@@ -924,8 +958,9 @@ namespace Rah { static class P {
 				Ok("e203 wiring: ForgetScanCache covers BPB, BPB-NAT64, warpscout and scan-cache.txt",
 					iF > 0 && eng.IndexOf("BpbWarpScan.Forget(uplink) ?", iF) > iF && eng.IndexOf("BpbWarpScan.Forget(uplink, cc) ?", iF) > iF
 					&& eng.IndexOf("WarpscoutScan.Forget(uplink, ws) ?", iF) > iF && eng.IndexOf("EndpointScan.ForgetPeer(a.ScanKey, ep) ?", iF) > iF);
-				Ok("e203 wiring: recovery's in-tunnel check uses the method-type window",
-					eng.Contains("internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, a.Hybrid || (a.Outline && !a.Psiphon)), 0);"));
+				// 0.13.0-tunfix: the recovery's in-tunnel check no longer takes the connect's 25 s / 60 s floor (owner: fail fast after a repair)
+				Ok("tunfix wiring: recovery's in-tunnel check uses the short recovery budget (Psiphon its own), not the connect's window",
+					eng.Contains("internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && a.Psiphon);"));
 			}
 		}
 		// ── 0.13.0-diag (log only): Candidate.Restart's diagnostic line for the engine-kill gate (old PIDs, disposal, port free, port owners) ──

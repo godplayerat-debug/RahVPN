@@ -305,6 +305,21 @@ internal sealed class Candidate : IDisposable
 		}
 		return SingBoxConfig.MergeExcludes(all.ToArray()) ?? new string[0];
 	}
+	/// <summary>
+	/// 0.13.0-tunfix (CI 52520540992: «wg» on BPB xray 0/6 through every TUN, engine-kill recovery 57 s): the public IPv4 endpoints this
+	/// method's engines dial (xray's BPB WireGuard endpoints, aether «--peer / --wiw-outer / --mim-outer» literals; this one, hybrid's WARP
+	/// engines, its upstream) as /32 route_exclude_address, so WireGuard's UDP never enters the TUN it carries (SingBoxConfig.EngineV4Bypass).
+	/// </summary>
+	internal string[] V4Bypass()
+	{
+		var all = new List<string[]>();
+		foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))
+		{
+			string a; string[] eps; lock (x.pl) { a = x.args; eps = x.bpbEps; }
+			all.Add(SingBoxConfig.EngineV4Bypass(a, eps));
+		}
+		return SingBoxConfig.MergeExcludes(all.ToArray()) ?? new string[0];
+	}
 	/// <summary>0.11.9: کلید scan-cache.txt و نشانی اسکن‌شده‌ای که موتور با آن اجرا شد (null اگر نشانی نگرفت یا به اسکن خودش برگشت).</summary>
 	internal string ScanKey; ScanPlan.Ep scanEp; internal ScanPlan.Ep ScanPeer => peerDropped ? null : scanEp;
 	/// <summary>0.11.5-test: (نام، آرگومان پیش از نشانی) موتورهای aether این روش برای ScanPlan.Needed (ترکیبی: موتورهای WARP و بالادست).</summary>
@@ -2170,7 +2185,8 @@ internal sealed class Tunnel : IDisposable
 		// 0.12.0-scan-window: + every IPv6 endpoint the method's own engines dial (xray BPB / aether over NAT64) as /128 (V6Bypass)
 		string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass(),
 			(c.Ghost || c.GhostBranch) && c.GhostPeerExclude != null ? new[] { c.GhostPeerExclude } : null, // Ghost peer IPv4 /32 stays outside the TUN
-			c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null); // batch 2: the WireGuard peer (UDP) of Windscribe / Proton too
+			c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null, // batch 2: the WireGuard peer (UDP) of Windscribe / Proton too
+			c.V4Bypass()); // 0.13.0-tunfix: + every public IPv4 endpoint the engines dial (BPB xray WireGuard) as /32 — its UDP looped into the TUN
 
 		// 0.11.6 (رفع «اتصال فوری بعد از قطع شکست می‌خورد/اینترنت را می‌برد»): sing-box شناسهٔ کارت را از نامش می‌سازد و اگر کارت
 		// هم‌نامِ در حال حذف هنوز باشد همان را باز می‌کند (مسیرهای کهنه، «already exists»). هر TUN تازه نامی می‌گیرد که الان نیست.
@@ -2317,8 +2333,11 @@ internal sealed class Tunnel : IDisposable
 	/// was one 3 s check, then 500 ms pause, one after the other. Stops at once when sing-box is gone.
 	/// </summary>
 	internal const int TunCheckEveryMs = 500, TunCheckMs = 2500, TunCheckInFlight = 2;
-	/// <summary>0.12.0-e203: the recovery's in-tunnel check gets the same type floor as the connect's data check (was the fixed 8 s for every method).</summary>
-	internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, a.Hybrid || (a.Outline && !a.Psiphon)), 0);
+	/// <summary>
+	/// 0.13.0-tunfix (owner: fail fast after a repair): the recovery's in-tunnel check gets a short budget (RecoveryTun: 6 s, Psiphon 12 s;
+	/// was the connect's 25 s / 60 s floor, CI 52520540992: 25-27 s of waiting before the fresh race).
+	/// </summary>
+	internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && a.Psiphon);
 	internal Task<bool> TunPassesAsync(CancellationToken ct)
 		=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight, null, ct,
 			stop: () => { var sb = singBox; return sb == null || sb.Exited; });

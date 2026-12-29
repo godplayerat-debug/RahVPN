@@ -20,6 +20,16 @@ $mutants = [ordered]@{
   'heavy-cleanup-at-once' = @('down', 'if (singBoxAlive || sinceStopMs < GraceMs) return Step.Wait;', '')
   'masque-default-keepalive' = @('health', '("AETHER_MASQUE_H2_KEEPALIVE_SECS", "15"), ("AETHER_MASQUE_H2_KEEPALIVE_TIMEOUT_SECS", "20"),', '')
   'masque-old-5-8-keepalive' = @('health', '("AETHER_MASQUE_H2_KEEPALIVE_SECS", "15"), ("AETHER_MASQUE_H2_KEEPALIVE_TIMEOUT_SECS", "20"),', '("AETHER_MASQUE_H2_KEEPALIVE_SECS", "5"), ("AETHER_MASQUE_H2_KEEPALIVE_TIMEOUT_SECS", "8"),')  # 0.13.0-test2 REPRO: the old aggressive 5 + 8 s
+  # 0.13.0-tunfix (CI 52520540992: «wg» on BPB xray 0/6 through the TUN): public IPv4 endpoints the engines dial → /32 route excludes
+  'tunfix-v4-no-endpoints' = @('sb', "if (c > 0 && s.IndexOf(':') == c) Add(s.Substring(0, c));", '')
+  'tunfix-v4-no-flag-args' = @('sb', '@"--(?:peer|wiw-outer|mim-outer)[ =]\[?(\d{1,3}(?:\.\d{1,3}){3})\]?:\d+"', '@"(?!)"')
+  'tunfix-v4-any-ip-port' = @('sb', '@"--(?:peer|wiw-outer|mim-outer)[ =]\[?(', '@"\[?(')
+  'tunfix-v4-private-kept' = @('sb', 'if (!PublicV4(ip.GetAddressBytes())) return;', '')
+  'tunfix-v4-cgnat-kept' = @('sb', ' && !(b[0] == 100 && b[1] >= 64 && b[1] < 128)', '')
+  'tunfix-v4-172-too-wide' = @('sb', '!(b[0] == 172 && b[1] >= 16 && b[1] < 32)', '!(b[0] == 172)')
+  'tunfix-v4-linklocal-kept' = @('sb', '&& !(b[0] == 169 && b[1] == 254)', '')
+  'tunfix-v4-twice' = @('sb', 'var r = ip + "/32"; if (!l.Contains(r)) l.Add(r);', 'l.Add(ip + "/32");')
+  'tunfix-v4-multicast-kept' = @('sb', '&& b[0] < 224 &&', '&&')
   'engine-dns-cloudflare' = @('sb', 'engineDns = PickEngineDns(new[] { engineDns });', 'engineDns = "1.1.1.1";')
   'psiphon-udp-blackhole' = @('sb', 'string udpReject = udpOk || only ? "" :', 'string udpReject = true ? "" :')
   'udp-reject-in-only-mode' = @('sb', 'string udpReject = udpOk || only ? "" :', 'string udpReject = udpOk ? "" :')

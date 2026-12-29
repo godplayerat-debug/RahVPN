@@ -31,6 +31,14 @@ $mutants = [ordered]@{
   'portfix-no-rewait' = @('eng', 'if (killed > 0) freedAfterKill = Tunnel.WaitPortFree(waitPort, 1500);', 'if (killed > 0) freedAfterKill = true;')
   'portfix-starts-on-held' = @('eng', 'if (!portFree && !freedAfterKill) { PortHeld = true; return; }', 'if (!portFree && !freedAfterKill) { PortHeld = true; }')
   'portfix-no-fast-fail' = @('eng', 'if (a.PortHeld) throw new InvalidOperationException("engine port held by another program, engine not started");', '')
+  # 0.13.0-tunfix (CI 52520540992: engine-kill recovery 57.3 s): short recovery TUN budget, early switch to a running backup, demotion, IPv4 endpoint bypass
+  'tunfix-recovery-long-budget' = @('rec', 'internal const int BaseMs = 6000, PsiphonMs = 12000;', 'internal const int BaseMs = 25000, PsiphonMs = 12000;')
+  'tunfix-recovery-psiphon-same' = @('rec', 'internal static int WindowMs(bool psiphon) => psiphon ? PsiphonMs : BaseMs;', 'internal static int WindowMs(bool psiphon) => BaseMs;')
+  'tunfix-eng-recovery-connect-window' = @('eng', 'internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && a.Psiphon);', 'internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, false), 0);')
+  'tunfix-eng-recovery-no-psiphon' = @('eng', 'RecoveryTun.WindowMs(a != null && a.Psiphon);', 'RecoveryTun.WindowMs(false);')
+  'tunfix-mf-no-demote' = @('mf', 'if (o == EngineRecovery.Outcome.TunDown) Tunnel.DemoteAfterDataFail(a, Tunnel.LastRaceSize > 1, NetWatch.UplinkId, log);', '')
+  'tunfix-eng-no-v4-bypass' = @('eng', 'c.V4Bypass()); // 0.13.0-tunfix', 'null); // 0.13.0-tunfix')
+  'tunfix-eng-v4-bypass-no-bpb' = @('eng', 'all.Add(SingBoxConfig.EngineV4Bypass(a, eps));', 'all.Add(SingBoxConfig.EngineV4Bypass(a, null));')
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   # 0.13.0-test2: quick scan = first good method wins (Phase1End returns first); the old quick-path clamps were unreachable and are gone, so
   # 'phase1-ends-at-first-connect', 'no-phase1-cap', 'phase1-past-hard-cap' and 'conntime-quick-floor-missing' are retired; replaced by the old waits coming back

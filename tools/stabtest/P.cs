@@ -418,6 +418,20 @@ namespace Rah { static class P {
 			Ok("NAT64 /96 route_exclude_address kept + v6 reject + ipv4_only", nat.Contains("\"route_exclude_address\": [\"64:ff9b::/96\"]")
 				&& nat.Contains("{ \"ip_version\": 6, \"action\": \"reject\" }") && nat.Contains("\"strategy\": \"ipv4_only\"")
 				&& SingBoxConfig.EngineV6Bypass("--peer [2001:db8::1]:51820", null, "64:ff9b::")[0] == "2001:db8::1/128");
+			// 0.13.0-tunfix (CI 52520540992: «wg» on BPB xray 0/6 through the TUN, engine-kill recovery 57 s): IPv4 endpoints the engines dial → /32 outside the TUN
+			var bpb4 = SingBoxConfig.EngineV4Bypass("run -c \"C:\\x\\xray-bpb.json\"", new[] { "8.39.204.95:3476", "162.159.192.83:8886", "162.159.192.158:928", "[2a01:4f9:c010:3f02:64:0:82f:457a]:2371" });
+			Ok("REPRO tunfix: xray's BPB IPv4 WireGuard endpoints are /32 route excludes (IPv6 ones stay EngineV6Bypass's)",
+				bpb4.SequenceEqual(new[] { "8.39.204.95/32", "162.159.192.83/32", "162.159.192.158/32" }), string.Join(",", bpb4));
+			var ae4 = SingBoxConfig.EngineV4Bypass("--wg --peer 162.159.192.1:2408 --bind 127.0.0.1:10813 --dns 1.1.1.1:53", null);
+			Ok("tunfix: aether --peer v4 literal excluded; --bind 127.0.0.1 and other ip:port arguments (--dns 1.1.1.1) never", ae4.SequenceEqual(new[] { "162.159.192.1/32" }), string.Join(",", ae4));
+			var wiw4 = SingBoxConfig.EngineV4Bypass("--gool --wiw-outer 8.39.204.95:3476 --mim-outer [162.159.198.1]:443 --peer [2001:db8::1]:51820", new[] { "8.39.204.95:3476" });
+			Ok("tunfix: --wiw-outer / --mim-outer (bracketed too) as /32, each once, IPv6 peer not", wiw4.SequenceEqual(new[] { "8.39.204.95/32", "162.159.198.1/32" }), string.Join(",", wiw4));
+			var priv4 = SingBoxConfig.EngineV4Bypass("--peer 10.1.2.3:51820", new[] { "192.168.1.1:2", "172.16.5.5:3", "172.31.255.1:3", "100.64.1.1:4", "169.254.1.1:5", "127.0.0.1:6", "224.0.0.1:7", "0.0.0.0:8", "172.32.0.1:9", "100.128.0.1:10", "172.15.0.1:11", "nothost:12", "" });
+			Ok("tunfix: private / loopback / link-local / CGNAT / multicast / unspecified endpoints never excluded; their neighbours are",
+				priv4.SequenceEqual(new[] { "172.32.0.1/32", "100.128.0.1/32", "172.15.0.1/32" }), string.Join(",", priv4));
+			Ok("tunfix: nothing to exclude → empty (no route_exclude_address)", SingBoxConfig.EngineV4Bypass(null, null).Length == 0 && SingBoxConfig.MergeExcludes(SingBoxConfig.EngineV4Bypass("--wg --bind 127.0.0.1:10813", null)) == null);
+			string wgCfg = SingBoxConfig.Build(10813, true, "VPN-Engine-v8.exe", excludeRoutes: SingBoxConfig.MergeExcludes(SingBoxConfig.EngineV6Bypass("run -c x", bpb4), bpb4));
+			Ok("REPRO tunfix: the wg TUN config keeps xray's WireGuard endpoints outside the TUN", wgCfg.Contains("\"route_exclude_address\": [\"8.39.204.95/32\", \"162.159.192.83/32\", \"162.159.192.158/32\"]"), wgCfg.Length.ToString());
 			Ok("…in every config (split «only» mode too)", only.IndexOf("\"port\": 53 }, { \"ip_is_private\": true, \"invert\": true }") is int k53 && k53 > 0 && k53 < only.IndexOf("\"hijack-dns\""));
 		}
 

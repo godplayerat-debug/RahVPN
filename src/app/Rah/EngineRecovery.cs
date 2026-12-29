@@ -197,6 +197,21 @@ internal sealed class EngineRecovery
 // RecoveryBudget (the one cap of automatic actions) lives in LinkHealth.cs since 0.13.0-test2 (shared with LinkHealth).
 
 /// <summary>
+/// 0.13.0-tunfix (owner 2026-12-29, CI 52520540992: after the engine kill the recovery's in-tunnel check waited 25-27 s before the fresh
+/// race): the recovery's in-TUN data check gets a SHORT budget. The restarted engine has just carried data through its own SOCKS, so a
+/// working TUN answers at once (every passing check of that run answered in its first round, under a second after the TUN came up); the
+/// budget only decides how long a broken TUN holds the next path back. Probes start the moment the TUN is up (hedged, every
+/// <c>Tunnel.TunCheckEveryMs</c>); over the budget the TUN comes down and the fresh race starts. The first connect keeps its own windows
+/// (<c>PostTun</c>).
+/// </summary>
+internal static class RecoveryTun
+{
+	/// <summary>In-TUN check budget after a recovery: 6 s; methods over Psiphon (high RTT) 12 s. Was the connect's 25 s / 60 s.</summary>
+	internal const int BaseMs = 6000, PsiphonMs = 12000;
+	internal static int WindowMs(bool psiphon) => psiphon ? PsiphonMs : BaseMs;
+}
+
+/// <summary>
 /// 0.13.0-diag (log only, owner 2026-12-29): what <c>Candidate.Restart</c> saw — old engine PIDs, whether their disposal finished in its cap,
 /// whether the engine port was free before the new engine started, and (only when it was not) which PIDs still listen on it.
 /// Changes no behaviour; it exists to find the cause of the 31.8 s engine-kill recovery on the runner.

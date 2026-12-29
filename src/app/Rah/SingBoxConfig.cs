@@ -124,6 +124,37 @@ internal static class SingBoxConfig
 			l.Add(pre + "/96");
 		return l.ToArray();
 	}
+	/// <summary>
+	/// 0.13.0-tunfix (CI 52520540992: every «wg» connect and the engine-kill recovery got 0/6 answers and no DNS through the TUN, while
+	/// the same xray passed its own SOCKS test in 0.1 s; MASQUE-h2 (TCP), Hybrid, Direct and Psiphon passed at their first round): the
+	/// IPv4 endpoints xray dials for WireGuard (BPB «162.159.192.83:8886», «8.39.204.95:3476») were not excluded from the TUN — only IPv6
+	/// ones were (<see cref="EngineV6Bypass"/>). With auto_route + strict_route the WireGuard UDP of xray entered the very TUN it carries
+	/// and relied on sing-box's process lookup, which misses UDP on Windows (same cause as the Windscribe/Proton peer /32 of batch 2), so
+	/// WireGuard's own packets looped back into the dead tunnel. Now each public IPv4 endpoint a method's engine dials — the BPB endpoint
+	/// list, and «--peer / --wiw-outer / --mim-outer a.b.c.d:port» in aether's arguments — is a /32 route_exclude_address. Only literals
+	/// behind those flags / in the endpoint list: never «--bind 127.0.0.1:…», never a private, loopback, link-local, CGNAT or multicast IP.
+	/// </summary>
+	internal static string[] EngineV4Bypass(string engineArgs, System.Collections.Generic.IEnumerable<string> endpoints)
+	{
+		var l = new System.Collections.Generic.List<string>();
+		void Add(string host)
+		{
+			if (!System.Net.IPAddress.TryParse((host ?? "").Trim('[', ']'), out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return;
+			if (!PublicV4(ip.GetAddressBytes())) return;
+			var r = ip + "/32"; if (!l.Contains(r)) l.Add(r);
+		}
+		foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(engineArgs ?? "", @"--(?:peer|wiw-outer|mim-outer)[ =]\[?(\d{1,3}(?:\.\d{1,3}){3})\]?:\d+")) Add(m.Groups[1].Value);
+		foreach (var e in endpoints ?? new string[0])
+		{
+			var s = (e ?? "").Trim(); int c = s.LastIndexOf(':');
+			if (c > 0 && s.IndexOf(':') == c) Add(s.Substring(0, c)); // «a.b.c.d:port» or «[a.b.c.d]:port» (one colon); IPv6 is EngineV6Bypass's
+		}
+		return l.ToArray();
+	}
+	/// <summary>0.13.0-tunfix: a public unicast IPv4 (not 0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.168/16, 224/3).</summary>
+	internal static bool PublicV4(byte[] b)
+		=> b != null && b.Length == 4 && b[0] != 0 && b[0] != 10 && b[0] != 127 && b[0] < 224 && !(b[0] == 100 && b[1] >= 64 && b[1] < 128)
+			&& !(b[0] == 169 && b[1] == 254) && !(b[0] == 172 && b[1] >= 16 && b[1] < 32) && !(b[0] == 192 && b[1] == 168);
 	/// <summary>0.12.0-scan-window: union of route_exclude_address lists (order kept, no duplicates); null when empty.</summary>
 	internal static string[] MergeExcludes(params string[][] lists)
 	{

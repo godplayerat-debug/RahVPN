@@ -1597,6 +1597,9 @@ internal sealed class MainForm : Form
 		string what = routeVerdictGen == gen && o == EngineRecovery.Outcome.EngineDown ? "مسیر خارج قطع است (عیب‌یابی E301)"
 			: o == EngineRecovery.Outcome.CapReached ? $"سقف ترمیم ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است"
 			: o == EngineRecovery.Outcome.EngineDown ? "موتور بیرون از تونل داده رد نکرد" : "TUN بعد از ترمیم داده رد نکرد";
+		// 0.13.0-tunfix (CI 52520540992: the fresh race after a failed in-TUN check picked the same wg again, 25 s more): a method whose TUN
+		// carried no data after its repair sits out this network's races (when there are alternatives), so the fresh race starts on another path
+		if (o == EngineRecovery.Outcome.TunDown) Tunnel.DemoteAfterDataFail(a, Tunnel.LastRaceSize > 1, NetWatch.UplinkId, log);
 		if (wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
 		{
 			Log($"ترمیم نشد ({what})؛ TUN پایین است (اینترنت عادی) → مسابقهٔ تازه");
