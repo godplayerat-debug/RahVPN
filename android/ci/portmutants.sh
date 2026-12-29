@@ -110,7 +110,7 @@ mut site-captcha-blocked "$OS" 's/private val CAPTCHA_HOSTS = listOf("hcaptcha.c
 mut site-social-message-generic "$OS" 's/if (socialBlocked(url)) socialBlockedMessage(site)/if (false) socialBlockedMessage(site)/' 'if (false) socialBlockedMessage' OfficialSitePlanTest
 mut verify-trace-via-split-proxy "$P" 's/splitProxyPort: Int?): Int = enginePort/splitProxyPort: Int?): Int = splitProxyPort ?: enginePort/' 'Int = splitProxyPort ?: enginePort' PlanTest
 SP=android/app/src/main/java/com/rahvpn/app/Split.kt
-mut ir-direct-presets-dropped "$SP" 's/val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a") + PRESETS.flatMap { it.second }/val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a")/' 'val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a")' SplitTest
+mut ir-direct-presets-dropped "$SP" 's/"mtnirancell.ir") + PRESETS.flatMap { it.second }).filter/"mtnirancell.ir")).filter/' '"mtnirancell.ir")).filter' SplitTest  # 2026-12-29 item 4: pattern follows the new IRAN_DOMAINS line
 mut ir-direct-off-ignored "$SP" 's/if (irDirect \&\& matches(host, iranDomains))/if (matches(host, iranDomains))/' 'if (matches(host, iranDomains)) return true' SplitTest
 mut ir-direct-beats-explicit "$SP" 's/if (cfg.matches(host)) return !cfg.only/if (false) return !cfg.only/' 'if (false) return !cfg.only' SplitTest
 # 2026-12-29 item 4: Iranian sites direct for every method (front proxy), radiojavan never direct
