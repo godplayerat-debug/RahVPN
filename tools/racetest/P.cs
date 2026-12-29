@@ -932,10 +932,10 @@ namespace Rah { static class P {
 		{
 			string busy = RestartDiag.Line(10884, new[] { 4100, 4200 }, false, 8001, false, 3000, "4100:xray");
 			Ok("diag: busy-port line names old PIDs, disposal, wait and owners",
-				busy == "diag restart port=10884 old_pids=4100,4200 dispose_ok=0 dispose_ms=8001 port_free=0 wait_ms=3000 owners=4100:xray", busy);
+				busy == "diag restart port=10884 old_pids=4100,4200 dispose_ok=0 dispose_ms=8001 port_free=0 wait_ms=3000 owners=4100:xray killed=0 freed_after_kill=0", busy);
 			string free = RestartDiag.Line(10884, new List<int>(), true, 40, true, 0, "ignored");
 			Ok("diag: free-port line has no owners and '-' for no old PID", free == "diag restart port=10884 old_pids=- dispose_ok=1 dispose_ms=40 port_free=1 wait_ms=0", free);
-			Ok("diag: busy port with unknown owners says '?'", RestartDiag.Line(1, null, true, 0, false, 3000, "").EndsWith(" owners=?"));
+			Ok("diag: busy port with unknown owners says '?'", RestartDiag.Line(1, null, true, 0, false, 3000, "").Contains(" owners=? killed=0"));
 			string ns = "\r\nActive Connections\r\n\r\n  Proto  Local Address          Foreign Address        State           PID\r\n"
 				+ "  TCP    127.0.0.1:10884        0.0.0.0:0              LISTENING       10100\r\n"
 				+ "  TCP    127.0.0.1:10884        127.0.0.1:51000        ESTABLISHED     4242\r\n"
@@ -946,6 +946,15 @@ namespace Rah { static class P {
 			var lp = RestartDiag.ListenPids(ns, 10884);
 			Ok("diag: netstat parse keeps only LISTENING on that exact port, each PID once", lp.Count == 1 && lp[0] == 10100, string.Join(",", lp));
 			Ok("diag: netstat parse of another port", RestartDiag.ListenPids(ns, 10885).Count == 1 && RestartDiag.ListenPids(ns, 10885)[0] == 555);
+			var own = new List<KeyValuePair<int, string>> { new KeyValuePair<int, string>(10100, "xray"), new KeyValuePair<int, string>(77, "RahVPN"),
+				new KeyValuePair<int, string>(88, "chrome"), new KeyValuePair<int, string>(99, null), new KeyValuePair<int, string>(10100, "XRAY"), new KeyValuePair<int, string>(66, "Sing-Box") };
+			var kill = RestartDiag.OwnEngineListeners(own, new[] { "sing-box", "xray" }, 77);
+			Ok("portfix: only our own engines on the port are killed (case-insensitive, each once; never self, another program or an unknown PID)",
+				kill.Count == 2 && kill[0] == 10100 && kill[1] == 66, string.Join(",", kill));
+			Ok("portfix: this app is never killed even if its name were an engine name", RestartDiag.OwnEngineListeners(own, new[] { "RahVPN" }, 77).Count == 0);
+			Ok("portfix: owners text", RestartDiag.Owners(own) == "10100:xray,77:RahVPN,88:chrome,99:gone,10100:XRAY,66:Sing-Box", RestartDiag.Owners(own));
+			string kl = RestartDiag.Line(10884, new[] { 1 }, true, 5, false, 3000, "10100:xray", 1, true);
+			Ok("portfix: busy line reports the kill and whether the port came free", kl.EndsWith(" owners=10100:xray killed=1 freed_after_kill=1"), kl);
 			Ok("diag: empty netstat → no PIDs", RestartDiag.ListenPids("", 10884).Count == 0 && RestartDiag.ListenPids(null, 10884).Count == 0);
 			string droot = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
 			while (droot != null && !System.IO.File.Exists(System.IO.Path.Combine(droot, "src/app/Rah/Engines.cs"))) droot = System.IO.Path.GetDirectoryName(droot);
@@ -954,7 +963,12 @@ namespace Rah { static class P {
 			{
 				string de = ReadSrc(droot, "src/app/Rah/Engines.cs").Replace("\r", "");
 				Ok("diag wiring: Restart records the port-free result and owners", de.Contains("bool portFree = Tunnel.WaitPortFree(waitPort, 3000);")
-					&& de.Contains("LastRestartDiag = RestartDiag.Line(waitPort, oldPids, disposeOk, disposeMs, portFree, waitMs, portFree ? null : PortOwners(waitPort));"));
+					&& de.Contains("LastRestartDiag = RestartDiag.Line(waitPort, oldPids, disposeOk, disposeMs, portFree, waitMs, owners, killed, freedAfterKill);"));
+				Ok("portfix wiring: a held port kills only our own engine listeners, then waits again", de.Contains("foreach (var id in RestartDiag.OwnEngineListeners(own, Proc.EngineNames, SelfPid)) { Proc.KillTree(id); killed++; }")
+					&& de.Contains("if (killed > 0) freedAfterKill = Tunnel.WaitPortFree(waitPort, 1500);"));
+				Ok("portfix wiring: no new engine on a port still held", de.Contains("if (!portFree && !freedAfterKill) { PortHeld = true; return; }") && de.Contains("PortHeld = false;"));
+				Ok("portfix wiring: a held port fails the restart at once (next try / fresh race, no 15 s SOCKS wait)",
+					de.Contains("if (a.PortHeld) throw new InvalidOperationException(\"engine port held by another program, engine not started\");"));
 				Ok("diag wiring: Restart records disposal result and old PIDs", de.Contains("bool disposeOk = Cleanup.DisposeAll(old, 8000);") && de.Contains("if (p != null) oldPids.Add(p.Pid); if (h != null) oldPids.Add(h.Pid);"));
 				Ok("diag wiring: the recovery log line carries the diag", de.Contains("(attempt == 0 ? \"آخرین نشانی سالم\" : \"اسکن تازه\")}) {a.LastRestartDiag}\");"));
 				Ok("diag wiring: owners parsed from netstat", de.Contains("RestartDiag.ListenPids(o, port)"));

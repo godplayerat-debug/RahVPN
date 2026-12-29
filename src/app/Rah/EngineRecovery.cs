@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -202,9 +203,25 @@ internal sealed class EngineRecovery
 /// </summary>
 internal static class RestartDiag
 {
-	internal static string Line(int port, IList<int> oldPids, bool disposeOk, long disposeMs, bool portFree, long waitMs, string owners)
+	internal static string Line(int port, IList<int> oldPids, bool disposeOk, long disposeMs, bool portFree, long waitMs, string owners, int killed = 0, bool freedAfterKill = false)
 		=> $"diag restart port={port} old_pids={(oldPids == null || oldPids.Count == 0 ? "-" : string.Join(",", oldPids))} dispose_ok={(disposeOk ? 1 : 0)} dispose_ms={disposeMs} port_free={(portFree ? 1 : 0)} wait_ms={waitMs}"
-			+ (portFree ? "" : " owners=" + (string.IsNullOrEmpty(owners) ? "?" : owners));
+			+ (portFree ? "" : " owners=" + (string.IsNullOrEmpty(owners) ? "?" : owners) + $" killed={killed} freed_after_kill={(freedAfterKill ? 1 : 0)}");
+	/// <summary>
+	/// 0.13.0-portfix: which listeners on a busy engine port to kill before the new engine starts — only our own engines (name in
+	/// <paramref name="engineNames"/>, case-insensitive), never this app itself and never another program. Each PID once, in order.
+	/// </summary>
+	internal static List<int> OwnEngineListeners(IEnumerable<KeyValuePair<int, string>> owners, IEnumerable<string> engineNames, int selfPid)
+	{
+		var r = new List<int>();
+		if (owners == null || engineNames == null) return r;
+		var names = new HashSet<string>(engineNames, StringComparer.OrdinalIgnoreCase);
+		foreach (var o in owners)
+			if (o.Key > 0 && o.Key != selfPid && o.Value != null && names.Contains(o.Value) && !r.Contains(o.Key)) r.Add(o.Key);
+		return r;
+	}
+	/// <summary>0.13.0-portfix: «pid:name,…» for the log line.</summary>
+	internal static string Owners(IEnumerable<KeyValuePair<int, string>> owners)
+		=> owners == null ? "" : string.Join(",", owners.Select(o => o.Key + ":" + (o.Value ?? "gone")));
 	/// <summary>PIDs listening on TCP <paramref name="port"/> in «netstat -ano -p TCP» output (each once, in order).</summary>
 	internal static List<int> ListenPids(string netstat, int port)
 	{

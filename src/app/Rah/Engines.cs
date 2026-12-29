@@ -1423,7 +1423,18 @@ internal sealed class Candidate : IDisposable
 		args = EngineRecovery.RestartArgs(args, attempt);
 		int waitPort = Outline ? HelperPort : Port; var wsw = Stopwatch.StartNew();
 		bool portFree = Tunnel.WaitPortFree(waitPort, 3000); long waitMs = wsw.ElapsedMilliseconds;
-		LastRestartDiag = RestartDiag.Line(waitPort, oldPids, disposeOk, disposeMs, portFree, waitMs, portFree ? null : PortOwners(waitPort)); // 0.13.0-diag: log only
+		string owners = null; int killed = 0; bool freedAfterKill = false;
+		if (!portFree)
+		{
+			// 0.13.0-portfix: the port is still held — a leftover of OUR engine (never another program) is killed with its tree, then a short wait.
+			// Still busy → the new engine is not started on a held port; EngineRecovery's SOCKS check fails fast and the fresh race takes over.
+			var own = PortOwners(waitPort); owners = RestartDiag.Owners(own);
+			foreach (var id in RestartDiag.OwnEngineListeners(own, Proc.EngineNames, SelfPid)) { Proc.KillTree(id); killed++; }
+			if (killed > 0) freedAfterKill = Tunnel.WaitPortFree(waitPort, 1500);
+		}
+		LastRestartDiag = RestartDiag.Line(waitPort, oldPids, disposeOk, disposeMs, portFree, waitMs, owners, killed, freedAfterKill);
+		if (!portFree && !freedAfterKill) { PortHeld = true; return; }
+		PortHeld = false;
 		lock (pl)
 		{
 			if (disposed) return;
@@ -1441,16 +1452,21 @@ internal sealed class Candidate : IDisposable
 	}
 	/// <summary>0.13.0-diag: the last <see cref="Restart"/>'s log line (RestartDiag.Line); null before the first restart.</summary>
 	internal volatile string LastRestartDiag;
-	/// <summary>0.13.0-diag: «pid:name» of each process still listening on the port (netstat -ano), only asked when the port stayed busy.</summary>
-	static string PortOwners(int port)
+	/// <summary>0.13.0-portfix: the last Restart left the engine port held by something it may not kill → no new engine was started.</summary>
+	internal volatile bool PortHeld;
+	static readonly int SelfPid = Process.GetCurrentProcess().Id;
+	/// <summary>0.13.0-diag: (pid, process name or null) of each process listening on the port (netstat -ano), only asked when the port stayed busy.</summary>
+	static List<KeyValuePair<int, string>> PortOwners(int port)
 	{
+		var r = new List<KeyValuePair<int, string>>();
 		try
 		{
 			using var n = Process.Start(new ProcessStartInfo("netstat", "-ano -p TCP") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
 			string o = n.StandardOutput.ReadToEnd(); n.WaitForExit(3000);
-			return string.Join(",", RestartDiag.ListenPids(o, port).Select(id => { try { using var q = Process.GetProcessById(id); return id + ":" + q.ProcessName; } catch { return id + ":gone"; } }));
+			foreach (var id in RestartDiag.ListenPids(o, port)) { string nm = null; try { using var q = Process.GetProcessById(id); nm = q.ProcessName; } catch { } r.Add(new KeyValuePair<int, string>(id, nm)); }
 		}
-		catch (Exception ex) { return "err:" + ex.GetType().Name; }
+		catch { }
+		return r;
 	}
 	static void KeepLog(string n) { try { File.Copy(Path.Combine(Paths.Logs, n + ".log"), Path.Combine(Paths.Logs, n + ".prev.log"), true); } catch { } }
 
@@ -2280,6 +2296,7 @@ internal sealed class Tunnel : IDisposable
 		var sw = Stopwatch.StartNew();
 		a.Restart(attempt);
 		log?.Report($"موتور {a.Name} بیرون از تونل دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه، {(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")}) {a.LastRestartDiag}");
+		if (a.PortHeld) throw new InvalidOperationException("engine port held by another program, engine not started"); // 0.13.0-portfix: next try / fresh race at once
 		return true;
 	}
 	/// <summary>One end-to-end HTTPS request through the active engine's SOCKS (no TUN).</summary>

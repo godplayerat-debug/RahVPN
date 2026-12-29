@@ -21,6 +21,15 @@ $mutants = [ordered]@{
   'diag-no-old-pid-mark' = @('rec', 'oldPids == null || oldPids.Count == 0 ? "-"', 'oldPids == null ? "-"')
   'diag-free-ignored' = @('eng', 'bool portFree = Tunnel.WaitPortFree(waitPort, 3000);', 'bool portFree = true; Tunnel.WaitPortFree(waitPort, 3000);')
   'diag-not-logged' = @('eng', '(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")}) {a.LastRestartDiag}");', '(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")})");')
+  # 0.13.0-portfix: a held engine port after the engine kill
+  'portfix-kills-any' = @('rec', '&& names.Contains(o.Value) &&', '&&')
+  'portfix-kills-self' = @('rec', 'o.Key > 0 && o.Key != selfPid &&', 'o.Key > 0 &&')
+  'portfix-kill-twice' = @('rec', 'names.Contains(o.Value) && !r.Contains(o.Key)) r.Add(o.Key);', 'names.Contains(o.Value)) r.Add(o.Key);')
+  'portfix-no-kill-report' = @('rec', '+ $" killed={killed} freed_after_kill={(freedAfterKill ? 1 : 0)}"', '')
+  'portfix-no-kill' = @('eng', '{ Proc.KillTree(id); killed++; }', '{ killed++; }')
+  'portfix-no-rewait' = @('eng', 'if (killed > 0) freedAfterKill = Tunnel.WaitPortFree(waitPort, 1500);', 'if (killed > 0) freedAfterKill = true;')
+  'portfix-starts-on-held' = @('eng', 'if (!portFree && !freedAfterKill) { PortHeld = true; return; }', 'if (!portFree && !freedAfterKill) { PortHeld = true; }')
+  'portfix-no-fast-fail' = @('eng', 'if (a.PortHeld) throw new InvalidOperationException("engine port held by another program, engine not started");', '')
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   # 0.13.0-test2: quick scan = first good method wins (Phase1End returns first); the old quick-path clamps were unreachable and are gone, so
   # 'phase1-ends-at-first-connect', 'no-phase1-cap', 'phase1-past-hard-cap' and 'conntime-quick-floor-missing' are retired; replaced by the old waits coming back
