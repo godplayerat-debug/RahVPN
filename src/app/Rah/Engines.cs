@@ -50,6 +50,8 @@ internal sealed class Proc : IDisposable
 	internal static event Action<string> AnyExited;
 	internal bool Exited { get { try { return p.HasExited; } catch { return true; } } }
 	internal int ExitCode { get { try { return p.HasExited ? p.ExitCode : 0; } catch { return -1; } } }
+	/// <summary>0.13.0-diag: process id for the restart log line (-1 if unknown).</summary>
+	internal int Pid { get { try { return p.Id; } catch { return -1; } } }
 	/// <summary>
 	/// بستن مؤدبانه با Ctrl+C تا sing-box مسیرها، DNS و آداپتور TUN را خودش پاک کند؛ بعد از ۸ ثانیه بستن اجباری.
 	/// v0.10.6 (fix2) — ریشهٔ «بعد از اولین قطع، هیچ اتصالی وصل نمی‌شود تا برنامه بسته و باز شود»:
@@ -1410,14 +1412,18 @@ internal sealed class Candidate : IDisposable
 		Proc p, h;
 		lock (pl) { if (disposed) return; p = proc; h = helper; proc = null; helper = null; }
 		var old = new List<IDisposable>(); if (p != null) old.Add(p); if (h != null) old.Add(h);
-		Cleanup.DisposeAll(old, 8000);
+		var oldPids = new List<int>(); if (p != null) oldPids.Add(p.Pid); if (h != null) oldPids.Add(h.Pid); // 0.13.0-diag
+		var dsw = Stopwatch.StartNew();
+		bool disposeOk = Cleanup.DisposeAll(old, 8000); long disposeMs = dsw.ElapsedMilliseconds;
 		if (warps != null) foreach (var w in warps) w.Restart(attempt);
 		upstream?.Restart(attempt);
 		FreeUp?.Restart(attempt); // 0.12.0-free-route
 		GhostUp?.Restart(attempt);
 		chainUp?.Restart(attempt); // Ghostunnel: واسط زنجیره‌ای هم با موتور اصلی برمی‌گردد (همان پورت SOCKS)
 		args = EngineRecovery.RestartArgs(args, attempt);
-		Tunnel.WaitPortFree(Outline ? HelperPort : Port, 3000);
+		int waitPort = Outline ? HelperPort : Port; var wsw = Stopwatch.StartNew();
+		bool portFree = Tunnel.WaitPortFree(waitPort, 3000); long waitMs = wsw.ElapsedMilliseconds;
+		LastRestartDiag = RestartDiag.Line(waitPort, oldPids, disposeOk, disposeMs, portFree, waitMs, portFree ? null : PortOwners(waitPort)); // 0.13.0-diag: log only
 		lock (pl)
 		{
 			if (disposed) return;
@@ -1432,6 +1438,19 @@ internal sealed class Candidate : IDisposable
 				proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 			}
 		}
+	}
+	/// <summary>0.13.0-diag: the last <see cref="Restart"/>'s log line (RestartDiag.Line); null before the first restart.</summary>
+	internal volatile string LastRestartDiag;
+	/// <summary>0.13.0-diag: «pid:name» of each process still listening on the port (netstat -ano), only asked when the port stayed busy.</summary>
+	static string PortOwners(int port)
+	{
+		try
+		{
+			using var n = Process.Start(new ProcessStartInfo("netstat", "-ano -p TCP") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
+			string o = n.StandardOutput.ReadToEnd(); n.WaitForExit(3000);
+			return string.Join(",", RestartDiag.ListenPids(o, port).Select(id => { try { using var q = Process.GetProcessById(id); return id + ":" + q.ProcessName; } catch { return id + ":gone"; } }));
+		}
+		catch (Exception ex) { return "err:" + ex.GetType().Name; }
 	}
 	static void KeepLog(string n) { try { File.Copy(Path.Combine(Paths.Logs, n + ".log"), Path.Combine(Paths.Logs, n + ".prev.log"), true); } catch { } }
 
@@ -2260,7 +2279,7 @@ internal sealed class Tunnel : IDisposable
 		var a = active; if (a == null) return false;
 		var sw = Stopwatch.StartNew();
 		a.Restart(attempt);
-		log?.Report($"موتور {a.Name} بیرون از تونل دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه، {(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")})");
+		log?.Report($"موتور {a.Name} بیرون از تونل دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه، {(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")}) {a.LastRestartDiag}");
 		return true;
 	}
 	/// <summary>One end-to-end HTTPS request through the active engine's SOCKS (no TUN).</summary>

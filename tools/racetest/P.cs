@@ -928,6 +928,38 @@ namespace Rah { static class P {
 					eng.Contains("internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, a.Hybrid || (a.Outline && !a.Psiphon)), 0);"));
 			}
 		}
+		// ── 0.13.0-diag (log only): Candidate.Restart's diagnostic line for the engine-kill gate (old PIDs, disposal, port free, port owners) ──
+		{
+			string busy = RestartDiag.Line(10884, new[] { 4100, 4200 }, false, 8001, false, 3000, "4100:xray");
+			Ok("diag: busy-port line names old PIDs, disposal, wait and owners",
+				busy == "diag restart port=10884 old_pids=4100,4200 dispose_ok=0 dispose_ms=8001 port_free=0 wait_ms=3000 owners=4100:xray", busy);
+			string free = RestartDiag.Line(10884, new List<int>(), true, 40, true, 0, "ignored");
+			Ok("diag: free-port line has no owners and '-' for no old PID", free == "diag restart port=10884 old_pids=- dispose_ok=1 dispose_ms=40 port_free=1 wait_ms=0", free);
+			Ok("diag: busy port with unknown owners says '?'", RestartDiag.Line(1, null, true, 0, false, 3000, "").EndsWith(" owners=?"));
+			string ns = "\r\nActive Connections\r\n\r\n  Proto  Local Address          Foreign Address        State           PID\r\n"
+				+ "  TCP    127.0.0.1:10884        0.0.0.0:0              LISTENING       10100\r\n"
+				+ "  TCP    127.0.0.1:10884        127.0.0.1:51000        ESTABLISHED     4242\r\n"
+				+ "  TCP    127.0.0.1:51000        127.0.0.1:10884        ESTABLISHED     999\r\n"
+				+ "  TCP    0.0.0.0:108840         0.0.0.0:0              LISTENING       7\r\n"
+				+ "  TCP    [::1]:10884            [::]:0                 LISTENING       10100\r\n"
+				+ "  TCP    127.0.0.1:10885        0.0.0.0:0              LISTENING       555\r\n";
+			var lp = RestartDiag.ListenPids(ns, 10884);
+			Ok("diag: netstat parse keeps only LISTENING on that exact port, each PID once", lp.Count == 1 && lp[0] == 10100, string.Join(",", lp));
+			Ok("diag: netstat parse of another port", RestartDiag.ListenPids(ns, 10885).Count == 1 && RestartDiag.ListenPids(ns, 10885)[0] == 555);
+			Ok("diag: empty netstat → no PIDs", RestartDiag.ListenPids("", 10884).Count == 0 && RestartDiag.ListenPids(null, 10884).Count == 0);
+			string droot = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+			while (droot != null && !System.IO.File.Exists(System.IO.Path.Combine(droot, "src/app/Rah/Engines.cs"))) droot = System.IO.Path.GetDirectoryName(droot);
+			if (droot == null) Ok("diag: repo root found", false);
+			else
+			{
+				string de = ReadSrc(droot, "src/app/Rah/Engines.cs").Replace("\r", "");
+				Ok("diag wiring: Restart records the port-free result and owners", de.Contains("bool portFree = Tunnel.WaitPortFree(waitPort, 3000);")
+					&& de.Contains("LastRestartDiag = RestartDiag.Line(waitPort, oldPids, disposeOk, disposeMs, portFree, waitMs, portFree ? null : PortOwners(waitPort));"));
+				Ok("diag wiring: Restart records disposal result and old PIDs", de.Contains("bool disposeOk = Cleanup.DisposeAll(old, 8000);") && de.Contains("if (p != null) oldPids.Add(p.Pid); if (h != null) oldPids.Add(h.Pid);"));
+				Ok("diag wiring: the recovery log line carries the diag", de.Contains("(attempt == 0 ? \"آخرین نشانی سالم\" : \"اسکن تازه\")}) {a.LastRestartDiag}\");"));
+				Ok("diag wiring: owners parsed from netstat", de.Contains("RestartDiag.ListenPids(o, port)"));
+			}
+		}
 		// ── 0.12.0-test EngineRecovery: engine died/stalled → TUN down at once, engine restarted outside, SOCKS check, TUN back, in-tunnel check ──
 		{
 			var ev = new List<string>(); bool tun = true; int restarts = 0; var tries = new List<int>();

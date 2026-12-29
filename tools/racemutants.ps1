@@ -12,6 +12,15 @@ $props = @{ judge = 'RaceJudgeSrc'; probe = 'RaceProbeSrc'; gate = 'TunGateSrc';
 # 0.13.0-test2: RecoveryBudget moved to LinkHealth.cs ('lh', compiled by racetest through LinkHealthSrc)
 # 0.12.0-throttle: 'sg' (ScanGate.cs) is compiled by racetest; 'wsscan' / 'bpbscan' are wiring-only (read through rah-src-override.txt like 'eng')
 $mutants = [ordered]@{
+  # 0.13.0-diag (log only): Candidate.Restart's diagnostic line
+  'diag-any-state' = @('rec', '|| !f[3].Equals("LISTENING", StringComparison.OrdinalIgnoreCase)) continue;', ') continue;')
+  'diag-any-port' = @('rec', '|| lp != port) continue;', ') continue;')
+  'diag-pid-twice' = @('rec', 'if (int.TryParse(f[4], out int pid) && !r.Contains(pid)) r.Add(pid);', 'if (int.TryParse(f[4], out int pid)) r.Add(pid);')
+  'diag-owners-always' = @('rec', '+ (portFree ? "" : " owners="', '+ (false ? "" : " owners="')
+  'diag-no-owner-mark' = @('rec', '(string.IsNullOrEmpty(owners) ? "?" : owners)', '(owners ?? "")')
+  'diag-no-old-pid-mark' = @('rec', 'oldPids == null || oldPids.Count == 0 ? "-"', 'oldPids == null ? "-"')
+  'diag-free-ignored' = @('eng', 'bool portFree = Tunnel.WaitPortFree(waitPort, 3000);', 'bool portFree = true; Tunnel.WaitPortFree(waitPort, 3000);')
+  'diag-not-logged' = @('eng', '(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")}) {a.LastRestartDiag}");', '(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")})");')
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   # 0.13.0-test2: quick scan = first good method wins (Phase1End returns first); the old quick-path clamps were unreachable and are gone, so
   # 'phase1-ends-at-first-connect', 'no-phase1-cap', 'phase1-past-hard-cap' and 'conntime-quick-floor-missing' are retired; replaced by the old waits coming back

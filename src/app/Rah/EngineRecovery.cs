@@ -194,3 +194,30 @@ internal sealed class EngineRecovery
 }
 
 // RecoveryBudget (the one cap of automatic actions) lives in LinkHealth.cs since 0.13.0-test2 (shared with LinkHealth).
+
+/// <summary>
+/// 0.13.0-diag (log only, owner 2026-12-29): what <c>Candidate.Restart</c> saw — old engine PIDs, whether their disposal finished in its cap,
+/// whether the engine port was free before the new engine started, and (only when it was not) which PIDs still listen on it.
+/// Changes no behaviour; it exists to find the cause of the 31.8 s engine-kill recovery on the runner.
+/// </summary>
+internal static class RestartDiag
+{
+	internal static string Line(int port, IList<int> oldPids, bool disposeOk, long disposeMs, bool portFree, long waitMs, string owners)
+		=> $"diag restart port={port} old_pids={(oldPids == null || oldPids.Count == 0 ? "-" : string.Join(",", oldPids))} dispose_ok={(disposeOk ? 1 : 0)} dispose_ms={disposeMs} port_free={(portFree ? 1 : 0)} wait_ms={waitMs}"
+			+ (portFree ? "" : " owners=" + (string.IsNullOrEmpty(owners) ? "?" : owners));
+	/// <summary>PIDs listening on TCP <paramref name="port"/> in «netstat -ano -p TCP» output (each once, in order).</summary>
+	internal static List<int> ListenPids(string netstat, int port)
+	{
+		var r = new List<int>();
+		if (string.IsNullOrEmpty(netstat)) return r;
+		foreach (var raw in netstat.Split('\n'))
+		{
+			var f = raw.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+			if (f.Length < 5 || !f[0].Equals("TCP", StringComparison.OrdinalIgnoreCase) || !f[3].Equals("LISTENING", StringComparison.OrdinalIgnoreCase)) continue;
+			int c = f[1].LastIndexOf(':');
+			if (c < 0 || !int.TryParse(f[1].Substring(c + 1), out int lp) || lp != port) continue;
+			if (int.TryParse(f[4], out int pid) && !r.Contains(pid)) r.Add(pid);
+		}
+		return r;
+	}
+}

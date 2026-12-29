@@ -165,6 +165,8 @@ if ($connected) {
     $tk = Get-Date; Get-Process $eng -ErrorAction SilentlyContinue | Stop-Process -Force
     $leftEng = @(Get-Process $eng -ErrorAction SilentlyContinue)
     Log "killed engines ($($leftEng.Count) left$(if ($leftEng.Count) { ': ' + (($leftEng | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ',') }))"
+    # 0.13.0-diag (log only): a leftover started after the kill = respawned by the app; before = survived Stop-Process (cheap here; logged after the timing)
+    $leftSt = @($leftEng | ForEach-Object { $st = try { '{0:+0.00;-0.00}s' -f ($_.StartTime - $tk).TotalSeconds } catch { '?' }; "$($_.ProcessName)($($_.Id)) started_vs_kill=$st" })
     $routesGoneAt = -1; $recoveredAt = -1
     while (((Get-Date) - $tk).TotalSeconds -lt 20) {
       $r = (Get-NetRoute -InterfaceAlias 'RahVPN*' -ErrorAction SilentlyContinue | Measure-Object).Count
@@ -184,6 +186,9 @@ if ($connected) {
     $routesOk = ($routesGoneAt -ge 0 -and $routesGoneAt -le 1.5)
     $fastOk = ($back -and $recoveredAt -le 5)
     Log ("ENGINE_KILL routes_gone_after={0:0.00}s recovered_after={1:0.00}s internet_after={2} ip='{3}' EXPECT='TUN+routes gone <= 1.5 s, connected again <= 5 s' OK={4}" -f $routesGoneAt, $recoveredAt, [bool]$netNow, "$netNow".Trim(), ($routesOk -and $fastOk -and [bool]$netNow))
+    foreach ($x in $leftSt) { Log "KILL_LEFTOVER $x" }
+    # 0.13.0-diag (log only): the app's own recovery timeline for this kill (where the seconds went)
+    Get-Content "$env:LOCALAPPDATA\RahVPN\logs\app.log" -ErrorAction SilentlyContinue | Select-Object -Last 80 | Where-Object { $_ -match 'ترمیم|diag restart|بیرون از تونل|TUN|E30' } | ForEach-Object { Log "KILL_APPLOG $_" }
     Shot '07a-engine-killed-tun-down'
     Log "BREAK_TEST engine_killed routes_gone=$routesOk recovered=$back fast=$fastOk badge='$(Badge $p.Id)' EXPECT='TUN down at once, engine restarted outside, TUN back after data checks' after $([int]((Get-Date)-$tk).TotalSeconds)s"
     $bt['engine_killed_routes_gone'] = ($routesOk -and [bool]$netNow)
