@@ -330,6 +330,8 @@ class PlanTest {
     @Test fun tunTrafficMovedNeedsCounterIncrease() {
         assertTrue(Plan.tunTrafficMoved(longArrayOf(1, 100, 1, 100), longArrayOf(2, 200, 2, 200)))
         assertFalse(Plan.tunTrafficMoved(longArrayOf(1, 100, 1, 100), longArrayOf(1, 100, 1, 100)))
+        // ارسال تنها (tx بالا، rx ثابت) اثبات عبور داده نیست
+        assertFalse(Plan.tunTrafficMoved(longArrayOf(1, 100, 1, 100), longArrayOf(9, 900, 1, 100)))
         assertFalse(Plan.tunTrafficMoved(null, longArrayOf(2, 200)))
         assertFalse(Plan.tunTrafficMoved(longArrayOf(1, 100), null))
         assertFalse(Plan.tunTrafficMoved(longArrayOf(), longArrayOf(2, 200)))

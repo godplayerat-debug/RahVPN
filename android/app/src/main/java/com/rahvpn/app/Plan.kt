@@ -227,9 +227,11 @@ object Plan {
      * آغاز بررسی بیشتر شده باشند. خود برنامه از TUN مستثناست و bind به شبکهٔ VPN برایش
      * EPERM می‌دهد (CI 52452382540)، پس اثبات TUN همین حرکت شمارنده + trace سالم SOCKS است.
      */
+    // stats hev: [tx_packets, tx_bytes, rx_packets, rx_bytes]؛ فقط افزایش بایت دریافتی
+    // (تونل ← برنامه‌ها) اثبات عبور داده است، ارسال تنها کافی نیست.
     fun tunTrafficMoved(before: LongArray?, after: LongArray?): Boolean =
-        before != null && after != null && before.isNotEmpty() && after.isNotEmpty() &&
-            after.sum() > before.sum()
+        before != null && after != null && before.size >= 4 && after.size >= 4 &&
+            after[3] > before[3]
 
     /**
      * نگهبان قطعی طولانی: بعد از مرگ پایدار داده (۶ نمونهٔ ۵ثانیه‌ای = ۳۰ ثانیه) خودش
