@@ -106,6 +106,9 @@ SP=android/app/src/main/java/com/rahvpn/app/Split.kt
 mut ir-direct-presets-dropped "$SP" 's/val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a") + PRESETS.flatMap { it.second }/val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a")/' 'val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a")' SplitTest
 mut ir-direct-off-ignored "$SP" 's/if (irDirect \&\& matches(host, iranDomains))/if (matches(host, iranDomains))/' 'if (matches(host, iranDomains)) return true' SplitTest
 mut ir-direct-beats-explicit "$SP" 's/if (cfg.matches(host)) return !cfg.only/if (false) return !cfg.only/' 'if (false) return !cfg.only' SplitTest
+# 2026-12-29 item 4: Iranian sites direct for every method (front proxy), radiojavan never direct
+mut ir-front-proxy-off-default "$SP" 's/if (!active) irDirect else/if (!active) false else/' 'if (!active) false else' SplitTest
+mut ir-radiojavan-direct "$SP" 's/val NOT_IRAN_HOSTED = setOf("radiojavan.com")/val NOT_IRAN_HOSTED = setOf<String>()/' 'NOT_IRAN_HOSTED = setOf<String>()' SplitTest
 mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

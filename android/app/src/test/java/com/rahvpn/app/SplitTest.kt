@@ -31,4 +31,18 @@ class SplitTest {
         assertTrue(Split.isDirect("www.google.com", bypassGoogle, false))
         assertTrue(Split.isDirect(null, onlyAparat, true))
     }
+
+    // 2026-12-29 item 4 (owner): aparat / filimo / irancell direct in every method incl. Ghostunnel / Fenix — the front proxy decision has no method input
+    @Test fun iranDirectFrontProxyForEveryMethod() {
+        assertTrue(Split.domainProxyNeeded(false, 0, 0, true))
+        assertTrue(Split.domainProxyNeeded(true, 0, 0, true))
+        assertFalse(Split.domainProxyNeeded(false, 0, 0, false))
+        assertTrue(Split.domainProxyNeeded(true, 0, 2, false))
+        assertFalse(Split.domainProxyNeeded(true, 1, 2, true))   // only selected apps: their traffic only
+        for (h in listOf("aparat.com", "www.aparat.com", "filimo.com", "irancell.ir", "my.irancell.ir", "mtnirancell.ir", "www.digikala.com"))
+            assertTrue(h, Split.isDirect(h, none, true))
+        assertTrue(Split.IRAN_DOMAINS.containsAll(listOf("aparat.com", "filimo.com", "irancell.ir")))
+        assertFalse("radiojavan is filtered inside Iran, never direct", Split.isDirect("www.radiojavan.com", none, true))
+        assertFalse(Split.isDirect("www.google.com", none, true))
+    }
 }

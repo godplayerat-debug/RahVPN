@@ -97,13 +97,24 @@ object Split {
      * و از تونل می‌رفتند (IP خارجی را رد می‌کنند). اگر CI فایل assets/ir-domains.txt را از
      * geosite-ir.srs بسازد (همان فایل ویندوز)، همان فهرست کامل جای این فهرست می‌نشیند.
      */
-    val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a") + PRESETS.flatMap { it.second }
+    // 2026-12-29 item 4: irancell explicit (Windows SingBoxConfig.IranDirectDomains parity); radiojavan.com is not Iranian-hosted (filtered
+    // inside Iran) — it stays a split preset but never goes direct by «Iranian sites direct»
+    val NOT_IRAN_HOSTED = setOf("radiojavan.com")
+    val IRAN_DOMAINS: List<String> = (listOf("ir", "xn--mgba3a4f16a", "irancell.ir", "mtnirancell.ir") + PRESETS.flatMap { it.second }).filter { it !in NOT_IRAN_HOSTED }.distinct()
     fun loadIranDomains(c: Context): List<String> = try {
         val l = c.assets.open("ir-domains.txt").bufferedReader().readLines()
             .map { it.trim().lowercase(Locale.US).removePrefix("+.") }
             .filter { it.isNotEmpty() && !it.startsWith("#") && !it.contains('*') && !it.contains(':') }
         if (l.size > IRAN_DOMAINS.size) (listOf("ir", "xn--mgba3a4f16a") + l).distinct() else IRAN_DOMAINS
     } catch (_: Exception) { IRAN_DOMAINS }
+
+    /**
+     * 2026-12-29 item 4: the domain front proxy (MapDNS + SplitProxy) runs for EVERY method — Ghostunnel / Fenix / Tor / free configs
+     * included — whenever Iranian sites go direct or the user split domains; only «these apps only» (allowed apps) skips it.
+     * RahVpnService.applySplit uses this; the method never enters the decision.
+     */
+    fun domainProxyNeeded(active: Boolean, allowedApps: Int, domains: Int, irDirect: Boolean): Boolean =
+        if (!active) irDirect else allowedApps == 0 && (domains > 0 || irDirect)
 
     /** تصمیم مستقیم/تونل برای یک دامنه (null = IP خام، هرگز از این مسیر مستقیم نمی‌شود). انتخاب صریح کاربر بر irDirect مقدم است. */
     fun isDirect(host: String?, cfg: SplitConfig, irDirect: Boolean, iranDomains: List<String> = IRAN_DOMAINS): Boolean {

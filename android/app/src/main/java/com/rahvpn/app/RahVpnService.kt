@@ -239,7 +239,7 @@ class RahVpnService : VpnService() {
      * خروجی: آیا جداسازی سایت‌ها (MapDNS + SplitProxy) لازم است.
      */
     private fun applySplit(b: Builder, s: SplitConfig, irDirect: Boolean): Boolean {
-        if (!s.active) { b.addDisallowedApplication(packageName); return irDirect }
+        if (!s.active) { b.addDisallowedApplication(packageName); return Split.domainProxyNeeded(false, 0, 0, irDirect) }
         var allowed = 0
         if (s.only && s.apps.isNotEmpty()) {
             for (p in s.apps) if (p != packageName) try { b.addAllowedApplication(p); allowed++ } catch (e: Exception) { State.log("جداسازی: برنامهٔ $p نصب نیست؛ رد شد") }
@@ -249,7 +249,7 @@ class RahVpnService : VpnService() {
             if (!s.only) for (p in s.apps) if (p != packageName) try { b.addDisallowedApplication(p) } catch (e: Exception) { State.log("جداسازی: برنامهٔ $p نصب نیست؛ رد شد") }
         }
         // در حالت only با برنامهٔ انتخاب‌شده، فقط ترافیک همان برنامه‌ها وارد VPN می‌شود و فهرست سایت‌ها روی اندروید اعمال نمی‌شود
-        val dom = allowed == 0 && (s.domains.isNotEmpty() || irDirect)
+        val dom = Split.domainProxyNeeded(true, allowed, s.domains.size, irDirect)
         State.log("جداسازی تونل: " + (if (s.only) "فقط موارد انتخاب‌شده از تونل" else "موارد انتخاب‌شده مستقیم") +
             " • ${s.apps.size} برنامه • ${if (dom) s.domains.size else 0} سایت" + if (s.only && allowed > 0 && s.domains.isNotEmpty()) " (سایت‌ها در این حالت با برنامهٔ انتخاب‌شده اعمال نمی‌شوند)" else "")
         return dom

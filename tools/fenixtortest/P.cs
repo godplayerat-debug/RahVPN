@@ -523,6 +523,35 @@ namespace Rah
 				Ok("REPRO kill switch keeps Iran routing (.ir direct) when ir-direct is on", kOn.Contains("\"domain_suffix\": [\"ir\"") && SingBoxConfig.Build(10885, true, "RahVPN.exe").Contains("\"domain_suffix\": [\"ir\""));
 				Ok("kill switch with ir-direct off: no Iran direct rule", !kOff.Contains("\"domain_suffix\": [\"ir\""));
 			}
+			// 2026-12-29 owner (item 4): aparat / filimo / irancell direct with the kill switch on, in every method incl. Ghostunnel / Fenix (fake-IP),
+			// also without geosite-ir.srs (RuleDir unset here): route rule → direct and DNS → dns-direct before the fake-IP rule
+			{
+				static bool IranDirect(string cfg, string host)
+				{
+					using var d = System.Text.Json.JsonDocument.Parse(cfg);
+					bool Has(System.Text.Json.JsonElement r) => r.TryGetProperty("domain_suffix", out var ds) && ds.EnumerateArray().Any(x => host == x.GetString() || host.EndsWith("." + x.GetString()));
+					int route = -1, i = 0; foreach (var r in d.RootElement.GetProperty("route").GetProperty("rules").EnumerateArray()) { if (Has(r)) { route = r.TryGetProperty("outbound", out var o) && o.GetString() == "direct" ? 1 : 0; break; } i++; }
+					int dnsAt = -1, fakeAt = -1, j = 0; string dnsSrv = null;
+					foreach (var r in d.RootElement.GetProperty("dns").GetProperty("rules").EnumerateArray())
+					{
+						if (dnsAt < 0 && Has(r)) { dnsAt = j; dnsSrv = r.GetProperty("server").GetString(); }
+						if (fakeAt < 0 && r.TryGetProperty("server", out var sv) && sv.GetString() == "dns-fake") fakeAt = j;
+						j++;
+					}
+					return route == 1 && dnsSrv == "dns-direct" && (fakeAt < 0 || dnsAt < fakeAt);
+				}
+				var cfgs = new (string Name, string Cfg)[]
+				{
+					("plain + kill switch", SingBoxConfig.Build(10885, true, "RahVPN.exe", killSwitch: true)),
+					("Ghostunnel (fake-IP) + kill switch", SingBoxConfig.Build(10885, true, "RahVPN.exe", killSwitch: true, domainProxy: true, udpOk: false)),
+					("Fenix (fake-IP) + kill switch", SingBoxConfig.Build(10884, true, "RahVPN.exe", killSwitch: true, domainProxy: true)),
+					("Ghostunnel without kill switch", SingBoxConfig.Build(10885, true, "RahVPN.exe", domainProxy: true)),
+				};
+				foreach (var (n, c) in cfgs)
+					Ok("item 4: aparat / filimo / irancell direct (route + DNS before fake-IP): " + n, new[] { "aparat.com", "www.aparat.com", "filimo.com", "irancell.ir", "my.irancell.ir", "www.digikala.com" }.All(h => IranDirect(c, h)));
+				Ok("item 4: ir-direct off → aparat not direct (kill switch keeps no escape)", !IranDirect(SingBoxConfig.Build(10885, false, "RahVPN.exe", killSwitch: true), "aparat.com"));
+				Ok("item 4: foreign sites never direct with the kill switch", !IranDirect(SingBoxConfig.Build(10885, true, "RahVPN.exe", killSwitch: true, domainProxy: true), "google.com") && !SingBoxConfig.IranDirectDomains.Contains("radiojavan.com"));
+			}
 			Ok("kill switch wiring", !Src(root, "src/app/Rah/SingBoxConfig.cs").Contains("if (killSwitch) irDirect = false;")
 				&& eng.Contains("killSwitch: Methods.KillSwitch") && meth.Contains("kill.switch"));
 

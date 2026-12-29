@@ -52,6 +52,8 @@ namespace Rah { static class P {
 		return d?.FullName ?? Directory.GetCurrentDirectory();
 	}
 
+	// 2026-12-29 item 4: the Iran direct domain_suffix list = .ir + SingBoxConfig.IranDirectDomains (aparat, filimo, …)
+	static readonly string IrJ = "[\"ir\", \"xn--mgba3a4f16a\"" + string.Concat(SingBoxConfig.IranDirectDomains.Select(d => ", \"" + d + "\"")) + "]";
 	static int Main()
 	{
 		ThreadPool.SetMinThreads(64, 64); // مثل برنامه (PoolTune): آزمون‌های مسدودکننده نخ‌ها را تمام نکنند
@@ -408,11 +410,11 @@ namespace Rah { static class P {
 			string fxSplit = SingBoxConfig.Build(10884, true, "VPN-Engine-v8.exe", new[] { "chrome.exe" }, new[] { "example.com" }, false, udpOk: false, domainProxy: true);
 			int iFake = fxSplit.IndexOf("\"server\": \"dns-fake\"");
 			Ok("fake-IP after split-direct and .ir DNS rules, before self dns-remote", iFake > fxSplit.IndexOf("{ \"domain_suffix\": [\"example.com\"], \"server\": \"dns-direct\" }")
-				&& iFake > fxSplit.IndexOf("{ \"domain_suffix\": [\"ir\", \"xn--mgba3a4f16a\"], \"server\": \"dns-direct\" }")
+				&& iFake > fxSplit.IndexOf("{ \"domain_suffix\": " + IrJ + ", \"server\": \"dns-direct\" }")
 				&& iFake < fxSplit.IndexOf("{ \"process_name\": [\"VPN-Engine-v8.exe\"], \"server\": \"dns-remote\" }"), "fake " + iFake);
 			string fxOnly = SingBoxConfig.Build(10884, true, "VPN-Engine-v8.exe", null, new[] { "example.com" }, true, udpOk: false, domainProxy: true);
 			Ok("only-mode split DNS after fake-IP (domain restored for proxy), .ir still before", fxOnly.IndexOf("\"server\": \"dns-fake\"") < fxOnly.IndexOf("{ \"domain_suffix\": [\"example.com\"], \"server\": \"dns-remote\" }")
-				&& fxOnly.IndexOf("{ \"domain_suffix\": [\"ir\", \"xn--mgba3a4f16a\"], \"server\": \"dns-direct\" }") < fxOnly.IndexOf("\"server\": \"dns-fake\""));
+				&& fxOnly.IndexOf("{ \"domain_suffix\": " + IrJ + ", \"server\": \"dns-direct\" }") < fxOnly.IndexOf("\"server\": \"dns-fake\""));
 			// NAT64 regression after route64 removal: gateway /96 excluded from TUN, other IPv6 rejected, ipv4_only DNS
 			string nat = SingBoxConfig.Build(10817, false, excludeRoutes: SingBoxConfig.EngineV6Bypass("", null, "64:ff9b::"));
 			Ok("NAT64 /96 route_exclude_address kept + v6 reject + ipv4_only", nat.Contains("\"route_exclude_address\": [\"64:ff9b::/96\"]")
@@ -440,7 +442,7 @@ namespace Rah { static class P {
 			string hy = SingBoxConfig.Build(10860, true, "VPN-Engine-v8.exe", null, new[] { "google.com" }, false, dnsViaProxyUdp: true, hybridGooglePort: 10862);
 			string plain = SingBoxConfig.Build(10813, true);
 			string rule = "{ \"domain_suffix\": [" + string.Join(", ", SingBoxConfig.ForeignExitDomains.Select(d => "\"" + d + "\"")) + "], \"outbound\": \"proxy\" }";
-			int iF = hy.IndexOf(rule), iIr = hy.IndexOf("{ \"domain_suffix\": [\"ir\", \"xn--mgba3a4f16a\"], \"outbound\": \"direct\" }"),
+			int iF = hy.IndexOf(rule), iIr = hy.IndexOf("{ \"domain_suffix\": " + IrJ + ", \"outbound\": \"direct\" }"),
 				iSplit = hy.IndexOf("{ \"domain_suffix\": [\"google.com\"], \"outbound\": \"direct\" }"), iG = hy.IndexOf("\"outbound\": \"google\"");
 			Ok("REPRO hybrid: sanctioned Google domains (Play, Firebase, Gemini, SDK downloads) have their own rule to the hybrid engine (WARP only)", iF > 0, "rule missing");
 			Ok("REPRO …ahead of the Iranian-sites-direct rules, a user «direct» split domain and the Google route (never an Iranian address)", iF > 0 && iIr > iF && iSplit > iF && iG > iF, $"foreign {iF} ir {iIr} split {iSplit} google {iG}");

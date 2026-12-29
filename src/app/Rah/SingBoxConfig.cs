@@ -58,6 +58,18 @@ internal static class SingBoxConfig
 	/// قاعده‌های «سایت‌های ایرانی مستقیم» (geoip/geosite ایران) و جداسازی دامنه به proxy (موتور ترکیبی) می‌فرستد؛ موتور آنها را فقط روی WARP
 	/// می‌برد و اگر WARP نبود اتصال را می‌بندد.
 	/// </summary>
+	/// <summary>
+	/// 2026-12-29 owner (Iran routing with the kill switch on): Iranian services on non-.ir domains that always go direct with «سایت‌های ایرانی
+	/// مستقیم», also without geosite-ir.srs and in the fake-IP (Fenix / Ghostunnel) and kill-switch configs — aparat / filimo first (they refuse
+	/// foreign IPs). Irancell (irancell.ir, mtnirancell.ir) is .ir. Same list as Android Split.IRAN_DOMAINS (non-.ir part); radiojavan.com is
+	/// not Iranian-hosted (filtered inside Iran) and stays out.
+	/// </summary>
+	internal static readonly string[] IranDirectDomains =
+	{
+		"aparat.com", "filimo.com", "digikala.com", "telewebion.com", "varzesh3.com", "torob.com", "sheypoor.com", "digiato.com",
+		"tasnimnews.com", "eghtesadnews.com", "e-estekhdam.com", "snapptrip.com", "flightio.com", "upera.tv", "tamasha.com",
+		"zarinpal.com", "irkish.com", "skyroom.online", "maktabkhooneh.org", "faradars.org", "namava.ir", "irancell.ir", "mtnirancell.ir",
+	};
 	internal static readonly string[] ForeignExitDomains =
 	{
 		"play.google.com", "play.googleapis.com", "play-fe.googleapis.com", "playatoms-pa.googleapis.com",
@@ -175,7 +187,7 @@ internal static class SingBoxConfig
 		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false, string cacheFile = null)
 	{
 		engineDns = PickEngineDns(new[] { engineDns });
-		string ir = "[\"ir\", \"xn--mgba3a4f16a\"]";
+		string ir = "[\"ir\", \"xn--mgba3a4f16a\"" + string.Concat(IranDirectDomains.Select(d => ", \"" + d + "\"")) + "]";
 		// v0.10.6: سایت‌های ایرانی با دامنهٔ .com/.net (دیجی‌کالا، آپارات، اسنپ، بانک‌ها…) و IPهای ایران هم مستقیم
 		string geoip = RuleDir != null ? System.IO.Path.Combine(RuleDir, "geoip-ir.srs") : null;
 		string geosite = RuleDir != null ? System.IO.Path.Combine(RuleDir, "geosite-ir.srs") : null;
