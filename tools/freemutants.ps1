@@ -3,6 +3,7 @@
 # text (RAH_FREE_SRC=<rel>=<copy>, no rebuild).
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'free' @('tools/freetest/*', 'tools/freemutants.ps1')   # CI: changed-files / shard selection (unset = all)
 $files = @{ fc = 'src/app/Rah/FreeConfig.cs'; scan = 'src/app/Rah/FreeConfigScan.cs'; methods = 'src/app/Rah/Methods.cs'; eng = 'src/app/Rah/Engines.cs'; mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; yml = '.github/workflows/rahvpn.yml' }
 $props = @{ fc = 'FreeSrc'; scan = 'FreeScanSrc'; methods = 'MethodsSrc' }
 $mutants = [ordered]@{
@@ -135,6 +136,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) 'rah-freemut'; New-Item -ItemType Di
 $order = @($mutants.GetEnumerator() | Where-Object { -not $props[$_.Value[0]] }) + @($mutants.GetEnumerator() | Where-Object { $props[$_.Value[0]] })
 foreach ($m in $order) {
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
+  if (-not (Mut-Want $files[$m.Value[0]])) { continue }
   $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw -Encoding utf8
   $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
   if (-not $src.Contains($pat)) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
@@ -155,6 +157,7 @@ foreach ($m in $order) {
 dotnet build $proj --configfile $cfg -nologo -v q 2>&1 | Out-Null
 $env:RAH_FREE_STOPFIRST = ''
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+Mut-Summary
 if ($bad -gt 0) { "$bad FREE MUTANT(S) NOT KILLED"; exit 1 }
 "ALL $done FREE MUTANTS KILLED"
 exit 0

@@ -13,16 +13,21 @@ function LogNames($s) {
   @($names | Select-Object -Unique) }
 $rows = @(); $failed = @(); $coe = @(); $n = 0; $t0 = $null; $t1 = $null
 foreach ($j in $wf.Values) {
-  $aj = $api | ? { $_.name -eq $j.Name } | Select-Object -First 1
+  # CI speed-up 2026-12-29: a matrix job (mutant shards) shows up as «name (0)», «name (1)», …: one row, all shards together
+  $ajs = @($api | ? { $_.name -eq $j.Name -or $_.name -like "$($j.Name) (*)" })
   foreach ($s in $j.Steps) {
     if ($s.Uses -or -not $s.Run.Count) { continue }
     $n++; $id = '{0:D2}' -f $n
-    $as = if ($aj) { $aj.steps | ? { $_.name -eq $s.Name -or $_.name -eq "Run $($s.Run[0])".Trim() } | Select-Object -First 1 }
+    $ass = @(foreach ($aj in $ajs) { $aj.steps | ? { $_.name -eq $s.Name -or $_.name -eq "Run $($s.Run[0])".Trim() } | Select-Object -First 1 })
     $sec = 0; $rc = 'NOT RUN'; $status = 'NOT RUN'
-    if ($as -and $as.started_at -and $as.completed_at) {
-      $a = [datetime]$as.started_at; $b = [datetime]$as.completed_at; $sec = [int]($b - $a).TotalSeconds
-      if (-not $t0 -or $a -lt $t0) { $t0 = $a }; if (-not $t1 -or $b -gt $t1) { $t1 = $b } }
-    if ($as) { switch ($as.conclusion) { 'success' { $rc = '0'; $status = 'PASS' } 'skipped' { $rc = 'skipped'; $status = 'NOT RUN' } $null { $rc = $as.status; $status = 'NOT RUN' } default { $rc = $as.conclusion; $status = 'FAIL' } } }
+    foreach ($as in $ass) { if ($as.started_at -and $as.completed_at) {
+      $a = [datetime]$as.started_at; $b = [datetime]$as.completed_at; $sec = [Math]::Max($sec, [int]($b - $a).TotalSeconds)   # shards: the longest one
+      if (-not $t0 -or $a -lt $t0) { $t0 = $a }; if (-not $t1 -or $b -gt $t1) { $t1 = $b } } }
+    $bad = @($ass | ? { $_.conclusion -and $_.conclusion -notin 'success', 'skipped' }) | Select-Object -First 1
+    if ($bad) { $rc = $bad.conclusion; $status = 'FAIL' }
+    elseif ($ass | ? { -not $_.conclusion }) { $rc = ($ass | ? { -not $_.conclusion } | Select-Object -First 1).status; $status = 'NOT RUN' }
+    elseif ($ass | ? { $_.conclusion -eq 'success' }) { $rc = '0'; $status = 'PASS' }
+    elseif ($ass.Count) { $rc = 'skipped'; $status = 'NOT RUN' }
     $txt = @(); foreach ($ln in LogNames $s) { Get-ChildItem $Logs -Recurse -Filter $ln -ErrorAction SilentlyContinue | % { $txt += Get-Content $_.FullName -Encoding utf8 } }
     $k, $p = Count-Mutants $txt
     if ($status -eq 'FAIL') { if ($s.Coe) { $coe += $id } else { $failed += $id } }

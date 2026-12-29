@@ -4,6 +4,7 @@
 # so it is covered by on-device/CI smoke only.
 # Usage: bash android/ci/netmutants.sh  (from repo root, gradle on PATH)
 set -u
+. android/ci/mutsel.sh; mut_init net 'android/app/src/test/java/com/rahvpn/app/*Net*Test.kt' 'android/app/src/test/java/com/rahvpn/app/WgStoreTest.kt' 'android/ci/netmutants.sh'   # CI: changed-files / shard selection (unset = all)
 D=android/app/src/main/java/com/rahvpn/app
 for f in FenixNet GhostNet WgStore; do cp "$D/$f.kt" "/tmp/$f.kt.netmut.bak"; done
 bad=0; n=0
@@ -13,6 +14,7 @@ while IFS= read -r line; do
   file="${rest%%|||*}"; rest="${rest#*|||}"
   pat="${rest%%|||*}"; rest="${rest#*|||}"
   rep="${rest%%|||*}"; test="${rest#*|||}"
+  mut_want "$D/$file.kt" || continue
   n=$((n+1))
   if ! python3 - "$D/$file.kt" "/tmp/$file.kt.netmut.bak" "$pat" "$rep" <<'PY'
 import sys
@@ -52,6 +54,7 @@ clear-wrong-source|||WgStore|||fun clear(store: KeyValueStore, source: WgConfigP
 ghost-api-ignores-connected-socks|||GhostNet|||systemSocks != null && systemSocks in 1..65535 -> systemSocks|||systemSocks != null && false -> systemSocks|||GhostNetTest
 save-merges-instead-of-replacing|||WgStore|||val usable = usableImports(source, imports)|||val usable = usableImports(source, decodeImports(store.get(key(source))) + imports)|||WgStoreTest
 LIST
+mut_summary
 for f in FenixNet GhostNet WgStore; do cp "/tmp/$f.kt.netmut.bak" "$D/$f.kt"; done
 echo "$n mutants, $bad problems"
 [ "$bad" -eq 0 ]

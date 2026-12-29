@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # 0.11.2: TelemetryTest must fail with each telemetry feature removed. Usage: bash android/ci/telmutants.sh  (from repo root, gradle on PATH)
 set -u
+. android/ci/mutsel.sh; mut_init tel 'android/app/src/test/java/com/rahvpn/app/TelemetryTest.kt' 'android/ci/telmutants.sh'   # CI: changed-files / shard selection (unset = all)
 F=android/app/src/main/java/com/rahvpn/app/Telemetry.kt
 cp "$F" /tmp/Telemetry.kt.bak
 bad=0; n=0
 while IFS= read -r line; do
   [[ -z "$line" || "$line" == \#* ]] && continue
   name="${line%%|||*}"; rest="${line#*|||}"
+  mut_want "$F" || continue
   n=$((n+1))
   if ! python3 - "$F" "$rest" <<'PY'
 import sys
@@ -36,6 +38,7 @@ sanitize-no-path|||        s = unixUser.replace(s, "<path>")|||
 silent-ignores-codes|||        return if (wasUp && userWanted && now - lastCodeAt > Telemetry.SILENT_GAP_SEC) TelCodes.SilentDrop else null|||        return if (wasUp && userWanted) TelCodes.SilentDrop else null
 json-no-build|||s("build", m.build); |||
 LIST
+mut_summary
 cp /tmp/Telemetry.kt.bak "$F"
 echo "$n mutants, $bad problems"
 [ "$bad" -eq 0 ]

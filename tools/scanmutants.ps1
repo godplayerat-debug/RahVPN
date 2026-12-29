@@ -1,6 +1,7 @@
 # 0.11.5-test: each scan test must fail without the part it covers. Builds tools/scantest against mutated copies of ScanPlan.cs / WgHandshake.cs.
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'scan' @('tools/scantest/*', 'tools/scanmutants.ps1')   # CI: changed-files / shard selection (unset = all)
 $files = @{ plan = 'src/app/Rah/ScanPlan.cs'; wg = 'src/app/Rah/WgHandshake.cs'; scan = 'src/app/Rah/EndpointScan.cs' }
 $props = @{ plan = 'ScanPlanSrc'; wg = 'WgSrc'; scan = 'ScanSrc' }
 $mutants = [ordered]@{
@@ -36,6 +37,7 @@ $mutants = [ordered]@{
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
+  if (-not (Mut-Want $files[$m.Value[0]])) { continue }
   $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw
   if (-not $src.Contains($m.Value[1])) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
   $f = Join-Path ([IO.Path]::GetTempPath()) "Scan-$($m.Key).cs"
@@ -44,6 +46,7 @@ foreach ($m in $mutants.GetEnumerator()) {
   if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
   if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL |error' | Select-Object -First 1))" }
 }
+Mut-Summary
 if ($bad -gt 0) { exit 1 }
 "ALL SCAN MUTANTS KILLED"
 exit 0

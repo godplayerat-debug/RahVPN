@@ -3,6 +3,7 @@
 # The mutant table is tools/tunmutants.json (exact find → replace). RAH_TT_STOPFIRST=1: tuntest stops at the first failing check.
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'tun' @('tools/tuntest/*', 'tools/tunmutants.*')   # CI: changed-files / shard selection (unset = all)
 $t = Get-Content tools/tunmutants.json -Raw -Encoding utf8 | ConvertFrom-Json
 $proj = 'tools/tuntest/tuntest.csproj'; $cfg = 'NuGet.Config'
 dotnet build $proj --configfile $cfg -nologo -v q 2>&1 | Out-Null
@@ -14,6 +15,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) 'rah-ttmut'; New-Item -ItemType Dire
 $order = @($t.mutants | Where-Object { -not $t.props.($_.file) }) + @($t.mutants | Where-Object { $t.props.($_.file) })
 foreach ($m in $order) {
   if ($Only -and -not ($Only -contains $m.name)) { continue }
+  if (-not (Mut-Want $t.files.($m.file))) { continue }
   $rel = $t.files.($m.file); $src = (Get-Content $rel -Raw -Encoding utf8) -replace "`r", ''
   $pat = $m.find -replace "`r", ''
   if (-not $src.Contains($pat)) { "MUTANT $($m.name): pattern not found"; $bad++; continue }
@@ -35,6 +37,7 @@ foreach ($m in $order) {
 dotnet build $proj --configfile $cfg -nologo -v q 2>&1 | Out-Null
 $env:RAH_TT_STOPFIRST = ''
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+Mut-Summary
 if ($bad -gt 0) { "$bad TUNCHECK MUTANT(S) NOT KILLED"; exit 1 }
 "ALL $done TUNCHECK MUTANTS KILLED"
 exit 0

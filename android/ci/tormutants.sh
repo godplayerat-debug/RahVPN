@@ -2,12 +2,14 @@
 # 0.13.0-android Tor: TorEngineTest must fail with each feature of TorEngine.kt removed (list below, name|||find|||replace).
 # Usage (repo root, gradle on PATH): bash android/ci/tormutants.sh    Optional: RUN='cmd' runs the test instead of gradle (exit 0 = pass).
 set -u
+. android/ci/mutsel.sh; mut_init tor 'android/app/src/test/java/com/rahvpn/app/TorEngineTest.kt' 'android/ci/tormutants.sh'   # CI: changed-files / shard selection (unset = all)
 F=android/app/src/main/java/com/rahvpn/app/TorEngine.kt
 cp "$F" /tmp/TorEngine.kt.bak
 RUN=${RUN:-"gradle -p android --no-daemon -q testReleaseUnitTest --tests com.rahvpn.app.TorEngineTest"}
 bad=0; n=0
 while IFS= read -r line; do
   [[ -z "$line" || "$line" == \#* ]] && continue
+  mut_want "$F" || continue
   name="${line%%|||*}"; rest="${line#*|||}"; n=$((n+1))
   if ! python3 - "$F" "$rest" <<'PY'
 import sys
@@ -32,6 +34,7 @@ pt-failed-ignored|||if (TorPlan.ptFailed(ln)) pt = true|||if (false) pt = true
 geo-dir-dropped|||TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir))|||TorPlan.torrc(bridges, dataDir, null, lyrebirdPath(libDir))
 geo-never-extract|||fun needsExtract(onDiskSize: Long, assetSize: Long) = onDiskSize != assetSize|||fun needsExtract(onDiskSize: Long, assetSize: Long) = false
 MUTANTS
+mut_summary
 cp /tmp/TorEngine.kt.bak "$F"
 echo "$n mutants, $bad problems"
 [ "$bad" -eq 0 ]

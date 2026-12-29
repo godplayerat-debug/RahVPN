@@ -4,10 +4,34 @@ on:
     branches: [dev, feature/0.13.0-fenix-tor]
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      full_mutants:
+        description: 'Every Android mutant (the final check before a version). Off = only the mutants of files changed since the last green run'
+        type: boolean
+        default: false
+# CI speed-up 2026-12-29: a newer push to the same feature branch cancels the superseded run; dev and manual runs are never cancelled.
+concurrency: { group: "android-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}", cancel-in-progress: "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/') }}" }
 jobs:
-  build:
+  plan:
+    # CI speed-up (owner decision 2026-12-29): push = only the mutants of the files changed since the last green run of this workflow
+    # (tools/suite/mutplan.sh); full = workflow_dispatch full_mutants=true or «[full]» in the head commit message. Unit tests always run in full.
     runs-on: ubuntu-latest
-    timeout-minutes: 75   # 2026-12-28: run 52189243874 hit 40 min in Net mutation check (more mutants)
+    timeout-minutes: 5
+    permissions: { actions: read, contents: read }
+    outputs: { mode: '${{ steps.p.outputs.mode }}', changed: '${{ steps.p.outputs.changed }}' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, filter: 'blob:none' }
+      - name: Mutant plan (changed files since the last green run, or full)
+        id: p
+        env: { GH_TOKEN: '${{ github.token }}', FULL_INPUT: '${{ inputs.full_mutants }}', BRANCH: '${{ github.ref_name }}' }
+        run: bash tools/suite/mutplan.sh android.yml
+
+  build:
+    # CI speed-up 2026-12-29: natives + unit tests (testReleaseUnitTest, in full) + signed APKs; the mutation checks moved to the parallel
+    # «mutants» job, so the emulator test starts ~50 min earlier. RahVPN-Android-apk is published by «apk» once every check passed.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -135,38 +159,13 @@ jobs:
           echo "RAH_KEYSTORE=$RUNNER_TEMP/rahvpn-release.jks" >> "$GITHUB_ENV"
           echo "keystore decoded ($(stat -c %s "$RUNNER_TEMP/rahvpn-release.jks") bytes)"
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
+        with: { gradle-version: '8.9', cache-read-only: false }   # CI speed-up: also writes the Gradle cache on feature branches (default: read-only off the default branch)
       - name: Build release APK
         env:
           RAH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           RAH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           RAH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle -p android --no-daemon testReleaseUnitTest assembleRelease
-      - name: Mutation check (PlanTest must fail when Gool is put back into the non-Iranian-exit mode, the pre-0.11 bug)
-        run: |
-          set -e
-          F=android/app/src/main/java/com/rahvpn/app/Plan.kt; cp $F /tmp/Plan.kt.bak
-          sed -i 's/a(arrayOf(auto, Mode.Gool), "gool", /a(arrayOf(auto, fo, Mode.Gool), "gool", /' $F
-          grep -q 'arrayOf(auto, fo, Mode.Gool), "gool"' $F
-          if gradle -p android --no-daemon -q testReleaseUnitTest > /tmp/mut.log 2>&1; then echo "::error::mutant survived"; cp /tmp/Plan.kt.bak $F; exit 1; fi
-          grep -o "PlanTest > [a-zA-Z]* FAILED" /tmp/mut.log || true
-          cp /tmp/Plan.kt.bak $F; echo "mutant killed"
-      - name: Telemetry mutation check (0.11.6 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
-        run: bash android/ci/telmutants.sh
-      - name: In-app update mutation check (0.11.6a — UpdatePlanTest must fail without draft/prerelease/platform filter, newest pick, ABI order + universal fallback, sha256 sources/verify, package/versionCode/signer checks, installer status)
-        run: bash android/ci/updmutants.sh
-      - name: Version mutation check (0.13.0 — VersionTest must fail if versionName/versionCode drift)
-        run: bash android/ci/vermutants.sh
-      - name: Xray mutation check (0.13.0-android — XrayPlanTest must fail without UDP, uplink, input checks, run verb, geo check, Iran check)
-        run: bash android/ci/xraymutants.sh
-      - name: Tor mutation check (0.13.0-android — TorEngineTest must fail without argv -f, lyrebird name, empty-bridge refusal, 100% gate, Iran check, log scan, geoip wiring/extract rule)
-        run: bash android/ci/tormutants.sh
-      - name: Portal UI mutation check (0.13.0-android-ui — PortalPlanTest must fail without each portal UI rule)
-        run: bash android/ci/uimutants.sh
-      - name: Port mutation check (0.13.0-android-port — ported plan tests must fail without each ported rule)
-        run: bash android/ci/portmutants.sh
-      - name: Net mutation check (0.13.0-android-port — Fenix/Ghost/WgStore tests must fail without each net/store rule)
-        run: bash android/ci/netmutants.sh
       - name: Verify APK
         run: |
           set -e
@@ -196,11 +195,78 @@ jobs:
       - name: Remove decoded keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/rahvpn-release.jks"
-      - uses: actions/upload-artifact@v4
-        with: { name: RahVPN-Android-apk, path: out/*.apk }
+      - uses: actions/upload-artifact@v4   # stage copy for emulator-test; «apk» publishes RahVPN-Android-apk when every check passed
+        with: { name: stage-RahVPN-Android-apk, path: out/*.apk, retention-days: 3 }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-build-logs, path: "apk-verify.log\nandroid/app/build/reports/tests/" }
+
+  mutants:
+    # CI speed-up 2026-12-29: the Android mutation checks (47 min serial in build, run 52482535565) on 7 runners in parallel with build;
+    # mutants selected by the plan job (changed files, or full), Port mutants in 3 shards (android/ci/mutsel.sh). Same scripts, same gradle
+    # commands; JVM unit tests only, so no natives and no signing key here.
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { group: port, shard: '0/3' }
+          - { group: port, shard: '1/3' }
+          - { group: port, shard: '2/3' }
+          - { group: ui, shard: '' }
+          - { group: net, shard: '' }
+          - { group: upd-ver-plan, shard: '' }
+          - { group: tel-tor-xray, shard: '' }
+    env: { RAH_MUT_MODE: '${{ needs.plan.outputs.mode }}', RAH_MUT_CHANGED: '${{ needs.plan.outputs.changed }}', RAH_MUT_SHARD: '${{ matrix.shard }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9', cache-read-only: false }   # CI speed-up: also writes the Gradle cache on feature branches (default: read-only off the default branch)
+      - name: Mutation check (PlanTest must fail when Gool is put back into the non-Iranian-exit mode, the pre-0.11 bug)
+        if: matrix.group == 'upd-ver-plan'
+        run: |
+          set -e
+          . android/ci/mutsel.sh; mut_init plan-gool 'android/app/src/test/java/com/rahvpn/app/PlanTest.kt'   # CI: changed-files selection (unset = all)
+          if mut_want android/app/src/main/java/com/rahvpn/app/Plan.kt; then
+            F=android/app/src/main/java/com/rahvpn/app/Plan.kt; cp $F /tmp/Plan.kt.bak
+            sed -i 's/a(arrayOf(auto, Mode.Gool), "gool", /a(arrayOf(auto, fo, Mode.Gool), "gool", /' $F
+            grep -q 'arrayOf(auto, fo, Mode.Gool), "gool"' $F
+            if gradle -p android --no-daemon -q testReleaseUnitTest > /tmp/mut.log 2>&1; then echo "::error::mutant survived"; cp /tmp/Plan.kt.bak $F; exit 1; fi
+            grep -o "PlanTest > [a-zA-Z]* FAILED" /tmp/mut.log || true
+            cp /tmp/Plan.kt.bak $F; echo "mutant killed"
+          fi
+          mut_summary
+      - name: Telemetry mutation check (0.11.6 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
+        if: matrix.group == 'tel-tor-xray'
+        run: bash android/ci/telmutants.sh
+      - name: In-app update mutation check (0.11.6a — UpdatePlanTest must fail without draft/prerelease/platform filter, newest pick, ABI order + universal fallback, sha256 sources/verify, package/versionCode/signer checks, installer status)
+        if: matrix.group == 'upd-ver-plan'
+        run: bash android/ci/updmutants.sh
+      - name: Version mutation check (0.13.0 — VersionTest must fail if versionName/versionCode drift)
+        if: matrix.group == 'upd-ver-plan'
+        run: bash android/ci/vermutants.sh
+      - name: Xray mutation check (0.13.0-android — XrayPlanTest must fail without UDP, uplink, input checks, run verb, geo check, Iran check)
+        if: matrix.group == 'tel-tor-xray'
+        run: bash android/ci/xraymutants.sh
+      - name: Tor mutation check (0.13.0-android — TorEngineTest must fail without argv -f, lyrebird name, empty-bridge refusal, 100% gate, Iran check, log scan, geoip wiring/extract rule)
+        if: matrix.group == 'tel-tor-xray'
+        run: bash android/ci/tormutants.sh
+      - name: Portal UI mutation check (0.13.0-android-ui — PortalPlanTest must fail without each portal UI rule)
+        if: matrix.group == 'ui'
+        run: bash android/ci/uimutants.sh
+      - name: Port mutation check (0.13.0-android-port — ported plan tests must fail without each ported rule)
+        if: matrix.group == 'port'
+        run: bash android/ci/portmutants.sh
+      - name: Net mutation check (0.13.0-android-port — Fenix/Ghost/WgStore tests must fail without each net/store rule)
+        if: matrix.group == 'net'
+        run: bash android/ci/netmutants.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: 'android-mutant-reports-${{ strategy.job-index }}', path: android/app/build/reports/tests/, if-no-files-found: ignore }
 
   emulator-test:
     needs: build
@@ -209,7 +275,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: RahVPN-Android-apk, path: apk }
+        with: { name: stage-RahVPN-Android-apk, path: apk }
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -227,3 +293,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android-smoke, path: smoke }
+
+  apk:
+    # CI speed-up 2026-12-29: the APKs under their usual artifact name only when build (unit tests), every mutant group and the emulator
+    # smoke test passed — same files as the stage copy (signed and verified in build).
+    needs: [build, mutants, emulator-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: stage-RahVPN-Android-apk, path: out }
+      - name: APK list (sha256, same as Verify APK in build)
+        run: (cd out && ls -la && sha256sum *.apk)
+      - uses: actions/upload-artifact@v4
+        with: { name: RahVPN-Android-apk, path: out/*.apk }

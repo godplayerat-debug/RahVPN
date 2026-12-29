@@ -4,6 +4,7 @@
 # real-socket checks after it). -Jobs 1 = the old one-at-a-time order. Nothing about which mutants exist or what kills them changed.
 param([string[]]$Only, [int]$Jobs = [Math]::Max(1, [Math]::Min(4, [Environment]::ProcessorCount)))
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'race' @('tools/racetest/*', 'tools/racemutants.ps1')   # CI: changed-files / shard selection (unset = all)
 $files = @{ judge = 'src/app/Rah/RaceJudge.cs'; probe = 'src/app/Rah/RaceProbe.cs'; gate = 'src/app/Rah/TunGate.cs'; rec = 'src/app/Rah/EngineRecovery.cs'; eng = 'src/app/Rah/Engines.cs'
   sg = 'src/app/Rah/ScanGate.cs'; wsscan = 'src/app/Rah/WarpscoutScan.cs'; bpbscan = 'src/app/Rah/BpbWarpScan.cs'
   mf = 'src/app/Rah/MainForm.cs'; me = 'src/app/Rah/Methods.cs'; own = 'src/app/Rah/OwnLeftovers.cs'; lh = 'src/app/Rah/LinkHealth.cs'; cc = 'tools/cleancheck.ps1' }
@@ -298,6 +299,7 @@ $proj = Get-Content tools/racetest/racetest.csproj -Raw -Encoding utf8
 $todo = @()
 foreach ($m in $mutants.GetEnumerator()) {
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
+  if (-not (Mut-Want $files[$m.Value[0]])) { continue }
   $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw -Encoding utf8  # UTF-8 also on Windows PowerShell 5.1 (Persian patterns)
   # the Windows checkout (core.autocrlf) gives CRLF; multi-line patterns are written with `n (as in stabmutants.ps1)
   $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
@@ -327,6 +329,7 @@ $res = $todo | ForEach-Object -ThrottleLimit $Jobs -Parallel {
 foreach ($k in $todo.Key) { $r = $res | Where-Object Key -eq $k; if (-not $r) { "MUTANT ${k}: no result"; $bad++; continue }; "$($r.Line) ({0:N0} s)" -f $r.Sec; $bad += $r.Bad }
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 "{0} race mutants in {1:N0} s ({2} at a time)" -f $todo.Count, ((Get-Date) - $t0).TotalSeconds, $Jobs
+Mut-Summary
 if ($bad -gt 0) { exit 1 }
 "ALL RACE MUTANTS KILLED"
 exit 0

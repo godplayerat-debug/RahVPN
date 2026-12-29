@@ -4,6 +4,7 @@
 #   engine mutant → mutated copy of src/outline built to <tmp>\rah-outline.exe, hybridtest.ps1 -OnlySanctioned -Engine
 param([string[]]$Only)
 $ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'app' @('tools/appmutants.ps1', 'tools/directexittest.ps1', 'tools/scankindtest.ps1', 'tools/hybridtest.ps1', 'tools/appdrive.ps1')   # CI: changed-files / shard selection (unset = all)
 $log = 'app-mutants.log'
 function Log($m) { "[{0:HH:mm:ss}] $m" -f (Get-Date) | Tee-Object -Append $log }
 $mutants = @(
@@ -26,6 +27,7 @@ $mutants = @(
 $bad = 0; $root = Join-Path ([IO.Path]::GetTempPath()) "appmut-$PID"
 foreach ($m in $mutants) {
   if ($Only -and -not ($Only -contains $m.n)) { continue }
+  if (-not (Mut-Want "$(if ($m.k -eq 'app') { 'src/app' } else { 'src/outline' })/$($m.f)")) { continue }
   $d = Join-Path $root $m.n; New-Item -ItemType Directory $d -Force | Out-Null
   $srcDir = if ($m.k -eq 'app') { 'src/app' } else { 'src/outline' }
   Copy-Item $srcDir (Join-Path $d 'src') -Recurse -Force
@@ -57,6 +59,7 @@ foreach ($m in $mutants) {
 Get-Process VPN-Engine-v8 -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$root\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process aether, sing-box, rah-outline, ciadpi, psiphon-tunnel-core -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 2; Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+Mut-Summary
 if ($bad) { Log "APP MUTANTS: $bad problem(s)"; exit 1 }
 Log 'ALL APP MUTANTS KILLED'
 # explicit: $LASTEXITCODE still holds the last (killed = failing) mutant test's exit code, and the CI pwsh wrapper exits with it

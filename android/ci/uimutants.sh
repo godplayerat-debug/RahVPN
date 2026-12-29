@@ -6,10 +6,12 @@
 # validation, config-paste check, import cap or country options regress.
 # Usage (repo root, gradle on PATH): bash android/ci/uimutants.sh
 set -u
+. android/ci/mutsel.sh; mut_init ui 'android/app/src/test/java/com/rahvpn/app/*Ui*Test.kt' 'android/app/src/test/java/com/rahvpn/app/PortalPlanTest.kt' 'android/ci/uimutants.sh'   # CI: changed-files / shard selection (unset = all)
 F=android/app/src/main/java/com/rahvpn/app/PortalUi.kt
 cp "$F" /tmp/PortalUi.kt.bak
 bad=0
 mut() { # $1=name $2=sed-expr $3=grep-pattern-that-must-appear $4=test-class (default PortalPlanTest)
+  mut_want "$F" || return 0
   cp /tmp/PortalUi.kt.bak "$F"; sed -i "$2" "$F"
   if ! grep -qF "$3" "$F"; then echo "MUTANT $1: pattern not found"; bad=$((bad+1)); return; fi
   if gradle -p android --no-daemon -q testReleaseUnitTest --tests "com.rahvpn.app.${4:-PortalPlanTest}" > /tmp/uimut.log 2>&1; then
@@ -40,6 +42,7 @@ mut chip-tap-connected-blocked 's/else -> ChipTap.Switch/else -> ChipTap.Already
 mut ghost-country-dirty     's/known.mapNotNull { WgConfigPlan.countryCode(it) }.distinct()/known.distinct()/' 'val knownCodes = known.distinct()' $M
 mut settings-connected-locked 's/!destructive || confirmed/!connected \&\& (!destructive || confirmed)/' '!connected && (!destructive' $M
 mut tap-gap-zero      's/TAP_GAP_MS = 800L/TAP_GAP_MS = 0L/' 'TAP_GAP_MS = 0L' $M
+mut_summary
 cp /tmp/PortalUi.kt.bak "$F"
 echo "23 mutants, $bad problems"
 [ "$bad" -eq 0 ]

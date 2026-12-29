@@ -3,6 +3,7 @@
 # (at least the named tests), and pass again on the real source. A mutant that does not compile counts as a broken mutant
 # (script error), not as a pass. Writes hybrid-mutants.log; exit 1 if any mutant survives.
 $ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'hybrid' @('src/outline/*_test.go', 'tools/hybridmutants.ps1')   # CI: changed-files / shard selection (unset = all)
 $log = Join-Path (Get-Location) 'hybrid-mutants.log'
 function Log($m) { $m | Tee-Object -Append -FilePath $log }
 $mutants = @(
@@ -131,6 +132,7 @@ $base = go test -count=1 -run 'Hybrid|Google|DNSFallback' . 2>&1
 if ($LASTEXITCODE -ne 0) { Log "real source: hybrid tests FAIL`n$($base -join "`n")"; Pop-Location; exit 1 }
 Log 'real source: hybrid tests pass'
 foreach ($m in $mutants) {
+  if (-not (Mut-Want "src/outline/$($m.f)")) { continue }
   if ($m.t -notmatch 'Hybrid|Google|DNSFallback') { Log "BROKEN MUTANT (its test $($m.t) is outside -run 'Hybrid|Google|DNSFallback'): $($m.n)"; $survived++; continue }
   $orig = [IO.File]::ReadAllText((Resolve-Path $m.f))
   $nl = if ($orig.Contains("`r`n")) { "`r`n" } else { "`n" }   # checkout on Windows may use CRLF
@@ -148,6 +150,7 @@ foreach ($m in $mutants) {
   elseif ($failed -notcontains $m.t) { Log "WEAK: $($m.n) — caught by $($failed -join ', ') but not by $($m.t)"; $survived++ }
   else { Log "killed: $($m.n) → failing: $($failed -join ', ')" }
 }
+Mut-Summary
 $after = go test -count=1 -run 'Hybrid|Google|DNSFallback' . 2>&1
 Pop-Location
 if ($LASTEXITCODE -ne 0) { Log 'source not restored correctly'; exit 1 }

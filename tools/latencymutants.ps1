@@ -1,6 +1,7 @@
 # 0.11.6: each latency test must fail without the part it covers. Builds tools/latencytest against mutated copies of Latency.cs.
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'latency' @('tools/latencytest/*', 'tools/latencymutants.ps1')   # CI: changed-files / shard selection (unset = all)
 $files = @{ lat = 'src/app/Rah/Latency.cs'; probe = 'src/app/Rah/ProbeHttp.cs' }
 $props = @{ lat = 'LatencySrc'; probe = 'ProbeHttpSrc' }
 $mutants = [ordered]@{
@@ -15,6 +16,7 @@ $mutants = [ordered]@{
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {
   if ($Only -and -not ($Only -contains $m.Key)) { continue }
+  if (-not (Mut-Want $files[$m.Value[0]])) { continue }
   $kind = $m.Value[0]; $src = Get-Content $files[$kind] -Raw -Encoding utf8  # UTF-8 also on Windows PowerShell 5.1 (Persian patterns)
   $pat = $m.Value[1] -replace "`r", ''; $src = $src -replace "`r", ''
   if (-not $src.Contains($pat)) { "MUTANT $($m.Key): pattern not found"; $bad++; continue }
@@ -24,6 +26,7 @@ foreach ($m in $mutants.GetEnumerator()) {
   if ($out | Select-String 'error CS') { "MUTANT $($m.Key) BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
   if ($LASTEXITCODE -eq 0) { "MUTANT $($m.Key) SURVIVED (tests passed without the fix)"; $bad++ } else { "mutant $($m.Key) killed: $(($out | Select-String 'FAIL ' | Select-Object -First 1))" }
 }
+Mut-Summary
 if ($bad -gt 0) { exit 1 }
 "ALL LATENCY MUTANTS KILLED"
 exit 0

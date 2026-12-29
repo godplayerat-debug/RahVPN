@@ -27,7 +27,9 @@ foreach ($j in $wf.Values) {
   if ($j.RunsOn -ne 'windows-latest') { continue }
   foreach ($s in $j.Steps) {
     if ($s.Uses -or -not $s.Run.Count) { continue }
-    $n++; $cls = if ($j.Name -ne 'build-test') { 'lane' } elseif ($s.Env['RAH_SUITE']) { $s.Env['RAH_SUITE'] } else { 'pre' }
+    # CI speed-up 2026-12-29: build-test is split into build-test (build + pre) and build-test-<group> jobs (net steps on their own
+    # runners in CI); here they stay one serial build-test family behind the gate, in workflow order, exactly as before the split
+    $n++; $cls = if ($j.Name -notmatch '^build-test(-|$)') { 'lane' } elseif ($s.Env['RAH_SUITE']) { $s.Env['RAH_SUITE'] } else { 'pre' }
     $s | Add-Member Id ('{0:D2}' -f $n); $s | Add-Member Class $cls
     $s | Add-Member Test (-not ($s.Name -match '^(Fetch|Build|Package|Zip|Engine help)'))
     $s | Add-Member Results (New-Object Collections.ArrayList)

@@ -3,8 +3,10 @@
 # plan tests must fail if key ported decisions regress.
 # Usage (repo root, gradle on PATH): bash android/ci/portmutants.sh
 set -u
+. android/ci/mutsel.sh; mut_init port 'android/app/src/test/java/com/rahvpn/app/*' 'android/ci/portmutants.sh'   # CI: changed-files / shard selection (unset = all)
 bad=0
 mut() { # $1=name $2=file $3=sed-expr $4=grep-pattern-that-must-appear $5=test-class
+  mut_want "$2" || return 0
   local F="$2"; cp "$F" /tmp/portmut.bak; sed -i "$3" "$F"
   if ! grep -qF "$4" "$F"; then echo "MUTANT $1: pattern not found"; bad=$((bad+1)); cp /tmp/portmut.bak "$F"; return; fi
   if gradle -p android --no-daemon -q testReleaseUnitTest --tests "com.rahvpn.app.$5" > /tmp/portmut.log 2>&1; then
@@ -101,5 +103,6 @@ SP=android/app/src/main/java/com/rahvpn/app/Split.kt
 mut ir-direct-presets-dropped "$SP" 's/val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a") + PRESETS.flatMap { it.second }/val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a")/' 'val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a")' SplitTest
 mut ir-direct-off-ignored "$SP" 's/if (irDirect \&\& matches(host, iranDomains))/if (matches(host, iranDomains))/' 'if (matches(host, iranDomains)) return true' SplitTest
 mut ir-direct-beats-explicit "$SP" 's/if (cfg.matches(host)) return !cfg.only/if (false) return !cfg.only/' 'if (false) return !cfg.only' SplitTest
+mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

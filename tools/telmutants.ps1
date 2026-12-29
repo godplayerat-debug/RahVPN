@@ -2,6 +2,7 @@
 # (name ||| tel|upd ||| pattern ||| replacement; {NL} and {TAB} escapes). Builds tools/teltest against a mutated copy.
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'tel' @('tools/teltest/*', 'tools/telmutants.ps1')   # CI: changed-files / shard selection (unset = all)
 $files = @{ tel = 'src/app/Rah/Telemetry.cs'; upd = 'src/app/Rah/UpdatePlan.cs' }
 $props = @{ tel = 'TelemetrySrc'; upd = 'UpdateSrc' }
 $bad = 0; $n = 0
@@ -11,6 +12,7 @@ foreach ($line in Get-Content tools/teltest/mutants.txt -Encoding utf8) {
   if ($p.Count -lt 4) { $p = $line -split '\|\|\|', 4 }
   $name = $p[0].Trim(); $kind = $p[1].Trim()
   if ($Only -and -not ($Only -contains $name)) { continue }
+  if (-not (Mut-Want $files[$kind])) { continue }
   $pat = $p[2].Replace('{NL}', "`n").Replace('{TAB}', "`t"); $rep = $p[3].Replace('{NL}', "`n").Replace('{TAB}', "`t")
   $src = (Get-Content $files[$kind] -Raw -Encoding utf8) -replace "`r", ''
   if (-not $src.Contains($pat)) { "MUTANT ${name}: pattern not found"; $bad++; continue }
@@ -26,5 +28,6 @@ foreach ($line in Get-Content tools/teltest/mutants.txt -Encoding utf8) {
   if ($out | Select-String 'error CS') { "MUTANT $name BROKEN (does not compile): $(($out | Select-String 'error CS' | Select-Object -First 1))"; $bad++; continue }
   if ($LASTEXITCODE -eq 0) { "MUTANT $name SURVIVED (tests passed without the feature)"; $bad++ } else { "mutant $name killed: $(($out | Select-String 'FAIL ' | Select-Object -First 1))" }
 }
+Mut-Summary
 "$n mutants, $bad problems"
 exit $(if ($bad -eq 0) { 0 } else { 1 })
