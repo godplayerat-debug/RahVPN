@@ -320,6 +320,28 @@ class PlanTest {
     }
 
     /** اثبات TUN: trace از SOCKS وقتی trace باید از شبکهٔ VPN برود قبول نیست؛ جداسازی عمدی استثناست. */
+    @Test fun tunCheckFirstSuccessDoesNotWaitForStalledProbe() {
+        // the first probe right after TUN up stalls for its whole timeout; the next one (started 1 s later) answers at once
+        val n = java.util.concurrent.atomic.AtomicInteger()
+        val t0 = System.currentTimeMillis()
+        val r = Plan.firstSuccess(10_000L) { if (n.incrementAndGet() == 1) { Thread.sleep(6000); null } else "ok" }
+        val ms = System.currentTimeMillis() - t0
+        assertEquals("ok", r)
+        assertTrue("accepted after ${ms} ms (must not wait for the stalled 6 s probe)", ms < 3000)
+        assertEquals(1000L, Plan.PROBE_WAVE_MS)
+        assertTrue(Plan.PROBE_MAX_IN_FLIGHT >= 2)
+    }
+
+    @Test fun tunCheckFirstSuccessGivesUpAfterWindow() {
+        val n = java.util.concurrent.atomic.AtomicInteger()
+        val t0 = System.currentTimeMillis()
+        val r: String? = Plan.firstSuccess(1500L, 300L) { n.incrementAndGet(); null }
+        assertEquals(null, r)
+        assertTrue("several probes started (${n.get()})", n.get() >= 3)
+        assertTrue(System.currentTimeMillis() - t0 < 3000)
+        assertEquals(null, Plan.firstSuccess(5000L, alive = { false }) { "never" })
+    }
+
     @Test fun tunProofNeedsVpnNetworkFetch() {
         assertTrue(Plan.tunProofAccepted(netTrace = true, viaVpnNetwork = true, traceAccepted = true))
         assertFalse(Plan.tunProofAccepted(netTrace = true, viaVpnNetwork = false, traceAccepted = true))

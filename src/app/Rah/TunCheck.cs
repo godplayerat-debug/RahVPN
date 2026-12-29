@@ -363,75 +363,123 @@ internal sealed class TunVerify
 		if (C0 < 0) C0 = n; else if (n >= 0) C1 = n;
 	}
 
+	/// <summary>
+	/// 0.13.0 (owner 2026-12-29, field log: TUN up 18:10:42, «connected» 13 s later): probe waves overlap. A new wave (every target + a system DNS
+	/// lookup) starts every WaveMs while earlier waves are still in flight (at most MaxWaves at once), so one stalled round no longer holds the
+	/// verdict for TryMs; the first answer that passes the judge wins. Each probe keeps its full TryMs timeout (slow Iranian networks) and the
+	/// window is unchanged. A 204-only answer is still accepted only once the traces of its own wave are done and none showed a leak.
+	/// </summary>
+	internal int WaveMs = 1000, MaxWaves = 4;
+	sealed class Wave { internal int Pending; internal Probe AnswerOnly, DnsWait; internal string ExitBad; internal bool Done; }
+
 	/// <summary>trace خروجی (یا trace مسابقه وقتی فقط 204 جواب داد) اگر قبول شد؛ null اگر تا پایان پنجره قبول نشد (Why = علت).</summary>
 	internal async Task<Trace> RunAsync(CancellationToken ct)
 	{
 		var sw = System.Diagnostics.Stopwatch.StartNew();
 		if (Conns != null) C0 = C1 = await ReadConns(ct).ConfigureAwait(false);
-		while (sw.ElapsedMilliseconds < WindowMs)
+		var pending = new Dictionary<Task<Probe>, Wave>();
+		var waves = new List<Wave>();
+		long nextWave = 0;
+		while (true)
 		{
 			ct.ThrowIfCancellationRequested();
-			if (Conns != null && C0 < 0) C0 = C1 = await ReadConns(ct).ConfigureAwait(false);
-			Rounds++;
-			if (Rounds > 1 && (lastProgress < 0 || sw.ElapsedMilliseconds - lastProgress >= ProgressEveryMs)) try { lastProgress = sw.ElapsedMilliseconds; Progress?.Invoke($"آزمون عبور ترافیک سیستم: دور {Rounds} ({sw.ElapsedMilliseconds / 1000} از {WindowMs / 1000} ثانیه)؛ تا حالا جواب {Answers}/{Sent}" + (HostCounts.Count > 0 ? "؛ " + HostSummary() : "")); } catch { }
-			int left = (int)(WindowMs - sw.ElapsedMilliseconds);
-			int tmo = Math.Max(1500, Math.Min(TryMs, left));
-			var pending = Targets.Select(u => TunProbe.OneAsync(u, TunProbe.IsTrace(u), tmo, ct)).ToList();
-			Sent += pending.Count;
-			var dns = DnsOk ? Task.FromResult(true) : Dns(Math.Min(tmo, 5000));
-			// جواب بدون trace (204) در مسیر Engine فقط وقتی کافی است که trace همین دور نشتی نشان نداده باشد؛ پس تا پایان دور صبر می‌کند
-			Probe answerOnly = null, dnsWait = null; string exitBad = null;
-			while (pending.Count > 0)
+			long now = sw.ElapsedMilliseconds;
+			int live = waves.Count(w => !w.Done);
+			if (now < WindowMs && now >= nextWave && live < Math.Max(1, MaxWaves))
 			{
-				// Poll the engine counter while probes run: a SOCKS connection to this engine may open and close between answers
-				// (ForeignExit proof), so sampling only after an answer would miss it.
-				var tick = Task.Delay(100, ct);
-				var any = await Task.WhenAny(pending.Cast<Task>().Concat(new Task[] { tick })).ConfigureAwait(false);
-				if (any == tick) { if (Conns != null) await RefreshConns(ct).ConfigureAwait(false); continue; }
-				var d = (Task<Probe>)any; pending.Remove(d);
-				var p = d.Result;
+				if (Conns != null && C0 < 0) C0 = C1 = await ReadConns(ct).ConfigureAwait(false);
+				Rounds++;
+				if (Rounds > 1 && (lastProgress < 0 || now - lastProgress >= ProgressEveryMs)) try { lastProgress = now; Progress?.Invoke($"آزمون عبور ترافیک سیستم: دور {Rounds} ({now / 1000} از {WindowMs / 1000} ثانیه)؛ تا حالا جواب {Answers}/{Sent}" + (HostCounts.Count > 0 ? "؛ " + HostSummary() : "")); } catch { }
+				int left = (int)(WindowMs - now);
+				int tmo = Math.Max(1500, Math.Min(TryMs, left));
+				var w = new Wave(); waves.Add(w);
+				foreach (var u in Targets) { pending[TunProbe.OneAsync(u, TunProbe.IsTrace(u), tmo, ct)] = w; w.Pending++; Sent++; }
+				if (!DnsOk)
+				{
+					var dq = Dns(Math.Min(tmo, 5000));
+					pending[dq.ContinueWith(t => new Probe { Target = DnsTarget, Answered = t.Status == TaskStatus.RanToCompletion && t.Result }, TaskScheduler.Default)] = w; w.Pending++;
+				}
+				nextWave = now + Math.Max(100, WaveMs);
+				if (w.Pending == 0) w.Done = true;
+			}
+			if (pending.Count == 0)
+			{
+				if (sw.ElapsedMilliseconds >= WindowMs || Dead()) break;
+				int wait = (int)Math.Max(1, Math.Min(Math.Max(GapMs, 1), nextWave - sw.ElapsedMilliseconds));
+				await Task.Delay(wait, ct).ConfigureAwait(false);
+				continue;
+			}
+			// Poll the engine counter while probes run: a SOCKS connection to this engine may open and close between answers
+			// (ForeignExit proof), so sampling only after an answer would miss it. The tick also starts the next wave on time.
+			var tick = Task.Delay(100, ct);
+			var any = await Task.WhenAny(pending.Keys.Cast<Task>().Concat(new Task[] { tick })).ConfigureAwait(false);
+			if (any == tick) { if (Conns != null) await RefreshConns(ct).ConfigureAwait(false); if (Dead()) break; continue; }
+			var d = (Task<Probe>)any; var wv = pending[d]; pending.Remove(d); wv.Pending--;
+			var p = d.Result;
+			if (p.Target == DnsTarget)
+			{
+				if (p.Answered) DnsOk = true;
+				if (DnsOk) { var r = Recheck(waves); if (r != null) return r; }
+			}
+			else
+			{
 				string host = TunProbe.Short(p.Target);
 				HostCounts.TryGetValue(host, out var hc); HostCounts[host] = (hc.Answered + (p.Answered ? 1 : 0), hc.Total + 1);
-				if (!p.Answered) { LastError[host] = p.Error ?? "?"; continue; }
-				Answers++;
-				if (p.Trace != null) Last = p.Trace;
-				if (p.ViaName) DnsOk = true;
-				if (!DnsOk && dns.IsCompleted && dns.Status == TaskStatus.RanToCompletion && dns.Result) DnsOk = true;
-				if (Conns != null) await RefreshConns(ct).ConfigureAwait(false);
-				// trace از مقصد IP که فقط منتظر DNS بود: حالا که جواب با نام (DNS) رسید، بی‌درنگ دوباره داوری می‌شود
-				if (dnsWait != null && DnsOk && exitBad == null)
-				{
-					Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, dnsWait, DnsOk, C0, C1);
-					if (Why == null && Answers >= MinAnswers) return dnsWait.Trace;
-					if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
-					dnsWait = null;
-				}
-				if (p.Trace == null) { answerOnly ??= p; continue; }
-				Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1);
-				if (Why == null && Answers >= MinAnswers) return p.Trace;
-				if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
-				if (Why.StartsWith(TunCheck.CritExit, StringComparison.Ordinal)) exitBad = Why;
-				else if (Why.StartsWith(TunCheck.CritDns, StringComparison.Ordinal)) dnsWait = p;
-			}
-			if (answerOnly != null)
-			{
-				try { if (!DnsOk && await dns.ConfigureAwait(false)) DnsOk = true; } catch { }
-				if (exitBad != null) Why = exitBad;
+				if (!p.Answered) LastError[host] = p.Error ?? "?";
 				else
 				{
+					Answers++;
+					if (p.Trace != null) Last = p.Trace;
+					if (p.ViaName) DnsOk = true;
 					if (Conns != null) await RefreshConns(ct).ConfigureAwait(false);
-					Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, answerOnly, DnsOk, C0, C1);
-					if (Why == null && Answers >= MinAnswers) return Last ?? Race;
-					if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
+					// trace از مقصد IP که فقط منتظر DNS بود: حالا که جواب با نام (DNS) رسید، بی‌درنگ دوباره داوری می‌شود
+					if (DnsOk) { var r = Recheck(waves); if (r != null) return r; }
+					if (p.Trace == null) wv.AnswerOnly ??= p;
+					else
+					{
+						Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1);
+						if (Why == null && Answers >= MinAnswers) return p.Trace;
+						if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
+						if (Why.StartsWith(TunCheck.CritExit, StringComparison.Ordinal)) wv.ExitBad = Why;
+						else if (Why.StartsWith(TunCheck.CritDns, StringComparison.Ordinal)) wv.DnsWait = p;
+					}
 				}
 			}
-			try { if (!DnsOk && await dns.ConfigureAwait(false)) DnsOk = true; } catch { }
-			if (Answers == 0) Why = TunCheck.CritAnswer + ": هیچ مقصدی از داخل تونل جواب نداد" + (DnsOk ? " (DNS جواب داد، اتصال نه)" : " (DNS هم از داخل تونل جواب نداد)");
+			if (wv.Pending == 0 && !wv.Done)
+			{
+				wv.Done = true;
+				// جواب بدون trace (204) در مسیر Engine فقط وقتی کافی است که trace همین دور نشتی نشان نداده باشد
+				if (wv.AnswerOnly != null)
+				{
+					if (wv.ExitBad != null) Why = wv.ExitBad;
+					else
+					{
+						if (Conns != null) await RefreshConns(ct).ConfigureAwait(false);
+						Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, wv.AnswerOnly, DnsOk, C0, C1);
+						if (Why == null && Answers >= MinAnswers) return Last ?? Race;
+						if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
+					}
+				}
+				if (Answers == 0) Why = TunCheck.CritAnswer + ": هیچ مقصدی از داخل تونل جواب نداد" + (DnsOk ? " (DNS جواب داد، اتصال نه)" : " (DNS هم از داخل تونل جواب نداد)");
+			}
 			if (Dead()) break;
-			int gap = (int)Math.Min(GapMs, Math.Max(0, WindowMs - sw.ElapsedMilliseconds));
-			if (gap > 0) await Task.Delay(gap, ct).ConfigureAwait(false);
 		}
 		Why ??= TunCheck.CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
+		return null;
+	}
+	const string DnsTarget = "dns:system";
+
+	/// <summary>DNS just got proven: a trace of any live wave that only waited for it is judged again at once.</summary>
+	Trace Recheck(List<Wave> waves)
+	{
+		foreach (var w in waves)
+		{
+			if (w.DnsWait == null || w.ExitBad != null) continue;
+			var p = w.DnsWait; w.DnsWait = null;
+			Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1);
+			if (Why == null && Answers >= MinAnswers) return p.Trace;
+			if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
+		}
 		return null;
 	}
 

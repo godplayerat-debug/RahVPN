@@ -157,6 +157,30 @@
    "file": "tc",
    "find": "p == TunPath.ForeignExit ? 55",
    "replace": "p == TunPath.ForeignExit ? 25"
+  },
+  {
+   "name": "verify-waves-serial",
+   "file": "tc",
+   "find": "internal int WaveMs = 1000, MaxWaves = 4;",
+   "replace": "internal int WaveMs = 100000, MaxWaves = 4;"
+  },
+  {
+   "name": "verify-one-wave",
+   "file": "tc",
+   "find": "internal int WaveMs = 1000, MaxWaves = 4;",
+   "replace": "internal int WaveMs = 1000, MaxWaves = 1;"
+  },
+  {
+   "name": "verify-probe-timeout-cut",
+   "file": "tc",
+   "find": "internal int WindowMs = 40000, TryMs = 10000, GapMs = 1000;",
+   "replace": "internal int WindowMs = 40000, TryMs = 3000, GapMs = 1000;"
+  },
+  {
+   "name": "verify-204-ignores-wave-leak",
+   "file": "tc",
+   "find": "if (wv.ExitBad != null) Why = wv.ExitBad;\n\t\t\t\t\telse",
+   "replace": "if (false) Why = wv.ExitBad;\n\t\t\t\t\telse"
   }
  ]
 }

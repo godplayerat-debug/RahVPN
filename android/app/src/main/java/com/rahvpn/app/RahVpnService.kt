@@ -221,14 +221,12 @@ class RahVpnService : VpnService() {
             cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
                 ?.let { cm.reportNetworkConnectivity(it, false) }
         } catch (_: Exception) { }
-        while (System.currentTimeMillis() < end && my == gen) {
-            val t = probeTunnel(w, split, 8000, statsBefore)
-            if (t != null) {
-                android.util.Log.i("RahVPN", "RAH_VERIFY ip=${t.ip} winnerIp=${w.trace?.ip} loc=${t.loc} warp=${t.warp}")
-                State.log("تونل تأیید شد (trace سالم + ترافیک واقعی از TUN)")
-                return t
-            }
-            Thread.sleep(1500)
+        // 0.13.0 owner: overlapping probes (one every second, 8 s each, first accepted wins), not one 8 s probe + 1.5 s pause at a time
+        val t = Plan.firstSuccess(end - System.currentTimeMillis(), alive = { my == gen }) { probeTunnel(w, split, 8000, statsBefore) }
+        if (t != null && my == gen) {
+            android.util.Log.i("RahVPN", "RAH_VERIFY ip=${t.ip} winnerIp=${w.trace?.ip} loc=${t.loc} warp=${t.warp}")
+            State.log("تونل تأیید شد (trace سالم + ترافیک واقعی از TUN)")
+            return t
         }
         State.log("آزمون عبور داده از TUN جواب نداد؛ وضعیت NoData قرمز می‌شود")
         return null

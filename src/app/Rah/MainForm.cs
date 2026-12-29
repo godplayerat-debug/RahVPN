@@ -1305,7 +1305,7 @@ internal sealed class MainForm : Form
 				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
-			t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده…"); method.Text = c.Title; });
+			t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(), $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده در پس‌زمینه…"); method.Text = c.Title; });
 			t0.TunSwitch = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} داده رد نکرد؛ روش بعدی…"); method.Text = ""; });
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();

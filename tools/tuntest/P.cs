@@ -21,6 +21,7 @@ namespace Rah { static class P {
 	static void StopFirst() { if (Environment.GetEnvironmentVariable("RAH_TT_STOPFIRST") == "1") { Console.WriteLine("STOP at first FAIL"); Environment.Exit(1); } }
 	static void Is(string name, bool cond, string detail = "")
 	{
+		detail ??= "(null)"; // a mutant that accepts a leak leaves Why null: report FAIL, do not crash
 		Console.WriteLine($"{(cond ? "OK  " : "FAIL")} {name}{(detail.Length > 0 ? ": " + detail : "")}");
 		if (!cond) { fail++; StopFirst(); }
 	}
@@ -301,6 +302,19 @@ namespace Rah { static class P {
 		v3b.TryMs = 4000;
 		var r3b = await Run(v3b);
 		Is("IP trace waits for DNS proof, then accepted without waiting for the stuck target", r3b.got != null && r3b.got.Loc == "DE" && r3b.ms < 2500, $"{r3b.v.Why ?? "pass"} | {r3b.ms} ms | {r3b.v.Summary()}");
+
+		// 0.13.0 owner (field log: TUN up 18:10:42, «connected» 13 s later): the first round right after TUN up stalls (every target hangs
+		// until its timeout), the next requests answer at once. Overlapping waves: accepted ~1 wave later, not after the stalled round's TryMs.
+		{
+			var engW = new Engine(); int hitsW = 0;
+			int stallFirst = Serve(() => Interlocked.Increment(ref hitsW) <= 1 ? null : TraceBody(gwOther), 200, engW.Hit);
+			var vw = V(new[] { $"http://localhost:{stallFirst}/cdn-cgi/trace" }, engW, window: 12000);
+			vw.TryMs = 6000;
+			var rw = await Run(vw);
+			Is("0.13.0: stalled first round → next wave answers, accepted < 3 s (not after the 6 s probe timeout)", rw.got != null && rw.got.Loc == "DE" && rw.ms < 3000, $"{rw.v.Why ?? "pass"} | {rw.ms} ms | {rw.v.Summary()}");
+			Is("0.13.0: each probe keeps its own timeout (TryMs is not shortened by the waves)", vw.TryMs == 6000 && new TunVerify().TryMs == 10000 && new TunVerify().WindowMs == 40000);
+			Is("0.13.0: waves overlap (a new wave every second, ≤ 4 in flight)", new TunVerify().WaveMs == 1000 && new TunVerify().MaxWaves >= 2);
+		}
 
 		// Dead tunnel: nothing answers → rejected, with criterion and per-target errors, within window + one try.
 		int closed = ClosedPort();

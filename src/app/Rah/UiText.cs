@@ -75,6 +75,9 @@ internal static class UiText
 	/// Verifying is no longer entered on connect.
 	/// </summary>
 	internal static State AfterTunnel(bool startedNoData) => State.On;
+	/// <summary>0.13.0 owner (2026-12-29, field log TUN up 18:10:42 → «connected» 13 s later): green «متصل» the moment the TUN is up (TunGate.OnTunUp),
+	/// while the data check runs behind it; a failed check switches to the next method (amber) or keeps it red «وصل، بدون داده».</summary>
+	internal static State OnTunUp() => State.On;
 	/// <summary>Data lost: red «connected but no data» only after a verified On; still unverified stays Verifying.</summary>
 	internal static State OnDataLoss(State cur) => cur == State.Verifying ? State.Verifying : State.OnNoData;
 	/// <summary>Counts as connected (orbit/sun look, timer): On and OnNoData only, never before a passed data check.</summary>

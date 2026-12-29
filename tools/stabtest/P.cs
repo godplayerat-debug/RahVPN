@@ -479,6 +479,7 @@ namespace Rah { static class P {
 			Ok("REPRO disconnect keeps exit card/timer until teardown finished (0.11.3 cleared them on click)", UiText.KeepsStats(UiText.State.Stopping) && UiText.KeepsStats(UiText.State.On) && UiText.KeepsStats(UiText.State.OnNoData) && !UiText.KeepsStats(UiText.State.Off) && !UiText.KeepsStats(UiText.State.Connecting));
 			// 0.13.0 field fix: «متصل» only after a passed data check (Windows showed «وصل، بدون داده» as connected right after the tunnel came up)
 			// 0.13.0 owner decision (2026-12-29, both platforms): «متصل» as soon as the tunnel is up; red «وصل، بدون داده» only after a data check failed
+			Ok("owner 2026-12-29: TUN up → green «متصل» at once (data check behind it), not amber «در حال اتصال»", UiText.OnTunUp() == UiText.State.On && UiText.Look(UiText.OnTunUp()).Tone == UiText.Tone.Green && UiText.ShowsConnected(UiText.OnTunUp()));
 			Ok("owner: tunnel up shows connected at once, also when kept without a passed data check", UiText.AfterTunnel(true) == UiText.State.On && UiText.ShowsConnected(UiText.AfterTunnel(true)) && UiText.AfterTunnel(false) == UiText.State.On);
 			Ok("Verifying is amber «آزمون عبور داده», button «قطع», no timer/exit card", UiText.Look(UiText.State.Verifying).Tone == UiText.Tone.Amber && UiText.Look(UiText.State.Verifying).Badge.Contains("آزمون عبور داده")
 				&& !UiText.Look(UiText.State.Verifying).Badge.Contains("متصل") && UiText.Look(UiText.State.Verifying).Button == "قطع" && !UiText.KeepsStats(UiText.State.Verifying));
@@ -541,6 +542,7 @@ namespace Rah { static class P {
 			Ok("wiring: connect → UiText.AfterTunnel, data loss → UiText.OnDataLoss, orbit → UiText.ShowsConnected",
 				mf.Contains("SetState(UiText.AfterTunnel(t0.StartedNoData),") && mf.Contains("if (health.ShowNoData && badge.Text != NoDataBadge && UiText.OnDataLoss(shownState) == State.OnNoData) SetState(State.OnNoData,")
 				&& mf.Contains("bool on = UiText.ShowsConnected(st);") && !mf.Contains("if (t0.StartedNoData) SetState(State.OnNoData"));
+			Ok("wiring: TunGate.OnTunUp (TunReady) → UiText.OnTunUp", mf.Contains("t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(),"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
 			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter (with backlog; wire bytes count as tunnel traffic)", mf.Contains("health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);") && mf.Contains("meter.Next(tRx, tTx,") && mf.IndexOf("meter.Next(tRx, tTx,") < mf.IndexOf("health.Traffic(Math.Max(tRx, dRx)") && mf.Contains("meter.Reset();") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
 			Ok("status pill and button from UiText.Look; stats kept per UiText.KeepsStats; hybrid exit note set on connect",

@@ -222,6 +222,34 @@ object Plan {
      * (برنامه از TUN مستثناست و SOCKS سالم می‌تواند کنار TUN خراب باشد). فقط در جداسازیِ
      * عمدیِ همان میزبان، مسیر SOCKS ملاک است.
      */
+    /**
+     * 0.13.0 owner (2026-12-29, field log: TUN up 18:10:42, «connected» 13 s later): the TUN data check starts a new probe every
+     * [waveMs] while earlier ones are still in flight (at most [maxInFlight]); the first non-null result wins. Each probe keeps its own
+     * timeout (slow Iranian networks) and no probe starts after [windowMs]; in-flight probes may still answer after it. Null = none passed.
+     */
+    const val PROBE_WAVE_MS = 1000L
+    const val PROBE_MAX_IN_FLIGHT = 4
+    fun <T : Any> firstSuccess(windowMs: Long, waveMs: Long = PROBE_WAVE_MS, maxInFlight: Int = PROBE_MAX_IN_FLIGHT,
+                               alive: () -> Boolean = { true }, probe: () -> T?): T? {
+        val done = java.util.concurrent.LinkedBlockingQueue<Any>()
+        val none = Any()
+        val t0 = System.currentTimeMillis()
+        var inFlight = 0; var next = 0L
+        while (alive()) {
+            val now = System.currentTimeMillis() - t0
+            if (now < windowMs && now >= next && inFlight < maxOf(1, maxInFlight)) {
+                inFlight++; next = now + maxOf(50L, waveMs)
+                Thread { val r = try { probe() } catch (_: Exception) { null }; done.put(r ?: none) }.apply { isDaemon = true; start() }
+            }
+            if (inFlight == 0 && now >= windowMs) return null
+            val wait = if (now < windowMs) maxOf(1L, minOf(next - now, 100L)) else 100L
+            val r = done.poll(wait, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+            inFlight--
+            if (r !== none) { @Suppress("UNCHECKED_CAST") return r as T }
+        }
+        return null
+    }
+
     fun tunProofAccepted(netTrace: Boolean, viaVpnNetwork: Boolean, traceAccepted: Boolean): Boolean =
         traceAccepted && (viaVpnNetwork || !netTrace)
 

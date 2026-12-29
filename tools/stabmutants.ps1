@@ -54,6 +54,8 @@ $mutants = [ordered]@{
   'never-red' = @('health', 'internal bool ShowNoData => noData && !unproven;', 'internal bool ShowNoData => false;')
   'failed-check-keeps-unproven' = @('health', 'fails++; unproven = false;', 'fails++;')
   'kept-start-proven' = @('health', 'noData = startNoData; unproven = startNoData;', 'noData = startNoData; unproven = false;')
+  'tunup-amber-connecting' = @('ui', 'internal static State OnTunUp() => State.On;', 'internal static State OnTunUp() => State.Connecting;')  # 2026-12-29 owner: green at TUN up
+  'tunup-verifying' = @('ui', 'internal static State OnTunUp() => State.On;', 'internal static State OnTunUp() => State.Verifying;')
   'unverified-loss-goes-red' = @('ui', 'internal static State OnDataLoss(State cur) => cur == State.Verifying ? State.Verifying : State.OnNoData;', 'internal static State OnDataLoss(State cur) => State.OnNoData;')
   'verified-loss-not-red' = @('ui', 'internal static State OnDataLoss(State cur) => cur == State.Verifying ? State.Verifying : State.OnNoData;', 'internal static State OnDataLoss(State cur) => State.Verifying;')
   'verifying-counts-connected' = @('ui', 'internal static bool ShowsConnected(State s) => s == State.On || s == State.OnNoData;', 'internal static bool ShowsConnected(State s) => s == State.On || s == State.OnNoData || s == State.Verifying;')

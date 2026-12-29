@@ -17,6 +17,9 @@ P=android/app/src/main/java/com/rahvpn/app/Plan.kt
 mut ported-modes-dropped "$P" 's/Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig/Mode.Tor/' 'val PORTED = setOf(Mode.Tor)' PlanTest
 mut ported-modes-reordered "$P" 's/Hybrid, Tor, Fenix,/Hybrid, Fenix, Tor,/' 'Hybrid, Fenix, Tor,' PlanTest
 mut tor-deadline-90 "$P" 's/Mode.Outline, Mode.Direct, Mode.Tor -> 180/Mode.Outline, Mode.Direct -> 180/' 'Mode.Outline, Mode.Direct -> 180' PlanTest
+# 0.13.0 owner (2026-12-29): TUN data check = overlapping probes, first success wins (not one 8 s probe at a time)
+mut tuncheck-serial "$P" 's/const val PROBE_WAVE_MS = 1000L/const val PROBE_WAVE_MS = 100000L/' 'PROBE_WAVE_MS = 100000L' PlanTest
+mut tuncheck-one-in-flight "$P" 's/const val PROBE_MAX_IN_FLIGHT = 4/const val PROBE_MAX_IN_FLIGHT = 1/' 'PROBE_MAX_IN_FLIGHT = 1' PlanTest
 T=android/app/src/main/java/com/rahvpn/app/TorPlan.kt
 mut tor-port-wrong "$T" 's/const val PORT = 10880/const val PORT = 10881/' 'const val PORT = 10881' TorPlanTest
 mut tor-exit-ir-allowed "$T" 's/ExcludeExitNodes {ir}/ExcludeExitNodes {de}/' 'ExcludeExitNodes {de}' TorPlanTest
