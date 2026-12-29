@@ -315,6 +315,8 @@ class PlanTest {
         assertEquals(3 to Plan.Link.NoData, Plan.linkAfter(2, dataOk = false))
         assertEquals(0 to Plan.Link.On, Plan.linkAfter(2, dataOk = true))
         assertEquals(0 to Plan.Link.On, Plan.linkAfter(0, dataOk = true))
+        assertEquals(Plan.Link.On, Plan.initialLink(dataOk = true))
+        assertEquals(Plan.Link.NoData, Plan.initialLink(dataOk = false))
     }
 
     /** اثبات TUN: trace از SOCKS وقتی trace باید از شبکهٔ VPN برود قبول نیست؛ جداسازی عمدی استثناست. */

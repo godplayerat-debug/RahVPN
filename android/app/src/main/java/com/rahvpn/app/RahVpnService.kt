@@ -106,24 +106,33 @@ class RahVpnService : VpnService() {
                 android.util.Log.i("RahVPN", "RAH_SPLIT_ACTIVE active=${split.active} only=${split.only} apps=${split.apps.size} domains=${split.domains.size} domainProxy=$domainSplit socks=$socksPort")
             } catch (e: Exception) { fail(my, "تونل ساخته نشد: ${e.message}"); return }
         }
-        // تا وقتی ترافیک واقعاً از تونل نرود «متصل» اعلام نمی‌شود (جلوگیری از نشتی)
+        // تصمیم کاربر: «متصل» به‌محض بالا آمدن TUN؛ آزمون داده بعدش اگر رد شد NoData قرمز
+        // (تونل بالا می‌ماند و نگهبان با برگشت داده دوباره On می‌کند).
+        State.socksPort = w.port
+        State.exitIp = w.trace?.ip; State.exitLoc = w.trace?.loc; State.ping = -1
+        State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه", w.title, w.name)
+        foreground("متصل • ${w.title}")
         State.log("بررسی عبور ترافیک از تونل…")
         val t = verifyTunnel(w, my, split)
         if (my != gen) return
-        if (t == null) { Candidate.freshScan = true; fail(my, Err.note(Err.NoSystemTraffic, "روش ${w.name}")); return }
-        Candidate.freshScan = false
-        State.socksPort = w.port
-        State.exitIp = t.ip; State.exitLoc = t.loc; State.ping = -1
-        State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • IP ${t.ip} (${t.loc})", w.title, w.name)
+        Candidate.freshScan = t == null
+        if (t != null) { State.exitIp = t.ip; State.exitLoc = t.loc }
+        if (Plan.initialLink(t != null) == Plan.Link.NoData) {
+            State.set(State.S.NoData, "وصل، ولی داده رد نمی‌کند — روش ${w.name}", w.title, w.name)
+            foreground("وصل، ولی داده رد نمی‌کند • ${w.title}")
+            State.log(Err.note(Err.NoSystemTraffic, "روش ${w.name}") + " — تونل بالا می‌ماند؛ نگهبان ادامه می‌دهد")
+        } else {
+            State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه • IP ${t!!.ip} (${t.loc})", w.title, w.name)
+        }
         // 0.11.2 telemetry: session start, slow connect (E316)
         TelClient.mode = mode.name; TelClient.session.connected(System.currentTimeMillis() / 1000); TelClient.latency.reset()
         val connectSec = (System.currentTimeMillis() - t0) / 1000.0
         Telemetry.slowConnectCode(connectSec)?.let { TelClient.report(it, null, (connectSec * 1000).toLong()) }
         TelClient.q.flushSoon()
-        State.log("متصل: ${w.title} از طریق ${w.name} — خروجی ${t.loc}/${t.colo}" + if (w.outline) (if (w.nat64Active) " (NAT64، دروازهٔ ${w.gateway})" else "") else " warp=${t.warp}")
+        if (t != null) State.log("متصل: ${w.title} از طریق ${w.name} — خروجی ${t.loc}/${t.colo}" + if (w.outline) (if (w.nat64Active) " (NAT64، دروازهٔ ${w.gateway})" else "") else " warp=${t.warp}")
         if (w.hybrid) State.log("مسیرهای حالت Hybrid " + hybridLine(w))
         android.util.Log.i("RahVPN", "RAH_CONNECTED method=${w.name} ip=${t?.ip} loc=${t?.loc} colo=${t?.colo} warp=${t?.warp}")
-        foreground("متصل • ${w.title} • ${t.loc}")
+        if (t != null) foreground("متصل • ${w.title} • ${t.loc}")
         thread(isDaemon = true) { (application as App).beat() }
         thread(isDaemon = true) { val ms = Latency.measure(w.port); TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }; if (my == gen) { State.ping = ms; State.changed(); State.log(if (ms >= 0) "تاخیر از داخل تونل: ${Latency.format(ms)}" else "تاخیر از داخل تونل: جواب نداد") } }
         watchNetwork(my, w)
@@ -219,7 +228,7 @@ class RahVpnService : VpnService() {
             }
             Thread.sleep(1500)
         }
-        State.log("آزمون عبور داده از TUN جواب نداد؛ «متصل» اعلام نمی‌شود")
+        State.log("آزمون عبور داده از TUN جواب نداد؛ وضعیت NoData قرمز می‌شود")
         return null
     }
 

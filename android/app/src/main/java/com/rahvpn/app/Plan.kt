@@ -211,6 +211,9 @@ object Plan {
 
     /** وضعیت دادهٔ تونل بعد از «متصل»: دو پروب ناموفق پیاپی = وصل ولی بدون داده؛ یک پروب موفق = برگشت به متصل. */
     enum class Link { On, NoData }
+    /** حکم اول بعد از بالا آمدن TUN: «متصل» همان لحظه نشان داده می‌شود؛ اگر آزمون داده رد شد NoData قرمز. */
+    fun initialLink(dataOk: Boolean): Link = if (dataOk) Link.On else Link.NoData
+
     fun linkAfter(prevFailStreak: Int, dataOk: Boolean): Pair<Int, Link> =
         if (dataOk) 0 to Link.On else (prevFailStreak + 1).let { it to if (it >= 2) Link.NoData else Link.On }
 
