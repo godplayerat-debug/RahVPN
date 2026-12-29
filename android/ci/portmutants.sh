@@ -96,5 +96,10 @@ mut tun-traffic-sent-ok "$P" 's/after\[3\] > before\[3\]/after.sum() > before.su
 mut site-google-allowed "$OS" 's/Site.Windscribe to listOf("windscribe.com")/Site.Windscribe to listOf("windscribe.com", "accounts.google.com")/' 'accounts.google.com' OfficialSitePlanTest
 mut site-captcha-blocked "$OS" 's/private val CAPTCHA_HOSTS = listOf("hcaptcha.com", "challenges.cloudflare.com")/private val CAPTCHA_HOSTS = emptyList<String>()/' 'CAPTCHA_HOSTS = emptyList' OfficialSitePlanTest
 mut site-social-message-generic "$OS" 's/if (socialBlocked(url)) socialBlockedMessage(site)/if (false) socialBlockedMessage(site)/' 'if (false) socialBlockedMessage' OfficialSitePlanTest
+mut verify-trace-via-split-proxy "$P" 's/splitProxyPort: Int?): Int = enginePort/splitProxyPort: Int?): Int = splitProxyPort ?: enginePort/' 'Int = splitProxyPort ?: enginePort' PlanTest
+SP=android/app/src/main/java/com/rahvpn/app/Split.kt
+mut ir-direct-presets-dropped "$SP" 's/val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a") + PRESETS.flatMap { it.second }/val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a")/' 'val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a")' SplitTest
+mut ir-direct-off-ignored "$SP" 's/if (irDirect \&\& matches(host, iranDomains))/if (matches(host, iranDomains))/' 'if (matches(host, iranDomains)) return true' SplitTest
+mut ir-direct-beats-explicit "$SP" 's/if (cfg.matches(host)) return !cfg.only/if (false) return !cfg.only/' 'if (false) return !cfg.only' SplitTest
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

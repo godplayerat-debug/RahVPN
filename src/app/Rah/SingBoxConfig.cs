@@ -163,7 +163,8 @@ internal static class SingBoxConfig
 		// so after TUN up those queries were answered by sing-box (dns-engine = the ISP resolver: injected/timeouts) and Direct lost
 		// YouTube/Google (field test 2026-12-18, 9792c05: youtube 0/3, google 1/3). Engines' TCP 53 to public resolvers now goes direct
 		// before the hijack; private targets (the TUN's own DNS address) are still hijacked.
-		if (killSwitch) irDirect = false; // 0.13.0-test5 kill switch: no direct escape while the tunnel is up/reconnecting
+		// 2026-12-29 owner field report (Iranian sites did not open on Windows): the kill switch keeps Iran routing; only Iranian domains / IPs
+		// go direct (domestic, no foreign identity), every other destination still has no direct escape. (was: the kill switch dropped ir-direct)
 		string irDns = irDirect ? $"{{ \"domain_suffix\": {ir}, \"server\": \"dns-direct\" }}" + (hasSite ? ", { \"rule_set\": \"geosite-ir\", \"server\": \"dns-direct\" }" : "") : "";
 		string irRoute = irDirect ? $",\n      {{ \"domain_suffix\": {ir}, \"outbound\": \"direct\" }}"
 			+ (hasSite ? ",\n      { \"rule_set\": \"geosite-ir\", \"outbound\": \"direct\" }" : "")

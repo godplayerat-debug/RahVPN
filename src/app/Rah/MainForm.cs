@@ -1315,12 +1315,11 @@ internal sealed class MainForm : Form
 			busy = false;
 			// 0.11.6: Psiphon re-establish time; 0.13.0-test2: the last method kept without a passed data check starts in «no data» (TunGate.KeepLast)
 			health.Begin(t0.StartedNoData, healthClock.Elapsed, a.Psiphon ? a.Took.TotalSeconds : 0);
-			if (UiText.AfterTunnel(t0.StartedNoData) == State.Verifying) SetState(State.Verifying, $"{a.Name} • تونل بالا آمد؛ آزمون عبور داده…");
-			else SetState(State.On, $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
+			SetState(UiText.AfterTunnel(t0.StartedNoData), $"{a.Name} • {a.Took.TotalSeconds:0} ثانیه • IP {t?.Ip} ({t?.Loc})");
 			method.Text = a.Title;
 			stExit.Flag?.Dispose(); stExit.Flag = Theme.Flag(t?.Loc); stExit.FlagCode = t?.Loc; stExit.Note = UiText.ExitNote(a.Hybrid); // 0.11.6 fix: ترکیبی → «گوگل/یوتیوب: مستقیم»
 			stExit.Value = t?.Loc == null ? "—" : Theme.CountryName(t.Loc); stExit.Title = t?.Ip ?? "خروجی"; stExit.Invalidate(); _ = MeasurePing(logIt: true);
-			Log((t0.StartedNoData ? "تونل بالا (هنوز بدون عبور داده؛ «متصل» بعد از اولین آزمون موفق): " : "متصل: ") + $"{a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
+			Log((t0.StartedNoData ? "متصل (تونل بالا؛ آزمون عبور داده هنوز رد نشده، اگر رد شد «وصل، بدون داده»): " : "متصل: ") + $"{a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
 			_ = RefreshFenixQuotaAsync(); // سهمیهٔ فایرفاکس تازه (اگر کهنه باشد) + نمایش عدد ذخیره‌شده
 			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
 			watch.Interval = health.NextDelayMs; watch.Start(); clock.Start(); _ = Beat();
@@ -1442,7 +1441,7 @@ internal sealed class MainForm : Form
 				// بدون await: نگهبان و رشتهٔ UI منتظر عیب‌یابی نمی‌مانند (گیر GUI test در 9d104df)؛ 0.11.9: داوری به LinkHealth (OnDropVerdict)
 				DropDiag.Start(port, Log, verdict: v => UiPost(() => OnDropVerdict(gen, v)));
 			}
-			if (health.NoData && badge.Text != NoDataBadge && UiText.OnDataLoss(shownState) == State.OnNoData) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
+			if (health.ShowNoData && badge.Text != NoDataBadge && UiText.OnDataLoss(shownState) == State.OnNoData) SetState(State.OnNoData, $"{name} • تونل بالاست ولی داده رد نمی‌کند");
 			if (act == LinkHealth.Act.RestartEngine) { TelClient.Report(Err.EngineRestart, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.EngineRestart, TelNow); await RecoverEngine($"{(DateTime.Now - dropAt).TotalSeconds:0} ثانیه بی‌داده", stall: true); }
 			else if (act == LinkHealth.Act.Reconnect) NoDataReconnect();
 		}

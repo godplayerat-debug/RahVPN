@@ -232,6 +232,13 @@ object Plan {
      */
     // stats hev: [tx_packets, tx_bytes, rx_packets, rx_bytes]؛ فقط افزایش بایت دریافتی
     // (تونل ← برنامه‌ها) اثبات عبور داده است، ارسال تنها کافی نیست.
+    /**
+     * پورت SOCKS برای trace بررسی تونل: همیشه پورت خود موتور، نه پراکسی جلوییِ جداسازی. با «فقط سایت‌های انتخاب‌شده»
+     * (یا ایران‌مستقیم) پراکسی جلویی cloudflare را مستقیم می‌فرستد و trace، IP خود شبکه را به‌جای خروجی تونل
+     * گزارش می‌کرد (CI 52470650048: winner_ip = IP رانر، SPLIT_SITES_ONLY رد). حرکت شمارندهٔ hev عبور از TUN را می‌سنجد.
+     */
+    fun verifyTracePort(enginePort: Int, @Suppress("UNUSED_PARAMETER") splitProxyPort: Int?): Int = enginePort
+
     fun tunTrafficMoved(before: LongArray?, after: LongArray?): Boolean =
         before != null && after != null && before.size >= 4 && after.size >= 4 &&
             after[3] > before[3]

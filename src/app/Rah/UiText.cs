@@ -70,10 +70,11 @@ internal static class UiText
 	/// قطع «— / 00:00:00» می‌شد در حالی که تونل هنوز بسته نشده بود؛ حالا تا پایان پاک‌سازی (حالت «وصل نیست»).
 	/// </summary>
 	/// <summary>
-	/// 0.13.0 field fix: «متصل» only after a passed data check. A tunnel kept without a passed check (TunGate.KeepLast / StartedNoData)
-	/// starts in Verifying (amber, not connected, no timer); the first passing probe (LinkHealth ShowOk) makes it On.
+	/// 0.13.0 owner decision (2026-12-29, both platforms): «متصل» as soon as the tunnel is up, also for a tunnel kept without a passed data
+	/// check (TunGate.KeepLast / StartedNoData); a failed data check then turns it red «وصل، بدون داده» (LinkHealth.ShowNoData).
+	/// Verifying is no longer entered on connect.
 	/// </summary>
-	internal static State AfterTunnel(bool startedNoData) => startedNoData ? State.Verifying : State.On;
+	internal static State AfterTunnel(bool startedNoData) => State.On;
 	/// <summary>Data lost: red «connected but no data» only after a verified On; still unverified stays Verifying.</summary>
 	internal static State OnDataLoss(State cur) => cur == State.Verifying ? State.Verifying : State.OnNoData;
 	/// <summary>Counts as connected (orbit/sun look, timer): On and OnNoData only, never before a passed data check.</summary>

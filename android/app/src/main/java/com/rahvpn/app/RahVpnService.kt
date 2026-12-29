@@ -89,15 +89,17 @@ class RahVpnService : VpnService() {
                 // 0.11.1: فقط IPv4 (TunPlan): IPv6 نه وارد تونل می‌شود نه نشت می‌کند (اندروید خانوادهٔ بدون آدرس در VPN را مسدود می‌کند)
                 for ((a, l) in TunPlan.ADDRESSES) b.addAddress(a, l)
                 for ((a, l) in TunPlan.ROUTES6) b.addRoute(a, l)
-                IranRoutes.apply(this, b, App.prefs(this).getBoolean("irDirect", true))
+                val irDirect = App.prefs(this).getBoolean("irDirect", true)
+                IranRoutes.apply(this, b, irDirect)
                 NetWatch.uplink(this)?.let { b.setUnderlyingNetworks(arrayOf(it)) }
-                val domainSplit = applySplit(b, split)
-                // با جداسازی سایت‌ها، DNS به MapDNS داخل hev می‌رود تا نام دامنه به پراکسی جلویی برسد
+                val domainSplit = applySplit(b, split, irDirect)
+                // با جداسازی سایت‌ها یا ایران‌مستقیم، DNS به MapDNS داخل hev می‌رود تا نام دامنه به پراکسی جلویی برسد
+                // (وگرنه .ir و aparat.com/filimo.com فقط با IP مستقیم می‌رفتند و DNS تونلی CDN خارجی می‌داد)
                 b.addDnsServer(if (domainSplit) Split.MAPDNS_ADDR else "1.1.1.1")
                 val fd = b.establish() ?: throw Exception("مجوز VPN داده نشده")
                 tun = fd
                 var socksPort = w.port
-                if (domainSplit) { val p = SplitProxy(w.port, split, App.prefs(this).getBoolean("irDirect", true)).start(); proxy = p; socksPort = p.port }
+                if (domainSplit) { val p = SplitProxy(w.port, split, irDirect, Split.loadIranDomains(this)).start(); proxy = p; socksPort = p.port }
                 val cfg = File(cacheDir, "hev.yml")
                 cfg.writeText("tunnel:\n  mtu: 1500\nsocks5:\n  port: $socksPort\n  address: 127.0.0.1\n  udp: 'udp'\n" +
                     (if (domainSplit) Split.hevMapDns() else "") + "misc:\n  task-stack-size: 81920\n  log-level: warn\n")
@@ -202,7 +204,7 @@ class RahVpnService : VpnService() {
         if (!hevRunning || !w.engineAlive) return null
         if (try { !TProxyService.TProxyIsRunning() } catch (_: Throwable) { false }) return null
         val px = proxy
-        val t = Trace.viaSocks(px?.port ?: w.port, timeoutMs)
+        val t = Trace.viaSocks(Plan.verifyTracePort(w.port, px?.port), timeoutMs)
         val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip)
         val moved = statsBefore == null ||
             Plan.tunTrafficMoved(statsBefore, try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null })
@@ -238,8 +240,8 @@ class RahVpnService : VpnService() {
      *  - only: addAllowedApplication(انتخاب‌شده‌ها) — خودم در فهرست نیست پس خودکار بیرون است.
      * خروجی: آیا جداسازی سایت‌ها (MapDNS + SplitProxy) لازم است.
      */
-    private fun applySplit(b: Builder, s: SplitConfig): Boolean {
-        if (!s.active) { b.addDisallowedApplication(packageName); return false }
+    private fun applySplit(b: Builder, s: SplitConfig, irDirect: Boolean): Boolean {
+        if (!s.active) { b.addDisallowedApplication(packageName); return irDirect }
         var allowed = 0
         if (s.only && s.apps.isNotEmpty()) {
             for (p in s.apps) if (p != packageName) try { b.addAllowedApplication(p); allowed++ } catch (e: Exception) { State.log("جداسازی: برنامهٔ $p نصب نیست؛ رد شد") }
@@ -249,7 +251,7 @@ class RahVpnService : VpnService() {
             if (!s.only) for (p in s.apps) if (p != packageName) try { b.addDisallowedApplication(p) } catch (e: Exception) { State.log("جداسازی: برنامهٔ $p نصب نیست؛ رد شد") }
         }
         // در حالت only با برنامهٔ انتخاب‌شده، فقط ترافیک همان برنامه‌ها وارد VPN می‌شود و فهرست سایت‌ها روی اندروید اعمال نمی‌شود
-        val dom = s.domains.isNotEmpty() && allowed == 0
+        val dom = allowed == 0 && (s.domains.isNotEmpty() || irDirect)
         State.log("جداسازی تونل: " + (if (s.only) "فقط موارد انتخاب‌شده از تونل" else "موارد انتخاب‌شده مستقیم") +
             " • ${s.apps.size} برنامه • ${if (dom) s.domains.size else 0} سایت" + if (s.only && allowed > 0 && s.domains.isNotEmpty()) " (سایت‌ها در این حالت با برنامهٔ انتخاب‌شده اعمال نمی‌شوند)" else "")
         return dom

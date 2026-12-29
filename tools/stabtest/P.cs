@@ -464,7 +464,8 @@ namespace Rah { static class P {
 			Ok("waiting for the network no longer says «قطع»", !UiText.Look(UiText.State.NoNetwork).Badge.Contains("قطع"));
 			Ok("REPRO disconnect keeps exit card/timer until teardown finished (0.11.3 cleared them on click)", UiText.KeepsStats(UiText.State.Stopping) && UiText.KeepsStats(UiText.State.On) && UiText.KeepsStats(UiText.State.OnNoData) && !UiText.KeepsStats(UiText.State.Off) && !UiText.KeepsStats(UiText.State.Connecting));
 			// 0.13.0 field fix: «متصل» only after a passed data check (Windows showed «وصل، بدون داده» as connected right after the tunnel came up)
-			Ok("REPRO tunnel kept without a passed data check starts Verifying, not connected", UiText.AfterTunnel(true) == UiText.State.Verifying && !UiText.ShowsConnected(UiText.AfterTunnel(true)) && UiText.AfterTunnel(false) == UiText.State.On);
+			// 0.13.0 owner decision (2026-12-29, both platforms): «متصل» as soon as the tunnel is up; red «وصل، بدون داده» only after a data check failed
+			Ok("owner: tunnel up shows connected at once, also when kept without a passed data check", UiText.AfterTunnel(true) == UiText.State.On && UiText.ShowsConnected(UiText.AfterTunnel(true)) && UiText.AfterTunnel(false) == UiText.State.On);
 			Ok("Verifying is amber «آزمون عبور داده», button «قطع», no timer/exit card", UiText.Look(UiText.State.Verifying).Tone == UiText.Tone.Amber && UiText.Look(UiText.State.Verifying).Badge.Contains("آزمون عبور داده")
 				&& !UiText.Look(UiText.State.Verifying).Badge.Contains("متصل") && UiText.Look(UiText.State.Verifying).Button == "قطع" && !UiText.KeepsStats(UiText.State.Verifying));
 			Ok("only On / OnNoData show connected", UiText.ShowsConnected(UiText.State.On) && UiText.ShowsConnected(UiText.State.OnNoData)
@@ -473,6 +474,19 @@ namespace Rah { static class P {
 			{
 				var lh = new LinkHealth(); lh.Begin(true, TimeSpan.Zero);
 				Ok("first passing probe after a kept-without-data start reports ShowOk (Verifying → On)", lh.Probe(true, TimeSpan.FromSeconds(2), true) == LinkHealth.Act.ShowOk);
+			}
+			{
+				var lh = new LinkHealth(); lh.Begin(true, TimeSpan.Zero);
+				bool before = lh.ShowNoData;
+				lh.Probe(false, TimeSpan.FromSeconds(2), true);
+				Ok("owner: kept-without-data tunnel not red before its first check; red right after a failed check", !before && lh.NoData && lh.ShowNoData, $"{before} {lh.ShowNoData}");
+				var lp = new LinkHealth(); lp.Begin(true, TimeSpan.Zero); lp.Probe(true, TimeSpan.FromSeconds(2), true);
+				Ok("owner: passed first check → never red", !lp.ShowNoData && !lp.NoData);
+				var lt = new LinkHealth(); lt.Begin(true, TimeSpan.Zero); lt.Traffic(LinkHealth.AliveBytes * 4, LinkHealth.AliveBytes * 4, 4); lt.Probe(false, TimeSpan.FromSeconds(2), true);
+				Ok("owner: failed check while tunnel traffic still flows stays green", !lt.ShowNoData);
+				var lv = new LinkHealth(); lv.Begin(false, TimeSpan.Zero);
+				for (int i = 1; i <= LinkHealth.NoDataAfterFails; i++) lv.Probe(false, TimeSpan.FromSeconds(2 * i), true);
+				Ok("verified tunnel: red after the usual failed checks (unchanged)", lv.NoData && lv.ShowNoData);
 			}
 			Ok("REPRO hybrid exit card says Google/YouTube go direct; other modes no note", UiText.ExitNote(true) == "گوگل/یوتیوب: مستقیم" && UiText.ExitNote(false) == null);
 			Ok("REPRO Nordic cross flags cropped around the cross (Finland looked cut off on the left)", UiText.FlagFocusX("FI") < 0.4f && UiText.FlagFocusX("se") < 0.4f && UiText.FlagFocusX("DE") == 0.5f && UiText.FlagFocusX(null) == 0.5f);
@@ -496,9 +510,22 @@ namespace Rah { static class P {
 				Ok("REPRO auto-reconnect waits for system DNS between teardown and the new race", iT > 0 && iR > iT && iC > iR, $"{iT} {iR} {iC}");
 				Ok("forced stop runs the DNS/route cleanup", eng.Contains("if (step == TunTeardown.Step.DnsCleanup)") && eng.Contains("CleanupDns();"));
 			}
+			{
+				// 2026-12-29: Windows firewall rule for the system-stack TUN (CI 0/6 for 25 s after every TUN up, engine-kill gate 18–26 s)
+				string exe = @"C:\Program Files\RahVPN\engines\sing-box.exe";
+				string add = SingBoxFirewall.AddArgs(exe);
+				Ok("REPRO firewall rule: inbound allow for our sing-box.exe on every profile", add.Contains("dir=in") && add.Contains("action=allow") && add.Contains("profile=any")
+					&& add.Contains("program=\"" + exe + "\"") && add.Contains("name=\"" + SingBoxFirewall.RuleName + "\""));
+				Ok("firewall rule needed when missing / for another path; not when present for this exe",
+					SingBoxFirewall.Needed("No rules match the specified criteria.", exe) && SingBoxFirewall.Needed("", exe) && SingBoxFirewall.Needed("Rule Name: Other app\r\nProgram: " + exe, exe)
+					&& SingBoxFirewall.Needed("Rule Name: " + SingBoxFirewall.RuleName + "\r\nProgram: D:\\old\\sing-box.exe", exe)
+					&& !SingBoxFirewall.Needed("Rule Name: " + SingBoxFirewall.RuleName + "\r\nProgram: " + exe.ToLowerInvariant(), exe));
+				Ok("wiring: firewall checked before sing-box starts", eng.Replace("\r", "").Contains("NetFix.EnsureSingBoxFirewall(log);\n\t\tsingBox = new Proc(Paths.Engine(\"sing-box.exe\")"));
+				Ok("wiring: rule re-created and verified", eng.Contains("Run(\"netsh\", SingBoxFirewall.DeleteArgs, 5000);") && eng.Contains("Run(\"netsh\", SingBoxFirewall.AddArgs(exe), 5000);") && eng.Contains("if (fwChecked) return; fwChecked = true;"));
+			}
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));
 			Ok("wiring: connect → UiText.AfterTunnel, data loss → UiText.OnDataLoss, orbit → UiText.ShowsConnected",
-				mf.Contains("if (UiText.AfterTunnel(t0.StartedNoData) == State.Verifying) SetState(State.Verifying,") && mf.Contains("UiText.OnDataLoss(shownState) == State.OnNoData) SetState(State.OnNoData,")
+				mf.Contains("SetState(UiText.AfterTunnel(t0.StartedNoData),") && mf.Contains("if (health.ShowNoData && badge.Text != NoDataBadge && UiText.OnDataLoss(shownState) == State.OnNoData) SetState(State.OnNoData,")
 				&& mf.Contains("bool on = UiText.ShowsConnected(st);") && !mf.Contains("if (t0.StartedNoData) SetState(State.OnNoData"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
 			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter (with backlog; wire bytes count as tunnel traffic)", mf.Contains("health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);") && mf.Contains("meter.Next(tRx, tTx,") && mf.IndexOf("meter.Next(tRx, tTx,") < mf.IndexOf("health.Traffic(Math.Max(tRx, dRx)") && mf.Contains("meter.Reset();") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));

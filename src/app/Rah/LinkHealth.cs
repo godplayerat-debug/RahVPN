@@ -58,7 +58,7 @@ internal sealed class LinkHealth
 	/// <summary>لینک پر است (upload/download سنگین): آزمون مهلت بیشتری می‌گیرد.</summary>
 	internal bool Busy => rate >= BusyBytesPerSec;
 
-	bool noData, netWasDown; int fails, restarts; TimeSpan? badSince; TimeSpan lastRestart = TimeSpan.FromDays(-1);
+	bool noData, netWasDown, unproven; int fails, restarts; TimeSpan? badSince; TimeSpan lastRestart = TimeSpan.FromDays(-1);
 	/// <summary>0.13.0-test2: last probe window in which data (≥ AliveBytes) passed the tunnel — the outage clock never starts before it.</summary>
 	TimeSpan? lastTraffic;
 
@@ -73,7 +73,7 @@ internal sealed class LinkHealth
 	internal void Begin(bool startNoData, TimeSpan now, double engineSetupSec = 0)
 	{
 		SetupSec = engineSetupSec > 0 ? engineSetupSec : 0;
-		noData = startNoData; fails = startNoData ? NoDataAfterFails : 0; badSince = startNoData ? now : (TimeSpan?)null;
+		noData = startNoData; unproven = startNoData; fails = startNoData ? NoDataAfterFails : 0; badSince = startNoData ? now : (TimeSpan?)null;
 		restarts = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false; lastTraffic = null;
 	}
 
@@ -123,6 +123,9 @@ internal sealed class LinkHealth
 	internal double RestartGap => Math.Max(RestartGapSec, SetupSec > 0 ? Math.Min(MaxSetupGapSec, 1.5 * SetupSec + 5) : 0);
 
 	internal bool NoData => noData;
+	/// <summary>0.13.0 owner decision (both platforms): «connected» as soon as the tunnel is up; red «no data» only after a data check really failed
+	/// (a tunnel kept without a passed check is not shown red before its first probe, nor while its traffic still flows).</summary>
+	internal bool ShowNoData => noData && !unproven;
 	internal int Fails => fails;
 	internal int Restarts => restarts;
 	/// <summary>فاصله تا آزمون بعدی.</summary>
@@ -173,7 +176,7 @@ internal sealed class LinkHealth
 			if (!noData) { fails = 0; badSince = null; } else badSince = now;
 			return Act.None;
 		}
-		fails++;
+		fails++; unproven = false;
 		badSince ??= sentAt.HasValue && sentAt.Value < now ? sentAt.Value : now;
 		bool show = false;
 		if (!noData && fails >= NoDataAfterFails) { noData = true; show = true; }

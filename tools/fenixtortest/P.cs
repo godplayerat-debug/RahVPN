@@ -517,9 +517,13 @@ namespace Rah
 				&& gforms.Contains("pass.UseSystemPasswordChar = !show.Checked") && gforms.Contains("ValidEmail(email.Text)")
 				&& gforms.Contains("Theme.Bg") && gforms.Contains("خروجی غیرایرانی") && gforms.Contains("کد دومرحله‌ای")
 				&& form.Contains("GhostNet.LastQuota"));
-			Ok("kill switch: ir-direct forced off in generated config", SingBoxConfig.Build(10885, true, "RahVPN.exe", killSwitch: true).Contains("\"domain_suffix\": [\"ir\"") == false
-				&& SingBoxConfig.Build(10885, true, "RahVPN.exe").Contains("\"domain_suffix\": [\"ir\""));
-			Ok("kill switch wiring", Src(root, "src/app/Rah/SingBoxConfig.cs").Contains("if (killSwitch) irDirect = false;")
+			// 2026-12-29 owner: Iranian sites must open with the kill switch on (field: ap / filimo failed on Windows) → Iran rules stay, nothing else direct
+			{
+				string kOn = SingBoxConfig.Build(10885, true, "RahVPN.exe", killSwitch: true), kOff = SingBoxConfig.Build(10885, false, "RahVPN.exe", killSwitch: true);
+				Ok("REPRO kill switch keeps Iran routing (.ir direct) when ir-direct is on", kOn.Contains("\"domain_suffix\": [\"ir\"") && SingBoxConfig.Build(10885, true, "RahVPN.exe").Contains("\"domain_suffix\": [\"ir\""));
+				Ok("kill switch with ir-direct off: no Iran direct rule", !kOff.Contains("\"domain_suffix\": [\"ir\""));
+			}
+			Ok("kill switch wiring", !Src(root, "src/app/Rah/SingBoxConfig.cs").Contains("if (killSwitch) irDirect = false;")
 				&& eng.Contains("killSwitch: Methods.KillSwitch") && meth.Contains("kill.switch"));
 
 			// ---------- fake-IP hardening (domainProxy = Fenix + Ghostunnel) ----------

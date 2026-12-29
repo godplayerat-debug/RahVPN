@@ -36,8 +36,13 @@ $mutants = [ordered]@{
   'idle-pill-red-qat' = @('ui', '_ => ("● وصل نیست", Tone.Neutral, "اتصال"),', '_ => ("● قطع", Tone.Red, "اتصال"),')
   'stats-cleared-on-disconnect-click' = @('ui', 'internal static bool KeepsStats(State s) => s == State.On || s == State.OnNoData || s == State.Stopping;', 'internal static bool KeepsStats(State s) => s == State.On || s == State.OnNoData;')
   # 0.13.0 field fix: «متصل» only after a passed data check
-  'kept-tunnel-shown-connected' = @('ui', 'internal static State AfterTunnel(bool startedNoData) => startedNoData ? State.Verifying : State.On;', 'internal static State AfterTunnel(bool startedNoData) => startedNoData ? State.OnNoData : State.On;')
-  'verified-tunnel-stays-verifying' = @('ui', 'internal static State AfterTunnel(bool startedNoData) => startedNoData ? State.Verifying : State.On;', 'internal static State AfterTunnel(bool startedNoData) => State.Verifying;')
+  # 2026-12-29 owner decision: «متصل» at once on tunnel up; 'kept-tunnel-shown-connected' / 'verified-tunnel-stays-verifying' retired (the rule changed), replaced by:
+  'kept-tunnel-verifying' = @('ui', 'internal static State AfterTunnel(bool startedNoData) => State.On;', 'internal static State AfterTunnel(bool startedNoData) => startedNoData ? State.Verifying : State.On;')
+  'kept-tunnel-red-at-once' = @('ui', 'internal static State AfterTunnel(bool startedNoData) => State.On;', 'internal static State AfterTunnel(bool startedNoData) => startedNoData ? State.OnNoData : State.On;')
+  'red-before-first-check' = @('health', 'internal bool ShowNoData => noData && !unproven;', 'internal bool ShowNoData => noData;')
+  'never-red' = @('health', 'internal bool ShowNoData => noData && !unproven;', 'internal bool ShowNoData => false;')
+  'failed-check-keeps-unproven' = @('health', 'fails++; unproven = false;', 'fails++;')
+  'kept-start-proven' = @('health', 'noData = startNoData; unproven = startNoData;', 'noData = startNoData; unproven = false;')
   'unverified-loss-goes-red' = @('ui', 'internal static State OnDataLoss(State cur) => cur == State.Verifying ? State.Verifying : State.OnNoData;', 'internal static State OnDataLoss(State cur) => State.OnNoData;')
   'verified-loss-not-red' = @('ui', 'internal static State OnDataLoss(State cur) => cur == State.Verifying ? State.Verifying : State.OnNoData;', 'internal static State OnDataLoss(State cur) => State.Verifying;')
   'verifying-counts-connected' = @('ui', 'internal static bool ShowsConnected(State s) => s == State.On || s == State.OnNoData;', 'internal static bool ShowsConnected(State s) => s == State.On || s == State.OnNoData || s == State.Verifying;')
@@ -83,6 +88,11 @@ $mutants = [ordered]@{
   'fakeip-before-split-ir' = @('sb', 'string dnsTail = (only ? "" : splitDnsRules) + (irDns.Length > 0 ? ", " + irDns : "") + fakeDnsRule + selfDns + (only ? splitDnsRules : "");', 'string dnsTail = fakeDnsRule + selfDns + splitDnsRules + (irDns.Length > 0 ? ", " + irDns : "");')
   'nat64-exclude-dropped' = @('sb', 'string exclude = excludeRoutes != null && excludeRoutes.Length > 0 ?', 'string exclude = false ?')
   'fenix-doh-ip-literal' = @('sb', 'string remoteDns = domainProxy', 'string remoteDns = false')
+  # 2026-12-29 Windows firewall rule for the system-stack TUN
+  'fw-rule-outbound' = @('down', 'dir=in action=allow', 'dir=out action=allow')
+  'fw-rule-public-missing' = @('down', 'enable=yes profile=any', 'enable=yes profile=private')
+  'fw-name-ignored' = @('down', ' || showOutput.IndexOf(RuleName, StringComparison.OrdinalIgnoreCase) < 0', '')
+  'fw-path-ignored' = @('down', ' || showOutput.IndexOf(exe, StringComparison.OrdinalIgnoreCase) < 0;', ';')
   'stall-repair-on-one-failure' = @('health', '		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure', '		// one quiet failure')
 }
 $bad = 0

@@ -2155,6 +2155,7 @@ internal sealed class Tunnel : IDisposable
 		if (c.Fenix || c.Ghost || c.GhostBranch) Directory.CreateDirectory(Path.Combine(Paths.Root, "id")); // sing-box cache_file (store_fakeip) lives there
 		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
+		NetFix.EnsureSingBoxFirewall(log);
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
 		var tunSw = Stopwatch.StartNew();
 		// 0.11.6 fix: هر ۱۵۰ میلی‌ثانیه (قبلاً ۵۰۰) تا «متصل» بی‌درنگ بعد از بالا آمدن کارت نشان داده شود؛ سقف همان ۲۰ ثانیه
@@ -2630,6 +2631,19 @@ internal static class NetFix
 
 	static string Ps(string script, int timeout = 20000) =>
 		Run("powershell", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + script.Replace("\"", "\\\"") + "\"", timeout);
+
+	static volatile bool fwChecked;
+	/// <summary>2026-12-29: inbound allow rule for our sing-box.exe (SingBoxFirewall), checked once per app run before the first TUN.</summary>
+	internal static void EnsureSingBoxFirewall(IProgress<string> log)
+	{
+		if (fwChecked) return; fwChecked = true;
+		string exe = Paths.Engine("sing-box.exe");
+		if (!SingBoxFirewall.Needed(Run("netsh", SingBoxFirewall.ShowArgs, 5000), exe)) return;
+		Run("netsh", SingBoxFirewall.DeleteArgs, 5000);
+		Run("netsh", SingBoxFirewall.AddArgs(exe), 5000);
+		bool ok = !SingBoxFirewall.Needed(Run("netsh", SingBoxFirewall.ShowArgs, 5000), exe);
+		log?.Report(ok ? "فایروال ویندوز: اجازهٔ ورودی برای sing-box (کارت TUN تازه) ثبت شد" : "⚠ فایروال ویندوز: قانون sing-box ثبت نشد؛ آزمون داده ممکن است کند باشد");
+	}
 
 	static string Run(string exe, string args, int timeout = 15000)
 	{

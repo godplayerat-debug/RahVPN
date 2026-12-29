@@ -121,6 +121,9 @@ jobs:
           /tmp/sing-box-1.14.7-linux-amd64/sing-box rule-set decompile engines/geoip-ir.srs -o /tmp/geoip.json
           mkdir -p android/app/src/main/assets
           python3 -c "import json; c=[x for r in json.load(open('/tmp/geoip.json'))['rules'] for x in r.get('ip_cidr',[]) if ':' not in x]; open('android/app/src/main/assets/ir-cidr.txt','w').write('# geoip-ir (engines/geoip-ir.srs)\n'+'\n'.join(c)+'\n'); print(len(c),'IPv4 ranges')"
+          # 2026-12-29: Iranian domains for Android irDirect (same engines/geosite-ir.srs as Windows) -> assets/ir-domains.txt, one domain per line
+          /tmp/sing-box-1.14.7-linux-amd64/sing-box rule-set decompile engines/geosite-ir.srs -o /tmp/geosite.json
+          python3 -c "import json,sys; r=json.load(open('/tmp/geosite.json'))['rules']; d=sorted({x.strip('.').lower() for x in (y for q in r for y in q.get('domain_suffix',[])+q.get('domain',[])) if x.strip('.')}); s=set(d); miss=[t for t in ('ir','digikala.com','aparat.com','filimo.com') if t not in s]; bad=[t for t in ('google.com','youtube.com','telegram.org') if t in s]; sys.exit('ir-domains: missing %s, false positive %s' % (miss,bad)) if miss or bad or len(d) < 1000 else None; open('android/app/src/main/assets/ir-domains.txt','w').write('# geosite-ir (engines/geosite-ir.srs)\n'+'\n'.join(d)+'\n'); print(len(d),'Iranian domains')"
       - name: Release signing key (from Actions secrets; never printed, never uploaded)
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}

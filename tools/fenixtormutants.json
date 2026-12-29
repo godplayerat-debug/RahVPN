@@ -875,10 +875,10 @@
    "replace": "CallAsync(\"GET\", \"/v1/servers?country=IR\", null, tok.Access, 0, ct)"
   },
   {
-   "name": "killswitch-off",
+   "name": "killswitch-drops-iran",
    "file": "sing",
-   "find": "if (killSwitch) irDirect = false;",
-   "replace": "if (false) irDirect = false;"
+   "find": "string irDns = irDirect ?",
+   "replace": "if (killSwitch) irDirect = false; string irDns = irDirect ?"
   },
   {
    "name": "fx-country-fastest-ignored",

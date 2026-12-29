@@ -90,6 +90,29 @@ object Split {
         "سامانه‌های دانشگاهی و آموزشی" to listOf("ac.ir", "skyroom.online", "golestan.ir", "lms.ir", "maktabkhooneh.org", "faradars.org"),
     )
 
+    /**
+     * دامنه‌های ایرانیِ همیشه‌مستقیم وقتی irDirect روشن است (پیش‌فرض): .ir + فهرست‌های پیش‌فرض
+     * (aparat.com/filimo.com و…). قبلاً فقط .ir بود و آن هم فقط وقتی کاربر جداسازی سایت را خودش
+     * فعال کرده بود؛ در حالت پیش‌فرض DNS از تونل می‌رفت، آپارات/فیلیمو از CDN خارجی IP می‌گرفتند
+     * و از تونل می‌رفتند (IP خارجی را رد می‌کنند). اگر CI فایل assets/ir-domains.txt را از
+     * geosite-ir.srs بسازد (همان فایل ویندوز)، همان فهرست کامل جای این فهرست می‌نشیند.
+     */
+    val IRAN_DOMAINS: List<String> = listOf("ir", "xn--mgba3a4f16a") + PRESETS.flatMap { it.second }
+    fun loadIranDomains(c: Context): List<String> = try {
+        val l = c.assets.open("ir-domains.txt").bufferedReader().readLines()
+            .map { it.trim().lowercase(Locale.US).removePrefix("+.") }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && !it.contains('*') && !it.contains(':') }
+        if (l.size > IRAN_DOMAINS.size) (listOf("ir", "xn--mgba3a4f16a") + l).distinct() else IRAN_DOMAINS
+    } catch (_: Exception) { IRAN_DOMAINS }
+
+    /** تصمیم مستقیم/تونل برای یک دامنه (null = IP خام، هرگز از این مسیر مستقیم نمی‌شود). انتخاب صریح کاربر بر irDirect مقدم است. */
+    fun isDirect(host: String?, cfg: SplitConfig, irDirect: Boolean, iranDomains: List<String> = IRAN_DOMAINS): Boolean {
+        if (host == null) return cfg.only   // IP خام: در حالت only انتخاب‌نشده است و مستقیم می‌رود؛ وگرنه تونل (IP ایران را مسیرهای TUN بیرون نگه داشته‌اند)
+        if (cfg.matches(host)) return !cfg.only
+        if (irDirect && matches(host, iranDomains)) return true
+        return cfg.only
+    }
+
     /** MapDNS در hev: پاسخ DNS با IP جعلی از این بازه؛ اتصال به آن IP با نام دامنه به SOCKS می‌رسد. */
     const val MAPDNS_ADDR = "198.18.0.2"
     fun hevMapDns() = "mapdns:\n  address: $MAPDNS_ADDR\n  port: 53\n  network: 198.19.0.0\n  netmask: 255.255.0.0\n  cache-size: 10000\n"
@@ -100,7 +123,8 @@ object Split {
  * تصمیم می‌گیرد مستقیم برود یا به SOCKS موتور. خود برنامه از VPN مستثناست، پس سوکت‌های «مستقیم» و
  * DNS آن‌ها از شبکهٔ واقعی می‌روند (همان dns-direct ویندوز).
  */
-class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, private val irDirect: Boolean = false) : Closeable {
+class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, private val irDirect: Boolean = false,
+                 private val iranDomains: List<String> = Split.IRAN_DOMAINS) : Closeable {
     private val server = ServerSocket(0, 256, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
     @Volatile private var closed = false
@@ -119,12 +143,8 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, pr
     }
     override fun close() { closed = true; q(server); open.toList().forEach { q(it) }; open.clear(); pool.shutdownNow() }
 
-    /** host = نام دامنه، یا null برای IP خام */
-    private fun direct(host: String?): Boolean {
-        // irDirect: دامنه‌های ایرانی (.ir) همیشه مستقیم (همان domain_suffix ir در sing-box ویندوز)
-        if (irDirect && host != null && cfg.only.not() && Split.matches(host, listOf("ir", "xn--mgba3a4f16a"))) return true
-        val m = host != null && cfg.matches(host); return if (cfg.only) !m else m
-    }
+    /** host = نام دامنه، یا null برای IP خام؛ DNS دامنهٔ مستقیم با resolver محلی (برنامه از TUN مستثناست) حل می‌شود */
+    private fun direct(host: String?): Boolean = Split.isDirect(host, cfg, irDirect, iranDomains)
 
     private fun q(c: Closeable?) { try { c?.close() } catch (_: Exception) { } }
     private fun <T : Closeable> track(c: T): T { open.add(c); return c }

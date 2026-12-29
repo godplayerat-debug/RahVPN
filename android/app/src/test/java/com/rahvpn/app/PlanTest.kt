@@ -329,6 +329,12 @@ class PlanTest {
     }
 
     /** حرکت شمارندهٔ hev یعنی پکت از TUN گذشته؛ نمونهٔ خالی/ثابت اثبات نیست. */
+    @Test fun verifyTraceUsesEngineNotSplitProxy() {
+        // CI 52470650048 SPLIT_SITES_ONLY: trace via the split front proxy went direct and reported the runner's own IP
+        assertEquals(10844, Plan.verifyTracePort(10844, 40123))
+        assertEquals(10844, Plan.verifyTracePort(10844, null))
+    }
+
     @Test fun tunTrafficMovedNeedsCounterIncrease() {
         assertTrue(Plan.tunTrafficMoved(longArrayOf(1, 100, 1, 100), longArrayOf(2, 200, 2, 200)))
         assertFalse(Plan.tunTrafficMoved(longArrayOf(1, 100, 1, 100), longArrayOf(1, 100, 1, 100)))

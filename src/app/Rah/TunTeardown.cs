@@ -111,3 +111,21 @@ internal static class TunTeardown
 	internal static bool AnyTrue(IEnumerable<Func<bool>> probes, int capMs)
 		=> AnyTrueAsync(probes.Select(f => Task.Run(() => { try { return f(); } catch { return false; } })), capMs).GetAwaiter().GetResult();
 }
+
+/// <summary>
+/// 2026-12-29 (CI 52452382557 / 52470649920, field «first round 0/2»): with stack "system" on Windows, traffic from the TUN reaches sing-box
+/// as an INBOUND connection on the new RahVPN adapter. Every TUN is a fresh adapter (rotating name), which Windows puts in the Public /
+/// unidentified firewall profile, so that inbound is dropped until network identification settles: 0/6 answers for the whole 25 s data
+/// check (even 1.1.1.1 by IP), «connected» only after 20–40 s, engine-kill gate 18–26 s. One inbound allow rule for OUR sing-box.exe,
+/// all profiles, created once (and re-created when the path changed). Pure logic here; netsh runs in Tunnel.
+/// </summary>
+internal static class SingBoxFirewall
+{
+	internal const string RuleName = "RahVPN sing-box TUN";
+	internal static string ShowArgs => $"advfirewall firewall show rule name=\"{RuleName}\" verbose";
+	internal static string DeleteArgs => $"advfirewall firewall delete rule name=\"{RuleName}\"";
+	internal static string AddArgs(string exe) => $"advfirewall firewall add rule name=\"{RuleName}\" dir=in action=allow program=\"{exe}\" enable=yes profile=any";
+	/// <summary>true = the rule for this exe is missing (netsh show printed no rule, or one for another path).</summary>
+	internal static bool Needed(string showOutput, string exe) =>
+		string.IsNullOrEmpty(showOutput) || showOutput.IndexOf(RuleName, StringComparison.OrdinalIgnoreCase) < 0 || showOutput.IndexOf(exe, StringComparison.OrdinalIgnoreCase) < 0;
+}
