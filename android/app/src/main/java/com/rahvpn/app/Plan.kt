@@ -223,6 +223,15 @@ object Plan {
         traceAccepted && (viaVpnNetwork || !netTrace)
 
     /**
+     * ترافیک واقعاً از TUN گذشته؟ شمارنده‌های hev (پکت/بایت رفت‌وبرگشت) نسبت به نمونهٔ
+     * آغاز بررسی بیشتر شده باشند. خود برنامه از TUN مستثناست و bind به شبکهٔ VPN برایش
+     * EPERM می‌دهد (CI 52452382540)، پس اثبات TUN همین حرکت شمارنده + trace سالم SOCKS است.
+     */
+    fun tunTrafficMoved(before: LongArray?, after: LongArray?): Boolean =
+        before != null && after != null && before.isNotEmpty() && after.isNotEmpty() &&
+            after.sum() > before.sum()
+
+    /**
      * نگهبان قطعی طولانی: بعد از مرگ پایدار داده (۶ نمونهٔ ۵ثانیه‌ای = ۳۰ ثانیه) خودش
      * دوباره مسابقه می‌دهد، نه این‌که کاربر دستی قطع/وصل کند. محدود: حداکثر ۳ تلاش
      * در هر نشست کاربر و دست‌کم ۶۰ ثانیه فاصله بین تلاش‌ها (ضد حلقهٔ قطع/وصل).

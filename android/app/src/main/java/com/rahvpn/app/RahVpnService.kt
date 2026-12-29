@@ -14,8 +14,6 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import hev.htproxy.TProxyService
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import kotlin.concurrent.thread
 
 /**
@@ -183,46 +181,40 @@ class RahVpnService : VpnService() {
     }
 
     /**
-     * یک پروب دادهٔ واقعی: fetch از شبکهٔ VPN (TUN) با cache-bust و بدون کش، پاسخ ۲۰۰ و
-     * حکم [Spec.tunAccepted]. trace از SOCKS موتور به‌تنهایی اثبات TUN نیست (برنامه از TUN
-     * مستثناست) و فقط وقتی ملاک است که جداسازی عمداً همان میزبان را مستقیم کرده باشد.
-     * خروجی null = داده ثابت نشد.
+     * یک پروب دادهٔ واقعی. خود برنامه از TUN مستثناست (موتورها حلقه نزنند) و bind سوکت
+     * به شبکهٔ VPN برایش EPERM می‌دهد (CI 52452382540: هر ۸ روش «متصل» نشدند)، پس fetch
+     * مستقیم از شبکهٔ VPN ممکن نیست. اثبات TUN در بررسی اول: trace سالم از SOCKS موتور
+     * + hev در حال اجرا + حرکت شمارندهٔ پکت hev (ترافیک برنامه‌های دیگر/پروب سیستمی از
+     * TUN گذشته). نگهبان هر ۵ ثانیه: trace SOCKS + زنده بودن hev (شمارنده در سکوت حرکت
+     * نمی‌کند). در جداسازی عمدیِ میزبان trace، همان مسیر SOCKS ملاک است.
      */
-    private fun probeTunnel(w: Candidate, split: SplitConfig, timeoutMs: Int): Trace? {
+    private fun probeTunnel(w: Candidate, split: SplitConfig, timeoutMs: Int, statsBefore: LongArray? = null): Trace? {
         val netTrace = !split.active || (!split.only && !split.matches("www.cloudflare.com"))
-        val cm = getSystemService(ConnectivityManager::class.java)
-        @Suppress("DEPRECATION")
-        val vpn = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
-        if (netTrace) {
-            if (vpn == null || !hevRunning) return null
-            val t = try {
-                val bust = System.nanoTime()
-                val c = vpn.openConnection(URL("https://www.cloudflare.com/cdn-cgi/trace?rah=$bust")) as HttpURLConnection
-                c.connectTimeout = timeoutMs; c.readTimeout = timeoutMs
-                c.useCaches = false
-                c.setRequestProperty("Cache-Control", "no-cache")
-                c.setRequestProperty("Pragma", "no-cache")
-                try {
-                    if (c.responseCode != 200) null else Trace.parse(c.inputStream.bufferedReader().readText())
-                } finally { c.disconnect() }
-            } catch (e: Exception) { android.util.Log.i("RahVPN", "vpn-network trace: $e"); null }
-            val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip)
-            return if (Plan.tunProofAccepted(netTrace = true, viaVpnNetwork = true, traceAccepted = accepted)) t else null
-        }
         if (!hevRunning || !w.engineAlive) return null
+        if (try { !TProxyService.TProxyIsRunning() } catch (_: Throwable) { false }) return null
         val px = proxy
         val t = Trace.viaSocks(px?.port ?: w.port, timeoutMs)
         val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip)
-        return if (Plan.tunProofAccepted(netTrace = false, viaVpnNetwork = false, traceAccepted = accepted)) t else null
+        val moved = statsBefore == null ||
+            Plan.tunTrafficMoved(statsBefore, try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null })
+        return if (Plan.tunProofAccepted(netTrace = netTrace, viaVpnNetwork = moved, traceAccepted = accepted)) t else null
     }
 
     private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig): Trace? {
         val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else if (w.outline) 55_000 else 25_000
+        val statsBefore = try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null }
+        // پروب اعتبارسنجی سیستمی از داخل TUN می‌رود و شمارندهٔ hev را حرکت می‌دهد
+        try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            @Suppress("DEPRECATION")
+            cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+                ?.let { cm.reportNetworkConnectivity(it, false) }
+        } catch (_: Exception) { }
         while (System.currentTimeMillis() < end && my == gen) {
-            val t = probeTunnel(w, split, 8000)
+            val t = probeTunnel(w, split, 8000, statsBefore)
             if (t != null) {
                 android.util.Log.i("RahVPN", "RAH_VERIFY ip=${t.ip} winnerIp=${w.trace?.ip} loc=${t.loc} warp=${t.warp}")
-                State.log("تونل تأیید شد (fetch واقعی از شبکهٔ VPN/TUN)")
+                State.log("تونل تأیید شد (trace سالم + ترافیک واقعی از TUN)")
                 return t
             }
             Thread.sleep(1500)

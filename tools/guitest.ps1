@@ -163,7 +163,8 @@ if ($connected) {
     #    (before: 3.9 s / 10 s). Fine-grained polling so the short TUN-down window is seen; enforced by the «Engine-kill timing gate» step.
     $eng = @('aether','xray','rah-outline','psiphon-tunnel-core','ciadpi')
     $tk = Get-Date; Get-Process $eng -ErrorAction SilentlyContinue | Stop-Process -Force
-    Log "killed engines ($((Get-Process $eng -ErrorAction SilentlyContinue | Measure-Object).Count) left)"
+    $leftEng = @(Get-Process $eng -ErrorAction SilentlyContinue)
+    Log "killed engines ($($leftEng.Count) left$(if ($leftEng.Count) { ': ' + (($leftEng | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ',') }))"
     $routesGoneAt = -1; $recoveredAt = -1
     while (((Get-Date) - $tk).TotalSeconds -lt 20) {
       $r = (Get-NetRoute -InterfaceAlias 'RahVPN*' -ErrorAction SilentlyContinue | Measure-Object).Count

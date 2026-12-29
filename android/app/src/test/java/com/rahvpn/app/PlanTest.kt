@@ -326,6 +326,15 @@ class PlanTest {
         assertFalse(Plan.tunProofAccepted(netTrace = false, viaVpnNetwork = false, traceAccepted = false))
     }
 
+    /** حرکت شمارندهٔ hev یعنی پکت از TUN گذشته؛ نمونهٔ خالی/ثابت اثبات نیست. */
+    @Test fun tunTrafficMovedNeedsCounterIncrease() {
+        assertTrue(Plan.tunTrafficMoved(longArrayOf(1, 100, 1, 100), longArrayOf(2, 200, 2, 200)))
+        assertFalse(Plan.tunTrafficMoved(longArrayOf(1, 100, 1, 100), longArrayOf(1, 100, 1, 100)))
+        assertFalse(Plan.tunTrafficMoved(null, longArrayOf(2, 200)))
+        assertFalse(Plan.tunTrafficMoved(longArrayOf(1, 100), null))
+        assertFalse(Plan.tunTrafficMoved(longArrayOf(), longArrayOf(2, 200)))
+    }
+
     /** نگهبان: اتصال دوبارهٔ خودکار فقط بعد از مرگ پایدار، با سقف تلاش و فاصلهٔ ضد حلقه. */
     @Test fun watchdogAutoReconnectBounds() {
         assertFalse(Plan.autoReconnect(5, 0, Long.MAX_VALUE / 2))     // هنوز مرگ پایدار نیست
