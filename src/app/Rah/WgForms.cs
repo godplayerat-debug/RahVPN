@@ -178,10 +178,9 @@ internal sealed class WgSiteForm : Form
 		if (string.IsNullOrEmpty(raw) || !raw.StartsWith("{\"kind\":\"rah-wg-conf\"")) return;
 		try
 		{
-			using var doc = System.Text.Json.JsonDocument.Parse(raw);
-			var r = doc.RootElement;
-			string name = r.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
-			string text = r.TryGetProperty("text", out var tEl) ? tEl.GetString() ?? "" : "";
+			if (!(MiniJson.Parse(raw) is Dictionary<string, object> r)) return;
+			string name = r.TryGetValue("name", out var nEl) ? nEl as string ?? "" : "";
+			string text = r.TryGetValue("text", out var tEl) ? tEl as string ?? "" : "";
 			log?.Invoke(src.Title + ": wg blob capture name='" + name + "' chars=" + text.Length);
 			if (text.Length > 0 && WgConfig.ImportSizeOk(Encoding.UTF8.GetByteCount(text))) ImportAndClose(name, text);
 			else { Say("این فایل کانفیگ WireGuard نیست"); log?.Invoke(src.Title + ": wg blob capture rejected (size)"); }
