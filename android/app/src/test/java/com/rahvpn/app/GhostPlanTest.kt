@@ -79,6 +79,14 @@ class GhostPlanTest {
         assertTrue(GhostPlan.apiDownText(direct = true, hasUplink = false).contains("مستقیم جواب نداد"))
         assertFalse(GhostPlan.apiDownText(direct = true, hasUplink = false).contains("از داخل واسط جواب نداد"))
         assertTrue(GhostPlan.apiDownText(direct = false, hasUplink = true).contains("از داخل واسط"))
+        // E191 uplink-ready: bounded growing backoff, precise not-ready text (API never called)
+        assertEquals(4, GhostPlan.UPLINK_WAIT_DELAYS_MS.size); assertEquals(0, GhostPlan.UPLINK_WAIT_DELAYS_MS[0])
+        assertTrue(GhostPlan.UPLINK_WAIT_DELAYS_MS.toList().zipWithNext().all { (a, b) -> b > a })
+        assertTrue(GhostPlan.UPLINK_WAIT_DELAYS_MS.sum() +
+            GhostPlan.UPLINK_WAIT_DELAYS_MS.size * GhostPlan.UPLINK_PROBE_TIMEOUT_MS <= GhostPlan.UPLINK_WAIT_BUDGET_MS)
+        val notReady = GhostPlan.uplinkNotReadyText(10886, 4, 13500)
+        assertTrue(notReady.contains("10886")); assertTrue(notReady.contains("API"))
+        assertNotEquals(GhostPlan.apiDownText(direct = false, hasUplink = true), notReady)
     }
 
     @Test fun parseServers() {
@@ -152,8 +160,8 @@ class GhostPlanTest {
             """{"data":[{"id":7,"load":3,"name":"tr1","city":"Istanbul","country":{"code":"TR"},
                "allowed":true,"available":true,"latency_ms":123,"host":"tr1.example:443",
                "transports":[{"protocol":"reality","available":true}]}]}""")
-        assertEquals(123, parsed[0].latencyMs); assertEquals("tr1.example", parsed[0].host)
-        assertNull(GhostPlan.parseServers(serversJson)[0].latencyMs)
+        assertEquals(123, parsed[0].apiLatencyMs); assertNull(parsed[0].latencyMs); assertEquals("tr1.example", parsed[0].host)
+        assertNull(GhostPlan.parseServers(serversJson)[0].apiLatencyMs)
         assertEquals("", GhostPlan.parseServers(serversJson)[0].host)
         // UI labels say fastest, not least-load
         val opts = GhostPlan.countryOptions(null)

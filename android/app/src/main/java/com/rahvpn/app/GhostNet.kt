@@ -8,6 +8,8 @@ import java.net.Proxy
 import java.net.Socket
 import java.net.URL
 import java.security.SecureRandom
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocketFactory
 import java.util.Locale
 
 /**
@@ -269,12 +271,14 @@ object GhostNet {
      * [lastQuota] describe a success. Contains tunnel secrets: hand it to the engine, never to a
      * log. Blocking network work.
      */
-    fun connectConfig(ctx: Context, uplinkPort: Int, port: Int = PORT): String? {
+    fun connectConfig(ctx: Context, uplinkPort: Int, port: Int = PORT, countryOverride: String? = null): String? {
         lastErrorCode = null; lastError = null
         val pref = transport(ctx)
         val uplink = GhostPlan.apiUplinkFor(pref, uplinkPort)       // API: intermediate when available
         val tunnelUplink = GhostPlan.tunnelUplinkFor(pref, uplinkPort) // data: direct in reality-direct
         return try {
+            if (!signedIn(ctx)) { fail(LOGIN_NEEDED); return null }
+            if (!waitUplinkReady(uplink)) return null   // lastError: precise E191, API never called
             var tok = fresh(ctx, uplink) ?: return null
             var r = try { call("GET", "/v1/servers?country=IR", null, tok.access, uplink) }
                     catch (e: Exception) {
@@ -317,7 +321,7 @@ object GhostNet {
             // uplink BEFORE any tunnel exists. Never create tunnels for measurement —
             // extra tunnels can hit Ghostunnel device_limit (Hark). No address in the
             // server list = unmeasured, ordering falls back to region then load.
-            val pickCountry = country(ctx)
+            val pickCountry = countryOverride ?: country(ctx) // «مرورگرها»: locked country, saved pick untouched
             probeHosts(servers, pickCountry, transport(ctx), tunnelUplink) // probe the path the tunnel will take
 
             class Attempt(val cfg: String?, val ms: Int, val abort: Boolean, val title: String? = null, val peer: String? = null)
@@ -370,6 +374,49 @@ object GhostNet {
                 " (" + exceptionText(e) + ")")
             null
         }
+    }
+
+    /**
+     * P1 (E191 uplink-ready, Windows WaitUplinkReadyAsync): wait until the intermediate SOCKS actually carries data to the
+     * API host (TCP+TLS probe through it, [GhostPlan.UPLINK_WAIT_DELAYS_MS] backoff) BEFORE any API call. True = ready (or
+     * no uplink: direct/cached path unchanged); false = never ready within the bounded budget, [lastError] holds the
+     * precise E191 detail and no API call (token refresh included) was made. Blocking; background thread only.
+     */
+    fun waitUplinkReady(uplinkPort: Int): Boolean {
+        if (uplinkPort <= 0) return true
+        val host = URL(API).host
+        val t0 = System.currentTimeMillis()
+        for ((i, delay) in GhostPlan.UPLINK_WAIT_DELAYS_MS.withIndex()) {
+            if (delay > 0) try { Thread.sleep(delay.toLong()) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return false }
+            if (probeTlsMs(host, 443, uplinkPort, GhostPlan.UPLINK_PROBE_TIMEOUT_MS) != Int.MAX_VALUE) {
+                if (i > 0) State.log("Ghostunnel: واسط پس از ${i + 1} تلاش آماده شد؛ API از داخل واسط…")
+                return true
+            }
+            if (i + 1 < GhostPlan.UPLINK_WAIT_DELAYS_MS.size)
+                State.log("Ghostunnel: واسط هنوز داده رد نمی‌کند (تلاش ${i + 1} از ${GhostPlan.UPLINK_WAIT_DELAYS_MS.size})؛ دوباره…")
+        }
+        fail(API_DOWN, GhostPlan.uplinkNotReadyText(uplinkPort, GhostPlan.UPLINK_WAIT_DELAYS_MS.size,
+            System.currentTimeMillis() - t0))
+        return false
+    }
+
+    /** TCP+TLS reach time (ms) to host:port through the uplink SOCKS; MAX = failed/timeout. A TLS alert/cert error after
+     *  the server answered still proves the uplink carried data (readiness only, nothing is sent). */
+    fun probeTlsMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int): Int {
+        if (host.isEmpty() || port !in 1..65535) return Int.MAX_VALUE
+        val t0 = System.nanoTime()
+        return try {
+            Socket(proxyFor(uplinkPort)).use { s ->
+                s.soTimeout = timeoutMs
+                s.connect(InetSocketAddress(host, port), timeoutMs)
+                val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(s, host, port, true) as javax.net.ssl.SSLSocket
+                ssl.soTimeout = timeoutMs
+                try { ssl.startHandshake() } catch (_: SSLException) { /* server answered: uplink carries data */ }
+                ssl.close()
+            }
+            ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1)
+        } catch (_: Exception) { Int.MAX_VALUE }
     }
 
     /** TCP connect time (ms) to host:port through the uplink SOCKS (0 = direct); MAX = failed/timeout. */

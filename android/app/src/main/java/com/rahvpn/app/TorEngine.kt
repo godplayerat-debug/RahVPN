@@ -27,8 +27,9 @@ object TorEnginePlan {
     fun bridges(transport: String?, manual: String?): List<String>? =
         TorPlan.bridges(transport, manual).takeIf { it.isNotEmpty() }
 
-    fun torrc(bridges: List<String>, dataDir: String, geoDir: String?, libDir: String): String =
-        TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir))
+    fun torrc(bridges: List<String>, dataDir: String, geoDir: String?, libDir: String,
+              port: Int = TorPlan.PORT, control: Int = TorPlan.CONTROL_PORT): String =
+        TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir), port, control)
 
     /** Trace is only attempted once bootstrap is complete; before that the SOCKS port answers nothing useful. */
     fun bootstrapReady(pct: Int) = pct >= 100
@@ -63,9 +64,11 @@ class TorRunner(
     private val ctx: Context,
     private val transport: String? = null,
     private val manualBridges: String? = null,
+    // «مرورگرها»: a browser profile's tor runs on its own SOCKS/control ports with its own data directory.
+    val port: Int = TorPlan.PORT,
+    val name: String = "tor",
+    private val dirName: String = "tor",
 ) {
-    val port = TorPlan.PORT
-    val name = "tor"
     @Volatile var proc: Proc? = null; private set
     @Volatile var trace: Trace? = null; private set
     @Volatile var why: String? = null; private set
@@ -74,7 +77,7 @@ class TorRunner(
     @Volatile private var disposed = false
 
     /** DataDirectory of this run (control_auth_cookie lives here, for the TUN stream counter). */
-    val dataDir: File get() = File(ctx.filesDir, "tor/data")
+    val dataDir: File get() = File(ctx.filesDir, "$dirName/data")
     fun cookiePath(): String = TorPlan.cookieFile(dataDir.path)
 
     fun run(deadlineSec: Int = 175, cancelled: () -> Boolean = { false }, onStage: (String) -> Unit = {}): Boolean {
@@ -89,26 +92,26 @@ class TorRunner(
             transport ?: prefs.getString(TorPlan.TRANSPORT_KEY, null),
             manualBridges ?: prefs.getString(TorPlan.BRIDGES_KEY, null))
         if (bridges == null) { why = "[${Err.TorNoBridge}] manual bridges chosen but no valid bridge line"; return false }
-        val dir = File(ctx.filesDir, "tor").apply { mkdirs() }
+        val dir = File(ctx.filesDir, dirName).apply { mkdirs() }
         dataDir.mkdirs()
         val geoDir = extractGeoip(dir)
         val rc = File(dir, "torrc")
-        rc.writeText(TorEnginePlan.torrc(bridges, dataDir.path, geoDir?.path, libDir))
+        rc.writeText(TorEnginePlan.torrc(bridges, dataDir.path, geoDir?.path, libDir, port, port + 1))
         val logs = File(ctx.filesDir, "logs").apply { mkdirs() }
-        val logFile = File(logs, "tor.log")
+        val logFile = File(logs, "$name.log")
         fun setStage(s: String) { stage = s; onStage(s) }
         setStage("Tor: starting bridge")
         val p = try {
-            Proc(TorEnginePlan.argv(libDir, rc.path), dir, logFile, false, "tor")
+            Proc(TorEnginePlan.argv(libDir, rc.path), dir, logFile, false, name)
         } catch (e: Exception) { why = "[${Err.TorMissing}] tor did not start: ${e.message}"; return false }
         synchronized(this) { if (disposed) { killTree(p); return false }; proc = p }
         val t0 = System.currentTimeMillis(); var iran = 0; var last = -1
         while ((System.currentTimeMillis() - t0) / 1000 < deadlineSec) {
             if (cancelled() || disposed) { why = "[${Err.Cancelled}] cancelled"; dispose(); return false }
             try { Thread.sleep(1000) } catch (_: InterruptedException) { dispose(); return false }
-            if (p.exited) { why = "[${Err.EngineExited}] tor exited, code ${p.exitCode} (log tor.log)"; return false }
+            if (p.exited) { why = "[${Err.EngineExited}] tor exited, code ${p.exitCode} (log $name.log)"; return false }
             val scan = TorEnginePlan.scan(try { logFile.readLines() } catch (_: Exception) { emptyList() })
-            if (scan.ptFailed) { why = "[${Err.TorBootstrap}] Tor bridge (lyrebird) failed to launch (log tor.log)"; dispose(); return false }
+            if (scan.ptFailed) { why = "[${Err.TorBootstrap}] Tor bridge (lyrebird) failed to launch (log $name.log)"; dispose(); return false }
             if (scan.pct != last && scan.pct >= 0) { last = scan.pct; bootstrapPct = scan.pct; setStage("Tor: bootstrap ${scan.pct}%") }
             if (!TorEnginePlan.bootstrapReady(scan.pct)) continue
             val t = Trace.viaSocks(port, 15000)
@@ -154,11 +157,10 @@ class TorRunner(
     private fun killTree(p: Proc?) {
         val roots = HashSet<Int>()
         p?.pid?.takeIf { it > 0 }?.let { roots.add(it) }
-        val lyre = TorEnginePlan.lyrebirdPath(ctx.applicationInfo.nativeLibraryDir)
-        val torBin = File(ctx.applicationInfo.nativeLibraryDir, TorEnginePlan.LIB_TOR).path
-        Candidate.procTable().forEach { (pid, e) ->
-            if (e.cmd.startsWith(lyre) || e.cmd.startsWith(torBin)) roots.add(pid)
-        }
+        // Only THIS tor's tree: its own torrc path in the cmdline. Killing every tor/lyrebird would kill the
+        // main connection's Tor when a browser profile closes (and the reverse).
+        val ownTorrc = File(ctx.filesDir, "$dirName/torrc").path
+        Candidate.procTable().forEach { (pid, e) -> if (e.cmd.contains(ownTorrc)) roots.add(pid) }
         Candidate.killAll(roots)
         if (p != null) {
             try { p.process.destroy() } catch (_: Exception) { }

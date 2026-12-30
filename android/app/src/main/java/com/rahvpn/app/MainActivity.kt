@@ -89,8 +89,7 @@ class MainActivity : Activity() {
     private lateinit var pages: Array<View>; private lateinit var navs: Array<NavIcon>; private var tab = 0
     private var bannerUrl: String? = null
     private val refresh: () -> Unit = { render() }
-    // بخش‌های روش‌های تازه: منبع کانفیگ در انتظار فایل، سهمیهٔ خوانده‌شدهٔ Ghostunnel، کار پس‌زمینهٔ در حال انجام
-    private var pendingImport: WgConfigPlan.Source? = null
+    // بخش‌های روش‌های تازه: سهمیهٔ خوانده‌شدهٔ Ghostunnel، کار پس‌زمینهٔ در حال انجام
     private var ghostQuota: String? = null; private var ghostQuotaTried = false
     private var busy = false
     private val settingHints = ArrayList<Pair<Mode, TextView>>()
@@ -305,6 +304,9 @@ class MainActivity : Activity() {
             val hint = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
             settingHints.add(m to hint)
         }
+        row("مرورگرها", "هر مرورگر هویت، امضا و روش خارجی قفل‌شدهٔ خودش را دارد") {
+            startActivity(Intent(this, BrowserActivity::class.java))
+        }
         row("جداسازی تونل", "برنامه‌ها و سایت‌هایی که مستقیم یا فقط از تونل بروند") { openSplit() }
         row("اعلان‌ها", "خبرها و پیام‌های برنامه") { openNotes() }
         row("کانال تلگرام", "اخبار و نسخه‌های جدید") { open(TELEGRAM) }
@@ -457,7 +459,7 @@ class MainActivity : Activity() {
         optBox.addView(r, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
     }
 
-    /** ردیف کنشی بخش‌های تازه (ورود، وارد کردن کانفیگ، خروج از حساب…) با توضیح یک‌خطی. */
+    /** ردیف کنشی بخش‌های تازه (ورود، گرفتن کانفیگ، خروج از حساب…) با توضیح یک‌خطی. */
     private fun actionRow(title: String, desc: String, onClick: () -> Unit) {
         val r = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = card(); setPadding(dp(14), dp(10), dp(14), dp(10)); isClickable = true }
         r.addView(tv(title, 14f, Portal.LILAC, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-1, -2))
@@ -670,66 +672,56 @@ class MainActivity : Activity() {
             GhostNet.country(this)) { id -> GhostNet.setCountry(this, id); updateMode(); ghostSettingChanged("کشور " + id.ifEmpty { "خودکار" }) }
     }
 
-    // ───── بخش Windscribe / Proton / کانفیگ رایگان: سایت رسمی + وارد کردن کانفیگ + کشور ─────
+    // ───── بخش Windscribe / Proton / کانفیگ رایگان: سایت رسمی (گرفتن خودکار کانفیگ) + کشور؛ مورد ۲: هیچ بخش وارد کردن دستی نیست ─────
     private fun wgSection(source: WgConfigPlan.Source, service: String) {
         val configs = WgStore.configs(this, source)
         infoRow(ModeUiPlan.importSummary(configs.size, configs.map { it.country }),
             if (configs.isEmpty()) AMBER else GREEN)
         source.officialSite?.let {
             actionRow("ورود و گرفتن کانفیگ از سایت رسمی $service",
-                "سایت رسمی داخل راه باز می‌شود؛ با حساب خودتان وارد شوید و کانفیگ WireGuard کشور دلخواه را دانلود کنید تا خودش وارد شود") {
+                "سایت رسمی داخل راه باز می‌شود؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard دانلود را بزنید تا کانفیگ خودش گرفته شود و برگردید" +
+                    if (source == WgConfigPlan.Source.Windscribe) ". سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد" else "") {
                 val sitePlan = OfficialSitePlan.Site.of(source.id)
                 if (sitePlan != null) startActivity(OfficialSiteActivity.intent(this, sitePlan))
             }
         }
+        if (source == WgConfigPlan.Source.Windscribe) {
+            val installed = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
+            actionRow(OfficialSitePlan.windsFreeButton(installed), OfficialSitePlan.WINDS_FREE_DESC) {
+                fun go() {
+                    when (OfficialSitePlan.windsFreeRoute(installed)) {
+                        OfficialSitePlan.WindsFreeRoute.OpenOfficialApp ->
+                            try { startActivity(packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE)) }
+                            catch (_: Exception) { toast("برنامهٔ رسمی Windscribe باز نشد") }
+                        OfficialSitePlan.WindsFreeRoute.InstallOfficialApp -> {
+                            val urls = listOf("market://details?id=" + OfficialSitePlan.WINDS_PACKAGE,
+                                OfficialSitePlan.WINDS_PLAY_URL, OfficialSitePlan.WINDS_DOWNLOAD_URL)
+                            var opened = false
+                            for (u in urls) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); opened = true; break } catch (_: Exception) {} }
+                            if (!opened) toast("فروشگاه یا صفحهٔ دانلود رسمی باز نشد")
+                        }
+                    }
+                }
+                if (State.status != State.S.Off) confirm("قطع اتصال راه",
+                    "اندروید فقط یک VPN فعال دارد. اتصال راه قطع شود و برنامهٔ رسمی Windscribe باز شود؟", "قطع و باز کردن") {
+                    RahVpnService.stop(this); go()
+                } else go()
+            }
+        }
         if (source == WgConfigPlan.Source.Free) {
-            infoRow("کانفیگ‌ها خودکار از فهرست عمومی کشورها گرفته و اسکن می‌شوند؛ حساب لازم نیست. کانفیگ وارداتی فقط پشتیبان است.", GREEN)
+            infoRow("کانفیگ‌ها خودکار از فهرست عمومی کشورها گرفته و اسکن می‌شوند؛ حساب لازم نیست.", GREEN)
             val opts = (listOf(Opt("", FreeConfigPlan.title(""), "فهرست چند کشور نزدیک با هم؛ بهترین خروجی غیرایرانی")) +
                 FreeConfigPlan.COUNTRIES.map { Opt(it.code, "${flag(it.code)} ${it.name} (${it.code})", "فقط سرورهای ${it.name}") }).toTypedArray()
             optRow("کشور کانفیگ رایگان", opts, FreeConfigPlan.country(pref(FreeConfigPlan.KEY))) { id ->
                 savePref(FreeConfigPlan.KEY, id); updateMode()
             }
         }
-        actionRow("وارد کردن کانفیگ از فایل", "فایل .conf کانفیگ WireGuard") {
-            pendingImport = source
-            try {
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*"), 10)
-            } catch (_: Exception) { toast("برنامه‌ای برای انتخاب فایل پیدا نشد") }
-        }
-        actionRow("چسباندن متن کانفیگ", "متن کامل کانفیگ WireGuard (بخش‌های [Interface] و [Peer])") {
-            val f = input("[Interface]\nPrivateKey = …", multiline = true)
-            formDialog("وارد کردن کانفیگ $service", null, listOf(f), "وارد کردن") {
-                val text = f.text.toString()
-                ModeUiPlan.configPasteError(text)?.let { toast(it); return@formDialog false }
-                importConfigs(source, listOf(WgConfigPlan.Import(text)))
-                true
-            }
-        }
         optRow("کشور خروجی $service", ModeUiPlan.wgCountryOptions(configs.map { it.country }, WgStore.country(this, source)) { cc -> "${flag(cc)} ${countryName(cc)}" },
             WgStore.country(this, source)) { id -> WgStore.setCountry(this, source, id); updateMode() }
-        if (configs.isNotEmpty()) actionRow("حذف همهٔ کانفیگ‌های $service", "${configs.size} کانفیگ واردشده حذف می‌شود") {
+        if (configs.isNotEmpty()) actionRow("حذف همهٔ کانفیگ‌های $service", "${configs.size} کانفیگ گرفته‌شده حذف می‌شود") {
             confirm("حذف کانفیگ‌ها", "همهٔ کانفیگ‌های $service حذف شوند؟", "حذف") {
                 WgStore.clear(this, source); State.log("کانفیگ‌های $service حذف شدند"); updateMode()
             }
-        }
-    }
-
-    /**
-     * وارد کردن دستی کانفیگ روی نخ پس‌زمینه: اول با WgConfigPlan بررسی، بعد ادغام با قبلی‌ها (addImports؛
-     * saveImports برای دستهٔ تازهٔ سایت رسمی است و جایگزین می‌کند). کلیدها هرگز لاگ نمی‌شوند.
-     */
-    private fun importConfigs(source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>) {
-        bgValue({
-            val ok = imports.filter { WgConfigPlan.parse(it.text, source, it.name, it.country).ok }
-            if (ok.isEmpty()) -1 else WgStore.addImportsDetailed(this, source, ok)
-        }) { n, ex ->
-            when {
-                ex != null -> toast("وارد کردن کانفیگ نشد: $ex")
-                n == null || n < 0 -> toast("کانفیگ معتبری در این متن/فایل نبود")
-                else -> { toast("کانفیگ وارد شد؛ حالا $n کانفیگ ذخیره شده است"); State.log("کانفیگ WireGuard وارد شد (${source.id})؛ مجموع $n") }
-            }
-            updateMode()
         }
     }
 
@@ -831,33 +823,6 @@ class MainActivity : Activity() {
         super.onActivityResult(req, res, data)
         if (req == 1 && res == RESULT_OK) RahVpnService.start(this, Mode.values()[modeIdx])
         else if (req == 1) State.log("مجوز VPN داده نشد")
-        else if (req == 10) {   // فایل کانفیگ WireGuard انتخاب‌شده
-            val source = pendingImport; pendingImport = null
-            val uri = data?.data
-            if (res != RESULT_OK || source == null || uri == null) return
-            val name = uri.lastPathSegment ?: ""
-            bgValue({
-                val out = java.io.ByteArrayOutputStream()
-                contentResolver.openInputStream(uri)?.use { ins ->
-                    val buf = ByteArray(8192)
-                    while (true) {
-                        val n = ins.read(buf); if (n < 0) break
-                        out.write(buf, 0, n)
-                        if (out.size() > ModeUiPlan.MAX_IMPORT_BYTES) break
-                    }
-                } ?: throw IllegalStateException("فایل خوانده نشد")
-                val bytes = out.toByteArray()
-                if (!ModeUiPlan.importSizeOk(bytes.size)) throw IllegalStateException("فایل کانفیگ بیش از حد بزرگ است")
-                String(bytes, Charsets.UTF_8)
-            }) { text, ex ->
-                when {
-                    ex != null -> toast("خواندن فایل نشد: $ex")
-                    text == null -> toast("فایل خالی است")
-                    else -> ModeUiPlan.configPasteError(text)?.let { toast(it) }
-                        ?: importConfigs(source, listOf(WgConfigPlan.Import(text, name)))
-                }
-            }
-        }
     }
 
     private fun openSplit(tab: String? = null) = startActivity(Intent(this, SplitActivity::class.java).putExtra("tab", tab ?: "apps"))

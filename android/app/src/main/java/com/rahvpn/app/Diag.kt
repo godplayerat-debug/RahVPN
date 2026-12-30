@@ -134,6 +134,35 @@ object NetWatch {
         }
     }
 
+    /**
+     * 0.13.0: interface name of a foreign VPN that is already up, or null. Call only while RahVPN's own TUN is down
+     * (before the race): Android has one active VpnService, so a TRANSPORT_VPN internet network then is another app's.
+     * It is never touched; RahVPN's establish() revokes it by platform rule.
+     */
+    fun foreignVpn(ctx: Context): String? = try {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        ForeignVpnPlan.detect(cm.allNetworks.map { n ->
+            val c = cm.getNetworkCapabilities(n)
+            ForeignVpnPlan.Net(
+                c?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
+                c?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+                try { cm.getLinkProperties(n)?.interfaceName } catch (_: Exception) { null })
+        })
+    } catch (_: Exception) { null }
+
+    /** Pre-connect baseline trace over the current route (the foreign VPN's exit while one is up); null = no answer in 4 s. */
+    fun foreignBaseline(): Trace? = try {
+        Socket().use { s ->
+            s.soTimeout = 4000
+            s.connect(InetSocketAddress("www.cloudflare.com", 80), 4000)
+            s.getOutputStream().write("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n".toByteArray())
+            val out = ByteArrayOutputStream(); val b = ByteArray(1024)
+            while (out.size() < 8192) { val n = s.getInputStream().read(b); if (n <= 0) break; out.write(b, 0, n) }
+            Trace.parse(out.toString("US-ASCII"))
+        }
+    } catch (_: Exception) { null }
+
     fun uplinkName(ctx: Context): String? = uplink(ctx)?.let { n ->
         val c = ctx.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(n)
         when { c == null -> null; c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"; c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "داده همراه"

@@ -1,0 +1,33 @@
+# name ||| pattern ||| replacement   ({NL} = newline, {TAB} = tab). Each mutant removes one fail-closed
+# guarantee of «مرورگرها»; tools/browsertest must FAIL. Run by tools/browsermutants.ps1.
+leak-gate-off ||| internal const bool LeakGateRequired = true; ||| internal const bool LeakGateRequired = false;
+direct-lockable ||| case "direct": case "outline": case "hybrid": ||| case "direct": return null; case "outline": case "hybrid":
+auto-lockable ||| case "auto": case "foreign": case "gool": ||| case "auto": return null; case "foreign": case "gool":
+unknown-method-lockable ||| return Methods.Any(m => m.Id == (method ?? "").Trim().ToLowerInvariant()) ? null : "روش ناشناخته است"; ||| return null;
+uniform-fingerprint ||| var r = new Rng(Hash("rah-browser-fp-v1:" + (p?.Seed ?? ""))); ||| var r = new Rng(Hash("rah-browser-fp-v1:"));
+identity-shared ||| internal static string IdentityDir(BrowserProfile p) => p == null ? null : "browsers/" + p.Id; ||| internal static string IdentityDir(BrowserProfile p) => p == null ? null : "browsers/shared";
+ir-country-creatable ||| !(cc.Length == 2 && cc.All(c => c >= 'A' && c <= 'Z') && cc != "IR") ||| !(cc.Length == 2 && cc.All(c => c >= 'A' && c <= 'Z'))
+checksum-ignored ||| if ((Hash(body) & 0xffffffffUL).ToString("x8") != f[7]) ||| if (false)
+method-down-opens ||| if (!f.MethodUp) return new BrowserVerdict(BrowserAction.StayClosed, "روش این مرورگر هنوز بالا نیامده؛ مرورگر باز نمی‌شود"); ||| 
+local-dns-opens ||| if (!f.RemoteDns) return new BrowserVerdict(BrowserAction.StayClosed, "DNS باید داخل روش مرورگر حل شود، نه روی سیستم؛ مرورگر باز نمی‌شود"); ||| 
+iran-exit-opens ||| if (cc == "IR") return "خروجی ایران است؛ یعنی ترافیک از روش مرورگر نرفته — مرورگر باز نمی‌شود"; ||| 
+baseline-exit-opens ||| if (!string.IsNullOrWhiteSpace(f.BaselineIp) && f.ExitIp.Trim() == f.BaselineIp.Trim()) ||| if (false)
+locked-country-ignored ||| if (p.Country.Length == 2 && cc != p.Country) ||| if (false)
+account-gate-dropped ||| if (m.NeedsAccount && !f.MethodConfigured) ||| if (false)
+drop-keeps-open ||| if (!f.MethodUp || !f.ProxyListening) ||| if (false)
+browser-before-verify ||| if (JudgeOpen(p, f).Allowed) steps.Add("create-browser"); ||| steps.Add("create-browser");
+reserved-port-usable ||| internal static bool PortUsable(int port) => port >= 1024 && port <= 65535 && !ReservedPorts.Contains(port); ||| internal static bool PortUsable(int port) => port >= 1024 && port <= 65535;
+loopback-bypass-kept ||| + " --proxy-bypass-list=\"<-loopback>\"" ||| 
+host-resolver-dropped ||| + " --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\"" ||| 
+quic-allowed ||| + " --disable-quic" ||| 
+webrtc-flag-dropped ||| + " --force-webrtc-ip-handling-policy=disable_non_proxied_udp" ||| 
+private-host-allowed ||| if (PrivateHost(uri.Host)) ||| if (false)
+scheme-open ||| if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http")) ||| if (!Uri.TryCreate(u, UriKind.Absolute, out var uri))
+country-lockable-all ||| if (cc.Length == 2 && !CountryLockable(m)) ||| if (false)
+t1-any-method ||| if (cc == "T1" && p.Method != "tor") ||| if (false)
+leak-dead-proxy-ignored ||| if (!f.DeadProxyFailed) ||| if (false)
+leak-live-exit-ignored ||| string exit = ExitProblem(p, bf); ||| string exit = null;
+leak-webrtc-unchecked ||| if (!f.WebRtcChecked) ||| if (false)
+leak-webrtc-baseline-ignored ||| if (!string.IsNullOrWhiteSpace(f.BaselineIp) && cand.Contains(f.BaselineIp.Trim())) ||| if (false)
+leak-webrtc-host-ignored ||| if (cand.Contains(" typ host") && !cand.Contains(".local")) ||| if (false)
+timezone-invented ||| default: return null; ||| default: return "Asia/Tehran";

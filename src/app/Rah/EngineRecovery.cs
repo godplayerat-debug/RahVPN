@@ -27,7 +27,32 @@ namespace Rah;
 ///     at once, each cut at <see cref="SocksProbeMs"/> even if it ignores its token, first success wins — a probe stuck on a dead connection
 ///     no longer holds the next one back.
 /// The safety rule is unchanged: TUN down first, back only after data passed through the SOCKS and then the TUN, cap 3 per 5 min.
+/// 0.13.0 kill switch holder (owner 2026-12-30): with the kill switch ON that rule leaked — the TUN came down for the whole
+/// recovery and foreign traffic went direct with the user's real IP. Now (holdTun) the TUN is HELD for the whole recovery:
+/// sing-box stays up, its proxy outbound points at the dead/restarting engine (foreign = refused, fail-closed), Iranian
+/// domains still go direct by the same sing-box rules (item 4, no geoip-ir needed), and our own engines still dial direct
+/// by process path, so the engine restarts in place exactly like a stall. If sing-box itself died (TUN really down), the
+/// blocker TUN is raised again FIRST, before the engine restart and before the cap decides anything. A failed / capped
+/// recovery under the hold never removes the TUN: it stays blocking and the caller retries slowly (KillSwitchPlan) or the
+/// user disconnects. Kill switch OFF = the old behaviour above, unchanged.
 /// </summary>
+/// <summary>
+/// 0.13.0 kill switch holder, pure decisions (Windows; Android mirror: Plan.kt KillSwitchPlan). The hold applies only
+/// while the user still wants the connection: a user disconnect/switch is the one deliberate way the TUN opens.
+/// </summary>
+internal static class KillSwitchPlan
+{
+	/// <summary>Hold the TUN blocking through engine death / recovery / failure (never an open fresh race under it).</summary>
+	internal static bool Hold(bool killSwitch, bool wantConnected) => killSwitch && wantConnected;
+	/// <summary>After a failed/capped recovery under the hold, the next automatic retry waits this long (watchdog ticks in
+	/// between only probe; no restart loop, no log spam). The RecoveryBudget cap still applies on top.</summary>
+	internal const int RetryAfterMs = 30000;
+	internal enum AfterFailure { HoldAndRetry, RaceOrDisconnect }
+	/// <summary>Recovery failed: TUN still held → stay fail-closed and retry; TUN really down (blocker could not be
+	/// raised) or no hold → the old fresh-race / disconnect path is the only way back.</summary>
+	internal static AfterFailure After(bool hold, bool tunHeld) => hold && tunHeld ? AfterFailure.HoldAndRetry : AfterFailure.RaceOrDisconnect;
+}
+
 internal sealed class EngineRecovery
 {
 	internal enum Outcome { Recovered, EngineDown, TunDown, CapReached }
@@ -55,9 +80,13 @@ internal sealed class EngineRecovery
 	/// carry data; a fresh race is the repair). The SOCKS check ends at once and no further try starts → EngineDown, TUN stays down.
 	/// </summary>
 	internal Func<bool> GiveUp;
+	/// <summary>0.13.0 kill switch holder: is the TUN actually up right now (sing-box alive + adapter up)? Under holdTun a
+	/// TUN that is really down (sing-box died) is raised again as a blocker before anything else. Null = assume up.</summary>
+	internal Func<bool> TunUp;
 	internal Func<int, CancellationToken, Task> Delay = (ms, ct) => Task.Delay(ms, ct);
 
-	/// <summary>True while the TUN is down because of this recovery (for the UI: normal internet, reconnecting).</summary>
+	/// <summary>True while the TUN is really down because of this recovery. Under the kill-switch hold it stays false
+	/// (TUN held blocking) even on failure; true only when the blocker TUN could not be raised at all.</summary>
 	internal bool TunDown { get; private set; }
 
 	/// <param name="keepTun">
@@ -66,17 +95,27 @@ internal sealed class EngineRecovery
 	/// restarted engine carries no data through its SOCKS, or the TUN check fails, does the TUN come down. Over the cap nothing is touched
 	/// (CapReached with the TUN still up: the watchdog keeps watching). false = the engine process DIED: TUN down first (unchanged rule).
 	/// </param>
-	internal async Task<Outcome> RunAsync(RecoveryBudget budget, TimeSpan now, CancellationToken ct, bool keepTun = false)
+	/// <param name="holdTun">
+	/// 0.13.0 kill switch holder: true = the TUN is held blocking for the whole recovery, whatever died (engine, stall or
+	/// sing-box itself) and whatever the outcome (recovered, failed, capped): foreign traffic has no direct escape, Iran
+	/// stays direct by the sing-box rules, the engine restarts in place (own engines dial direct by process path). Only a
+	/// user teardown removes the TUN. Overrides the TUN-removal half of <paramref name="keepTun"/> on failure.
+	/// </param>
+	internal async Task<Outcome> RunAsync(RecoveryBudget budget, TimeSpan now, CancellationToken ct, bool keepTun = false, bool holdTun = false)
 	{
 		int waitMs;
-		if (keepTun)
+		if (keepTun || holdTun)
 		{
+			// kill switch: a TUN that is really down (sing-box died) comes back as a blocker FIRST — before the cap,
+			// before any wait — so foreign traffic is closed again at once; the engine restart happens under it.
+			if (holdTun && !await EnsureBlockerAsync(ct).ConfigureAwait(false)) return Outcome.TunDown;
 			if (!budget.TryTake(now, out waitMs))
 			{
 				Log?.Invoke($"recovery cap reached ({RecoveryBudget.Max} in {RecoveryBudget.WindowSec / 60:0} min): nothing restarted, TUN stays as it is");
 				return Outcome.CapReached;
 			}
-			Log?.Invoke("stall: the engine is restarted in place, the TUN stays up");
+			Log?.Invoke(holdTun ? "kill switch: TUN held blocking (foreign closed, Iran direct); the engine is restarted in place"
+				: "stall: the engine is restarted in place, the TUN stays up");
 		}
 		else
 		{
@@ -106,25 +145,39 @@ internal sealed class EngineRecovery
 		}
 		if (!socks)
 		{
-			if (keepTun) { await StopTun().ConfigureAwait(false); TunDown = true; Log?.Invoke("the restarted engine carries no data: TUN removed (normal internet)"); }
+			if (holdTun) { await EnsureBlockerAsync(ct).ConfigureAwait(false); Log?.Invoke("kill switch: the restarted engine carries no data → TUN stays held blocking (no direct escape); retry or disconnect"); }
+			else if (keepTun) { await StopTun().ConfigureAwait(false); TunDown = true; Log?.Invoke("the restarted engine carries no data: TUN removed (normal internet)"); }
 			return Outcome.EngineDown;
 		}
-		// 4) TUN back only now (kept up for a stall), and it must carry data
+		// 4) TUN back only now (kept up for a stall / held by the kill switch), and it must carry data
 		ct.ThrowIfCancellationRequested();
 		bool tun = false;
 		try
 		{
-			if (!keepTun) await StartTun(ct).ConfigureAwait(false);
+			if (!keepTun && !holdTun) await StartTun(ct).ConfigureAwait(false);
 			TunDown = false;
 			tun = await VerifyTun(ct).ConfigureAwait(false);
 		}
 		catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
 		catch (Exception ex) { Log?.Invoke("TUN start: " + ex.Message); }
 		if (tun) return Outcome.Recovered;
+		if (holdTun) { await EnsureBlockerAsync(ct).ConfigureAwait(false); Log?.Invoke("kill switch: no data through the TUN after the restart → TUN stays held blocking (no direct escape); retry or disconnect"); return Outcome.TunDown; }
 		await StopTun().ConfigureAwait(false);
 		TunDown = true;
 		Log?.Invoke("no data through the TUN after the restart: TUN removed again (normal internet)");
 		return Outcome.TunDown;
+	}
+
+	/// <summary>
+	/// Kill-switch hold invariant: on every hold exit the TUN is up blocking, or TunDown says the blocker could not be
+	/// raised (sing-box died mid-recovery → raised again here). True = TUN held. Cancellation propagates (user teardown).
+	/// </summary>
+	async Task<bool> EnsureBlockerAsync(CancellationToken ct)
+	{
+		if (TunUp == null || TunUp()) { TunDown = false; return true; }
+		try { await StartTun(ct).ConfigureAwait(false); TunDown = false; Log?.Invoke("kill switch: TUN was down (sing-box died) → blocker TUN raised again (foreign closed, Iran direct)"); return true; }
+		catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+		catch (Exception ex) { TunDown = true; Log?.Invoke("kill switch: blocker TUN could not be raised (" + ex.Message + ")"); return false; }
 	}
 
 	/// <summary>
@@ -206,9 +259,29 @@ internal sealed class EngineRecovery
 /// </summary>
 internal static class RecoveryTun
 {
-	/// <summary>In-TUN check budget after a recovery: 6 s; methods over Psiphon (high RTT) 12 s. Was the connect's 25 s / 60 s.</summary>
+	/// <summary>In-TUN check budget after a recovery: 6 s; slow paths (Psiphon high RTT, Outline/Direct/Hybrid strategy
+	/// engines) 12 s. Was the connect's 25 s / 60 s. Only the slow-path budget grows — the base 6 s fail-fast is unchanged,
+	/// and a working TUN still answers in the first hedged round, so nothing that worked gets slower.</summary>
 	internal const int BaseMs = 6000, PsiphonMs = 12000;
-	internal static int WindowMs(bool psiphon) => psiphon ? PsiphonMs : BaseMs;
+	internal static int WindowMs(bool slowPath) => slowPath ? PsiphonMs : BaseMs;
+	/// <summary>How long the restarted engine may take to carry data through its SOCKS: Outline/Direct/Hybrid re-run their
+	/// strategy search on restart (ready cap 110/130 s on connect), so the generic ~30 s gave up mid-search and forced a
+	/// fresh race; 45 s floor for them, other methods unchanged. Success still returns at the first passing probe.</summary>
+	internal const int OutlineSocksWaitMs = 45000;
+	internal static int SocksWaitMsFor(int baseMs, bool outline) => outline ? Math.Max(baseMs, OutlineSocksWaitMs) : baseMs;
+}
+
+/// <summary>
+/// Outline/Direct/Hybrid connect budgets (seconds from engine start), one place for Windows + Android (Plan.outline*CapSec).
+/// Bug fixed: the NAT64 trace phase stopped at 150 s even for Outline/Direct whose race deadline is 180 s — an engine that
+/// became ready at ~110 s got only ~40 s of exit checks while the Psiphon branch already had until 180 s. Now the trace
+/// phase runs to the mode's own deadline (Hybrid 150 s, Outline/Direct 180 s); no deadline is shortened anywhere.
+/// </summary>
+internal static class OutlineBudget
+{
+	internal static int ReadyCapSec(bool hybrid) => hybrid ? 130 : 110;
+	internal static int TraceCapSec(bool hybrid) => hybrid ? 150 : 180;
+	internal const int PsiphonCapSec = 180;
 }
 
 /// <summary>

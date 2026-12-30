@@ -1249,8 +1249,8 @@
   {
    "name": "ghost-latency-not-parsed",
    "file": "ghost",
-   "find": "LatencyMs = LatencyOf(s), Host = HostOf(s),",
-   "replace": "LatencyMs = null, Host = HostOf(s),"
+   "find": "ApiLatencyMs = LatencyOf(s), Host = HostOf(s),",
+   "replace": "LatencyMs = LatencyOf(s), Host = HostOf(s),"
   },
   {
    "name": "ghost-host-port-kept",
@@ -1285,8 +1285,8 @@
   {
    "name": "ghost-probe-unbounded",
    "file": "gnet",
-   "find": "Task.Delay(GhostPlan.ProbeBudgetMs, ct)",
-   "replace": "Task.Delay(-1, ct)"
+   "find": "budget.CancelAfter(GhostPlan.ProbeBudgetMs);",
+   "replace": "budget.CancelAfter(-1);"
   },
   {
    "name": "gate-fenix-open",
@@ -1559,6 +1559,72 @@
    "replace": ", 0);"
   },
   {
+   "name": "wg-social-google-dropped",
+   "file": "wg",
+   "find": "return h == \"accounts.google.com\" || h.EndsWith(\".accounts.google.com\", StringComparison.Ordinal)",
+   "replace": "return false || h.EndsWith(\".accounts.google.com\", StringComparison.Ordinal)"
+  },
+  {
+   "name": "wg-social-apple-dropped",
+   "file": "wg",
+   "find": "|| h == \"appleid.apple.com\" || h.EndsWith(\".appleid.apple.com\", StringComparison.Ordinal);",
+   "replace": ";"
+  },
+  {
+   "name": "wg-social-http-allowed",
+   "file": "wg",
+   "find": "if (!Uri.TryCreate((url ?? \"\").Trim(), UriKind.Absolute, out var u) || u.Scheme != \"https\") return false;",
+   "replace": "if (!Uri.TryCreate((url ?? \"\").Trim(), UriKind.Absolute, out var u)) return false;"
+  },
+  {
+   "name": "wg-ready-text-not-ready",
+   "file": "wg",
+   "find": "کانفیگ آمادهٔ اتصال است؛ فقط «اتصال» را بزنید",
+   "replace": "کانفیگ ذخیره شده است"
+  },
+  {
+   "name": "wg-windscribe-free-note-manual",
+   "file": "wg",
+   "find": "برای رایگان «مسیر رایگان رسمی» پایین را بزنید",
+   "replace": "کانفیگ .conf را وارد کنید"
+  },
+  {
+   "name": "gate-wg-text-manual",
+   "file": "gate",
+   "find": "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود",
+   "replace": "برای Windscribe اول کانفیگ WireGuard وارد کنید"
+  },
+  {
+   "name": "wg-winds-free-always-download",
+   "file": "wg",
+   "find": "internal static Route RouteFor(string installedExe) => string.IsNullOrEmpty(installedExe) ? Route.DownloadOfficialApp : Route.OpenOfficialApp;",
+   "replace": "internal static Route RouteFor(string installedExe) => Route.DownloadOfficialApp;"
+  },
+  {
+   "name": "wg-winds-free-proxy-promised",
+   "file": "wg",
+   "find": "پروکسی رسمی برای برنامهٔ دیگر وجود ندارد",
+   "replace": "پروکسی رسمی برای برنامهٔ دیگر هست"
+  },
+  {
+   "name": "wg-winds-free-path-wrong",
+   "file": "wg",
+   "find": "\\\\Windscribe\\\\Windscribe.exe",
+   "replace": "\\\\Windscribe\\\\Windscribe2.exe"
+  },
+  {
+   "name": "wg-winds-free-pick-ignores-exists",
+   "file": "wg",
+   "find": "exists != null && exists(c)",
+   "replace": "true"
+  },
+  {
+   "name": "mf-wg-free-row-for-proton",
+   "file": "mf",
+   "find": "wgFreeShown = ws == WgConfig.Source.Windscribe;",
+   "replace": "wgFreeShown = true;"
+  },
+  {
    "name": "mf-wg-rows-hidden",
    "file": "mf",
    "find": "wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);",
@@ -1677,6 +1743,24 @@
    "file": "ghost",
    "find": "direct && hasUplink ? \"API",
    "replace": "direct ? \"API"
+  },
+  {
+   "name": "ghost-uplink-wait-flat",
+   "file": "ghost",
+   "find": "internal static readonly int[] UplinkWaitDelaysMs = { 0, 500, 1000, 2000 };",
+   "replace": "internal static readonly int[] UplinkWaitDelaysMs = { 0, 0, 0, 0 };"
+  },
+  {
+   "name": "ghost-uplink-wait-unbounded",
+   "file": "ghost",
+   "find": "internal const int UplinkProbeTimeoutMs = 2500, UplinkWaitBudgetMs = 14000;",
+   "replace": "internal const int UplinkProbeTimeoutMs = 30000, UplinkWaitBudgetMs = 14000;"
+  },
+  {
+   "name": "ghost-uplink-notready-generic",
+   "file": "ghost",
+   "find": "internal static string UplinkNotReadyText(int port, int attempts, long elapsedMs) =>",
+   "replace": "internal static string UplinkNotReadyText(int port, int attempts, long elapsedMs) => ApiDownText(false, true) + \" \" +"
   },
   {
    "name": "b3-ghost-exception-bare-type",

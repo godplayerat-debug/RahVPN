@@ -197,6 +197,73 @@ internal static class TunProbe
 }
 
 /// <summary>
+/// 0.13.0 (field: ExpressVPN / Firefox VPN already connected, undetected): a foreign VPN that is up before RahVPN connects.
+/// Its exit was measured as the «real IP before the tunnel», so a bypass through it looked like a leak of the user's own IP
+/// (wrong E203 blame / demotion), and a rotated foreign exit could pass the Psiphon/ForeignExit rule as if RahVPN carried it.
+/// Pure adapter classification (name/description/type injected by NetWatch); RahVPN's own TUN is never foreign, a down or
+/// address-less adapter is not active, PPPoE and the built-in Teredo/ISATAP pseudo-interfaces are not VPNs, and host-only
+/// virtual adapters (VMware/VirtualBox/Hyper-V/WSL/Docker) are not either. Split-tunnel VPNs count too: the baseline probe
+/// may or may not ride them, so the measured exit is never trusted as the real IP while one is up.
+/// </summary>
+internal static class ForeignVpn
+{
+	internal sealed class Adapter { internal string Name, Description, Type; internal bool Up, HasAddress; }
+
+	static readonly string[] Markers = {
+		"expressvpn", "lightway", "mozilla vpn", "firefox vpn", "mullvad", "protonvpn", "proton vpn", "nordlynx", "nordvpn",
+		"surfshark", "windscribe", "cyberghost", "ipvanish", "hotspot shield", "tunnelbear", "vyprvpn", "astrill", "ivpn",
+		"private internet access", "pia-", "airvpn", "hide.me", "purevpn", "keepsolid", "strongvpn", "torguard", "psiphon",
+		"lantern", "outline-tap", "tailscale", "zerotier", "cloudflarewarp", "cloudflare warp", "wireguard", "openvpn",
+		"tap-windows", "wintun", "tun/tap", "vpn adapter", "vpn tunnel",
+	};
+	static readonly string[] Never = {
+		"rahvpn", "teredo", "isatap", "6to4", "ip-https", "vmware", "virtualbox", "hyper-v", "vethernet", "wsl", "docker",
+		"bluetooth", "wan miniport (pppoe)", "wan miniport (network monitor)", "wan miniport (ipv6)", "wan miniport (ip)",
+	};
+	static bool Has(string s, string[] keys) => s != null && keys.Any(k => s.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0);
+
+	/// <summary>Is this adapter an active foreign VPN (not RahVPN's own TUN, not a physical/PPPoE/host-only adapter)?</summary>
+	internal static bool IsForeign(string name, string description, string type, bool up, bool hasAddress)
+	{
+		if (!up || !hasAddress) return false;
+		string both = (name ?? "") + " " + (description ?? "");
+		if (Has(both, Never)) return false;
+		// Windows built-in VPN clients: WAN Miniport (PPTP/L2TP/SSTP/IKEv2) — PPPoE above is the user's own line, not a VPN
+		if (Has(both, new[] { "wan miniport (pptp)", "wan miniport (l2tp)", "wan miniport (sstp)", "wan miniport (ikev2)" })) return true;
+		if (Has(both, Markers)) return true;
+		// a generic up tunnel interface with an address (another app's TUN) — physical types (Ethernet/Wireless80211) never count alone
+		return string.Equals(type, "Tunnel", StringComparison.OrdinalIgnoreCase);
+	}
+
+	/// <summary>Name of the first active foreign VPN adapter, or null (none / only RahVPN's own).</summary>
+	internal static string Detect(IEnumerable<Adapter> adapters)
+	{
+		if (adapters == null) return null;
+		foreach (var a in adapters)
+			if (a != null && IsForeign(a.Name, a.Description, a.Type, a.Up, a.HasAddress))
+				return string.IsNullOrEmpty(a.Name) ? a.Description : a.Name;
+		return null;
+	}
+}
+
+/// <summary>
+/// 0.13.0: the pre-tunnel baseline, split in two. With no foreign VPN the measured exit is the user's real IP
+/// (<see cref="Real"/>). With one up, the same measurement is that VPN's exit (<see cref="ForeignExit"/>) and the real IP
+/// stays unknown (null) — the two must never be conflated in <see cref="TunCheck.Judge"/>.
+/// </summary>
+internal sealed class Baseline
+{
+	internal Trace Real, ForeignExit;
+	internal string ForeignName;
+	internal static Baseline Of(Trace measured, string foreignName) => new Baseline
+	{
+		ForeignName = foreignName,
+		Real = foreignName == null ? measured : null,
+		ForeignExit = foreignName == null ? null : measured,
+	};
+}
+
+/// <summary>
 /// v0.11.0: داوری آزمون «ترافیک سیستم از تونل رد شد؟» (E203) — جدا و بدون شبکه تا آزمون واحد داشته باشد (tools/tuntest).
 /// باگ 0.11.0 آزمایشی: برای شاخهٔ NAT64 شرط «IP خروجی دقیقاً همان IP مسابقه» بود؛ دروازهٔ NAT64 چند IPv4 خروجی دارد و موتور
 /// در صورت خطا به دروازهٔ بعدی می‌رود، پس IP خروجی تونل می‌تواند با IP مسابقه فرق کند در حالی که ترافیک واقعاً رد می‌شود.
@@ -230,11 +297,17 @@ internal static class TunCheck
 	/// <param name="nat64">شاخهٔ Engine با دروازهٔ NAT64 فعال</param>
 	/// <param name="conns0">شمارندهٔ اتصال موتور rah-outline درست بعد از بالا آمدن TUN (فقط Engine؛ ‎-1 = نامعلوم)</param>
 	/// <param name="conns1">همان شمارنده بعد از آزمون</param>
-	internal static string Judge(TunPath path, bool foreign, bool nat64, Trace race, Trace before, Trace now, long conns0, long conns1)
+	internal static string Judge(TunPath path, bool foreign, bool nat64, Trace race, Trace before, Trace now, long conns0, long conns1, Trace foreignExit = null)
 	{
 		if (now == null) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
 		bool ownIp = (path == TunPath.Engine && !nat64) || path == TunPath.Hybrid; // اتصال مستقیم بدون NAT64 / حالت ترکیبی: خروجی می‌تواند IP خود کاربر باشد
 		if (foreign && !ownIp && string.Equals(now.Loc, "IR", StringComparison.OrdinalIgnoreCase)) return CritExit + ": خروجی ایران بود (ترافیک از تونل نرفت)";
+		// 0.13.0 foreign VPN: the exit is exactly the foreign VPN's pre-connect exit → traffic bypassed RahVPN's TUN and rode
+		// that VPN; it is not the user's real IP and not proof RahVPN carried anything. Own-IP paths (Direct/Hybrid) are exempt:
+		// their engine dials out through whatever route exists, so the foreign exit is their expected exit (counter proves it).
+		// warp=on is exempt too: the foreign VPN may itself be the WARP app and share the WARP exit pool with the method.
+		if (!ownIp && !now.IsWarp && foreignExit != null && !string.IsNullOrEmpty(foreignExit.Ip) && now.Ip == foreignExit.Ip)
+			return CritExit + ": خروجی همان خروجی VPN خارجیِ پیش از اتصال بود (ترافیک از کنار تونل RahVPN رفت)";
 		switch (path)
 		{
 			case TunPath.Hybrid:
@@ -264,7 +337,7 @@ internal static class TunCheck
 					// and treat an unknown real IP as inconclusive unless the exit is exactly the race IP.
 					if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return CritExit + ": خروجی همان IP واقعی شما بود";
 					bool raceIp = race != null && !string.IsNullOrEmpty(race.Ip) && now.Ip == race.Ip;
-					if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip))) return CritExit + ": IP واقعی نامعلوم است؛ خروجی قابل داوری نیست";
+					if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip)) && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip))) return CritExit + ": IP واقعی نامعلوم است؛ خروجی قابل داوری نیست"; // a known foreign baseline the exit differs from (checked above) + the engine counter is positive proof instead
 					return EngineCheck(conns0, conns1);
 				}
 			case TunPath.Tor:
@@ -301,10 +374,10 @@ internal static class TunCheck
 	/// اتصال تازه رد کرده باشد (اثبات عبور از موتور)؛ برای Psiphon/WARP نه (خروجی نامعلوم، منتظر trace می‌مانیم).
 	/// جواب از مقصد IP (بدون DNS) فقط وقتی کافی است که DNS از داخل تونل هم یک بار جواب داده باشد.
 	/// </summary>
-	internal static string Accept(TunPath path, bool foreign, bool nat64, Trace race, Trace before, Probe p, bool dnsOk, long conns0, long conns1)
+	internal static string Accept(TunPath path, bool foreign, bool nat64, Trace race, Trace before, Probe p, bool dnsOk, long conns0, long conns1, Trace foreignExit = null)
 	{
 		if (p == null || !p.Answered) return CritAnswer + ": درخواست آزمون از داخل تونل جواب نگرفت";
-		string w = p.Trace != null ? Judge(path, foreign, nat64, race, before, p.Trace, conns0, conns1)
+		string w = p.Trace != null ? Judge(path, foreign, nat64, race, before, p.Trace, conns0, conns1, foreignExit)
 			: path == TunPath.Engine || path == TunPath.Hybrid ? EngineCheck(conns0, conns1)
 			: CritExit + ": جواب بدون اطلاعات خروجی (منتظر trace)";
 		if (w != null) return w;
@@ -322,6 +395,8 @@ internal static class TunCheck
 internal sealed class TunVerify
 {
 	internal TunPath Path; internal bool Foreign, Nat64; internal Trace Race, Before;
+	/// <summary>0.13.0: pre-connect exit of a foreign VPN that was already up (Baseline.ForeignExit); null = none. Never the real IP.</summary>
+	internal Trace ForeignExit;
 	/// <summary>شمارندهٔ اتصال موتور (فقط مسیر Engine؛ null برای بقیه).</summary>
 	internal Func<CancellationToken, Task<long>> Conns;
 	/// <summary>sing-box بسته شد؟ (پایان زودهنگام)</summary>
@@ -340,7 +415,10 @@ internal sealed class TunVerify
 	internal readonly Dictionary<string, (int Answered, int Total)> HostCounts = new Dictionary<string, (int, int)>();
 	internal string HostSummary() => string.Join("، ", HostCounts.Select(kv => $"{kv.Key}: {kv.Value.Answered}/{kv.Value.Total}" + (LastError.TryGetValue(kv.Key, out var e) && kv.Value.Answered < kv.Value.Total ? " (" + e + ")" : "")));
 	/// <summary>Tor needs at least this many answered probes before «connected» (test8 field: accepted on 1 round, 1/3).</summary>
-	internal int MinAnswers => Path == TunPath.Tor ? 2 : 1;
+	internal const int MinAnswers = 2;
+	internal int Accepted; readonly System.Collections.Generic.HashSet<Probe> acceptedProbes = new System.Collections.Generic.HashSet<Probe>();
+	CancellationTokenSource probeCts;
+	bool NoteAccepted(Probe p) { if (p != null && acceptedProbes.Add(p)) Accepted++; return Accepted >= MinAnswers; }
 
 	internal static async Task<bool> DefaultDns(int timeoutMs)
 	{
@@ -375,6 +453,7 @@ internal sealed class TunVerify
 	/// <summary>trace خروجی (یا trace مسابقه وقتی فقط 204 جواب داد) اگر قبول شد؛ null اگر تا پایان پنجره قبول نشد (Why = علت).</summary>
 	internal async Task<Trace> RunAsync(CancellationToken ct)
 	{
+		Accepted = 0; acceptedProbes.Clear(); probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		var sw = System.Diagnostics.Stopwatch.StartNew();
 		if (Conns != null) C0 = C1 = await ReadConns(ct).ConfigureAwait(false);
 		var pending = new Dictionary<Task<Probe>, Wave>();
@@ -393,7 +472,7 @@ internal sealed class TunVerify
 				int left = (int)(WindowMs - now);
 				int tmo = Math.Max(1500, Math.Min(TryMs, left));
 				var w = new Wave(); waves.Add(w);
-				foreach (var u in Targets) { pending[TunProbe.OneAsync(u, TunProbe.IsTrace(u), tmo, ct)] = w; w.Pending++; Sent++; }
+				foreach (var u in Targets) { pending[TunProbe.OneAsync(u, TunProbe.IsTrace(u), tmo, probeCts.Token)] = w; w.Pending++; Sent++; }
 				if (!DnsOk)
 				{
 					var dq = Dns(Math.Min(tmo, 5000));
@@ -437,9 +516,9 @@ internal sealed class TunVerify
 					if (p.Trace == null) wv.AnswerOnly ??= p;
 					else
 					{
-						Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1);
-						if (Why == null && Answers >= MinAnswers) return p.Trace;
-						if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
+						Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1, ForeignExit);
+						if (Why == null && NoteAccepted(p)) { probeCts?.Cancel(); return p.Trace; }
+						if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Accepted}/{MinAnswers} جواب پذیرفته";
 						if (Why.StartsWith(TunCheck.CritExit, StringComparison.Ordinal)) wv.ExitBad = Why;
 						else if (Why.StartsWith(TunCheck.CritDns, StringComparison.Ordinal)) wv.DnsWait = p;
 					}
@@ -455,9 +534,9 @@ internal sealed class TunVerify
 					else
 					{
 						if (Conns != null) await RefreshConns(ct).ConfigureAwait(false);
-						Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, wv.AnswerOnly, DnsOk, C0, C1);
-						if (Why == null && Answers >= MinAnswers) return Last ?? Race;
-						if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
+						Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, wv.AnswerOnly, DnsOk, C0, C1, ForeignExit);
+						if (Why == null && NoteAccepted(wv.AnswerOnly)) { probeCts.Cancel(); return Last ?? Race; }
+						if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Accepted}/{MinAnswers} جواب پذیرفته";
 					}
 				}
 				if (Answers == 0) Why = TunCheck.CritAnswer + ": هیچ مقصدی از داخل تونل جواب نداد" + (DnsOk ? " (DNS جواب داد، اتصال نه)" : " (DNS هم از داخل تونل جواب نداد)");
@@ -476,9 +555,9 @@ internal sealed class TunVerify
 		{
 			if (w.DnsWait == null || w.ExitBad != null) continue;
 			var p = w.DnsWait; w.DnsWait = null;
-			Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1);
-			if (Why == null && Answers >= MinAnswers) return p.Trace;
-			if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Answers}/{MinAnswers} جواب";
+			Why = TunCheck.Accept(Path, Foreign, Nat64, Race, Before, p, DnsOk, C0, C1, ForeignExit);
+			if (Why == null && NoteAccepted(p)) { probeCts?.Cancel(); return p.Trace; }
+			if (Why == null) Why = TunCheck.CritAnswer + $": هنوز {Accepted}/{MinAnswers} جواب پذیرفته";
 		}
 		return null;
 	}

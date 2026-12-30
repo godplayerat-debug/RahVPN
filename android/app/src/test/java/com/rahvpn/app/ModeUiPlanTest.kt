@@ -90,8 +90,8 @@ class ModeUiPlanTest {
 
     @Test fun importSummaryCountsAndCountries() {
         assertTrue(ModeUiPlan.importSummary(0, emptyList()).contains("هنوز"))
-        assertEquals("3 کانفیگ وارد شده (DE، NL)", ModeUiPlan.importSummary(3, listOf("NL", "DE", "DE", null, "xx")))
-        assertEquals("1 کانفیگ وارد شده", ModeUiPlan.importSummary(1, listOf(null)))
+        assertEquals("3 کانفیگ آمادهٔ اتصال (DE، NL)", ModeUiPlan.importSummary(3, listOf("NL", "DE", "DE", null, "xx")))
+        assertEquals("1 کانفیگ آمادهٔ اتصال", ModeUiPlan.importSummary(1, listOf(null)))
     }
 
     @Test fun fenixCountryOptionsKeepSavedPick() {

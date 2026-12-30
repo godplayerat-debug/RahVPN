@@ -31,6 +31,10 @@ mut ghost-direct-via-uplink "$G" 's/fun tunnelUplinkFor(pref: String?, uplinkPor
 mut ghost-api-direct "$G" 's/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/' 'apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0' GhostPlanTest
 mut ghost-cache-ignored "$G" 's/if (fresh.isNotEmpty()) fresh else parseServers(cachedJson)/fresh/' 'List<Server> = fresh' GhostPlanTest
 mut ghost-apidown-text-wrong "$G" 's/direct -> "API/direct \&\& hasUplink -> "API/' 'direct && hasUplink -> "API ‏Ghostunnel مستقیم' GhostPlanTest
+mut ghost-uplink-wait-flat "$G" 's/val UPLINK_WAIT_DELAYS_MS = intArrayOf(0, 500, 1000, 2000)/val UPLINK_WAIT_DELAYS_MS = intArrayOf(0, 0, 0, 0)/' 'intArrayOf(0, 0, 0, 0)' GhostPlanTest
+mut ghost-uplink-wait-unbounded "$G" 's/const val UPLINK_PROBE_TIMEOUT_MS = 2500/const val UPLINK_PROBE_TIMEOUT_MS = 30000/' 'UPLINK_PROBE_TIMEOUT_MS = 30000' GhostPlanTest
+mut outline-trace-cap-150 "$P" 's/fun outlineTraceCapSec(hybrid: Boolean) = if (hybrid) 150 else 180/fun outlineTraceCapSec(hybrid: Boolean) = 150/' 'fun outlineTraceCapSec(hybrid: Boolean) = 150' PlanTest
+mut outline-ready-cap-short "$P" 's/fun outlineReadyCapSec(hybrid: Boolean) = if (hybrid) 130 else 110/fun outlineReadyCapSec(hybrid: Boolean) = if (hybrid) 130 else 60/' 'else 60' PlanTest
 # 2026-12-29 owner items 5 + 7: next untried server, dead servers last, no hysteria2 attempt, no invented SG/AU, REALITY host from transports
 mut ghost-hysteria-attempted "$G" 's/"auto" -> TRANSPORT_ORDER.filter { buildable(it) }/"auto" -> TRANSPORT_ORDER.toList()/' 'TRANSPORT_ORDER.toList()' GhostPlanTest
 mut ghost-next-repeats-pair "$G" 's/t in it.transports \&\& tryKey(it, t) !in tried \&\& /t in it.transports \&\& /' 'filter { t in it.transports && (allowDead' GhostPlanTest
@@ -91,6 +95,9 @@ mut watchdog-one-sample "$P" 's/deadStreak >= 6/deadStreak >= 1/' 'deadStreak >=
 mut free-fetch-wait-all "$FC" 's/listsReady >= FETCH_ENOUGH_LISTS/listsReady >= 999/' 'listsReady >= 999' FreeConfigPlanTest
 mut free-stage1-wait-all "$FC" 's/handshakes >= STAGE1_ENOUGH/handshakes >= 9999/' 'handshakes >= 9999' FreeConfigPlanTest
 mut free-stage2-one-wave "$FC" 's/if (sortedCount > STAGE2_COUNT)/if (false)/' 'return if (false) listOf(first' FreeConfigPlanTest
+mut free-score-delay-only "$FC" 's/val dl = if (bytes > 0 && dlMs > 0)/val dl = if (false)/' 'val dl = if (false)' FreeConfigPlanTest
+mut free-score-partial-full "$FC" 's|BW_BYTES.toDouble() * dlMs / bytes|dlMs.toDouble()|' 'maxOf(dlMs.toDouble(), dlMs.toDouble())' FreeConfigPlanTest
+mut free-rank-unmeasured-first "$FC" 's/if (bytes == null) 1_000_000.0 + delayMs/if (bytes == null) delayMs.toDouble()/' 'if (bytes == null) delayMs.toDouble()' FreeConfigPlanTest
 mut free-hostport-dupes "$FC" 's/seenHostPort.add(link.host.lowercase() + ":" + link.port)/true/' 'seen.add(link.key) && true' FreeConfigPlanTest
 mut free-dns-plain "$FC" 's|https://1.1.1.1/dns-query|1.1.1.1|' '1.1.1.1\",\"https://8.8.8.8' FreeConfigPlanTest
 OS=android/app/src/main/java/com/rahvpn/app/OfficialSitePlan.kt
@@ -122,6 +129,60 @@ mut ghost-setting-never-reconnects "$UI" 's/fun reconnectOnSetting(live: Boolean
 mut ghost-setting-reconnects-any "$UI" 's/fun reconnectOnSetting(live: Boolean, usesMethod: Boolean): Boolean = live \&\& usesMethod/fun reconnectOnSetting(live: Boolean, usesMethod: Boolean): Boolean = live \/\/ any/' 'Boolean = live // any' ModeUiPlanTest
 MA=android/app/src/main/java/com/rahvpn/app/MainActivity.kt
 mut ghost-country-next-only "$MA" 's/GhostNet.setCountry(this, id); updateMode(); ghostSettingChanged(/GhostNet.setCountry(this, id); updateMode(); (/' 'GhostNet.setCountry(this, id); updateMode(); (' ModeUiPlanTest
+# 0.13.0 foreign VPN detector + baseline split (ExpressVPN/Firefox VPN already up)
+mut foreign-vpn-not-detected "$P" 's/nets.firstOrNull { it.isVpn \&\& it.isInternet }/nets.firstOrNull { false }/' 'nets.firstOrNull { false }' PlanTest
+mut foreign-vpn-physical-counted "$P" 's/nets.firstOrNull { it.isVpn \&\& it.isInternet }/nets.firstOrNull { it.isInternet }/' 'nets.firstOrNull { it.isInternet }' PlanTest
+mut foreign-vpn-nointernet-counted "$P" 's/nets.firstOrNull { it.isVpn \&\& it.isInternet }/nets.firstOrNull { it.isVpn }/' 'nets.firstOrNull { it.isVpn }' PlanTest
+mut baseline-real-conflated "$P" 's/if (detected == null) measuredIp to null else null to measuredIp/measuredIp to null/' 'measuredIp to null' PlanTest
+mut baseline-foreign-dropped "$P" 's/if (detected == null) measuredIp to null else null to measuredIp/if (detected == null) measuredIp to null else null to null/' 'else null to null' PlanTest
+mut foreign-bypass-accepted "$P" 's/foreign \&\& !foreignExitIp.isNullOrEmpty() \&\& traceIp == foreignExitIp -> false/false \&\& traceIp == foreignExitIp -> false/' 'false && traceIp == foreignExitIp -> false' PlanTest
+mut foreign-bypass-own-exit-rejected "$P" 's/foreign \&\& !foreignExitIp.isNullOrEmpty()/!foreignExitIp.isNullOrEmpty()/' '!foreignExitIp.isNullOrEmpty() && traceIp == foreignExitIp -> false' PlanTest
+# 2026-12-30 item 2: automatic Proton/Windscribe config, no manual import section
+mut site-ready-not-ready "$OS" 's/کانفیگ آمادهٔ اتصال است/کانفیگ ذخیره شده است/' 'کانفیگ ذخیره شده است' OfficialSitePlanTest
+mut site-failed-manual "$OS" 's/دوباره دانلود را بزنید/فایل را دستی وارد کنید/' 'دستی وارد کنید' OfficialSitePlanTest
+mut site-windscribe-free-promised "$OS" 's/فقط برای حساب پولی است/برای همهٔ حساب‌ها است/' 'برای همهٔ حساب‌ها است' OfficialSitePlanTest
+mut winds-free-route-always-install "$OS" 's/if (installed) WindsFreeRoute.OpenOfficialApp else WindsFreeRoute.InstallOfficialApp/WindsFreeRoute.InstallOfficialApp/' 'WindsFreeRoute = WindsFreeRoute.InstallOfficialApp' OfficialSitePlanTest
+mut winds-free-package-wrong "$OS" 's/com.windscribe.vpn/com.windscribe.free/' 'com.windscribe.free' OfficialSitePlanTest
+mut winds-free-proxy-promised "$OS" 's/پروکسی رسمی برای برنامهٔ دیگر وجود ندارد/پروکسی رسمی برای برنامهٔ دیگر هست/' 'پروکسی رسمی برای برنامهٔ دیگر هست' OfficialSitePlanTest
+mut winds-free-quota-inflated "$OS" 's/بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت/بدون حساب نامحدود/' 'بدون حساب نامحدود' OfficialSitePlanTest
+mut site-social-no-external "$OS" 's/«مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید/رمز بگذارید/g' 'رمز بگذارید، بعد همین‌جا' OfficialSitePlanTest
+# 0.13.0 kill switch holder: TUN held fail-closed through engine death / race / failed race
+mut killswitch-hold-without-tun "$P" 's/fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = hasTun && userWanted/fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = userWanted/' 'Boolean = userWanted' PlanTest
+mut killswitch-hold-after-stop "$P" 's/fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = hasTun && userWanted/fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = hasTun/' 'Boolean = hasTun' PlanTest
+mut killswitch-fail-tears-down "$P" 's/fun afterFail(holding: Boolean): AfterFail = if (holding) AfterFail.KeepHolding else AfterFail.Teardown/fun afterFail(holding: Boolean): AfterFail = AfterFail.Teardown/' 'AfterFail = AfterFail.Teardown' PlanTest
+mut killswitch-fail-holds-without-tun "$P" 's/fun afterFail(holding: Boolean): AfterFail = if (holding) AfterFail.KeepHolding else AfterFail.Teardown/fun afterFail(holding: Boolean): AfterFail = AfterFail.KeepHolding/' 'AfterFail = AfterFail.KeepHolding' PlanTest
+mut killswitch-no-slow-retry "$P" 's/(deadStreak >= 6 && msSinceLastAttempt >= HOLD_RETRY_MS)/false/' '|| false' PlanTest
+mut killswitch-slow-retry-one-probe "$P" 's/(deadStreak >= 6 && msSinceLastAttempt >= HOLD_RETRY_MS)/(msSinceLastAttempt >= HOLD_RETRY_MS)/' '|| (msSinceLastAttempt >= HOLD_RETRY_MS)' PlanTest
+mut killswitch-retry-too-soon "$P" 's/const val HOLD_RETRY_MS = 300_000L/const val HOLD_RETRY_MS = 60_000L/' 'HOLD_RETRY_MS = 60_000L' PlanTest
+mut killswitch-attempts-not-reset "$P" 's/if (attempts >= 3 && msSinceLastAttempt >= HOLD_RETRY_MS) 1 else attempts + 1/attempts + 1/' 'fun nextAttempts(attempts: Int, msSinceLastAttempt: Long): Int =' PlanTest
+VS=android/app/src/main/java/com/rahvpn/app/RahVpnService.kt
+mut killswitch-service-tears-down "$VS" 's/teardown(null, keepTun = hold)/teardown(null)/' 'teardown(null); userWanted = true' PlanTest
+mut killswitch-service-foreign-self "$VS" 's/if (!holding) NetWatch.foreignVpn(this)/NetWatch.foreignVpn(this)/' 'NetWatch.foreignVpn(this)?.let' PlanTest
+mut killswitch-service-fail-opens "$VS" 's/KillSwitchPlan.AfterFail.KeepHolding/KillSwitchPlan.AfterFail.Teardown/' 'AfterFail.Teardown) {' PlanTest
+# Owner item 3 «مرورگرها»: locked method, fixed distinct fingerprint, fail-closed gate (BrowserPlan.kt).
+# Activation is on only behind the per-launch leak gate; these mutants pin that too.
+BP=android/app/src/main/java/com/rahvpn/app/BrowserPlan.kt
+mut browser-leak-gate-off "$BP" 's/const val LEAK_GATE_REQUIRED = true/const val LEAK_GATE_REQUIRED = false/' 'LEAK_GATE_REQUIRED = false' BrowserPlanTest
+mut browser-country-lockable-all "$BP" 's/if (cc.length == 2 && !countryLockable(m))/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-t1-any-method "$BP" 's/if (cc == "T1" && p.method != "tor")/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-leak-dead-proxy-ignored "$BP" 's/if (!f.deadProxyFailed)/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-leak-webrtc-unchecked "$BP" 's/if (!f.webRtcChecked)/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-leak-webrtc-baseline "$BP" 's/if (!f.baselineIp.isNullOrBlank() && cand.contains(f.baselineIp.trim()))/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-leak-webrtc-host "$BP" 's/if (cand.contains(" typ host") && !cand.contains(".local"))/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-timezone-invented "$BP" 's/else -> null/else -> "Asia\/Tehran"/' 'Asia/Tehran' BrowserPlanTest
+mut browser-direct-lockable "$BP" 's/"direct", "outline", "hybrid" ->/"direct" -> null; "outline", "hybrid" ->/' '"direct" -> null' BrowserPlanTest
+mut browser-uniform-fingerprint "$BP" 's/Rng(hash("rah-browser-fp-v1:".*/Rng(hash("rah-browser-fp-v1:"))/' 'Rng(hash("rah-browser-fp-v1:"))' BrowserPlanTest
+mut browser-identity-shared "$BP" 's|"browsers/" + it.id|"browsers/shared"|' '"browsers/shared"' BrowserPlanTest
+mut browser-checksum-ignored "$BP" 's/!= f\[7\])/== f[7] \&\& false)/' '== f[7] && false' BrowserPlanTest
+mut browser-method-down-opens "$BP" 's/if (!f.methodUp) return BrowserVerdict(BrowserAction.StayClosed/if (false) return BrowserVerdict(BrowserAction.StayClosed/' 'if (false) return BrowserVerdict(BrowserAction.StayClosed, "روش این مرورگر هنوز' BrowserPlanTest
+mut browser-local-dns-opens "$BP" 's/if (!f.remoteDns) return BrowserVerdict(BrowserAction.StayClosed/if (false) return BrowserVerdict(BrowserAction.StayClosed/' 'if (false) return BrowserVerdict(BrowserAction.StayClosed, "DNS' BrowserPlanTest
+mut browser-iran-exit-opens "$BP" 's/if (cc == "IR") return/if (false) return/' 'if (false) return "خروجی ایران' BrowserPlanTest
+mut browser-baseline-exit-opens "$BP" 's/if (!f.baselineIp.isNullOrBlank() && f.exitIp.trim() == f.baselineIp.trim())/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-locked-country-ignored "$BP" 's/if (p.country.length == 2 && cc != p.country)/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-account-gate-dropped "$BP" 's/if (m.needsAccount && !f.methodConfigured)/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-drop-keeps-open "$BP" 's/if (!f.methodUp || !f.proxyListening)/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-before-verify "$BP" 's/if (judgeOpen(p, f).allowed) steps.add("create-browser")/steps.add("create-browser")/' 'steps.add("create-browser")' BrowserPlanTest
+mut browser-private-host-allowed "$BP" 's/if (privateHost(uri.host))/if (false)/' 'if (false)' BrowserPlanTest
 mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

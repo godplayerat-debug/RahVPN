@@ -186,10 +186,36 @@ internal static class GhostNet
 	{
 		var cands = GhostPlan.ProbeCandidates(servers, cc, transportPref).ConvertAll(x => x.Srv).FindAll(s => s.Host.Length > 0 && s.LatencyMs == null);
 		if (cands.Count == 0) return;
-		var jobs = cands.ConvertAll(srv => Task.Run(async () => { int ms = await ProbeMsAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, ct); if (ms >= 0) srv.LatencyMs = ms; }));
-		await Task.WhenAny(Task.WhenAll(jobs), Task.Delay(GhostPlan.ProbeBudgetMs, ct));
+		using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct); budget.CancelAfter(GhostPlan.ProbeBudgetMs);
+		var jobs = cands.ConvertAll(srv => Task.Run(async () => { int ms = await ProbeMsAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, budget.Token); if (ms >= 0) srv.LatencyMs = ms; }));
+		try { await Task.WhenAll(jobs); } catch { }
 		int got = cands.FindAll(s => s.LatencyMs != null).Count;
 		log?.Report($"Ghostunnel: تأخیر {got} از {cands.Count} سرور اندازه‌گیری شد (پیش از ساخت تونل)");
+	}
+
+	/// <summary>
+	/// P1 (E191 uplink-ready): wait until the intermediate SOCKS actually carries data to the API host (TCP+TLS probe through
+	/// it, GhostPlan.UplinkWaitDelaysMs backoff) BEFORE any API call. (true, null) = ready (or no uplink: direct/cached path,
+	/// unchanged); (false, text) = never ready within the bounded budget — the caller fails with that precise E191 detail and
+	/// no API call (token refresh included) was made. Cancellation still propagates.
+	/// </summary>
+	internal static async Task<(bool Ready, string Why)> WaitUplinkReadyAsync(int uplinkPort, IProgress<string> log, CancellationToken ct)
+	{
+		if (uplinkPort <= 0) return (true, null);
+		string host = new Uri(GhostPlan.Api).Host;
+		var sw = System.Diagnostics.Stopwatch.StartNew();
+		for (int i = 0; i < GhostPlan.UplinkWaitDelaysMs.Length; i++)
+		{
+			if (GhostPlan.UplinkWaitDelaysMs[i] > 0) await Task.Delay(GhostPlan.UplinkWaitDelaysMs[i], ct);
+			if (await ProbeMsAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct) >= 0)
+			{
+				if (i > 0) log?.Report($"Ghostunnel: واسط پس از {i + 1} تلاش آماده شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)؛ API از داخل واسط…");
+				return (true, null);
+			}
+			ct.ThrowIfCancellationRequested();
+			if (i + 1 < GhostPlan.UplinkWaitDelaysMs.Length) log?.Report($"Ghostunnel: واسط هنوز داده رد نمی‌کند (تلاش {i + 1} از {GhostPlan.UplinkWaitDelaysMs.Length})؛ دوباره…");
+		}
+		return (false, GhostPlan.UplinkNotReadyText(uplinkPort, GhostPlan.UplinkWaitDelaysMs.Length, sw.ElapsedMilliseconds));
 	}
 
 	static async Task<int> ReadN(NetworkStream s, byte[] buf, int count, CancellationToken t)
@@ -270,13 +296,16 @@ internal static class GhostNet
 	/// the background (with no intermediate it would only stall the connect on a filtered call). The log carries the full exception text
 	/// (GhostPlan.ExceptionText), never a bare type name.
 	/// </summary>
-	internal static async Task<(string Cfg, string Title, string Code, string PeerExclude)> ConnectAsync(int uplinkPort, IProgress<string> log, CancellationToken ct, int port = GhostPlan.Port)
+	internal static async Task<(string Cfg, string Title, string Code, string PeerExclude)> ConnectAsync(int uplinkPort, IProgress<string> log, CancellationToken ct, int port = GhostPlan.Port, string countryOverride = null)
 	{
 		string pref = Methods.GhostTransport;
 		bool direct = GhostPlan.IsDirect(pref);
 		int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);
 		try
 		{
+			if (!SignedIn) return (null, null, GhostPlan.LoginNeeded, null);
+			var (uplinkReady, uplinkWhy) = await WaitUplinkReadyAsync(apiUp, log, ct);
+			if (!uplinkReady) { log?.Report("⚠ Ghostunnel: " + Err.Note(GhostPlan.ApiDown, uplinkWhy)); return (null, null, GhostPlan.ApiDown, null); }
 			var tok = await FreshAsync(apiUp, ct);
 			if (tok == null) return (null, null, GhostPlan.LoginNeeded, null);
 			// Batch 3 (Android d72f5f2): the fresh list first; the cached one only when the API cannot be reached (REALITY-direct with no intermediate,
@@ -320,14 +349,14 @@ internal static class GhostNet
 			});
 			// Batch 1 (Android parity): fastest = measured latency first, then nearest region, load last — measured before any tunnel, on the path
 			// the tunnel data will take (direct in REALITY-direct)
-			await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);
+			await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);
 			var tried = new System.Collections.Generic.HashSet<string>();
 			long nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 			LastServerId = 0;
 			for (int attempt = 0; attempt < 4; attempt++)
 			{
 				// items 5 / 7: next untried pair, servers that failed this session last (was: the same server/transport four times)
-				var (srv, transport) = GhostPlan.NextPick(servers, Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec));
+				var (srv, transport) = GhostPlan.NextPick(servers, countryOverride ?? Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec));
 				if (srv == null) break;
 				tried.Add(GhostPlan.TryKey(srv, transport));
 				if (Dead.IsDead(srv.Id, nowSec)) log?.Report($"Ghostunnel: سرور سالم دیگری نماند؛ دوباره {srv.Name} (چند دقیقه پیش ناموفق بود)");
@@ -349,7 +378,7 @@ internal static class GhostNet
 				if (outbound == null) { log?.Report($"⚠ Ghostunnel: پروتکل {transport} در این نسخه پشتیبانی نمی‌شود؛ بعدی…"); continue; }
 				var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);
 				if (cfg != null) LastServerId = srv.Id;
-				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}" + (srv.LatencyMs != null ? $" • {srv.LatencyMs}ms" : ""), null, GhostPlan.PeerExclude(tb));
+				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}" + (srv.LatencyMs != null ? $" • پینگ واقعی {srv.LatencyMs}ms" : " • پینگ واقعی اندازه‌گیری نشد"), null, GhostPlan.PeerExclude(tb));
 			}
 			return (null, null, GhostPlan.TransportDown, null);
 		}

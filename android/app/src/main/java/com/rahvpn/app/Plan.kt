@@ -133,7 +133,11 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
      * با IP متفاوت از برنده E203 گرفت)؛ پس خروجی غیرایرانی کافی است و IP ایران رد است.
      * بقیه: همان قانون قبلی (IP یکی یا warp=on برای غیر Psiphon/Outline، و خروجی خارجیِ ایران رد).
      */
-    fun tunAccepted(traceIp: String, loc: String, isWarp: Boolean, winnerIp: String?): Boolean = when {
+    fun tunAccepted(traceIp: String, loc: String, isWarp: Boolean, winnerIp: String?, foreignExitIp: String? = null): Boolean = when {
+        // 0.13.0 foreign VPN: the exit is exactly the pre-connect exit of a VPN that was already up (ExpressVPN/Firefox VPN…)
+        // → the race/TUN traffic rode that VPN, not this method; never proof, and never the user's real IP. Own-exit methods
+        // (Hybrid, gool/mim: foreign=false) are exempt — their expected exit is the existing route.
+        foreign && !foreignExitIp.isNullOrEmpty() && traceIp == foreignExitIp -> false
         kind == Kind.Hybrid -> true
         ported -> loc.isNotEmpty() && !loc.equals("IR", true)
         // WARP از داخل Psiphon: خروجی WARP چرخان است؛ warp=on و کشور غیرایران کافی است، IP دقیق لازم نیست
@@ -145,10 +149,66 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
     }
 }
 
+/**
+ * 0.13.0: a foreign VPN already up before RahVPN connects (ExpressVPN / Firefox VPN on the phone, undetected before).
+ * Android allows one VpnService at a time, so RahVPN's establish() revokes it — but the race before that dials through it
+ * (when this app is not excluded from it), and its exit was indistinguishable from a method exit / the real IP. Pure part:
+ * detection from network capabilities (NetWatch.foreignVpn feeds it, only while our own TUN is down) and the baseline
+ * split — a measured exit is the real IP only with no foreign VPN up, else it is that VPN's exit and the real IP is unknown.
+ */
+object ForeignVpnPlan {
+    class Net(val isVpn: Boolean, val isInternet: Boolean, val iface: String?)
+
+    /** Interface name of the first active foreign VPN network, or null (physical networks and non-internet VPNs never count). */
+    fun detect(nets: List<Net>): String? =
+        nets.firstOrNull { it.isVpn && it.isInternet }?.let { it.iface?.takeIf { n -> n.isNotEmpty() } ?: "VPN" }
+
+    /** (real IP, foreign exit): exactly one of them is the measured IP; both null when the measurement failed. */
+    fun splitBaseline(measuredIp: String?, detected: String?): Pair<String?, String?> =
+        if (detected == null) measuredIp to null else null to measuredIp
+}
+
+/**
+ * 0.13.0 kill switch holder (owner 2026-12-30; Windows mirror: EngineRecovery.KillSwitchPlan). Before: engine death /
+ * a dead tunnel tore the VpnService TUN down and raced with no TUN, so foreign traffic went direct with the real IP for
+ * the whole race. Now, once a TUN is up and the user still wants the connection, the TUN is HELD fail-closed through
+ * engine death, the reconnect race and a failed race: hev/SplitProxy keep forwarding to the dead engine (foreign =
+ * refused), Iran stays direct (IranRoutes exclusions + SplitProxy direct decisions need no upstream), and the race
+ * itself runs outside the TUN because this app (and its engine processes, same UID) is disallowed from the VPN.
+ * The new winner's establish() replaces the held TUN; only a user stop (or system revoke) opens traffic.
+ */
+object KillSwitchPlan {
+    /** Hold the TUN blocking: only while one is up and the user still wants the connection. */
+    fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = hasTun && userWanted
+
+    enum class AfterFail { KeepHolding, Teardown }
+    /** A failed race / establish under the hold stays fail-closed (NoData + slow retry); without a held TUN the old
+     *  teardown-to-Off path is the only honest state (nothing was ever protected). */
+    fun afterFail(holding: Boolean): AfterFail = if (holding) AfterFail.KeepHolding else AfterFail.Teardown
+
+    /** Slow retry while holding after the fast auto-reconnect budget (Plan.autoReconnect: 3 tries, 60 s apart) is spent:
+     *  one more race every [HOLD_RETRY_MS], for ever, until data returns or the user disconnects. Never opens traffic. */
+    const val HOLD_RETRY_MS = 300_000L
+    fun retryDue(deadStreak: Int, attempts: Int, msSinceLastAttempt: Long): Boolean =
+        Plan.autoReconnect(deadStreak, attempts, msSinceLastAttempt) || (deadStreak >= 6 && msSinceLastAttempt >= HOLD_RETRY_MS)
+    /** Attempt counter after a retry starts: a slow (budget-spent) retry restarts the fast budget at 1. */
+    fun nextAttempts(attempts: Int, msSinceLastAttempt: Long): Int =
+        if (attempts >= 3 && msSinceLastAttempt >= HOLD_RETRY_MS) 1 else attempts + 1
+}
+
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
 object Plan {
     /** مهلت مسابقه (ثانیه) برای هر حالت، همان ویندوز. */
     fun deadline(m: Mode) = when (m) { Mode.Outline, Mode.Direct, Mode.Tor -> 180; Mode.Hybrid, Mode.Fenix, Mode.Ghost, Mode.Masque, Mode.Psiphon -> 150; else -> 90 }
+
+    /**
+     * Outline/Direct/Hybrid budgets (s from engine start; Windows OutlineBudget). Bug fixed: the NAT64 trace phase stopped
+     * at 150 s even for Outline/Direct (race deadline 180 s), so an engine ready at ~110 s got only ~40 s of exit checks
+     * while the Psiphon branch had until 180 s. Trace now runs to the mode's deadline; nothing is shortened.
+     */
+    fun outlineReadyCapSec(hybrid: Boolean) = if (hybrid) 130 else 110
+    fun outlineTraceCapSec(hybrid: Boolean) = if (hybrid) 150 else 180
+    const val OUTLINE_PSIPHON_CAP_SEC = 180
 
     /** حالت‌های ۰٫۱۳ منتقل‌شده از ویندوز (موتورشان xray/tor است، نه aether/rah-outline). */
     val PORTED = setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig)
@@ -181,12 +241,38 @@ object Plan {
      * واسط‌های Ghostunnel (همان RunGhostAsync ویندوز): WARP، Psiphon، کانفیگ رایگان و فنیکس هم‌زمان شروع می‌شوند و
      * اولی که trace سالم داد واسط API و تونل Ghostunnel می‌شود؛ واسطِ تنظیم‌نشده (بدون ورود/کانفیگ) زود شکست می‌خورد.
      */
-    fun ghostUplinks(hasPsiphon: Boolean = true): List<Spec> {
-        val l = arrayListOf(Spec(Spec.Kind.Aether, "ghost-up-wg", "--wg", 10886))
-        if (hasPsiphon) l.add(Spec(Spec.Kind.Aether, "ghost-up-psiphon", "--psiphon-only", 10887))
-        l.add(wgSpec(WgConfigPlan.Source.Free, 10888, "ghost-up-free"))
-        l.add(fenixSpec(GHOST_FENIX_PORT))
+    fun ghostUplinks(hasPsiphon: Boolean = true): List<Spec> = ghostUplinks(10886, "ghost-up", hasPsiphon)
+
+    /** «مرورگرها»: a browser Ghost engine races its uplinks on its own ports/names, never the main connection's. */
+    fun ghostUplinks(basePort: Int, namePrefix: String, hasPsiphon: Boolean = true): List<Spec> {
+        val l = arrayListOf(Spec(Spec.Kind.Aether, "$namePrefix-wg", "--wg", basePort))
+        if (hasPsiphon) l.add(Spec(Spec.Kind.Aether, "$namePrefix-psiphon", "--psiphon-only", basePort + 1))
+        l.add(wgSpec(WgConfigPlan.Source.Free, basePort + 2, "$namePrefix-free"))
+        l.add(Spec(Spec.Kind.Fenix, "$namePrefix-fenix", "", basePort + 3))
         return l
+    }
+
+    /**
+     * «مرورگرها» (owner item 3): one standalone engine spec for one browser profile — its locked method on its
+     * own loopback SOCKS port, independent of the system TUN and of the main connection. Null = unknown method.
+     * The caller verifies the exit through this port (BrowserPlan.judgeOpen) before any browser exists.
+     */
+    fun browserSpec(p: BrowserProfile, port: Int): Spec? {
+        if (!BrowserPlan.portUsable(port)) return null
+        val n = "browser-" + p.id
+        return when (p.method) {
+            "warp" -> Spec(Spec.Kind.Aether, "$n-wg", "--wg", port)
+            "masque" -> Spec(Spec.Kind.Aether, "$n-masque", "--masque --h2", port)
+            "psiphon" -> Spec(Spec.Kind.Aether, "$n-psiphon", "--psiphon-only", port,
+                region = p.country.takeIf { it.length == 2 })
+            "tor" -> Spec(Spec.Kind.Tor, "$n-tor", "", port)
+            "fenix" -> Spec(Spec.Kind.Fenix, "$n-fenix", "", port)
+            "ghost" -> Spec(Spec.Kind.Ghost, "$n-ghost", "", port)
+            "windscribe" -> wgSpec(WgConfigPlan.Source.Windscribe, port, "$n-windscribe")
+            "proton" -> wgSpec(WgConfigPlan.Source.Proton, port, "$n-proton")
+            "free" -> wgSpec(WgConfigPlan.Source.Free, port, "$n-free")
+            else -> null
+        }
     }
 
     /** سقف اجرای داخلی هر روش ۰٫۱۳ (ثانیه)؛ مسابقه ممکن است زودتر قطعش کند (مهلت حالت). */

@@ -2,7 +2,8 @@
  "files": {
   "tc": "src/app/Rah/TunCheck.cs",
   "eng": "src/app/Rah/Engines.cs",
-  "sb": "src/app/Rah/SingBoxConfig.cs"
+  "sb": "src/app/Rah/SingBoxConfig.cs",
+  "nw": "src/app/Rah/NetWatch.cs"
  },
  "props": {
   "tc": "TunCheckSrc"
@@ -113,8 +114,8 @@
   {
    "name": "tor-min-answers-1",
    "file": "tc",
-   "find": "internal int MinAnswers => Path == TunPath.Tor ? 2 : 1;",
-   "replace": "internal int MinAnswers => 1;"
+   "find": "internal const int MinAnswers = 2;",
+   "replace": "internal const int MinAnswers = 1;"
   },
   {
    "name": "per-host-summary-dropped",
@@ -143,7 +144,7 @@
   {
    "name": "foreign-exit-before-null-accepts",
    "file": "tc",
-   "find": "if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip))) return CritExit",
+   "find": "if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip)) && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip))) return CritExit",
    "replace": "if (false) return CritExit"
   },
   {
@@ -181,6 +182,102 @@
    "file": "tc",
    "find": "if (wv.ExitBad != null) Why = wv.ExitBad;\n\t\t\t\t\telse",
    "replace": "if (false) Why = wv.ExitBad;\n\t\t\t\t\telse"
+  },
+  {
+   "name": "foreign-express-marker-dropped",
+   "file": "tc",
+   "find": "\"expressvpn\", \"lightway\", ",
+   "replace": ""
+  },
+  {
+   "name": "foreign-mozilla-marker-dropped",
+   "file": "tc",
+   "find": "\"mozilla vpn\", \"firefox vpn\", ",
+   "replace": ""
+  },
+  {
+   "name": "foreign-never-list-ignored",
+   "file": "tc",
+   "find": "if (Has(both, Never)) return false;",
+   "replace": "if (false) return false;"
+  },
+  {
+   "name": "foreign-down-counted",
+   "file": "tc",
+   "find": "if (!up || !hasAddress) return false;",
+   "replace": "if (false) return false;"
+  },
+  {
+   "name": "foreign-generic-tunnel-dropped",
+   "file": "tc",
+   "find": "return string.Equals(type, \"Tunnel\", StringComparison.OrdinalIgnoreCase);",
+   "replace": "return false;"
+  },
+  {
+   "name": "foreign-physical-counted",
+   "file": "tc",
+   "find": "return string.Equals(type, \"Tunnel\", StringComparison.OrdinalIgnoreCase);",
+   "replace": "return true;"
+  },
+  {
+   "name": "baseline-real-conflated",
+   "file": "tc",
+   "find": "Real = foreignName == null ? measured : null,",
+   "replace": "Real = measured,"
+  },
+  {
+   "name": "baseline-foreign-exit-dropped",
+   "file": "tc",
+   "find": "ForeignExit = foreignName == null ? null : measured,",
+   "replace": "ForeignExit = null,"
+  },
+  {
+   "name": "foreign-bypass-ignored",
+   "file": "tc",
+   "find": "if (!ownIp && !now.IsWarp && foreignExit != null",
+   "replace": "if (false && foreignExit != null"
+  },
+  {
+   "name": "foreign-bypass-ownip-rejected",
+   "file": "tc",
+   "find": "if (!ownIp && !now.IsWarp && foreignExit != null",
+   "replace": "if (!now.IsWarp && foreignExit != null"
+  },
+  {
+   "name": "foreign-bypass-warp-rejected",
+   "file": "tc",
+   "find": "if (!ownIp && !now.IsWarp && foreignExit != null",
+   "replace": "if (!ownIp && foreignExit != null"
+  },
+  {
+   "name": "foreign-exit-still-inconclusive",
+   "file": "tc",
+   "find": " && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip))) return CritExit",
+   "replace": " ) return CritExit"
+  },
+  {
+   "name": "foreign-detector-not-wired",
+   "file": "eng",
+   "find": "string foreignVpn = NetWatch.ForeignVpnName();",
+   "replace": "string foreignVpn = null;"
+  },
+  {
+   "name": "foreign-baseline-not-split",
+   "file": "eng",
+   "find": "var bl = Baseline.Of(beforeTask.Result, foreignVpn); before = bl.Real; foreignExit = bl.ForeignExit;",
+   "replace": "before = beforeTask.Result;"
+  },
+  {
+   "name": "foreign-exit-not-wired",
+   "file": "eng",
+   "find": "Before = before, ForeignExit = foreignExit,",
+   "replace": "Before = before,"
+  },
+  {
+   "name": "foreign-uplink-picked",
+   "file": "nw",
+   "find": "ok = gw && addr && !ForeignVpn.IsForeign(n.Name, n.Description, n.NetworkInterfaceType.ToString(), true, addr);",
+   "replace": "ok = gw && addr;"
   }
  ]
 }

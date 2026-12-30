@@ -275,6 +275,8 @@ namespace Rah
 				&& FreeConfig.Score(200, 0, 0, 0) > FreeConfig.Score(200, 100000, 3000, 0));
 			Ok("trace: loc read as soon as its line ends (not at the server's close)", FreeProbe.LocOf("HTTP/1.1 200 OK\r\n\r\nfl=1\nip=1.2.3.4\nloc=DE\n") == "DE"
 				&& FreeProbe.LocOf("fl=1\nip=1.2.3.4\nloc=D") == null && FreeProbe.LocOf("fl=1\nip=1.2.3.4\n") == null);
+			Ok("score: 8KB partial ranks far behind 250KB; zero bytes is worst measured", FreeConfig.Score(200, 8000, 500, 0) > FreeConfig.Score(200, 250000, 500, 0)
+				&& FreeConfig.Score(200, 0, 0, 0) == 7200 && FreeConfig.Score(200, 0, 0, 0) > FreeConfig.Score(200, 8000, 500, 0));
 			Ok("score: history bonus subtracted", FreeConfig.Score(300, 256000, 800, 200) == 900);
 		}
 

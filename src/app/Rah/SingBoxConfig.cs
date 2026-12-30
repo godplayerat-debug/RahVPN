@@ -191,7 +191,7 @@ internal static class SingBoxConfig
 		// v0.10.6: سایت‌های ایرانی با دامنهٔ .com/.net (دیجی‌کالا، آپارات، اسنپ، بانک‌ها…) و IPهای ایران هم مستقیم
 		string geoip = RuleDir != null ? System.IO.Path.Combine(RuleDir, "geoip-ir.srs") : null;
 		string geosite = RuleDir != null ? System.IO.Path.Combine(RuleDir, "geosite-ir.srs") : null;
-		bool hasIp = irDirect && geoip != null && System.IO.File.Exists(geoip);
+		bool hasIp = false; // geoip-ir direct removed: IP-range direct leaked foreign CDN/rebinding; Iranian domains only
 		bool hasSite = irDirect && geosite != null && System.IO.File.Exists(geosite);
 		var sets = new System.Collections.Generic.List<string>();
 		if (hasSite) sets.Add($"{{ \"type\": \"local\", \"tag\": \"geosite-ir\", \"format\": \"binary\", \"path\": \"{Esc(geosite)}\" }}");

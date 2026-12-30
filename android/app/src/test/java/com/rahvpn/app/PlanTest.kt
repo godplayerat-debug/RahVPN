@@ -56,6 +56,12 @@ class PlanTest {
         assertEquals(180, Plan.deadline(Mode.Direct)); assertEquals(180, Plan.deadline(Mode.Outline))
         assertEquals(150, Plan.deadline(Mode.Hybrid)); assertEquals(90, Plan.deadline(Mode.Gool))
         assertEquals(150, Plan.deadline(Mode.Masque)); assertEquals(150, Plan.deadline(Mode.Psiphon))   // تست میدانی: ۹۰ ثانیه برای این دو کم بود
+        // Outline budgets: trace phase runs to the mode deadline (was capped at 150 even for Outline/Direct = 180)
+        assertEquals(110, Plan.outlineReadyCapSec(false)); assertEquals(130, Plan.outlineReadyCapSec(true))
+        assertEquals(180, Plan.outlineTraceCapSec(false)); assertEquals(150, Plan.outlineTraceCapSec(true))
+        assertEquals(Plan.deadline(Mode.Outline), Plan.outlineTraceCapSec(false))
+        assertEquals(Plan.deadline(Mode.Hybrid), Plan.outlineTraceCapSec(true))
+        assertEquals(180, Plan.OUTLINE_PSIPHON_CAP_SEC)
     }
 
     // ── v0.11.0: راه خروج دستی هر حالت ──
@@ -367,6 +373,42 @@ class PlanTest {
         assertFalse(Plan.tunTrafficMoved(longArrayOf(), longArrayOf(2, 200)))
     }
 
+    /** 0.13.0: VPN خارجیِ از قبل فعال (ExpressVPN/Firefox VPN) + جدا کردن خروجی پایه‌اش از IP واقعی. */
+    @Test fun foreignVpnDetectorAndBaseline() {
+        fun net(vpn: Boolean, internet: Boolean, iface: String?) = ForeignVpnPlan.Net(vpn, internet, iface)
+        // physical Wi-Fi/cellular + a non-internet VPN never count; the active foreign VPN is named by its interface
+        assertEquals(null, ForeignVpnPlan.detect(listOf(net(false, true, "wlan0"), net(false, true, "rmnet0"))))
+        assertEquals(null, ForeignVpnPlan.detect(listOf(net(true, false, "tun0"), net(false, true, "wlan0"))))
+        assertEquals("tun0", ForeignVpnPlan.detect(listOf(net(false, true, "wlan0"), net(true, true, "tun0"))))
+        assertEquals("VPN", ForeignVpnPlan.detect(listOf(net(true, true, null))))
+        assertEquals("VPN", ForeignVpnPlan.detect(listOf(net(true, true, ""))))
+        assertEquals(null, ForeignVpnPlan.detect(emptyList()))
+        // baseline split: measured exit is the real IP only with no foreign VPN up
+        assertEquals("5.120.10.20" to null, ForeignVpnPlan.splitBaseline("5.120.10.20", null))
+        assertEquals(null to "104.28.9.9", ForeignVpnPlan.splitBaseline("104.28.9.9", "tun0"))
+        assertEquals(null to null, ForeignVpnPlan.splitBaseline(null, "tun0"))
+        assertEquals(null to null, ForeignVpnPlan.splitBaseline(null, null))
+        // TUN verdict: exit == foreign baseline is never proof for a foreign-exit method (was: any non-IR exit passed)
+        val fx = "104.28.9.9"
+        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Proton, Mode.FreeConfig)) {
+            val sp = Plan.specs(m, true, null).single()
+            assertFalse(sp.tunAccepted(fx, "NL", false, "185.10.20.30", fx))
+            assertFalse(sp.tunAccepted(fx, "NL", false, fx, fx))   // even when the race exit itself was the foreign exit
+            assertTrue(sp.tunAccepted("185.10.20.99", "DE", false, "185.10.20.30", fx))
+            assertTrue(sp.tunAccepted("185.10.20.99", "DE", false, "185.10.20.30", null))
+        }
+        val psi = Plan.specs(Mode.Auto, true, null).first { it.name == "outline-psiphon" }
+        assertFalse(psi.tunAccepted(fx, "NL", false, "185.10.20.30", fx))
+        assertTrue(psi.tunAccepted("185.10.20.99", "NL", false, "185.10.20.30", fx))
+        val nat = Plan.specs(Mode.Auto, true, null).first { it.name == "outline-nat64" }
+        assertFalse(nat.tunAccepted(fx, "NL", false, "185.10.20.30", fx))
+        // own-exit methods are exempt: Hybrid/gool expected exit is the existing route
+        val hyb = Plan.specs(Mode.Hybrid, true, null).single()
+        assertTrue(hyb.tunAccepted(fx, "NL", false, fx, fx))
+        val gool = Plan.specs(Mode.Gool, false, null).first { it.name == "gool" }
+        assertEquals(gool.tunAccepted(fx, "NL", false, fx), gool.tunAccepted(fx, "NL", false, fx, fx))
+    }
+
     /** نگهبان: اتصال دوبارهٔ خودکار فقط بعد از مرگ پایدار، با سقف تلاش و فاصلهٔ ضد حلقه. */
     @Test fun watchdogAutoReconnectBounds() {
         assertFalse(Plan.autoReconnect(5, 0, Long.MAX_VALUE / 2))     // هنوز مرگ پایدار نیست
@@ -374,5 +416,41 @@ class PlanTest {
         assertTrue(Plan.autoReconnect(20, 2, 60_000))
         assertFalse(Plan.autoReconnect(20, 3, Long.MAX_VALUE / 2))    // سقف ۳ تلاش
         assertFalse(Plan.autoReconnect(20, 1, 59_999))                // فاصلهٔ ضد حلقه
+    }
+
+    /** kill switch holder: TUN held fail-closed through engine death / race / failed race; only user stop opens. */
+    @Test fun killSwitchHoldDecisions() {
+        assertTrue(KillSwitchPlan.hold(hasTun = true, userWanted = true))
+        assertFalse(KillSwitchPlan.hold(hasTun = false, userWanted = true))   // never connected: nothing to hold
+        assertFalse(KillSwitchPlan.hold(hasTun = true, userWanted = false))   // user stop opens deliberately
+        assertEquals(KillSwitchPlan.AfterFail.KeepHolding, KillSwitchPlan.afterFail(holding = true))
+        assertEquals(KillSwitchPlan.AfterFail.Teardown, KillSwitchPlan.afterFail(holding = false))
+    }
+
+    /** kill switch holder retry: fast budget first, then one slow retry every 5 min under the held TUN, for ever. */
+    @Test fun killSwitchSlowRetry() {
+        assertTrue(KillSwitchPlan.retryDue(6, 0, Long.MAX_VALUE / 2))          // fast budget (Plan.autoReconnect)
+        assertFalse(KillSwitchPlan.retryDue(6, 3, 60_000))                     // budget spent, slow retry not due
+        assertFalse(KillSwitchPlan.retryDue(6, 3, KillSwitchPlan.HOLD_RETRY_MS - 1))
+        assertTrue(KillSwitchPlan.retryDue(6, 3, KillSwitchPlan.HOLD_RETRY_MS)) // slow retry due
+        assertTrue(KillSwitchPlan.retryDue(20, 9, KillSwitchPlan.HOLD_RETRY_MS * 4)) // never gives up while holding
+        assertFalse(KillSwitchPlan.retryDue(1, 3, KillSwitchPlan.HOLD_RETRY_MS * 4)) // one bad probe is not a death
+        assertEquals(1, KillSwitchPlan.nextAttempts(3, KillSwitchPlan.HOLD_RETRY_MS)) // slow retry restarts fast budget
+        assertEquals(2, KillSwitchPlan.nextAttempts(1, 60_000))
+        assertEquals(300_000L, KillSwitchPlan.HOLD_RETRY_MS)
+    }
+
+    /** kill switch holder wiring: reconnect/race/fail keep the TUN; only stop/revoke tear it down. */
+    @Test fun killSwitchServiceWiring() {
+        val src = (java.io.File("src/main/java/com/rahvpn/app/RahVpnService.kt").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/rahvpn/app/RahVpnService.kt")).readText()
+        assertTrue(src.contains("teardown(null, keepTun = hold)"))
+        assertTrue(src.contains("if (!holding) NetWatch.foreignVpn(this)"))
+        assertTrue(src.contains("KillSwitchPlan.AfterFail.KeepHolding"))
+        assertTrue(src.contains("val oldTun = tun; val oldProxy = proxy"))
+        assertTrue(src.indexOf("val fd = b.establish()") < src.indexOf("oldTun.close()"))
+        assertTrue(src.contains("if (!keepTun) {"))
+        // user stop is a full teardown (the deliberate way traffic opens)
+        assertTrue(src.contains("else teardown(\"قطع شد\")"))
     }
 }

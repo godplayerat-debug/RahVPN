@@ -47,6 +47,17 @@ internal static class GhostPlan
 	internal static bool KeepUplinkAfterBuild(string pref) => !IsDirect(pref);
 	/// <summary>Server list to use: the fresh API list when it arrived, else the cached list (no intermediate in direct mode, or a transient API failure).</summary>
 	internal static List<Server> ChooseServers(List<Server> fresh, string cachedJson) => fresh != null && fresh.Count > 0 ? fresh : ParseServers(cachedJson);
+	/// <summary>
+	/// P1 (E191 uplink-ready): before the first API call through an intermediate, prove the uplink SOCKS actually carries data
+	/// (TCP+TLS to the API host through it — a SOCKS inbound can answer CONNECT before its outbound dials). Retry with growing
+	/// backoff; the whole wait is bounded (delays + one probe timeout per attempt &lt;= UplinkWaitBudgetMs) and a failure is
+	/// reported as «uplink not ready, API never called», never as a bare API-down after a 30 s call timeout.
+	/// </summary>
+	internal static readonly int[] UplinkWaitDelaysMs = { 0, 500, 1000, 2000 };
+	internal const int UplinkProbeTimeoutMs = 2500, UplinkWaitBudgetMs = 14000;
+	/// <summary>Precise E191 detail when the intermediate never became ready: port, attempts, elapsed, and that no API call was made.</summary>
+	internal static string UplinkNotReadyText(int port, int attempts, long elapsedMs) =>
+		$"واسط Ghostunnel (پورت {port}) پس از {attempts} تلاش در {elapsedMs / 1000.0:0.0} ثانیه آماده نشد؛ API اصلاً صدا زده نشد (موتور واسط بالا نیامده یا داده رد نمی‌کند)";
 	/// <summary>E191 text for the path actually used, so the log never claims an uplink that was not there.</summary>
 	internal static string ApiDownText(bool direct, bool hasUplink) =>
 		direct && hasUplink ? "API ‏Ghostunnel از داخل واسط جواب نداد (تونل REALITY مستقیم است؛ واسط API قطع یا فیلتر است)"
@@ -240,7 +251,7 @@ internal static class GhostPlan
 
 	// ── سرورها ──
 	/// <summary>LatencyMs: measured connect time when known (API field or GhostNet probe), null = unmeasured. Host: probe target when the API lists one ("" = none).</summary>
-	internal sealed class Server { internal int Id, Load; internal string Name, Cc, City; internal List<string> Transports = new(); internal int? LatencyMs; internal string Host = ""; }
+	internal sealed class Server { internal int Id, Load; internal string Name, Cc, City; internal List<string> Transports = new(); internal int? LatencyMs; internal int? ApiLatencyMs; internal string Host = ""; }
 	/// <summary>ترتیب تلاش ما برای شبکهٔ ایران: REALITY (TCP/443) ← Hysteria2 (UDP/443) ← AmneziaWG ← WireGuard.</summary>
 	internal static readonly string[] TransportOrder = { "reality", "hysteria2", "amneziawg", "wireguard" };
 	internal static List<Server> ParseServers(string json)
@@ -253,7 +264,7 @@ internal static class GhostPlan
 			{
 				Id = (int)(N(s, "id") ?? 0), Load = (int)(N(s, "load") ?? 100),
 				Name = S(s, "name") ?? "", City = S(s, "city") ?? "", Cc = (S(Get(s, "country"), "code") ?? "").ToUpperInvariant(),
-				LatencyMs = LatencyOf(s), Host = HostOf(s),
+				ApiLatencyMs = LatencyOf(s), Host = HostOf(s),
 			};
 			foreach (var t in Arr(s, "transports"))
 			{

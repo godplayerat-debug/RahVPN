@@ -175,9 +175,9 @@ object ModeUiPlan {
 
     /** خلاصهٔ کانفیگ‌های واردشده: تعداد و کشورها (هرگز کلید/نشانی سرور در متن نمی‌آید). */
     fun importSummary(count: Int, countries: List<String?>): String {
-        if (count <= 0) return "هنوز کانفیگی وارد نشده است"
+        if (count <= 0) return "هنوز کانفیگی گرفته نشده است؛ از سایت رسمی بگیرید"
         val cs = countries.mapNotNull { WgConfigPlan.countryCode(it) }.distinct().sorted()
-        return "$count کانفیگ وارد شده" + if (cs.isEmpty()) "" else " (${cs.joinToString("، ")})"
+        return "$count کانفیگ آمادهٔ اتصال" + if (cs.isEmpty()) "" else " (${cs.joinToString("، ")})"
     }
 
     // ───── گزینه‌های کشور ─────
@@ -214,7 +214,7 @@ object ModeUiPlan {
         val codes = (countries.mapNotNull { WgConfigPlan.countryCode(it) } +
             listOfNotNull(cur.takeIf { it.length == 2 })).distinct().sorted()
         val list = arrayListOf(
-            Opt(WgConfigPlan.AUTO_PICK, "خودکار (پیشنهادی)", "بهترین کانفیگ واردشده، هر کشوری"),
+            Opt(WgConfigPlan.AUTO_PICK, "خودکار (پیشنهادی)", "بهترین کانفیگ گرفته‌شده، هر کشوری"),
             Opt(WgConfigPlan.FASTEST_PICK, "سریع‌ترین", "کمترین تأخیر اندازه‌گیری‌شده میان کانفیگ‌ها"))
         for (cc in codes) list.add(Opt(cc, "${nameOf(cc)} ($cc)", "فقط کانفیگ‌های ${nameOf(cc)}"))
         return list.toTypedArray()
@@ -229,8 +229,8 @@ object ModeUiPlan {
                     torTransport: String? = null, torBridges: String? = null): String? = when (m) {
         Mode.Fenix -> if (fenixSignedIn) null else "برای فینیکس اول از تنظیمات وارد حساب فایرفاکس شوید"
         Mode.Ghost -> if (ghostSignedIn) null else "برای Ghostunnel اول از تنظیمات وارد حساب شوید"
-        Mode.Windscribe -> if (wgCount > 0) null else "برای Windscribe اول کانفیگ WireGuard وارد کنید"
-        Mode.Proton -> if (wgCount > 0) null else "برای Proton VPN اول کانفیگ WireGuard وارد کنید"
+        Mode.Windscribe -> if (wgCount > 0) null else "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود"
+        Mode.Proton -> if (wgCount > 0) null else "برای Proton VPN اول از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"
         Mode.FreeConfig -> null   // خودکار از فهرست کشور گرفته می‌شود؛ حساب/کانفیگ لازم نیست
         Mode.Tor -> if (needsManualBridges(torTransport) &&
             TorPlan.parseBridges(torBridges).none { torTransport != "webtunnel" || it.startsWith("webtunnel ") })

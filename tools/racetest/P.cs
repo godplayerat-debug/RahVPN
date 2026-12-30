@@ -149,6 +149,11 @@ namespace Rah { static class P {
 			Ok("REPRO tunfix: the recovery's in-TUN check budget is short (6 s, Psiphon 12 s), far below the connect's 25 s / 60 s",
 				RecoveryTun.WindowMs(false) == 6000 && RecoveryTun.WindowMs(true) == 12000 && RecoveryTun.BaseMs < PostTun.BaseMs && RecoveryTun.PsiphonMs < PostTun.PsiphonFloorMs,
 				$"{RecoveryTun.WindowMs(false)} / {RecoveryTun.WindowMs(true)}");
+			Ok("outline budgets: ready 110/130, trace to the mode deadline 180/150 (was 150 for Outline too), psiphon 180; recovery SOCKS wait has an Outline-only 45 s floor",
+				OutlineBudget.ReadyCapSec(false) == 110 && OutlineBudget.ReadyCapSec(true) == 130
+				&& OutlineBudget.TraceCapSec(false) == 180 && OutlineBudget.TraceCapSec(true) == 150 && OutlineBudget.PsiphonCapSec == 180
+				&& RecoveryTun.SocksWaitMsFor(30000, true) == 45000 && RecoveryTun.SocksWaitMsFor(60000, true) == 60000
+				&& RecoveryTun.SocksWaitMsFor(30000, false) == 30000 && RecoveryTun.SocksWaitMsFor(15000, false) == 15000);
 			// the recovery with a TUN that never answers: TunDown, TUN removed again, quickly (ordering of EngineRecovery with the hedged check)
 			var rev = new List<string>(); var rsw = Stopwatch.StartNew();
 			var rec = new EngineRecovery
@@ -174,8 +179,11 @@ namespace Rah { static class P {
 					&& iV4 > 0 && engT.IndexOf("all.Add(SingBoxConfig.EngineV4Bypass(a, eps));", iV4) > iV4
 					&& engT.IndexOf("foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))", iV4) > iV4);
 				int iDem = mfT.IndexOf("if (o == EngineRecovery.Outcome.TunDown) Tunnel.DemoteAfterDataFail(a, Tunnel.LastRaceSize > 1, NetWatch.UplinkId, log);");
-				Ok("tunfix wiring: a repair whose TUN carried no data demotes the method before the fresh race (next path first)",
-					iDem > 0 && iDem < mfT.IndexOf("_ = AutoReconnect(\"ترمیم موتور نشد\");") && iDem > mfT.IndexOf("if (stall && o == EngineRecovery.Outcome.CapReached && !rec.TunDown)"));
+				// kill switch holder: demotion now sits before BOTH exits (held retry and fresh race), so the method is
+				// demoted whichever path the failure takes
+				Ok("tunfix wiring: a repair whose TUN carried no data demotes the method before the fresh race / held retry (next path first)",
+					iDem > 0 && iDem < mfT.IndexOf("_ = AutoReconnect(\"ترمیم موتور نشد\");")
+					&& iDem < mfT.IndexOf("KillSwitchPlan.AfterFailure.HoldAndRetry"));
 			}
 		}
 		// ── 0.12.0-proxy-conflict (owner report 2026-12-21): E203 «…VPN/پروکسی دیگری … ببندید» + intermittent no-connect with no other proxy on.
@@ -960,7 +968,8 @@ namespace Rah { static class P {
 					&& eng.IndexOf("WarpscoutScan.Forget(uplink, ws) ?", iF) > iF && eng.IndexOf("EndpointScan.ForgetPeer(a.ScanKey, ep) ?", iF) > iF);
 				// 0.13.0-tunfix: the recovery's in-tunnel check no longer takes the connect's 25 s / 60 s floor (owner: fail fast after a repair)
 				Ok("tunfix wiring: recovery's in-tunnel check uses the short recovery budget (Psiphon its own), not the connect's window",
-					eng.Contains("internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && a.Psiphon);"));
+					eng.Contains("internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && (a.Psiphon || a.Outline));")
+					&& eng.Contains("while (sw.Elapsed.TotalSeconds < OutlineBudget.TraceCapSec(Hybrid))"));
 			}
 		}
 		// ── 0.13.0-diag (log only): Candidate.Restart's diagnostic line for the engine-kill gate (old PIDs, disposal, port free, port owners) ──
@@ -1020,7 +1029,7 @@ namespace Rah { static class P {
 				VerifySocks = async t => { await Task.Yield(); bool ok = socksOk(restarts); ev.Add(ok ? "socks-ok" : "socks-fail"); return ok; },
 				StartTun = startTun ?? (async t => { await Task.Yield(); ev.Add("start-tun"); tun = true; }),
 				VerifyTun = async t => { await Task.Yield(); bool ok = tunOk(); ev.Add(ok ? "tun-ok" : "tun-fail"); return ok; },
-				Delay = fakeDelay, SocksWaitMs = 200,
+				Delay = fakeDelay, SocksWaitMs = 200, TunUp = () => tun,
 			};
 			TimeSpan T(double s) => TimeSpan.FromSeconds(s);
 			var b = new RecoveryBudget();
@@ -1144,6 +1153,53 @@ namespace Rah { static class P {
 			ev.Clear(); tun = true; restarts = 0;
 			var ok4 = Mk(n => true, () => false).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, keepTun: true).Result;
 			Ok("stall: in-tunnel check fails after the restart → TUN removed (TunDown)", ok4 == EngineRecovery.Outcome.TunDown && !tun && ev.Last() == "stop-tun" && !ev.Contains("start-tun"), string.Join(" > ", ev));
+			// ── 0.13.0 kill switch holder: engine death under the hold never opens foreign traffic ──
+			Ok("kill switch plan: hold only while the user wants the connection; failure under a held TUN retries, never races open",
+				KillSwitchPlan.Hold(true, true) && !KillSwitchPlan.Hold(false, true) && !KillSwitchPlan.Hold(true, false)
+				&& KillSwitchPlan.After(true, true) == KillSwitchPlan.AfterFailure.HoldAndRetry
+				&& KillSwitchPlan.After(true, false) == KillSwitchPlan.AfterFailure.RaceOrDisconnect
+				&& KillSwitchPlan.After(false, true) == KillSwitchPlan.AfterFailure.RaceOrDisconnect
+				&& KillSwitchPlan.RetryAfterMs == 30000);
+			ev.Clear(); tun = true; restarts = 0;
+			var hk1 = Mk(n => true, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, holdTun: true).Result;
+			Ok("REPRO kill switch: engine died → TUN held (no stop-tun/start-tun), engine restarted in place, SOCKS + in-TUN check → Recovered",
+				hk1 == EngineRecovery.Outcome.Recovered && tun && !ev.Contains("stop-tun") && !ev.Contains("start-tun") && ev.IndexOf("restart") >= 0 && ev.IndexOf("tun-ok") > ev.IndexOf("socks-ok"), string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var hkRec = Mk(n => false, () => true);
+			var hk2 = hkRec.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, holdTun: true).Result;
+			Ok("REPRO kill switch: engine carries nothing → EngineDown but TUN stays held blocking (no stop-tun, TunDown=false)",
+				hk2 == EngineRecovery.Outcome.EngineDown && tun && !ev.Contains("stop-tun") && !hkRec.TunDown && restarts == EngineRecovery.EngineTries, string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var hkRec3 = Mk(n => true, () => false);
+			var hk3 = hkRec3.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, keepTun: true, holdTun: true).Result;
+			Ok("REPRO kill switch: in-TUN check fails → TunDown outcome but TUN stays held blocking (stall removal overridden)",
+				hk3 == EngineRecovery.Outcome.TunDown && tun && !ev.Contains("stop-tun") && !hkRec3.TunDown, string.Join(" > ", ev));
+			ev.Clear(); tun = true; restarts = 0;
+			var hkFull = new RecoveryBudget(); for (int i = 0; i < RecoveryBudget.Max; i++) hkFull.TryTake(T(i), out _);
+			var hk4 = Mk(n => true, () => true).RunAsync(hkFull, T(10), CancellationToken.None, holdTun: true).Result;
+			Ok("kill switch: cap reached on engine death → nothing restarted, TUN stays held (never removed for the cap)",
+				hk4 == EngineRecovery.Outcome.CapReached && tun && ev.Count == 0, string.Join(" > ", ev));
+			// sing-box itself died: TUN really down → blocker TUN raised FIRST (before restart, before the cap)
+			ev.Clear(); tun = false; restarts = 0;
+			var hk5 = Mk(n => true, () => true).RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, holdTun: true).Result;
+			Ok("REPRO kill switch: sing-box died → blocker TUN raised first, then engine restart under it → Recovered",
+				hk5 == EngineRecovery.Outcome.Recovered && tun && ev.Count > 1 && ev[0] == "start-tun" && ev.IndexOf("restart") > 0 && !ev.Contains("stop-tun"), string.Join(" > ", ev));
+			ev.Clear(); tun = false; restarts = 0;
+			var hkFull2 = new RecoveryBudget(); for (int i = 0; i < RecoveryBudget.Max; i++) hkFull2.TryTake(T(i), out _);
+			var hk6 = Mk(n => true, () => true).RunAsync(hkFull2, T(10), CancellationToken.None, holdTun: true).Result;
+			Ok("kill switch: sing-box died over the cap → blocker TUN still raised first, CapReached, no restart",
+				hk6 == EngineRecovery.Outcome.CapReached && tun && ev.Count == 1 && ev[0] == "start-tun", string.Join(" > ", ev));
+			ev.Clear(); tun = false; restarts = 0;
+			var hkRec7 = Mk(n => true, () => true, async t => { await Task.Yield(); ev.Add("start-tun"); throw new InvalidOperationException("sing-box exited"); });
+			var hk7 = hkRec7.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, holdTun: true).Result;
+			Ok("kill switch: blocker TUN cannot be raised → TunDown with TunDown=true (only then may the caller race/disconnect)",
+				hk7 == EngineRecovery.Outcome.TunDown && !tun && hkRec7.TunDown && !ev.Contains("restart"), string.Join(" > ", ev));
+			// sing-box dies mid-recovery (TUN drops during the SOCKS check): the blocker is raised again on the failure exit
+			ev.Clear(); tun = true; restarts = 0;
+			var hkRec8 = Mk(n => { tun = false; return false; }, () => true);
+			var hk8 = hkRec8.RunAsync(new RecoveryBudget(), T(0), CancellationToken.None, holdTun: true).Result;
+			Ok("REPRO kill switch: TUN dropped mid-recovery → blocker raised again before EngineDown returns (held invariant)",
+				hk8 == EngineRecovery.Outcome.EngineDown && tun && ev.Contains("start-tun") && !ev.Contains("stop-tun") && !hkRec8.TunDown, string.Join(" > ", ev));
 			// ONE limiter: LinkHealth and the engine recovery take from the same RecoveryBudget (was two caps → up to 6 interruptions per 5 min)
 			var lh = new LinkHealth();
 			Ok("REPRO 0.13.0-test2 one shared cap: 2 recoveries + 1 fresh race fill it; a 4th action of either kind is refused",
@@ -1177,7 +1233,7 @@ namespace Rah { static class P {
 				int iR = mf.IndexOf("async Task RecoverEngine(string why, bool stall = false)");
 				Ok("wiring: RecoverEngine runs EngineRecovery with the tunnel's steps and the shared budget", iR > 0 && mf.IndexOf("new EngineRecovery", iR) > iR && mf.Contains("StopTun = () => t.StopTunForRecovery(log)") && mf.Contains("VerifySocks = c => t.EngineSocksPassesAsync(c)")
 					&& mf.Contains("RestartEngine = (n, c) => Task.Run(() => { if (!t.RestartEngineOutside(log, n)) throw")
-					&& mf.Contains("StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c)") && mf.Contains("VerifyTun = c => t.TunPassesAsync(c)") && mf.Contains("rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token, keepTun: stall)") && mf.Contains("RecoveryBudget recBudget => health.Budget;"));
+					&& mf.Contains("StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c)") && mf.Contains("VerifyTun = c => t.TunPassesAsync(c)") && mf.Contains("rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token, keepTun: stall, holdTun: hold)") && mf.Contains("RecoveryBudget recBudget => health.Budget;"));
 				int iOk = mf.IndexOf("if (o == EngineRecovery.Outcome.Recovered)", iR), iOn = mf.IndexOf("SetState(State.On", iR);
 				Ok("wiring: «connected» after a recovery only on Recovered (after both data checks)", iOk > iR && iOn > iOk && mf.IndexOf("SetState(State.Reconnecting", iR) < iOk);
 				int iTd = mf.IndexOf("async Task TeardownAsync("), iCancel = mf.IndexOf("rc?.Cancel()", iTd), iWait = mf.IndexOf("await Task.WhenAny(rt, Task.Delay(15000))", iTd), iTear = mf.IndexOf("t.Teardown(", iTd);
@@ -1216,7 +1272,14 @@ namespace Rah { static class P {
 				Ok("wiring: restart try reaches the engine args (last good endpoint first)", iRs > 0 && eng.Contains("a.Restart(attempt);") && eng.IndexOf("args = EngineRecovery.RestartArgs(args, attempt);", iRs) > iRs
 					&& eng.IndexOf("args = EngineRecovery.RestartArgs(args, attempt);", iRs) < eng.IndexOf("proc = new Proc(Paths.Engine(exe), args, \"aether-\" + Name);", iRs));
 				Ok("wiring: short per-probe SOCKS cap (RTT-based for slow engines) and give-up on a route-cut verdict",
-					mf.Contains("SocksProbeMs = Math.Max(EngineRecovery.SocksProbeMinMs, health.RttProbeTimeoutMs),") && mf.Contains("GiveUp = () => routeVerdictGen == gen,"));
+					mf.Contains("SocksProbeMs = Math.Max(EngineRecovery.SocksProbeMinMs, health.RttProbeTimeoutMs),") && mf.Contains("GiveUp = () => !hold && routeVerdictGen == gen,"));
+				Ok("REPRO wiring: kill switch holder — hold from Methods.KillSwitch, TunHeld probe, failure stays held with slow retry, sing-box death recovers under the hold (no open race)",
+					mf.Contains("bool hold = KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected);")
+					&& mf.Contains("TunUp = () => t.TunHeld,")
+					&& mf.Contains("KillSwitchPlan.After(hold, !rec.TunDown) == KillSwitchPlan.AfterFailure.HoldAndRetry")
+					&& mf.Contains("holdRetryAt = healthClock.Elapsed + TimeSpan.FromMilliseconds(KillSwitchPlan.RetryAfterMs);")
+					&& mf.Contains("if (h == Err.SingBoxDied && KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected) && tunnel.Active != null)")
+					&& eng.Contains("internal bool TunHeld => singBox != null && !singBox.Exited && TunUp();"));
 				Ok("REPRO wiring: in-tunnel check after the recovery is hedged and stops when sing-box is gone (was 3 s check + 500 ms pause in a row)",
 					eng.Contains("=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight, null, ct,")
 					&& eng.Contains("stop: () => { var sb = singBox; return sb == null || sb.Exited; });") && !eng.Contains("if (await PassesDataAsync(3000)) return true;"));

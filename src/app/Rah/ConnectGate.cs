@@ -13,8 +13,8 @@ internal static class ConnectGate
 	internal const string FenixText = "برای «VPN فایرفاکس» اول از تنظیمات وارد حساب فایرفاکس شوید";
 	internal const string GhostText = "برای Ghostunnel اول از تنظیمات وارد حساب شوید";
 	internal const string TorText = "برای این پل Tor اول پل معتبر وارد کنید";
-	internal const string WindscribeText = "برای Windscribe اول کانفیگ WireGuard وارد کنید";
-	internal const string ProtonText = "برای Proton VPN اول کانفیگ WireGuard وارد کنید";
+	internal const string WindscribeText = "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود";
+	internal const string ProtonText = "برای Proton VPN اول از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود";
 
 	internal static string For(Mode m, bool fenixSignedIn, bool ghostSignedIn, string torTransport, string torBridges, int wgCount = 0) => m switch
 	{

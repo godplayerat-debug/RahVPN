@@ -13,10 +13,12 @@ namespace Rah;
 ///
 /// Sign-in rule (owner, 2026-12-27/28): the user signs in with their OWN account on the provider's OFFICIAL site, opened inside RahVPN
 /// (WebView2, WgSiteForm); after that sign-in the user creates the account's WireGuard config with the provider's official web config
-/// generator and RahVPN takes the downloaded .conf from that page. Importing a .conf (file / pasted text) is the fallback. There is
-/// deliberately NO private API, no SRP/password sign-in and no spoofed app header anywhere: this file only parses, validates, ranks and
-/// redacts configs that already arrived by one of those two routes. Windscribe's free plan has no config generator (paid only) → import;
-/// Proton's free plan can download configs, but Proton picks the free server/country.
+/// generator and RahVPN takes the downloaded .conf from that page, stores it and returns to the app ready to connect (item 2: there is
+/// NO manual file/paste import section anywhere). There is deliberately NO private API, no SRP/password sign-in and no spoofed app
+/// header anywhere: this file only parses, validates, ranks and redacts configs captured that way. Windscribe's free plan has NO config
+/// generator (paid Pro / Build-A-Plan only, per Windscribe's own help) so a free Windscribe account cannot feed this method at all —
+/// said plainly in the UI, never worked around with a private API. Proton's free plan can download configs, but Proton picks the
+/// free server/country.
 /// </summary>
 internal static class WgConfig
 {
@@ -46,7 +48,7 @@ internal static class WgConfig
 		{ Id = id; Title = title; Mode = mode; Port = port; OfficialSite = site; GeneratorUrl = gen; Hosts = hosts; CountryKey = id + ".country"; FreeNote = freeNote; }
 		internal static readonly Source Windscribe = new("windscribe", "Windscribe", Mode.Windscribe, WindscribePort, "https://windscribe.com",
 			"https://windscribe.com/myaccount/config-generator#wireguard", new[] { "windscribe.com" },
-			"حساب رایگان Windscribe سازندهٔ کانفیگ ندارد (فقط حساب پولی)؛ کانفیگ .conf را از فایل یا متن وارد کنید");
+			"حساب رایگان Windscribe سازندهٔ کانفیگ ندارد (فقط حساب پولی)؛ برای رایگان «مسیر رایگان رسمی» پایین را بزنید");
 		internal static readonly Source Proton = new("proton", "Proton VPN", Mode.Proton, ProtonPort, "https://protonvpn.com",
 			"https://account.protonvpn.com/downloads#wireguard-configuration", new[] { "protonvpn.com", "proton.me" },
 			"حساب رایگان Proton هم کانفیگ می‌دهد ولی کشور سرور رایگان را خود Proton انتخاب می‌کند");
@@ -65,6 +67,45 @@ internal static class WgConfig
 		if (u.Scheme != "https") return false;
 		string h = u.Host.ToLowerInvariant();
 		return s.Hosts.Any(x => h == x || h.EndsWith("." + x, StringComparison.Ordinal));
+	}
+
+	/// <summary>
+	/// Official FREE Windscribe route (researched 2026-12-30 in Windscribe's own help): the WireGuard/OpenVPN
+	/// config generator is paid-only (Pro / Build-A-Plan) and there is no hosted official proxy for a third-party
+	/// client (standalone SOCKS5 was shut down in 2022; Proxy Gateway runs on the user's own machine on top of
+	/// the official app's tunnel). Free therefore exists only inside Windscribe's own products: the desktop/mobile
+	/// app and the browser extension (proxy for that browser only) — 2 GB/month with no account, 10 GB/month with
+	/// a confirmed email. RahVPN never impersonates that client: no private API, no session/password, no tunnel of
+	/// its own for this route; it only launches the installed official app or opens the official download page.
+	/// Pure logic (candidate paths + pick) so fenixtortest covers it; MainForm does the actual launch.
+	/// </summary>
+	internal static class WindscribeFree
+	{
+		internal const string DownloadUrl = "https://windscribe.com/download";
+		internal const string ChromeExtensionUrl = "https://chromewebstore.google.com/detail/free-vpn-for-chrome-vpn-e/hnmpcagpplmpfojmgmnngilcnanddlhb";
+		internal const string Desc =
+			"رایگان فقط در برنامهٔ رسمی Windscribe و افزونهٔ رسمی مرورگر است: بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت. " +
+			"سازندهٔ کانفیگ فقط برای حساب پولی است و پروکسی رسمی برای برنامهٔ دیگر وجود ندارد؛ راه رمز یا نشست شما را نمی‌بیند و برای این مسیر تونل خودش را بالا نمی‌آورد. " +
+			"افزونه فقط ترافیک همان مرورگر را می‌برد؛ برای کل دستگاه برنامهٔ رسمی را وصل کنید و اول اتصال راه را قطع کنید.";
+		internal enum Route { OpenOfficialApp, DownloadOfficialApp }
+		internal static Route RouteFor(string installedExe) => string.IsNullOrEmpty(installedExe) ? Route.DownloadOfficialApp : Route.OpenOfficialApp;
+		internal static string Button(string installedExe) => RouteFor(installedExe) == Route.OpenOfficialApp
+			? "باز کردن برنامهٔ رسمی Windscribe (رایگان)" : "دانلود برنامهٔ رسمی Windscribe (رایگان)";
+		/// <summary>Where the official Windows app installs (per-machine Program Files, then per-user LocalAppData); empty roots skipped, duplicates removed, order kept.</summary>
+		internal static string[] CandidatePaths(string programFiles, string programFilesX86, string localAppData)
+		{
+			var list = new List<string>();
+			foreach (string root in new[] { programFiles, programFilesX86, localAppData })
+			{
+				if (string.IsNullOrWhiteSpace(root)) continue;
+				string path = root.TrimEnd('\\', '/') + "\\Windscribe\\Windscribe.exe";
+				if (!list.Contains(path)) list.Add(path);
+			}
+			return list.ToArray();
+		}
+		/// <summary>First candidate that exists (exists injected: pure, testable); null = official app not installed.</summary>
+		internal static string PickInstalled(string[] candidates, Func<string, bool> exists) =>
+			(candidates ?? Array.Empty<string>()).FirstOrDefault(c => !string.IsNullOrEmpty(c) && exists != null && exists(c));
 	}
 
 	internal sealed class Peer
@@ -440,9 +481,9 @@ internal static class WgConfig
 	/// <summary>Imported configs summary: count and countries (never a key or a server address).</summary>
 	internal static string ImportSummary(int count, IEnumerable<string> countries)
 	{
-		if (count <= 0) return "هنوز کانفیگی وارد نشده است";
+		if (count <= 0) return "هنوز کانفیگی گرفته نشده است؛ از سایت رسمی بگیرید";
 		var cs = (countries ?? new string[0]).Select(CountryCode).Where(c => c != null).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
-		return count + " کانفیگ وارد شده" + (cs.Count == 0 ? "" : " (" + string.Join("، ", cs) + ")");
+		return count + " کانفیگ آمادهٔ اتصال" + (cs.Count == 0 ? "" : " (" + string.Join("، ", cs) + ")");
 	}
 
 	/// <summary>Country options: auto / fastest + the countries that really have a config; the saved pick always stays in the list.</summary>
@@ -453,7 +494,7 @@ internal static class WgConfig
 			.Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
 		var list = new List<Opt>
 		{
-			new(AutoPick, "خودکار (پیشنهادی)", "بهترین کانفیگ واردشده، هر کشوری"),
+			new(AutoPick, "خودکار (پیشنهادی)", "بهترین کانفیگ گرفته‌شده، هر کشوری"),
 			new(FastestPick, "سریع‌ترین", "کمترین تأخیر اندازه‌گیری‌شده میان کانفیگ‌ها"),
 		};
 		foreach (var cc in codes) { string n = nameOf?.Invoke(cc) ?? cc; list.Add(new Opt(cc, n + " (" + cc + ")", "فقط کانفیگ‌های " + n)); }
@@ -465,13 +506,25 @@ internal static class WgConfig
 	/// <summary>Steps shown in the official-site window: own account on the official page, the provider's own generator, the app takes the file.</summary>
 	internal static string SiteSteps(Source s) =>
 		"۱) در سایت رسمی " + s.Title + " با حساب خودتان وارد شوید (اگر سایت باز نشد، اول RahVPN را با روش دیگری مثل «خودکار» وصل کنید).\n" +
-		"۲) در سازندهٔ کانفیگ WireGuard خود سایت کشور/سرور را انتخاب کنید و دانلود را بزنید؛ RahVPN فایل .conf را خودش برمی‌دارد.\n" +
-		"۳) " + s.FreeNote + ".\n" +
-		"رمز شما در RahVPN ذخیره نمی‌شود؛ فقط کانفیگ رمزگذاری‌شده روی همین کامپیوتر می‌ماند.";
+		"۲) در سازندهٔ کانفیگ WireGuard خود سایت کشور/سرور را انتخاب کنید و دانلود را بزنید؛ RahVPN کانفیگ را خودش می‌گیرد و این پنجره خودش بسته می‌شود.\n" +
+		"۳) " + s.FreeNote + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
+		"رمز شما در RahVPN ذخیره نمی‌شود؛ فقط کانفیگ رمزگذاری‌شده روی همین کامپیوتر می‌ماند. بعد فقط «اتصال» را بزنید.";
+	/// <summary>Google / Apple sign-in inside an embedded web view is blocked by Google/Apple themselves (Android OfficialSitePlan.socialBlocked parity); no UA is spoofed to get around it.</summary>
+	internal static bool SocialBlocked(string url)
+	{
+		if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u) || u.Scheme != "https") return false;
+		string h = u.Host.ToLowerInvariant();
+		return h == "accounts.google.com" || h.EndsWith(".accounts.google.com", StringComparison.Ordinal)
+			|| h == "appleid.apple.com" || h.EndsWith(".appleid.apple.com", StringComparison.Ordinal);
+	}
+	/// <summary>Clear Persian line for a blocked Google/Apple sign-in: own email/password here, or the external-browser button (which cannot hand a config back, so sign-in there only helps if the account then has a password).</summary>
+	internal static string SocialText(Source s) =>
+		"ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز " + s.Title + " همین‌جا وارد شوید؛ " +
+		"اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود.";
 	/// <summary>Log / status line after a captured or imported batch: n = WgStore.Add result (-1 = nothing usable in it).</summary>
 	internal static string ImportedText(Source s, int n, string firstProblem = null) =>
-		n < 0 ? "کانفیگ معتبری در این فایل/متن نبود" + (string.IsNullOrEmpty(firstProblem) ? "" : " (" + firstProblem + ")")
-			: s.Title + ": کانفیگ وارد شد؛ حالا " + n + " کانفیگ ذخیره شده است";
+		n < 0 ? "این دانلود کانفیگ WireGuard معتبری نبود" + (string.IsNullOrEmpty(firstProblem) ? "" : " (" + firstProblem + ")") + "؛ دوباره در سازندهٔ کانفیگ دانلود را بزنید"
+			: s.Title + ": کانفیگ خودش گرفته شد؛ حالا " + n + " کانفیگ آمادهٔ اتصال است؛ فقط «اتصال» را بزنید";
 	/// <summary>First problem of the first unusable text (log-safe: Parse problems never hold a key).</summary>
 	internal static string FirstProblem(Source s, IEnumerable<Import> imports) =>
 		(imports ?? new Import[0]).Select(i => Parse(i.Text, s, i.Name)).Where(r => !r.Ok).Select(r => r.Problems.FirstOrDefault()).FirstOrDefault(p => p != null);

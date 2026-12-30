@@ -63,6 +63,9 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // «مرورگرها»: the :browser process must not run main-process init — killStale would kill the main
+        // connection's engines (same uid) and telemetry/heartbeat belong to the main process only.
+        if (processName().endsWith(":browser")) return
         Err.logDir = java.io.File(filesDir, "logs").apply { val f = java.io.File(this, "app.log"); if (f.length() > 1_000_000) f.delete() }
         // 0.11.2: every error code → telemetry queue (TelClient → /api/v2/events, batched, deduped, offline file); crash handler
         TelClient.init(this)
@@ -73,6 +76,11 @@ class App : Application() {
         bg.scheduleWithFixedDelay({ beat() }, 5, 600, TimeUnit.SECONDS)
         bg.scheduleWithFixedDelay({ try { TelClient.tick(State.remote?.workerUrl ?: Remote.DEFAULT_WORKER) } catch (_: Exception) { } }, 20, 60, TimeUnit.SECONDS)
     }
+
+    private fun processName(): String = try {
+        if (android.os.Build.VERSION.SDK_INT >= 28) android.app.Application.getProcessName()
+        else java.io.File("/proc/self/cmdline").readText().trim('\u0000', ' ', '\n')
+    } catch (_: Exception) { "" }
 
     fun beat() = try {
         Remote.heartbeat(State.remote?.workerUrl ?: Remote.DEFAULT_WORKER, clientId(this), State.status == State.S.On, State.winner)

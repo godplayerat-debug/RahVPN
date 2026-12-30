@@ -33,9 +33,13 @@ $mutants = [ordered]@{
   'portfix-no-fast-fail' = @('eng', 'if (a.PortHeld) throw new InvalidOperationException("engine port held by another program, engine not started");', '')
   # 0.13.0-tunfix (CI 52520540992: engine-kill recovery 57.3 s): short recovery TUN budget, early switch to a running backup, demotion, IPv4 endpoint bypass
   'tunfix-recovery-long-budget' = @('rec', 'internal const int BaseMs = 6000, PsiphonMs = 12000;', 'internal const int BaseMs = 25000, PsiphonMs = 12000;')
-  'tunfix-recovery-psiphon-same' = @('rec', 'internal static int WindowMs(bool psiphon) => psiphon ? PsiphonMs : BaseMs;', 'internal static int WindowMs(bool psiphon) => BaseMs;')
-  'tunfix-eng-recovery-connect-window' = @('eng', 'internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && a.Psiphon);', 'internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, false), 0);')
-  'tunfix-eng-recovery-no-psiphon' = @('eng', 'RecoveryTun.WindowMs(a != null && a.Psiphon);', 'RecoveryTun.WindowMs(false);')
+  'tunfix-recovery-psiphon-same' = @('rec', 'internal static int WindowMs(bool slowPath) => slowPath ? PsiphonMs : BaseMs;', 'internal static int WindowMs(bool slowPath) => BaseMs;')
+  'tunfix-eng-recovery-connect-window' = @('eng', 'internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && (a.Psiphon || a.Outline));', 'internal static int RecoveryTunWindowMs(Candidate a) => a == null ? PostTun.BaseMs : PostTun.WindowMs(PostTun.FloorMs(a.Psiphon, false), 0);')
+  'tunfix-eng-recovery-no-psiphon' = @('eng', 'RecoveryTun.WindowMs(a != null && (a.Psiphon || a.Outline));', 'RecoveryTun.WindowMs(false);')
+  'outline-trace-cap-150' = @('rec', 'internal static int TraceCapSec(bool hybrid) => hybrid ? 150 : 180;', 'internal static int TraceCapSec(bool hybrid) => 150;')
+  'outline-ready-cap-short' = @('rec', 'internal static int ReadyCapSec(bool hybrid) => hybrid ? 130 : 110;', 'internal static int ReadyCapSec(bool hybrid) => hybrid ? 130 : 60;')
+  'outline-recovery-socks-no-floor' = @('rec', 'internal static int SocksWaitMsFor(int baseMs, bool outline) => outline ? Math.Max(baseMs, OutlineSocksWaitMs) : baseMs;', 'internal static int SocksWaitMsFor(int baseMs, bool outline) => baseMs;')
+  'outline-eng-trace-hardcoded' = @('eng', 'while (sw.Elapsed.TotalSeconds < OutlineBudget.TraceCapSec(Hybrid))', 'while (sw.Elapsed.TotalSeconds < 150)')
   'tunfix-mf-no-demote' = @('mf', 'if (o == EngineRecovery.Outcome.TunDown) Tunnel.DemoteAfterDataFail(a, Tunnel.LastRaceSize > 1, NetWatch.UplinkId, log);', '')
   'tunfix-eng-no-v4-bypass' = @('eng', 'c.V4Bypass()); // 0.13.0-tunfix', 'null); // 0.13.0-tunfix')
   'tunfix-eng-v4-bypass-no-bpb' = @('eng', 'all.Add(SingBoxConfig.EngineV4Bypass(a, eps));', 'all.Add(SingBoxConfig.EngineV4Bypass(a, null));')
@@ -114,9 +118,25 @@ $mutants = [ordered]@{
   'recovery-single-engine-try' = @('rec', 'for (int i = 0; i < EngineTries && !socks && !(GiveUp?.Invoke() ?? false); i++)', 'for (int i = 0; i < 1 && !socks && !(GiveUp?.Invoke() ?? false); i++)')
   'recovery-no-engine-backoff' = @('rec', 'if (i > 0) await Delay(BackoffMs[Math.Min(i - 1, BackoffMs.Length - 1)], ct).ConfigureAwait(false);', '')
   'recovery-no-tun-check' = @('rec', '		if (tun) return Outcome.Recovered;', '		return Outcome.Recovered;')
-  'recovery-tun-fail-keeps-tun' = @('rec', ('		if (tun) return Outcome.Recovered;' + "`n" + '		await StopTun().ConfigureAwait(false);'), '		if (tun) return Outcome.Recovered;')
+  'recovery-tun-fail-keeps-tun' = @('rec', ('		await StopTun().ConfigureAwait(false);' + "`n" + '		TunDown = true;' + "`n" + '		Log?.Invoke("no data through the TUN'), ('		TunDown = true;' + "`n" + '		Log?.Invoke("no data through the TUN'))  # kill switch holder: non-hold TUN-fail removal only
   'recovery-tun-after-cancel' = @('rec', ('		ct.ThrowIfCancellationRequested();' + "`n" + '		bool tun = false;'), '		bool tun = false;')
   'recovery-socks-error-counts-ok' = @('rec', 'catch (Exception) { return false; } // a probe that failed', 'catch (Exception) { return true; } // a probe that failed')
+  # 0.13.0 kill switch holder: engine death / failure / cap under the hold never opens foreign traffic
+  'killswitch-hold-ignored' = @('rec', 'if (keepTun || holdTun)', 'if (keepTun)')
+  'killswitch-hold-without-want' = @('rec', 'internal static bool Hold(bool killSwitch, bool wantConnected) => killSwitch && wantConnected;', 'internal static bool Hold(bool killSwitch, bool wantConnected) => killSwitch;')
+  'killswitch-hold-when-off' = @('rec', 'internal static bool Hold(bool killSwitch, bool wantConnected) => killSwitch && wantConnected;', 'internal static bool Hold(bool killSwitch, bool wantConnected) => wantConnected;')
+  'killswitch-failure-races-open' = @('rec', 'internal static AfterFailure After(bool hold, bool tunHeld) => hold && tunHeld ? AfterFailure.HoldAndRetry : AfterFailure.RaceOrDisconnect;', 'internal static AfterFailure After(bool hold, bool tunHeld) => AfterFailure.RaceOrDisconnect;')
+  'killswitch-failure-holds-without-tun' = @('rec', 'internal static AfterFailure After(bool hold, bool tunHeld) => hold && tunHeld ? AfterFailure.HoldAndRetry : AfterFailure.RaceOrDisconnect;', 'internal static AfterFailure After(bool hold, bool tunHeld) => hold ? AfterFailure.HoldAndRetry : AfterFailure.RaceOrDisconnect;')
+  'killswitch-retry-instant' = @('rec', 'internal const int RetryAfterMs = 30000;', 'internal const int RetryAfterMs = 0;')
+  'killswitch-socks-fail-removes-tun' = @('rec', 'if (holdTun) { await EnsureBlockerAsync(ct).ConfigureAwait(false); Log?.Invoke("kill switch: the restarted engine carries no data', 'if (holdTun) { await StopTun().ConfigureAwait(false); TunDown = true; Log?.Invoke("kill switch: the restarted engine carries no data')
+  'killswitch-tun-fail-removes-tun' = @('rec', 'if (holdTun) { await EnsureBlockerAsync(ct).ConfigureAwait(false); Log?.Invoke("kill switch: no data through the TUN', 'if (holdTun) { await StopTun().ConfigureAwait(false); TunDown = true; Log?.Invoke("kill switch: no data through the TUN')
+  'killswitch-blocker-not-raised' = @('rec', 'if (holdTun && !await EnsureBlockerAsync(ct).ConfigureAwait(false)) return Outcome.TunDown;', '')
+  'killswitch-blocker-assumes-up' = @('rec', 'if (TunUp == null || TunUp()) { TunDown = false; return true; }', 'if (true) { TunDown = false; return true; }')
+  'killswitch-blocker-fail-hidden' = @('rec', 'catch (Exception ex) { TunDown = true; Log?.Invoke("kill switch: blocker TUN could not be raised (" + ex.Message + ")"); return false; }', 'catch (Exception ex) { TunDown = false; Log?.Invoke("kill switch: blocker TUN could not be raised (" + ex.Message + ")"); return true; }')
+  'killswitch-mf-hold-not-wired' = @('mf', 'rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token, keepTun: stall, holdTun: hold)', 'rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token, keepTun: stall)')
+  'killswitch-mf-failure-races' = @('mf', 'KillSwitchPlan.After(hold, !rec.TunDown) == KillSwitchPlan.AfterFailure.HoldAndRetry', 'false')
+  'killswitch-mf-singbox-races' = @('mf', 'if (h == Err.SingBoxDied && KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected) && tunnel.Active != null)', 'if (false)')
+  'killswitch-eng-tunheld-always' = @('eng', 'internal bool TunHeld => singBox != null && !singBox.Exited && TunUp();', 'internal bool TunHeld => true;')
   # 0.12.0-test fast recovery (owner request 2026-12-20): no backoff on the first two recoveries, short retry backoff, last good endpoint first,
   # hedged SOCKS check with a hard per-probe cap, give up on a route-cut verdict
   # 0.12.0-e203c

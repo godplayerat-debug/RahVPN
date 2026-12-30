@@ -72,7 +72,7 @@ $mutants = [ordered]@{
   'history-kept-forever' = @('fc', 'd.Where(kv => now - kv.Value.LastSeen <= (long)HistoryKeep.TotalSeconds)', 'd.Where(kv => true)')
   'stage2-order-ignores-history' = @('fc', 'reached.Where(x => handshakeMs(x) >= 0).OrderByDescending(bonus).ThenBy(handshakeMs)', 'reached.Where(x => handshakeMs(x) >= 0).OrderBy(handshakeMs)')
   'stage2-includes-unreachable' = @('fc', 'reached.Where(x => handshakeMs(x) >= 0).OrderByDescending(bonus)', 'reached.OrderByDescending(bonus)')
-  'score-ignores-download' = @('fc', 'double dl = bytes >= RaceJudge.BwBytes && dlMs > 0 ? dlMs : 3000 + (bytes > 0 ? 0 : 1000);', 'double dl = 0;')
+  'score-ignores-download' = @('fc', 'double dl = bytes > 0 && dlMs > 0 ? Math.Min(6000, Math.Max(dlMs, (double)RaceJudge.BwBytes * dlMs / bytes)) : 7000;', 'double dl = 0;')
   'score-ignores-bonus' = @('fc', '		return delayMs + dl - bonus;', '		return delayMs + dl;')
   # scan runtime
   'fetch-no-mirror-race' = @('fc', 'internal const int MirrorStaggerMs = 1500;', 'internal const int MirrorStaggerMs = 0;')

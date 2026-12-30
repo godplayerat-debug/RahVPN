@@ -19,6 +19,9 @@ import kotlin.concurrent.thread
 /**
  * سرویس VPN: مسابقهٔ روش‌های Aether، سپس TUN سراسری (IPv4 + IPv6) → hev-socks5-tunnel → SOCKS برنده.
  * خود برنامه (و پروسه‌های aether) با addDisallowedApplication از تونل مستثنا هستند.
+ * 0.13.0 kill switch holder: once a TUN is up and the user still wants the connection, the TUN is held fail-closed
+ * through engine death, the reconnect race and a failed race (KillSwitchPlan) — foreign traffic never goes direct
+ * with the real IP, Iran stays direct, and only a user stop / system revoke opens traffic.
  */
 class RahVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
@@ -28,6 +31,8 @@ class RahVpnService : VpnService() {
     @Volatile private var gen = 0
     /** 0.11.2: false after the user pressed stop/cancel (or a coded failure); a teardown while true and with no recent code = silent drop (E310). */
     @Volatile private var userWanted = false   // هر اتصال/قطع یک نسل جدید؛ کارهای نسل قبلی لغو می‌شوند
+    /** 0.13.0: pre-connect exit IP of a foreign VPN that was already up (ForeignVpnPlan.splitBaseline); null = none/unknown. Never the real IP. */
+    @Volatile private var foreignExitIp: String? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -41,7 +46,10 @@ class RahVpnService : VpnService() {
                 if (intent.action == ACTION_CONNECT) { autoAttempts = 0; lastAutoAt = 0 }   // اتصال دستی کاربر = بودجهٔ تازه
                 foreground("در حال اتصال…")
                 val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0))) { Mode.Auto }
-                userWanted = false; teardown(null); userWanted = true
+                // kill switch holder: a reconnect / method switch while a TUN is up holds it blocking through the race
+                val hold = KillSwitchPlan.hold(tun != null, userWanted = true)
+                userWanted = false; teardown(null, keepTun = hold); userWanted = true
+                if (hold) State.log("kill switch: TUN نگه داشته شد (ترافیک خارجی بسته، ایران مستقیم)؛ مسابقه زیر آن انجام می‌شود")
                 val my = ++gen
                 thread(name = "connect") { connect(mode, my) }
             }
@@ -50,14 +58,27 @@ class RahVpnService : VpnService() {
     }
 
     private fun connect(mode: Mode, my: Int) {
-        // سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر
-        val t0 = System.currentTimeMillis()
+        // سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر؛ در تلاش دوبارهٔ زیر TUN نگه‌داشته‌شده تازه می‌شود
+        var t0 = System.currentTimeMillis()
         val timedOut = { System.currentTimeMillis() - t0 > 240_000 }
         val cancelled = { my != gen || timedOut() }
+        // kill switch holder: a TUN held from the previous connection stays blocking through this race
+        val holding = KillSwitchPlan.hold(tun != null, userWanted)
         State.error = null
         if (!waitForNetwork(my)) return
-        State.set(State.S.Connecting, "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…")
+        State.set(State.S.Connecting, if (holding) "kill switch: تونل نگه داشته شده؛ همهٔ روش‌ها هم‌زمان امتحان می‌شوند…" else "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…")
         State.log("نسخهٔ برنامه: $VERSION+${BuildConfig.GIT_SHA} • اندروید ${Build.VERSION.RELEASE} • ${Build.SUPPORTED_ABIS.firstOrNull()}")
+        // 0.13.0 foreign VPN already up (ExpressVPN/Firefox VPN…): name it before the race and keep its exit as the foreign
+        // baseline, separate from the real IP. The race may dial through it; RahVPN's TUN revokes it (one VpnService rule),
+        // so a method that only worked through it will show NoData instead of a false «connected» on its exit.
+        foreignExitIp = null
+        // under the hold our own TUN is the VPN network: the foreign-VPN detector must not report ourselves
+        if (!holding) NetWatch.foreignVpn(this)?.let { fv ->
+            State.log("⚠ VPN خارجی ($fv) از قبل فعال است؛ خروجی پیش از اتصال از آن است، نه IP واقعی شما — با بالا آمدن RahVPN آن VPN قطع می‌شود؛ برای نتیجهٔ درست اول آن را ببندید")
+            val bl = NetWatch.foreignBaseline()
+            foreignExitIp = ForeignVpnPlan.splitBaseline(bl?.ip?.takeIf { it.isNotEmpty() }, fv).second
+            State.log("خروجی پایهٔ VPN خارجی: ${bl?.loc ?: "؟"}/${bl?.colo ?: "؟"}" + if (foreignExitIp == null) " (سنجیده نشد)" else "")
+        }
         // killStale داخل Candidate.race انجام و لاگ می‌شود؛ این‌جا تکرار نمی‌شود
         val region = if (mode == Mode.Psiphon) App.prefs(this).getString("psiphonRegion", "")?.takeIf { it.isNotEmpty() } else null
         if (region != null) State.log("کشور سایفون: ${MainActivity.regionName(region)}")
@@ -73,15 +94,39 @@ class RahVpnService : VpnService() {
             val o = Methods.find(sec.options, opts.pick(sec.key))
             State.log("${sec.title}: ${o.title}" + if (o.id == "psiphon" || o.id == "race" || o.id == "auto") " • کشور Psiphon: " + (opts.region(sec.regionKey)?.let { MainActivity.regionName(it) } ?: "خودکار") else "")
         }
-        val w = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled)
-        if (my == gen && timedOut()) { w?.dispose(); Candidate.freshScan = true; fail(my, Err.note(Err.Timeout, "۴ دقیقه")); return }
-        if (cancelled()) { w?.dispose(); return }
-        if (w == null) { Candidate.freshScan = true; fail(my, "[${Err.RaceFailed}] هیچ روشی وصل نشد. لاگ‌ها: ${File(filesDir, "logs").path}"); return }
-        val split = Split.load(this)
+        var picked: Candidate? = null
+        var split = Split.load(this)
+        while (true) {
+            val raced = Candidate.race(this, mode, region, opts, { State.log(it) }, cancelled)
+            if (my != gen) { raced?.dispose(); return }
+            if (raced == null || timedOut()) {
+                raced?.dispose(); Candidate.freshScan = true
+                val msg = if (timedOut()) Err.note(Err.Timeout, "۴ دقیقه")
+                    else "[${Err.RaceFailed}] هیچ روشی وصل نشد. لاگ‌ها: ${File(filesDir, "logs").path}"
+                // kill switch holder: a failed race under the held TUN retries under it (fast budget, then slow
+                // retry in fail()); traffic never opens between attempts. No held TUN = the old fail-to-Off.
+                if (holding && autoAttempts < 3) {
+                    autoAttempts++; lastAutoAt = System.currentTimeMillis()
+                    State.log("$msg — kill switch: TUN مسدود می‌ماند؛ تلاش دوباره تا ۶۰ ثانیه دیگر (تلاش $autoAttempts از ۳)…")
+                    State.set(State.S.NoData, "kill switch: تونل نگه داشته شده، داده رد نمی‌کند")
+                    foreground("kill switch: ترافیک خارجی بسته است")
+                    var waited = 0L
+                    while (my == gen && waited < 60_000) { Thread.sleep(1000); waited += 1000 }
+                    if (my != gen) return
+                    t0 = System.currentTimeMillis()
+                    continue
+                }
+                fail(my, msg); return
+            }
+            picked = raced
+            break
+        }
+        val winner = picked!!
+        split = Split.load(this)
         synchronized(this) {
-            if (cancelled()) { w.dispose(); return }
-            active = w
-            State.log("برنده: ${w.name} (${w.title}) — راه‌اندازی تونل سراسری…")
+            if (cancelled()) { winner.dispose(); return }
+            active = winner
+            State.log("برنده: ${winner.name} (${winner.title}) — راه‌اندازی تونل سراسری…")
             try {
                 val b = Builder()
                     .setSession(getString(R.string.app_name)).setMtu(1500).setBlocking(false)
@@ -96,10 +141,17 @@ class RahVpnService : VpnService() {
                 // با جداسازی سایت‌ها یا ایران‌مستقیم، DNS به MapDNS داخل hev می‌رود تا نام دامنه به پراکسی جلویی برسد
                 // (وگرنه .ir و aparat.com/filimo.com فقط با IP مستقیم می‌رفتند و DNS تونلی CDN خارجی می‌داد)
                 b.addDnsServer(if (domainSplit) Split.MAPDNS_ADDR else "1.1.1.1")
+                // kill switch holder swap: establish() replaces the held TUN; between it and the hev restart the new
+                // TUN blackholes (fail-closed), and the old fd/proxy close only after the new TUN exists. If establish
+                // throws, the held TUN is untouched and keeps blocking.
+                val oldTun = tun; val oldProxy = proxy
                 val fd = b.establish() ?: throw Exception("مجوز VPN داده نشده")
                 tun = fd
-                var socksPort = w.port
-                if (domainSplit) { val p = SplitProxy(w.port, split, irDirect, Split.loadIranDomains(this)).start(); proxy = p; socksPort = p.port }
+                if (hevRunning) { try { TProxyService.TProxyStopService() } catch (_: Throwable) { }; hevRunning = false }
+                if (oldTun != null && oldTun !== fd) try { oldTun.close() } catch (_: Exception) { }
+                var socksPort = winner.port
+                if (domainSplit) { val p = SplitProxy(winner.port, split, irDirect, Split.loadIranDomains(this)).start(); proxy = p; socksPort = p.port } else proxy = null
+                oldProxy?.close()
                 val cfg = File(cacheDir, "hev.yml")
                 cfg.writeText("tunnel:\n  mtu: 1500\nsocks5:\n  port: $socksPort\n  address: 127.0.0.1\n  udp: 'udp'\n" +
                     (if (domainSplit) Split.hevMapDns() else "") + "misc:\n  task-stack-size: 81920\n  log-level: warn\n")
@@ -110,6 +162,7 @@ class RahVpnService : VpnService() {
         }
         // تصمیم کاربر: «متصل» به‌محض بالا آمدن TUN؛ آزمون داده بعدش اگر رد شد NoData قرمز
         // (تونل بالا می‌ماند و نگهبان با برگشت داده دوباره On می‌کند).
+        val w = winner
         State.socksPort = w.port
         State.exitIp = w.trace?.ip; State.exitLoc = w.trace?.loc; State.ping = -1
         State.set(State.S.On, "روش ${w.name} • ${w.tookMs / 1000} ثانیه", w.title, w.name)
@@ -156,9 +209,10 @@ class RahVpnService : VpnService() {
             // قطع فقط با دو بررسی پیاپیِ «موتور مرده + داده رد نمی‌شود»؛ یک نمونهٔ لحظه‌ای اتصال سالم را نمی‌بندد
             deadEngine = Plan.deadEngineStreak(deadEngine, w.engineAlive, okData)
             if (deadEngine >= 2) {
+                GhostNet.markDead(w.ghostServerId, "موتور مرد و داده رد نشد")
                 if (tryAutoReconnect(mode, my, 6, Err.note(Err.EngineDied, w.name))) return
-                synchronized(this) { if (my != gen) return; userWanted = false; teardown(Err.note(Err.EngineDied, w.name) + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید") }
-                stopForegroundCompat(); stopSelf(); return
+                // kill switch holder: budget spent is not a disconnect — TUN stays blocking, slow retry (fail())
+                fail(my, Err.note(Err.EngineDied, w.name)); return
             }
             if (okData) {
                 if (State.status == State.S.NoData) {
@@ -184,6 +238,7 @@ class RahVpnService : VpnService() {
             }
             if (dead >= 3 && !dropNoted) {
                 dropNoted = true; dropAt = System.currentTimeMillis() - 10_000
+                GhostNet.markDead(w.ghostServerId, "E301: تونل داده رد نمی‌کند")
                 State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — اگر برنگردد، راه خودش دوباره مسابقه می‌دهد")
                 DropDiag.start(this, w.port) { State.log(it) }
                 thread(isDaemon = true) { if (!TelClient.dnsWorks()) TelClient.report(TelCodes.DnsFail, "system resolver via VPN, 3 s") } // 0.11.2: E314
@@ -206,7 +261,7 @@ class RahVpnService : VpnService() {
         if (try { !TProxyService.TProxyIsRunning() } catch (_: Throwable) { false }) return null
         val px = proxy
         val t = Trace.viaSocks(Plan.verifyTracePort(w.port, px?.port), timeoutMs)
-        val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip)
+        val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip, foreignExitIp)
         val moved = statsBefore == null ||
             Plan.tunTrafficMoved(statsBefore, try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null })
         return if (Plan.tunProofAccepted(netTrace = netTrace, viaVpnNetwork = moved, traceAccepted = accepted)) t else null
@@ -302,33 +357,58 @@ class RahVpnService : VpnService() {
     private fun tryAutoReconnect(mode: Mode, my: Int, deadStreak: Int, why: String): Boolean {
         if (my != gen || !userWanted) return false
         val now = System.currentTimeMillis()
-        if (!Plan.autoReconnect(deadStreak, autoAttempts, if (lastAutoAt == 0L) Long.MAX_VALUE / 2 else now - lastAutoAt)) return false
-        autoAttempts++; lastAutoAt = now
-        State.log("$why — اتصال دوبارهٔ خودکار (تلاش $autoAttempts از ۳)…")
+        val since = if (lastAutoAt == 0L) Long.MAX_VALUE / 2 else now - lastAutoAt
+        // kill switch holder: after the fast budget, one slow retry every HOLD_RETRY_MS under the held TUN
+        if (!KillSwitchPlan.retryDue(deadStreak, autoAttempts, since)) return false
+        autoAttempts = KillSwitchPlan.nextAttempts(autoAttempts, since); lastAutoAt = now
+        State.log("$why — اتصال دوبارهٔ خودکار زیر TUN نگه‌داشته‌شده (تلاش $autoAttempts از ۳)…")
         reconnect(this, mode)
         return true
     }
 
     private fun fail(my: Int, msg: String) {
         if (my != gen) return
-        userWanted = false
         State.log("خطا: $msg")
-        teardown(null)
         State.error = if (msg.length > 90) msg.substring(0, 90) + "…" else msg
+        // kill switch holder: with a TUN up the failure stays fail-closed (NoData, foreign closed, Iran direct)
+        // and a slow retry races again under the held TUN; only the user stop opens traffic. No TUN = old Off path.
+        if (KillSwitchPlan.afterFail(KillSwitchPlan.hold(tun != null, userWanted)) == KillSwitchPlan.AfterFail.KeepHolding) {
+            State.set(State.S.NoData, "kill switch: تونل نگه داشته شده، داده رد نمی‌کند")
+            foreground("kill switch: ترافیک خارجی بسته است")
+            State.log("kill switch: TUN مسدود می‌ماند (ترافیک خارجی بسته، ایران مستقیم)؛ تلاش خودکار بعدی تا ${KillSwitchPlan.HOLD_RETRY_MS / 60000} دقیقه دیگر — برای باز شدن اینترنت «قطع» را بزنید")
+            val mode = Mode.values().getOrElse(App.prefs(this).getInt("mode", 0)) { Mode.Auto }
+            thread(isDaemon = true, name = "killswitch-retry") {
+                var waited = 0L
+                while (my == gen && userWanted && waited < KillSwitchPlan.HOLD_RETRY_MS) { Thread.sleep(1000); waited += 1000 }
+                if (my == gen && userWanted && tun != null) { autoAttempts = 0; lastAutoAt = 0; reconnect(this, mode) }
+            }
+            return
+        }
+        userWanted = false
+        teardown(null)
         State.set(State.S.Off, "وصل نشد")
         stopForegroundCompat(); stopSelf()
     }
 
-    @Synchronized private fun teardown(msg: String?, why: String = "teardown") {
+    /**
+     * keepTun (kill switch holder): the TUN, hev and SplitProxy stay up blocking (foreign → the dead engine,
+     * Iran direct) while the old candidate/engines are cleaned for the next race under it. Full teardown
+     * (user stop / revoke / destroy) is the only path that opens traffic.
+     */
+    @Synchronized private fun teardown(msg: String?, why: String = "teardown", keepTun: Boolean = false) {
         gen++
-        val nowS = System.currentTimeMillis() / 1000; val up = TelClient.session.connectedFor(nowS)
-        TelClient.session.ended(userWanted, nowS)?.let { TelClient.report(it, why, if (up >= 0) up * 1000 else -1) }
-        State.socksPort = null; State.ping = -1; State.exitIp = null; State.exitLoc = null
+        if (!keepTun) {
+            val nowS = System.currentTimeMillis() / 1000; val up = TelClient.session.connectedFor(nowS)
+            TelClient.session.ended(userWanted, nowS)?.let { TelClient.report(it, why, if (up >= 0) up * 1000 else -1) }
+        }
+        State.socksPort = null; State.ping = -1; State.exitIp = null; State.exitLoc = null; foreignExitIp = null
         netCb?.let { try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } catch (_: Exception) { } }; netCb = null
-        if (hevRunning) { try { TProxyService.TProxyStopService() } catch (_: Throwable) { }; hevRunning = false }
-        proxy?.close(); proxy = null
-        try { tun?.close() } catch (_: Exception) { }
-        tun = null
+        if (!keepTun) {
+            if (hevRunning) { try { TProxyService.TProxyStopService() } catch (_: Throwable) { }; hevRunning = false }
+            proxy?.close(); proxy = null
+            try { tun?.close() } catch (_: Exception) { }
+            tun = null
+        }
         active?.stopGracefully(); active = null
         // هر موتور جامانده (حتی از نسل قبلی که هنوز در مسابقه بود) — تا اتصال دوباره پورت/پوشهٔ قفل‌شده نبیند
         val n = Candidate.killStale(this)

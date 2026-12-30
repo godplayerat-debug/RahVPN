@@ -125,7 +125,7 @@ class OfficialSiteActivity : Activity() {
         web.setDownloadListener { url, userAgent, contentDisposition, mime, _ ->
             if (OfficialSitePlan.importableDownload(site, url, contentDisposition, mime))
                 downloadConfig(url, userAgent, OfficialSitePlan.fileNameOf(url, contentDisposition))
-            else toast("فقط فایل کانفیگ WireGuard (.conf) از سایت رسمی وارد راه می‌شود")
+            else toast("فقط کانفیگ WireGuard (.conf) از سایت رسمی خودش گرفته می‌شود")
         }
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -191,9 +191,9 @@ class OfficialSiteActivity : Activity() {
                     if (!WgConfigPlan.parse(text, source, fileName, "").ok)
                         throw IllegalStateException("این فایل کانفیگ WireGuard معتبر نبود")
                     val total = WgStore.addImportsDetailed(app, source, listOf(imp))
-                    ok = true; msg = "کانفیگ ${site.title} وارد شد؛ حالا $total کانفیگ ذخیره شده است. فقط «اتصال» را بزنید"
+                    ok = true; msg = OfficialSitePlan.readyMessage(site, total)
                 } finally { c.disconnect() }
-            } catch (e: Exception) { msg = "گرفتن کانفیگ نشد: ${e.message}؛ دوباره دانلود را بزنید یا فایل را دستی وارد کنید" }
+            } catch (e: Exception) { msg = OfficialSitePlan.configFailedMessage(e.message) }
             ui.post {
                 if (ok) { State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد"); toast(msg!!); finish() }
                 else { done = false; toast(msg!!) }

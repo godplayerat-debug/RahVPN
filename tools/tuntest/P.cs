@@ -194,13 +194,82 @@ namespace Rah { static class P {
 				&& RoutePlan.HybridUpstream("ghost", null, true).GhostPort == RoutePlan.HybridUpGhostPort
 				&& RoutePlan.HybridWarps("ghost", null, true, true, true)[0].GhostPort == RoutePlan.HybridGhostWarpXrayPort);
 			var tv = new TunVerify { Path = TunPath.Tor };
-			Is("Tor needs >=2 answered probes", tv.MinAnswers == 2 && new TunVerify { Path = TunPath.ForeignExit }.MinAnswers == 1);
+			Is("all paths need >=2 accepted probes", TunVerify.MinAnswers == 2);
 			tv.HostCounts["www.cloudflare.com"] = (9, 10); tv.HostCounts["www.gstatic.com"] = (0, 10); tv.LastError["www.gstatic.com"] = "timeout";
 			Is("per-host answered/total in summary", tv.Summary().Contains("www.cloudflare.com: 9/10") && tv.HostSummary().Contains("www.gstatic.com: 0/10 (timeout)"));
 			string sbSrc = Src("src/app/Rah/SingBoxConfig.cs");
 			Is("hijack-dns only protocol dns on port 53 after sniff", sbSrc.Contains("{{sniff}},") && sbSrc.Contains("{ \"protocol\": \"dns\", \"port\": 53, \"action\": \"hijack-dns\" }")
 				&& sbSrc.IndexOf("{{sniff}},") < sbSrc.IndexOf("{ \"protocol\": \"dns\", \"port\": 53, \"action\": \"hijack-dns\" }"));
 			Ok("no answer fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,null,-1,-1), false);
+		}
+
+		Console.WriteLine("── 0.13.0 foreign VPN detector + baseline split (ExpressVPN / Firefox VPN already up) ──");
+		{
+			bool F(string n, string d, string t = "Ethernet", bool up = true, bool addr = true) => ForeignVpn.IsForeign(n, d, t, up, addr);
+			Is("foreign: ExpressVPN Lightway adapter detected", F("ExpressVPN Lightway", "ExpressVPN Lightway Driver") && F("ExpressVPN", "") && F("Lightway", ""));
+			Is("foreign: Mozilla/Firefox VPN WireGuard adapter detected", F("Mozilla VPN", "WireGuard Tunnel") && F("Firefox VPN", "Wintun Userspace Tunnel") && F("Mozilla VPN", "") && F("Firefox VPN", ""));
+			Is("foreign: generic WireGuard / OpenVPN TAP / Wintun / WAN Miniport VPN detected",
+				F("wg0", "WireGuard Tunnel") && F("OpenVPN TAP-Windows6", "TAP-Windows Adapter V9") && F("sing-tun", "Wintun Userspace Tunnel")
+				&& F("VPN Connection", "WAN Miniport (IKEv2)", "Ppp") && F("Tailscale", "Tailscale Tunnel") && F("CloudflareWARP", "Wintun Userspace Tunnel"));
+			Is("foreign: generic up Tunnel interface with an address detected", F("tun0", "Some Tunnel", "Tunnel"));
+			Is("foreign: RahVPN's own TUN is never foreign", !F("RahVPN", "Wintun Userspace Tunnel") && !F("RahVPN-2", "RahVPN Tunnel", "Tunnel"));
+			Is("foreign: physical Wi-Fi/Ethernet are not VPNs", !F("Wi-Fi", "Intel(R) Wi-Fi 6 AX201 160MHz", "Wireless80211") && !F("Ethernet", "Realtek PCIe GbE Family Controller"));
+			Is("foreign: PPPoE (the user's own line) is not a VPN", !F("Broadband Connection", "WAN Miniport (PPPOE)", "Ppp"));
+			Is("foreign: Teredo/ISATAP pseudo-interfaces and host-only virtual adapters are not VPNs",
+				!F("Teredo Tunneling Pseudo-Interface", "Teredo Tunneling Pseudo-Interface", "Tunnel")
+				&& !F("vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter") && !F("VMware Network Adapter VMnet8", "VMware Virtual Ethernet Adapter"));
+			Is("foreign: a down or address-less VPN adapter is not active", !F("Mozilla VPN", "WireGuard Tunnel", "Ethernet", up: false) && !F("ExpressVPN Lightway", "ExpressVPN Lightway Driver", "Ethernet", addr: false));
+			var ads = new List<ForeignVpn.Adapter> {
+				new ForeignVpn.Adapter { Name = "Wi-Fi", Description = "Intel(R) Wi-Fi 6 AX201", Type = "Wireless80211", Up = true, HasAddress = true },
+				new ForeignVpn.Adapter { Name = "RahVPN", Description = "Wintun Userspace Tunnel", Type = "Ethernet", Up = true, HasAddress = true },
+				new ForeignVpn.Adapter { Name = "ExpressVPN Lightway", Description = "ExpressVPN Lightway Driver", Type = "Ethernet", Up = true, HasAddress = true } };
+			Is("foreign: Detect names the foreign VPN, skipping physical + own TUN", ForeignVpn.Detect(ads) == "ExpressVPN Lightway");
+			Is("foreign: Detect is null with only physical + own TUN", ForeignVpn.Detect(ads.Take(2)) == null && ForeignVpn.Detect(null) == null);
+			// baseline split: the same measurement is the real IP only with no foreign VPN up
+			var measured = T("104.28.9.9", "NL", "AMS");
+			var blReal = Baseline.Of(measured, null); var blForeign = Baseline.Of(measured, "ExpressVPN Lightway");
+			Is("baseline: no foreign VPN -> measured exit is the real IP", blReal.Real == measured && blReal.ForeignExit == null && blReal.ForeignName == null);
+			Is("baseline: foreign VPN up -> measured exit is its exit, real IP unknown (never conflated)",
+				blForeign.Real == null && blForeign.ForeignExit == measured && blForeign.ForeignName == "ExpressVPN Lightway");
+			Is("baseline: failed measurement stays unknown either way", Baseline.Of(null, "Mozilla VPN").Real == null && Baseline.Of(null, "Mozilla VPN").ForeignExit == null && Baseline.Of(null, null).Real == null);
+			// judge: exit == foreign baseline = bypass through that VPN, for every foreign-exit path (was: «your real IP» / false pass)
+			var raceX = T("185.10.20.30", "DE", "MUC"); var fx = measured;
+			Ok("foreign bypass: Psiphon exit = foreign baseline fails (was accepted as not-your-IP)", TunCheck.Judge(TunPath.Psiphon, true, false, raceX, null, fx, 0, 0, fx), false);
+			Ok("foreign bypass: ForeignExit exit = foreign baseline fails even with engine counter", TunCheck.Judge(TunPath.ForeignExit, true, false, raceX, null, fx, 3, 7, fx), false);
+			Ok("foreign bypass: NAT64 exit = foreign baseline fails even with engine counter", TunCheck.Judge(TunPath.Engine, true, true, raceX, null, fx, 3, 7, fx), false);
+			Ok("foreign bypass: Warp exit = foreign baseline (warp=off) fails", TunCheck.Judge(TunPath.Warp, true, false, raceX, null, fx, 0, 0, fx), false);
+			Ok("foreign bypass: Tor exit = foreign baseline fails", TunCheck.Judge(TunPath.Tor, true, false, raceX, null, fx, 1, 2, fx), false);
+			Is("foreign bypass verdict names the foreign VPN, not the user's real IP",
+				(TunCheck.Judge(TunPath.Psiphon, true, false, raceX, null, fx, 0, 0, fx) ?? "").Contains("VPN خارجی"));
+			// separation benefit: real IP unknown because a foreign VPN is up, but the exit differs from its baseline + engine proof
+			Ok("foreign baseline known + rotated ForeignExit + engine proof passes (was inconclusive: real IP unknown)",
+				TunCheck.Judge(TunPath.ForeignExit, true, false, raceX, null, T("185.10.20.99", "DE", "MUC"), 3, 7, fx), true);
+			Ok("foreign baseline known + rotated exit but engine idle still fails",
+				TunCheck.Judge(TunPath.ForeignExit, true, false, raceX, null, T("185.10.20.99", "DE", "MUC"), 7, 7, fx), false);
+			Ok("Psiphon exit differing from the foreign baseline passes", TunCheck.Judge(TunPath.Psiphon, true, false, raceX, null, T("185.10.20.99", "DE"), 0, 0, fx), true);
+			// own-IP paths: the engine dials through the existing route, so the foreign exit is expected; the counter is the proof
+			Ok("Direct (no NAT64) exit = foreign baseline passes with engine proof", TunCheck.Judge(TunPath.Engine, false, false, fx, null, fx, 1, 2, fx), true);
+			Ok("Hybrid exit = foreign baseline passes with engine proof", TunCheck.Judge(TunPath.Hybrid, false, false, fx, null, fx, 1, 2, fx), true);
+			Ok("Direct exit = foreign baseline but engine idle still fails", TunCheck.Judge(TunPath.Engine, false, false, fx, null, fx, 2, 2, fx), false);
+			// the foreign VPN may itself be the WARP app sharing the WARP exit pool: warp=on stays proof on the Warp path
+			Ok("Warp exit = foreign baseline with warp=on passes (foreign VPN is the WARP app)",
+				TunCheck.Judge(TunPath.Warp, true, false, raceX, null, T("104.28.9.9", "NL", "AMS", "on"), 0, 0, fx), true);
+			// Accept carries the foreign baseline through
+			var probeFx = new Probe { Target = "https://www.cloudflare.com/cdn-cgi/trace", Answered = true, ViaName = true, Trace = fx };
+			Ok("Accept: foreign-baseline exit rejected through the probe path", TunCheck.Accept(TunPath.Psiphon, true, false, raceX, null, probeFx, true, 0, 0, fx), false);
+			// wiring: detector before the race, baseline split after the measurement, TunVerify + E203 attribution
+			string engFx = Src("src/app/Rah/Engines.cs"), nwFx = Src("src/app/Rah/NetWatch.cs");
+			Is("foreign wiring: ConnectAsync detects before the race and warns by name",
+				engFx.Contains("string foreignVpn = NetWatch.ForeignVpnName();") && engFx.Contains("VPN خارجی «{foreignVpn}» از قبل فعال است")
+				&& engFx.IndexOf("NetWatch.ForeignVpnName()") < engFx.IndexOf("var winner = await RaceAsync"));
+			Is("foreign wiring: baseline split (Baseline.Of) feeds Before/ForeignExit separately",
+				engFx.Contains("var bl = Baseline.Of(beforeTask.Result, foreignVpn); before = bl.Real; foreignExit = bl.ForeignExit;")
+				&& engFx.Contains("Before = before, ForeignExit = foreignExit,"));
+			Is("foreign wiring: E203 names the foreign VPN instead of blaming the real IP",
+				engFx.Contains("VPN خارجی «{foreignVpn}» پیش از اتصال فعال بود و خروجی پایه از آن سنجیده شد، نه IP واقعی"));
+			Is("foreign wiring: NetWatch enumerates adapters through ForeignVpn and never picks a foreign VPN as the uplink",
+				nwFx.Contains("internal static string ForeignVpnName()") && nwFx.Contains("ForeignVpn.Detect(NetworkInterface.GetAllNetworkInterfaces()")
+				&& nwFx.Contains("ok = gw && addr && !ForeignVpn.IsForeign(n.Name, n.Description, n.NetworkInterfaceType.ToString(), true, addr);"));
 		}
 
 		var user = T("5.120.10.20", "IR", "IKA");             // IP واقعی کاربر ایرانی

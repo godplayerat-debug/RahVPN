@@ -5,6 +5,7 @@ import android.util.Log
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -19,8 +20,8 @@ import kotlin.concurrent.thread
  * ویندوز هم مستقیم از raw GitHub / آینه‌های jsDelivr می‌گیرد):
  * ۱) فهرست کشور (کش ۳۰ دقیقه‌ای؛ آینه‌ها با فاصلهٔ ۱٫۵ ثانیه مسابقه می‌دهند)
  * ۲) دست‌دهی TCP/TLS هم‌زمان روی حداکثر POOL_CAP کانفیگ
- * ۳) درخواست واقعی trace از داخل ایکس‌ری اسکن و بررسی کشور خروجی؛ بهترین + پشتیبان‌ها.
- * مرحلهٔ ۳ ویندوز (دانلود ۲۵۶KB) این‌جا نیست؛ رتبه با تأخیر trace است.
+ * ۳) درخواست واقعی trace از داخل ایکس‌ری اسکن و بررسی کشور خروجی؛
+ * ۴) دانلود ۲۵۶KB (throughput) برای ۵ تای برتر و رتبهٔ نهایی با FreeConfigPlan.score (هم‌ویندوز).
  */
 object FreeConfigNet {
     @Volatile var lastError: String? = null; private set
@@ -104,9 +105,11 @@ object FreeConfigNet {
      * بهترین کانفیگ‌های کشور انتخاب‌شده (بهترین + پشتیبان‌ها) یا null با lastError.
      * [stage] برای نمایش پیشرفت در لاگ مسابقه.
      */
-    fun pick(ctx: Context, cancelled: () -> Boolean, stage: (String) -> Unit): List<FreeConfigPlan.Link>? {
+    fun pick(ctx: Context, cancelled: () -> Boolean, stage: (String) -> Unit,
+             countryOverride: String? = null): List<FreeConfigPlan.Link>? {
         lastError = null; lastTitle = null
-        val saved = App.prefs(ctx).getString(FreeConfigPlan.KEY, "") ?: ""
+        // «مرورگرها»: a locked country overrides the saved pick, never writes it.
+        val saved = countryOverride ?: (App.prefs(ctx).getString(FreeConfigPlan.KEY, "") ?: "")
         val files = FreeConfigPlan.filesFor(saved)
         stage("کانفیگ رایگان: دریافت فهرست ${FreeConfigPlan.title(saved)}")
         // خودکار = هر ۶۶ فهرست؛ دریافت با هم‌زمانی محدود (۱۲) و ترتیب ثابت فایل‌ها تا
@@ -168,7 +171,7 @@ object FreeConfigNet {
             if (cancelled()) return null
             val slice = order.slice(range)
             stage("کانفیگ رایگان: آزمون واقعی ${slice.size} کانفیگ" + if (wave > 0) " (موج دوم)" else "")
-            ranked = scanTrace(ctx, slice, saved, cancelled)
+            ranked = scanTrace(ctx, slice, saved, cancelled, stage)
             if (ranked.isNotEmpty()) break
         }
         if (ranked.isEmpty()) {
@@ -179,9 +182,9 @@ object FreeConfigNet {
         return ranked
     }
 
-    /** ایکس‌ری اسکن با یک ورودی برای هر کانفیگ؛ trace هر کدام موازی و رتبه با تأخیر. */
+    /** ایکس‌ری اسکن با یک ورودی برای هر کانفیگ؛ trace موازی، بعد دانلود ۲۵۶KB برای برترها و رتبه با throughput. */
     private fun scanTrace(ctx: Context, order: List<FreeConfigPlan.Link>, saved: String,
-                          cancelled: () -> Boolean): List<FreeConfigPlan.Link> {
+                          cancelled: () -> Boolean, stage: (String) -> Unit): List<FreeConfigPlan.Link> {
         val cfg = FreeConfigPlan.scanConfig(order, FreeConfigPlan.SCAN_BASE_PORT)
         val dir = File(ctx.filesDir, "xray").apply { mkdirs() }
         val cfgFile = File(dir, "xray-free-scan.json"); cfgFile.writeText(cfg)
@@ -208,9 +211,73 @@ object FreeConfigNet {
                 }
             }
             latch.await(25, TimeUnit.SECONDS); exec.shutdownNow()
-            return results.entries.sortedBy { it.value }.map { it.key }.take(1 + FreeConfigPlan.BACKUPS)
+            if (results.isEmpty() || cancelled()) return emptyList()
+            // مرحلهٔ ۳ throughput (هم‌ویندوز): ۵ تای برترِ trace هم‌زمان ۲۵۶KB از داخل همان SOCKS اسکن دانلود می‌کنند؛
+            // رتبهٔ نهایی score است، نه فقط تأخیر trace (کانفیگ سریع‌جواب ولی کُند دیگر برنده نمی‌شود).
+            val byDelay = results.entries.sortedBy { it.value }
+            val top = byDelay.take(FreeConfigPlan.STAGE3_COUNT)
+            stage("کانفیگ رایگان: سنجش سرعت دانلود ${top.size} کانفیگ برتر (۲۵۶ کیلوبایت)")
+            val dl = ConcurrentHashMap<FreeConfigPlan.Link, Pair<Long, Int>>()
+            val dlExec = Executors.newFixedThreadPool(top.size.coerceAtLeast(1)) { r -> Thread(r, "free-dl").apply { isDaemon = true } }
+            val dlLatch = java.util.concurrent.CountDownLatch(top.size)
+            for ((link, _) in top) {
+                val i = order.indexOf(link)
+                dlExec.execute {
+                    try { if (!cancelled() && i >= 0) dl[link] = download(FreeConfigPlan.SCAN_BASE_PORT + i, FreeConfigPlan.STAGE3_MS) }
+                    finally { dlLatch.countDown() }
+                }
+            }
+            dlLatch.await((FreeConfigPlan.STAGE3_MS + 2000).toLong(), TimeUnit.MILLISECONDS); dlExec.shutdownNow()
+            stage("کانفیگ رایگان: مرحلهٔ ۳ (دانلود ۲۵۶ کیلوبایت): " + top.joinToString("، ") { (link, ms) ->
+                val d = dl[link]
+                "${link.proto} ${link.host} $ms ms" + if (d != null && d.first > 0)
+                    " ${d.first / 1000} KB/${"%.1f".format(java.util.Locale.ROOT, d.second / 1000.0)}s" else " دانلود نشد"
+            })
+            return byDelay.sortedBy { (link, ms) ->
+                val d = dl[link]; FreeConfigPlan.rankScore(ms, d?.first, d?.second ?: 0)
+            }.map { it.key }.take(1 + FreeConfigPlan.BACKUPS)
         } finally {
             try { p.process.destroy() } catch (_: Exception) { }
         }
+    }
+
+    /**
+     * دانلود تا BW_BYTES بایت از داخل SOCKS اسکن در حداکثر [timeoutMs] (همان RaceProbe.BandwidthAsync ویندوز):
+     * مقصد اول speed.cloudflare.com؛ اگر داده‌ای نرسید مقصد بعدی تا وقتی مهلت هست. خروجی (بایت بدنه، میلی‌ثانیه).
+     */
+    private fun download(socksPort: Int, timeoutMs: Int): Pair<Long, Int> {
+        val targets = listOf(
+            "https://speed.cloudflare.com/__down?bytes=" + FreeConfigPlan.BW_BYTES,
+            "https://proof.ovh.net/files/1Mb.dat",
+            "https://speedtest.tele2.net/1MB.zip")
+        val t0 = System.currentTimeMillis()
+        var best = 0L; var bestMs = timeoutMs
+        for (u in targets) {
+            val left = timeoutMs - (System.currentTimeMillis() - t0).toInt()
+            if (left < 300) break
+            var got = 0L; val s0 = System.currentTimeMillis()
+            try {
+                val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))
+                val c = URL(u).openConnection(proxy) as HttpURLConnection
+                c.connectTimeout = left; c.readTimeout = left; c.useCaches = false
+                c.setRequestProperty("User-Agent", "RahVPN")
+                c.setRequestProperty("Accept-Encoding", "identity")
+                if (c.responseCode in 200..299) {
+                    c.inputStream.use { input ->
+                        val buf = ByteArray(16384)
+                        while (got < FreeConfigPlan.BW_BYTES) {
+                            val n = input.read(buf, 0, minOf(buf.size.toLong(), FreeConfigPlan.BW_BYTES - got).toInt())
+                            if (n <= 0) break
+                            got += n
+                        }
+                    }
+                }
+                c.disconnect()
+            } catch (_: Exception) { /* مقصد بعدی */ }
+            val ms = (System.currentTimeMillis() - s0).toInt().coerceAtLeast(1)
+            if (got > 0 && (best == 0L || got * bestMs > best * ms)) { best = got; bestMs = ms }
+            if (got >= FreeConfigPlan.BW_BYTES || got > 0) break   // داده رسید: همین مقصد معیار است
+        }
+        return minOf(best, FreeConfigPlan.BW_BYTES) to if (best > 0) bestMs else (System.currentTimeMillis() - t0).toInt()
     }
 }

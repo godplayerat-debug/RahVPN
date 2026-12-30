@@ -438,7 +438,51 @@ internal sealed class Candidate : IDisposable
 		else if (WgConfig.Source.For(kind) is WgConfig.Source ws) { Wg = ws; Name = ws.Id; Port = ws.Port; exe = "xray.exe"; } // batch 2: Windscribe / Proton
 		else { Fenix = true; Name = "fenix"; Port = FenixPlan.Port; exe = "xray.exe"; }
 	}
-	static string TorDir => Path.Combine(Paths.Root, "id", "tor");
+	/// <summary>«مرورگرها»: locked country of this browser profile ("" = the method's own auto pick, null = not a
+	/// browser engine: read the saved setting as before). Never writes the saved setting.</summary>
+	internal string CountryOverride;
+	/// <summary>«مرورگرها»: Tor control port / Ghost uplink port base of this profile (0 = the main connection's).</summary>
+	internal int ControlPortOverride, UplinkPortBase;
+	string TorDir => Path.Combine(Paths.Root, "id", Name);
+
+	/// <summary>0.13.0: Tor / Fenix / Windscribe / Proton on a chosen SOCKS port with a chosen name (browser
+	/// profile engine: own port, own config/log files, own Tor data directory — never the main connection's).</summary>
+	Candidate(Mode kind, int port, string name)
+	{
+		Foreign = true;
+		if (kind == Mode.Tor) { Tor = true; Name = name; Port = port; exe = Path.Combine("tor", "tor.exe"); }
+		else if (WgConfig.Source.For(kind) is WgConfig.Source ws) { Wg = ws; Name = name; Port = port; exe = "xray.exe"; }
+		else { Fenix = true; Name = name; Port = port; exe = "xray.exe"; }
+	}
+
+	/// <summary>«مرورگرها» (owner item 3): one standalone engine for one browser profile — its locked method on its
+	/// own loopback SOCKS port, independent of the system TUN and of the main connection. Null = unknown method.
+	/// The caller verifies the exit through this port (BrowserPlan.JudgeOpen) before any browser exists.</summary>
+	internal static Candidate ForBrowser(BrowserProfile profile, int port)
+	{
+		if (profile == null || !BrowserPlan.PortUsable(port)) return null;
+		string n = "browser-" + profile.Id;
+		Candidate c;
+		switch (profile.Method)
+		{
+			case "warp": c = new Candidate(n + "-wg", "--wg", port, 0); break;
+			case "masque": c = new Candidate(n + "-masque", "--masque --h2", port, 0); break;
+			case "psiphon":
+				string ps = Paths.Engine("psiphon-tunnel-core.exe");
+				c = new Candidate(n + "-psiphon", "--psiphon-only --psiphon-bin \"" + ps + "\""
+					+ (profile.Country.Length == 2 ? " --psiphon-region " + profile.Country : ""), port, 0);
+				break;
+			case "tor": c = new Candidate(Mode.Tor, port, n + "-tor") { ControlPortOverride = port + 1 }; break;
+			case "fenix": c = new Candidate(Mode.Fenix, port, n + "-fenix"); break;
+			case "ghost": c = new Candidate(n + "-ghost", port, 0) { UplinkPortBase = port + 10 }; break;
+			case "windscribe": c = new Candidate(Mode.Windscribe, port, n + "-windscribe"); break;
+			case "proton": c = new Candidate(Mode.Proton, port, n + "-proton"); break;
+			case "free": c = new Candidate(true, n + "-free", port); break;
+			default: return null;
+		}
+		c.CountryOverride = profile.Country ?? "";
+		return c;
+	}
 
 	/// <summary>
 	/// 0.13.0-tor: torrc (TorPlan) → tor.exe → «Bootstrapped N%» lines as the stage → the usual trace through its SOCKS (exit not Iran).
@@ -457,7 +501,8 @@ internal sealed class Candidate : IDisposable
 			Directory.CreateDirectory(TorDir); var data = Path.Combine(TorDir, "data"); Directory.CreateDirectory(data);
 			string geo = Paths.Engine(Path.Combine("tor", "data")); if (!File.Exists(Path.Combine(geo, "geoip"))) geo = null;
 			var rc = Path.Combine(TorDir, "torrc");
-			File.WriteAllText(rc, TorPlan.Torrc(bridges, data, geo, Port), new UTF8Encoding(false));
+			File.WriteAllText(rc, TorPlan.Torrc(bridges, data, geo, Port,
+				ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort), new UTF8Encoding(false));
 			lock (pl) { args = $"-f \"{rc}\""; }
 			PeerNote = Methods.Find(TorPlan.Transports, Methods.TorTransport).Title + $" • {bridges.Count} پل";
 			FreeLog?.Report("Tor: " + PeerNote + " • tor 0.4.9.18 (Expert Bundle 16.0.4)");
@@ -476,7 +521,8 @@ internal sealed class Candidate : IDisposable
 				if (torCtl == null || !torCtl.Live) // a restarted tor has a new cookie: reconnect
 				{
 					// 0.13.0-test3: stream counter for the post-TUN data check (TunPath.Tor); without it only a T1 exit passes that check
-					var (ctl, cwhy) = await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct);
+					var (ctl, cwhy) = await TorControl.OpenAsync(
+						ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct);
 					lock (pl) { if (disposed) { ctl?.Dispose(); return false; } torCtl?.Dispose(); torCtl = ctl; }
 					FreeLog?.Report(ctl != null ? "Tor: درگاه کنترل وصل شد (شمارش جریان‌ها برای آزمون عبور ترافیک)" : "⚠ Tor: درگاه کنترل وصل نشد (" + cwhy + ") — آزمون عبور ترافیک فقط خروجی T1 را می‌پذیرد");
 				}
@@ -507,12 +553,14 @@ internal sealed class Candidate : IDisposable
 			if (pass == null) { Why = Err.Note(code, FenixPlan.Text(code)); return false; }
 			Stage = "VPN فایرفاکس: فهرست سرورها";
 			var servers = await FenixNet.ServersAsync(ct);
-			var lat = FenixPlan.NormalizeCountry(Methods.FenixCountry) == FenixPlan.FastestPick ? await FenixNet.LatenciesAsync(servers, ct) : null;
-			var srv = FenixPlan.Pick(servers, Methods.FenixCountry, lat);
-			if (srv != null) FreeLog?.Report("VPN فایرفاکس: کشور " + FenixPlan.CountryTitle(Methods.FenixCountry, srv.Name) + " → " + srv.Name + " (" + srv.Cc + ")" + (lat != null && lat.TryGetValue(srv.Host, out var ms) ? $"، تأخیر {ms} ms" : ""));
+			string fenixPick = CountryOverride == null ? Methods.FenixCountry
+				: CountryOverride.Length == 2 ? CountryOverride : FenixPlan.MozillaPick;
+			var lat = FenixPlan.NormalizeCountry(fenixPick) == FenixPlan.FastestPick ? await FenixNet.LatenciesAsync(servers, ct) : null;
+			var srv = FenixPlan.Pick(servers, fenixPick, lat);
+			if (srv != null) FreeLog?.Report("VPN فایرفاکس: کشور " + FenixPlan.CountryTitle(fenixPick, srv.Name) + " → " + srv.Name + " (" + srv.Cc + ")" + (lat != null && lat.TryGetValue(srv.Host, out var ms) ? $"، تأخیر {ms} ms" : ""));
 			if (srv == null) { Why = Err.Note(Err.FenixNoServer, FenixPlan.Text(FenixPlan.NoServer)); return false; }
 			Directory.CreateDirectory(FenixNet.Dir);
-			var cfg = Path.Combine(FenixNet.Dir, "xray-fenix.json");
+			var cfg = Path.Combine(FenixNet.Dir, "xray-" + Name + ".json");
 			File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));
 			lock (pl) { args = $"run -c \"{cfg}\""; }
 			PeerNote = $"{srv.Name} ({srv.Cc}) {srv.Host}:{srv.Port}";
@@ -569,6 +617,7 @@ internal sealed class Candidate : IDisposable
 	}
 	/// <summary>Items 5 / 7: the Ghostunnel server this candidate's tunnel was built on (0 = none yet).</summary>
 	internal int ghostServerId;
+	internal int GhostServerId => ghostServerId > 0 ? ghostServerId : GhostUp?.GhostServerId ?? 0;
 	async Task<bool> RunGhostCoreAsync(CancellationToken ct)
 	{
 		var sw = Stopwatch.StartNew();
@@ -582,7 +631,7 @@ internal sealed class Candidate : IDisposable
 			if (gup > 0)
 			{
 				Stage = "Ghostunnel: ساخت تونل از داخل راهبرد عبور";
-				var (fcfg, ftitle, fcode, fpeer) = await GhostNet.ConnectAsync(gup, FreeLog, ct, Port);
+				var (fcfg, ftitle, fcode, fpeer) = await GhostNet.ConnectAsync(gup, FreeLog, ct, Port, CountryOverride);
 				if (fcfg == null) { Why = Err.Note(fcode ?? Err.GhostTransport, GhostPlan.Text(fcode ?? GhostPlan.TransportDown)); return false; }
 				ghostServerId = GhostNet.LastServerId;
 				GhostPeerExclude = fpeer;
@@ -608,10 +657,14 @@ internal sealed class Candidate : IDisposable
 			}
 			var ups = new List<Candidate>();
 			string ps = Paths.Engine("psiphon-tunnel-core.exe");
-			ups.Add(new Candidate("ghost-up-wg", "--wg", 10886, 0));
-			if (File.Exists(ps)) ups.Add(new Candidate("ghost-up-psiphon", $"--psiphon-only --psiphon-bin \"{ps}\"", 10887, 0));
-			if (File.Exists(Paths.Engine("xray.exe"))) ups.Add(new Candidate(true, "ghost-up-free", 10888));
-			if (FenixNet.SignedIn) ups.Add(new Candidate(Mode.Fenix));
+			// «مرورگرها»: a browser Ghost engine races its uplinks on its own ports/names, never the main connection's
+			int ub = UplinkPortBase > 0 ? UplinkPortBase : 10886;
+			string un = UplinkPortBase > 0 ? Name + "-up" : "ghost-up";
+			ups.Add(new Candidate(un + "-wg", "--wg", ub, 0));
+			if (File.Exists(ps)) ups.Add(new Candidate(un + "-psiphon", $"--psiphon-only --psiphon-bin \"{ps}\"", ub + 1, 0));
+			if (File.Exists(Paths.Engine("xray.exe"))) ups.Add(new Candidate(true, un + "-free", ub + 2));
+			if (FenixNet.SignedIn) ups.Add(UplinkPortBase > 0
+				? new Candidate(Mode.Fenix, ub + 3, un + "-fenix") : new Candidate(Mode.Fenix));
 			Stage = ghostDirect ? "Ghostunnel: واسط برای API (تونل REALITY مستقیم)" : "Ghostunnel: اتصال واسط";
 			FreeLog?.Report((ghostDirect ? "Ghostunnel: REALITY مستقیم — واسط‌ها فقط برای API شروع شدند (" : "Ghostunnel: واسط‌ها شروع شدند (") + string.Join("، ", ups.Select(u => u.Name)) + ")");
 			using var upCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -641,7 +694,7 @@ internal sealed class Candidate : IDisposable
 			}
 			else { apiOnly = winner; FreeLog?.Report($"Ghostunnel: واسط API {winner.Name} وصل شد (خروجی {winner.Trace.Loc})؛ ساخت تونل REALITY مستقیم…"); }
 			Stage = ghostDirect ? "Ghostunnel: ساخت تونل REALITY مستقیم" + (winner != null ? " (API از واسط " + winner.Name + ")" : " (بدون واسط API)") : "Ghostunnel: ساخت تونل از داخل واسط";
-			var (cfgText, title, code, peerExclude) = await GhostNet.ConnectAsync(winner?.Port ?? 0, FreeLog, ct, Port);
+			var (cfgText, title, code, peerExclude) = await GhostNet.ConnectAsync(winner?.Port ?? 0, FreeLog, ct, Port, CountryOverride);
 			// REALITY-direct: the intermediate was needed for the API only; the tunnel no longer depends on it
 			apiOnly?.Dispose();
 			if (cfgText == null) { Why = Err.Note(code ?? Err.GhostTransport, GhostPlan.Text(code ?? GhostPlan.TransportDown)); return false; }
@@ -1080,7 +1133,7 @@ internal sealed class Candidate : IDisposable
 			var dir = FreeDir; // 0.12.0-free-route: one folder for every free xray (lists + history)
 			var io = RealFreeIo(dir);
 			var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);
-			string cc = FreeConfig.Country(Methods.FreeCountry);
+			string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);
 			Stage = "دریافت و آزمون کانفیگ‌های رایگان";
 			var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);
 			foreach (var line in o.Lines) FreeLog?.Report(line);
@@ -1128,8 +1181,8 @@ internal sealed class Candidate : IDisposable
 		try
 		{
 			var configs = WgStore.Configs(Wg);
-			if (configs.Count == 0) { Why = Err.Note(Err.FreeNoList, $"کانفیگی برای {Wg.Title} نیست؛ از سایت رسمی بگیرید یا فایل .conf وارد کنید"); return false; }
-			var ranked = WgConfig.Ranked(configs, WgStore.Country(Wg), nowSec: WgStore.Now);
+			if (configs.Count == 0) { Why = Err.Note(Err.FreeNoList, $"کانفیگی برای {Wg.Title} نیست؛ از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"); return false; }
+			var ranked = WgConfig.Ranked(configs, CountryOverride ?? WgStore.Country(Wg), nowSec: WgStore.Now);
 			if (ranked.Count == 0) { Why = Err.Note(Err.FreeWrongExit, $"{Wg.Title}: کانفیگ سالم با کشور انتخابی نیست (منقضی یا خروجی ایران)"); return false; }
 			var attempts = ranked.Take(1 + WgConfig.Backups).ToList();
 			Directory.CreateDirectory(WgStore.Dir);
@@ -1244,10 +1297,11 @@ internal sealed class Candidate : IDisposable
 				});
 			upstream?.StartBackground(ct); // v0.11.1: بالادست «مستقیم» (NAT64 / Psiphon)
 			// ۱) موتور rah-outline آماده شود
+			bool firstPoll = true; // first stats check at once, then every 500 ms (was: first check 1 s late)
 			while (true)
 			{
-				await Task.Delay(1000, ct);
-				if (sw.Elapsed.TotalSeconds > (Hybrid ? 130 : 110)) { Why = Err.Note(Hybrid ? Err.HybridNoRoute : Err.OutlineNoStrategy, $"موتور {MethodTitle} در {(Hybrid ? 130 : 110)} ثانیه آماده نشد"); return false; }
+				await Task.Delay(firstPoll ? 0 : 500, ct); firstPoll = false;
+				if (sw.Elapsed.TotalSeconds > OutlineBudget.ReadyCapSec(Hybrid)) { Why = Err.Note(Hybrid ? Err.HybridNoRoute : Err.OutlineNoStrategy, $"موتور {MethodTitle} در {OutlineBudget.ReadyCapSec(Hybrid)} ثانیه آماده نشد"); return false; }
 				if (helper.Exited)
 				{
 					int code = helper.ExitCode;
@@ -1307,7 +1361,7 @@ internal sealed class Candidate : IDisposable
 			// ۲) شاخهٔ NAT64: آزمون واقعی از داخل موتور
 			if (!Psiphon)
 			{
-				while (sw.Elapsed.TotalSeconds < 150)
+				while (sw.Elapsed.TotalSeconds < OutlineBudget.TraceCapSec(Hybrid))
 				{
 					var t = await ProbeTraceAsync(HelperPort, 7000, ct);
 					if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} بسته شد"; return false; }
@@ -1328,7 +1382,7 @@ internal sealed class Candidate : IDisposable
 			Stage = "Psiphon";
 			if (!Spawn(ct)) return false;
 			int restarts = 0;
-			while (sw.Elapsed.TotalSeconds < 180)
+			while (sw.Elapsed.TotalSeconds < OutlineBudget.PsiphonCapSec)
 			{
 				await Task.Delay(1500, ct);
 				if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} زیر Psiphon بسته شد"; return false; }
@@ -2058,12 +2112,16 @@ internal sealed class Tunnel : IDisposable
 		// IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64. 0.12.0-proxy-conflict: فقط بعد از پاک شدن باقی‌ماندهٔ
 		// خود RahVPN (کارت/مسیر/موتور اجرای قبلی)؛ قبلاً از داخل تونل جامانده اندازه گرفته می‌شد و خروجی همان روش «IP واقعی شما» دیده می‌شد → E203 «پروکسی دیگر را ببندید»
 		try { await Task.WhenAny(Cleanup.Pending(), Task.Delay(15000)); } catch { } // 0.13.0-test2: a reconnect waits for our own background disposals (E404)
+		// 0.13.0 foreign VPN (ExpressVPN / Firefox VPN already up, undetected before): name it before the race, and attribute the
+		// pre-tunnel baseline exit to it (Baseline.ForeignExit), never to the user's real IP. It is left running, never touched.
+		string foreignVpn = NetWatch.ForeignVpnName();
+		if (foreignVpn != null) log.Report($"⚠ VPN خارجی «{foreignVpn}» از قبل فعال است؛ خروجی پیش از اتصال از آن است، نه IP واقعی شما — برای نتیجهٔ درست اول آن را ببندید");
 		var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));
 		var winner = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		SingBoxConfig.RuleDir = Paths.Engines;
 		if (irDirect && !(File.Exists(Paths.Engine("geoip-ir.srs")) && File.Exists(Paths.Engine("geosite-ir.srs"))))
 			log.Report("⚠ " + Err.Note(Err.RulesMissing, "فقط دامنه‌های .ir مستقیم می‌روند"));
-		Trace before = null; TunVerify lastV = null; TunPath lastPath = TunPath.Warp;
+		Trace before = null, foreignExit = null; TunVerify lastV = null; TunPath lastPath = TunPath.Warp;
 		var ranked = new List<Candidate> { winner }; ranked.AddRange(Backups); var dropped = new HashSet<Candidate>();
 		// 0.11.5-test: TunGate — TUN فقط برای روشی بالا می‌آید که از داخل SOCKS خودش سرتاسری جواب داد؛ آزمون بعد از TUN حداکثر PostTun.WindowMs (0.12.0-e203: ۱۲ تا ۲۰ ثانیه؛ قبلاً ۸)
 		// و رد = TUN همان لحظه پایین (اینترنت مستقیم برمی‌گردد)، بعد نفر بعدی مسابقه. در کل این مدت اینترنت سیستم قطع نمی‌شود.
@@ -2081,7 +2139,8 @@ internal sealed class Tunnel : IDisposable
 			AfterTunUp = async (c, t) =>
 			{
 				// v0.11.2: IP واقعی پیش از تونل حداکثر ۳ ثانیه دیگر (مهلت خودش ۶ ثانیه است)
-				if (before == null) try { if (await Task.WhenAny(beforeTask, Task.Delay(3000, t)) == beforeTask) before = beforeTask.Result; } catch (OperationCanceledException) { throw; } catch { }
+				// 0.13.0: the measured baseline is split — real IP only with no foreign VPN up, else that VPN's exit (Baseline.Of)
+				if (before == null && foreignExit == null) try { if (await Task.WhenAny(beforeTask, Task.Delay(3000, t)) == beforeTask) { var bl = Baseline.Of(beforeTask.Result, foreignVpn); before = bl.Real; foreignExit = bl.ForeignExit; } } catch (OperationCanceledException) { throw; } catch { }
 			},
 			PostVerify = async (c, windowMs, t) =>
 			{
@@ -2094,7 +2153,7 @@ internal sealed class Tunnel : IDisposable
 				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده
 				var v = lastV = new TunVerify
 				{
-					Path = path, Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before,
+					Path = path, Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before, ForeignExit = foreignExit,
 					Targets = TunProbe.TargetsFor(c.Fenix || c.Ghost || c.GhostBranch), // domainProxy: no 1.1.1.1 IP-literal target (CONNECT/VLESS by domain)
 					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,
 					Dead = () => sb.Exited,
@@ -2145,7 +2204,7 @@ internal sealed class Tunnel : IDisposable
 		// 0.12.0-e203: the hint comes first (the short error banner shows only the start) and names the real cause; «close other VPN/proxy»
 		// only when the check saw a leak (exit = own IP / Iran), never for a data-check timeout
 		bool leak = (lastV?.Why ?? "").StartsWith(TunCheck.CritExit, StringComparison.Ordinal);
-		throw new RahException(Err.NoSystemTraffic, $"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {lastV?.Why ?? gate.LastWhy}؛ {exit}؛ {(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}");
+		throw new RahException(Err.NoSystemTraffic, $"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {lastV?.Why ?? gate.LastWhy}؛ {exit}؛ {(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}" + (foreignVpn != null ? $"؛ VPN خارجی «{foreignVpn}» پیش از اتصال فعال بود و خروجی پایه از آن سنجیده شد، نه IP واقعی — آن را ببندید و دوباره امتحان کنید" : ""));
 	}
 
 	/// <summary>0.13.0-test2: the TunGate kept the last method up although its first data check failed (the watchdog starts in «no data»).</summary>
@@ -2318,15 +2377,21 @@ internal sealed class Tunnel : IDisposable
 	}
 
 	// ── 0.12.0-test engine recovery steps (EngineRecovery): TUN down → engine restarted outside the tunnel → data through its SOCKS → TUN back → data through it ──
-	/// <summary>The TUN and its routes come down; the method's engine keeps running.</summary>
+	// 0.13.0 kill switch holder: with the kill switch on the TUN is instead HELD through the recovery (EngineRecovery
+	// holdTun): sing-box keeps foreign traffic closed (proxy = the dead/restarting engine) and Iran direct by its rules,
+	// while our own engines dial direct by process path, so the restart below works under the held TUN too.
+	/// <summary>Kill switch holder: the TUN is really up right now (sing-box alive and its adapter up).</summary>
+	internal bool TunHeld => singBox != null && !singBox.Exited && TunUp();
+	/// <summary>The TUN and its routes come down; the method's engine keeps running. (Kill switch off / user teardown.)</summary>
 	internal Task StopTunForRecovery(IProgress<string> log) => Task.Run(() => StopTun(log));
-	/// <summary>Restart the active method's engine (the TUN is down, so it starts outside the tunnel). False if no method.</summary>
+	/// <summary>Restart the active method's engine (TUN down, or held by the kill switch: own engines dial direct by
+	/// process path either way). False if no method.</summary>
 	internal bool RestartEngineOutside(IProgress<string> log, int attempt = 0)
 	{
 		var a = active; if (a == null) return false;
 		var sw = Stopwatch.StartNew();
 		a.Restart(attempt);
-		log?.Report($"موتور {a.Name} بیرون از تونل دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه، {(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")}) {a.LastRestartDiag}");
+		log?.Report($"موتور {a.Name} دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه، {(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")}) {a.LastRestartDiag}");
 		if (a.PortHeld) throw new InvalidOperationException("engine port held by another program, engine not started"); // 0.13.0-portfix: next try / fresh race at once
 		return true;
 	}
@@ -2352,7 +2417,7 @@ internal sealed class Tunnel : IDisposable
 	/// 0.13.0-tunfix (owner: fail fast after a repair): the recovery's in-tunnel check gets a short budget (RecoveryTun: 6 s, Psiphon 12 s;
 	/// was the connect's 25 s / 60 s floor, CI 52520540992: 25-27 s of waiting before the fresh race).
 	/// </summary>
-	internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && a.Psiphon);
+	internal static int RecoveryTunWindowMs(Candidate a) => RecoveryTun.WindowMs(a != null && (a.Psiphon || a.Outline));
 	internal Task<bool> TunPassesAsync(CancellationToken ct)
 		=> EngineRecovery.FirstTrueAsync(c => PassesDataAsync(TunCheckMs), TunCheckEveryMs, TunCheckMs, RecoveryTunWindowMs(active), TunCheckInFlight, null, ct,
 			stop: () => { var sb = singBox; return sb == null || sb.Exited; });

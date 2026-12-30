@@ -28,6 +28,10 @@ object FreeConfigPlan {
     // سرعت (تست میدانی: ۴۶ ثانیه برای ۲۰۷۶ کانفیگ/۶۵ فهرست): در خودکار منتظر همهٔ فهرست‌ها نمی‌مانیم
     const val FETCH_ENOUGH_LISTS = 20
     const val FETCH_WAIT_MS = 12_000L
+    // مرحلهٔ ۳ (throughput، هم‌ویندوز): دانلود BW_BYTES از داخل SOCKS اسکن برای STAGE3_COUNT تای برترِ trace
+    const val BW_BYTES = 256_000L
+    const val STAGE3_COUNT = 5
+    const val STAGE3_MS = 7_000
     const val STAGE1_ENOUGH = 64
     const val STAGE1_WAIT_MS = 8_000L
     /** DNS رمزشدهٔ ایکس‌ری اسکن/موتور؛ DNS سادهٔ شبکه در ایران جعلی/کند است. */
@@ -412,6 +416,21 @@ object FreeConfigPlan {
         sb.append("]}}")
         return sb.toString()
     }
+
+    /**
+     * امتیاز نهایی (کمتر بهتر، همان FreeConfig.Score ویندوز): تأخیر trace + زمان معادل دانلود کامل BW_BYTES با سرعت
+     * اندازه‌گیری‌شده (سقف ۶ ثانیه)؛ دانلود صفر = ۷ ثانیه (بدترینِ اندازه‌گیری‌شده‌ها). پس ۸KB در ۵۰۰ms خیلی عقب‌تر از ۲۵۰KB در ۵۰۰ms است —
+     * قبلاً اندروید اصلاً throughput نمی‌سنجید و کانفیگِ سریع‌جواب‌ولی‌کُند برنده می‌شد.
+     */
+    fun score(delayMs: Int, bytes: Long, dlMs: Int): Double {
+        val dl = if (bytes > 0 && dlMs > 0)
+            minOf(6000.0, maxOf(dlMs.toDouble(), BW_BYTES.toDouble() * dlMs / bytes)) else 7000.0
+        return delayMs + dl
+    }
+
+    /** امتیاز با امکان «اندازه‌گیری‌نشده» (بیرون از STAGE3_COUNT برتر): مثل ویندوز همیشه پشت اندازه‌گیری‌شده‌ها. */
+    fun rankScore(delayMs: Int, bytes: Long?, dlMs: Int): Double =
+        if (bytes == null) 1_000_000.0 + delayMs else score(delayMs, bytes, dlMs)
 
     /** هزینهٔ balancer رتبهٔ i (ایکس‌ری RTT × √cost را می‌سنجد → ۱×،۲×،۳×،۴×). */
     fun cost(rank: Int) = (rank + 1) * (rank + 1)

@@ -139,4 +139,16 @@ class FreeConfigPlanTest {
         assertEquals(2, pool.size)
         assertEquals(setOf("same.example", "other.example"), pool.map { it.host }.toSet())
     }
+
+    /** مرحلهٔ ۳ throughput (هم‌ویندوز): ۸KB جزئی خیلی عقب‌تر از ۲۵۰KB؛ اندازه‌گیری‌نشده پشت همه؛ سقف ۶ ثانیه. */
+    @Test fun throughputScore() {
+        assertEquals(256_000L, FreeConfigPlan.BW_BYTES); assertEquals(5, FreeConfigPlan.STAGE3_COUNT)
+        assertTrue(FreeConfigPlan.score(200, 8_000, 500) > FreeConfigPlan.score(200, 250_000, 500))
+        assertTrue(FreeConfigPlan.score(300, 256_000, 800) < FreeConfigPlan.score(250, 100_000, 3000))
+        assertEquals(1100.0, FreeConfigPlan.score(300, 256_000, 800), 0.001)
+        assertTrue(FreeConfigPlan.score(200, 0, 0) > FreeConfigPlan.score(200, 100_000, 3000))
+        assertEquals(6200.0, FreeConfigPlan.score(200, 1_000, 60_000), 0.001)   // سقف ۶ ثانیه
+        assertTrue(FreeConfigPlan.rankScore(100, null, 0) > FreeConfigPlan.rankScore(5000, 256_000, 5000))
+        assertEquals(FreeConfigPlan.score(200, 8_000, 500), FreeConfigPlan.rankScore(200, 8_000, 500), 0.001)
+    }
 }

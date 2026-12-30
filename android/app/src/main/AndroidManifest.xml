@@ -16,6 +16,8 @@
         </intent>
         <!-- برای تست خودکار جداسازی (uid 2000 = adb shell)؛ addDisallowedApplication به دیده‌شدن بسته نیاز دارد -->
         <package android:name="com.android.shell" />
+        <!-- مسیر رایگان رسمی Windscribe: دیدن/باز کردن اپ رسمی خودشان -->
+        <package android:name="com.windscribe.vpn" />
     </queries>
 
     <application
@@ -42,6 +44,22 @@
             android:name=".OfficialSiteActivity"
             android:exported="false"
             android:label="سایت رسمی"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <!-- «مرورگرها»: فهرست پروفایل‌ها در پروسهٔ اصلی -->
+        <activity
+            android:name=".BrowserActivity"
+            android:exported="false"
+            android:label="مرورگرها"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <!-- پنجرهٔ یک پروفایل در پروسهٔ جدا: پوشهٔ دادهٔ WebView (هویت) و پروکسی ProxyController هر دو
+             سراسریِ پروسه‌اند، پس هر پروفایل پروسهٔ خودش را می‌گیرد و با بستن، پروسه خارج می‌شود -->
+        <activity
+            android:name=".BrowserWindowActivity"
+            android:exported="false"
+            android:process=":browser"
+            android:label="مرورگر"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
         <activity

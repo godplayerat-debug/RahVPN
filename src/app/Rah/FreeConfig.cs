@@ -489,12 +489,13 @@ internal static class FreeConfig
 	internal static List<T> Stage2Order<T>(IEnumerable<T> reached, Func<T, int> handshakeMs, Func<T, int> bonus, int count)
 		=> reached.Where(x => handshakeMs(x) >= 0).OrderByDescending(bonus).ThenBy(handshakeMs).Take(count).ToList();
 	/// <summary>
-	/// Final score (lower is better): real request delay + time the 256 KB download took (or 3 s when it did not finish / was not run) −
-	/// history bonus. Download measured = it counts; a config that never finished it ranks after one that did at the same delay.
+	/// Final score (lower is better): real request delay + the 256 KB download time extrapolated from the measured
+	/// throughput (capped at 6 s; a partial download therefore ranks far behind a finished one) − history bonus.
+	/// Zero bytes delivered = 7 s, worse than any measured partial (unmeasured configs rank behind all, in the caller).
 	/// </summary>
 	internal static double Score(int delayMs, long bytes, int dlMs, int bonus)
 	{
-		double dl = bytes >= RaceJudge.BwBytes && dlMs > 0 ? dlMs : 3000 + (bytes > 0 ? 0 : 1000);
+		double dl = bytes > 0 && dlMs > 0 ? Math.Min(6000, Math.Max(dlMs, (double)RaceJudge.BwBytes * dlMs / bytes)) : 7000;
 		return delayMs + dl - bonus;
 	}
 }

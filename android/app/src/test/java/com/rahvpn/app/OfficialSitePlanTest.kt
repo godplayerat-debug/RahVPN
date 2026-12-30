@@ -44,8 +44,13 @@ class OfficialSitePlanTest {
         assertTrue(OfficialSitePlan.socialBlocked("https://appleid.apple.com/auth/authorize"))
         assertFalse(OfficialSitePlan.socialBlocked("https://windscribe.com/login"))
         assertTrue(OfficialSitePlan.blockedMessage(winds, "https://accounts.google.com/x")
-            .contains("ورود با گوگل داخل برنامه ممکن نیست"))
-        assertTrue(OfficialSitePlan.blockedMessage(winds, "https://accounts.google.com/x").contains(".conf"))
+            .contains("ورود با گوگل/اپل داخل برنامه ممکن نیست"))
+        assertTrue(OfficialSitePlan.blockedMessage(winds, "https://accounts.google.com/x").contains("مرورگر خارجی"))
+        assertFalse(OfficialSitePlan.socialBlockedMessage(winds).contains("وارد کردن از فایل"))
+        assertFalse(OfficialSitePlan.socialBlockedMessage(proton).contains("وارد کردن از فایل"))
+        assertTrue(OfficialSitePlan.readyMessage(proton, 2).contains("آمادهٔ اتصال"))
+        assertTrue(OfficialSitePlan.configFailedMessage("x").contains("دوباره دانلود"))
+        assertFalse(OfficialSitePlan.configFailedMessage("x").contains("دستی"))
         assertTrue(OfficialSitePlan.allowed(winds, "https://www.google.com/recaptcha/api2/anchor"))
         assertTrue(OfficialSitePlan.allowed(winds, "https://newassets.hcaptcha.com/captcha/v1/abc"))
         assertTrue(OfficialSitePlan.allowed(winds, "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x"))
@@ -66,6 +71,8 @@ class OfficialSitePlanTest {
             assertTrue(OfficialSitePlan.guide(site).all { it.isNotBlank() })
         }
         assertTrue(OfficialSitePlan.DIRECT_NOTE.contains("مرورگر خارجی"))
+        assertTrue(OfficialSitePlan.guide(winds).any { it.contains("حساب پولی") && it.contains("حساب رایگان") })
+        assertTrue(OfficialSitePlan.guide(proton).any { it.contains("خودش وارد") || it.contains("برمی‌گردید") })
         assertEquals(0, OfficialSitePlan.stepFor(proton, "https://account.proton.me/login"))
         assertEquals(1, OfficialSitePlan.stepFor(proton, "https://account.protonvpn.com/downloads"))
         assertEquals(1, OfficialSitePlan.stepFor(winds, "https://windscribe.com/getconfig/wireguard"))
@@ -104,5 +111,21 @@ class OfficialSitePlanTest {
         assertEquals("proton-DE.conf", OfficialSitePlan.fileNameOf(
             "https://account.protonvpn.com/api", "attachment; filename=\"proton-DE.conf\""))
         assertEquals("NL.conf", OfficialSitePlan.fileNameOf("https://windscribe.com/a/NL.conf?x=1", null))
+    }
+
+    /** مسیر رایگان رسمی Windscribe: فقط اپ رسمی خودشان؛ کانفیگ پولی است، پروکسی ثالث وجود ندارد. */
+    @Test fun windscribeFreeRouteIsOfficialAppOnly() {
+        assertEquals("com.windscribe.vpn", OfficialSitePlan.WINDS_PACKAGE)
+        assertEquals(OfficialSitePlan.WindsFreeRoute.OpenOfficialApp, OfficialSitePlan.windsFreeRoute(true))
+        assertEquals(OfficialSitePlan.WindsFreeRoute.InstallOfficialApp, OfficialSitePlan.windsFreeRoute(false))
+        assertTrue(OfficialSitePlan.windsFreeButton(true).contains("باز کردن برنامهٔ رسمی"))
+        assertTrue(OfficialSitePlan.windsFreeButton(false).contains("نصب برنامهٔ رسمی"))
+        assertTrue(OfficialSitePlan.WINDS_PLAY_URL.startsWith("https://play.google.com/store/apps/details?id=com.windscribe.vpn"))
+        assertEquals("https://windscribe.com/download", OfficialSitePlan.WINDS_DOWNLOAD_URL)
+        val d = OfficialSitePlan.WINDS_FREE_DESC
+        assertTrue(d.contains("۲ گیگابایت") && d.contains("۱۰ گیگابایت") && d.contains("فقط برای حساب پولی"))
+        assertTrue(d.contains("پروکسی رسمی برای برنامهٔ دیگر وجود ندارد") && d.contains("تونل خودش را بالا نمی‌آورد"))
+        assertTrue(d.contains("فقط یک VPN فعال") && !d.contains("وارد کنید"))
+        assertTrue(OfficialSitePlan.guide(winds)[1].contains("مسیر رایگان رسمی"))
     }
 }

@@ -65,6 +65,20 @@ object GhostPlan {
      *  (direct mode with no intermediate, or a transient API failure). */
     fun chooseServers(fresh: List<Server>, cachedJson: String?): List<Server> = if (fresh.isNotEmpty()) fresh else parseServers(cachedJson)
 
+    /**
+     * P1 (E191 uplink-ready, Windows parity): before the first API call through an intermediate, prove the uplink SOCKS
+     * actually carries data (TCP+TLS to the API host through it). Retry with growing backoff, bounded by
+     * [UPLINK_WAIT_BUDGET_MS]; failure = «uplink not ready, API never called», not a bare API-down after a 30 s timeout.
+     */
+    val UPLINK_WAIT_DELAYS_MS = intArrayOf(0, 500, 1000, 2000)
+    const val UPLINK_PROBE_TIMEOUT_MS = 2500
+    const val UPLINK_WAIT_BUDGET_MS = 14000
+
+    /** Precise E191 detail when the intermediate never became ready: port, attempts, elapsed, no API call made. */
+    fun uplinkNotReadyText(port: Int, attempts: Int, elapsedMs: Long): String =
+        "واسط Ghostunnel (پورت $port) پس از $attempts تلاش در " + "%.1f".format(java.util.Locale.ROOT, elapsedMs / 1000.0) +
+            " ثانیه آماده نشد؛ API اصلاً صدا زده نشد (موتور واسط بالا نیامده یا داده رد نمی‌کند)"
+
     /** E191 text for the mode actually used, so the log never claims an uplink that was not there. */
     fun apiDownText(direct: Boolean, hasUplink: Boolean): String = when {
         direct && hasUplink -> "API ‏Ghostunnel از داخل واسط جواب نداد (تونل REALITY مستقیم است؛ واسط API قطع یا فیلتر است)"
@@ -75,7 +89,7 @@ object GhostPlan {
     // ── servers ──
     /** [latencyMs]: measured connect time when known (API field or GhostNet probe); null = unmeasured. [host]: probe target when the API lists one. */
     class Server(val id: Int, val load: Int, val name: String, val cc: String, val city: String, val transports: List<String>,
-                 var latencyMs: Int? = null, val host: String = "")
+                 var latencyMs: Int? = null, val apiLatencyMs: Int? = null, val host: String = "")
     class Pick(val server: Server, val transport: String)
 
     @Suppress("UNCHECKED_CAST")
@@ -101,7 +115,7 @@ object GhostPlan {
                 id = (num(s, "id") ?: 0.0).toInt(), load = (num(s, "load") ?: 100.0).toInt(),
                 name = str(s, "name") ?: "", cc = (str(get(s, "country"), "code") ?: "").uppercase(Locale.ROOT),
                 city = str(s, "city") ?: "", transports = transports,
-                latencyMs = listOf("latency_ms", "latency", "ping_ms", "ping", "rtt_ms")
+                apiLatencyMs = listOf("latency_ms", "latency", "ping_ms", "ping", "rtt_ms")
                     .firstNotNullOfOrNull { num(s, it) }?.toInt()?.takeIf { it >= 0 },
                 host = hostOf(s))
             if (srv.id > 0 && srv.transports.isNotEmpty()) out.add(srv)

@@ -159,41 +159,39 @@ if ($connected) {
   }
   $bt = @{}
   if ((Badge $p.Id) -eq '● متصل') {
-    # 1) 0.12.0-test stability rule: winner engine killed → TUN and its routes removed (normal internet works), the engine is restarted
-    #    outside the tunnel, the TUN comes back only after data passed through it → «connected» again.
-    #    0.12.0-test fast recovery: the exit is an event (no watchdog poll) → routes gone ≤ 1.5 s, «connected» + TUN up again ≤ 5 s
-    #    (before: 3.9 s / 10 s). Fine-grained polling so the short TUN-down window is seen; enforced by the «Engine-kill timing gate» step.
+    # 1) 0.13.0 kill switch holder (kill switch on by default): winner engine killed → the TUN and its routes are HELD
+    #    blocking for the whole recovery (foreign traffic never goes direct), the engine is restarted in place under it,
+    #    «connected» again only after data passed through its SOCKS and then the TUN. The 5 s recovery gate is unchanged
+    #    (holding the TUN removes the teardown/rebuild, so recovery is faster, not slower); enforced by the
+    #    «Engine-kill timing gate» step: held=1 at every 100 ms poll + recovered ≤ 5 s.
     $eng = @('aether','xray','rah-outline','psiphon-tunnel-core','ciadpi')
+    $mark = (Get-Content $applog -ErrorAction SilentlyContinue | Measure-Object -Line).Lines
     $tk = Get-Date; Get-Process $eng -ErrorAction SilentlyContinue | Stop-Process -Force
     $leftEng = @(Get-Process $eng -ErrorAction SilentlyContinue)
     Log "killed engines ($($leftEng.Count) left$(if ($leftEng.Count) { ': ' + (($leftEng | ForEach-Object { "$($_.ProcessName)($($_.Id))" }) -join ',') }))"
     # 0.13.0-diag (log only): a leftover started after the kill = respawned by the app; before = survived Stop-Process (cheap here; logged after the timing)
     $leftSt = @($leftEng | ForEach-Object { $st = try { '{0:+0.00;-0.00}s' -f ($_.StartTime - $tk).TotalSeconds } catch { '?' }; "$($_.ProcessName)($($_.Id)) started_vs_kill=$st" })
-    $routesGoneAt = -1; $recoveredAt = -1
-    while (((Get-Date) - $tk).TotalSeconds -lt 20) {
+    $held = 1; $recoveredAt = -1
+    while (((Get-Date) - $tk).TotalSeconds -lt 90) {
       $r = (Get-NetRoute -InterfaceAlias 'RahVPN*' -ErrorAction SilentlyContinue | Measure-Object).Count
       $up = (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RahVPN*' -and $_.Status -eq 'Up' } | Measure-Object).Count
-      if ($r -eq 0 -and $up -eq 0) { $routesGoneAt = ((Get-Date) - $tk).TotalSeconds; break }
+      if ($r -eq 0 -or $up -eq 0) { $held = 0 }
+      # recovered = the app's own «ترمیم کامل» log line after the kill (badge alone still says «متصل» before detection)
+      $new = Get-Content $applog -ErrorAction SilentlyContinue | Select-Object -Skip $mark
+      if ($new | Select-String -Pattern 'ترمیم کامل' -Quiet) { $recoveredAt = ((Get-Date) - $tk).TotalSeconds; break }
       Start-Sleep -Milliseconds 100
-    }
-    # «connected» again with the TUN up (polled every 200 ms from the kill; the internet check below runs only after it)
-    if ($routesGoneAt -ge 0) {
-      while (((Get-Date) - $tk).TotalSeconds -lt 90) {
-        if ((Badge $p.Id) -eq '● متصل' -and (Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'RahVPN*' -and $_.Status -eq 'Up' })) { $recoveredAt = ((Get-Date) - $tk).TotalSeconds; break }
-        Start-Sleep -Milliseconds 200
-      }
     }
     $back = ($recoveredAt -ge 0)
     $netNow = ''; for ($k = 0; $k -lt 3 -and -not $netNow; $k++) { $netNow = (curl.exe -4 -s -m 5 https://icanhazip.com) }
-    $routesOk = ($routesGoneAt -ge 0 -and $routesGoneAt -le 1.5)
+    $heldOk = ($held -eq 1)
     $fastOk = ($back -and $recoveredAt -le 5)
-    Log ("ENGINE_KILL routes_gone_after={0:0.00}s recovered_after={1:0.00}s internet_after={2} ip='{3}' EXPECT='TUN+routes gone <= 1.5 s, connected again <= 5 s' OK={4}" -f $routesGoneAt, $recoveredAt, [bool]$netNow, "$netNow".Trim(), ($routesOk -and $fastOk -and [bool]$netNow))
+    Log ("ENGINE_KILL held={0} recovered_after={1:0.00}s internet_after={2} ip='{3}' EXPECT='TUN+routes held blocking through recovery, connected again <= 5 s' OK={4}" -f $held, $recoveredAt, [bool]$netNow, "$netNow".Trim(), ($heldOk -and $fastOk -and [bool]$netNow))
     foreach ($x in $leftSt) { Log "KILL_LEFTOVER $x" }
     # 0.13.0-diag (log only): the app's own recovery timeline for this kill (where the seconds went)
-    Get-Content "$env:LOCALAPPDATA\RahVPN\logs\app.log" -ErrorAction SilentlyContinue | Select-Object -Last 80 | Where-Object { $_ -match 'ترمیم|diag restart|بیرون از تونل|TUN|E30' } | ForEach-Object { Log "KILL_APPLOG $_" }
-    Shot '07a-engine-killed-tun-down'
-    Log "BREAK_TEST engine_killed routes_gone=$routesOk recovered=$back fast=$fastOk badge='$(Badge $p.Id)' EXPECT='TUN down at once, engine restarted outside, TUN back after data checks' after $([int]((Get-Date)-$tk).TotalSeconds)s"
-    $bt['engine_killed_routes_gone'] = ($routesOk -and [bool]$netNow)
+    Get-Content "$env:LOCALAPPDATA\RahVPN\logs\app.log" -ErrorAction SilentlyContinue | Select-Object -Last 80 | Where-Object { $_ -match 'ترمیم|diag restart|kill switch|TUN|E30' } | ForEach-Object { Log "KILL_APPLOG $_" }
+    Shot '07a-engine-killed-tun-held'
+    Log "BREAK_TEST engine_killed held=$heldOk recovered=$back fast=$fastOk badge='$(Badge $p.Id)' EXPECT='TUN held blocking, engine restarted in place, connected after data checks' after $([int]((Get-Date)-$tk).TotalSeconds)s"
+    $bt['engine_killed_held'] = ($heldOk -and [bool]$netNow)
     $bt['engine_killed'] = $back
     $bt['engine_killed_fast'] = $fastOk
     Shot '07b-after-engine-kill'

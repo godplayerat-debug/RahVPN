@@ -180,6 +180,10 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     @Volatile private var chainUp: Candidate? = null
     @Volatile private var ghostUps: List<Candidate> = emptyList()
     var trace: Trace? = null; var tookMs = 0L
+    /** «مرورگرها»: locked country of this browser profile ("" = method auto pick, null = not a browser engine). */
+    @Volatile var countryOverride: String? = null
+    /** «مرورگرها»: Ghost uplink port base of this profile (0 = the main connection's 10886..). */
+    @Volatile var uplinkBase = 0
 
     init {
         val id = idDir
@@ -285,7 +289,9 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         val t0 = System.currentTimeMillis()
         try {
             stage = "Tor: اتصال از پل"
-            val r = TorRunner(ctx); tor = r
+            val r = if (name == "tor") TorRunner(ctx)
+                else TorRunner(ctx, port = port, name = name, dirName = "id/$name")
+            tor = r
             if (!r.run(Plan.runDeadlineSec(spec)) { cancelled }) {
                 why = r.why ?: Err.note(Err.TorBootstrap, "Tor وصل نشد"); return false
             }
@@ -300,7 +306,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         val t0 = System.currentTimeMillis()
         try {
             stage = "VPN فایرفاکس: ساخت کانفیگ"
-            val cfg = FenixNet.xrayConfigOrNull(ctx, port)
+            val cfg = FenixNet.xrayConfigOrNull(ctx, port, countryOverride)
             if (cfg == null) { why = FenixNet.lastError ?: Err.note(Err.FenixLogin, "کانفیگ VPN فایرفاکس ساخته نشد؛ ورود، سهمیه و کشور را بررسی کنید"); return false }
             if (cancelled) return false
             notice = listOfNotNull(FenixNet.lastTitle, FenixNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
@@ -321,7 +327,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val source = WgConfigPlan.Source.of(spec.source)
             // کانفیگ رایگان مثل ویندوز خودکار گرفته می‌شود (فهرست کشور + اسکن)؛ کانفیگ وارداتی فقط پشتیبان است
             if (source == WgConfigPlan.Source.Free) {
-                val ranked = FreeConfigNet.pick(ctx, { cancelled }) { stage = it }
+                val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it }, countryOverride)
                 if (cancelled) return false
                 if (ranked != null) {
                     notice = FreeConfigNet.lastTitle
@@ -337,9 +343,9 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             }
             val configs = WgStore.configs(ctx, source)
             if (configs.isEmpty()) {
-                why = Err.note(Err.FreeNoList, "کانفیگی برای $title نیست؛ از سایت رسمی وارد شوید یا فایل .conf وارد کنید"); return false
+                why = Err.note(Err.FreeNoList, "کانفیگی برای $title نیست؛ از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"); return false
             }
-            val pick = WgStore.country(ctx, source)
+            val pick = countryOverride ?: WgStore.country(ctx, source)
             val ranked = WgConfigPlan.ranked(configs, pick, nowSec = System.currentTimeMillis() / 1000)
             if (ranked.isEmpty()) {
                 why = Err.note(Err.FreeWrongExit, "$title: کانفیگ سالم با کشور انتخابی نیست (منقضی یا خروجی ایران)"); return false
@@ -388,7 +394,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                         else "Ghostunnel: ساخت تونل از داخل واسط ${up.name}"
             }
             if (cancelled) return false
-            val cfg = GhostNet.connectConfig(ctx, uplinkPort)
+            val cfg = GhostNet.connectConfig(ctx, uplinkPort, port, countryOverride)
             if (cfg == null) {
                 why = GhostNet.lastError ?: Err.note(Err.GhostApiDown, "تونل Ghostunnel ساخته نشد؛ ورود، سهمیه و کشور را بررسی کنید"); return false
             }
@@ -415,7 +421,8 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
      * واسط غیرایرانی نیاید — API ممکن است از IP ایران هم جواب بدهد، ولی خروجی خارجی مطمئن‌تر است.
      */
     private fun raceGhostUplinks(t0: Long): Candidate? {
-        val ups = Plan.ghostUplinks().map { Candidate(ctx, it, v6) }
+        val ups = (if (uplinkBase > 0) Plan.ghostUplinks(uplinkBase, "$name-up")
+            else Plan.ghostUplinks()).map { Candidate(ctx, it, v6) }
         ghostUps = ups
         val q = LinkedBlockingQueue<Pair<Candidate, Boolean>>()
         ups.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") { q.put(c to try { c.run() } catch (_: Throwable) { false }) } }
@@ -484,11 +491,12 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val h = helper!!
             warps?.forEach { it.spawn() }   // Hybrid: موتورهای WARP هم‌زمان با موتور اصلی گرم می‌شوند
             upstream?.startBackground()      // Hybrid: بالادست بخش «اتصال مستقیم» (NAT64 / Psiphon)
-            // ۱) موتور rah-outline آماده شود
+            // ۱) موتور rah-outline آماده شود (بررسی اول بی‌درنگ، بعد هر ۵۰۰ms)
+            var firstPoll = true
             while (true) {
-                sleepUnlessCancelled(1000)
+                sleepUnlessCancelled(if (firstPoll) 0 else 500); firstPoll = false
                 if (cancelled) return false
-                val cap = if (hybrid) 130 else 110
+                val cap = Plan.outlineReadyCapSec(hybrid)
                 if (el() > cap) { why = Err.note(if (hybrid) Err.HybridNoRoute else Err.OutlineNoStrategy, "موتور $method در $cap ثانیه آماده نشد"); return false }
                 if (h.exited) {
                     val code = h.exitCode
@@ -523,7 +531,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             if (psiphon && !nat64Active && lastV6) notice = Err.note(Err.OutlineNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود")
             // ۲) شاخهٔ NAT64 و Hybrid: آزمون واقعی از داخل موتور
             if (!psiphon) {
-                while (el() < 150 && !cancelled) {
+                while (el() < Plan.outlineTraceCapSec(hybrid) && !cancelled) {
                     val t = Trace.viaSocks(helperPort, 7000)
                     if (h.exited) { why = "[${Err.EngineExited}] موتور $method بسته شد"; return false }
                     if (t == null) { stage = "بررسی خروجی"; sleepUnlessCancelled(1500); continue }
@@ -542,7 +550,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             stage = "Psiphon"
             if (!spawn()) return false
             var restarts = 0
-            while (el() < 180 && !cancelled) {
+            while (el() < Plan.OUTLINE_PSIPHON_CAP_SEC && !cancelled) {
                 sleepUnlessCancelled(1500)
                 if (cancelled) return false
                 if (h.exited) { why = "[${Err.EngineExited}] موتور $method زیر Psiphon بسته شد"; return false }
@@ -764,6 +772,9 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val roots = HashSet<Int>()
             procTable().forEach { (pid, e) ->
                 if (pid == me || e.cmd.isEmpty()) return@forEach
+                // «مرورگرها»: the :browser process and its standalone engines (browser-<id> names/paths) are
+                // alive on purpose; a main-connection race must never kill them as strays.
+                if (e.cmd.contains(":browser") || e.cmd.contains("browser-")) return@forEach
                 if (e.cmd.startsWith(lib) || e.cmd.contains("$files/") || e.cmd.contains("libaether.so") || e.cmd.contains("libpsiphon.so") || e.uid == myUid) roots.add(pid)
             }
             killAll(roots)

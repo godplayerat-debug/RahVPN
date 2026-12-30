@@ -78,6 +78,30 @@ internal static class NetWatch
 	internal static bool IsOurs(NetworkInterface n) =>
 		n.Name.StartsWith("RahVPN", StringComparison.OrdinalIgnoreCase) || (n.Description ?? "").IndexOf("RahVPN", StringComparison.OrdinalIgnoreCase) >= 0;
 
+	static bool HasAddress(NetworkInterface n)
+	{
+		try { return n.GetIPProperties().UnicastAddresses.Any(u => !IPAddress.IsLoopback(u.Address) && !(u.Address.AddressFamily == AddressFamily.InterNetwork && u.Address.ToString().StartsWith("169.254."))); }
+		catch { return false; }
+	}
+
+	/// <summary>
+	/// 0.13.0: name of a foreign VPN adapter that is already up (ExpressVPN, Mozilla/Firefox VPN, WireGuard, OpenVPN, …), or null.
+	/// RahVPN's own TUN never counts (ForeignVpn). Read before connecting so the pre-tunnel baseline exit is attributed to that
+	/// VPN, not to the user's real IP; the foreign VPN itself is never touched.
+	/// </summary>
+	internal static string ForeignVpnName()
+	{
+		try
+		{
+			return ForeignVpn.Detect(NetworkInterface.GetAllNetworkInterfaces().Select(n => new ForeignVpn.Adapter
+			{
+				Name = n.Name, Description = n.Description, Type = n.NetworkInterfaceType.ToString(),
+				Up = n.OperationalStatus == OperationalStatus.Up, HasAddress = HasAddress(n),
+			}));
+		}
+		catch { return null; }
+	}
+
 	/// <summary>کارت‌های فیزیکی‌ای که مسیر پیش‌فرض (gateway) و آدرس معتبر دارند و Up هستند؛ کارت تونل خودمان حساب نمی‌شود.</summary>
 	static System.Collections.Generic.IEnumerable<NetworkInterface> Uplinks()
 	{
@@ -94,7 +118,8 @@ internal static class NetWatch
 				bool gw = p2p || ip.GatewayAddresses.Any(g => g.Address != null && !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any)
 					&& !(g.Address.AddressFamily == AddressFamily.InterNetwork && g.Address.GetAddressBytes()[0] == 0));
 				bool addr = ip.UnicastAddresses.Any(u => !IPAddress.IsLoopback(u.Address) && !(u.Address.AddressFamily == AddressFamily.InterNetwork && u.Address.ToString().StartsWith("169.254.")));
-				ok = gw && addr;
+				// 0.13.0: a foreign VPN adapter is not the physical uplink — picking it poisoned the per-network scan caches and the uplink id
+				ok = gw && addr && !ForeignVpn.IsForeign(n.Name, n.Description, n.NetworkInterfaceType.ToString(), true, addr);
 			}
 			catch { ok = false; }
 			if (ok) yield return n;

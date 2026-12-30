@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFrameworks>net8.0;net48</TargetFrameworks><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><LangVersion>12.0</LangVersion><BrowserSrc Condition="'$(BrowserSrc)' == ''">../../src/app/Rah/BrowserPlan.cs</BrowserSrc></PropertyGroup>
+<!-- Owner item 3 «مرورگرها»: pure browser-profile plan (locked method, fixed fingerprint, fail-closed gate).
+     tools/browsermutants.ps1 swaps BrowserPlan.cs (-p:BrowserSrc=copy). -->
+<ItemGroup Condition="'$(TargetFramework)' == 'net48'"><PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" /></ItemGroup>
+<ItemGroup><Compile Include="$(BrowserSrc)" /></ItemGroup></Project>

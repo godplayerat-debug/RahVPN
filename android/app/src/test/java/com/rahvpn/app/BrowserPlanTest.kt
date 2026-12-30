@@ -1,0 +1,266 @@
+package com.rahvpn.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * «مرورگرها» (مورد ۳): روش خارجی قفل‌شده، هویت جدا، امضای ثابت متفاوت، روش قبل از مرورگر و
+ * fail-closed در همهٔ راه‌های نشت (بدون روش هیچ DNS/داده‌ای، افتادن روش یعنی توقف، خروجی نهایی
+ * روش پروفایل حتی با VPN سیستم). فعال‌سازی فقط پشت دروازهٔ آزمون نشت هر بار باز شدن است.
+ */
+class BrowserPlanTest {
+    private fun make(method: String = "tor", country: String = "",
+                     seed: String = "0123456789abcdef0123456789abcdef",
+                     id: String = "a1b2c3d4e5f60718", name: String = "مرورگر یک"): BrowserProfile {
+        val (p, why) = BrowserPlan.tryCreate(id, name, method, country, seed, 1767000000)
+        assertTrue(why, p != null)
+        return p!!
+    }
+
+    /** واقعیت سالم کامل: روش بالا، پروکسی جواب می‌دهد، DNS راه‌دور، خروجی خارجی ثابت‌شده ≠ پایه. */
+    private fun good() = BrowserFacts(methodConfigured = true, methodUp = true, proxyListening = true,
+        remoteDns = true, proxyPort = 10901, exitIp = "185.10.20.30", exitCountry = "DE",
+        baselineIp = "5.200.1.1", systemVpnUp = false)
+
+    @Test fun wiredBehindLeakGateUnprovenNamed() {
+        assertTrue(BrowserPlan.ACTIVATION_PROVEN)
+        assertTrue(BrowserPlan.LEAK_GATE_REQUIRED)
+        assertTrue(BrowserPlan.unprovenNotes.size >= 3)
+        assertTrue(BrowserPlan.unprovenNotes.all { it.length > 20 })
+        // اثبات‌نشده‌ها نام برده شده‌اند، پنهان نشده‌اند
+        assertTrue(BrowserPlan.unprovenNotes.any { it.contains("ایرانسل") })
+        assertTrue(BrowserPlan.unprovenNotes.any { it.contains("DNS") })
+        assertTrue(BrowserPlan.unprovenNotes.any { it.contains("WebRTC") })
+    }
+
+    @Test fun onlyForeignDeterministicMethodsLock() {
+        for (m in listOf("warp", "masque", "psiphon", "tor", "fenix", "ghost", "windscribe", "proton", "free"))
+            assertTrue(m, BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x", m, "",
+                "0123456789abcdef0123456789abcdef", 1).first != null)
+        for (m in listOf("direct", "outline", "hybrid", "auto", "foreign", "gool", "route64", "", null)) {
+            val (p, why) = BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x", m, "",
+                "0123456789abcdef0123456789abcdef", 1)
+            assertNull(m, p); assertTrue(m, why.isNotEmpty())
+        }
+        assertTrue(BrowserPlan.methodOf("fenix")!!.needsAccount)
+        assertTrue(BrowserPlan.methodOf("ghost")!!.needsAccount)
+        assertTrue(BrowserPlan.methodOf("windscribe")!!.needsAccount)
+        assertTrue(BrowserPlan.methodOf("proton")!!.needsAccount)
+        assertFalse(BrowserPlan.methodOf("tor")!!.needsAccount)
+        assertFalse(BrowserPlan.methodOf("free")!!.needsAccount)
+    }
+
+    @Test fun profileValidationAndIdentityIsolation() {
+        assertNull(BrowserPlan.tryCreate("../evil", "x", "tor", "",
+            "0123456789abcdef0123456789abcdef", 1).first)
+        assertNull(BrowserPlan.tryCreate("A1B2C3D4E5F60718", "x", "tor", "",
+            "0123456789abcdef0123456789abcdef", 1).first)
+        assertNull(BrowserPlan.tryCreate("a1b2c3d4e5f60718", " ", "tor", "",
+            "0123456789abcdef0123456789abcdef", 1).first)
+        assertNull(BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x".repeat(41), "tor", "",
+            "0123456789abcdef0123456789abcdef", 1).first)
+        assertNull(BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x", "psiphon", "IR",
+            "0123456789abcdef0123456789abcdef", 1).first)
+        assertNull(BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x", "tor", "", "xyz", 1).first)
+        val p1 = make(); val p2 = make(id = "0011223344556677",
+            seed = "fedcba9876543210fedcba9876543210", name = "دو")
+        assertEquals("browsers/a1b2c3d4e5f60718", BrowserPlan.identityDir(p1))
+        assertEquals("browsers/0011223344556677", BrowserPlan.identityDir(p2))
+        assertNotEquals(BrowserPlan.identityDir(p1), BrowserPlan.identityDir(p2))
+    }
+
+    @Test fun fingerprintFixedAndDistinctNeverUniform() {
+        val p1 = make(); val p2 = make(id = "0011223344556677",
+            seed = "fedcba9876543210fedcba9876543210", name = "دو")
+        val f1 = BrowserPlan.fingerprint(p1); val f1b = BrowserPlan.fingerprint(make())
+        val f2 = BrowserPlan.fingerprint(p2)
+        assertEquals(f1.userAgent, f1b.userAgent); assertEquals(f1.language, f1b.language)
+        assertEquals(f1.hardwareConcurrency, f1b.hardwareConcurrency)
+        assertEquals(f1.deviceMemoryGb, f1b.deviceMemoryGb)
+        assertEquals(f1.screenWidth, f1b.screenWidth); assertEquals(f1.canvasSeed, f1b.canvasSeed)
+        assertNotEquals(f1.canvasSeed, f2.canvasSeed)
+        assertTrue(f1.userAgent != f2.userAgent || f1.language != f2.language ||
+            f1.hardwareConcurrency != f2.hardwareConcurrency || f1.screenWidth != f2.screenWidth)
+        val identities = (0 until 40).map {
+            BrowserPlan.fingerprint(make(seed = "%08x0123456789abcdef01234567".format(it))).canvasSeed
+        }.distinct()
+        assertEquals(40, identities.size)
+        val script = BrowserPlan.navigatorScript(f1)
+        assertTrue(script.contains("hardwareConcurrency"))
+        assertTrue(script.contains(f1.hardwareConcurrency.toString()))
+        assertTrue(script.contains("deviceMemory")); assertTrue(script.contains("languages"))
+        assertFalse(script.contains(p1.name))
+    }
+
+    @Test fun persistenceRoundTripAndTamperRejected() {
+        val p1 = make(); val line = BrowserPlan.serialize(p1)!!
+        val (back, _) = BrowserPlan.tryParse(line)
+        assertEquals(p1.id, back!!.id); assertEquals(p1.method, back.method)
+        assertEquals(p1.seed, back.seed); assertEquals(p1.name, back.name)
+        assertNull(BrowserPlan.tryParse(line.replace("|tor|", "|direct|")).first)
+        assertNull(BrowserPlan.tryParse(line.replace("0123456789abcdef", "0123456789abcde0")).first)
+        assertNull(BrowserPlan.tryParse("hello").first)
+        assertNull(BrowserPlan.tryParse(null).first)
+    }
+
+    @Test fun openGateFailsClosed() {
+        val p1 = make()
+        assertEquals(BrowserAction.Open, BrowserPlan.judgeOpen(p1, good()).action)
+        fun closed(name: String, spoil: (BrowserFacts) -> BrowserFacts) {
+            val v = BrowserPlan.judgeOpen(p1, spoil(good()))
+            assertEquals(name, BrowserAction.StayClosed, v.action)
+            assertTrue(name, v.reasonFa.isNotEmpty())
+        }
+        closed("method down") { it.copy(methodUp = false) }
+        closed("proxy not listening") { it.copy(proxyListening = false) }
+        closed("local DNS") { it.copy(remoteDns = false) }
+        closed("exit probe failed") { it.copy(exitIp = null) }
+        closed("exit country unknown") { it.copy(exitCountry = "") }
+        closed("exit is Iran") { it.copy(exitCountry = "IR") }
+        closed("exit is real IP") { it.copy(exitIp = it.baselineIp) }
+        closed("reserved engine port") { it.copy(proxyPort = 10880) }
+        closed("privileged port") { it.copy(proxyPort = 443) }
+        // VPN سیستم روشن: خروجی نهایی باید مال روش پروفایل باشد، نه VPN سیستم
+        closed("exit is system VPN exit") { it.copy(systemVpnUp = true, exitIp = it.baselineIp) }
+        assertTrue(BrowserPlan.judgeOpen(p1, good().copy(systemVpnUp = true)).allowed)
+        // کشور قفل‌شده باید با خروجی ثابت‌شده یکی باشد
+        val pDe = make(method = "psiphon", country = "DE")
+        // کشور جایی قفل نمی‌شود که انتخاب/اثباتش ممکن نیست (warp/masque/tor)
+        for (m in listOf("warp", "masque", "tor")) {
+            val (p, why) = BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x", m, "DE",
+                "0123456789abcdef0123456789abcdef", 1)
+            assertNull(m, p); assertTrue(m, why.isNotEmpty())
+        }
+        for (m in listOf("psiphon", "fenix", "ghost", "windscribe", "proton", "free"))
+            assertTrue(m, BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x", m, "DE",
+                "0123456789abcdef0123456789abcdef", 1).first != null)
+        // خروجی Tor با loc=T1 فقط برای Tor اثبات خارجی است
+        assertTrue(BrowserPlan.judgeOpen(p1, good().copy(exitCountry = "T1")).allowed)
+        assertEquals(BrowserAction.StayClosed,
+            BrowserPlan.judgeOpen(make(method = "psiphon"), good().copy(exitCountry = "T1")).action)
+        assertTrue(BrowserPlan.judgeOpen(pDe, good()).allowed)
+        assertEquals(BrowserAction.StayClosed,
+            BrowserPlan.judgeOpen(pDe, good().copy(exitCountry = "NL")).action)
+        // روش حسابی بدون حساب: خاکستری با دلیل
+        val vNoAcc = BrowserPlan.judgeOpen(make(method = "fenix"), good().copy(methodConfigured = false))
+        assertEquals(BrowserAction.StayClosed, vNoAcc.action)
+        assertTrue(vNoAcc.reasonFa.contains("حساب"))
+        assertEquals(BrowserAction.StayClosed, BrowserPlan.judgeOpen(null, good()).action)
+        assertEquals(BrowserAction.StayClosed, BrowserPlan.judgeOpen(p1, null).action)
+    }
+
+    @Test fun dropWhileOpenStopsNeverLeaks() {
+        val p1 = make()
+        assertEquals(BrowserAction.KeepOpen, BrowserPlan.judgeWhileOpen(p1, good()).action)
+        fun closes(name: String, spoil: (BrowserFacts) -> BrowserFacts) {
+            val v = BrowserPlan.judgeWhileOpen(p1, spoil(good()))
+            assertEquals(name, BrowserAction.CloseNow, v.action)
+            assertTrue(name, v.reasonFa.isNotEmpty())
+        }
+        closes("method dropped") { it.copy(methodUp = false) }
+        closes("proxy dropped") { it.copy(proxyListening = false) }
+        closes("DNS went local") { it.copy(remoteDns = false) }
+        closes("exit probe lost") { it.copy(exitIp = null) }
+        closes("exit became Iran") { it.copy(exitCountry = "ir") }
+        closes("exit became baseline") { it.copy(exitIp = it.baselineIp) }
+    }
+
+    @Test fun launchOrderBrowserLastOnlyWhenAllowed() {
+        val p1 = make()
+        val steps = BrowserPlan.launchSteps(p1, good())
+        assertEquals("create-browser", steps.last())
+        assertTrue(steps.indexOf("start-locked-method") < steps.indexOf("create-browser"))
+        assertTrue(steps.indexOf("verify-foreign-exit") < steps.indexOf("create-browser"))
+        assertFalse(BrowserPlan.launchSteps(p1, good().copy(methodUp = false)).contains("create-browser"))
+        assertEquals(listOf("close-browser", "stop-locked-method",
+            "delete-identity-dir:browsers/a1b2c3d4e5f60718"), BrowserPlan.deleteSteps(p1).toList())
+    }
+
+    @Test fun navigationOnlyPublicHttpWhileHealthy() {
+        assertTrue(BrowserPlan.judgeNavigation(true, "https://example.com/x").allowed)
+        assertTrue(BrowserPlan.judgeNavigation(false, "about:blank").allowed)
+        for (u in listOf("https://127.0.0.1/admin", "http://localhost:8080/", "https://192.168.1.1/",
+            "https://10.0.0.5/", "https://[::1]/", "https://printer.local/", "file:///etc/passwd",
+            "javascript:alert(1)", "data:text/html,hi", "chrome://settings",
+            "https://user:pass@example.com/", "ftp://example.com/", "", null))
+            assertFalse(u, BrowserPlan.judgeNavigation(true, u).allowed)
+        assertEquals(BrowserAction.CloseNow,
+            BrowserPlan.judgeNavigation(false, "https://example.com/").action)
+    }
+
+    @Test fun leakTestVerdictFailsClosed() {
+        val p1 = make()
+        fun leakGood() = BrowserLeakFacts(deadProxyFailed = true, liveExitIp = "185.10.20.30",
+            liveExitCountry = "DE", baselineIp = "5.200.1.1", webRtcChecked = true,
+            webRtcCandidates = emptyArray())
+        assertEquals(BrowserAction.Open, BrowserPlan.judgeLeakTest(p1, leakGood()).action)
+        fun closed(name: String, f: BrowserLeakFacts) {
+            val v = BrowserPlan.judgeLeakTest(p1, f)
+            assertEquals(name, BrowserAction.StayClosed, v.action)
+            assertTrue(name, v.reasonFa.isNotEmpty())
+        }
+        closed("dead proxy still loaded", BrowserLeakFacts(deadProxyFailed = false,
+            liveExitIp = "185.10.20.30", liveExitCountry = "DE", baselineIp = "5.200.1.1",
+            webRtcChecked = true, webRtcCandidates = emptyArray()))
+        closed("live trace failed", BrowserLeakFacts(deadProxyFailed = true, liveExitIp = null,
+            liveExitCountry = "DE", baselineIp = "5.200.1.1", webRtcChecked = true,
+            webRtcCandidates = emptyArray()))
+        closed("live exit Iran", BrowserLeakFacts(deadProxyFailed = true, liveExitIp = "185.10.20.30",
+            liveExitCountry = "IR", baselineIp = "5.200.1.1", webRtcChecked = true,
+            webRtcCandidates = emptyArray()))
+        closed("live exit baseline", BrowserLeakFacts(deadProxyFailed = true, liveExitIp = "5.200.1.1",
+            liveExitCountry = "DE", baselineIp = "5.200.1.1", webRtcChecked = true,
+            webRtcCandidates = emptyArray()))
+        closed("webrtc not checked", BrowserLeakFacts(deadProxyFailed = true, liveExitIp = "185.10.20.30",
+            liveExitCountry = "DE", baselineIp = "5.200.1.1", webRtcChecked = false,
+            webRtcCandidates = emptyArray()))
+        closed("webrtc srflx baseline", BrowserLeakFacts(deadProxyFailed = true, liveExitIp = "185.10.20.30",
+            liveExitCountry = "DE", baselineIp = "5.200.1.1", webRtcChecked = true,
+            webRtcCandidates = arrayOf("candidate:1 1 udp 123 5.200.1.1 54321 typ srflx raddr 0.0.0.0 rport 0")))
+        closed("webrtc raw host", BrowserLeakFacts(deadProxyFailed = true, liveExitIp = "185.10.20.30",
+            liveExitCountry = "DE", baselineIp = "5.200.1.1", webRtcChecked = true,
+            webRtcCandidates = arrayOf("candidate:2 1 udp 123 192.168.1.7 54321 typ host")))
+        assertTrue(BrowserPlan.judgeLeakTest(p1, BrowserLeakFacts(deadProxyFailed = true,
+            liveExitIp = "185.10.20.30", liveExitCountry = "DE", baselineIp = "5.200.1.1",
+            webRtcChecked = true,
+            webRtcCandidates = arrayOf("candidate:3 1 udp 123 abc.local 54321 typ host"))).allowed)
+        assertEquals(BrowserAction.StayClosed, BrowserPlan.judgeLeakTest(p1, null).action)
+        assertEquals(BrowserAction.StayClosed, BrowserPlan.judgeLeakTest(null, leakGood()).action)
+        assertEquals("Europe/Berlin", BrowserPlan.timezoneFor("DE"))
+        assertNull(BrowserPlan.timezoneFor("IR")); assertNull(BrowserPlan.timezoneFor(null))
+        assertNull(BrowserPlan.timezoneFor("XX"))
+        assertTrue(BrowserPlan.webRtcProbeScript.contains("RTCPeerConnection"))
+        assertTrue(BrowserPlan.webRtcProbeScript.contains("__rahLeak"))
+    }
+
+    @Test fun browserEngineSpecIsStandalonePerProfile() {
+        val psiphon = BrowserPlan.tryCreate("a1b2c3d4e5f60718", "p", "psiphon", "DE", "0123456789abcdef0123456789abcdef", 1767000000).first!!
+        val spec = Plan.browserSpec(psiphon, 10901)!!
+        assertEquals(10901, spec.port)
+        assertEquals("browser-a1b2c3d4e5f60718-psiphon", spec.name)
+        assertEquals("DE", spec.region)
+        val tor = BrowserPlan.tryCreate("b2c3d4e5f6071829", "t", "tor", "", "fedcba9876543210fedcba9876543210", 1767000000).first!!
+        val torSpec = Plan.browserSpec(tor, 10921)!!
+        assertEquals(Spec.Kind.Tor, torSpec.kind)
+        assertEquals("browser-b2c3d4e5f6071829-tor", torSpec.name)
+        assertNull(Plan.browserSpec(tor, 10880)) // reserved engine port
+        // ghost uplinks of a browser profile live on its own ports/names
+        val ups = Plan.ghostUplinks(10931, "browser-x-up")
+        assertEquals(listOf(10931, 10932, 10933, 10934), ups.map { it.port })
+        assertTrue(ups.all { it.name.startsWith("browser-x-up-") })
+        // main-connection uplinks unchanged
+        assertEquals(listOf(10886, 10887, 10888, 10889), Plan.ghostUplinks().map { it.port })
+    }
+
+    private fun BrowserFacts.copy(methodConfigured: Boolean = this.methodConfigured,
+        methodUp: Boolean = this.methodUp, proxyListening: Boolean = this.proxyListening,
+        remoteDns: Boolean = this.remoteDns, proxyPort: Int = this.proxyPort,
+        exitIp: String? = this.exitIp, exitCountry: String? = this.exitCountry,
+        baselineIp: String? = this.baselineIp, systemVpnUp: Boolean = this.systemVpnUp) =
+        BrowserFacts(methodConfigured, methodUp, proxyListening, remoteDns, proxyPort,
+            exitIp, exitCountry, baselineIp, systemVpnUp)
+}

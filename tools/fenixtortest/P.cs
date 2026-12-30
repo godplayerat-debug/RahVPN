@@ -669,6 +669,18 @@ namespace Rah
 				&& GhostPlan.ApiDownText(true, false).Contains("مستقیم جواب نداد") && !GhostPlan.ApiDownText(true, false).Contains("از داخل واسط")
 				&& GhostPlan.ApiDownText(false, true).Contains("از داخل واسط") && !GhostPlan.ApiDownText(false, false).Contains("از داخل واسط")
 				&& !GhostPlan.Text(GhostPlan.ApiDown).Contains("از داخل واسط"));
+			Ok("ghost uplink-ready wait: bounded backoff before any API call, precise not-ready text (E191 uplink-ready)",
+				GhostPlan.UplinkWaitDelaysMs.Length == 4 && GhostPlan.UplinkWaitDelaysMs[0] == 0
+				&& GhostPlan.UplinkWaitDelaysMs.Zip(GhostPlan.UplinkWaitDelaysMs.Skip(1), (a, b) => b > a).All(x => x)
+				&& GhostPlan.UplinkWaitDelaysMs.Sum() + GhostPlan.UplinkWaitDelaysMs.Length * GhostPlan.UplinkProbeTimeoutMs <= GhostPlan.UplinkWaitBudgetMs
+				&& GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("10886") && GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("4")
+				&& GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("API") && GhostPlan.UplinkNotReadyText(10886, 4, 13500) != GhostPlan.ApiDownText(false, true));
+			{
+				string gnetW = Src(Root(), "src/app/Rah/GhostNet.cs");
+				int iWait = gnetW.IndexOf("await WaitUplinkReadyAsync(apiUp, log, ct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, ct)");
+				Ok("ghost wiring: uplink readiness is proven before the first API call (token refresh included)",
+					iWait > 0 && iFresh > iWait && gnetW.Contains("ProbeMsAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct)"));
+			}
 			Ok("ghost full exception text: type + message (+ inner + socket code), never the bare type",
 				GhostPlan.ExceptionText(new ArgumentException("bad host")) == "ArgumentException: bad host"
 				&& GhostPlan.ExceptionText(new System.Net.Sockets.SocketException(10060)).StartsWith("SocketException: ") && GhostPlan.ExceptionText(new System.Net.Sockets.SocketException(10060)).EndsWith("(TimedOut)")
@@ -745,7 +757,7 @@ namespace Rah
 				var b1parsed = GhostPlan.ParseServers("{\"data\":[{\"id\":7,\"load\":3,\"name\":\"tr1\",\"city\":\"Istanbul\",\"country\":{\"code\":\"TR\"},\"allowed\":true,\"available\":true,\"latency_ms\":123,\"host\":\"tr1.example:443\",\"transports\":[{\"protocol\":\"reality\",\"available\":true}]},"
 					+ "{\"id\":8,\"load\":3,\"country\":{\"code\":\"DE\"},\"allowed\":true,\"available\":true,\"ping\":-5,\"address\":\"[2001:db8::1]\",\"transports\":[{\"protocol\":\"reality\"}]}]}");
 				Ok("ghost latency/host parsed when the API lists them; absent/negative = unmeasured / no host",
-					b1parsed.Count == 2 && b1parsed[0].LatencyMs == 123 && b1parsed[0].Host == "tr1.example" && b1parsed[1].LatencyMs == null
+					b1parsed.Count == 2 && b1parsed[0].ApiLatencyMs == 123 && b1parsed[0].LatencyMs == null && b1parsed[0].Host == "tr1.example" && b1parsed[1].LatencyMs == null
 					&& glist.All(x => x.LatencyMs == null && x.Host == ""));
 				var b1opts = GhostPlan.CountryOptions(null);
 				Ok("ghost auto/fastest labels say fastest, not least load", b1opts[1].Title == "سریع‌ترین" && b1opts[0].Desc.Contains("سریع‌ترین") && !b1opts[0].Desc.Contains("کم‌بار") && !b1opts[1].Desc.Contains("کمترین بار"));
@@ -753,8 +765,9 @@ namespace Rah
 					gnet.Contains("await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);")
 					&& gnet.IndexOf("await ProbeHostsAsync(servers") < gnet.IndexOf("CallAsync(\"POST\", \"/v1/tunnels\"")
 					&& gnet.Contains("GhostPlan.ProbeCandidates(servers, cc, transportPref)") && gnet.Contains("s.Host.Length > 0 && s.LatencyMs == null")
-					&& gnet.Contains("await ssl.AuthenticateAsClientAsync(host);") && gnet.Contains("Task.Delay(GhostPlan.ProbeBudgetMs, ct)")
-					&& gnet.Contains("if (ms >= 0) srv.LatencyMs = ms;") && gnet.Contains("(srv.LatencyMs != null ? $\" • {srv.LatencyMs}ms\" : \"\")"));
+					&& gnet.Contains("await ssl.AuthenticateAsClientAsync(host);") && gnet.Contains("budget.CancelAfter(GhostPlan.ProbeBudgetMs);")
+					&& gnet.Contains("ProbeMsAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, budget.Token)")
+					&& gnet.Contains("if (ms >= 0) srv.LatencyMs = ms;") && gnet.Contains("(srv.LatencyMs != null ? $\" • پینگ واقعی {srv.LatencyMs}ms\" : \" • پینگ واقعی اندازه‌گیری نشد\")"));
 			}
 
 			// ---------- batch 1: connect gate (Android ModeUiPlan.connectGate parity) ----------
@@ -881,11 +894,34 @@ namespace Rah
 					&& W.CountryKey == "windscribe.country" && Pv.CountryKey == "proton.country" && W.GeneratorUrl.StartsWith("https://windscribe.com/") && Pv.GeneratorUrl.StartsWith("https://account.protonvpn.com/")
 					&& W.FreeNote.Contains("پولی") && Pv.FreeNote.Contains("کشور") && WgConfig.Source.Of("PROTON") == Pv && WgConfig.Source.Of("x") == null);
 				Ok("wg ui texts (Android ModeUiPlan)", WgConfig.PasteError("") != null && WgConfig.PasteError("[Interface]\nx") != null && WgConfig.PasteError("[interface]\n[peer]") == null
-					&& WgConfig.ImportSummary(0, null) == "هنوز کانفیگی وارد نشده است" && WgConfig.ImportSummary(3, new[] { "nl", "DE", null, "DE" }) == "3 کانفیگ وارد شده (DE، NL)"
+					&& WgConfig.ImportSummary(0, null) == "هنوز کانفیگی گرفته نشده است؛ از سایت رسمی بگیرید" && WgConfig.ImportSummary(3, new[] { "nl", "DE", null, "DE" }) == "3 کانفیگ آمادهٔ اتصال (DE، NL)"
 					&& WgConfig.ImportSizeOk(1) && !WgConfig.ImportSizeOk(0) && !WgConfig.ImportSizeOk(256 * 1024 + 1)
 					&& WgConfig.ImportedText(W, -1, "bad PrivateKey").Contains("bad PrivateKey") && WgConfig.ImportedText(Pv, 4).Contains("4 کانفیگ")
 					&& WgConfig.SiteSteps(W).Contains(W.FreeNote) && WgConfig.SiteSteps(Pv).Contains("رمز شما در RahVPN ذخیره نمی‌شود") && WgConfig.SiteButton(Pv) == "باز کردن سایت رسمی Proton VPN"
+					&& W.FreeNote.Contains("حساب رایگان") && W.FreeNote.Contains("مسیر رایگان رسمی") && !W.FreeNote.Contains("وارد کنید") && WgConfig.ImportedText(Pv, 2).Contains("آمادهٔ اتصال") && WgConfig.ImportedText(W, -1).Contains("دوباره")
+					&& WgConfig.SocialBlocked("https://accounts.google.com/signin") && WgConfig.SocialBlocked("https://appleid.apple.com/auth/authorize") && !WgConfig.SocialBlocked("https://windscribe.com/login") && !WgConfig.SocialBlocked("http://accounts.google.com/x") && !WgConfig.SocialBlocked("https://accounts.google.com.evil.example/x")
+					&& WgConfig.SocialText(W).Contains("مرورگر خارجی") && WgConfig.SocialText(Pv).Contains("گوگل/اپل") && !WgConfig.SocialText(W).Contains("وارد کردن از فایل")
 					&& WgConfig.FirstProblem(W, new[] { bad }) != null && WgConfig.FirstProblem(W, new[] { i1 }) == null);
+				Ok("windscribe free route: official app/extension only (config generator paid, no hosted third-party proxy)",
+					WgConfig.WindscribeFree.DownloadUrl == "https://windscribe.com/download"
+					&& WgConfig.WindscribeFree.ChromeExtensionUrl.StartsWith("https://chromewebstore.google.com/")
+					&& WgConfig.WindscribeFree.RouteFor(null) == WgConfig.WindscribeFree.Route.DownloadOfficialApp
+					&& WgConfig.WindscribeFree.RouteFor("") == WgConfig.WindscribeFree.Route.DownloadOfficialApp
+					&& WgConfig.WindscribeFree.RouteFor(@"C:\Program Files\Windscribe\Windscribe.exe") == WgConfig.WindscribeFree.Route.OpenOfficialApp
+					&& WgConfig.WindscribeFree.Button(null).Contains("دانلود برنامهٔ رسمی")
+					&& WgConfig.WindscribeFree.Button("x").Contains("باز کردن برنامهٔ رسمی")
+					&& WgConfig.WindscribeFree.CandidatePaths(@"C:\Program Files\", @"C:\Program Files (x86)", @"C:\Users\u\AppData\Local")
+						.SequenceEqual(new[] { @"C:\Program Files\Windscribe\Windscribe.exe", @"C:\Program Files (x86)\Windscribe\Windscribe.exe", @"C:\Users\u\AppData\Local\Windscribe\Windscribe.exe" })
+					&& WgConfig.WindscribeFree.CandidatePaths("", null, @"C:\L").SequenceEqual(new[] { @"C:\L\Windscribe\Windscribe.exe" })
+					&& WgConfig.WindscribeFree.CandidatePaths(@"C:\P", @"C:\P", null).Length == 1
+					&& WgConfig.WindscribeFree.PickInstalled(new[] { "a", "b" }, x => x == "b") == "b"
+					&& WgConfig.WindscribeFree.PickInstalled(new[] { "a" }, x => false) == null
+					&& WgConfig.WindscribeFree.PickInstalled(null, x => true) == null
+					&& WgConfig.WindscribeFree.Desc.Contains("۲ گیگابایت") && WgConfig.WindscribeFree.Desc.Contains("۱۰ گیگابایت")
+					&& WgConfig.WindscribeFree.Desc.Contains("فقط برای حساب پولی") && WgConfig.WindscribeFree.Desc.Contains("پروکسی رسمی برای برنامهٔ دیگر وجود ندارد")
+					&& WgConfig.WindscribeFree.Desc.Contains("تونل خودش را بالا نمی‌آورد") && WgConfig.WindscribeFree.Desc.Contains("فقط ترافیک همان مرورگر")
+					&& !WgConfig.WindscribeFree.Desc.Contains("وارد کنید")
+					&& ConnectGate.WindscribeText.Contains("مسیر رایگان رسمی") && ConnectGate.WindscribeText.Contains("فقط با حساب پولی"));
 				var co = WgConfig.CountryOptions(new[] { "NL", "de", "IR", null }, "SE", cc => "n" + cc);
 				Ok("wg country options: auto, fastest, then the countries with a config + the saved pick, sorted", co.Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "DE", "IR", "NL", "SE" }) && co[2].Title == "nDE (DE)" && co[0].Title == "خودکار (پیشنهادی)");
 				Methods.Apply(new[] { "windscribe.country=de", "proton.country=fast" });
@@ -893,7 +929,7 @@ namespace Rah
 					&& meth.Contains("case WindscribeCountryKey: WindscribeCountry = WgConfig.NormalizePick(v); break;") && meth.Contains("case ProtonCountryKey: ProtonCountry = WgConfig.NormalizePick(v); break;"));
 				Methods.Apply(new[] { "windscribe.country=", "proton.country=" });
 
-				Ok("gate: Windscribe / Proton need a usable WireGuard config", ConnectGate.For(Mode.Windscribe, true, true, "snowflake", "", 0) == ConnectGate.WindscribeText && ConnectGate.WindscribeText.Contains("Windscribe")
+				Ok("gate: Windscribe / Proton need a usable WireGuard config", ConnectGate.For(Mode.Windscribe, true, true, "snowflake", "", 0) == ConnectGate.WindscribeText && ConnectGate.WindscribeText.Contains("Windscribe") && ConnectGate.WindscribeText.Contains("سایت رسمی") && !ConnectGate.WindscribeText.Contains("وارد کنید") && !ConnectGate.ProtonText.Contains("وارد کنید")
 					&& ConnectGate.For(Mode.Windscribe, false, false, "manual", "", 1) == null && ConnectGate.For(Mode.Proton, true, true, "snowflake", "") == ConnectGate.ProtonText
 					&& ConnectGate.ProtonText.Contains("Proton VPN") && ConnectGate.For(Mode.Proton, false, false, "manual", "", 2) == null && ConnectGate.For(Mode.Auto, false, false, "snowflake", "", 0) == null);
 				Ok("gate: Windscribe / Proton texts recognised", ConnectGate.IsGateText(ConnectGate.WindscribeText) && ConnectGate.IsGateText(ConnectGate.ProtonText));
@@ -904,12 +940,12 @@ namespace Rah
 					&& eng.Contains("string ip = await WgStore.ResolveV4Async(c.EndpointHost, ct);") && eng.Contains("c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null")
 					&& eng.Contains("if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(m)); return l; }")
 					&& eng.Contains("mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists") && eng.Contains("Err.Note(Err.FreeNoList,") && eng.Contains("Err.Note(Err.FreeWrongExit,"));
-				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site + import + fallback browser",
+				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site, NO manual import row anywhere (item 2), fallback browser",
 					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
-					&& form.Contains("(\"Windscribe\", 12), (\"Proton\", 13)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": سایت رسمی در مرورگر")
-					&& form.Contains("int n = WgStore.Add(s, l);") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
+					&& form.Contains("(\"Windscribe\", 12), (\"Proton\", 13)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
+					&& form.Contains("wgFreeShown = ws == WgConfig.Source.Windscribe;") && form.Contains("WgConfig.WindscribeFree.RouteFor(exe)") && form.Contains("WgConfig.WindscribeFree.DownloadUrl") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, nothing injected / no private API / no spoofed header",
-					wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
+					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("if (n >= 0) Close();") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("مرورگر خارجی") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
 					&& wforms.Contains("cw.Settings.IsPasswordAutosaveEnabled = false; ") && wforms.Contains("cw.Navigate(src.GeneratorUrl);")
 					&& new[] { wforms, wstore, wcfg }.All(t => !t.Contains("ExecuteScriptAsync") && !t.Contains("AddScriptToExecuteOnDocumentCreated") && !t.Contains("UserAgent") && !t.Contains("HttpClient")
 						&& !t.Contains("WebResourceRequested") && !t.Contains("/api/") && !t.Contains("api.windscribe") && !t.Contains("api.protonvpn") && !t.Contains("SRPAuth")));
@@ -982,7 +1018,7 @@ namespace Rah
 					int iMove = form3.IndexOf("var move = new System.Collections.Generic.List<Control>"), iEnd = form3.IndexOf("SuspendLayout(); body.SuspendLayout();", iMove);
 					string mv = iMove > 0 && iEnd > iMove ? form3.Substring(iMove, iEnd - iMove) : "";
 					var rows = new Dictionary<string, string[]> {
-						["wg"] = new[] { "wgCountryLbl", "wgCountry", "wgCountryDesc", "wgSiteLbl", "wgSite", "wgSiteDesc", "wgImpLbl", "wgFile", "wgPaste", "wgImpDesc", "wgClearLbl", "wgClear" },
+						["wg"] = new[] { "wgCountryLbl", "wgCountry", "wgCountryDesc", "wgSiteLbl", "wgSite", "wgSiteDesc", "wgImpLbl", "wgImpDesc", "wgClear" },
 						["ghost"] = new[] { "ghLbl", "ghLogin", "ghDesc", "ghCountryLbl", "ghCountry", "ghCountryDesc", "ghTransportLbl", "ghTransport", "ghTransportDesc", "ghQuotaLbl", "ghQuota" },
 						["fenix"] = new[] { "fxLbl", "fxLogin", "fxDesc", "fxCountryLbl", "fxCountry", "fxCountryDesc", "fxAcctLbl", "fxAcct", "fxBtnLbl", "fxQuota", "fxRemove" },
 						["tor"] = new[] { "torLbl", "torCombo", "torDesc", "torBrLbl", "torBridges" }, ["free"] = new[] { "freeLbl", "freeCombo", "freeDesc" }, ["region"] = new[] { "region" },

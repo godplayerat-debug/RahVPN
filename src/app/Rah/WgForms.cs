@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -16,10 +15,12 @@ namespace Rah;
 /// <summary>
 /// Batch 2: Windscribe / Proton VPN windows. WgSiteForm = the provider's OFFICIAL site inside RahVPN (WebView2, its own profile per
 /// source under id\wg\web-&lt;source&gt;): the user signs in there with their own account and makes a WireGuard config with the site's own
-/// config generator; the generator's download (.conf, ≤ 256 KB) is taken by DownloadStarting and stored with WgStore.Add. Only the
-/// provider's hosts load in the window (WgConfig.OfficialUrl); any other link opens in the user's own browser. No script is injected,
-/// no request is made by RahVPN, no header is changed, password autosave/autofill are off. No WebView2 runtime → the site opens in the
-/// user's browser and the .conf is imported by hand (WgForms.PickFiles / AskPaste), the fallback the owner approved.
+/// config generator; its download (.conf, ≤ 256 KB) is taken by DownloadStarting, stored with WgStore.Add and the window then closes
+/// by itself, back to the app ready to connect (item 2 — no manual file/paste import section exists). Only the provider's hosts load
+/// in the window (WgConfig.OfficialUrl); any other link opens in the user's own browser, and a Google/Apple sign-in (blocked by
+/// Google/Apple inside embedded views) is refused with WgConfig.SocialText plus the «مرورگر خارجی» button — no UA is spoofed, no
+/// script is injected, no request is made by RahVPN, no header is changed, password autosave/autofill are off. No WebView2 runtime →
+/// the site opens in the user's browser, where a download cannot be handed back automatically; that is said plainly in the log.
 /// </summary>
 internal static class WgForms
 {
@@ -37,53 +38,12 @@ internal static class WgForms
 		f.Show(owner);
 	}
 
-	/// <summary>The user's own browser on the generator page (WebView2 missing / failed): sign in there, download, then import the file.</summary>
+	/// <summary>The user's own browser on the generator page (WebView2 missing / Google-Apple sign-in): a download there cannot be captured automatically.</summary>
 	internal static void OpenInBrowser(WgConfig.Source s)
 	{
 		try { Process.Start(new ProcessStartInfo(s.GeneratorUrl) { UseShellExecute = true }); } catch { }
 	}
 
-	/// <summary>Pick one or more .conf files; each ≤ 256 KB (bigger / unreadable files are skipped). Empty = cancelled.</summary>
-	internal static List<WgConfig.Import> PickFiles(IWin32Window owner)
-	{
-		var l = new List<WgConfig.Import>();
-		using var d = new OpenFileDialog { Title = "وارد کردن کانفیگ WireGuard", Filter = "کانفیگ WireGuard (*.conf)|*.conf|همهٔ فایل‌ها (*.*)|*.*", Multiselect = true, CheckFileExists = true };
-		if (d.ShowDialog(owner) != DialogResult.OK) return l;
-		foreach (var path in d.FileNames)
-		{
-			try
-			{
-				var fi = new FileInfo(path);
-				if (!WgConfig.ImportSizeOk(fi.Length)) continue;
-				l.Add(new WgConfig.Import(File.ReadAllText(path, Encoding.UTF8), fi.Name, fetchedAtSec: WgStore.Now));
-			}
-			catch { }
-		}
-		return l;
-	}
-
-	/// <summary>Pasted config text (Android «چسباندن متن کانفیگ»); null = cancelled. The text is checked by WgConfig.PasteError first.</summary>
-	internal static string AskPaste(IWin32Window owner, WgConfig.Source s)
-	{
-		using var f = new Form
-		{
-			Text = "وارد کردن کانفیگ " + s.Title, ClientSize = new Size(560, 420), FormBorderStyle = FormBorderStyle.FixedDialog,
-			StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-			RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, BackColor = Theme.Bg, ForeColor = Theme.Fg, Font = Theme.F(9.5f),
-		};
-		f.Controls.Add(new Label { Text = "متن کامل کانفیگ WireGuard (بخش‌های [Interface] و [Peer]) را بچسبانید:", Bounds = new Rectangle(20, 14, 520, 24) });
-		var box = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, WordWrap = false, Bounds = new Rectangle(20, 42, 520, 290), Font = new Font("Consolas", 9f),
-			RightToLeft = RightToLeft.No, BackColor = Theme.Surface, ForeColor = Theme.Fg, BorderStyle = BorderStyle.FixedSingle, MaxLength = WgConfig.MaxImportBytes };
-		var err = new Label { Bounds = new Rectangle(20, 336, 520, 22), Font = Theme.F(9f), ForeColor = Theme.Dim };
-		var ok = new Button { Text = "وارد کردن", Bounds = new Rectangle(20, 364, 254, 40), Font = Theme.F(10.5f, FontStyle.Bold), FlatStyle = FlatStyle.Flat, BackColor = Theme.Accent, ForeColor = Color.White };
-		var cancel = new Button { Text = "لغو", DialogResult = DialogResult.Cancel, Bounds = new Rectangle(286, 364, 254, 40), Font = Theme.F(10f), FlatStyle = FlatStyle.Flat, BackColor = Theme.Surface, ForeColor = Theme.Fg };
-		ok.FlatAppearance.BorderColor = Theme.Line; cancel.FlatAppearance.BorderColor = Theme.Line;
-		ok.Click += (o, e) => { var pe = WgConfig.PasteError(box.Text); if (pe != null) { err.Text = pe; return; } f.DialogResult = DialogResult.OK; f.Close(); };
-		f.Controls.AddRange(new Control[] { box, err, ok, cancel });
-		f.CancelButton = cancel;
-		f.HandleCreated += (o, e) => Theme.TitleBar(f.Handle);
-		return f.ShowDialog(owner) == DialogResult.OK ? box.Text : null;
-	}
 }
 
 /// <summary>The provider's official site in WebView2 (see WgForms). Non-modal so the log keeps running; one window per source.</summary>
@@ -100,10 +60,15 @@ internal sealed class WgSiteForm : Form
 		open[s.Id] = this;
 		Text = "سایت رسمی " + s.Title + " — ورود با حساب خودتان"; ClientSize = new Size(1100, 780); StartPosition = FormStartPosition.CenterScreen;
 		RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; BackColor = Theme.Bg; ForeColor = Theme.Fg; Font = Theme.F(9.5f); Icon = (Owner ?? Form.ActiveForm)?.Icon;
-		var steps = new Label { Text = WgConfig.SiteSteps(s), Dock = DockStyle.Top, Height = 92, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(9.5f) };
-		status = new Label { Dock = DockStyle.Bottom, Height = 30, Padding = new Padding(12, 6, 12, 4), Font = Theme.F(9.5f, FontStyle.Bold), ForeColor = Theme.Dim, Text = "در حال باز کردن سایت رسمی…" };
+		var steps = new Label { Text = WgConfig.SiteSteps(s), Dock = DockStyle.Top, Height = 112, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(9.5f) };
+		status = new Label { Dock = DockStyle.Fill, Padding = new Padding(12, 6, 12, 4), Font = Theme.F(9.5f, FontStyle.Bold), ForeColor = Theme.Dim, Text = "در حال باز کردن سایت رسمی…" };
+		var ext = new Button { Text = "مرورگر خارجی", Dock = DockStyle.Right, Width = 150, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		ext.FlatAppearance.BorderColor = Theme.Line;
+		ext.Click += (o, e) => { WgForms.OpenInBrowser(src); Say("سایت رسمی در مرورگر خارجی باز شد؛ کانفیگ فقط از همین پنجرهٔ داخل برنامه خودش گرفته می‌شود"); };
+		var bottom = new Panel { Dock = DockStyle.Bottom, Height = 42, BackColor = Theme.Bg };
+		bottom.Controls.Add(status); bottom.Controls.Add(ext);
 		web = new WebView2 { Dock = DockStyle.Fill, RightToLeft = RightToLeft.No };
-		Controls.Add(web); Controls.Add(status); Controls.Add(steps);
+		Controls.Add(web); Controls.Add(bottom); Controls.Add(steps);
 		HandleCreated += (o, e) => Theme.TitleBar(Handle);
 		FormClosed += (o, e) => { if (open.TryGetValue(src.Id, out var w) && w == this) open.Remove(src.Id); };
 		Shown += async (o, e) => await StartAsync();
@@ -122,13 +87,15 @@ internal sealed class WgSiteForm : Form
 			cw.Settings.IsPasswordAutosaveEnabled = false; cw.Settings.IsGeneralAutofillEnabled = false; cw.Settings.AreDevToolsEnabled = false;
 			cw.NavigationStarting += (o, e) =>
 			{
+				if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; } // Google/Apple block embedded views; no UA spoofing
 				if (WgConfig.OfficialUrl(src, e.Uri)) return;
 				e.Cancel = true; External(e.Uri);
 			};
 			cw.NewWindowRequested += (o, e) =>
 			{
 				e.Handled = true;
-				if (WgConfig.OfficialUrl(src, e.Uri)) cw.Navigate(e.Uri); else External(e.Uri);
+				if (WgConfig.SocialBlocked(e.Uri)) Say(WgConfig.SocialText(src));
+				else if (WgConfig.OfficialUrl(src, e.Uri)) cw.Navigate(e.Uri); else External(e.Uri);
 			};
 			cw.NavigationCompleted += (o, e) => Say(e.IsSuccess ? "سایت رسمی باز است؛ بعد از ورود، در سازندهٔ کانفیگ WireGuard دانلود را بزنید"
 				: "سایت باز نشد (" + e.WebErrorStatus + ")؛ اگر فیلتر است اول RahVPN را با روش دیگری وصل کنید");
@@ -137,8 +104,8 @@ internal sealed class WgSiteForm : Form
 		}
 		catch (Exception ex)
 		{
-			// WebView2 runtime missing / failed: the approved fallback — the user's own browser + manual import
-			log?.Invoke(src.Title + ": WebView2 باز نشد (" + ex.GetType().Name + ")؛ سایت رسمی در مرورگر باز شد — فایل .conf را بعد از دانلود با «وارد کردن از فایل» وارد کنید");
+			// WebView2 runtime missing / failed: the site opens in the user's browser, but a download there cannot be captured automatically (no manual import section)
+			log?.Invoke(src.Title + ": WebView2 باز نشد (" + ex.GetType().Name + ")؛ سایت رسمی در مرورگر باز شد ولی کانفیگ از آن‌جا خودکار گرفته نمی‌شود — WebView2 را نصب/فعال کنید و دوباره از تنظیمات سایت رسمی را باز کنید");
 			WgForms.OpenInBrowser(src);
 			Close();
 		}
@@ -172,6 +139,7 @@ internal sealed class WgSiteForm : Form
 				int n = WgStore.Add(src, new[] { imp });
 				string line = WgConfig.ImportedText(src, n, n < 0 ? WgConfig.FirstProblem(src, new[] { imp }) : null);
 				Say(line); imported?.Invoke(n, line);
+				if (n >= 0) Close(); // item 2: config captured → back to the app by itself, ready to connect
 			}
 			catch (Exception ex) { Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); }
 			finally { try { File.Delete(tmp); } catch { } }

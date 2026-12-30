@@ -142,8 +142,8 @@ internal sealed class MainForm : Form
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
 	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy;
-	// batch 2: Windscribe / Proton VPN rows (one set, texts of the chosen source): exit country, official site, import file | paste, delete all
-	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgClearLbl; readonly ComboBox wgCountry; readonly Button wgSite, wgFile, wgPaste, wgClear; bool wgShown;
+	// batch 2 + item 2: Windscribe / Proton VPN rows (one set, texts of the chosen source): exit country, official site (config captured automatically), config status + delete all — NO manual import row
+	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgFreeLbl, wgFreeDesc; readonly ComboBox wgCountry; readonly Button wgSite, wgClear, wgFree; bool wgShown, wgFreeShown;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "همهٔ ۶۶ کشور با سهم مساوی (نوبتی)؛ هر خروجی غیرایرانی قبول است", "۶۶ کشور نوبتی؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -319,7 +319,9 @@ internal sealed class MainForm : Form
 		motion.CheckedChanged += (s, e) => { OrbitPrefs.ReduceMotion = motion.Checked; OrbitPrefs.Save(); if (orbit != null) { orbit.ReduceMotion = motion.Checked; orbit.Retime(); } };
 		var classic = new ToolStripMenuItem("رابط کلاسیک (پنجرهٔ کوچک)") { CheckOnClick = true, Checked = OrbitPrefs.Classic };
 		classic.CheckedChanged += (s, e) => { OrbitPrefs.Classic = classic.Checked; OrbitPrefs.Save(); Log("رابط " + (classic.Checked ? "کلاسیک" : "خورشید") + " از اجرای بعدی برنامه"); };
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, look, scanTime, waitTime, kindMenu, motion, classic, new ToolStripSeparator(), fix, copy, logs });
+		var browsers = new ToolStripMenuItem("مرورگرها…") { ToolTipText = "هر مرورگر هویت، امضا و روش خارجی قفل‌شدهٔ خودش را دارد؛ بدون روشش هیچ داده‌ای نمی‌رود" };
+		browsers.Click += (s2, e2) => { var f = new BrowsersForm(Log); f.Show(this); };
+		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, browsers, look, scanTime, waitTime, kindMenu, motion, classic, new ToolStripSeparator(), fix, copy, logs });
 		this.settingsMenu = settingsMenu;
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
@@ -470,9 +472,9 @@ internal sealed class MainForm : Form
 		wgCountry.SelectedIndexChanged += (s, e) => WgCountryChanged();
 		Button WB(string t, int x, int w) { var b = new Button { Text = t, Bounds = new Rectangle(x, 0, w, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg }; b.FlatAppearance.BorderColor = Theme.Line; Controls.Add(b); return b; }
 		wgSiteLbl = OL("سایت رسمی"); wgSite = WB("", cx, cw2); wgSiteDesc = OD(); wgSite.Click += (s, e) => WgOpenSite();
-		wgImpLbl = OL("وارد کردن"); wgFile = WB("از فایل .conf", cx, cw2 / 2 - 4); wgPaste = WB("چسباندن متن", cx + cw2 / 2 + 4, cw2 / 2 - 4); wgImpDesc = OD();
-		wgFile.Click += (s, e) => WgImport(true); wgPaste.Click += (s, e) => WgImport(false);
-		wgClearLbl = OL("کانفیگ‌ها"); wgClear = WB("", cx, cw2); wgClear.Click += (s, e) => WgClear();
+		wgImpLbl = OL("کانفیگ‌ها"); wgImpDesc = OD();
+		wgClear = WB("", cx, cw2); wgClear.Click += (s, e) => WgClear();
+		wgFreeLbl = OL("مسیر رایگان رسمی"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += (s, e) => WgOpenFree(); // Windscribe free = official app/extension only (WgConfig.WindscribeFree)
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -853,7 +855,7 @@ internal sealed class MainForm : Form
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }); // 0.13.0-test5
 		// batch 3: the Windscribe / Proton rows live in the drawer too (they were left on the form: empty dark drawer + «تنظیم جداگانه ندارد»)
-		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgFile, wgPaste, wgImpDesc, wgClearLbl, wgClear });
+		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc });
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -910,7 +912,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
-			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgFile, wgPaste, wgImpDesc, wgClearLbl, wgClear }) c.Top = 0; // 0.13.0-test5; batch 2
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc }) c.Top = 0; // 0.13.0-test5; batch 2
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -940,7 +942,7 @@ internal sealed class MainForm : Form
 		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
 		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
 		if (ghLogin != null && ghShown) { Row(ghCountryLbl, ghCountry, ghCountryDesc); Row(ghTransportLbl, ghTransport, ghTransportDesc); Row(ghLbl, ghLogin, ghDesc); Row(ghQuotaLbl, ghQuota, null); } // Ghostunnel: کشور + پروتکل + حساب + سهمیه
-		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); Row(wgImpLbl, wgFile, wgImpDesc); wgPaste.Top = wgFile.Top; Row(wgClearLbl, wgClear, null); } // batch 2: Windscribe / Proton — کشور + سایت رسمی + وارد کردن + حذف
+		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); if (wgFreeShown) Row(wgFreeLbl, wgFree, wgFreeDesc); Row(wgImpLbl, wgClear, wgImpDesc); } // item 2: Windscribe / Proton — کشور + سایت رسمی (گرفتن خودکار) + وضعیت/حذف کانفیگ، بدون وارد کردن دستی
 		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
 		return y;
 	}
@@ -1384,8 +1386,19 @@ internal sealed class MainForm : Form
 		// after data passed through its SOCKS and then through the TUN (EngineRecovery; cap RecoveryBudget.Max per 5 min)
 		if (h == Err.EngineDied && tunnel.Active != null)
 		{
-			TelClient.Report(Err.EngineRestart, "engine exited"); Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + " → TUN پایین می‌آید (اینترنت عادی) و موتور بیرون از تونل دوباره اجرا می‌شود");
+			TelClient.Report(Err.EngineRestart, "engine exited");
+			Log(Err.Note(Err.EngineDied, tunnel.Active.Name) + (KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected)
+				? " → kill switch: TUN بالا می‌ماند (ترافیک خارجی بسته، ایران مستقیم) و موتور در جایش دوباره اجرا می‌شود"
+				: " → TUN پایین می‌آید (اینترنت عادی) و موتور بیرون از تونل دوباره اجرا می‌شود"));
 			await RecoverEngine("موتور بسته شده بود"); return;
+		}
+		// 0.13.0 kill switch holder: sing-box died = TUN really down. No open fresh race: recovery raises the blocker TUN
+		// first, then restarts the engine under it (EngineRecovery holdTun). Kill switch off = the old auto-reconnect.
+		if (h == Err.SingBoxDied && KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected) && tunnel.Active != null)
+		{
+			Log(Err.Note(Err.SingBoxDied, Tunnel.LastLines("sing-box", 2)) + " → kill switch: TUN مسدودکننده بی‌درنگ برمی‌گردد و موتور زیر آن ترمیم می‌شود (مسابقهٔ باز نه)");
+			TelClient.Report(Err.EngineRestart, "sing-box exited, kill switch hold");
+			await RecoverEngine("sing-box بسته شده بود"); return;
 		}
 		if (h == Err.SingBoxDied && wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
 		{
@@ -1509,15 +1522,17 @@ internal sealed class MainForm : Form
 	/// اتصال دوبارهٔ خودکار نگهبان (تونل بی‌داده). 0.11.9: اگر به‌خاطر مسیر قطع است (LinkHealth.CutReconnect)، روش فعلی ۱۰ دقیقه روی همین
 	/// شبکه از مسابقه کنار می‌رود (مگر روش ثابت بی‌جایگزین بوده: Tunnel.LastRaceSize ≤ 1) و نشانی اسکن‌شدهٔ مرده‌اش از scan-cache.txt برداشته می‌شود.
 	/// </summary>
+	bool MarkGhostDead(string why) { int gid = tunnel?.Active?.GhostServerId ?? 0; if (gid <= 0) return false; GhostNet.MarkDead(gid, why, new Progress<string>(Log)); return true; }
 	void NoDataReconnect()
 	{
+		bool ghostDead = MarkGhostDead("E301: تونل داده رد نمی‌کند");
 		TelClient.Report(Err.WatchdogReconnect, "no data", (long)(DateTime.Now - dropAt).TotalMilliseconds); session.Noted(Err.WatchdogReconnect, TelNow);
 		bool cut = health.CutReconnect;
 		if (cut)
 		{
 			var a = tunnel?.Active; string n = a?.Name;
 			bool single = Tunnel.LastRaceSize <= 1;
-			if (!single && n != null) RouteCuts.Shared.Cut(n, connUplink, RouteCuts.Now);
+			if (!single && n != null && !ghostDead) RouteCuts.Shared.Cut(n, connUplink, RouteCuts.Now);
 			Log(single || n == null ? $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه با همان روش انتخابی {n} (جایگزینی ندارد)"
 				: $"مسیر خارج قطع است → بدون ترمیم بی‌فایده، مسابقهٔ تازه بدون {n} ({RouteCuts.CooldownSec:0} ثانیه)");
 			// 0.13.0-test2: saved endpoints of this network are forgotten only at the second failure (CacheStrikes), never on one route cut
@@ -1535,6 +1550,14 @@ internal sealed class MainForm : Form
 			}
 		}
 		else Log($"⚠ تونل {(DateTime.Now - dropAt).TotalSeconds:0} ثانیه داده رد نکرد → مسابقهٔ تازه (اتصال دوبارهٔ خودکار)");
+		// 0.13.0 kill switch holder: no open fresh race while the TUN is held — recovery under the held TUN instead
+		// (foreign stays closed, Iran direct); the user disconnect/switch is the deliberate way out.
+		if (KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected) && tunnel != null && tunnel.TunHeld)
+		{
+			Log("kill switch: مسابقهٔ باز انجام نمی‌شود؛ TUN نگه داشته می‌شود و ترمیم زیر آن ادامه دارد");
+			_ = RecoverEngine(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد", stall: true);
+			return;
+		}
 		_ = AutoReconnect(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد");
 	}
 
@@ -1543,16 +1566,30 @@ internal sealed class MainForm : Form
 	/// restarted outside the tunnel, data must pass through its SOCKS, then the TUN comes back and data must pass through it; «connected» only
 	/// then. Never a TUN without a working engine: any failure (or the RecoveryBudget cap, 3 per 5 min) leaves the TUN down and goes to a fresh
 	/// race (auto-reconnect cap) or a clean disconnect. Teardown cancels a running recovery (recCts) and waits for it (recTask).
+	/// 0.13.0 kill switch holder: with the kill switch on (KillSwitchPlan.Hold) the TUN is instead held blocking through
+	/// the whole recovery and after a failure/cap (foreign closed, Iran direct by the sing-box rules); no open fresh race,
+	/// a slow automatic retry (KillSwitchPlan.RetryAfterMs) under the held TUN, user disconnect/switch opens it.
 	/// </summary>
 	RecoveryBudget recBudget => health.Budget; // 0.13.0-test2: ONE cap for every automatic action (death, stall, fresh race), shared with LinkHealth
 	CancellationTokenSource recCts; Task recTask = Task.CompletedTask;
+	/// <summary>Kill-switch hold: earliest next automatic recovery retry after a failure/cap (healthClock elapsed).</summary>
+	TimeSpan holdRetryAt;
 	async Task RecoverEngine(string why, bool stall = false)
 	{
 		var t = tunnel; if (t == null || recovering) return;
+		bool hold = KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected);
+		// hold retry cooldown (watchdog ticks only probe meanwhile); bypassed while the TUN is really down, so a dead
+		// sing-box gets its blocker TUN back at once instead of waiting out the cooldown with foreign traffic open
+		if (hold && t.TunHeld && healthClock.Elapsed < holdRetryAt) return;
 		recovering = true; int gen = connGen;
 		var a = t.Active; var log = new Progress<string>(Log);
 		var cts = new CancellationTokenSource(); recCts = cts;
 		if (stall) Log($"ترمیم ({why}، قطعی تأییدشده): اجرای دوبارهٔ موتور {a?.Name} در جای خودش؛ TUN بالا می‌ماند");
+		else if (hold)
+		{
+			Log($"ترمیم ({why}): kill switch TUN را نگه می‌دارد (ترافیک خارجی بسته، ایران مستقیم)، اجرای دوبارهٔ موتور {a?.Name} در جایش، آزمون SOCKS و آزمون داده از داخل TUN");
+			SetState(State.Reconnecting, $"{a?.Name} • موتور از کار افتاد؛ kill switch ترافیک خارجی را بسته نگه داشته، اجرای دوبارهٔ موتور…");
+		}
 		else
 		{
 			Log($"ترمیم ({why}): TUN پایین، اجرای دوبارهٔ موتور {a?.Name} بیرون از تونل، آزمون SOCKS، بعد TUN و آزمون داده از داخل آن");
@@ -1566,12 +1603,15 @@ internal sealed class MainForm : Form
 			StartTun = c => Task.Run(() => t.StartTunForRecovery(log, c), c),
 			VerifyTun = c => t.TunPassesAsync(c),
 			Log = m => ((IProgress<string>)log).Report("ترمیم: " + m),
-			SocksWaitMs = (int)Math.Max(15000, health.RestartGap * 1000),
+			SocksWaitMs = RecoveryTun.SocksWaitMsFor((int)Math.Max(15000, health.RestartGap * 1000), a != null && a.Outline),
 			SocksProbeMs = Math.Max(EngineRecovery.SocksProbeMinMs, health.RttProbeTimeoutMs), // short per-probe cap; high-RTT engines (Psiphon) get their RTT-based one
-			GiveUp = () => routeVerdictGen == gen, // E301 diagnosis: route abroad cut → no point waiting for the same engine; fresh race now
+			// E301 diagnosis: route abroad cut → no point waiting for the same engine; fresh race now. Under the hold there
+			// is no open race to give up to, so the engine still gets its tries under the held TUN.
+			GiveUp = () => !hold && routeVerdictGen == gen,
+			TunUp = () => t.TunHeld, // kill switch holder: blocker TUN raised again if sing-box itself died
 		};
 		EngineRecovery.Outcome o;
-		var job = rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token, keepTun: stall); recTask = job;
+		var job = rec.RunAsync(recBudget, healthClock.Elapsed, cts.Token, keepTun: stall, holdTun: hold); recTask = job;
 		try { o = await job; }
 		catch (OperationCanceledException) { if (gen == connGen) recovering = false; return; } // teardown / disconnect took over
 		catch (Exception ex) { Log("ترمیم: " + ex.GetType().Name + ": " + ex.Message); o = EngineRecovery.Outcome.EngineDown; }
@@ -1580,10 +1620,28 @@ internal sealed class MainForm : Form
 		recovering = false;
 		if (o == EngineRecovery.Outcome.Recovered)
 		{
+			holdRetryAt = TimeSpan.Zero;
 			health.Begin(false, healthClock.Elapsed, a != null && a.Psiphon ? a.Took.TotalSeconds : 0);
 			deadProbes = 0; dropNoted = false;
 			Log($"ترمیم کامل ✓: موتور {a?.Name} از داخل SOCKS و سپس از داخل TUN داده رد کرد → متصل");
 			SetState(State.On, $"{a?.Name} • ترمیم شد"); method.Text = a?.Title ?? method.Text; _ = RefreshExit(gen);
+			return;
+		}
+		string what = routeVerdictGen == gen && o == EngineRecovery.Outcome.EngineDown ? "مسیر خارج قطع است (عیب‌یابی E301)"
+			: o == EngineRecovery.Outcome.CapReached ? $"سقف ترمیم ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است"
+			: o == EngineRecovery.Outcome.EngineDown ? "موتور داده رد نکرد" : "TUN بعد از ترمیم داده رد نکرد";
+		// 0.13.0-tunfix (CI 52520540992: the fresh race after a failed in-TUN check picked the same wg again, 25 s more): a method whose TUN
+		// carried no data after its repair sits out this network's races (when there are alternatives), so the fresh race starts on another path
+		if (o == EngineRecovery.Outcome.TunDown) Tunnel.DemoteAfterDataFail(a, Tunnel.LastRaceSize > 1, NetWatch.UplinkId, log);
+		// 0.13.0 kill switch holder: failure/cap under the hold = stay fail-closed under the held TUN (foreign closed,
+		// Iran direct), slow automatic retry; never an open fresh race and never a silent disconnect. Only a TUN that
+		// really could not be raised (rec.TunDown) falls through to the old race/disconnect path below.
+		if (KillSwitchPlan.After(hold, !rec.TunDown) == KillSwitchPlan.AfterFailure.HoldAndRetry)
+		{
+			holdRetryAt = healthClock.Elapsed + TimeSpan.FromMilliseconds(KillSwitchPlan.RetryAfterMs);
+			Log($"ترمیم نشد ({what})؛ kill switch: TUN بالا و مسدود می‌ماند (ترافیک خارجی بسته، ایران مستقیم) — تلاش خودکار بعدی تا {KillSwitchPlan.RetryAfterMs / 1000} ثانیه دیگر؛ برای باز شدن اینترنت «قطع» را بزنید");
+			SetState(State.OnNoData, $"{a?.Name} • kill switch: تونل نگه داشته شده، داده رد نمی‌کند");
+			if (watch.Enabled) { watch.Stop(); watch.Interval = LinkHealth.BadIntervalMs; watch.Start(); }
 			return;
 		}
 		// 0.13.0-test2: a stall over the shared cap touched nothing (TUN still up): keep watching, «connected, no data» — never a teardown
@@ -1592,14 +1650,8 @@ internal sealed class MainForm : Form
 			Log($"سقف کارهای خودکار ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است → تونل دست نمی‌خورد و پایش ادامه دارد");
 			return;
 		}
-		// TUN is down here (EngineRecovery never leaves a TUN without a working engine)
+		// TUN is down here (kill switch off, or the blocker TUN could not be raised at all)
 		watch.Stop(); // no watchdog tick between here and the teardown of the fresh race / disconnect (would see «sing-box gone» and act twice)
-		string what = routeVerdictGen == gen && o == EngineRecovery.Outcome.EngineDown ? "مسیر خارج قطع است (عیب‌یابی E301)"
-			: o == EngineRecovery.Outcome.CapReached ? $"سقف ترمیم ({RecoveryBudget.Max} بار در {RecoveryBudget.WindowSec / 60:0} دقیقه) پر است"
-			: o == EngineRecovery.Outcome.EngineDown ? "موتور بیرون از تونل داده رد نکرد" : "TUN بعد از ترمیم داده رد نکرد";
-		// 0.13.0-tunfix (CI 52520540992: the fresh race after a failed in-TUN check picked the same wg again, 25 s more): a method whose TUN
-		// carried no data after its repair sits out this network's races (when there are alternatives), so the fresh race starts on another path
-		if (o == EngineRecovery.Outcome.TunDown) Tunnel.DemoteAfterDataFail(a, Tunnel.LastRaceSize > 1, NetWatch.UplinkId, log);
 		if (wantConnected && health.TakeAutoReconnect(healthClock.Elapsed))
 		{
 			Log($"ترمیم نشد ({what})؛ TUN پایین است (اینترنت عادی) → مسابقهٔ تازه");
@@ -1877,8 +1929,10 @@ internal sealed class MainForm : Form
 				wgSite.Text = WgConfig.SiteButton(ws); wgSiteDesc.Text = ws.FreeNote; optTip.SetToolTip(wgSiteDesc, WgConfig.SiteSteps(ws));
 				wgImpDesc.Text = WgConfig.ImportSummary(cfgs.Count, cfgs.Select(x => x.Country)); wgImpDesc.ForeColor = cfgs.Count == 0 ? Theme.Amber : Theme.Dim;
 				wgClear.Text = "حذف همهٔ کانفیگ‌های " + ws.Title; wgClear.Enabled = cfgs.Count > 0 && !busy;
+				wgFreeShown = ws == WgConfig.Source.Windscribe;
+				if (wgFreeShown) { wgFree.Text = WgConfig.WindscribeFree.Button(WgFreeExe()); wgFreeDesc.Text = WgConfig.WindscribeFree.Desc; optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc); }
 			}
-			if (wgSite != null) wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgFile.Visible = wgPaste.Visible = wgImpDesc.Visible = wgClearLbl.Visible = wgClear.Visible = wgShown;
+			if (wgSite != null) { wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgImpDesc.Visible = wgClear.Visible = wgShown; wgFreeLbl.Visible = wgFree.Visible = wgFreeDesc.Visible = wgShown && wgFreeShown; }
 		}
 		finally { optLoading = was; }
 	}
@@ -1971,28 +2025,16 @@ internal sealed class MainForm : Form
 		Log(WgSrc.Title + ": کشور " + ((wgCountry.SelectedItem as Opt)?.Title ?? "خودکار") + " (از اتصال بعدی)");
 		UpdateRegion();
 	}
-	/// <summary>Batch 2: the provider's official site inside RahVPN (WebView2); the user signs in there and the generator's download is stored. No WebView2 → the user's browser + import.</summary>
+	/// <summary>Item 2: the provider's official site inside RahVPN (WebView2); the user signs in there, the generator's download is captured and the window closes by itself, ready to connect. No WebView2 → the user's browser (a download there cannot be captured; said plainly).</summary>
 	void WgOpenSite()
 	{
 		var s = WgSrc; if (s == null) return;
-		Log(s.Title + ": سایت رسمی باز شد — با حساب خودتان وارد شوید و از سازندهٔ کانفیگ WireGuard دانلود کنید");
+		Log(s.Title + ": سایت رسمی باز شد — با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard دانلود را بزنید؛ کانفیگ خودش گرفته می‌شود");
 		if (!WgForms.TryOpenSite(this, s, (n, line) => { Log(line); UpdateRegion(); }, Log))
 		{
 			WgForms.OpenInBrowser(s);
-			Log(s.Title + ": سایت رسمی در مرورگر شما باز شد؛ فایل .conf دانلودشده را با «از فایل .conf» وارد کنید");
+			Log(s.Title + ": WebView2 در دسترس نیست؛ سایت رسمی در مرورگر شما باز شد ولی کانفیگ از آن‌جا خودکار گرفته نمی‌شود — WebView2 را نصب/فعال کنید");
 		}
-	}
-	/// <summary>Batch 2: manual import (fallback): .conf files or pasted text, merged with the stored ones (WgStore.Add); keys never logged.</summary>
-	void WgImport(bool file)
-	{
-		var s = WgSrc; if (s == null) return;
-		System.Collections.Generic.List<WgConfig.Import> l;
-		if (file) l = WgForms.PickFiles(this);
-		else { var t = WgForms.AskPaste(this, s); l = t == null ? new System.Collections.Generic.List<WgConfig.Import>() : new System.Collections.Generic.List<WgConfig.Import> { new WgConfig.Import(t, fetchedAtSec: WgStore.Now) }; }
-		if (l.Count == 0) return;
-		int n = WgStore.Add(s, l);
-		Log(WgConfig.ImportedText(s, n, n < 0 ? WgConfig.FirstProblem(s, l) : null));
-		UpdateRegion();
 	}
 	/// <summary>Batch 2: forget every stored config of this source (Android «حذف همهٔ کانفیگ‌های …», confirmed). Batch 3: any time, connected too (owner rule: menus never locked).</summary>
 	void WgClear()
@@ -2001,6 +2043,35 @@ internal sealed class MainForm : Form
 		int n = WgStore.Count(s); if (n == 0) return;
 		if (MessageBox.Show(this, $"همهٔ کانفیگ‌های {s.Title} ({n} کانفیگ) حذف شوند؟", "حذف کانفیگ‌ها", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading) != DialogResult.Yes) return;
 		WgStore.Clear(s); Log("کانفیگ‌های " + s.Title + " حذف شدند"); UpdateRegion();
+	}
+
+	/// <summary>Windscribe free route: launch the installed OFFICIAL app, else open the official download page.
+	/// RahVPN builds no tunnel and claims no connection for this route (config generator is paid-only; no hosted
+	/// official proxy for third-party clients — WgConfig.WindscribeFree). The user connects inside the official app.</summary>
+	static string WgFreeExe() => WgConfig.WindscribeFree.PickInstalled(
+		WgConfig.WindscribeFree.CandidatePaths(
+			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+			Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
+		System.IO.File.Exists);
+	void WgOpenFree()
+	{
+		if (WgSrc != WgConfig.Source.Windscribe) return;
+		string exe = WgFreeExe();
+		try
+		{
+			if (WgConfig.WindscribeFree.RouteFor(exe) == WgConfig.WindscribeFree.Route.OpenOfficialApp)
+			{
+				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+				Log("Windscribe رایگان: برنامهٔ رسمی باز شد — همان‌جا وصل شوید (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)؛ اول اتصال راه را قطع کنید");
+			}
+			else
+			{
+				System.Diagnostics.Process.Start(WgConfig.WindscribeFree.DownloadUrl);
+				Log("Windscribe رایگان: صفحهٔ دانلود رسمی باز شد — برنامهٔ رسمی (یا افزونهٔ رسمی مرورگر، فقط برای همان مرورگر) را نصب و همان‌جا وصل شوید؛ کانفیگ داخل راه فقط با حساب پولی است");
+			}
+		}
+		catch { Log("Windscribe رایگان: باز کردن برنامهٔ رسمی/صفحهٔ دانلود نشد؛ خودتان از windscribe.com/download بگیرید"); }
 	}
 
 	/// <summary>0.13.0-test5: Ghostunnel sign-in (email/password; password never stored).</summary>

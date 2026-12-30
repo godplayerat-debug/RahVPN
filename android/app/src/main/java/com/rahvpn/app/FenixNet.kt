@@ -226,12 +226,14 @@ object FenixNet {
      * Null on failure, with [lastErrorCode]/[lastError] set; [lastTitle] names the picked server.
      * Contains the proxy pass: hand it to the engine, never to a log. Blocking network work.
      */
-    fun xrayConfigOrNull(ctx: Context, port: Int = PORT): String? {
+    fun xrayConfigOrNull(ctx: Context, port: Int = PORT, countryOverride: String? = null): String? {
         lastErrorCode = null; lastError = null
         val pass = pass(ctx, null) ?: return null
         val servers = servers(ctx)
         if (servers.isEmpty()) { fail(FenixPlan.NO_SERVER); return null }
-        val pick = country(ctx)
+        // «مرورگرها»: a locked country (or "" = Mozilla pick) overrides the saved pick, never writes it.
+        val pick = if (countryOverride == null) country(ctx)
+            else if (countryOverride.length == 2) countryOverride else FenixPlan.MOZILLA_PICK
         val latency = if (pick == FenixPlan.FASTEST_PICK) latencies(servers) else null
         val sv = FenixPlan.pick(servers, pick, latency) ?: run { fail(FenixPlan.NO_SERVER); return null }
         lastTitle = "Firefox VPN " + sv.name + " (" + sv.cc + ")"
