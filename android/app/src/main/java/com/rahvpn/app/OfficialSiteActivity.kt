@@ -55,9 +55,9 @@ class OfficialSiteActivity : Activity() {
     private var captureTries = 0
     private val capturePoll = object : Runnable {
         override fun run() {
-            if (done || isFinishing || site != OfficialSitePlan.Site.Veilora) return
-            scanForVeiloraLink()
-            if (++captureTries < CAPTURE_TRIES) ui.postDelayed(this, CAPTURE_GAP_MS)
+            if (done || isFinishing) return
+            if (site.source != null) scanForBlobConf() else if (site == OfficialSitePlan.Site.Veilora) scanForVeiloraLink() else return
+            if (site.source != null || ++captureTries < CAPTURE_TRIES) ui.postDelayed(this, CAPTURE_GAP_MS)
         }
     }
 
@@ -139,6 +139,13 @@ class OfficialSiteActivity : Activity() {
                     guideLine.text = guideText(OfficialSitePlan.stepFor(site, url))
                 }
                 if (site == OfficialSitePlan.Site.Fenix && OfficialSitePlan.isFenixSuccess(url)) completeFenix(url)
+                if (site.source != null && OfficialSitePlan.allowed(site, url)) {
+                    // blob/data .conf hook (Proton generator); poll for the captured text
+                    web.evaluateJavascript(OfficialSitePlan.BLOB_HOOK_JS, null)
+                    captureTries = 0
+                    ui.removeCallbacks(capturePoll)
+                    ui.postDelayed(capturePoll, CAPTURE_GAP_MS)
+                }
                 if (site == OfficialSitePlan.Site.Veilora) {
                     VeiloraPlan.findSubscriptionLink(url)?.let { captureVeilora(it) }
                         ?: run {
@@ -247,6 +254,35 @@ class OfficialSiteActivity : Activity() {
         }.start()
     }
 
+    /** Blob/data .conf captured by the hook: validate + store + auto-return (same path as download). */
+    private fun scanForBlobConf() {
+        if (done || !::web.isInitialized) return
+        if (!OfficialSitePlan.allowed(site, web.url)) return
+        web.evaluateJavascript(OfficialSitePlan.BLOB_POLL_JS) { v ->
+            val cap = OfficialSitePlan.blobCapture(v) ?: return@evaluateJavascript
+            if (done) return@evaluateJavascript
+            val source = site.source ?: return@evaluateJavascript
+            State.log("${site.title}: wg blob capture name='${cap.first}' chars=${cap.second.length}")
+            if (!WgConfigPlan.parse(cap.second, source, cap.first, "").ok) {
+                toast("این فایل کانفیگ WireGuard نیست"); return@evaluateJavascript
+            }
+            done = true
+            val app = applicationContext
+            Thread {
+                var msg: String? = null; var ok = false
+                try {
+                    val total = WgStore.addImportsDetailed(app, source, listOf(WgConfigPlan.Import(cap.second, cap.first, fetchedAtSec = System.currentTimeMillis() / 1000)))
+                    if (total < 0) throw IllegalStateException(WgStore.lastStoreError ?: "ذخیره‌گاه کانفیگ خوانا نیست")
+                    ok = true; msg = OfficialSitePlan.readyMessage(site, total)
+                } catch (e: Exception) { msg = OfficialSitePlan.configFailedMessage(e.message) }
+                ui.post {
+                    if (ok) { State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد"); toast(msg!!); finish() }
+                    else { done = false; toast(msg!!) }
+                }
+            }.start()
+        }
+    }
+
     /**
      * فایل .confای که کاربر خودش روی دانلود زده، با کوکی همان نشست سایت رسمی و سقف اندازه
      * گرفته، با WgConfigPlan بررسی و در WgStore ذخیره می‌شود؛ بعد خودکار برمی‌گردیم.
@@ -277,10 +313,11 @@ class OfficialSiteActivity : Activity() {
                         }
                     }
                     val text = String(out.toByteArray(), Charsets.UTF_8)
-                    val imp = WgConfigPlan.Import(text, fileName)
+                    val imp = WgConfigPlan.Import(text, fileName, fetchedAtSec = System.currentTimeMillis() / 1000)
                     if (!WgConfigPlan.parse(text, source, fileName, "").ok)
                         throw IllegalStateException("این فایل کانفیگ WireGuard معتبر نبود")
                     val total = WgStore.addImportsDetailed(app, source, listOf(imp))
+                    if (total < 0) throw IllegalStateException(WgStore.lastStoreError ?: "ذخیره‌گاه کانفیگ خوانا نیست")
                     ok = true; msg = OfficialSitePlan.readyMessage(site, total)
                 } finally { c.disconnect() }
             } catch (e: Exception) { msg = OfficialSitePlan.configFailedMessage(e.message) }

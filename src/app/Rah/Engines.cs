@@ -603,7 +603,9 @@ internal sealed class Candidate : IDisposable
 				if (np == null) { FreeLog?.Report("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + Err.Note(code, FenixPlan.Text(code)) + (FenixNet.LastErrorDetail != null ? " (" + FenixNet.LastErrorDetail + ")" : "") + $"؛ تلاش دوباره {FenixPlan.RenewRetryMs / 1000} ثانیهٔ دیگر"); continue; }
 				pass = np;
 				File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));
-				lock (pl) { if (disposed || ct.IsCancellationRequested) return; proc?.Dispose(); proc = new Proc(Paths.Engine(exe), args, "aether-" + Name); EngineSwapAt = DateTime.UtcNow; }
+				Proc oldFenix; lock (pl) { if (disposed || ct.IsCancellationRequested) return; oldFenix = proc; proc = null; }
+				oldFenix?.Dispose(); // outside lock: Dispose can wait ~8s (taskkill+WaitForExit)
+				lock (pl) { if (disposed || ct.IsCancellationRequested) return; proc = new Proc(Paths.Engine(exe), args, "aether-" + Name); EngineSwapAt = DateTime.UtcNow; }
 				FreeLog?.Report("VPN فایرفاکس: بلیت پروکسی نو شد (موتور واسط دوباره اجرا شد)");
 			}
 		}
@@ -900,13 +902,18 @@ internal sealed class Candidate : IDisposable
 	internal bool DropRegionIfDue(bool connected, double elapsedSec, CancellationToken ct)
 	{
 		if (!RoutePlan.DropPinnedRegion(Reverse, argsAuto != null, regionDropped, connected, elapsedSec)) return false;
+		Proc oldRegion;
 		lock (pl)
 		{
 			if (disposed || ct.IsCancellationRequested) return false;
 			regionDropped = true;
-			proc?.Dispose();
-			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.pinned.log"), true); } catch { }
-			args = argsAuto;
+			oldRegion = proc; proc = null; args = argsAuto;
+		}
+		oldRegion?.Dispose(); // outside lock (~8s worst)
+		try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.pinned.log"), true); } catch { }
+		lock (pl)
+		{
+			if (disposed || ct.IsCancellationRequested) return false;
 			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
 		Stage = "کشور Psiphon جواب نداد → خودکار";
@@ -918,16 +925,22 @@ internal sealed class Candidate : IDisposable
 	internal bool DropPeerIfDue(double elapsedSec, CancellationToken ct)
 	{
 		if (argsNoPeer == null || peerDropped || elapsedSec < Level.PeerFallbackSec) return false;
+		Proc oldPeer;
 		lock (pl)
 		{
 			if (disposed || ct.IsCancellationRequested) return false;
 			peerDropped = true;
-			proc?.Dispose();
-			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
+			oldPeer = proc; proc = null;
 			args = argsNoPeer;
 			if (OnBpb) bpbEps = null; // 0.12.0-scan-window: back on aether → no xray endpoints to keep outside the TUN
 			if (OnBpb) { OnBpb = false; exe = "aether.exe"; string bc = BpbNat64Cc; _ = Task.Run(() => bc != null ? BpbWarpScan.Forget(NetWatch.UplinkId, bc) : BpbWarpScan.Forget(NetWatch.UplinkId)); }
 			if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }
+		}
+		oldPeer?.Dispose(); // outside lock (~8s worst)
+		try { File.Copy(Path.Combine(Paths.Logs, $"aether-{Name}.log"), Path.Combine(Paths.Logs, $"aether-{Name}.peer.log"), true); } catch { }
+		lock (pl)
+		{
+			if (disposed || ct.IsCancellationRequested) return false;
 			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
 		Stage = "نشانی اسکن‌شده جواب نداد → اسکن موتور";
@@ -1197,7 +1210,7 @@ internal sealed class Candidate : IDisposable
 				if (cfg == null) continue;
 				WgPeerExclude = WgConfig.PeerExclude(ip);
 				File.WriteAllText(cfgPath, cfg, new UTF8Encoding(false));
-				lock (pl) { args = $"run -c \"{cfgPath}\""; if (proc != null) { proc.Dispose(); proc = null; } }
+				Proc oldWg; lock (pl) { args = $"run -c \"{cfgPath}\""; oldWg = proc; proc = null; } oldWg?.Dispose(); // outside lock
 				PeerNote = WgConfig.Summary(c);
 				FreeLog?.Report(Wg.Title + ": " + PeerNote);
 				if (!Spawn(ct)) return false;
@@ -1215,7 +1228,7 @@ internal sealed class Candidate : IDisposable
 				}
 				Why = exited ? $"[{Err.EngineExited}] xray ({Wg.Title}) بسته شد (لاگ aether-{Name}.log)" : irHits >= 3 ? $"[{Err.ExitIran}] خروجی {Wg.Title} ایران بود" : null;
 				FreeLog?.Report($"{Wg.Title}: کانفیگ {c.Country ?? "??"} جواب نداد" + (i + 1 < attempts.Count ? "؛ پشتیبان بعدی" : ""));
-				lock (pl) { if (proc != null) { proc.Dispose(); proc = null; } }
+				Proc deadWg; lock (pl) { deadWg = proc; proc = null; } deadWg?.Dispose(); // outside lock
 				WgPeerExclude = null;
 			}
 			Why ??= Err.Note(Err.FreeNoneWorked, Wg.Title);
@@ -1539,16 +1552,23 @@ internal sealed class Candidate : IDisposable
 		var r = new List<string>();
 		if (warps == null || disposed) return r;
 		foreach (var w in warps)
+		{
+			Proc deadWarp;
 			lock (w.pl)
 			{
 				if (w.disposed || w.proc == null || !w.proc.Exited || w.respawns >= 20) continue;
-				w.proc.Dispose();
-				// لاگ موتور بسته‌شده (چرا بسته شد) کنار گذاشته می‌شود؛ Proc تازه همان فایل را از اول می‌نویسد
-				try { File.Copy(Path.Combine(Paths.Logs, $"aether-{w.Name}.log"), Path.Combine(Paths.Logs, $"aether-{w.Name}.prev.log"), true); } catch { }
-				w.respawns++; // قبل از اجرا: اجرایی که خطا بدهد (آنتی‌ویروس، فایل قفل) هم از سقف ۲۰ کم می‌کند، نه تلاش بی‌پایان هر ۵ ثانیه
+				deadWarp = w.proc; w.proc = null;
+				w.respawns++; // قبل از اجرا: اجرایی که خطا بدهد هم از سقف ۲۰ کم می‌کند
+			}
+			deadWarp.Dispose(); // outside lock (~8s worst)
+			try { File.Copy(Path.Combine(Paths.Logs, $"aether-{w.Name}.log"), Path.Combine(Paths.Logs, $"aether-{w.Name}.prev.log"), true); } catch { }
+			lock (w.pl)
+			{
+				if (w.disposed) continue;
 				w.proc = new Proc(Paths.Engine(w.exe), w.args, "aether-" + w.Name);
 				r.Add(w.Name);
 			}
+		}
 		return r;
 	}
 	int respawns;

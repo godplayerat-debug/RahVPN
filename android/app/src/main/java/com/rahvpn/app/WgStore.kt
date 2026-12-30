@@ -21,6 +21,9 @@ import android.content.Context
  * All calls are synchronous disk work; safe from any thread, no network here.
  */
 object WgStore {
+    /** Corrupt/unreadable store is not "no configs" (Windows LastStoreError parity). */
+    @Volatile var lastStoreError: String? = null
+        private set
     private fun key(source: WgConfigPlan.Source) = "wg." + source.id + ".imports"
     private fun nowSec() = System.currentTimeMillis() / 1000
 
@@ -101,7 +104,10 @@ object WgStore {
     }
 
     fun addImports(store: KeyValueStore, source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>): Int {
-        val merged = mergeImports(source, decodeImports(store.get(key(source))), imports)
+        val old = decodeImportsOrNull(store.get(key(source)))
+        if (old == null) { lastStoreError = "ذخیره‌گاه کانفیگ خوانا نیست؛ دست نخورد"; return -2 } // never merge-over a corrupt store
+        lastStoreError = null
+        val merged = mergeImports(source, old, imports)
         if (merged.isEmpty()) store.remove(key(source)) else store.put(key(source), encodeImports(merged))
         return merged.size
     }
@@ -147,8 +153,11 @@ object WgStore {
         return sb.toString()
     }
 
-    /** Inverse of [encodeImports]; anything malformed reads as no imports, never a crash. */
-    fun decodeImports(blob: String?): List<WgConfigPlan.Import> {
+    /** Inverse of [encodeImports]; malformed reads as no imports, never a crash. */
+    fun decodeImports(blob: String?): List<WgConfigPlan.Import> = decodeImportsOrNull(blob) ?: emptyList()
+
+    /** Null = non-empty but corrupt (distinct from absent/empty); callers must not overwrite it. */
+    fun decodeImportsOrNull(blob: String?): List<WgConfigPlan.Import>? {
         if (blob.isNullOrEmpty()) return emptyList()
         var pos = 0
         fun line(): String? {
@@ -157,16 +166,16 @@ object WgStore {
             if (e < 0) return null
             val s = blob.substring(pos, e); pos = e + 1; return s
         }
-        if (line() != "RAHWG1") return emptyList()
-        val count = line()?.toIntOrNull() ?: return emptyList()
-        if (count < 0 || count > 10000) return emptyList()
+        if (line() != "RAHWG1") return null
+        val count = line()?.toIntOrNull() ?: return null
+        if (count < 0 || count > 10000) return null
         val out = ArrayList<WgConfigPlan.Import>(count)
         repeat(count) {
-            val head = line() ?: return emptyList()
+            val head = line() ?: return null
             val f = head.split('\t')
-            if (f.size != 5) return emptyList()
-            val len = f[4].toIntOrNull() ?: return emptyList()
-            if (len < 0 || pos + len > blob.length) return emptyList()
+            if (f.size != 5) return null
+            val len = f[4].toIntOrNull() ?: return null
+            if (len < 0 || pos + len > blob.length) return null
             val text = blob.substring(pos, pos + len); pos += len
             if (pos < blob.length && blob[pos] == '\n') pos++
             out.add(

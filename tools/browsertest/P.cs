@@ -36,6 +36,7 @@ namespace Rah
 		{
 			// ---------- activation honesty: wired, but leak-gated every launch ----------
 			Ok("wiring active behind leak gate", BrowserPlan.ActivationProven && BrowserPlan.LeakGateRequired);
+			Ok("browser open deadline 240", BrowserPlan.OpenDeadlineSec == 240);
 			Ok("unproven named, not hidden", BrowserPlan.UnprovenNotes.Length >= 3
 				&& BrowserPlan.UnprovenNotes.All(b => b.Length > 20)
 				&& BrowserPlan.UnprovenNotes.Any(b => b.Contains("ایرانسل"))

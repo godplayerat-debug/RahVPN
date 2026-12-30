@@ -168,6 +168,44 @@ object OfficialSitePlan {
      * دانلودی که کاربر خودش زده قابل واردکردن است؟ فقط Proton/Windscribe، فقط .conf
      * (یا نوع محتوای متنی/باینری عمومی با نام .conf). هر دانلود دیگری داخل برنامه نمی‌آید.
      */
+    /**
+     * Proton generator may build the .conf client-side: blob/data download bypasses the download
+     * listener (Windows BlobHookJs parity). Hook only forwards text of a download link the user
+     * clicks (size-capped); no passwords, no page scraping, no JS interface.
+     */
+    const val BLOB_HOOK_JS = """(() => {
+      if (window.__rahWgHook) return; window.__rahWgHook = true;
+      const mk = URL.createObjectURL.bind(URL), blobs = {};
+      URL.createObjectURL = b => { const u = mk(b); try { blobs[u] = b; } catch (e) {} return u; };
+      document.addEventListener('click', ev => {
+        const t = ev.target;
+        const a = t && t.closest ? t.closest('a[download], a[href^="blob:"], a[href^="data:"]') : null;
+        if (!a) return;
+        const href = a.getAttribute('href') || '', nm = a.getAttribute('download') || '';
+        const send = txt => { if (txt && txt.length <= 262144) window.__rahWgConf = {name: nm, text: txt}; };
+        const b = blobs[href];
+        if (b) { if (b.size <= 262144) b.text().then(send).catch(() => {}); }
+        else if (href.startsWith('blob:')) { fetch(href).then(r => r.text()).then(send).catch(() => {}); }
+        else if (href.startsWith('data:')) { try {
+          const comma = href.indexOf(','), meta = href.slice(5, comma), body = href.slice(comma + 1);
+          send(meta.endsWith(';base64') ? new TextDecoder().decode(Uint8Array.from(atob(body), c => c.charCodeAt(0))) : decodeURIComponent(body));
+        } catch (e) {} }
+      }, true);
+    })();"""
+
+    const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf||null;window.__rahWgConf=null;return v?JSON.stringify(v):null})()"
+
+    /** evaluateJavascript result of BLOB_POLL_JS → (file name, config text); null = nothing captured. */
+    fun blobCapture(jsValue: String?): Pair<String, String>? {
+        val raw = (jsValue ?: "").trim()
+        if (raw.isEmpty() || raw == "null") return null
+        val inner = try { MiniJson.parse(raw) as? String } catch (_: Exception) { null } ?: return null
+        val obj = try { MiniJson.parse(inner) as? Map<*, *> } catch (_: Exception) { null } ?: return null
+        val text = obj["text"] as? String ?: return null
+        if (text.isEmpty() || text.toByteArray(Charsets.UTF_8).size > ModeUiPlan.MAX_IMPORT_BYTES) return null
+        return ((obj["name"] as? String) ?: "") to text
+    }
+
     fun importableDownload(site: Site, url: String?, contentDisposition: String?, mime: String?): Boolean {
         if (site.source == null) return false
         if (!allowed(site, url)) return false

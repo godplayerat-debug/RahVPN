@@ -29,6 +29,7 @@ class BrowserPlanTest {
     @Test fun wiredBehindLeakGateUnprovenNamed() {
         assertTrue(BrowserPlan.ACTIVATION_PROVEN)
         assertTrue(BrowserPlan.LEAK_GATE_REQUIRED)
+        assertEquals(240, BrowserPlan.OPEN_DEADLINE_SEC) // hung engine cannot hold browser forever
         assertTrue(BrowserPlan.unprovenNotes.size >= 3)
         assertTrue(BrowserPlan.unprovenNotes.all { it.length > 20 })
         // اثبات‌نشده‌ها نام برده شده‌اند، پنهان نشده‌اند

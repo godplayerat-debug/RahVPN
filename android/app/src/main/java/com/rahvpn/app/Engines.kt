@@ -147,7 +147,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         Spec.Kind.Wg -> when (spec.source) { "windscribe" -> "Windscribe"; "proton" -> "Proton VPN"; else -> "کانفیگ رایگان" }
         else -> when {
             hybrid -> "Hybrid"
-            outline -> "اتصال مستقیم" + if (psiphon) " + Psiphon" else " + NAT64"
+            outline -> "اتصال مستقیم" + if (psiphon) " + Psiphon" else if (spec.pure) " (بدون سرور)" else " + NAT64"
             spec.reverse -> "WARP از داخل Psiphon"
             psiphon -> "Psiphon"; nat64 -> "اتصال با NAT64"; name == "wg" -> "WireGuard"
             name.startsWith("gool") || name == "mim" -> "WARP در WARP"
@@ -212,7 +212,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             }
             Spec.Kind.Rah -> {
                 // شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
-                val n64 = if (v6) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
+                val n64 = if (v6 && !spec.pure) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList() // pure: no NAT64 at all
                 helperArgv = listOf("$lib/librahoutline.so", "-mode", "direct", "-listen", "127.0.0.1:$helperPort") + n64 +
                     listOf("-cache", "$id/strategy", "-find-timeout", "75s") + spec.engineArgs.split(" ").filter { it.isNotEmpty() } +
                     listOf("-ciadpi", "$lib/libciadpi.so")
@@ -316,8 +316,42 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             stage = "VPN فایرفاکس: اتصال نهایی"
             val r = XrayRunner(ctx, name, port, cfg); xray = r
             if (!r.run(Plan.runDeadlineSec(spec)) { cancelled }) { why = r.why; return false }
-            trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
+            trace = r.trace; tookMs = System.currentTimeMillis() - t0
+            startFenixRenewal() // pass expires under a live tunnel without this (Windows FenixRenewLoop parity)
+            return true
         } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false } // debug P1 coded why
+    }
+
+    /** Background pass renewal: before expiry fetch a fresh config and restart xray on the same port. */
+    private fun startFenixRenewal() {
+        thread(isDaemon = true, name = "fenix-renew-$name") {
+            var failed = false
+            while (!cancelled) {
+                try {
+                    sleepUnlessCancelled(FenixPlan.renewWaitMs(failed))
+                    if (cancelled) break
+                    if (!FenixPlan.renewDue(FenixNet.lastPassExpiry, System.currentTimeMillis() / 1000)) continue
+                    val cfg = FenixNet.xrayConfigOrNull(ctx, port, countryOverride)
+                    if (cfg == null) {
+                        failed = true
+                        State.log("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + (FenixNet.lastError ?: "خطای نامعلوم") + "؛ تلاش دوباره ${FenixPlan.RENEW_RETRY_MS / 1000} ثانیهٔ دیگر")
+                        continue
+                    }
+                    val nr = XrayRunner(ctx, name, port, cfg)
+                    val old = synchronized(lock) { if (cancelled) return@thread; val o = xray; xray = nr; o }
+                    old?.disposeAndWait() // port must be free before replacement binds it
+                    if (cancelled) { nr.dispose(); return@thread }
+                    val ok = nr.run(30) { cancelled }
+                    failed = !ok
+                    if (ok) { trace = nr.trace; State.log("VPN فایرفاکس: بلیت پروکسی نو شد (موتور دوباره اجرا شد)") }
+                    else if (!cancelled) State.log("⚠ VPN فایرفاکس: موتور با بلیت تازه بالا نیامد — " + (nr.why ?: "") + "؛ تلاش دوباره ${FenixPlan.RENEW_RETRY_MS / 1000} ثانیهٔ دیگر")
+                } catch (e: Throwable) {
+                    if (cancelled) break
+                    failed = true
+                    State.log("⚠ VPN فایرفاکس: حلقهٔ تمدید بلیت خطا داد — ${e.javaClass.simpleName}: ${e.message ?: ""}")
+                }
+            }
+        }
     }
 
     /**
@@ -570,7 +604,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                     if (h.exited) { why = "[${Err.EngineExited}] موتور $method بسته شد"; return false }
                     if (t == null) { stage = "بررسی خروجی"; sleepUnlessCancelled(1500); continue }
                     // Hybrid رفع فیلتر است (مستقیم = IP خود شما، WARP = IP هم‌منطقه)؛ خروجی ایران رد نمی‌شود
-                    if (!hybrid && t.loc.equals("IR", ignoreCase = true)) {
+                    if (!hybrid && !spec.pure && t.loc.equals("IR", ignoreCase = true)) { // pure exit is the user's own (IR is correct)
                         stage = "خروجی ایران"
                         if (++irHits >= 3) { why = "[${Err.ExitIran}] خروجی NAT64 ایران بود"; return false }
                         sleepUnlessCancelled(1500); continue

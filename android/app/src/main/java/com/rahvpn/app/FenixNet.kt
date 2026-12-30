@@ -44,6 +44,9 @@ object FenixNet {
     /** Title of the server the last [xrayConfigOrNull] picked, e.g. "Firefox VPN Germany (DE)". */
     @Volatile var lastTitle: String? = null
         private set
+    /** Expiry (unix sec) of the pass in the last built config; renewal loop reads it. Never the pass itself. */
+    @Volatile var lastPassExpiry: Long? = null
+        private set
 
     private val lock = Any()
     private fun nowSec() = System.currentTimeMillis() / 1000
@@ -229,6 +232,7 @@ object FenixNet {
     fun xrayConfigOrNull(ctx: Context, port: Int = PORT, countryOverride: String? = null): String? {
         lastErrorCode = null; lastError = null
         val pass = pass(ctx, null) ?: return null
+        lastPassExpiry = FenixPlan.expiry(pass)
         val servers = servers(ctx)
         if (servers.isEmpty()) { fail(FenixPlan.NO_SERVER); return null }
         // «مرورگرها»: a locked country (or "" = Mozilla pick) overrides the saved pick, never writes it.

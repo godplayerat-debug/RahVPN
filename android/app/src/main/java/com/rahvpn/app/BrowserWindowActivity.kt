@@ -159,7 +159,16 @@ class BrowserWindowActivity : Activity() {
                     Thread.sleep(700)
                 }
             }
-            val up = c.run()
+            // overall open deadline: engine runs on its own thread; past the cap it is disposed, browser stays closed
+            var up = false
+            val engineThread = thread(isDaemon = true, name = "browser-engine") { up = try { c.run() } catch (_: Throwable) { false } }
+            engineThread.join(BrowserPlan.OPEN_DEADLINE_SEC * 1000L)
+            if (engineThread.isAlive) {
+                c.dispose(); engineThread.join(10_000)
+                stageThread.interrupt()
+                say("روش این مرورگر در ${BrowserPlan.OPEN_DEADLINE_SEC} ثانیه بالا نیامد — مرورگر باز نشد", true)
+                shutdownEngine(); return
+            }
             stageThread.interrupt()
             if (closing) return
             if (!up) {

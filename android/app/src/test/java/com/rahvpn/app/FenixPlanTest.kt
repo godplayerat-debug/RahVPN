@@ -103,6 +103,8 @@ class FenixPlanTest {
         assertTrue(FenixPlan.renewDue(1299, 1000))    // کمتر از ۵ دقیقه مانده
         assertFalse(FenixPlan.renewDue(1300, 1000))
         assertTrue(FenixPlan.renewDue(900, 1000))     // گذشته
+        assertEquals(60_000L, FenixPlan.renewWaitMs(false))
+        assertEquals(15_000L, FenixPlan.renewWaitMs(true))
     }
 
     @Test fun xrayConfigDomainConnectHttpsLocalDns() {

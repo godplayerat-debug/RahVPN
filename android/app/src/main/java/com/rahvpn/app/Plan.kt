@@ -57,7 +57,8 @@ class RouteSection(val key: String, val title: String, val options: Array<Opt>, 
 object Routes {
     /** اتصال مستقیم: شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند. */
     val EXIT = arrayOf(
-        Opt("race", "خودکار (پیشنهادی)", "شاخهٔ Psiphon و (با IPv6) شاخهٔ NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
+        Opt("race", "خودکار (پیشنهادی)", "مستقیم واقعی، Psiphon و (با IPv6) NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
+        Opt("direct", "مستقیم (ByeDPI)", "فقط اتصال مستقیم خود شما با شکستن TLS؛ بدون سرور، خروجی ایران"),
         Opt("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید"),
         Opt("nat64", "NAT64", "بدون سرور: خروج از دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)"))
     /** WireGuard / MASQUE / بخش WARP حالت Hybrid: WARP از چه راهی وصل شود. */
@@ -109,9 +110,10 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
     val psiphon get() = name.contains("psiphon")
     /** WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon. */
     val reverse get() = "--psiphon-reverse" in args.split(" ")
-    val nat64 get() = kind == Kind.Rah && !psiphon || kind == Kind.Aether && name.contains("nat64")
+    val pure get() = name.endsWith("-pure")
+    val nat64 get() = kind == Kind.Rah && !psiphon && !pure || kind == Kind.Aether && name.contains("nat64")
     /** خروجی غیرایرانی؟ (ویندوز: Psiphon || Nat64؛ روش‌های بدون سرور همیشه؛ gool/mim «WARP روی WARP» خروجی ایران دارند؛ روش‌های ۰٫۱۳ همه خروجی خارجی‌اند) */
-    val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> true; Kind.Hybrid -> false
+    val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> !pure; Kind.Hybrid -> false
         Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora -> true }
     /** روش ۰٫۱۳ با موتور xray/tor (نه aether/rah-outline). */
     val ported get() = kind == Kind.Tor || kind == Kind.Fenix || kind == Kind.Ghost || kind == Kind.Wg || kind == Kind.Veilora
@@ -425,16 +427,17 @@ object Plan {
         a(arrayOf(auto), "masque-h3", "--masque", 10818, 5)
         // اتصال مستقیم (ByeDPI) با دو شاخه: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد
         if (m == auto || m == Mode.Direct) {
+            // Windows RahBranches parity: explicit Direct race/direct includes pure (own exit, no server);
+            // Auto keeps legacy nat64+psiphon only. Pure needs no IPv6, so Direct never has zero branches.
+            val sel = if (m == auto) "legacy" else o.directBranch.let { if (it in listOf("race","direct","psiphon","nat64")) it else "race" }
             fun r(branch: String, port: Int, helperPort: Int) {
-                val sel = if (m == auto) "race" else o.directBranch
-                if (branch == "nat64" && (!v6 || sel == "psiphon")) return
-                if (branch == "psiphon" && (sel == "nat64" || !hasPsiphon)) return
                 val ea = "-direct-strategy " + (if (m == auto) "auto" else o.directStrategy)
                 val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region("direct.region") else null
                 l.add(Spec(Spec.Kind.Rah, "direct-$branch", "", port, if (m == auto && branch == "psiphon") 6 else 0, helperPort = helperPort, engineArgs = ea, region = rg))
             }
-            r("nat64", 10850, 10850)   // ciadpi روی 10851
-            r("psiphon", 10854, 10852) // ciadpi روی 10853
+            if (sel == "race" || sel == "direct") r("pure", 10856, 10856) // ciadpi روی 10857
+            if (v6 && sel in listOf("race","nat64","legacy")) r("nat64", 10850, 10850)
+            if (hasPsiphon && sel in listOf("race","psiphon","legacy")) r("psiphon", 10854, 10852)
         }
         if (hasPsiphon) {
             val pr = if (m == Mode.Psiphon && !region.isNullOrEmpty()) " --psiphon-region $region" else ""

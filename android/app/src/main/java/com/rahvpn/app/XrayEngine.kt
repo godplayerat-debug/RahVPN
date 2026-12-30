@@ -68,4 +68,11 @@ class XrayRunner(private val ctx: Context, val name: String, val port: Int, priv
     }
 
     fun dispose() { val p = proc ?: return; try { p.process.destroy() } catch (_: Exception) { } }
+
+    /** Dispose and wait (bounded) for exit so a replacement can bind the same SOCKS port (Fenix renewal swap). */
+    fun disposeAndWait(timeoutMs: Long = 3000) {
+        val p = proc ?: return; dispose()
+        val end = System.currentTimeMillis() + timeoutMs
+        while (!p.exited && System.currentTimeMillis() < end) try { Thread.sleep(50) } catch (_: InterruptedException) { break }
+    }
 }

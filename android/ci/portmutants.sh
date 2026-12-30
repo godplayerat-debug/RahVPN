@@ -26,6 +26,9 @@ mut tor-port-wrong "$T" 's/const val PORT = 10880/const val PORT = 10881/' 'cons
 mut tor-exit-ir-allowed "$T" 's/ExcludeExitNodes {ir}/ExcludeExitNodes {de}/' 'ExcludeExitNodes {de}' TorPlanTest
 F=android/app/src/main/java/com/rahvpn/app/FenixPlan.kt
 mut fenix-doh-not-local "$F" 's|https+local://1.1.1.1|https://1.1.1.1|' 'https://1.1.1.1/dns-query' FenixPlanTest
+mut fenix-renew-retry-slow "$F" 's/const val RENEW_RETRY_MS = 15_000L/const val RENEW_RETRY_MS = 60_000L/' 'RENEW_RETRY_MS = 60_000L' FenixPlanTest
+mut direct-pure-dropped "$P" 's/if (sel == "race" || sel == "direct") r("pure", 10856, 10856)/if (false) r("pure", 10856, 10856)/' 'if (false) r("pure"' PlanTest
+mut direct-pure-foreign "$P" 's/Kind.Rah -> !pure/Kind.Rah -> true/' 'Kind.Rah -> true' PlanTest
 mut fenix-quota-due-never "$F" 's/now - quotaAt >= 60/now - quotaAt >= 60000/' '>= 60000' FenixPlanTest
 G=android/app/src/main/java/com/rahvpn/app/GhostPlan.kt
 mut ghost-direct-via-uplink "$G" 's/fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/' 'tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort' GhostPlanTest
@@ -110,6 +113,9 @@ mut site-allowlist-open "$OS" 's/if (HOSTS\[site\].orEmpty().any/if (true || HOS
 mut site-recaptcha-whole-google "$OS" 's|path.startsWith("/recaptcha")|true|' 'h == "www.google.com" && true' OfficialSitePlanTest
 mut site-http-allowed "$OS" 's/if (!u.scheme.equals("https", true)) null/if (false) null/' 'if (false) null else u.host' OfficialSitePlanTest
 mut fenix-success-no-state "$OS" 's/return "code" in params \&\& "state" in params/return "code" in params/' 'return "code" in params' OfficialSitePlanTest
+WS=android/app/src/main/java/com/rahvpn/app/WgStore.kt
+mut wgstore-corrupt-overwritten "$WS" 's/if (old == null)/if (false)/' 'if (false) { lastStoreError' WgStoreTest
+mut blob-capture-oversize-ok "$OS" 's/text.toByteArray(Charsets.UTF_8).size > ModeUiPlan.MAX_IMPORT_BYTES/false/' 'if (text.isEmpty() || false) return null' OfficialSitePlanTest
 mut download-any-file "$OS" 's/if (!name.endsWith(".conf")) return false/if (false) return false/' 'if (false) return false' OfficialSitePlanTest
 mut link-nodata-one-fail "$P" 's/if (it >= 2) Link.NoData/if (it >= 1) Link.NoData/' 'if (it >= 1) Link.NoData' PlanTest
 mut link-nodata-never "$P" 's/if (it >= 2) Link.NoData/if (it >= 99) Link.NoData/' 'if (it >= 99) Link.NoData' PlanTest
@@ -185,6 +191,7 @@ mut split-udp-dns-fail-not-counted "$SP" 's/} catch (_: Exception) { udpDropped.
 # Owner item 3 «مرورگرها»: locked method, fixed distinct fingerprint, fail-closed gate (BrowserPlan.kt).
 # Activation is on only behind the per-launch leak gate; these mutants pin that too.
 BP=android/app/src/main/java/com/rahvpn/app/BrowserPlan.kt
+mut browser-open-deadline-huge "$BP" 's/const val OPEN_DEADLINE_SEC = 240/const val OPEN_DEADLINE_SEC = 99999/' 'OPEN_DEADLINE_SEC = 99999' BrowserPlanTest
 mut browser-leak-gate-off "$BP" 's/const val LEAK_GATE_REQUIRED = true/const val LEAK_GATE_REQUIRED = false/' 'LEAK_GATE_REQUIRED = false' BrowserPlanTest
 mut browser-country-lockable-all "$BP" 's/if (cc.length == 2 && !countryLockable(m))/if (false)/' 'if (false)' BrowserPlanTest
 mut browser-t1-any-method "$BP" 's/if (cc == "T1" && p.method != "tor")/if (false)/' 'if (false)' BrowserPlanTest

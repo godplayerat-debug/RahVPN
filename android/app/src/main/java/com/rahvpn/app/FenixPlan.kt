@@ -148,6 +148,10 @@ object FenixPlan {
     /** بلیت باید از الان نو شود؟ (۵ دقیقه پیش از انقضا؛ exp/now ثانیهٔ یونیکس) */
     fun renewDue(exp: Long?, now: Long) = exp == null || exp - now < 5 * 60
 
+    /** Wait before next renewal check: 60s normally, 15s after a failed renewal (Windows RenewWaitMs). */
+    const val RENEW_CHECK_MS = 60_000L; const val RENEW_RETRY_MS = 15_000L
+    fun renewWaitMs(lastFailed: Boolean) = if (lastFailed) RENEW_RETRY_MS else RENEW_CHECK_MS
+
     private fun j(v: String?): String {
         val sb = StringBuilder("\"")
         for (ch in v ?: "") when {

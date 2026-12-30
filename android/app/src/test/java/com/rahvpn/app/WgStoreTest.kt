@@ -154,4 +154,15 @@ class WgStoreTest {
         assertEquals("DE", WgStore.picked(store, src, "", 4000)!!.country)
         assertNull(WgStore.picked(store, src, "", 6000))                // DE expired, IR never picked
     }
+
+    @Test fun corruptStoreNotOverwritten() {
+        val store = MemStore(); val src = WgConfigPlan.Source.Proton
+        store.put("wg.proton.imports", "RAHWG1\nnot-a-count\n")
+        assertNull(WgStore.decodeImportsOrNull(store.get("wg.proton.imports")))
+        assertEquals(-2, WgStore.addImports(store, src, listOf(WgConfigPlan.Import(deConf, "de.conf", "DE", 100, 0))))
+        assertEquals("RAHWG1\nnot-a-count\n", store.get("wg.proton.imports")) // untouched
+        assertTrue(WgStore.lastStoreError != null)
+        assertEquals(emptyList<WgConfigPlan.Import>(), WgStore.decodeImportsOrNull(null))
+        assertEquals(emptyList<WgConfigPlan.Import>(), WgStore.decodeImportsOrNull(""))
+    }
 }

@@ -82,6 +82,9 @@ internal static class BrowserPlan
 	/// <summary>Every launch must pass the runtime leak self-test first; there is no setting to skip it.</summary>
 	internal const bool LeakGateRequired = true;
 
+	/// <summary>Overall open deadline (engine+leak gate): a hung engine must not hold the browser forever.</summary>
+	internal const int OpenDeadlineSec = 240;
+
 	/// <summary>What is still not proven (honest list; shown in the UI, never hidden).</summary>
 	internal static readonly string[] UnprovenNotes =
 	{

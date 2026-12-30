@@ -69,6 +69,9 @@ object BrowserPlan {
     /** هر بار باز شدن باید آزمون نشت زمان اجرا قبول شود؛ تنظیم خاموش‌کردنش وجود ندارد. */
     const val LEAK_GATE_REQUIRED = true
 
+    /** Overall open deadline (engine+leak gate): a hung engine must not hold the browser forever. */
+    const val OPEN_DEADLINE_SEC = 240
+
     /** اثبات‌نشده‌ها (صادقانه؛ در رابط نشان داده می‌شوند، پنهان نمی‌شوند). */
     val unprovenNotes = arrayOf(
         "آزمون میدانی روی اینترنت ایران (ایرانسل) هنوز انجام نشده؛ تا آن روز «نشت صفر روی دستگاه کاربر» ادعا نمی‌شود و هر بار باز شدن، آزمون نشت داخل برنامه باید روی همان دستگاه قبول شود.",

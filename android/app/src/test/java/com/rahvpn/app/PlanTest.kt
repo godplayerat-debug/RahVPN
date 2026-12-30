@@ -34,12 +34,20 @@ class PlanTest {
     @Test fun goolMode() = assertEquals(listOf("gool", "mim", "gool-classic"), names(Mode.Gool))
 
     @Test fun directBranches() {
-        assertEquals(listOf("direct-psiphon"), names(Mode.Direct))                       // بدون IPv6 فقط شاخهٔ Psiphon
-        assertEquals(listOf("direct-nat64", "direct-psiphon"), names(Mode.Direct, v6 = true))
+        assertEquals(listOf("direct-pure", "direct-psiphon"), names(Mode.Direct))          // pure بدون IPv6 هم هست
+        assertEquals(listOf("direct-pure", "direct-nat64", "direct-psiphon"), names(Mode.Direct, v6 = true))
+        assertEquals(listOf("direct-pure"), names(Mode.Direct, false, MethodOpts(directBranch = "direct")))
+        assertFalse("direct-pure" in names(Mode.Auto, true))                              // Auto مثل ویندوز pure ندارد
         assertEquals(listOf("direct-nat64"), names(Mode.Direct, true, MethodOpts(directBranch = "nat64")))
         assertEquals(emptyList<String>(), names(Mode.Direct, false, MethodOpts(directBranch = "nat64")))
         val d = Plan.specs(Mode.Direct, true, null, MethodOpts(directStrategy = "tlsrec"))
-        assertTrue(d.all { it.engineArgs == "-direct-strategy tlsrec" && it.foreign })
+        assertTrue(d.all { it.engineArgs == "-direct-strategy tlsrec" })
+        assertTrue(d.filter { !it.pure }.all { it.foreign }); assertFalse(d.first { it.pure }.foreign)
+        assertFalse(d.first { it.pure }.nat64); assertEquals(10856, d.first { it.pure }.port)
+        // pure TUN: own IR exit accepted, foreign baseline exempt (own-exit method)
+        val pure = d.first { it.pure }
+        assertTrue(pure.tunAccepted("185.10.20.30", "IR", false, "185.10.20.30", "104.28.9.9"))
+        assertFalse(pure.tunAccepted("104.28.9.9", "NL", false, "185.10.20.30", null))
         assertEquals(10852, d.first { it.name == "direct-psiphon" }.helperPort)
     }
 

@@ -144,4 +144,21 @@ class OfficialSitePlanTest {
         assertTrue(d.contains("فقط یک VPN فعال") && !d.contains("وارد کنید"))
         assertTrue(OfficialSitePlan.guide(winds)[1].contains("مسیر رایگان رسمی"))
     }
+
+    @Test fun blobCaptureParsesHookResult() {
+        // evaluateJavascript returns the JSON string quoted once more
+        val inner = "{\"name\":\"proton-DE.conf\",\"text\":\"[Interface]\\nPrivateKey = x\\n\"}"
+        val quoted = "\"" + inner.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val cap = OfficialSitePlan.blobCapture(quoted)
+        assertEquals("proton-DE.conf", cap?.first)
+        assertTrue(cap!!.second.contains("[Interface]"))
+        assertNull(OfficialSitePlan.blobCapture("null"))
+        assertNull(OfficialSitePlan.blobCapture(null))
+        assertNull(OfficialSitePlan.blobCapture("\"not json\""))
+        val big = "x".repeat(ModeUiPlan.MAX_IMPORT_BYTES + 1)
+        val bigInner = "{\"name\":\"a.conf\",\"text\":\"" + big + "\"}"
+        assertNull(OfficialSitePlan.blobCapture("\"" + bigInner.replace("\"", "\\\"") + "\""))
+        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("createObjectURL"))
+        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("262144"))
+    }
 }

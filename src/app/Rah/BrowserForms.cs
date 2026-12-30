@@ -267,10 +267,17 @@ internal sealed class BrowserWindowForm : Form
 			if (engine == null) { Say("روش قفل‌شدهٔ این مرورگر شناخته‌شده نیست؛ باز نمی‌شود", true); return; }
 			Say("روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» در حال بالا آمدن است؛ مرورگر هنوز ساخته نشده…");
 			var runTask = Task.Run(() => engine.RunAsync(cts.Token));
+			var openSw = System.Diagnostics.Stopwatch.StartNew(); // overall open deadline: hung engine must not hold the browser forever
 			while (!runTask.IsCompleted && !closing)
 			{
+				if (openSw.Elapsed.TotalSeconds > BrowserPlan.OpenDeadlineSec) { try { cts.Cancel(); } catch { } break; }
 				if (engine.Stage != null) status.Text = engine.Stage + "…";
 				await Task.Delay(500);
+			}
+			if (!runTask.IsCompleted)
+			{
+				var done = await Task.WhenAny(runTask, Task.Delay(10000));
+				if (done != runTask) { Say($"روش این مرورگر در {BrowserPlan.OpenDeadlineSec} ثانیه بالا نیامد — مرورگر باز نشد", true); ShutdownEngine(); return; }
 			}
 			bool up = await runTask;
 			var baseline = await baselineTask;
