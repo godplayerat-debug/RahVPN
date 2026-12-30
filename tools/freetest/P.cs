@@ -525,7 +525,7 @@ namespace Rah
 				&& !eng.Contains("Mode.Auto, Mode.Free") && !eng.Contains("auto, Mode.Free"));
 			Ok("engine: RunAsync → RunFreeAsync", eng.Contains("if (Free) return await RunFreeAsync(ct);"));
 			Ok("engine: pick uses the user's scan time / connect wait / scan kind and country", eng.Contains("var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);")
-				&& eng.Contains("string cc = FreeConfig.Country(Methods.FreeCountry);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);"));
+				&& eng.Contains("string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);"));
 			Ok("engine: best + backups config on the engine port", eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia), new UTF8Encoding(false));") && eng.Contains("Candidate(bool free, string name = \"free\", int port = FreeConfig.EnginePort, int dialVia = 0)") && eng.Contains("Name = name; Port = port; Free = free; exe = \"xray.exe\"; freeDialVia = dialVia;"));
 			Ok("engine: exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(cc, t.Loc))"));
 			Ok("engine: stage lines in the log", eng.Contains("foreach (var line in o.Lines) FreeLog?.Report(line);") && eng.Contains("Candidate.FreeLog = log;"));

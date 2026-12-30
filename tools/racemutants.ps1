@@ -174,7 +174,7 @@ $mutants = [ordered]@{
   'e203-leak-not-named' = @('gate', ': leak ? HintLeak', ': false ? HintLeak')
   'e203-eng-no-floor' = @('eng', ('			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),' + "`n"), '')
   'e203-eng-no-demotion' = @('eng', ('			OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),' + "`n"), '')
-  'e203-eng-old-proxy-text' = @('eng', '{(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}");', '{(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}؛ VPN/پروکسی دیگر را ببندید");')
+  'e203-eng-old-proxy-text' = @('eng', '{(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}" + (foreignVpn != null ? $"؛ VPN خارجی «{foreignVpn}» پیش از اتصال فعال بود و خروجی پایه از آن سنجیده شد، نه IP واقعی — آن را ببندید و دوباره امتحان کنید" : ""));', '{(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}؛ VPN/پروکسی دیگر را ببندید" + (foreignVpn != null ? $"؛ VPN خارجی «{foreignVpn}» پیش از اتصال فعال بود و خروجی پایه از آن سنجیده شد، نه IP واقعی — آن را ببندید و دوباره امتحان کنید" : ""));')
   'e203-eng-hint-not-first' = @('eng', '$"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {lastV?.Why ?? gate.LastWhy}؛ {exit}؛ ', '$"{lastV?.Why ?? gate.LastWhy}؛ {PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {exit}؛ ')
   'e203-eng-leak-from-any-why' = @('eng', 'bool leak = (lastV?.Why ?? "").StartsWith(TunCheck.CritExit, StringComparison.Ordinal);', 'bool leak = lastV?.Why != null;')
   'e203-eng-cache-kept' = @('eng', '_ = Task.Run(() => { var m = ForgetScanCache(c, uplink); if (m != null) log?.Report(m); });', '')

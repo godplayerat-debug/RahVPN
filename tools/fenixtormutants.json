@@ -1159,8 +1159,8 @@
   {
    "name": "eng-ghost-direct-via-uplink",
    "file": "eng",
-   "find": "await GhostNet.ConnectAsync(gup, FreeLog, ct, Port)",
-   "replace": "await GhostNet.ConnectAsync(ghostUplinkPort, FreeLog, ct, Port)"
+   "find": "await GhostNet.ConnectAsync(gup, FreeLog, ct, Port, CountryOverride)",
+   "replace": "await GhostNet.ConnectAsync(ghostUplinkPort, FreeLog, ct, Port, CountryOverride)"
   },
   {
    "name": "fx-quota-refresh-never",
@@ -1273,7 +1273,7 @@
   {
    "name": "ghost-probe-skipped",
    "file": "gnet",
-   "find": "await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);",
+   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);",
    "replace": ""
   },
   {
@@ -1633,8 +1633,8 @@
   {
    "name": "mf-wg-no-browser-fallback",
    "file": "mf",
-   "find": "WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": سایت رسمی در مرورگر",
-   "replace": "Log(s.Title + \": سایت رسمی در مرورگر"
+   "find": "WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست",
+   "replace": "Log(s.Title + \": WebView2 در دسترس نیست"
   },
   {
    "name": "mf-wg-clear-while-connected",
@@ -1795,8 +1795,8 @@
   {
    "name": "b3-gnet-probe-wrong-path",
    "file": "gnet",
-   "find": "await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);",
-   "replace": "await ProbeHostsAsync(servers, Methods.GhostCountry, pref, apiUp, log, ct);"
+   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);",
+   "replace": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, apiUp, log, ct);"
   },
   {
    "name": "b3-eng-direct-skips-uplinks-again",
@@ -1861,7 +1861,7 @@
   {
    "name": "b3-mf-wg-rows-not-in-drawer",
    "file": "mf",
-   "find": "\t\tmove.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgFile, wgPaste, wgImpDesc, wgClearLbl, wgClear });\n",
+   "find": "\t\tmove.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc });\n",
    "replace": ""
   },
   {
@@ -2095,7 +2095,7 @@
   {
    "name": "gnet-old-retry-loop",
    "file": "gnet",
-   "find": "var (srv, transport) = GhostPlan.NextPick(servers, Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec));",
+   "find": "var (srv, transport) = GhostPlan.NextPick(servers, countryOverride ?? Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec));",
    "replace": "var (srv, transport) = GhostPlan.Pick(servers.FindAll(s => s.Transports.Exists(t => !tried.Contains(s.Id + \":\" + t))), Methods.GhostCountry, pref);"
   },
   {

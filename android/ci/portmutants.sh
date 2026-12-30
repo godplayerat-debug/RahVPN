@@ -96,7 +96,7 @@ mut free-fetch-wait-all "$FC" 's/listsReady >= FETCH_ENOUGH_LISTS/listsReady >= 
 mut free-stage1-wait-all "$FC" 's/handshakes >= STAGE1_ENOUGH/handshakes >= 9999/' 'handshakes >= 9999' FreeConfigPlanTest
 mut free-stage2-one-wave "$FC" 's/if (sortedCount > STAGE2_COUNT)/if (false)/' 'return if (false) listOf(first' FreeConfigPlanTest
 mut free-score-delay-only "$FC" 's/val dl = if (bytes > 0 && dlMs > 0)/val dl = if (false)/' 'val dl = if (false)' FreeConfigPlanTest
-mut free-score-partial-full "$FC" 's|BW_BYTES.toDouble() * dlMs / bytes|dlMs.toDouble()|' 'maxOf(dlMs.toDouble(), dlMs.toDouble())' FreeConfigPlanTest
+mut free-score-partial-full "$FC" 's|BW_BYTES.toDouble() \* dlMs / bytes|dlMs.toDouble()|' 'maxOf(dlMs.toDouble(), dlMs.toDouble())' FreeConfigPlanTest
 mut free-rank-unmeasured-first "$FC" 's/if (bytes == null) 1_000_000.0 + delayMs/if (bytes == null) delayMs.toDouble()/' 'if (bytes == null) delayMs.toDouble()' FreeConfigPlanTest
 mut free-hostport-dupes "$FC" 's/seenHostPort.add(link.host.lowercase() + ":" + link.port)/true/' 'seen.add(link.key) && true' FreeConfigPlanTest
 mut free-dns-plain "$FC" 's|https://1.1.1.1/dns-query|1.1.1.1|' '1.1.1.1\",\"https://8.8.8.8' FreeConfigPlanTest
@@ -141,7 +141,7 @@ mut foreign-bypass-own-exit-rejected "$P" 's/foreign \&\& !foreignExitIp.isNullO
 mut site-ready-not-ready "$OS" 's/کانفیگ آمادهٔ اتصال است/کانفیگ ذخیره شده است/' 'کانفیگ ذخیره شده است' OfficialSitePlanTest
 mut site-failed-manual "$OS" 's/دوباره دانلود را بزنید/فایل را دستی وارد کنید/' 'دستی وارد کنید' OfficialSitePlanTest
 mut site-windscribe-free-promised "$OS" 's/فقط برای حساب پولی است/برای همهٔ حساب‌ها است/' 'برای همهٔ حساب‌ها است' OfficialSitePlanTest
-mut winds-free-route-always-install "$OS" 's/if (installed) WindsFreeRoute.OpenOfficialApp else WindsFreeRoute.InstallOfficialApp/WindsFreeRoute.InstallOfficialApp/' 'WindsFreeRoute = WindsFreeRoute.InstallOfficialApp' OfficialSitePlanTest
+mut winds-free-route-always-install "$OS" 's/if (installed) WindsFreeRoute.OpenOfficialApp else WindsFreeRoute.InstallOfficialApp/WindsFreeRoute.InstallOfficialApp \/*mut*\//' 'WindsFreeRoute.InstallOfficialApp /*mut*/' OfficialSitePlanTest
 mut winds-free-package-wrong "$OS" 's/com.windscribe.vpn/com.windscribe.free/' 'com.windscribe.free' OfficialSitePlanTest
 mut winds-free-proxy-promised "$OS" 's/پروکسی رسمی برای برنامهٔ دیگر وجود ندارد/پروکسی رسمی برای برنامهٔ دیگر هست/' 'پروکسی رسمی برای برنامهٔ دیگر هست' OfficialSitePlanTest
 mut winds-free-quota-inflated "$OS" 's/بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت/بدون حساب نامحدود/' 'بدون حساب نامحدود' OfficialSitePlanTest

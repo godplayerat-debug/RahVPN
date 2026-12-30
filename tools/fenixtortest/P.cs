@@ -396,12 +396,12 @@ namespace Rah
 			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton }") && !mode.Contains("Ghostunnel, Route64"));
 			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\" };") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
-			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port)") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
+			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
 			Ok("engines ghost REALITY direct: intermediates still race for the API; tunnel built direct, API-only intermediate dropped after the build",
-				eng.Contains("int gup = ghostUplinkPort;") && eng.Contains("if (gup > 0)\n") && !eng.Contains("if (gup > 0 || ghostDirect)") && eng.Contains("await GhostNet.ConnectAsync(gup, FreeLog, ct, Port)")
-				&& eng.Contains("else if (GhostPlan.KeepUplinkAfterBuild(Methods.GhostTransport))") && eng.Contains("await GhostNet.ConnectAsync(winner?.Port ?? 0, FreeLog, ct, Port);\n\t\t\t// REALITY-direct: the intermediate was needed for the API only; the tunnel no longer depends on it\n\t\t\tapiOnly?.Dispose();")
+				eng.Contains("int gup = ghostUplinkPort;") && eng.Contains("if (gup > 0)\n") && !eng.Contains("if (gup > 0 || ghostDirect)") && eng.Contains("await GhostNet.ConnectAsync(gup, FreeLog, ct, Port, CountryOverride)")
+				&& eng.Contains("else if (GhostPlan.KeepUplinkAfterBuild(Methods.GhostTransport))") && eng.Contains("await GhostNet.ConnectAsync(winner?.Port ?? 0, FreeLog, ct, Port, CountryOverride);\n\t\t\t// REALITY-direct: the intermediate was needed for the API only; the tunnel no longer depends on it\n\t\t\tapiOnly?.Dispose();")
 				&& eng.Contains("if (!ghostDirect || ct.IsCancellationRequested) { Why = Err.Note(Err.GhostApiDown, \"هیچ واسطی برای رسیدن به Ghostunnel وصل نشد\"); return false; }")
-				&& !eng.Contains("Ghostunnel: REALITY مستقیم، بدون واسط\""));
+				&& !eng.Contains("Ghostunnel: REALITY مستقیم، بدون واسط ("));
 			Ok("engines tor pt failure fast", eng.Contains("TorPlan.PtFailed(ln)") && eng.Contains("if (ptErr != null)"));
 			Ok("workflow tor live bootstrap", wf.Contains("./tools/torlive.ps1") && Src(root, "tools/torlive.ps1").Contains("-WorkingDirectory $tordir"));
 			Ok("engines fenix", eng.Contains("if (m == Mode.Fenix)") && eng.Contains("RunFenixAsync(ct)") && eng.Contains("FenixPlan.XrayConfig("));
@@ -501,7 +501,7 @@ namespace Rah
 				&& gnet.Contains("if (addr < 0)") && gnet.Contains("addr = buf[0];") && gnet.Contains("await ReadN(s, buf, addr + 2, t);"));
 			Ok("fenix country+accounts wiring", form.Contains("fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.MozillaPick))") && form.Contains("FenixPlan.Countries(servers)")
 				&& form.Contains("FenixNet.SwitchAccount(accts[i].Id)") && form.Contains("FenixNet.RefreshQuotasAsync") && form.Contains("FenixNet.RemoveAccount(id)")
-				&& eng.Contains("FenixNet.LatenciesAsync(servers, ct)") && eng.Contains("FenixPlan.Pick(servers, Methods.FenixCountry, lat)")
+				&& eng.Contains("FenixNet.LatenciesAsync(servers, ct)") && eng.Contains("FenixPlan.Pick(servers, fenixPick, lat)")
 				&& fnet.Contains("FenixPlan.Upsert(acc, FenixPlan.AccountLabel(email, acc.List.Count), tok)") && fnet.Contains("a.QuotaRemaining = qr")
 				&& meth.Contains("FenixCountry = FenixPlan.NormalizeCountry(v)"));
 			// سهمیهٔ فایرفاکس کهنه نمی‌ماند: بعد از اتصال و بعد از قطع (اگر دست‌کم ۶۰ ثانیه از خواندن گذشته) تازه خوانده می‌شود؛ دکمه همیشه همهٔ حساب‌ها را می‌خواند
@@ -645,7 +645,7 @@ namespace Rah
 				Ok("item 5: quota store round trip", GhostPlan.ParseQuotaStore(GhostPlan.QuotaStoreText(5, 10, 99)) == (5L, 10L, 99L) && GhostPlan.ParseQuotaStore(null) == null && GhostPlan.ParseQuotaStore("1 0 3") == null
 					&& GhostPlan.QuotaTextOf(2684354560, 10737418240) == GhostPlan.QuotaText("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":2684354560}}"));
 				Ok("item 5/7 wiring: NextPick + dead list in ConnectAsync, dead marked on a failed build and on a failed TUN data check, quota on disk, cached countries in the UI",
-					gnet.Contains("GhostPlan.NextPick(servers, Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec))") && !gnet.Contains("servers.FindAll(s => s.Transports.Exists(t => !tried.Contains(")
+					gnet.Contains("GhostPlan.NextPick(servers, countryOverride ?? Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec))") && !gnet.Contains("servers.FindAll(s => s.Transports.Exists(t => !tried.Contains(")
 					&& gnet.Contains("if (cfg != null) LastServerId = srv.Id;") && gnet.Contains("SaveQuota(value.Value.Used, value.Value.Total)") && gnet.Contains("GhostPlan.Countries(LoadServerCache())")
 					&& eng.Contains("if (!ok && ghostServerId > 0 && !ct.IsCancellationRequested) GhostNet.MarkDead(ghostServerId,") && eng.Contains("if (gid > 0) GhostNet.MarkDead(gid,")
 					&& eng.Contains("ghostServerId = GhostNet.LastServerId;") && form.Contains("GhostPlan.CountryOptions(GhostNet.KnownCountries())") && !form.Contains("GhostPlan.CountryOptions(GhostNet.LastCountries)"));
@@ -762,7 +762,7 @@ namespace Rah
 				var b1opts = GhostPlan.CountryOptions(null);
 				Ok("ghost auto/fastest labels say fastest, not least load", b1opts[1].Title == "سریع‌ترین" && b1opts[0].Desc.Contains("سریع‌ترین") && !b1opts[0].Desc.Contains("کم‌بار") && !b1opts[1].Desc.Contains("کمترین بار"));
 				Ok("ghost probe wiring: measured before any tunnel, through the tunnel's path, TLS round trip, bounded, title shows ms",
-					gnet.Contains("await ProbeHostsAsync(servers, Methods.GhostCountry, pref, tunUp, log, ct);")
+					gnet.Contains("await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);")
 					&& gnet.IndexOf("await ProbeHostsAsync(servers") < gnet.IndexOf("CallAsync(\"POST\", \"/v1/tunnels\"")
 					&& gnet.Contains("GhostPlan.ProbeCandidates(servers, cc, transportPref)") && gnet.Contains("s.Host.Length > 0 && s.LatencyMs == null")
 					&& gnet.Contains("await ssl.AuthenticateAsClientAsync(host);") && gnet.Contains("budget.CancelAfter(GhostPlan.ProbeBudgetMs);")
@@ -806,7 +806,7 @@ namespace Rah
 			Ok("ghost wiring: quota/countries static, branch + warp-through-ghost, settings rows",
 				gnet2.Contains("internal static async Task<(long Used, long Total, string Text)?> QuotaAsync(int uplinkPort, CancellationToken ct)")
 				&& gnet2.Contains("CountriesAsync(int uplinkPort, CancellationToken ct)")
-				&& gnet2.Contains("string pref = Methods.GhostTransport;") && gnet2.Contains("GhostPlan.NextPick(servers, Methods.GhostCountry, pref, tried,")
+				&& gnet2.Contains("string pref = Methods.GhostTransport;") && gnet2.Contains("GhostPlan.NextPick(servers, countryOverride ?? Methods.GhostCountry, pref, tried,")
 				&& eng.Contains("if (GhostBranch) GhostUp = new Candidate(name + \"-xray\", port, helperPort);")
 				&& eng.Contains("if (it.GhostPort > 0) c.GhostUp = new Candidate(it.Name + \"-xray\", it.GhostPort, 0);")
 				&& eng.Contains("await GhostUp.RunGhostAsync(ct)") && eng.Contains("PrepareGhostAsync(ct)")
@@ -936,7 +936,7 @@ namespace Rah
 
 				string wforms = Src(root, "src/app/Rah/WgForms.cs"), wstore = Src(root, "src/app/Rah/WgStore.cs"), wcfg = Src(root, "src/app/Rah/WgConfig.cs");
 				Ok("wg wiring: engines run the stored configs (pick + backups, pre-resolved peer kept outside the TUN), manual only",
-					eng.Contains("if (Wg != null) return await RunWgAsync(ct);") && eng.Contains("WgConfig.Ranked(configs, WgStore.Country(Wg), nowSec: WgStore.Now)") && eng.Contains("ranked.Take(1 + WgConfig.Backups)")
+					eng.Contains("if (Wg != null) return await RunWgAsync(ct);") && eng.Contains("WgConfig.Ranked(configs, CountryOverride ?? WgStore.Country(Wg), nowSec: WgStore.Now)") && eng.Contains("ranked.Take(1 + WgConfig.Backups)")
 					&& eng.Contains("string ip = await WgStore.ResolveV4Async(c.EndpointHost, ct);") && eng.Contains("c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null")
 					&& eng.Contains("if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(m)); return l; }")
 					&& eng.Contains("mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists") && eng.Contains("Err.Note(Err.FreeNoList,") && eng.Contains("Err.Note(Err.FreeWrongExit,"));

@@ -56,7 +56,7 @@ import kotlin.concurrent.thread
  * the next profile starts with a clean suffix/proxy. One browser window at a time on Android.
  */
 class BrowserWindowActivity : Activity() {
-    companion object { const val EXTRA_ID = "profileId" }
+    companion object { const val EXTRA_ID = "profileId"; @Volatile var suffixSetFor: String? = null }
 
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var profile: BrowserProfile
@@ -81,12 +81,12 @@ class BrowserWindowActivity : Activity() {
 
         // identity first: the suffix must be set before any WebView / android.webkit call in this process
         if (Build.VERSION.SDK_INT >= 28) {
-            val cur = try { WebView.getDataDirectorySuffix() } catch (_: Exception) { null }
+            val cur = suffixSetFor
             if (cur != null && cur != profile.id) {
                 // process still holds another profile's identity: exit so the next open starts clean
                 finish(); android.os.Process.killProcess(android.os.Process.myPid()); return
             }
-            if (cur == null) try { WebView.setDataDirectorySuffix(profile.id) } catch (_: Exception) { }
+            if (cur == null) try { WebView.setDataDirectorySuffix(profile.id); suffixSetFor = profile.id } catch (_: Exception) { }
         }
 
         window.statusBarColor = Portal.BG_TOP; window.navigationBarColor = Portal.BG_BOTTOM

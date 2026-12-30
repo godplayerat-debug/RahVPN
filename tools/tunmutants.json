@@ -84,7 +84,7 @@
   {
    "name": "tor-ctl-not-opened",
    "file": "eng",
-   "find": "await TorControl.OpenAsync(TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)",
+   "find": "await TorControl.OpenAsync(\n\t\t\t\t\t\tControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)",
    "replace": "await Task.FromResult<(TorControl, string)>((null, \"off\"))"
   },
   {

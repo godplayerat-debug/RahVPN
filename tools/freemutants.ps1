@@ -104,7 +104,7 @@ $mutants = [ordered]@{
   'eng-free-in-auto' = @('eng', '		if (m == Mode.Free)' + "`n" + '		{' + "`n" + '			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true));' + "`n" + '			return l;' + "`n" + '		}', '		if (m == Mode.Free || m == Mode.Auto)' + "`n" + '		{' + "`n" + '			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true));' + "`n" + '		}')
   'eng-not-run' = @('eng', '		if (Free) return await RunFreeAsync(ct);' + "`n", '')
   'eng-ignores-settings' = @('eng', 'var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);', 'var budget = FreeConfig.For(30, 0, true);')
-  'eng-ignores-country' = @('eng', 'string cc = FreeConfig.Country(Methods.FreeCountry);', 'string cc = "";')
+  'eng-ignores-country' = @('eng', 'string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);', 'string cc = "";')
   'eng-no-backups' = @('eng', 'FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia)', 'FreeConfig.EngineConfig(o.Ranked.Take(1).ToList(), Port, freeDialVia)')
   'eng-no-exit-recheck' = @('eng', '				if (!FreeConfig.ExitOk(cc, t.Loc))', '				if (false)')
   'eng-no-log' = @('eng', '			foreach (var line in o.Lines) FreeLog?.Report(line);' + "`n", '')

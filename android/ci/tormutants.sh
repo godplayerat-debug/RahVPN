@@ -31,7 +31,7 @@ bootstrap-gate-99|||fun bootstrapReady(pct: Int) = pct >= 100|||fun bootstrapRea
 iran-accepted|||t.loc.equals("IR", ignoreCase = true) -> Probe.Iran|||false -> Probe.Iran
 scan-last-not-max|||val b = TorPlan.bootstrap(ln); if (b > pct) pct = b|||val b = TorPlan.bootstrap(ln); if (b >= 0) pct = b
 pt-failed-ignored|||if (TorPlan.ptFailed(ln)) pt = true|||if (false) pt = true
-geo-dir-dropped|||TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir))|||TorPlan.torrc(bridges, dataDir, null, lyrebirdPath(libDir))
+geo-dir-dropped|||TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir), port, control)|||TorPlan.torrc(bridges, dataDir, null, lyrebirdPath(libDir), port, control)
 geo-never-extract|||fun needsExtract(onDiskSize: Long, assetSize: Long) = onDiskSize != assetSize|||fun needsExtract(onDiskSize: Long, assetSize: Long) = false
 MUTANTS
 mut_summary
