@@ -166,6 +166,13 @@ jobs:
           # batch 2: WebView2 SDK (Windscribe / Proton official-site window) next to the exe; the loader in runtimes\win-x64\native like the build output
           Copy-Item src/app/bin/Release/net48/Microsoft.Web.WebView2.Core.dll,src/app/bin/Release/net48/Microsoft.Web.WebView2.WinForms.dll . -Force
           New-Item -ItemType Directory runtimes/win-x64/native -Force | Out-Null; Copy-Item src/app/bin/Release/net48/runtimes/win-x64/native/WebView2Loader.dll runtimes/win-x64/native/ -Force
+      - name: Browsers pure test + mutants («مرورگرها» — locked method, separate identity, fixed distinct fingerprint, leak-gate verdicts; runtime leak self-test runs in the app at every open)
+        shell: pwsh
+        run: |
+          dotnet run --project tools/browsertest/browsertest.csproj -f net8.0 --configfile NuGet.Config 2>&1 | Tee-Object browser-test.log
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./tools/browsermutants.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: sing-box config check (app-generated)
         shell: pwsh
         run: |
@@ -297,7 +304,8 @@ jobs:
           foreach ($d in 'digikala.com','aparat.com','snapp.ir','bmi.ir') { $r = & engines/sing-box.exe rule-set match -f binary engines/geosite-ir.srs $d 2>&1; if (-not ($r -match 'match')) { "RULE MISS $d" | Tee-Object -Append singbox-check.log; exit 1 }; "rule ok $d" | Tee-Object -Append singbox-check.log }
           $r = & engines/sing-box.exe rule-set match -f binary engines/geosite-ir.srs google.com 2>&1; if ($r -match 'match') { "RULE FALSE-POSITIVE google.com"; exit 1 }
           $r = & engines/sing-box.exe rule-set match -f binary engines/geoip-ir.srs 2.144.0.1 2>&1; if (-not ($r -match 'match')) { "GEOIP MISS"; exit 1 }
-          if (-not (Select-String -Path sb-split.json -Pattern 'geoip-ir' -Quiet)) { "IR RULES NOT IN CONFIG"; exit 1 }
+          if (-not (Select-String -Path sb-split.json -Pattern 'geosite-ir' -Quiet)) { "IR DOMAIN RULES NOT IN CONFIG"; exit 1 }
+          if (Select-String -Path sb-split.json -Pattern 'geoip-ir' -Quiet) { "GEOIP-IR DIRECT LEAK BACK IN CONFIG"; exit 1 }
           # 0.12.0-e203b: our engines go around the TUN by FULL PATH of our engines folder (process_path_regex); the same file name
           # elsewhere (another VPN's xray.exe / sing-box.exe, e.g. MLM VPN) must stay inside the tunnel. Checked with the real paths.
           $dj = Get-Content sb-default.json -Raw | ConvertFrom-Json
@@ -611,15 +619,15 @@ jobs:
         # normally ~9 min; 20 so a hang is killed inside the 60-min job budget and logs/shots/zip still upload
         timeout-minutes: 20
         run: ./tools/guitest.ps1
-      - name: Engine-kill timing gate (0.12.0-test fast recovery — GUI test engine kill → TUN/routes gone <= 1.5 s, connected again <= 5 s; enforced)
+      - name: Engine-kill timing gate (0.13.0 kill switch holder — GUI test engine kill → TUN/routes HELD blocking through recovery, connected again <= 5 s; enforced)
         env: { RAH_SUITE: net }
         shell: pwsh
         run: |
-          $l = Get-Content gui-test.log -ErrorAction SilentlyContinue | Select-String 'ENGINE_KILL routes_gone_after=(-?[\d.,]+)s recovered_after=(-?[\d.,]+)s' | Select-Object -Last 1
+          $l = Get-Content gui-test.log -ErrorAction SilentlyContinue | Select-String 'ENGINE_KILL held=(\d) recovered_after=(-?[\d.,]+)s' | Select-Object -Last 1
           if (-not $l) { "::warning::GUI test did not reach the engine-kill check (no connection on this runner); timing not measured"; exit 0 }
-          $g = [double]($l.Matches[0].Groups[1].Value -replace ',', '.'); $r = [double]($l.Matches[0].Groups[2].Value -replace ',', '.')
-          "engine kill: routes gone after $g s (limit 1.5), connected again after $r s (limit 5)"
-          if ($g -lt 0 -or $g -gt 1.5) { "::error::TUN/routes not gone within 1.5 s after the engine kill ($g s)"; exit 1 }
+          $held = [int]$l.Matches[0].Groups[1].Value; $r = [double]($l.Matches[0].Groups[2].Value -replace ',', '.')
+          "engine kill: TUN/routes held=$held (kill switch), connected again after $r s (limit 5)"
+          if ($held -ne 1) { "::error::TUN/routes not held blocking through the engine-kill recovery (foreign traffic could go direct)"; exit 1 }
           if ($r -lt 0 -or $r -gt 5) { "::error::not connected again within 5 s after the engine kill ($r s)"; exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()

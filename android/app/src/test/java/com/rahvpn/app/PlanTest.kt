@@ -203,6 +203,7 @@ class PlanTest {
         assertEquals(listOf(10886, 10887, 10888, 10889), u.map { it.port })
         assertEquals(Spec.Kind.Wg, u[2].kind); assertEquals("free", u[2].source)
         assertEquals(Spec.Kind.Fenix, u[3].kind); assertTrue(u[3].port != FenixPlan.PORT)
+        assertEquals(10889, Plan.GHOST_FENIX_PORT); assertEquals(Plan.GHOST_FENIX_PORT, u[3].port)
         assertEquals(listOf("ghost-up-wg", "ghost-up-free", "ghost-up-fenix"), Plan.ghostUplinks(hasPsiphon = false).map { it.name })
         assertEquals(175, Plan.runDeadlineSec(Plan.torSpec()))
         assertTrue(Plan.runDeadlineSec(Plan.ghostSpec()) > Plan.runDeadlineSec(Plan.portedSpec(Mode.FreeConfig)!!))

@@ -241,14 +241,15 @@ object Plan {
      * واسط‌های Ghostunnel (همان RunGhostAsync ویندوز): WARP، Psiphon، کانفیگ رایگان و فنیکس هم‌زمان شروع می‌شوند و
      * اولی که trace سالم داد واسط API و تونل Ghostunnel می‌شود؛ واسطِ تنظیم‌نشده (بدون ورود/کانفیگ) زود شکست می‌خورد.
      */
-    fun ghostUplinks(hasPsiphon: Boolean = true): List<Spec> = ghostUplinks(10886, "ghost-up", hasPsiphon)
+    fun ghostUplinks(hasPsiphon: Boolean = true): List<Spec> =
+        ghostUplinks(10886, "ghost-up", hasPsiphon, fenixPort = GHOST_FENIX_PORT)
 
     /** «مرورگرها»: a browser Ghost engine races its uplinks on its own ports/names, never the main connection's. */
-    fun ghostUplinks(basePort: Int, namePrefix: String, hasPsiphon: Boolean = true): List<Spec> {
+    fun ghostUplinks(basePort: Int, namePrefix: String, hasPsiphon: Boolean = true, fenixPort: Int = basePort + 3): List<Spec> {
         val l = arrayListOf(Spec(Spec.Kind.Aether, "$namePrefix-wg", "--wg", basePort))
         if (hasPsiphon) l.add(Spec(Spec.Kind.Aether, "$namePrefix-psiphon", "--psiphon-only", basePort + 1))
         l.add(wgSpec(WgConfigPlan.Source.Free, basePort + 2, "$namePrefix-free"))
-        l.add(Spec(Spec.Kind.Fenix, "$namePrefix-fenix", "", basePort + 3))
+        l.add(Spec(Spec.Kind.Fenix, "$namePrefix-fenix", "", fenixPort))
         return l
     }
 
