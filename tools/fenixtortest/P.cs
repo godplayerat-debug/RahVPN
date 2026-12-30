@@ -495,7 +495,7 @@ namespace Rah
 				&& gnet.Contains("int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);")
 				&& gnet.Contains("if (!uplinkReady && direct && apiUp > 0)") && gnet.Contains("apiUp = 0; uplinkReady = true;") && !gnet.Contains("TransportUnsupported")
 				&& gnet.Contains("CallAsync(\"POST\", \"/v1/tunnels\", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, bct)") && gnet.Contains("var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);")
-				&& gnet.Contains("var tok = await FreshAsync(apiUp, bct);")
+				&& gnet.Contains("var tok = await FreshAsync(apiUp, ct);")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
 			// پاسخ SOCKS5 واسط: طول نشانی مقصد بر اساس atyp (IPv4=4، نام=طول+نام، IPv6=16) و بعد ۲ بایت پورت خوانده می‌شود
 			Ok("ghost socks reply atyp lengths", gnet.Contains("int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException(\"socks atyp\");")
@@ -682,7 +682,7 @@ namespace Rah
 				&& !GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("جواب نداد"));
 			{
 				string gnetW = Src(Root(), "src/app/Rah/GhostNet.cs");
-				int iWait = gnetW.IndexOf("await WaitUplinkReadyAsync(apiUp, log, bct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, bct)");
+				int iWait = gnetW.IndexOf("await WaitUplinkReadyAsync(apiUp, log, ct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, ct)");
 				Ok("ghost wiring: uplink readiness is proven before the first API call (token refresh included)",
 					iWait > 0 && iFresh > iWait && gnetW.Contains("ProbeMsAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct)"));
 			}
