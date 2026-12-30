@@ -59,15 +59,24 @@ internal static class WgConfig
 		public override string ToString() => Id;
 	}
 
-	/// <summary>May the in-app official-site window show this https URL? Only the provider's own hosts; http, other hosts, look-alikes → no.</summary>
+	/// <summary>Captcha hosts of the sign-in page (Android OfficialSitePlan.CAPTCHA_HOSTS parity — Windows lacked them, so a full-page
+	/// human-verification step was cancelled and pushed to the external browser, where no config can be captured).</summary>
+	static readonly string[] CaptchaHosts = { "hcaptcha.com", "challenges.cloudflare.com" };
+	/// <summary>May the in-app official-site window show this https URL? Only the provider's own hosts (+ captcha); http, other hosts, look-alikes → no.</summary>
 	internal static bool OfficialUrl(Source s, string url)
 	{
 		if (s == null || !Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u)) return false;
 		if (u.Scheme == "about" || u.Scheme == "blob" || u.Scheme == "data") return true; // the generator's own blob/data download and about:blank
 		if (u.Scheme != "https") return false;
 		string h = u.Host.ToLowerInvariant();
-		return s.Hosts.Any(x => h == x || h.EndsWith("." + x, StringComparison.Ordinal));
+		if (s.Hosts.Any(x => h == x || h.EndsWith("." + x, StringComparison.Ordinal))) return true;
+		if (CaptchaHosts.Any(x => h == x || h.EndsWith("." + x, StringComparison.Ordinal))) return true;
+		return h == "www.google.com" && u.AbsolutePath.StartsWith("/recaptcha", StringComparison.Ordinal); // reCAPTCHA challenge only, not Google
 	}
+	/// <summary>DownloadStarting size gate: null/0 = size unknown (blob/chunked generator downloads report no length) — let it land and
+	/// judge the finished file with ImportSizeOk; only a known size over the cap is refused up front. (Was: 0 failed ImportSizeOk and the
+	/// config download was cancelled before it started.)</summary>
+	internal static bool DownloadSizeOk(ulong? totalBytes) => !totalBytes.HasValue || totalBytes.Value == 0 || totalBytes.Value <= (ulong)MaxImportBytes;
 
 	/// <summary>
 	/// Official FREE Windscribe route (researched 2026-12-30 in Windscribe's own help): the WireGuard/OpenVPN
@@ -506,7 +515,7 @@ internal static class WgConfig
 	/// <summary>Steps shown in the official-site window: own account on the official page, the provider's own generator, the app takes the file.</summary>
 	internal static string SiteSteps(Source s) =>
 		"۱) در سایت رسمی " + s.Title + " با حساب خودتان وارد شوید (اگر سایت باز نشد، اول RahVPN را با روش دیگری مثل «خودکار» وصل کنید).\n" +
-		"۲) در سازندهٔ کانفیگ WireGuard خود سایت کشور/سرور را انتخاب کنید و دانلود را بزنید؛ RahVPN کانفیگ را خودش می‌گیرد و این پنجره خودش بسته می‌شود.\n" +
+		"۲) در سازندهٔ کانفیگ WireGuard خود سایت نام و پلتفرم و کشور/سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» را بزنید؛ RahVPN کانفیگ را خودش می‌گیرد و این پنجره خودش بسته می‌شود.\n" +
 		"۳) " + s.FreeNote + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
 		"رمز شما در RahVPN ذخیره نمی‌شود؛ فقط کانفیگ رمزگذاری‌شده روی همین کامپیوتر می‌ماند. بعد فقط «اتصال» را بزنید.";
 	/// <summary>Google / Apple sign-in inside an embedded web view is blocked by Google/Apple themselves (Android OfficialSitePlan.socialBlocked parity); no UA is spoofed to get around it.</summary>

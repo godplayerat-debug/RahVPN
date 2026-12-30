@@ -188,6 +188,15 @@ internal static class GhostNet
 		if (cands.Count == 0) return;
 		using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct); budget.CancelAfter(GhostPlan.ProbeBudgetMs);
 		var jobs = cands.ConvertAll(srv => Task.Run(async () => { int ms = await ProbeMsAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, budget.Token); if (ms >= 0) srv.LatencyMs = ms; }));
+		var sw = System.Diagnostics.Stopwatch.StartNew(); long firstMs = -1;
+		while (true)
+		{
+			int measured = cands.FindAll(s => s.LatencyMs != null).Count;
+			if (measured > 0 && firstMs < 0) firstMs = sw.ElapsedMilliseconds;
+			if (GhostPlan.ProbeWaitDone(measured, cands.Count, sw.ElapsedMilliseconds, firstMs)) break;
+			try { await Task.Delay(100, ct); } catch { break; }
+		}
+		try { budget.Cancel(); } catch { }
 		try { await Task.WhenAll(jobs); } catch { }
 		int got = cands.FindAll(s => s.LatencyMs != null).Count;
 		log?.Report($"Ghostunnel: تأخیر {got} از {cands.Count} سرور اندازه‌گیری شد (پیش از ساخت تونل)");
@@ -304,7 +313,15 @@ internal static class GhostNet
 		try
 		{
 			if (!SignedIn) return (null, null, GhostPlan.LoginNeeded, null);
+			if (GhostPlan.TransportUnsupported(pref)) { log?.Report("⚠ Ghostunnel: این روش انتقال در این نسخه پشتیبانی نمی‌شود (موتور AmneziaWG ندارد)؛ REALITY یا WireGuard را انتخاب کنید"); return (null, null, GhostPlan.TransportDown, null); }
 			var (uplinkReady, uplinkWhy) = await WaitUplinkReadyAsync(apiUp, log, ct);
+			if (!uplinkReady && direct && apiUp > 0)
+			{
+				// REALITY-direct, intermediate (e.g. ByeDPI) not carrying data: the tunnel is direct anyway, so try the API direct once
+				// (it may ride a system VPN / another route) instead of failing before any API call — field 2026-12-30 E191/E102.
+				log?.Report("⚠ Ghostunnel: واسط API آماده نشد (" + uplinkWhy + ")؛ API مستقیم امتحان می‌شود (تونل REALITY مستقیم است)");
+				apiUp = 0; uplinkReady = true;
+			}
 			if (!uplinkReady) { log?.Report("⚠ Ghostunnel: " + Err.Note(GhostPlan.ApiDown, uplinkWhy)); return (null, null, GhostPlan.ApiDown, null); }
 			var tok = await FreshAsync(apiUp, ct);
 			if (tok == null) return (null, null, GhostPlan.LoginNeeded, null);

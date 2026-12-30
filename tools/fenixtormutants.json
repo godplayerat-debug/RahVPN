@@ -1093,7 +1093,7 @@
   {
    "name": "ghost-transport-pref-ignored",
    "file": "ghost",
-   "find": "return pref == \"auto\" ? TransportOrder.Where(Buildable).ToArray() : pref == DirectReality ? new[] { \"reality\" } : new[] { pref };",
+   "find": "return pref == \"auto\" ? TransportOrder.Where(Buildable).ToArray() : pref == DirectReality ? new[] { \"reality\" } : Buildable(pref) ? new[] { pref } : Array.Empty<string>();",
    "replace": "return TransportOrder;"
   },
   {
@@ -1141,7 +1141,7 @@
   {
    "name": "ghost-direct-any-transport",
    "file": "ghost",
-   "find": "pref == DirectReality ? new[] { \"reality\" } : new[] { pref };",
+   "find": "pref == DirectReality ? new[] { \"reality\" } : Buildable(pref) ? new[] { pref } : Array.Empty<string>();",
    "replace": "new[] { pref };"
   },
   {
@@ -1287,6 +1287,24 @@
    "file": "gnet",
    "find": "budget.CancelAfter(GhostPlan.ProbeBudgetMs);",
    "replace": "budget.CancelAfter(-1);"
+  },
+  {
+   "name": "ghost-probe-too-short",
+   "file": "ghost",
+   "find": "internal const int ProbeCount = 6, ProbeTimeoutMs = 4000, ProbeBudgetMs = 4500, ProbeGraceMs = 1000;",
+   "replace": "internal const int ProbeCount = 6, ProbeTimeoutMs = 1500, ProbeBudgetMs = 2000, ProbeGraceMs = 1000;"
+  },
+  {
+   "name": "ghost-probe-wait-early",
+   "file": "ghost",
+   "find": "ProbeGraceMs = 1000;",
+   "replace": "ProbeGraceMs = 0;"
+  },
+  {
+   "name": "ghost-uplink-probe-short",
+   "file": "ghost",
+   "find": "internal const int UplinkProbeTimeoutMs = 4000, UplinkWaitBudgetMs = 20000;",
+   "replace": "internal const int UplinkProbeTimeoutMs = 2500, UplinkWaitBudgetMs = 20000;"
   },
   {
    "name": "gate-fenix-open",
@@ -1753,8 +1771,8 @@
   {
    "name": "ghost-uplink-wait-unbounded",
    "file": "ghost",
-   "find": "internal const int UplinkProbeTimeoutMs = 2500, UplinkWaitBudgetMs = 14000;",
-   "replace": "internal const int UplinkProbeTimeoutMs = 30000, UplinkWaitBudgetMs = 14000;"
+   "find": "internal const int UplinkProbeTimeoutMs = 4000, UplinkWaitBudgetMs = 20000;",
+   "replace": "internal const int UplinkProbeTimeoutMs = 30000, UplinkWaitBudgetMs = 20000;"
   },
   {
    "name": "ghost-uplink-notready-generic",
@@ -2151,6 +2169,30 @@
    "file": "mf",
    "find": "(act.Ghost || act.GhostBranch || act.GhostUp != null)",
    "replace": "(act.Ghost)"
+  },
+  {
+   "name": "wg-captcha-hosts-dropped",
+   "file": "wg",
+   "find": "static readonly string[] CaptchaHosts = { \"hcaptcha.com\", \"challenges.cloudflare.com\" };",
+   "replace": "static readonly string[] CaptchaHosts = { };"
+  },
+  {
+   "name": "wg-download-unknown-size-cancelled",
+   "file": "wg",
+   "find": "internal static bool DownloadSizeOk(ulong? totalBytes) => !totalBytes.HasValue || totalBytes.Value == 0 || totalBytes.Value <= (ulong)MaxImportBytes;",
+   "replace": "internal static bool DownloadSizeOk(ulong? totalBytes) => totalBytes.HasValue && totalBytes.Value >= 1 && totalBytes.Value <= (ulong)MaxImportBytes;"
+  },
+  {
+   "name": "ghost-amnezia-buildable-again",
+   "file": "ghost",
+   "find": "internal static bool Buildable(string transport) => transport == \"reality\" || transport == \"wireguard\";",
+   "replace": "internal static bool Buildable(string transport) => transport == \"reality\" || transport == \"amneziawg\" || transport == \"wireguard\";"
+  },
+  {
+   "name": "ghost-direct-api-no-retry",
+   "file": "gnet",
+   "find": "apiUp = 0; uplinkReady = true;",
+   "replace": "uplinkReady = false;"
   }
  ]
 }

@@ -51,11 +51,11 @@ class GhostPlanTest {
         assertEquals("reality-direct", GhostPlan.normalizeTransport(" Reality-Direct "))
         assertEquals("wireguard", GhostPlan.normalizeTransport("WIREGUARD"))
         // 2026-12-29 item 5: hysteria2 (no xray core) is never attempted
-        assertEquals(listOf("reality", "amneziawg", "wireguard"), GhostPlan.transportOrderFor("auto"))
-        assertEquals(listOf("reality", "amneziawg", "wireguard"), GhostPlan.transportOrderFor(null))
+        assertEquals(listOf("reality", "wireguard"), GhostPlan.transportOrderFor("auto")) // amneziawg: no AWG outbound in bundled xray (field 2026-12-30)
+        assertEquals(listOf("reality", "wireguard"), GhostPlan.transportOrderFor(null))
         assertFalse(GhostPlan.buildable("hysteria2")); assertTrue(GhostPlan.buildable("reality"))
         assertEquals(listOf("reality"), GhostPlan.transportOrderFor("reality-direct"))
-        assertEquals(listOf("amneziawg"), GhostPlan.transportOrderFor("amneziawg"))
+        assertEquals(emptyList<String>(), GhostPlan.transportOrderFor("amneziawg")); assertFalse(GhostPlan.buildable("amneziawg"))
     }
 
     @Test fun directAndUplink() {
@@ -85,6 +85,13 @@ class GhostPlanTest {
         assertTrue(GhostPlan.UPLINK_WAIT_DELAYS_MS.toList().zipWithNext().all { (a, b) -> b > a })
         assertTrue(GhostPlan.UPLINK_WAIT_DELAYS_MS.sum() +
             GhostPlan.UPLINK_WAIT_DELAYS_MS.size * GhostPlan.UPLINK_PROBE_TIMEOUT_MS <= GhostPlan.UPLINK_WAIT_BUDGET_MS)
+        // field 2026-12-30: server probe must not be shorter than the uplink probe on the same slow path (0/3 measured)
+        assertEquals(4000, GhostPlan.UPLINK_PROBE_TIMEOUT_MS); assertEquals(20000, GhostPlan.UPLINK_WAIT_BUDGET_MS)
+        assertTrue(GhostPlan.PROBE_TIMEOUT_MS >= GhostPlan.UPLINK_PROBE_TIMEOUT_MS)
+        assertTrue(GhostPlan.PROBE_BUDGET_MS >= GhostPlan.PROBE_TIMEOUT_MS && GhostPlan.PROBE_BUDGET_MS <= 5000)
+        assertFalse(GhostPlan.probeWaitDone(0, 3, 3000, -1)); assertFalse(GhostPlan.probeWaitDone(1, 3, 3000, 2900))
+        assertTrue(GhostPlan.probeWaitDone(1, 3, 3900, 2900)); assertTrue(GhostPlan.probeWaitDone(3, 3, 500, 400))
+        assertTrue(GhostPlan.probeWaitDone(0, 3, GhostPlan.PROBE_BUDGET_MS.toLong(), -1))
         val notReady = GhostPlan.uplinkNotReadyText(10886, 4, 13500)
         assertTrue(notReady.contains("10886")); assertTrue(notReady.contains("API"))
         assertNotEquals(GhostPlan.apiDownText(direct = false, hasUplink = true), notReady)
@@ -175,7 +182,7 @@ class GhostPlanTest {
         val l = GhostPlan.parseServers(serversJson)
         assertEquals(1, GhostPlan.pick(l, "", "wireguard")?.server?.id)          // auto: nearest region (DE) before SG, load is only a tiebreak
         assertEquals(1, GhostPlan.pick(l, "DE", "wireguard")?.server?.id)
-        assertEquals(6, GhostPlan.pick(l, "AU", "amneziawg")?.server?.id)
+        assertNull(GhostPlan.pick(l, "AU", "amneziawg")) // unsupported transport is never faked with plain WireGuard
         assertEquals(1, GhostPlan.pick(l, "", "reality-direct")?.server?.id)
         assertEquals("reality", GhostPlan.pick(l, "SG", "reality-direct")?.transport)
         assertEquals(3, GhostPlan.pick(l, "SG", "reality-direct")?.server?.id)

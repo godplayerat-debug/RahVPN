@@ -122,8 +122,8 @@ internal sealed class WgSiteForm : Form
 	{
 		var op = e.DownloadOperation;
 		string name = Path.GetFileName(e.ResultFilePath ?? "") ?? "";
-		ulong? size = op.TotalBytesToReceive;
-		if (size.HasValue && (size.Value > (ulong)WgConfig.MaxImportBytes || !WgConfig.ImportSizeOk((long)size.Value))) { e.Cancel = true; Say("این فایل کانفیگ WireGuard نیست (بزرگ‌تر از ۲۵۶ کیلوبایت)"); return; }
+		if (!WgConfig.DownloadSizeOk(op.TotalBytesToReceive)) { e.Cancel = true; Say("این فایل کانفیگ WireGuard نیست (بزرگ‌تر از ۲۵۶ کیلوبایت)"); return; }
+		Say("دانلود کانفیگ شروع شد؛ خودش گرفته و ذخیره می‌شود…");
 		Directory.CreateDirectory(WgStore.Dir);
 		string tmp = Path.Combine(WgStore.Dir, "dl-" + Guid.NewGuid().ToString("N") + ".conf");
 		e.ResultFilePath = tmp; e.Handled = true; // no download bar, no copy in the user's Downloads folder

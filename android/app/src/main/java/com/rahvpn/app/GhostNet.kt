@@ -420,7 +420,7 @@ object GhostNet {
     }
 
     /** TCP connect time (ms) to host:port through the uplink SOCKS (0 = direct); MAX = failed/timeout. */
-    fun probeMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int = 1200): Int {
+    fun probeMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int = GhostPlan.PROBE_TIMEOUT_MS): Int {
         if (host.isEmpty() || port !in 1..65535) return Int.MAX_VALUE
         val t0 = System.nanoTime()
         return try {
@@ -432,7 +432,7 @@ object GhostNet {
     /**
      * Measure candidate REALITY addresses (server-list host/address/endpoint/ip fields)
      * in parallel through the uplink, before any tunnel is created (bounded: 6 hosts
-     * spread across regions, 1.2s each, 2s join); stamp latencyMs for GhostPlan.pick.
+     * spread across regions, PROBE_TIMEOUT_MS each, PROBE_BUDGET_MS join, early stop after first hit + grace); stamp latencyMs.
      * No address in the list = no-op, ordering falls back to region then load.
      */
     fun probeHosts(servers: List<GhostPlan.Server>, cc: String, transportPref: String, uplink: Int) {
@@ -443,11 +443,13 @@ object GhostNet {
             Thread { val ms = probeMs(srv.host, 443, uplink); if (ms != Int.MAX_VALUE) srv.latencyMs = ms }
                 .apply { isDaemon = true; start() }
         }
-        val deadline = System.currentTimeMillis() + 2000
-        for (th in threads) {
-            val left = deadline - System.currentTimeMillis()
-            if (left <= 0) break
-            try { th.join(left) } catch (_: InterruptedException) { break }
+        val t0 = System.currentTimeMillis(); var firstMs = -1L
+        while (true) {
+            val measured = cands.count { it.latencyMs != null }
+            val elapsed = System.currentTimeMillis() - t0
+            if (measured > 0 && firstMs < 0) firstMs = elapsed
+            if (GhostPlan.probeWaitDone(measured, cands.size, elapsed, firstMs)) break
+            try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
     }
 

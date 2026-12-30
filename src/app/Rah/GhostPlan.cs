@@ -27,9 +27,9 @@ internal static class GhostPlan
 	/// <summary>Transport preference options (ghost.transport); auto = TransportOrder.</summary>
 	internal static readonly Opt[] TransportOptions =
 	{
-		new("auto", "خودکار (پیشنهادی)", "REALITY، بعد AmneziaWG و WireGuard؛ اولی که وصل شد", "REALITY ← AmneziaWG ← WireGuard"),
+		new("auto", "خودکار (پیشنهادی)", "REALITY، بعد WireGuard؛ اولی که وصل شد (AmneziaWG در این نسخه پشتیبانی نمی‌شود)", "REALITY ← WireGuard"),
 		new("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین", "فقط REALITY (TCP/443)"),
-		new("amneziawg", "فقط AmneziaWG", "WireGuard مبهم‌سازی‌شده روی UDP", "فقط AmneziaWG (UDP)"),
+		new("amneziawg", "فقط AmneziaWG (پشتیبانی نمی‌شود)", "موتور xray این نسخه AmneziaWG ندارد؛ REALITY یا WireGuard را انتخاب کنید", "AmneziaWG در این نسخه نیست"),
 		new("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP", "فقط WireGuard (UDP)"),
 		new(DirectReality, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ فقط دادهٔ تونل مستقیم است و API از واسط می‌رود", "REALITY مستقیم (API از واسط)"),
 	};
@@ -54,7 +54,10 @@ internal static class GhostPlan
 	/// reported as «uplink not ready, API never called», never as a bare API-down after a 30 s call timeout.
 	/// </summary>
 	internal static readonly int[] UplinkWaitDelaysMs = { 0, 500, 1000, 2000 };
-	internal const int UplinkProbeTimeoutMs = 2500, UplinkWaitBudgetMs = 14000;
+	// Field 2026-12-30 (Irancell, fenix ZA exit): a 2.5 s TLS probe through the just-started intermediate timed out twice and only the
+	// 3rd attempt passed (8.7 s); earlier the same shape failed all 4 (E191). The path RTT alone eats 2.5 s, so one attempt gets 4 s —
+	// success then usually lands on attempt 1-2, earlier than fail+retry; the bounded total grows accordingly (delays 3.5 s + 4x4 s).
+	internal const int UplinkProbeTimeoutMs = 4000, UplinkWaitBudgetMs = 20000;
 	/// <summary>Precise E191 detail when the intermediate never became ready: port, attempts, elapsed, and that no API call was made.</summary>
 	internal static string UplinkNotReadyText(int port, int attempts, long elapsedMs) =>
 		$"واسط Ghostunnel (پورت {port}) پس از {attempts} تلاش در {elapsedMs / 1000.0:0.0} ثانیه آماده نشد؛ API اصلاً صدا زده نشد (موتور واسط بالا نیامده یا داده رد نمی‌کند)";
@@ -132,14 +135,19 @@ internal static class GhostPlan
 	internal static string[] TransportOrderFor(string pref)
 	{
 		pref = NormalizeTransport(pref);
-		return pref == "auto" ? TransportOrder.Where(Buildable).ToArray() : pref == DirectReality ? new[] { "reality" } : new[] { pref };
+		return pref == "auto" ? TransportOrder.Where(Buildable).ToArray() : pref == DirectReality ? new[] { "reality" } : Buildable(pref) ? new[] { pref } : Array.Empty<string>();
 	}
+	/// <summary>Explicit pref this build cannot turn into a tunnel at all (amneziawg/hysteria2): say so, never fake it with plain WireGuard.</summary>
+	internal static bool TransportUnsupported(string pref) => TransportOrderFor(pref).Length == 0;
 	/// <summary>
 	/// 2026-12-29 (owner item 5): transports this build can turn into an engine config. hysteria2 cannot be built: the bundled Xray-core
 	/// (Windows and Android) has no Hysteria2 outbound, and sing-box here only runs the TUN; so it is never requested from the API (each
 	/// POST /v1/tunnels costs a device slot) — it was asked for and then dropped («پشتیبانی نمی‌شود»), wasting an attempt.
+	/// 2026-12-30 field (mask mode never connects): amneziawg is the same — upstream Xray-core has no AmneziaWG outbound and
+	/// WireGuardOutbound dropped the obfuscation parameters (jc/jmin/jmax/s1/s2/h1-h4), so a plain-WireGuard handshake went to an
+	/// AmneziaWG server and never completed. Until an AWG-capable engine is bundled it is not requested and the UI says so plainly.
 	/// </summary>
-	internal static bool Buildable(string transport) => transport == "reality" || transport == "amneziawg" || transport == "wireguard";
+	internal static bool Buildable(string transport) => transport == "reality" || transport == "wireguard";
 	internal const string SignInButton = "ورود به حساب Ghostunnel";
 	internal const string LoginNeeded = "E187", Quota = "E188", DeviceLimit = "E189", NoServer = "E190",
 		ApiDown = "E191", TransportDown = "E192", Premium = "E193", TwoFactor = "E194";
@@ -347,7 +355,13 @@ internal static class GhostPlan
 	}
 
 	/// <summary>Servers measured before any tunnel exists (GhostNet.ProbeHostsAsync): at most this many, each within ProbeTimeoutMs, all within ProbeBudgetMs.</summary>
-	internal const int ProbeCount = 6, ProbeTimeoutMs = 1500, ProbeBudgetMs = 2000;
+	// Field 2026-12-30: 0 of 3 servers measured — the probe (1.5 s, through the intermediate) was shorter than the uplink-readiness
+	// probe (2.5 s) that had just barely passed on the same path, plus the extra hop to the server. Probe gets 4 s (same as uplink),
+	// budget 4.5 s, but waiting stops ProbeGraceMs after the first measurement so a dead/slow server cannot hold the connect.
+	internal const int ProbeCount = 6, ProbeTimeoutMs = 4000, ProbeBudgetMs = 4500, ProbeGraceMs = 1000;
+	/// <summary>Stop waiting for server probes: all measured, or first measurement + grace elapsed, or budget elapsed. firstMs &lt; 0 = none yet.</summary>
+	internal static bool ProbeWaitDone(int measured, int total, long elapsedMs, long firstMs) =>
+		total <= 0 || measured >= total || elapsedMs >= ProbeBudgetMs || (measured > 0 && firstMs >= 0 && elapsedMs - firstMs >= ProbeGraceMs);
 
 	/// <summary>
 	/// Bounded probe set spread across regions, so measured-latency-first can find a far-but-fast server: already-measured servers first,

@@ -493,6 +493,7 @@ namespace Rah
 			string gnet = Src(root, "src/app/Rah/GhostNet.cs");
 			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*(apiUp|uplinkPort)\\b").Count == 3 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
 				&& gnet.Contains("int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);")
+				&& gnet.Contains("if (!uplinkReady && direct && apiUp > 0)") && gnet.Contains("apiUp = 0; uplinkReady = true;") && gnet.Contains("GhostPlan.TransportUnsupported(pref)")
 				&& gnet.Contains("CallAsync(\"POST\", \"/v1/tunnels\", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, ct)") && gnet.Contains("var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);")
 				&& gnet.Contains("var tok = await FreshAsync(apiUp, ct);")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
@@ -614,7 +615,7 @@ namespace Rah
 			var glist = GhostPlan.ParseServers(gserversJson);
 			Ok("ghost pick: auto/fastest unmeasured = nearest region (SG before AU), country pins, transport pref respected",
 				GhostPlan.Pick(glist, "").Srv.Cc == "SG" && GhostPlan.Pick(glist, "FAST").Srv.Cc == "SG" && GhostPlan.Pick(glist, "AU").Srv.Cc == "AU"
-				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.Pick(glist, "", "amneziawg").Transport == "amneziawg"
+				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.Pick(glist, "", "amneziawg").Srv == null && GhostPlan.TransportUnsupported("amneziawg") && !GhostPlan.Buildable("amneziawg")
 				&& GhostPlan.Pick(glist, "", "wireguard").Srv.Cc == "SG"
 				&& GhostPlan.NormalizeTransport("junk") == "auto" && GhostPlan.NormalizeTransport("REALITY") == "reality");
 			Ok("ghost REALITY direct: option kept, reality only, tunnel data direct; others keep the uplink",
@@ -637,7 +638,7 @@ namespace Rah
 					&& GhostPlan.NextPick(l7, "", "auto", new HashSet<string>(), id => dl.IsDead(id, 1000 + GhostPlan.DeadServers.DeadSec)).Srv.Id == 1
 					&& GhostPlan.DeadServers.DeadSec == 600 && GhostPlan.NextPick(l7, "", "reality", new HashSet<string> { "1:reality", "2:reality" }).Srv == null);
 				Ok("item 5: hysteria2 never attempted (bundled xray has no Hysteria2 core)", !GhostPlan.Buildable("hysteria2") && GhostPlan.Buildable("reality")
-					&& GhostPlan.TransportOrderFor("auto").SequenceEqual(new[] { "reality", "amneziawg", "wireguard" })
+					&& GhostPlan.TransportOrderFor("auto").SequenceEqual(new[] { "reality", "wireguard" }) && GhostPlan.TransportOrderFor("amneziawg").Length == 0
 					&& GhostPlan.NextPick(new List<GhostPlan.Server> { S(9, "JP", null, "hysteria2") }, "", "auto", new HashSet<string>()).Srv == null);
 				var l5h = GhostPlan.ParseServers("{\"data\":[{\"id\":7,\"load\":3,\"name\":\"tr1\",\"country\":{\"code\":\"TR\"},\"allowed\":true,\"available\":true,\"transports\":[{\"protocol\":\"wireguard\",\"endpoint\":\"9.9.9.9:51820\"},{\"protocol\":\"reality\",\"address\":\"tr1.example.net\",\"port\":443}]},"
 					+ "{\"id\":8,\"load\":3,\"country\":{\"code\":\"DE\"},\"allowed\":true,\"available\":true,\"transports\":[{\"protocol\":\"wireguard\",\"endpoint\":\"[2001:db8::1]:51820\"}]}]}");
@@ -765,7 +766,17 @@ namespace Rah
 					&& glist.All(x => x.LatencyMs == null && x.Host == ""));
 				var b1opts = GhostPlan.CountryOptions(null);
 				Ok("ghost auto/fastest labels say fastest, not least load", b1opts[1].Title == "سریع‌ترین" && b1opts[0].Desc.Contains("سریع‌ترین") && !b1opts[0].Desc.Contains("کم‌بار") && !b1opts[1].Desc.Contains("کمترین بار"));
-				Ok("ghost probe wiring: measured before any tunnel, through the tunnel's path, TLS round trip, bounded, title shows ms",
+				Ok("ghost probe budget beats the slow intermediate (field 2026-12-30: 0/3 at 1.5 s through fenix ZA; uplink probe itself needed >2.5 s)",
+				GhostPlan.ProbeTimeoutMs >= GhostPlan.UplinkProbeTimeoutMs && GhostPlan.ProbeTimeoutMs == 4000
+				&& GhostPlan.ProbeBudgetMs >= GhostPlan.ProbeTimeoutMs && GhostPlan.ProbeBudgetMs <= 5000
+				&& GhostPlan.UplinkProbeTimeoutMs == 4000 && GhostPlan.UplinkWaitBudgetMs == 20000
+				&& GhostPlan.UplinkWaitDelaysMs.Sum() + GhostPlan.UplinkWaitDelaysMs.Length * GhostPlan.UplinkProbeTimeoutMs <= GhostPlan.UplinkWaitBudgetMs);
+			Ok("ghost probe wait: stops at first hit + grace or budget, never before a measurement on a slow path",
+				!GhostPlan.ProbeWaitDone(0, 3, 3000, -1) && !GhostPlan.ProbeWaitDone(1, 3, 3000, 2900)
+				&& GhostPlan.ProbeWaitDone(1, 3, 3900, 2900) && GhostPlan.ProbeWaitDone(3, 3, 500, 400)
+				&& GhostPlan.ProbeWaitDone(0, 3, GhostPlan.ProbeBudgetMs, -1) && GhostPlan.ProbeWaitDone(0, 0, 0, -1)
+				&& gnet.Contains("GhostPlan.ProbeWaitDone(measured, cands.Count, sw.ElapsedMilliseconds, firstMs)"));
+			Ok("ghost probe wiring: measured before any tunnel, through the tunnel's path, TLS round trip, bounded, title shows ms",
 					gnet.Contains("await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);")
 					&& gnet.IndexOf("await ProbeHostsAsync(servers") < gnet.IndexOf("CallAsync(\"POST\", \"/v1/tunnels\"")
 					&& gnet.Contains("GhostPlan.ProbeCandidates(servers, cc, transportPref)") && gnet.Contains("s.Host.Length > 0 && s.LatencyMs == null")
@@ -897,7 +908,14 @@ namespace Rah
 					&& !Src(root, "src/app/Rah/RoutePlan.cs").Contains(" " + Pv.Port.ToString()) && !Src(root, "src/app/Rah/RoutePlan.cs").Contains(" " + W.Port.ToString())
 					&& W.CountryKey == "windscribe.country" && Pv.CountryKey == "proton.country" && W.GeneratorUrl.StartsWith("https://windscribe.com/") && Pv.GeneratorUrl.StartsWith("https://account.protonvpn.com/")
 					&& W.FreeNote.Contains("پولی") && Pv.FreeNote.Contains("کشور") && WgConfig.Source.Of("PROTON") == Pv && WgConfig.Source.Of("x") == null);
-				Ok("wg ui texts (Android ModeUiPlan)", WgConfig.PasteError("") != null && WgConfig.PasteError("[Interface]\nx") != null && WgConfig.PasteError("[interface]\n[peer]") == null
+				Ok("wg official window: captcha hosts allowed (Android parity), google only recaptcha path, look-alikes refused",
+				WgConfig.OfficialUrl(Pv, "https://newassets.hcaptcha.com/captcha/v1/x") && WgConfig.OfficialUrl(Pv, "https://challenges.cloudflare.com/turnstile/v0/api.js")
+				&& WgConfig.OfficialUrl(Pv, "https://www.google.com/recaptcha/api2/anchor") && !WgConfig.OfficialUrl(Pv, "https://www.google.com/search")
+				&& !WgConfig.OfficialUrl(Pv, "https://hcaptcha.com.evil.example/x") && !WgConfig.OfficialUrl(W, "http://hcaptcha.com/x"));
+			Ok("wg download size gate: unknown (null/0, blob/chunked) lands, known over cap refused, steps say Create then Download",
+				WgConfig.DownloadSizeOk(null) && WgConfig.DownloadSizeOk(0) && WgConfig.DownloadSizeOk(512) && WgConfig.DownloadSizeOk(256 * 1024) && !WgConfig.DownloadSizeOk(256 * 1024 + 1)
+				&& WgConfig.SiteSteps(Pv).Contains("Create") && WgConfig.SiteSteps(Pv).Contains("Download"));
+			Ok("wg ui texts (Android ModeUiPlan)", WgConfig.PasteError("") != null && WgConfig.PasteError("[Interface]\nx") != null && WgConfig.PasteError("[interface]\n[peer]") == null
 					&& WgConfig.ImportSummary(0, null) == "هنوز کانفیگی گرفته نشده است؛ از سایت رسمی بگیرید" && WgConfig.ImportSummary(3, new[] { "nl", "DE", null, "DE" }) == "3 کانفیگ آمادهٔ اتصال (DE، NL)"
 					&& WgConfig.ImportSizeOk(1) && !WgConfig.ImportSizeOk(0) && !WgConfig.ImportSizeOk(256 * 1024 + 1)
 					&& WgConfig.ImportedText(W, -1, "bad PrivateKey").Contains("bad PrivateKey") && WgConfig.ImportedText(Pv, 4).Contains("4 کانفیگ")

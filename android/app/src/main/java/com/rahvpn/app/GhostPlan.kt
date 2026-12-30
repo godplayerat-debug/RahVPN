@@ -27,7 +27,7 @@ object GhostPlan {
     val TRANSPORT_OPTIONS = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "REALITY، بعد AmneziaWG و WireGuard؛ اولی که وصل شد"),
         Opt("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین"),
-        Opt("amneziawg", "فقط AmneziaWG", "WireGuard مبهم‌سازی‌شده روی UDP"),
+        Opt("amneziawg", "فقط AmneziaWG (پشتیبانی نمی‌شود)", "موتور xray این نسخه AmneziaWG ندارد؛ REALITY یا WireGuard را انتخاب کنید"),
         Opt("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP"),
         Opt(DIRECT_REALITY, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ فقط دادهٔ تونل مستقیم است و API از واسط می‌رود"))
 
@@ -43,12 +43,12 @@ object GhostPlan {
      * 2026-12-29 (owner item 5, Windows parity): transports this build can turn into an engine config. hysteria2 cannot be built — the
      * bundled Xray-core has no Hysteria2 outbound — so it is never requested from the API (each POST /v1/tunnels costs a device slot).
      */
-    fun buildable(transport: String): Boolean = transport == "reality" || transport == "amneziawg" || transport == "wireguard"
+    fun buildable(transport: String): Boolean = transport == "reality" || transport == "wireguard" // amneziawg: bundled xray has no AWG outbound; plain-WG handshake to an AWG server never completes (field 2026-12-30)
 
     fun transportOrderFor(pref: String?): List<String> = when (val p = normalizeTransport(pref)) {
         "auto" -> TRANSPORT_ORDER.filter { buildable(it) }
         DIRECT_REALITY -> listOf("reality")
-        else -> listOf(p)
+        else -> if (buildable(p)) listOf(p) else emptyList()
     }
 
     fun isDirect(pref: String?): Boolean = normalizeTransport(pref) == DIRECT_REALITY
@@ -71,8 +71,16 @@ object GhostPlan {
      * [UPLINK_WAIT_BUDGET_MS]; failure = «uplink not ready, API never called», not a bare API-down after a 30 s timeout.
      */
     val UPLINK_WAIT_DELAYS_MS = intArrayOf(0, 500, 1000, 2000)
-    const val UPLINK_PROBE_TIMEOUT_MS = 2500
-    const val UPLINK_WAIT_BUDGET_MS = 14000
+    // Field 2026-12-30 (Windows parity): 2.5s TLS probe through a just-started intermediate timed out repeatedly on Irancell;
+    // one attempt gets 4s, bounded total 20s (delays 3.5s + 4x4s).
+    const val UPLINK_PROBE_TIMEOUT_MS = 4000
+    const val UPLINK_WAIT_BUDGET_MS = 20000
+    // Server ping probe (field: 0/3 measured at 1.5s through the intermediate): 4s each, 4.5s budget, stop 1s after first hit.
+    const val PROBE_TIMEOUT_MS = 4000
+    const val PROBE_BUDGET_MS = 4500
+    const val PROBE_GRACE_MS = 1000
+    fun probeWaitDone(measured: Int, total: Int, elapsedMs: Long, firstMs: Long): Boolean =
+        total <= 0 || measured >= total || elapsedMs >= PROBE_BUDGET_MS || (measured > 0 && firstMs >= 0 && elapsedMs - firstMs >= PROBE_GRACE_MS)
 
     /** Precise E191 detail when the intermediate never became ready: port, attempts, elapsed, no API call made. */
     fun uplinkNotReadyText(port: Int, attempts: Int, elapsedMs: Long): String =
