@@ -674,7 +674,11 @@ namespace Rah
 				&& GhostPlan.UplinkWaitDelaysMs.Zip(GhostPlan.UplinkWaitDelaysMs.Skip(1), (a, b) => b > a).All(x => x)
 				&& GhostPlan.UplinkWaitDelaysMs.Sum() + GhostPlan.UplinkWaitDelaysMs.Length * GhostPlan.UplinkProbeTimeoutMs <= GhostPlan.UplinkWaitBudgetMs
 				&& GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("10886") && GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("4")
-				&& GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("API") && GhostPlan.UplinkNotReadyText(10886, 4, 13500) != GhostPlan.ApiDownText(false, true));
+				&& GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("API") && GhostPlan.UplinkNotReadyText(10886, 4, 13500) != GhostPlan.ApiDownText(false, true)
+				&& GhostPlan.UplinkNotReadyText(10886, 4, 13500).StartsWith("واسط Ghostunnel (پورت 10886) پس از 4 تلاش در ")
+				&& GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("ثانیه آماده نشد؛ API اصلاً صدا زده نشد")
+				&& !GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains(GhostPlan.ApiDownText(false, true))
+				&& !GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("جواب نداد"));
 			{
 				string gnetW = Src(Root(), "src/app/Rah/GhostNet.cs");
 				int iWait = gnetW.IndexOf("await WaitUplinkReadyAsync(apiUp, log, ct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, ct)");
@@ -757,7 +761,7 @@ namespace Rah
 				var b1parsed = GhostPlan.ParseServers("{\"data\":[{\"id\":7,\"load\":3,\"name\":\"tr1\",\"city\":\"Istanbul\",\"country\":{\"code\":\"TR\"},\"allowed\":true,\"available\":true,\"latency_ms\":123,\"host\":\"tr1.example:443\",\"transports\":[{\"protocol\":\"reality\",\"available\":true}]},"
 					+ "{\"id\":8,\"load\":3,\"country\":{\"code\":\"DE\"},\"allowed\":true,\"available\":true,\"ping\":-5,\"address\":\"[2001:db8::1]\",\"transports\":[{\"protocol\":\"reality\"}]}]}");
 				Ok("ghost latency/host parsed when the API lists them; absent/negative = unmeasured / no host",
-					b1parsed.Count == 2 && b1parsed[0].ApiLatencyMs == 123 && b1parsed[0].LatencyMs == null && b1parsed[0].Host == "tr1.example" && b1parsed[1].LatencyMs == null
+					b1parsed.Count == 2 && b1parsed[0].ApiLatencyMs == 123 && b1parsed[0].LatencyMs == null && b1parsed[0].Host == "tr1.example" && b1parsed[1].LatencyMs == null && b1parsed[1].ApiLatencyMs == null
 					&& glist.All(x => x.LatencyMs == null && x.Host == ""));
 				var b1opts = GhostPlan.CountryOptions(null);
 				Ok("ghost auto/fastest labels say fastest, not least load", b1opts[1].Title == "سریع‌ترین" && b1opts[0].Desc.Contains("سریع‌ترین") && !b1opts[0].Desc.Contains("کم‌بار") && !b1opts[1].Desc.Contains("کمترین بار"));
