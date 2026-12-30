@@ -75,6 +75,12 @@ namespace Rah { static class P {
 			Ok("probe interval: 4 s when fine, 1.5 s when failing (data coming back is seen quickly)", c.NextDelayMs == 4000 && c.ProbeTimeoutMs == 4000);
 			c.Probe(false, S(0), true);
 			Ok("probe interval after a failure", c.NextDelayMs == 1500 && c.ProbeTimeoutMs == 3000);
+			// 2026-12-30 grace after TUN up (false E301): no watchdog data probe for 3 s, generation-scoped, boundary exclusive
+			Ok("tun grace: inside window", WatchdogPolicy.InTunGrace(3, 3, 0) && WatchdogPolicy.InTunGrace(3, 3, 2999) && WatchdogPolicy.TunGraceMs == 3000);
+			Ok("tun grace: expires at boundary", !WatchdogPolicy.InTunGrace(3, 3, 3000) && !WatchdogPolicy.InTunGrace(3, 3, 3001) && !WatchdogPolicy.InTunGrace(3, 3, -1));
+			Ok("tun grace: other generation never gated", !WatchdogPolicy.InTunGrace(2, 3, 0) && !WatchdogPolicy.InTunGrace(-1, -1, 0));
+			Ok("wiring: TunReady stamps grace, watchdog honours it", File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("tunReadyGen = connGen + 1")
+				&& File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs")).Contains("WatchdogPolicy.InTunGrace(tunReadyGen, connGen"));
 		}
 
 		Console.WriteLine("── LinkHealth: ترمیم سریع بعد از شبکهٔ ضعیف (مورد ۴) ──");
@@ -544,7 +550,7 @@ namespace Rah { static class P {
 			Ok("wiring: connect → UiText.AfterTunnel, data loss → UiText.OnDataLoss, orbit → UiText.ShowsConnected",
 				mf.Contains("SetState(UiText.AfterTunnel(t0.StartedNoData),") && mf.Contains("if (health.ShowNoData && badge.Text != NoDataBadge && UiText.OnDataLoss(shownState) == State.OnNoData) SetState(State.OnNoData,")
 				&& mf.Contains("bool on = UiText.ShowsConnected(st);") && !mf.Contains("if (t0.StartedNoData) SetState(State.OnNoData"));
-			Ok("wiring: TunGate.OnTunUp (TunReady) → UiText.OnTunUp", mf.Contains("t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(),"));
+			Ok("wiring: TunGate.OnTunUp (TunReady) → UiText.OnTunUp", mf.Contains("t0.TunReady = c => UiPost(() => { tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen + 1; if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(),"));
 			Ok("watchdog uses LinkHealth and the red «no data» state", mf.Contains("health.Probe(okData") && mf.Contains("State.OnNoData") && mf.Contains("PowerOrb.Look.Warn"));
 			Ok("tunnel bytes reach LinkHealth and the speed meter uses SpeedMeter (with backlog; wire bytes count as tunnel traffic)", mf.Contains("health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);") && mf.Contains("meter.Next(tRx, tTx,") && mf.IndexOf("meter.Next(tRx, tTx,") < mf.IndexOf("health.Traffic(Math.Max(tRx, dRx)") && mf.Contains("meter.Reset();") && mf.Contains("Tunnel.PassesDataAsync(health.ProbeTimeoutMs)"));
 			Ok("status pill and button from UiText.Look; stats kept per UiText.KeepsStats; hybrid exit note set on connect",

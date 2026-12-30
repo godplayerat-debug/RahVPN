@@ -333,3 +333,16 @@ internal sealed class RecoveryBudget
 		return true;
 	}
 }
+
+/// <summary>
+/// 2026-12-30 (Opus P0 item 1, grace only): no watchdog data probe for TunGraceMs after the TUN comes up —
+/// routes/DNS may not be installed yet, so an immediate probe can fail on a healthy tunnel and count toward a
+/// false E301. Scoped to the connection generation that owns the watchdog, so a stale timestamp from a
+/// previous connection never gates a new one. Engine-death checks in the watchdog still run during grace.
+/// </summary>
+internal static class WatchdogPolicy
+{
+	internal const int TunGraceMs = 3000;
+	internal static bool InTunGrace(int readyGen, int currentGen, double msSinceReady, int graceMs = TunGraceMs)
+		=> readyGen >= 0 && readyGen == currentGen && msSinceReady >= 0 && msSinceReady < graceMs;
+}

@@ -208,6 +208,8 @@ internal sealed class MainForm : Form
 	bool wantConnected, probing, dropNoted, recovering; int deadProbes; DateTime connectedAt;
 	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
 	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
+	// 2026-12-30 grace: TUN-up moment + the connGen that will own the watchdog (connGen++ runs after ConnectAsync returns)
+	TimeSpan tunReadyAt; int tunReadyGen = -1;
 	// گزارش خطا به ورکر: حداکثر ۲۰ بار در هر اجرا و هر کد حداکثر یک بار در دقیقه
 	static readonly string SettingsFile = Path.Combine(Paths.Root, "settings.txt");
 	const int W = 380, HCompact = 640;
@@ -1307,7 +1309,7 @@ internal sealed class MainForm : Form
 				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
-			t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(), $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده در پس‌زمینه…"); method.Text = c.Title; });
+			t0.TunReady = c => UiPost(() => { tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen + 1; if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(), $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده در پس‌زمینه…"); method.Text = c.Title; });
 			t0.TunSwitch = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} داده رد نکرد؛ روش بعدی…"); method.Text = ""; });
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
@@ -1420,6 +1422,7 @@ internal sealed class MainForm : Form
 		// 0.11.9: داوری Route که وسط آزمون/ترمیم رسید، همین‌جا (بعد از آن) اعمال می‌شود
 		if (routeVerdictGen == connGen && !probing) { routeVerdictGen = -1; if (ApplyRouteCut()) return; }
 		if (probing) return;
+		if (WatchdogPolicy.InTunGrace(tunReadyGen, connGen, (healthClock.Elapsed - tunReadyAt).TotalMilliseconds)) return; // grace after TUN up: no data probe yet (false E301)
 		probing = true;
 		int gen = connGen; string name = tunnel.Active?.Name;
 		try
@@ -1621,7 +1624,7 @@ internal sealed class MainForm : Form
 		if (o == EngineRecovery.Outcome.Recovered)
 		{
 			holdRetryAt = TimeSpan.Zero;
-			health.Begin(false, healthClock.Elapsed, a != null && a.Psiphon ? a.Took.TotalSeconds : 0);
+			health.Begin(false, healthClock.Elapsed, a != null && a.Psiphon ? a.Took.TotalSeconds : 0); tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen; // TUN re-raised by recovery: same grace
 			deadProbes = 0; dropNoted = false;
 			Log($"ترمیم کامل ✓: موتور {a?.Name} از داخل SOCKS و سپس از داخل TUN داده رد کرد → متصل");
 			SetState(State.On, $"{a?.Name} • ترمیم شد"); method.Text = a?.Title ?? method.Text; _ = RefreshExit(gen);

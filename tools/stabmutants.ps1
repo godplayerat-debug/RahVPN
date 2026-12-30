@@ -52,6 +52,10 @@ $mutants = [ordered]@{
   'kept-tunnel-red-at-once' = @('ui', 'internal static State AfterTunnel(bool startedNoData) => State.On;', 'internal static State AfterTunnel(bool startedNoData) => startedNoData ? State.OnNoData : State.On;')
   'red-before-first-check' = @('health', 'internal bool ShowNoData => noData && !unproven;', 'internal bool ShowNoData => noData;')
   'never-red' = @('health', 'internal bool ShowNoData => noData && !unproven;', 'internal bool ShowNoData => false;')
+  # 2026-12-30 grace after TUN up (false E301)
+  'tun-grace-removed' = @('health', 'readyGen >= 0 && readyGen == currentGen && msSinceReady >= 0 && msSinceReady < graceMs', 'false')
+  'tun-grace-not-gen-scoped' = @('health', 'readyGen == currentGen', 'true')
+  'tun-grace-boundary' = @('health', 'msSinceReady < graceMs', 'msSinceReady <= graceMs')
   'failed-check-keeps-unproven' = @('health', 'fails++; unproven = false;', 'fails++;')
   'kept-start-proven' = @('health', 'noData = startNoData; unproven = startNoData;', 'noData = startNoData; unproven = false;')
   'tunup-amber-connecting' = @('ui', 'internal static State OnTunUp() => State.On;', 'internal static State OnTunUp() => State.Connecting;')  # 2026-12-29 owner: green at TUN up
