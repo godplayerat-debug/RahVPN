@@ -7,6 +7,10 @@ $ErrorActionPreference = 'Continue'
 $log = Join-Path (Get-Location) 'hybrid-mutants.log'
 function Log($m) { $m | Tee-Object -Append -FilePath $log }
 $mutants = @(
+  # 2026-12-30 direct test sets: -test2 fallback walked like runOutline, first set cannot starve it
+  @{ n = 'direct: -test2 fallback never tried'; f = 'main.go'; o = 'for i, domains := range sets {'; r = 'for i, domains := range sets[:1] {'; t = 'TestHybridDirectSetsWalkFallback' },
+  @{ n = 'direct: no reserve for the fallback set'; f = 'main.go'; o = 'reserve := 20 * time.Second * time.Duration(later)'; r = 'reserve := time.Duration(0)'; t = 'TestHybridDirectSetBudget' },
+  @{ n = 'direct: fallback reserve uncapped (first set starved)'; f = 'main.go'; o = 'if reserve > remaining/2 {'; r = 'if false {'; t = 'TestHybridDirectSetBudget' },
   @{ n = '0.11.5: Google edge scan ignores the app scan-time level'; f = 'hybrid_run.go'; o = '	if o.googleConc > 0 {'; r = '	if false {'; t = 'TestGoogleScanSizeFromLevel' },
   @{ n = 'no Google route (Google hosts raced like any site)'; f = 'hybrid.go'; o = 'if forceGoogle || isGoogleHost(host) {'; r = 'if false {'; t = 'TestHybridGoogleOnlyGoogleRoute' },
   @{ n = 'Google domain list empty'; f = 'hybrid.go'; o = 'if hasSuffix(host, googleSuffixes) {'; r = 'if false {'; t = 'TestHybridGoogleDomains' },

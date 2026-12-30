@@ -235,7 +235,7 @@ func main() {
 	var resolver dns.Resolver
 	code := 2
 	if *modeFlag == "direct" {
-		dialer, resolver, err = runDirect(ctx, st, nat, *dpiExe, *dpiStrategy, *listen, *cacheFile, splitList(*testDomains), *findTimeout)
+		dialer, resolver, err = runDirect(ctx, st, nat, *dpiExe, *dpiStrategy, *listen, *cacheFile, []string{*testDomains, *testDomains2}, *findTimeout)
 		if errors.Is(err, errCiadpi) {
 			code = 6
 		}
@@ -281,8 +281,58 @@ func main() {
 
 var errCiadpi = errors.New("ciadpi")
 
+// directSetBudget: how long one test set may search. Later sets (the -test2 fallback) keep a reserve of
+// 20 s each, capped at half the remaining time, so the first set cannot starve the fallback (runOutline parity).
+func directSetBudget(remaining time.Duration, idx, total int) time.Duration {
+	later := total - idx - 1
+	if later <= 0 || remaining <= 0 {
+		return remaining
+	}
+	reserve := 20 * time.Second * time.Duration(later)
+	if reserve > remaining/2 {
+		reserve = remaining / 2
+	}
+	return remaining - reserve
+}
+
+// directSetContext bounds one set's search inside the overall find context.
+func directSetContext(parent context.Context, idx, total int) (context.Context, context.CancelFunc) {
+	dl, ok := parent.Deadline()
+	if !ok {
+		return context.WithCancel(parent)
+	}
+	return context.WithTimeout(parent, directSetBudget(time.Until(dl), idx, total))
+}
+
+// walkDirectSets tries each test set in order (empty sets skipped) until one passes, the parent context
+// ends, or every set failed. find runs one set's search under its reserved-budget context.
+func walkDirectSets(ctx context.Context, testSets []string, find func(context.Context, []string) error) error {
+	var lastErr error = errors.New("no test ran")
+	sets := make([][]string, 0, len(testSets))
+	for _, set := range testSets {
+		if domains := splitList(set); len(domains) > 0 {
+			sets = append(sets, domains)
+		}
+	}
+	for i, domains := range sets {
+		sctx, cancel := directSetContext(ctx, i, len(sets))
+		err := find(sctx, domains)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+		logf("no direct strategy for %s: %v", strings.Join(domains, ", "), err)
+	}
+	return lastErr
+}
+
 // runDirect starts ciadpi (unless the strategy is DNS-only) and checks real TLS sites through it.
-func runDirect(ctx context.Context, st *state, nat *nat64Dialer, exe, strategy, listen, cache string, domains []string, timeout time.Duration) (transport.StreamDialer, dns.Resolver, error) {
+// testSets are tried in order like runOutline: the -test set, then the smaller -test2 fallback.
+func runDirect(ctx context.Context, st *state, nat *nat64Dialer, exe, strategy, listen, cache string, testSets []string, timeout time.Duration) (transport.StreamDialer, dns.Resolver, error) {
 	dpiAddr, err := startDirectEngine(ctx, st, exe, strategy, listen, cache)
 	if err != nil {
 		return nil, nil, err
@@ -291,10 +341,13 @@ func runDirect(ctx context.Context, st *state, nat *nat64Dialer, exe, strategy, 
 	if err != nil {
 		return nil, nil, err
 	}
-	logf("searching (direct strategy %s, test: %s)", strategy, strings.Join(domains, ", "))
 	fctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := findDirect(fctx, d, domains, st.dead); err != nil {
+	err = walkDirectSets(fctx, testSets, func(sctx context.Context, domains []string) error {
+		logf("searching (direct strategy %s, test: %s)", strategy, strings.Join(domains, ", "))
+		return findDirect(sctx, d, domains, st.dead)
+	})
+	if err != nil {
 		if st.dead != nil {
 			select {
 			case <-st.dead:
