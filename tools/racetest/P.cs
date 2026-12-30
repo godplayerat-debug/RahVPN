@@ -1236,7 +1236,7 @@ namespace Rah { static class P {
 				Ok("REPRO P0: cancel during RestartEngine → cancelled, no SOCKS verify, no TUN resurrection", cancelled && !socks && !tunStarted);
 			}
 			{
-				var cts = new CancellationTokenSource(); bool restarted = false;
+				var cts = new CancellationTokenSource(); bool restarted = false; var budget = new RecoveryBudget();
 				var rec = new EngineRecovery
 				{
 					StopTun = () => { cts.Cancel(); return Task.CompletedTask; },
@@ -1247,9 +1247,9 @@ namespace Rah { static class P {
 					Delay = (ms, c) => Task.CompletedTask,
 				};
 				bool cancelled = false;
-				try { rec.RunAsync(new RecoveryBudget(), TimeSpan.Zero, cts.Token).Wait(); }
+				try { rec.RunAsync(budget, TimeSpan.Zero, cts.Token).Wait(); }
 				catch (AggregateException ex) { cancelled = ex.InnerException is OperationCanceledException; }
-				Ok("REPRO P0: cancel during StopTun → cancelled, engine never restarted behind teardown", cancelled && !restarted);
+				Ok("REPRO P0: cancel during StopTun → cancelled, engine never restarted behind teardown, recovery budget not consumed", cancelled && !restarted && budget.Count(TimeSpan.Zero) == 0);
 			}
 		}
 		// ── 0.12.0-test wiring: the watchdog uses EngineRecovery for engine death and stalls; teardown cancels it; KeepLast gone ──
@@ -1276,19 +1276,23 @@ namespace Rah { static class P {
 				Ok("REPRO P0 wiring: recovering = false only after the recovery wait in TeardownAsync",
 					mf.IndexOf("recovering = false", iTd) > iWait && mf.Contains("recovering = false; // after the wait, never before it"));
 				// P0 FormClosing: cancel the close, cancel flow+recovery, dispose in Task.Run, then really close
-				int iFc = mf.IndexOf("FormClosing +=");
+				int iFc = mf.IndexOf("FormClosing +="), iFcEnd = iFc < 0 ? -1 : mf.IndexOf("finally { closeReady = true; Close(); }", iFc);
+				string fc = iFc < 0 || iFcEnd < 0 ? "" : mf.Substring(iFc, iFcEnd - iFc); // bounded to the handler: an unbounded search finds TeardownAsync's rc?.Cancel() / a later Task.Run and the mutants survive
 				Ok("REPRO P0 wiring: FormClosing cancels the close, cancels recCts, disposes off the UI thread, then closes",
-					iFc > 0 && mf.IndexOf("e.Cancel = true;", iFc) > iFc
-					&& mf.IndexOf("rc?.Cancel();", iFc) > iFc && mf.IndexOf("// close: cancel recovery", iFc) > iFc
-					&& mf.IndexOf("await Task.Run(() =>", iFc) > mf.IndexOf("// close: cancel recovery", iFc)
-					&& mf.IndexOf("t?.Dispose(null, false);", iFc) > iFc
-					&& mf.Contains("finally { closeReady = true; Close(); }")
+					fc.Contains("e.Cancel = true;")
+					&& fc.Contains("{ var rc = recCts; recCts = null; try { rc?.Cancel(); } catch { } var rt = recTask; if (!rt.IsCompleted) try { await Task.WhenAny(rt, Task.Delay(15000)); } catch { } } // close: cancel recovery")
+					&& fc.Contains("await Task.Run(() =>\n\t\t\t{\n\t\t\t\tt?.Dispose(null, false);")
+					&& fc.IndexOf("// close: cancel recovery") < fc.IndexOf("await Task.Run(() =>")
+					&& iFcEnd > iFc
 					&& !mf.Contains("tunnel?.Dispose(null, false);"));
 				// P0 Tunnel fence: dead + tunGate around sing-box spawn / StopTun / Dispose, dead check after engine restart
 				string recSrc = ReadSrc(root, "src/app/Rah/EngineRecovery.cs").Replace("\r", "");
 				int iRestart = recSrc.IndexOf("await RestartEngine(i, ct)"), iCtAfter = recSrc.IndexOf("ct.ThrowIfCancellationRequested(); // P0:", iRestart);
 				Ok("REPRO P0 wiring: EngineRecovery checks ct right after RestartEngine, before the SOCKS verify",
 					iRestart > 0 && iCtAfter > iRestart && iCtAfter < recSrc.IndexOf("FirstTrueAsync(VerifySocks", iRestart));
+				int iStopRec = recSrc.IndexOf("await StopTun().ConfigureAwait(false);"), iCtStop = iStopRec < 0 ? -1 : recSrc.IndexOf("ct.ThrowIfCancellationRequested(); // teardown/close during StopTun", iStopRec);
+				Ok("REPRO P0 wiring: EngineRecovery checks ct right after StopTun, before TunDown / the budget",
+					iCtStop > iStopRec && iCtStop < recSrc.IndexOf("TunDown = true;", iStopRec) && iCtStop < recSrc.IndexOf("budget.TryTake", iStopRec));
 				int iSpawn = eng.IndexOf("sb = singBox = new Proc(Paths.Engine(\"sing-box.exe\")");
 				int iDispose = eng.IndexOf("internal void Dispose(IProgress<string> log, bool repair = true)");
 				int iStopTun = eng.IndexOf("void StopTun(IProgress<string> log)");

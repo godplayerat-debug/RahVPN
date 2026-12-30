@@ -543,7 +543,7 @@ namespace Rah { static class P {
 					SingBoxFirewall.Needed("No rules match the specified criteria.", exe) && SingBoxFirewall.Needed("", exe) && SingBoxFirewall.Needed("Rule Name: Other app\r\nProgram: " + exe, exe)
 					&& SingBoxFirewall.Needed("Rule Name: " + SingBoxFirewall.RuleName + "\r\nProgram: D:\\old\\sing-box.exe", exe)
 					&& !SingBoxFirewall.Needed("Rule Name: " + SingBoxFirewall.RuleName + "\r\nProgram: " + exe.ToLowerInvariant(), exe));
-				Ok("wiring: firewall checked before sing-box starts", eng.Replace("\r", "").Contains("NetFix.EnsureSingBoxFirewall(log);\n\t\tsingBox = new Proc(Paths.Engine(\"sing-box.exe\")"));
+				Ok("wiring: firewall checked before sing-box starts", eng.Replace("\r", "").Contains("NetFix.EnsureSingBoxFirewall(log);\n\t\tProc sb;\n\t\tlock (tunGate) // spawn fence: dead/ct checked and singBox assigned atomically vs Dispose/StopTun\n\t\t{\n\t\t\tif (dead) throw new OperationCanceledException(\"tunnel disposed\");\n\t\t\tct.ThrowIfCancellationRequested();\n\t\t\tsb = singBox = new Proc(Paths.Engine(\"sing-box.exe\")")); // P0 fence between the check and the spawn; still checked first, adjacency pinned
 				Ok("wiring: rule re-created and verified", eng.Contains("Run(\"netsh\", SingBoxFirewall.DeleteArgs, 5000);") && eng.Contains("Run(\"netsh\", SingBoxFirewall.AddArgs(exe), 5000);") && eng.Contains("if (fwChecked) return; fwChecked = true;"));
 			}
 			Ok("ARP cache of the physical adapter only cleared by the manual repair", eng.Contains("if (full) Run(\"netsh\", \"interface ip delete arpcache\");"));

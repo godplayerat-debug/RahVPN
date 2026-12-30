@@ -348,8 +348,9 @@ foreach ($m in $mutants.GetEnumerator()) {
   Set-Content -Path $f -Value $src.Replace($pat, $m.Value[2]) -NoNewline -Encoding utf8
   Copy-Item tools/racetest/P.cs $d
   Set-Content -Path (Join-Path $d 'racetest.csproj') -Value $proj -NoNewline -Encoding utf8   # same project file, same relative paths
+  Set-Content -Path (Join-Path $d 'rah-src-override.txt') -Value "$($files[$kind])=$f" -Encoding utf8   # wiring checks (ReadSrc) must read the mutated copy for compiled kinds too (rec: the ct-after-restart wiring read the original EngineRecovery.cs, so that mutant survived)
   if ($props[$kind]) { $arg = "-p:$($props[$kind])=$f" }
-  else { Set-Content -Path (Join-Path $d 'rah-src-override.txt') -Value "$($files[$kind])=$f" -Encoding utf8; $arg = '-p:RahNoOverride=1' }   # wiring-only source: read by tools/racetest ReadSrc
+  else { $arg = '-p:RahNoOverride=1' }   # wiring-only source: read by tools/racetest ReadSrc
   $todo += [pscustomobject]@{ Key = $m.Key; Dir = $d; Arg = $arg }
 }
 $cfg = Join-Path $repo 'NuGet.Config'
