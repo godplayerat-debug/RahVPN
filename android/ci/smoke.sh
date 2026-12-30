@@ -210,6 +210,9 @@ mode_pass() {
   else echo "${label^^}_NOT_CONNECTED" | tee -a $R; fi
   adb shell am start -n $PKG/.MainActivity --ez disconnect true
   sleep 9
+  # teardown logcat too: the SIGSYS regression (pidfd_send_signal on ciadpi cancel) fires on
+  # disconnect, after the connected-state dump above — without this it lands in the next pass
+  adb logcat -d > $OUT/logcat-$label-after.txt
   engines > $OUT/engines-$label-after.txt
   echo "  engines after disconnect: $(wc -l < $OUT/engines-$label-after.txt)" | tee -a $R
   cat $OUT/engines-$label-after.txt | sed 's/^/  left: /' | tee -a $R
@@ -291,10 +294,12 @@ for g in SPLIT_SITES_BYPASS SPLIT_SITES_ONLY SPLIT_APP_BYPASS SPLIT_APP_ONLY SPL
   grep -q "^${g}_VERIFIED" $R || { echo "FAIL: $g not verified"; fail=1; }
 done
 [ "$NOTIF_OK" = 1 ] || { echo "FAIL: notifications bell/list"; fail=1; }
-# regression (0.11.0 first build): rah-outline built as GOOS=linux was killed by Android seccomp (SIGSYS) when it started ciadpi
+# regression: rah-outline killed by Android seccomp (SIGSYS) — pidfd_send_signal from
+# os.Process.Signal when cancelling ciadpi on disconnect (run 52766541749; GOOS=android does not
+# avoid it, the helper must use kill(2)). Checked in the connected AND teardown dumps.
 grep -q "^DIRECT_TUNNEL_VERIFIED" $R || { echo "FAIL: Direct (ByeDPI) did not connect"; fail=1; }
 grep -q "^HYBRID_TRAFFIC_VERIFIED" $R || { echo "FAIL: Hybrid did not connect"; fail=1; }
-grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-hybrid.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
+grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-direct-after.txt $OUT/logcat-hybrid.txt $OUT/logcat-hybrid-after.txt && { echo "FAIL: engine killed by seccomp (SIGSYS)"; fail=1; }
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
 [ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not auto-reconnect after the engine died (E303)"; fail=1; }
 [ "$FREE_GHOST_OK" = 1 ] || { echo "FAIL: FreeConfig->Ghost selection crashed"; fail=1; }
