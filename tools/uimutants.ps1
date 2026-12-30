@@ -36,7 +36,7 @@ $mutants = [ordered]@{
   'orbit-idle-not-slowed' = @('ov', 'return idleSeconds > 60 ? 200 : 80;', 'return 80;')
   'orbit-numbers-rtl' = @('ov', 'internal static bool Rtl(string s) { if (s == null) return false; foreach', 'internal static bool Rtl(string s) { if (s != null) return true; foreach')
   'orbit-ghostunnel-missing' = @('ov', '(9, "VPN فایرفاکس"), (10, "Ghostunnel"),', '(9, "VPN فایرفاکس"),')
-  'orbit-wg-planets-missing' = @('ov', ' (11, "Windscribe"), (12, "Proton"), // batch 2', ' // batch 2')
+  'orbit-wg-planets-missing' = @('ov', ' (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), // batch 2; Veilora', ' // batch 2; Veilora')
   'orbit-not-paused-on-hover' = @('ov', 'paused ? phase : (phase', 'false ? phase : (phase')
   'orbit-hit-too-small' = @('ov', 'Math.Max(18, radii[i] + 8)', '(double)radii[i]')
   'orbit-back-label-on-sun' = @('ov', '=> !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f', '=> false && Math.Abs(planet.X - sun.X) < sunR * 0.95f')
@@ -45,7 +45,7 @@ $mutants = [ordered]@{
   # Outline / manual Cloudflare route removed: saved-mode migration (modes=2) + legacy outline.* / cf.* keys
   'savedmode-no-shift' = @('mode', 'return saved > 5 ? saved - 1 : saved;', 'return saved;')
   'savedmode-outline-kept' = @('mode', 'if (saved == 5) return 0;', 'if (saved == 5) return 5;')
-  'savedmode-marker-ignored' = @('mode', 'if (current) return saved >= 0 && saved <= (int)Mode.Proton ? saved : 0;', '')
+  'savedmode-marker-ignored' = @('mode', 'if (current) return saved >= 0 && saved <= (int)Mode.Veilora ? saved : 0;', '')
   'legacy-outline-no-resave' = @('me', 'if (key.StartsWith("outline.", StringComparison.Ordinal) || key.StartsWith("cf.", StringComparison.Ordinal)) legacyOutline = true;', 'if (key.StartsWith("outlinex.", StringComparison.Ordinal)) legacyOutline = true;')
   'legacy-outline-route-kept' = @('me', 'foreach (var k in route.Keys.Where(k => k.StartsWith("outline.", StringComparison.Ordinal) || k.StartsWith("cf.", StringComparison.Ordinal)).ToList()) { route.TryRemove(k, out _); legacyOutline = true; }', '')
   'orbit-background-missing' = @('ov', 'GetManifestResourceStream("Rah.orbit-bg.jpg")', 'GetManifestResourceStream("Rah.orbit-bg-missing.jpg")')

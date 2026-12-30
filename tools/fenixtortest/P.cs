@@ -393,8 +393,8 @@ namespace Rah
 			var root = Root();
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
 				err = Src(root, "src/app/Rah/Errors.cs"), wf = Src(root, ".github/workflows/rahvpn.yml"), proj = Src(root, "src/app/RahVPN.csproj"), meth = Src(root, "src/app/Rah/Methods.cs");
-			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton }") && !mode.Contains("Ghostunnel, Route64"));
-			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\" };") && !form.Contains("\"route64\""));
+			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora }") && (int)Mode.Veilora == 13 && !mode.Contains("Ghostunnel, Route64"));
+			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\", \"Veilora\" };") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
 			Ok("engines ghost REALITY direct: intermediates still race for the API; tunnel built direct, API-only intermediate dropped after the build",
@@ -804,7 +804,7 @@ namespace Rah
 				&& ConnectGate.For(Mode.Tor, false, false, "webtunnel", "obfs4 1.2.3.4:443 ABC") == ConnectGate.TorText
 				&& ConnectGate.For(Mode.Tor, false, false, "manual", "obfs4 1.2.3.4:443 ABC") == null);
 			Ok("gate: methods without an account never gated (free configs fetch by themselves)",
-				Enum.GetValues(typeof(Mode)).Cast<Mode>().Where(x => x != Mode.Fenix && x != Mode.Ghostunnel && x != Mode.Tor && x != Mode.Windscribe && x != Mode.Proton).All(x => ConnectGate.For(x, false, false, "manual", "") == null));
+				Enum.GetValues(typeof(Mode)).Cast<Mode>().Where(x => x != Mode.Fenix && x != Mode.Ghostunnel && x != Mode.Tor && x != Mode.Windscribe && x != Mode.Proton && x != Mode.Veilora).All(x => ConnectGate.For(x, false, false, "manual", "") == null));
 			Ok("gate texts recognised (cleared once open, other errors never hidden)", ConnectGate.IsGateText(ConnectGate.FenixText) && ConnectGate.IsGateText(ConnectGate.GhostText)
 				&& ConnectGate.IsGateText(ConnectGate.TorText) && !ConnectGate.IsGateText("E187") && !ConnectGate.IsGateText(null));
 			Ok("gate wiring: connect click refused before any race, reason shown while idle, refreshed on mode/sign-in changes",
@@ -971,9 +971,9 @@ namespace Rah
 					eng.Contains("if (Wg != null) return await RunWgAsync(ct);") && eng.Contains("WgConfig.Ranked(configs, CountryOverride ?? WgStore.Country(Wg), nowSec: WgStore.Now)") && eng.Contains("ranked.Take(1 + WgConfig.Backups)")
 					&& eng.Contains("string ip = await WgStore.ResolveV4Async(c.EndpointHost, ct);") && eng.Contains("c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null")
 					&& eng.Contains("if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(m)); return l; }")
-					&& eng.Contains("mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists") && eng.Contains("Err.Note(Err.FreeNoList,") && eng.Contains("Err.Note(Err.FreeWrongExit,"));
+					&& eng.Contains("mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists") && eng.Contains("Err.Note(Err.FreeNoList,") && eng.Contains("Err.Note(Err.FreeWrongExit,"));
 				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site, NO manual import row anywhere (item 2), fallback browser",
-					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
+					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))), VeilNet.HasSubscription);") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
 					&& form.Contains("(\"Windscribe\", 11), (\"Proton\", 12)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
 					&& form.Contains("wgFreeShown = ws == WgConfig.Source.Windscribe;") && form.Contains("WgConfig.WindscribeFree.RouteFor(exe)") && form.Contains("WgConfig.WindscribeFree.DownloadUrl") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, only blob-download hook injected / no private API / no spoofed header",
@@ -1036,7 +1036,7 @@ namespace Rah
 				// 3) every selectable method opens its own settings section (field: Windscribe planet → «تنظیم جداگانه ندارد» + empty drawer)
 				var want = new Dictionary<Mode, string> { [Mode.Auto] = ModeSettings.None, [Mode.Foreign] = ModeSettings.None, [Mode.WireGuard] = ModeSettings.Routes, [Mode.Masque] = ModeSettings.Routes,
 					[Mode.Psiphon] = ModeSettings.Region, [Mode.Direct] = ModeSettings.Opts, [Mode.Hybrid] = ModeSettings.Routes, [Mode.Free] = ModeSettings.Free,
-					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg };
+					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg, [Mode.Veilora] = ModeSettings.Veil };
 				var bad = ((Mode[])Enum.GetValues(typeof(Mode))).Where(m => !want.ContainsKey(m) || ModeSettings.SectionFor(m) != want[m]).ToList();
 				Ok("ui: mode id → settings section (every mode mapped; only Auto / Foreign have none)", bad.Count == 0 && want.Count == Enum.GetValues(typeof(Mode)).Length, string.Join(",", bad));
 				Ok("ui: Ghostunnel / free-config exits open their sections too (route lists)",
@@ -1051,6 +1051,7 @@ namespace Rah
 					string mv = iMove > 0 && iEnd > iMove ? form3.Substring(iMove, iEnd - iMove) : "";
 					var rows = new Dictionary<string, string[]> {
 						["wg"] = new[] { "wgCountryLbl", "wgCountry", "wgCountryDesc", "wgSiteLbl", "wgSite", "wgSiteDesc", "wgImpLbl", "wgImpDesc", "wgClear" },
+						["veil"] = new[] { "vlPickLbl", "vlPick", "vlPickDesc", "vlCdnLbl", "vlCdn", "vlCdnDesc", "vlSiteLbl", "vlSite", "vlSiteDesc", "vlQuotaLbl", "vlQuota", "vlImpLbl", "vlImpDesc", "vlClear" },
 						["ghost"] = new[] { "ghLbl", "ghLogin", "ghDesc", "ghCountryLbl", "ghCountry", "ghCountryDesc", "ghTransportLbl", "ghTransport", "ghTransportDesc", "ghQuotaLbl", "ghQuota" },
 						["fenix"] = new[] { "fxLbl", "fxLogin", "fxDesc", "fxCountryLbl", "fxCountry", "fxCountryDesc", "fxAcctLbl", "fxAcct", "fxBtnLbl", "fxQuota", "fxRemove" },
 						["tor"] = new[] { "torLbl", "torCombo", "torDesc", "torBrLbl", "torBridges" }, ["free"] = new[] { "freeLbl", "freeCombo", "freeDesc" }, ["region"] = new[] { "region" },
@@ -1061,11 +1062,93 @@ namespace Rah
 				Ok("ui: a pick opens that method's settings; «no settings» only for methods without any",
 					form3.Contains("if (drawer) drawerOn = has;\n\t\tmode.SelectedIndex = m;") && form3.Contains("drawerOn = !drawerOn && has; if (!has) Log(\"این روش تنظیم جداگانه ندارد\");")
 					&& form3.Contains("if (drawerOn && content <= 0) { drawerOn = false; body.Visible = false; if (!ModeSettings.HasSettings((Mode)Math.Max(0, mode.SelectedIndex))) Log(\"این روش تنظیم جداگانه ندارد\"); }")
-					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel));
+					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel) && ModeSettings.HasSettings(Mode.Veilora));
 				Ok("ui: header shows the connected method, and the selected one when a closed gate kept the connection",
 					ModeSettings.HeaderTitle("Ghostunnel", 10, 11, "Windscribe") == "Ghostunnel • اتصال بعدی: Windscribe" && ModeSettings.HeaderTitle("Ghostunnel", 10, 10, "Ghostunnel") == "Ghostunnel"
 					&& ModeSettings.HeaderTitle("", 10, 11, "Windscribe") == "" && ModeSettings.HeaderTitle("WARP", -1, 3, "MASQUE") == "WARP"
 					&& form3.Contains("orbit.Method = on ? UiText.Isolate(ModeSettings.HeaderTitle(method.Text, tunnelMode,") && form3.Contains("tunnelMode = mi;"));
+			}
+
+
+			// ---------- Veilora (13): official site in-app, subscription link captured automatically, VLESS+XHTTP+Reality ----------
+			{
+				string vu = "11111111-2222-3333-4444-555555555555", pbk = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+				string vde = "vless://" + vu + "@de1.example.net:443?encryption=none&security=reality&sni=www.microsoft.com&fp=chrome&pbk=" + pbk + "&sid=a1b2&type=xhttp&path=%2Fveil&host=de1.example.net&mode=auto&flow=xtls-rprx-vision&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%7D#\U0001F1E9\U0001F1EA Germany 1";
+				string vnl = "vless://" + vu + "@cdn-nl.example.net:443?encryption=none&security=reality&sni=www.microsoft.com&fp=chrome&pbk=" + pbk + "&sid=c3d4&type=xhttp&path=%2Fveil&mode=auto#NL CDN 1";
+				string vus = "vless://" + vu + "@us1.example.net:443?encryption=none&security=reality&sni=www.microsoft.com&fp=chrome&pbk=" + pbk + "&sid=e5f6&type=tcp&flow=xtls-rprx-vision#\U0001F1FA\U0001F1F8 United States 1";
+				string vir = "vless://" + vu + "@ir1.example.net:443?encryption=none&security=reality&sni=www.microsoft.com&pbk=" + pbk + "&type=xhttp&path=%2Fveil#IR Tehran";
+				string vbody = vde + "\n" + vnl + "\n" + vus + "\n" + vir + "\ntrojan://pw@x.example.net:443?security=tls#trojan skipped\n";
+				var vs = VeilPlan.ParseServers(vbody);
+				Ok("veil parse: VLESS only, flag/name/code countries, CDN + XHTTP-Reality flags",
+					vs.Count == 4 && vs[0].Cc == "DE" && vs[0].Name == "Germany 1" && vs[0].XhttpReality && !vs[0].IsCdn
+					&& vs[1].Cc == "NL" && vs[1].IsCdn && vs[2].Cc == "US" && !vs[2].XhttpReality && vs[3].Cc == "IR",
+					string.Join(",", vs.Select(s => s.Name + "/" + s.Cc + "/" + s.IsCdn)));
+				Ok("veil parse: whole-base64 subscription body",
+					VeilPlan.ParseServers(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(vbody))).Count == 4);
+				Ok("veil rank auto: CDN off = direct XHTTP-Reality first, IR dropped; CDN on = CDN variant first",
+					VeilPlan.Ranked(vs, "", false).Select(s => s.Name).SequenceEqual(new[] { "Germany 1", "United States 1", "NL CDN 1" })
+					&& VeilPlan.Ranked(vs, "", true).Select(s => s.Name).SequenceEqual(new[] { "NL CDN 1", "Germany 1", "United States 1" }));
+				Ok("veil rank pick: country / exact server beat the CDN toggle",
+					VeilPlan.Ranked(vs, "CC:US", true)[0].Name == "United States 1"
+					&& VeilPlan.Ranked(vs, "SRV:NL CDN 1", false)[0].Name == "NL CDN 1"
+					&& VeilPlan.NormalizePick("cc:de") == "CC:DE" && VeilPlan.NormalizePick("junk") == "" && VeilPlan.NormalizePick("CC:DEU") == "");
+				var vopts = VeilPlan.PickOptions(vs, "CC:DE");
+				Ok("veil pick options: auto, countries, named servers (CDN marked); known-cache round trip",
+					vopts[0].Id == "" && vopts.Any(o => o.Id == "CC:NL") && vopts.Any(o => o.Id == "SRV:NL CDN 1" && o.Title.Contains("CDN"))
+					&& VeilPlan.ParseKnown(vs.Select(VeilPlan.KnownLine)).Select(s => s.Name).SequenceEqual(vs.Select(s => s.Name)));
+				var vq = VeilPlan.ParseUserinfo("upload=1073741824; download=4294967296; total=10737418240; expire=1893456000");
+				Ok("veil quota: subscription-userinfo used/total/expire + Ghost-style text; gone when used up or expired",
+					vq != null && vq.Used == 5368709120L && vq.Total == 10737418240L && vq.Expire == 1893456000
+					&& (VeilPlan.QuotaText(vq, 0) ?? "").Contains("5 از 10") && (VeilPlan.QuotaText(vq, 0) ?? "").Contains("2030-01-01")
+					&& VeilPlan.QuotaGone(new VeilPlan.QuotaInfo { Used = 10, Total = 10 }, 0)
+					&& VeilPlan.QuotaGone(new VeilPlan.QuotaInfo { Used = 0, Total = 10, Expire = 100 }, 200)
+					&& !VeilPlan.QuotaGone(vq, 0) && VeilPlan.ParseUserinfo("") == null && VeilPlan.ParseUserinfo("junk") == null
+					&& VeilPlan.HeaderValue("HTTP/1.1 200 OK\r\nSubscription-Userinfo: upload=1; total=2\r\n\r\n", "subscription-userinfo") == "upload=1; total=2");
+				Ok("veil subscription url: veilora.net sub shapes only; look-alikes, http, plain pages refused",
+					VeilPlan.IsSubscriptionUrl("https://my.veilora.net/sub/abc123token")
+					&& VeilPlan.IsSubscriptionUrl("https://my.veilora.net/api/subscription/abc123token")
+					&& VeilPlan.IsSubscriptionUrl("https://veilora.net/sub?token=abc123")
+					&& !VeilPlan.IsSubscriptionUrl("https://my.veilora.net/sub")
+					&& !VeilPlan.IsSubscriptionUrl("https://my.veilora.net/dashboard")
+					&& !VeilPlan.IsSubscriptionUrl("http://my.veilora.net/sub/abc123token")
+					&& !VeilPlan.IsSubscriptionUrl("https://veilora.net.evil.example/sub/abc123token")
+					&& !VeilPlan.IsSubscriptionUrl("https://notveilora.net/sub/abc123token"));
+				Ok("veil official site only: veilora.net https (+ captcha); social sign-in refused, no UA spoofing",
+					VeilPlan.OfficialUrl("https://my.veilora.net/login") && VeilPlan.OfficialUrl("https://veilora.net/")
+					&& !VeilPlan.OfficialUrl("https://veilora.net.evil.example/") && !VeilPlan.OfficialUrl("http://my.veilora.net/")
+					&& VeilPlan.SocialBlocked("https://accounts.google.com/o/oauth2") && VeilPlan.SocialText.Contains("گوگل"));
+				string vcfg = VeilPlan.XrayConfig(VeilPlan.Ranked(vs, "", false));
+				Ok("veil xray: SOCKS 10895 -> leastLoad balancer v-0.. + observatory, DoH, xhttp extra kept, vision flow dropped on xhttp, no link inside",
+					vcfg != null && vcfg.Contains("\"port\":10895") && vcfg.Contains("\"balancerTag\":\"veil\"") && vcfg.Contains("\"fallbackTag\":\"v-0\"")
+					&& vcfg.Contains("\"network\":\"xhttp\"") && vcfg.Contains("\"security\":\"reality\"") && vcfg.Contains("\"extra\":{\"xPaddingBytes\":\"100-1000\"}")
+					&& !VeilPlan.Outbound(vs[0], "v-0").Contains("xtls-rprx-vision") && VeilPlan.Outbound(vs[2], "v-1").Contains("xtls-rprx-vision")
+					&& vcfg.Contains("https://1.1.1.1/dns-query") && !vcfg.Contains("my.veilora.net/sub") && VeilPlan.Port == 10895
+					&& VeilPlan.XrayConfig(new List<VeilPlan.Server>()) == null);
+				Ok("veil errors E210-E214 (E195-E199 stay retired)",
+					VeilPlan.LoginNeeded == "E210" && VeilPlan.FetchDown == "E211" && VeilPlan.NoServer == "E212"
+					&& VeilPlan.Quota == "E213" && VeilPlan.TransportDown == "E214"
+					&& VeilPlan.StatusError(401) == "E210" && VeilPlan.StatusError(429) == "E213" && VeilPlan.StatusError(500) == "E211"
+					&& err.Contains("VeilLogin         = VeilPlan.LoginNeeded") && !err.Contains("\"E195\""));
+				Ok("gate: Veilora needs its captured subscription; text recognised",
+					ConnectGate.For(Mode.Veilora, true, true, "snowflake", "", 0, false) == ConnectGate.VeilText
+					&& ConnectGate.For(Mode.Veilora, false, false, "snowflake", "", 0, true) == null
+					&& ConnectGate.VeilText.Contains("Veilora") && ConnectGate.IsGateText(ConnectGate.VeilText));
+				Methods.Apply(new[] { "veilora.pick=CC:DE", "veilora.cdn=1" });
+				Ok("veil settings round trip (methods.txt; the link itself is never there)",
+					Methods.VeilPick == "CC:DE" && Methods.VeilCdn && Methods.Lines().Contains("veilora.pick=CC:DE") && Methods.Lines().Contains("veilora.cdn=1")
+					&& !Methods.Lines().Any(l => l.Contains("veilora.net/sub")));
+				Methods.Apply(new[] { "veilora.pick=", "veilora.cdn=0" });
+				string vnet = Src(root, "src/app/Rah/VeilNet.cs"), vforms = Src(root, "src/app/Rah/VeilForms.cs");
+				Ok("veil wiring: engines fetch direct, uplink race on E211 only, tunnel direct; form rows + gate; DPAPI link, never logged, no manual import",
+					eng.Contains("if (m == Mode.Veilora)") && eng.Contains("if (Veil) return await RunVeilAsync(ct);")
+					&& eng.Contains("await VeilNet.ConnectAsync(0, FreeLog, ct, Port)")
+					&& eng.Contains("code == VeilPlan.FetchDown") && eng.Contains("await VeilNet.ConnectAsync(winner.Port, FreeLog, ct, Port);")
+					&& form.Contains("vlPick = OptCombo") && form.Contains("VeilForms.TryOpenSite(this,") && form.Contains("VeilNet.HasSubscription);")
+					&& form.Contains("(\"Veilora\", 13)")
+					&& vnet.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(url.Trim()), Entropy, DataProtectionScope.CurrentUser)")
+					&& vnet.Contains("subscription-userinfo") && !vnet.Contains("Report(link") && !vnet.Contains("Report(\"Veilora: \" + link")
+					&& vforms.Contains("VeilPlan.IsSubscriptionUrl(e.Uri)") && vforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(CaptureJs)") && vforms.Contains("input:not([type=password])")
+					&& !vforms.Contains("UseSystemPasswordChar") && !form.Contains("VeilImport") && !vforms.Contains("Paste"));
 			}
 
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");

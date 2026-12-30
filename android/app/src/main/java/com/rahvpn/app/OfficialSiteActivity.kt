@@ -12,20 +12,24 @@ import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * مرورگر داخلی سایت رسمی Proton / Windscribe / فینیکس: کاربر با حساب خودش در همان سایت
+ * مرورگر داخلی سایت رسمی Proton / Windscribe / فینیکس / Veilora: کاربر با حساب خودش در همان سایت
  * رسمی وارد می‌شود و راهنمای فارسی بالای صفحه گام‌ها را می‌گوید. برنامه رمز را نمی‌بیند:
- * نه JS interface، نه خواندن DOM، نه جعل User-Agent؛ فقط میزبان مجاز باز می‌شود، فایل
+ * نه JS interface و نه جعل User-Agent؛ برای Veilora فقط خود لینک اشتراکی که داشبورد نشان
+ * می‌دهد با اسکریپت محدود VeiloraPlan.CAPTURE_JS از صفحه خوانده می‌شود (نه ورودی/رمز/کوکی).
+ * فقط میزبان مجاز باز می‌شود، فایل
  * .confای که کاربر خودش دانلود زده با کوکی همان نشست گرفته و وارد می‌شود و نشانی موفقیت
  * فینیکس دیده و ورود خودش تمام می‌شود. خود برنامه از تونل مستثناست، پس این صفحه مستقیم
  * می‌رود؛ دکمهٔ «مرورگر خارجی» (از تونل) همیشه هست و وقتی VPN وصل است هم کار می‌کند.
@@ -33,6 +37,8 @@ import java.net.URL
 class OfficialSiteActivity : Activity() {
     companion object {
         const val EXTRA_SITE = "site"
+        private const val CAPTURE_GAP_MS = 1_500L
+        private const val CAPTURE_TRIES = 12   // ~۱۸ ثانیه اسکن داشبورد بعد از هر لود صفحه
         const val EXTRA_URL = "url"
         fun intent(c: android.content.Context, site: OfficialSitePlan.Site, url: String? = null): Intent =
             Intent(c, OfficialSiteActivity::class.java).putExtra(EXTRA_SITE, site.id).putExtra(EXTRA_URL, url)
@@ -45,6 +51,15 @@ class OfficialSiteActivity : Activity() {
     private var startUrl: String = ""
     @Volatile private var done = false
     private val ui = Handler(Looper.getMainLooper())
+    /** Veilora: داشبورد SPA است و لینک اشتراک بعد از لود صفحه می‌آید؛ چند بار با فاصله جست‌وجو می‌شود. */
+    private var captureTries = 0
+    private val capturePoll = object : Runnable {
+        override fun run() {
+            if (done || isFinishing || site != OfficialSitePlan.Site.Veilora) return
+            scanForVeiloraLink()
+            if (++captureTries < CAPTURE_TRIES) ui.postDelayed(this, CAPTURE_GAP_MS)
+        }
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun tv(text: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
@@ -99,6 +114,10 @@ class OfficialSiteActivity : Activity() {
                 if (site == OfficialSitePlan.Site.Fenix && OfficialSitePlan.isFenixSuccess(url)) {
                     completeFenix(url); return true
                 }
+                // Veilora: خود لینک اشتراک باز نمی‌شود؛ همان‌جا گرفته و ذخیره می‌شود (لینک هرگز لاگ نمی‌شود)
+                if (site == OfficialSitePlan.Site.Veilora) {
+                    VeiloraPlan.findSubscriptionLink(url)?.let { captureVeilora(it); return true }
+                }
                 if (OfficialSitePlan.allowed(site, url)) return false
                 // ورود اجتماعی: پیام روشن روی خط راهنما می‌ماند (نه فقط toast/دیالوگ گذرا) تا کاربر بداند راه بعدی چیست
                 if (OfficialSitePlan.socialBlocked(url)) {
@@ -120,10 +139,37 @@ class OfficialSiteActivity : Activity() {
                     guideLine.text = guideText(OfficialSitePlan.stepFor(site, url))
                 }
                 if (site == OfficialSitePlan.Site.Fenix && OfficialSitePlan.isFenixSuccess(url)) completeFenix(url)
+                if (site == OfficialSitePlan.Site.Veilora) {
+                    VeiloraPlan.findSubscriptionLink(url)?.let { captureVeilora(it) }
+                        ?: run {
+                            // داشبورد بعد از ورود لینک را نشان می‌دهد؛ اسکن محدود و تکراری تا دیده شود
+                            captureTries = 0
+                            ui.removeCallbacks(capturePoll)
+                            ui.postDelayed(capturePoll, CAPTURE_GAP_MS)
+                        }
+                }
+            }
+
+            /**
+             * Veilora: اگر خود داشبورد برای نمایش وضعیت/QR به لینک اشتراک درخواست زد، همان درخواست
+             * نشانهٔ لینک است؛ گرفته می‌شود و بدنه‌اش داخل WebView لود نمی‌شود (خودمان می‌گیریمش).
+             * هیچ درخواست دیگری دست نمی‌خورد و هیچ API خصوصی‌ای صدا زده نمی‌شود.
+             */
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (site == OfficialSitePlan.Site.Veilora && !done) {
+                    val link = VeiloraPlan.findSubscriptionLink(request.url.toString())
+                    if (link != null) {
+                        ui.post { captureVeilora(link) }
+                        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                    }
+                }
+                return null
             }
         }
         web.setDownloadListener { url, userAgent, contentDisposition, mime, _ ->
-            if (OfficialSitePlan.importableDownload(site, url, contentDisposition, mime))
+            if (site == OfficialSitePlan.Site.Veilora && VeiloraPlan.findSubscriptionLink(url) != null)
+                captureVeilora(VeiloraPlan.findSubscriptionLink(url)!!)
+            else if (OfficialSitePlan.importableDownload(site, url, contentDisposition, mime))
                 downloadConfig(url, userAgent, OfficialSitePlan.fileNameOf(url, contentDisposition))
             else toast("فقط کانفیگ WireGuard (.conf) از سایت رسمی خودش گرفته می‌شود")
         }
@@ -140,6 +186,50 @@ class OfficialSiteActivity : Activity() {
     private fun openExternal(url: String) {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         catch (_: Exception) { toast("مرورگر خارجی پیدا نشد") }
+    }
+
+    /** Veilora: فقط لینک اشتراکی که داشبورد نشان می‌دهد از صفحه خوانده می‌شود (VeiloraPlan.CAPTURE_JS). */
+    private fun scanForVeiloraLink() {
+        if (done || !::web.isInitialized) return
+        val host = OfficialSitePlan.hostOf(web.url)
+        if (host != VeiloraPlan.SITE_HOST) return
+        web.evaluateJavascript(VeiloraPlan.CAPTURE_JS) { v ->
+            VeiloraPlan.captureResult(v)?.let { captureVeilora(it) }
+        }
+    }
+
+    /**
+     * لینک اشتراک گرفته‌شده ذخیره و با یک دریافت واقعی بررسی می‌شود؛ لینک مرده (E211) ذخیره نمی‌ماند
+     * و کاربر روی همان سایت می‌ماند تا دوباره وارد شود. لینک هرگز لاگ نمی‌شود.
+     */
+    private fun captureVeilora(link: String) {
+        if (done) return
+        if (!VeiloraNet.saveLink(applicationContext, link)) return
+        done = true
+        ui.removeCallbacks(capturePoll)
+        toast("لینک اشتراک Veilora گرفته شد؛ در حال بررسی سرورها…")
+        val app = applicationContext
+        Thread {
+            val err = VeiloraNet.refresh(app)
+            val code = VeiloraNet.lastErrorCode
+            ui.post {
+                when {
+                    err == null -> {
+                        State.log("ورود Veilora انجام شد؛ لینک اشتراک خودش گرفته شد")
+                        toast(VeiloraNet.readyMessage(VeiloraNet.lastServers.size)); finish()
+                    }
+                    code == Err.VeiloraNoLink -> {
+                        VeiloraNet.signOut(app); done = false
+                        toast(err)
+                    }
+                    else -> {
+                        // سهمیه/سرور/شبکه: لینک معتبر است و می‌ماند؛ اتصال همان خطا را با کدش نشان می‌دهد
+                        State.log("ورود Veilora انجام شد؛ بررسی اشتراک: $err")
+                        toast(err); finish()
+                    }
+                }
+            }
+        }.start()
     }
 
     /** ورود فینیکس با نشانی موفقیت دیده‌شده خودش تمام می‌شود؛ کد هرگز لاگ نمی‌شود. */
@@ -207,7 +297,9 @@ class OfficialSiteActivity : Activity() {
     }
 
     override fun onDestroy() {
+        ui.removeCallbacks(capturePoll)
         if (::web.isInitialized) { web.stopLoading(); web.destroy() }
         super.onDestroy()
     }
+
 }

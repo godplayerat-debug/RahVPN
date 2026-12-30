@@ -192,6 +192,10 @@ internal sealed class Candidate : IDisposable
 	internal readonly WgConfig.Source Wg;
 	/// <summary>Batch 2: the connected WireGuard peer's IPv4 as «x/32» (WgConfig.PeerExclude), kept outside the TUN; null = unknown.</summary>
 	internal string WgPeerExclude;
+	/// <summary>Veilora — xray with the subscription's VLESS+XHTTP+Reality servers (VeilNet), SOCKS on VeilPlan.Port.</summary>
+	internal readonly bool Veil;
+	/// <summary>Veilora IPv4 server hosts as «x/32» (VeilPlan.PeerExcludes), kept outside the TUN; null = host names only.</summary>
+	internal string[] VeilPeerExcludes;
 	/// <summary>واسط روش زنجیره‌ای (Ghostunnel)؛ با برنده می‌ماند و با آن بسته می‌شود.</summary>
 	Candidate chainUp;
 	/// <summary>Batch 3: when this engine was last restarted in place for a renewed Fenix pass (UTC); null = never. Read by ChainNote for the E301 log.</summary>
@@ -437,6 +441,7 @@ internal sealed class Candidate : IDisposable
 		Foreign = true; // Tor never exits in Iran (ExcludeExitNodes {ir}); Mozilla's servers are abroad — both checked by the trace
 		if (kind == Mode.Tor) { Tor = true; Name = "tor"; Port = TorPlan.Port; exe = Path.Combine("tor", "tor.exe"); }
 		else if (kind == Mode.Ghostunnel) { Ghost = true; Name = "ghost"; Port = GhostPlan.Port; exe = "xray.exe"; }
+		else if (kind == Mode.Veilora) { Veil = true; Name = "veilora"; Port = VeilPlan.Port; exe = "xray.exe"; }
 		else if (WgConfig.Source.For(kind) is WgConfig.Source ws) { Wg = ws; Name = ws.Id; Port = ws.Port; exe = "xray.exe"; } // batch 2: Windscribe / Proton
 		else { Fenix = true; Name = "fenix"; Port = FenixPlan.Port; exe = "xray.exe"; }
 	}
@@ -964,7 +969,7 @@ internal sealed class Candidate : IDisposable
 	}
 
 	internal string Title => BaseTitle;
-	internal string BaseTitle => Free ? "کانفیگ رایگان" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => Free ? "کانفیگ رایگان" : Veil ? "Veilora" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -982,6 +987,7 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.Fenix) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Fenix)); return l; }
 		if (m == Mode.Ghostunnel) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Ghostunnel)); return l; }
 		if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(m)); return l; } // batch 2: Windscribe / Proton (manual only, like Android)
+		if (m == Mode.Veilora) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Veilora)); return l; } // Veilora (manual only)
 		// 0.12.0-free-configs: «کانفیگ رایگان» is one manual method (never in Auto / Foreign)
 		if (m == Mode.Free)
 		{
@@ -1065,6 +1071,7 @@ internal sealed class Candidate : IDisposable
 		if (Tor) return await RunTorAsync(ct);
 		if (Fenix) return await RunFenixAsync(ct);
 		if (Ghost) return await RunGhostAsync(ct);
+		if (Veil) return await RunVeilAsync(ct);
 		if (Wg != null) return await RunWgAsync(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
@@ -1217,6 +1224,78 @@ internal sealed class Candidate : IDisposable
 	}
 	/// <summary>Batch 2: how long one Windscribe / Proton config may take to pass the trace before the next backup (Android XrayRunner.run(22)).</summary>
 	internal const int WgAttemptSec = 22;
+
+	/// <summary>
+	/// Veilora: fetch the subscription (direct first; on E211 the Ghostunnel-style intermediates race and the fetch
+	/// rides the winner's SOCKS, then the intermediate is dropped — the tunnel itself is always direct), build the
+	/// xray balancer config (VeilNet.ConnectAsync) and pass the usual trace (exit not Iran).
+	/// </summary>
+	async Task<bool> RunVeilAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			if (!VeilNet.HasSubscription) { Why = Err.Note(Err.VeilLogin, VeilPlan.Text(VeilPlan.LoginNeeded)); return false; }
+			Stage = "Veilora: دریافت اشتراک";
+			var (cfgText, title, code, peerExcludes) = await VeilNet.ConnectAsync(0, FreeLog, ct, Port);
+			if (cfgText == null && code == VeilPlan.FetchDown && !ct.IsCancellationRequested)
+			{
+				// direct fetch failed (filtered site): race the intermediates like Ghostunnel's API uplink, fetch through the winner
+				var ups = new List<Candidate>();
+				string ps = Paths.Engine("psiphon-tunnel-core.exe");
+				ups.Add(new Candidate("veil-up-wg", "--wg", 10886, 0));
+				if (File.Exists(ps)) ups.Add(new Candidate("veil-up-psiphon", $"--psiphon-only --psiphon-bin \"{ps}\"", 10887, 0));
+				if (File.Exists(Paths.Engine("xray.exe"))) ups.Add(new Candidate(true, "veil-up-free", 10888));
+				if (FenixNet.SignedIn) ups.Add(new Candidate(Mode.Fenix));
+				Stage = "Veilora: واسط برای دریافت اشتراک";
+				FreeLog?.Report("Veilora: دریافت مستقیم اشتراک نشد؛ واسط‌ها شروع شدند (" + string.Join("، ", ups.Select(u => u.Name)) + ")");
+				using var upCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+				var tasks = ups.Select(u => Task.Run(async () => (Up: u, Ok: await u.RunAsync(upCts.Token)))).ToList();
+				Candidate winner = null;
+				while (tasks.Count > 0 && sw.Elapsed.TotalSeconds < 150)
+				{
+					var done = await Task.WhenAny(tasks);
+					tasks.Remove(done);
+					var (up, ok) = await done;
+					if (ok && up.Trace != null && !string.Equals(up.Trace.Loc, "IR", StringComparison.OrdinalIgnoreCase)) { winner = up; break; }
+					FreeLog?.Report("Veilora: واسط " + up.Name + " جواب نداد" + (up.Why != null ? " — " + up.Why : ""));
+				}
+				upCts.Cancel();
+				foreach (var u in ups) if (u != winner) u.Dispose();
+				if (winner == null)
+				{
+					if (ct.IsCancellationRequested) return false;
+					Why = Err.Note(Err.VeilFetch, "هیچ واسطی برای دریافت اشتراک Veilora وصل نشد");
+					return false;
+				}
+				FreeLog?.Report($"Veilora: واسط {winner.Name} وصل شد (خروجی {winner.Trace.Loc})؛ دریافت اشتراک از داخل واسط…");
+				(cfgText, title, code, peerExcludes) = await VeilNet.ConnectAsync(winner.Port, FreeLog, ct, Port);
+				winner.Dispose(); // fetch-only intermediate; the Veilora tunnel is direct
+			}
+			if (cfgText == null) { Why = Err.Note(code ?? Err.VeilTransport, VeilPlan.Text(code ?? VeilPlan.TransportDown)); return false; }
+			VeilPeerExcludes = peerExcludes;
+			Directory.CreateDirectory(VeilNet.Dir);
+			var cfg = Path.Combine(VeilNet.Dir, "xray-" + Name + ".json");
+			File.WriteAllText(cfg, cfgText, new UTF8Encoding(false));
+			lock (pl) { args = $"run -c \"{cfg}\""; }
+			PeerNote = title;
+			Stage = "Veilora: اتصال نهایی";
+			if (!Spawn(ct)) return false;
+			int irHits = 0;
+			while (sw.Elapsed.TotalSeconds < 120)
+			{
+				await Task.Delay(700, ct);
+				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray (Veilora) بسته شد (لاگ aether-{Name}.log)"; return false; }
+				var t = await ProbeTraceAsync(Port, 7000, ct);
+				if (t == null) continue;
+				if (string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase)) { if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی Veilora ایران بود"; return false; } continue; }
+				Trace = t; Took = sw.Elapsed; return true;
+			}
+			Why = Err.Note(Err.VeilTransport, VeilPlan.Text(VeilPlan.TransportDown));
+		}
+		catch (OperationCanceledException) { }
+		return false;
+	}
 
 	/// <summary>0.12.0-free-configs: the real network / process side of FreeConfigScan.</summary>
 	static FreeConfigScan.Io RealFreeIo(string dir) => new FreeConfigScan.Io
@@ -1710,7 +1789,7 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
-		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
+		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
 		if (mode == Mode.Tor && !File.Exists(Paths.Engine(Path.Combine("tor", "tor.exe")))) throw new RahException(Err.TorMissing, @"tor\tor.exe"); // 0.13.0-tor
 		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
@@ -2133,7 +2212,7 @@ internal sealed class Tunnel : IDisposable
 				bool engineDirect = c.EngineDirect; // 0.12.0-free-route: not the free-config exit (traffic enters xray)
 				// v0.11.2: WARP از داخل Psiphon خروجی WARP دارد → مسیر Warp، نه Psiphon
 				// 0.13.0-test3: Tor has its own rule (a T1 / race-IP exit + this tor's stream counter), and the log says «Tor», not «Warp»
-				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch || c.Wg != null, c.Tor, c.Fenix || c.Ghost || c.GhostBranch);
+				var path = lastPath = TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch || c.Wg != null || c.Veil, c.Tor, c.Fenix || c.Ghost || c.GhostBranch);
 				var sb = singBox;
 				// Pass 5: آزمون وابسته به روش و مقاوم (TunVerify): هر دور سه مقصد مستقل هم‌زمان + DNS سیستم، بدون پروکسی سیستم.
 				// 0.11.5: پنجره حداکثر ۸ ثانیه (قبلاً ۲۵ تا ۶۰ ثانیه که اینترنت سیستم در آن قطع می‌ماند)؛ عبور پیش از TUN از داخل SOCKS آزموده شده
@@ -2246,6 +2325,7 @@ internal sealed class Tunnel : IDisposable
 		string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + "/96").ToArray() : null, c.V6Bypass(),
 			(c.Ghost || c.GhostBranch) && c.GhostPeerExclude != null ? new[] { c.GhostPeerExclude } : null, // Ghost peer IPv4 /32 stays outside the TUN
 			c.Wg != null && c.WgPeerExclude != null ? new[] { c.WgPeerExclude } : null, // batch 2: the WireGuard peer (UDP) of Windscribe / Proton too
+			c.Veil ? c.VeilPeerExcludes : null, // Veilora IPv4 server hosts stay outside the TUN
 			c.V4Bypass()); // 0.13.0-tunfix: + every public IPv4 endpoint the engines dial (BPB xray WireGuard) as /32 — its UDP looped into the TUN
 
 		// 0.11.6 (رفع «اتصال فوری بعد از قطع شکست می‌خورد/اینترنت را می‌برد»): sing-box شناسهٔ کارت را از نامش می‌سازد و اگر کارت

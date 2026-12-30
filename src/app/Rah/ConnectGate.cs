@@ -15,18 +15,20 @@ internal static class ConnectGate
 	internal const string TorText = "برای این پل Tor اول پل معتبر وارد کنید";
 	internal const string WindscribeText = "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود";
 	internal const string ProtonText = "برای Proton VPN اول از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود";
+	internal const string VeilText = "برای Veilora اول از تنظیمات سایت رسمی را باز کنید و وارد شوید تا لینک اشتراک خودش گرفته شود";
 
-	internal static string For(Mode m, bool fenixSignedIn, bool ghostSignedIn, string torTransport, string torBridges, int wgCount = 0) => m switch
+	internal static string For(Mode m, bool fenixSignedIn, bool ghostSignedIn, string torTransport, string torBridges, int wgCount = 0, bool veilReady = false) => m switch
 	{
 		Mode.Fenix => fenixSignedIn ? null : FenixText,
 		Mode.Ghostunnel => ghostSignedIn ? null : GhostText,
 		Mode.Tor => TorPlan.Bridges(torTransport, torBridges).Count == 0 ? TorText : null,
 		Mode.Windscribe => wgCount > 0 ? null : WindscribeText,
 		Mode.Proton => wgCount > 0 ? null : ProtonText,
+		Mode.Veilora => veilReady ? null : VeilText,
 		_ => null,
 	};
 	/// <summary>Is this line one of the gate reasons (so the form can clear it once the gate opens, and never hide another error)?</summary>
-	internal static bool IsGateText(string s) => s == FenixText || s == GhostText || s == TorText || s == WindscribeText || s == ProtonText;
+	internal static bool IsGateText(string s) => s == FenixText || s == GhostText || s == TorText || s == WindscribeText || s == ProtonText || s == VeilText;
 }
 
 /// <summary>
@@ -38,7 +40,7 @@ internal static class ConnectGate
 /// </summary>
 internal static class ModeSettings
 {
-	internal const string None = "none", Routes = "routes", Region = "region", Opts = "opts", Free = "free", Tor = "tor", Fenix = "fenix", Ghost = "ghost", Wg = "wg";
+	internal const string None = "none", Routes = "routes", Region = "region", Opts = "opts", Free = "free", Tor = "tor", Fenix = "fenix", Ghost = "ghost", Wg = "wg", Veil = "veil";
 	internal static string SectionFor(Mode m) => m switch
 	{
 		Mode.WireGuard or Mode.Masque or Mode.Hybrid => Routes,
@@ -49,6 +51,7 @@ internal static class ModeSettings
 		Mode.Fenix => Fenix,
 		Mode.Ghostunnel => Ghost,
 		Mode.Windscribe or Mode.Proton => Wg,
+		Mode.Veilora => Veil,
 		_ => None, // Auto, Foreign
 	};
 	/// <summary>Sections the drawer shows for mode m whose exits / branches are routeIds: its own, plus «کانفیگ رایگان» / Ghostunnel when an exit goes through them.</summary>

@@ -4,7 +4,7 @@ package com.rahvpn.app
  * حالت‌های اتصال. ترتیب ثابت است (اندیس در تنظیمات و تست CI ذخیره می‌شود)؛ حالت تازه فقط به آخر اضافه شود.
  * Gool (WARP در WARP) فقط در اندروید حالت جدا دارد؛ در ویندوز فقط عضو «خودکار» است.
  */
-enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, FreeConfig }
+enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, FreeConfig, Veilora }
 
 /** یک گزینهٔ قابل انتخاب: شناسهٔ ثابت (برای موتور و تنظیمات)، عنوان فارسی و توضیح یک‌خطی (هم‌منطق Methods.cs). */
 class Opt(val id: String, val title: String, val desc: String)
@@ -91,22 +91,22 @@ data class MethodOpts(val directBranch: String = "race", val directStrategy: Str
 /**
  * یک روش در مسابقه (بدون وابستگی به اندروید تا آزمون واحد داشته باشد).
  * kind: aether (یک پروسهٔ aether)، rah (موتور کمکی rah-outline در حالت direct با شاخهٔ nat64 یا psiphon)، hybrid،
- * و روش‌های ۰٫۱۳ منتقل‌شده از ویندوز: tor (TorRunner، SOCKS روی TorPlan.PORT)، fenix و ghost و wg (xray).
+ * و روش‌های ۰٫۱۳ منتقل‌شده از ویندوز: tor (TorRunner، SOCKS روی TorPlan.PORT)، fenix و ghost و wg و veilora (xray).
  * [source] فقط برای kind=Wg است: شناسهٔ WgConfigPlan.Source ("windscribe" / "proton" / "free").
  */
 data class Spec(val kind: Kind, val name: String, val args: String, val port: Int, val delay: Int = 0,
                 val helperPort: Int = 0, val engineArgs: String = "", val region: String? = null,
                 val warps: List<Spec> = emptyList(), val upstream: Spec? = null, val source: String = "") {
-    enum class Kind { Aether, Rah, Hybrid, Tor, Fenix, Ghost, Wg }
+    enum class Kind { Aether, Rah, Hybrid, Tor, Fenix, Ghost, Wg, Veilora }
     val psiphon get() = name.contains("psiphon")
     /** WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon. */
     val reverse get() = "--psiphon-reverse" in args.split(" ")
     val nat64 get() = kind == Kind.Rah && !psiphon || kind == Kind.Aether && name.contains("nat64")
     /** خروجی غیرایرانی؟ (ویندوز: Psiphon || Nat64؛ روش‌های بدون سرور همیشه؛ gool/mim «WARP روی WARP» خروجی ایران دارند؛ روش‌های ۰٫۱۳ همه خروجی خارجی‌اند) */
     val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> true; Kind.Hybrid -> false
-        Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg -> true }
+        Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora -> true }
     /** روش ۰٫۱۳ با موتور xray/tor (نه aether/rah-outline). */
-    val ported get() = kind == Kind.Tor || kind == Kind.Fenix || kind == Kind.Ghost || kind == Kind.Wg
+    val ported get() = kind == Kind.Tor || kind == Kind.Fenix || kind == Kind.Ghost || kind == Kind.Wg || kind == Kind.Veilora
     /**
      * حکم تأیید TUN اندروید. روش‌های ۰٫۱۳ (Tor/Fenix/Ghost/Wg) خروجی چرخان دارند:
      * IP trace تونل با IP برندهٔ مسابقه یکی نیست (تست میدانی 37767bc: Tor خروجی T1/TXL
@@ -179,7 +179,7 @@ object KillSwitchPlan {
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
 object Plan {
     /** مهلت مسابقه (ثانیه) برای هر حالت، همان ویندوز. */
-    fun deadline(m: Mode) = when (m) { Mode.Direct, Mode.Tor -> 180; Mode.Hybrid, Mode.Fenix, Mode.Ghost, Mode.Masque, Mode.Psiphon -> 150; else -> 90 }
+    fun deadline(m: Mode) = when (m) { Mode.Direct, Mode.Tor -> 180; Mode.Hybrid, Mode.Fenix, Mode.Ghost, Mode.Veilora, Mode.Masque, Mode.Psiphon -> 150; else -> 90 }
 
     /**
      * Direct/Hybrid helper budgets (s from engine start; Windows OutlineBudget, internal name kept). Bug fixed: the NAT64
@@ -198,7 +198,7 @@ object Plan {
     const val OUTLINE_PSIPHON_CAP_SEC = 180
 
     /** حالت‌های ۰٫۱۳ منتقل‌شده از ویندوز (موتورشان xray/tor است، نه aether/rah-outline). */
-    val PORTED = setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig)
+    val PORTED = setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora)
 
     // پورت‌های SOCKS روش‌های ۰٫۱۳ — همان ویندوز (TorPlan.Port / FenixPlan.Port / GhostPlan.Port / FreeConfig.EnginePort)؛
     // Windscribe/Proton در ویندوز حالت جدا ندارند، پس دو پورت آزاد بعدی. هیچ‌کدام با پورت‌های مسابقهٔ خودکار یکی نیست.
@@ -206,18 +206,21 @@ object Plan {
     const val FREE_PORT = 10890
     const val WINDS_PORT = 10891
     const val PROTON_PORT = 10892
+    const val VEILORA_PORT = 10893
     /** فنیکس به‌عنوان واسط Ghostunnel روی پورت جدا، تا با فنیکسِ مسابقهٔ خودکار (FenixPlan.PORT) برخورد نکند. */
     const val GHOST_FENIX_PORT = 10889
 
     fun torSpec() = Spec(Spec.Kind.Tor, "tor", "", TorPlan.PORT)
     fun fenixSpec(port: Int = FenixPlan.PORT) = Spec(Spec.Kind.Fenix, if (port == FenixPlan.PORT) "fenix" else "ghost-up-fenix", "", port)
     fun ghostSpec() = Spec(Spec.Kind.Ghost, "ghost", "", GHOST_PORT)
+    fun veiloraSpec() = Spec(Spec.Kind.Veilora, "veilora", "", VEILORA_PORT)
     fun wgSpec(source: WgConfigPlan.Source, port: Int, name: String = source.id) =
         Spec(Spec.Kind.Wg, name, "", port, source = source.id)
 
     /** کاندیدای تنها‌ی هر حالت ۰٫۱۳ (حالت مستقیم)؛ null = حالت ۰٫۱۳ نیست. */
     fun portedSpec(m: Mode): Spec? = when (m) {
         Mode.Tor -> torSpec(); Mode.Fenix -> fenixSpec(); Mode.Ghost -> ghostSpec()
+        Mode.Veilora -> veiloraSpec()
         Mode.Windscribe -> wgSpec(WgConfigPlan.Source.Windscribe, WINDS_PORT)
         Mode.Proton -> wgSpec(WgConfigPlan.Source.Proton, PROTON_PORT)
         Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free")
@@ -265,7 +268,7 @@ object Plan {
 
     /** سقف اجرای داخلی هر روش ۰٫۱۳ (ثانیه)؛ مسابقه ممکن است زودتر قطعش کند (مهلت حالت). */
     fun runDeadlineSec(s: Spec): Int = when (s.kind) {
-        Spec.Kind.Tor -> 175; Spec.Kind.Fenix, Spec.Kind.Ghost -> 210; Spec.Kind.Wg -> 85; else -> deadline(Mode.Auto)
+        Spec.Kind.Tor -> 175; Spec.Kind.Fenix, Spec.Kind.Ghost -> 210; Spec.Kind.Veilora -> 120; Spec.Kind.Wg -> 85; else -> deadline(Mode.Auto)
     }
 
     /**
@@ -376,10 +379,10 @@ object Plan {
 
     /** مهلت کل مسابقه با کاندیداهای واقعی: خودکار/خارجی با فنیکس یا Ghostunnel تنظیم‌شده تا ۱۵۰ ثانیه صبر می‌کند. */
     fun raceDeadline(m: Mode, specs: List<Spec>): Int =
-        if (specs.any { it.kind == Spec.Kind.Fenix || it.kind == Spec.Kind.Ghost }) maxOf(deadline(m), 150) else deadline(m)
+        if (specs.any { it.kind == Spec.Kind.Fenix || it.kind == Spec.Kind.Ghost || it.kind == Spec.Kind.Veilora }) maxOf(deadline(m), 150) else deadline(m)
 
     /**
-     * [configured] = حالت‌های ۰٫۱۳ حسابی که واقعاً تنظیم شده‌اند (ورود فنیکس/Ghostunnel)؛ کانفیگ رایگان همیشه هست؛
+     * [configured] = حالت‌های ۰٫۱۳ حسابی که واقعاً تنظیم شده‌اند (ورود فنیکس/Ghostunnel/Veilora)؛ کانفیگ رایگان همیشه هست؛
      * فقط همان‌ها به مسابقهٔ «خودکار» و «خروجی غیرایرانی» اضافه می‌شوند تا کاربر بدون حساب، واسط Ghostunnel
      * را بیهوده در هر مسابقه راه نیندازد. Tor و Windscribe/Proton فقط حالت مستقیم دارند.
      */
@@ -430,6 +433,7 @@ object Plan {
         if (m == auto || m == fo) {
             if (Mode.Fenix in configured) l.add(fenixSpec())
             if (Mode.Ghost in configured) l.add(ghostSpec().copy(delay = 10))
+            if (Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))
             // کانفیگ رایگان حساب/واردکردن نمی‌خواهد و خودش از فهرست کشور می‌گیرد؛ همیشه در خودکار هست،
             // ولی با تأخیر تا دریافت/اسکنش به روش‌های سریع (NAT64) فشار نیاورد
             l.add(wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free").copy(delay = 12))

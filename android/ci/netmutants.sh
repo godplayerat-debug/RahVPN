@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 0.13.0 Android net layer (FenixNet/GhostNet/WgStore): the pure-part tests must fail with each
+# 0.13.0 Android net layer (FenixNet/GhostNet/WgStore/VeiloraNet): the pure-part tests must fail with each
 # decision removed. SecureStore has no mutants: AndroidKeyStore does not exist in JVM unit tests,
 # so it is covered by on-device/CI smoke only.
 # Usage: bash android/ci/netmutants.sh  (from repo root, gradle on PATH)
 set -u
 . android/ci/mutsel.sh; mut_init net 'android/app/src/test/java/com/rahvpn/app/*Net*Test.kt' 'android/app/src/test/java/com/rahvpn/app/WgStoreTest.kt' 'android/ci/netmutants.sh'   # CI: changed-files / shard selection (unset = all)
 D=android/app/src/main/java/com/rahvpn/app
-for f in FenixNet GhostNet WgStore; do cp "$D/$f.kt" "/tmp/$f.kt.netmut.bak"; done
+for f in FenixNet GhostNet WgStore VeiloraNet; do cp "$D/$f.kt" "/tmp/$f.kt.netmut.bak"; done
 bad=0; n=0
 while IFS= read -r line; do
   [[ -z "$line" || "$line" == \#* ]] && continue
@@ -53,8 +53,12 @@ picked-ignores-country|||WgStore|||WgConfigPlan.pick(configs(store, source), pic
 clear-wrong-source|||WgStore|||fun clear(store: KeyValueStore, source: WgConfigPlan.Source) = store.remove(key(source))|||fun clear(store: KeyValueStore, source: WgConfigPlan.Source) = store.remove(key(WgConfigPlan.Source.Free))|||WgStoreTest
 ghost-api-ignores-connected-socks|||GhostNet|||systemSocks != null && systemSocks in 1..65535 -> systemSocks|||systemSocks != null && false -> systemSocks|||GhostNetTest
 save-merges-instead-of-replacing|||WgStore|||val usable = usableImports(source, imports)|||val usable = usableImports(source, decodeImports(store.get(key(source))) + imports)|||WgStoreTest
+veilora-header-case-sensitive|||VeiloraNet|||it.key?.equals(name, ignoreCase = true) == true|||it.key == name|||VeiloraNetTest
+veilora-proxy-always-direct|||VeiloraNet|||if (socksPort in 1..65535) Proxy|||if (socksPort in 1..0) Proxy|||VeiloraNetTest
+veilora-stored-link-unvalidated|||VeiloraNet|||store.get(KEY_LINK)?.takeIf { VeiloraPlan.isSubscriptionLink(it) }|||store.get(KEY_LINK)|||VeiloraNetTest
+veilora-known-cdn-dropped|||VeiloraNet|||if (s.cdn) "1" else "0"|||"0"|||VeiloraNetTest
 LIST
 mut_summary
-for f in FenixNet GhostNet WgStore; do cp "/tmp/$f.kt.netmut.bak" "$D/$f.kt"; done
+for f in FenixNet GhostNet WgStore VeiloraNet; do cp "/tmp/$f.kt.netmut.bak" "$D/$f.kt"; done
 echo "$n mutants, $bad problems"
 [ "$bad" -eq 0 ]

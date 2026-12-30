@@ -136,6 +136,9 @@ internal static class Methods
 	/// <summary>Batch 2 (Android WgStore.country parity): exit country of Windscribe / Proton VPN ("" = خودکار, "FAST" = سریع‌ترین, else a code; WgConfig.NormalizePick).</summary>
 	internal static string WindscribeCountry = "", ProtonCountry = "";
 	internal const string WindscribeCountryKey = "windscribe.country", ProtonCountryKey = "proton.country";
+	/// <summary>Veilora: server/country pick (VeilPlan.NormalizePick: "" / CC:XX / SRV:name) and the CDN-mode toggle. Keys veilora.pick / veilora.cdn. The subscription link itself is never here (DPAPI, VeilNet).</summary>
+	internal static string VeilPick = "";
+	internal static bool VeilCdn;
 	internal static bool KillSwitch = true;
 	internal static string DirectBranch = "race", DirectStrategy = "auto";
 
@@ -178,6 +181,8 @@ internal static class Methods
 					case GhostPlan.TransportKey: GhostTransport = GhostPlan.NormalizeTransport(v); break;
 					case WindscribeCountryKey: WindscribeCountry = WgConfig.NormalizePick(v); break; // batch 2
 					case ProtonCountryKey: ProtonCountry = WgConfig.NormalizePick(v); break;
+					case VeilPlan.PickKey: VeilPick = VeilPlan.NormalizePick(v); break;
+					case VeilPlan.CdnKey: VeilCdn = v.Trim() == "1"; break;
 					case "kill.switch": KillSwitch = v.Trim() != "0"; break;
 					default:
 						// Outline / manual Cloudflare route removed: saved outline.* / cf.* keys are ignored and dropped on the next save
@@ -215,5 +220,6 @@ internal static class Methods
 		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix
 		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append(GhostPlan.TransportKey + "=" + GhostTransport).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5
 		.Append(WindscribeCountryKey + "=" + WindscribeCountry).Append(ProtonCountryKey + "=" + ProtonCountry) // batch 2
+		.Append(VeilPlan.PickKey + "=" + VeilPick).Append(VeilPlan.CdnKey + "=" + (VeilCdn ? "1" : "0")) // Veilora
 		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }

@@ -43,11 +43,11 @@ class MainActivity : Activity() {
         val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
             "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-            "Tor (پل Snowflake / obfs4 / meek)", "Firefox VPN (فینیکس)", "Ghostunnel (REALITY)", "Windscribe", "Proton VPN", "کانفیگ رایگان")
+            "Tor (پل Snowflake / obfs4 / meek)", "Firefox VPN (فینیکس)", "Ghostunnel (REALITY)", "Windscribe", "Proton VPN", "کانفیگ رایگان", "Veilora (VLESS+XHTTP+Reality)")
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
             Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Hybrid to "Hybrid",
-            Glyph.Tor to "Tor", Glyph.Fenix to "فینیکس", Glyph.Ghost to "Ghost", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "کانفیگ")
+            Glyph.Tor to "Tor", Glyph.Fenix to "فینیکس", Glyph.Ghost to "Ghost", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "کانفیگ", Glyph.Veilora to "Veilora")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         const val HYBRID_NOTE = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
@@ -91,6 +91,7 @@ class MainActivity : Activity() {
     private val refresh: () -> Unit = { render() }
     // بخش‌های روش‌های تازه: سهمیهٔ خوانده‌شدهٔ Ghostunnel، کار پس‌زمینهٔ در حال انجام
     private var ghostQuota: String? = null; private var ghostQuotaTried = false
+    private var veiloraQuota: String? = null; private var veiloraQuotaTried = false
     private var busy = false
     private val settingHints = ArrayList<Pair<Mode, TextView>>()
 
@@ -296,7 +297,7 @@ class MainActivity : Activity() {
         }
         rmRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
         // روش‌های تازهٔ ۰٫۱۳: خلاصهٔ حساب/کانفیگ؛ زدن هر ردیف همان روش را در خانه باز می‌کند (بخش تنظیماتش زیر تراشه‌هاست)
-        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig)) {
+        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora)) {
             row(MODES[m.ordinal], modeHint(m)) {
                 selectMode(m.ordinal, true)
                 show(0)
@@ -341,6 +342,7 @@ class MainActivity : Activity() {
         Mode.Fenix -> ModeUiPlan.accountLine("فایرفاکس", FenixNet.signedIn(this),
             if (FenixNet.signedIn(this)) FenixNet.quotaText(this) else null)
         Mode.Ghost -> ModeUiPlan.accountLine("Ghostunnel", GhostNet.signedIn(this), ghostQuota)
+        Mode.Veilora -> ModeUiPlan.accountLine("Veilora", VeiloraNet.hasLink(this), veiloraQuota ?: VeiloraNet.savedQuota(this))
         else -> ModeUiPlan.sourceFor(m)?.let { s ->
             val cs = WgStore.configs(this, s); ModeUiPlan.importSummary(cs.size, cs.map { it.country })
         } ?: ""
@@ -437,6 +439,7 @@ class MainActivity : Activity() {
             ModeUiPlan.Section.Windscribe -> wgSection(WgConfigPlan.Source.Windscribe, "Windscribe")
             ModeUiPlan.Section.Proton -> wgSection(WgConfigPlan.Source.Proton, "Proton VPN")
             ModeUiPlan.Section.Free -> wgSection(WgConfigPlan.Source.Free, "کانفیگ رایگان")
+            ModeUiPlan.Section.Veilora -> veiloraSection()
             ModeUiPlan.Section.None -> {}
         }
     }
@@ -668,6 +671,75 @@ class MainActivity : Activity() {
             GhostNet.country(this)) { id -> GhostNet.setCountry(this, id); updateMode(); ghostSettingChanged("کشور " + id.ifEmpty { "خودکار" }) }
     }
 
+    // ───── بخش Veilora: سایت رسمی (گرفتن خودکار لینک اشتراک) + سرور/کشور/CDN/سهمیه؛ هیچ وارد کردن دستی نیست ─────
+    private fun veiloraSection() {
+        val has = VeiloraNet.hasLink(this)
+        if (veiloraQuota == null) veiloraQuota = VeiloraNet.savedQuota(this)
+        if (has && !veiloraQuotaTried && !busy) {
+            veiloraQuotaTried = true
+            bgValue({ VeiloraNet.quota(this) }) { q, _ ->
+                if (q != null) veiloraQuota = q
+                if (Mode.values()[modeIdx] == Mode.Veilora) updateMode()
+            }
+        }
+        infoRow(ModeUiPlan.accountLine("Veilora", has, veiloraQuota), if (has) GREEN else DIM)
+        if (has) infoRow("سهمیه: ${ModeUiPlan.quotaLine(veiloraQuota)}")
+        else infoRow("Veilora رایگان است (۱۰ گیگابایت در ماه، ۵ سرور) و کارت نمی‌خواهد؛ یک بار در سایت رسمی وارد شوید تا لینک اشتراک خودش گرفته شود.", AMBER)
+        actionRow(if (has) "باز کردن سایت رسمی Veilora" else "ورود و گرفتن اشتراک از سایت رسمی Veilora",
+            "سایت رسمی (my.veilora.net) داخل راه باز می‌شود؛ با ایمیل و رمز وارد شوید و لینک اشتراک خودش گرفته می‌شود و برمی‌گردید. چیزی را کپی یا وارد نکنید") {
+            startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.Veilora))
+            State.log("صفحهٔ رسمی Veilora داخل راه باز شد")
+        }
+        if (has) {
+            actionRow("به‌روزرسانی سرورها و سهمیهٔ Veilora", ModeUiPlan.quotaLine(veiloraQuota)) {
+                bgValue({ VeiloraNet.refresh(this) }) { err, ex ->
+                    veiloraQuota = VeiloraNet.lastQuota ?: veiloraQuota
+                    toast(when {
+                        ex != null -> "خواندن اشتراک Veilora نشد: $ex"
+                        err != null -> err
+                        else -> "${VeiloraNet.lastServers.size} سرور Veilora — ${ModeUiPlan.quotaLine(veiloraQuota)}"
+                    }); updateMode()
+                }
+            }
+            actionRow("خروج از حساب Veilora", "لینک اشتراک و فهرست سرور ذخیره‌شده حذف می‌شوند") {
+                confirm("خروج از حساب", "از حساب Veilora خارج شوید؟", "خروج") {
+                    VeiloraNet.signOut(this); veiloraQuota = null; veiloraQuotaTried = false
+                    State.log("از حساب Veilora خارج شدید"); updateMode()
+                }
+            }
+        }
+        val known = VeiloraNet.knownServers(this)
+        optRow("سرور Veilora", VeiloraPlan.serverNameOptions(
+            known.map { (n, cc, cdn) -> n to (n + (cc?.let { " ($it)" } ?: "") + if (cdn) " • CDN" else "") },
+            VeiloraNet.server(this)),
+            VeiloraNet.server(this)) { id -> VeiloraNet.setServer(this, id); updateMode(); veiloraSettingChanged("سرور " + id.ifEmpty { "خودکار" }) }
+        optRow("کشور خروجی Veilora",
+            VeiloraPlan.countryOptionsFromCodes(known.map { it.second }, VeiloraNet.country(this)) { cc -> "${flag(cc)} ${countryName(cc)}" },
+            VeiloraNet.country(this)) { id -> VeiloraNet.setCountry(this, id); updateMode(); veiloraSettingChanged("کشور " + id.ifEmpty { "خودکار" }) }
+        // حالت CDN فقط وقتی اشتراک هر دو نوع سرور (مستقیم و CDN) را دارد کلید دارد؛
+        // وگرنه سرور CDN-نام در خودکار خودش ترجیح داده می‌شود و کلید بی‌معناست
+        if (VeiloraNet.hasCdnVariants(this)) {
+            optRow("حالت CDN ‏Veilora", VeiloraPlan.CDN_OPTIONS, VeiloraNet.cdn(this)) { id ->
+                VeiloraNet.setCdn(this, id); updateMode(); veiloraSettingChanged("حالت CDN " + id)
+            }
+        } else if (known.any { it.third }) {
+            infoRow("سرورهای CDN در اشتراک شما هست و در حالت خودکار، وقتی مستقیم جواب ندهد، جلو می‌افتند. حالت CDN داشبورد Veilora هم از سایت رسمی روشن می‌شود.", DIM)
+        } else if (has) {
+            infoRow("حالت CDN از داشبورد سایت رسمی Veilora روشن می‌شود؛ بعد از روشن‌کردن، «به‌روزرسانی سرورها» را بزنید تا سرورهای CDN بیایند.", DIM)
+        }
+    }
+
+    /** تغییر سرور/کشور/CDN هنگام اتصال Veilora، اتصال زنده را با تنظیم تازه دوباره وصل می‌کند (مثل Ghostunnel). */
+    private fun veiloraSettingChanged(what: String) {
+        val live = State.status != State.S.Off
+        val uses = Mode.values()[modeIdx] == Mode.Veilora || State.title.contains("Veilora")
+        if (!ModeUiPlan.reconnectOnSetting(live, uses)) { State.log("Veilora: $what (از اتصال بعدی)"); return }
+        if (State.remote?.deprecated == true) return
+        State.log("Veilora: $what — اتصال فعلی با تنظیم تازه دوباره وصل می‌شود")
+        val p = VpnService.prepare(this)
+        if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, Mode.values()[modeIdx])
+    }
+
     // ───── بخش Windscribe / Proton / کانفیگ رایگان: سایت رسمی (گرفتن خودکار کانفیگ) + کشور؛ مورد ۲: هیچ بخش وارد کردن دستی نیست ─────
     private fun wgSection(source: WgConfigPlan.Source, service: String) {
         val configs = WgStore.configs(this, source)
@@ -776,7 +848,7 @@ class MainActivity : Activity() {
     private fun connectGate(m: Mode = Mode.values()[modeIdx]): String? {
         val wg = ModeUiPlan.sourceFor(m)?.let { WgStore.configs(this, it).size } ?: 0
         return ModeUiPlan.connectGate(m, FenixNet.signedIn(this), GhostNet.signedIn(this), wg,
-            pref(TorPlan.TRANSPORT_KEY), pref(TorPlan.BRIDGES_KEY))
+            pref(TorPlan.TRANSPORT_KEY), pref(TorPlan.BRIDGES_KEY), VeiloraNet.hasLink(this))
     }
 
     /**

@@ -173,6 +173,7 @@ class RahVpnService : VpnService() {
         if (t != null) { State.exitIp = t.ip; State.exitLoc = t.loc }
         if (Plan.initialLink(t != null) == Plan.Link.NoData) {
             GhostNet.markDead(w.ghostServerId, "آزمون داده داخل تونل رد شد") // items 5 / 7: the next reconnect takes another Ghostunnel server
+            VeiloraNet.markDead(w.veiloraServerKey, "آزمون داده داخل تونل رد شد")
             State.set(State.S.NoData, "وصل، ولی داده رد نمی‌کند — روش ${w.name}", w.title, w.name)
             foreground("وصل، ولی داده رد نمی‌کند • ${w.title}")
             State.log(Err.note(Err.NoSystemTraffic, "روش ${w.name}") + " — تونل بالا می‌ماند؛ نگهبان ادامه می‌دهد")
@@ -209,6 +210,7 @@ class RahVpnService : VpnService() {
             deadEngine = Plan.deadEngineStreak(deadEngine, w.engineAlive, okData)
             if (deadEngine >= 2) {
                 GhostNet.markDead(w.ghostServerId, "موتور مرد و داده رد نشد")
+                VeiloraNet.markDead(w.veiloraServerKey, "موتور مرد و داده رد نشد")
                 if (tryAutoReconnect(mode, my, 6, Err.note(Err.EngineDied, w.name))) return
                 // kill switch holder: budget spent is not a disconnect — TUN stays blocking, slow retry (fail())
                 fail(my, Err.note(Err.EngineDied, w.name)); return
@@ -238,6 +240,7 @@ class RahVpnService : VpnService() {
             if (dead >= 3 && !dropNoted) {
                 dropNoted = true; dropAt = System.currentTimeMillis() - 10_000
                 GhostNet.markDead(w.ghostServerId, "E301: تونل داده رد نمی‌کند")
+                VeiloraNet.markDead(w.veiloraServerKey, "E301: تونل داده رد نمی‌کند")
                 State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — اگر برنگردد، راه خودش دوباره مسابقه می‌دهد")
                 DropDiag.start(this, w.port) { State.log(it) }
                 thread(isDaemon = true) { if (!TelClient.dnsWorks()) TelClient.report(TelCodes.DnsFail, "system resolver via VPN, 3 s") } // 0.11.2: E314

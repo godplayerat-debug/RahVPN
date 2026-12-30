@@ -61,9 +61,9 @@ class PortalPlanTest {
         assertTrue(PortalPlan.portalDp(320) in 250..335)
     }
 
-    @Test fun fourteenDistinctMethodColors() {
-        val colors = (0 until 14).map { PortalPlan.methodColor(it) }
-        assertEquals(14, colors.toSet().size)
+    @Test fun fifteenDistinctMethodColors() {
+        val colors = (0 until 15).map { PortalPlan.methodColor(it) }
+        assertEquals(15, colors.toSet().size)
         assertTrue(colors.all { (it ushr 24) == 0xFF })   // همه مات
     }
 

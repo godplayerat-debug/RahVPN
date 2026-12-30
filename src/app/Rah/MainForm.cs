@@ -121,7 +121,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
 		"اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)", "Windscribe", "Proton VPN" }; // Outline removed: Direct = 5 … Proton = 12 (Mode.cs, SavedMode migration)
+		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)", "Windscribe", "Proton VPN", "Veilora" }; // Outline removed: Direct = 5 … Proton = 12, Veilora = 13 (Mode.cs, SavedMode migration)
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
@@ -142,6 +142,8 @@ internal sealed class MainForm : Form
 	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy;
 	// batch 2 + item 2: Windscribe / Proton VPN rows (one set, texts of the chosen source): exit country, official site (config captured automatically), config status + delete all — NO manual import row
 	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgFreeLbl, wgFreeDesc; readonly ComboBox wgCountry; readonly Button wgSite, wgClear, wgFree; bool wgShown, wgFreeShown;
+	// Veilora rows: server/country pick, CDN-mode toggle, official site (subscription link captured automatically), quota, status + delete — NO manual import row
+	readonly Label vlPickLbl, vlPickDesc, vlCdnLbl, vlCdnDesc, vlSiteLbl, vlSiteDesc, vlQuotaLbl, vlImpLbl, vlImpDesc; readonly ComboBox vlPick; readonly Button vlCdn, vlSite, vlQuota, vlClear; bool vlShown;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
 	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "همهٔ ۶۶ کشور با سهم مساوی (نوبتی)؛ هر خروجی غیرایرانی قبول است", "۶۶ کشور نوبتی؛ هر خروجی غیرایرانی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
@@ -382,7 +384,7 @@ internal sealed class MainForm : Form
 		// v0.11.0: تراشهٔ «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی»
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("مستقیم", 5), ("ترکیبی", 6), ("خروجی غیرایرانی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12) }; // Outline removed (no chip); rows 5 / 4 / 4
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("مستقیم", 5), ("ترکیبی", 6), ("خروجی غیرایرانی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13) }; // Outline removed (no chip); rows 5 / 4 / 5
 		chips = new Chip[chipDefs.Length];
 		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
 		for (int k = 0; k < chipDefs.Length; k++)
@@ -477,6 +479,16 @@ internal sealed class MainForm : Form
 		wgImpLbl = OL("کانفیگ‌ها"); wgImpDesc = OD();
 		wgClear = WB("", cx, cw2); wgClear.Click += (s, e) => WgClear();
 		wgFreeLbl = OL("مسیر رایگان رسمی"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += (s, e) => WgOpenFree(); // Windscribe free = official app/extension only (WgConfig.WindscribeFree)
+
+		// Veilora: server/country pick + CDN toggle + official site (link captured automatically) + quota + status/delete
+		vlPickLbl = OL("سرور Veilora"); vlPick = OptCombo(new Rectangle(cx, 0, cw2, 30), VeilPlan.PickOptions(VeilNet.KnownServers(), Methods.VeilPick)); vlPickDesc = OD();
+		vlPick.SelectedIndexChanged += (s, e) => VeilPickChanged();
+		vlCdnLbl = OL("حالت CDN"); vlCdn = WB("", cx, cw2); vlCdnDesc = OD(); vlCdn.Click += (s, e) => VeilCdnToggle();
+		vlSiteLbl = OL("سایت رسمی"); vlSite = WB(VeilPlan.SignInButton, cx, cw2); vlSiteDesc = OD(); vlSite.Click += (s, e) => VeilOpenSite();
+		vlQuotaLbl = OL("سهمیه Veilora");
+		vlQuota = WB("دیدن سهمیه", cx, cw2); vlQuota.Click += async (s, e) => { vlQuota.Enabled = false; try { var q = await VeilNet.QuotaAsync(System.Threading.CancellationToken.None); Log(q != null ? "Veilora: " + q : "Veilora: سهمیه خوانده نشد (اول با خروجی غیرایرانی وصل شوید؛ هنگام اتصال از واسط خوانده می‌شود)"); } finally { vlQuota.Enabled = true; UpdateRegion(); } };
+		vlImpLbl = OL("اشتراک"); vlImpDesc = OD();
+		vlClear = WB("حذف لینک اشتراک Veilora", cx, cw2); vlClear.Click += (s, e) => VeilClear();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -851,6 +863,7 @@ internal sealed class MainForm : Form
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }); // 0.13.0-test5
 		// batch 3: the Windscribe / Proton rows live in the drawer too (they were left on the form: empty dark drawer + «تنظیم جداگانه ندارد»)
 		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc });
+		move.AddRange(new Control[] { vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }); // Veilora drawer rows
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
 		{
@@ -907,7 +920,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
-			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc }) c.Top = 0; // 0.13.0-test5; batch 2
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }) c.Top = 0; // 0.13.0-test5; batch 2; Veilora
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -937,6 +950,7 @@ internal sealed class MainForm : Form
 		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
 		if (ghLogin != null && ghShown) { Row(ghCountryLbl, ghCountry, ghCountryDesc); Row(ghTransportLbl, ghTransport, ghTransportDesc); Row(ghLbl, ghLogin, ghDesc); Row(ghQuotaLbl, ghQuota, null); } // Ghostunnel: کشور + پروتکل + حساب + سهمیه
 		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); if (wgFreeShown) Row(wgFreeLbl, wgFree, wgFreeDesc); Row(wgImpLbl, wgClear, wgImpDesc); } // item 2: Windscribe / Proton — کشور + سایت رسمی (گرفتن خودکار) + وضعیت/حذف کانفیگ، بدون وارد کردن دستی
+		if (vlSite != null && vlShown) { Row(vlPickLbl, vlPick, vlPickDesc); Row(vlCdnLbl, vlCdn, vlCdnDesc); Row(vlSiteLbl, vlSite, vlSiteDesc); Row(vlQuotaLbl, vlQuota, null); Row(vlImpLbl, vlClear, vlImpDesc); } // Veilora: سرور/کشور + CDN + سایت رسمی (گرفتن خودکار لینک) + سهمیه + وضعیت/حذف، بدون وارد کردن دستی
 		if (!noteFirst && methodNote != null && noteShown) { if (apply) methodNote.Top = Y(y); y += methodNote.Height + 6; }
 		return y;
 	}
@@ -1768,7 +1782,7 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>Batch 1 (Android parity): why the chosen method may not connect yet (ConnectGate: Fenix / Ghostunnel sign-in, Tor bridges); null = allowed.</summary>
-	string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges, WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));
+	string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges, WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))), VeilNet.HasSubscription);
 	/// <summary>Batch 3: the connect gate is closed while idle — only the sun / power button is drawn grey (ModeSettings.SunLocked).</summary>
 	bool sunLocked;
 	/// <summary>Batch 1: while idle, the gate reason shows under the sun / power button; it goes away once the sign-in / bridge is there (never hides another error).</summary>
@@ -1897,6 +1911,23 @@ internal sealed class MainForm : Form
 				if (wgFreeShown) { wgFree.Text = WgConfig.WindscribeFree.Button(WgFreeExe()); wgFreeDesc.Text = WgConfig.WindscribeFree.Desc; optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc); }
 			}
 			if (wgSite != null) { wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgImpDesc.Visible = wgClear.Visible = wgShown; wgFreeLbl.Visible = wgFree.Visible = wgFreeDesc.Visible = wgShown && wgFreeShown; }
+			// Veilora rows only in its own mode
+			vlShown = vlSite != null && secs.Contains(ModeSettings.Veil);
+			if (vlShown)
+			{
+				var vopts = VeilPlan.PickOptions(VeilNet.KnownServers(), Methods.VeilPick);
+				vlPick.Items.Clear(); vlPick.Items.AddRange(vopts);
+				var vo = Methods.Find(vopts, Methods.VeilPick); vlPick.SelectedItem = vo; vlPickDesc.Text = vo.Hint; optTip.SetToolTip(vlPickDesc, vo.Desc);
+				vlCdn.Text = Methods.VeilCdn ? "حالت CDN: روشن" : "حالت CDN: خاموش";
+				vlCdnDesc.Text = Methods.VeilCdn ? "سرورهای CDN اول می‌آیند؛ بقیه پشتیبان گرم" : "سرورهای مستقیم (غیر CDN) اول می‌آیند";
+				bool has = VeilNet.HasSubscription;
+				vlSiteDesc.Text = has ? "لینک اشتراک گرفته شده است" + (VeilNet.LastQuota != null ? " — " + VeilNet.LastQuota : "") + "؛ «اتصال» را بزنید" : "با حساب خودتان وارد شوید؛ لینک اشتراک خودش گرفته می‌شود";
+				optTip.SetToolTip(vlSiteDesc, VeilPlan.SiteSteps);
+				vlImpDesc.Text = has ? "لینک اشتراک رمزگذاری‌شده روی همین کامپیوتر است" : "هنوز لینک اشتراکی گرفته نشده است";
+				vlImpDesc.ForeColor = has ? Theme.Dim : Theme.Amber;
+				vlClear.Enabled = has && !busy;
+			}
+			if (vlSite != null) vlPickLbl.Visible = vlPick.Visible = vlPickDesc.Visible = vlCdnLbl.Visible = vlCdn.Visible = vlCdnDesc.Visible = vlSiteLbl.Visible = vlSite.Visible = vlSiteDesc.Visible = vlQuotaLbl.Visible = vlQuota.Visible = vlImpLbl.Visible = vlImpDesc.Visible = vlClear.Visible = vlShown;
 		}
 		finally { optLoading = was; }
 	}
@@ -2080,6 +2111,48 @@ internal sealed class MainForm : Form
 		Methods.Save();
 		UpdateRegion();
 		_ = ReconnectForGhostSetting("Ghostunnel: پروتکل " + Methods.Find(GhostPlan.TransportOptions, Methods.GhostTransport).Title);
+	}
+	// Veilora settings: pick / CDN change reconnects a live Veilora connection (same rule as Ghostunnel, item 6)
+	void VeilPickChanged()
+	{
+		if (optLoading || loading || vlPick == null) return;
+		Methods.VeilPick = VeilPlan.NormalizePick((vlPick.SelectedItem as Opt)?.Id);
+		Methods.Save();
+		UpdateRegion();
+		_ = ReconnectForVeilSetting("Veilora: سرور " + ((vlPick.SelectedItem as Opt)?.Title ?? "خودکار"));
+	}
+	void VeilCdnToggle()
+	{
+		Methods.VeilCdn = !Methods.VeilCdn;
+		Methods.Save();
+		UpdateRegion();
+		_ = ReconnectForVeilSetting("Veilora: حالت CDN " + (Methods.VeilCdn ? "روشن" : "خاموش"));
+	}
+	async System.Threading.Tasks.Task ReconnectForVeilSetting(string what)
+	{
+		bool live = wantConnected && !stopping && (tunnel != null || busy || flowCts != null);
+		var act = tunnel?.Active;
+		bool usesVeil = (Mode)Math.Max(0, mode.SelectedIndex) == Mode.Veilora || (act != null && act.Veil);
+		if (!ModeSettings.ReconnectOnSetting(live, usesVeil)) { Log(what + " (از اتصال بعدی)"); return; }
+		Log(what + " — اتصال فعلی با تنظیم تازه دوباره وصل می‌شود");
+		wantConnected = true; ShowError(null);
+		await Exclusive(ct => ConnectLoop(false, ct));
+	}
+	/// <summary>Veilora official site inside RahVPN (WebView2); sign in there, the subscription link is captured and the window closes by itself. No WebView2 → the user's browser (the link cannot be captured there; said plainly).</summary>
+	void VeilOpenSite()
+	{
+		Log("Veilora: سایت رسمی باز شد — با حساب خودتان وارد شوید؛ لینک اشتراک خودش گرفته می‌شود");
+		if (!VeilForms.TryOpenSite(this, line => { Log(line); UpdateRegion(); }, Log))
+		{
+			VeilForms.OpenInBrowser();
+			Log("Veilora: WebView2 در دسترس نیست؛ سایت رسمی در مرورگر شما باز شد ولی لینک اشتراک از آن‌جا خودکار گرفته نمی‌شود — WebView2 را نصب/فعال کنید");
+		}
+	}
+	void VeilClear()
+	{
+		if (!VeilNet.HasSubscription) return;
+		if (MessageBox.Show(this, "لینک اشتراک Veilora حذف شود؟ برای اتصال بعدی باید دوباره از سایت رسمی وارد شوید.", "حذف اشتراک", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading) != DialogResult.Yes) return;
+		VeilNet.Clear(); Log("Veilora: لینک اشتراک حذف شد"); UpdateRegion();
 	}
 	async System.Threading.Tasks.Task LoadGhostCountriesAsync()
 	{

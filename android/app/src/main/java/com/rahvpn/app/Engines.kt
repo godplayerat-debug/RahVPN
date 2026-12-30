@@ -141,6 +141,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         Spec.Kind.Tor -> "Tor"
         Spec.Kind.Fenix -> "VPN فایرفاکس"
         Spec.Kind.Ghost -> "Ghostunnel"
+        Spec.Kind.Veilora -> "Veilora"
         Spec.Kind.Wg -> when (spec.source) { "windscribe" -> "Windscribe"; "proton" -> "Proton VPN"; else -> "کانفیگ رایگان" }
         else -> when {
             hybrid -> "Hybrid"
@@ -232,7 +233,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 argv = null
             }
             // روش‌های ۰٫۱۳ پروسهٔ aether/rah-outline ندارند؛ موتورشان در run* ساخته می‌شود (xray یا tor)
-            Spec.Kind.Tor, Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg -> {
+            Spec.Kind.Tor, Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg, Spec.Kind.Veilora -> {
                 argv = null; helperArgv = null; warps = null; upstream = null
             }
         }
@@ -256,14 +257,14 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
 
     private fun logFile(n: String) = File(logs, "$n.log")
     val logName get() = when (spec.kind) {
-        Spec.Kind.Tor -> "tor"; Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg -> "xray-$name"
+        Spec.Kind.Tor -> "tor"; Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg, Spec.Kind.Veilora -> "xray-$name"
         else -> if (outline && !psiphon) name else "aether-$name"
     }
 
     /** موتور این روش (بعد از برنده شدن) هنوز زنده است؟ Ghost با واسط، واسطش هم باید زنده باشد. */
     val engineAlive: Boolean get() = when (spec.kind) {
         Spec.Kind.Tor -> tor?.proc?.exited == false
-        Spec.Kind.Fenix, Spec.Kind.Wg -> xray?.proc?.exited == false
+        Spec.Kind.Fenix, Spec.Kind.Wg, Spec.Kind.Veilora -> xray?.proc?.exited == false
         Spec.Kind.Ghost -> xray?.proc?.exited == false && (chainUp?.engineAlive ?: true)
         else -> if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) else proc?.exited == false
     }
@@ -279,7 +280,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         // تأخیر موجی مسابقهٔ خودکار/خارجی برای همهٔ موتورها (aether/rah/xray) یک‌جا اعمال می‌شود
         if (spec.delay > 0) { stage = "در صف (موج بعد)"; sleepUnlessCancelled(spec.delay * 1000L); if (cancelled) return false }
         return when (spec.kind) {
-            Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg()
+            Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg(); Spec.Kind.Veilora -> runVeilora()
             else -> if (outline) runRah() else runAether()
         }
     }
@@ -415,6 +416,36 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     }
     /** Items 5 / 7: the Ghostunnel server this candidate's tunnel was built on (0 = none). */
     @Volatile var ghostServerId = 0
+    /** The Veilora server this candidate's balancer put first (null = none); dead-marked on no-data. */
+    @Volatile var veiloraServerKey: String? = null
+
+    /**
+     * Veilora: اشتراک گرفته‌شده از سایت رسمی مستقیم دریافت می‌شود (واسط لازم نیست؛ سرورها
+     * VLESS+XHTTP+Reality مستقیم‌اند و حالت CDN داخل خود اشتراک است) و xray با balancer روی
+     * بهترین سرور + پشتیبان‌ها بالا می‌آید. VeiloraNet.connectConfig کانفیگ روی VEILORA_PORT می‌دهد.
+     */
+    private fun runVeilora(): Boolean {
+        val t0 = System.currentTimeMillis()
+        try {
+            stage = "Veilora: دریافت اشتراک و انتخاب سرور"
+            val cfg = VeiloraNet.connectConfig(ctx, port, countryOverride)
+            if (cfg == null) {
+                why = VeiloraNet.lastError ?: Err.note(Err.VeiloraTransport, "تونل Veilora ساخته نشد؛ ورود، سهمیه و کشور را بررسی کنید"); return false
+            }
+            if (cancelled) return false
+            notice = listOfNotNull(VeiloraNet.lastTitle, VeiloraNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
+            stage = "Veilora: اتصال نهایی"
+            val r = XrayRunner(ctx, name, port, cfg); xray = r
+            val left = Plan.runDeadlineSec(spec) - ((System.currentTimeMillis() - t0) / 1000).toInt()
+            veiloraServerKey = VeiloraNet.lastServerKey
+            if (!r.run(maxOf(left, 30)) { cancelled }) {
+                why = r.why
+                if (!cancelled) VeiloraNet.markDead(veiloraServerKey, "تونل ساخته شد ولی جواب نداد")
+                return false
+            }
+            trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
+        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+    }
 
     /**
      * مسابقهٔ واسط‌های Ghostunnel: اولی که trace سالم داد؛ خروجی ایران (WARP محلی) فقط وقتی قبول است که تا ۱۵ ثانیه
@@ -681,12 +712,13 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
 
         /**
          * روش‌های ۰٫۱۳ که واقعاً تنظیم شده‌اند و می‌توانند در «خودکار»/«خروجی غیرایرانی» مسابقه بدهند:
-         * ورود فنیکس/Ghostunnel ذخیره‌شده. کانفیگ رایگان همیشه در خودکار هست. خطای هر فروشگاه = تنظیم‌نشده (مسابقه ادامه دارد).
+         * ورود فنیکس/Ghostunnel/Veilora ذخیره‌شده. کانفیگ رایگان همیشه در خودکار هست. خطای هر فروشگاه = تنظیم‌نشده (مسابقه ادامه دارد).
          */
         fun configuredModes(ctx: Context): Set<Mode> {
             val s = HashSet<Mode>()
             try { if (FenixNet.signedIn(ctx)) s.add(Mode.Fenix) } catch (_: Exception) { }
             try { if (GhostNet.signedIn(ctx)) s.add(Mode.Ghost) } catch (_: Exception) { }
+            try { if (VeiloraNet.hasLink(ctx)) s.add(Mode.Veilora) } catch (_: Exception) { }
             // کانفیگ رایگان همیشه در خودکار هست (خودش می‌گیرد)؛ این‌جا فقط روش‌های حسابی‌اند
             return s
         }

@@ -3,9 +3,10 @@ namespace Rah;
 /// <summary>حالت‌های اتصال (0.11.5: فایل جدا تا آزمون‌های بودجه و اسکن هم آن را داشته باشند).</summary>
 /// <remarks>0.12.0-free-configs: Free = «کانفیگ رایگان» (manual only). 0.13.0: Tor, Fenix («VPN فایرفاکس»), Ghostunnel, all manual only.
 /// route64 removed by owner request. Batch 2 (Android parity): Windscribe / Proton, manual only.
+/// Veilora = 13 (official site in-app, subscription link captured automatically), manual only; saved indices 0..12 keep their meaning.
 /// Outline removed by owner request: Direct = 5 … Proton = 12 now; a settings.txt written before that (no «modes=2» line)
 /// is migrated once by <see cref="SavedMode"/> (saved Outline = 5 → Auto, everything after it shifts down one).</remarks>
-internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Direct, Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton }
+internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Direct, Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora }
 
 internal static class SavedMode
 {
@@ -15,7 +16,7 @@ internal static class SavedMode
 	/// otherwise it predates the Outline removal (Outline was 5, Direct 6 … Proton 13).</summary>
 	internal static int Migrate(int saved, bool current)
 	{
-		if (current) return saved >= 0 && saved <= (int)Mode.Proton ? saved : 0;
+		if (current) return saved >= 0 && saved <= (int)Mode.Veilora ? saved : 0;
 		if (saved < 0 || saved > 13) return 0;
 		if (saved == 5) return 0; // Outline removed → Auto (its Direct branches still race there)
 		return saved > 5 ? saved - 1 : saved;

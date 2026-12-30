@@ -26,6 +26,7 @@ internal static class UiText
 		Mode.Ghostunnel => "Ghostunnel: اتصال واسط و ساخت تونل…",
 		Mode.Windscribe => "Windscribe: اتصال با کانفیگ WireGuard…", // batch 2
 		Mode.Proton => "Proton VPN: اتصال با کانفیگ WireGuard…",
+		Mode.Veilora => "Veilora: دریافت اشتراک و اتصال…",
 		_ => "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…",
 	};
 

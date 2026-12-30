@@ -127,7 +127,7 @@ internal static class GhostNet
 		finally { tcp.Dispose(); }
 	}
 	/// <summary>TCP to host:port through the uplink SOCKS5 (hand-rolled: net48 has no SOCKS proxy), or directly when uplinkPort = 0.</summary>
-	static async Task DialAsync(TcpClient tcp, string hostName, int port, int uplinkPort, CancellationToken t)
+	internal static async Task DialAsync(TcpClient tcp, string hostName, int port, int uplinkPort, CancellationToken t) // internal: VeilNet fetches its subscription through the same uplink SOCKS
 	{
 		if (uplinkPort > 0)
 		{

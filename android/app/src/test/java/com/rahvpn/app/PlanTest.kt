@@ -11,7 +11,7 @@ class PlanTest {
 
     @Test fun modeIndicesStable() {
         // smoke.sh و تنظیمات ذخیره‌شده اندیس‌ها را نگه می‌دارند؛ حالت تازه فقط به آخر
-        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig"), Mode.values().map { it.name })
+        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora"), Mode.values().map { it.name })
         // Outline removed: a stored old index migrates once (7 Outline -> Auto, 8..14 shift down, 0..6 unchanged)
         assertEquals(0, Plan.migrateModeIndex(7)); assertEquals(7, Plan.migrateModeIndex(8)); assertEquals(13, Plan.migrateModeIndex(14))
         assertEquals(6, Plan.migrateModeIndex(6)); assertEquals(0, Plan.migrateModeIndex(0))
@@ -152,7 +152,8 @@ class PlanTest {
         val want = listOf(
             Triple(Mode.Tor, Spec.Kind.Tor, 10880), Triple(Mode.Fenix, Spec.Kind.Fenix, 10884),
             Triple(Mode.Ghost, Spec.Kind.Ghost, 10885), Triple(Mode.Windscribe, Spec.Kind.Wg, 10891),
-            Triple(Mode.Proton, Spec.Kind.Wg, 10892), Triple(Mode.FreeConfig, Spec.Kind.Wg, 10890))
+            Triple(Mode.Proton, Spec.Kind.Wg, 10892), Triple(Mode.FreeConfig, Spec.Kind.Wg, 10890),
+            Triple(Mode.Veilora, Spec.Kind.Veilora, 10893))
         for ((m, kind, port) in want) {
             val s = Plan.specs(m, true, null).single()
             assertEquals(kind, s.kind); assertEquals(port, s.port); assertTrue(s.foreign); assertTrue(s.ported); assertFalse(s.nat64)
@@ -162,11 +163,13 @@ class PlanTest {
         assertEquals("free", Plan.specs(Mode.FreeConfig, false, null).single().source)
         assertEquals(TorPlan.PORT, Plan.torSpec().port); assertEquals(FenixPlan.PORT, Plan.fenixSpec().port)
         assertEquals(90, Plan.deadline(Mode.Windscribe)); assertEquals(90, Plan.deadline(Mode.FreeConfig))
+        assertEquals(150, Plan.deadline(Mode.Veilora)); assertEquals(10893, Plan.VEILORA_PORT)
+        assertEquals("veilora", Plan.veiloraSpec().name)
     }
 
     /** حکم TUN: خروجی چرخان Tor/Fenix/Ghost/Wg با IP متفاوت از برنده قبول است؛ ایران و loc خالی رد است. */
     @Test fun portedTunVerdictForeignExit() {
-        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Proton)) {
+        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Proton, Mode.Veilora)) {
             val s = Plan.specs(m, true, null).single()
             assertTrue(s.tunAccepted("185.220.101.24", "T1", false, "192.42.116.52"))
             assertFalse(s.tunAccepted("185.220.101.24", "IR", false, "192.42.116.52"))
@@ -183,16 +186,17 @@ class PlanTest {
     /** خودکار/خارجی: فنیکس/Ghost فقط تنظیم‌شده؛ کانفیگ رایگان همیشه (خودش می‌گیرد)؛ Tor و Windscribe/Proton در خودکار نیستند. */
     @Test fun autoOnlyConfiguredPorted() {
         val plain = names(Mode.Auto, v6 = true)
-        assertFalse(plain.any { it in listOf("fenix", "ghost", "tor", "windscribe", "proton") })
+        assertFalse(plain.any { it in listOf("fenix", "ghost", "tor", "windscribe", "proton", "veilora") })
         assertTrue("free" in plain)
         assertTrue("free" in names(Mode.Foreign, v6 = true))
-        val cfg = setOf(Mode.Fenix, Mode.Ghost, Mode.FreeConfig, Mode.Windscribe, Mode.Tor)
+        val cfg = setOf(Mode.Fenix, Mode.Ghost, Mode.FreeConfig, Mode.Windscribe, Mode.Tor, Mode.Veilora)
         val a = Plan.specs(Mode.Auto, true, null, configured = cfg)
-        assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free")))
+        assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free", "veilora")))
         assertFalse(a.any { it.name in listOf("tor", "windscribe", "proton") })
+        assertEquals(8, a.first { it.name == "veilora" }.delay)
         assertTrue(a.filter { it.ported }.all { it.foreign })
         val f = Plan.specs(Mode.Foreign, true, null, configured = cfg).map { it.name }
-        assertTrue(f.containsAll(listOf("fenix", "ghost", "free")))
+        assertTrue(f.containsAll(listOf("fenix", "ghost", "free", "veilora")))
         // پورت هیچ دو کاندیدای خودکار (با helperها) یکی نیست و واسط‌های Ghost هم با آن‌ها برخورد نمی‌کنند
         val ports = a.flatMap { listOf(it.port) + if (it.helperPort > 0 && it.helperPort != it.port) listOf(it.helperPort) else emptyList() } +
             Plan.ghostUplinks().map { it.port }
@@ -220,17 +224,22 @@ class PlanTest {
         assertEquals("E110", Err.HelperNoStrategy); assertEquals("E111", Err.HelperNat64Down); assertEquals("E113", Err.HelperPort)   // renamed from Outline*, codes unchanged
         assertEquals("E130", Err.FreeNoList); assertEquals("E170", Err.TorNoBridge)
         assertEquals("E187", Err.GhostLogin); assertEquals("E191", Err.GhostApiDown); assertEquals("E194", Err.GhostTwoFactor)
-        for (c in listOf(Err.FreeNoList, Err.FreeWrongExit, Err.TorBootstrap, Err.FenixQuota, Err.GhostTransport))
+        // Veilora E210-E214؛ E195-E199 بازنشسته‌اند و دوباره استفاده نمی‌شوند
+        assertEquals("E210", Err.VeiloraLogin); assertEquals("E211", Err.VeiloraNoLink); assertEquals("E212", Err.VeiloraQuota)
+        assertEquals("E213", Err.VeiloraNoServer); assertEquals("E214", Err.VeiloraTransport)
+        for (c in listOf(Err.FreeNoList, Err.FreeWrongExit, Err.TorBootstrap, Err.FenixQuota, Err.GhostTransport,
+            Err.VeiloraLogin, Err.VeiloraNoLink, Err.VeiloraQuota, Err.VeiloraNoServer, Err.VeiloraTransport))
             assertTrue(Err.title(c) != "خطا")
     }
 
     /** حالت‌های ۰٫۱۳ در آخرند؛ بعد از حذف Outline همهٔ اندیس‌های بعد از آن یکی کم شدند (مهاجرت در modeIndicesStable). */
     @Test fun portedModesAppended() {
-        assertEquals(14, Mode.values().size)
+        assertEquals(15, Mode.values().size)
         assertEquals(0, Mode.Auto.ordinal); assertEquals(6, Mode.Direct.ordinal); assertEquals(7, Mode.Hybrid.ordinal)
         assertEquals(8, Mode.Tor.ordinal); assertEquals(9, Mode.Fenix.ordinal); assertEquals(10, Mode.Ghost.ordinal)
         assertEquals(11, Mode.Windscribe.ordinal); assertEquals(12, Mode.Proton.ordinal); assertEquals(13, Mode.FreeConfig.ordinal)
-        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig), Plan.PORTED)
+        assertEquals(14, Mode.Veilora.ordinal)
+        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora), Plan.PORTED)
         assertEquals(180, Plan.deadline(Mode.Tor)); assertEquals(150, Plan.deadline(Mode.Fenix)); assertEquals(150, Plan.deadline(Mode.Ghost))
     }
 
@@ -250,7 +259,7 @@ class PlanTest {
         val fo = Plan.specs(Mode.Foreign, true, null).associateBy { it.name }
         assertEquals(0, fo["wg-nat64-fi"]!!.delay); assertEquals(8, fo["warp-psiphon"]!!.delay); assertEquals(12, fo["free"]!!.delay)
         // حالت‌های صریح: هیچ تأخیری جز masque-h3 (+۵) و پشتیبان‌های WG مسیر NAT64 ماسک (+۱۵)
-        for (m in listOf(Mode.Psiphon, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig))
+        for (m in listOf(Mode.Psiphon, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig, Mode.Veilora))
             for (sp in Plan.specs(m, true, null)) assertEquals("${m}/${sp.name}", 0, sp.delay)
         // WireGuard با مسیر خودکار: فقط warp-via-psiphon موج +۵ دارد
         for (sp in Plan.specs(Mode.WireGuard, true, null))

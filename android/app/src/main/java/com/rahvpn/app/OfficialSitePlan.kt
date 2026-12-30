@@ -3,7 +3,7 @@ package com.rahvpn.app
 import java.net.URI
 
 /**
- * مرورگر داخلی سایت رسمی (Proton / Windscribe / فینیکس) — منطق خالص، بدون اندروید و شبکه
+ * مرورگر داخلی سایت رسمی (Proton / Windscribe / فینیکس / Veilora) — منطق خالص، بدون اندروید و شبکه
  * تا OfficialSitePlanTest روی JVM اجرا شود. قانون مالک: کاربر با حساب خودش در سایت رسمی
  * وارد می‌شود؛ برنامه رمز را نمی‌بیند، نمی‌خواند و ذخیره نمی‌کند (نه JS interface، نه خواندن
  * DOM، نه جعل User-Agent). برنامه فقط: میزبان را نشان می‌دهد، راهنمای فارسی می‌دهد،
@@ -18,7 +18,9 @@ object OfficialSitePlan {
         Proton("proton", "Proton VPN", "https://account.protonvpn.com/downloads", WgConfigPlan.Source.Proton),
         Windscribe("windscribe", "Windscribe", "https://windscribe.com/getconfig/wireguard", WgConfigPlan.Source.Windscribe),
         /** نشانی شروع فینیکس از FenixNet.signInUrl می‌آید (PKCE تازه)؛ این‌جا ثابت نیست. */
-        Fenix("fenix", "Firefox VPN (فینیکس)", null, null);
+        Fenix("fenix", "Firefox VPN (فینیکس)", null, null),
+        /** Veilora: داشبورد رسمی؛ لینک اشتراکی که خودش نشان می‌دهد خودکار گرفته می‌شود (VeiloraPlan). */
+        Veilora("veilora", "Veilora", VeiloraPlan.SITE_URL, null);
 
         companion object { fun of(id: String?): Site? = values().firstOrNull { it.id == (id ?: "").trim().lowercase() } }
     }
@@ -32,7 +34,9 @@ object OfficialSitePlan {
     private val HOSTS = mapOf(
         Site.Proton to listOf("protonvpn.com", "proton.me"),
         Site.Windscribe to listOf("windscribe.com"),
-        Site.Fenix to listOf("accounts.firefox.com", "accounts.mozilla.org"))
+        Site.Fenix to listOf("accounts.firefox.com", "accounts.mozilla.org"),
+        // veilora.net و زیردامنه‌هایش (my/sub)؛ لینک اشتراک پیش از بازشدن گرفته می‌شود، لود نمی‌شود
+        Site.Veilora to listOf("veilora.net"))
     /** کپچای صفحهٔ ورود/کد: فقط همین میزبان‌ها، نه وبِ باز. */
     private val CAPTCHA_HOSTS = listOf("hcaptcha.com", "challenges.cloudflare.com")
 
@@ -63,6 +67,7 @@ object OfficialSitePlan {
         Site.Windscribe -> "ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز Windscribe همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود."
         Site.Proton -> "ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز Proton همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود."
         Site.Fenix -> "ورود با گوگل داخل برنامه ممکن نیست (گوگل اجازه نمی‌دهد). با ایمیل و رمز حساب فایرفاکس وارد شوید، یا در مرورگر خودتان وارد شوید و نشانی صفحهٔ موفقیت را بچسبانید."
+        Site.Veilora -> "ورود با گوگل/تلگرام داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل و رمز Veilora همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا لینک اشتراک خودش گرفته شود."
     }
 
     /** نشانی مسدودشده بن‌بست نیست: پیام فارسی + پیشنهاد مرورگر خارجی (که از تونل می‌رود). */
@@ -85,6 +90,10 @@ object OfficialSitePlan {
             "۱) با ایمیل و رمز حساب فایرفاکس وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
             "۲) ورود که تمام شد، خودکار به راه برمی‌گردید؛ چیزی را کپی نکنید.",
             "۳) بعد فقط «اتصال» را بزنید. مهلت ورود ۱۵ دقیقه است.")
+        Site.Veilora -> listOf(
+            "۱) با ایمیل و رمز Veilora وارد شوید (حساب ندارید؟ همان‌جا با ایمیل بسازید؛ رایگان است و کارت نمی‌خواهد).",
+            "۲) داشبورد که باز شد، لینک اشتراک خودش گرفته می‌شود و برمی‌گردید؛ چیزی را کپی یا وارد نکنید.",
+            "۳) بعد فقط «اتصال» را بزنید؛ کشور، سرور و حالت CDN از تنظیمات Veilora در راه انتخاب می‌شود.")
     }
 
     /**
@@ -127,6 +136,8 @@ object OfficialSitePlan {
             Site.Proton -> if ("download" in u) 1 else 0
             Site.Windscribe -> if ("getconfig" in u) 1 else 0
             Site.Fenix -> if (isFenixSuccess(url)) 2 else 0
+            Site.Veilora -> if (VeiloraPlan.isSubscriptionLink(url) ||
+                (url ?: "").lowercase().let { "dashboard" in it || "subscription" in it }) 1 else 0
         }
     }
 

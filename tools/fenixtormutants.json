@@ -22,7 +22,10 @@
   "wg": "src/app/Rah/WgConfig.cs",
   "wgforms": "src/app/Rah/WgForms.cs",
   "wgstore": "src/app/Rah/WgStore.cs",
-  "orb": "src/app/Rah/OrbitView.cs"
+  "orb": "src/app/Rah/OrbitView.cs",
+  "veil": "src/app/Rah/VeilPlan.cs",
+  "vnet": "src/app/Rah/VeilNet.cs",
+  "vforms": "src/app/Rah/VeilForms.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -31,7 +34,8 @@
   "ghost": "GhostSrc",
   "sing": "SingBoxSrc",
   "gate": "GateSrc",
-  "wg": "WgSrc"
+  "wg": "WgSrc",
+  "veil": "VeilSrc"
  },
  "mutants": [
   {
@@ -1111,14 +1115,14 @@
   {
    "name": "mf-names-dropped",
    "file": "mf",
-   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\" };",
+   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\", \"Veilora\" };",
    "replace": " };"
   },
   {
    "name": "mode-no-fenix",
    "file": "mode",
-   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton }",
-   "replace": "Hybrid, Free, Tor, Ghostunnel, Windscribe, Proton }"
+   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora }",
+   "replace": "Hybrid, Free, Tor, Ghostunnel, Windscribe, Proton, Veilora }"
   },
   {
    "name": "ghost-supported-route-dropped",
@@ -1573,8 +1577,8 @@
   {
    "name": "mf-gate-no-wgcount",
    "file": "mf",
-   "find": ", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));",
-   "replace": ", 0);"
+   "find": ", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))), VeilNet.HasSubscription);",
+   "replace": ", 0, VeilNet.HasSubscription);"
   },
   {
    "name": "wg-social-google-dropped",
@@ -2222,6 +2226,126 @@
    "name": "wg-blob-import-gone",
    "file": "wgforms",
    "find": "cw.WebMessageReceived += OnWebMessage;",
+   "replace": ""
+  },
+  {
+   "name": "veil-cdn-ignored",
+   "file": "veil",
+   "find": ".ThenBy(s => cdnOn ? (s.IsCdn ? 0 : 1) : (s.IsCdn ? 1 : 0))",
+   "replace": ".ThenBy(s => 0)"
+  },
+  {
+   "name": "veil-pick-ignored",
+   "file": "veil",
+   "find": "pick.StartsWith(\"CC:\") ? (s.Cc == pick.Substring(3) ? 0 : 1) : 0;",
+   "replace": "pick.StartsWith(\"CC:\") ? 0 : 0;"
+  },
+  {
+   "name": "veil-ir-kept",
+   "file": "veil",
+   "find": "var foreign = all.Where(s => s.Cc != \"IR\").ToList();",
+   "replace": "var foreign = all;"
+  },
+  {
+   "name": "veil-sub-lookalike",
+   "file": "veil",
+   "find": "static bool VeilHost(string h) => h == \"veilora.net\" || h.EndsWith(\".veilora.net\", StringComparison.Ordinal);",
+   "replace": "static bool VeilHost(string h) => h.Contains(\"veilora.net\");"
+  },
+  {
+   "name": "veil-sub-http-allowed",
+   "file": "veil",
+   "find": "if (!Uri.TryCreate((url ?? \"\").Trim(), UriKind.Absolute, out var u) || u.Scheme != \"https\") return false;\n\t\tif (!VeilHost(u.Host.ToLowerInvariant())) return false;",
+   "replace": "if (!Uri.TryCreate((url ?? \"\").Trim(), UriKind.Absolute, out var u)) return false;\n\t\tif (!VeilHost(u.Host.ToLowerInvariant())) return false;"
+  },
+  {
+   "name": "veil-quota-used-ignored",
+   "file": "veil",
+   "find": "return any ? new QuotaInfo { Used = up + down, Total = total, Expire = expire } : null;",
+   "replace": "return any ? new QuotaInfo { Used = down, Total = total, Expire = expire } : null;"
+  },
+  {
+   "name": "veil-quota-gone-ignored",
+   "file": "veil",
+   "find": "q != null && ((q.Total > 0 && q.Used >= q.Total) || (q.Expire > 0 && q.Expire <= nowSec));",
+   "replace": "false;"
+  },
+  {
+   "name": "veil-xhttp-flow-kept",
+   "file": "veil",
+   "find": "o = Regex.Replace(o, @\",\"\"flow\"\":\"\"[^\"\"]*\"\"\", \"\");",
+   "replace": ""
+  },
+  {
+   "name": "veil-extra-dropped",
+   "file": "veil",
+   "find": "if (extra != null) o = InjectExtra(o, extra);",
+   "replace": ""
+  },
+  {
+   "name": "veil-non-vless-kept",
+   "file": "veil",
+   "find": "if (l.Proto != \"vless\") continue;",
+   "replace": ""
+  },
+  {
+   "name": "veil-error-reused",
+   "file": "veil",
+   "find": "internal const string LoginNeeded = \"E210\"",
+   "replace": "internal const string LoginNeeded = \"E195\""
+  },
+  {
+   "name": "gate-veil-open",
+   "file": "gate",
+   "find": "Mode.Veilora => veilReady ? null : VeilText,",
+   "replace": "Mode.Veilora => null,"
+  },
+  {
+   "name": "veil-section-missing",
+   "file": "gate",
+   "find": "\t\tMode.Veilora => Veil,\n",
+   "replace": ""
+  },
+  {
+   "name": "eng-veil-no-uplink-fallback",
+   "file": "eng",
+   "find": "if (cfgText == null && code == VeilPlan.FetchDown && !ct.IsCancellationRequested)",
+   "replace": "if (false)"
+  },
+  {
+   "name": "eng-veil-not-registered",
+   "file": "eng",
+   "find": "if (m == Mode.Veilora) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(Mode.Veilora)); return l; } // Veilora (manual only)",
+   "replace": ""
+  },
+  {
+   "name": "vnet-link-plain",
+   "file": "vnet",
+   "find": "File.WriteAllBytes(LinkFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(url.Trim()), Entropy, DataProtectionScope.CurrentUser));",
+   "replace": "File.WriteAllText(LinkFile, url.Trim());"
+  },
+  {
+   "name": "vforms-capture-hook-gone",
+   "file": "vforms",
+   "find": "await cw.AddScriptToExecuteOnDocumentCreatedAsync(CaptureJs);",
+   "replace": ""
+  },
+  {
+   "name": "vforms-password-read",
+   "file": "vforms",
+   "find": "input:not([type=password])",
+   "replace": "input"
+  },
+  {
+   "name": "mf-veil-gate-not-wired",
+   "file": "mf",
+   "find": ", VeilNet.HasSubscription);",
+   "replace": ");"
+  },
+  {
+   "name": "mf-veil-chip-missing",
+   "file": "mf",
+   "find": " (\"Veilora\", 13)",
    "replace": ""
   }
  ]

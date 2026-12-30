@@ -85,17 +85,17 @@ static class UiTest
 
 		Console.WriteLine("── Outline removed: saved mode index migrates once (modes=2), legacy outline.* keys dropped ──");
 		{
-			Ok("mode numbering: Direct = 5 … Proton = 12, 13 modes", (int)Mode.Direct == 5 && (int)Mode.Hybrid == 6 && (int)Mode.Free == 7 && (int)Mode.Tor == 8
-				&& (int)Mode.Fenix == 9 && (int)Mode.Ghostunnel == 10 && (int)Mode.Windscribe == 11 && (int)Mode.Proton == 12
-				&& Enum.GetValues(typeof(Mode)).Length == 13 && SavedMode.Marker == "modes=2");
+			Ok("mode numbering: Direct = 5 … Proton = 12, Veilora = 13, 14 modes", (int)Mode.Direct == 5 && (int)Mode.Hybrid == 6 && (int)Mode.Free == 7 && (int)Mode.Tor == 8
+				&& (int)Mode.Fenix == 9 && (int)Mode.Ghostunnel == 10 && (int)Mode.Windscribe == 11 && (int)Mode.Proton == 12 && (int)Mode.Veilora == 13
+				&& Enum.GetValues(typeof(Mode)).Length == 14 && SavedMode.Marker == "modes=2");
 			Ok("old settings.txt (no marker): Outline 5 → Auto, everything after shifts down one",
 				SavedMode.Migrate(0, false) == 0 && SavedMode.Migrate(4, false) == 4 && SavedMode.Migrate(5, false) == 0
 				&& SavedMode.Migrate(6, false) == (int)Mode.Direct && SavedMode.Migrate(7, false) == (int)Mode.Hybrid
 				&& SavedMode.Migrate(8, false) == (int)Mode.Free && SavedMode.Migrate(13, false) == (int)Mode.Proton);
 			Ok("old settings.txt: out-of-range → Auto", SavedMode.Migrate(-1, false) == 0 && SavedMode.Migrate(14, false) == 0);
-			Ok("current settings.txt (modes=2): index kept as-is, 13 is out of range → Auto",
-				SavedMode.Migrate(5, true) == (int)Mode.Direct && SavedMode.Migrate(12, true) == (int)Mode.Proton
-				&& SavedMode.Migrate(13, true) == 0 && SavedMode.Migrate(-1, true) == 0);
+			Ok("current settings.txt (modes=2): index kept as-is, 14 is out of range → Auto",
+				SavedMode.Migrate(5, true) == (int)Mode.Direct && SavedMode.Migrate(12, true) == (int)Mode.Proton && SavedMode.Migrate(13, true) == (int)Mode.Veilora
+				&& SavedMode.Migrate(14, true) == 0 && SavedMode.Migrate(-1, true) == 0);
 			Methods.Apply(new[] { "direct.branch=psiphon", "defaults=13" });
 			bool resave = Methods.Apply(new[] { "outline.branch=nat64", "outline.tls=split:1", "outline.dns=auto", "outline.ss=ss://x", "outline.region=DE", "cf.outline=on", "cf.wireguard=on", "cf.direct=on", "defaults=13" });
 			Ok("legacy outline.* / cf.* keys ignored, dropped on save, resave asked; Direct choice kept",

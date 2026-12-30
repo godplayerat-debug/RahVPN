@@ -10,12 +10,16 @@ class OfficialSitePlanTest {
     private val proton = OfficialSitePlan.Site.Proton
     private val winds = OfficialSitePlan.Site.Windscribe
     private val fenix = OfficialSitePlan.Site.Fenix
+    private val veilora = OfficialSitePlan.Site.Veilora
 
     @Test fun sitesAndStartUrls() {
         assertEquals(proton, OfficialSitePlan.Site.of("proton"))
         assertEquals(winds, OfficialSitePlan.Site.of(" Windscribe "))
         assertEquals(fenix, OfficialSitePlan.Site.of("fenix"))
         assertEquals(null, OfficialSitePlan.Site.of("ghost"))
+        assertEquals(veilora, OfficialSitePlan.Site.of("veilora"))
+        assertEquals("https://my.veilora.net/", veilora.startUrl)
+        assertEquals(null, veilora.source)
         assertTrue(proton.startUrl!!.startsWith("https://account.protonvpn.com/"))
         assertTrue(winds.startUrl!!.startsWith("https://windscribe.com/"))
         assertEquals(null, fenix.startUrl)   // از FenixNet.signInUrl (PKCE تازه) می‌آید
@@ -30,6 +34,14 @@ class OfficialSitePlanTest {
         assertTrue(OfficialSitePlan.allowed(winds, "https://windscribe.com/getconfig/wireguard"))
         assertTrue(OfficialSitePlan.allowed(winds, "https://www.windscribe.com/login"))
         assertTrue(OfficialSitePlan.allowed(fenix, "https://accounts.firefox.com/authorization?x=1"))
+        assertTrue(OfficialSitePlan.allowed(veilora, "https://my.veilora.net/dashboard"))
+        assertTrue(OfficialSitePlan.allowed(veilora, "https://veilora.net/free-configs"))
+        assertFalse(OfficialSitePlan.allowed(veilora, "https://veilora.net.evil.example/"))
+        assertFalse(OfficialSitePlan.allowed(veilora, "http://my.veilora.net/"))
+        assertFalse(OfficialSitePlan.allowed(veilora, "https://accounts.google.com/signin"))
+        assertTrue(OfficialSitePlan.socialBlockedMessage(veilora).contains("ایمیل و رمز Veilora"))
+        assertFalse(OfficialSitePlan.importableDownload(veilora,
+            "https://sub.veilora.net/abc123", null, "text/plain"))
         assertFalse(OfficialSitePlan.allowed(fenix, "https://accounts.google.com/o/oauth2/v2/auth"))  // گوگل OAuth داخل WebView را مسدود می‌کند
         // بیرون از فهرست، http ساده و میزبان جعلیِ شبیه دامنه رد می‌شوند
         assertFalse(OfficialSitePlan.allowed(proton, "https://evil.example/downloads"))
@@ -77,6 +89,10 @@ class OfficialSitePlanTest {
         assertEquals(1, OfficialSitePlan.stepFor(proton, "https://account.protonvpn.com/downloads"))
         assertEquals(1, OfficialSitePlan.stepFor(winds, "https://windscribe.com/getconfig/wireguard"))
         assertEquals(0, OfficialSitePlan.stepFor(winds, "https://windscribe.com/login"))
+        assertEquals(0, OfficialSitePlan.stepFor(veilora, "https://my.veilora.net/login"))
+        assertEquals(1, OfficialSitePlan.stepFor(veilora, "https://my.veilora.net/dashboard"))
+        assertTrue(OfficialSitePlan.guide(veilora).any { it.contains("لینک اشتراک خودش گرفته می‌شود") })
+        assertTrue(OfficialSitePlan.guide(veilora).none { it.contains("وارد کنید") || it.contains("کپی کنید") })
     }
 
     @Test fun fenixSuccessDetection() {

@@ -58,8 +58,8 @@ object PortalPlan {
     /** قطر پورتال (dp) نسبت به ارتفاع صحنه. */
     fun portalDp(stageHeightDp: Int): Int = (stageHeightDp * 0.94).toInt().coerceIn(250, 335)
 
-    /** رنگ نئونی هر روش (ARGB)؛ چهارده رنگ جدا برای چهارده روش. */
-    fun methodColor(index: Int): Int = when (index.mod(14)) {
+    /** رنگ نئونی هر روش (ARGB)؛ پانزده رنگ جدا برای پانزده روش. */
+    fun methodColor(index: Int): Int = when (index.mod(15)) {
         0 -> 0xFF22D3EE.toInt()   // خودکار: فیروزه‌ای
         1 -> 0xFF38BDF8.toInt()   // NAT64: آسمانی
         2 -> 0xFF818CF8.toInt()   // WireGuard: نیلی
@@ -73,7 +73,8 @@ object PortalPlan {
         10 -> 0xFFA3E635.toInt()  // Ghostunnel: لایم
         11 -> 0xFF60A5FA.toInt()  // Windscribe: آبی
         12 -> 0xFF059669.toInt()  // Proton: سبز تیره
-        else -> 0xFFFDE68A.toInt() // کانفیگ رایگان: کرم طلایی
+        13 -> 0xFFFDE68A.toInt()  // کانفیگ رایگان: کرم طلایی
+        else -> 0xFFFB7185.toInt() // Veilora: رز
     }
 
     /** جای ذرهٔ [seed] به‌صورت کسر ۰..۱ از صحنه (قطعی، بدون Random تا هر فریم نلرزد). */
@@ -92,7 +93,7 @@ object PortalPlan {
  * خودِ ورود/سهمیه/ذخیرهٔ کانفیگ با FenixNet / GhostNet / WgStore است؛ این‌جا فقط تصمیم‌های نمایشی.
  */
 object ModeUiPlan {
-    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free }
+    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora }
 
     /** بخش تنظیمات هر روش؛ روش‌های قدیمی بخش تازه ندارند (گزینه‌هایشان همان Routes است). */
     fun sectionFor(m: Mode): Section = when (m) {
@@ -102,6 +103,7 @@ object ModeUiPlan {
         Mode.Windscribe -> Section.Windscribe
         Mode.Proton -> Section.Proton
         Mode.FreeConfig -> Section.Free
+        Mode.Veilora -> Section.Veilora
         else -> Section.None
     }
 
@@ -225,12 +227,14 @@ object ModeUiPlan {
      * خروجی null = اتصال مجاز است. [wgCount] تعداد کانفیگ ذخیره‌شدهٔ منبع همان روش است.
      */
     fun connectGate(m: Mode, fenixSignedIn: Boolean, ghostSignedIn: Boolean, wgCount: Int,
-                    torTransport: String? = null, torBridges: String? = null): String? = when (m) {
+                    torTransport: String? = null, torBridges: String? = null,
+                    veiloraHasLink: Boolean = false): String? = when (m) {
         Mode.Fenix -> if (fenixSignedIn) null else "برای فینیکس اول از تنظیمات وارد حساب فایرفاکس شوید"
         Mode.Ghost -> if (ghostSignedIn) null else "برای Ghostunnel اول از تنظیمات وارد حساب شوید"
         Mode.Windscribe -> if (wgCount > 0) null else "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود"
         Mode.Proton -> if (wgCount > 0) null else "برای Proton VPN اول از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"
         Mode.FreeConfig -> null   // خودکار از فهرست کشور گرفته می‌شود؛ حساب/کانفیگ لازم نیست
+        Mode.Veilora -> if (veiloraHasLink) null else "برای Veilora اول از تنظیمات سایت رسمی را باز کنید و وارد شوید تا لینک اشتراک خودش گرفته شود"
         Mode.Tor -> if (needsManualBridges(torTransport) &&
             TorPlan.parseBridges(torBridges).none { torTransport != "webtunnel" || it.startsWith("webtunnel ") })
             "برای این پل Tor اول پل معتبر وارد کنید" else null
@@ -436,7 +440,7 @@ class PortalButton(c: Context) : View(c) {
 }
 
 /** نوع آیکون هر روش. */
-enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, Free }
+enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora }
 
 /**
  * دایرهٔ یک روش اتصال: حلقهٔ نئونی دور آیکون و نام زیرش؛
@@ -596,6 +600,15 @@ class MethodChip(c: Context, val glyph: Glyph, val label: String, val index: Int
                 path.cubicTo(X(8f), Y(21f), X(4f), Y(18f), X(4f), Y(12f)); path.lineTo(X(4f), Y(5f)); path.close()
                 cv.drawPath(path, p)
                 cv.drawLine(X(8.5f), Y(12f), X(11f), Y(14.5f), p); cv.drawLine(X(11f), Y(14.5f), X(15.5f), Y(9.5f), p)
+            }
+            Glyph.Veilora -> {   // چشم پشت پرده: پلک بادامی + عنبیه
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
+                path.reset(); path.moveTo(X(2f), Y(12f))
+                path.cubicTo(X(6f), Y(5.5f), X(18f), Y(5.5f), X(22f), Y(12f))
+                path.cubicTo(X(18f), Y(18.5f), X(6f), Y(18.5f), X(2f), Y(12f)); path.close()
+                cv.drawPath(path, p)
+                p.style = Paint.Style.FILL; cv.drawCircle(cx, cy, 3.2f * k, p)
+                p.color = Color.argb(200, 20, 10, 40); cv.drawCircle(cx, cy, 1.4f * k, p)
             }
             Glyph.Free -> {   // سند/کانفیگ
                 p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d

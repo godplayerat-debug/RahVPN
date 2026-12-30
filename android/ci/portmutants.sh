@@ -53,7 +53,7 @@ mut wg-redact-keeps-key "$W" 's/(?:PrivateKey|PresharedKey|Password|Token|Secret
 # Fenix/Ghost/Free, ported exits are foreign, ports must not collide.
 mut auto-fenix-unconfigured "$P" 's/if (Mode.Fenix in configured) l.add(fenixSpec())/if (true) l.add(fenixSpec())/' 'if (true) l.add(fenixSpec())' PlanTest
 mut auto-ghost-unconfigured "$P" 's/if (Mode.Ghost in configured) l.add(ghostSpec().copy(delay = 10))/if (true) l.add(ghostSpec().copy(delay = 10))/' 'if (true) l.add(ghostSpec().copy(delay = 10))' PlanTest
-mut ported-not-foreign "$P" 's/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg -> true/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg -> false/' 'Kind.Wg -> false' PlanTest
+mut ported-not-foreign "$P" 's/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora -> true/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora -> false/' 'Kind.Veilora -> false' PlanTest
 mut ghost-port-collides-fenix "$P" 's/const val GHOST_PORT = 10885/const val GHOST_PORT = 10884/' 'const val GHOST_PORT = 10884' PlanTest
 mut free-source-wrong "$P" 's/Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free")/Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Proton, FREE_PORT, "free")/' 'Source.Proton, FREE_PORT' PlanTest
 mut ghost-uplink-fenix-same-port "$P" 's/const val GHOST_FENIX_PORT = 10889/const val GHOST_FENIX_PORT = 10884/' 'const val GHOST_FENIX_PORT = 10884' PlanTest
@@ -188,6 +188,21 @@ mut browser-account-gate-dropped "$BP" 's/if (m.needsAccount && !f.methodConfigu
 mut browser-drop-keeps-open "$BP" 's/if (!f.methodUp || !f.proxyListening)/if (false)/' 'if (false)' BrowserPlanTest
 mut browser-before-verify "$BP" 's/if (judgeOpen(p, f).allowed) steps.add("create-browser")/steps.add("create-browser")/' 'steps.add("create-browser")' BrowserPlanTest
 mut browser-private-host-allowed "$BP" 's/if (privateHost(uri.host))/if (false)/' 'if (false)' BrowserPlanTest
+# Veilora: official-site capture + subscription parse/pick/quota (VeiloraPlanTest) and Plan wiring
+V=android/app/src/main/java/com/rahvpn/app/VeiloraPlan.kt
+mut veilora-link-lookalike-host "$V" 's/val host = u.host?.lowercase(Locale.ROOT) ?: return false/val host = SUB_HOST/' 'val host = SUB_HOST' VeiloraPlanTest
+mut veilora-link-http-ok "$V" 's/if (!u.scheme.equals("https", true)) return false/if (false) return false/' 'if (false) return false' VeiloraPlanTest
+mut veilora-node-tcp-reality-ok "$V" 's/(type == "xhttp" || type == "splithttp") && sec == "reality"/sec == "reality"/' 'if (sec == "reality") return true' VeiloraPlanTest
+mut veilora-cdn-undetected "$V" 's/fun isCdn(name: String?, host: String?, sni: String?): Boolean {/fun isCdn(name: String?, host: String?, sni: String?): Boolean { if (true) return false/' 'if (true) return false' VeiloraPlanTest
+mut veilora-cdn-auto-direct-first "$V" 's/else -> if (cdn) 0 else 1/else -> if (cdn) 1 else 0/' 'else -> if (cdn) 1 else 0' VeiloraPlanTest
+mut veilora-latency-ignored "$V" 's/.thenBy { it.latencyMs ?: Int.MAX_VALUE }/.thenBy { 0 }/' 'thenBy { 0 }' VeiloraPlanTest
+mut veilora-quota-download-only "$V" 's/max(0L, up ?: 0L) + max(0L, down ?: 0L)/max(0L, down ?: 0L)/' 'Quota(max(0L, down' VeiloraPlanTest
+mut veilora-quota-never-exhausted "$V" 's/val exhausted: Boolean get() = total > 0 && used >= total/val exhausted: Boolean get() = false/' 'get() = false' VeiloraPlanTest
+mut veilora-deadlink-is-transport "$V" 's/401, 403, 404 -> Err.VeiloraNoLink/401, 403, 404 -> Err.VeiloraTransport/' '404 -> Err.VeiloraTransport' VeiloraPlanTest
+mut veilora-dead-ignored "$V" 's/compareBy<Server> { if (dead?.invoke(it.key) == true) 1 else 0 }/compareBy<Server> { 0 }/' 'compareBy<Server> { 0 }' VeiloraPlanTest
+mut veilora-flag-country-ignored "$V" 's/flagCountry(name)?.let { return it }/\/\/ flag ignored/' 'flag ignored' VeiloraPlanTest
+mut auto-veilora-unconfigured "$P" 's/if (Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))/if (true) l.add(veiloraSpec().copy(delay = 8))/' 'if (true) l.add(veiloraSpec().copy(delay = 8))' PlanTest
+mut veilora-port-collides-proton "$P" 's/const val VEILORA_PORT = 10893/const val VEILORA_PORT = 10892/' 'const val VEILORA_PORT = 10892' PlanTest
 mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

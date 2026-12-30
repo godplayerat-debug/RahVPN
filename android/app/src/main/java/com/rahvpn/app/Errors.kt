@@ -27,6 +27,9 @@ object Err {
     const val FenixServer = "E184"; const val FenixNoServer = "E185"; const val FenixCheck = "E186"
     const val GhostLogin = "E187"; const val GhostQuota = "E188"; const val GhostDeviceLimit = "E189"; const val GhostNoServer = "E190"
     const val GhostApiDown = "E191"; const val GhostTransport = "E192"; const val GhostPremium = "E193"; const val GhostTwoFactor = "E194"
+    // Veilora (E210–E214؛ E195–E199 با route64 بازنشسته‌اند و دوباره استفاده نمی‌شوند)
+    const val VeiloraLogin = "E210"; const val VeiloraNoLink = "E211"; const val VeiloraQuota = "E212"
+    const val VeiloraNoServer = "E213"; const val VeiloraTransport = "E214"
     const val TunMissing = "E202"; const val NoSystemTraffic = "E203"
     const val DeadTunnel = "E301"; const val EngineDied = "E303"; const val NetLost = "E305"; const val NetNotReady = "E308"
     const val StraysKilled = "E404"; const val TeardownIncomplete = "E405"
@@ -55,6 +58,11 @@ object Err {
         GhostDeviceLimit to "همهٔ اتصال‌های پلن Ghostunnel در حال استفاده‌اند", GhostNoServer to "سرور Ghostunnel در دسترس نیست",
         GhostApiDown to "API ‏Ghostunnel از داخل واسط جواب نداد", GhostTransport to "اتصال Ghostunnel برقرار نشد",
         GhostPremium to "این لوکیشن Ghostunnel پولی است", GhostTwoFactor to "کد تأیید دومرحله‌ای Ghostunnel لازم است",
+        VeiloraLogin to "ورود به حساب Veilora در سایت رسمی لازم است (یا ورود تمام نشده)",
+        VeiloraNoLink to "لینک اشتراک Veilora گرفته نشده یا دیگر معتبر نیست؛ از تنظیمات دوباره وارد سایت رسمی شوید",
+        VeiloraQuota to "سهمیهٔ Veilora تمام شده است",
+        VeiloraNoServer to "سرور Veilora در اشتراک پیدا نشد (یا سرور کشور انتخابی نیست)",
+        VeiloraTransport to "اتصال Veilora برقرار نشد (اشتراک یا سرورها جواب ندادند)",
         TunMissing to "تونل VPN ساخته نشد", NoSystemTraffic to "ترافیک گوشی از تونل رد نشد",
         DeadTunnel to "تونل داده رد نمی‌کند", EngineDied to "موتور روش حین اتصال بسته شد", NetLost to "اتصال شبکه (Wi-Fi/داده) قطع شد",
         NetNotReady to "شبکه وصل شد ولی اینترنت هنوز آماده نیست", StraysKilled to "موتورهای جامانده بسته شدند",

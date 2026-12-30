@@ -56,6 +56,11 @@ internal static class Err
 		GhostTransport    = GhostPlan.TransportDown, // E192
 		GhostPremium      = GhostPlan.Premium,     // E193
 		GhostTwoFactor    = GhostPlan.TwoFactor,   // E194 (E195–E199 retired with route64, not reused)
+		VeilLogin         = VeilPlan.LoginNeeded,   // E210 Veilora: لینک اشتراک گرفته نشده / منقضی شده
+		VeilFetch         = VeilPlan.FetchDown,     // E211 دریافت اشتراک جواب نداد
+		VeilNoServer      = VeilPlan.NoServer,      // E212 سرور قابل استفاده‌ای در اشتراک نیست
+		VeilQuota         = VeilPlan.Quota,         // E213 سهمیه تمام / اشتراک منقضی
+		VeilTransport     = VeilPlan.TransportDown, // E214 اتصال Veilora برقرار نشد
 		SingBoxExited  = "E201", // sing-box هنگام راه‌اندازی بسته شد (لاگ sing-box.log)
 		TunMissing     = "E202", // کارت شبکهٔ مجازی RahVPN ساخته نشد (wintun / دسترسی Administrator)
 		NoSystemTraffic= "E203", // TUN بالا آمد ولی ترافیک سیستم از تونل رد نشد
@@ -131,6 +136,11 @@ internal static class Err
 		[GhostTransport] = "اتصال Ghostunnel برقرار نشد",
 		[GhostPremium] = "لوکیشن Ghostunnel پولی است",
 		[GhostTwoFactor] = "کد دومرحله‌ای Ghostunnel لازم است",
+		[VeilLogin] = "اشتراک Veilora گرفته نشده است",
+		[VeilFetch] = "اشتراک Veilora دریافت نشد",
+		[VeilNoServer] = "سرور Veilora در دسترس نیست",
+		[VeilQuota] = "سهمیهٔ Veilora تمام شده است",
+		[VeilTransport] = "اتصال Veilora برقرار نشد",
 		[SingBoxExited] = "تونل sing-box بسته شد",
 		[TunMissing] = "کارت شبکهٔ مجازی ساخته نشد",
 		[NoSystemTraffic] = "ترافیک سیستم از تونل رد نشد",
