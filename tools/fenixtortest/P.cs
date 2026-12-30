@@ -825,11 +825,11 @@ namespace Rah
 			Ok("ghost in supported-method lists", meth.Split(new[] { "new(GhostPlan.Id," }, StringSplitOptions.None).Length == 4 && Methods.DirectModeBranches.Any(o => o.Id == "ghost")
 				&& Methods.WarpRoutes.Any(o => o.Id == "ghost") && Methods.HybridDirectRoutes.Any(o => o.Id == "ghost"));
 			Ok("guitest kills every engine + exits (test9 hang after Direct: leftover xray held the step pipe)", Src(root, "tools/guitest.ps1").Contains("xray, tor, lyrebird, warpscout") && Src(root, "tools/guitest.ps1").Contains("GUI_TEST_DONE"));
-			string gnet2 = Src(root, "src/app/Rah/GhostNet.cs");
+			string p1gnet = Src(root, "src/app/Rah/GhostNet.cs");
 			Ok("ghost wiring: quota/countries static, branch + warp-through-ghost, settings rows",
-				gnet2.Contains("internal static async Task<(long Used, long Total, string Text)?> QuotaAsync(int uplinkPort, CancellationToken ct)")
-				&& gnet2.Contains("CountriesAsync(int uplinkPort, CancellationToken ct)")
-				&& gnet2.Contains("string pref = Methods.GhostTransport;") && gnet2.Contains("GhostPlan.NextPick(servers, countryOverride ?? Methods.GhostCountry, pref, tried,")
+				p1gnet.Contains("internal static async Task<(long Used, long Total, string Text)?> QuotaAsync(int uplinkPort, CancellationToken ct)")
+				&& p1gnet.Contains("CountriesAsync(int uplinkPort, CancellationToken ct)")
+				&& p1gnet.Contains("string pref = Methods.GhostTransport;") && p1gnet.Contains("GhostPlan.NextPick(servers, countryOverride ?? Methods.GhostCountry, pref, tried,")
 				&& eng.Contains("if (GhostBranch) GhostUp = new Candidate(name + \"-xray\", port, helperPort);")
 				&& eng.Contains("if (it.GhostPort > 0) c.GhostUp = new Candidate(it.Name + \"-xray\", it.GhostPort, 0);")
 				&& eng.Contains("await GhostUp.RunGhostAsync(ct)") && eng.Contains("PrepareGhostAsync(ct)")
@@ -1157,15 +1157,15 @@ namespace Rah
 			}
 
 			{ // debug P1 wiring asserts
-				string gnet2 = Src(root, "src/app/Rah/GhostNet.cs"), fnet2 = Src(root, "src/app/Rah/FenixNet.cs"), wgs2 = Src(root, "src/app/Rah/WgStore.cs"), meth2 = Src(root, "src/app/Rah/Methods.cs");
+				string p1gnet = Src(root, "src/app/Rah/GhostNet.cs"), p1fnet = Src(root, "src/app/Rah/FenixNet.cs"), p1wgs = Src(root, "src/app/Rah/WgStore.cs"), p1meth = Src(root, "src/app/Rah/Methods.cs");
 				Ok("p1: ghost api cancel closes socket; fenix servers cancellable; free final bounded; fenix renew survives; log file fallback; store/settings errors surfaced",
-					gnet2.Contains("using var reg = t.Register(() => { try { tcp.Close(); }")
-					&& fnet2.Contains("h.GetAsync(FenixPlan.ServerList, ct)")
+					p1gnet.Contains("using var reg = t.Register(() => { try { tcp.Close(); }")
+					&& p1fnet.Contains("h.GetAsync(FenixPlan.ServerList, ct)")
 					&& eng.Contains("budget.TotalMs / 1000.0 + 30") && !eng.Contains("while (sw.Elapsed.TotalSeconds < 180)")
 					&& eng.Contains("حلقهٔ تمدید بلیت خطا داد")
 					&& form.Contains("closing/disposed must not lose teardown logs")
-					&& wgs2.Contains("LastStoreError") && wgs2.Contains("return -2")
-					&& meth2.Contains("LastSettingsError") && meth2.Contains("internal static bool Save()"));
+					&& p1wgs.Contains("LastStoreError") && p1wgs.Contains("return -2")
+					&& p1meth.Contains("LastSettingsError") && p1meth.Contains("internal static bool Save()"));
 			}
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
 			return fail == 0 ? 0 : 1;
