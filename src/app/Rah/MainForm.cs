@@ -200,6 +200,10 @@ internal sealed class MainForm : Form
 	// v0.10.6: فقط یک جریان اتصال/مسابقه/ترمیم در هر لحظه (ماشین حالت سریالی). درخواست تازه جریان قبلی را لغو می‌کند
 	// و تا پاک‌سازی کامل آن (موتورها، پورت‌ها، sing-box) صبر می‌کند؛ بعد شروع می‌شود.
 	readonly SemaphoreSlim flowGate = new(1, 1);
+	// Manual-connect gate (batch 2): ONLY the power-button connect entry takes it, so a double-click race cannot
+	// start two manual connects. Cancel/disconnect, method switch (PickMethod) and internal recovery/reconnect
+	// (Reconnect, Watchdog, ConnectionDropped) never take it and are never blocked by it.
+	static int _manualConnect;
 	CancellationTokenSource flowCts; int flowGen, connGen; string connUplink;
 	bool irDirect = true;
 	// نگهبان اتصال
@@ -1183,8 +1187,9 @@ internal sealed class MainForm : Form
 		// Batch 1 (Android parity): a sign-in / bridge method that is not set up never starts a race (it would only end in E187 / E180 / E171)
 		var gate = Gate();
 		if (gate != null) { wantConnected = false; Log(gate); ShowError(gate); SyncOrbit(); return; }
-		wantConnected = true;
-		await Exclusive(ct => ConnectLoop(false, ct));
+		if (System.Threading.Interlocked.Exchange(ref _manualConnect, 1) != 0) return; // manual attempt already in flight
+		try { wantConnected = true; await Exclusive(ct => ConnectLoop(false, ct)); }
+		finally { System.Threading.Volatile.Write(ref _manualConnect, 0); }
 	}
 
 	Task DisconnectAsync() => Exclusive(ct => TeardownAsync(quiet: false));

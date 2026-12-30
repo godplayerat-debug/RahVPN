@@ -187,7 +187,7 @@ func googleScanSize(o hybridOpts) (keep, conc, samples int) {
 }
 
 func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) int {
-	st.mode.Store("hybrid")
+	st.routing.Store("hybrid")
 	var gsrv *socksServer
 	if o.googleListen != "" {
 		var err error

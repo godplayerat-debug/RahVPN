@@ -2211,6 +2211,18 @@
    "file": "gnet",
    "find": "if (!GhostPlan.ConnectAttemptAllowed(loopSw.ElapsedMilliseconds))",
    "replace": "if (false)"
+  },
+  {
+   "name": "wg-blob-hook-gone",
+   "file": "wgforms",
+   "find": "await cw.AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs);",
+   "replace": ""
+  },
+  {
+   "name": "wg-blob-import-gone",
+   "file": "wgforms",
+   "find": "cw.WebMessageReceived += OnWebMessage;",
+   "replace": ""
   }
  ]
 }

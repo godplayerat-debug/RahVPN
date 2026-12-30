@@ -3,7 +3,9 @@
   "tc": "src/app/Rah/TunCheck.cs",
   "eng": "src/app/Rah/Engines.cs",
   "sb": "src/app/Rah/SingBoxConfig.cs",
-  "nw": "src/app/Rah/NetWatch.cs"
+  "nw": "src/app/Rah/NetWatch.cs",
+  "mf": "src/app/Rah/MainForm.cs",
+  "meth": "src/app/Rah/Methods.cs"
  },
  "props": {
   "tc": "TunCheckSrc"
@@ -278,6 +280,18 @@
    "file": "nw",
    "find": "ok = gw && addr && !ForeignVpn.IsForeign(n.Name, n.Description, n.NetworkInterfaceType.ToString(), true, addr);",
    "replace": "ok = gw && addr;"
+  },
+  {
+   "name": "batch2-route-not-concurrent",
+   "file": "meth",
+   "find": "System.Collections.Concurrent.ConcurrentDictionary<string, string> route",
+   "replace": "Dictionary<string, string> route"
+  },
+  {
+   "name": "batch2-manual-gate-gone",
+   "file": "mf",
+   "find": "if (System.Threading.Interlocked.Exchange(ref _manualConnect, 1) != 0) return;",
+   "replace": "if (false) return;"
   }
  ]
 }

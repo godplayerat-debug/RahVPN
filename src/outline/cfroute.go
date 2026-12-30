@@ -88,7 +88,7 @@ func frontStrategy(s string) string {
 
 // runCloudflareFront runs -mode cf until ctx ends. Exit codes: exitBadArgs, exitCiadpi.
 func runCloudflareFront(ctx context.Context, st *state, srv *socksServer, o cfFrontOpts) int {
-	st.mode.Store("cf")
+	st.routing.Store("cf")
 	if o.fallback == "" {
 		logf("RAH_NO_STRATEGY -mode cf needs -cf-fallback (the chosen method's SOCKS5 address)")
 		return exitBadArgs

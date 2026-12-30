@@ -73,7 +73,8 @@ internal static class Methods
 		{ ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) };
 	/// <summary>کلیدهای کشور Psiphon هر بخش (کد دوحرفی؛ خالی = خودکار).</summary>
 	internal static readonly string[] RegionKeys = { "direct.region", "wg.region", "masque.region", "hybrid.warpRegion", "hybrid.directRegion" };
-	static readonly Dictionary<string, string> route = new();
+	// Written on the UI thread by SetRoute; read from engine/recovery callbacks via Route()/Region(). Must stay concurrent-safe (C7).
+	static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> route = new();
 	/// <summary>گزینهٔ یک بخش (پیش‌فرض: اولی = خودکار).</summary>
 	internal static string Route(string key)
 	{
@@ -82,7 +83,7 @@ internal static class Methods
 	}
 	/// <summary>کشور Psiphon یک بخش؛ null = خودکار.</summary>
 	internal static string Region(string key) => route.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
-	internal static void SetRoute(string key, string id) { if (string.IsNullOrEmpty(id)) route.Remove(key); else route[key] = id; }
+	internal static void SetRoute(string key, string id) { if (string.IsNullOrEmpty(id)) route.TryRemove(key, out _); else route[key] = id; }
 
 	/// <summary>راهبردهای ByeDPI؛ شناسه‌ها همان مقدار -direct-strategy موتور rah-outline است (src/outline/direct.go).</summary>
 	internal static readonly Opt[] DirectStrategies =
@@ -190,7 +191,7 @@ internal static class Methods
 		// quick-scan default would never reach existing users. Once (no «defaults=13» yet): full → quick; a full scan chosen after this sticks.
 		bool migrate = !defaults13;
 		if (migrate && sawFull) FullScan = ScanKind.Default;
-		foreach (var k in route.Keys.Where(k => k.StartsWith("outline.", StringComparison.Ordinal) || k.StartsWith("cf.", StringComparison.Ordinal)).ToList()) { route.Remove(k); legacyOutline = true; }
+		foreach (var k in route.Keys.Where(k => k.StartsWith("outline.", StringComparison.Ordinal) || k.StartsWith("cf.", StringComparison.Ordinal)).ToList()) { route.TryRemove(k, out _); legacyOutline = true; }
 		return legacyOutline || migrate;
 	}
 	internal const string DefaultsKey = "defaults", DefaultsVersion = "13";

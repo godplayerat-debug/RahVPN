@@ -47,9 +47,12 @@ func logf(format string, a ...any) {
 }
 
 // engine state shown by the stats endpoint (SOCKS CONNECT to rah-stats.invalid:1).
+// Field validity by routing: always = ready/routing/selected/conns/open/dialer;
+// direct/hybrid = dead, waitChild; nat64 = gw, nat64; hybrid/cf = extra.
+// Read a mode-owned field only on the path that writes it.
 type state struct {
 	ready     atomic.Bool
-	mode      atomic.Value // "nat64" | "direct"
+	routing   atomic.Value // "starting" | "nat64" | "direct" | "hybrid" | "cf"
 	gw        func() string
 	selected  atomic.Value // "direct=… dns=doh" / "hybrid=1" / "cf=1"
 	conns     atomic.Int64 // CONNECTs served so far (cumulative)
@@ -67,7 +70,7 @@ func (s *state) line() string {
 		gw = s.gw()
 	}
 	sel, _ := s.selected.Load().(string)
-	mode, _ := s.mode.Load().(string)
+	mode, _ := s.routing.Load().(string)
 	r := 0
 	if s.ready.Load() {
 		r = 1
@@ -127,7 +130,7 @@ func main() {
 	}
 
 	st := &state{}
-	st.mode.Store("starting")
+	st.routing.Store("starting")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -185,17 +188,17 @@ func main() {
 			}
 			nat = &nat64Dialer{gws: ok}
 			st.nat64, st.gw = true, nat.Active
-			st.mode.Store("nat64")
+			st.routing.Store("nat64")
 			logf("RAH_MODE nat64 gateways=%s", strings.Join(names, ","))
 		} else if *fallbackDirect {
-			st.mode.Store("direct")
+			st.routing.Store("direct")
 			logf("RAH_NAT64_DOWN no NAT64 gateway answered; running the strategies directly (IP will not change)")
 		} else {
 			logf("RAH_NAT64_DOWN no NAT64 gateway answered")
 			os.Exit(exitNat64Down)
 		}
 	} else {
-		st.mode.Store("direct")
+		st.routing.Store("direct")
 		logf("RAH_MODE direct (no IPv6/NAT64: the destination sees your own IP)")
 	}
 

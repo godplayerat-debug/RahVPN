@@ -573,8 +573,11 @@ namespace Rah { static class P {
 			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
 			Is("candidate list uses RahBranches (Direct only, no outline-* candidates)", engSrc.Contains("RoutePlan.RahBranches(sel, m == Mode.Auto, v6, hasPs)") && !engSrc.Contains("outline-pure") && !engSrc.Contains("Mode.Outline"));
 			Is("REPRO ByeDPI over NAT64/Psiphon is not titled «اتصال مستقیم»", engSrc.Contains("Pure ? \"اتصال مستقیم\" : \"ByeDPI\""));
-			string mf2 = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"));
+			string mf2 = Src("src/app/Rah/MainForm.cs");
 			Is("Direct UI offers the Direct exit options and saves the choice (no Outline options)", mf2.Contains("Sel(optBranch, Methods.DirectModeBranches, Methods.DirectBranch);") && mf2.Contains("Methods.DirectBranch = b;") && !mf2.Contains("Methods.Branches") && !mf2.Contains("optDns"));
+			string meth2 = Src("src/app/Rah/Methods.cs");
+			Is("batch2: route dictionary concurrent-safe, TryRemove only", meth2.Contains("ConcurrentDictionary<string, string> route") && meth2.Contains("route.TryRemove(key, out _)") && !meth2.Contains("route.Remove("));
+			Is("batch2: manual-connect gate only in Toggle, recovery/switch ungated", mf2.Contains("Interlocked.Exchange(ref _manualConnect, 1)") && mf2.Contains("Volatile.Write(ref _manualConnect, 0)") && mf2.Split(new[] { "_manualConnect" }, StringSplitOptions.None).Length == 4);
 		}
 
 		Console.WriteLine("── DropDiag: never blocks the watchdog/UI thread (GUI test hang in 9d104df) ──");

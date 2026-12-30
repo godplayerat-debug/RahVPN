@@ -92,7 +92,7 @@ func TestRelayHalfCloseKeepsAnswer(t *testing.T) {
 // the stats line reports connections relaying right now (open=) next to the cumulative conns=
 func TestStatsOpenConnections(t *testing.T) {
 	st := &state{}
-	st.mode.Store("direct")
+	st.routing.Store("direct")
 	st.open.Add(2)
 	st.conns.Add(5)
 	l := st.line()

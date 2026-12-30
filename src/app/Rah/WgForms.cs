@@ -19,7 +19,8 @@ namespace Rah;
 /// by itself, back to the app ready to connect (item 2 — no manual file/paste import section exists). Only the provider's hosts load
 /// in the window (WgConfig.OfficialUrl); any other link opens in the user's own browser, and a Google/Apple sign-in (blocked by
 /// Google/Apple inside embedded views) is refused with WgConfig.SocialText plus the «مرورگر خارجی» button — no UA is spoofed, no
-/// script is injected, no request is made by RahVPN, no header is changed, password autosave/autofill are off. No WebView2 runtime →
+/// request is made by RahVPN; the only injected script (BlobHookJs) reads the text of a blob/data .conf the user
+/// themselves clicks Download on, because such downloads may never reach DownloadStarting — it never reads passwords or page content, no header is changed, password autosave/autofill are off. No WebView2 runtime →
 /// the site opens in the user's browser, where a download cannot be handed back automatically; that is said plainly in the log.
 /// </summary>
 internal static class WgForms
@@ -51,7 +52,7 @@ internal sealed class WgSiteForm : Form
 {
 	static readonly Dictionary<string, WgSiteForm> open = new();
 	readonly WgConfig.Source src; readonly Action<int, string> imported; readonly Action<string> log;
-	readonly WebView2 web; readonly Label status;
+	readonly WebView2 web; readonly Label status; bool _imported;
 
 	internal WgSiteForm(WgConfig.Source s, Action<int, string> imported, Action<string> log)
 	{
@@ -95,11 +96,15 @@ internal sealed class WgSiteForm : Form
 			{
 				e.Handled = true;
 				if (WgConfig.SocialBlocked(e.Uri)) Say(WgConfig.SocialText(src));
+				else if (e.Uri != null && (e.Uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
+					log?.Invoke(src.Title + ": دانلود blob/data در پنجرهٔ جدید؛ از راه هوک دانلود گرفته می‌شود");
 				else if (WgConfig.OfficialUrl(src, e.Uri)) cw.Navigate(e.Uri); else External(e.Uri);
 			};
 			cw.NavigationCompleted += (o, e) => Say(e.IsSuccess ? "سایت رسمی باز است؛ بعد از ورود، در سازندهٔ کانفیگ WireGuard دانلود را بزنید"
 				: "سایت باز نشد (" + e.WebErrorStatus + ")؛ اگر فیلتر است اول RahVPN را با روش دیگری وصل کنید");
 			cw.DownloadStarting += OnDownload;
+			cw.WebMessageReceived += OnWebMessage;
+			await cw.AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs);
 			cw.Navigate(src.GeneratorUrl);
 		}
 		catch (Exception ex)
@@ -122,6 +127,7 @@ internal sealed class WgSiteForm : Form
 	{
 		var op = e.DownloadOperation;
 		string name = Path.GetFileName(e.ResultFilePath ?? "") ?? "";
+		log?.Invoke(src.Title + ": wg dl start name='" + name + "' bytes=" + (op.TotalBytesToReceive?.ToString() ?? "?"));
 		if (!WgConfig.DownloadSizeOk(op.TotalBytesToReceive)) { e.Cancel = true; Say("این فایل کانفیگ WireGuard نیست (بزرگ‌تر از ۲۵۶ کیلوبایت)"); return; }
 		Say("دانلود کانفیگ شروع شد؛ خودش گرفته و ذخیره می‌شود…");
 		log?.Invoke(src.Title + ": دانلود کانفیگ در پنجرهٔ سایت رسمی شروع شد (" + name + ")");
@@ -145,5 +151,57 @@ internal sealed class WgSiteForm : Form
 			catch (Exception ex) { Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); log?.Invoke(src.Title + ": کانفیگ ذخیره نشد: " + ex.GetType().Name); }
 			finally { try { File.Delete(tmp); } catch { } }
 		};
+	}
+
+	// Proton's generator may build the .conf client-side: a blob/data download can bypass DownloadStarting entirely.
+	// This hook only forwards the text of a download link the user clicks; no passwords, no page scraping.
+	const string BlobHookJs = @"(() => {
+  if (window.__rahWgHook) return; window.__rahWgHook = true;
+  const mk = URL.createObjectURL.bind(URL), blobs = {};
+  URL.createObjectURL = b => { const u = mk(b); try { blobs[u] = b; } catch (e) {} return u; };
+  document.addEventListener('click', ev => {
+    const t = ev.target;
+    const a = t && t.closest ? t.closest('a[download], a[href^=""blob:""], a[href^=""data:""]') : null;
+    if (!a) return;
+    const href = a.getAttribute('href') || '', nm = a.getAttribute('download') || '';
+    const send = txt => window.chrome.webview.postMessage(JSON.stringify({ kind: 'rah-wg-conf', name: nm, text: txt }));
+    const b = blobs[href];
+    if (b) b.text().then(send).catch(() => {});
+    else if (href.startsWith('data:')) { try { send(decodeURIComponent(href.split(',').slice(1).join(',') || '')); } catch (e) {} }
+  }, true);
+})();";
+
+	void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+	{
+		string raw;
+		try { raw = e.TryGetWebMessageAsString(); } catch { return; }
+		if (string.IsNullOrEmpty(raw) || !raw.StartsWith("{\"kind\":\"rah-wg-conf\"")) return;
+		try
+		{
+			using var doc = System.Text.Json.JsonDocument.Parse(raw);
+			var r = doc.RootElement;
+			string name = r.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+			string text = r.TryGetProperty("text", out var tEl) ? tEl.GetString() ?? "" : "";
+			log?.Invoke(src.Title + ": wg blob capture name='" + name + "' chars=" + text.Length);
+			if (text.Length > 0 && WgConfig.ImportSizeOk(Encoding.UTF8.GetByteCount(text))) ImportAndClose(name, text);
+			else { Say("این فایل کانفیگ WireGuard نیست"); log?.Invoke(src.Title + ": wg blob capture rejected (size)"); }
+		}
+		catch (Exception ex) { Say("خواندن کانفیگ ناموفق بود: " + ex.GetType().Name); log?.Invoke(src.Title + ": wg blob capture failed: " + ex.GetType().Name); }
+	}
+
+	/// <summary>One import path for DownloadStarting and blob capture; auto-return only on a verified save.</summary>
+	void ImportAndClose(string name, string text)
+	{
+		if (_imported) return;
+		try
+		{
+			var imp = new WgConfig.Import(text, name, fetchedAtSec: WgStore.Now);
+			int n = WgStore.Add(src, new[] { imp });
+			string line = WgConfig.ImportedText(src, n, n < 0 ? WgConfig.FirstProblem(src, new[] { imp }) : null);
+			Say(line); log?.Invoke(line); imported?.Invoke(n, line);
+			if (n >= 0) { _imported = true; Close(); } // item 2: config captured → back to the app by itself, ready to connect
+			else log?.Invoke(src.Title + ": wg import rejected: " + line);
+		}
+		catch (Exception ex) { Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); log?.Invoke(src.Title + ": wg save failed: " + ex.GetType().Name); }
 	}
 }
