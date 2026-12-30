@@ -272,6 +272,7 @@ object GhostNet {
      * log. Blocking network work.
      */
     fun connectConfig(ctx: Context, uplinkPort: Int, port: Int = PORT, countryOverride: String? = null): String? {
+        val connectStart = System.currentTimeMillis()
         lastErrorCode = null; lastError = null
         val pref = transport(ctx)
         val uplink = GhostPlan.apiUplinkFor(pref, uplinkPort)       // API: intermediate when available
@@ -360,6 +361,10 @@ object GhostNet {
             val tried = HashSet<String>()
             val now = nowSec(); lastServerId = 0
             repeat(4) {
+                if (!GhostPlan.connectAttemptAllowed(System.currentTimeMillis() - connectStart)) {
+                    State.log("⚠ Ghostunnel: بودجهٔ کلی اتصال (${GhostPlan.CONNECT_BUDGET_MS / 1000} ثانیه) تمام شد؛ تلاش تازه شروع نمی‌شود")
+                    return@repeat
+                }
                 val pick = GhostPlan.nextPick(servers, pickCountry, transport(ctx), tried) { dead.isDead(it, now) } ?: return@repeat
                 tried.add(GhostPlan.tryKey(pick.server, pick.transport))
                 val a = attempt(pick)

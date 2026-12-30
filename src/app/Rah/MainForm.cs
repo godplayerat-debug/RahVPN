@@ -803,7 +803,7 @@ internal sealed class MainForm : Form
 		pinging = true;
 		int ms;
 		try { ms = await Latency.MeasureAsync(gen, url: PingUrl()); }
-		finally { if (gen == connGen) pinging = false; }
+		finally { pinging = false; } // unconditional: a gen change mid-measure must not wedge pinging=true forever (UI guarded below)
 		if (gen != connGen || tunnel == null || busy) return;
 		ShowPing(ms);
 		if (latWatch.Sample(ms) is string hl) TelClient.Report(hl, null, -1, ms); // 0.11.7: E317

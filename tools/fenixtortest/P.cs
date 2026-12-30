@@ -494,8 +494,8 @@ namespace Rah
 			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*(apiUp|uplinkPort)\\b").Count == 3 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
 				&& gnet.Contains("int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);")
 				&& gnet.Contains("if (!uplinkReady && direct && apiUp > 0)") && gnet.Contains("apiUp = 0; uplinkReady = true;") && !gnet.Contains("TransportUnsupported")
-				&& gnet.Contains("CallAsync(\"POST\", \"/v1/tunnels\", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, ct)") && gnet.Contains("var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);")
-				&& gnet.Contains("var tok = await FreshAsync(apiUp, ct);")
+				&& gnet.Contains("CallAsync(\"POST\", \"/v1/tunnels\", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, bct)") && gnet.Contains("var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);")
+				&& gnet.Contains("var tok = await FreshAsync(apiUp, bct);")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
 			// پاسخ SOCKS5 واسط: طول نشانی مقصد بر اساس atyp (IPv4=4، نام=طول+نام، IPv6=16) و بعد ۲ بایت پورت خوانده می‌شود
 			Ok("ghost socks reply atyp lengths", gnet.Contains("int addr = buf[3] == 1 ? 4 : buf[3] == 4 ? 16 : buf[3] == 3 ? -1 : throw new IOException(\"socks atyp\");")
@@ -682,7 +682,7 @@ namespace Rah
 				&& !GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("جواب نداد"));
 			{
 				string gnetW = Src(Root(), "src/app/Rah/GhostNet.cs");
-				int iWait = gnetW.IndexOf("await WaitUplinkReadyAsync(apiUp, log, ct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, ct)");
+				int iWait = gnetW.IndexOf("await WaitUplinkReadyAsync(apiUp, log, bct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, bct)");
 				Ok("ghost wiring: uplink readiness is proven before the first API call (token refresh included)",
 					iWait > 0 && iFresh > iWait && gnetW.Contains("ProbeMsAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct)"));
 			}
@@ -771,13 +771,20 @@ namespace Rah
 				&& GhostPlan.ProbeBudgetMs >= GhostPlan.ProbeTimeoutMs && GhostPlan.ProbeBudgetMs <= 5000
 				&& GhostPlan.UplinkProbeTimeoutMs == 4000 && GhostPlan.UplinkWaitBudgetMs == 20000
 				&& GhostPlan.UplinkWaitDelaysMs.Sum() + GhostPlan.UplinkWaitDelaysMs.Length * GhostPlan.UplinkProbeTimeoutMs <= GhostPlan.UplinkWaitBudgetMs);
+			Ok("ghost connect budget: 45 s total cap, attempt allowed strictly inside it, wiring + linked token",
+				GhostPlan.ConnectBudgetMs == 45000 && GhostPlan.ConnectAttemptAllowed(0) && GhostPlan.ConnectAttemptAllowed(44999)
+				&& !GhostPlan.ConnectAttemptAllowed(45000) && !GhostPlan.ConnectAttemptAllowed(70000)
+				&& gnet.Contains("GhostPlan.ConnectAttemptAllowed(connectSw.ElapsedMilliseconds)")
+				&& gnet.Contains("budgetCts.CancelAfter(GhostPlan.ConnectBudgetMs)"));
+			Ok("pinging never wedges: finally clears it unconditionally, gen guard only for UI",
+				Src(root, "src/app/Rah/MainForm.cs").Contains("finally { pinging = false; }"));
 			Ok("ghost probe wait: stops at first hit + grace or budget, never before a measurement on a slow path",
 				!GhostPlan.ProbeWaitDone(0, 3, 3000, -1) && !GhostPlan.ProbeWaitDone(1, 3, 3000, 2900)
 				&& GhostPlan.ProbeWaitDone(1, 3, 3900, 2900) && GhostPlan.ProbeWaitDone(3, 3, 500, 400)
 				&& GhostPlan.ProbeWaitDone(0, 3, GhostPlan.ProbeBudgetMs, -1) && GhostPlan.ProbeWaitDone(0, 0, 0, -1)
 				&& gnet.Contains("GhostPlan.ProbeWaitDone(measured, cands.Count, sw.ElapsedMilliseconds, firstMs)"));
 			Ok("ghost probe wiring: measured before any tunnel, through the tunnel's path, TLS round trip, bounded, title shows ms",
-					gnet.Contains("await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);")
+					gnet.Contains("await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, bct);")
 					&& gnet.IndexOf("await ProbeHostsAsync(servers") < gnet.IndexOf("CallAsync(\"POST\", \"/v1/tunnels\"")
 					&& gnet.Contains("GhostPlan.ProbeCandidates(servers, cc, transportPref)") && gnet.Contains("s.Host.Length > 0 && s.LatencyMs == null")
 					&& gnet.Contains("await ssl.AuthenticateAsClientAsync(host);") && gnet.Contains("budget.CancelAfter(GhostPlan.ProbeBudgetMs);")

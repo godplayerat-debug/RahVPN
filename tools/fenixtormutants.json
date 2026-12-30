@@ -1273,7 +1273,7 @@
   {
    "name": "ghost-probe-skipped",
    "file": "gnet",
-   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);",
+   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, bct);",
    "replace": ""
   },
   {
@@ -1813,8 +1813,8 @@
   {
    "name": "b3-gnet-probe-wrong-path",
    "file": "gnet",
-   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);",
-   "replace": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, apiUp, log, ct);"
+   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, bct);",
+   "replace": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, apiUp, log, bct);"
   },
   {
    "name": "b3-eng-direct-skips-uplinks-again",
@@ -2193,6 +2193,24 @@
    "file": "gnet",
    "find": "apiUp = 0; uplinkReady = true;",
    "replace": "uplinkReady = false;"
+  },
+  {
+   "name": "pinging-wedged",
+   "file": "mf",
+   "find": "finally { pinging = false; }",
+   "replace": "finally { if (gen == connGen) pinging = false; }"
+  },
+  {
+   "name": "ghost-connect-budget-removed",
+   "file": "ghost",
+   "find": "internal static bool ConnectAttemptAllowed(long elapsedMs) => elapsedMs < ConnectBudgetMs;",
+   "replace": "internal static bool ConnectAttemptAllowed(long elapsedMs) => true;"
+  },
+  {
+   "name": "ghost-connect-budget-unwired",
+   "file": "gnet",
+   "find": "if (!GhostPlan.ConnectAttemptAllowed(connectSw.ElapsedMilliseconds))",
+   "replace": "if (false)"
   }
  ]
 }

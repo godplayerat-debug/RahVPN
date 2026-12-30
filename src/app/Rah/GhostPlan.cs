@@ -358,6 +358,11 @@ internal static class GhostPlan
 	/// <summary>Stop waiting for server probes: all measured, or first measurement + grace elapsed, or budget elapsed. firstMs &lt; 0 = none yet.</summary>
 	internal static bool ProbeWaitDone(int measured, int total, long elapsedMs, long firstMs) =>
 		total <= 0 || measured >= total || elapsedMs >= ProbeBudgetMs || (measured > 0 && firstMs >= 0 && elapsedMs - firstMs >= ProbeGraceMs);
+	/// <summary>Overall Ghost connect wall-clock budget (field 2026-12-30 warp-via-ghost ~70 s stall: 4 tunnel attempts x 30 s
+	/// per-call timeout, no total cap). Per-call deadlines are unchanged (slow networks); only the total is capped, checked
+	/// before each attempt and enforced with a linked token.</summary>
+	internal const int ConnectBudgetMs = 45000;
+	internal static bool ConnectAttemptAllowed(long elapsedMs) => elapsedMs < ConnectBudgetMs;
 
 	/// <summary>
 	/// Bounded probe set spread across regions, so measured-latency-first can find a far-but-fast server: already-measured servers first,

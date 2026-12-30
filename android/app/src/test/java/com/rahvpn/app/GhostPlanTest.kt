@@ -92,6 +92,8 @@ class GhostPlanTest {
         assertFalse(GhostPlan.probeWaitDone(0, 3, 3000, -1)); assertFalse(GhostPlan.probeWaitDone(1, 3, 3000, 2900))
         assertTrue(GhostPlan.probeWaitDone(1, 3, 3900, 2900)); assertTrue(GhostPlan.probeWaitDone(3, 3, 500, 400))
         assertTrue(GhostPlan.probeWaitDone(0, 3, GhostPlan.PROBE_BUDGET_MS.toLong(), -1))
+        assertEquals(45000, GhostPlan.CONNECT_BUDGET_MS)
+        assertTrue(GhostPlan.connectAttemptAllowed(44999)); assertFalse(GhostPlan.connectAttemptAllowed(45000))
         val notReady = GhostPlan.uplinkNotReadyText(10886, 4, 13500)
         assertTrue(notReady.contains("10886")); assertTrue(notReady.contains("API"))
         assertNotEquals(GhostPlan.apiDownText(direct = false, hasUplink = true), notReady)

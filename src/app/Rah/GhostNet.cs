@@ -308,12 +308,16 @@ internal static class GhostNet
 	internal static async Task<(string Cfg, string Title, string Code, string PeerExclude)> ConnectAsync(int uplinkPort, IProgress<string> log, CancellationToken ct, int port = GhostPlan.Port, string countryOverride = null)
 	{
 		string pref = Methods.GhostTransport;
+		var connectSw = System.Diagnostics.Stopwatch.StartNew();
+		using var budgetCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		budgetCts.CancelAfter(GhostPlan.ConnectBudgetMs);
+		var bct = budgetCts.Token; // overall cap only; per-call 30 s deadlines unchanged
 		bool direct = GhostPlan.IsDirect(pref);
 		int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);
 		try
 		{
 			if (!SignedIn) return (null, null, GhostPlan.LoginNeeded, null);
-			var (uplinkReady, uplinkWhy) = await WaitUplinkReadyAsync(apiUp, log, ct);
+			var (uplinkReady, uplinkWhy) = await WaitUplinkReadyAsync(apiUp, log, bct);
 			if (!uplinkReady && direct && apiUp > 0)
 			{
 				// REALITY-direct, intermediate (e.g. ByeDPI) not carrying data: the tunnel is direct anyway, so try the API direct once
@@ -322,7 +326,7 @@ internal static class GhostNet
 				apiUp = 0; uplinkReady = true;
 			}
 			if (!uplinkReady) { log?.Report("⚠ Ghostunnel: " + Err.Note(GhostPlan.ApiDown, uplinkWhy)); return (null, null, GhostPlan.ApiDown, null); }
-			var tok = await FreshAsync(apiUp, ct);
+			var tok = await FreshAsync(apiUp, bct);
 			if (tok == null) return (null, null, GhostPlan.LoginNeeded, null);
 			// Batch 3 (Android d72f5f2): the fresh list first; the cached one only when the API cannot be reached (REALITY-direct with no intermediate,
 			// filtered / timed-out call) — the log then says which path failed and the full exception, never a bare type name
@@ -331,8 +335,8 @@ internal static class GhostNet
 			int sst; string sb;
 			try
 			{
-				(sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, apiUp, ct);
-				if (sst == 401) { tok = await FreshAsync(apiUp, ct); if (tok != null) (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, apiUp, ct); }
+				(sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, apiUp, bct);
+				if (sst == 401) { tok = await FreshAsync(apiUp, bct); if (tok != null) (sst, sb) = await CallAsync("GET", "/v1/servers?country=IR", null, tok.Access, apiUp, bct); }
 			}
 			catch (Exception e) when (!(e is OperationCanceledException))
 			{
@@ -365,12 +369,14 @@ internal static class GhostNet
 			});
 			// Batch 1 (Android parity): fastest = measured latency first, then nearest region, load last — measured before any tunnel, on the path
 			// the tunnel data will take (direct in REALITY-direct)
-			await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);
+			log?.Report($"Ghostunnel: مرحلهٔ پروب پینگ ({connectSw.ElapsedMilliseconds / 1000} ثانیه از شروع)…");
+			await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, bct);
 			var tried = new System.Collections.Generic.HashSet<string>();
 			long nowSec = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 			LastServerId = 0;
 			for (int attempt = 0; attempt < 4; attempt++)
 			{
+				if (!GhostPlan.ConnectAttemptAllowed(connectSw.ElapsedMilliseconds)) { log?.Report($"⚠ Ghostunnel: بودجهٔ کلی اتصال ({GhostPlan.ConnectBudgetMs / 1000} ثانیه) تمام شد؛ تلاش تازه شروع نمی‌شود"); break; }
 				// items 5 / 7: next untried pair, servers that failed this session last (was: the same server/transport four times)
 				var (srv, transport) = GhostPlan.NextPick(servers, countryOverride ?? Methods.GhostCountry, pref, tried, id => Dead.IsDead(id, nowSec));
 				if (srv == null) break;
@@ -378,8 +384,8 @@ internal static class GhostNet
 				if (Dead.IsDead(srv.Id, nowSec)) log?.Report($"Ghostunnel: سرور سالم دیگری نماند؛ دوباره {srv.Name} (چند دقیقه پیش ناموفق بود)");
 				string priv = null, pub = null;
 				if (transport == "wireguard") { (priv, pub) = GhostPlan.NewKeyPair(); }
-				log?.Report($"Ghostunnel: ساخت تونل {transport} روی {srv.Name} ({srv.Cc}) " + (tunUp > 0 ? "از داخل واسط…" : apiUp > 0 ? "مستقیم (API از واسط)…" : "مستقیم…"));
-				var (tst, tb) = await CallAsync("POST", "/v1/tunnels", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, ct);
+				log?.Report($"Ghostunnel: ساخت تونل {transport} روی {srv.Name} ({srv.Cc}) (تلاش {attempt + 1}، {connectSw.ElapsedMilliseconds / 1000} ثانیه از شروع) " + (tunUp > 0 ? "از داخل واسط…" : apiUp > 0 ? "مستقیم (API از واسط)…" : "مستقیم…"));
+				var (tst, tb) = await CallAsync("POST", "/v1/tunnels", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, bct);
 				if (tst != 201)
 				{
 					var code = GhostPlan.StatusError(tst, GhostPlan.ApiCode(tb));
@@ -396,6 +402,11 @@ internal static class GhostNet
 				if (cfg != null) LastServerId = srv.Id;
 				if (cfg != null) return (cfg, $"Ghostunnel {srv.Name} ({srv.Cc}) • {transport}" + (srv.LatencyMs != null ? $" • پینگ واقعی {srv.LatencyMs}ms" : " • پینگ واقعی اندازه‌گیری نشد"), null, GhostPlan.PeerExclude(tb));
 			}
+			return (null, null, GhostPlan.TransportDown, null);
+		}
+		catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+		{
+			log?.Report($"⚠ Ghostunnel: بودجهٔ کلی اتصال ({GhostPlan.ConnectBudgetMs / 1000} ثانیه) تمام شد");
 			return (null, null, GhostPlan.TransportDown, null);
 		}
 		catch (Exception e) when (!(e is OperationCanceledException))

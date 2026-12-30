@@ -80,6 +80,9 @@ object GhostPlan {
     const val PROBE_GRACE_MS = 1000
     fun probeWaitDone(measured: Int, total: Int, elapsedMs: Long, firstMs: Long): Boolean =
         total <= 0 || measured >= total || elapsedMs >= PROBE_BUDGET_MS || (measured > 0 && firstMs >= 0 && elapsedMs - firstMs >= PROBE_GRACE_MS)
+    // Overall Ghost connect budget (Windows parity, field warp-via-ghost ~70s stall): per-call 30s unchanged, total capped.
+    const val CONNECT_BUDGET_MS = 45000
+    fun connectAttemptAllowed(elapsedMs: Long): Boolean = elapsedMs < CONNECT_BUDGET_MS
 
     /** Precise E191 detail when the intermediate never became ready: port, attempts, elapsed, no API call made. */
     fun uplinkNotReadyText(port: Int, attempts: Int, elapsedMs: Long): String =

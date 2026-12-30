@@ -35,6 +35,7 @@ mut ghost-uplink-wait-flat "$G" 's/val UPLINK_WAIT_DELAYS_MS = intArrayOf(0, 500
 mut ghost-uplink-wait-unbounded "$G" 's/const val UPLINK_PROBE_TIMEOUT_MS = 4000/const val UPLINK_PROBE_TIMEOUT_MS = 30000/' 'UPLINK_PROBE_TIMEOUT_MS = 30000' GhostPlanTest
 mut ghost-probe-too-short "$G" 's/const val PROBE_TIMEOUT_MS = 4000/const val PROBE_TIMEOUT_MS = 1200/' 'PROBE_TIMEOUT_MS = 1200' GhostPlanTest
 mut ghost-probe-wait-early "$G" 's/const val PROBE_GRACE_MS = 1000/const val PROBE_GRACE_MS = 0/' 'PROBE_GRACE_MS = 0' GhostPlanTest
+mut ghost-connect-budget-removed "$G" 's/elapsedMs < CONNECT_BUDGET_MS/true/' 'connectAttemptAllowed(elapsedMs: Long): Boolean = true' GhostPlanTest
 mut ghost-uplink-probe-short "$G" 's/const val UPLINK_PROBE_TIMEOUT_MS = 4000/const val UPLINK_PROBE_TIMEOUT_MS = 2500/' 'UPLINK_PROBE_TIMEOUT_MS = 2500' GhostPlanTest
 mut outline-trace-cap-150 "$P" 's/fun outlineTraceCapSec(hybrid: Boolean) = if (hybrid) 150 else 180/fun outlineTraceCapSec(hybrid: Boolean) = 150/' 'fun outlineTraceCapSec(hybrid: Boolean) = 150' PlanTest
 mut outline-ready-cap-short "$P" 's/fun outlineReadyCapSec(hybrid: Boolean) = if (hybrid) 130 else 110/fun outlineReadyCapSec(hybrid: Boolean) = if (hybrid) 130 else 60/' 'else 60' PlanTest
