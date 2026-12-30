@@ -226,11 +226,11 @@ internal static class FenixNet
 		{
 			using var h = Http(15);
 			h.DefaultRequestHeaders.UserAgent.ParseAdd("RahVPN/" + MainForm.Version);
-			var js = await h.GetStringAsync(FenixPlan.ServerList);
+			using var resp = await h.GetAsync(FenixPlan.ServerList, ct); resp.EnsureSuccessStatusCode(); var js = await resp.Content.ReadAsStringAsync(); // debug P1: was uncancellable (net48: GetAsync+ct)
 			var l = FenixPlan.ParseServers(js);
 			if (l.Count > 0) { Directory.CreateDirectory(Dir); File.WriteAllText(cache, js); return l; }
 		}
-		catch (Exception e) when (!(e is OperationCanceledException)) { }
+		catch (Exception e) when (!(e is OperationCanceledException)) { LastErrorDetail = GhostPlan.ExceptionText(e); }
 		try { return File.Exists(cache) ? FenixPlan.ParseServers(File.ReadAllText(cache)) : new List<FenixPlan.Server>(); } catch { return new List<FenixPlan.Server>(); }
 	}
 

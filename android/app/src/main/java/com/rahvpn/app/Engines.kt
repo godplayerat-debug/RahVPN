@@ -34,23 +34,23 @@ class Trace(val ip: String, val loc: String, val colo: String, val warp: String)
             return Socket().use { s ->
                 // debug: soTimeout is per-read; shrink it to the remaining absolute budget before each stage
                 fun arm() { val left = deadline - System.currentTimeMillis(); if (left <= 0) throw java.net.SocketTimeoutException("trace deadline"); s.soTimeout = left.toInt() }
-                arm(); s.connect(InetSocketAddress("127.0.0.1", port), timeoutMs); arm()
+                arm(); s.connect(InetSocketAddress("127.0.0.1", port), (deadline - System.currentTimeMillis()).toInt().coerceAtLeast(1)); arm() // debug P1: connect gets remaining, not full timeout
                 val o = s.getOutputStream(); val i = DataInputStream(s.getInputStream()); val b = ByteArray(512)
-                o.write(byteArrayOf(5, 1, 0)); i.readFully(b, 0, 2)
+                o.write(byteArrayOf(5, 1, 0)); arm(); i.readFully(b, 0, 2)
                 if (b[1].toInt() != 0) return null
                 val host = "www.cloudflare.com".toByteArray()
                 o.write(byteArrayOf(5, 1, 0, 3, host.size.toByte()) + host + byteArrayOf(0, 80))
-                i.readFully(b, 0, 4)
+                arm(); i.readFully(b, 0, 4)
                 if (b[1].toInt() != 0) return null
                 val rest = when (b[3].toInt()) {
                     1 -> 6; 4 -> 18
-                    3 -> { i.readFully(b, 0, 1); (b[0].toInt() and 0xff) + 2 }
+                    3 -> { arm(); i.readFully(b, 0, 1); (b[0].toInt() and 0xff) + 2 }
                     else -> return null
                 }
-                i.readFully(b, 0, rest)
+                arm(); i.readFully(b, 0, rest)
                 arm(); o.write("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n".toByteArray())
                 val out = ByteArrayOutputStream()
-                while (out.size() < 8192) { val n = i.read(b); if (n <= 0) break; out.write(b, 0, n) }
+                while (out.size() < 8192) { arm(); val n = i.read(b); // debug P1: per-read soTimeout re-armed to absolute deadline if (n <= 0) break; out.write(b, 0, n) }
                 parse(out.toString("US-ASCII"))
             }
         } catch (e: Exception) { return null } }
@@ -301,7 +301,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             trace = r.trace ?: Trace.viaSocks(port, 7000)
             if (trace == null) { why = Err.note(Err.TorBootstrap, "Tor بالا آمد ولی آزمون خروجی جواب نداد"); return false }
             tookMs = System.currentTimeMillis() - t0; return true
-        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
     }
 
     /** فنیکس: کانفیگ xray از حساب واردشده (FenixNet)؛ null = ورود نیست/منقضی یا سهمیه/سرور جواب نداد. */
@@ -317,7 +317,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val r = XrayRunner(ctx, name, port, cfg); xray = r
             if (!r.run(Plan.runDeadlineSec(spec)) { cancelled }) { why = r.why; return false }
             trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
-        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
     }
 
     /**
@@ -368,7 +368,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             }
             if (!cancelled && why == null) why = Err.note(Err.FreeNoneWorked, title)
             return false
-        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
     }
 
     /**
@@ -401,20 +401,21 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             if (cfg == null) {
                 why = GhostNet.lastError ?: Err.note(Err.GhostApiDown, "تونل Ghostunnel ساخته نشد؛ ورود، سهمیه و کشور را بررسی کنید"); return false
             }
+            if (direct && chainUp != null) { chainUp?.dispose(); chainUp = null } // debug P1: REALITY-direct data is direct; dead uplink must not kill healthy tunnel (Windows parity)
             if (cancelled) return false
             notice = listOfNotNull(GhostNet.lastTitle, GhostNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
             stage = "Ghostunnel: اتصال نهایی"
             val r = XrayRunner(ctx, name, port, cfg); xray = r
             val left = Plan.runDeadlineSec(spec) - ((System.currentTimeMillis() - t0) / 1000).toInt()
             ghostServerId = GhostNet.lastServerId
-            if (!r.run(maxOf(left, 30)) { cancelled }) {
+            if (!r.run(maxOf(left, 10)) { cancelled }) { // debug P1: no fresh 30s past deadline
                 why = r.why
                 // items 5 / 7: the built tunnel carried nothing → not picked again for 10 min (next connect / auto fallback = next server)
                 if (!cancelled) GhostNet.markDead(ghostServerId, "تونل ساخته شد ولی جواب نداد")
                 return false
             }
             trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
-        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
     }
     /** Items 5 / 7: the Ghostunnel server this candidate's tunnel was built on (0 = none). */
     @Volatile var ghostServerId = 0
@@ -446,7 +447,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 return false
             }
             trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
-        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e"); return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
     }
 
     /**
@@ -504,7 +505,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 trace = t; tookMs = System.currentTimeMillis() - t0
                 return true
             }
-        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e") }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message }
         return false
     }
 
@@ -603,7 +604,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 trace = t; tookMs = System.currentTimeMillis() - t0; return true
             }
             if (!cancelled) why = "[${Err.RaceFailed}] Psiphon از داخل $method در ۱۸۰ ثانیه وصل نشد"
-        } catch (e: Exception) { why = e.message; Log.w("RahVPN", "$name: $e") }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message }
         return false
     }
 

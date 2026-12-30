@@ -484,6 +484,17 @@ class PlanTest {
         assertTrue(src.contains("else teardown(\"قطع شد\")"))
     }
 
+    /** debug P1 wiring: trace absolute deadline, ghost direct drops uplink, coded why. */
+    @Test fun p1BudgetWiring() {
+        val src = (java.io.File("src/main/java/com/rahvpn/app/Engines.kt").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/rahvpn/app/Engines.kt")).readText()
+        assertTrue(src.contains("arm(); val n = i.read(b)"))
+        assertTrue(src.contains("if (direct && chainUp != null)"))
+        assertTrue(src.contains("maxOf(left, 10)"))
+        assertTrue(src.contains("Err.note(Err.RaceFailed"))
+        assertFalse(src.contains("why = e.message"))
+    }
+
     /** P0 lifecycle: teardown off main (single-thread life executor), TUN prepare outside the monitor,
      *  teardown capture-under-monitor with the heavy closing outside it, serialized by teardownLock. */
     @Test fun lifecycleTeardownOffMainWiring() {

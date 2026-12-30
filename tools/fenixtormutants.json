@@ -2347,6 +2347,36 @@
    "file": "mf",
    "find": " (\"Veilora\", 13)",
    "replace": ""
+  },
+  {
+   "name": "p1-ghost-socket-close-gone",
+   "file": "gnet",
+   "find": "using var reg = t.Register(() => { try { tcp.Close(); } catch { } }); // debug P1: cancel/timeout must close socket, else dial/TLS hang past 30s",
+   "replace": ""
+  },
+  {
+   "name": "p1-fenix-servers-uncancellable",
+   "file": "fnet",
+   "find": "h.GetAsync(FenixPlan.ServerList, ct)",
+   "replace": "h.GetAsync(FenixPlan.ServerList)"
+  },
+  {
+   "name": "p1-free-final-180",
+   "file": "eng",
+   "find": "budget.TotalMs / 1000.0 + 30",
+   "replace": "180"
+  },
+  {
+   "name": "p1-wgstore-overwrite-corrupt",
+   "file": "wgstore",
+   "find": "if (LastStoreError != null) return -2;",
+   "replace": "if (false) return -2;"
+  },
+  {
+   "name": "p1-settings-silent",
+   "file": "meth",
+   "find": "internal static bool Save()",
+   "replace": "internal static bool SaveSilent()"
   }
  ]
 }

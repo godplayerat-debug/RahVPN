@@ -1156,6 +1156,17 @@ namespace Rah
 					&& !vforms.Contains("UseSystemPasswordChar") && !form.Contains("VeilImport") && !vforms.Contains("Paste"));
 			}
 
+			{ // debug P1 wiring asserts
+				string gnet2 = Src(root, "src/app/Rah/GhostNet.cs"), fnet2 = Src(root, "src/app/Rah/FenixNet.cs"), wgs2 = Src(root, "src/app/Rah/WgStore.cs"), meth2 = Src(root, "src/app/Rah/Methods.cs");
+				Ok("p1: ghost api cancel closes socket; fenix servers cancellable; free final bounded; fenix renew survives; log file fallback; store/settings errors surfaced",
+					gnet2.Contains("using var reg = t.Register(() => { try { tcp.Close(); }")
+					&& fnet2.Contains("h.GetAsync(FenixPlan.ServerList, ct)")
+					&& eng.Contains("budget.TotalMs / 1000.0 + 30") && !eng.Contains("while (sw.Elapsed.TotalSeconds < 180)")
+					&& eng.Contains("حلقهٔ تمدید بلیت خطا داد")
+					&& form.Contains("closing/disposed must not lose teardown logs")
+					&& wgs2.Contains("LastStoreError") && wgs2.Contains("return -2")
+					&& meth2.Contains("LastSettingsError") && meth2.Contains("internal static bool Save()"));
+			}
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
 			return fail == 0 ? 0 : 1;
 		}

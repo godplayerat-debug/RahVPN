@@ -103,6 +103,7 @@ internal static class GhostNet
 		cts.CancelAfter(TimeSpan.FromSeconds(30));
 		var t = cts.Token;
 		TcpClient tcp = new TcpClient();
+		using var reg = t.Register(() => { try { tcp.Close(); } catch { } }); // debug P1: cancel/timeout must close socket, else dial/TLS hang past 30s
 		try
 		{
 			await DialAsync(tcp, uri.Host, uri.Port, uplinkPort, t);

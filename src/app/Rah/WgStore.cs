@@ -32,6 +32,7 @@ internal static class WgStore
 	// small cache: the connect gate asks for the count on every settings refresh
 	static readonly Dictionary<string, (DateTime At, long Len, List<WgConfig.Import> Imports)> cache = new();
 
+	internal static string LastStoreError; // debug P1: corrupt/unreadable store is not "no configs"
 	internal static List<WgConfig.Import> LoadImports(WgConfig.Source s)
 	{
 		try
@@ -46,7 +47,7 @@ internal static class WgStore
 				return l.ToList();
 			}
 		}
-		catch { return new List<WgConfig.Import>(); }
+		catch (Exception e) { LastStoreError = s.Id + ": " + e.GetType().Name; return new List<WgConfig.Import>(); } // debug P1: caller must not overwrite on error
 	}
 
 	static void SaveImports(WgConfig.Source s, List<WgConfig.Import> imports)
@@ -71,7 +72,9 @@ internal static class WgStore
 		if (ok.Count == 0) return -1;
 		lock (fileLock)
 		{
-			var merged = WgConfig.MergeImports(s, LoadImports(s), ok);
+			LastStoreError = null; var existing = LoadImports(s);
+			if (LastStoreError != null) return -2; // debug P1: unreadable store kept untouched, never merged-over
+			var merged = WgConfig.MergeImports(s, existing, ok);
 			SaveImports(s, merged);
 			return merged.Count;
 		}

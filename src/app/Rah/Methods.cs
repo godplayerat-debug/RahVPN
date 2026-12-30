@@ -146,6 +146,7 @@ internal static class Methods
 
 	internal static Opt Find(Opt[] l, string id) => l.FirstOrDefault(o => o.Id == id) ?? l[0];
 
+	internal static string LastSettingsError; // debug P1: settings load/save failures were silent
 	internal static void Load()
 	{
 		try
@@ -153,7 +154,7 @@ internal static class Methods
 			if (!File.Exists(File_)) return;
 			if (Apply(File.ReadAllLines(File_))) Save();
 		}
-		catch { }
+		catch (Exception e) { LastSettingsError = "load: " + e.GetType().Name; }
 	}
 
 	/// <summary>سطرهای methods.txt را اعمال می‌کند (بدون دیسک؛ قابل آزمون در uitest). خروجی: کلید قدیمی دیده شد (باید دوباره ذخیره شود).</summary>
@@ -201,14 +202,15 @@ internal static class Methods
 	}
 	internal const string DefaultsKey = "defaults", DefaultsVersion = "13";
 
-	internal static void Save()
+	internal static bool Save()
 	{
 		try
 		{
 			Directory.CreateDirectory(Paths.Root);
 			File.WriteAllLines(File_, Lines());
+			LastSettingsError = null; return true;
 		}
-		catch { }
+		catch (Exception e) { LastSettingsError = "save: " + e.GetType().Name; return false; } // debug P1
 	}
 
 	/// <summary>محتوای methods.txt (بدون دیسک؛ قابل آزمون).</summary>

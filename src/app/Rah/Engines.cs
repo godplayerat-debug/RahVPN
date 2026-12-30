@@ -607,7 +607,8 @@ internal sealed class Candidate : IDisposable
 				FreeLog?.Report("VPN فایرفاکس: بلیت پروکسی نو شد (موتور واسط دوباره اجرا شد)");
 			}
 		}
-		catch { }
+		catch (OperationCanceledException) { }
+		catch (Exception e) { FreeLog?.Report("⚠ VPN فایرفاکس: حلقهٔ تمدید بلیت خطا داد — " + GhostPlan.ExceptionText(e)); if (!ct.IsCancellationRequested && !disposed) _ = Task.Run(() => FenixRenewLoop(srv, pass, cfg, ct)); } // debug P1: was silent permanent death
 	}
 
 	/// <summary>
@@ -1148,7 +1149,7 @@ internal sealed class Candidate : IDisposable
 			Stage = "اتصال کانفیگ انتخاب‌شده";
 			if (!Spawn(ct)) return false;
 			int irHits = 0;
-			while (sw.Elapsed.TotalSeconds < 180)
+			while (sw.Elapsed.TotalSeconds < Math.Min(90, budget.TotalMs / 1000.0 + 30)) // debug P1: final stage bounded by selection budget + 30s engine room, not a fresh 180s
 			{
 				await Task.Delay(700, ct);
 				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray بسته شد (لاگ aether-{Name}.log)"; return false; }

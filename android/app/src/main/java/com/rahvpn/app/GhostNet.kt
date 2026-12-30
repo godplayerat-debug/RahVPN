@@ -311,10 +311,11 @@ object GhostNet {
                         GhostPlan.apiDownText(GhostPlan.isDirect(pref), uplink > 0) else null)
                 return null
             }
-            try {
-                val q = call("GET", "/v1/subscription", null, tok.access, uplink)
-                if (q.status == 200) keepQuota(ctx, q.body)
-            } catch (_: Exception) { /* quota is informational here */ }
+            // debug P1: quota is informational — background like Windows, never on connect path (was up to 60s)
+            val quotaTok = tok.access
+            kotlin.concurrent.thread(isDaemon = true, name = "ghost-quota") {
+                try { val q = call("GET", "/v1/subscription", null, quotaTok, uplink); if (q.status == 200) keepQuota(ctx, q.body) } catch (_: Exception) { }
+            }
 
             // Fastest = measured latency first, region, load last (owner 2026-12-28, Windows
             // parity): TCP-connect probe to each candidate's REALITY address through the

@@ -283,4 +283,9 @@ class GhostNetTest {
         assertTrue(all.contentEquals(GhostNet.b64Decode(GhostNet.b64(all))))
         assertEquals("hello", String(GhostNet.b64UrlDecode("aGVsbG8"), Charsets.UTF_8))
     }
+    @Test fun quotaOffConnectPathWiring() {
+        val src = (java.io.File("src/main/java/com/rahvpn/app/GhostNet.kt").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/rahvpn/app/GhostNet.kt")).readText()
+        assertTrue(src.contains("name = \"ghost-quota\""))
+    }
 }

@@ -1127,10 +1127,9 @@ internal sealed class MainForm : Form
 
 	void Log(string m)
 	{
-		if (IsDisposed) return;
-		// debug: before handle creation / after destruction InvokeRequired is false off-thread
-		if (!IsHandleCreated) { try { Directory.CreateDirectory(Paths.Logs); File.AppendAllText(Path.Combine(Paths.Logs, "app.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {m}\r\n"); } catch { } return; }
-		if (InvokeRequired) { try { BeginInvoke(new Action(() => Log(m))); } catch { } return; }
+		// debug P1: closing/disposed must not lose teardown logs — file fallback always
+		if (IsDisposed || !IsHandleCreated) { try { Directory.CreateDirectory(Paths.Logs); File.AppendAllText(Path.Combine(Paths.Logs, "app.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {m}\r\n"); } catch { } return; }
+		if (InvokeRequired) { try { BeginInvoke(new Action(() => Log(m))); } catch { try { Directory.CreateDirectory(Paths.Logs); File.AppendAllText(Path.Combine(Paths.Logs, "app.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {m}\r\n"); } catch { } } return; }
 		if (IsDisposed || logBox.IsDisposed) return;
 		logBox.AppendText($"{DateTime.Now:HH:mm:ss}  {m}\r\n");
 		try { Directory.CreateDirectory(Paths.Logs); File.AppendAllText(Path.Combine(Paths.Logs, "app.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {m}\r\n"); } catch { }

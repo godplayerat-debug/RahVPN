@@ -57,6 +57,7 @@ veilora-header-case-sensitive|||VeiloraNet|||it.key?.equals(name, ignoreCase = t
 veilora-proxy-always-direct|||VeiloraNet|||if (socksPort in 1..65535) Proxy|||if (socksPort in 1..0) Proxy|||VeiloraNetTest
 veilora-stored-link-unvalidated|||VeiloraNet|||store.get(KEY_LINK)?.takeIf { VeiloraPlan.isSubscriptionLink(it) }|||store.get(KEY_LINK)|||VeiloraNetTest
 veilora-known-cdn-dropped|||VeiloraNet|||if (s.cdn) "1" else "0"|||"0"|||VeiloraNetTest
+p1-ghost-quota-on-path|||GhostNet|||name = "ghost-quota"|||name = "ghost-quota-x"|||GhostNetTest
 LIST
 mut_summary
 for f in FenixNet GhostNet WgStore VeiloraNet; do cp "/tmp/$f.kt.netmut.bak" "$D/$f.kt"; done
