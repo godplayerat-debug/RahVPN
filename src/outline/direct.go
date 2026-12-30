@@ -145,14 +145,10 @@ func rememberedSites(cache string, groups int) int {
 // startCiadpi runs ciadpi as a child; its output goes to our stdout with a "ciadpi:" prefix. The returned channel is
 // closed when it exits. On Ctrl+C both processes (same console) stop; ciadpi gets 3 s to write its cache.
 func startCiadpi(ctx context.Context, exe string, args []string) (<-chan struct{}, error) {
-	cmd := exec.CommandContext(ctx, exe, args...)
-	cmd.Cancel = func() error {
-		if runtime.GOOS != "windows" {
-			return cmd.Process.Signal(os.Interrupt) // ciadpi writes its cache on SIGINT
-		}
-		return cmd.Process.Kill() // Windows: the app's Ctrl+C already reached ciadpi (shared console)
-	}
-	cmd.WaitDelay = 2 * time.Second
+	// Not exec.CommandContext: its Cancel/WaitDelay path signals via os.Process.Signal/Kill, i.e.
+	// pidfd_send_signal, which Android's seccomp traps with SIGSYS (see ciadpi_signal_unix.go).
+	// Cancel by hand below with kill(2): SIGINT (ciadpi writes its cache), SIGKILL after 2 s.
+	cmd := exec.Command(exe, args...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -173,6 +169,18 @@ func startCiadpi(ctx context.Context, exe string, args []string) (<-chan struct{
 		err := cmd.Wait()
 		logf("ciadpi exited: %v", err)
 		close(done)
+	}()
+	go func() {
+		select {
+		case <-ctx.Done():
+			interruptCiadpi(cmd.Process)
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				killCiadpi(cmd.Process)
+			}
+		case <-done:
+		}
 	}()
 	return done, nil
 }

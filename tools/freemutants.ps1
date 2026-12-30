@@ -123,7 +123,7 @@ $mutants = [ordered]@{
   'ui-connecting-generic' = @('ui', '		Mode.Free => "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…",' + "`n", '')
   'ci-no-licence' = @('yml', "'Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') {", ") {")
   'ci-no-xray-test' = @('yml', '"XRAY REJECTED FREE $($c.Name)"', '"XRAY REJECTED $($c.Name)"')
-  'ci-zip-without-free' = @('yml', 'unit-stab, unit-cf, unit-free, unit-fenixtor]   # the universal', 'unit-stab, unit-cf, unit-fenixtor]   # the universal')
+  'ci-zip-without-free' = @('yml', 'unit-stab, unit-free, unit-fenixtor]   # the universal', 'unit-stab, unit-fenixtor]   # the universal')
 }
 $proj = 'tools/freetest/freetest.csproj'
 $cfg = 'NuGet.Config'
