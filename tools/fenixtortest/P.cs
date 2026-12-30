@@ -1157,15 +1157,15 @@ namespace Rah
 			}
 
 			{ // debug P1 wiring asserts
-				string p1gnet = Src(root, "src/app/Rah/GhostNet.cs"), p1fnet = Src(root, "src/app/Rah/FenixNet.cs"), p1wgs = Src(root, "src/app/Rah/WgStore.cs"), p1meth = Src(root, "src/app/Rah/Methods.cs");
+				string zzp1gnet = Src(root, "src/app/Rah/GhostNet.cs"), zzp1fnet = Src(root, "src/app/Rah/FenixNet.cs"), zzp1wgs = Src(root, "src/app/Rah/WgStore.cs"), zzp1meth = Src(root, "src/app/Rah/Methods.cs");
 				Ok("p1: ghost api cancel closes socket; fenix servers cancellable; free final bounded; fenix renew survives; log file fallback; store/settings errors surfaced",
-					p1gnet.Contains("using var reg = t.Register(() => { try { tcp.Close(); }")
-					&& p1fnet.Contains("h.GetAsync(FenixPlan.ServerList, ct)")
+					zzp1gnet.Contains("using var reg = t.Register(() => { try { tcp.Close(); }")
+					&& zzp1fnet.Contains("h.GetAsync(FenixPlan.ServerList, ct)")
 					&& eng.Contains("budget.TotalMs / 1000.0 + 30") && !eng.Contains("while (sw.Elapsed.TotalSeconds < 180)")
 					&& eng.Contains("حلقهٔ تمدید بلیت خطا داد")
 					&& form.Contains("closing/disposed must not lose teardown logs")
-					&& p1wgs.Contains("LastStoreError") && p1wgs.Contains("return -2")
-					&& p1meth.Contains("LastSettingsError") && p1meth.Contains("internal static bool Save()"));
+					&& zzp1wgs.Contains("LastStoreError") && zzp1wgs.Contains("return -2")
+					&& zzp1meth.Contains("LastSettingsError") && zzp1meth.Contains("internal static bool Save()"));
 			}
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
 			return fail == 0 ? 0 : 1;
