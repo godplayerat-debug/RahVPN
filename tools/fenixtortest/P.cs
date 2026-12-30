@@ -1164,7 +1164,7 @@ namespace Rah
 					&& eng.Contains("budget.TotalMs / 1000.0 + 30") 
 					&& eng.Contains("حلقهٔ تمدید بلیت خطا داد")
 					&& form.Contains("closing/disposed must not lose teardown logs")
-					&& zzp1wgs.Contains("LastStoreError") && zzp1wgs.Contains("return -2")
+					&& zzp1wgs.Contains("LastStoreError") && zzp1wgs.Contains("if (LastStoreError != null) return -2;")
 					&& zzp1meth.Contains("LastSettingsError") && zzp1meth.Contains("internal static bool Save()"));
 			}
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
