@@ -34,7 +34,7 @@ jobs:
           Get-ChildItem engines | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
       - uses: actions/setup-go@v5
         with: { go-version: '1.26.12', cache-dependency-path: src/outline/go.sum }
-      - name: Build rah-outline (Outline SDK sdk v0.1.1 + x v0.4.0 + ByeDPI front; Windows x64, static, reproducible)
+      - name: Build rah-outline (Direct/ByeDPI + hybrid + cf; Outline SDK transport/dns interfaces only; Windows x64, static, reproducible)
         shell: pwsh
         run: |
           Push-Location src/outline
@@ -44,7 +44,7 @@ jobs:
           $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
           go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.11.0" -o ../../engines/rah-outline.exe .; if ($LASTEXITCODE -ne 0) { exit 1 }
           Pop-Location
-          Copy-Item src/outline/third_party/smart/LICENSE engines/rah-outline.LICENSE-Apache-2.0.txt -Force
+          Copy-Item src/outline/LICENSE-Apache-2.0.txt engines/rah-outline.LICENSE-Apache-2.0.txt -Force
           Get-FileHash engines/rah-outline.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
       - name: Build ciadpi.exe (ByeDPI, vendored src/byedpi @97bdf6b, MIT, + src/byedpi-patches; zig 0.15.2 cc, x86_64-windows-gnu)
         shell: pwsh
@@ -86,7 +86,7 @@ jobs:
           $env:RAH_CIADPI = (Resolve-Path ../../ciadpi-upstream.exe).Path
           go test -count=1 -v -run 'TestDirectRemember' . 2>&1 | Tee-Object ../../direct-memory-test-upstream.log
           $rc = $LASTEXITCODE; Pop-Location; exit $rc
-      - name: Engine functional tests (Outline auto + pinned, Shadowsocks key, Direct/ByeDPI every strategy, Psiphon through each, NAT64 refusal)
+      - name: Engine functional tests (Direct/ByeDPI every strategy, Psiphon through each, NAT64 refusal)
         shell: pwsh
         timeout-minutes: 14
         run: ./tools/enginetest.ps1
@@ -118,7 +118,7 @@ jobs:
           $r = & engines/sing-box.exe rule-set match -f binary engines/geosite-ir.srs google.com 2>&1; if ($r -match 'match') { "RULE FALSE-POSITIVE google.com"; exit 1 }
           $r = & engines/sing-box.exe rule-set match -f binary engines/geoip-ir.srs 2.144.0.1 2>&1; if (-not ($r -match 'match')) { "GEOIP MISS"; exit 1 }
           if (-not (Select-String -Path sb-split.json -Pattern 'geoip-ir' -Quiet)) { "IR RULES NOT IN CONFIG"; exit 1 }
-          if (-not (Select-String -Path sb-default.json -Pattern 'rah-outline.exe' -Quiet)) { "OUTLINE ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
+          if (-not (Select-String -Path sb-default.json -Pattern 'rah-outline.exe' -Quiet)) { "RAH-OUTLINE ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
           if (-not (Select-String -Path sb-default.json -Pattern 'ciadpi.exe' -Quiet)) { "BYEDPI ENGINE NOT EXCLUDED FROM TUN"; exit 1 }
           "SINGBOX CONFIG OK" | Tee-Object -Append singbox-check.log
       - name: Engine help output
@@ -140,7 +140,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: ./tools/notiftest.ps1
-      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, footer visible, body scrolls)
+      - name: Layout test (1024x768 runner screen; Direct options fit, footer visible, body scrolls)
         shell: pwsh
         timeout-minutes: 4
         run: ./tools/layouttest.ps1

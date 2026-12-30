@@ -159,14 +159,16 @@ internal static class Paths
 internal sealed class Candidate : IDisposable
 {
 	internal readonly string Name; internal readonly int Port; internal readonly bool Psiphon, Nat64;
-	/// <summary>خروجی غیرایرانی؟ برای Outline بعد از گزارش موتور تعیین می‌شود (NAT64 فعال = خارجی).</summary>
+	/// <summary>خروجی غیرایرانی؟ برای اتصال مستقیم بعد از گزارش موتور تعیین می‌شود (NAT64 فعال = خارجی).</summary>
 	internal bool Foreign;
 	/// <summary>
-	/// v0.11.0: روش بدون سرور با موتور rah-outline.exe — Outline (Outline SDK) یا اتصال مستقیم (Direct = ByeDPI/ciadpi).
-	/// هر کدام دو شاخه دارد: «‎-nat64» (خروج از دروازهٔ عمومی NAT64) و «‎-psiphon» (aether --psiphon-only --upstream از داخل همین موتور).
+	/// v0.11.0: روش بدون سرور با موتور rah-outline.exe — اتصال مستقیم (Direct = ByeDPI/ciadpi) و حالت ترکیبی.
+	/// شاخه‌ها: «‎-nat64» (خروج از دروازهٔ عمومی NAT64) و «‎-psiphon» (aether --psiphon-only --upstream از داخل همین موتور).
+	/// Outline (the method) is removed; the flag keeps the helper's name: Outline = runs on the rah-outline helper
+	/// (-mode direct / hybrid / cf only — never -mode outline, no -tls/-dns/-strategy/-ss flags).
 	/// </summary>
 	internal readonly bool Outline, Direct;
-	/// <summary>v0.11.1: شاخهٔ «مستقیمِ واقعی» Outline/اتصال مستقیم (بدون NAT64 و Psiphon).</summary>
+	/// <summary>v0.11.1: شاخهٔ «مستقیمِ واقعی» اتصال مستقیم (بدون NAT64 و Psiphon).</summary>
 	internal readonly bool Pure;
 	/// <summary>
 	/// v0.12.0: «حالت ترکیبی» — یک موتور rah-outline -mode hybrid (Outline=true برای مسیر مشترک موتور): دامنه‌های گوگل از
@@ -210,17 +212,17 @@ internal sealed class Candidate : IDisposable
 	}
 	/// <summary>
 	/// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as a manual exit like Psiphon / NAT64 — the xray (picked free config) this
-	/// method needs first: WARP through it (aether --upstream), the hybrid «مستقیم» part from it, or the Outline / Direct exit through it
+	/// method needs first: WARP through it (aether --upstream), the hybrid «مستقیم» part from it, or the Direct exit through it
 	/// (xray dialing through rah-outline's bypass). null = none.
 	/// </summary>
 	internal Candidate FreeUp;
 	/// <summary>Ghostunnel xray this method needs first (WARP through Ghostunnel / hybrid «مستقیم» from Ghostunnel); null = none.</summary>
 	internal Candidate GhostUp;
-	/// <summary>Outline/Direct branch whose exit is Ghostunnel (xray on Port dialing through rah-outline on HelperPort).</summary>
+	/// <summary>Direct branch whose exit is Ghostunnel (xray on Port dialing through rah-outline on HelperPort).</summary>
 	internal readonly bool GhostBranch;
 	/// <summary>Fixed SOCKS uplink for a Ghostunnel xray (branch helper); 0 = race the usual uplinks.</summary>
 	readonly int ghostUplinkPort;
-	/// <summary>0.12.0-free-route: Outline / Direct branch whose exit is a free config (xray on Port dialing through rah-outline on HelperPort).</summary>
+	/// <summary>0.12.0-free-route: Direct branch whose exit is a free config (xray on Port dialing through rah-outline on HelperPort).</summary>
 	internal readonly bool FreeBranch;
 	/// <summary>0.12.0-free-route: SOCKS port the free servers are dialed through (FreeConfig.EngineConfig dialVia), 0 = the user's internet.</summary>
 	readonly int freeDialVia;
@@ -243,12 +245,12 @@ internal sealed class Candidate : IDisposable
 	internal volatile OutlineStats HybridStats;
 	/// <summary>پورت SOCKS موتور rah-outline (در شاخهٔ NAT64 همان Port؛ در شاخهٔ Psiphon پورت بالادست aether).</summary>
 	internal readonly int HelperPort;
-	/// <summary>عنوان روش در لاگ/رابط («Outline» یا «اتصال مستقیم»).</summary>
+	/// <summary>عنوان روش در لاگ/رابط («اتصال مستقیم» / «ByeDPI» / «حالت ترکیبی»).</summary>
 	/// 0.11.6 fix (مورد ۶): ByeDPI با خروج از NAT64/Psiphon «اتصال مستقیم» نامیده نمی‌شود (قبلاً «اتصال مستقیم + NAT64» با خروجی خارجی).
-	internal string MethodTitle => Hybrid ? "حالت ترکیبی" : Direct ? (Pure ? "اتصال مستقیم" : "ByeDPI") : "Outline";
-	/// <summary>Outline: NAT64 واقعاً فعال شد (IP مقصد = دروازهٔ خارجی) و نام دروازه.</summary>
+	internal string MethodTitle => Hybrid ? "حالت ترکیبی" : Pure ? "اتصال مستقیم" : "ByeDPI";
+	/// <summary>اتصال مستقیم: NAT64 واقعاً فعال شد (IP مقصد = دروازهٔ خارجی) و نام دروازه.</summary>
 	internal volatile bool Nat64Active; internal volatile string Gateway;
-	/// <summary>یادداشتی که مسابقه بعد از وصل شدن در لاگ می‌آورد (مثلاً E111/E112 برای Outline).</summary>
+	/// <summary>یادداشتی که مسابقه بعد از وصل شدن در لاگ می‌آورد (مثلاً E111/E112 برای اتصال مستقیم).</summary>
 	internal volatile string Notice;
 	/// <summary>نام فایل لاگ موتور این روش (بدون .log).</summary>
 	internal string LogName => Outline && !Psiphon ? Name : "aether-" + Name;
@@ -351,13 +353,13 @@ internal sealed class Candidate : IDisposable
 	}
 
 	/// <summary>
-	/// v0.11.0: سازندهٔ روش‌های بدون سرور. name = outline-nat64 | outline-psiphon | direct-nat64 | direct-psiphon.
-	/// engineArgs: گزینه‌های راهبرد موتور (‎-tls/-dns/-ss یا ‎-direct-strategy)؛ psiphonArgs: --psiphon-bin/--psiphon-region برای aether.
+	/// v0.11.0: سازندهٔ روش بدون سرور. name = direct-pure | direct-nat64 | direct-psiphon | direct-free | direct-ghost | hybrid-up-nat64.
+	/// engineArgs: گزینهٔ راهبرد موتور (‎-direct-strategy)؛ psiphonArgs: --psiphon-bin/--psiphon-region برای aether.
 	/// </summary>
 	Candidate(string name, int port, int helperPort, bool v6, string engineArgs, string psiphonArgs)
 	{
 		Name = name; Port = port; HelperPort = helperPort;
-		Outline = true; Direct = name.StartsWith("direct-");
+		Outline = true; Direct = true; // every remaining branch of this ctor is Direct/ByeDPI (incl. hybrid-up-nat64)
 		Psiphon = name.EndsWith("-psiphon"); Pure = name.EndsWith("-pure"); FreeBranch = name.EndsWith("-free"); GhostBranch = name.EndsWith("-ghost"); Nat64 = !Psiphon && !Pure && !FreeBranch && !GhostBranch;
 		Foreign = !Pure; // مستقیمِ واقعی خروجی ایران (IP خود کاربر) دارد؛ رفع فیلتر است، نه تحریم
 		string od = Path.Combine(Paths.Root, "id", name);
@@ -365,11 +367,11 @@ internal sealed class Candidate : IDisposable
 		// شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
 		// 0.12.0-free-route: the free-config branch only needs the bypass (its exit is the free server), no NAT64
 		string n64 = v6 && !Pure && !FreeBranch ? $" -nat64 {Methods.Nat64Arg}" + (Nat64 ? " -nat64-fallback-direct=false" : "") : "";
-		helperArgs = $"-mode {(Direct ? "direct" : "outline")} -listen 127.0.0.1:{helperPort}{n64} -cache \"{od}\\strategy\" -find-timeout {Level.FindSec}s {engineArgs}"
-			+ (Direct ? $" -ciadpi \"{Paths.Engine("ciadpi.exe")}\"" : "")
+		helperArgs = $"-mode direct -listen 127.0.0.1:{helperPort}{n64} -cache \"{od}\\strategy\" -find-timeout {Level.FindSec}s {engineArgs}"
+			+ $" -ciadpi \"{Paths.Engine("ciadpi.exe")}\""
 			// 0.12.0-cf: the truly serverless Direct (no NAT64, no Psiphon) has the Cloudflare route (CF-hosted sites → clean Cloudflare edge IP +
 			// ByeDPI, Direct on failure); its clean IPs per network, like hybrid. The NAT64 / Psiphon branches are not Direct and get no -cf-cache.
-			+ (Direct && Pure ? $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"" : "");
+			+ (Pure ? $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"" : "");
 		if (FreeBranch) FreeUp = new Candidate(true, name + "-xray", port, helperPort);
 		if (GhostBranch) GhostUp = new Candidate(name + "-xray", port, helperPort);
 		if (Psiphon)
@@ -424,7 +426,7 @@ internal sealed class Candidate : IDisposable
 		Foreign = true; // the pick accepts only a verified non-Iranian exit (FreeConfig.ExitOk)
 		Directory.CreateDirectory(FreeDir);
 	}
-	/// <summary>Ghostunnel xray on a chosen SOCKS port; uplinkPort &gt; 0 = fixed uplink (Outline/Direct branch helper), 0 = race uplinks.</summary>
+	/// <summary>Ghostunnel xray on a chosen SOCKS port; uplinkPort &gt; 0 = fixed uplink (Direct branch helper), 0 = race uplinks.</summary>
 	Candidate(string name, int port, int uplinkPort)
 	{
 		Name = name; Port = port; Ghost = true; exe = "xray.exe"; Foreign = true; ghostUplinkPort = uplinkPort;
@@ -961,10 +963,7 @@ internal sealed class Candidate : IDisposable
 		catch { return ""; }
 	}
 
-	/// <summary>0.12.0-cf: this method runs combined with «مسیر کلادفلر» (the Cloudflare front is up for it; set by Tunnel.StartTunAsync).</summary>
-	internal volatile bool CfFront;
-	/// <summary>0.12.0-cf: a combined method is titled «… + مسیر کلادفلر», never «مستقیم» (CfPlan.Title).</summary>
-	internal string Title => CfPlan.Title(BaseTitle, CfFront);
+	internal string Title => BaseTitle;
 	internal string BaseTitle => Free ? "کانفیگ رایگان" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
@@ -1021,32 +1020,25 @@ internal sealed class Candidate : IDisposable
 		A(new[] { auto }, "wg", "--wg", 10813, 0);
 		A(new[] { auto }, "masque", "--masque --h2", 10812, 0);   // HTTP/2 روی TCP؛ QUIC در ایران معمولاً بسته است
 		A(new[] { auto }, "masque-h3", "--masque", 10818, 5);
-		// v0.11.0: Outline و اتصال مستقیم (ByeDPI)، هر کدام با دو شاخهٔ هم‌زمان: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد.
-		// در خودکار کنار بقیهٔ روش‌ها مسابقه می‌دهند (راهبرد خودکار)؛ در حالت جدا، انتخاب‌های کاربر.
-		if ((m == Mode.Auto || m == Mode.Outline || m == Mode.Direct) && File.Exists(Paths.Engine("rah-outline.exe")))
+		// v0.11.0: اتصال مستقیم (ByeDPI) با شاخه‌های هم‌زمان: مستقیمِ واقعی، NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد.
+		// در خودکار کنار بقیهٔ روش‌ها مسابقه می‌دهد (راهبرد خودکار، بدون مستقیمِ واقعی)؛ در حالت جدا، انتخاب‌های کاربر.
+		// Outline removed: no outline-* candidates in Auto or anywhere; the Direct equivalents remain.
+		if ((m == Mode.Auto || m == Mode.Direct) && File.Exists(Paths.Engine("rah-outline.exe")) && File.Exists(Paths.Engine("ciadpi.exe")))
 		{
 			string psb = $"--psiphon-bin \"{ps}\"";
 			// v0.11.1: شاخه‌ها از RoutePlan.RahBranches (قابل آزمون)؛ «pure» = مستقیمِ واقعی بدون سرور
 			var ports = new Dictionary<string, (int Port, int Helper)> {
-				["outline-pure"] = (10846, 10846), ["outline-nat64"] = (10840, 10840), ["outline-psiphon"] = (10844, 10842),
 				["direct-pure"] = (10856, 10856), ["direct-nat64"] = (10850, 10850), ["direct-psiphon"] = (10854, 10852),
-				["outline-free"] = (10848, 10876), ["direct-free"] = (10858, 10878), ["outline-ghost"] = (10849, 10896), ["direct-ghost"] = (10859, 10897) }; // ciadpi روی پورت+1؛ 0.12.0-free-route: xray روی Port، rah-outline روی Helper
-			foreach (var method in new[] { "outline", "direct" })
+				["direct-free"] = (10858, 10878), ["direct-ghost"] = (10859, 10897) }; // ciadpi روی پورت+1؛ 0.12.0-free-route: xray روی Port، rah-outline روی Helper
+			string sel = Methods.DirectBranch;
+			string ea = "-direct-strategy " + (m == Mode.Auto ? "auto" : Methods.DirectStrategy);
+			foreach (var branch in RoutePlan.RahBranches(sel, m == Mode.Auto, v6, hasPs))
 			{
-				bool mine = m == Mode.Auto || (m == Mode.Outline && method == "outline") || (m == Mode.Direct && method == "direct");
-				if (!mine) continue;
-				if (method == "direct" && !File.Exists(Paths.Engine("ciadpi.exe"))) continue;
-				string sel = method == "outline" ? Methods.OutlineBranch : Methods.DirectBranch;
-				string ea = method == "direct" ? "-direct-strategy " + (m == Mode.Auto ? "auto" : Methods.DirectStrategy)
-					: m == Mode.Auto ? "-tls auto -dns auto" : $"-tls \"{Methods.OutlineTlsId}\" -dns \"{Methods.OutlineDnsId}\"";
-				foreach (var branch in RoutePlan.ModeBranches(method, sel, m == Mode.Auto, v6, hasPs))
-				{
-					if ((branch == "free" || branch == "ghost") && !File.Exists(Paths.Engine("xray.exe"))) continue; // 0.12.0-free-route + Ghostunnel branch
-					// کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
-					string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region(method == "outline" ? "outline.region" : "direct.region") : null;
-					var pp = ports[$"{method}-{branch}"];
-					l.Add(new Candidate($"{method}-{branch}", pp.Port, pp.Helper, v6, ea, psb + (rg != null ? " --psiphon-region " + rg : "")));
-				}
+				if ((branch == "free" || branch == "ghost") && !File.Exists(Paths.Engine("xray.exe"))) continue; // 0.12.0-free-route + Ghostunnel branch
+				// کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
+				string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region("direct.region") : null;
+				var pp = ports["direct-" + branch];
+				l.Add(new Candidate("direct-" + branch, pp.Port, pp.Helper, v6, ea, psb + (rg != null ? " --psiphon-region " + rg : "")));
 			}
 		}
 		if (hasPs)
@@ -1258,7 +1250,7 @@ internal sealed class Candidate : IDisposable
 	}
 
 	/// <summary>
-	/// v0.11.0: روش‌های بدون سرور (Outline / اتصال مستقیم). اول موتور rah-outline راه عبور را پیدا می‌کند (stats: ready=1)؛
+	/// v0.11.0: روش بدون سرور (اتصال مستقیم) و حالت ترکیبی. اول موتور rah-outline راه عبور را پیدا می‌کند (stats: ready=1)؛
 	/// شاخهٔ NAT64: trace واقعی از داخل همان SOCKS و خروجی غیرایرانی. شاخهٔ Psiphon: بعد aether --psiphon-only با
 	/// --upstream روی همین موتور اجرا می‌شود (پس اتصال خود Psiphon از راهبرد عبور و NAT64 رد می‌شود) و trace از داخل Psiphon.
 	/// تلاش دوبارهٔ راهبردها فقط داخل همین یک اتصال است؛ بعد از وصل شدن یا قطع، هیچ اتصال دوبارهٔ خودکاری نیست.
@@ -1268,9 +1260,9 @@ internal sealed class Candidate : IDisposable
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
 		{
-			// 0.11.6: موج شروع (StartPlan) — جستجوی راهبرد Outline/مستقیم سنگین است و دیرتر شروع می‌شود
+			// 0.11.6: موج شروع (StartPlan) — جستجوی راهبرد مستقیم سنگین است و دیرتر شروع می‌شود
 			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); }
-			// 0.12.0-throttle: the ByeDPI / Outline strategy search probes hard; it starts when the endpoint scans are done (at most ScanGate.QuietMaxMs later)
+			// 0.12.0-throttle: the ByeDPI strategy search probes hard; it starts when the endpoint scans are done (at most ScanGate.QuietMaxMs later)
 			if (!Hybrid && Gate != null) { Stage = "منتظر پایان اسکن نشانی‌ها"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct); Stage = null; sw.Restart(); }
 			lock (pl)
 			{
@@ -1301,14 +1293,14 @@ internal sealed class Candidate : IDisposable
 			while (true)
 			{
 				await Task.Delay(firstPoll ? 0 : 500, ct); firstPoll = false;
-				if (sw.Elapsed.TotalSeconds > OutlineBudget.ReadyCapSec(Hybrid)) { Why = Err.Note(Hybrid ? Err.HybridNoRoute : Err.OutlineNoStrategy, $"موتور {MethodTitle} در {OutlineBudget.ReadyCapSec(Hybrid)} ثانیه آماده نشد"); return false; }
+				if (sw.Elapsed.TotalSeconds > OutlineBudget.ReadyCapSec(Hybrid)) { Why = Err.Note(Hybrid ? Err.HybridNoRoute : Err.BypassNoStrategy, $"موتور {MethodTitle} در {OutlineBudget.ReadyCapSec(Hybrid)} ثانیه آماده نشد"); return false; }
 				if (helper.Exited)
 				{
 					int code = helper.ExitCode;
 					Why = code == 2 && Hybrid ? Err.Note(Err.HybridNoRoute, "نه اتصال مستقیم (ByeDPI) سایت‌های آزمون را باز کرد و نه WARP بالا آمد")
-						: code == 2 ? Err.Note(Err.OutlineNoStrategy, $"{MethodTitle}: هیچ راهبردی سایت‌های آزمون را باز نکرد")
-						: code == 3 ? Err.Note(Err.OutlineNat64Down, "هیچ دروازهٔ عمومی NAT64 جواب نداد")
-						: code == 4 ? Err.Note(Err.OutlinePort, $"پورت {HelperPort} دست برنامهٔ دیگری است؛ «ترمیم اینترنت سیستم» را بزنید")
+						: code == 2 ? Err.Note(Err.BypassNoStrategy, $"{MethodTitle}: هیچ راهبردی سایت‌های آزمون را باز نکرد")
+						: code == 3 ? Err.Note(Err.BypassNat64Down, "هیچ دروازهٔ عمومی NAT64 جواب نداد")
+						: code == 4 ? Err.Note(Err.BypassPort, $"پورت {HelperPort} دست برنامهٔ دیگری است؛ «ترمیم اینترنت سیستم» را بزنید")
 						: code == 6 ? Err.Note(Err.DirectEngine, "ciadpi.exe اجرا نشد یا بسته شد (آنتی‌ویروس؟)")
 						: $"[{Err.EngineExited}] موتور {MethodTitle} بسته شد (کد {code}، لاگ {Name}.log)";
 					return false;
@@ -1341,7 +1333,7 @@ internal sealed class Candidate : IDisposable
 				break;
 			}
 			if (Psiphon && !Nat64Active && Tunnel.LastV6)
-				Notice = Err.Note(Err.OutlineNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود");
+				Notice = Err.Note(Err.BypassNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود");
 			// 0.12.0-free-route: «کانفیگ رایگان» exit — the bypass is ready; the free config is picked and its xray dials through rah-outline
 			if (FreeBranch)
 			{
@@ -1375,7 +1367,7 @@ internal sealed class Candidate : IDisposable
 					}
 					Trace = t; Took = sw.Elapsed; return true;
 				}
-				Why = Hybrid ? Err.Note(Err.HybridNoRoute, "آزمون از داخل موتور ترکیبی جواب نداد") : Err.Note(Err.OutlineNoStrategy, "آزمون خروجی NAT64 جواب نداد");
+				Why = Hybrid ? Err.Note(Err.HybridNoRoute, "آزمون از داخل موتور ترکیبی جواب نداد") : Err.Note(Err.BypassNoStrategy, "آزمون خروجی NAT64 جواب نداد");
 				return false;
 			}
 			// ۳) شاخهٔ Psiphon: aether --psiphon-only --upstream socks5://127.0.0.1:HelperPort
@@ -1411,7 +1403,7 @@ internal sealed class Candidate : IDisposable
 		return false;
 	}
 
-	/// <summary>Outline: تعداد اتصال‌هایی که موتور تا الان رد کرده (برای اثبات عبور ترافیک سیستم از موتور)؛ ‎-1 اگر جواب نداد.</summary>
+	/// <summary>موتور rah-outline: تعداد اتصال‌هایی که تا الان رد کرده (برای اثبات عبور ترافیک سیستم از موتور)؛ ‎-1 اگر جواب نداد.</summary>
 	/// <summary>0.13.0-test3: client streams this tor carried since its control connection opened (TorControl); -1 = unknown.</summary>
 	internal Task<long> TorStreamsAsync(CancellationToken ct) => Task.FromResult(torCtl?.Streams ?? -1);
 	TorControl torCtl;
@@ -1552,7 +1544,7 @@ internal sealed class Candidate : IDisposable
 	static void KeepLog(string n) { try { File.Copy(Path.Combine(Paths.Logs, n + ".log"), Path.Combine(Paths.Logs, n + ".prev.log"), true); } catch { } }
 
 	/// <summary>0.11.6: خروجی UDP را می‌برد؟ پراکسی Psiphon فقط TCP است (WARP از داخل Psiphon، یعنی Reverse، UDP را با MASQUE می‌برد).</summary>
-	/// 0.12.0-free-route: the Outline / Direct free-config exit relays through rah-outline (TCP only) → no UDP either.
+	/// 0.12.0-free-route: the Direct free-config exit relays through rah-outline (TCP only) → no UDP either.
 	internal bool UdpOk => !(Psiphon && !Reverse) && !FreeBranch && !GhostBranch && !Tor && !Fenix && !Ghost; // 0.13.0: Tor SOCKS and the HTTPS proxy carry TCP only
 
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
@@ -1581,19 +1573,17 @@ internal sealed class Candidate : IDisposable
 }
 
 
-/// <summary>v0.11.0: وضعیت موتور Outline از SOCKS (CONNECT به rah-stats.invalid:1 → یک خط «ready=1 mode=nat64 gw=de conns=3 …»).</summary>
+/// <summary>v0.11.0: وضعیت موتور rah-outline از SOCKS (CONNECT به rah-stats.invalid:1 → یک خط «ready=1 mode=nat64 gw=de conns=3 …»).</summary>
 internal sealed class OutlineStats
 {
 	internal bool Ready; internal string Mode = "", Gw = ""; internal long Conns;
 	/// <summary>v0.12.0 حالت ترکیبی: مسیر مستقیم/WARP گرم است (1/0)، تعداد IP تمیز گوگل، تعداد سرویس‌های به‌خاطرسپرده؛ ‎-1 = گزارش نشد.</summary>
 	internal int HDirect = -1, HWarp = -1, HGoogle = -1, Mem = -1;
 	internal string Wins = "";
-	/// <summary>0.12.0-cf-leak: the whole stats line (CfPlan.EdgeIps / Kept read the Cloudflare front's fields from it).</summary>
-	internal string Raw = "";
 	internal static OutlineStats Parse(string line)
 	{
 		if (line == null || !line.StartsWith("ready=")) return null;
-		var o = new OutlineStats { Raw = line.Trim() };
+		var o = new OutlineStats();
 		foreach (var tok in line.Trim().Split(' '))
 		{
 			var kv = tok.Split(new[] { '=' }, 2); if (kv.Length != 2) continue;
@@ -1635,10 +1625,6 @@ internal sealed class Tunnel : IDisposable
 {
 	Candidate active; Proc singBox;
 	internal Candidate Active => active;
-	/// <summary>0.12.0-cf: mode of this connection (CfPlan: does the winner run combined with «مسیر کلادفلر»).</summary>
-	Mode connMode;
-	/// <summary>0.12.0-cf: the Cloudflare front (rah-outline -mode cf) of a combined method and the method SOCKS port it falls back to.</summary>
-	Proc cfFront; int cfFrontFor;
 	internal bool Alive => ProcessHealth() == null;
 
 	/// <summary>
@@ -1722,7 +1708,7 @@ internal sealed class Tunnel : IDisposable
 		// v0.10.6 fix2: هیچ مسابقه‌ای روی باقی‌ماندهٔ تونل قبلی (کارت/مسیر RahVPN، sing-box) شروع نمی‌شود
 		EnsureClean(log);
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
-		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
+		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
 		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
 		if (mode == Mode.Tor && !File.Exists(Paths.Engine(Path.Combine("tor", "tor.exe")))) throw new RahException(Err.TorMissing, @"tor\tor.exe"); // 0.13.0-tor
@@ -1869,9 +1855,9 @@ internal sealed class Tunnel : IDisposable
 		}
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
-				(mode == Mode.Outline || mode == Mode.Direct) && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
-		if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline && !c.Pure && !c.Hybrid))
-			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
+				mode == Mode.Direct && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
+		if ((mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline && !c.Pure && !c.Hybrid))
+			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
 		// 0.11.6 رفع E102 زیر بار: موج‌های شروع (StartPlan) — اول روش‌های با نشانی اسکن‌شده و Psiphon ساده، بعد بقیه
 		var starts = StartPlan.Delays(all.Select(c => new StartPlan.Item(c.Name, c.PeerNote != null, c.Outline, c.Delay)).ToList());
 		// 0.12.0-throttle: a delayed fallback's clock starts when its primaries' scans are done (FallbackClock), not at the race start
@@ -2108,7 +2094,7 @@ internal sealed class Tunnel : IDisposable
 
 	internal async Task<Trace> ConnectAsync(Mode mode, bool irDirect, IProgress<string> log, CancellationToken ct)
 	{
-		connIrDirect = irDirect; connMode = mode;
+		connIrDirect = irDirect;
 		// IP واقعی قبل از تونل (Pass 5: دو مقصد، بدون پروکسی سیستم)؛ برای Psiphon/NAT64. 0.12.0-proxy-conflict: فقط بعد از پاک شدن باقی‌ماندهٔ
 		// خود RahVPN (کارت/مسیر/موتور اجرای قبلی)؛ قبلاً از داخل تونل جامانده اندازه گرفته می‌شد و خروجی همان روش «IP واقعی شما» دیده می‌شد → E203 «پروکسی دیگر را ببندید»
 		try { await Task.WhenAny(Cleanup.Pending(), Task.Delay(15000)); } catch { } // 0.13.0-test2: a reconnect waits for our own background disposals (E404)
@@ -2252,7 +2238,7 @@ internal sealed class Tunnel : IDisposable
 	async Task StartTunAsync(Candidate c, bool irDirect, IProgress<string> log, CancellationToken ct, bool recovery = false)
 	{
 		string cfg = Path.Combine(Paths.Root, "sing-box.json");
-		// v0.11.0 (رفع E203 کاذب NAT64): شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم — sing-box مستقیم به SOCKS موتور rah-outline وصل است:
+		// v0.11.0 (رفع E203 کاذب NAT64): شاخهٔ NAT64 اتصال مستقیم — sing-box مستقیم به SOCKS موتور rah-outline وصل است:
 		// ۱) DNS سیستم با UDP از داخل همان SOCKS به خود موتور می‌رود؛ ۲) پیشوندهای /96 دروازه‌های NAT64 از TUN بیرون می‌مانند.
 		bool engineDirect = c.EngineDirect;
 		bool hybrid = c.Hybrid;
@@ -2269,16 +2255,8 @@ internal sealed class Tunnel : IDisposable
 		while (OurAdapterNames().Contains(tunName, StringComparer.OrdinalIgnoreCase) && goneSw.ElapsedMilliseconds < TunTeardown.GoneWaitMs) await Task.Delay(150, ct);
 		if (goneSw.ElapsedMilliseconds > 300) log.Report($"… صبر برای حذف کامل کارت قبلی ({goneSw.Elapsed.TotalSeconds:0.0} ثانیه)");
 		lastTunName = tunName; currentTunName = tunName;
-		// 0.12.0-cf: «مسیر کلادفلر» of a manual mode — the front runs outside the TUN (its rah-outline/ciadpi are our engines → direct), sing-box
-		// sends Cloudflare's ranges (TCP 80/443) to it; everything else, and every edge failure, goes through this method's SOCKS
-		bool onlySplit = Split.OnlyMode && Split.Active;
-		bool cfWant = CfPlan.Runs(connMode, Methods.Route(CfPlan.Key(connMode)), c.Hybrid, c.Direct && c.Pure, onlySplit);
-		// fix (CI 50738275278, engine-kill gate): off → the front is never touched or waited for; on → its wait is bounded (CfPlan.FrontWaitMs),
-		// short in a recovery (the engine-kill test also kills rah-outline/ciadpi: a slow front start must not hold the TUN back)
-		bool cfUp = CfPlan.Touches(cfWant, cfFront != null) && await EnsureFrontAsync(cfWant, c, CfPlan.FrontWaitMs(cfWant, recovery), log, ct, recovery);
-		c.CfFront = cfUp;
 		if (c.Fenix || c.Ghost || c.GhostBranch) Directory.CreateDirectory(Path.Combine(Paths.Root, "id")); // sing-box cache_file (store_fakeip) lives there
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), cfPort: CfPlan.ConfigPort(cfUp), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); }
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		NetFix.EnsureSingBoxFirewall(log);
 		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
@@ -2294,53 +2272,6 @@ internal sealed class Tunnel : IDisposable
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
 		NetFix.FlushDns(); // drop pre-TUN cached answers: apps re-ask through the TUN (fake-IP in domainProxy) instead of dialing a stale real IP
 		log.Report($"کارت TUN بالا آمد («{tunName}»، {tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
-	}
-
-	/// <summary>
-	/// 0.12.0-cf: start / keep / restart / stop the Cloudflare front for method c (CfPlan.FrontStep). True when the front is up for c
-	/// (its SOCKS port listens). A front that does not come up never blocks the connection: the method runs alone (logged).
-	/// </summary>
-	async Task<bool> EnsureFrontAsync(bool want, Candidate c, int waitMs, IProgress<string> log, CancellationToken ct, bool recovery = false)
-	{
-		var f = cfFront;
-		switch (CfPlan.FrontStep(want, f != null, f != null && !f.Exited, cfFrontFor, c.Port))
-		{
-			case CfPlan.Step.None: return false;
-			case CfPlan.Step.Keep: return true;
-			case CfPlan.Step.Stop: StopFront(); return false;
-			case CfPlan.Step.Restart: StopFront(); break;
-		}
-		string exe = Paths.Engine("rah-outline.exe"), dpi = Paths.Engine("ciadpi.exe");
-		if (!File.Exists(exe) || !File.Exists(dpi)) { log?.Report("⚠ مسیر کلادفلر: rah-outline.exe/ciadpi.exe پیدا نشد؛ همهٔ سایت‌ها از " + c.Name); return false; }
-		var sw = Stopwatch.StartNew();
-		WaitPortFree(CfPlan.FrontPort, waitMs);
-		try
-		{
-			string dir = Path.Combine(Paths.Root, "id", CfPlan.LogName);
-			Directory.CreateDirectory(dir);
-			cfFront = new Proc(exe, CfPlan.FrontArgs(c.Port, dpi, dir, BpbWarpScan.NetKey(NetWatch.UplinkId)), CfPlan.LogName);
-			cfFrontFor = c.Port;
-		}
-		catch (Exception ex) { cfFront = null; cfFrontFor = 0; log?.Report("⚠ مسیر کلادفلر اجرا نشد (" + ex.Message + ")؛ همهٔ سایت‌ها از " + c.Name); return false; }
-		// 0.12.0-cf-leak fix (field log 2026-12-21 line 19: «بالا نیامد (… | ----)» = alive but not one line written): on a connect the wait
-		// counts from the spawn (the port-free wait no longer eats it) and a silent cold start (first launch, antivirus scan) gets CfPlan.ColdStartMs
-		var spawned = Stopwatch.StartNew();
-		while (true)
-		{
-			var fr = cfFront;
-			if (fr == null || fr.Exited) break;
-			if (!CfPlan.KeepWaiting(sw.ElapsedMilliseconds, spawned.ElapsedMilliseconds, waitMs, recovery, fr.Spoke)) break;
-			if (PortListening(CfPlan.FrontPort)) { log?.Report(CfPlan.UpLine(c.Name, c.Port, sw.Elapsed.TotalSeconds)); return true; }
-			await Task.Delay(100, ct);
-		}
-		log?.Report("⚠ مسیر کلادفلر بالا نیامد (" + LastLines(CfPlan.LogName, 2) + ")؛ همهٔ سایت‌ها از " + c.Name);
-		StopFront();
-		return false;
-	}
-	void StopFront() { var f = cfFront; cfFront = null; cfFrontFor = 0; try { f?.Dispose(); } catch { } }
-	static bool PortListening(int port)
-	{
-		try { return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port); } catch { return false; }
 	}
 
 	/// <summary>
@@ -2447,13 +2378,13 @@ internal sealed class Tunnel : IDisposable
 	}
 
 	/// <summary>
-	/// 0.13.0-test2 (X2): is this process exit (Proc log name) one the watchdog must look at at once — sing-box, the Cloudflare front or the
+	/// 0.13.0-test2 (X2): is this process exit (Proc log name) one the watchdog must look at at once — sing-box or the
 	/// active method's own engines? Race losers, scanners and backups exit all the time and wait for the normal tick.
 	/// </summary>
 	internal bool IsActiveProc(string logName)
 	{
 		if (string.IsNullOrEmpty(logName)) return false;
-		if (logName == "sing-box" || logName == CfPlan.LogName) return true;
+		if (logName == "sing-box") return true;
 		var a = active;
 		return a != null && (logName == a.LogName || logName.IndexOf(a.Name, StringComparison.Ordinal) >= 0);
 	}
@@ -2464,9 +2395,6 @@ internal sealed class Tunnel : IDisposable
 		if (active == null || singBox == null) return Err.SingBoxDied;
 		if (singBox.Exited) return Err.SingBoxDied;
 		if (!active.EngineAlive) return Err.EngineDied;
-		// 0.12.0-cf: the Cloudflare front of a combined method died → engine death (recovery; StartTun brings the front back)
-		var fr = cfFront;
-		if (CfPlan.FrontDead(fr != null, fr != null && fr.Exited)) return Err.EngineDied;
 		return null;
 	}
 
@@ -2502,12 +2430,10 @@ internal sealed class Tunnel : IDisposable
 		// 0.11.6: قطع موازی — sing-box (Ctrl+C، حداکثر ۳ ثانیه، بعد اجباری) و موتور روش هم‌زمان بسته می‌شوند (قبلاً پشت‌سرهم، تا ۱۲+۸ ثانیه)
 		var sw = Stopwatch.StartNew();
 		var sb = singBox; var a = active; singBox = null; active = null; currentTunName = null;
-		var fr = cfFront; cfFront = null; cfFrontFor = 0; // 0.12.0-cf: the Cloudflare front closes with the method (Ctrl+C: ciadpi writes its memory)
 		bool had = sb != null;
 		var jobs = new List<Task>(); bool forced = false;
 		if (sb != null) jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));
 		if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
-		if (fr != null) jobs.Add(Task.Run(() => fr.StopGracefully(TunTeardown.StopWaitMs)));
 		try { Task.WaitAll(jobs.ToArray(), 15000); } catch { }
 		if (!had && !TunPresent()) return;
 		NetFix.AfterStop(log, sw, probe: repair, forced: forced);
@@ -2740,7 +2666,7 @@ internal static class NetFix
 		// خودکار حداکثر هر ۱۰ دقیقه یک بار (اگر اینترنت خود کاربر قطع است، کارت را مدام ری‌استارت نکن)
 		if (!force && (DateTime.UtcNow - lastDeep).TotalMinutes < 10) { log?.Report("ترمیم عمیق اخیراً انجام شده؛ این بار رد شد."); return; }
 		// v0.10.6: وقتی Wi-Fi/کابل خاموش است ری‌استارت کارت فایده ندارد (قبلاً E402 و E403 بیهوده و ۳۰ ثانیه تأخیر)
-		if (!force && !NetWatch.Evaluate() && NetWatch.Down) { log?.Report("شبکهٔ فیزیکی قطع است؛ ترمیم عمیق لازم نیست — منتظر برگشت شبکه."); return; }
+		if (!force && !NetWatch.EvaluateNotDown()) { log?.Report("شبکهٔ فیزیکی قطع است؛ ترمیم عمیق لازم نیست — منتظر برگشت شبکه."); return; }
 		lastDeep = DateTime.UtcNow;
 		log?.Report("راه‌اندازی دوبارهٔ کارت شبکه (چند ثانیه اینترنت قطع می‌شود)…");
 		Ps("Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | Restart-NetAdapter -Confirm:$false -ErrorAction SilentlyContinue", 40000);

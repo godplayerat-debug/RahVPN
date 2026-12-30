@@ -126,7 +126,7 @@ namespace Rah
 			Ok("freshness wins", CleanExitPlan.Score(C("a", "free", "DE", 100, false, 0, 50), Now)
 				> CleanExitPlan.Score(C("b", "free", "DE", 100, false, Now - 60, 50), Now));
 			Ok("method bonus", CleanExitPlan.MethodBonus("Fenix") == 50 && CleanExitPlan.MethodBonus("tor") == 0
-				&& CleanExitPlan.MethodBonus("direct") == -50 && CleanExitPlan.MethodBonus("???") == 0
+				&& CleanExitPlan.MethodBonus("direct") == -50 && CleanExitPlan.MethodBonus("outline") == 0 && CleanExitPlan.MethodBonus("???") == 0
 				&& CleanExitPlan.Score(C("a", "fenix", "DE", 100, false, 0, 50), Now) > CleanExitPlan.Score(C("b", "tor", "DE", 100, false, 0, 50), Now));
 
 			// ---------- CleanExitPlan: rank / pick / rotate ----------

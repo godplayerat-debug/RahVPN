@@ -45,7 +45,7 @@ class RahVpnService : VpnService() {
             ACTION_CONNECT, ACTION_RECONNECT -> {
                 if (intent.action == ACTION_CONNECT) { autoAttempts = 0; lastAutoAt = 0 }   // اتصال دستی کاربر = بودجهٔ تازه
                 foreground("در حال اتصال…")
-                val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.prefs(this).getInt("mode", 0))) { Mode.Auto }
+                val mode = Mode.values().getOrElse(intent.getIntExtra(EXTRA_MODE, App.savedMode(this))) { Mode.Auto }
                 // kill switch holder: a reconnect / method switch while a TUN is up holds it blocking through the race
                 val hold = KillSwitchPlan.hold(tun != null, userWanted = true)
                 userWanted = false; teardown(null, keepTun = hold); userWanted = true
@@ -84,7 +84,6 @@ class RahVpnService : VpnService() {
         if (region != null) State.log("کشور سایفون: ${MainActivity.regionName(region)}")
         val opts = App.methodOpts(this)
         when (mode) {
-            Mode.Outline -> State.log("Outline: شاخه ${Methods.find(Methods.BRANCHES, opts.outlineBranch).title} • TLS ${Methods.find(Methods.OUTLINE_TLS, opts.outlineTls).title} • DNS ${Methods.find(Methods.OUTLINE_DNS, opts.outlineDns).title}")
             Mode.Direct -> State.log("اتصال مستقیم (ByeDPI): شاخه ${Methods.find(Methods.BRANCHES, opts.directBranch).title} • راهبرد ${Methods.find(Methods.DIRECT_STRATEGIES, opts.directStrategy).title}")
             Mode.Hybrid -> State.log("حالت Hybrid: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ «مستقیم» و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود")
             else -> {}
@@ -376,7 +375,7 @@ class RahVpnService : VpnService() {
             State.set(State.S.NoData, "kill switch: تونل نگه داشته شده، داده رد نمی‌کند")
             foreground("kill switch: ترافیک خارجی بسته است")
             State.log("kill switch: TUN مسدود می‌ماند (ترافیک خارجی بسته، ایران مستقیم)؛ تلاش خودکار بعدی تا ${KillSwitchPlan.HOLD_RETRY_MS / 60000} دقیقه دیگر — برای باز شدن اینترنت «قطع» را بزنید")
-            val mode = Mode.values().getOrElse(App.prefs(this).getInt("mode", 0)) { Mode.Auto }
+            val mode = Mode.values().getOrElse(App.savedMode(this)) { Mode.Auto }
             thread(isDaemon = true, name = "killswitch-retry") {
                 var waited = 0L
                 while (my == gen && userWanted && waited < KillSwitchPlan.HOLD_RETRY_MS) { Thread.sleep(1000); waited += 1000 }

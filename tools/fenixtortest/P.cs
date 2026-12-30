@@ -822,7 +822,7 @@ namespace Rah
 			Ok("ghost settings round trip", Methods.GhostCountry == "DE" && Methods.GhostTransport == "wireguard"
 				&& Methods.Lines().Contains("ghost.country=DE") && Methods.Lines().Contains("ghost.transport=wireguard"));
 			Methods.Apply(new[] { "ghost.country=", "ghost.transport=auto" });
-			Ok("ghost in supported-method lists", meth.Split(new[] { "new(GhostPlan.Id," }, StringSplitOptions.None).Length >= 5 && Methods.Branches.Any(o => o.Id == "ghost") && Methods.DirectModeBranches.Any(o => o.Id == "ghost")
+			Ok("ghost in supported-method lists", meth.Split(new[] { "new(GhostPlan.Id," }, StringSplitOptions.None).Length == 4 && Methods.DirectModeBranches.Any(o => o.Id == "ghost")
 				&& Methods.WarpRoutes.Any(o => o.Id == "ghost") && Methods.HybridDirectRoutes.Any(o => o.Id == "ghost"));
 			Ok("guitest kills every engine + exits (test9 hang after Direct: leftover xray held the step pipe)", Src(root, "tools/guitest.ps1").Contains("xray, tor, lyrebird, warpscout") && Src(root, "tools/guitest.ps1").Contains("GUI_TEST_DONE"));
 			string gnet2 = Src(root, "src/app/Rah/GhostNet.cs");
@@ -835,8 +835,10 @@ namespace Rah
 				&& eng.Contains("await GhostUp.RunGhostAsync(ct)") && eng.Contains("PrepareGhostAsync(ct)")
 				&& form.Contains("ghCountry = OptCombo") && form.Contains("ghTransport = OptCombo") && form.Contains("GhostNet.QuotaAsync(0,"));
 			Ok("route64 removed", !eng.Contains("Route64") && !meth.Contains("Route64") && !err.Contains("Route64Plan"));
+			Ok("Outline method removed (helper rah-outline/direct/hybrid/cf stays)", !eng.Contains("Mode.Outline") && !meth.Contains("OutlineBranch") && !meth.Contains("OutlineTls")
+				&& !form.Contains("Mode.Outline") && !eng.Contains("\"-mode outline") && !eng.Contains("outline-pure") && eng.Contains("-mode direct") && eng.Contains("-mode hybrid"));
 
-			// ---------- batch 2: Windscribe (12) / Proton VPN (13) — Android WgConfigPlan / WgStore / ModeUiPlan parity ----------
+			// ---------- batch 2: Windscribe (11) / Proton VPN (12; Outline removed) — Android WgConfigPlan / WgStore / ModeUiPlan parity ----------
 			{
 				string K(int seed) => Convert.ToBase64String(Enumerable.Range(0, 32).Select(i => (byte)(i * 7 + seed)).ToArray());
 				string priv = K(1), pub = K(2), psk = K(3), pub2 = K(4);
@@ -910,8 +912,8 @@ namespace Rah
 					&& !WgConfig.OfficialUrl(W, "https://evil-windscribe.com/") && !WgConfig.OfficialUrl(W, "https://windscribe.com.evil.net/") && !WgConfig.OfficialUrl(W, "http://windscribe.com/")
 					&& !WgConfig.OfficialUrl(W, "https://account.proton.me/") && WgConfig.OfficialUrl(Pv, "https://account.proton.me/login") && WgConfig.OfficialUrl(Pv, "https://account.protonvpn.com/downloads")
 					&& WgConfig.OfficialUrl(Pv, "blob:https://account.protonvpn.com/1") && !WgConfig.OfficialUrl(Pv, "file:///c:/x") && !WgConfig.OfficialUrl(null, "https://windscribe.com") && !WgConfig.OfficialUrl(W, "not a url"));
-				Ok("wg sources: modes 12 / 13, own ports and keys, official generator pages, free-plan notes",
-					WgConfig.Source.For(Mode.Windscribe) == W && WgConfig.Source.For(Mode.Proton) == Pv && WgConfig.Source.For(Mode.Ghostunnel) == null && (int)Mode.Windscribe == 12 && (int)Mode.Proton == 13
+				Ok("wg sources: modes 11 / 12, own ports and keys, official generator pages, free-plan notes",
+					WgConfig.Source.For(Mode.Windscribe) == W && WgConfig.Source.For(Mode.Proton) == Pv && WgConfig.Source.For(Mode.Ghostunnel) == null && (int)Mode.Windscribe == 11 && (int)Mode.Proton == 12
 					&& W.Port == 10891 && Pv.Port == 10893 && new[] { GhostPlan.Port, FenixPlan.Port, TorPlan.Port, FreeConfig.EnginePort, TorPlan.ControlPort }.All(x => x != W.Port && x != Pv.Port)
 					&& !Src(root, "src/app/Rah/RoutePlan.cs").Contains(" " + Pv.Port.ToString()) && !Src(root, "src/app/Rah/RoutePlan.cs").Contains(" " + W.Port.ToString())
 					&& W.CountryKey == "windscribe.country" && Pv.CountryKey == "proton.country" && W.GeneratorUrl.StartsWith("https://windscribe.com/") && Pv.GeneratorUrl.StartsWith("https://account.protonvpn.com/")
@@ -972,7 +974,7 @@ namespace Rah
 					&& eng.Contains("mode == Mode.Windscribe || mode == Mode.Proton) && !File.Exists") && eng.Contains("Err.Note(Err.FreeNoList,") && eng.Contains("Err.Note(Err.FreeWrongExit,"));
 				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site, NO manual import row anywhere (item 2), fallback browser",
 					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))));") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
-					&& form.Contains("(\"Windscribe\", 12), (\"Proton\", 13)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
+					&& form.Contains("(\"Windscribe\", 11), (\"Proton\", 12)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
 					&& form.Contains("wgFreeShown = ws == WgConfig.Source.Windscribe;") && form.Contains("WgConfig.WindscribeFree.RouteFor(exe)") && form.Contains("WgConfig.WindscribeFree.DownloadUrl") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, nothing injected / no private API / no spoofed header",
 					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("if (n >= 0) Close();") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("مرورگر خارجی") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
@@ -1033,13 +1035,13 @@ namespace Rah
 				}
 				// 3) every selectable method opens its own settings section (field: Windscribe planet → «تنظیم جداگانه ندارد» + empty drawer)
 				var want = new Dictionary<Mode, string> { [Mode.Auto] = ModeSettings.None, [Mode.Foreign] = ModeSettings.None, [Mode.WireGuard] = ModeSettings.Routes, [Mode.Masque] = ModeSettings.Routes,
-					[Mode.Psiphon] = ModeSettings.Region, [Mode.Outline] = ModeSettings.Opts, [Mode.Direct] = ModeSettings.Opts, [Mode.Hybrid] = ModeSettings.Routes, [Mode.Free] = ModeSettings.Free,
+					[Mode.Psiphon] = ModeSettings.Region, [Mode.Direct] = ModeSettings.Opts, [Mode.Hybrid] = ModeSettings.Routes, [Mode.Free] = ModeSettings.Free,
 					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg };
 				var bad = ((Mode[])Enum.GetValues(typeof(Mode))).Where(m => !want.ContainsKey(m) || ModeSettings.SectionFor(m) != want[m]).ToList();
 				Ok("ui: mode id → settings section (every mode mapped; only Auto / Foreign have none)", bad.Count == 0 && want.Count == Enum.GetValues(typeof(Mode)).Length, string.Join(",", bad));
 				Ok("ui: Ghostunnel / free-config exits open their sections too (route lists)",
 					ModeSettings.Sections(Mode.WireGuard, new[] { "ghost" }).SequenceEqual(new[] { ModeSettings.Routes, ModeSettings.Ghost })
-					&& ModeSettings.Sections(Mode.Outline, new[] { "free", "ghost" }).SequenceEqual(new[] { ModeSettings.Opts, ModeSettings.Free, ModeSettings.Ghost })
+					&& ModeSettings.Sections(Mode.Direct, new[] { "free", "ghost" }).SequenceEqual(new[] { ModeSettings.Opts, ModeSettings.Free, ModeSettings.Ghost })
 					&& ModeSettings.Sections(Mode.Auto, null).Count == 0 && ModeSettings.Sections(Mode.Ghostunnel, new[] { "ghost" }).Count == 1
 					&& Methods.WarpRoutes.Any(o => o.Id == GhostPlan.Id) && form3.Contains("ghShown = ghLogin != null && secs.Contains(ModeSettings.Ghost);")
 					&& form3.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);") && form3.Contains("torShown = torCombo != null && secs.Contains(ModeSettings.Tor);")
@@ -1061,8 +1063,8 @@ namespace Rah
 					&& form3.Contains("if (drawerOn && content <= 0) { drawerOn = false; body.Visible = false; if (!ModeSettings.HasSettings((Mode)Math.Max(0, mode.SelectedIndex))) Log(\"این روش تنظیم جداگانه ندارد\"); }")
 					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel));
 				Ok("ui: header shows the connected method, and the selected one when a closed gate kept the connection",
-					ModeSettings.HeaderTitle("Ghostunnel", 11, 12, "Windscribe") == "Ghostunnel • اتصال بعدی: Windscribe" && ModeSettings.HeaderTitle("Ghostunnel", 11, 11, "Ghostunnel") == "Ghostunnel"
-					&& ModeSettings.HeaderTitle("", 11, 12, "Windscribe") == "" && ModeSettings.HeaderTitle("WARP", -1, 3, "MASQUE") == "WARP"
+					ModeSettings.HeaderTitle("Ghostunnel", 10, 11, "Windscribe") == "Ghostunnel • اتصال بعدی: Windscribe" && ModeSettings.HeaderTitle("Ghostunnel", 10, 10, "Ghostunnel") == "Ghostunnel"
+					&& ModeSettings.HeaderTitle("", 10, 11, "Windscribe") == "" && ModeSettings.HeaderTitle("WARP", -1, 3, "MASQUE") == "WARP"
 					&& form3.Contains("orbit.Method = on ? UiText.Isolate(ModeSettings.HeaderTitle(method.Text, tunnelMode,") && form3.Contains("tunnelMode = mi;"));
 			}
 

@@ -86,19 +86,19 @@ func frontStrategy(s string) string {
 	return s
 }
 
-// runCloudflareFront runs -mode cf until ctx ends. Exit codes as main: 5 bad flags, 6 ciadpi.
+// runCloudflareFront runs -mode cf until ctx ends. Exit codes: exitBadArgs, exitCiadpi.
 func runCloudflareFront(ctx context.Context, st *state, srv *socksServer, o cfFrontOpts) int {
 	st.mode.Store("cf")
 	if o.fallback == "" {
 		logf("RAH_NO_STRATEGY -mode cf needs -cf-fallback (the chosen method's SOCKS5 address)")
-		return 5
+		return exitBadArgs
 	}
 	strategy := frontStrategy(o.strategy)
 	logf("RAH_MODE cf (Cloudflare-hosted sites → clean Cloudflare edge IP + ByeDPI, no server; everything else and every edge failure → %s)", o.fallback)
 	dpiAddr, err := startDirectEngine(ctx, st, o.ciadpi, strategy, o.listen, o.cache)
 	if err != nil {
 		logf("RAH_NO_STRATEGY %v", err)
-		return 6
+		return exitCiadpi
 	}
 	dpi := &socksClient{addr: dpiAddr}
 	tunnel := socksIP(o.fallback)
@@ -116,9 +116,9 @@ func runCloudflareFront(ctx context.Context, st *state, srv *socksServer, o cfFr
 	case <-ctx.Done():
 	case <-st.dead:
 		logf("RAH_ENGINE_DOWN ciadpi exited")
-		return 6
+		return exitCiadpi
 	}
-	return 0
+	return exitOK
 }
 
 // startDirectCloudflare adds the Cloudflare route to Direct mode (no NAT64): Cloudflare-hosted connections go to srv.cf (edge first,

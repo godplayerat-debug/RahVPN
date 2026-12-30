@@ -259,12 +259,12 @@ internal sealed class EngineRecovery
 /// </summary>
 internal static class RecoveryTun
 {
-	/// <summary>In-TUN check budget after a recovery: 6 s; slow paths (Psiphon high RTT, Outline/Direct/Hybrid strategy
+	/// <summary>In-TUN check budget after a recovery: 6 s; slow paths (Psiphon high RTT, Direct/Hybrid strategy
 	/// engines) 12 s. Was the connect's 25 s / 60 s. Only the slow-path budget grows — the base 6 s fail-fast is unchanged,
 	/// and a working TUN still answers in the first hedged round, so nothing that worked gets slower.</summary>
 	internal const int BaseMs = 6000, PsiphonMs = 12000;
 	internal static int WindowMs(bool slowPath) => slowPath ? PsiphonMs : BaseMs;
-	/// <summary>How long the restarted engine may take to carry data through its SOCKS: Outline/Direct/Hybrid re-run their
+	/// <summary>How long the restarted engine may take to carry data through its SOCKS: Direct/Hybrid re-run their
 	/// strategy search on restart (ready cap 110/130 s on connect), so the generic ~30 s gave up mid-search and forced a
 	/// fresh race; 45 s floor for them, other methods unchanged. Success still returns at the first passing probe.</summary>
 	internal const int OutlineSocksWaitMs = 45000;
@@ -272,10 +272,10 @@ internal static class RecoveryTun
 }
 
 /// <summary>
-/// Outline/Direct/Hybrid connect budgets (seconds from engine start), one place for Windows + Android (Plan.outline*CapSec).
-/// Bug fixed: the NAT64 trace phase stopped at 150 s even for Outline/Direct whose race deadline is 180 s — an engine that
+/// Direct/Hybrid connect budgets (seconds from engine start), one place for Windows + Android (Plan.outline*CapSec).
+/// Bug fixed: the NAT64 trace phase stopped at 150 s even for Direct whose race deadline is 180 s — an engine that
 /// became ready at ~110 s got only ~40 s of exit checks while the Psiphon branch already had until 180 s. Now the trace
-/// phase runs to the mode's own deadline (Hybrid 150 s, Outline/Direct 180 s); no deadline is shortened anywhere.
+/// phase runs to the mode's own deadline (Hybrid 150 s, Direct 180 s); no deadline is shortened anywhere.
 /// </summary>
 internal static class OutlineBudget
 {

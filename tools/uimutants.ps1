@@ -3,8 +3,8 @@
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'ui' @('tools/uitest/*', 'tools/uimutants.ps1')   # CI: changed-files / shard selection (unset = all)
-$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs'; ov = 'src/app/Rah/OrbitView.cs' }
-$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc'; ov = 'OrbitSrc' }
+$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs'; ov = 'src/app/Rah/OrbitView.cs'; mode = 'src/app/Rah/Mode.cs' }
+$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc'; ov = 'OrbitSrc'; mode = 'ModeSrc' }
 $mutants = [ordered]@{
   'bidi-lri-pdi-boxes' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return Latin.Replace(s, x => "\u2066" + x.Value + "\u2069");')
   'bidi-no-marks' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return s;')
@@ -15,7 +15,7 @@ $mutants = [ordered]@{
   'scroll-thumb-hidden' = @('mf', '		thumb.Visible = sc;', '		thumb.Visible = false;')
   'direct-exits-cut-to-one' = @('me', '		new("race", "خودکار (پیشنهادی)", "مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد", "هر سه با هم؛ خروجی خارجی ترجیح دارد"),', '')
   'direct-ghost-dropped' = @('me', 'new(GhostPlan.Id, "از راه Ghostunnel (با سرور)"', 'new("ghostx", "از راه Ghostunnel (با سرور)"')
-  'direct-default-serverless' = @('me', 'DirectBranch = "race", OutlineTlsId', 'DirectBranch = "direct", OutlineTlsId')
+  'direct-default-serverless' = @('me', 'DirectBranch = "race", DirectStrategy', 'DirectBranch = "direct", DirectStrategy')
   'direct-psiphon-titled-direct' = @('me', 'new("psiphon", "از راه Psiphon (با سرور)",', 'new("psiphon", "مستقیم + Psiphon",')
   'direct-auto-hint-too-long' = @('me', ', "هر سه با هم؛ خروجی خارجی ترجیح دارد"),', '),')
   'direct-branch-not-loaded' = @('me', 'case "direct.branch": DirectBranch = Find(DirectModeBranches, v).Id; break;', 'case "direct.branch": break;')
@@ -35,13 +35,19 @@ $mutants = [ordered]@{
   'orbit-reduce-motion-ignored' = @('ov', '		if (reduceMotion) return busy ? 200 : 0; // only the busy pulse, at 5 fps', '')
   'orbit-idle-not-slowed' = @('ov', 'return idleSeconds > 60 ? 200 : 80;', 'return 80;')
   'orbit-numbers-rtl' = @('ov', 'internal static bool Rtl(string s) { if (s == null) return false; foreach', 'internal static bool Rtl(string s) { if (s != null) return true; foreach')
-  'orbit-ghostunnel-missing' = @('ov', '(10, "VPN فایرفاکس"), (11, "Ghostunnel"),', '(10, "VPN فایرفاکس"),')
-  'orbit-wg-planets-missing' = @('ov', ' (12, "Windscribe"), (13, "Proton"), // batch 2', ' // batch 2')
+  'orbit-ghostunnel-missing' = @('ov', '(9, "VPN فایرفاکس"), (10, "Ghostunnel"),', '(9, "VPN فایرفاکس"),')
+  'orbit-wg-planets-missing' = @('ov', ' (11, "Windscribe"), (12, "Proton"), // batch 2', ' // batch 2')
   'orbit-not-paused-on-hover' = @('ov', 'paused ? phase : (phase', 'false ? phase : (phase')
   'orbit-hit-too-small' = @('ov', 'Math.Max(18, radii[i] + 8)', '(double)radii[i]')
   'orbit-back-label-on-sun' = @('ov', '=> !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f', '=> false && Math.Abs(planet.X - sun.X) < sunR * 0.95f')
   'orbit-flag-not-copied' = @('ov', 'if (value != null) flag = new Bitmap(value);', 'flag = value;')
   'orbit-paint-error-escapes' = @('ov', 'catch (Exception) { PaintErrors++; try { e.Graphics.Clear(Color.Black); } catch { } }', 'catch (Exception) { throw; }')
+  # Outline / manual Cloudflare route removed: saved-mode migration (modes=2) + legacy outline.* / cf.* keys
+  'savedmode-no-shift' = @('mode', 'return saved > 5 ? saved - 1 : saved;', 'return saved;')
+  'savedmode-outline-kept' = @('mode', 'if (saved == 5) return 0;', 'if (saved == 5) return 5;')
+  'savedmode-marker-ignored' = @('mode', 'if (current) return saved >= 0 && saved <= (int)Mode.Proton ? saved : 0;', '')
+  'legacy-outline-no-resave' = @('me', 'if (key.StartsWith("outline.", StringComparison.Ordinal) || key.StartsWith("cf.", StringComparison.Ordinal)) legacyOutline = true;', 'if (key.StartsWith("outlinex.", StringComparison.Ordinal)) legacyOutline = true;')
+  'legacy-outline-route-kept' = @('me', 'foreach (var k in route.Keys.Where(k => k.StartsWith("outline.", StringComparison.Ordinal) || k.StartsWith("cf.", StringComparison.Ordinal)).ToList()) { route.Remove(k); legacyOutline = true; }', '')
   'orbit-background-missing' = @('ov', 'GetManifestResourceStream("Rah.orbit-bg.jpg")', 'GetManifestResourceStream("Rah.orbit-bg-missing.jpg")')
 }
 $bad = 0

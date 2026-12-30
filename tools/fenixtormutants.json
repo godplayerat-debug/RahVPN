@@ -1123,8 +1123,8 @@
   {
    "name": "ghost-supported-route-dropped",
    "file": "meth",
-   "find": "new(GhostPlan.Id, \"Ghostunnel\"",
-   "replace": "new(\"ghostx\", \"Ghostunnel\""
+   "find": "new(GhostPlan.Id, \"از راه Ghostunnel (با سرور)\"",
+   "replace": "new(\"ghostx\", \"از راه Ghostunnel (با سرور)\""
   },
   {
    "name": "guitest-xray-not-killed",
@@ -1273,7 +1273,7 @@
   {
    "name": "ghost-probe-skipped",
    "file": "gnet",
-   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, bct);",
+   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);",
    "replace": ""
   },
   {
@@ -1813,8 +1813,8 @@
   {
    "name": "b3-gnet-probe-wrong-path",
    "file": "gnet",
-   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, bct);",
-   "replace": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, apiUp, log, bct);"
+   "find": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);",
+   "replace": "await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, apiUp, log, ct);"
   },
   {
    "name": "b3-eng-direct-skips-uplinks-again",

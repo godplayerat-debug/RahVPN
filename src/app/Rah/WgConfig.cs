@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace Rah;
 
 /// <summary>
-/// Batch 2 (Android parity, WgConfigPlan.kt + the pure part of WgStore.kt): Windscribe (Mode 12) / Proton VPN (Mode 13) as WireGuard methods.
+/// Batch 2 (Android parity, WgConfigPlan.kt + the pure part of WgStore.kt): Windscribe (Mode 11) / Proton VPN (Mode 12; Outline removed, was 12 / 13) as WireGuard methods.
 /// Pure logic only (no network, no disk, no clock — times are unix seconds passed in) so tools/fenixtortest checks it on net8.
 ///
 /// Sign-in rule (owner, 2026-12-27/28): the user signs in with their OWN account on the provider's OFFICIAL site, opened inside RahVPN

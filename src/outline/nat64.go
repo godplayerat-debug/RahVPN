@@ -1,8 +1,7 @@
-// RahVPN Outline engine — NAT64 base dialer.
+// RahVPN engine (rah-outline) — NAT64 base dialer.
 // Copyright (C) RahVPN contributors. GPL-3.0 (see repository LICENSE).
 //
-// The base dialer every Outline SDK strategy (DNS-over-HTTPS/TLS resolvers, TLS fragmentation, TCP split)
-// is built on. When NAT64 is active, an IPv4 destination a.b.c.d is reached at <prefix>::a.b.c.d over the
+// The base dialer the Direct mode's traffic (ByeDPI desync, DNS-over-HTTPS) is built on. When NAT64 is active, an IPv4 destination a.b.c.d is reached at <prefix>::a.b.c.d over the
 // device's own IPv6, so the destination sees the public NAT64 gateway's IPv4 address (outside Iran) instead
 // of the user's address. Native IPv6 destinations are refused, so Happy Eyeballs falls back to IPv4 and the
 // real IPv6 address of the user never reaches a destination.

@@ -94,8 +94,8 @@ $mutants = @(
   @{ n = 'CF direct: route also over NAT64 (not Direct)'; f = 'main.go'; o = 'if *modeFlag == "direct" && nat == nil && *cfCache != ""'; r = 'if *modeFlag == "direct" && *cfCache != ""'; t = 'TestHybridCloudflareModesWiring' },
   @{ n = 'CF direct: route without the app asking (Psiphon branch helper too)'; f = 'main.go'; o = 'if *modeFlag == "direct" && nat == nil && *cfCache != ""'; r = 'if *modeFlag == "direct" && nat == nil'; t = 'TestHybridCloudflareModesWiring' },
   @{ n = 'CF direct: route never started'; f = 'main.go'; o = '		startDirectCloudflare(ctx, srv, ciadpiAddr(*listen), resolver, *cfCache)'; r = ''; t = 'TestHybridCloudflareModesWiring' },
-  @{ n = 'CF direct: app gives -cf-cache to NAT64/Psiphon branches too'; f = '../app/Rah/Engines.cs'; o = '+ (Direct && Pure ? $" -cf-cache'; r = '+ (Direct ? $" -cf-cache'; t = 'TestHybridCloudflareModesWiring' },
-  @{ n = 'CF direct: app never asks for the route'; f = '../app/Rah/Engines.cs'; o = '+ (Direct && Pure ? $" -cf-cache'; r = '+ (false ? $" -cf-cache'; t = 'TestHybridCloudflareModesWiring' },
+  @{ n = 'CF direct: app gives -cf-cache to NAT64/Psiphon branches too'; f = '../app/Rah/Engines.cs'; o = '+ (Pure ? $" -cf-cache'; r = '+ (Direct ? $" -cf-cache'; t = 'TestHybridCloudflareModesWiring' },
+  @{ n = 'CF direct: app never asks for the route'; f = '../app/Rah/Engines.cs'; o = '+ (Pure ? $" -cf-cache'; r = '+ (false ? $" -cf-cache'; t = 'TestHybridCloudflareModesWiring' },
   # 0.12.0-cf stage 2: the Cloudflare front (-mode cf) of a combined manual method — edge for Cloudflare's ranges, the method's tunnel for the rest, never Direct
   @{ n = 'CF front: runs without -cf-fallback'; f = 'cfroute.go'; o = '	if o.fallback == "" {'; r = '	if false {'; t = 'TestHybridCloudflareFrontFlags' },
   @{ n = 'CF front: edge without desync (dns strategy kept)'; f = 'cfroute.go'; o = '	if s == "" || s == "dns" {'; r = '	if s == "" {'; t = 'TestHybridCloudflareFrontFlags' },

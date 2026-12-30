@@ -42,11 +42,11 @@ class MainActivity : Activity() {
         val BG = Color.rgb(4, 7, 24); val CARD = Color.rgb(13, 18, 44); val FG = Color.rgb(236, 254, 255); val DIM = Color.rgb(148, 184, 220)
         val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-            "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Outline (بدون سرور: NAT64 / Psiphon)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
+            "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
             "Tor (پل Snowflake / obfs4 / meek)", "Firefox VPN (فینیکس)", "Ghostunnel (REALITY)", "Windscribe", "Proton VPN", "کانفیگ رایگان")
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
-            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Outline to "Outline", Glyph.Hybrid to "Hybrid",
+            Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Hybrid to "Hybrid",
             Glyph.Tor to "Tor", Glyph.Fenix to "فینیکس", Glyph.Ghost to "Ghost", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "کانفیگ")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         const val HYBRID_NOTE = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند."
@@ -108,7 +108,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Portal.BG_TOP; window.navigationBarColor = Portal.BG_BOTTOM
-        modeIdx = App.prefs(this).getInt("mode", 0).coerceIn(0, MODES.size - 1)
+        modeIdx = App.savedMode(this).coerceIn(0, MODES.size - 1)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = Portal.bg(); layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         opts.addView(region, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         v6warn = tv("⚠ این اینترنت IPv6 عمومی ندارد؛ روش NAT64 احتمالاً وصل نمی‌شود.", 12f, AMBER).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
         opts.addView(v6warn, LinearLayout.LayoutParams(-1, -2))
-        // گزینه‌های Outline / اتصال مستقیم (شاخه، راهبرد، DNS) و توضیح حالت (IPv6 / Hybrid)
+        // گزینه‌های اتصال مستقیم (شاخه، راهبرد) و توضیح حالت (IPv6 / Hybrid)
         optBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         opts.addView(optBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         modeNote = tv("", 12f, AMBER).apply { visibility = View.GONE; textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
@@ -368,11 +368,11 @@ class MainActivity : Activity() {
 
     private fun selectMode(i: Int, save: Boolean) {
         modeIdx = i.coerceIn(0, MODES.size - 1)
-        if (save) App.prefs(this).edit().putInt("mode", modeIdx).apply()
+        if (save) App.prefs(this).edit().putInt("mode", modeIdx).putBoolean("modeNoOutline", true).apply()
         updateMode()
     }
 
-    /** انتخاب کشور فقط در حالت Psiphon؛ هشدار IPv6 فقط در حالت NAT64؛ گزینه‌ها و توضیح Outline / مستقیم / Hybrid (UpdateRegion ویندوز). */
+    /** انتخاب کشور فقط در حالت Psiphon؛ هشدار IPv6 فقط در حالت NAT64؛ گزینه‌ها و توضیح مستقیم / Hybrid (UpdateRegion ویندوز). */
     private fun updateMode() {
         if (!::region.isInitialized || !::v6warn.isInitialized) return
         chips.forEachIndexed { j, c -> c.chosen = j == modeIdx; if (Build.VERSION.SDK_INT >= 30) c.stateDescription = if (j == modeIdx) "انتخاب‌شده" else "" }
@@ -381,13 +381,13 @@ class MainActivity : Activity() {
         region.visibility = if (m == Mode.Psiphon) View.VISIBLE else View.GONE
         val v6 = Candidate.hasIPv6(this)
         v6warn.visibility = if (m == Mode.Foreign && !v6) View.VISIBLE else View.GONE
-        val rah = m == Mode.Outline || m == Mode.Direct
+        val rah = m == Mode.Direct
         buildOpts(m)
         modeNote.visibility = if (rah || m == Mode.Hybrid) View.VISIBLE else View.GONE
         if (m == Mode.Hybrid) modeNote.text = HYBRID_NOTE
         else if (rah) {
             val o = App.methodOpts(this)
-            val br = if (m == Mode.Direct) o.directBranch else o.outlineBranch
+            val br = o.directBranch
             modeNote.text = if (v6) (if (br == "psiphon") "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." else "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور) هم مسابقه می‌دهد.")
                 else (if (br == "nat64") "⚠ اینترنت شما IPv6 ندارد؛ «فقط NAT64» اجرا نمی‌شود. «Psiphon» یا «هر دو» را انتخاب کنید." else "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.")
         }
@@ -396,7 +396,7 @@ class MainActivity : Activity() {
 
     /**
      * زیر تراشهٔ حالت: بخش‌های «راه خروج / اتصال WARP» (Routes.sections) و، وقتی Psiphon انتخاب شده، کشور Psiphon؛
-     * بعد گزینه‌های Outline (راهبرد TLS، DNS) یا اتصال مستقیم (راهبرد ByeDPI). هر ردیف با توضیح یک‌خطی.
+     * بعد گزینهٔ اتصال مستقیم (راهبرد ByeDPI). هر ردیف با توضیح یک‌خطی.
      * روش‌های تازهٔ ۰٫۱۳ (Tor / فینیکس / Ghostunnel / Windscribe / Proton / کانفیگ رایگان) بخش حساب و تنظیمات خودشان را دارند.
      * ورود/سهمیه/ذخیرهٔ کانفیگ با FenixNet / GhostNet / WgStore است؛ این‌جا فقط نمایش و گرفتن ورودی کاربر.
      */
@@ -428,10 +428,6 @@ class MainActivity : Activity() {
         }
         when (m) {
             Mode.Direct -> row("راهبرد ByeDPI", Methods.DIRECT_STRATEGIES, o.directStrategy) { x, id -> x.copy(directStrategy = id) }
-            Mode.Outline -> {
-                row("راهبرد TLS", Methods.OUTLINE_TLS, o.outlineTls) { x, id -> x.copy(outlineTls = id) }
-                row("DNS", Methods.OUTLINE_DNS, o.outlineDns) { x, id -> x.copy(outlineDns = id) }
-            }
             else -> {}
         }
         when (section) {

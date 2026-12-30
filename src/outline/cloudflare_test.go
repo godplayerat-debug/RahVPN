@@ -619,7 +619,7 @@ func cfModesWiring(main string) error {
 		`if *modeFlag == "direct" && nat == nil && *cfCache != "" && !*noCF && *dpiStrategy != "dns" {`,
 		`startDirectCloudflare(ctx, srv, ciadpiAddr(*listen), resolver, *cfCache)`,
 		`code := runCloudflareFront(ctx, st, srv, cfFrontOpts{listen: *listen, ciadpi: *dpiExe, strategy: *dpiStrategy, cache: *cacheFile, cfCache: *cfCache, fallback: *cfFallback})`,
-		`if *modeFlag != "outline" && *modeFlag != "direct" && *modeFlag != "hybrid" && *modeFlag != "cf" {`,
+		`if *modeFlag != "direct" && *modeFlag != "hybrid" && *modeFlag != "cf" {`,
 	} {
 		if !strings.Contains(main, w) {
 			return errors.New("main.go: missing " + w)
@@ -665,7 +665,7 @@ func TestHybridCloudflareModesWiring(t *testing.T) {
 }
 
 // 0.12.0-cf stage 2: the front (-mode cf) never runs without the chosen method's SOCKS (it would have nowhere to send the rest:
-// exit 5 before ciadpi starts), and the edge always gets ByeDPI's desync (a "dns" / empty strategy becomes "auto")
+// exitBadArgs before ciadpi starts), and the edge always gets ByeDPI's desync (a "dns" / empty strategy becomes "auto")
 func TestHybridCloudflareFrontFlags(t *testing.T) {
 	st := &state{}
 	srv, err := newSocksServer("127.0.0.1:0", st)
@@ -675,8 +675,8 @@ func TestHybridCloudflareFrontFlags(t *testing.T) {
 	defer srv.close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if code := runCloudflareFront(ctx, st, srv, cfFrontOpts{listen: "127.0.0.1:0", ciadpi: "no-such-ciadpi.exe", strategy: "auto"}); code != 5 {
-		t.Fatalf("-mode cf without -cf-fallback: exit %d, want 5", code)
+	if code := runCloudflareFront(ctx, st, srv, cfFrontOpts{listen: "127.0.0.1:0", ciadpi: "no-such-ciadpi.exe", strategy: "auto"}); code != exitBadArgs {
+		t.Fatalf("-mode cf without -cf-fallback: exit %d, want %d", code, exitBadArgs)
 	}
 	if st.ready.Load() {
 		t.Fatal("-mode cf without -cf-fallback reported ready")

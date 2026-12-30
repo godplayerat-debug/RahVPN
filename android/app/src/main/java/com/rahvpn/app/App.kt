@@ -69,7 +69,7 @@ class App : Application() {
         Err.logDir = java.io.File(filesDir, "logs").apply { val f = java.io.File(this, "app.log"); if (f.length() > 1_000_000) f.delete() }
         // 0.11.2: every error code → telemetry queue (TelClient → /api/v2/events, batched, deduped, offline file); crash handler
         TelClient.init(this)
-        Err.reporter = { code, detail -> TelClient.mode = MainActivity.MODES.getOrElse(prefs(this).getInt("mode", 0)) { "" }; TelClient.report(code, detail) }
+        Err.reporter = { code, detail -> TelClient.mode = MainActivity.MODES.getOrElse(savedMode(this)) { "" }; TelClient.report(code, detail) }
         // موتورهای جامانده از اجرای قبلی (کرش/بستن اجباری): پروسهٔ تازهٔ برنامه یعنی هیچ تونلی زنده نیست
         bg.execute { val k = Candidate.killStale(this); if (k > 0) State.log(Err.note(Err.StraysKilled, "$k پردازش (بعد از کرش قبلی)")) }
         bg.scheduleWithFixedDelay({ checkRemote() }, 0, 1, TimeUnit.HOURS)
@@ -108,20 +108,29 @@ class App : Application() {
 
     companion object {
         fun prefs(c: Context) = c.getSharedPreferences("rah", Context.MODE_PRIVATE)
-        /** تنظیمات Outline / اتصال مستقیم (methods.txt ویندوز). */
+        /** Stored mode index, migrated once from the pre-Outline-removal numbering (Plan.migrateModeIndex; old Outline -> Auto). */
+        fun savedMode(c: Context): Int {
+            val p = prefs(c)
+            val cur = try { p.getInt("mode", 0) } catch (_: Exception) { 0 }
+            if (p.getBoolean("modeNoOutline", false)) return cur
+            val m = Plan.migrateModeIndex(cur)
+            p.edit().putInt("mode", m).putBoolean("modeNoOutline", true).apply()
+            return m
+        }
+        /** تنظیمات اتصال مستقیم (methods.txt ویندوز). */
         fun methodOpts(c: Context): MethodOpts {
             val p = prefs(c)
             // تنظیمات خراب/قدیمی با نوع اشتباه نباید ساخت بخش روش را کرش کند (ClassCastException)
             fun str(k: String): String? = try { p.getString(k, null) } catch (_: Exception) { null }
-            return MethodOpts(Methods.find(Methods.BRANCHES, str("outline.branch")).id, Methods.find(Methods.BRANCHES, str("direct.branch")).id,
-                Methods.find(Methods.OUTLINE_TLS, str("outline.tls")).id, Methods.find(Methods.OUTLINE_DNS, str("outline.dns")).id,
+            return MethodOpts(Methods.find(Methods.BRANCHES, str("direct.branch")).id,
                 Methods.find(Methods.DIRECT_STRATEGIES, str("direct.strategy")).id,
                 Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) }.distinct().mapNotNull { k -> str(k)?.let { k to it } }.toMap())
         }
         fun saveMethodOpts(c: Context, o: MethodOpts) {
-            prefs(c).edit().putString("outline.branch", o.outlineBranch).putString("direct.branch", o.directBranch).putString("outline.tls", o.outlineTls)
-                .putString("outline.dns", o.outlineDns).putString("direct.strategy", o.directStrategy)
-                .apply { o.route.forEach { (k, v) -> if (k != "outline.branch" && k != "direct.branch") putString(k, v) } }.apply()
+            // old Outline keys (outline.branch/tls/dns/region) are dropped on the next save
+            prefs(c).edit().putString("direct.branch", o.directBranch).putString("direct.strategy", o.directStrategy)
+                .remove("outline.branch").remove("outline.tls").remove("outline.dns").remove("outline.region")
+                .apply { o.route.forEach { (k, v) -> if (k != "direct.branch") putString(k, v) } }.apply()
         }
         fun clientId(c: Context): String {
             val p = prefs(c); p.getString("clientId", null)?.let { return it }

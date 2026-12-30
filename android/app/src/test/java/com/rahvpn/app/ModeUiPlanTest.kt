@@ -16,7 +16,7 @@ class ModeUiPlanTest {
         assertEquals(ModeUiPlan.Section.Proton, ModeUiPlan.sectionFor(Mode.Proton))
         assertEquals(ModeUiPlan.Section.Free, ModeUiPlan.sectionFor(Mode.FreeConfig))
         for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon,
-            Mode.Gool, Mode.Direct, Mode.Outline, Mode.Hybrid))
+            Mode.Gool, Mode.Direct, Mode.Hybrid))
             assertEquals(m.name, ModeUiPlan.Section.None, ModeUiPlan.sectionFor(m))
     }
 
@@ -154,7 +154,7 @@ class ModeUiPlanTest {
         // کانفیگ رایگان خودکار گرفته می‌شود؛ بدون کانفیگ وارداتی هم دکمه فعال است
         assertEquals(null, ModeUiPlan.connectGate(Mode.FreeConfig, false, false, 0))
         // روش‌های بدون حساب همیشه مجازند
-        for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon, Mode.Gool, Mode.Direct, Mode.Outline, Mode.Hybrid))
+        for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon, Mode.Gool, Mode.Direct, Mode.Hybrid))
             assertEquals(null, ModeUiPlan.connectGate(m, false, false, 0))
         // Tor: پل داخلی مجاز؛ دستی/وب‌تونل بدون پل معتبر مسدود، با پل مجاز
         assertEquals(null, ModeUiPlan.connectGate(Mode.Tor, false, false, 0, "snowflake", ""))

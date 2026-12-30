@@ -1,7 +1,7 @@
 package main
 
-// Direct (ByeDPI) test sets: runDirect must walk the -test set and then the -test2 fallback like
-// runOutline (field E110: the first set found nothing and the fallback was never tried), and the
+// Direct (ByeDPI) test sets: runDirect must walk the -test set and then the -test2 fallback
+// (field E110: the first set found nothing and the fallback was never tried), and the
 // first set must not starve the fallback of time.
 
 import (

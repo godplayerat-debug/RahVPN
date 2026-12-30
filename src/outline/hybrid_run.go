@@ -193,7 +193,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 		var err error
 		if gsrv, err = newSocksServer(o.googleListen, st); err != nil {
 			logf("listen %s: %v", o.googleListen, err)
-			return 4
+			return exitListen
 		}
 		gsrv.forceGoogle = true
 		go gsrv.serve(ctx)
@@ -207,7 +207,7 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 	dpiAddr, err := startDirectEngine(ctx, st, o.ciadpi, strategy, o.listen, o.cache)
 	if err != nil {
 		logf("RAH_NO_STRATEGY %v", err)
-		return 6
+		return exitCiadpi
 	}
 	dpi := &socksClient{addr: dpiAddr}
 	dpiIP := func(ctx context.Context, ip netip.Addr, port string) (net.Conn, error) {
@@ -422,19 +422,19 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 
 	// ready when the Google scan is done and Direct or WARP works; the other gets up to 20 s more to warm up.
 	// 0.11.2: at the warm deadline the engine is ready with whatever route works by then (even Google alone); the others
-	// keep warming in the background. Only when nothing at all works by -find-timeout does the engine give up (code 2).
+	// keep warming in the background. Only when nothing at all works by -find-timeout does the engine give up (exitNoStrategy).
 	if !waitHybridReady(ctx, st.dead, func(k routeKind) bool { return h.up[k].Load() == 1 }, upCh, googleReady, o.timeout, o.warmTimeout, 20*time.Second) {
 		if ctx.Err() != nil {
-			return 0
+			return exitOK
 		}
 		select {
 		case <-st.dead:
 			logf("RAH_NO_STRATEGY ciadpi exited")
-			return 6
+			return exitCiadpi
 		default:
 		}
 		logf("RAH_NO_STRATEGY neither Direct (ByeDPI), WARP nor the Google route worked in %v", o.timeout)
-		return 2
+		return exitNoStrategy
 	}
 	if h.up[routeDirect].Load() == 0 {
 		logf("RAH_DIRECT_DOWN Direct (ByeDPI) did not open the test sites yet; it keeps racing, WARP answers meanwhile")
@@ -452,9 +452,9 @@ func runHybrid(ctx context.Context, st *state, srv *socksServer, o hybridOpts) i
 	case <-ctx.Done():
 	case <-st.dead:
 		logf("RAH_ENGINE_DOWN ciadpi exited")
-		return 6
+		return exitCiadpi
 	}
-	return 0
+	return exitOK
 }
 
 // recordDNS feeds the reverse map with the A answers the engine itself gave (names for connections without SNI/Host).

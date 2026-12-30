@@ -215,7 +215,7 @@ if ($connected) {
     # 3) network break for the engines (firewall blocks aether/psiphon/rah-outline/ciadpi): watchdog notes the dead tunnel (E301)
     #    and must NOT start a race by itself
     $fw = @()
-    # v0.11.0: also rah-outline/ciadpi — in Auto the winner can be outline-/direct-psiphon, whose traffic leaves from those
+    # v0.11.0: also rah-outline/ciadpi — in Auto the winner can be direct-psiphon, whose traffic leaves from those
     foreach ($exe in @("$PWD\engines\aether.exe", "$PWD\engines\psiphon-tunnel-core.exe", "$PWD\engines\rah-outline.exe", "$PWD\engines\ciadpi.exe")) {
       $fw += New-NetFirewallRule -DisplayName "RahTestBlock" -Direction Outbound -Program $exe -Action Block -ErrorAction SilentlyContinue
     }
@@ -238,9 +238,9 @@ KillEngines
 
 # --- v0.10.6: هر حالت جداگانه (WireGuard=2، MASQUE=3): اتصال، ترافیک واقعی از تونل، قطع، اینترنت مستقیم ---
 Remove-Item "$env:LOCALAPPDATA\RahVPN\split.txt" -Force -ErrorAction SilentlyContinue
-# v0.11.0: Outline=5 و اتصال مستقیم=6 هم (رانر IPv6 ندارد: فقط شاخهٔ Psiphon از داخل راهبرد عبور اجرا می‌شود)
-foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'}, @{i=6; n='Direct'})) {
-  Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
+# اتصال مستقیم=5 هم (Outline removed; رانر IPv6 ندارد: فقط شاخهٔ Psiphon از داخل راهبرد عبور اجرا می‌شود)
+foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Direct'})) {
+  Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "", "modes=2") -Encoding utf8
   Set-Content -Path "$env:LOCALAPPDATA\RahVPN\theme.txt" -Value $(if ($m.i -eq 2) { 'dark' } else { 'light' }) -NoNewline
   $mp = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k=0; $k -lt 3; $k++) { if (Press $mp.Id @('Yes','بله','OK')) { Start-Sleep 2 } }
@@ -248,7 +248,7 @@ foreach ($m in @(@{i=2; n='WireGuard'}, @{i=3; n='MASQUE'}, @{i=5; n='Outline'},
   $null = Press $mp.Id @('اتصال'); $tm = Get-Date; $ok = $false
   while (((Get-Date) - $tm).TotalSeconds -lt 200) { Start-Sleep 4; if ((Badge $mp.Id) -eq '● متصل') { $ok = $true; break } }
   $secs = [int]((Get-Date) - $tm).TotalSeconds
-  $methodLbl = ((All $mp.Id) | ForEach-Object { [W]::Text($_) } | Where-Object { $_ -in @('WireGuard','MASQUE','Psiphon','اتصال با NAT64','WARP در WARP','Outline + Psiphon','Outline + NAT64','اتصال مستقیم + Psiphon','اتصال مستقیم + NAT64','ByeDPI + Psiphon','ByeDPI + NAT64','اتصال مستقیم (بدون سرور)','Outline (بدون سرور)') }) -join ','
+  $methodLbl = ((All $mp.Id) | ForEach-Object { [W]::Text($_) } | Where-Object { $_ -in @('WireGuard','MASQUE','Psiphon','اتصال با NAT64','WARP در WARP','اتصال مستقیم + Psiphon','اتصال مستقیم + NAT64','ByeDPI + Psiphon','ByeDPI + NAT64','اتصال مستقیم (بدون سرور)') }) -join ','
   $trace = if ($ok) { (curl.exe -4 -s -m 12 https://www.cloudflare.com/cdn-cgi/trace) -split "`n" | Select-String 'ip=|loc=|warp=' } else { '' }
   Shot "09-mode-$($m.n)"
   Log "MODE_TEST $($m.n) connected=$ok after ${secs}s method='$methodLbl' trace: $($trace -join ' ')"

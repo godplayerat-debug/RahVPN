@@ -85,7 +85,6 @@ internal static class CleanExitPlan
 			case "masque": return 40;
 			case "wireguard": case "wg": case "warp": return 35;
 			case "psiphon": return 25;
-			case "outline": return 20;
 			case "hybrid": return 15;
 			case "free": return 5;
 			case "tor": return 0;

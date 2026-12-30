@@ -18,7 +18,7 @@ internal static class Latency
 {
 	internal const string DefaultUrl = "http://www.gstatic.com/generate_204";
 	/// <summary>
-	/// 0.11.6 fix (مورد ۳، ویدیو ۲۰۲۶-۱۲-۱۸): برای روش‌های موتور rah-outline (direct-nat64، outline-nat64، outline-psiphon…) «تاخیر از
+	/// 0.11.6 fix (مورد ۳، ویدیو ۲۰۲۶-۱۲-۱۸): برای روش‌های موتور rah-outline (direct-nat64، direct-psiphon…) «تاخیر از
 	/// داخل تونل» همیشه «جواب نداد» بود در حالی که تونل کار می‌کرد (پینگ اسپیدتست ۱۲۱–۱۳۳ ms). دو علت:
 	///   ۱) HTTP سادهٔ پورت 80 (بی‌SNI): راهبردهای شکستن TLS روی آن کاری نمی‌کنند و فیلتر Host آن را می‌بندد — همان چیزی که v0.11.2
 	///      برای آزمون‌های تونل (TunProbe، همه HTTPS) پیدا کرد. برای این روش‌ها حالا HTTPS (همان راهی که مرورگر می‌رود).
@@ -32,7 +32,7 @@ internal static class Latency
 	/// <summary>
 	/// 0.11.6 fix (مورد ۲): حالت ترکیبی هم موتور rah-outline است (گوگل از مسیر IP تمیز گوگل با شکستن TLS، بقیه مستقیم ‖ WARP) ولی از
 	/// اصلاح ff4c914 جا مانده بود و generate_204 را با HTTP سادهٔ پورت 80 می‌سنجید: بی‌SNI، مسیر گوگل کاری نمی‌کند و پورت 80 فیلتر
-	/// است. حالا هر روش موتور (Outline/اتصال مستقیم/ترکیبی) با HTTPS؛ فقط aether (WireGuard/MASQUE/Psiphon) HTTP ساده می‌ماند.
+	/// است. حالا هر روش موتور (اتصال مستقیم/ترکیبی) با HTTPS؛ فقط aether (WireGuard/MASQUE/Psiphon) HTTP ساده می‌ماند.
 	/// </summary>
 	internal static string UrlFor(bool outline, bool hybrid) => outline || hybrid ? HttpsUrl : DefaultUrl;
 	internal const int Samples = 3;

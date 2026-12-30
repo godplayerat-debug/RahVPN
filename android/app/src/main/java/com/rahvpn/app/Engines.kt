@@ -126,7 +126,7 @@ class OutlineStats {
 /**
  * یک روش اتصال روی پورت مخصوص خودش — ترجمهٔ Candidate در Engines.cs ویندوز (v0.12.0):
  *  - Aether: یک پروسهٔ libaether.so (WARP، NAT64، Psiphon، Gool)
- *  - Rah: موتور librahoutline.so (Outline یا اتصال مستقیم = ByeDPI) با شاخهٔ NAT64، یا شاخهٔ Psiphon (aether --upstream روی همان موتور)
+ *  - Rah: موتور librahoutline.so (اتصال مستقیم = ByeDPI، حالت direct) با شاخهٔ NAT64، یا شاخهٔ Psiphon (aether --upstream روی همان موتور)
  *  - Hybrid: rah-outline -mode hybrid + دو موتور WARP (WireGuard و MASQUE) که از لحظهٔ اتصال گرم‌اند
  *  - ۰٫۱۳: Tor (TorRunner، SOCKS روی 10880)، Fenix/Ghost/Wg (xray روی پورت خودشان؛ Ghost با واسط مسابقه‌ای یا REALITY مستقیم)
  */
@@ -134,7 +134,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     val name = spec.name; val port = spec.port
     val psiphon = spec.psiphon; val nat64 = spec.nat64; val foreign = spec.foreign
     val outline = spec.kind == Spec.Kind.Rah || spec.kind == Spec.Kind.Hybrid
-    val direct = name.startsWith("direct-")
+    val direct = name.startsWith("direct-") || name == "hybrid-up-nat64"   // Hybrid NAT64 upstream is Direct/ByeDPI too
     val hybrid = spec.kind == Spec.Kind.Hybrid
     val helperPort = spec.helperPort
     val title: String get() = when (spec.kind) {
@@ -144,7 +144,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         Spec.Kind.Wg -> when (spec.source) { "windscribe" -> "Windscribe"; "proton" -> "Proton VPN"; else -> "کانفیگ رایگان" }
         else -> when {
             hybrid -> "Hybrid"
-            outline -> (if (direct) "اتصال مستقیم" else "Outline") + if (psiphon) " + Psiphon" else " + NAT64"
+            outline -> "اتصال مستقیم" + if (psiphon) " + Psiphon" else " + NAT64"
             spec.reverse -> "WARP از داخل Psiphon"
             psiphon -> "Psiphon"; nat64 -> "اتصال با NAT64"; name == "wg" -> "WireGuard"
             name.startsWith("gool") || name == "mim" -> "WARP در WARP"
@@ -210,9 +210,9 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             Spec.Kind.Rah -> {
                 // شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
                 val n64 = if (v6) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
-                helperArgv = listOf("$lib/librahoutline.so", "-mode", if (direct) "direct" else "outline", "-listen", "127.0.0.1:$helperPort") + n64 +
+                helperArgv = listOf("$lib/librahoutline.so", "-mode", "direct", "-listen", "127.0.0.1:$helperPort") + n64 +
                     listOf("-cache", "$id/strategy", "-find-timeout", "75s") + spec.engineArgs.split(" ").filter { it.isNotEmpty() } +
-                    (if (direct) listOf("-ciadpi", "$lib/libciadpi.so") else emptyList())
+                    listOf("-ciadpi", "$lib/libciadpi.so")
                 argv = if (!psiphon) null else listOf("$lib/libaether.so", "--psiphon-only", "--psiphon-bin", "$lib/libpsiphon.so",
                     "--psiphon-config", dnsConfig(ctx, id), "--upstream", "socks5://127.0.0.1:$helperPort", "--psiphon-dir", psiphonDir) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList()) +
@@ -476,13 +476,13 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     }
 
     /**
-     * روش‌های بدون سرور (Outline / اتصال مستقیم / Hybrid) — ترجمهٔ RunRahAsync: اول موتور rah-outline راه عبور را پیدا می‌کند (ready=1)؛
+     * روش‌های بدون سرور (اتصال مستقیم / Hybrid) — ترجمهٔ RunRahAsync: اول موتور rah-outline راه عبور را پیدا می‌کند (ready=1)؛
      * شاخهٔ NAT64 و Hybrid: trace واقعی از داخل همان SOCKS. شاخهٔ Psiphon: بعد aether --psiphon-only --upstream روی همین موتور.
      */
     private fun runRah(): Boolean {
         val t0 = System.currentTimeMillis(); var irHits = 0
         fun el() = (System.currentTimeMillis() - t0) / 1000
-        val method = if (hybrid) "Hybrid" else if (direct) "اتصال مستقیم" else "Outline"
+        val method = if (hybrid) "Hybrid" else "اتصال مستقیم"
         try {
             synchronized(lock) {
                 if (cancelled) return false
@@ -497,14 +497,14 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 sleepUnlessCancelled(if (firstPoll) 0 else 500); firstPoll = false
                 if (cancelled) return false
                 val cap = Plan.outlineReadyCapSec(hybrid)
-                if (el() > cap) { why = Err.note(if (hybrid) Err.HybridNoRoute else Err.OutlineNoStrategy, "موتور $method در $cap ثانیه آماده نشد"); return false }
+                if (el() > cap) { why = Err.note(if (hybrid) Err.HybridNoRoute else Err.HelperNoStrategy, "موتور $method در $cap ثانیه آماده نشد"); return false }
                 if (h.exited) {
                     val code = h.exitCode
                     why = when {
                         code == 2 && hybrid -> Err.note(Err.HybridNoRoute, "نه اتصال مستقیم (ByeDPI) سایت‌های آزمون را باز کرد و نه WARP بالا آمد")
-                        code == 2 -> Err.note(Err.OutlineNoStrategy, "$method: هیچ راهبردی سایت‌های آزمون را باز نکرد")
-                        code == 3 -> Err.note(Err.OutlineNat64Down, "هیچ دروازهٔ عمومی NAT64 جواب نداد")
-                        code == 4 -> Err.note(Err.OutlinePort, "پورت $helperPort دست برنامهٔ دیگری است")
+                        code == 2 -> Err.note(Err.HelperNoStrategy, "$method: هیچ راهبردی سایت‌های آزمون را باز نکرد")
+                        code == 3 -> Err.note(Err.HelperNat64Down, "هیچ دروازهٔ عمومی NAT64 جواب نداد")
+                        code == 4 -> Err.note(Err.HelperPort, "پورت $helperPort دست برنامهٔ دیگری است")
                         code == 6 -> Err.note(Err.DirectEngine, "ciadpi (ByeDPI) اجرا نشد یا بسته شد")
                         else -> "[${Err.EngineExited}] موتور $method بسته شد (کد $code، لاگ $name.log)"
                     }
@@ -528,7 +528,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 }
                 break
             }
-            if (psiphon && !nat64Active && lastV6) notice = Err.note(Err.OutlineNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود")
+            if (psiphon && !nat64Active && lastV6) notice = Err.note(Err.HelperNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود")
             // ۲) شاخهٔ NAT64 و Hybrid: آزمون واقعی از داخل موتور
             if (!psiphon) {
                 while (el() < Plan.outlineTraceCapSec(hybrid) && !cancelled) {
@@ -543,7 +543,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                     }
                     trace = t; tookMs = System.currentTimeMillis() - t0; return true
                 }
-                if (!cancelled) why = if (hybrid) Err.note(Err.HybridNoRoute, "آزمون از داخل موتور Hybrid جواب نداد") else Err.note(Err.OutlineNoStrategy, "آزمون خروجی NAT64 جواب نداد")
+                if (!cancelled) why = if (hybrid) Err.note(Err.HybridNoRoute, "آزمون از داخل موتور Hybrid جواب نداد") else Err.note(Err.HelperNoStrategy, "آزمون خروجی NAT64 جواب نداد")
                 return false
             }
             // ۳) شاخهٔ Psiphon: aether --psiphon-only --upstream socks5://127.0.0.1:helperPort
@@ -784,7 +784,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
 
         /**
          * همهٔ روش‌ها هم‌زمان (RaceAsync ویندوز)؛ روش‌های با خروجی غیرایرانی برتری دارند: اگر روش دیگری زودتر وصل شد،
-         * تا مدتی متناسب با زمان آن (۱۰ تا ۳۰ ثانیه) منتظر آن‌ها می‌مانیم. سقف کل: Plan.deadline (۹۰ / ۱۵۰ Hybrid / ۱۸۰ Outline و مستقیم).
+         * تا مدتی متناسب با زمان آن (۱۰ تا ۳۰ ثانیه) منتظر آن‌ها می‌مانیم. سقف کل: Plan.deadline (۹۰ / ۱۵۰ Hybrid / ۱۸۰ مستقیم).
          */
         fun race(ctx: Context, mode: Mode, region: String?, opts: MethodOpts, log: (String) -> Unit, cancelled: () -> Boolean): Candidate? {
             val strays = killStale(ctx)
@@ -795,11 +795,11 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             lastV6 = v6
             val all = forMode(ctx, mode, region, opts, v6)
             if (all.isEmpty()) {
-                log(Err.note(Err.NoCandidates, if ((mode == Mode.Outline || mode == Mode.Direct) && !v6) "شاخهٔ «فقط NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «هر دو» را انتخاب کنید" else mode.name))
+                log(Err.note(Err.NoCandidates, if (mode == Mode.Direct && !v6) "شاخهٔ «فقط NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «هر دو» را انتخاب کنید" else mode.name))
                 return null
             }
-            if ((mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.any { it.outline })
-                log("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.")
+            if ((mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.any { it.outline })
+                log("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.")
             if (all.any { it.nat64 && !it.outline } && !v6)
                 log("⚠ " + Err.note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"))
             log("اجرای هم‌زمان ${all.size} روش (حالت ${mode.name}${if (freshScan) "، اسکن تازه" else ""}): " +

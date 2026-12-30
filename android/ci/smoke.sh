@@ -2,7 +2,7 @@
 # Emulator smoke test: install, grant VPN consent via appops, Auto connect, verify system traffic exits via the winner,
 # disconnect (no engine processes may survive), reconnect Auto (verify again), split tunnel (sites bypass / sites only /
 # app bypass / app only, each applied while connected -> automatic reconnect), then Psiphon mode with a region and
-# v0.11.0 Gool / Direct (ByeDPI) / Outline / Hybrid (informational, one pass each).
+# v0.11.0 Gool / Direct (ByeDPI) / Hybrid (informational, one pass each; Outline removed).
 set -x
 APK="$1"; PKG=com.rahvpn.app; OUT=smoke; mkdir -p $OUT
 # shell (uid 2000) traffic goes through the VPN, unlike the app itself (excluded so aether doesn't loop)
@@ -51,11 +51,11 @@ adb shell am start -n $PKG/.MainActivity --ei page 1
 sleep 2; adb exec-out screencap -p > $OUT/screen-log.png
 adb shell am start -n $PKG/.MainActivity --ei page 0
 sleep 2
-# regression: select FreeConfig (14) then Ghostunnel (11) while idle — settings section build must not crash
+# regression: select FreeConfig (13) then Ghostunnel (10) while idle — settings section build must not crash
 adb logcat -c
-adb shell am start -n $PKG/.MainActivity --ei mode 14
+adb shell am start -n $PKG/.MainActivity --ei mode 13
 sleep 2
-adb shell am start -n $PKG/.MainActivity --ei mode 11
+adb shell am start -n $PKG/.MainActivity --ei mode 10
 sleep 2; adb exec-out screencap -p > $OUT/screen-free-ghost.png
 adb shell pidof $PKG > $OUT/free-ghost-pid.txt || true
 adb logcat -d > $OUT/logcat-free-ghost.txt
@@ -182,7 +182,7 @@ adb shell am start -n $PKG/.MainActivity --ez disconnect true
 sleep 8
 engines > $OUT/engines-final.txt
 echo "engines after final disconnect: $(wc -l < $OUT/engines-final.txt)" | tee -a $R
-# ---------- v0.11.0 (informational): Gool=5, Direct=6, Outline=7, Hybrid=8 — connect, exit via cloudflare trace, disconnect, no engine left ----------
+# ---------- v0.11.0 (informational): Gool=5, Direct=6, Hybrid=7 (Outline removed, indices shifted) — connect, exit via cloudflare trace, disconnect, no engine left ----------
 # $1 = mode index, $2 = label, $3 = max seconds to wait for RAH_CONNECTED
 mode_pass() {
   local n=$1 label=$2 max=$3
@@ -200,7 +200,7 @@ mode_pass() {
   local w; w=$(grep -o "RAH_CONNECTED .*" $OUT/logcat-$label.txt | head -1)
   local wip; wip=$(echo "$w" | grep -o "ip=[^ ]*" | cut -d= -f2); local aip; aip=$(ipof $OUT/trace-$label.txt)
   echo "$label(mode $n): connected_in_app=$mok connect_s=$t $w after_ip=$aip after_loc=$(locof $OUT/trace-$label.txt)" | tee -a $R
-  grep " RahVPN" $OUT/logcat-$label.txt | grep -E "اجرای هم‌زمان|Outline:|اتصال مستقیم|Hybrid|RAH_|✓|✗|⚠|E1[0-9][0-9]|برنده|مسیرهای" | sed 's/^/  /' | tee -a $R
+  grep " RahVPN" $OUT/logcat-$label.txt | grep -E "اجرای هم‌زمان|اتصال مستقیم|Hybrid|RAH_|✓|✗|⚠|E1[0-9][0-9]|برنده|مسیرهای" | sed 's/^/  /' | tee -a $R
   engines > $OUT/engines-$label-connected.txt
   echo "  engines while connected: $(wc -l < $OUT/engines-$label-connected.txt) ($(awk '{print $4}' $OUT/engines-$label-connected.txt | xargs -n1 basename 2>/dev/null | sort | uniq -c | xargs))" | tee -a $R
   if [ "$mok" = 1 ] && [ -n "$aip" ]; then
@@ -216,10 +216,9 @@ mode_pass() {
 }
 mode_pass 5 gool 120
 mode_pass 6 direct 220
-mode_pass 7 outline 220
-mode_pass 8 hybrid 200
-adb shell am start -n $PKG/.MainActivity --ei mode 7
-sleep 3; adb exec-out screencap -p > $OUT/screen-outline-options.png
+mode_pass 7 hybrid 200
+adb shell am start -n $PKG/.MainActivity --ei mode 6
+sleep 3; adb exec-out screencap -p > $OUT/screen-direct-options.png
 adb shell am start -n $PKG/.MainActivity --ei mode 0
 sleep 2
 # ---------- v0.11.0: cancel while connecting (E501) — every engine must be gone ----------

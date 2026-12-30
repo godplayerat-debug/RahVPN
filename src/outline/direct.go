@@ -354,7 +354,7 @@ func findDirect(ctx context.Context, d transport.StreamDialer, domains []string,
 }
 
 // socksClient is a minimal SOCKS5 CONNECT client for ciadpi. It waits for each server reply before sending the next
-// message: ciadpi does not accept the pipelined greeting+request the Outline SDK client sends (connection reset).
+// message: ciadpi does not accept a pipelined greeting+request (connection reset).
 type socksClient struct{ addr string }
 
 func (c *socksClient) DialStream(ctx context.Context, raddr string) (transport.StreamConn, error) {

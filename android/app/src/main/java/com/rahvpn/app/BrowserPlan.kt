@@ -91,7 +91,7 @@ object BrowserPlan {
 
     /** چرا یک شناسه هرگز قفل نمی‌شود (خروجی ایران/مستقیم، تقسیم مسیر، یا روش ثابت نبودن). */
     fun rejectedMethodReason(method: String?): String? = when ((method ?: "").trim().lowercase()) {
-        "direct", "outline", "hybrid" ->
+        "direct", "hybrid" ->
             "این روش خروجی ایران یا مسیر مستقیم دارد؛ مرورگر باید فقط از خروجی خارجی روش خودش برود"
         "auto", "foreign", "gool" ->
             "این گزینه یک روش ثابت نیست؛ هنگام ساخت مرورگر باید یک روش خارجی مشخص قفل شود"

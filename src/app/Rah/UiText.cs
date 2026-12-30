@@ -18,7 +18,6 @@ internal static class UiText
 		Mode.WireGuard => "اتصال WireGuard…",
 		Mode.Masque => "اتصال MASQUE…",
 		Mode.Psiphon => "اتصال Psiphon…",
-		Mode.Outline => "Outline: یافتن راهبرد عبور…",
 		Mode.Direct => "اتصال مستقیم (ByeDPI): یافتن راهبرد عبور…",
 		Mode.Foreign => "روش‌های خروجی غیرایرانی هم‌زمان امتحان می‌شوند…",
 		Mode.Free => "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…",

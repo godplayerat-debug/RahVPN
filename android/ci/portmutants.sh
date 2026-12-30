@@ -16,7 +16,8 @@ mut() { # $1=name $2=file $3=sed-expr $4=grep-pattern-that-must-appear $5=test-c
 P=android/app/src/main/java/com/rahvpn/app/Plan.kt
 mut ported-modes-dropped "$P" 's/Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig/Mode.Tor/' 'val PORTED = setOf(Mode.Tor)' PlanTest
 mut ported-modes-reordered "$P" 's/Hybrid, Tor, Fenix,/Hybrid, Fenix, Tor,/' 'Hybrid, Fenix, Tor,' PlanTest
-mut tor-deadline-90 "$P" 's/Mode.Outline, Mode.Direct, Mode.Tor -> 180/Mode.Outline, Mode.Direct -> 180/' 'Mode.Outline, Mode.Direct -> 180' PlanTest
+mut tor-deadline-90 "$P" 's/Mode.Direct, Mode.Tor -> 180/Mode.Direct -> 180/' 'Mode.Direct -> 180' PlanTest
+mut mode-migration-outline-kept "$P" 's/old == 7 -> 0/old == 7 -> 7/' 'old == 7 -> 7' PlanTest
 # 0.13.0 owner (2026-12-29): TUN data check = overlapping probes, first success wins (not one 8 s probe at a time)
 mut tuncheck-serial "$P" 's/const val PROBE_WAVE_MS = 1000L/const val PROBE_WAVE_MS = 100000L/' 'PROBE_WAVE_MS = 100000L' PlanTest
 mut tuncheck-one-in-flight "$P" 's/const val PROBE_MAX_IN_FLIGHT = 4/const val PROBE_MAX_IN_FLIGHT = 1/' 'PROBE_MAX_IN_FLIGHT = 1' PlanTest
@@ -87,7 +88,7 @@ mut warp-via-psiphon-no-delay "$P" 's/if (sel == "auto") 5 else 0/if (sel == "au
 mut auto-ghost-no-delay "$P" 's/ghostSpec().copy(delay = 10)/ghostSpec().copy(delay = 0)/' 'ghostSpec().copy(delay = 0)' PlanTest
 mut auto-free-no-delay "$P" 's/"free").copy(delay = 12)/"free").copy(delay = 0)/' '"free").copy(delay = 0)' PlanTest
 mut auto-psiphon-chain-no-delay "$P" 's/"warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 8)/"warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 0)/' '10816, 0)' PlanTest
-mut auto-outline-psiphon-no-delay "$P" 's/if (m == auto \&\& branch == "psiphon") 6 else 0/if (m == auto \&\& branch == "psiphon") 0 else 0/' 'branch == "psiphon") 0 else 0' PlanTest
+mut auto-direct-psiphon-no-delay "$P" 's/if (m == auto \&\& branch == "psiphon") 6 else 0/if (m == auto \&\& branch == "psiphon") 0 else 0/' 'branch == "psiphon") 0 else 0' PlanTest
 mut psiphon-tun-needs-ip "$P" 's/psiphon -> loc.isNotEmpty()/psiphon -> traceIp == winnerIp \&\& loc.isNotEmpty()/' 'psiphon -> traceIp == winnerIp' PlanTest
 mut reverse-tun-no-warp "$P" 's/reverse -> isWarp \&\&/reverse -> true \&\&/' 'reverse -> true &&' PlanTest
 mut psiphon-pool-small "$P" 's/ConnectionWorkerPoolSize\\": 30/ConnectionWorkerPoolSize\\": 3/' 'ConnectionWorkerPoolSize\": 3' PlanTest
@@ -174,7 +175,7 @@ mut browser-leak-webrtc-unchecked "$BP" 's/if (!f.webRtcChecked)/if (false)/' 'i
 mut browser-leak-webrtc-baseline "$BP" 's/if (!f.baselineIp.isNullOrBlank() && cand.contains(f.baselineIp.trim()))/if (false)/' 'if (false)' BrowserPlanTest
 mut browser-leak-webrtc-host "$BP" 's/if (cand.contains(" typ host") && !cand.contains(".local"))/if (false)/' 'if (false)' BrowserPlanTest
 mut browser-timezone-invented "$BP" 's/else -> null/else -> "Asia\/Tehran"/' 'Asia/Tehran' BrowserPlanTest
-mut browser-direct-lockable "$BP" 's/"direct", "outline", "hybrid" ->/"direct" -> null; "outline", "hybrid" ->/' '"direct" -> null' BrowserPlanTest
+mut browser-direct-lockable "$BP" 's/"direct", "hybrid" ->/"direct" -> null; "hybrid" ->/' '"direct" -> null' BrowserPlanTest
 mut browser-uniform-fingerprint "$BP" 's/Rng(hash("rah-browser-fp-v1:".*/Rng(hash("rah-browser-fp-v1:"))/' 'Rng(hash("rah-browser-fp-v1:"))' BrowserPlanTest
 mut browser-identity-shared "$BP" 's|"browsers/" + it.id|"browsers/shared"|' '"browsers/shared"' BrowserPlanTest
 mut browser-checksum-ignored "$BP" 's/!= f\[7\])/== f[7] \&\& false)/' '== f[7] && false' BrowserPlanTest

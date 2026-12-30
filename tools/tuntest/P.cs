@@ -278,7 +278,7 @@ namespace Rah { static class P {
 		var gwSwitched = T("46.4.10.11", "FI", "HEL");          // موتور به دروازهٔ بعدی رفت
 		var e = TunPath.Engine;
 
-		Console.WriteLine("── Judge: NAT64 (Outline/اتصال مستقیم) ──");
+		Console.WriteLine("── Judge: NAT64 (اتصال مستقیم) ──");
 		Ok("nat64 same IP as race", TunCheck.Judge(e, true, true, race, user, race, 10, 12), true);
 		Ok("nat64 other IPv4 of the gateway pool (the 0.11.0 test-build E203)", TunCheck.Judge(e, true, true, race, user, gwOther, 10, 12), true);
 		Ok("nat64 engine switched gateway", TunCheck.Judge(e, true, true, race, user, gwSwitched, 10, 11), true);
@@ -439,7 +439,7 @@ namespace Rah { static class P {
 		Ok("hybrid: generate_204 only (Google route) + engine relayed → pass", TunCheck.Accept(h, false, false, user, user, p204, true, 3, 5), true);
 		Ok("hybrid: generate_204 only, engine idle → fail", TunCheck.Accept(h, false, false, user, user, p204, true, 5, 5), false);
 		Ok("hybrid: IP-literal trace, DNS never answered → fail", TunCheck.Accept(h, false, false, user, user, new Probe { Answered = true, ViaName = false, Trace = user }, false, 3, 5), false);
-		// REPRO: judged like the paths that existed before (WARP engines are running, or an Outline engine marked foreign),
+		// REPRO: judged like the paths that existed before (WARP engines are running, or a Direct engine marked foreign),
 		// a working hybrid tunnel whose check went out through Direct gets a false E203
 		Is("REPRO hybrid judged as a WARP tunnel: Direct exit (user's IP, warp=off) → false E203", TunCheck.Judge(TunPath.Warp, false, false, warpExit, user, user, 3, 5) != null);
 		Is("REPRO hybrid judged as a WARP tunnel: generate_204 via the Google route never accepted", TunCheck.Accept(TunPath.Warp, false, false, warpExit, user, p204, true, 3, 5) != null);
@@ -506,7 +506,7 @@ namespace Rah { static class P {
 			Is("download button: {arch} placeholder", ArchUrl.For("https://x/RahVPN-{arch}.zip", "arm64") == "https://x/RahVPN-arm64.zip");
 			Is("download button: other links untouched", ArchUrl.For("https://t.me/rahvpnconnect", "arm64") == "https://t.me/rahvpnconnect" && ArchUrl.For(uni.Replace(".zip", "-x64.zip"), "arm64").EndsWith("-x64.zip"));
 			Is("hybrid WARP NAT64 ports distinct", hn.Select(x => x.Port).Distinct().Count() == 3);
-			// REPRO (گزارش کاربر): اتصال مستقیم / Outline هیچ شاخهٔ مستقیمِ واقعی (بدون سرور) نداشت
+			// REPRO (گزارش کاربر): اتصال مستقیم هیچ شاخهٔ مستقیمِ واقعی (بدون سرور) نداشت
 			Is("REPRO Direct auto races serverless + NAT64 + Psiphon", string.Join(",", RoutePlan.RahBranches("race", false, true, true)) == "pure,nat64,psiphon");
 			Is("Direct 'direct' = serverless only", string.Join(",", RoutePlan.RahBranches("direct", false, true, true)) == "pure");
 			Is("Direct auto without IPv6 = serverless + Psiphon", string.Join(",", RoutePlan.RahBranches("race", false, false, true)) == "pure,psiphon");
@@ -517,7 +517,7 @@ namespace Rah { static class P {
 			Is("hybrid WARP ports distinct", RoutePlan.HybridWarps("auto", null, true, true).Select(x => x.Port).Distinct().Count() == 3);
 			// «مستقیم» واقعاً بی‌سرور: خودکار و مستقیم هیچ بالادستی ندارند
 			Is("hybrid direct auto/direct = serverless (no upstream)", RoutePlan.HybridUpstream("auto", null, true) == null && RoutePlan.HybridUpstream("direct", null, true) == null);
-			Is("hybrid direct over NAT64", RoutePlan.HybridUpstream("nat64", null, true)?.Name == "hybrid-up-nat64");
+			Is("hybrid direct over NAT64 (ByeDPI strategy, no Outline -tls/-dns)", RoutePlan.HybridUpstream("nat64", null, true)?.Name == "hybrid-up-nat64" && RoutePlan.HybridUpstream("nat64", null, true)?.Args == "-direct-strategy auto");
 			var hu = RoutePlan.HybridUpstream("psiphon", "SE", true);
 			Is("hybrid direct over Psiphon", hu?.Args == "--psiphon-only" && hu.Region == "SE");
 			Is("WarpDiag: no data", RoutePlan.WarpDiag(new[] { "[+] identity ready", "[+] socks5 server listening on 127.0.0.1:10812" })?.Code == "E122");
@@ -564,17 +564,17 @@ namespace Rah { static class P {
 		{
 			// 0.11.6 (07d1fd2) cut Direct mode to direct-pure only; the user asked for the old options back with honest labels and
 			// default «خودکار» (serverless + NAT64 + Psiphon raced, foreign exit preferred by RaceJudge.PrefersForeign).
-			Is("Direct mode «خودکار» (race) runs serverless + NAT64 + Psiphon", string.Join(",", RoutePlan.ModeBranches("direct", "race", false, true, true)) == "pure,nat64,psiphon", string.Join(",", RoutePlan.ModeBranches("direct", "race", false, true, true)));
-			Is("Direct mode «مستقیم (بدون سرور)» runs only the serverless branch", RoutePlan.ModeBranches("direct", "direct", false, true, true).SequenceEqual(new[] { "pure" }));
-			Is("Direct mode honours a saved NAT64 / Psiphon exit", RoutePlan.ModeBranches("direct", "nat64", false, true, true).SequenceEqual(new[] { "nat64" }) && RoutePlan.ModeBranches("direct", "psiphon", false, false, true).SequenceEqual(new[] { "psiphon" }));
-			Is("Auto keeps the ByeDPI NAT64/Psiphon variants", string.Join(",", RoutePlan.ModeBranches("direct", "race", true, true, true)) == "nat64,psiphon");
-			Is("Outline mode unchanged (race = serverless + NAT64 + Psiphon)", string.Join(",", RoutePlan.ModeBranches("outline", "race", false, true, true)) == "pure,nat64,psiphon");
+			Is("Direct mode «خودکار» (race) runs serverless + NAT64 + Psiphon", string.Join(",", RoutePlan.RahBranches("race", false, true, true)) == "pure,nat64,psiphon", string.Join(",", RoutePlan.RahBranches("race", false, true, true)));
+			Is("Direct mode «مستقیم (بدون سرور)» runs only the serverless branch", RoutePlan.RahBranches("direct", false, true, true).SequenceEqual(new[] { "pure" }));
+			Is("Direct mode honours a saved NAT64 / Psiphon exit", RoutePlan.RahBranches("nat64", false, true, true).SequenceEqual(new[] { "nat64" }) && RoutePlan.RahBranches("psiphon", false, false, true).SequenceEqual(new[] { "psiphon" }));
+			Is("Auto keeps the ByeDPI NAT64/Psiphon variants", string.Join(",", RoutePlan.RahBranches("race", true, true, true)) == "nat64,psiphon");
+			Is("Direct free / Ghostunnel exits = that branch only", string.Join(",", RoutePlan.RahBranches("free", false, true, true)) == "free" && string.Join(",", RoutePlan.RahBranches("ghost", false, true, true)) == "ghost");
 			string root = FindRoot();
 			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
-			Is("candidate list uses ModeBranches", engSrc.Contains("RoutePlan.ModeBranches(method, sel, m == Mode.Auto, v6, hasPs)") && !engSrc.Contains("RoutePlan.RahBranches(sel, m == Mode.Auto"));
-			Is("REPRO ByeDPI over NAT64/Psiphon is not titled «اتصال مستقیم»", engSrc.Contains("Direct ? (Pure ? \"اتصال مستقیم\" : \"ByeDPI\")"));
+			Is("candidate list uses RahBranches (Direct only, no outline-* candidates)", engSrc.Contains("RoutePlan.RahBranches(sel, m == Mode.Auto, v6, hasPs)") && !engSrc.Contains("outline-pure") && !engSrc.Contains("Mode.Outline"));
+			Is("REPRO ByeDPI over NAT64/Psiphon is not titled «اتصال مستقیم»", engSrc.Contains("Pure ? \"اتصال مستقیم\" : \"ByeDPI\""));
 			string mf2 = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"));
-			Is("Direct UI offers the four Direct exit options and saves the choice", mf2.Contains("direct ? Methods.DirectModeBranches : Methods.Branches") && mf2.Contains("Methods.DirectBranch = b;"));
+			Is("Direct UI offers the Direct exit options and saves the choice (no Outline options)", mf2.Contains("Sel(optBranch, Methods.DirectModeBranches, Methods.DirectBranch);") && mf2.Contains("Methods.DirectBranch = b;") && !mf2.Contains("Methods.Branches") && !mf2.Contains("optDns"));
 		}
 
 		Console.WriteLine("── DropDiag: never blocks the watchdog/UI thread (GUI test hang in 9d104df) ──");
@@ -630,7 +630,7 @@ namespace Rah { static class P {
 			Is("REPRO pinned country dropped after 25 s without a connection (0.11.1: GB never warmed, auto connects in 11-15 s)", RoutePlan.DropPinnedRegion(true, true, false, false, 25));
 			Is("not before 25 s", !RoutePlan.DropPinnedRegion(true, true, false, false, 24.9));
 			Is("only once", !RoutePlan.DropPinnedRegion(true, true, true, false, 60));
-			Is("not for plain Psiphon/Outline/Direct (country = the exit the user chose)", !RoutePlan.DropPinnedRegion(false, true, false, false, 60));
+			Is("not for plain Psiphon/Direct (country = the exit the user chose)", !RoutePlan.DropPinnedRegion(false, true, false, false, 60));
 			Is("not when connected / no country", !RoutePlan.DropPinnedRegion(true, true, false, true, 60) && !RoutePlan.DropPinnedRegion(true, false, false, false, 60));
 			string a = "--masque --h2 --psiphon-reverse --psiphon-bin \"C:\\e\\psiphon-tunnel-core.exe\" --psiphon-region GB --psiphon-dir \"C:\\id\\warp-via-psiphon\\psiphon\" --bind 127.0.0.1:10864";
 			string w = RoutePlan.WithoutRegion(a);
@@ -638,7 +638,7 @@ namespace Rah { static class P {
 			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
 			Is("WireGuard/MASQUE race and Hybrid warm-up both apply it", engSrc.Contains("if (DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)) continue;") && engSrc.Contains("w.DropRegionIfDue(false, sw.Elapsed.TotalSeconds, ct)"));
 		}
-		Console.WriteLine("── v0.11.2: exit label of Outline/Direct + Psiphon ──");
+		Console.WriteLine("── v0.11.2: exit label of Direct + Psiphon ──");
 		{
 			string Legacy(bool outline, bool nat64Active, string gw, string warp) => outline ? (nat64Active ? $" (NAT64، دروازهٔ {gw})" : "") : $" warp={warp}";
 			string old = Legacy(true, true, "level66-de", null), now = RoutePlan.ExitNote(true, true, true, "level66-de", null);
@@ -726,7 +726,7 @@ namespace Rah { static class P {
 			string mf = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/MainForm.cs"));
 			var optLines = mth.Split('\n').Where(l => l.Contains("new(\"nat64\"") || l.Contains("new(\"psiphon\"")).ToList();
 			Is("REPRO NAT64/Psiphon options are not described as serverless (0.11.1: «بدون سرور: خروج از دروازهٔ عمومی NAT64»)", optLines.Count >= 4 && optLines.All(l => !l.Contains("بدون سرور")), optLines.Count + " lines");
-			Is("mode names: Outline/Direct no longer claim «بدون سرور» while they race NAT64/Psiphon", !mf.Contains("Outline (بدون سرور: NAT64 / Psiphon)") && !mf.Contains("اتصال مستقیم (ByeDPI، بدون سرور)") && !mf.Contains("شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور)"));
+			Is("mode names: Direct no longer claims «بدون سرور» while it races NAT64/Psiphon; no Outline name", !mf.Contains("Outline (") && !mf.Contains("اتصال مستقیم (ByeDPI، بدون سرور)") && !mf.Contains("شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور)"));
 			Is("hybrid Direct share via NAT64/Psiphon is not labelled «مستقیم»", RoutePlan.HybridDirectLabel(null) == "مستقیم" && !RoutePlan.HybridDirectLabel("hybrid-up-nat64").StartsWith("مستقیم") && RoutePlan.HybridDirectLabel("hybrid-up-psiphon").StartsWith("Psiphon"));
 			Is("Direct-mode «direct» branch has no NAT64/Psiphon", RoutePlan.RahBranches("direct", false, true, true).SequenceEqual(new[] { "pure" }) && RoutePlan.HybridUpstream("direct", null, true) == null && RoutePlan.HybridUpstream("auto", null, true) == null);
 		}
@@ -761,17 +761,17 @@ namespace Rah { static class P {
 			var hu = RoutePlan.HybridUpstream("free", null, true);
 			Is("hybrid «مستقیم» part from a free config (xray is the upstream)", hu != null && hu.Name == "hybrid-up-free" && hu.Port == RoutePlan.HybridUpFreePort && hu.FreePort == RoutePlan.HybridUpFreePort);
 			Is("hybrid «مستقیم» label honest", RoutePlan.HybridDirectLabel("hybrid-up-free") == "کانفیگ رایگان (به‌جای مستقیم)");
-			Is("Outline / Direct exit «کانفیگ رایگان» = the free branch only", string.Join(",", RoutePlan.RahBranches("free", false, true, true)) == "free");
+			Is("Direct exit «کانفیگ رایگان» = the free branch only", string.Join(",", RoutePlan.RahBranches("free", false, true, true)) == "free");
 			Is("global Auto never gets the free branch", !RoutePlan.RahBranches("free", true, true, true).Contains("free") && !RoutePlan.RahBranches("race", false, true, true).Contains("free"));
-			var ports = new[] { RoutePlan.FreeWarpPort, RoutePlan.FreeWarpXrayPort, RoutePlan.HybridFreeWarpXrayPort, RoutePlan.HybridUpFreePort, 10848, 10858, 10876, 10878, 10879 };
+			var ports = new[] { RoutePlan.FreeWarpPort, RoutePlan.FreeWarpXrayPort, RoutePlan.HybridFreeWarpXrayPort, RoutePlan.HybridUpFreePort, 10858, 10878, 10879 };
 			string engF = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs")), rpF = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/RoutePlan.cs"));
 			Is("free-route ports unique and not used by another engine", ports.Distinct().Count() == ports.Length
 				&& !new[] { 10812, 10813, 10816, 10817, 10818, 10819, 10820, 10821, 10822, 10840, 10846, 10850, 10856, 10860, 10862, 10866, 10868, 10870, 10872, 10880, 10890 }.Intersect(ports).Any());
-			Is("wiring: Outline / Direct free branches on their ports", engF.Contains("[\"outline-free\"] = (10848, 10876), [\"direct-free\"] = (10858, 10878)"));
+			Is("wiring: Direct free branch on its ports (no outline-free)", engF.Contains("[\"direct-free\"] = (10858, 10878)") && !engF.Contains("outline-free"));
 			int iFree = engF.IndexOf("if (FreeUp != null) { await PrepareFreeAsync(ct); if (freeFailed) { Why = FreeUp.Why");
 			Is("wiring: free xray picked before WARP dials through it (aether spawned after)", iFree > 0 && iFree < engF.IndexOf("if (!Spawn(ct)) return false;", iFree)
 				&& engF.Contains("if (FreeUp != null && !Outline) await PrepareFreeAsync(ct);") && engF.Contains("freeFailed = !await FreeUp.RunFreeAsync(ct);"));
-			Is("wiring: the Outline / Direct free xray dials through rah-outline", engF.Contains("if (FreeBranch) FreeUp = new Candidate(true, name + \"-xray\", port, helperPort);"));
+			Is("wiring: the Direct free xray dials through rah-outline", engF.Contains("if (FreeBranch) FreeUp = new Candidate(true, name + \"-xray\", port, helperPort);"));
 			Is("wiring: free branch traffic is not «engine direct» (it enters xray)", engF.Contains("internal bool EngineDirect => Outline && !Psiphon && !FreeBranch && !GhostBranch;") && engF.Contains("bool engineDirect = c.EngineDirect;"));
 			// REPRO (field log 2026-12-22, «کانفیگ رایگان» NL/FR, 0.12.0+4dc6dae): 24/24 answers, exit NL, still E203 — the system traffic left from a warm backup
 			Is("REPRO free xray → Psiphon rule (any exit but the user's own / Iran), not «exactly the race IP»", TunCheck.PathFor(false, false, false, false, true) == TunPath.Psiphon

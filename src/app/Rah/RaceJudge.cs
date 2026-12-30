@@ -16,7 +16,7 @@ namespace Rah;
 internal sealed class RaceBudget
 {
 	internal readonly ScanLevel Level;
-	/// <summary>0.11.6: «مهلت اتصال» انتخابی کاربر (ثانیه؛ ۰ = خودکار: ۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰). جدول ConnectWait.</summary>
+	/// <summary>0.11.6: «مهلت اتصال» انتخابی کاربر (ثانیه؛ ۰ = خودکار: ۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰). جدول ConnectWait.</summary>
 	internal readonly int ConnectWaitSec;
 	/// <summary>0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» = اسکن کامل تا زمان تعیین‌شده (true؛ 0.12.0-conn-time: پیش‌فرض) یا اسکن سریع و اتصال سریع (false). جدول ScanKind.</summary>
 	internal readonly bool Full;
@@ -34,7 +34,7 @@ internal sealed class RaceBudget
 	/// </remarks>
 	internal int Finalists => Full ? Math.Min(Math.Max(Level.Finalists, 2), FullFinalists) : 1;
 	internal const int FullFinalists = 3;
-	static TimeSpan Legacy(Mode mode) => TimeSpan.FromSeconds(mode == Mode.Outline || mode == Mode.Direct || mode == Mode.Tor ? 180 : mode == Mode.Ghostunnel ? 210 : mode == Mode.Hybrid ? 150 : 90); // Ghostunnel: واسط + تونل زنجیره‌ای
+	static TimeSpan Legacy(Mode mode) => TimeSpan.FromSeconds(mode == Mode.Direct || mode == Mode.Tor ? 180 : mode == Mode.Ghostunnel ? 210 : mode == Mode.Hybrid ? 150 : 90); // Ghostunnel: واسط + تونل زنجیره‌ای
 
 	/// <summary>سقف سخت از «اتصال» تا انتخاب روش؛ null = بدون محدودیت.</summary>
 	internal TimeSpan? Total => Level.TotalSec > 0 ? TimeSpan.FromSeconds(Level.TotalSec) : (TimeSpan?)null;
@@ -49,13 +49,13 @@ internal sealed class RaceBudget
 	internal TimeSpan MaxBandwidth => TimeSpan.FromSeconds(Level.BandwidthSec);
 	internal TimeSpan MinPhase2 => TimeSpan.FromSeconds(Level.MinPhase2Sec);
 
-	/// <summary>آخرین لحظه‌ای که وصل شدن هنوز پذیرفته می‌شود. بدون محدودیت: مهلت قدیمی هر حالت (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه).</summary>
+	/// <summary>آخرین لحظه‌ای که وصل شدن هنوز پذیرفته می‌شود. بدون محدودیت: مهلت قدیمی هر حالت (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰ ثانیه).</summary>
 	internal TimeSpan ConnectDeadline(Mode mode) => Total.HasValue ? Total.Value - Reserve
 		: ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);
 
 	/// <summary>
 	/// 0.11.5-test (رفع E102 روی اینترنت کند): اگر تا سقف بودجه هیچ روشی وصل نشده بود، مسابقه شکست نمی‌خورد؛ تا مهلت قدیمی هر حالت
-	/// (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه) منتظر «اولین» اتصال می‌ماند و همان را بی‌درنگ (بدون مرحلهٔ ۲) انتخاب می‌کند.
+	/// (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰ ثانیه) منتظر «اولین» اتصال می‌ماند و همان را بی‌درنگ (بدون مرحلهٔ ۲) انتخاب می‌کند.
 	/// بودجه سقف «انتخاب بهترین» است، نه سقف «وصل شدن». قبلاً روی اینترنت کند (دست‌دهی TLS شش ثانیه) سه بار پشت‌سرهم E102.
 	/// </summary>
 	/// <remarks>
@@ -177,7 +177,7 @@ internal static class SettingLabel
 }
 
 /// <summary>
-/// 0.11.6: گزینه‌های تنظیم «مهلت اتصال» (حداکثر انتظار برای وصل شدن اولین روش). ۰ = خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰).
+/// 0.11.6: گزینه‌های تنظیم «مهلت اتصال» (حداکثر انتظار برای وصل شدن اولین روش). ۰ = خودکار (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰).
 /// 0.12.0-conn-time (درخواست کاربر ۲۰۲۶-۱۲-۲۱): + ۱۰ و ۱۵ ثانیه؛ + «خودکار (حداقل ۱۰ ثانیه)» (AutoMin10 = ‎-10 در methods.txt): همان سقف‌های
 /// خودکار، ولی انتخاب روش هرگز پیش از ثانیهٔ ۱۰ نیست (RaceBudget.PickNotBefore). پیش‌فرض تازه AutoMin10؛ مقدار ذخیره‌شده دست نمی‌خورد.
 /// نسخه‌های قدیمی ‎-10 را نامعتبر می‌خوانند و «خودکار» می‌گیرند (سازگار رو به عقب).
@@ -191,14 +191,14 @@ internal static class ConnectWait
 	internal static int Valid(int s) => s == AutoMin10 ? Auto : Array.IndexOf(Options, s) >= 0 ? s : Default;
 	/// <summary>Seconds before which no method is picked: none any more (0.13.0-test2 removed the 10 s floor).</summary>
 	internal static int MinPickSec(int s) => 0;
-	internal static string Title(int s) => s == AutoMin10 ? "خودکار (حداقل ۱۰ ثانیه)" : s <= 0 ? "خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" : s + " ثانیه";
+	internal static string Title(int s) => s == AutoMin10 ? "خودکار (حداقل ۱۰ ثانیه)" : s <= 0 ? "خودکار (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰ ثانیه)" : s + " ثانیه";
 	/// <summary>0.12.0-conn-time: menu label («پیش‌فرض: …» on the default).</summary>
 	internal static string MenuTitle(int s) => SettingLabel.Of(Title(s), s == Default);
 }
 
 /// <summary>
 /// داور مسابقهٔ روش‌ها (0.11.4: دو مرحله‌ای؛ 0.11.5: با پهنای باند و بودجهٔ ۳۰ ثانیه).
-///   مرحلهٔ ۱: هر روشی که وصل شد پینگ می‌خورد و برای هر خانواده (WireGuard، MASQUE، Gool، Psiphon، Outline، اتصال مستقیم…)
+///   مرحلهٔ ۱: هر روشی که وصل شد پینگ می‌خورد و برای هر خانواده (WireGuard، MASQUE، Gool، Psiphon، اتصال مستقیم…)
 ///     فقط بهترینِ پینگ می‌ماند؛ سه تای اول نامزد می‌شوند.
 ///   مرحلهٔ ۲: نامزدها هم‌زمان آزمون تأخیر HTTPS و بعد دانلود ۲۵۶ کیلوبایت از داخل همان روش.
 ///     امتیاز = میانه + نصف نوسان + جریمهٔ گم‌شدن (فقط با ≥۸ نمونه) + جریمهٔ پهنای باند. کمترین امتیاز برنده است؛
@@ -248,7 +248,7 @@ internal sealed class RaceJudge
 	/// در «خودکار» راه خروج ذخیره‌شده نادیده است (RoutePlan.RahBranches)، پس آنجا هم اعمال می‌شود.</summary>
 	internal static bool PsiphonHandicap(Mode mode, string directBranch) => !(mode == Mode.Direct && directBranch == "psiphon");
 	/// <summary>0.11.6 exit-prefs: خانواده‌هایی که خروجی خارجی‌شان بر خروجی ایرانِ همان خانواده ترجیح دارد (۲ برابر + ۲۰۰، همان ForeignClose).</summary>
-	internal static readonly string[] ForeignFirstFamilies = { "Direct", "Outline" };
+	internal static readonly string[] ForeignFirstFamilies = { "Direct" };
 	/// <summary>
 	/// 0.11.6 exit-prefs (درخواست کاربر): ترجیح خروجی خارجی در «خودکار» و در حالت «اتصال مستقیم» با راه خروج «خودکار» (race) —
 	/// آنجا مستقیم بی‌سرور، NAT64 و Psiphon با هم مسابقه می‌دهند و خروجی خارجی ترجیح دارد.
@@ -292,7 +292,6 @@ internal sealed class RaceJudge
 		if (n.StartsWith("gool")) return "Gool";
 		if (n.StartsWith("mim")) return "MIM";
 		if (n.StartsWith("psiphon")) return "Psiphon";
-		if (n.StartsWith("outline")) return "Outline";
 		if (n.StartsWith("direct")) return "Direct";
 		if (n.StartsWith("hybrid")) return "Hybrid";
 		int i = n.IndexOf('-'); return i > 0 ? n.Substring(0, i) : n;
@@ -337,7 +336,7 @@ internal sealed class RaceJudge
 		var best = entries.GroupBy(e => e.Group)
 			.Select(g => g.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).First())
 			.OrderBy(PingKey).ThenBy(e => e.ConnectedAt).ToList();
-		// 0.11.6 exit-prefs (مورد ۵): در Direct و Outline، خروجی خارجیِ همان خانواده اگر تا ۲ برابر + ۲۰۰ پینگ خروجی ایرانش باشد جای آن را
+		// 0.11.6 exit-prefs (مورد ۵): در Direct، خروجی خارجیِ همان خانواده اگر تا ۲ برابر + ۲۰۰ پینگ خروجی ایرانش باشد جای آن را
 		// می‌گیرد (نسخهٔ ایرانی دیگر نامزد نمی‌شود)؛ قبلاً هر دو جدا رقابت می‌کردند و نسخهٔ ایرانیِ سریع‌تر جای نامزد را پر می‌کرد
 		if (preferForeign)
 			foreach (var fam in ForeignFirstFamilies)

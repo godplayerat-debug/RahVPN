@@ -11,7 +11,10 @@ class PlanTest {
 
     @Test fun modeIndicesStable() {
         // smoke.sh و تنظیمات ذخیره‌شده اندیس‌ها را نگه می‌دارند؛ حالت تازه فقط به آخر
-        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Outline", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig"), Mode.values().map { it.name })
+        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig"), Mode.values().map { it.name })
+        // Outline removed: a stored old index migrates once (7 Outline -> Auto, 8..14 shift down, 0..6 unchanged)
+        assertEquals(0, Plan.migrateModeIndex(7)); assertEquals(7, Plan.migrateModeIndex(8)); assertEquals(13, Plan.migrateModeIndex(14))
+        assertEquals(6, Plan.migrateModeIndex(6)); assertEquals(0, Plan.migrateModeIndex(0))
     }
 
     /** باگ اندروید (قبل از 0.11.0): gool/mim/gool-classic در «خروجی غیرایرانی» بودند و خارجی حساب می‌شدند (ویندوز v0.10.6 آن‌ها را برداشت). */
@@ -30,11 +33,11 @@ class PlanTest {
 
     @Test fun goolMode() = assertEquals(listOf("gool", "mim", "gool-classic"), names(Mode.Gool))
 
-    @Test fun directAndOutlineBranches() {
+    @Test fun directBranches() {
         assertEquals(listOf("direct-psiphon"), names(Mode.Direct))                       // بدون IPv6 فقط شاخهٔ Psiphon
         assertEquals(listOf("direct-nat64", "direct-psiphon"), names(Mode.Direct, v6 = true))
-        assertEquals(listOf("outline-nat64"), names(Mode.Outline, true, MethodOpts(outlineBranch = "nat64")))
-        assertEquals(emptyList<String>(), names(Mode.Outline, false, MethodOpts(outlineBranch = "nat64")))
+        assertEquals(listOf("direct-nat64"), names(Mode.Direct, true, MethodOpts(directBranch = "nat64")))
+        assertEquals(emptyList<String>(), names(Mode.Direct, false, MethodOpts(directBranch = "nat64")))
         val d = Plan.specs(Mode.Direct, true, null, MethodOpts(directStrategy = "tlsrec"))
         assertTrue(d.all { it.engineArgs == "-direct-strategy tlsrec" && it.foreign })
         assertEquals(10852, d.first { it.name == "direct-psiphon" }.helperPort)
@@ -48,18 +51,19 @@ class PlanTest {
 
     @Test fun autoRacesServerlessToo() {
         val a = names(Mode.Auto, v6 = true)
-        assertTrue(listOf("outline-nat64", "outline-psiphon", "direct-nat64", "direct-psiphon", "gool", "wg", "psiphon").all { it in a })
+        assertTrue(listOf("direct-nat64", "direct-psiphon", "gool", "wg", "psiphon").all { it in a })
+        assertFalse(a.any { it.startsWith("outline-") })   // Outline candidates removed from Auto
         assertFalse(names(Mode.Auto).any { it.contains("nat64") })   // بدون IPv6 هیچ روش NAT64
     }
 
     @Test fun deadlines() {
-        assertEquals(180, Plan.deadline(Mode.Direct)); assertEquals(180, Plan.deadline(Mode.Outline))
+        assertEquals(180, Plan.deadline(Mode.Direct))
         assertEquals(150, Plan.deadline(Mode.Hybrid)); assertEquals(90, Plan.deadline(Mode.Gool))
         assertEquals(150, Plan.deadline(Mode.Masque)); assertEquals(150, Plan.deadline(Mode.Psiphon))   // تست میدانی: ۹۰ ثانیه برای این دو کم بود
-        // Outline budgets: trace phase runs to the mode deadline (was capped at 150 even for Outline/Direct = 180)
+        // Direct helper budgets: trace phase runs to the mode deadline (was capped at 150 even for Direct = 180)
         assertEquals(110, Plan.outlineReadyCapSec(false)); assertEquals(130, Plan.outlineReadyCapSec(true))
         assertEquals(180, Plan.outlineTraceCapSec(false)); assertEquals(150, Plan.outlineTraceCapSec(true))
-        assertEquals(Plan.deadline(Mode.Outline), Plan.outlineTraceCapSec(false))
+        assertEquals(Plan.deadline(Mode.Direct), Plan.outlineTraceCapSec(false))
         assertEquals(Plan.deadline(Mode.Hybrid), Plan.outlineTraceCapSec(true))
         assertEquals(180, Plan.OUTLINE_PSIPHON_CAP_SEC)
     }
@@ -90,13 +94,13 @@ class PlanTest {
         assertEquals(null, Plan.specs(Mode.WireGuard, false, null, o("wg.region" to "DE")).first { it.reverse }.region)
     }
 
-    @Test fun outlineDirectExitChoices() {
-        val op = Plan.specs(Mode.Outline, true, null, MethodOpts(outlineBranch = "psiphon", route = mapOf("outline.region" to "NL")))
-        assertEquals(listOf("outline-psiphon"), op.map { it.name }); assertEquals("NL", op[0].region)
-        val race = Plan.specs(Mode.Outline, true, null, MethodOpts(route = mapOf("outline.region" to "NL")))
+    @Test fun directExitChoices() {
+        val op = Plan.specs(Mode.Direct, true, null, MethodOpts(directBranch = "psiphon", route = mapOf("direct.region" to "NL")))
+        assertEquals(listOf("direct-psiphon"), op.map { it.name }); assertEquals("NL", op[0].region)
+        val race = Plan.specs(Mode.Direct, true, null, MethodOpts(route = mapOf("direct.region" to "NL")))
         assertTrue(race.all { it.region == null })
         assertEquals(listOf("direct-nat64"), names(Mode.Direct, true, MethodOpts(directBranch = "nat64")))
-        assertEquals(null, Plan.specs(Mode.Auto, true, null, MethodOpts(outlineBranch = "psiphon", route = mapOf("outline.region" to "NL"))).first { it.name == "outline-psiphon" }.region)
+        assertEquals(null, Plan.specs(Mode.Auto, true, null, MethodOpts(directBranch = "psiphon", route = mapOf("direct.region" to "NL"))).first { it.name == "direct-psiphon" }.region)
     }
 
     @Test fun hybridSections() {
@@ -116,6 +120,7 @@ class PlanTest {
         assertTrue(ps.reverse); assertEquals("SE", ps.region)
         val n = Plan.hybrid(true, o("hybrid.direct" to "nat64")).upstream!!
         assertEquals(Spec.Kind.Rah, n.kind); assertTrue(n.nat64); assertEquals(10870, n.port)
+        assertEquals("-direct-strategy auto", n.engineArgs)   // Hybrid NAT64 upstream is Direct/ByeDPI, never -mode outline
         val u = Plan.hybrid(true, o("hybrid.direct" to "psiphon", "hybrid.directRegion" to "DE")).upstream!!
         assertEquals("--psiphon-only", u.args); assertEquals("DE", u.region); assertEquals(10872, u.port)
         assertEquals(null, Plan.hybrid(true, o("hybrid.direct" to "direct")).upstream)
@@ -126,8 +131,8 @@ class PlanTest {
         val keys = Routes.ALL.flatMap { listOfNotNull(it.key, it.regionKey) }
         assertEquals(keys.size, keys.toSet().size)
         assertTrue(Routes.sections(Mode.Auto).isEmpty() && Routes.sections(Mode.Psiphon).isEmpty())
-        val x = MethodOpts().with("masque.route", "nat64").with("outline.branch", "psiphon").with("outline.region", "FR")
-        assertEquals("nat64", x.pick("masque.route")); assertEquals("psiphon", x.outlineBranch); assertEquals("FR", x.region("outline.region"))
+        val x = MethodOpts().with("masque.route", "nat64").with("direct.branch", "psiphon").with("direct.region", "FR")
+        assertEquals("nat64", x.pick("masque.route")); assertEquals("psiphon", x.directBranch); assertEquals("FR", x.region("direct.region"))
         assertEquals("auto", MethodOpts().pick("wg.route")); assertEquals("auto", MethodOpts(route = mapOf("wg.route" to "bogus")).pick("wg.route"))
         assertEquals(null, MethodOpts(route = mapOf("wg.region" to "")).region("wg.region"))
     }
@@ -212,39 +217,40 @@ class PlanTest {
     /** کدهای خطای ۰٫۱۳ همان ویندوزند و متن فارسی دارند (نه «خطا»ی پیش‌فرض). */
     @Test fun portedErrorCodes() {
         assertEquals(FenixPlan.LOGIN_NEEDED, Err.FenixLogin); assertEquals(FenixPlan.BROWSER_CHECK, Err.FenixCheck)
+        assertEquals("E110", Err.HelperNoStrategy); assertEquals("E111", Err.HelperNat64Down); assertEquals("E113", Err.HelperPort)   // renamed from Outline*, codes unchanged
         assertEquals("E130", Err.FreeNoList); assertEquals("E170", Err.TorNoBridge)
         assertEquals("E187", Err.GhostLogin); assertEquals("E191", Err.GhostApiDown); assertEquals("E194", Err.GhostTwoFactor)
         for (c in listOf(Err.FreeNoList, Err.FreeWrongExit, Err.TorBootstrap, Err.FenixQuota, Err.GhostTransport))
             assertTrue(Err.title(c) != "خطا")
     }
 
-    /** حالت‌های ۰٫۱۳ فقط به آخر اضافه شدند؛ اندیس ذخیره‌شدهٔ نه حالت قبلی عوض نمی‌شود. */
+    /** حالت‌های ۰٫۱۳ در آخرند؛ بعد از حذف Outline همهٔ اندیس‌های بعد از آن یکی کم شدند (مهاجرت در modeIndicesStable). */
     @Test fun portedModesAppended() {
-        assertEquals(15, Mode.values().size)
-        assertEquals(0, Mode.Auto.ordinal); assertEquals(8, Mode.Hybrid.ordinal)
-        assertEquals(9, Mode.Tor.ordinal); assertEquals(10, Mode.Fenix.ordinal); assertEquals(11, Mode.Ghost.ordinal)
-        assertEquals(12, Mode.Windscribe.ordinal); assertEquals(13, Mode.Proton.ordinal); assertEquals(14, Mode.FreeConfig.ordinal)
+        assertEquals(14, Mode.values().size)
+        assertEquals(0, Mode.Auto.ordinal); assertEquals(6, Mode.Direct.ordinal); assertEquals(7, Mode.Hybrid.ordinal)
+        assertEquals(8, Mode.Tor.ordinal); assertEquals(9, Mode.Fenix.ordinal); assertEquals(10, Mode.Ghost.ordinal)
+        assertEquals(11, Mode.Windscribe.ordinal); assertEquals(12, Mode.Proton.ordinal); assertEquals(13, Mode.FreeConfig.ordinal)
         assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig), Plan.PORTED)
         assertEquals(180, Plan.deadline(Mode.Tor)); assertEquals(150, Plan.deadline(Mode.Fenix)); assertEquals(150, Plan.deadline(Mode.Ghost))
     }
 
     /**
      * تأخیر موجی فقط در خودکار/خارجی: NAT64 سریع در موج صفر، روش‌های سنگین (زنجیرهٔ Psiphon،
-     * Outline/Direct+Psiphon، Ghost، کانفیگ رایگان) دیرتر؛ حالت صریح بی‌تأخیر است (جز masque-h3
+     * Direct+Psiphon، Ghost، کانفیگ رایگان) دیرتر؛ حالت صریح بی‌تأخیر است (جز masque-h3
      * و پشتیبان WG مسیر NAT64 ماسک). فرصت خروجی خارجی سقف ۱۰ ثانیه دارد.
      */
     @Test fun waveStaggerAndGraceCap() {
         val auto = Plan.specs(Mode.Auto, true, null, configured = setOf(Mode.Ghost)).associateBy { it.name }
-        for (n in listOf("wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk", "outline-nat64", "direct-nat64", "wg", "gool"))
+        for (n in listOf("wg-nat64-de", "wg-nat64-fi", "wg-nat64-uk", "direct-nat64", "wg", "gool"))
             assertEquals("$n wave0", 0, auto[n]!!.delay)
         assertEquals(5, auto["masque-h3"]!!.delay)
         assertEquals(8, auto["warp-psiphon"]!!.delay); assertEquals(8, auto["wg-psiphon"]!!.delay)
-        assertEquals(6, auto["outline-psiphon"]!!.delay); assertEquals(6, auto["direct-psiphon"]!!.delay)
+        assertEquals(6, auto["direct-psiphon"]!!.delay)
         assertEquals(10, auto["ghost"]!!.delay); assertEquals(12, auto["free"]!!.delay)
         val fo = Plan.specs(Mode.Foreign, true, null).associateBy { it.name }
         assertEquals(0, fo["wg-nat64-fi"]!!.delay); assertEquals(8, fo["warp-psiphon"]!!.delay); assertEquals(12, fo["free"]!!.delay)
         // حالت‌های صریح: هیچ تأخیری جز masque-h3 (+۵) و پشتیبان‌های WG مسیر NAT64 ماسک (+۱۵)
-        for (m in listOf(Mode.Psiphon, Mode.Outline, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig))
+        for (m in listOf(Mode.Psiphon, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig))
             for (sp in Plan.specs(m, true, null)) assertEquals("${m}/${sp.name}", 0, sp.delay)
         // WireGuard با مسیر خودکار: فقط warp-via-psiphon موج +۵ دارد
         for (sp in Plan.specs(Mode.WireGuard, true, null))
@@ -272,9 +278,9 @@ class PlanTest {
         assertTrue(warpPsi.tunAccepted("9.9.9.9", "DE", false, "1.1.1.1"))
         assertFalse(warpPsi.tunAccepted("9.9.9.9", "IR", true, "1.1.1.1"))
         assertFalse(warpPsi.tunAccepted("9.9.9.9", "", true, "1.1.1.1"))
-        val outlinePsi = Plan.specs(Mode.Auto, true, null).first { it.name == "outline-psiphon" }
-        assertTrue(outlinePsi.tunAccepted("9.9.9.9", "NL", false, "1.1.1.1"))
-        assertFalse(outlinePsi.tunAccepted("9.9.9.9", "ir", false, "9.9.9.9"))
+        val directPsi = Plan.specs(Mode.Auto, true, null).first { it.name == "direct-psiphon" }
+        assertTrue(directPsi.tunAccepted("9.9.9.9", "NL", false, "1.1.1.1"))
+        assertFalse(directPsi.tunAccepted("9.9.9.9", "ir", false, "9.9.9.9"))
         // WARP از داخل Psiphon (reverse): بدون warp=on رد، با warp=on و خروجی خارجی قبول، ایران رد
         val rev = Plan.specs(Mode.WireGuard, false, null, o("wg.route" to "psiphon")).single()
         assertTrue(rev.reverse)
@@ -398,10 +404,10 @@ class PlanTest {
             assertTrue(sp.tunAccepted("185.10.20.99", "DE", false, "185.10.20.30", fx))
             assertTrue(sp.tunAccepted("185.10.20.99", "DE", false, "185.10.20.30", null))
         }
-        val psi = Plan.specs(Mode.Auto, true, null).first { it.name == "outline-psiphon" }
+        val psi = Plan.specs(Mode.Auto, true, null).first { it.name == "direct-psiphon" }
         assertFalse(psi.tunAccepted(fx, "NL", false, "185.10.20.30", fx))
         assertTrue(psi.tunAccepted("185.10.20.99", "NL", false, "185.10.20.30", fx))
-        val nat = Plan.specs(Mode.Auto, true, null).first { it.name == "outline-nat64" }
+        val nat = Plan.specs(Mode.Auto, true, null).first { it.name == "direct-nat64" }
         assertFalse(nat.tunAccepted(fx, "NL", false, "185.10.20.30", fx))
         // own-exit methods are exempt: Hybrid/gool expected exit is the existing route
         val hyb = Plan.specs(Mode.Hybrid, true, null).single()

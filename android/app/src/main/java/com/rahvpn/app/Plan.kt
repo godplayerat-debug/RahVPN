@@ -4,12 +4,12 @@ package com.rahvpn.app
  * حالت‌های اتصال. ترتیب ثابت است (اندیس در تنظیمات و تست CI ذخیره می‌شود)؛ حالت تازه فقط به آخر اضافه شود.
  * Gool (WARP در WARP) فقط در اندروید حالت جدا دارد؛ در ویندوز فقط عضو «خودکار» است.
  */
-enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, FreeConfig }
+enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, FreeConfig }
 
 /** یک گزینهٔ قابل انتخاب: شناسهٔ ثابت (برای موتور و تنظیمات)، عنوان فارسی و توضیح یک‌خطی (هم‌منطق Methods.cs). */
 class Opt(val id: String, val title: String, val desc: String)
 
-/** تنظیمات Outline و اتصال مستقیم (ByeDPI) — همان شناسه‌ها و متن‌های Methods.cs ویندوز. */
+/** تنظیمات اتصال مستقیم (ByeDPI) — همان شناسه‌ها و متن‌های Methods.cs ویندوز. */
 object Methods {
     val BRANCHES = arrayOf(
         Opt("race", "هر دو هم‌زمان (مسابقه)", "شاخهٔ Psiphon و شاخهٔ NAT64 با هم شروع می‌شوند؛ اولی که واقعاً وصل شد می‌ماند"),
@@ -26,24 +26,6 @@ object Methods {
         Opt("snisplit", "برش بسته وسط SNI", "بستهٔ TCP درست وسط نام سایت دو تکه می‌شود"),
         Opt("multisplit", "چندبرشی", "نام سایت در چند بستهٔ TCP کوچک پخش می‌شود"),
         Opt("dns", "فقط DNS رمزشده (DoH)", "بدون دستکاری بسته؛ فقط DNS رمزشده تا جواب جعلی فیلتر دور زده شود"))
-
-    val OUTLINE_TLS = arrayOf(
-        Opt("auto", "جستجوی خودکار (پیشنهادی)", "همهٔ ترکیب‌های DNS رمزشده و تکه‌تکه کردن TLS را هم‌زمان امتحان و بهترین را انتخاب می‌کند"),
-        Opt("tlsfrag:1", "تکه‌تکه کردن رکورد TLS", "ClientHello بعد از بایت اول به دو رکورد TLS شکسته می‌شود"),
-        Opt("split:1", "برش بستهٔ TCP", "اولین بستهٔ TCP بعد از بایت اول دو تکه می‌شود"),
-        Opt("split:2,20*5", "چندبرشی TCP", "ClientHello در بیست تکهٔ پنج‌بایتی فرستاده می‌شود"),
-        Opt("disorder:0|split:1", "جابه‌جایی ترتیب (disorder)", "تکهٔ اول با TTL یک می‌رود و دوباره فرستاده می‌شود"),
-        Opt("tlsfrag:1|split:2", "رکورد TLS + برش TCP", "هر دو روش با هم"),
-        Opt("none", "بدون تکه‌تکه کردن", "فقط DNS رمزشده (و NAT64)؛ برای شبکه‌هایی که فقط DNS را فیلتر می‌کنند"))
-
-    val OUTLINE_DNS = arrayOf(
-        Opt("auto", "جستجوی خودکار (پیشنهادی)", "چند DoH/DoT از اپراتورهای مختلف مسابقه می‌دهند؛ اولی که جواب درست داد انتخاب می‌شود"),
-        Opt("https:8.8.8.8", "DoH گوگل (8.8.8.8)", "DNS روی HTTPS به آدرس IP، بدون نام قابل فیلتر"),
-        Opt("https:9.9.9.9", "DoH Quad9 (9.9.9.9)", "DNS روی HTTPS؛ اپراتور غیر از کلادفلر"),
-        Opt("https:1.1.1.1", "DoH کلادفلر (1.1.1.1)", "DNS روی HTTPS؛ کلادفلر در ایران ممکن است کند شده باشد"),
-        Opt("https:dns.adguard-dns.com@94.140.14.14:443", "DoH AdGuard", "DNS روی HTTPS از اپراتوری دیگر"),
-        Opt("tls:8.8.8.8", "DoT گوگل (پورت 853)", "DNS روی TLS"),
-        Opt("tcp:8.8.8.8:53", "DNS روی TCP", "بدون رمز؛ فقط وقتی فیلتر فقط UDP را دستکاری می‌کند"))
 
     /** دفتر دروازه‌های عمومی NAT64 برای rah-outline (همان Nat64Book ویندوز). */
     val NAT64_BOOK = arrayOf(
@@ -65,7 +47,7 @@ object Methods {
 class RouteSection(val key: String, val title: String, val options: Array<Opt>, val regionKey: String? = null)
 
 object Routes {
-    /** Outline و اتصال مستقیم: شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند. */
+    /** اتصال مستقیم: شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند. */
     val EXIT = arrayOf(
         Opt("race", "خودکار (پیشنهادی)", "شاخهٔ Psiphon و (با IPv6) شاخهٔ NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
         Opt("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید"),
@@ -84,7 +66,6 @@ object Routes {
         Opt("psiphon", "از داخل Psiphon", "سهم «مستقیم» از Psiphon می‌رود؛ کشور خروج را پایین‌تر انتخاب کنید"))
 
     fun sections(m: Mode): List<RouteSection> = when (m) {
-        Mode.Outline -> listOf(RouteSection("outline.branch", "راه خروج", EXIT, "outline.region"))
         Mode.Direct -> listOf(RouteSection("direct.branch", "راه خروج", EXIT, "direct.region"))
         Mode.WireGuard -> listOf(RouteSection("wg.route", "اتصال WARP", WARP, "wg.region"))
         Mode.Masque -> listOf(RouteSection("masque.route", "اتصال WARP", WARP, "masque.region"))
@@ -96,21 +77,20 @@ object Routes {
     val ALL: List<RouteSection> get() = Mode.values().flatMap { sections(it) }
 }
 
-/** انتخاب‌های کاربر برای Outline / اتصال مستقیم و راه خروج دستی هر حالت (route: کلید بخش → شناسه، کلید کشور → کد کشور). */
-data class MethodOpts(val outlineBranch: String = "race", val directBranch: String = "race", val outlineTls: String = "auto",
-                      val outlineDns: String = "auto", val directStrategy: String = "auto", val route: Map<String, String> = emptyMap()) {
+/** انتخاب‌های کاربر برای اتصال مستقیم و راه خروج دستی هر حالت (route: کلید بخش → شناسه، کلید کشور → کد کشور). */
+data class MethodOpts(val directBranch: String = "race", val directStrategy: String = "auto", val route: Map<String, String> = emptyMap()) {
     /** گزینهٔ یک بخش (پیش‌فرض: اولی = خودکار). */
-    fun pick(key: String): String = when (key) { "outline.branch" -> outlineBranch; "direct.branch" -> directBranch
+    fun pick(key: String): String = when (key) { "direct.branch" -> directBranch
         else -> Routes.ALL.firstOrNull { it.key == key }?.let { s -> Methods.find(s.options, route[key]).id } ?: "auto" }
     /** کشور Psiphon یک بخش؛ null = خودکار (هر کشوری). */
     fun region(key: String?): String? = key?.let { route[it] }?.takeIf { it.isNotEmpty() }
-    fun with(key: String, id: String): MethodOpts = when (key) { "outline.branch" -> copy(outlineBranch = id); "direct.branch" -> copy(directBranch = id)
+    fun with(key: String, id: String): MethodOpts = when (key) { "direct.branch" -> copy(directBranch = id)
         else -> copy(route = route + (key to id)) }
 }
 
 /**
  * یک روش در مسابقه (بدون وابستگی به اندروید تا آزمون واحد داشته باشد).
- * kind: aether (یک پروسهٔ aether)، rah (rah-outline با شاخهٔ nat64 یا psiphon)، hybrid،
+ * kind: aether (یک پروسهٔ aether)، rah (موتور کمکی rah-outline در حالت direct با شاخهٔ nat64 یا psiphon)، hybrid،
  * و روش‌های ۰٫۱۳ منتقل‌شده از ویندوز: tor (TorRunner، SOCKS روی TorPlan.PORT)، fenix و ghost و wg (xray).
  * [source] فقط برای kind=Wg است: شناسهٔ WgConfigPlan.Source ("windscribe" / "proton" / "free").
  */
@@ -131,7 +111,7 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
      * حکم تأیید TUN اندروید. روش‌های ۰٫۱۳ (Tor/Fenix/Ghost/Wg) خروجی چرخان دارند:
      * IP trace تونل با IP برندهٔ مسابقه یکی نیست (تست میدانی 37767bc: Tor خروجی T1/TXL
      * با IP متفاوت از برنده E203 گرفت)؛ پس خروجی غیرایرانی کافی است و IP ایران رد است.
-     * بقیه: همان قانون قبلی (IP یکی یا warp=on برای غیر Psiphon/Outline، و خروجی خارجیِ ایران رد).
+     * بقیه: همان قانون قبلی (IP یکی یا warp=on برای غیر Psiphon/Direct، و خروجی خارجیِ ایران رد).
      */
     fun tunAccepted(traceIp: String, loc: String, isWarp: Boolean, winnerIp: String?, foreignExitIp: String? = null): Boolean = when {
         // 0.13.0 foreign VPN: the exit is exactly the pre-connect exit of a VPN that was already up (ExpressVPN/Firefox VPN…)
@@ -142,7 +122,7 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
         ported -> loc.isNotEmpty() && !loc.equals("IR", true)
         // WARP از داخل Psiphon: خروجی WARP چرخان است؛ warp=on و کشور غیرایران کافی است، IP دقیق لازم نیست
         reverse -> isWarp && loc.isNotEmpty() && loc.uppercase() != "IR"
-        // روش‌های Psiphon (warp-psiphon/wg-psiphon/outline-psiphon/…): IP خروجی هر بار عوض می‌شود؛
+        // روش‌های Psiphon (warp-psiphon/wg-psiphon/direct-psiphon/…): IP خروجی هر بار عوض می‌شود؛
         // کشور غیرایران شناخته‌شده کافی است و IP دقیق برنده لازم نیست (تست میدانی: رد اشتباه E203)
         psiphon -> loc.isNotEmpty() && loc.uppercase() != "IR"
         else -> (traceIp == winnerIp || (kind != Kind.Rah && isWarp)) && !(foreign && loc.equals("IR", true))
@@ -199,13 +179,20 @@ object KillSwitchPlan {
 /** کاندیداهای هر حالت — ترجمهٔ مستقیم Candidate.For در Engines.cs ویندوز (v0.12.0). */
 object Plan {
     /** مهلت مسابقه (ثانیه) برای هر حالت، همان ویندوز. */
-    fun deadline(m: Mode) = when (m) { Mode.Outline, Mode.Direct, Mode.Tor -> 180; Mode.Hybrid, Mode.Fenix, Mode.Ghost, Mode.Masque, Mode.Psiphon -> 150; else -> 90 }
+    fun deadline(m: Mode) = when (m) { Mode.Direct, Mode.Tor -> 180; Mode.Hybrid, Mode.Fenix, Mode.Ghost, Mode.Masque, Mode.Psiphon -> 150; else -> 90 }
 
     /**
-     * Outline/Direct/Hybrid budgets (s from engine start; Windows OutlineBudget). Bug fixed: the NAT64 trace phase stopped
-     * at 150 s even for Outline/Direct (race deadline 180 s), so an engine ready at ~110 s got only ~40 s of exit checks
-     * while the Psiphon branch had until 180 s. Trace now runs to the mode's deadline; nothing is shortened.
+     * Direct/Hybrid helper budgets (s from engine start; Windows OutlineBudget, internal name kept). Bug fixed: the NAT64
+     * trace phase stopped at 150 s even for Direct (race deadline 180 s), so an engine ready at ~110 s got only ~40 s of
+     * exit checks while the Psiphon branch had until 180 s. Trace now runs to the mode's deadline; nothing is shortened.
      */
+
+    /**
+     * Stored mode index from before Outline was removed (old 7 = Outline, 8..14 = Hybrid..FreeConfig): Outline -> Auto,
+     * everything after it shifts down one (same shift-down rule as Windows; Android Direct was already before Outline); 0..6 unchanged. Applied once by
+     * App.savedMode (flagged in prefs) so a new index is never migrated twice.
+     */
+    fun migrateModeIndex(old: Int): Int = when { old == 7 -> 0; old > 7 -> old - 1; else -> old }
     fun outlineReadyCapSec(hybrid: Boolean) = if (hybrid) 130 else 110
     fun outlineTraceCapSec(hybrid: Boolean) = if (hybrid) 150 else 180
     const val OUTLINE_PSIPHON_CAP_SEC = 180
@@ -418,23 +405,18 @@ object Plan {
         a(arrayOf(auto), "wg", "--wg", 10813)
         a(arrayOf(auto), "masque", "--masque --h2", 10812)
         a(arrayOf(auto), "masque-h3", "--masque", 10818, 5)
-        // Outline و اتصال مستقیم (ByeDPI)، هر کدام با دو شاخه: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد
-        if (m == auto || m == Mode.Outline || m == Mode.Direct) {
-            fun r(method: String, branch: String, port: Int, helperPort: Int) {
-                val mine = m == auto || (m == Mode.Outline && method == "outline") || (m == Mode.Direct && method == "direct")
-                if (!mine) return
-                val sel = if (m == auto) "race" else if (method == "outline") o.outlineBranch else o.directBranch
+        // اتصال مستقیم (ByeDPI) با دو شاخه: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد
+        if (m == auto || m == Mode.Direct) {
+            fun r(branch: String, port: Int, helperPort: Int) {
+                val sel = if (m == auto) "race" else o.directBranch
                 if (branch == "nat64" && (!v6 || sel == "psiphon")) return
                 if (branch == "psiphon" && (sel == "nat64" || !hasPsiphon)) return
-                val ea = if (method == "direct") "-direct-strategy " + (if (m == auto) "auto" else o.directStrategy)
-                    else if (m == auto) "-tls auto -dns auto" else "-tls ${o.outlineTls} -dns ${o.outlineDns}"
-                val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region(if (method == "outline") "outline.region" else "direct.region") else null
-                l.add(Spec(Spec.Kind.Rah, "$method-$branch", "", port, if (m == auto && branch == "psiphon") 6 else 0, helperPort = helperPort, engineArgs = ea, region = rg))
+                val ea = "-direct-strategy " + (if (m == auto) "auto" else o.directStrategy)
+                val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region("direct.region") else null
+                l.add(Spec(Spec.Kind.Rah, "direct-$branch", "", port, if (m == auto && branch == "psiphon") 6 else 0, helperPort = helperPort, engineArgs = ea, region = rg))
             }
-            r("outline", "nat64", 10840, 10840)
-            r("outline", "psiphon", 10844, 10842)
-            r("direct", "nat64", 10850, 10850)   // ciadpi روی 10851
-            r("direct", "psiphon", 10854, 10852) // ciadpi روی 10853
+            r("nat64", 10850, 10850)   // ciadpi روی 10851
+            r("psiphon", 10854, 10852) // ciadpi روی 10853
         }
         if (hasPsiphon) {
             val pr = if (m == Mode.Psiphon && !region.isNullOrEmpty()) " --psiphon-region $region" else ""
@@ -505,7 +487,8 @@ object Plan {
             }
         }
         val up = when (o.pick("hybrid.direct")) {
-            "nat64" -> Spec(Spec.Kind.Rah, "hybrid-up-nat64", "", 10870, helperPort = 10870, engineArgs = "-tls auto -dns auto")
+            // Outline removed: the Hybrid NAT64 upstream is Direct/ByeDPI through the gateway (ciadpi on 10871), not the smart dialer
+            "nat64" -> Spec(Spec.Kind.Rah, "hybrid-up-nat64", "", 10870, helperPort = 10870, engineArgs = "-direct-strategy auto")
             "psiphon" -> if (hasPsiphon) Spec(Spec.Kind.Aether, "hybrid-up-psiphon", "--psiphon-only", 10872, region = o.region("hybrid.directRegion")) else null
             else -> null
         }

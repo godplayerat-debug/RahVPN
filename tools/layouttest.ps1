@@ -1,4 +1,4 @@
-# v0.11.0 layout test (v0.12.0: + Hybrid chip and note; v0.11.1: + manual route rows of WireGuard/MASQUE/Hybrid): on the runner's 1024x768 screen the main window must fit the working area with Outline/Direct
+# v0.11.0 layout test (v0.12.0: + Hybrid chip and note; v0.11.1: + manual route rows of WireGuard/MASQUE/Hybrid): on the runner's 1024x768 screen the main window must fit the working area with Direct
 # options shown; the footer stays visible; the option rows are reachable by scrolling the body panel. Fails hard.
 # 0.11.6 fix: no native scrollbar (the body draws its own thin themed bar on the left; window text «scroll» when it scrolls), the status
 # pill stays visible when the body is scrolled to the bottom, the power button shrinks when the options do not fit (Hybrid + WARP from
@@ -62,14 +62,14 @@ $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 Log "screen $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size) working area $wa"
 $fail = 0
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
-# last: the last option row (Outline: DNS, since the Shadowsocks row was removed)
-# scroll: on the 1024x768 runner (working area 720) Outline/Direct need more height than fits; Psiphon/Auto fit without a scrollbar
+# last: the last option row (Direct: ByeDPI strategy; Outline removed)
+# scroll: on the 1024x768 runner (working area 720) Direct needs more height than fits; Psiphon/Auto fit without a scrollbar
 # squeeze: power button smaller because the options do not fit the 720 px working area (0.11.6; $null = not checked)
 # 0.12.0-free-route (owner's request 2026-12-22): the «مسیر کلادفلر» row is removed — cf=$false in every mode (the check stays: it must never come back).
 # Direct: six exits now (+ «از راه کانفیگ رایگان» + Ghostunnel).
 # Psiphon (country + that row) is now right at the 720 px limit, so its scroll/squeeze are not asserted any more ($null).
-foreach ($m in @(@{i=5; n='Outline'; last='DNS'; scroll=$true; squeeze=$true; cf=$false}, @{i=6; n='Direct'; last='راهبرد ByeDPI'; scroll=$true; squeeze=$true; exits=6; cf=$false}, @{i=4; n='Psiphon'; last=$null; scroll=$null; squeeze=$null; cf=$false}, @{i=0; n='Auto'; last=$null; scroll=$false; squeeze=$false; details=$true; cf=$false}, @{i=7; n='Hybrid'; last='بخش مستقیم'; scroll=$null; note='WARP'; squeeze=$true; cf=$false}, @{i=7; n='Hybrid-Psiphon'; last='بخش مستقیم'; scroll=$true; note='WARP'; squeeze=$true; cf=$false; methods=@('hybrid.warp=psiphon','hybrid.warpRegion=GB')}, @{i=2; n='WireGuard'; last='اتصال WARP'; scroll=$null; cf=$false}, @{i=3; n='MASQUE'; last='اتصال WARP'; scroll=$null; cf=$false})) {
-  Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "") -Encoding utf8
+foreach ($m in @(@{i=5; n='Direct'; last='راهبرد ByeDPI'; scroll=$true; squeeze=$true; exits=6; cf=$false}, @{i=4; n='Psiphon'; last=$null; scroll=$null; squeeze=$null; cf=$false}, @{i=0; n='Auto'; last=$null; scroll=$false; squeeze=$false; details=$true; cf=$false}, @{i=6; n='Hybrid'; last='بخش مستقیم'; scroll=$null; note='WARP'; squeeze=$true; cf=$false}, @{i=6; n='Hybrid-Psiphon'; last='بخش مستقیم'; scroll=$true; note='WARP'; squeeze=$true; cf=$false; methods=@('hybrid.warp=psiphon','hybrid.warpRegion=GB')}, @{i=2; n='WireGuard'; last='اتصال WARP'; scroll=$null; cf=$false}, @{i=3; n='MASQUE'; last='اتصال WARP'; scroll=$null; cf=$false})) {
+  Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @("$($m.i)", "1", "", "modes=2") -Encoding utf8
   if ($m.methods) { Set-Content -Path "$env:LOCALAPPDATA\RahVPN\methods.txt" -Value $m.methods -Encoding utf8 } else { Remove-Item "$env:LOCALAPPDATA\RahVPN\methods.txt" -Force -ErrorAction SilentlyContinue }
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k = 0; $k -lt 3; $k++) {

@@ -109,7 +109,7 @@ internal static class BrowserPlan
 	{
 		switch ((method ?? "").Trim().ToLowerInvariant())
 		{
-			case "direct": case "outline": case "hybrid":
+			case "direct": case "hybrid":
 				return "این روش خروجی ایران یا مسیر مستقیم دارد؛ مرورگر باید فقط از خروجی خارجی روش خودش برود";
 			case "auto": case "foreign": case "gool":
 				return "این گزینه یک روش ثابت نیست؛ هنگام ساخت مرورگر باید یک روش خارجی مشخص قفل شود";

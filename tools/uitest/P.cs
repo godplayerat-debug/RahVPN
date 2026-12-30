@@ -63,7 +63,7 @@ static class UiTest
 		{
 			using var f8 = Theme.F(8f);
 			int width = 380 - 36 - 92 - 6; // cw2 in MainForm
-			var lists = new (string N, Opt[] L)[] { ("Branches", Methods.Branches), ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("OutlineTls", Methods.OutlineTls), ("FreeCountries", MainForm.FreeCountries) }; // 0.12.0-free-configs: + «کشور کانفیگ»
+			var lists = new (string N, Opt[] L)[] { ("DirectModeBranches", Methods.DirectModeBranches), ("WarpRoutes", Methods.WarpRoutes), ("HybridDirectRoutes", Methods.HybridDirectRoutes), ("DirectStrategies", Methods.DirectStrategies), ("FreeCountries", MainForm.FreeCountries) }; // 0.12.0-free-configs: + «کشور کانفیگ»
 			var longOnes = lists.SelectMany(x => x.L.Select(o => (x.N, o, w: TextRenderer.MeasureText(o.Hint, f8).Width))).Where(x => x.w > width - 4).ToList();
 			Ok("REPRO every hint under a combo fits one line (0.11.3: four were cut with «…»)", longOnes.Count == 0, string.Join("; ", longOnes.Select(x => $"{x.N}/{x.o.Id} {x.w}px")));
 			Ok("full descriptions kept for the open list/tooltip", lists.All(x => x.L.All(o => o.Desc.Length >= o.Hint.Length)));
@@ -81,6 +81,29 @@ static class UiTest
 			Methods.Apply(new[] { "direct.branch=nat64" });
 			Ok("a saved Direct exit is kept (direct.branch=nat64)", Methods.DirectBranch == "nat64" && Methods.Lines().Contains("direct.branch=nat64"));
 			Methods.Apply(new[] { "direct.branch=race" });
+		}
+
+		Console.WriteLine("── Outline removed: saved mode index migrates once (modes=2), legacy outline.* keys dropped ──");
+		{
+			Ok("mode numbering: Direct = 5 … Proton = 12, 13 modes", (int)Mode.Direct == 5 && (int)Mode.Hybrid == 6 && (int)Mode.Free == 7 && (int)Mode.Tor == 8
+				&& (int)Mode.Fenix == 9 && (int)Mode.Ghostunnel == 10 && (int)Mode.Windscribe == 11 && (int)Mode.Proton == 12
+				&& Enum.GetValues(typeof(Mode)).Length == 13 && SavedMode.Marker == "modes=2");
+			Ok("old settings.txt (no marker): Outline 5 → Auto, everything after shifts down one",
+				SavedMode.Migrate(0, false) == 0 && SavedMode.Migrate(4, false) == 4 && SavedMode.Migrate(5, false) == 0
+				&& SavedMode.Migrate(6, false) == (int)Mode.Direct && SavedMode.Migrate(7, false) == (int)Mode.Hybrid
+				&& SavedMode.Migrate(8, false) == (int)Mode.Free && SavedMode.Migrate(13, false) == (int)Mode.Proton);
+			Ok("old settings.txt: out-of-range → Auto", SavedMode.Migrate(-1, false) == 0 && SavedMode.Migrate(14, false) == 0);
+			Ok("current settings.txt (modes=2): index kept as-is, 13 is out of range → Auto",
+				SavedMode.Migrate(5, true) == (int)Mode.Direct && SavedMode.Migrate(12, true) == (int)Mode.Proton
+				&& SavedMode.Migrate(13, true) == 0 && SavedMode.Migrate(-1, true) == 0);
+			Methods.Apply(new[] { "direct.branch=psiphon", "defaults=13" });
+			bool resave = Methods.Apply(new[] { "outline.branch=nat64", "outline.tls=split:1", "outline.dns=auto", "outline.ss=ss://x", "outline.region=DE", "cf.outline=on", "cf.wireguard=on", "cf.direct=on", "defaults=13" });
+			Ok("legacy outline.* / cf.* keys ignored, dropped on save, resave asked; Direct choice kept",
+				resave && Methods.DirectBranch == "psiphon" && !Methods.Lines().Any(l => l.StartsWith("outline.") || l.StartsWith("cf."))
+				&& !Methods.RegionKeys.Contains("outline.region"), string.Join(" ", Methods.Lines()));
+			Methods.SetRoute("outline.region", "DE"); // a route dict filled before the removal (same process)
+			Ok("a pre-filled outline.region route is dropped too", Methods.Apply(new[] { "defaults=13" }) && !Methods.Lines().Any(l => l.StartsWith("outline.")));
+			Methods.Apply(new[] { "direct.branch=race", "defaults=13" });
 		}
 
 		Console.WriteLine("── exit-prefs 4: «نوع اتصال» (scan.kind) is saved and loaded ──");

@@ -19,31 +19,19 @@ internal sealed class Opt
 }
 
 /// <summary>
-/// v0.11.0: تنظیمات دو روش بدون سرور «Outline» و «اتصال مستقیم» (ByeDPI) و فهرست گزینه‌های رابط.
+/// v0.11.0: تنظیمات روش بدون سرور «اتصال مستقیم» (ByeDPI) و فهرست گزینه‌های رابط.
 /// هر روش دو شاخه دارد که با هم مسابقه می‌دهند: Psiphon (اتصال خود Psiphon از راهبرد عبور، و با IPv6 از NAT64، رد می‌شود)
 /// و NAT64 (مقصد IP دروازهٔ عمومی NAT64 خارجی را می‌بیند؛ فقط وقتی اینترنت IPv6 دارد).
 /// </summary>
 internal static class Methods
 {
-	/// <summary>0.12.0-free-route: id of the «کانفیگ رایگان» exit in every manual route list (Outline / Direct exit, WARP route, hybrid parts).</summary>
+	/// <summary>0.12.0-free-route: id of the «کانفیگ رایگان» exit in every manual route list (Direct exit, WARP route, hybrid parts).</summary>
 	internal const string FreeRoute = "free";
-	/// <summary>v0.11.1: «راه خروج» Outline و اتصال مستقیم؛ شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند.</summary>
-	internal static readonly Opt[] Branches =
-	{
-		new("race", "خودکار (پیشنهادی)", "مستقیم واقعی (بدون سرور)، Psiphon و (با IPv6) NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند", "مستقیم، Psiphon و NAT64 هم‌زمان؛ اولی می‌ماند"),
-		new("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)", "فقط اینترنت خود شما؛ بی NAT64 و Psiphon"),
-		new("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید", "خروج با Psiphon؛ کشور را پایین انتخاب کنید"),
-		new("nat64", "NAT64", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6", "دروازهٔ عمومی NAT64، مستقیم نیست؛ فقط IPv6"),
-		// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as an exit like Psiphon / NAT64 — xray with the picked public config dials through this engine
-		new(FreeRoute, "کانفیگ رایگان", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل همین راهبرد عبور وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»", "کانفیگ رایگان از داخل همین راهبرد؛ مستقیم نیست"),
-		new(GhostPlan.Id, "Ghostunnel", "خروج از Ghostunnel که از داخل همین راهبرد عبور وصل می‌شود (مستقیم نیست)؛ کشور و پروتکل در حالت «Ghostunnel»", "Ghostunnel از داخل همین راهبرد؛ مستقیم نیست"),
-	};
-
 	/// <summary>
 	/// 0.11.6 exit-prefs (درخواست کاربر ۲۰۲۶-۱۲-۱۹، «همون گزینه‌های قبلی حالت مستقیم رو برگردون»): «راه خروج» حالت «اتصال مستقیم» دوباره
 	/// چهار گزینه دارد (در 0.11.6 به یک گزینه کم شده بود). پیش‌فرض «خودکار» است: مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم
 	/// می‌سنجند و خروجی خارجی ترجیح دارد (RaceJudge.PrefersForeign، ۲ برابر + ۲۰۰). عنوان گزینه‌های با سرور صادق است: «مستقیم» یا
-	/// «بی‌سرور» فقط برای خود اتصال مستقیم. شناسه‌ها همان Branches (race / direct / psiphon / nat64) تا تنظیم ذخیره‌شده بماند.
+	/// «بی‌سرور» فقط برای خود اتصال مستقیم. شناسه‌ها همان شاخه‌های قدیمی (race / direct / psiphon / nat64) تا تنظیم ذخیره‌شده بماند.
 	/// </summary>
 	internal static readonly Opt[] DirectModeBranches =
 	{
@@ -77,14 +65,14 @@ internal static class Methods
 		new(GhostPlan.Id, "از داخل Ghostunnel", "این سهم دیگر مستقیم نیست: از Ghostunnel می‌رود (کشور و پروتکل در حالت «Ghostunnel»)", "مستقیم نیست: از Ghostunnel"),
 	};
 
-	// 0.12.0-free-route (owner's request 2026-12-22): «مسیر کلادفلر» removed — no option list and no cf.<mode> keys any more (a saved one is
-	// dropped on the next save), so CfPlan.Runs never starts the Cloudflare front. Hybrid / the serverless Direct keep their built-in route.
+	// «مسیر کلادفلر» manual option removed (owner 2026-12-22): no cf.<mode> keys (saved ones are legacy, dropped on save).
+	// Hybrid / the serverless Direct keep their built-in Cloudflare route (-cf-cache in Engines).
 
-	/// <summary>v0.11.1: کلیدهای راه خروج دستی (همان کلیدهای اندروید) → فهرست گزینه‌ها. 0.12.0-free-route: بدون «مسیر کلادفلر».</summary>
+	/// <summary>v0.11.1: کلیدهای راه خروج دستی (همان کلیدهای اندروید) → فهرست گزینه‌ها.</summary>
 	internal static readonly (string Key, Opt[] Options)[] RouteKeys =
 		{ ("wg.route", WarpRoutes), ("masque.route", WarpRoutes), ("hybrid.warp", WarpRoutes), ("hybrid.direct", HybridDirectRoutes) };
 	/// <summary>کلیدهای کشور Psiphon هر بخش (کد دوحرفی؛ خالی = خودکار).</summary>
-	internal static readonly string[] RegionKeys = { "outline.region", "direct.region", "wg.region", "masque.region", "hybrid.warpRegion", "hybrid.directRegion" };
+	internal static readonly string[] RegionKeys = { "direct.region", "wg.region", "masque.region", "hybrid.warpRegion", "hybrid.directRegion" };
 	static readonly Dictionary<string, string> route = new();
 	/// <summary>گزینهٔ یک بخش (پیش‌فرض: اولی = خودکار).</summary>
 	internal static string Route(string key)
@@ -108,30 +96,6 @@ internal static class Methods
 		new("snisplit", "برش بسته وسط SNI", "بستهٔ TCP درست وسط نام سایت دو تکه می‌شود"),
 		new("multisplit", "چندبرشی", "نام سایت در چند بستهٔ TCP کوچک پخش می‌شود"),
 		new("dns", "فقط DNS رمزشده (DoH)", "بدون دستکاری بسته؛ فقط DNS رمزشده تا جواب جعلی فیلتر دور زده شود", "بدون دستکاری؛ فقط DNS رمزشده"),
-	};
-
-	/// <summary>راهبرد TLS موتور Outline (مقدار -tls؛ قالب configurl در Outline SDK).</summary>
-	internal static readonly Opt[] OutlineTls =
-	{
-		new("auto", "جستجوی خودکار (پیشنهادی)", "همهٔ ترکیب‌های DNS رمزشده و تکه‌تکه کردن TLS را هم‌زمان امتحان و بهترین را انتخاب می‌کند", "همهٔ ترکیب‌های DoH و برش TLS؛ بهترین"),
-		new("tlsfrag:1", "تکه‌تکه کردن رکورد TLS", "ClientHello بعد از بایت اول به دو رکورد TLS شکسته می‌شود", "ClientHello در دو رکورد TLS"),
-		new("split:1", "برش بستهٔ TCP", "اولین بستهٔ TCP بعد از بایت اول دو تکه می‌شود"),
-		new("split:2,20*5", "چندبرشی TCP", "ClientHello در بیست تکهٔ پنج‌بایتی فرستاده می‌شود"),
-		new("disorder:0|split:1", "جابه‌جایی ترتیب (disorder)", "تکهٔ اول با TTL یک می‌رود و دوباره فرستاده می‌شود"),
-		new("tlsfrag:1|split:2", "رکورد TLS + برش TCP", "هر دو روش با هم"),
-		new("none", "بدون تکه‌تکه کردن", "فقط DNS رمزشده (و NAT64)؛ برای شبکه‌هایی که فقط DNS را فیلتر می‌کنند", "فقط DNS رمزشده (و NAT64)"),
-	};
-
-	/// <summary>DNS موتور Outline (مقدار -dns).</summary>
-	internal static readonly Opt[] OutlineDns =
-	{
-		new("auto", "جستجوی خودکار (پیشنهادی)", "چند DoH/DoT از اپراتورهای مختلف مسابقه می‌دهند؛ اولی که جواب درست داد انتخاب می‌شود"),
-		new("https:8.8.8.8", "DoH گوگل (8.8.8.8)", "DNS روی HTTPS به آدرس IP، بدون نام قابل فیلتر"),
-		new("https:9.9.9.9", "DoH Quad9 (9.9.9.9)", "DNS روی HTTPS؛ اپراتور غیر از کلادفلر"),
-		new("https:1.1.1.1", "DoH کلادفلر (1.1.1.1)", "DNS روی HTTPS؛ کلادفلر در ایران ممکن است کند شده باشد"),
-		new("https:dns.adguard-dns.com@94.140.14.14:443", "DoH AdGuard", "DNS روی HTTPS از اپراتوری دیگر"),
-		new("tls:8.8.8.8", "DoT گوگل (پورت 853)", "DNS روی TLS"),
-		new("tcp:8.8.8.8:53", "DNS روی TCP", "بدون رمز؛ فقط وقتی فیلتر فقط UDP را دستکاری می‌کند"),
 	};
 
 	/// <summary>
@@ -172,7 +136,7 @@ internal static class Methods
 	internal static string WindscribeCountry = "", ProtonCountry = "";
 	internal const string WindscribeCountryKey = "windscribe.country", ProtonCountryKey = "proton.country";
 	internal static bool KillSwitch = true;
-	internal static string OutlineBranch = "race", DirectBranch = "race", OutlineTlsId = "auto", OutlineDnsId = "auto", DirectStrategy = "auto";
+	internal static string DirectBranch = "race", DirectStrategy = "auto";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
 
@@ -191,7 +155,7 @@ internal static class Methods
 	/// <summary>سطرهای methods.txt را اعمال می‌کند (بدون دیسک؛ قابل آزمون در uitest). خروجی: کلید قدیمی دیده شد (باید دوباره ذخیره شود).</summary>
 	internal static bool Apply(IEnumerable<string> lines)
 	{
-		bool legacySs = false, defaults13 = false, sawFull = false;
+		bool legacyOutline = false, defaults13 = false, sawFull = false;
 		{
 			foreach (var line in lines)
 			{
@@ -199,10 +163,7 @@ internal static class Methods
 				string key = line.Substring(0, k), v = line.Substring(k + 1);
 				switch (key)
 				{
-					case "outline.branch": OutlineBranch = Find(Branches, v).Id; break;
 					case "direct.branch": DirectBranch = Find(DirectModeBranches, v).Id; break;
-					case "outline.tls": OutlineTlsId = Find(OutlineTls, v).Id; break;
-					case "outline.dns": OutlineDnsId = Find(OutlineDns, v).Id; break;
 					case "direct.strategy": DirectStrategy = Find(DirectStrategies, v).Id; break;
 					case "scan.budget": ScanSeconds = int.TryParse(v.Trim(), out int sb) && ScanLevel.Options.Contains(sb) ? sb : ScanLevel.Default; break;
 					case "connect.wait": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;
@@ -217,10 +178,10 @@ internal static class Methods
 					case WindscribeCountryKey: WindscribeCountry = WgConfig.NormalizePick(v); break; // batch 2
 					case ProtonCountryKey: ProtonCountry = WgConfig.NormalizePick(v); break;
 					case "kill.switch": KillSwitch = v.Trim() != "0"; break;
-					// v0.11.0: کلید Shadowsocks از برنامه حذف شد؛ کلید ذخیره‌شدهٔ قدیمی همین حالا از دیسک پاک می‌شود
-					case "outline.ss": legacySs = true; break;
 					default:
-						if (RouteKeys.Any(r => r.Key == key) || RegionKeys.Contains(key)) SetRoute(key, v.Trim());
+						// Outline / manual Cloudflare route removed: saved outline.* / cf.* keys are ignored and dropped on the next save
+						if (key.StartsWith("outline.", StringComparison.Ordinal) || key.StartsWith("cf.", StringComparison.Ordinal)) legacyOutline = true;
+						else if (RouteKeys.Any(r => r.Key == key) || RegionKeys.Contains(key)) SetRoute(key, v.Trim());
 						break;
 				}
 			}
@@ -229,7 +190,8 @@ internal static class Methods
 		// quick-scan default would never reach existing users. Once (no «defaults=13» yet): full → quick; a full scan chosen after this sticks.
 		bool migrate = !defaults13;
 		if (migrate && sawFull) FullScan = ScanKind.Default;
-		return legacySs || migrate;
+		foreach (var k in route.Keys.Where(k => k.StartsWith("outline.", StringComparison.Ordinal) || k.StartsWith("cf.", StringComparison.Ordinal)).ToList()) { route.Remove(k); legacyOutline = true; }
+		return legacyOutline || migrate;
 	}
 	internal const string DefaultsKey = "defaults", DefaultsVersion = "13";
 
@@ -245,8 +207,7 @@ internal static class Methods
 
 	/// <summary>محتوای methods.txt (بدون دیسک؛ قابل آزمون).</summary>
 	internal static string[] Lines() => new[] {
-		"outline.branch=" + OutlineBranch, "direct.branch=" + DirectBranch, "outline.tls=" + OutlineTlsId,
-		"outline.dns=" + OutlineDnsId, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds,
+		"direct.branch=" + DirectBranch, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds,
 		"scan.kind=" + ScanKind.Format(FullScan), DefaultsKey + "=" + DefaultsVersion }
 		.Append(FreeCountryKey + "=" + FreeCountry) // 0.12.0-free-configs
 		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor

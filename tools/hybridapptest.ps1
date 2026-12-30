@@ -67,7 +67,7 @@ $L = "$env:LOCALAPPDATA\RahVPN\logs"
 Get-Process aether, sing-box, rah-outline, ciadpi, psiphon-tunnel-core -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-Item "$L\app.log", "$L\hybrid.log" -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\RahVPN" | Out-Null
-Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @('7', '1', '') -Encoding utf8
+Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @('6', '1', '', 'modes=2') -Encoding utf8  # Hybrid = 6 (Outline removed)
 $mp = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
 for ($k = 0; $k -lt 3; $k++) { if (Press $mp.Id @('Yes', 'بله', 'OK')) { Start-Sleep 2 } }
 Shot '11-hybrid-off'

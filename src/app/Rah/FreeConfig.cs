@@ -22,7 +22,7 @@ internal static class FreeConfig
 	internal const string Repo = "0xRadikal/Free-v2ray-Configs", Branch = "main";
 	/// <summary>Settings key (methods.txt) of the chosen country; empty = «خودکار».</summary>
 	internal const string Key = "free.country";
-	/// <summary>SOCKS port of the connection engine (xray). Free: 10880 = Cloudflare front, 10812-10866 taken.</summary>
+	/// <summary>SOCKS port of the connection engine (xray). Free: 10880 = Tor, 10812-10866 taken.</summary>
 	internal const int EnginePort = 10890;
 	/// <summary>First SOCKS port of the stage-2 scan xray (one inbound per config).</summary>
 	internal const int ScanBasePort = 46100;
@@ -404,7 +404,7 @@ internal static class FreeConfig
 	/// the observatory probes all of them every ObserveInterval, so a dead best is replaced by the next backup at once. f-0 is also the
 	/// fallback before the first probe.
 	/// </summary>
-	/// <param name="dialVia">0.12.0-free-route: SOCKS port every free server is dialed through (Outline / ByeDPI «کانفیگ رایگان» exit:
+	/// <param name="dialVia">0.12.0-free-route: SOCKS port every free server is dialed through (ByeDPI «کانفیگ رایگان» exit:
 	/// rah-outline's bypass), 0 = straight from the user's internet. xray proxySettings with transportLayer keeps each config's own TLS / transport.</param>
 	internal static string EngineConfig(IList<Link> ranked, int port, int dialVia = 0)
 	{

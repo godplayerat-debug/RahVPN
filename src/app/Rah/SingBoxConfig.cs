@@ -114,7 +114,7 @@ internal static class SingBoxConfig
 	/// <summary>
 	/// 0.12.0-scan-window (field log 2026-12-21: wg-nat64-fi passed its in-method end-to-end test, then the TUN data test got 0/3, DNS too):
 	/// the IPv6 endpoints an engine itself dials (aether «--peer [v6]:port» / «--mim-outer», xray's BPB endpoints over NAT64) stay OUTSIDE
-	/// the TUN as /128 routes (route_exclude_address). Before, only Outline's NAT64 had its /96s excluded; xray/aether relied on the
+	/// the TUN as /128 routes (route_exclude_address). Before, only Direct's NAT64 had its /96s excluded; xray/aether relied on the
 	/// process_path rule alone, and an IPv6 packet whose process lookup missed (UDP on Windows) hit «ip_version 6 → reject» — WireGuard's
 	/// own packets died inside the tunnel they carry. nat64Prefix: the method's gateway /96, used only when no literal endpoint is known.
 	/// </summary>
@@ -175,16 +175,13 @@ internal static class SingBoxConfig
 		return l.Count > 0 ? l.ToArray() : null;
 	}
 
-	/// <param name="dnsViaProxyUdp">v0.11.0: DNS راه دور با UDP از داخل SOCKS به خود موتور rah-outline (شاخهٔ NAT64 روش‌های Outline/اتصال مستقیم):
+	/// <param name="dnsViaProxyUdp">v0.11.0: DNS راه دور با UDP از داخل SOCKS به خود موتور rah-outline (شاخهٔ NAT64 اتصال مستقیم):
 	/// موتور با DoH مسابقه‌ای خودش (همان که در مسابقه جواب داد) جواب می‌دهد؛ برای aether همان DoH 1.1.1.1 از داخل پروکسی.</param>
 	/// <param name="hybridGooglePort">v0.12.0 (حالت ترکیبی): پورت SOCKS «مسیر گوگل» موتور rah-outline؛ دامنه‌های گوگل با route rule به آن
 	/// می‌روند و بقیه به proxy (مسابقهٔ مستقیم ‖ WARP داخل موتور). QUIC (UDP 443) رد می‌شود تا مرورگر بی‌درنگ به TCP برگردد. 0 = خاموش.</param>
-	/// <param name="cfPort">0.12.0-cf: SOCKS port of the Cloudflare front (rah-outline -mode cf) of a method combined with «مسیر کلادفلر»; TCP 80/443 to
-	/// Cloudflare's published ranges (CfPlan.Ranges) goes there (clean Cloudflare edge + ByeDPI, the method's tunnel on failure), the rest to proxy.
-	/// After the own-engine / app / private / foreign-exit / split / Iran rules; not in «only these through the tunnel» (other apps stay direct). 0 = off.</param>
 	/// <param name="excludeRoutes">v0.11.0: پیشوندهایی که وارد TUN نمی‌شوند (/96 دروازه‌های NAT64: اتصال IPv6 خود موتور به دروازه).</param>
 	internal static string Build(int socksPort, bool irDirect, string selfExe = "VPN-Engine-v8.exe", string[] apps = null, string[] doms = null, bool onlyMode = false,
-		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, int cfPort = 0, bool killSwitch = false, bool domainProxy = false, string cacheFile = null)
+		bool dnsViaProxyUdp = false, string[] excludeRoutes = null, int hybridGooglePort = 0, string tunName = "RahVPN", string engineDns = null, bool udpOk = true, bool killSwitch = false, bool domainProxy = false, string cacheFile = null)
 	{
 		engineDns = PickEngineDns(new[] { engineDns });
 		string ir = "[\"ir\", \"xn--mgba3a4f16a\"" + string.Concat(IranDirectDomains.Select(d => ", \"" + d + "\"")) + "]";
@@ -197,7 +194,7 @@ internal static class SingBoxConfig
 		if (hasSite) sets.Add($"{{ \"type\": \"local\", \"tag\": \"geosite-ir\", \"format\": \"binary\", \"path\": \"{Esc(geosite)}\" }}");
 		if (hasIp) sets.Add($"{{ \"type\": \"local\", \"tag\": \"geoip-ir\", \"format\": \"binary\", \"path\": \"{Esc(geoip)}\" }}");
 		string ruleSets = sets.Count > 0 ? ",\n    \"rule_set\": [" + string.Join(", ", sets) + "]" : "";
-		// v0.11.0: rah-outline.exe (Outline / اتصال مستقیم) و ciadpi.exe (ByeDPI) هم مستقیم می‌روند؛ وگرنه ترافیک خودشان دوباره وارد تونل می‌شد (حلقه)
+		// v0.11.0: rah-outline.exe (اتصال مستقیم) و ciadpi.exe (ByeDPI) هم مستقیم می‌روند؛ وگرنه ترافیک خودشان دوباره وارد تونل می‌شد (حلقه)
 		// 0.12.0-test fix: xray.exe (BPB WireGuard engine) and warpscout.exe (MASQUE scan; find-sni can outlive the race) go direct too —
 		// without it, once the TUN is up their own packets to Cloudflare loop back into the tunnel they serve or measure
 		// 0.12.0-e203b fix: matched by full path of OUR engines folder (process_path_regex), not by name — see OwnEngines
@@ -257,13 +254,8 @@ internal static class SingBoxConfig
 			? $",\n      {{ \"domain_suffix\": {J(GoogleDomains)}, \"domain_regex\": [\"{GoogleCcRegex}\"], \"outbound\": \"google\" }}"
 				+ ",\n      { \"network\": \"udp\", \"port\": 443, \"action\": \"reject\" }"
 			: "";
-		// 0.11.6: خروجی فقط-TCP (Psiphon/Outline+Psiphon): UDP (QUIC، تماس‌ها) بی‌درنگ رد می‌شود تا برنامه‌ها همان لحظه به TCP برگردند؛
+		// 0.11.6: خروجی فقط-TCP (Psiphon/ByeDPI+Psiphon): UDP (QUIC، تماس‌ها) بی‌درنگ رد می‌شود تا برنامه‌ها همان لحظه به TCP برگردند؛
 		// قبلاً هر اتصال QUIC تا مهلت خود برنامه در سیاه‌چاله می‌ماند (کندی یوتیوب/مرورگر روی Psiphon). UDP ایران/شبکهٔ محلی مستقیم می‌ماند.
-		bool cf = cfPort > 0 && !only;
-		string cfOut = cf ? $",\n    {{ \"type\": \"socks\", \"tag\": \"cf\", \"server\": \"127.0.0.1\", \"server_port\": {cfPort} }}" : "";
-		string cfRoute = cf ? $",\n      {{ \"ip_cidr\": {J(CfPlan.Ranges)}, \"network\": \"tcp\", \"port\": [{string.Join(", ", CfPlan.Ports)}], \"outbound\": \"cf\" }}" : "";
-		// 0.12.0-cf-leak: IP / leak checks and sanctioned services keep the method's exit even on Cloudflare (CfPlan.TunnelOnly), before the cf rule
-		string cfKeep = cf ? $",\n      {{ \"domain_suffix\": {J(CfPlan.TunnelOnly)}, \"outbound\": \"proxy\" }}" : "";
 		string udpReject = udpOk || only ? "" : ",\n      { \"network\": \"udp\", \"action\": \"reject\" }";
 		// The direct outbound resolves names via dns-engine (the uplink resolver), never dns-local: the system resolver is this
 		// TUN, so in domainProxy it would hand direct a fake 198.18.x address to dial outside the tunnel.
@@ -294,7 +286,7 @@ internal static class SingBoxConfig
   "outbounds": [
     { "type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": {{socksPort}} },
     { "type": "direct", "tag": "direct", "domain_resolver": "dns-engine" },
-    { "type": "direct", "tag": "direct-dns", "connect_timeout": "5s" }{{googleOut}}{{cfOut}}
+    { "type": "direct", "tag": "direct-dns", "connect_timeout": "5s" }{{googleOut}}
   ],
   "route": {
     "rules": [
@@ -304,7 +296,7 @@ internal static class SingBoxConfig
       { {{procs}}, "outbound": "direct" },
       { "process_name": [{{self}}], "outbound": "proxy" },
       { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" }{{v6Reject}},
-      { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{cfKeep}}{{cfRoute}}{{udpReject}}
+      { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",
     "auto_detect_interface": true{{ruleSets}},

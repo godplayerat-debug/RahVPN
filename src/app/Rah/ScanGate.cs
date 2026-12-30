@@ -21,7 +21,7 @@ internal sealed class ScanGate
 	internal const int Cap = 2;
 	/// <summary>Safety: nobody waits for a slot longer than this (a planned scanner that never shows up cannot block the others).</summary>
 	internal const int MaxWaitMs = 30000;
-	/// <summary>Outline / Direct (ByeDPI strategy search) wait at most this long for the scans to finish before they start probing.</summary>
+	/// <summary>Direct (ByeDPI strategy search) wait at most this long for the scans to finish before they start probing.</summary>
 	internal const int QuietMaxMs = 8000;
 	internal const string Bpb = "bpb", BpbNat64 = "bpb-nat64", Warpscout = "warpscout";
 

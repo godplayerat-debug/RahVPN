@@ -1,6 +1,6 @@
-// RahVPN Outline engine — minimal local SOCKS5 server (RFC 1928): CONNECT through the smart dialer, and
+// RahVPN engine (rah-outline) — minimal local SOCKS5 server (RFC 1928): CONNECT through the mode's dialer, and
 // UDP ASSOCIATE for DNS only (answered over DNS-over-HTTPS through the same dialer, so it also goes through
-// NAT64 and the TLS strategy). Other UDP is dropped: apps fall back to TCP (QUIC is mostly blocked in Iran anyway).
+// NAT64 and the desync strategy). Other UDP is dropped: apps fall back to TCP (QUIC is mostly blocked in Iran anyway).
 // Copyright (C) RahVPN contributors. GPL-3.0 (see repository LICENSE).
 
 package main

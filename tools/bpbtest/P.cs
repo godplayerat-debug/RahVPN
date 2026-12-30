@@ -124,7 +124,7 @@ static class P {
 		Ok("nat64-endpoints-many-prefixes-ports", n64.Select(e => ScanPlan.Ep.Parse(e).Ip.GetAddressBytes()[13]).Distinct().Count() >= 4 && n64.Select(e => ScanPlan.Ep.Parse(e).Port).Distinct().Count() >= 30);
 		Ok("nat64-plan-gateways", BpbPlan.Nat64Cc("wg-nat64-de", "--wg --peer [2a01:4f8:c2c:123f:64::a29f:c001]:2408") == "de" && BpbPlan.Nat64Cc("hybrid-wg-nat64-fi", "--wg --peer [2a01:4f9:c010:3f02:64::a29f:c001]:2408") == "fi");
 		Ok("nat64-plan-not-masque-psiphon-plain", BpbPlan.Nat64Cc("masque-nat64-de", "--masque --h2 --peer [2a01:4f8:c2c:123f:64::a29f:c601]:443") == null && BpbPlan.Nat64Cc("wg", "--wg") == null
-			&& BpbPlan.Nat64Cc("wg-psiphon", "--wg --psiphon x") == null && BpbPlan.Nat64Cc("wg-nat64-de", "--masque --h2 --peer [2a01:4f8:c2c:123f:64::a29f:c601]:443") == null && BpbPlan.Nat64Cc("outline-nat64", "-nat64 x") == null && BpbPlan.Nat64Cc("direct-nat64", "x") == null);
+			&& BpbPlan.Nat64Cc("wg-psiphon", "--wg --psiphon x") == null && BpbPlan.Nat64Cc("wg-nat64-de", "--masque --h2 --peer [2a01:4f8:c2c:123f:64::a29f:c601]:443") == null && BpbPlan.Nat64Cc("hybrid-up-nat64", "-nat64 x") == null && BpbPlan.Nat64Cc("direct-nat64", "x") == null);
 		Ok("nat64-scan-key-roundtrip", BpbPlan.Nat64CcOfScanKey(BpbPlan.Nat64ScanKey("uk")) == "uk" && BpbPlan.Nat64CcOfScanKey(BpbPlan.ScanKey) == null && BpbPlan.Nat64CcOfScanKey(null) == null);
 		Ok("nat64-count-shares-bpb-quick", BpbPlan.Nat64Count(ScanLevel.For(30), 3) == 33 && BpbPlan.Nat64Count(ScanLevel.For(0), 3) == 333 && BpbPlan.Nat64Count(ScanLevel.For(10), 3) >= 5);
 		// all gateways' endpoints on BPB's 100 ms stagger + the last 7 tries 200 ms apart + one 2 s probe + the network test (registration runs beside it)

@@ -144,7 +144,7 @@ namespace Rah { static class P {
 				&& nt.Probe(false, S(10.5), true, S(9)) == LinkHealth.Act.None && nt.Probe(false, S(34.5), true, S(33)) == LinkHealth.Act.RestartEngine);
 			string mf0 = File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
 			int iS = mf0.IndexOf("var sentAt = healthClock.Elapsed;"), iP = mf0.IndexOf("bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);");
-			Ok("wiring: the watchdog passes the probe's send time", iS > 0 && iP > iS && mf0.Contains("var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down, sentAt);"));
+			Ok("wiring: the watchdog passes the probe's send time", iS > 0 && iP > iS && mf0.Contains("var act = health.Probe(okData, healthClock.Elapsed, NetWatch.EvaluateNotDown(false), sentAt);"));
 		}
 
 		Console.WriteLine("── 0.11.6 fix: no false E301 under upload load (speedtests 2026-12-18) ──");
@@ -467,8 +467,8 @@ namespace Rah { static class P {
 			Ok("REPRO Hybrid connecting text names the hybrid mode, not a race of all methods", UiText.Connecting(Mode.Hybrid).Contains("ترکیبی") && !UiText.Connecting(Mode.Hybrid).Contains("همهٔ روش‌ها"));
 			Ok("Auto keeps «all methods at once»; single-method modes name their method", UiText.Connecting(Mode.Auto).Contains("همهٔ روش‌ها") && UiText.Connecting(Mode.Direct).Contains("مستقیم") && UiText.Connecting(Mode.Psiphon).Contains("Psiphon") && UiText.Connecting(Mode.WireGuard).Contains("WireGuard"));
 			// 0.11.6 fix (مورد ۵): LRI/PDI در Label وین‌فرمز جعبهٔ «LRI»/«PDI» می‌کشید (tools/uitest، رندر offscreen) → RLM دور هر تکهٔ لاتین/عدد
-			string iso = UiText.Isolate("outline-nat64 • تونل بالاست ولی داده رد نمی‌کند");
-			Ok("REPRO Latin method name inside a Persian subtitle is fenced with RLM (no LRI/PDI: GDI draws them as boxes)", iso.StartsWith("\u200Foutline-nat64\u200F") && iso.EndsWith("داده رد نمی‌کند") && iso.IndexOf('\u2066') < 0 && iso.IndexOf('\u2069') < 0, iso.Replace('\u200F', '|'));
+			string iso = UiText.Isolate("direct-psiphon • تونل بالاست ولی داده رد نمی‌کند");
+			Ok("REPRO Latin method name inside a Persian subtitle is fenced with RLM (no LRI/PDI: GDI draws them as boxes)", iso.StartsWith("\u200Fdirect-psiphon\u200F") && iso.EndsWith("داده رد نمی‌کند") && iso.IndexOf('\u2066') < 0 && iso.IndexOf('\u2069') < 0, iso.Replace('\u200F', '|'));
 			string iso2 = UiText.Isolate("وصل نشد؛ تلاش دوباره تا 4 ثانیه دیگر (sing-box بسته شد)");
 			Ok("every Latin/number run fenced, Persian untouched", iso2.Contains("\u200F4\u200F") && iso2.Contains("\u200Fsing-box\u200F") && iso2.Replace("\u200F", "") == "وصل نشد؛ تلاش دوباره تا 4 ثانیه دیگر (sing-box بسته شد)");
 			string iso3 = UiText.Isolate("direct-nat64 • 18 ثانیه • IP 141.98.136.76 (DE)");

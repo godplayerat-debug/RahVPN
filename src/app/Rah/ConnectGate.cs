@@ -4,7 +4,7 @@ namespace Rah;
 /// Batch 1 (Android parity, e2ec35d ModeUiPlan.connectGate): an account / bridge method that is not set up must not start a race on the
 /// connect click and then fail with E187 / E180 / E171; the click is refused and the Persian reason shows under the sun / power button.
 /// null = connecting is allowed. Fenix and Ghostunnel need their sign-in; Tor needs at least one valid bridge for «پل دستی» / WebTunnel
-/// (the same list RunTorAsync uses, TorPlan.Bridges). Batch 2: Windscribe / Proton (Android modes 12 / 13) need at least one usable
+/// (the same list RunTorAsync uses, TorPlan.Bridges). Batch 2: Windscribe / Proton need at least one usable
 /// WireGuard config of their own source (wgCount = WgStore.Count of that source, configs WgConfig.Parse accepts), like Android's wgCount.
 /// Every other method (Auto, free configs, …) needs nothing, so it is never gated.
 /// </summary>
@@ -32,7 +32,7 @@ internal static class ConnectGate
 /// <summary>
 /// Batch 3 (owner field log 2026-12-28: tapping the Windscribe planet while connected logged «این روش تنظیم جداگانه ندارد» and showed an empty
 /// dark drawer — the Windscribe/Proton rows were never moved into the drawer). Every selectable method maps to its own settings section; only
-/// Auto and «خروجی غیرایرانی» truly have none. A route that goes through «کانفیگ رایگان» or Ghostunnel (WARP / Outline / Direct / Hybrid exits —
+/// Auto and «خروجی غیرایرانی» truly have none. A route that goes through «کانفیگ رایگان» or Ghostunnel (WARP / Direct / Hybrid exits —
 /// the «supported methods» lists, Methods.*Routes) also opens that method's section, so Ghostunnel's sign-in / protocol / country are reachable
 /// wherever Ghostunnel is offered. Android ModeUiPlan.sectionFor has the account sections; Windows adds the route / region / option sections.
 /// </summary>
@@ -43,7 +43,7 @@ internal static class ModeSettings
 	{
 		Mode.WireGuard or Mode.Masque or Mode.Hybrid => Routes,
 		Mode.Psiphon => Region,
-		Mode.Outline or Mode.Direct => Opts,
+		Mode.Direct => Opts,
 		Mode.Free => Free,
 		Mode.Tor => Tor,
 		Mode.Fenix => Fenix,

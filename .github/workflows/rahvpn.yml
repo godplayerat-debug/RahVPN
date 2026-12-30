@@ -101,7 +101,7 @@ jobs:
           Get-ChildItem engines -File | ForEach-Object { "{0}  {1}  {2}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Length, $_.Name }
       - uses: actions/setup-go@v5
         with: { go-version: '1.26.12', cache-dependency-path: src/outline/go.sum }
-      - name: Build rah-outline (Outline SDK sdk v0.1.1 + x v0.4.0 + ByeDPI front; Windows x64, static, reproducible)
+      - name: Build rah-outline (Direct/ByeDPI + hybrid + cf; Outline SDK transport/dns interfaces only; Windows x64, static, reproducible)
         shell: pwsh
         run: |
           Push-Location src/outline
@@ -111,7 +111,7 @@ jobs:
           $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
           go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=0.13.0" -o ../../engines/rah-outline.exe .; if ($LASTEXITCODE -ne 0) { exit 1 }
           Pop-Location
-          Copy-Item src/outline/third_party/smart/LICENSE engines/rah-outline.LICENSE-Apache-2.0.txt -Force
+          Copy-Item src/outline/LICENSE-Apache-2.0.txt engines/rah-outline.LICENSE-Apache-2.0.txt -Force
           Get-FileHash engines/rah-outline.exe | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), $_.Path }
       - uses: actions/cache@v4   # CI speed-up: zig 0.15.2 download (sha256-pinned in the next step)
         with: { path: zig.zip, key: zig-0.15.2-x86_64-windows-3a0ed1e8 }
@@ -448,7 +448,7 @@ jobs:
         with: { path: '~/.nuget/packages', key: "nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'NuGet.Config') }}", restore-keys: "nuget-${{ runner.os }}-${{ runner.arch }}-" }
       - uses: actions/download-artifact@v4   # the tree build-test built (app, engines, sb-*.json, built test tools)
         with: { name: build-test-tree, path: . }
-      - name: Engine functional tests (Outline auto + pinned, Shadowsocks key, Direct/ByeDPI every strategy, Psiphon through each, NAT64 refusal)
+      - name: Engine functional tests (Direct/ByeDPI every strategy, Psiphon through each, NAT64 refusal)
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 14
@@ -499,7 +499,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: ./tools/notiftest.ps1
-      - name: Layout test (1024x768 runner screen; Outline/Direct options fit, Hybrid chip + note, footer visible, body scrolls with its own themed bar, status pill pinned, power button squeezed, details docked in the window)
+      - name: Layout test (1024x768 runner screen; Direct options fit, Hybrid chip + note, footer visible, body scrolls with its own themed bar, status pill pinned, power button squeezed, details docked in the window)
         env: { RAH_SUITE: net }
         shell: pwsh
         timeout-minutes: 4

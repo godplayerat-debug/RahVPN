@@ -120,24 +120,22 @@ internal sealed class MainForm : Form
 	}
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-		"Outline (مستقیم / NAT64 / Psiphon)", "اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)", "Windscribe", "Proton VPN" }; // 0.13.0-test5: Ghostunnel = 11; batch 2: Windscribe = 12, Proton = 13 (Android names)
+		"اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
+		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)", "Windscribe", "Proton VPN" }; // Outline removed: Direct = 5 … Proton = 12 (Mode.cs, SavedMode migration)
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
-	readonly Label badge, method, info, uptime, errLine, outlineNote;
-	// v0.11.0: گزینه‌های Outline و اتصال مستقیم (شاخه، راهبرد، DNS) — هر گزینه با توضیح یک‌خطی
-	readonly Label optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc;
-	readonly ComboBox optBranch, optStrat, optDns;
+	readonly Label badge, method, info, uptime, errLine, methodNote;
+	// v0.11.0: گزینه‌های اتصال مستقیم (راه خروج، راهبرد ByeDPI) — هر گزینه با توضیح یک‌خطی
+	readonly Label optBranchLbl, optStratLbl, optBranchDesc, optStratDesc;
+	readonly ComboBox optBranch, optStrat;
 	// v0.11.1 (از اندروید 2ad889b): راه خروج دستی — دو ردیف مسیر (WireGuard/MASQUE: اتصال WARP؛ ترکیبی: WARP و بخش مستقیم)
-	// و سه انتخاب‌گر کشور Psiphon (۰: راه خروج Outline/مستقیم، ۱ و ۲: همان دو ردیف مسیر) که فقط با گزینهٔ Psiphon دیده می‌شوند
+	// و سه انتخاب‌گر کشور Psiphon (۰: راه خروج مستقیم، ۱ و ۲: همان دو ردیف مسیر) که فقط با گزینهٔ Psiphon دیده می‌شوند
 	readonly Label[] rtLbl, rtDesc, rgLbl; readonly ComboBox[] rt, rg;
 	readonly bool[] rtShown = new bool[2], rgShown = new bool[3];
 	bool optLoading;
 	// v0.11.0: Visible پیش از نمایش فرم همیشه false برمی‌گرداند؛ چیدمان از این پرچم‌ها می‌خواند (نه از Visible)
-	bool optShown, optOutline, noteShown;
-	// 0.12.0-cf: «مسیر کلادفلر» row of every manual mode (CfPlan.Offered): sites on Cloudflare via a clean Cloudflare IP + ByeDPI, the rest through the method
-	// 0.12.0-free-route (owner's request 2026-12-22): the «مسیر کلادفلر» row is removed (no option, no setting, the front never starts)
+	bool optShown, noteShown;
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
@@ -214,7 +212,7 @@ internal sealed class MainForm : Form
 	static readonly string SettingsFile = Path.Combine(Paths.Root, "settings.txt");
 	const int W = 380, HCompact = 640;
 	// v0.11.0: همه‌چیز زیر سربرگ داخل یک پنل قابل پیمایش است؛ پانویس (جزئیات/تلگرام) همیشه پایین پنجره می‌ماند.
-	// روی صفحه‌های ۷۶۸ پیکسلی با گزینه‌های Outline، پنجره به اندازهٔ ناحیهٔ کاری محدود می‌شود و بقیه با پیمایش دیده می‌شود.
+	// روی صفحه‌های ۷۶۸ پیکسلی با گزینه‌های مستقیم، پنجره به اندازهٔ ناحیهٔ کاری محدود می‌شود و بقیه با پیمایش دیده می‌شود.
 	// 0.11.6 fix (مورد ۱): نشان وضعیت (و نوار نسخهٔ جدید) بیرون پنل پیمایش و ثابت بالای آن؛ پیمایش آن را از دید بیرون نمی‌برد
 	const int BodyTop = 100, FooterH = 36, MinH = 360;
 	ScrollBody body;
@@ -377,10 +375,10 @@ internal sealed class MainForm : Form
 		mode = Combo(new Rectangle(0, 0, 10, 10)); mode.Visible = false;
 		mode.Items.AddRange(ModeNames);
 		Controls.Add(mode);
-		// v0.11.0: تراشه‌های Outline و «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی» — دو ردیف چهارتایی
+		// v0.11.0: تراشهٔ «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی»
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("Outline", 5), ("کانفیگ رایگان", 8), ("مستقیم", 6), ("ترکیبی", 7), ("خروجی غیرایرانی", 1), ("Tor", 9), ("VPN فایرفاکس", 10), ("Ghostunnel", 11), ("Windscribe", 12), ("Proton", 13) }; // 0.13.0-test5; batch 2: third row five chips
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("مستقیم", 5), ("ترکیبی", 6), ("خروجی غیرایرانی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12) }; // Outline removed (no chip); rows 5 / 4 / 4
 		chips = new Chip[chipDefs.Length];
 		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
 		for (int k = 0; k < chipDefs.Length; k++)
@@ -398,24 +396,22 @@ internal sealed class MainForm : Form
 		mode.SelectedIndexChanged += (s, e) => { foreach (var ch in chips) { ch.Selected = ch.Index == mode.SelectedIndex; ch.Invalidate(); } UpdateRegion(); SaveSettings(); };
 		region.SelectedIndexChanged += (s, e) => SaveSettings();
 		Controls.Add(region);
-		// v0.11.0: توضیح Outline (با IPv6 آی‌پی با دروازهٔ NAT64 عوض می‌شود؛ بدون IPv6 فقط عبور از فیلتر DNS/SNI)
+		// v0.11.0: توضیح اتصال مستقیم / ترکیبی زیر تراشه‌ها
 		// v0.12.0: ارتفاع ۴۲ تا دو خط کامل جا شود (با ۳۴ خط دوم توضیح «ترکیبی» بریده می‌شد)
-		outlineNote = Lbl("", Theme.F(8.5f), Theme.Amber, 18, 676, W - 36, 42); outlineNote.Visible = false;
-		outlineNote.RightToLeft = RightToLeft.Yes; outlineNote.TextAlign = ContentAlignment.MiddleRight;
-		Controls.Add(outlineNote);
-		// v0.11.0: گزینه‌های Outline / اتصال مستقیم (برچسب سمت راست، کومبو، توضیح یک‌خطی گزینهٔ انتخاب‌شده زیر آن)
+		methodNote = Lbl("", Theme.F(8.5f), Theme.Amber, 18, 676, W - 36, 42); methodNote.Visible = false;
+		methodNote.RightToLeft = RightToLeft.Yes; methodNote.TextAlign = ContentAlignment.MiddleRight;
+		Controls.Add(methodNote);
+		// v0.11.0: گزینه‌های اتصال مستقیم (برچسب سمت راست، کومبو، توضیح یک‌خطی گزینهٔ انتخاب‌شده زیر آن)
 		Methods.Load();
 		int lw = 92, cx = 18 + lw + 6, cw2 = W - 36 - lw - 6;
 		Label OL(string t) { var l = Lbl(t, Theme.F(9f, FontStyle.Bold), Theme.Dim, 18, 0, lw, 30); l.TextAlign = ContentAlignment.MiddleRight; l.Visible = false; Controls.Add(l); return l; }
 		Label OD() { var l = Lbl("", Theme.F(8f), Theme.Dim, cx, 0, cw2, 16); l.TextAlign = ContentAlignment.TopRight; l.AutoEllipsis = false; l.Visible = false; Controls.Add(l); return l; } // 0.11.6 fix: توضیح کوتاه؛ اگر باز هم بلند بود دو خط (نه «…»)
-		optBranchLbl = OL("شاخه"); optStratLbl = OL("راهبرد"); optDnsLbl = OL("DNS");
-		optBranch = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.Branches);
+		optBranchLbl = OL("شاخه"); optStratLbl = OL("راهبرد ByeDPI");
+		optBranch = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.DirectModeBranches);
 		optStrat = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.DirectStrategies);
-		optDns = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.OutlineDns);
-		optBranchDesc = OD(); optStratDesc = OD(); optDnsDesc = OD();
+		optBranchDesc = OD(); optStratDesc = OD();
 		optBranch.SelectedIndexChanged += (s, e) => OptChanged();
 		optStrat.SelectedIndexChanged += (s, e) => OptChanged();
-		optDns.SelectedIndexChanged += (s, e) => OptChanged();
 		optBranchLbl.Text = "راه خروج";
 		rtLbl = new[] { OL("اتصال WARP"), OL("بخش مستقیم") };
 		rt = new[] { OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.WarpRoutes), OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.HybridDirectRoutes) };
@@ -562,21 +558,18 @@ internal sealed class MainForm : Form
 		return c;
 	}
 
-	/// <summary>v0.11.0: حالت Outline یا اتصال مستقیم انتخاب شده است؟</summary>
-	bool RahMode => (Mode)mode.SelectedIndex is Mode.Outline or Mode.Direct;
+	/// <summary>v0.11.0: حالت اتصال مستقیم انتخاب شده است؟</summary>
+	bool RahMode => (Mode)mode.SelectedIndex == Mode.Direct;
 
 	/// <summary>کومبوهای گزینه را با تنظیمات روش فعلی پر می‌کند (بدون ذخیره).</summary>
 	void LoadOpts()
 	{
 		if (optBranch == null) return;
 		optLoading = true;
-		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 		void Sel(ComboBox c, Opt[] l, string id) { if (c.Items.Count != l.Length || c.Items[0] != l[0]) { c.Items.Clear(); c.Items.AddRange(l); } c.SelectedItem = Methods.Find(l, id); }
 		// 0.11.6 exit-prefs (درخواست کاربر): «راه خروج» حالت مستقیم دوباره چهار گزینه دارد (پیش‌فرض «خودکار» با ترجیح خروجی خارجی)
-		Sel(optBranch, direct ? Methods.DirectModeBranches : Methods.Branches, direct ? Methods.DirectBranch : Methods.OutlineBranch);
-		Sel(optStrat, direct ? Methods.DirectStrategies : Methods.OutlineTls, direct ? Methods.DirectStrategy : Methods.OutlineTlsId);
-		Sel(optDns, Methods.OutlineDns, Methods.OutlineDnsId);
-		optStratLbl.Text = direct ? "راهبرد ByeDPI" : "راهبرد TLS";
+		Sel(optBranch, Methods.DirectModeBranches, Methods.DirectBranch);
+		Sel(optStrat, Methods.DirectStrategies, Methods.DirectStrategy);
 		optLoading = false;
 		OptDescs();
 	}
@@ -585,16 +578,12 @@ internal sealed class MainForm : Form
 		// 0.11.6 fix (مورد ۶): زیر کومبو توضیح کوتاه (Opt.Hint)، توضیح کامل در راهنمای موس
 		optBranchDesc.Text = (optBranch.SelectedItem as Opt)?.Hint ?? ""; optTip.SetToolTip(optBranchDesc, (optBranch.SelectedItem as Opt)?.Desc ?? "");
 		optStratDesc.Text = (optStrat.SelectedItem as Opt)?.Hint ?? ""; optTip.SetToolTip(optStratDesc, (optStrat.SelectedItem as Opt)?.Desc ?? "");
-		optDnsDesc.Text = (optDns.SelectedItem as Opt)?.Desc ?? ""; optTip.SetToolTip(optDnsDesc, optDnsDesc.Text);
-		optTip.SetToolTip(optDns, optDnsDesc.Text); optTip.SetToolTip(optDnsLbl, optDnsDesc.Text);
 	}
 	void OptChanged()
 	{
 		if (optLoading || loading) return;
-		bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 		string b = (optBranch.SelectedItem as Opt)?.Id ?? "race", st = (optStrat.SelectedItem as Opt)?.Id ?? "auto";
-		if (direct) { Methods.DirectBranch = b; Methods.DirectStrategy = st; }
-		else { Methods.OutlineBranch = b; Methods.OutlineTlsId = st; Methods.OutlineDnsId = (optDns.SelectedItem as Opt)?.Id ?? "auto"; }
+		Methods.DirectBranch = b; Methods.DirectStrategy = st;
 		Methods.Save();
 		OptDescs();
 		UpdateRegion();
@@ -626,8 +615,8 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region, optBranch, optStrat, optDns }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
-		foreach (var l in new[] { optBranchLbl, optStratLbl, optDnsLbl, optBranchDesc, optStratDesc, optDnsDesc, freeLbl, freeDesc }) if (l != null) l.ForeColor = Theme.Dim;
+		foreach (var c in new[] { mode, region, optBranch, optStrat }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var l in new[] { optBranchLbl, optStratLbl, optBranchDesc, optStratDesc, freeLbl, freeDesc }) if (l != null) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
 		about.LinkColor = Theme.Accent; about.ActiveLinkColor = Theme.Fg;
@@ -809,7 +798,7 @@ internal sealed class MainForm : Form
 		if (latWatch.Sample(ms) is string hl) TelClient.Report(hl, null, -1, ms); // 0.11.7: E317
 		if (logIt) Log(ms >= 0 ? $"تاخیر از داخل تونل: {Latency.Format(ms)}" : "تاخیر از داخل تونل: جواب نداد");
 	}
-	/// <summary>0.11.6 fix (مورد ۳): روش‌های موتور rah-outline (Outline/اتصال مستقیم/ByeDPI با NAT64 یا Psiphon) با HTTPS.</summary>
+	/// <summary>0.11.6 fix (مورد ۳): روش‌های موتور rah-outline (اتصال مستقیم/ByeDPI با NAT64 یا Psiphon) با HTTPS.</summary>
 	string PingUrl() => Latency.UrlFor(tunnel?.Active?.Outline == true, tunnel?.Active?.Hybrid == true); // 0.11.6 fix: ترکیبی هم HTTPS
 	bool pinging; int pingGen = -1;
 	void ShowPing(int ms) { pingMs = ms; health.Rtt(ms); stPing.Value = Latency.Format(ms); stPing.Invalidate(); } // 0.11.6: probe timeout follows the tunnel RTT
@@ -852,8 +841,8 @@ internal sealed class MainForm : Form
 	{
 		body = new ScrollBody { Bounds = new Rectangle(1, BodyTop, W - 2, HCompact - BodyTop - FooterH), RightToLeft = RightToLeft.No, BackColor = Theme.Bg, TabStop = false };
 		body.MouseDown += DragWindow; body.Content.MouseDown += DragWindow;
-		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, outlineNote,
-			optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc };
+		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, methodNote,
+			optBranchLbl, optStratLbl, optBranch, optStrat, optBranchDesc, optStratDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }); // 0.13.0-test5
 		// batch 3: the Windscribe / Proton rows live in the drawer too (they were left on the form: empty dark drawer + «تنظیم جداگانه ندارد»)
@@ -872,7 +861,7 @@ internal sealed class MainForm : Form
 		body.ResumeLayout(false); ResumeLayout(false);
 	}
 
-	/// <summary>چیدمان عمودی بخش پایین (بسته به Psiphon، Outline/مستقیم و ارتفاع صفحه). مقادیر y در مختصات طراحی فرم‌اند.
+	/// <summary>چیدمان عمودی بخش پایین (بسته به Psiphon، مستقیم و ارتفاع صفحه). مقادیر y در مختصات طراحی فرم‌اند.
 	/// 0.11.6 fix (مورد ۱): اگر محتوا از ارتفاع در دسترس بلندتر است، دکمهٔ اتصال تا UiText.MaxSqueeze کوچک می‌شود و بقیه بالا می‌آیند
 	/// (ترکیبی + WARP از داخل Psiphon + کشور + بخش مستقیم روی ناحیهٔ کاری ۸۱۶ بدون پیمایش جا می‌شود).</summary>
 	void Layout2()
@@ -910,7 +899,7 @@ internal sealed class MainForm : Form
 			if (power.Width != sz || power.Top != pr.Y) power.Bounds = new Rectangle(pr.X + sq / 2, pr.Y, sz, sz);
 			foreach (var c in new Control[] { method, info, errLine, statsCard, infoCard, modeLbl }.Concat(chips)) c.Top = design[c].Y - sq;
 			// کنترل‌های پنهان بالای پنل می‌مانند تا محدودهٔ پیمایش را بزرگ نکنند
-			foreach (var c in new Control[] { region, outlineNote, optBranchLbl, optStratLbl, optDnsLbl, optBranch, optStrat, optDns, optBranchDesc, optStratDesc, optDnsDesc })
+			foreach (var c in new Control[] { region, methodNote, optBranchLbl, optStratLbl, optBranch, optStrat, optBranchDesc, optStratDesc })
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
@@ -927,15 +916,14 @@ internal sealed class MainForm : Form
 		if (ps) { if (apply) region.Top = Y(y); y += region.Height + 10; }
 		if (optBranch != null && optShown)
 		{
-			// ردیف: برچسب + کومبو + توضیح کوتاه گزینهٔ انتخاب‌شده (DNS: توضیح در فهرست باز و راهنمای موس، تا پنجره کوتاه بماند)
+			// ردیف: برچسب + کومبو + توضیح کوتاه گزینهٔ انتخاب‌شده
 			Row(optBranchLbl, optBranch, optBranchDesc);
 			if (rgShown[0]) Row(rgLbl[0], rg[0], null);
 			Row(optStratLbl, optStrat, optStratDesc);
-			if (optOutline) Row(optDnsLbl, optDns, null);
 		}
 		// v0.11.1: در ترکیبی یادداشت پیش از ردیف‌های مسیر می‌آید تا بدون پیمایش دیده شود (تست چیدمان)
 		bool noteFirst = rt != null && rtShown[0];
-		if (noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
+		if (noteFirst && methodNote != null && noteShown) { if (apply) methodNote.Top = Y(y); y += methodNote.Height + 6; }
 		if (rt != null)
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
@@ -945,7 +933,7 @@ internal sealed class MainForm : Form
 		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
 		if (ghLogin != null && ghShown) { Row(ghCountryLbl, ghCountry, ghCountryDesc); Row(ghTransportLbl, ghTransport, ghTransportDesc); Row(ghLbl, ghLogin, ghDesc); Row(ghQuotaLbl, ghQuota, null); } // Ghostunnel: کشور + پروتکل + حساب + سهمیه
 		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); if (wgFreeShown) Row(wgFreeLbl, wgFree, wgFreeDesc); Row(wgImpLbl, wgClear, wgImpDesc); } // item 2: Windscribe / Proton — کشور + سایت رسمی (گرفتن خودکار) + وضعیت/حذف کانفیگ، بدون وارد کردن دستی
-		if (!noteFirst && outlineNote != null && noteShown) { if (apply) outlineNote.Top = Y(y); y += outlineNote.Height + 6; }
+		if (!noteFirst && methodNote != null && noteShown) { if (apply) methodNote.Top = Y(y); y += methodNote.Height + 6; }
 		return y;
 	}
 	/// <summary>ارتفاع توضیح زیر کومبو: یک خط؛ اگر متن (با وجود توضیح کوتاه) جا نشد دو خط، نه «…».</summary>
@@ -1229,7 +1217,7 @@ internal sealed class MainForm : Form
 	/// </summary>
 	async Task WaitForNetworkAsync(CancellationToken ct, bool force)
 	{
-		if (!force && (NetWatch.Evaluate() || !NetWatch.Down)) return;
+		if (!force && NetWatch.EvaluateNotDown()) return;
 		bool shown = false;
 		while (true)
 		{
@@ -1290,8 +1278,6 @@ internal sealed class MainForm : Form
 			Log("نسخهٔ برنامه: " + Build); // Pass 5: هر گزارش نشان می‌دهد با کدام ساخت (commit) اجرا شده
 			Candidate.PsiphonRegion = region.SelectedIndex > 0 ? Regions[region.SelectedIndex].Code : null;
 			if (Candidate.PsiphonRegion != null && (Mode)mi == Mode.Psiphon) Log($"کشور سایفون: {Regions[region.SelectedIndex].Name}");
-			if ((Mode)mi == Mode.Outline)
-				Log($"Outline: راه خروج {Methods.Find(Methods.Branches, Methods.OutlineBranch).Title} • TLS {Methods.Find(Methods.OutlineTls, Methods.OutlineTlsId).Title} • DNS {Methods.Find(Methods.OutlineDns, Methods.OutlineDnsId).Title}");
 			if ((Mode)mi == Mode.Hybrid)
 				Log("حالت ترکیبی: گوگل/یوتیوب از IPهای تمیز لبهٔ گوگل با شکستن TLS (بدون سرور)؛ بقیه برای هر سرویس مسابقهٔ «مستقیم» و WARP — برنده تا پایان این اتصال به خاطر سپرده می‌شود");
 			if ((Mode)mi == Mode.Direct)
@@ -1299,7 +1285,7 @@ internal sealed class MainForm : Form
 			// v0.11.1: راه خروج دستی و کشور Psiphon هر بخش در لاگ
 			{
 				var bk = BranchRegionKey((Mode)mi);
-				if (bk != null && ((Mode)mi == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon")
+				if (bk != null && Methods.DirectBranch == "psiphon")
 					Log("کشور Psiphon: " + (Methods.Region(bk) ?? "خودکار"));
 				foreach (var (rk, gk) in RouteSlots((Mode)mi))
 				{
@@ -1430,7 +1416,7 @@ internal sealed class MainForm : Form
 			var sentAt = healthClock.Elapsed; // 0.12.0-test: a stall counts from when the failed probe was sent (LinkHealth.Probe sentAt)
 			bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);
 			if (gen != connGen || tunnel == null || busy || recovering) return; // نتیجهٔ کهنهٔ اتصال قبلی
-			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.Evaluate(false) || !NetWatch.Down, sentAt);
+			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.EvaluateNotDown(false), sentAt);
 			if (okData)
 			{
 				if (dropNoted)
@@ -1444,8 +1430,7 @@ internal sealed class MainForm : Form
 				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود.
 				// 0.11.6 fix: بدون await (نمونهٔ اول تا ۶ ثانیه مهلت دارد و نگهبان نباید منتظر آن بماند)
 				_ = MeasurePing();
-				_ = CfEdgeWatch(gen); // 0.12.0-cf-leak: say when Cloudflare-hosted sites start using the user's own address
-				return;
+					return;
 			}
 			ShowPing(-1);
 			if (!dropNoted && health.NoData)
@@ -1466,29 +1451,6 @@ internal sealed class MainForm : Form
 			if (gen == connGen) probing = false;
 			if (tunnel != null && watch.Enabled) watch.Interval = health.NextDelayMs;
 		}
-	}
-
-	/// <summary>
-	/// 0.12.0-cf-leak (field report 2026-12-21): a combined method's Cloudflare front switches Cloudflare-hosted sites to the user's own
-	/// (Iranian) address when its first clean IP is ready, ~30-60 s after «connected», and the app said nothing — it looked like a silent
-	/// leak. The watchdog reads the front's stats (loopback, 1.5 s cap) on its healthy ticks and logs each change (CfPlan.EdgeNote).
-	/// </summary>
-	int cfEdgeIps = -1, cfEdgeGen = -1; bool cfEdgeBusy;
-	async Task CfEdgeWatch(int gen)
-	{
-		if (cfEdgeBusy || tunnel?.Active is not { CfFront: true }) return;
-		cfEdgeBusy = true;
-		try
-		{
-			var st = await OutlineStats.GetAsync(CfPlan.FrontPort, 1500, CancellationToken.None);
-			if (gen != connGen || tunnel == null) return;
-			if (cfEdgeGen != gen) { cfEdgeGen = gen; cfEdgeIps = -1; }
-			int now = CfPlan.EdgeIps(st?.Raw);
-			if (CfPlan.EdgeNote(cfEdgeIps, now, CfPlan.Field(st?.Raw, "cfkeep")) is string line) Log(line);
-			if (now >= 0) cfEdgeIps = now;
-		}
-		catch { }
-		finally { cfEdgeBusy = false; }
 	}
 
 	/// <summary>
@@ -1772,35 +1734,29 @@ internal sealed class MainForm : Form
 	void UpdateRegion()
 	{
 		region.Visible = (Mode)mode.SelectedIndex == Mode.Psiphon;
-		bool ol = outlineNote != null && RahMode;
+		bool ol = methodNote != null && RahMode;
 		if (optBranch != null)
 		{
-			bool direct = (Mode)mode.SelectedIndex == Mode.Direct;
 			if (ol && !optLoading) LoadOpts();
-			optShown = ol; optOutline = ol && !direct;
+			optShown = ol;
 			foreach (var c in new Control[] { optBranchLbl, optBranch, optBranchDesc, optStratLbl, optStrat, optStratDesc }) c.Visible = ol;
-			foreach (var c in new Control[] { optDnsLbl, optDns }) c.Visible = ol && !direct;
-			optDnsDesc.Visible = false;
 		}
 		if (ol)
 		{
-			bool dm = (Mode)mode.SelectedIndex == Mode.Direct;
-			string br = dm ? Methods.DirectBranch : Methods.OutlineBranch;
+			string br = Methods.DirectBranch;
 			// 0.11.6 exit-prefs: توضیح حالت مستقیم بر اساس راه خروج انتخاب‌شده (با سرور هرگز «مستقیم» نامیده نمی‌شود)
-			outlineNote.Text = dm && br == "direct" ? "اتصال مستقیم واقعی: فقط اینترنت خود شما با شکستن فیلتر؛ بی‌هیچ سروری."
-				: dm && br == "race" ? "خودکار: مستقیم بی‌سرور، Psiphon و" + (Tunnel.HasIPv6() ? " NAT64" : " (با IPv6) NAT64") + " با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد."
-				: dm && br == "psiphon" ? "خروج از سرورهای Psiphon؛ این راه مستقیم نیست. کشور خروج را پایین‌تر انتخاب کنید."
-				: dm && br == "nat64" && !Tunnel.HasIPv6() ? "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «خودکار» یا راه دیگری را انتخاب کنید."
-				: dm ? "خروج از دروازهٔ عمومی NAT64؛ این راه مستقیم نیست."
-				: Tunnel.HasIPv6()
-				? (br == "psiphon" ? "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." : "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ عمومی NAT64؛ مستقیم نیست) هم مسابقه می‌دهد.")
-				: (br == "nat64" ? "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «Psiphon» یا «خودکار» را انتخاب کنید."
-					: "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.");
+			methodNote.Text = br == "direct" ? "اتصال مستقیم واقعی: فقط اینترنت خود شما با شکستن فیلتر؛ بی‌هیچ سروری."
+				: br == "race" ? "خودکار: مستقیم بی‌سرور، Psiphon و" + (Tunnel.HasIPv6() ? " NAT64" : " (با IPv6) NAT64") + " با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد."
+				: br == "psiphon" ? "خروج از سرورهای Psiphon؛ این راه مستقیم نیست. کشور خروج را پایین‌تر انتخاب کنید."
+				: br == "nat64" && !Tunnel.HasIPv6() ? "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «خودکار» یا راه دیگری را انتخاب کنید."
+				: br == "nat64" ? "خروج از دروازهٔ عمومی NAT64؛ این راه مستقیم نیست."
+				: br == Methods.FreeRoute ? "خروج از کانفیگ رایگان از داخل ByeDPI؛ این راه مستقیم نیست."
+				: "خروج از Ghostunnel از داخل ByeDPI؛ این راه مستقیم نیست.";
 		}
 		// v0.12.0: «ترکیبی» گزینهٔ اضافه ندارد؛ فقط توضیح یک‌خطی زیر تراشه‌ها
-		bool hy = outlineNote != null && (Mode)mode.SelectedIndex == Mode.Hybrid;
-		if (hy) { outlineNote.Text = HybridNote; optTip.SetToolTip(outlineNote, "حالت ترکیبی: سایت‌ها و سرویس‌های گوگل فقط از مسیر گوگل (اتصال مستقیم و بی‌سرور به IPهای تمیز لبهٔ گوگل با شکستن TLS) می‌روند. برای بقیه، هر اتصال تازه هم‌زمان از مستقیم (ByeDPI، بی‌سرور) و WARP شروع می‌شود و راهی که زودتر واقعاً جواب داد برای آن سرویس تا پایان همین اتصال به خاطر سپرده می‌شود."); }
-		if (outlineNote != null) { outlineNote.Visible = ol || hy; noteShown = ol || hy; }
+		bool hy = methodNote != null && (Mode)mode.SelectedIndex == Mode.Hybrid;
+		if (hy) { methodNote.Text = HybridNote; optTip.SetToolTip(methodNote, "حالت ترکیبی: سایت‌ها و سرویس‌های گوگل فقط از مسیر گوگل (اتصال مستقیم و بی‌سرور به IPهای تمیز لبهٔ گوگل با شکستن TLS) می‌روند. برای بقیه، هر اتصال تازه هم‌زمان از مستقیم (ByeDPI، بی‌سرور) و WARP شروع می‌شود و راهی که زودتر واقعاً جواب داد برای آن سرویس تا پایان همین اتصال به خاطر سپرده می‌شود."); }
+		if (methodNote != null) { methodNote.Visible = ol || hy; noteShown = ol || hy; }
 		LoadRoutes();
 		Layout2();
 		RefreshGate();
@@ -1832,8 +1788,8 @@ internal sealed class MainForm : Form
 		Mode.Hybrid => new[] { ("hybrid.warp", "hybrid.warpRegion"), ("hybrid.direct", "hybrid.directRegion") },
 		_ => new (string, string)[0],
 	};
-	/// <summary>کلید کشور Psiphon برای «راه خروج» Outline / اتصال مستقیم (null در حالت‌های دیگر).</summary>
-	static string BranchRegionKey(Mode m) => m == Mode.Outline ? "outline.region" : m == Mode.Direct ? "direct.region" : null;
+	/// <summary>کلید کشور Psiphon برای «راه خروج» اتصال مستقیم (null در حالت‌های دیگر).</summary>
+	static string BranchRegionKey(Mode m) => m == Mode.Direct ? "direct.region" : null;
 
 	void SelRegion(ComboBox c, string code) { int i = code == null ? 0 : Array.FindIndex(Regions, x => x.Code == code); c.SelectedIndex = Math.Max(0, i); }
 
@@ -1864,16 +1820,16 @@ internal sealed class MainForm : Form
 				rgLbl[k + 1].Visible = rg[k + 1].Visible = rgShown[k + 1];
 			}
 			string bk = BranchRegionKey(m);
-			rgShown[0] = bk != null && (m == Mode.Direct ? Methods.DirectBranch : Methods.OutlineBranch) == "psiphon";
+			rgShown[0] = bk != null && Methods.DirectBranch == "psiphon";
 			if (rgShown[0]) SelRegion(rg[0], Methods.Region(bk));
 			rgLbl[0].Visible = rg[0].Visible = rgShown[0];
 			// 0.12.0-free-configs: country row only in «کانفیگ رایگان»
 			// 0.12.0-free-route: also when a manual exit of this mode is «کانفیگ رایگان» (its country is the same setting)
 			bool freeExit = RouteSlots(m).Any(x => Methods.Route(x.Route) == Methods.FreeRoute)
-				|| (m == Mode.Outline && Methods.OutlineBranch == Methods.FreeRoute) || (m == Mode.Direct && Methods.DirectBranch == Methods.FreeRoute);
+				|| (m == Mode.Direct && Methods.DirectBranch == Methods.FreeRoute);
 			// batch 3: sections from ModeSettings (own section + «کانفیگ رایگان» / Ghostunnel when an exit goes through them)
 			var routeIds = RouteSlots(m).Select(x => Methods.Route(x.Route)).ToList();
-			if (m == Mode.Outline) routeIds.Add(Methods.OutlineBranch); else if (m == Mode.Direct) routeIds.Add(Methods.DirectBranch);
+			if (m == Mode.Direct) routeIds.Add(Methods.DirectBranch);
 			var secs = ModeSettings.Sections(m, routeIds);
 			freeShown = freeCombo != null && (m == Mode.Free || freeExit);
 			if (freeShown)
@@ -2214,7 +2170,8 @@ internal sealed class MainForm : Form
 		try
 		{
 			var s = s0 ?? throw new FileNotFoundException();
-			int savedMode = int.Parse(s[0]); mode.SelectedIndex = savedMode >= 0 && savedMode < ModeNames.Length ? savedMode : 0; // removed mode (route64=12) → Auto
+			int savedMode = int.Parse(s[0]);
+			mode.SelectedIndex = SavedMode.Migrate(savedMode, s.Length > 3 && s[3].Trim() == SavedMode.Marker); // Outline removed: old indices shift (SavedMode)
 			irDirect = s[1] == "1";
 			if (s.Length > 2) { int i = Array.FindIndex(Regions, x => x.Code == s[2]); if (i >= 0) region.SelectedIndex = i; }
 		}
@@ -2226,7 +2183,7 @@ internal sealed class MainForm : Form
 	void SaveSettings()
 	{
 		if (loading) return;
-		try { Directory.CreateDirectory(Paths.Root); File.WriteAllLines(SettingsFile, new[] { Math.Max(0, mode.SelectedIndex).ToString(), irDirect ? "1" : "0", Regions[Math.Max(0, region.SelectedIndex)].Code }); } catch { }
+		try { Directory.CreateDirectory(Paths.Root); File.WriteAllLines(SettingsFile, new[] { Math.Max(0, mode.SelectedIndex).ToString(), irDirect ? "1" : "0", Regions[Math.Max(0, region.SelectedIndex)].Code, SavedMode.Marker }); } catch { }
 	}
 }
 

@@ -38,7 +38,7 @@ internal static class RoutePlan
 	/// <summary>
 	/// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as a manual exit like Psiphon / NAT64. Ports: «WARP از داخل کانفیگ رایگان»
 	/// (aether 10824 on the free xray 10892; in hybrid aether 10864 on xray 10894), hybrid «مستقیم» part from a free config (xray 10874),
-	/// Outline / Direct exit through a free config (xray 10848 / 10858 dialing through rah-outline 10876 / 10878, its ciadpi on 10879).
+	/// Direct exit through a free config (xray 10858 dialing through rah-outline 10878, its ciadpi on 10879).
 	/// Never in «خودکار» (the pick fetches public lists and tests dozens of servers).
 	/// </summary>
 	internal const string FreeId = "free"; // = Methods.FreeRoute
@@ -56,7 +56,7 @@ internal static class RoutePlan
 	/// <summary>
 	/// v0.11.2 (لاگ ایران 0.11.1): «WARP از داخل Psiphon» با کشور GB در ترکیبی هرگز گرم نشد، همان مسیر با کشور خودکار در ۱۱ تا ۱۵ ثانیه
 	/// وصل شد. در WARP از داخل Psiphon خروجی WARP است و کشور فقط پرش Psiphon را عوض می‌کند، پس بعد از PinnedRegionFallbackSec
-	/// ثانیه بی‌نتیجه کشور کنار گذاشته می‌شود. فقط برای این مسیر (Reverse)؛ در Psiphon/Outline/مستقیم کشور همان خروجی انتخابی کاربر است.
+	/// ثانیه بی‌نتیجه کشور کنار گذاشته می‌شود. فقط برای این مسیر (Reverse)؛ در Psiphon/مستقیم کشور همان خروجی انتخابی کاربر است.
 	/// </summary>
 	internal static bool DropPinnedRegion(bool reverse, bool hasRegion, bool alreadyDropped, bool connected, double elapsedSec)
 		=> reverse && hasRegion && !alreadyDropped && !connected && elapsedSec >= PinnedRegionFallbackSec;
@@ -159,7 +159,7 @@ internal static class RoutePlan
 	}
 
 	/// <summary>
-	/// شاخه‌های Outline / اتصال مستقیم بر اساس «راه خروج» (race | direct | psiphon | nat64): pure = بدون سرور واقعی (فقط راهبرد عبور روی
+	/// شاخه‌های اتصال مستقیم بر اساس «راه خروج» (race | direct | psiphon | nat64): pure = بدون سرور واقعی (فقط راهبرد عبور روی
 	/// اینترنت خود کاربر، بدون NAT64 و Psiphon)، nat64، psiphon. باگ (گزارش کاربر 0.11.1-test): حالت «اتصال مستقیم» هیچ گزینهٔ مستقیمِ
 	/// واقعی نداشت و همیشه فقط direct-nat64 و direct-psiphon اجرا می‌شد. حالت خودکار (Auto) مثل قبل فقط nat64 و psiphon.
 	/// </summary>
@@ -176,21 +176,10 @@ internal static class RoutePlan
 		return l;
 	}
 
-	/// <summary>
-	/// 0.11.6 fix (مورد ۶، گزارش ۲۰۲۶-۱۲-۱۸): شاخه‌های هر روش rah-outline در هر حالت. حالت «اتصال مستقیم» فقط مستقیمِ واقعی (pure،
-	/// ByeDPI روی اینترنت خود کاربر، بدون هیچ سرور) است؛ قبلاً با «راه خروج» خودکار (پیش‌فرض race) direct-nat64 و direct-psiphon هم
-	/// مسابقه می‌دادند و روش برنده «اتصال مستقیم + NAT64» با خروجی خارجی نشان داده می‌شد. NAT64/Psiphon در حالت‌های خودشان
-	/// (Outline، خروجی غیرایرانی، Psiphon) و در «خودکار» (direct-nat64 / direct-psiphon مثل قبل) می‌مانند.
-	/// </summary>
-	/// <remarks>0.11.6 exit-prefs (درخواست کاربر ۲۰۲۶-۱۲-۱۹): گزینه‌های «راه خروج» حالت مستقیم برگشتند؛ همان انتخاب کاربر اجرا می‌شود
-	/// (پیش‌فرض «خودکار» = مستقیم بی‌سرور + NAT64 + Psiphon با ترجیح خروجی خارجی). روش با سرور «ByeDPI» نامیده می‌شود، نه «اتصال مستقیم».</remarks>
-	internal static List<string> ModeBranches(string method, string sel, bool autoMode, bool v6, bool hasPsiphon)
-		=> RahBranches(sel, autoMode, v6, hasPsiphon);
-
 	/// <summary>بالادست بخش «اتصال مستقیم» حالت ترکیبی؛ null = اتصال مستقیم واقعی (ByeDPI روی اینترنت خود کاربر، بدون سرور).</summary>
 	internal static PlanItem HybridUpstream(string sel, string region, bool hasPsiphon) => sel switch
 	{
-		"nat64" => new PlanItem("hybrid-up-nat64", "-tls auto -dns auto", HybridUpNat64Port),
+		"nat64" => new PlanItem("hybrid-up-nat64", "-direct-strategy auto", HybridUpNat64Port), // Direct/ByeDPI through the NAT64 gateway (no Outline engine)
 		"psiphon" when hasPsiphon => new PlanItem("hybrid-up-psiphon", "--psiphon-only", HybridUpPsiphonPort, 0, Blank(region)),
 		FreeId => new PlanItem("hybrid-up-free", "", HybridUpFreePort) { FreePort = HybridUpFreePort }, // 0.12.0-free-route: xray itself is the upstream
 		GhostId => new PlanItem("hybrid-up-ghost", "", HybridUpGhostPort) { GhostPort = HybridUpGhostPort }, // Ghostunnel xray itself is the upstream

@@ -87,7 +87,7 @@ function Check($label) {
   if (-not $ok) { $script:fails += $label }
 }
 function Launch {
-  Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @('2', '1', '') -Encoding utf8   # WireGuard
+  Set-Content -Path "$env:LOCALAPPDATA\RahVPN\settings.txt" -Value @('2', '1', '', 'modes=2') -Encoding utf8   # WireGuard
   $p = Start-Process -FilePath .\VPN-Engine-v8.exe -PassThru; Start-Sleep 8
   for ($k = 0; $k -lt 3; $k++) { if (Press $p.Id @('Yes','بله','OK')) { Start-Sleep 2 } }
   return $p

@@ -134,7 +134,7 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 /// DoH via the engine, 10 s exchange timeout) had not answered yet → E203, while the BPB network test measured 65–96 % loss on that line.
 /// The 8 s window was shorter than one sing-box DNS timeout, so a slow or lossy path could never pass. Now:
 ///   • window = max(type floor, 3 × own SOCKS-test time + 4 s), between <see cref="BaseMs"/> (12 s, above the 10 s DNS timeout) and
-///     <see cref="MaxMs"/> (20 s); Outline/Direct engine and Hybrid floor 15 s, anything over Psiphon 20 s. A working tunnel still passes at its
+///     <see cref="MaxMs"/> (20 s); Direct engine and Hybrid floor 15 s, anything over Psiphon 20 s. A working tunnel still passes at its
 ///     first answer (2–3 s in the same log), so only a failing tunnel waits longer — with normal internet back right after.
 ///   • the E203 text says what failed: a timeout is not blamed on other proxies; only a leak (exit = your own IP / Iran) is.
 /// Pure (no I/O); tested in tools/racetest, mutants in tools/racemutants.ps1.
@@ -146,7 +146,7 @@ internal static class PostTun
 	/// <summary>Per measured second of the method's own SOCKS test, three seconds of data-check window, plus a fixed slack.</summary>
 	internal const int PreFactor = 3, PreSlackMs = 4000;
 
-	/// <summary>Floor by method type: Psiphon (any method over Psiphon) 20 s, Outline/Direct engine or Hybrid 15 s, others the base.</summary>
+	/// <summary>Floor by method type: Psiphon (any method over Psiphon) 20 s, Direct engine or Hybrid 15 s, others the base.</summary>
 	internal static int FloorMs(bool psiphon, bool engineOrHybrid) => psiphon ? PsiphonFloorMs : engineOrHybrid ? EngineFloorMs : BaseMs;
 
 	/// <summary>Post-TUN data-check window for a method with this floor whose own SOCKS test took preMs.</summary>

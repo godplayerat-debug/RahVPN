@@ -101,7 +101,7 @@ namespace Rah { static class P {
 		int slow = Serve(2500, 120, 204, false, cts.Token);
 		var sm = Latency.MeasureAsync(6, 2000, $"http://127.0.0.1:{slow}/generate_204").Result;
 		Ok("REPRO slow connection setup (2.5 s > 2 s per-sample timeout) still yields the warm RTT", sm >= 100 && sm < 600, $"{sm} ms, connections {conns}");
-		Ok("engine methods (direct/outline over NAT64/Psiphon) are measured over HTTPS (port 80 is Host-filtered, no SNI for the TLS strategies)",
+		Ok("engine methods (direct over NAT64/Psiphon) are measured over HTTPS (port 80 is Host-filtered, no SNI for the TLS strategies)",
 			Latency.UrlFor(true).StartsWith("https://") && Latency.UrlFor(true).EndsWith("/generate_204") && Latency.UrlFor(false) == Latency.DefaultUrl);
 		// 0.11.6 fix (مورد ۲): REPRO ترکیبی — 0.11.3/ff4c914 برای حالت ترکیبی (موتور rah-outline، Outline=true و Hybrid=true) هنوز HTTP:80 بود
 		Ok("REPRO Hybrid latency probe is HTTPS too (was plain HTTP:80 — no SNI for the Google route, port 80 filtered)",

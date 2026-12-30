@@ -13,7 +13,7 @@ import java.util.Locale
 object Err {
     const val NoCandidates = "E101"; const val RaceFailed = "E102"; const val EngineExited = "E103"; const val ExitIran = "E104"
     const val NoIPv6 = "E105"; const val PsiphonMissing = "E106"; const val EngineMissing = "E107"; const val PortsBusy = "E108"
-    const val OutlineNoStrategy = "E110"; const val OutlineNat64Down = "E111"; const val OutlineNoIPv6 = "E112"; const val OutlinePort = "E113"
+    const val HelperNoStrategy = "E110"; const val HelperNat64Down = "E111"; const val HelperNoIPv6 = "E112"; const val HelperPort = "E113"   // was Outline* before the method was removed; codes unchanged
     const val DirectEngine = "E114"; const val HybridGoogleDown = "E115"; const val HybridWarpDown = "E116"; const val HybridDirectDown = "E117"
     const val HybridNoRoute = "E118"
     // v0.11.0: چرا موتور WARP (aether) در مهلت مسابقه وصل نشد — از لاگ خودش (Plan.warpDiag)
@@ -37,8 +37,8 @@ object Err {
         EngineExited to "موتور روش بسته شد", ExitIran to "خروجی ایران بود (برای رفع تحریم رد شد)",
         NoIPv6 to "اینترنت شما IPv6 عمومی ندارد", PsiphonMissing to "فایل Psiphon پیدا نشد",
         EngineMissing to "فایل موتور پیدا نشد", PortsBusy to "پورت روش‌ها هنوز آزاد نشده",
-        OutlineNoStrategy to "راهبرد عبوری از فیلتر پیدا نشد", OutlineNat64Down to "دروازهٔ NAT64 در دسترس نبود",
-        OutlineNoIPv6 to "بدون IPv6؛ شاخهٔ NAT64 اجرا نمی‌شود", OutlinePort to "پورت موتور Outline آزاد نیست",
+        HelperNoStrategy to "راهبرد عبوری از فیلتر پیدا نشد", HelperNat64Down to "دروازهٔ NAT64 در دسترس نبود",
+        HelperNoIPv6 to "بدون IPv6؛ شاخهٔ NAT64 اجرا نمی‌شود", HelperPort to "پورت موتور کمکی آزاد نیست",
         DirectEngine to "موتور ByeDPI اجرا نشد", HybridGoogleDown to "IP تمیز گوگل پیدا نشد", HybridWarpDown to "WARP هنوز آماده نیست",
         HybridDirectDown to "اتصال مستقیم سایت‌های آزمون را باز نکرد", HybridNoRoute to "نه اتصال مستقیم و نه WARP وصل شد",
         WarpRegister to "ثبت‌نام WARP (api.devices.cloudflare.com) جواب نداد", WarpNoGateway to "هیچ دروازهٔ WARP در اسکن جواب نداد",

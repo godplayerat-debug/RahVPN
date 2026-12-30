@@ -94,9 +94,9 @@ internal enum TunPath
 {
 	/// <summary>aether (WARP/MASQUE یا NAT64 کلادفلر): IP خروجی همان IP مسابقه یا یک IP وارپ.</summary>
 	Warp,
-	/// <summary>Psiphon (مستقیم یا از داخل Outline/اتصال مستقیم): هر اتصال ممکن است از سرور دیگری خارج شود.</summary>
+	/// <summary>Psiphon (مستقیم یا از داخل اتصال مستقیم): هر اتصال ممکن است از سرور دیگری خارج شود.</summary>
 	Psiphon,
-	/// <summary>v0.11.0: sing-box مستقیم به SOCKS موتور rah-outline (شاخهٔ NAT64 روش‌های Outline و اتصال مستقیم).</summary>
+	/// <summary>v0.11.0: sing-box مستقیم به SOCKS موتور rah-outline (شاخهٔ NAT64 اتصال مستقیم).</summary>
 	Engine,
 	/// <summary>
 	/// v0.12.0: حالت ترکیبی — sing-box به دو SOCKS موتور ترکیبی (مسیر گوگل و مسابقهٔ مستقیم ‖ WARP). هر اتصال ممکن است از راه دیگری
@@ -138,7 +138,7 @@ internal static class TunProbe
 	// trace با IP روی HTTPS: نسخهٔ http آن روی 1.1.1.1 همیشه 301 به https می‌دهد (آزمون TUN واقعی ویندوز در CI)؛ گواهی 1.1.1.1 شامل خود IP است
 	// v0.11.2: همهٔ مقصدها HTTPS. باگ (لاگ ایران): آزمون عبور ترافیک سیستم اغلب «www.cloudflare.com: HttpRequestException» و
 	// «www.gstatic.com: timeout» می‌داد در حالی که تونل کار می‌کرد: HTTP ساده (پورت 80) بی‌SNI است، راهبردهای شکستن TLS
-	// (ByeDPI/Outline، مسیر گوگل حالت ترکیبی) روی آن کاری نمی‌کنند و فیلتر Host در ایران اتصال را می‌بندد یا به صفحهٔ فیلتر می‌برد.
+	// (ByeDPI، مسیر گوگل حالت ترکیبی) روی آن کاری نمی‌کنند و فیلتر Host در ایران اتصال را می‌بندد یا به صفحهٔ فیلتر می‌برد.
 	// با HTTPS نام در SNI است و همان راهی را می‌رود که مرورگر می‌رود.
 	internal static readonly string[] Targets = { "https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "https://www.gstatic.com/generate_204" };
 	/// <summary>

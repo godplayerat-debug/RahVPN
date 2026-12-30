@@ -1,4 +1,4 @@
-# v0.11.0: end-to-end smoke test of the tunnel config the app writes when an Outline/Direct NAT64 branch wins
+# v0.11.0: end-to-end smoke test of the tunnel config the app writes when a Direct NAT64 branch wins
 # (sb-nat64.json from tools/cfgtest): real sing-box TUN (strict_route + route_exclude_address) → SOCKS of a real
 # rah-outline engine. The runner has no IPv6, so the engine runs Direct mode without NAT64 (DNS-only strategy); what is
 # tested is the TUN path itself: system DNS answered by the engine over SOCKS UDP, a real HTTP request through the TUN

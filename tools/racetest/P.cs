@@ -149,7 +149,7 @@ namespace Rah { static class P {
 			Ok("REPRO tunfix: the recovery's in-TUN check budget is short (6 s, Psiphon 12 s), far below the connect's 25 s / 60 s",
 				RecoveryTun.WindowMs(false) == 6000 && RecoveryTun.WindowMs(true) == 12000 && RecoveryTun.BaseMs < PostTun.BaseMs && RecoveryTun.PsiphonMs < PostTun.PsiphonFloorMs,
 				$"{RecoveryTun.WindowMs(false)} / {RecoveryTun.WindowMs(true)}");
-			Ok("outline budgets: ready 110/130, trace to the mode deadline 180/150 (was 150 for Outline too), psiphon 180; recovery SOCKS wait has an Outline-only 45 s floor",
+			Ok("direct/hybrid budgets (OutlineBudget): ready 110/130, trace to the mode deadline 180/150, psiphon 180; recovery SOCKS wait has a helper-engine-only 45 s floor",
 				OutlineBudget.ReadyCapSec(false) == 110 && OutlineBudget.ReadyCapSec(true) == 130
 				&& OutlineBudget.TraceCapSec(false) == 180 && OutlineBudget.TraceCapSec(true) == 150 && OutlineBudget.PsiphonCapSec == 180
 				&& RecoveryTun.SocksWaitMsFor(30000, true) == 45000 && RecoveryTun.SocksWaitMsFor(60000, true) == 60000
@@ -290,8 +290,8 @@ namespace Rah { static class P {
 				Ok("scan window wiring: WireGuard takes the early BPB hand-over", eng.Contains("var b = BpbFirst ?? Bpb;") && eng.Contains("if (await Task.WhenAny(b, Task.Delay(BpbPlan.WaitMs(Level), ct)) == b) o = b.Result;"));
 				Ok("scan window wiring: BPB NAT64 and warpscout get the window", eng.Contains("onGateway: (cc, o) => n64Board.Set(cc, o), window: Window); }") && eng.Contains("Turn(ScanGate.Warpscout), kr => wsBoard.Set(kr.Key, kr), Window); }"));
 				Ok("scan window wiring: early BPB task reset per race", eng.Contains("Candidate.Bpb = null; Candidate.BpbFirst = null;"));
-				// B: the IPv6 endpoints our engines dial over NAT64 stay outside the TUN (REPRO: only Outline NAT64 excluded its /96s)
-				Ok("NAT64 bypass wiring: TUN excludes every engine IPv6 endpoint of the method (+ Outline's /96s)", eng.Contains("string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + \"/96\").ToArray() : null, c.V6Bypass(),")
+				// B: the IPv6 endpoints our engines dial over NAT64 stay outside the TUN (REPRO: only Direct NAT64 excluded its /96s)
+				Ok("NAT64 bypass wiring: TUN excludes every engine IPv6 endpoint of the method (+ Direct's /96s)", eng.Contains("string[] v6Exclude = SingBoxConfig.MergeExcludes(engineDirect && c.Nat64Active ? Methods.Nat64Book.Select(x => x.Prefix + \"/96\").ToArray() : null, c.V6Bypass(),")
 					&& eng.Contains("(c.Ghost || c.GhostBranch) && c.GhostPeerExclude != null ? new[] { c.GhostPeerExclude } : null"));
 				Ok("NAT64 bypass wiring: the method, hybrid's WARP engines and the upstream all count", eng.Contains("foreach (var x in new[] { this }.Concat(warps ?? new Candidate[0]).Concat(upstream != null ? new[] { upstream } : new Candidate[0]))")
 					&& eng.Contains("all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));"));
@@ -356,7 +356,7 @@ namespace Rah { static class P {
 			var s7 = g7.EnterAsync("s", CancellationToken.None);
 			Ok("throttle: Started completes when the scan gets its turn (consumers count their wait from here)", Done(st) && !Done(quiet, 100));
 			s7.Result.Dispose();
-			Ok("throttle: Quiet completes when every planned scan is done (ByeDPI/Outline strategy search starts then)", Done(quiet));
+			Ok("throttle: Quiet completes when every planned scan is done (ByeDPI strategy search starts then)", Done(quiet));
 			var g8 = new ScanGate(); g8.Plan("s", 0); var sw8 = Stopwatch.StartNew();
 			g8.QuietAsync(300, CancellationToken.None).Wait(3000);
 			Ok("throttle: Quiet never waits past its cap", sw8.ElapsedMilliseconds < 1500 && ScanGate.QuietMaxMs <= 10000, $"{sw8.ElapsedMilliseconds} ms");
@@ -411,7 +411,7 @@ namespace Rah { static class P {
 				te.Contains("if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }")
 				&& te.Contains("ScanReadyAt = RaceClock?.Elapsed.TotalSeconds ?? 0;") && te.Contains("c.Primaries = all.Where(p => p.FallbackNote == null).ToList();")
 				&& te.Contains("!fbNoted.Contains(x.FallbackNote) && x.FallbackStarted)") && te.Contains("Candidate.RaceClock = clock;"));
-			Ok("throttle wiring: ByeDPI/Outline strategy search starts when the scans are quiet (capped)", te.Contains("if (!Hybrid && Gate != null) { Stage = \"منتظر پایان اسکن نشانی‌ها\"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct);"));
+			Ok("throttle wiring: ByeDPI strategy search starts when the scans are quiet (capped)", te.Contains("if (!Hybrid && Gate != null) { Stage = \"منتظر پایان اسکن نشانی‌ها\"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct);"));
 			Ok("throttle wiring: phase-1 ping log says «not measured» for a ping still in flight",
 				te.Contains("kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion,") && te.Contains("{RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}"));
 		}
@@ -442,7 +442,7 @@ namespace Rah { static class P {
 			var g = j.Connected("psiphon-cdn", true, S(8)); g.Ping = 400;
 			var h = j.Connected("direct-pure", false, S(8)); h.Ping = 500;
 			var f = j.PickFinalists();
-			Ok("family grouping", RaceJudge.Family("wg-nat64-de") == "WireGuard" && RaceJudge.Family("warp-psiphon") == "MASQUE" && RaceJudge.Family("gool-classic") == "Gool" && RaceJudge.Family("outline-psiphon") == "Outline");
+			Ok("family grouping", RaceJudge.Family("wg-nat64-de") == "WireGuard" && RaceJudge.Family("warp-psiphon") == "MASQUE" && RaceJudge.Family("gool-classic") == "Gool" && RaceJudge.Family("direct-psiphon") == "Direct" && RaceJudge.Family("direct-nat64") == "Direct");
 			Ok("one best per family, then top 3", f.Count == 3 && f[0] == b && f[1] == e && f[2] == g, string.Join(",", f.Select(x => x.Name)));
 		}
 		// ── هیچ‌کس تا ۹ ثانیه وصل نشد: ۳ ثانیه بعد از اولی ──
@@ -523,7 +523,7 @@ namespace Rah { static class P {
 		}
 		// ── 0.11.6 exit-prefs (مورد ۲): «سایفون مستقیم» (direct-psiphon) ناپایدار است؛ فقط وقتی واضحاً بهتر است برنده می‌شود ──
 		{
-			Ok("only direct-psiphon is demoted", RaceJudge.Unstable("direct-psiphon") && !RaceJudge.Unstable("outline-psiphon") && !RaceJudge.Unstable("psiphon") && !RaceJudge.Unstable("direct-pure"));
+			Ok("only direct-psiphon is demoted", RaceJudge.Unstable("direct-psiphon") && !RaceJudge.Unstable("wg-psiphon") && !RaceJudge.Unstable("psiphon") && !RaceJudge.Unstable("direct-pure"));
 			Ok("demotion = 1.5x + 300 ms; unknown/infinite untouched", RaceJudge.Demote("direct-psiphon", 100) == 450 && RaceJudge.Demote("wg", 100) == 100 && RaceJudge.Demote("direct-psiphon", -1) == -1 && double.IsPositiveInfinity(RaceJudge.Demote("direct-psiphon", double.PositiveInfinity)));
 			// REPRO: a slightly faster direct-psiphon beat WARP+Psiphon (both foreign) and, with the foreign bonus, a faster Iranian WireGuard
 			var j = new RaceJudge(true);
@@ -575,7 +575,7 @@ namespace Rah { static class P {
 			// انتخاب صریح کاربر: «اتصال مستقیم» با «راه خروج» = «از راه Psiphon (با سرور)» → بدون حاشیه
 			Ok("handicap only in automatic choice: off for Direct + exit «از راه Psiphon (با سرور)», on for Direct «خودکار»/unset, Auto (any saved exit), other modes",
 				!RaceJudge.PsiphonHandicap(Mode.Direct, "psiphon") && RaceJudge.PsiphonHandicap(Mode.Direct, "race") && RaceJudge.PsiphonHandicap(Mode.Direct, null)
-				&& RaceJudge.PsiphonHandicap(Mode.Auto, "psiphon") && RaceJudge.PsiphonHandicap(Mode.Auto, "race") && RaceJudge.PsiphonHandicap(Mode.Outline, "psiphon"));
+				&& RaceJudge.PsiphonHandicap(Mode.Auto, "psiphon") && RaceJudge.PsiphonHandicap(Mode.Auto, "race") && RaceJudge.PsiphonHandicap(Mode.Hybrid, "psiphon"));
 			var u = new RaceJudge(RaceJudge.PrefersForeign(Mode.Direct, "psiphon"), null, RaceJudge.PsiphonHandicap(Mode.Direct, "psiphon"));
 			var udp = u.Connected("direct-psiphon", true, S(2)); var uo = u.Connected("direct-pure", false, S(1));
 			u.Scored(udp, Rep(140, 10)); u.Scored(uo, Rep(200, 10));
@@ -633,7 +633,7 @@ namespace Rah { static class P {
 				&& eng.Contains("RouteCuts.Shared.Active(NetWatch.UplinkId, RouteCuts.Now)") && eng.Contains("LastRaceSize = all.Count;"), $"{iFor} {iFilter} {iRun}");
 			Ok("app wiring: a candidate knows its scan-cache key and the endpoint it ran with", eng.Contains("ScanKey = ScanPlan.KeyOf(name, args); scanEp = Picks?.Get(ScanKey);") && eng.Contains("internal ScanPlan.Ep ScanPeer => peerDropped ? null : scanEp;"));
 		}
-		// ── 0.11.6 exit-prefs (مورد ۵): در Direct و Outline خروجی خارجیِ همان خانواده بر خروجی ایران ترجیح دارد (۲ برابر + ۲۰۰) ──
+		// ── 0.11.6 exit-prefs (مورد ۵): در Direct خروجی خارجیِ همان خانواده بر خروجی ایران ترجیح دارد (۲ برابر + ۲۰۰) ──
 		{
 			var j = new RaceJudge(true);
 			var pure = j.Connected("direct-pure", false, S(1)); pure.Ping = 40;
@@ -642,9 +642,9 @@ namespace Rah { static class P {
 			var f = j.PickFinalists(3);
 			Ok("REPRO exit-prefs: Direct family sends its foreign exit, not the faster Iranian one, to phase 2", f.Contains(n64) && !f.Contains(pure), string.Join(",", f.Select(e => e.Name)));
 			var k = new RaceJudge(true);
-			var op = k.Connected("outline-pure", false, S(1)); op.Ping = 40; var ops = k.Connected("outline-psiphon", true, S(4)); ops.Ping = 250;
+			var op = k.Connected("direct-pure", false, S(1)); op.Ping = 40; var ops = k.Connected("direct-psiphon", true, S(4)); ops.Ping = 250;
 			var kf = k.PickFinalists(3);
-			Ok("REPRO exit-prefs: same for Outline (foreign within 2x+200)", kf.Contains(ops) && !kf.Contains(op), string.Join(",", kf.Select(e => e.Name)));
+			Ok("REPRO exit-prefs: same for the Psiphon branch (foreign within 2x+200)", kf.Contains(ops) && !kf.Contains(op), string.Join(",", kf.Select(e => e.Name)));
 			var m = new RaceJudge(true);
 			var mp = m.Connected("direct-pure", false, S(1)); mp.Ping = 40; var mn = m.Connected("direct-nat64", true, S(3)); mn.Ping = 400;
 			Ok("a far foreign sibling (> 2x+200) does not push out the Iranian one", m.PickFinalists(3).Contains(mp));
@@ -656,7 +656,7 @@ namespace Rah { static class P {
 		{
 			Ok("foreign preference: Auto always; Direct with exit «خودکار» (race, also unset); not Direct «مستقیم» or other modes",
 				RaceJudge.PrefersForeign(Mode.Auto, "direct") && RaceJudge.PrefersForeign(Mode.Direct, "race") && RaceJudge.PrefersForeign(Mode.Direct, null)
-				&& !RaceJudge.PrefersForeign(Mode.Direct, "direct") && !RaceJudge.PrefersForeign(Mode.Direct, "psiphon") && !RaceJudge.PrefersForeign(Mode.Outline, "race") && !RaceJudge.PrefersForeign(Mode.WireGuard, "race"));
+				&& !RaceJudge.PrefersForeign(Mode.Direct, "direct") && !RaceJudge.PrefersForeign(Mode.Direct, "psiphon") && !RaceJudge.PrefersForeign(Mode.Hybrid, "race") && !RaceJudge.PrefersForeign(Mode.WireGuard, "race"));
 			var j = new RaceJudge(RaceJudge.PrefersForeign(Mode.Direct, "race"));
 			var pure = j.Connected("direct-pure", false, S(1)); pure.Ping = 40;
 			var n64 = j.Connected("direct-nat64", true, S(3)); n64.Ping = 110;
@@ -687,7 +687,7 @@ namespace Rah { static class P {
 			Ok("full unlimited: waits up to 60 s after the first connect for the rest", RaceBudget.Of(0, 0, true).Phase1End(S(5)) == S(65));
 			Ok("REPRO 0.13.0-test2: full compares at most 3 (was 5), quick one (first good wins)", full.Finalists == 3 && quick.Finalists == 1 && RaceBudget.Of(10, 0, true).Finalists == 2 && RaceBudget.Of(0, 0, true).Finalists == 3);
 			var j = new RaceJudge(false, full);
-			foreach (var (n, p) in new[] { ("wg", 50), ("masque", 60), ("gool", 70), ("psiphon", 200), ("direct-pure", 80), ("outline-pure", 90) }) { var e = j.Connected(n, false, S(1)); e.Ping = p; }
+			foreach (var (n, p) in new[] { ("wg", 50), ("masque", 60), ("gool", 70), ("psiphon", 200), ("direct-pure", 80), ("mim", 90) }) { var e = j.Connected(n, false, S(1)); e.Ping = p; }
 			Ok("full: judge sends 3 families to phase 2", j.PickFinalists().Count == 3 && new RaceJudge(false, quick).PickFinalists().Count == 0);
 		}
 		// ── 0.11.5: REPRO اجرای ۴ (0.11.4): یک درخواست گیرکرده از ۴ نمونه نباید ۲۵۰ امتیاز جریمه بگیرد ──
@@ -756,7 +756,7 @@ namespace Rah { static class P {
 		{
 			var u = RaceBudget.Of(0);
 			Ok("unlimited: no overall cap", u.Total == null && u.Left(S(500)) == TimeSpan.MaxValue);
-			Ok("unlimited: old per-mode connect timeouts (sane, finite)", u.ConnectDeadline(Mode.Auto) == S(90) && u.ConnectDeadline(Mode.Outline) == S(180) && u.ConnectDeadline(Mode.Hybrid) == S(150) && u.ConnectDeadline(Mode.WireGuard) == S(90));
+			Ok("unlimited: old per-mode connect timeouts (sane, finite)", u.ConnectDeadline(Mode.Auto) == S(90) && u.ConnectDeadline(Mode.Direct) == S(180) && u.ConnectDeadline(Mode.Tor) == S(180) && u.ConnectDeadline(Mode.Hybrid) == S(150) && u.ConnectDeadline(Mode.WireGuard) == S(90));
 			var pl = u.After(u.Phase1End(S(50)), 4);
 			Ok("unlimited: every step still has its own timeout", u.Phase1End(S(50)) == S(50) && pl.Phase2 && pl.Delay <= S(6) && pl.Bandwidth <= S(8) && pl.PingWait <= S(2));
 			Ok("unlimited: 4 finalists, deeper", new RaceJudge(false, u).PickFinalists().Count == 0 && u.Level.Finalists == 4);
@@ -767,8 +767,8 @@ namespace Rah { static class P {
 		foreach (int T in new[] { 10, 20, 30 })
 		{
 			var b = RaceBudget.Of(T);
-			Ok($"REPRO E102 {T} s budget: no method yet at the cap is not a failure — keep waiting for the first connect (auto 90, hybrid 150, outline/direct 180 s)",
-				b.GiveUpAt(Mode.Auto) == S(90) && b.GiveUpAt(Mode.WireGuard) == S(90) && b.GiveUpAt(Mode.Hybrid) == S(150) && b.GiveUpAt(Mode.Outline) == S(180) && b.GiveUpAt(Mode.Direct) == S(180),
+			Ok($"REPRO E102 {T} s budget: no method yet at the cap is not a failure — keep waiting for the first connect (auto 90, hybrid 150, direct 180 s)",
+				b.GiveUpAt(Mode.Auto) == S(90) && b.GiveUpAt(Mode.WireGuard) == S(90) && b.GiveUpAt(Mode.Hybrid) == S(150) && b.GiveUpAt(Mode.Direct) == S(180) && b.GiveUpAt(Mode.Tor) == S(180),
 				b.GiveUpAt(Mode.Auto).ToString());
 			var late = S(T + 7);
 			var e = b.Phase1End(late); var pl = b.After(e, 3);
@@ -783,10 +783,10 @@ namespace Rah { static class P {
 			Ok("REPRO 0.11.6: chosen connect wait 30 s caps hybrid too (0.11.5: 150 s)", RaceBudget.Of(10, 30).GiveUpAt(Mode.Hybrid) == S(30));
 			Ok("connect wait 180 s extends a 10 s scan in auto", RaceBudget.Of(10, 180).GiveUpAt(Mode.Auto) == S(180));
 			Ok("connect wait never ends before the scan budget", RaceBudget.Of(30, 30).GiveUpAt(Mode.Auto) >= RaceBudget.Of(30, 30).ConnectDeadline(Mode.Auto));
-			Ok("connect wait «auto» keeps the 0.11.5 per-mode waits", RaceBudget.Of(30, 0).GiveUpAt(Mode.Auto) == S(90) && RaceBudget.Of(30, 0).GiveUpAt(Mode.Hybrid) == S(150) && RaceBudget.Of(30, 0).GiveUpAt(Mode.Outline) == S(180));
+			Ok("connect wait «auto» keeps the 0.11.5 per-mode waits", RaceBudget.Of(30, 0).GiveUpAt(Mode.Auto) == S(90) && RaceBudget.Of(30, 0).GiveUpAt(Mode.Hybrid) == S(150) && RaceBudget.Of(30, 0).GiveUpAt(Mode.Direct) == S(180));
 			Ok("unlimited scan + connect wait 60 s: both deadlines 60 s", RaceBudget.Of(0, 60).GiveUpAt(Mode.Auto) == S(60) && RaceBudget.Of(0, 60).ConnectDeadline(Mode.Auto) == S(60));
 			Ok("invalid connect wait → the default", ConnectWait.Valid(45) == ConnectWait.Default && ConnectWait.Valid(120) == 120 && RaceBudget.Of(30, 7).ConnectWaitSec == ConnectWait.Default);
-			Ok("attempt cap leaves room after the connect wait (>= 4 min)", RaceBudget.Of(30, 180).AttemptCap(Mode.Outline) >= S(270) && RaceBudget.Of(30, 30).AttemptCap(Mode.Auto) == TimeSpan.FromMinutes(4));
+			Ok("attempt cap leaves room after the connect wait (>= 4 min)", RaceBudget.Of(30, 180).AttemptCap(Mode.Direct) >= S(270) && RaceBudget.Of(30, 30).AttemptCap(Mode.Auto) == TimeSpan.FromMinutes(4));
 		}
 		// ── 0.12.0-conn-time (field log 2026-12-21 14:33): «اسکن کامل تا زمان تعیین‌شده» + ۱۰ ثانیه picked at 6.5 s; connect-time options ──
 		{
@@ -818,17 +818,17 @@ namespace Rah { static class P {
 			// 0.13.0-test2 (owner 2026-12-25): «خودکار» is the default again; the «حداقل ۱۰ ثانیه» option and its pick floor are gone (a saved ‎-10 reads as «خودکار»)
 			Ok("connect wait options: auto (default), 10, 15, 30, 60, 90, 120, 180", ConnectWait.Options.SequenceEqual(new[] { 0, 10, 15, 30, 60, 90, 120, 180 }) && ConnectWait.Default == ConnectWait.Auto
 				&& ConnectWait.Valid(10) == 10 && ConnectWait.Valid(15) == 15 && ConnectWait.Valid(0) == 0 && ConnectWait.Valid(-10) == ConnectWait.Auto && ConnectWait.Valid(-5) == ConnectWait.Default);
-			Ok("connect wait titles + «پیش‌فرض:» on the default only", ConnectWait.MenuTitle(0) == "پیش‌فرض: خودکار (۹۰ / ترکیبی ۱۵۰ / Outline و مستقیم ۱۸۰ ثانیه)" && ConnectWait.MenuTitle(15) == "15 ثانیه" && ConnectWait.MenuTitle(10) == "10 ثانیه",
+			Ok("connect wait titles + «پیش‌فرض:» on the default only", ConnectWait.MenuTitle(0) == "پیش‌فرض: خودکار (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰ ثانیه)" && ConnectWait.MenuTitle(15) == "15 ثانیه" && ConnectWait.MenuTitle(10) == "10 ثانیه",
 				string.Join(" | ", ConnectWait.Options.Select(ConnectWait.MenuTitle)));
 			Ok("scan kind menu: «پیش‌فرض: اسکن سریع و اتصال سریع», full without the prefix", ScanKind.MenuTitle(false) == "پیش‌فرض: اسکن سریع و اتصال سریع" && ScanKind.MenuTitle(true) == "اسکن کامل تا زمان تعیین‌شده");
 			var m10 = RaceBudget.Of(30, ConnectWait.AutoMin10, false); var a0 = RaceBudget.Of(30, 0, false);
 			Ok("REPRO 0.13.0-test2 no 10 s pick floor: a saved ‎-10 picks at the first connect (was: held until second 10)", m10.PickNotBefore == TimeSpan.Zero && m10.HoldBeforePick(S(1)) == TimeSpan.Zero && m10.Phase1End(S(1)) == S(1) && ConnectWait.MinPickSec(ConnectWait.AutoMin10) == 0);
 			Ok("REPRO 0.13.0-test2 RaceBudget table: quick picks at the first connect for every scan time and connect wait",
 				new[] { 10, 20, 30, 0 }.All(T => ConnectWait.Options.Append(ConnectWait.AutoMin10).All(w => { var b = RaceBudget.Of(T, w, false); return new[] { 0.5, 2, 5, 12 }.All(f => b.Phase1End(S(f)) == S(f) && b.HoldBeforePick(S(f)) == TimeSpan.Zero) && b.Finalists == 1; })));
-			Ok("auto keeps its upper limits (90 / hybrid 150 / Outline 180) and the attempt cap", m10.GiveUpAt(Mode.Auto) == S(90) && m10.GiveUpAt(Mode.Hybrid) == S(150) && m10.GiveUpAt(Mode.Outline) == S(180) && m10.AttemptCap(Mode.Outline) == a0.AttemptCap(Mode.Outline));
+			Ok("auto keeps its upper limits (90 / hybrid 150 / direct 180) and the attempt cap", m10.GiveUpAt(Mode.Auto) == S(90) && m10.GiveUpAt(Mode.Hybrid) == S(150) && m10.GiveUpAt(Mode.Direct) == S(180) && m10.AttemptCap(Mode.Direct) == a0.AttemptCap(Mode.Direct));
 			Ok("full 10 s keeps its scan-time floor (a chosen full scan still compares); one family keeps trying until 9", RaceBudget.Of(10, ConnectWait.Auto, true).PickNotBefore == TimeSpan.FromSeconds(9.5) && RaceBudget.Of(10, ConnectWait.Auto, true).Phase1End(S(2)) == S(9));
 			Ok("connect wait 10 / 15 s: a 10 s scan gives up at 10 / 15 s; unlimited scan at 10 / 15 s; no pick floor", RaceBudget.Of(10, 10).GiveUpAt(Mode.Auto) == S(10) && RaceBudget.Of(10, 15).GiveUpAt(Mode.Hybrid) == S(15)
-				&& RaceBudget.Of(0, 15).GiveUpAt(Mode.Auto) == S(15) && RaceBudget.Of(0, 10).ConnectDeadline(Mode.Outline) == S(10) && RaceBudget.Of(30, 15).PickNotBefore == TimeSpan.Zero);
+				&& RaceBudget.Of(0, 15).GiveUpAt(Mode.Auto) == S(15) && RaceBudget.Of(0, 10).ConnectDeadline(Mode.Direct) == S(10) && RaceBudget.Of(30, 15).PickNotBefore == TimeSpan.Zero);
 			Ok("connect wait 15 s never ends before the 30 s scan time", RaceBudget.Of(30, 15).GiveUpAt(Mode.Auto) == TimeSpan.FromSeconds(29.5));
 			// wiring: the race uses the user's connect wait + kind, holds the pick, logs the second-family phase-1 change; the menus show the defaults
 			string root = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory)));
@@ -902,7 +902,7 @@ namespace Rah { static class P {
 			Ok("e203: base window above sing-box's 10 s DNS exchange timeout (was 8 s)", PostTun.BaseMs > 10000 && PostTun.WindowMs(0, 400) == PostTun.BaseMs, PostTun.WindowMs(0, 400) + " ms");
 			// 0.13.0-test2 (C2, owner 2026-12-25): 0.10.6's windows again — 25 s, 60 s over Psiphon (was 12–20 s)
 			Ok("REPRO 0.13.0-test2: data-check window 25 s, never above 60 s", PostTun.BaseMs == 25000 && PostTun.MaxMs == 60000 && PostTun.WindowMs(PostTun.PsiphonFloorMs, 90000) == 60000 && PostTun.WindowMs(0, 30000) == 60000);
-			Ok("e203: Psiphon floor 60 s, Outline/Direct engine and Hybrid 25 s, others the base 25 s",
+			Ok("e203: Psiphon floor 60 s, Direct engine and Hybrid 25 s, others the base 25 s",
 				PostTun.FloorMs(true, false) == 60000 && PostTun.FloorMs(true, true) == 60000 && PostTun.FloorMs(false, true) == 25000 && PostTun.FloorMs(false, false) == PostTun.BaseMs);
 			Ok("REPRO 0.13.0-test2: Psiphon gets 60 s even with a fast SOCKS test (field: psiphon-nl SOCKS 0.4 s, failed in 8 s)", PostTun.WindowMs(PostTun.FloorMs(true, false), 400) == 60000);
 			Ok("e203: slow SOCKS test scales the window (3 × measured + 4 s) above the 25 s base", PostTun.WindowMs(0, 3000) == 25000 && PostTun.WindowMs(0, 9000) == 31000 && PostTun.WindowMs(PostTun.EngineFloorMs, 10000) == 34000,
@@ -1210,7 +1210,7 @@ namespace Rah { static class P {
 			Ok("REPRO restart try 0 reuses the last good endpoint (--no-quick-reconnect → --quick-reconnect)", EngineRecovery.RestartArgs(a0, 0) == a0.Replace("--no-quick-reconnect", "--quick-reconnect"), EngineRecovery.RestartArgs(a0, 0));
 			string q0 = a0.Replace("--no-quick-reconnect", "--quick-reconnect");
 			Ok("restart try 1 rescans (--quick-reconnect → --no-quick-reconnect); try 0 keeps --quick-reconnect", EngineRecovery.RestartArgs(q0, 1) == a0 && EngineRecovery.RestartArgs(q0, 0) == q0 && EngineRecovery.RestartArgs(a0, 1) == a0, EngineRecovery.RestartArgs(q0, 1));
-			Ok("args without the flag (rah-outline, xray) unchanged", EngineRecovery.RestartArgs("-mode outline -listen 127.0.0.1:1", 0) == "-mode outline -listen 127.0.0.1:1" && EngineRecovery.RestartArgs("-mode outline", 1) == "-mode outline" && EngineRecovery.RestartArgs(null, 0) == null);
+			Ok("args without the flag (rah-outline, xray) unchanged", EngineRecovery.RestartArgs("-mode direct -listen 127.0.0.1:1", 0) == "-mode direct -listen 127.0.0.1:1" && EngineRecovery.RestartArgs("-mode direct", 1) == "-mode direct" && EngineRecovery.RestartArgs(null, 0) == null);
 			// FirstTrueAsync on its own: stop, cap
 			var f1 = EngineRecovery.FirstTrueAsync(async t => { await Task.Delay(5000, t); return true; }, 50, 5000, 10000, 2, null, CancellationToken.None, stop: () => true);
 			Ok("FirstTrueAsync: stop → false at once", f1.Wait(1000) && !f1.Result);
@@ -1397,7 +1397,7 @@ namespace Rah { static class P {
 				!cs.Hit("wg", "wifi", t0) && !cs.Hit("wg", "lte", t0) && !cs.Hit("masque", "wifi", t0) && Do(() => cs.Ok("wg", "wifi")) && !cs.Hit("wg", "wifi", t0 + TimeSpan.FromSeconds(1))
 				&& !cs.Hit("masque", "wifi", t0 + TimeSpan.FromSeconds(CacheStrikes.WindowSec + 1)));
 
-			var names = new List<string> { "wg", "masque", "gool", "mim", "psiphon", "psiphon-nl", "warp-psiphon", "wg-psiphon", "masque-h3", "outline-psiphon" };
+			var names = new List<string> { "wg", "masque", "gool", "mim", "psiphon", "psiphon-nl", "warp-psiphon", "wg-psiphon", "masque-h3", "direct-psiphon" };
 			var lines = MethodHistory.Won(MethodHistory.Won(MethodHistory.Won(new string[0], "wifi", "psiphon-nl", 100), "wifi", "psiphon-nl", 200), "wifi", "masque-h3", 300);
 			lines = MethodHistory.Won(lines, "lte", "wg", 400);
 			var rk = MethodHistory.Rank(names, lines, "wifi");

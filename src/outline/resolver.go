@@ -1,5 +1,5 @@
 // RahVPN engine — encrypted DNS used by the Direct (ByeDPI) mode, the UDP DNS answers of the local SOCKS5
-// server, and Shadowsocks server names. Every query is raced over several DNS-over-HTTPS resolvers from
+// server. Every query is raced over several DNS-over-HTTPS resolvers from
 // different operators (Google, Quad9, Cloudflare, AdGuard), addressed by IP so there is no plain DNS lookup to
 // poison, and sent through the same dialer as the traffic (ByeDPI desync and/or NAT64).
 // Copyright (C) RahVPN contributors. GPL-3.0 (see repository LICENSE).

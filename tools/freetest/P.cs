@@ -197,16 +197,16 @@ namespace Rah
 			Console.WriteLine("── xray configs ──");
 			var ls = Samples();
 			{
-				// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as the Outline / Direct exit — xray dials every free server through rah-outline
-				var v = Js(FreeConfig.EngineConfig(ls, 10848, 10876)); var vo = v.GetProperty("outbounds");
+				// 0.12.0-free-route (owner's request 2026-12-22): «کانفیگ رایگان» as the Direct exit — xray dials every free server through rah-outline
+				var v = Js(FreeConfig.EngineConfig(ls, 10858, 10878)); var vo = v.GetProperty("outbounds");
 				var free = vo.EnumerateArray().Where(o => o.GetProperty("tag").GetString().StartsWith("f-")).ToList();
 				Ok("via: every free server dialed through the bypass (proxySettings tag via, transportLayer keeps its own TLS)", free.Count > 0 && free.All(o => o.TryGetProperty("proxySettings", out var ps)
 					&& ps.GetProperty("tag").GetString() == FreeConfig.ViaTag && ps.GetProperty("transportLayer").GetBoolean()));
 				var via = vo.EnumerateArray().FirstOrDefault(o => o.GetProperty("tag").GetString() == FreeConfig.ViaTag);
 				Ok("via: SOCKS outbound to rah-outline's port", via.ValueKind == JsonValueKind.Object && via.GetProperty("protocol").GetString() == "socks"
-					&& via.GetProperty("settings").GetProperty("servers")[0].GetProperty("port").GetInt32() == 10876 && via.GetProperty("settings").GetProperty("servers")[0].GetProperty("address").GetString() == "127.0.0.1");
+					&& via.GetProperty("settings").GetProperty("servers")[0].GetProperty("port").GetInt32() == 10878 && via.GetProperty("settings").GetProperty("servers")[0].GetProperty("address").GetString() == "127.0.0.1");
 				Ok("via: the bypass is not a balancer pick (selector «f-»)", !FreeConfig.ViaTag.StartsWith("f-"));
-				Ok("via: listens on the method's port", v.GetProperty("inbounds")[0].GetProperty("port").GetInt32() == 10848);
+				Ok("via: listens on the method's port", v.GetProperty("inbounds")[0].GetProperty("port").GetInt32() == 10858);
 				var plain = FreeConfig.EngineConfig(ls, FreeConfig.EnginePort);
 				Ok("no via: straight from the user's internet (mode «کانفیگ رایگان», WARP / hybrid through it)", !plain.Contains("proxySettings") && !plain.Contains("\"tag\":\"" + FreeConfig.ViaTag + "\""));
 			}
@@ -518,8 +518,7 @@ namespace Rah
 			Methods.Apply(new[] { "free.country=de" });
 			Ok("saved country read back and written (methods.txt free.country)", Methods.FreeCountry == "DE" && Methods.Lines().Contains("free.country=DE"));
 			Methods.Apply(new[] { "free.country=" }); Ok("«خودکار» saved as empty", Methods.FreeCountry == "");
-			Ok("Mode.Free appended (saved mode indices 0–7 unchanged)", (int)Mode.Free == 8 && (int)Mode.Hybrid == 7);
-			Ok("not offered the Cloudflare combination (own engine)", !CfPlan.Offered(Mode.Free));
+			Ok("Mode.Free renumbered (Outline removed; saved indices migrate via modes=2)", (int)Mode.Free == 7 && (int)Mode.Hybrid == 6 && (int)Mode.Direct == 5);
 			string eng = Src(root, "src/app/Rah/Engines.cs"), mf = Src(root, "src/app/Rah/MainForm.cs"), ui = Src(root, "src/app/Rah/UiText.cs");
 			Ok("engine: Mode.Free = one xray candidate, never in Auto", eng.Contains("if (m == Mode.Free)\n\t\t{\n\t\t\tif (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(true));\n\t\t\treturn l;\n\t\t}")
 				&& !eng.Contains("Mode.Auto, Mode.Free") && !eng.Contains("auto, Mode.Free"));
@@ -536,10 +535,10 @@ namespace Rah
 				&& eng.Contains("Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));
 			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => Free \\? \"([^\"]+)\"");
 			Ok("title «کانفیگ رایگان», never «مستقیم»", title.Success && title.Groups[1].Value == "کانفیگ رایگان" && !title.Groups[1].Value.Contains("مستقیم"));
-			Ok("ui: chip «کانفیگ رایگان» → Mode.Free (0.12.0-free-route: the mode's own name)", mf.Contains("(\"کانفیگ رایگان\", 8)"));
+			Ok("ui: chip «کانفیگ رایگان» → Mode.Free (0.12.0-free-route: the mode's own name)", mf.Contains("(\"کانفیگ رایگان\", 7)"));
 			var mn = System.Text.RegularExpressions.Regex.Match(mf, "\"کانفیگ رایگان \\(([^\"]*)\\)\"[ ,]"); // 0.13.0: Tor / VPN فایرفاکس follow it
 			Ok("ui: mode name, not «مستقیم»", mn.Success && !mn.Value.Contains("مستقیم"));
-			Ok("ui: chips five + four + five (batch 2: Windscribe / Proton join the third row)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34);"));
+			Ok("ui: chips five + four + four (Outline chip removed; Windscribe / Proton in the third row)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34);"));
 			Ok("ui: country row only in this mode", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || freeExit);") && mf.Contains("if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc);"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));
@@ -592,8 +591,8 @@ namespace Rah
 			File.WriteAllText(Path.Combine(dir, "free-scan.json"), FreeConfig.ScanConfig(ls, FreeConfig.ScanBasePort));
 			File.WriteAllText(Path.Combine(dir, "free-engine.json"), FreeConfig.EngineConfig(ls, FreeConfig.EnginePort));
 			File.WriteAllText(Path.Combine(dir, "free-engine-2.json"), FreeConfig.EngineConfig(ls.Skip(4).Take(2).ToList(), FreeConfig.EnginePort));
-			// 0.12.0-free-route: the Outline / Direct «کانفیگ رایگان» exit — every server dialed through rah-outline's SOCKS (proxySettings + transportLayer)
-			File.WriteAllText(Path.Combine(dir, "free-engine-via.json"), FreeConfig.EngineConfig(ls, 10848, 10876));
+			// 0.12.0-free-route: the Direct «کانفیگ رایگان» exit — every server dialed through rah-outline's SOCKS (proxySettings + transportLayer)
+			File.WriteAllText(Path.Combine(dir, "free-engine-via.json"), FreeConfig.EngineConfig(ls, 10858, 10878));
 			// a list file given in RAH_FREE_LIST (local check against the real source): every parsed link in one scan config
 			var list = Environment.GetEnvironmentVariable("RAH_FREE_LIST");
 			if (!string.IsNullOrEmpty(list))

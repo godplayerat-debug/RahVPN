@@ -1,6 +1,7 @@
 # RahVPN 0.11.0 — engine functional tests for the serverless methods (Windows x64 CI runner, unfiltered network).
-# Outline (auto search, pinned DNS/TLS, Shadowsocks key), Direct/ByeDPI (every strategy), Psiphon chained through
-# each method (aether --psiphon-only --upstream), NAT64 branch behaviour. Writes enginetest.log; exit 1 on failure.
+# Direct/ByeDPI (every strategy, incl. OOB + SNI split), Psiphon chained through the Direct engine
+# (aether --psiphon-only --upstream), NAT64 branch behaviour. (Outline method removed; rah-outline helper stays.)
+# Writes enginetest.log; exit 1 on failure.
 $ErrorActionPreference = 'Continue'
 $E = (Resolve-Path engines).Path
 $script:fail = 0
@@ -51,30 +52,6 @@ function Tail([string]$name) { Get-Content "eng-$name.log" -ErrorAction Silently
 Log "rah-outline: $(& "$E\rah-outline.exe" -version)"
 Log "IPv6 on runner: $([bool](Get-NetIPAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^[23]' }))"
 
-# ── Outline: automatic search ──
-$p = Start-Engine 'outline-auto' '-listen 127.0.0.1:10849'
-if (Wait-Ready 'outline-auto' $p 75) { if (Check 'outline auto' 10849) { Log 'OK outline auto' } else { Bad 'outline auto: no traffic' } } else { Bad 'outline auto: not ready' }
-Tail 'outline-auto'; Stop-All $p
-
-# ── Outline: pinned DNS + TLS (manual choice in the UI) ──
-foreach ($pin in @('-tls "disorder:0|split:1" -dns https:9.9.9.9', '-tls tlsfrag:1 -dns "https:dns.adguard-dns.com@94.140.14.14:443"', '-tls none -dns tls:8.8.8.8')) {
-  $p = Start-Engine 'outline-pin' "-listen 127.0.0.1:10849 $pin"
-  if ((Wait-Ready 'outline-pin' $p 45) -and (Check "outline $pin" 10849)) { Log "OK outline $pin" } else { Bad "outline $pin" }
-  Tail 'outline-pin'; Stop-All $p
-}
-
-# ── Outline: Shadowsocks key (local go-shadowsocks2 server as the Outline server) ──
-go install github.com/shadowsocks/go-shadowsocks2@v0.1.5 2>&1 | Out-Null
-$ssExe = Join-Path (go env GOPATH) 'bin\go-shadowsocks2.exe'
-if (Test-Path $ssExe) {
-  $ss = Start-Process $ssExe -ArgumentList '-s ss://CHACHA20-IETF-POLY1305:rahtest@127.0.0.1:8488' -PassThru -NoNewWindow -RedirectStandardOutput ss-server.log -RedirectStandardError ss-server.err.log
-  Start-Sleep 2
-  $key = 'ss://' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('chacha20-ietf-poly1305:rahtest')).TrimEnd('=') + '@127.0.0.1:8488/?outline=1#rah-test'
-  $p = Start-Engine 'outline-ss' "-listen 127.0.0.1:10849 -tls split:1 -ss `"$key`""
-  if ((Wait-Ready 'outline-ss' $p 40) -and (Check 'outline shadowsocks' 10849)) { Log 'OK outline shadowsocks key' } else { Bad 'outline shadowsocks key' }
-  Tail 'outline-ss'; Stop-All $p; Stop-Process -Id $ss.Id -Force -ErrorAction SilentlyContinue
-} else { Bad 'go-shadowsocks2 test server not built' }
-
 # ── Direct (ByeDPI): every strategy ──
 $ok = @()
 foreach ($s in 'auto', 'tlsrec', 'split1', 'splitrec', 'disorder', 'oob', 'snisplit', 'multisplit', 'dns') {
@@ -88,8 +65,7 @@ if (-not ($ok -contains 'dns')) { Bad 'direct dns-only' }
 if ($ok.Count -lt 6) { Bad "only $($ok.Count)/9 direct strategies work on an unfiltered network" }
 
 # ── Psiphon branch: Psiphon's own connection goes through each method's engine ──
-foreach ($m in @(@{n = 'direct'; a = "-mode direct -listen 127.0.0.1:10852 -ciadpi `"$E\ciadpi.exe`" -direct-strategy auto"; hp = 10852; ap = 10854 },
-                 @{n = 'outline'; a = '-listen 127.0.0.1:10842'; hp = 10842; ap = 10844 })) {
+foreach ($m in @(@{n = 'direct'; a = "-mode direct -listen 127.0.0.1:10852 -ciadpi `"$E\ciadpi.exe`" -direct-strategy auto"; hp = 10852; ap = 10854 })) {
   $name = "$($m.n)-psiphon"
   $p = Start-Engine $name $m.a
   if (-not (Wait-Ready $name $p 75)) { Bad "$name engine not ready"; Tail $name; Stop-All $p; continue }
@@ -112,11 +88,10 @@ foreach ($m in @(@{n = 'direct'; a = "-mode direct -listen 127.0.0.1:10852 -ciad
 
 # ── NAT64 branch: public gateways; without IPv6 the engine must refuse (exit 3), never fall back silently ──
 $book = 'level66-de=2001:67c:2960:6464::,trex-fi=2001:67c:2b0:db32:0:1::,nat64net-uk=2a00:1098:2b::,nat64net-uk2=2a00:1098:2c:1::,nat64net-de=2a01:4f8:c2c:123f:64::,nat64net-fi=2a01:4f9:c010:3f02:64::,ztvi-us=2602:fc59:b0:64::'
-foreach ($m in @(@{n = 'outline-nat64'; a = "-listen 127.0.0.1:10840 -nat64 $book -nat64-fallback-direct=false" },
-                 @{n = 'direct-nat64'; a = "-mode direct -listen 127.0.0.1:10850 -ciadpi `"$E\ciadpi.exe`" -direct-strategy auto -nat64 $book -nat64-fallback-direct=false" })) {
+foreach ($m in @(@{n = 'direct-nat64'; a = "-mode direct -listen 127.0.0.1:10850 -ciadpi `"$E\ciadpi.exe`" -direct-strategy auto -nat64 $book -nat64-fallback-direct=false" })) {
   $p = Start-Engine $m.n $m.a
   $r = Wait-Ready $m.n $p 75
-  $port = if ($m.n -like 'outline*') { 10840 } else { 10850 }
+  $port = 10850
   if ($r) { if (Check $m.n $port) { Log "OK $($m.n) (runner has IPv6; NAT64 path works)" } else { Bad "$($m.n) ready but no traffic" } }
   else { $p.WaitForExit(10000) | Out-Null; if ($p.ExitCode -eq 3) { Log "OK $($m.n): no IPv6/NAT64 on runner -> refused with exit 3 (branch skipped, no silent direct fallback)" } else { Bad "$($m.n) exit $($p.ExitCode)" } }
   Get-Content "eng-$($m.n).log" -ErrorAction SilentlyContinue | Select-String 'nat64 probe|RAH_' | Select-Object -First 9 | ForEach-Object { Log "    $_" }

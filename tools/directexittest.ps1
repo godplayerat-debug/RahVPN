@@ -22,7 +22,7 @@ if (-not $own) { Bad 'no direct internet before the test' }
 foreach ($b in $Branches) {
   $i = [array]::IndexOf($ids, $b); Log "=== «راه خروج» $b (combo item $i)"
   $startWith = if ($b -eq 'race') { 'direct' } else { 'race' }   # the pick must change the saved value
-  $p = Start-App $Exe @('6', '1', '') @("direct.branch=$startWith", 'scan.budget=30', 'scan.kind=quick')
+  $p = Start-App $Exe @('5', '1', '', 'modes=2') @("direct.branch=$startWith", 'scan.budget=30', 'scan.kind=quick')  # Direct = 5 (Outline removed)
   $cb = ComboBy $p.Id 'راه خروج'
   if (-not $cb) { Bad 'exit combo next to «راه خروج» not found'; Dump $p.Id; Stop-Process -Id $p.Id -Force; continue }
   $sel = Pick $cb $i; Start-Sleep 1

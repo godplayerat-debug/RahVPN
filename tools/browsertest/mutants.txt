@@ -1,7 +1,7 @@
 # name ||| pattern ||| replacement   ({NL} = newline, {TAB} = tab). Each mutant removes one fail-closed
 # guarantee of «مرورگرها»; tools/browsertest must FAIL. Run by tools/browsermutants.ps1.
 leak-gate-off ||| internal const bool LeakGateRequired = true; ||| internal const bool LeakGateRequired = false;
-direct-lockable ||| case "direct": case "outline": case "hybrid": ||| case "direct": return null; case "outline": case "hybrid":
+direct-lockable ||| case "direct": case "hybrid": ||| case "direct": return null; case "hybrid":
 auto-lockable ||| case "auto": case "foreign": case "gool": ||| case "auto": return null; case "foreign": case "gool":
 unknown-method-lockable ||| return Methods.Any(m => m.Id == (method ?? "").Trim().ToLowerInvariant()) ? null : "روش ناشناخته است"; ||| return null;
 uniform-fingerprint ||| var r = new Rng(Hash("rah-browser-fp-v1:" + (p?.Seed ?? ""))); ||| var r = new Rng(Hash("rah-browser-fp-v1:"));

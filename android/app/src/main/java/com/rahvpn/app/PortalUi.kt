@@ -58,8 +58,8 @@ object PortalPlan {
     /** قطر پورتال (dp) نسبت به ارتفاع صحنه. */
     fun portalDp(stageHeightDp: Int): Int = (stageHeightDp * 0.94).toInt().coerceIn(250, 335)
 
-    /** رنگ نئونی هر روش (ARGB)؛ پانزده رنگ جدا برای پانزده روش. */
-    fun methodColor(index: Int): Int = when (index.mod(15)) {
+    /** رنگ نئونی هر روش (ARGB)؛ چهارده رنگ جدا برای چهارده روش. */
+    fun methodColor(index: Int): Int = when (index.mod(14)) {
         0 -> 0xFF22D3EE.toInt()   // خودکار: فیروزه‌ای
         1 -> 0xFF38BDF8.toInt()   // NAT64: آسمانی
         2 -> 0xFF818CF8.toInt()   // WireGuard: نیلی
@@ -67,13 +67,12 @@ object PortalPlan {
         4 -> 0xFFE879F9.toInt()   // Psiphon: ارغوانی
         5 -> 0xFF2DD4BF.toInt()   // Gool: سبزآبی
         6 -> 0xFF34D399.toInt()   // مستقیم: سبز
-        7 -> 0xFFF472B6.toInt()   // Outline: صورتی
-        8 -> 0xFFFBBF24.toInt()   // Hybrid: کهربایی
-        9 -> 0xFF7C3AED.toInt()   // Tor: بنفش تیره
-        10 -> 0xFFFF7139.toInt()  // Fenix: نارنجی فایرفاکس
-        11 -> 0xFFA3E635.toInt()  // Ghostunnel: لایم
-        12 -> 0xFF60A5FA.toInt()  // Windscribe: آبی
-        13 -> 0xFF059669.toInt()  // Proton: سبز تیره
+        7 -> 0xFFFBBF24.toInt()   // Hybrid: کهربایی
+        8 -> 0xFF7C3AED.toInt()   // Tor: بنفش تیره
+        9 -> 0xFFFF7139.toInt()   // Fenix: نارنجی فایرفاکس
+        10 -> 0xFFA3E635.toInt()  // Ghostunnel: لایم
+        11 -> 0xFF60A5FA.toInt()  // Windscribe: آبی
+        12 -> 0xFF059669.toInt()  // Proton: سبز تیره
         else -> 0xFFFDE68A.toInt() // کانفیگ رایگان: کرم طلایی
     }
 
@@ -437,7 +436,7 @@ class PortalButton(c: Context) : View(c) {
 }
 
 /** نوع آیکون هر روش. */
-enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Outline, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, Free }
+enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, Free }
 
 /**
  * دایرهٔ یک روش اتصال: حلقهٔ نئونی دور آیکون و نام زیرش؛
@@ -544,12 +543,6 @@ class MethodChip(c: Context, val glyph: Glyph, val label: String, val index: Int
                 cv.drawLine(X(2f), Y(12f), X(20f), Y(12f), p)
                 cv.drawLine(X(14f), Y(6f), X(20.5f), Y(12f), p); cv.drawLine(X(14f), Y(18f), X(20.5f), Y(12f), p)
                 cv.drawLine(X(6f), Y(8f), X(6f), Y(16f), p); cv.drawLine(X(10f), Y(9.5f), X(10f), Y(14.5f), p)
-            }
-            Glyph.Outline -> {
-                p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d
-                cv.drawCircle(X(8f), Y(12f), 5f * k, p)
-                cv.drawLine(X(13f), Y(12f), X(22f), Y(12f), p)
-                cv.drawLine(X(18f), Y(12f), X(18f), Y(16f), p); cv.drawLine(X(21.5f), Y(12f), X(21.5f), Y(15f), p)
             }
             Glyph.Hybrid -> {
                 p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d

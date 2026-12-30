@@ -20,7 +20,7 @@ $fail = 0
 function Bad($m) { Log "  FAIL: $m"; $script:fail++ }
 foreach ($k in $Kinds) {
   Log "=== «نوع اتصال» $k (scan 30 s, mode Auto) exe: $Exe"
-  $p = Start-App $Exe @('0', '1', '') @('scan.budget=30', "scan.kind=$k", 'connect.wait=0', 'defaults=13')
+  $p = Start-App $Exe @('0', '1', '', 'modes=2') @('scan.budget=30', "scan.kind=$k", 'connect.wait=0', 'defaults=13')
   $tc = Get-Date; $ok = Connect-App $p 240; $sec = [int]((Get-Date) - $tc).TotalSeconds
   Shot "21-scan-$k-$(if ($ok) { 'on' } else { 'off' })"
   $app = AppLog

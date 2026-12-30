@@ -31,7 +31,9 @@ internal static class NetWatch
 	/// «قطعیِ مطمئن»: یک بار کارت مسیر پیش‌فرض دیده شده و الان نیست. برای سیستم‌هایی که کارتشان تشخیص داده نمی‌شود
 	/// (مثلاً حالت‌های خاص PPPoE) هرگز true نمی‌شود، تا برنامه بی‌دلیل قطع یا منتظر نماند.
 	/// </summary>
-	internal static bool Down => everOnline && !online;
+	internal static bool Down => everOnline && !Online;
+	/// <summary>Re-evaluate, then «not certainly down»: online, or no physical uplink was ever seen (Down is then false by design).</summary>
+	internal static bool EvaluateNotDown(bool raise = true) => Evaluate(raise) || !Down;
 	internal static string UplinkId => uplinkId;
 	internal static string UplinkName => uplinkName;
 
@@ -78,9 +80,12 @@ internal static class NetWatch
 	internal static bool IsOurs(NetworkInterface n) =>
 		n.Name.StartsWith("RahVPN", StringComparison.OrdinalIgnoreCase) || (n.Description ?? "").IndexOf("RahVPN", StringComparison.OrdinalIgnoreCase) >= 0;
 
+	// A usable address: not loopback, not IPv4 link-local (169.254/16, DHCP failed). Single definition for ForeignVpnName and Uplinks.
+	static bool HasAddress(IPInterfaceProperties ip) =>
+		ip.UnicastAddresses.Any(u => !IPAddress.IsLoopback(u.Address) && !(u.Address.AddressFamily == AddressFamily.InterNetwork && u.Address.ToString().StartsWith("169.254.")));
 	static bool HasAddress(NetworkInterface n)
 	{
-		try { return n.GetIPProperties().UnicastAddresses.Any(u => !IPAddress.IsLoopback(u.Address) && !(u.Address.AddressFamily == AddressFamily.InterNetwork && u.Address.ToString().StartsWith("169.254."))); }
+		try { return HasAddress(n.GetIPProperties()); }
 		catch { return false; }
 	}
 
@@ -117,7 +122,7 @@ internal static class NetWatch
 				bool p2p = n.NetworkInterfaceType is NetworkInterfaceType.Ppp or NetworkInterfaceType.Wwanpp or NetworkInterfaceType.Wwanpp2;
 				bool gw = p2p || ip.GatewayAddresses.Any(g => g.Address != null && !g.Address.Equals(IPAddress.Any) && !g.Address.Equals(IPAddress.IPv6Any)
 					&& !(g.Address.AddressFamily == AddressFamily.InterNetwork && g.Address.GetAddressBytes()[0] == 0));
-				bool addr = ip.UnicastAddresses.Any(u => !IPAddress.IsLoopback(u.Address) && !(u.Address.AddressFamily == AddressFamily.InterNetwork && u.Address.ToString().StartsWith("169.254.")));
+				bool addr = HasAddress(ip);
 				// 0.13.0: a foreign VPN adapter is not the physical uplink — picking it poisoned the per-network scan caches and the uplink id
 				ok = gw && addr && !ForeignVpn.IsForeign(n.Name, n.Description, n.NetworkInterfaceType.ToString(), true, addr);
 			}
