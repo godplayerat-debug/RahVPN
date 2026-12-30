@@ -50,7 +50,7 @@ class Trace(val ip: String, val loc: String, val colo: String, val warp: String)
                 arm(); i.readFully(b, 0, rest)
                 arm(); o.write("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n".toByteArray())
                 val out = ByteArrayOutputStream()
-                while (out.size() < 8192) { arm(); val n = i.read(b); // debug P1: per-read soTimeout re-armed to absolute deadline if (n <= 0) break; out.write(b, 0, n) }
+                while (out.size() < 8192) { arm(); val n = i.read(b); if (n <= 0) break; out.write(b, 0, n) } // debug P1: arm per read
                 parse(out.toString("US-ASCII"))
             }
         } catch (e: Exception) { return null } }
