@@ -165,6 +165,8 @@ if ($connected) {
     #    (holding the TUN removes the teardown/rebuild, so recovery is faster, not slower); enforced by the
     #    «Engine-kill timing gate» step: held=1 at every 100 ms poll + recovered ≤ 5 s.
     $eng = @('aether','xray','rah-outline','psiphon-tunnel-core','ciadpi')
+    # owner rule: the 5 s gate stands, with ONE retry (psiphon re-establish on a runner varies 0.5-7 s)
+    for ($killTry = 1; $killTry -le 2; $killTry++) {
     $mark = (Get-Content $applog -ErrorAction SilentlyContinue | Measure-Object -Line).Lines
     $tk = Get-Date; Get-Process $eng -ErrorAction SilentlyContinue | Stop-Process -Force
     $leftEng = @(Get-Process $eng -ErrorAction SilentlyContinue)
@@ -185,6 +187,9 @@ if ($connected) {
     $netNow = ''; for ($k = 0; $k -lt 3 -and -not $netNow; $k++) { $netNow = (curl.exe -4 -s -m 5 https://icanhazip.com) }
     $heldOk = ($held -eq 1)
     $fastOk = ($back -and $recoveredAt -le 5)
+    if (-not $fastOk -and $killTry -eq 1 -and $back) { Log "ENGINE_KILL_RETRY first recovery $($recoveredAt)s > 5 s gate; one retry"; Start-Sleep 2; continue }
+    break
+    }
     Log ("ENGINE_KILL held={0} recovered_after={1:0.00}s internet_after={2} ip='{3}' EXPECT='TUN+routes held blocking through recovery, connected again <= 5 s' OK={4}" -f $held, $recoveredAt, [bool]$netNow, "$netNow".Trim(), ($heldOk -and $fastOk -and [bool]$netNow))
     foreach ($x in $leftSt) { Log "KILL_LEFTOVER $x" }
     # 0.13.0-diag (log only): the app's own recovery timeline for this kill (where the seconds went)
