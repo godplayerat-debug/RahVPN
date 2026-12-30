@@ -119,9 +119,11 @@ internal sealed class MainForm : Form
 		}
 	}
 	const string Telegram = "https://t.me/rahvpnconnect";
-	static readonly string[] ModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
+	static readonly string[] AllModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
 		"اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
 		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)", "Windscribe", "Proton VPN", "Veilora" }; // Outline removed: Direct = 5 … Proton = 12, Veilora = 13 (Mode.cs, SavedMode migration)
+	/// <summary>Mode names actually offered (index = Mode value; Veilora is last, so hiding it shifts nothing).</summary>
+	static readonly string[] ModeNames = VeiloraFeature.Enabled ? AllModeNames : AllModeNames.Where((_, i) => i != (int)Mode.Veilora).ToArray();
 	/// <summary>v0.12.0: توضیح گزینهٔ «ترکیبی» زیر تراشه‌ها.</summary>
 	internal const string HybridNote = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند.";
 
@@ -199,6 +201,7 @@ internal sealed class MainForm : Form
 		("LT", "لیتوانی"), ("JP", "ژاپن"), ("SG", "سنگاپور"), ("IN", "هند"), ("ID", "اندونزی"), ("AU", "استرالیا") };
 
 	Tunnel tunnel; bool busy, stopping;
+	bool closing, closeReady; // P0 FormClosing: first close is cancelled and cleanup runs async; closeReady lets the real close through
 	// v0.10.6: فقط یک جریان اتصال/مسابقه/ترمیم در هر لحظه (ماشین حالت سریالی). درخواست تازه جریان قبلی را لغو می‌کند
 	// و تا پاک‌سازی کامل آن (موتورها، پورت‌ها، sing-box) صبر می‌کند؛ بعد شروع می‌شود.
 	readonly SemaphoreSlim flowGate = new(1, 1);
@@ -385,6 +388,7 @@ internal sealed class MainForm : Form
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
 		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("مستقیم", 5), ("ترکیبی", 6), ("خروجی غیرایرانی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13) }; // Outline removed (no chip); rows 5 / 4 / 5
+		if (!VeiloraFeature.Enabled) chipDefs = chipDefs.Where(d => d.M != (int)Mode.Veilora).ToArray(); // Veilora deferred: no chip
 		chips = new Chip[chipDefs.Length];
 		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
 		for (int k = 0; k < chipDefs.Length; k++)
@@ -522,11 +526,29 @@ internal sealed class MainForm : Form
 		beatTimer.Tick += async (s, e) => await Guard("heartbeat", Beat);
 		telTimer.Tick += async (s, e) => await Guard("telemetry", TelTick);
 		Shown += async (s, e) => { var ur = UpdateClient.ReportLastResult(); if (ur != null) Log(ur); remoteTimer.Start(); beatTimer.Start(); telTimer.Start(); await Guard("بررسی نسخه", CheckRemote); await Guard("heartbeat", Beat); await Guard("telemetry", TelTick); };
-		FormClosing += (s, e) =>
+		FormClosing += async (s, e) =>
 		{
-			SaveSettings(); wantConnected = false; NetWatch.Changed -= OnNetChanged; Proc.AnyExited -= OnProcExited; flowCts?.Cancel(); tunnel?.Dispose(null, false);
-			// بستن وسط «در حال اتصال»: موتورهای مسابقه هنوز تونل ندارند؛ همین‌جا بسته شوند تا بار بعد E404 نشود
-			try { if (Proc.KillStrays() > 0) { System.Threading.Thread.Sleep(300); Proc.KillStrays(); NetFix.Cleanup(false); } } catch { }
+			if (closeReady) return;
+			e.Cancel = true; // P0: never dispose synchronously on the UI thread (it froze the window for seconds)
+			if (closing) return;
+			closing = true;
+			try
+			{
+			SaveSettings(); wantConnected = false; watch.Stop(); clock.Stop();
+			NetWatch.Changed -= OnNetChanged; Proc.AnyExited -= OnProcExited;
+			try { flowCts?.Cancel(); } catch { }
+			// P0: a running recovery is cancelled too (was not: it could restart the engine / raise the TUN
+			// behind the dispose — resurrection after close). Wait for it bounded, like TeardownAsync.
+			{ var rc = recCts; recCts = null; try { rc?.Cancel(); } catch { } var rt = recTask; if (!rt.IsCompleted) try { await Task.WhenAny(rt, Task.Delay(15000)); } catch { } } // close: cancel recovery
+			var t = tunnel; tunnel = null;
+			await Task.Run(() =>
+			{
+				t?.Dispose(null, false); // Tunnel.dead fences any late sing-box spawn / engine restart behind this
+				// بستن وسط «در حال اتصال»: موتورهای مسابقه هنوز تونل ندارند؛ همین‌جا بسته شوند تا بار بعد E404 نشود
+				try { if (Proc.KillStrays() > 0) { System.Threading.Thread.Sleep(300); Proc.KillStrays(); NetFix.Cleanup(false); } } catch { }
+			});
+			}
+			finally { closeReady = true; Close(); } // cleanup failure must never trap the window open
 		};
 	}
 
@@ -1106,7 +1128,10 @@ internal sealed class MainForm : Form
 	void Log(string m)
 	{
 		if (IsDisposed) return;
+		// debug: before handle creation / after destruction InvokeRequired is false off-thread
+		if (!IsHandleCreated) { try { Directory.CreateDirectory(Paths.Logs); File.AppendAllText(Path.Combine(Paths.Logs, "app.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {m}\r\n"); } catch { } return; }
 		if (InvokeRequired) { try { BeginInvoke(new Action(() => Log(m))); } catch { } return; }
+		if (IsDisposed || logBox.IsDisposed) return;
 		logBox.AppendText($"{DateTime.Now:HH:mm:ss}  {m}\r\n");
 		try { Directory.CreateDirectory(Paths.Logs); File.AppendAllText(Path.Combine(Paths.Logs, "app.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {m}\r\n"); } catch { }
 	}
@@ -1729,9 +1754,12 @@ internal sealed class MainForm : Form
 	/// <summary>قطع کامل تونل فعلی (اگر هست) و پاک‌سازی؛ فقط از داخل جریان تکی صدا زده می‌شود.</summary>
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
 	{
-		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false; recovering = false;
+		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false;
 		// 0.12.0-test: a running engine recovery is cancelled and finishes before the tunnel is torn down (no TUN started behind the teardown)
+		// P0: recovering stays true through the wait — clearing it first let a watchdog tick start a second
+		// recovery / act on the tunnel while this teardown was still waiting for the first one
 		{ var rc = recCts; recCts = null; try { rc?.Cancel(); } catch { } var rt = recTask; if (!rt.IsCompleted) try { await Task.WhenAny(rt, Task.Delay(15000)); } catch { } }
+		recovering = false; // after the wait, never before it
 		var t = tunnel; tunnel = null; Latency.Reset(); pinging = false;
 		if (t != null)
 		{

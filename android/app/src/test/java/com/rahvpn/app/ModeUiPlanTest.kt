@@ -15,7 +15,8 @@ class ModeUiPlanTest {
         assertEquals(ModeUiPlan.Section.Windscribe, ModeUiPlan.sectionFor(Mode.Windscribe))
         assertEquals(ModeUiPlan.Section.Proton, ModeUiPlan.sectionFor(Mode.Proton))
         assertEquals(ModeUiPlan.Section.Free, ModeUiPlan.sectionFor(Mode.FreeConfig))
-        assertEquals(ModeUiPlan.Section.Veilora, ModeUiPlan.sectionFor(Mode.Veilora))
+        // Veilora deferred: no settings section while hidden
+        assertEquals(ModeUiPlan.Section.None, ModeUiPlan.sectionFor(Mode.Veilora))
         for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon,
             Mode.Gool, Mode.Direct, Mode.Hybrid))
             assertEquals(m.name, ModeUiPlan.Section.None, ModeUiPlan.sectionFor(m))
@@ -155,10 +156,10 @@ class ModeUiPlanTest {
         }
         // کانفیگ رایگان خودکار گرفته می‌شود؛ بدون کانفیگ وارداتی هم دکمه فعال است
         assertEquals(null, ModeUiPlan.connectGate(Mode.FreeConfig, false, false, 0))
-        // Veilora: بدون لینک اشتراک گرفته‌شده دکمه خاکستری با دلیل فارسی؛ با لینک مجاز (تنظیمات همیشه باز است)
+        // Veilora deferred: gate stays closed with or without a captured link (cannot connect while hidden)
         assertTrue(ModeUiPlan.connectGate(Mode.Veilora, true, true, 5)!!.contains("Veilora"))
         assertTrue(ModeUiPlan.connectGate(Mode.Veilora, true, true, 5, veiloraHasLink = false)!!.contains("سایت رسمی"))
-        assertEquals(null, ModeUiPlan.connectGate(Mode.Veilora, false, false, 0, veiloraHasLink = true))
+        assertTrue(ModeUiPlan.connectGate(Mode.Veilora, false, false, 0, veiloraHasLink = true)!!.contains("Veilora"))
         // روش‌های بدون حساب همیشه مجازند
         for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon, Mode.Gool, Mode.Direct, Mode.Hybrid))
             assertEquals(null, ModeUiPlan.connectGate(m, false, false, 0))

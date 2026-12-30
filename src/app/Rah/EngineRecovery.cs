@@ -121,6 +121,7 @@ internal sealed class EngineRecovery
 		{
 			// 1) engine died: the TUN comes down first, always — before any wait, before the cap check decides anything
 			await StopTun().ConfigureAwait(false);
+			ct.ThrowIfCancellationRequested(); // teardown/close during StopTun: never restart the engine behind it
 			TunDown = true;
 			Log?.Invoke("TUN and its routes removed at once: normal internet works while the engine is restarted");
 			if (!budget.TryTake(now, out waitMs))
@@ -139,6 +140,7 @@ internal sealed class EngineRecovery
 			try { await RestartEngine(i, ct).ConfigureAwait(false); }
 			catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
 			catch (Exception ex) { Log?.Invoke("engine restart: " + ex.Message); continue; }
+			ct.ThrowIfCancellationRequested(); // P0: restart ignored the token (sync engine spawn) and teardown/close cancelled meanwhile: no SOCKS/TUN step behind it
 			var sw = Stopwatch.StartNew();
 			socks = await FirstTrueAsync(VerifySocks, SocksPollMs, SocksProbeMs, SocksWaitMs, SocksInFlight, Delay, ct, GiveUp).ConfigureAwait(false);
 			Log?.Invoke(socks ? $"data passes through the restarted engine's SOCKS ({sw.Elapsed.TotalSeconds:0.0} s)" : $"no data through the engine's SOCKS in {SocksWaitMs / 1000} s (try {i + 1}/{EngineTries})");

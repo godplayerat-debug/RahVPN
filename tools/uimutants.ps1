@@ -46,6 +46,8 @@ $mutants = [ordered]@{
   'savedmode-no-shift' = @('mode', 'return saved > 5 ? saved - 1 : saved;', 'return saved;')
   'savedmode-outline-kept' = @('mode', 'if (saved == 5) return 0;', 'if (saved == 5) return 5;')
   'savedmode-marker-ignored' = @('mode', 'if (current) return saved >= 0 && saved <= (int)Mode.Veilora ? saved : 0;', '')
+  # Veilora deferred (owner 2026-12-30): flipping the feature flag must break the hidden-method checks
+  'veilora-feature-enabled' = @('mode', 'internal const bool Enabled = false;', 'internal const bool Enabled = true;')
   'legacy-outline-no-resave' = @('me', 'if (key.StartsWith("outline.", StringComparison.Ordinal) || key.StartsWith("cf.", StringComparison.Ordinal)) legacyOutline = true;', 'if (key.StartsWith("outlinex.", StringComparison.Ordinal)) legacyOutline = true;')
   'legacy-outline-route-kept' = @('me', 'foreach (var k in route.Keys.Where(k => k.StartsWith("outline.", StringComparison.Ordinal) || k.StartsWith("cf.", StringComparison.Ordinal)).ToList()) { route.TryRemove(k, out _); legacyOutline = true; }', '')
   'orbit-background-missing' = @('ov', 'GetManifestResourceStream("Rah.orbit-bg.jpg")', 'GetManifestResourceStream("Rah.orbit-bg-missing.jpg")')

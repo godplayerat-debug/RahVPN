@@ -2297,14 +2297,14 @@
   {
    "name": "gate-veil-open",
    "file": "gate",
-   "find": "Mode.Veilora => veilReady ? null : VeilText,",
+   "find": "Mode.Veilora => VeiloraFeature.Enabled && veilReady ? null : VeilText,",
    "replace": "Mode.Veilora => null,"
   },
   {
-   "name": "veil-section-missing",
+   "name": "veil-section-shown-while-deferred",
    "file": "gate",
-   "find": "\t\tMode.Veilora => Veil,\n",
-   "replace": ""
+   "find": "\t\tMode.Veilora => VeiloraFeature.Enabled ? Veil : None,",
+   "replace": "\t\tMode.Veilora => Veil,"
   },
   {
    "name": "eng-veil-no-uplink-fallback",
@@ -2315,7 +2315,7 @@
   {
    "name": "eng-veil-not-registered",
    "file": "eng",
-   "find": "if (m == Mode.Veilora) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(Mode.Veilora)); return l; } // Veilora (manual only)",
+   "find": "if (m == Mode.Veilora) { if (VeiloraFeature.Enabled && File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(Mode.Veilora)); return l; } // Veilora (manual only; deferred = no candidate, cannot connect)",
    "replace": ""
   },
   {

@@ -14,7 +14,7 @@ mut() { # $1=name $2=file $3=sed-expr $4=grep-pattern-that-must-appear $5=test-c
   cp /tmp/portmut.bak "$F"
 }
 P=android/app/src/main/java/com/rahvpn/app/Plan.kt
-mut ported-modes-dropped "$P" 's/Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig/Mode.Tor/' 'val PORTED = setOf(Mode.Tor)' PlanTest
+mut ported-modes-dropped "$P" 's/Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig/Mode.Tor/' 'val PORTED = setOf(Mode.Tor, Mode.Veilora)' PlanTest
 mut ported-modes-reordered "$P" 's/Hybrid, Tor, Fenix,/Hybrid, Fenix, Tor,/' 'Hybrid, Fenix, Tor,' PlanTest
 mut tor-deadline-90 "$P" 's/Mode.Direct, Mode.Tor -> 180/Mode.Direct -> 180/' 'Mode.Direct -> 180' PlanTest
 mut mode-migration-outline-kept "$P" 's/old == 7 -> 0/old == 7 -> 7/' 'old == 7 -> 7' PlanTest
@@ -161,9 +161,27 @@ mut killswitch-slow-retry-one-probe "$P" 's/(deadStreak >= 6 && msSinceLastAttem
 mut killswitch-retry-too-soon "$P" 's/const val HOLD_RETRY_MS = 300_000L/const val HOLD_RETRY_MS = 60_000L/' 'HOLD_RETRY_MS = 60_000L' PlanTest
 mut killswitch-attempts-not-reset "$P" 's/if (attempts >= 3 && msSinceLastAttempt >= HOLD_RETRY_MS) 1 else attempts + 1/attempts + 1/' 'fun nextAttempts(attempts: Int, msSinceLastAttempt: Long): Int =' PlanTest
 VS=android/app/src/main/java/com/rahvpn/app/RahVpnService.kt
-mut killswitch-service-tears-down "$VS" 's/teardown(null, keepTun = hold)/teardown(null)/' 'teardown(null); userWanted = true' PlanTest
+mut killswitch-service-tears-down "$VS" 's/teardown(null, keepTun = hold)/teardown(null)/' 'userWanted = false; teardown(null)' PlanTest
 mut killswitch-service-foreign-self "$VS" 's/if (!holding) NetWatch.foreignVpn(this)/NetWatch.foreignVpn(this)/' 'NetWatch.foreignVpn(this)?.let' PlanTest
 mut killswitch-service-fail-opens "$VS" 's/KillSwitchPlan.AfterFail.KeepHolding/KillSwitchPlan.AfterFail.Teardown/' 'AfterFail.Teardown) {' PlanTest
+# P0 lifecycle: teardown off main (life executor), TUN prepare outside the monitor, capture-under-monitor + teardownLock
+mut lifecycle-life-cached-pool "$VS" 's/Executors.newSingleThreadExecutor/Executors.newCachedThreadPool/' 'Executors.newCachedThreadPool' PlanTest
+mut lifecycle-stop-on-main "$VS" 's/postLife { \/\/ stop/run { \/\/ stop/' 'run { // stop' PlanTest
+mut lifecycle-connect-on-main "$VS" 's/postLife { \/\/ connect/run { \/\/ connect/' 'run { // connect' PlanTest
+mut lifecycle-revoke-on-main "$VS" 's/postLife { \/\/ revoke/run { \/\/ revoke/' 'run { // revoke' PlanTest
+mut lifecycle-destroy-on-main "$VS" 's/postLife { \/\/ destroy/run { \/\/ destroy/' 'run { // destroy' PlanTest
+mut lifecycle-stop-kills-next-connect "$VS" 's/stopSelf(startId)/stopSelf()/' 'stopForegroundCompat(); stopSelf()' PlanTest
+mut lifecycle-teardown-no-lock "$VS" 's/teardownLock.withLock {/run {/' 'private fun teardown(msg: String?, why: String = "teardown", keepTun: Boolean = false, expectedGen: Int? = null): Boolean {' PlanTest
+mut lifecycle-teardown-no-capture "$VS" 's/val cap = synchronized(this) {/val cap = run {/' 'val cap = run {' PlanTest
+mut lifecycle-fail-stale-teardown "$VS" 's/teardown(null, expectedGen = my)/teardown(null)/' 'if (!teardown(null)) return' PlanTest
+mut lifecycle-tun-prepare-in-monitor "$VS" 's/val b = Builder()/val b = synchronized(this) { Builder() }/' 'val b = synchronized(this) { Builder() }' PlanTest
+# P0 SplitProxy: upstream handshake cap + failed-socket cleanup + udpDropped + DNS off the relay thread
+mut split-upstream-no-so-timeout "$SP" 's/u.soTimeout = UPSTREAM_HANDSHAKE_TIMEOUT_MS/u.soTimeout = 0/' 'u.soTimeout = 0' SplitTest
+mut split-upstream-timeout-zero "$SP" 's/const val UPSTREAM_HANDSHAKE_TIMEOUT_MS = 30_000/const val UPSTREAM_HANDSHAKE_TIMEOUT_MS = 0/' 'UPSTREAM_HANDSHAKE_TIMEOUT_MS = 0' SplitTest
+mut split-upstream-failed-socket-leaks "$SP" 's/catch (e: Exception) { q(u); open.remove(u); throw e }/catch (e: Exception) { throw e }/' 'catch (e: Exception) { throw e }' SplitTest
+mut split-udp-frag-not-counted "$SP" 's/if (p.length < 4 || buf\[2\].toInt() != 0) { udpDropped.incrementAndGet(); continue }/if (p.length < 4 || buf[2].toInt() != 0) continue/' 'if (p.length < 4 || buf[2].toInt() != 0) continue' SplitTest
+mut split-udp-dns-on-relay "$SP" 's/                                pool.execute {/                                run {/' '                                run {' SplitTest
+mut split-udp-dns-fail-not-counted "$SP" 's/} catch (_: Exception) { udpDropped.incrementAndGet() } \/\/ dns resolve\/send failure/} catch (_: Exception) { } \/\/ dns resolve\/send failure/' '} catch (_: Exception) { } // dns resolve/send failure' SplitTest
 # Owner item 3 «مرورگرها»: locked method, fixed distinct fingerprint, fail-closed gate (BrowserPlan.kt).
 # Activation is on only behind the per-launch leak gate; these mutants pin that too.
 BP=android/app/src/main/java/com/rahvpn/app/BrowserPlan.kt
@@ -201,7 +219,8 @@ mut veilora-quota-never-exhausted "$V" 's/val exhausted: Boolean get() = total >
 mut veilora-deadlink-is-transport "$V" 's/401, 403, 404 -> Err.VeiloraNoLink/401, 403, 404 -> Err.VeiloraTransport/' '404 -> Err.VeiloraTransport' VeiloraPlanTest
 mut veilora-dead-ignored "$V" 's/compareBy<Server> { if (dead?.invoke(it.key) == true) 1 else 0 }/compareBy<Server> { 0 }/' 'compareBy<Server> { 0 }' VeiloraPlanTest
 mut veilora-flag-country-ignored "$V" 's/flagCountry(name)?.let { return it }/\/\/ flag ignored/' 'flag ignored' VeiloraPlanTest
-mut auto-veilora-unconfigured "$P" 's/if (Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))/if (true) l.add(veiloraSpec().copy(delay = 8))/' 'if (true) l.add(veiloraSpec().copy(delay = 8))' PlanTest
+mut auto-veilora-unconfigured "$P" 's/if (VeiloraFeature.ENABLED && Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))/if (true) l.add(veiloraSpec().copy(delay = 8))/' 'if (true) l.add(veiloraSpec().copy(delay = 8))' PlanTest
+mut veilora-feature-enabled "$P" 's/const val ENABLED = false/const val ENABLED = true/' 'const val ENABLED = true' PlanTest
 mut veilora-port-collides-proton "$P" 's/const val VEILORA_PORT = 10893/const val VEILORA_PORT = 10892/' 'const val VEILORA_PORT = 10892' PlanTest
 mut_summary
 echo "port mutants done, $bad problems"

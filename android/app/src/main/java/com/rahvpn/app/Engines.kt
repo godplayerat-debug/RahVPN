@@ -30,9 +30,11 @@ class Trace(val ip: String, val loc: String, val colo: String, val warp: String)
 
         /** درخواست HTTP واقعی از داخل SOCKS5 (همان مسیری که hev-socks5-tunnel استفاده می‌کند). */
         fun viaSocks(port: Int, timeoutMs: Int): Trace? { try {
+            val deadline = System.currentTimeMillis() + timeoutMs
             return Socket().use { s ->
-                s.soTimeout = timeoutMs
-                s.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+                // debug: soTimeout is per-read; shrink it to the remaining absolute budget before each stage
+                fun arm() { val left = deadline - System.currentTimeMillis(); if (left <= 0) throw java.net.SocketTimeoutException("trace deadline"); s.soTimeout = left.toInt() }
+                arm(); s.connect(InetSocketAddress("127.0.0.1", port), timeoutMs); arm()
                 val o = s.getOutputStream(); val i = DataInputStream(s.getInputStream()); val b = ByteArray(512)
                 o.write(byteArrayOf(5, 1, 0)); i.readFully(b, 0, 2)
                 if (b[1].toInt() != 0) return null
@@ -46,7 +48,7 @@ class Trace(val ip: String, val loc: String, val colo: String, val warp: String)
                     else -> return null
                 }
                 i.readFully(b, 0, rest)
-                o.write("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n".toByteArray())
+                arm(); o.write("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n".toByteArray())
                 val out = ByteArrayOutputStream()
                 while (out.size() < 8192) { val n = i.read(b); if (n <= 0) break; out.write(b, 0, n) }
                 parse(out.toString("US-ASCII"))
@@ -718,7 +720,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val s = HashSet<Mode>()
             try { if (FenixNet.signedIn(ctx)) s.add(Mode.Fenix) } catch (_: Exception) { }
             try { if (GhostNet.signedIn(ctx)) s.add(Mode.Ghost) } catch (_: Exception) { }
-            try { if (VeiloraNet.hasLink(ctx)) s.add(Mode.Veilora) } catch (_: Exception) { }
+            try { if (VeiloraFeature.ENABLED && VeiloraNet.hasLink(ctx)) s.add(Mode.Veilora) } catch (_: Exception) { }   // deferred: never in the Auto race
             // کانفیگ رایگان همیشه در خودکار هست (خودش می‌گیرد)؛ این‌جا فقط روش‌های حسابی‌اند
             return s
         }

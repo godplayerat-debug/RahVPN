@@ -60,11 +60,13 @@ internal static class OrbitMath
 	internal static double Advance(double phase, double elapsedMs, bool paused) =>
 		paused ? phase : (phase + 2 * Math.PI * elapsedMs / (TurnSeconds * 1000)) % (2 * Math.PI);
 	/// <summary>Short planet labels (the long ModeNames stay in the settings drawer).</summary>
-	internal static readonly (int Mode, string Label)[] Planets =
+	internal static readonly (int Mode, string Label)[] AllPlanets =
 	{
 		(0, "خودکار"), (2, "WireGuard"), (3, "MASQUE"), (4, "Psiphon"), (7, "کانفیگ رایگان"),
 		(5, "مستقیم"), (6, "ترکیبی"), (1, "خروجی غیرایرانی"), (8, "Tor"), (9, "VPN فایرفاکس"), (10, "Ghostunnel"), (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), // batch 2; Veilora
 	};
+	/// <summary>Planets actually shown: Veilora's planet is hidden while the method is deferred (VeiloraFeature).</summary>
+	internal static readonly (int Mode, string Label)[] Planets = VeiloraFeature.Enabled ? AllPlanets : Array.FindAll(AllPlanets, x => x.Mode != (int)Mode.Veilora);
 	/// <summary>Right-to-left only for text with Persian letters: «84.2 Mb/s» drawn RTL came out «Mb/s 84.2» (preview on the owner's PC 2026-12-27).</summary>
 	internal static bool Rtl(string s) { if (s == null) return false; foreach (var ch in s) if (ch >= '\u0600' && ch <= '\u06FF') return true; return false; }
 	/// <summary>A back planet whose label would sit on the sun is drawn without its label (it is behind the sun).</summary>

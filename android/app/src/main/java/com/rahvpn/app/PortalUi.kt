@@ -103,7 +103,7 @@ object ModeUiPlan {
         Mode.Windscribe -> Section.Windscribe
         Mode.Proton -> Section.Proton
         Mode.FreeConfig -> Section.Free
-        Mode.Veilora -> Section.Veilora
+        Mode.Veilora -> if (VeiloraFeature.ENABLED) Section.Veilora else Section.None   // deferred: no settings section
         else -> Section.None
     }
 
@@ -234,7 +234,7 @@ object ModeUiPlan {
         Mode.Windscribe -> if (wgCount > 0) null else "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود"
         Mode.Proton -> if (wgCount > 0) null else "برای Proton VPN اول از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"
         Mode.FreeConfig -> null   // خودکار از فهرست کشور گرفته می‌شود؛ حساب/کانفیگ لازم نیست
-        Mode.Veilora -> if (veiloraHasLink) null else "برای Veilora اول از تنظیمات سایت رسمی را باز کنید و وارد شوید تا لینک اشتراک خودش گرفته شود"
+        Mode.Veilora -> if (VeiloraFeature.ENABLED && veiloraHasLink) null else "برای Veilora اول از تنظیمات سایت رسمی را باز کنید و وارد شوید تا لینک اشتراک خودش گرفته شود"
         Mode.Tor -> if (needsManualBridges(torTransport) &&
             TorPlan.parseBridges(torBridges).none { torTransport != "webtunnel" || it.startsWith("webtunnel ") })
             "برای این پل Tor اول پل معتبر وارد کنید" else null

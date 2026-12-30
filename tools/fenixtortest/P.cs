@@ -1036,9 +1036,9 @@ namespace Rah
 				// 3) every selectable method opens its own settings section (field: Windscribe planet → «تنظیم جداگانه ندارد» + empty drawer)
 				var want = new Dictionary<Mode, string> { [Mode.Auto] = ModeSettings.None, [Mode.Foreign] = ModeSettings.None, [Mode.WireGuard] = ModeSettings.Routes, [Mode.Masque] = ModeSettings.Routes,
 					[Mode.Psiphon] = ModeSettings.Region, [Mode.Direct] = ModeSettings.Opts, [Mode.Hybrid] = ModeSettings.Routes, [Mode.Free] = ModeSettings.Free,
-					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg, [Mode.Veilora] = ModeSettings.Veil };
+					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg, [Mode.Veilora] = ModeSettings.None }; // Veilora deferred: no section
 				var bad = ((Mode[])Enum.GetValues(typeof(Mode))).Where(m => !want.ContainsKey(m) || ModeSettings.SectionFor(m) != want[m]).ToList();
-				Ok("ui: mode id → settings section (every mode mapped; only Auto / Foreign have none)", bad.Count == 0 && want.Count == Enum.GetValues(typeof(Mode)).Length, string.Join(",", bad));
+				Ok("ui: mode id → settings section (every mode mapped; only Auto / Foreign / deferred Veilora have none)", bad.Count == 0 && want.Count == Enum.GetValues(typeof(Mode)).Length, string.Join(",", bad));
 				Ok("ui: Ghostunnel / free-config exits open their sections too (route lists)",
 					ModeSettings.Sections(Mode.WireGuard, new[] { "ghost" }).SequenceEqual(new[] { ModeSettings.Routes, ModeSettings.Ghost })
 					&& ModeSettings.Sections(Mode.Direct, new[] { "free", "ghost" }).SequenceEqual(new[] { ModeSettings.Opts, ModeSettings.Free, ModeSettings.Ghost })
@@ -1062,7 +1062,7 @@ namespace Rah
 				Ok("ui: a pick opens that method's settings; «no settings» only for methods without any",
 					form3.Contains("if (drawer) drawerOn = has;\n\t\tmode.SelectedIndex = m;") && form3.Contains("drawerOn = !drawerOn && has; if (!has) Log(\"این روش تنظیم جداگانه ندارد\");")
 					&& form3.Contains("if (drawerOn && content <= 0) { drawerOn = false; body.Visible = false; if (!ModeSettings.HasSettings((Mode)Math.Max(0, mode.SelectedIndex))) Log(\"این روش تنظیم جداگانه ندارد\"); }")
-					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel) && ModeSettings.HasSettings(Mode.Veilora));
+					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel) && !ModeSettings.HasSettings(Mode.Veilora)); // Veilora deferred
 				Ok("ui: header shows the connected method, and the selected one when a closed gate kept the connection",
 					ModeSettings.HeaderTitle("Ghostunnel", 10, 11, "Windscribe") == "Ghostunnel • اتصال بعدی: Windscribe" && ModeSettings.HeaderTitle("Ghostunnel", 10, 10, "Ghostunnel") == "Ghostunnel"
 					&& ModeSettings.HeaderTitle("", 10, 11, "Windscribe") == "" && ModeSettings.HeaderTitle("WARP", -1, 3, "MASQUE") == "WARP"
@@ -1129,9 +1129,10 @@ namespace Rah
 					&& VeilPlan.Quota == "E213" && VeilPlan.TransportDown == "E214"
 					&& VeilPlan.StatusError(401) == "E210" && VeilPlan.StatusError(429) == "E213" && VeilPlan.StatusError(500) == "E211"
 					&& err.Contains("VeilLogin         = VeilPlan.LoginNeeded") && !err.Contains("\"E195\""));
-				Ok("gate: Veilora needs its captured subscription; text recognised",
+				Ok("gate: Veilora deferred — gate closed with or without its captured subscription; text recognised",
 					ConnectGate.For(Mode.Veilora, true, true, "snowflake", "", 0, false) == ConnectGate.VeilText
-					&& ConnectGate.For(Mode.Veilora, false, false, "snowflake", "", 0, true) == null
+					&& ConnectGate.For(Mode.Veilora, false, false, "snowflake", "", 0, true) == ConnectGate.VeilText
+					&& !VeiloraFeature.Enabled
 					&& ConnectGate.VeilText.Contains("Veilora") && ConnectGate.IsGateText(ConnectGate.VeilText));
 				Methods.Apply(new[] { "veilora.pick=CC:DE", "veilora.cdn=1" });
 				Ok("veil settings round trip (methods.txt; the link itself is never there)",
@@ -1145,6 +1146,10 @@ namespace Rah
 					&& eng.Contains("code == VeilPlan.FetchDown") && eng.Contains("await VeilNet.ConnectAsync(winner.Port, FreeLog, ct, Port);")
 					&& form.Contains("vlPick = OptCombo") && form.Contains("VeilForms.TryOpenSite(this,") && form.Contains("VeilNet.HasSubscription);")
 					&& form.Contains("(\"Veilora\", 13)")
+					// deferred: chip + mode-name list filter Veilora out, and no candidate is created for it
+					&& form.Contains("chipDefs = chipDefs.Where(d => d.M != (int)Mode.Veilora).ToArray()")
+					&& form.Contains("AllModeNames.Where((_, i) => i != (int)Mode.Veilora).ToArray()")
+					&& eng.Contains("if (VeiloraFeature.Enabled && File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(Mode.Veilora)); return l;")
 					&& vnet.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(url.Trim()), Entropy, DataProtectionScope.CurrentUser)")
 					&& vnet.Contains("subscription-userinfo") && !vnet.Contains("Report(link") && !vnet.Contains("Report(\"Veilora: \" + link")
 					&& vforms.Contains("VeilPlan.IsSubscriptionUrl(e.Uri)") && vforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(CaptureJs)") && vforms.Contains("input:not([type=password])")

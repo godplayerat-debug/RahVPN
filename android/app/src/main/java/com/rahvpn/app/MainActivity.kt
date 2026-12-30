@@ -44,10 +44,12 @@ class MainActivity : Activity() {
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
             "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
             "Tor (پل Snowflake / obfs4 / meek)", "Firefox VPN (فینیکس)", "Ghostunnel (REALITY)", "Windscribe", "Proton VPN", "کانفیگ رایگان", "Veilora (VLESS+XHTTP+Reality)")
+            .let { if (VeiloraFeature.ENABLED) it else it.dropLast(1).toTypedArray() }   // Veilora deferred: hidden (last entry, indices unchanged)
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
             Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Hybrid to "Hybrid",
             Glyph.Tor to "Tor", Glyph.Fenix to "فینیکس", Glyph.Ghost to "Ghost", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "کانفیگ", Glyph.Veilora to "Veilora")
+            .let { if (VeiloraFeature.ENABLED) it else it.dropLast(1).toTypedArray() }   // Veilora deferred: no chip
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         const val HYBRID_NOTE = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
@@ -297,7 +299,7 @@ class MainActivity : Activity() {
         }
         rmRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
         // روش‌های تازهٔ ۰٫۱۳: خلاصهٔ حساب/کانفیگ؛ زدن هر ردیف همان روش را در خانه باز می‌کند (بخش تنظیماتش زیر تراشه‌هاست)
-        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora)) {
+        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora).filter { VeiloraFeature.ENABLED || it != Mode.Veilora }) {
             row(MODES[m.ordinal], modeHint(m)) {
                 selectMode(m.ordinal, true)
                 show(0)
@@ -369,7 +371,8 @@ class MainActivity : Activity() {
     }
 
     private fun selectMode(i: Int, save: Boolean) {
-        modeIdx = i.coerceIn(0, MODES.size - 1)
+        // Veilora deferred: a stale intent/deep-link pick of it becomes Auto, never the neighbouring method
+        modeIdx = Plan.effectiveMode(Mode.values().getOrElse(i) { Mode.Auto }).ordinal.coerceIn(0, MODES.size - 1)
         if (save) App.prefs(this).edit().putInt("mode", modeIdx).putBoolean("modeNoOutline", true).apply()
         updateMode()
     }

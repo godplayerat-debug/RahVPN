@@ -152,8 +152,7 @@ class PlanTest {
         val want = listOf(
             Triple(Mode.Tor, Spec.Kind.Tor, 10880), Triple(Mode.Fenix, Spec.Kind.Fenix, 10884),
             Triple(Mode.Ghost, Spec.Kind.Ghost, 10885), Triple(Mode.Windscribe, Spec.Kind.Wg, 10891),
-            Triple(Mode.Proton, Spec.Kind.Wg, 10892), Triple(Mode.FreeConfig, Spec.Kind.Wg, 10890),
-            Triple(Mode.Veilora, Spec.Kind.Veilora, 10893))
+            Triple(Mode.Proton, Spec.Kind.Wg, 10892), Triple(Mode.FreeConfig, Spec.Kind.Wg, 10890))
         for ((m, kind, port) in want) {
             val s = Plan.specs(m, true, null).single()
             assertEquals(kind, s.kind); assertEquals(port, s.port); assertTrue(s.foreign); assertTrue(s.ported); assertFalse(s.nat64)
@@ -165,17 +164,31 @@ class PlanTest {
         assertEquals(90, Plan.deadline(Mode.Windscribe)); assertEquals(90, Plan.deadline(Mode.FreeConfig))
         assertEquals(150, Plan.deadline(Mode.Veilora)); assertEquals(10893, Plan.VEILORA_PORT)
         assertEquals("veilora", Plan.veiloraSpec().name)
+        // Veilora deferred to a later version (owner 2026-12-30): code kept, method hidden and cannot connect
+        assertFalse(VeiloraFeature.ENABLED)
+        assertTrue(Plan.specs(Mode.Veilora, true, null).isEmpty())
+        assertTrue(Plan.specs(Mode.Veilora, true, null, configured = setOf(Mode.Veilora)).isEmpty())
+        assertFalse(Mode.Veilora in Plan.visibleModes())
+        assertEquals(Mode.values().size - 1, Plan.visibleModes().size)
+        assertEquals(Mode.Auto, Plan.effectiveMode(Mode.Veilora))
+        assertEquals(Mode.Ghost, Plan.effectiveMode(Mode.Ghost))
+        val vs = Plan.veiloraSpec(); assertEquals(Spec.Kind.Veilora, vs.kind); assertEquals(10893, vs.port)
+        assertTrue(vs.foreign); assertTrue(vs.ported); assertFalse(vs.nat64)
     }
 
     /** حکم TUN: خروجی چرخان Tor/Fenix/Ghost/Wg با IP متفاوت از برنده قبول است؛ ایران و loc خالی رد است. */
     @Test fun portedTunVerdictForeignExit() {
-        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Proton, Mode.Veilora)) {
+        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Proton)) {
             val s = Plan.specs(m, true, null).single()
             assertTrue(s.tunAccepted("185.220.101.24", "T1", false, "192.42.116.52"))
             assertFalse(s.tunAccepted("185.220.101.24", "IR", false, "192.42.116.52"))
             assertFalse(s.tunAccepted("185.220.101.24", "ir", false, "185.220.101.24"))
             assertFalse(s.tunAccepted("185.220.101.24", "", false, "185.220.101.24"))
         }
+        // Veilora (deferred, spec kept): same rotating-exit TUN rule via veiloraSpec()
+        val vs = Plan.veiloraSpec()
+        assertTrue(vs.tunAccepted("185.220.101.24", "DE", false, "192.42.116.52"))
+        assertFalse(vs.tunAccepted("185.220.101.24", "IR", false, "192.42.116.52"))
         // روش‌های قدیمی همان قانون قبلی: IP یکی قبول، IP متفاوت بدون warp رد، warp برای غیر Psiphon قبول
         val wg = Plan.specs(Mode.WireGuard, true, null).first()
         assertTrue(wg.tunAccepted("1.2.3.4", "DE", false, "1.2.3.4"))
@@ -191,12 +204,13 @@ class PlanTest {
         assertTrue("free" in names(Mode.Foreign, v6 = true))
         val cfg = setOf(Mode.Fenix, Mode.Ghost, Mode.FreeConfig, Mode.Windscribe, Mode.Tor, Mode.Veilora)
         val a = Plan.specs(Mode.Auto, true, null, configured = cfg)
-        assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free", "veilora")))
-        assertFalse(a.any { it.name in listOf("tor", "windscribe", "proton") })
-        assertEquals(8, a.first { it.name == "veilora" }.delay)
+        assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free")))
+        // Veilora deferred: even configured (saved link) it never races in Auto/Foreign
+        assertFalse(a.any { it.name in listOf("tor", "windscribe", "proton", "veilora") })
         assertTrue(a.filter { it.ported }.all { it.foreign })
         val f = Plan.specs(Mode.Foreign, true, null, configured = cfg).map { it.name }
-        assertTrue(f.containsAll(listOf("fenix", "ghost", "free", "veilora")))
+        assertTrue(f.containsAll(listOf("fenix", "ghost", "free")))
+        assertFalse("veilora" in f)
         // پورت هیچ دو کاندیدای خودکار (با helperها) یکی نیست و واسط‌های Ghost هم با آن‌ها برخورد نمی‌کنند
         val ports = a.flatMap { listOf(it.port) + if (it.helperPort > 0 && it.helperPort != it.port) listOf(it.helperPort) else emptyList() } +
             Plan.ghostUplinks().map { it.port }
@@ -259,7 +273,7 @@ class PlanTest {
         val fo = Plan.specs(Mode.Foreign, true, null).associateBy { it.name }
         assertEquals(0, fo["wg-nat64-fi"]!!.delay); assertEquals(8, fo["warp-psiphon"]!!.delay); assertEquals(12, fo["free"]!!.delay)
         // حالت‌های صریح: هیچ تأخیری جز masque-h3 (+۵) و پشتیبان‌های WG مسیر NAT64 ماسک (+۱۵)
-        for (m in listOf(Mode.Psiphon, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig, Mode.Veilora))
+        for (m in listOf(Mode.Psiphon, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig))
             for (sp in Plan.specs(m, true, null)) assertEquals("${m}/${sp.name}", 0, sp.delay)
         // WireGuard با مسیر خودکار: فقط warp-via-psiphon موج +۵ دارد
         for (sp in Plan.specs(Mode.WireGuard, true, null))
@@ -468,5 +482,36 @@ class PlanTest {
         assertTrue(src.contains("if (!keepTun) {"))
         // user stop is a full teardown (the deliberate way traffic opens)
         assertTrue(src.contains("else teardown(\"قطع شد\")"))
+    }
+
+    /** P0 lifecycle: teardown off main (single-thread life executor), TUN prepare outside the monitor,
+     *  teardown capture-under-monitor with the heavy closing outside it, serialized by teardownLock. */
+    @Test fun lifecycleTeardownOffMainWiring() {
+        val src = (java.io.File("src/main/java/com/rahvpn/app/RahVpnService.kt").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/rahvpn/app/RahVpnService.kt")).readText()
+        assertTrue(src.contains("Executors.newSingleThreadExecutor"))
+        assertTrue(src.contains("postLife { // stop"))
+        assertTrue(src.contains("postLife { // connect"))
+        assertTrue(src.contains("postLife { // revoke"))
+        assertTrue(src.contains("postLife { // destroy"))
+        assertTrue(src.contains("stopSelf(startId)"))
+        // teardown: whole body serialized by teardownLock, capture under the monitor, heavy outside it
+        val iTd = src.indexOf("private fun teardown(")
+        val iLock = src.indexOf("teardownLock.withLock {", iTd)
+        val iCap = src.indexOf("val cap = synchronized(this) {", iTd)
+        val iHeavy = src.indexOf("cap.active?.stopGracefully()", iTd)
+        assertTrue(iTd > 0 && iLock > iTd && iCap > iLock && iHeavy > iCap)
+        assertTrue(src.indexOf("gen++", iCap) in (iCap + 1) until iHeavy)
+        assertTrue(src.contains("if (expectedGen != null && expectedGen != gen) return false"))
+        assertTrue(src.contains("teardown(null, expectedGen = my)"))
+        // TUN prepare (Builder / Iran routes / SplitProxy start / hev config) before the monitor swap
+        val iPrep = src.indexOf("val b = Builder()")
+        val iSwap = src.indexOf("synchronized(this) {", iPrep)
+        assertTrue(iPrep > 0 && iSwap > iPrep)
+        assertFalse(src.substring(src.indexOf("State.log(\"برنده:"), iPrep).contains("synchronized(this)"))
+        assertTrue(src.indexOf("IranRoutes.apply(this, b, irDirect)") in (iPrep + 1) until iSwap)
+        assertTrue(src.indexOf("preparedProxy = SplitProxy(") in (iPrep + 1) until iSwap)
+        assertTrue(src.indexOf("val fd = b.establish()") > iSwap)
+        assertTrue(src.indexOf("if (cancelled()) installCancelled = true") > iSwap)
     }
 }

@@ -6,6 +6,14 @@ package com.rahvpn.app
  */
 enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, FreeConfig, Veilora }
 
+/**
+ * Veilora is deferred to a later version (owner, 2026-12-30): the code stays, but while [ENABLED] is
+ * false the method is hidden everywhere (chips, mode list, settings rows/section) and cannot connect
+ * (gate closed, no spec in direct or Auto/Foreign race, saved Veilora mode falls back to Auto).
+ * Re-enable by flipping this one flag (Windows: VeiloraFeature.Enabled in Mode.cs).
+ */
+object VeiloraFeature { const val ENABLED = false }
+
 /** یک گزینهٔ قابل انتخاب: شناسهٔ ثابت (برای موتور و تنظیمات)، عنوان فارسی و توضیح یک‌خطی (هم‌منطق Methods.cs). */
 class Opt(val id: String, val title: String, val desc: String)
 
@@ -386,8 +394,15 @@ object Plan {
      * فقط همان‌ها به مسابقهٔ «خودکار» و «خروجی غیرایرانی» اضافه می‌شوند تا کاربر بدون حساب، واسط Ghostunnel
      * را بیهوده در هر مسابقه راه نیندازد. Tor و Windscribe/Proton فقط حالت مستقیم دارند.
      */
+    /** روش‌هایی که در UI نشان داده می‌شوند (Veilora تا نسخهٔ بعد پنهان است). */
+    fun visibleModes(): List<Mode> = Mode.values().filter { VeiloraFeature.ENABLED || it != Mode.Veilora }
+
+    /** حالت مؤثر برای اتصال: Veiloraی ذخیره‌شده/درخواستی تا وقتی پنهان است «خودکار» می‌شود. */
+    fun effectiveMode(m: Mode): Mode = if (m == Mode.Veilora && !VeiloraFeature.ENABLED) Mode.Auto else m
+
     fun specs(m: Mode, v6: Boolean, region: String?, o: MethodOpts = MethodOpts(), hasPsiphon: Boolean = true,
               configured: Set<Mode> = emptySet()): List<Spec> {
+        if (m == Mode.Veilora && !VeiloraFeature.ENABLED) return emptyList()   // deferred: cannot connect, no fall-through
         val l = ArrayList<Spec>()
         portedSpec(m)?.let { l.add(it); return l }
         if (m == Mode.Hybrid) { l.add(hybrid(v6, o, hasPsiphon)); return l }
@@ -433,7 +448,7 @@ object Plan {
         if (m == auto || m == fo) {
             if (Mode.Fenix in configured) l.add(fenixSpec())
             if (Mode.Ghost in configured) l.add(ghostSpec().copy(delay = 10))
-            if (Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))
+            if (VeiloraFeature.ENABLED && Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))
             // کانفیگ رایگان حساب/واردکردن نمی‌خواهد و خودش از فهرست کشور می‌گیرد؛ همیشه در خودکار هست،
             // ولی با تأخیر تا دریافت/اسکنش به روش‌های سریع (NAT64) فشار نیاورد
             l.add(wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free").copy(delay = 12))

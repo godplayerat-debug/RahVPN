@@ -112,7 +112,12 @@ class App : Application() {
         fun savedMode(c: Context): Int {
             val p = prefs(c)
             val cur = try { p.getInt("mode", 0) } catch (_: Exception) { 0 }
-            if (p.getBoolean("modeNoOutline", false)) return cur
+            if (p.getBoolean("modeNoOutline", false)) {
+                if (!VeiloraFeature.ENABLED && cur == Mode.Veilora.ordinal) {   // Veilora deferred: saved pick becomes Auto
+                    p.edit().putInt("mode", 0).apply(); return 0
+                }
+                return cur
+            }
             val m = Plan.migrateModeIndex(cur)
             p.edit().putInt("mode", m).putBoolean("modeNoOutline", true).apply()
             return m

@@ -17,6 +17,8 @@ import java.net.SocketAddress
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -142,6 +144,18 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, pr
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "split").apply { isDaemon = true } }
     private val open: MutableSet<Closeable> = Collections.newSetFromMap(ConcurrentHashMap())
     @Volatile var directCount = 0L; @Volatile var proxyCount = 0L
+    /** UDP packets dropped by the relay (fragmented/short, unparsable, DNS failure or DNS-cap overflow,
+     *  no upstream relay, no known client, send failure) — was silent, so UDP loss was undiagnosable. */
+    val udpDropped = AtomicLong(0)
+    private val dnsInFlight = AtomicInteger(0)
+
+    companion object {
+        /** Upstream SOCKS handshake read cap: connect() already had 5 s, but the greeting/request reads
+         *  had no soTimeout at all — a wedged engine hung the pool thread (and the client) for ever. */
+        const val UPSTREAM_HANDSHAKE_TIMEOUT_MS = 30_000
+        /** Max concurrent off-relay DNS resolves for direct UDP; beyond it packets drop (counted), never queue unbounded. */
+        const val MAX_UDP_DNS_IN_FLIGHT = 32
+    }
 
     fun start(): SplitProxy {
         thread(isDaemon = true, name = "split-accept") {
@@ -184,17 +198,23 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, pr
         o.write(byteArrayOf(5, rep.toByte(), 0, 1) + ab + byteArrayOf((p shr 8).toByte(), p.toByte())); o.flush()
     }
 
-    /** دست‌دهی با SOCKS موتور؛ پاسخ کامل (VER REP RSV ATYP ADDR PORT) را برمی‌گرداند */
+    /** دست‌دهی با SOCKS موتور؛ پاسخ کامل (VER REP RSV ATYP ADDR PORT) را برمی‌گرداند.
+     *  Handshake reads are capped (UPSTREAM_HANDSHAKE_TIMEOUT_MS); callers reset soTimeout to 0 for the
+     *  established relay. A failed handshake closes and untracks its socket here — it used to leak in
+     *  [open] (and stay connected to the engine) until the whole proxy closed. */
     private fun upstream(cmd: Int, raw: ByteArray): Triple<Socket, DataInputStream, ByteArray> {
-        val u = track(Socket()); u.tcpNoDelay = true
-        u.connect(InetSocketAddress("127.0.0.1", upstreamPort), 5000)
-        val o = u.getOutputStream(); val i = DataInputStream(u.getInputStream())
-        o.write(byteArrayOf(5, 1, 0)); o.flush()
-        val g = ByteArray(2); i.readFully(g); if (g[1].toInt() != 0) throw IllegalStateException("upstream auth")
-        o.write(byteArrayOf(5, cmd.toByte(), 0) + raw); o.flush()
-        val h = ByteArray(3); i.readFully(h)
-        val d = readDest(i)
-        return Triple(u, i, h + d.raw)
+        val u = track(Socket())
+        try {
+            u.tcpNoDelay = true; u.soTimeout = UPSTREAM_HANDSHAKE_TIMEOUT_MS
+            u.connect(InetSocketAddress("127.0.0.1", upstreamPort), 5000)
+            val o = u.getOutputStream(); val i = DataInputStream(u.getInputStream())
+            o.write(byteArrayOf(5, 1, 0)); o.flush()
+            val g = ByteArray(2); i.readFully(g); if (g[1].toInt() != 0) throw IllegalStateException("upstream auth")
+            o.write(byteArrayOf(5, cmd.toByte(), 0) + raw); o.flush()
+            val h = ByteArray(3); i.readFully(h)
+            val d = readDest(i)
+            return Triple(u, i, h + d.raw)
+        } catch (e: Exception) { q(u); open.remove(u); throw e }
     }
 
     private fun handle(c: Socket) {
@@ -269,20 +289,48 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, pr
             try { while (true) {
                 p.setData(buf); local.receive(p)
                 if (upRelay != null && p.socketAddress == upRelay) {          // پاسخ از موتور → hev
-                    val cl = clientRef.get() ?: continue
-                    local.send(DatagramPacket(p.data, p.offset, p.length, cl)); continue
+                    val cl = clientRef.get()
+                    if (cl == null) { udpDropped.incrementAndGet(); continue }
+                    try { local.send(DatagramPacket(p.data, p.offset, p.length, cl)) } catch (_: Exception) { udpDropped.incrementAndGet() }
+                    continue
                 }
                 clientRef.set(p.socketAddress)
-                if (p.length < 4 || buf[2].toInt() != 0) continue            // FRAG پشتیبانی نمی‌شود
+                if (p.length < 4 || buf[2].toInt() != 0) { udpDropped.incrementAndGet(); continue }            // FRAG پشتیبانی نمی‌شود
                 val di = DataInputStream(buf.inputStream(3, p.length - 3))
-                val d = try { readDest(di) } catch (_: Exception) { continue }
+                val d = try { readDest(di) } catch (_: Exception) { udpDropped.incrementAndGet(); continue }
                 val hl = 3 + d.raw.size
                 if (direct(d.host)) {
-                    val ip = try { if (d.host != null) cache.getOrPut(d.host) { InetAddress.getByName(d.host) } else InetAddress.getByAddress(d.ip) } catch (_: Exception) { continue }
-                    val dst = InetSocketAddress(ip, d.port)
-                    origin[dst] = buf.copyOfRange(0, hl)
-                    dsock.send(DatagramPacket(buf, hl, p.length - hl, dst))
-                } else if (upRelay != null) local.send(DatagramPacket(buf, 0, p.length, upRelay))
+                    val host = d.host
+                    val cached = if (host != null) cache[host] else try { InetAddress.getByAddress(d.ip) } catch (_: Exception) { null }
+                    if (cached != null) {
+                        val dst = InetSocketAddress(cached, d.port)
+                        origin[dst] = buf.copyOfRange(0, hl)
+                        try { dsock.send(DatagramPacket(buf, hl, p.length - hl, dst)) } catch (_: Exception) { udpDropped.incrementAndGet() }
+                    } else if (host == null) udpDropped.incrementAndGet()
+                    else {
+                        // P0: DNS resolve off the relay thread — getByName used to block this loop (every
+                        // other UDP packet, incl. tunnel replies) for the whole resolver wait. The packet
+                        // is copied (buf is reused), resolved on the pool, then sent; origin is set before
+                        // the send so the reply header mapping is ready. Overflow drops, counted.
+                        if (dnsInFlight.incrementAndGet() > MAX_UDP_DNS_IN_FLIGHT) { dnsInFlight.decrementAndGet(); udpDropped.incrementAndGet() }
+                        else {
+                            val hdr = buf.copyOfRange(0, hl); val payload = buf.copyOfRange(hl, p.length); val dport = d.port
+                            try {
+                                pool.execute {
+                                    try {
+                                        val ip = cache.getOrPut(host) { InetAddress.getByName(host) }
+                                        val dst = InetSocketAddress(ip, dport)
+                                        origin[dst] = hdr
+                                        dsock.send(DatagramPacket(payload, payload.size, dst))
+                                    } catch (_: Exception) { udpDropped.incrementAndGet() } // dns resolve/send failure
+                                    finally { dnsInFlight.decrementAndGet() }
+                                }
+                            } catch (_: Exception) { dnsInFlight.decrementAndGet(); udpDropped.incrementAndGet() }
+                        }
+                    }
+                } else if (upRelay != null) {
+                    try { local.send(DatagramPacket(buf, 0, p.length, upRelay)) } catch (_: Exception) { udpDropped.incrementAndGet() }
+                } else udpDropped.incrementAndGet()   // tunnel packet but the engine UDP relay never came up
             } } catch (_: Exception) { }
         }
         val b = pool.submit {
@@ -294,9 +342,10 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, pr
                     val ab = src.address.address; val pt = src.port
                     byteArrayOf(0, 0, 0, if (ab.size == 4) 1 else 4) + ab + byteArrayOf((pt shr 8).toByte(), pt.toByte())
                 }
-                val cl = clientRef.get() ?: continue
+                val cl = clientRef.get()
+                if (cl == null) { udpDropped.incrementAndGet(); continue }
                 val outb = hdr + buf.copyOfRange(0, p.length)
-                local.send(DatagramPacket(outb, outb.size, cl))
+                try { local.send(DatagramPacket(outb, outb.size, cl)) } catch (_: Exception) { udpDropped.incrementAndGet() }
             } } catch (_: Exception) { }
         }
         // ارتباط تا وقتی TCP کنترل (از سمت hev یا موتور) باز است زنده می‌ماند

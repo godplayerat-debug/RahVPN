@@ -8,6 +8,12 @@ namespace Rah;
 /// is migrated once by <see cref="SavedMode"/> (saved Outline = 5 → Auto, everything after it shifts down one).</remarks>
 internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Direct, Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora }
 
+/// <summary>Veilora is deferred to a later version (owner, 2026-12-30): the code stays, but while
+/// <see cref="Enabled"/> is false the method is hidden everywhere (planets, chips, mode list, settings
+/// drawer) and cannot connect (gate closed, no candidate, saved Veilora mode falls back to Auto).
+/// Re-enable by flipping this one flag (Android: VeiloraFeature.ENABLED in Plan.kt).</summary>
+internal static class VeiloraFeature { internal const bool Enabled = false; }
+
 internal static class SavedMode
 {
 	/// <summary>Line 4 of settings.txt once the saved index uses the current numbering (no Outline).</summary>
@@ -16,6 +22,7 @@ internal static class SavedMode
 	/// otherwise it predates the Outline removal (Outline was 5, Direct 6 … Proton 13).</summary>
 	internal static int Migrate(int saved, bool current)
 	{
+		if (current && !VeiloraFeature.Enabled && saved == (int)Mode.Veilora) return 0; // Veilora deferred: a saved Veilora pick becomes Auto
 		if (current) return saved >= 0 && saved <= (int)Mode.Veilora ? saved : 0;
 		if (saved < 0 || saved > 13) return 0;
 		if (saved == 5) return 0; // Outline removed → Auto (its Direct branches still race there)

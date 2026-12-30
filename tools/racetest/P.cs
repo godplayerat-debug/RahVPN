@@ -1217,6 +1217,40 @@ namespace Rah { static class P {
 			var swf = System.Diagnostics.Stopwatch.StartNew();
 			var f2 = EngineRecovery.FirstTrueAsync(async t => { await Task.Delay(30, t); return false; }, 50, 1000, 300, 2, null, CancellationToken.None);
 			Ok("FirstTrueAsync: all false → false soon after the cap", f2.Wait(3000) && !f2.Result && swf.ElapsedMilliseconds >= 250, swf.ElapsedMilliseconds + " ms");
+			// P0 resurrection fence: teardown/close cancels while RestartEngine is spawning (it ignores the
+			// token and returns normally) → RunAsync must throw cancelled and never verify / raise the TUN
+			{
+				var cts = new CancellationTokenSource(); bool socks = false, tunStarted = false;
+				var rec = new EngineRecovery
+				{
+					StopTun = () => Task.CompletedTask,
+					RestartEngine = (n, c) => { cts.Cancel(); return Task.CompletedTask; },
+					VerifySocks = c => { socks = true; return Task.FromResult(true); },
+					StartTun = c => { tunStarted = true; return Task.CompletedTask; },
+					VerifyTun = c => Task.FromResult(true),
+					Delay = (ms, c) => Task.CompletedTask,
+				};
+				bool cancelled = false;
+				try { rec.RunAsync(new RecoveryBudget(), TimeSpan.Zero, cts.Token).Wait(); }
+				catch (AggregateException ex) { cancelled = ex.InnerException is OperationCanceledException; }
+				Ok("REPRO P0: cancel during RestartEngine → cancelled, no SOCKS verify, no TUN resurrection", cancelled && !socks && !tunStarted);
+			}
+			{
+				var cts = new CancellationTokenSource(); bool restarted = false;
+				var rec = new EngineRecovery
+				{
+					StopTun = () => { cts.Cancel(); return Task.CompletedTask; },
+					RestartEngine = (n, c) => { restarted = true; return Task.CompletedTask; },
+					VerifySocks = c => Task.FromResult(true),
+					StartTun = c => Task.CompletedTask,
+					VerifyTun = c => Task.FromResult(true),
+					Delay = (ms, c) => Task.CompletedTask,
+				};
+				bool cancelled = false;
+				try { rec.RunAsync(new RecoveryBudget(), TimeSpan.Zero, cts.Token).Wait(); }
+				catch (AggregateException ex) { cancelled = ex.InnerException is OperationCanceledException; }
+				Ok("REPRO P0: cancel during StopTun → cancelled, engine never restarted behind teardown", cancelled && !restarted);
+			}
 		}
 		// ── 0.12.0-test wiring: the watchdog uses EngineRecovery for engine death and stalls; teardown cancels it; KeepLast gone ──
 		{
@@ -1238,6 +1272,33 @@ namespace Rah { static class P {
 				Ok("wiring: «connected» after a recovery only on Recovered (after both data checks)", iOk > iR && iOn > iOk && mf.IndexOf("SetState(State.Reconnecting", iR) < iOk);
 				int iTd = mf.IndexOf("async Task TeardownAsync("), iCancel = mf.IndexOf("rc?.Cancel()", iTd), iWait = mf.IndexOf("await Task.WhenAny(rt, Task.Delay(15000))", iTd), iTear = mf.IndexOf("t.Teardown(", iTd);
 				Ok("wiring: teardown cancels a running recovery and waits for it before tearing the tunnel down", iTd > 0 && iCancel > iTd && iWait > iCancel && iTear > iWait);
+				// P0: recovering clears only after that wait (clearing it first let a watchdog tick act mid-teardown)
+				Ok("REPRO P0 wiring: recovering = false only after the recovery wait in TeardownAsync",
+					mf.IndexOf("recovering = false", iTd) > iWait && mf.Contains("recovering = false; // after the wait, never before it"));
+				// P0 FormClosing: cancel the close, cancel flow+recovery, dispose in Task.Run, then really close
+				int iFc = mf.IndexOf("FormClosing +=");
+				Ok("REPRO P0 wiring: FormClosing cancels the close, cancels recCts, disposes off the UI thread, then closes",
+					iFc > 0 && mf.IndexOf("e.Cancel = true;", iFc) > iFc
+					&& mf.IndexOf("rc?.Cancel();", iFc) > iFc && mf.IndexOf("// close: cancel recovery", iFc) > iFc
+					&& mf.IndexOf("await Task.Run(() =>", iFc) > mf.IndexOf("// close: cancel recovery", iFc)
+					&& mf.IndexOf("t?.Dispose(null, false);", iFc) > iFc
+					&& mf.Contains("finally { closeReady = true; Close(); }")
+					&& !mf.Contains("tunnel?.Dispose(null, false);"));
+				// P0 Tunnel fence: dead + tunGate around sing-box spawn / StopTun / Dispose, dead check after engine restart
+				string recSrc = ReadSrc(root, "src/app/Rah/EngineRecovery.cs").Replace("\r", "");
+				int iRestart = recSrc.IndexOf("await RestartEngine(i, ct)"), iCtAfter = recSrc.IndexOf("ct.ThrowIfCancellationRequested(); // P0:", iRestart);
+				Ok("REPRO P0 wiring: EngineRecovery checks ct right after RestartEngine, before the SOCKS verify",
+					iRestart > 0 && iCtAfter > iRestart && iCtAfter < recSrc.IndexOf("FirstTrueAsync(VerifySocks", iRestart));
+				int iSpawn = eng.IndexOf("sb = singBox = new Proc(Paths.Engine(\"sing-box.exe\")");
+				int iDispose = eng.IndexOf("internal void Dispose(IProgress<string> log, bool repair = true)");
+				int iStopTun = eng.IndexOf("void StopTun(IProgress<string> log)");
+				Ok("REPRO P0 wiring: Tunnel dead+tunGate fence (spawn / StopTun / Dispose serialized, dead set before capture)",
+					eng.Contains("volatile bool dead;") && eng.Contains("readonly object tunGate = new object();")
+					&& eng.Split(new[] { "lock (tunGate)" }, StringSplitOptions.None).Length - 1 >= 3
+					&& iSpawn > 0 && eng.LastIndexOf("if (dead) throw new OperationCanceledException", iSpawn) > 0
+					&& eng.IndexOf("lock (tunGate)", iStopTun) > iStopTun && eng.IndexOf("lock (tunGate)", iStopTun) < eng.IndexOf("var sb = singBox; singBox = null;", iStopTun)
+					&& eng.IndexOf("dead = true;", iDispose) > iDispose && eng.IndexOf("dead = true;", iDispose) < eng.IndexOf("var sb = singBox; var a = active;", iDispose)
+					&& eng.Contains("if (dead) { try { a.StopGracefully(); } catch { } return false; }"));
 				Ok("wiring: owner 2026-12-29 (item 1): TUN up = green «متصل» at once (TunReady → UiText.OnTunUp), red only after a failed data check; 0.13.0-test2 KeepLast → health starts in «no data»",
 					mf.Contains("t0.TunReady = c => UiPost(() => { tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen + 1; if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(),")
 					&& !mf.Contains("SetState(auto ? State.Reconnecting : State.Connecting, $\"{c.Name} • تونل بالا آمد")

@@ -42,8 +42,8 @@ mut chip-tap-connected-blocked 's/else -> ChipTap.Switch/else -> ChipTap.Already
 mut ghost-country-dirty     's/known.mapNotNull { WgConfigPlan.countryCode(it) }.distinct()/known.distinct()/' 'val knownCodes = known.distinct()' $M
 mut settings-connected-locked 's/!destructive || confirmed/!connected \&\& (!destructive || confirmed)/' '!connected && (!destructive' $M
 mut tap-gap-zero      's/TAP_GAP_MS = 800L/TAP_GAP_MS = 0L/' 'TAP_GAP_MS = 0L' $M
-mut gate-veilora-open    's/Mode.Veilora -> if (veiloraHasLink) null/Mode.Veilora -> if (true) null/' 'Mode.Veilora -> if (true) null' $M
-mut veilora-section-none 's/Mode.Veilora -> Section.Veilora/Mode.Veilora -> Section.None/' 'Mode.Veilora -> Section.None' $M
+mut gate-veilora-open    's/Mode.Veilora -> if (VeiloraFeature.ENABLED && veiloraHasLink) null/Mode.Veilora -> if (true) null/' 'Mode.Veilora -> if (true) null' $M
+mut veilora-section-shown 's/Mode.Veilora -> if (VeiloraFeature.ENABLED) Section.Veilora else Section.None/Mode.Veilora -> Section.Veilora/' 'Mode.Veilora -> Section.Veilora' $M
 mut_summary
 cp /tmp/PortalUi.kt.bak "$F"
 echo "25 mutants, $bad problems"

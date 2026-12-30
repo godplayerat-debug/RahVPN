@@ -24,7 +24,7 @@ internal static class ConnectGate
 		Mode.Tor => TorPlan.Bridges(torTransport, torBridges).Count == 0 ? TorText : null,
 		Mode.Windscribe => wgCount > 0 ? null : WindscribeText,
 		Mode.Proton => wgCount > 0 ? null : ProtonText,
-		Mode.Veilora => veilReady ? null : VeilText,
+		Mode.Veilora => VeiloraFeature.Enabled && veilReady ? null : VeilText, // deferred: gate stays closed even with a captured subscription
 		_ => null,
 	};
 	/// <summary>Is this line one of the gate reasons (so the form can clear it once the gate opens, and never hide another error)?</summary>
@@ -51,7 +51,7 @@ internal static class ModeSettings
 		Mode.Fenix => Fenix,
 		Mode.Ghostunnel => Ghost,
 		Mode.Windscribe or Mode.Proton => Wg,
-		Mode.Veilora => Veil,
+		Mode.Veilora => VeiloraFeature.Enabled ? Veil : None, // deferred: no settings section
 		_ => None, // Auto, Foreign
 	};
 	/// <summary>Sections the drawer shows for mode m whose exits / branches are routeIds: its own, plus «کانفیگ رایگان» / Ghostunnel when an exit goes through them.</summary>

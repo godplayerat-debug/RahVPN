@@ -987,7 +987,7 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.Fenix) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Fenix)); return l; }
 		if (m == Mode.Ghostunnel) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Ghostunnel)); return l; }
 		if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(m)); return l; } // batch 2: Windscribe / Proton (manual only, like Android)
-		if (m == Mode.Veilora) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Veilora)); return l; } // Veilora (manual only)
+		if (m == Mode.Veilora) { if (VeiloraFeature.Enabled && File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Veilora)); return l; } // Veilora (manual only; deferred = no candidate, cannot connect)
 		// 0.12.0-free-configs: «کانفیگ رایگان» is one manual method (never in Auto / Foreign)
 		if (m == Mode.Free)
 		{
@@ -1614,7 +1614,10 @@ internal sealed class Candidate : IDisposable
 		try
 		{
 			using var n = Process.Start(new ProcessStartInfo("netstat", "-ano -p TCP") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
-			string o = n.StandardOutput.ReadToEnd(); n.WaitForExit(3000);
+			// debug: ReadToEnd before WaitForExit made the 3s cap unreachable if netstat hung
+			var read = n.StandardOutput.ReadToEndAsync();
+			if (!read.Wait(3000)) { try { n.Kill(); } catch { } return r; }
+			string o = read.Result; n.WaitForExit(1000);
 			foreach (var id in RestartDiag.ListenPids(o, port)) { string nm = null; try { using var q = Process.GetProcessById(id); nm = q.ProcessName; } catch { } r.Add(new KeyValuePair<int, string>(id, nm)); }
 		}
 		catch { }
@@ -1703,6 +1706,12 @@ internal sealed class OutlineStats
 internal sealed class Tunnel : IDisposable
 {
 	Candidate active; Proc singBox;
+	// P0 recovery-resurrection fence: Dispose sets dead under tunGate; the sing-box spawn, StopTun and
+	// Dispose itself all take tunGate, so a recovery that was cancelled mid-restart can never spawn a
+	// sing-box (or restart an engine) behind a teardown/close that already disposed this Tunnel.
+	volatile bool dead;
+	internal bool Dead => dead;
+	readonly object tunGate = new object();
 	internal Candidate Active => active;
 	internal bool Alive => ProcessHealth() == null;
 
@@ -2339,16 +2348,24 @@ internal sealed class Tunnel : IDisposable
 		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		NetFix.EnsureSingBoxFirewall(log);
-		singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
+		Proc sb;
+		lock (tunGate) // spawn fence: dead/ct checked and singBox assigned atomically vs Dispose/StopTun
+		{
+			if (dead) throw new OperationCanceledException("tunnel disposed");
+			ct.ThrowIfCancellationRequested();
+			sb = singBox = new Proc(Paths.Engine("sing-box.exe"), $"run -c \"{cfg}\"", "sing-box");
+		}
 		var tunSw = Stopwatch.StartNew();
 		// 0.11.6 fix: هر ۱۵۰ میلی‌ثانیه (قبلاً ۵۰۰) تا «متصل» بی‌درنگ بعد از بالا آمدن کارت نشان داده شود؛ سقف همان ۲۰ ثانیه
 		while (tunSw.ElapsedMilliseconds < 20000 && !TunUp())
 		{
-			if (singBox.Exited) throw new RahException(Err.SingBoxExited, LastLines("sing-box", 2) + " — لاگ: " + Path.Combine(Paths.Logs, "sing-box.log"));
+			if (dead) throw new OperationCanceledException("tunnel disposed"); // Dispose captured sb under tunGate and is stopping it
+			if (sb.Exited) throw new RahException(Err.SingBoxExited, LastLines("sing-box", 2) + " — لاگ: " + Path.Combine(Paths.Logs, "sing-box.log"));
 			long el = tunSw.ElapsedMilliseconds;
 			if ((el >= 5000 && el < 5150) || (el >= 15000 && el < 15150)) log.Report($"… منتظر کارت TUN (sing-box) — {tunSw.Elapsed.TotalSeconds:0} از ۲۰ ثانیه");
 			await Task.Delay(150, ct);
 		}
+		if (dead) throw new OperationCanceledException("tunnel disposed");
 		if (!TunUp()) throw new RahException(Err.TunMissing, "اجرای برنامه به‌عنوان Administrator و وجود wintun.dll را بررسی کنید");
 		NetFix.FlushDns(); // drop pre-TUN cached answers: apps re-ask through the TUN (fake-IP in domainProxy) instead of dialing a stale real IP
 		log.Report($"کارت TUN بالا آمد («{tunName}»، {tunSw.Elapsed.TotalSeconds:0.0} ثانیه)؛ آزمون عبور ترافیک سیستم…");
@@ -2360,11 +2377,15 @@ internal sealed class Tunnel : IDisposable
 	/// </summary>
 	void StopTun(IProgress<string> log)
 	{
-		var sw = Stopwatch.StartNew();
-		bool forced = singBox != null && !singBox.StopGracefully(TunTeardown.StopWaitMs); singBox = null;
-		// 0.11.6: پاک‌سازی سنگین فقط اگر کارت بعد از مهلت حذفِ خود درایور هنوز مانده باشد (NetFix.AfterStop)؛ کشته شد → پاک‌سازی DNS/مسیر
-		NetFix.AfterStop(log, sw, probe: false, forced: forced);
-		log?.Report($"TUN پایین آمد ({sw.Elapsed.TotalSeconds:0.0} ثانیه){(TunPresent() ? " ⚠ کارت هنوز هست" : "")}؛ اینترنت مستقیم سیستم برگشت");
+		lock (tunGate) // serialized with the sing-box spawn and Dispose: no spawn can slip between capture and stop
+		{
+			var sw = Stopwatch.StartNew();
+			var sb = singBox; singBox = null;
+			bool forced = sb != null && !sb.StopGracefully(TunTeardown.StopWaitMs);
+			// 0.11.6: پاک‌سازی سنگین فقط اگر کارت بعد از مهلت حذفِ خود درایور هنوز مانده باشد (NetFix.AfterStop)؛ کشته شد → پاک‌سازی DNS/مسیر
+			NetFix.AfterStop(log, sw, probe: false, forced: forced);
+			log?.Report($"TUN پایین آمد ({sw.Elapsed.TotalSeconds:0.0} ثانیه){(TunPresent() ? " ⚠ کارت هنوز هست" : "")}؛ اینترنت مستقیم سیستم برگشت");
+		}
 	}
 
 	/// <summary>0.11.6: نام کارت‌های RahVPN موجود (هر نام فقط یک بار).</summary>
@@ -2399,9 +2420,10 @@ internal sealed class Tunnel : IDisposable
 	/// process path either way). False if no method.</summary>
 	internal bool RestartEngineOutside(IProgress<string> log, int attempt = 0)
 	{
-		var a = active; if (a == null) return false;
+		var a = active; if (a == null || dead) return false;
 		var sw = Stopwatch.StartNew();
 		a.Restart(attempt);
+		if (dead) { try { a.StopGracefully(); } catch { } return false; } // disposed mid-restart: the respawned engine must not outlive the Tunnel
 		log?.Report($"موتور {a.Name} دوباره اجرا شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه، {(attempt == 0 ? "آخرین نشانی سالم" : "اسکن تازه")}) {a.LastRestartDiag}");
 		if (a.PortHeld) throw new InvalidOperationException("engine port held by another program, engine not started"); // 0.13.0-portfix: next try / fresh race at once
 		return true;
@@ -2507,16 +2529,20 @@ internal sealed class Tunnel : IDisposable
 	/// <param name="repair">false هنگام بستن برنامه: فقط پاک‌سازی سبک، بدون ری‌استارت کارت شبکه</param>
 	internal void Dispose(IProgress<string> log, bool repair = true)
 	{
-		// 0.11.6: قطع موازی — sing-box (Ctrl+C، حداکثر ۳ ثانیه، بعد اجباری) و موتور روش هم‌زمان بسته می‌شوند (قبلاً پشت‌سرهم، تا ۱۲+۸ ثانیه)
-		var sw = Stopwatch.StartNew();
-		var sb = singBox; var a = active; singBox = null; active = null; currentTunName = null;
-		bool had = sb != null;
-		var jobs = new List<Task>(); bool forced = false;
-		if (sb != null) jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));
-		if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
-		try { Task.WaitAll(jobs.ToArray(), 15000); } catch { }
-		if (!had && !TunPresent()) return;
-		NetFix.AfterStop(log, sw, probe: repair, forced: forced);
+		lock (tunGate) // dead is set and singBox/active captured atomically vs a recovery spawn (see tunGate)
+		{
+			dead = true;
+			// 0.11.6: قطع موازی — sing-box (Ctrl+C، حداکثر ۳ ثانیه، بعد اجباری) و موتور روش هم‌زمان بسته می‌شوند (قبلاً پشت‌سرهم، تا ۱۲+۸ ثانیه)
+			var sw = Stopwatch.StartNew();
+			var sb = singBox; var a = active; singBox = null; active = null; currentTunName = null;
+			bool had = sb != null;
+			var jobs = new List<Task>(); bool forced = false;
+			if (sb != null) jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));
+			if (a != null) jobs.Add(Task.Run(() => a.StopGracefully()));
+			try { Task.WaitAll(jobs.ToArray(), 15000); } catch { }
+			if (!had && !TunPresent()) return;
+			NetFix.AfterStop(log, sw, probe: repair, forced: forced);
+		}
 	}
 	public void Dispose() => Dispose(null);
 

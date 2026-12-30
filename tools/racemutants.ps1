@@ -107,7 +107,7 @@ $mutants = [ordered]@{
   'clean-kept-no-data-ignored' = @('cc', "`$path = 'kept-no-data'", "`$path = ''")
   'clean-no-disconnect-before-check' = @('cc', "for (`$k = 0; `$k -lt 3 -and -not `$off; `$k++) { `$null = Press `$p.Id @('قطع','لغو'); `$off = WaitBadge `$p '● وصل نیست' 30 }", "`$off = WaitBadge `$p '● وصل نیست' 90")
   'connected-before-data-check' = @('gate', ('				tunUp = AnyTunUp = true;' + "`n"), ('				tunUp = AnyTunUp = true; try { OnConnected?.Invoke(c); } catch { }' + "`n"))
-  'recovery-tun-stays-up' = @('rec', ('			await StopTun().ConfigureAwait(false);' + "`n" + '			TunDown = true;' + "`n" + '			Log?.Invoke("TUN and its routes removed'), '			Log?.Invoke("TUN and its routes removed')  # 0.13.0-test2: death path (keepTun=false) only
+  'recovery-tun-stays-up' = @('rec', ('			await StopTun().ConfigureAwait(false);' + "`n" + '			ct.ThrowIfCancellationRequested(); // teardown/close during StopTun: never restart the engine behind it' + "`n" + '			TunDown = true;' + "`n" + '			Log?.Invoke("TUN and its routes removed'), '			Log?.Invoke("TUN and its routes removed')  # 0.13.0-test2: death path (keepTun=false) only
   'recovery-cap-keeps-tun' = @('rec', '			// 1) engine died: the TUN comes down first, always', ('			if (budget.Count(now) >= RecoveryBudget.Max) return Outcome.CapReached;' + "`n" + '			// 1) engine died: the TUN comes down first, always'))
   'recovery-wait-before-tun-down' = @('rec', '			// 1) engine died: the TUN comes down first, always', ('			if (budget.Count(now) > 0) await Delay(RecoveryBudget.WaitMs[Math.Min(budget.Count(now), 2)], ct).ConfigureAwait(false);' + "`n" + '			// 1) engine died: the TUN comes down first, always'))
   'recovery-uncapped' = @('lh', 'if (n >= Max) return false;', '')
@@ -317,6 +317,17 @@ $mutants = [ordered]@{
   'tun-v6-no-bpb-endpoints' = @('eng', 'bpbEps = o.Endpoints.Take(BpbWarp.EngineEndpoints).ToArray();', '')
   'tun-v6-stale-bpb-endpoints' = @('eng', 'if (OnBpb) bpbEps = null;', '')
   'tun-v6-no-gateway' = @('eng', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, Nat64PrefixOf(x.Name)));', 'all.Add(SingBoxConfig.EngineV6Bypass(a, eps, null));')
+  # P0 resurrection fence + async FormClosing (teardown/close must never let a recovery raise the TUN behind it)
+  'p0-formclosing-no-cancel' = @('mf', 'e.Cancel = true;', 'e.Cancel = false;')
+  'p0-formclosing-no-rec-cancel' = @('mf', 'try { rc?.Cancel(); } catch { } var rt = recTask; if (!rt.IsCompleted) try { await Task.WhenAny(rt, Task.Delay(15000)); } catch { } } // close: cancel recovery', 'var rt = recTask; } // close: cancel recovery')
+  'p0-formclosing-sync-dispose' = @('mf', ('			await Task.Run(() =>' + "`n" + '			{' + "`n" + '				t?.Dispose(null, false); // Tunnel.dead fences any late sing-box spawn / engine restart behind this' + "`n" + '				// بستن وسط «در حال اتصال»: موتورهای مسابقه هنوز تونل ندارند؛ همین‌جا بسته شوند تا بار بعد E404 نشود' + "`n" + '				try { if (Proc.KillStrays() > 0) { System.Threading.Thread.Sleep(300); Proc.KillStrays(); NetFix.Cleanup(false); } } catch { }' + "`n" + '			});'), ('			t?.Dispose(null, false);' + "`n" + '			try { if (Proc.KillStrays() > 0) { System.Threading.Thread.Sleep(300); Proc.KillStrays(); NetFix.Cleanup(false); } } catch { }'))
+  'p0-recovering-cleared-before-wait' = @('mf', ('connGen++; probing = false;' + "`n"), ('connGen++; probing = false; recovering = false;' + "`n"))
+  'p0-recovery-no-ct-after-restart' = @('rec', 'ct.ThrowIfCancellationRequested(); // P0: restart ignored the token (sync engine spawn) and teardown/close cancelled meanwhile: no SOCKS/TUN step behind it', '')
+  'p0-recovery-no-ct-after-stoptun' = @('rec', 'ct.ThrowIfCancellationRequested(); // teardown/close during StopTun: never restart the engine behind it', '')
+  'p0-tunnel-dispose-not-dead' = @('eng', 'dead = true;', '')
+  'p0-tunnel-spawn-no-dead-check' = @('eng', ('			if (dead) throw new OperationCanceledException("tunnel disposed");' + "`n" + '			ct.ThrowIfCancellationRequested();'), '			ct.ThrowIfCancellationRequested();')
+  'p0-tunnel-stoptun-no-gate' = @('eng', ('		lock (tunGate) // serialized with the sing-box spawn and Dispose: no spawn can slip between capture and stop' + "`n" + '		{'), '		{')
+  'p0-tunnel-restart-resurrects' = @('eng', 'if (dead) { try { a.StopGracefully(); } catch { } return false; } // disposed mid-restart: the respawned engine must not outlive the Tunnel', '')
 }
 $bad = 0
 $repo = (Get-Location).Path
