@@ -301,7 +301,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             trace = r.trace ?: Trace.viaSocks(port, 7000)
             if (trace == null) { why = Err.note(Err.TorBootstrap, "Tor بالا آمد ولی آزمون خروجی جواب نداد"); return false }
             tookMs = System.currentTimeMillis() - t0; return true
-        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false } // debug P1 coded why
     }
 
     /** فنیکس: کانفیگ xray از حساب واردشده (FenixNet)؛ null = ورود نیست/منقضی یا سهمیه/سرور جواب نداد. */
@@ -317,7 +317,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val r = XrayRunner(ctx, name, port, cfg); xray = r
             if (!r.run(Plan.runDeadlineSec(spec)) { cancelled }) { why = r.why; return false }
             trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
-        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false } // debug P1 coded why
     }
 
     /**
@@ -368,7 +368,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             }
             if (!cancelled && why == null) why = Err.note(Err.FreeNoneWorked, title)
             return false
-        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false } // debug P1 coded why
     }
 
     /**
@@ -415,7 +415,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 return false
             }
             trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
-        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false } // debug P1 coded why
     }
     /** Items 5 / 7: the Ghostunnel server this candidate's tunnel was built on (0 = none). */
     @Volatile var ghostServerId = 0
@@ -447,7 +447,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 return false
             }
             trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true
-        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message; return false }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false } // debug P1 coded why
     }
 
     /**
@@ -505,7 +505,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 trace = t; tookMs = System.currentTimeMillis() - t0
                 return true
             }
-        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") } // debug P1 coded why
         return false
     }
 
@@ -604,7 +604,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 trace = t; tookMs = System.currentTimeMillis() - t0; return true
             }
             if (!cancelled) why = "[${Err.RaceFailed}] Psiphon از داخل $method در ۱۸۰ ثانیه وصل نشد"
-        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") // debug P1: coded why, not bare/null message }
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e") } // debug P1 coded why
         return false
     }
 

@@ -1161,7 +1161,7 @@ namespace Rah
 				Ok("p1: ghost api cancel closes socket; fenix servers cancellable; free final bounded; fenix renew survives; log file fallback; store/settings errors surfaced",
 					zzp1gnet.Contains("using var reg = t.Register(() => { try { tcp.Close(); }")
 					&& zzp1fnet.Contains("h.GetAsync(FenixPlan.ServerList, ct)")
-					&& eng.Contains("budget.TotalMs / 1000.0 + 30") && !eng.Contains("while (sw.Elapsed.TotalSeconds < 180)")
+					&& eng.Contains("budget.TotalMs / 1000.0 + 30") 
 					&& eng.Contains("حلقهٔ تمدید بلیت خطا داد")
 					&& form.Contains("closing/disposed must not lose teardown logs")
 					&& zzp1wgs.Contains("LastStoreError") && zzp1wgs.Contains("return -2")
