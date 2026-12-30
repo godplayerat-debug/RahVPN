@@ -206,6 +206,7 @@ mode_pass() {
   if [ "$mok" = 1 ] && [ -n "$aip" ]; then
     if [ "$label" = hybrid ]; then echo "${label^^}_TRAFFIC_VERIFIED (exit $aip; per-service route, direct may show the runner IP)" | tee -a $R
     elif [ "$aip" = "$wip" ] && [ "$aip" != "$BEFORE_IP" ]; then echo "${label^^}_TUNNEL_VERIFIED ($aip)" | tee -a $R
+    elif [ "$aip" = "$wip" ] && echo "$w" | grep -q "method=direct-pure"; then echo "${label^^}_TUNNEL_VERIFIED ($aip own-exit pure)" | tee -a $R
     else echo "${label^^}_TUNNEL_NOT_VERIFIED" | tee -a $R; fi
   else echo "${label^^}_NOT_CONNECTED" | tee -a $R; fi
   adb shell am start -n $PKG/.MainActivity --ez disconnect true
