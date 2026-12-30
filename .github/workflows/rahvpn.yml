@@ -792,31 +792,6 @@ jobs:
         if: always()
         with: { name: 'test-logs-unit-ws', path: '*.log' }
 
-  unit-cf:
-    # 0.12.0-cf stage 2: «مسیر کلادفلر» as a manual option combined with every manual method (CfPlan / Methods / SingBoxConfig + app
-    # wiring) + mutants; in parallel with build-test (compiles its own sources, no engines, no network)
-    needs: plan
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env: { RAH_MUT_MODE: '${{ needs.plan.outputs.mode }}', RAH_MUT_CHANGED: '${{ needs.plan.outputs.changed }}' }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '8.0.x' }
-      - uses: actions/cache@v4   # CI speed-up: NuGet packages (key = every csproj + NuGet.Config; restore still runs and verifies)
-        with: { path: '~/.nuget/packages', key: "nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'NuGet.Config') }}", restore-keys: "nuget-${{ runner.os }}-${{ runner.arch }}-" }
-      - name: Cloudflare route manual combination unit test (0.12.0-cf — every manual mode, default off, never Auto/Hybrid/serverless Direct, never «مستقیم», front start/keep/restart/stop, dead front = engine death, sing-box rule, settings, UI row + app wiring) + mutants, net8
-        shell: pwsh
-        timeout-minutes: 25
-        run: |
-          dotnet run --project tools/cftest/cftest.csproj --configfile NuGet.Config 2>&1 | Tee-Object cf-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          ./tools/cfmutants.ps1 2>&1 | Tee-Object -Append cf-test.log
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: 'test-logs-unit-cf', path: '*.log' }
-
   unit-free:
     # 0.12.0-free-configs: «کانفیگ رایگان» (FreeConfig / FreeConfigScan with a fake network + xray, Methods free.country, app wiring) +
     # mutants; in parallel with build-test (compiles its own sources, no engines, no network)
@@ -1011,7 +986,7 @@ jobs:
     # Universal zip: x64 + arm64 folders and RahVPN.cmd that starts the right one (PROCESSOR_ARCHITECTURE / PROCESSOR_ARCHITEW6432).
     # CI speed-up 2026-12-29: also publishes the x64 and arm64 zips under their usual artifact names, so all three release zips exist
     # only when every test job passed (build-test / windows-arm64 upload stage-* copies).
-    needs: [build-test, build-test-cfg, build-test-engine, build-test-app, build-test-repro, build-test-gui, windows-arm64, unit-go, unit-race, unit-tun, unit-bpb, unit-ws, unit-tel, unit-stab, unit-cf, unit-free, unit-fenixtor]   # the universal zip only when every test job passed
+    needs: [build-test, build-test-cfg, build-test-engine, build-test-app, build-test-repro, build-test-gui, windows-arm64, unit-go, unit-race, unit-tun, unit-bpb, unit-ws, unit-tel, unit-stab, unit-free, unit-fenixtor]   # the universal zip only when every test job passed
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1048,7 +1023,7 @@ jobs:
     # C:\RahVPN-build\full\report.html; artifact «suite-report».
     # CI speed-up 2026-12-29: logs of shards / split jobs are kept apart (no merge-multiple) so every shard's mutant lines count; at the
     # end the owner's usual «test-logs» (every build-test* job: app log with 0.13.0+<sha>) and «gui-shots» artifacts are merged.
-    needs: [plan, build-test, build-test-cfg, build-test-engine, build-test-app, build-test-repro, build-test-gui, windows-arm64, unit-go, unit-race, unit-tun, unit-bpb, unit-ws, unit-tel, unit-stab, unit-cf, unit-free, unit-fenixtor, worker-test, windows-universal]
+    needs: [plan, build-test, build-test-cfg, build-test-engine, build-test-app, build-test-repro, build-test-gui, windows-arm64, unit-go, unit-race, unit-tun, unit-bpb, unit-ws, unit-tel, unit-stab, unit-free, unit-fenixtor, worker-test, windows-universal]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

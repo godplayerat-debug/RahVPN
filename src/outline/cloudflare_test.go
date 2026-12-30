@@ -638,7 +638,7 @@ func TestHybridCloudflareModesWiring(t *testing.T) {
 	}
 	// the app: only the truly serverless Direct (direct-pure) asks for the route, with a cache file per network
 	if e, err := os.ReadFile("../app/Rah/Engines.cs"); err == nil {
-		if !strings.Contains(string(e), `+ (Direct && Pure ? $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"" : "");`) {
+		if !strings.Contains(string(e), `+ (Pure ? $" -cf-cache \"{od}\\cf-{BpbWarpScan.NetKey(NetWatch.UplinkId)}.txt\"" : "");`) {
 			t.Fatal("app: direct-pure does not pass its per-network -cf-cache (Direct mode's Cloudflare route off)")
 		}
 	}

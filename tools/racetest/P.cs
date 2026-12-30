@@ -642,9 +642,9 @@ namespace Rah { static class P {
 			var f = j.PickFinalists(3);
 			Ok("REPRO exit-prefs: Direct family sends its foreign exit, not the faster Iranian one, to phase 2", f.Contains(n64) && !f.Contains(pure), string.Join(",", f.Select(e => e.Name)));
 			var k = new RaceJudge(true);
-			var op = k.Connected("direct-pure", false, S(1)); op.Ping = 40; var ops = k.Connected("direct-psiphon", true, S(4)); ops.Ping = 250;
+			var op = k.Connected("direct-pure", false, S(1)); op.Ping = 40; var ops = k.Connected("direct-free", true, S(4)); ops.Ping = 250;
 			var kf = k.PickFinalists(3);
-			Ok("REPRO exit-prefs: same for the Psiphon branch (foreign within 2x+200)", kf.Contains(ops) && !kf.Contains(op), string.Join(",", kf.Select(e => e.Name)));
+			Ok("REPRO exit-prefs: same for the FreeConfig branch (foreign within 2x+200)", kf.Contains(ops) && !kf.Contains(op), string.Join(",", kf.Select(e => e.Name)));
 			var m = new RaceJudge(true);
 			var mp = m.Connected("direct-pure", false, S(1)); mp.Ping = 40; var mn = m.Connected("direct-nat64", true, S(3)); mn.Ping = 400;
 			Ok("a far foreign sibling (> 2x+200) does not push out the Iranian one", m.PickFinalists(3).Contains(mp));
