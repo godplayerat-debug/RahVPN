@@ -1239,7 +1239,7 @@ namespace Rah { static class P {
 				int iTd = mf.IndexOf("async Task TeardownAsync("), iCancel = mf.IndexOf("rc?.Cancel()", iTd), iWait = mf.IndexOf("await Task.WhenAny(rt, Task.Delay(15000))", iTd), iTear = mf.IndexOf("t.Teardown(", iTd);
 				Ok("wiring: teardown cancels a running recovery and waits for it before tearing the tunnel down", iTd > 0 && iCancel > iTd && iWait > iCancel && iTear > iWait);
 				Ok("wiring: owner 2026-12-29 (item 1): TUN up = green «متصل» at once (TunReady → UiText.OnTunUp), red only after a failed data check; 0.13.0-test2 KeepLast → health starts in «no data»",
-					mf.Contains("t0.TunReady = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(),")
+					mf.Contains("t0.TunReady = c => UiPost(() => { tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen + 1; if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(),")
 					&& !mf.Contains("SetState(auto ? State.Reconnecting : State.Connecting, $\"{c.Name} • تونل بالا آمد")
 					&& eng.Contains("KeepLast = c => (lastV?.Why ?? \"\").StartsWith(TunCheck.CritExit, StringComparison.Ordinal) ? null : (lastV?.Last ?? c.Trace),")
 					&& eng.Contains("StartedNoData = gate.KeptWithoutData;") && mf.Contains("health.Begin(t0.StartedNoData, healthClock.Elapsed,"));
