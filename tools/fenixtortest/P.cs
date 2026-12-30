@@ -493,7 +493,7 @@ namespace Rah
 			string gnet = Src(root, "src/app/Rah/GhostNet.cs");
 			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*(apiUp|uplinkPort)\\b").Count == 3 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
 				&& gnet.Contains("int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);")
-				&& gnet.Contains("if (!uplinkReady && direct && apiUp > 0)") && gnet.Contains("apiUp = 0; uplinkReady = true;") && gnet.Contains("GhostPlan.TransportUnsupported(pref)")
+				&& gnet.Contains("if (!uplinkReady && direct && apiUp > 0)") && gnet.Contains("apiUp = 0; uplinkReady = true;") && !gnet.Contains("TransportUnsupported")
 				&& gnet.Contains("CallAsync(\"POST\", \"/v1/tunnels\", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, ct)") && gnet.Contains("var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);")
 				&& gnet.Contains("var tok = await FreshAsync(apiUp, ct);")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
@@ -609,13 +609,13 @@ namespace Rah
 				+ "{\"id\":2,\"name\":\"Sydney 1\",\"city\":\"Sydney\",\"load\":10,\"allowed\":true,\"available\":true,\"country\":{\"code\":\"AU\"},\"transports\":[{\"protocol\":\"reality\",\"available\":true}]},"
 				+ "{\"id\":3,\"name\":\"Frankfurt 1\",\"city\":\"Frankfurt\",\"load\":20,\"allowed\":true,\"available\":true,\"country\":{\"code\":\"DE\"},\"transports\":[{\"protocol\":\"amneziawg\",\"available\":true}]}]}";
 			var gcs = GhostPlan.Countries(gserversJson);
-			Ok("ghost countries from server list", gcs.Select(c => c.Cc).SequenceEqual(new[] { "AU", "DE", "SG" })
-				&& GhostPlan.CountryOptions(gcs).Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "AU", "DE", "SG" })
+			Ok("ghost countries from server list", gcs.Select(c => c.Cc).SequenceEqual(new[] { "AU", "SG" })
+				&& GhostPlan.CountryOptions(gcs).Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "AU", "SG" })
 				&& GhostPlan.CountryOptions(null).Select(o => o.Id).SequenceEqual(new[] { "", "FAST" })); // 2026-12-29 item 5: no invented SG/AU
 			var glist = GhostPlan.ParseServers(gserversJson);
 			Ok("ghost pick: auto/fastest unmeasured = nearest region (SG before AU), country pins, transport pref respected",
 				GhostPlan.Pick(glist, "").Srv.Cc == "SG" && GhostPlan.Pick(glist, "FAST").Srv.Cc == "SG" && GhostPlan.Pick(glist, "AU").Srv.Cc == "AU"
-				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.Pick(glist, "", "amneziawg").Srv == null && GhostPlan.TransportUnsupported("amneziawg") && !GhostPlan.Buildable("amneziawg")
+				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.NormalizeTransport("amneziawg") == "auto" && !GhostPlan.TransportOptions.Any(o => o.Id == "amneziawg") && !GhostPlan.TransportOrder.Contains("amneziawg") && !GhostPlan.Buildable("amneziawg")
 				&& GhostPlan.Pick(glist, "", "wireguard").Srv.Cc == "SG"
 				&& GhostPlan.NormalizeTransport("junk") == "auto" && GhostPlan.NormalizeTransport("REALITY") == "reality");
 			Ok("ghost REALITY direct: option kept, reality only, tunnel data direct; others keep the uplink",
@@ -638,7 +638,7 @@ namespace Rah
 					&& GhostPlan.NextPick(l7, "", "auto", new HashSet<string>(), id => dl.IsDead(id, 1000 + GhostPlan.DeadServers.DeadSec)).Srv.Id == 1
 					&& GhostPlan.DeadServers.DeadSec == 600 && GhostPlan.NextPick(l7, "", "reality", new HashSet<string> { "1:reality", "2:reality" }).Srv == null);
 				Ok("item 5: hysteria2 never attempted (bundled xray has no Hysteria2 core)", !GhostPlan.Buildable("hysteria2") && GhostPlan.Buildable("reality")
-					&& GhostPlan.TransportOrderFor("auto").SequenceEqual(new[] { "reality", "wireguard" }) && GhostPlan.TransportOrderFor("amneziawg").Length == 0
+					&& GhostPlan.TransportOrderFor("auto").SequenceEqual(new[] { "reality", "wireguard" }) && GhostPlan.TransportOrderFor("amneziawg").SequenceEqual(new[] { "reality", "wireguard" })
 					&& GhostPlan.NextPick(new List<GhostPlan.Server> { S(9, "JP", null, "hysteria2") }, "", "auto", new HashSet<string>()).Srv == null);
 				var l5h = GhostPlan.ParseServers("{\"data\":[{\"id\":7,\"load\":3,\"name\":\"tr1\",\"country\":{\"code\":\"TR\"},\"allowed\":true,\"available\":true,\"transports\":[{\"protocol\":\"wireguard\",\"endpoint\":\"9.9.9.9:51820\"},{\"protocol\":\"reality\",\"address\":\"tr1.example.net\",\"port\":443}]},"
 					+ "{\"id\":8,\"load\":3,\"country\":{\"code\":\"DE\"},\"allowed\":true,\"available\":true,\"transports\":[{\"protocol\":\"wireguard\",\"endpoint\":\"[2001:db8::1]:51820\"}]}]}");
@@ -810,9 +810,9 @@ namespace Rah
 			Ok("ghost quota used/total + text", gq != null && gq.Value.Used == 2147483648L && gq.Value.Total == 10737418240L
 				&& GhostPlan.QuotaText("{\"limits\":{\"monthly_data_bytes\":10737418240},\"usage\":{\"data_used_bytes\":2147483648}}").Contains("8 از 10")
 				&& GhostPlan.QuotaValues("{}") == null);
-			Methods.Apply(new[] { "ghost.country=DE", "ghost.transport=amneziawg" });
-			Ok("ghost settings round trip", Methods.GhostCountry == "DE" && Methods.GhostTransport == "amneziawg"
-				&& Methods.Lines().Contains("ghost.country=DE") && Methods.Lines().Contains("ghost.transport=amneziawg"));
+			Methods.Apply(new[] { "ghost.country=DE", "ghost.transport=wireguard" });
+			Ok("ghost settings round trip", Methods.GhostCountry == "DE" && Methods.GhostTransport == "wireguard"
+				&& Methods.Lines().Contains("ghost.country=DE") && Methods.Lines().Contains("ghost.transport=wireguard"));
 			Methods.Apply(new[] { "ghost.country=", "ghost.transport=auto" });
 			Ok("ghost in supported-method lists", meth.Split(new[] { "new(GhostPlan.Id," }, StringSplitOptions.None).Length >= 5 && Methods.Branches.Any(o => o.Id == "ghost") && Methods.DirectModeBranches.Any(o => o.Id == "ghost")
 				&& Methods.WarpRoutes.Any(o => o.Id == "ghost") && Methods.HybridDirectRoutes.Any(o => o.Id == "ghost"));

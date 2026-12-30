@@ -313,7 +313,6 @@ internal static class GhostNet
 		try
 		{
 			if (!SignedIn) return (null, null, GhostPlan.LoginNeeded, null);
-			if (GhostPlan.TransportUnsupported(pref)) { log?.Report("⚠ Ghostunnel: این روش انتقال در این نسخه پشتیبانی نمی‌شود (موتور AmneziaWG ندارد)؛ REALITY یا WireGuard را انتخاب کنید"); return (null, null, GhostPlan.TransportDown, null); }
 			var (uplinkReady, uplinkWhy) = await WaitUplinkReadyAsync(apiUp, log, ct);
 			if (!uplinkReady && direct && apiUp > 0)
 			{
@@ -378,7 +377,7 @@ internal static class GhostNet
 				tried.Add(GhostPlan.TryKey(srv, transport));
 				if (Dead.IsDead(srv.Id, nowSec)) log?.Report($"Ghostunnel: سرور سالم دیگری نماند؛ دوباره {srv.Name} (چند دقیقه پیش ناموفق بود)");
 				string priv = null, pub = null;
-				if (transport == "wireguard" || transport == "amneziawg") { (priv, pub) = GhostPlan.NewKeyPair(); }
+				if (transport == "wireguard") { (priv, pub) = GhostPlan.NewKeyPair(); }
 				log?.Report($"Ghostunnel: ساخت تونل {transport} روی {srv.Name} ({srv.Cc}) " + (tunUp > 0 ? "از داخل واسط…" : apiUp > 0 ? "مستقیم (API از واسط)…" : "مستقیم…"));
 				var (tst, tb) = await CallAsync("POST", "/v1/tunnels", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, ct);
 				if (tst != 201)

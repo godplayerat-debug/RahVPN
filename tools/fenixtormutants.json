@@ -847,8 +847,8 @@
   {
    "name": "ghost-pick-wg-first",
    "file": "ghost",
-   "find": "TransportOrder = { \"reality\", \"hysteria2\", \"amneziawg\", \"wireguard\" }",
-   "replace": "TransportOrder = { \"wireguard\", \"amneziawg\", \"hysteria2\", \"reality\" }"
+   "find": "TransportOrder = { \"reality\", \"hysteria2\", \"wireguard\" }",
+   "replace": "TransportOrder = { \"wireguard\", \"hysteria2\", \"reality\" }"
   },
   {
    "name": "ghost-allowed-ignored",

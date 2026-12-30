@@ -38,10 +38,10 @@ class GhostPlanTest {
     }
 
     @Test fun transportOptions() {
-        assertEquals(listOf("auto", "reality", "amneziawg", "wireguard", "reality-direct"),
+        assertEquals(listOf("auto", "reality", "wireguard", "reality-direct"),
             GhostPlan.TRANSPORT_OPTIONS.map { it.id })
         assertEquals("REALITY مستقیم (بدون واسط)", GhostPlan.TRANSPORT_OPTIONS.last().title)
-        assertEquals(listOf("reality", "hysteria2", "amneziawg", "wireguard"), GhostPlan.TRANSPORT_ORDER)
+        assertEquals(listOf("reality", "hysteria2", "wireguard"), GhostPlan.TRANSPORT_ORDER)
     }
 
     @Test fun normalizeAndOrder() {
@@ -51,11 +51,11 @@ class GhostPlanTest {
         assertEquals("reality-direct", GhostPlan.normalizeTransport(" Reality-Direct "))
         assertEquals("wireguard", GhostPlan.normalizeTransport("WIREGUARD"))
         // 2026-12-29 item 5: hysteria2 (no xray core) is never attempted
-        assertEquals(listOf("reality", "wireguard"), GhostPlan.transportOrderFor("auto")) // amneziawg: no AWG outbound in bundled xray (field 2026-12-30)
+        assertEquals(listOf("reality", "wireguard"), GhostPlan.transportOrderFor("auto"))
         assertEquals(listOf("reality", "wireguard"), GhostPlan.transportOrderFor(null))
         assertFalse(GhostPlan.buildable("hysteria2")); assertTrue(GhostPlan.buildable("reality"))
         assertEquals(listOf("reality"), GhostPlan.transportOrderFor("reality-direct"))
-        assertEquals(emptyList<String>(), GhostPlan.transportOrderFor("amneziawg")); assertFalse(GhostPlan.buildable("amneziawg"))
+        assertEquals("auto", GhostPlan.normalizeTransport("amneziawg")); assertEquals(listOf("reality", "wireguard"), GhostPlan.transportOrderFor("amneziawg")); assertFalse(GhostPlan.buildable("amneziawg"))
     }
 
     @Test fun directAndUplink() {
@@ -99,9 +99,9 @@ class GhostPlanTest {
 
     @Test fun parseServers() {
         val l = GhostPlan.parseServers(serversJson)
-        assertEquals(listOf(1, 2, 3, 6, 9), l.map { it.id })   // not-allowed, unavailable, id 0, no-transport dropped
-        assertEquals(listOf("amneziawg"), l[3].transports)     // unknown + unavailable dropped, duplicate merged, missing "available" = true
-        assertEquals(100, l[4].load); assertEquals("JP", l[4].cc)   // missing load defaults, cc uppercased
+        assertEquals(listOf(1, 2, 3, 9), l.map { it.id })   // not-allowed, unavailable, id 0, no-transport, amneziawg-only dropped
+        assertEquals(listOf("hysteria2"), l[3].transports)
+        assertEquals(100, l[3].load); assertEquals("JP", l[3].cc)   // missing load defaults, cc uppercased
         assertEquals("Berlin", l[0].city); assertEquals(listOf("reality", "wireguard"), l[0].transports)
         assertTrue(GhostPlan.parseServers(null).isEmpty()); assertTrue(GhostPlan.parseServers("{").isEmpty())
         assertTrue(GhostPlan.parseServers("{}").isEmpty()); assertTrue(GhostPlan.parseServers("""{"data":{}}""").isEmpty())
@@ -114,7 +114,7 @@ class GhostPlanTest {
         assertEquals(1, GhostPlan.pick(l, "FAST")?.server?.id); assertEquals(1, GhostPlan.pick(l, null)?.server?.id)
         // chosen country beats lower load elsewhere
         assertEquals(3, GhostPlan.pick(l, "sg")?.server?.id); assertEquals(3, GhostPlan.pick(l, " SG ")?.server?.id)
-        // Windows semantics: no AU REALITY → least-loaded REALITY elsewhere, before trying AU AmneziaWG
+        // Windows semantics: no AU REALITY → least-loaded REALITY elsewhere
         assertEquals(1, GhostPlan.pick(l, "AU")?.server?.id); assertEquals("reality", GhostPlan.pick(l, "AU")?.transport)
         // unknown country behaves like that fallback, not like an error
         assertEquals(1, GhostPlan.pick(l, "XX")?.server?.id)
@@ -182,7 +182,7 @@ class GhostPlanTest {
         val l = GhostPlan.parseServers(serversJson)
         assertEquals(1, GhostPlan.pick(l, "", "wireguard")?.server?.id)          // auto: nearest region (DE) before SG, load is only a tiebreak
         assertEquals(1, GhostPlan.pick(l, "DE", "wireguard")?.server?.id)
-        assertNull(GhostPlan.pick(l, "AU", "amneziawg")) // unsupported transport is never faked with plain WireGuard
+        assertEquals(1, GhostPlan.pick(l, "AU", "amneziawg")?.server?.id) // removed mask pref normalizes to auto
         assertEquals(1, GhostPlan.pick(l, "", "reality-direct")?.server?.id)
         assertEquals("reality", GhostPlan.pick(l, "SG", "reality-direct")?.transport)
         assertEquals(3, GhostPlan.pick(l, "SG", "reality-direct")?.server?.id)
@@ -192,7 +192,7 @@ class GhostPlanTest {
 
     @Test fun countriesAndOptions() {
         val cs = GhostPlan.countries(serversJson)
-        assertEquals(listOf("AU" to "Sydney", "DE" to "Berlin", "JP" to "Tokyo", "SG" to "Singapore"), cs)
+        assertEquals(listOf("DE" to "Berlin", "JP" to "Tokyo", "SG" to "Singapore"), cs)
         assertTrue(GhostPlan.countriesOf(null).isEmpty())
         assertTrue(GhostPlan.countriesOf(listOf(GhostPlan.Server(1, 1, "x", "USA", "NYC", listOf("reality")))).isEmpty())
         assertTrue(GhostPlan.countriesOf(listOf(GhostPlan.Server(1, 1, "x", "12", "Nowhere", listOf("reality")))).isEmpty())
@@ -204,8 +204,8 @@ class GhostPlanTest {
         assertEquals("خودکار (پیشنهادی)", dflt[0].title)
 
         val opts = GhostPlan.countryOptions(cs)
-        assertEquals(listOf("", "FAST", "AU", "DE", "JP", "SG"), opts.map { it.id })
-        assertEquals("DE — Berlin", opts[3].title); assertEquals("فقط سرورهای Ghostunnel در DE", opts[3].desc)
+        assertEquals(listOf("", "FAST", "DE", "JP", "SG"), opts.map { it.id })
+        assertEquals("DE — Berlin", opts[2].title); assertEquals("فقط سرورهای Ghostunnel در DE", opts[2].desc)
         assertEquals("FR", GhostPlan.countryOptions(listOf("FR" to "")).last().title)   // no city → bare code
     }
 

@@ -27,9 +27,8 @@ internal static class GhostPlan
 	/// <summary>Transport preference options (ghost.transport); auto = TransportOrder.</summary>
 	internal static readonly Opt[] TransportOptions =
 	{
-		new("auto", "خودکار (پیشنهادی)", "REALITY، بعد WireGuard؛ اولی که وصل شد (AmneziaWG در این نسخه پشتیبانی نمی‌شود)", "REALITY ← WireGuard"),
+		new("auto", "خودکار (پیشنهادی)", "REALITY، بعد WireGuard؛ اولی که وصل شد", "REALITY ← WireGuard"),
 		new("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین", "فقط REALITY (TCP/443)"),
-		new("amneziawg", "فقط AmneziaWG (پشتیبانی نمی‌شود)", "موتور xray این نسخه AmneziaWG ندارد؛ REALITY یا WireGuard را انتخاب کنید", "AmneziaWG در این نسخه نیست"),
 		new("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP", "فقط WireGuard (UDP)"),
 		new(DirectReality, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ فقط دادهٔ تونل مستقیم است و API از واسط می‌رود", "REALITY مستقیم (API از واسط)"),
 	};
@@ -137,15 +136,12 @@ internal static class GhostPlan
 		pref = NormalizeTransport(pref);
 		return pref == "auto" ? TransportOrder.Where(Buildable).ToArray() : pref == DirectReality ? new[] { "reality" } : Buildable(pref) ? new[] { pref } : Array.Empty<string>();
 	}
-	/// <summary>Explicit pref this build cannot turn into a tunnel at all (amneziawg/hysteria2): say so, never fake it with plain WireGuard.</summary>
-	internal static bool TransportUnsupported(string pref) => TransportOrderFor(pref).Length == 0;
 	/// <summary>
 	/// 2026-12-29 (owner item 5): transports this build can turn into an engine config. hysteria2 cannot be built: the bundled Xray-core
 	/// (Windows and Android) has no Hysteria2 outbound, and sing-box here only runs the TUN; so it is never requested from the API (each
 	/// POST /v1/tunnels costs a device slot) — it was asked for and then dropped («پشتیبانی نمی‌شود»), wasting an attempt.
-	/// 2026-12-30 field (mask mode never connects): amneziawg is the same — upstream Xray-core has no AmneziaWG outbound and
-	/// WireGuardOutbound dropped the obfuscation parameters (jc/jmin/jmax/s1/s2/h1-h4), so a plain-WireGuard handshake went to an
-	/// AmneziaWG server and never completed. Until an AWG-capable engine is bundled it is not requested and the UI says so plainly.
+	/// 2026-12-30 owner: the AmneziaWG (mask) option is removed entirely — upstream Xray-core has no AmneziaWG outbound, so it
+	/// could never connect; a stored amneziawg pref normalizes to auto.
 	/// </summary>
 	internal static bool Buildable(string transport) => transport == "reality" || transport == "wireguard";
 	internal const string SignInButton = "ورود به حساب Ghostunnel";
@@ -260,8 +256,8 @@ internal static class GhostPlan
 	// ── سرورها ──
 	/// <summary>LatencyMs: measured connect time when known (API field or GhostNet probe), null = unmeasured. Host: probe target when the API lists one ("" = none).</summary>
 	internal sealed class Server { internal int Id, Load; internal string Name, Cc, City; internal List<string> Transports = new(); internal int? LatencyMs; internal int? ApiLatencyMs; internal string Host = ""; }
-	/// <summary>ترتیب تلاش ما برای شبکهٔ ایران: REALITY (TCP/443) ← Hysteria2 (UDP/443) ← AmneziaWG ← WireGuard.</summary>
-	internal static readonly string[] TransportOrder = { "reality", "hysteria2", "amneziawg", "wireguard" };
+	/// <summary>ترتیب تلاش ما برای شبکهٔ ایران: REALITY (TCP/443) ← Hysteria2 (UDP/443) ← WireGuard.</summary>
+	internal static readonly string[] TransportOrder = { "reality", "hysteria2", "wireguard" };
 	internal static List<Server> ParseServers(string json)
 	{
 		var l = new List<Server>();
@@ -502,7 +498,7 @@ internal static class GhostPlan
 			+ ",\"fingerprint\":" + J(S(re, "fingerprint") ?? "chrome") + ",\"publicKey\":" + J(S(re, "publicKey"))
 			+ ",\"shortId\":" + J(S(re, "shortId") ?? "") + "}}}";
 	}
-	/// <summary>خروجی xray برای WireGuard/AmneziaWG از config پاسخ API + کلید خصوصی دستگاه؛ null = ناقص.</summary>
+	/// <summary>خروجی xray برای WireGuard از config پاسخ API + کلید خصوصی دستگاه؛ null = ناقص.</summary>
 	internal static string WireGuardOutbound(string tunnelJson, string privateKey)
 	{
 		var c = Get(Root(tunnelJson), "config"); var iface = Get(c, "interface"); var peer = Get(c, "peer");

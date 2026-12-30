@@ -25,14 +25,13 @@ object GhostPlan {
 
     /** Transport preference options (ghost.transport); auto = [TRANSPORT_ORDER]. */
     val TRANSPORT_OPTIONS = arrayOf(
-        Opt("auto", "خودکار (پیشنهادی)", "REALITY، بعد AmneziaWG و WireGuard؛ اولی که وصل شد"),
+        Opt("auto", "خودکار (پیشنهادی)", "REALITY، بعد WireGuard؛ اولی که وصل شد"),
         Opt("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین"),
-        Opt("amneziawg", "فقط AmneziaWG (پشتیبانی نمی‌شود)", "موتور xray این نسخه AmneziaWG ندارد؛ REALITY یا WireGuard را انتخاب کنید"),
         Opt("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP"),
         Opt(DIRECT_REALITY, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ فقط دادهٔ تونل مستقیم است و API از واسط می‌رود"))
 
-    /** Attempt order for Iran's network: REALITY (TCP/443) ← Hysteria2 (UDP/443) ← AmneziaWG ← WireGuard. */
-    val TRANSPORT_ORDER = listOf("reality", "hysteria2", "amneziawg", "wireguard")
+    /** Attempt order for Iran's network: REALITY (TCP/443) ← Hysteria2 (UDP/443) ← WireGuard. */
+    val TRANSPORT_ORDER = listOf("reality", "hysteria2", "wireguard")
 
     fun normalizeTransport(v: String?): String {
         val t = (v ?: "").trim().lowercase(Locale.ROOT)
@@ -43,7 +42,7 @@ object GhostPlan {
      * 2026-12-29 (owner item 5, Windows parity): transports this build can turn into an engine config. hysteria2 cannot be built — the
      * bundled Xray-core has no Hysteria2 outbound — so it is never requested from the API (each POST /v1/tunnels costs a device slot).
      */
-    fun buildable(transport: String): Boolean = transport == "reality" || transport == "wireguard" // amneziawg: bundled xray has no AWG outbound; plain-WG handshake to an AWG server never completes (field 2026-12-30)
+    fun buildable(transport: String): Boolean = transport == "reality" || transport == "wireguard" // amneziawg option removed entirely (owner 2026-12-30): no AWG outbound in bundled xray
 
     fun transportOrderFor(pref: String?): List<String> = when (val p = normalizeTransport(pref)) {
         "auto" -> TRANSPORT_ORDER.filter { buildable(it) }

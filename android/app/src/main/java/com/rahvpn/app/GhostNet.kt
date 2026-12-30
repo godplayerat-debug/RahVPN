@@ -328,7 +328,7 @@ object GhostNet {
             fun attempt(pick: GhostPlan.Pick): Attempt {
                 val srv = pick.server; val transport = pick.transport
                 var priv: String? = null; var pub: String? = null
-                if (transport == "wireguard" || transport == "amneziawg") {
+                if (transport == "wireguard") {
                     val kp = newKeyPair(); priv = kp.first; pub = kp.second
                 }
                 val t = call("POST", "/v1/tunnels", tunnelBody(srv.id, transport, pub), tok.access, uplink)
@@ -601,7 +601,7 @@ object GhostNet {
             ",\"publicKey\":" + j(s(re, "publicKey")) + ",\"shortId\":" + j(s(re, "shortId") ?: "") + "}}}"
     }
 
-    /** xray outbound for WireGuard/AmneziaWG from the tunnel response + on-device private key; null = incomplete. */
+    /** xray outbound for WireGuard from the tunnel response + on-device private key; null = incomplete. */
     fun wireGuardOutbound(tunnelJson: String?, privateKey: String?): String? {
         val c = get(root(tunnelJson), "config")
         val iface = get(c, "interface"); val peer = get(c, "peer")
