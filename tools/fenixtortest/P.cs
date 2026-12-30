@@ -997,7 +997,7 @@ namespace Rah
 					&& eng3.Contains("bool failed = false;\n\t\t\twhile (!ct.IsCancellationRequested && !disposed)") && eng3.Contains("await Task.Delay(FenixPlan.RenewWaitMs(failed), ct);")
 					&& eng3.Contains("failed = np == null;") && !eng3.Contains("await Task.Delay(60000, ct);\n\t\t\t\tif (!FenixPlan.RenewDue("));
 				Ok("fenix renew: still swaps the engine (a pass that runs out kills new CONNECTs), stamps the swap, logs the full E184 cause",
-					eng3.Contains("proc?.Dispose(); proc = new Proc(Paths.Engine(exe), args, \"aether-\" + Name); EngineSwapAt = DateTime.UtcNow; }")
+					eng3.Contains("oldFenix?.Dispose(); // outside lock") && eng3.Contains("proc = new Proc(Paths.Engine(exe), args, \"aether-\" + Name); EngineSwapAt = DateTime.UtcNow; }")
 					&& eng3.Contains("(FenixNet.LastErrorDetail != null ? \" (\" + FenixNet.LastErrorDetail + \")\" : \"\")")
 					&& fnet3.Contains("LastErrorDetail = GhostPlan.ExceptionText(e); return (null, FenixPlan.ServerErr);") && fnet3.Contains("LastErrorDetail = null;\n\t\t\tvar (access, code) = await AccessAsync(false, ct, accountId);"));
 				Ok("E301 log names the Ghostunnel intermediate, its engine state and a recent pass swap",
