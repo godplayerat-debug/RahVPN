@@ -771,20 +771,21 @@ namespace Rah
 				&& GhostPlan.ProbeBudgetMs >= GhostPlan.ProbeTimeoutMs && GhostPlan.ProbeBudgetMs <= 5000
 				&& GhostPlan.UplinkProbeTimeoutMs == 4000 && GhostPlan.UplinkWaitBudgetMs == 20000
 				&& GhostPlan.UplinkWaitDelaysMs.Sum() + GhostPlan.UplinkWaitDelaysMs.Length * GhostPlan.UplinkProbeTimeoutMs <= GhostPlan.UplinkWaitBudgetMs);
-			Ok("ghost connect budget: 45 s total cap, attempt allowed strictly inside it, wiring + linked token",
+			Ok("ghost connect budget: 45 s attempt-loop cap only (pre-API phases uncapped, 0800b7a regression), wiring + linked token",
 				GhostPlan.ConnectBudgetMs == 45000 && GhostPlan.ConnectAttemptAllowed(0) && GhostPlan.ConnectAttemptAllowed(44999)
 				&& !GhostPlan.ConnectAttemptAllowed(45000) && !GhostPlan.ConnectAttemptAllowed(70000)
-				&& gnet.Contains("GhostPlan.ConnectAttemptAllowed(connectSw.ElapsedMilliseconds)")
+				&& gnet.Contains("GhostPlan.ConnectAttemptAllowed(loopSw.ElapsedMilliseconds)") && gnet.Contains("WaitUplinkReadyAsync(apiUp, log, ct)") && !gnet.Contains("WaitUplinkReadyAsync(apiUp, log, bct)")
 				&& gnet.Contains("budgetCts.CancelAfter(GhostPlan.ConnectBudgetMs)"));
-			Ok("pinging never wedges: finally clears it unconditionally, gen guard only for UI",
-				Src(root, "src/app/Rah/MainForm.cs").Contains("finally { pinging = false; }"));
+			Ok("pinging never wedges and never overlaps: owner-gen finally",
+				Src(root, "src/app/Rah/MainForm.cs").Contains("finally { if (pingGen == gen) pinging = false; }")
+				&& Src(root, "src/app/Rah/MainForm.cs").Contains("pinging = true; pingGen = gen;"));
 			Ok("ghost probe wait: stops at first hit + grace or budget, never before a measurement on a slow path",
 				!GhostPlan.ProbeWaitDone(0, 3, 3000, -1) && !GhostPlan.ProbeWaitDone(1, 3, 3000, 2900)
 				&& GhostPlan.ProbeWaitDone(1, 3, 3900, 2900) && GhostPlan.ProbeWaitDone(3, 3, 500, 400)
 				&& GhostPlan.ProbeWaitDone(0, 3, GhostPlan.ProbeBudgetMs, -1) && GhostPlan.ProbeWaitDone(0, 0, 0, -1)
 				&& gnet.Contains("GhostPlan.ProbeWaitDone(measured, cands.Count, sw.ElapsedMilliseconds, firstMs)"));
 			Ok("ghost probe wiring: measured before any tunnel, through the tunnel's path, TLS round trip, bounded, title shows ms",
-					gnet.Contains("await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, bct);")
+					gnet.Contains("await ProbeHostsAsync(servers, countryOverride ?? Methods.GhostCountry, pref, tunUp, log, ct);")
 					&& gnet.IndexOf("await ProbeHostsAsync(servers") < gnet.IndexOf("CallAsync(\"POST\", \"/v1/tunnels\"")
 					&& gnet.Contains("GhostPlan.ProbeCandidates(servers, cc, transportPref)") && gnet.Contains("s.Host.Length > 0 && s.LatencyMs == null")
 					&& gnet.Contains("await ssl.AuthenticateAsClientAsync(host);") && gnet.Contains("budget.CancelAfter(GhostPlan.ProbeBudgetMs);")

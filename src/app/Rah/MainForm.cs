@@ -800,10 +800,10 @@ internal sealed class MainForm : Form
 	{
 		int gen = connGen;
 		if (pinging) return;
-		pinging = true;
+		pinging = true; pingGen = gen;
 		int ms;
 		try { ms = await Latency.MeasureAsync(gen, url: PingUrl()); }
-		finally { pinging = false; } // unconditional: a gen change mid-measure must not wedge pinging=true forever (UI guarded below)
+		finally { if (pingGen == gen) pinging = false; } // owner-scoped: no wedge after gen change, no overlap with a newer measure
 		if (gen != connGen || tunnel == null || busy) return;
 		ShowPing(ms);
 		if (latWatch.Sample(ms) is string hl) TelClient.Report(hl, null, -1, ms); // 0.11.7: E317
@@ -811,7 +811,7 @@ internal sealed class MainForm : Form
 	}
 	/// <summary>0.11.6 fix (مورد ۳): روش‌های موتور rah-outline (Outline/اتصال مستقیم/ByeDPI با NAT64 یا Psiphon) با HTTPS.</summary>
 	string PingUrl() => Latency.UrlFor(tunnel?.Active?.Outline == true, tunnel?.Active?.Hybrid == true); // 0.11.6 fix: ترکیبی هم HTTPS
-	bool pinging;
+	bool pinging; int pingGen = -1;
 	void ShowPing(int ms) { pingMs = ms; health.Rtt(ms); stPing.Value = Latency.Format(ms); stPing.Invalidate(); } // 0.11.6: probe timeout follows the tunnel RTT
 
 	/// <summary>

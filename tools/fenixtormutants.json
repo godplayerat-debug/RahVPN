@@ -2197,7 +2197,7 @@
   {
    "name": "pinging-wedged",
    "file": "mf",
-   "find": "finally { pinging = false; }",
+   "find": "finally { if (pingGen == gen) pinging = false; }",
    "replace": "finally { if (gen == connGen) pinging = false; }"
   },
   {
@@ -2209,7 +2209,7 @@
   {
    "name": "ghost-connect-budget-unwired",
    "file": "gnet",
-   "find": "if (!GhostPlan.ConnectAttemptAllowed(connectSw.ElapsedMilliseconds))",
+   "find": "if (!GhostPlan.ConnectAttemptAllowed(loopSw.ElapsedMilliseconds))",
    "replace": "if (false)"
   }
  ]

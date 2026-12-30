@@ -272,7 +272,6 @@ object GhostNet {
      * log. Blocking network work.
      */
     fun connectConfig(ctx: Context, uplinkPort: Int, port: Int = PORT, countryOverride: String? = null): String? {
-        val connectStart = System.currentTimeMillis()
         lastErrorCode = null; lastError = null
         val pref = transport(ctx)
         val uplink = GhostPlan.apiUplinkFor(pref, uplinkPort)       // API: intermediate when available
@@ -358,6 +357,7 @@ object GhostNet {
             }
 
             // items 5 / 7: next untried (server, transport), servers that failed this session last (was: the same pair up to 4 times)
+            val connectStart = System.currentTimeMillis() // budget caps attempt loop only, not pre-API phases (0800b7a regression)
             val tried = HashSet<String>()
             val now = nowSec(); lastServerId = 0
             repeat(4) {

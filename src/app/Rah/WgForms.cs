@@ -89,7 +89,7 @@ internal sealed class WgSiteForm : Form
 			{
 				if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; } // Google/Apple block embedded views; no UA spoofing
 				if (WgConfig.OfficialUrl(src, e.Uri)) return;
-				e.Cancel = true; External(e.Uri);
+				e.Cancel = true; log?.Invoke(src.Title + ": ناوبری به میزبان غیررسمی در مرورگر خارجی باز شد (" + (Uri.TryCreate(e.Uri, UriKind.Absolute, out var bu) ? bu.Host : "?") + ")"); External(e.Uri);
 			};
 			cw.NewWindowRequested += (o, e) =>
 			{
@@ -124,6 +124,7 @@ internal sealed class WgSiteForm : Form
 		string name = Path.GetFileName(e.ResultFilePath ?? "") ?? "";
 		if (!WgConfig.DownloadSizeOk(op.TotalBytesToReceive)) { e.Cancel = true; Say("این فایل کانفیگ WireGuard نیست (بزرگ‌تر از ۲۵۶ کیلوبایت)"); return; }
 		Say("دانلود کانفیگ شروع شد؛ خودش گرفته و ذخیره می‌شود…");
+		log?.Invoke(src.Title + ": دانلود کانفیگ در پنجرهٔ سایت رسمی شروع شد (" + name + ")");
 		Directory.CreateDirectory(WgStore.Dir);
 		string tmp = Path.Combine(WgStore.Dir, "dl-" + Guid.NewGuid().ToString("N") + ".conf");
 		e.ResultFilePath = tmp; e.Handled = true; // no download bar, no copy in the user's Downloads folder
@@ -132,16 +133,16 @@ internal sealed class WgSiteForm : Form
 			if (op.State == CoreWebView2DownloadState.InProgress) return;
 			try
 			{
-				if (op.State != CoreWebView2DownloadState.Completed) { Say("دانلود کانفیگ کامل نشد (" + op.InterruptReason + ")"); return; }
+				if (op.State != CoreWebView2DownloadState.Completed) { Say("دانلود کانفیگ کامل نشد (" + op.InterruptReason + ")"); log?.Invoke(src.Title + ": دانلود کانفیگ کامل نشد (" + op.InterruptReason + ")"); return; }
 				var fi = new FileInfo(tmp);
-				if (!fi.Exists || !WgConfig.ImportSizeOk(fi.Length)) { Say("این فایل کانفیگ WireGuard نیست"); return; }
+				if (!fi.Exists || !WgConfig.ImportSizeOk(fi.Length)) { Say("این فایل کانفیگ WireGuard نیست"); log?.Invoke(src.Title + ": فایل دانلودشده کانفیگ معتبر نبود (حجم " + (fi.Exists ? fi.Length : 0) + ")"); return; }
 				var imp = new WgConfig.Import(File.ReadAllText(tmp, Encoding.UTF8), name, fetchedAtSec: WgStore.Now);
 				int n = WgStore.Add(src, new[] { imp });
 				string line = WgConfig.ImportedText(src, n, n < 0 ? WgConfig.FirstProblem(src, new[] { imp }) : null);
-				Say(line); imported?.Invoke(n, line);
+				Say(line); log?.Invoke(line); imported?.Invoke(n, line);
 				if (n >= 0) Close(); // item 2: config captured → back to the app by itself, ready to connect
 			}
-			catch (Exception ex) { Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); }
+			catch (Exception ex) { Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); log?.Invoke(src.Title + ": کانفیگ ذخیره نشد: " + ex.GetType().Name); }
 			finally { try { File.Delete(tmp); } catch { } }
 		};
 	}
