@@ -119,11 +119,16 @@ internal static class FreeConfigScan
 		string cc = FreeConfig.Country(country);
 		// ── lists ──
 		var files = FreeConfig.FilesFor(cc);
-		var fetched = await Task.WhenAll(files.Select(f => FetchAsync(io, f, b.FetchMs, ct))).ConfigureAwait(false);
-		// «خودکار» also fetches the global sources (Epodonios Sub1 + TGParse mixed); a chosen country keeps its own list only
-		var globals = cc == ""
-			? await Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))).ConfigureAwait(false)
-			: Array.Empty<(string Text, string Source)>();
+		// axis3: «خودکار» starts the global sources (Epodonios Sub1 + TGParse mixed) with the country lists, not after
+		// them (one fetch wait, not two); a chosen country keeps its own list, globals only as a zero-list fallback
+		// (today that case is a certain E130; the exact exit-country check in stage 2 still applies to global configs)
+		var countryTask = Task.WhenAll(files.Select(f => FetchAsync(io, f, b.FetchMs, ct)));
+		var globalTask = cc == "" ? Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))) : null;
+		var fetched = await countryTask.ConfigureAwait(false);
+		var globals = globalTask != null ? await globalTask.ConfigureAwait(false)
+			: cc == "" || fetched.All(f => FreeConfig.ParseAll(f.Text).Count == 0)
+				? await Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))).ConfigureAwait(false)
+				: Array.Empty<(string Text, string Source)>();
 		// batch 1 (Android parity): lists in the fixed file order, sampled round-robin (FreeConfig.Interleave) — network arrival order never decides;
 		// global lists join weighted 3:1 (FreeConfig.MergeWeighted), never flooding the country pool
 		var links = FreeConfig.MergeWeighted(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(),

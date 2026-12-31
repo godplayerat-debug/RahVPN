@@ -112,6 +112,12 @@ namespace Rah
 			Ok("insecure=0 / allowInsecure=0 → certificate checked", !x.GetProperty("tlsSettings").TryGetProperty("allowInsecure", out _));
 			var ins = Ob(FreeConfig.Parse(Xhttp.Replace("allowInsecure=0", "allowInsecure=1"))).GetProperty("streamSettings").GetProperty("tlsSettings");
 			Ok("allowInsecure=1 kept", ins.TryGetProperty("allowInsecure", out var ai) && ai.GetBoolean());
+			var insTrue = Ob(FreeConfig.Parse(Xhttp.Replace("allowInsecure=0", "allowInsecure=true"))).GetProperty("streamSettings").GetProperty("tlsSettings");
+			Ok("axis3 allowInsecure=true kept", insTrue.TryGetProperty("allowInsecure", out var ait) && ait.GetBoolean());
+			var badOpt = Ob(FreeConfig.Parse("vless://u@1.2.3.4:443?type=xhttp&mode=banana&security=tls&sni=x.example&fp=banana&alpn=foo,h2")).GetProperty("streamSettings");
+			Ok("axis3 invalid fp/alpn/xhttp-mode sanitized, link kept (one bad optional field must not poison the scan xray)", badOpt.GetProperty("xhttpSettings").GetProperty("mode").GetString() == "auto" && !badOpt.GetProperty("tlsSettings").TryGetProperty("fingerprint", out _) && badOpt.GetProperty("tlsSettings").GetProperty("alpn").EnumerateArray().Select(a => a.GetString()).SequenceEqual(new[] { "h2" }));
+			var badVmess = Ob(FreeConfig.Parse("vmess://" + B64("{\"add\":\"5.5.5.5\",\"port\":\"8080\",\"id\":\"id-1\",\"aid\":\"-3\",\"scy\":\"banana\",\"net\":\"tcp\",\"type\":\"none\",\"tls\":\" tls \",\"sni\":\"vs.example\"}")));
+			Ok("axis3 vmess scy/aid/tls sanitized", badVmess.GetProperty("settings").GetProperty("vnext")[0].GetProperty("users")[0].GetProperty("security").GetString() == "auto" && badVmess.GetProperty("settings").GetProperty("vnext")[0].GetProperty("users")[0].GetProperty("alterId").GetInt32() == 0 && badVmess.GetProperty("streamSettings").GetProperty("security").GetString() == "tls");
 			var g = Ob(FreeConfig.Parse(Grpc)).GetProperty("streamSettings");
 			Ok("vless grpc: serviceName + multiMode", g.GetProperty("network").GetString() == "grpc" && g.GetProperty("grpcSettings").GetProperty("serviceName").GetString() == "svc" && g.GetProperty("grpcSettings").GetProperty("multiMode").GetBoolean());
 
@@ -148,6 +154,8 @@ namespace Rah
 			var all = FreeConfig.ParseAll(text);
 			Ok("ParseAll: supported, de-duplicated, file order", all.Count == 2 && all[0].Proto == "vless" && all[1].Proto == "trojan", all.Count.ToString());
 			Ok("ParseAll: whole-base64 subscription decoded", FreeConfig.ParseAll(B64(Reality + "\n" + Trojan)).Count == 2);
+			var chunk = B64(Reality); chunk = chunk.Insert(20, " \t");
+			Ok("axis3 ParseAll: mixed plain + base64 chunk (whitespace inside base64) decoded", FreeConfig.ParseAll(Trojan + "\n" + chunk).Count == 2 && FreeConfig.ParseAll(chunk).Count == 1);
 			Ok("all sample shapes parse", Samples().All(l => l != null), string.Join(",", Samples().Select(l => l == null ? "null" : l.Proto)));
 		}
 
@@ -186,6 +194,12 @@ namespace Rah
 					&& FreeConfig.Interleave(new List<List<FreeConfig.Link>> { nl, fi }, int.MaxValue).Count == 6);
 			}
 			{
+				var a = new List<FreeConfig.Link> { FreeConfig.Parse("vless://a@same.example:443"), FreeConfig.Parse("vless://a2@a2.example:443") };
+				var b = new List<FreeConfig.Link> { FreeConfig.Parse("trojan://b@same.example:443"), FreeConfig.Parse("vless://b2@b2.example:443") };
+				var p2 = FreeConfig.Interleave(new List<List<FreeConfig.Link>> { a, b }, 2);
+				Ok("axis3 interleave: a duplicate host:port refills from the same country in the same round (equal slots)", p2.Count == 2 && p2[0] == a[0] && p2[1] == b[1], string.Join(",", p2.Select(l => l.Host)));
+			}
+			{
 				List<FreeConfig.Link> Ls2(string tag, int n) => Enumerable.Range(0, n).Select(i => FreeConfig.Parse("vless://u@" + tag + i + ".example:443")).ToList();
 				var country = new List<List<FreeConfig.Link>> { Ls2("c", 30) };
 				var global = new List<List<FreeConfig.Link>> { Ls2("g", 30) };
@@ -203,7 +217,7 @@ namespace Rah
 					FreeConfig.GlobalSources.Length == 2
 					&& FreeConfig.GlobalSources[0].Urls[0].Contains("Ebylavista/v2ray-configs/main/Sub1.txt")
 					&& FreeConfig.GlobalSources[1].Urls[0].Contains("Surfboardv2ray/TGParse/main/splitted/mixed")
-					&& FreeConfig.GlobalSources.All(g => g.Urls.Length >= 3 && g.Urls.Any(u => u.Contains("jsdelivr")))
+					&& FreeConfig.GlobalSources.All(g => g.Urls.Length == 4 && g.Urls.Any(u => u.Contains("gcore.jsdelivr.net")))
 					&& FreeConfig.ListSizeOk(FreeConfig.MaxListBytes) && !FreeConfig.ListSizeOk(FreeConfig.MaxListBytes + 1)
 					&& !FreeConfig.ListSizeOk(0) && FreeConfig.MaxListBytes == 3_000_000);
 			}
@@ -382,6 +396,24 @@ namespace Rah
 				foreach (var file in FreeConfig.FilesFor("")) { f.Bodies[FreeConfig.Urls(file)[0]] = Line(file + ".x"); f.Hosts[file + ".x"] = new Srv { Loc = "NL" }; }
 				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "", B(4000, true, FreeConfig.FilesFor("").Length), CancellationToken.None);
 				Ok("«خودکار»: every listed country's file fetched and merged", o.Parsed == FreeConfig.FilesFor("").Length && o.Verified == o.Parsed, $"{o.Parsed}/{o.Verified}");
+			}
+			// axis3: chosen country with no list at all falls back to the global sources (exact exit still checked); with a list, globals are not fetched
+			{
+				var f = new Fake(); f.Bodies[FreeConfig.GlobalSources[0].Urls[0]] = Line("g.de"); f.Hosts["g.de"] = new Srv { Loc = "DE" };
+				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "DE", B(4000), CancellationToken.None);
+				Ok("axis3 chosen country, no list → global fallback connects with the chosen exit", o.Ranked.Count == 1 && o.Ranked[0].Host == "g.de" && o.ExitLoc == "DE", o.Why ?? "");
+				var f2 = new Fake(); f2.Bodies[de] = Line("a.de"); f2.Hosts["a.de"] = new Srv();
+				await FreeConfigScan.RunAsync(f2.Io(Dir()), "DE", B(4000), CancellationToken.None);
+				Ok("axis3 chosen country with a list → global sources not fetched", !f2.Gets.Any(u => u.Contains("Ebylavista") || u.Contains("TGParse")));
+			}
+			// axis3: «خودکار» country + global lists fetch at once, not one fetch budget after the other
+			{
+				var f = new Fake { GetDelayMs = 900 };
+				foreach (var file in FreeConfig.FilesFor("")) { f.Bodies[FreeConfig.Urls(file)[0]] = Line(file + ".x"); f.Hosts[file + ".x"] = new Srv { Loc = "NL" }; }
+				foreach (var g in FreeConfig.GlobalSources) { f.Bodies[g.Urls[0]] = Line(g.Id + ".x"); f.Hosts[g.Id + ".x"] = new Srv { Loc = "NL" }; }
+				var sw = Stopwatch.StartNew();
+				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "", B(6000, true, 68), CancellationToken.None);
+				Ok("axis3 «خودکار»: global lists fetched with the country lists (one fetch wait)", o.Parsed == 68 && sw.ElapsedMilliseconds < 1600, $"{sw.ElapsedMilliseconds} ms, parsed {o.Parsed}");
 			}
 			// batch 1: «خودکار» pool is round-robin across the 66 lists — the first list (US, PoolCap + 10 configs) no longer fills the pool alone
 			{

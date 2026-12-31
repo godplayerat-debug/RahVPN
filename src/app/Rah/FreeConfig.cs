@@ -78,15 +78,23 @@ internal static class FreeConfig
 		var r = new List<Link>();
 		if (cap <= 0 || lists == null) return r;
 		var seen = new HashSet<string>(); var seenHostPort = new HashSet<string>();
-		for (int i = 0; r.Count < cap; i++)
+		// axis3: a cursor per list — a duplicate (key / host:port already taken by an earlier country) refills from the
+		// same list in the same round instead of eating that country's round-robin slot
+		var at = new int[lists.Count];
+		while (r.Count < cap)
 		{
 			bool any = false;
-			foreach (var l in lists)
+			for (int i = 0; i < lists.Count; i++)
 			{
-				if (l == null || i >= l.Count) continue;
-				any = true;
-				// Android parity: one server under several configs/names takes one pool slot (host:port dedupe)
-				if (seen.Add(l[i].Key) && seenHostPort.Add(l[i].Host.ToLowerInvariant() + ":" + l[i].Port)) { r.Add(l[i]); if (r.Count >= cap) return r; }
+				var l = lists[i]; if (l == null) continue;
+				while (at[i] < l.Count)
+				{
+					any = true;
+					var link = l[at[i]++];
+					// Android parity: one server under several configs/names takes one pool slot (host:port dedupe)
+					if (seen.Add(link.Key) && seenHostPort.Add(link.Host.ToLowerInvariant() + ":" + link.Port)) { r.Add(link); break; }
+				}
+				if (r.Count >= cap) return r;
 			}
 			if (!any) break;
 		}
@@ -108,11 +116,13 @@ internal static class FreeConfig
 		("global-epodonios", new[] {
 			"https://raw.githubusercontent.com/Ebylavista/v2ray-configs/main/Sub1.txt",
 			"https://cdn.jsdelivr.net/gh/Ebylavista/v2ray-configs@main/Sub1.txt",
-			"https://fastly.jsdelivr.net/gh/Ebylavista/v2ray-configs@main/Sub1.txt" }),
+			"https://fastly.jsdelivr.net/gh/Ebylavista/v2ray-configs@main/Sub1.txt",
+			"https://gcore.jsdelivr.net/gh/Ebylavista/v2ray-configs@main/Sub1.txt" }),
 		("global-tgparse", new[] {
 			"https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/mixed",
 			"https://cdn.jsdelivr.net/gh/Surfboardv2ray/TGParse@main/splitted/mixed",
-			"https://fastly.jsdelivr.net/gh/Surfboardv2ray/TGParse@main/splitted/mixed" }),
+			"https://fastly.jsdelivr.net/gh/Surfboardv2ray/TGParse@main/splitted/mixed",
+			"https://gcore.jsdelivr.net/gh/Surfboardv2ray/TGParse@main/splitted/mixed" }),
 	};
 
 	/// <summary>
@@ -206,11 +216,14 @@ internal static class FreeConfig
 		if (string.IsNullOrEmpty(text)) return r;
 		var t = text.Trim();
 		// a whole base64 subscription (common format) → decode first
-		if (!t.Contains("://") && TryB64(t.Replace("\r", "").Replace("\n", "")) is string dec && dec.Contains("://")) text = dec;
+		if (!t.Contains("://") && TryB64(string.Concat(t.Where(ch => !char.IsWhiteSpace(ch)))) is string dec && dec.Contains("://")) text = dec;
 		foreach (var raw in text.Split('\n'))
 		{
 			var l = Parse(raw);
 			if (l != null && seen.Add(l.Key)) r.Add(l);
+			// axis3: a mixed list (plain links + a base64 chunk, whitespace inside the base64) — decode the chunk too
+			else if (l == null && !raw.Contains("://") && TryB64(string.Concat(raw.Where(ch => !char.IsWhiteSpace(ch)))) is string sub && sub.Contains("://"))
+				foreach (var x in ParseAll(sub)) if (seen.Add(x.Key)) r.Add(x);
 		}
 		return r;
 	}
@@ -272,9 +285,10 @@ internal static class FreeConfig
 		string sec = G(p, "security", proto == "trojan" ? "tls" : "none").ToLowerInvariant();
 		if (sec != "none" && sec != "tls" && sec != "reality") return null;
 		if (proto == "vless" && G(p, "encryption", "none") != "none") return null; // VLESS encryption (ML-KEM) not in this Xray build
+		string ins = G(p, "allowInsecure", G(p, "insecure", "0"));
 		var stream = Stream(G(p, "type", "tcp"), G(p, "path", ""), G(p, "host", ""), G(p, "serviceName", ""), G(p, "mode", ""), G(p, "headerType", ""),
 			sec, G(p, "sni", G(p, "peer", "")), G(p, "fp", ""), G(p, "alpn", ""), G(p, "pbk", ""), G(p, "sid", ""), G(p, "spx", ""),
-			G(p, "allowInsecure", G(p, "insecure", "0")) == "1", host, out string sni);
+			ins == "1" || ins.Equals("true", StringComparison.OrdinalIgnoreCase), host, out string sni);
 		if (stream == null) return null;
 		string flow = G(p, "flow", "");
 		if (flow != "" && flow != "xtls-rprx-vision" && flow != "xtls-rprx-vision-udp443") return null;
@@ -294,12 +308,12 @@ internal static class FreeConfig
 		if (d == null) return null;
 		string host = G(d, "add", ""), id = G(d, "id", "");
 		if (!int.TryParse(G(d, "port", ""), NumberStyles.None, CultureInfo.InvariantCulture, out int port) || host == "" || id == "") return null;
-		string tls = G(d, "tls", "").ToLowerInvariant(); string sec = tls == "tls" ? "tls" : tls == "reality" ? "reality" : "none";
+		string tls = G(d, "tls", "").Trim().ToLowerInvariant(); string sec = tls == "tls" ? "tls" : tls == "reality" ? "reality" : "none";
 		var stream = Stream(G(d, "net", "tcp"), G(d, "path", ""), G(d, "host", ""), G(d, "path", ""), G(d, "mode", ""), G(d, "type", ""),
 			sec, G(d, "sni", ""), G(d, "fp", ""), G(d, "alpn", ""), G(d, "pbk", ""), G(d, "sid", ""), G(d, "spx", ""), false, host, out string sni);
 		if (stream == null) return null;
-		int.TryParse(G(d, "aid", "0"), out int aid);
-		string scy = G(d, "scy", "auto"); if (scy == "") scy = "auto";
+		int.TryParse(G(d, "aid", "0"), out int aid); if (aid < 0) aid = 0;
+		string scy = G(d, "scy", "auto").Trim().ToLowerInvariant(); if (!new[] { "auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero" }.Contains(scy)) scy = "auto";
 		return new Link { Proto = "vmess", Host = host, Port = port, Name = G(d, "ps", ""), TlsSni = sni,
 			Outbound = "{\"protocol\":\"vmess\",\"settings\":{\"vnext\":[{\"address\":" + J(host) + ",\"port\":" + port + ",\"users\":[{\"id\":" + J(id)
 				+ ",\"alterId\":" + aid + ",\"security\":" + J(scy) + "}]}]},\"streamSettings\":" + stream + ",\"tag\":\"TAG\"}" };
@@ -338,6 +352,13 @@ internal static class FreeConfig
 		tlsSni = null;
 		net = (net ?? "tcp").ToLowerInvariant(); if (net == "" || net == "raw") net = "tcp";
 		if (net == "splithttp") net = "xhttp";
+		// axis3: sanitize optional fields instead of passing them through — one invalid fp/alpn/mode in the shared
+		// stage-2 scan config must not be able to poison the whole xray; the link itself is kept
+		mode = (mode ?? "").Trim().ToLowerInvariant(); if (net == "xhttp" && mode != "auto" && mode != "packet-up" && mode != "stream-up" && mode != "stream-one") mode = "auto";
+		fp = (fp ?? "").Trim().ToLowerInvariant();
+		string[] fps = { "chrome", "firefox", "safari", "ios", "android", "edge", "360", "qq", "random", "randomized", "chrome_psk", "chrome_psk_shuffle", "chrome_padding_psk_shuffle", "chrome_pq", "chrome_pq_psk" };
+		if (!fps.Contains(fp)) fp = "";
+		alpn = string.Join(",", (alpn ?? "").Split(',').Select(a => a.Trim().ToLowerInvariant()).Where(a => a == "h2" || a == "http/1.1" || a == "h3"));
 		var sb = new StringBuilder("{\"network\":\"" + net + "\"");
 		switch (net)
 		{
