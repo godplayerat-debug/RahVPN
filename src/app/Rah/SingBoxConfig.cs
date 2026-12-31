@@ -291,7 +291,7 @@ internal static class SingBoxConfig
   "route": {
     "rules": [
       {{sniff}},
-      { "type": "logical", "mode": "and", "rules": [{ {{procs}}, "network": "tcp", "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },
+      { "type": "logical", "mode": "and", "rules": [{ {{procs}}, "network": ["tcp", "udp"], "port": 53 }, { "ip_is_private": true, "invert": true }], "outbound": "direct" },
       { "protocol": "dns", "port": 53, "action": "hijack-dns" },
       { {{procs}}, "outbound": "direct" },
       { "process_name": [{{self}}], "outbound": "proxy" },

@@ -116,7 +116,12 @@ mut fenix-success-no-state "$OS" 's/return "code" in params \&\& "state" in para
 WS=android/app/src/main/java/com/rahvpn/app/WgStore.kt
 mut wgstore-corrupt-overwritten "$WS" 's/if (old == null)/if (false)/' 'if (false) { lastStoreError' WgStoreTest
 mut blob-capture-oversize-ok "$OS" 's/text.toByteArray(Charsets.UTF_8).size > ModeUiPlan.MAX_IMPORT_BYTES/false/' 'if (text.isEmpty() || false) return null' OfficialSitePlanTest
-mut download-any-file "$OS" 's/if (!name.endsWith(".conf")) return false/if (false) return false/' 'if (false) return false' OfficialSitePlanTest
+mut download-gate-any-host "$OS" 's/site.source != null && allowed(site, url)/site.source != null/' 'site.source != null' OfficialSitePlanTest
+mut download-gate-name-back "$OS" 's/site.source != null && allowed(site, url)/site.source != null \&\& allowed(site, url) \&\& (url ?: "").endsWith(".conf")/' 'endsWith(".conf")' OfficialSitePlanTest
+mut site-generator-url-old "$OS" 's|https://windscribe.com/myaccount/config-generator#wireguard|https://windscribe.com/getconfig/wireguard|' 'getconfig/wireguard' OfficialSitePlanTest
+mut blob-poll-clears-capture "$OS" 's/const val BLOB_POLL_JS = "(\(\(\)=>{const v=window.__rahWgConf/const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf=null;window.__rahWgConf/' '__rahWgConf=null;window.__rahWgConf' OfficialSitePlanTest
+mut blob-hook-no-fetch-fallback "$OS" 's/else fetch(href)/else miss("x"); \/\/ fetch(href)/' 'miss("x"); // fetch(href)' OfficialSitePlanTest
+mut blob-hook-no-detached "$OS" 's/HTMLAnchorElement.prototype.click = function/HTMLAnchorElement.prototype.click0 = function/' 'prototype.click0' OfficialSitePlanTest
 mut link-nodata-one-fail "$P" 's/if (it >= 2) Link.NoData/if (it >= 1) Link.NoData/' 'if (it >= 1) Link.NoData' PlanTest
 mut link-nodata-never "$P" 's/if (it >= 2) Link.NoData/if (it >= 99) Link.NoData/' 'if (it >= 99) Link.NoData' PlanTest
 mut tun-proof-socks-ok "$P" 's/traceAccepted && (viaVpnNetwork || !netTrace)/traceAccepted \/*mut*\//' 'traceAccepted /*mut*/' PlanTest
@@ -150,7 +155,9 @@ mut foreign-bypass-accepted "$P" 's/foreign \&\& !foreignExitIp.isNullOrEmpty() 
 mut foreign-bypass-own-exit-rejected "$P" 's/foreign \&\& !foreignExitIp.isNullOrEmpty()/!foreignExitIp.isNullOrEmpty()/' '!foreignExitIp.isNullOrEmpty() && traceIp == foreignExitIp -> false' PlanTest
 # 2026-12-30 item 2: automatic Proton/Windscribe config, no manual import section
 mut site-ready-not-ready "$OS" 's/کانفیگ آمادهٔ اتصال است/کانفیگ ذخیره شده است/' 'کانفیگ ذخیره شده است' OfficialSitePlanTest
-mut site-failed-manual "$OS" 's/دوباره دانلود را بزنید/فایل را دستی وارد کنید/' 'دستی وارد کنید' OfficialSitePlanTest
+mut site-failed-manual "$OS" 's/اول «Create\/ساخت» و بعد «Download\/دانلود» را بزنید/فایل را دستی وارد کنید/' 'دستی وارد کنید' OfficialSitePlanTest
+mut ghost-fallthrough-never "$G" 's/fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = code == API_DOWN && !cancelled/fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = false/' 'fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = false' GhostPlanTest
+mut ghost-probe-stage-generic "$G" 's/"timeout" -> "مهلت تمام شد (blackhole)"/"timeout" -> "مهلت تمام شد"/' '"timeout" -> "مهلت تمام شد"' GhostPlanTest
 mut site-windscribe-free-promised "$OS" 's/فقط برای حساب پولی است/برای همهٔ حساب‌ها است/' 'برای همهٔ حساب‌ها است' OfficialSitePlanTest
 mut winds-free-route-always-install "$OS" 's/if (installed) WindsFreeRoute.OpenOfficialApp else WindsFreeRoute.InstallOfficialApp/WindsFreeRoute.InstallOfficialApp \/*mut*\//' 'WindsFreeRoute.InstallOfficialApp /*mut*/' OfficialSitePlanTest
 mut winds-free-package-wrong "$OS" 's/com.windscribe.vpn/com.windscribe.free/' 'com.windscribe.free' OfficialSitePlanTest

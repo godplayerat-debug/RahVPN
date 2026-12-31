@@ -977,11 +977,38 @@ namespace Rah
 					&& form.Contains("(\"Windscribe\", 11), (\"Proton\", 12)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
 					&& form.Contains("wgFreeShown = ws == WgConfig.Source.Windscribe;") && form.Contains("WgConfig.WindscribeFree.RouteFor(exe)") && form.Contains("WgConfig.WindscribeFree.DownloadUrl") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, only blob-download hook injected / no private API / no spoofed header",
-					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("if (n >= 0) { _imported = true; Close(); }") && wforms.Contains("cw.WebMessageReceived += OnWebMessage;") && wforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs)") && wforms.Contains("wg dl start") && wforms.Contains("wg blob capture") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("مرورگر خارجی") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
+					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("if (n > 0) Close();") && wforms.Contains("bool ClaimImport() { if (_imported) return false; _imported = true; return true; }") && wforms.Contains("cw.WebMessageReceived += OnWebMessage;") && wforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs)") && wforms.Contains("wg dl start") && wforms.Contains("wg blob capture") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("مرورگر خارجی") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
 					&& wforms.Contains("cw.Settings.IsPasswordAutosaveEnabled = false; ") && wforms.Contains("cw.Navigate(src.GeneratorUrl);")
-					&& new[] { wforms, wstore, wcfg }.All(t => !t.Contains("ExecuteScriptAsync")  && !t.Contains("UserAgent") && !t.Contains("HttpClient")
+					&& wforms.Contains("fetch(href).then(r => r.text())") && wforms.Contains("blob-map-miss-fetch-failed") && wforms.Contains("HTMLAnchorElement.prototype.click") && wforms.Contains("atob(body)") && wforms.Contains("CaptureDataUri(e.Uri)") && wforms.Contains("CaptureBlobUri(cw, e.Uri)") && wforms.Contains("ناوبری سایت رسمی تمام شد host=") && wforms.Contains("پنجرهٔ سایت رسمی از قبل باز بود") && wforms.Contains("FormWindowState.Minimized") && wforms.Contains("wg blob miss reason=") && wforms.Contains("دانلود لغو شد؛ حجم شناخته‌شده") && wforms.Contains("if (!ClaimImport()) { e.Cancel = true;")
+					&& new[] { wstore, wcfg }.All(t => !t.Contains("ExecuteScriptAsync")) && !wforms.Contains("ExecuteScriptAsync(\"1\")") && wforms.Contains("new-window-blob-fetch-failed")
+					&& new[] { wforms, wstore, wcfg }.All(t => !t.Contains("UserAgent") && !t.Contains("HttpClient")
 						&& !t.Contains("WebResourceRequested") && !t.Contains("/api/") && !t.Contains("api.windscribe") && !t.Contains("api.protonvpn") && !t.Contains("SRPAuth")));
 				Ok("wg configs DPAPI at rest, never plain", wstore.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(WgConfig.EncodeImports(imports)), Entropy, DataProtectionScope.CurrentUser)") && !wstore.Contains("File.WriteAllText"));
+				Ok("wg field: Create-then-Download hint everywhere, store -2 distinct from -1, extension/registry pure helpers",
+					WgConfig.CreateDownloadHint.Contains("Create") && WgConfig.CreateDownloadHint.Contains("Download")
+					&& WgConfig.SiteSteps(Pv).Contains(WgConfig.CreateDownloadHint) && WgConfig.SiteSteps(W).Contains(WgConfig.CreateDownloadHint)
+					&& WgConfig.ImportedText(Pv, -2).Contains("خراب") && WgConfig.ImportedText(Pv, -2) != WgConfig.ImportedText(Pv, -1)
+					&& WgConfig.ImportedText(W, -1).Contains(WgConfig.CreateDownloadHint)
+					&& WgConfig.WindscribeFree.ExtensionButton.Contains("افزونه") && WgConfig.WindscribeFree.ExtensionDesc.Contains("فقط همان مرورگر")
+					&& WgConfig.WindscribeFree.ExtraCandidatePaths(@"C:\Users\u\AppData\Local", @"C:\ProgramData")
+						.SequenceEqual(new[] { @"C:\Users\u\AppData\Local\Programs\Windscribe\Windscribe.exe", @"C:\ProgramData\Windscribe\Windscribe.exe" })
+					&& WgConfig.WindscribeFree.RegistryExeClean("\"C:\\Program Files\\Windscribe\\Windscribe.exe\" --flag") == @"C:\Program Files\Windscribe\Windscribe.exe"
+					&& WgConfig.WindscribeFree.RegistryExeClean(@"C:\Program Files\Windscribe\Windscribe.exe") == @"C:\Program Files\Windscribe\Windscribe.exe"
+					&& WgConfig.WindscribeFree.RegistryExeClean(@"C:\x\evil.dll") == null && WgConfig.WindscribeFree.RegistryExeClean("") == null
+					&& WgConfig.WindscribeFree.RegistryExeClean(null) == null && WgConfig.WindscribeFree.RegistryExeClean("Windscribe.exe") == null);
+				Ok("wg field wiring: extension button wired, registry App Paths, disconnect-confirm parity, route logs",
+					form.Contains("wgExt.Click += (s, e) => WgOpenExtension();") && form.Contains("WgConfig.WindscribeFree.ChromeExtensionUrl")
+					&& form.Contains(@"App Paths\Windscribe.exe") && form.Contains("WgConfig.WindscribeFree.RegistryExeClean")
+					&& form.Contains("WgConfig.WindscribeFree.ExtraCandidatePaths") && form.Contains("await DisconnectAsync();")
+					&& form.Contains("Windscribe رایگان: صفحهٔ افزونهٔ رسمی مرورگر باز شد") && form.Contains("Windscribe رایگان: برنامهٔ رسمی باز شد") && form.Contains("باز کردن برنامهٔ رسمی لغو شد؛ اتصال راه ماند"));
+				Ok("ghost field: fixed-uplink E191 falls through once, probe stages named",
+					GhostPlan.FallThroughFixedUplink(GhostPlan.ApiDown, false) && !GhostPlan.FallThroughFixedUplink(GhostPlan.ApiDown, true)
+					&& !GhostPlan.FallThroughFixedUplink(GhostPlan.Quota, false) && !GhostPlan.FallThroughFixedUplink(GhostPlan.TransportDown, false)
+					&& !GhostPlan.FallThroughFixedUplink(null, false)
+					&& GhostPlan.ProbeStageText("socks").Contains("SOCKS") && GhostPlan.ProbeStageText("timeout").Contains("blackhole")
+					&& GhostPlan.ProbeStageText("reset").Contains("reset") && GhostPlan.ProbeStageText("tls").Contains("TLS")
+					&& eng.Contains("GhostPlan.FallThroughFixedUplink(fcode, ct.IsCancellationRequested)")
+					&& eng.Contains("یک بار به مسابقهٔ واسط‌ها"));
 				Ok("wg package: WebView2 SDK + loader + licence shipped and checked", proj.Contains("<PackageReference Include=\"Microsoft.Web.WebView2\" Version=\"1.0.4443.33\" />")
 					&& wf.Contains("Copy-Item Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll -Destination pkg") && wf.Contains("'runtimes/win-x64/native/WebView2Loader.dll'")
 					&& wf.Contains("Copy-Item src/app/bin/Release/net48/runtimes/win-x64/native/WebView2Loader.dll runtimes/win-x64/native/ -Force"));

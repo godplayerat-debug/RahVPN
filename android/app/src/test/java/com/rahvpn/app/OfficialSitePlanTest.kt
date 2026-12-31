@@ -21,8 +21,9 @@ class OfficialSitePlanTest {
         assertEquals(veilora, OfficialSitePlan.Site.of("veilora"))
         assertEquals("https://my.veilora.net/", veilora.startUrl)
         assertEquals(null, veilora.source)
-        assertTrue(proton.startUrl!!.startsWith("https://account.protonvpn.com/"))
-        assertTrue(winds.startUrl!!.startsWith("https://windscribe.com/"))
+        // Windows GeneratorUrl parity (shared generator URLs, both platforms)
+        assertEquals("https://account.protonvpn.com/downloads#wireguard-configuration", proton.startUrl)
+        assertEquals("https://windscribe.com/myaccount/config-generator#wireguard", winds.startUrl)
         assertEquals(null, fenix.startUrl)   // از FenixNet.signInUrl (PKCE تازه) می‌آید
         assertEquals(WgConfigPlan.Source.Proton, proton.source)
         assertEquals(WgConfigPlan.Source.Windscribe, winds.source)
@@ -41,8 +42,7 @@ class OfficialSitePlanTest {
         assertFalse(OfficialSitePlan.allowed(veilora, "http://my.veilora.net/"))
         assertFalse(OfficialSitePlan.allowed(veilora, "https://accounts.google.com/signin"))
         assertTrue(OfficialSitePlan.socialBlockedMessage(veilora).contains("ایمیل و رمز Veilora"))
-        assertFalse(OfficialSitePlan.importableDownload(veilora,
-            "https://sub.veilora.net/abc123", null, "text/plain"))
+        assertFalse(OfficialSitePlan.importableDownload(veilora, "https://sub.veilora.net/abc123"))
         assertFalse(OfficialSitePlan.allowed(fenix, "https://accounts.google.com/o/oauth2/v2/auth"))  // گوگل OAuth داخل WebView را مسدود می‌کند
         // بیرون از فهرست، http ساده و میزبان جعلیِ شبیه دامنه رد می‌شوند
         assertFalse(OfficialSitePlan.allowed(proton, "https://evil.example/downloads"))
@@ -62,7 +62,8 @@ class OfficialSitePlanTest {
         assertFalse(OfficialSitePlan.socialBlockedMessage(winds).contains("وارد کردن از فایل"))
         assertFalse(OfficialSitePlan.socialBlockedMessage(proton).contains("وارد کردن از فایل"))
         assertTrue(OfficialSitePlan.readyMessage(proton, 2).contains("آمادهٔ اتصال"))
-        assertTrue(OfficialSitePlan.configFailedMessage("x").contains("دوباره دانلود"))
+        assertTrue(OfficialSitePlan.configFailedMessage("x").contains(OfficialSitePlan.CREATE_DOWNLOAD_HINT))
+        assertTrue(OfficialSitePlan.CREATE_DOWNLOAD_HINT.contains("Create") && OfficialSitePlan.CREATE_DOWNLOAD_HINT.contains("Download"))
         assertFalse(OfficialSitePlan.configFailedMessage("x").contains("دستی"))
         assertTrue(OfficialSitePlan.allowed(winds, "https://www.google.com/recaptcha/api2/anchor"))
         assertTrue(OfficialSitePlan.allowed(winds, "https://newassets.hcaptcha.com/captcha/v1/abc"))
@@ -88,7 +89,10 @@ class OfficialSitePlanTest {
         assertTrue(OfficialSitePlan.guide(proton).any { it.contains("خودش وارد") || it.contains("برمی‌گردید") })
         assertEquals(0, OfficialSitePlan.stepFor(proton, "https://account.proton.me/login"))
         assertEquals(1, OfficialSitePlan.stepFor(proton, "https://account.protonvpn.com/downloads"))
-        assertEquals(1, OfficialSitePlan.stepFor(winds, "https://windscribe.com/getconfig/wireguard"))
+        assertEquals(1, OfficialSitePlan.stepFor(winds, "https://windscribe.com/myaccount/config-generator#wireguard"))
+        assertEquals(1, OfficialSitePlan.stepFor(winds, "https://windscribe.com/getconfig/wireguard")) // old saved page still step 1
+        assertTrue(OfficialSitePlan.guide(proton)[1].contains("Create") && OfficialSitePlan.guide(proton)[1].contains("Download"))
+        assertTrue(OfficialSitePlan.guide(winds)[1].contains("Create") && OfficialSitePlan.guide(winds)[1].contains("Download"))
         assertEquals(0, OfficialSitePlan.stepFor(winds, "https://windscribe.com/login"))
         assertEquals(0, OfficialSitePlan.stepFor(veilora, "https://my.veilora.net/login"))
         assertEquals(1, OfficialSitePlan.stepFor(veilora, "https://my.veilora.net/dashboard"))
@@ -112,19 +116,17 @@ class OfficialSitePlanTest {
             "https://accounts.firefox.com/oauth/success/abc123?code=C&state=S"))
     }
 
-    @Test fun downloadImportableOnlyConf() {
-        assertTrue(OfficialSitePlan.importableDownload(proton,
-            "https://account.protonvpn.com/api/vpn/config", "attachment; filename=\"proton-DE.conf\"", "application/octet-stream"))
-        assertTrue(OfficialSitePlan.importableDownload(winds,
-            "https://windscribe.com/getconfig/wireguard/NL.conf", null, "text/plain"))
-        assertFalse(OfficialSitePlan.importableDownload(proton,
-            "https://account.protonvpn.com/app.apk", "attachment; filename=\"app.apk\"", "application/octet-stream"))
-        assertFalse(OfficialSitePlan.importableDownload(proton,
-            "https://evil.example/x.conf", "attachment; filename=\"x.conf\"", "text/plain"))
-        assertFalse(OfficialSitePlan.importableDownload(fenix,
-            "https://accounts.firefox.com/x.conf", "attachment; filename=\"x.conf\"", "text/plain"))
-        assertFalse(OfficialSitePlan.importableDownload(winds,
-            "https://windscribe.com/x.conf", "attachment; filename=\"x.conf\"", "text/html"))
+    @Test fun downloadGateIsHostOnlyParseDecides() {
+        // Windows parity: allowlisted host + size + parse decide; name/MIME are logged, never the gate
+        assertTrue(OfficialSitePlan.importableDownload(proton, "https://account.protonvpn.com/api/vpn/config"))
+        assertTrue(OfficialSitePlan.importableDownload(winds, "https://windscribe.com/myaccount/config-generator"))
+        assertTrue(OfficialSitePlan.importableDownload(proton, "https://account.protonvpn.com/app.apk")) // parse rejects it later
+        assertFalse(OfficialSitePlan.importableDownload(proton, "https://evil.example/x.conf"))
+        assertFalse(OfficialSitePlan.importableDownload(fenix, "https://accounts.firefox.com/x.conf"))
+        assertFalse(OfficialSitePlan.importableDownload(veilora, "https://my.veilora.net/x.conf"))
+        assertEquals(null, OfficialSitePlan.downloadRejectReason(proton, "https://account.protonvpn.com/x"))
+        assertEquals("host-not-allowlisted:evil.example", OfficialSitePlan.downloadRejectReason(proton, "https://evil.example/x.conf"))
+        assertEquals("not-a-wg-site", OfficialSitePlan.downloadRejectReason(fenix, "https://accounts.firefox.com/x.conf"))
         assertEquals("proton-DE.conf", OfficialSitePlan.fileNameOf(
             "https://account.protonvpn.com/api", "attachment; filename=\"proton-DE.conf\""))
         assertEquals("NL.conf", OfficialSitePlan.fileNameOf("https://windscribe.com/a/NL.conf?x=1", null))
@@ -161,5 +163,15 @@ class OfficialSitePlanTest {
         assertNull(OfficialSitePlan.blobCapture("\"" + bigInner.replace("\"", "\\\"") + "\""))
         assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("createObjectURL"))
         assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("262144"))
+        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("fetch(href)"))            // map-miss fallback
+        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("HTMLAnchorElement.prototype.click")) // detached anchor
+        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("__rahWgMiss"))
+        // poll peeks, never clears: a failed parse must not lose the capture
+        assertFalse(OfficialSitePlan.BLOB_POLL_JS.contains("__rahWgConf=null"))
+        assertTrue(OfficialSitePlan.BLOB_CLEAR_JS.contains("__rahWgConf=null"))
+        val missInner = "{\"miss\":\"blob-map-miss-fetch-failed\"}"
+        assertEquals("blob-map-miss-fetch-failed",
+            OfficialSitePlan.blobMiss("\"" + missInner.replace("\"", "\\\"") + "\""))
+        assertNull(OfficialSitePlan.blobMiss("null"))
     }
 }

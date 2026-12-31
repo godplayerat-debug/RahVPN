@@ -98,7 +98,11 @@ internal static class WarpscoutScan
 
 	static readonly object fileLock = new object();
 	static Cache Load(string netKey) { lock (fileLock) { try { var f = CacheFile(netKey); return File.Exists(f) ? ParseCache(File.ReadAllText(f)) : new Cache(); } catch { return new Cache(); } } }
-	static void Save(string netKey, Cache c) { lock (fileLock) { try { Directory.CreateDirectory(Dir); File.WriteAllText(CacheFile(netKey), FormatCache(c)); } catch { } } }
+	static void Save(string netKey, Cache c)
+	{
+		if (ScanPlan.SkipCacheChange(NetWatch.ForeignVpnName())) return; // foreign VPN active: scan verdict is not this network's
+		lock (fileLock) { try { Directory.CreateDirectory(Dir); File.WriteAllText(CacheFile(netKey), FormatCache(c)); } catch { } }
+	}
 	static void Update(string netKey, Action<Cache> change) { lock (fileLock) { var c = Load(netKey); change(c); Save(netKey, c); } }
 
 	/// <summary>The endpoints of this key failed on this network: the next connect scans it again (the network's SNI stays).</summary>

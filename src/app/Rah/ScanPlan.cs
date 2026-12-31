@@ -63,6 +63,9 @@ internal sealed class ScanLevel
 internal static class ScanPlan
 {
 	internal const int CacheKeep = 5; internal static readonly TimeSpan CacheMaxAge = TimeSpan.FromDays(7);
+	/// <summary>While a foreign VPN is active the scan measured the VPN's exit network, not this network:
+	/// never forget or write per-network scan caches then (a failure/success under the VPN says nothing here).</summary>
+	internal static bool SkipCacheChange(string foreignVpnName) => !string.IsNullOrEmpty(foreignVpnName);
 	/// <summary>سطح‌های قبلی برای لاگ «قبل ← بعد».</summary>
 	internal const string OldLevel = "قبلاً: WireGuard/MASQUE اولین جواب‌دهنده (بدون مقایسه)، NAT64 یک نشانی ثابت";
 

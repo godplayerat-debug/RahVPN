@@ -4,8 +4,8 @@
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'ws' @('tools/wstest/*', 'tools/wsmutants.ps1')   # CI: changed-files / shard selection (unset = all)
-$files = @{ plan = 'src/app/Rah/Warpscout.cs'; run = 'src/app/Rah/WarpscoutScan.cs'; sb = 'src/app/Rah/SingBoxConfig.cs' }
-$props = @{ plan = 'WsSrc'; run = 'WsScanSrc'; sb = 'SingBoxSrc' }
+$files = @{ plan = 'src/app/Rah/Warpscout.cs'; run = 'src/app/Rah/WarpscoutScan.cs'; sb = 'src/app/Rah/SingBoxConfig.cs'; scan = 'src/app/Rah/ScanPlan.cs' }
+$props = @{ plan = 'WsSrc'; run = 'WsScanSrc'; sb = 'SingBoxSrc'; scan = 'ScanPlanSrc' }
 $mutants = [ordered]@{
   'quic-not-h2' = @('plan', 'internal const string Proto = "masque-h2";', 'internal const string Proto = "masque";')
   'no-in-tunnel-check' = @('plan', 'new StringBuilder("scan -p " + Proto + " -P -stream-json -no-report -a "', 'new StringBuilder("scan -p " + Proto + " -stream-json -no-report -a "')
@@ -42,7 +42,10 @@ $mutants = [ordered]@{
   'engine-by-bare-name' = @('sb', 'string procs = "\"process_path_regex\": [" + string.Join(", ", OwnEngines.Select(e => JStr(EnginePathRegex(e)))) + "]";', 'string procs = "\"process_name\": [" + string.Join(", ", OwnEngines.Select(e => JStr(e))) + "]";')
   'route-rule-by-name' = @('sb', '      { {{procs}}, "outbound": "direct" },', '      { "process_name": ["aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe"], "outbound": "direct" },')
   'dns-rule-by-name' = @('sb', '"rules": [{ {{procs}}, "server": "dns-engine" }', '"rules": [{ "process_name": ["aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe"], "server": "dns-engine" }')
-  'tcp53-rule-by-name' = @('sb', '"rules": [{ {{procs}}, "network": "tcp", "port": 53 }', '"rules": [{ "process_name": ["aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe"], "network": "tcp", "port": 53 }')
+  'tcp53-rule-by-name' = @('sb', '"rules": [{ {{procs}}, "network": ["tcp", "udp"], "port": 53 }', '"rules": [{ "process_name": ["aether.exe", "sing-box.exe", "psiphon-tunnel-core.exe", "rah-outline.exe", "ciadpi.exe", "xray.exe", "warpscout.exe"], "network": ["tcp", "udp"], "port": 53 }')
+  'engine53-udp-dropped' = @('sb', '"network": ["tcp", "udp"], "port": 53', '"network": "tcp", "port": 53')
+  'warpscout-drop-floor-plain' = @('plan', 'internal static int DropFloorSec(int peerFallbackSec) => Math.Max(peerFallbackSec * 2, 12);', 'internal static int DropFloorSec(int peerFallbackSec) => peerFallbackSec;')
+  'scan-cache-foreign-vpn' = @('scan', 'internal static bool SkipCacheChange(string foreignVpnName) => !string.IsNullOrEmpty(foreignVpnName);', 'internal static bool SkipCacheChange(string foreignVpnName) => false;')
   'engine-path-case-sensitive' = @('sb', 'return "(?i)^" + QuoteMeta(', 'return "^" + QuoteMeta(')
   'engine-path-not-anchored' = @('sb', 'exe))) + "$";', 'exe)));')
   'engine-path-meta-unquoted' = @('sb', 'if ("\\.+*?()|[]{}^$".IndexOf(c) >= 0)', 'if ("\\".IndexOf(c) >= 0)')

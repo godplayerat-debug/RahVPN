@@ -261,4 +261,15 @@ class GhostPlanTest {
         assertNull(GhostPlan.parseQuotaStore(null)); assertNull(GhostPlan.parseQuotaStore("1 0 3")); assertNull(GhostPlan.parseQuotaStore("x y z"))
         assertEquals(GhostPlan.quotaText("""{"limits":{"monthly_data_bytes":10737418240},"usage":{"data_used_bytes":2684354560}}"""), GhostPlan.quotaTextOf(2684354560, 10737418240))
     }
+
+    @Test fun fixedUplinkE191FallsThroughOnceProbeStagesNamed() {
+        assertTrue(GhostPlan.fallThroughFixedUplink("E191", false))
+        assertFalse(GhostPlan.fallThroughFixedUplink("E191", true))
+        assertFalse(GhostPlan.fallThroughFixedUplink("E188", false))
+        assertFalse(GhostPlan.fallThroughFixedUplink(null, false))
+        assertTrue(GhostPlan.probeStageText("socks").contains("SOCKS"))
+        assertTrue(GhostPlan.probeStageText("timeout").contains("blackhole"))
+        assertTrue(GhostPlan.probeStageText("reset").contains("reset"))
+        assertTrue(GhostPlan.probeStageText("tls").contains("TLS"))
+    }
 }

@@ -206,19 +206,23 @@ internal static class RoutePlan
 	/// چرا یک موتور WARP (aether) در مهلت وصل نشد، از لاگ خودش. aether با دروازهٔ بسته خارج نمی‌شود و هر ۳۰ ثانیه دوباره
 	/// امتحان می‌کند؛ بدون این، WireGuard/MASQUE فقط «وصل نشد» می‌گفت. null = علت معلوم نیست.
 	/// </summary>
-	internal static (string Code, string Detail)? WarpDiag(IList<string> log)
+	internal static (string Code, string Detail)? WarpDiag(IList<string> log, string method = null, bool warpscout = false, bool dropped = false, string foreignVpn = null)
 	{
 		if (log == null || log.Count == 0) return null;
+		string flags = " [method=" + (string.IsNullOrEmpty(method) ? "?" : method)
+			+ " warpscout=" + (warpscout ? "yes" : "no") + " dropped=" + (dropped ? "yes" : "no")
+			+ " foreign-vpn=" + (string.IsNullOrEmpty(foreignVpn) ? "none" : foreignVpn)
+			+ " log-lines=" + log.Count + (log.Count >= 80 ? " truncated=yes" : "") + "]";
 		string t = string.Join("\n", log);
 		bool Has(params string[] k) => k.Any(x => t.IndexOf(x, StringComparison.Ordinal) >= 0);
 		string Last(Func<string, bool> f, Func<string, string> pick) { var s = log.LastOrDefault(f); return s == null ? "" : Cut(pick(s).Trim(), 120); }
-		if (Has("socks5 server listening")) return (WarpNoData, "تونل بالا آمد ولی درخواست آزمون (cdn-cgi/trace) از داخلش جواب نداد");
+		if (Has("socks5 server listening")) return (WarpNoData, "تونل بالا آمد ولی درخواست آزمون (cdn-cgi/trace) از داخلش جواب نداد" + flags);
 		if (Has("tunnel startup timed out", "no longer responds", "handshake did not complete", "connect-ip status: 4", "connect-ip status: 5"))
-			return (WarpTunnelBlocked, Last(x => x.Contains("[-]"), x => x.Substring(x.IndexOf("[-]", StringComparison.Ordinal) + 3)));
+			return (WarpTunnelBlocked, Last(x => x.Contains("[-]"), x => x.Substring(x.IndexOf("[-]", StringComparison.Ordinal) + 3)) + flags);
 		if (Has("identity ready", "loaded existing"))
-			return (WarpNoGateway, Last(x => x.Contains("scan mode="), x => x.Contains("[*]") ? x.Substring(x.IndexOf("[*]", StringComparison.Ordinal) + 3) : x));
+			return (WarpNoGateway, Last(x => x.Contains("scan mode="), x => x.Contains("[*]") ? x.Substring(x.IndexOf("[*]", StringComparison.Ordinal) + 3) : x) + flags);
 		if (Has("enrolling", "provisioning", "registering"))
-			return (WarpRegister, Last(x => x.Contains("[-]") || x.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0, x => x.Length > 120 ? x.Substring(x.Length - 120) : x));
+			return (WarpRegister, Last(x => x.Contains("[-]") || x.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0, x => x.Length > 120 ? x.Substring(x.Length - 120) : x) + flags);
 		return null;
 	}
 	static string Cut(string s, int n) => s.Length > n ? s.Substring(0, n) : s;

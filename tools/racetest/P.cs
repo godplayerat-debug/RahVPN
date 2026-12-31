@@ -732,13 +732,20 @@ namespace Rah { static class P {
 					var e = b.Phase1End(S(t)); var pl = b.After(e, f);
 					double end = (e + pl.Sum).TotalSeconds;
 					if (end > worst) worst = end;
-					if (end > T - 0.5 + 1e-9 || (t <= T - 0.5 && e < S(t) - TimeSpan.FromMilliseconds(1) && e < S(T - 0.5))) { ok = false; bad = $"t={t:0.00} f={f} end={end:0.00}"; }
+					// multi-entry ping floor may pass the cap by at most PingWaitSec (measured comparison, not arbitrary)
+					double cap = T - 0.5 + (f >= 2 ? b.PingWait.TotalSeconds : 0);
+					if (end > cap + 1e-9 || (t <= T - 0.5 && e < S(t) - TimeSpan.FromMilliseconds(1) && e < S(T - 0.5))) { ok = false; bad = $"t={t:0.00} f={f} end={end:0.00}"; }
 				}
-			Ok($"{T} s budget: connect→choice never exceeds {T - 0.5} s", ok, $"worst {worst:0.00} s {bad}");
+			Ok($"{T} s budget: connect→choice never exceeds {T - 0.5} s (+ ping floor only, multi-entry)", ok, $"worst {worst:0.00} s {bad}");
 			Ok($"{T} s budget: connect deadline within the cap in every mode (auto and manual)", Enum.GetValues(typeof(Mode)).Cast<Mode>().All(m => b.ConnectDeadline(m) <= S(T - 0.5)));
 			var mid = b.After(b.Phase1End(S(T * 0.15)), 3);
 			Ok($"{T} s budget: early connect leaves time for delay + bandwidth tests", mid.Phase2 && mid.Delay >= S(1) && mid.Bandwidth >= S(1), $"delay={mid.Delay.TotalSeconds:0.0} bw={mid.Bandwidth.TotalSeconds:0.0}");
 			Ok($"{T} s budget: Left never negative", b.Left(S(T + 5)) == TimeSpan.Zero);
+			Ok($"{T} s ping: single entry waits 0, multi-entry floor is PingWaitSec even past the cap, hard token floor matches",
+				b.After(S(1), 1, 1).PingWait == TimeSpan.Zero && b.After(S(T + 5), 1, 1).Sum == TimeSpan.Zero
+				&& b.After(S(T + 5), 2, 3).PingWait == b.PingWait && b.After(S(T - 0.6), 2, 2).PingWait == b.PingWait
+				&& b.HardLeft(S(T + 5), 2) == b.PingWait && b.HardLeft(S(T + 5), 1) == TimeSpan.Zero
+				&& b.HardLeft(S(1), 2) == b.Left(S(1)));
 		}
 		// ── hard cap guard: a level whose phase-1 timings exceed its own total (a future table edit) still never runs phase 1 past
 		// Total − Reserve when the first connect came before it (the cap is the overall promise; Phase1Cap/MinPhase1 are only shape) ──
@@ -771,7 +778,7 @@ namespace Rah { static class P {
 				b.GiveUpAt(Mode.Auto) == S(90) && b.GiveUpAt(Mode.WireGuard) == S(90) && b.GiveUpAt(Mode.Hybrid) == S(150) && b.GiveUpAt(Mode.Direct) == S(180) && b.GiveUpAt(Mode.Tor) == S(180),
 				b.GiveUpAt(Mode.Auto).ToString());
 			var late = S(T + 7);
-			var e = b.Phase1End(late); var pl = b.After(e, 3);
+			var e = b.Phase1End(late); var pl = b.After(e, 1, 1); // late FIRST connect = single entry: picked at once, ping wait 0
 			Ok($"REPRO E102 {T} s budget: first connect after the cap ends phase 1 at that moment, no phase 2 (picked at once)", e == late && !pl.Phase2 && pl.Sum == TimeSpan.Zero, $"phase1 end {e.TotalSeconds:0.0}, plan {pl.Sum.TotalSeconds:0.0}");
 			var j = new RaceJudge(true, b); var x = j.Connected("wg", false, late, true);
 			Ok($"REPRO E102 {T} s budget: judge ends phase 1 at the late first connect", j.Phase1End == late);

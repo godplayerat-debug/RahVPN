@@ -15,8 +15,8 @@ import java.net.URI
  */
 object OfficialSitePlan {
     enum class Site(val id: String, val title: String, val startUrl: String?, val source: WgConfigPlan.Source?) {
-        Proton("proton", "Proton VPN", "https://account.protonvpn.com/downloads", WgConfigPlan.Source.Proton),
-        Windscribe("windscribe", "Windscribe", "https://windscribe.com/getconfig/wireguard", WgConfigPlan.Source.Windscribe),
+        Proton("proton", "Proton VPN", "https://account.protonvpn.com/downloads#wireguard-configuration", WgConfigPlan.Source.Proton), // Windows GeneratorUrl parity
+        Windscribe("windscribe", "Windscribe", "https://windscribe.com/myaccount/config-generator#wireguard", WgConfigPlan.Source.Windscribe), // Windows GeneratorUrl parity
         /** نشانی شروع فینیکس از FenixNet.signInUrl می‌آید (PKCE تازه)؛ این‌جا ثابت نیست. */
         Fenix("fenix", "Firefox VPN (فینیکس)", null, null),
         /** Veilora: داشبورد رسمی؛ لینک اشتراکی که خودش نشان می‌دهد خودکار گرفته می‌شود (VeiloraPlan). */
@@ -80,11 +80,11 @@ object OfficialSitePlan {
     fun guide(site: Site): List<String> = when (site) {
         Site.Proton -> listOf(
             "۱) با ایمیل/نام کاربری و رمز Proton وارد شوید (حساب ندارید؟ همان‌جا بسازید؛ ورود با گوگل داخل برنامه ممکن نیست).",
-            "۲) در بخش Downloads، WireGuard و کشور دلخواه را انتخاب و فایل .conf را دانلود کنید.",
+            "۲) در بخش Downloads، WireGuard و کشور دلخواه را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» را بزنید.",
             "۳) دانلود که زده شد، کانفیگ خودش وارد راه می‌شود و برمی‌گردید؛ بعد فقط «اتصال» را بزنید.")
         Site.Windscribe -> listOf(
             "۱) با ایمیل/نام کاربری و رمز Windscribe وارد شوید (حساب ندارید؟ همان‌جا بسازید؛ ورود با گوگل داخل برنامه ممکن نیست).",
-            "۲) کشور و سرور را انتخاب و روی ساخت/دانلود کانفیگ WireGuard بزنید. (سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد و این روش با آن کار نمی‌کند؛ برای رایگان از تنظیمات «مسیر رایگان رسمی» را بزنید.)",
+            "۲) کشور و سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» کانفیگ WireGuard را بزنید. (سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد و این روش با آن کار نمی‌کند؛ برای رایگان از تنظیمات «مسیر رایگان رسمی» را بزنید.)",
             "۳) دانلود که زده شد، کانفیگ خودش وارد راه می‌شود و برمی‌گردید؛ بعد فقط «اتصال» را بزنید.")
         Site.Fenix -> listOf(
             "۱) با ایمیل و رمز حساب فایرفاکس وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
@@ -124,7 +124,8 @@ object OfficialSitePlan {
 
     /** خطای گرفتن کانفیگ: راه بعدی فقط زدن دوبارهٔ دانلود در همان سایت رسمی است، نه وارد کردن دستی. */
     fun configFailedMessage(why: String?): String =
-        "گرفتن کانفیگ نشد: $why؛ در همان سایت رسمی دوباره دانلود را بزنید"
+        "گرفتن کانفیگ نشد: $why؛ در همان سایت رسمی دوباره اول «Create/ساخت» و بعد «Download/دانلود» را بزنید"
+    const val CREATE_DOWNLOAD_HINT = "اول «Create/ساخت» و بعد «Download/دانلود» را بزنید"
 
     const val DIRECT_NOTE =
         "این صفحه داخل راه مستقیم باز می‌شود (از تونل نمی‌رود). اگر باز نشد، «مرورگر خارجی» را بزنید؛ آن از تونل می‌رود. ورود با گوگل داخل برنامه ممکن نیست."
@@ -134,7 +135,7 @@ object OfficialSitePlan {
         val u = (url ?: "").lowercase()
         return when (site) {
             Site.Proton -> if ("download" in u) 1 else 0
-            Site.Windscribe -> if ("getconfig" in u) 1 else 0
+            Site.Windscribe -> if ("config-generator" in u || "getconfig" in u) 1 else 0
             Site.Fenix -> if (isFenixSuccess(url)) 2 else 0
             Site.Veilora -> if (VeiloraPlan.isSubscriptionLink(url) ||
                 (url ?: "").lowercase().let { "dashboard" in it || "subscription" in it }) 1 else 0
@@ -165,10 +166,6 @@ object OfficialSitePlan {
     }
 
     /**
-     * دانلودی که کاربر خودش زده قابل واردکردن است؟ فقط Proton/Windscribe، فقط .conf
-     * (یا نوع محتوای متنی/باینری عمومی با نام .conf). هر دانلود دیگری داخل برنامه نمی‌آید.
-     */
-    /**
      * Proton generator may build the .conf client-side: blob/data download bypasses the download
      * listener (Windows BlobHookJs parity). Hook only forwards text of a download link the user
      * clicks (size-capped); no passwords, no page scraping, no JS interface.
@@ -177,23 +174,45 @@ object OfficialSitePlan {
       if (window.__rahWgHook) return; window.__rahWgHook = true;
       const mk = URL.createObjectURL.bind(URL), blobs = {};
       URL.createObjectURL = b => { const u = mk(b); try { blobs[u] = b; } catch (e) {} return u; };
+      const send = (nm, txt) => { if (txt && txt.length <= 262144) window.__rahWgConf = {name: nm, text: txt}; else window.__rahWgMiss = txt ? 'too-large' : 'empty'; };
+      const miss = r => { window.__rahWgMiss = r; };
+      const grab = (href, nm) => {
+        if (!href) return false;
+        if (href.startsWith('blob:')) {
+          const b = blobs[href];
+          if (b) { if (b.size <= 262144) b.text().then(t => send(nm, t)).catch(() => miss('blob-read-failed')); else miss('too-large'); }
+          else fetch(href).then(r => r.text()).then(t => send(nm, t)).catch(() => miss('blob-map-miss-fetch-failed'));
+          return true;
+        }
+        if (href.startsWith('data:')) {
+          try {
+            const comma = href.indexOf(','), meta = href.slice(5, comma), body = href.slice(comma + 1);
+            send(nm, meta.endsWith(';base64') ? new TextDecoder().decode(Uint8Array.from(atob(body), c => c.charCodeAt(0))) : decodeURIComponent(body));
+          } catch (e) { miss('data-decode-failed'); }
+          return true;
+        }
+        return false;
+      };
       document.addEventListener('click', ev => {
         const t = ev.target;
         const a = t && t.closest ? t.closest('a[download], a[href^="blob:"], a[href^="data:"]') : null;
-        if (!a) return;
-        const href = a.getAttribute('href') || '', nm = a.getAttribute('download') || '';
-        const send = txt => { if (txt && txt.length <= 262144) window.__rahWgConf = {name: nm, text: txt}; };
-        const b = blobs[href];
-        if (b) { if (b.size <= 262144) b.text().then(send).catch(() => {}); }
-        else if (href.startsWith('blob:')) { fetch(href).then(r => r.text()).then(send).catch(() => {}); }
-        else if (href.startsWith('data:')) { try {
-          const comma = href.indexOf(','), meta = href.slice(5, comma), body = href.slice(comma + 1);
-          send(meta.endsWith(';base64') ? new TextDecoder().decode(Uint8Array.from(atob(body), c => c.charCodeAt(0))) : decodeURIComponent(body));
-        } catch (e) {} }
+        if (a) grab(a.getAttribute('href') || '', a.getAttribute('download') || '');
       }, true);
+      const anchorClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (grab(this.getAttribute('href') || this.href || '', this.getAttribute('download') || '')) return;
+        return anchorClick.call(this);
+      };
+      const open0 = window.open;
+      window.open = function (url) {
+        if (typeof url === 'string' && grab(url, '')) return null;
+        return open0.apply(window, arguments);
+      };
     })();"""
 
-    const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf||null;window.__rahWgConf=null;return v?JSON.stringify(v):null})()"
+    /** Peek, never clear: a failed parse/save must not lose the capture (the activity clears it only after a verified save). */
+    const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf||null;if(v)return JSON.stringify(v);const m=window.__rahWgMiss||null;return m?JSON.stringify({miss:m}):null})()"
+    const val BLOB_CLEAR_JS = "window.__rahWgConf=null;window.__rahWgMiss=null"
 
     /** evaluateJavascript result of BLOB_POLL_JS → (file name, config text); null = nothing captured. */
     fun blobCapture(jsValue: String?): Pair<String, String>? {
@@ -206,12 +225,26 @@ object OfficialSitePlan {
         return ((obj["name"] as? String) ?: "") to text
     }
 
-    fun importableDownload(site: Site, url: String?, contentDisposition: String?, mime: String?): Boolean {
-        if (site.source == null) return false
-        if (!allowed(site, url)) return false
-        val name = fileNameOf(url, contentDisposition).lowercase()
-        if (!name.endsWith(".conf")) return false
-        val m = (mime ?: "").lowercase().substringBefore(';').trim()
-        return m.isEmpty() || m in listOf("application/octet-stream", "text/plain", "application/x-wireguard-profile")
+    /** Blob/data capture miss reason reported by the hook (map miss, decode failure, too large); null = no miss. */
+    fun blobMiss(jsValue: String?): String? {
+        val raw = (jsValue ?: "").trim()
+        if (raw.isEmpty() || raw == "null") return null
+        val inner = try { MiniJson.parse(raw) as? String } catch (_: Exception) { null } ?: return null
+        val obj = try { MiniJson.parse(inner) as? Map<*, *> } catch (_: Exception) { null } ?: return null
+        return obj["miss"] as? String
+    }
+
+    /**
+     * Download gate (Windows parity): allowlisted host + size cap + WireGuard parse decide.
+     * File name and MIME are logged by the caller, never a gate — generators serve .conf
+     * downloads with odd names/types and the old name/MIME gate dropped real configs.
+     */
+    fun importableDownload(site: Site, url: String?): Boolean =
+        site.source != null && allowed(site, url)
+    /** Why a download was refused (stage log); null = importable. */
+    fun downloadRejectReason(site: Site, url: String?): String? = when {
+        site.source == null -> "not-a-wg-site"
+        !allowed(site, url) -> "host-not-allowlisted:" + (hostOf(url) ?: "?")
+        else -> null
     }
 }

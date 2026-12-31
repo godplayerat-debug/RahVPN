@@ -48,6 +48,10 @@ internal static class WarpscoutPlan
 	/// <summary>warpscout's own default SNI (masque.go masqueDefaultSNI); find-sni prints no -masque-sni when it wins.</summary>
 	internal const string WarpscoutDefaultSni = "consumer-masque.cloudflareclient.com";
 	internal const int TimeoutSec = 2, Attempts = 3, Jobs = 14;
+	/// <summary>A warpscout-proven endpoint (in-tunnel proof passed in the scan) gets a longer drop floor than a
+	/// plain scanned peer: MASQUE handshake on Irancell can take well past PeerFallbackSec, and dropping it early
+	/// threw away the one endpoint already proven to carry data. max(2x fallback, 12s).</summary>
+	internal static int DropFloorSec(int peerFallbackSec) => Math.Max(peerFallbackSec * 2, 12);
 	/// <summary>Sampled addresses per /24 in the NAT64 scans: one find-sni-sized round (2 addresses × 7 ports) per gateway.</summary>
 	internal const int Nat64Sample = 1;
 	/// <summary>The MASQUE /24s embedded in a NAT64 /96 prefix: 162.159.198.0 = a29f:c600, 162.159.199.0 = a29f:c700.</summary>

@@ -60,6 +60,16 @@ internal static class GhostPlan
 	/// <summary>Precise E191 detail when the intermediate never became ready: port, attempts, elapsed, and that no API call was made.</summary>
 	internal static string UplinkNotReadyText(int port, int attempts, long elapsedMs) =>
 		$"واسط Ghostunnel (پورت {port}) پس از {attempts} تلاش در {elapsedMs / 1000.0:0.0} ثانیه آماده نشد؛ API اصلاً صدا زده نشد (موتور واسط بالا نیامده یا داده رد نمی‌کند)";
+	/// <summary>Fixed direct-ghost uplink (10897) failed with E191: fall through ONCE to the normal uplink race
+	/// (Fenix/Free/Psiphon/WARP) instead of returning — the ByeDPI helper may not carry the API while another uplink does.
+	/// Only E191 (API/uplink down), never quota/login/transport failures, never when cancelled.</summary>
+	internal static bool FallThroughFixedUplink(string code, bool cancelled) => code == ApiDown && !cancelled;
+	/// <summary>Probe failure stage for the log: socks / tls / timeout / reset / other (never a bare -1).</summary>
+	internal static string ProbeStageText(string stage) => stage switch
+	{
+		"socks" => "SOCKS واسط جواب نداد", "tls" => "TLS کامل نشد", "timeout" => "مهلت تمام شد (blackhole)",
+		"reset" => "اتصال reset شد", _ => "خطای دیگر",
+	};
 	/// <summary>E191 text for the path actually used, so the log never claims an uplink that was not there.</summary>
 	internal static string ApiDownText(bool direct, bool hasUplink) =>
 		direct && hasUplink ? "API ‏Ghostunnel از داخل واسط جواب نداد (تونل REALITY مستقیم است؛ واسط API قطع یا فیلتر است)"

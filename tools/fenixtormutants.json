@@ -2409,6 +2409,90 @@
    "file": "bforms",
    "find": "int Cap(int ms) => (int)BrowserPlan.OpenStageTimeoutMs(openSw.ElapsedMilliseconds, ms); // debug 5b",
    "replace": "int Cap(int ms) => ms; // debug 5b"
+  },
+  {
+   "name": "wg-create-download-hint",
+   "file": "wg",
+   "find": "اول «Create/ساخت» و بعد «Download/دانلود» را بزنید",
+   "replace": "«Download/دانلود» را بزنید"
+  },
+  {
+   "name": "wg-store-minus2-distinct",
+   "file": "wg",
+   "find": "n == -2",
+   "replace": "n == -99"
+  },
+  {
+   "name": "wg-registry-full-path-only",
+   "file": "wg",
+   "find": "v.Contains(\"\\\\\")",
+   "replace": "true"
+  },
+  {
+   "name": "wg-extension-button",
+   "file": "wg",
+   "find": "افزونهٔ رسمی مرورگر Windscribe",
+   "replace": "افزونهٔ مرورگر"
+  },
+  {
+   "name": "wgforms-blob-fetch-fallback",
+   "file": "wgforms",
+   "find": "else fetch(href).then(r => r.text()).then(t => send(nm, t)).catch(() => miss('blob-map-miss-fetch-failed'));",
+   "replace": "else miss('blob-map-miss');"
+  },
+  {
+   "name": "wgforms-detached-anchor",
+   "file": "wgforms",
+   "find": "HTMLAnchorElement.prototype.click = function () {",
+   "replace": "HTMLAnchorElement.prototype.click0 = function () {"
+  },
+  {
+   "name": "wgforms-double-import-guard",
+   "file": "wgforms",
+   "find": "bool ClaimImport() { if (_imported) return false; _imported = true; return true; }",
+   "replace": "bool ClaimImport() { _imported = true; return true; }"
+  },
+  {
+   "name": "wgforms-newwindow-blob",
+   "file": "wgforms",
+   "find": "CaptureBlobUri(cw, e.Uri);",
+   "replace": "External(e.Uri);"
+  },
+  {
+   "name": "wgforms-nav-stage-log",
+   "file": "wgforms",
+   "find": "log?.Invoke(src.Title + \": ناوبری سایت رسمی تمام شد host=\"",
+   "replace": "log?.Invoke(src.Title + \": ناوبری تمام شد host=\""
+  },
+  {
+   "name": "mf-extension-wired",
+   "file": "mf",
+   "find": "wgExt.Click += (s, e) => WgOpenExtension();",
+   "replace": ""
+  },
+  {
+   "name": "mf-registry-app-paths",
+   "file": "mf",
+   "find": "@\"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Windscribe.exe\"",
+   "replace": "@\"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Windscribe0.exe\""
+  },
+  {
+   "name": "ghost-fallthrough-e191",
+   "file": "ghost",
+   "find": "internal static bool FallThroughFixedUplink(string code, bool cancelled) => code == ApiDown && !cancelled;",
+   "replace": "internal static bool FallThroughFixedUplink(string code, bool cancelled) => false;"
+  },
+  {
+   "name": "ghost-probe-stage-timeout",
+   "file": "ghost",
+   "find": "\"timeout\" => \"مهلت تمام شد (blackhole)\"",
+   "replace": "\"timeout\" => \"مهلت تمام شد\""
+  },
+  {
+   "name": "eng-ghost-fallthrough-wired",
+   "file": "eng",
+   "find": "if (fcfg == null && GhostPlan.FallThroughFixedUplink(fcode, ct.IsCancellationRequested))",
+   "replace": "if (false && fcfg == null && GhostPlan.FallThroughFixedUplink(fcode, ct.IsCancellationRequested))"
   }
  ]
 }

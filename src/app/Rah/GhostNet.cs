@@ -174,24 +174,37 @@ internal static class GhostNet
 	/// xray/aether SOCKS inbound may answer CONNECT before it dials, so the TLS round trip is what reaches the server. A TLS error after the
 	/// server answered (REALITY forwards an unknown SNI to its cover site) still counts as reached. -1 = failed / timeout.
 	/// </summary>
-	internal static async Task<int> ProbeMsAsync(string host, int port, int uplinkPort, int timeoutMs, CancellationToken ct)
+	internal static async Task<int> ProbeMsAsync(string host, int port, int uplinkPort, int timeoutMs, CancellationToken ct) =>
+		(await ProbeStageAsync(host, port, uplinkPort, timeoutMs, ct)).Ms;
+	/// <summary>Probe with its failure stage (socks/tls/timeout/reset/other) so the log says where it died, never a bare -1.</summary>
+	internal static async Task<(int Ms, string Stage)> ProbeStageAsync(string host, int port, int uplinkPort, int timeoutMs, CancellationToken ct)
 	{
-		if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535) return -1;
+		if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535) return (-1, "other");
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		cts.CancelAfter(Math.Max(100, timeoutMs));
 		var sw = System.Diagnostics.Stopwatch.StartNew();
 		var tcp = new TcpClient();
 		using var reg = cts.Token.Register(() => { try { tcp.Close(); } catch { } });
+		string stage = uplinkPort > 0 ? "socks" : "tls";
 		try
 		{
 			await DialAsync(tcp, host, port, uplinkPort, cts.Token);
+			stage = "tls";
 			using var ssl = new SslStream(tcp.GetStream(), false, (a, b, c, d) => true);
 			try { await ssl.AuthenticateAsClientAsync(host); }
 			catch (System.Security.Authentication.AuthenticationException) when (!cts.IsCancellationRequested) { }
-			if (cts.IsCancellationRequested) return -1;
-			return Math.Max(1, (int)sw.ElapsedMilliseconds);
+			if (cts.IsCancellationRequested) return (-1, "timeout");
+			return (Math.Max(1, (int)sw.ElapsedMilliseconds), "ok");
 		}
-		catch { return -1; }
+		catch (Exception e)
+		{
+			if (cts.IsCancellationRequested && !ct.IsCancellationRequested) return (-1, "timeout");
+			var se = e as SocketException ?? e.InnerException as SocketException;
+			if (se != null && (se.SocketErrorCode == SocketError.ConnectionReset || se.SocketErrorCode == SocketError.ConnectionAborted)) return (-1, "reset");
+			if (se != null && se.SocketErrorCode == SocketError.TimedOut) return (-1, "timeout");
+			if (e is IOException && (e.Message ?? "").StartsWith("socks")) return (-1, "socks");
+			return (-1, stage);
+		}
 		finally { tcp.Dispose(); }
 	}
 
@@ -204,7 +217,8 @@ internal static class GhostNet
 		var cands = GhostPlan.ProbeCandidates(servers, cc, transportPref).ConvertAll(x => x.Srv).FindAll(s => s.Host.Length > 0 && s.LatencyMs == null);
 		if (cands.Count == 0) return;
 		using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct); budget.CancelAfter(GhostPlan.ProbeBudgetMs);
-		var jobs = cands.ConvertAll(srv => Task.Run(async () => { int ms = await ProbeMsAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, budget.Token); if (ms >= 0) srv.LatencyMs = ms; }));
+		var failStages = new System.Collections.Concurrent.ConcurrentBag<string>();
+		var jobs = cands.ConvertAll(srv => Task.Run(async () => { var (ms, stage) = await ProbeStageAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, budget.Token); if (ms >= 0) srv.LatencyMs = ms; else failStages.Add(stage); }));
 		var sw = System.Diagnostics.Stopwatch.StartNew(); long firstMs = -1;
 		while (true)
 		{
@@ -216,7 +230,8 @@ internal static class GhostNet
 		try { budget.Cancel(); } catch { }
 		try { await Task.WhenAll(jobs); } catch { }
 		int got = cands.FindAll(s => s.LatencyMs != null).Count;
-		log?.Report($"Ghostunnel: تأخیر {got} از {cands.Count} سرور اندازه‌گیری شد (پیش از ساخت تونل)");
+		log?.Report($"Ghostunnel: تأخیر {got} از {cands.Count} سرور اندازه‌گیری شد (پیش از ساخت تونل)" +
+			(failStages.Count > 0 ? "؛ پروب‌های ناموفق: " + string.Join("، ", failStages) : ""));
 	}
 
 	/// <summary>
@@ -233,13 +248,14 @@ internal static class GhostNet
 		for (int i = 0; i < GhostPlan.UplinkWaitDelaysMs.Length; i++)
 		{
 			if (GhostPlan.UplinkWaitDelaysMs[i] > 0) await Task.Delay(GhostPlan.UplinkWaitDelaysMs[i], ct);
-			if (await ProbeMsAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct) >= 0)
+			var (probeMs, probeStage) = await ProbeStageAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct);
+			if (probeMs >= 0)
 			{
 				if (i > 0) log?.Report($"Ghostunnel: واسط پس از {i + 1} تلاش آماده شد ({sw.Elapsed.TotalSeconds:0.0} ثانیه)؛ API از داخل واسط…");
 				return (true, null);
 			}
 			ct.ThrowIfCancellationRequested();
-			if (i + 1 < GhostPlan.UplinkWaitDelaysMs.Length) log?.Report($"Ghostunnel: واسط هنوز داده رد نمی‌کند (تلاش {i + 1} از {GhostPlan.UplinkWaitDelaysMs.Length})؛ دوباره…");
+			log?.Report($"Ghostunnel: پروب واسط ناموفق stage={probeStage} ({GhostPlan.ProbeStageText(probeStage)}) تلاش {i + 1} از {GhostPlan.UplinkWaitDelaysMs.Length}" + (i + 1 < GhostPlan.UplinkWaitDelaysMs.Length ? "؛ دوباره…" : ""));
 		}
 		return (false, GhostPlan.UplinkNotReadyText(uplinkPort, GhostPlan.UplinkWaitDelaysMs.Length, sw.ElapsedMilliseconds));
 	}

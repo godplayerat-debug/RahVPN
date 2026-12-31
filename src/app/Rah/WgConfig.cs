@@ -92,6 +92,8 @@ internal static class WgConfig
 	{
 		internal const string DownloadUrl = "https://windscribe.com/download";
 		internal const string ChromeExtensionUrl = "https://chromewebstore.google.com/detail/free-vpn-for-chrome-vpn-e/hnmpcagpplmpfojmgmnngilcnanddlhb";
+		internal const string ExtensionButton = "افزونهٔ رسمی مرورگر Windscribe (رایگان، فقط همان مرورگر)";
+		internal const string ExtensionDesc = "افزونهٔ رسمی کروم فقط ترافیک همان مرورگر را می‌برد (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)؛ برای کل دستگاه برنامهٔ رسمی را وصل کنید.";
 		internal const string Desc =
 			"رایگان فقط در برنامهٔ رسمی Windscribe و افزونهٔ رسمی مرورگر است: بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت. " +
 			"سازندهٔ کانفیگ فقط برای حساب پولی است و پروکسی رسمی برای برنامهٔ دیگر وجود ندارد؛ راه رمز یا نشست شما را نمی‌بیند و برای این مسیر تونل خودش را بالا نمی‌آورد. " +
@@ -111,6 +113,24 @@ internal static class WgConfig
 				if (!list.Contains(path)) list.Add(path);
 			}
 			return list.ToArray();
+		}
+		/// <summary>Extra install roots beyond CandidatePaths: per-user Programs folder and ProgramData.</summary>
+		internal static string[] ExtraCandidatePaths(string localAppData, string programData)
+		{
+			var list = new List<string>();
+			if (!string.IsNullOrWhiteSpace(localAppData)) list.Add(localAppData.TrimEnd('\\', '/') + "\\Programs\\Windscribe\\Windscribe.exe");
+			if (!string.IsNullOrWhiteSpace(programData)) list.Add(programData.TrimEnd('\\', '/') + "\\Windscribe\\Windscribe.exe");
+			return list.ToArray();
+		}
+		/// <summary>Registry App Paths value → exe path: quotes and trailing arguments stripped; only a .exe path counts, else null.</summary>
+		internal static string RegistryExeClean(string value)
+		{
+			string v = (value ?? "").Trim();
+			if (v.StartsWith("\"")) { int e = v.IndexOf('"', 1); if (e > 1) v = v.Substring(1, e - 1); }
+			int x = v.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+			if (x < 0) return null;
+			v = v.Substring(0, x + 4).Trim();
+			return v.Length > 4 && v.Contains("\\") ? v : null; // full path only, never a bare name from cwd
 		}
 		/// <summary>First candidate that exists (exists injected: pure, testable); null = official app not installed.</summary>
 		internal static string PickInstalled(string[] candidates, Func<string, bool> exists) =>
@@ -515,7 +535,7 @@ internal static class WgConfig
 	/// <summary>Steps shown in the official-site window: own account on the official page, the provider's own generator, the app takes the file.</summary>
 	internal static string SiteSteps(Source s) =>
 		"۱) در سایت رسمی " + s.Title + " با حساب خودتان وارد شوید (اگر سایت باز نشد، اول RahVPN را با روش دیگری مثل «خودکار» وصل کنید).\n" +
-		"۲) در سازندهٔ کانفیگ WireGuard خود سایت نام و پلتفرم و کشور/سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» را بزنید؛ RahVPN کانفیگ را خودش می‌گیرد و این پنجره خودش بسته می‌شود.\n" +
+		"۲) در سازندهٔ کانفیگ WireGuard خود سایت نام و پلتفرم و کشور/سرور را انتخاب کنید، " + CreateDownloadHint + "؛ RahVPN کانفیگ را خودش می‌گیرد و این پنجره خودش بسته می‌شود.\n" +
 		"۳) " + s.FreeNote + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
 		"رمز شما در RahVPN ذخیره نمی‌شود؛ فقط کانفیگ رمزگذاری‌شده روی همین کامپیوتر می‌ماند. بعد فقط «اتصال» را بزنید.";
 	/// <summary>Google / Apple sign-in inside an embedded web view is blocked by Google/Apple themselves (Android OfficialSitePlan.socialBlocked parity); no UA is spoofed to get around it.</summary>
@@ -531,8 +551,11 @@ internal static class WgConfig
 		"ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز " + s.Title + " همین‌جا وارد شوید؛ " +
 		"اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود.";
 	/// <summary>Log / status line after a captured or imported batch: n = WgStore.Add result (-1 = nothing usable in it).</summary>
+	/// <summary>First Create, then Download — the one hint every guide/status/log line uses (field: users pressed Download before Create).</summary>
+	internal const string CreateDownloadHint = "اول «Create/ساخت» و بعد «Download/دانلود» را بزنید";
 	internal static string ImportedText(Source s, int n, string firstProblem = null) =>
-		n < 0 ? "این دانلود کانفیگ WireGuard معتبری نبود" + (string.IsNullOrEmpty(firstProblem) ? "" : " (" + firstProblem + ")") + "؛ دوباره در سازندهٔ کانفیگ دانلود را بزنید"
+		n == -2 ? s.Title + ": ذخیره‌گاه کانفیگ خوانا نیست و دست نخورد؛ کانفیگ گرفته‌شده ذخیره نشد — اول از تنظیمات «حذف همهٔ کانفیگ‌ها» را بزنید، بعد دوباره در سایت رسمی " + CreateDownloadHint
+		: n < 0 ? "این دانلود کانفیگ WireGuard معتبری نبود" + (string.IsNullOrEmpty(firstProblem) ? "" : " (" + firstProblem + ")") + "؛ دوباره در سازندهٔ کانفیگ " + CreateDownloadHint
 			: s.Title + ": کانفیگ خودش گرفته شد؛ حالا " + n + " کانفیگ آمادهٔ اتصال است؛ فقط «اتصال» را بزنید";
 	/// <summary>First problem of the first unusable text (log-safe: Parse problems never hold a key).</summary>
 	internal static string FirstProblem(Source s, IEnumerable<Import> imports) =>

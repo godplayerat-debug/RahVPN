@@ -19,6 +19,8 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -53,6 +55,9 @@ class OfficialSiteActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     /** Veilora: داشبورد SPA است و لینک اشتراک بعد از لود صفحه می‌آید؛ چند بار با فاصله جست‌وجو می‌شود. */
     private var captureTries = 0
+    private var docStartHook = false
+    private var lastFailedCapture: String? = null
+    private var lastMiss: String? = null
     private val capturePoll = object : Runnable {
         override fun run() {
             if (done || isFinishing) return
@@ -133,6 +138,7 @@ class OfficialSiteActivity : Activity() {
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                State.log("${site.title}: ناوبری سایت رسمی تمام شد host=${OfficialSitePlan.hostOf(url) ?: "?"} ok=true")
                 hostLine.text = OfficialSitePlan.hostOf(url) ?: url
                 if (!OfficialSitePlan.socialBlocked(url)) {
                     guideLine.setTextColor(Portal.DIM)
@@ -140,8 +146,8 @@ class OfficialSiteActivity : Activity() {
                 }
                 if (site == OfficialSitePlan.Site.Fenix && OfficialSitePlan.isFenixSuccess(url)) completeFenix(url)
                 if (site.source != null && OfficialSitePlan.allowed(site, url)) {
-                    // blob/data .conf hook (Proton generator); poll for the captured text
-                    web.evaluateJavascript(OfficialSitePlan.BLOB_HOOK_JS, null)
+                    // blob/data .conf hook (Proton generator); document-start when supported, else inject now; poll for the captured text
+                    if (!docStartHook) web.evaluateJavascript(OfficialSitePlan.BLOB_HOOK_JS, null)
                     captureTries = 0
                     ui.removeCallbacks(capturePoll)
                     ui.postDelayed(capturePoll, CAPTURE_GAP_MS)
@@ -155,6 +161,11 @@ class OfficialSiteActivity : Activity() {
                             ui.postDelayed(capturePoll, CAPTURE_GAP_MS)
                         }
                 }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (request.isForMainFrame)
+                    State.log("${site.title}: ناوبری سایت رسمی نشد host=${OfficialSitePlan.hostOf(request.url.toString()) ?: "?"} ok=false (${error.errorCode})")
             }
 
             /**
@@ -174,14 +185,26 @@ class OfficialSiteActivity : Activity() {
             }
         }
         web.setDownloadListener { url, userAgent, contentDisposition, mime, _ ->
+            val name = OfficialSitePlan.fileNameOf(url, contentDisposition)
+            State.log("${site.title}: دانلود دیده شد name='$name' mime='${mime ?: ""}' host=${OfficialSitePlan.hostOf(url) ?: "?"}")
             if (site == OfficialSitePlan.Site.Veilora && VeiloraPlan.findSubscriptionLink(url) != null)
                 captureVeilora(VeiloraPlan.findSubscriptionLink(url)!!)
-            else if (OfficialSitePlan.importableDownload(site, url, contentDisposition, mime))
-                downloadConfig(url, userAgent, OfficialSitePlan.fileNameOf(url, contentDisposition))
-            else toast("فقط کانفیگ WireGuard (.conf) از سایت رسمی خودش گرفته می‌شود")
+            else if (OfficialSitePlan.importableDownload(site, url))
+                downloadConfig(url, userAgent, name)
+            else {
+                State.log("${site.title}: دانلود رد شد reason=${OfficialSitePlan.downloadRejectReason(site, url)} name='$name' mime='${mime ?: ""}'")
+                toast("فقط کانفیگ WireGuard از سایت رسمی خودش گرفته می‌شود؛ ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
+            }
         }
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        if (site.source != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            // hook before any page script (onPageFinished injection missed early createObjectURL calls)
+            WebViewCompat.addDocumentStartJavaScript(web, OfficialSitePlan.BLOB_HOOK_JS, setOf("*"))
+            docStartHook = true
+        }
+        State.log("${site.title}: سایت رسمی باز شد host=${OfficialSitePlan.hostOf(startUrl) ?: "?"} docStartHook=$docStartHook" +
+            if (site.source != null) "؛ در سازندهٔ کانفیگ WireGuard ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}" else "")
         web.loadUrl(startUrl)
     }
 
@@ -254,30 +277,49 @@ class OfficialSiteActivity : Activity() {
         }.start()
     }
 
-    /** Blob/data .conf captured by the hook: validate + store + auto-return (same path as download). */
+    /** Blob/data .conf captured by the hook: validate + store + auto-return only on total > 0 (same path as download).
+     *  The capture stays in the page until a verified save clears it; a failed parse/save keeps it (logged once). */
     private fun scanForBlobConf() {
         if (done || !::web.isInitialized) return
         if (!OfficialSitePlan.allowed(site, web.url)) return
         web.evaluateJavascript(OfficialSitePlan.BLOB_POLL_JS) { v ->
+            OfficialSitePlan.blobMiss(v)?.let { miss ->
+                if (miss != lastMiss) {
+                    lastMiss = miss
+                    State.log("${site.title}: wg blob miss reason=$miss؛ کانفیگ گرفته نشد، دوباره ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
+                    toast("کانفیگ گرفته نشد ($miss)؛ دوباره ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
+                }
+                return@evaluateJavascript
+            }
             val cap = OfficialSitePlan.blobCapture(v) ?: return@evaluateJavascript
             if (done) return@evaluateJavascript
+            val sig = cap.first + "|" + cap.second.length + "|" + cap.second.hashCode()
+            if (sig == lastFailedCapture) return@evaluateJavascript   // same failed capture kept in page; do not spam/retry it
             val source = site.source ?: return@evaluateJavascript
             State.log("${site.title}: wg blob capture name='${cap.first}' chars=${cap.second.length}")
-            if (!WgConfigPlan.parse(cap.second, source, cap.first, "").ok) {
-                toast("این فایل کانفیگ WireGuard نیست"); return@evaluateJavascript
+            val parsed = WgConfigPlan.parse(cap.second, source, cap.first, "")
+            if (!parsed.ok) {
+                lastFailedCapture = sig
+                State.log("${site.title}: wg blob parse problem: ${parsed.problems.joinToString(", ")}؛ دوباره ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
+                toast("این فایل کانفیگ WireGuard نیست؛ دوباره ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
+                return@evaluateJavascript
             }
             done = true
             val app = applicationContext
             Thread {
-                var msg: String? = null; var ok = false
+                var msg: String? = null; var total = 0
                 try {
-                    val total = WgStore.addImportsDetailed(app, source, listOf(WgConfigPlan.Import(cap.second, cap.first, fetchedAtSec = System.currentTimeMillis() / 1000)))
+                    total = WgStore.addImportsDetailed(app, source, listOf(WgConfigPlan.Import(cap.second, cap.first, fetchedAtSec = System.currentTimeMillis() / 1000)))
                     if (total < 0) throw IllegalStateException(WgStore.lastStoreError ?: "ذخیره‌گاه کانفیگ خوانا نیست")
-                    ok = true; msg = OfficialSitePlan.readyMessage(site, total)
+                    msg = OfficialSitePlan.readyMessage(site, total)
                 } catch (e: Exception) { msg = OfficialSitePlan.configFailedMessage(e.message) }
                 ui.post {
-                    if (ok) { State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد"); toast(msg!!); finish() }
-                    else { done = false; toast(msg!!) }
+                    State.log("${site.title}: wg save total=$total")
+                    if (total > 0) {
+                        web.evaluateJavascript(OfficialSitePlan.BLOB_CLEAR_JS, null)
+                        State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد؛ برگشت خودکار به راه")
+                        toast(msg!!); finish()
+                    } else { done = false; lastFailedCapture = sig; State.log("${site.title}: wg save failed total=$total؛ capture kept, no auto-return"); toast(msg!!) }
                 }
             }.start()
         }
@@ -314,16 +356,21 @@ class OfficialSiteActivity : Activity() {
                     }
                     val text = String(out.toByteArray(), Charsets.UTF_8)
                     val imp = WgConfigPlan.Import(text, fileName, fetchedAtSec = System.currentTimeMillis() / 1000)
-                    if (!WgConfigPlan.parse(text, source, fileName, "").ok)
-                        throw IllegalStateException("این فایل کانفیگ WireGuard معتبر نبود")
+                    val parsed = WgConfigPlan.parse(text, source, fileName, "")
+                    if (!parsed.ok) {
+                        State.log("${site.title}: wg download parse problem: ${parsed.problems.joinToString(", ")}")
+                        throw IllegalStateException("این فایل کانفیگ WireGuard معتبر نبود (${parsed.problems.firstOrNull() ?: "?"})")
+                    }
                     val total = WgStore.addImportsDetailed(app, source, listOf(imp))
+                    State.log("${site.title}: wg save total=$total")
                     if (total < 0) throw IllegalStateException(WgStore.lastStoreError ?: "ذخیره‌گاه کانفیگ خوانا نیست")
+                    if (total == 0) throw IllegalStateException("هیچ کانفیگ قابل استفاده‌ای ذخیره نشد")
                     ok = true; msg = OfficialSitePlan.readyMessage(site, total)
                 } finally { c.disconnect() }
             } catch (e: Exception) { msg = OfficialSitePlan.configFailedMessage(e.message) }
             ui.post {
-                if (ok) { State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد"); toast(msg!!); finish() }
-                else { done = false; toast(msg!!) }
+                if (ok) { State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد؛ برگشت خودکار به راه"); toast(msg!!); finish() }
+                else { done = false; State.log("${site.title}: wg download failed, no auto-return: $msg"); toast(msg!!) }
             }
         }.start()
     }

@@ -89,6 +89,14 @@ object GhostPlan {
         "واسط Ghostunnel (پورت $port) پس از $attempts تلاش در " + "%.1f".format(java.util.Locale.ROOT, elapsedMs / 1000.0) +
             " ثانیه آماده نشد؛ API اصلاً صدا زده نشد (موتور واسط بالا نیامده یا داده رد نمی‌کند)"
 
+    const val API_DOWN = "E191"
+    /** Fixed direct-ghost uplink (10897) E191: fall through ONCE to the uplink race (Windows parity). */
+    fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = code == API_DOWN && !cancelled
+    /** Probe failure stage for the log: socks / tls / timeout / reset / other. */
+    fun probeStageText(stage: String): String = when (stage) {
+        "socks" -> "SOCKS واسط جواب نداد"; "tls" -> "TLS کامل نشد"; "timeout" -> "مهلت تمام شد (blackhole)"
+        "reset" -> "اتصال reset شد"; else -> "خطای دیگر"
+    }
     /** E191 text for the mode actually used, so the log never claims an uplink that was not there. */
     fun apiDownText(direct: Boolean, hasUplink: Boolean): String = when {
         direct && hasUplink -> "API ‏Ghostunnel از داخل واسط جواب نداد (تونل REALITY مستقیم است؛ واسط API قطع یا فیلتر است)"

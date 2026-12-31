@@ -757,32 +757,50 @@ class MainActivity : Activity() {
             if (configs.isEmpty()) AMBER else GREEN)
         source.officialSite?.let {
             actionRow("ورود و گرفتن کانفیگ از سایت رسمی $service",
-                "سایت رسمی داخل راه باز می‌شود؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard دانلود را بزنید تا کانفیگ خودش گرفته شود و برگردید" +
+                "سایت رسمی داخل راه باز می‌شود؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard ${OfficialSitePlan.CREATE_DOWNLOAD_HINT} تا کانفیگ خودش گرفته شود و برگردید" +
                     if (source == WgConfigPlan.Source.Windscribe) ". سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد" else "") {
                 val sitePlan = OfficialSitePlan.Site.of(source.id)
                 if (sitePlan != null) startActivity(OfficialSiteActivity.intent(this, sitePlan))
             }
         }
         if (source == WgConfigPlan.Source.Windscribe) {
-            val installed = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
-            actionRow(OfficialSitePlan.windsFreeButton(installed), OfficialSitePlan.WINDS_FREE_DESC) {
+            val installedShown = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
+            actionRow(OfficialSitePlan.windsFreeButton(installedShown), OfficialSitePlan.WINDS_FREE_DESC) {
                 fun go() {
-                    when (OfficialSitePlan.windsFreeRoute(installed)) {
+                    // recheck at click time: the app may have been installed/removed since the row was drawn
+                    val installed = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
+                    val route = OfficialSitePlan.windsFreeRoute(installed)
+                    State.log("Windscribe رایگان: مسیر رسمی route=$route installed=$installed")
+                    when (route) {
                         OfficialSitePlan.WindsFreeRoute.OpenOfficialApp ->
-                            try { startActivity(packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE)) }
-                            catch (_: Exception) { toast("برنامهٔ رسمی Windscribe باز نشد") }
+                            try {
+                                startActivity(packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE))
+                                State.log("Windscribe رایگان: برنامهٔ رسمی باز شد؛ همان‌جا وصل شوید")
+                            } catch (e: Exception) {
+                                State.log("Windscribe رایگان: باز کردن برنامهٔ رسمی نشد (${e.javaClass.simpleName})")
+                                toast("برنامهٔ رسمی Windscribe باز نشد")
+                            }
                         OfficialSitePlan.WindsFreeRoute.InstallOfficialApp -> {
                             val urls = listOf("market://details?id=" + OfficialSitePlan.WINDS_PACKAGE,
                                 OfficialSitePlan.WINDS_PLAY_URL, OfficialSitePlan.WINDS_DOWNLOAD_URL)
                             var opened = false
-                            for (u in urls) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); opened = true; break } catch (_: Exception) {} }
-                            if (!opened) toast("فروشگاه یا صفحهٔ دانلود رسمی باز نشد")
+                            for (u in urls) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); opened = true; State.log("Windscribe رایگان: صفحهٔ نصب رسمی باز شد ($u)"); break } catch (_: Exception) {} }
+                            if (!opened) { State.log("Windscribe رایگان: فروشگاه یا صفحهٔ دانلود رسمی باز نشد"); toast("فروشگاه یا صفحهٔ دانلود رسمی باز نشد") }
                         }
                     }
                 }
                 if (State.status != State.S.Off) confirm("قطع اتصال راه",
                     "اندروید فقط یک VPN فعال دارد. اتصال راه قطع شود و برنامهٔ رسمی Windscribe باز شود؟", "قطع و باز کردن") {
-                    RahVpnService.stop(this); go()
+                    RahVpnService.stop(this)
+                    // wait for the stop to land before opening the other VPN (bounded; then open anyway and say so)
+                    var waited = 0
+                    fun waitStop() {
+                        if (State.status == State.S.Off || waited >= 3000) {
+                            State.log("Windscribe رایگان: اتصال راه قطع شد (waited=${waited}ms status=${State.status})")
+                            go()
+                        } else { waited += 250; ui.postDelayed({ waitStop() }, 250) }
+                    }
+                    waitStop()
                 } else go()
             }
         }

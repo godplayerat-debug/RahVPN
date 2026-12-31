@@ -135,12 +135,16 @@ internal sealed class RaceBudget
 		internal TimeSpan Sum => PingWait + Delay + Bandwidth;
 	}
 
-	/// <summary>تقسیم باقی‌ماندهٔ بودجه بعد از مرحلهٔ ۱ (t1 = لحظهٔ پایان مرحلهٔ ۱).</summary>
-	internal Plan After(TimeSpan t1, int finalists)
+	/// <summary>تقسیم باقی‌ماندهٔ بودجه بعد از مرحلهٔ ۱ (t1 = لحظهٔ پایان مرحلهٔ ۱).
+	/// Ping rule: a single connected entry waits 0 for ping (nothing to compare; the old wait only delayed the pick and
+	/// logged a misleading «اندازه‌گیری نشد»); with 2+ entries the ping wait has a floor of PingWaitSec even when the scan
+	/// budget is already spent, so the comparison is measured, not arbitrary (bounded: at most PingWaitSec past the cap).</summary>
+	internal Plan After(TimeSpan t1, int finalists, int entries = -1)
 	{
+		if (entries < 0) entries = finalists;
 		var left = Left(t1);
-		if (left <= TimeSpan.Zero) return new Plan(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);
-		var ping = left < PingWait ? left : PingWait;
+		if (entries < 2) return new Plan(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero);
+		var ping = PingWait;
 		var rest = left - ping;
 		if (finalists < 2 || rest < MinPhase2) return new Plan(ping, TimeSpan.Zero, TimeSpan.Zero);
 		var delay = TimeSpan.FromMilliseconds(Math.Min(MaxDelay.TotalMilliseconds, rest.TotalMilliseconds * 0.45));
@@ -149,6 +153,12 @@ internal sealed class RaceBudget
 	}
 
 	/// <summary>زمان باقی‌مانده تا سقف سخت از لحظهٔ elapsed (منفی نمی‌شود)؛ بدون محدودیت = بی‌نهایت (TimeSpan.MaxValue).</summary>
+	/// <summary>Hard-token floor for the ping wait: multi-entry races keep at least PingWaitSec even past the cap.</summary>
+	internal TimeSpan HardLeft(TimeSpan elapsed, int entries)
+	{
+		var l = Left(elapsed);
+		return entries >= 2 && l < PingWait ? PingWait : l;
+	}
 	internal TimeSpan Left(TimeSpan elapsed)
 	{
 		if (!Total.HasValue) return TimeSpan.MaxValue;

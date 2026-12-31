@@ -417,12 +417,13 @@ object GhostNet {
         val t0 = System.currentTimeMillis()
         for ((i, delay) in GhostPlan.UPLINK_WAIT_DELAYS_MS.withIndex()) {
             if (delay > 0) try { Thread.sleep(delay.toLong()) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return false }
-            if (probeTlsMs(host, 443, uplinkPort, GhostPlan.UPLINK_PROBE_TIMEOUT_MS) != Int.MAX_VALUE) {
+            val (probeMs, probeStage) = probeTlsStage(host, 443, uplinkPort, GhostPlan.UPLINK_PROBE_TIMEOUT_MS)
+            if (probeMs != Int.MAX_VALUE) {
                 if (i > 0) State.log("Ghostunnel: واسط پس از ${i + 1} تلاش آماده شد؛ API از داخل واسط…")
                 return true
             }
-            if (i + 1 < GhostPlan.UPLINK_WAIT_DELAYS_MS.size)
-                State.log("Ghostunnel: واسط هنوز داده رد نمی‌کند (تلاش ${i + 1} از ${GhostPlan.UPLINK_WAIT_DELAYS_MS.size})؛ دوباره…")
+            State.log("Ghostunnel: پروب واسط ناموفق stage=$probeStage (${GhostPlan.probeStageText(probeStage)}) تلاش ${i + 1} از ${GhostPlan.UPLINK_WAIT_DELAYS_MS.size}" +
+                if (i + 1 < GhostPlan.UPLINK_WAIT_DELAYS_MS.size) "؛ دوباره…" else "")
         }
         fail(API_DOWN, GhostPlan.uplinkNotReadyText(uplinkPort, GhostPlan.UPLINK_WAIT_DELAYS_MS.size,
             System.currentTimeMillis() - t0))
@@ -431,31 +432,47 @@ object GhostNet {
 
     /** TCP+TLS reach time (ms) to host:port through the uplink SOCKS; MAX = failed/timeout. A TLS alert/cert error after
      *  the server answered still proves the uplink carried data (readiness only, nothing is sent). */
-    fun probeTlsMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int): Int {
-        if (host.isEmpty() || port !in 1..65535) return Int.MAX_VALUE
+    fun probeTlsMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int): Int = probeTlsStage(host, port, uplinkPort, timeoutMs).first
+
+    /** Probe with failure stage (socks/tls/timeout/reset/other) so the log says where it died (Windows parity). */
+    fun probeTlsStage(host: String, port: Int, uplinkPort: Int, timeoutMs: Int): Pair<Int, String> {
+        if (host.isEmpty() || port !in 1..65535) return Int.MAX_VALUE to "other"
         val t0 = System.nanoTime()
+        var stage = if (uplinkPort > 0) "socks" else "tls"
         return try {
             Socket(proxyFor(uplinkPort)).use { s ->
                 s.soTimeout = timeoutMs
                 s.connect(InetSocketAddress(host, port), timeoutMs)
+                stage = "tls"
                 val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(s, host, port, true) as javax.net.ssl.SSLSocket
                 ssl.soTimeout = timeoutMs
                 try { ssl.startHandshake() } catch (_: SSLException) { /* server answered: uplink carries data */ }
                 ssl.close()
             }
-            ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1)
-        } catch (_: Exception) { Int.MAX_VALUE }
+            ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1) to "ok"
+        } catch (e: Exception) { Int.MAX_VALUE to probeFailStage(e, stage) }
+    }
+
+    fun probeFailStage(e: Exception, stage: String): String = when {
+        e is java.net.SocketTimeoutException -> "timeout"
+        e is java.net.ConnectException && (e.message ?: "").contains("reset", true) -> "reset"
+        e is java.net.SocketException && (e.message ?: "").contains("reset", true) -> "reset"
+        else -> stage
     }
 
     /** TCP connect time (ms) to host:port through the uplink SOCKS (0 = direct); MAX = failed/timeout. */
-    fun probeMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int = GhostPlan.PROBE_TIMEOUT_MS): Int {
-        if (host.isEmpty() || port !in 1..65535) return Int.MAX_VALUE
+    fun probeMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int = GhostPlan.PROBE_TIMEOUT_MS): Int =
+        probeStage(host, port, uplinkPort, timeoutMs).first
+
+    fun probeStage(host: String, port: Int, uplinkPort: Int, timeoutMs: Int = GhostPlan.PROBE_TIMEOUT_MS): Pair<Int, String> {
+        if (host.isEmpty() || port !in 1..65535) return Int.MAX_VALUE to "other"
         val t0 = System.nanoTime()
+        val stage = if (uplinkPort > 0) "socks" else "tls"
         return try {
             Socket(proxyFor(uplinkPort)).use { it.connect(InetSocketAddress(host, port), timeoutMs) }
-            ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1)
-        } catch (_: Exception) { Int.MAX_VALUE }
+            ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1) to "ok"
+        } catch (e: Exception) { Int.MAX_VALUE to probeFailStage(e, stage) }
     }
 
     /**
@@ -468,8 +485,9 @@ object GhostNet {
         val cands = GhostPlan.probeCandidates(servers, cc, transportPref, 6).map { it.server }
             .filter { it.host.isNotEmpty() && it.latencyMs == null }
         if (cands.isEmpty()) return
+        val failStages = java.util.Collections.synchronizedList(ArrayList<String>())
         val threads = cands.map { srv ->
-            Thread { val ms = probeMs(srv.host, 443, uplink); if (ms != Int.MAX_VALUE) srv.latencyMs = ms }
+            Thread { val (ms, st) = probeStage(srv.host, 443, uplink); if (ms != Int.MAX_VALUE) srv.latencyMs = ms else failStages.add(st) }
                 .apply { isDaemon = true; start() }
         }
         val t0 = System.currentTimeMillis(); var firstMs = -1L
@@ -480,6 +498,9 @@ object GhostNet {
             if (GhostPlan.probeWaitDone(measured, cands.size, elapsed, firstMs)) break
             try { Thread.sleep(100) } catch (_: InterruptedException) { break }
         }
+        val measured = cands.count { it.latencyMs != null }
+        State.log("Ghostunnel: تأخیر $measured از ${cands.size} سرور اندازه‌گیری شد (پیش از ساخت تونل)" +
+            if (failStages.isNotEmpty()) "؛ پروب‌های ناموفق: " + failStages.joinToString("، ") else "")
     }
 
     /** Stored tokens with a fresh access token (refreshed 2 minutes before expiry); null = signed out / refresh failed. */

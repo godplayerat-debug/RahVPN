@@ -525,6 +525,10 @@ namespace Rah { static class P {
 			Is("WarpDiag: no gateway", RoutePlan.WarpDiag(new[] { "[+] loaded existing identity", "[*] scan mode=turbo 0/200" })?.Code == "E120");
 			Is("WarpDiag: register", RoutePlan.WarpDiag(new[] { "[*] registering device", "[-] error: timeout" })?.Code == "E119");
 			Is("WarpDiag: unknown", RoutePlan.WarpDiag(new[] { "hello" }) == null);
+			var d120 = RoutePlan.WarpDiag(new[] { "[+] loaded existing identity", "[*] scan mode=turbo 0/200" }, "masque", true, true, "ExpressVPN");
+			Is("WarpDiag E120 detail: method/warpscout/dropped/foreign flags", d120?.Code == "E120" && d120.Value.Detail.Contains("method=masque") && d120.Value.Detail.Contains("warpscout=yes") && d120.Value.Detail.Contains("dropped=yes") && d120.Value.Detail.Contains("foreign-vpn=ExpressVPN") && d120.Value.Detail.Contains("scan mode=turbo"));
+			var dTrunc = RoutePlan.WarpDiag(Enumerable.Repeat("[+] loaded existing identity", 80).ToArray(), "wg");
+			Is("WarpDiag E120 detail: truncated log marked, defaults honest", dTrunc.Value.Detail.Contains("truncated=yes") && dTrunc.Value.Detail.Contains("warpscout=no") && dTrunc.Value.Detail.Contains("foreign-vpn=none"));
 		}
 
 		Console.WriteLine("── DropDiag: E301 diagnosis verdict ──");

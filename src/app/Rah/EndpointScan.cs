@@ -26,6 +26,7 @@ internal static class EndpointScan
 	internal static bool ForgetPeer(string key, ScanPlan.Ep ep)
 	{
 		if (string.IsNullOrEmpty(key) || ep == null) return false;
+		if (ScanPlan.SkipCacheChange(NetWatch.ForeignVpnName())) return false; // foreign VPN active: not this network's verdict
 		try
 		{
 			if (!File.Exists(CacheFile)) return false;
@@ -209,7 +210,7 @@ internal static class EndpointScan
 		}
 
 		try { await Task.WhenAll(need.OrderBy(k => k, StringComparer.Ordinal).Select(Family)).ConfigureAwait(false); } catch { }
-		try { Directory.CreateDirectory(Paths.Root); File.WriteAllLines(CacheFile, ScanPlan.FormatCache(cache)); } catch { }
+		if (!ScanPlan.SkipCacheChange(NetWatch.ForeignVpnName())) { try { Directory.CreateDirectory(Paths.Root); File.WriteAllLines(CacheFile, ScanPlan.FormatCache(cache)); } catch { } }
 		return res;
 	}
 }

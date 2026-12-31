@@ -70,6 +70,11 @@ func ciadpiArgs(strategy, listen, cache string) ([]string, error) {
 	}
 	base := []string{"--ip", host, "--port", port, "--no-domain", "--no-udp"}
 	if strategy == "auto" {
+		// Blackhole (no TLS answer, no reset) never triggers torst/ssl_err, so the destination would hang in
+		// group 0 forever. byedpi --tls-timeout <s:c>: timer starts at ClientHello; on_timeout fires torst when
+		// ++to_count >= c, i.e. c=1 advances to the next auto group after one bounded 5s wait. Auto only:
+		// a single fixed strategy has no next group, there the timeout would just kill slow handshakes.
+		base = append(base, "--tls-timeout", "5:1")
 		var groups [][]string
 		for _, s := range directStrategies() {
 			groups = append(groups, s.args)

@@ -64,6 +64,10 @@ static class P {
 		Ok("engine wait covers the batches (30 s: 2 batches, unlimited: 5) and stays inside a 30 s race", WarpscoutPlan.WaitMs(ScanLevel.For(30)) >= 2 * WarpscoutPlan.BatchMs && WarpscoutPlan.WaitMs(ScanLevel.For(30)) <= 30000
 			&& WarpscoutPlan.WaitMs(ScanLevel.For(0)) >= 5 * WarpscoutPlan.BatchMs && WarpscoutPlan.ScanCapMs(ScanLevel.For(30)) > WarpscoutPlan.WaitMs(ScanLevel.For(30)), $"{WarpscoutPlan.WaitMs(ScanLevel.For(30))} / {WarpscoutPlan.WaitMs(ScanLevel.For(0))}");
 		Ok("register args", WarpscoutPlan.RegisterArgs(acc) == "register -a \"" + acc + "\"");
+		Ok("warpscout-proven endpoint drop floor: max(2x peer fallback, 12 s), always longer than plain scanned peer",
+			WarpscoutPlan.DropFloorSec(3) == 12 && WarpscoutPlan.DropFloorSec(5) == 12 && WarpscoutPlan.DropFloorSec(8) == 16 && WarpscoutPlan.DropFloorSec(12) == 24);
+		Ok("scan cache: skip forget/write while a foreign VPN is active (verdict is not this network's)",
+			ScanPlan.SkipCacheChange("ExpressVPN") && !ScanPlan.SkipCacheChange(null) && !ScanPlan.SkipCacheChange(""));
 		Ok("find-sni for the TCP transport (an SNI does not carry over between QUIC and TCP)", WarpscoutPlan.FindSniArgs(acc) == "find-sni -p masque-h2 -plain -a \"" + acc + "\"");
 
 		// ── NAT64: the two MASQUE /24s embedded in the gateway's /96 ──
@@ -157,7 +161,7 @@ static class P {
 		Ok("regex = Go regexp.QuoteMeta of the path (what sing-box compiles)", SingBoxConfig.QuoteMeta(@"C:\a b\(1)+[x]{2}^$|*?.exe") == @"C:\\a b\\\(1\)\+\[x\]\{2\}\^\$\|\*\?\.exe");
 	}
 
-	const string RouteDirect = ", \"outbound\": \"direct\" }", DnsEngine = ", \"server\": \"dns-engine\" }", Tcp53Direct = ", \"network\": \"tcp\", \"port\": 53 }";
+	const string RouteDirect = ", \"outbound\": \"direct\" }", DnsEngine = ", \"server\": \"dns-engine\" }", Tcp53Direct = ", \"network\": [\"tcp\", \"udp\"], \"port\": 53 }";
 
 	/// <summary>Every process matcher in a sing-box config: «"process_name"|"process_path_regex": [json strings]» + the text right after it.</summary>
 	static List<(string Key, List<string> Vals, string After)> Matchers(string sb)
@@ -295,6 +299,15 @@ static class P {
 		Ok("wiring: endpoint that never connects → aether own scan + key forgotten for the network", eng.Contains("if (OnWs) { OnWs = false; string wk = WsKey; _ = Task.Run(() => WarpscoutScan.Forget(NetWatch.UplinkId, wk)); }"));
 		Ok("wiring: route cut forgets the key's warpscout endpoints", mf.Contains("WarpscoutPlan.KeyOfScanKey(a?.ScanKey) is string wsKey && a.ScanPeer != null") && mf.Contains("WarpscoutScan.Forget(connUplink, wsKey)"));
 		Ok("wiring: stray warpscout from our engines folder is cleaned like the other engines", eng.Contains("\"xray\", \"warpscout\", \"tor\", \"lyrebird\" };"));
+		string wsscan = File.ReadAllText(Path.Combine(r, "src/app/Rah/WarpscoutScan.cs")),
+			bpbscan = File.ReadAllText(Path.Combine(r, "src/app/Rah/BpbWarpScan.cs")),
+			epscan = File.ReadAllText(Path.Combine(r, "src/app/Rah/EndpointScan.cs"));
+		Ok("wiring: warpscout-proven drop floor + scan caches untouched while a foreign VPN is active",
+			eng.Contains("internal int DropAfterSec => OnWs ? WarpscoutPlan.DropFloorSec(Level.PeerFallbackSec) : Level.PeerFallbackSec;")
+			&& eng.Contains("elapsedSec < DropAfterSec")
+			&& wsscan.Contains("ScanPlan.SkipCacheChange(NetWatch.ForeignVpnName())")
+			&& bpbscan.Contains("ScanPlan.SkipCacheChange(NetWatch.ForeignVpnName())")
+			&& epscan.Contains("ScanPlan.SkipCacheChange(NetWatch.ForeignVpnName())"));
 	}
 
 	// ── runtime with a fake warpscout ──

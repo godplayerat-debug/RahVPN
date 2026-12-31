@@ -57,7 +57,12 @@ internal sealed class WgSiteForm : Form
 	internal WgSiteForm(WgConfig.Source s, Action<int, string> imported, Action<string> log)
 	{
 		src = s; this.imported = imported; this.log = log;
-		if (open.TryGetValue(s.Id, out var old) && !old.IsDisposed) { old.Activate(); Shown += (o, e) => Close(); return; }
+		if (open.TryGetValue(s.Id, out var old) && !old.IsDisposed)
+		{
+			log?.Invoke(s.Title + ": پنجرهٔ سایت رسمی از قبل باز بود؛ همان پنجره جلو آمد (تازه باز نشد) — در سازندهٔ کانفیگ " + WgConfig.CreateDownloadHint);
+			if (old.WindowState == FormWindowState.Minimized) old.WindowState = FormWindowState.Normal; // restore minimized, else Activate looks like nothing happened
+			old.Activate(); Shown += (o, e) => Close(); return;
+		}
 		open[s.Id] = this;
 		Text = "سایت رسمی " + s.Title + " — ورود با حساب خودتان"; ClientSize = new Size(1100, 780); StartPosition = FormStartPosition.CenterScreen;
 		RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; BackColor = Theme.Bg; ForeColor = Theme.Fg; Font = Theme.F(9.5f); Icon = (Owner ?? Form.ActiveForm)?.Icon;
@@ -79,6 +84,7 @@ internal sealed class WgSiteForm : Form
 
 	async Task StartAsync()
 	{
+		log?.Invoke(src.Title + ": پنجرهٔ تازهٔ سایت رسمی باز شد؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint);
 		try
 		{
 			Directory.CreateDirectory(WgStore.WebDir(src));
@@ -96,12 +102,17 @@ internal sealed class WgSiteForm : Form
 			{
 				e.Handled = true;
 				if (WgConfig.SocialBlocked(e.Uri)) Say(WgConfig.SocialText(src));
-				else if (e.Uri != null && (e.Uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)))
-					log?.Invoke(src.Title + ": دانلود blob/data در پنجرهٔ جدید؛ از راه هوک دانلود گرفته می‌شود");
+				else if (e.Uri != null && e.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) CaptureDataUri(e.Uri);
+				else if (e.Uri != null && e.Uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) CaptureBlobUri(cw, e.Uri);
 				else if (WgConfig.OfficialUrl(src, e.Uri)) cw.Navigate(e.Uri); else External(e.Uri);
 			};
-			cw.NavigationCompleted += (o, e) => Say(e.IsSuccess ? "سایت رسمی باز است؛ بعد از ورود، در سازندهٔ کانفیگ WireGuard دانلود را بزنید"
-				: "سایت باز نشد (" + e.WebErrorStatus + ")؛ اگر فیلتر است اول RahVPN را با روش دیگری وصل کنید");
+			cw.NavigationCompleted += (o, e) =>
+			{
+				string host = Uri.TryCreate(cw.Source?.AbsoluteUri ?? "", UriKind.Absolute, out var nu) ? nu.Host : "?";
+				log?.Invoke(src.Title + ": ناوبری سایت رسمی تمام شد host=" + host + " ok=" + e.IsSuccess + (e.IsSuccess ? "" : " (" + e.WebErrorStatus + ")"));
+				Say(e.IsSuccess ? "سایت رسمی باز است؛ بعد از ورود، در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint
+					: "سایت باز نشد (" + e.WebErrorStatus + ")؛ اگر فیلتر است اول RahVPN را با روش دیگری وصل کنید");
+			};
 			cw.DownloadStarting += OnDownload;
 			cw.WebMessageReceived += OnWebMessage;
 			await cw.AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs);
@@ -128,7 +139,8 @@ internal sealed class WgSiteForm : Form
 		var op = e.DownloadOperation;
 		string name = Path.GetFileName(e.ResultFilePath ?? "") ?? "";
 		log?.Invoke(src.Title + ": wg dl start name='" + name + "' bytes=" + (op.TotalBytesToReceive?.ToString() ?? "?"));
-		if (!WgConfig.DownloadSizeOk(op.TotalBytesToReceive)) { e.Cancel = true; Say("این فایل کانفیگ WireGuard نیست (بزرگ‌تر از ۲۵۶ کیلوبایت)"); return; }
+		if (!ClaimImport()) { e.Cancel = true; log?.Invoke(src.Title + ": دانلود لغو شد؛ کانفیگ همین پنجره قبلاً گرفته شده است (گرفتن دوباره نه)"); return; }
+		if (!WgConfig.DownloadSizeOk(op.TotalBytesToReceive)) { ReleaseImport(); e.Cancel = true; Say("این فایل کانفیگ WireGuard نیست (بزرگ‌تر از ۲۵۶ کیلوبایت)"); log?.Invoke(src.Title + ": دانلود لغو شد؛ حجم شناخته‌شده بزرگ‌تر از ۲۵۶ کیلوبایت بود"); return; }
 		Say("دانلود کانفیگ شروع شد؛ خودش گرفته و ذخیره می‌شود…");
 		log?.Invoke(src.Title + ": دانلود کانفیگ در پنجرهٔ سایت رسمی شروع شد (" + name + ")");
 		Directory.CreateDirectory(WgStore.Dir);
@@ -139,16 +151,12 @@ internal sealed class WgSiteForm : Form
 			if (op.State == CoreWebView2DownloadState.InProgress) return;
 			try
 			{
-				if (op.State != CoreWebView2DownloadState.Completed) { Say("دانلود کانفیگ کامل نشد (" + op.InterruptReason + ")"); log?.Invoke(src.Title + ": دانلود کانفیگ کامل نشد (" + op.InterruptReason + ")"); return; }
+				if (op.State != CoreWebView2DownloadState.Completed) { ReleaseImport(); Say("دانلود کانفیگ کامل نشد (" + op.InterruptReason + ")؛ دوباره " + WgConfig.CreateDownloadHint); log?.Invoke(src.Title + ": دانلود کانفیگ کامل نشد، دلیل قطع: " + op.InterruptReason); return; }
 				var fi = new FileInfo(tmp);
-				if (!fi.Exists || !WgConfig.ImportSizeOk(fi.Length)) { Say("این فایل کانفیگ WireGuard نیست"); log?.Invoke(src.Title + ": فایل دانلودشده کانفیگ معتبر نبود (حجم " + (fi.Exists ? fi.Length : 0) + ")"); return; }
-				var imp = new WgConfig.Import(File.ReadAllText(tmp, Encoding.UTF8), name, fetchedAtSec: WgStore.Now);
-				int n = WgStore.Add(src, new[] { imp });
-				string line = WgConfig.ImportedText(src, n, n < 0 ? WgConfig.FirstProblem(src, new[] { imp }) : null);
-				Say(line); log?.Invoke(line); imported?.Invoke(n, line);
-				if (n >= 0) Close(); // item 2: config captured → back to the app by itself, ready to connect
+				if (!fi.Exists || !WgConfig.ImportSizeOk(fi.Length)) { ReleaseImport(); Say("این فایل کانفیگ WireGuard نیست؛ دوباره " + WgConfig.CreateDownloadHint); log?.Invoke(src.Title + ": فایل دانلودشده کانفیگ معتبر نبود (حجم " + (fi.Exists ? fi.Length : 0) + ")"); return; }
+				ImportClaimed(name, File.ReadAllText(tmp, Encoding.UTF8));
 			}
-			catch (Exception ex) { Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); log?.Invoke(src.Title + ": کانفیگ ذخیره نشد: " + ex.GetType().Name); }
+			catch (Exception ex) { ReleaseImport(); Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); log?.Invoke(src.Title + ": کانفیگ ذخیره نشد: " + ex.GetType().Name); }
 			finally { try { File.Delete(tmp); } catch { } }
 		};
 	}
@@ -159,23 +167,58 @@ internal sealed class WgSiteForm : Form
   if (window.__rahWgHook) return; window.__rahWgHook = true;
   const mk = URL.createObjectURL.bind(URL), blobs = {};
   URL.createObjectURL = b => { const u = mk(b); try { blobs[u] = b; } catch (e) {} return u; };
+  const post = o => { try { window.chrome.webview.postMessage(JSON.stringify(o)); } catch (e) {} };
+  const send = (nm, txt) => { if (txt && txt.length <= 262144) post({ kind: 'rah-wg-conf', name: nm, text: txt }); else post({ kind: 'rah-wg-miss', reason: txt ? 'too-large' : 'empty' }); };
+  const miss = r => post({ kind: 'rah-wg-miss', reason: r });
+  const grab = (href, nm) => {
+    if (!href) return false;
+    if (href.startsWith('blob:')) {
+      const b = blobs[href];
+      if (b) { if (b.size <= 262144) b.text().then(t => send(nm, t)).catch(() => miss('blob-read-failed')); else miss('too-large'); }
+      else fetch(href).then(r => r.text()).then(t => send(nm, t)).catch(() => miss('blob-map-miss-fetch-failed'));
+      return true;
+    }
+    if (href.startsWith('data:')) {
+      try {
+        const comma = href.indexOf(','), meta = href.slice(5, comma), body = href.slice(comma + 1);
+        send(nm, meta.endsWith(';base64') ? new TextDecoder().decode(Uint8Array.from(atob(body), c => c.charCodeAt(0))) : decodeURIComponent(body));
+      } catch (e) { miss('data-decode-failed'); }
+      return true;
+    }
+    return false;
+  };
   document.addEventListener('click', ev => {
     const t = ev.target;
     const a = t && t.closest ? t.closest('a[download], a[href^=""blob:""], a[href^=""data:""]') : null;
-    if (!a) return;
-    const href = a.getAttribute('href') || '', nm = a.getAttribute('download') || '';
-    const send = txt => window.chrome.webview.postMessage(JSON.stringify({ kind: 'rah-wg-conf', name: nm, text: txt }));
-    const b = blobs[href];
-    if (b) b.text().then(send).catch(() => {});
-    else if (href.startsWith('data:')) { try { send(decodeURIComponent(href.split(',').slice(1).join(',') || '')); } catch (e) {} }
+    if (a) grab(a.getAttribute('href') || '', a.getAttribute('download') || '');
   }, true);
+  // detached anchor (never in the document, so no click event reaches the listener above)
+  const anchorClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    if (grab(this.getAttribute('href') || this.href || '', this.getAttribute('download') || '')) return;
+    return anchorClick.call(this);
+  };
+  const open0 = window.open;
+  window.open = function (url) {
+    if (typeof url === 'string' && grab(url, '')) return null;
+    return open0.apply(window, arguments);
+  };
 })();";
 
 	void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
 	{
 		string raw;
 		try { raw = e.TryGetWebMessageAsString(); } catch { return; }
-		if (string.IsNullOrEmpty(raw) || !raw.StartsWith("{\"kind\":\"rah-wg-conf\"")) return;
+		if (string.IsNullOrEmpty(raw)) return;
+		if (raw.StartsWith("{\"kind\":\"rah-wg-miss\""))
+		{
+			string reason = "?";
+			try { if (MiniJson.Parse(raw) is Dictionary<string, object> mr && mr.TryGetValue("reason", out var rv)) reason = rv as string ?? "?"; } catch { }
+			log?.Invoke(src.Title + ": wg blob miss reason=" + reason + "؛ کانفیگ گرفته نشد، دوباره " + WgConfig.CreateDownloadHint);
+			Say("کانفیگ گرفته نشد (" + reason + ")؛ دوباره " + WgConfig.CreateDownloadHint);
+			return;
+		}
+		if (!raw.StartsWith("{\"kind\":\"rah-wg-conf\"")) return;
 		try
 		{
 			if (!(MiniJson.Parse(raw) is Dictionary<string, object> r)) return;
@@ -188,19 +231,56 @@ internal sealed class WgSiteForm : Form
 		catch (Exception ex) { Say("خواندن کانفیگ ناموفق بود: " + ex.GetType().Name); log?.Invoke(src.Title + ": wg blob capture failed: " + ex.GetType().Name); }
 	}
 
-	/// <summary>One import path for DownloadStarting and blob capture; auto-return only on a verified save.</summary>
+	/// <summary>Double-import guard: the first capture (download or blob) claims the import; a second one is refused.
+	/// Released on every failure so the user can press Create/Download again in the same window.</summary>
+	bool ClaimImport() { if (_imported) return false; _imported = true; return true; }
+	void ReleaseImport() { _imported = false; }
+
+	/// <summary>New-window data: download captured here (base64 or percent-encoded), not dropped.</summary>
+	void CaptureDataUri(string uri)
+	{
+		try
+		{
+			int comma = uri.IndexOf(',');
+			if (comma < 0) { log?.Invoke(src.Title + ": wg blob miss reason=data-no-comma"); return; }
+			string meta = uri.Substring(5, comma - 5), body = uri.Substring(comma + 1);
+			string text = meta.EndsWith(";base64", StringComparison.OrdinalIgnoreCase)
+				? Encoding.UTF8.GetString(Convert.FromBase64String(body)) : Uri.UnescapeDataString(body);
+			log?.Invoke(src.Title + ": wg data capture (new window) chars=" + text.Length);
+			if (text.Length > 0 && WgConfig.ImportSizeOk(Encoding.UTF8.GetByteCount(text))) ImportAndClose("", text);
+			else { Say("این فایل کانفیگ WireGuard نیست؛ دوباره " + WgConfig.CreateDownloadHint); log?.Invoke(src.Title + ": wg data capture rejected (size)"); }
+		}
+		catch (Exception ex) { log?.Invoke(src.Title + ": wg blob miss reason=data-decode-failed (" + ex.GetType().Name + ")"); Say("کانفیگ گرفته نشد؛ دوباره " + WgConfig.CreateDownloadHint); }
+	}
+
+	/// <summary>New-window blob: fetch it inside the page that created it and post the text back (same message as the hook).</summary>
+	void CaptureBlobUri(CoreWebView2 cw, string uri)
+	{
+		log?.Invoke(src.Title + ": دانلود blob در پنجرهٔ جدید؛ از داخل همان صفحه گرفته می‌شود");
+		string js = "fetch(" + WgConfig.J(uri) + ").then(r=>r.text()).then(t=>window.chrome.webview.postMessage(JSON.stringify({kind:'rah-wg-conf',name:'',text:t})))"
+			+ ".catch(()=>window.chrome.webview.postMessage(JSON.stringify({kind:'rah-wg-miss',reason:'new-window-blob-fetch-failed'})))";
+		try { _ = cw.ExecuteScriptAsync(js); }
+		catch (Exception ex) { log?.Invoke(src.Title + ": wg blob miss reason=new-window-blob-script-failed (" + ex.GetType().Name + ")"); }
+	}
+
+	/// <summary>One import path for DownloadStarting and blob capture; auto-return only on a verified save (total &gt; 0).</summary>
 	void ImportAndClose(string name, string text)
 	{
-		if (_imported) return;
+		if (!ClaimImport()) { log?.Invoke(src.Title + ": کانفیگ دوم نادیده گرفته شد؛ اولی در همین پنجره گرفته شده است"); return; }
+		ImportClaimed(name, text);
+	}
+	void ImportClaimed(string name, string text)
+	{
 		try
 		{
 			var imp = new WgConfig.Import(text, name, fetchedAtSec: WgStore.Now);
 			int n = WgStore.Add(src, new[] { imp });
-			string line = WgConfig.ImportedText(src, n, n < 0 ? WgConfig.FirstProblem(src, new[] { imp }) : null);
+			string line = WgConfig.ImportedText(src, n, n == -1 ? WgConfig.FirstProblem(src, new[] { imp }) : null);
 			Say(line); log?.Invoke(line); imported?.Invoke(n, line);
-			if (n >= 0) { _imported = true; Close(); } // item 2: config captured → back to the app by itself, ready to connect
-			else log?.Invoke(src.Title + ": wg import rejected: " + line);
+			if (n > 0) Close(); // item 2: config captured → back to the app by itself, ready to connect
+			else { ReleaseImport(); log?.Invoke(src.Title + ": wg import rejected (n=" + n + "): " + line); }
 		}
-		catch (Exception ex) { Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); log?.Invoke(src.Title + ": wg save failed: " + ex.GetType().Name); }
+		catch (Exception ex) { ReleaseImport(); Say("کانفیگ ذخیره نشد: " + ex.GetType().Name); log?.Invoke(src.Title + ": wg save failed: " + ex.GetType().Name); }
 	}
+
 }

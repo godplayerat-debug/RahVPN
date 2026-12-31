@@ -58,6 +58,14 @@ func TestAutoGroupArgsCachePerGroup(t *testing.T) {
 	if a, _ := ciadpiArgs("tlsrec", "127.0.0.1:10853", "c"); strings.Contains(strings.Join(a, " "), "--cache-file") {
 		t.Fatal("pinned strategy should not use the per-site memory")
 	}
+	// blackhole advance: auto carries one bounded --tls-timeout 5:1 (first timeout -> torst -> next group);
+	// a pinned strategy must not (no next group: it would only kill slow handshakes)
+	if got := strings.Count(line, "--tls-timeout 5:1"); got != 1 {
+		t.Fatalf("--tls-timeout 5:1 %d times in auto, want 1: %s", got, line)
+	}
+	if a, _ := ciadpiArgs("tlsrec", "127.0.0.1:10853", "c"); strings.Contains(strings.Join(a, " "), "--tls-timeout") {
+		t.Fatal("pinned strategy should not carry --tls-timeout")
+	}
 }
 
 func TestPrepareGroupCache(t *testing.T) {

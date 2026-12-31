@@ -143,7 +143,7 @@ internal sealed class MainForm : Form
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
 	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy;
 	// batch 2 + item 2: Windscribe / Proton VPN rows (one set, texts of the chosen source): exit country, official site (config captured automatically), config status + delete all — NO manual import row
-	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgFreeLbl, wgFreeDesc; readonly ComboBox wgCountry; readonly Button wgSite, wgClear, wgFree; bool wgShown, wgFreeShown;
+	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgFreeLbl, wgFreeDesc, wgExtLbl, wgExtDesc; readonly ComboBox wgCountry; readonly Button wgSite, wgClear, wgFree, wgExt; bool wgShown, wgFreeShown;
 	// Veilora rows: server/country pick, CDN-mode toggle, official site (subscription link captured automatically), quota, status + delete — NO manual import row
 	readonly Label vlPickLbl, vlPickDesc, vlCdnLbl, vlCdnDesc, vlSiteLbl, vlSiteDesc, vlQuotaLbl, vlImpLbl, vlImpDesc; readonly ComboBox vlPick; readonly Button vlCdn, vlSite, vlQuota, vlClear; bool vlShown;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
@@ -482,7 +482,8 @@ internal sealed class MainForm : Form
 		wgSiteLbl = OL("سایت رسمی"); wgSite = WB("", cx, cw2); wgSiteDesc = OD(); wgSite.Click += (s, e) => WgOpenSite();
 		wgImpLbl = OL("کانفیگ‌ها"); wgImpDesc = OD();
 		wgClear = WB("", cx, cw2); wgClear.Click += (s, e) => WgClear();
-		wgFreeLbl = OL("مسیر رایگان رسمی"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += (s, e) => WgOpenFree(); // Windscribe free = official app/extension only (WgConfig.WindscribeFree)
+		wgFreeLbl = OL("مسیر رایگان رسمی"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += async (s, e) => await WgOpenFree(); // Windscribe free = official app/extension only (WgConfig.WindscribeFree)
+		wgExtLbl = OL("افزونهٔ مرورگر"); wgExt = WB(WgConfig.WindscribeFree.ExtensionButton, cx, cw2); wgExtDesc = OD(); wgExt.Click += (s, e) => WgOpenExtension();
 
 		// Veilora: server/country pick + CDN toggle + official site (link captured automatically) + quota + status/delete
 		vlPickLbl = OL("سرور Veilora"); vlPick = OptCombo(new Rectangle(cx, 0, cw2, 30), VeilPlan.PickOptions(VeilNet.KnownServers(), Methods.VeilPick)); vlPickDesc = OD();
@@ -884,7 +885,7 @@ internal sealed class MainForm : Form
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }); // 0.13.0-test5
 		// batch 3: the Windscribe / Proton rows live in the drawer too (they were left on the form: empty dark drawer + «تنظیم جداگانه ندارد»)
-		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc });
+		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgExtLbl, wgExt, wgExtDesc });
 		move.AddRange(new Control[] { vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }); // Veilora drawer rows
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
@@ -942,7 +943,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc }) c.Top = 0;
-			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }) c.Top = 0; // 0.13.0-test5; batch 2; Veilora
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgExtLbl, wgExt, wgExtDesc, vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }) c.Top = 0; // 0.13.0-test5; batch 2; Veilora
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -971,7 +972,7 @@ internal sealed class MainForm : Form
 		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
 		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
 		if (ghLogin != null && ghShown) { Row(ghCountryLbl, ghCountry, ghCountryDesc); Row(ghTransportLbl, ghTransport, ghTransportDesc); Row(ghLbl, ghLogin, ghDesc); Row(ghQuotaLbl, ghQuota, null); } // Ghostunnel: کشور + پروتکل + حساب + سهمیه
-		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); if (wgFreeShown) Row(wgFreeLbl, wgFree, wgFreeDesc); Row(wgImpLbl, wgClear, wgImpDesc); } // item 2: Windscribe / Proton — کشور + سایت رسمی (گرفتن خودکار) + وضعیت/حذف کانفیگ، بدون وارد کردن دستی
+		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); if (wgFreeShown) { Row(wgFreeLbl, wgFree, wgFreeDesc); Row(wgExtLbl, wgExt, wgExtDesc); } Row(wgImpLbl, wgClear, wgImpDesc); } // item 2: Windscribe / Proton — کشور + سایت رسمی (گرفتن خودکار) + وضعیت/حذف کانفیگ، بدون وارد کردن دستی
 		if (vlSite != null && vlShown) { Row(vlPickLbl, vlPick, vlPickDesc); Row(vlCdnLbl, vlCdn, vlCdnDesc); Row(vlSiteLbl, vlSite, vlSiteDesc); Row(vlQuotaLbl, vlQuota, null); Row(vlImpLbl, vlClear, vlImpDesc); } // Veilora: سرور/کشور + CDN + سایت رسمی (گرفتن خودکار لینک) + سهمیه + وضعیت/حذف، بدون وارد کردن دستی
 		if (!noteFirst && methodNote != null && noteShown) { if (apply) methodNote.Top = Y(y); y += methodNote.Height + 6; }
 		return y;
@@ -1935,9 +1936,9 @@ internal sealed class MainForm : Form
 				wgImpDesc.Text = WgConfig.ImportSummary(cfgs.Count, cfgs.Select(x => x.Country)); wgImpDesc.ForeColor = cfgs.Count == 0 ? Theme.Amber : Theme.Dim;
 				wgClear.Text = "حذف همهٔ کانفیگ‌های " + ws.Title; wgClear.Enabled = cfgs.Count > 0 && !busy;
 				wgFreeShown = ws == WgConfig.Source.Windscribe;
-				if (wgFreeShown) { wgFree.Text = WgConfig.WindscribeFree.Button(WgFreeExe()); wgFreeDesc.Text = WgConfig.WindscribeFree.Desc; optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc); }
+				if (wgFreeShown) { wgFree.Text = WgConfig.WindscribeFree.Button(WgFreeExe()); wgFreeDesc.Text = WgConfig.WindscribeFree.Desc; optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc); wgExt.Text = WgConfig.WindscribeFree.ExtensionButton; wgExtDesc.Text = WgConfig.WindscribeFree.ExtensionDesc; optTip.SetToolTip(wgExtDesc, WgConfig.WindscribeFree.ExtensionDesc); }
 			}
-			if (wgSite != null) { wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgImpDesc.Visible = wgClear.Visible = wgShown; wgFreeLbl.Visible = wgFree.Visible = wgFreeDesc.Visible = wgShown && wgFreeShown; }
+			if (wgSite != null) { wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgImpDesc.Visible = wgClear.Visible = wgShown; wgFreeLbl.Visible = wgFree.Visible = wgFreeDesc.Visible = wgExtLbl.Visible = wgExt.Visible = wgExtDesc.Visible = wgShown && wgFreeShown; }
 			// Veilora rows only in its own mode
 			vlShown = vlSite != null && secs.Contains(ModeSettings.Veil);
 			if (vlShown)
@@ -2051,7 +2052,7 @@ internal sealed class MainForm : Form
 	void WgOpenSite()
 	{
 		var s = WgSrc; if (s == null) return;
-		Log(s.Title + ": سایت رسمی باز شد — با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard دانلود را بزنید؛ کانفیگ خودش گرفته می‌شود");
+		Log(s.Title + ": سایت رسمی باز می‌شود — با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint + "؛ کانفیگ خودش گرفته می‌شود");
 		if (!WgForms.TryOpenSite(this, s, (n, line) => { Log(line); UpdateRegion(); }, Log))
 		{
 			WgForms.OpenInBrowser(s);
@@ -2070,30 +2071,60 @@ internal sealed class MainForm : Form
 	/// <summary>Windscribe free route: launch the installed OFFICIAL app, else open the official download page.
 	/// RahVPN builds no tunnel and claims no connection for this route (config generator is paid-only; no hosted
 	/// official proxy for third-party clients — WgConfig.WindscribeFree). The user connects inside the official app.</summary>
-	static string WgFreeExe() => WgConfig.WindscribeFree.PickInstalled(
-		WgConfig.WindscribeFree.CandidatePaths(
+	static string WgFreeExe()
+	{
+		// registry App Paths first (the installer's own record), then the known install folders
+		var candidates = new System.Collections.Generic.List<string>();
+		foreach (var root in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
+			foreach (string key in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Windscribe.exe", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\Windscribe.exe" })
+				try { using var k = root.OpenSubKey(key); string v = WgConfig.WindscribeFree.RegistryExeClean(k?.GetValue("") as string); if (v != null) candidates.Add(v); } catch { }
+		string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+		candidates.AddRange(WgConfig.WindscribeFree.CandidatePaths(
 			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-			Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
-		System.IO.File.Exists);
-	void WgOpenFree()
+			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), local));
+		candidates.AddRange(WgConfig.WindscribeFree.ExtraCandidatePaths(local,
+			Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)));
+		return WgConfig.WindscribeFree.PickInstalled(candidates.ToArray(), System.IO.File.Exists);
+	}
+	/// <summary>Official browser extension (free, that browser only): opens its Chrome Web Store page; no disconnect needed.</summary>
+	void WgOpenExtension()
 	{
 		if (WgSrc != WgConfig.Source.Windscribe) return;
+		try
+		{
+			System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WgConfig.WindscribeFree.ChromeExtensionUrl) { UseShellExecute = true });
+			Log("Windscribe رایگان: صفحهٔ افزونهٔ رسمی مرورگر باز شد — همان‌جا نصب و وصل شوید (فقط ترافیک همان مرورگر؛ بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)");
+		}
+		catch (Exception ex) { Log("Windscribe رایگان: باز کردن صفحهٔ افزونهٔ رسمی نشد (" + ex.GetType().Name + ")؛ خودتان افزونهٔ رسمی Windscribe را از فروشگاه کروم بگیرید"); }
+	}
+	async System.Threading.Tasks.Task WgOpenFree()
+	{
+		if (WgSrc != WgConfig.Source.Windscribe) return;
+		// Android parity: the official app is a second system VPN — confirm disconnecting RahVPN first, never silently
+		if (wantConnected || tunnel != null || busy)
+		{
+			var ok = MessageBox.Show(this, "برنامهٔ رسمی Windscribe یک VPN جدا است. اتصال راه قطع شود و برنامهٔ رسمی Windscribe باز شود؟",
+				"قطع اتصال راه", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2,
+				MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
+			if (ok != DialogResult.Yes) { Log("Windscribe رایگان: باز کردن برنامهٔ رسمی لغو شد؛ اتصال راه ماند"); return; }
+			wantConnected = false; await DisconnectAsync();
+			Log("Windscribe رایگان: اتصال راه قطع شد تا برنامهٔ رسمی Windscribe باز شود");
+		}
 		string exe = WgFreeExe();
 		try
 		{
 			if (WgConfig.WindscribeFree.RouteFor(exe) == WgConfig.WindscribeFree.Route.OpenOfficialApp)
 			{
 				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
-				Log("Windscribe رایگان: برنامهٔ رسمی باز شد — همان‌جا وصل شوید (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)؛ اول اتصال راه را قطع کنید");
+				Log("Windscribe رایگان: برنامهٔ رسمی باز شد (" + exe + ") — همان‌جا وصل شوید (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)");
 			}
 			else
 			{
-				System.Diagnostics.Process.Start(WgConfig.WindscribeFree.DownloadUrl);
-				Log("Windscribe رایگان: صفحهٔ دانلود رسمی باز شد — برنامهٔ رسمی (یا افزونهٔ رسمی مرورگر، فقط برای همان مرورگر) را نصب و همان‌جا وصل شوید؛ کانفیگ داخل راه فقط با حساب پولی است");
+				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WgConfig.WindscribeFree.DownloadUrl) { UseShellExecute = true });
+				Log("Windscribe رایگان: برنامهٔ رسمی روی این کامپیوتر پیدا نشد؛ صفحهٔ دانلود رسمی باز شد — برنامهٔ رسمی (یا افزونهٔ رسمی مرورگر، فقط برای همان مرورگر) را نصب و همان‌جا وصل شوید؛ کانفیگ داخل راه فقط با حساب پولی است");
 			}
 		}
-		catch { Log("Windscribe رایگان: باز کردن برنامهٔ رسمی/صفحهٔ دانلود نشد؛ خودتان از windscribe.com/download بگیرید"); }
+		catch (Exception ex) { Log("Windscribe رایگان: باز کردن برنامهٔ رسمی/صفحهٔ دانلود نشد (" + ex.GetType().Name + ")؛ خودتان از windscribe.com/download بگیرید"); }
 	}
 
 	/// <summary>0.13.0-test5: Ghostunnel sign-in (email/password; password never stored).</summary>

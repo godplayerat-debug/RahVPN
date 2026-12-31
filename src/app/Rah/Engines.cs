@@ -643,7 +643,14 @@ internal sealed class Candidate : IDisposable
 			{
 				Stage = "Ghostunnel: ساخت تونل از داخل راهبرد عبور";
 				var (fcfg, ftitle, fcode, fpeer) = await GhostNet.ConnectAsync(gup, FreeLog, ct, Port, CountryOverride);
-				if (fcfg == null) { Why = Err.Note(fcode ?? Err.GhostTransport, GhostPlan.Text(fcode ?? GhostPlan.TransportDown)); return false; }
+				if (fcfg == null && GhostPlan.FallThroughFixedUplink(fcode, ct.IsCancellationRequested))
+				{
+					// fixed direct-ghost uplink (10897) E191: fall through once to the uplink race below, do not return
+					FreeLog?.Report($"⚠ Ghostunnel: واسط ثابت راهبرد عبور (پورت {gup}) E191 داد؛ یک بار به مسابقهٔ واسط‌ها (WARP/Psiphon/کانفیگ رایگان/فنیکس) می‌رویم");
+				}
+				else if (fcfg == null) { Why = Err.Note(fcode ?? Err.GhostTransport, GhostPlan.Text(fcode ?? GhostPlan.TransportDown)); return false; }
+				else
+				{
 				ghostServerId = GhostNet.LastServerId;
 				GhostPeerExclude = fpeer;
 				Directory.CreateDirectory(GhostNet.Dir);
@@ -665,6 +672,7 @@ internal sealed class Candidate : IDisposable
 				}
 				Why = Err.Note(Err.GhostTransport, GhostPlan.Text(GhostPlan.TransportDown));
 				return false;
+				}
 			}
 			var ups = new List<Candidate>();
 			string ps = Paths.Engine("psiphon-tunnel-core.exe");
@@ -924,10 +932,13 @@ internal sealed class Candidate : IDisposable
 		return true;
 	}
 
-	/// <summary>0.11.5-test: نشانی اسکن‌شده تا Level.PeerFallbackSec وصل نشد → موتور با اسکن خودش (آرگومان‌های قبلی) دوباره اجرا می‌شود.</summary>
+	/// <summary>Seconds before a scanned peer is dropped: warpscout-proven endpoints get the longer floor.</summary>
+	internal int DropAfterSec => OnWs ? WarpscoutPlan.DropFloorSec(Level.PeerFallbackSec) : Level.PeerFallbackSec;
+	internal bool PeerDropped => peerDropped;
+	/// <summary>0.11.5-test: نشانی اسکن‌شده تا DropAfterSec وصل نشد → موتور با اسکن خودش (آرگومان‌های قبلی) دوباره اجرا می‌شود.</summary>
 	internal bool DropPeerIfDue(double elapsedSec, CancellationToken ct)
 	{
-		if (argsNoPeer == null || peerDropped || elapsedSec < Level.PeerFallbackSec) return false;
+		if (argsNoPeer == null || peerDropped || elapsedSec < DropAfterSec) return false;
 		Proc oldPeer;
 		lock (pl)
 		{
@@ -947,7 +958,7 @@ internal sealed class Candidate : IDisposable
 			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
 		}
 		Stage = "نشانی اسکن‌شده جواب نداد → اسکن موتور";
-		Notice = $"نشانی اسکن‌شده ({PeerNote}) در {Level.PeerFallbackSec} ثانیه وصل نشد؛ موتور با اسکن خودش دوباره اجرا شد";
+		Notice = $"نشانی اسکن‌شده ({PeerNote}) در {DropAfterSec} ثانیه وصل نشد؛ موتور با اسکن خودش دوباره اجرا شد";
 		return true;
 	}
 
@@ -1396,9 +1407,9 @@ internal sealed class Candidate : IDisposable
 				{
 					try
 					{
-						await Task.Delay(Level.PeerFallbackSec * 1000, ct);
+						await Task.Delay(warps.Where(x => x.PeerNote != null).Max(w => w.DropAfterSec) * 1000, ct);
 						foreach (var w in warps.Where(x => x.PeerNote != null))
-							if (await Trace.ViaSocksAsync(w.Port, 3000, ct) == null && w.DropPeerIfDue(Level.PeerFallbackSec, ct)) Notice = w.Notice;
+							if (await Trace.ViaSocksAsync(w.Port, 3000, ct) == null && w.DropPeerIfDue(w.DropAfterSec, ct)) Notice = w.Notice;
 					}
 					catch { }
 				});
@@ -2047,7 +2058,7 @@ internal sealed class Tunnel : IDisposable
 						foreach (var t in pending)
 						{
 							var x = tasks[t]; if (x.Outline) continue;
-							var d = RoutePlan.WarpDiag(Tunnel.LastLines(x.LogName, 80).Split(new[] { " | " }, StringSplitOptions.None));
+							var d = RoutePlan.WarpDiag(Tunnel.LastLines(x.LogName, 80).Split(new[] { " | " }, StringSplitOptions.None), x.Name, x.OnWs, x.PeerDropped, NetWatch.ForeignVpnName());
 							if (d.HasValue) log.Report($"✗ {x.Name}: " + Err.Note(d.Value.Code, d.Value.Detail));
 						}
 					}
@@ -2116,15 +2127,16 @@ internal sealed class Tunnel : IDisposable
 					Drop(stillPending);
 				}
 				int groups = judge.Entries.Select(e => e.Group).Distinct().Count();
-				var plan = budget.After(clock.Elapsed, Math.Min(groups, budget.Finalists));
-				// هر انتظار این بخش به باقی‌ماندهٔ بودجه بسته است (سقف سخت)
+				var plan = budget.After(clock.Elapsed, Math.Min(groups, budget.Finalists), judge.Entries.Count);
+				// هر انتظار این بخش به باقی‌ماندهٔ بودجه بسته است (سقف سخت؛ چندورودی: کف صبر پینگ)
 				var hard = CancellationTokenSource.CreateLinkedTokenSource(ct);
-				var hardLeft = budget.Left(clock.Elapsed);
+				var hardLeft = budget.HardLeft(clock.Elapsed, judge.Entries.Count);
 				if (budget.Total.HasValue) hard.CancelAfter(hardLeft);
 				try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(plan.PingWait, hard.Token)); } catch (OperationCanceledException) { }
 				// 0.12.0-throttle: a ping still in flight (no ping wait left after the scan-time cap) is «not measured», not «no answer»
 				foreach (var kv in pings) kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion, kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1);
-				log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}")));
+				if (judge.Entries.Count >= 2)
+					log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}")));
 				var finalists = judge.PickFinalists();
 				var losers = judge.Entries.Where(e => !finalists.Contains(e)).Select(e => byEntry[e]).ToList();
 				Drop(losers);

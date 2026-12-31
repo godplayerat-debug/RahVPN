@@ -5,10 +5,12 @@
   "sb": "src/app/Rah/SingBoxConfig.cs",
   "nw": "src/app/Rah/NetWatch.cs",
   "mf": "src/app/Rah/MainForm.cs",
-  "meth": "src/app/Rah/Methods.cs"
+  "meth": "src/app/Rah/Methods.cs",
+  "route": "src/app/Rah/RoutePlan.cs"
  },
  "props": {
-  "tc": "TunCheckSrc"
+  "tc": "TunCheckSrc",
+  "route": "RoutePlanSrc"
  },
  "mutants": [
   {
@@ -292,6 +294,18 @@
    "file": "mf",
    "find": "if (System.Threading.Interlocked.Exchange(ref _manualConnect, 1) != 0) return;",
    "replace": "if (false) return;"
+  },
+  {
+   "name": "warpdiag-e120-flags",
+   "file": "route",
+   "find": "+ \" warpscout=\" + (warpscout ? \"yes\" : \"no\")",
+   "replace": "+ \" warpscout=no\""
+  },
+  {
+   "name": "warpdiag-truncated",
+   "file": "route",
+   "find": "(log.Count >= 80 ? \" truncated=yes\" : \"\")",
+   "replace": "\"\""
   }
  ]
 }

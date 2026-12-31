@@ -450,7 +450,24 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                         else "Ghostunnel: ساخت تونل از داخل واسط ${up.name}"
             }
             if (cancelled) return false
-            val cfg = GhostNet.connectConfig(ctx, uplinkPort, port, countryOverride)
+            var cfg = GhostNet.connectConfig(ctx, uplinkPort, port, countryOverride)
+            if (cfg == null && fixedUplink > 0 && GhostPlan.fallThroughFixedUplink(GhostNet.lastErrorCode, cancelled)) {
+                // fixed direct-ghost uplink (10897) E191: fall through once to the uplink race (Windows parity)
+                State.log("⚠ Ghostunnel: واسط ثابت اتصال مستقیم (پورت $fixedUplink) E191 داد؛ یک بار به مسابقهٔ واسط‌ها (WARP/Psiphon/کانفیگ رایگان/فنیکس) می‌رویم")
+                stage = if (direct) "Ghostunnel: واسط برای API (تونل REALITY مستقیم)" else "Ghostunnel: اتصال واسط"
+                val up2 = raceGhostUplinks(t0)
+                if (up2 == null && !direct) {
+                    if (!cancelled) why = GhostNet.lastError ?: Err.note(Err.GhostApiDown, "هیچ واسطی برای رسیدن به Ghostunnel وصل نشد")
+                    return false
+                }
+                if (up2 != null) {
+                    chainUp = up2
+                    stage = if (direct) "Ghostunnel: ساخت تونل REALITY مستقیم (API از واسط ${up2.name})"
+                            else "Ghostunnel: ساخت تونل از داخل واسط ${up2.name}"
+                }
+                if (cancelled) return false
+                cfg = GhostNet.connectConfig(ctx, up2?.port ?: 0, port, countryOverride)
+            }
             if (cfg == null) {
                 why = GhostNet.lastError ?: Err.note(Err.GhostApiDown, "تونل Ghostunnel ساخته نشد؛ ورود، سهمیه و کشور را بررسی کنید"); return false
             }

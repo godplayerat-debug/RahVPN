@@ -82,7 +82,13 @@ internal static class BpbWarpScan
 	internal static bool Forget(string uplinkId, string nat64Cc) => ForgetKey(Nat64NetKey(uplinkId, nat64Cc));
 	static bool ForgetKey(string key)
 	{
+		if (ScanPlan.SkipCacheChange(NetWatch.ForeignVpnName())) return false; // foreign VPN active: not this network's verdict
 		try { var f = CacheFile(key); if (!File.Exists(f)) return false; File.Delete(f); return true; } catch { return false; }
+	}
+	static void WriteCache(string key, BpbWarp.Account acc, IEnumerable<BpbWarp.Result> ranked)
+	{
+		if (ScanPlan.SkipCacheChange(NetWatch.ForeignVpnName())) return;
+		try { File.WriteAllText(CacheFile(key), FormatCache(acc, ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } catch { }
 	}
 
 	/// <summary>Cached result for this network or null.</summary>
@@ -228,7 +234,7 @@ internal static class BpbWarpScan
 		{
 			lock (o.Lines) o.Lines.Add($"BPB-Warp-Scanner: {part.Count} endpoints answered by {(sw.ElapsedMilliseconds) / 1000.0:0.0} s → to the engine now (best {part[0].Endpoint} {part[0].Latency} ms; the scan goes on for this network's cache)");
 			// 0.13.0-test2: scans are cancelled at the pick now → what the engine got is this network's cache (the full scan may never end)
-			try { File.WriteAllText(CacheFile(key), FormatCache(acc, part, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } catch { }
+			WriteCache(key, acc, part);
 			onEarly(new Outcome { Account = acc, Ranked = part, NetKey = key, Early = true, Scanned = eps.Count, Ms = sw.ElapsedMilliseconds });
 		};
 		var res = await ProbeAllAsync(xrayExe, eps, acc, fr, PlainBases, "scan.json", "xray-bpb-scan", o.Lines, ct, probePortFor,
@@ -237,7 +243,7 @@ internal static class BpbWarpScan
 		o.Ranked = BpbWarp.Rank(res); o.Scanned = eps.Count; o.Ms = sw.ElapsedMilliseconds;
 		o.Lines.Add($"BPB-Warp-Scanner: {eps.Count} endpoints (noise {BpbWarp.NoiseType} {BpbWarp.NoisePacket} B, {BpbWarp.NoiseDelay} ms ×{BpbWarp.NoiseCount}), {o.Ranked.Count} answered"
 			+ (o.Ranked.Count > 0 ? $" → best {string.Join(", ", o.Ranked.Take(3).Select(r => $"{r.Endpoint} {r.Latency} ms/{r.Loss:0.#}%"))}" : " → none (engine scans by itself)") + $" — {o.Ms / 1000.0:0.0} s");
-		if (o.Ranked.Count > 0) { try { File.WriteAllText(CacheFile(key), FormatCache(acc, o.Ranked, DateTimeOffset.UtcNow.ToUnixTimeSeconds())); } catch { } }
+		if (o.Ranked.Count > 0) WriteCache(key, acc, o.Ranked);
 		return o;
 	}
 
@@ -399,7 +405,7 @@ internal static class BpbWarpScan
 			r.ByCc[g.Cc] = o; onGateway?.Invoke(g.Cc, o);
 			r.Lines.Add($"BPB-Warp-Scanner NAT64 {g.Cc}: {o.Scanned} endpoints in {g.Prefix}/96, {o.Ranked.Count} answered"
 				+ (o.Ranked.Count > 0 ? $" → best {string.Join(", ", o.Ranked.Take(3).Select(x => $"{x.Endpoint} {x.Latency} ms/{x.Loss:0.#}%"))}" : " → none (engine scans by itself)") + $" — {r.Ms / 1000.0:0.0} s");
-			if (o.Ranked.Count > 0) { try { File.WriteAllText(CacheFile(o.NetKey), FormatCache(acc, o.Ranked, at)); } catch { } }
+			if (o.Ranked.Count > 0) WriteCache(o.NetKey, acc, o.Ranked);
 		}
 		return r;
 	}
