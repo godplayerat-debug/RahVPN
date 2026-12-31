@@ -160,8 +160,8 @@
   {
    "name": "foreign-exit-window-25",
    "file": "tc",
-   "find": "p == TunPath.ForeignExit ? 55",
-   "replace": "p == TunPath.ForeignExit ? 25"
+   "find": " || p == TunPath.ForeignExit",
+   "replace": ""
   },
   {
    "name": "verify-waves-serial",

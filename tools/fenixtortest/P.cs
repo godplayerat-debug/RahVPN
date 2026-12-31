@@ -448,7 +448,8 @@ namespace Rah
 			// Tor stability wiring: rotating bridge window + stall/trace rotation + guard-state delete + soft E301 + domainProxy + 55 s post-TUN
 			string tunCheck = Src(root, "src/app/Rah/TunCheck.cs"), tunGate = Src(root, "src/app/Rah/TunGate.cs"), tctl = Src(root, "src/app/Rah/TorControl.cs");
 			Ok("engines tor stall rotation wired", eng.Contains("TorPlan.AttemptBridges(bridges, attempt)")
-				&& eng.Contains("TorPlan.StallDue(attemptSw.Elapsed.TotalSeconds") && eng.Contains("TorPlan.TraceFailAction(++traceFails)")
+				&& eng.Contains("if (TorPlan.StallDue(attemptSw.Elapsed.TotalSeconds, attemptSw.Elapsed.TotalSeconds - lastProgressAt, Math.Max(0, pct), sw.Elapsed.TotalSeconds)) { rotate = true; break; }")
+				&& !eng.Contains("false && TorPlan.StallDue") && eng.Contains("TorPlan.TraceFailAction(++traceFails)")
 				&& eng.Contains("TorPlan.TraceAction.Newnym") && eng.Contains("TorPlan.TraceAction.Rotate")
 				&& eng.Contains("TorPlan.RotateLog(last, attempt)") && eng.Contains("foreach (var f in TorPlan.GuardStateFiles) try { File.Delete(Path.Combine(data, f)); }")
 				&& eng.Contains("sw.Elapsed.TotalSeconds < TorPlan.DeadlineSec") && !eng.Contains("TorPlan.Torrc(bridges,"));

@@ -183,9 +183,9 @@ $mutants = [ordered]@{
   'recovery-giveup-retries' = @('rec', 'for (int i = 0; i < EngineTries && !socks && !(GiveUp?.Invoke() ?? false); i++)', 'for (int i = 0; i < EngineTries && !socks; i++)')
   'recovery-check-ignores-stop' = @('rec', 'if (stop != null && stop()) return false;', '')
   # 0.12.0-e203: post-TUN data-check window by method type / measured speed (was a fixed 8 s), E203 text by cause, demotion after a data-check failure
-  'e203-old-fixed-8s-window' = @('gate', 'internal const int BaseMs = 25000, EngineFloorMs = 25000, PsiphonFloorMs = 60000, MaxMs = 60000;', 'internal const int BaseMs = 8000, EngineFloorMs = 8000, PsiphonFloorMs = 8000, MaxMs = 8000;')
+  'e203-old-fixed-8s-window' = @('gate', 'internal const int BaseMs = 25000, EngineFloorMs = 25000, PsiphonFloorMs = 60000, TorFloorMs = 55000, MaxMs = 60000;', 'internal const int BaseMs = 8000, EngineFloorMs = 8000, PsiphonFloorMs = 8000, TorFloorMs = 8000, MaxMs = 8000;')
   'e203-base-below-dns-timeout' = @('gate', 'internal const int BaseMs = 25000,', 'internal const int BaseMs = 8000,')
-  'e203-no-psiphon-floor' = @('gate', 'psiphon ? PsiphonFloorMs : engineOrHybrid', 'psiphon ? BaseMs : engineOrHybrid')
+  'e203-no-psiphon-floor' = @('gate', 'psiphon ? PsiphonFloorMs : tor ? TorFloorMs', 'psiphon ? BaseMs : tor ? TorFloorMs')
   # 0.13.0-test2: 'e203-no-engine-floor' retired (equivalent: BaseMs = EngineFloorMs = 25 s); replaced by the engine floor taking Psiphon's 60 s
   'e203-engine-floor-psiphon' = @('gate', 'engineOrHybrid ? EngineFloorMs : BaseMs', 'engineOrHybrid ? PsiphonFloorMs : BaseMs')
   'e203-not-scaled-by-speed' = @('gate', 'if (preMs > 0) w = Math.Max(w, preMs * PreFactor + PreSlackMs);', '')

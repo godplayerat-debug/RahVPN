@@ -115,13 +115,19 @@ object Split {
      * included — whenever Iranian sites go direct or the user split domains; only «these apps only» (allowed apps) skips it.
      * Tor stability: Tor forces it even with irDirect off and no split domains — without MapDNS + SplitProxy,
      * hev hands Tor IP literals and UDP DNS, which Tor SOCKS cannot carry; with it, Tor gets domain names.
-     * «These apps only» still skips it (Split.isDirect would send unselected domains direct).
+     * «These apps only» included (CI smoke SPLIT_APP_ONLY: an Auto winner Tor there got 1.1.1.1 UDP DNS +
+     * IP literals and the allowed app's traffic died); isDirect tunnels everything arriving from the
+     * allowed apps in that mode, so forcing the proxy cannot leak unselected domains direct.
      */
     fun domainProxyNeeded(active: Boolean, allowedApps: Int, domains: Int, irDirect: Boolean, tor: Boolean = false): Boolean =
-        (tor && allowedApps == 0) || (if (!active) irDirect else allowedApps == 0 && (domains > 0 || irDirect))
+        tor || (if (!active) irDirect else allowedApps == 0 && (domains > 0 || irDirect))
 
     /** تصمیم مستقیم/تونل برای یک دامنه (null = IP خام، هرگز از این مسیر مستقیم نمی‌شود). انتخاب صریح کاربر بر irDirect مقدم است. */
     fun isDirect(host: String?, cfg: SplitConfig, irDirect: Boolean, iranDomains: List<String> = IRAN_DOMAINS): Boolean {
+        // «these apps only»: the TUN already carries only the allowed apps and the domain list is not applied
+        // (applySplit), so everything arriving tunnels — except irDirect Iranian domains, as in full tunnel.
+        // Without this, forcing SplitProxy for Tor (domainProxyNeeded) would send it all direct.
+        if (cfg.only && cfg.apps.isNotEmpty()) return host != null && irDirect && matches(host, iranDomains)
         if (host == null) return cfg.only   // IP خام: در حالت only انتخاب‌نشده است و مستقیم می‌رود؛ وگرنه تونل (IP ایران را مسیرهای TUN بیرون نگه داشته‌اند)
         if (cfg.matches(host)) return !cfg.only
         if (irDirect && matches(host, iranDomains)) return true

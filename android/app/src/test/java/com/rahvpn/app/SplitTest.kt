@@ -56,15 +56,25 @@ class SplitTest {
     }
 
     // Tor stability: Tor forces MapDNS + SplitProxy (domain names, not IP literals / UDP DNS Tor cannot carry),
-    // even with irDirect off and no split domains; «these apps only» still skips it.
+    // even with irDirect off and no split domains — «these apps only» included (smoke SPLIT_APP_ONLY with a
+    // Tor winner); in that mode isDirect tunnels everything from the allowed apps, so nothing leaks direct.
     @Test fun torForcesDomainProxy() {
         assertTrue(Split.domainProxyNeeded(false, 0, 0, false, tor = true))
         assertTrue(Split.domainProxyNeeded(true, 0, 0, false, tor = true))
         assertTrue(Split.domainProxyNeeded(true, 0, 0, true, tor = true))
-        assertFalse(Split.domainProxyNeeded(true, 1, 0, false, tor = true))   // only selected apps
-        assertFalse(Split.domainProxyNeeded(true, 1, 2, true, tor = true))
+        assertTrue(Split.domainProxyNeeded(true, 1, 0, false, tor = true))    // only selected apps (Tor winner)
+        assertTrue(Split.domainProxyNeeded(true, 1, 2, true, tor = true))
+        assertFalse(Split.domainProxyNeeded(true, 1, 0, false, tor = false))  // non-Tor app-only: no front proxy
         assertFalse(Split.domainProxyNeeded(false, 0, 0, false, tor = false))
         assertFalse(Split.domainProxyNeeded(true, 0, 0, false))               // default tor = false
+        val appOnly = SplitConfig(true, listOf("com.android.shell"), emptyList())
+        assertFalse(Split.isDirect("www.cloudflare.com", appOnly, true))      // allowed app: tunnels, never direct
+        assertFalse(Split.isDirect(null, appOnly, true))                      // raw IP from allowed app: tunnels
+        assertTrue(Split.isDirect("www.aparat.com", appOnly, true))           // irDirect still applies
+        assertFalse(Split.isDirect("www.aparat.com", appOnly, false))
+        val appOnlySites = SplitConfig(true, listOf("com.android.shell"), listOf("google.com"))
+        assertFalse(Split.isDirect("www.google.com", appOnlySites, false))    // domain list not applied with apps
+        assertFalse(Split.isDirect("www.cloudflare.com", appOnlySites, false))
     }
 
     // ── P0 SplitProxy: upstream handshake cap, failed-socket cleanup, udpDropped, DNS off the relay ──

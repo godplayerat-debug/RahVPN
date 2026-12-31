@@ -1333,7 +1333,8 @@ namespace Rah { static class P {
 					&& iSpawn > 0 && eng.LastIndexOf("if (dead) throw new OperationCanceledException", iSpawn) > 0
 					&& eng.IndexOf("lock (tunGate)", iStopTun) > iStopTun && eng.IndexOf("lock (tunGate)", iStopTun) < eng.IndexOf("var sb = singBox; singBox = null;", iStopTun)
 					&& eng.IndexOf("dead = true;", iDispose) > iDispose && eng.IndexOf("dead = true;", iDispose) < eng.IndexOf("var sb = singBox; var a = active;", iDispose)
-					&& eng.Contains("if (dead) { try { a.StopGracefully(); } catch { } return false; }"));
+					&& eng.IndexOf("if (dead) { try { a.StopGracefully(); } catch { } return false; } // disposed mid-restart", eng.IndexOf("a.Restart(attempt);")) > eng.IndexOf("a.Restart(attempt);")
+					&& eng.IndexOf("if (dead) { try { a.StopGracefully(); } catch { } return false; } // disposed mid-restart", eng.IndexOf("a.Restart(attempt);")) < eng.IndexOf("log?.Report($\"موتور {a.Name} دوباره اجرا شد", eng.IndexOf("a.Restart(attempt);")));
 				Ok("wiring: owner 2026-12-29 (item 1): TUN up = green «متصل» at once (TunReady → UiText.OnTunUp), red only after a failed data check; 0.13.0-test2 KeepLast → health starts in «no data»",
 					mf.Contains("t0.TunReady = c => UiPost(() => { tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen + 1; if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(),")
 					&& !mf.Contains("SetState(auto ? State.Reconnecting : State.Connecting, $\"{c.Name} • تونل بالا آمد")

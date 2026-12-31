@@ -97,7 +97,9 @@ class TorEngineTest {
         val eng = src("TorEngine.kt"); val svc = src("RahVpnService.kt"); val cand = src("Engines.kt")
         // stall/trace rotation under the same deadline, guard state deleted, consensus kept
         assertTrue(eng.contains("TorEnginePlan.attemptBridges(bridges, attempt)"))
-        assertTrue(eng.contains("TorEnginePlan.stallDue(attemptSec()"))
+        assertTrue(eng.contains("if (TorEnginePlan.stallDue(attemptSec(), attemptSec() - lastProgressAt, maxOf(0, scan.pct),"))
+        assertTrue(eng.contains("overallSec(), deadlineSec.toDouble())) { rotate = true; break }"))
+        assertFalse(eng.contains("false && TorEnginePlan.stallDue"))
         assertTrue(eng.contains("TorEnginePlan.traceFailAction(++traceFails)"))
         assertTrue(eng.contains("TorPlan.rotateLog(last, attempt)"))
         assertTrue(eng.contains("for (f in TorEnginePlan.guardStateFiles) try { File(dataDir, f).delete() }"))
