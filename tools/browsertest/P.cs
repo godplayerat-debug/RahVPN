@@ -176,13 +176,10 @@ namespace Rah
 
 			// ---------- navigation ----------
 			Ok("https public ok", BrowserPlan.JudgeNavigation(true, "https://example.com/x").Allowed);
-			Ok("external firefox shared exe separate profile + locked proxy prefs",
-				BrowserPlan.ExternalBrowserCandidates[0].Contains("firefox.exe")
-				&& BrowserPlan.IsFirefoxFamily("C:\\Program Files\\Mozilla Firefox\\firefox.exe")
-				&& BrowserPlan.ExternalBrowserArgs("firefox.exe", "C:\\id\\a", 10801, "example.com").Contains("-profile \"C:\\id\\a\"")
-				&& BrowserPlan.FirefoxUserJs(10801).Contains("socks_remote_dns")
-				&& BrowserPlan.FirefoxUserJs(10801).Contains("10801")
-				&& BrowserPlan.ExternalBrowserArgs("chrome.exe", "C:\\id\\b", 10802, "g").Contains("--proxy-server"));
+			string home = BrowserPlan.EmbeddedHomeHtml("هویت ۱", "فایرفاکس VPN", "NL", new[] { "https://example.com/" }, new[] { "https://example.org/" });
+			Ok("embedded home: search+bookmarks+history, no raw trace/ip",
+				home.Contains("duckduckgo.com") && home.Contains("example.com") && home.Contains("example.org")
+				&& !home.Contains("cdn-cgi/trace") && !home.Contains("185.10.20.30") && home.Contains("NL"));
 			Ok("address normalize: g/search/domain/url/home", BrowserPlan.NormalizeAddress("g").StartsWith("https://duckduckgo.com/?q=g")
 				&& BrowserPlan.NormalizeAddress("example.com") == "https://example.com"
 				&& BrowserPlan.NormalizeAddress("https://example.com/x") == "https://example.com/x"
