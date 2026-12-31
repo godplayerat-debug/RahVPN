@@ -349,46 +349,26 @@ internal static class BrowserPlan
 		return false;
 	}
 
-	// ── external real browser (owner: don't build a browser; shared executable, identity = profile dir) ──
-	/// <summary>Known shared browser executables, best first: Mullvad/LibreWolf/Firefox (profile isolation,
-	/// resist-fingerprinting, SOCKS remote-DNS prefs), then ungoogled-chromium/Brave/Chromium/Chrome.
-	/// Same binary for every identity; only the profile directory differs.</summary>
-	internal static readonly string[] ExternalBrowserCandidates =
+	// ── embedded browser (owner: inside RahVPN, never a separate Firefox window) ──
+	/// <summary>Start/home page shown inside the app after the leak gate. Never the raw trace:
+	/// no exit IP, only country + locked method, search box, bookmarks and recent history.</summary>
+	internal static string EmbeddedHomeHtml(string name, string method, string country, string[] bookmarks, string[] history)
 	{
-		"Mozilla Firefox\\firefox.exe", "LibreWolf\\librewolf.exe", "Mullvad Browser\\Browser\\mullvadbrowser.exe",
-		"ungoogled-chromium\\chrome.exe", "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
-		"Chromium\\Application\\chrome.exe", "Google\\Chrome\\Application\\chrome.exe",
-	};
-	internal static bool IsFirefoxFamily(string exe) =>
-		(exe ?? "").ToLowerInvariant().Contains("firefox") || (exe ?? "").ToLowerInvariant().Contains("librewolf")
-		|| (exe ?? "").ToLowerInvariant().Contains("mullvad");
-	/// <summary>Launch args: separate profile dir per identity, locked SOCKS proxy (method port),
-	/// no first-run/default-browser prompts, QUIC/WebRTC leaks off where the flag exists.</summary>
-	internal static string ExternalBrowserArgs(string exe, string profileDir, int proxyPort, string url)
-	{
-		string u = NormalizeAddress(url);
-		return IsFirefoxFamily(exe)
-			? "-profile \"" + profileDir + "\" -no-remote \"" + u + "\""
-			: "--user-data-dir=\"" + profileDir + "\" --proxy-server=\"socks5://127.0.0.1:" + proxyPort + "\""
-			+ " --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --disable-quic"
-			+ " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --no-first-run --no-default-browser-check \"" + u + "\"";
+		string Enc(string s) => System.Net.WebUtility.HtmlEncode(s ?? "");
+		string Links(string[] urls) => urls == null || urls.Length == 0 ? "<p class=dim>خالی است</p>"
+			: string.Join("", urls.Where(u => JudgeNavigation(true, u).Allowed).Take(12)
+				.Select(u => "<a href=\"" + Enc(u) + "\">" + Enc(u.Length > 70 ? u.Substring(0, 70) + "…" : u) + "</a>"));
+		return "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\"><style>"
+			+ "body{font-family:sans-serif;background:#0a0d16;color:#ecf0f8;padding:44px;max-width:820px;margin:auto}"
+			+ "input{width:78%;padding:13px;border-radius:10px;border:1px solid #334;background:#12182b;color:#fff;font-size:16px}"
+			+ "button{padding:13px 22px;border-radius:10px;border:0;background:#d9a441;font-size:16px;cursor:pointer}"
+			+ "a{display:block;color:#9fc1ff;margin:7px 0;direction:ltr;text-align:left}.dim{color:#93a0b8}</style>"
+			+ "<h2>" + Enc(name) + "</h2><p class=dim>روش قفل‌شده: " + Enc(method) + " — خروجی: " + Enc(country ?? "?")
+			+ " · مرورگر داخل RahVPN است؛ اگر روش بیفتد بسته می‌شود و هیچ داده‌ای مستقیم نمی‌رود.</p>"
+			+ "<form action=\"https://duckduckgo.com/\" method=\"get\"><input name=\"q\" placeholder=\"جست‌وجو یا نشانی سایت…\" autofocus> <button>برو</button></form>"
+			+ "<h3>نشانک‌ها</h3>" + Links(bookmarks) + "<h3>تاریخچهٔ اخیر</h3>" + Links(history) + "</html>";
 	}
-	/// <summary>Firefox-family locked prefs (user.js in the identity profile): SOCKS5 remote DNS,
-	/// no direct fallback, WebRTC off, resist fingerprinting. Rewritten every launch so the
-	/// locked method cannot be changed inside the browser.</summary>
-	internal static string FirefoxUserJs(int proxyPort) =>
-		"user_pref(\"network.proxy.type\", 1);\n"
-		+ "user_pref(\"network.proxy.socks\", \"127.0.0.1\");\n"
-		+ "user_pref(\"network.proxy.socks_port\", " + proxyPort + ");\n"
-		+ "user_pref(\"network.proxy.socks_version\", 5);\n"
-		+ "user_pref(\"network.proxy.socks_remote_dns\", true);\n"
-		+ "user_pref(\"network.proxy.no_proxies_on\", \"\");\n"
-		+ "user_pref(\"media.peerconnection.enabled\", false);\n"
-		+ "user_pref(\"privacy.resistFingerprinting\", true);\n"
-		+ "user_pref(\"network.trr.mode\", 5);\n";
 
-	/// <summary>Address-bar normalization like a real browser: full URL kept, bare domain gets
-	/// https, anything else (single word "g", spaces, no dot) is a web search — never https://g.</summary>
 	internal const string HomeUrl = "https://duckduckgo.com/";
 	internal static string NormalizeAddress(string text)
 	{
@@ -398,21 +378,15 @@ internal static class BrowserPlan
 		bool looksDomain = !u.Contains(" ") && u.Contains(".") && !u.StartsWith(".") && !u.EndsWith(".");
 		return looksDomain ? "https://" + u : "https://duckduckgo.com/?q=" + Uri.EscapeDataString(u);
 	}
-
-	/// <summary>Top-level navigation verdict. about:blank is the only non-network page; everything else needs
-	/// http(s) to a public host while the method is healthy. Credentials in the URL are refused.</summary>
 	internal static BrowserVerdict JudgeNavigation(bool methodHealthy, string url)
 	{
 		string u = (url ?? "").Trim();
 		if (u == "about:blank") return new BrowserVerdict(BrowserAction.KeepOpen);
-		if (!methodHealthy)
-			return new BrowserVerdict(BrowserAction.CloseNow, "روش این مرورگر سالم نیست؛ هیچ صفحه‌ای باز نمی‌شود");
+		if (!methodHealthy) return new BrowserVerdict(BrowserAction.CloseNow, "روش این مرورگر سالم نیست؛ هیچ صفحه‌ای باز نمی‌شود");
 		if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))
 			return new BrowserVerdict(BrowserAction.StayClosed, "فقط نشانی http/https باز می‌شود");
-		if (!string.IsNullOrEmpty(uri.UserInfo))
-			return new BrowserVerdict(BrowserAction.StayClosed, "نشانی دارای نام کاربری/رمز باز نمی‌شود");
-		if (PrivateHost(uri.Host))
-			return new BrowserVerdict(BrowserAction.StayClosed, "نشانی محلی/خصوصی در این مرورگر باز نمی‌شود");
+		if (!string.IsNullOrEmpty(uri.UserInfo)) return new BrowserVerdict(BrowserAction.StayClosed, "نشانی دارای نام کاربری/رمز باز نمی‌شود");
+		if (PrivateHost(uri.Host)) return new BrowserVerdict(BrowserAction.StayClosed, "نشانی محلی/خصوصی در این مرورگر باز نمی‌شود");
 		return new BrowserVerdict(BrowserAction.KeepOpen);
 	}
 
