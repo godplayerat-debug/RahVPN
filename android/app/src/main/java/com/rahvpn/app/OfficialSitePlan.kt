@@ -61,6 +61,29 @@ object OfficialSitePlan {
         return h == "www.google.com" && path.startsWith("/recaptcha")
     }
 
+    /** Is this the provider's WireGuard config generator page itself? */
+    fun isGeneratorPage(site: Site, url: String?): Boolean {
+        val p = (try { URI((url ?: "").trim()).path ?: "" } catch (_: Exception) { "" }).trimEnd('/').lowercase()
+        return when (site) {
+            Site.Proton -> p == "/downloads"
+            Site.Windscribe -> p == "/myaccount/config-generator" || p == "/getconfig/wireguard"
+            else -> false
+        }
+    }
+
+    /**
+     * Field 2026-12-31 (588ccb3): sign-in drops the generator return URL and lands on the
+     * account Home page, where no download exists to capture. True only for an official-host
+     * account-home landing (never login/captcha/generator), so the activity can navigate
+     * itself once to the generator after sign-in. SPA route changes count too.
+     */
+    fun needsGeneratorRedirect(site: Site, url: String?): Boolean {
+        if (site.source == null || !officialHost(site, url) || isGeneratorPage(site, url)) return false
+        val p = (try { URI((url ?: "").trim()).path ?: "" } catch (_: Exception) { "" }).trimEnd('/').lowercase()
+        return p in setOf("", "/home", "/account", "/dashboard", "/myaccount") ||
+            Regex("^/u/[0-9]+(/(home|account|dashboard))?$").matches(p)
+    }
+
     /** New-window (target=_blank / window.open) decision: same allowlist as navigation, never a second WebView. */
     enum class NewWindowAction { LoadHere, BlockExternal, Ignore }
     fun newWindowAction(site: Site, url: String?): NewWindowAction = when {

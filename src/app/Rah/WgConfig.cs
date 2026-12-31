@@ -76,6 +76,28 @@ internal static class WgConfig
 		if (CaptchaHosts.Any(x => h == x || h.EndsWith("." + x, StringComparison.Ordinal))) return true;
 		return h == "www.google.com" && u.AbsolutePath.StartsWith("/recaptcha", StringComparison.Ordinal); // reCAPTCHA challenge only, not Google
 	}
+	/// <summary>Is this the provider's WireGuard config generator page itself?</summary>
+	internal static bool IsGeneratorPage(Source s, string url)
+	{
+		if (s == null || !Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u)) return false;
+		string p = u.AbsolutePath.TrimEnd('/').ToLowerInvariant();
+		return s == Proton ? p == "/downloads"
+			: p == "/myaccount/config-generator" || p == "/getconfig/wireguard";
+	}
+	/// <summary>Field 2026-12-31 (588ccb3): sign-in drops the generator return URL and lands on the
+	/// account Home page, where no download exists to capture. True only for an official-host
+	/// account-home landing (never login/captcha/generator), so the window can navigate itself
+	/// once to GeneratorUrl after sign-in. SPA route changes count: callers hook SourceChanged too.</summary>
+	internal static bool NeedsGeneratorRedirect(Source s, string url)
+	{
+		if (s == null || !OfficialUrl(s, url) || IsGeneratorPage(s, url)) return false;
+		if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u)) return false;
+		string h = u.Host.ToLowerInvariant();
+		if (!s.Hosts.Any(x => h == x || h.EndsWith("." + x, StringComparison.Ordinal))) return false; // captcha hosts never redirect
+		string p = u.AbsolutePath.TrimEnd('/').ToLowerInvariant();
+		return p == "" || p == "/home" || p == "/account" || p == "/dashboard" || p == "/myaccount"
+			|| Regex.IsMatch(p, "^/u/[0-9]+(/(home|account|dashboard))?$");
+	}
 	/// <summary>DownloadStarting size gate: null/0 = size unknown (blob/chunked generator downloads report no length) — let it land and
 	/// judge the finished file with ImportSizeOk; only a known size over the cap is refused up front. (Was: 0 failed ImportSizeOk and the
 	/// config download was cancelled before it started.)</summary>

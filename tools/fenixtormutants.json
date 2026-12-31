@@ -1511,6 +1511,12 @@
    "replace": ""
   },
   {
+   "name": "wg-generator-redirect-never",
+   "file": "wg",
+   "find": "if (s == null || !OfficialUrl(s, url) || IsGeneratorPage(s, url)) return false;",
+   "replace": "if (true) return false;"
+  },
+  {
    "name": "wg-refresh-unknown-age",
    "file": "wg",
    "find": "c.FetchedAtSec > 0 ? nowSec - c.FetchedAtSec >= MaxAgeSec : true;",

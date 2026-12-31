@@ -945,6 +945,14 @@ namespace Rah
 				WgConfig.OfficialUrl(Pv, "https://newassets.hcaptcha.com/captcha/v1/x") && WgConfig.OfficialUrl(Pv, "https://challenges.cloudflare.com/turnstile/v0/api.js")
 				&& WgConfig.OfficialUrl(Pv, "https://www.google.com/recaptcha/api2/anchor") && !WgConfig.OfficialUrl(Pv, "https://www.google.com/search")
 				&& !WgConfig.OfficialUrl(Pv, "https://hcaptcha.com.evil.example/x") && !WgConfig.OfficialUrl(W, "http://hcaptcha.com/x"));
+			Ok("wg generator redirect: login Home landing goes to generator, login/captcha/generator/foreign never",
+				WgConfig.NeedsGeneratorRedirect(Pv, "https://account.protonvpn.com/") && WgConfig.NeedsGeneratorRedirect(Pv, "https://account.proton.me/u/0")
+				&& WgConfig.NeedsGeneratorRedirect(Pv, "https://account.protonvpn.com/u/0/home") && WgConfig.NeedsGeneratorRedirect(W, "https://windscribe.com/myaccount")
+				&& !WgConfig.NeedsGeneratorRedirect(Pv, "https://account.protonvpn.com/downloads#wireguard-configuration")
+				&& !WgConfig.NeedsGeneratorRedirect(Pv, "https://account.proton.me/login") && !WgConfig.NeedsGeneratorRedirect(Pv, "https://hcaptcha.com/")
+				&& !WgConfig.NeedsGeneratorRedirect(Pv, "https://evil.example/") && !WgConfig.NeedsGeneratorRedirect(null, "https://account.protonvpn.com/")
+				&& WgConfig.IsGeneratorPage(Pv, "https://account.protonvpn.com/downloads") && WgConfig.IsGeneratorPage(W, "https://windscribe.com/myaccount/config-generator#wireguard")
+				&& !WgConfig.IsGeneratorPage(Pv, "https://account.protonvpn.com/"));
 			Ok("wg download size gate: unknown (null/0, blob/chunked) lands, known over cap refused, steps say Create then Download",
 				WgConfig.DownloadSizeOk(null) && WgConfig.DownloadSizeOk(0) && WgConfig.DownloadSizeOk(512) && WgConfig.DownloadSizeOk(256 * 1024) && !WgConfig.DownloadSizeOk(256 * 1024 + 1)
 				&& WgConfig.SiteSteps(Pv).Contains("Create") && WgConfig.SiteSteps(Pv).Contains("Download"));

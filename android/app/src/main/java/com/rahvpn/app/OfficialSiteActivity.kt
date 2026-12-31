@@ -61,6 +61,8 @@ class OfficialSiteActivity : Activity() {
     private var mainFrameError = false   // error guide must survive the onPageFinished that follows it
     private var lastFailedCapture: String? = null
     private var lastMiss: String? = null
+    private var generatorReached = false
+    private var generatorRedirected = false
     private val capturePoll = object : Runnable {
         override fun run() {
             if (done || isFinishing) return
@@ -145,8 +147,14 @@ class OfficialSiteActivity : Activity() {
                 mainFrameError = false
             }
 
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                maybeRedirectToGenerator(url)   // SPA sign-in route change: onPageFinished may not fire
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
-                State.log("${site.title}: ناوبری سایت رسمی تمام شد host=${OfficialSitePlan.hostOf(url) ?: "?"} ok=true")
+                val path = try { java.net.URI(url).path ?: "?" } catch (_: Exception) { "?" }
+                State.log("${site.title}: ناوبری سایت رسمی تمام شد host=${OfficialSitePlan.hostOf(url) ?: "?"} path=$path ok=true")
+                maybeRedirectToGenerator(url)
                 hostLine.text = OfficialSitePlan.hostOf(url) ?: url
                 if (!mainFrameError && !OfficialSitePlan.socialBlocked(url)) {
                     guideLine.setTextColor(Portal.DIM)
@@ -266,6 +274,19 @@ class OfficialSiteActivity : Activity() {
         }
         State.log("${site.title}: سایت رسمی باز شد host=${OfficialSitePlan.hostOf(startUrl) ?: "?"} docStartHook=$docStartHook" +
             if (site.source != null) "؛ در سازندهٔ کانفیگ WireGuard ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}" else "")
+        web.loadUrl(startUrl)
+    }
+
+    /** Sign-in landed on account Home instead of the generator: go there ourselves, once,
+     *  and never again after the generator was reached (the user may browse Home afterwards). */
+    private fun maybeRedirectToGenerator(url: String) {
+        if (site.source == null || done) return
+        if (OfficialSitePlan.isGeneratorPage(site, url)) { generatorReached = true; return }
+        if (generatorReached || generatorRedirected || !OfficialSitePlan.needsGeneratorRedirect(site, url)) return
+        generatorRedirected = true
+        val path = try { java.net.URI(url).path ?: "?" } catch (_: Exception) { "?" }
+        State.log("${site.title}: ورود تمام شد ولی صفحهٔ خانهٔ حساب آمد (host=${OfficialSitePlan.hostOf(url) ?: "?"} path=$path)؛ خودکار به سازندهٔ کانفیگ WireGuard می‌روم")
+        toast("ورود انجام شد؛ در حال رفتن به سازندهٔ کانفیگ WireGuard…")
         web.loadUrl(startUrl)
     }
 

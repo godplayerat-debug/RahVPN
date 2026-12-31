@@ -52,7 +52,7 @@ internal sealed class WgSiteForm : Form
 {
 	static readonly Dictionary<string, WgSiteForm> open = new();
 	readonly WgConfig.Source src; readonly Action<int, string> imported; readonly Action<string> log;
-	readonly WebView2 web; readonly Label status; bool _imported;
+	readonly WebView2 web; readonly Label status; bool _imported; bool _generatorReached; bool _generatorRedirected;
 
 	internal WgSiteForm(WgConfig.Source s, Action<int, string> imported, Action<string> log)
 	{
@@ -106,10 +106,13 @@ internal sealed class WgSiteForm : Form
 				else if (e.Uri != null && e.Uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) CaptureBlobUri(cw, e.Uri);
 				else if (WgConfig.OfficialUrl(src, e.Uri)) cw.Navigate(e.Uri); else External(e.Uri);
 			};
+			cw.SourceChanged += (o, e) => MaybeRedirectToGenerator(cw); // SPA sign-in route change: no NavigationCompleted fires
 			cw.NavigationCompleted += (o, e) =>
 			{
 				string host = Uri.TryCreate(cw.Source ?? "", UriKind.Absolute, out var nu) ? nu.Host : "?";
-				log?.Invoke(src.Title + ": ناوبری سایت رسمی تمام شد host=" + host + " ok=" + e.IsSuccess + (e.IsSuccess ? "" : " (" + e.WebErrorStatus + ")"));
+				string path = Uri.TryCreate(cw.Source ?? "", UriKind.Absolute, out var pu) ? pu.AbsolutePath : "?";
+				log?.Invoke(src.Title + ": ناوبری سایت رسمی تمام شد host=" + host + " path=" + path + " ok=" + e.IsSuccess + (e.IsSuccess ? "" : " (" + e.WebErrorStatus + ")"));
+				if (e.IsSuccess) MaybeRedirectToGenerator(cw);
 				Say(e.IsSuccess ? "سایت رسمی باز است؛ بعد از ورود، در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint
 					: "سایت باز نشد (" + e.WebErrorStatus + ")؛ اگر فیلتر است اول RahVPN را با روش دیگری وصل کنید");
 			};
@@ -125,6 +128,21 @@ internal sealed class WgSiteForm : Form
 			WgForms.OpenInBrowser(src);
 			Close();
 		}
+	}
+
+	/// <summary>Sign-in landed on account Home instead of the generator: go there ourselves, once,
+	/// and never again after the generator was reached (the user may browse Home afterwards).</summary>
+	void MaybeRedirectToGenerator(CoreWebView2 cw)
+	{
+		string url = cw.Source ?? "";
+		if (WgConfig.IsGeneratorPage(src, url)) { _generatorReached = true; return; }
+		if (_generatorReached || _generatorRedirected || !WgConfig.NeedsGeneratorRedirect(src, url)) return;
+		_generatorRedirected = true;
+		string host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "?";
+		string path = Uri.TryCreate(url, UriKind.Absolute, out var v) ? v.AbsolutePath : "?";
+		log?.Invoke(src.Title + ": ورود تمام شد ولی صفحهٔ خانهٔ حساب آمد (host=" + host + " path=" + path + ")؛ خودکار به سازندهٔ کانفیگ WireGuard می‌روم");
+		Say("ورود انجام شد؛ در حال رفتن به سازندهٔ کانفیگ WireGuard…");
+		cw.Navigate(src.GeneratorUrl);
 	}
 
 	void External(string uri)

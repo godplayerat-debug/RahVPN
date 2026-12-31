@@ -79,6 +79,22 @@ class OfficialSitePlanTest {
         assertEquals(null, OfficialSitePlan.hostOf("http://account.protonvpn.com/"))
     }
 
+    @Test fun generatorRedirectAfterLoginHome() {
+        // field 588ccb3: login lands on account Home, generator never opens, nothing to capture
+        assertTrue(OfficialSitePlan.needsGeneratorRedirect(proton, "https://account.protonvpn.com/"))
+        assertTrue(OfficialSitePlan.needsGeneratorRedirect(proton, "https://account.proton.me/u/0"))
+        assertTrue(OfficialSitePlan.needsGeneratorRedirect(proton, "https://account.protonvpn.com/u/0/home"))
+        assertTrue(OfficialSitePlan.needsGeneratorRedirect(winds, "https://windscribe.com/myaccount"))
+        assertFalse(OfficialSitePlan.needsGeneratorRedirect(proton, "https://account.protonvpn.com/downloads#wireguard-configuration"))
+        assertFalse(OfficialSitePlan.needsGeneratorRedirect(proton, "https://account.proton.me/login"))
+        assertFalse(OfficialSitePlan.needsGeneratorRedirect(proton, "https://hcaptcha.com/"))
+        assertFalse(OfficialSitePlan.needsGeneratorRedirect(proton, "https://evil.example/"))
+        assertFalse(OfficialSitePlan.needsGeneratorRedirect(fenix, "https://accounts.firefox.com/"))
+        assertTrue(OfficialSitePlan.isGeneratorPage(proton, "https://account.protonvpn.com/downloads"))
+        assertTrue(OfficialSitePlan.isGeneratorPage(winds, "https://windscribe.com/myaccount/config-generator#wireguard"))
+        assertFalse(OfficialSitePlan.isGeneratorPage(proton, "https://account.protonvpn.com/"))
+    }
+
     @Test fun newWindowUsesNavigationAllowlist() {
         assertEquals(OfficialSitePlan.NewWindowAction.LoadHere,
             OfficialSitePlan.newWindowAction(proton, "https://account.protonvpn.com/downloads"))
