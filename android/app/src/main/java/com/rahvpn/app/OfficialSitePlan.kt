@@ -142,8 +142,8 @@ object OfficialSitePlan {
             "۲) فقط در بخش WireGuard configuration کشور/سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» را بزنید. دکمه‌های Download فهرست سرورها (مثل CA-FREE) کانفیگ OpenVPN هستند و به درد این روش نمی‌خورند.",
             "۳) هر دانلود خودش به راه اضافه می‌شود و پنجره بسته نمی‌شود؛ چند کانفیگ پشت سر هم بگیرید، بعد با دکمهٔ برگشت یا بستن پنجره برگردید.")
         Site.Windscribe -> listOf(
-            "۱) این صفحه فقط برای حساب پولی (Pro/Build-A-Plan) است؛ اگر قفل Pro را می‌بینید حسابتان رایگان است، برگردید و «مسیر رایگان رسمی» را بزنید. با ایمیل/نام کاربری و رمز Windscribe وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
-            "۲) کشور و سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» کانفیگ WireGuard را بزنید. (سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد و این روش با آن کار نمی‌کند؛ برای رایگان از تنظیمات «مسیر رایگان رسمی» را بزنید.)",
+            "۱) این صفحه فقط برای حساب پولی (Pro/Build-A-Plan) است؛ اگر قفل Pro را می‌بینید حسابتان رایگان است، برگردید و «ورود به حساب Windscribe داخل راه» را بزنید. با نام کاربری و رمز Windscribe وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
+            "۲) کشور و سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» کانفیگ WireGuard را بزنید. (سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان از این صفحه کانفیگ نمی‌دهد و برای رایگان از تنظیمات «ورود به حساب Windscribe داخل راه» را بزنید.)",
             "۳) هر دانلود خودش به راه اضافه می‌شود و پنجره بسته نمی‌شود؛ چند کانفیگ پشت سر هم بگیرید، بعد با دکمهٔ برگشت یا بستن پنجره برگردید.")
         Site.Fenix -> listOf(
             "۱) با ایمیل و رمز حساب فایرفاکس وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
@@ -156,36 +156,29 @@ object OfficialSitePlan {
     }
 
     /**
-     * مسیر رایگان رسمی Windscribe (تحقیق ۲۰۲۶-۱۲-۳۰ از راهنمای خود Windscribe): سازندهٔ کانفیگ
-     * WireGuard/OpenVPN فقط برای حساب پولی (Pro/Build-A-Plan) است و پروکسی میزبانی‌شدهٔ رسمی برای
-     * کلاینت ثالث وجود ندارد (SOCKS5 مستقل در ۲۰۲۲ بسته شد؛ Proxy Gateway فقط روی دستگاه خود کاربر
-     * و روی تونل اپ رسمی است). پس رایگان فقط داخل محصول رسمی خودشان است: اپ اندروید/دسکتاپ و افزونهٔ
-     * مرورگر (پروکسی فقط برای همان مرورگر) — بدون حساب ۲ گیگابایت/ماه، با تأیید ایمیل ۱۰ گیگابایت.
-     * راه این مسیر را جعل نمی‌کند: نه API خصوصی، نه نشست/رمز کاربر، نه تونل خودش؛ فقط اپ رسمی را
-     * باز می‌کند یا کاربر را به فروشگاه/صفحهٔ دانلود رسمی می‌برد و اتصال را خود اپ رسمی می‌سازد.
+     * Windscribe رایگان/پولی (مالک ۲۰۲۶-۱۲-۳۱): سازندهٔ کانفیگ سایت فقط برای حساب پولی
+     * (Pro/Build-A-Plan) است و برای رایگان قفل است، پس قبل از بازکردنش نوع حساب پرسیده می‌شود.
+     * «رایگان» ورود داخل خود راه است، مثل برنامهٔ رسمی Windscribe: نام کاربری/رمز (+ کد
+     * دومرحله‌ای و کپچای متنی اگر خواست) در WindsNet، نشست در SecureStore، کانفیگ WireGuard
+     * سرورهای مجاز حساب روی دستگاه ساخته و در WgStore ذخیره می‌شود؛ رمز ذخیره نمی‌شود.
+     * «پولی» همان سازندهٔ کانفیگ سایت رسمی است که کانفیگش داخل راه گرفته می‌شود.
      */
-    const val WINDS_PACKAGE = "com.windscribe.vpn"
-    const val WINDS_PLAY_URL = "https://play.google.com/store/apps/details?id=com.windscribe.vpn"
-    const val WINDS_DOWNLOAD_URL = "https://windscribe.com/download"
-    enum class WindsFreeRoute { OpenOfficialApp, InstallOfficialApp }
-    fun windsFreeRoute(installed: Boolean): WindsFreeRoute =
-        if (installed) WindsFreeRoute.OpenOfficialApp else WindsFreeRoute.InstallOfficialApp
     /** Field 2026-12-31: free account landed on locked Pro generator; ask plan before opening it. */
-    enum class WindsPlan { Free, Paid, Cancel }
-    fun windsPlanChoice(choice: String?): WindsPlan = when (choice) {
-        "free" -> WindsPlan.Free; "paid" -> WindsPlan.Paid; else -> WindsPlan.Cancel }
+    enum class WindsPlanChoice { Free, Paid, Cancel }
+    fun windsPlanChoice(choice: String?): WindsPlanChoice = when (choice) {
+        "free" -> WindsPlanChoice.Free; "paid" -> WindsPlanChoice.Paid; else -> WindsPlanChoice.Cancel }
     const val WINDS_PLAN_TITLE = "حساب Windscribe شما چیست؟"
     const val WINDS_PLAN_TEXT =
         "سازندهٔ کانفیگ Windscribe فقط برای حساب پولی (Pro یا Build-A-Plan) است و برای حساب رایگان قفل است.\n\n" +
-        "رایگان: برنامهٔ رسمی Windscribe باز می‌شود و همان‌جا وصل می‌شوید (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه).\n" +
+        "رایگان: همین‌جا داخل راه با نام کاربری و رمز Windscribe وارد می‌شوید، مثل برنامهٔ رسمی؛ سرورهای رایگان خودشان گرفته می‌شوند و بعد فقط «اتصال» را می‌زنید (با تأیید ایمیل ۱۰ گیگابایت در ماه). رمز ذخیره نمی‌شود.\n" +
         "پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود تا کانفیگ داخل راه گرفته شود."
-    const val WINDS_SITE_BUTTON = "Windscribe: رایگان یا پولی؟ (کانفیگ فقط Pro/Build-A-Plan)"
-    fun windsFreeButton(installed: Boolean): String =
-        if (installed) "باز کردن برنامهٔ رسمی Windscribe (رایگان)" else "نصب برنامهٔ رسمی Windscribe (رایگان)"
+    const val WINDS_SITE_BUTTON = "Windscribe: رایگان یا پولی؟ (ورود داخل راه / کانفیگ Pro)"
+    const val WINDS_FREE_BUTTON = "ورود به حساب Windscribe داخل راه (رایگان/پولی)"
     const val WINDS_FREE_DESC =
-        "رایگان فقط در برنامهٔ رسمی Windscribe است: بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت. " +
-        "سازندهٔ کانفیگ فقط برای حساب پولی است و پروکسی رسمی برای برنامهٔ دیگر وجود ندارد؛ راه رمز یا نشست شما را نمی‌بیند " +
-        "و برای این مسیر تونل خودش را بالا نمی‌آورد. اندروید فقط یک VPN فعال دارد: اول اتصال راه را قطع کنید، بعد در برنامهٔ رسمی وصل شوید."
+        "مثل برنامهٔ رسمی Windscribe: نام کاربری، رمز و کد دومرحله‌ای (اگر دارید) همین‌جا وارد می‌شود؛ " +
+        "اگر Windscribe کپچا خواست، حروف تصویر متنی را وارد می‌کنید. رمز ذخیره نمی‌شود و فقط نشست در ذخیره‌گاه رمزنگاری‌شده می‌ماند. " +
+        "سرورهای مجاز حسابتان (رایگان: بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه) خودشان گرفته می‌شوند. " +
+        "اگر API مستقیم جواب نداد، اول یک روش با خروجی غیرایرانی را وصل کنید و بعد وارد شوید."
 
     /** پیام آماده‌اتصال بعد از گرفتن خودکار کانفیگ؛ پنجره باز می‌ماند برای دانلود بیشتر. */
     fun readyMessage(site: Site, total: Int): String =

@@ -27,7 +27,10 @@
   "vnet": "src/app/Rah/VeilNet.cs",
   "vforms": "src/app/Rah/VeilForms.cs",
   "bstore": "src/app/Rah/BrowserStore.cs",
-  "bforms": "src/app/Rah/BrowserForms.cs"
+  "bforms": "src/app/Rah/BrowserForms.cs",
+  "wsplan": "src/app/Rah/WindscribePlan.cs",
+  "wsnet": "src/app/Rah/WindscribeNet.cs",
+  "wsforms": "src/app/Rah/WindscribeForms.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -37,7 +40,8 @@
   "sing": "SingBoxSrc",
   "gate": "GateSrc",
   "wg": "WgSrc",
-  "veil": "VeilSrc"
+  "veil": "VeilSrc",
+  "wsplan": "WsPlanSrc"
  },
  "mutants": [
   {
@@ -1621,13 +1625,13 @@
   {
    "name": "wg-windscribe-free-note-manual",
    "file": "wg",
-   "find": "برای رایگان «مسیر رایگان رسمی» پایین را بزنید",
+   "find": "برای رایگان از «ورود داخل راه» پایین وارد شوید",
    "replace": "کانفیگ .conf را وارد کنید"
   },
   {
    "name": "gate-wg-text-manual",
    "file": "gate",
-   "find": "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود",
+   "find": "برای Windscribe اول از تنظیمات داخل راه وارد حساب شوید (رایگان) یا با حساب پولی از سایت رسمی کانفیگ بگیرید",
    "replace": "برای Windscribe اول کانفیگ WireGuard وارد کنید"
   },
   {
@@ -1639,8 +1643,8 @@
   {
    "name": "wg-winds-free-proxy-promised",
    "file": "wg",
-   "find": "پروکسی رسمی برای برنامهٔ دیگر وجود ندارد",
-   "replace": "پروکسی رسمی برای برنامهٔ دیگر هست"
+   "find": "رمز ذخیره و لاگ نمی‌شود، فقط نشست رمزگذاری‌شده می‌ماند",
+   "replace": "رمز ذخیره می‌شود"
   },
   {
    "name": "wg-winds-free-path-wrong",
@@ -2483,10 +2487,10 @@
    "replace": ""
   },
   {
-   "name": "mf-registry-app-paths",
+   "name": "mf-ws-free-not-login",
    "file": "mf",
-   "find": "@\"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Windscribe.exe\"",
-   "replace": "@\"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\Windscribe0.exe\""
+   "find": "Log(\"Windscribe رایگان: سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه\"); await WindscribeLoginAsync(); return;",
+   "replace": "Log(\"Windscribe رایگان: سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه\"); return;"
   },
   {
    "name": "ghost-fallthrough-e191",
@@ -2571,6 +2575,138 @@
    "file": "mf",
    "find": "سازندهٔ قفل‌شدهٔ Pro باز نشد",
    "replace": "سازنده باز شد"
+  },
+  {
+   "name": "ws-no-ascii-captcha",
+   "file": "wsplan",
+   "find": "(\"captcha_type\", \"ascii\")",
+   "replace": "(\"captcha_type\", \"slider\")"
+  },
+  {
+   "name": "ws-no-platform",
+   "file": "wsplan",
+   "find": "parts.Add(\"platform=\" + Platform);",
+   "replace": ""
+  },
+  {
+   "name": "ws-sig-order",
+   "file": "wsplan",
+   "find": "(secureToken ?? \"\") + SignatureToken",
+   "replace": "SignatureToken + (secureToken ?? \"\")"
+  },
+  {
+   "name": "ws-login-no-2fa",
+   "file": "wsplan",
+   "find": "(\"2fa_code\", (code2fa ?? \"\").Trim()),",
+   "replace": ""
+  },
+  {
+   "name": "ws-session-type",
+   "file": "wsplan",
+   "find": "internal const string SessionTypeId = \"3\";",
+   "replace": "internal const string SessionTypeId = \"1\";"
+  },
+  {
+   "name": "ws-free-premium-kept",
+   "file": "wsplan",
+   "find": "if (dc.Premium && !isPremium) continue;",
+   "replace": ""
+  },
+  {
+   "name": "ws-ir-kept",
+   "file": "wsplan",
+   "find": "if (cc == null || cc == \"IR\") continue;",
+   "replace": "if (cc == null) continue;"
+  },
+  {
+   "name": "ws-best-server-load",
+   "file": "wsplan",
+   "find": "g.OrderBy(s => s.NetLoad)",
+   "replace": "g.OrderByDescending(s => s.NetLoad)"
+  },
+  {
+   "name": "ws-client-addr-hash",
+   "file": "wsplan",
+   "find": "uint hash = ((uint)h[0] << 24) | ((uint)h[1] << 16) | ((uint)h[2] << 8) | h[3];",
+   "replace": "uint hash = 0;"
+  },
+  {
+   "name": "ws-wg-endpoint-ip",
+   "file": "wsplan",
+   "find": "string host = p.Srv.IpFor(wgRow?.Use ?? \"ip\");",
+   "replace": "string host = p.Srv.Ip;"
+  },
+  {
+   "name": "ws-ovpn-script-kept",
+   "file": "wsplan",
+   "find": "\"script-security\", \"up\", \"down\",",
+   "replace": ""
+  },
+  {
+   "name": "ws-ovpn-no-x509",
+   "file": "wsplan",
+   "find": "if (!string.IsNullOrEmpty(p.Dc.OvpnX509)) text += \"verify-x509-name \" + p.Dc.OvpnX509 + \" name\\n\";",
+   "replace": ""
+  },
+  {
+   "name": "ws-stored-password-field",
+   "file": "wsplan",
+   "find": "+ \",\\\"isPremium\\\":\"",
+   "replace": "+ \",\\\"password\\\":\\\"x\\\",\\\"isPremium\\\":\""
+  },
+  {
+   "name": "ws-quota-premium-text",
+   "file": "wsplan",
+   "find": "string plan = s.IsPremium ? \"حساب پولی\" : \"حساب رایگان\";",
+   "replace": "string plan = \"حساب\";"
+  },
+  {
+   "name": "wsnet-password-kept",
+   "file": "wsnet",
+   "find": "password = null; // dropped as soon as the one login request is sent",
+   "replace": ""
+  },
+  {
+   "name": "wsnet-no-bearer",
+   "file": "wsnet",
+   "find": "\"Bearer \" + bearer",
+   "replace": "bearer"
+  },
+  {
+   "name": "wsnet-session-plain",
+   "file": "wsnet",
+   "find": "ProtectedData.Protect(\n\t\t\t\tEncoding.UTF8.GetBytes(WindscribePlan.StoredText(s)), Entropy, DataProtectionScope.CurrentUser)",
+   "replace": "Encoding.UTF8.GetBytes(WindscribePlan.StoredText(s))"
+  },
+  {
+   "name": "wsnet-wg-not-stored",
+   "file": "wsnet",
+   "find": "WgStore.ReplaceNamed(WgConfig.Source.Windscribe, WindscribePlan.ApiNamePrefix, wg)",
+   "replace": "wg.Count"
+  },
+  {
+   "name": "wsnet-ovpn-not-stored",
+   "file": "wsnet",
+   "find": "WgStore.AddOvpn(WgConfig.Source.Windscribe, imp)",
+   "replace": "-1"
+  },
+  {
+   "name": "wsnet-no-force-init",
+   "file": "wsnet",
+   "find": "WindscribePlan.WgInitForm(stored.WgPublicKey, stored.DeviceId, true)",
+   "replace": "WindscribePlan.WgInitForm(stored.WgPublicKey, stored.DeviceId, false)"
+  },
+  {
+   "name": "wsforms-password-kept",
+   "file": "wsforms",
+   "find": "pass.Text = \"\"; cap.Text = \"\"; otp.Text = \"\";",
+   "replace": ""
+  },
+  {
+   "name": "wsforms-no-ascii-art",
+   "file": "wsforms",
+   "find": "art.Text = t.AsciiArt;",
+   "replace": "art.Text = \"\";"
   }
  ]
 }

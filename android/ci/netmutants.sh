@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 0.13.0 Android net layer (FenixNet/GhostNet/WgStore/VeiloraNet): the pure-part tests must fail with each
+# 0.13.0 Android net layer (FenixNet/GhostNet/WgStore/VeiloraNet/WindsPlan/WindsNet): the pure-part tests must fail with each
 # decision removed. SecureStore has no mutants: AndroidKeyStore does not exist in JVM unit tests,
 # so it is covered by on-device/CI smoke only.
 # Usage: bash android/ci/netmutants.sh  (from repo root, gradle on PATH)
 set -u
-. android/ci/mutsel.sh; mut_init net 'android/app/src/test/java/com/rahvpn/app/*Net*Test.kt' 'android/app/src/test/java/com/rahvpn/app/WgStoreTest.kt' 'android/ci/netmutants.sh'   # CI: changed-files / shard selection (unset = all)
+. android/ci/mutsel.sh; mut_init net 'android/app/src/test/java/com/rahvpn/app/*Net*Test.kt' 'android/app/src/test/java/com/rahvpn/app/WgStoreTest.kt' 'android/app/src/test/java/com/rahvpn/app/WindsPlanTest.kt' 'android/ci/netmutants.sh'   # CI: changed-files / shard selection (unset = all)
 D=android/app/src/main/java/com/rahvpn/app
-for f in FenixNet GhostNet WgStore VeiloraNet; do cp "$D/$f.kt" "/tmp/$f.kt.netmut.bak"; done
+for f in FenixNet GhostNet WgStore VeiloraNet WindsPlan WindsNet; do cp "$D/$f.kt" "/tmp/$f.kt.netmut.bak"; done
 bad=0; n=0
 while IFS= read -r line; do
   [[ -z "$line" || "$line" == \#* ]] && continue
@@ -63,8 +63,29 @@ veilora-known-cdn-dropped|||VeiloraNet|||if (s.cdn) "1" else "0"|||"0"|||Veilora
 5b-wg-add-unreadable-overwritten|||WgStore|||if (store.isCorrupt(key(source))) { lastStoreError|||if (false) { lastStoreError|||WgStoreTest
 ghost-probe-resolves-locally|||GhostNet|||InetSocketAddress.createUnresolved(host, port)|||InetSocketAddress(host, port)|||GhostNetTest
 p1-ghost-quota-on-path|||GhostNet|||name = "ghost-quota"|||name = "ghost-quota-x"|||GhostNetTest
+winds-free-premium-location|||WindsPlan|||locations.filter { it.cc != "IR" && (premium || !it.premiumOnly) }|||locations.filter { it.cc != "IR" }|||WindsPlanTest
+winds-free-premium-group|||WindsPlan|||.flatMap { l -> l.groups.filter { premium || !it.premiumOnly }.map { l to it } }|||.flatMap { l -> l.groups.map { l to it } }|||WindsPlanTest
+winds-ir-exit-allowed|||WindsPlan|||it.cc != "IR"|||true|||WindsPlanTest
+winds-health-zero-kept|||WindsPlan|||.filter { it.health != 0 }|||.filter { true }|||WindsPlanTest
+winds-endpoints-weight-desc|||WindsPlan|||compareBy<Node> { it.weight }|||compareByDescending<Node> { it.weight }|||WindsPlanTest
+winds-port-not-443-first|||WindsPlan|||listOf(443, 80, 53, 123, 1194)|||listOf(1194, 80, 53, 123, 443)|||WindsPlanTest
+winds-login-lowercases-username|||WindsPlan|||"username" to username.trim()|||"username" to username.trim().lowercase()|||WindsPlanTest
+winds-captcha-solution-dropped|||WindsPlan|||"captcha_solution" to captchaSolution?.trim()?.takeIf { it.isNotEmpty() }|||"captcha_solution" to null|||WindsPlanTest
+winds-secure-sig-ignores-token|||WindsPlan|||(token + SIG_CONSTANT)|||(SIG_CONSTANT)|||WindsPlanTest
+winds-refresh-drops-token|||WindsPlan|||val token = strAny(d, "session_auth_hash", "sessionAuthHash", "auth_token", "token") ?: old?.token|||val token = strAny(d, "session_auth_hash", "sessionAuthHash", "auth_token", "token")|||WindsPlanTest
+winds-address-no-host-prefix|||WindsPlan|||WgConfigPlan.isIpv4(v) -> "$v/32"|||WgConfigPlan.isIpv4(v) -> v|||WindsPlanTest
+winds-allowedips-no-v6|||WindsPlan|||if (hasV6) ", ::/0" else ""|||""|||WindsPlanTest
+winds-build-cap-ignored|||WindsPlan|||if (out.size >= cap) return out|||if (out.size >= cap + 1000) return out|||WindsPlanTest
+winds-ovpn-duplicate-country|||WindsPlan|||if (!seen.add(lg.first.cc)) continue|||if (false) continue|||WindsPlanTest
+winds-redact-password-kept|||WindsPlan|||\b(password|session_auth_hash|||\b(session_auth_hash|||WindsPlanTest
+winds-login-200-no-session-ok|||WindsPlan|||if (session != null) return Outcome(OutcomeKind.Ok, session = session)|||if (status in 200..299) return Outcome(OutcomeKind.Ok, session = session)|||WindsPlanTest
+winds-quota-used-not-subtracted|||WindsPlan|||s.trafficMax - s.trafficUsed|||s.trafficMax|||WindsPlanTest
+winds-captcha-not-detected|||WindsPlan|||if (!captcha.isNullOrEmpty() || "captcha" in low)|||if (false)|||WindsPlanTest
+5b-winds-session-corrupt-overwritten|||WindsNet|||if (lastStoreError != null) return false // debug 5b: corrupt winds session kept untouched|||if (false) return false // debug 5b: corrupt winds session kept untouched|||WindsNetTest
+winds-proxy-always-direct|||WindsNet|||fun proxyFor(uplinkPort: Int): Proxy = GhostNet.proxyFor(uplinkPort)|||fun proxyFor(uplinkPort: Int): Proxy = Proxy.NO_PROXY|||WindsNetTest
+winds-ovpn-empty-batch-erases|||WgStore|||if (usable.isEmpty()) return -1|||if (usable.isEmpty()) { store.remove(ovpnKey(source)); return -1 }|||WindsNetTest
 LIST
 mut_summary
-for f in FenixNet GhostNet WgStore VeiloraNet; do cp "/tmp/$f.kt.netmut.bak" "$D/$f.kt"; done
+for f in FenixNet GhostNet WgStore VeiloraNet WindsPlan WindsNet; do cp "/tmp/$f.kt.netmut.bak" "$D/$f.kt"; done
 echo "$n mutants, $bad problems"
 [ "$bad" -eq 0 ]

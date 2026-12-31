@@ -113,6 +113,24 @@ internal static class WgStore
 		}
 	}
 
+	/// <summary>
+	/// Replace exactly the stored configs whose name starts with prefix (the Windscribe in-app login's ws-api-
+	/// configs) with a fresh batch; every other config of the source (the paid generator's downloads) is kept.
+	/// Returns how many usable configs are now stored, or -2 when the store is unreadable (kept untouched).
+	/// </summary>
+	internal static int ReplaceNamed(WgConfig.Source s, string prefix, IEnumerable<WgConfig.Import> imports)
+	{
+		lock (fileLock)
+		{
+			LastStoreError = null; var existing = LoadImports(s);
+			if (LastStoreError != null) return -2;
+			var kept = existing.Where(i => !(i.Name ?? "").StartsWith(prefix, StringComparison.Ordinal)).ToList();
+			var merged = WgConfig.MergeImports(s, kept, imports);
+			SaveImports(s, merged);
+			return merged.Count;
+		}
+	}
+
 	/// <summary>Every usable stored config of this source, in stored order. Empty = nothing imported yet.</summary>
 	internal static List<WgConfig.Config> Configs(WgConfig.Source s) => WgConfig.ParseAll(LoadImports(s), s);
 	/// <summary>How many usable configs are stored (the connect gate's wgCount).</summary>

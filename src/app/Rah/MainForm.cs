@@ -516,7 +516,7 @@ internal sealed class MainForm : Form
 		wgSiteLbl = OL("سایت رسمی"); wgSite = WB("", cx, cw2); wgSiteDesc = OD(); wgSite.Click += (s, e) => WgOpenSite();
 		wgImpLbl = OL("مدیریت حساب و کانفیگ‌ها"); wgImpDesc = OD();
 		wgClear = WB("", cx, cw2); wgClear.Click += (s, e) => WgClear();
-		wgFreeLbl = OL("مسیر رایگان رسمی"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += async (s, e) => await WgOpenFree(); // Windscribe free = official app/extension only (WgConfig.WindscribeFree)
+		wgFreeLbl = OL("ورود داخل راه (رایگان)"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += async (s, e) => await WindscribeFreeAsync(); // Windscribe free = in-app login (WindscribeForms/WindscribeNet); paid generator kept
 		wgExtLbl = OL("افزونهٔ مرورگر"); wgExt = WB(WgConfig.WindscribeFree.ExtensionButton, cx, cw2); wgExtDesc = OD(); wgExt.Click += (s, e) => WgOpenExtension();
 
 		// Veilora: server/country pick + CDN toggle + official site (link captured automatically) + quota + status/delete
@@ -2001,7 +2001,14 @@ internal sealed class MainForm : Form
 				wgImpDesc.Text = WgConfig.ImportSummary(cfgs.Count, cfgs.Select(x => x.Country)) + (WgStore.OvpnCount(ws) > 0 ? " + " + WgStore.OvpnCount(ws) + " کانفیگ OpenVPN" : ""); wgImpDesc.ForeColor = cfgs.Count == 0 ? Theme.Amber : Theme.Dim;
 				wgClear.Text = "حذف همهٔ کانفیگ‌های " + ws.Title; wgClear.Enabled = cfgs.Count > 0 && !busy;
 				wgFreeShown = ws == WgConfig.Source.Windscribe;
-				if (wgFreeShown) { wgFree.Text = WgConfig.WindscribeFree.Button(WgFreeExe()); wgFreeDesc.Text = WgConfig.WindscribeFree.Desc; optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc); wgExt.Text = WgConfig.WindscribeFree.ExtensionButton; wgExtDesc.Text = WgConfig.WindscribeFree.ExtensionDesc; optTip.SetToolTip(wgExtDesc, WgConfig.WindscribeFree.ExtensionDesc); }
+				if (wgFreeShown)
+				{
+					bool wsIn = WindscribeNet.SignedIn;
+					wgFree.Text = wsIn ? "حساب Windscribe: " + WindscribeNet.Username + " — تازه‌کردن / خروج" : WindscribePlan.LoginButton;
+					wgFreeDesc.Text = wsIn ? "وارد شده‌اید" + (WindscribeNet.StatusLine != null ? " — " + WindscribeNet.StatusLine : "") + "؛ «اتصال» را بزنید" : WgConfig.WindscribeFree.Desc;
+					optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc);
+					wgExt.Text = WgConfig.WindscribeFree.ExtensionButton; wgExtDesc.Text = WgConfig.WindscribeFree.ExtensionDesc; optTip.SetToolTip(wgExtDesc, WgConfig.WindscribeFree.ExtensionDesc);
+				}
 			}
 			if (wgSite != null) { wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgImpDesc.Visible = wgClear.Visible = wgShown; wgFreeLbl.Visible = wgFree.Visible = wgFreeDesc.Visible = wgExtLbl.Visible = wgExt.Visible = wgExtDesc.Visible = wgShown && wgFreeShown; }
 			// Veilora rows only in its own mode
@@ -2142,14 +2149,14 @@ internal sealed class MainForm : Form
 				FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
 				ClientSize = new Size(560, 250), StartPosition = FormStartPosition.CenterParent };
 			var text = new Label { Text = WgConfig.WindscribePlanText, Bounds = new Rectangle(20, 18, 520, 130), AutoSize = false };
-			var free = new Button { Text = "رایگان — برنامهٔ رسمی", Bounds = new Rectangle(20, 180, 180, 42), DialogResult = DialogResult.Yes };
+			var free = new Button { Text = "رایگان — ورود داخل راه", Bounds = new Rectangle(20, 180, 180, 42), DialogResult = DialogResult.Yes };
 			var paid = new Button { Text = "پولی — سازندهٔ کانفیگ", Bounds = new Rectangle(215, 180, 180, 42), DialogResult = DialogResult.No };
 			var cancel = new Button { Text = "لغو", Bounds = new Rectangle(410, 180, 130, 42), DialogResult = DialogResult.Cancel };
 			f.Controls.AddRange(new Control[] { text, free, paid, cancel }); f.AcceptButton = free; f.CancelButton = cancel;
 			var choice = WgConfig.WindscribePlanChoice(f.ShowDialog(this) switch
 				{ DialogResult.Yes => "free", DialogResult.No => "paid", _ => "cancel" });
 			if (choice == WgConfig.WindscribePlan.Cancel) { Log("Windscribe: انتخاب نوع حساب لغو شد؛ سازندهٔ کانفیگ باز نشد"); return; }
-			if (choice == WgConfig.WindscribePlan.Free) { Log("Windscribe رایگان: سازندهٔ قفل‌شدهٔ Pro باز نشد؛ مسیر برنامهٔ رسمی"); await WgOpenFree(); return; }
+			if (choice == WgConfig.WindscribePlan.Free) { Log("Windscribe رایگان: سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه"); await WindscribeLoginAsync(); return; }
 			Log("Windscribe پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود");
 		}
 		Log(s.Title + ": سایت رسمی باز می‌شود — با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint + "؛ کانفیگ خودش گرفته می‌شود");
@@ -2168,24 +2175,6 @@ internal sealed class MainForm : Form
 		WgStore.Clear(s); Log("کانفیگ‌های " + s.Title + " حذف شدند"); UpdateRegion();
 	}
 
-	/// <summary>Windscribe free route: launch the installed OFFICIAL app, else open the official download page.
-	/// RahVPN builds no tunnel and claims no connection for this route (config generator is paid-only; no hosted
-	/// official proxy for third-party clients — WgConfig.WindscribeFree). The user connects inside the official app.</summary>
-	static string WgFreeExe()
-	{
-		// registry App Paths first (the installer's own record), then the known install folders
-		var candidates = new System.Collections.Generic.List<string>();
-		foreach (var root in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
-			foreach (string key in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Windscribe.exe", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\Windscribe.exe" })
-				try { using var k = root.OpenSubKey(key); string v = WgConfig.WindscribeFree.RegistryExeClean(k?.GetValue("") as string); if (v != null) candidates.Add(v); } catch { }
-		string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-		candidates.AddRange(WgConfig.WindscribeFree.CandidatePaths(
-			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-			Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), local));
-		candidates.AddRange(WgConfig.WindscribeFree.ExtraCandidatePaths(local,
-			Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)));
-		return WgConfig.WindscribeFree.PickInstalled(candidates.ToArray(), System.IO.File.Exists);
-	}
 	/// <summary>Official browser extension (free, that browser only): opens its Chrome Web Store page; no disconnect needed.</summary>
 	void WgOpenExtension()
 	{
@@ -2197,34 +2186,50 @@ internal sealed class MainForm : Form
 		}
 		catch (Exception ex) { Log("Windscribe رایگان: باز کردن صفحهٔ افزونهٔ رسمی نشد (" + ex.GetType().Name + ")؛ خودتان افزونهٔ رسمی Windscribe را از فروشگاه کروم بگیرید"); }
 	}
-	async System.Threading.Tasks.Task WgOpenFree()
+	/// <summary>Windscribe free row: signed out = in-app login; signed in = refresh the configs or sign out.</summary>
+	async System.Threading.Tasks.Task WindscribeFreeAsync()
 	{
 		if (WgSrc != WgConfig.Source.Windscribe) return;
-		// Android parity: the official app is a second system VPN — confirm disconnecting RahVPN first, never silently
-		if (wantConnected || tunnel != null || busy)
+		if (!WindscribeNet.SignedIn) { await WindscribeLoginAsync(); return; }
+		var ok = MessageBox.Show(this,
+			"حساب Windscribe: " + WindscribeNet.Username + (WindscribeNet.StatusLine != null ? "\n" + WindscribeNet.StatusLine : "")
+			+ "\n\n«بله» = کانفیگ‌ها تازه شوند، «نه» = خروج از حساب (کانفیگ‌ها می‌مانند)، «لغو» = هیچ‌کدام.",
+			"حساب Windscribe", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
+			MessageBoxDefaultButton.Button1, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
+		if (ok == DialogResult.Yes)
 		{
-			var ok = MessageBox.Show(this, "برنامهٔ رسمی Windscribe یک VPN جدا است. اتصال راه قطع شود و برنامهٔ رسمی Windscribe باز شود؟",
-				"قطع اتصال راه", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2,
-				MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
-			if (ok != DialogResult.Yes) { Log("Windscribe رایگان: باز کردن برنامهٔ رسمی لغو شد؛ اتصال راه ماند"); return; }
-			wantConnected = false; await DisconnectAsync();
-			Log("Windscribe رایگان: اتصال راه قطع شد تا برنامهٔ رسمی Windscribe باز شود");
+			wgFree.Enabled = false;
+			try
+			{
+				var why = await WindscribeNet.FetchAllAsync(new Progress<string>(Log), System.Threading.CancellationToken.None);
+				Log(why == null ? "Windscribe: کانفیگ‌ها تازه شدند" : "Windscribe: تازه‌کردن نشد — " + why);
+			}
+			finally { wgFree.Enabled = true; UpdateRegion(); }
 		}
-		string exe = WgFreeExe();
+		else if (ok == DialogResult.No)
+		{
+			await WindscribeNet.SignOutAsync(new Progress<string>(Log), System.Threading.CancellationToken.None);
+			Log("Windscribe: از حساب خارج شدید؛ کانفیگ‌های گرفته‌شده می‌مانند");
+			UpdateRegion();
+		}
+	}
+	/// <summary>Windscribe in-app sign-in (free account): username/password/2FA + ASCII captcha in
+	/// WindscribeForms; the password goes to the one login request and is dropped, never stored or logged.</summary>
+	async System.Threading.Tasks.Task WindscribeLoginAsync()
+	{
+		if (WindscribeNet.SignedIn) { await WindscribeFreeAsync(); return; }
+		var (user, password, code2fa, token, captcha) = WindscribeForms.Ask(this,
+			u => WindscribeNet.AuthTokenAsync(u, System.Threading.CancellationToken.None));
+		if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(password)) return;
+		wgFree.Enabled = false;
 		try
 		{
-			if (WgConfig.WindscribeFree.RouteFor(exe) == WgConfig.WindscribeFree.Route.OpenOfficialApp)
-			{
-				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
-				Log("Windscribe رایگان: برنامهٔ رسمی باز شد (" + exe + ") — همان‌جا وصل شوید (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)");
-			}
-			else
-			{
-				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WgConfig.WindscribeFree.DownloadUrl) { UseShellExecute = true });
-				Log("Windscribe رایگان: برنامهٔ رسمی روی این کامپیوتر پیدا نشد؛ صفحهٔ دانلود رسمی باز شد — برنامهٔ رسمی (یا افزونهٔ رسمی مرورگر، فقط برای همان مرورگر) را نصب و همان‌جا وصل شوید؛ کانفیگ داخل راه فقط با حساب پولی است");
-			}
+			var why = await WindscribeNet.LoginAndFetchAsync(user, password, code2fa, token, captcha,
+				new Progress<string>(Log), System.Threading.CancellationToken.None);
+			password = null;
+			Log(why == null ? "Windscribe: ورود انجام شد و کانفیگ‌ها آماده‌اند؛ «اتصال» را بزنید" : "Windscribe: ورود ناموفق — " + why);
 		}
-		catch (Exception ex) { Log("Windscribe رایگان: باز کردن برنامهٔ رسمی/صفحهٔ دانلود نشد (" + ex.GetType().Name + ")؛ خودتان از windscribe.com/download بگیرید"); }
+		finally { wgFree.Enabled = true; UpdateRegion(); }
 	}
 
 	/// <summary>0.13.0-test5: Ghostunnel sign-in (email/password; password never stored).</summary>

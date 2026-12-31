@@ -984,18 +984,18 @@ namespace Rah
 					&& WgConfig.ImportSizeOk(1) && !WgConfig.ImportSizeOk(0) && !WgConfig.ImportSizeOk(256 * 1024 + 1)
 					&& WgConfig.ImportedText(W, -1, "bad PrivateKey").Contains("bad PrivateKey") && WgConfig.ImportedText(Pv, 4).Contains("4 کانفیگ")
 					&& WgConfig.SiteSteps(W).Contains(W.FreeNote) && WgConfig.SiteSteps(Pv).Contains("رمز شما در RahVPN ذخیره نمی‌شود") && WgConfig.SiteButton(Pv) == "باز کردن سایت رسمی Proton VPN"
-					&& W.FreeNote.Contains("حساب رایگان") && W.FreeNote.Contains("مسیر رایگان رسمی") && !W.FreeNote.Contains("وارد کنید") && WgConfig.ImportedText(Pv, 2).Contains("آمادهٔ اتصال") && WgConfig.ImportedText(W, -1).Contains("دوباره")
+					&& W.FreeNote.Contains("حساب رایگان") && W.FreeNote.Contains("ورود داخل راه") && !W.FreeNote.Contains("وارد کنید") && WgConfig.ImportedText(Pv, 2).Contains("آمادهٔ اتصال") && WgConfig.ImportedText(W, -1).Contains("دوباره")
 					&& WgConfig.SocialBlocked("https://accounts.google.com/signin") && WgConfig.SocialBlocked("https://appleid.apple.com/auth/authorize") && !WgConfig.SocialBlocked("https://windscribe.com/login") && !WgConfig.SocialBlocked("http://accounts.google.com/x") && !WgConfig.SocialBlocked("https://accounts.google.com.evil.example/x")
 					&& WgConfig.SocialText(W).Contains("مرورگر خارجی") && WgConfig.SocialText(Pv).Contains("گوگل/اپل") && !WgConfig.SocialText(W).Contains("وارد کردن از فایل")
 					&& WgConfig.FirstProblem(W, new[] { bad }) != null && WgConfig.FirstProblem(W, new[] { i1 }) == null);
-				Ok("windscribe free route: official app/extension only (config generator paid, no hosted third-party proxy)",
+				Ok("windscribe free route: in-app login (config generator paid-only, extension kept)",
 					WgConfig.WindscribeFree.DownloadUrl == "https://windscribe.com/download"
 					&& WgConfig.WindscribeFree.ChromeExtensionUrl.StartsWith("https://chromewebstore.google.com/")
 					&& WgConfig.WindscribeFree.RouteFor(null) == WgConfig.WindscribeFree.Route.DownloadOfficialApp
 					&& WgConfig.WindscribeFree.RouteFor("") == WgConfig.WindscribeFree.Route.DownloadOfficialApp
 					&& WgConfig.WindscribeFree.RouteFor(@"C:\Program Files\Windscribe\Windscribe.exe") == WgConfig.WindscribeFree.Route.OpenOfficialApp
-					&& WgConfig.WindscribeFree.Button(null).Contains("دانلود برنامهٔ رسمی")
-					&& WgConfig.WindscribeFree.Button("x").Contains("باز کردن برنامهٔ رسمی")
+					&& WgConfig.WindscribeFree.Button(null) == WindscribePlan.LoginButton
+					&& WgConfig.WindscribeFree.Button("x") == WindscribePlan.LoginButton
 					&& WgConfig.WindscribeFree.CandidatePaths(@"C:\Program Files\", @"C:\Program Files (x86)", @"C:\Users\u\AppData\Local")
 						.SequenceEqual(new[] { @"C:\Program Files\Windscribe\Windscribe.exe", @"C:\Program Files (x86)\Windscribe\Windscribe.exe", @"C:\Users\u\AppData\Local\Windscribe\Windscribe.exe" })
 					&& WgConfig.WindscribeFree.CandidatePaths("", null, @"C:\L").SequenceEqual(new[] { @"C:\L\Windscribe\Windscribe.exe" })
@@ -1004,15 +1004,15 @@ namespace Rah
 					&& WgConfig.WindscribeFree.PickInstalled(new[] { "a" }, x => false) == null
 					&& WgConfig.WindscribeFree.PickInstalled(null, x => true) == null
 					&& WgConfig.WindscribeFree.Desc.Contains("۲ گیگابایت") && WgConfig.WindscribeFree.Desc.Contains("۱۰ گیگابایت")
-					&& WgConfig.WindscribeFree.Desc.Contains("فقط برای حساب پولی") && WgConfig.WindscribeFree.Desc.Contains("پروکسی رسمی برای برنامهٔ دیگر وجود ندارد")
-					&& WgConfig.WindscribeFree.Desc.Contains("تونل خودش را بالا نمی‌آورد") && WgConfig.WindscribeFree.Desc.Contains("فقط ترافیک همان مرورگر")
+					&& WgConfig.WindscribeFree.Desc.Contains("فقط برای حساب پولی") && WgConfig.WindscribeFree.Desc.Contains("رمز ذخیره و لاگ نمی‌شود")
+					&& WgConfig.WindscribeFree.Desc.Contains("داخل راه وارد می‌شود") && WgConfig.WindscribeFree.Desc.Contains("فقط ترافیک همان مرورگر")
 					&& !WgConfig.WindscribeFree.Desc.Contains("وارد کنید")
-					&& ConnectGate.WindscribeText.Contains("مسیر رایگان رسمی") && ConnectGate.WindscribeText.Contains("فقط با حساب پولی")
+					&& ConnectGate.WindscribeText.Contains("داخل راه وارد حساب شوید") && ConnectGate.WindscribeText.Contains("حساب پولی")
 					&& WgConfig.WindscribePlanChoice("free") == WgConfig.WindscribePlan.Free
 					&& WgConfig.WindscribePlanChoice("paid") == WgConfig.WindscribePlan.Paid
 					&& WgConfig.WindscribePlanChoice("cancel") == WgConfig.WindscribePlan.Cancel
 					&& WgConfig.WindscribePlanChoice(null) == WgConfig.WindscribePlan.Cancel
-					&& WgConfig.SiteButton(W).Contains("فقط Pro/Build-A-Plan")
+					&& WgConfig.SiteButton(W) == "Windscribe: رایگان یا پولی؟"
 					&& WgConfig.WindscribePlanText.Contains("برای حساب رایگان قفل است")
 					&& WgConfig.SiteSteps(W).Contains("قفل Pro"));
 				var co = WgConfig.CountryOptions(new[] { "NL", "de", "IR", null }, "SE", cc => "n" + cc);
@@ -1036,7 +1036,7 @@ namespace Rah
 				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site, NO manual import row anywhere (item 2), fallback browser",
 					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))), VeilNet.HasSubscription);") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
 					&& form.Contains("(\"Windscribe\", 11), (\"Proton\", 12)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
-					&& form.Contains("wgFreeShown = ws == WgConfig.Source.Windscribe;") && form.Contains("WgConfig.WindscribeFree.RouteFor(exe)") && form.Contains("WgConfig.WindscribeFree.DownloadUrl") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
+					&& form.Contains("wgFreeShown = ws == WgConfig.Source.Windscribe;") && form.Contains("await WindscribeFreeAsync();") && form.Contains("await WindscribeLoginAsync();") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, only blob-download hook injected / no private API / no spoofed header",
 					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("banner.Visible = true;") && wforms.Contains("void ImportOne(string name, string text)") && !wforms.Contains("ClaimImport") && wforms.Contains("WgConfig.BannerText(src, _added, n)") && wforms.Contains("WireGuardScrollJs") && wforms.Contains("cw.WebMessageReceived += OnWebMessage;") && wforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs)") && wforms.Contains("CaptureLog(dlPath") && wforms.Contains("CaptureLog(\"blob\"") && wforms.Contains("cw.SourceChanged += ") && wforms.Contains("MaybeRedirectToGenerator(cw)") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("مرورگر خارجی") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
 					&& wforms.Contains("cw.Settings.IsPasswordAutosaveEnabled = false; ") && wforms.Contains("cw.Navigate(src.GeneratorUrl);")
@@ -1057,12 +1057,13 @@ namespace Rah
 					&& WgConfig.WindscribeFree.RegistryExeClean(@"C:\Program Files\Windscribe\Windscribe.exe") == @"C:\Program Files\Windscribe\Windscribe.exe"
 					&& WgConfig.WindscribeFree.RegistryExeClean(@"C:\x\evil.dll") == null && WgConfig.WindscribeFree.RegistryExeClean("") == null
 					&& WgConfig.WindscribeFree.RegistryExeClean(null) == null && WgConfig.WindscribeFree.RegistryExeClean("Windscribe.exe") == null);
-				Ok("wg field wiring: extension button wired, registry App Paths, disconnect-confirm parity, route logs",
+				Ok("wg field wiring: extension button wired, free = in-app login, paid = generator kept",
 					form.Contains("wgExt.Click += (s, e) => WgOpenExtension();") && form.Contains("WgConfig.WindscribeFree.ChromeExtensionUrl")
-					&& form.Contains(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Windscribe.exe") && form.Contains("WgConfig.WindscribeFree.RegistryExeClean")
-					&& form.Contains("WgConfig.WindscribeFree.ExtraCandidatePaths") && form.Contains("await DisconnectAsync();")
-					&& form.Contains("WgConfig.WindscribePlanChoice") && form.Contains("سازندهٔ قفل‌شدهٔ Pro باز نشد")
-					&& form.Contains("Windscribe رایگان: صفحهٔ افزونهٔ رسمی مرورگر باز شد") && form.Contains("Windscribe رایگان: برنامهٔ رسمی باز شد") && form.Contains("باز کردن برنامهٔ رسمی لغو شد؛ اتصال راه ماند"));
+					&& form.Contains("WgConfig.WindscribePlanChoice") && form.Contains("سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه")
+					&& form.Contains("رایگان — ورود داخل راه") && form.Contains("پولی — سازندهٔ کانفیگ")
+					&& form.Contains("سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه\"); await WindscribeLoginAsync(); return;")
+					&& form.Contains("Windscribe رایگان: صفحهٔ افزونهٔ رسمی مرورگر باز شد")
+					&& !form.Contains("WgOpenFree") && form.Contains("WgForms.TryOpenSite(this, s,"));
 				Ok("ghost field: fixed-uplink E191 falls through once, probe stages named",
 					GhostPlan.FallThroughFixedUplink(GhostPlan.ApiDown, false) && !GhostPlan.FallThroughFixedUplink(GhostPlan.ApiDown, true)
 					&& !GhostPlan.FallThroughFixedUplink(GhostPlan.Quota, false) && !GhostPlan.FallThroughFixedUplink(GhostPlan.TransportDown, false)
@@ -1074,6 +1075,124 @@ namespace Rah
 				Ok("wg package: WebView2 SDK + loader + licence shipped and checked", proj.Contains("<PackageReference Include=\"Microsoft.Web.WebView2\" Version=\"1.0.4443.33\" />")
 					&& wf.Contains("Copy-Item Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll -Destination pkg") && wf.Contains("'runtimes/win-x64/native/WebView2Loader.dll'")
 					&& wf.Contains("Copy-Item src/app/bin/Release/net48/runtimes/win-x64/native/WebView2Loader.dll runtimes/win-x64/native/ -Force"));
+			}
+
+			// ---------- Windscribe in-app login (free account; paid generator kept) ----------
+			{
+				var W = WgConfig.Source.Windscribe; string wstore = Src(root, "src/app/Rah/WgStore.cs");
+				string wsnet = Src(root, "src/app/Rah/WindscribeNet.cs"), wsforms = Src(root, "src/app/Rah/WindscribeForms.cs"), wsplan = Src(root, "src/app/Rah/WindscribePlan.cs");
+				Ok("ws api shape: form + platform/app_version, empty dropped, ascii captcha, desktop session type",
+					WindscribePlan.Api == "https://api.windscribe.com/" && WindscribePlan.Platform == "windows"
+					&& WindscribePlan.AuthTokenForm(" user_1 ") == "username=user_1&captcha_type=ascii&platform=windows&app_version=" + WindscribePlan.AppVersion
+					&& WindscribePlan.Form(("a", ""), ("b", "x y")) == "b=x%20y&platform=windows&app_version=" + WindscribePlan.AppVersion
+					&& WindscribePlan.Url("Inventory/servers", ("backup", "0")).StartsWith("https://api.windscribe.com/Inventory/servers?backup=0&platform=windows")
+					&& WindscribePlan.LoginForm("u", "p@ss word", "", "tok", "AB12").Contains("username=u&password=p%40ss%20word&session_type_id=3&secure_token=tok&secure_token_sig=")
+					&& WindscribePlan.LoginForm("u", "p", "", "tok", "AB12").Contains("&captcha_solution=AB12&platform=windows")
+					&& !WindscribePlan.LoginForm("u", "p", "", "tok", "").Contains("2fa_code")
+					&& WindscribePlan.LoginForm("u", "p", "123456", "tok", "").Contains("2fa_code=123456")
+					&& WindscribePlan.WgInitForm("PUB", "dev-1", false).StartsWith("wg_pubkey=PUB&device_id=dev-1&platform=")
+					&& WindscribePlan.WgInitForm("PUB", "dev-1", true).Contains("force_init=1"));
+				Ok("ws secure_token_sig: sha256 hex of token+constant, stable, token-bound",
+					WindscribePlan.SecureTokenSig("tok") == "8ac3138412abc8e29f9dffc40c7fec660ac224a4597856d2426da525be173484"
+					&& WindscribePlan.SecureTokenSig("tok") == WindscribePlan.SecureTokenSig("tok")
+					&& WindscribePlan.SecureTokenSig("tok") != WindscribePlan.SecureTokenSig("tok2")
+					&& System.Text.RegularExpressions.Regex.IsMatch(WindscribePlan.SecureTokenSig("tok"), "^[0-9a-f]{64}$"));
+				var at = WindscribePlan.ParseAuthToken("{\"data\":{\"token\":\"T1\",\"captcha\":{\"ascii_art\":\"  #  \\n # # \"}}}");
+				var at2 = WindscribePlan.ParseAuthToken("{\"data\":{\"token\":\"T2\"}}");
+				var at3 = WindscribePlan.ParseAuthToken("{\"data\":{\"token\":\"T3\",\"captcha\":{\"background\":\"b\",\"slider\":\"s\",\"top\":4}}}");
+				Ok("ws authtoken: ascii captcha, no captcha, slider named, errors",
+					at.Ok && at.Token == "T1" && at.CaptchaRequired && at.AsciiArt.Contains("#") && !at.SliderCaptcha
+					&& at2.Ok && !at2.CaptchaRequired && at3.SliderCaptcha
+					&& WindscribePlan.ParseAuthToken("{\"errorCode\":707}").Error == 707
+					&& WindscribePlan.ParseAuthToken("junk").Token == null
+					&& WindscribePlan.ErrorText(707).Contains("محدود") && WindscribePlan.ErrorText(502).Contains("نام کاربری"));
+				var sess = WindscribePlan.ParseSession("{\"data\":{\"session_auth_hash\":\"HASH\",\"status\":1,\"is_premium\":0,\"billing_plan_id\":0,\"traffic_used\":1073741824,\"traffic_max\":10737418240,\"user_id\":\"9\",\"username\":\"freeuser\",\"email\":\"\",\"email_status\":1,\"loc_hash\":\"x\"}}");
+				Ok("ws session: auth hash, free plan, quota text; GET without hash still ok; errors named",
+					sess.Ok && sess.AuthHash == "HASH" && sess.Username == "freeuser" && !sess.IsPremium
+					&& WindscribePlan.QuotaText(sess).Contains("حساب رایگان") && WindscribePlan.QuotaText(sess).Contains("9 گیگابایت از 10")
+					&& WindscribePlan.ParseSession("{\"data\":{\"status\":1,\"is_premium\":1,\"traffic_used\":0,\"traffic_max\":-1,\"username\":\"pro\"}}").Ok
+					&& WindscribePlan.ParseSession("{\"errorCode\":1340}").Error == 1340
+					&& WindscribePlan.ErrorText(1340).Contains("دومرحله‌ای") && WindscribePlan.ErrorText(1341).Contains("درست نیست")
+					&& WindscribePlan.ErrorText(702).Contains("رمز") && WindscribePlan.ErrorText(701).Contains("دوباره وارد شوید")
+					&& WindscribePlan.ErrorText(708).Contains("کپچای تازه") && WindscribePlan.ErrorText(1313).Contains("پر است")
+					&& WindscribePlan.ParseSession("{\"data\":{}}").Error == -1);
+				string dcPub = Convert.ToBase64String(Enumerable.Range(0, 32).Select(i => (byte)(i + 40)).ToArray());
+				string locJson = "{\"data\":{\"locations\":["
+					+ "{\"id\":1,\"name\":\"Germany\",\"country_code\":\"DE\",\"short_name\":\"DE\",\"datacenters\":[{\"id\":11,\"city\":\"Frankfurt\",\"nick\":\"Castle\",\"iata\":\"FRA\",\"status\":1,\"p2p\":1,\"premium\":0,\"wg_pubkey\":\"" + dcPub + "\",\"wg_endpoint\":\"de-fra.windscribe.com\",\"ovpn_x509\":\"de-fra.windscribe.com\",\"link_speed\":1000},"
+					+ "{\"id\":12,\"city\":\"Berlin\",\"nick\":\"Pro\",\"iata\":\"BER\",\"status\":1,\"p2p\":1,\"premium\":1,\"wg_pubkey\":\"" + dcPub + "\",\"wg_endpoint\":\"de-ber.windscribe.com\",\"ovpn_x509\":\"de-ber.windscribe.com\",\"link_speed\":1000}]},"
+					+ "{\"id\":2,\"name\":\"Iran\",\"country_code\":\"IR\",\"short_name\":\"IR\",\"datacenters\":[{\"id\":21,\"city\":\"Tehran\",\"nick\":\"x\",\"iata\":\"IKA\",\"status\":1,\"p2p\":0,\"premium\":0,\"wg_pubkey\":\"" + dcPub + "\",\"wg_endpoint\":\"ir.windscribe.com\",\"ovpn_x509\":\"ir.windscribe.com\",\"link_speed\":100}]},"
+					+ "{\"id\":3,\"name\":\"Broken\",\"country_code\":\"NL\",\"short_name\":\"NL\",\"datacenters\":[{\"id\":31,\"city\":\"Amsterdam\"}]}]}}";
+				string srvJson = "{\"data\":{\"revision\":7,\"servers\":["
+					+ "{\"id\":101,\"host\":\"de-fra-101.windscribe.com\",\"ip\":\"203.0.113.11\",\"ip2\":\"203.0.113.12\",\"ip3\":null,\"dc_id\":11,\"weight\":1,\"net_load\":80},"
+					+ "{\"id\":102,\"host\":\"de-fra-102.windscribe.com\",\"ip\":\"203.0.113.21\",\"ip2\":\"203.0.113.22\",\"ip3\":\"203.0.113.23\",\"dc_id\":11,\"weight\":1,\"net_load\":10},"
+					+ "{\"id\":103,\"host\":\"de-ber-103.windscribe.com\",\"ip\":\"203.0.113.31\",\"ip2\":\"203.0.113.32\",\"ip3\":null,\"dc_id\":12,\"weight\":1,\"net_load\":5},"
+					+ "{\"id\":104,\"host\":\"ir-104.windscribe.com\",\"ip\":\"203.0.113.41\",\"ip2\":\"203.0.113.42\",\"ip3\":null,\"dc_id\":21,\"weight\":1,\"net_load\":1},"
+					+ "{\"id\":105,\"host\":\"bad\",\"dc_id\":11}]}}";
+				var locs = WindscribePlan.ParseLocations(locJson);
+				var srvs = WindscribePlan.ParseServers(srvJson);
+				var freePicks = WindscribePlan.Picks(locs, srvs, false);
+				var proPicks = WindscribePlan.Picks(locs, srvs, true);
+				Ok("ws inventory: locations/servers parsed, broken rows skipped, free drops premium + IR, best server by load",
+					locs.Count == 2 && srvs.Count == 4 && freePicks.Count == 1 && freePicks[0].Dc.Id == 11 && freePicks[0].Srv.Id == 102
+					&& proPicks.Count == 2 && proPicks[0].Dc.Id == 11 && freePicks[0].Name.StartsWith(WindscribePlan.ApiNamePrefix));
+				var pm = WindscribePlan.ParsePortMap("{\"data\":{\"portmap\":[{\"heading\":\"WireGuard\",\"use\":\"ip2\",\"ports\":[\"443\",\"51820\"]},{\"heading\":\"UDP\",\"use\":\"ip\",\"ports\":[443,1194]},{\"heading\":\"TCP\",\"use\":\"hostname\",\"ports\":[443]}]}}");
+				Ok("ws portmap: headings, use, string/number ports, defaults",
+					pm.Count == 3 && WindscribePlan.PortOf(pm, "WireGuard") == 443 && WindscribePlan.PortFor(pm, "wireguard").Use == "ip2"
+					&& WindscribePlan.PortOf(pm, "UDP") == 443 && WindscribePlan.PortOf(pm, "IKEv2") == 443
+					&& srvs[1].IpFor("ip2") == "203.0.113.22" && srvs[1].IpFor("hostname") == srvs[1].Host);
+				string myPub = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="; // bytes 0..31
+				Ok("ws hashed client address: sha256(pubkey) host bits (Desktop-App vector), v6 host bits, junk refused",
+					WindscribePlan.ClientAddress("100.64.0.0/10", myPub) == "100.77.205.41"
+					&& WindscribePlan.ClientAddress("10.0.0.0/8", myPub) == "10.13.205.41"
+					&& WindscribePlan.ClientAddress("bad", myPub) == null && WindscribePlan.ClientAddress("100.64.0.0/33", myPub) == null
+					&& WindscribePlan.ClientAddressV6("fd00::/64", myPub).StartsWith("fd00:0:0:0:")
+					&& WindscribePlan.ClientAddressV6("fd00::/64", myPub) != WindscribePlan.ClientAddressV6("fd00::/64", dcPub)
+					&& WindscribePlan.ClientAddressV6("nope/64", myPub) == null);
+				string psk = Convert.ToBase64String(Enumerable.Range(0, 32).Select(i => (byte)(200 - i)).ToArray());
+				var init = WindscribePlan.ParseWgInit("{\"data\":{\"config\":{\"PresharedKey\":\"" + psk + "\",\"AllowedIPs\":\"0.0.0.0/0\",\"AllowedIPsV6\":\"::/0\",\"HashedCIDR\":[\"100.64.0.0/10\"],\"HashedCIDRv6\":[\"fd00::/64\"]}}}");
+				var (myPriv, myPub2) = GhostPlan.NewKeyPair();
+				var wgImps = WindscribePlan.WgImports(freePicks, init, myPriv, myPub2, pm, 1234);
+				Ok("ws wgconfigs/init: psk + hashed cidrs parsed; config built via WgConfig.Parse, endpoint = portmap ip2:443",
+					init.Ok && init.PresharedKey == psk && wgImps.Count == 1
+					&& WgConfig.Parse(wgImps[0].Text, W, wgImps[0].Name, wgImps[0].Country).Ok
+					&& wgImps[0].Text.Contains("Endpoint = 203.0.113.22:443") && wgImps[0].Text.Contains("PresharedKey = " + psk)
+					&& wgImps[0].Text.Contains("DNS = 10.255.255.1") && wgImps[0].Text.Contains("AllowedIPs = 0.0.0.0/0, ::/0")
+					&& wgImps[0].Country == "DE" && wgImps[0].FetchedAtSec == 1234
+					&& WindscribePlan.ParseWgInit("{\"errorCode\":1313}").Error == 1313
+					&& WindscribePlan.WgImports(freePicks, WindscribePlan.ParseWgInit("{}"), myPriv, myPub2, pm, 1).Count == 0);
+				var cred = WindscribePlan.ParseServerCredentials("{\"data\":{\"username\":\"" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("ovpnuser"))
+					+ "\",\"password\":\"" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("ovpnpass")) + "\"}}");
+				string template = "client\ndev tun\nproto udp\nremote old.example 1194\nauth-user-pass\nscript-security 2\nup /tmp/evil.sh\n<ca>\n-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n</ca>\n";
+				string cfgB64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(template));
+				var ovpnImps = WindscribePlan.OvpnImports(freePicks, WindscribePlan.ParseServerConfigs(cfgB64), pm, cred.User, cred.Pass, 1234);
+				Ok("ws openvpn: credentials base64, template base64, sanitised + remote/port/x509/inline auth, AddOvpn-shaped",
+					cred.User == "ovpnuser" && cred.Pass == "ovpnpass"
+					&& WindscribePlan.ParseServerConfigs(cfgB64) == template && WindscribePlan.ParseServerConfigs("!!!") == null
+					&& ovpnImps.Count == 1 && WgConfig.ParseOvpn(ovpnImps[0].Text, ovpnImps[0].Name) != null
+					&& ovpnImps[0].Text.Contains("remote 203.0.113.21") && ovpnImps[0].Text.Contains("port 443")
+					&& ovpnImps[0].Text.Contains("verify-x509-name de-fra.windscribe.com name")
+					&& ovpnImps[0].Text.Contains("<auth-user-pass>\novpnuser\novpnpass\n</auth-user-pass>")
+					&& !ovpnImps[0].Text.Contains("evil.sh") && !ovpnImps[0].Text.Contains("script-security") && !ovpnImps[0].Text.Contains("old.example")
+					&& WindscribePlan.OvpnText(template, freePicks[0], pm, "u\nremote evil", "p") == null);
+				var stored = new WindscribePlan.Stored { AuthHash = "H", Username = "freeuser", DeviceId = "d1", WgPrivateKey = myPriv, WgPublicKey = myPub2, IsPremium = false, TrafficUsed = 5, TrafficMax = 10 };
+				Ok("ws stored session: round trip, no password field anywhere, username shape",
+					WindscribePlan.ParseStored(WindscribePlan.StoredText(stored)).AuthHash == "H"
+					&& !WindscribePlan.StoredText(stored).ToLowerInvariant().Contains("pass")
+					&& WindscribePlan.ParseStored("{}") == null && WindscribePlan.ParseStored("junk") == null
+					&& WindscribePlan.ValidUsername("free_user-1") && !WindscribePlan.ValidUsername("a@b.com")
+					&& !WindscribePlan.ValidUsername("ab") && !WindscribePlan.ValidUsername(null));
+				Ok("ws wiring: net endpoints + Bearer + DPAPI session, password dropped, configs via WgStore/AddOvpn, form captcha",
+					wsnet.Contains("\"AuthToken/login\"") && wsnet.Contains("\"Session\"") && wsnet.Contains("\"Inventory/locations\"")
+					&& wsnet.Contains("\"Inventory/servers\"") && wsnet.Contains("\"PortMap\"") && wsnet.Contains("\"WgConfigs/init\"")
+					&& wsnet.Contains("\"ServerCredentials\"") && wsnet.Contains("\"ServerConfigs\"")
+					&& wsnet.Contains("\"Bearer \" + bearer") && wsnet.Contains("ProtectedData.Protect") && wsnet.Contains("DataProtectionScope.CurrentUser")
+					&& wsnet.Contains("password = null; // dropped as soon as the one login request is sent")
+					&& wsnet.Contains("WgStore.ReplaceNamed(WgConfig.Source.Windscribe, WindscribePlan.ApiNamePrefix, wg)")
+					&& wsnet.Contains("WgStore.AddOvpn(WgConfig.Source.Windscribe, imp)")
+					&& wsnet.Contains("GhostPlan.NewKeyPair()") && wsnet.Contains("init.Error == 1313") && wsnet.Contains("WgInitForm(stored.WgPublicKey, stored.DeviceId, true)")
+					&& !wsnet.Contains("Log(password") && !wsplan.Contains("password = \"")
+					&& wsforms.Contains("WindscribePlan.ValidUsername") && wsforms.Contains("t.AsciiArt") && wsforms.Contains("pass.Text = \"\"")
+					&& wstore.Contains("ReplaceNamed") && wstore.Contains("StartsWith(prefix"));
 			}
 
 			// ---------- batch 3 ----------

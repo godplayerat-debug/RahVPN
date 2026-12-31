@@ -30,6 +30,7 @@ import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -95,6 +96,7 @@ class MainActivity : Activity() {
     private var ghostQuota: String? = null; private var ghostQuotaTried = false
     private var fenixCountriesAt = 0L; private var fenixCountriesLoading = false
     private var veiloraQuota: String? = null; private var veiloraQuotaTried = false
+    private var windsSyncTried = false
     private var busy = false
     private val settingHints = ArrayList<Pair<Mode, TextView>>()
 
@@ -794,60 +796,25 @@ class MainActivity : Activity() {
         if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, Mode.values()[modeIdx])
     }
 
-    // ───── بخش Windscribe / Proton / کانفیگ رایگان: سایت رسمی (گرفتن خودکار کانفیگ) + کشور؛ مورد ۲: هیچ بخش وارد کردن دستی نیست ─────
+    // ───── بخش Windscribe / Proton / کانفیگ رایگان ─────
+    // Windscribe رایگان/پولی: ورود داخل راه مثل برنامهٔ رسمی (WindsNet) + سازندهٔ کانفیگ پولی سایت رسمی.
+    // Proton: سایت رسمی (گرفتن خودکار کانفیگ). مورد ۲: هیچ بخش وارد کردن دستی نیست.
     private fun wgSection(source: WgConfigPlan.Source, service: String) {
         val configs = WgStore.configs(this, source)
         infoRow(ModeUiPlan.importSummary(configs.size, configs.map { it.country }),
             if (configs.isEmpty()) AMBER else GREEN)
-        fun openWindsFree() {
-                fun go() {
-                    // recheck at click time: the app may have been installed/removed since the row was drawn
-                    val installed = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
-                    val route = OfficialSitePlan.windsFreeRoute(installed)
-                    State.log("Windscribe رایگان: مسیر رسمی route=$route installed=$installed")
-                    when (route) {
-                        OfficialSitePlan.WindsFreeRoute.OpenOfficialApp ->
-                            try {
-                                startActivity(packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE))
-                                State.log("Windscribe رایگان: برنامهٔ رسمی باز شد؛ همان‌جا وصل شوید")
-                            } catch (e: Exception) {
-                                State.log("Windscribe رایگان: باز کردن برنامهٔ رسمی نشد (${e.javaClass.simpleName})")
-                                toast("برنامهٔ رسمی Windscribe باز نشد")
-                            }
-                        OfficialSitePlan.WindsFreeRoute.InstallOfficialApp -> {
-                            val urls = listOf("market://details?id=" + OfficialSitePlan.WINDS_PACKAGE,
-                                OfficialSitePlan.WINDS_PLAY_URL, OfficialSitePlan.WINDS_DOWNLOAD_URL)
-                            var opened = false
-                            for (u in urls) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); opened = true; State.log("Windscribe رایگان: صفحهٔ نصب رسمی باز شد ($u)"); break } catch (_: Exception) {} }
-                            if (!opened) { State.log("Windscribe رایگان: فروشگاه یا صفحهٔ دانلود رسمی باز نشد"); toast("فروشگاه یا صفحهٔ دانلود رسمی باز نشد") }
-                        }
-                    }
-                }
-                if (State.status != State.S.Off) confirm("قطع اتصال راه",
-                    "اندروید فقط یک VPN فعال دارد. اتصال راه قطع شود و برنامهٔ رسمی Windscribe باز شود؟", "قطع و باز کردن") {
-                    RahVpnService.stop(this)
-                    // wait for the stop to land before opening the other VPN (bounded; then open anyway and say so)
-                    var waited = 0
-                    fun waitStop() {
-                        if (State.status == State.S.Off || waited >= 3000) {
-                            State.log("Windscribe رایگان: اتصال راه قطع شد (waited=${waited}ms status=${State.status})")
-                            go()
-                        } else { waited += 250; ui.postDelayed({ waitStop() }, 250) }
-                    }
-                    waitStop()
-                } else go()
-        }
+        if (source == WgConfigPlan.Source.Windscribe) windsAccountRows(configs.size)
         source.officialSite?.let {
             actionRow(if (source == WgConfigPlan.Source.Windscribe) OfficialSitePlan.WINDS_SITE_BUTTON else "ورود و گرفتن کانفیگ از سایت رسمی $service",
                 "سایت رسمی داخل راه باز می‌شود؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard ${OfficialSitePlan.CREATE_DOWNLOAD_HINT} تا کانفیگ خودش گرفته شود و برگردید" +
-                    if (source == WgConfigPlan.Source.Windscribe) ". سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد" else "") {
+                    if (source == WgConfigPlan.Source.Windscribe) ". سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان از همین‌جا داخل راه وارد می‌شود" else "") {
                 if (source == WgConfigPlan.Source.Windscribe) {
                     AlertDialog.Builder(this).setTitle(OfficialSitePlan.WINDS_PLAN_TITLE)
                         .setMessage(OfficialSitePlan.WINDS_PLAN_TEXT)
-                        .setPositiveButton("رایگان — برنامهٔ رسمی") { _, _ ->
-                            if (OfficialSitePlan.windsPlanChoice("free") == OfficialSitePlan.WindsPlan.Free) openWindsFree() }
+                        .setPositiveButton("رایگان — ورود داخل راه") { _, _ ->
+                            if (OfficialSitePlan.windsPlanChoice("free") == OfficialSitePlan.WindsPlanChoice.Free) windsLoginDialog() }
                         .setNegativeButton("پولی — سازندهٔ کانفیگ") { _, _ ->
-                            if (OfficialSitePlan.windsPlanChoice("paid") == OfficialSitePlan.WindsPlan.Paid)
+                            if (OfficialSitePlan.windsPlanChoice("paid") == OfficialSitePlan.WindsPlanChoice.Paid)
                                 startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.Windscribe)) }
                         .setNeutralButton("لغو", null).show()
                 } else {
@@ -855,10 +822,6 @@ class MainActivity : Activity() {
                     if (sitePlan != null) startActivity(OfficialSiteActivity.intent(this, sitePlan))
                 }
             }
-        }
-        if (source == WgConfigPlan.Source.Windscribe) {
-            val installedShown = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
-            actionRow(OfficialSitePlan.windsFreeButton(installedShown), OfficialSitePlan.WINDS_FREE_DESC) { openWindsFree() }
         }
         if (source == WgConfigPlan.Source.Free) {
             infoRow("کانفیگ‌ها خودکار از فهرست عمومی کشورها گرفته و اسکن می‌شوند؛ حساب لازم نیست.", GREEN)
@@ -872,7 +835,128 @@ class MainActivity : Activity() {
             WgStore.country(this, source)) { id -> WgStore.setCountry(this, source, id); updateMode() }
         if (configs.isNotEmpty()) actionRow("حذف همهٔ کانفیگ‌های $service", "${configs.size} کانفیگ گرفته‌شده حذف می‌شود") {
             confirm("حذف کانفیگ‌ها", "همهٔ کانفیگ‌های $service حذف شوند؟", "حذف") {
-                WgStore.clear(this, source); State.log("کانفیگ‌های $service حذف شدند"); updateMode()
+                WgStore.clear(this, source); WgStore.clearOvpn(this, source)
+                State.log("کانفیگ‌های $service حذف شدند"); updateMode()
+            }
+        }
+    }
+
+    /** ردیف‌های حساب Windscribe: وضعیت/سهمیه، ورود داخل راه، به‌روزرسانی سرورها، خروج. */
+    private fun windsAccountRows(configCount: Int) {
+        val sess = WindsNet.session(this)
+        infoRow(WindsPlan.accountLine(sess), if (sess != null) GREEN else DIM)
+        WindsPlan.quotaText(sess)?.let { infoRow("سهمیه: $it") }
+        WindsNet.lastStoreError?.let { infoRow(it, AMBER) }
+        if (sess == null) {
+            actionRow(OfficialSitePlan.WINDS_FREE_BUTTON, OfficialSitePlan.WINDS_FREE_DESC) { windsLoginDialog() }
+            return
+        }
+        // نشست هست ولی کانفیگی نیست/کهنه است: یک بار خودکار همگام شود (نشست هم تازه می‌شود)
+        if (!windsSyncTried && !busy &&
+            (configCount == 0 || WgStore.refreshDue(this, WgConfigPlan.Source.Windscribe))) {
+            windsSyncTried = true
+            bgValue({ WindsNet.sync(this) }) { err, ex ->
+                if (err == null && ex == null) State.log("Windscribe: سرورها خودکار تازه شدند")
+                else State.log("Windscribe: تازه‌سازی خودکار نشد: ${ex ?: err}")
+                if (Mode.values()[modeIdx] == Mode.Windscribe) updateMode()
+            }
+        }
+        val ovpn = WgStore.ovpnCount(this, WgConfigPlan.Source.Windscribe)
+        actionRow("به‌روزرسانی سرورهای Windscribe",
+            "نشست تازه می‌شود و کانفیگ سرورهای مجاز حساب دوباره گرفته می‌شود" +
+                if (ovpn > 0) " ($ovpn کانفیگ OpenVPN پشتیبان هم ذخیره است)" else "") {
+            bgValue({ WindsNet.sync(this) }) { err, ex ->
+                toast(when {
+                    ex != null -> "به‌روزرسانی Windscribe نشد: $ex"
+                    err != null -> err
+                    else -> "سرورهای Windscribe تازه شدند: ${WindsNet.lastSync?.wgCount ?: 0} کانفیگ"
+                }); updateMode()
+            }
+        }
+        actionRow("خروج از حساب Windscribe", "نشست و کانفیگ‌های OpenVPN حذف می‌شوند؛ کانفیگ‌های WireGuard تا «حذف همهٔ کانفیگ‌ها» می‌مانند") {
+            confirm("خروج از حساب", "از حساب Windscribe خارج شوید؟", "خروج") {
+                WindsNet.signOut(this); windsSyncTried = false
+                State.log("از حساب Windscribe خارج شدید"); updateMode()
+            }
+        }
+    }
+
+    /**
+     * ورود Windscribe داخل راه، مثل برنامهٔ رسمی: نام کاربری/رمز (+ کد دومرحله‌ای و کپچای
+     * متنی ASCII اگر Windscribe خواست). دیالوگ در چالش کپچا/دومرحله‌ای باز می‌ماند تا رمز
+     * دوباره تایپ نشود؛ رمز فقط در همین کادر است، ذخیره و لاگ نمی‌شود و با بستن پاک می‌شود.
+     */
+    private fun windsLoginDialog() {
+        if (isFinishing) return
+        val user = input("نام کاربری Windscribe")
+        val pass = input("رمز", password = true)
+        val show = CheckBox(this).apply {
+            text = "نمایش رمز"; setTextColor(DIM); textSize = 13f
+            setOnCheckedChangeListener { _, on ->
+                pass.inputType = InputType.TYPE_CLASS_TEXT or
+                    if (on) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+        }
+        val otp = input("کد دومرحله‌ای (اگر دارید)")
+        otp.inputType = InputType.TYPE_CLASS_NUMBER
+        val captchaArt = tv("", 10f, FG).apply {
+            typeface = Typeface.MONOSPACE; textDirection = View.TEXT_DIRECTION_LTR
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        val captchaScroll = HorizontalScrollView(this).apply {
+            visibility = View.GONE; background = card(); addView(captchaArt)
+        }
+        val captchaInput = input("حروف کپچا").apply { visibility = View.GONE }
+        val statusLine = tv("", 12.5f, AMBER).apply {
+            textDirection = View.TEXT_DIRECTION_RTL; visibility = View.GONE
+        }
+        var captchaId: String? = null
+        var captchaRequired = false
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(8), dp(16), dp(4))
+        }
+        box.addView(tv(OfficialSitePlan.WINDS_FREE_DESC, 12.5f, DIM).apply {
+            textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, 0, 0, dp(10))
+        }, LinearLayout.LayoutParams(-1, -2))
+        for (f in listOf<View>(user, pass, show, otp, captchaScroll, captchaInput, statusLine))
+            box.addView(f, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("ورود به حساب Windscribe")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("ورود", null).setNegativeButton("لغو", null).show()
+        dlg.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        dlg.setOnDismissListener { pass.setText("") } // رمز با بستن دیالوگ پاک می‌شود
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val u = user.text.toString(); val p = pass.text.toString()
+            val o = otp.text.toString(); val cap = captchaInput.text.toString()
+            WindsPlan.signInError(u, p, o, cap, captchaRequired)?.let {
+                statusLine.text = it; statusLine.visibility = View.VISIBLE; return@setOnClickListener
+            }
+            if (busy) { toast("در حال انجام است؛ کمی صبر کنید"); return@setOnClickListener }
+            statusLine.text = "در حال ورود و گرفتن سرورها…"; statusLine.visibility = View.VISIBLE
+            bgValue({ WindsNet.login(this, u, p, o, cap, captchaId) }) { outcome, ex ->
+                when {
+                    ex != null -> statusLine.text = "ورود Windscribe نشد: $ex"
+                    outcome == null -> statusLine.text = WindsNet.lastError ?: "ورود Windscribe نشد"
+                    outcome.kind == WindsPlan.OutcomeKind.Ok -> {
+                        dlg.dismiss(); windsSyncTried = true
+                        toast(WindsNet.lastError?.let { "وارد شدید؛ گرفتن سرورها نشد، «به‌روزرسانی سرورها» را بزنید" }
+                            ?: "ورود به Windscribe انجام شد و سرورها گرفته شدند")
+                        updateMode()
+                    }
+                    outcome.kind == WindsPlan.OutcomeKind.NeedCaptcha -> {
+                        captchaRequired = true; captchaId = outcome.captchaId
+                        captchaArt.text = outcome.captcha ?: ""
+                        captchaScroll.visibility = if (outcome.captcha.isNullOrEmpty()) View.GONE else View.VISIBLE
+                        captchaInput.visibility = View.VISIBLE; captchaInput.setText("")
+                        statusLine.text = outcome.message; captchaInput.requestFocus()
+                    }
+                    outcome.kind == WindsPlan.OutcomeKind.NeedTwoFa -> {
+                        statusLine.text = outcome.message; otp.requestFocus()
+                    }
+                    else -> statusLine.text = outcome.message
+                }
             }
         }
     }

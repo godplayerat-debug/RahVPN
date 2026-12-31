@@ -214,25 +214,20 @@ class OfficialSitePlanTest {
         assertEquals("NL.conf", OfficialSitePlan.fileNameOf("https://windscribe.com/a/NL.conf?x=1", null))
     }
 
-    /** مسیر رایگان رسمی Windscribe: فقط اپ رسمی خودشان؛ کانفیگ پولی است، پروکسی ثالث وجود ندارد. */
-    @Test fun windscribeFreeRouteIsOfficialAppOnly() {
-        assertEquals("com.windscribe.vpn", OfficialSitePlan.WINDS_PACKAGE)
-        assertEquals(OfficialSitePlan.WindsFreeRoute.OpenOfficialApp, OfficialSitePlan.windsFreeRoute(true))
-        assertEquals(OfficialSitePlan.WindsFreeRoute.InstallOfficialApp, OfficialSitePlan.windsFreeRoute(false))
-        assertTrue(OfficialSitePlan.windsFreeButton(true).contains("باز کردن برنامهٔ رسمی"))
-        assertTrue(OfficialSitePlan.windsFreeButton(false).contains("نصب برنامهٔ رسمی"))
-        assertTrue(OfficialSitePlan.WINDS_PLAY_URL.startsWith("https://play.google.com/store/apps/details?id=com.windscribe.vpn"))
-        assertEquals("https://windscribe.com/download", OfficialSitePlan.WINDS_DOWNLOAD_URL)
+    /** Windscribe رایگان: ورود داخل راه مثل برنامهٔ رسمی؛ سازندهٔ کانفیگ فقط پولی و با انتخاب صریح. */
+    @Test fun windscribeFreeIsInAppLoginPaidIsGenerator() {
+        assertTrue(OfficialSitePlan.WINDS_FREE_BUTTON.contains("داخل راه"))
         val d = OfficialSitePlan.WINDS_FREE_DESC
-        assertTrue(d.contains("۲ گیگابایت") && d.contains("۱۰ گیگابایت") && d.contains("فقط برای حساب پولی"))
-        assertTrue(d.contains("پروکسی رسمی برای برنامهٔ دیگر وجود ندارد") && d.contains("تونل خودش را بالا نمی‌آورد"))
-        assertTrue(d.contains("فقط یک VPN فعال") && !d.contains("وارد کنید"))
-        assertTrue(OfficialSitePlan.guide(winds)[1].contains("مسیر رایگان رسمی"))
-        assertEquals(OfficialSitePlan.WindsPlan.Free, OfficialSitePlan.windsPlanChoice("free"))
-        assertEquals(OfficialSitePlan.WindsPlan.Paid, OfficialSitePlan.windsPlanChoice("paid"))
-        assertEquals(OfficialSitePlan.WindsPlan.Cancel, OfficialSitePlan.windsPlanChoice(null))
-        assertTrue(OfficialSitePlan.WINDS_SITE_BUTTON.contains("فقط Pro/Build-A-Plan"))
+        assertTrue(d.contains("۲ گیگابایت") && d.contains("۱۰ گیگابایت"))
+        assertTrue(d.contains("رمز ذخیره نمی‌شود") && d.contains("کپچا"))
+        assertTrue(!d.contains("برنامهٔ رسمی Windscribe باز می‌شود"))
+        assertTrue(OfficialSitePlan.guide(winds)[1].contains("ورود به حساب Windscribe داخل راه"))
+        assertEquals(OfficialSitePlan.WindsPlanChoice.Free, OfficialSitePlan.windsPlanChoice("free"))
+        assertEquals(OfficialSitePlan.WindsPlanChoice.Paid, OfficialSitePlan.windsPlanChoice("paid"))
+        assertEquals(OfficialSitePlan.WindsPlanChoice.Cancel, OfficialSitePlan.windsPlanChoice(null))
+        assertEquals(OfficialSitePlan.WindsPlanChoice.Cancel, OfficialSitePlan.windsPlanChoice("whatever"))
         assertTrue(OfficialSitePlan.WINDS_PLAN_TEXT.contains("برای حساب رایگان قفل است"))
+        assertTrue(OfficialSitePlan.WINDS_PLAN_TEXT.contains("داخل راه"))
         assertTrue(OfficialSitePlan.guide(winds)[0].contains("قفل Pro"))
     }
 

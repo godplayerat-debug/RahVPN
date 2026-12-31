@@ -14,11 +14,13 @@ namespace Rah;
 /// Sign-in rule (owner, 2026-12-27/28): the user signs in with their OWN account on the provider's OFFICIAL site, opened inside RahVPN
 /// (WebView2, WgSiteForm); after that sign-in the user creates the account's WireGuard config with the provider's official web config
 /// generator and RahVPN takes the downloaded .conf from that page, stores it and returns to the app ready to connect (item 2: there is
-/// NO manual file/paste import section anywhere). There is deliberately NO private API, no SRP/password sign-in and no spoofed app
-/// header anywhere: this file only parses, validates, ranks and redacts configs captured that way. Windscribe's free plan has NO config
-/// generator (paid Pro / Build-A-Plan only, per Windscribe's own help) so a free Windscribe account cannot feed this method at all —
-/// said plainly in the UI, never worked around with a private API. Proton's free plan can download configs, but Proton picks the
-/// free server/country.
+/// NO manual file/paste import section anywhere). Proton stays exactly that way (no private API, no SRP/password
+/// sign-in): this file only parses, validates, ranks and redacts configs captured that way. Windscribe is the one
+/// exception (owner, 2026-12-31): its free plan has NO config generator (paid Pro / Build-A-Plan only), so a free
+/// account signs in inside RahVPN instead (WindscribePlan/WindscribeNet/WindscribeForms: username/password/2FA +
+/// ASCII captcha, password never stored or logged, session DPAPI) and its WireGuard/OpenVPN configs are fetched
+/// from Windscribe's own client API into WgStore; the paid generator route below is kept. Proton's free plan can
+/// download configs, but Proton picks the free server/country.
 /// </summary>
 internal static class WgConfig
 {
@@ -51,7 +53,7 @@ internal static class WgConfig
 		{ Id = id; Title = title; Mode = mode; Port = port; OfficialSite = site; GeneratorUrl = gen; Hosts = hosts; CountryKey = id + ".country"; FreeNote = freeNote; }
 		internal static readonly Source Windscribe = new("windscribe", "Windscribe", Mode.Windscribe, WindscribePort, "https://windscribe.com",
 			"https://windscribe.com/myaccount/config-generator#wireguard", new[] { "windscribe.com" },
-			"حساب رایگان Windscribe سازندهٔ کانفیگ ندارد (فقط حساب پولی)؛ برای رایگان «مسیر رایگان رسمی» پایین را بزنید");
+			"حساب رایگان Windscribe سازندهٔ کانفیگ ندارد (فقط حساب پولی)؛ برای رایگان از «ورود داخل راه» پایین وارد شوید تا کانفیگ‌ها خودشان گرفته شوند");
 		internal static readonly Source Proton = new("proton", "Proton VPN", Mode.Proton, ProtonPort, "https://protonvpn.com",
 			"https://account.protonvpn.com/downloads#wireguard-configuration", new[] { "protonvpn.com", "proton.me" },
 			"حساب رایگان Proton هم کانفیگ می‌دهد ولی کشور سرور رایگان را خود Proton انتخاب می‌کند");
@@ -113,14 +115,11 @@ internal static class WgConfig
 	internal static bool DownloadSizeOk(ulong? totalBytes) => !totalBytes.HasValue || totalBytes.Value == 0 || totalBytes.Value <= (ulong)MaxImportBytes;
 
 	/// <summary>
-	/// Official FREE Windscribe route (researched 2026-12-30 in Windscribe's own help): the WireGuard/OpenVPN
-	/// config generator is paid-only (Pro / Build-A-Plan) and there is no hosted official proxy for a third-party
-	/// client (standalone SOCKS5 was shut down in 2022; Proxy Gateway runs on the user's own machine on top of
-	/// the official app's tunnel). Free therefore exists only inside Windscribe's own products: the desktop/mobile
-	/// app and the browser extension (proxy for that browser only) — 2 GB/month with no account, 10 GB/month with
-	/// a confirmed email. RahVPN never impersonates that client: no private API, no session/password, no tunnel of
-	/// its own for this route; it only launches the installed official app or opens the official download page.
-	/// Pure logic (candidate paths + pick) so fenixtortest covers it; MainForm does the actual launch.
+	/// FREE Windscribe route: the WireGuard/OpenVPN config generator is paid-only (Pro / Build-A-Plan), so a free
+	/// account signs in inside RahVPN (WindscribeForms/WindscribeNet) and its configs are fetched into WgStore —
+	/// 2 GB/month with no account, 10 GB/month with a confirmed email. The official app/extension remain an
+	/// alternative (candidate paths below, kept for the extension row and the download page); the in-app login is
+	/// the free route the UI opens. Pure logic so fenixtortest covers it; MainForm does the actual work.
 	/// </summary>
 	internal static class WindscribeFree
 	{
@@ -129,13 +128,13 @@ internal static class WgConfig
 		internal const string ExtensionButton = "افزونهٔ رسمی مرورگر Windscribe (رایگان، فقط همان مرورگر)";
 		internal const string ExtensionDesc = "افزونهٔ رسمی کروم فقط ترافیک همان مرورگر را می‌برد (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)؛ برای کل دستگاه برنامهٔ رسمی را وصل کنید.";
 		internal const string Desc =
-			"رایگان فقط در برنامهٔ رسمی Windscribe و افزونهٔ رسمی مرورگر است: بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت. " +
-			"سازندهٔ کانفیگ فقط برای حساب پولی است و پروکسی رسمی برای برنامهٔ دیگر وجود ندارد؛ راه رمز یا نشست شما را نمی‌بیند و برای این مسیر تونل خودش را بالا نمی‌آورد. " +
-			"افزونه فقط ترافیک همان مرورگر را می‌برد؛ برای کل دستگاه برنامهٔ رسمی را وصل کنید و اول اتصال راه را قطع کنید.";
+			"حساب رایگان همین‌جا داخل راه وارد می‌شود (نام کاربری/رمز/کد دومرحله‌ای و کپچا؛ رمز ذخیره و لاگ نمی‌شود، فقط نشست رمزگذاری‌شده می‌ماند) " +
+			"و کانفیگ‌های WireGuard و OpenVPN خودش گرفته می‌شوند: بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت. " +
+			"سازندهٔ کانفیگ سایت فقط برای حساب پولی است. افزونهٔ رسمی فقط ترافیک همان مرورگر را می‌برد.";
 		internal enum Route { OpenOfficialApp, DownloadOfficialApp }
 		internal static Route RouteFor(string installedExe) => string.IsNullOrEmpty(installedExe) ? Route.DownloadOfficialApp : Route.OpenOfficialApp;
-		internal static string Button(string installedExe) => RouteFor(installedExe) == Route.OpenOfficialApp
-			? "باز کردن برنامهٔ رسمی Windscribe (رایگان)" : "دانلود برنامهٔ رسمی Windscribe (رایگان)";
+		/// <summary>The free button always opens the in-app login now (installedExe kept for the caller's shape).</summary>
+		internal static string Button(string installedExe) => Rah.WindscribePlan.LoginButton;
 		/// <summary>Where the official Windows app installs (per-machine Program Files, then per-user LocalAppData); empty roots skipped, duplicates removed, order kept.</summary>
 		internal static string[] CandidatePaths(string programFiles, string programFilesX86, string localAppData)
 		{
@@ -566,23 +565,23 @@ internal static class WgConfig
 
 	/// <summary>Button that opens the in-app official-site window (Android «باز کردن سایت رسمی …»).</summary>
 	internal static string SiteButton(Source s) => s == Source.Windscribe
-		? "Windscribe: رایگان یا پولی؟ (کانفیگ فقط Pro/Build-A-Plan)" : "باز کردن سایت رسمی " + s.Title;
+		? "Windscribe: رایگان یا پولی؟" : "باز کردن سایت رسمی " + s.Title;
 	/// <summary>Field 2026-12-31: free Windscribe landed on the locked Pro generator. The site button must ask the plan
-	/// first: free goes to the official app/extension route, only paid (Pro/Build-A-Plan) may open the generator.</summary>
+	/// first: free opens the in-app login, only paid (Pro/Build-A-Plan) may open the generator.</summary>
 	internal enum WindscribePlan { Free, Paid, Cancel }
 	internal static WindscribePlan WindscribePlanChoice(string choice) => choice switch
 	{ "free" => WindscribePlan.Free, "paid" => WindscribePlan.Paid, _ => WindscribePlan.Cancel };
 	internal const string WindscribePlanTitle = "حساب Windscribe شما چیست؟";
 	internal const string WindscribePlanText =
 		"سازندهٔ کانفیگ Windscribe فقط برای حساب پولی (Pro یا Build-A-Plan) است و برای حساب رایگان قفل است.\n\n" +
-		"رایگان: برنامهٔ رسمی Windscribe باز می‌شود و همان‌جا وصل می‌شوید (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه).\n" +
+		"رایگان: همین‌جا داخل RahVPN با نام کاربری و رمز وارد می‌شوید و کانفیگ‌ها خودشان گرفته می‌شوند (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه؛ رمز ذخیره نمی‌شود).\n" +
 		"پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود تا کانفیگ داخل RahVPN گرفته شود.";
 	/// <summary>Steps shown in the official-site window: own account, provider generator, many downloads, window stays open.</summary>
 	internal static string SiteSteps(Source s) =>
 		"۱) در سایت رسمی " + s.Title + " با حساب خودتان وارد شوید (اگر سایت باز نشد، اول RahVPN را با روش دیگری مثل «خودکار» وصل کنید).\n" +
 		"۲) فقط در بخش سازندهٔ کانفیگ WireGuard نام و پلتفرم و کشور/سرور را انتخاب کنید، " + CreateDownloadHint + "؛ هر دانلود خودش به RahVPN اضافه می‌شود و پنجره بسته نمی‌شود، می‌توانید چند کانفیگ پشت سر هم بگیرید." +
 		(s == Source.Proton ? " دکمه‌های Download فهرست سرورها (مثل CA-FREE) کانفیگ OpenVPN هستند و به درد این روش نمی‌خورند؛ از بخش WireGuard configuration بگیرید." : "") + "\n" +
-		"۳) " + s.FreeNote + (s == Source.Windscribe ? " اگر صفحهٔ قفل Pro را می‌بینید حسابتان رایگان است؛ این پنجره را ببندید و «مسیر رایگان رسمی» را بزنید." : "") + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
+		"۳) " + s.FreeNote + (s == Source.Windscribe ? " اگر صفحهٔ قفل Pro را می‌بینید حسابتان رایگان است؛ این پنجره را ببندید و «ورود داخل راه» را بزنید." : "") + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
 		"بعد از اولین دانلود موفق نوار کوچکی بالای پنجره می‌آید: یا بیشتر دانلود کنید، یا با دکمهٔ برگشت/بستن پنجره با کانفیگ‌های آماده به RahVPN برگردید. رمز شما در RahVPN ذخیره نمی‌شود.";
 	/// <summary>Google / Apple sign-in inside an embedded web view is blocked by Google/Apple themselves (Android OfficialSitePlan.socialBlocked parity); no UA is spoofed to get around it.</summary>
 	internal static bool SocialBlocked(string url)

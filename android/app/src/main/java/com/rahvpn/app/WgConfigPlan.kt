@@ -7,12 +7,12 @@ import java.security.MessageDigest
  * no disk) so WgConfigPlanTest runs on the JVM. Conventions follow Windows FreeConfig.cs / GhostPlan.cs: parse → validate
  * → pick (country or fastest) → xray outbound, problems as plain strings, secrets never in a log line.
  *
- * Sign-in rule (owner, 2026-12-27): the user signs in with their own account on the provider's OFFICIAL site, opened
- * inside RahVPN ([Source.officialSite]); after that sign-in the app fetches/downloads that account's WireGuard country
- * configs from the official site, and importing a .conf file by hand is only the fallback. There is deliberately NO
- * hidden sign-in here and nothing that impersonates the official app or collects a password: this file only parses,
- * validates, ranks and redacts configs that already arrived by one of those two routes. The network/UI side lives
- * elsewhere; everything here is a pure function of its inputs (times are unix seconds passed in, never read).
+ * Sign-in routes: Proton (and paid Windscribe) sign in on the provider's OFFICIAL site, opened
+ * inside RahVPN ([Source.officialSite]), and the downloaded configs arrive here. Windscribe
+ * free/paid also signs in inside RahVPN like the official app (owner 2026-12-31, WindsPlan/
+ * WindsNet — password never stored) and the configs it builds arrive here the same way. This
+ * file only parses, validates, ranks and redacts configs; everything here is a pure function
+ * of its inputs (times are unix seconds passed in, never read).
  */
 object WgConfigPlan {
     /** Refresh this long before a known expiry, so a config never dies mid-connection. */

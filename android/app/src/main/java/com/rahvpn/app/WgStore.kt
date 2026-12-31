@@ -6,12 +6,11 @@ import android.content.Context
  * Storage for Windscribe / Proton VPN / «کانفیگ رایگان» WireGuard configs (pure parsing, ranking
  * and xray shapes live in [WgConfigPlan]).
  *
- * Sign-in rule (owner, 2026-12-27): there is NO hidden sign-in here and nothing impersonates the
- * official app. The user signs in with their own account on the provider's OFFICIAL site
- * ([signInUrl] — opened inside RahVPN by the UI), the app then fetches/downloads that account's
- * WireGuard country configs from the official site, or the user imports a .conf by hand as the
- * fallback. Either way the resulting config texts land here via [saveImports]/[addImports].
- * No password is ever collected or stored.
+ * Sign-in routes: Proton (and paid Windscribe) sign in on the provider's OFFICIAL site
+ * ([signInUrl] — opened inside RahVPN by the UI) and the downloaded configs land here.
+ * Windscribe free/paid also signs in inside RahVPN like the official app (owner 2026-12-31,
+ * WindsNet): the built WireGuard configs land here via [saveImportsDetailed] and the OpenVPN
+ * fallback via [saveOvpnImports]. No account password is ever stored anywhere.
  *
  * Configs contain private keys, so the raw import texts are kept in [SecureStore]
  * (AndroidKeyStore AES-GCM), one blob per source. Only configs that [WgConfigPlan.parse]
@@ -66,6 +65,37 @@ object WgStore {
     }
     fun ovpnCount(ctx: Context, source: WgConfigPlan.Source): Int =
         (decodeImportsOrNull(SecureStore(ctx).get(ovpnKey(source))) ?: emptyList()).size
+
+    /** Stored OpenVPN imports for [source] (only ones that still parse as OpenVPN). */
+    fun ovpnImports(ctx: Context, source: WgConfigPlan.Source): List<WgConfigPlan.Import> =
+        ovpnImports(SecureStore(ctx), source)
+
+    fun ovpnImports(store: KeyValueStore, source: WgConfigPlan.Source): List<WgConfigPlan.Import> =
+        (decodeImportsOrNull(store.get(ovpnKey(source))) ?: emptyList())
+            .filter { WgConfigPlan.parseOvpn(it.text, it.name) != null }
+
+    /**
+     * Replace the OpenVPN set with a fresh fetch batch (Windscribe ServerConfigs sync semantics,
+     * like [saveImports] for WireGuard). Returns how many usable configs are now stored; -2 =
+     * the existing store is corrupt and was left untouched (debug 5b), -1 = batch had none usable
+     * and the old set was kept (a failed fetch must not erase a working fallback).
+     */
+    fun saveOvpnImports(ctx: Context, source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>): Int =
+        saveOvpnImports(SecureStore(ctx), source, imports)
+
+    fun saveOvpnImports(store: KeyValueStore, source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>): Int {
+        if (store.isCorrupt(ovpnKey(source)) || decodeImportsOrNull(store.get(ovpnKey(source))) == null) {
+            lastStoreError = "ذخیره‌گاه کانفیگ خوانا نیست؛ دست نخورد"; return -2
+        }
+        val usable = imports.filter { WgConfigPlan.parseOvpn(it.text, it.name) != null }
+            .distinctBy { WgConfigPlan.parseOvpn(it.text, it.name)!!.id }
+        if (usable.isEmpty()) return -1
+        lastStoreError = null
+        store.put(ovpnKey(source), encodeImports(usable))
+        return usable.size
+    }
+
+    fun clearOvpn(ctx: Context, source: WgConfigPlan.Source) = SecureStore(ctx).remove(ovpnKey(source))
 
     /** Every usable stored config for [source], in stored order. Empty = nothing imported/fetched yet. */
     fun configs(ctx: Context, source: WgConfigPlan.Source): List<WgConfigPlan.Config> =
