@@ -1007,7 +1007,14 @@ namespace Rah
 					&& WgConfig.WindscribeFree.Desc.Contains("فقط برای حساب پولی") && WgConfig.WindscribeFree.Desc.Contains("پروکسی رسمی برای برنامهٔ دیگر وجود ندارد")
 					&& WgConfig.WindscribeFree.Desc.Contains("تونل خودش را بالا نمی‌آورد") && WgConfig.WindscribeFree.Desc.Contains("فقط ترافیک همان مرورگر")
 					&& !WgConfig.WindscribeFree.Desc.Contains("وارد کنید")
-					&& ConnectGate.WindscribeText.Contains("مسیر رایگان رسمی") && ConnectGate.WindscribeText.Contains("فقط با حساب پولی"));
+					&& ConnectGate.WindscribeText.Contains("مسیر رایگان رسمی") && ConnectGate.WindscribeText.Contains("فقط با حساب پولی")
+					&& WgConfig.WindscribePlanChoice("free") == WgConfig.WindscribePlan.Free
+					&& WgConfig.WindscribePlanChoice("paid") == WgConfig.WindscribePlan.Paid
+					&& WgConfig.WindscribePlanChoice("cancel") == WgConfig.WindscribePlan.Cancel
+					&& WgConfig.WindscribePlanChoice(null) == WgConfig.WindscribePlan.Cancel
+					&& WgConfig.SiteButton(W).Contains("فقط Pro/Build-A-Plan")
+					&& WgConfig.WindscribePlanText.Contains("برای حساب رایگان قفل است")
+					&& WgConfig.SiteSteps(W).Contains("قفل Pro"));
 				var co = WgConfig.CountryOptions(new[] { "NL", "de", "IR", null }, "SE", cc => "n" + cc);
 				Ok("wg country options: auto, fastest, then the countries with a config + the saved pick, sorted", co.Select(o => o.Id).SequenceEqual(new[] { "", "FAST", "DE", "IR", "NL", "SE" }) && co[2].Title == "nDE (DE)" && co[0].Title == "خودکار (پیشنهادی)");
 				Methods.Apply(new[] { "windscribe.country=de", "proton.country=fast" });
@@ -1054,6 +1061,7 @@ namespace Rah
 					form.Contains("wgExt.Click += (s, e) => WgOpenExtension();") && form.Contains("WgConfig.WindscribeFree.ChromeExtensionUrl")
 					&& form.Contains(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Windscribe.exe") && form.Contains("WgConfig.WindscribeFree.RegistryExeClean")
 					&& form.Contains("WgConfig.WindscribeFree.ExtraCandidatePaths") && form.Contains("await DisconnectAsync();")
+					&& form.Contains("WgConfig.WindscribePlanChoice") && form.Contains("سازندهٔ قفل‌شدهٔ Pro باز نشد")
 					&& form.Contains("Windscribe رایگان: صفحهٔ افزونهٔ رسمی مرورگر باز شد") && form.Contains("Windscribe رایگان: برنامهٔ رسمی باز شد") && form.Contains("باز کردن برنامهٔ رسمی لغو شد؛ اتصال راه ماند"));
 				Ok("ghost field: fixed-uplink E191 falls through once, probe stages named",
 					GhostPlan.FallThroughFixedUplink(GhostPlan.ApiDown, false) && !GhostPlan.FallThroughFixedUplink(GhostPlan.ApiDown, true)

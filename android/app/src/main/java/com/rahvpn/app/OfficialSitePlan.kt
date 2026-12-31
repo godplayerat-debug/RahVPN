@@ -142,7 +142,7 @@ object OfficialSitePlan {
             "۲) فقط در بخش WireGuard configuration کشور/سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» را بزنید. دکمه‌های Download فهرست سرورها (مثل CA-FREE) کانفیگ OpenVPN هستند و به درد این روش نمی‌خورند.",
             "۳) هر دانلود خودش به راه اضافه می‌شود و پنجره بسته نمی‌شود؛ چند کانفیگ پشت سر هم بگیرید، بعد با دکمهٔ برگشت یا بستن پنجره برگردید.")
         Site.Windscribe -> listOf(
-            "۱) با ایمیل/نام کاربری و رمز Windscribe وارد شوید (حساب ندارید؟ همان‌جا بسازید؛ ورود با گوگل داخل برنامه ممکن نیست).",
+            "۱) این صفحه فقط برای حساب پولی (Pro/Build-A-Plan) است؛ اگر قفل Pro را می‌بینید حسابتان رایگان است، برگردید و «مسیر رایگان رسمی» را بزنید. با ایمیل/نام کاربری و رمز Windscribe وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
             "۲) کشور و سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» کانفیگ WireGuard را بزنید. (سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد و این روش با آن کار نمی‌کند؛ برای رایگان از تنظیمات «مسیر رایگان رسمی» را بزنید.)",
             "۳) هر دانلود خودش به راه اضافه می‌شود و پنجره بسته نمی‌شود؛ چند کانفیگ پشت سر هم بگیرید، بعد با دکمهٔ برگشت یا بستن پنجره برگردید.")
         Site.Fenix -> listOf(
@@ -170,6 +170,16 @@ object OfficialSitePlan {
     enum class WindsFreeRoute { OpenOfficialApp, InstallOfficialApp }
     fun windsFreeRoute(installed: Boolean): WindsFreeRoute =
         if (installed) WindsFreeRoute.OpenOfficialApp else WindsFreeRoute.InstallOfficialApp
+    /** Field 2026-12-31: free account landed on locked Pro generator; ask plan before opening it. */
+    enum class WindsPlan { Free, Paid, Cancel }
+    fun windsPlanChoice(choice: String?): WindsPlan = when (choice) {
+        "free" -> WindsPlan.Free; "paid" -> WindsPlan.Paid; else -> WindsPlan.Cancel }
+    const val WINDS_PLAN_TITLE = "حساب Windscribe شما چیست؟"
+    const val WINDS_PLAN_TEXT =
+        "سازندهٔ کانفیگ Windscribe فقط برای حساب پولی (Pro یا Build-A-Plan) است و برای حساب رایگان قفل است.\n\n" +
+        "رایگان: برنامهٔ رسمی Windscribe باز می‌شود و همان‌جا وصل می‌شوید (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه).\n" +
+        "پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود تا کانفیگ داخل راه گرفته شود."
+    const val WINDS_SITE_BUTTON = "Windscribe: رایگان یا پولی؟ (کانفیگ فقط Pro/Build-A-Plan)"
     fun windsFreeButton(installed: Boolean): String =
         if (installed) "باز کردن برنامهٔ رسمی Windscribe (رایگان)" else "نصب برنامهٔ رسمی Windscribe (رایگان)"
     const val WINDS_FREE_DESC =

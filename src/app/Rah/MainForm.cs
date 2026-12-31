@@ -2132,9 +2132,26 @@ internal sealed class MainForm : Form
 		UpdateRegion();
 	}
 	/// <summary>Item 2: the provider's official site inside RahVPN (WebView2); the user signs in there, the generator's download is captured and the window closes by itself, ready to connect. No WebView2 → the user's browser (a download there cannot be captured; said plainly).</summary>
-	void WgOpenSite()
+	async void WgOpenSite()
 	{
 		var s = WgSrc; if (s == null) return;
+		if (s == WgConfig.Source.Windscribe)
+		{
+			// Free accounts must never be sent to the locked Pro generator (field 2026-12-31).
+			using var f = new Form { Text = WgConfig.WindscribePlanTitle, RightToLeft = RightToLeft.Yes, RightToLeftLayout = true,
+				FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+				ClientSize = new Size(560, 250), StartPosition = FormStartPosition.CenterParent };
+			var text = new Label { Text = WgConfig.WindscribePlanText, Bounds = new Rectangle(20, 18, 520, 130), AutoSize = false };
+			var free = new Button { Text = "رایگان — برنامهٔ رسمی", Bounds = new Rectangle(20, 180, 180, 42), DialogResult = DialogResult.Yes };
+			var paid = new Button { Text = "پولی — سازندهٔ کانفیگ", Bounds = new Rectangle(215, 180, 180, 42), DialogResult = DialogResult.No };
+			var cancel = new Button { Text = "لغو", Bounds = new Rectangle(410, 180, 130, 42), DialogResult = DialogResult.Cancel };
+			f.Controls.AddRange(new Control[] { text, free, paid, cancel }); f.AcceptButton = free; f.CancelButton = cancel;
+			var choice = WgConfig.WindscribePlanChoice(f.ShowDialog(this) switch
+				{ DialogResult.Yes => "free", DialogResult.No => "paid", _ => "cancel" });
+			if (choice == WgConfig.WindscribePlan.Cancel) { Log("Windscribe: انتخاب نوع حساب لغو شد؛ سازندهٔ کانفیگ باز نشد"); return; }
+			if (choice == WgConfig.WindscribePlan.Free) { Log("Windscribe رایگان: سازندهٔ قفل‌شدهٔ Pro باز نشد؛ مسیر برنامهٔ رسمی"); await WgOpenFree(); return; }
+			Log("Windscribe پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود");
+		}
 		Log(s.Title + ": سایت رسمی باز می‌شود — با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint + "؛ کانفیگ خودش گرفته می‌شود");
 		if (!WgForms.TryOpenSite(this, s, (n, line) => { Log(line); UpdateRegion(); }, Log))
 		{

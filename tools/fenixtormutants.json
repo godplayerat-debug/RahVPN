@@ -2559,6 +2559,18 @@
    "file": "ghost",
    "find": "directOk && uplinkOk ? (directFirst ? 0 : uplinkPort) : directOk ? 0 : uplinkOk ? uplinkPort : -1;",
    "replace": "uplinkOk ? uplinkPort : -1;"
+  },
+  {
+   "name": "wg-winds-plan-free-to-paid",
+   "file": "wg",
+   "find": "\"free\" => WindscribePlan.Free",
+   "replace": "\"free\" => WindscribePlan.Paid"
+  },
+  {
+   "name": "mf-winds-plan-gate-skipped",
+   "file": "mf",
+   "find": "سازندهٔ قفل‌شدهٔ Pro باز نشد",
+   "replace": "سازنده باز شد"
   }
  ]
 }

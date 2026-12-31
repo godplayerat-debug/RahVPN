@@ -565,13 +565,24 @@ internal static class WgConfig
 	}
 
 	/// <summary>Button that opens the in-app official-site window (Android «باز کردن سایت رسمی …»).</summary>
-	internal static string SiteButton(Source s) => "باز کردن سایت رسمی " + s.Title;
+	internal static string SiteButton(Source s) => s == Source.Windscribe
+		? "Windscribe: رایگان یا پولی؟ (کانفیگ فقط Pro/Build-A-Plan)" : "باز کردن سایت رسمی " + s.Title;
+	/// <summary>Field 2026-12-31: free Windscribe landed on the locked Pro generator. The site button must ask the plan
+	/// first: free goes to the official app/extension route, only paid (Pro/Build-A-Plan) may open the generator.</summary>
+	internal enum WindscribePlan { Free, Paid, Cancel }
+	internal static WindscribePlan WindscribePlanChoice(string choice) => choice switch
+	{ "free" => WindscribePlan.Free, "paid" => WindscribePlan.Paid, _ => WindscribePlan.Cancel };
+	internal const string WindscribePlanTitle = "حساب Windscribe شما چیست؟";
+	internal const string WindscribePlanText =
+		"سازندهٔ کانفیگ Windscribe فقط برای حساب پولی (Pro یا Build-A-Plan) است و برای حساب رایگان قفل است.\n\n" +
+		"رایگان: برنامهٔ رسمی Windscribe باز می‌شود و همان‌جا وصل می‌شوید (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه).\n" +
+		"پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود تا کانفیگ داخل RahVPN گرفته شود.";
 	/// <summary>Steps shown in the official-site window: own account, provider generator, many downloads, window stays open.</summary>
 	internal static string SiteSteps(Source s) =>
 		"۱) در سایت رسمی " + s.Title + " با حساب خودتان وارد شوید (اگر سایت باز نشد، اول RahVPN را با روش دیگری مثل «خودکار» وصل کنید).\n" +
 		"۲) فقط در بخش سازندهٔ کانفیگ WireGuard نام و پلتفرم و کشور/سرور را انتخاب کنید، " + CreateDownloadHint + "؛ هر دانلود خودش به RahVPN اضافه می‌شود و پنجره بسته نمی‌شود، می‌توانید چند کانفیگ پشت سر هم بگیرید." +
 		(s == Source.Proton ? " دکمه‌های Download فهرست سرورها (مثل CA-FREE) کانفیگ OpenVPN هستند و به درد این روش نمی‌خورند؛ از بخش WireGuard configuration بگیرید." : "") + "\n" +
-		"۳) " + s.FreeNote + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
+		"۳) " + s.FreeNote + (s == Source.Windscribe ? " اگر صفحهٔ قفل Pro را می‌بینید حسابتان رایگان است؛ این پنجره را ببندید و «مسیر رایگان رسمی» را بزنید." : "") + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
 		"بعد از اولین دانلود موفق نوار کوچکی بالای پنجره می‌آید: یا بیشتر دانلود کنید، یا با دکمهٔ برگشت/بستن پنجره با کانفیگ‌های آماده به RahVPN برگردید. رمز شما در RahVPN ذخیره نمی‌شود.";
 	/// <summary>Google / Apple sign-in inside an embedded web view is blocked by Google/Apple themselves (Android OfficialSitePlan.socialBlocked parity); no UA is spoofed to get around it.</summary>
 	internal static bool SocialBlocked(string url)

@@ -228,6 +228,12 @@ class OfficialSitePlanTest {
         assertTrue(d.contains("پروکسی رسمی برای برنامهٔ دیگر وجود ندارد") && d.contains("تونل خودش را بالا نمی‌آورد"))
         assertTrue(d.contains("فقط یک VPN فعال") && !d.contains("وارد کنید"))
         assertTrue(OfficialSitePlan.guide(winds)[1].contains("مسیر رایگان رسمی"))
+        assertEquals(OfficialSitePlan.WindsPlan.Free, OfficialSitePlan.windsPlanChoice("free"))
+        assertEquals(OfficialSitePlan.WindsPlan.Paid, OfficialSitePlan.windsPlanChoice("paid"))
+        assertEquals(OfficialSitePlan.WindsPlan.Cancel, OfficialSitePlan.windsPlanChoice(null))
+        assertTrue(OfficialSitePlan.WINDS_SITE_BUTTON.contains("فقط Pro/Build-A-Plan"))
+        assertTrue(OfficialSitePlan.WINDS_PLAN_TEXT.contains("برای حساب رایگان قفل است"))
+        assertTrue(OfficialSitePlan.guide(winds)[0].contains("قفل Pro"))
     }
 
     @Test fun blobCaptureParsesHookResult() {

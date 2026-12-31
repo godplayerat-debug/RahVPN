@@ -799,17 +799,7 @@ class MainActivity : Activity() {
         val configs = WgStore.configs(this, source)
         infoRow(ModeUiPlan.importSummary(configs.size, configs.map { it.country }),
             if (configs.isEmpty()) AMBER else GREEN)
-        source.officialSite?.let {
-            actionRow("ورود و گرفتن کانفیگ از سایت رسمی $service",
-                "سایت رسمی داخل راه باز می‌شود؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard ${OfficialSitePlan.CREATE_DOWNLOAD_HINT} تا کانفیگ خودش گرفته شود و برگردید" +
-                    if (source == WgConfigPlan.Source.Windscribe) ". سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد" else "") {
-                val sitePlan = OfficialSitePlan.Site.of(source.id)
-                if (sitePlan != null) startActivity(OfficialSiteActivity.intent(this, sitePlan))
-            }
-        }
-        if (source == WgConfigPlan.Source.Windscribe) {
-            val installedShown = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
-            actionRow(OfficialSitePlan.windsFreeButton(installedShown), OfficialSitePlan.WINDS_FREE_DESC) {
+        fun openWindsFree() {
                 fun go() {
                     // recheck at click time: the app may have been installed/removed since the row was drawn
                     val installed = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
@@ -846,7 +836,29 @@ class MainActivity : Activity() {
                     }
                     waitStop()
                 } else go()
+        }
+        source.officialSite?.let {
+            actionRow(if (source == WgConfigPlan.Source.Windscribe) OfficialSitePlan.WINDS_SITE_BUTTON else "ورود و گرفتن کانفیگ از سایت رسمی $service",
+                "سایت رسمی داخل راه باز می‌شود؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard ${OfficialSitePlan.CREATE_DOWNLOAD_HINT} تا کانفیگ خودش گرفته شود و برگردید" +
+                    if (source == WgConfigPlan.Source.Windscribe) ". سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان کانفیگ نمی‌دهد" else "") {
+                if (source == WgConfigPlan.Source.Windscribe) {
+                    AlertDialog.Builder(this).setTitle(OfficialSitePlan.WINDS_PLAN_TITLE)
+                        .setMessage(OfficialSitePlan.WINDS_PLAN_TEXT)
+                        .setPositiveButton("رایگان — برنامهٔ رسمی") { _, _ ->
+                            if (OfficialSitePlan.windsPlanChoice("free") == OfficialSitePlan.WindsPlan.Free) openWindsFree() }
+                        .setNegativeButton("پولی — سازندهٔ کانفیگ") { _, _ ->
+                            if (OfficialSitePlan.windsPlanChoice("paid") == OfficialSitePlan.WindsPlan.Paid)
+                                startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.Windscribe)) }
+                        .setNeutralButton("لغو", null).show()
+                } else {
+                    val sitePlan = OfficialSitePlan.Site.of(source.id)
+                    if (sitePlan != null) startActivity(OfficialSiteActivity.intent(this, sitePlan))
+                }
             }
+        }
+        if (source == WgConfigPlan.Source.Windscribe) {
+            val installedShown = packageManager.getLaunchIntentForPackage(OfficialSitePlan.WINDS_PACKAGE) != null
+            actionRow(OfficialSitePlan.windsFreeButton(installedShown), OfficialSitePlan.WINDS_FREE_DESC) { openWindsFree() }
         }
         if (source == WgConfigPlan.Source.Free) {
             infoRow("کانفیگ‌ها خودکار از فهرست عمومی کشورها گرفته و اسکن می‌شوند؛ حساب لازم نیست.", GREEN)

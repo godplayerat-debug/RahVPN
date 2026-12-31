@@ -297,3 +297,4 @@ mut fenix-list-truncated "$PU" 's/val base = knownCodes/val base = emptyList()/'
 mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]
+mut winds-plan-free-to-paid "$OS" 's/"free" -> WindsPlan.Free/"free" -> WindsPlan.Paid/' '"free" -> WindsPlan.Paid' OfficialSitePlanTest
