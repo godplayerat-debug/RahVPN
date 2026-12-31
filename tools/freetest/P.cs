@@ -817,10 +817,10 @@ namespace Rah
 				eng.Contains("RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct)") && eng.Contains("o.Ranked.Skip(attempt)")
 				// exact rotation branch (eng-smartai-no-rotate SURVIVED on the loose ShouldRotate substring):
 				// the condition itself, its Persian log and the continue to the next ranked backup
-				&& eng.Contains("if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts) {")
+				&& eng.Contains("if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)\n\t\t\t\t\t{")
 				&& !eng.Contains("false && SmartAiPlan.ShouldRotate(ai)")
 				&& eng.Contains("چرخش به پشتیبان بعدی ({o.Ranked[attempt + 1].Source} {o.Ranked[attempt + 1].Host})")
-				&& eng.IndexOf("if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts) {") < eng.IndexOf("چرخش به پشتیبان بعدی")
+				&& eng.IndexOf("if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)\n\t\t\t\t\t{") < eng.IndexOf("چرخش به پشتیبان بعدی")
 				&& eng.IndexOf("چرخش به پشتیبان بعدی") < eng.IndexOf("continue;", eng.IndexOf("چرخش به پشتیبان بعدی")));
 			Ok("auto race: smartai extra delayed like free", Src(root, "src/app/Rah/RaceJudge.cs").Contains("l.Add((\"smartai\", 14));"));
 			Ok("hub settings change saved + logged", mf.Contains("void FreeHubChanged(string kind)")

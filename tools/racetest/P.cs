@@ -933,8 +933,8 @@ namespace Rah { static class P {
 			Ok("e203: base window above sing-box's 10 s DNS exchange timeout (was 8 s)", PostTun.BaseMs > 10000 && PostTun.WindowMs(0, 400) == PostTun.BaseMs, PostTun.WindowMs(0, 400) + " ms");
 			// 0.13.0-test2 (C2, owner 2026-12-25): 0.10.6's windows again — 25 s, 60 s over Psiphon (was 12–20 s)
 			Ok("REPRO 0.13.0-test2: data-check window 25 s, never above 60 s", PostTun.BaseMs == 25000 && PostTun.MaxMs == 60000 && PostTun.WindowMs(PostTun.PsiphonFloorMs, 90000) == 60000 && PostTun.WindowMs(0, 30000) == 60000);
-			Ok("e203: Psiphon floor 60 s, Direct engine and Hybrid 25 s, others the base 25 s",
-				PostTun.FloorMs(true, false) == 60000 && PostTun.FloorMs(true, true) == 60000 && PostTun.FloorMs(false, true) == 25000 && PostTun.FloorMs(false, false) == PostTun.BaseMs);
+			Ok("e203: Psiphon floor 60 s, Tor 55 s, Direct engine and Hybrid 25 s, others the base 25 s",
+				PostTun.FloorMs(true, false) == 60000 && PostTun.FloorMs(true, true) == 60000 && PostTun.FloorMs(false, false, true) == 55000 && PostTun.FloorMs(false, true) == 25000 && PostTun.FloorMs(false, false) == PostTun.BaseMs);
 			Ok("REPRO 0.13.0-test2: Psiphon gets 60 s even with a fast SOCKS test (field: psiphon-nl SOCKS 0.4 s, failed in 8 s)", PostTun.WindowMs(PostTun.FloorMs(true, false), 400) == 60000);
 			Ok("e203: slow SOCKS test scales the window (3 × measured + 4 s) above the 25 s base", PostTun.WindowMs(0, 3000) == 25000 && PostTun.WindowMs(0, 9000) == 31000 && PostTun.WindowMs(PostTun.EngineFloorMs, 10000) == 34000,
 				$"{PostTun.WindowMs(0, 3000)} / {PostTun.WindowMs(0, 9000)} / {PostTun.WindowMs(PostTun.EngineFloorMs, 10000)}");
@@ -983,7 +983,7 @@ namespace Rah { static class P {
 			{
 				string eng = ReadSrc(root, "src/app/Rah/Engines.cs").Replace("\r", "");
 				Ok("e203 wiring: the connect's gate gets the method-type floor and the demotion hook",
-					eng.Contains("FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),")
+					eng.Contains("FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon), c.Tor),")
 					&& eng.Contains("OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),")
 					&& eng.Contains("var (cand, got) = await gate.RunAsync(ranked, TunGate<Candidate, Trace>.PostTunMaxMs, ct);"));
 				int iThrow = eng.IndexOf("throw new RahException(Err.NoSystemTraffic,");

@@ -200,7 +200,7 @@ $mutants = [ordered]@{
   'e203-timeout-blames-proxies' = @('gate', ': leak ? HintLeak', ': true ? HintLeak')
   'e203-no-tun-blames-proxies' = @('gate', '=> !tunUp ? HintNoTun', '=> false ? HintNoTun')
   'e203-leak-not-named' = @('gate', ': leak ? HintLeak', ': false ? HintLeak')
-  'e203-eng-no-floor' = @('eng', ('			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),' + "`n"), '')
+  'e203-eng-no-floor' = @('eng', ('			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon), c.Tor), // Tor: 55 s post-TUN window (slow circuits)' + "`n"), '')
   'e203-eng-no-demotion' = @('eng', ('			OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),' + "`n"), '')
   'e203-eng-old-proxy-text' = @('eng', '{(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}" + (foreignVpn != null ? $"؛ VPN خارجی «{foreignVpn}» پیش از اتصال فعال بود و خروجی پایه از آن سنجیده شد، نه IP واقعی — آن را ببندید و دوباره امتحان کنید" : ""));', '{(lastV != null ? lastV.Summary() : "هیچ روشی از داخل خودش جواب سرتاسری نداد")}؛ VPN/پروکسی دیگر را ببندید" + (foreignVpn != null ? $"؛ VPN خارجی «{foreignVpn}» پیش از اتصال فعال بود و خروجی پایه از آن سنجیده شد، نه IP واقعی — آن را ببندید و دوباره امتحان کنید" : ""));')
   'e203-eng-hint-not-first' = @('eng', '$"{PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {lastV?.Why ?? gate.LastWhy}؛ {exit}؛ ', '$"{lastV?.Why ?? gate.LastWhy}؛ {PostTun.E203Hint(gate.AnyTunUp, leak, gate.LastWindowMs)}؛ {exit}؛ ')

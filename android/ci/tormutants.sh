@@ -68,7 +68,7 @@ eng-all-bridges-every-attempt|||android/app/src/main/java/com/rahvpn/app/TorEngi
 eng-guard-state-kept|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||for (f in TorEnginePlan.guardStateFiles) try { File(dataDir, f).delete() } catch (_: Exception) { }|||
 eng-signal-not-sent|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||cmd(auth) && cmd(TorPlan.NEWNYM_LINE) && cmd(TorPlan.CLEAR_DNS_LINE)|||cmd(auth)
 eng-no-soft-recover|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||State.log(TorPlan.SOFT_LOG)|||
-split-tor-not-forced|||android/app/src/main/java/com/rahvpn/app/Split.kt|||(tor && allowedApps == 0) |||false ||
+split-tor-not-forced|||android/app/src/main/java/com/rahvpn/app/Split.kt|||(tor && allowedApps == 0)|||false
 svc-tor-domain-proxy-not-wired|||android/app/src/main/java/com/rahvpn/app/RahVpnService.kt|||applySplit(b, split, irDirect, winner.spec.kind == Spec.Kind.Tor)|||applySplit(b, split, irDirect)
 svc-tor-post-tun-25|||android/app/src/main/java/com/rahvpn/app/RahVpnService.kt|||else if (w.outline || w.spec.kind == Spec.Kind.Tor) 55_000|||else if (w.outline) 55_000
 svc-no-soft-e301|||android/app/src/main/java/com/rahvpn/app/RahVpnService.kt|||if (w.spec.kind == Spec.Kind.Tor) w.softTorRecover()|||

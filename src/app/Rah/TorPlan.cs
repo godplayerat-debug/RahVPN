@@ -176,6 +176,7 @@ internal static class TorPlan
 		for (int i = 0; mixed.Count < all.Count; i++)
 			foreach (var g in groups) if (i < g.Count) mixed.Add(g[i]);
 		int n = mixed.Count, take = Math.Min(AttemptBridgeCount, n);
+		if (n < AttemptBridgeCount) return mixed; // fewer than the window: all of them, same order, every attempt
 		int start = ((attempt % n) + n) % n * AttemptBridgeCount % n;
 		var r = new List<string>();
 		for (int i = 0; i < take; i++) r.Add(mixed[(start + i) % n]);

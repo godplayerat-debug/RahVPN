@@ -164,12 +164,13 @@ namespace Rah { static class P {
 			Ok("Accept: 204 only → wait for a trace", TunCheck.Accept(TunPath.Tor, true, false, torRace, real, new Probe { Answered = true, ViaName = true }, true, 1, 5), false);
 			Ok("Accept: T1 trace by name + counter → pass", TunCheck.Accept(TunPath.Tor, true, false, torRace, real, new Probe { Answered = true, ViaName = true, Trace = torNow }, true, 1, 5), true);
 			Ok("Accept: T1 trace via IP, DNS not yet → wait", TunCheck.Accept(TunPath.Tor, true, false, torRace, real, new Probe { Answered = true, ViaName = false, Trace = torNow }, false, 1, 5), false);
-			Is("tor window 25 s like the other single-exit methods", TunCheck.WindowMs(TunPath.Tor) == 25000);
+			Is("tor window 55 s (slow circuits, was 25)", TunCheck.WindowMs(TunPath.Tor) == 55000);
 			string engT = Src("src/app/Rah/Engines.cs");
-			Is("wiring: PathFor gets c.Tor", engT.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch || c.Wg != null || c.Veil, c.Tor, c.Fenix || c.Ghost || c.GhostBranch)"));
+			Is("wiring: PathFor gets c.Tor", engT.Contains("TunCheck.PathFor(c.Hybrid, engineDirect, c.Psiphon, c.Reverse, c.Free || c.FreeBranch || c.Wg != null || c.Veil, c.Tor, c.Fenix || c.Ghost || c.GhostBranch)")
+				&& engT.Contains("FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon), c.Tor),"));
 			Is("wiring: the data check reads this tor's stream counter", engT.Contains("Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,")
 				&& engT.Contains("internal Task<long> TorStreamsAsync(CancellationToken ct) => Task.FromResult(torCtl?.Streams ?? -1);"));
-			Is("wiring: the control connection opens after bootstrap and closes with the engine", engT.Contains("await TorControl.OpenAsync(\n\t\t\t\t\t\tControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)")
+			Is("wiring: the control connection opens after bootstrap and closes with the engine", engT.Contains("await TorControl.OpenAsync(\n\t\t\t\t\t\t\tControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct)")
 				&& engT.Contains("p?.Dispose(); h?.Dispose(); torCtl?.Dispose();") && engT.Contains("p?.Dispose(); torCtl?.Dispose();"));
 		}
 
@@ -692,10 +693,10 @@ namespace Rah { static class P {
 			Is("REPRO probe targets were plain HTTP (no SNI: desync strategies do nothing, Iran's Host filter resets) — now all HTTPS",
 				TunProbe.Targets.All(u => u.StartsWith("https://")) && TunProbe.Targets.Count(TunProbe.IsTrace) == 2, string.Join(" ", TunProbe.Targets));
 			Is("watchdog targets HTTPS", TunProbe.WatchTargets.All(u => u.StartsWith("https://")));
-			Is("Fenix TunVerify targets exclude the 1.1.1.1 IP literal (Fastly CONNECT is by domain only); others keep all three",
+			Is("Fenix/Tor TunVerify targets exclude the 1.1.1.1 IP literal (Fastly CONNECT / Tor by domain only); others keep all three",
 				TunProbe.TargetsFor(true).SequenceEqual(new[] { "https://www.cloudflare.com/cdn-cgi/trace", "https://www.gstatic.com/generate_204" })
 				&& TunProbe.TargetsFor(false).SequenceEqual(TunProbe.Targets)
-				&& Src("src/app/Rah/Engines.cs").Contains("Targets = TunProbe.TargetsFor(c.Fenix || c.Ghost || c.GhostBranch),"));
+				&& Src("src/app/Rah/Engines.cs").Contains("Targets = TunProbe.TargetsFor(c.Tor || c.Fenix || c.Ghost || c.GhostBranch),"));
 			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(FindRoot(), "src/app/Rah/Engines.cs"));
 			Is("PassesDataAsync uses the watchdog targets", !engSrc.Contains("\"http://www.gstatic.com/generate_204\"") && engSrc.Contains("TunProbe.WatchTargets[1]"));
 		}

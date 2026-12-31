@@ -187,6 +187,7 @@ object TorPlan {
         }
         val n = mixed.size
         val take = minOf(ATTEMPT_BRIDGE_COUNT, n)
+        if (n < ATTEMPT_BRIDGE_COUNT) return mixed // fewer than the window: all of them, same order, every attempt
         val start = ((attempt % n) + n) % n * ATTEMPT_BRIDGE_COUNT % n
         return (0 until take).map { mixed[(start + it) % n] }
     }
