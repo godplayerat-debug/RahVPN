@@ -1615,7 +1615,7 @@
   {
    "name": "wg-ready-text-not-ready",
    "file": "wg",
-   "find": "کانفیگ آمادهٔ اتصال است؛ فقط «اتصال» را بزنید",
+   "find": "کانفیگ آمادهٔ اتصال است؛ می‌توانید باز هم دانلود کنید",
    "replace": "کانفیگ ذخیره شده است"
   },
   {
@@ -2209,8 +2209,8 @@
   {
    "name": "ghost-direct-api-no-retry",
    "file": "gnet",
-   "find": "apiUp = 0; uplinkReady = true;",
-   "replace": "uplinkReady = false;"
+   "find": "apiUp = raceUp;",
+   "replace": "apiUp = uplinkPort;"
   },
   {
    "name": "pinging-wedged",
