@@ -624,8 +624,9 @@ class MainActivity : Activity() {
         if (!fenixCountriesLoading && System.currentTimeMillis() - fenixCountriesAt > 600_000) {
             fenixCountriesLoading = true
             bgValue({ FenixNet.servers(this) }) { sv, _ ->
-                fenixCountriesLoading = false; fenixCountriesAt = System.currentTimeMillis()
-                if (!sv.isNullOrEmpty()) { State.log("VPN فایرفاکس: فهرست کامل کشورها (${FenixPlan.countries(sv).size} کشور) تازه شد"); updateMode() }
+                fenixCountriesLoading = false
+                // axis2: stamp only on success — a failed/empty refresh must retry on next show, not after 10 min
+                if (!sv.isNullOrEmpty()) { fenixCountriesAt = System.currentTimeMillis(); State.log("VPN فایرفاکس: فهرست کامل کشورها (${FenixPlan.countries(sv).size} کشور) تازه شد"); updateMode() }
             }
         }
         optRow("کشور خروجی فینیکس", ModeUiPlan.fenixCountryOptions(FenixNet.country(this), FenixNet.knownCountries(this)) { cc -> "${flag(cc)} ${countryName(cc)}" },

@@ -2511,6 +2511,24 @@
    "file": "fx",
    "find": "internal const int CountriesFreshMin = 10;",
    "replace": "internal const int CountriesFreshMin = 100000;"
+  },
+  {
+   "name": "fenix-country-load-overwrites",
+   "file": "mf",
+   "find": "bool wasFx = optLoading; optLoading = true;",
+   "replace": "bool wasFx = optLoading;"
+  },
+  {
+   "name": "fenix-rec-ignored",
+   "file": "fx",
+   "find": "?? l.FirstOrDefault(s => s.Cc == \"REC\") ?? l[0];",
+   "replace": "?? l[0];"
+  },
+  {
+   "name": "fenix-anycast-us",
+   "file": "fx",
+   "find": "if (name.IndexOf(\"Anycast\", StringComparison.OrdinalIgnoreCase) >= 0) continue;",
+   "replace": ""
   }
  ]
 }

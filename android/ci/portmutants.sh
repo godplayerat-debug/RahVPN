@@ -30,6 +30,8 @@ mut fenix-renew-retry-slow "$F" 's/const val RENEW_RETRY_MS = 15_000L/const val 
 mut direct-pure-dropped "$P" 's/if (sel == "race" || sel == "direct") r("pure", 10856, 10856)/if (false) r("pure", 10856, 10856)/' 'if (false) r("pure"' PlanTest
 mut direct-pure-foreign "$P" 's/Kind.Rah -> !pure/Kind.Rah -> true/' 'Kind.Rah -> true' PlanTest
 mut fenix-quota-due-never "$F" 's/now - quotaAt >= 60/now - quotaAt >= 60000/' '>= 60000' FenixPlanTest
+mut fenix-rec-ignored "$F" 's/?: l.firstOrNull { it.cc == "REC" } ?: l\[0\]/?: l[0]/' '?: l[0]' FenixPlanTest
+mut fenix-anycast-us "$F" 's/if (name.contains("Anycast", ignoreCase = true)) continue//' 'val name = s(c, "name")' FenixPlanTest
 G=android/app/src/main/java/com/rahvpn/app/GhostPlan.kt
 mut ghost-direct-via-uplink "$G" 's/fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/' 'tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort' GhostPlanTest
 mut ghost-api-direct "$G" 's/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/' 'apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0' GhostPlanTest
@@ -282,7 +284,7 @@ mut free-global-ratio-1-1 "$FC" 's/repeat(3) { if (out.size < cap) any = take(a,
 mut free-global-tgparse-wrong "$FC" 's|Surfboardv2ray/TGParse/main/splitted/mixed|Surfboardv2ray/TGParse/main/splitted/vless|' 'splitted/vless' FreeConfigPlanTest
 mut free-list-cap-huge "$FC" 's/const val MAX_LIST_BYTES = 3_000_000/const val MAX_LIST_BYTES = 300_000_000/' 'MAX_LIST_BYTES = 300_000_000' FreeConfigPlanTest
 PU=android/app/src/main/java/com/rahvpn/app/PortalUi.kt
-mut fenix-list-truncated "$PU" 's/val base = if (knownCodes.isNotEmpty()) knownCodes else FENIX_COUNTRIES/val base = FENIX_COUNTRIES/' 'val base = FENIX_COUNTRIES' ModeUiPlanTest
+mut fenix-list-truncated "$PU" 's/val base = knownCodes/val base = emptyList()/' 'val base = emptyList()' ModeUiPlanTest
 mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

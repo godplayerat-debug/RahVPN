@@ -70,6 +70,21 @@ class FenixPlanTest {
         assertEquals("nl1.fastly-masque.net", FenixPlan.pick(l, "fastest", mapOf("nl1.fastly-masque.net" to 0))?.host)
     }
 
+    @Test fun pickMozillaIsRecommendedAndAnycastIsNotUs() {
+        // axis2: live-list shape — REC + CatchAll Anycast US duplicate before real US
+        val live = """{"data":[
+            {"code":"ZA","name":"South Africa","locked":false,"cities":[{"servers":[{"hostname":"faor73.m1.fastly-masque.net","port":2499}]}]},
+            {"code":"US","name":"CatchAll Anycast","locked":false,"cities":[{"servers":[{"hostname":"p.m1.fastly-masque.net","port":2499}]}]},
+            {"code":"REC","name":"Recomended Location","locked":false,"cities":[{"servers":[{"hostname":"p.m1.fastly-masque.net","port":2499}]}]},
+            {"code":"US","name":"United States","locked":false,"cities":[{"servers":[{"hostname":"us.m1.fastly-masque.net","port":2499}]}]}]}"""
+        val lv = FenixPlan.parseServers(live)
+        assertEquals("REC", FenixPlan.pick(lv, "mozilla")?.cc)
+        assertEquals("REC", FenixPlan.pick(lv, "fastest")?.cc)
+        assertEquals("us.m1.fastly-masque.net", FenixPlan.pick(lv, "US")?.host)
+        assertEquals("REC", FenixPlan.pick(lv, "NL")?.cc)
+        assertEquals(listOf("ZA", "US"), FenixPlan.countries(lv).map { it.cc })
+    }
+
     @Test fun statusErrorAndText() {
         assertNull(FenixPlan.statusError(200))
         assertEquals("E180", FenixPlan.statusError(401))

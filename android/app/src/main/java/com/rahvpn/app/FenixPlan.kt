@@ -76,6 +76,8 @@ object FenixPlan {
             if (b(c, "locked")) continue
             val cc = s(c, "code") ?: ""
             val name = s(c, "name") ?: cc
+            // axis2: "CatchAll Anycast" (code US, p.m1 host) is not a US location (see FenixPlan.cs)
+            if (name.contains("Anycast", ignoreCase = true)) continue
             for (city in arr(c, "cities")) for (sv in arr(city, "servers")) {
                 if (b(sv, "quarantined")) continue
                 val h = s(sv, "hostname")
@@ -88,7 +90,7 @@ object FenixPlan {
         return l
     }
 
-    // ───── انتخاب کشور: «پیشنهاد موزیلا» (ترتیب فهرست موزیلا) / «سریع‌ترین» (کمترین تأخیر اندازه‌گیری‌شده) / کد کشور ─────
+    // ───── انتخاب کشور: «پیشنهاد موزیلا» (سرور REC خود موزیلا) / «سریع‌ترین» (کمترین تأخیر) / کد کشور ─────
     const val MOZILLA_PICK = "mozilla"
     const val FASTEST_PICK = "fastest"
 
@@ -115,7 +117,7 @@ object FenixPlan {
     }
 
     /**
-     * سرور بر اساس انتخاب کشور؛ null = هیچ سروری نیست. پیشنهاد موزیلا = اولین سرور فهرست موزیلا؛
+     * سرور بر اساس انتخاب کشور؛ null = هیچ سروری نیست. پیشنهاد موزیلا = سرور REC موزیلا اگر باشد، وگرنه اولین سرور؛
      * سریع‌ترین = کمترین تأخیر (latency: میزبان → میلی‌ثانیه؛ بدون اندازه‌گیری = پیشنهاد موزیلا)؛ کد کشور = اولین سرور آن کشور.
      */
     fun pick(l: List<Server>?, choice: String?, latency: Map<String, Int>? = null): Server? {
@@ -129,7 +131,8 @@ object FenixPlan {
             }
             if (best != null) return best
         }
-        return (if (c.length == 2) l.firstOrNull { it.cc == c } else null) ?: l[0]
+        return (if (c.length == 2) l.firstOrNull { it.cc == c } else null)
+            ?: l.firstOrNull { it.cc == "REC" } ?: l[0]
     }
 
     /** بلیت پروکسی (JWT) از پاسخ /api/v1/fpn/token؛ null = نامعتبر. */

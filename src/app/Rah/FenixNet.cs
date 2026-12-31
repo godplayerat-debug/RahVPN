@@ -259,7 +259,10 @@ internal static class FenixNet
 	internal static async Task<Dictionary<string, int>> LatenciesAsync(List<FenixPlan.Server> servers, CancellationToken ct)
 	{
 		var r = new Dictionary<string, int>();
-		var tasks = FenixPlan.Countries(servers).Select(async srv =>
+		// axis2: measure the REC (Recommended) server too — Countries() omits it, so "fastest" could never pick it
+		var targets = FenixPlan.Countries(servers);
+		targets.AddRange(servers.Where(s => s.Cc == "REC" && targets.All(t => t.Host != s.Host)));
+		var tasks = targets.Select(async srv =>
 		{
 			var sw = System.Diagnostics.Stopwatch.StartNew();
 			try

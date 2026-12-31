@@ -372,6 +372,18 @@ namespace Rah
 			Ok("fenix pick mozilla/fastest/country", FenixPlan.Pick(sv, "mozilla").Cc == "ZA" && FenixPlan.Pick(sv, "DE").Cc == "DE"
 				&& FenixPlan.Pick(sv, "fastest", new Dictionary<string, int> { ["faor73.m1.fastly-masque.net"] = 300, ["fra1.m1.fastly-masque.net"] = 90 }).Cc == "DE"
 				&& FenixPlan.Pick(sv, "fastest").Cc == "ZA" && FenixPlan.Pick(sv, "fastest", new Dictionary<string, int>()).Cc == "ZA");
+			// axis2: live-list shape — REC recommended + CatchAll Anycast US duplicate before real US
+			string live = "{\"data\":[" +
+				"{\"code\":\"ZA\",\"name\":\"South Africa\",\"locked\":false,\"cities\":[{\"servers\":[{\"hostname\":\"faor73.m1.fastly-masque.net\",\"port\":2499}]}]}," +
+				"{\"code\":\"US\",\"name\":\"CatchAll Anycast\",\"locked\":false,\"cities\":[{\"servers\":[{\"hostname\":\"p.m1.fastly-masque.net\",\"port\":2499}]}]}," +
+				"{\"code\":\"REC\",\"name\":\"Recomended Location\",\"locked\":false,\"cities\":[{\"servers\":[{\"hostname\":\"p.m1.fastly-masque.net\",\"port\":2499}]}]}," +
+				"{\"code\":\"US\",\"name\":\"United States\",\"locked\":false,\"cities\":[{\"servers\":[{\"hostname\":\"us.m1.fastly-masque.net\",\"port\":2499}]}]}]}";
+			var lv = FenixPlan.ParseServers(live);
+			Ok("axis2 fenix mozilla pick is REC, US pick is real US, countries omit REC",
+				FenixPlan.Pick(lv, "mozilla").Cc == "REC" && FenixPlan.Pick(lv, "fastest").Cc == "REC"
+				&& FenixPlan.Pick(lv, "US").Host == "us.m1.fastly-masque.net"
+				&& FenixPlan.Pick(lv, "NL").Cc == "REC"
+				&& FenixPlan.Countries(lv).Select(c => c.Cc).SequenceEqual(new[] { "ZA", "US" }));
 			Ok("fenix country titles", FenixPlan.CountryTitle("mozilla") == "پیشنهاد موزیلا" && FenixPlan.CountryTitle("fastest") == "سریع‌ترین" && FenixPlan.CountryTitle("DE", "Germany") == "Germany (DE)");
 			// چند حساب موزیلا + سهمیهٔ هر حساب
 			var acc = new FenixPlan.Accounts();
@@ -505,6 +517,12 @@ namespace Rah
 				&& eng.Contains("FenixNet.LatenciesAsync(servers, ct)") && eng.Contains("FenixPlan.Pick(servers, fenixPick, lat)")
 				&& fnet.Contains("FenixPlan.Upsert(acc, FenixPlan.AccountLabel(email, acc.List.Count), tok)") && fnet.Contains("a.QuotaRemaining = qr")
 				&& meth.Contains("FenixCountry = FenixPlan.NormalizeCountry(v)"));
+			// axis2: programmatic country-list rebuild must not fire FenixCountryChanged
+			// (saved country absent from the list was persisted as "fastest"), saved pick kept
+			Ok("axis2 fenix country load keeps saved pick, no handler fire",
+				form.Contains("bool wasFx = optLoading; optLoading = true;")
+				&& form.Contains("if (cur.Length == 2 && countries.All(c => c.Cc != cur)) fxCountry.Items.Add(FenixPlan.CountryTitle(cur));")
+				&& !form.Contains("Math.Max(0, 2 + FenixPlan.Countries(servers).FindIndex"));
 			// سهمیهٔ فایرفاکس کهنه نمی‌ماند: بعد از اتصال و بعد از قطع (اگر دست‌کم ۶۰ ثانیه از خواندن گذشته) تازه خوانده می‌شود؛ دکمه همیشه همهٔ حساب‌ها را می‌خواند
 			Ok("fenix quota refresh due: never read or 60s old", FenixPlan.QuotaRefreshDue(0, 1000) && FenixPlan.QuotaRefreshDue(940, 1000)
 				&& !FenixPlan.QuotaRefreshDue(941, 1000) && !FenixPlan.QuotaRefreshDue(1000, 1000));

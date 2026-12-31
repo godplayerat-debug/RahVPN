@@ -104,10 +104,13 @@ class ModeUiPlanTest {
         assertEquals(1, opts.count { it.id == "DE" })
         // کشور ذخیره‌شدهٔ بیرون از فهرست رایج هم گم نمی‌شود
         assertTrue(ModeUiPlan.fenixCountryOptions("NZ") { it }.any { it.id == "NZ" })
-        // مقدار نامعتبر = پیشنهاد موزیلا، بدون گزینهٔ اضافه
+        // axis2: no invented cold-start countries (11 of the old hardcoded 17 are locked/absent
+        // in the live Mozilla list); invalid saved = mozilla pick only, saved country kept
         val bad = ModeUiPlan.fenixCountryOptions("junk!") { it }
-        assertEquals(2 + ModeUiPlan.FENIX_COUNTRIES.size, bad.size)
-        // field1: full Mozilla list when known — never truncated to the hardcoded 17
+        assertEquals(2, bad.size)
+        assertEquals(listOf("mozilla", "fastest", "DE"), opts.map { it.id })
+        assertFalse(ModeUiPlan.fenixCountryOptions("mozilla") { it }.any { it.id == "NL" || it.id == "GB" })
+        // field1: full Mozilla list when known — never truncated
         val known = listOf("US", "DE", "JP", "BR", "ZA", "IN", "KR", "MX", "AR", "CL", "CO", "PE", "PH", "ID", "MY", "SG", "TH", "VN", "TR", "PL")
         val full = ModeUiPlan.fenixCountryOptions("DE", known) { it }
         assertEquals(2 + known.size, full.size)

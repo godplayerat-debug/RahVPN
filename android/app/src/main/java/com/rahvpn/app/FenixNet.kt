@@ -300,7 +300,9 @@ object FenixNet {
 
     /** TCP connect latency to one server per country (for "fastest"); host → milliseconds. */
     fun latencies(servers: List<FenixPlan.Server>): Map<String, Int> {
-        val targets = FenixPlan.countries(servers)
+        // axis2: measure REC too (countries() omits it, so "fastest" could never pick it)
+        val targets = FenixPlan.countries(servers) +
+            servers.filter { it.cc == "REC" && FenixPlan.countries(servers).none { t -> t.host == it.host } }
         if (targets.isEmpty()) return emptyMap()
         val out = HashMap<String, Int>()
         val pool = Executors.newFixedThreadPool(minOf(16, targets.size))

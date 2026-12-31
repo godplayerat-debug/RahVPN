@@ -2022,16 +2022,27 @@ internal sealed class MainForm : Form
 		try
 		{
 			var servers = await FenixNet.ServersAsync(System.Threading.CancellationToken.None);
-			if (servers.Count == 0) return;
 			var cur = FenixPlan.NormalizeCountry(Methods.FenixCountry);
-			fxCountry.Items.Clear();
-			fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.MozillaPick));
-			fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.FastestPick));
-			foreach (var c in FenixPlan.Countries(servers)) fxCountry.Items.Add(FenixPlan.CountryTitle(c.Cc, c.Name));
-			fxCountry.SelectedIndex = cur == FenixPlan.MozillaPick ? 0 : cur == FenixPlan.FastestPick ? 1
-				: Math.Max(0, 2 + FenixPlan.Countries(servers).FindIndex(c => c.Cc == cur));
+			var countries = FenixPlan.Countries(servers);
+			// axis2: rebuilding the combo is not a user pick — FenixCountryChanged must not fire
+			// (it persisted "fastest" when the saved country was absent from the fetched list),
+			// and a saved country absent from the list stays selectable (Android parity).
+			bool wasFx = optLoading; optLoading = true;
+			try
+			{
+				fxCountry.Items.Clear();
+				fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.MozillaPick));
+				fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.FastestPick));
+				foreach (var c in countries) fxCountry.Items.Add(FenixPlan.CountryTitle(c.Cc, c.Name));
+				if (cur.Length == 2 && countries.All(c => c.Cc != cur)) fxCountry.Items.Add(FenixPlan.CountryTitle(cur));
+				int ci = countries.FindIndex(c => c.Cc == cur);
+				fxCountry.SelectedIndex = cur == FenixPlan.MozillaPick ? 0 : cur == FenixPlan.FastestPick ? 1
+					: ci >= 0 ? 2 + ci : fxCountry.Items.Count - 1;
+			}
+			finally { optLoading = wasFx; }
+			if (servers.Count == 0) return;
 			fxCountriesLoaded = true; fxCountriesAt = DateTime.Now;
-			Log($"VPN فایرفاکس: فهرست کامل کشورها ({FenixPlan.Countries(servers).Count} کشور) تازه شد");
+			Log($"VPN فایرفاکس: فهرست کامل کشورها ({countries.Count} کشور) تازه شد");
 		}
 		catch { }
 		finally { fxCountriesLoading = false; }

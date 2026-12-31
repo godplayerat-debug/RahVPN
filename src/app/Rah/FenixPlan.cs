@@ -77,6 +77,9 @@ internal static class FenixPlan
 		{
 			if (B(c, "locked")) continue;
 			string cc = S(c, "code") ?? "", name = S(c, "name") ?? cc;
+			// axis2: "CatchAll Anycast" (code US, p.m1 host, old-version filter we ignore) is not a
+			// US location — keeping it can make Pick("US") exit outside the US if record order flips.
+			if (name.IndexOf("Anycast", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 			foreach (var city in Arr(c, "cities"))
 				foreach (var s in Arr(city, "servers"))
 				{
@@ -90,7 +93,7 @@ internal static class FenixPlan
 		return l;
 	}
 
-	// ───── انتخاب کشور: «پیشنهاد موزیلا» (ترتیب فهرست موزیلا) / «سریع‌ترین» (کمترین تأخیر اندازه‌گیری‌شده) / کد کشور ─────
+	// ───── انتخاب کشور: «پیشنهاد موزیلا» (سرور REC خود موزیلا) / «سریع‌ترین» (کمترین تأخیر) / کد کشور ─────
 	internal const string MozillaPick = "mozilla", FastestPick = "fastest";
 	/// <summary>مقدار ذخیره‌شدهٔ انتخاب کشور → شکل درستش (خالی/نامعتبر = پیشنهاد موزیلا).</summary>
 	internal static string NormalizeCountry(string v)
@@ -115,8 +118,9 @@ internal static class FenixPlan
 		var cc => (string.IsNullOrEmpty(name) ? cc : name) + " (" + cc + ")",
 	};
 	/// <summary>
-	/// سرور بر اساس انتخاب کشور؛ null = هیچ سروری نیست. پیشنهاد موزیلا = اولین سرور فهرست موزیلا؛
+	/// سرور بر اساس انتخاب کشور؛ null = هیچ سروری نیست. پیشنهاد موزیلا = سرور «Recommended» موزیلا (کد REC) اگر باشد، وگرنه اولین سرور؛
 	/// سریع‌ترین = کمترین تأخیر (latency: میزبان → میلی‌ثانیه؛ بدون اندازه‌گیری = پیشنهاد موزیلا)؛ کد کشور = اولین سرور آن کشور.
+	/// کشور ناموجود در فهرست آزاد هم به پیشنهاد موزیلا برمی‌گردد (رفتار فعلی، حالا REC به‌جای رکورد اول).
 	/// </summary>
 	internal static Server Pick(List<Server> l, string choice, IReadOnlyDictionary<string, int> latency = null)
 	{
@@ -128,7 +132,8 @@ internal static class FenixPlan
 			foreach (var s in l) if (latency.TryGetValue(s.Host, out var ms) && ms >= 0 && ms < bestMs) { best = s; bestMs = ms; }
 			if (best != null) return best;
 		}
-		return (choice.Length == 2 ? l.FirstOrDefault(s => s.Cc == choice) : null) ?? l[0];
+		return (choice.Length == 2 ? l.FirstOrDefault(s => s.Cc == choice) : null)
+			?? l.FirstOrDefault(s => s.Cc == "REC") ?? l[0];
 	}
 
 	/// <summary>بلیت پروکسی (JWT) از پاسخ /api/v1/fpn/token؛ null = نامعتبر.</summary>
