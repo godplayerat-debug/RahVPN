@@ -249,6 +249,36 @@ object WgConfigPlan {
         return client && marker
     }
 
+    /** Parsed OpenVPN client config (.ovpn server-list download). No OpenVPN engine in RahVPN
+     *  (xray/sing-box cannot speak it; Stealth/WG-TCP/IKEv2 need the official client): captured,
+     *  stored encrypted, handed to the official OpenVPN app — never misparsed as WireGuard. */
+    class OvpnConfig(val name: String, val remoteHost: String, val remotePort: Int, val proto: String,
+                     val authUserPass: Boolean, val hasCa: Boolean) {
+        val id: String get() = remoteHost.lowercase() + ":" + remotePort + "/" + proto
+    }
+    fun parseOvpn(text: String?, nameHint: String = ""): OvpnConfig? {
+        if (!looksOpenVpn(text)) return null
+        var host: String? = null; var port = 1194; var proto = "udp"; var auth = false; var ca = false
+        for (raw in text!!.removePrefix("\uFEFF").split('\n')) {
+            val line = raw.trim().trimEnd('\r'); val low = line.lowercase()
+            when {
+                low.startsWith("remote ") -> {
+                    val f = line.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                    if (f.size >= 2) host = f[1]
+                    if (f.size >= 3) f[2].toIntOrNull()?.takeIf { it in 1..65535 }?.let { port = it }
+                    if (f.size >= 4) proto = if (f[3].lowercase().startsWith("tcp")) "tcp" else "udp"
+                }
+                low.startsWith("proto ") -> proto = if (low.contains("tcp")) "tcp" else "udp"
+                low.startsWith("auth-user-pass") -> auth = true
+                low == "<ca>" -> ca = true
+            }
+        }
+        val h = host ?: return null
+        return OvpnConfig(cleanName(nameHint), h, port, proto, auth, ca)
+    }
+    fun ovpnSummary(c: OvpnConfig): String =
+        "openvpn ${c.remoteHost}:${c.remotePort}/${c.proto} auth=" + if (c.authUserPass) "userpass" else "cert"
+
     // ───── parse / validate ─────
     /**
      * Parse one .conf. Unknown keys are ignored (providers add their own), a repeated key in a section is a problem,

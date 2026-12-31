@@ -413,10 +413,15 @@ class OfficialSiteActivity : Activity() {
             State.log("${site.title}: " + OfficialSitePlan.captureLog("blob", cap.first, null, null,
                 OfficialSitePlan.hostOf(web.url)) + " chars=${cap.second.length}")
             if (WgConfigPlan.looksOpenVpn(cap.second)) {
-                lastFailedCapture = sig
-                State.log("${site.title}: wg blob openvpn-config rejected؛ به بخش WireGuard برمی‌گردم")
-                toast(OfficialSitePlan.openVpnMessage(site))
-                web.evaluateJavascript(OfficialSitePlan.WIREGUARD_SCROLL_JS, null)
+                lastImportedSig = sig
+                val app2 = applicationContext
+                Thread {
+                    val ov = synchronized(storeLock) { WgStore.addOvpn(app2, source, WgConfigPlan.Import(cap.second, cap.first, fetchedAtSec = System.currentTimeMillis() / 1000)) }
+                    ui.post {
+                        if (ov > 0) { State.log("${site.title}: ovpn saved total=$ov " + (WgConfigPlan.parseOvpn(cap.second, cap.first)?.let { WgConfigPlan.ovpnSummary(it) } ?: "")); toast(OfficialSitePlan.ovpnSavedMessage(site, ov)); showBanner(ov) }
+                        else toast(OfficialSitePlan.openVpnMessage(site))
+                    }
+                }.start()
                 return@evaluateJavascript
             }
             val parsed = WgConfigPlan.parse(cap.second, source, cap.first, "")
@@ -492,8 +497,11 @@ class OfficialSiteActivity : Activity() {
                             }
                             val text = String(out.toByteArray(), Charsets.UTF_8)
                             if (WgConfigPlan.looksOpenVpn(text)) {
-                                State.log("${site.title}: wg download openvpn-config rejected name='$fileName'")
-                                throw IllegalStateException(OfficialSitePlan.openVpnMessage(site))
+                                val ov = synchronized(storeLock) { WgStore.addOvpn(app, source, WgConfigPlan.Import(text, fileName, fetchedAtSec = System.currentTimeMillis() / 1000)) }
+                                if (ov <= 0) throw IllegalStateException(OfficialSitePlan.openVpnMessage(site))
+                                State.log("${site.title}: ovpn saved total=$ov " + (WgConfigPlan.parseOvpn(text, fileName)?.let { WgConfigPlan.ovpnSummary(it) } ?: ""))
+                                ok = true; okTotal = ov; msg = OfficialSitePlan.ovpnSavedMessage(site, ov)
+                                break
                             }
                             val imp = WgConfigPlan.Import(text, fileName, fetchedAtSec = System.currentTimeMillis() / 1000)
                             val parsed = WgConfigPlan.parse(text, source, fileName, "")

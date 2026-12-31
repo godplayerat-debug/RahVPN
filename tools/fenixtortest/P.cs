@@ -961,7 +961,12 @@ namespace Rah
 				&& WgConfig.BannerText(Pv, 2, 5).Contains("2 کانفیگ") && WgConfig.BannerText(Pv, 2, 5).Contains("باز هم دانلود")
 				&& WgConfig.ReturnButton.Contains("برگشت به RahVPN") && WgConfig.SiteSteps(Pv).Contains("پنجره بسته نمی‌شود")
 				&& WgConfig.SiteSteps(Pv).Contains("CA-FREE") && WgConfig.WireGuardScrollJs.Contains("wireguard configuration")
-				&& WgConfig.ImportedText(Pv, 3).Contains("باز هم دانلود"));
+				&& WgConfig.ImportedText(Pv, 3).Contains("باز هم دانلود")
+				&& WgConfig.ParseOvpn(ovpn, "ca-free-4.protonvpn.udp.ovpn").RemoteHost == "ca-free-4.protonvpn.udp.ovpn"
+				&& WgConfig.ParseOvpn(ovpn).Proto == "udp" && WgConfig.ParseOvpn(ovpn).AuthUserPass
+				&& WgConfig.ParseOvpn(ovpn.Replace("proto udp", "proto tcp-client")).Proto == "tcp"
+				&& WgConfig.ParseOvpn(pr) == null && WgConfig.OvpnSavedText(Pv, 2).Contains("OpenVPN")
+				&& WgConfig.OvpnSummary(WgConfig.ParseOvpn(ovpn)).Contains("/udp"));
 			Ok("wg capture log: five redacted fields, unknown = na",
 				WgConfig.CaptureLog("https", "x.conf", "text/plain", "200", "account.protonvpn.com")
 					== "wg capture path=https name='x.conf' mime='text/plain' code=200 host=account.protonvpn.com"

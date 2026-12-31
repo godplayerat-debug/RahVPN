@@ -184,6 +184,8 @@ object OfficialSitePlan {
     /** بنر کوچک بعد از اولین دانلود موفق؛ پنجره برای دانلود بیشتر باز می‌ماند. */
     fun bannerText(site: Site, addedThisWindow: Int, total: Int): String =
         "✓ $addedThisWindow کانفیگ ${site.title} دانلود و به راه اضافه شد (مجموع آماده: $total). می‌توانید باز هم دانلود کنید، یا برگردید."
+    fun ovpnSavedMessage(site: Site, total: Int): String =
+        "کانفیگ OpenVPN ${site.title} گرفته و ذخیره شد (مجموع OpenVPN: $total)؛ اتصال OpenVPN با برنامهٔ رسمی OpenVPN انجام می‌شود و نام کاربری/رمز OpenVPN حساب را همان‌جا می‌خواهد. برای اتصال داخل راه از بخش WireGuard configuration کانفیگ WireGuard بگیرید؛ پنجره باز می‌ماند و می‌توانید باز هم دانلود کنید"
     fun openVpnMessage(site: Site): String =
         "این دانلود کانفیگ OpenVPN بود، نه WireGuard (دکمه‌های Download فهرست سرورها) و اضافه نشد؛ در بخش WireGuard configuration سایت ${site.title} $CREATE_DOWNLOAD_HINT؛ پنجره باز می‌ماند"
     /** اسکرول به بخش WireGuard configuration (صفحهٔ Proton روی فهرست OpenVPN باز می‌شود)؛ فقط اسکرول. */

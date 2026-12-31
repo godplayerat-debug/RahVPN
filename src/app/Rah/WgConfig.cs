@@ -631,6 +631,35 @@ internal static class WgConfig
 		(imports ?? new Import[0]).Any(i => LooksOpenVpn(i.Text)) ? "openvpn-config"
 		: (imports ?? new Import[0]).Select(i => Parse(i.Text, s, i.Name)).Where(r => !r.Ok).Select(r => r.Problems.FirstOrDefault()).FirstOrDefault(p => p != null);
 
+	// ───── OpenVPN configs (Proton/Windscribe server-list downloads, .ovpn) ─────
+	/// <summary>Parsed OpenVPN client config: remote host/port, proto (udp/tcp), auth shape.
+	/// RahVPN has no OpenVPN engine (xray/sing-box cannot speak it; Proton Stealth/WireGuard-TCP and
+	/// IKEv2 likewise need the official client), so these configs are captured, stored encrypted and
+	/// handed to the official OpenVPN app for connection — never silently dropped or misparsed as WG.</summary>
+	internal sealed class OvpnConfig
+	{
+		internal string Name, RemoteHost, Proto; internal int RemotePort; internal bool AuthUserPass, HasCa;
+		internal string Id => (RemoteHost ?? "").ToLowerInvariant() + ":" + RemotePort + "/" + Proto;
+	}
+	internal static OvpnConfig ParseOvpn(string text, string nameHint = "")
+	{
+		if (!LooksOpenVpn(text)) return null;
+		var c = new OvpnConfig { Name = CleanName(nameHint), Proto = "udp", RemotePort = 1194 };
+		foreach (var raw in text.TrimStart('\uFEFF').Split('\n'))
+		{
+			string line = raw.Trim().TrimEnd('\r');
+			string low = line.ToLowerInvariant();
+			if (low.StartsWith("remote ")) { var f = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries); if (f.Length >= 2) c.RemoteHost = f[1]; if (f.Length >= 3 && int.TryParse(f[2], out int rp) && rp >= 1 && rp <= 65535) c.RemotePort = rp; if (f.Length >= 4) c.Proto = f[3].ToLowerInvariant().StartsWith("tcp") ? "tcp" : "udp"; }
+			else if (low.StartsWith("proto ")) c.Proto = low.Contains("tcp") ? "tcp" : "udp";
+			else if (low.StartsWith("auth-user-pass")) c.AuthUserPass = true;
+			else if (low == "<ca>") c.HasCa = true;
+		}
+		return string.IsNullOrEmpty(c.RemoteHost) ? null : c;
+	}
+	internal static string OvpnSavedText(Source s, int total) =>
+		s.Title + ": کانفیگ OpenVPN گرفته و ذخیره شد (مجموع OpenVPN: " + total + ")؛ اتصال OpenVPN با برنامهٔ رسمی OpenVPN انجام می‌شود و نام کاربری/رمز OpenVPN حساب " + s.Title + " را همان‌جا می‌خواهد. برای اتصال داخل RahVPN از بخش WireGuard configuration کانفیگ WireGuard بگیرید؛ پنجره باز می‌ماند و می‌توانید باز هم دانلود کنید";
+	internal static string OvpnSummary(OvpnConfig c) => "openvpn " + c.RemoteHost + ":" + c.RemotePort + "/" + c.Proto + " auth=" + (c.AuthUserPass ? "userpass" : "cert");
+
 	// ───── redaction / log summary ─────
 	static readonly Regex SecretLine = new(@"(?im)^(\s*(?:PrivateKey|PresharedKey|Password|Token|Secret)\s*=\s*).*$", RegexOptions.CultureInvariant);
 	static readonly Regex SecretJson = new(@"(?i)(""(?:secretKey|privateKey|preSharedKey|presharedKey|password|token)""\s*:\s*"")[^""]*("")", RegexOptions.CultureInvariant);

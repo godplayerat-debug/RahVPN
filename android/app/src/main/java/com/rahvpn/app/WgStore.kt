@@ -54,6 +54,19 @@ object WgStore {
     fun addImportsDetailed(ctx: Context, source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>): Int =
         addImports(SecureStore(ctx), source, imports)
 
+    // ── OpenVPN config store (same encrypted blob format, separate key per source) ──
+    private fun ovpnKey(source: WgConfigPlan.Source) = "wg." + source.id + ".ovpn"
+    fun addOvpn(ctx: Context, source: WgConfigPlan.Source, imp: WgConfigPlan.Import): Int {
+        val parsed = WgConfigPlan.parseOvpn(imp.text, imp.name) ?: return -1
+        val store = SecureStore(ctx)
+        val old = decodeImportsOrNull(store.get(ovpnKey(source))) ?: emptyList()
+        val list = old.filter { WgConfigPlan.parseOvpn(it.text, it.name)?.id != parsed.id } + imp
+        store.put(ovpnKey(source), encodeImports(list))
+        return list.size
+    }
+    fun ovpnCount(ctx: Context, source: WgConfigPlan.Source): Int =
+        (decodeImportsOrNull(SecureStore(ctx).get(ovpnKey(source))) ?: emptyList()).size
+
     /** Every usable stored config for [source], in stored order. Empty = nothing imported/fetched yet. */
     fun configs(ctx: Context, source: WgConfigPlan.Source): List<WgConfigPlan.Config> =
         configs(SecureStore(ctx), source)

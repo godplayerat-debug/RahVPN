@@ -56,6 +56,12 @@ class WgConfigPlanTest {
         assertFalse(WgConfigPlan.looksOpenVpn(conf()))
         assertFalse(WgConfigPlan.looksOpenVpn("client\n"))
         assertFalse(WgConfigPlan.looksOpenVpn(null))
+        val oc = WgConfigPlan.parseOvpn(ovpn, "ca-free-4.protonvpn.udp.ovpn")!!
+        assertEquals("ca-free-4.protonvpn.udp.ovpn", oc.remoteHost)
+        assertEquals("udp", oc.proto); assertTrue(oc.authUserPass)
+        assertEquals("tcp", WgConfigPlan.parseOvpn(ovpn.replace("proto udp", "proto tcp-client"))!!.proto)
+        assertNull(WgConfigPlan.parseOvpn(conf()))
+        assertTrue(WgConfigPlan.ovpnSummary(oc).contains("/udp"))
     }
 
     @Test fun parseWindscribeLike() {

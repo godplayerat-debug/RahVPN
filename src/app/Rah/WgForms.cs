@@ -294,6 +294,14 @@ internal sealed class WgSiteForm : Form
 		try
 		{
 			var imp = new WgConfig.Import(text, name, fetchedAtSec: WgStore.Now);
+			if (WgConfig.LooksOpenVpn(text))
+			{
+				int ov = WgStore.AddOvpn(src, imp);
+				string oline = ov > 0 ? WgConfig.OvpnSavedText(src, ov) : WgConfig.OpenVpnText(src);
+				Say(oline); log?.Invoke(oline + " " + (WgConfig.ParseOvpn(text, name) is WgConfig.OvpnConfig oc ? WgConfig.OvpnSummary(oc) : ""));
+				if (ov > 0) { _added++; bannerText.Text = WgConfig.BannerText(src, _added, ov); banner.Visible = true; }
+				return;
+			}
 			int n = WgStore.Add(src, new[] { imp });
 			string line = WgConfig.ImportedText(src, n, n == -1 ? WgConfig.FirstProblem(src, new[] { imp }) : null);
 			Say(line); log?.Invoke(line); imported?.Invoke(n, line);

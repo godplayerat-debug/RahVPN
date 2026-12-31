@@ -2547,6 +2547,12 @@
    "file": "wg",
    "find": "می‌توانید باز هم دانلود کنید، یا برگردید.",
    "replace": "برگردید."
+  },
+  {
+   "name": "wg-ovpn-proto-always-udp",
+   "file": "wg",
+   "find": "else if (low.StartsWith(\"proto \")) c.Proto = low.Contains(\"tcp\") ? \"tcp\" : \"udp\";",
+   "replace": "else if (low.StartsWith(\"proto \")) c.Proto = \"udp\";"
   }
  ]
 }

@@ -64,6 +64,36 @@ internal static class WgStore
 		}
 	}
 
+	// ───── OpenVPN config store (same DPAPI blob format, separate file per source) ─────
+	static string OvpnFileOf(WgConfig.Source s) => Path.Combine(Dir, s.Id + "-ovpn.bin");
+	internal static List<WgConfig.Import> LoadOvpnImports(WgConfig.Source s)
+	{
+		try
+		{
+			lock (fileLock)
+			{
+				if (!File.Exists(OvpnFileOf(s))) return new List<WgConfig.Import>();
+				return WgConfig.DecodeImports(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(OvpnFileOf(s)), Entropy, DataProtectionScope.CurrentUser)));
+			}
+		}
+		catch { return new List<WgConfig.Import>(); }
+	}
+	/// <summary>Store one OpenVPN download (multi-download: same remote replaces, others accumulate). Returns total stored, -1 = not a usable .ovpn.</summary>
+	internal static int AddOvpn(WgConfig.Source s, WgConfig.Import imp)
+	{
+		var parsed = WgConfig.ParseOvpn(imp.Text, imp.Name);
+		if (parsed == null) return -1;
+		lock (fileLock)
+		{
+			var list = LoadOvpnImports(s).Where(i => WgConfig.ParseOvpn(i.Text, i.Name)?.Id != parsed.Id).ToList();
+			list.Add(imp);
+			Directory.CreateDirectory(Dir);
+			File.WriteAllBytes(OvpnFileOf(s), ProtectedData.Protect(Encoding.UTF8.GetBytes(WgConfig.EncodeImports(list)), Entropy, DataProtectionScope.CurrentUser));
+			return list.Count;
+		}
+	}
+	internal static int OvpnCount(WgConfig.Source s) => LoadOvpnImports(s).Count;
+
 	/// <summary>
 	/// Merge a batch into the stored set (a file / pasted text / one download from the official generator): the same server keeps the newest
 	/// fetch, so a rotated key replaces the old one. Unusable texts are dropped, never repaired. Returns how many usable configs are now
