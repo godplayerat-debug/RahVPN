@@ -22,6 +22,9 @@ object WgConfigPlan {
     /** MTU when the config has none (GhostPlan/BpbWarp use 1280: safe on filtered/encapsulated paths). */
     const val DEFAULT_MTU = 1280
     const val DEFAULT_KEEPALIVE = 25
+    /** field1 stability: floor — provider keepalive 0 let the NAT mapping die in 10-40 min. */
+    const val MIN_KEEPALIVE = 15
+    fun keepAlive(sec: Int?): Int = maxOf(MIN_KEEPALIVE, sec ?: DEFAULT_KEEPALIVE)
     /** Country pick values, same as GhostPlan: "" = auto, "FAST" = fastest anywhere, else a country code. */
     const val AUTO_PICK = ""
     const val FASTEST_PICK = "FAST"
@@ -452,7 +455,7 @@ object WgConfigPlan {
             "{\"publicKey\":" + j(p.publicKey) +
                 (if (p.presharedKey != null) ",\"preSharedKey\":" + j(p.presharedKey) else "") +
                 ",\"endpoint\":" + j(p.endpointHost + ":" + p.endpointPort) +
-                ",\"keepAlive\":" + (p.keepAliveSec ?: DEFAULT_KEEPALIVE) + "}"
+                ",\"keepAlive\":" + keepAlive(p.keepAliveSec) + "}"
         }
         val outbound = "{\"protocol\":\"wireguard\",\"tag\":" + j(tag) + ",\"settings\":{\"secretKey\":" + j(c.privateKey) +
             ",\"address\":[" + c.addresses.joinToString(",") { j(it) } + "]" +

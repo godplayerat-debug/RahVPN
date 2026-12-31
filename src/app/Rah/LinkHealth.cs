@@ -162,7 +162,9 @@ internal sealed class LinkHealth
 	{
 		bool active = Math.Max(rxWin, txWin) >= AliveBytes;
 		rxWin = txWin = 0;
-		if (active) lastTraffic = now; // 0.13.0-test2: no automatic action while data still passes the tunnel
+		// field1 stability: TUN traffic includes Iran-direct; once the override budget is spent it must stop
+		// pushing the outage clock, or Quiet() never grows and restart/reconnect never fire (dead 10-40 min).
+		if (active && overrides < MaxActiveOverrides) lastTraffic = now;
 		if (ok)
 		{
 			bool was = noData;

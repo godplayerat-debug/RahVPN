@@ -1518,6 +1518,39 @@ namespace Rah { static class P {
 			Ok("wiring: a data-check failure forgets saved endpoints only on the second strike; a success forgives + records the win",
 				e2.Contains("if (CacheStrikes.Shared.Hit(c.Name, uplink, RouteCuts.Now)) _ = Task.Run(() => { var m = ForgetScanCache(c, uplink);") && e2.Contains("CacheStrikes.Shared.Ok(cand.Name, NetWatch.UplinkId);")
 				&& e2.Contains("if (!gate.KeptWithoutData) RecordWin(NetWatch.UplinkId, cand.Name);") && m2.Contains("if (n != null && !CacheStrikes.Shared.Hit(n, connUplink, RouteCuts.Now))"));
+			// field1 stability escalation ladder: stage1 restart once, expired creds skip it, stage2 race, backoff caps, never terminal
+			Ok("escalation: first failure restarts once; expired creds or a failed restart go straight to a fresh race",
+				EscalationPlan.Next(0, false) == EscalationPlan.Stage.RestartOnce
+				&& EscalationPlan.Next(0, true) == EscalationPlan.Stage.FreshRace
+				&& EscalationPlan.Next(1, false) == EscalationPlan.Stage.FreshRace
+				&& EscalationPlan.Next(9, false) == EscalationPlan.Stage.FreshRace);
+			Ok("escalation: backoff 2/4/8/15/30/60 then 60 for ever; keep trying while wanted and not cancelled",
+				EscalationPlan.BackoffMs(0) == 2000 && EscalationPlan.BackoffMs(1) == 4000 && EscalationPlan.BackoffMs(2) == 8000
+				&& EscalationPlan.BackoffMs(3) == 15000 && EscalationPlan.BackoffMs(4) == 30000 && EscalationPlan.BackoffMs(5) == 60000
+				&& EscalationPlan.BackoffMs(100) == 60000 && EscalationPlan.KeepTrying(true, false)
+				&& !EscalationPlan.KeepTrying(false, false) && !EscalationPlan.KeepTrying(true, true));
+			{
+				// REPRO field1: Iran-direct TUN traffic kept pushing the outage clock; restart/reconnect never fired
+				var lh2 = new LinkHealth(); lh2.Begin(false, TimeSpan.Zero);
+				LinkHealth.Act act = LinkHealth.Act.None; double actAt = -1;
+				for (double t = 0; t <= 240; t += 5)
+				{
+					lh2.Traffic(256 * 1024, 0, 5);
+					act = lh2.Probe(false, TimeSpan.FromSeconds(t), true);
+					if (act == LinkHealth.Act.RestartEngine || act == LinkHealth.Act.Reconnect) { actAt = t; break; }
+				}
+				Ok("REPRO field1: constant TUN (Iran-direct) traffic cannot suppress the watchdog for ever — an action fires",
+					actAt >= 0 && actAt <= 180, act + " at " + actAt);
+			}
+			Ok("wiring field1: stage-2 race under blocker, never-give-up loop, candidate-owned Fenix renewal, probe hard deadline",
+				m2.Contains("EscalationPlan.Next(holdFailures, tunnel.Active?.CredsExpired ?? false) == EscalationPlan.Stage.FreshRace")
+				&& m2.Contains("AutoReconnect(cut ? \"مسیر خارج قطع بود\" : \"تونل داده رد نمی‌کرد\", underBlocker: true)")
+				&& m2.Contains("for (int attempt = 0; EscalationPlan.KeepTrying(wantConnected, ct.IsCancellationRequested); attempt++)")
+				&& e2.Contains("void StartFenixRenewal(FenixPlan.Server srv, string pass, string cfg)")
+				&& e2.Contains("fenixCts = new CancellationTokenSource()")
+				&& !e2.Contains("_ = Task.Run(() => FenixRenewLoop(srv, pass, cfg, ct));\n\t			return true;")
+				&& e2.Contains("keepBlocker && singBox != null && !singBox.Exited")
+				&& e2.Contains("if (UnderBlocker) log.Report(\"kill switch مرحلهٔ ۲:"));
 			Ok("wiring: stall → RecoverEngine(stall: true) (TUN kept); a stall over the cap keeps the tunnel and watches",
 				m2.Contains("ثانیه بی‌داده\", stall: true); }") && m2.Contains("if (stall && o == EngineRecovery.Outcome.CapReached && !rec.TunDown)"));
 		}

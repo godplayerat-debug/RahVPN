@@ -244,6 +244,11 @@ class WgConfigPlanTest {
         val plainOut = WgConfigPlan.xrayOutbound(plain, "wg")!!
         assertFalse(plainOut.contains("preSharedKey")); assertTrue(plainOut.contains("\"mtu\":1420"))
         assertTrue(plainOut.contains("\"keepAlive\":25"))
+        // field1: keepalive floor 15 — provider 0 cannot let the NAT mapping die in 10-40 min
+        assertEquals(15, WgConfigPlan.keepAlive(0)); assertEquals(15, WgConfigPlan.keepAlive(5))
+        assertEquals(25, WgConfigPlan.keepAlive(25)); assertEquals(25, WgConfigPlan.keepAlive(null))
+        val zero = ok(conf().replace("PersistentKeepalive = 25", "PersistentKeepalive = 0"), name = "DE")
+        assertTrue(WgConfigPlan.xrayOutbound(zero, "wg")!!.contains("\"keepAlive\":15"))
         // dialed through the intermediate method's SOCKS port
         val via = WgConfigPlan.xrayOutbound(c, "windscribe", uplinkPort = 10890)!!
         assertTrue(via.startsWith("{\"proxySettings\":{\"tag\":\"uplink\",\"transportLayer\":true},\"protocol\":\"wireguard\""))

@@ -107,6 +107,13 @@ class ModeUiPlanTest {
         // مقدار نامعتبر = پیشنهاد موزیلا، بدون گزینهٔ اضافه
         val bad = ModeUiPlan.fenixCountryOptions("junk!") { it }
         assertEquals(2 + ModeUiPlan.FENIX_COUNTRIES.size, bad.size)
+        // field1: full Mozilla list when known — never truncated to the hardcoded 17
+        val known = listOf("US", "DE", "JP", "BR", "ZA", "IN", "KR", "MX", "AR", "CL", "CO", "PE", "PH", "ID", "MY", "SG", "TH", "VN", "TR", "PL")
+        val full = ModeUiPlan.fenixCountryOptions("DE", known) { it }
+        assertEquals(2 + known.size, full.size)
+        assertTrue(full.any { it.id == "BR" } && full.any { it.id == "ZA" })
+        // saved pick outside the known list is kept
+        assertTrue(ModeUiPlan.fenixCountryOptions("NZ", known) { it }.any { it.id == "NZ" })
     }
 
     @Test fun ghostCountryOptionsKeepSavedPick() {

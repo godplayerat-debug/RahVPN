@@ -256,15 +256,42 @@ class RahVpnService : VpnService() {
         // مرگ پایدار داده/موتور خودش دوباره مسابقه می‌دهد (Plan.autoReconnect: حداکثر ۳ تلاش، فاصلهٔ ۶۰ ثانیه)؛
         // کاربر لازم نیست دستی قطع/وصل کند. اتصال سالمِ بالای ۱۰ دقیقه بودجه را تازه می‌کند.
         var dead = 0; var dropNoted = false; var dropAt = 0L; var deadEngine = 0
-        val connectedAt = System.currentTimeMillis(); var budgetReset = false
+        var lastBudgetReset = System.currentTimeMillis()
+        var lastStats = try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null }
+        var idleCycles = 0; var proofFails = 0
         while (my == gen) {
             Thread.sleep(5000)
             // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
             if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
             if (my != gen) return
-            if (!budgetReset && System.currentTimeMillis() - connectedAt > 600_000) { budgetReset = true; autoAttempts = 0 }
-            // پروب داده همان اثبات TUN است (fetch واقعی از شبکهٔ VPN)، نه فقط SOCKS موتور
-            val okData = probeTunnel(w, split, 4000) != null
+            // field1 stability: budget refills after every healthy 10 min (was once per connection, then terminal)
+            if (dead == 0 && System.currentTimeMillis() - lastBudgetReset > 600_000) { lastBudgetReset = System.currentTimeMillis(); autoAttempts = 0 }
+            // field1 stability: in-tunnel proof — SOCKS trace bypasses TUN/hev/SplitProxy and stayed green while
+            // the user path was dead. TUN rx traffic must move; after ~30 s idle a system probe is triggered
+            // through the TUN and its traffic must move the hev counters (2 failed proofs = no data).
+            val statsNow = try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null }
+            if (Plan.tunTrafficMoved(lastStats, statsNow)) { idleCycles = 0; proofFails = 0 } else idleCycles++
+            lastStats = statsNow
+            if (statsNow != null && idleCycles >= Escalation.PROOF_IDLE_CYCLES && proofFails < 2) {
+                val before = statsNow
+                try {
+                    val cm = getSystemService(ConnectivityManager::class.java)
+                    @Suppress("DEPRECATION")
+                    cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+                        ?.let { cm.reportNetworkConnectivity(it, false) }
+                } catch (_: Exception) { }
+                var moved = false; val proofEnd = System.currentTimeMillis() + 3000
+                while (my == gen && System.currentTimeMillis() < proofEnd) {
+                    Thread.sleep(500)
+                    val after = try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null }
+                    if (Plan.tunTrafficMoved(before, after)) { moved = true; lastStats = after; break }
+                }
+                if (moved) { idleCycles = 0; proofFails = 0 } else {
+                    proofFails++; idleCycles = 0
+                    State.log("نگهبان: ترافیک TUN حرکت نکرد (اثبات $proofFails از ۲) — مسیر کاربر بررسی می‌شود، نه فقط SOCKS موتور")
+                }
+            }
+            val okData = Escalation.watchdogDataOk(probeTunnel(w, split, 4000) != null, proxy?.alive ?: true, proofFails)
             if (my != gen) return
             // قطع فقط با دو بررسی پیاپیِ «موتور مرده + داده رد نمی‌شود»؛ یک نمونهٔ لحظه‌ای اتصال سالم را نمی‌بندد
             deadEngine = Plan.deadEngineStreak(deadEngine, w.engineAlive, okData)

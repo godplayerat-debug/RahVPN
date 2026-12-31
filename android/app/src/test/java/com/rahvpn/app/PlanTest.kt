@@ -9,6 +9,21 @@ import org.junit.Test
 class PlanTest {
     private fun names(m: Mode, v6: Boolean = false, o: MethodOpts = MethodOpts()) = Plan.specs(m, v6, null, o).map { it.name }
 
+    @Test fun escalationLadder() {
+        assertEquals(Escalation.Stage.RestartOnce, Escalation.next(0, false))
+        assertEquals(Escalation.Stage.FreshRace, Escalation.next(0, true))   // expired creds: no same-config restart
+        assertEquals(Escalation.Stage.FreshRace, Escalation.next(1, false))
+        assertEquals(2000L, Escalation.backoffMs(0)); assertEquals(60000L, Escalation.backoffMs(5))
+        assertEquals(60000L, Escalation.backoffMs(100))
+        assertTrue(Escalation.keepTrying(true, false)); assertFalse(Escalation.keepTrying(false, false))
+        // watchdog: SOCKS green alone is not data when the TUN proof failed twice or the split proxy is dead
+        assertTrue(Escalation.watchdogDataOk(true, true, 0))
+        assertTrue(Escalation.watchdogDataOk(true, true, 1))
+        assertFalse(Escalation.watchdogDataOk(true, true, 2))
+        assertFalse(Escalation.watchdogDataOk(true, false, 0))
+        assertFalse(Escalation.watchdogDataOk(false, true, 0))
+    }
+
     @Test fun modeIndicesStable() {
         // smoke.sh و تنظیمات ذخیره‌شده اندیس‌ها را نگه می‌دارند؛ حالت تازه فقط به آخر
         assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora"), Mode.values().map { it.name })

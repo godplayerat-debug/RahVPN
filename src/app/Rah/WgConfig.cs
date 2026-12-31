@@ -29,6 +29,9 @@ internal static class WgConfig
 	/// <summary>MTU when the config has none (GhostPlan/BpbWarp use 1280: safe on filtered/encapsulated paths).</summary>
 	internal const int DefaultMtu = 1280;
 	internal const int DefaultKeepAlive = 25;
+	/// <summary>field1 stability: floor for PersistentKeepalive — a provider config with 0 (or tiny) let the NAT mapping die in 10-40 min; xray keepAlive is floored at 15 s.</summary>
+	internal const int MinKeepAlive = 15;
+	internal static int KeepAlive(int? sec) => Math.Max(MinKeepAlive, sec ?? DefaultKeepAlive);
 	/// <summary>Country pick values, same as GhostPlan: "" = auto, "FAST" = fastest anywhere, else a country code.</summary>
 	internal const string AutoPick = "", FastestPick = "FAST";
 	/// <summary>Warm backups after the pick (FreeConfig.Backups idea): the engine tries 1 + Backups configs in order.</summary>
@@ -609,7 +612,7 @@ internal static class WgConfig
 			string h = i == 0 && host0 != null ? host0 : p.EndpointHost;
 			string ep = IsIpv6(h) ? "[" + h + "]:" + p.EndpointPort : h + ":" + p.EndpointPort;
 			return "{\"publicKey\":" + J(p.PublicKey) + (p.PresharedKey != null ? ",\"preSharedKey\":" + J(p.PresharedKey) : "")
-				+ ",\"endpoint\":" + J(ep) + ",\"keepAlive\":" + (p.KeepAliveSec ?? DefaultKeepAlive) + "}";
+				+ ",\"endpoint\":" + J(ep) + ",\"keepAlive\":" + KeepAlive(p.KeepAliveSec) + "}";
 		}));
 		string outbound = "{\"protocol\":\"wireguard\",\"tag\":" + J(tag) + ",\"settings\":{\"secretKey\":" + J(c.PrivateKey)
 			+ ",\"address\":[" + string.Join(",", c.Addresses.Select(J)) + "]"

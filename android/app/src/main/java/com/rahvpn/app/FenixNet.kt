@@ -253,7 +253,12 @@ object FenixNet {
      * Null on failure, with [lastErrorCode]/[lastError] set; [lastTitle] names the picked server.
      * Contains the proxy pass: hand it to the engine, never to a log. Blocking network work.
      */
-    fun xrayConfigOrNull(ctx: Context, port: Int = PORT, countryOverride: String? = null): String? {
+    fun xrayConfigOrNull(ctx: Context, port: Int = PORT, countryOverride: String? = null): String? =
+        xrayConfigWithExpiry(ctx, port, countryOverride)?.first
+
+    /** field1 stability: config + ITS pass expiry together — a shared lastPassExpiry let another candidate's
+     *  build/renewal move this candidate's renewal clock (pass expired under a live tunnel). */
+    fun xrayConfigWithExpiry(ctx: Context, port: Int = PORT, countryOverride: String? = null): Pair<String, Long?>? {
         lastErrorCode = null; lastError = null
         val pass = pass(ctx, null) ?: return null
         lastPassExpiry = FenixPlan.expiry(pass)
@@ -265,8 +270,14 @@ object FenixNet {
         val latency = if (pick == FenixPlan.FASTEST_PICK) latencies(servers) else null
         val sv = FenixPlan.pick(servers, pick, latency) ?: run { fail(FenixPlan.NO_SERVER); return null }
         lastTitle = "Firefox VPN " + sv.name + " (" + sv.cc + ")"
-        return FenixPlan.xrayConfig(sv, pass, port)
+        return FenixPlan.xrayConfig(sv, pass, port) to FenixPlan.expiry(pass)
     }
+
+    /** Full Mozilla country codes known so far (cached server list, no network): the UI list is never truncated
+     *  to the hardcoded fallback once a list was ever fetched. Empty = cold start, fallback applies. */
+    fun knownCountries(ctx: Context): List<String> = try {
+        FenixPlan.countries(FenixPlan.parseServers(App.prefs(ctx).getString(KEY_SERVER_CACHE, null))).map { it.cc }
+    } catch (_: Exception) { emptyList() }
 
     /** Fastly servers from Firefox's Remote Settings (cached copy when the fetch fails). */
     fun servers(ctx: Context): List<FenixPlan.Server> {

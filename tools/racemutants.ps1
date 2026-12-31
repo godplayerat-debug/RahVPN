@@ -43,6 +43,17 @@ $mutants = [ordered]@{
   'tunfix-mf-no-demote' = @('mf', 'if (o == EngineRecovery.Outcome.TunDown) Tunnel.DemoteAfterDataFail(a, Tunnel.LastRaceSize > 1, NetWatch.UplinkId, log);', '')
   'tunfix-eng-no-v4-bypass' = @('eng', 'c.V4Bypass()); // 0.13.0-tunfix', 'null); // 0.13.0-tunfix')
   'tunfix-eng-v4-bypass-no-bpb' = @('eng', 'all.Add(SingBoxConfig.EngineV4Bypass(a, eps));', 'all.Add(SingBoxConfig.EngineV4Bypass(a, null));')
+  # field1 stability escalation ladder + watchdog traffic override + blocker race + candidate-owned Fenix renewal
+  'esc-restart-forever' = @('rec', '=> failures <= 0 && !credsExpired ? Stage.RestartOnce : Stage.FreshRace;', '=> Stage.RestartOnce;')
+  'esc-expired-restarted' = @('rec', 'failures <= 0 && !credsExpired', 'failures <= 0')
+  'esc-backoff-flat' = @('rec', 'int[] steps = { 2000, 4000, 8000, 15000, 30000, 60000 };', 'int[] steps = { 2000, 2000, 2000, 2000, 2000, 2000 };')
+  'esc-gives-up' = @('rec', 'internal static bool KeepTrying(bool wantConnected, bool cancelled) => wantConnected && !cancelled;', 'internal static bool KeepTrying(bool wantConnected, bool cancelled) => false;')
+  'lh-traffic-suppresses-forever' = @('lh', 'if (active && overrides < MaxActiveOverrides) lastTraffic = now;', 'if (active) lastTraffic = now;')
+  'mf-no-stage2-race' = @('mf', 'AutoReconnect(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد", underBlocker: true);', 'RecoverEngine(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد", stall: true);')
+  'mf-autoreconnect-terminal' = @('mf', 'for (int attempt = 0; EscalationPlan.KeepTrying(wantConnected, ct.IsCancellationRequested); attempt++)', 'for (int attempt = 0; attempt < 6 && wantConnected; attempt++)')
+  'eng-fenix-renewal-race-token' = @('eng', 'fenixCts = new CancellationTokenSource();', 'fenixCts = null;')
+  'eng-blocker-not-kept' = @('eng', 'if (keepBlocker && singBox != null && !singBox.Exited)', 'if (false && keepBlocker && singBox != null && !singBox.Exited)')
+  'eng-race-cleans-blocker' = @('eng', 'if (UnderBlocker) log.Report("kill switch مرحلهٔ ۲:', 'if (false) log.Report("kill switch مرحلهٔ ۲:')
   'first-connected-wins' = @('judge', 'if (finalists == null || finalists.Count == 0) return null;', 'if (finalists == null || finalists.Count == 0) return null; return finalists.OrderBy(e => e.ConnectedAt).First();')
   # 0.13.0-test2: quick scan = first good method wins (Phase1End returns first); the old quick-path clamps were unreachable and are gone, so
   # 'phase1-ends-at-first-connect', 'no-phase1-cap', 'phase1-past-hard-cap' and 'conntime-quick-floor-missing' are retired; replaced by the old waits coming back

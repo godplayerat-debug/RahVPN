@@ -119,6 +119,46 @@ object FreeConfigPlan {
         return out
     }
 
+    /** سقف اندازهٔ بدنهٔ یک فهرست (TGParse mixed حدود ۲٫۵MB base64 است؛ بزرگ‌تر از این فهرست کانفیگ نیست). */
+    const val MAX_LIST_BYTES = 3_000_000
+    fun listSizeOk(bytes: Int): Boolean = bytes in 1..MAX_LIST_BYTES
+
+    /**
+     * منابع سراسری اضافه فقط برای «خودکار» (کشور انتخاب‌شده فهرست خودش را دارد): اشتراک‌های عمومی، ساده یا base64،
+     * فقط vless/trojan/vmess/ss خوانده می‌شود. Epodonios Sub1 (حالا Ebylavista/v2ray-configs، GPL-3.0) و
+     * Surfboardv2ray/TGParse splitted/mixed (base64، روزانه تازه؛ بدون فایل مجوز — مثل فهرست کشورها هنگام اجرا گرفته می‌شود، داخل برنامه نیست).
+     */
+    val GLOBAL_SOURCES: List<Pair<String, List<String>>> = listOf(
+        "global-epodonios" to listOf(
+            "https://raw.githubusercontent.com/Ebylavista/v2ray-configs/main/Sub1.txt",
+            "https://cdn.jsdelivr.net/gh/Ebylavista/v2ray-configs@main/Sub1.txt",
+            "https://fastly.jsdelivr.net/gh/Ebylavista/v2ray-configs@main/Sub1.txt"),
+        "global-tgparse" to listOf(
+            "https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/mixed",
+            "https://cdn.jsdelivr.net/gh/Surfboardv2ray/TGParse@main/splitted/mixed",
+            "https://fastly.jsdelivr.net/gh/Surfboardv2ray/TGParse@main/splitted/mixed"))
+
+    /** وزن استخر خودکار: ۳ کشوری : ۱ سراسری (داخل هر طرف نوبت‌گردان، حذف تکراری کلید+host:port بین دو طرف). */
+    fun mergeWeighted(country: List<List<Link>>, global: List<List<Link>>, cap: Int = POOL_CAP): List<Link> {
+        val a = interleave(country, Int.MAX_VALUE); val b = interleave(global, Int.MAX_VALUE)
+        val out = ArrayList<Link>(); val seen = HashSet<String>(); val seenHostPort = HashSet<String>()
+        var ia = 0; var ib = 0
+        fun take(src: List<Link>, fromB: Boolean): Boolean {
+            while ((if (fromB) ib else ia) < src.size) {
+                val l = if (fromB) src[ib++] else src[ia++]
+                if (seen.add(l.key) && seenHostPort.add(l.host.lowercase() + ":" + l.port)) { out.add(l); return true }
+            }
+            return false
+        }
+        while (out.size < cap && (ia < a.size || ib < b.size)) {
+            var any = false
+            repeat(3) { if (out.size < cap) any = take(a, false) || any }
+            if (out.size < cap) any = take(b, true) || any
+            if (!any) break
+        }
+        return out
+    }
+
     /** نشانی‌های دانلود یک فایل به ترتیب: raw GitHub، بعد آینه‌های jsDelivr (raw در ایران اغلب فیلتر است). */
     fun urls(file: String) = listOf(
         "https://raw.githubusercontent.com/$REPO/$BRANCH/Countries/$file.txt",

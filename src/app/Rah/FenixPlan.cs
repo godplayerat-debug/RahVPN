@@ -21,6 +21,8 @@ internal static class FenixPlan
 	internal const string Guardian = "https://vpn.mozilla.org";
 	internal const string ServerList = "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records";
 	internal const string CountryKey = "fenix.country";
+	/// <summary>Country list refresh age (min): showing the section again after this refetches the full Mozilla list.</summary>
+	internal const int CountriesFreshMin = 10;
 
 	/// <summary>هشدار پیش از ثبت‌نام/ورود (درخواست مالک).</summary>
 	internal const string SignInWarning =

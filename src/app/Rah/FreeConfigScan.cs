@@ -51,35 +51,38 @@ internal static class FreeConfigScan
 	/// One Countries/ file: a fresh cache (&lt; CacheFresh) at once (refreshed in the background); otherwise raw GitHub, then the jsDelivr mirror
 	/// after MirrorStaggerMs (raced), first body with a link wins, cached; nothing within timeoutMs → the cache of any age.
 	/// </summary>
-	internal static async Task<(string Text, string Source)> FetchAsync(Io io, string file, int timeoutMs, CancellationToken ct)
+	internal static Task<(string Text, string Source)> FetchAsync(Io io, string file, int timeoutMs, CancellationToken ct)
+		=> FetchUrlsAsync(io, file, FreeConfig.Urls(file), timeoutMs, ct);
+
+	/// <summary>Same fetch/cache for a global source (its own cache file + mirror URLs).</summary>
+	internal static async Task<(string Text, string Source)> FetchUrlsAsync(Io io, string file, string[] urls, int timeoutMs, CancellationToken ct)
 	{
 		var cf = CacheFile(io.Dir, file);
 		string cached = null; long age = long.MaxValue;
 		try { if (File.Exists(cf)) { cached = File.ReadAllText(cf); age = io.Now() - new DateTimeOffset(File.GetLastWriteTimeUtc(cf)).ToUnixTimeSeconds(); } } catch { }
-		bool usable(string t) => t != null && FreeConfig.ParseAll(t).Count > 0;
+		bool usable(string t) => t != null && FreeConfig.ListSizeOk(System.Text.Encoding.UTF8.GetByteCount(t)) && FreeConfig.ParseAll(t).Count > 0;
 		if (usable(cached) && age >= 0 && age < (long)FreeConfig.CacheFresh.TotalSeconds)
 		{
-			_ = Task.Run(async () => { try { var t = await Race(io, file, 15000, CancellationToken.None).ConfigureAwait(false); if (usable(t)) Save(cf, t); } catch { } });
+			_ = Task.Run(async () => { try { var t = await Race(io, urls, 15000, CancellationToken.None).ConfigureAwait(false); if (usable(t)) Save(cf, t); } catch { } });
 			return (cached, "cache");
 		}
 		string got = null;
 		// 0.12.0-free-route (field log 2026-12-22, AE / GR with no cache: E130 after the 2.1 s fetch of a 10 s scan): no cache → NoCacheFetchMs at least
 		bool none = !usable(cached);
-		Task<string> net = Race(io, file, none ? Math.Max(timeoutMs, FreeConfig.NoCacheFetchMs) : timeoutMs, ct);
+		Task<string> net = Race(io, urls, none ? Math.Max(timeoutMs, FreeConfig.NoCacheFetchMs) : timeoutMs, ct);
 		try { got = await net.ConfigureAwait(false); } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
 		if (usable(got)) { Save(cf, got); return (got, "net"); }
 		// still nothing: keep loading in the background so the next connection has the list
-		if (none) _ = Task.Run(async () => { try { var t = await Race(io, file, FreeConfig.NoCacheBackgroundMs, CancellationToken.None).ConfigureAwait(false); if (usable(t)) Save(cf, t); } catch { } });
+		if (none) _ = Task.Run(async () => { try { var t = await Race(io, urls, FreeConfig.NoCacheBackgroundMs, CancellationToken.None).ConfigureAwait(false); if (usable(t)) Save(cf, t); } catch { } });
 		return usable(cached) ? (cached, "stale-cache") : (null, null);
 	}
 	static void Save(string f, string t) { try { Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, t, new UTF8Encoding(false)); } catch { } }
 
 	/// <summary>Mirrors raced: each starts MirrorStaggerMs after the previous; the first body with at least one link wins.</summary>
-	static async Task<string> Race(Io io, string file, int timeoutMs, CancellationToken ct)
+	static async Task<string> Race(Io io, string[] urls, int timeoutMs, CancellationToken ct)
 	{
 		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		cts.CancelAfter(Math.Max(500, timeoutMs));
-		var urls = FreeConfig.Urls(file);
 		// the next mirror starts after the stagger (at most a third of the time), or at once when the one before has already failed
 		int stagger = Math.Min(FreeConfig.MirrorStaggerMs, Math.Max(200, timeoutMs / 3));
 		var clock = Stopwatch.StartNew();
@@ -100,7 +103,7 @@ internal static class FreeConfigScan
 			var done = await Task.WhenAny(left).ConfigureAwait(false);
 			left.Remove(done);
 			string body = null; try { body = await done.ConfigureAwait(false); } catch { }
-			if (body != null && FreeConfig.ParseAll(body).Count > 0) { cts.Cancel(); return body; }
+			if (body != null && FreeConfig.ListSizeOk(System.Text.Encoding.UTF8.GetByteCount(body)) && FreeConfig.ParseAll(body).Count > 0) { cts.Cancel(); return body; }
 		}
 		return null;
 	}
@@ -117,12 +120,18 @@ internal static class FreeConfigScan
 		// ── lists ──
 		var files = FreeConfig.FilesFor(cc);
 		var fetched = await Task.WhenAll(files.Select(f => FetchAsync(io, f, b.FetchMs, ct))).ConfigureAwait(false);
-		// batch 1 (Android parity): lists in the fixed file order, sampled round-robin (FreeConfig.Interleave) — network arrival order never decides
-		var links = FreeConfig.Interleave(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(), int.MaxValue);
+		// «خودکار» also fetches the global sources (Epodonios Sub1 + TGParse mixed); a chosen country keeps its own list only
+		var globals = cc == ""
+			? await Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))).ConfigureAwait(false)
+			: Array.Empty<(string Text, string Source)>();
+		// batch 1 (Android parity): lists in the fixed file order, sampled round-robin (FreeConfig.Interleave) — network arrival order never decides;
+		// global lists join weighted 3:1 (FreeConfig.MergeWeighted), never flooding the country pool
+		var links = FreeConfig.MergeWeighted(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(),
+			globals.Select(f => FreeConfig.ParseAll(f.Text)).ToList(), int.MaxValue);
 		o.FromCache = fetched.Any(f => f.Source == "stale-cache");
 		o.Parsed = links.Count;
 		string src = string.Join("، ", fetched.Select(f => f.Source).Where(s => s != null).Distinct().Select(s => s == "net" ? "اینترنت" : s == "cache" ? "حافظه (تازه)" : "حافظهٔ قدیمی (دریافت نشد)"));
-		o.Lines.Add($"کانفیگ رایگان ({FreeConfig.Title(cc)}): {links.Count} کانفیگ از {files.Length} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
+		o.Lines.Add($"کانفیگ رایگان ({FreeConfig.Title(cc)}): {links.Count} کانفیگ از {files.Length + globals.Length} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
 		if (links.Count == 0) { o.Why = Why(FreeConfig.FreeNoList, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o; }
 		// previously working first, then the round-robin order across countries; pool capped
 		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(FreeConfig.PoolCap).Select(x => x.l).ToList();

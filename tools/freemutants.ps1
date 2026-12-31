@@ -36,6 +36,13 @@ $mutants = [ordered]@{
   # sources / countries / exit
   'raw-only' = @('fc', '		$"https://cdn.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",' + "`n", '')
   'mirror-first' = @('fc', '		$"https://raw.githubusercontent.com/{Repo}/{Branch}/Countries/{file}.txt",' + "`n" + '		$"https://cdn.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",', '		$"https://cdn.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",' + "`n" + '		$"https://raw.githubusercontent.com/{Repo}/{Branch}/Countries/{file}.txt",')
+  # field1 global sources + weighting + host:port dedupe + size cap
+  'free-global-ratio-1-1' = @('fc', 'for (int k = 0; k < 3 && r.Count < cap; k++) any |= Take(a, ref ia);', 'for (int k = 0; k < 1 && r.Count < cap; k++) any |= Take(a, ref ia);')
+  'free-no-hostport-dedupe' = @('fc', 'if (seen.Add(l[i].Key) && seenHostPort.Add(l[i].Host.ToLowerInvariant() + ":" + l[i].Port))', 'if (seen.Add(l[i].Key))')
+  'free-global-epodonios-wrong' = @('fc', 'Ebylavista/v2ray-configs/main/Sub1.txt', 'Ebylavista/v2ray-configs/main/Sub2.txt')
+  'free-global-tgparse-wrong' = @('fc', 'Surfboardv2ray/TGParse/main/splitted/mixed', 'Surfboardv2ray/TGParse/main/splitted/vless')
+  'free-list-cap-huge' = @('fc', 'internal const int MaxListBytes = 3_000_000;', 'internal const int MaxListBytes = 300_000_000;')
+  'free-list-cap-zero-ok' = @('fc', 'internal static bool ListSizeOk(int bytes) => bytes > 0 && bytes <= MaxListBytes;', 'internal static bool ListSizeOk(int bytes) => bytes <= MaxListBytes;')
   'iran-offered' = @('fc', '("MM", "Myanmar", "میانمار"),', '("MM", "Myanmar", "میانمار"), ("IR", "Iran", "ایران"),')
   # batch 1 (Android parity e2ec35d): «خودکار» = all 66 lists, sampled round-robin
   'auto-eight-near' = @('fc', 'AutoCodes = Countries.Select(c => c.Code).ToArray();', 'AutoCodes = { "DE", "NL", "GB", "FR", "SE", "FI", "CH", "CA" };')

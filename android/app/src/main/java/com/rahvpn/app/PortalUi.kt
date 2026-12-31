@@ -185,9 +185,12 @@ object ModeUiPlan {
     /** کشورهای رایج فینیکس تا وقتی فهرست سرور موزیلا نیامده؛ انتخاب ذخیره‌شده همیشه در فهرست می‌ماند. */
     val FENIX_COUNTRIES = listOf("DE", "NL", "GB", "FR", "US", "CA", "SE", "CH", "AT", "BE", "IE", "ES", "IT", "PL", "JP", "SG", "AU")
 
-    fun fenixCountryOptions(saved: String?, nameOf: (String) -> String): Array<Opt> {
+    fun fenixCountryOptions(saved: String?, known: List<String> = emptyList(), nameOf: (String) -> String): Array<Opt> {
         val cur = FenixPlan.normalizeCountry(saved)
-        val codes = (FENIX_COUNTRIES + listOfNotNull(cur.takeIf { it.length == 2 })).distinct()
+        // full Mozilla list when known (FenixNet.knownCountries: cache/fetch); the hardcoded 17 are only the cold-start fallback
+        val knownCodes = known.mapNotNull { WgConfigPlan.countryCode(it) }.distinct()
+        val base = if (knownCodes.isNotEmpty()) knownCodes else FENIX_COUNTRIES
+        val codes = (base + listOfNotNull(cur.takeIf { it.length == 2 })).distinct()
         val list = arrayListOf(
             Opt(FenixPlan.MOZILLA_PICK, "پیشنهاد موزیلا", "ترتیب خود موزیلا؛ اولین سرور فهرست"),
             Opt(FenixPlan.FASTEST_PICK, "سریع‌ترین", "کمترین تأخیر اندازه‌گیری‌شده میان سرورها"))

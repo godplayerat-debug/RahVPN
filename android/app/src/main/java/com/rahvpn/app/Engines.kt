@@ -187,6 +187,13 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     @Volatile var countryOverride: String? = null
     /** «مرورگرها»: Ghost uplink port base of this profile (0 = the main connection's 10886..). */
     @Volatile var uplinkBase = 0
+    /** field1 stability: THIS candidate's Fenix pass expiry (unix sec); renewal reads only this, never a shared global. */
+    @Volatile var fenixPassExp: Long? = null
+    @Volatile private var fenixRenewing = false
+    /** Credentials already expired (own Fenix pass, or the chain intermediate's): same-config restart cannot heal. */
+    val credsExpired: Boolean get() =
+        (spec.kind == Spec.Kind.Fenix && fenixPassExp != null && fenixPassExp!! <= System.currentTimeMillis() / 1000) ||
+        (chainUp?.credsExpired ?: false)
 
     init {
         val id = idDir
@@ -315,7 +322,8 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         val t0 = System.currentTimeMillis()
         try {
             stage = "VPN فایرفاکس: ساخت کانفیگ"
-            val cfg = FenixNet.xrayConfigOrNull(ctx, port, countryOverride)
+            val built = FenixNet.xrayConfigWithExpiry(ctx, port, countryOverride)
+            val cfg = built?.first; fenixPassExp = built?.second
             if (cfg == null) { why = FenixNet.lastError ?: Err.note(Err.FenixLogin, "کانفیگ VPN فایرفاکس ساخته نشد؛ ورود، سهمیه و کشور را بررسی کنید"); return false }
             if (cancelled) return false
             notice = listOfNotNull(FenixNet.lastTitle, FenixNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
@@ -330,14 +338,16 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
 
     /** Background pass renewal: before expiry fetch a fresh config and restart xray on the same port. */
     private fun startFenixRenewal() {
+        synchronized(lock) { if (cancelled || fenixRenewing) return; fenixRenewing = true }
         thread(isDaemon = true, name = "fenix-renew-$name") {
             var failed = false
             while (!cancelled) {
                 try {
                     sleepUnlessCancelled(FenixPlan.renewWaitMs(failed))
                     if (cancelled) break
-                    if (!FenixPlan.renewDue(FenixNet.lastPassExpiry, System.currentTimeMillis() / 1000)) continue
-                    val cfg = FenixNet.xrayConfigOrNull(ctx, port, countryOverride)
+                    if (!FenixPlan.renewDue(fenixPassExp, System.currentTimeMillis() / 1000)) continue
+                    val built = FenixNet.xrayConfigWithExpiry(ctx, port, countryOverride)
+                    val cfg = built?.first; if (cfg != null) fenixPassExp = built.second
                     if (cfg == null) {
                         failed = true
                         State.log("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + (FenixNet.lastError ?: "خطای نامعلوم") + "؛ تلاش دوباره ${FenixPlan.RENEW_RETRY_MS / 1000} ثانیهٔ دیگر")

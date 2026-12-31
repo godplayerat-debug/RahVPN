@@ -141,7 +141,7 @@ internal sealed class MainForm : Form
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
-	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy;
+	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy; DateTime fxCountriesAt;
 	// batch 2 + item 2: Windscribe / Proton VPN rows (one set, texts of the chosen source): exit country, official site (config captured automatically), config status + delete all — NO manual import row
 	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgFreeLbl, wgFreeDesc, wgExtLbl, wgExtDesc; readonly ComboBox wgCountry; readonly Button wgSite, wgClear, wgFree, wgExt; bool wgShown, wgFreeShown;
 	// Veilora rows: server/country pick, CDN-mode toggle, official site (subscription link captured automatically), quota, status + delete — NO manual import row
@@ -212,7 +212,8 @@ internal sealed class MainForm : Form
 	CancellationTokenSource flowCts; int flowGen, connGen; string connUplink;
 	bool irDirect = true;
 	// نگهبان اتصال
-	bool wantConnected, probing, dropNoted, recovering; int deadProbes; DateTime connectedAt;
+	bool wantConnected, probing, dropNoted, recovering; int deadProbes; DateTime connectedAt; DateTime probingSince;
+	int holdFailures; // field1 escalation: stage-1 restart failures in this outage (stage 2 = fresh race under blocker)
 	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
 	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
 	// 2026-12-30 grace: TUN-up moment + the connGen that will own the watchdog (connGen++ runs after ConnectAsync returns)
@@ -1302,7 +1303,7 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>یک تلاش کامل (یک مسابقه + تونل). true یعنی متصل شد. در صورت شکست، همه‌چیز تا آخر پاک می‌شود.</summary>
-	async Task<bool> ConnectOnce(bool auto, CancellationToken ct, Mode? over = null)
+	async Task<bool> ConnectOnce(bool auto, CancellationToken ct, Mode? over = null, bool underBlocker = false)
 	{
 		busy = true; ShowError(null);
 		SetState(auto ? State.Reconnecting : State.Connecting, UiText.Connecting(over ?? (Mode)Math.Max(0, mode.SelectedIndex))); // 0.11.6 fix: متن بر اساس حالت
@@ -1310,7 +1311,7 @@ internal sealed class MainForm : Form
 		// سقف ۴ دقیقه برای همین تلاش (E502) — جدا از لغو کاربر
 		using var cap = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		cap.CancelAfter(RaceBudget.Of(Methods.ScanSeconds, Methods.ConnectSeconds).AttemptCap(over ?? (Mode)Math.Max(0, mode.SelectedIndex))); // 0.11.6: با «مهلت اتصال» کاربر
-		var t0 = new Tunnel(); tunnel = t0;
+		var t0 = new Tunnel { UnderBlocker = underBlocker && Tunnel.BlockerHeld }; tunnel = t0;
 		// مقادیر رابط روی همین thread خوانده می‌شوند (نه داخل Task.Run)
 		int mi = over.HasValue ? (int)over.Value : Math.Max(0, mode.SelectedIndex); bool ir = irDirect; var token = cap.Token;
 		tunnelMode = mi; // batch 3: header names the connected method (ModeSettings.HeaderTitle); chips / menus are never disabled (Android d368676)
@@ -1344,7 +1345,7 @@ internal sealed class MainForm : Form
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
 			var a = t0.Active;
-			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false;
+			connectedAt = DateTime.Now; deadProbes = 0; dropNoted = false; probing = false; connGen++; Candidate.FreshScan = false; holdFailures = 0;
 			connUplink = NetWatch.UplinkId; lastRx = lastTx = lastPRx = lastPTx = -1; meter.Reset(); rateSw.Restart();
 			busy = false;
 			// 0.11.6: Psiphon re-establish time; 0.13.0-test2: the last method kept without a passed data check starts in «no data» (TunGate.KeepLast)
@@ -1371,7 +1372,7 @@ internal sealed class MainForm : Form
 			busy = true; // تا پاک‌سازی تمام شود
 			bool online = NetWatch.Evaluate();
 			// پاک‌سازی کامل و منتظر ماندن برایش: sing-box، موتور برنده، هر موتور جامانده (پورت‌ها آزاد)
-			await Task.Run(() => t0.Teardown(progress, repair: online));
+			await Task.Run(() => t0.Teardown(progress, repair: online, keepBlocker: underBlocker && wantConnected && KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected)));
 			bool cancelled = ex is OperationCanceledException;
 			string code = ex is RahException re ? re.Code : cancelled ? (ct.IsCancellationRequested ? Err.Cancelled : Err.Timeout) : Err.Unexpected;
 			// v0.10.6 fix2: مسابقه‌ای که شکست خورد، دفعهٔ بعد پایهٔ ذخیره‌شدهٔ aether را کنار می‌گذارد (اسکن تازه)
@@ -1384,7 +1385,7 @@ internal sealed class MainForm : Form
 				return false;
 			}
 			string msg = ex is RahException ? ex.Message : Err.Note(code, cancelled ? null : ex.GetType().Name + ": " + ex.Message);
-			SetState(State.Off, "وصل نشد");
+			SetState(underBlocker && wantConnected ? State.OnNoData : State.Off, underBlocker && wantConnected ? "kill switch: تونل نگه داشته شده، داده رد نمی‌کند" : "وصل نشد");
 			Log("خطا: " + msg); ShowError(msg.Length > 70 ? msg.Substring(0, 70) + "…" : msg);
 			return false;
 		}
@@ -1451,9 +1452,12 @@ internal sealed class MainForm : Form
 		}
 		// 0.11.9: داوری Route که وسط آزمون/ترمیم رسید، همین‌جا (بعد از آن) اعمال می‌شود
 		if (routeVerdictGen == connGen && !probing) { routeVerdictGen = -1; if (ApplyRouteCut()) return; }
+		// stuck-probe guard: a probe past its hard deadline (PassesDataAsync timeout + slack) never blocks the watchdog for ever
+		if (probing && (DateTime.Now - probingSince).TotalMilliseconds > health.ProbeTimeoutMs + 5000)
+		{ Log("نگهبان: آزمون داده گیر کرده بود؛ نگهبان از نو ادامه می‌دهد (ترمیم خودکار فعال است)"); probing = false; }
 		if (probing) return;
 		if (WatchdogPolicy.InTunGrace(tunReadyGen, connGen, (healthClock.Elapsed - tunReadyAt).TotalMilliseconds)) return; // grace after TUN up: no data probe yet (false E301)
-		probing = true;
+		probing = true; probingSince = DateTime.Now;
 		int gen = connGen; string name = tunnel.Active?.Name;
 		try
 		{
@@ -1563,8 +1567,17 @@ internal sealed class MainForm : Form
 		// (foreign stays closed, Iran direct); the user disconnect/switch is the deliberate way out.
 		if (KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected) && tunnel != null && tunnel.TunHeld)
 		{
-			Log("kill switch: مسابقهٔ باز انجام نمی‌شود؛ TUN نگه داشته می‌شود و ترمیم زیر آن ادامه دارد");
-			_ = RecoverEngine(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد", stall: true);
+			// escalation ladder: stage 1 restart once (never with expired credentials), then stage 2 fresh race under the blocker TUN
+			if (EscalationPlan.Next(holdFailures, tunnel.Active?.CredsExpired ?? false) == EscalationPlan.Stage.FreshRace)
+			{
+				Log("kill switch مرحلهٔ ۲: اجرای دوبارهٔ همان موتور کافی نبود/اعتبارش تمام شده؛ مسابقهٔ تازه زیر TUN نگه‌داشته‌شده (ترافیک خارجی بسته، ایران مستقیم)");
+				_ = AutoReconnect(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد", underBlocker: true);
+			}
+			else
+			{
+				Log("kill switch مرحلهٔ ۱: TUN نگه داشته می‌شود و موتور یک بار در جایش دوباره اجرا می‌شود");
+				_ = RecoverEngine(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد", stall: true);
+			}
 			return;
 		}
 		_ = AutoReconnect(cut ? "مسیر خارج قطع بود" : "تونل داده رد نمی‌کرد");
@@ -1629,7 +1642,7 @@ internal sealed class MainForm : Form
 		recovering = false;
 		if (o == EngineRecovery.Outcome.Recovered)
 		{
-			holdRetryAt = TimeSpan.Zero;
+			holdRetryAt = TimeSpan.Zero; holdFailures = 0;
 			health.Begin(false, healthClock.Elapsed, a != null && a.Psiphon ? a.Took.TotalSeconds : 0); tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen; // TUN re-raised by recovery: same grace
 			deadProbes = 0; dropNoted = false;
 			Log($"ترمیم کامل ✓: موتور {a?.Name} از داخل SOCKS و سپس از داخل TUN داده رد کرد → متصل");
@@ -1647,6 +1660,15 @@ internal sealed class MainForm : Form
 		// really could not be raised (rec.TunDown) falls through to the old race/disconnect path below.
 		if (KillSwitchPlan.After(hold, !rec.TunDown) == KillSwitchPlan.AfterFailure.HoldAndRetry)
 		{
+			holdFailures++;
+			// stage 1 failed (or credentials expired): stage 2 fresh race under the blocker TUN — never loop the same engine for ever
+			if (EscalationPlan.Next(holdFailures, a?.CredsExpired ?? false) == EscalationPlan.Stage.FreshRace && wantConnected)
+			{
+				Log($"ترمیم مرحلهٔ ۱ نشد ({what})؛ kill switch مرحلهٔ ۲: مسابقهٔ تازه زیر TUN نگه‌داشته‌شده (ترافیک خارجی بسته، ایران مستقیم)");
+				SetState(State.OnNoData, $"{a?.Name} • kill switch: تونل نگه داشته شده، مسابقهٔ تازه…");
+				_ = AutoReconnect("ترمیم موتور نشد", underBlocker: true);
+				return;
+			}
 			holdRetryAt = healthClock.Elapsed + TimeSpan.FromMilliseconds(KillSwitchPlan.RetryAfterMs);
 			Log($"ترمیم نشد ({what})؛ kill switch: TUN بالا و مسدود می‌ماند (ترافیک خارجی بسته، ایران مستقیم) — تلاش خودکار بعدی تا {KillSwitchPlan.RetryAfterMs / 1000} ثانیه دیگر؛ برای باز شدن اینترنت «قطع» را بزنید");
 			SetState(State.OnNoData, $"{a?.Name} • kill switch: تونل نگه داشته شده، داده رد نمی‌کند");
@@ -1674,27 +1696,29 @@ internal sealed class MainForm : Form
 	/// 0.11.6: اتصال دوبارهٔ خودکار (تونل بی‌داده یا sing-box بسته شد): مسابقهٔ تازه داخل جریان تکی؛ اگر وصل نشد (شبکهٔ ضعیف)،
 	/// تلاش دوباره با فاصلهٔ کوتاه (۲، ۴، ۸، ۱۰ ثانیه) تا ۶ بار، مگر کاربر لغو/قطع کند.
 	/// </summary>
-	async Task AutoReconnect(string why)
+	async Task AutoReconnect(string why, bool underBlocker = false)
 	{
 		await Exclusive(async ct =>
 		{
-			await TeardownAsync(quiet: true, keepState: true);
-			// 0.11.6 fix (مورد ۵): DNS/اینترنت مستقیم سیستم پیش از مسابقهٔ تازه برگشته باشد (قبلاً ~۲۴ ثانیه DNS_PROBE_FINISHED_NO_INTERNET)
-			if (!await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct))
+			await TeardownAsync(quiet: true, keepState: true, keepBlocker: underBlocker);
+			// 0.11.6 fix (مورد ۵): DNS مستقیم پیش از مسابقه برگشته باشد؛ زیر TUN مسدودکننده DNS عمداً بسته است، این صبر نیست
+			if (!underBlocker && !await TunTeardown.WaitReadyAsync(NetFix.Ready, TunTeardown.ReadyBeforeRaceMs, TunTeardown.ReadyGapMs, ct))
 				Log(Err.Note(Err.NetNotReady, "DNS سیستم بعد از قطع هنوز جواب نمی‌دهد؛ مسابقه به هر حال شروع می‌شود"));
-			for (int attempt = 0; attempt < 6 && wantConnected; attempt++)
+			// field1 stability: never give up while the user wants the connection (was: 6 attempts then terminal
+			// disconnect — the 10-40 min death needed a manual reconnect). Backoff caps at 60 s, for ever.
+			for (int attempt = 0; EscalationPlan.KeepTrying(wantConnected, ct.IsCancellationRequested); attempt++)
 			{
 				ct.ThrowIfCancellationRequested();
 				if (attempt > 0)
 				{
-					int d = LinkHealth.RetryDelayMs(attempt - 1);
-					SetState(State.Reconnecting, $"وصل نشد؛ تلاش دوباره تا {d / 1000} ثانیه دیگر ({why})");
+					int d = EscalationPlan.BackoffMs(attempt - 1);
+					SetState(underBlocker ? State.OnNoData : State.Reconnecting, $"وصل نشد؛ تلاش دوباره تا {d / 1000} ثانیه دیگر ({why})");
 					await Task.Delay(d, ct);
 				}
 				await WaitForNetworkAsync(ct, force: false);
-				if (await ConnectOnce(true, ct)) return;
+				if (await ConnectOnce(true, ct, underBlocker: underBlocker)) return;
+				if (underBlocker && !Tunnel.BlockerHeld) { Log("kill switch: TUN مسدودکننده دیگر بالا نیست؛ مسابقهٔ عادی ادامه دارد"); underBlocker = false; }
 			}
-			wantConnected = false; // batch 3: no unlock step any more (chips / options are never locked)
 		});
 	}
 
@@ -1717,8 +1741,16 @@ internal sealed class MainForm : Form
 	async Task ConnectionDropped(string code, string detail)
 	{
 		watch.Stop(); clock.Stop();
-		wantConnected = false;
 		string msg = Err.Note(code, detail);
+		// field1 stability: budget spent is not a terminal disconnect while the user wants the connection —
+		// escalate to a fresh race with backoff (under the blocker TUN when the kill switch holds one)
+		if (wantConnected)
+		{
+			bool underBlocker = KillSwitchPlan.Hold(Methods.KillSwitch, wantConnected) && tunnel != null && tunnel.TunHeld;
+			Log(msg + " → اتصال دوبارهٔ خودکار با فاصلهٔ پلکانی (تا وقتی خودتان قطع نکنید ادامه دارد)");
+			await AutoReconnect(msg, underBlocker);
+			return;
+		}
 		Log(msg + " → اتصال قطع شد؛ برای اتصال دوباره «اتصال» را بزنید");
 		await Exclusive(ct => TeardownAsync(quiet: false));
 		ShowError(msg.Length > 70 ? msg.Substring(0, 70) + "…" : msg);
@@ -1752,7 +1784,7 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>قطع کامل تونل فعلی (اگر هست) و پاک‌سازی؛ فقط از داخل جریان تکی صدا زده می‌شود.</summary>
-	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false)
+	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false, bool keepBlocker = false)
 	{
 		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false;
 		// 0.12.0-test: a running engine recovery is cancelled and finishes before the tunnel is torn down (no TUN started behind the teardown)
@@ -1772,7 +1804,7 @@ internal sealed class MainForm : Form
 		if (!keepState) SetState(State.Stopping, "بستن تونل و پاک‌سازی شبکه…");
 		else ResetStats();
 		bool r = repair && NetWatch.Evaluate();
-		try { await Task.Run(() => t.Teardown(new Progress<string>(Log), r)); }
+		try { await Task.Run(() => t.Teardown(new Progress<string>(Log), r, keepBlocker)); }
 		finally { busy = false; stopping = false; } // batch 3 (owner, Android d368676): methods / chips / menus are never locked, not even while disconnecting
 		method.Text = "";
 		if (!quiet) { SetState(State.Off, "قطع شد"); Log("قطع شد"); _ = RefreshFenixQuotaAsync(); } // مصرف همین نشست در سهمیهٔ فایرفاکس بیاید
@@ -1983,11 +2015,14 @@ internal sealed class MainForm : Form
 
 	async System.Threading.Tasks.Task LoadFenixCountriesAsync()
 	{
-		if (fxCountriesLoaded) return; fxCountriesLoaded = true;
+		// full Mozilla country list, refreshed when the section is shown again after FenixCountriesFreshMin
+		// (was: one-shot per run — a list fetched while filtered stayed truncated/empty until restart)
+		if (fxCountriesLoaded && (DateTime.Now - fxCountriesAt).TotalMinutes < FenixPlan.CountriesFreshMin) return;
+		if (fxCountriesLoading) return; fxCountriesLoading = true;
 		try
 		{
 			var servers = await FenixNet.ServersAsync(System.Threading.CancellationToken.None);
-			if (servers.Count == 0) { fxCountriesLoaded = false; return; }
+			if (servers.Count == 0) return;
 			var cur = FenixPlan.NormalizeCountry(Methods.FenixCountry);
 			fxCountry.Items.Clear();
 			fxCountry.Items.Add(FenixPlan.CountryTitle(FenixPlan.MozillaPick));
@@ -1995,9 +2030,13 @@ internal sealed class MainForm : Form
 			foreach (var c in FenixPlan.Countries(servers)) fxCountry.Items.Add(FenixPlan.CountryTitle(c.Cc, c.Name));
 			fxCountry.SelectedIndex = cur == FenixPlan.MozillaPick ? 0 : cur == FenixPlan.FastestPick ? 1
 				: Math.Max(0, 2 + FenixPlan.Countries(servers).FindIndex(c => c.Cc == cur));
+			fxCountriesLoaded = true; fxCountriesAt = DateTime.Now;
+			Log($"VPN فایرفاکس: فهرست کامل کشورها ({FenixPlan.Countries(servers).Count} کشور) تازه شد");
 		}
-		catch { fxCountriesLoaded = false; }
+		catch { }
+		finally { fxCountriesLoading = false; }
 	}
+	bool fxCountriesLoading;
 	void FenixCountryChanged()
 	{
 		if (optLoading || loading || fxCountry == null || fxCountry.SelectedIndex < 0) return;

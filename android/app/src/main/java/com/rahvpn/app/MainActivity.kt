@@ -93,6 +93,7 @@ class MainActivity : Activity() {
     private val refresh: () -> Unit = { render() }
     // بخش‌های روش‌های تازه: سهمیهٔ خوانده‌شدهٔ Ghostunnel، کار پس‌زمینهٔ در حال انجام
     private var ghostQuota: String? = null; private var ghostQuotaTried = false
+    private var fenixCountriesAt = 0L; private var fenixCountriesLoading = false
     private var veiloraQuota: String? = null; private var veiloraQuotaTried = false
     private var busy = false
     private val settingHints = ArrayList<Pair<Mode, TextView>>()
@@ -619,7 +620,15 @@ class MainActivity : Activity() {
                 }
             }
         }
-        optRow("کشور خروجی فینیکس", ModeUiPlan.fenixCountryOptions(FenixNet.country(this)) { cc -> "${flag(cc)} ${countryName(cc)}" },
+        // full Mozilla country list: cached codes now, background refresh when shown again after 10 min
+        if (!fenixCountriesLoading && System.currentTimeMillis() - fenixCountriesAt > 600_000) {
+            fenixCountriesLoading = true
+            bgValue({ FenixNet.servers(this) }) { sv, _ ->
+                fenixCountriesLoading = false; fenixCountriesAt = System.currentTimeMillis()
+                if (!sv.isNullOrEmpty()) { State.log("VPN فایرفاکس: فهرست کامل کشورها (${FenixPlan.countries(sv).size} کشور) تازه شد"); updateMode() }
+            }
+        }
+        optRow("کشور خروجی فینیکس", ModeUiPlan.fenixCountryOptions(FenixNet.country(this), FenixNet.knownCountries(this)) { cc -> "${flag(cc)} ${countryName(cc)}" },
             FenixNet.country(this)) { id -> FenixNet.setCountry(this, id); updateMode() }
     }
 

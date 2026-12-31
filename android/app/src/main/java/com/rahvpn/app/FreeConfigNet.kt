@@ -28,10 +28,13 @@ object FreeConfigNet {
     @Volatile var lastTitle: String? = null; private set
 
     private fun cacheDir(ctx: Context) = File(ctx.filesDir, "free").apply { mkdirs() }
-    private fun usable(text: String?) = !text.isNullOrEmpty() && FreeConfigPlan.parseAll(text).isNotEmpty()
+    private fun usable(text: String?) = !text.isNullOrEmpty() && FreeConfigPlan.listSizeOk(text.toByteArray(Charsets.UTF_8).size) && FreeConfigPlan.parseAll(text).isNotEmpty()
 
     /** یک فایل Countries/: کش تازه همان لحظه؛ وگرنه مسابقهٔ آینه‌ها؛ هیچ‌کدام نرسید → کش هر سنی. */
-    private fun fetch(ctx: Context, file: String, timeoutMs: Int, cancelled: () -> Boolean): Pair<String?, String?> {
+    private fun fetch(ctx: Context, file: String, timeoutMs: Int, cancelled: () -> Boolean): Pair<String?, String?> =
+        fetchUrls(ctx, file, FreeConfigPlan.urls(file), timeoutMs, cancelled)
+
+    private fun fetchUrls(ctx: Context, file: String, urls: List<String>, timeoutMs: Int, cancelled: () -> Boolean): Pair<String?, String?> {
         val cf = File(cacheDir(ctx), "list-$file.txt")
         var cached: String? = null; var age = Long.MAX_VALUE
         try {
@@ -42,7 +45,7 @@ object FreeConfigNet {
         } catch (_: Exception) { }
         if (usable(cached) && age in 0 until FreeConfigPlan.CACHE_FRESH_SEC) return cached to "cache"
         val none = !usable(cached)
-        val net = raceMirrors(file, if (none) maxOf(timeoutMs, FreeConfigPlan.NO_CACHE_FETCH_MS) else timeoutMs, cancelled)
+        val net = raceMirrors(urls, if (none) maxOf(timeoutMs, FreeConfigPlan.NO_CACHE_FETCH_MS) else timeoutMs, cancelled)
         if (usable(net)) {
             try { cf.writeText(net!!) } catch (_: Exception) { }
             return net to "net"
@@ -51,8 +54,7 @@ object FreeConfigNet {
     }
 
     /** آینه‌ها مسابقه می‌دهند: هر کدام MIRROR_STAGGER_MS بعد از قبلی شروع می‌شود؛ اولین بدنهٔ دارای لینک برنده است. */
-    private fun raceMirrors(file: String, timeoutMs: Int, cancelled: () -> Boolean): String? {
-        val urls = FreeConfigPlan.urls(file)
+    private fun raceMirrors(urls: List<String>, timeoutMs: Int, cancelled: () -> Boolean): String? {
         val stagger = minOf(FreeConfigPlan.MIRROR_STAGGER_MS, maxOf(200, timeoutMs / 3))
         val q = LinkedBlockingQueue<String>()
         urls.forEachIndexed { i, u ->
@@ -79,7 +81,13 @@ object FreeConfigNet {
         c.setRequestProperty("User-Agent", "RahVPN")
         try {
             if (c.responseCode != 200) null
-            else c.inputStream.bufferedReader().use { it.readText() }
+            else c.inputStream.use { input ->
+                // fetch size cap: refuse while reading, never buffer an unbounded body
+                val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(65536)
+                while (true) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n)
+                    if (out.size() > FreeConfigPlan.MAX_LIST_BYTES) return@use null }
+                String(out.toByteArray(), Charsets.UTF_8)
+            }
         } finally { c.disconnect() }
     } catch (e: Exception) { Log.i("RahVPN", "free fetch $u: $e"); null }
 
@@ -114,10 +122,15 @@ object FreeConfigNet {
         stage("کانفیگ رایگان: دریافت فهرست ${FreeConfigPlan.title(saved)}")
         // خودکار = هر ۶۶ فهرست؛ دریافت با هم‌زمانی محدود (۱۲) و ترتیب ثابت فایل‌ها تا
         // نمونه‌برداری مساوی بین کشورها ممکن شود (ترتیب رسیدن شبکه نباید برنده را تعیین کند).
+        val explicit0 = FreeConfigPlan.country(saved).isNotEmpty()
+        val globals = if (explicit0) emptyList() else FreeConfigPlan.GLOBAL_SOURCES
         val fetched = arrayOfNulls<Pair<String?, String?>>(files.size)
+        val fetchedGlobal = arrayOfNulls<Pair<String?, String?>>(globals.size)
         val readyLists = java.util.concurrent.atomic.AtomicInteger(0)
         val doneLists = java.util.concurrent.atomic.AtomicInteger(0)
         val fetchExec = Executors.newFixedThreadPool(minOf(12, files.size)) { r -> Thread(r, "free-fetch").apply { isDaemon = true } }
+        globals.forEachIndexed { i, (id, urls) -> fetchExec.execute {
+            try { fetchedGlobal[i] = fetchUrls(ctx, id, urls, 8000, cancelled) } catch (_: Exception) { } } }
         files.forEachIndexed { i, f -> fetchExec.execute {
             try {
                 val r = fetch(ctx, f, 8000, cancelled); fetched[i] = r
@@ -135,16 +148,17 @@ object FreeConfigNet {
         val texts = fetched.mapNotNull { it?.first }
         val sources = fetched.mapNotNull { it?.second }.toCollection(LinkedHashSet())
         val perCountry = texts.map { FreeConfigPlan.parseAll(it) }
-        val all = FreeConfigPlan.interleave(perCountry, Int.MAX_VALUE)
+        val perGlobal = fetchedGlobal.mapNotNull { it?.first }.map { FreeConfigPlan.parseAll(it) }
+        val all = FreeConfigPlan.mergeWeighted(perCountry, perGlobal, Int.MAX_VALUE)
         if (all.isEmpty()) {
             lastError = Err.note(Err.FreeNoList, "فهرست کانفیگ رایگان گرفته نشد (GitHub و آینه‌های jsDelivr جواب ندادند و کشی نیست)")
             return null
         }
         val srcFa = sources.joinToString("، ") { when (it) { "net" -> "اینترنت"; "cache" -> "حافظه (تازه)"; else -> "حافظهٔ قدیمی (دریافت نشد)" } }
-        stage("کانفیگ رایگان: ${all.size} کانفیگ از ${texts.size} فهرست ($srcFa) — اسکن")
+        stage("کانفیگ رایگان: ${all.size} کانفیگ از ${texts.size + perGlobal.size} فهرست ($srcFa) — اسکن")
         // مرحلهٔ ۱: دست‌دهی هم‌زمان روی سقف POOL_CAP — all از قبل نوبت‌گردان بین کشورهاست،
         // پس ۳۰۰ تای اول سهم مساوی همهٔ کشورهاست، نه فقط فهرست‌های بزرگ اول.
-        val pool = FreeConfigPlan.interleave(perCountry)
+        val pool = FreeConfigPlan.mergeWeighted(perCountry, perGlobal)
         val hs = ConcurrentHashMap<FreeConfigPlan.Link, Int>()
         val doneHs = java.util.concurrent.atomic.AtomicInteger(0)
         val exec = Executors.newFixedThreadPool(FreeConfigPlan.STAGE1_PARALLEL) { r -> Thread(r, "free-hs").apply { isDaemon = true } }

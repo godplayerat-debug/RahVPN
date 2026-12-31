@@ -77,7 +77,7 @@ internal static class FreeConfig
 	{
 		var r = new List<Link>();
 		if (cap <= 0 || lists == null) return r;
-		var seen = new HashSet<string>();
+		var seen = new HashSet<string>(); var seenHostPort = new HashSet<string>();
 		for (int i = 0; r.Count < cap; i++)
 		{
 			bool any = false;
@@ -85,8 +85,60 @@ internal static class FreeConfig
 			{
 				if (l == null || i >= l.Count) continue;
 				any = true;
-				if (seen.Add(l[i].Key)) { r.Add(l[i]); if (r.Count >= cap) return r; }
+				// Android parity: one server under several configs/names takes one pool slot (host:port dedupe)
+				if (seen.Add(l[i].Key) && seenHostPort.Add(l[i].Host.ToLowerInvariant() + ":" + l[i].Port)) { r.Add(l[i]); if (r.Count >= cap) return r; }
 			}
+			if (!any) break;
+		}
+		return r;
+	}
+
+	/// <summary>Fetch size cap of one list body (TGParse mixed is ~2.5 MB base64; a bigger body is not a config list we scan).</summary>
+	internal const int MaxListBytes = 3_000_000;
+	internal static bool ListSizeOk(int bytes) => bytes > 0 && bytes <= MaxListBytes;
+
+	/// <summary>
+	/// Extra global sources for «خودکار» only (a chosen country keeps its own list): public subscription lists, plain or base64,
+	/// vless/trojan/vmess/ss parsed, the rest skipped. Epodonios/v2ray-configs Sub1 (now Ebylavista/v2ray-configs, GPL-3.0,
+	/// ~500 plain links) and Surfboardv2ray/TGParse splitted/mixed (base64, ~7.5k links, updated daily; no licence file —
+	/// fetched at runtime like the country lists, never bundled). Raw GitHub first, jsDelivr mirror after (Iran filtering).
+	/// </summary>
+	internal static readonly (string Id, string[] Urls)[] GlobalSources =
+	{
+		("global-epodonios", new[] {
+			"https://raw.githubusercontent.com/Ebylavista/v2ray-configs/main/Sub1.txt",
+			"https://cdn.jsdelivr.net/gh/Ebylavista/v2ray-configs@main/Sub1.txt",
+			"https://fastly.jsdelivr.net/gh/Ebylavista/v2ray-configs@main/Sub1.txt" }),
+		("global-tgparse", new[] {
+			"https://raw.githubusercontent.com/Surfboardv2ray/TGParse/main/splitted/mixed",
+			"https://cdn.jsdelivr.net/gh/Surfboardv2ray/TGParse@main/splitted/mixed",
+			"https://fastly.jsdelivr.net/gh/Surfboardv2ray/TGParse@main/splitted/mixed" }),
+	};
+
+	/// <summary>
+	/// Pool weighting for «خودکار»: country lists keep 3/4 of the order, the global lists 1/4 (3 country : 1 global, round-robin
+	/// inside each side, key + host:port dedupe across both). Global-only would flood the pool with untested-exit configs;
+	/// country-only was the single-source failure this fixes. Either side fills the rest when the other runs out.
+	/// </summary>
+	internal static List<Link> MergeWeighted(IList<List<Link>> country, IList<List<Link>> global, int cap = PoolCap)
+	{
+		var a = Interleave(country, int.MaxValue); var b = Interleave(global, int.MaxValue);
+		var r = new List<Link>(); var seen = new HashSet<string>(); var seenHostPort = new HashSet<string>();
+		int ia = 0, ib = 0;
+		bool Take(List<Link> src, ref int i)
+		{
+			while (i < src.Count)
+			{
+				var l = src[i++];
+				if (seen.Add(l.Key) && seenHostPort.Add(l.Host.ToLowerInvariant() + ":" + l.Port)) { r.Add(l); return true; }
+			}
+			return false;
+		}
+		while (r.Count < cap && (ia < a.Count || ib < b.Count))
+		{
+			bool any = false;
+			for (int k = 0; k < 3 && r.Count < cap; k++) any |= Take(a, ref ia);
+			if (r.Count < cap) any |= Take(b, ref ib);
 			if (!any) break;
 		}
 		return r;

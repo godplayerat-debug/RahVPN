@@ -262,6 +262,16 @@ mut browser-leak-fresh-budget "$BW" 's/done.await(capMs(60_000).coerceAtLeast(1)
 # debug5c: final stage inside the absolute budget (no fresh stage budget after API/pick)
 mut final-stage-restarts "$P" 's/minOf(capSec, maxOf(floorSec, deadlineSec - maxOf(0, elapsedSec)))/capSec/' '        capSec' PlanTest
 mut final-stage-no-floor "$P" 's/maxOf(floorSec, deadlineSec - maxOf(0, elapsedSec))/deadlineSec - maxOf(0, elapsedSec)/' 'minOf(capSec, deadlineSec - maxOf(0, elapsedSec))' PlanTest
+# field1 stability: escalation ladder, watchdog TUN proof, keepalive floor, global free sources, full Fenix list
+mut esc-restart-forever "$P" 's/if (failures <= 0 && !credsExpired) Stage.RestartOnce else Stage.FreshRace/Stage.RestartOnce/' 'Stage.RestartOnce' PlanTest
+mut esc-backoff-flat "$P" 's/longArrayOf(2000, 4000, 8000, 15000, 30000, 60000)/longArrayOf(2000, 2000, 2000, 2000, 2000, 2000)/' 'longArrayOf(2000, 2000' PlanTest
+mut watchdog-socks-only "$P" 's/socksOk && splitAlive && proofFails < 2/socksOk/' 'fun watchdogDataOk(socksOk: Boolean, splitAlive: Boolean, proofFails: Int): Boolean =' PlanTest
+mut wg-keepalive-zero-kept "$W" 's/fun keepAlive(sec: Int?): Int = maxOf(MIN_KEEPALIVE, sec ?: DEFAULT_KEEPALIVE)/fun keepAlive(sec: Int?): Int = sec ?: DEFAULT_KEEPALIVE/' 'fun keepAlive(sec: Int?): Int = sec' WgConfigPlanTest
+mut free-global-ratio-1-1 "$FC" 's/repeat(3) { if (out.size < cap) any = take(a, false) || any }/repeat(1) { if (out.size < cap) any = take(a, false) || any }/' 'repeat(1)' FreeConfigPlanTest
+mut free-global-tgparse-wrong "$FC" 's|Surfboardv2ray/TGParse/main/splitted/mixed|Surfboardv2ray/TGParse/main/splitted/vless|' 'splitted/vless' FreeConfigPlanTest
+mut free-list-cap-huge "$FC" 's/const val MAX_LIST_BYTES = 3_000_000/const val MAX_LIST_BYTES = 300_000_000/' 'MAX_LIST_BYTES = 300_000_000' FreeConfigPlanTest
+PU=android/app/src/main/java/com/rahvpn/app/PortalUi.kt
+mut fenix-list-truncated "$PU" 's/val base = if (knownCodes.isNotEmpty()) knownCodes else FENIX_COUNTRIES/val base = FENIX_COUNTRIES/' 'val base = FENIX_COUNTRIES' ModeUiPlanTest
 mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

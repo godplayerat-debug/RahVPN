@@ -185,6 +185,28 @@ namespace Rah
 					&& FreeConfig.Interleave(new List<List<FreeConfig.Link>> { null, nl }, 10).Count == 3
 					&& FreeConfig.Interleave(new List<List<FreeConfig.Link>> { nl, fi }, int.MaxValue).Count == 6);
 			}
+			{
+				List<FreeConfig.Link> Ls2(string tag, int n) => Enumerable.Range(0, n).Select(i => FreeConfig.Parse("vless://u@" + tag + i + ".example:443")).ToList();
+				var country = new List<List<FreeConfig.Link>> { Ls2("c", 30) };
+				var global = new List<List<FreeConfig.Link>> { Ls2("g", 30) };
+				var merged = FreeConfig.MergeWeighted(country, global, 40);
+				Ok("field1 mergeWeighted: 3 country : 1 global in the pool order",
+					merged.Count == 40 && merged.Take(4).Count(l => l.Host.StartsWith("g")) == 1
+					&& merged.Count(l => l.Host.StartsWith("g")) == 10 && merged[3].Host.StartsWith("g"));
+				var dupHost = new List<List<FreeConfig.Link>> { new List<FreeConfig.Link> {
+					FreeConfig.Parse("vless://a@same.example:443"), FreeConfig.Parse("trojan://b@same.example:443"),
+					FreeConfig.Parse("vless://c@other.example:443") } };
+				Ok("field1 interleave: host:port dedupe (Android parity) — one server, one pool slot",
+					FreeConfig.Interleave(dupHost, 10).Count == 2
+					&& FreeConfig.MergeWeighted(dupHost, global, 10).Count(l => l.Host == "same.example") == 1);
+				Ok("field1 global sources: Epodonios Sub1 + TGParse mixed, raw + jsDelivr mirrors, size cap",
+					FreeConfig.GlobalSources.Length == 2
+					&& FreeConfig.GlobalSources[0].Urls[0].Contains("Ebylavista/v2ray-configs/main/Sub1.txt")
+					&& FreeConfig.GlobalSources[1].Urls[0].Contains("Surfboardv2ray/TGParse/main/splitted/mixed")
+					&& FreeConfig.GlobalSources.All(g => g.Urls.Length >= 3 && g.Urls.Any(u => u.Contains("jsdelivr")))
+					&& FreeConfig.ListSizeOk(FreeConfig.MaxListBytes) && !FreeConfig.ListSizeOk(FreeConfig.MaxListBytes + 1)
+					&& !FreeConfig.ListSizeOk(0) && FreeConfig.MaxListBytes >= 2_500_000);
+			}
 			Ok("exit check: chosen country only", FreeConfig.ExitOk("DE", "DE") && FreeConfig.ExitOk("de", "de") && !FreeConfig.ExitOk("DE", "NL"));
 			Ok("exit check: «خودکار» = any non-Iranian exit", FreeConfig.ExitOk("", "US") && FreeConfig.ExitOk("", "NL") && !FreeConfig.ExitOk("", "IR"));
 			Ok("exit check: unknown exit never accepted", !FreeConfig.ExitOk("", "") && !FreeConfig.ExitOk("", null) && !FreeConfig.ExitOk("", "XX") && !FreeConfig.ExitOk("", "T1"));

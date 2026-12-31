@@ -116,14 +116,17 @@ internal sealed class Proc : IDisposable
 		return k;
 	}
 	/// <summary>پردازش‌های جامانده از اجرای قبلی (مثلاً بعد از کرش) که از پوشهٔ engines ما اجرا شده‌اند.</summary>
-	internal static int KillStrays()
+	internal static int KillStrays(bool keepSingBox = false)
 	{
 		int k = 0;
 		foreach (var n in EngineNames)
+		{
+			if (keepSingBox && n == "sing-box") continue; // field1 stage-2 race: the blocker TUN stays up
 			foreach (var x in Process.GetProcessesByName(n))
 				// rah-outline فقط مال راه است: هر نسخهٔ جامانده (حتی از پوشهٔ نصب دیگر) بسته می‌شود؛ بقیه از پوشهٔ engines ما، یا (0.12.0-proxy-conflict)
 				// از پوشهٔ engines یک نسخهٔ دیگر RahVPN که برنامه‌اش دیگر باز نیست. موتورهای برنامه‌های دیگر (xray‌ی MLM VPN و…) هرگز.
 				try { if (OwnLeftovers.Removable(Whose(x, n))) { x.Kill(); x.WaitForExit(3000); k++; } } catch { } finally { x.Dispose(); }
+		}
 		return k;
 	}
 	/// <summary>0.12.0-proxy-conflict: whose engine this process is (OwnLeftovers.Classify with the real file system and process list).</summary>
@@ -338,6 +341,12 @@ internal sealed class Candidate : IDisposable
 	/// <summary>0.11.6: تأخیر شروع از StartPlan (موج‌های مسابقهٔ خودکار)؛ تأخیر خود روش کمتر نمی‌شود.</summary>
 	internal void StartAfter(int sec) { if (sec > delay) { delay = sec; Stage = $"در صف شروع (ثانیهٔ {sec})"; } }
 	Proc proc, helper; volatile bool disposed; readonly object pl = new object();
+	// field1 stability: Fenix pass renewal is candidate-owned — the race token is cancelled at the pick, which used
+	// to kill the renewal loop, so the pass expired 15-20 min into a live tunnel. Own CTS, cancelled only on Dispose.
+	CancellationTokenSource fenixCts; volatile bool fenixRenewing;
+	internal DateTimeOffset? FenixPassExp;
+	/// <summary>Credentials already expired (Fenix pass past exp, here or in the chain intermediate): restarting the same config cannot heal.</summary>
+	internal bool CredsExpired => (Fenix && FenixPassExp.HasValue && FenixPassExp.Value <= DateTimeOffset.UtcNow) || (chainUp?.CredsExpired ?? false);
 	internal Trace Trace; internal string Why; internal volatile string Stage;
 	internal TimeSpan Took;
 	/// <summary>0.11.7: download probe of the race phase 2 (KB/s; 0 = not measured) for the slow-speed report E315.</summary>
@@ -580,8 +589,8 @@ internal sealed class Candidate : IDisposable
 				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray (VPN فایرفاکس) بسته شد (لاگ aether-{Name}.log)"; return false; }
 				var t = await ProbeTraceAsync(Port, 7000, ct);
 				if (t == null) continue;
-				Trace = t; Took = sw.Elapsed;
-				_ = Task.Run(() => FenixRenewLoop(srv, pass, cfg, ct));
+				Trace = t; Took = sw.Elapsed; FenixPassExp = FenixPlan.Expiry(pass);
+				StartFenixRenewal(srv, pass, cfg);
 				return true;
 			}
 			Why = $"[{Err.RaceFailed}] سرور VPN فایرفاکس در مهلت جواب نداد";
@@ -590,6 +599,12 @@ internal sealed class Candidate : IDisposable
 		return false;
 	}
 
+	void StartFenixRenewal(FenixPlan.Server srv, string pass, string cfg)
+	{
+		lock (pl) { if (disposed || fenixRenewing) return; fenixRenewing = true; fenixCts = new CancellationTokenSource(); }
+		var token = fenixCts.Token;
+		_ = Task.Run(() => FenixRenewLoop(srv, pass, cfg, token));
+	}
 	async Task FenixRenewLoop(FenixPlan.Server srv, string pass, string cfg, CancellationToken ct)
 	{
 		try
@@ -602,7 +617,7 @@ internal sealed class Candidate : IDisposable
 				var (np, code) = await FenixNet.PassAsync(ct); // background: PassAsync never opens a browser page
 				failed = np == null; // batch 3: a failed renewal is retried after FenixPlan.RenewRetryMs, not a whole minute later
 				if (np == null) { FreeLog?.Report("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + Err.Note(code, FenixPlan.Text(code)) + (FenixNet.LastErrorDetail != null ? " (" + FenixNet.LastErrorDetail + ")" : "") + $"؛ تلاش دوباره {FenixPlan.RenewRetryMs / 1000} ثانیهٔ دیگر"); continue; }
-				pass = np;
+				pass = np; FenixPassExp = FenixPlan.Expiry(pass);
 				File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));
 				Proc oldFenix; lock (pl) { if (disposed || ct.IsCancellationRequested) return; oldFenix = proc; proc = null; }
 				oldFenix?.Dispose(); // outside lock: Dispose can wait ~8s (taskkill+WaitForExit)
@@ -612,6 +627,7 @@ internal sealed class Candidate : IDisposable
 		}
 		catch (OperationCanceledException) { }
 		catch (Exception e) { FreeLog?.Report("⚠ VPN فایرفاکس: حلقهٔ تمدید بلیت خطا داد — " + GhostPlan.ExceptionText(e)); if (!ct.IsCancellationRequested && !disposed) _ = Task.Run(() => FenixRenewLoop(srv, pass, cfg, ct)); } // debug P1: was silent permanent death
+		finally { if (ct.IsCancellationRequested || disposed) lock (pl) { if (fenixCts != null && fenixCts.Token == ct) fenixRenewing = false; } }
 	}
 
 	/// <summary>
@@ -1355,8 +1371,14 @@ internal sealed class Candidate : IDisposable
 				var hh = new System.Net.Http.HttpClientHandler { UseProxy = false }; hh.MaxConnectionsPerServer = FreeConfig.FetchParallel; // batch 1: «خودکار» fetches 66 lists (net48: 2 per host)
 				using var h = new System.Net.Http.HttpClient(hh) { Timeout = TimeSpan.FromMilliseconds(Math.Max(500, ms)) };
 				h.DefaultRequestHeaders.UserAgent.ParseAdd("RahVPN/" + MainForm.Version);
-				using var r = await h.GetAsync(url, ct).ConfigureAwait(false);
-				return r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync().ConfigureAwait(false) : null;
+				using var r = await h.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+				if (!r.IsSuccessStatusCode) return null;
+				// fetch size cap: a list body over MaxListBytes is refused while reading, never buffered whole
+				using var stream = await r.Content.ReadAsStreamAsync().ConfigureAwait(false);
+				var buf = new byte[65536]; var body = new System.IO.MemoryStream();
+				int n; while ((n = await stream.ReadAsync(buf, 0, buf.Length, ct).ConfigureAwait(false)) > 0)
+				{ body.Write(buf, 0, n); if (body.Length > FreeConfig.MaxListBytes) return null; }
+				return System.Text.Encoding.UTF8.GetString(body.ToArray());
 			}
 			catch { return null; }
 		},
@@ -1691,6 +1713,7 @@ internal sealed class Candidate : IDisposable
 	{
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
+		try { fenixCts?.Cancel(); } catch { }
 		p?.Dispose(); h?.Dispose(); torCtl?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
 		upstream?.Dispose(); FreeUp?.Dispose(); GhostUp?.Dispose(); chainUp?.Dispose();
@@ -1700,6 +1723,7 @@ internal sealed class Candidate : IDisposable
 	{
 		Proc p, h;
 		lock (pl) { disposed = true; p = proc; h = helper; }
+		try { fenixCts?.Cancel(); } catch { }
 		p?.Dispose(); torCtl?.Dispose();
 		// v0.12.0: حالت ترکیبی هم با Ctrl+C بسته می‌شود: موتور پایان نشست (پاک شدن حافظهٔ هر سرویس) را در لاگ می‌نویسد و ciadpi حافظه‌اش را
 		if (Direct || Hybrid) h?.StopGracefully(); else h?.Dispose();
@@ -1760,6 +1784,18 @@ internal sealed class OutlineStats
 internal sealed class Tunnel : IDisposable
 {
 	Candidate active; Proc singBox;
+	// field1 stability stage 2: the held TUN's sing-box, kept blocking (foreign closed, Iran direct) while a
+	// fresh race runs under it — own engines dial direct by process path. Swapped only when the winner's TUN starts.
+	static Proc blocker; static string blockerName;
+	internal bool UnderBlocker;
+	internal static bool BlockerHeld => blocker != null && !blocker.Exited;
+	internal static void StopBlocker(IProgress<string> log)
+	{
+		var b = blocker; blocker = null; blockerName = null;
+		if (b == null) return;
+		try { b.StopGracefully(TunTeardown.StopWaitMs); } catch { }
+		log?.Report("kill switch: TUN مسدودکننده برداشته شد");
+	}
 	// P0 recovery-resurrection fence: Dispose sets dead under tunGate; the sing-box spawn, StopTun and
 	// Dispose itself all take tunGate, so a recovery that was cancelled mid-restart can never spawn a
 	// sing-box (or restart an engine) behind a teardown/close that already disposed this Tunnel.
@@ -1845,10 +1881,11 @@ internal sealed class Tunnel : IDisposable
 		var clock = Stopwatch.StartNew();                 // ساعت یکنواخت همین مسابقه (نه DateTime مشترک)
 		var budget = new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds, Methods.FullScan); // 0.11.6 exit-prefs: «نوع اتصال»
 		Candidate.Level = budget.Level; Candidate.Picks = null;
-		int strays = Proc.KillStrays();
+		int strays = Proc.KillStrays(UnderBlocker);
 		if (strays > 0) log.Report(Err.Note(Err.StraysKilled, $"{strays} پردازش"));
-		// v0.10.6 fix2: هیچ مسابقه‌ای روی باقی‌ماندهٔ تونل قبلی (کارت/مسیر RahVPN، sing-box) شروع نمی‌شود
-		EnsureClean(log);
+		// v0.10.6 fix2: هیچ مسابقه‌ای روی باقی‌ماندهٔ تونل قبلی شروع نمی‌شود — مگر مرحلهٔ ۲ زیر TUN مسدودکنندهٔ kill switch
+		if (UnderBlocker) log.Report("kill switch مرحلهٔ ۲: مسابقهٔ تازه زیر TUN نگه‌داشته‌شده (ترافیک خارجی بسته، ایران مستقیم؛ موتورهای خودمان مستقیم وصل می‌شوند)");
+		else EnsureClean(log);
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
@@ -2224,7 +2261,7 @@ internal sealed class Tunnel : IDisposable
 			try { busy = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Where(e => ports.Contains(e.Port)).Select(e => e.Port).Distinct().ToList(); }
 			catch { return; }
 			if (busy.Count == 0) return;
-			if (i == 2) Proc.KillStrays();
+			if (i == 2) Proc.KillStrays(BlockerHeld); // never kill the stage-2 blocker TUN
 			await Task.Delay(500, ct);
 		}
 		log.Report("⚠ " + Err.Note(Err.PortsBusy, string.Join("، ", busy)));
@@ -2245,7 +2282,8 @@ internal sealed class Tunnel : IDisposable
 		// pre-tunnel baseline exit to it (Baseline.ForeignExit), never to the user's real IP. It is left running, never touched.
 		string foreignVpn = NetWatch.ForeignVpnName();
 		if (foreignVpn != null) log.Report($"⚠ VPN خارجی «{foreignVpn}» از قبل فعال است؛ خروجی پیش از اتصال از آن است، نه IP واقعی شما — برای نتیجهٔ درست اول آن را ببندید");
-		var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));
+		var beforeTask = UnderBlocker ? Task.FromResult<Trace>(null)
+			: OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));
 		var winner = await RaceAsync(mode, log, ct) ?? throw new RahException(Err.RaceFailed, "لاگ‌ها: " + Paths.Logs);
 		SingBoxConfig.RuleDir = Paths.Engines;
 		if (irDirect && !(File.Exists(Paths.Engine("geoip-ir.srs")) && File.Exists(Paths.Engine("geosite-ir.srs"))))
@@ -2403,6 +2441,7 @@ internal sealed class Tunnel : IDisposable
 		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		NetFix.EnsureSingBoxFirewall(log);
+		if (UnderBlocker && BlockerHeld) { log.Report("kill switch: برنده آماده است؛ TUN مسدودکننده با TUN برنده عوض می‌شود"); StopBlocker(log); UnderBlocker = false; }
 		Proc sb;
 		lock (tunGate) // spawn fence: dead/ct checked and singBox assigned atomically vs Dispose/StopTun
 		{
@@ -2561,6 +2600,14 @@ internal sealed class Tunnel : IDisposable
 	/// </summary>
 	internal static async Task<bool> PassesDataAsync(int timeoutMs = 4000)
 	{
+		// hard deadline: a probe stage without its own timeout (DNS through a dead TUN) must never hang the watchdog —
+		// probing stayed true and no recovery ever ran (tunnel dead 10-40 min, manual reconnect only)
+		var inner = PassesDataInnerAsync(timeoutMs);
+		var done = await Task.WhenAny(inner, Task.Delay(timeoutMs + 2000)).ConfigureAwait(false);
+		return done == inner && inner.Result;
+	}
+	static async Task<bool> PassesDataInnerAsync(int timeoutMs)
+	{
 		var a = Trace.DirectAsync(timeoutMs, TunProbe.WatchTargets[0]).ContinueWith(t => t.Status == TaskStatus.RanToCompletion && t.Result != null);
 		var b = Task.Run(async () =>
 		{
@@ -2605,8 +2652,20 @@ internal sealed class Tunnel : IDisposable
 	/// v0.10.6: پاک‌سازی کامل بین دو تلاش: تونل و موتور، بعد هر موتور جامانده از پوشهٔ engines (تا پورت‌ها آزاد شوند).
 	/// فقط از جریان اتصالِ تکی (MainForm) صدا زده می‌شود، پس موتور تلاش دیگری را نمی‌کشد.
 	/// </summary>
-	internal void Teardown(IProgress<string> log, bool repair)
+	internal void Teardown(IProgress<string> log, bool repair, bool keepBlocker = false)
 	{
+		if (keepBlocker && singBox != null && !singBox.Exited)
+		{
+			// stage 2: engines die, the TUN stays blocking under the fresh race (no open traffic, no leak window)
+			Candidate a; lock (tunGate) { dead = true; blocker = singBox; blockerName = currentTunName; singBox = null; a = active; active = null; }
+			try { a?.StopGracefully(); } catch { }
+			foreach (var b in Backups) try { b.Dispose(); } catch { }
+			int k = Proc.KillStrays(keepSingBox: true);
+			if (k > 0) log?.Report(Err.Note(Err.StraysKilled, $"{k} پردازش"));
+			log?.Report("kill switch: موتورها بسته شدند؛ TUN مسدود می‌ماند تا مسابقهٔ تازه زیر آن انجام شود");
+			return;
+		}
+		StopBlocker(log);
 		Dispose(log, repair);
 		try { Cleanup.Pending().Wait(15000); } catch { } // 0.13.0-test2: our own background disposals are not strays (E404)
 		int k = Proc.KillStrays();

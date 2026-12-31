@@ -172,6 +172,27 @@ object ForeignVpnPlan {
  * itself runs outside the TUN because this app (and its engine processes, same UID) is disallowed from the VPN.
  * The new winner's establish() replaces the held TUN; only a user stop (or system revoke) opens traffic.
  */
+/**
+ * field1 stability escalation ladder (Windows mirror: EngineRecovery.EscalationPlan): stage 1 restart the same
+ * engine once (skipped when credentials already expired), stage 2 fresh race under the held TUN, then repeat
+ * with growing backoff for ever while the user wants the connection. Budget caps speed, never existence.
+ */
+object Escalation {
+    enum class Stage { RestartOnce, FreshRace }
+    fun next(failures: Int, credsExpired: Boolean): Stage =
+        if (failures <= 0 && !credsExpired) Stage.RestartOnce else Stage.FreshRace
+    fun backoffMs(attempt: Int): Long {
+        val steps = longArrayOf(2000, 4000, 8000, 15000, 30000, 60000)
+        return steps[minOf(maxOf(attempt, 0), steps.size - 1)]
+    }
+    fun keepTrying(userWanted: Boolean, cancelled: Boolean): Boolean = userWanted && !cancelled
+    /** Watchdog TUN proof: SOCKS trace alone is green while TUN/hev/SplitProxy are dead. Data counts only when
+     *  the split proxy (if any) is alive and TUN traffic moved, or fewer than 2 triggered proofs failed in a row. */
+    fun watchdogDataOk(socksOk: Boolean, splitAlive: Boolean, proofFails: Int): Boolean =
+        socksOk && splitAlive && proofFails < 2
+    const val PROOF_IDLE_CYCLES = 6   // ~30 s of zero TUN traffic -> trigger a system probe through the TUN
+}
+
 object KillSwitchPlan {
     /** Hold the TUN blocking: only while one is up and the user still wants the connection. */
     fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = hasTun && userWanted

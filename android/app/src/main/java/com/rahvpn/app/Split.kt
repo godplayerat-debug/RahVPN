@@ -140,6 +140,8 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, pr
                  private val iranDomains: List<String> = Split.IRAN_DOMAINS) : Closeable {
     private val server = ServerSocket(0, 256, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
+    /** field1 stability: watchdog checks the front proxy itself, not only the engine SOCKS behind it. */
+    val alive: Boolean get() = !closed && !server.isClosed
     @Volatile private var closed = false
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "split").apply { isDaemon = true } }
     private val open: MutableSet<Closeable> = Collections.newSetFromMap(ConcurrentHashMap())

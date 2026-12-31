@@ -2493,6 +2493,24 @@
    "file": "eng",
    "find": "if (fcfg == null && GhostPlan.FallThroughFixedUplink(fcode, ct.IsCancellationRequested))",
    "replace": "if (false && fcfg == null && GhostPlan.FallThroughFixedUplink(fcode, ct.IsCancellationRequested))"
+  },
+  {
+   "name": "wg-keepalive-zero-kept",
+   "file": "wg",
+   "find": "internal static int KeepAlive(int? sec) => Math.Max(MinKeepAlive, sec ?? DefaultKeepAlive);",
+   "replace": "internal static int KeepAlive(int? sec) => sec ?? DefaultKeepAlive;"
+  },
+  {
+   "name": "wg-keepalive-floor-5",
+   "file": "wg",
+   "find": "internal const int MinKeepAlive = 15;",
+   "replace": "internal const int MinKeepAlive = 5;"
+  },
+  {
+   "name": "fenix-countries-oneshot",
+   "file": "fx",
+   "find": "internal const int CountriesFreshMin = 10;",
+   "replace": "internal const int CountriesFreshMin = 100000;"
   }
  ]
 }

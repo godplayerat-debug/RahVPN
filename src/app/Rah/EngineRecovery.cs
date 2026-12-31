@@ -53,6 +53,27 @@ internal static class KillSwitchPlan
 	internal static AfterFailure After(bool hold, bool tunHeld) => hold && tunHeld ? AfterFailure.HoldAndRetry : AfterFailure.RaceOrDisconnect;
 }
 
+/// <summary>
+/// field1 stability escalation ladder (both platforms; Android mirror Plan.Escalation): stage 1 = restart the same
+/// engine ONCE (skipped when its credentials are already expired — restarting an expired Fenix pass / dead config
+/// can never heal), stage 2 = a fresh race under the blocker/held TUN, then repeat stage 2 with growing backoff
+/// for ever while the user still wants the connection. The budget caps speed, never existence: no terminal give-up.
+/// </summary>
+internal static class EscalationPlan
+{
+	internal enum Stage { RestartOnce, FreshRace }
+	internal static Stage Next(int failures, bool credsExpired)
+		=> failures <= 0 && !credsExpired ? Stage.RestartOnce : Stage.FreshRace;
+	/// <summary>Wait before retry attempt n (0-based): 2,4,8,15,30, then 60 s for ever.</summary>
+	internal static int BackoffMs(int attempt)
+	{
+		int[] steps = { 2000, 4000, 8000, 15000, 30000, 60000 };
+		return steps[Math.Min(Math.Max(attempt, 0), steps.Length - 1)];
+	}
+	/// <summary>Never give up while the user wants the connection; only a user disconnect/cancel stops the ladder.</summary>
+	internal static bool KeepTrying(bool wantConnected, bool cancelled) => wantConnected && !cancelled;
+}
+
 internal sealed class EngineRecovery
 {
 	internal enum Outcome { Recovered, EngineDown, TunDown, CapReached }

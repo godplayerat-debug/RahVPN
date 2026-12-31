@@ -41,6 +41,21 @@ class FreeConfigPlanTest {
         assertEquals(6, FreeConfigPlan.interleave(listOf(nl, fi), Int.MAX_VALUE).size)
     }
 
+    @Test fun mergeWeightedGlobalsAndCap() {
+        fun links(tag: String, n: Int) = (0 until n).map { FreeConfigPlan.parse("vless://u@$tag$it.example:443")!! }
+        val merged = FreeConfigPlan.mergeWeighted(listOf(links("c", 30)), listOf(links("g", 30)), 40)
+        assertEquals(40, merged.size)
+        assertEquals(10, merged.count { it.host.startsWith("g") })   // 3 country : 1 global
+        assertTrue(merged[3].host.startsWith("g"))
+        assertEquals(2, FreeConfigPlan.GLOBAL_SOURCES.size)
+        assertTrue(FreeConfigPlan.GLOBAL_SOURCES[0].second[0].contains("Ebylavista/v2ray-configs/main/Sub1.txt"))
+        assertTrue(FreeConfigPlan.GLOBAL_SOURCES[1].second[0].contains("Surfboardv2ray/TGParse/main/splitted/mixed"))
+        assertTrue(FreeConfigPlan.GLOBAL_SOURCES.all { it.second.size >= 3 && it.second.any { u -> u.contains("jsdelivr") } })
+        assertTrue(FreeConfigPlan.listSizeOk(FreeConfigPlan.MAX_LIST_BYTES))
+        assertFalse(FreeConfigPlan.listSizeOk(FreeConfigPlan.MAX_LIST_BYTES + 1))
+        assertFalse(FreeConfigPlan.listSizeOk(0))
+    }
+
     @Test fun mirrorUrlsOrder() {
         val u = FreeConfigPlan.urls("Germany")
         assertEquals(4, u.size)

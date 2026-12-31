@@ -105,7 +105,16 @@ internal sealed class ProbeHttp : IDisposable
 	internal static async Task<ProbeHttp> OpenAsync(Uri u, CancellationToken ct, bool ledger = true)
 	{
 		bool tls = u.Scheme == Uri.UriSchemeHttps; int port = u.Port > 0 ? u.Port : tls ? 443 : 80;
-		IPAddress[] addrs = IPAddress.TryParse(u.DnsSafeHost, out var ip) ? new[] { ip } : await Dns.GetHostAddressesAsync(u.DnsSafeHost).ConfigureAwait(false);
+		// DNS has no cancellation in net48: race it against ct so a resolver hanging on a dead TUN cannot hang the probe
+		IPAddress[] addrs;
+		if (IPAddress.TryParse(u.DnsSafeHost, out var ip)) addrs = new[] { ip };
+		else
+		{
+			var dns = Dns.GetHostAddressesAsync(u.DnsSafeHost);
+			var done = await Task.WhenAny(dns, Task.Delay(Timeout.Infinite, ct)).ConfigureAwait(false);
+			if (done != dns) throw new OperationCanceledException(ct);
+			addrs = await dns.ConfigureAwait(false);
+		}
 		ct.ThrowIfCancellationRequested();
 		Exception last = null;
 		foreach (var a in addrs)
