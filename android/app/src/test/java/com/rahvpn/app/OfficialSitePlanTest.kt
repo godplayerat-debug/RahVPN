@@ -163,8 +163,8 @@ class OfficialSitePlanTest {
         assertNull(OfficialSitePlan.blobCapture("\"" + bigInner.replace("\"", "\\\"") + "\""))
         assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("createObjectURL"))
         assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("262144"))
-        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("fetch(href)"))            // map-miss fallback
-        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("HTMLAnchorElement.prototype.click")) // detached anchor
+        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("else fetch(href).then"))            // map-miss fallback
+        assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("HTMLAnchorElement.prototype.click = function")) // detached anchor
         assertTrue(OfficialSitePlan.BLOB_HOOK_JS.contains("__rahWgMiss"))
         // poll peeks, never clears: a failed parse must not lose the capture
         assertFalse(OfficialSitePlan.BLOB_POLL_JS.contains("__rahWgConf=null"))

@@ -119,7 +119,7 @@ mut blob-capture-oversize-ok "$OS" 's/text.toByteArray(Charsets.UTF_8).size > Mo
 mut download-gate-any-host "$OS" 's/site.source != null && allowed(site, url)/site.source != null/' 'site.source != null' OfficialSitePlanTest
 mut download-gate-name-back "$OS" 's/site.source != null && allowed(site, url)/site.source != null \&\& allowed(site, url) \&\& (url ?: "").endsWith(".conf")/' 'endsWith(".conf")' OfficialSitePlanTest
 mut site-generator-url-old "$OS" 's|https://windscribe.com/myaccount/config-generator#wireguard|https://windscribe.com/getconfig/wireguard|' 'getconfig/wireguard' OfficialSitePlanTest
-mut blob-poll-clears-capture "$OS" 's/const val BLOB_POLL_JS = "(\(\(\)=>{const v=window.__rahWgConf/const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf=null;window.__rahWgConf/' '__rahWgConf=null;window.__rahWgConf' OfficialSitePlanTest
+mut blob-poll-clears-capture "$OS" 's/const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf/const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf=null;window.__rahWgConf/' '__rahWgConf=null;window.__rahWgConf' OfficialSitePlanTest
 mut blob-hook-no-fetch-fallback "$OS" 's/else fetch(href)/else miss("x"); \/\/ fetch(href)/' 'miss("x"); // fetch(href)' OfficialSitePlanTest
 mut blob-hook-no-detached "$OS" 's/HTMLAnchorElement.prototype.click = function/HTMLAnchorElement.prototype.click0 = function/' 'prototype.click0' OfficialSitePlanTest
 mut link-nodata-one-fail "$P" 's/if (it >= 2) Link.NoData/if (it >= 1) Link.NoData/' 'if (it >= 1) Link.NoData' PlanTest
