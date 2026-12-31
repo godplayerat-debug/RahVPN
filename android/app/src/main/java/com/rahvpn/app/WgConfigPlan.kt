@@ -233,6 +233,22 @@ object WgConfigPlan {
         return if (port in 1..65535) host to port else null
     }
 
+    /** Field 2026-12-31: Proton server-list Download serves OpenVPN (.ovpn, first line "client"),
+     *  not WireGuard. Detect that shape; a text with [Interface] is never OpenVPN here. */
+    fun looksOpenVpn(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        var client = false; var marker = false
+        for (raw in text.removePrefix("\uFEFF").split('\n')) {
+            val line = raw.trim().trimEnd('\r').lowercase()
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) continue
+            if (line == "[interface]") return false
+            if (line == "client") client = true
+            else if (line.startsWith("dev tun") || line.startsWith("dev tap") || line.startsWith("remote ") ||
+                line.startsWith("proto ") || line == "<ca>" || line.startsWith("auth-user-pass")) marker = true
+        }
+        return client && marker
+    }
+
     // ───── parse / validate ─────
     /**
      * Parse one .conf. Unknown keys are ignored (providers add their own), a repeated key in a section is a problem,

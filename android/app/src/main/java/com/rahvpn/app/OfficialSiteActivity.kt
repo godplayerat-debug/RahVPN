@@ -52,6 +52,11 @@ class OfficialSiteActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var hostLine: TextView
     private lateinit var guideLine: TextView
+    private lateinit var banner: LinearLayout
+    private lateinit var bannerText: TextView
+    private var addedThisWindow = 0
+    private var lastImportedSig: String? = null
+    private val storeLock = Any()
     private var startUrl: String = ""
     @Volatile private var done = false
     private val ui = Handler(Looper.getMainLooper())
@@ -104,6 +109,16 @@ class OfficialSiteActivity : Activity() {
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
         buttons.addView(btn("برگشت به راه") { finish() }, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(buttons, LinearLayout.LayoutParams(-1, -2))
+        // بنر کوچک بعد از اولین دانلود موفق: noticeable ولی غیرمزاحم؛ پنجره برای دانلود بیشتر باز می‌ماند
+        bannerText = tv("", 13f, Portal.FG, true)
+        banner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            background = Portal.glass(this@OfficialSiteActivity, 12); setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        banner.addView(bannerText, LinearLayout.LayoutParams(-1, -2))
+        banner.addView(btn(OfficialSitePlan.RETURN_BUTTON) { finish() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        bar.addView(banner, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         root.addView(bar, LinearLayout.LayoutParams(-1, -2))
 
         web = WebView(this)
@@ -155,6 +170,8 @@ class OfficialSiteActivity : Activity() {
                 val path = try { java.net.URI(url).path ?: "?" } catch (_: Exception) { "?" }
                 State.log("${site.title}: ناوبری سایت رسمی تمام شد host=${OfficialSitePlan.hostOf(url) ?: "?"} path=$path ok=true")
                 maybeRedirectToGenerator(url)
+                if (site.source != null && OfficialSitePlan.isGeneratorPage(site, url))
+                    web.evaluateJavascript(OfficialSitePlan.WIREGUARD_SCROLL_JS, null)
                 hostLine.text = OfficialSitePlan.hostOf(url) ?: url
                 if (!mainFrameError && !OfficialSitePlan.socialBlocked(url)) {
                     guideLine.setTextColor(Portal.DIM)
@@ -292,6 +309,13 @@ class OfficialSiteActivity : Activity() {
         web.loadUrl(startUrl)
     }
 
+    private fun showBanner(total: Int) {
+        addedThisWindow++
+        bannerText.text = OfficialSitePlan.bannerText(site, addedThisWindow, total)
+        banner.visibility = View.VISIBLE
+        State.log("${site.title}: wg multi-download added=$addedThisWindow total=$total؛ پنجره باز می‌ماند")
+    }
+
     private fun guideText(step: Int): String =
         OfficialSitePlan.guide(site).mapIndexed { i, g -> if (i == step) "◀ $g" else g }.joinToString("\n")
 
@@ -384,10 +408,17 @@ class OfficialSiteActivity : Activity() {
             val cap = OfficialSitePlan.blobCapture(v) ?: return@evaluateJavascript
             if (done) return@evaluateJavascript
             val sig = cap.first + "|" + cap.second.length + "|" + cap.second.hashCode()
-            if (sig == lastFailedCapture) return@evaluateJavascript   // same failed capture kept in page; do not spam/retry it
+            if (sig == lastFailedCapture || sig == lastImportedSig) return@evaluateJavascript   // same capture already handled; next download replaces it
             val source = site.source ?: return@evaluateJavascript
             State.log("${site.title}: " + OfficialSitePlan.captureLog("blob", cap.first, null, null,
                 OfficialSitePlan.hostOf(web.url)) + " chars=${cap.second.length}")
+            if (WgConfigPlan.looksOpenVpn(cap.second)) {
+                lastFailedCapture = sig
+                State.log("${site.title}: wg blob openvpn-config rejected؛ به بخش WireGuard برمی‌گردم")
+                toast(OfficialSitePlan.openVpnMessage(site))
+                web.evaluateJavascript(OfficialSitePlan.WIREGUARD_SCROLL_JS, null)
+                return@evaluateJavascript
+            }
             val parsed = WgConfigPlan.parse(cap.second, source, cap.first, "")
             if (!parsed.ok) {
                 lastFailedCapture = sig
@@ -395,22 +426,22 @@ class OfficialSiteActivity : Activity() {
                 toast("این فایل کانفیگ WireGuard نیست؛ دوباره ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
                 return@evaluateJavascript
             }
-            done = true
             val app = applicationContext
             Thread {
                 var msg: String? = null; var total = 0
                 try {
-                    total = WgStore.addImportsDetailed(app, source, listOf(WgConfigPlan.Import(cap.second, cap.first, fetchedAtSec = System.currentTimeMillis() / 1000)))
+                    total = synchronized(storeLock) { WgStore.addImportsDetailed(app, source, listOf(WgConfigPlan.Import(cap.second, cap.first, fetchedAtSec = System.currentTimeMillis() / 1000))) }
                     if (total < 0) throw IllegalStateException(WgStore.lastStoreError ?: "ذخیره‌گاه کانفیگ خوانا نیست")
                     msg = OfficialSitePlan.readyMessage(site, total)
                 } catch (e: Exception) { msg = OfficialSitePlan.configFailedMessage(e.message) }
                 ui.post {
                     State.log("${site.title}: wg save total=$total")
                     if (total > 0) {
+                        lastImportedSig = sig
                         web.evaluateJavascript(OfficialSitePlan.BLOB_CLEAR_JS, null)
-                        State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد؛ برگشت خودکار به راه")
-                        toast(msg!!); finish()
-                    } else { done = false; lastFailedCapture = sig; State.log("${site.title}: wg save failed total=$total؛ capture kept, no auto-return"); toast(msg!!) }
+                        State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد؛ پنجره برای دانلود بیشتر باز می‌ماند")
+                        toast(msg!!); showBanner(total)
+                    } else { lastFailedCapture = sig; State.log("${site.title}: wg save failed total=$total؛ capture kept"); toast(msg!!) }
                 }
             }.start()
         }
@@ -422,12 +453,11 @@ class OfficialSiteActivity : Activity() {
      * متن کانفیگ و کلیدها هرگز لاگ نمی‌شوند.
      */
     private fun downloadConfig(url: String, userAgent: String?, fileName: String, mime: String? = null) {
-        if (done) return; done = true
         val source = site.source ?: return
         toast("در حال گرفتن کانفیگ…")
         val app = applicationContext
         Thread {
-            var msg: String? = null; var ok = false
+            var msg: String? = null; var ok = false; var okTotal = 0
             try {
                 var current = url
                 var hops = 0
@@ -461,25 +491,32 @@ class OfficialSiteActivity : Activity() {
                                 }
                             }
                             val text = String(out.toByteArray(), Charsets.UTF_8)
+                            if (WgConfigPlan.looksOpenVpn(text)) {
+                                State.log("${site.title}: wg download openvpn-config rejected name='$fileName'")
+                                throw IllegalStateException(OfficialSitePlan.openVpnMessage(site))
+                            }
                             val imp = WgConfigPlan.Import(text, fileName, fetchedAtSec = System.currentTimeMillis() / 1000)
                             val parsed = WgConfigPlan.parse(text, source, fileName, "")
                             if (!parsed.ok) {
                                 State.log("${site.title}: wg download parse problem: ${parsed.problems.joinToString(", ")}")
                                 throw IllegalStateException("این فایل کانفیگ WireGuard معتبر نبود (${parsed.problems.firstOrNull() ?: "?"})")
                             }
-                            val total = WgStore.addImportsDetailed(app, source, listOf(imp))
+                            val total = synchronized(storeLock) { WgStore.addImportsDetailed(app, source, listOf(imp)) }
                             State.log("${site.title}: wg save total=$total")
                             if (total < 0) throw IllegalStateException(WgStore.lastStoreError ?: "ذخیره‌گاه کانفیگ خوانا نیست")
                             if (total == 0) throw IllegalStateException("هیچ کانفیگ قابل استفاده‌ای ذخیره نشد")
-                            ok = true; msg = OfficialSitePlan.readyMessage(site, total)
+                            ok = true; okTotal = total; msg = OfficialSitePlan.readyMessage(site, total)
                             break
                         }
                     } finally { c.disconnect() }
                 }
-            } catch (e: Exception) { msg = OfficialSitePlan.configFailedMessage(e.message) }
+            } catch (e: Exception) { msg = if (e.message?.contains("OpenVPN") == true) e.message else OfficialSitePlan.configFailedMessage(e.message) }
             ui.post {
-                if (ok) { State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد؛ برگشت خودکار به راه"); toast(msg!!); finish() }
-                else { done = false; State.log("${site.title}: wg download failed, no auto-return: $msg"); toast(msg!!) }
+                if (ok) { State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد؛ پنجره برای دانلود بیشتر باز می‌ماند"); toast(msg!!); showBanner(okTotal) }
+                else {
+                    State.log("${site.title}: wg download failed: $msg"); toast(msg!!)
+                    if (msg?.contains("OpenVPN") == true) web.evaluateJavascript(OfficialSitePlan.WIREGUARD_SCROLL_JS, null)
+                }
             }
         }.start()
     }

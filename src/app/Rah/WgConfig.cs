@@ -566,12 +566,13 @@ internal static class WgConfig
 
 	/// <summary>Button that opens the in-app official-site window (Android «باز کردن سایت رسمی …»).</summary>
 	internal static string SiteButton(Source s) => "باز کردن سایت رسمی " + s.Title;
-	/// <summary>Steps shown in the official-site window: own account on the official page, the provider's own generator, the app takes the file.</summary>
+	/// <summary>Steps shown in the official-site window: own account, provider generator, many downloads, window stays open.</summary>
 	internal static string SiteSteps(Source s) =>
 		"۱) در سایت رسمی " + s.Title + " با حساب خودتان وارد شوید (اگر سایت باز نشد، اول RahVPN را با روش دیگری مثل «خودکار» وصل کنید).\n" +
-		"۲) در سازندهٔ کانفیگ WireGuard خود سایت نام و پلتفرم و کشور/سرور را انتخاب کنید، " + CreateDownloadHint + "؛ RahVPN کانفیگ را خودش می‌گیرد و این پنجره خودش بسته می‌شود.\n" +
+		"۲) فقط در بخش سازندهٔ کانفیگ WireGuard نام و پلتفرم و کشور/سرور را انتخاب کنید، " + CreateDownloadHint + "؛ هر دانلود خودش به RahVPN اضافه می‌شود و پنجره بسته نمی‌شود، می‌توانید چند کانفیگ پشت سر هم بگیرید." +
+		(s == Source.Proton ? " دکمه‌های Download فهرست سرورها (مثل CA-FREE) کانفیگ OpenVPN هستند و به درد این روش نمی‌خورند؛ از بخش WireGuard configuration بگیرید." : "") + "\n" +
 		"۳) " + s.FreeNote + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
-		"رمز شما در RahVPN ذخیره نمی‌شود؛ فقط کانفیگ رمزگذاری‌شده روی همین کامپیوتر می‌ماند. بعد فقط «اتصال» را بزنید.";
+		"بعد از اولین دانلود موفق نوار کوچکی بالای پنجره می‌آید: یا بیشتر دانلود کنید، یا با دکمهٔ برگشت/بستن پنجره با کانفیگ‌های آماده به RahVPN برگردید. رمز شما در RahVPN ذخیره نمی‌شود.";
 	/// <summary>Google / Apple sign-in inside an embedded web view is blocked by Google/Apple themselves (Android OfficialSitePlan.socialBlocked parity); no UA is spoofed to get around it.</summary>
 	internal static bool SocialBlocked(string url)
 	{
@@ -589,11 +590,46 @@ internal static class WgConfig
 	internal const string CreateDownloadHint = "اول «Create/ساخت» و بعد «Download/دانلود» را بزنید";
 	internal static string ImportedText(Source s, int n, string firstProblem = null) =>
 		n == -2 ? s.Title + ": ذخیره‌گاه کانفیگ خوانا نیست و دست نخورد؛ کانفیگ گرفته‌شده ذخیره نشد — اول از تنظیمات «حذف همهٔ کانفیگ‌ها» را بزنید، بعد دوباره در سایت رسمی " + CreateDownloadHint
+		: n < 0 && firstProblem == "openvpn-config" ? OpenVpnText(s)
 		: n < 0 ? "این دانلود کانفیگ WireGuard معتبری نبود" + (string.IsNullOrEmpty(firstProblem) ? "" : " (" + firstProblem + ")") + "؛ دوباره در سازندهٔ کانفیگ " + CreateDownloadHint
-			: s.Title + ": کانفیگ خودش گرفته شد؛ حالا " + n + " کانفیگ آمادهٔ اتصال است؛ فقط «اتصال» را بزنید";
+			: s.Title + ": کانفیگ خودش گرفته و اضافه شد؛ حالا " + n + " کانفیگ آمادهٔ اتصال است؛ می‌توانید باز هم دانلود کنید یا به RahVPN برگردید";
+	/// <summary>Field 2026-12-31: Proton server-list Download buttons serve OpenVPN configs (first line
+	/// "client", then dev tun / remote …), not WireGuard — Parse said only "bad line: client". Detect that
+	/// shape so the user is told to use the WireGuard configuration section instead of retrying blindly.
+	/// A text with [Interface] is never OpenVPN here.</summary>
+	internal static bool LooksOpenVpn(string text)
+	{
+		if (string.IsNullOrWhiteSpace(text)) return false;
+		bool client = false, marker = false;
+		foreach (var raw in text.TrimStart('\uFEFF').Split('\n'))
+		{
+			string line = raw.Trim().TrimEnd('\r').ToLowerInvariant();
+			if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";")) continue;
+			if (line == "[interface]") return false;
+			if (line == "client") client = true;
+			else if (line.StartsWith("dev tun") || line.StartsWith("dev tap") || line.StartsWith("remote ")
+				|| line.StartsWith("proto ") || line == "<ca>" || line.StartsWith("auth-user-pass")) marker = true;
+		}
+		return client && marker;
+	}
+	internal static string OpenVpnText(Source s) =>
+		"این دانلود کانفیگ OpenVPN بود، نه WireGuard (دکمه‌های Download فهرست سرورها) و اضافه نشد؛ در بخش WireGuard configuration سایت " + s.Title + " " + CreateDownloadHint + "؛ پنجره باز می‌ماند";
+	/// <summary>Small banner after the first successful download (window stays open for more).</summary>
+	internal const string ReturnButton = "برگشت به RahVPN (کانفیگ‌ها آماده‌اند)";
+	/// <summary>Scroll the official page to its WireGuard configuration section (Proton Downloads
+	/// opens on the OpenVPN server list; its Download buttons serve .ovpn, field 2026-12-31).
+	/// Scroll only: reads no input, no password, no page content back.</summary>
+	internal const string WireGuardScrollJs =
+		"(()=>{const els=[...document.querySelectorAll('h1,h2,h3,section,div')];" +
+		"const el=els.find(e=>/wireguard configuration/i.test(e.textContent||'')&&(e.textContent||'').length<400)" +
+		"||document.getElementById('wireguard-configuration');" +
+		"if(el){el.scrollIntoView({block:'start'});return 'wg'}return 'miss'})()";
+	internal static string BannerText(Source s, int addedThisWindow, int total) =>
+		"✓ " + addedThisWindow + " کانفیگ " + s.Title + " دانلود و به RahVPN اضافه شد (مجموع آماده: " + total + "). می‌توانید باز هم دانلود کنید، یا برگردید.";
 	/// <summary>First problem of the first unusable text (log-safe: Parse problems never hold a key).</summary>
 	internal static string FirstProblem(Source s, IEnumerable<Import> imports) =>
-		(imports ?? new Import[0]).Select(i => Parse(i.Text, s, i.Name)).Where(r => !r.Ok).Select(r => r.Problems.FirstOrDefault()).FirstOrDefault(p => p != null);
+		(imports ?? new Import[0]).Any(i => LooksOpenVpn(i.Text)) ? "openvpn-config"
+		: (imports ?? new Import[0]).Select(i => Parse(i.Text, s, i.Name)).Where(r => !r.Ok).Select(r => r.Problems.FirstOrDefault()).FirstOrDefault(p => p != null);
 
 	// ───── redaction / log summary ─────
 	static readonly Regex SecretLine = new(@"(?im)^(\s*(?:PrivateKey|PresharedKey|Password|Token|Secret)\s*=\s*).*$", RegexOptions.CultureInvariant);

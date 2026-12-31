@@ -50,6 +50,14 @@ class WgConfigPlanTest {
         assertEquals(WgConfigPlan.Source.Free, WgConfigPlan.Source.of("whatever"))
     }
 
+    @Test fun looksOpenVpnDetect() {
+        val ovpn = "client\ndev tun\nproto udp\nremote ca-free-4.protonvpn.udp.ovpn 1194\nauth-user-pass\n<ca>\nx\n</ca>\n"
+        assertTrue(WgConfigPlan.looksOpenVpn(ovpn))
+        assertFalse(WgConfigPlan.looksOpenVpn(conf()))
+        assertFalse(WgConfigPlan.looksOpenVpn("client\n"))
+        assertFalse(WgConfigPlan.looksOpenVpn(null))
+    }
+
     @Test fun parseWindscribeLike() {
         val c = ok(conf(extraIface = "MTU = 1280"), name = "Windscribe-DE-Frankfurt.conf", fetched = 1000)
         assertEquals("DE", c.country); assertEquals("Windscribe-DE-Frankfurt", c.name)

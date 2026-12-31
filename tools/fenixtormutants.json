@@ -2459,10 +2459,10 @@
    "replace": "HTMLAnchorElement.prototype.click0 = function () {"
   },
   {
-   "name": "wgforms-double-import-guard",
+   "name": "wgforms-multi-banner-gone",
    "file": "wgforms",
-   "find": "bool ClaimImport() { if (_imported) return false; _imported = true; return true; }",
-   "replace": "bool ClaimImport() { _imported = true; return true; }"
+   "find": "banner.Visible = true;",
+   "replace": "banner.Visible = false;"
   },
   {
    "name": "wgforms-newwindow-blob",
@@ -2535,6 +2535,18 @@
    "file": "fx",
    "find": "if (name.IndexOf(\"Anycast\", StringComparison.OrdinalIgnoreCase) >= 0) continue;",
    "replace": ""
+  },
+  {
+   "name": "wg-openvpn-not-detected",
+   "file": "wg",
+   "find": "return client && marker;",
+   "replace": "return false;"
+  },
+  {
+   "name": "wg-banner-no-more-download",
+   "file": "wg",
+   "find": "می‌توانید باز هم دانلود کنید، یا برگردید.",
+   "replace": "برگردید."
   }
  ]
 }
