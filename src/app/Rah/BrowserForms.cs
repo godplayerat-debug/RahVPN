@@ -197,9 +197,12 @@ internal sealed class BrowserWindowForm : Form
 	readonly Action<string> log;
 	readonly TextBox address = new TextBox();
 	readonly Label status = new Label();
-	readonly Button backBtn = new Button(), fwdBtn = new Button(), reloadBtn = new Button(), goBtn = new Button(), homeBtn = new Button();
+	readonly Button backBtn = new Button(), fwdBtn = new Button(), reloadBtn = new Button(), goBtn = new Button(), homeBtn = new Button(), newTabBtn = new Button(), starBtn = new Button(), histBtn = new Button(), dlBtn = new Button();
+	readonly TabControl tabs = new TabControl();
+	readonly List<WebView2> tabViews = new List<WebView2>();
+	CoreWebView2Environment browserEnv; BrowserPlan.BrowserFingerprint fp;
+	string exitCountry;
 	WebView2 web;
-	System.Diagnostics.Process externalBrowser;
 	Candidate engine;
 	int port;
 	string baselineIp;
@@ -222,14 +225,18 @@ internal sealed class BrowserWindowForm : Form
 		backBtn.Bounds = new Rectangle(12, 8, 36, 32); fwdBtn.Bounds = new Rectangle(52, 8, 36, 32);
 		reloadBtn.Bounds = new Rectangle(92, 8, 36, 32); goBtn.Bounds = new Rectangle(1040, 8, 48, 32);
 		goBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-		homeBtn.Bounds = new Rectangle(1000, 8, 36, 32); homeBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-		foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn })
+		homeBtn.Bounds = new Rectangle(760, 8, 36, 32); homeBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+		starBtn.Text = "☆"; histBtn.Text = "تاریخچه"; dlBtn.Text = "دانلودها"; newTabBtn.Text = "+ تب";
+		starBtn.Bounds = new Rectangle(800, 8, 36, 32); histBtn.Bounds = new Rectangle(840, 8, 84, 32);
+		dlBtn.Bounds = new Rectangle(928, 8, 68, 32); newTabBtn.Bounds = new Rectangle(12, 72, 64, 28);
+		foreach (var b in new[] { starBtn, histBtn, dlBtn }) b.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+		foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn, starBtn, histBtn, dlBtn, newTabBtn })
 		{
 			b.BackColor = Theme.Surface2; b.ForeColor = Theme.Fg; b.FlatStyle = FlatStyle.Flat;
 			b.FlatAppearance.BorderColor = Theme.Line; b.Cursor = Cursors.Hand; b.Enabled = false;
 			Controls.Add(b);
 		}
-		address.Bounds = new Rectangle(136, 8, 896, 32);
+		address.Bounds = new Rectangle(136, 8, 616, 32);
 		address.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 		address.BackColor = Theme.Surface; address.ForeColor = Theme.Fg; address.Font = Theme.F(10.5f);
 		address.BorderStyle = BorderStyle.FixedSingle; address.RightToLeft = RightToLeft.No;
@@ -244,7 +251,15 @@ internal sealed class BrowserWindowForm : Form
 		fwdBtn.Click += (s, e) => { if (healthy && web?.CoreWebView2?.CanGoForward == true) web.CoreWebView2.GoForward(); };
 		reloadBtn.Click += (s, e) => { if (healthy) web?.CoreWebView2?.Reload(); };
 		goBtn.Click += (s, e) => Navigate(address.Text);
-		homeBtn.Click += (s, e) => Navigate(BrowserPlan.HomeUrl);
+		homeBtn.Click += (s, e) => { if (healthy) web?.CoreWebView2?.NavigateToString(StartPage()); };
+		newTabBtn.Click += async (s, e) => { if (healthy) await NewTabAsync(null); };
+		starBtn.Click += (s, e) => ToggleBookmark();
+		histBtn.Click += (s, e) => ShowListMenu(histBtn, "history.txt", true);
+		dlBtn.Click += (s, e) => ShowDownloads();
+		tabs.Bounds = new Rectangle(84, 72, 1004, 28); tabs.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+		tabs.RightToLeft = RightToLeft.No; Controls.Add(tabs);
+		tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedIndex >= 0 && tabs.SelectedIndex < tabViews.Count) { web = tabViews[tabs.SelectedIndex]; ShowActive(); address.Text = web.CoreWebView2?.Source ?? ""; } };
+		tabs.DoubleClick += (s, e) => CloseTab(tabs.SelectedIndex);
 
 		Shown += async (s, e) => await StartAsync();
 		FormClosing += (s, e) => Shutdown();
@@ -309,11 +324,11 @@ internal sealed class BrowserWindowForm : Form
 			}
 			healthy = true;
 			address.Enabled = true;
-			foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn }) b.Enabled = true;
-			Say("متصل از روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» — خروجی "
-				+ leak.LiveExitCountry + " (" + leak.LiveExitIp + ")؛ آزمون نشت قبول شد");
+			foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn, starBtn, histBtn, dlBtn, newTabBtn }) b.Enabled = true;
+			exitCountry = leak.LiveExitCountry;
+			Say("متصل از روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» — خروجی " + exitCountry + "؛ مرورگر داخل RahVPN آماده است");
 			StartWatchdog();
-			if (!TryLaunchExternalBrowser()) web.CoreWebView2.NavigateToString(StartPage(leak));
+			web.CoreWebView2.NavigateToString(StartPage()); address.Text = "";
 		}
 		catch (Exception ex)
 		{
@@ -371,15 +386,15 @@ internal sealed class BrowserWindowForm : Form
 		if (!leak.DeadProxyFailed) return leak;
 
 		// (2) live proxy: the real browser control + identity folder
-		var fp = BrowserPlan.Fingerprint(profile);
-		web = new WebView2 { Bounds = new Rectangle(0, 76, ClientSize.Width, ClientSize.Height - 76),
+		fp = BrowserPlan.Fingerprint(profile);
+		web = new WebView2 { Bounds = new Rectangle(0, 104, ClientSize.Width, ClientSize.Height - 104),
 			Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
 			RightToLeft = RightToLeft.No };
-		Controls.Add(web);
+		Controls.Add(web); tabViews.Add(web); tabs.TabPages.Add("خانه");
 		var env = await Within(CoreWebView2Environment.CreateAsync(null, identity,
 			new CoreWebView2EnvironmentOptions(BrowserPlan.WebView2Args(port))
 			{ Language = fp.Language.Split(',')[0].Trim() }), 30000);
-		if (env == null) return leak;
+		browserEnv = env; if (env == null) return leak;
 		if (!await Within(Ensure(web, env), 30000)) return leak;
 		var cw = web.CoreWebView2;
 		cw.Settings.UserAgent = fp.UserAgent;
@@ -393,7 +408,8 @@ internal sealed class BrowserWindowForm : Form
 		cw.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny;
 		cw.DownloadStarting += OnDownloadStarting;
 		cw.ProcessFailed += (s, e) => FailClosed("موتور مرورگر از کار افتاد؛ مرورگر بسته شد تا داده‌ای مستقیم نرود");
-		cw.SourceChanged += (s, e) => { if (healthy) address.Text = cw.Source; };
+		cw.SourceChanged += (s, e) => { if (healthy && web?.CoreWebView2 == cw) address.Text = cw.Source; };
+		cw.NavigationCompleted += (s, e) => { if (healthy && e.IsSuccess) RecordHistory(cw.Source); UpdateTabTitle(cw); };
 
 		bool? liveOk = Cap(30000) == 0 ? null : await NavigateAndWait(cw, "https://www.cloudflare.com/cdn-cgi/trace", Cap(30000));
 		if (liveOk == true)
@@ -466,9 +482,8 @@ internal sealed class BrowserWindowForm : Form
 
 	void OnNewWindowRequested(object s, CoreWebView2NewWindowRequestedEventArgs e)
 	{
-		e.Handled = true; // never a system-browser window, never an unproxied one
-		if (healthy && BrowserPlan.JudgeNavigation(true, e.Uri).Allowed)
-			web.CoreWebView2.Navigate(e.Uri);
+		e.Handled = true; // never a system-browser window: new tab inside RahVPN, same identity/proxy
+		if (healthy && BrowserPlan.JudgeNavigation(true, e.Uri).Allowed) _ = NewTabAsync(e.Uri);
 	}
 
 	void OnDownloadStarting(object s, CoreWebView2DownloadStartingEventArgs e)
@@ -484,35 +499,6 @@ internal sealed class BrowserWindowForm : Form
 			log?.Invoke("مرورگر «" + profile.Name + "»: دانلود در پوشهٔ هویت خودش ذخیره می‌شود (" + name + ")");
 		}
 		catch { e.Cancel = true; }
-	}
-
-	/// <summary>Real shared browser (Mullvad/LibreWolf/Firefox/Chromium…) with this identity's own
-	/// profile dir and the locked method proxy; same executable for every identity. False = none
-	/// installed, the built-in WebView2 identity window is used instead (said in the log).</summary>
-	bool TryLaunchExternalBrowser()
-	{
-		try
-		{
-			string[] roots = { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-				Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-				Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) };
-			string exe = null;
-			foreach (var rel in BrowserPlan.ExternalBrowserCandidates)
-			{
-				exe = roots.Select(r => Path.Combine(r, rel)).FirstOrDefault(File.Exists);
-				if (exe != null) break;
-			}
-			if (exe == null) { log?.Invoke("مرورگر «" + profile.Name + "»: مرورگر واقعی (Firefox/LibreWolf/Mullvad/Chromium) نصب نیست؛ پنجرهٔ داخلی استفاده می‌شود"); return false; }
-			string dir = Path.Combine(BrowserStore.IdentityPath(profile), "external-profile");
-			Directory.CreateDirectory(dir);
-			if (BrowserPlan.IsFirefoxFamily(exe))
-				File.WriteAllText(Path.Combine(dir, "user.js"), BrowserPlan.FirefoxUserJs(port), new System.Text.UTF8Encoding(false));
-			externalBrowser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,
-				BrowserPlan.ExternalBrowserArgs(exe, dir, port, BrowserPlan.HomeUrl)) { UseShellExecute = false });
-			Say("مرورگر واقعی " + Path.GetFileNameWithoutExtension(exe) + " با هویت «" + profile.Name + "» و روش قفل‌شده باز شد؛ این پنجره نگهبان اتصال است، بستنش مرورگر را می‌بندد");
-			return externalBrowser != null;
-		}
-		catch (Exception ex) { log?.Invoke("مرورگر خارجی باز نشد: " + ex.GetType().Name); return false; }
 	}
 
 	void Navigate(string text)
@@ -548,17 +534,19 @@ internal sealed class BrowserWindowForm : Form
 		if (closing) return;
 		healthy = false;
 		address.Enabled = false;
-		foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn }) b.Enabled = false;
-		try { web?.CoreWebView2?.Navigate("about:blank"); } catch { }
+		starBtn.Text = "☆"; histBtn.Text = "تاریخچه"; dlBtn.Text = "دانلودها"; newTabBtn.Text = "+ تب";
+		starBtn.Bounds = new Rectangle(800, 8, 36, 32); histBtn.Bounds = new Rectangle(840, 8, 84, 32);
+		dlBtn.Bounds = new Rectangle(928, 8, 68, 32); newTabBtn.Bounds = new Rectangle(12, 72, 64, 28);
+		foreach (var b in new[] { starBtn, histBtn, dlBtn }) b.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+		foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn, starBtn, histBtn, dlBtn, newTabBtn }) b.Enabled = false;
+		foreach (var v in tabViews) try { v.CoreWebView2?.Navigate("about:blank"); } catch { }
 		Say(reason, true);
 		ShutdownEngine();
 	}
 
 	void ShutdownEngine()
 	{
-		try { if (externalBrowser != null && !externalBrowser.HasExited) externalBrowser.Kill(); } catch { }
-		externalBrowser = null;
-		try { cts.Cancel(); } catch { }
+				try { cts.Cancel(); } catch { }
 		var e = engine; engine = null;
 		if (e != null) Task.Run(() => { try { e.Dispose(); } catch { } });
 	}
@@ -569,19 +557,32 @@ internal sealed class BrowserWindowForm : Form
 		healthy = false;
 		watchdog?.Stop(); watchdog?.Dispose();
 		ShutdownEngine();
-		try { web?.Dispose(); } catch { }
+		foreach (var v in tabViews) try { v.Dispose(); } catch { }
 	}
 
-	string StartPage(BrowserPlan.BrowserLeakFacts leak)
-	{
-		var m = BrowserPlan.MethodOf(profile.Method);
-		return "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\">"
-			+ "<body style=\"font-family:sans-serif;background:#0a0d16;color:#ecf0f8;padding:40px\">"
-			+ "<h2>" + System.Net.WebUtility.HtmlEncode(profile.Name) + "</h2>"
-			+ "<p>روش قفل‌شده: " + System.Net.WebUtility.HtmlEncode(m?.Title ?? profile.Method)
-			+ " — خروجی: " + System.Net.WebUtility.HtmlEncode(leak.LiveExitCountry ?? "?")
-			+ " (" + System.Net.WebUtility.HtmlEncode(leak.LiveExitIp ?? "?") + ")</p>"
-			+ "<p>نشانی سایت را در نوار بالا بنویسید. اگر روش بیفتد، این مرورگر بسته می‌شود و هیچ داده‌ای مستقیم نمی‌رود.</p>"
-			+ "</body></html>";
-	}
+	string StartPage() => BrowserPlan.EmbeddedHomeHtml(profile.Name, BrowserPlan.MethodOf(profile.Method)?.Title ?? profile.Method, exitCountry, ReadLines("bookmarks.txt"), ReadLines("history.txt"));
+	string IdentityFile(string n) => Path.Combine(BrowserStore.IdentityPath(profile), n);
+	string[] ReadLines(string n) { try { return File.Exists(IdentityFile(n)) ? File.ReadAllLines(IdentityFile(n)).Where(x => x.Length > 0).Reverse().Take(12).ToArray() : new string[0]; } catch { return new string[0]; } }
+	void RecordHistory(string u) { if (string.IsNullOrEmpty(u) || u.StartsWith("about:") || u.Contains("cdn-cgi/trace")) return; try { File.AppendAllText(IdentityFile("history.txt"), u + "\n"); } catch { } }
+	void ToggleBookmark() { string u = web?.CoreWebView2?.Source; if (!healthy || string.IsNullOrEmpty(u) || u.StartsWith("about:")) return; var all = ReadLines("bookmarks.txt").ToList(); if (all.Contains(u)) { all.Remove(u); Say("نشانک حذف شد"); } else { all.Insert(0, u); Say("نشانک اضافه شد"); } try { File.WriteAllLines(IdentityFile("bookmarks.txt"), all.AsEnumerable().Reverse()); } catch { } }
+	void ShowListMenu(Button b, string file, bool history)
+	{ var menu = new ContextMenuStrip(); var items = ReadLines(file); if (items.Length == 0) menu.Items.Add("خالی است").Enabled = false;
+	  foreach (string u in items) { var it = menu.Items.Add(u.Length > 80 ? u.Substring(0, 80) + "…" : u); it.Click += (s, e) => Navigate(u); }
+	  if (history && items.Length > 0) { menu.Items.Add(new ToolStripSeparator()); var c = menu.Items.Add("پاک کردن تاریخچه"); c.Click += (s, e) => { try { File.Delete(IdentityFile(file)); } catch { } }; }
+	  menu.Show(b, new Point(0, b.Height)); }
+	void ShowDownloads() { string dir = Path.Combine(BrowserStore.IdentityPath(profile), "Downloads"); Directory.CreateDirectory(dir); var menu = new ContextMenuStrip(); var files = Directory.GetFiles(dir).OrderByDescending(File.GetLastWriteTime).Take(12).ToArray(); if (files.Length == 0) menu.Items.Add("دانلودی نیست").Enabled = false; foreach (string f in files) menu.Items.Add(Path.GetFileName(f)).Enabled = false; menu.Show(dlBtn, new Point(0, dlBtn.Height)); }
+	void ShowActive() { foreach (var v in tabViews) v.Visible = v == web; if (web != null) web.BringToFront(); }
+	void UpdateTabTitle(CoreWebView2 cw) { int i = tabViews.FindIndex(v => v.CoreWebView2 == cw); if (i >= 0 && i < tabs.TabPages.Count) { string t = cw.DocumentTitle; tabs.TabPages[i].Text = string.IsNullOrEmpty(t) ? "تب" : (t.Length > 24 ? t.Substring(0, 24) + "…" : t); } }
+	void CloseTab(int i) { if (i < 0 || tabViews.Count <= 1) return; var v = tabViews[i]; tabViews.RemoveAt(i); tabs.TabPages.RemoveAt(i); try { v.Dispose(); } catch { } web = tabViews[Math.Min(i, tabViews.Count - 1)]; tabs.SelectedIndex = tabViews.IndexOf(web); ShowActive(); }
+	async Task NewTabAsync(string url)
+	{ if (browserEnv == null || closing) return; var v = new WebView2 { Bounds = new Rectangle(0, 104, ClientSize.Width, ClientSize.Height - 104), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, RightToLeft = RightToLeft.No };
+	  Controls.Add(v); tabViews.Add(v); tabs.TabPages.Add("تب تازه"); await v.EnsureCoreWebView2Async(browserEnv); var cw = v.CoreWebView2;
+	  cw.Settings.UserAgent = fp.UserAgent; cw.Settings.AreDevToolsEnabled = false; cw.Settings.IsStatusBarEnabled = false; cw.Settings.IsPasswordAutosaveEnabled = true; cw.Settings.IsGeneralAutofillEnabled = true;
+	  try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(BrowserPlan.NavigatorScript(fp)); } catch { }
+	  cw.NavigationStarting += OnNavigationStarting; cw.NewWindowRequested += OnNewWindowRequested; cw.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny; cw.DownloadStarting += OnDownloadStarting;
+	  cw.ProcessFailed += (s, e) => FailClosed("موتور مرورگر از کار افتاد؛ مرورگر بسته شد تا داده‌ای مستقیم نرود");
+	  cw.SourceChanged += (s, e) => { if (healthy && web?.CoreWebView2 == cw) address.Text = cw.Source; };
+	  cw.NavigationCompleted += (s, e) => { if (healthy && e.IsSuccess) RecordHistory(cw.Source); UpdateTabTitle(cw); };
+	  web = v; tabs.SelectedIndex = tabViews.Count - 1; ShowActive();
+	  if (url == null) { cw.NavigateToString(StartPage()); address.Text = ""; } else cw.Navigate(url); }
 }
