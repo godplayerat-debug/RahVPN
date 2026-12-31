@@ -176,6 +176,11 @@ namespace Rah
 
 			// ---------- navigation ----------
 			Ok("https public ok", BrowserPlan.JudgeNavigation(true, "https://example.com/x").Allowed);
+			Ok("address normalize: g/search/domain/url/home", BrowserPlan.NormalizeAddress("g").StartsWith("https://duckduckgo.com/?q=g")
+				&& BrowserPlan.NormalizeAddress("example.com") == "https://example.com"
+				&& BrowserPlan.NormalizeAddress("https://example.com/x") == "https://example.com/x"
+				&& BrowserPlan.NormalizeAddress("") == BrowserPlan.HomeUrl
+				&& BrowserPlan.NormalizeAddress("hello world").Contains("q=hello%20world"));
 			Ok("about:blank ok even while starting", BrowserPlan.JudgeNavigation(false, "about:blank").Allowed);
 			foreach (string u in new[] { "https://127.0.0.1/admin", "http://localhost:8080/", "https://192.168.1.1/",
 				"https://10.0.0.5/", "https://[::1]/", "https://printer.local/", "file:///etc/passwd",

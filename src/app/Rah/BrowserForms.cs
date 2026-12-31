@@ -197,7 +197,7 @@ internal sealed class BrowserWindowForm : Form
 	readonly Action<string> log;
 	readonly TextBox address = new TextBox();
 	readonly Label status = new Label();
-	readonly Button backBtn = new Button(), fwdBtn = new Button(), reloadBtn = new Button(), goBtn = new Button();
+	readonly Button backBtn = new Button(), fwdBtn = new Button(), reloadBtn = new Button(), goBtn = new Button(), homeBtn = new Button();
 	WebView2 web;
 	Candidate engine;
 	int port;
@@ -217,11 +217,12 @@ internal sealed class BrowserWindowForm : Form
 		ClientSize = new Size(1100, 760); MinimumSize = new Size(640, 480);
 		StartPosition = FormStartPosition.CenterScreen;
 
-		backBtn.Text = "›"; fwdBtn.Text = "‹"; reloadBtn.Text = "⟳"; goBtn.Text = "برو";
+		backBtn.Text = "›"; fwdBtn.Text = "‹"; reloadBtn.Text = "⟳"; goBtn.Text = "برو"; homeBtn.Text = "⌂";
 		backBtn.Bounds = new Rectangle(12, 8, 36, 32); fwdBtn.Bounds = new Rectangle(52, 8, 36, 32);
 		reloadBtn.Bounds = new Rectangle(92, 8, 36, 32); goBtn.Bounds = new Rectangle(1040, 8, 48, 32);
 		goBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-		foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn })
+		homeBtn.Bounds = new Rectangle(1000, 8, 36, 32); homeBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+		foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn })
 		{
 			b.BackColor = Theme.Surface2; b.ForeColor = Theme.Fg; b.FlatStyle = FlatStyle.Flat;
 			b.FlatAppearance.BorderColor = Theme.Line; b.Cursor = Cursors.Hand; b.Enabled = false;
@@ -242,6 +243,7 @@ internal sealed class BrowserWindowForm : Form
 		fwdBtn.Click += (s, e) => { if (healthy && web?.CoreWebView2?.CanGoForward == true) web.CoreWebView2.GoForward(); };
 		reloadBtn.Click += (s, e) => { if (healthy) web?.CoreWebView2?.Reload(); };
 		goBtn.Click += (s, e) => Navigate(address.Text);
+		homeBtn.Click += (s, e) => Navigate(BrowserPlan.HomeUrl);
 
 		Shown += async (s, e) => await StartAsync();
 		FormClosing += (s, e) => Shutdown();
@@ -306,7 +308,7 @@ internal sealed class BrowserWindowForm : Form
 			}
 			healthy = true;
 			address.Enabled = true;
-			foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn }) b.Enabled = true;
+			foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn }) b.Enabled = true;
 			Say("متصل از روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» — خروجی "
 				+ leak.LiveExitCountry + " (" + leak.LiveExitIp + ")؛ آزمون نشت قبول شد");
 			StartWatchdog();
@@ -486,9 +488,7 @@ internal sealed class BrowserWindowForm : Form
 	void Navigate(string text)
 	{
 		if (!healthy || web?.CoreWebView2 == null) return;
-		string u = (text ?? "").Trim();
-		if (u.Length == 0) return;
-		if (!u.Contains("://")) u = "https://" + u;
+		string u = BrowserPlan.NormalizeAddress(text);
 		var v = BrowserPlan.JudgeNavigation(true, u);
 		if (!v.Allowed) { Say(v.ReasonFa, true); return; }
 		web.CoreWebView2.Navigate(u);
@@ -518,7 +518,7 @@ internal sealed class BrowserWindowForm : Form
 		if (closing) return;
 		healthy = false;
 		address.Enabled = false;
-		foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn }) b.Enabled = false;
+		foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn }) b.Enabled = false;
 		try { web?.CoreWebView2?.Navigate("about:blank"); } catch { }
 		Say(reason, true);
 		ShutdownEngine();

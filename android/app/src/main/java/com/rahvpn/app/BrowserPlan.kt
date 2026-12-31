@@ -300,6 +300,18 @@ object BrowserPlan {
         return false
     }
 
+    /** Address-bar normalization like a real browser: URL kept, bare domain gets https,
+     *  anything else (single word "g", spaces) is a web search — never https://g. */
+    const val HOME_URL = "https://duckduckgo.com/"
+    fun normalizeAddress(text: String?): String {
+        val u = (text ?: "").trim()
+        if (u.isEmpty()) return HOME_URL
+        if (u.contains("://")) return u
+        val looksDomain = !u.contains(" ") && u.contains(".") && !u.startsWith(".") && !u.endsWith(".")
+        return if (looksDomain) "https://$u"
+        else "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(u, "UTF-8")
+    }
+
     /** حکم ناوبری سطح بالا. about:blank تنها صفحهٔ بی‌شبکه است؛ بقیه http(s) به میزبان عمومی با روش سالم.
      *  نشانی دارای نام کاربری/رمز رد می‌شود. */
     fun judgeNavigation(methodHealthy: Boolean, url: String?): BrowserVerdict {

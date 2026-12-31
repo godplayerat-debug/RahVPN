@@ -202,6 +202,11 @@ class BrowserPlanTest {
 
     @Test fun navigationOnlyPublicHttpWhileHealthy() {
         assertTrue(BrowserPlan.judgeNavigation(true, "https://example.com/x").allowed)
+        assertTrue(BrowserPlan.normalizeAddress("g").startsWith("https://duckduckgo.com/?q=g"))
+        assertEquals("https://example.com", BrowserPlan.normalizeAddress("example.com"))
+        assertEquals("https://example.com/x", BrowserPlan.normalizeAddress("https://example.com/x"))
+        assertEquals(BrowserPlan.HOME_URL, BrowserPlan.normalizeAddress(""))
+        assertTrue(BrowserPlan.normalizeAddress("hello world").contains("q=hello"))
         assertTrue(BrowserPlan.judgeNavigation(false, "about:blank").allowed)
         for (u in listOf("https://127.0.0.1/admin", "http://localhost:8080/", "https://192.168.1.1/",
             "https://10.0.0.5/", "https://[::1]/", "https://printer.local/", "file:///etc/passwd",

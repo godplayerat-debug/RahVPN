@@ -349,6 +349,18 @@ internal static class BrowserPlan
 		return false;
 	}
 
+	/// <summary>Address-bar normalization like a real browser: full URL kept, bare domain gets
+	/// https, anything else (single word "g", spaces, no dot) is a web search — never https://g.</summary>
+	internal const string HomeUrl = "https://duckduckgo.com/";
+	internal static string NormalizeAddress(string text)
+	{
+		string u = (text ?? "").Trim();
+		if (u.Length == 0) return HomeUrl;
+		if (u.Contains("://")) return u;
+		bool looksDomain = !u.Contains(" ") && u.Contains(".") && !u.StartsWith(".") && !u.EndsWith(".");
+		return looksDomain ? "https://" + u : "https://duckduckgo.com/?q=" + Uri.EscapeDataString(u);
+	}
+
 	/// <summary>Top-level navigation verdict. about:blank is the only non-network page; everything else needs
 	/// http(s) to a public host while the method is healthy. Credentials in the URL are refused.</summary>
 	internal static BrowserVerdict JudgeNavigation(bool methodHealthy, string url)

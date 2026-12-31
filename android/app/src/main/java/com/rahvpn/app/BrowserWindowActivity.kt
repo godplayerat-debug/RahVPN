@@ -97,7 +97,7 @@ class BrowserWindowActivity : Activity() {
         }
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), dp(8), dp(8), 0) }
         address = EditText(this).apply {
-            hint = "نشانی سایت"; setTextColor(Portal.FG); setHintTextColor(Portal.DIM); textSize = 15f
+            hint = "نشانی سایت یا جست‌وجو"; setTextColor(Portal.FG); setHintTextColor(Portal.DIM); textSize = 15f
             isEnabled = false; imeOptions = EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, actionId, ev ->
                 if (actionId == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) {
@@ -105,6 +105,14 @@ class BrowserWindowActivity : Activity() {
                 } else false
             }
         }
+        fun navBtn(label: String, act: () -> Unit) = Button(this).apply {
+            text = label; setTextColor(Portal.FG); setBackgroundColor(Color.rgb(28, 35, 80))
+            setOnClickListener { if (healthy) act() }
+        }
+        bar.addView(navBtn("›") { if (web?.canGoBack() == true) web?.goBack() })
+        bar.addView(navBtn("‹") { if (web?.canGoForward() == true) web?.goForward() })
+        bar.addView(navBtn("⟳") { web?.reload() })
+        bar.addView(navBtn("⌂") { navigate(BrowserPlan.HOME_URL) })
         bar.addView(address, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(Button(this).apply {
             text = "برو"; setTextColor(Portal.FG); setBackgroundColor(Color.rgb(28, 35, 80))
@@ -398,9 +406,7 @@ class BrowserWindowActivity : Activity() {
 
     private fun navigate(text: String) {
         if (!healthy) return
-        var u = text.trim()
-        if (u.isEmpty()) return
-        if (!u.contains("://")) u = "https://$u"
+        val u = BrowserPlan.normalizeAddress(text)
         val v = BrowserPlan.judgeNavigation(true, u)
         if (!v.allowed) { say(v.reasonFa, true); return }
         web?.loadUrl(u)
