@@ -529,6 +529,9 @@ namespace Rah { static class P {
 			Is("WarpDiag E120 detail: method/warpscout/dropped/foreign flags", d120?.Code == "E120" && d120.Value.Detail.Contains("method=masque") && d120.Value.Detail.Contains("warpscout=yes") && d120.Value.Detail.Contains("dropped=yes") && d120.Value.Detail.Contains("foreign-vpn=ExpressVPN") && d120.Value.Detail.Contains("scan mode=turbo"));
 			var dTrunc = RoutePlan.WarpDiag(Enumerable.Repeat("[+] loaded existing identity", 80).ToArray(), "wg");
 			Is("WarpDiag E120 detail: truncated log marked, defaults honest", dTrunc.Value.Detail.Contains("truncated=yes") && dTrunc.Value.Detail.Contains("warpscout=no") && dTrunc.Value.Detail.Contains("foreign-vpn=none"));
+			// axis6: identity with no scan line (fixed --peer NAT64 / quick-reconnect) is still E120, but must not claim a scan ran
+			var dNoScan = RoutePlan.WarpDiag(new[] { "[+] identity ready" }, "wg-nat64-fi");
+			Is("WarpDiag E120 identity-only: scan-line=missing, no invented scan", dNoScan?.Code == "E120" && dNoScan.Value.Detail.Contains("scan-line=missing") && !dNoScan.Value.Detail.Contains("scan mode="));
 		}
 
 		Console.WriteLine("── DropDiag: E301 diagnosis verdict ──");

@@ -259,6 +259,9 @@ class PlanTest {
         assertEquals(Err.WarpRegister, Plan.warpDiag(listOf("[+] no masque identity found; provisioning dedicated masque account", "[+] enrolling MASQUE key for device 1"))?.first)
         assertEquals(Err.WarpNoData, Plan.warpDiag(base + "[+] socks5 server listening on 127.0.0.1:10812")?.first)
         assertEquals(null, Plan.warpDiag(emptyList()))
+        // axis6: identity with no scan line (fixed --peer NAT64 / quick-reconnect) must not claim a scan ran
+        val noScan = Plan.warpDiag(base)
+        assertEquals(Err.WarpNoGateway, noScan?.first); assertTrue(noScan!!.second.contains("scan-line=missing"))
     }
 
     /** هر حالت ۰٫۱۳ یک کاندیدای تنها با موتور و پورت خودش دارد (پورت‌ها همان ویندوز) و خروجی‌اش خارجی است. */

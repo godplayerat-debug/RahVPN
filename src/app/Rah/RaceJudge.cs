@@ -566,6 +566,12 @@ internal sealed class CacheStrikes
 internal static class MethodHistory
 {
 	internal const int MaxConcurrent = 6, Keep = 40;
+	/// <summary>axis6 E120: seconds between queued-method starts while nobody has connected. A WARP engine with a blocked
+	/// gateway never exits (aether retries), so a queue that only advances on failure starves: in a failing Auto race the
+	/// queued methods would never run at all. One queued method per interval bounds the extra load the cap exists to avoid.</summary>
+	internal const int QueueAgeSec = 15;
+	internal static bool QueueDue(double elapsedSec, double nextAtSec, int entries, int queued)
+		=> queued > 0 && entries == 0 && elapsedSec >= nextAtSec;
 
 	/// <summary>Order names by this network's wins (count desc, last win desc), the rest in their given order; stable.</summary>
 	internal static List<string> Rank(IList<string> names, IEnumerable<string> lines, string uplink)

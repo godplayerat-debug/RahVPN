@@ -261,6 +261,10 @@ internal sealed class Candidate : IDisposable
 	internal volatile string Notice;
 	/// <summary>نام فایل لاگ موتور این روش (بدون .log).</summary>
 	internal string LogName => Outline && !Psiphon ? Name : "aether-" + Name;
+	/// <summary>axis6 E120: this candidate's aether actually spawned in this race (its log is this race's, not a stale file).</summary>
+	internal volatile bool Spawned;
+	/// <summary>axis6 E120: engines whose aether log can carry E119-E122 — Hybrid's WARP sub-engines, else an aether candidate itself.</summary>
+	internal Candidate[] WarpDiagTargets => warps ?? (rawArgs != null && !Outline ? new[] { this } : new Candidate[0]);
 	string args; readonly string helperArgs; int delay;
 	/// <summary>0.12.0-test: engine binary of this method (aether.exe, or xray.exe when it runs on BPB-Warp-Scanner endpoints).</summary>
 	string exe = "aether.exe";
@@ -1592,7 +1596,7 @@ internal sealed class Candidate : IDisposable
 		lock (pl)
 		{
 			if (disposed || ct.IsCancellationRequested) return false;
-			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name);
+			proc = new Proc(Paths.Engine(exe), args, "aether-" + Name); Spawned = true;
 			return true;
 		}
 	}
@@ -2060,7 +2064,7 @@ internal sealed class Tunnel : IDisposable
 		Candidate winner = null;
 		TimeSpan deadline = budget.GiveUpAt(mode, started.Concat(queued).Any(c => c.Fenix || c.Ghost)), selectBy = budget.ConnectDeadline(mode); bool overNoted = false; // debug5c: ready Fenix/Ghost in Auto/Foreign → 150 s absolute (Android raceDeadline)
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
-		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero;
+		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero; double nextQueueAt = MethodHistory.QueueAgeSec; // axis6 E120: queue aging
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
 		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
@@ -2093,13 +2097,23 @@ internal sealed class Tunnel : IDisposable
 						foreach (var t in pending) { var x = tasks[t]; log.Report($"   {x.Name}: آزمون trace برنامه {x.Probes}/{x.ProbeStarts} بار، حلقه t={x.LoopAt:0.0}s، اکنون t={x.Age:0.0}s، آخرین: {x.LastProbe ?? "هیچ"}"); }
 						// v0.11.1: aether با دروازهٔ بسته خارج نمی‌شود؛ علت هر موتور WARP از لاگ خودش (E119–E122)
 						foreach (var t in pending)
+						foreach (var x in tasks[t].WarpDiagTargets)
 						{
-							var x = tasks[t]; if (x.Outline) continue;
+							if (!x.Spawned) continue; // still waiting for its scan/wave: the log file is a previous race's
 							var d = RoutePlan.WarpDiag(Tunnel.LastLines(x.LogName, 80).Split(new[] { " | " }, StringSplitOptions.None), x.Name, x.OnWs, x.PeerDropped, NetWatch.ForeignVpnName());
 							if (d.HasValue) log.Report($"✗ {x.Name}: " + Err.Note(d.Value.Code, d.Value.Detail));
 						}
 					}
 					break;
+				}
+				// axis6 E120: nobody connected and the running engines are not exiting (blocked WARP gateways retry inside
+				// aether) — start one queued method per QueueAgeSec, else the queue never runs in a failing race
+				if (MethodHistory.QueueDue(clock.Elapsed.TotalSeconds, nextQueueAt, judge.Entries.Count, queued.Count) && !race.IsCancellationRequested)
+				{
+					nextQueueAt += MethodHistory.QueueAgeSec;
+					var nx = queued[0]; queued.RemoveAt(0); started.Add(nx);
+					nx.StartAfter(0); var nt = nx.RunAsync(race.Token); tasks[nt] = nx; pending.Add(nt);
+					log.Report($"↪ {nx.Name} از صف شروع شد (ثانیهٔ {clock.Elapsed.TotalSeconds:0}، هنوز هیچ روشی وصل نشده)");
 				}
 				// v0.11.2: جایگزین‌های تأخیری (WireGuard روی NAT64 برای MASQUE روی NAT64) لحظهٔ شروعشان در لاگ می‌آید
 				foreach (var t in pending)
@@ -2111,6 +2125,7 @@ internal sealed class Tunnel : IDisposable
 				// 0.12.0-throttle: a fallback starts when its primaries' scans are done + its delay (not a fixed second): look every 0.5 s
 				bool fbWatch = pending.Any(t => tasks[t].FallbackNote != null && !fbNoted.Contains(tasks[t].FallbackNote)) && tick > TimeSpan.FromMilliseconds(500);
 				if (fbWatch) tick = TimeSpan.FromMilliseconds(500);
+				if (queued.Count > 0 && judge.Entries.Count == 0 && tick > TimeSpan.FromSeconds(5)) tick = TimeSpan.FromSeconds(5); // axis6: notice QueueDue promptly
 				// تایمرها به توکن وصل نیستند؛ لغو با یک Task جدا فهمیده می‌شود تا هرگز «زمان تمام شد» کاذب چاپ نشود
 				var wait = Task.Delay(tick);
 				var done = await Task.WhenAny(pending.Cast<Task>().Append(wait).Append(cancelled));

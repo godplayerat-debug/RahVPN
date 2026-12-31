@@ -601,7 +601,8 @@ object Plan {
             has("socks5 server listening") -> Err.WarpNoData to "تونل بالا آمد ولی درخواست آزمون (cdn-cgi/trace) از داخلش جواب نداد"
             has("tunnel startup timed out", "no longer responds", "handshake did not complete", "connect-ip status: 4", "connect-ip status: 5") ->
                 Err.WarpTunnelBlocked to (log.lastOrNull { it.contains("[-]") }?.substringAfter("[-]")?.trim()?.take(120) ?: "")
-            has("identity ready", "loaded existing") -> Err.WarpNoGateway to (log.lastOrNull { it.contains("scan mode=") }?.substringAfter("[*]")?.trim()?.take(120) ?: "")
+            has("identity ready", "loaded existing") -> Err.WarpNoGateway to (log.lastOrNull { it.contains("scan mode=") }?.substringAfter("[*]")?.trim()?.take(120)
+                ?: "scan-line=missing (identity only: fixed peer, quick-reconnect, or truncated log tail)")
             has("enrolling", "provisioning", "registering") -> Err.WarpRegister to (log.lastOrNull { it.contains("[-]") || it.contains("error", true) }?.trim()?.takeLast(120) ?: "")
             else -> null
         }

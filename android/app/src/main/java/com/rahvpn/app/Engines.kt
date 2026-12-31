@@ -285,9 +285,13 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     }
 
     /** ساخت پروسهٔ aether زیر قفل؛ اگر هم‌زمان Dispose شده باشد ساخته نمی‌شود. */
+    /** axis6 E120: this candidate's aether actually spawned in this race (its log is this race's, not a stale file). */
+    @Volatile var spawned = false; private set
+    /** axis6 E120: engines whose aether log can carry E119-E122 — Hybrid's WARP sub-engines, else an aether candidate itself. */
+    fun warpDiagTargets(): List<Candidate> = warps ?: if (spec.kind == Spec.Kind.Aether) listOf(this) else emptyList()
     private fun spawn(restart: Boolean = false): Boolean = synchronized(lock) {
         if (cancelled) return false
-        proc = Proc(argv!!, workDir, logFile("aether-$name"), restart, "aether-$name"); true
+        proc = Proc(argv!!, workDir, logFile("aether-$name"), restart, "aether-$name"); spawned = true; true
     }
 
     /** اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند. */
@@ -950,7 +954,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                     if (fallback == null) {
                         log("[${Err.RaceFailed}] زمان $dl ثانیه تمام شد؛ این روش‌ها روی اینترنت شما وصل نشدند: " + pending.joinToString("، ") { it.name })
                         // v0.11.0: aether با دروازهٔ بسته خارج نمی‌شود؛ علت هر موتور WARP از لاگ خودش (E119–E122)
-                        pending.filter { it.spec.kind == Spec.Kind.Aether }.forEach { c -> Plan.warpDiag(c.logTail())?.let { (code, d) -> log("✗ ${c.name}: " + Err.note(code, d)) } }
+                        pending.flatMap { it.warpDiagTargets() }.filter { it.spawned }.forEach { c -> Plan.warpDiag(c.logTail())?.let { (code, d) -> log("✗ ${c.name}: " + Err.note(code, d)) } }
                     }
                     break
                 }

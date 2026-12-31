@@ -91,6 +91,8 @@ $mutants = [ordered]@{
   'auto5c-slow-deadline-90' = @('judge', 'Math.Max(Legacy(mode).TotalSeconds, 150)', 'Legacy(mode).TotalSeconds')
   'auto5c-user-wait-overridden' = @('judge', 'var legacy = ConnectWaitSec > 0 ?', 'var legacy = ConnectWaitSec > 0 && !slowExtras ?')
   'auto5c-wave-restarts' = @('judge', 'Math.Max(0, delaySec - Math.Max(0, elapsedSec))', 'delaySec')
+  'axis6-queue-never-ages' = @('judge', '=> queued > 0 && entries == 0 && elapsedSec >= nextAtSec;', '=> false;')
+  'axis6-queue-ages-with-winner' = @('judge', '=> queued > 0 && entries == 0 && elapsedSec >= nextAtSec;', '=> queued > 0 && elapsedSec >= nextAtSec;')
   'auto5c-final-squeezed' = @('judge', 'Math.Min(capSec, Math.Max(baseSec, Math.Max(0, elapsedSec) + roomSec))', 'baseSec')
   'auto5c-extras-not-wired' = @('eng', 'AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn', 'AutoRace.Extras(false, false')
   'auto5c-deadline-ignores-extras' = @('eng', 'budget.GiveUpAt(mode, started.Concat(queued).Any(c => c.Fenix || c.Ghost))', 'budget.GiveUpAt(mode)')

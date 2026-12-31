@@ -220,7 +220,10 @@ internal static class RoutePlan
 		if (Has("tunnel startup timed out", "no longer responds", "handshake did not complete", "connect-ip status: 4", "connect-ip status: 5"))
 			return (WarpTunnelBlocked, Last(x => x.Contains("[-]"), x => x.Substring(x.IndexOf("[-]", StringComparison.Ordinal) + 3)) + flags);
 		if (Has("identity ready", "loaded existing"))
-			return (WarpNoGateway, Last(x => x.Contains("scan mode="), x => x.Contains("[*]") ? x.Substring(x.IndexOf("[*]", StringComparison.Ordinal) + 3) : x) + flags);
+		{
+			string scan = Last(x => x.Contains("scan mode="), x => x.Contains("[*]") ? x.Substring(x.IndexOf("[*]", StringComparison.Ordinal) + 3) : x);
+			return (WarpNoGateway, (scan.Length > 0 ? scan : "scan-line=missing (identity only: fixed peer, quick-reconnect, or truncated log tail)") + flags);
+		}
 		if (Has("enrolling", "provisioning", "registering"))
 			return (WarpRegister, Last(x => x.Contains("[-]") || x.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0, x => x.Length > 120 ? x.Substring(x.Length - 120) : x) + flags);
 		return null;
