@@ -255,11 +255,13 @@ class OfficialSiteActivity : Activity() {
         }
         web.setDownloadListener { url, userAgent, contentDisposition, mime, _ ->
             val name = OfficialSitePlan.fileNameOf(url, contentDisposition)
-            State.log("${site.title}: دانلود دیده شد name='$name' mime='${mime ?: ""}' host=${OfficialSitePlan.hostOf(url) ?: "?"}")
+            State.log("${site.title}: " + OfficialSitePlan.captureLog(
+                if (url.startsWith("blob:")) "blob" else if (url.startsWith("data:")) "data" else "https",
+                name, mime, null, OfficialSitePlan.hostOf(url)))
             if (site == OfficialSitePlan.Site.Veilora && VeiloraPlan.findSubscriptionLink(url) != null)
                 captureVeilora(VeiloraPlan.findSubscriptionLink(url)!!)
             else if (OfficialSitePlan.importableDownload(site, url))
-                downloadConfig(url, userAgent, name)
+                downloadConfig(url, userAgent, name, mime)
             else {
                 State.log("${site.title}: دانلود رد شد reason=${OfficialSitePlan.downloadRejectReason(site, url)} name='$name' mime='${mime ?: ""}'")
                 toast("فقط کانفیگ WireGuard از سایت رسمی خودش گرفته می‌شود؛ ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
@@ -384,7 +386,8 @@ class OfficialSiteActivity : Activity() {
             val sig = cap.first + "|" + cap.second.length + "|" + cap.second.hashCode()
             if (sig == lastFailedCapture) return@evaluateJavascript   // same failed capture kept in page; do not spam/retry it
             val source = site.source ?: return@evaluateJavascript
-            State.log("${site.title}: wg blob capture name='${cap.first}' chars=${cap.second.length}")
+            State.log("${site.title}: " + OfficialSitePlan.captureLog("blob", cap.first, null, null,
+                OfficialSitePlan.hostOf(web.url)) + " chars=${cap.second.length}")
             val parsed = WgConfigPlan.parse(cap.second, source, cap.first, "")
             if (!parsed.ok) {
                 lastFailedCapture = sig
@@ -418,7 +421,7 @@ class OfficialSiteActivity : Activity() {
      * گرفته، با WgConfigPlan بررسی و در WgStore ذخیره می‌شود؛ بعد خودکار برمی‌گردیم.
      * متن کانفیگ و کلیدها هرگز لاگ نمی‌شوند.
      */
-    private fun downloadConfig(url: String, userAgent: String?, fileName: String) {
+    private fun downloadConfig(url: String, userAgent: String?, fileName: String, mime: String? = null) {
         if (done) return; done = true
         val source = site.source ?: return
         toast("در حال گرفتن کانفیگ…")
@@ -446,7 +449,8 @@ class OfficialSiteActivity : Activity() {
                             current = next
                         } else {
                             if (code !in 200..299) throw IllegalStateException("سایت رسمی جواب $code داد")
-                            State.log("${site.title}: wg download final host=${OfficialSitePlan.hostOf(current) ?: "?"} code=$code hops=$hops")
+                            State.log("${site.title}: " + OfficialSitePlan.captureLog("https", fileName, mime, code,
+                                OfficialSitePlan.hostOf(current)) + " hops=$hops")
                             val out = ByteArrayOutputStream()
                             c.inputStream.use { ins ->
                                 val buf = ByteArray(8192)

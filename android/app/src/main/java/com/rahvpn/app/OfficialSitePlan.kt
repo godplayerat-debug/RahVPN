@@ -84,6 +84,15 @@ object OfficialSitePlan {
             Regex("^/u/[0-9]+(/(home|account|dashboard))?$").matches(p)
     }
 
+    /** Redacted five-field capture log (path, filename, MIME, HTTP code, final host).
+     *  Never config content, cookies, query strings or secrets; unknown fields are "na". */
+    fun captureLog(path: String?, name: String?, mime: String?, code: Int?, host: String?): String {
+        fun clean(v: String?) = v?.replace("'", "")?.replace("\r", " ")?.replace("\n", " ")?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: "na"
+        return "wg capture path=${clean(path)} name='${clean(name)}' mime='${clean(mime)}' " +
+            "code=${code?.toString() ?: "na"} host=${clean(host)}"
+    }
+
     /** New-window (target=_blank / window.open) decision: same allowlist as navigation, never a second WebView. */
     enum class NewWindowAction { LoadHere, BlockExternal, Ignore }
     fun newWindowAction(site: Site, url: String?): NewWindowAction = when {

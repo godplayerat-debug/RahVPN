@@ -101,6 +101,15 @@ internal static class WgConfig
 	/// <summary>DownloadStarting size gate: null/0 = size unknown (blob/chunked generator downloads report no length) — let it land and
 	/// judge the finished file with ImportSizeOk; only a known size over the cap is refused up front. (Was: 0 failed ImportSizeOk and the
 	/// config download was cancelled before it started.)</summary>
+	/// <summary>Redacted five-field capture log (path, filename, MIME, HTTP code, final host).
+	/// Never config content, cookies, query strings or secrets; unknown fields are "na".</summary>
+	internal static string CaptureLog(string path, string name, string mime, string code, string host)
+	{
+		static string Clean(string v) => string.IsNullOrWhiteSpace(v) ? "na"
+			: v.Replace("'", "").Replace("\r", " ").Replace("\n", " ").Trim();
+		return "wg capture path=" + Clean(path) + " name='" + Clean(name) + "' mime='" + Clean(mime)
+			+ "' code=" + Clean(code) + " host=" + Clean(host);
+	}
 	internal static bool DownloadSizeOk(ulong? totalBytes) => !totalBytes.HasValue || totalBytes.Value == 0 || totalBytes.Value <= (ulong)MaxImportBytes;
 
 	/// <summary>

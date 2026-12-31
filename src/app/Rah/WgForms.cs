@@ -156,7 +156,11 @@ internal sealed class WgSiteForm : Form
 	{
 		var op = e.DownloadOperation;
 		string name = Path.GetFileName(e.ResultFilePath ?? "") ?? "";
-		log?.Invoke(src.Title + ": wg dl start name='" + name + "' bytes=" + (op.TotalBytesToReceive?.ToString() ?? "?"));
+		string dlHost = Uri.TryCreate(op.Uri ?? "", UriKind.Absolute, out var du) ? du.Host : "?";
+		string dlPath = (op.Uri ?? "").StartsWith("blob:", StringComparison.OrdinalIgnoreCase) ? "blob"
+			: (op.Uri ?? "").StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? "data" : "https";
+		log?.Invoke(src.Title + ": " + WgConfig.CaptureLog(dlPath, name, op.MimeType, null, dlHost)
+			+ " bytes=" + (op.TotalBytesToReceive?.ToString() ?? "?"));
 		if (!ClaimImport()) { e.Cancel = true; log?.Invoke(src.Title + ": دانلود لغو شد؛ کانفیگ همین پنجره قبلاً گرفته شده است (گرفتن دوباره نه)"); return; }
 		if (!WgConfig.DownloadSizeOk(op.TotalBytesToReceive)) { ReleaseImport(); e.Cancel = true; Say("این فایل کانفیگ WireGuard نیست (بزرگ‌تر از ۲۵۶ کیلوبایت)"); log?.Invoke(src.Title + ": دانلود لغو شد؛ حجم شناخته‌شده بزرگ‌تر از ۲۵۶ کیلوبایت بود"); return; }
 		Say("دانلود کانفیگ شروع شد؛ خودش گرفته و ذخیره می‌شود…");
@@ -242,7 +246,8 @@ internal sealed class WgSiteForm : Form
 			if (!(MiniJson.Parse(raw) is Dictionary<string, object> r)) return;
 			string name = r.TryGetValue("name", out var nEl) ? nEl as string ?? "" : "";
 			string text = r.TryGetValue("text", out var tEl) ? tEl as string ?? "" : "";
-			log?.Invoke(src.Title + ": wg blob capture name='" + name + "' chars=" + text.Length);
+			log?.Invoke(src.Title + ": " + WgConfig.CaptureLog("blob", name, null, null,
+				Uri.TryCreate(web.Source ?? "", UriKind.Absolute, out var bu) ? bu.Host : "?") + " chars=" + text.Length);
 			if (text.Length > 0 && WgConfig.ImportSizeOk(Encoding.UTF8.GetByteCount(text))) ImportAndClose(name, text);
 			else { Say("این فایل کانفیگ WireGuard نیست"); log?.Invoke(src.Title + ": wg blob capture rejected (size)"); }
 		}
@@ -264,7 +269,8 @@ internal sealed class WgSiteForm : Form
 			string meta = uri.Substring(5, comma - 5), body = uri.Substring(comma + 1);
 			string text = meta.EndsWith(";base64", StringComparison.OrdinalIgnoreCase)
 				? Encoding.UTF8.GetString(Convert.FromBase64String(body)) : Uri.UnescapeDataString(body);
-			log?.Invoke(src.Title + ": wg data capture (new window) chars=" + text.Length);
+			log?.Invoke(src.Title + ": " + WgConfig.CaptureLog("data", null, null, null,
+				Uri.TryCreate(web.Source ?? "", UriKind.Absolute, out var du2) ? du2.Host : "?") + " chars=" + text.Length);
 			if (text.Length > 0 && WgConfig.ImportSizeOk(Encoding.UTF8.GetByteCount(text))) ImportAndClose("", text);
 			else { Say("این فایل کانفیگ WireGuard نیست؛ دوباره " + WgConfig.CreateDownloadHint); log?.Invoke(src.Title + ": wg data capture rejected (size)"); }
 		}

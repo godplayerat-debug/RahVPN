@@ -953,6 +953,11 @@ namespace Rah
 				&& !WgConfig.NeedsGeneratorRedirect(Pv, "https://evil.example/") && !WgConfig.NeedsGeneratorRedirect(null, "https://account.protonvpn.com/")
 				&& WgConfig.IsGeneratorPage(Pv, "https://account.protonvpn.com/downloads") && WgConfig.IsGeneratorPage(W, "https://windscribe.com/myaccount/config-generator#wireguard")
 				&& !WgConfig.IsGeneratorPage(Pv, "https://account.protonvpn.com/"));
+			Ok("wg capture log: five redacted fields, unknown = na",
+				WgConfig.CaptureLog("https", "x.conf", "text/plain", "200", "account.protonvpn.com")
+					== "wg capture path=https name='x.conf' mime='text/plain' code=200 host=account.protonvpn.com"
+				&& WgConfig.CaptureLog("blob", null, null, null, null)
+					== "wg capture path=blob name='na' mime='na' code=na host=na");
 			Ok("wg download size gate: unknown (null/0, blob/chunked) lands, known over cap refused, steps say Create then Download",
 				WgConfig.DownloadSizeOk(null) && WgConfig.DownloadSizeOk(0) && WgConfig.DownloadSizeOk(512) && WgConfig.DownloadSizeOk(256 * 1024) && !WgConfig.DownloadSizeOk(256 * 1024 + 1)
 				&& WgConfig.SiteSteps(Pv).Contains("Create") && WgConfig.SiteSteps(Pv).Contains("Download"));

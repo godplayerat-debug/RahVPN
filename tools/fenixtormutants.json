@@ -1517,6 +1517,12 @@
    "replace": "if (true) return false;"
   },
   {
+   "name": "wg-capture-log-no-mime",
+   "file": "wg",
+   "find": "Clean(mime)",
+   "replace": "\"na\""
+  },
+  {
    "name": "wg-refresh-unknown-age",
    "file": "wg",
    "find": "c.FetchedAtSec > 0 ? nowSec - c.FetchedAtSec >= MaxAgeSec : true;",

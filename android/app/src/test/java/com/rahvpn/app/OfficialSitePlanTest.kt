@@ -95,6 +95,13 @@ class OfficialSitePlanTest {
         assertFalse(OfficialSitePlan.isGeneratorPage(proton, "https://account.protonvpn.com/"))
     }
 
+    @Test fun captureLogFiveFieldsRedacted() {
+        assertEquals("wg capture path=https name='x.conf' mime='text/plain' code=200 host=account.protonvpn.com",
+            OfficialSitePlan.captureLog("https", "x.conf", "text/plain", 200, "account.protonvpn.com"))
+        assertEquals("wg capture path=blob name='na' mime='na' code=na host=na",
+            OfficialSitePlan.captureLog("blob", null, null, null, null))
+    }
+
     @Test fun newWindowUsesNavigationAllowlist() {
         assertEquals(OfficialSitePlan.NewWindowAction.LoadHere,
             OfficialSitePlan.newWindowAction(proton, "https://account.protonvpn.com/downloads"))
