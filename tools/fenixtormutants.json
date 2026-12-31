@@ -241,8 +241,8 @@
   {
    "name": "fx-pick-null-on-miss",
    "file": "fx",
-   "find": ": null) ?? l[0];",
-   "replace": ": null);"
+   "find": "?? l.FirstOrDefault(s => s.Cc == \"REC\") ?? l[0];",
+   "replace": ";"
   },
   {
    "name": "fx-pass-not-jwt",
