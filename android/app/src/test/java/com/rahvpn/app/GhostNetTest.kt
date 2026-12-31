@@ -44,9 +44,12 @@ class GhostNetTest {
     @Test fun probeAddressStaysUnresolved() {
         // remote DNS through the SOCKS uplink (Windows ATYP=domain): a locally resolved
         // (possibly filtered) address must not make a healthy uplink look not-ready
-        val a = GhostNet.probeAddress("api.example.invalid", 443)
+        // localhost resolves locally, so a resolving constructor would NOT stay unresolved:
+        // this kills the ghost-probe-resolves-locally mutant (an .invalid host stays
+        // unresolved either way and cannot tell the two apart)
+        val a = GhostNet.probeAddress("localhost", 443)
         assertTrue(a.isUnresolved)
-        assertEquals("api.example.invalid", a.hostString); assertEquals(443, a.port)
+        assertEquals("localhost", a.hostString); assertEquals(443, a.port)
     }
 
     @Test fun effectiveUplinkUsesConnectedSocks() {
