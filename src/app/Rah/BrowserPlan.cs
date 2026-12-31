@@ -474,9 +474,13 @@ internal static class BrowserPlan
 		return new BrowserVerdict(BrowserAction.KeepOpen);
 	}
 
-	/// <summary>URLs that may enter history/bookmarks/home links: public http(s) only, never trace/internal.</summary>
+	/// <summary>URLs that may enter history/bookmarks/home links: public http(s) only, never trace/internal.
+	/// The scheme check is explicit: JudgeNavigation alone returns KeepOpen for about:blank (blanking must
+	/// always pass), which must not make about:blank/home recordable.</summary>
 	internal static bool IsRecordableUrl(string url)
-		=> JudgeNavigation(true, url).Allowed && !IsTraceUrl(url);
+		=> Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var uri)
+			&& (uri.Scheme == "https" || uri.Scheme == "http")
+			&& JudgeNavigation(true, url).Allowed && !IsTraceUrl(url);
 
 	/// <summary>What WebView2 reports for a NavigateToString document varies by runtime version
 	/// (empty, about:blank, about:srcdoc or a data:text/html URI). All of those are the internal home

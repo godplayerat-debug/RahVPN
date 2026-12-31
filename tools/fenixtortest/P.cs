@@ -944,7 +944,7 @@ namespace Rah
 					&& W.Port == 10891 && Pv.Port == 10893 && new[] { GhostPlan.Port, FenixPlan.Port, TorPlan.Port, FreeConfig.EnginePort, TorPlan.ControlPort }.All(x => x != W.Port && x != Pv.Port)
 					&& !Src(root, "src/app/Rah/RoutePlan.cs").Contains(" " + Pv.Port.ToString()) && !Src(root, "src/app/Rah/RoutePlan.cs").Contains(" " + W.Port.ToString())
 					&& W.CountryKey == "windscribe.country" && Pv.CountryKey == "proton.country" && W.GeneratorUrl.StartsWith("https://windscribe.com/") && Pv.GeneratorUrl.StartsWith("https://account.protonvpn.com/")
-					&& W.FreeNote.Contains("پولی") && Pv.FreeNote.Contains("کشور") && WgConfig.Source.Of("PROTON") == Pv && WgConfig.Source.Of("x") == null);
+					&& W.FreeNote.Contains("حساب رایگان") && W.FreeNote.Contains("ورود به حساب رایگان") && W.FreeNote.Contains("ساخت حساب رایگان") && Pv.FreeNote.Contains("کشور") && WgConfig.Source.Of("PROTON") == Pv && WgConfig.Source.Of("x") == null);
 				Ok("wg official window: captcha hosts allowed (Android parity), google only recaptcha path, look-alikes refused",
 				WgConfig.OfficialUrl(Pv, "https://newassets.hcaptcha.com/captcha/v1/x") && WgConfig.OfficialUrl(Pv, "https://challenges.cloudflare.com/turnstile/v0/api.js")
 				&& WgConfig.OfficialUrl(Pv, "https://www.google.com/recaptcha/api2/anchor") && !WgConfig.OfficialUrl(Pv, "https://www.google.com/search")
@@ -1382,8 +1382,10 @@ namespace Rah
 				Ok("5b: browser leak stage shares the 240s open deadline",
 					zz5bbf.Contains("var leak = await LeakTestAsync(facts, openSw); // debug 5b")
 					&& zz5bbf.Contains("int Cap(int ms) => (int)BrowserPlan.OpenStageTimeoutMs(openSw.ElapsedMilliseconds, ms); // debug 5b")
-					&& zz5bbf.Contains("NavigateAndWait(dead.CoreWebView2, \"https://www.cloudflare.com/cdn-cgi/trace\", Cap(12000))")
-					&& zz5bbf.Contains("NavigateAndWait(cw, \"https://www.cloudflare.com/cdn-cgi/trace\", Cap(30000))"));
+					&& zz5bbf.Contains("var done = await Task.WhenAny(t, Task.Delay(Math.Max(1, Cap(ms))));")
+					&& zz5bbf.Contains("NavigateAndWait(dead.CoreWebView2, BrowserPlan.TraceUrl, Cap(12000))")
+					&& zz5bbf.Contains("NavigateAndWait(cw, BrowserPlan.TraceUrl, Cap(30000))")
+					&& zz5bbf.Contains("Controls.Add(leakView); Controls.Add(cover); cover.BringToFront();"));
 			}
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
 			return fail == 0 ? 0 : 1;
