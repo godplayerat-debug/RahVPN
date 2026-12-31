@@ -281,7 +281,7 @@ class OfficialSiteActivity : Activity() {
      *  The capture stays in the page until a verified save clears it; a failed parse/save keeps it (logged once). */
     private fun scanForBlobConf() {
         if (done || !::web.isInitialized) return
-        if (!OfficialSitePlan.allowed(site, web.url)) return
+        if (!OfficialSitePlan.officialHost(site, web.url)) return
         web.evaluateJavascript(OfficialSitePlan.BLOB_POLL_JS) { v ->
             OfficialSitePlan.blobMiss(v)?.let { miss ->
                 if (miss != lastMiss) {

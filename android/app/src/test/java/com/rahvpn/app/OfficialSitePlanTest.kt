@@ -125,7 +125,15 @@ class OfficialSitePlanTest {
         assertFalse(OfficialSitePlan.importableDownload(fenix, "https://accounts.firefox.com/x.conf"))
         assertFalse(OfficialSitePlan.importableDownload(veilora, "https://my.veilora.net/x.conf"))
         assertEquals(null, OfficialSitePlan.downloadRejectReason(proton, "https://account.protonvpn.com/x"))
-        assertEquals("host-not-allowlisted:evil.example", OfficialSitePlan.downloadRejectReason(proton, "https://evil.example/x.conf"))
+        assertEquals("host-not-official:evil.example", OfficialSitePlan.downloadRejectReason(proton, "https://evil.example/x.conf"))
+        // Captcha hosts may render in the sign-in page but must never feed a config import (D1).
+        assertTrue(OfficialSitePlan.allowed(proton, "https://hcaptcha.com/1/api.js"))
+        assertFalse(OfficialSitePlan.importableDownload(proton, "https://hcaptcha.com/x.conf"))
+        assertFalse(OfficialSitePlan.importableDownload(winds, "https://challenges.cloudflare.com/x.conf"))
+        assertFalse(OfficialSitePlan.importableDownload(proton, "https://www.google.com/recaptcha/x.conf"))
+        assertFalse(OfficialSitePlan.officialHost(proton, "https://hcaptcha.com/"))
+        assertTrue(OfficialSitePlan.officialHost(proton, "https://account.protonvpn.com/downloads"))
+        assertEquals("host-not-official:hcaptcha.com", OfficialSitePlan.downloadRejectReason(proton, "https://hcaptcha.com/x.conf"))
         assertEquals("not-a-wg-site", OfficialSitePlan.downloadRejectReason(fenix, "https://accounts.firefox.com/x.conf"))
         assertEquals("proton-DE.conf", OfficialSitePlan.fileNameOf(
             "https://account.protonvpn.com/api", "attachment; filename=\"proton-DE.conf\""))

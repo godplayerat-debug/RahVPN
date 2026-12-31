@@ -109,15 +109,16 @@ mut free-rank-unmeasured-first "$FC" 's/if (bytes == null) 1_000_000.0 + delayMs
 mut free-hostport-dupes "$FC" 's/seenHostPort.add(link.host.lowercase() + ":" + link.port)/true/' 'seen.add(link.key) && true' FreeConfigPlanTest
 mut free-dns-plain "$FC" 's|https://1.1.1.1/dns-query|1.1.1.1|' '1.1.1.1\",\"https://8.8.8.8' FreeConfigPlanTest
 OS=android/app/src/main/java/com/rahvpn/app/OfficialSitePlan.kt
-mut site-allowlist-open "$OS" 's/if (HOSTS\[site\].orEmpty().any/if (true || HOSTS[site].orEmpty().any/' 'if (true || HOSTS[site]' OfficialSitePlanTest
+mut site-allowlist-open "$OS" 's/return HOSTS\[site\].orEmpty().any/return true || HOSTS[site].orEmpty().any/' 'return true || HOSTS[site]' OfficialSitePlanTest
 mut site-recaptcha-whole-google "$OS" 's|path.startsWith("/recaptcha")|true|' 'h == "www.google.com" && true' OfficialSitePlanTest
 mut site-http-allowed "$OS" 's/if (!u.scheme.equals("https", true)) null/if (false) null/' 'if (false) null else u.host' OfficialSitePlanTest
 mut fenix-success-no-state "$OS" 's/return "code" in params \&\& "state" in params/return "code" in params/' 'return "code" in params' OfficialSitePlanTest
 WS=android/app/src/main/java/com/rahvpn/app/WgStore.kt
 mut wgstore-corrupt-overwritten "$WS" 's/if (old == null)/if (false)/' 'if (false) { lastStoreError' WgStoreTest
 mut blob-capture-oversize-ok "$OS" 's/text.toByteArray(Charsets.UTF_8).size > ModeUiPlan.MAX_IMPORT_BYTES/false/' 'if (text.isEmpty() || false) return null' OfficialSitePlanTest
-mut download-gate-any-host "$OS" 's/site.source != null && allowed(site, url)/site.source != null/' 'site.source != null' OfficialSitePlanTest
-mut download-gate-name-back "$OS" 's/site.source != null && allowed(site, url)/site.source != null \&\& allowed(site, url) \&\& (url ?: "").endsWith(".conf")/' 'endsWith(".conf")' OfficialSitePlanTest
+mut download-gate-any-host "$OS" 's/site.source != null && officialHost(site, url)/site.source != null/' 'site.source != null' OfficialSitePlanTest
+mut download-gate-name-back "$OS" 's/site.source != null && officialHost(site, url)/site.source != null \&\& officialHost(site, url) \&\& (url ?: "").endsWith(".conf")/' 'endsWith(".conf")' OfficialSitePlanTest
+mut import-captcha-allowed "$OS" 's/site.source != null && officialHost(site, url)/site.source != null \&\& allowed(site, url)/' 'site.source != null && allowed(site, url)' OfficialSitePlanTest
 mut site-generator-url-old "$OS" 's|https://windscribe.com/myaccount/config-generator#wireguard|https://windscribe.com/getconfig/wireguard|' 'getconfig/wireguard' OfficialSitePlanTest
 mut blob-poll-clears-capture "$OS" 's/const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf/const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf=null;window.__rahWgConf/' '__rahWgConf=null;window.__rahWgConf' OfficialSitePlanTest
 mut blob-hook-no-fetch-fallback "$OS" 's/else fetch(href)/else miss("x"); \/\/ fetch(href)/' 'miss("x"); // fetch(href)' OfficialSitePlanTest

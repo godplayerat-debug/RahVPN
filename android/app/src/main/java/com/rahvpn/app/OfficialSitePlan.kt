@@ -46,9 +46,15 @@ object OfficialSitePlan {
     } catch (_: Exception) { null }
 
     /** فقط https و فقط میزبان‌های خود سرویس (و گوگل برای ورود اجتماعی) داخل برنامه باز می‌شود. */
+    /** Only the service's own hosts (no captcha): gate for importing a config. */
+    fun officialHost(site: Site, url: String?): Boolean {
+        val h = hostOf(url) ?: return false
+        return HOSTS[site].orEmpty().any { h == it || h.endsWith(".$it") }
+    }
+
     fun allowed(site: Site, url: String?): Boolean {
         val h = hostOf(url) ?: return false
-        if (HOSTS[site].orEmpty().any { h == it || h.endsWith(".$it") }) return true
+        if (officialHost(site, url)) return true
         if (CAPTCHA_HOSTS.any { h == it || h.endsWith(".$it") }) return true
         // چالش reCAPTCHA گوگل وسط ورود اجتماعی روی www.google.com/recaptcha می‌رود؛ فقط همان مسیر، نه کل گوگل
         val path = try { URI((url ?: "").trim()).path ?: "" } catch (_: Exception) { "" }
@@ -240,11 +246,11 @@ object OfficialSitePlan {
      * downloads with odd names/types and the old name/MIME gate dropped real configs.
      */
     fun importableDownload(site: Site, url: String?): Boolean =
-        site.source != null && allowed(site, url)
+        site.source != null && officialHost(site, url)
     /** Why a download was refused (stage log); null = importable. */
     fun downloadRejectReason(site: Site, url: String?): String? = when {
         site.source == null -> "not-a-wg-site"
-        !allowed(site, url) -> "host-not-allowlisted:" + (hostOf(url) ?: "?")
+        !officialHost(site, url) -> "host-not-official:" + (hostOf(url) ?: "?")
         else -> null
     }
 }
