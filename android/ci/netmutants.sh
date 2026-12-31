@@ -41,7 +41,7 @@ status-quota-mapped-wrong|||GhostNet|||"data_limit" -> QUOTA|||"data_limit" -> A
 signin-no-google-hint|||GhostNet|||if (apiCode(json) == "invalid_credentials")|||if (apiCode(json) == "never")|||GhostNetTest
 access-due-late|||GhostNet|||e == null || e - 120 <= nowSec|||e == null || e + 120 <= nowSec|||GhostNetTest
 reality-flow-default-dropped|||GhostNet|||j(s(c, "flow") ?: "xtls-rprx-vision")|||j(s(c, "flow") ?: "")|||GhostNetTest
-wg-keepalive-zero|||GhostNet|||keepAlive\":21|||keepAlive\":0|||GhostNetTest
+wg-keepalive-zero|||GhostNet|||keepAlive\":8|||keepAlive\":0|||GhostNetTest
 peer-exclude-loopback|||GhostNet|||nums[0] == 0 || nums[0] == 127|||nums[0] == 0|||GhostNetTest
 xray-uplink-not-proxied|||GhostNet|||"{\"proxySettings\":{\"tag\":\"uplink\",\"transportLayer\":true},"|||"{"|||GhostNetTest
 x25519-wrong-a24|||GhostNet|||BigInteger.valueOf(121665)|||BigInteger.valueOf(121666)|||GhostNetTest
