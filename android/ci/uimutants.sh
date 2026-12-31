@@ -34,7 +34,7 @@ mut import-cap-huge    's/MAX_IMPORT_BYTES = 256 \* 1024/MAX_IMPORT_BYTES = 256 
 mut config-peer-skip   's/|| !s.contains("\[peer\]")//'                                        'contains("[interface]") )' $M
 mut summary-dupes      's/}.distinct().sorted()/}.sorted()/'                                    '}.sorted()' $M
 mut fenix-saved-lost   's/(base + listOfNotNull(cur.takeIf { it.length == 2 }))/(base)/' '(base).distinct()' $M
-mut quota-blank-shown  's/if (quota.isNullOrBlank()) "سهمیه خوانده نشده"/if (false) "سهمیه خوانده نشده"/' 'if (false) "سهمیه خوانده نشده"' $M
+mut quota-blank-shown  's/if (quota.isNullOrBlank()) "حجم باقی‌مانده هنوز خوانده نشده"/if (false) "حجم باقی‌مانده هنوز خوانده نشده"/' 'if (false) "حجم باقی‌مانده هنوز خوانده نشده"' $M
 mut gate-fenix-open    's/Mode.Fenix -> if (fenixSignedIn) null/Mode.Fenix -> if (true) null/' 'Mode.Fenix -> if (true) null' $M
 mut gate-wg-open       's/Mode.Proton -> if (wgCount > 0) null/Mode.Proton -> if (true) null/' 'Mode.Proton -> if (true) null' $M
 mut gate-ghost-open    's/Mode.Ghost -> if (ghostSignedIn) null/Mode.Ghost -> if (true) null/' 'Mode.Ghost -> if (true) null' $M

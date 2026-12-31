@@ -145,7 +145,7 @@ class OfficialSitePlanTest {
             assertTrue(OfficialSitePlan.guide(site).all { it.isNotBlank() })
         }
         assertTrue(OfficialSitePlan.DIRECT_NOTE.contains("مرورگر خارجی"))
-        assertTrue(OfficialSitePlan.guide(winds).any { it.contains("حساب پولی") && it.contains("حساب رایگان") })
+        assertTrue(OfficialSitePlan.guide(winds).any { it.contains("حساب پولی") && it.contains("حسابتان رایگان") })
         assertTrue(OfficialSitePlan.guide(proton).any { it.contains("اضافه می‌شود") || it.contains("برگردید") })
         assertEquals(0, OfficialSitePlan.stepFor(proton, "https://account.proton.me/login"))
         assertEquals(1, OfficialSitePlan.stepFor(proton, "https://account.protonvpn.com/downloads"))

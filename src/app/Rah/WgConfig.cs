@@ -136,7 +136,7 @@ internal static class WgConfig
 			"و کانفیگ‌ها خودشان گرفته می‌شوند: بدون ایمیل ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت. " +
 			"گرفتن کانفیگ از سایت فقط برای حساب پولی است.";
 		/// <summary>The free button always opens the in-app login (installedExe kept for the caller's shape).</summary>
-		internal static string Button(string installedExe) => WindscribePlan.LoginButton;
+		internal static string Button(string installedExe) => global::Rah.WindscribePlan.LoginButton; // nested enum WgConfig.WindscribePlan shadows the top-level class
 	}
 	internal sealed class Peer
 	{
