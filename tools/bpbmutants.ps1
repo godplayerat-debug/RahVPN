@@ -8,7 +8,7 @@ $props = @{ bpb = 'BpbSrc'; run = 'BpbScanSrc' }
 $mutants = [ordered]@{
   'no-noise' = @('bpb', '+ (noise ? ",\"streamSettings\":{\"sockopt\":{\"dialerProxy\":\"" + NoiseTag + "\"}}" : "") + "}";', '+ "}";')
   'noise-default-xray-not-iran' = @('bpb', 'NoisePacket = "50-100", NoiseDelay = "1-5";', 'NoisePacket = "10-20", NoiseDelay = "10-16";')
-  'noise-once' = @('bpb', 'internal const int NoiseCount = 5;', 'internal const int NoiseCount = 1;')
+  'noise-once' = @('bpb', 'internal static int NoiseCount => StabilityPlan.Obf(StabilityPlan.CurrentObf).NoiseCount;', 'internal static int NoiseCount => 1;')
   'engine-without-noise' = @('bpb', 'internal static string EngineConfig(IList<string> endpoints, Account a, int socksPort, bool noise = true)', 'internal static string EngineConfig(IList<string> endpoints, Account a, int socksPort, bool noise = false)')
   'ping-not-real-delay' = @('bpb', 'internal const string ProbeHost = "www.gstatic.com", ProbePath = "/generate_204";', 'internal const string ProbeHost = "www.gstatic.com", ProbePath = "/";')
   'no-endpoint-stagger' = @('bpb', 'internal const int RetryStaggerMs = 200, EndpointStaggerMs = 100;', 'internal const int RetryStaggerMs = 200, EndpointStaggerMs = 0;')
@@ -17,7 +17,7 @@ $mutants = [ordered]@{
   'jitter-unsorted' = @('bpb', 'var ok = latencies.Where(x => x >= 0).OrderBy(x => x).ToList();', 'var ok = latencies.Where(x => x >= 0).ToList();')
   'v6-from-peer-endpoint' = @('bpb', '"\"interface\"\\s*:\\s*\\{\\s*\"addresses\"\\s*:\\s*\\{[^}]*?\"v6\"\\s*:\\s*\"([^\"]+)\""', '"\"v6\"\\s*:\\s*\"([^\"]+)\""')
   'no-reserved' = @('bpb', '",\"reserved\":[" + string.Join(",", a.Reserved) + "]', '",\"reserved\":[0,0,0]')
-  'mtu-default' = @('bpb', 'internal const int Mtu = 1280, KeepAlive = 5;', 'internal const int Mtu = 1420, KeepAlive = 5;')
+  'mtu-default' = @('bpb', 'internal const int Mtu = 1280;', 'internal const int Mtu = 1420;')
   'rank-by-loss-first' = @('bpb', 'rs.Where(r => r != null).OrderBy(r => r.Latency).ToList();', 'rs.Where(r => r != null).OrderBy(r => r.Loss).ToList();')
   'prefixes-old-aether-7' = @('bpb', '"162.159.192.", "162.159.193.", "162.159.195.", "8.34.146.",', '"162.159.192.", "162.159.193.", "162.159.195.", "188.114.96.",')
   'plan-nat64-on-bpb' = @('bpb', 'internal static bool Eligible(string name, string args) => (name == "wg" || name == "hybrid-wg") && (args ?? "").Trim() == "--wg";', 'internal static bool Eligible(string name, string args) => (args ?? "").StartsWith("--wg");')

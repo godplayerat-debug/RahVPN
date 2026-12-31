@@ -2509,14 +2509,8 @@
   {
    "name": "wg-keepalive-zero-kept",
    "file": "wg",
-   "find": "internal static int KeepAlive(int? sec) => Math.Max(MinKeepAlive, sec ?? DefaultKeepAlive);",
-   "replace": "internal static int KeepAlive(int? sec) => sec ?? DefaultKeepAlive;"
-  },
-  {
-   "name": "wg-keepalive-floor-5",
-   "file": "wg",
-   "find": "internal const int MinKeepAlive = 15;",
-   "replace": "internal const int MinKeepAlive = 5;"
+   "find": "internal static int KeepAlive(int? sec) => StabilityPlan.EngineFixedSeconds(StabilityPlan.CurrentKeepaliveOn, StabilityPlan.CurrentKeepaliveFrom, StabilityPlan.CurrentKeepaliveTo);",
+   "replace": "internal static int KeepAlive(int? sec) => sec ?? 0;"
   },
   {
    "name": "fenix-countries-oneshot",

@@ -35,7 +35,7 @@ $mutants = [ordered]@{
   'vless-encryption-accepted' = @('fc', 'if (proto == "vless" && G(p, "encryption", "none") != "none") return null;', '')
   'key-includes-name' = @('fc', 'var s = (link ?? "").Trim(); int h = s.IndexOf(''#''); if (h >= 0) s = s.Substring(0, h);', 'var s = (link ?? "").Trim();')
   'no-dedupe' = @('fc', 'if (l != null && seen.Add(l.Key)) r.Add(l);', 'if (l != null) r.Add(l);')
-  'no-b64-subscription' = @('fc', 'if (!t.Contains("://") && TryB64(', 'if (false && TryB64(')
+  'no-b64-subscription' = @('fc', 'internal static string TryB64(string s)', 'internal static string TryB64(string s) => null; static string TryB64Dead(string s)')
   'parseall-no-mixed-b64' = @('fc', 'else if (l == null && !raw.Contains("://")', 'else if (false && l == null && !raw.Contains("://")')
   # sources / countries / exit
   'raw-only' = @('fc', '		$"https://cdn.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",' + "`n", '')
