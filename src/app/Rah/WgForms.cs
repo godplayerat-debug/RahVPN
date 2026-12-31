@@ -108,7 +108,7 @@ internal sealed class WgSiteForm : Form
 			};
 			cw.NavigationCompleted += (o, e) =>
 			{
-				string host = Uri.TryCreate(cw.Source?.AbsoluteUri ?? "", UriKind.Absolute, out var nu) ? nu.Host : "?";
+				string host = Uri.TryCreate(cw.Source ?? "", UriKind.Absolute, out var nu) ? nu.Host : "?";
 				log?.Invoke(src.Title + ": ناوبری سایت رسمی تمام شد host=" + host + " ok=" + e.IsSuccess + (e.IsSuccess ? "" : " (" + e.WebErrorStatus + ")"));
 				Say(e.IsSuccess ? "سایت رسمی باز است؛ بعد از ورود، در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint
 					: "سایت باز نشد (" + e.WebErrorStatus + ")؛ اگر فیلتر است اول RahVPN را با روش دیگری وصل کنید");

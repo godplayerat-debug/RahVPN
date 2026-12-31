@@ -684,7 +684,7 @@ namespace Rah
 				string gnetW = Src(Root(), "src/app/Rah/GhostNet.cs");
 				int iWait = gnetW.IndexOf("await WaitUplinkReadyAsync(apiUp, log, ct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, ct)");
 				Ok("ghost wiring: uplink readiness is proven before the first API call (token refresh included)",
-					iWait > 0 && iFresh > iWait && gnetW.Contains("ProbeMsAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct)"));
+					iWait > 0 && iFresh > iWait && gnetW.Contains("ProbeStageAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct)") && gnetW.Contains("پروب واسط ناموفق stage="));
 			}
 			Ok("ghost full exception text: type + message (+ inner + socket code), never the bare type",
 				GhostPlan.ExceptionText(new ArgumentException("bad host")) == "ArgumentException: bad host"
@@ -789,7 +789,7 @@ namespace Rah
 					&& gnet.IndexOf("await ProbeHostsAsync(servers") < gnet.IndexOf("CallAsync(\"POST\", \"/v1/tunnels\"")
 					&& gnet.Contains("GhostPlan.ProbeCandidates(servers, cc, transportPref)") && gnet.Contains("s.Host.Length > 0 && s.LatencyMs == null")
 					&& gnet.Contains("await ssl.AuthenticateAsClientAsync(host);") && gnet.Contains("budget.CancelAfter(GhostPlan.ProbeBudgetMs);")
-					&& gnet.Contains("ProbeMsAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, budget.Token)")
+					&& gnet.Contains("ProbeStageAsync(srv.Host, 443, uplinkPort, GhostPlan.ProbeTimeoutMs, budget.Token)")
 					&& gnet.Contains("if (ms >= 0) srv.LatencyMs = ms;") && gnet.Contains("(srv.LatencyMs != null ? $\" • پینگ واقعی {srv.LatencyMs}ms\" : \" • پینگ واقعی اندازه‌گیری نشد\")"));
 			}
 
@@ -987,7 +987,7 @@ namespace Rah
 				Ok("wg field: Create-then-Download hint everywhere, store -2 distinct from -1, extension/registry pure helpers",
 					WgConfig.CreateDownloadHint.Contains("Create") && WgConfig.CreateDownloadHint.Contains("Download")
 					&& WgConfig.SiteSteps(Pv).Contains(WgConfig.CreateDownloadHint) && WgConfig.SiteSteps(W).Contains(WgConfig.CreateDownloadHint)
-					&& WgConfig.ImportedText(Pv, -2).Contains("خراب") && WgConfig.ImportedText(Pv, -2) != WgConfig.ImportedText(Pv, -1)
+					&& WgConfig.ImportedText(Pv, -2).Contains("خوانا نیست") && WgConfig.ImportedText(Pv, -2) != WgConfig.ImportedText(Pv, -1)
 					&& WgConfig.ImportedText(W, -1).Contains(WgConfig.CreateDownloadHint)
 					&& WgConfig.WindscribeFree.ExtensionButton.Contains("افزونه") && WgConfig.WindscribeFree.ExtensionDesc.Contains("فقط همان مرورگر")
 					&& WgConfig.WindscribeFree.ExtraCandidatePaths(@"C:\Users\u\AppData\Local", @"C:\ProgramData")
