@@ -61,6 +61,14 @@ object OfficialSitePlan {
         return h == "www.google.com" && path.startsWith("/recaptcha")
     }
 
+    /** New-window (target=_blank / window.open) decision: same allowlist as navigation, never a second WebView. */
+    enum class NewWindowAction { LoadHere, BlockExternal, Ignore }
+    fun newWindowAction(site: Site, url: String?): NewWindowAction = when {
+        allowed(site, url) -> NewWindowAction.LoadHere
+        hostOf(url) != null -> NewWindowAction.BlockExternal
+        else -> NewWindowAction.Ignore
+    }
+
     /** ورود اجتماعی (گوگل/اپل) داخل WebView از طرف خودشان مسدود است؛ این نشانی‌ها پیام مخصوص می‌گیرند. */
     fun socialBlocked(url: String?): Boolean {
         val h = hostOf(url) ?: return false
@@ -81,6 +89,19 @@ object OfficialSitePlan {
         if (socialBlocked(url)) socialBlockedMessage(site)
         else "این نشانی (${hostOf(url) ?: "نامشخص"}) بیرون از سایت رسمی ${site.title} است و داخل راه باز نمی‌شود؛ " +
             "«مرورگر خارجی» را بزنید تا همان صفحه از تونل باز شود"
+
+    /** Main-frame load failure surface: subresource errors stay silent, HTTP < 400 is not an error page. */
+    enum class PageErrorKind { Network, Http, Ssl }
+    fun surfacePageError(isForMainFrame: Boolean, httpStatus: Int? = null): Boolean =
+        isForMainFrame && (httpStatus == null || httpStatus >= 400)
+    fun pageErrorMessage(site: Site, kind: PageErrorKind, code: Int? = null): String {
+        val why = when (kind) {
+            PageErrorKind.Network -> "صفحهٔ رسمی ${site.title} باز نشد (شبکه/فیلتر مستقیم)"
+            PageErrorKind.Http -> "سایت رسمی ${site.title} جواب ${code ?: "?"} داد"
+            PageErrorKind.Ssl -> "گواهی امنیتی سایت رسمی ${site.title} معتبر نبود و صفحه باز نشد"
+        }
+        return "$why؛ این صفحه مستقیم می‌رود، «مرورگر خارجی» را بزنید تا از تونل باز شود، یا همین‌جا دوباره تلاش کنید"
+    }
 
     /** راهنمای گام‌به‌گام فارسی بالای صفحه؛ گام جاری از نشانی حدس زده می‌شود. */
     fun guide(site: Site): List<String> = when (site) {
@@ -252,5 +273,13 @@ object OfficialSitePlan {
         site.source == null -> "not-a-wg-site"
         !officialHost(site, url) -> "host-not-official:" + (hostOf(url) ?: "?")
         else -> null
+    }
+
+    /** Download redirect hop: resolved against the current URL, kept only on the service's own https hosts. */
+    fun isDownloadRedirect(status: Int): Boolean = status in setOf(301, 302, 303, 307, 308)
+    fun redirectTarget(site: Site, currentUrl: String?, location: String?): String? {
+        val loc = (location ?: "").trim(); if (loc.isEmpty()) return null
+        val resolved = try { URI((currentUrl ?: "").trim()).resolve(loc).toString() } catch (_: Exception) { return null }
+        return resolved.takeIf { officialHost(site, it) }
     }
 }

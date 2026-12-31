@@ -118,11 +118,14 @@ mut wgstore-corrupt-overwritten "$WS" 's/if (old == null)/if (false)/' 'if (fals
 mut blob-capture-oversize-ok "$OS" 's/text.toByteArray(Charsets.UTF_8).size > ModeUiPlan.MAX_IMPORT_BYTES/false/' 'if (text.isEmpty() || false) return null' OfficialSitePlanTest
 mut download-gate-any-host "$OS" 's/site.source != null && officialHost(site, url)/site.source != null/' 'site.source != null' OfficialSitePlanTest
 mut download-gate-name-back "$OS" 's/site.source != null && officialHost(site, url)/site.source != null \&\& officialHost(site, url) \&\& (url ?: "").endsWith(".conf")/' 'endsWith(".conf")' OfficialSitePlanTest
+mut download-redirect-any-host "$OS" 's/resolved.takeIf { officialHost(site, it) }/resolved.takeIf { true }/' 'resolved.takeIf { true }' OfficialSitePlanTest
+mut download-redirect-200 "$OS" 's/status in setOf(301,/status in setOf(200, 301,/' 'setOf(200, 301,' OfficialSitePlanTest
 mut import-captcha-allowed "$OS" 's/site.source != null && officialHost(site, url)/site.source != null \&\& allowed(site, url)/' 'site.source != null && allowed(site, url)' OfficialSitePlanTest
 mut site-generator-url-old "$OS" 's|https://windscribe.com/myaccount/config-generator#wireguard|https://windscribe.com/getconfig/wireguard|' 'getconfig/wireguard' OfficialSitePlanTest
 mut blob-poll-clears-capture "$OS" 's/const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf/const val BLOB_POLL_JS = "(()=>{const v=window.__rahWgConf=null;window.__rahWgConf/' '__rahWgConf=null;window.__rahWgConf' OfficialSitePlanTest
 mut blob-hook-no-fetch-fallback "$OS" 's/else fetch(href)/else miss("x"); \/\/ fetch(href)/' 'miss("x"); // fetch(href)' OfficialSitePlanTest
 mut blob-hook-no-detached "$OS" 's/HTMLAnchorElement.prototype.click = function/HTMLAnchorElement.prototype.click0 = function/' 'prototype.click0' OfficialSitePlanTest
+mut new-window-any-host "$OS" 's/allowed(site, url) -> NewWindowAction.LoadHere/true -> NewWindowAction.LoadHere/' 'true -> NewWindowAction.LoadHere' OfficialSitePlanTest
 mut link-nodata-one-fail "$P" 's/if (it >= 2) Link.NoData/if (it >= 1) Link.NoData/' 'if (it >= 1) Link.NoData' PlanTest
 mut link-nodata-never "$P" 's/if (it >= 2) Link.NoData/if (it >= 99) Link.NoData/' 'if (it >= 99) Link.NoData' PlanTest
 mut tun-proof-socks-ok "$P" 's/traceAccepted && (viaVpnNetwork || !netTrace)/traceAccepted \/*mut*\//' 'traceAccepted /*mut*/' PlanTest
@@ -132,6 +135,8 @@ mut tun-traffic-sent-ok "$P" 's/after\[3\] > before\[3\]/after.sum() > before.su
 mut site-google-allowed "$OS" 's/Site.Windscribe to listOf("windscribe.com")/Site.Windscribe to listOf("windscribe.com", "accounts.google.com")/' 'accounts.google.com' OfficialSitePlanTest
 mut site-captcha-blocked "$OS" 's/private val CAPTCHA_HOSTS = listOf("hcaptcha.com", "challenges.cloudflare.com")/private val CAPTCHA_HOSTS = emptyList<String>()/' 'CAPTCHA_HOSTS = emptyList' OfficialSitePlanTest
 mut site-social-message-generic "$OS" 's/if (socialBlocked(url)) socialBlockedMessage(site)/if (false) socialBlockedMessage(site)/' 'if (false) socialBlockedMessage' OfficialSitePlanTest
+mut page-error-subresource "$OS" 's/isForMainFrame && (httpStatus/true \&\& (httpStatus/' 'true && (httpStatus' OfficialSitePlanTest
+mut page-error-no-external "$OS" 's/«مرورگر خارجی» را بزنید تا از تونل باز شود/دوباره تلاش کنید/' 'دوباره تلاش کنید، یا همین‌جا' OfficialSitePlanTest
 mut verify-trace-via-split-proxy "$P" 's/splitProxyPort: Int?): Int = enginePort/splitProxyPort: Int?): Int = splitProxyPort ?: enginePort/' 'Int = splitProxyPort ?: enginePort' PlanTest
 SP=android/app/src/main/java/com/rahvpn/app/Split.kt
 mut ir-direct-presets-dropped "$SP" 's/"mtnirancell.ir") + PRESETS.flatMap { it.second }).filter/"mtnirancell.ir")).filter/' '"mtnirancell.ir")).filter' SplitTest  # 2026-12-29 item 4: pattern follows the new IRAN_DOMAINS line

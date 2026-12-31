@@ -8,9 +8,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -56,6 +58,7 @@ class OfficialSiteActivity : Activity() {
     /** Veilora: داشبورد SPA است و لینک اشتراک بعد از لود صفحه می‌آید؛ چند بار با فاصله جست‌وجو می‌شود. */
     private var captureTries = 0
     private var docStartHook = false
+    private var mainFrameError = false   // error guide must survive the onPageFinished that follows it
     private var lastFailedCapture: String? = null
     private var lastMiss: String? = null
     private val capturePoll = object : Runnable {
@@ -109,6 +112,7 @@ class OfficialSiteActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportMultipleWindows(true)   // target=_blank reaches onCreateWindow below instead of dying silently
             // User-Agent پیش‌فرض خود WebView می‌ماند؛ جعل نمی‌شود
         }
         CookieManager.getInstance().setAcceptCookie(true)
@@ -137,10 +141,14 @@ class OfficialSiteActivity : Activity() {
                 return true
             }
 
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                mainFrameError = false
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 State.log("${site.title}: ناوبری سایت رسمی تمام شد host=${OfficialSitePlan.hostOf(url) ?: "?"} ok=true")
                 hostLine.text = OfficialSitePlan.hostOf(url) ?: url
-                if (!OfficialSitePlan.socialBlocked(url)) {
+                if (!mainFrameError && !OfficialSitePlan.socialBlocked(url)) {
                     guideLine.setTextColor(Portal.DIM)
                     guideLine.text = guideText(OfficialSitePlan.stepFor(site, url))
                 }
@@ -164,8 +172,23 @@ class OfficialSiteActivity : Activity() {
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (request.isForMainFrame)
+                if (OfficialSitePlan.surfacePageError(request.isForMainFrame)) {
                     State.log("${site.title}: ناوبری سایت رسمی نشد host=${OfficialSitePlan.hostOf(request.url.toString()) ?: "?"} ok=false (${error.errorCode})")
+                    showPageError(OfficialSitePlan.PageErrorKind.Network, error.errorCode)
+                }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                if (OfficialSitePlan.surfacePageError(request.isForMainFrame, errorResponse.statusCode)) {
+                    State.log("${site.title}: ناوبری سایت رسمی نشد host=${OfficialSitePlan.hostOf(request.url.toString()) ?: "?"} ok=false (http ${errorResponse.statusCode})")
+                    showPageError(OfficialSitePlan.PageErrorKind.Http, errorResponse.statusCode)
+                }
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError) {
+                handler.cancel()   // never proceed past a bad certificate
+                State.log("${site.title}: ناوبری سایت رسمی نشد host=${OfficialSitePlan.hostOf(error.url) ?: "?"} ok=false (ssl ${error.primaryError})")
+                showPageError(OfficialSitePlan.PageErrorKind.Ssl, error.primaryError)
             }
 
             /**
@@ -182,6 +205,44 @@ class OfficialSiteActivity : Activity() {
                     }
                 }
                 return null
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                if (!isUserGesture) return false
+                val child = WebView(this@OfficialSiteActivity)
+                child.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                        val url = request.url.toString()
+                        val action = OfficialSitePlan.newWindowAction(site, url)
+                        State.log("${site.title}: پنجرهٔ جدید host=${OfficialSitePlan.hostOf(url) ?: "?"} action=$action")
+                        when (action) {
+                            OfficialSitePlan.NewWindowAction.LoadHere -> when {
+                                site == OfficialSitePlan.Site.Fenix && OfficialSitePlan.isFenixSuccess(url) -> completeFenix(url)
+                                site == OfficialSitePlan.Site.Veilora && VeiloraPlan.findSubscriptionLink(url) != null ->
+                                    captureVeilora(VeiloraPlan.findSubscriptionLink(url)!!)
+                                else -> web.loadUrl(url)
+                            }
+                            OfficialSitePlan.NewWindowAction.BlockExternal -> {
+                                if (OfficialSitePlan.socialBlocked(url)) {
+                                    guideLine.text = OfficialSitePlan.socialBlockedMessage(site)
+                                    guideLine.setTextColor(Portal.AMBER)
+                                }
+                                android.app.AlertDialog.Builder(this@OfficialSiteActivity)
+                                    .setMessage(OfficialSitePlan.blockedMessage(site, url))
+                                    .setPositiveButton("مرورگر خارجی") { _, _ -> openExternal(url) }
+                                    .setNegativeButton("ماندن همین‌جا", null).show()
+                            }
+                            OfficialSitePlan.NewWindowAction.Ignore -> Unit
+                        }
+                        ui.post { child.destroy() }
+                        return true
+                    }
+                }
+                val transport = resultMsg.obj as WebView.WebViewTransport
+                transport.webView = child
+                resultMsg.sendToTarget()
+                return true
             }
         }
         web.setDownloadListener { url, userAgent, contentDisposition, mime, _ ->
@@ -212,6 +273,12 @@ class OfficialSiteActivity : Activity() {
         OfficialSitePlan.guide(site).mapIndexed { i, g -> if (i == step) "◀ $g" else g }.joinToString("\n")
 
     private fun toast(t: String) { Toast.makeText(this, t, Toast.LENGTH_LONG).show() }
+
+    private fun showPageError(kind: OfficialSitePlan.PageErrorKind, code: Int?) {
+        mainFrameError = true
+        guideLine.text = OfficialSitePlan.pageErrorMessage(site, kind, code)
+        guideLine.setTextColor(Portal.AMBER)
+    }
 
     private fun openExternal(url: String) {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -338,35 +405,52 @@ class OfficialSiteActivity : Activity() {
         Thread {
             var msg: String? = null; var ok = false
             try {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 20_000; c.readTimeout = 20_000
-                c.instanceFollowRedirects = true
-                CookieManager.getInstance().getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
-                if (!userAgent.isNullOrEmpty()) c.setRequestProperty("User-Agent", userAgent)
-                try {
-                    if (c.responseCode !in 200..299) throw IllegalStateException("سایت رسمی جواب ${c.responseCode} داد")
-                    val out = ByteArrayOutputStream()
-                    c.inputStream.use { ins ->
-                        val buf = ByteArray(8192)
-                        while (true) {
-                            val n = ins.read(buf); if (n < 0) break
-                            out.write(buf, 0, n)
-                            if (out.size() > ModeUiPlan.MAX_IMPORT_BYTES) throw IllegalStateException("فایل کانفیگ بیش از حد بزرگ است")
+                var current = url
+                var hops = 0
+                while (true) {
+                    if (!OfficialSitePlan.officialHost(site, current))
+                        throw IllegalStateException("دانلود به میزبان غیررسمی رفت (${OfficialSitePlan.hostOf(current) ?: "?"}) و گرفته نشد")
+                    val c = URL(current).openConnection() as HttpURLConnection
+                    c.connectTimeout = 20_000; c.readTimeout = 20_000
+                    c.instanceFollowRedirects = false   // every hop is rechecked against officialHost below
+                    CookieManager.getInstance().getCookie(current)?.let { c.setRequestProperty("Cookie", it) }
+                    if (!userAgent.isNullOrEmpty()) c.setRequestProperty("User-Agent", userAgent)
+                    try {
+                        val code = c.responseCode
+                        if (OfficialSitePlan.isDownloadRedirect(code)) {
+                            val next = OfficialSitePlan.redirectTarget(site, current, c.getHeaderField("Location"))
+                                ?: throw IllegalStateException("redirect دانلود به میزبان غیررسمی رفت و گرفته نشد")
+                            if (++hops > 5) throw IllegalStateException("redirect دانلود بیش از حد شد")
+                            State.log("${site.title}: wg download redirect hop=$hops host=${OfficialSitePlan.hostOf(next) ?: "?"}")
+                            current = next
+                        } else {
+                            if (code !in 200..299) throw IllegalStateException("سایت رسمی جواب $code داد")
+                            State.log("${site.title}: wg download final host=${OfficialSitePlan.hostOf(current) ?: "?"} code=$code hops=$hops")
+                            val out = ByteArrayOutputStream()
+                            c.inputStream.use { ins ->
+                                val buf = ByteArray(8192)
+                                while (true) {
+                                    val n = ins.read(buf); if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    if (out.size() > ModeUiPlan.MAX_IMPORT_BYTES) throw IllegalStateException("فایل کانفیگ بیش از حد بزرگ است")
+                                }
+                            }
+                            val text = String(out.toByteArray(), Charsets.UTF_8)
+                            val imp = WgConfigPlan.Import(text, fileName, fetchedAtSec = System.currentTimeMillis() / 1000)
+                            val parsed = WgConfigPlan.parse(text, source, fileName, "")
+                            if (!parsed.ok) {
+                                State.log("${site.title}: wg download parse problem: ${parsed.problems.joinToString(", ")}")
+                                throw IllegalStateException("این فایل کانفیگ WireGuard معتبر نبود (${parsed.problems.firstOrNull() ?: "?"})")
+                            }
+                            val total = WgStore.addImportsDetailed(app, source, listOf(imp))
+                            State.log("${site.title}: wg save total=$total")
+                            if (total < 0) throw IllegalStateException(WgStore.lastStoreError ?: "ذخیره‌گاه کانفیگ خوانا نیست")
+                            if (total == 0) throw IllegalStateException("هیچ کانفیگ قابل استفاده‌ای ذخیره نشد")
+                            ok = true; msg = OfficialSitePlan.readyMessage(site, total)
+                            break
                         }
-                    }
-                    val text = String(out.toByteArray(), Charsets.UTF_8)
-                    val imp = WgConfigPlan.Import(text, fileName, fetchedAtSec = System.currentTimeMillis() / 1000)
-                    val parsed = WgConfigPlan.parse(text, source, fileName, "")
-                    if (!parsed.ok) {
-                        State.log("${site.title}: wg download parse problem: ${parsed.problems.joinToString(", ")}")
-                        throw IllegalStateException("این فایل کانفیگ WireGuard معتبر نبود (${parsed.problems.firstOrNull() ?: "?"})")
-                    }
-                    val total = WgStore.addImportsDetailed(app, source, listOf(imp))
-                    State.log("${site.title}: wg save total=$total")
-                    if (total < 0) throw IllegalStateException(WgStore.lastStoreError ?: "ذخیره‌گاه کانفیگ خوانا نیست")
-                    if (total == 0) throw IllegalStateException("هیچ کانفیگ قابل استفاده‌ای ذخیره نشد")
-                    ok = true; msg = OfficialSitePlan.readyMessage(site, total)
-                } finally { c.disconnect() }
+                    } finally { c.disconnect() }
+                }
             } catch (e: Exception) { msg = OfficialSitePlan.configFailedMessage(e.message) }
             ui.post {
                 if (ok) { State.log("کانفیگ WireGuard از سایت رسمی ${site.title} وارد شد؛ برگشت خودکار به راه"); toast(msg!!); finish() }

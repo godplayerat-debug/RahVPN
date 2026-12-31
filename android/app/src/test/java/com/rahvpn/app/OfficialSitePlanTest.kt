@@ -79,6 +79,21 @@ class OfficialSitePlanTest {
         assertEquals(null, OfficialSitePlan.hostOf("http://account.protonvpn.com/"))
     }
 
+    @Test fun newWindowUsesNavigationAllowlist() {
+        assertEquals(OfficialSitePlan.NewWindowAction.LoadHere,
+            OfficialSitePlan.newWindowAction(proton, "https://account.protonvpn.com/downloads"))
+        assertEquals(OfficialSitePlan.NewWindowAction.LoadHere,
+            OfficialSitePlan.newWindowAction(winds, "https://hcaptcha.com/1/api.js"))
+        assertEquals(OfficialSitePlan.NewWindowAction.BlockExternal,
+            OfficialSitePlan.newWindowAction(proton, "https://evil.example/x"))
+        assertEquals(OfficialSitePlan.NewWindowAction.BlockExternal,
+            OfficialSitePlan.newWindowAction(winds, "https://accounts.google.com/signin"))
+        assertEquals(OfficialSitePlan.NewWindowAction.Ignore,
+            OfficialSitePlan.newWindowAction(proton, "blob:https://account.protonvpn.com/abc"))
+        assertEquals(OfficialSitePlan.NewWindowAction.Ignore,
+            OfficialSitePlan.newWindowAction(proton, "http://account.protonvpn.com/downloads"))
+    }
+
     @Test fun guideAndSteps() {
         for (site in OfficialSitePlan.Site.values()) {
             assertEquals(3, OfficialSitePlan.guide(site).size)
@@ -100,6 +115,18 @@ class OfficialSitePlanTest {
         assertTrue(OfficialSitePlan.guide(veilora).none { it.contains("وارد کنید") || it.contains("کپی کنید") })
     }
 
+    @Test fun pageErrorSurfacesMainFrameOnly() {
+        assertTrue(OfficialSitePlan.surfacePageError(true))
+        assertFalse(OfficialSitePlan.surfacePageError(false))
+        assertFalse(OfficialSitePlan.surfacePageError(true, 200))
+        assertTrue(OfficialSitePlan.surfacePageError(true, 403))
+        assertFalse(OfficialSitePlan.surfacePageError(false, 403))
+        assertTrue(OfficialSitePlan.pageErrorMessage(proton, OfficialSitePlan.PageErrorKind.Network)
+            .contains("مرورگر خارجی"))
+        assertTrue(OfficialSitePlan.pageErrorMessage(winds, OfficialSitePlan.PageErrorKind.Http, 403).contains("403"))
+        assertTrue(OfficialSitePlan.pageErrorMessage(proton, OfficialSitePlan.PageErrorKind.Ssl).contains("گواهی"))
+    }
+
     @Test fun fenixSuccessDetection() {
         assertTrue(OfficialSitePlan.isFenixSuccess(
             "https://accounts.firefox.com/oauth/success/abc123?code=CODE&state=STATE"))
@@ -114,6 +141,21 @@ class OfficialSitePlanTest {
         assertFalse(OfficialSitePlan.isFenixSuccess(null))
         assertEquals(2, OfficialSitePlan.stepFor(fenix,
             "https://accounts.firefox.com/oauth/success/abc123?code=C&state=S"))
+    }
+
+    @Test fun downloadRedirectStaysOnOfficialHost() {
+        assertTrue(OfficialSitePlan.isDownloadRedirect(302))
+        assertFalse(OfficialSitePlan.isDownloadRedirect(200))
+        assertEquals("https://account.protonvpn.com/api/vpn/config",
+            OfficialSitePlan.redirectTarget(proton, "https://account.protonvpn.com/downloads", "/api/vpn/config"))
+        assertEquals("https://account.proton.me/x.conf",
+            OfficialSitePlan.redirectTarget(proton, "https://account.protonvpn.com/a", "https://account.proton.me/x.conf"))
+        assertNull(OfficialSitePlan.redirectTarget(proton, "https://account.protonvpn.com/a", "https://evil.example/x.conf"))
+        assertNull(OfficialSitePlan.redirectTarget(proton, "https://account.protonvpn.com/a", "https://hcaptcha.com/x.conf"))
+        assertNull(OfficialSitePlan.redirectTarget(proton, "https://account.protonvpn.com/a", "http://account.protonvpn.com/x.conf"))
+        assertNull(OfficialSitePlan.redirectTarget(proton, "https://account.protonvpn.com/a", "//evil.example/x.conf"))
+        assertNull(OfficialSitePlan.redirectTarget(proton, "https://account.protonvpn.com/a", null))
+        assertNull(OfficialSitePlan.redirectTarget(winds, "https://windscribe.com/a", "  "))
     }
 
     @Test fun downloadGateIsHostOnlyParseDecides() {
