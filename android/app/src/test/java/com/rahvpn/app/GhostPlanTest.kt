@@ -68,6 +68,14 @@ class GhostPlanTest {
         assertEquals(10808, GhostPlan.apiUplinkFor("auto", 10808)); assertEquals(10808, GhostPlan.tunnelUplinkFor("auto", 10808))
         assertEquals(10808, GhostPlan.apiUplinkFor(null, 10808)); assertEquals(10808, GhostPlan.tunnelUplinkFor(null, 10808))
         assertEquals(0, GhostPlan.apiUplinkFor("reality-direct", 0)); assertEquals(0, GhostPlan.tunnelUplinkFor("auto", 0))
+        // uplink-ready wait failed: REALITY-direct tries the API direct once (Windows parity,
+        // field 2026-12-30), other modes fail E191 with the API never called
+        assertEquals(10808, GhostPlan.apiUplinkAfterWait("reality-direct", 10808, ready = true))
+        assertEquals(0, GhostPlan.apiUplinkAfterWait("reality-direct", 10808, ready = false))
+        assertEquals(-1, GhostPlan.apiUplinkAfterWait("auto", 10808, ready = false))
+        assertEquals(-1, GhostPlan.apiUplinkAfterWait("reality", 10808, ready = false))
+        assertEquals(10808, GhostPlan.apiUplinkAfterWait("auto", 10808, ready = true))
+        assertEquals(0, GhostPlan.apiUplinkAfterWait("auto", 0, ready = false))
         // cached server list fallback: fresh wins, cache only when fresh is empty
         val fresh = GhostPlan.parseServers(serversJson)
         assertEquals(fresh.map { it.id }, GhostPlan.chooseServers(fresh, null).map { it.id })

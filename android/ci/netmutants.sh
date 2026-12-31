@@ -61,6 +61,7 @@ veilora-known-cdn-dropped|||VeiloraNet|||if (s.cdn) "1" else "0"|||"0"|||Veilora
 5b-ghost-corrupt-overwritten|||GhostNet|||if (lastStoreError != null) return false // debug 5b: corrupt ghost store kept untouched|||if (false) return false // debug 5b: corrupt ghost store kept untouched|||GhostNetTest
 5b-wg-save-corrupt-overwritten|||WgStore|||if (store.isCorrupt(key(source)) || decodeImportsOrNull(store.get(key(source))) == null) {|||if (false) {|||WgStoreTest
 5b-wg-add-unreadable-overwritten|||WgStore|||if (store.isCorrupt(key(source))) { lastStoreError|||if (false) { lastStoreError|||WgStoreTest
+ghost-probe-resolves-locally|||GhostNet|||InetSocketAddress.createUnresolved(host, port)|||InetSocketAddress(host, port)|||GhostNetTest
 p1-ghost-quota-on-path|||GhostNet|||name = "ghost-quota"|||name = "ghost-quota-x"|||GhostNetTest
 LIST
 mut_summary

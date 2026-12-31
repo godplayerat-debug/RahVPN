@@ -157,6 +157,7 @@ mut foreign-bypass-own-exit-rejected "$P" 's/foreign \&\& !foreignExitIp.isNullO
 # 2026-12-30 item 2: automatic Proton/Windscribe config, no manual import section
 mut site-ready-not-ready "$OS" 's/کانفیگ آمادهٔ اتصال است/کانفیگ ذخیره شده است/' 'کانفیگ ذخیره شده است' OfficialSitePlanTest
 mut site-failed-manual "$OS" 's/اول «Create\/ساخت» و بعد «Download\/دانلود» را بزنید/فایل را دستی وارد کنید/' 'دستی وارد کنید' OfficialSitePlanTest
+mut ghost-direct-api-fallback-dropped "$G" 's/isDirect(pref) -> 0/isDirect(pref) -> -1/' 'isDirect(pref) -> -1' GhostPlanTest
 mut ghost-fallthrough-never "$G" 's/fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = code == API_DOWN && !cancelled/fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = false/' 'fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = false' GhostPlanTest
 mut ghost-probe-stage-generic "$G" 's/"timeout" -> "مهلت تمام شد (blackhole)"/"timeout" -> "مهلت تمام شد"/' '"timeout" -> "مهلت تمام شد"' GhostPlanTest
 mut site-windscribe-free-promised "$OS" 's/فقط برای حساب پولی است/برای همهٔ حساب‌ها است/' 'برای همهٔ حساب‌ها است' OfficialSitePlanTest

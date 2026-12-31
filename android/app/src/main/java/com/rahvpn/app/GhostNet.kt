@@ -297,11 +297,16 @@ object GhostNet {
     fun connectConfig(ctx: Context, uplinkPort: Int, port: Int = PORT, countryOverride: String? = null): String? {
         lastErrorCode = null; lastError = null
         val pref = transport(ctx)
-        val uplink = GhostPlan.apiUplinkFor(pref, uplinkPort)       // API: intermediate when available
+        var uplink = GhostPlan.apiUplinkFor(pref, uplinkPort)       // API: intermediate when available
         val tunnelUplink = GhostPlan.tunnelUplinkFor(pref, uplinkPort) // data: direct in reality-direct
         return try {
             if (!signedIn(ctx)) { fail(LOGIN_NEEDED); return null }
-            if (!waitUplinkReady(uplink)) return null   // lastError: precise E191, API never called
+            val ready = waitUplinkReady(uplink)
+            val apiUp = GhostPlan.apiUplinkAfterWait(pref, uplink, ready)
+            if (apiUp < 0) return null   // lastError: precise E191, API never called
+            if (!ready && apiUp == 0 && uplink > 0)
+                State.log("⚠ Ghostunnel: واسط API آماده نشد؛ API مستقیم امتحان می‌شود (تونل REALITY مستقیم است)")
+            uplink = apiUp
             var tok = fresh(ctx, uplink) ?: return null
             var r = try { call("GET", "/v1/servers?country=IR", null, tok.access, uplink) }
                     catch (e: Exception) {
@@ -430,6 +435,15 @@ object GhostNet {
         return false
     }
 
+    /**
+     * Probe target address, deliberately UNRESOLVED: through a SOCKS uplink the hostname
+     * must reach the intermediate (remote DNS, Windows DialAsync ATYP=domain parity) —
+     * a locally resolved address can be the filtered/poisoned answer in Iran and makes
+     * a healthy uplink look not-ready (false E191 before any API call). Direct connect
+     * resolves an unresolved address itself, so this is safe with uplinkPort = 0 too.
+     */
+    fun probeAddress(host: String, port: Int): InetSocketAddress = InetSocketAddress.createUnresolved(host, port)
+
     /** TCP+TLS reach time (ms) to host:port through the uplink SOCKS; MAX = failed/timeout. A TLS alert/cert error after
      *  the server answered still proves the uplink carried data (readiness only, nothing is sent). */
     fun probeTlsMs(host: String, port: Int, uplinkPort: Int, timeoutMs: Int): Int = probeTlsStage(host, port, uplinkPort, timeoutMs).first
@@ -442,7 +456,7 @@ object GhostNet {
         return try {
             Socket(proxyFor(uplinkPort)).use { s ->
                 s.soTimeout = timeoutMs
-                s.connect(InetSocketAddress(host, port), timeoutMs)
+                s.connect(probeAddress(host, port), timeoutMs)
                 stage = "tls"
                 val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                     .createSocket(s, host, port, true) as javax.net.ssl.SSLSocket
@@ -470,7 +484,7 @@ object GhostNet {
         val t0 = System.nanoTime()
         val stage = if (uplinkPort > 0) "socks" else "tls"
         return try {
-            Socket(proxyFor(uplinkPort)).use { it.connect(InetSocketAddress(host, port), timeoutMs) }
+            Socket(proxyFor(uplinkPort)).use { it.connect(probeAddress(host, port), timeoutMs) }
             ((System.nanoTime() - t0) / 1_000_000).toInt().coerceAtLeast(1) to "ok"
         } catch (e: Exception) { Int.MAX_VALUE to probeFailStage(e, stage) }
     }

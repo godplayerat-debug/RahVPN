@@ -60,6 +60,19 @@ object GhostPlan {
     /** SOCKS uplink port the tunnel data is dialed through; 0 = direct (REALITY مستقیم). */
     fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort
 
+    /**
+     * API uplink to use after the uplink-ready wait (Windows GhostNet.ConnectAsync parity,
+     * field 2026-12-30): ready (or no uplink) = [uplinkPort] unchanged; not ready in
+     * REALITY-direct = 0 (try the API direct once — it may ride a system VPN / another
+     * route, and the tunnel data is direct anyway) instead of failing E191 before any
+     * API call; not ready otherwise = -1 (fail E191, API never called).
+     */
+    fun apiUplinkAfterWait(pref: String?, uplinkPort: Int, ready: Boolean): Int = when {
+        ready || uplinkPort <= 0 -> uplinkPort
+        isDirect(pref) -> 0
+        else -> -1
+    }
+
     /** Server list to use: the fresh API list when it arrived, else the cached list
      *  (direct mode with no intermediate, or a transient API failure). */
     fun chooseServers(fresh: List<Server>, cachedJson: String?): List<Server> = if (fresh.isNotEmpty()) fresh else parseServers(cachedJson)

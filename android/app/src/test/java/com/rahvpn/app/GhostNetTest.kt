@@ -41,6 +41,14 @@ class GhostNetTest {
         assertEquals(Proxy.NO_PROXY, GhostNet.proxyFor(70000))
     }
 
+    @Test fun probeAddressStaysUnresolved() {
+        // remote DNS through the SOCKS uplink (Windows ATYP=domain): a locally resolved
+        // (possibly filtered) address must not make a healthy uplink look not-ready
+        val a = GhostNet.probeAddress("api.example.invalid", 443)
+        assertTrue(a.isUnresolved)
+        assertEquals("api.example.invalid", a.hostString); assertEquals(443, a.port)
+    }
+
     @Test fun effectiveUplinkUsesConnectedSocks() {
         assertEquals(10887, GhostNet.effectiveUplink(10887, 10808))  // واسط صریح اول
         assertEquals(10808, GhostNet.effectiveUplink(0, 10808))      // متصل NAT64: API از SOCKS همان اتصال
