@@ -122,12 +122,12 @@ class App : Application() {
             val p = prefs(c)
             val cur = try { p.getInt("mode", 0) } catch (_: Exception) { 0 }
             if (p.getBoolean("modeNoOutline", false)) {
-                if (!VeiloraFeature.ENABLED && cur == Mode.Veilora.ordinal) {   // Veilora deferred: saved pick becomes Auto
-                    p.edit().putInt("mode", 0).apply(); return 0
-                }
-                return cur
+                // Veilora deferred / out-of-range saved index -> Auto; SmartAi (last, appended) stays valid
+                val v = Plan.validModeIndex(cur)
+                if (v != cur) p.edit().putInt("mode", v).apply()
+                return v
             }
-            val m = Plan.migrateModeIndex(cur)
+            val m = Plan.validModeIndex(Plan.migrateModeIndex(cur))
             p.edit().putInt("mode", m).putBoolean("modeNoOutline", true).apply()
             return m
         }

@@ -64,7 +64,11 @@ class PlanTest {
 
     @Test fun modeIndicesStable() {
         // smoke.sh و تنظیمات ذخیره‌شده اندیس‌ها را نگه می‌دارند؛ حالت تازه فقط به آخر
-        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora"), Mode.values().map { it.name })
+        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora", "SmartAi"), Mode.values().map { it.name })
+        // saved-mode bounds: SmartAi (15) valid, Veilora hidden -> Auto, out-of-range -> Auto
+        assertEquals(15, Plan.validModeIndex(15)); assertEquals(0, Plan.validModeIndex(14))
+        assertEquals(0, Plan.validModeIndex(16)); assertEquals(0, Plan.validModeIndex(-1))
+        assertEquals(13, Plan.validModeIndex(13))
         // Outline removed: a stored old index migrates once (7 Outline -> Auto, 8..14 shift down, 0..6 unchanged)
         assertEquals(0, Plan.migrateModeIndex(7)); assertEquals(7, Plan.migrateModeIndex(8)); assertEquals(13, Plan.migrateModeIndex(14))
         assertEquals(6, Plan.migrateModeIndex(6)); assertEquals(0, Plan.migrateModeIndex(0))
@@ -289,7 +293,8 @@ class PlanTest {
         val want = listOf(
             Triple(Mode.Tor, Spec.Kind.Tor, 10880), Triple(Mode.Fenix, Spec.Kind.Fenix, 10884),
             Triple(Mode.Ghost, Spec.Kind.Ghost, 10885), Triple(Mode.Windscribe, Spec.Kind.Wg, 10891),
-            Triple(Mode.Proton, Spec.Kind.Wg, 10892), Triple(Mode.FreeConfig, Spec.Kind.Wg, 10890))
+            Triple(Mode.Proton, Spec.Kind.Wg, 10892), Triple(Mode.FreeConfig, Spec.Kind.Wg, 10890),
+            Triple(Mode.SmartAi, Spec.Kind.SmartAi, 10894))
         for ((m, kind, port) in want) {
             val s = Plan.specs(m, true, null).single()
             assertEquals(kind, s.kind); assertEquals(port, s.port); assertTrue(s.foreign); assertTrue(s.ported); assertFalse(s.nat64)
@@ -300,6 +305,9 @@ class PlanTest {
         assertEquals(TorPlan.PORT, Plan.torSpec().port); assertEquals(FenixPlan.PORT, Plan.fenixSpec().port)
         assertEquals(90, Plan.deadline(Mode.Windscribe)); assertEquals(90, Plan.deadline(Mode.FreeConfig))
         assertEquals(150, Plan.deadline(Mode.Veilora)); assertEquals(10893, Plan.VEILORA_PORT)
+        assertEquals(150, Plan.deadline(Mode.SmartAi)); assertEquals(10894, Plan.SMARTAI_PORT)
+        assertEquals("smartai", Plan.smartAiSpec().name)
+        assertTrue(Mode.SmartAi in Plan.visibleModes())   // after hidden Veilora, still visible
         assertEquals("veilora", Plan.veiloraSpec().name)
         // Veilora deferred to a later version (owner 2026-12-30): code kept, method hidden and cannot connect
         assertFalse(VeiloraFeature.ENABLED)
@@ -338,10 +346,12 @@ class PlanTest {
         val plain = names(Mode.Auto, v6 = true)
         assertFalse(plain.any { it in listOf("fenix", "ghost", "tor", "windscribe", "proton", "veilora") })
         assertTrue("free" in plain)
+        assertTrue("smartai" in plain)   // هوشمند AI مثل کانفیگ رایگان همیشه در خودکار هست
         assertTrue("free" in names(Mode.Foreign, v6 = true))
+        assertTrue("smartai" in names(Mode.Foreign, v6 = true))
         val cfg = setOf(Mode.Fenix, Mode.Ghost, Mode.FreeConfig, Mode.Windscribe, Mode.Tor, Mode.Veilora)
         val a = Plan.specs(Mode.Auto, true, null, configured = cfg)
-        assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free")))
+        assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free", "smartai")))
         // Veilora deferred: even configured (saved link) it never races in Auto/Foreign
         assertFalse(a.any { it.name in listOf("tor", "windscribe", "proton", "veilora") })
         assertTrue(a.filter { it.ported }.all { it.foreign })
@@ -393,12 +403,12 @@ class PlanTest {
 
     /** حالت‌های ۰٫۱۳ در آخرند؛ بعد از حذف Outline همهٔ اندیس‌های بعد از آن یکی کم شدند (مهاجرت در modeIndicesStable). */
     @Test fun portedModesAppended() {
-        assertEquals(15, Mode.values().size)
+        assertEquals(16, Mode.values().size)
         assertEquals(0, Mode.Auto.ordinal); assertEquals(6, Mode.Direct.ordinal); assertEquals(7, Mode.Hybrid.ordinal)
         assertEquals(8, Mode.Tor.ordinal); assertEquals(9, Mode.Fenix.ordinal); assertEquals(10, Mode.Ghost.ordinal)
         assertEquals(11, Mode.Windscribe.ordinal); assertEquals(12, Mode.Proton.ordinal); assertEquals(13, Mode.FreeConfig.ordinal)
-        assertEquals(14, Mode.Veilora.ordinal)
-        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora), Plan.PORTED)
+        assertEquals(14, Mode.Veilora.ordinal); assertEquals(15, Mode.SmartAi.ordinal)
+        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi), Plan.PORTED)
         assertEquals(180, Plan.deadline(Mode.Tor)); assertEquals(150, Plan.deadline(Mode.Fenix)); assertEquals(150, Plan.deadline(Mode.Ghost))
     }
 
@@ -414,11 +424,11 @@ class PlanTest {
         assertEquals(5, auto["masque-h3"]!!.delay)
         assertEquals(8, auto["warp-psiphon"]!!.delay); assertEquals(8, auto["wg-psiphon"]!!.delay)
         assertEquals(6, auto["direct-psiphon"]!!.delay)
-        assertEquals(10, auto["ghost"]!!.delay); assertEquals(12, auto["free"]!!.delay)
+        assertEquals(10, auto["ghost"]!!.delay); assertEquals(12, auto["free"]!!.delay); assertEquals(16, auto["smartai"]!!.delay)
         val fo = Plan.specs(Mode.Foreign, true, null).associateBy { it.name }
-        assertEquals(0, fo["wg-nat64-fi"]!!.delay); assertEquals(8, fo["warp-psiphon"]!!.delay); assertEquals(12, fo["free"]!!.delay)
+        assertEquals(0, fo["wg-nat64-fi"]!!.delay); assertEquals(8, fo["warp-psiphon"]!!.delay); assertEquals(12, fo["free"]!!.delay); assertEquals(16, fo["smartai"]!!.delay)
         // حالت‌های صریح: هیچ تأخیری جز masque-h3 (+۵) و پشتیبان‌های WG مسیر NAT64 ماسک (+۱۵)
-        for (m in listOf(Mode.Psiphon, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig))
+        for (m in listOf(Mode.Psiphon, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig, Mode.SmartAi))
             for (sp in Plan.specs(m, true, null)) assertEquals("${m}/${sp.name}", 0, sp.delay)
         // WireGuard با مسیر خودکار: فقط warp-via-psiphon موج +۵ دارد
         for (sp in Plan.specs(Mode.WireGuard, true, null))

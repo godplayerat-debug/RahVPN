@@ -21,6 +21,7 @@ internal static class UiText
 		Mode.Direct => "اتصال مستقیم (ByeDPI): یافتن راهبرد عبور…",
 		Mode.Foreign => "روش‌های خروجی غیرایرانی هم‌زمان امتحان می‌شوند…",
 		Mode.Free => "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…",
+		Mode.SmartAi => "هوشمند AI: یافتن IP تمیز برای سرویس‌های AI…",
 		Mode.Tor => "Tor: راه‌اندازی پل و ساخت مدار…", // 0.13.0-tor
 		Mode.Fenix => "VPN فایرفاکس: دریافت بلیت از موزیلا…", // 0.13.0-fenix
 		Mode.Ghostunnel => "Ghostunnel: اتصال واسط و ساخت تونل…",

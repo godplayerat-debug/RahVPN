@@ -67,6 +67,8 @@ namespace Rah
 			void Run(string n, Action a) { try { a(); } catch (Exception ex) { Ok($"{n}: no exception", false, ex.GetType().Name + ": " + ex.Message); } }
 			Run("parsing", Parsing);
 			Run("countries", Countries);
+			Run("hub", HubChecks);
+			Run("smartai", SmartAiChecks);
 			Run("configs", Configs);
 			Run("budget", BudgetChecks);
 			Run("history", History);
@@ -226,6 +228,153 @@ namespace Rah
 			Ok("exit check: unknown exit never accepted", !FreeConfig.ExitOk("", "") && !FreeConfig.ExitOk("", null) && !FreeConfig.ExitOk("", "XX") && !FreeConfig.ExitOk("", "T1"));
 			Ok("titles: «خودکار (پیشنهادی)» and «نام (CC)»", FreeConfig.Title("") == "خودکار (پیشنهادی)" && FreeConfig.Title("DE") == "آلمان (DE)");
 			Ok("mirror raced, not after the first times out", FreeConfig.MirrorStaggerMs > 0 && FreeConfig.MirrorStaggerMs <= 2000);
+		}
+
+
+		static void HubChecks()
+		{
+			Console.WriteLine("── hub settings (free.list/protocol/format/mirror) ──");
+			var d = FreeConfig.Hub(null, null, null, null);
+			Ok("hub defaults: country/all/plain/auto", d.List == "country" && d.Protocol == "all" && d.Format == "plain" && d.Mirror == "auto" && d.IsCountry);
+			Ok("hub ids normalized, unknown → default", FreeConfig.Hub(" META ", "VLESS", "Base64", "JSDELIVR").List == "meta"
+				&& FreeConfig.Hub("meta", "vless", "base64", "jsdelivr").Protocol == "vless"
+				&& FreeConfig.Hub("banana", "x", "y", "z").List == "country" && FreeConfig.Hub("banana", "x", "y", "z").Mirror == "auto");
+			Ok("hub lists: country + verified/fast/secure/iran/meta/google/all/heavy/light/top100",
+				FreeConfig.HubLists.SequenceEqual(new[] { "country", "verified", "fast", "secure", "iran", "meta", "google", "all", "heavy", "light", "top100" }));
+			Ok("hub paths: <list>/configs.txt, base64 variant, top100 plain only, country = none",
+				FreeConfig.HubPath("meta", "plain") == "meta/configs.txt" && FreeConfig.HubPath("meta", "base64") == "meta/configs_base64.txt"
+				&& FreeConfig.HubPath("google", "plain") == "google/configs.txt" && FreeConfig.HubPath("top100", "base64") == "top100.txt"
+				&& FreeConfig.HubPath("country", "plain") == null);
+			Ok("protocol paths: protocols/<p>.txt + _base64, all = none",
+				FreeConfig.ProtocolPath("vless", "plain") == "protocols/vless.txt"
+				&& FreeConfig.ProtocolPath("shadowsocks", "base64") == "protocols/shadowsocks_base64.txt"
+				&& FreeConfig.ProtocolPath("hysteria2", "plain") == "protocols/hysteria2.txt"
+				&& FreeConfig.ProtocolPath("all", "plain") == null);
+			var auto = FreeConfig.HubUrls("meta", "plain", "auto");
+			Ok("hub urls auto: raw GitHub first, then jsDelivr fronts", auto.Length == 4
+				&& auto[0] == "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/meta/configs.txt"
+				&& auto[1] == "https://cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/meta/configs.txt"
+				&& auto.Skip(2).All(u => u.Contains("jsdelivr.net")), string.Join(" ", auto));
+			Ok("hub urls mirror choice honoured (raw only / jsdelivr only)",
+				FreeConfig.HubUrls("meta", "plain", "raw").SequenceEqual(new[] { auto[0] })
+				&& FreeConfig.HubUrls("meta", "plain", "jsdelivr").Length == 3
+				&& FreeConfig.HubUrls("meta", "plain", "jsdelivr").All(u => u.Contains("jsdelivr.net"))
+				&& FreeConfig.CountryUrls("Germany", "raw").Length == 1
+				&& FreeConfig.CountryUrls("Germany", "auto").SequenceEqual(FreeConfig.Urls("Germany")));
+			Ok("hub cache ids separate plain/base64", FreeConfig.HubCacheId("meta", "plain") != FreeConfig.HubCacheId("meta", "base64")
+				&& FreeConfig.ProtocolCacheId("vless", "plain") == "hub-proto-vless-plain");
+			var links = new[] { Reality, Trojan, Vmess, Ss }.Select(FreeConfig.Parse).ToList();
+			Ok("protocol filter: all unchanged, one protocol only (shadowsocks name)",
+				FreeConfig.FilterProtocol(links, "all").Count == 4
+				&& FreeConfig.FilterProtocol(links, "vless").All(l => l.Proto == "vless") && FreeConfig.FilterProtocol(links, "vless").Count == 1
+				&& FreeConfig.FilterProtocol(links, "shadowsocks").Count == 1);
+			Ok("protocol filter: hysteria2/socks honestly empty + note, never substituted",
+				FreeConfig.FilterProtocol(links, "hysteria2").Count == 0 && FreeConfig.FilterProtocol(links, "socks").Count == 0
+				&& !FreeConfig.ProtocolSupported("hysteria2") && FreeConfig.ProtocolNote("socks") != null
+				&& FreeConfig.ProtocolNote("vless") == null);
+			Ok("country token from config name", FreeConfig.CountryToken("DE 🇩🇪 | @Raydikalx") == "DE"
+				&& FreeConfig.CountryToken("[NL] fast") == "NL" && FreeConfig.CountryToken("no country here") == ""
+				&& FreeConfig.CountryToken(null) == "");
+			{
+				// one hub list dominated by vless/DE: group interleave still brings trojan/NL into the first round
+				var many = Enumerable.Range(0, 20).Select(i => FreeConfig.Parse($"vless://u@de{i}.example:443#DE x{i}")).ToList();
+				many.Add(FreeConfig.Parse("trojan://pw@nl.example:443?sni=nl.example#NL y"));
+				many.Add(FreeConfig.Parse("vless://u@us.example:443#US z"));
+				var g = FreeConfig.GroupInterleave(many, 3);
+				Ok("hub group interleave: protocol+country groups round-robin (no single group fills the pool)",
+					g.Count == 3 && g[0].Host == "de0.example" && g[1].Host == "nl.example" && g[2].Host == "us.example",
+					string.Join(",", g.Select(l => l.Host)));
+				Ok("hub group interleave: cap + dedupe", FreeConfig.GroupInterleave(many.Concat(many).ToList(), 100).Count == 22);
+			}
+			{
+				List<FreeConfig.Link> Ls(string tag, int n) => Enumerable.Range(0, n).Select(i => FreeConfig.Parse($"vless://u@{tag}{i}.example:443")).ToList();
+				var merged = FreeConfig.MergeWeightedLists(
+					new List<List<FreeConfig.Link>> { Ls("m", 20), Ls("g", 20), Ls("s", 20), Ls("v", 20) },
+					new[] { 4, 3, 2, 1 }, 10);
+				Ok("weighted merge 4:3:2:1 in the first round", merged.Count == 10
+					&& merged.Count(l => l.Host.StartsWith("m")) == 4 && merged.Count(l => l.Host.StartsWith("g")) == 3
+					&& merged.Count(l => l.Host.StartsWith("s")) == 2 && merged.Count(l => l.Host.StartsWith("v")) == 1,
+					string.Join(",", merged.Select(l => l.Host)));
+			}
+			// settings persistence (methods.txt)
+			Methods.Apply(new[] { "free.list=meta", "free.protocol=trojan", "free.format=base64", "free.mirror=jsdelivr" });
+			Ok("hub settings saved/loaded (methods.txt free.list/protocol/format/mirror)",
+				Methods.FreeList == "meta" && Methods.FreeProtocol == "trojan" && Methods.FreeFormat == "base64" && Methods.FreeMirror == "jsdelivr"
+				&& Methods.Lines().Contains("free.list=meta") && Methods.Lines().Contains("free.protocol=trojan")
+				&& Methods.Lines().Contains("free.format=base64") && Methods.Lines().Contains("free.mirror=jsdelivr")
+				&& Methods.HubSettings().Describe().Contains("meta"));
+			Methods.Apply(new[] { "free.list=banana", "free.protocol=x", "free.format=y", "free.mirror=z" });
+			Ok("hub settings unknown saved values → defaults", Methods.FreeList == "country" && Methods.FreeProtocol == "all"
+				&& Methods.FreeFormat == "plain" && Methods.FreeMirror == "auto");
+			Ok("hub option lists cover every id, Persian titles", Methods.FreeLists.Select(o => o.Id).SequenceEqual(FreeConfig.HubLists)
+				&& Methods.FreeProtocols.Select(o => o.Id).SequenceEqual(FreeConfig.HubProtocols)
+				&& Methods.FreeFormats.Select(o => o.Id).SequenceEqual(FreeConfig.HubFormats)
+				&& Methods.FreeMirrors.Select(o => o.Id).SequenceEqual(FreeConfig.HubMirrors));
+		}
+
+		static void SmartAiChecks()
+		{
+			Console.WriteLine("── هوشمند AI (clean-IP plan) ──");
+			Ok("AI sources meta>google>secure>verified, weights 4:3:2:1",
+				SmartAiPlan.AiLists.SequenceEqual(new[] { "meta", "google", "secure", "verified" })
+				&& SmartAiPlan.AiWeights.SequenceEqual(new[] { 4, 3, 2, 1 })
+				&& SmartAiPlan.SourceBonus("meta") > SmartAiPlan.SourceBonus("google")
+				&& SmartAiPlan.SourceBonus("google") > SmartAiPlan.SourceBonus("secure")
+				&& SmartAiPlan.SourceBonus("secure") > SmartAiPlan.SourceBonus("verified")
+				&& SmartAiPlan.SourceBonus("verified") > SmartAiPlan.SourceBonus("country")
+				&& SmartAiPlan.IsAiSource("meta") && SmartAiPlan.IsAiSource("google") && !SmartAiPlan.IsAiSource("secure"));
+			Ok("SmartAi ports do not collide with Free (both race in Auto)",
+				SmartAiPlan.Port != FreeConfig.EnginePort && SmartAiPlan.ScanBasePort != FreeConfig.ScanBasePort);
+			// classification
+			Ok("classify ok: 200 plain page", SmartAiPlan.Classify(200, "<html>Welcome to Muse</html>") == SmartAiPlan.AiClass.Ok);
+			Ok("classify geo: marker wins even on 200", SmartAiPlan.Classify(200, "Claude is not available in your country") == SmartAiPlan.AiClass.Geo
+				&& SmartAiPlan.Classify(403, "{\"error\":\"unsupported_country\"}") == SmartAiPlan.AiClass.Geo);
+			Ok("classify captcha: strong marker any status, weak words only non-2xx",
+				SmartAiPlan.Classify(403, "Verify you are human") == SmartAiPlan.AiClass.Captcha
+				&& SmartAiPlan.Classify(429, "unusual traffic from your network") == SmartAiPlan.AiClass.Captcha
+				&& SmartAiPlan.Classify(200, "<script src=recaptcha></script>hello") == SmartAiPlan.AiClass.Ok
+				&& SmartAiPlan.Classify(403, "captcha required") == SmartAiPlan.AiClass.Captcha);
+			Ok("classify waitlist / blocked / unknown",
+				SmartAiPlan.Classify(200, "Join the waitlist") == SmartAiPlan.AiClass.Waitlist
+				&& SmartAiPlan.Classify(403, "Forbidden") == SmartAiPlan.AiClass.Blocked
+				&& SmartAiPlan.Classify(451, "") == SmartAiPlan.AiClass.Blocked
+				&& SmartAiPlan.Classify(0, "") == SmartAiPlan.AiClass.Unknown
+				&& SmartAiPlan.Classify(503, "oops") == SmartAiPlan.AiClass.Unknown);
+			Ok("aggregate: hard verdict wins, else one ok is enough",
+				SmartAiPlan.Aggregate(new[] { SmartAiPlan.AiClass.Ok, SmartAiPlan.AiClass.Geo }) == SmartAiPlan.AiClass.Geo
+				&& SmartAiPlan.Aggregate(new[] { SmartAiPlan.AiClass.Unknown, SmartAiPlan.AiClass.Ok }) == SmartAiPlan.AiClass.Ok
+				&& SmartAiPlan.Aggregate(new SmartAiPlan.AiClass[0]) == SmartAiPlan.AiClass.Unknown
+				&& SmartAiPlan.ShouldRotate(SmartAiPlan.AiClass.Captcha) && !SmartAiPlan.ShouldRotate(SmartAiPlan.AiClass.Unknown));
+			Ok("country tier: supported > other foreign > Iran/unknown",
+				SmartAiPlan.CountryTier("US") == 2 && SmartAiPlan.CountryTier("DE") == 2
+				&& SmartAiPlan.CountryTier("TR") == 1 && SmartAiPlan.CountryTier("IR") == 0
+				&& SmartAiPlan.CountryTier("XX") == 0 && SmartAiPlan.CountryTier(null) == 0);
+			int Sc(string src, SmartAiPlan.AiClass ai = SmartAiPlan.AiClass.Unknown, string loc = "DE", int ms = 300)
+				=> SmartAiPlan.CleanScore(src, loc, "vless", ms, 0, ai);
+			Ok("clean score: meta > google > secure > verified > other (same exit/latency)",
+				Sc("meta") > Sc("google") && Sc("google") > Sc("secure") && Sc("secure") > Sc("verified") && Sc("verified") > Sc("country"));
+			Ok("clean score: AI ok >> unknown >> captcha/geo; tier + latency count",
+				Sc("meta", SmartAiPlan.AiClass.Ok) > Sc("meta") + 500
+				&& Sc("meta", SmartAiPlan.AiClass.Captcha) < Sc("meta") - 500
+				&& Sc("meta", SmartAiPlan.AiClass.Geo) < Sc("meta", SmartAiPlan.AiClass.Captcha)
+				&& Sc("meta", loc: "US") > Sc("meta", loc: "TR") && Sc("meta", ms: 100) > Sc("meta", ms: 1500));
+			{
+				SmartAiPlan.Cand C(string src, int score, SmartAiPlan.AiClass ai = SmartAiPlan.AiClass.Unknown)
+					=> new SmartAiPlan.Cand { Link = new FreeConfig.Link { Proto = "vless", Host = src + ".example", Source = src }, Loc = "DE", Score = score, Ai = ai };
+				var order = SmartAiPlan.FailoverOrder(new[] { C("verified", 9999, SmartAiPlan.AiClass.Ok), C("secure", 900), C("google", 100), C("meta", 50) });
+				Ok("failover stays within meta/google before secure/verified (even a proven verified)",
+					order.Select(c => c.Source).SequenceEqual(new[] { "google", "meta", "verified", "secure" }),
+					string.Join(",", order.Select(c => c.Source)));
+				var order2 = SmartAiPlan.FailoverOrder(new[] { C("meta", 900, SmartAiPlan.AiClass.Captcha), C("meta", 100), C("google", 500, SmartAiPlan.AiClass.Ok) });
+				Ok("failover inside AI lists: ok first, then unknown, captcha last",
+					order2.Select(c => c.Score).SequenceEqual(new[] { 500, 100, 900 }));
+			}
+			Ok("AI endpoints are the public AI home pages", SmartAiPlan.Endpoints.Select(e => e.Host)
+				.SequenceEqual(new[] { "muse.ai", "chatgpt.com", "claude.ai", "gemini.google.com" }));
+			Ok("Mode.SmartAi appended after Veilora (saved indices keep meaning)",
+				(int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14
+				&& SavedMode.Migrate(14, true) == 14 && SavedMode.Migrate(13, true) == 0 && SavedMode.Migrate(15, true) == 0
+				&& SavedMode.Migrate(13, false) == (int)Mode.Proton);
 		}
 
 		static void Configs()
@@ -533,6 +682,58 @@ namespace Rah
 				Ok("«اسکن سریع»: stage 1 ends once enough answered for stage 2", fs.Handshaken.Count < 30 || sw.ElapsedMilliseconds < 1500, $"{sw.ElapsedMilliseconds} ms");
 			}
 
+
+			// hub list + protocol filter + protocols/<p> file (free.list=meta, free.protocol=trojan)
+			{
+				var f = new Fake();
+				f.Bodies[FreeConfig.HubUrls("meta", "plain", "auto")[0]] = Line("m1") + "\n" + "vless://u@m2:443#DE";
+				f.Bodies[FreeConfig.ProtocolUrls("trojan", "plain", "auto")[0]] = Line("p1");
+				f.Hosts["m1"] = new Srv(); f.Hosts["m2"] = new Srv(); f.Hosts["p1"] = new Srv();
+				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "DE", B(4000), CancellationToken.None,
+					new FreeConfigScan.PickOptions { Hub = FreeConfig.Hub("meta", "trojan", "plain", "auto") });
+				Ok("hub: meta list + protocols/trojan fetched, vless filtered out, sources tagged",
+					o.Parsed == 2 && o.Ranked.All(l => l.Proto == "trojan")
+					&& o.Ranked.Select(l => l.Source).OrderBy(x => x).SequenceEqual(new[] { "meta", "protocol" })
+					&& f.Gets.Any(u => u.Contains("/meta/configs.txt")) && f.Gets.Any(u => u.Contains("/protocols/trojan.txt"))
+					&& !f.Gets.Any(u => u.Contains("/Countries/")), string.Join(",", o.Ranked.Select(l => l.Host + "/" + l.Source)));
+				var f2 = new Fake();
+				var o2 = await FreeConfigScan.RunAsync(f2.Io(Dir()), "", B(3000), CancellationToken.None,
+					new FreeConfigScan.PickOptions { Hub = FreeConfig.Hub("meta", "hysteria2", "plain", "auto") });
+				Ok("hub: hysteria2 = honest empty, nothing fetched, note in log",
+					o2.Ranked.Count == 0 && f2.Gets.Count == 0 && o2.Why != null && o2.Lines.Any(l => l.Contains("hysteria2")));
+				var f3 = new Fake();
+				f3.Bodies[FreeConfig.HubUrls("meta", "base64", "jsdelivr")[0]] = B64(Line("b1"));
+				f3.Hosts["b1"] = new Srv();
+				var o3 = await FreeConfigScan.RunAsync(f3.Io(Dir()), "DE", B(4000), CancellationToken.None,
+					new FreeConfigScan.PickOptions { Hub = FreeConfig.Hub("meta", "all", "base64", "jsdelivr") });
+				Ok("hub: base64 format + jsdelivr mirror only", o3.Ranked.Count == 1 && o3.Ranked[0].Host == "b1"
+					&& f3.Gets.All(u => u.Contains("jsdelivr.net") && u.Contains("meta/configs_base64.txt")), string.Join(" ", f3.Gets));
+			}
+			// هوشمند AI pick: meta > google > secure > verified sampling + clean-IP ranking (free.list ignored)
+			{
+				var f = new Fake();
+				foreach (var id in SmartAiPlan.AiLists)
+				{
+					f.Bodies[FreeConfig.HubUrls(id, "plain", "auto")[0]] =
+						string.Join("\n", Enumerable.Range(0, 10).Select(i => Line(id + i)));
+					for (int i = 0; i < 10; i++) f.Hosts[id + i] = new Srv { Loc = "DE", ProbeMs = id == "verified" ? 50 : 300 };
+				}
+				var o = await FreeConfigScan.RunAsync(f.Io(Dir()), "", B(6000, true, 40, 3), CancellationToken.None,
+					new FreeConfigScan.PickOptions { Hub = FreeConfig.Hub("all", "all", "plain", "auto"), SmartAi = true });
+				Ok("smartai: only meta/google/secure/verified fetched (free.list=all ignored)",
+					f.Gets.All(u => SmartAiPlan.AiLists.Any(id => u.Contains("/" + id + "/configs.txt")))
+					&& o.Lines[0].Contains("meta > google > secure > verified"), string.Join(" ", f.Gets.Distinct()));
+				Ok("smartai: ranked meta/google first although verified answered faster; scores + locs parallel",
+					o.Ranked.Count > 0 && SmartAiPlan.IsAiSource(o.Ranked[0].Source)
+					&& o.Ranked.TakeWhile(l => SmartAiPlan.IsAiSource(l.Source)).Count() >= 2
+					&& o.RankedLocs.Count == o.Ranked.Count && o.RankedScores.Count == o.Ranked.Count
+					&& o.Lines.Any(l => l.Contains("امتیاز IP تمیز")), string.Join(",", o.Ranked.Select(l => l.Source)));
+				var first10 = o.Ranked.Take(10).ToList();
+				Ok("smartai: sampling weight meta>google>secure>verified in the pool order",
+					first10.Count(l => l.Source == "meta") >= first10.Count(l => l.Source == "google")
+					&& first10.Count(l => l.Source == "verified") <= 1, string.Join(",", first10.Select(l => l.Source)));
+			}
+
 			// the whole pick stays inside its time
 			{
 				var f = new Fake(); var hs = Enumerable.Range(0, 40).Select(i => "t" + i).ToList();
@@ -578,28 +779,45 @@ namespace Rah
 				&& eng.Contains("AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn"));
 			Ok("engine: RunAsync → RunFreeAsync", eng.Contains("if (Free) return await RunFreeAsync(ct);"));
 			Ok("engine: pick uses the user's scan time / connect wait / scan kind and country", eng.Contains("var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);")
-				&& eng.Contains("string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);"));
-			Ok("engine: best + backups config on the engine port", eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia), new UTF8Encoding(false));") && eng.Contains("Candidate(bool free, string name = \"free\", int port = FreeConfig.EnginePort, int dialVia = 0)") && eng.Contains("Name = name; Port = port; Free = free; exe = \"xray.exe\"; freeDialVia = dialVia;"));
+				&& eng.Contains("string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);")
+				&& eng.Contains("new FreeConfigScan.PickOptions { Hub = Methods.HubSettings(), SmartAi = SmartAi }"));
+			Ok("engine: best + backups config on the engine port", eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(ranked, Port, freeDialVia), new UTF8Encoding(false));") && eng.Contains("Candidate(bool free, string name = \"free\", int port = FreeConfig.EnginePort, int dialVia = 0, bool smartAi = false)") && eng.Contains("Name = name; Port = port; Free = free; SmartAi = smartAi; exe = \"xray.exe\"; freeDialVia = dialVia;"));
 			Ok("engine: exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(cc, t.Loc))"));
 			Ok("engine: stage lines in the log", eng.Contains("foreach (var line in o.Lines) FreeLog?.Report(line);") && eng.Contains("Candidate.FreeLog = log;"));
-			Ok("engine: xray.exe required for the mode", eng.Contains("if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine(\"xray.exe\"))) throw new RahException(Err.EngineMissing, \"xray.exe\");"));
+			Ok("engine: xray.exe required for the mode", eng.Contains("if ((mode == Mode.Free || mode == Mode.SmartAi || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine(\"xray.exe\"))) throw new RahException(Err.EngineMissing, \"xray.exe\");"));
 			Ok("engine: «خودکار» list fetch allows FetchParallel connections per host (net48 default 2; Android 12)", eng.Contains("hh.MaxConnectionsPerServer = FreeConfig.FetchParallel;") && FreeConfig.FetchParallel >= 12);
 			Ok("engine: real IO (raw GitHub/jsDelivr without system proxy, TLS handshake, Cloudflare trace, 256 KB download)", eng.Contains("new System.Net.Http.HttpClientHandler { UseProxy = false }")
 				&& eng.Contains("Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),") && eng.Contains("Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),")
 				&& eng.Contains("Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));
-			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => Free \\? \"([^\"]+)\"");
-			Ok("title «کانفیگ رایگان», never «مستقیم»", title.Success && title.Groups[1].Value == "کانفیگ رایگان" && !title.Groups[1].Value.Contains("مستقیم"));
+			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => SmartAi \\? \"([^\"]+)\" : Free \\? \"([^\"]+)\"");
+			Ok("title «کانفیگ رایگان» / «هوشمند AI», never «مستقیم»", title.Success && title.Groups[1].Value == "هوشمند AI" && title.Groups[2].Value == "کانفیگ رایگان" && !title.Groups[2].Value.Contains("مستقیم"));
 			Ok("ui: chip «کانفیگ رایگان» → Mode.Free (0.12.0-free-route: the mode's own name)", mf.Contains("(\"کانفیگ رایگان\", 7)"));
 			var mn = System.Text.RegularExpressions.Regex.Match(mf, "\"کانفیگ رایگان \\(([^\"]*)\\)\"[ ,]"); // 0.13.0: Tor / VPN فایرفاکس follow it
 			Ok("ui: mode name, not «مستقیم»", mn.Success && !mn.Value.Contains("مستقیم"));
 			Ok("ui: chips five + four + four (Outline chip removed; Windscribe / Proton in the third row)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34);"));
-			Ok("ui: country row only in this mode", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || freeExit);") && mf.Contains("if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc);"));
+			Ok("ui: country + hub rows in Mode.Free and Mode.SmartAi", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || m == Mode.SmartAi || freeExit);")
+				&& mf.Contains("Row(freeLbl, freeCombo, freeDesc); Row(freeListLbl, freeListCombo, freeListDesc); Row(freeProtoLbl, freeProtoCombo, freeProtoDesc); Row(freeFmtLbl, freeFmtCombo, freeFmtDesc); Row(freeMirrorLbl, freeMirrorCombo, freeMirrorDesc);")
+				&& mf.Contains("Methods.FreeLists") && mf.Contains("Methods.FreeProtocols") && mf.Contains("Methods.FreeFormats") && mf.Contains("Methods.FreeMirrors"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));
 			// batch 3 (owner rule, Android d368676): menus are never locked, not even while connecting / connected (was: locked while connecting)
 			Ok("ui: free-config list never locked (only the connect button is gated)", !mf.Contains("SetOptsEnabled(") && !mf.Contains("freeCombo.Enabled = false") && mf.Contains("freeCombo"));
 			Ok("ui: «خودکار» first in the list", mf.Contains("new[] { new Opt(\"\", FreeConfig.Title(\"\"),"));
-			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:"));
+			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:") && ui.Contains("Mode.SmartAi => \"هوشمند AI:"));
+			Ok("ui: chip + planet + mode name «هوشمند AI» (14), Veilora still hidden, indices unshifted",
+				mf.Contains("(\"هوشمند AI\", 14)") && mf.Contains("\"هوشمند AI (IP تمیز برای AI)\"")
+				&& mf.Contains("static readonly string[] ModeNames = AllModeNames;")
+				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(14, \"هوشمند AI\")"));
+			Ok("engine: SmartAi manual candidate + Auto/Foreign extra, own ports",
+				eng.Contains("if (m == Mode.SmartAi)") && eng.Contains("SmartAiCandidate()")
+				&& eng.Contains("name == \"smartai\" ? SmartAiCandidate()")
+				&& eng.Contains("io.ScanBasePort = SmartAiPlan.ScanBasePort;"));
+			Ok("engine: SmartAi AI probe through SOCKS + rotation on captcha/geo/blocked",
+				eng.Contains("RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct)")
+				&& eng.Contains("SmartAiPlan.ShouldRotate(ai)") && eng.Contains("o.Ranked.Skip(attempt)"));
+			Ok("auto race: smartai extra delayed like free", Src(root, "src/app/Rah/RaceJudge.cs").Contains("l.Add((\"smartai\", 14));"));
+			Ok("hub settings change saved + logged", mf.Contains("void FreeHubChanged(string kind)")
+				&& mf.Contains("Methods.HubSettings().Describe()"));
 			Ok("ui: source + licence named in the log", mf.Contains("منبع github.com/{FreeConfig.Repo} (MIT)"));
 			string yml = Src(root, ".github/workflows/rahvpn.yml");
 			Ok("CI: licence shipped and checked in the package", yml.Contains("Copy-Item licenses/Free-v2ray-Configs-LICENSE.txt engines/Free-v2ray-Configs.LICENSE-MIT.txt -Force") && yml.Contains("'Free-v2ray-Configs.LICENSE-MIT.txt'"));

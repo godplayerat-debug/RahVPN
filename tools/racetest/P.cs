@@ -795,11 +795,11 @@ namespace Rah { static class P {
 			Ok("invalid connect wait → the default", ConnectWait.Valid(45) == ConnectWait.Default && ConnectWait.Valid(120) == 120 && RaceBudget.Of(30, 7).ConnectWaitSec == ConnectWait.Default);
 			Ok("attempt cap leaves room after the connect wait (>= 4 min)", RaceBudget.Of(30, 180).AttemptCap(Mode.Direct) >= S(270) && RaceBudget.Of(30, 30).AttemptCap(Mode.Auto) == TimeSpan.FromMinutes(4));
 			// debug5c: Windows Auto/Foreign race ready Fenix/Ghost + always Free (Android parity), absolute deadlines
-			Ok("debug5c auto extras: signed-in fenix/ghost + free, Android wave delays", AutoRace.Extras(true, true, true).SequenceEqual(new[] { ("fenix", 0), ("ghost", 10), ("free", 12) }));
+			Ok("debug5c auto extras: signed-in fenix/ghost + free + smartai, wave delays", AutoRace.Extras(true, true, true).SequenceEqual(new[] { ("fenix", 0), ("ghost", 10), ("free", 12), ("smartai", 14) }));
 			Ok("debug5c auto extras: account methods only when signed in; free always; none without xray",
-				AutoRace.Extras(false, false, true).SequenceEqual(new[] { ("free", 12) })
-				&& AutoRace.Extras(true, false, true).Select(x => x.Name).SequenceEqual(new[] { "fenix", "free" })
-				&& AutoRace.Extras(false, true, true).Select(x => x.Name).SequenceEqual(new[] { "ghost", "free" })
+				AutoRace.Extras(false, false, true).SequenceEqual(new[] { ("free", 12), ("smartai", 14) })
+				&& AutoRace.Extras(true, false, true).Select(x => x.Name).SequenceEqual(new[] { "fenix", "free", "smartai" })
+				&& AutoRace.Extras(false, true, true).Select(x => x.Name).SequenceEqual(new[] { "ghost", "free", "smartai" })
 				&& AutoRace.Extras(true, true, false).Count == 0);
 			Ok("debug5c slow extras: Auto/Foreign give up at 150 s absolute (not 90), plain Auto stays 90",
 				RaceBudget.Of(30).GiveUpAt(Mode.Auto, true) == S(150) && RaceBudget.Of(30).GiveUpAt(Mode.Foreign, true) == S(150)

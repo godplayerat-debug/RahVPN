@@ -405,7 +405,7 @@ namespace Rah
 			var root = Root();
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
 				err = Src(root, "src/app/Rah/Errors.cs"), wf = Src(root, ".github/workflows/rahvpn.yml"), proj = Src(root, "src/app/RahVPN.csproj"), meth = Src(root, "src/app/Rah/Methods.cs");
-			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora }") && (int)Mode.Veilora == 13 && !mode.Contains("Ghostunnel, Route64"));
+			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }") && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14 && !mode.Contains("Ghostunnel, Route64"));
 			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\", \"Veilora\" };") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
@@ -1356,7 +1356,7 @@ namespace Rah
 					&& form.Contains("(\"Veilora\", 13)")
 					// deferred: chip + mode-name list filter Veilora out, and no candidate is created for it
 					&& form.Contains("chipDefs = chipDefs.Where(d => d.M != (int)Mode.Veilora).ToArray()")
-					&& form.Contains("AllModeNames.Where((_, i) => i != (int)Mode.Veilora).ToArray()")
+					&& form.Contains("static readonly string[] ModeNames = AllModeNames;")
 					&& eng.Contains("if (VeiloraFeature.Enabled && File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(Mode.Veilora)); return l;")
 					&& vnet.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(url.Trim()), Entropy, DataProtectionScope.CurrentUser)")
 					&& vnet.Contains("subscription-userinfo") && !vnet.Contains("Report(link") && !vnet.Contains("Report(\"Veilora: \" + link")

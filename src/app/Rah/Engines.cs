@@ -182,6 +182,9 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool Hybrid;
 	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» — xray with the picked public config (+ warm backups) on FreeConfig.EnginePort.</summary>
 	internal readonly bool Free;
+	/// <summary>«هوشمند AI» (Mode.SmartAi): the free engine, but the pick is meta&gt;google&gt;secure&gt;verified with
+	/// clean-IP scoring and an AI probe + failover rotation (SmartAiPlan); own engine/scan ports (Free races beside it).</summary>
+	internal readonly bool SmartAi;
 	/// <summary>0.13.0-tor: «Tor» — tor.exe (Expert Bundle) with the chosen bridges, SOCKS on TorPlan.Port.</summary>
 	internal readonly bool Tor;
 	/// <summary>0.13.0-fenix: «VPN فایرفاکس» — xray: SOCKS on FenixPlan.Port → Mozilla's HTTPS proxy (Fastly) with the proxy pass.</summary>
@@ -437,12 +440,14 @@ internal sealed class Candidate : IDisposable
 	}
 
 	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» (one xray; its config is written by RunFreeAsync after the pick).</summary>
-	Candidate(bool free, string name = "free", int port = FreeConfig.EnginePort, int dialVia = 0)
+	Candidate(bool free, string name = "free", int port = FreeConfig.EnginePort, int dialVia = 0, bool smartAi = false)
 	{
-		Name = name; Port = port; Free = free; exe = "xray.exe"; freeDialVia = dialVia;
+		Name = name; Port = port; Free = free; SmartAi = smartAi; exe = "xray.exe"; freeDialVia = dialVia;
 		Foreign = true; // the pick accepts only a verified non-Iranian exit (FreeConfig.ExitOk)
 		Directory.CreateDirectory(FreeDir);
 	}
+	/// <summary>«هوشمند AI» candidate (name smartai, SmartAiPlan.Port).</summary>
+	static Candidate SmartAiCandidate() => new Candidate(true, "smartai", SmartAiPlan.Port, 0, smartAi: true);
 	/// <summary>Ghostunnel xray on a chosen SOCKS port; uplinkPort &gt; 0 = fixed uplink (Direct branch helper), 0 = race uplinks.</summary>
 	Candidate(string name, int port, int uplinkPort)
 	{
@@ -1017,7 +1022,7 @@ internal sealed class Candidate : IDisposable
 	}
 
 	internal string Title => BaseTitle;
-	internal string BaseTitle => Free ? "کانفیگ رایگان" : Veil ? "Veilora" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => SmartAi ? "هوشمند AI" : Free ? "کانفیگ رایگان" : Veil ? "Veilora" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -1040,6 +1045,12 @@ internal sealed class Candidate : IDisposable
 		if (m == Mode.Free)
 		{
 			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true));
+			return l;
+		}
+		// «هوشمند AI»: manual + delayed in Auto/Foreign like Free (AutoRace.Extras, own ports)
+		if (m == Mode.SmartAi)
+		{
+			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(SmartAiCandidate());
 			return l;
 		}
 		// v0.12.0: حالت ترکیبی فقط یک موتور دارد (در «خودکار» مسابقه نمی‌دهد)
@@ -1115,7 +1126,8 @@ internal sealed class Candidate : IDisposable
 		if (m == auto || m == fo)
 			foreach (var (name, d) in AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn, File.Exists(Paths.Engine("xray.exe"))))
 			{
-				var c = name == "fenix" ? new Candidate(Mode.Fenix) : name == "ghost" ? new Candidate(Mode.Ghostunnel) : new Candidate(true);
+				var c = name == "fenix" ? new Candidate(Mode.Fenix) : name == "ghost" ? new Candidate(Mode.Ghostunnel)
+					: name == "smartai" ? SmartAiCandidate() : new Candidate(true);
 				c.StartAfter(d); l.Add(c);
 			}
 		return l;
@@ -1198,10 +1210,12 @@ internal sealed class Candidate : IDisposable
 		{
 			var dir = FreeDir; // 0.12.0-free-route: one folder for every free xray (lists + history)
 			var io = RealFreeIo(dir);
+			if (SmartAi) io.ScanBasePort = SmartAiPlan.ScanBasePort; // Free + SmartAi race side by side in Auto
 			var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);
 			string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);
-			Stage = "دریافت و آزمون کانفیگ‌های رایگان";
-			var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);
+			Stage = SmartAi ? "دریافت و آزمون کانفیگ‌های AI (meta و google اول)" : "دریافت و آزمون کانفیگ‌های رایگان";
+			var o = await FreeConfigScan.RunAsync(io, cc, budget, ct,
+				new FreeConfigScan.PickOptions { Hub = Methods.HubSettings(), SmartAi = SmartAi });
 			foreach (var line in o.Lines) FreeLog?.Report(line);
 			if (o.Ranked.Count == 0)
 			{
@@ -1209,25 +1223,73 @@ internal sealed class Candidate : IDisposable
 				Why = Err.Note(w[0], w.Length > 1 ? w[1] : null); return false;
 			}
 			var cfg = Path.Combine(dir, Name == "free" ? "xray-free.json" : $"xray-{Name}.json");
-			File.WriteAllText(cfg, FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia), new UTF8Encoding(false));
-			lock (pl) { args = $"run -c \"{cfg}\""; }
-			PeerNote = $"{o.Ranked[0].Proto} {o.Ranked[0].Host} + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان";
-			Stage = "اتصال کانفیگ انتخاب‌شده";
-			if (!Spawn(ct)) return false;
-			int irHits = 0;
-			while (sw.Elapsed.TotalSeconds < Math.Min(90, budget.TotalMs / 1000.0 + 30)) // debug P1: final stage bounded by selection budget + 30s engine room, not a fresh 180s
+			// SmartAi failover: try the ranked heads in order (meta/google first); a captcha/geo/blocked AI verdict
+			// rotates to the next ranked backup and rebuilds the engine config from there. Free = one attempt, as before.
+			int attempts = SmartAi ? Math.Min(o.Ranked.Count, SmartAiPlan.MaxAttempts) : 1;
+			for (int attempt = 0; attempt < attempts; attempt++)
 			{
-				await Task.Delay(700, ct);
-				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray بسته شد (لاگ aether-{Name}.log)"; return false; }
-				var t = await ProbeTraceAsync(Port, 7000, ct);
-				if (t == null) continue;
-				if (!FreeConfig.ExitOk(cc, t.Loc))
+				ct.ThrowIfCancellationRequested();
+				var ranked = o.Ranked.Skip(attempt).ToList();
+				File.WriteAllText(cfg, FreeConfig.EngineConfig(ranked, Port, freeDialVia), new UTF8Encoding(false));
+				Proc oldFree; lock (pl) { args = $"run -c \"{cfg}\""; oldFree = proc; proc = null; } oldFree?.Dispose(); // outside lock
+				PeerNote = $"{ranked[0].Proto} {ranked[0].Host} + {Math.Min(FreeConfig.Backups, ranked.Count - 1)} پشتیبان"
+					+ (SmartAi ? $" • منبع {ranked[0].Source}" : "");
+				Stage = SmartAi ? "اتصال کانفیگ AI انتخاب‌شده" : "اتصال کانفیگ انتخاب‌شده";
+				if (!Spawn(ct)) return false;
+				int irHits = 0; bool exited = false; Trace trace = null;
+				// debug P1: final stage bounded by selection budget + 30s engine room, not a fresh 180s;
+				// SmartAi rotations share that bound (each attempt gets what is left of it)
+				double deadline = Math.Min(90, budget.TotalMs / 1000.0 + 30);
+				while (sw.Elapsed.TotalSeconds < deadline)
 				{
-					Stage = "خروجی کشور دیگر";
-					if (++irHits >= 3) { Why = Err.Note(FreeConfig.FreeWrongExit, $"خروجی {t.Loc}"); return false; }
+					await Task.Delay(700, ct);
+					if (proc.Exited) { exited = true; break; }
+					var t = await ProbeTraceAsync(Port, 7000, ct);
+					if (t == null) continue;
+					if (!FreeConfig.ExitOk(cc, t.Loc))
+					{
+						Stage = "خروجی کشور دیگر";
+						if (++irHits >= 3) { Why = Err.Note(FreeConfig.FreeWrongExit, $"خروجی {t.Loc}"); return false; }
+						continue;
+					}
+					trace = t; break;
+				}
+				if (trace == null)
+				{
+					if (!SmartAi || attempt + 1 >= attempts)
+					{
+						Why = exited ? $"[{Err.EngineExited}] xray بسته شد (لاگ aether-{Name}.log)"
+							: $"[{Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد";
+						return false;
+					}
+					FreeLog?.Report($"هوشمند AI: کانفیگ {attempt + 1} ({ranked[0].Source} {ranked[0].Host}) جواب نداد؛ پشتیبان بعدی");
 					continue;
 				}
-				Trace = t; Took = sw.Elapsed; return true;
+				if (SmartAi)
+				{
+					// AI probe through the engine SOCKS: Muse + ChatGPT home pages (public, no account). A hard
+					// verdict (captcha/geo/blocked) rotates; unknown (probe never answered) keeps the config — the
+					// exit already passed the real-request stage, so a dead probe target is not the IP's fault.
+					Stage = "آزمون AI روی IP انتخاب‌شده";
+					var verdicts = new List<(string Name, SmartAiPlan.AiClass Class, int Status)>();
+					foreach (var ep in SmartAiPlan.Endpoints.Take(2))
+					{
+						var (status, body, ms) = await RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct);
+						verdicts.Add((ep.Name, SmartAiPlan.Classify(status, body), status));
+						FreeLog?.Report($"هوشمند AI: آزمون {ep.Name} از خروجی {trace.Loc} ({ranked[0].Source}): {SmartAiPlan.ClassText(verdicts[verdicts.Count - 1].Class)} (HTTP {status}، {ms} ms)");
+					}
+					var ai = SmartAiPlan.Aggregate(verdicts.Select(v => v.Class));
+					int score = attempt < o.RankedScores.Count ? o.RankedScores[attempt] : 0;
+					FreeLog?.Report("هوشمند AI: " + SmartAiPlan.Reason(ranked[0].Source, trace.Loc, ranked[0].Proto, score, ai));
+					if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)
+					{
+						FreeLog?.Report($"هوشمند AI: {SmartAiPlan.ClassText(ai)}؛ چرخش به پشتیبان بعدی ({o.Ranked[attempt + 1].Source} {o.Ranked[attempt + 1].Host})");
+						continue;
+					}
+					if (SmartAiPlan.ShouldRotate(ai))
+						Notice = $"هوشمند AI: همهٔ پشتیبان‌ها {SmartAiPlan.ClassText(ai)} دادند؛ بهترینِ موجود وصل شد";
+				}
+				Trace = trace; Took = sw.Elapsed; return true;
 			}
 			Why = $"[{Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد";
 		}
@@ -1893,7 +1955,7 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
-		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix
+		if ((mode == Mode.Free || mode == Mode.SmartAi || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix; هوشمند AI
 		if (mode == Mode.Tor && !File.Exists(Paths.Engine(Path.Combine("tor", "tor.exe")))) throw new RahException(Err.TorMissing, @"tor\tor.exe"); // 0.13.0-tor
 		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");

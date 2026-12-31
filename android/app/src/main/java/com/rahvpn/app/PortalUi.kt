@@ -58,8 +58,8 @@ object PortalPlan {
     /** قطر پورتال (dp) نسبت به ارتفاع صحنه. */
     fun portalDp(stageHeightDp: Int): Int = (stageHeightDp * 0.94).toInt().coerceIn(250, 335)
 
-    /** رنگ نئونی هر روش (ARGB)؛ پانزده رنگ جدا برای پانزده روش. */
-    fun methodColor(index: Int): Int = when (index.mod(15)) {
+    /** رنگ نئونی هر روش (ARGB)؛ شانزده رنگ جدا برای شانزده روش. */
+    fun methodColor(index: Int): Int = when (index.mod(16)) {
         0 -> 0xFF22D3EE.toInt()   // خودکار: فیروزه‌ای
         1 -> 0xFF38BDF8.toInt()   // NAT64: آسمانی
         2 -> 0xFF818CF8.toInt()   // WireGuard: نیلی
@@ -74,7 +74,8 @@ object PortalPlan {
         11 -> 0xFF60A5FA.toInt()  // Windscribe: آبی
         12 -> 0xFF059669.toInt()  // Proton: سبز تیره
         13 -> 0xFFFDE68A.toInt()  // کانفیگ رایگان: کرم طلایی
-        else -> 0xFFFB7185.toInt() // Veilora: رز
+        14 -> 0xFFFB7185.toInt()  // Veilora: رز
+        else -> 0xFF6EE7B7.toInt() // هوشمند AI: سبز نعنایی روشن
     }
 
     /** جای ذرهٔ [seed] به‌صورت کسر ۰..۱ از صحنه (قطعی، بدون Random تا هر فریم نلرزد). */
@@ -93,7 +94,7 @@ object PortalPlan {
  * خودِ ورود/سهمیه/ذخیرهٔ کانفیگ با FenixNet / GhostNet / WgStore است؛ این‌جا فقط تصمیم‌های نمایشی.
  */
 object ModeUiPlan {
-    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora }
+    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora, SmartAi }
 
     /** بخش تنظیمات هر روش؛ روش‌های قدیمی بخش تازه ندارند (گزینه‌هایشان همان Routes است). */
     fun sectionFor(m: Mode): Section = when (m) {
@@ -104,6 +105,7 @@ object ModeUiPlan {
         Mode.Proton -> Section.Proton
         Mode.FreeConfig -> Section.Free
         Mode.Veilora -> if (VeiloraFeature.ENABLED) Section.Veilora else Section.None   // deferred: no settings section
+        Mode.SmartAi -> Section.SmartAi
         else -> Section.None
     }
 
@@ -235,6 +237,7 @@ object ModeUiPlan {
         Mode.Windscribe -> if (wgCount > 0) null else "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود"
         Mode.Proton -> if (wgCount > 0) null else "برای Proton VPN اول از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"
         Mode.FreeConfig -> null   // خودکار از فهرست کشور گرفته می‌شود؛ حساب/کانفیگ لازم نیست
+        Mode.SmartAi -> null      // خودکار از فهرست‌های meta/google/secure/verified گرفته می‌شود؛ حساب لازم نیست
         Mode.Veilora -> if (VeiloraFeature.ENABLED && veiloraHasLink) null else "برای Veilora اول از تنظیمات سایت رسمی را باز کنید و وارد شوید تا لینک اشتراک خودش گرفته شود"
         Mode.Tor -> if (needsManualBridges(torTransport) &&
             TorPlan.parseBridges(torBridges).none { torTransport != "webtunnel" || it.startsWith("webtunnel ") })
@@ -441,7 +444,7 @@ class PortalButton(c: Context) : View(c) {
 }
 
 /** نوع آیکون هر روش. */
-enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora }
+enum class Glyph { Auto, Nat64, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora, SmartAi }
 
 /**
  * دایرهٔ یک روش اتصال: حلقهٔ نئونی دور آیکون و نام زیرش؛
@@ -610,6 +613,16 @@ class MethodChip(c: Context, val glyph: Glyph, val label: String, val index: Int
                 cv.drawPath(path, p)
                 p.style = Paint.Style.FILL; cv.drawCircle(cx, cy, 3.2f * k, p)
                 p.color = Color.argb(200, 20, 10, 40); cv.drawCircle(cx, cy, 1.4f * k, p)
+            }
+            Glyph.SmartAi -> {   // جرقهٔ هوش مصنوعی: ستارهٔ چهارپر + نقطه
+                p.style = Paint.Style.FILL
+                path.reset(); path.moveTo(X(12f), Y(2f))
+                path.cubicTo(X(13.5f), Y(8f), X(16f), Y(10.5f), X(22f), Y(12f))
+                path.cubicTo(X(16f), Y(13.5f), X(13.5f), Y(16f), X(12f), Y(22f))
+                path.cubicTo(X(10.5f), Y(16f), X(8f), Y(13.5f), X(2f), Y(12f))
+                path.cubicTo(X(8f), Y(10.5f), X(10.5f), Y(8f), X(12f), Y(2f)); path.close()
+                cv.drawPath(path, p)
+                cv.drawCircle(X(19.5f), Y(4.5f), 1.8f * k, p)
             }
             Glyph.Free -> {   // سند/کانفیگ
                 p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d

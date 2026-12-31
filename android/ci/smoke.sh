@@ -63,6 +63,16 @@ FREE_GHOST_OK=0; [ -s $OUT/free-ghost-pid.txt ] && ! grep -q "FATAL EXCEPTION" $
 echo "free->ghost selection: FREE_GHOST_OK=$FREE_GHOST_OK" | tee -a $R
 adb shell am start -n $PKG/.MainActivity --ei mode 0
 sleep 2
+# SmartAi (15, after hidden Veilora 14): settings section (hub rows) must build without crash
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity --ei mode 15
+sleep 2; adb exec-out screencap -p > $OUT/screen-smartai.png
+adb shell pidof $PKG > $OUT/smartai-pid.txt || true
+adb logcat -d > $OUT/logcat-smartai.txt
+SMARTAI_OK=0; [ -s $OUT/smartai-pid.txt ] && ! grep -q "FATAL EXCEPTION" $OUT/logcat-smartai.txt && SMARTAI_OK=1
+echo "smartai selection: SMARTAI_OK=$SMARTAI_OK" | tee -a $R
+adb shell am start -n $PKG/.MainActivity --ei mode 0
+sleep 2
 
 # ---------- v0.10.6 notifications (bell): local test configs via the DUMP-guarded test receiver ----------
 NJSON='{ "announcement": { "id": "a-test", "title": "اعلان قدیمی (announcement)", "message": "قالب قدیمی هم یک اعلان حساب می‌شود." },
@@ -304,5 +314,6 @@ grep -q "SIGSYS" $OUT/logcat-direct.txt $OUT/logcat-direct-after.txt $OUT/logcat
 [ "$CANCEL_OK" = 1 ] || { echo "FAIL: cancel while connecting (E501 / engines left)"; fail=1; }
 [ "$WD_OK" = 1 ] || { echo "FAIL: watchdog did not auto-reconnect after the engine died (E303)"; fail=1; }
 [ "$FREE_GHOST_OK" = 1 ] || { echo "FAIL: FreeConfig->Ghost selection crashed"; fail=1; }
+[ "$SMARTAI_OK" = 1 ] || { echo "FAIL: SmartAi selection crashed"; fail=1; }
 echo "SMOKE_FAIL=$fail" | tee -a $R
 exit $fail

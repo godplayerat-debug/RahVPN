@@ -144,6 +144,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         Spec.Kind.Fenix -> "VPN فایرفاکس"
         Spec.Kind.Ghost -> "Ghostunnel"
         Spec.Kind.Veilora -> "Veilora"
+        Spec.Kind.SmartAi -> "هوشمند AI"
         Spec.Kind.Wg -> when (spec.source) { "windscribe" -> "Windscribe"; "proton" -> "Proton VPN"; else -> "کانفیگ رایگان" }
         else -> when {
             hybrid -> "Hybrid"
@@ -183,6 +184,8 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     @Volatile private var chainUp: Candidate? = null
     @Volatile private var ghostUps: List<Candidate> = emptyList()
     var trace: Trace? = null; var tookMs = 0L
+    /** Explicit free.list=iran: an Iran exit is the chosen exit (runner + TUN verdict accept it). */
+    @Volatile var iranExitAllowed = false
     /** «مرورگرها»: locked country of this browser profile ("" = method auto pick, null = not a browser engine). */
     @Volatile var countryOverride: String? = null
     /** «مرورگرها»: Ghost uplink port base of this profile (0 = the main connection's 10886..). */
@@ -248,7 +251,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 argv = null
             }
             // روش‌های ۰٫۱۳ پروسهٔ aether/rah-outline ندارند؛ موتورشان در run* ساخته می‌شود (xray یا tor)
-            Spec.Kind.Tor, Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg, Spec.Kind.Veilora -> {
+            Spec.Kind.Tor, Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg, Spec.Kind.Veilora, Spec.Kind.SmartAi -> {
                 argv = null; helperArgv = null; warps = null; upstream = null
             }
         }
@@ -272,14 +275,14 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
 
     private fun logFile(n: String) = File(logs, "$n.log")
     val logName get() = when (spec.kind) {
-        Spec.Kind.Tor -> "tor"; Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg, Spec.Kind.Veilora -> "xray-$name"
+        Spec.Kind.Tor -> "tor"; Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg, Spec.Kind.Veilora, Spec.Kind.SmartAi -> "xray-$name"
         else -> if (outline && !psiphon) name else "aether-$name"
     }
 
     /** موتور این روش (بعد از برنده شدن) هنوز زنده است؟ Ghost با واسط، واسطش هم باید زنده باشد. */
     val engineAlive: Boolean get() = when (spec.kind) {
         Spec.Kind.Tor -> tor?.proc?.exited == false
-        Spec.Kind.Fenix, Spec.Kind.Wg, Spec.Kind.Veilora -> xray?.proc?.exited == false
+        Spec.Kind.Fenix, Spec.Kind.Wg, Spec.Kind.Veilora, Spec.Kind.SmartAi -> xray?.proc?.exited == false
         Spec.Kind.Ghost -> xray?.proc?.exited == false && (chainUp?.engineAlive ?: true)
         else -> if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) && (upstream?.engineAlive ?: true) else proc?.exited == false
     }
@@ -299,7 +302,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         // تأخیر موجی مسابقهٔ خودکار/خارجی برای همهٔ موتورها (aether/rah/xray) یک‌جا اعمال می‌شود
         if (spec.delay > 0) { stage = "در صف (موج بعد)"; sleepUnlessCancelled(spec.delay * 1000L); if (cancelled) return false }
         return when (spec.kind) {
-            Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg(); Spec.Kind.Veilora -> runVeilora()
+            Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg(); Spec.Kind.Veilora -> runVeilora(); Spec.Kind.SmartAi -> runSmartAi()
             else -> if (outline) runRah() else runAether()
         }
     }
@@ -385,13 +388,15 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val dialVia = spec.helperPort   // direct-free: free servers dialed through rah-outline's bypass (0 = own internet)
             // کانفیگ رایگان مثل ویندوز خودکار گرفته می‌شود (فهرست کشور + اسکن)؛ کانفیگ وارداتی فقط پشتیبان است
             if (source == WgConfigPlan.Source.Free) {
+                iranExitAllowed = FreeConfigPlan.listId(
+                    try { App.prefs(ctx).getString(FreeConfigPlan.KEY_LIST, "") } catch (_: Exception) { "" }) == "iran"
                 val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it }, countryOverride)
                 if (cancelled) return false
                 if (ranked != null) {
                     notice = FreeConfigNet.lastTitle
                     stage = "کانفیگ رایگان: اتصال نهایی"
                     val r = XrayRunner(ctx, name, port, FreeConfigPlan.engineConfig(ranked, port, dialVia)); xray = r
-                    if (r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 30)) { cancelled }) { trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true } // debug5c: final stage inside the 85 s budget, not a fresh 30 s
+                    if (r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 30), { cancelled }, iranExitAllowed)) { trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true } // debug5c: final stage inside the 85 s budget, not a fresh 30 s
                     why = r.why; r.dispose(); xray = null
                     if (dialVia > 0) return false   // no straight-dialed stored-config fallback for the Direct free exit
                 } else if (dialVia > 0) {
@@ -430,6 +435,50 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             if (!cancelled && why == null) why = Err.note(Err.FreeNoneWorked, title)
             return false
         } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false } // debug P1 coded why
+    }
+
+    /**
+     * «هوشمند AI»: همان اسکن کانفیگ رایگان با منابع meta > google > secure > verified و پروب AI؛
+     * بعد از بالا آمدن موتور نهایی، خروجی واقعی دوباره پروب می‌شود و اگر کپچا/مسدود/جغرافیا بود
+     * روی پشتیبان رتبه‌بندی‌شدهٔ بعدی چرخش می‌کند (اول داخل فهرست‌های AI، حداکثر MAX_ROTATIONS).
+     * اگر همهٔ چرخش‌ها مسدود بودند صادقانه شکست می‌خورد تا در خودکار روش دیگری برنده شود.
+     */
+    private fun runSmartAi(): Boolean {
+        val t0 = System.currentTimeMillis()
+        try {
+            val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it }, smartAi = true)
+            if (cancelled) return false
+            if (ranked.isNullOrEmpty()) {
+                why = FreeConfigNet.lastError ?: Err.note(Err.FreeNoList, "هوشمند AI: کانفیگ تمیزی پیدا نشد")
+                return false
+            }
+            notice = FreeConfigNet.lastTitle
+            val attempts = minOf(SmartAiPlan.MAX_ROTATIONS, ranked.size)
+            for (i in 0 until attempts) {
+                if (cancelled) return false
+                if (i > 0 && System.currentTimeMillis() - t0 >= Plan.runDeadlineSec(spec) * 1000L) break
+                stage = "هوشمند AI: اتصال نهایی" + if (i > 0) " (پشتیبان ${i + 1})" else ""
+                val r = XrayRunner(ctx, name, port, FreeConfigPlan.engineConfig(ranked.drop(i), port)); xray = r
+                if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec),
+                        ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 30)) { cancelled }) {
+                    why = r.why; r.disposeAndWait(); xray = null; continue
+                }
+                stage = "هوشمند AI: پروب خروجی نهایی (Muse/Claude/ChatGPT/Gemini)"
+                val verdict = FreeConfigNet.probeAi(port) { cancelled }
+                if (cancelled) { r.dispose(); return false }
+                if (!SmartAiPlan.shouldRotate(verdict)) {
+                    trace = r.trace; tookMs = System.currentTimeMillis() - t0
+                    notice = listOfNotNull(notice, "پروب AI: ${SmartAiPlan.verdictFa(verdict)}").joinToString(" • ")
+                    return true
+                }
+                why = Err.note(Err.FreeNoneWorked,
+                    "هوشمند AI: خروجی ${SmartAiPlan.verdictFa(verdict)} بود؛ چرخش به پشتیبان بعدی")
+                stage = why
+                r.disposeAndWait(); xray = null
+            }
+            if (!cancelled && why == null) why = Err.note(Err.FreeNoneWorked, "هوشمند AI: خروجی تمیز برای AI پیدا نشد")
+            return false
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false }
     }
 
     /**

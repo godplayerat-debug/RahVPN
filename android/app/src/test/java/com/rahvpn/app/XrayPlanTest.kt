@@ -47,5 +47,7 @@ class XrayPlanTest {
         assertEquals(XrayPlan.Probe.Wait, XrayPlan.judge(null))
         assertEquals(XrayPlan.Probe.Iran, XrayPlan.judge(Trace("1.1.1.1", "ir", "IKA", "off")))
         assertEquals(XrayPlan.Probe.Done, XrayPlan.judge(Trace("1.1.1.1", "DE", "FRA", "off")))
+        // explicit free.list=iran only: Iran exit is the chosen exit
+        assertEquals(XrayPlan.Probe.Done, XrayPlan.judge(Trace("1.1.1.1", "IR", "IKA", "off"), allowIran = true))
     }
 }

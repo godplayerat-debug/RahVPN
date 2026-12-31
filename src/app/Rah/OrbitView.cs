@@ -63,7 +63,7 @@ internal static class OrbitMath
 	internal static readonly (int Mode, string Label)[] AllPlanets =
 	{
 		(0, "خودکار"), (2, "WireGuard"), (3, "MASQUE"), (4, "Psiphon"), (7, "کانفیگ رایگان"),
-		(5, "مستقیم"), (6, "ترکیبی"), (1, "خروجی غیرایرانی"), (8, "Tor"), (9, "VPN فایرفاکس"), (10, "Ghostunnel"), (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), // batch 2; Veilora
+		(5, "مستقیم"), (6, "ترکیبی"), (1, "خروجی غیرایرانی"), (8, "Tor"), (9, "VPN فایرفاکس"), (10, "Ghostunnel"), (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "هوشمند AI"), // batch 2; Veilora; هوشمند AI = 14
 	};
 	/// <summary>Planets actually shown: Veilora's planet is hidden while the method is deferred (VeiloraFeature).</summary>
 	internal static readonly (int Mode, string Label)[] Planets = VeiloraFeature.Enabled ? AllPlanets : Array.FindAll(AllPlanets, x => x.Mode != (int)Mode.Veilora);
@@ -73,7 +73,7 @@ internal static class OrbitMath
 	internal static bool LabelHidden(PointF planet, PointF sun, float sunR, bool front) => !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f && planet.Y > sun.Y - sunR * 1.05f;
 	internal static int PlanetOf(int mode) { for (int i = 0; i < Planets.Length; i++) if (Planets[i].Mode == mode) return i; return 0; }
 	/// <summary>Planet colours (one per method, stable).</summary>
-	internal static readonly int[] Colors = { 0xFFD678, 0x78DCFF, 0xBEA0FF, 0xFF966E, 0xF5C542, 0x6EC8FF, 0xFFB0D0, 0xA0E070, 0xAA78DC, 0xFF8C3C, 0x96E6BE, 0x60A5FA, 0x059669, 0xA78BFA }; // batch 2: Windscribe blue, Proton dark green (Android PortalUi.methodColor); Veilora violet
+	internal static readonly int[] Colors = { 0xFFD678, 0x78DCFF, 0xBEA0FF, 0xFF966E, 0xF5C542, 0x6EC8FF, 0xFFB0D0, 0xA0E070, 0xAA78DC, 0xFF8C3C, 0x96E6BE, 0x60A5FA, 0x059669, 0xA78BFA, 0x34D399 }; // batch 2: Windscribe blue, Proton dark green (Android PortalUi.methodColor); Veilora violet; هوشمند AI mint
 }
 
 /// <summary>0.13.0-ui: the full-screen «خورشید» view. Paints everything itself (one double-buffered control, cached layers) and raises events;

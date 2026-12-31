@@ -227,6 +227,38 @@ internal static class RaceProbe
 		return (Math.Min(best, maxBytes), best > 0 ? bestMs : (int)total.ElapsedMilliseconds);
 	}
 
+	/// <summary>
+	/// «هوشمند AI»: one HTTPS GET through a SOCKS port (hand-rolled SOCKS5 + TLS with certificate validation — net48
+	/// HttpClient has no SOCKS proxy) → (status, body capped at 64 KB, ms); (0, "", ms) when it never answered.
+	/// A browser-like UA, because the question is what a browser would see from this exit IP (captcha/geo pages).
+	/// </summary>
+	internal static async Task<(int Status, string Body, int Ms)> HttpsGetViaSocksAsync(int socksPort, string host, string path, int timeoutMs, CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		using var c = new TcpClient();
+		using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		cts.CancelAfter(Math.Max(500, timeoutMs));
+		using var reg = cts.Token.Register(() => { try { c.Close(); } catch { } });
+		try
+		{
+			Stream s = await SocksAsync(c, socksPort, host, 443).ConfigureAwait(false);
+			var ssl = new SslStream(s, false);
+			await ssl.AuthenticateAsClientAsync(host, null, (SslProtocols)3072 | (SslProtocols)12288, false).ConfigureAwait(false);
+			s = ssl;
+			var req = Encoding.ASCII.GetBytes($"GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36\r\nAccept: text/html\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n");
+			await s.WriteAsync(req, 0, req.Length).ConfigureAwait(false);
+			var body = new MemoryStream(); var buf = new byte[16384]; int n;
+			while (body.Length < 65536 && (n = await s.ReadAsync(buf, 0, buf.Length).ConfigureAwait(false)) > 0)
+				body.Write(buf, 0, (int)Math.Min(n, 65536 - body.Length));
+			string text = Encoding.UTF8.GetString(body.ToArray());
+			int e = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+			var parts = (e >= 0 ? text.Substring(0, e) : text).Split(' ');
+			int status = parts.Length >= 2 && int.TryParse(parts[1], out int st) ? st : 0;
+			return (status, e >= 0 ? text.Substring(e + 4) : text, (int)sw.ElapsedMilliseconds);
+		}
+		catch { return (0, "", (int)sw.ElapsedMilliseconds); }
+	}
+
 	/// <summary>خواندن یک پاسخ HTTP/1.1 کامل (سربرگ + بدنه با Content-Length؛ 204 بدون بدنه). true اگر کد 2xx.</summary>
 	static async Task<bool> ReadResponseAsync(Stream s, byte[] buf)
 	{

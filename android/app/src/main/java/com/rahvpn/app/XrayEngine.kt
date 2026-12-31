@@ -30,9 +30,9 @@ object XrayPlan {
 
     /** Result of one trace through the SOCKS port: done (foreign exit), wait (no answer yet), or Iran (count; 3 = give up). */
     enum class Probe { Done, Wait, Iran }
-    fun judge(t: Trace?): Probe = when {
+    fun judge(t: Trace?, allowIran: Boolean = false): Probe = when {
         t == null -> Probe.Wait
-        t.loc.equals("IR", ignoreCase = true) -> Probe.Iran
+        t.loc.equals("IR", ignoreCase = true) && !allowIran -> Probe.Iran
         else -> Probe.Done
     }
 }
@@ -43,7 +43,7 @@ class XrayRunner(private val ctx: Context, val name: String, val port: Int, priv
     @Volatile var trace: Trace? = null; private set
     @Volatile var why: String? = null; private set
 
-    fun run(deadlineSec: Int, cancelled: () -> Boolean): Boolean {
+    fun run(deadlineSec: Int, cancelled: () -> Boolean, allowIran: Boolean = false): Boolean {
         if (XrayPlan.usesGeo(config)) { why = "[${Err.EngineMissing}] xray: geoip/geosite rules need geo files that Android does not ship"; return false }
         val lib = File(ctx.applicationInfo.nativeLibraryDir, XrayPlan.LIB)
         if (!lib.exists()) { why = "[${Err.EngineMissing}] ${XrayPlan.LIB} is missing from the APK"; return false }
@@ -58,7 +58,7 @@ class XrayRunner(private val ctx: Context, val name: String, val port: Int, priv
             try { Thread.sleep(700) } catch (_: InterruptedException) { dispose(); return false }
             if (p.exited) { why = "[${Err.EngineExited}] xray ($name) exited, code ${p.exitCode} (log xray-$name.log)"; return false }
             val t = Trace.viaSocks(port, 7000)
-            when (XrayPlan.judge(t)) {
+            when (XrayPlan.judge(t, allowIran)) {
                 XrayPlan.Probe.Wait -> continue
                 XrayPlan.Probe.Iran -> if (++iran >= 3) { why = "[${Err.ExitIran}] xray ($name) exit was Iran"; dispose(); return false }
                 XrayPlan.Probe.Done -> { trace = t; return true }

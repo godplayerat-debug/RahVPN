@@ -619,7 +619,8 @@ internal static class MethodHistory
 /// connect gate; an unconfigured one never starts its uplink race), «کانفیگ رایگان» always (it fetches
 /// its own list), all only with xray.exe present. Wave delays are Android's (Ghost +10 s, Free +12 s,
 /// so their fetch/scan does not press the fast methods). Tor / Windscribe / Proton stay manual-only,
-/// Veilora stays hidden. Pure: Candidate.For wires the names to candidates.
+/// Veilora stays hidden. «هوشمند AI» races like Free, one wave later (+14 s, its own ports) so the two
+/// free-config picks do not press each other. Pure: Candidate.For wires the names to candidates.
 /// </summary>
 internal static class AutoRace
 {
@@ -630,6 +631,7 @@ internal static class AutoRace
 		if (fenixSignedIn) l.Add(("fenix", 0));
 		if (ghostSignedIn) l.Add(("ghost", 10));
 		l.Add(("free", 12));
+		l.Add(("smartai", 14)); // «هوشمند AI» (clean IP for AI; meta/google first)
 		return l;
 	}
 }

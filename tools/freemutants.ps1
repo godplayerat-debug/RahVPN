@@ -4,8 +4,8 @@
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'free' @('tools/freetest/*', 'tools/freemutants.ps1')   # CI: changed-files / shard selection (unset = all)
-$files = @{ fc = 'src/app/Rah/FreeConfig.cs'; scan = 'src/app/Rah/FreeConfigScan.cs'; methods = 'src/app/Rah/Methods.cs'; eng = 'src/app/Rah/Engines.cs'; mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; yml = '.github/workflows/rahvpn.yml' }
-$props = @{ fc = 'FreeSrc'; scan = 'FreeScanSrc'; methods = 'MethodsSrc' }
+$files = @{ fc = 'src/app/Rah/FreeConfig.cs'; scan = 'src/app/Rah/FreeConfigScan.cs'; methods = 'src/app/Rah/Methods.cs'; smart = 'src/app/Rah/SmartAiPlan.cs'; judge = 'src/app/Rah/RaceJudge.cs'; eng = 'src/app/Rah/Engines.cs'; mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; yml = '.github/workflows/rahvpn.yml' }
+$props = @{ fc = 'FreeSrc'; scan = 'FreeScanSrc'; methods = 'MethodsSrc'; smart = 'SmartSrc' }
 $mutants = [ordered]@{
   # links → outbounds
   'reality-no-pbk' = @('fc', ',\"publicKey\":" + J(pbk) + ",\"shortId\":" + J(sid)', ',\"shortId\":" + J(sid)')
@@ -56,7 +56,7 @@ $mutants = [ordered]@{
   'interleave-cap-mid-round' = @('fc', 'if (r.Count >= cap) return r;', '')
   'interleave-duplicate-eats-slot' = @('fc', 'while (at[i] < l.Count)', 'if (at[i] < l.Count)')
   'fetch-parallel-2' = @('fc', 'internal const int FetchParallel = 12;', 'internal const int FetchParallel = 2;')
-  'scan-concat-lists' = @('scan', 'var links = FreeConfig.MergeWeighted(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(),', 'var links = fetched.SelectMany(f => FreeConfig.ParseAll(f.Text)).ToList(); var unused = FreeConfig.MergeWeighted(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(),')
+  'scan-concat-lists' = @('scan', 'links = FreeConfig.MergeWeighted(fetched.Select(f => Prep(f.Text, "country", false)).ToList(),', 'links = fetched.SelectMany(f => Prep(f.Text, "country", false)).ToList(); var unused = FreeConfig.MergeWeighted(fetched.Select(f => Prep(f.Text, "country", false)).ToList(),')
   'free-global-sequential' = @('scan', 'var globalTask = cc == "" ? Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))) : null;', 'Task<(string Text, string Source)[]> globalTask = null;')
   'free-country-no-global-fallback' = @('scan', 'fetched.All(f => FreeConfig.ParseAll(f.Text).Count == 0)', 'false')
   'eng-fetch-2-per-host' = @('eng', 'hh.MaxConnectionsPerServer = FreeConfig.FetchParallel;', '')
@@ -99,7 +99,7 @@ $mutants = [ordered]@{
   'stage1-no-early-stop' = @('scan', '>= b.Stage2Count && !b.Full) c1.Cancel();', '>= b.Stage2Count && false) c1.Cancel();')
   'stage1-no-time-cap' = @('scan', '			c1.CancelAfter(s1);' + "`n", '')
   'stage2-no-exit-check' = @('scan', '				bool good = r.Ms >= 0 && FreeConfig.ExitOk(cc, r.Loc);', '				bool good = r.Ms >= 0;')
-  'stage2-no-early-stop' = @('scan', '>= 1 + FreeConfig.Backups && !b.Full) c2.Cancel();', '>= 1 + FreeConfig.Backups && false) c2.Cancel();')
+  'stage2-no-early-stop' = @('scan', '>= (smart ? SmartAiPlan.MaxAttempts : 1 + FreeConfig.Backups) && !b.Full) c2.Cancel();', '>= (smart ? SmartAiPlan.MaxAttempts : 1 + FreeConfig.Backups) && false) c2.Cancel();')
   'stage2-no-time-cap' = @('scan', '				c2.CancelAfter(s2);' + "`n", '')
   'stage2-history-not-recorded' = @('scan', 'FreeConfig.Record(hist, order[i].Key, good, now);', '{ }')
   'stage2-xray-not-stopped' = @('scan', '			try { scan?.Dispose(); } catch { }' + "`n", '')
@@ -120,16 +120,16 @@ $mutants = [ordered]@{
   'eng-not-run' = @('eng', '		if (Free) return await RunFreeAsync(ct);' + "`n", '')
   'eng-ignores-settings' = @('eng', 'var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);', 'var budget = FreeConfig.For(30, 0, true);')
   'eng-ignores-country' = @('eng', 'string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);', 'string cc = "";')
-  'eng-no-backups' = @('eng', 'FreeConfig.EngineConfig(o.Ranked, Port, freeDialVia)', 'FreeConfig.EngineConfig(o.Ranked.Take(1).ToList(), Port, freeDialVia)')
+  'eng-no-backups' = @('eng', 'FreeConfig.EngineConfig(ranked, Port, freeDialVia)', 'FreeConfig.EngineConfig(ranked.Take(1).ToList(), Port, freeDialVia)')
   'eng-no-exit-recheck' = @('eng', '				if (!FreeConfig.ExitOk(cc, t.Loc))', '				if (false)')
   'eng-no-log' = @('eng', '			foreach (var line in o.Lines) FreeLog?.Report(line);' + "`n", '')
   'eng-system-proxy' = @('eng', 'new System.Net.Http.HttpClientHandler { UseProxy = false }', 'new System.Net.Http.HttpClientHandler()')
-  'eng-title-direct' = @('eng', 'internal string BaseTitle => Free ? "کانفیگ رایگان" :', 'internal string BaseTitle => Free ? "مستقیم" :')
-  'eng-no-xray-check' = @('eng', '		if ((mode == Mode.Free || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe");', '		if ((mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe");')
+  'eng-title-direct' = @('eng', ': Free ? "کانفیگ رایگان" :', ': Free ? "مستقیم" :')
+  'eng-no-xray-check' = @('eng', '		if ((mode == Mode.Free || mode == Mode.SmartAi || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe");', '		if ((mode == Mode.SmartAi || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe");')
   'ui-no-chip' = @('mf', '("کانفیگ رایگان", 7), ', '')
   'ui-third-row' = @('mf', 'var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34);', 'var r = new Rectangle(18 + (k % 4) * (c4 + 8), 530 + (k / 4) * 40, c4, 34);')
-  'ui-row-everywhere' = @('mf', 'freeShown = freeCombo != null && (m == Mode.Free || freeExit);', 'freeShown = freeCombo != null;')
-  'ui-row-not-laid-out' = @('mf', '		if (freeCombo != null && freeShown) Row(freeLbl, freeCombo, freeDesc); // 0.12.0-free-configs' + "`n", '')
+  'ui-row-everywhere' = @('mf', 'freeShown = freeCombo != null && (m == Mode.Free || m == Mode.SmartAi || freeExit);', 'freeShown = freeCombo != null;')
+  'ui-row-not-laid-out' = @('mf', 'Row(freeListLbl, freeListCombo, freeListDesc); ', '')
   'ui-country-not-saved' = @('mf', '		Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? "";' + "`n", '')
   'ui-shown-not-saved' = @('mf', 'var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));', 'var fs = FreeCountries[0];')
   'ui-locked-again' = @('mf', '		busy = true; ShowError(null);', '		busy = true; freeCombo.Enabled = false; ShowError(null);') # batch 3: was ui-not-locked (the lock itself is gone by owner rule)
@@ -139,6 +139,24 @@ $mutants = [ordered]@{
   'ci-no-licence' = @('yml', "'Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') {", ") {")
   'ci-no-xray-test' = @('yml', '"XRAY REJECTED FREE $($c.Name)"', '"XRAY REJECTED $($c.Name)"')
   'ci-zip-without-free' = @('yml', 'unit-stab, unit-free, unit-fenixtor]   # the universal', 'unit-stab, unit-fenixtor]   # the universal')
+  # hub settings + هوشمند AI
+  'hub-meta-path-wrong' = @('fc', 'return l + "/" + (HubFormat(format) == "base64" ? "configs_base64.txt" : "configs.txt");', 'return l + "/configs.txt";')
+  'hub-mirror-ignored' = @('fc', 'return HubMirror(mirror) == "raw" ? new[] { raw } : HubMirror(mirror) == "jsdelivr" ? js : new[] { raw }.Concat(js).ToArray();', 'return new[] { raw }.Concat(js).ToArray();')
+  'hub-protocol-filter-off' = @('fc', 'return (links ?? Enumerable.Empty<Link>()).Where(l => l != null && l.Proto == p).ToList();', 'return (links ?? Enumerable.Empty<Link>()).ToList();')
+  'hub-unsupported-substituted' = @('fc', 'if (!ProtocolSupported(p)) return new List<Link>();', 'if (!ProtocolSupported(p)) return (links ?? Enumerable.Empty<Link>()).ToList();')
+  'hub-group-flat' = @('fc', 'string k = l.Proto + "|" + CountryToken(l.Name);', 'string k = "all";')
+  'hub-weighted-equal' = @('fc', 'int w = weights != null && i < weights.Count ? Math.Max(0, weights[i]) : 1;', 'int w = 1;')
+  'hub-settings-not-saved' = @('methods', '.Append(FreeConfig.ListKey + "=" + FreeConfig.HubList(FreeList))', '.Append("free.list=country")')
+  'hub-settings-not-loaded' = @('methods', 'case FreeConfig.ProtocolKey: FreeProtocol = FreeConfig.HubProtocol(v); break;', 'case FreeConfig.ProtocolKey: break;')
+  'smartai-weights-equal' = @('smart', 'internal static readonly int[] AiWeights = { 4, 3, 2, 1 };', 'internal static readonly int[] AiWeights = { 1, 1, 1, 1 };')
+  'smartai-source-bonus-flat' = @('smart', '"meta" => 400,', '"meta" => 75,')
+  'smartai-classify-geo-ok' = @('smart', 'return AiClass.Geo;', 'return AiClass.Ok;')
+  'smartai-failover-fallback-first' = @('smart', '.OrderBy(x => IsAiSource(x.c.Source) ? 0 : 1)', '.OrderBy(x => IsAiSource(x.c.Source) ? 1 : 0)')
+  'smartai-score-ignores-ai' = @('smart', 'AiClass.Ok => 1000,', 'AiClass.Ok => 0,')
+  'smartai-not-in-auto' = @('judge', 'l.Add(("smartai", 14)); // «هوشمند AI» (clean IP for AI; meta/google first)', '')
+  'eng-smartai-no-probe' = @('eng', 'var (status, body, ms) = await RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct);', 'var (status, body, ms) = (200, "", 0);')
+  'eng-smartai-no-rotate' = @('eng', 'if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)', 'if (false && SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)')
+  'ui-smartai-no-chip' = @('mf', '("هوشمند AI", 14) };', '};')
 }
 $proj = 'tools/freetest/freetest.csproj'
 $cfg = 'NuGet.Config'

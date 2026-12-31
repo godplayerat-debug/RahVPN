@@ -44,13 +44,13 @@ class MainActivity : Activity() {
         val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
         val MODES = arrayOf("خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
             "Gool (WARP در WARP)", "اتصال مستقیم (ByeDPI، بدون سرور)", "Hybrid (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-            "Tor (پل Snowflake / obfs4 / meek)", "Firefox VPN (فینیکس)", "Ghostunnel (REALITY)", "Windscribe", "Proton VPN", "کانفیگ رایگان", "Veilora (VLESS+XHTTP+Reality)")
-            .let { if (VeiloraFeature.ENABLED) it else it.dropLast(1).toTypedArray() }   // Veilora deferred: hidden (last entry, indices unchanged)
+            "Tor (پل Snowflake / obfs4 / meek)", "Firefox VPN (فینیکس)", "Ghostunnel (REALITY)", "Windscribe", "Proton VPN", "کانفیگ رایگان", "Veilora (VLESS+XHTTP+Reality)", "هوشمند AI — خروجی تمیز برای Muse و AI")
+        // MODES/CHIPS indices are Mode ordinals (saved mode); Veilora stays in the arrays but
+        // Plan.visibleModes() hides its chip/settings row, SmartAi after it stays visible.
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "NAT64", Glyph.WireGuard to "WireGuard", Glyph.Masque to "MASQUE", Glyph.Psiphon to "Psiphon",
             Glyph.Gool to "Gool", Glyph.Direct to "مستقیم", Glyph.Hybrid to "Hybrid",
-            Glyph.Tor to "Tor", Glyph.Fenix to "فینیکس", Glyph.Ghost to "Ghost", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "کانفیگ", Glyph.Veilora to "Veilora")
-            .let { if (VeiloraFeature.ENABLED) it else it.dropLast(1).toTypedArray() }   // Veilora deferred: no chip
+            Glyph.Tor to "Tor", Glyph.Fenix to "فینیکس", Glyph.Ghost to "Ghost", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "کانفیگ", Glyph.Veilora to "Veilora", Glyph.SmartAi to "هوشمند AI")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         const val HYBRID_NOTE = "گوگل/یوتیوب: مستقیم به IP تمیز گوگل. بقیه: مستقیم و WARP هم‌زمان؛ برنده تا پایان اتصال می‌ماند."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
@@ -188,9 +188,10 @@ class MainActivity : Activity() {
         // روش اتصال: سربرگ + شبکهٔ دایره‌های نئونی (سه‌تا در هر ردیف، مثل طرح پورتال)
         val mHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(2)) }
         mHead.addView(tv("روش اتصال", 16f, FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(0, -2, 1f))
-        mHead.addView(tv("یکی از ${CHIPS.size} روش را انتخاب کنید", 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-2, -2))
+        val chipModes = Plan.visibleModes().map { it.ordinal }
+        mHead.addView(tv("یکی از ${chipModes.size} روش را انتخاب کنید", 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-2, -2))
         col.addView(mHead, LinearLayout.LayoutParams(-1, -2))
-        CHIPS.indices.chunked(3).forEach { rowIdx ->
+        chipModes.chunked(3).forEach { rowIdx ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(12), 0, dp(12), 0) }
             for (i in rowIdx) {
                 val (g, name) = CHIPS[i]
@@ -302,7 +303,7 @@ class MainActivity : Activity() {
         }
         rmRow = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
         // روش‌های تازهٔ ۰٫۱۳: خلاصهٔ حساب/کانفیگ؛ زدن هر ردیف همان روش را در خانه باز می‌کند (بخش تنظیماتش زیر تراشه‌هاست)
-        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora).filter { VeiloraFeature.ENABLED || it != Mode.Veilora }) {
+        for (m in listOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi).filter { VeiloraFeature.ENABLED || it != Mode.Veilora }) {
             row(MODES[m.ordinal], modeHint(m)) {
                 selectMode(m.ordinal, true)
                 show(0)
@@ -380,6 +381,7 @@ class MainActivity : Activity() {
             if (FenixNet.signedIn(this)) FenixNet.quotaText(this) else null)
         Mode.Ghost -> ModeUiPlan.accountLine("Ghostunnel", GhostNet.signedIn(this), ghostQuota)
         Mode.Veilora -> ModeUiPlan.accountLine("Veilora", VeiloraNet.hasLink(this), veiloraQuota ?: VeiloraNet.savedQuota(this))
+        Mode.SmartAi -> "meta > google > secure > verified؛ پروب Muse/Claude/ChatGPT/Gemini و چرخش پشتیبان"
         else -> ModeUiPlan.sourceFor(m)?.let { s ->
             val cs = WgStore.configs(this, s)
             ModeUiPlan.importSummary(cs.size, cs.map { it.country }) +
@@ -417,7 +419,7 @@ class MainActivity : Activity() {
     /** انتخاب کشور فقط در حالت Psiphon؛ هشدار IPv6 فقط در حالت NAT64؛ گزینه‌ها و توضیح مستقیم / Hybrid (UpdateRegion ویندوز). */
     private fun updateMode() {
         if (!::region.isInitialized || !::v6warn.isInitialized) return
-        chips.forEachIndexed { j, c -> c.chosen = j == modeIdx; if (Build.VERSION.SDK_INT >= 30) c.stateDescription = if (j == modeIdx) "انتخاب‌شده" else "" }
+        chips.forEach { c -> c.chosen = c.index == modeIdx; if (Build.VERSION.SDK_INT >= 30) c.stateDescription = if (c.index == modeIdx) "انتخاب‌شده" else "" }
         if (::methodLine.isInitialized) methodLine.text = "روش انتخاب‌شده: ${MODES[modeIdx]}"
         val m = Mode.values()[modeIdx]
         region.visibility = if (m == Mode.Psiphon) View.VISIBLE else View.GONE
@@ -487,6 +489,7 @@ class MainActivity : Activity() {
             ModeUiPlan.Section.Proton -> wgSection(WgConfigPlan.Source.Proton, "Proton VPN")
             ModeUiPlan.Section.Free -> wgSection(WgConfigPlan.Source.Free, "کانفیگ رایگان")
             ModeUiPlan.Section.Veilora -> veiloraSection()
+            ModeUiPlan.Section.SmartAi -> smartAiSection()
             ModeUiPlan.Section.None -> {}
         }
     }
@@ -796,6 +799,39 @@ class MainActivity : Activity() {
         if (p != null) startActivityForResult(p, 1) else RahVpnService.start(this, Mode.values()[modeIdx])
     }
 
+    /**
+     * ردیف‌های هاب 0xRadikal کنار کشور کانفیگ رایگان (همان کلیدهای free.* ویندوز):
+     * فهرست، کشور، پروتکل، قالب و آینه. هوشمند AI فهرست/کشور ندارد (meta>google>secure>verified ثابت است).
+     */
+    private fun freeHubRows(includeList: Boolean, includeCountry: Boolean) {
+        if (includeList) optRow("فهرست کانفیگ رایگان", FreeConfigPlan.LISTS,
+            FreeConfigPlan.listId(pref(FreeConfigPlan.KEY_LIST))) { id ->
+            savePref(FreeConfigPlan.KEY_LIST, id); updateMode() }
+        if (includeCountry) {
+            val opts = (listOf(Opt("", FreeConfigPlan.title(""), "فهرست چند کشور نزدیک با هم؛ بهترین خروجی غیرایرانی")) +
+                FreeConfigPlan.COUNTRIES.map { Opt(it.code, "${flag(it.code)} ${it.name} (${it.code})", "فقط سرورهای ${it.name} (در فهرست «کشوری»)") }).toTypedArray()
+            optRow("کشور کانفیگ رایگان", opts, FreeConfigPlan.country(pref(FreeConfigPlan.KEY))) { id ->
+                savePref(FreeConfigPlan.KEY, id); updateMode()
+            }
+        }
+        optRow("پروتکل کانفیگ رایگان", FreeConfigPlan.PROTOCOLS,
+            FreeConfigPlan.protocolId(pref(FreeConfigPlan.KEY_PROTOCOL))) { id ->
+            savePref(FreeConfigPlan.KEY_PROTOCOL, id); updateMode() }
+        optRow("قالب فهرست", FreeConfigPlan.FORMATS,
+            FreeConfigPlan.formatId(pref(FreeConfigPlan.KEY_FORMAT))) { id ->
+            savePref(FreeConfigPlan.KEY_FORMAT, id); updateMode() }
+        optRow("آینهٔ دریافت", FreeConfigPlan.MIRRORS,
+            FreeConfigPlan.mirrorId(pref(FreeConfigPlan.KEY_MIRROR))) { id ->
+            savePref(FreeConfigPlan.KEY_MIRROR, id); updateMode() }
+    }
+
+    // ───── بخش هوشمند AI: خروجی تمیز برای Muse و سرویس‌های AI ─────
+    private fun smartAiSection() {
+        infoRow("خروجی تمیز و خالی برای هوش مصنوعی: اول فهرست‌های meta (Muse) و google، بعد secure و verified؛ " +
+            "خروجی‌های برتر با پروب Muse/Claude/ChatGPT/Gemini سنجیده می‌شوند و اگر کپچا یا مسدود بود، پشتیبان بعدی می‌آید. حساب لازم نیست.", GREEN)
+        freeHubRows(includeList = false, includeCountry = false)
+    }
+
     // ───── بخش Windscribe / Proton / کانفیگ رایگان ─────
     // Windscribe رایگان/پولی: ورود داخل راه مثل برنامهٔ رسمی (WindsNet) + سازندهٔ کانفیگ پولی سایت رسمی.
     // Proton: سایت رسمی (گرفتن خودکار کانفیگ). مورد ۲: هیچ بخش وارد کردن دستی نیست.
@@ -824,12 +860,8 @@ class MainActivity : Activity() {
             }
         }
         if (source == WgConfigPlan.Source.Free) {
-            infoRow("کانفیگ‌ها خودکار از فهرست عمومی کشورها گرفته و اسکن می‌شوند؛ حساب لازم نیست.", GREEN)
-            val opts = (listOf(Opt("", FreeConfigPlan.title(""), "فهرست چند کشور نزدیک با هم؛ بهترین خروجی غیرایرانی")) +
-                FreeConfigPlan.COUNTRIES.map { Opt(it.code, "${flag(it.code)} ${it.name} (${it.code})", "فقط سرورهای ${it.name}") }).toTypedArray()
-            optRow("کشور کانفیگ رایگان", opts, FreeConfigPlan.country(pref(FreeConfigPlan.KEY))) { id ->
-                savePref(FreeConfigPlan.KEY, id); updateMode()
-            }
+            infoRow("کانفیگ‌ها خودکار از فهرست‌های عمومی 0xRadikal گرفته و اسکن می‌شوند؛ حساب لازم نیست.", GREEN)
+            freeHubRows(includeList = true, includeCountry = true)
         }
         optRow("کشور خروجی $service", ModeUiPlan.wgCountryOptions(configs.map { it.country }, WgStore.country(this, source)) { cc -> "${flag(cc)} ${countryName(cc)}" },
             WgStore.country(this, source)) { id -> WgStore.setCountry(this, source, id); updateMode() }

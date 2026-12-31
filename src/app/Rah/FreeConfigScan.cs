@@ -30,12 +30,24 @@ internal static class FreeConfigScan
 		internal Func<long> Now = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 		/// <summary>Folder of the list cache, history.txt and the scan config (…\RahVPN\id\free).</summary>
 		internal string Dir;
+		/// <summary>First stage-2 scan SOCKS port (0 = FreeConfig.ScanBasePort; SmartAi uses its own so Free + SmartAi can race).</summary>
+		internal int ScanBasePort;
+	}
+
+	/// <summary>Hub settings + SmartAi flag of one pick (null = the existing country behaviour).</summary>
+	internal sealed class PickOptions
+	{
+		internal FreeConfig.HubSettings Hub = FreeConfig.Hub(null, null, null, null);
+		/// <summary>«هوشمند AI»: ignore free.list; meta &gt; google &gt; secure &gt; verified, clean-IP ranking (SmartAiPlan).</summary>
+		internal bool SmartAi;
 	}
 
 	internal sealed class Outcome
 	{
 		internal readonly List<string> Lines = new();
 		internal List<FreeConfig.Link> Ranked = new();
+		/// <summary>Exit country / clean-IP score per Ranked entry (parallel lists; score 0 outside SmartAi).</summary>
+		internal List<string> RankedLocs = new(); internal List<int> RankedScores = new();
 		/// <summary>Failed pick: «code|detail» (E130–E133); Engines turns it into Err.Note.</summary>
 		internal string Why;
 		internal int Parsed, Reached, Tested, Verified, WrongExit, Measured;
@@ -51,8 +63,8 @@ internal static class FreeConfigScan
 	/// One Countries/ file: a fresh cache (&lt; CacheFresh) at once (refreshed in the background); otherwise raw GitHub, then the jsDelivr mirror
 	/// after MirrorStaggerMs (raced), first body with a link wins, cached; nothing within timeoutMs → the cache of any age.
 	/// </summary>
-	internal static Task<(string Text, string Source)> FetchAsync(Io io, string file, int timeoutMs, CancellationToken ct)
-		=> FetchUrlsAsync(io, file, FreeConfig.Urls(file), timeoutMs, ct);
+	internal static Task<(string Text, string Source)> FetchAsync(Io io, string file, int timeoutMs, CancellationToken ct, string mirror = "auto")
+		=> FetchUrlsAsync(io, file, FreeConfig.CountryUrls(file, mirror), timeoutMs, ct);
 
 	/// <summary>Same fetch/cache for a global source (its own cache file + mirror URLs).</summary>
 	internal static async Task<(string Text, string Source)> FetchUrlsAsync(Io io, string file, string[] urls, int timeoutMs, CancellationToken ct)
@@ -109,7 +121,16 @@ internal static class FreeConfigScan
 	}
 
 	/// <summary>The whole pick: lists → stage 1 → stage 2 → stage 3 → ranked configs (best first) for FreeConfig.EngineConfig.</summary>
-	internal static async Task<Outcome> RunAsync(Io io, string country, FreeConfig.Budget b, CancellationToken ct)
+	internal static Task<Outcome> RunAsync(Io io, string country, FreeConfig.Budget b, CancellationToken ct)
+		=> RunAsync(io, country, b, ct, null);
+
+	/// <summary>
+	/// The pick with hub settings. Sources: SmartAi = meta &gt; google &gt; secure &gt; verified (weighted, free.list ignored);
+	/// a hub list = that list (group-interleaved by protocol/country token); «country» = the existing Countries/ + global
+	/// behaviour. free.protocol != all also fetches protocols/&lt;p&gt; and filters every parsed link; hysteria2/socks are an
+	/// honest empty result. Validation stages and the exit-country check (FreeConfig.ExitOk) are unchanged for every source.
+	/// </summary>
+	internal static async Task<Outcome> RunAsync(Io io, string country, FreeConfig.Budget b, CancellationToken ct, PickOptions opt)
 	{
 		var o = new Outcome(); var clock = Stopwatch.StartNew();
 		long now = io.Now();
@@ -117,28 +138,96 @@ internal static class FreeConfigScan
 		var hist = new Dictionary<string, FreeConfig.Hist>();
 		try { if (File.Exists(HistoryFile(io.Dir))) hist = FreeConfig.LoadHistory(File.ReadAllLines(HistoryFile(io.Dir))); } catch { }
 		string cc = FreeConfig.Country(country);
+		var hub = opt?.Hub ?? FreeConfig.Hub(null, null, null, null);
+		bool smart = opt?.SmartAi == true;
+		if (!hub.ProtocolSupported)
+		{
+			string note = FreeConfig.ProtocolNote(hub.Protocol);
+			o.Lines.Add("کانفیگ رایگان: " + note);
+			o.Why = Why(FreeConfig.FreeNoneWorked, note);
+			return o;
+		}
+		// one fetched list → tagged, protocol-filtered links (grouped = equal sampling inside a single hub list)
+		List<FreeConfig.Link> Prep(string text, string source, bool grouped)
+		{
+			var ls = FreeConfig.FilterProtocol(grouped ? FreeConfig.GroupInterleave(FreeConfig.ParseAll(text), int.MaxValue) : FreeConfig.ParseAll(text), hub.Protocol);
+			foreach (var l in ls) l.Source = source;
+			return ls;
+		}
+		Task<(string Text, string Source)> ProtoTask() => hub.Protocol == "all" ? null
+			: FetchUrlsAsync(io, FreeConfig.ProtocolCacheId(hub.Protocol, hub.Format), FreeConfig.ProtocolUrls(hub.Protocol, hub.Format, hub.Mirror), b.FetchMs, ct);
 		// ── lists ──
-		var files = FreeConfig.FilesFor(cc);
-		// axis3: «خودکار» starts the global sources (Epodonios Sub1 + TGParse mixed) with the country lists, not after
-		// them (one fetch wait, not two); a chosen country keeps its own list, globals only as a zero-list fallback
-		// (today that case is a certain E130; the exact exit-country check in stage 2 still applies to global configs)
-		var countryTask = Task.WhenAll(files.Select(f => FetchAsync(io, f, b.FetchMs, ct)));
-		var globalTask = cc == "" ? Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))) : null;
-		var fetched = await countryTask.ConfigureAwait(false);
-		var globals = globalTask != null ? await globalTask.ConfigureAwait(false)
-			: cc == "" || fetched.All(f => FreeConfig.ParseAll(f.Text).Count == 0)
-				? await Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))).ConfigureAwait(false)
-				: Array.Empty<(string Text, string Source)>();
-		// batch 1 (Android parity): lists in the fixed file order, sampled round-robin (FreeConfig.Interleave) — network arrival order never decides;
-		// global lists join weighted 3:1 (FreeConfig.MergeWeighted), never flooding the country pool
-		var links = FreeConfig.MergeWeighted(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(),
-			globals.Select(f => FreeConfig.ParseAll(f.Text)).ToList(), int.MaxValue);
-		o.FromCache = fetched.Any(f => f.Source == "stale-cache");
+		List<FreeConfig.Link> links; int listCount; var srcs = new List<string>();
+		if (smart)
+		{
+			var aiTask = Task.WhenAll(SmartAiPlan.AiLists.Select(id => FetchUrlsAsync(io, FreeConfig.HubCacheId(id, hub.Format),
+				FreeConfig.HubUrls(id, hub.Format, hub.Mirror), b.FetchMs, ct)));
+			var protoTask = ProtoTask();
+			var fetchedAi = await aiTask.ConfigureAwait(false);
+			var per = fetchedAi.Select((f, i) => Prep(f.Text, SmartAiPlan.AiLists[i], true)).ToList();
+			var weights = SmartAiPlan.AiWeights.ToList();
+			srcs.AddRange(fetchedAi.Select(f => f.Source));
+			if (protoTask != null)
+			{
+				var proto = await protoTask.ConfigureAwait(false);
+				per.Add(Prep(proto.Text, "protocol", true)); weights.Add(1); srcs.Add(proto.Source);
+			}
+			// dra: the site's AI configs first — weighted sampling meta 4 : google 3 : secure 2 : verified 1
+			links = FreeConfig.MergeWeightedLists(per, weights, int.MaxValue);
+			listCount = per.Count;
+		}
+		else if (!hub.IsCountry)
+		{
+			var hubTask = FetchUrlsAsync(io, FreeConfig.HubCacheId(hub.List, hub.Format), FreeConfig.HubUrls(hub.List, hub.Format, hub.Mirror), b.FetchMs, ct);
+			var protoTask = ProtoTask();
+			var fetchedHub = await hubTask.ConfigureAwait(false);
+			srcs.Add(fetchedHub.Source);
+			var primary = Prep(fetchedHub.Text, hub.List, true);
+			if (protoTask != null)
+			{
+				var proto = await protoTask.ConfigureAwait(false);
+				srcs.Add(proto.Source);
+				links = FreeConfig.Interleave(new List<List<FreeConfig.Link>> { primary, Prep(proto.Text, "protocol", true) }, int.MaxValue);
+				listCount = 2;
+			}
+			else { links = primary; listCount = 1; }
+		}
+		else
+		{
+			var files = FreeConfig.FilesFor(cc);
+			// axis3: «خودکار» starts the global sources (Epodonios Sub1 + TGParse mixed) with the country lists, not after
+			// them (one fetch wait, not two); a chosen country keeps its own list, globals only as a zero-list fallback
+			// (today that case is a certain E130; the exact exit-country check in stage 2 still applies to global configs)
+			var countryTask = Task.WhenAll(files.Select(f => FetchAsync(io, f, b.FetchMs, ct, hub.Mirror)));
+			var globalTask = cc == "" ? Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))) : null;
+			var protoTask = ProtoTask();
+			var fetched = await countryTask.ConfigureAwait(false);
+			var globals = globalTask != null ? await globalTask.ConfigureAwait(false)
+				: cc == "" || fetched.All(f => FreeConfig.ParseAll(f.Text).Count == 0)
+					? await Task.WhenAll(FreeConfig.GlobalSources.Select(g => FetchUrlsAsync(io, g.Id, g.Urls, b.FetchMs, ct))).ConfigureAwait(false)
+					: Array.Empty<(string Text, string Source)>();
+			// batch 1 (Android parity): lists in the fixed file order, sampled round-robin (FreeConfig.Interleave) — network arrival order never decides;
+			// global lists join weighted 3:1 (FreeConfig.MergeWeighted), never flooding the country pool
+			links = FreeConfig.MergeWeighted(fetched.Select(f => Prep(f.Text, "country", false)).ToList(),
+				globals.Select(f => Prep(f.Text, "global", false)).ToList(), int.MaxValue);
+			srcs.AddRange(fetched.Select(f => f.Source));
+			listCount = files.Length + globals.Length;
+			if (protoTask != null)
+			{
+				var proto = await protoTask.ConfigureAwait(false);
+				srcs.Add(proto.Source);
+				links = FreeConfig.Interleave(new List<List<FreeConfig.Link>> { links, Prep(proto.Text, "protocol", true) }, int.MaxValue);
+				listCount++;
+			}
+		}
+		o.FromCache = srcs.Any(s => s == "stale-cache");
 		o.Parsed = links.Count;
-		string src = string.Join("، ", fetched.Select(f => f.Source).Where(s => s != null).Distinct().Select(s => s == "net" ? "اینترنت" : s == "cache" ? "حافظه (تازه)" : "حافظهٔ قدیمی (دریافت نشد)"));
-		o.Lines.Add($"کانفیگ رایگان ({FreeConfig.Title(cc)}): {links.Count} کانفیگ از {files.Length + globals.Length} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
+		string src = string.Join("، ", srcs.Where(s => s != null).Distinct().Select(s => s == "net" ? "اینترنت" : s == "cache" ? "حافظه (تازه)" : "حافظهٔ قدیمی (دریافت نشد)"));
+		o.Lines.Add(smart
+			? $"هوشمند AI (meta > google > secure > verified • {hub.Describe()} • کشور {FreeConfig.Title(cc)}): {links.Count} کانفیگ از {listCount} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه"
+			: $"کانفیگ رایگان ({FreeConfig.Title(cc)} • {hub.Describe()}): {links.Count} کانفیگ از {listCount} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
 		if (links.Count == 0) { o.Why = Why(FreeConfig.FreeNoList, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o; }
-		// previously working first, then the round-robin order across countries; pool capped
+		// previously working first, then the sampled order; pool capped
 		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(FreeConfig.PoolCap).Select(x => x.l).ToList();
 		var (s1, s2, s3) = b.Split(b.TotalMs - (int)clock.ElapsedMilliseconds);
 
@@ -175,8 +264,9 @@ internal static class FreeConfigScan
 		if (order.Count == 0) { o.Why = Why(FreeConfig.FreeNoneReached, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); SaveHistory(io, hist, now); return o; }
 
 		// ── stage 2: real HTTP request through xray, exit-country check ──
-		var cfg = Path.Combine(io.Dir, "xray-scan.json");
-		File.WriteAllText(cfg, FreeConfig.ScanConfig(order, FreeConfig.ScanBasePort), new UTF8Encoding(false));
+		int scanBase = io.ScanBasePort > 0 ? io.ScanBasePort : FreeConfig.ScanBasePort;
+		var cfg = Path.Combine(io.Dir, "xray-scan-" + scanBase + ".json");
+		File.WriteAllText(cfg, FreeConfig.ScanConfig(order, scanBase), new UTF8Encoding(false));
 		var res2 = new (int Ms, string Loc)[order.Count];
 		for (int i = 0; i < res2.Length; i++) res2[i] = (-1, null);
 		IDisposable scan = null;
@@ -195,13 +285,14 @@ internal static class FreeConfigScan
 						for (int tr = 0; tr < 3 && !c2.IsCancellationRequested; tr++)
 						{
 							var tsw = Stopwatch.StartNew();
-							var r = await io.Probe(FreeConfig.ScanBasePort + i, Math.Max(500, s2End - (int)clock.ElapsedMilliseconds), c2.Token).ConfigureAwait(false);
+							var r = await io.Probe(scanBase + i, Math.Max(500, s2End - (int)clock.ElapsedMilliseconds), c2.Token).ConfigureAwait(false);
 							if (r.Ms >= 0) { res2[i] = r; break; }
 							// a quick refusal is usually xray still starting: try again shortly; a slow failure is the config
 							if (tsw.ElapsedMilliseconds > 1500) break;
 							await Task.Delay(400, c2.Token).ConfigureAwait(false);
 						}
-						if (res2[i].Ms >= 0 && FreeConfig.ExitOk(cc, res2[i].Loc) && Interlocked.Increment(ref verified) >= 1 + FreeConfig.Backups && !b.Full) c2.Cancel();
+						// quick scan stops once best + backups verified; SmartAi keeps a deeper failover bench (MaxAttempts)
+						if (res2[i].Ms >= 0 && FreeConfig.ExitOk(cc, res2[i].Loc) && Interlocked.Increment(ref verified) >= (smart ? SmartAiPlan.MaxAttempts : 1 + FreeConfig.Backups) && !b.Full) c2.Cancel();
 					}
 					catch { }
 				})).ToList();
@@ -228,8 +319,12 @@ internal static class FreeConfigScan
 					: Why(FreeConfig.FreeNoneWorked, "هیچ کانفیگ رایگانی از داخل Xray درخواست واقعی را جواب نداد");
 				return o;
 			}
-			// ── stage 3: 256 KB download on the top few ──
-			var top = ok.OrderBy(i => res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now)).Take(b.Stage3Count).ToList();
+			// ── stage 3: 256 KB download on the top few (SmartAi: top by preliminary clean-IP score, so a meta/google
+			// candidate is measured even when a verified one answered faster) ──
+			int Prelim(int i) => SmartAiPlan.CleanScore(order[i].Source, res2[i].Loc, order[i].Proto, res2[i].Ms,
+				FreeConfig.Bonus(hist, order[i].Key, now), SmartAiPlan.AiClass.Unknown);
+			var top = (smart ? ok.OrderByDescending(Prelim) : ok.OrderBy(i => res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now)))
+				.Take(b.Stage3Count).ToList();
 			int s3ms = Math.Max(1000, b.TotalMs - (int)clock.ElapsedMilliseconds);
 			var dl = new Dictionary<int, (long Bytes, int Ms)>();
 			using (var c3 = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -237,7 +332,7 @@ internal static class FreeConfigScan
 				c3.CancelAfter(s3ms);
 				var jobs = top.Select(i => Task.Run(async () =>
 				{
-					try { var r = await io.Download(FreeConfig.ScanBasePort + i, s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
+					try { var r = await io.Download(scanBase + i, s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
 				})).ToList();
 				try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
 			}
@@ -245,9 +340,32 @@ internal static class FreeConfigScan
 			o.Measured = dl.Count(kv => kv.Value.Bytes > 0);
 			double Sc(int i) => dl.TryGetValue(i, out var d) ? FreeConfig.Score(res2[i].Ms, d.Bytes, d.Ms, FreeConfig.Bonus(hist, order[i].Key, now))
 				: 1e6 + res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now);
-			var ranked = ok.OrderBy(Sc).ToList();
-			o.Ranked = ranked.Select(i => order[i]).ToList();
-			o.ExitLoc = res2[ranked[0]].Loc;
+			if (smart)
+			{
+				// clean-IP ranking: meta/google first (FailoverOrder), then score; the AI probe in Engines may rotate further
+				var cands = ok.Select(i => new SmartAiPlan.Cand
+				{
+					Link = order[i], Loc = res2[i].Loc,
+					Score = SmartAiPlan.CleanScore(order[i].Source, res2[i].Loc, order[i].Proto, res2[i].Ms,
+						FreeConfig.Bonus(hist, order[i].Key, now), SmartAiPlan.AiClass.Unknown,
+						dl.TryGetValue(i, out var dd) ? Math.Max(0, FreeConfig.Score(0, dd.Bytes, dd.Ms, 0)) : 7000),
+				}).ToList();
+				var fo = SmartAiPlan.FailoverOrder(cands);
+				o.Ranked = fo.Select(c => c.Link).ToList();
+				o.RankedLocs = fo.Select(c => c.Loc).ToList();
+				o.RankedScores = fo.Select(c => c.Score).ToList();
+				o.ExitLoc = fo[0].Loc;
+				o.Lines.Add("هوشمند AI: " + SmartAiPlan.Reason(fo[0].Source, fo[0].Loc, fo[0].Link.Proto, fo[0].Score, SmartAiPlan.AiClass.Unknown)
+					+ $"؛ ترتیب جایگزینی: {string.Join("، ", fo.Take(SmartAiPlan.MaxAttempts).Select(c => c.Source + "/" + c.Loc))}");
+			}
+			else
+			{
+				var ranked = ok.OrderBy(Sc).ToList();
+				o.Ranked = ranked.Select(i => order[i]).ToList();
+				o.RankedLocs = ranked.Select(i => res2[i].Loc).ToList();
+				o.RankedScores = ranked.Select(i => 0).ToList();
+				o.ExitLoc = res2[ranked[0]].Loc;
+			}
 			o.Lines.Add($"مرحلهٔ ۳ (دانلود {RaceJudge.BwBytes / 1000} کیلوبایت): " + string.Join("، ", top.Select(i => $"{order[i].Proto} {order[i].Host} {res2[i].Loc} {res2[i].Ms} ms"
 				+ (dl.TryGetValue(i, out var d) && d.Bytes > 0 ? $" {d.Bytes / 1000} KB/{d.Ms / 1000.0:0.0}s" : " دانلود نشد"))));
 			o.Lines.Add($"بهترین: {o.Ranked[0].Proto} {o.Ranked[0].Host}:{o.Ranked[0].Port} (خروجی {o.ExitLoc}) + {Math.Min(FreeConfig.Backups, o.Ranked.Count - 1)} پشتیبان گرم؛ انتخاب در {clock.Elapsed.TotalSeconds:0.0} ثانیه");

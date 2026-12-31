@@ -54,7 +54,7 @@ class FreeConfigPlanTest {
         assertTrue(FreeConfigPlan.listSizeOk(FreeConfigPlan.MAX_LIST_BYTES))
         assertFalse(FreeConfigPlan.listSizeOk(FreeConfigPlan.MAX_LIST_BYTES + 1))
         assertFalse(FreeConfigPlan.listSizeOk(0))
-        assertEquals(3_000_000, FreeConfigPlan.MAX_LIST_BYTES)
+        assertEquals(6_000_000, FreeConfigPlan.MAX_LIST_BYTES)   // heavy/all hub lists are bigger than TGParse
     }
 
     @Test fun mirrorUrlsOrder() {
@@ -64,6 +64,89 @@ class FreeConfigPlanTest {
         assertTrue(u[1].contains("cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/Countries/Germany.txt"))
         assertTrue(u[2].contains("fastly.jsdelivr.net"))
         assertTrue(u[3].contains("gcore.jsdelivr.net"))
+    }
+
+    /** هاب 0xRadikal: کلیدها/پیش‌فرض‌ها، مسیرها، آینه‌ها، فایل پروتکل و منابع هوشمند AI. */
+    @Test fun hubSettingsPathsAndMirrors() {
+        assertEquals("free.list", FreeConfigPlan.KEY_LIST)
+        assertEquals("free.protocol", FreeConfigPlan.KEY_PROTOCOL)
+        assertEquals("free.format", FreeConfigPlan.KEY_FORMAT)
+        assertEquals("free.mirror", FreeConfigPlan.KEY_MIRROR)
+        assertEquals(listOf("country", "verified", "fast", "secure", "iran", "meta", "google", "all", "heavy", "light", "top100"),
+            FreeConfigPlan.LISTS.map { it.id })
+        assertEquals(listOf("all", "vless", "vmess", "trojan", "shadowsocks", "hysteria2", "socks"),
+            FreeConfigPlan.PROTOCOLS.map { it.id })
+        // defaults + invalid values fall back, never crash
+        val d = FreeConfigPlan.hubSettings(null, null, null, null, null)
+        assertEquals(FreeConfigPlan.HubSettings("country", "all", "plain", "auto", ""), d)
+        assertEquals(d, FreeConfigPlan.hubSettings("junk", "junk", "junk", "junk", "XX"))
+        assertEquals("meta", FreeConfigPlan.listId(" META "))
+        // hub paths: plain/base64, top100 plain-only, country = Countries/, protocol file
+        assertEquals("verified/configs.txt", FreeConfigPlan.hubPath("verified", "plain"))
+        assertEquals("meta/configs_base64.txt", FreeConfigPlan.hubPath("meta", "base64"))
+        assertEquals("google/configs.txt", FreeConfigPlan.hubPath("google", "plain"))
+        assertEquals("top100.txt", FreeConfigPlan.hubPath("top100", "base64"))
+        assertEquals(null, FreeConfigPlan.hubPath("country", "plain"))
+        assertEquals("protocols/vless.txt", FreeConfigPlan.protocolPath("vless", "plain"))
+        assertEquals("protocols/shadowsocks_base64.txt", FreeConfigPlan.protocolPath("shadowsocks", "base64"))
+        assertEquals(null, FreeConfigPlan.protocolPath("all", "plain"))
+        // mirrors: auto = raw + jsDelivr, raw/jsdelivr only theirs
+        val auto = FreeConfigPlan.urlsForPath("meta/configs.txt", "auto")
+        assertEquals(4, auto.size)
+        assertTrue(auto[0].startsWith("https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/meta/configs.txt"))
+        assertTrue(auto[1].contains("cdn.jsdelivr.net/gh/0xRadikal/Free-v2ray-Configs@main/meta/configs.txt"))
+        assertEquals(listOf(auto[0]), FreeConfigPlan.urlsForPath("meta/configs.txt", "raw"))
+        assertEquals(auto.drop(1), FreeConfigPlan.urlsForPath("meta/configs.txt", "jsdelivr"))
+        assertEquals(auto.map { it.replace("meta/configs.txt", "Countries/Germany.txt") }, FreeConfigPlan.urls("Germany"))
+        // sources: country explicit = one file; hub + protocol = list file + protocol file
+        assertEquals(listOf("Countries/Germany.txt"),
+            FreeConfigPlan.sourcesFor(FreeConfigPlan.hubSettings("country", "all", "plain", "auto", "DE")).map { it.path })
+        assertEquals(listOf("secure/configs.txt", "protocols/trojan.txt"),
+            FreeConfigPlan.sourcesFor(FreeConfigPlan.hubSettings("secure", "trojan", "plain", "raw", "")).map { it.path })
+        assertEquals(66, FreeConfigPlan.sourcesFor(d).size)
+        assertEquals(67, FreeConfigPlan.sourcesFor(FreeConfigPlan.hubSettings("country", "vless", "plain", "auto", "")).size)
+        // SmartAi sources in priority order, no protocol file (failover stays inside AI lists)
+        assertEquals(listOf("meta/configs.txt", "google/configs.txt", "secure/configs.txt", "verified/configs.txt"),
+            FreeConfigPlan.smartAiSources("plain", "auto").map { it.path })
+        // exit rules per list
+        assertTrue(FreeConfigPlan.exitOkFor(FreeConfigPlan.hubSettings("iran", "all", "plain", "auto", ""), "IR"))
+        assertFalse(FreeConfigPlan.exitOkFor(FreeConfigPlan.hubSettings("iran", "all", "plain", "auto", ""), "DE"))
+        assertTrue(FreeConfigPlan.exitOkFor(FreeConfigPlan.hubSettings("meta", "all", "plain", "auto", "DE"), "NL"))
+        assertFalse(FreeConfigPlan.exitOkFor(FreeConfigPlan.hubSettings("meta", "all", "plain", "auto", ""), "IR"))
+    }
+
+    /** فیلتر پروتکل صادقانه + نمونه‌برداری مساوی هاب (گروه پروتکل/کشور) و وزنی هوشمند AI. */
+    @Test fun hubProtocolFilterAndSampling() {
+        val links = FreeConfigPlan.parseAll(
+            "vless://u@a.example:443#DE-1\ntrojan://p@b.example:443#NL-1\n" +
+            "ss://YWVzLTI1Ni1nY206cGFzcw==@1.2.3.4:8388#ss\nvless://u@c.example:443#DE-2\n")
+        assertEquals(4, FreeConfigPlan.filterProtocol(links, "all").size)
+        assertEquals(2, FreeConfigPlan.filterProtocol(links, "vless").size)
+        assertEquals(1, FreeConfigPlan.filterProtocol(links, "shadowsocks").size)
+        assertTrue(FreeConfigPlan.filterProtocol(links, "hysteria2").isEmpty())   // unsupported: honest empty
+        assertTrue(FreeConfigPlan.filterProtocol(links, "socks").isEmpty())
+        assertFalse(FreeConfigPlan.protocolSupported("hysteria2"))
+        assertFalse(FreeConfigPlan.hubSettings("meta", "socks", "plain", "auto", "").supported)
+        assertTrue(FreeConfigPlan.protocolSupported("vless"))
+        // name country: flag emoji and bare code
+        assertEquals("DE", FreeConfigPlan.nameCountry("🇩🇪 Frankfurt"))
+        assertEquals("NL", FreeConfigPlan.nameCountry("NL-1 fast"))
+        assertEquals("", FreeConfigPlan.nameCountry("fast server"))
+        // grouped interleave: first round takes one per protocol|country group
+        val grouped = FreeConfigPlan.groupedInterleave(links, 3)
+        assertEquals(3, grouped.size)
+        assertEquals(3, grouped.map { it.proto + FreeConfigPlan.nameCountry(it.name) }.toSet().size)
+        // weighted: meta(4) > google(3) > secure(2) > verified(1) share of the pool
+        fun src(tag: String, n: Int) = (0 until n).map { FreeConfigPlan.parse("vless://u@$tag$it.example:443")!! }
+        val pool = FreeConfigPlan.weightedInterleave(
+            listOf(src("meta", 40), src("google", 40), src("secure", 40), src("verified", 40)),
+            listOf(4, 3, 2, 1), 100)
+        assertEquals(100, pool.size)
+        assertEquals(40, pool.count { it.host.startsWith("meta") })
+        assertEquals(30, pool.count { it.host.startsWith("google") })
+        assertEquals(20, pool.count { it.host.startsWith("secure") })
+        assertEquals(10, pool.count { it.host.startsWith("verified") })
+        assertTrue(pool[0].host.startsWith("meta"))
     }
 
     @Test fun exitOkRules() {

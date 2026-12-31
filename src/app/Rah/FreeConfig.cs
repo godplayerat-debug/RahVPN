@@ -175,6 +175,152 @@ internal static class FreeConfig
 		$"https://fastly.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",
 		$"https://gcore.jsdelivr.net/gh/{Repo}@{Branch}/Countries/{file}.txt",
 	};
+	// ── hub settings (0xradikal.github.io/Free-v2ray-Configs/#hub) ────────────────────────────────────────────────────────────────
+	/// <summary>methods.txt keys of the hub settings (country stays <see cref="Key"/>).</summary>
+	internal const string ListKey = "free.list", ProtocolKey = "free.protocol", FormatKey = "free.format", MirrorKey = "free.mirror";
+	/// <summary>free.list ids: «country» = the existing Countries/ behaviour (default); the rest are hub lists
+	/// (&lt;list&gt;/configs.txt, top100 = top100.txt). «meta» is the hub's AI/Meta list, «google» its Google list.</summary>
+	internal static readonly string[] HubLists = { "country", "verified", "fast", "secure", "iran", "meta", "google", "all", "heavy", "light", "top100" };
+	/// <summary>free.protocol ids. The parser supports vless/vmess/trojan/shadowsocks; hysteria2/socks lists exist in the hub
+	/// (protocols/) but their links cannot become Xray outbounds here — an honest empty result, never a silent substitution.</summary>
+	internal static readonly string[] HubProtocols = { "all", "vless", "vmess", "trojan", "shadowsocks", "hysteria2", "socks" };
+	/// <summary>free.format ids: plain links or the hub's base64 subscription file (ParseAll decodes either).</summary>
+	internal static readonly string[] HubFormats = { "plain", "base64" };
+	/// <summary>free.mirror ids: auto = raw GitHub raced with the jsDelivr fronts; raw / jsdelivr = only that side.</summary>
+	internal static readonly string[] HubMirrors = { "auto", "raw", "jsdelivr" };
+
+	/// <summary>Normalized hub settings (unknown saved values fall back to the defaults: country / all / plain / auto).</summary>
+	internal sealed class HubSettings
+	{
+		internal string List = "country", Protocol = "all", Format = "plain", Mirror = "auto";
+		internal bool IsCountry => List == "country";
+		internal bool ProtocolSupported => FreeConfig.ProtocolSupported(Protocol);
+		/// <summary>One log/UI line naming every choice (honest about what will be fetched).</summary>
+		internal string Describe() => $"فهرست {List} • پروتکل {Protocol} • قالب {Format} • آینه {Mirror}";
+	}
+	static string PickId(string saved, string[] ids, string def)
+	{
+		var v = (saved ?? "").Trim().ToLowerInvariant();
+		return ids.Contains(v) ? v : def;
+	}
+	internal static string HubList(string saved) => PickId(saved, HubLists, "country");
+	internal static string HubProtocol(string saved) => PickId(saved, HubProtocols, "all");
+	internal static string HubFormat(string saved) => PickId(saved, HubFormats, "plain");
+	internal static string HubMirror(string saved) => PickId(saved, HubMirrors, "auto");
+	internal static HubSettings Hub(string list, string protocol, string format, string mirror)
+		=> new HubSettings { List = HubList(list), Protocol = HubProtocol(protocol), Format = HubFormat(format), Mirror = HubMirror(mirror) };
+	/// <summary>Can links of this protocol become Xray outbounds here? («all» = no filter.)</summary>
+	internal static bool ProtocolSupported(string protocol)
+		=> new[] { "all", "vless", "vmess", "trojan", "shadowsocks" }.Contains(HubProtocol(protocol));
+	/// <summary>Persian note for an unsupported protocol choice, else null.</summary>
+	internal static string ProtocolNote(string protocol)
+		=> ProtocolSupported(protocol) ? null
+			: $"پروتکل {HubProtocol(protocol)} در فهرست هست ولی این نسخه آن را به خروجی Xray تبدیل نمی‌کند؛ نتیجه خالی است (پروتکل دیگری انتخاب کنید)";
+
+	/// <summary>Repo path of a hub list file, or null for «country» (Countries/ files). top100 has no base64 variant in the hub.</summary>
+	internal static string HubPath(string list, string format)
+	{
+		var l = HubList(list);
+		if (l == "country") return null;
+		if (l == "top100") return "top100.txt";
+		return l + "/" + (HubFormat(format) == "base64" ? "configs_base64.txt" : "configs.txt");
+	}
+	/// <summary>Repo path of a protocols/ file (also fetched when free.protocol != all), or null for «all».</summary>
+	internal static string ProtocolPath(string protocol, string format)
+	{
+		var p = HubProtocol(protocol);
+		return p == "all" ? null : "protocols/" + p + (HubFormat(format) == "base64" ? "_base64" : "") + ".txt";
+	}
+	/// <summary>Download URLs of one repo path honouring free.mirror: auto = raw GitHub, then the jsDelivr fronts (raced);
+	/// raw = raw GitHub only; jsdelivr = the jsDelivr fronts only.</summary>
+	internal static string[] MirrorUrls(string path, string mirror)
+	{
+		string raw = $"https://raw.githubusercontent.com/{Repo}/{Branch}/{path}";
+		string[] js = {
+			$"https://cdn.jsdelivr.net/gh/{Repo}@{Branch}/{path}",
+			$"https://fastly.jsdelivr.net/gh/{Repo}@{Branch}/{path}",
+			$"https://gcore.jsdelivr.net/gh/{Repo}@{Branch}/{path}" };
+		return HubMirror(mirror) == "raw" ? new[] { raw } : HubMirror(mirror) == "jsdelivr" ? js : new[] { raw }.Concat(js).ToArray();
+	}
+	/// <summary>Hub list URLs (empty for «country»).</summary>
+	internal static string[] HubUrls(string list, string format, string mirror)
+		=> HubPath(list, format) is string p ? MirrorUrls(p, mirror) : new string[0];
+	/// <summary>protocols/&lt;p&gt; URLs (empty for «all»).</summary>
+	internal static string[] ProtocolUrls(string protocol, string format, string mirror)
+		=> ProtocolPath(protocol, format) is string p ? MirrorUrls(p, mirror) : new string[0];
+	/// <summary>Countries/ file URLs honouring free.mirror («auto» = the existing <see cref="Urls(string)"/> order).</summary>
+	internal static string[] CountryUrls(string file, string mirror)
+		=> HubMirror(mirror) == "auto" ? Urls(file) : MirrorUrls($"Countries/{file}.txt", mirror);
+	/// <summary>Cache-file id of a hub/protocol source (format included: plain and base64 bodies never share a cache).</summary>
+	internal static string HubCacheId(string list, string format) => "hub-" + HubList(list) + "-" + HubFormat(format);
+	internal static string ProtocolCacheId(string protocol, string format) => "hub-proto-" + HubProtocol(protocol) + "-" + HubFormat(format);
+
+	/// <summary>Keep only links of the chosen protocol (Proto names: vless/vmess/trojan/shadowsocks). «all» = unchanged;
+	/// hysteria2/socks = honestly empty (the parser cannot build their outbounds).</summary>
+	internal static List<Link> FilterProtocol(IEnumerable<Link> links, string protocol)
+	{
+		var p = HubProtocol(protocol);
+		if (p == "all") return (links ?? Enumerable.Empty<Link>()).ToList();
+		if (!ProtocolSupported(p)) return new List<Link>();
+		return (links ?? Enumerable.Empty<Link>()).Where(l => l != null && l.Proto == p).ToList();
+	}
+
+	/// <summary>Country token of a config name («DE 🇩🇪 | …», «[NL] …»): a known two-letter code, else "".</summary>
+	internal static string CountryToken(string name)
+	{
+		if (string.IsNullOrEmpty(name)) return "";
+		var codes = new HashSet<string>(Countries.Select(c => c.Code));
+		foreach (var tok in name.Split(new[] { ' ', '|', '[', ']', '(', ')', '-', '_', '/', ':', '#', ',' }, StringSplitOptions.RemoveEmptyEntries))
+			if (tok.Length == 2 && tok == tok.ToUpperInvariant() && codes.Contains(tok) && tok.Any(char.IsLetter)) return tok;
+		return "";
+	}
+	/// <summary>
+	/// Equal sampling inside ONE hub list: group by protocol (and by the name's country token when present), then round-robin
+	/// across the groups (Interleave) so a list dominated by one protocol/country cannot fill the whole pool with it.
+	/// Group order = first appearance in the list.
+	/// </summary>
+	internal static List<Link> GroupInterleave(IEnumerable<Link> links, int cap = PoolCap)
+	{
+		var groups = new List<List<Link>>(); var at = new Dictionary<string, int>();
+		foreach (var l in links ?? Enumerable.Empty<Link>())
+		{
+			if (l == null) continue;
+			string k = l.Proto + "|" + CountryToken(l.Name);
+			if (!at.TryGetValue(k, out int i)) { i = groups.Count; at[k] = i; groups.Add(new List<Link>()); }
+			groups[i].Add(l);
+		}
+		return Interleave(groups, cap);
+	}
+	/// <summary>
+	/// Weighted round-robin across source lists: each round takes up to weights[i] fresh links from list i (a duplicate
+	/// refills from the same list), key + host:port dedupe across all. SmartAi uses meta&gt;google&gt;secure&gt;verified.
+	/// </summary>
+	internal static List<Link> MergeWeightedLists(IList<List<Link>> lists, IList<int> weights, int cap = PoolCap)
+	{
+		var r = new List<Link>();
+		if (cap <= 0 || lists == null) return r;
+		var seen = new HashSet<string>(); var seenHostPort = new HashSet<string>();
+		var at = new int[lists.Count];
+		while (r.Count < cap)
+		{
+			bool any = false;
+			for (int i = 0; i < lists.Count && r.Count < cap; i++)
+			{
+				var l = lists[i]; if (l == null) continue;
+				int w = weights != null && i < weights.Count ? Math.Max(0, weights[i]) : 1;
+				for (int k = 0; k < w && r.Count < cap;)
+				{
+					if (at[i] >= l.Count) break;
+					any = true;
+					var link = l[at[i]++];
+					if (seen.Add(link.Key) && seenHostPort.Add(link.Host.ToLowerInvariant() + ":" + link.Port)) { r.Add(link); k++; }
+				}
+			}
+			if (!any) break;
+		}
+		return r;
+	}
+
 	/// <summary>Start of each mirror after the first (ms): the mirror is raced, not waited for until raw GitHub times out.</summary>
 	internal const int MirrorStaggerMs = 1500;
 	/// <summary>0.12.0-free-route: a list with no cache at all gets at least this long (nothing can be picked without it), then keeps loading
@@ -195,6 +341,9 @@ internal static class FreeConfig
 	internal sealed class Link
 	{
 		internal string Proto, Host, Raw, Key, Name, Outbound; internal int Port;
+		/// <summary>Which list this copy came from (hub id «meta»/«google»/…, «country», «global», «protocol»); "" until tagged by the pick.
+		/// SmartAi scoring/failover reads it (meta/google first); the same server in several lists keeps its highest-priority tag.</summary>
+		internal string Source = "";
 		/// <summary>TLS / REALITY in front (stage 1 does a TLS handshake with this SNI); null = plain TCP.</summary>
 		internal string TlsSni;
 	}

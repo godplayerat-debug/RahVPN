@@ -46,7 +46,7 @@ internal static class ModeSettings
 		Mode.WireGuard or Mode.Masque or Mode.Hybrid => Routes,
 		Mode.Psiphon => Region,
 		Mode.Direct => Opts,
-		Mode.Free => Free,
+		Mode.Free or Mode.SmartAi => Free, // هوشمند AI shares the free-config hub settings section
 		Mode.Tor => Tor,
 		Mode.Fenix => Fenix,
 		Mode.Ghostunnel => Ghost,

@@ -125,6 +125,50 @@ internal static class Methods
 	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» (code; "" = «خودکار»; validated by FreeConfig.Country at connect). Key free.country.</summary>
 	internal static string FreeCountry = "";
 	internal const string FreeCountryKey = "free.country";
+	/// <summary>Hub settings of «کانفیگ رایگان» / «هوشمند AI» (FreeConfig.HubLists/HubProtocols/HubFormats/HubMirrors;
+	/// normalized by FreeConfig.Hub at use). Keys free.list / free.protocol / free.format / free.mirror.</summary>
+	internal static string FreeList = "country", FreeProtocol = "all", FreeFormat = "plain", FreeMirror = "auto";
+	/// <summary>The hub settings as one normalized value.</summary>
+	internal static FreeConfig.HubSettings HubSettings() => FreeConfig.Hub(FreeList, FreeProtocol, FreeFormat, FreeMirror);
+	/// <summary>free.list options (hub lists of 0xRadikal/Free-v2ray-Configs; «کشورها» = the existing Countries/ behaviour).</summary>
+	internal static readonly Opt[] FreeLists =
+	{
+		new("country", "کشورها (پیش‌فرض)", "فهرست کشور انتخابی (یا همهٔ کشورها با سهم مساوی)؛ رفتار قبلی", "فهرست کشورها؛ رفتار قبلی"),
+		new("meta", "Meta / AI", "فهرست meta هاب: کانفیگ‌های مناسب سرویس‌های AI و Meta", "مناسب AI و Meta"),
+		new("google", "Google", "فهرست google هاب: کانفیگ‌های مناسب سرویس‌های گوگل", "مناسب سرویس‌های گوگل"),
+		new("verified", "Verified (تأییدشده)", "فهرست verified هاب: کانفیگ‌های تأییدشده", "کانفیگ‌های تأییدشده"),
+		new("fast", "Fast (سریع)", "فهرست fast هاب: کانفیگ‌های سریع", "کانفیگ‌های سریع"),
+		new("secure", "Secure (امن)", "فهرست secure هاب: کانفیگ‌های امن‌تر", "کانفیگ‌های امن‌تر"),
+		new("iran", "Iran (ایران)", "فهرست iran هاب: کانفیگ‌های مناسب از داخل ایران", "مناسب از داخل ایران"),
+		new("all", "All (همه)", "فهرست all هاب: همهٔ کانفیگ‌ها", "همهٔ کانفیگ‌ها"),
+		new("heavy", "Heavy (سنگین)", "فهرست heavy هاب: فهرست بزرگ‌تر و سنگین‌تر", "فهرست بزرگ‌تر"),
+		new("light", "Light (سبک)", "فهرست light هاب: فهرست کوچک‌تر و سبک‌تر", "فهرست کوچک‌تر"),
+		new("top100", "Top 100 (صدتای برتر)", "فایل top100.txt هاب: صد کانفیگ برتر (قالب base64 ندارد)", "صد کانفیگ برتر"),
+	};
+	/// <summary>free.protocol options (hysteria2/socks are listed honestly: this version cannot build their Xray outbounds).</summary>
+	internal static readonly Opt[] FreeProtocols =
+	{
+		new("all", "همهٔ پروتکل‌ها (پیش‌فرض)", "هر پروتکلی که پشتیبانی می‌شود: VLESS و VMess و Trojan و Shadowsocks", "VLESS و VMess و Trojan و Shadowsocks"),
+		new("vless", "فقط VLESS", "فقط VLESS؛ فایل protocols/vless هاب هم گرفته می‌شود", "فقط VLESS"),
+		new("vmess", "فقط VMess", "فقط VMess؛ فایل protocols/vmess هاب هم گرفته می‌شود", "فقط VMess"),
+		new("trojan", "فقط Trojan", "فقط Trojan؛ فایل protocols/trojan هاب هم گرفته می‌شود", "فقط Trojan"),
+		new("shadowsocks", "فقط Shadowsocks", "فقط Shadowsocks؛ فایل protocols/shadowsocks هاب هم گرفته می‌شود", "فقط Shadowsocks"),
+		new("hysteria2", "فقط Hysteria2 (پشتیبانی نمی‌شود)", "در فهرست هست ولی این نسخه خروجی Xray آن را نمی‌سازد؛ نتیجه خالی است", "پشتیبانی نمی‌شود؛ نتیجه خالی"),
+		new("socks", "فقط SOCKS (پشتیبانی نمی‌شود)", "در فهرست هست ولی این نسخه خروجی Xray آن را نمی‌سازد؛ نتیجه خالی است", "پشتیبانی نمی‌شود؛ نتیجه خالی"),
+	};
+	/// <summary>free.format options (hub/protocol files; Countries/ files are plain only).</summary>
+	internal static readonly Opt[] FreeFormats =
+	{
+		new("plain", "متن ساده (پیش‌فرض)", "فایل configs.txt هاب با لینک‌های ساده", "لینک‌های ساده"),
+		new("base64", "Base64", "فایل configs_base64.txt هاب (اشتراک base64)؛ همان کانفیگ‌ها، قالب دیگر", "اشتراک base64"),
+	};
+	/// <summary>free.mirror options.</summary>
+	internal static readonly Opt[] FreeMirrors =
+	{
+		new("auto", "خودکار (پیش‌فرض)", "GitHub خام و آینه‌های jsDelivr با هم مسابقه می‌دهند؛ اولی که جواب داد", "GitHub و jsDelivr با هم"),
+		new("raw", "فقط GitHub خام", "فقط raw.githubusercontent.com (اگر فیلتر باشد فهرست نمی‌آید)", "فقط raw.githubusercontent.com"),
+		new("jsdelivr", "فقط jsDelivr", "فقط آینه‌های jsDelivr (cdn و fastly و gcore)", "فقط آینه‌های jsDelivr"),
+	};
 	/// <summary>0.13.0-tor: «پل Tor» (TorPlan.Transports) و متن پل‌های دستی (در methods.txt به base64).</summary>
 	internal static string TorTransport = "snowflake", TorBridges = "";
 	/// <summary>0.13.0-fenix: کشور سرور «VPN فایرفاکس» (کد؛ "" = اولی).</summary>
@@ -182,6 +226,10 @@ internal static class Methods
 					case "scan.kind": FullScan = ScanKind.Parse(v); sawFull = FullScan; break;
 					case DefaultsKey: defaults13 = v.Trim() == DefaultsVersion; break;
 					case FreeCountryKey: FreeCountry = (v ?? "").Trim().ToUpperInvariant(); break;
+					case FreeConfig.ListKey: FreeList = FreeConfig.HubList(v); break;
+					case FreeConfig.ProtocolKey: FreeProtocol = FreeConfig.HubProtocol(v); break;
+					case FreeConfig.FormatKey: FreeFormat = FreeConfig.HubFormat(v); break;
+					case FreeConfig.MirrorKey: FreeMirror = FreeConfig.HubMirror(v); break;
 					case TorPlan.TransportKey: TorTransport = Find(TorPlan.Transports, v.Trim()).Id; break;
 					case TorPlan.BridgesKey: try { TorBridges = Encoding.UTF8.GetString(Convert.FromBase64String(v.Trim())); } catch { TorBridges = ""; } break;
 					case FenixPlan.CountryKey: FenixCountry = FenixPlan.NormalizeCountry(v); break;
@@ -231,6 +279,8 @@ internal static class Methods
 		"direct.branch=" + DirectBranch, "direct.strategy=" + DirectStrategy, "scan.budget=" + ScanSeconds, "connect.wait=" + ConnectSeconds,
 		"scan.kind=" + ScanKind.Format(FullScan), DefaultsKey + "=" + DefaultsVersion }
 		.Append(FreeCountryKey + "=" + FreeCountry) // 0.12.0-free-configs
+		.Append(FreeConfig.ListKey + "=" + FreeConfig.HubList(FreeList)).Append(FreeConfig.ProtocolKey + "=" + FreeConfig.HubProtocol(FreeProtocol))
+		.Append(FreeConfig.FormatKey + "=" + FreeConfig.HubFormat(FreeFormat)).Append(FreeConfig.MirrorKey + "=" + FreeConfig.HubMirror(FreeMirror)) // hub settings
 		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
 		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix
 		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append(GhostPlan.TransportKey + "=" + GhostTransport).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5

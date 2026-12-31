@@ -352,7 +352,7 @@ class RahVpnService : VpnService() {
         if (try { !TProxyService.TProxyIsRunning() } catch (_: Throwable) { false }) return null
         val px = proxy
         val t = Trace.viaSocks(Plan.verifyTracePort(w.port, px?.port), timeoutMs)
-        val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip, foreignExitIp)
+        val accepted = t != null && w.spec.tunAccepted(t.ip, t.loc, t.isWarp, w.trace?.ip, foreignExitIp, w.iranExitAllowed)
         val moved = statsBefore == null ||
             Plan.tunTrafficMoved(statsBefore, try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null })
         return if (Plan.tunProofAccepted(netTrace = netTrace, viaVpnNetwork = moved, traceAccepted = accepted)) t else null

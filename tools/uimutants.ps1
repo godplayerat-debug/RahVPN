@@ -45,7 +45,7 @@ $mutants = [ordered]@{
   # Outline / manual Cloudflare route removed: saved-mode migration (modes=2) + legacy outline.* / cf.* keys
   'savedmode-no-shift' = @('mode', 'return saved > 5 ? saved - 1 : saved;', 'return saved;')
   'savedmode-outline-kept' = @('mode', 'if (saved == 5) return 0;', 'if (saved == 5) return 5;')
-  'savedmode-marker-ignored' = @('mode', 'if (current) return saved >= 0 && saved <= (int)Mode.Veilora ? saved : 0;', '')
+  'savedmode-marker-ignored' = @('mode', 'if (current) return saved >= 0 && saved <= (int)Mode.SmartAi ? saved : 0; // SmartAi = 14 (appended; 0..13 unchanged)', '')
   # Veilora deferred (owner 2026-12-30): flipping the feature flag must break the hidden-method checks
   'veilora-feature-enabled' = @('mode', 'internal const bool Enabled = false;', 'internal const bool Enabled = true;')
   'legacy-outline-no-resave' = @('me', 'if (key.StartsWith("outline.", StringComparison.Ordinal) || key.StartsWith("cf.", StringComparison.Ordinal)) legacyOutline = true;', 'if (key.StartsWith("outlinex.", StringComparison.Ordinal)) legacyOutline = true;')

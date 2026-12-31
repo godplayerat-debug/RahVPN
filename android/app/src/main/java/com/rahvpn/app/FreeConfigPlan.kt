@@ -16,6 +16,11 @@ object FreeConfigPlan {
     const val BRANCH = "main"
     /** کلید تنظیم کشور انتخاب‌شده؛ خالی = خودکار (همان free.country ویندوز). */
     const val KEY = "free.country"
+    /** کلیدهای هاب 0xRadikal (همان کلیدهای ویندوز): فهرست، پروتکل، قالب و آینه. */
+    const val KEY_LIST = "free.list"
+    const val KEY_PROTOCOL = "free.protocol"
+    const val KEY_FORMAT = "free.format"
+    const val KEY_MIRROR = "free.mirror"
     const val ENGINE_PORT = 10890
     const val SCAN_BASE_PORT = 46100
     const val BACKUPS = 3
@@ -119,8 +124,8 @@ object FreeConfigPlan {
         return out
     }
 
-    /** سقف اندازهٔ بدنهٔ یک فهرست (TGParse mixed حدود ۲٫۵MB base64 است؛ بزرگ‌تر از این فهرست کانفیگ نیست). */
-    const val MAX_LIST_BYTES = 3_000_000
+    /** سقف اندازهٔ بدنهٔ یک فهرست (TGParse mixed حدود ۲٫۵MB base64 و فهرست heavy/all هاب بزرگ‌تر است؛ بزرگ‌تر از این فهرست کانفیگ نیست). */
+    const val MAX_LIST_BYTES = 6_000_000
     fun listSizeOk(bytes: Int): Boolean = bytes in 1..MAX_LIST_BYTES
 
     /**
@@ -159,12 +164,183 @@ object FreeConfigPlan {
         return out
     }
 
-    /** نشانی‌های دانلود یک فایل به ترتیب: raw GitHub، بعد آینه‌های jsDelivr (raw در ایران اغلب فیلتر است). */
-    fun urls(file: String) = listOf(
-        "https://raw.githubusercontent.com/$REPO/$BRANCH/Countries/$file.txt",
-        "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/Countries/$file.txt",
-        "https://fastly.jsdelivr.net/gh/$REPO@$BRANCH/Countries/$file.txt",
-        "https://gcore.jsdelivr.net/gh/$REPO@$BRANCH/Countries/$file.txt")
+    // ───── هاب 0xRadikal: فهرست/پروتکل/قالب/آینه (همان تنظیمات ویندوز) ─────
+    /** فهرست‌های هاب؛ «country» پیش‌فرض است (رفتار قبلی: Countries/<File>.txt + کشور انتخابی). */
+    val LISTS = arrayOf(
+        Opt("country", "کشوری (پیش‌فرض)", "فهرست کشور انتخاب‌شده از پوشهٔ Countries؛ خودکار = همهٔ کشورها"),
+        Opt("verified", "تأییدشده (verified)", "کانفیگ‌های بررسی‌شدهٔ هاب"),
+        Opt("fast", "سریع (fast)", "سریع‌ترین کانفیگ‌های هاب"),
+        Opt("secure", "امن (secure)", "کانفیگ‌های امن‌تر هاب"),
+        Opt("iran", "ایران (iran)", "خروجی ایران؛ برای سایت‌های ایرانی، نه رفع تحریم"),
+        Opt("meta", "متا / Muse ‏(meta)", "کانفیگ‌های مناسب Muse و متا"),
+        Opt("google", "گوگل (google)", "کانفیگ‌های مناسب سرویس‌های گوگل"),
+        Opt("all", "همه (all)", "همهٔ کانفیگ‌های هاب"),
+        Opt("heavy", "سنگین (heavy)", "فهرست بزرگ هاب؛ دریافت و اسکن کندتر"),
+        Opt("light", "سبک (light)", "فهرست کوچک و سریع هاب"),
+        Opt("top100", "صد برتر (top100)", "صد کانفیگ برتر هاب"))
+    val PROTOCOLS = arrayOf(
+        Opt("all", "همهٔ پروتکل‌ها", "VLESS و VMess و Trojan و Shadowsocks با هم"),
+        Opt("vless", "VLESS", "فقط VLESS (فایل protocols/vless هم گرفته می‌شود)"),
+        Opt("vmess", "VMess", "فقط VMess (فایل protocols/vmess هم گرفته می‌شود)"),
+        Opt("trojan", "Trojan", "فقط Trojan (فایل protocols/trojan هم گرفته می‌شود)"),
+        Opt("shadowsocks", "Shadowsocks", "فقط Shadowsocks (فایل protocols/shadowsocks هم گرفته می‌شود)"),
+        Opt("hysteria2", "Hysteria2 (پشتیبانی نمی‌شود)", "موتور فعلی این پروتکل را نمی‌خواند؛ انتخابش خطای صریح می‌دهد"),
+        Opt("socks", "SOCKS (پشتیبانی نمی‌شود)", "موتور فعلی این پروتکل را نمی‌خواند؛ انتخابش خطای صریح می‌دهد"))
+    val FORMATS = arrayOf(
+        Opt("plain", "متن ساده (plain)", "هر خط یک لینک کانفیگ"),
+        Opt("base64", "Base64", "همان فهرست با قالب base64 (top100 فقط متن ساده دارد)"))
+    val MIRRORS = arrayOf(
+        Opt("auto", "خودکار (پیشنهادی)", "raw گیت‌هاب و آینه‌های jsDelivr با هم مسابقه می‌دهند"),
+        Opt("raw", "فقط raw گیت‌هاب", "فقط raw.githubusercontent.com"),
+        Opt("jsdelivr", "فقط jsDelivr", "فقط آینه‌های jsDelivr (raw در ایران اغلب فیلتر است)"))
+
+    fun listId(saved: String?): String =
+        LISTS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "country"
+    fun protocolId(saved: String?): String =
+        PROTOCOLS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "all"
+    fun formatId(saved: String?): String =
+        FORMATS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "plain"
+    fun mirrorId(saved: String?): String =
+        MIRRORS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "auto"
+
+    /** پروتکل خواندنی با پارسر فعلی؟ hysteria2/socks صادقانه پشتیبانی نمی‌شوند (نه فیلتر ساختگی). */
+    fun protocolSupported(protocol: String?): Boolean =
+        protocolId(protocol) in listOf("all", "vless", "vmess", "trojan", "shadowsocks")
+
+    /** تنظیمات هاب خوانده‌شده از prefs (کلیدهای free.* ویندوز) با پیش‌فرض‌های امن. */
+    data class HubSettings(val list: String = "country", val protocol: String = "all",
+                           val format: String = "plain", val mirror: String = "auto",
+                           val country: String = "") {
+        val supported: Boolean get() = protocolSupported(protocol)
+    }
+    fun hubSettings(list: String?, protocol: String?, format: String?, mirror: String?, countrySaved: String?) =
+        HubSettings(listId(list), protocolId(protocol), formatId(format), mirrorId(mirror), country(countrySaved))
+
+    /** مسیر فایل یک فهرست هاب در مخزن؛ null = فهرست کشوری (Countries/) است. top100 قالب base64 ندارد. */
+    fun hubPath(list: String?, format: String?): String? = when (val l = listId(list)) {
+        "country" -> null
+        "top100" -> "top100.txt"
+        else -> "$l/" + if (formatId(format) == "base64") "configs_base64.txt" else "configs.txt"
+    }
+    /** مسیر فایل پروتکل هاب؛ null = همهٔ پروتکل‌ها (فایل جدا لازم نیست). */
+    fun protocolPath(protocol: String?, format: String?): String? {
+        val p = protocolId(protocol)
+        if (p == "all") return null
+        return "protocols/$p" + if (formatId(format) == "base64") "_base64.txt" else ".txt"
+    }
+    fun countryPath(file: String) = "Countries/$file.txt"
+
+    /** نشانی‌های یک مسیر مخزن با آینهٔ انتخابی: auto = raw بعد jsDelivrها؛ raw/jsdelivr فقط همان‌ها. */
+    fun urlsForPath(path: String, mirror: String?): List<String> {
+        val raw = listOf("https://raw.githubusercontent.com/$REPO/$BRANCH/$path")
+        val cdn = listOf(
+            "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/$path",
+            "https://fastly.jsdelivr.net/gh/$REPO@$BRANCH/$path",
+            "https://gcore.jsdelivr.net/gh/$REPO@$BRANCH/$path")
+        return when (mirrorId(mirror)) { "raw" -> raw; "jsdelivr" -> cdn; else -> raw + cdn }
+    }
+
+    /** نشانی‌های دانلود یک فایل کشوری به ترتیب: raw GitHub، بعد آینه‌های jsDelivr (raw در ایران اغلب فیلتر است). */
+    fun urls(file: String) = urlsForPath(countryPath(file), "auto")
+
+    /** یک منبع دریافت: شناسهٔ کش، مسیر مخزن و نشانی‌های آینه. */
+    data class HubSource(val id: String, val path: String, val urls: List<String>)
+    private fun hubSource(id: String, path: String, mirror: String) =
+        HubSource(id, path, urlsForPath(path, mirror))
+
+    /**
+     * منابع یک تنظیم هاب: کشوری = فایل(های) Countries؛ هاب = یک فایل فهرست؛
+     * پروتکل خاص (!= all) همیشه فایل protocols/<p> را هم اضافه می‌کند تا فیلتر گرسنه نماند.
+     */
+    fun sourcesFor(s: HubSettings): List<HubSource> {
+        val out = ArrayList<HubSource>()
+        val hub = hubPath(s.list, s.format)
+        if (hub == null) for (f in filesFor(s.country)) out.add(hubSource(f, countryPath(f), s.mirror))
+        else out.add(hubSource("hub-${s.list}-${s.format}", hub, s.mirror))
+        protocolPath(s.protocol, s.format)?.let {
+            out.add(hubSource("hub-protocol-${s.protocol}-${s.format}", it, s.mirror)) }
+        return out
+    }
+
+    /**
+     * منابع «هوشمند AI» به ترتیب اولویت meta > google > secure > verified (فایل پروتکل جدا
+     * اضافه نمی‌شود تا چرخش اول داخل فهرست‌های AI بماند؛ پروتکل فقط روی لینک‌ها فیلتر می‌شود).
+     */
+    fun smartAiSources(format: String?, mirror: String?): List<HubSource> =
+        SmartAiPlan.SOURCES.map { l ->
+            hubSource("hub-$l-${formatId(format)}", hubPath(l, format)!!, mirrorId(mirror)) }
+
+    /** فیلتر پروتکل روی لینک‌های خوانده‌شده؛ پروتکل پشتیبانی‌نشده صادقانه خالی برمی‌گرداند. */
+    fun filterProtocol(links: List<Link>, protocol: String?): List<Link> {
+        val p = protocolId(protocol)
+        return when {
+            p == "all" -> links
+            !protocolSupported(p) -> emptyList()
+            else -> links.filter { it.proto == p }
+        }
+    }
+
+    /** کشور از نام کانفیگ: پرچم ایموجی یا کد دوحرفی بزرگ در نام؛ "" = نامعلوم. */
+    fun nameCountry(name: String?): String {
+        val n = name ?: ""
+        var i = 0
+        while (i + 1 < n.length) {
+            val a = n.codePointAt(i); val b = n.codePointAt(i + Character.charCount(a))
+            if (a in 0x1F1E6..0x1F1FF && b in 0x1F1E6..0x1F1FF)
+                return "" + ('A' + (a - 0x1F1E6)) + ('A' + (b - 0x1F1E6))
+            i += Character.charCount(a)
+        }
+        for (tok in n.uppercase().split(Regex("[^A-Z]+")))
+            if (tok.length == 2 && COUNTRIES.any { it.code == tok }) return tok
+        return ""
+    }
+
+    /**
+     * نمونه‌برداری مساوی فهرست هاب: گروه‌بندی بر اساس پروتکل + کشورِ نام، بعد نوبت‌گردان
+     * بین گروه‌ها (مثل کشورها) تا پروتکل/کشور پرتعدادِ اول فایل همهٔ استخر را نگیرد.
+     */
+    fun groupedInterleave(links: List<Link>, cap: Int = POOL_CAP): List<Link> {
+        val groups = LinkedHashMap<String, MutableList<Link>>()
+        for (l in links) groups.getOrPut(l.proto + "|" + nameCountry(l.name)) { ArrayList() }.add(l)
+        return interleave(groups.values.toList(), cap)
+    }
+
+    /**
+     * نمونه‌برداری وزنی بین منابع (هوشمند AI: meta > google > secure > verified):
+     * هر دور از هر منبع به اندازهٔ وزنش برداشته می‌شود؛ حذف تکراری کلید+host:port بین منابع.
+     */
+    fun weightedInterleave(lists: List<List<Link>>, weights: List<Int>, cap: Int = POOL_CAP): List<Link> {
+        if (cap <= 0) return emptyList()
+        val idx = IntArray(lists.size)
+        val seen = HashSet<String>(); val seenHostPort = HashSet<String>()
+        val out = ArrayList<Link>(minOf(cap, lists.sumOf { it.size }))
+        while (out.size < cap) {
+            var any = false
+            for (s in lists.indices) {
+                var take = maxOf(1, weights.getOrElse(s) { 1 })
+                while (take > 0 && idx[s] < lists[s].size && out.size < cap) {
+                    val l = lists[s][idx[s]++]; any = true; take--
+                    if (seen.add(l.key) && seenHostPort.add(l.host.lowercase() + ":" + l.port)) out.add(l)
+                }
+            }
+            if (!any) break
+        }
+        return out
+    }
+
+    /** عنوان فارسی تنظیم هاب برای لاگ/صفحه. */
+    fun hubTitle(s: HubSettings): String {
+        val base = if (s.list == "country") title(s.country)
+            else LISTS.first { it.id == s.list }.title
+        return base + if (s.protocol == "all") "" else " • ${s.protocol}"
+    }
+
+    /** خروجی قابل قبول برای تنظیم هاب: فهرست iran خروجی ایران می‌خواهد؛ کشوری همان قانون قبلی؛ بقیه غیرایرانی. */
+    fun exitOkFor(s: HubSettings, loc: String?): Boolean {
+        val l = (loc ?: "").trim().uppercase()
+        if (s.list == "iran") return l == "IR"
+        return if (s.list == "country") exitOk(s.country, l) else exitOk("", l)
+    }
 
     fun title(code: String?): String {
         val c = country(code)
