@@ -379,7 +379,9 @@ class MainActivity : Activity() {
         Mode.Ghost -> ModeUiPlan.accountLine("Ghostunnel", GhostNet.signedIn(this), ghostQuota)
         Mode.Veilora -> ModeUiPlan.accountLine("Veilora", VeiloraNet.hasLink(this), veiloraQuota ?: VeiloraNet.savedQuota(this))
         else -> ModeUiPlan.sourceFor(m)?.let { s ->
-            val cs = WgStore.configs(this, s); ModeUiPlan.importSummary(cs.size, cs.map { it.country })
+            val cs = WgStore.configs(this, s)
+            ModeUiPlan.importSummary(cs.size, cs.map { it.country }) +
+                (WgStore.ovpnCount(this, s).takeIf { it > 0 }?.let { " + $it کانفیگ OpenVPN" } ?: "")
         } ?: ""
     }
 

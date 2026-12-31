@@ -151,7 +151,7 @@ internal sealed class OrbitView : Control
 			}
 			// bottom vignette for the stats bar
 			var vb = new Rectangle(0, ClientSize.Height * 3 / 4, ClientSize.Width, ClientSize.Height / 4 + 1);
-			using var vg = new LinearGradientBrush(vb, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(170, 0, 0, 0), 90f);
+			using var vg = new LinearGradientBrush(vb, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(105, 0, 0, 0), 90f);
 			g.FillRectangle(vg, vb);
 		}
 		// frosted bar: a 1/8-size copy scaled back up is a cheap blur, built once per resize (never per frame)
@@ -166,7 +166,7 @@ internal sealed class OrbitView : Control
 			using var path = Theme.Round(new Rectangle(0, 0, rBar.Width - 1, rBar.Height - 1), 26);
 			g.SmoothingMode = SmoothingMode.AntiAlias; g.SetClip(path);
 			g.DrawImage(small, new Rectangle(0, 0, rBar.Width, rBar.Height));
-			using var tint = new SolidBrush(Color.FromArgb(140, 12, 10, 8)); g.FillPath(tint, path);
+			using var tint = new SolidBrush(Color.FromArgb(100, 12, 10, 8)); g.FillPath(tint, path);
 			g.ResetClip(); using var pen = new Pen(Color.FromArgb(90, Gold), 1.5f); g.DrawPath(pen, path);
 		}
 	}
@@ -196,7 +196,7 @@ internal sealed class OrbitView : Control
 			rad[i] = OrbitMath.PlanetRadius(cs, OrbitMath.Front(orbit, pts[i]), i == act);
 		}
 		// thin orbit line
-		using (var op = new Pen(Color.FromArgb(70, Gold), 1f)) g.DrawEllipse(op, orbit);
+		using (var op = new Pen(Color.FromArgb(40, Gold), 1f)) g.DrawEllipse(op, orbit);
 		// back planets, sun, front planets
 		for (int pass = 0; pass < 2; pass++)
 		{
@@ -206,7 +206,7 @@ internal sealed class OrbitView : Control
 		DrawHeader(g, cs);
 		DrawBar(g);
 		// log tab (left edge)
-		rLog = new Rectangle(24, cs.Height / 2 - 30, 96, 52);
+		rLog = new Rectangle(18, cs.Height / 2 - 20, 70, 40);
 		using (var p = Theme.Round(rLog, 18)) { using var b = new SolidBrush(Color.FromArgb(150, 12, 10, 8)); g.FillPath(b, p); using var pen = new Pen(Color.FromArgb(90, Gold), 1.2f); g.DrawPath(pen, p); }
 		Text_(g, "گزارش", Theme.F(11f, FontStyle.Bold), Gold2, rLog);
 	}
