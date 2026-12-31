@@ -505,7 +505,7 @@ namespace Rah
 			string gnet = Src(root, "src/app/Rah/GhostNet.cs");
 			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*(apiUp|uplinkPort)\\b").Count == 3 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
 				&& gnet.Contains("int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);")
-				&& gnet.Contains("RaceApiUplinkAsync(apiUp, log, ct)") && gnet.Contains("Task.WhenAny(directTask, uplinkTask)") && !gnet.Contains("TransportUnsupported")
+				&& gnet.Contains("RaceApiUplinkAsync(apiUp, log, ct)") && gnet.Contains("apiUp = raceUp;") && gnet.Contains("Task.WhenAny(directTask, uplinkTask)") && !gnet.Contains("TransportUnsupported")
 				&& gnet.Contains("CallAsync(\"POST\", \"/v1/tunnels\", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, bct)") && gnet.Contains("var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);")
 				&& gnet.Contains("var tok = await FreshAsync(apiUp, ct);")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
