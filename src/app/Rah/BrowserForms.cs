@@ -345,6 +345,7 @@ internal sealed class BrowserWindowForm : Form
 		async Task<T> Within<T>(Task<T> t, int ms)
 		{ var done = await Task.WhenAny(t, Task.Delay(Math.Max(1, Cap(ms)))); return done == t ? await t : default(T); }
 
+		async Task<bool> Ensure(WebView2 w, CoreWebView2Environment e) { await w.EnsureCoreWebView2Async(e); return true; }
 		var leak = new BrowserPlan.BrowserLeakFacts { BaselineIp = baselineIp };
 		string identity = BrowserStore.IdentityPath(profile);
 		Directory.CreateDirectory(identity);
@@ -358,7 +359,7 @@ internal sealed class BrowserWindowForm : Form
 				Path.Combine(identity, "leaktest"),
 				new CoreWebView2EnvironmentOptions(BrowserPlan.WebView2Args(deadPort))), 30000);
 			if (deadEnv == null) { Controls.Remove(dead); return leak; } // deadline spent: leak gate unproven, stays closed
-			if (!await Within((async () => { await dead.EnsureCoreWebView2Async(deadEnv); return true; })(), 30000))
+			if (!await Within(Ensure(dead, deadEnv), 30000))
 			{ Controls.Remove(dead); return leak; }
 			bool? ok = Cap(12000) == 0 ? null : await NavigateAndWait(dead.CoreWebView2, "https://www.cloudflare.com/cdn-cgi/trace", Cap(12000));
 			leak.DeadProxyFailed = ok != true;
@@ -376,7 +377,7 @@ internal sealed class BrowserWindowForm : Form
 			new CoreWebView2EnvironmentOptions(BrowserPlan.WebView2Args(port))
 			{ Language = fp.Language.Split(',')[0].Trim() }), 30000);
 		if (env == null) return leak;
-		if (!await Within((async () => { await web.EnsureCoreWebView2Async(env); return true; })(), 30000)) return leak;
+		if (!await Within(Ensure(web, env), 30000)) return leak;
 		var cw = web.CoreWebView2;
 		cw.Settings.UserAgent = fp.UserAgent;
 		cw.Settings.AreDevToolsEnabled = false;

@@ -78,7 +78,7 @@ class PlanTest {
         assertFalse(Plan.prefersForeign(Mode.Hybrid, "race"))
         // cf-cache: Windows BpbWarpScan.NetKey sanitising, default when unknown
         assertEquals("wlan0", Plan.cfNetKey("wlan0"))
-        assertEquals("rmnet-data0", Plan.cfNetKey("rmnet_data0!"))
+        assertEquals("rmnetdata0", Plan.cfNetKey("rmnet_data0!")) // Windows NetKey drops _ and !
         assertEquals("default", Plan.cfNetKey(null)); assertEquals("default", Plan.cfNetKey(""))
         assertEquals("default", Plan.cfNetKey("!!!"))
         assertEquals(64, Plan.cfNetKey("a".repeat(100)).length)
@@ -579,7 +579,7 @@ class PlanTest {
             ?: java.io.File("app/src/main/java/com/rahvpn/app/Engines.kt")).readText()
         assertTrue(src.contains("arm(); val n = i.read(b)"))
         assertTrue(src.contains("if (direct && chainUp != null)"))
-        assertTrue(src.contains("maxOf(left, 10)"))
+        assertTrue(src.contains("Plan.finalStageSec(Plan.runDeadlineSec(spec)")) // debug5c: floor inside finalStageSec
         assertTrue(src.contains("Err.note(Err.RaceFailed"))
         assertFalse(src.contains("why = e.message"))
     }
