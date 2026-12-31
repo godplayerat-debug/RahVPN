@@ -237,18 +237,17 @@ class WgConfigPlanTest {
         assertTrue(out.contains("\"address\":[\"10.64.0.2/32\"]"))
         assertTrue(out.contains("\"publicKey\":\"$pub\"")); assertTrue(out.contains("\"preSharedKey\":\"$psk\""))
         assertTrue(out.contains("\"endpoint\":\"de-fra-001.example.net:51820\""))
-        assertTrue(out.contains("\"keepAlive\":25")); assertTrue(out.contains("\"mtu\":1280"))   // default MTU
+        assertTrue(out.contains("\"keepAlive\":8")) // jitter floor; assertTrue(out.contains("\"mtu\":1280"))   // default MTU
         assertTrue(out.contains("\"noKernelTun\":true"))
         // no preshared key / explicit MTU / no keepalive in the config
         val plain = ok(conf(extraIface = "MTU = 1420").replace("PersistentKeepalive = 25", ""), name = "DE")
         val plainOut = WgConfigPlan.xrayOutbound(plain, "wg")!!
         assertFalse(plainOut.contains("preSharedKey")); assertTrue(plainOut.contains("\"mtu\":1420"))
-        assertTrue(plainOut.contains("\"keepAlive\":25"))
-        // field1: keepalive floor 15 — provider 0 cannot let the NAT mapping die in 10-40 min
-        assertEquals(15, WgConfigPlan.keepAlive(0)); assertEquals(15, WgConfigPlan.keepAlive(5))
-        assertEquals(25, WgConfigPlan.keepAlive(25)); assertEquals(25, WgConfigPlan.keepAlive(null))
+        assertTrue(plainOut.contains("\"keepAlive\":8"))
+        // stability: default jitter 8-12, engine fixed floor 8; manual fixed 1 allowed
+        assertEquals(8, WgConfigPlan.keepAlive(0)); assertEquals(1, WgConfigPlan.keepAlive(25, 1))
         val zero = ok(conf().replace("PersistentKeepalive = 25", "PersistentKeepalive = 0"), name = "DE")
-        assertTrue(WgConfigPlan.xrayOutbound(zero, "wg")!!.contains("\"keepAlive\":15"))
+        assertTrue(WgConfigPlan.xrayOutbound(zero, "wg")!!.contains("\"keepAlive\":8"))
         // dialed through the intermediate method's SOCKS port
         val via = WgConfigPlan.xrayOutbound(c, "windscribe", uplinkPort = 10890)!!
         assertTrue(via.startsWith("{\"proxySettings\":{\"tag\":\"uplink\",\"transportLayer\":true},\"protocol\":\"wireguard\""))

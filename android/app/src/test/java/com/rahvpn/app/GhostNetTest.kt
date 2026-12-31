@@ -233,7 +233,7 @@ class GhostNetTest {
         assertTrue(o, o.contains(""""address":["10.7.0.2/32"]"""))
         assertTrue(o, o.contains(""""publicKey":"PEERPUB=""""))
         assertTrue(o, o.contains(""""endpoint":"198.51.100.9:51820""""))
-        assertTrue(o, o.contains(""""keepAlive":21""")); assertTrue(o, o.contains(""""mtu":1280"""))
+        assertTrue(o, o.contains(""""keepAlive":8""")); assertTrue(o, o.contains(""""mtu":1280"""))
         assertNull(GhostNet.wireGuardOutbound(wgJson, null))       // no on-device key, no outbound
         assertNull(GhostNet.wireGuardOutbound(wgJson, ""))
         assertNull(GhostNet.wireGuardOutbound("""{"config":{"interface":{"address":"10.0.0.2/32"},"peer":{"public_key":"k"}}}""", "p"))

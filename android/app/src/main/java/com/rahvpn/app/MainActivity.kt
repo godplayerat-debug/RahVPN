@@ -308,6 +308,38 @@ class MainActivity : Activity() {
             val hint = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
             settingHints.add(m to hint)
         }
+
+        // MLM stability settings (main settings, all methods/routes): tap cycles the option
+        fun cycleRow(title: String, hint: () -> String, onTap: () -> Unit) {
+            var h: TextView? = null
+            row(title, hint()) { onTap(); h?.text = hint() }
+            h = ((col.getChildAt(col.childCount - 1) as LinearLayout).getChildAt(1) as TextView).apply { setTextColor(Portal.LILAC) }
+        }
+        cycleRow("حالت اسکن", { val m = StabilityPlan.scan(App.stabilityScan(this)); m.title + " — " + m.hint }) {
+            val ids = StabilityPlan.SCAN_MODES.map { it.id }; val next = ids[(ids.indexOf(App.stabilityScan(this)) + 1) % ids.size]
+            App.prefs(this).edit().putString("stability.scan", next).apply(); State.log("حالت اسکن: " + StabilityPlan.scan(next).title + " (از اتصال بعدی)")
+        }
+        cycleRow("پروفایل مبهم‌سازی", { val o = StabilityPlan.obf(App.stabilityObf(this)); o.title + " — " + o.hint }) {
+            val ids = StabilityPlan.OBFUSCATIONS.map { it.id }; val next = ids[(ids.indexOf(App.stabilityObf(this)) + 1) % ids.size]
+            App.prefs(this).edit().putString("stability.obf", next).apply(); State.log("پروفایل مبهم‌سازی: " + StabilityPlan.obf(next).title + " (از اتصال بعدی)")
+        }
+        cycleRow("تلاش خودکار با پروفایل‌های دیگر", { if (App.stabilityRetry(this)) "روشن" else "خاموش" }) {
+            App.prefs(this).edit().putBoolean("stability.retry", !App.stabilityRetry(this)).apply()
+        }
+        cycleRow("Keepalive", { if (!App.keepaliveOn(this)) "خاموش" else "روشن — از ${App.keepaliveFrom(this)} تا ${App.keepaliveTo(this)} ثانیه" + if (App.keepaliveFrom(this) == App.keepaliveTo(this)) " (ثابت)" else " (تصادفی)" }) {
+            val fromBox = android.widget.EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(App.keepaliveFrom(this@MainActivity).toString()); hint = "از (ثانیه)" }
+            val toBox = android.widget.EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(App.keepaliveTo(this@MainActivity).toString()); hint = "تا (ثانیه)" }
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(fromBox); addView(toBox) }
+            android.app.AlertDialog.Builder(this).setTitle("Keepalive — برابر = ثابت؛ پیش‌فرض ۸ تا ۱۲").setView(box)
+                .setPositiveButton("ذخیره") { _, _ ->
+                    val from = fromBox.text.toString().toIntOrNull() ?: -1
+                    val to = toBox.text.toString().toIntOrNull() ?: -1
+                    if (!StabilityPlan.validRange(from, to)) State.log("Keepalive: «از» باید کمتر یا برابر «تا» باشد")
+                    else { App.prefs(this).edit().putBoolean("stability.keepalive", true).putInt("stability.keepaliveFrom", from).putInt("stability.keepaliveTo", to).apply()
+                        State.log("Keepalive: از $from تا $to ثانیه (از اتصال بعدی)") }
+                }.setNegativeButton("خاموش کردن") { _, _ -> App.prefs(this).edit().putBoolean("stability.keepalive", false).apply() }
+                .setNeutralButton("لغو", null).show()
+        }
         row("مرورگرها", "هر مرورگر هویت، امضا و روش خارجی قفل‌شدهٔ خودش را دارد") {
             startActivity(Intent(this, BrowserActivity::class.java))
         }

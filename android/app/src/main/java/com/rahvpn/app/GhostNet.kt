@@ -677,7 +677,7 @@ object GhostNet {
         val host = ep.substring(0, ci).trim('[', ']')
         return "{\"protocol\":\"wireguard\",\"tag\":\"ghost\",\"settings\":{\"secretKey\":" + j(privateKey) +
             ",\"address\":[" + j(addr) + "],\"peers\":[{\"publicKey\":" + j(pub) + ",\"endpoint\":" +
-            j(host + ":" + port) + ",\"keepAlive\":21}],\"mtu\":1280}}"
+            j(host + ":" + port) + ",\"keepAlive\":8}],\"mtu\":1280}}"
     }
 
     /**

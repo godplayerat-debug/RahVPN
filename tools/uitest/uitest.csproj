@@ -25,5 +25,5 @@
     <EmbeddedResource Include="../../src/app/flags/*.png" LogicalName="Rah.flag.%(Filename)" />
     <EmbeddedResource Include="../../src/app/Vazirmatn-Regular.ttf" LogicalName="Rah.Vazirmatn-Regular.ttf" />
     <EmbeddedResource Include="../../src/app/Vazirmatn-Bold.ttf" LogicalName="Rah.Vazirmatn-Bold.ttf" />
-  </ItemGroup>
+  <Compile Include="../../src/app/Rah/StabilityPlan.cs" /></ItemGroup>
 </Project>

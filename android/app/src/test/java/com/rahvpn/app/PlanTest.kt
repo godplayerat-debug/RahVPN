@@ -9,6 +9,26 @@ import org.junit.Test
 class PlanTest {
     private fun names(m: Mode, v6: Boolean = false, o: MethodOpts = MethodOpts()) = Plan.specs(m, v6, null, o).map { it.name }
 
+    @Test fun stabilitySettings() {
+        assertEquals("thorough", StabilityPlan.DEFAULT_SCAN)
+        assertEquals("aggressive", StabilityPlan.DEFAULT_OBFUSCATION)
+        assertTrue(StabilityPlan.scalePool(100, "turbo") < StabilityPlan.scalePool(100, "balanced"))
+        assertTrue(StabilityPlan.scalePool(100, "thorough") > StabilityPlan.scalePool(100, "balanced"))
+        assertTrue(StabilityPlan.scan("ironclad").requireRealData)
+        assertEquals(0, StabilityPlan.obf("off").junkPackets)
+        assertTrue(StabilityPlan.obf("aggressive").junkPackets > StabilityPlan.obf("balanced").junkPackets)
+        assertEquals(listOf("light"), StabilityPlan.retryOrder("light", false))
+        assertEquals(4, StabilityPlan.retryOrder("light", true).size)
+        // keepalive از/تا: default 8..12 random, equal = fixed, 1 allowed
+        assertEquals(8.0, StabilityPlan.jitterSeconds({ 0.0 }, 8, 12), 0.001)
+        assertEquals(10.0, StabilityPlan.jitterSeconds({ 0.5 }, 8, 12), 0.001)
+        assertTrue(StabilityPlan.jitterSeconds({ 0.999999 }, 8, 12) < 12.01)
+        assertEquals(1.0, StabilityPlan.jitterSeconds({ 0.9 }, 1, 1), 0.001)
+        assertTrue(StabilityPlan.validRange(1, 1)); assertFalse(StabilityPlan.validRange(12, 8))
+        assertEquals(8, StabilityPlan.engineFixedSeconds(true, 8, 12))
+        assertEquals(0, StabilityPlan.engineFixedSeconds(false, 8, 12))
+    }
+
     @Test fun escalationLadder() {
         assertEquals(Escalation.Stage.RestartOnce, Escalation.next(0, false))
         assertEquals(Escalation.Stage.FreshRace, Escalation.next(0, true))   // expired creds: no same-config restart

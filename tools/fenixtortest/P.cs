@@ -895,9 +895,9 @@ namespace Rah
 				Ok("wg ranked: Iranian exits and expired configs out", !WgConfig.Ranked(all, "", nowSec: 1000).Contains(ir) && !WgConfig.Ranked(all, "", nowSec: 1000).Contains(old) && WgConfig.Ranked(all, "", nowSec: 0).Contains(old));
 				Ok("wg ranked: measured first (fastest), unmeasured keep order", WgConfig.Ranked(all, "FAST", new Dictionary<string, int> { [de2.Id] = 40, [nl.Id] = 90 }, 1000).Take(3).SequenceEqual(new[] { de2, nl, de }));
 				Ok("field1 wg keepalive floor 15: provider 0/tiny cannot let the NAT mapping die; 25 kept, absent = default",
-					WgConfig.KeepAlive(0) == 15 && WgConfig.KeepAlive(5) == 15 && WgConfig.KeepAlive(25) == 25
-					&& WgConfig.KeepAlive(null) == WgConfig.DefaultKeepAlive
-					&& WgConfig.XrayOutbound(WgConfig.Parse(pr.Replace("PersistentKeepalive = 25", "PersistentKeepalive = 0"), Pv).Config, "wg").Contains("\"keepAlive\":15"));
+					WgConfig.KeepAlive(0) == 8 && WgConfig.KeepAlive(25) == 8
+					&& WgConfig.KeepAlive(null) == 8
+					&& WgConfig.XrayOutbound(WgConfig.Parse(pr.Replace("PersistentKeepalive = 25", "PersistentKeepalive = 0"), Pv).Config, "wg").Contains("\"keepAlive\":8"));
 				Ok("field1 fenix country list refresh age is bounded (not one-shot per run)", FenixPlan.CountriesFreshMin == 10);
 				Ok("wg countries: present ones, sorted, never IR", WgConfig.Countries(all).SequenceEqual(new[] { "DE", "FR", "NL" }));
 				Ok("wg config id: stable 16 hex, no key inside", de.Id.Length == 16 && de.Id == C("DE", 10).Id && de.Id != de2.Id && !WgConfig.Summary(de).Contains(priv) && WgConfig.Summary(de).Contains("DE fra-374-wg.whiskergalaxy.com:443"));

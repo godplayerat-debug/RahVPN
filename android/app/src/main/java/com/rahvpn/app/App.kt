@@ -108,6 +108,15 @@ class App : Application() {
 
     companion object {
         fun prefs(c: Context) = c.getSharedPreferences("rah", Context.MODE_PRIVATE)
+        // MLM stability settings (main settings, all methods/routes)
+        fun stabilityScan(c: Context) = StabilityPlan.scan(try { prefs(c).getString("stability.scan", null) } catch (_: Exception) { null }).id
+        fun stabilityObf(c: Context) = StabilityPlan.obf(try { prefs(c).getString("stability.obf", null) } catch (_: Exception) { null }).id
+        fun stabilityRetry(c: Context) = prefs(c).getBoolean("stability.retry", true)
+        fun keepaliveOn(c: Context) = prefs(c).getBoolean("stability.keepalive", true)
+        fun keepaliveFrom(c: Context) = StabilityPlan.clampFixed(prefs(c).getInt("stability.keepaliveFrom", StabilityPlan.JITTER_MIN_SEC))
+        fun keepaliveTo(c: Context) = StabilityPlan.clampFixed(prefs(c).getInt("stability.keepaliveTo", StabilityPlan.JITTER_MAX_SEC))
+        fun keepaliveJitter(c: Context) = keepaliveFrom(c) < keepaliveTo(c)
+        fun engineKeepalive(c: Context) = StabilityPlan.engineFixedSeconds(keepaliveOn(c), keepaliveFrom(c), keepaliveTo(c))
         /** Stored mode index, migrated once from the pre-Outline-removal numbering (Plan.migrateModeIndex; old Outline -> Auto). */
         fun savedMode(c: Context): Int {
             val p = prefs(c)

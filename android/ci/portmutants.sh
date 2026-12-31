@@ -281,7 +281,10 @@ mut watchdog-flap-window-off "$P" 's/const val WINDOW_FAILS = 9/const val WINDOW
 mut watchdog-probe-timeout-fixed "$P" 's/minOf(15000, maxOf(4000, 5 \* rttMs + 1000))/4000/' 'else 4000' PlanTest
 mut watchdog-reconnect-quick-same-endpoint android/app/src/main/java/com/rahvpn/app/RahVpnService.kt 's/Candidate.freshScan = true   \/\/ axis4/Candidate.freshScan = false   \/\/ axis4/' 'Candidate.freshScan = false   // axis4' PlanTest
 mut splitproxy-alive-socket-only android/app/src/main/java/com/rahvpn/app/Split.kt 's/acceptThread?.isAlive == true/true/' 'alive: Boolean get() = !closed && !server.isClosed && true' SplitTest
-mut wg-keepalive-zero-kept "$W" 's/fun keepAlive(sec: Int?): Int = maxOf(MIN_KEEPALIVE, sec ?: DEFAULT_KEEPALIVE)/fun keepAlive(sec: Int?): Int = sec ?: DEFAULT_KEEPALIVE/' 'fun keepAlive(sec: Int?): Int = sec' WgConfigPlanTest
+mut wg-keepalive-zero-kept "$W" 's/fun keepAlive(sec: Int?): Int = StabilityPlan.engineFixedSeconds(true, StabilityPlan.JITTER_MIN_SEC, StabilityPlan.JITTER_MAX_SEC)/fun keepAlive(sec: Int?): Int = sec ?: DEFAULT_KEEPALIVE/' 'fun keepAlive(sec: Int?): Int = sec' WgConfigPlanTest
+STAB=android/app/src/main/java/com/rahvpn/app/StabilityPlan.kt
+mut stability-jitter-fixed-10 "$STAB" 's/return f + r \* (t - f)/return 10.0/' 'return 10.0' PlanTest
+mut stability-default-scan-turbo "$STAB" 's/const val DEFAULT_SCAN = "thorough"/const val DEFAULT_SCAN = "turbo"/' 'DEFAULT_SCAN = "turbo"' PlanTest
 mut free-global-ratio-1-1 "$FC" 's/repeat(3) { if (out.size < cap) any = take(a, false) || any }/repeat(1) { if (out.size < cap) any = take(a, false) || any }/' 'repeat(1)' FreeConfigPlanTest
 mut free-global-tgparse-wrong "$FC" 's|Surfboardv2ray/TGParse/main/splitted/mixed|Surfboardv2ray/TGParse/main/splitted/vless|' 'splitted/vless' FreeConfigPlanTest
 mut free-list-cap-huge "$FC" 's/const val MAX_LIST_BYTES = 3_000_000/const val MAX_LIST_BYTES = 300_000_000/' 'MAX_LIST_BYTES = 300_000_000' FreeConfigPlanTest

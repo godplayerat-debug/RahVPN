@@ -72,7 +72,7 @@ internal static class EndpointScan
 	}
 
 	/// <summary>بسته‌های آشغال پیش از هر دست‌دهی (مثل aethernoize «balanced»). بدون آن DPI در ایران آغاز WireGuard را می‌اندازد.</summary>
-	internal const int Junk = 2;
+	internal const int Junk = 2; // balanced default; live value from StabilityPlan.Obf(StabilityPlan.CurrentObf)
 	/// <summary>
 	/// 0.11.5-test: نمونهٔ مرحلهٔ ۲ (آزمون تأخیر ده تای اول) با همان آشغال مرحلهٔ ۱. باگ میدانی ۲۰۲۶-۱۲-۱۷: مرحلهٔ ۲ بدون آشغال می‌فرستاد؛
 	/// ۷ تا ۱۲ نشانی در مرحلهٔ ۱ جواب دادند ولی همهٔ نمونه‌های مرحلهٔ ۲ بی‌جواب ماند و قاعدهٔ دوسوم همه را رد کرد («→ هیچ؛ موتور خودش
@@ -160,23 +160,23 @@ internal static class EndpointScan
 			string cc = key.Contains("nat64-") ? key.Substring(key.LastIndexOf('-') + 1) : null;
 			string prefix = cc == null ? null : nat64.FirstOrDefault(x => x.Cc == cc).Prefix;
 			if (cc != null && prefix == null) return;
-			var pool = key == "wg4" ? ScanPlan.WgPoolV4(lv.WgPool, cached, rnd)
-				: key == "masque4" ? ScanPlan.MasquePoolV4(lv.MasquePool, cached, rnd)
-				: wg ? ScanPlan.Nat64WgPool(prefix, lv.Nat64WgPerPrefix, cached, rnd)
-				: ScanPlan.Nat64MasquePool(prefix, lv.Nat64MasquePerPrefix, cached, rnd);
+			var pool = key == "wg4" ? ScanPlan.WgPoolV4(StabilityPlan.ScalePool(lv.WgPool, StabilityPlan.CurrentScan), cached, rnd)
+				: key == "masque4" ? ScanPlan.MasquePoolV4(StabilityPlan.ScalePool(lv.MasquePool, StabilityPlan.CurrentScan), cached, rnd)
+				: wg ? ScanPlan.Nat64WgPool(prefix, StabilityPlan.ScalePool(lv.Nat64WgPerPrefix, StabilityPlan.CurrentScan), cached, rnd)
+				: ScanPlan.Nat64MasquePool(prefix, StabilityPlan.ScalePool(lv.Nat64MasquePerPrefix, StabilityPlan.CurrentScan), cached, rnd);
 			var sw = Stopwatch.StartNew();
 			// مرحلهٔ ۱: همه هم‌زمان (WireGuard با فاصلهٔ ۳ میلی‌ثانیه تا سرور آغازهای یک کلید را سیل حساب نکند)
 			var s1 = new List<Task<int>>();
 			for (int i = 0; i < pool.Count; i++)
 			{
 				var ep = pool[i];
-				s1.Add(wg ? WgProbeAsync(ep, keys, stage1Ms, cts.Token, Junk) : TcpProbeAsync(ep, stage1Ms, cts.Token));
-				if (wg) { try { await Task.Delay(3, cts.Token).ConfigureAwait(false); } catch { break; } }
+				s1.Add(wg ? WgProbeAsync(ep, keys, stage1Ms, cts.Token, StabilityPlan.Obf(StabilityPlan.CurrentObf).JunkPackets) : TcpProbeAsync(ep, stage1Ms, cts.Token));
+				if (wg) { try { await Task.Delay(StabilityPlan.Scan(StabilityPlan.CurrentScan).ProbeGapMs, cts.Token).ConfigureAwait(false); } catch { break; } }
 			}
 			try { await Task.WhenAll(s1).ConfigureAwait(false); } catch { }
 			var r1 = pool.Take(s1.Count).Select((ep, i) => new KeyValuePair<ScanPlan.Ep, int>(ep, s1[i].Status == TaskStatus.RanToCompletion ? s1[i].Result : -1)).ToList();
 			int ok1 = r1.Count(x => x.Value >= 0);
-			var top = ScanPlan.Top(r1, ScanPlan.TopCount(lv, key));
+			var top = ScanPlan.Top(r1, StabilityPlan.ScaleTop(ScanPlan.TopCount(lv, key), StabilityPlan.CurrentScan));
 			// مرحلهٔ ۲: آزمون تأخیر ده تای اول
 			var samples = top.ToDictionary(e => e, e => new List<int>());
 			if (wg) foreach (var e in top) samples[e].Add(r1.First(x => x.Key.Equals(e)).Value);
@@ -184,7 +184,7 @@ internal static class EndpointScan
 			var s2 = top.Select(async e =>
 			{
 				if (wg)
-					for (int i = 1; i < lv.WgSamples && left() > 150; i++)
+					for (int i = 1; i < lv.WgSamples + StabilityPlan.Scan(StabilityPlan.CurrentScan).ExtraSamples && left() > 150; i++)
 					{
 						try { await Task.Delay(60, cts.Token).ConfigureAwait(false); } catch { return; }
 						samples[e].Add(await WgSampleAsync(e, keys, Math.Min(900, left()), cts.Token).ConfigureAwait(false));

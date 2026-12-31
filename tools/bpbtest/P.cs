@@ -40,10 +40,10 @@ static class P {
 		// ── BPB constants (main.go / network.go / core.go / warp.go v1.1.1) ──
 		Ok("bpb-ports", BpbWarp.Ports.Length == 54 && BpbWarp.Ports[0] == 500 && BpbWarp.Ports.Contains(2408) && BpbWarp.Ports.Contains(4500) && BpbWarp.Ports.Contains(1701) && BpbWarp.Ports.Last() == 8886, string.Join(",", BpbWarp.Ports.Take(5)));
 		Ok("bpb-prefixes", BpbWarp.V4Prefixes.SequenceEqual(new[] { "188.114.96.", "188.114.97.", "188.114.98.", "188.114.99.", "162.159.192.", "162.159.193.", "162.159.195.", "8.34.146.", "8.39.214.", "8.39.204.", "8.6.112.", "8.35.211.", "8.39.125.", "8.47.69." }));
-		Ok("iran-noise (BPB «Warp is totally blocked»: rand 50-100 B, 1-5 ms, ×5)", BpbWarp.NoiseType == "rand" && BpbWarp.NoisePacket == "50-100" && BpbWarp.NoiseDelay == "1-5" && BpbWarp.NoiseCount == 5);
+		Ok("iran-noise (BPB «Warp is totally blocked»: rand 50-100 B, 1-5 ms, ×5)", BpbWarp.NoiseType == "rand" && BpbWarp.NoisePacket == "50-100" && BpbWarp.NoiseDelay == "1-5" && BpbWarp.NoiseCount == 10);
 		Ok("bpb-schedule", BpbWarp.EndpointStaggerMs == 100 && BpbWarp.RetryStaggerMs == 200 && BpbWarp.ProbeTimeoutMs == 2000 && BpbWarp.StartMs(3, 2) == 700);
 		Ok("bpb-real-delay-url", BpbWarp.ProbeHost == "www.gstatic.com" && BpbWarp.ProbePath == "/generate_204");
-		Ok("bpb-wg-params", BpbWarp.Mtu == 1280 && BpbWarp.KeepAlive == 5 && BpbWarp.V4Address == "172.16.0.2/32");
+		Ok("bpb-wg-params", BpbWarp.Mtu == 1280 && BpbWarp.KeepAlive == 8 && BpbWarp.V4Address == "172.16.0.2/32");
 		Ok("bpb-quick-at-30s", BpbWarp.CountFor(ScanLevel.For(30)) == 100 && BpbWarp.CountFor(ScanLevel.For(0)) == 1000 && BpbWarp.CountFor(ScanLevel.For(10)) < 100);
 
 		// ── generateEndpoints ──

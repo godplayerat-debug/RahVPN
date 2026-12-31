@@ -261,7 +261,7 @@ class RahVpnService : VpnService() {
         var idleCycles = 0; var proofFails = 0; var lastRttMs = -1
         val recentOk = ArrayDeque<Boolean>()   // axis4: flap window for Escalation.reconnectStreak
         while (my == gen) {
-            Thread.sleep(5000)
+            Thread.sleep(StabilityPlan.probeIntervalMs(5000, App.keepaliveOn(this) && App.keepaliveJitter(this)) { Math.random() }.toLong())
             // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
             if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
             if (my != gen) return

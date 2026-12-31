@@ -24,7 +24,8 @@ object WgConfigPlan {
     const val DEFAULT_KEEPALIVE = 25
     /** field1 stability: floor — provider keepalive 0 let the NAT mapping die in 10-40 min. */
     const val MIN_KEEPALIVE = 15
-    fun keepAlive(sec: Int?): Int = maxOf(MIN_KEEPALIVE, sec ?: DEFAULT_KEEPALIVE)
+    fun keepAlive(sec: Int?): Int = StabilityPlan.engineFixedSeconds(true, StabilityPlan.JITTER_MIN_SEC, StabilityPlan.JITTER_MAX_SEC) // user setting applied by caller via keepAlive(sec, engineSec)
+    fun keepAlive(sec: Int?, engineSec: Int): Int = engineSec
     /** Country pick values, same as GhostPlan: "" = auto, "FAST" = fastest anywhere, else a country code. */
     const val AUTO_PICK = ""
     const val FASTEST_PICK = "FAST"
@@ -448,14 +449,14 @@ object WgConfigPlan {
      * intermediate method (Psiphon/NAT64/free config) the provider sign-in and config fetch already used, since the
      * endpoint itself may be filtered — via proxySettings, like FreeConfig.Via.
      */
-    fun xrayOutbound(c: Config?, tag: String, uplinkPort: Int = 0): String? {
+    fun xrayOutbound(c: Config?, tag: String, uplinkPort: Int = 0, engineKeepaliveSec: Int = StabilityPlan.JITTER_MIN_SEC): String? {
         if (c == null || c.peers.isEmpty() || !isKey(c.privateKey) || c.addresses.isEmpty()) return null
         if (c.peers.any { !isKey(it.publicKey) || it.endpointPort !in 1..65535 || it.endpointHost.isEmpty() }) return null
         val peers = c.peers.joinToString(",") { p ->
             "{\"publicKey\":" + j(p.publicKey) +
                 (if (p.presharedKey != null) ",\"preSharedKey\":" + j(p.presharedKey) else "") +
                 ",\"endpoint\":" + j(p.endpointHost + ":" + p.endpointPort) +
-                ",\"keepAlive\":" + keepAlive(p.keepAliveSec) + "}"
+                ",\"keepAlive\":" + keepAlive(p.keepAliveSec, engineKeepaliveSec) + "}"
         }
         val outbound = "{\"protocol\":\"wireguard\",\"tag\":" + j(tag) + ",\"settings\":{\"secretKey\":" + j(c.privateKey) +
             ",\"address\":[" + c.addresses.joinToString(",") { j(it) } + "]" +

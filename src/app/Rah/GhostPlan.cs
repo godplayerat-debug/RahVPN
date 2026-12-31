@@ -523,7 +523,7 @@ internal static class GhostPlan
 		string host = ep.Substring(0, ci).Trim('[', ']');
 		return "{\"protocol\":\"wireguard\",\"tag\":\"ghost\",\"settings\":{\"secretKey\":" + J(privateKey)
 			+ ",\"address\":[" + J(addr) + "],\"peers\":[{\"publicKey\":" + J(pub) + ",\"endpoint\":" + J(host + ":" + port)
-			+ ",\"keepAlive\":21}],\"mtu\":1280}}";
+			+ ",\"keepAlive\":" + StabilityPlan.EngineFixedSeconds(StabilityPlan.CurrentKeepaliveOn, StabilityPlan.CurrentKeepaliveFrom, StabilityPlan.CurrentKeepaliveTo) + "}],\"mtu\":1280}}";
 	}
 	/// <summary>
 	/// نشانی IPv4 همتای Ghostunnel (REALITY: config.address؛ WireGuard: config.peer.endpoint) به شکل «x/32» برای

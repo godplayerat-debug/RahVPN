@@ -31,7 +31,7 @@ internal static class WgConfig
 	internal const int DefaultKeepAlive = 25;
 	/// <summary>field1 stability: floor for PersistentKeepalive — a provider config with 0 (or tiny) let the NAT mapping die in 10-40 min; xray keepAlive is floored at 15 s.</summary>
 	internal const int MinKeepAlive = 15;
-	internal static int KeepAlive(int? sec) => Math.Max(MinKeepAlive, sec ?? DefaultKeepAlive);
+	internal static int KeepAlive(int? sec) => StabilityPlan.EngineFixedSeconds(StabilityPlan.CurrentKeepaliveOn, StabilityPlan.CurrentKeepaliveFrom, StabilityPlan.CurrentKeepaliveTo); // user stability setting wins; xray fixed-only, jitter at app probe
 	/// <summary>Country pick values, same as GhostPlan: "" = auto, "FAST" = fastest anywhere, else a country code.</summary>
 	internal const string AutoPick = "", FastestPick = "FAST";
 	/// <summary>Warm backups after the pick (FreeConfig.Backups idea): the engine tries 1 + Backups configs in order.</summary>

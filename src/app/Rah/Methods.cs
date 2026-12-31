@@ -140,6 +140,13 @@ internal static class Methods
 	internal static string VeilPick = "";
 	internal static bool VeilCdn;
 	internal static bool KillSwitch = true;
+	// MLM stability settings (main connection settings, all methods/routes)
+	internal static string StabilityScan { get => StabilityPlan.CurrentScan; set => StabilityPlan.CurrentScan = value; }
+	internal static string StabilityObf { get => StabilityPlan.CurrentObf; set => StabilityPlan.CurrentObf = value; }
+	internal static bool StabilityRetry { get => StabilityPlan.CurrentRetry; set => StabilityPlan.CurrentRetry = value; }
+	internal static bool KeepaliveOn { get => StabilityPlan.CurrentKeepaliveOn; set => StabilityPlan.CurrentKeepaliveOn = value; }
+	internal static int KeepaliveFrom { get => StabilityPlan.CurrentKeepaliveFrom; set => StabilityPlan.CurrentKeepaliveFrom = value; }
+	internal static int KeepaliveTo { get => StabilityPlan.CurrentKeepaliveTo; set => StabilityPlan.CurrentKeepaliveTo = value; }
 	internal static string DirectBranch = "race", DirectStrategy = "auto";
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
@@ -185,6 +192,12 @@ internal static class Methods
 					case VeilPlan.PickKey: VeilPick = VeilPlan.NormalizePick(v); break;
 					case VeilPlan.CdnKey: VeilCdn = v.Trim() == "1"; break;
 					case "kill.switch": KillSwitch = v.Trim() != "0"; break;
+				case "stability.scan": StabilityScan = StabilityPlan.Scan(v.Trim()).Id; break;
+				case "stability.obf": StabilityObf = StabilityPlan.Obf(v.Trim()).Id; break;
+				case "stability.retry": StabilityRetry = v.Trim() != "0"; break;
+				case "stability.keepalive": KeepaliveOn = v.Trim() != "0"; break;
+				case "stability.keepaliveFrom": KeepaliveFrom = int.TryParse(v.Trim(), out int kf) ? StabilityPlan.ClampFixed(kf) : StabilityPlan.JitterMinSec; break;
+				case "stability.keepaliveTo": KeepaliveTo = int.TryParse(v.Trim(), out int kt) ? StabilityPlan.ClampFixed(kt) : StabilityPlan.JitterMaxSec; break;
 					default:
 						// Outline / manual Cloudflare route removed: saved outline.* / cf.* keys are ignored and dropped on the next save
 						if (key.StartsWith("outline.", StringComparison.Ordinal) || key.StartsWith("cf.", StringComparison.Ordinal)) legacyOutline = true;
@@ -223,5 +236,8 @@ internal static class Methods
 		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append(GhostPlan.TransportKey + "=" + GhostTransport).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5
 		.Append(WindscribeCountryKey + "=" + WindscribeCountry).Append(ProtonCountryKey + "=" + ProtonCountry) // batch 2
 		.Append(VeilPlan.PickKey + "=" + VeilPick).Append(VeilPlan.CdnKey + "=" + (VeilCdn ? "1" : "0")) // Veilora
+		.Append("stability.scan=" + StabilityScan).Append("stability.obf=" + StabilityObf)
+		.Append("stability.retry=" + (StabilityRetry ? "1" : "0")).Append("stability.keepalive=" + (KeepaliveOn ? "1" : "0"))
+		.Append("stability.keepaliveFrom=" + KeepaliveFrom).Append("stability.keepaliveTo=" + KeepaliveTo)
 		.Concat(route.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value)).ToArray();
 }

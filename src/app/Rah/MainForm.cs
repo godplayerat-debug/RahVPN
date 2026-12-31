@@ -331,7 +331,40 @@ internal sealed class MainForm : Form
 		classic.CheckedChanged += (s, e) => { OrbitPrefs.Classic = classic.Checked; OrbitPrefs.Save(); Log("رابط " + (classic.Checked ? "کلاسیک" : "خورشید") + " از اجرای بعدی برنامه"); };
 		var browsers = new ToolStripMenuItem("مرورگرها…") { ToolTipText = "هر مرورگر هویت، امضا و روش خارجی قفل‌شدهٔ خودش را دارد؛ بدون روشش هیچ داده‌ای نمی‌رود" };
 		browsers.Click += (s2, e2) => { var f = new BrowsersForm(Log); f.Show(this); };
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, browsers, look, scanTime, waitTime, kindMenu, motion, classic, new ToolStripSeparator(), fix, copy, logs });
+
+		// MLM stability settings: main connection settings, all methods/routes
+		var stab = new ToolStripMenuItem("مبهم‌سازی و پایداری");
+		var scanMode = new ToolStripMenuItem("حالت اسکن");
+		foreach (var m in StabilityPlan.ScanModes) { var it = new ToolStripMenuItem(m.Title + " — " + m.Hint) { Tag = m.Id }; it.Click += (s2, e2) => { Methods.StabilityScan = (string)((ToolStripMenuItem)s2).Tag; Methods.Save(); Log("حالت اسکن: " + StabilityPlan.Scan(Methods.StabilityScan).Title + " (از اتصال بعدی)"); }; scanMode.DropDownItems.Add(it); }
+		scanMode.DropDownOpening += (s2, e2) => { foreach (ToolStripMenuItem it in scanMode.DropDownItems) it.Checked = (string)it.Tag == Methods.StabilityScan; };
+		var obfMode = new ToolStripMenuItem("پروفایل مبهم‌سازی");
+		foreach (var o in StabilityPlan.Obfuscations) { var it = new ToolStripMenuItem(o.Title + " — " + o.Hint) { Tag = o.Id }; it.Click += (s2, e2) => { Methods.StabilityObf = (string)((ToolStripMenuItem)s2).Tag; Methods.Save(); Log("پروفایل مبهم‌سازی: " + StabilityPlan.Obf(Methods.StabilityObf).Title + " (از اتصال بعدی)"); }; obfMode.DropDownItems.Add(it); }
+		obfMode.DropDownOpening += (s2, e2) => { foreach (ToolStripMenuItem it in obfMode.DropDownItems) it.Checked = (string)it.Tag == Methods.StabilityObf; };
+		var retryIt = new ToolStripMenuItem("تلاش خودکار با پروفایل‌های دیگر") { CheckOnClick = true, Checked = Methods.StabilityRetry };
+		retryIt.CheckedChanged += (s2, e2) => { Methods.StabilityRetry = retryIt.Checked; Methods.Save(); };
+		var kaIt = new ToolStripMenuItem("Keepalive") { CheckOnClick = true, Checked = Methods.KeepaliveOn };
+		kaIt.CheckedChanged += (s2, e2) => { Methods.KeepaliveOn = kaIt.Checked; Methods.Save(); Log("Keepalive " + (kaIt.Checked ? "روشن" : "خاموش") + " (از اتصال بعدی)"); };
+		var kaMode = new ToolStripMenuItem("فاصلهٔ Keepalive (از / تا ثانیه)…");
+		kaMode.Click += (s2, e2) =>
+		{
+			using var f = new Form { Text = "Keepalive", RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(300, 150), StartPosition = FormStartPosition.CenterParent };
+			var fromBox = new NumericUpDown { Minimum = 1, Maximum = 3600, Value = Methods.KeepaliveFrom, Bounds = new Rectangle(170, 20, 80, 28) };
+			var toBox = new NumericUpDown { Minimum = 1, Maximum = 3600, Value = Methods.KeepaliveTo, Bounds = new Rectangle(170, 60, 80, 28) };
+			f.Controls.AddRange(new Control[] { new Label { Text = "از (ثانیه)", Bounds = new Rectangle(20, 24, 130, 24) }, fromBox,
+				new Label { Text = "تا (ثانیه)", Bounds = new Rectangle(20, 64, 130, 24) }, toBox,
+				new Label { Text = "برابر = فاصلهٔ ثابت؛ پیش‌فرض ۸ تا ۱۲", Bounds = new Rectangle(20, 96, 260, 24) } });
+			var ok = new Button { Text = "ذخیره", DialogResult = DialogResult.OK, Bounds = new Rectangle(170, 118, 80, 28) };
+			f.Controls.Add(ok); f.AcceptButton = ok;
+			if (f.ShowDialog(this) != DialogResult.OK) return;
+			int from = (int)fromBox.Value, to = (int)toBox.Value;
+			if (!StabilityPlan.ValidRange(from, to)) { Log("Keepalive: «از» باید کمتر یا برابر «تا» باشد"); return; }
+			Methods.KeepaliveFrom = from; Methods.KeepaliveTo = to; Methods.Save();
+			Log($"Keepalive: از {from} تا {to} ثانیه" + (from == to ? " (ثابت)" : " (تصادفی)") + " (از اتصال بعدی)");
+		};
+		foreach (var sub in new[] { scanMode, obfMode }) { sub.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)sub.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)sub.DropDown).ShowImageMargin = false; sub.DropDown.Renderer = new DarkRenderer(); }
+		stab.DropDownItems.AddRange(new ToolStripItem[] { scanMode, obfMode, retryIt, kaIt, kaMode });
+		stab.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)stab.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)stab.DropDown).ShowImageMargin = false; stab.DropDown.Renderer = new DarkRenderer();
+		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, browsers, look, scanTime, waitTime, kindMenu, stab, motion, classic, new ToolStripSeparator(), fix, copy, logs });
 		this.settingsMenu = settingsMenu;
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
@@ -1357,7 +1390,7 @@ internal sealed class MainForm : Form
 			Log((t0.StartedNoData ? "متصل (تونل بالا؛ آزمون عبور داده هنوز رد نشده، اگر رد شد «وصل، بدون داده»): " : "متصل: ") + $"{a.Title} از طریق {a.Name} — خروجی {t?.Loc}/{t?.Colo}" + RoutePlan.ExitNote(a.Outline, a.Psiphon, a.Nat64Active, a.Gateway, t?.Warp));
 			_ = RefreshFenixQuotaAsync(); // سهمیهٔ فایرفاکس تازه (اگر کهنه باشد) + نمایش عدد ذخیره‌شده
 			if (a.Hybrid) Log("مسیرهای حالت ترکیبی " + await Tunnel.HybridLine(a, CancellationToken.None));
-			watch.Interval = health.NextDelayMs; watch.Start(); clock.Start(); _ = Beat();
+			watch.Interval = StabilityPlan.ProbeIntervalMs(health.NextDelayMs, Methods.KeepaliveOn && StabilityPlan.CurrentKeepaliveJitter, () => new Random().NextDouble()); watch.Start(); clock.Start(); _ = Beat();
 			// 0.11.7 telemetry: context + slow connect (E316) / slow winner (E315)
 			TelClient.Engine = a.Name; TelClient.Country = t?.Loc; TelClient.Mode = ((Mode)mi).ToString();
 			session.Connected(TelNow); latWatch.Reset();
@@ -1497,7 +1530,7 @@ internal sealed class MainForm : Form
 		finally
 		{
 			if (gen == connGen) probing = false;
-			if (tunnel != null && watch.Enabled) watch.Interval = health.NextDelayMs;
+			if (tunnel != null && watch.Enabled) watch.Interval = StabilityPlan.ProbeIntervalMs(health.NextDelayMs, Methods.KeepaliveOn && StabilityPlan.CurrentKeepaliveJitter, () => new Random().NextDouble());
 		}
 	}
 

@@ -2,9 +2,12 @@
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'scan' @('tools/scantest/*', 'tools/scanmutants.ps1')   # CI: changed-files / shard selection (unset = all)
-$files = @{ plan = 'src/app/Rah/ScanPlan.cs'; wg = 'src/app/Rah/WgHandshake.cs'; scan = 'src/app/Rah/EndpointScan.cs' }
-$props = @{ plan = 'ScanPlanSrc'; wg = 'WgSrc'; scan = 'ScanSrc' }
+$files = @{ plan = 'src/app/Rah/ScanPlan.cs'; wg = 'src/app/Rah/WgHandshake.cs'; scan = 'src/app/Rah/EndpointScan.cs'; stab = 'src/app/Rah/StabilityPlan.cs' }
+$props = @{ plan = 'ScanPlanSrc'; wg = 'WgSrc'; scan = 'ScanSrc'; stab = 'StabSrc' }
 $mutants = [ordered]@{
+  'stability-default-scan-not-thorough' = @('stab', 'internal const string DefaultScan = "thorough";', 'internal const string DefaultScan = "turbo";')
+  'stability-jitter-fixed-10' = @('stab', 'return f + r * (t - f);', 'return 10;')
+  'stability-obf-aggressive-no-junk' = @('stab', 'new("aggressive", "تهاجمی", "برای شبکه‌های سخت‌گیر (GFW)", 6, 10)', 'new("aggressive", "تهاجمی", "برای شبکه‌های سخت‌گیر (GFW)", 0, 10)')
   'first-lucky-answer-wins' = @('plan', '.OrderBy(x => x.Ok[(x.Ok.Count - 1) / 2]).ThenByDescending(x => x.Ok.Count)', '.OrderBy(x => x.Ok[0]).ThenByDescending(x => x.Ok.Count)')
   'top-not-one-per-ip' = @('plan', '.GroupBy(kv => kv.Key.Ip).Select(g => g.First())', '.GroupBy(kv => kv.Key).Select(g => g.First())')
   'no-2of3-stability' = @('plan', '.Where(x => x.Ok.Count > 0 && x.Ok.Count * 3 >= x.N * 2)', '.Where(x => x.Ok.Count > 0)')

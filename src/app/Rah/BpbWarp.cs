@@ -43,7 +43,7 @@ internal static class BpbWarp
 
 	// ── BPB main.go scanConfig defaults + the «Warp is totally blocked on my ISP» choice (UseNoise = true, default noise) ──
 	internal const string NoiseType = "rand", NoisePacket = "50-100", NoiseDelay = "1-5";
-	internal const int NoiseCount = 5;
+	internal static int NoiseCount => StabilityPlan.Obf(StabilityPlan.CurrentObf).NoiseCount;
 	internal const int RetriesGood = 3, RetriesModerate = 5, RetriesPoor = 7;
 	internal const int RetryStaggerMs = 200, EndpointStaggerMs = 100;
 	internal const int ProbeTimeoutMs = 2000;
@@ -56,7 +56,8 @@ internal static class BpbWarp
 	/// <summary>Our cap on BPB's network test (see class remarks).</summary>
 	internal const int NetTestCapMs = 4000;
 	// ── BPB core.go buildWgOutbound() ──
-	internal const int Mtu = 1280, KeepAlive = 5;
+	internal const int Mtu = 1280;
+	internal static int KeepAlive => StabilityPlan.EngineFixedSeconds(StabilityPlan.CurrentKeepaliveOn, StabilityPlan.CurrentKeepaliveFrom, StabilityPlan.CurrentKeepaliveTo);
 	internal const string V4Address = "172.16.0.2/32";
 	// ── BPB warp.go ──
 	internal const string RegUrl = "https://api.cloudflareclient.com/v0a4005/reg", RegUserAgent = "insomnia/8.6.1";

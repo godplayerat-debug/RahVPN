@@ -317,6 +317,29 @@ static class P {
 			Console.WriteLine("live TLS: " + string.Join(",", tl));
 		}
 
+		// MLM stability settings
+		Ok("stability defaults: scan کامل, obfuscation تهاجمی, keepalive از 8 تا 12",
+			StabilityPlan.DefaultScan == "thorough" && StabilityPlan.DefaultObfuscation == "aggressive"
+			&& StabilityPlan.CurrentKeepaliveFrom == 8 && StabilityPlan.CurrentKeepaliveTo == 12);
+		Ok("stability scan semantics: turbo fewest, thorough most, stealth quiet gap, ironclad real data",
+			StabilityPlan.ScalePool(100, "turbo") < StabilityPlan.ScalePool(100, "balanced")
+			&& StabilityPlan.ScalePool(100, "thorough") > StabilityPlan.ScalePool(100, "balanced")
+			&& StabilityPlan.Scan("stealth").ProbeGapMs > StabilityPlan.Scan("balanced").ProbeGapMs
+			&& StabilityPlan.Scan("ironclad").RequireRealData);
+		Ok("stability obfuscation junk: off 0 < light < balanced < aggressive",
+			StabilityPlan.Obf("off").JunkPackets == 0 && StabilityPlan.Obf("light").JunkPackets < StabilityPlan.Obf("balanced").JunkPackets
+			&& StabilityPlan.Obf("balanced").JunkPackets < StabilityPlan.Obf("aggressive").JunkPackets);
+		Ok("stability retry order chosen first then others; off = only chosen",
+			StabilityPlan.RetryOrder("light", true)[0] == "light" && StabilityPlan.RetryOrder("light", true).Length == 4
+			&& StabilityPlan.RetryOrder("light", false).Length == 1);
+		Ok("keepalive jitter bounds 8..12, equal = fixed, 1 allowed, invalid range rejected",
+			StabilityPlan.JitterSeconds(() => 0, 8, 12) == 8 && StabilityPlan.JitterSeconds(() => 0.999999, 8, 12) < 12.01
+			&& StabilityPlan.JitterSeconds(() => 0.5, 8, 12) == 10 && StabilityPlan.JitterSeconds(() => 0.9, 1, 1) == 1
+			&& StabilityPlan.ValidRange(1, 1) && !StabilityPlan.ValidRange(12, 8) && !StabilityPlan.ValidRange(0, 5));
+		Ok("keepalive engine fixed = از floor; off = 0",
+			StabilityPlan.EngineFixedSeconds(true, 8, 12) == 8 && StabilityPlan.EngineFixedSeconds(true, 1, 1) == 1
+			&& StabilityPlan.EngineFixedSeconds(false, 8, 12) == 0);
+
 		Console.WriteLine(fail == 0 ? "ALL SCAN TESTS PASSED" : $"{fail} FAILED");
 		return fail == 0 ? 0 : 1;
 	}
