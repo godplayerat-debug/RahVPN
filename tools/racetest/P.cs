@@ -1549,7 +1549,7 @@ namespace Rah { static class P {
 				&& e2.Contains("void StartFenixRenewal(FenixPlan.Server srv, string pass, string cfg)")
 				&& e2.Contains("fenixCts = new CancellationTokenSource()")
 				&& !e2.Contains("_ = Task.Run(() => FenixRenewLoop(srv, pass, cfg, ct));\n\t			return true;")
-				&& e2.Contains("keepBlocker && singBox != null && !singBox.Exited")
+				&& e2.Contains("if (keepBlocker && singBox != null && !singBox.Exited)") && !e2.Contains("if (false && keepBlocker")
 				&& e2.Contains("if (UnderBlocker) log.Report(\"kill switch مرحلهٔ ۲:"));
 			Ok("wiring: stall → RecoverEngine(stall: true) (TUN kept); a stall over the cap keeps the tunnel and watches",
 				m2.Contains("ثانیه بی‌داده\", stall: true); }") && m2.Contains("if (stall && o == EngineRecovery.Outcome.CapReached && !rec.TunDown)"));

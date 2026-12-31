@@ -305,7 +305,7 @@ $mutants = [ordered]@{
   'own-measure-always-cleanup' = @('own', '		if (left) try { cleanup(); } catch { }', '		try { cleanup(); } catch { }')
   'own-measure-check-error-no-cleanup' = @('own', 'catch { left = true; }', 'catch { left = false; }')
   'own-measure-before-cleanup' = @('own', ('		if (left) try { cleanup(); } catch { }' + "`n" + '		return await measure().ConfigureAwait(false);'), ('		var r = measure(); if (left) try { cleanup(); } catch { }' + "`n" + '		return await r.ConfigureAwait(false);'))
-  'own-eng-real-ip-first' = @('eng', 'var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));', 'var beforeTask = TunProbe.RealIpAsync(6000);')
+  'own-eng-real-ip-first' = @('eng', ': OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays(); if (k0 > 0) log.Report(Err.Note(Err.StraysKilled, $"{k0} پردازش (پیش از سنجش IP واقعی)")); EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));', ': TunProbe.RealIpAsync(6000);')
   'own-eng-no-ensureclean' = @('eng', ' EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));', ' }, () => TunProbe.RealIpAsync(6000));')
   'own-eng-kill-old-rule' = @('eng', 'try { if (OwnLeftovers.Removable(Whose(x, n))) { x.Kill();', 'try { if (n == "rah-outline" || x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) { x.Kill();')
   'own-eng-count-old-rule' = @('eng', 'try { if (OwnLeftovers.Removable(Whose(x, n))) k++; }', 'try { if (x.MainModule.FileName.StartsWith(Paths.Engine(""), StringComparison.OrdinalIgnoreCase)) k++; }')
