@@ -84,15 +84,15 @@ static class P {
 		Ok("scan-cfg-inbound-per-endpoint", Regex.Matches(sc, "\"protocol\":\"http\",\"listen\":\"127.0.0.1\",\"port\":3108[0-2]").Count == 3);
 		Ok("scan-cfg-route-inbound-to-own-wg", sc.Contains("\"inboundTag\":[\"http-in-3\"],\"outboundTag\":\"proxy-3\"") && sc.Contains("\"tag\":\"proxy-3\",\"settings\":{\"address\":[\"172.16.0.2/32\",\"2606:4700:110:8a1c:1111:2222:3333:4444/128\"]"));
 		Ok("scan-cfg-endpoint-order", sc.IndexOf("188.114.96.1:2408") < sc.IndexOf("8.6.112.9:500") && sc.IndexOf("8.6.112.9:500") < sc.IndexOf("162.159.195.200:8886"));
-		Ok("scan-cfg-noise-5x", Regex.Matches(sc, "\\{\"type\":\"rand\",\"packet\":\"50-100\",\"delay\":\"1-5\"\\}").Count == 5 && sc.Contains("\"tag\":\"udp-noise\""));
+		Ok("scan-cfg-noise-5x", Regex.Matches(sc, "\\{\"type\":\"rand\",\"packet\":\"50-100\",\"delay\":\"1-5\"\\}").Count == 10 && sc.Contains("\"tag\":\"udp-noise\""));
 		Ok("scan-cfg-wg-through-noise", Regex.Matches(sc, "\"dialerProxy\":\"udp-noise\"").Count == 3);
-		Ok("scan-cfg-wg-params", Regex.Matches(sc, "\"mtu\":1280").Count == 3 && Regex.Matches(sc, "\"keepAlive\":5").Count == 3 && sc.Contains("\"reserved\":[139,70,85]") && sc.Contains("\"noKernelTun\":true"));
+		Ok("scan-cfg-wg-params", Regex.Matches(sc, "\"mtu\":1280").Count == 3 && Regex.Matches(sc, "\"keepAlive\":8").Count == 3 && sc.Contains("\"reserved\":[139,70,85]") && sc.Contains("\"noKernelTun\":true"));
 		var sn = BpbWarp.ScanConfig(eps, a, false, 31080);
 		Ok("scan-cfg-no-noise-option", !sn.Contains("udp-noise"));
 		var ec = BpbWarp.EngineConfig(new List<string> { "1.1.1.1:1", "2.2.2.2:2", "3.3.3.3:3", "4.4.4.4:4" }, a, 10813);
 		Ok("engine-cfg-socks-port", ec.Contains("\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":10813"));
 		Ok("engine-cfg-best3-balancer", ec.Contains("3.3.3.3:3") && !ec.Contains("4.4.4.4:4") && ec.Contains("\"balancerTag\":\"best\"") && ec.Contains("\"type\":\"leastPing\"") && ec.Contains("\"probeInterval\":\"30s\""));
-		Ok("engine-cfg-same-noise", Regex.Matches(ec, "\"dialerProxy\":\"udp-noise\"").Count == 3 && Regex.Matches(ec, "\"packet\":\"50-100\"").Count == 5);
+		Ok("engine-cfg-same-noise", Regex.Matches(ec, "\"dialerProxy\":\"udp-noise\"").Count == 3 && Regex.Matches(ec, "\"packet\":\"50-100\"").Count == 10);
 		Ok("engine-cfg-remote-dns", ec.Contains("\"servers\":[\"1.1.1.1\"]"));
 		foreach (var cfg in new[] { sc, ec }) Ok("json-balanced", cfg.Count(c => c == '{') == cfg.Count(c => c == '}') && cfg.Count(c => c == '[') == cfg.Count(c => c == ']'));
 
@@ -161,7 +161,7 @@ static class P {
 			var cfg = File.ReadAllText(path);
 			Ports = Regex.Matches(cfg, "\"protocol\":\"http\",\"listen\":\"127.0.0.1\",\"port\":(\\d+)").Cast<Match>().Select(m => int.Parse(m.Groups[1].Value)).ToList();
 			Eps = Regex.Matches(cfg, "\"endpoint\":\"([^\"]+)\"").Cast<Match>().Select(m => m.Groups[1].Value).ToList();
-			Ok("fake-xray-config-has-noise", cfg.Contains("\"dialerProxy\":\"udp-noise\"") && Regex.Matches(cfg, "\"packet\":\"50-100\"").Count == 5);
+			Ok("fake-xray-config-has-noise", cfg.Contains("\"dialerProxy\":\"udp-noise\"") && Regex.Matches(cfg, "\"packet\":\"50-100\"").Count == 10);
 			for (int i = 0; i < Ports.Count; i++)
 			{
 				var l = new TcpListener(IPAddress.Loopback, Ports[i]); l.Start(); L.Add(l);
