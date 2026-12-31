@@ -989,7 +989,7 @@ namespace Rah
 					&& WgConfig.SiteSteps(Pv).Contains(WgConfig.CreateDownloadHint) && WgConfig.SiteSteps(W).Contains(WgConfig.CreateDownloadHint)
 					&& WgConfig.ImportedText(Pv, -2).Contains("خوانا نیست") && WgConfig.ImportedText(Pv, -2) != WgConfig.ImportedText(Pv, -1)
 					&& WgConfig.ImportedText(W, -1).Contains(WgConfig.CreateDownloadHint)
-					&& WgConfig.WindscribeFree.ExtensionButton.Contains("افزونه") && WgConfig.WindscribeFree.ExtensionDesc.Contains("فقط همان مرورگر")
+					&& WgConfig.WindscribeFree.ExtensionButton.Contains("افزونه") && WgConfig.WindscribeFree.ExtensionDesc.Contains("فقط ترافیک همان مرورگر")
 					&& WgConfig.WindscribeFree.ExtraCandidatePaths(@"C:\Users\u\AppData\Local", @"C:\ProgramData")
 						.SequenceEqual(new[] { @"C:\Users\u\AppData\Local\Programs\Windscribe\Windscribe.exe", @"C:\ProgramData\Windscribe\Windscribe.exe" })
 					&& WgConfig.WindscribeFree.RegistryExeClean("\"C:\\Program Files\\Windscribe\\Windscribe.exe\" --flag") == @"C:\Program Files\Windscribe\Windscribe.exe"
