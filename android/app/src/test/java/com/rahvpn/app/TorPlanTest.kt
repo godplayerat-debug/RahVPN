@@ -86,7 +86,10 @@ class TorPlanTest {
         assertTrue(rc.contains("DataDirectory \"/data/data/com.rahvpn.app/files/tor\"\n"))
         assertTrue(rc.contains("GeoIPFile \"/data/data/com.rahvpn.app/files/tor/geo/geoip\"\n"))
         assertTrue(rc.contains("GeoIPv6File \"/data/data/com.rahvpn.app/files/tor/geo/geoip6\"\n"))
-        assertTrue(rc.contains("AvoidDiskWrites 1\nClientOnly 1\nLog notice stdout\n"))
+        // Tor stability: consensus cache kept, guards pinned, keepalive/circuit/DNS tuning (Windows parity)
+        assertTrue(rc.contains("AvoidDiskWrites 0\nUseEntryGuards 1\nKeepalivePeriod 30\nMaxCircuitDirtiness 300\n" +
+            "NewCircuitPeriod 30\nFetchDirInfoEarly 1\nUseMicrodescriptors 1\nSocksTimeout 90\nClientOnly 1\nLog notice stdout\n"))
+        assertFalse(rc.contains("AvoidDiskWrites 1"))
         assertTrue(rc.contains("ExcludeExitNodes {ir}\nStrictNodes 0\n"))
         assertTrue(rc.contains("UseBridges 1\n"))
         assertEquals(2, rc.split('\n').count { it.startsWith("Bridge snowflake ") })
@@ -169,6 +172,68 @@ class TorPlanTest {
         assertFalse(TorPlan.replyOk("515 Authentication failed"))
         assertFalse(TorPlan.replyOk("250-OK"))
         assertFalse(TorPlan.replyOk(null))
+    }
+
+    @Test fun stallDueBoundaries() {
+        // no progress 40 s
+        assertFalse(TorPlan.stallDue(39.0, 39.0, 10, 39.0))
+        assertTrue(TorPlan.stallDue(40.0, 40.0, 10, 40.0))
+        assertTrue(TorPlan.stallDue(100.0, 40.0, 80, 100.0))
+        // still under 50% after 90 s in the attempt
+        assertFalse(TorPlan.stallDue(89.0, 5.0, 49, 89.0))
+        assertTrue(TorPlan.stallDue(90.0, 5.0, 49, 90.0))
+        assertFalse(TorPlan.stallDue(90.0, 5.0, 50, 90.0))
+        assertFalse(TorPlan.stallDue(120.0, 5.0, 99, 120.0))
+        // never at 100%, never within 25 s of the 175 s deadline
+        assertFalse(TorPlan.stallDue(100.0, 100.0, 100, 100.0))
+        assertTrue(TorPlan.stallDue(100.0, 100.0, 10, 149.0))
+        assertFalse(TorPlan.stallDue(100.0, 100.0, 10, 150.0))
+        assertFalse(TorPlan.stallDue(100.0, 100.0, 10, 174.0))
+        assertEquals(175, TorPlan.DEADLINE_SEC)
+        assertEquals(40, TorPlan.STALL_NO_PROGRESS_SEC)
+        assertEquals(90, TorPlan.STALL_SLOW_SEC)
+        assertEquals(50, TorPlan.STALL_SLOW_PCT)
+        assertEquals(25, TorPlan.STALL_DEADLINE_GUARD_SEC)
+    }
+
+    @Test fun attemptBridgesInterleavedRotatingWindow() {
+        val auto = TorPlan.bridges("auto", "")
+        fun tr(l: List<String>) = l.map { it.split(' ')[0] }
+        assertEquals(3, TorPlan.ATTEMPT_BRIDGE_COUNT)
+        assertEquals(listOf("snowflake", "obfs4", "meek_lite"), tr(TorPlan.attemptBridges(auto, 0)))
+        assertEquals(auto[0], TorPlan.attemptBridges(auto, 0)[0])
+        assertEquals(auto[2], TorPlan.attemptBridges(auto, 0)[1])
+        assertEquals(listOf("snowflake", "obfs4", "obfs4"), tr(TorPlan.attemptBridges(auto, 1)))
+        assertEquals(auto[1], TorPlan.attemptBridges(auto, 1)[0])
+        // window wraps at the end of the interleaved list
+        assertEquals(listOf(auto[8], auto[0], auto[2]), TorPlan.attemptBridges(auto, 3))
+        val ob = TorPlan.bridges("obfs4", "")
+        assertEquals(ob.subList(3, 6), TorPlan.attemptBridges(ob, 1))
+        // fewer bridges than the window: all of them, every attempt; empty stays empty
+        val sf = TorPlan.bridges("snowflake", "")
+        assertEquals(sf, TorPlan.attemptBridges(sf, 5))
+        assertEquals(emptyList<String>(), TorPlan.attemptBridges(emptyList(), 0))
+        assertEquals(emptyList<String>(), TorPlan.attemptBridges(null, 0))
+    }
+
+    @Test fun traceFailActionThresholds() {
+        assertEquals(TorPlan.TraceAction.None, TorPlan.traceFailAction(0))
+        assertEquals(TorPlan.TraceAction.None, TorPlan.traceFailAction(1))
+        assertEquals(TorPlan.TraceAction.Newnym, TorPlan.traceFailAction(2))
+        assertEquals(TorPlan.TraceAction.None, TorPlan.traceFailAction(3))
+        assertEquals(TorPlan.TraceAction.Rotate, TorPlan.traceFailAction(4))
+        assertEquals(TorPlan.TraceAction.Rotate, TorPlan.traceFailAction(9))
+    }
+
+    @Test fun guardStateAndSignalLinesAndLogs() {
+        // only the guard state is deleted between attempts; the consensus cache stays
+        assertEquals(listOf("state"), TorPlan.GUARD_STATE_FILES)
+        assertEquals("SIGNAL NEWNYM\r\n", TorPlan.NEWNYM_LINE)
+        assertEquals("SIGNAL CLEARDNSCACHE\r\n", TorPlan.CLEAR_DNS_LINE)
+        assertTrue(TorPlan.rotateLog(45, 0).contains("پل‌ها گیر کردند (بوت 45٪)"))
+        assertTrue(TorPlan.rotateLog(45, 0).contains("دستهٔ پل بعدی"))
+        assertTrue(TorPlan.SOFT_LOG.contains("NEWNYM"))
+        assertTrue(TorPlan.SOFT_LOG.contains("پیش از راه‌اندازی دوباره"))
     }
 
     @Test fun userStreamSucceeded() {

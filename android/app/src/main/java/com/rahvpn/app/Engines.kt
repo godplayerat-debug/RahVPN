@@ -324,6 +324,9 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false } // debug P1 coded why
     }
 
+    /** Tor stability, soft E301: NEWNYM fresh circuits before any restart/reconnect (TorRunner.softRecover). */
+    fun softTorRecover(): Boolean = tor?.softRecover() ?: false
+
     /** فنیکس: کانفیگ xray از حساب واردشده (FenixNet)؛ null = ورود نیست/منقضی یا سهمیه/سرور جواب نداد. */
     private fun runFenix(): Boolean {
         val t0 = System.currentTimeMillis()

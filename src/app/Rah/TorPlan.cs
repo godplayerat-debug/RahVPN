@@ -112,7 +112,10 @@ internal static class TorPlan
 			sb.Append("GeoIPFile ").Append(Q(Path.Combine(geoDir, "geoip"))).Append('\n');
 			sb.Append("GeoIPv6File ").Append(Q(Path.Combine(geoDir, "geoip6"))).Append('\n');
 		}
-		sb.Append("AvoidDiskWrites 1\nClientOnly 1\nLog notice stdout\n");
+		// Tor stability: AvoidDiskWrites 0 keeps the consensus/microdescriptor cache on disk (a rotated or restarted
+		// tor then bootstraps from cache instead of refetching everything through a filtered bridge); entry guards
+		// stay pinned; keepalives + fresh circuits keep a long-lived tunnel from dying on a stale circuit.
+		sb.Append("AvoidDiskWrites 0\nUseEntryGuards 1\nKeepalivePeriod 30\nMaxCircuitDirtiness 300\nNewCircuitPeriod 30\nFetchDirInfoEarly 1\nUseMicrodescriptors 1\nSocksTimeout 90\nClientOnly 1\nLog notice stdout\n");
 		// خروجی Tor هرگز ایران نیست
 		sb.Append("ExcludeExitNodes {ir}\nStrictNodes 0\n");
 		if (bridges.Count > 0)
@@ -129,6 +132,74 @@ internal static class TorPlan
 	}
 
 	static string Q(string p) => "\"" + (p ?? "").Replace("\\", "/") + "\"";
+
+	// ───── Tor stability: stall rotation, trace-failure actions, soft recovery (pure; Engines.cs wires them) ─────
+	/// <summary>Overall connect deadline for one Tor run (all bridge-window attempts share it).</summary>
+	internal const int DeadlineSec = 175;
+	/// <summary>No bootstrap progress for this long = the bridge window is stalled.</summary>
+	internal const int StallNoProgressSec = 40;
+	/// <summary>Still below <see cref="StallSlowPct"/> after this long in one attempt = stalled.</summary>
+	internal const int StallSlowSec = 90, StallSlowPct = 50;
+	/// <summary>Never rotate this close to the overall deadline: a fresh attempt could not finish anyway.</summary>
+	internal const int StallDeadlineGuardSec = 25;
+	/// <summary>Bridges per attempt (a rotating interleaved window of the full list).</summary>
+	internal const int AttemptBridgeCount = 3;
+
+	/// <summary>
+	/// Is this attempt stalled and worth killing for the next bridge window? No progress for 40 s, or still
+	/// under 50% after 90 s in the attempt — but never at 100% and never within 25 s of the overall deadline.
+	/// </summary>
+	internal static bool StallDue(double attemptElapsedSec, double sinceProgressSec, int pct, double overallElapsedSec, double deadlineSec = DeadlineSec)
+	{
+		if (pct >= 100) return false;
+		if (deadlineSec - overallElapsedSec <= StallDeadlineGuardSec) return false;
+		return sinceProgressSec >= StallNoProgressSec || (attemptElapsedSec >= StallSlowSec && pct < StallSlowPct);
+	}
+
+	/// <summary>
+	/// The bridges of attempt <paramref name="attempt"/>: the full list interleaved round-robin by transport
+	/// (snowflake, obfs4, meek, snowflake, …) so every window mixes transports, then a rotating window of
+	/// <see cref="AttemptBridgeCount"/> (wrapping). Fewer bridges than the window = all of them, every attempt.
+	/// </summary>
+	internal static List<string> AttemptBridges(List<string> bridges, int attempt)
+	{
+		var all = bridges ?? new List<string>();
+		if (all.Count == 0) return new List<string>();
+		var groups = new List<List<string>>(); var byKey = new Dictionary<string, List<string>>();
+		foreach (var b in all)
+		{
+			string key = b.Split(' ')[0];
+			if (!byKey.TryGetValue(key, out var g)) { g = new List<string>(); byKey[key] = g; groups.Add(g); }
+			g.Add(b);
+		}
+		var mixed = new List<string>();
+		for (int i = 0; mixed.Count < all.Count; i++)
+			foreach (var g in groups) if (i < g.Count) mixed.Add(g[i]);
+		int n = mixed.Count, take = Math.Min(AttemptBridgeCount, n);
+		int start = ((attempt % n) + n) % n * AttemptBridgeCount % n;
+		var r = new List<string>();
+		for (int i = 0; i < take; i++) r.Add(mixed[(start + i) % n]);
+		return r;
+	}
+
+	internal enum TraceAction { None, Newnym, Rotate }
+	/// <summary>Bootstrap done but the trace probe keeps failing: 2 fails = fresh circuits (NEWNYM + DNS cache
+	/// clear), 4 fails = rotate to the next bridge window. Anything else = keep probing this attempt.</summary>
+	internal static TraceAction TraceFailAction(int fails)
+		=> fails >= 4 ? TraceAction.Rotate : fails == 2 ? TraceAction.Newnym : TraceAction.None;
+
+	/// <summary>Guard state deleted between attempts (a pinned dead guard must not poison the next window);
+	/// the consensus/microdescriptor cache files are deliberately NOT here — they stay (AvoidDiskWrites 0).</summary>
+	internal static readonly string[] GuardStateFiles = { "state" };
+
+	/// <summary>Control-port signal lines (tor control-spec): fresh circuits / clear the DNS cache.</summary>
+	internal const string NewnymLine = "SIGNAL NEWNYM\r\n", ClearDnsLine = "SIGNAL CLEARDNSCACHE\r\n";
+
+	/// <summary>Persian log line for a stall/trace rotation to the next bridge window.</summary>
+	internal static string RotateLog(int pct, int attempt)
+		=> $"Tor: پل‌ها گیر کردند (بوت {Math.Max(0, pct)}٪)؛ با دستهٔ پل بعدی دوباره تلاش می‌شود (تلاش {attempt + 1})…";
+	/// <summary>Persian log line for the soft E301 recovery (NEWNYM before any restart).</summary>
+	internal const string SoftLog = "Tor: داده رد نمی‌کند؛ پیش از راه‌اندازی دوباره، مدار تازه درخواست شد (NEWNYM)…";
 
 	/// <summary>
 	/// 0.13.0-test2: سطر لاگ tor که می‌گوید پل (managed proxy / lyrebird) اجرا نشد یا بسته شد — بی‌درنگ خطا، نه ۱۷۵ ثانیه انتظار در «بوت 0٪».

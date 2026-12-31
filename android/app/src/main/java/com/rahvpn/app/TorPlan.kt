@@ -120,7 +120,9 @@ object TorPlan {
             sb.append("GeoIPFile ").append(q(join(geoDir, "geoip"))).append('\n')
             sb.append("GeoIPv6File ").append(q(join(geoDir, "geoip6"))).append('\n')
         }
-        sb.append("AvoidDiskWrites 1\nClientOnly 1\nLog notice stdout\n")
+        // Tor stability (Windows TorPlan.cs parity): AvoidDiskWrites 0 keeps the consensus/microdescriptor
+        // cache on disk; entry guards stay pinned; keepalives + fresh circuits keep a long-lived tunnel alive.
+        sb.append("AvoidDiskWrites 0\nUseEntryGuards 1\nKeepalivePeriod 30\nMaxCircuitDirtiness 300\nNewCircuitPeriod 30\nFetchDirInfoEarly 1\nUseMicrodescriptors 1\nSocksTimeout 90\nClientOnly 1\nLog notice stdout\n")
         // خروجی Tor هرگز ایران نیست
         sb.append("ExcludeExitNodes {ir}\nStrictNodes 0\n")
         if (bridges.isNotEmpty()) {
@@ -136,6 +138,81 @@ object TorPlan {
     }
 
     private fun q(p: String?) = "\"" + (p ?: "").replace("\\", "/") + "\""
+
+    // ───── Tor stability: stall rotation, trace-failure actions, soft recovery (pure; TorEngine wires them) ─────
+    /** Overall connect deadline for one Tor run (all bridge-window attempts share it). */
+    const val DEADLINE_SEC = 175
+    /** No bootstrap progress for this long = the bridge window is stalled. */
+    const val STALL_NO_PROGRESS_SEC = 40
+    /** Still below [STALL_SLOW_PCT] after this long in one attempt = stalled. */
+    const val STALL_SLOW_SEC = 90
+    const val STALL_SLOW_PCT = 50
+    /** Never rotate this close to the overall deadline: a fresh attempt could not finish anyway. */
+    const val STALL_DEADLINE_GUARD_SEC = 25
+    /** Bridges per attempt (a rotating interleaved window of the full list). */
+    const val ATTEMPT_BRIDGE_COUNT = 3
+
+    /**
+     * Is this attempt stalled and worth killing for the next bridge window? No progress for 40 s, or still
+     * under 50% after 90 s in the attempt — but never at 100% and never within 25 s of the overall deadline.
+     */
+    fun stallDue(attemptElapsedSec: Double, sinceProgressSec: Double, pct: Int,
+                 overallElapsedSec: Double, deadlineSec: Double = DEADLINE_SEC.toDouble()): Boolean {
+        if (pct >= 100) return false
+        if (deadlineSec - overallElapsedSec <= STALL_DEADLINE_GUARD_SEC) return false
+        return sinceProgressSec >= STALL_NO_PROGRESS_SEC ||
+            (attemptElapsedSec >= STALL_SLOW_SEC && pct < STALL_SLOW_PCT)
+    }
+
+    /**
+     * The bridges of attempt [attempt]: the full list interleaved round-robin by transport
+     * (snowflake, obfs4, meek, snowflake, …) so every window mixes transports, then a rotating window of
+     * [ATTEMPT_BRIDGE_COUNT] (wrapping). Fewer bridges than the window = all of them, every attempt.
+     */
+    fun attemptBridges(bridges: List<String>?, attempt: Int): List<String> {
+        val all = bridges ?: emptyList()
+        if (all.isEmpty()) return emptyList()
+        val groups = mutableListOf<MutableList<String>>()
+        val byKey = mutableMapOf<String, MutableList<String>>()
+        for (b in all) {
+            val key = b.split(' ')[0]
+            val g = byKey.getOrPut(key) { mutableListOf<String>().also { groups.add(it) } }
+            g.add(b)
+        }
+        val mixed = mutableListOf<String>()
+        var i = 0
+        while (mixed.size < all.size) {
+            for (g in groups) if (i < g.size) mixed.add(g[i])
+            i++
+        }
+        val n = mixed.size
+        val take = minOf(ATTEMPT_BRIDGE_COUNT, n)
+        val start = ((attempt % n) + n) % n * ATTEMPT_BRIDGE_COUNT % n
+        return (0 until take).map { mixed[(start + it) % n] }
+    }
+
+    enum class TraceAction { None, Newnym, Rotate }
+    /** Bootstrap done but the trace probe keeps failing: 2 fails = fresh circuits (NEWNYM + DNS cache
+     *  clear), 4 fails = rotate to the next bridge window. Anything else = keep probing this attempt. */
+    fun traceFailAction(fails: Int): TraceAction = when {
+        fails >= 4 -> TraceAction.Rotate
+        fails == 2 -> TraceAction.Newnym
+        else -> TraceAction.None
+    }
+
+    /** Guard state deleted between attempts (a pinned dead guard must not poison the next window);
+     *  the consensus/microdescriptor cache files are deliberately NOT here — they stay (AvoidDiskWrites 0). */
+    val GUARD_STATE_FILES = listOf("state")
+
+    /** Control-port signal lines (tor control-spec): fresh circuits / clear the DNS cache. */
+    const val NEWNYM_LINE = "SIGNAL NEWNYM\r\n"
+    const val CLEAR_DNS_LINE = "SIGNAL CLEARDNSCACHE\r\n"
+
+    /** Persian log line for a stall/trace rotation to the next bridge window. */
+    fun rotateLog(pct: Int, attempt: Int): String =
+        "Tor: پل‌ها گیر کردند (بوت ${maxOf(0, pct)}٪)؛ با دستهٔ پل بعدی دوباره تلاش می‌شود (تلاش ${attempt + 1})…"
+    /** Persian log line for the soft E301 recovery (NEWNYM before any restart). */
+    const val SOFT_LOG = "Tor: داده رد نمی‌کند؛ پیش از راه‌اندازی دوباره، مدار تازه درخواست شد (NEWNYM)…"
     private fun join(dir: String, name: String) = if (dir.isEmpty()) name else dir.trimEnd('/') + "/" + name
 
     /**

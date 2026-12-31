@@ -173,7 +173,7 @@ class RahVpnService : VpnService() {
             val irDirect = App.prefs(this).getBoolean("irDirect", true)
             IranRoutes.apply(this, b, irDirect)
             NetWatch.uplink(this)?.let { b.setUnderlyingNetworks(arrayOf(it)) }
-            val domainSplit = applySplit(b, split, irDirect)
+            val domainSplit = applySplit(b, split, irDirect, winner.spec.kind == Spec.Kind.Tor) // Tor forces MapDNS + SplitProxy (domain names, not IP literals)
             // با جداسازی سایت‌ها یا ایران‌مستقیم، DNS به MapDNS داخل hev می‌رود تا نام دامنه به پراکسی جلویی برسد
             // (وگرنه .ir و aparat.com/filimo.com فقط با IP مستقیم می‌رفتند و DNS تونلی CDN خارجی می‌داد)
             b.addDnsServer(if (domainSplit) Split.MAPDNS_ADDR else "1.1.1.1")
@@ -332,6 +332,9 @@ class RahVpnService : VpnService() {
                 VeiloraNet.markDead(w.veiloraServerKey, "E301: تونل داده رد نمی‌کند")
                 State.log(Err.note(Err.DeadTunnel, "روش ${w.name}") + " — اگر برنگردد، راه خودش دوباره مسابقه می‌دهد")
                 DropDiag.start(this, w.port) { State.log(it) }
+                // Tor stability, soft E301: fresh circuits (NEWNYM) once per episode, before the reconnect
+                // streak (6 fails) can trigger a fresh race; the watchdog probes decide if it healed.
+                if (w.spec.kind == Spec.Kind.Tor) w.softTorRecover()
                 thread(isDaemon = true) { if (!TelClient.dnsWorks()) TelClient.report(TelCodes.DnsFail, "system resolver via VPN, 3 s") } // 0.11.2: E314
             }
             if (tryAutoReconnect(mode, my, Escalation.reconnectStreak(dead, recentOk.toList()), Err.note(Err.DeadTunnel, "روش ${w.name}"))) return
@@ -359,7 +362,8 @@ class RahVpnService : VpnService() {
     }
 
     private fun verifyTunnel(w: Candidate, my: Int, split: SplitConfig): Trace? {
-        val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else if (w.outline) 55_000 else 25_000
+        // Tor post-TUN window 55 s (slow circuits; Windows TunCheck.WindowMs(Tor)); Psiphon 60 s
+        val end = System.currentTimeMillis() + if (w.psiphon) 60_000 else if (w.outline || w.spec.kind == Spec.Kind.Tor) 55_000 else 25_000
         val statsBefore = try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null }
         // پروب اعتبارسنجی سیستمی از داخل TUN می‌رود و شمارندهٔ hev را حرکت می‌دهد
         try {
@@ -385,8 +389,8 @@ class RahVpnService : VpnService() {
      *  - only: addAllowedApplication(انتخاب‌شده‌ها) — خودم در فهرست نیست پس خودکار بیرون است.
      * خروجی: آیا جداسازی سایت‌ها (MapDNS + SplitProxy) لازم است.
      */
-    private fun applySplit(b: Builder, s: SplitConfig, irDirect: Boolean): Boolean {
-        if (!s.active) { b.addDisallowedApplication(packageName); return Split.domainProxyNeeded(false, 0, 0, irDirect) }
+    private fun applySplit(b: Builder, s: SplitConfig, irDirect: Boolean, tor: Boolean = false): Boolean {
+        if (!s.active) { b.addDisallowedApplication(packageName); return Split.domainProxyNeeded(false, 0, 0, irDirect, tor) }
         var allowed = 0
         if (s.only && s.apps.isNotEmpty()) {
             for (p in s.apps) if (p != packageName) try { b.addAllowedApplication(p); allowed++ } catch (e: Exception) { State.log("جداسازی: برنامهٔ $p نصب نیست؛ رد شد") }
@@ -396,7 +400,7 @@ class RahVpnService : VpnService() {
             if (!s.only) for (p in s.apps) if (p != packageName) try { b.addDisallowedApplication(p) } catch (e: Exception) { State.log("جداسازی: برنامهٔ $p نصب نیست؛ رد شد") }
         }
         // در حالت only با برنامهٔ انتخاب‌شده، فقط ترافیک همان برنامه‌ها وارد VPN می‌شود و فهرست سایت‌ها روی اندروید اعمال نمی‌شود
-        val dom = Split.domainProxyNeeded(true, allowed, s.domains.size, irDirect)
+        val dom = Split.domainProxyNeeded(true, allowed, s.domains.size, irDirect, tor)
         State.log("جداسازی تونل: " + (if (s.only) "فقط موارد انتخاب‌شده از تونل" else "موارد انتخاب‌شده مستقیم") +
             " • ${s.apps.size} برنامه • ${if (dom) s.domains.size else 0} سایت" + if (s.only && allowed > 0 && s.domains.isNotEmpty()) " (سایت‌ها در این حالت با برنامهٔ انتخاب‌شده اعمال نمی‌شوند)" else "")
         return dom

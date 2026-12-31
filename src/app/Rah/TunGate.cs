@@ -142,12 +142,14 @@ internal sealed class TunGate<TCand, TResult> where TResult : class
 internal static class PostTun
 {
 	/// <summary>0.13.0-test2: 25 s data-check window, 60 s over Psiphon (0.10.6's windows; was 12–20 s). A working tunnel still passes at its first answer.</summary>
-	internal const int BaseMs = 25000, EngineFloorMs = 25000, PsiphonFloorMs = 60000, MaxMs = 60000;
+	internal const int BaseMs = 25000, EngineFloorMs = 25000, PsiphonFloorMs = 60000, TorFloorMs = 55000, MaxMs = 60000;
 	/// <summary>Per measured second of the method's own SOCKS test, three seconds of data-check window, plus a fixed slack.</summary>
 	internal const int PreFactor = 3, PreSlackMs = 4000;
 
-	/// <summary>Floor by method type: Psiphon (any method over Psiphon) 20 s, Direct engine or Hybrid 15 s, others the base.</summary>
-	internal static int FloorMs(bool psiphon, bool engineOrHybrid) => psiphon ? PsiphonFloorMs : engineOrHybrid ? EngineFloorMs : BaseMs;
+	/// <summary>Floor by method type: Psiphon (any method over Psiphon) 60 s, Tor 55 s (slow circuits; the
+	/// TunCheck.WindowMs(Tor) cap is also 55 s), Direct engine or Hybrid the engine floor, others the base.</summary>
+	internal static int FloorMs(bool psiphon, bool engineOrHybrid, bool tor = false)
+		=> psiphon ? PsiphonFloorMs : tor ? TorFloorMs : engineOrHybrid ? EngineFloorMs : BaseMs;
 
 	/// <summary>Post-TUN data-check window for a method with this floor whose own SOCKS test took preMs.</summary>
 	internal static int WindowMs(int floorMs, long preMs)

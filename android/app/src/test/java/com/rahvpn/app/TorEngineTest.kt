@@ -70,6 +70,52 @@ class TorEngineTest {
         assertEquals(TorEnginePlan.Probe.Done, TorEnginePlan.judge(Trace("1.1.1.1", "DE", "FRA", "off")))
     }
 
+    @Test fun torrcStabilityLines() {
+        val rc = TorEnginePlan.torrc(TorPlan.bridges("snowflake", ""), "/files/tor/data", "/files/tor/geo", lib)
+        assertTrue(rc.contains("AvoidDiskWrites 0\nUseEntryGuards 1\nKeepalivePeriod 30\nMaxCircuitDirtiness 300\n" +
+            "NewCircuitPeriod 30\nFetchDirInfoEarly 1\nUseMicrodescriptors 1\nSocksTimeout 90\nClientOnly 1\n"))
+        assertFalse(rc.contains("AvoidDiskWrites 1"))
+    }
+
+    @Test fun stabilityLogicDelegatesToTorPlan() {
+        assertTrue(TorEnginePlan.stallDue(40.0, 40.0, 10, 40.0))
+        assertFalse(TorEnginePlan.stallDue(39.0, 39.0, 10, 39.0))
+        assertFalse(TorEnginePlan.stallDue(100.0, 100.0, 10, 150.0))   // within 25 s of the deadline
+        val auto = TorPlan.bridges("auto", "")
+        assertEquals(listOf("snowflake", "obfs4", "meek_lite"),
+            TorEnginePlan.attemptBridges(auto, 0).map { it.split(' ')[0] })
+        assertEquals(listOf(auto[8], auto[0], auto[2]), TorEnginePlan.attemptBridges(auto, 3))
+        assertEquals(TorPlan.TraceAction.Newnym, TorEnginePlan.traceFailAction(2))
+        assertEquals(TorPlan.TraceAction.Rotate, TorEnginePlan.traceFailAction(4))
+        assertEquals(listOf("state"), TorEnginePlan.guardStateFiles)
+    }
+
+    @Test fun stabilityWiring() {
+        fun src(name: String): String =
+            (java.io.File("src/main/java/com/rahvpn/app/$name").takeIf { it.exists() }
+                ?: java.io.File("app/src/main/java/com/rahvpn/app/$name")).readText()
+        val eng = src("TorEngine.kt"); val svc = src("RahVpnService.kt"); val cand = src("Engines.kt")
+        // stall/trace rotation under the same deadline, guard state deleted, consensus kept
+        assertTrue(eng.contains("TorEnginePlan.attemptBridges(bridges, attempt)"))
+        assertTrue(eng.contains("TorEnginePlan.stallDue(attemptSec()"))
+        assertTrue(eng.contains("TorEnginePlan.traceFailAction(++traceFails)"))
+        assertTrue(eng.contains("TorPlan.rotateLog(last, attempt)"))
+        assertTrue(eng.contains("for (f in TorEnginePlan.guardStateFiles) try { File(dataDir, f).delete() }"))
+        assertTrue(eng.contains("while (overallSec() < deadlineSec)"))
+        // NEWNYM + CLEARDNSCACHE on the control port; soft E301 before reconnect
+        assertTrue(eng.contains("cmd(TorPlan.NEWNYM_LINE) && cmd(TorPlan.CLEAR_DNS_LINE)"))
+        assertTrue(eng.contains("fun softRecover(): Boolean"))
+        assertTrue(eng.contains("State.log(TorPlan.SOFT_LOG)"))
+        assertTrue(eng.contains("TorEnginePlan.signalNewnym(port + 1, cookiePath())"))
+        assertTrue(cand.contains("fun softTorRecover(): Boolean = tor?.softRecover()"))
+        assertTrue(svc.contains("if (w.spec.kind == Spec.Kind.Tor) w.softTorRecover()"))
+        // Tor forces MapDNS + SplitProxy; post-TUN window 55 s
+        assertTrue(svc.contains("applySplit(b, split, irDirect, winner.spec.kind == Spec.Kind.Tor)"))
+        assertTrue(svc.contains("Split.domainProxyNeeded(false, 0, 0, irDirect, tor)"))
+        assertTrue(svc.contains("Split.domainProxyNeeded(true, allowed, s.domains.size, irDirect, tor)"))
+        assertTrue(svc.contains("else if (w.outline || w.spec.kind == Spec.Kind.Tor) 55_000"))
+    }
+
     @Test fun geoipAssetsAndExtractRule() {
         assertEquals("tor/geoip", TorEnginePlan.GEOIP_ASSET)
         assertEquals("tor/geoip6", TorEnginePlan.GEOIP6_ASSET)

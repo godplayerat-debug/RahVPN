@@ -286,7 +286,9 @@ internal static class TunCheck
 		=> tor ? TunPath.Tor : domainProxy ? TunPath.ForeignExit : hybrid ? TunPath.Hybrid : engineDirect ? TunPath.Engine : (psiphon && !reverse) || free ? TunPath.Psiphon : TunPath.Warp;
 	/// <summary>0.13.0-test3: Cloudflare's trace «loc» for a Tor exit node.</summary>
 	internal const string TorExitLoc = "T1";
-	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid || p == TunPath.ForeignExit ? 55 : 25) * 1000;
+	/// <summary>Post-TUN data-check window: Psiphon 60 s; Engine/Hybrid/ForeignExit and Tor 55 s (Tor circuits
+	/// are slow to build — 25 s judged a working Tor tunnel dead); everything else 25 s.</summary>
+	internal static int WindowMs(TunPath p) => (p == TunPath.Psiphon ? 60 : p == TunPath.Engine || p == TunPath.Hybrid || p == TunPath.ForeignExit || p == TunPath.Tor ? 55 : 25) * 1000;
 
 	internal const string CritAnswer = "معیار پاسخ", CritExit = "معیار خروجی", CritEngine = "معیار شمارندهٔ موتور", CritDns = "معیار DNS";
 

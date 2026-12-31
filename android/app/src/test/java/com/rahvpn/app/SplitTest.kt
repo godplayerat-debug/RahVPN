@@ -55,6 +55,18 @@ class SplitTest {
         assertFalse(Split.isDirect("www.google.com", none, true))
     }
 
+    // Tor stability: Tor forces MapDNS + SplitProxy (domain names, not IP literals / UDP DNS Tor cannot carry),
+    // even with irDirect off and no split domains; «these apps only» still skips it.
+    @Test fun torForcesDomainProxy() {
+        assertTrue(Split.domainProxyNeeded(false, 0, 0, false, tor = true))
+        assertTrue(Split.domainProxyNeeded(true, 0, 0, false, tor = true))
+        assertTrue(Split.domainProxyNeeded(true, 0, 0, true, tor = true))
+        assertFalse(Split.domainProxyNeeded(true, 1, 0, false, tor = true))   // only selected apps
+        assertFalse(Split.domainProxyNeeded(true, 1, 2, true, tor = true))
+        assertFalse(Split.domainProxyNeeded(false, 0, 0, false, tor = false))
+        assertFalse(Split.domainProxyNeeded(true, 0, 0, false))               // default tor = false
+    }
+
     // ── P0 SplitProxy: upstream handshake cap, failed-socket cleanup, udpDropped, DNS off the relay ──
 
     private fun socksGreeting(c: Socket) {

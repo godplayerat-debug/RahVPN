@@ -30,7 +30,9 @@
   "bforms": "src/app/Rah/BrowserForms.cs",
   "wsplan": "src/app/Rah/WindscribePlan.cs",
   "wsnet": "src/app/Rah/WindscribeNet.cs",
-  "wsforms": "src/app/Rah/WindscribeForms.cs"
+  "wsforms": "src/app/Rah/WindscribeForms.cs",
+  "tuncheck": "src/app/Rah/TunCheck.cs",
+  "tungate": "src/app/Rah/TunGate.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -1647,16 +1649,16 @@
    "replace": "رمز ذخیره می‌شود"
   },
   {
-   "name": "wg-winds-free-path-wrong",
+   "name": "wg-signup-desc-no-10gb",
    "file": "wg",
-   "find": "\\\\Windscribe\\\\Windscribe.exe",
-   "replace": "\\\\Windscribe\\\\Windscribe2.exe"
+   "find": "ایمیل اختیاری است (با تأیید ایمیل ۱۰ گیگابایت در ماه، بدون آن ۲ گیگابایت)",
+   "replace": "ایمیل اختیاری است (۲ گیگابایت در ماه)"
   },
   {
-   "name": "wg-winds-free-pick-ignores-exists",
+   "name": "wg-signup-steps-password-privacy",
    "file": "wg",
-   "find": "exists != null && exists(c)",
-   "replace": "true"
+   "find": "رمز را فقط در همین صفحهٔ Windscribe می‌زنید؛ راه آن را نمی‌بیند، ذخیره و لاگ نمی‌کند.",
+   "replace": "رمز را وارد کنید."
   },
   {
    "name": "mf-wg-free-row-for-proton",
@@ -2439,10 +2441,10 @@
    "replace": "n == -99"
   },
   {
-   "name": "wg-registry-full-path-only",
+   "name": "wg-free-desc-generator-not-paid-only",
    "file": "wg",
-   "find": "v.Contains(\"\\\\\")",
-   "replace": "true"
+   "find": "گرفتن کانفیگ از سایت فقط برای حساب پولی است.",
+   "replace": "گرفتن کانفیگ از سایت برای همه است."
   },
   {
    "name": "wg-signup-button",
@@ -2707,6 +2709,222 @@
    "file": "wsforms",
    "find": "art.Text = t.AsciiArt;",
    "replace": "art.Text = \"\";"
+  },
+  {
+   "name": "torrc-avoid-disk-writes",
+   "file": "tor",
+   "find": "AvoidDiskWrites 0\\nUseEntryGuards 1\\n",
+   "replace": "AvoidDiskWrites 1\\nUseEntryGuards 1\\n"
+  },
+  {
+   "name": "torrc-no-entry-guards",
+   "file": "tor",
+   "find": "UseEntryGuards 1\\nKeepalivePeriod 30\\n",
+   "replace": "UseEntryGuards 0\\nKeepalivePeriod 30\\n"
+  },
+  {
+   "name": "torrc-keepalive-off",
+   "file": "tor",
+   "find": "KeepalivePeriod 30\\nMaxCircuitDirtiness 300\\n",
+   "replace": "KeepalivePeriod 0\\nMaxCircuitDirtiness 300\\n"
+  },
+  {
+   "name": "torrc-circuit-dirtiness-long",
+   "file": "tor",
+   "find": "MaxCircuitDirtiness 300\\nNewCircuitPeriod 30\\n",
+   "replace": "MaxCircuitDirtiness 6000\\nNewCircuitPeriod 30\\n"
+  },
+  {
+   "name": "torrc-new-circuit-slow",
+   "file": "tor",
+   "find": "NewCircuitPeriod 30\\nFetchDirInfoEarly 1\\n",
+   "replace": "NewCircuitPeriod 600\\nFetchDirInfoEarly 1\\n"
+  },
+  {
+   "name": "torrc-no-early-dirinfo",
+   "file": "tor",
+   "find": "FetchDirInfoEarly 1\\nUseMicrodescriptors 1\\n",
+   "replace": "FetchDirInfoEarly 0\\nUseMicrodescriptors 1\\n"
+  },
+  {
+   "name": "torrc-no-microdescriptors",
+   "file": "tor",
+   "find": "UseMicrodescriptors 1\\nSocksTimeout 90\\n",
+   "replace": "UseMicrodescriptors 0\\nSocksTimeout 90\\n"
+  },
+  {
+   "name": "torrc-socks-timeout-short",
+   "file": "tor",
+   "find": "SocksTimeout 90\\nClientOnly 1\\n",
+   "replace": "SocksTimeout 10\\nClientOnly 1\\n"
+  },
+  {
+   "name": "tor-stall-no-progress-400",
+   "file": "tor",
+   "find": "internal const int StallNoProgressSec = 40;",
+   "replace": "internal const int StallNoProgressSec = 400;"
+  },
+  {
+   "name": "tor-stall-slow-900",
+   "file": "tor",
+   "find": "internal const int StallSlowSec = 90, StallSlowPct = 50;",
+   "replace": "internal const int StallSlowSec = 900, StallSlowPct = 50;"
+  },
+  {
+   "name": "tor-stall-slow-pct-5",
+   "file": "tor",
+   "find": "internal const int StallSlowSec = 90, StallSlowPct = 50;",
+   "replace": "internal const int StallSlowSec = 90, StallSlowPct = 5;"
+  },
+  {
+   "name": "tor-stall-deadline-guard-0",
+   "file": "tor",
+   "find": "internal const int StallDeadlineGuardSec = 25;",
+   "replace": "internal const int StallDeadlineGuardSec = 0;"
+  },
+  {
+   "name": "tor-stall-at-100",
+   "file": "tor",
+   "find": "\t\tif (pct >= 100) return false;\n",
+   "replace": ""
+  },
+  {
+   "name": "tor-deadline-600",
+   "file": "tor",
+   "find": "internal const int DeadlineSec = 175;",
+   "replace": "internal const int DeadlineSec = 600;"
+  },
+  {
+   "name": "tor-attempt-window-1",
+   "file": "tor",
+   "find": "internal const int AttemptBridgeCount = 3;",
+   "replace": "internal const int AttemptBridgeCount = 1;"
+  },
+  {
+   "name": "tor-attempt-no-rotate",
+   "file": "tor",
+   "find": "int start = ((attempt % n) + n) % n * AttemptBridgeCount % n;",
+   "replace": "int start = 0;"
+  },
+  {
+   "name": "tor-attempt-no-wrap",
+   "file": "tor",
+   "find": "r.Add(mixed[(start + i) % n]);",
+   "replace": "r.Add(mixed[Math.Min(start + i, n - 1)]);"
+  },
+  {
+   "name": "tor-trace-newnym-at-3",
+   "file": "tor",
+   "find": "fails >= 4 ? TraceAction.Rotate : fails == 2 ? TraceAction.Newnym",
+   "replace": "fails >= 4 ? TraceAction.Rotate : fails == 3 ? TraceAction.Newnym"
+  },
+  {
+   "name": "tor-trace-rotate-at-9",
+   "file": "tor",
+   "find": "=> fails >= 4 ? TraceAction.Rotate",
+   "replace": "=> fails >= 9 ? TraceAction.Rotate"
+  },
+  {
+   "name": "tor-guard-deletes-consensus",
+   "file": "tor",
+   "find": "internal static readonly string[] GuardStateFiles = { \"state\" };",
+   "replace": "internal static readonly string[] GuardStateFiles = { \"state\", \"cached-microdesc-consensus\", \"cached-microdescs\" };"
+  },
+  {
+   "name": "tor-guard-state-kept",
+   "file": "tor",
+   "find": "internal static readonly string[] GuardStateFiles = { \"state\" };",
+   "replace": "internal static readonly string[] GuardStateFiles = { };"
+  },
+  {
+   "name": "tor-newnym-line-wrong",
+   "file": "tor",
+   "find": "internal const string NewnymLine = \"SIGNAL NEWNYM\\r\\n\"",
+   "replace": "internal const string NewnymLine = \"SIGNAL RELOAD\\r\\n\""
+  },
+  {
+   "name": "tor-clear-dns-line-wrong",
+   "file": "tor",
+   "find": "ClearDnsLine = \"SIGNAL CLEARDNSCACHE\\r\\n\";",
+   "replace": "ClearDnsLine = \"SIGNAL DUMP\\r\\n\";"
+  },
+  {
+   "name": "tor-rotate-log-english",
+   "file": "tor",
+   "find": "پل‌ها گیر کردند (بوت ",
+   "replace": "bridges stalled (boot "
+  },
+  {
+   "name": "tor-soft-log-no-newnym",
+   "file": "tor",
+   "find": "پیش از راه‌اندازی دوباره، مدار تازه درخواست شد (NEWNYM)…",
+   "replace": "موتور دوباره اجرا می‌شود…"
+  },
+  {
+   "name": "eng-tor-no-stall-rotation",
+   "file": "eng",
+   "find": "if (TorPlan.StallDue(attemptSw.Elapsed.TotalSeconds",
+   "replace": "if (false && TorPlan.StallDue(attemptSw.Elapsed.TotalSeconds"
+  },
+  {
+   "name": "eng-tor-all-bridges-every-attempt",
+   "file": "eng",
+   "find": "var window = TorPlan.AttemptBridges(bridges, attempt);",
+   "replace": "var window = bridges;"
+  },
+  {
+   "name": "eng-tor-guard-state-kept",
+   "file": "eng",
+   "find": "foreach (var f in TorPlan.GuardStateFiles) try { File.Delete(Path.Combine(data, f)); } catch { } // guard state only; consensus cache stays",
+   "replace": ""
+  },
+  {
+   "name": "eng-tor-trace-no-newnym",
+   "file": "eng",
+   "find": "if (torCtl == null || !await torCtl.NewnymAsync(ct))",
+   "replace": "if (true)"
+  },
+  {
+   "name": "eng-tor-no-soft-e301",
+   "file": "eng",
+   "find": "if (attempt == 0 && a.Tor)",
+   "replace": "if (false && attempt == 0 && a.Tor)"
+  },
+  {
+   "name": "eng-tor-no-domain-proxy",
+   "file": "eng",
+   "find": "domainProxy: c.Tor || c.Fenix || c.Ghost || c.GhostBranch",
+   "replace": "domainProxy: c.Fenix || c.Ghost || c.GhostBranch"
+  },
+  {
+   "name": "eng-tor-targets-ip-literal",
+   "file": "eng",
+   "find": "TunProbe.TargetsFor(c.Tor || c.Fenix || c.Ghost || c.GhostBranch)",
+   "replace": "TunProbe.TargetsFor(c.Fenix || c.Ghost || c.GhostBranch)"
+  },
+  {
+   "name": "eng-tor-floor-25s",
+   "file": "eng",
+   "find": "PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon), c.Tor)",
+   "replace": "PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon), false)"
+  },
+  {
+   "name": "tctl-signal-not-sent",
+   "file": "tctl",
+   "find": "=> await SignalAsync(TorPlan.NewnymLine, ct).ConfigureAwait(false)",
+   "replace": "=> await SignalAsync(null, ct).ConfigureAwait(false)"
+  },
+  {
+   "name": "tuncheck-tor-window-25",
+   "file": "tuncheck",
+   "find": "p == TunPath.ForeignExit || p == TunPath.Tor ? 55 : 25",
+   "replace": "p == TunPath.ForeignExit ? 55 : 25"
+  },
+  {
+   "name": "tungate-tor-floor-25",
+   "file": "tungate",
+   "find": "TorFloorMs = 55000",
+   "replace": "TorFloorMs = 25000"
   }
  ]
 }

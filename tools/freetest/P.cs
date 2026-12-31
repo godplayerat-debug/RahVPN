@@ -814,8 +814,14 @@ namespace Rah
 				&& eng.Contains("name == \"smartai\" ? SmartAiCandidate()")
 				&& eng.Contains("io.ScanBasePort = SmartAiPlan.ScanBasePort;"));
 			Ok("engine: SmartAi AI probe through SOCKS + rotation on captcha/geo/blocked",
-				eng.Contains("RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct)")
-				&& eng.Contains("SmartAiPlan.ShouldRotate(ai)") && eng.Contains("o.Ranked.Skip(attempt)"));
+				eng.Contains("RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct)") && eng.Contains("o.Ranked.Skip(attempt)")
+				// exact rotation branch (eng-smartai-no-rotate SURVIVED on the loose ShouldRotate substring):
+				// the condition itself, its Persian log and the continue to the next ranked backup
+				&& eng.Contains("if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts) {")
+				&& !eng.Contains("false && SmartAiPlan.ShouldRotate(ai)")
+				&& eng.Contains("چرخش به پشتیبان بعدی ({o.Ranked[attempt + 1].Source} {o.Ranked[attempt + 1].Host})")
+				&& eng.IndexOf("if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts) {") < eng.IndexOf("چرخش به پشتیبان بعدی")
+				&& eng.IndexOf("چرخش به پشتیبان بعدی") < eng.IndexOf("continue;", eng.IndexOf("چرخش به پشتیبان بعدی")));
 			Ok("auto race: smartai extra delayed like free", Src(root, "src/app/Rah/RaceJudge.cs").Contains("l.Add((\"smartai\", 14));"));
 			Ok("hub settings change saved + logged", mf.Contains("void FreeHubChanged(string kind)")
 				&& mf.Contains("Methods.HubSettings().Describe()"));

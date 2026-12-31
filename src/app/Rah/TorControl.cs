@@ -18,8 +18,39 @@ internal sealed class TorControl : IDisposable
 	readonly TcpClient c = new TcpClient();
 	long streams;
 	volatile bool live;
+	NetworkStream stream;
+	readonly SemaphoreSlim writeLock = new SemaphoreSlim(1, 1);
 	internal long Streams => live ? Interlocked.Read(ref streams) : -1;
 	internal bool Live => live;
+
+	/// <summary>
+	/// Tor stability: send one control signal (TorPlan.NewnymLine / ClearDnsLine) on this authenticated
+	/// connection. The «250 OK» reply is consumed by the read loop (not a stream event, so ignored there).
+	/// False when the connection is not live or the write fails; never throws.
+	/// </summary>
+	internal async Task<bool> SignalAsync(string line, CancellationToken ct)
+	{
+		if (!live || stream == null || line == null) return false;
+		try
+		{
+			await writeLock.WaitAsync(ct).ConfigureAwait(false);
+			try
+			{
+				if (!live) return false;
+				var b = Encoding.ASCII.GetBytes(line);
+				await stream.WriteAsync(b, 0, b.Length, ct).ConfigureAwait(false);
+				await stream.FlushAsync(ct).ConfigureAwait(false);
+				return true;
+			}
+			finally { writeLock.Release(); }
+		}
+		catch { return false; }
+	}
+
+	/// <summary>Fresh circuits + clear Tor's DNS cache (trace-failure / soft E301 recovery).</summary>
+	internal async Task<bool> NewnymAsync(CancellationToken ct)
+		=> await SignalAsync(TorPlan.NewnymLine, ct).ConfigureAwait(false)
+			&& await SignalAsync(TorPlan.ClearDnsLine, ct).ConfigureAwait(false);
 
 	/// <summary>Connects, authenticates with the cookie and subscribes to STREAM events; null (and why) when any step fails.</summary>
 	internal static async Task<(TorControl Ctl, string Why)> OpenAsync(int port, string cookieFile, int timeoutMs, CancellationToken ct)
@@ -35,7 +66,7 @@ internal sealed class TorControl : IDisposable
 		try
 		{
 			await t.c.ConnectAsync("127.0.0.1", port).ConfigureAwait(false);
-			var s = t.c.GetStream();
+			var s = t.c.GetStream(); t.stream = s;
 			var rd = new StreamReader(s, Encoding.ASCII, false, 1024, true);
 			async Task<string> Cmd(string line)
 			{

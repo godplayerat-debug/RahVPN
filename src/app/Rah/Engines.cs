@@ -526,41 +526,113 @@ internal sealed class Candidate : IDisposable
 			Directory.CreateDirectory(TorDir); var data = Path.Combine(TorDir, "data"); Directory.CreateDirectory(data);
 			string geo = Paths.Engine(Path.Combine("tor", "data")); if (!File.Exists(Path.Combine(geo, "geoip"))) geo = null;
 			var rc = Path.Combine(TorDir, "torrc");
-			File.WriteAllText(rc, TorPlan.Torrc(bridges, data, geo, Port,
-				ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort), new UTF8Encoding(false));
 			lock (pl) { args = $"-f \"{rc}\""; }
 			PeerNote = Methods.Find(TorPlan.Transports, Methods.TorTransport).Title + $" • {bridges.Count} پل";
 			FreeLog?.Report("Tor: " + PeerNote + " • tor 0.4.9.18 (Expert Bundle 16.0.4)");
 			Stage = "Tor: راه‌اندازی پل";
-			if (!Spawn(ct)) return false;
-			string logf = Path.Combine(Paths.Logs, "aether-" + Name + ".log"); int last = -1, irHits = 0;
-			while (sw.Elapsed.TotalSeconds < 175)
+			string logf = Path.Combine(Paths.Logs, "aether-" + Name + ".log"); int last = -1;
+			// Tor stability: attempts of a rotating 3-bridge interleaved window (TorPlan.AttemptBridges) under the
+			// SAME overall 175 s deadline. A stalled attempt (TorPlan.StallDue) or 4 trace failures is killed, its
+			// guard state deleted (consensus cache kept: AvoidDiskWrites 0) and the next window starts.
+			for (int attempt = 0; sw.Elapsed.TotalSeconds < TorPlan.DeadlineSec; attempt++)
 			{
-				await Task.Delay(1000, ct);
-				if (proc.Exited) { Why = $"[{Err.EngineExited}] tor بسته شد (لاگ aether-{Name}.log)"; return false; }
-				int pct = -1; string ptErr = null;
-				try { using var fs = new FileStream(logf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var rd = new StreamReader(fs); string ln; while ((ln = rd.ReadLine()) != null) { int b = TorPlan.Bootstrap(ln); if (b >= 0) pct = b; if (ptErr == null && TorPlan.PtFailed(ln)) ptErr = ln; } } catch { }
-				if (ptErr != null) { Why = $"[{Err.TorBootstrap}] پل Tor (lyrebird) اجرا نشد — آنتی‌ویروس؟ (لاگ aether-{Name}.log)"; FreeLog?.Report("Tor: " + ptErr.Trim()); return false; }
-				if (pct != last && pct >= 0) { last = pct; Stage = $"Tor: بوت {pct}٪"; }
-				if (pct < 100) continue;
-				if (torCtl == null || !torCtl.Live) // a restarted tor has a new cookie: reconnect
+				var window = TorPlan.AttemptBridges(bridges, attempt);
+				File.WriteAllText(rc, TorPlan.Torrc(window, data, geo, Port,
+					ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort), new UTF8Encoding(false));
+				if (attempt > 0) Stage = $"Tor: تلاش {attempt + 1} با دستهٔ پل بعدی";
+				if (!Spawn(ct)) return false;
+				var attemptSw = Stopwatch.StartNew(); double lastProgressAt = 0;
+				int attemptLast = -1, irHits = 0, traceFails = 0; bool rotate = false;
+				while (sw.Elapsed.TotalSeconds < TorPlan.DeadlineSec)
 				{
-					// 0.13.0-test3: stream counter for the post-TUN data check (TunPath.Tor); without it only a T1 exit passes that check
-					var (ctl, cwhy) = await TorControl.OpenAsync(
-						ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct);
-					lock (pl) { if (disposed) { ctl?.Dispose(); return false; } torCtl?.Dispose(); torCtl = ctl; }
-					FreeLog?.Report(ctl != null ? "Tor: درگاه کنترل وصل شد (شمارش جریان‌ها برای آزمون عبور ترافیک)" : "⚠ Tor: درگاه کنترل وصل نشد (" + cwhy + ") — آزمون عبور ترافیک فقط خروجی T1 را می‌پذیرد");
+					await Task.Delay(1000, ct);
+					if (proc == null) return false;
+					if (proc.Exited) { Why = $"[{Err.EngineExited}] tor بسته شد (لاگ aether-{Name}.log)"; return false; }
+					int pct = -1; string ptErr = null;
+					try { using var fs = new FileStream(logf, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); using var rd = new StreamReader(fs); string ln; while ((ln = rd.ReadLine()) != null) { int b = TorPlan.Bootstrap(ln); if (b >= 0) pct = b; if (ptErr == null && TorPlan.PtFailed(ln)) ptErr = ln; } } catch { }
+					if (ptErr != null) { Why = $"[{Err.TorBootstrap}] پل Tor (lyrebird) اجرا نشد — آنتی‌ویروس؟ (لاگ aether-{Name}.log)"; FreeLog?.Report("Tor: " + ptErr.Trim()); return false; }
+					if (pct > attemptLast) { attemptLast = pct; lastProgressAt = attemptSw.Elapsed.TotalSeconds; }
+					if (pct != last && pct >= 0) { last = pct; Stage = $"Tor: بوت {pct}٪"; }
+					if (pct < 100)
+					{
+						if (TorPlan.StallDue(attemptSw.Elapsed.TotalSeconds, attemptSw.Elapsed.TotalSeconds - lastProgressAt, Math.Max(0, pct), sw.Elapsed.TotalSeconds)) { rotate = true; break; }
+						continue;
+					}
+					if (torCtl == null || !torCtl.Live) // a restarted tor has a new cookie: reconnect
+					{
+						// 0.13.0-test3: stream counter for the post-TUN data check (TunPath.Tor); without it only a T1 exit passes that check
+						var (ctl, cwhy) = await TorControl.OpenAsync(
+							ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort, TorPlan.CookieFile(data), 3000, ct);
+						lock (pl) { if (disposed) { ctl?.Dispose(); return false; } torCtl?.Dispose(); torCtl = ctl; }
+						FreeLog?.Report(ctl != null ? "Tor: درگاه کنترل وصل شد (شمارش جریان‌ها برای آزمون عبور ترافیک)" : "⚠ Tor: درگاه کنترل وصل نشد (" + cwhy + ") — آزمون عبور ترافیک فقط خروجی T1 را می‌پذیرد");
+					}
+					var t = await ProbeTraceAsync(Port, 15000, ct);
+					if (t == null)
+					{
+						// Tor stability: 2 trace fails = NEWNYM + CLEARDNSCACHE, 4 = next bridge window
+						var act = TorPlan.TraceFailAction(++traceFails);
+						if (act == TorPlan.TraceAction.Newnym)
+						{
+							FreeLog?.Report("Tor: آزمون خروجی جواب نداد؛ مدار تازه درخواست شد (NEWNYM)…");
+							if (torCtl == null || !await torCtl.NewnymAsync(ct)) FreeLog?.Report("⚠ Tor: درخواست مدار تازه (NEWNYM) فرستاده نشد (درگاه کنترل وصل نیست)");
+						}
+						else if (act == TorPlan.TraceAction.Rotate) { rotate = true; break; }
+						continue;
+					}
+					if (t.Loc == "IR") { if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی Tor ایران بود"; return false; } continue; }
+					Trace = t; Took = sw.Elapsed; return true;
 				}
-				var t = await ProbeTraceAsync(Port, 15000, ct);
-				if (t == null) continue;
-				if (t.Loc == "IR") { if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی Tor ایران بود"; return false; } continue; }
-				Trace = t; Took = sw.Elapsed; return true;
+				if (!rotate || TorPlan.DeadlineSec - sw.Elapsed.TotalSeconds <= TorPlan.StallDeadlineGuardSec) break;
+				FreeLog?.Report(TorPlan.RotateLog(last, attempt));
+				Stage = "Tor: چرخش به دستهٔ پل بعدی…";
+				Proc oldTor; TorControl oldCtl;
+				lock (pl) { oldTor = proc; proc = null; oldCtl = torCtl; torCtl = null; }
+				oldCtl?.Dispose(); oldTor?.Dispose(); // kill the stalled attempt (whole tree) before the next window
+				KeepLog("aether-" + Name);
+				foreach (var f in TorPlan.GuardStateFiles) try { File.Delete(Path.Combine(data, f)); } catch { } // guard state only; consensus cache stays
+				if (disposed || ct.IsCancellationRequested) return false;
+				last = -1;
 			}
 			Why = $"[{Err.TorBootstrap}] Tor در مهلت به ۱۰۰٪ نرسید (آخرین: {Math.Max(0, last)}٪) — پل دیگری امتحان کنید";
 		}
 		catch (OperationCanceledException) { }
 		return false;
 	}
+
+	/// <summary>
+	/// Tor stability, soft E301 recovery: the tunnel stopped carrying data but tor is alive — ask for fresh
+	/// circuits (NEWNYM + CLEARDNSCACHE on the control port) and probe the SOCKS trace again BEFORE any engine
+	/// restart. True = data passes again, the restart is skipped. Runs on a pool thread (the recovery caller
+	/// is synchronous); never throws.
+	/// </summary>
+	internal Task<bool> SoftTorRecoverAsync(CancellationToken ct) => Task.Run(async () =>
+	{
+		try
+		{
+			if (!Tor || disposed || proc == null || proc.Exited) return false;
+			var ctl = torCtl;
+			if (ctl == null || !ctl.Live)
+			{
+				var (c2, cwhy) = await TorControl.OpenAsync(
+					ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort,
+					TorPlan.CookieFile(Path.Combine(TorDir, "data")), 3000, ct).ConfigureAwait(false);
+				lock (pl) { if (disposed) { c2?.Dispose(); return false; } torCtl?.Dispose(); torCtl = c2; }
+				ctl = c2;
+				if (ctl == null) { FreeLog?.Report("⚠ Tor: ترمیم نرم نشد؛ درگاه کنترل وصل نیست (" + cwhy + ")"); return false; }
+			}
+			FreeLog?.Report(TorPlan.SoftLog);
+			if (!await ctl.NewnymAsync(ct).ConfigureAwait(false)) return false;
+			for (int i = 0; i < 3 && !disposed && !ct.IsCancellationRequested; i++)
+			{
+				await Task.Delay(2000, ct).ConfigureAwait(false);
+				var t = await ProbeTraceAsync(Port, 4000, ct).ConfigureAwait(false);
+				if (t != null && t.Loc != "IR") { Trace = t; FreeLog?.Report("Tor: مدار تازه جواب داد؛ داده دوباره رد می‌شود ✓"); return true; }
+			}
+			FreeLog?.Report("Tor: مدار تازه هم جواب نداد؛ موتور دوباره اجرا می‌شود");
+			return false;
+		}
+		catch { return false; }
+	}, ct);
 
 	/// <summary>
 	/// 0.13.0-fenix: proxy pass from Guardian (FenixNet) → Fastly server (Remote Settings) → xray SOCKS→HTTPS CONNECT with Bearer → trace.
@@ -1705,6 +1777,9 @@ internal sealed class Candidate : IDisposable
 	{
 		Proc p, h;
 		lock (pl) { if (disposed) return; p = proc; h = helper; proc = null; helper = null; }
+		// Tor stability: the old control connection dies with the old tor (new cookie on respawn), and the
+		// guard state goes too — the consensus cache stays (AvoidDiskWrites 0), so the restart bootstraps fast.
+		if (Tor) { torCtl?.Dispose(); torCtl = null; foreach (var f in TorPlan.GuardStateFiles) try { File.Delete(Path.Combine(TorDir, "data", f)); } catch { } }
 		var old = new List<IDisposable>(); if (p != null) old.Add(p); if (h != null) old.Add(h);
 		var oldPids = new List<int>(); if (p != null) oldPids.Add(p.Pid); if (h != null) oldPids.Add(h.Pid); // 0.13.0-diag
 		var dsw = Stopwatch.StartNew();
@@ -2398,7 +2473,7 @@ internal sealed class Tunnel : IDisposable
 				var v = lastV = new TunVerify
 				{
 					Path = path, Foreign = c.Foreign, Nat64 = c.Nat64Active, Race = c.Trace, Before = before, ForeignExit = foreignExit,
-					Targets = TunProbe.TargetsFor(c.Fenix || c.Ghost || c.GhostBranch), // domainProxy: no 1.1.1.1 IP-literal target (CONNECT/VLESS by domain)
+					Targets = TunProbe.TargetsFor(c.Tor || c.Fenix || c.Ghost || c.GhostBranch), // domainProxy: no 1.1.1.1 IP-literal target (CONNECT/VLESS/Tor by domain)
 					Conns = engineDirect ? (x => c.OutlineConnsAsync(x)) : c.Tor ? (x => c.TorStreamsAsync(x)) : c.Fenix || c.Ghost || c.GhostBranch ? (x => c.SocksConnsAsync(x)) : null,
 					Dead = () => sb.Exited,
 					WindowMs = Math.Min(TunCheck.WindowMs(path), windowMs),
@@ -2407,7 +2482,7 @@ internal sealed class Tunnel : IDisposable
 				var got = await v.RunAsync(t);
 				log.Report($"آزمون عبور ترافیک سیستم ({path}{(c.Nat64Active ? "، NAT64" : "")}): {v.Summary()}");
 				// domainProxy runs sing-box at info level; on a failed data check its last lines (DNS/fake-IP/routing) go to the log
-				if (got == null && (c.Fenix || c.Ghost || c.GhostBranch)) { string sbLog = LastLines("sing-box", 4); if (sbLog.Length > 0) log.Report("sing-box (info): " + sbLog); }
+				if (got == null && (c.Tor || c.Fenix || c.Ghost || c.GhostBranch)) { string sbLog = LastLines("sing-box", 4); if (sbLog.Length > 0) log.Report("sing-box (info): " + sbLog); }
 				return got;
 			},
 			StopTun = () => Task.Run(() => StopTun(log)),
@@ -2415,7 +2490,7 @@ internal sealed class Tunnel : IDisposable
 			OnTunUp = c => TunReady?.Invoke(c), OnSwitch = c => TunSwitch?.Invoke(c),
 			// 0.12.0-e203: data-check window by method type and measured speed (12–20 s, was a fixed 8 s); a method that got a TUN but failed
 			// the data check is demoted on this network (scan cache forgotten on disk — it survived reboots —, 10 min out of the races)
-			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon)),
+			FloorMs = c => PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon), c.Tor), // Tor: 55 s post-TUN window (slow circuits)
 			OnDataFail = c => DemoteAfterDataFail(c, ranked.Count > 1 || LastRaceSize > 1, NetWatch.UplinkId, log),
 			// 0.13.0-test2 (C2): never drop the last remaining method whose own SOCKS test passed — the TUN stays, the watchdog starts in
 			// «connected, no data» (LinkHealth startNoData) and the method gets its chance; a leak (exit = own IP / Iran) is never kept
@@ -2514,8 +2589,8 @@ internal sealed class Tunnel : IDisposable
 		while (OurAdapterNames().Contains(tunName, StringComparer.OrdinalIgnoreCase) && goneSw.ElapsedMilliseconds < TunTeardown.GoneWaitMs) await Task.Delay(150, ct);
 		if (goneSw.ElapsedMilliseconds > 300) log.Report($"… صبر برای حذف کامل کارت قبلی ({goneSw.Elapsed.TotalSeconds:0.0} ثانیه)");
 		lastTunName = tunName; currentTunName = tunName;
-		if (c.Fenix || c.Ghost || c.GhostBranch) Directory.CreateDirectory(Path.Combine(Paths.Root, "id")); // sing-box cache_file (store_fakeip) lives there
-		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); }
+		if (c.Tor || c.Fenix || c.Ghost || c.GhostBranch) Directory.CreateDirectory(Path.Combine(Paths.Root, "id")); // sing-box cache_file (store_fakeip) lives there
+		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), killSwitch: Methods.KillSwitch, domainProxy: c.Tor || c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); } // Tor stability: fake-IP DNS, so Tor gets domain names (not IP literals / UDP DNS it cannot carry)
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
 		if (UnderBlocker && BlockerHeld) { log.Report("kill switch: برنده آماده است؛ TUN مسدودکننده با TUN برنده عوض می‌شود"); StopBlocker(log); UnderBlocker = false; }
 		NetFix.EnsureSingBoxFirewall(log);
@@ -2592,6 +2667,15 @@ internal sealed class Tunnel : IDisposable
 	internal bool RestartEngineOutside(IProgress<string> log, int attempt = 0)
 	{
 		var a = active; if (a == null || dead) return false;
+		// Tor stability, soft E301: before restarting tor, fresh circuits (NEWNYM) often heal a dead circuit
+		// in seconds; only when the soft recovery fails does the engine restart below run.
+		if (attempt == 0 && a.Tor)
+		{
+			bool soft = false;
+			try { soft = a.SoftTorRecoverAsync(CancellationToken.None).GetAwaiter().GetResult(); } catch { }
+			if (dead) { try { a.StopGracefully(); } catch { } return false; }
+			if (soft) { log?.Report("Tor: ترمیم نرم (NEWNYM) جواب داد؛ موتور دوباره اجرا نشد"); return true; }
+		}
 		var sw = Stopwatch.StartNew();
 		a.Restart(attempt);
 		if (dead) { try { a.StopGracefully(); } catch { } return false; } // disposed mid-restart: the respawned engine must not outlive the Tunnel

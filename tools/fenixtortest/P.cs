@@ -40,12 +40,14 @@ namespace Rah
 			var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0); l.Start();
 			int port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
 			var go = new System.Threading.ManualResetEventSlim(false); string authSeen = null;
+			var signals = new List<string>();
 			var srv = System.Threading.Tasks.Task.Run(() =>
 			{
 				using var c = l.AcceptTcpClient(); var s = c.GetStream();
 				var rd = new StreamReader(s, System.Text.Encoding.ASCII); var w = new StreamWriter(s, System.Text.Encoding.ASCII) { NewLine = "\r\n", AutoFlush = true };
 				authSeen = rd.ReadLine(); w.WriteLine(authSeen == TorPlan.AuthLine(cookie).TrimEnd() ? "250 OK" : "515 Authentication failed");
 				if (rd.ReadLine() == "SETEVENTS STREAM") w.WriteLine("250 OK");
+				for (int i = 0; i < 2; i++) { signals.Add(rd.ReadLine()); w.WriteLine("250 OK"); } // NEWNYM + CLEARDNSCACHE
 				go.Wait(5000);
 				w.WriteLine("650 STREAM 1 NEW 0 www.cloudflare.com:443 PURPOSE=USER");
 				w.WriteLine("650 STREAM 1 SUCCEEDED 4 104.16.123.96:443 PURPOSE=USER");
@@ -55,6 +57,9 @@ namespace Rah
 			});
 			var (ctl, why) = TorControl.OpenAsync(port, TorPlan.CookieFile(dir), 3000, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
 			Ok("tor control: cookie auth + SETEVENTS", ctl != null && ctl.Live && ctl.Streams == 0, why ?? "");
+			bool sig = ctl != null && ctl.NewnymAsync(System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+			for (int i = 0; i < 40 && signals.Count < 2; i++) System.Threading.Thread.Sleep(50);
+			Ok("tor control: NEWNYM + CLEARDNSCACHE signals sent", sig && signals.SequenceEqual(new[] { "SIGNAL NEWNYM", "SIGNAL CLEARDNSCACHE" }), string.Join(" | ", signals));
 			go.Set();
 			for (int i = 0; i < 40 && ctl != null && ctl.Streams < 2; i++) System.Threading.Thread.Sleep(50);
 			Ok("tor control: counts user streams only", ctl != null && ctl.Streams == 2, ctl == null ? "" : ctl.Streams.ToString());
@@ -150,6 +155,37 @@ namespace Rah
 			Ok("pt relayed log not a failure", !TorPlan.PtFailed("[notice] Managed proxy \"lyrebird\": snowflake: failed to connect to broker") && !TorPlan.PtFailed("Bootstrapped 0% (starting): Starting") && !TorPlan.PtFailed(null));
 			Ok("bootstrap parse", TorPlan.Bootstrap("Dec 24 [notice] Bootstrapped 45% (requesting_descriptors): x") == 45 && TorPlan.Bootstrap("Bootstrapped 100% (done): Done") == 100);
 			Ok("bootstrap non-lines", TorPlan.Bootstrap("hello") == -1 && TorPlan.Bootstrap(null) == -1 && TorPlan.Bootstrap("Bootstrapped x%") == -1 && TorPlan.Bootstrap("Bootstrapped 101%") == -1 && TorPlan.Bootstrap("Bootstrapped 45 (x)") == -1);
+			// Tor stability torrc: consensus cache kept, guards pinned, keepalive/circuit/DNS tuning
+			Ok("torrc stability lines", rc.Contains("AvoidDiskWrites 0\nUseEntryGuards 1\nKeepalivePeriod 30\nMaxCircuitDirtiness 300\nNewCircuitPeriod 30\nFetchDirInfoEarly 1\nUseMicrodescriptors 1\nSocksTimeout 90\nClientOnly 1\n")
+				&& !rc.Contains("AvoidDiskWrites 1"));
+			// stall rotation decision: 40 s no progress, or <50% after 90 s; never at 100%, never within 25 s of the 175 s deadline
+			Ok("tor stall: no progress 40 s", !TorPlan.StallDue(39, 39, 10, 39) && TorPlan.StallDue(40, 40, 10, 40) && TorPlan.StallDue(100, 40, 80, 100));
+			Ok("tor stall: slow under 50% after 90 s", !TorPlan.StallDue(89, 5, 49, 89) && TorPlan.StallDue(90, 5, 49, 90) && !TorPlan.StallDue(90, 5, 50, 90) && !TorPlan.StallDue(120, 5, 99, 120));
+			Ok("tor stall: never at 100% or within 25 s of deadline", !TorPlan.StallDue(100, 100, 100, 100)
+				&& TorPlan.StallDue(100, 100, 10, 149) && !TorPlan.StallDue(100, 100, 10, 150) && !TorPlan.StallDue(100, 100, 10, 174)
+				&& TorPlan.DeadlineSec == 175 && TorPlan.StallNoProgressSec == 40 && TorPlan.StallSlowSec == 90 && TorPlan.StallSlowPct == 50 && TorPlan.StallDeadlineGuardSec == 25);
+			// rotating 3-bridge interleaved window (auto = snowflake + obfs4 + meek)
+			var autoB = TorPlan.Bridges("auto", "");
+			string Tr(List<string> l) => string.Join(",", l.Select(b => b.Split(' ')[0]));
+			Ok("tor attempt bridges: interleaved window mixes transports", TorPlan.AttemptBridges(autoB, 0).Count == 3
+				&& Tr(TorPlan.AttemptBridges(autoB, 0)) == "snowflake,obfs4,meek_lite"
+				&& TorPlan.AttemptBridges(autoB, 0)[0] == autoB[0] && TorPlan.AttemptBridges(autoB, 0)[1] == autoB[2]);
+			Ok("tor attempt bridges: window rotates and wraps", Tr(TorPlan.AttemptBridges(autoB, 1)) == "snowflake,obfs4,obfs4"
+				&& TorPlan.AttemptBridges(autoB, 1)[0] == autoB[1]
+				&& TorPlan.AttemptBridges(autoB, 3).SequenceEqual(new[] { autoB[8], autoB[0], autoB[2] })
+				&& TorPlan.AttemptBridges(TorPlan.Bridges("obfs4", ""), 1).SequenceEqual(TorPlan.Bridges("obfs4", "").Skip(3).Take(3)));
+			Ok("tor attempt bridges: small/empty lists", TorPlan.AttemptBridges(sf, 5).SequenceEqual(sf)
+				&& TorPlan.AttemptBridges(new List<string>(), 0).Count == 0 && TorPlan.AttemptBridges(null, 0).Count == 0
+				&& TorPlan.AttemptBridgeCount == 3);
+			Ok("tor trace fails: 2 = NEWNYM, 4 = rotate", TorPlan.TraceFailAction(0) == TorPlan.TraceAction.None
+				&& TorPlan.TraceFailAction(1) == TorPlan.TraceAction.None && TorPlan.TraceFailAction(2) == TorPlan.TraceAction.Newnym
+				&& TorPlan.TraceFailAction(3) == TorPlan.TraceAction.None && TorPlan.TraceFailAction(4) == TorPlan.TraceAction.Rotate
+				&& TorPlan.TraceFailAction(9) == TorPlan.TraceAction.Rotate);
+			Ok("tor guard state only deleted, consensus kept; signal lines; Persian logs",
+				TorPlan.GuardStateFiles.SequenceEqual(new[] { "state" })
+				&& TorPlan.NewnymLine == "SIGNAL NEWNYM\r\n" && TorPlan.ClearDnsLine == "SIGNAL CLEARDNSCACHE\r\n"
+				&& TorPlan.RotateLog(45, 0).Contains("پل‌ها گیر کردند (بوت 45٪)") && TorPlan.RotateLog(45, 0).Contains("دستهٔ پل بعدی")
+				&& TorPlan.SoftLog.Contains("NEWNYM") && TorPlan.SoftLog.Contains("پیش از راه‌اندازی دوباره"));
 
 			// ---------- Firefox VPN ----------
 			Ok("status map", FenixPlan.StatusError(200) == null && FenixPlan.StatusError(401) == "E180" && FenixPlan.StatusError(403) == "E181"
@@ -408,7 +444,23 @@ namespace Rah
 			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }") && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14 && !mode.Contains("Ghostunnel, Route64"));
 			Ok("mode names (beginner-short)", form.Contains("\"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"هوشمند AI\" };") && form.Contains("\"خودکار (پیشنهادی)\", \"خروجی خارجی\"") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
-			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
+			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(window, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
+			// Tor stability wiring: rotating bridge window + stall/trace rotation + guard-state delete + soft E301 + domainProxy + 55 s post-TUN
+			string tunCheck = Src(root, "src/app/Rah/TunCheck.cs"), tunGate = Src(root, "src/app/Rah/TunGate.cs"), tctl = Src(root, "src/app/Rah/TorControl.cs");
+			Ok("engines tor stall rotation wired", eng.Contains("TorPlan.AttemptBridges(bridges, attempt)")
+				&& eng.Contains("TorPlan.StallDue(attemptSw.Elapsed.TotalSeconds") && eng.Contains("TorPlan.TraceFailAction(++traceFails)")
+				&& eng.Contains("TorPlan.TraceAction.Newnym") && eng.Contains("TorPlan.TraceAction.Rotate")
+				&& eng.Contains("TorPlan.RotateLog(last, attempt)") && eng.Contains("foreach (var f in TorPlan.GuardStateFiles) try { File.Delete(Path.Combine(data, f)); }")
+				&& eng.Contains("sw.Elapsed.TotalSeconds < TorPlan.DeadlineSec") && !eng.Contains("TorPlan.Torrc(bridges,"));
+			Ok("engines tor soft E301 before restart", eng.Contains("if (attempt == 0 && a.Tor)")
+				&& eng.Contains("a.SoftTorRecoverAsync(CancellationToken.None)") && eng.Contains("ترمیم نرم (NEWNYM) جواب داد")
+				&& eng.Contains("!await torCtl.NewnymAsync(ct)") && eng.Contains("await ctl.NewnymAsync(ct)")
+				&& tctl.Contains("SignalAsync(TorPlan.NewnymLine, ct)") && tctl.Contains("SignalAsync(TorPlan.ClearDnsLine, ct)"));
+			Ok("engines tor domainProxy fake-IP DNS + targets + 55 s floor", eng.Contains("domainProxy: c.Tor || c.Fenix || c.Ghost || c.GhostBranch")
+				&& eng.Contains("TunProbe.TargetsFor(c.Tor || c.Fenix || c.Ghost || c.GhostBranch)")
+				&& eng.Contains("if (c.Tor || c.Fenix || c.Ghost || c.GhostBranch) Directory.CreateDirectory(Path.Combine(Paths.Root, \"id\")); // sing-box cache_file")
+				&& eng.Contains("PostTun.FloorMs(c.Psiphon, c.Hybrid || (c.Outline && !c.Psiphon), c.Tor)")
+				&& tunCheck.Contains("p == TunPath.Tor ? 55") && tunGate.Contains("TorFloorMs = 55000") && tunGate.Contains("tor ? TorFloorMs"));
 			Ok("engines ghost REALITY direct: intermediates still race for the API; tunnel built direct, API-only intermediate dropped after the build",
 				eng.Contains("int gup = ghostUplinkPort;") && eng.Contains("if (gup > 0)\n") && !eng.Contains("if (gup > 0 || ghostDirect)") && eng.Contains("await GhostNet.ConnectAsync(gup, FreeLog, ct, Port, CountryOverride)")
 				&& eng.Contains("else if (GhostPlan.KeepUplinkAfterBuild(Methods.GhostTransport))") && eng.Contains("await GhostNet.ConnectAsync(winner?.Port ?? 0, FreeLog, ct, Port, CountryOverride);\n\t\t\t// REALITY-direct: the intermediate was needed for the API only; the tunnel no longer depends on it\n\t\t\tapiOnly?.Dispose();")
@@ -574,7 +626,7 @@ namespace Rah
 			Ok("kill switch wiring", !Src(root, "src/app/Rah/SingBoxConfig.cs").Contains("if (killSwitch) irDirect = false;")
 				&& eng.Contains("killSwitch: Methods.KillSwitch") && meth.Contains("kill.switch"));
 
-			// ---------- fake-IP hardening (domainProxy = Fenix + Ghostunnel) ----------
+			// ---------- fake-IP hardening (domainProxy = Tor + Fenix + Ghostunnel) ----------
 			string sbFake = SingBoxConfig.Build(10884, true, "RahVPN.exe", udpOk: false, domainProxy: true, cacheFile: @"C:\Users\x\AppData\Local\RahVPN\id\sing-box-cache.db");
 			string sbPlain = SingBoxConfig.Build(10885, true, "RahVPN.exe", cacheFile: @"C:\Users\x\AppData\Local\RahVPN\id\sing-box-cache.db");
 			Ok("fake-ip table persists: experimental.cache_file store_fakeip at the given path",
@@ -591,7 +643,7 @@ namespace Rah
 			Ok("sing-box log info for domainProxy (PostVerify diagnostics), warn otherwise",
 				sbFake.Contains("\"log\": { \"level\": \"info\"") && sbPlain.Contains("\"log\": { \"level\": \"warn\""));
 			Ok("PostVerify failure logs the last sing-box info lines",
-				eng.Contains("if (got == null && (c.Fenix || c.Ghost || c.GhostBranch)) { string sbLog = LastLines(\"sing-box\", 4);")
+				eng.Contains("if (got == null && (c.Tor || c.Fenix || c.Ghost || c.GhostBranch)) { string sbLog = LastLines(\"sing-box\", 4);")
 				&& eng.Contains("log.Report(\"sing-box (info): \" + sbLog);"));
 			int iTunMissing = eng.IndexOf("Err.TunMissing"), iFlush = eng.IndexOf("NetFix.FlushDns(); // drop pre-TUN cached answers");
 			Ok("FlushDns right after TunUp (pre-TUN cached answers dropped before the data check)",
