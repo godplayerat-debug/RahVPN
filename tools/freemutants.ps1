@@ -47,10 +47,10 @@ $mutants = [ordered]@{
   # batch 1 (Android parity e2ec35d): «خودکار» = all 66 lists, sampled round-robin
   'auto-eight-near' = @('fc', 'AutoCodes = Countries.Select(c => c.Code).ToArray();', 'AutoCodes = { "DE", "NL", "GB", "FR", "SE", "FI", "CH", "CA" };')
   'interleave-first-round-only' = @('fc', 'if (l == null || i >= l.Count) continue;', 'if (l == null || i >= l.Count || i > 0) continue;')
-  'interleave-no-dedupe' = @('fc', 'if (seen.Add(l[i].Key)) { r.Add(l[i]);', 'if (true) { r.Add(l[i]);')
+  'interleave-no-dedupe' = @('fc', 'if (seen.Add(l[i].Key) && seenHostPort.Add(l[i].Host.ToLowerInvariant() + ":" + l[i].Port)) { r.Add(l[i]);', 'if (true) { r.Add(l[i]);')
   'interleave-cap-mid-round' = @('fc', '{ r.Add(l[i]); if (r.Count >= cap) return r; }', '{ r.Add(l[i]); }')
   'fetch-parallel-2' = @('fc', 'internal const int FetchParallel = 12;', 'internal const int FetchParallel = 2;')
-  'scan-concat-lists' = @('scan', 'var links = FreeConfig.Interleave(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(), int.MaxValue);', 'var links = fetched.SelectMany(f => FreeConfig.ParseAll(f.Text)).ToList();')
+  'scan-concat-lists' = @('scan', 'var links = FreeConfig.MergeWeighted(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(),', 'var links = fetched.SelectMany(f => FreeConfig.ParseAll(f.Text)).ToList(); var unused = FreeConfig.MergeWeighted(fetched.Select(f => FreeConfig.ParseAll(f.Text)).ToList(),')
   'eng-fetch-2-per-host' = @('eng', 'hh.MaxConnectionsPerServer = FreeConfig.FetchParallel;', '')
   'country-case-sensitive' = @('fc', 'var c = (saved ?? "").Trim().ToUpperInvariant();', 'var c = (saved ?? "").Trim();')
   'exit-any-country' = @('fc', 'return c == "" ? loc != "IR" : loc == c;', 'return loc != "IR";')

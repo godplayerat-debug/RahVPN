@@ -205,7 +205,7 @@ namespace Rah
 					&& FreeConfig.GlobalSources[1].Urls[0].Contains("Surfboardv2ray/TGParse/main/splitted/mixed")
 					&& FreeConfig.GlobalSources.All(g => g.Urls.Length >= 3 && g.Urls.Any(u => u.Contains("jsdelivr")))
 					&& FreeConfig.ListSizeOk(FreeConfig.MaxListBytes) && !FreeConfig.ListSizeOk(FreeConfig.MaxListBytes + 1)
-					&& !FreeConfig.ListSizeOk(0) && FreeConfig.MaxListBytes >= 2_500_000);
+					&& !FreeConfig.ListSizeOk(0) && FreeConfig.MaxListBytes == 3_000_000);
 			}
 			Ok("exit check: chosen country only", FreeConfig.ExitOk("DE", "DE") && FreeConfig.ExitOk("de", "de") && !FreeConfig.ExitOk("DE", "NL"));
 			Ok("exit check: «خودکار» = any non-Iranian exit", FreeConfig.ExitOk("", "US") && FreeConfig.ExitOk("", "NL") && !FreeConfig.ExitOk("", "IR"));

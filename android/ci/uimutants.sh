@@ -33,7 +33,7 @@ mut fenix-code-short   's/s.length >= 8/s.length >= 2/'                         
 mut import-cap-huge    's/MAX_IMPORT_BYTES = 256 \* 1024/MAX_IMPORT_BYTES = 256 * 1024 * 1024/' 'MAX_IMPORT_BYTES = 256 * 1024 * 1024' $M
 mut config-peer-skip   's/|| !s.contains("\[peer\]")//'                                        'contains("[interface]") )' $M
 mut summary-dupes      's/}.distinct().sorted()/}.sorted()/'                                    '}.sorted()' $M
-mut fenix-saved-lost   's/(FENIX_COUNTRIES + listOfNotNull(cur.takeIf { it.length == 2 }))/(FENIX_COUNTRIES)/' '(FENIX_COUNTRIES).distinct()' $M
+mut fenix-saved-lost   's/(base + listOfNotNull(cur.takeIf { it.length == 2 }))/(base)/' '(base).distinct()' $M
 mut quota-blank-shown  's/if (quota.isNullOrBlank()) "سهمیه خوانده نشده"/if (false) "سهمیه خوانده نشده"/' 'if (false) "سهمیه خوانده نشده"' $M
 mut gate-fenix-open    's/Mode.Fenix -> if (fenixSignedIn) null/Mode.Fenix -> if (true) null/' 'Mode.Fenix -> if (true) null' $M
 mut gate-wg-open       's/Mode.Proton -> if (wgCount > 0) null/Mode.Proton -> if (true) null/' 'Mode.Proton -> if (true) null' $M

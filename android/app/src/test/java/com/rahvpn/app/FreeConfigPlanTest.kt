@@ -54,6 +54,7 @@ class FreeConfigPlanTest {
         assertTrue(FreeConfigPlan.listSizeOk(FreeConfigPlan.MAX_LIST_BYTES))
         assertFalse(FreeConfigPlan.listSizeOk(FreeConfigPlan.MAX_LIST_BYTES + 1))
         assertFalse(FreeConfigPlan.listSizeOk(0))
+        assertEquals(3_000_000, FreeConfigPlan.MAX_LIST_BYTES)
     }
 
     @Test fun mirrorUrlsOrder() {

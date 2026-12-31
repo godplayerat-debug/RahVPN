@@ -529,7 +529,7 @@ namespace Rah { static class P {
 			Ok("sing-box gets the rotating TUN name", eng.Contains("TunTeardown.PickName(OurAdapterNames(), lastTunName)") && sb.Contains("\"interface_name\": \"{{tunName}}\""));
 			Ok("disconnect stops sing-box and the engine in parallel, light cleanup unless something is left", eng.Contains("jobs.Add(Task.Run(() => { if (!sb.StopGracefully(TunTeardown.StopWaitMs)) forced = true; }));") && eng.Contains("NetFix.AfterStop(log, sw, probe: repair, forced: forced);"));
 			{
-				int iT = mf.IndexOf("await TeardownAsync(quiet: true, keepState: true);"), iR = mf.IndexOf("TunTeardown.WaitReadyAsync(NetFix.Ready"), iC = mf.IndexOf("if (await ConnectOnce(true, ct)) return;");
+				int iT = mf.IndexOf("await TeardownAsync(quiet: true, keepState: true, keepBlocker: underBlocker);"), iR = mf.IndexOf("TunTeardown.WaitReadyAsync(NetFix.Ready"), iC = mf.IndexOf("if (await ConnectOnce(true, ct, underBlocker: underBlocker)) return;");
 				Ok("REPRO auto-reconnect waits for system DNS between teardown and the new race", iT > 0 && iR > iT && iC > iR, $"{iT} {iR} {iC}");
 				Ok("forced stop runs the DNS/route cleanup", eng.Contains("if (step == TunTeardown.Step.DnsCleanup)") && eng.Contains("CleanupDns();"));
 			}
@@ -599,7 +599,9 @@ namespace Rah { static class P {
 			// 3) traffic still flowing while probes fail (busy link): never an action
 			var b = new LinkHealth(); int ba = 0; t = 0;
 			for (int i = 0; i < 1000; i++) { b.Traffic(300_000, 300_000, 1.0); var a = b.Probe(false, S(t), true); if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) ba++; t += 1.5; }
-			Ok("REPRO 0.13.0-test2 soak: data still passing (≥ 128 KB per probe window) → never a restart or fresh race, even after the display override cap", ba == 0, ba.ToString());
+			// field1 stability: TUN traffic includes Iran-direct, so it must not suppress the watchdog for ever;
+			// actions fire once the override budget is spent, still bounded by the shared cap (≤1/min average)
+			Ok("REPRO field1 soak: constant TUN traffic + failing probes → bounded automatic actions, never suppressed for ever", ba > 0 && ba <= 25, ba.ToString());
 			// 4) network down half the time: nothing while down, the clock restarts at each return
 			var n = new LinkHealth(); int na = 0; t = 0;
 			for (int i = 0; i < 1000; i++) { bool up = (i / 10) % 2 == 0; if (!up) n.NetChanged(false); var a = n.Probe(false, S(t), up); if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) na++; t += 1.5; }

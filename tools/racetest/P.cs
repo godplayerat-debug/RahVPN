@@ -225,7 +225,7 @@ namespace Rah { static class P {
 			while (troot != null && !System.IO.File.Exists(System.IO.Path.Combine(troot, "src/app/Rah/Engines.cs"))) troot = System.IO.Path.GetDirectoryName(troot);
 			string te = troot == null ? "" : ReadSrc(troot, "src/app/Rah/Engines.cs").Replace("\r", "");
 			Ok("own: app wiring: ConnectAsync measures the real IP after cleaning RahVPN's leftovers (KillStrays + EnsureClean)",
-				te.Contains("var beforeTask = OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays();")
+				te.Contains(": OwnLeftovers.MeasureAfterCleanup(() => Leftovers() != null, () => { int k0 = Proc.KillStrays();") && te.Contains("var beforeTask = UnderBlocker ? Task.FromResult<Trace>(null)")
 				&& te.Contains(" EnsureClean(log); }, () => TunProbe.RealIpAsync(6000));") && !te.Contains("var beforeTask = TunProbe.RealIpAsync"));
 			int uses = 0; for (int i = te.IndexOf("OwnLeftovers.Removable(Whose(x, n))"); i >= 0; i = te.IndexOf("OwnLeftovers.Removable(Whose(x, n))", i + 1)) uses++;
 			Ok("own: app wiring: KillStrays and CountOurs both use the own-leftover rule (not «our folder only»)", uses == 2 && !te.Contains("n == \"rah-outline\" || x.MainModule"), $"{uses}");

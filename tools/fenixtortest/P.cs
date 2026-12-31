@@ -1063,7 +1063,7 @@ namespace Rah
 						&& form3.Contains("bool live = wantConnected && !stopping && (tunnel != null || busy || flowCts != null);")
 						&& form3.Contains("switch (ModeSettings.OnPick(false, live, gate == null))")
 						&& form3.Contains("orbit.PlanetClicked += async m => await PickMethod(m, true);") && form3.Contains("ch.Click += async (s, e) => await PickMethod(((Chip)s).Index, false);")
-						&& form3.Contains("if (await ConnectOnce(true, ct)) return;") && form3.Contains("if (tunnel != null) await TeardownAsync(quiet: true);\n\t\t\tawait WaitForNetworkAsync(ct, force: false);"));
+						&& form3.Contains("if (await ConnectOnce(true, ct, underBlocker: underBlocker)) return;") && form3.Contains("if (tunnel != null) await TeardownAsync(quiet: true);\n\t\t\tawait WaitForNetworkAsync(ct, force: false);"));
 				}
 				// 3) every selectable method opens its own settings section (field: Windscribe planet → «تنظیم جداگانه ندارد» + empty drawer)
 				var want = new Dictionary<Mode, string> { [Mode.Auto] = ModeSettings.None, [Mode.Foreign] = ModeSettings.None, [Mode.WireGuard] = ModeSettings.Routes, [Mode.Masque] = ModeSettings.Routes,

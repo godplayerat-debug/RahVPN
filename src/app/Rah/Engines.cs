@@ -2440,8 +2440,8 @@ internal sealed class Tunnel : IDisposable
 		if (c.Fenix || c.Ghost || c.GhostBranch) Directory.CreateDirectory(Path.Combine(Paths.Root, "id")); // sing-box cache_file (store_fakeip) lives there
 		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), killSwitch: Methods.KillSwitch, domainProxy: c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); }
 		catch (Exception ex) { throw new RahException(Err.ConfigWrite, ex.Message); }
-		NetFix.EnsureSingBoxFirewall(log);
 		if (UnderBlocker && BlockerHeld) { log.Report("kill switch: برنده آماده است؛ TUN مسدودکننده با TUN برنده عوض می‌شود"); StopBlocker(log); UnderBlocker = false; }
+		NetFix.EnsureSingBoxFirewall(log);
 		Proc sb;
 		lock (tunGate) // spawn fence: dead/ct checked and singBox assigned atomically vs Dispose/StopTun
 		{
