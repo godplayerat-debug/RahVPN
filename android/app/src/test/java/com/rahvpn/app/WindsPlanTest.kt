@@ -130,7 +130,7 @@ class WindsPlanTest {
         val cap = WindsPlan.loginOutcome(403,
             """{"errorCode":706,"errorMessage":"captcha required","captcha":"##  ##\n ## ##","captcha_id":"c1"}""")
         assertEquals(WindsPlan.OutcomeKind.NeedCaptcha, cap.kind)
-        assertTrue(cap.captcha!!.contains("##  ##")); assertTrue(cap.captcha.contains("\n"))
+        assertTrue(cap.captcha!!.contains("##  ##")); assertTrue(cap.captcha!!.contains("\n"))
         assertEquals("c1", cap.captchaId); assertEquals(WindsPlan.CAPTCHA, cap.code)
         val cap2 = WindsPlan.loginOutcome(403,
             """{"data":{"ascii_captcha":"@@ @@\n @@@@"},"errorMessage":"slow down"}""")
@@ -269,8 +269,8 @@ class WindsPlanTest {
         val parsed = WgConfigPlan.parse(text, WgConfigPlan.Source.Windscribe, "Windscribe DE Frankfurt", "DE")
         assertTrue(parsed.problems.toString(), parsed.ok)
         assertEquals("DE", parsed.config!!.country)
-        assertEquals("de-fra-001.example.net", parsed.config.endpointHost)
-        assertEquals(443, parsed.config.endpointPort)
+        assertEquals("de-fra-001.example.net", parsed.config!!.endpointHost)
+        assertEquals(443, parsed.config!!.endpointPort)
         // IPv6 interface address → ::/0 too, or WgConfigPlan would refuse the config
         val init6 = WindsPlan.WgInit(listOf("100.64.0.2/32", "fd00::2/128"), emptyList(), psk)
         val text6 = WindsPlan.wgConfigText(priv, init6, "192.0.2.10", 443, pub2, "DE", "Frankfurt")!!
