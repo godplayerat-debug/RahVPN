@@ -22,7 +22,7 @@ $mutants = [ordered]@{
   'prefixes-old-aether-7' = @('bpb', '"162.159.192.", "162.159.193.", "162.159.195.", "8.34.146.",', '"162.159.192.", "162.159.193.", "162.159.195.", "188.114.96.",')
   'plan-nat64-on-bpb' = @('bpb', 'internal static bool Eligible(string name, string args) => (name == "wg" || name == "hybrid-wg") && (args ?? "").Trim() == "--wg";', 'internal static bool Eligible(string name, string args) => (args ?? "").StartsWith("--wg");')
   'run-ignores-cache' = @('run', 'if (!fresh && Cached(uplinkId) is Outcome cached)', 'if (false && Cached(uplinkId) is Outcome cached)')
-  'run-cache-not-saved' = @('run', 'if (o.Ranked.Count > 0) { try { File.WriteAllText(CacheFile(key)', 'if (false) { try { File.WriteAllText(CacheFile(key)')
+  'run-cache-not-saved' = @('run', 'if (o.Ranked.Count > 0) WriteCache(key, acc, o.Ranked);', 'if (false) WriteCache(key, acc, o.Ranked);')
   'run-no-reg-fallback' = @('run', 'else { try { acc = File.Exists(AccountFile) ? BpbWarp.Account.Load(File.ReadAllText(AccountFile)) : null; } catch { } }', '')
   'run-accepts-any-status' = @('run', 'return BpbWarp.Is204(line) && !cts.IsCancellationRequested ? sw.ElapsedMilliseconds : -1;', 'return n > 0 ? sw.ElapsedMilliseconds : -1;')
   'cache-never-expires' = @('run', '|| now - at > (long)CacheMaxAge.TotalSeconds) return null;', ') return null;')

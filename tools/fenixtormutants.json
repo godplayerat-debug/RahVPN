@@ -1885,7 +1885,7 @@
   {
    "name": "b3-mf-wg-rows-not-in-drawer",
    "file": "mf",
-   "find": "\t\tmove.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc });\n",
+   "find": "\t\tmove.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgExtLbl, wgExt, wgExtDesc });\n",
    "replace": ""
   },
   {
