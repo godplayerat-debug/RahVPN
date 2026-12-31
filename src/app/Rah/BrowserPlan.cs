@@ -349,6 +349,44 @@ internal static class BrowserPlan
 		return false;
 	}
 
+	// ── external real browser (owner: don't build a browser; shared executable, identity = profile dir) ──
+	/// <summary>Known shared browser executables, best first: Mullvad/LibreWolf/Firefox (profile isolation,
+	/// resist-fingerprinting, SOCKS remote-DNS prefs), then ungoogled-chromium/Brave/Chromium/Chrome.
+	/// Same binary for every identity; only the profile directory differs.</summary>
+	internal static readonly string[] ExternalBrowserCandidates =
+	{
+		"Mozilla Firefox\\firefox.exe", "LibreWolf\\librewolf.exe", "Mullvad Browser\\Browser\\mullvadbrowser.exe",
+		"ungoogled-chromium\\chrome.exe", "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+		"Chromium\\Application\\chrome.exe", "Google\\Chrome\\Application\\chrome.exe",
+	};
+	internal static bool IsFirefoxFamily(string exe) =>
+		(exe ?? "").ToLowerInvariant().Contains("firefox") || (exe ?? "").ToLowerInvariant().Contains("librewolf")
+		|| (exe ?? "").ToLowerInvariant().Contains("mullvad");
+	/// <summary>Launch args: separate profile dir per identity, locked SOCKS proxy (method port),
+	/// no first-run/default-browser prompts, QUIC/WebRTC leaks off where the flag exists.</summary>
+	internal static string ExternalBrowserArgs(string exe, string profileDir, int proxyPort, string url)
+	{
+		string u = NormalizeAddress(url);
+		return IsFirefoxFamily(exe)
+			? "-profile \"" + profileDir + "\" -no-remote \"" + u + "\""
+			: "--user-data-dir=\"" + profileDir + "\" --proxy-server=\"socks5://127.0.0.1:" + proxyPort + "\""
+			+ " --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --disable-quic"
+			+ " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --no-first-run --no-default-browser-check \"" + u + "\"";
+	}
+	/// <summary>Firefox-family locked prefs (user.js in the identity profile): SOCKS5 remote DNS,
+	/// no direct fallback, WebRTC off, resist fingerprinting. Rewritten every launch so the
+	/// locked method cannot be changed inside the browser.</summary>
+	internal static string FirefoxUserJs(int proxyPort) =>
+		"user_pref(\"network.proxy.type\", 1);\n"
+		+ "user_pref(\"network.proxy.socks\", \"127.0.0.1\");\n"
+		+ "user_pref(\"network.proxy.socks_port\", " + proxyPort + ");\n"
+		+ "user_pref(\"network.proxy.socks_version\", 5);\n"
+		+ "user_pref(\"network.proxy.socks_remote_dns\", true);\n"
+		+ "user_pref(\"network.proxy.no_proxies_on\", \"\");\n"
+		+ "user_pref(\"media.peerconnection.enabled\", false);\n"
+		+ "user_pref(\"privacy.resistFingerprinting\", true);\n"
+		+ "user_pref(\"network.trr.mode\", 5);\n";
+
 	/// <summary>Address-bar normalization like a real browser: full URL kept, bare domain gets
 	/// https, anything else (single word "g", spaces, no dot) is a web search — never https://g.</summary>
 	internal const string HomeUrl = "https://duckduckgo.com/";

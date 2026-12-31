@@ -199,6 +199,7 @@ internal sealed class BrowserWindowForm : Form
 	readonly Label status = new Label();
 	readonly Button backBtn = new Button(), fwdBtn = new Button(), reloadBtn = new Button(), goBtn = new Button(), homeBtn = new Button();
 	WebView2 web;
+	System.Diagnostics.Process externalBrowser;
 	Candidate engine;
 	int port;
 	string baselineIp;
@@ -312,7 +313,7 @@ internal sealed class BrowserWindowForm : Form
 			Say("متصل از روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» — خروجی "
 				+ leak.LiveExitCountry + " (" + leak.LiveExitIp + ")؛ آزمون نشت قبول شد");
 			StartWatchdog();
-			web.CoreWebView2.NavigateToString(StartPage(leak));
+			if (!TryLaunchExternalBrowser()) web.CoreWebView2.NavigateToString(StartPage(leak));
 		}
 		catch (Exception ex)
 		{
@@ -485,6 +486,35 @@ internal sealed class BrowserWindowForm : Form
 		catch { e.Cancel = true; }
 	}
 
+	/// <summary>Real shared browser (Mullvad/LibreWolf/Firefox/Chromium…) with this identity's own
+	/// profile dir and the locked method proxy; same executable for every identity. False = none
+	/// installed, the built-in WebView2 identity window is used instead (said in the log).</summary>
+	bool TryLaunchExternalBrowser()
+	{
+		try
+		{
+			string[] roots = { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+				Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+				Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) };
+			string exe = null;
+			foreach (var rel in BrowserPlan.ExternalBrowserCandidates)
+			{
+				exe = roots.Select(r => Path.Combine(r, rel)).FirstOrDefault(File.Exists);
+				if (exe != null) break;
+			}
+			if (exe == null) { log?.Invoke("مرورگر «" + profile.Name + "»: مرورگر واقعی (Firefox/LibreWolf/Mullvad/Chromium) نصب نیست؛ پنجرهٔ داخلی استفاده می‌شود"); return false; }
+			string dir = Path.Combine(BrowserStore.IdentityPath(profile), "external-profile");
+			Directory.CreateDirectory(dir);
+			if (BrowserPlan.IsFirefoxFamily(exe))
+				File.WriteAllText(Path.Combine(dir, "user.js"), BrowserPlan.FirefoxUserJs(port), new System.Text.UTF8Encoding(false));
+			externalBrowser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,
+				BrowserPlan.ExternalBrowserArgs(exe, dir, port, BrowserPlan.HomeUrl)) { UseShellExecute = false });
+			Say("مرورگر واقعی " + Path.GetFileNameWithoutExtension(exe) + " با هویت «" + profile.Name + "» و روش قفل‌شده باز شد؛ این پنجره نگهبان اتصال است، بستنش مرورگر را می‌بندد");
+			return externalBrowser != null;
+		}
+		catch (Exception ex) { log?.Invoke("مرورگر خارجی باز نشد: " + ex.GetType().Name); return false; }
+	}
+
 	void Navigate(string text)
 	{
 		if (!healthy || web?.CoreWebView2 == null) return;
@@ -526,6 +556,8 @@ internal sealed class BrowserWindowForm : Form
 
 	void ShutdownEngine()
 	{
+		try { if (externalBrowser != null && !externalBrowser.HasExited) externalBrowser.Kill(); } catch { }
+		externalBrowser = null;
 		try { cts.Cancel(); } catch { }
 		var e = engine; engine = null;
 		if (e != null) Task.Run(() => { try { e.Dispose(); } catch { } });
