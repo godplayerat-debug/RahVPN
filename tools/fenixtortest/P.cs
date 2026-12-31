@@ -373,17 +373,17 @@ namespace Rah
 				&& FenixPlan.Pick(sv, "fastest", new Dictionary<string, int> { ["faor73.m1.fastly-masque.net"] = 300, ["fra1.m1.fastly-masque.net"] = 90 }).Cc == "DE"
 				&& FenixPlan.Pick(sv, "fastest").Cc == "ZA" && FenixPlan.Pick(sv, "fastest", new Dictionary<string, int>()).Cc == "ZA");
 			// axis2: live-list shape — REC recommended + CatchAll Anycast US duplicate before real US
-			string live = "{\"data\":[" +
+			string liveRec = "{\"data\":[" +
 				"{\"code\":\"ZA\",\"name\":\"South Africa\",\"locked\":false,\"cities\":[{\"servers\":[{\"hostname\":\"faor73.m1.fastly-masque.net\",\"port\":2499}]}]}," +
 				"{\"code\":\"US\",\"name\":\"CatchAll Anycast\",\"locked\":false,\"cities\":[{\"servers\":[{\"hostname\":\"p.m1.fastly-masque.net\",\"port\":2499}]}]}," +
 				"{\"code\":\"REC\",\"name\":\"Recomended Location\",\"locked\":false,\"cities\":[{\"servers\":[{\"hostname\":\"p.m1.fastly-masque.net\",\"port\":2499}]}]}," +
 				"{\"code\":\"US\",\"name\":\"United States\",\"locked\":false,\"cities\":[{\"servers\":[{\"hostname\":\"us.m1.fastly-masque.net\",\"port\":2499}]}]}]}";
-			var lv = FenixPlan.ParseServers(live);
+			var lvRec = FenixPlan.ParseServers(liveRec);
 			Ok("axis2 fenix mozilla pick is REC, US pick is real US, countries omit REC",
-				FenixPlan.Pick(lv, "mozilla").Cc == "REC" && FenixPlan.Pick(lv, "fastest").Cc == "REC"
-				&& FenixPlan.Pick(lv, "US").Host == "us.m1.fastly-masque.net"
-				&& FenixPlan.Pick(lv, "NL").Cc == "REC"
-				&& FenixPlan.Countries(lv).Select(c => c.Cc).SequenceEqual(new[] { "ZA", "US" }));
+				FenixPlan.Pick(lvRec, "mozilla").Cc == "REC" && FenixPlan.Pick(lvRec, "fastest").Cc == "REC"
+				&& FenixPlan.Pick(lvRec, "US").Host == "us.m1.fastly-masque.net"
+				&& FenixPlan.Pick(lvRec, "NL").Cc == "REC"
+				&& FenixPlan.Countries(lvRec).Select(c => c.Cc).SequenceEqual(new[] { "ZA", "US" }));
 			Ok("fenix country titles", FenixPlan.CountryTitle("mozilla") == "پیشنهاد موزیلا" && FenixPlan.CountryTitle("fastest") == "سریع‌ترین" && FenixPlan.CountryTitle("DE", "Germany") == "Germany (DE)");
 			// چند حساب موزیلا + سهمیهٔ هر حساب
 			var acc = new FenixPlan.Accounts();
