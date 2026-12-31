@@ -297,7 +297,7 @@ static class P {
 			string eng = d == null ? "" : File.ReadAllText(Path.Combine(d.FullName, "src/app/Rah/Engines.cs"));
 			Ok("wiring: RaceAsync applies StartPlan before the engines run; Direct honours it", eng.Contains("StartPlan.Delays(all.Select(c => new StartPlan.Item(c.Name, c.PeerNote != null, c.Outline, c.Delay)).ToList())")
 				&& eng.Contains("foreach (var c in all) c.StartAfter(starts[c.Name]);") && eng.IndexOf("c.StartAfter(starts[c.Name])") < eng.IndexOf("var tasks = all.ToDictionary(c => c.RunAsync(race.Token), c => c);")
-				&& eng.IndexOf("async Task<bool> RunRahAsync") is int rr && rr > 0 && eng.Substring(rr, Math.Min(700, eng.Length - rr)).Contains("if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); }"));
+				&& eng.IndexOf("async Task<bool> RunRahAsync") is int rr && rr > 0 && eng.Substring(rr, Math.Min(700, eng.Length - rr)).Contains("if (delay > 0) { await WaveDelayAsync(ct); sw.Restart(); }"));
 		}
 
 		// ── زنده (اختیاری): کلید واقعی WARP، نشانی‌های واقعی کلادفلر ──
