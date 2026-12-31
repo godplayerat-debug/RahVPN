@@ -439,7 +439,7 @@ object WindsPlan {
     /** ServerConfigs body → the .ovpn text, only when it really is an OpenVPN client config. */
     fun parseServerConfig(json: String?): String? {
         val d = dataOf(json)
-        val text = (d as? String) ?: strAny(d, "config", "openvpn", "ovpn", "file")
+        val text = (d as? String) ?: strRawAny(d, "config", "openvpn", "ovpn", "file")
             ?: strAny(root(json), "config")
         return text?.takeIf { WgConfigPlan.looksOpenVpn(it) }
     }
