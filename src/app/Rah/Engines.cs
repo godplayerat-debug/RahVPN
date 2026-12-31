@@ -2660,8 +2660,8 @@ internal sealed class Tunnel : IDisposable
 			Candidate a; lock (tunGate) { dead = true; blocker = singBox; blockerName = currentTunName; singBox = null; a = active; active = null; }
 			try { a?.StopGracefully(); } catch { }
 			foreach (var b in Backups) try { b.Dispose(); } catch { }
-			int k = Proc.KillStrays(keepSingBox: true);
-			if (k > 0) log?.Report(Err.Note(Err.StraysKilled, $"{k} پردازش"));
+			int kk = Proc.KillStrays(keepSingBox: true);
+			if (kk > 0) log?.Report(Err.Note(Err.StraysKilled, $"{kk} پردازش"));
 			log?.Report("kill switch: موتورها بسته شدند؛ TUN مسدود می‌ماند تا مسابقهٔ تازه زیر آن انجام شود");
 			return;
 		}
