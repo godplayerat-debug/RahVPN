@@ -96,9 +96,9 @@ object GhostPlan {
     const val UPLINK_PROBE_TIMEOUT_MS = 4000
     const val UPLINK_WAIT_BUDGET_MS = 20000
     // Server ping probe (field: 0/3 measured at 1.5s through the intermediate): 4s each, 4.5s budget, stop 1s after first hit.
-    const val PROBE_TIMEOUT_MS = 4000
-    const val PROBE_BUDGET_MS = 4500
-    const val PROBE_GRACE_MS = 1000
+    const val PROBE_TIMEOUT_MS = 2800
+    const val PROBE_BUDGET_MS = 3000
+    const val PROBE_GRACE_MS = 700
     fun probeWaitDone(measured: Int, total: Int, elapsedMs: Long, firstMs: Long): Boolean =
         total <= 0 || measured >= total || elapsedMs >= PROBE_BUDGET_MS || (measured > 0 && firstMs >= 0 && elapsedMs - firstMs >= PROBE_GRACE_MS)
     // Overall Ghost connect budget (Windows parity, field warp-via-ghost ~70s stall): per-call 30s unchanged, total capped.

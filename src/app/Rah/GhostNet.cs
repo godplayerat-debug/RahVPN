@@ -269,10 +269,18 @@ internal static class GhostNet
 		using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 		var directTask = Task.Run(async () =>
 		{
-			var (ms, stage) = await ProbeStageAsync(host, 443, 0, GhostPlan.UplinkProbeTimeoutMs, raceCts.Token);
-			return (Ok: ms >= 0, Stage: stage);
-		}, raceCts.Token);
-		var uplinkTask = WaitUplinkReadyAsync(uplinkPort, log, raceCts.Token);
+			try
+			{
+				var (ms, stage) = await ProbeStageAsync(host, 443, 0, GhostPlan.UplinkProbeTimeoutMs, raceCts.Token);
+				return (Ok: ms >= 0, Stage: stage);
+			}
+			catch { return (Ok: false, Stage: "other"); }
+		});
+		var uplinkTask = Task.Run(async () =>
+		{
+			try { return await WaitUplinkReadyAsync(uplinkPort, log, raceCts.Token); }
+			catch { return (Ready: false, Why: (string)null); }
+		});
 		var first = await Task.WhenAny(directTask, uplinkTask);
 		bool directFirst = first == directTask;
 		bool directOk = false, uplinkOk = false; string why = null;
@@ -328,6 +336,11 @@ internal static class GhostNet
 	}
 
 	static async Task<GhostPlan.Tokens> FreshAsync(int uplinkPort, CancellationToken ct)
+	{
+		try { return await FreshCoreAsync(uplinkPort, ct); }
+		catch (Exception e) when (!(e is OperationCanceledException)) { LastErrorDetail = GhostPlan.ExceptionText(e); return Load(); } // never NRE the connect path
+	}
+	static async Task<GhostPlan.Tokens> FreshCoreAsync(int uplinkPort, CancellationToken ct)
 	{
 		var s = Load(); if (s == null) return null;
 		if (!GhostPlan.AccessDue(s.Access, DateTimeOffset.UtcNow.ToUnixTimeSeconds())) return s;
