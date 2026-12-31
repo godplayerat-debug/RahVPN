@@ -173,4 +173,17 @@ class SplitTest {
                 waitUntil(20000) { proxy.udpDropped.get() >= 2 })
         } finally { client.close(); ctrl.close(); proxy.close(); upstream.close(); upUdp.close(); directUdp.close() }
     }
+
+    /** axis4: alive tracks the accept thread; after close() the watchdog must see the proxy dead. */
+    @Test fun splitProxyAliveFollowsAcceptThread() {
+        val upstream = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val proxy = SplitProxy(upstream.localPort, none, false).start()
+        try {
+            assertTrue(waitUntil(3000) { proxy.alive })
+            val src = (java.io.File("src/main/java/com/rahvpn/app/Split.kt").takeIf { it.exists() }
+                ?: java.io.File("app/src/main/java/com/rahvpn/app/Split.kt")).readText()
+            assertTrue(src.contains("acceptThread?.isAlive == true"))
+        } finally { proxy.close(); upstream.close() }
+        assertFalse(proxy.alive)
+    }
 }

@@ -191,6 +191,18 @@ object Escalation {
     fun watchdogDataOk(socksOk: Boolean, splitAlive: Boolean, proofFails: Int): Boolean =
         socksOk && splitAlive && proofFails < 2
     const val PROOF_IDLE_CYCLES = 6   // ~30 s of zero TUN traffic -> trigger a system probe through the TUN
+    /** axis4: a flapping tunnel (one lucky probe resets the streak) never reached the 6-fail
+     *  reconnect threshold while the user had no usable data. 9 fails in the last 12 watchdog
+     *  cycles (~1.5-2 min) counts as the same sustained death as 6 in a row. */
+    const val WINDOW_CYCLES = 12
+    const val WINDOW_FAILS = 9
+    fun reconnectStreak(streak: Int, recentOk: List<Boolean>): Int =
+        if (recentOk.takeLast(WINDOW_CYCLES).count { !it } >= WINDOW_FAILS) maxOf(streak, 6) else streak
+    /** axis4 (Windows LinkHealth parity): a fresh trace is several round trips; on a high-RTT
+     *  exit the fixed 4 s probe failed a working tunnel and the watchdog reconnected it to death.
+     *  Timeout scales with the measured in-tunnel RTT, floored/capped. rttMs<=0 = unmeasured. */
+    fun probeTimeoutMs(rttMs: Int): Int =
+        if (rttMs <= 0) 4000 else minOf(15000, maxOf(4000, 5 * rttMs + 1000))
 }
 
 object KillSwitchPlan {

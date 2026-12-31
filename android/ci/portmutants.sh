@@ -267,6 +267,10 @@ mut final-stage-no-floor "$P" 's/maxOf(floorSec, deadlineSec - maxOf(0, elapsedS
 mut esc-restart-forever "$P" 's/if (failures <= 0 && !credsExpired) Stage.RestartOnce else Stage.FreshRace/Stage.RestartOnce/' 'Stage.RestartOnce' PlanTest
 mut esc-backoff-flat "$P" 's/longArrayOf(2000, 4000, 8000, 15000, 30000, 60000)/longArrayOf(2000, 2000, 2000, 2000, 2000, 2000)/' 'longArrayOf(2000, 2000' PlanTest
 mut watchdog-socks-only "$P" 's/socksOk && splitAlive && proofFails < 2/socksOk/' 'fun watchdogDataOk(socksOk: Boolean, splitAlive: Boolean, proofFails: Int): Boolean =' PlanTest
+mut watchdog-flap-window-off "$P" 's/const val WINDOW_FAILS = 9/const val WINDOW_FAILS = 99/' 'WINDOW_FAILS = 99' PlanTest
+mut watchdog-probe-timeout-fixed "$P" 's/minOf(15000, maxOf(4000, 5 \* rttMs + 1000))/4000/' 'else 4000' PlanTest
+mut watchdog-reconnect-quick-same-endpoint android/app/src/main/java/com/rahvpn/app/RahVpnService.kt 's/Candidate.freshScan = true   \/\/ axis4/Candidate.freshScan = false   \/\/ axis4/' 'Candidate.freshScan = false   // axis4' PlanTest
+mut splitproxy-alive-socket-only android/app/src/main/java/com/rahvpn/app/Split.kt 's/acceptThread?.isAlive == true/true/' 'alive: Boolean get() = !closed && !server.isClosed && true' SplitTest
 mut wg-keepalive-zero-kept "$W" 's/fun keepAlive(sec: Int?): Int = maxOf(MIN_KEEPALIVE, sec ?: DEFAULT_KEEPALIVE)/fun keepAlive(sec: Int?): Int = sec ?: DEFAULT_KEEPALIVE/' 'fun keepAlive(sec: Int?): Int = sec' WgConfigPlanTest
 mut free-global-ratio-1-1 "$FC" 's/repeat(3) { if (out.size < cap) any = take(a, false) || any }/repeat(1) { if (out.size < cap) any = take(a, false) || any }/' 'repeat(1)' FreeConfigPlanTest
 mut free-global-tgparse-wrong "$FC" 's|Surfboardv2ray/TGParse/main/splitted/mixed|Surfboardv2ray/TGParse/main/splitted/vless|' 'splitted/vless' FreeConfigPlanTest

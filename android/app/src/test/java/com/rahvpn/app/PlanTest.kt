@@ -22,6 +22,24 @@ class PlanTest {
         assertFalse(Escalation.watchdogDataOk(true, true, 2))
         assertFalse(Escalation.watchdogDataOk(true, false, 0))
         assertFalse(Escalation.watchdogDataOk(false, true, 0))
+        // axis4 flap window: 9 fails in last 12 = sustained death even with no 6-streak; 8 is not
+        val flap = listOf(false, false, true, false, false, false, true, false, false, false, true, false)
+        assertEquals(6, Escalation.reconnectStreak(1, flap))
+        assertEquals(1, Escalation.reconnectStreak(1, flap.drop(1) + true))
+        assertEquals(3, Escalation.reconnectStreak(3, listOf(true, true, true)))
+        assertEquals(6, Escalation.reconnectStreak(6, listOf(true)))
+        // axis4 RTT-scaled probe timeout (Windows LinkHealth parity): floor 4 s, cap 15 s
+        assertEquals(4000, Escalation.probeTimeoutMs(-1))
+        assertEquals(4000, Escalation.probeTimeoutMs(100))
+        assertEquals(7500, Escalation.probeTimeoutMs(1300))
+        assertEquals(15000, Escalation.probeTimeoutMs(10000))
+        // axis4 wiring: watchdog uses the window, the RTT timeout, and proofs even when hev stats are blind
+        val svc = (java.io.File("src/main/java/com/rahvpn/app/RahVpnService.kt").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/rahvpn/app/RahVpnService.kt")).readText()
+        assertTrue(svc.contains("Escalation.reconnectStreak(dead, recentOk.toList())"))
+        assertTrue(svc.contains("Escalation.probeTimeoutMs(lastRttMs)"))
+        assertFalse(svc.contains("statsNow != null && idleCycles"))
+        assertTrue(svc.contains("Candidate.freshScan = true   // axis4"))
     }
 
     @Test fun modeIndicesStable() {

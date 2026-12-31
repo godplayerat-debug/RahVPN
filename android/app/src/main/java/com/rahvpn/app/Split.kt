@@ -140,8 +140,11 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, pr
                  private val iranDomains: List<String> = Split.IRAN_DOMAINS) : Closeable {
     private val server = ServerSocket(0, 256, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
-    /** field1 stability: watchdog checks the front proxy itself, not only the engine SOCKS behind it. */
-    val alive: Boolean get() = !closed && !server.isClosed
+    /** field1 stability: watchdog checks the front proxy itself, not only the engine SOCKS behind it.
+     *  axis4: a dead accept thread with an open server socket used to read alive for ever
+     *  (hev connections pile into the backlog, user data stops, SOCKS trace stays green). */
+    val alive: Boolean get() = !closed && !server.isClosed && acceptThread?.isAlive == true
+    @Volatile private var acceptThread: Thread? = null
     @Volatile private var closed = false
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "split").apply { isDaemon = true } }
     private val open: MutableSet<Closeable> = Collections.newSetFromMap(ConcurrentHashMap())
@@ -160,7 +163,7 @@ class SplitProxy(private val upstreamPort: Int, private val cfg: SplitConfig, pr
     }
 
     fun start(): SplitProxy {
-        thread(isDaemon = true, name = "split-accept") {
+        acceptThread = thread(isDaemon = true, name = "split-accept") {
             while (!closed) {
                 val s = try { server.accept() } catch (_: Exception) { break }
                 try { pool.execute { handle(s) } } catch (_: Exception) { q(s) }
