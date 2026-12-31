@@ -792,8 +792,9 @@ namespace Rah
 			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => SmartAi \\? \"([^\"]+)\" : Free \\? \"([^\"]+)\"");
 			Ok("title «کانفیگ رایگان» / «هوشمند AI», never «مستقیم»", title.Success && title.Groups[1].Value == "هوشمند AI" && title.Groups[2].Value == "کانفیگ رایگان" && !title.Groups[2].Value.Contains("مستقیم"));
 			Ok("ui: chip «کانفیگ رایگان» → Mode.Free (0.12.0-free-route: the mode's own name)", mf.Contains("(\"کانفیگ رایگان\", 7)"));
-			var mn = System.Text.RegularExpressions.Regex.Match(mf, "\"کانفیگ رایگان \\(([^\"]*)\\)\"[ ,]"); // 0.13.0: Tor / VPN فایرفاکس follow it
-			Ok("ui: mode name, not «مستقیم»", mn.Success && !mn.Value.Contains("مستقیم"));
+			// beginner names: Free mode name is plain «کانفیگ رایگان» (Tor follows it), Direct is «رفع فیلتر» — neither is «مستقیم»
+			Ok("ui: mode names «کانفیگ رایگان» / Direct «رفع فیلتر» (chip + planet + connecting), not «مستقیم»", mf.Contains("\"کانفیگ رایگان\", \"Tor\",") && mf.Contains("\"رفع فیلتر\", \"ترکیبی (گوگل جدا)\",") && mf.Contains("(\"رفع فیلتر\", 5)")
+				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(5, \"رفع فیلتر\")") && ui.Contains("Mode.Direct => \"رفع فیلتر:"));
 			Ok("ui: chips five + four + four (Outline chip removed; Windscribe / Proton in the third row)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34);"));
 			Ok("ui: country + hub rows in Mode.Free and Mode.SmartAi", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || m == Mode.SmartAi || freeExit);")
 				&& mf.Contains("Row(freeLbl, freeCombo, freeDesc); Row(freeListLbl, freeListCombo, freeListDesc); Row(freeProtoLbl, freeProtoCombo, freeProtoDesc); Row(freeFmtLbl, freeFmtCombo, freeFmtDesc); Row(freeMirrorLbl, freeMirrorCombo, freeMirrorDesc);")

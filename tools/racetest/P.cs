@@ -844,7 +844,7 @@ namespace Rah { static class P {
 			// 0.13.0-test2 (owner 2026-12-25): «خودکار» is the default again; the «حداقل ۱۰ ثانیه» option and its pick floor are gone (a saved ‎-10 reads as «خودکار»)
 			Ok("connect wait options: auto (default), 10, 15, 30, 60, 90, 120, 180", ConnectWait.Options.SequenceEqual(new[] { 0, 10, 15, 30, 60, 90, 120, 180 }) && ConnectWait.Default == ConnectWait.Auto
 				&& ConnectWait.Valid(10) == 10 && ConnectWait.Valid(15) == 15 && ConnectWait.Valid(0) == 0 && ConnectWait.Valid(-10) == ConnectWait.Auto && ConnectWait.Valid(-5) == ConnectWait.Default);
-			Ok("connect wait titles + «پیش‌فرض:» on the default only", ConnectWait.MenuTitle(0) == "پیش‌فرض: خودکار (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰ ثانیه)" && ConnectWait.MenuTitle(15) == "15 ثانیه" && ConnectWait.MenuTitle(10) == "10 ثانیه",
+			Ok("connect wait titles + «پیش‌فرض:» on the default only", ConnectWait.MenuTitle(0) == "پیش‌فرض: خودکار (۹۰ / ترکیبی ۱۵۰ / رفع فیلتر ۱۸۰ ثانیه)" && ConnectWait.MenuTitle(15) == "15 ثانیه" && ConnectWait.MenuTitle(10) == "10 ثانیه",
 				string.Join(" | ", ConnectWait.Options.Select(ConnectWait.MenuTitle)));
 			Ok("scan kind menu: «پیش‌فرض: اسکن سریع و اتصال سریع», full without the prefix", ScanKind.MenuTitle(false) == "پیش‌فرض: اسکن سریع و اتصال سریع" && ScanKind.MenuTitle(true) == "اسکن کامل تا زمان تعیین‌شده");
 			var m10 = RaceBudget.Of(30, ConnectWait.AutoMin10, false); var a0 = RaceBudget.Of(30, 0, false);

@@ -134,6 +134,7 @@ $mutants = [ordered]@{
   'ui-shown-not-saved' = @('mf', 'var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));', 'var fs = FreeCountries[0];')
   'ui-locked-again' = @('mf', '		busy = true; ShowError(null);', '		busy = true; freeCombo.Enabled = false; ShowError(null);') # batch 3: was ui-not-locked (the lock itself is gone by owner rule)
   'ui-mode-name-direct' = @('mf', '"کانفیگ رایگان", "Tor",', '"کانفیگ رایگان (مستقیم)",')
+  'ui-direct-name-mostaqim' = @('mf', '"رفع فیلتر", "ترکیبی (گوگل جدا)",', '"مستقیم — رفع فیلتر", "ترکیبی (گوگل جدا)",')
   'ui-no-attribution' = @('mf', 'منبع github.com/{FreeConfig.Repo} (MIT)', 'منبع')
   'ui-connecting-generic' = @('ui', '		Mode.Free => "کانفیگ رایگان: پیدا کردن سرور سالم…",' + "`n", '')
   'ci-no-licence' = @('yml', "'Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') {", ") {")

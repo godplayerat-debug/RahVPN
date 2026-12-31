@@ -18,7 +18,7 @@ internal static class UiText
 		Mode.WireGuard => "اتصال WireGuard…",
 		Mode.Masque => "اتصال MASQUE…",
 		Mode.Psiphon => "اتصال Psiphon…",
-		Mode.Direct => "مستقیم: پیدا کردن راه عبور از فیلتر…",
+		Mode.Direct => "رفع فیلتر: پیدا کردن راه عبور از فیلتر…",
 		Mode.Foreign => "خروجی خارجی: چند راه هم‌زمان امتحان می‌شوند…",
 		Mode.Free => "کانفیگ رایگان: پیدا کردن سرور سالم…",
 		Mode.SmartAi => "هوشمند AI: پیدا کردن خروجی تمیز برای AI…",

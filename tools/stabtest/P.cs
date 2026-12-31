@@ -465,7 +465,7 @@ namespace Rah { static class P {
 		{
 			// REPRO: «همهٔ روش‌ها هم‌زمان امتحان می‌شوند…» was shown for every mode, also Hybrid (one engine, no race)
 			Ok("REPRO Hybrid connecting text names the hybrid mode, not a race of all methods", UiText.Connecting(Mode.Hybrid).Contains("ترکیبی") && !UiText.Connecting(Mode.Hybrid).Contains("همهٔ روش‌ها"));
-			Ok("Auto keeps «all methods at once»; single-method modes name their method", UiText.Connecting(Mode.Auto).Contains("همهٔ روش‌ها") && UiText.Connecting(Mode.Direct).Contains("مستقیم") && UiText.Connecting(Mode.Psiphon).Contains("Psiphon") && UiText.Connecting(Mode.WireGuard).Contains("WireGuard"));
+			Ok("Auto keeps «all methods at once»; single-method modes name their method", UiText.Connecting(Mode.Auto).Contains("همهٔ روش‌ها") && UiText.Connecting(Mode.Direct).Contains("رفع فیلتر") && !UiText.Connecting(Mode.Direct).Contains("مستقیم") && UiText.Connecting(Mode.Psiphon).Contains("Psiphon") && UiText.Connecting(Mode.WireGuard).Contains("WireGuard"));
 			// 0.11.6 fix (مورد ۵): LRI/PDI در Label وین‌فرمز جعبهٔ «LRI»/«PDI» می‌کشید (tools/uitest، رندر offscreen) → RLM دور هر تکهٔ لاتین/عدد
 			string iso = UiText.Isolate("direct-psiphon • تونل بالاست ولی داده رد نمی‌کند");
 			Ok("REPRO Latin method name inside a Persian subtitle is fenced with RLM (no LRI/PDI: GDI draws them as boxes)", iso.StartsWith("\u200Fdirect-psiphon\u200F") && iso.EndsWith("داده رد نمی‌کند") && iso.IndexOf('\u2066') < 0 && iso.IndexOf('\u2069') < 0, iso.Replace('\u200F', '|'));
@@ -489,7 +489,7 @@ namespace Rah { static class P {
 			// 0.13.0 owner decision (2026-12-29, both platforms): «متصل» as soon as the tunnel is up; red «وصل، بدون داده» only after a data check failed
 			Ok("owner 2026-12-29: TUN up → green «متصل» at once (data check behind it), not amber «در حال اتصال»", UiText.OnTunUp() == UiText.State.On && UiText.Look(UiText.OnTunUp()).Tone == UiText.Tone.Green && UiText.ShowsConnected(UiText.OnTunUp()));
 			Ok("owner: tunnel up shows connected at once, also when kept without a passed data check", UiText.AfterTunnel(true) == UiText.State.On && UiText.ShowsConnected(UiText.AfterTunnel(true)) && UiText.AfterTunnel(false) == UiText.State.On);
-			Ok("Verifying is amber «آزمون عبور داده», button «قطع», no timer/exit card", UiText.Look(UiText.State.Verifying).Tone == UiText.Tone.Amber && UiText.Look(UiText.State.Verifying).Badge.Contains("آزمون عبور داده")
+			Ok("Verifying is amber «بررسی اتصال», button «قطع», no timer/exit card", UiText.Look(UiText.State.Verifying).Tone == UiText.Tone.Amber && UiText.Look(UiText.State.Verifying).Badge.Contains("بررسی اتصال")
 				&& !UiText.Look(UiText.State.Verifying).Badge.Contains("متصل") && UiText.Look(UiText.State.Verifying).Button == "قطع" && !UiText.KeepsStats(UiText.State.Verifying));
 			Ok("only On / OnNoData show connected", UiText.ShowsConnected(UiText.State.On) && UiText.ShowsConnected(UiText.State.OnNoData)
 				&& !new[] { UiText.State.Off, UiText.State.Connecting, UiText.State.Reconnecting, UiText.State.Stopping, UiText.State.NoNetwork, UiText.State.Verifying }.Any(UiText.ShowsConnected));

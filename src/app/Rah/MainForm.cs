@@ -120,7 +120,7 @@ internal sealed class MainForm : Form
 	}
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] AllModeNames = { "خودکار (پیشنهادی)", "خروجی خارجی", "WireGuard (سریع)", "MASQUE (پایدار)", "Psiphon",
-		"مستقیم — رفع فیلتر", "ترکیبی (گوگل جدا)",
+		"رفع فیلتر", "ترکیبی (گوگل جدا)",
 		"کانفیگ رایگان", "Tor", "VPN فایرفاکس", "Ghostunnel", "Windscribe", "Proton VPN", "Veilora", "هوشمند AI" }; // beginner names; technical detail lives in each method's settings/description // Outline removed: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14 (Mode.cs, SavedMode migration)
 	/// <summary>Mode names by Mode value (index = Mode). The combo holding them is hidden (chips/planets are the UI and
 	/// Veilora has neither while deferred); filtering Veilora out here would shift SmartAi (14) onto Veilora's index.</summary>
@@ -436,10 +436,10 @@ internal sealed class MainForm : Form
 		mode = Combo(new Rectangle(0, 0, 10, 10)); mode.Visible = false;
 		mode.Items.AddRange(ModeNames);
 		Controls.Add(mode);
-		// v0.11.0: تراشهٔ «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی»
+		// v0.11.0: تراشهٔ «رفع فیلتر» (ByeDPI)؛ v0.12.0: «ترکیبی»
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("مستقیم", 5), ("ترکیبی", 6), ("خروجی خارجی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13), ("هوشمند AI", 14) }; // Outline removed (no chip); rows 5 / 4 / 5 (Veilora hidden)
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("رفع فیلتر", 5), ("ترکیبی", 6), ("خروجی خارجی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13), ("هوشمند AI", 14) }; // Outline removed (no chip); rows 5 / 4 / 5 (Veilora hidden)
 		if (!VeiloraFeature.Enabled) chipDefs = chipDefs.Where(d => d.M != (int)Mode.Veilora).ToArray(); // Veilora deferred: no chip
 		chips = new Chip[chipDefs.Length];
 		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;

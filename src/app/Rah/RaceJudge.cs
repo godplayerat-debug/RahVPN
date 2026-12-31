@@ -16,7 +16,7 @@ namespace Rah;
 internal sealed class RaceBudget
 {
 	internal readonly ScanLevel Level;
-	/// <summary>0.11.6: «مهلت اتصال» انتخابی کاربر (ثانیه؛ ۰ = خودکار: ۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰). جدول ConnectWait.</summary>
+	/// <summary>0.11.6: «مهلت اتصال» انتخابی کاربر (ثانیه؛ ۰ = خودکار: ۹۰ / ترکیبی ۱۵۰ / رفع فیلتر ۱۸۰). جدول ConnectWait.</summary>
 	internal readonly int ConnectWaitSec;
 	/// <summary>0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» = اسکن کامل تا زمان تعیین‌شده (true؛ 0.12.0-conn-time: پیش‌فرض) یا اسکن سریع و اتصال سریع (false). جدول ScanKind.</summary>
 	internal readonly bool Full;
@@ -49,13 +49,13 @@ internal sealed class RaceBudget
 	internal TimeSpan MaxBandwidth => TimeSpan.FromSeconds(Level.BandwidthSec);
 	internal TimeSpan MinPhase2 => TimeSpan.FromSeconds(Level.MinPhase2Sec);
 
-	/// <summary>آخرین لحظه‌ای که وصل شدن هنوز پذیرفته می‌شود. بدون محدودیت: مهلت قدیمی هر حالت (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰ ثانیه).</summary>
+	/// <summary>آخرین لحظه‌ای که وصل شدن هنوز پذیرفته می‌شود. بدون محدودیت: مهلت قدیمی هر حالت (۹۰ / ترکیبی ۱۵۰ / رفع فیلتر ۱۸۰ ثانیه).</summary>
 	internal TimeSpan ConnectDeadline(Mode mode) => Total.HasValue ? Total.Value - Reserve
 		: ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);
 
 	/// <summary>
 	/// 0.11.5-test (رفع E102 روی اینترنت کند): اگر تا سقف بودجه هیچ روشی وصل نشده بود، مسابقه شکست نمی‌خورد؛ تا مهلت قدیمی هر حالت
-	/// (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰ ثانیه) منتظر «اولین» اتصال می‌ماند و همان را بی‌درنگ (بدون مرحلهٔ ۲) انتخاب می‌کند.
+	/// (۹۰ / ترکیبی ۱۵۰ / رفع فیلتر ۱۸۰ ثانیه) منتظر «اولین» اتصال می‌ماند و همان را بی‌درنگ (بدون مرحلهٔ ۲) انتخاب می‌کند.
 	/// بودجه سقف «انتخاب بهترین» است، نه سقف «وصل شدن». قبلاً روی اینترنت کند (دست‌دهی TLS شش ثانیه) سه بار پشت‌سرهم E102.
 	/// </summary>
 	/// <remarks>
@@ -200,7 +200,7 @@ internal static class SettingLabel
 }
 
 /// <summary>
-/// 0.11.6: گزینه‌های تنظیم «مهلت اتصال» (حداکثر انتظار برای وصل شدن اولین روش). ۰ = خودکار (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰).
+/// 0.11.6: گزینه‌های تنظیم «مهلت اتصال» (حداکثر انتظار برای وصل شدن اولین روش). ۰ = خودکار (۹۰ / ترکیبی ۱۵۰ / رفع فیلتر ۱۸۰).
 /// 0.12.0-conn-time (درخواست کاربر ۲۰۲۶-۱۲-۲۱): + ۱۰ و ۱۵ ثانیه؛ + «خودکار (حداقل ۱۰ ثانیه)» (AutoMin10 = ‎-10 در methods.txt): همان سقف‌های
 /// خودکار، ولی انتخاب روش هرگز پیش از ثانیهٔ ۱۰ نیست (RaceBudget.PickNotBefore). پیش‌فرض تازه AutoMin10؛ مقدار ذخیره‌شده دست نمی‌خورد.
 /// نسخه‌های قدیمی ‎-10 را نامعتبر می‌خوانند و «خودکار» می‌گیرند (سازگار رو به عقب).
@@ -214,7 +214,7 @@ internal static class ConnectWait
 	internal static int Valid(int s) => s == AutoMin10 ? Auto : Array.IndexOf(Options, s) >= 0 ? s : Default;
 	/// <summary>Seconds before which no method is picked: none any more (0.13.0-test2 removed the 10 s floor).</summary>
 	internal static int MinPickSec(int s) => 0;
-	internal static string Title(int s) => s == AutoMin10 ? "خودکار (حداقل ۱۰ ثانیه)" : s <= 0 ? "خودکار (۹۰ / ترکیبی ۱۵۰ / مستقیم ۱۸۰ ثانیه)" : s + " ثانیه";
+	internal static string Title(int s) => s == AutoMin10 ? "خودکار (حداقل ۱۰ ثانیه)" : s <= 0 ? "خودکار (۹۰ / ترکیبی ۱۵۰ / رفع فیلتر ۱۸۰ ثانیه)" : s + " ثانیه";
 	/// <summary>0.12.0-conn-time: menu label («پیش‌فرض: …» on the default).</summary>
 	internal static string MenuTitle(int s) => SettingLabel.Of(Title(s), s == Default);
 }

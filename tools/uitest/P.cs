@@ -238,8 +238,10 @@ static class UiTest
 		{
 			Ok("planet 1 is «خروجی خارجی» (not the long «خروجی غیرایرانی»)",
 				OrbitMath.AllPlanets.First(x => x.Mode == 1).Label == "خروجی خارجی");
+			Ok("planet 5 (Direct) is «رفع فیلتر», not «مستقیم»",
+				OrbitMath.AllPlanets.First(x => x.Mode == 5).Label == "رفع فیلتر");
 			Ok("connecting texts are plain Persian, no engine jargon",
-				UiText.Connecting(Mode.Foreign).StartsWith("خروجی خارجی") && UiText.Connecting(Mode.Direct).StartsWith("مستقیم")
+				UiText.Connecting(Mode.Foreign).StartsWith("خروجی خارجی") && UiText.Connecting(Mode.Direct).StartsWith("رفع فیلتر")
 				&& UiText.Connecting(Mode.Windscribe).StartsWith("Windscribe") && !UiText.Connecting(Mode.Windscribe).Contains("WireGuard")
 				&& UiText.Look(UiText.State.Verifying).Badge.Contains("بررسی اتصال"));
 		}
