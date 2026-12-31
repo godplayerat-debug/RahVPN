@@ -81,7 +81,7 @@ internal static class WgConfig
 	{
 		if (s == null || !Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u)) return false;
 		string p = u.AbsolutePath.TrimEnd('/').ToLowerInvariant();
-		return s == Proton ? p == "/downloads"
+		return s == Source.Proton ? p == "/downloads"
 			: p == "/myaccount/config-generator" || p == "/getconfig/wireguard";
 	}
 	/// <summary>Field 2026-12-31 (588ccb3): sign-in drops the generator return URL and lands on the
