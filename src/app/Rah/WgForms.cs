@@ -247,7 +247,7 @@ internal sealed class WgSiteForm : Form
 			string name = r.TryGetValue("name", out var nEl) ? nEl as string ?? "" : "";
 			string text = r.TryGetValue("text", out var tEl) ? tEl as string ?? "" : "";
 			log?.Invoke(src.Title + ": " + WgConfig.CaptureLog("blob", name, null, null,
-				Uri.TryCreate(web.Source ?? "", UriKind.Absolute, out var bu) ? bu.Host : "?") + " chars=" + text.Length);
+				Uri.TryCreate(web.Source?.ToString() ?? "", UriKind.Absolute, out var bu) ? bu.Host : "?") + " chars=" + text.Length);
 			if (text.Length > 0 && WgConfig.ImportSizeOk(Encoding.UTF8.GetByteCount(text))) ImportAndClose(name, text);
 			else { Say("این فایل کانفیگ WireGuard نیست"); log?.Invoke(src.Title + ": wg blob capture rejected (size)"); }
 		}
@@ -270,7 +270,7 @@ internal sealed class WgSiteForm : Form
 			string text = meta.EndsWith(";base64", StringComparison.OrdinalIgnoreCase)
 				? Encoding.UTF8.GetString(Convert.FromBase64String(body)) : Uri.UnescapeDataString(body);
 			log?.Invoke(src.Title + ": " + WgConfig.CaptureLog("data", null, null, null,
-				Uri.TryCreate(web.Source ?? "", UriKind.Absolute, out var du2) ? du2.Host : "?") + " chars=" + text.Length);
+				Uri.TryCreate(web.Source?.ToString() ?? "", UriKind.Absolute, out var du2) ? du2.Host : "?") + " chars=" + text.Length);
 			if (text.Length > 0 && WgConfig.ImportSizeOk(Encoding.UTF8.GetByteCount(text))) ImportAndClose("", text);
 			else { Say("این فایل کانفیگ WireGuard نیست؛ دوباره " + WgConfig.CreateDownloadHint); log?.Invoke(src.Title + ": wg data capture rejected (size)"); }
 		}
