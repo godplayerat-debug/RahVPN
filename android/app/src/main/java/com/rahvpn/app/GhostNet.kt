@@ -301,11 +301,13 @@ object GhostNet {
         val tunnelUplink = GhostPlan.tunnelUplinkFor(pref, uplinkPort) // data: direct in reality-direct
         return try {
             if (!signedIn(ctx)) { fail(LOGIN_NEEDED); return null }
-            val ready = waitUplinkReady(uplink)
-            val apiUp = GhostPlan.apiUplinkAfterWait(pref, uplink, ready)
-            if (apiUp < 0) return null   // lastError: precise E191, API never called
-            if (!ready && apiUp == 0 && uplink > 0)
-                State.log("⚠ Ghostunnel: واسط API آماده نشد؛ API مستقیم امتحان می‌شود (تونل REALITY مستقیم است)")
+            // Parallel race from the start: direct API vs intermediate, no serial wait
+            var apiUp = raceApiUplink(uplink)
+            if (apiUp < 0 && GhostPlan.isDirect(pref) && uplink > 0) {
+                State.log("⚠ Ghostunnel: نه API مستقیم نه واسط جواب داد؛ با فهرست ذخیره‌شده ادامه می‌دهیم")
+                apiUp = 0
+            }
+            if (apiUp < 0) return null   // lastError: precise E191
             uplink = apiUp
             var tok = fresh(ctx, uplink) ?: return null
             var r = try { call("GET", "/v1/servers?country=IR", null, tok.access, uplink) }
@@ -416,6 +418,40 @@ object GhostNet {
      * no uplink: direct/cached path unchanged); false = never ready within the bounded budget, [lastError] holds the
      * precise E191 detail and no API call (token refresh included) was made. Blocking; background thread only.
      */
+    /** Race direct API probe vs intermediate readiness in parallel; first proven path wins. */
+    fun raceApiUplink(uplinkPort: Int): Int {
+        if (uplinkPort <= 0) return 0
+        val host = URL(API).host
+        val directOk = java.util.concurrent.atomic.AtomicBoolean(false)
+        val directDone = java.util.concurrent.CountDownLatch(1)
+        val directThread = Thread {
+            try {
+                val (ms, _) = probeTlsStage(host, 443, 0, GhostPlan.UPLINK_PROBE_TIMEOUT_MS)
+                directOk.set(ms != Int.MAX_VALUE)
+            } catch (_: Exception) { }
+            directDone.countDown()
+        }.apply { isDaemon = true; start() }
+        val uplinkOk = java.util.concurrent.atomic.AtomicBoolean(false)
+        val uplinkDone = java.util.concurrent.CountDownLatch(1)
+        Thread {
+            try { uplinkOk.set(waitUplinkReady(uplinkPort)) } catch (_: Exception) { }
+            uplinkDone.countDown()
+        }.apply { isDaemon = true; start() }
+        // First proven path wins; neither waits for the other's full budget
+        while (true) {
+            if (directDone.await(100, java.util.concurrent.TimeUnit.MILLISECONDS) && directOk.get()) {
+                State.log("Ghostunnel: API مستقیم زودتر جواب داد؛ بدون واسط ادامه می‌دهیم (مسابقهٔ موازی)")
+                return GhostPlan.apiRaceWinner(uplinkPort, true, false, true)
+            }
+            if (uplinkDone.count == 0L && uplinkOk.get()) {
+                State.log("Ghostunnel: واسط API زودتر آماده شد؛ API از داخل واسط (مسابقهٔ موازی)")
+                return GhostPlan.apiRaceWinner(uplinkPort, false, true, false)
+            }
+            if (directDone.count == 0L && uplinkDone.count == 0L) break
+        }
+        return GhostPlan.apiRaceWinner(uplinkPort, directOk.get(), uplinkOk.get(), false)
+    }
+
     fun waitUplinkReady(uplinkPort: Int): Boolean {
         if (uplinkPort <= 0) return true
         val host = URL(API).host

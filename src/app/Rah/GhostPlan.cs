@@ -64,6 +64,11 @@ internal static class GhostPlan
 	/// (Fenix/Free/Psiphon/WARP) instead of returning — the ByeDPI helper may not carry the API while another uplink does.
 	/// Only E191 (API/uplink down), never quota/login/transport failures, never when cancelled.</summary>
 	internal static bool FallThroughFixedUplink(string code, bool cancelled) => code == ApiDown && !cancelled;
+	/// <summary>Field 2026-12-31: fixed intermediate (10897/ByeDPI) always timed out 4 tries/19.6 s
+	/// before direct API was tried serially. Race them from the start: first path that proves
+	/// TCP+TLS to the API host wins. Returns uplink port to use (0 = direct), -1 = neither.</summary>
+	internal static int ApiRaceWinner(int uplinkPort, bool directOk, bool uplinkOk, bool directFirst) =>
+		directOk && uplinkOk ? (directFirst ? 0 : uplinkPort) : directOk ? 0 : uplinkOk ? uplinkPort : -1;
 	/// <summary>Probe failure stage for the log: socks / tls / timeout / reset / other (never a bare -1).</summary>
 	internal static string ProbeStageText(string stage) => stage switch
 	{

@@ -35,6 +35,7 @@ mut fenix-anycast-us "$F" 's/if (name.contains("Anycast", ignoreCase = true)) co
 G=android/app/src/main/java/com/rahvpn/app/GhostPlan.kt
 mut ghost-direct-via-uplink "$G" 's/fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/fun tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/' 'tunnelUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort' GhostPlanTest
 mut ghost-api-direct "$G" 's/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = uplinkPort/fun apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0 else uplinkPort/' 'apiUplinkFor(pref: String?, uplinkPort: Int): Int = if (isDirect(pref)) 0' GhostPlanTest
+mut ghost-api-race-direct-loses "$G" 's/directOk -> 0/directOk -> uplinkPort/' 'directOk -> uplinkPort' GhostPlanTest
 mut ghost-cache-ignored "$G" 's/if (fresh.isNotEmpty()) fresh else parseServers(cachedJson)/fresh/' 'List<Server> = fresh' GhostPlanTest
 mut ghost-apidown-text-wrong "$G" 's/direct -> "API/direct \&\& hasUplink -> "API/' 'direct && hasUplink -> "API ‏Ghostunnel مستقیم' GhostPlanTest
 mut ghost-uplink-wait-flat "$G" 's/val UPLINK_WAIT_DELAYS_MS = intArrayOf(0, 500, 1000, 2000)/val UPLINK_WAIT_DELAYS_MS = intArrayOf(0, 0, 0, 0)/' 'intArrayOf(0, 0, 0, 0)' GhostPlanTest

@@ -505,7 +505,7 @@ namespace Rah
 			string gnet = Src(root, "src/app/Rah/GhostNet.cs");
 			Ok("ghost api via uplink socks, tokens dpapi, no password stored", System.Text.RegularExpressions.Regex.Matches(gnet, "servers\\?country=IR.*(apiUp|uplinkPort)\\b").Count == 3 && !gnet.Contains("servers?country=IR\", null, tok.Access, 0, ct)")
 				&& gnet.Contains("int apiUp = GhostPlan.ApiUplinkFor(pref, uplinkPort), tunUp = GhostPlan.TunnelUplinkFor(pref, uplinkPort);")
-				&& gnet.Contains("if (!uplinkReady && direct && apiUp > 0)") && gnet.Contains("apiUp = 0; uplinkReady = true;") && !gnet.Contains("TransportUnsupported")
+				&& gnet.Contains("RaceApiUplinkAsync(apiUp, log, ct)") && gnet.Contains("Task.WhenAny(directTask, uplinkTask)") && !gnet.Contains("TransportUnsupported")
 				&& gnet.Contains("CallAsync(\"POST\", \"/v1/tunnels\", GhostPlan.TunnelBody(srv.Id, transport, pub), tok.Access, apiUp, bct)") && gnet.Contains("var cfg = GhostPlan.XrayConfig(outbound, tunUp, port);")
 				&& gnet.Contains("var tok = await FreshAsync(apiUp, ct);")
 				&& gnet.Contains("ProtectedData.Protect") && !gnet.Contains("Save(password") && gnet.Contains("/v1/tokens/refresh"));
@@ -698,9 +698,13 @@ namespace Rah
 				&& GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("ثانیه آماده نشد؛ API اصلاً صدا زده نشد")
 				&& !GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains(GhostPlan.ApiDownText(false, true))
 				&& !GhostPlan.UplinkNotReadyText(10886, 4, 13500).Contains("جواب نداد"));
+			Ok("ghost api race: direct vs intermediate parallel, first proven wins, neither = -1",
+				GhostPlan.ApiRaceWinner(10897, true, false, true) == 0 && GhostPlan.ApiRaceWinner(10897, false, true, false) == 10897
+				&& GhostPlan.ApiRaceWinner(10897, true, true, true) == 0 && GhostPlan.ApiRaceWinner(10897, true, true, false) == 10897
+				&& GhostPlan.ApiRaceWinner(10897, false, false, true) == -1);
 			{
 				string gnetW = Src(Root(), "src/app/Rah/GhostNet.cs");
-				int iWait = gnetW.IndexOf("await WaitUplinkReadyAsync(apiUp, log, ct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, ct)");
+				int iWait = gnetW.IndexOf("await RaceApiUplinkAsync(apiUp, log, ct)"), iFresh = gnetW.IndexOf("var tok = await FreshAsync(apiUp, ct)");
 				Ok("ghost wiring: uplink readiness is proven before the first API call (token refresh included)",
 					iWait > 0 && iFresh > iWait && gnetW.Contains("ProbeStageAsync(host, 443, uplinkPort, GhostPlan.UplinkProbeTimeoutMs, ct)") && gnetW.Contains("پروب واسط ناموفق stage="));
 			}
@@ -792,7 +796,7 @@ namespace Rah
 			Ok("ghost connect budget: 45 s attempt-loop cap only (pre-API phases uncapped, 0800b7a regression), wiring + linked token",
 				GhostPlan.ConnectBudgetMs == 45000 && GhostPlan.ConnectAttemptAllowed(0) && GhostPlan.ConnectAttemptAllowed(44999)
 				&& !GhostPlan.ConnectAttemptAllowed(45000) && !GhostPlan.ConnectAttemptAllowed(70000)
-				&& gnet.Contains("GhostPlan.ConnectAttemptAllowed(loopSw.ElapsedMilliseconds)") && gnet.Contains("WaitUplinkReadyAsync(apiUp, log, ct)") && !gnet.Contains("WaitUplinkReadyAsync(apiUp, log, bct)")
+				&& gnet.Contains("GhostPlan.ConnectAttemptAllowed(loopSw.ElapsedMilliseconds)") && gnet.Contains("RaceApiUplinkAsync(apiUp, log, ct)") && !gnet.Contains("RaceApiUplinkAsync(apiUp, log, bct)")
 				&& gnet.Contains("budgetCts.CancelAfter(GhostPlan.ConnectBudgetMs)"));
 			Ok("pinging never wedges and never overlaps: owner-gen finally",
 				Src(root, "src/app/Rah/MainForm.cs").Contains("finally { if (pingGen == gen) pinging = false; }")

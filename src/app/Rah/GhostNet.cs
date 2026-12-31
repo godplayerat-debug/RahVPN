@@ -260,6 +260,39 @@ internal static class GhostNet
 		return (false, GhostPlan.UplinkNotReadyText(uplinkPort, GhostPlan.UplinkWaitDelaysMs.Length, sw.ElapsedMilliseconds));
 	}
 
+	/// <summary>Race direct API probe vs intermediate readiness in parallel; first proven path wins.
+	/// Returns (uplinkPortToUse: 0=direct, whyWhenNeither). No serial 19.6 s wait.</summary>
+	internal static async Task<(int Up, string Why)> RaceApiUplinkAsync(int uplinkPort, IProgress<string> log, CancellationToken ct)
+	{
+		if (uplinkPort <= 0) return (0, null);
+		string host = new Uri(GhostPlan.Api).Host;
+		using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		var directTask = Task.Run(async () =>
+		{
+			var (ms, stage) = await ProbeStageAsync(host, 443, 0, GhostPlan.UplinkProbeTimeoutMs, raceCts.Token);
+			return (Ok: ms >= 0, Stage: stage);
+		}, raceCts.Token);
+		var uplinkTask = WaitUplinkReadyAsync(uplinkPort, log, raceCts.Token);
+		var first = await Task.WhenAny(directTask, uplinkTask);
+		bool directFirst = first == directTask;
+		bool directOk = false, uplinkOk = false; string why = null;
+		if (directFirst)
+		{
+			directOk = (await directTask).Ok;
+			if (directOk) { raceCts.Cancel(); log?.Report("Ghostunnel: API مستقیم زودتر جواب داد؛ بدون واسط ادامه می‌دهیم (مسابقهٔ موازی)"); return (GhostPlan.ApiRaceWinner(uplinkPort, true, false, true), null); }
+			(uplinkOk, why) = await uplinkTask;
+		}
+		else
+		{
+			(uplinkOk, why) = await uplinkTask;
+			if (uplinkOk) { raceCts.Cancel(); log?.Report("Ghostunnel: واسط API زودتر آماده شد؛ API از داخل واسط (مسابقهٔ موازی)"); return (GhostPlan.ApiRaceWinner(uplinkPort, false, true, false), null); }
+			directOk = (await directTask).Ok;
+			if (directOk) log?.Report("Ghostunnel: واسط آماده نشد ولی API مستقیم جواب داد؛ بدون واسط ادامه می‌دهیم");
+		}
+		int winner = GhostPlan.ApiRaceWinner(uplinkPort, directOk, uplinkOk, directFirst);
+		return (winner, winner < 0 ? why : null);
+	}
+
 	static async Task<int> ReadN(NetworkStream s, byte[] buf, int count, CancellationToken t)
 	{
 		int got = 0;
@@ -351,15 +384,12 @@ internal static class GhostNet
 		try
 		{
 			if (!SignedIn) return (null, null, GhostPlan.LoginNeeded, null);
-			var (uplinkReady, uplinkWhy) = await WaitUplinkReadyAsync(apiUp, log, ct);
-			if (!uplinkReady && direct && apiUp > 0)
-			{
-				// REALITY-direct, intermediate (e.g. ByeDPI) not carrying data: the tunnel is direct anyway, so try the API direct once
-				// (it may ride a system VPN / another route) instead of failing before any API call — field 2026-12-30 E191/E102.
-				log?.Report("⚠ Ghostunnel: واسط API آماده نشد (" + uplinkWhy + ")؛ API مستقیم امتحان می‌شود (تونل REALITY مستقیم است)");
-				apiUp = 0; uplinkReady = true;
-			}
-			if (!uplinkReady) { log?.Report("⚠ Ghostunnel: " + Err.Note(GhostPlan.ApiDown, uplinkWhy)); return (null, null, GhostPlan.ApiDown, null); }
+			// Parallel race from the start: direct API vs intermediate (field 2026-12-31: fixed
+			// 10897/ByeDPI always burned 4 tries/19.6 s serially before direct was tried).
+			var (raceUp, uplinkWhy) = await RaceApiUplinkAsync(apiUp, log, ct);
+			if (raceUp < 0 && direct && apiUp > 0) { log?.Report("⚠ Ghostunnel: نه API مستقیم نه واسط جواب داد (" + uplinkWhy + ")؛ با فهرست ذخیره‌شده ادامه می‌دهیم"); raceUp = 0; }
+			if (raceUp < 0) { log?.Report("⚠ Ghostunnel: " + Err.Note(GhostPlan.ApiDown, uplinkWhy)); return (null, null, GhostPlan.ApiDown, null); }
+			apiUp = raceUp;
 			var tok = await FreshAsync(apiUp, ct);
 			if (tok == null) return (null, null, GhostPlan.LoginNeeded, null);
 			// Batch 3 (Android d72f5f2): the fresh list first; the cached one only when the API cannot be reached (REALITY-direct with no intermediate,

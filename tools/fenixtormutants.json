@@ -2553,6 +2553,12 @@
    "file": "wg",
    "find": "else if (low.StartsWith(\"proto \")) c.Proto = low.Contains(\"tcp\") ? \"tcp\" : \"udp\";",
    "replace": "else if (low.StartsWith(\"proto \")) c.Proto = \"udp\";"
+  },
+  {
+   "name": "ghost-api-race-direct-loses",
+   "file": "ghost",
+   "find": "directOk && uplinkOk ? (directFirst ? 0 : uplinkPort) : directOk ? 0 : uplinkOk ? uplinkPort : -1;",
+   "replace": "uplinkOk ? uplinkPort : -1;"
   }
  ]
 }

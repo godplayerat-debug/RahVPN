@@ -76,6 +76,12 @@ class GhostPlanTest {
         assertEquals(-1, GhostPlan.apiUplinkAfterWait("reality", 10808, ready = false))
         assertEquals(10808, GhostPlan.apiUplinkAfterWait("auto", 10808, ready = true))
         assertEquals(0, GhostPlan.apiUplinkAfterWait("auto", 0, ready = false))
+        // parallel race direct vs intermediate
+        assertEquals(0, GhostPlan.apiRaceWinner(10897, directOk = true, uplinkOk = false, directFirst = true))
+        assertEquals(10897, GhostPlan.apiRaceWinner(10897, directOk = false, uplinkOk = true, directFirst = false))
+        assertEquals(0, GhostPlan.apiRaceWinner(10897, directOk = true, uplinkOk = true, directFirst = true))
+        assertEquals(10897, GhostPlan.apiRaceWinner(10897, directOk = true, uplinkOk = true, directFirst = false))
+        assertEquals(-1, GhostPlan.apiRaceWinner(10897, directOk = false, uplinkOk = false, directFirst = true))
         // cached server list fallback: fresh wins, cache only when fresh is empty
         val fresh = GhostPlan.parseServers(serversJson)
         assertEquals(fresh.map { it.id }, GhostPlan.chooseServers(fresh, null).map { it.id })

@@ -67,6 +67,14 @@ object GhostPlan {
      * route, and the tunnel data is direct anyway) instead of failing E191 before any
      * API call; not ready otherwise = -1 (fail E191, API never called).
      */
+    /** Parallel race direct API vs intermediate (field: fixed intermediate always timed out
+     *  serially before direct). First proven path wins; -1 = neither. */
+    fun apiRaceWinner(uplinkPort: Int, directOk: Boolean, uplinkOk: Boolean, directFirst: Boolean): Int = when {
+        directOk && uplinkOk -> if (directFirst) 0 else uplinkPort
+        directOk -> 0
+        uplinkOk -> uplinkPort
+        else -> -1
+    }
     fun apiUplinkAfterWait(pref: String?, uplinkPort: Int, ready: Boolean): Int = when {
         ready || uplinkPort <= 0 -> uplinkPort
         isDirect(pref) -> 0
