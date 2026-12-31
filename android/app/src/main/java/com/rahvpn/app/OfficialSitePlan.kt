@@ -17,8 +17,10 @@ object OfficialSitePlan {
     enum class Site(val id: String, val title: String, val startUrl: String?, val source: WgConfigPlan.Source?) {
         Proton("proton", "Proton VPN", "https://account.protonvpn.com/downloads#wireguard-configuration", WgConfigPlan.Source.Proton), // Windows GeneratorUrl parity
         Windscribe("windscribe", "Windscribe", "https://windscribe.com/myaccount/config-generator#wireguard", WgConfigPlan.Source.Windscribe), // Windows GeneratorUrl parity
+        /** ساخت حساب رایگان Windscribe در صفحهٔ رسمی؛ source=null یعنی هیچ کانفیگی گرفته نمی‌شود و رمز فقط همان‌جا زده می‌شود. */
+        WindscribeSignup("windscribe-signup", "Windscribe", "https://windscribe.com/signup", null),
         /** نشانی شروع فینیکس از FenixNet.signInUrl می‌آید (PKCE تازه)؛ این‌جا ثابت نیست. */
-        Fenix("fenix", "Firefox VPN (فینیکس)", null, null),
+        Fenix("fenix", "فایرفاکس (Firefox VPN)", null, null),
         /** Veilora: داشبورد رسمی؛ لینک اشتراکی که خودش نشان می‌دهد خودکار گرفته می‌شود (VeiloraPlan). */
         Veilora("veilora", "Veilora", VeiloraPlan.SITE_URL, null);
 
@@ -34,6 +36,7 @@ object OfficialSitePlan {
     private val HOSTS = mapOf(
         Site.Proton to listOf("protonvpn.com", "proton.me"),
         Site.Windscribe to listOf("windscribe.com"),
+        Site.WindscribeSignup to listOf("windscribe.com"),
         Site.Fenix to listOf("accounts.firefox.com", "accounts.mozilla.org"),
         // veilora.net و زیردامنه‌هایش (my/sub)؛ لینک اشتراک پیش از بازشدن گرفته می‌شود، لود نمی‌شود
         Site.Veilora to listOf("veilora.net"))
@@ -110,7 +113,7 @@ object OfficialSitePlan {
 
     /** پیام روشن ورود اجتماعی؛ روی خط راهنمای صفحه هم می‌نشیند، نه فقط toast. */
     fun socialBlockedMessage(site: Site): String = when (site) {
-        Site.Windscribe -> "ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز Windscribe همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود."
+        Site.Windscribe, Site.WindscribeSignup -> "ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با نام کاربری و رمز Windscribe همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید."
         Site.Proton -> "ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز Proton همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود."
         Site.Fenix -> "ورود با گوگل داخل برنامه ممکن نیست (گوگل اجازه نمی‌دهد). با ایمیل و رمز حساب فایرفاکس وارد شوید، یا در مرورگر خودتان وارد شوید و نشانی صفحهٔ موفقیت را بچسبانید."
         Site.Veilora -> "ورود با گوگل/تلگرام داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل و رمز Veilora همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا لینک اشتراک خودش گرفته شود."
@@ -142,9 +145,13 @@ object OfficialSitePlan {
             "۲) فقط در بخش WireGuard configuration کشور/سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» را بزنید. دکمه‌های Download فهرست سرورها (مثل CA-FREE) کانفیگ OpenVPN هستند و به درد این روش نمی‌خورند.",
             "۳) هر دانلود خودش به راه اضافه می‌شود و پنجره بسته نمی‌شود؛ چند کانفیگ پشت سر هم بگیرید، بعد با دکمهٔ برگشت یا بستن پنجره برگردید.")
         Site.Windscribe -> listOf(
-            "۱) این صفحه فقط برای حساب پولی (Pro/Build-A-Plan) است؛ اگر قفل Pro را می‌بینید حسابتان رایگان است، برگردید و «ورود به حساب Windscribe داخل راه» را بزنید. با نام کاربری و رمز Windscribe وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
-            "۲) کشور و سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» کانفیگ WireGuard را بزنید. (سازندهٔ کانفیگ Windscribe فقط برای حساب پولی است؛ حساب رایگان از این صفحه کانفیگ نمی‌دهد و برای رایگان از تنظیمات «ورود به حساب Windscribe داخل راه» را بزنید.)",
-            "۳) هر دانلود خودش به راه اضافه می‌شود و پنجره بسته نمی‌شود؛ چند کانفیگ پشت سر هم بگیرید، بعد با دکمهٔ برگشت یا بستن پنجره برگردید.")
+            "۱) این صفحه فقط برای حساب پولی است؛ اگر قفل Pro را می‌بینید حسابتان رایگان است: برگردید و «ورود به Windscribe» را بزنید. با نام کاربری و رمز وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
+            "۲) کشور و سرور را انتخاب کنید، اول «Create/ساخت» و بعد «Download/دانلود» را بزنید تا سرور خودش به راه اضافه شود.",
+            "۳) می‌توانید چند سرور پشت سر هم بگیرید؛ بعد با «برگشت به راه» برگردید و «اتصال» را بزنید.")
+        Site.WindscribeSignup -> listOf(
+            "۱) یک نام کاربری و رمز برای حساب رایگان Windscribe انتخاب کنید. رمز را فقط در همین صفحهٔ رسمی می‌زنید؛ راه آن را نمی‌بیند و ذخیره نمی‌کند.",
+            "۲) ایمیل اختیاری است، ولی با تأیید ایمیل حجم رایگان از ۲ به ۱۰ گیگابایت در ماه می‌رسد.",
+            "۳) حساب که ساخته شد، «برگشت به راه» را بزنید و همان‌جا «ورود به Windscribe» را بزنید تا سرورها خودشان گرفته شوند.")
         Site.Fenix -> listOf(
             "۱) با ایمیل و رمز حساب فایرفاکس وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
             "۲) ورود که تمام شد، خودکار به راه برمی‌گردید؛ چیزی را کپی نکنید.",
@@ -156,39 +163,34 @@ object OfficialSitePlan {
     }
 
     /**
-     * Windscribe رایگان/پولی (مالک ۲۰۲۶-۱۲-۳۱): سازندهٔ کانفیگ سایت فقط برای حساب پولی
-     * (Pro/Build-A-Plan) است و برای رایگان قفل است، پس قبل از بازکردنش نوع حساب پرسیده می‌شود.
-     * «رایگان» ورود داخل خود راه است، مثل برنامهٔ رسمی Windscribe: نام کاربری/رمز (+ کد
-     * دومرحله‌ای و کپچای متنی اگر خواست) در WindsNet، نشست در SecureStore، کانفیگ WireGuard
-     * سرورهای مجاز حساب روی دستگاه ساخته و در WgStore ذخیره می‌شود؛ رمز ذخیره نمی‌شود.
-     * «پولی» همان سازندهٔ کانفیگ سایت رسمی است که کانفیگش داخل راه گرفته می‌شود.
+     * Windscribe ساده و بدون بخش اضافی: ورود داخل راه برای همه (رایگان/پولی)، ساخت حساب
+     * رایگان در صفحهٔ رسمی (WindscribeSignup)، و سازندهٔ کانفیگ سایت فقط برای حساب پولی
+     * (برای رایگان قفل است، پس به حساب رایگانِ واردشده نشان داده نمی‌شود).
+     * رمز ورود ذخیره نمی‌شود؛ رمز ساخت حساب فقط در صفحهٔ رسمی زده می‌شود و راه آن را نمی‌بیند.
      */
-    /** Field 2026-12-31: free account landed on locked Pro generator; ask plan before opening it. */
-    enum class WindsPlanChoice { Free, Paid, Cancel }
-    fun windsPlanChoice(choice: String?): WindsPlanChoice = when (choice) {
-        "free" -> WindsPlanChoice.Free; "paid" -> WindsPlanChoice.Paid; else -> WindsPlanChoice.Cancel }
-    const val WINDS_PLAN_TITLE = "حساب Windscribe شما چیست؟"
-    const val WINDS_PLAN_TEXT =
-        "سازندهٔ کانفیگ Windscribe فقط برای حساب پولی (Pro یا Build-A-Plan) است و برای حساب رایگان قفل است.\n\n" +
-        "رایگان: همین‌جا داخل راه با نام کاربری و رمز Windscribe وارد می‌شوید، مثل برنامهٔ رسمی؛ سرورهای رایگان خودشان گرفته می‌شوند و بعد فقط «اتصال» را می‌زنید (با تأیید ایمیل ۱۰ گیگابایت در ماه). رمز ذخیره نمی‌شود.\n" +
-        "پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود تا کانفیگ داخل راه گرفته شود."
-    const val WINDS_SITE_BUTTON = "Windscribe: رایگان یا پولی؟ (ورود داخل راه / کانفیگ Pro)"
-    const val WINDS_FREE_BUTTON = "ورود به حساب Windscribe داخل راه (رایگان/پولی)"
+    const val WINDS_FREE_BUTTON = "ورود به Windscribe"
     const val WINDS_FREE_DESC =
-        "مثل برنامهٔ رسمی Windscribe: نام کاربری، رمز و کد دومرحله‌ای (اگر دارید) همین‌جا وارد می‌شود؛ " +
-        "اگر Windscribe کپچا خواست، حروف تصویر متنی را وارد می‌کنید. رمز ذخیره نمی‌شود و فقط نشست در ذخیره‌گاه رمزنگاری‌شده می‌ماند. " +
-        "سرورهای مجاز حسابتان (رایگان: بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه) خودشان گرفته می‌شوند. " +
-        "اگر API مستقیم جواب نداد، اول یک روش با خروجی غیرایرانی را وصل کنید و بعد وارد شوید."
+        "نام کاربری و رمزتان را همین‌جا بزنید تا سرورهای حسابتان خودشان گرفته شوند؛ بعد فقط «اتصال» را می‌زنید. " +
+        "حجم رایگان: بدون تأیید ایمیل ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه. رمز ذخیره نمی‌شود. " +
+        "اگر ورود مستقیم جواب نداد، اول یک روش دیگر را وصل کنید و بعد وارد شوید."
+    const val WINDS_SIGNUP_BUTTON = "حساب ندارید؟ ساخت حساب رایگان Windscribe"
+    const val WINDS_SIGNUP_DESC =
+        "صفحهٔ رسمی Windscribe داخل راه باز می‌شود؛ نام کاربری و رمز را فقط همان‌جا می‌زنید و راه آن‌ها را نمی‌بیند و ذخیره نمی‌کند. " +
+        "بعد برگردید و «ورود به Windscribe» را بزنید."
+    const val WINDS_PAID_BUTTON = "حساب پولی دارم — گرفتن سرور از سایت Windscribe"
+    const val WINDS_PAID_DESC =
+        "فقط برای حساب پولی (Pro) است؛ برای حساب رایگان قفل است و لازم نیست. " +
+        "در سایت رسمی وارد شوید و اول «Create/ساخت» و بعد «Download/دانلود» را بزنید تا سرور خودش به راه اضافه شود."
 
     /** پیام آماده‌اتصال بعد از گرفتن خودکار کانفیگ؛ پنجره باز می‌ماند برای دانلود بیشتر. */
     fun readyMessage(site: Site, total: Int): String =
-        "کانفیگ ${site.title} خودش گرفته و اضافه شد؛ حالا $total کانفیگ آمادهٔ اتصال است؛ می‌توانید باز هم دانلود کنید یا به راه برگردید"
-    const val RETURN_BUTTON = "برگشت به راه (کانفیگ‌ها آماده‌اند)"
+        "سرور ${site.title} خودش گرفته و اضافه شد؛ حالا $total سرور آمادهٔ اتصال است؛ می‌توانید باز هم بگیرید یا به راه برگردید"
+    const val RETURN_BUTTON = "برگشت به راه (سرورها آماده‌اند)"
     /** بنر کوچک بعد از اولین دانلود موفق؛ پنجره برای دانلود بیشتر باز می‌ماند. */
     fun bannerText(site: Site, addedThisWindow: Int, total: Int): String =
-        "✓ $addedThisWindow کانفیگ ${site.title} دانلود و به راه اضافه شد (مجموع آماده: $total). می‌توانید باز هم دانلود کنید، یا برگردید."
+        "✓ $addedThisWindow سرور ${site.title} گرفته و به راه اضافه شد (مجموع آماده: $total). می‌توانید باز هم بگیرید، یا برگردید."
     fun ovpnSavedMessage(site: Site, total: Int): String =
-        "کانفیگ OpenVPN ${site.title} گرفته و ذخیره شد (مجموع OpenVPN: $total)؛ اتصال OpenVPN با برنامهٔ رسمی OpenVPN انجام می‌شود و نام کاربری/رمز OpenVPN حساب را همان‌جا می‌خواهد. برای اتصال داخل راه از بخش WireGuard configuration کانفیگ WireGuard بگیرید؛ پنجره باز می‌ماند و می‌توانید باز هم دانلود کنید"
+        "این فایل OpenVPN بود و ذخیره شد (مجموع: $total)، ولی راه با آن وصل نمی‌شود. برای اتصال، در بخش WireGuard configuration همان صفحه $CREATE_DOWNLOAD_HINT"
     fun openVpnMessage(site: Site): String =
         "این دانلود کانفیگ OpenVPN بود، نه WireGuard (دکمه‌های Download فهرست سرورها) و اضافه نشد؛ در بخش WireGuard configuration سایت ${site.title} $CREATE_DOWNLOAD_HINT؛ پنجره باز می‌ماند"
     /** اسکرول به بخش WireGuard configuration (صفحهٔ Proton روی فهرست OpenVPN باز می‌شود)؛ فقط اسکرول. */
@@ -200,11 +202,11 @@ object OfficialSitePlan {
 
     /** خطای گرفتن کانفیگ: راه بعدی فقط زدن دوبارهٔ دانلود در همان سایت رسمی است، نه وارد کردن دستی. */
     fun configFailedMessage(why: String?): String =
-        "گرفتن کانفیگ نشد: $why؛ در همان سایت رسمی دوباره اول «Create/ساخت» و بعد «Download/دانلود» را بزنید"
+        "گرفتن سرور نشد: $why؛ در همان صفحه دوباره اول «Create/ساخت» و بعد «Download/دانلود» را بزنید"
     const val CREATE_DOWNLOAD_HINT = "اول «Create/ساخت» و بعد «Download/دانلود» را بزنید"
 
     const val DIRECT_NOTE =
-        "این صفحه داخل راه مستقیم باز می‌شود (از تونل نمی‌رود). اگر باز نشد، «مرورگر خارجی» را بزنید؛ آن از تونل می‌رود. ورود با گوگل داخل برنامه ممکن نیست."
+        "این صفحه مستقیم باز می‌شود (از تونل نمی‌رود). اگر باز نشد، «مرورگر خارجی» را بزنید. ورود با گوگل داخل برنامه ممکن نیست."
 
     /** گام جاری راهنما از روی نشانی (۰ = ورود، ۱ = دانلود/پایان)؛ فقط برای برجسته‌کردن متن است. */
     fun stepFor(site: Site, url: String?): Int {
@@ -212,6 +214,7 @@ object OfficialSitePlan {
         return when (site) {
             Site.Proton -> if ("download" in u) 1 else 0
             Site.Windscribe -> if ("config-generator" in u || "getconfig" in u) 1 else 0
+            Site.WindscribeSignup -> if ("signup" in u) 0 else 2
             Site.Fenix -> if (isFenixSuccess(url)) 2 else 0
             Site.Veilora -> if (VeiloraPlan.isSubscriptionLink(url) ||
                 (url ?: "").lowercase().let { "dashboard" in it || "subscription" in it }) 1 else 0

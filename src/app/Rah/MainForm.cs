@@ -119,9 +119,9 @@ internal sealed class MainForm : Form
 		}
 	}
 	const string Telegram = "https://t.me/rahvpnconnect";
-	static readonly string[] AllModeNames = { "خودکار — بهترین روش", "خروجی غیرایرانی (NAT64 / Psiphon)", "WireGuard — سریع", "MASQUE — پایدار", "Psiphon",
-		"اتصال مستقیم (ByeDPI)", "ترکیبی (گوگل از مسیر گوگل؛ بقیه مستقیم ‖ WARP)",
-		"کانفیگ رایگان (سرورهای عمومی Xray)", "Tor (Snowflake / obfs4 / meek)", "VPN فایرفاکس (حساب موزیلا)", "Ghostunnel (با واسط)", "Windscribe", "Proton VPN", "Veilora", "هوشمند AI (IP تمیز برای AI)" }; // Outline removed: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14 (Mode.cs, SavedMode migration)
+	static readonly string[] AllModeNames = { "خودکار (پیشنهادی)", "خروجی خارجی", "WireGuard (سریع)", "MASQUE (پایدار)", "Psiphon",
+		"مستقیم — رفع فیلتر", "ترکیبی (گوگل جدا)",
+		"کانفیگ رایگان", "Tor", "VPN فایرفاکس", "Ghostunnel", "Windscribe", "Proton VPN", "Veilora", "هوشمند AI" }; // beginner names; technical detail lives in each method's settings/description // Outline removed: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14 (Mode.cs, SavedMode migration)
 	/// <summary>Mode names by Mode value (index = Mode). The combo holding them is hidden (chips/planets are the UI and
 	/// Veilora has neither while deferred); filtering Veilora out here would shift SmartAi (14) onto Veilora's index.</summary>
 	static readonly string[] ModeNames = AllModeNames;
@@ -147,11 +147,11 @@ internal sealed class MainForm : Form
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
 	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy; DateTime fxCountriesAt;
 	// batch 2 + item 2: Windscribe / Proton VPN rows (one set, texts of the chosen source): exit country, official site (config captured automatically), config status + delete all — NO manual import row
-	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgFreeLbl, wgFreeDesc, wgExtLbl, wgExtDesc; readonly ComboBox wgCountry; readonly Button wgSite, wgClear, wgFree, wgExt; bool wgShown, wgFreeShown;
+	readonly Label wgCountryLbl, wgCountryDesc, wgSiteLbl, wgSiteDesc, wgImpLbl, wgImpDesc, wgFreeLbl, wgFreeDesc, wgSignupLbl, wgSignupDesc; readonly ComboBox wgCountry; readonly Button wgSite, wgClear, wgFree, wgSignup; bool wgShown, wgFreeShown, wgSignupShown; // signup row only while signed out
 	// Veilora rows: server/country pick, CDN-mode toggle, official site (subscription link captured automatically), quota, status + delete — NO manual import row
 	readonly Label vlPickLbl, vlPickDesc, vlCdnLbl, vlCdnDesc, vlSiteLbl, vlSiteDesc, vlQuotaLbl, vlImpLbl, vlImpDesc; readonly ComboBox vlPick; readonly Button vlCdn, vlSite, vlQuota, vlClear; bool vlShown;
 	/// <summary>0.12.0-free-configs: «خودکار» + every country of the source (FreeConfig.Countries).</summary>
-	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "همهٔ ۶۶ کشور با سهم مساوی (نوبتی)؛ هر خروجی غیرایرانی قبول است", "۶۶ کشور نوبتی؛ هر خروجی غیرایرانی") }
+	internal static readonly Opt[] FreeCountries = new[] { new Opt("", FreeConfig.Title(""), "همهٔ ۶۶ کشور با سهم مساوی (نوبتی)؛ هر خروجی خارجی قبول است", "۶۶ کشور نوبتی؛ هر خروجی خارجی") }
 		.Concat(FreeConfig.Countries.Select(c => new Opt(c.Code, FreeConfig.Title(c.Code), $"فقط کانفیگ‌هایی که خروجی واقعی‌شان {c.Name} است (آزمون شده)", $"فقط خروجی {c.Name} (آزمون می‌شود)"))).ToArray();
 	readonly ToolTip optTip = new();
 	readonly LinkLabel banner, details;
@@ -175,7 +175,7 @@ internal sealed class MainForm : Form
 		Methods.FullScan = full;
 		Methods.Save();
 		if (kindItems != null) foreach (var it in kindItems) it.Checked = (bool)it.Tag == Methods.FullScan;
-		Log("نوع اتصال: " + ScanKind.Title(Methods.FullScan) + " (از اتصال بعدی)");
+		Log("سریع یا بهترین: " + ScanKind.Title(Methods.FullScan) + " (از اتصال بعدی)");
 	}
 	/// <summary>0.11.6: تنظیم «مهلت اتصال» (درخواست کاربر): حداکثر انتظار برای وصل شدن؛ ذخیره در methods.txt (connect.wait).</summary>
 	void SetConnectSeconds(int sec)
@@ -183,7 +183,7 @@ internal sealed class MainForm : Form
 		Methods.ConnectSeconds = ConnectWait.Valid(sec);
 		Methods.Save();
 		if (waitItems != null) foreach (var it in waitItems) it.Checked = (int)it.Tag == Methods.ConnectSeconds;
-		Log("مهلت اتصال: " + ConnectWait.Title(Methods.ConnectSeconds) + " (از اتصال بعدی)");
+		Log("حداکثر انتظار برای اتصال: " + ConnectWait.Title(Methods.ConnectSeconds) + " (از اتصال بعدی)");
 	}
 	/// <summary>0.11.5-test: تنظیم «زمان اسکن» ذخیره می‌شود (methods.txt، کلید scan.budget) و از اتصال بعدی اعمال می‌شود.</summary>
 	void SetScanSeconds(int sec)
@@ -191,7 +191,7 @@ internal sealed class MainForm : Form
 		Methods.ScanSeconds = ScanLevel.Options.Contains(sec) ? sec : ScanLevel.Default;
 		Methods.Save();
 		if (scanItems != null) foreach (var it in scanItems) it.Checked = (int)it.Tag == Methods.ScanSeconds;
-		Log("زمان اسکن: " + ScanLevel.For(Methods.ScanSeconds).Title + " (از اتصال بعدی)");
+		Log("زمان جست‌وجوی روش: " + ScanLevel.For(Methods.ScanSeconds).Title + " (از اتصال بعدی)");
 	}
 	readonly Label nameLbl, verLbl, modeLbl;
 	readonly Button gear; readonly ThemeToggle themeBtn; readonly LinkLabel about;
@@ -265,14 +265,14 @@ internal sealed class MainForm : Form
 		Controls.Add(close); Controls.Add(minimize);
 
 		var settingsMenu = new ContextMenuStrip { RightToLeft = RightToLeft.Yes, Font = Theme.F(9.5f), ShowCheckMargin = true, ShowImageMargin = false };
-		irItem = new ToolStripMenuItem("سایت‌ها و IPهای ایرانی مستقیم (بدون تونل)") { CheckOnClick = true, Checked = true };
+		irItem = new ToolStripMenuItem("سایت‌های ایرانی مستقیم بروند") { CheckOnClick = true, Checked = true, ToolTipText = "سایت‌ها و IPهای ایرانی از تونل رد نمی‌شوند (سریع‌تر و بی‌مشکل با بانک و دولت)" };
 		irItem.CheckedChanged += async (s, e) =>
 		{
 			irDirect = irItem.Checked; SaveSettings();
 			Log(irDirect ? "سایت‌های ایرانی مستقیم می‌روند (دامنه‌های ایرانی + IPهای ایران)" : "همهٔ سایت‌ها از تونل می‌روند");
 			if (tunnel != null && !busy) { Log("اعمال روی اتصال فعلی…"); await Reconnect(); }
 		};
-		var split = new ToolStripMenuItem("جداسازی تونل (برنامه‌ها و سایت‌ها)…");
+		var split = new ToolStripMenuItem("کدام برنامه‌ها از تونل بروند؟…") { ToolTipText = "جداسازی تونل: برنامه یا سایت مشخصی مستقیم برود یا فقط همان از تونل برود" };
 		split.Click += async (s, e) =>
 		{
 			using var f = new SplitForm();
@@ -281,7 +281,7 @@ internal sealed class MainForm : Form
 			Log(Split.Active ? $"جداسازی تونل: {Split.Apps.Count} برنامه، {Split.Domains.Count} سایت ({(Split.OnlyMode ? "فقط این‌ها از تونل" : "این‌ها مستقیم")})" : "جداسازی تونل خاموش شد");
 			if (tunnel != null && !busy) { Log("اعمال روی اتصال فعلی…"); await Reconnect(); }
 		};
-		var fix = new ToolStripMenuItem("ترمیم اینترنت سیستم") { ToolTipText = "اگر بعد از قطع، اینترنت یا VPNهای دیگر مختل شدند" };
+		var fix = new ToolStripMenuItem("درست‌کردن اینترنت") { ToolTipText = "ترمیم شبکه: اگر بعد از قطع، اینترنت یا VPNهای دیگر مختل شدند" };
 		fix.Click += async (s, e) =>
 		{
 			if (busy) return;
@@ -297,18 +297,18 @@ internal sealed class MainForm : Form
 			});
 			fix.Enabled = true;
 		};
-		var copy = new ToolStripMenuItem("کپی گزارش عیب‌یابی");
+		var copy = new ToolStripMenuItem("کپی گزارش برای پشتیبانی");
 		copy.Click += (s, e) => { try { Clipboard.SetText(DiagReport()); Log("گزارش عیب‌یابی کپی شد؛ در تلگرام برای ما بفرستید."); } catch { } };
-		var logs = new ToolStripMenuItem("باز کردن پوشهٔ لاگ‌ها");
+		var logs = new ToolStripMenuItem("پوشهٔ گزارش‌ها");
 		logs.Click += (s, e) => { try { Directory.CreateDirectory(Paths.Logs); System.Diagnostics.Process.Start("explorer.exe", Paths.Logs); } catch { } };
-		var look = new ToolStripMenuItem("ظاهر");
-		thSys = new ToolStripMenuItem("هماهنگ با ویندوز"); thLight = new ToolStripMenuItem("روشن"); thDark = new ToolStripMenuItem("تیره");
+		var look = new ToolStripMenuItem("رنگ برنامه");
+		thSys = new ToolStripMenuItem("مثل ویندوز"); thLight = new ToolStripMenuItem("روشن"); thDark = new ToolStripMenuItem("تیره");
 		thSys.Click += (s, e) => SetThemePref("system"); thLight.Click += (s, e) => SetThemePref("light"); thDark.Click += (s, e) => SetThemePref("dark");
 		look.DropDownItems.AddRange(new ToolStripItem[] { thSys, thLight, thDark });
 		look.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)look.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)look.DropDown).ShowImageMargin = false;
 		look.DropDown.Renderer = new DarkRenderer();
 		// 0.11.5-test: «زمان اسکن» (۱۰ / ۲۰ / ۳۰ ثانیه / بدون محدودیت): سقف اتصال تا انتخاب روش، در خودکار و هر روش دستی (جدول ScanLevel)
-		var scanTime = new ToolStripMenuItem("زمان اسکن و انتخاب روش");
+		var scanTime = new ToolStripMenuItem("زمان جست‌وجوی روش") { ToolTipText = "چقدر برای پیدا کردن و سنجیدن روش‌ها وقت بگذارد (اسکن)" };
 		scanItems = ScanLevel.Options.Select(o => { var it = new ToolStripMenuItem(SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)) { Tag = o }; it.Click += (s, e) => SetScanSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		scanTime.DropDownItems.AddRange(scanItems);
 		scanTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)scanTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)scanTime.DropDown).ShowImageMargin = false;
@@ -316,42 +316,42 @@ internal sealed class MainForm : Form
 		scanTime.DropDownOpening += (s, e) => { foreach (var it in scanItems) it.Checked = (int)it.Tag == Methods.ScanSeconds; };
 		// 0.11.6: «مهلت اتصال» (خودکار / ۳۰ / ۶۰ / ۹۰ / ۱۲۰ / ۱۸۰ ثانیه): سقف وصل شدن اولین روش، جدا از زمان اسکن
 		// 0.12.0-conn-time: + «پیش‌فرض: خودکار (حداقل ۱۰ ثانیه)» (انتخاب نه پیش از ثانیهٔ ۱۰)، ۱۰ و ۱۵ ثانیه؛ گزینهٔ پیش‌فرض هر منو «پیش‌فرض: …»
-		var waitTime = new ToolStripMenuItem("مهلت اتصال");
+		var waitTime = new ToolStripMenuItem("حداکثر انتظار برای اتصال") { ToolTipText = "مهلت اتصال: اگر تا این وقت وصل نشد، روش بعدی را امتحان می‌کند" };
 		waitItems = ConnectWait.Options.Select(o => { var it = new ToolStripMenuItem(ConnectWait.MenuTitle(o)) { Tag = o }; it.Click += (s, e) => SetConnectSeconds((int)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		waitTime.DropDownItems.AddRange(waitItems);
 		waitTime.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)waitTime.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)waitTime.DropDown).ShowImageMargin = false;
 		waitTime.DropDown.Renderer = new DarkRenderer();
 		waitTime.DropDownOpening += (s, e) => { foreach (var it in waitItems) it.Checked = (int)it.Tag == Methods.ConnectSeconds; };
 		// 0.11.6 exit-prefs (درخواست کاربر): «نوع اتصال» — اسکن کامل تا پایان زمان اسکن و بعد بهترین (0.12.0-conn-time: پیش‌فرض)، یا اسکن سریع و اتصال سریع
-		var kindMenu = new ToolStripMenuItem("نوع اتصال");
+		var kindMenu = new ToolStripMenuItem("سریع وصل شو یا بهترین را پیدا کن؟") { ToolTipText = "نوع اتصال: اسکن سریع و اتصال سریع، یا اسکن کامل و انتخاب بهترین" };
 		kindItems = new[] { false, true }.Select(f => { var it = new ToolStripMenuItem(ScanKind.MenuTitle(f)) { Tag = f }; it.Click += (s, e) => SetFullScan((bool)((ToolStripMenuItem)s).Tag); return it; }).ToArray();
 		kindMenu.DropDownItems.AddRange(kindItems);
 		kindMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowImageMargin = false;
 		kindMenu.DropDown.Renderer = new DarkRenderer();
 		kindMenu.DropDownOpening += (s, e) => { foreach (var it in kindItems) it.Checked = (bool)it.Tag == Methods.FullScan; };
-		var motion = new ToolStripMenuItem("حرکت کمتر (مصرف کمتر پردازنده)") { CheckOnClick = true, Checked = OrbitPrefs.ReduceMotion };
+		var motion = new ToolStripMenuItem("حرکت کمتر سیاره‌ها") { CheckOnClick = true, Checked = OrbitPrefs.ReduceMotion, ToolTipText = "مصرف کمتر پردازنده و باتری" };
 		motion.CheckedChanged += (s, e) => { OrbitPrefs.ReduceMotion = motion.Checked; OrbitPrefs.Save(); if (orbit != null) { orbit.ReduceMotion = motion.Checked; orbit.Retime(); } };
-		var classic = new ToolStripMenuItem("رابط کلاسیک (پنجرهٔ کوچک)") { CheckOnClick = true, Checked = OrbitPrefs.Classic };
+		var classic = new ToolStripMenuItem("نمای ساده (پنجرهٔ کوچک)") { CheckOnClick = true, Checked = OrbitPrefs.Classic };
 		classic.CheckedChanged += (s, e) => { OrbitPrefs.Classic = classic.Checked; OrbitPrefs.Save(); Log("رابط " + (classic.Checked ? "کلاسیک" : "خورشید") + " از اجرای بعدی برنامه"); };
-		var browsers = new ToolStripMenuItem("مرورگرها…") { ToolTipText = "هر مرورگر هویت، امضا و روش خارجی قفل‌شدهٔ خودش را دارد؛ بدون روشش هیچ داده‌ای نمی‌رود" };
+		var browsers = new ToolStripMenuItem("مرورگرهای جدا…") { ToolTipText = "هر مرورگر هویت و روش اتصال خودش را دارد؛ بدون روشش هیچ داده‌ای نمی‌رود" };
 		browsers.Click += (s2, e2) => { var f = new BrowsersForm(Log); f.Show(this); };
 
 		// MLM stability settings: main connection settings, all methods/routes
-		var stab = new ToolStripMenuItem("مبهم‌سازی و پایداری");
-		var scanMode = new ToolStripMenuItem("حالت اسکن");
-		foreach (var m in StabilityPlan.ScanModes) { var it = new ToolStripMenuItem(m.Title + " — " + m.Hint) { Tag = m.Id }; it.Click += (s2, e2) => { Methods.StabilityScan = (string)((ToolStripMenuItem)s2).Tag; Methods.Save(); Log("حالت اسکن: " + StabilityPlan.Scan(Methods.StabilityScan).Title + " (از اتصال بعدی)"); }; scanMode.DropDownItems.Add(it); }
+		var stab = new ToolStripMenuItem("پایداری اتصال");
+		var scanMode = new ToolStripMenuItem("جست‌وجوی سرور");
+		foreach (var m in StabilityPlan.ScanModes) { var it = new ToolStripMenuItem(m.Title + " — " + m.Hint) { Tag = m.Id }; it.Click += (s2, e2) => { Methods.StabilityScan = (string)((ToolStripMenuItem)s2).Tag; Methods.Save(); Log("جست‌وجوی سرور: " + StabilityPlan.Scan(Methods.StabilityScan).Title + " (از اتصال بعدی)"); }; scanMode.DropDownItems.Add(it); }
 		scanMode.DropDownOpening += (s2, e2) => { foreach (ToolStripMenuItem it in scanMode.DropDownItems) it.Checked = (string)it.Tag == Methods.StabilityScan; };
-		var obfMode = new ToolStripMenuItem("پروفایل مبهم‌سازی");
-		foreach (var o in StabilityPlan.Obfuscations) { var it = new ToolStripMenuItem(o.Title + " — " + o.Hint) { Tag = o.Id }; it.Click += (s2, e2) => { Methods.StabilityObf = (string)((ToolStripMenuItem)s2).Tag; Methods.Save(); Log("پروفایل مبهم‌سازی: " + StabilityPlan.Obf(Methods.StabilityObf).Title + " (از اتصال بعدی)"); }; obfMode.DropDownItems.Add(it); }
+		var obfMode = new ToolStripMenuItem("پنهان‌کردن اتصال");
+		foreach (var o in StabilityPlan.Obfuscations) { var it = new ToolStripMenuItem(o.Title + " — " + o.Hint) { Tag = o.Id }; it.Click += (s2, e2) => { Methods.StabilityObf = (string)((ToolStripMenuItem)s2).Tag; Methods.Save(); Log("پنهان‌کردن اتصال: " + StabilityPlan.Obf(Methods.StabilityObf).Title + " (از اتصال بعدی)"); }; obfMode.DropDownItems.Add(it); }
 		obfMode.DropDownOpening += (s2, e2) => { foreach (ToolStripMenuItem it in obfMode.DropDownItems) it.Checked = (string)it.Tag == Methods.StabilityObf; };
-		var retryIt = new ToolStripMenuItem("تلاش خودکار با پروفایل‌های دیگر") { CheckOnClick = true, Checked = Methods.StabilityRetry };
+		var retryIt = new ToolStripMenuItem("اگر قطع شد، راه دیگر را امتحان کن") { CheckOnClick = true, Checked = Methods.StabilityRetry };
 		retryIt.CheckedChanged += (s2, e2) => { Methods.StabilityRetry = retryIt.Checked; Methods.Save(); };
-		var kaIt = new ToolStripMenuItem("Keepalive") { CheckOnClick = true, Checked = Methods.KeepaliveOn };
-		kaIt.CheckedChanged += (s2, e2) => { Methods.KeepaliveOn = kaIt.Checked; Methods.Save(); Log("Keepalive " + (kaIt.Checked ? "روشن" : "خاموش") + " (از اتصال بعدی)"); };
-		var kaMode = new ToolStripMenuItem("فاصلهٔ Keepalive (از / تا ثانیه)…");
+		var kaIt = new ToolStripMenuItem("زنده نگه‌داشتن اتصال") { CheckOnClick = true, Checked = Methods.KeepaliveOn, ToolTipText = "Keepalive: پیام‌های کوچک دوره‌ای تا اتصال خوابش نبرد و قطع نشود" };
+		kaIt.CheckedChanged += (s2, e2) => { Methods.KeepaliveOn = kaIt.Checked; Methods.Save(); Log("زنده نگه‌داشتن اتصال " + (kaIt.Checked ? "روشن" : "خاموش") + " (از اتصال بعدی)"); };
+		var kaMode = new ToolStripMenuItem("فاصلهٔ پیام زنده‌ماندن…") { ToolTipText = "فاصلهٔ Keepalive، از تا ثانیه (تصادفی بین این دو)" };
 		kaMode.Click += (s2, e2) =>
 		{
-			using var f = new Form { Text = "Keepalive", RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(300, 150), StartPosition = FormStartPosition.CenterParent };
+			using var f = new Form { Text = "فاصلهٔ پیام زنده‌ماندن", RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(300, 150), StartPosition = FormStartPosition.CenterParent };
 			var fromBox = new NumericUpDown { Minimum = 1, Maximum = 3600, Value = Methods.KeepaliveFrom, Bounds = new Rectangle(170, 20, 80, 28) };
 			var toBox = new NumericUpDown { Minimum = 1, Maximum = 3600, Value = Methods.KeepaliveTo, Bounds = new Rectangle(170, 60, 80, 28) };
 			f.Controls.AddRange(new Control[] { new Label { Text = "از (ثانیه)", Bounds = new Rectangle(20, 24, 130, 24) }, fromBox,
@@ -361,14 +361,28 @@ internal sealed class MainForm : Form
 			f.Controls.Add(ok); f.AcceptButton = ok;
 			if (f.ShowDialog(this) != DialogResult.OK) return;
 			int from = (int)fromBox.Value, to = (int)toBox.Value;
-			if (!StabilityPlan.ValidRange(from, to)) { Log("Keepalive: «از» باید کمتر یا برابر «تا» باشد"); return; }
+			if (!StabilityPlan.ValidRange(from, to)) { Log("پیام زنده‌ماندن: «از» باید کمتر یا برابر «تا» باشد"); return; }
 			Methods.KeepaliveFrom = from; Methods.KeepaliveTo = to; Methods.Save();
-			Log($"Keepalive: از {from} تا {to} ثانیه" + (from == to ? " (ثابت)" : " (تصادفی)") + " (از اتصال بعدی)");
+			Log($"پیام زنده‌ماندن: از {from} تا {to} ثانیه" + (from == to ? " (ثابت)" : " (تصادفی)") + " (از اتصال بعدی)");
 		};
 		foreach (var sub in new[] { scanMode, obfMode }) { sub.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)sub.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)sub.DropDown).ShowImageMargin = false; sub.DropDown.Renderer = new DarkRenderer(); }
 		stab.DropDownItems.AddRange(new ToolStripItem[] { scanMode, obfMode, retryIt, kaIt, kaMode });
 		stab.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)stab.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)stab.DropDown).ShowImageMargin = false; stab.DropDown.Renderer = new DarkRenderer();
-		settingsMenu.Items.AddRange(new ToolStripItem[] { irItem, split, browsers, look, scanTime, waitTime, kindMenu, stab, motion, classic, new ToolStripSeparator(), fix, copy, logs });
+		// grouped, beginner order: اتصال، مرورگرها، پایداری، ظاهر، گزارش و ترمیم، درباره (same items, logical homes)
+		ToolStripMenuItem Group(string title, params ToolStripItem[] items)
+		{
+			var g = new ToolStripMenuItem(title);
+			g.DropDownItems.AddRange(items);
+			g.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)g.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)g.DropDown).ShowImageMargin = false;
+			g.DropDown.Renderer = new DarkRenderer();
+			return g;
+		}
+		var aboutItem = new ToolStripMenuItem("دربارهٔ راه — نسخهٔ " + Version);
+		aboutItem.Click += (s, e) => { try { System.Diagnostics.Process.Start(Telegram); } catch { try { Clipboard.SetText(Telegram); } catch { } } };
+		var connGroup = Group("اتصال", irItem, split, new ToolStripSeparator(), kindMenu, scanTime, waitTime);
+		var lookGroup = Group("ظاهر", look, motion, classic);
+		var reportGroup = Group("گزارش و ترمیم", copy, logs, new ToolStripSeparator(), fix);
+		settingsMenu.Items.AddRange(new ToolStripItem[] { connGroup, browsers, stab, lookGroup, reportGroup, new ToolStripSeparator(), aboutItem });
 		this.settingsMenu = settingsMenu;
 		settingsMenu.Renderer = new DarkRenderer();
 		gear = new Button { Text = "⚙", Font = new Font("Segoe UI Symbol", 13f), ForeColor = Theme.Dim, BackColor = Theme.Bg, FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(W - 118, 14, 30, 30), TabStop = false, Cursor = Cursors.Hand };
@@ -418,14 +432,14 @@ internal sealed class MainForm : Form
 		ResetStats();
 
 		// ── انتخاب حالت با تراشه‌ها (کومبو پنهان فقط نگه‌دارندهٔ مقدار است) ──
-		modeLbl = Lbl("حالت اتصال", Theme.F(9f, FontStyle.Bold), Theme.Dim, 22, 508, 160, 20); Controls.Add(modeLbl);
+		modeLbl = Lbl("روش اتصال", Theme.F(9f, FontStyle.Bold), Theme.Dim, 22, 508, 160, 20); Controls.Add(modeLbl);
 		mode = Combo(new Rectangle(0, 0, 10, 10)); mode.Visible = false;
 		mode.Items.AddRange(ModeNames);
 		Controls.Add(mode);
 		// v0.11.0: تراشهٔ «مستقیم» (ByeDPI)؛ v0.12.0: «ترکیبی»
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("مستقیم", 5), ("ترکیبی", 6), ("خروجی غیرایرانی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13), ("هوشمند AI", 14) }; // Outline removed (no chip); rows 5 / 4 / 5 (Veilora hidden)
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("مستقیم", 5), ("ترکیبی", 6), ("خروجی خارجی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13), ("هوشمند AI", 14) }; // Outline removed (no chip); rows 5 / 4 / 5 (Veilora hidden)
 		if (!VeiloraFeature.Enabled) chipDefs = chipDefs.Where(d => d.M != (int)Mode.Veilora).ToArray(); // Veilora deferred: no chip
 		chips = new Chip[chipDefs.Length];
 		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
@@ -454,14 +468,13 @@ internal sealed class MainForm : Form
 		int lw = 92, cx = 18 + lw + 6, cw2 = W - 36 - lw - 6;
 		Label OL(string t) { var l = Lbl(t, Theme.F(9f, FontStyle.Bold), Theme.Dim, 18, 0, lw, 30); l.TextAlign = ContentAlignment.MiddleRight; l.Visible = false; Controls.Add(l); return l; }
 		Label OD() { var l = Lbl("", Theme.F(8f), Theme.Dim, cx, 0, cw2, 16); l.TextAlign = ContentAlignment.TopRight; l.AutoEllipsis = false; l.Visible = false; Controls.Add(l); return l; } // 0.11.6 fix: توضیح کوتاه؛ اگر باز هم بلند بود دو خط (نه «…»)
-		optBranchLbl = OL("شاخه"); optStratLbl = OL("راهبرد ByeDPI");
+		optBranchLbl = OL("راه خروج"); optStratLbl = OL("روش عبور");
 		optBranch = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.DirectModeBranches);
 		optStrat = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.DirectStrategies);
 		optBranchDesc = OD(); optStratDesc = OD();
 		optBranch.SelectedIndexChanged += (s, e) => OptChanged();
 		optStrat.SelectedIndexChanged += (s, e) => OptChanged();
-		optBranchLbl.Text = "راه خروج";
-		rtLbl = new[] { OL("اتصال WARP"), OL("بخش مستقیم") };
+		rtLbl = new[] { OL("مسیر WARP"), OL("بخش مستقیم") };
 		rt = new[] { OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.WarpRoutes), OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.HybridDirectRoutes) };
 		rtDesc = new[] { OD(), OD() };
 		rgLbl = new[] { OL("کشور Psiphon"), OL("کشور Psiphon"), OL("کشور Psiphon") };
@@ -474,19 +487,19 @@ internal sealed class MainForm : Form
 			int ki = k; rgc.SelectedIndexChanged += (s, e) => PsRegionChanged(ki);
 		}
 		for (int k = 0; k < 2; k++) { int kj = k; rt[k].SelectedIndexChanged += (s, e) => RouteChanged(kj); }
-		freeLbl = OL("کشور کانفیگ"); freeCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), FreeCountries); freeDesc = OD();
+		freeLbl = OL("کشور خروجی"); freeCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), FreeCountries); freeDesc = OD();
 		freeCombo.SelectedIndexChanged += (s, e) => FreeChanged();
-		freeListLbl = OL("فهرست هاب"); freeListCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeLists); freeListDesc = OD();
+		freeListLbl = OL("منبع سرورها"); freeListCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeLists); freeListDesc = OD();
 		freeListCombo.SelectedIndexChanged += (s, e) => FreeHubChanged("list");
-		freeProtoLbl = OL("پروتکل"); freeProtoCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeProtocols); freeProtoDesc = OD();
+		freeProtoLbl = OL("نوع اتصال"); freeProtoCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeProtocols); freeProtoDesc = OD();
 		freeProtoCombo.SelectedIndexChanged += (s, e) => FreeHubChanged("protocol");
-		freeFmtLbl = OL("قالب فهرست"); freeFmtCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeFormats); freeFmtDesc = OD();
+		freeFmtLbl = OL("قالب منبع"); freeFmtCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeFormats); freeFmtDesc = OD();
 		freeFmtCombo.SelectedIndexChanged += (s, e) => FreeHubChanged("format");
-		freeMirrorLbl = OL("آینهٔ دریافت"); freeMirrorCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeMirrors); freeMirrorDesc = OD();
+		freeMirrorLbl = OL("راه دریافت"); freeMirrorCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeMirrors); freeMirrorDesc = OD();
 		freeMirrorCombo.SelectedIndexChanged += (s, e) => FreeHubChanged("mirror");
-		torLbl = OL("پل Tor"); torCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), TorPlan.Transports); torDesc = OD();
+		torLbl = OL("روش Tor"); torCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), TorPlan.Transports); torDesc = OD();
 		torCombo.SelectedIndexChanged += (s, e) => TorChanged();
-		torBrLbl = OL("پل‌های دستی");
+		torBrLbl = OL("پل دستی");
 		torBridges = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, WordWrap = false, Bounds = new Rectangle(cx, 0, cw2, 64), Visible = false,
 			Font = new Font("Consolas", 8f), BackColor = Theme.Surface, ForeColor = Theme.Fg, BorderStyle = BorderStyle.FixedSingle, RightToLeft = RightToLeft.No };
 		torBridges.Leave += (s, e) => TorBridgesChanged(); Controls.Add(torBridges);
@@ -494,52 +507,52 @@ internal sealed class MainForm : Form
 		fxLogin = new Button { Text = FenixPlan.SignInButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		fxLogin.FlatAppearance.BorderColor = Theme.Line; fxLogin.Click += async (s, e) => await FenixSignInAsync(); Controls.Add(fxLogin);
 		fxDesc = OD();
-		fxCountryLbl = OL("کشور موزیلا");
+		fxCountryLbl = OL("کشور خروجی");
 		fxCountry = Combo(new Rectangle(cx, 0, cw2, 30)); fxCountry.Visible = false; fxCountry.Font = Theme.F(9.5f, FontStyle.Bold);
 		fxCountry.Items.AddRange(new object[] { FenixPlan.CountryTitle(FenixPlan.MozillaPick), FenixPlan.CountryTitle(FenixPlan.FastestPick) });
 		fxCountry.SelectedIndex = 0; Controls.Add(fxCountry);
 		fxCountry.SelectedIndexChanged += (s, e) => FenixCountryChanged();
 		fxCountryDesc = OD();
-		fxAcctLbl = OL("حساب فعال"); fxBtnLbl = OL("سهمیه و حساب");
+		fxAcctLbl = OL("حساب"); fxBtnLbl = OL("سهمیه");
 		fxAcct = Combo(new Rectangle(cx, 0, cw2, 30)); fxAcct.Visible = false; fxAcct.Font = Theme.F(9.5f, FontStyle.Bold); Controls.Add(fxAcct);
 		fxAcct.SelectedIndexChanged += (s, e) => FenixAccountChanged();
-		fxQuota = new Button { Text = "به‌روزرسانی سهمیه‌ها", Bounds = new Rectangle(cx, 0, cw2 / 2 - 4, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		fxQuota = new Button { Text = "تازه‌کردن سهمیه", Bounds = new Rectangle(cx, 0, cw2 / 2 - 4, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		fxQuota.FlatAppearance.BorderColor = Theme.Line; fxQuota.Click += async (s, e) => { fxQuota.Enabled = false; try { await FenixNet.RefreshQuotasAsync(new Progress<string>(Log), System.Threading.CancellationToken.None); } finally { fxQuota.Enabled = true; UpdateRegion(); } }; Controls.Add(fxQuota);
-		fxRemove = new Button { Text = "حذف حساب فعال", Bounds = new Rectangle(cx + cw2 / 2 + 4, 0, cw2 / 2 - 4, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		fxRemove = new Button { Text = "حذف این حساب", Bounds = new Rectangle(cx + cw2 / 2 + 4, 0, cw2 / 2 - 4, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		fxRemove.FlatAppearance.BorderColor = Theme.Line; fxRemove.Click += (s, e) => { var id = FenixNet.ActiveId; if (id != null && FenixNet.RemoveAccount(id)) Log("VPN فایرفاکس: حساب حذف شد"); UpdateRegion(); }; Controls.Add(fxRemove);
-		ghLbl = OL("حساب Ghostunnel");
+		ghLbl = OL("حساب");
 		ghLogin = new Button { Text = GhostPlan.SignInButton, Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		ghLogin.FlatAppearance.BorderColor = Theme.Line; ghLogin.Click += async (s, e) => await GhostSignInAsync(); Controls.Add(ghLogin);
 		ghDesc = OD();
-		ghCountryLbl = OL("کشور Ghostunnel");
+		ghCountryLbl = OL("کشور خروجی");
 		ghCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.CountryOptions(GhostNet.KnownCountries())); ghCountryDesc = OD();
 		ghCountry.SelectedIndexChanged += (s, e) => GhostCountryChanged();
-		ghTransportLbl = OL("پروتکل Ghostunnel");
+		ghTransportLbl = OL("نوع اتصال");
 		ghTransport = OptCombo(new Rectangle(cx, 0, cw2, 30), GhostPlan.TransportOptions); ghTransportDesc = OD();
 		ghTransport.SelectedIndexChanged += (s, e) => GhostTransportChanged();
-		ghQuotaLbl = OL("سهمیه Ghostunnel");
+		ghQuotaLbl = OL("سهمیه");
 		ghQuota = new Button { Text = "دیدن سهمیه", Bounds = new Rectangle(cx, 0, cw2, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f), BackColor = Theme.Surface, ForeColor = Theme.Fg };
-		ghQuota.FlatAppearance.BorderColor = Theme.Line; ghQuota.Click += async (s, e) => { ghQuota.Enabled = false; try { var q = await GhostNet.QuotaAsync(0, System.Threading.CancellationToken.None); Log(q != null ? "Ghostunnel: " + q.Value.Text : "Ghostunnel: سهمیه خوانده نشد (اول با خروجی غیرایرانی وصل شوید)"); _ = LoadGhostCountriesAsync(); } finally { ghQuota.Enabled = true; UpdateRegion(); } }; Controls.Add(ghQuota);
+		ghQuota.FlatAppearance.BorderColor = Theme.Line; ghQuota.Click += async (s, e) => { ghQuota.Enabled = false; try { var q = await GhostNet.QuotaAsync(0, System.Threading.CancellationToken.None); Log(q != null ? "Ghostunnel: " + q.Value.Text : "Ghostunnel: سهمیه خوانده نشد (اول با یک روش خروجی خارجی وصل شوید)"); _ = LoadGhostCountriesAsync(); } finally { ghQuota.Enabled = true; UpdateRegion(); } }; Controls.Add(ghQuota);
 
 		// batch 2 (Android wgSection parity): Windscribe / Proton VPN
 		wgCountryLbl = OL("کشور خروجی"); wgCountry = OptCombo(new Rectangle(cx, 0, cw2, 30), WgConfig.CountryOptions(null, "", Theme.CountryName)); wgCountryDesc = OD();
 		wgCountry.SelectedIndexChanged += (s, e) => WgCountryChanged();
 		Button WB(string t, int x, int w) { var b = new Button { Text = t, Bounds = new Rectangle(x, 0, w, 30), Visible = false, FlatStyle = FlatStyle.Flat, Font = Theme.F(9f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg }; b.FlatAppearance.BorderColor = Theme.Line; Controls.Add(b); return b; }
-		wgSiteLbl = OL("سایت رسمی"); wgSite = WB("", cx, cw2); wgSiteDesc = OD(); wgSite.Click += (s, e) => WgOpenSite();
-		wgImpLbl = OL("مدیریت حساب و کانفیگ‌ها"); wgImpDesc = OD();
+		wgSiteLbl = OL("حساب پولی"); wgSite = WB("", cx, cw2); wgSiteDesc = OD(); wgSite.Click += (s, e) => WgOpenSite();
+		wgImpLbl = OL("کانفیگ‌ها"); wgImpDesc = OD();
 		wgClear = WB("", cx, cw2); wgClear.Click += (s, e) => WgClear();
-		wgFreeLbl = OL("ورود داخل راه (رایگان)"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += async (s, e) => await WindscribeFreeAsync(); // Windscribe free = in-app login (WindscribeForms/WindscribeNet); paid generator kept
-		wgExtLbl = OL("افزونهٔ مرورگر"); wgExt = WB(WgConfig.WindscribeFree.ExtensionButton, cx, cw2); wgExtDesc = OD(); wgExt.Click += (s, e) => WgOpenExtension();
+		wgFreeLbl = OL("حساب رایگان"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += async (s, e) => await WindscribeFreeAsync(); // Windscribe free = in-app login (WindscribeForms/WindscribeNet); paid generator kept
+		wgSignupLbl = OL("حساب ندارید؟"); wgSignup = WB(WgConfig.WindscribeFree.SignupButton, cx, cw2); wgSignupDesc = OD(); wgSignup.Click += (s, e) => WgOpenSignup(); // next to the login row
 
 		// Veilora: server/country pick + CDN toggle + official site (link captured automatically) + quota + status/delete
-		vlPickLbl = OL("سرور Veilora"); vlPick = OptCombo(new Rectangle(cx, 0, cw2, 30), VeilPlan.PickOptions(VeilNet.KnownServers(), Methods.VeilPick)); vlPickDesc = OD();
+		vlPickLbl = OL("سرور"); vlPick = OptCombo(new Rectangle(cx, 0, cw2, 30), VeilPlan.PickOptions(VeilNet.KnownServers(), Methods.VeilPick)); vlPickDesc = OD();
 		vlPick.SelectedIndexChanged += (s, e) => VeilPickChanged();
-		vlCdnLbl = OL("حالت CDN"); vlCdn = WB("", cx, cw2); vlCdnDesc = OD(); vlCdn.Click += (s, e) => VeilCdnToggle();
-		vlSiteLbl = OL("سایت رسمی"); vlSite = WB(VeilPlan.SignInButton, cx, cw2); vlSiteDesc = OD(); vlSite.Click += (s, e) => VeilOpenSite();
-		vlQuotaLbl = OL("سهمیه Veilora");
-		vlQuota = WB("دیدن سهمیه", cx, cw2); vlQuota.Click += async (s, e) => { vlQuota.Enabled = false; try { var q = await VeilNet.QuotaAsync(System.Threading.CancellationToken.None); Log(q != null ? "Veilora: " + q : "Veilora: سهمیه خوانده نشد (اول با خروجی غیرایرانی وصل شوید؛ هنگام اتصال از واسط خوانده می‌شود)"); } finally { vlQuota.Enabled = true; UpdateRegion(); } };
+		vlCdnLbl = OL("سرور CDN"); vlCdn = WB("", cx, cw2); vlCdnDesc = OD(); vlCdn.Click += (s, e) => VeilCdnToggle();
+		vlSiteLbl = OL("حساب"); vlSite = WB(VeilPlan.SignInButton, cx, cw2); vlSiteDesc = OD(); vlSite.Click += (s, e) => VeilOpenSite();
+		vlQuotaLbl = OL("سهمیه");
+		vlQuota = WB("دیدن سهمیه", cx, cw2); vlQuota.Click += async (s, e) => { vlQuota.Enabled = false; try { var q = await VeilNet.QuotaAsync(System.Threading.CancellationToken.None); Log(q != null ? "Veilora: " + q : "Veilora: سهمیه خوانده نشد (اول با یک روش خروجی خارجی وصل شوید؛ هنگام اتصال از واسط خوانده می‌شود)"); } finally { vlQuota.Enabled = true; UpdateRegion(); } };
 		vlImpLbl = OL("اشتراک"); vlImpDesc = OD();
-		vlClear = WB("حذف لینک اشتراک Veilora", cx, cw2); vlClear.Click += (s, e) => VeilClear();
+		vlClear = WB("حذف اشتراک", cx, cw2); vlClear.Click += (s, e) => VeilClear();
 
 		// ── پایین: جزئیات، تلگرام ──
 		details = new LinkLabel { Text = "نمایش جزئیات", LinkColor = Theme.Dim, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(W / 2, 0, W / 2 - 20, 22) };
@@ -547,7 +560,7 @@ internal sealed class MainForm : Form
 		Controls.Add(details);
 		logBox = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Dim,
 			Font = Theme.F(9f), Dock = DockStyle.Fill, RightToLeft = RightToLeft.Yes, Name = "log" };
-		logPanel = new Panel { Visible = false, BackColor = Theme.Surface, Padding = new Padding(8), Bounds = new Rectangle(W + 6, 66, LogW - 18, HCompact - 66 - 12), Name = "logPanel" };
+		logPanel = new Panel { Visible = false, BackColor = Theme.Surface, Padding = new Padding(10), Bounds = new Rectangle(W + 6, 66, LogW - 18, HCompact - 66 - 12), Name = "logPanel" };
 		logPanel.Controls.Add(logBox);
 		Controls.Add(logPanel);
 		about = new LinkLabel { Text = "کانال تلگرام راه", LinkColor = Theme.Accent, ActiveLinkColor = Theme.Fg, LinkBehavior = LinkBehavior.HoverUnderline, Font = Theme.F(9f), Bounds = new Rectangle(20, 0, W / 2 - 20, 22), TextAlign = ContentAlignment.MiddleCenter, Name = "about" };
@@ -801,7 +814,7 @@ internal sealed class MainForm : Form
 		var st = shownState; bool on = UiText.ShowsConnected(st);
 		orbit.Connected = on; orbit.Warn = st == State.OnNoData;
 		orbit.Busy = st == State.Connecting || st == State.Reconnecting || st == State.Stopping || st == State.NoNetwork || st == State.Verifying;
-		orbit.Status = st switch { State.On => "وصل است", State.OnNoData => "وصل، بدون داده", State.Verifying => "آزمون عبور داده…", State.Connecting => "در حال اتصال…", State.Reconnecting => "اتصال دوباره…", State.Stopping => "در حال قطع…", State.NoNetwork => "منتظر شبکه…", _ => "وصل نیست" };
+		orbit.Status = st switch { State.On => "وصل است", State.OnNoData => "وصل، بدون داده", State.Verifying => "بررسی اتصال…", State.Connecting => "در حال اتصال…", State.Reconnecting => "اتصال دوباره…", State.Stopping => "در حال قطع…", State.NoNetwork => "منتظر شبکه…", _ => "وصل نیست" };
 		orbit.Hint = errLine.Visible && !string.IsNullOrEmpty(errLine.Text) ? errLine.Text : on || st == State.Verifying ? "برای قطع، روی خورشید بزنید" : orbit.Busy ? (string.IsNullOrEmpty(info.Text) ? "برای لغو، روی خورشید بزنید" : info.Text) : "برای اتصال روی خورشید بزنید؛ روش را با سیاره‌ها انتخاب کنید";
 		orbit.Timer = on ? stTime.Value : "";
 		orbit.Down = stDown.Value; orbit.Up = stUp.Value; orbit.Ping = stPing.Value; orbit.Exit = PersianCountry(stExit.FlagCode, stExit.Value);
@@ -912,7 +925,7 @@ internal sealed class MainForm : Form
 	void PlaceDock()
 	{
 		int h = ClientSize.Height;
-		if (orbit != null) { logPanel.Bounds = new Rectangle(ClientSize.Width - 18 - 318, 84, 318, Math.Max(110, h - 84 - 230)); logPanel.Visible = logOn; return; } // 0.13.0-ui: left drawer (mirrored x)
+		if (orbit != null) { int lh = Math.Max(110, Math.Min(h - 84 - 230, h * 52 / 100)); logPanel.Bounds = new Rectangle(ClientSize.Width - 18 - 300, 84, 300, lh); logPanel.Visible = logOn; return; } // report stays a side card: sun + lower planets remain visible
 		logPanel.Bounds = new Rectangle(W + 6, 66, LogW - 18, Math.Max(100, h - 66 - 12));
 		logPanel.Visible = detailsOn;
 		closeBtn.Left = CurW - 46; minBtn.Left = CurW - 78;
@@ -931,7 +944,7 @@ internal sealed class MainForm : Form
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
 		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, freeListLbl, freeListCombo, freeListDesc, freeProtoLbl, freeProtoCombo, freeProtoDesc, freeFmtLbl, freeFmtCombo, freeFmtDesc, freeMirrorLbl, freeMirrorCombo, freeMirrorDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }); // 0.13.0-test5
 		// batch 3: the Windscribe / Proton rows live in the drawer too (they were left on the form: empty dark drawer + «تنظیم جداگانه ندارد»)
-		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgExtLbl, wgExt, wgExtDesc });
+		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgSignupLbl, wgSignup, wgSignupDesc });
 		move.AddRange(new Control[] { vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }); // Veilora drawer rows
 		SuspendLayout(); body.SuspendLayout();
 		foreach (var c in move)
@@ -989,7 +1002,7 @@ internal sealed class MainForm : Form
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
 			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc, freeListLbl, freeListCombo, freeListDesc, freeProtoLbl, freeProtoCombo, freeProtoDesc, freeFmtLbl, freeFmtCombo, freeFmtDesc, freeMirrorLbl, freeMirrorCombo, freeMirrorDesc }) c.Top = 0;
-			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgExtLbl, wgExt, wgExtDesc, vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }) c.Top = 0; // 0.13.0-test5; batch 2; Veilora
+			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgSignupLbl, wgSignup, wgSignupDesc, vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }) c.Top = 0; // 0.13.0-test5; batch 2; Veilora
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
 		void Row(Label l, Control c, Label d)
@@ -1018,7 +1031,7 @@ internal sealed class MainForm : Form
 		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
 		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
 		if (ghLogin != null && ghShown) { Row(ghCountryLbl, ghCountry, ghCountryDesc); Row(ghTransportLbl, ghTransport, ghTransportDesc); Row(ghLbl, ghLogin, ghDesc); Row(ghQuotaLbl, ghQuota, null); } // Ghostunnel: کشور + پروتکل + حساب + سهمیه
-		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); if (wgFreeShown) { Row(wgFreeLbl, wgFree, wgFreeDesc); Row(wgExtLbl, wgExt, wgExtDesc); } Row(wgImpLbl, wgClear, wgImpDesc); } // item 2: Windscribe / Proton — کشور + سایت رسمی (گرفتن خودکار) + وضعیت/حذف کانفیگ، بدون وارد کردن دستی
+		if (wgSite != null && wgShown) { Row(wgCountryLbl, wgCountry, wgCountryDesc); Row(wgSiteLbl, wgSite, wgSiteDesc); if (wgFreeShown) { Row(wgFreeLbl, wgFree, wgFreeDesc); if (wgSignupShown) Row(wgSignupLbl, wgSignup, wgSignupDesc); } Row(wgImpLbl, wgClear, wgImpDesc); } // item 2: Windscribe / Proton — کشور + سایت رسمی (گرفتن خودکار) + وضعیت/حذف کانفیگ، بدون وارد کردن دستی
 		if (vlSite != null && vlShown) { Row(vlPickLbl, vlPick, vlPickDesc); Row(vlCdnLbl, vlCdn, vlCdnDesc); Row(vlSiteLbl, vlSite, vlSiteDesc); Row(vlQuotaLbl, vlQuota, null); Row(vlImpLbl, vlClear, vlImpDesc); } // Veilora: سرور/کشور + CDN + سایت رسمی (گرفتن خودکار لینک) + سهمیه + وضعیت/حذف، بدون وارد کردن دستی
 		if (!noteFirst && methodNote != null && noteShown) { if (apply) methodNote.Top = Y(y); y += methodNote.Height + 6; }
 		return y;
@@ -1386,7 +1399,7 @@ internal sealed class MainForm : Form
 				if ((Mode)mi == Mode.SmartAi) Log("هوشمند AI: IP تمیز برای AI از فهرست‌های meta و google اول، بعد secure و verified (کشور " + FreeConfig.Title(Methods.FreeCountry) + " • " + Methods.HubSettings().Describe() + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
-			t0.TunReady = c => UiPost(() => { tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen + 1; if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(), $"{c.Name} • تونل بالا آمد؛ آزمون عبور داده در پس‌زمینه…"); method.Text = c.Title; });
+			t0.TunReady = c => UiPost(() => { tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen + 1; if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(), $"{c.Name} • تونل بالا آمد؛ بررسی اتصال در پس‌زمینه…"); method.Text = c.Title; });
 			t0.TunSwitch = c => UiPost(() => { if (tunnel != t0 || token.IsCancellationRequested) return; SetState(auto ? State.Reconnecting : State.Connecting, $"{c.Name} داده رد نکرد؛ روش بعدی…"); method.Text = ""; });
 			var t = await Task.Run(() => t0.ConnectAsync((Mode)mi, ir, progress, token));
 			token.ThrowIfCancellationRequested();
@@ -1937,7 +1950,7 @@ internal sealed class MainForm : Form
 					var sel = Methods.Find(opts, Methods.Route(slots[k].Route));
 					rt[k].SelectedItem = sel;
 					rtDesc[k].Text = sel.Hint; optTip.SetToolTip(rtDesc[k], sel.Desc);
-					rtLbl[k].Text = m == Mode.Hybrid && k == 0 ? "بخش WARP" : k == 1 ? "بخش مستقیم" : "اتصال WARP";
+					rtLbl[k].Text = m == Mode.Hybrid && k == 0 ? "بخش WARP" : k == 1 ? "بخش مستقیم" : "مسیر WARP";
 					rgShown[k + 1] = sel.Id == "psiphon";
 					if (rgShown[k + 1]) SelRegion(rg[k + 1], Methods.Region(slots[k].Region));
 				}
@@ -1994,7 +2007,7 @@ internal sealed class MainForm : Form
 			{
 				var accts = FenixNet.AccountList; var active = accts.FirstOrDefault(a => a.Id == FenixNet.ActiveId);
 				fxLogin.Text = accts.Count > 0 ? "افزودن حساب موزیلای تازه" : FenixPlan.SignInButton;
-				fxDesc.Text = active != null ? active.Label + " — " + active.QuotaLine : "اول با VPN خروجی غیرایرانی وارد شوید";
+				fxDesc.Text = active != null ? active.Label + " — " + active.QuotaLine : "اول با یک روش خروجی خارجی وارد شوید";
 				fxAcct.Items.Clear();
 				foreach (var a in accts) fxAcct.Items.Add(a.Label + " — " + a.QuotaLine);
 				if (accts.Count == 0) fxAcct.Items.Add("حسابی نیست");
@@ -2025,20 +2038,20 @@ internal sealed class MainForm : Form
 				var opts = WgConfig.CountryOptions(cfgs.Select(x => x.Country), WgStore.Country(ws), Theme.CountryName);
 				wgCountry.Items.Clear(); wgCountry.Items.AddRange(opts);
 				var co = Methods.Find(opts, WgStore.Country(ws)); wgCountry.SelectedItem = co; wgCountryDesc.Text = co.Hint; optTip.SetToolTip(wgCountryDesc, co.Desc);
-				wgSite.Text = WgConfig.SiteButton(ws); wgSiteDesc.Text = ws.FreeNote; optTip.SetToolTip(wgSiteDesc, WgConfig.SiteSteps(ws));
+				wgSiteLbl.Text = ws == WgConfig.Source.Windscribe ? "حساب پولی" : "حساب"; wgSite.Text = WgConfig.SiteButton(ws); wgSiteDesc.Text = ws.FreeNote; optTip.SetToolTip(wgSiteDesc, WgConfig.SiteSteps(ws));
 				wgImpDesc.Text = WgConfig.ImportSummary(cfgs.Count, cfgs.Select(x => x.Country)) + (WgStore.OvpnCount(ws) > 0 ? " + " + WgStore.OvpnCount(ws) + " کانفیگ OpenVPN" : ""); wgImpDesc.ForeColor = cfgs.Count == 0 ? Theme.Amber : Theme.Dim;
 				wgClear.Text = "حذف همهٔ کانفیگ‌های " + ws.Title; wgClear.Enabled = cfgs.Count > 0 && !busy;
 				wgFreeShown = ws == WgConfig.Source.Windscribe;
 				if (wgFreeShown)
 				{
 					bool wsIn = WindscribeNet.SignedIn;
-					wgFree.Text = wsIn ? "حساب Windscribe: " + WindscribeNet.Username + " — تازه‌کردن / خروج" : WindscribePlan.LoginButton;
+					wgFree.Text = wsIn ? "حساب من: " + WindscribeNet.Username + " — تازه‌کردن / خروج" : WindscribePlan.LoginButton;
 					wgFreeDesc.Text = wsIn ? "وارد شده‌اید" + (WindscribeNet.StatusLine != null ? " — " + WindscribeNet.StatusLine : "") + "؛ «اتصال» را بزنید" : WgConfig.WindscribeFree.Desc;
 					optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc);
-					wgExt.Text = WgConfig.WindscribeFree.ExtensionButton; wgExtDesc.Text = WgConfig.WindscribeFree.ExtensionDesc; optTip.SetToolTip(wgExtDesc, WgConfig.WindscribeFree.ExtensionDesc);
+					wgSignup.Text = WgConfig.WindscribeFree.SignupButton; wgSignupDesc.Text = WgConfig.WindscribeFree.SignupDesc; optTip.SetToolTip(wgSignupDesc, WgConfig.WindscribeFree.SignupDesc); wgSignupShown = !wsIn;
 				}
 			}
-			if (wgSite != null) { wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgImpDesc.Visible = wgClear.Visible = wgShown; wgFreeLbl.Visible = wgFree.Visible = wgFreeDesc.Visible = wgExtLbl.Visible = wgExt.Visible = wgExtDesc.Visible = wgShown && wgFreeShown; }
+			if (wgSite != null) { wgCountryLbl.Visible = wgCountry.Visible = wgCountryDesc.Visible = wgSiteLbl.Visible = wgSite.Visible = wgSiteDesc.Visible = wgImpLbl.Visible = wgImpDesc.Visible = wgClear.Visible = wgShown; wgFreeLbl.Visible = wgFree.Visible = wgFreeDesc.Visible = wgShown && wgFreeShown; wgSignupLbl.Visible = wgSignup.Visible = wgSignupDesc.Visible = wgShown && wgFreeShown && wgSignupShown; }
 			// Veilora rows only in its own mode
 			vlShown = vlSite != null && secs.Contains(ModeSettings.Veil);
 			if (vlShown)
@@ -2177,14 +2190,17 @@ internal sealed class MainForm : Form
 				FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
 				ClientSize = new Size(560, 250), StartPosition = FormStartPosition.CenterParent };
 			var text = new Label { Text = WgConfig.WindscribePlanText, Bounds = new Rectangle(20, 18, 520, 130), AutoSize = false };
-			var free = new Button { Text = "رایگان — ورود داخل راه", Bounds = new Rectangle(20, 180, 180, 42), DialogResult = DialogResult.Yes };
-			var paid = new Button { Text = "پولی — سازندهٔ کانفیگ", Bounds = new Rectangle(215, 180, 180, 42), DialogResult = DialogResult.No };
-			var cancel = new Button { Text = "لغو", Bounds = new Rectangle(410, 180, 130, 42), DialogResult = DialogResult.Cancel };
-			f.Controls.AddRange(new Control[] { text, free, paid, cancel }); f.AcceptButton = free; f.CancelButton = cancel;
+			var free = new Button { Text = "حساب رایگان دارم — ورود", Bounds = new Rectangle(20, 180, 170, 42), DialogResult = DialogResult.Yes };
+			var signup = new Button { Text = "حساب ندارم — ساخت حساب", Bounds = new Rectangle(198, 180, 170, 42), DialogResult = DialogResult.Retry };
+			var paid = new Button { Text = "حساب پولی — گرفتن کانفیگ", Bounds = new Rectangle(376, 180, 170, 42), DialogResult = DialogResult.No };
+			var cancel = new Button { Text = "لغو", Bounds = new Rectangle(20, 228, 526, 34), DialogResult = DialogResult.Cancel };
+			f.ClientSize = new Size(560, 282);
+			f.Controls.AddRange(new Control[] { text, free, signup, paid, cancel }); f.AcceptButton = free; f.CancelButton = cancel;
 			var choice = WgConfig.WindscribePlanChoice(f.ShowDialog(this) switch
-				{ DialogResult.Yes => "free", DialogResult.No => "paid", _ => "cancel" });
-			if (choice == WgConfig.WindscribePlan.Cancel) { Log("Windscribe: انتخاب نوع حساب لغو شد؛ سازندهٔ کانفیگ باز نشد"); return; }
-			if (choice == WgConfig.WindscribePlan.Free) { Log("Windscribe رایگان: سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه"); await WindscribeLoginAsync(); return; }
+				{ DialogResult.Yes => "free", DialogResult.No => "paid", DialogResult.Retry => "signup", _ => "cancel" });
+			if (choice == WgConfig.WindscribePlan.Cancel) { Log("Windscribe: انتخاب لغو شد"); return; }
+			if (choice == WgConfig.WindscribePlan.Signup) { WgOpenSignup(); return; }
+			if (choice == WgConfig.WindscribePlan.Free) { Log("Windscribe رایگان: صفحهٔ قفل‌شدهٔ حساب پولی باز نشد؛ ورود داخل راه"); await WindscribeLoginAsync(); return; }
 			Log("Windscribe پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود");
 		}
 		Log(s.Title + ": سایت رسمی باز می‌شود — با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint + "؛ کانفیگ خودش گرفته می‌شود");
@@ -2203,16 +2219,18 @@ internal sealed class MainForm : Form
 		WgStore.Clear(s); Log("کانفیگ‌های " + s.Title + " حذف شدند"); UpdateRegion();
 	}
 
-	/// <summary>Official browser extension (free, that browser only): opens its Chrome Web Store page; no disconnect needed.</summary>
-	void WgOpenExtension()
+	/// <summary>«ساخت حساب»: Windscribe's own signup page inside RahVPN's official-site window (WgForms signup mode).
+	/// The password is typed only on that page — RahVPN never sees, stores or logs it; captcha and the optional
+	/// email confirmation are Windscribe's own steps. No WebView2 → the user's browser (said plainly).</summary>
+	void WgOpenSignup()
 	{
 		if (WgSrc != WgConfig.Source.Windscribe) return;
-		try
+		Log("Windscribe: صفحهٔ ساخت حساب رایگان باز می‌شود؛ رمز را فقط در سایت Windscribe می‌زنید و راه آن را نمی‌بیند. بعد از ساخت حساب برگردید و «ورود به حساب رایگان» را بزنید");
+		if (!WgForms.TryOpenSite(this, WgConfig.Source.Windscribe, (n, line) => { Log(line); UpdateRegion(); }, Log, signup: true))
 		{
-			System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WgConfig.WindscribeFree.ChromeExtensionUrl) { UseShellExecute = true });
-			Log("Windscribe رایگان: صفحهٔ افزونهٔ رسمی مرورگر باز شد — همان‌جا نصب و وصل شوید (فقط ترافیک همان مرورگر؛ بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)");
+			WgForms.OpenInBrowser(WgConfig.Source.Windscribe, signup: true);
+			Log("Windscribe: WebView2 در دسترس نیست؛ صفحهٔ ساخت حساب در مرورگر شما باز شد؛ بعد از ساخت حساب به راه برگردید و وارد شوید");
 		}
-		catch (Exception ex) { Log("Windscribe رایگان: باز کردن صفحهٔ افزونهٔ رسمی نشد (" + ex.GetType().Name + ")؛ خودتان افزونهٔ رسمی Windscribe را از فروشگاه کروم بگیرید"); }
 	}
 	/// <summary>Windscribe free row: signed out = in-app login; signed in = refresh the configs or sign out.</summary>
 	async System.Threading.Tasks.Task WindscribeFreeAsync()
@@ -2591,6 +2609,19 @@ internal sealed class DarkRenderer : ToolStripProfessionalRenderer
 {
 	public DarkRenderer() : base(new DarkColors()) { }
 	protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? Theme.Fg : Theme.Dim; base.OnRenderItemText(e); }
+	protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+	{
+		if (e.Item.Selected && e.Item.Enabled)
+		{
+			var r = new Rectangle(2, 1, e.Item.Width - 4, e.Item.Height - 2);
+			e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+			using var p = Theme.Round(r, 7);
+			using var b = new SolidBrush(Theme.Surface2); e.Graphics.FillPath(b, p);
+			using var a = new SolidBrush(Theme.Accent); e.Graphics.FillRectangle(a, r.Right - 3, r.Y + 5, 3, r.Height - 10);
+			return;
+		}
+		base.OnRenderMenuItemBackground(e);
+	}
 	protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
 	{
 		var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -2607,7 +2638,7 @@ internal sealed class DarkRenderer : ToolStripProfessionalRenderer
 		public override Color ImageMarginGradientEnd => Theme.Surface;
 		public override Color MenuBorder => Theme.Line;
 		public override Color MenuItemBorder => Theme.Line;
-		public override Color MenuItemSelected => Theme.Line;
+		public override Color MenuItemSelected => Theme.Surface2;
 		public override Color SeparatorDark => Theme.Line;
 		public override Color SeparatorLight => Theme.Surface;
 		public override Color CheckBackground => Theme.Surface;
@@ -2923,7 +2954,7 @@ internal sealed class Chip : Button
 		else
 		{
 			using var b = new SolidBrush(hover && Enabled ? Theme.Surface2 : Theme.Surface); g.FillPath(b, p);
-			using var pen = new Pen(Theme.Line); g.DrawPath(pen, p);
+			using var pen = new Pen(hover && Enabled ? Theme.Mix(Theme.Line, Theme.Accent, 0.55f) : Theme.Line, hover && Enabled ? 1.4f : 1f); g.DrawPath(pen, p);
 		}
 		Color fc = Selected ? Color.White : Enabled ? Theme.Fg : Theme.Dim;
 		if (!Enabled && Selected) fc = Color.FromArgb(220, Color.White);

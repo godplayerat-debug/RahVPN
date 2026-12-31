@@ -14,20 +14,20 @@ internal static class UiText
 	/// </summary>
 	internal static string Connecting(Mode m) => m switch
 	{
-		Mode.Hybrid => "راه‌اندازی حالت ترکیبی (مسیر گوگل، مستقیم ‖ WARP)…",
+		Mode.Hybrid => "ترکیبی: گوگل جدا، بقیه بهترین راه…",
 		Mode.WireGuard => "اتصال WireGuard…",
 		Mode.Masque => "اتصال MASQUE…",
 		Mode.Psiphon => "اتصال Psiphon…",
-		Mode.Direct => "اتصال مستقیم (ByeDPI): یافتن راهبرد عبور…",
-		Mode.Foreign => "روش‌های خروجی غیرایرانی هم‌زمان امتحان می‌شوند…",
-		Mode.Free => "کانفیگ رایگان: دریافت فهرست و آزمون سرورها…",
-		Mode.SmartAi => "هوشمند AI: یافتن IP تمیز برای سرویس‌های AI…",
-		Mode.Tor => "Tor: راه‌اندازی پل و ساخت مدار…", // 0.13.0-tor
-		Mode.Fenix => "VPN فایرفاکس: دریافت بلیت از موزیلا…", // 0.13.0-fenix
-		Mode.Ghostunnel => "Ghostunnel: اتصال واسط و ساخت تونل…",
-		Mode.Windscribe => "Windscribe: اتصال با کانفیگ WireGuard…", // batch 2
-		Mode.Proton => "Proton VPN: اتصال با کانفیگ WireGuard…",
-		Mode.Veilora => "Veilora: دریافت اشتراک و اتصال…",
+		Mode.Direct => "مستقیم: پیدا کردن راه عبور از فیلتر…",
+		Mode.Foreign => "خروجی خارجی: چند راه هم‌زمان امتحان می‌شوند…",
+		Mode.Free => "کانفیگ رایگان: پیدا کردن سرور سالم…",
+		Mode.SmartAi => "هوشمند AI: پیدا کردن خروجی تمیز برای AI…",
+		Mode.Tor => "Tor: وصل شدن از راه پل…", // 0.13.0-tor
+		Mode.Fenix => "VPN فایرفاکس: گرفتن اجازه از موزیلا…", // 0.13.0-fenix
+		Mode.Ghostunnel => "Ghostunnel: اول راه واسط، بعد تونل…",
+		Mode.Windscribe => "Windscribe: وصل شدن به سرور…", // batch 2
+		Mode.Proton => "Proton VPN: وصل شدن به سرور…",
+		Mode.Veilora => "Veilora: گرفتن اشتراک و اتصال…",
 		_ => "همهٔ روش‌ها هم‌زمان امتحان می‌شوند…",
 	};
 
@@ -63,7 +63,7 @@ internal static class UiText
 		State.NoNetwork => ("● منتظر شبکه", Tone.Amber, "لغو"),
 		State.On => ("● متصل", Tone.Green, "قطع"),
 		State.OnNoData => (NoDataBadge, Tone.Red, "قطع"),
-		State.Verifying => ("● آزمون عبور داده", Tone.Amber, "قطع"),
+		State.Verifying => ("● بررسی اتصال", Tone.Amber, "قطع"),
 		_ => ("● وصل نیست", Tone.Neutral, "اتصال"),
 	};
 	/// <summary>

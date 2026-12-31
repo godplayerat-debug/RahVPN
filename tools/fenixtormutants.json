@@ -1121,14 +1121,14 @@
   {
    "name": "mf-names-dropped",
    "file": "mf",
-   "find": ", \"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\", \"Veilora\" };",
+   "find": ", \"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"هوشمند AI\" };",
    "replace": " };"
   },
   {
    "name": "mode-no-fenix",
    "file": "mode",
-   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora }",
-   "replace": "Hybrid, Free, Tor, Ghostunnel, Windscribe, Proton, Veilora }"
+   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }",
+   "replace": "Hybrid, Free, Tor, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }"
   },
   {
    "name": "ghost-supported-route-dropped",
@@ -1625,20 +1625,20 @@
   {
    "name": "wg-windscribe-free-note-manual",
    "file": "wg",
-   "find": "برای رایگان از «ورود داخل راه» پایین وارد شوید",
+   "find": "از «ورود به حساب رایگان» پایین وارد شوید",
    "replace": "کانفیگ .conf را وارد کنید"
   },
   {
    "name": "gate-wg-text-manual",
    "file": "gate",
-   "find": "برای Windscribe اول از تنظیمات داخل راه وارد حساب شوید (رایگان) یا با حساب پولی از سایت رسمی کانفیگ بگیرید",
+   "find": "برای Windscribe اول از تنظیمات وارد حساب رایگان شوید (حساب ندارید؟ «ساخت حساب رایگان») یا با حساب پولی از سایت کانفیگ بگیرید",
    "replace": "برای Windscribe اول کانفیگ WireGuard وارد کنید"
   },
   {
-   "name": "wg-winds-free-always-download",
+   "name": "wg-signup-url-wrong",
    "file": "wg",
-   "find": "internal static Route RouteFor(string installedExe) => string.IsNullOrEmpty(installedExe) ? Route.DownloadOfficialApp : Route.OpenOfficialApp;",
-   "replace": "internal static Route RouteFor(string installedExe) => Route.DownloadOfficialApp;"
+   "find": "internal const string SignupUrl = \"https://windscribe.com/signup\";",
+   "replace": "internal const string SignupUrl = \"https://windscribe.com/download\";"
   },
   {
    "name": "wg-winds-free-proxy-promised",
@@ -1901,7 +1901,7 @@
   {
    "name": "b3-mf-wg-rows-not-in-drawer",
    "file": "mf",
-   "find": "\t\tmove.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgExtLbl, wgExt, wgExtDesc });\n",
+   "find": "\t\tmove.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgSignupLbl, wgSignup, wgSignupDesc });\n",
    "replace": ""
   },
   {
@@ -2445,10 +2445,10 @@
    "replace": "true"
   },
   {
-   "name": "wg-extension-button",
+   "name": "wg-signup-button",
    "file": "wg",
-   "find": "افزونهٔ رسمی مرورگر Windscribe",
-   "replace": "افزونهٔ مرورگر"
+   "find": "ساخت حساب رایگان Windscribe",
+   "replace": "ساخت حساب"
   },
   {
    "name": "wgforms-blob-fetch-fallback",
@@ -2481,16 +2481,16 @@
    "replace": "log?.Invoke(src.Title + \": ناوبری تمام شد host=\""
   },
   {
-   "name": "mf-extension-wired",
+   "name": "mf-signup-wired",
    "file": "mf",
-   "find": "wgExt.Click += (s, e) => WgOpenExtension();",
+   "find": "wgSignup.Click += (s, e) => WgOpenSignup();",
    "replace": ""
   },
   {
    "name": "mf-ws-free-not-login",
    "file": "mf",
-   "find": "Log(\"Windscribe رایگان: سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه\"); await WindscribeLoginAsync(); return;",
-   "replace": "Log(\"Windscribe رایگان: سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه\"); return;"
+   "find": "Log(\"Windscribe رایگان: صفحهٔ قفل‌شدهٔ حساب پولی باز نشد؛ ورود داخل راه\"); await WindscribeLoginAsync(); return;",
+   "replace": "Log(\"Windscribe رایگان: صفحهٔ قفل‌شدهٔ حساب پولی باز نشد؛ ورود داخل راه\"); return;"
   },
   {
    "name": "ghost-fallthrough-e191",
@@ -2573,7 +2573,7 @@
   {
    "name": "mf-winds-plan-gate-skipped",
    "file": "mf",
-   "find": "سازندهٔ قفل‌شدهٔ Pro باز نشد",
+   "find": "صفحهٔ قفل‌شدهٔ حساب پولی باز نشد",
    "replace": "سازنده باز شد"
   },
   {

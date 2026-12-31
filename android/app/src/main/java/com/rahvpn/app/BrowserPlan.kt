@@ -93,15 +93,15 @@ object BrowserPlan {
 
     /** روش‌هایی که پروفایل می‌تواند قفل کند: فقط خروجی خارجی و یک روش مشخص (نه خودکار/مسابقه/تقسیم). */
     val METHODS = arrayOf(
-        BrowserMethod("warp", "WARP (WireGuard)", false),
-        BrowserMethod("masque", "WARP (MASQUE)", false),
-        BrowserMethod("psiphon", "Psiphon", false),
-        BrowserMethod("tor", "Tor", false),
-        BrowserMethod("fenix", "VPN فایرفاکس", true),
-        BrowserMethod("ghost", "Ghostunnel", true),
-        BrowserMethod("windscribe", "Windscribe", true),
-        BrowserMethod("proton", "Proton VPN", true),
-        BrowserMethod("free", "کانفیگ رایگان", false),
+        BrowserMethod("warp", "سریع (WireGuard)", false),
+        BrowserMethod("masque", "پایدار (MASQUE)", false),
+        BrowserMethod("psiphon", "سایفون (Psiphon)", false),
+        BrowserMethod("tor", "تور (Tor)", false),
+        BrowserMethod("fenix", "فایرفاکس (Firefox VPN)", true),
+        BrowserMethod("ghost", "گوست (Ghostunnel)", true),
+        BrowserMethod("windscribe", "ویندسکرایب (Windscribe)", true),
+        BrowserMethod("proton", "پروتون (Proton VPN)", true),
+        BrowserMethod("free", "سرور رایگان (کانفیگ)", false),
     )
 
     /** چرا یک شناسه هرگز قفل نمی‌شود (خروجی ایران/مستقیم، تقسیم مسیر، یا روش ثابت نبودن). */

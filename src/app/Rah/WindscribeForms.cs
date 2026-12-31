@@ -13,8 +13,8 @@ namespace Rah;
 internal static class WindscribeForms
 {
 	internal const string Steps =
-		"۱) نام کاربری و رمز حساب Windscribe را وارد کنید (ایمیل نیست؛ همان نام کاربری). حساب ندارید؟ در سایت Windscribe بسازید.\n" +
-		"۲) «دریافت کپچا» را بزنید؛ حروف کپچای ASCII را همان‌طور که می‌بینید تایپ کنید (اگر کپچا نیامد، مستقیم وارد می‌شوید).\n" +
+		"۱) نام کاربری و رمز حساب Windscribe را وارد کنید (ایمیل نیست؛ همان نام کاربری). حساب ندارید؟ این پنجره را ببندید و «ساخت حساب رایگان Windscribe» را بزنید.\n" +
+		"۲) «گرفتن کپچا» را بزنید؛ حروف کپچای ASCII را همان‌طور که می‌بینید تایپ کنید (اگر کپچا نیامد، مستقیم وارد می‌شوید).\n" +
 		"۳) اگر ورود دومرحله‌ای دارید کدش را هم وارد کنید؛ وگرنه خالی بگذارید.\n" +
 		"رمز ذخیره و لاگ نمی‌شود؛ فقط نشست Windscribe رمزگذاری‌شده روی همین کامپیوتر می‌ماند و کانفیگ‌ها خودشان گرفته می‌شوند.";
 
@@ -27,7 +27,7 @@ internal static class WindscribeForms
 	{
 		using var f = new Form
 		{
-			Text = "ورود به حساب Windscribe (رایگان)", ClientSize = new Size(560, 640),
+			Text = "ورود به حساب رایگان Windscribe", ClientSize = new Size(560, 640),
 			FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
 			MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
 			RightToLeft = RightToLeft.Yes, RightToLeftLayout = true, BackColor = Theme.Bg, ForeColor = Theme.Fg, Font = Theme.F(9.5f),
@@ -46,7 +46,7 @@ internal static class WindscribeForms
 		show.CheckedChanged += (s, e) => pass.UseSystemPasswordChar = !show.Checked;
 		f.Controls.Add(show); y += 30;
 		f.Controls.Add(L("کد دومرحله‌ای (اگر دارید)")); var otp = T(); f.Controls.Add(otp);
-		var capBtn = new Button { Text = "دریافت کپچا", Bounds = new Rectangle(20, y, 200, 34), Font = Theme.F(10f, FontStyle.Bold), FlatStyle = FlatStyle.Flat, BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		var capBtn = new Button { Text = "گرفتن کپچا", Bounds = new Rectangle(20, y, 200, 34), Font = Theme.F(10f, FontStyle.Bold), FlatStyle = FlatStyle.Flat, BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		capBtn.FlatAppearance.BorderColor = Theme.Line; f.Controls.Add(capBtn); y += 42;
 		var art = new Label
 		{
@@ -96,7 +96,7 @@ internal static class WindscribeForms
 		{
 			if (!WindscribePlan.ValidUsername(user.Text)) { err.Text = "نام کاربری درست وارد نشده است (ایمیل نیست)"; user.Focus(); return; }
 			if (pass.Text.Length == 0) { err.Text = "رمز را وارد کنید"; pass.Focus(); return; }
-			if (token == null) { err.Text = "اول «دریافت کپچا» را بزنید"; return; }
+			if (token == null) { err.Text = "اول «گرفتن کپچا» را بزنید"; return; }
 			if (captchaNeeded && cap.Text.Trim().Length == 0) { err.Text = "حروف کپچا را تایپ کنید"; cap.Focus(); return; }
 			f.DialogResult = DialogResult.OK; f.Close();
 		};

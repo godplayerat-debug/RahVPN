@@ -63,7 +63,7 @@ internal static class OrbitMath
 	internal static readonly (int Mode, string Label)[] AllPlanets =
 	{
 		(0, "خودکار"), (2, "WireGuard"), (3, "MASQUE"), (4, "Psiphon"), (7, "کانفیگ رایگان"),
-		(5, "مستقیم"), (6, "ترکیبی"), (1, "خروجی غیرایرانی"), (8, "Tor"), (9, "VPN فایرفاکس"), (10, "Ghostunnel"), (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "هوشمند AI"), // batch 2; Veilora; هوشمند AI = 14
+		(5, "مستقیم"), (6, "ترکیبی"), (1, "خروجی خارجی"), (8, "Tor"), (9, "VPN فایرفاکس"), (10, "Ghostunnel"), (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "هوشمند AI"), // batch 2; Veilora; هوشمند AI = 14
 	};
 	/// <summary>Planets actually shown: Veilora's planet is hidden while the method is deferred (VeiloraFeature).</summary>
 	internal static readonly (int Mode, string Label)[] Planets = VeiloraFeature.Enabled ? AllPlanets : Array.FindAll(AllPlanets, x => x.Mode != (int)Mode.Veilora);

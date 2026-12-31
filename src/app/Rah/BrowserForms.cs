@@ -201,7 +201,11 @@ internal sealed class BrowserWindowForm : Form
 	readonly TabControl tabs = new TabControl();
 	readonly List<WebView2> tabViews = new List<WebView2>();
 	CoreWebView2Environment browserEnv; BrowserFingerprint fp;
-	string exitCountry;
+	string exitCountry, exitTimezone;
+	// host-armed internal-home navigations (NavigateToString / back / forward to the home entry), per tab;
+	// consumed by the first navigation that follows, stale after 15 s — see BrowserPlan.DecideNavigation
+	readonly Dictionary<CoreWebView2, DateTime> pendingHome = new Dictionary<CoreWebView2, DateTime>();
+	readonly HashSet<CoreWebView2> homeTabs = new HashSet<CoreWebView2>();
 	WebView2 web;
 	Candidate engine;
 	int port;
@@ -247,18 +251,18 @@ internal sealed class BrowserWindowForm : Form
 		status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 		status.ForeColor = Theme.Amber; status.Font = Theme.F(9.5f);
 		Controls.Add(status);
-		backBtn.Click += (s, e) => { if (healthy && web?.CoreWebView2?.CanGoBack == true) web.CoreWebView2.GoBack(); };
-		fwdBtn.Click += (s, e) => { if (healthy && web?.CoreWebView2?.CanGoForward == true) web.CoreWebView2.GoForward(); };
-		reloadBtn.Click += (s, e) => { if (healthy) web?.CoreWebView2?.Reload(); };
+		backBtn.Click += (s, e) => { if (healthy && web?.CoreWebView2?.CanGoBack == true) { ArmPendingHome(web.CoreWebView2); web.CoreWebView2.GoBack(); } };
+		fwdBtn.Click += (s, e) => { if (healthy && web?.CoreWebView2?.CanGoForward == true) { ArmPendingHome(web.CoreWebView2); web.CoreWebView2.GoForward(); } };
+		reloadBtn.Click += (s, e) => { if (!healthy || web?.CoreWebView2 == null) return; if (homeTabs.Contains(web.CoreWebView2)) ShowHome(web.CoreWebView2); else web.CoreWebView2.Reload(); };
 		goBtn.Click += (s, e) => Navigate(address.Text);
-		homeBtn.Click += (s, e) => { if (healthy) web?.CoreWebView2?.NavigateToString(StartPage()); };
+		homeBtn.Click += (s, e) => ShowHome(web?.CoreWebView2);
 		newTabBtn.Click += async (s, e) => { if (healthy) await NewTabAsync(null); };
 		starBtn.Click += (s, e) => ToggleBookmark();
 		histBtn.Click += (s, e) => ShowListMenu(histBtn, "history.txt", true);
 		dlBtn.Click += (s, e) => ShowDownloads();
 		tabs.Bounds = new Rectangle(84, 72, 1004, 28); tabs.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 		tabs.RightToLeft = RightToLeft.No; Controls.Add(tabs);
-		tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedIndex >= 0 && tabs.SelectedIndex < tabViews.Count) { web = tabViews[tabs.SelectedIndex]; ShowActive(); address.Text = web.CoreWebView2?.Source ?? ""; } };
+		tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedIndex >= 0 && tabs.SelectedIndex < tabViews.Count) { web = tabViews[tabs.SelectedIndex]; ShowActive(); address.Text = BrowserPlan.AddressDisplay(web.CoreWebView2?.Source, web.CoreWebView2 != null && homeTabs.Contains(web.CoreWebView2)); RefreshStar(); } };
 		tabs.DoubleClick += (s, e) => CloseTab(tabs.SelectedIndex);
 
 		Shown += async (s, e) => await StartAsync();
@@ -310,7 +314,7 @@ internal sealed class BrowserWindowForm : Form
 			var facts = Facts(engine.Trace);
 			var verdict = BrowserPlan.JudgeOpen(profile, facts);
 			if (!verdict.Allowed) { Say(verdict.ReasonFa, true); ShutdownEngine(); return; }
-			Say("خروجی روش ثابت شد (" + facts.ExitCountry + ")؛ آزمون نشت داخل مرورگر…");
+			Say("خروجی روش ثابت شد (" + BrowserPlan.ExitCountryDisplay(facts.ExitCountry) + ")؛ آزمون نشت داخل مرورگر…");
 			var leak = await LeakTestAsync(facts, openSw); // debug 5b: leak stage shares the same deadline, no fresh budget
 			if (closing) return;
 			if (BrowserPlan.OpenStageTimeoutMs(openSw.ElapsedMilliseconds, 1) == 0)
@@ -323,15 +327,20 @@ internal sealed class BrowserWindowForm : Form
 				return;
 			}
 			healthy = true;
+			exitCountry = leak.LiveExitCountry;
+			exitTimezone = BrowserPlan.TimezoneFor(exitCountry);
+			Say("متصل از روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» — خروجی " + BrowserPlan.ExitCountryDisplay(exitCountry) + "؛ مرورگر داخل RahVPN آماده است");
+			// first VISIBLE tab, created only now: its first document is the internal home page.
+			// The leak-test trace ran in a separate covered control, so it is neither on screen nor in Back history.
+			await NewTabAsync(null);
+			if (closing) return;
 			address.Enabled = true;
 			foreach (var b in new[] { backBtn, fwdBtn, reloadBtn, goBtn, homeBtn, starBtn, histBtn, dlBtn, newTabBtn }) b.Enabled = true;
-			exitCountry = leak.LiveExitCountry;
-			Say("متصل از روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» — خروجی " + exitCountry + "؛ مرورگر داخل RahVPN آماده است");
 			StartWatchdog();
-			web.CoreWebView2.NavigateToString(StartPage()); address.Text = "";
 		}
 		catch (Exception ex)
 		{
+			healthy = false;
 			Say("مرورگر باز نشد: " + ex.GetType().Name + " — " + ex.Message, true);
 			ShutdownEngine();
 		}
@@ -379,67 +388,83 @@ internal sealed class BrowserWindowForm : Form
 			if (deadEnv == null) { Controls.Remove(dead); return leak; } // deadline spent: leak gate unproven, stays closed
 			if (!await Within(Ensure(dead, deadEnv), 30000))
 			{ Controls.Remove(dead); return leak; }
-			bool? ok = Cap(12000) == 0 ? null : await NavigateAndWait(dead.CoreWebView2, "https://www.cloudflare.com/cdn-cgi/trace", Cap(12000));
+			bool? ok = Cap(12000) == 0 ? null : await NavigateAndWait(dead.CoreWebView2, BrowserPlan.TraceUrl, Cap(12000));
 			leak.DeadProxyFailed = ok != true;
 			Controls.Remove(dead);
 		}
 		if (!leak.DeadProxyFailed) return leak;
 
-		// (2) live proxy: the real browser control + identity folder
+		// (2) live proxy: a SEPARATE control under an opaque cover — never a tab, never visible, and
+		// disposed before the first visible tab exists, so the raw trace (exit IP) cannot be seen or
+		// reached with Back. It keeps the real size/visibility Chromium had before, so timers/WebRTC
+		// behave exactly as in the previously field-run test; only the user's view of it is removed.
 		fp = BrowserPlan.Fingerprint(profile);
-		web = new WebView2 { Bounds = new Rectangle(0, 104, ClientSize.Width, ClientSize.Height - 104),
+		var leakView = new WebView2 { Bounds = new Rectangle(0, 104, ClientSize.Width, ClientSize.Height - 104),
 			Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
 			RightToLeft = RightToLeft.No };
-		Controls.Add(web); tabViews.Add(web); tabs.TabPages.Add("خانه");
-		var env = await Within(CoreWebView2Environment.CreateAsync(null, identity,
-			new CoreWebView2EnvironmentOptions(BrowserPlan.WebView2Args(port))
-			{ Language = fp.Language.Split(',')[0].Trim() }), 30000);
-		browserEnv = env; if (env == null) return leak;
-		if (!await Within(Ensure(web, env), 30000)) return leak;
-		var cw = web.CoreWebView2;
-		cw.Settings.UserAgent = fp.UserAgent;
-		cw.Settings.AreDevToolsEnabled = false;
-		cw.Settings.IsStatusBarEnabled = false;
-		cw.Settings.IsPasswordAutosaveEnabled = true;   // this profile's own login memory
-		cw.Settings.IsGeneralAutofillEnabled = true;
-		if (await Within(cw.AddScriptToExecuteOnDocumentCreatedAsync(BrowserPlan.NavigatorScript(fp)), 10000) == null && Cap(1) == 0) return leak;
-		cw.NavigationStarting += OnNavigationStarting;
-		cw.NewWindowRequested += OnNewWindowRequested;
-		cw.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny;
-		cw.DownloadStarting += OnDownloadStarting;
-		cw.ProcessFailed += (s, e) => FailClosed("موتور مرورگر از کار افتاد؛ مرورگر بسته شد تا داده‌ای مستقیم نرود");
-		cw.SourceChanged += (s, e) => { if (healthy && web?.CoreWebView2 == cw) address.Text = cw.Source; };
-		cw.NavigationCompleted += (s, e) => { if (healthy && e.IsSuccess) RecordHistory(cw.Source); UpdateTabTitle(cw); };
+		var cover = new Panel { Bounds = leakView.Bounds, Anchor = leakView.Anchor, BackColor = Theme.Bg };
+		cover.Controls.Add(new Label { Text = "آزمون نشت در حال انجام است؛ صفحهٔ آزمون نمایش داده نمی‌شود…",
+			AutoSize = false, Bounds = new Rectangle(24, 24, 720, 32), ForeColor = Theme.Amber,
+			Font = Theme.F(11f), TextAlign = ContentAlignment.MiddleLeft });
+		Controls.Add(leakView); Controls.Add(cover); cover.BringToFront();
+		try
+		{
+			var env = await Within(CoreWebView2Environment.CreateAsync(null, identity,
+				new CoreWebView2EnvironmentOptions(BrowserPlan.WebView2Args(port))
+				{ Language = fp.Language.Split(',')[0].Trim() }), 30000);
+			browserEnv = env; if (env == null) return leak;
+			if (!await Within(Ensure(leakView, env), 30000)) return leak;
+			cover.BringToFront(); // creating the CoreWebView2 HWND must not raise the trace above the cover
+			var cw = leakView.CoreWebView2;
+			cw.Settings.UserAgent = fp.UserAgent;
+			cw.Settings.AreDevToolsEnabled = false;
+			cw.Settings.IsStatusBarEnabled = false;
+			cw.Settings.IsPasswordAutosaveEnabled = false;
+			cw.Settings.IsGeneralAutofillEnabled = false;
+			if (await Within(cw.AddScriptToExecuteOnDocumentCreatedAsync(BrowserPlan.NavigatorScript(fp)), 10000) == null && Cap(1) == 0) return leak;
+			cw.NavigationStarting += OnLeakNavigationStarting;
+			cw.FrameNavigationStarting += OnLeakNavigationStarting;
+			cw.NewWindowRequested += (s, e) => { e.Handled = true; };
+			cw.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny;
+			cw.DownloadStarting += (s, e) => { e.Cancel = true; };
 
-		bool? liveOk = Cap(30000) == 0 ? null : await NavigateAndWait(cw, "https://www.cloudflare.com/cdn-cgi/trace", Cap(30000));
-		if (liveOk == true)
-		{
-			string body = await Within(cw.ExecuteScriptAsync("document.body ? document.body.innerText : ''"), 10000);
-			var t = Trace.Parse(Unquote(body));
-			leak.LiveExitIp = t?.Ip; leak.LiveExitCountry = t?.Loc;
+			bool? liveOk = Cap(30000) == 0 ? null : await NavigateAndWait(cw, BrowserPlan.TraceUrl, Cap(30000));
+			if (liveOk == true)
+			{
+				string body = await Within(cw.ExecuteScriptAsync("document.body ? document.body.innerText : ''"), 10000);
+				var t = Trace.Parse(Unquote(body));
+				leak.LiveExitIp = t?.Ip; leak.LiveExitCountry = t?.Loc; // IP stays internal; UI shows country only
+			}
+			// (3) WebRTC candidates on the https trace page (timezone override goes on visible tabs, NewTabAsync)
+			await Within(cw.ExecuteScriptAsync(BrowserPlan.WebRtcProbeScript), 10000);
+			for (int i = 0; i < 24 && !closing && Cap(1) > 0; i++)
+			{
+				await Task.Delay(Math.Max(1, Cap(500)));
+				string r = Unquote(await Within(cw.ExecuteScriptAsync("window.__rahLeak || ''"), 5000));
+				if (string.IsNullOrEmpty(r)) continue;
+				leak.WebRtcChecked = true;
+				leak.WebRtcCandidates = r.Trim('[', ']')
+					.Split(new[] { "\",\"" }, StringSplitOptions.RemoveEmptyEntries)
+					.Select(x => x.Trim('"')).Where(x => x.Length > 0).ToArray();
+				break;
+			}
+			return leak;
 		}
-		// clock must match the exit country, not Tehran (best effort: unknown country = no override invented)
-		string tz = BrowserPlan.TimezoneFor(leak.LiveExitCountry);
-		if (tz != null)
+		finally
 		{
-			try { await Within(cw.CallDevToolsProtocolMethodAsync("Emulation.setTimezoneOverride",
-				"{\"timezoneId\":\"" + tz + "\"}"), 10000); }
-			catch { }
+			Controls.Remove(cover); Controls.Remove(leakView);
+			try { cover.Dispose(); } catch { }
+			try { leakView.Dispose(); } catch { }
 		}
-		// (3) WebRTC candidates on the https trace page
-		await Within(cw.ExecuteScriptAsync(BrowserPlan.WebRtcProbeScript), 10000);
-		for (int i = 0; i < 24 && !closing && Cap(1) > 0; i++)
-		{
-			await Task.Delay(Math.Max(1, Cap(500)));
-			string r = Unquote(await Within(cw.ExecuteScriptAsync("window.__rahLeak || ''"), 5000));
-			if (string.IsNullOrEmpty(r)) continue;
-			leak.WebRtcChecked = true;
-			leak.WebRtcCandidates = r.Trim('[', ']')
-				.Split(new[] { "\",\"" }, StringSplitOptions.RemoveEmptyEntries)
-				.Select(x => x.Trim('"')).Where(x => x.Length > 0).ToArray();
-			break;
-		}
-		return leak;
+	}
+
+	/// <summary>Leak-test control only: the trace page (and blank) may load, nothing else, silently.</summary>
+	void OnLeakNavigationStarting(object s, CoreWebView2NavigationStartingEventArgs e)
+	{
+		if (e.Uri == "about:blank") return;
+		if (e.Uri != null && e.Uri.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+			&& BrowserPlan.IsTraceUrl(e.Uri)) return;
+		e.Cancel = true;
 	}
 
 	static string Unquote(string json)
@@ -463,21 +488,81 @@ internal sealed class BrowserWindowForm : Form
 		finally { cw.NavigationCompleted -= Handler; }
 	}
 
+	void ArmPendingHome(CoreWebView2 cw) { if (cw != null) pendingHome[cw] = DateTime.UtcNow; }
+
+	/// <summary>Render the internal home page in a tab. Arms the one host-initiated internal navigation
+	/// first — without that, the http/https gate cancels NavigateToString and whatever page was showing
+	/// (the field screenshot's raw trace) stays on screen with «فقط نشانی http/https باز می‌شود».</summary>
+	void ShowHome(CoreWebView2 cw)
+	{
+		if (!healthy || cw == null) return;
+		ArmPendingHome(cw);
+		homeTabs.Add(cw);
+		cw.NavigateToString(StartPage());
+		if (web?.CoreWebView2 == cw) address.Text = "";
+		RefreshStar();
+	}
+
+	bool PendingHomeFresh(CoreWebView2 cw)
+	{
+		if (cw == null || !pendingHome.TryGetValue(cw, out var at)) return false;
+		if ((DateTime.UtcNow - at).TotalSeconds <= 15) return true;
+		pendingHome.Remove(cw);
+		return false;
+	}
+
 	void OnNavigationStarting(object s, CoreWebView2NavigationStartingEventArgs e)
 	{
-		// during the leak test only the trace page may load; afterwards only while healthy + public http(s)
-		if (!healthy)
+		var cw = (CoreWebView2)s;
+		var d = BrowserPlan.DecideNavigation(healthy, e.Uri, PendingHomeFresh(cw));
+		pendingHome.Remove(cw); // consumed by this navigation, or superseded by it — never carries over
+		if (d == BrowserPlan.BrowserNavDecision.AllowInternalHome)
 		{
-			if (e.Uri == "about:blank" || e.Uri.StartsWith("https://www.cloudflare.com/cdn-cgi/trace")) return;
-			e.Cancel = true;
+			homeTabs.Add(cw);
+			if (web?.CoreWebView2 == cw) address.Text = "";
 			return;
 		}
-		var v = BrowserPlan.JudgeNavigation(true, e.Uri);
-		if (!v.Allowed)
+		if (d == BrowserPlan.BrowserNavDecision.AllowBlank)
 		{
-			e.Cancel = true;
-			Say(v.ReasonFa, true);
+			if (healthy) homeTabs.Add(cw); else homeTabs.Remove(cw); // back-to-home entry, or fail-closed blanking
+			return;
 		}
+		if (d == BrowserPlan.BrowserNavDecision.AllowPublic) { homeTabs.Remove(cw); return; }
+		e.Cancel = true;
+		if (healthy) Say(BrowserPlan.JudgeNavigation(true, e.Uri).ReasonFa, true);
+	}
+
+	/// <summary>Embedded frames: public http(s) only — a frame must not show the trace either.
+	/// blank/srcdoc/data frames supplied by the page itself carry no navigation of their own.</summary>
+	void OnFrameNavigationStarting(object s, CoreWebView2NavigationStartingEventArgs e)
+	{
+		if (!string.IsNullOrEmpty(e.Uri) && BrowserPlan.IsInternalHomeUri(e.Uri)
+			&& !e.Uri.Equals(BrowserPlan.InternalHomeUrl, StringComparison.OrdinalIgnoreCase)) return;
+		if (BrowserPlan.DecideNavigation(healthy, e.Uri, false) != BrowserPlan.BrowserNavDecision.AllowPublic)
+			e.Cancel = true;
+	}
+
+	void OnSourceChanged(CoreWebView2 cw)
+	{
+		if (!healthy || web?.CoreWebView2 != cw) return;
+		address.Text = BrowserPlan.AddressDisplay(cw.Source, homeTabs.Contains(cw));
+		RefreshStar();
+	}
+
+	void OnNavigationCompleted(CoreWebView2 cw, bool success)
+	{
+		// only the home document itself disarms: a superseded page completing after ShowHome/Back armed
+		// the pending home navigation must not cancel it (that was the field bug's shape)
+		if (BrowserPlan.IsInternalHomeUri(cw.Source)) pendingHome.Remove(cw);
+		if (healthy && success) RecordHistory(cw.Source);
+		UpdateTabTitle(cw);
+		RefreshStar();
+	}
+
+	void RefreshStar()
+	{
+		string u = web?.CoreWebView2?.Source;
+		starBtn.Text = healthy && BrowserPlan.IsRecordableUrl(u) && ReadLines("bookmarks.txt", int.MaxValue).Contains(u) ? "★" : "☆";
 	}
 
 	void OnNewWindowRequested(object s, CoreWebView2NewWindowRequestedEventArgs e)
@@ -505,6 +590,7 @@ internal sealed class BrowserWindowForm : Form
 	{
 		if (!healthy || web?.CoreWebView2 == null) return;
 		string u = BrowserPlan.NormalizeAddress(text);
+		if (u == BrowserPlan.InternalHomeUrl) { ShowHome(web.CoreWebView2); return; }
 		var v = BrowserPlan.JudgeNavigation(true, u);
 		if (!v.Allowed) { Say(v.ReasonFa, true); return; }
 		web.CoreWebView2.Navigate(u);
@@ -533,7 +619,8 @@ internal sealed class BrowserWindowForm : Form
 	{
 		if (closing) return;
 		healthy = false;
-		address.Enabled = false;
+		pendingHome.Clear(); homeTabs.Clear();
+		address.Text = ""; address.Enabled = false;
 		starBtn.Text = "☆"; histBtn.Text = "تاریخچه"; dlBtn.Text = "دانلودها"; newTabBtn.Text = "+ تب";
 		starBtn.Bounds = new Rectangle(800, 8, 36, 32); histBtn.Bounds = new Rectangle(840, 8, 84, 32);
 		dlBtn.Bounds = new Rectangle(928, 8, 68, 32); newTabBtn.Bounds = new Rectangle(12, 72, 64, 28);
@@ -555,6 +642,7 @@ internal sealed class BrowserWindowForm : Form
 	{
 		closing = true;
 		healthy = false;
+		pendingHome.Clear(); homeTabs.Clear();
 		watchdog?.Stop(); watchdog?.Dispose();
 		ShutdownEngine();
 		foreach (var v in tabViews) try { v.Dispose(); } catch { }
@@ -562,27 +650,30 @@ internal sealed class BrowserWindowForm : Form
 
 	string StartPage() => BrowserPlan.EmbeddedHomeHtml(profile.Name, BrowserPlan.MethodOf(profile.Method)?.Title ?? profile.Method, exitCountry, ReadLines("bookmarks.txt"), ReadLines("history.txt"));
 	string IdentityFile(string n) => Path.Combine(BrowserStore.IdentityPath(profile), n);
-	string[] ReadLines(string n) { try { return File.Exists(IdentityFile(n)) ? File.ReadAllLines(IdentityFile(n)).Where(x => x.Length > 0).Reverse().Take(12).ToArray() : new string[0]; } catch { return new string[0]; } }
-	void RecordHistory(string u) { if (string.IsNullOrEmpty(u) || u.StartsWith("about:") || u.Contains("cdn-cgi/trace")) return; try { File.AppendAllText(IdentityFile("history.txt"), u + "\n"); } catch { } }
-	void ToggleBookmark() { string u = web?.CoreWebView2?.Source; if (!healthy || string.IsNullOrEmpty(u) || u.StartsWith("about:")) return; var all = ReadLines("bookmarks.txt").ToList(); if (all.Contains(u)) { all.Remove(u); Say("نشانک حذف شد"); } else { all.Insert(0, u); Say("نشانک اضافه شد"); } try { File.WriteAllLines(IdentityFile("bookmarks.txt"), all.AsEnumerable().Reverse()); } catch { } }
+	string[] ReadLines(string n, int take = 12) { try { return File.Exists(IdentityFile(n)) ? File.ReadAllLines(IdentityFile(n)).Where(x => x.Length > 0).Reverse().Take(take).ToArray() : new string[0]; } catch { return new string[0]; } }
+	void RecordHistory(string u) { if (!BrowserPlan.IsRecordableUrl(u)) return; try { File.AppendAllText(IdentityFile("history.txt"), u + "\n"); } catch { } }
+	void ToggleBookmark() { string u = web?.CoreWebView2?.Source; if (!healthy || !BrowserPlan.IsRecordableUrl(u)) return; var all = ReadLines("bookmarks.txt", int.MaxValue).Where(x => BrowserPlan.IsRecordableUrl(x)).ToList(); if (all.Contains(u)) { all.Remove(u); Say("نشانک حذف شد"); } else { all.Insert(0, u); Say("نشانک اضافه شد"); } try { File.WriteAllLines(IdentityFile("bookmarks.txt"), all.AsEnumerable().Reverse()); } catch { } RefreshStar(); }
 	void ShowListMenu(Button b, string file, bool history)
-	{ var menu = new ContextMenuStrip(); var items = ReadLines(file); if (items.Length == 0) menu.Items.Add("خالی است").Enabled = false;
+	{ var menu = new ContextMenuStrip(); var items = ReadLines(file).Where(u => BrowserPlan.IsRecordableUrl(u)).ToArray(); if (items.Length == 0) menu.Items.Add("خالی است").Enabled = false;
 	  foreach (string u in items) { var it = menu.Items.Add(u.Length > 80 ? u.Substring(0, 80) + "…" : u); it.Click += (s, e) => Navigate(u); }
 	  if (history && items.Length > 0) { menu.Items.Add(new ToolStripSeparator()); var c = menu.Items.Add("پاک کردن تاریخچه"); c.Click += (s, e) => { try { File.Delete(IdentityFile(file)); } catch { } }; }
 	  menu.Show(b, new Point(0, b.Height)); }
 	void ShowDownloads() { string dir = Path.Combine(BrowserStore.IdentityPath(profile), "Downloads"); Directory.CreateDirectory(dir); var menu = new ContextMenuStrip(); var files = Directory.GetFiles(dir).OrderByDescending(File.GetLastWriteTime).Take(12).ToArray(); if (files.Length == 0) menu.Items.Add("دانلودی نیست").Enabled = false; foreach (string f in files) menu.Items.Add(Path.GetFileName(f)).Enabled = false; menu.Show(dlBtn, new Point(0, dlBtn.Height)); }
 	void ShowActive() { foreach (var v in tabViews) v.Visible = v == web; if (web != null) web.BringToFront(); }
-	void UpdateTabTitle(CoreWebView2 cw) { int i = tabViews.FindIndex(v => v.CoreWebView2 == cw); if (i >= 0 && i < tabs.TabPages.Count) { string t = cw.DocumentTitle; tabs.TabPages[i].Text = string.IsNullOrEmpty(t) ? "تب" : (t.Length > 24 ? t.Substring(0, 24) + "…" : t); } }
-	void CloseTab(int i) { if (i < 0 || tabViews.Count <= 1) return; var v = tabViews[i]; tabViews.RemoveAt(i); tabs.TabPages.RemoveAt(i); try { v.Dispose(); } catch { } web = tabViews[Math.Min(i, tabViews.Count - 1)]; tabs.SelectedIndex = tabViews.IndexOf(web); ShowActive(); }
+	void UpdateTabTitle(CoreWebView2 cw) { int i = tabViews.FindIndex(v => v.CoreWebView2 == cw); if (i >= 0 && i < tabs.TabPages.Count) { string t = cw.DocumentTitle; tabs.TabPages[i].Text = homeTabs.Contains(cw) ? "خانه" : string.IsNullOrEmpty(t) ? "تب" : (t.Length > 24 ? t.Substring(0, 24) + "…" : t); } }
+	void CloseTab(int i) { if (i < 0 || tabViews.Count <= 1) return; var v = tabViews[i]; if (v.CoreWebView2 != null) { pendingHome.Remove(v.CoreWebView2); homeTabs.Remove(v.CoreWebView2); } tabViews.RemoveAt(i); tabs.TabPages.RemoveAt(i); try { v.Dispose(); } catch { } web = tabViews[Math.Min(i, tabViews.Count - 1)]; tabs.SelectedIndex = tabViews.IndexOf(web); ShowActive(); }
 	async Task NewTabAsync(string url)
 	{ if (browserEnv == null || closing) return; var v = new WebView2 { Bounds = new Rectangle(0, 104, ClientSize.Width, ClientSize.Height - 104), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, RightToLeft = RightToLeft.No };
-	  Controls.Add(v); tabViews.Add(v); tabs.TabPages.Add("تب تازه"); await v.EnsureCoreWebView2Async(browserEnv); var cw = v.CoreWebView2;
+	  Controls.Add(v); tabViews.Add(v); tabs.TabPages.Add(url == null ? "خانه" : "تب تازه"); await v.EnsureCoreWebView2Async(browserEnv); var cw = v.CoreWebView2;
 	  cw.Settings.UserAgent = fp.UserAgent; cw.Settings.AreDevToolsEnabled = false; cw.Settings.IsStatusBarEnabled = false; cw.Settings.IsPasswordAutosaveEnabled = true; cw.Settings.IsGeneralAutofillEnabled = true;
 	  try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(BrowserPlan.NavigatorScript(fp)); } catch { }
-	  cw.NavigationStarting += OnNavigationStarting; cw.NewWindowRequested += OnNewWindowRequested; cw.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny; cw.DownloadStarting += OnDownloadStarting;
+	  // clock must match the exit country, not Tehran, in every tab (best effort: unknown country = no override invented)
+	  if (exitTimezone != null) try { await cw.CallDevToolsProtocolMethodAsync("Emulation.setTimezoneOverride", "{\"timezoneId\":\"" + exitTimezone + "\"}"); } catch { }
+	  cw.NavigationStarting += OnNavigationStarting; cw.FrameNavigationStarting += OnFrameNavigationStarting; cw.NewWindowRequested += OnNewWindowRequested; cw.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny; cw.DownloadStarting += OnDownloadStarting;
 	  cw.ProcessFailed += (s, e) => FailClosed("موتور مرورگر از کار افتاد؛ مرورگر بسته شد تا داده‌ای مستقیم نرود");
-	  cw.SourceChanged += (s, e) => { if (healthy && web?.CoreWebView2 == cw) address.Text = cw.Source; };
-	  cw.NavigationCompleted += (s, e) => { if (healthy && e.IsSuccess) RecordHistory(cw.Source); UpdateTabTitle(cw); };
-	  web = v; tabs.SelectedIndex = tabViews.Count - 1; ShowActive();
-	  if (url == null) { cw.NavigateToString(StartPage()); address.Text = ""; } else cw.Navigate(url); }
+	  cw.SourceChanged += (s, e) => OnSourceChanged(cw);
+	  cw.NavigationCompleted += (s, e) => OnNavigationCompleted(cw, e.IsSuccess);
+	  web = v;
+	  if (url == null || !BrowserPlan.JudgeNavigation(true, url).Allowed) ShowHome(cw); else cw.Navigate(url);
+	  tabs.SelectedIndex = tabViews.Count - 1; ShowActive(); }
 }

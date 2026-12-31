@@ -93,17 +93,21 @@ class OfficialSiteActivity : Activity() {
         }
         // نوار راهنما: عنوان + میزبان واقعی + گام‌ها + یادداشت مستقیم/مرورگر خارجی
         val bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(10)) }
-        bar.addView(tv("سایت رسمی ${site.title}", 16f, Portal.FG, true), LinearLayout.LayoutParams(-1, -2))
+        bar.addView(tv(if (site == OfficialSitePlan.Site.WindscribeSignup) "ساخت حساب رایگان Windscribe"
+            else "سایت رسمی ${site.title}", 17f, Portal.FG, true), LinearLayout.LayoutParams(-1, -2))
         hostLine = tv(OfficialSitePlan.hostOf(startUrl) ?: "", 12f, Portal.CYAN).apply { textDirection = View.TEXT_DIRECTION_LTR }
         bar.addView(hostLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
-        guideLine = tv(guideText(0), 12.5f, Portal.DIM).apply { setPadding(0, dp(6), 0, 0) }
-        bar.addView(guideLine, LinearLayout.LayoutParams(-1, -2))
+        guideLine = tv(guideText(0), 12.5f, Portal.DIM).apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = Portal.glass(this@OfficialSiteActivity, 16)
+        }
+        bar.addView(guideLine, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         bar.addView(tv(OfficialSitePlan.DIRECT_NOTE, 11.5f, Portal.AMBER).apply { setPadding(0, dp(6), 0, 0) },
             LinearLayout.LayoutParams(-1, -2))
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
         fun btn(label: String, onClick: () -> Unit) = tv(label, 13f, Portal.LILAC, true).apply {
-            gravity = Gravity.CENTER; isClickable = true; background = Portal.glass(this@OfficialSiteActivity, 12)
-            setPadding(dp(12), dp(8), dp(12), dp(8)); setOnClickListener { onClick() }
+            gravity = Gravity.CENTER; isClickable = true; background = Portal.glass(this@OfficialSiteActivity, 14)
+            setPadding(dp(12), dp(10), dp(12), dp(10)); setOnClickListener { onClick() }
         }
         buttons.addView(btn("مرورگر خارجی") { openExternal(web.url ?: startUrl) },
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
@@ -281,7 +285,9 @@ class OfficialSiteActivity : Activity() {
                 downloadConfig(url, userAgent, name, mime)
             else {
                 State.log("${site.title}: دانلود رد شد reason=${OfficialSitePlan.downloadRejectReason(site, url)} name='$name' mime='${mime ?: ""}'")
-                toast("فقط کانفیگ WireGuard از سایت رسمی خودش گرفته می‌شود؛ ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
+                toast(if (site == OfficialSitePlan.Site.WindscribeSignup)
+                    "این دانلود داخل راه باز نمی‌شود؛ ساخت حساب را همین‌جا تمام کنید و برگردید"
+                    else "فقط سرور WireGuard از سایت رسمی خودش گرفته می‌شود؛ ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}")
             }
         }
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -292,7 +298,7 @@ class OfficialSiteActivity : Activity() {
             docStartHook = true
         }
         State.log("${site.title}: سایت رسمی باز شد host=${OfficialSitePlan.hostOf(startUrl) ?: "?"} docStartHook=$docStartHook" +
-            if (site.source != null) "؛ در سازندهٔ کانفیگ WireGuard ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}" else "")
+            if (site.source != null) "؛ در سازندهٔ کانفیگ WireGuard ${OfficialSitePlan.CREATE_DOWNLOAD_HINT}" else "") // نشانی/رمز ساخت حساب هرگز لاگ نمی‌شود
         web.loadUrl(startUrl)
     }
 

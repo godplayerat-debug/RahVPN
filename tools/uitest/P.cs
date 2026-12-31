@@ -234,6 +234,15 @@ static class UiTest
 			threw = false; try { using var pg = Graphics.FromImage(bmp); v.PaintTo(pg); } catch { threw = true; }
 			Ok("orbit: a paint error never escapes (no red X), it is counted", !threw && v.PaintErrors >= 1);
 		}
+		Console.WriteLine("── beginner names: short planet + plain connecting texts ──");
+		{
+			Ok("planet 1 is «خروجی خارجی» (not the long «خروجی غیرایرانی»)",
+				OrbitMath.AllPlanets.First(x => x.Mode == 1).Label == "خروجی خارجی");
+			Ok("connecting texts are plain Persian, no engine jargon",
+				UiText.Connecting(Mode.Foreign).StartsWith("خروجی خارجی") && UiText.Connecting(Mode.Direct).StartsWith("مستقیم")
+				&& UiText.Connecting(Mode.Windscribe).StartsWith("Windscribe") && !UiText.Connecting(Mode.Windscribe).Contains("WireGuard")
+				&& UiText.Look(UiText.State.Verifying).Badge.Contains("بررسی اتصال"));
+		}
 		Console.WriteLine(fail == 0 ? "UI TEST OK" : $"UI TEST FAILED ({fail})");
 		return fail == 0 ? 0 : 1;
 	}

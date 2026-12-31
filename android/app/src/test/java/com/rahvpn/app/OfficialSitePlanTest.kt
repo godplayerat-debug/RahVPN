@@ -12,6 +12,7 @@ class OfficialSitePlanTest {
     private val winds = OfficialSitePlan.Site.Windscribe
     private val fenix = OfficialSitePlan.Site.Fenix
     private val veilora = OfficialSitePlan.Site.Veilora
+    private val windsSignup = OfficialSitePlan.Site.WindscribeSignup
 
     @Test fun sitesAndStartUrls() {
         assertEquals(proton, OfficialSitePlan.Site.of("proton"))
@@ -28,6 +29,18 @@ class OfficialSitePlanTest {
         assertEquals(WgConfigPlan.Source.Proton, proton.source)
         assertEquals(WgConfigPlan.Source.Windscribe, winds.source)
         assertEquals(null, fenix.source)
+        // ساخت حساب رایگان Windscribe: صفحهٔ رسمی ثبت‌نام، بدون گرفتن کانفیگ (رمز فقط همان‌جا زده می‌شود)
+        assertEquals(windsSignup, OfficialSitePlan.Site.of("windscribe-signup"))
+        assertEquals("https://windscribe.com/signup", windsSignup.startUrl)
+        assertEquals(null, windsSignup.source)
+        assertTrue(OfficialSitePlan.allowed(windsSignup, "https://windscribe.com/signup"))
+        assertTrue(OfficialSitePlan.allowed(windsSignup, "https://www.windscribe.com/myaccount"))
+        assertFalse(OfficialSitePlan.allowed(windsSignup, "https://windscribe.com.evil.example/signup"))
+        assertFalse(OfficialSitePlan.allowed(windsSignup, "http://windscribe.com/signup"))
+        assertFalse(OfficialSitePlan.importableDownload(windsSignup, "https://windscribe.com/x.conf"))
+        assertFalse(OfficialSitePlan.needsGeneratorRedirect(windsSignup, "https://windscribe.com/myaccount"))
+        assertTrue(OfficialSitePlan.guide(windsSignup).joinToString(" ").contains("نمی‌بیند و ذخیره نمی‌کند"))
+        assertTrue(OfficialSitePlan.guide(windsSignup).joinToString(" ").contains("ورود به Windscribe"))
     }
 
     @Test fun allowlistHttpsOnly() {
@@ -63,8 +76,8 @@ class OfficialSitePlanTest {
         assertFalse(OfficialSitePlan.socialBlockedMessage(proton).contains("وارد کردن از فایل"))
         assertTrue(OfficialSitePlan.readyMessage(proton, 2).contains("آمادهٔ اتصال"))
         // multi-download: banner + return, OpenVPN named, guide warns server-list buttons
-        assertTrue(OfficialSitePlan.bannerText(proton, 2, 5).contains("2 کانفیگ"))
-        assertTrue(OfficialSitePlan.bannerText(proton, 2, 5).contains("باز هم دانلود"))
+        assertTrue(OfficialSitePlan.bannerText(proton, 2, 5).contains("2 سرور"))
+        assertTrue(OfficialSitePlan.bannerText(proton, 2, 5).contains("باز هم بگیرید"))
         assertTrue(OfficialSitePlan.RETURN_BUTTON.contains("برگشت"))
         assertTrue(OfficialSitePlan.openVpnMessage(proton).contains("OpenVPN"))
         assertTrue(OfficialSitePlan.openVpnMessage(proton).contains("WireGuard configuration"))
@@ -214,21 +227,19 @@ class OfficialSitePlanTest {
         assertEquals("NL.conf", OfficialSitePlan.fileNameOf("https://windscribe.com/a/NL.conf?x=1", null))
     }
 
-    /** Windscribe رایگان: ورود داخل راه مثل برنامهٔ رسمی؛ سازندهٔ کانفیگ فقط پولی و با انتخاب صریح. */
+    /** Windscribe ساده: ورود داخل راه، ساخت حساب رایگان در صفحهٔ رسمی، سازندهٔ کانفیگ فقط پولی. */
     @Test fun windscribeFreeIsInAppLoginPaidIsGenerator() {
-        assertTrue(OfficialSitePlan.WINDS_FREE_BUTTON.contains("داخل راه"))
+        assertEquals("ورود به Windscribe", OfficialSitePlan.WINDS_FREE_BUTTON)
         val d = OfficialSitePlan.WINDS_FREE_DESC
         assertTrue(d.contains("۲ گیگابایت") && d.contains("۱۰ گیگابایت"))
-        assertTrue(d.contains("رمز ذخیره نمی‌شود") && d.contains("کپچا"))
-        assertTrue(!d.contains("برنامهٔ رسمی Windscribe باز می‌شود"))
-        assertTrue(OfficialSitePlan.guide(winds)[1].contains("ورود به حساب Windscribe داخل راه"))
-        assertEquals(OfficialSitePlan.WindsPlanChoice.Free, OfficialSitePlan.windsPlanChoice("free"))
-        assertEquals(OfficialSitePlan.WindsPlanChoice.Paid, OfficialSitePlan.windsPlanChoice("paid"))
-        assertEquals(OfficialSitePlan.WindsPlanChoice.Cancel, OfficialSitePlan.windsPlanChoice(null))
-        assertEquals(OfficialSitePlan.WindsPlanChoice.Cancel, OfficialSitePlan.windsPlanChoice("whatever"))
-        assertTrue(OfficialSitePlan.WINDS_PLAN_TEXT.contains("برای حساب رایگان قفل است"))
-        assertTrue(OfficialSitePlan.WINDS_PLAN_TEXT.contains("داخل راه"))
+        assertTrue(d.contains("رمز ذخیره نمی‌شود"))
+        assertFalse(d.contains("برنامهٔ رسمی"))
+        assertTrue(OfficialSitePlan.WINDS_SIGNUP_BUTTON.contains("ساخت حساب رایگان"))
+        assertTrue(OfficialSitePlan.WINDS_SIGNUP_DESC.contains("نمی‌بیند و ذخیره نمی‌کند"))
+        assertTrue(OfficialSitePlan.WINDS_PAID_BUTTON.contains("حساب پولی"))
+        assertTrue(OfficialSitePlan.WINDS_PAID_DESC.contains("برای حساب رایگان قفل است"))
         assertTrue(OfficialSitePlan.guide(winds)[0].contains("قفل Pro"))
+        assertTrue(OfficialSitePlan.guide(winds)[0].contains("ورود به Windscribe"))
     }
 
     @Test fun blobCaptureParsesHookResult() {

@@ -37,7 +37,7 @@ object WindsPlan {
     fun text(code: String): String = when (code) {
         LOGIN -> "نام کاربری یا رمز Windscribe درست نیست (یا ورود منقضی شده)"
         CAPTCHA -> "Windscribe کد کپچا یا تأیید دومرحله‌ای می‌خواهد"
-        QUOTA -> "سهمیهٔ ماهانهٔ Windscribe تمام شده یا درخواست‌ها زیاد شده است"
+        QUOTA -> "حجم ماهانهٔ Windscribe تمام شده یا درخواست‌ها زیاد شده است"
         NO_SERVER -> "سرور مجاز Windscribe برای این حساب پیدا نشد"
         API_DOWN -> "API ‏Windscribe جواب نداد (فیلتر یا واسط قطع است)"
         CONFIG -> "کانفیگ Windscribe ساخته نشد"

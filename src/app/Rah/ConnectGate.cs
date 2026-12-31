@@ -13,9 +13,9 @@ internal static class ConnectGate
 	internal const string FenixText = "برای «VPN فایرفاکس» اول از تنظیمات وارد حساب فایرفاکس شوید";
 	internal const string GhostText = "برای Ghostunnel اول از تنظیمات وارد حساب شوید";
 	internal const string TorText = "برای این پل Tor اول پل معتبر وارد کنید";
-	internal const string WindscribeText = "برای Windscribe اول از تنظیمات داخل راه وارد حساب شوید (رایگان) یا با حساب پولی از سایت رسمی کانفیگ بگیرید";
-	internal const string ProtonText = "برای Proton VPN اول از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود";
-	internal const string VeilText = "برای Veilora اول از تنظیمات سایت رسمی را باز کنید و وارد شوید تا لینک اشتراک خودش گرفته شود";
+	internal const string WindscribeText = "برای Windscribe اول از تنظیمات وارد حساب رایگان شوید (حساب ندارید؟ «ساخت حساب رایگان») یا با حساب پولی از سایت کانفیگ بگیرید";
+	internal const string ProtonText = "برای Proton VPN اول از تنظیمات «گرفتن کانفیگ از سایت» را بزنید تا کانفیگ خودش گرفته شود";
+	internal const string VeilText = "برای Veilora اول از تنظیمات وارد حساب شوید تا اشتراک خودش گرفته شود";
 
 	internal static string For(Mode m, bool fenixSignedIn, bool ghostSignedIn, string torTransport, string torBridges, int wgCount = 0, bool veilReady = false) => m switch
 	{
@@ -34,7 +34,7 @@ internal static class ConnectGate
 /// <summary>
 /// Batch 3 (owner field log 2026-12-28: tapping the Windscribe planet while connected logged «این روش تنظیم جداگانه ندارد» and showed an empty
 /// dark drawer — the Windscribe/Proton rows were never moved into the drawer). Every selectable method maps to its own settings section; only
-/// Auto and «خروجی غیرایرانی» truly have none. A route that goes through «کانفیگ رایگان» or Ghostunnel (WARP / Direct / Hybrid exits —
+/// Auto and «خروجی خارجی» truly have none. A route that goes through «کانفیگ رایگان» or Ghostunnel (WARP / Direct / Hybrid exits —
 /// the «supported methods» lists, Methods.*Routes) also opens that method's section, so Ghostunnel's sign-in / protocol / country are reachable
 /// wherever Ghostunnel is offered. Android ModeUiPlan.sectionFor has the account sections; Windows adds the route / region / option sections.
 /// </summary>

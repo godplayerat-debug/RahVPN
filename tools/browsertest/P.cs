@@ -176,20 +176,90 @@ namespace Rah
 
 			// ---------- navigation ----------
 			Ok("https public ok", BrowserPlan.JudgeNavigation(true, "https://example.com/x").Allowed);
-			string home = BrowserPlan.EmbeddedHomeHtml("هویت ۱", "فایرفاکس VPN", "NL", new[] { "https://example.com/" }, new[] { "https://example.org/" });
+			// field regression: home must show (search/bookmarks/history, country only), trace never — not
+			// even via a poisoned bookmark/history entry left by the old visible-trace version
+			string home = BrowserPlan.EmbeddedHomeHtml("هویت ۱", "فایرفاکس VPN", "NL",
+				new[] { "https://example.com/", BrowserPlan.TraceUrl, "data:text/html,hi" },
+				new[] { "https://example.org/", "https://www.cloudflare.com/cdn-cgi/trace" });
 			Ok("embedded home: search+bookmarks+history, no raw trace/ip",
 				home.Contains("duckduckgo.com") && home.Contains("example.com") && home.Contains("example.org")
-				&& !home.Contains("cdn-cgi/trace") && !home.Contains("185.10.20.30") && home.Contains("NL"));
-			Ok("address normalize: g/search/domain/url/home", BrowserPlan.NormalizeAddress("g").StartsWith("https://duckduckgo.com/?q=g")
+				&& !home.Contains("cdn-cgi/trace") && !home.Contains("185.10.20.30") && home.Contains("NL")
+				&& home.Contains("<title>خانه</title>") && home.Contains("onsubmit"));
+			Ok("home country display: code/T1/unknown, never ip",
+				BrowserPlan.ExitCountryDisplay("de") == "DE" && BrowserPlan.ExitCountryDisplay("T1") == "خارجی"
+				&& BrowserPlan.ExitCountryDisplay(null) == "?" && BrowserPlan.ExitCountryDisplay("") == "?");
+			// field regression root cause: NavigateToString's URI (empty/data:/about:srcdoc depending on
+			// runtime) was judged as a user navigation and cancelled by the http/https gate, leaving the
+			// trace page on screen. Host-armed internal navigation must pass; page-initiated must not.
+			foreach (string u in new[] { "", "about:blank", "about:srcdoc", "data:text/html,<h1>خانه</h1>",
+				"data:text/html;base64,PGgxPg==", BrowserPlan.InternalHomeUrl })
+				Ok("host-armed home navigation allowed [" + u + "]",
+					BrowserPlan.DecideNavigation(true, u, true) == BrowserPlan.BrowserNavDecision.AllowInternalHome);
+			foreach (string u in new[] { "data:text/html,hi", "about:srcdoc", BrowserPlan.InternalHomeUrl, "" })
+				Ok("page-initiated internal navigation blocked [" + u + "]",
+					BrowserPlan.DecideNavigation(true, u, false) == BrowserPlan.BrowserNavDecision.Block);
+			Ok("armed home never admits trace/public/private",
+				BrowserPlan.DecideNavigation(true, BrowserPlan.TraceUrl, true) == BrowserPlan.BrowserNavDecision.Block
+				&& BrowserPlan.DecideNavigation(true, "https://example.com/", true) == BrowserPlan.BrowserNavDecision.AllowPublic
+				&& BrowserPlan.DecideNavigation(true, "https://127.0.0.1/", true) == BrowserPlan.BrowserNavDecision.Block);
+			Ok("home not shown while method unhealthy, blanking always allowed",
+				BrowserPlan.DecideNavigation(false, "data:text/html,hi", true) == BrowserPlan.BrowserNavDecision.Block
+				&& BrowserPlan.DecideNavigation(false, "about:blank", false) == BrowserPlan.BrowserNavDecision.AllowBlank
+				&& BrowserPlan.DecideNavigation(false, "https://example.com/", false) == BrowserPlan.BrowserNavDecision.Block);
+			// trace is never a visible-tab navigation, however it is reached
+			foreach (string u in new[] { BrowserPlan.TraceUrl, "https://cloudflare.com/cdn-cgi/trace",
+				"http://example.com/cdn-cgi/trace?x=1", "https://example.com/foo/cdn-cgi/trace/" })
+				Ok("trace blocked in visible tab " + u,
+					!BrowserPlan.JudgeNavigation(true, u).Allowed && BrowserPlan.IsTraceUrl(u)
+					&& !BrowserPlan.IsRecordableUrl(u));
+			Ok("recordable: public only",
+				BrowserPlan.IsRecordableUrl("https://example.com/")
+				&& !BrowserPlan.IsRecordableUrl("about:blank") && !BrowserPlan.IsRecordableUrl("data:text/html,hi")
+				&& !BrowserPlan.IsRecordableUrl(BrowserPlan.InternalHomeUrl) && !BrowserPlan.IsRecordableUrl(null));
+			Ok("address display hides home/internal/trace sources",
+				BrowserPlan.AddressDisplay("data:text/html,hi", true) == ""
+				&& BrowserPlan.AddressDisplay(BrowserPlan.TraceUrl, false) == ""
+				&& BrowserPlan.AddressDisplay("data:text/html,hi", false) == ""
+				&& BrowserPlan.AddressDisplay("about:blank", false) == "about:blank"
+				&& BrowserPlan.AddressDisplay("https://example.com/x", false) == "https://example.com/x");
+			Ok("address normalize: search/domain/url/home",
+				BrowserPlan.NormalizeAddress("g").StartsWith("https://duckduckgo.com/?q=g")
 				&& BrowserPlan.NormalizeAddress("example.com") == "https://example.com"
 				&& BrowserPlan.NormalizeAddress("https://example.com/x") == "https://example.com/x"
-				&& BrowserPlan.NormalizeAddress("") == BrowserPlan.HomeUrl
+				&& BrowserPlan.NormalizeAddress("") == BrowserPlan.InternalHomeUrl
+				&& BrowserPlan.NormalizeAddress("   ") == BrowserPlan.InternalHomeUrl
+				&& BrowserPlan.NormalizeAddress("about:blank") == BrowserPlan.InternalHomeUrl
 				&& BrowserPlan.NormalizeAddress("hello world").Contains("q=hello%20world"));
+			Ok("address normalize: domain forms",
+				BrowserPlan.NormalizeAddress("www.example.co.uk/path?q=1") == "https://www.example.co.uk/path?q=1"
+				&& BrowserPlan.NormalizeAddress("example.com.") == "https://example.com."
+				&& BrowserPlan.NormalizeAddress("example.com:8080/x") == "https://example.com:8080/x"
+				&& BrowserPlan.NormalizeAddress("//example.com/x") == "https://example.com/x"
+				&& BrowserPlan.NormalizeAddress("https:example.com") == "https://example.com"
+				&& BrowserPlan.NormalizeAddress("HTTP://example.com/x") == "http://example.com/x"
+				&& BrowserPlan.NormalizeAddress("1.2.3.4/x") == "https://1.2.3.4/x"
+				&& BrowserPlan.NormalizeAddress("[2606:4700:4700::1111]/") == "https://[2606:4700:4700::1111]/");
+			Ok("address normalize: searches, not broken URLs",
+				BrowserPlan.NormalizeAddress("vpn").Contains("q=vpn")
+				&& BrowserPlan.NormalizeAddress("a.b").Contains("q=a.b")
+				&& BrowserPlan.NormalizeAddress("example..com").Contains("q=example..com")
+				&& BrowserPlan.NormalizeAddress("-example.com").Contains("q=-example.com")
+				&& BrowserPlan.NormalizeAddress("example_domain.com").Contains("q=example_domain.com")
+				&& BrowserPlan.NormalizeAddress("چطور vpn").Contains("duckduckgo.com/?q="));
+			Ok("address normalize: explicit schemes judged, never searched",
+				BrowserPlan.NormalizeAddress("file:///etc/passwd") == "file:///etc/passwd"
+				&& BrowserPlan.NormalizeAddress("javascript:alert(1)") == "javascript:alert(1)"
+				&& BrowserPlan.NormalizeAddress("data:text/html,hi") == "data:text/html,hi"
+				&& !BrowserPlan.JudgeNavigation(true, BrowserPlan.NormalizeAddress("javascript:alert(1)")).Allowed
+				&& !BrowserPlan.JudgeNavigation(true, BrowserPlan.NormalizeAddress(BrowserPlan.TraceUrl)).Allowed
+				&& !BrowserPlan.JudgeNavigation(true, BrowserPlan.NormalizeAddress("localhost:8080")).Allowed
+				&& !BrowserPlan.JudgeNavigation(true, BrowserPlan.NormalizeAddress("127.0.0.1:8080")).Allowed
+				&& !BrowserPlan.JudgeNavigation(true, BrowserPlan.NormalizeAddress("[::1]")).Allowed);
 			Ok("about:blank ok even while starting", BrowserPlan.JudgeNavigation(false, "about:blank").Allowed);
 			foreach (string u in new[] { "https://127.0.0.1/admin", "http://localhost:8080/", "https://192.168.1.1/",
 				"https://10.0.0.5/", "https://[::1]/", "https://printer.local/", "file:///etc/passwd",
 				"javascript:alert(1)", "data:text/html,hi", "chrome://settings", "https://user:pass@example.com/",
-				"ftp://example.com/", "", null })
+				"ftp://example.com/", BrowserPlan.InternalHomeUrl, "", null })
 				Ok("navigation blocked " + (u ?? "null"), !BrowserPlan.JudgeNavigation(true, u).Allowed);
 			Ok("no navigation while method unhealthy",
 				BrowserPlan.JudgeNavigation(false, "https://example.com/").Action == BrowserAction.CloseNow);

@@ -5,4 +5,4 @@ bad-json-accepted|||if (!o.startsWith("{") || !o.endsWith("}") || port|||if (por
 same-port-accepted||| || uplinkPort == port) return null||| ) return null
 argv-wrong-verb|||listOf(File(libDir, LIB).path, "run", "-c", cfgPath)|||listOf(File(libDir, LIB).path, "-c", cfgPath)
 geo-not-detected|||fun usesGeo(cfg: String) = cfg.contains("geoip:") || cfg.contains("geosite:")|||fun usesGeo(cfg: String) = false
-iran-accepted|||t.loc.equals("IR", ignoreCase = true) -> Probe.Iran|||false -> Probe.Iran
+iran-accepted|||t.loc.equals("IR", ignoreCase = true) && !allowIran -> Probe.Iran|||false -> Probe.Iran

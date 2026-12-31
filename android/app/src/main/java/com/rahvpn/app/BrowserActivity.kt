@@ -34,20 +34,21 @@ class BrowserActivity : Activity() {
         textDirection = View.TEXT_DIRECTION_RTL
     }
     private fun btn(text: String, onClick: () -> Unit) = Button(this).apply {
-        this.text = text; textSize = 14f; setTextColor(Portal.FG)
-        setBackgroundColor(Color.rgb(28, 35, 80)); setOnClickListener { onClick() }
+        this.text = text; textSize = 14f; setTextColor(Portal.FG); isAllCaps = false
+        background = Portal.glass(this@BrowserActivity, 14, Color.argb(70, 56, 189, 248), Color.argb(120, 103, 232, 249))
+        setPadding(dp(12), dp(10), dp(12), dp(10)); setOnClickListener { onClick() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Portal.BG_TOP; window.navigationBarColor = Portal.BG_BOTTOM
         col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(16))
-            setBackgroundColor(Portal.BG_TOP)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(16))
+            background = Portal.bg(); layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        col.addView(tv("مرورگرها", 20f, Portal.FG, true))
-        col.addView(tv("هر مرورگر هویت، امضای ثابت و روش خارجی قفل‌شدهٔ خودش را دارد؛ " +
-            "بدون روشش هیچ داده‌ای (حتی DNS) نمی‌رود و با افتادن روش، مرورگر بسته می‌شود.",
+        col.addView(tv("مرورگر امن جدا", 21f, Portal.FG, true))
+        col.addView(tv("هر مرورگر روش و هویت جدا دارد و فقط از همان روش باز می‌شود؛ " +
+            "اگر روشش بیفتد، مرورگر خودش بسته می‌شود تا هیچ صفحه‌ای مستقیم باز نشود.",
             13f, Portal.DIM).apply { setPadding(0, dp(4), 0, dp(12)) })
         status = tv("", 13f, Color.rgb(245, 158, 11)).apply { setPadding(0, dp(8), 0, dp(8)) }
         setContentView(ScrollView(this).apply { addView(col) })
@@ -62,23 +63,24 @@ class BrowserActivity : Activity() {
         val (list, problems) = BrowserStore.load(this)
         profiles = list
         if (profiles.isEmpty())
-            col.addView(tv("هنوز مرورگری ساخته نشده است.", 14f, Portal.DIM))
+            col.addView(tv("هنوز مرورگری نساخته‌اید. پایین همین صفحه یکی بسازید؛ مثلاً «تور» برای شروع حساب نمی‌خواهد.",
+                14f, Portal.DIM).apply { setPadding(dp(4), dp(4), dp(4), dp(10)) })
         for (p in profiles) {
             val m = BrowserPlan.methodOf(p.method)
             val ready = BrowserStore.notReadyReason(this, p)
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.rgb(13, 18, 44)); setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = Portal.glass(this@BrowserActivity, 18); setPadding(dp(16), dp(14), dp(16), dp(14))
             }
             card.addView(tv(p.name, 16f, Portal.FG, true))
-            card.addView(tv("روش قفل‌شده: " + (m?.title ?: p.method) +
+            card.addView(tv("روش این مرورگر: " + (m?.title ?: p.method) +
                 (if (p.country.length == 2) " — کشور " + p.country else "") +
                 (if (ready.isNotEmpty()) "\n" + ready else ""), 13f, Portal.LILAC))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             // owner rule: only the open button of an unconfigured account method greys, reason shown above
             row.addView(btn("باز کردن") { open(p) }.apply { isEnabled = ready.isEmpty() },
                 LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(btn("حذف مرورگر و هویتش") { confirmDelete(p) },
+            row.addView(btn("حذف") { confirmDelete(p) },
                 LinearLayout.LayoutParams(0, -2, 1f))
             card.addView(row)
             col.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
@@ -86,12 +88,17 @@ class BrowserActivity : Activity() {
         col.addView(status)
         if (problems.isNotEmpty()) status.text = problems.joinToString("\n")
 
-        col.addView(tv("مرورگر تازه (روش و کشور هنگام ساخت قفل می‌شوند و بعد عوض نمی‌شوند)",
-            15f, Portal.FG, true).apply { setPadding(0, dp(14), 0, dp(8)) })
+        col.addView(tv("ساختن مرورگر تازه", 16f, Portal.CYAN, true)
+            .apply { setPadding(dp(4), dp(18), dp(4), dp(2)) })
+        col.addView(tv("روش و کشور هنگام ساخت ثابت می‌شوند و بعد عوض نمی‌شوند؛ برای روش دیگر، مرورگر تازه بسازید.",
+            12f, Portal.DIM).apply { setPadding(dp(4), 0, dp(4), dp(10)) })
         val nameBox = EditText(this).apply {
-            hint = "نام مرورگر"; setTextColor(Portal.FG); setHintTextColor(Portal.DIM); textSize = 15f
+            hint = "نام مرورگر (مثلاً: کاری)"; setTextColor(Portal.FG); setHintTextColor(Portal.DIM); textSize = 15f
+            background = Portal.glass(this@BrowserActivity, 14); setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         col.addView(nameBox)
+        col.addView(tv("روش اتصال این مرورگر", 13f, Portal.DIM, true)
+            .apply { setPadding(dp(4), dp(12), dp(4), dp(4)) })
         val methodBox = Spinner(this).apply {
             adapter = ArrayAdapter(this@BrowserActivity, android.R.layout.simple_spinner_dropdown_item,
                 BrowserPlan.METHODS.map { it.title })
@@ -99,8 +106,9 @@ class BrowserActivity : Activity() {
         }
         col.addView(methodBox)
         val countryBox = EditText(this).apply {
-            hint = "کشور خروج (دوحرفی، خالی = خودکار همان روش)"
+            hint = "کشور سرور، دوحرفی مثل DE (خالی = خودکار)"
             setTextColor(Portal.FG); setHintTextColor(Portal.DIM); textSize = 15f
+            background = Portal.glass(this@BrowserActivity, 14); setPadding(dp(12), dp(10), dp(12), dp(10))
             filters = arrayOf(InputFilter.LengthFilter(2), InputFilter.AllCaps())
         }
         col.addView(countryBox)
@@ -125,8 +133,10 @@ class BrowserActivity : Activity() {
                 rebuild()
             }
         })
+        col.addView(tv("نکته‌های مهم", 13f, Portal.CYAN, true)
+            .apply { setPadding(dp(4), dp(18), dp(4), dp(4)) })
         col.addView(tv(BrowserPlan.unprovenNotes.joinToString("\n") { "• $it" }, 12f, Portal.DIM)
-            .apply { setPadding(0, dp(14), 0, 0) })
+            .apply { setPadding(dp(4), 0, dp(4), 0) })
     }
 
     private fun open(p: BrowserProfile) {
@@ -139,7 +149,7 @@ class BrowserActivity : Activity() {
     private fun confirmDelete(p: BrowserProfile) {
         AlertDialog.Builder(this)
             .setTitle("حذف مرورگر")
-            .setMessage("مرورگر «" + p.name + "» و همهٔ هویتش (کوکی، کش، تاریخچه، ورودها) حذف شود؟")
+            .setMessage("مرورگر «" + p.name + "» و همهٔ داده‌هایش (کوکی، تاریخچه و ورودها) حذف شود؟")
             .setPositiveButton("حذف") { _, _ ->
                 val (ok, why) = BrowserStore.delete(this, p)
                 status.text = if (ok) "مرورگر «" + p.name + "» حذف شد." else why

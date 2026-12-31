@@ -53,7 +53,7 @@ internal static class WgConfig
 		{ Id = id; Title = title; Mode = mode; Port = port; OfficialSite = site; GeneratorUrl = gen; Hosts = hosts; CountryKey = id + ".country"; FreeNote = freeNote; }
 		internal static readonly Source Windscribe = new("windscribe", "Windscribe", Mode.Windscribe, WindscribePort, "https://windscribe.com",
 			"https://windscribe.com/myaccount/config-generator#wireguard", new[] { "windscribe.com" },
-			"حساب رایگان Windscribe سازندهٔ کانفیگ ندارد (فقط حساب پولی)؛ برای رایگان از «ورود داخل راه» پایین وارد شوید تا کانفیگ‌ها خودشان گرفته شوند");
+			"حساب رایگان: از «ورود به حساب رایگان» پایین وارد شوید تا کانفیگ‌ها خودشان گرفته شوند؛ حساب ندارید؟ «ساخت حساب رایگان»");
 		internal static readonly Source Proton = new("proton", "Proton VPN", Mode.Proton, ProtonPort, "https://protonvpn.com",
 			"https://account.protonvpn.com/downloads#wireguard-configuration", new[] { "protonvpn.com", "proton.me" },
 			"حساب رایگان Proton هم کانفیگ می‌دهد ولی کشور سرور رایگان را خود Proton انتخاب می‌کند");
@@ -117,59 +117,27 @@ internal static class WgConfig
 	/// <summary>
 	/// FREE Windscribe route: the WireGuard/OpenVPN config generator is paid-only (Pro / Build-A-Plan), so a free
 	/// account signs in inside RahVPN (WindscribeForms/WindscribeNet) and its configs are fetched into WgStore —
-	/// 2 GB/month with no account, 10 GB/month with a confirmed email. The official app/extension remain an
-	/// alternative (candidate paths below, kept for the extension row and the download page); the in-app login is
-	/// the free route the UI opens. Pure logic so fenixtortest covers it; MainForm does the actual work.
+	/// 2 GB/month with no email, 10 GB/month with a confirmed email. No account yet: «ساخت حساب» opens Windscribe's
+	/// own signup page inside RahVPN's official-site window (WgForms); the password is typed only on that page,
+	/// never seen, stored or logged by RahVPN, and any captcha / email confirmation is Windscribe's own step.
+	/// Pure logic so fenixtortest covers it; MainForm does the actual work.
 	/// </summary>
 	internal static class WindscribeFree
 	{
-		internal const string DownloadUrl = "https://windscribe.com/download";
-		internal const string ChromeExtensionUrl = "https://chromewebstore.google.com/detail/free-vpn-for-chrome-vpn-e/hnmpcagpplmpfojmgmnngilcnanddlhb";
-		internal const string ExtensionButton = "افزونهٔ رسمی مرورگر Windscribe (رایگان، فقط همان مرورگر)";
-		internal const string ExtensionDesc = "افزونهٔ رسمی کروم فقط ترافیک همان مرورگر را می‌برد (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه)؛ برای کل دستگاه برنامهٔ رسمی را وصل کنید.";
+		internal const string SignupUrl = "https://windscribe.com/signup";
+		internal const string SignupButton = "ساخت حساب رایگان Windscribe";
+		internal const string SignupDesc = "حساب ندارید؟ همین‌جا در سایت Windscribe بسازید؛ ایمیل اختیاری است (با تأیید ایمیل ۱۰ گیگابایت در ماه، بدون آن ۲ گیگابایت).";
+		internal const string SignupSteps =
+			"۱) در سایت Windscribe یک نام کاربری و رمز انتخاب کنید (ایمیل اختیاری است؛ با تأیید ایمیل ۱۰ گیگابایت در ماه می‌گیرید، بدون آن ۲ گیگابایت).\n" +
+			"۲) اگر کپچا آمد، همان‌جا حلش کنید. رمز را فقط در همین صفحهٔ Windscribe می‌زنید؛ راه آن را نمی‌بیند، ذخیره و لاگ نمی‌کند.\n" +
+			"۳) حساب ساخته شد؟ این پنجره را ببندید و در راه «ورود به حساب رایگان» را بزنید تا کانفیگ‌ها خودشان گرفته شوند.";
 		internal const string Desc =
 			"حساب رایگان همین‌جا داخل راه وارد می‌شود (نام کاربری/رمز/کد دومرحله‌ای و کپچا؛ رمز ذخیره و لاگ نمی‌شود، فقط نشست رمزگذاری‌شده می‌ماند) " +
-			"و کانفیگ‌های WireGuard و OpenVPN خودش گرفته می‌شوند: بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت. " +
-			"سازندهٔ کانفیگ سایت فقط برای حساب پولی است. افزونهٔ رسمی فقط ترافیک همان مرورگر را می‌برد.";
-		internal enum Route { OpenOfficialApp, DownloadOfficialApp }
-		internal static Route RouteFor(string installedExe) => string.IsNullOrEmpty(installedExe) ? Route.DownloadOfficialApp : Route.OpenOfficialApp;
-		/// <summary>The free button always opens the in-app login now (installedExe kept for the caller's shape).</summary>
-		internal static string Button(string installedExe) => "ورود به Windscribe داخل RahVPN (رایگان)";
-		/// <summary>Where the official Windows app installs (per-machine Program Files, then per-user LocalAppData); empty roots skipped, duplicates removed, order kept.</summary>
-		internal static string[] CandidatePaths(string programFiles, string programFilesX86, string localAppData)
-		{
-			var list = new List<string>();
-			foreach (string root in new[] { programFiles, programFilesX86, localAppData })
-			{
-				if (string.IsNullOrWhiteSpace(root)) continue;
-				string path = root.TrimEnd('\\', '/') + "\\Windscribe\\Windscribe.exe";
-				if (!list.Contains(path)) list.Add(path);
-			}
-			return list.ToArray();
-		}
-		/// <summary>Extra install roots beyond CandidatePaths: per-user Programs folder and ProgramData.</summary>
-		internal static string[] ExtraCandidatePaths(string localAppData, string programData)
-		{
-			var list = new List<string>();
-			if (!string.IsNullOrWhiteSpace(localAppData)) list.Add(localAppData.TrimEnd('\\', '/') + "\\Programs\\Windscribe\\Windscribe.exe");
-			if (!string.IsNullOrWhiteSpace(programData)) list.Add(programData.TrimEnd('\\', '/') + "\\Windscribe\\Windscribe.exe");
-			return list.ToArray();
-		}
-		/// <summary>Registry App Paths value → exe path: quotes and trailing arguments stripped; only a .exe path counts, else null.</summary>
-		internal static string RegistryExeClean(string value)
-		{
-			string v = (value ?? "").Trim();
-			if (v.StartsWith("\"")) { int e = v.IndexOf('"', 1); if (e > 1) v = v.Substring(1, e - 1); }
-			int x = v.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
-			if (x < 0) return null;
-			v = v.Substring(0, x + 4).Trim();
-			return v.Length > 4 && v.Contains("\\") ? v : null; // full path only, never a bare name from cwd
-		}
-		/// <summary>First candidate that exists (exists injected: pure, testable); null = official app not installed.</summary>
-		internal static string PickInstalled(string[] candidates, Func<string, bool> exists) =>
-			(candidates ?? Array.Empty<string>()).FirstOrDefault(c => !string.IsNullOrEmpty(c) && exists != null && exists(c));
+			"و کانفیگ‌ها خودشان گرفته می‌شوند: بدون ایمیل ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت. " +
+			"گرفتن کانفیگ از سایت فقط برای حساب پولی است.";
+		/// <summary>The free button always opens the in-app login (installedExe kept for the caller's shape).</summary>
+		internal static string Button(string installedExe) => WindscribePlan.LoginButton;
 	}
-
 	internal sealed class Peer
 	{
 		internal string PublicKey, PresharedKey, EndpointHost; internal List<string> AllowedIps; internal int EndpointPort; internal int? KeepAliveSec;
@@ -543,7 +511,7 @@ internal static class WgConfig
 	/// <summary>Imported configs summary: count and countries (never a key or a server address).</summary>
 	internal static string ImportSummary(int count, IEnumerable<string> countries)
 	{
-		if (count <= 0) return "هنوز کانفیگی گرفته نشده است؛ از سایت رسمی بگیرید";
+		if (count <= 0) return "هنوز کانفیگی نیست؛ اول وارد حساب شوید";
 		var cs = (countries ?? new string[0]).Select(CountryCode).Where(c => c != null).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
 		return count + " کانفیگ آمادهٔ اتصال" + (cs.Count == 0 ? "" : " (" + string.Join("، ", cs) + ")");
 	}
@@ -565,23 +533,23 @@ internal static class WgConfig
 
 	/// <summary>Button that opens the in-app official-site window (Android «باز کردن سایت رسمی …»).</summary>
 	internal static string SiteButton(Source s) => s == Source.Windscribe
-		? "Windscribe: رایگان یا پولی؟" : "باز کردن سایت رسمی " + s.Title;
+		? "حساب پولی: گرفتن کانفیگ از سایت" : "گرفتن کانفیگ از سایت " + s.Title;
 	/// <summary>Field 2026-12-31: free Windscribe landed on the locked Pro generator. The site button must ask the plan
 	/// first: free opens the in-app login, only paid (Pro/Build-A-Plan) may open the generator.</summary>
-	internal enum WindscribePlan { Free, Paid, Cancel }
+	internal enum WindscribePlan { Free, Paid, Signup, Cancel }
 	internal static WindscribePlan WindscribePlanChoice(string choice) => choice switch
-	{ "free" => WindscribePlan.Free, "paid" => WindscribePlan.Paid, _ => WindscribePlan.Cancel };
-	internal const string WindscribePlanTitle = "حساب Windscribe شما چیست؟";
+	{ "free" => WindscribePlan.Free, "paid" => WindscribePlan.Paid, "signup" => WindscribePlan.Signup, _ => WindscribePlan.Cancel };
+	internal const string WindscribePlanTitle = "حساب Windscribe دارید؟";
 	internal const string WindscribePlanText =
-		"سازندهٔ کانفیگ Windscribe فقط برای حساب پولی (Pro یا Build-A-Plan) است و برای حساب رایگان قفل است.\n\n" +
-		"رایگان: همین‌جا داخل RahVPN با نام کاربری و رمز وارد می‌شوید و کانفیگ‌ها خودشان گرفته می‌شوند (بدون حساب ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه؛ رمز ذخیره نمی‌شود).\n" +
-		"پولی: سازندهٔ کانفیگ سایت رسمی باز می‌شود تا کانفیگ داخل RahVPN گرفته شود.";
+		"گرفتن کانفیگ از سایت Windscribe فقط برای حساب پولی (Pro یا Build-A-Plan) است و برای حساب رایگان قفل است.\n\n" +
+		"رایگان: همین‌جا داخل راه با نام کاربری و رمز وارد می‌شوید و کانفیگ‌ها خودشان گرفته می‌شوند (بدون ایمیل ۲ گیگابایت، با تأیید ایمیل ۱۰ گیگابایت در ماه؛ رمز ذخیره نمی‌شود). حساب ندارید؟ «ساخت حساب رایگان» در تنظیمات همین روش است.\n" +
+		"پولی: سایت Windscribe باز می‌شود تا کانفیگ داخل راه گرفته شود.";
 	/// <summary>Steps shown in the official-site window: own account, provider generator, many downloads, window stays open.</summary>
 	internal static string SiteSteps(Source s) =>
 		"۱) در سایت رسمی " + s.Title + " با حساب خودتان وارد شوید (اگر سایت باز نشد، اول RahVPN را با روش دیگری مثل «خودکار» وصل کنید).\n" +
 		"۲) فقط در بخش سازندهٔ کانفیگ WireGuard نام و پلتفرم و کشور/سرور را انتخاب کنید، " + CreateDownloadHint + "؛ هر دانلود خودش به RahVPN اضافه می‌شود و پنجره بسته نمی‌شود، می‌توانید چند کانفیگ پشت سر هم بگیرید." +
 		(s == Source.Proton ? " دکمه‌های Download فهرست سرورها (مثل CA-FREE) کانفیگ OpenVPN هستند و به درد این روش نمی‌خورند؛ از بخش WireGuard configuration بگیرید." : "") + "\n" +
-		"۳) " + s.FreeNote + (s == Source.Windscribe ? " اگر صفحهٔ قفل Pro را می‌بینید حسابتان رایگان است؛ این پنجره را ببندید و «ورود داخل راه» را بزنید." : "") + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «مرورگر خارجی» را بزنید.\n" +
+		"۳) " + s.FreeNote + (s == Source.Windscribe ? " اگر صفحهٔ قفل Pro را می‌بینید حسابتان رایگان است؛ این پنجره را ببندید و «ورود داخل راه» را بزنید." : "") + ". ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند)؛ با ایمیل و رمز وارد شوید یا «باز کردن در مرورگر» را بزنید.\n" +
 		"بعد از اولین دانلود موفق نوار کوچکی بالای پنجره می‌آید: یا بیشتر دانلود کنید، یا با دکمهٔ برگشت/بستن پنجره با کانفیگ‌های آماده به RahVPN برگردید. رمز شما در RahVPN ذخیره نمی‌شود.";
 	/// <summary>Google / Apple sign-in inside an embedded web view is blocked by Google/Apple themselves (Android OfficialSitePlan.socialBlocked parity); no UA is spoofed to get around it.</summary>
 	internal static bool SocialBlocked(string url)
@@ -594,7 +562,7 @@ internal static class WgConfig
 	/// <summary>Clear Persian line for a blocked Google/Apple sign-in: own email/password here, or the external-browser button (which cannot hand a config back, so sign-in there only helps if the account then has a password).</summary>
 	internal static string SocialText(Source s) =>
 		"ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز " + s.Title + " همین‌جا وارد شوید؛ " +
-		"اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود.";
+		"اگر حسابتان فقط با گوگل ساخته شده، «باز کردن در مرورگر» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود.";
 	/// <summary>Log / status line after a captured or imported batch: n = WgStore.Add result (-1 = nothing usable in it).</summary>
 	/// <summary>First Create, then Download — the one hint every guide/status/log line uses (field: users pressed Download before Create).</summary>
 	internal const string CreateDownloadHint = "اول «Create/ساخت» و بعد «Download/دانلود» را بزنید";
@@ -625,7 +593,7 @@ internal static class WgConfig
 	internal static string OpenVpnText(Source s) =>
 		"این دانلود کانفیگ OpenVPN بود، نه WireGuard (دکمه‌های Download فهرست سرورها) و اضافه نشد؛ در بخش WireGuard configuration سایت " + s.Title + " " + CreateDownloadHint + "؛ پنجره باز می‌ماند";
 	/// <summary>Small banner after the first successful download (window stays open for more).</summary>
-	internal const string ReturnButton = "برگشت به RahVPN (کانفیگ‌ها آماده‌اند)";
+	internal const string ReturnButton = "برگشت به راه (کانفیگ‌ها آماده‌اند)";
 	/// <summary>Scroll the official page to its WireGuard configuration section (Proton Downloads
 	/// opens on the OpenVPN server list; its Download buttons serve .ovpn, field 2026-12-31).
 	/// Scroll only: reads no input, no password, no page content back.</summary>

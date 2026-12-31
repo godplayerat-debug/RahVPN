@@ -406,7 +406,7 @@ namespace Rah
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
 				err = Src(root, "src/app/Rah/Errors.cs"), wf = Src(root, ".github/workflows/rahvpn.yml"), proj = Src(root, "src/app/RahVPN.csproj"), meth = Src(root, "src/app/Rah/Methods.cs");
 			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }") && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14 && !mode.Contains("Ghostunnel, Route64"));
-			Ok("mode names", form.Contains("\"Tor (Snowflake / obfs4 / meek)\", \"VPN فایرفاکس (حساب موزیلا)\", \"Ghostunnel (با واسط)\", \"Windscribe\", \"Proton VPN\", \"Veilora\" };") && !form.Contains("\"route64\""));
+			Ok("mode names (beginner-short)", form.Contains("\"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"هوشمند AI\" };") && form.Contains("\"خودکار (پیشنهادی)\", \"خروجی خارجی\"") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(bridges, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
 			Ok("engines ghost REALITY direct: intermediates still race for the API; tunnel built direct, API-only intermediate dropped after the build",
@@ -963,7 +963,7 @@ namespace Rah
 				&& WgConfig.FirstProblem(Pv, new[] { new WgConfig.Import(ovpn, "ca-free-4.protonvpn.udp.ovpn") }) == "openvpn-config"
 				&& WgConfig.ImportedText(Pv, -1, "openvpn-config").Contains("OpenVPN") && WgConfig.ImportedText(Pv, -1, "openvpn-config").Contains("WireGuard configuration")
 				&& WgConfig.BannerText(Pv, 2, 5).Contains("2 کانفیگ") && WgConfig.BannerText(Pv, 2, 5).Contains("باز هم دانلود")
-				&& WgConfig.ReturnButton.Contains("برگشت به RahVPN") && WgConfig.SiteSteps(Pv).Contains("پنجره بسته نمی‌شود")
+				&& WgConfig.ReturnButton.Contains("برگشت به راه") && WgConfig.SiteSteps(Pv).Contains("پنجره بسته نمی‌شود")
 				&& WgConfig.SiteSteps(Pv).Contains("CA-FREE") && WgConfig.WireGuardScrollJs.Contains("wireguard configuration")
 				&& WgConfig.ImportedText(Pv, 3).Contains("باز هم دانلود")
 				&& WgConfig.ParseOvpn(ovpn, "ca-free-4.protonvpn.udp.ovpn").RemoteHost == "ca-free-4.protonvpn.udp.ovpn"
@@ -980,39 +980,33 @@ namespace Rah
 				WgConfig.DownloadSizeOk(null) && WgConfig.DownloadSizeOk(0) && WgConfig.DownloadSizeOk(512) && WgConfig.DownloadSizeOk(256 * 1024) && !WgConfig.DownloadSizeOk(256 * 1024 + 1)
 				&& WgConfig.SiteSteps(Pv).Contains("Create") && WgConfig.SiteSteps(Pv).Contains("Download"));
 			Ok("wg ui texts (Android ModeUiPlan)", WgConfig.PasteError("") != null && WgConfig.PasteError("[Interface]\nx") != null && WgConfig.PasteError("[interface]\n[peer]") == null
-					&& WgConfig.ImportSummary(0, null) == "هنوز کانفیگی گرفته نشده است؛ از سایت رسمی بگیرید" && WgConfig.ImportSummary(3, new[] { "nl", "DE", null, "DE" }) == "3 کانفیگ آمادهٔ اتصال (DE، NL)"
+					&& WgConfig.ImportSummary(0, null) == "هنوز کانفیگی نیست؛ اول وارد حساب شوید" && WgConfig.ImportSummary(3, new[] { "nl", "DE", null, "DE" }) == "3 کانفیگ آمادهٔ اتصال (DE، NL)"
 					&& WgConfig.ImportSizeOk(1) && !WgConfig.ImportSizeOk(0) && !WgConfig.ImportSizeOk(256 * 1024 + 1)
 					&& WgConfig.ImportedText(W, -1, "bad PrivateKey").Contains("bad PrivateKey") && WgConfig.ImportedText(Pv, 4).Contains("4 کانفیگ")
-					&& WgConfig.SiteSteps(W).Contains(W.FreeNote) && WgConfig.SiteSteps(Pv).Contains("رمز شما در RahVPN ذخیره نمی‌شود") && WgConfig.SiteButton(Pv) == "باز کردن سایت رسمی Proton VPN"
-					&& W.FreeNote.Contains("حساب رایگان") && W.FreeNote.Contains("ورود داخل راه") && !W.FreeNote.Contains("وارد کنید") && WgConfig.ImportedText(Pv, 2).Contains("آمادهٔ اتصال") && WgConfig.ImportedText(W, -1).Contains("دوباره")
+					&& WgConfig.SiteSteps(W).Contains(W.FreeNote) && WgConfig.SiteSteps(Pv).Contains("رمز شما در RahVPN ذخیره نمی‌شود") && WgConfig.SiteButton(Pv) == "گرفتن کانفیگ از سایت Proton VPN"
+					&& W.FreeNote.Contains("حساب رایگان") && W.FreeNote.Contains("ورود به حساب رایگان") && W.FreeNote.Contains("ساخت حساب رایگان") && !W.FreeNote.Contains("وارد کنید") && WgConfig.ImportedText(Pv, 2).Contains("آمادهٔ اتصال") && WgConfig.ImportedText(W, -1).Contains("دوباره")
 					&& WgConfig.SocialBlocked("https://accounts.google.com/signin") && WgConfig.SocialBlocked("https://appleid.apple.com/auth/authorize") && !WgConfig.SocialBlocked("https://windscribe.com/login") && !WgConfig.SocialBlocked("http://accounts.google.com/x") && !WgConfig.SocialBlocked("https://accounts.google.com.evil.example/x")
-					&& WgConfig.SocialText(W).Contains("مرورگر خارجی") && WgConfig.SocialText(Pv).Contains("گوگل/اپل") && !WgConfig.SocialText(W).Contains("وارد کردن از فایل")
+					&& WgConfig.SocialText(W).Contains("باز کردن در مرورگر") && WgConfig.SocialText(Pv).Contains("گوگل/اپل") && !WgConfig.SocialText(W).Contains("وارد کردن از فایل")
 					&& WgConfig.FirstProblem(W, new[] { bad }) != null && WgConfig.FirstProblem(W, new[] { i1 }) == null);
-				Ok("windscribe free route: in-app login (config generator paid-only, extension kept)",
-					WgConfig.WindscribeFree.DownloadUrl == "https://windscribe.com/download"
-					&& WgConfig.WindscribeFree.ChromeExtensionUrl.StartsWith("https://chromewebstore.google.com/")
-					&& WgConfig.WindscribeFree.RouteFor(null) == WgConfig.WindscribeFree.Route.DownloadOfficialApp
-					&& WgConfig.WindscribeFree.RouteFor("") == WgConfig.WindscribeFree.Route.DownloadOfficialApp
-					&& WgConfig.WindscribeFree.RouteFor(@"C:\Program Files\Windscribe\Windscribe.exe") == WgConfig.WindscribeFree.Route.OpenOfficialApp
+				Ok("windscribe free route: in-app login + signup in official-site window (generator paid-only, NO extension/official-app section)",
+					WgConfig.WindscribeFree.SignupUrl == "https://windscribe.com/signup"
+					&& WgConfig.OfficialUrl(W, WgConfig.WindscribeFree.SignupUrl)
+					&& WgConfig.WindscribeFree.SignupButton.Contains("ساخت حساب رایگان")
+					&& WgConfig.WindscribeFree.SignupDesc.Contains("۱۰ گیگابایت") && WgConfig.WindscribeFree.SignupDesc.Contains("۲ گیگابایت")
+					&& WgConfig.WindscribeFree.SignupSteps.Contains("کپچا") && WgConfig.WindscribeFree.SignupSteps.Contains("رمز را فقط در همین صفحهٔ Windscribe")
+					&& WgConfig.WindscribeFree.SignupSteps.Contains("ذخیره و لاگ نمی‌کند")
 					&& WgConfig.WindscribeFree.Button(null) == WindscribePlan.LoginButton
 					&& WgConfig.WindscribeFree.Button("x") == WindscribePlan.LoginButton
-					&& WgConfig.WindscribeFree.CandidatePaths(@"C:\Program Files\", @"C:\Program Files (x86)", @"C:\Users\u\AppData\Local")
-						.SequenceEqual(new[] { @"C:\Program Files\Windscribe\Windscribe.exe", @"C:\Program Files (x86)\Windscribe\Windscribe.exe", @"C:\Users\u\AppData\Local\Windscribe\Windscribe.exe" })
-					&& WgConfig.WindscribeFree.CandidatePaths("", null, @"C:\L").SequenceEqual(new[] { @"C:\L\Windscribe\Windscribe.exe" })
-					&& WgConfig.WindscribeFree.CandidatePaths(@"C:\P", @"C:\P", null).Length == 1
-					&& WgConfig.WindscribeFree.PickInstalled(new[] { "a", "b" }, x => x == "b") == "b"
-					&& WgConfig.WindscribeFree.PickInstalled(new[] { "a" }, x => false) == null
-					&& WgConfig.WindscribeFree.PickInstalled(null, x => true) == null
 					&& WgConfig.WindscribeFree.Desc.Contains("۲ گیگابایت") && WgConfig.WindscribeFree.Desc.Contains("۱۰ گیگابایت")
 					&& WgConfig.WindscribeFree.Desc.Contains("فقط برای حساب پولی") && WgConfig.WindscribeFree.Desc.Contains("رمز ذخیره و لاگ نمی‌شود")
-					&& WgConfig.WindscribeFree.Desc.Contains("داخل راه وارد می‌شود") && WgConfig.WindscribeFree.Desc.Contains("فقط ترافیک همان مرورگر")
-					&& !WgConfig.WindscribeFree.Desc.Contains("وارد کنید")
-					&& ConnectGate.WindscribeText.Contains("داخل راه وارد حساب شوید") && ConnectGate.WindscribeText.Contains("حساب پولی")
+					&& !WgConfig.WindscribeFree.Desc.Contains("افزونه") && !WgConfig.WindscribeFree.Desc.Contains("وارد کنید")
+					&& ConnectGate.WindscribeText.Contains("ساخت حساب رایگان") && ConnectGate.WindscribeText.Contains("حساب پولی")
 					&& WgConfig.WindscribePlanChoice("free") == WgConfig.WindscribePlan.Free
 					&& WgConfig.WindscribePlanChoice("paid") == WgConfig.WindscribePlan.Paid
+					&& WgConfig.WindscribePlanChoice("signup") == WgConfig.WindscribePlan.Signup
 					&& WgConfig.WindscribePlanChoice("cancel") == WgConfig.WindscribePlan.Cancel
 					&& WgConfig.WindscribePlanChoice(null) == WgConfig.WindscribePlan.Cancel
-					&& WgConfig.SiteButton(W) == "Windscribe: رایگان یا پولی؟"
+					&& WgConfig.SiteButton(W) == "حساب پولی: گرفتن کانفیگ از سایت"
 					&& WgConfig.WindscribePlanText.Contains("برای حساب رایگان قفل است")
 					&& WgConfig.SiteSteps(W).Contains("قفل Pro"));
 				var co = WgConfig.CountryOptions(new[] { "NL", "de", "IR", null }, "SE", cc => "n" + cc);
@@ -1022,7 +1016,7 @@ namespace Rah
 					&& meth.Contains("case WindscribeCountryKey: WindscribeCountry = WgConfig.NormalizePick(v); break;") && meth.Contains("case ProtonCountryKey: ProtonCountry = WgConfig.NormalizePick(v); break;"));
 				Methods.Apply(new[] { "windscribe.country=", "proton.country=" });
 
-				Ok("gate: Windscribe / Proton need a usable WireGuard config", ConnectGate.For(Mode.Windscribe, true, true, "snowflake", "", 0) == ConnectGate.WindscribeText && ConnectGate.WindscribeText.Contains("Windscribe") && ConnectGate.WindscribeText.Contains("سایت رسمی") && !ConnectGate.WindscribeText.Contains("وارد کنید") && !ConnectGate.ProtonText.Contains("وارد کنید")
+				Ok("gate: Windscribe / Proton need a usable WireGuard config", ConnectGate.For(Mode.Windscribe, true, true, "snowflake", "", 0) == ConnectGate.WindscribeText && ConnectGate.WindscribeText.Contains("Windscribe") && ConnectGate.WindscribeText.Contains("ساخت حساب رایگان") && !ConnectGate.WindscribeText.Contains("وارد کنید") && !ConnectGate.ProtonText.Contains("وارد کنید")
 					&& ConnectGate.For(Mode.Windscribe, false, false, "manual", "", 1) == null && ConnectGate.For(Mode.Proton, true, true, "snowflake", "") == ConnectGate.ProtonText
 					&& ConnectGate.ProtonText.Contains("Proton VPN") && ConnectGate.For(Mode.Proton, false, false, "manual", "", 2) == null && ConnectGate.For(Mode.Auto, false, false, "snowflake", "", 0) == null);
 				Ok("gate: Windscribe / Proton texts recognised", ConnectGate.IsGateText(ConnectGate.WindscribeText) && ConnectGate.IsGateText(ConnectGate.ProtonText));
@@ -1038,31 +1032,26 @@ namespace Rah
 					&& form.Contains("(\"Windscribe\", 11), (\"Proton\", 12)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
 					&& form.Contains("wgFreeShown = ws == WgConfig.Source.Windscribe;") && form.Contains("await WindscribeFreeAsync();") && form.Contains("await WindscribeLoginAsync();") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, only blob-download hook injected / no private API / no spoofed header",
-					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("banner.Visible = true;") && wforms.Contains("void ImportOne(string name, string text)") && !wforms.Contains("ClaimImport") && wforms.Contains("WgConfig.BannerText(src, _added, n)") && wforms.Contains("WireGuardScrollJs") && wforms.Contains("cw.WebMessageReceived += OnWebMessage;") && wforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs)") && wforms.Contains("CaptureLog(dlPath") && wforms.Contains("CaptureLog(\"blob\"") && wforms.Contains("cw.SourceChanged += ") && wforms.Contains("MaybeRedirectToGenerator(cw)") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("مرورگر خارجی") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
+					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("banner.Visible = true;") && wforms.Contains("void ImportOne(string name, string text)") && !wforms.Contains("ClaimImport") && wforms.Contains("WgConfig.BannerText(src, _added, n)") && wforms.Contains("WireGuardScrollJs") && wforms.Contains("cw.WebMessageReceived += OnWebMessage;") && wforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs)") && wforms.Contains("CaptureLog(dlPath") && wforms.Contains("CaptureLog(\"blob\"") && wforms.Contains("cw.SourceChanged += ") && wforms.Contains("MaybeRedirectToGenerator(cw)") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("باز کردن در مرورگر") && wforms.Contains("cw.Navigate(WgConfig.WindscribeFree.SignupUrl)") && wforms.Contains("if (signup || _generatorReached") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
 					&& wforms.Contains("cw.Settings.IsPasswordAutosaveEnabled = false; ") && wforms.Contains("cw.Navigate(src.GeneratorUrl);")
 					&& wforms.Contains("fetch(href).then(r => r.text())") && wforms.Contains("blob-map-miss-fetch-failed") && wforms.Contains("HTMLAnchorElement.prototype.click = function") && wforms.Contains("atob(body)") && wforms.Contains("CaptureDataUri(e.Uri)") && wforms.Contains("CaptureBlobUri(cw, e.Uri)") && wforms.Contains("ناوبری سایت رسمی تمام شد host=") && wforms.Contains("پنجرهٔ سایت رسمی از قبل باز بود") && wforms.Contains("FormWindowState.Minimized") && wforms.Contains("wg blob miss reason=") && wforms.Contains("دانلود لغو شد؛ حجم شناخته‌شده") && wforms.Contains("wg multi-download added=")
 					&& new[] { wstore, wcfg }.All(t => !t.Contains("ExecuteScriptAsync")) && !wforms.Contains("ExecuteScriptAsync(\"1\")") && wforms.Contains("new-window-blob-fetch-failed")
 					&& new[] { wforms, wstore, wcfg }.All(t => !t.Contains("UserAgent") && !t.Contains("HttpClient")
 						&& !t.Contains("WebResourceRequested") && !t.Contains("/api/") && !t.Contains("api.windscribe") && !t.Contains("api.protonvpn") && !t.Contains("SRPAuth")));
 				Ok("wg configs DPAPI at rest, never plain", wstore.Contains("ProtectedData.Protect(Encoding.UTF8.GetBytes(WgConfig.EncodeImports(imports)), Entropy, DataProtectionScope.CurrentUser)") && !wstore.Contains("File.WriteAllText"));
-				Ok("wg field: Create-then-Download hint everywhere, store -2 distinct from -1, extension/registry pure helpers",
+				Ok("wg field: Create-then-Download hint everywhere, store -2 distinct from -1, no extension/official-app helpers left",
 					WgConfig.CreateDownloadHint.Contains("Create") && WgConfig.CreateDownloadHint.Contains("Download")
 					&& WgConfig.SiteSteps(Pv).Contains(WgConfig.CreateDownloadHint) && WgConfig.SiteSteps(W).Contains(WgConfig.CreateDownloadHint)
 					&& WgConfig.ImportedText(Pv, -2).Contains("خوانا نیست") && WgConfig.ImportedText(Pv, -2) != WgConfig.ImportedText(Pv, -1)
 					&& WgConfig.ImportedText(W, -1).Contains(WgConfig.CreateDownloadHint)
-					&& WgConfig.WindscribeFree.ExtensionButton.Contains("افزونهٔ رسمی مرورگر Windscribe") && WgConfig.WindscribeFree.ExtensionDesc.Contains("فقط ترافیک همان مرورگر")
-					&& WgConfig.WindscribeFree.ExtraCandidatePaths(@"C:\Users\u\AppData\Local", @"C:\ProgramData")
-						.SequenceEqual(new[] { @"C:\Users\u\AppData\Local\Programs\Windscribe\Windscribe.exe", @"C:\ProgramData\Windscribe\Windscribe.exe" })
-					&& WgConfig.WindscribeFree.RegistryExeClean("\"C:\\Program Files\\Windscribe\\Windscribe.exe\" --flag") == @"C:\Program Files\Windscribe\Windscribe.exe"
-					&& WgConfig.WindscribeFree.RegistryExeClean(@"C:\Program Files\Windscribe\Windscribe.exe") == @"C:\Program Files\Windscribe\Windscribe.exe"
-					&& WgConfig.WindscribeFree.RegistryExeClean(@"C:\x\evil.dll") == null && WgConfig.WindscribeFree.RegistryExeClean("") == null
-					&& WgConfig.WindscribeFree.RegistryExeClean(null) == null && WgConfig.WindscribeFree.RegistryExeClean("Windscribe.exe") == null);
-				Ok("wg field wiring: extension button wired, free = in-app login, paid = generator kept",
-					form.Contains("wgExt.Click += (s, e) => WgOpenExtension();") && form.Contains("WgConfig.WindscribeFree.ChromeExtensionUrl")
-					&& form.Contains("WgConfig.WindscribePlanChoice") && form.Contains("سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه")
-					&& form.Contains("رایگان — ورود داخل راه") && form.Contains("پولی — سازندهٔ کانفیگ")
-					&& form.Contains("سازندهٔ قفل‌شدهٔ Pro باز نشد؛ ورود داخل راه\"); await WindscribeLoginAsync(); return;")
-					&& form.Contains("Windscribe رایگان: صفحهٔ افزونهٔ رسمی مرورگر باز شد")
+					&& !wcfg.Contains("ChromeExtensionUrl") && !wcfg.Contains("ExtensionButton") && !wcfg.Contains("CandidatePaths")
+					&& !wcfg.Contains("افزونهٔ رسمی") && !form.Contains("wgExt") && !form.Contains("WgOpenExtension"));
+				Ok("wg field wiring: signup next to login, free = in-app login, paid = generator kept",
+					form.Contains("wgSignup.Click += (s, e) => WgOpenSignup();") && form.Contains("WgConfig.WindscribeFree.SignupButton")
+					&& form.Contains("signup: true") && form.Contains("WgConfig.WindscribePlanChoice")
+					&& form.Contains("صفحهٔ قفل‌شدهٔ حساب پولی باز نشد؛ ورود داخل راه")
+					&& form.Contains("حساب رایگان دارم — ورود") && form.Contains("حساب ندارم — ساخت حساب") && form.Contains("حساب پولی — گرفتن کانفیگ")
+					&& form.Contains("صفحهٔ قفل‌شدهٔ حساب پولی باز نشد؛ ورود داخل راه\"); await WindscribeLoginAsync(); return;")
 					&& !form.Contains("WgOpenFree") && form.Contains("WgForms.TryOpenSite(this, s,"));
 				Ok("ghost field: fixed-uplink E191 falls through once, probe stages named",
 					GhostPlan.FallThroughFixedUplink(GhostPlan.ApiDown, false) && !GhostPlan.FallThroughFixedUplink(GhostPlan.ApiDown, true)
@@ -1244,7 +1233,7 @@ namespace Rah
 				// 3) every selectable method opens its own settings section (field: Windscribe planet → «تنظیم جداگانه ندارد» + empty drawer)
 				var want = new Dictionary<Mode, string> { [Mode.Auto] = ModeSettings.None, [Mode.Foreign] = ModeSettings.None, [Mode.WireGuard] = ModeSettings.Routes, [Mode.Masque] = ModeSettings.Routes,
 					[Mode.Psiphon] = ModeSettings.Region, [Mode.Direct] = ModeSettings.Opts, [Mode.Hybrid] = ModeSettings.Routes, [Mode.Free] = ModeSettings.Free,
-					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg, [Mode.Veilora] = ModeSettings.None }; // Veilora deferred: no section
+					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg, [Mode.Veilora] = ModeSettings.None, [Mode.SmartAi] = ModeSettings.Free }; // Veilora deferred: no section; SmartAi shares Free hub section
 				var bad = ((Mode[])Enum.GetValues(typeof(Mode))).Where(m => !want.ContainsKey(m) || ModeSettings.SectionFor(m) != want[m]).ToList();
 				Ok("ui: mode id → settings section (every mode mapped; only Auto / Foreign / deferred Veilora have none)", bad.Count == 0 && want.Count == Enum.GetValues(typeof(Mode)).Length, string.Join(",", bad));
 				Ok("ui: Ghostunnel / free-config exits open their sections too (route lists)",

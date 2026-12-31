@@ -34,7 +34,7 @@ internal static class WindscribePlan
 	/// <summary>Name prefix of the configs this route owns in WgStore, so a refresh replaces exactly its own
 	/// (the paid generator's downloads are never touched).</summary>
 	internal const string ApiNamePrefix = "ws-api-";
-	internal const string LoginButton = "ورود به Windscribe داخل RahVPN (رایگان)";
+	internal const string LoginButton = "ورود به حساب رایگان Windscribe";
 	internal const string LogoutButton = "خروج از حساب Windscribe";
 	internal const string RefreshButton = "تازه‌کردن کانفیگ‌های Windscribe";
 

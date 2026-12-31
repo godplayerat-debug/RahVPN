@@ -805,7 +805,7 @@ namespace Rah
 			Ok("ui: «خودکار» first in the list", mf.Contains("new[] { new Opt(\"\", FreeConfig.Title(\"\"),"));
 			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:") && ui.Contains("Mode.SmartAi => \"هوشمند AI:"));
 			Ok("ui: chip + planet + mode name «هوشمند AI» (14), Veilora still hidden, indices unshifted",
-				mf.Contains("(\"هوشمند AI\", 14)") && mf.Contains("\"هوشمند AI (IP تمیز برای AI)\"")
+				mf.Contains("(\"هوشمند AI\", 14)") && mf.Contains("\"هوشمند AI\" };")
 				&& mf.Contains("static readonly string[] ModeNames = AllModeNames;")
 				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(14, \"هوشمند AI\")"));
 			Ok("engine: SmartAi manual candidate + Auto/Foreign extra, own ports",

@@ -24,7 +24,7 @@ foreach ($k in $Kinds) {
   $tc = Get-Date; $ok = Connect-App $p 240; $sec = [int]((Get-Date) - $tc).TotalSeconds
   Shot "21-scan-$k-$(if ($ok) { 'on' } else { 'off' })"
   $app = AppLog
-  $kindLine = $app | Select-String 'نوع اتصال: ' | Select-Object -Last 1
+  $kindLine = $app | Select-String 'سریع یا بهترین: ' | Select-Object -Last 1
   $first = $app | Select-String '^\S+ \S+\s+✓ \S+ در \d+ ثانیه وصل شد' | Select-Object -First 1
   $t1 = if ($first) { Sec $first.Line 'ثانیهٔ (\d+(?:\.\d+)?) از «اتصال»' }
   $p1 = $app | Select-String 'مرحلهٔ ۱ \(پینگ\): تا ثانیهٔ (\d+(?:\.\d+)?)' | Select-Object -First 1

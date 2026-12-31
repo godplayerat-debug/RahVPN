@@ -178,9 +178,9 @@ object ModeUiPlan {
 
     /** خلاصهٔ کانفیگ‌های واردشده: تعداد و کشورها (هرگز کلید/نشانی سرور در متن نمی‌آید). */
     fun importSummary(count: Int, countries: List<String?>): String {
-        if (count <= 0) return "هنوز کانفیگی گرفته نشده است؛ از سایت رسمی بگیرید"
+        if (count <= 0) return "هنوز سروری آماده نیست"
         val cs = countries.mapNotNull { WgConfigPlan.countryCode(it) }.distinct().sorted()
-        return "$count کانفیگ آمادهٔ اتصال" + if (cs.isEmpty()) "" else " (${cs.joinToString("، ")})"
+        return "$count سرور آمادهٔ اتصال" + if (cs.isEmpty()) "" else " (${cs.joinToString("، ")})"
     }
 
     // ───── گزینه‌های کشور ─────
@@ -232,16 +232,16 @@ object ModeUiPlan {
     fun connectGate(m: Mode, fenixSignedIn: Boolean, ghostSignedIn: Boolean, wgCount: Int,
                     torTransport: String? = null, torBridges: String? = null,
                     veiloraHasLink: Boolean = false): String? = when (m) {
-        Mode.Fenix -> if (fenixSignedIn) null else "برای فینیکس اول از تنظیمات وارد حساب فایرفاکس شوید"
-        Mode.Ghost -> if (ghostSignedIn) null else "برای Ghostunnel اول از تنظیمات وارد حساب شوید"
-        Mode.Windscribe -> if (wgCount > 0) null else "برای Windscribe اول از تنظیمات مسیر رایگان رسمی (برنامهٔ Windscribe) را باز کنید؛ کانفیگ داخل راه فقط با حساب پولی از سایت رسمی گرفته می‌شود"
-        Mode.Proton -> if (wgCount > 0) null else "برای Proton VPN اول از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"
+        Mode.Fenix -> if (fenixSignedIn) null else "اول پایین صفحه وارد حساب فایرفاکس شوید، بعد اتصال را بزنید"
+        Mode.Ghost -> if (ghostSignedIn) null else "اول پایین صفحه وارد حساب Ghostunnel شوید، بعد اتصال را بزنید"
+        Mode.Windscribe -> if (wgCount > 0) null else "اول پایین صفحه وارد Windscribe شوید (یا حساب رایگان بسازید)، بعد اتصال را بزنید"
+        Mode.Proton -> if (wgCount > 0) null else "اول پایین صفحه از سایت Proton سرور بگیرید، بعد اتصال را بزنید"
         Mode.FreeConfig -> null   // خودکار از فهرست کشور گرفته می‌شود؛ حساب/کانفیگ لازم نیست
         Mode.SmartAi -> null      // خودکار از فهرست‌های meta/google/secure/verified گرفته می‌شود؛ حساب لازم نیست
-        Mode.Veilora -> if (VeiloraFeature.ENABLED && veiloraHasLink) null else "برای Veilora اول از تنظیمات سایت رسمی را باز کنید و وارد شوید تا لینک اشتراک خودش گرفته شود"
+        Mode.Veilora -> if (VeiloraFeature.ENABLED && veiloraHasLink) null else "اول پایین صفحه وارد Veilora شوید تا سرورها گرفته شوند، بعد اتصال را بزنید"
         Mode.Tor -> if (needsManualBridges(torTransport) &&
             TorPlan.parseBridges(torBridges).none { torTransport != "webtunnel" || it.startsWith("webtunnel ") })
-            "برای این پل Tor اول پل معتبر وارد کنید" else null
+            "برای این راه Tor اول پایین صفحه پل معتبر وارد کنید" else null
         else -> null
     }
 
@@ -271,12 +271,12 @@ object ModeUiPlan {
     // ───── متن حساب/سهمیه ─────
     /** خط حساب: وارد شده/نشده + سهمیه اگر خوانده شده باشد. */
     fun accountLine(service: String, signedIn: Boolean, quota: String?): String =
-        if (!signedIn) "به حساب $service وارد نشده‌اید"
-        else "وارد حساب $service شده‌اید" + if (quota.isNullOrBlank()) "" else " — $quota"
+        if (!signedIn) "حساب $service: وارد نشده‌اید"
+        else "حساب $service: وارد شده‌اید" + if (quota.isNullOrBlank()) "" else " — $quota"
 
     /** خط سهمیه؛ خوانده‌نشده صریح گفته می‌شود، نه خالی. */
     fun quotaLine(quota: String?): String =
-        if (quota.isNullOrBlank()) "سهمیه خوانده نشده" else quota.trim()
+        if (quota.isNullOrBlank()) "حجم باقی‌مانده هنوز خوانده نشده" else quota.trim()
 }
 
 /** رنگ‌ها و ابزارهای طرح پورتال. */
@@ -433,6 +433,19 @@ class PortalButton(c: Context) : View(c) {
                 Portal.alpha(if (state == St.NoData) Portal.RED else if (live) Portal.CYAN else Portal.SLATE, if (live) 220 else 120), Color.TRANSPARENT),
             floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP)
         cv.drawCircle(cx, cy, coreR * 2.1f, p); p.shader = null
+
+        // سه سیارهٔ کوچک دور خورشید وسط (هویت راه)؛ با حرکت کمتر سر جایشان می‌ایستند
+        p.style = Paint.Style.FILL
+        val planetCols = intArrayOf(Portal.CYAN, Portal.PINK, Portal.AMBER)
+        for (i in 0..2) {
+            val rr = R * (0.52f + i * 0.16f)
+            val ang = Math.toRadians(PortalPlan.ringAngleDeg(i + 1, elapsed, reducedMotion) + i * 120.0)
+            val px = cx + (rr * cos(ang)).toFloat(); val py = cy + (rr * sin(ang)).toFloat()
+            p.color = Portal.alpha(planetCols[i], if (live) 235 else 130)
+            cv.drawCircle(px, py, (3.2f - i * 0.5f) * d, p)
+            p.color = Portal.alpha(Color.WHITE, if (live) 200 else 110)
+            cv.drawCircle(px - d, py - d, 1.1f * d, p)
+        }
 
         // نماد روشن/خاموش وسط هسته
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
@@ -654,18 +667,18 @@ class NavIcon(c: Context, val kind: Int) : View(c) {
     var active = false
         set(v) { if (field != v) { field = v; invalidate() } }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    init { isClickable = true; isFocusable = true; contentDescription = when (kind) { HOME -> "tab home"; STATS -> "tab log"; else -> "settings" } }
+    init { isClickable = true; isFocusable = true; contentDescription = when (kind) { HOME -> "خانه"; STATS -> "گزارش"; else -> "تنظیمات" } }
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
         if (active) {
             p.style = Paint.Style.FILL; p.color = Portal.alpha(Portal.CYAN, 36)
-            val pw = 56 * d; val ph = 32 * d
+            val pw = 64 * d; val ph = 44 * d
             cv.drawRoundRect(RectF(w / 2 - pw / 2, h / 2 - ph / 2, w / 2 + pw / 2, h / 2 + ph / 2), ph / 2, ph / 2, p)
         }
         val col = if (active) Portal.CYAN else Portal.DIM
         p.color = col; p.strokeWidth = 1.9f * d; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-        val cx = w / 2; val cy = h / 2; val k = d
+        val cx = w / 2; val cy = h / 2 - 7 * d; val k = d
         when (kind) {
             HOME -> {   // پورتال کوچک به‌جای خانه: دو حلقه و هسته
                 p.style = Paint.Style.STROKE
@@ -691,5 +704,9 @@ class NavIcon(c: Context, val kind: Int) : View(c) {
                 cv.drawCircle(cx, cy, 6.2f * k, p)
             }
         }
+        // برچسب فارسی زیر آیکون تا تازه‌کار حدس نزند هر دکمه چیست
+        p.style = Paint.Style.FILL; p.color = col; p.textAlign = Paint.Align.CENTER
+        p.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT; p.textSize = 11f * d
+        cv.drawText(when (kind) { HOME -> "خانه"; STATS -> "گزارش"; else -> "تنظیمات" }, cx, h - 7 * d, p)
     }
 }

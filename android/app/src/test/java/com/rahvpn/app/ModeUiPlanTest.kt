@@ -95,8 +95,8 @@ class ModeUiPlanTest {
 
     @Test fun importSummaryCountsAndCountries() {
         assertTrue(ModeUiPlan.importSummary(0, emptyList()).contains("هنوز"))
-        assertEquals("3 کانفیگ آمادهٔ اتصال (DE، NL)", ModeUiPlan.importSummary(3, listOf("NL", "DE", "DE", null, "xx")))
-        assertEquals("1 کانفیگ آمادهٔ اتصال", ModeUiPlan.importSummary(1, listOf(null)))
+        assertEquals("3 سرور آمادهٔ اتصال (DE، NL)", ModeUiPlan.importSummary(3, listOf("NL", "DE", "DE", null, "xx")))
+        assertEquals("1 سرور آمادهٔ اتصال", ModeUiPlan.importSummary(1, listOf(null)))
     }
 
     @Test fun fenixCountryOptionsKeepSavedPick() {
@@ -148,11 +148,11 @@ class ModeUiPlanTest {
     }
 
     @Test fun accountAndQuotaLines() {
-        assertEquals("به حساب فایرفاکس وارد نشده‌اید", ModeUiPlan.accountLine("فایرفاکس", false, "10 گیگ"))
-        assertEquals("وارد حساب Ghostunnel شده‌اید", ModeUiPlan.accountLine("Ghostunnel", true, null))
-        assertEquals("وارد حساب Ghostunnel شده‌اید — 2 گیگ مانده", ModeUiPlan.accountLine("Ghostunnel", true, "2 گیگ مانده"))
-        assertEquals("سهمیه خوانده نشده", ModeUiPlan.quotaLine(null))
-        assertEquals("سهمیه خوانده نشده", ModeUiPlan.quotaLine("  "))
+        assertEquals("حساب فایرفاکس: وارد نشده‌اید", ModeUiPlan.accountLine("فایرفاکس", false, "10 گیگ"))
+        assertEquals("حساب Ghostunnel: وارد شده‌اید", ModeUiPlan.accountLine("Ghostunnel", true, null))
+        assertEquals("حساب Ghostunnel: وارد شده‌اید — 2 گیگ مانده", ModeUiPlan.accountLine("Ghostunnel", true, "2 گیگ مانده"))
+        assertEquals("حجم باقی‌مانده هنوز خوانده نشده", ModeUiPlan.quotaLine(null))
+        assertEquals("حجم باقی‌مانده هنوز خوانده نشده", ModeUiPlan.quotaLine("  "))
         assertEquals("2 گیگ مانده", ModeUiPlan.quotaLine(" 2 گیگ مانده "))
     }
 
@@ -163,15 +163,16 @@ class ModeUiPlanTest {
         assertTrue(ModeUiPlan.connectGate(Mode.Ghost, true, false, 5)!!.contains("Ghostunnel"))
         assertEquals(null, ModeUiPlan.connectGate(Mode.Ghost, false, true, 0))
         for (m in listOf(Mode.Windscribe, Mode.Proton)) {
-            assertTrue(ModeUiPlan.connectGate(m, true, true, 0)!!.contains("کانفیگ"))
+            assertTrue(ModeUiPlan.connectGate(m, true, true, 0)!!.contains("پایین صفحه"))
             assertEquals(null, ModeUiPlan.connectGate(m, false, false, 1))
         }
+        assertTrue(ModeUiPlan.connectGate(Mode.Windscribe, true, true, 0)!!.contains("حساب رایگان بسازید"))
         // کانفیگ رایگان خودکار گرفته می‌شود؛ بدون کانفیگ وارداتی هم دکمه فعال است
         assertEquals(null, ModeUiPlan.connectGate(Mode.FreeConfig, false, false, 0))
         assertEquals(null, ModeUiPlan.connectGate(Mode.SmartAi, false, false, 0))
         // Veilora deferred: gate stays closed with or without a captured link (cannot connect while hidden)
         assertTrue(ModeUiPlan.connectGate(Mode.Veilora, true, true, 5)!!.contains("Veilora"))
-        assertTrue(ModeUiPlan.connectGate(Mode.Veilora, true, true, 5, veiloraHasLink = false)!!.contains("سایت رسمی"))
+        assertTrue(ModeUiPlan.connectGate(Mode.Veilora, true, true, 5, veiloraHasLink = false)!!.contains("پایین صفحه"))
         assertTrue(ModeUiPlan.connectGate(Mode.Veilora, false, false, 0, veiloraHasLink = true)!!.contains("Veilora"))
         // روش‌های بدون حساب همیشه مجازند
         for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon, Mode.Gool, Mode.Direct, Mode.Hybrid))

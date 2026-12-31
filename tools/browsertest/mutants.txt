@@ -33,3 +33,14 @@ leak-webrtc-host-ignored ||| if (cand.Contains(" typ host") && !cand.Contains(".
 timezone-invented ||| default: return null; ||| default: return "Asia/Tehran";
 open-stage-fresh-budget ||| long left = OpenDeadlineSec * 1000L - Math.Max(0, elapsedMs); ||| long left = OpenDeadlineSec * 1000L;
 store-write-not-blocked ||| => problems != null && problems.Count > 0; ||| => false;
+home-armed-ignored ||| if (hostInitiatedHome && methodHealthy && IsInternalHomeUri(u)) return BrowserNavDecision.AllowInternalHome; ||| if (false) return BrowserNavDecision.AllowInternalHome;
+home-page-data-allowed ||| if (hostInitiatedHome && methodHealthy && IsInternalHomeUri(u)) ||| if (methodHealthy && IsInternalHomeUri(u))
+trace-visible ||| if (IsTraceUrl(u)) ||| if (false)
+home-links-unfiltered ||| var ok = (urls ?? Array.Empty<string>()).Where(u => IsRecordableUrl(u)).Take(12).ToArray(); ||| var ok = (urls ?? Array.Empty<string>()).Take(12).ToArray();
+empty-address-not-home ||| || u.Equals("about:blank", StringComparison.OrdinalIgnoreCase)) return InternalHomeUrl; ||| || u.Equals("about:blank", StringComparison.OrdinalIgnoreCase)) return SearchUrl;
+domain-as-search ||| return LooksLikeDomain(u) ? "https://" + u : SearchUrl + "?q=" + Uri.EscapeDataString(u); ||| return SearchUrl + "?q=" + Uri.EscapeDataString(u);
+search-as-domain ||| return LooksLikeDomain(u) ? "https://" + u : SearchUrl + "?q=" + Uri.EscapeDataString(u); ||| return "https://" + u;
+scheme-searched ||| return before.ToLowerInvariant() + "://" + u.Substring(colon + 1).TrimStart('/');{NL}{TAB}{TAB}{TAB}{TAB}return u; ||| return before.ToLowerInvariant() + "://" + u.Substring(colon + 1).TrimStart('/');{NL}{TAB}{TAB}{TAB}{TAB}return SearchUrl + "?q=" + Uri.EscapeDataString(u);
+home-omnibox-script-dropped ||| document.getElementById('f').onsubmit ||| document.getElementById('f').dataset.x
+address-display-trace ||| if (u.Length == 0 || IsTraceUrl(u)) return ""; ||| if (u.Length == 0) return "";
+country-display-t1 ||| cc == "T1" ? "خارجی" ||| false ? "خارجی"

@@ -350,44 +350,180 @@ internal static class BrowserPlan
 	}
 
 	// ── embedded browser (owner: inside RahVPN, never a separate Firefox window) ──
+	/// <summary>Leak-test trace endpoint. It may load ONLY in the separate, covered leak-test control;
+	/// a visible tab must never show it (raw exit IP), not even if the user types/bookmarks it.</summary>
+	internal const string TraceUrl = "https://www.cloudflare.com/cdn-cgi/trace";
+	internal const string SearchUrl = "https://duckduckgo.com/";
+	/// <summary>Sentinel for the in-app home page. It is never navigated to as a URL: the host renders
+	/// <see cref="EmbeddedHomeHtml"/> with NavigateToString and arms <see cref="DecideNavigation"/> for that
+	/// one host-initiated navigation. A web page (or typed text reaching the navigation gate) cannot use it.</summary>
+	internal const string InternalHomeUrl = "about:rah-home";
+	internal const string HomeUrl = InternalHomeUrl;
+
+	/// <summary>Country as shown to the user: a code, or «خارجی» for Tor's T1 marker. Never an IP.</summary>
+	internal static string ExitCountryDisplay(string country)
+	{
+		string cc = (country ?? "").Trim().ToUpperInvariant();
+		return cc.Length == 0 ? "?" : cc == "T1" ? "خارجی" : cc;
+	}
+
 	/// <summary>Start/home page shown inside the app after the leak gate. Never the raw trace:
 	/// no exit IP, only country + locked method, search box, bookmarks and recent history.</summary>
 	internal static string EmbeddedHomeHtml(string name, string method, string country, string[] bookmarks, string[] history)
 	{
 		string Enc(string s) => System.Net.WebUtility.HtmlEncode(s ?? "");
-		string Links(string[] urls) => urls == null || urls.Length == 0 ? "<p class=dim>خالی است</p>"
-			: string.Join("", urls.Where(u => JudgeNavigation(true, u).Allowed).Take(12)
-				.Select(u => "<a href=\"" + Enc(u) + "\">" + Enc(u.Length > 70 ? u.Substring(0, 70) + "…" : u) + "</a>"));
-		return "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\"><style>"
+		string Links(string[] urls)
+		{
+			var ok = (urls ?? Array.Empty<string>()).Where(u => IsRecordableUrl(u)).Take(12).ToArray();
+			return ok.Length == 0 ? "<p class=dim>خالی است</p>"
+				: string.Join("", ok.Select(u => "<a href=\"" + Enc(u) + "\">"
+					+ Enc(u.Length > 70 ? u.Substring(0, 70) + "…" : u) + "</a>"));
+		}
+		return "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\"><title>خانه</title><style>"
 			+ "body{font-family:sans-serif;background:#0a0d16;color:#ecf0f8;padding:44px;max-width:820px;margin:auto}"
 			+ "input{width:78%;padding:13px;border-radius:10px;border:1px solid #334;background:#12182b;color:#fff;font-size:16px}"
 			+ "button{padding:13px 22px;border-radius:10px;border:0;background:#d9a441;font-size:16px;cursor:pointer}"
 			+ "a{display:block;color:#9fc1ff;margin:7px 0;direction:ltr;text-align:left}.dim{color:#93a0b8}</style>"
-			+ "<h2>" + Enc(name) + "</h2><p class=dim>روش قفل‌شده: " + Enc(method) + " — خروجی: " + Enc(country ?? "?")
+			+ "<h2>" + Enc(name) + "</h2><p class=dim>روش قفل‌شده: " + Enc(method) + " — خروجی: " + Enc(ExitCountryDisplay(country))
 			+ " · مرورگر داخل RahVPN است؛ اگر روش بیفتد بسته می‌شود و هیچ داده‌ای مستقیم نمی‌رود.</p>"
-			+ "<form action=\"https://duckduckgo.com/\" method=\"get\"><input name=\"q\" placeholder=\"جست‌وجو یا نشانی سایت…\" autofocus> <button>برو</button></form>"
+			+ "<form id=\"f\" action=\"https://duckduckgo.com/\" method=\"get\"><input id=\"q\" name=\"q\" placeholder=\"جست‌وجو یا نشانی سایت…\" autofocus> <button>برو</button></form>"
+			// the home box is an omnibox too: a domain goes to the site, anything else is a search
+			+ "<script>document.getElementById('f').onsubmit=function(e){e.preventDefault();"
+			+ "var v=document.getElementById('q').value.trim();if(!v)return;"
+			+ "var d=/^[^\\s]+\\.[a-z]{2,}([/?#].*)?$/i.test(v);"
+			+ "location.href=v.indexOf('//')===0?'https:'+v:v.indexOf('://')>0?v:d?'https://'+v"
+			+ ":'https://duckduckgo.com/?q='+encodeURIComponent(v);};</script>"
 			+ "<h3>نشانک‌ها</h3>" + Links(bookmarks) + "<h3>تاریخچهٔ اخیر</h3>" + Links(history) + "</html>";
 	}
 
-	internal const string HomeUrl = "https://duckduckgo.com/";
+	static bool LooksLikeDomain(string u)
+	{
+		string host = u;
+		int cut = host.IndexOfAny(new[] { '/', '?', '#' });
+		if (cut >= 0) host = host.Substring(0, cut);
+		int at = host.LastIndexOf('@');
+		if (at >= 0) host = host.Substring(at + 1);
+		if (host.StartsWith("[")) return host.Contains("]"); // IPv6 literal; JudgeNavigation decides public/private
+		int colon = host.LastIndexOf(':');
+		if (colon >= 0)
+		{
+			string port = host.Substring(colon + 1);
+			if (port.Length == 0 || !port.All(c => c >= '0' && c <= '9')) return false;
+			host = host.Substring(0, colon);
+		}
+		if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+		var labels = host.TrimEnd('.').Split('.');
+		if (labels.Length < 2) return false;
+		if (labels.Any(l => l.Length == 0 || l.StartsWith("-") || l.EndsWith("-")
+			|| !l.All(c => char.IsLetterOrDigit(c) || c == '-'))) return false;
+		string tld = labels[labels.Length - 1];
+		bool ipv4 = labels.Length == 4 && labels.All(l => l.All(c => c >= '0' && c <= '9'));
+		return ipv4 || (tld.Length >= 2 && tld.All(char.IsLetter));
+	}
+
+	/// <summary>Address-bar omnibox: empty/about:blank = internal home, a domain/IP/localhost gets https://,
+	/// an explicit scheme is kept for <see cref="JudgeNavigation"/> to judge (non-http(s) is refused there,
+	/// never silently searched), and anything else (spaces, one word, bad labels) is a search.</summary>
 	internal static string NormalizeAddress(string text)
 	{
 		string u = (text ?? "").Trim();
-		if (u.Length == 0) return HomeUrl;
-		if (u.Contains("://")) return u;
-		bool looksDomain = !u.Contains(" ") && u.Contains(".") && !u.StartsWith(".") && !u.EndsWith(".");
-		return looksDomain ? "https://" + u : "https://duckduckgo.com/?q=" + Uri.EscapeDataString(u);
+		if (u.Length == 0 || u.Equals(InternalHomeUrl, StringComparison.OrdinalIgnoreCase)
+			|| u.Equals("about:blank", StringComparison.OrdinalIgnoreCase)) return InternalHomeUrl;
+		if (u.Any(char.IsWhiteSpace) || u.Any(char.IsControl))
+			return SearchUrl + "?q=" + Uri.EscapeDataString(u);
+		if (u.StartsWith("//")) return "https:" + u;
+		int colon = u.IndexOf(':');
+		if (colon > 0)
+		{
+			string before = u.Substring(0, colon);
+			int cut = u.IndexOfAny(new[] { '/', '?', '#' });
+			bool schemeLike = (cut < 0 || colon < cut) && char.IsLetter(before[0])
+				&& before.All(c => char.IsLetterOrDigit(c) || c == '+' || c == '-' || c == '.')
+				&& !LooksLikeDomain(u); // example.com:8080 / localhost:8080 are host:port, not a scheme
+			if (schemeLike)
+			{
+				if (before.Equals("http", StringComparison.OrdinalIgnoreCase)
+					|| before.Equals("https", StringComparison.OrdinalIgnoreCase))
+					return before.ToLowerInvariant() + "://" + u.Substring(colon + 1).TrimStart('/');
+				return u;
+			}
+		}
+		return LooksLikeDomain(u) ? "https://" + u : SearchUrl + "?q=" + Uri.EscapeDataString(u);
 	}
+
+	/// <summary>Any Cloudflare-style trace endpoint (any host): the raw exit IP page.</summary>
+	internal static bool IsTraceUrl(string url)
+	{
+		if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var uri)) return false;
+		string path = uri.AbsolutePath.TrimEnd('/');
+		return path.Equals("/cdn-cgi/trace", StringComparison.OrdinalIgnoreCase)
+			|| path.EndsWith("/cdn-cgi/trace", StringComparison.OrdinalIgnoreCase);
+	}
+
 	internal static BrowserVerdict JudgeNavigation(bool methodHealthy, string url)
 	{
 		string u = (url ?? "").Trim();
-		if (u == "about:blank") return new BrowserVerdict(BrowserAction.KeepOpen);
+		if (u.Equals("about:blank", StringComparison.OrdinalIgnoreCase)) return new BrowserVerdict(BrowserAction.KeepOpen);
 		if (!methodHealthy) return new BrowserVerdict(BrowserAction.CloseNow, "روش این مرورگر سالم نیست؛ هیچ صفحه‌ای باز نمی‌شود");
 		if (!Uri.TryCreate(u, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))
 			return new BrowserVerdict(BrowserAction.StayClosed, "فقط نشانی http/https باز می‌شود");
+		if (IsTraceUrl(u))
+			return new BrowserVerdict(BrowserAction.StayClosed, "صفحهٔ آزمون نشت در مرورگر نمایش داده نمی‌شود؛ فقط کشور خروجی نشان داده می‌شود");
 		if (!string.IsNullOrEmpty(uri.UserInfo)) return new BrowserVerdict(BrowserAction.StayClosed, "نشانی دارای نام کاربری/رمز باز نمی‌شود");
 		if (PrivateHost(uri.Host)) return new BrowserVerdict(BrowserAction.StayClosed, "نشانی محلی/خصوصی در این مرورگر باز نمی‌شود");
 		return new BrowserVerdict(BrowserAction.KeepOpen);
+	}
+
+	/// <summary>URLs that may enter history/bookmarks/home links: public http(s) only, never trace/internal.</summary>
+	internal static bool IsRecordableUrl(string url)
+		=> JudgeNavigation(true, url).Allowed && !IsTraceUrl(url);
+
+	/// <summary>What WebView2 reports for a NavigateToString document varies by runtime version
+	/// (empty, about:blank, about:srcdoc or a data:text/html URI). All of those are the internal home
+	/// ONLY when the host armed that one navigation; a page navigating to data:/about: on its own is not.</summary>
+	internal static bool IsInternalHomeUri(string url)
+	{
+		string u = (url ?? "").Trim();
+		if (u.Length == 0) return true;
+		if (u.Equals(InternalHomeUrl, StringComparison.OrdinalIgnoreCase)
+			|| u.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase)
+			|| u.StartsWith("about:srcdoc", StringComparison.OrdinalIgnoreCase)) return true;
+		if (u.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+		{
+			string rest = u.Substring(5);
+			return rest.StartsWith("text/html", StringComparison.OrdinalIgnoreCase)
+				|| rest.StartsWith(";", StringComparison.Ordinal) || rest.StartsWith(",", StringComparison.Ordinal);
+		}
+		return false;
+	}
+
+	internal enum BrowserNavDecision { Block, AllowPublic, AllowInternalHome, AllowBlank }
+
+	/// <summary>One visible-tab navigation. Field bug: the home page was rendered with NavigateToString
+	/// but judged as a user navigation, so the http/https gate cancelled it («فقط نشانی http/https…»)
+	/// and the leak-test trace page stayed on screen. The fix is initiator-based, not scheme-based:
+	/// internal URIs pass only for the single host-armed home/back/forward navigation, trace and
+	/// page-initiated data:/about: navigations stay blocked, and about:blank always passes so the
+	/// fail-closed blanking can never be refused.</summary>
+	internal static BrowserNavDecision DecideNavigation(bool methodHealthy, string url, bool hostInitiatedHome)
+	{
+		string u = (url ?? "").Trim();
+		if (hostInitiatedHome && methodHealthy && IsInternalHomeUri(u)) return BrowserNavDecision.AllowInternalHome;
+		if (u.Equals("about:blank", StringComparison.OrdinalIgnoreCase)) return BrowserNavDecision.AllowBlank;
+		if (!methodHealthy) return BrowserNavDecision.Block;
+		return JudgeNavigation(true, u).Allowed ? BrowserNavDecision.AllowPublic : BrowserNavDecision.Block;
+	}
+
+	/// <summary>Address-bar text for a tab source: home/internal/trace sources show as empty, never as a
+	/// data:/about:/trace URL the user could re-submit or read an exit IP from.</summary>
+	internal static string AddressDisplay(string source, bool isHome)
+	{
+		if (isHome) return "";
+		string u = (source ?? "").Trim();
+		if (u.Length == 0 || IsTraceUrl(u)) return "";
+		if (IsInternalHomeUri(u))
+			return u.Equals("about:blank", StringComparison.OrdinalIgnoreCase) ? u : "";
+		return u;
 	}
 
 	// ── runtime leak self-test (runs on the device, every launch, before any user page) ──

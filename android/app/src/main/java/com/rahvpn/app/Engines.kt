@@ -315,7 +315,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val r = if (name == "tor") TorRunner(ctx)
                 else TorRunner(ctx, port = port, name = name, dirName = "id/$name")
             tor = r
-            if (!r.run(Plan.runDeadlineSec(spec)) { cancelled }) {
+            if (!r.run(Plan.runDeadlineSec(spec), { cancelled })) {
                 why = r.why ?: Err.note(Err.TorBootstrap, "Tor وصل نشد"); return false
             }
             trace = r.trace ?: Trace.viaSocks(port, 7000)
@@ -336,7 +336,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             notice = listOfNotNull(FenixNet.lastTitle, FenixNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
             stage = "VPN فایرفاکس: اتصال نهایی"
             val r = XrayRunner(ctx, name, port, cfg); xray = r
-            if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 60)) { cancelled }) { why = r.why; return false } // debug5c: no fresh 210 s after the API stage
+            if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 60), { cancelled })) { why = r.why; return false } // debug5c: no fresh 210 s after the API stage
             trace = r.trace; tookMs = System.currentTimeMillis() - t0
             startFenixRenewal() // pass expires under a live tunnel without this (Windows FenixRenewLoop parity)
             return true
@@ -364,7 +364,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                     val old = synchronized(lock) { if (cancelled) return@thread; val o = xray; xray = nr; o }
                     old?.disposeAndWait() // port must be free before replacement binds it
                     if (cancelled) { nr.dispose(); return@thread }
-                    val ok = nr.run(30) { cancelled }
+                    val ok = nr.run(30, { cancelled })
                     failed = !ok
                     if (ok) { trace = nr.trace; State.log("VPN فایرفاکس: بلیت پروکسی نو شد (موتور دوباره اجرا شد)") }
                     else if (!cancelled) State.log("⚠ VPN فایرفاکس: موتور با بلیت تازه بالا نیامد — " + (nr.why ?: "") + "؛ تلاش دوباره ${FenixPlan.RENEW_RETRY_MS / 1000} ثانیهٔ دیگر")
@@ -425,7 +425,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 stage = "$title: ${c.country ?: "??"} (${i + 1}/${attempts.size})"
                 val cfg = WgConfigPlan.xrayConfig(c, port) ?: continue
                 val r = XrayRunner(ctx, name, port, cfg); xray = r
-                if (r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 22)) { cancelled }) {
+                if (r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 22), { cancelled })) {
                     trace = r.trace; tookMs = System.currentTimeMillis() - t0
                     if (i > 0) notice = "$title: کانفیگ اول جواب نداد؛ پشتیبان ${c.country ?: ""} وصل شد"
                     return true
@@ -460,7 +460,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 stage = "هوشمند AI: اتصال نهایی" + if (i > 0) " (پشتیبان ${i + 1})" else ""
                 val r = XrayRunner(ctx, name, port, FreeConfigPlan.engineConfig(ranked.drop(i), port)); xray = r
                 if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec),
-                        ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 30)) { cancelled }) {
+                        ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 30), { cancelled })) {
                     why = r.why; r.disposeAndWait(); xray = null; continue
                 }
                 stage = "هوشمند AI: پروب خروجی نهایی (Muse/Claude/ChatGPT/Gemini)"
@@ -540,7 +540,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             stage = "Ghostunnel: اتصال نهایی"
             val r = XrayRunner(ctx, name, port, cfg); xray = r
             ghostServerId = GhostNet.lastServerId
-            if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt())) { cancelled }) { // debug P1: no fresh 30s past deadline
+            if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt()), { cancelled })) { // debug P1: no fresh 30s past deadline
                 why = r.why
                 // items 5 / 7: the built tunnel carried nothing → not picked again for 10 min (next connect / auto fallback = next server)
                 if (!cancelled) GhostNet.markDead(ghostServerId, "تونل ساخته شد ولی جواب نداد")
@@ -573,7 +573,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val r = XrayRunner(ctx, name, port, cfg); xray = r
             val left = Plan.runDeadlineSec(spec) - ((System.currentTimeMillis() - t0) / 1000).toInt()
             veiloraServerKey = VeiloraNet.lastServerKey
-            if (!r.run(maxOf(left, 30)) { cancelled }) {
+            if (!r.run(maxOf(left, 30), { cancelled })) {
                 why = r.why
                 if (!cancelled) VeiloraNet.markDead(veiloraServerKey, "تونل ساخته شد ولی جواب نداد")
                 return false

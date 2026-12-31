@@ -26,23 +26,23 @@ namespace Rah;
 internal static class WgForms
 {
 	/// <summary>Opens the official-site window; false when WebView2 is not usable here (the caller then opens the user's browser).</summary>
-	internal static bool TryOpenSite(IWin32Window owner, WgConfig.Source s, Action<int, string> imported, Action<string> log)
+	internal static bool TryOpenSite(IWin32Window owner, WgConfig.Source s, Action<int, string> imported, Action<string> log, bool signup = false)
 	{
-		try { OpenSite(owner, s, imported, log); return true; }
+		try { OpenSite(owner, s, imported, log, signup); return true; }
 		catch (Exception ex) when (ex is FileNotFoundException || ex is FileLoadException || ex is DllNotFoundException || ex is BadImageFormatException || ex is TypeLoadException)
 		{ log?.Invoke(s.Title + ": WebView2 در دسترس نیست (" + ex.GetType().Name + ")"); return false; }
 	}
 	[MethodImpl(MethodImplOptions.NoInlining)] // the WebView2 assemblies load here, so a missing one is caught by TryOpenSite
-	static void OpenSite(IWin32Window owner, WgConfig.Source s, Action<int, string> imported, Action<string> log)
+	static void OpenSite(IWin32Window owner, WgConfig.Source s, Action<int, string> imported, Action<string> log, bool signup)
 	{
-		var f = new WgSiteForm(s, imported, log);
+		var f = new WgSiteForm(s, imported, log, signup);
 		f.Show(owner);
 	}
 
 	/// <summary>The user's own browser on the generator page (WebView2 missing / Google-Apple sign-in): a download there cannot be captured automatically.</summary>
-	internal static void OpenInBrowser(WgConfig.Source s)
+	internal static void OpenInBrowser(WgConfig.Source s, bool signup = false)
 	{
-		try { Process.Start(new ProcessStartInfo(s.GeneratorUrl) { UseShellExecute = true }); } catch { }
+		try { Process.Start(new ProcessStartInfo(signup ? WgConfig.WindscribeFree.SignupUrl : s.GeneratorUrl) { UseShellExecute = true }); } catch { }
 	}
 
 }
@@ -52,25 +52,25 @@ internal sealed class WgSiteForm : Form
 {
 	static readonly Dictionary<string, WgSiteForm> open = new();
 	readonly WgConfig.Source src; readonly Action<int, string> imported; readonly Action<string> log;
-	readonly WebView2 web; readonly Label status; readonly Panel banner; readonly Label bannerText; int _added; bool _generatorReached; bool _generatorRedirected;
+	readonly WebView2 web; readonly Label status; readonly Panel banner; readonly Label bannerText; readonly bool signup; int _added; bool _generatorReached; bool _generatorRedirected;
 
-	internal WgSiteForm(WgConfig.Source s, Action<int, string> imported, Action<string> log)
+	internal WgSiteForm(WgConfig.Source s, Action<int, string> imported, Action<string> log, bool signup = false)
 	{
-		src = s; this.imported = imported; this.log = log;
-		if (open.TryGetValue(s.Id, out var old) && !old.IsDisposed)
+		src = s; this.imported = imported; this.log = log; this.signup = signup;
+		if (open.TryGetValue(s.Id + (signup ? ":signup" : ""), out var old) && !old.IsDisposed)
 		{
 			log?.Invoke(s.Title + ": پنجرهٔ سایت رسمی از قبل باز بود؛ همان پنجره جلو آمد (تازه باز نشد) — در سازندهٔ کانفیگ " + WgConfig.CreateDownloadHint);
 			if (old.WindowState == FormWindowState.Minimized) old.WindowState = FormWindowState.Normal; // restore minimized, else Activate looks like nothing happened
 			old.Activate(); Shown += (o, e) => Close(); return;
 		}
-		open[s.Id] = this;
-		Text = "سایت رسمی " + s.Title + " — ورود با حساب خودتان"; ClientSize = new Size(1100, 780); StartPosition = FormStartPosition.CenterScreen;
+		open[s.Id + (signup ? ":signup" : "")] = this;
+		Text = signup ? "ساخت حساب رایگان Windscribe" : "سایت " + s.Title + " — گرفتن کانفیگ"; ClientSize = new Size(1100, 780); StartPosition = FormStartPosition.CenterScreen;
 		RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; BackColor = Theme.Bg; ForeColor = Theme.Fg; Font = Theme.F(9.5f); Icon = (Owner ?? Form.ActiveForm)?.Icon;
-		var steps = new Label { Text = WgConfig.SiteSteps(s), Dock = DockStyle.Top, Height = 112, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(9.5f) };
-		status = new Label { Dock = DockStyle.Fill, Padding = new Padding(12, 6, 12, 4), Font = Theme.F(9.5f, FontStyle.Bold), ForeColor = Theme.Dim, Text = "در حال باز کردن سایت رسمی…" };
-		var ext = new Button { Text = "مرورگر خارجی", Dock = DockStyle.Right, Width = 150, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
+		var steps = new Label { Text = signup ? WgConfig.WindscribeFree.SignupSteps : WgConfig.SiteSteps(s), Dock = DockStyle.Top, Height = 112, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(9.5f) };
+		status = new Label { Dock = DockStyle.Fill, Padding = new Padding(12, 6, 12, 4), Font = Theme.F(9.5f, FontStyle.Bold), ForeColor = Theme.Dim, Text = signup ? "در حال باز کردن صفحهٔ ساخت حساب…" : "در حال باز کردن سایت…" };
+		var ext = new Button { Text = "باز کردن در مرورگر", Dock = DockStyle.Right, Width = 150, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		ext.FlatAppearance.BorderColor = Theme.Line;
-		ext.Click += (o, e) => { WgForms.OpenInBrowser(src); Say("سایت رسمی در مرورگر خارجی باز شد؛ کانفیگ فقط از همین پنجرهٔ داخل برنامه خودش گرفته می‌شود"); };
+		ext.Click += (o, e) => { WgForms.OpenInBrowser(src, signup); Say(signup ? "صفحهٔ ساخت حساب در مرورگر شما باز شد؛ بعد از ساخت حساب به راه برگردید و وارد شوید" : "سایت در مرورگر شما باز شد؛ کانفیگ فقط از همین پنجرهٔ داخل برنامه خودش گرفته می‌شود"); };
 		var bottom = new Panel { Dock = DockStyle.Bottom, Height = 42, BackColor = Theme.Bg };
 		bottom.Controls.Add(status); bottom.Controls.Add(ext);
 		bannerText = new Label { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(10f, FontStyle.Bold), ForeColor = Theme.Fg };
@@ -81,7 +81,7 @@ internal sealed class WgSiteForm : Form
 		web = new WebView2 { Dock = DockStyle.Fill, RightToLeft = RightToLeft.No };
 		Controls.Add(web); Controls.Add(bottom); Controls.Add(banner); Controls.Add(steps);
 		HandleCreated += (o, e) => Theme.TitleBar(Handle);
-		FormClosed += (o, e) => { if (open.TryGetValue(src.Id, out var w) && w == this) open.Remove(src.Id); };
+		FormClosed += (o, e) => { string k = src.Id + (signup ? ":signup" : ""); if (open.TryGetValue(k, out var w) && w == this) open.Remove(k); };
 		Shown += async (o, e) => await StartAsync();
 	}
 
@@ -89,7 +89,7 @@ internal sealed class WgSiteForm : Form
 
 	async Task StartAsync()
 	{
-		log?.Invoke(src.Title + ": پنجرهٔ تازهٔ سایت رسمی باز شد؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint);
+		log?.Invoke(signup ? "Windscribe: صفحهٔ ساخت حساب در سایت Windscribe باز شد؛ رمز فقط همان‌جا زده می‌شود و راه آن را نمی‌بیند" : src.Title + ": پنجرهٔ تازهٔ سایت باز شد؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint);
 		try
 		{
 			Directory.CreateDirectory(WgStore.WebDir(src));
@@ -118,19 +118,21 @@ internal sealed class WgSiteForm : Form
 				string path = Uri.TryCreate(cw.Source ?? "", UriKind.Absolute, out var pu) ? pu.AbsolutePath : "?";
 				log?.Invoke(src.Title + ": ناوبری سایت رسمی تمام شد host=" + host + " path=" + path + " ok=" + e.IsSuccess + (e.IsSuccess ? "" : " (" + e.WebErrorStatus + ")"));
 				if (e.IsSuccess) { MaybeRedirectToGenerator(cw); if (WgConfig.IsGeneratorPage(src, cw.Source ?? "")) _ = cw.ExecuteScriptAsync(WgConfig.WireGuardScrollJs); }
-				Say(e.IsSuccess ? "سایت رسمی باز است؛ بعد از ورود، در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint
-					: "سایت باز نشد (" + e.WebErrorStatus + ")؛ اگر فیلتر است اول RahVPN را با روش دیگری وصل کنید");
+				Say(e.IsSuccess ? signup ? "صفحهٔ ساخت حساب باز است؛ حساب را بسازید، بعد این پنجره را ببندید و در راه وارد شوید"
+					: "سایت باز است؛ بعد از ورود، در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint
+					: "سایت باز نشد (" + e.WebErrorStatus + ")؛ اگر فیلتر است اول راه را با روش دیگری مثل «خودکار» وصل کنید");
 			};
 			cw.DownloadStarting += OnDownload;
 			cw.WebMessageReceived += OnWebMessage;
 			await cw.AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs);
-			cw.Navigate(src.GeneratorUrl);
+			if (signup) cw.Navigate(WgConfig.WindscribeFree.SignupUrl); else cw.Navigate(src.GeneratorUrl);
 		}
 		catch (Exception ex)
 		{
 			// WebView2 runtime missing / failed: the site opens in the user's browser, but a download there cannot be captured automatically (no manual import section)
-			log?.Invoke(src.Title + ": WebView2 باز نشد (" + ex.GetType().Name + ")؛ سایت رسمی در مرورگر باز شد ولی کانفیگ از آن‌جا خودکار گرفته نمی‌شود — WebView2 را نصب/فعال کنید و دوباره از تنظیمات سایت رسمی را باز کنید");
-			WgForms.OpenInBrowser(src);
+			log?.Invoke(signup ? "Windscribe: WebView2 باز نشد (" + ex.GetType().Name + ")؛ صفحهٔ ساخت حساب در مرورگر شما باز شد؛ بعد از ساخت حساب به راه برگردید و وارد شوید"
+				: src.Title + ": WebView2 باز نشد (" + ex.GetType().Name + ")؛ سایت در مرورگر باز شد ولی کانفیگ از آن‌جا خودکار گرفته نمی‌شود — WebView2 را نصب/فعال کنید و دوباره از تنظیمات باز کنید");
+			WgForms.OpenInBrowser(src, signup);
 			Close();
 		}
 	}
@@ -141,7 +143,7 @@ internal sealed class WgSiteForm : Form
 	{
 		string url = cw.Source ?? "";
 		if (WgConfig.IsGeneratorPage(src, url)) { _generatorReached = true; return; }
-		if (_generatorReached || _generatorRedirected || !WgConfig.NeedsGeneratorRedirect(src, url)) return;
+		if (signup || _generatorReached || _generatorRedirected || !WgConfig.NeedsGeneratorRedirect(src, url)) return; // signup never jumps to the paid generator
 		_generatorRedirected = true;
 		string host = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : "?";
 		string path = Uri.TryCreate(url, UriKind.Absolute, out var v) ? v.AbsolutePath : "?";
