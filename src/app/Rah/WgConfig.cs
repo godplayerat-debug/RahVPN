@@ -134,7 +134,7 @@ internal static class WgConfig
 		internal enum Route { OpenOfficialApp, DownloadOfficialApp }
 		internal static Route RouteFor(string installedExe) => string.IsNullOrEmpty(installedExe) ? Route.DownloadOfficialApp : Route.OpenOfficialApp;
 		/// <summary>The free button always opens the in-app login now (installedExe kept for the caller's shape).</summary>
-		internal static string Button(string installedExe) => Rah.WindscribePlan.LoginButton;
+		internal static string Button(string installedExe) => "ورود به Windscribe داخل RahVPN (رایگان)";
 		/// <summary>Where the official Windows app installs (per-machine Program Files, then per-user LocalAppData); empty roots skipped, duplicates removed, order kept.</summary>
 		internal static string[] CandidatePaths(string programFiles, string programFilesX86, string localAppData)
 		{

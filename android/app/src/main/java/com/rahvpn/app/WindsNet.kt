@@ -118,7 +118,7 @@ object WindsNet {
             fail(WindsPlan.LOGIN, msg)
             return WindsPlan.Outcome(WindsPlan.OutcomeKind.Error, code = WindsPlan.LOGIN, message = msg)
         }
-        State.log("Windscribe: ورود انجام شد (حساب ${if (outcome.session.premium) "پولی" else "رایگان"})")
+        State.log("Windscribe: ورود انجام شد (حساب ${if (outcome.session!!.premium) "پولی" else "رایگان"})")
         // First sync right away so Connect is ready; a sync failure keeps the session and
         // surfaces as a warning the refresh row can retry, not as a failed login.
         val syncErr = sync(ctx)
