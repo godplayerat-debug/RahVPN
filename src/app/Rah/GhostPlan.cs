@@ -369,7 +369,7 @@ internal static class GhostPlan
 	// Field 2026-12-30: 0 of 3 servers measured — the probe (1.5 s, through the intermediate) was shorter than the uplink-readiness
 	// probe (2.5 s) that had just barely passed on the same path, plus the extra hop to the server. Probe gets 4 s (same as uplink),
 	// budget 4.5 s, but waiting stops ProbeGraceMs after the first measurement so a dead/slow server cannot hold the connect.
-	internal const int ProbeCount = 6, ProbeTimeoutMs = 2800, ProbeBudgetMs = 3000, ProbeGraceMs = 700;
+	internal const int ProbeCount = 6, ProbeTimeoutMs = 4000, ProbeBudgetMs = 4500, ProbeGraceMs = 1000;
 	/// <summary>Stop waiting for server probes: all measured, or first measurement + grace elapsed, or budget elapsed. firstMs &lt; 0 = none yet.</summary>
 	internal static bool ProbeWaitDone(int measured, int total, long elapsedMs, long firstMs) =>
 		total <= 0 || measured >= total || elapsedMs >= ProbeBudgetMs || (measured > 0 && firstMs >= 0 && elapsedMs - firstMs >= ProbeGraceMs);

@@ -1998,7 +1998,7 @@ internal sealed class MainForm : Form
 				wgCountry.Items.Clear(); wgCountry.Items.AddRange(opts);
 				var co = Methods.Find(opts, WgStore.Country(ws)); wgCountry.SelectedItem = co; wgCountryDesc.Text = co.Hint; optTip.SetToolTip(wgCountryDesc, co.Desc);
 				wgSite.Text = WgConfig.SiteButton(ws); wgSiteDesc.Text = ws.FreeNote; optTip.SetToolTip(wgSiteDesc, WgConfig.SiteSteps(ws));
-				wgImpDesc.Text = WgConfig.ImportSummary(cfgs.Count, cfgs.Select(x => x.Country)) + (WgStore.OvpnCount(s) > 0 ? " + " + WgStore.OvpnCount(s) + " کانفیگ OpenVPN" : ""); wgImpDesc.ForeColor = cfgs.Count == 0 ? Theme.Amber : Theme.Dim;
+				wgImpDesc.Text = WgConfig.ImportSummary(cfgs.Count, cfgs.Select(x => x.Country)) + (WgStore.OvpnCount(ws) > 0 ? " + " + WgStore.OvpnCount(ws) + " کانفیگ OpenVPN" : ""); wgImpDesc.ForeColor = cfgs.Count == 0 ? Theme.Amber : Theme.Dim;
 				wgClear.Text = "حذف همهٔ کانفیگ‌های " + ws.Title; wgClear.Enabled = cfgs.Count > 0 && !busy;
 				wgFreeShown = ws == WgConfig.Source.Windscribe;
 				if (wgFreeShown) { wgFree.Text = WgConfig.WindscribeFree.Button(WgFreeExe()); wgFreeDesc.Text = WgConfig.WindscribeFree.Desc; optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc); wgExt.Text = WgConfig.WindscribeFree.ExtensionButton; wgExtDesc.Text = WgConfig.WindscribeFree.ExtensionDesc; optTip.SetToolTip(wgExtDesc, WgConfig.WindscribeFree.ExtensionDesc); }
