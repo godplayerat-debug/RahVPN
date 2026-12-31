@@ -787,6 +787,25 @@ namespace Rah { static class P {
 			Ok("unlimited scan + connect wait 60 s: both deadlines 60 s", RaceBudget.Of(0, 60).GiveUpAt(Mode.Auto) == S(60) && RaceBudget.Of(0, 60).ConnectDeadline(Mode.Auto) == S(60));
 			Ok("invalid connect wait → the default", ConnectWait.Valid(45) == ConnectWait.Default && ConnectWait.Valid(120) == 120 && RaceBudget.Of(30, 7).ConnectWaitSec == ConnectWait.Default);
 			Ok("attempt cap leaves room after the connect wait (>= 4 min)", RaceBudget.Of(30, 180).AttemptCap(Mode.Direct) >= S(270) && RaceBudget.Of(30, 30).AttemptCap(Mode.Auto) == TimeSpan.FromMinutes(4));
+			// debug5c: Windows Auto/Foreign race ready Fenix/Ghost + always Free (Android parity), absolute deadlines
+			Ok("debug5c auto extras: signed-in fenix/ghost + free, Android wave delays", AutoRace.Extras(true, true, true).SequenceEqual(new[] { ("fenix", 0), ("ghost", 10), ("free", 12) }));
+			Ok("debug5c auto extras: account methods only when signed in; free always; none without xray",
+				AutoRace.Extras(false, false, true).SequenceEqual(new[] { ("free", 12) })
+				&& AutoRace.Extras(true, false, true).Select(x => x.Name).SequenceEqual(new[] { "fenix", "free" })
+				&& AutoRace.Extras(false, true, true).Select(x => x.Name).SequenceEqual(new[] { "ghost", "free" })
+				&& AutoRace.Extras(true, true, false).Count == 0);
+			Ok("debug5c slow extras: Auto/Foreign give up at 150 s absolute (not 90), plain Auto stays 90",
+				RaceBudget.Of(30).GiveUpAt(Mode.Auto, true) == S(150) && RaceBudget.Of(30).GiveUpAt(Mode.Foreign, true) == S(150)
+				&& RaceBudget.Of(30).GiveUpAt(Mode.Auto) == S(90) && RaceBudget.Of(0).GiveUpAt(Mode.Auto, true) == S(150));
+			Ok("debug5c slow extras: a connect wait the user chose still caps; manual modes unchanged",
+				RaceBudget.Of(30, 60).GiveUpAt(Mode.Auto, true) == S(60) && RaceBudget.Of(30).GiveUpAt(Mode.Direct, true) == S(180)
+				&& RaceBudget.Of(30).GiveUpAt(Mode.Ghostunnel, true) == S(210));
+			Ok("debug5c wave delay is absolute from the race start (queued start waits nothing more)",
+				RaceBudget.WaveWaitSec(12, 0) == 12 && RaceBudget.WaveWaitSec(12, 5) == 7 && RaceBudget.WaveWaitSec(12, 12) == 0
+				&& RaceBudget.WaveWaitSec(10, 40) == 0 && RaceBudget.WaveWaitSec(0, 0) == 0);
+			Ok("debug5c final cap: slow API keeps 30 s room, fast API keeps the base, never past the cap",
+				RaceBudget.FinalCapSec(10, 90) == 90 && RaceBudget.FinalCapSec(80, 90) == 110 && RaceBudget.FinalCapSec(140, 90) == 150
+				&& RaceBudget.FinalCapSec(200, 90) == 150);
 		}
 		// ── 0.12.0-conn-time (field log 2026-12-21 14:33): «اسکن کامل تا زمان تعیین‌شده» + ۱۰ ثانیه picked at 6.5 s; connect-time options ──
 		{
@@ -837,6 +856,11 @@ namespace Rah { static class P {
 			Ok("wiring: the race holds the pick (HoldBeforePick → Task.Delay) before «انتخاب:»", eng.Contains("var holdPick = budget.HoldBeforePick(clock.Elapsed);") && eng.Contains("try { await Task.Delay(holdPick, ct); }")
 				&& eng.IndexOf("try { await Task.Delay(holdPick, ct); }", StringComparison.Ordinal) < eng.IndexOf("log.Report($\"انتخاب: {winner.Name}", StringComparison.Ordinal));
 			Ok("wiring: the race budget gets the user's connect wait and scan kind", eng.Contains("new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds, Methods.FullScan)"));
+			Ok("debug5c wiring: Auto/Foreign add the ready extras; deadline counts them; wave delay absolute",
+				eng.Contains("AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn, File.Exists(Paths.Engine(\"xray.exe\")))")
+				&& eng.Contains("budget.GiveUpAt(mode, started.Concat(queued).Any(c => c.Fenix || c.Ghost))")
+				&& eng.Contains("RaceBudget.WaveWaitSec(delay, RaceClock?.Elapsed.TotalSeconds ?? 0)")
+				&& eng.Contains("new Candidate(Mode.Fenix, ub + 3, un + \"-fenix\")"));
 			Ok("wiring: menus label the defaults («پیش‌فرض:»)", mf.Contains("new ToolStripMenuItem(ConnectWait.MenuTitle(o))") && mf.Contains("new ToolStripMenuItem(ScanKind.MenuTitle(f))") && mf.Contains("SettingLabel.Of(ScanLevel.For(o).Title, o == ScanLevel.Default)"));
 			Ok("wiring: settings default to the new defaults and keep a saved value", me.Contains("internal static int ConnectSeconds = ConnectWait.Default;") && me.Contains("internal static bool FullScan = ScanKind.Default;")
 				&& me.Contains("case \"connect.wait\": ConnectSeconds = int.TryParse(v.Trim(), out int cw) ? ConnectWait.Valid(cw) : ConnectWait.Default; break;") && me.Contains("case \"scan.kind\": FullScan = ScanKind.Parse(v); sawFull = FullScan; break;")

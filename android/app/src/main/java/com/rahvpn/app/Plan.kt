@@ -19,10 +19,16 @@ class Opt(val id: String, val title: String, val desc: String)
 
 /** تنظیمات اتصال مستقیم (ByeDPI) — همان شناسه‌ها و متن‌های Methods.cs ویندوز. */
 object Methods {
+    // Windows Methods.DirectModeBranches parity (ids/titles): «direct» (pure) and the free/ghost exits were
+    // missing here, so App.methodOpts validated a saved "direct" against this list and silently reverted it
+    // to "race" on every return; the service log title had the same hole. Routes.EXIT is this same list.
     val BRANCHES = arrayOf(
-        Opt("race", "هر دو هم‌زمان (مسابقه)", "شاخهٔ Psiphon و شاخهٔ NAT64 با هم شروع می‌شوند؛ اولی که واقعاً وصل شد می‌ماند"),
-        Opt("nat64", "فقط NAT64", "بدون سرور: با IPv6 از دروازهٔ عمومی NAT64 خارج می‌شوید (بدون IPv6 اجرا نمی‌شود)"),
-        Opt("psiphon", "فقط Psiphon", "Psiphon از داخل همین راهبرد عبور (و با IPv6 از NAT64) به سرورهایش وصل می‌شود"))
+        Opt("race", "خودکار (پیشنهادی)", "مستقیم بی‌سرور، Psiphon و (با IPv6) NAT64 با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد"),
+        Opt("direct", "مستقیم (بدون سرور)", "فقط اینترنت خود شما با همین راهبرد عبور؛ بدون NAT64 و بدون Psiphon (خروجی ایران)"),
+        Opt("psiphon", "از راه Psiphon (با سرور)", "عبور با همین راهبرد و خروج از سرورهای Psiphon (مستقیم نیست)؛ کشور خروج را پایین‌تر انتخاب کنید"),
+        Opt("nat64", "از راه NAT64 (دروازهٔ عمومی)", "خروج از دروازهٔ عمومی NAT64 (سرور عمومی دیگران؛ مستقیم نیست) — فقط با اینترنت IPv6"),
+        Opt("free", "از راه کانفیگ رایگان (با سرور)", "خروج از سرورهای عمومی «کانفیگ رایگان» که از داخل ByeDPI وصل می‌شوند (مستقیم نیست)؛ کشور در حالت «کانفیگ رایگان»"),
+        Opt("ghost", "از راه Ghostunnel (با سرور)", "خروج از Ghostunnel که از داخل ByeDPI وصل می‌شود (مستقیم نیست)؛ کشور و پروتکل در حالت «Ghostunnel»"))
 
     val DIRECT_STRATEGIES = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "برای هر سایت ترکیب‌ها را یکی‌یکی امتحان می‌کند و راهِ جواب‌داده را به خاطر می‌سپارد"),
@@ -56,11 +62,7 @@ class RouteSection(val key: String, val title: String, val options: Array<Opt>, 
 
 object Routes {
     /** اتصال مستقیم: شناسه‌ها همان شاخه‌های قدیمی (race/psiphon/nat64) تا تنظیمات ذخیره‌شده بماند. */
-    val EXIT = arrayOf(
-        Opt("race", "خودکار (پیشنهادی)", "مستقیم واقعی، Psiphon و (با IPv6) NAT64 هم‌زمان؛ اولی که واقعاً وصل شد می‌ماند"),
-        Opt("direct", "مستقیم (ByeDPI)", "فقط اتصال مستقیم خود شما با شکستن TLS؛ بدون سرور، خروجی ایران"),
-        Opt("psiphon", "Psiphon", "خروج با Psiphon از داخل همین راهبرد عبور؛ کشور خروج را پایین‌تر انتخاب کنید"),
-        Opt("nat64", "NAT64", "بدون سرور: خروج از دروازهٔ عمومی NAT64 (فقط با اینترنت IPv6)"))
+    val EXIT = Methods.BRANCHES   // one list only: UI options == persisted-value validation (Windows DirectModeBranches)
     /** WireGuard / MASQUE / بخش WARP حالت Hybrid: WARP از چه راهی وصل شود. */
     val WARP = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "WARP مستقیم، WARP روی NAT64 (با IPv6) و WARP از داخل Psiphon هم‌زمان؛ اولی که وصل شد می‌ماند"),
@@ -111,7 +113,10 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
     /** WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon. */
     val reverse get() = "--psiphon-reverse" in args.split(" ")
     val pure get() = name.endsWith("-pure")
-    val nat64 get() = kind == Kind.Rah && !psiphon && !pure || kind == Kind.Aether && name.contains("nat64")
+    val freeBranch get() = name == "direct-free"
+    val ghostBranch get() = name == "direct-ghost"
+    // Windows Candidate: Nat64 = !Psiphon && !Pure && !FreeBranch && !GhostBranch (free/ghost exits are not NAT64)
+    val nat64 get() = kind == Kind.Rah && !psiphon && !pure && !freeBranch && !ghostBranch || kind == Kind.Aether && name.contains("nat64")
     /** خروجی غیرایرانی؟ (ویندوز: Psiphon || Nat64؛ روش‌های بدون سرور همیشه؛ gool/mim «WARP روی WARP» خروجی ایران دارند؛ روش‌های ۰٫۱۳ همه خروجی خارجی‌اند) */
     val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> !pure; Kind.Hybrid -> false
         Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora -> true }
@@ -288,6 +293,22 @@ object Plan {
     fun foreignGraceSec(winnerTookMs: Long): Int = (winnerTookMs / 1000.0 * 1.5).coerceIn(5.0, 10.0).toInt()
 
     /**
+     * Windows RaceJudge.PrefersForeign: a foreign exit is preferred in Auto and in Direct with the «خودکار»
+     * (race) exit, where pure/NAT64/Psiphon race together. Android's race only waited in Auto, so in Direct
+     * race the pure (Iran-exit) branch won the instant it connected even with foreign branches still pending.
+     * An explicit single exit (direct/psiphon/nat64/free/ghost) never waits: the user chose that exit.
+     */
+    fun prefersForeign(m: Mode, directBranch: String?): Boolean =
+        m == Mode.Auto || (m == Mode.Direct && (directBranch.isNullOrEmpty() || directBranch == "race"))
+
+    /** Windows BpbWarpScan.NetKey: per-network cache key from the uplink id (letters/digits/'-', max 64). */
+    fun cfNetKey(uplinkId: String?): String =
+        (uplinkId ?: "").filter { it.isLetterOrDigit() || it == '-' }.take(64).ifEmpty { "default" }
+
+    /** Windows direct-pure -cf-cache file: this network's clean Cloudflare IPs, in the branch's id dir. */
+    fun cfCacheFile(idDir: String, uplinkId: String?): String = "$idDir/cf-${cfNetKey(uplinkId)}.txt"
+
+    /**
      * نگهبان قطعی: یک نمونهٔ «موتور مرده» اتصال را نمی‌بندد (واسط Ghost یا پروسهٔ
      * در حال respawn می‌تواند لحظه‌ای مرده دیده شود)؛ فقط وقتی داده هم رد نمی‌شود
      * و دو بررسی پیاپی (هر ۵ ثانیه) هر دو مرده‌اند، قطع می‌شود.
@@ -392,6 +413,16 @@ object Plan {
         if (specs.any { it.kind == Spec.Kind.Fenix || it.kind == Spec.Kind.Ghost || it.kind == Spec.Kind.Veilora }) maxOf(deadline(m), 150) else deadline(m)
 
     /**
+     * debug5c: seconds left for a candidate's final stage inside its absolute budget — the stage
+     * budgets used to restart (Fenix a fresh 210 s after its API, Free/Wg a fresh 30/22 s per
+     * attempt), so one candidate could run far past the race cap. Floor keeps a slow-but-healthy
+     * API stage from squeezing the final tunnel test to nothing (Ghost's rule); cap keeps the
+     * final stage itself bounded. The race deadline still decides the winner.
+     */
+    fun finalStageSec(deadlineSec: Int, elapsedSec: Int, floorSec: Int = 10, capSec: Int = Int.MAX_VALUE): Int =
+        minOf(capSec, maxOf(floorSec, deadlineSec - maxOf(0, elapsedSec)))
+
+    /**
      * [configured] = حالت‌های ۰٫۱۳ حسابی که واقعاً تنظیم شده‌اند (ورود فنیکس/Ghostunnel/Veilora)؛ کانفیگ رایگان همیشه هست؛
      * فقط همان‌ها به مسابقهٔ «خودکار» و «خروجی غیرایرانی» اضافه می‌شوند تا کاربر بدون حساب، واسط Ghostunnel
      * را بیهوده در هر مسابقه راه نیندازد. Tor و Windscribe/Proton فقط حالت مستقیم دارند.
@@ -429,15 +460,24 @@ object Plan {
         if (m == auto || m == Mode.Direct) {
             // Windows RahBranches parity: explicit Direct race/direct includes pure (own exit, no server);
             // Auto keeps legacy nat64+psiphon only. Pure needs no IPv6, so Direct never has zero branches.
-            val sel = if (m == auto) "legacy" else o.directBranch.let { if (it in listOf("race","direct","psiphon","nat64")) it else "race" }
+            val sel = if (m == auto) "legacy" else o.directBranch.let { if (it in listOf("race","direct","psiphon","nat64","free","ghost")) it else "race" }
             fun r(branch: String, port: Int, helperPort: Int) {
                 val ea = "-direct-strategy " + (if (m == auto) "auto" else o.directStrategy)
                 val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region("direct.region") else null
-                l.add(Spec(Spec.Kind.Rah, "direct-$branch", "", port, if (m == auto && branch == "psiphon") 6 else 0, helperPort = helperPort, engineArgs = ea, region = rg))
+                // Windows RahBranches free/ghost: only that branch — rah-outline (ByeDPI bypass) on helperPort,
+                // the free/ghost xray on port dialing through it (upstream spec carries the helper as its uplink).
+                val up = when (branch) {
+                    "free" -> Spec(Spec.Kind.Wg, "direct-free-xray", "", port, helperPort = helperPort, source = WgConfigPlan.Source.Free.id)
+                    "ghost" -> Spec(Spec.Kind.Ghost, "direct-ghost-xray", "", port, helperPort = helperPort)
+                    else -> null
+                }
+                l.add(Spec(Spec.Kind.Rah, "direct-$branch", "", port, if (m == auto && branch == "psiphon") 6 else 0, helperPort = helperPort, engineArgs = ea, region = rg, upstream = up))
             }
             if (sel == "race" || sel == "direct") r("pure", 10856, 10856) // ciadpi روی 10857
             if (v6 && sel in listOf("race","nat64","legacy")) r("nat64", 10850, 10850)
             if (hasPsiphon && sel in listOf("race","psiphon","legacy")) r("psiphon", 10854, 10852)
+            if (sel == "free") r("free", 10858, 10878)   // Windows direct-free ports (xray 10858, rah-outline 10878)
+            if (sel == "ghost") r("ghost", 10859, 10897) // Windows direct-ghost ports (xray 10859, rah-outline 10897)
         }
         if (hasPsiphon) {
             val pr = if (m == Mode.Psiphon && !region.isNullOrEmpty()) " --psiphon-region $region" else ""

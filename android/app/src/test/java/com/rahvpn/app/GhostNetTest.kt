@@ -13,9 +13,11 @@ import org.junit.Test
 class GhostNetTest {
     private class MemStore : KeyValueStore {
         val m = HashMap<String, String>()
+        val corrupt = HashSet<String>() // debug 5b: exists but unreadable (SecureStore decrypt failure)
         override fun put(key: String, value: String) { m[key] = value }
-        override fun get(key: String): String? = m[key]
-        override fun remove(key: String) { m.remove(key) }
+        override fun get(key: String): String? = if (key in corrupt) null else m[key]
+        override fun remove(key: String) { m.remove(key); corrupt.remove(key) }
+        override fun isCorrupt(key: String): Boolean = key in corrupt
     }
 
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
@@ -148,7 +150,26 @@ class GhostNetTest {
         assertFalse(store.m.values.single().contains("password"))
         store.put("ghost.tokens", "garbage{{{")
         assertNull(GhostNet.loadTokens(store))
+        assertTrue(GhostNet.lastStoreError != null)               // debug 5b: corrupt != absent, surfaced
         assertNull(GhostNet.parseStore("""{"refresh":"r"}"""))    // no access token = signed out
+    }
+
+    @Test fun corruptTokenStoreNotOverwritten() {
+        val store = MemStore()
+        store.put("ghost.tokens", "garbage{{{")
+        assertFalse(GhostNet.saveTokens(store, GhostNet.Tokens("acc", "ref", "dev")))
+        assertEquals("garbage{{{", store.m["ghost.tokens"])       // untouched
+        assertTrue(GhostNet.lastStoreError != null)
+        // unreadable (decrypt-failed) value: get() reads null like absent, isCorrupt says otherwise
+        val store2 = MemStore(); store2.m["ghost.tokens"] = "enc:broken"; store2.corrupt.add("ghost.tokens")
+        assertNull(GhostNet.loadTokens(store2)); assertTrue(GhostNet.lastStoreError != null)
+        assertFalse(GhostNet.saveTokens(store2, GhostNet.Tokens("acc", "ref", "dev")))
+        assertEquals("enc:broken", store2.m["ghost.tokens"])
+        // absent store: no error, save works
+        val store3 = MemStore()
+        assertNull(GhostNet.loadTokens(store3)); assertNull(GhostNet.lastStoreError)
+        assertTrue(GhostNet.saveTokens(store3, GhostNet.Tokens("acc", "ref", "dev")))
+        assertNull(GhostNet.lastStoreError)
     }
 
     @Test fun jwtExpiryAndAccessDue() {

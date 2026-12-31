@@ -393,8 +393,15 @@ class MainActivity : Activity() {
         else if (rah) {
             val o = App.methodOpts(this)
             val br = o.directBranch
-            modeNote.text = if (v6) (if (br == "psiphon") "IPv6 دارید؛ Psiphon از داخل راهبرد و دروازهٔ NAT64 وصل می‌شود." else "IPv6 دارید: شاخهٔ NAT64 (خروج از دروازهٔ خارجی، بدون سرور) هم مسابقه می‌دهد.")
-                else (if (br == "nat64") "⚠ اینترنت شما IPv6 ندارد؛ «فقط NAT64» اجرا نمی‌شود. «Psiphon» یا «هر دو» را انتخاب کنید." else "اینترنت شما IPv6 ندارد؛ فقط شاخهٔ Psiphon (از داخل راهبرد عبور) اجرا می‌شود.")
+            // Windows UpdateRegion note per chosen exit (a with-server exit is never called «مستقیم»)
+            modeNote.text = when (br) {
+                "direct" -> "اتصال مستقیم واقعی: فقط اینترنت خود شما با شکستن فیلتر؛ بی‌هیچ سروری."
+                "race" -> "خودکار: مستقیم بی‌سرور، Psiphon و" + (if (v6) " NAT64" else " (با IPv6) NAT64") + " با هم سنجیده می‌شوند؛ خروجی خارجی ترجیح دارد."
+                "psiphon" -> "خروج از سرورهای Psiphon؛ این راه مستقیم نیست. کشور خروج را پایین‌تر انتخاب کنید."
+                "nat64" -> if (!v6) "⚠ اینترنت شما IPv6 ندارد؛ «NAT64» اجرا نمی‌شود. «خودکار» یا راه دیگری را انتخاب کنید." else "خروج از دروازهٔ عمومی NAT64؛ این راه مستقیم نیست."
+                "free" -> "خروج از کانفیگ رایگان از داخل ByeDPI؛ این راه مستقیم نیست."
+                else -> "خروج از Ghostunnel از داخل ByeDPI؛ این راه مستقیم نیست."
+            }
         }
         if (::orb.isInitialized && ::status.isInitialized) render()   // دروازهٔ حساب/کانفیگ با روش تازه
     }

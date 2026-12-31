@@ -573,7 +573,8 @@ internal sealed class Candidate : IDisposable
 			PeerNote = $"{srv.Name} ({srv.Cc}) {srv.Host}:{srv.Port}";
 			Stage = "VPN فایرفاکس: اتصال به " + srv.Name;
 			if (!Spawn(ct)) return false;
-			while (sw.Elapsed.TotalSeconds < 90)
+			double fenixCap = RaceBudget.FinalCapSec(sw.Elapsed.TotalSeconds, 90); // debug5c: slow API stage must not squeeze the final test (Free rule); race deadline still bounds Auto
+			while (sw.Elapsed.TotalSeconds < fenixCap)
 			{
 				await Task.Delay(700, ct);
 				if (proc.Exited) { Why = $"[{Err.EngineExited}] xray (VPN فایرفاکس) بسته شد (لاگ aether-{Name}.log)"; return false; }
@@ -673,8 +674,7 @@ internal sealed class Candidate : IDisposable
 			ups.Add(new Candidate(un + "-wg", "--wg", ub, 0));
 			if (File.Exists(ps)) ups.Add(new Candidate(un + "-psiphon", $"--psiphon-only --psiphon-bin \"{ps}\"", ub + 1, 0));
 			if (File.Exists(Paths.Engine("xray.exe"))) ups.Add(new Candidate(true, un + "-free", ub + 2));
-			if (FenixNet.SignedIn) ups.Add(UplinkPortBase > 0
-				? new Candidate(Mode.Fenix, ub + 3, un + "-fenix") : new Candidate(Mode.Fenix));
+			if (FenixNet.SignedIn) ups.Add(new Candidate(Mode.Fenix, ub + 3, un + "-fenix")); // debug5c: own port/name always (Android GHOST_FENIX_PORT) — the Auto Fenix candidate may race beside it
 			Stage = ghostDirect ? "Ghostunnel: واسط برای API (تونل REALITY مستقیم)" : "Ghostunnel: اتصال واسط";
 			FreeLog?.Report((ghostDirect ? "Ghostunnel: REALITY مستقیم — واسط‌ها فقط برای API شروع شدند (" : "Ghostunnel: واسط‌ها شروع شدند (") + string.Join("، ", ups.Select(u => u.Name)) + ")");
 			using var upCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -682,9 +682,12 @@ internal sealed class Candidate : IDisposable
 			Candidate winner = null;
 			while (tasks.Count > 0 && sw.Elapsed.TotalSeconds < 150)
 			{
-				var done = await Task.WhenAny(tasks);
-				tasks.Remove(done);
-				var (up, ok) = await done;
+				// debug5c: the uplink stage ends at its absolute second even if every uplink hangs
+				// (WhenAny alone waited for the slowest uplink's own fresh budget)
+				var done = await Task.WhenAny(tasks.Cast<Task>().Append(Task.Delay(TimeSpan.FromSeconds(Math.Max(0, 150 - sw.Elapsed.TotalSeconds)), ct)));
+				if (done is not Task<(Candidate, bool)> dt) break;
+				tasks.Remove(dt);
+				var (up, ok) = await dt;
 				if (ok && up.Trace != null && !string.Equals(up.Trace.Loc, "IR", StringComparison.OrdinalIgnoreCase)) { winner = up; break; }
 				FreeLog?.Report("Ghostunnel: واسط " + up.Name + " جواب نداد" + (up.Why != null ? " — " + up.Why : ""));
 			}
@@ -996,13 +999,13 @@ internal sealed class Candidate : IDisposable
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
 		bool hasPs = File.Exists(ps);
 		var l = new List<Candidate>();
-		// 0.13.0: Tor / «VPN فایرفاکس» — one manual method each (never in Auto / Foreign)
+		// 0.13.0: Tor manual-only; Fenix/Ghost manual + Auto/Foreign when signed in (debug5c, Android parity)
 		if (m == Mode.Tor) { l.Add(new Candidate(Mode.Tor)); return l; }
 		if (m == Mode.Fenix) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Fenix)); return l; }
 		if (m == Mode.Ghostunnel) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Ghostunnel)); return l; }
 		if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(m)); return l; } // batch 2: Windscribe / Proton (manual only, like Android)
 		if (m == Mode.Veilora) { if (VeiloraFeature.Enabled && File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(Mode.Veilora)); return l; } // Veilora (manual only; deferred = no candidate, cannot connect)
-		// 0.12.0-free-configs: «کانفیگ رایگان» is one manual method (never in Auto / Foreign)
+		// 0.12.0-free-configs: «کانفیگ رایگان» manual + always in Auto/Foreign (debug5c, Android parity)
 		if (m == Mode.Free)
 		{
 			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true));
@@ -1074,13 +1077,32 @@ internal sealed class Candidate : IDisposable
 				A(new[] { auto, Mode.Psiphon }, it.Name, $"--psiphon-only --psiphon-bin \"{ps}\"" + (it.Region != null ? " --psiphon-region " + it.Region : ""), it.Port, 0);
 			A(new[] { auto, Mode.Psiphon }, "psiphon-cdn", $"--psiphon-only --psiphon-mode cdn {pb}", 10820, 0); // فقط meek پشت CDN
 		}
+		// debug5c (Android Plan.specs parity): ready Fenix/Ghost + always Free also race in Auto/Foreign
+		// (AutoRace.Extras: account methods only when signed in, wave delays Ghost +10 / Free +12).
+		// Ghost's own Fenix uplink keeps its separate port/name (ghost-up-fenix, RunGhostCoreAsync),
+		// so it never collides with the Auto Fenix candidate; Free's scan ports are its own too.
+		if (m == auto || m == fo)
+			foreach (var (name, d) in AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn, File.Exists(Paths.Engine("xray.exe"))))
+			{
+				var c = name == "fenix" ? new Candidate(Mode.Fenix) : name == "ghost" ? new Candidate(Mode.Ghostunnel) : new Candidate(true);
+				c.StartAfter(d); l.Add(c);
+			}
 		return l;
 	}
 
+	/// <summary>debug5c: wave delay counted from the race start (RaceBudget.WaveWaitSec), not restarted
+	/// when a queued candidate finally starts; no race clock (browser/manual) = the plain delay.</summary>
+	async Task WaveDelayAsync(CancellationToken ct)
+	{
+		double wait = RaceBudget.WaveWaitSec(delay, RaceClock?.Elapsed.TotalSeconds ?? 0);
+		if (wait > 0) await Task.Delay(TimeSpan.FromSeconds(wait), ct);
+		Stage = null;
+	}
 	/// <summary>اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند.</summary>
 	internal async Task<bool> RunAsync(CancellationToken ct)
 	{
 		if (Outline) return await RunRahAsync(ct);
+		if (Free || Tor || Fenix || Ghost || Veil || Wg != null) { try { await WaveDelayAsync(ct); } catch (OperationCanceledException) { return false; } } // debug5c: Auto wave delays (Ghost +10, Free +12)
 		if (Free) return await RunFreeAsync(ct);
 		if (Tor) return await RunTorAsync(ct);
 		if (Fenix) return await RunFenixAsync(ct);
@@ -1092,7 +1114,7 @@ internal sealed class Candidate : IDisposable
 		{
 			// 0.12.0-throttle: a delayed fallback (WireGuard on NAT64 for MASQUE on NAT64) counts its delay from the end of its primaries' scans
 			if (FallbackNote != null && Primaries != null) { await WaitFallbackAsync(ct); Stage = null; sw.Restart(); }
-			else if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); } // زمان اتصال (Took) بدون انتظار صف
+			else if (delay > 0) { await WaveDelayAsync(ct); sw.Restart(); } // debug5c: wave second is absolute from the race start; Took excludes the queue wait
 			// 0.12.0-free-route: «WARP از داخل کانفیگ رایگان» — PrepareWarpscoutAsync picks and connects the free config first (PrepareFreeAsync)
 			if (FreeUp != null) { await PrepareFreeAsync(ct); if (freeFailed) { Why = FreeUp.Why ?? $"[{Err.RaceFailed}] کانفیگ رایگان وصل نشد"; return false; } sw.Restart(); }
 			if (GhostUp != null) { await PrepareGhostAsync(ct); if (ghostFailed) { Why = GhostUp.Why ?? $"[{Err.RaceFailed}] Ghostunnel وصل نشد"; return false; } sw.Restart(); }
@@ -1354,7 +1376,7 @@ internal sealed class Candidate : IDisposable
 		try
 		{
 			// 0.11.6: موج شروع (StartPlan) — جستجوی راهبرد مستقیم سنگین است و دیرتر شروع می‌شود
-			if (delay > 0) { await Task.Delay(delay * 1000, ct); Stage = null; sw.Restart(); }
+			if (delay > 0) { await WaveDelayAsync(ct); sw.Restart(); } // debug5c: absolute wave second
 			// 0.12.0-throttle: the ByeDPI strategy search probes hard; it starts when the endpoint scans are done (at most ScanGate.QuietMaxMs later)
 			if (!Hybrid && Gate != null) { Stage = "منتظر پایان اسکن نشانی‌ها"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct); Stage = null; sw.Restart(); }
 			lock (pl)
@@ -1988,7 +2010,7 @@ internal sealed class Tunnel : IDisposable
 		var started = new List<Candidate>(all); // 0.13.0-test2: + queued methods started later (cleanup covers every started one)
 		var pending = tasks.Keys.ToList();
 		Candidate winner = null;
-		TimeSpan deadline = budget.GiveUpAt(mode), selectBy = budget.ConnectDeadline(mode); bool overNoted = false;
+		TimeSpan deadline = budget.GiveUpAt(mode, started.Concat(queued).Any(c => c.Fenix || c.Ghost)), selectBy = budget.ConnectDeadline(mode); bool overNoted = false; // debug5c: ready Fenix/Ghost in Auto/Foreign → 150 s absolute (Android raceDeadline)
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero;
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»

@@ -117,6 +117,10 @@ object GhostNet {
     @Volatile var lastPeerExclude: String? = null
         private set
 
+    /** Debug 5b: corrupt/unreadable token store is not "signed out" (Windows LastStoreError parity). */
+    @Volatile var lastStoreError: String? = null
+        private set
+
     private val lock = Any()
     private fun nowSec() = System.currentTimeMillis() / 1000
     private fun fail(code: String, detail: String? = null): String {
@@ -133,16 +137,33 @@ object GhostNet {
     fun signedIn(ctx: Context): Boolean = loadTokens(SecureStore(ctx)) != null
 
     fun signOut(ctx: Context) {
-        synchronized(lock) { SecureStore(ctx).remove(KEY_TOKENS) }
+        synchronized(lock) { SecureStore(ctx).remove(KEY_TOKENS) } // explicit sign-out also recovers a corrupt store
+        lastStoreError = null
         lastQuota = null; lastQuotaValues = null; App.prefs(ctx).edit().remove(KEY_QUOTA).apply()
     }
 
     class Tokens(val access: String, val refresh: String?, val device: String?)
 
-    fun loadTokens(store: KeyValueStore): Tokens? =
-        try { parseStore(store.get(KEY_TOKENS)) } catch (_: Exception) { null }
+    fun loadTokens(store: KeyValueStore): Tokens? {
+        return try {
+            val raw = store.get(KEY_TOKENS)
+            val t = parseStore(raw)
+            lastStoreError = if (store.isCorrupt(KEY_TOKENS) || (raw != null && t == null))
+                "ذخیره‌گاه توکن Ghostunnel خوانا نیست؛ دست نخورد" else null // debug 5b: corrupt != absent
+            t
+        } catch (e: Exception) {
+            lastStoreError = "ذخیره‌گاه توکن Ghostunnel خوانا نیست (" + e.javaClass.simpleName + ")؛ دست نخورد"
+            null
+        }
+    }
 
-    fun saveTokens(store: KeyValueStore, t: Tokens) = store.put(KEY_TOKENS, storeText(t))
+    /** Debug 5b: false = existing store is corrupt/unreadable and was left untouched (never overwritten). */
+    fun saveTokens(store: KeyValueStore, t: Tokens): Boolean {
+        loadTokens(store) // re-check the on-disk store
+        if (lastStoreError != null) return false // debug 5b: corrupt ghost store kept untouched
+        store.put(KEY_TOKENS, storeText(t))
+        return true
+    }
 
     fun storeText(t: Tokens): String =
         "{\"access\":" + j(t.access) + ",\"refresh\":" + j(t.refresh) + ",\"device\":" + j(t.device) + "}"
@@ -193,7 +214,9 @@ object GhostNet {
             if (d.status != 201 && d.status != 200)
                 return fail(statusError(d.status, apiCode(d.body)),
                     "ثبت دستگاه Ghostunnel انجام نشد (HTTP " + d.status + ")")
-            synchronized(lock) { saveTokens(SecureStore(ctx), withDevice) }
+            val saved = synchronized(lock) { saveTokens(SecureStore(ctx), withDevice) }
+            if (!saved) return fail(LOGIN_NEEDED, (lastStoreError ?: "ذخیره‌گاه توکن Ghostunnel خوانا نیست") +
+                " — اول از حساب Ghostunnel «خروج» بزنید تا ذخیره‌گاه خراب پاک شود، بعد دوباره وارد شوید")
             lastErrorCode = null; lastError = null
             null
         } catch (e: Exception) {

@@ -1167,6 +1167,27 @@ namespace Rah
 					&& zzp1wgs.Contains("LastStoreError") && zzp1wgs.Contains("if (LastStoreError != null) return -2;")
 					&& zzp1meth.Contains("LastSettingsError") && zzp1meth.Contains("internal static bool Save()"));
 			}
+			{ // debug 5b wiring asserts: corrupt stores (fenix/ghost/browser/wg) + browser overall deadline
+				string zz5bf = Src(root, "src/app/Rah/FenixNet.cs"), zz5bg = Src(root, "src/app/Rah/GhostNet.cs"),
+					zz5bb = Src(root, "src/app/Rah/BrowserStore.cs"), zz5bw = Src(root, "src/app/Rah/WgStore.cs"),
+					zz5bbf = Src(root, "src/app/Rah/BrowserForms.cs");
+				Ok("5b: fenix/ghost corrupt store not overwritten, surfaced, sign-out recovers",
+					zz5bf.Contains("if (LastStoreError != null) return false; // debug 5b: corrupt fenix store kept untouched")
+					&& zz5bf.Contains("acc.List.Count == 0 ? \"ذخیره‌گاه حساب‌های فایرفاکس خوانا نیست")
+					&& zz5bf.Contains("if (!Save(acc)) return LastStoreError")
+					&& zz5bg.Contains("if (LastStoreError != null) return false; // debug 5b: corrupt ghost store kept untouched")
+					&& zz5bg.Contains("t == null ? \"ذخیره‌گاه توکن Ghostunnel خوانا نیست")
+					&& zz5bg.Contains("if (!Save(dev)) return LastStoreError"));
+				Ok("5b: browser/wg corrupt store not rewritten away",
+					zz5bb.Contains("if (BrowserPlan.StoreWriteBlocked(problems)) // debug 5b: corrupt store is not absent")
+					&& zz5bb.Contains("if (BrowserPlan.StoreWriteBlocked(problems)) // debug 5b: deleting would rewrite")
+					&& zz5bw.Contains("if (l.Count == 0) { cache.Remove(s.Id); LastStoreError = s.Id + \": corrupt\";"));
+				Ok("5b: browser leak stage shares the 240s open deadline",
+					zz5bbf.Contains("var leak = await LeakTestAsync(facts, openSw); // debug 5b")
+					&& zz5bbf.Contains("int Cap(int ms) => (int)BrowserPlan.OpenStageTimeoutMs(openSw.ElapsedMilliseconds, ms); // debug 5b")
+					&& zz5bbf.Contains("NavigateAndWait(dead.CoreWebView2, \"https://www.cloudflare.com/cdn-cgi/trace\", Cap(12000))")
+					&& zz5bbf.Contains("NavigateAndWait(cw, \"https://www.cloudflare.com/cdn-cgi/trace\", Cap(30000))"));
+			}
 			Console.WriteLine(fail == 0 ? "ALL OK" : $"{fail} FAILED");
 			return fail == 0 ? 0 : 1;
 		}

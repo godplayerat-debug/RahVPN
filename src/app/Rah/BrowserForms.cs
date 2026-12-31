@@ -257,6 +257,7 @@ internal sealed class BrowserWindowForm : Form
 
 	async Task StartAsync()
 	{
+		var openSw = System.Diagnostics.Stopwatch.StartNew(); // debug 5b: ONE 240s deadline for engine + leak gate
 		try
 		{
 			port = BrowserStore.AllocatePort(OpenWindows.Values.Select(f => f.port).ToList());
@@ -267,10 +268,9 @@ internal sealed class BrowserWindowForm : Form
 			if (engine == null) { Say("روش قفل‌شدهٔ این مرورگر شناخته‌شده نیست؛ باز نمی‌شود", true); return; }
 			Say("روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» در حال بالا آمدن است؛ مرورگر هنوز ساخته نشده…");
 			var runTask = Task.Run(() => engine.RunAsync(cts.Token));
-			var openSw = System.Diagnostics.Stopwatch.StartNew(); // overall open deadline: hung engine must not hold the browser forever
 			while (!runTask.IsCompleted && !closing)
 			{
-				if (openSw.Elapsed.TotalSeconds > BrowserPlan.OpenDeadlineSec) { try { cts.Cancel(); } catch { } break; }
+				if (BrowserPlan.OpenStageTimeoutMs(openSw.ElapsedMilliseconds, 1) == 0) { try { cts.Cancel(); } catch { } break; }
 				if (engine.Stage != null) status.Text = engine.Stage + "…";
 				await Task.Delay(500);
 			}
@@ -293,8 +293,10 @@ internal sealed class BrowserWindowForm : Form
 			var verdict = BrowserPlan.JudgeOpen(profile, facts);
 			if (!verdict.Allowed) { Say(verdict.ReasonFa, true); ShutdownEngine(); return; }
 			Say("خروجی روش ثابت شد (" + facts.ExitCountry + ")؛ آزمون نشت داخل مرورگر…");
-			var leak = await LeakTestAsync(facts);
+			var leak = await LeakTestAsync(facts, openSw); // debug 5b: leak stage shares the same deadline, no fresh budget
 			if (closing) return;
+			if (BrowserPlan.OpenStageTimeoutMs(openSw.ElapsedMilliseconds, 1) == 0)
+			{ Say($"مرورگر در {BrowserPlan.OpenDeadlineSec} ثانیه (موتور + آزمون نشت) آماده نشد — باز نشد", true); ShutdownEngine(); return; }
 			var leakVerdict = BrowserPlan.JudgeLeakTest(profile, leak);
 			if (!leakVerdict.Allowed)
 			{
@@ -337,8 +339,12 @@ internal sealed class BrowserWindowForm : Form
 	/// <summary>Runtime leak self-test in the real WebView2: (1) a dead-proxy environment must fail to load the
 	/// trace page (no direct fallback, local DNS killed by host-resolver-rules), (2) the live environment must
 	/// load it through the profile proxy and show the method exit, (3) WebRTC candidates must expose nothing.</summary>
-	async Task<BrowserPlan.BrowserLeakFacts> LeakTestAsync(BrowserFacts facts)
+	async Task<BrowserPlan.BrowserLeakFacts> LeakTestAsync(BrowserFacts facts, System.Diagnostics.Stopwatch openSw)
 	{
+		int Cap(int ms) => (int)BrowserPlan.OpenStageTimeoutMs(openSw.ElapsedMilliseconds, ms); // debug 5b
+		async Task<T> Within<T>(Task<T> t, int ms)
+		{ var done = await Task.WhenAny(t, Task.Delay(Math.Max(1, Cap(ms)))); return done == t ? await t : default(T); }
+
 		var leak = new BrowserPlan.BrowserLeakFacts { BaselineIp = baselineIp };
 		string identity = BrowserStore.IdentityPath(profile);
 		Directory.CreateDirectory(identity);
@@ -348,11 +354,13 @@ internal sealed class BrowserWindowForm : Form
 		using (var dead = new WebView2 { Bounds = new Rectangle(0, 76, 10, 10), Visible = false })
 		{
 			Controls.Add(dead);
-			var deadEnv = await CoreWebView2Environment.CreateAsync(null,
+			var deadEnv = await Within(CoreWebView2Environment.CreateAsync(null,
 				Path.Combine(identity, "leaktest"),
-				new CoreWebView2EnvironmentOptions(BrowserPlan.WebView2Args(deadPort)));
-			await dead.EnsureCoreWebView2Async(deadEnv);
-			bool? ok = await NavigateAndWait(dead.CoreWebView2, "https://www.cloudflare.com/cdn-cgi/trace", 12000);
+				new CoreWebView2EnvironmentOptions(BrowserPlan.WebView2Args(deadPort))), 30000);
+			if (deadEnv == null) { Controls.Remove(dead); return leak; } // deadline spent: leak gate unproven, stays closed
+			if (!await Within((async () => { await dead.EnsureCoreWebView2Async(deadEnv); return true; })(), 30000))
+			{ Controls.Remove(dead); return leak; }
+			bool? ok = Cap(12000) == 0 ? null : await NavigateAndWait(dead.CoreWebView2, "https://www.cloudflare.com/cdn-cgi/trace", Cap(12000));
 			leak.DeadProxyFailed = ok != true;
 			Controls.Remove(dead);
 		}
@@ -364,17 +372,18 @@ internal sealed class BrowserWindowForm : Form
 			Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
 			RightToLeft = RightToLeft.No };
 		Controls.Add(web);
-		var env = await CoreWebView2Environment.CreateAsync(null, identity,
+		var env = await Within(CoreWebView2Environment.CreateAsync(null, identity,
 			new CoreWebView2EnvironmentOptions(BrowserPlan.WebView2Args(port))
-			{ Language = fp.Language.Split(',')[0].Trim() });
-		await web.EnsureCoreWebView2Async(env);
+			{ Language = fp.Language.Split(',')[0].Trim() }), 30000);
+		if (env == null) return leak;
+		if (!await Within((async () => { await web.EnsureCoreWebView2Async(env); return true; })(), 30000)) return leak;
 		var cw = web.CoreWebView2;
 		cw.Settings.UserAgent = fp.UserAgent;
 		cw.Settings.AreDevToolsEnabled = false;
 		cw.Settings.IsStatusBarEnabled = false;
 		cw.Settings.IsPasswordAutosaveEnabled = true;   // this profile's own login memory
 		cw.Settings.IsGeneralAutofillEnabled = true;
-		await cw.AddScriptToExecuteOnDocumentCreatedAsync(BrowserPlan.NavigatorScript(fp));
+		if (await Within(cw.AddScriptToExecuteOnDocumentCreatedAsync(BrowserPlan.NavigatorScript(fp)), 10000) == null && Cap(1) == 0) return leak;
 		cw.NavigationStarting += OnNavigationStarting;
 		cw.NewWindowRequested += OnNewWindowRequested;
 		cw.PermissionRequested += (s, e) => e.State = CoreWebView2PermissionState.Deny;
@@ -382,10 +391,10 @@ internal sealed class BrowserWindowForm : Form
 		cw.ProcessFailed += (s, e) => FailClosed("موتور مرورگر از کار افتاد؛ مرورگر بسته شد تا داده‌ای مستقیم نرود");
 		cw.SourceChanged += (s, e) => { if (healthy) address.Text = cw.Source; };
 
-		bool? liveOk = await NavigateAndWait(cw, "https://www.cloudflare.com/cdn-cgi/trace", 30000);
+		bool? liveOk = Cap(30000) == 0 ? null : await NavigateAndWait(cw, "https://www.cloudflare.com/cdn-cgi/trace", Cap(30000));
 		if (liveOk == true)
 		{
-			string body = await cw.ExecuteScriptAsync("document.body ? document.body.innerText : ''");
+			string body = await Within(cw.ExecuteScriptAsync("document.body ? document.body.innerText : ''"), 10000);
 			var t = Trace.Parse(Unquote(body));
 			leak.LiveExitIp = t?.Ip; leak.LiveExitCountry = t?.Loc;
 		}
@@ -393,16 +402,16 @@ internal sealed class BrowserWindowForm : Form
 		string tz = BrowserPlan.TimezoneFor(leak.LiveExitCountry);
 		if (tz != null)
 		{
-			try { await cw.CallDevToolsProtocolMethodAsync("Emulation.setTimezoneOverride",
-				"{\"timezoneId\":\"" + tz + "\"}"); }
+			try { await Within(cw.CallDevToolsProtocolMethodAsync("Emulation.setTimezoneOverride",
+				"{\"timezoneId\":\"" + tz + "\"}"), 10000); }
 			catch { }
 		}
 		// (3) WebRTC candidates on the https trace page
-		await cw.ExecuteScriptAsync(BrowserPlan.WebRtcProbeScript);
-		for (int i = 0; i < 24 && !closing; i++)
+		await Within(cw.ExecuteScriptAsync(BrowserPlan.WebRtcProbeScript), 10000);
+		for (int i = 0; i < 24 && !closing && Cap(1) > 0; i++)
 		{
-			await Task.Delay(500);
-			string r = Unquote(await cw.ExecuteScriptAsync("window.__rahLeak || ''"));
+			await Task.Delay(Math.Max(1, Cap(500)));
+			string r = Unquote(await Within(cw.ExecuteScriptAsync("window.__rahLeak || ''"), 5000));
 			if (string.IsNullOrEmpty(r)) continue;
 			leak.WebRtcChecked = true;
 			leak.WebRtcCandidates = r.Trim('[', ']')

@@ -98,12 +98,18 @@ object WgStore {
 
     // ── store-level core (also what the unit tests drive with an in-memory fake) ──
     fun saveImports(store: KeyValueStore, source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>): Int {
+        // debug 5b: corrupt/unreadable store is not absent; a replace must not erase it on a read error
+        if (store.isCorrupt(key(source)) || decodeImportsOrNull(store.get(key(source))) == null) {
+            lastStoreError = "ذخیره‌گاه کانفیگ خوانا نیست؛ دست نخورد"; return -2
+        }
+        lastStoreError = null
         val usable = usableImports(source, imports)
         if (usable.isEmpty()) store.remove(key(source)) else store.put(key(source), encodeImports(usable))
         return usable.size
     }
 
     fun addImports(store: KeyValueStore, source: WgConfigPlan.Source, imports: List<WgConfigPlan.Import>): Int {
+        if (store.isCorrupt(key(source))) { lastStoreError = "ذخیره‌گاه کانفیگ خوانا نیست؛ دست نخورد"; return -2 } // debug 5b
         val old = decodeImportsOrNull(store.get(key(source)))
         if (old == null) { lastStoreError = "ذخیره‌گاه کانفیگ خوانا نیست؛ دست نخورد"; return -2 } // never merge-over a corrupt store
         lastStoreError = null
@@ -112,8 +118,13 @@ object WgStore {
         return merged.size
     }
 
-    fun configs(store: KeyValueStore, source: WgConfigPlan.Source): List<WgConfigPlan.Config> =
-        WgConfigPlan.parseAll(decodeImports(store.get(key(source))), source)
+    fun configs(store: KeyValueStore, source: WgConfigPlan.Source): List<WgConfigPlan.Config> {
+        val raw = store.get(key(source))
+        val decoded = decodeImportsOrNull(raw)
+        lastStoreError = if (store.isCorrupt(key(source)) || decoded == null)
+            "ذخیره‌گاه کانفیگ خوانا نیست؛ دست نخورد" else null // debug 5b: surface, corrupt != absent
+        return WgConfigPlan.parseAll(decoded ?: emptyList(), source)
+    }
 
     fun picked(store: KeyValueStore, source: WgConfigPlan.Source, pick: String?, nowSec: Long): WgConfigPlan.Config? =
         WgConfigPlan.pick(configs(store, source), pick, nowSec = nowSec)

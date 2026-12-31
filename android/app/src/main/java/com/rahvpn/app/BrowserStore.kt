@@ -56,7 +56,10 @@ object BrowserStore {
 
     /** Create a profile: fresh random id + fingerprint seed, method/country locked from now on. */
     fun create(ctx: Context, name: String, method: String, country: String): Pair<BrowserProfile?, String> {
-        val (list, _) = load(ctx)
+        val (list, problems) = load(ctx)
+        if (BrowserPlan.storeWriteBlocked(problems)) // debug 5b: corrupt store is not absent; never rewrite it away
+            return null to (problems.joinToString("\n") +
+                "\nساخت مرورگر تازه تا روشن شدن ذخیره‌گاه پروفایل‌ها انجام نمی‌شود (فایل دست نخورد)")
         val now = System.currentTimeMillis() / 1000
         repeat(8) {
             val (p, why) = BrowserPlan.tryCreate(hex(8), name, method, country, hex(16), now)
@@ -77,7 +80,10 @@ object BrowserStore {
      * (BrowserPlan.deleteSteps order); a directory that cannot be deleted is reported, not hidden.
      */
     fun delete(ctx: Context, p: BrowserProfile): Pair<Boolean, String> {
-        val (list, _) = load(ctx)
+        val (list, problems) = load(ctx)
+        if (BrowserPlan.storeWriteBlocked(problems)) // debug 5b: deleting would rewrite away the corrupt lines too
+            return false to (problems.joinToString("\n") +
+                "\nحذف تا روشن شدن ذخیره‌گاه پروفایل‌ها انجام نمی‌شود (فایل دست نخورد)")
         try {
             save(ctx, list.filter { it.id != p.id })
         } catch (e: Exception) {

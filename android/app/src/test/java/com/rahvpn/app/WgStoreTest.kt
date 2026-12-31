@@ -9,9 +9,11 @@ import org.junit.Test
 class WgStoreTest {
     private class MemStore : KeyValueStore {
         val m = HashMap<String, String>()
+        val corrupt = HashSet<String>() // debug 5b: exists but unreadable (SecureStore decrypt failure)
         override fun put(key: String, value: String) { m[key] = value }
-        override fun get(key: String): String? = m[key]
-        override fun remove(key: String) { m.remove(key) }
+        override fun get(key: String): String? = if (key in corrupt) null else m[key]
+        override fun remove(key: String) { m.remove(key); corrupt.remove(key) }
+        override fun isCorrupt(key: String): Boolean = key in corrupt
     }
 
     // Format-valid fake keys, never real (same convention as WgConfigPlanTest).
@@ -164,5 +166,20 @@ class WgStoreTest {
         assertTrue(WgStore.lastStoreError != null)
         assertEquals(emptyList<WgConfigPlan.Import>(), WgStore.decodeImportsOrNull(null))
         assertEquals(emptyList<WgConfigPlan.Import>(), WgStore.decodeImportsOrNull(""))
+    }
+
+    @Test fun unreadableStoreNotOverwrittenBySaveOrAdd() {
+        // debug 5b: SecureStore decrypt failure reads null like absent, but isCorrupt says otherwise
+        val store = MemStore(); val src = WgConfigPlan.Source.Proton
+        store.m["wg.proton.imports"] = "enc:broken"; store.corrupt.add("wg.proton.imports")
+        assertEquals(-2, WgStore.addImports(store, src, listOf(WgConfigPlan.Import(deConf, "de.conf", "DE", 100, 0))))
+        assertEquals("enc:broken", store.m["wg.proton.imports"])
+        assertEquals(-2, WgStore.saveImports(store, src, listOf(WgConfigPlan.Import(deConf, "de.conf", "DE", 100, 0))))
+        assertEquals("enc:broken", store.m["wg.proton.imports"]) // replace must not erase it either
+        assertTrue(WgStore.configs(store, src).isEmpty()); assertTrue(WgStore.lastStoreError != null)
+        // corrupt blob (readable but malformed): saveImports replace is blocked too
+        val store2 = MemStore(); store2.put("wg.proton.imports", "RAHWG1\nnot-a-count\n")
+        assertEquals(-2, WgStore.saveImports(store2, src, listOf(WgConfigPlan.Import(deConf, "de.conf", "DE", 100, 0))))
+        assertEquals("RAHWG1\nnot-a-count\n", store2.get("wg.proton.imports"))
     }
 }

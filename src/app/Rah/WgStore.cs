@@ -40,9 +40,12 @@ internal static class WgStore
 			lock (fileLock)
 			{
 				var f = new FileInfo(FileOf(s));
-				if (!f.Exists) { cache.Remove(s.Id); return new List<WgConfig.Import>(); }
+				if (!f.Exists) { cache.Remove(s.Id); LastStoreError = null; return new List<WgConfig.Import>(); }
 				if (cache.TryGetValue(s.Id, out var c) && c.At == f.LastWriteTimeUtc && c.Len == f.Length) return c.Imports.ToList();
 				var l = WgConfig.DecodeImports(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(f.FullName), Entropy, DataProtectionScope.CurrentUser)));
+				// debug 5b: SaveImports deletes the file when empty, so an existing file decoding to zero is corrupt, not absent
+				if (l.Count == 0) { cache.Remove(s.Id); LastStoreError = s.Id + ": corrupt"; return new List<WgConfig.Import>(); }
+				LastStoreError = null;
 				f.Refresh(); cache[s.Id] = (f.LastWriteTimeUtc, f.Length, l);
 				return l.ToList();
 			}

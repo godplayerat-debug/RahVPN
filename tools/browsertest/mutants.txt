@@ -31,3 +31,5 @@ leak-webrtc-unchecked ||| if (!f.WebRtcChecked) ||| if (false)
 leak-webrtc-baseline-ignored ||| if (!string.IsNullOrWhiteSpace(f.BaselineIp) && cand.Contains(f.BaselineIp.Trim())) ||| if (false)
 leak-webrtc-host-ignored ||| if (cand.Contains(" typ host") && !cand.Contains(".local")) ||| if (false)
 timezone-invented ||| default: return null; ||| default: return "Asia/Tehran";
+open-stage-fresh-budget ||| long left = OpenDeadlineSec * 1000L - Math.Max(0, elapsedMs); ||| long left = OpenDeadlineSec * 1000L;
+store-write-not-blocked ||| => problems != null && problems.Count > 0; ||| => false;

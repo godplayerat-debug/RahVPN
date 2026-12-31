@@ -25,7 +25,9 @@
   "orb": "src/app/Rah/OrbitView.cs",
   "veil": "src/app/Rah/VeilPlan.cs",
   "vnet": "src/app/Rah/VeilNet.cs",
-  "vforms": "src/app/Rah/VeilForms.cs"
+  "vforms": "src/app/Rah/VeilForms.cs",
+  "bstore": "src/app/Rah/BrowserStore.cs",
+  "bforms": "src/app/Rah/BrowserForms.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -2377,6 +2379,36 @@
    "file": "meth",
    "find": "internal static bool Save()",
    "replace": "internal static bool SaveSilent()"
+  },
+  {
+   "name": "5b-fenix-corrupt-overwritten",
+   "file": "fnet",
+   "find": "if (LastStoreError != null) return false; // debug 5b: corrupt fenix store kept untouched",
+   "replace": "if (false) return false; // debug 5b: corrupt fenix store kept untouched"
+  },
+  {
+   "name": "5b-ghost-corrupt-overwritten",
+   "file": "gnet",
+   "find": "if (LastStoreError != null) return false; // debug 5b: corrupt ghost store kept untouched",
+   "replace": "if (false) return false; // debug 5b: corrupt ghost store kept untouched"
+  },
+  {
+   "name": "5b-browser-corrupt-rewritten",
+   "file": "bstore",
+   "find": "if (BrowserPlan.StoreWriteBlocked(problems)) // debug 5b: corrupt store is not absent",
+   "replace": "if (false) // debug 5b: corrupt store is not absent"
+  },
+  {
+   "name": "5b-wg-corrupt-as-absent",
+   "file": "wgstore",
+   "find": "if (l.Count == 0) { cache.Remove(s.Id); LastStoreError = s.Id + \": corrupt\";",
+   "replace": "if (false) { cache.Remove(s.Id); LastStoreError = s.Id + \": corrupt\";"
+  },
+  {
+   "name": "5b-browser-leak-fresh-budget",
+   "file": "bforms",
+   "find": "int Cap(int ms) => (int)BrowserPlan.OpenStageTimeoutMs(openSw.ElapsedMilliseconds, ms); // debug 5b",
+   "replace": "int Cap(int ms) => ms; // debug 5b"
   }
  ]
 }

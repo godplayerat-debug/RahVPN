@@ -48,6 +48,10 @@ object FenixNet {
     @Volatile var lastPassExpiry: Long? = null
         private set
 
+    /** Debug 5b: corrupt/unreadable accounts store is not "signed out" (Windows LastStoreError parity). */
+    @Volatile var lastStoreError: String? = null
+        private set
+
     private val lock = Any()
     private fun nowSec() = System.currentTimeMillis() / 1000
     private fun fail(code: String, detail: String? = null): String {
@@ -70,7 +74,7 @@ object FenixNet {
         synchronized(lock) {
             val acc = loadAccounts(store)
             if (acc.list.none { it.id == id }) return false
-            acc.activeId = id; saveAccounts(store, acc); return true
+            acc.activeId = id; return saveAccounts(store, acc)
         }
     }
 
@@ -80,8 +84,7 @@ object FenixNet {
         synchronized(lock) {
             val acc = loadAccounts(store)
             val ok = FenixPlan.remove(acc, id)
-            if (ok) saveAccounts(store, acc)
-            return ok
+            return ok && saveAccounts(store, acc)
         }
     }
 
@@ -90,19 +93,37 @@ object FenixNet {
         val store = SecureStore(ctx)
         synchronized(lock) {
             val acc = loadAccounts(store)
-            val a = acc.active
-            if (a != null && FenixPlan.remove(acc, a.id)) saveAccounts(store, acc)
+            if (lastStoreError != null) { store.remove(KEY_ACCOUNTS); lastStoreError = null } // explicit sign-out recovers a corrupt store
+            else {
+                val a = acc.active
+                if (a != null && FenixPlan.remove(acc, a.id)) saveAccounts(store, acc)
+            }
             store.remove(KEY_PENDING)
         }
         lastQuota = null
     }
 
-    fun loadAccounts(store: KeyValueStore): FenixPlan.Accounts =
-        try { FenixPlan.parseAccounts(store.get(KEY_ACCOUNTS)) } catch (_: Exception) { FenixPlan.Accounts() }
+    fun loadAccounts(store: KeyValueStore): FenixPlan.Accounts {
+        return try {
+            val raw = store.get(KEY_ACCOUNTS)
+            val acc = FenixPlan.parseAccounts(raw)
+            // saveAccounts removes the key when empty, so an existing value parsing to zero is corrupt, not absent
+            lastStoreError = if (store.isCorrupt(KEY_ACCOUNTS) || (raw != null && acc.list.isEmpty()))
+                "ذخیره‌گاه حساب‌های فایرفاکس خوانا نیست؛ دست نخورد" else null // debug 5b
+            acc
+        } catch (e: Exception) {
+            lastStoreError = "ذخیره‌گاه حساب‌های فایرفاکس خوانا نیست (" + e.javaClass.simpleName + ")؛ دست نخورد"
+            FenixPlan.Accounts()
+        }
+    }
 
-    fun saveAccounts(store: KeyValueStore, acc: FenixPlan.Accounts) {
+    /** Debug 5b: false = existing store is corrupt/unreadable and was left untouched (never overwritten). */
+    fun saveAccounts(store: KeyValueStore, acc: FenixPlan.Accounts): Boolean {
+        loadAccounts(store) // re-check the on-disk store
+        if (lastStoreError != null) return false // debug 5b: corrupt fenix store kept untouched
         if (acc.list.isEmpty()) store.remove(KEY_ACCOUNTS)
         else store.put(KEY_ACCOUNTS, FenixPlan.accountsText(acc))
+        return true
     }
 
     // ── country pick (fenix.country: "mozilla" / "fastest" / a country code) ──
@@ -171,12 +192,15 @@ object FenixNet {
                 val p = send("GET", FenixPlan.PROFILE_URL, null, tok.access)
                 if (p.status == 200) email = FenixPlan.profileEmail(p.body)
             } catch (_: Exception) { /* label falls back to «حساب N» */ }
-            synchronized(lock) {
+            val saved = synchronized(lock) {
                 val acc = loadAccounts(store)
                 FenixPlan.upsert(acc, FenixPlan.accountLabel(email, acc.list.size), tok)
-                saveAccounts(store, acc)
-                store.remove(KEY_PENDING)
+                val ok = saveAccounts(store, acc)
+                if (ok) store.remove(KEY_PENDING)
+                ok
             }
+            if (!saved) return (lastStoreError ?: "ذخیره‌گاه حساب‌های فایرفاکس خوانا نیست") +
+                " — اول از حساب فایرفاکس «خروج» بزنید تا ذخیره‌گاه خراب پاک شود، بعد دوباره وارد شوید"
             // Guardian: switch the free allowance on (harmless when already on), then read the quota.
             // A failure here does not undo the sign-in; it is reported via lastError like Windows logs it.
             try {

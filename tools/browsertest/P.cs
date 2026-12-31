@@ -37,6 +37,16 @@ namespace Rah
 			// ---------- activation honesty: wired, but leak-gated every launch ----------
 			Ok("wiring active behind leak gate", BrowserPlan.ActivationProven && BrowserPlan.LeakGateRequired);
 			Ok("browser open deadline 240", BrowserPlan.OpenDeadlineSec == 240);
+			// debug 5b: engine + leak gate share ONE 240s budget; a later stage gets only what is left
+			Ok("open stage timeout shares deadline", BrowserPlan.OpenStageTimeoutMs(0, 999999) == 240000
+				&& BrowserPlan.OpenStageTimeoutMs(0, 30000) == 30000
+				&& BrowserPlan.OpenStageTimeoutMs(230000, 30000) == 10000
+				&& BrowserPlan.OpenStageTimeoutMs(240000, 30000) == 0
+				&& BrowserPlan.OpenStageTimeoutMs(300000, 30000) == 0
+				&& BrowserPlan.OpenStageTimeoutMs(0, 0) == 0);
+			Ok("corrupt profile store write blocked", BrowserPlan.StoreWriteBlocked(new System.Collections.Generic.List<string> { "x" })
+				&& !BrowserPlan.StoreWriteBlocked(new System.Collections.Generic.List<string>())
+				&& !BrowserPlan.StoreWriteBlocked(null));
 			Ok("unproven named, not hidden", BrowserPlan.UnprovenNotes.Length >= 3
 				&& BrowserPlan.UnprovenNotes.All(b => b.Length > 20)
 				&& BrowserPlan.UnprovenNotes.Any(b => b.Contains("ایرانسل"))

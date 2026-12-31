@@ -51,6 +51,79 @@ class PlanTest {
         assertEquals(10852, d.first { it.name == "direct-psiphon" }.helperPort)
     }
 
+    /** debug5a (1): «direct» pure (and free/ghost) must survive persistence — BRANCHES is the validation
+     *  list in App.methodOpts and the UI list (Routes.EXIT); a missing id silently reverted to "race". */
+    @Test fun directBranchSelectionPersists() {
+        assertEquals(listOf("race", "direct", "psiphon", "nat64", "free", "ghost"), Methods.BRANCHES.map { it.id })
+        assertEquals(Methods.BRANCHES.map { it.id }, Routes.EXIT.map { it.id })   // one list, no drift
+        for (id in listOf("race", "direct", "psiphon", "nat64", "free", "ghost"))
+            assertEquals(id, Methods.find(Methods.BRANCHES, id).id)   // saved value round-trips, never falls back
+        assertEquals("race", Methods.find(Methods.BRANCHES, "bogus").id)
+        assertEquals("race", Methods.find(Methods.BRANCHES, null).id)
+        // every selectable exit actually builds its branch (no dead option)
+        for (id in listOf("direct", "psiphon", "nat64", "free", "ghost"))
+            assertEquals(1, Plan.specs(Mode.Direct, true, null, MethodOpts(directBranch = id)).size)
+    }
+
+    /** debug5a (2): Windows RaceJudge.PrefersForeign — Auto and Direct-race wait for a foreign exit;
+     *  an explicit single exit never waits. Plus the pure branch's per-network -cf-cache file name. */
+    @Test fun directRacePrefersForeignAndCfCache() {
+        assertTrue(Plan.prefersForeign(Mode.Auto, "direct"))   // Auto ignores the saved exit (legacy branches)
+        assertTrue(Plan.prefersForeign(Mode.Direct, "race"))
+        assertTrue(Plan.prefersForeign(Mode.Direct, ""))
+        assertTrue(Plan.prefersForeign(Mode.Direct, null))
+        for (id in listOf("direct", "psiphon", "nat64", "free", "ghost"))
+            assertFalse(Plan.prefersForeign(Mode.Direct, id))
+        assertFalse(Plan.prefersForeign(Mode.Foreign, "race"))
+        assertFalse(Plan.prefersForeign(Mode.Hybrid, "race"))
+        // cf-cache: Windows BpbWarpScan.NetKey sanitising, default when unknown
+        assertEquals("wlan0", Plan.cfNetKey("wlan0"))
+        assertEquals("rmnet-data0", Plan.cfNetKey("rmnet_data0!"))
+        assertEquals("default", Plan.cfNetKey(null)); assertEquals("default", Plan.cfNetKey(""))
+        assertEquals("default", Plan.cfNetKey("!!!"))
+        assertEquals(64, Plan.cfNetKey("a".repeat(100)).length)
+        assertEquals("/id/direct-pure/cf-wlan0.txt", Plan.cfCacheFile("/id/direct-pure", "wlan0"))
+        assertEquals("/id/direct-pure/cf-default.txt", Plan.cfCacheFile("/id/direct-pure", null))
+        // wiring: pure helper gets -cf-cache, race waits via prefersForeign (Engines.kt source, like p1BudgetWiring)
+        val src = (java.io.File("src/main/java/com/rahvpn/app/Engines.kt").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/rahvpn/app/Engines.kt")).readText()
+        assertTrue(src.contains("if (spec.pure) listOf(\"-cf-cache\", Plan.cfCacheFile(id, NetWatch.uplinkId(ctx)))"))
+        assertTrue(src.contains("!Plan.prefersForeign(mode, opts.directBranch)"))
+        assertFalse(src.contains("mode != Mode.Auto) winner = c"))
+    }
+
+    /** debug5a (3): Windows Direct free/ghost exits — only that branch, xray through the ByeDPI helper. */
+    @Test fun directFreeGhostBranches() {
+        val free = Plan.specs(Mode.Direct, true, null, MethodOpts(directBranch = "free")).single()
+        assertEquals("direct-free", free.name); assertEquals(Spec.Kind.Rah, free.kind)
+        assertEquals(10858, free.port); assertEquals(10878, free.helperPort)   // Windows ports
+        assertTrue(free.freeBranch); assertFalse(free.ghostBranch); assertFalse(free.pure)
+        assertTrue(free.foreign); assertFalse(free.nat64)   // exit is the free server, not NAT64
+        val fu = free.upstream!!
+        assertEquals(Spec.Kind.Wg, fu.kind); assertEquals("free", fu.source)
+        assertEquals(10858, fu.port); assertEquals(10878, fu.helperPort)   // dialed through the helper
+        val ghost = Plan.specs(Mode.Direct, false, null, MethodOpts(directBranch = "ghost")).single()
+        assertEquals("direct-ghost", ghost.name); assertEquals(10859, ghost.port); assertEquals(10897, ghost.helperPort)
+        assertTrue(ghost.ghostBranch); assertTrue(ghost.foreign); assertFalse(ghost.nat64)
+        val gu = ghost.upstream!!
+        assertEquals(Spec.Kind.Ghost, gu.kind); assertEquals(10859, gu.port); assertEquals(10897, gu.helperPort)
+        // strategy choice reaches the helper like the other branches; Auto never races free/ghost branches
+        assertEquals("-direct-strategy tlsrec",
+            Plan.specs(Mode.Direct, true, null, MethodOpts(directBranch = "free", directStrategy = "tlsrec")).single().engineArgs)
+        assertFalse(names(Mode.Auto, true).any { it == "direct-free" || it == "direct-ghost" })
+        // TUN verdict: foreign exit required, exact winner IP (not the ported rotating-exit rule)
+        assertTrue(free.tunAccepted("9.9.9.9", "NL", false, "9.9.9.9"))
+        assertFalse(free.tunAccepted("9.9.9.9", "IR", false, "9.9.9.9"))
+        assertFalse(ghost.tunAccepted("8.8.8.8", "NL", false, "9.9.9.9"))
+        // wiring: helper-ready → upstream run, fixed ghost uplink, free dialVia (Engines.kt source)
+        val src = (java.io.File("src/main/java/com/rahvpn/app/Engines.kt").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/rahvpn/app/Engines.kt")).readText()
+        assertTrue(src.contains("if (spec.freeBranch || spec.ghostBranch)"))
+        assertTrue(src.contains("val fixedUplink = spec.helperPort"))
+        assertTrue(src.contains("FreeConfigPlan.engineConfig(ranked, port, dialVia)"))
+        assertTrue(src.contains("!spec.freeBranch) listOf(\"-nat64\""))   // free helper: no NAT64 (Windows)
+    }
+
     @Test fun hybridIsSingleEngine() {
         val h = Plan.specs(Mode.Hybrid, true, null)
         assertEquals(1, h.size); assertEquals(Spec.Kind.Hybrid, h[0].kind); assertFalse(h[0].foreign); assertEquals(10860, h[0].port)
@@ -225,6 +298,14 @@ class PlanTest {
         assertEquals(ports.size, ports.toSet().size)
         assertEquals(150, Plan.raceDeadline(Mode.Auto, a))
         assertEquals(90, Plan.raceDeadline(Mode.Auto, Plan.specs(Mode.Auto, true, null)))
+        // debug5c: final stage inside the absolute budget (no fresh 210/30/22 s after the API/pick stage)
+        assertEquals(60, Plan.finalStageSec(210, 10, capSec = 60))
+        assertEquals(60, Plan.finalStageSec(210, 100, capSec = 60))
+        assertEquals(10, Plan.finalStageSec(210, 205, capSec = 60))
+        assertEquals(30, Plan.finalStageSec(85, 5, capSec = 30))
+        assertEquals(25, Plan.finalStageSec(85, 60, capSec = 30))
+        assertEquals(10, Plan.finalStageSec(85, 90, capSec = 30))
+        assertEquals(22, Plan.finalStageSec(85, 0, capSec = 22))
     }
 
     /** واسط‌های Ghostunnel همان ویندوزند؛ فنیکسِ واسط پورت جدا دارد تا با فنیکس خودکار برخورد نکند. */

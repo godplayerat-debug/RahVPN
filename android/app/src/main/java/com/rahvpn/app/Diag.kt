@@ -163,6 +163,11 @@ object NetWatch {
         }
     } catch (_: Exception) { null }
 
+    /** Per-network id for caches (Windows NetWatch.UplinkId): the physical uplink's interface name, null = unknown. */
+    fun uplinkId(ctx: Context): String? = try {
+        uplink(ctx)?.let { n -> ctx.getSystemService(ConnectivityManager::class.java).getLinkProperties(n)?.interfaceName }
+    } catch (_: Exception) { null }
+
     fun uplinkName(ctx: Context): String? = uplink(ctx)?.let { n ->
         val c = ctx.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(n)
         when { c == null -> null; c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"; c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "داده همراه"

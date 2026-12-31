@@ -147,7 +147,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         Spec.Kind.Wg -> when (spec.source) { "windscribe" -> "Windscribe"; "proton" -> "Proton VPN"; else -> "کانفیگ رایگان" }
         else -> when {
             hybrid -> "Hybrid"
-            outline -> "اتصال مستقیم" + if (psiphon) " + Psiphon" else if (spec.pure) " (بدون سرور)" else " + NAT64"
+            outline -> "اتصال مستقیم" + if (psiphon) " + Psiphon" else if (spec.pure) " (بدون سرور)" else if (spec.freeBranch) " + کانفیگ رایگان" else if (spec.ghostBranch) " + Ghostunnel" else " + NAT64"
             spec.reverse -> "WARP از داخل Psiphon"
             psiphon -> "Psiphon"; nat64 -> "اتصال با NAT64"; name == "wg" -> "WireGuard"
             name.startsWith("gool") || name == "mim" -> "WARP در WARP"
@@ -212,15 +212,21 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             }
             Spec.Kind.Rah -> {
                 // شاخهٔ NAT64: فقط از دروازه (بدون دروازه = شکست). شاخهٔ Psiphon: با IPv6 از دروازه اگر جواب داد، وگرنه مستقیم.
-                val n64 = if (v6 && !spec.pure) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList() // pure: no NAT64 at all
+                // Windows Candidate: free branch gets no -nat64 at all (its exit is the free server); ghost keeps
+                // the gateway option without -nat64-fallback-direct=false; pure gets no NAT64.
+                val n64 = if (v6 && !spec.pure && !spec.freeBranch) listOf("-nat64", Methods.nat64Arg) + (if (nat64) listOf("-nat64-fallback-direct=false") else emptyList()) else emptyList()
                 helperArgv = listOf("$lib/librahoutline.so", "-mode", "direct", "-listen", "127.0.0.1:$helperPort") + n64 +
                     listOf("-cache", "$id/strategy", "-find-timeout", "75s") + spec.engineArgs.split(" ").filter { it.isNotEmpty() } +
-                    listOf("-ciadpi", "$lib/libciadpi.so")
+                    listOf("-ciadpi", "$lib/libciadpi.so") +
+                    // Windows 0.12.0-cf: only the truly serverless Direct (pure) gets the Cloudflare route
+                    // (-cf-cache, per-network clean IPs); NAT64/Psiphon/free/ghost branches are not Direct.
+                    (if (spec.pure) listOf("-cf-cache", Plan.cfCacheFile(id, NetWatch.uplinkId(ctx))) else emptyList())
                 argv = if (!psiphon) null else listOf("$lib/libaether.so", "--psiphon-only", "--psiphon-bin", "$lib/libpsiphon.so",
                     "--psiphon-config", dnsConfig(ctx, id), "--upstream", "socks5://127.0.0.1:$helperPort", "--psiphon-dir", psiphonDir) +
                     (spec.region?.let { listOf("--psiphon-region", it) } ?: emptyList()) +
                     aetherTail(port, "-4", "--quick-reconnect")
-                warps = null; upstream = null
+                warps = null
+                upstream = spec.upstream?.let { Candidate(ctx, it, v6) }   // direct-free / direct-ghost xray (dialed through the helper)
             }
             Spec.Kind.Hybrid -> {
                 // موتورهای WARP و بالادست «مستقیم» از تنظیمات (Plan.hybrid)؛ نسخهٔ قبلی همیشه hybrid-wg + hybrid-masque بود
@@ -268,7 +274,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         Spec.Kind.Tor -> tor?.proc?.exited == false
         Spec.Kind.Fenix, Spec.Kind.Wg, Spec.Kind.Veilora -> xray?.proc?.exited == false
         Spec.Kind.Ghost -> xray?.proc?.exited == false && (chainUp?.engineAlive ?: true)
-        else -> if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) else proc?.exited == false
+        else -> if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) && (upstream?.engineAlive ?: true) else proc?.exited == false
     }
 
     /** ساخت پروسهٔ aether زیر قفل؛ اگر هم‌زمان Dispose شده باشد ساخته نمی‌شود. */
@@ -315,7 +321,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             notice = listOfNotNull(FenixNet.lastTitle, FenixNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
             stage = "VPN فایرفاکس: اتصال نهایی"
             val r = XrayRunner(ctx, name, port, cfg); xray = r
-            if (!r.run(Plan.runDeadlineSec(spec)) { cancelled }) { why = r.why; return false }
+            if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 60)) { cancelled }) { why = r.why; return false } // debug5c: no fresh 210 s after the API stage
             trace = r.trace; tookMs = System.currentTimeMillis() - t0
             startFenixRenewal() // pass expires under a live tunnel without this (Windows FenixRenewLoop parity)
             return true
@@ -362,6 +368,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         val t0 = System.currentTimeMillis()
         try {
             val source = WgConfigPlan.Source.of(spec.source)
+            val dialVia = spec.helperPort   // direct-free: free servers dialed through rah-outline's bypass (0 = own internet)
             // کانفیگ رایگان مثل ویندوز خودکار گرفته می‌شود (فهرست کشور + اسکن)؛ کانفیگ وارداتی فقط پشتیبان است
             if (source == WgConfigPlan.Source.Free) {
                 val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it }, countryOverride)
@@ -369,9 +376,13 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 if (ranked != null) {
                     notice = FreeConfigNet.lastTitle
                     stage = "کانفیگ رایگان: اتصال نهایی"
-                    val r = XrayRunner(ctx, name, port, FreeConfigPlan.engineConfig(ranked, port)); xray = r
-                    if (r.run(30) { cancelled }) { trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true }
+                    val r = XrayRunner(ctx, name, port, FreeConfigPlan.engineConfig(ranked, port, dialVia)); xray = r
+                    if (r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 30)) { cancelled }) { trace = r.trace; tookMs = System.currentTimeMillis() - t0; return true } // debug5c: final stage inside the 85 s budget, not a fresh 30 s
                     why = r.why; r.dispose(); xray = null
+                    if (dialVia > 0) return false   // no straight-dialed stored-config fallback for the Direct free exit
+                } else if (dialVia > 0) {
+                    // Direct free exit must go through ByeDPI; a stored config dialed straight would not be that exit
+                    why = FreeConfigNet.lastError ?: Err.note(Err.FreeNoList, "کانفیگ رایگان از داخل اتصال مستقیم گرفته نشد"); return false
                 } else if (WgStore.configs(ctx, source).isEmpty()) {
                     why = FreeConfigNet.lastError ?: Err.note(Err.FreeNoList, "کانفیگ رایگان گرفته نشد"); return false
                 } else {
@@ -390,10 +401,12 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             val attempts = ranked.take(1 + WgConfigPlan.BACKUPS)
             for ((i, c) in attempts.withIndex()) {
                 if (cancelled) return false
+                // debug5c: attempts share the absolute 85 s budget (each used to get a fresh 22 s)
+                if (i > 0 && System.currentTimeMillis() - t0 >= Plan.runDeadlineSec(spec) * 1000L) break
                 stage = "$title: ${c.country ?: "??"} (${i + 1}/${attempts.size})"
                 val cfg = WgConfigPlan.xrayConfig(c, port) ?: continue
                 val r = XrayRunner(ctx, name, port, cfg); xray = r
-                if (r.run(22) { cancelled }) {
+                if (r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 22)) { cancelled }) {
                     trace = r.trace; tookMs = System.currentTimeMillis() - t0
                     if (i > 0) notice = "$title: کانفیگ اول جواب نداد؛ پشتیبان ${c.country ?: ""} وصل شد"
                     return true
@@ -415,10 +428,16 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         try {
             val pref = GhostNet.transport(ctx)
             val direct = GhostPlan.isDirect(pref)
-            stage = if (direct) "Ghostunnel: واسط برای API (تونل REALITY مستقیم)" else "Ghostunnel: اتصال واسط"
-            val up = raceGhostUplinks(t0)
+            // direct-ghost: the given route uplink (rah-outline's ByeDPI bypass) carries API and tunnel
+            // (Windows ghostUplinkPort); no uplink race. helperPort = 0 = race uplinks as before.
+            val fixedUplink = spec.helperPort
+            stage = if (fixedUplink > 0) "Ghostunnel از داخل اتصال مستقیم"
+                else if (direct) "Ghostunnel: واسط برای API (تونل REALITY مستقیم)" else "Ghostunnel: اتصال واسط"
+            val up = if (fixedUplink > 0) null else raceGhostUplinks(t0)
             val uplinkPort: Int
-            if (up == null) {
+            if (fixedUplink > 0) {
+                uplinkPort = fixedUplink   // chainUp stays null: the helper is owned by the direct-ghost parent
+            } else if (up == null) {
                 if (!direct) {
                     if (!cancelled) why = Err.note(Err.GhostApiDown, "هیچ واسطی برای رسیدن به Ghostunnel وصل نشد")
                     return false
@@ -440,9 +459,8 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             notice = listOfNotNull(GhostNet.lastTitle, GhostNet.lastQuota).joinToString(" • ").takeIf { it.isNotEmpty() }
             stage = "Ghostunnel: اتصال نهایی"
             val r = XrayRunner(ctx, name, port, cfg); xray = r
-            val left = Plan.runDeadlineSec(spec) - ((System.currentTimeMillis() - t0) / 1000).toInt()
             ghostServerId = GhostNet.lastServerId
-            if (!r.run(maxOf(left, 10)) { cancelled }) { // debug P1: no fresh 30s past deadline
+            if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec), ((System.currentTimeMillis() - t0) / 1000).toInt())) { cancelled }) { // debug P1: no fresh 30s past deadline
                 why = r.why
                 // items 5 / 7: the built tunnel carried nothing → not picked again for 10 min (next connect / auto fallback = next server)
                 if (!cancelled) GhostNet.markDead(ghostServerId, "تونل ساخته شد ولی جواب نداد")
@@ -597,6 +615,15 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 break
             }
             if (psiphon && !nat64Active && lastV6) notice = Err.note(Err.HelperNat64Down, "Psiphon بدون NAT64 (دروازه‌ها جواب ندادند) از راهبرد عبور وصل می‌شود")
+            // Windows RunRahAsync free/ghost: bypass ready → the free/ghost xray connects through it; its trace is the exit
+            if (spec.freeBranch || spec.ghostBranch) {
+                val up = upstream ?: run { why = Err.note(Err.RaceFailed, "$name: موتور خروجی ساخته نشده"); return false }
+                stage = (if (spec.freeBranch) "کانفیگ رایگان" else "Ghostunnel") + " از داخل اتصال مستقیم"
+                if (!up.run()) { why = up.why ?: Err.note(Err.RaceFailed, "$title وصل نشد"); return false }
+                if (h.exited) { why = "[${Err.EngineExited}] موتور اتصال مستقیم زیر $title بسته شد"; return false }
+                trace = up.trace; notice = up.notice; ghostServerId = up.ghostServerId
+                tookMs = System.currentTimeMillis() - t0; return true
+            }
             // ۲) شاخهٔ NAT64 و Hybrid: آزمون واقعی از داخل موتور
             if (!psiphon) {
                 while (el() < Plan.outlineTraceCapSec(hybrid) && !cancelled) {
@@ -704,6 +731,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         val h = helper
         if ((direct || hybrid) && h != null && !h.exited) {
             synchronized(lock) { cancelled = true }
+            upstream?.dispose()   // direct-free/ghost xray first, then the helper it dials through
             proc?.let { killAll(setOf(it.pid)) }
             h.interrupt()
             val end = System.currentTimeMillis() + 4000
@@ -856,6 +884,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
          * تا مدتی متناسب با زمان آن (۱۰ تا ۳۰ ثانیه) منتظر آن‌ها می‌مانیم. سقف کل: Plan.deadline (۹۰ / ۱۵۰ Hybrid / ۱۸۰ مستقیم).
          */
         fun race(ctx: Context, mode: Mode, region: String?, opts: MethodOpts, log: (String) -> Unit, cancelled: () -> Boolean): Candidate? {
+            val start = System.currentTimeMillis() // debug5c: absolute race deadline counts from here (IPv6 detection included, like the Windows race clock)
             val strays = killStale(ctx)
             if (strays > 0) log(Err.note(Err.StraysKilled, "$strays پردازش"))
             // Hybrid NAT64 ندارد؛ تشخیص IPv6 لازم نیست
@@ -864,17 +893,17 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             lastV6 = v6
             val all = forMode(ctx, mode, region, opts, v6)
             if (all.isEmpty()) {
-                log(Err.note(Err.NoCandidates, if (mode == Mode.Direct && !v6) "شاخهٔ «فقط NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «هر دو» را انتخاب کنید" else mode.name))
+                log(Err.note(Err.NoCandidates, if (mode == Mode.Direct && !v6) "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «خودکار» یا راه دیگری را انتخاب کنید" else mode.name))
                 return null
             }
-            if ((mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.any { it.outline })
-                log("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.")
+            if ((mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.any { it.name == "direct-psiphon" })
+                log("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 اتصال مستقیم اجرا نمی‌شود.")
             if (all.any { it.nat64 && !it.outline } && !v6)
                 log("⚠ " + Err.note(Err.NoIPv6, "روش‌های NAT64 احتمالاً وصل نمی‌شوند (اینترنت همراه معمولاً IPv6 دارد)"))
             log("اجرای هم‌زمان ${all.size} روش (حالت ${mode.name}${if (freshScan) "، اسکن تازه" else ""}): " +
                 all.joinToString("، ") { it.name + if (it.spec.delay > 0) " (+${it.spec.delay}s)" else "" })
             val q = LinkedBlockingQueue<Pair<Candidate, Boolean>>()
-            val raceT0 = System.currentTimeMillis()
+            val raceT0 = start
             all.forEach { c -> thread(isDaemon = true, name = "cand-${c.name}") {
                 log("▶ ${c.name} شروع شد (${(System.currentTimeMillis() - raceT0) / 1000}s از شروع مسابقه" +
                     (if (c.spec.delay > 0) "، موج +${c.spec.delay}s" else "") + ")")
@@ -886,8 +915,8 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             var winner: Candidate? = null; var fallback: Candidate? = null
             var graceEnd = Long.MAX_VALUE
             val dl = Plan.raceDeadline(mode, all.map { it.spec })
-            val start = System.currentTimeMillis(); val deadline = start + dl * 1000L
-            var nextTick = start + 10_000
+            val deadline = start + dl * 1000L
+            var nextTick = System.currentTimeMillis() + 10_000
             while (pending.isNotEmpty() && winner == null && !cancelled()) {
                 val now = System.currentTimeMillis()
                 if (now >= minOf(graceEnd, deadline)) {
@@ -909,12 +938,14 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                     if (c.outline) (if (c.nat64Active) " — NAT64 از دروازهٔ ${c.gateway}" else if (c.psiphon) " — Psiphon از راهبرد عبور" else "") else "")
                 c.notice?.let { log("⚠ $it") }
                 val foreignLeft = pending.any { it.foreign }
-                if (c.foreign || !foreignLeft || mode != Mode.Auto) winner = c
+                // Windows RaceJudge.PrefersForeign: Auto and Direct-race wait for a foreign exit;
+                // an explicit single exit never waits (the user chose it)
+                if (c.foreign || !foreignLeft || !Plan.prefersForeign(mode, opts.directBranch)) winner = c
                 else if (fallback == null) {
                     fallback = c
                     val grace = Plan.foreignGraceSec(c.tookMs)
                     graceEnd = System.currentTimeMillis() + grace * 1000L
-                    log("… $grace ثانیه فرصت به روش‌های با خروجی غیرایرانی (NAT64/Psiphon) داده شد")
+                    log("… $grace ثانیه فرصت به روش‌های با خروجی غیرایرانی داده شد")
                 }
             }
             if (winner == null) winner = fallback

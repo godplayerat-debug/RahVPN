@@ -229,6 +229,32 @@ mut veilora-flag-country-ignored "$V" 's/flagCountry(name)?.let { return it }/\/
 mut auto-veilora-unconfigured "$P" 's/if (VeiloraFeature.ENABLED && Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))/if (true) l.add(veiloraSpec().copy(delay = 8))/' 'if (true) l.add(veiloraSpec().copy(delay = 8))' PlanTest
 mut veilora-feature-enabled "$P" 's/const val ENABLED = false/const val ENABLED = true/' 'const val ENABLED = true' PlanTest
 mut veilora-port-collides-proton "$P" 's/const val VEILORA_PORT = 10893/const val VEILORA_PORT = 10892/' 'const val VEILORA_PORT = 10892' PlanTest
+# debug5a: Direct pure selection persists, Direct-race foreign preference, pure -cf-cache, free/ghost exits
+mut direct-branch-direct-dropped "$P" 's/Opt("direct", "مستقیم (بدون سرور)"/Opt("pure", "مستقیم (بدون سرور)"/' 'Opt("pure", "مستقیم' PlanTest
+mut direct-branch-free-dropped "$P" 's/Opt("free", "از راه کانفیگ رایگان/Opt("free2", "از راه کانفیگ رایگان/' 'Opt("free2", "از راه کانفیگ رایگان' PlanTest
+mut prefers-foreign-direct-race-off "$P" 's/m == Mode.Direct && (directBranch.isNullOrEmpty()/m == Mode.Direct \&\& false \&\& (directBranch.isNullOrEmpty()/' 'false && (directBranch.isNullOrEmpty()' PlanTest
+mut prefers-foreign-explicit-waits "$P" 's/directBranch == "race")/directBranch != "bogus")/' 'directBranch != "bogus")' PlanTest
+mut cf-netkey-no-sanitize "$P" "s/filter { it.isLetterOrDigit() || it == '-' }/filter { true }/" 'filter { true }' PlanTest
+mut cf-netkey-no-default "$P" 's/.ifEmpty { "default" }//' 'take(64)' PlanTest
+EN=android/app/src/main/java/com/rahvpn/app/Engines.kt
+mut cf-cache-all-branches "$EN" 's/if (spec.pure) listOf("-cf-cache"/if (true) listOf("-cf-cache"/' 'if (true) listOf("-cf-cache"' PlanTest
+mut race-foreign-pref-ignored "$EN" 's/!Plan.prefersForeign(mode, opts.directBranch)/mode != Mode.Auto/' 'mode != Mode.Auto) winner = c' PlanTest
+mut direct-free-branch-dropped "$P" 's/if (sel == "free") r("free", 10858, 10878)/if (false) r("free", 10858, 10878)/' 'if (false) r("free"' PlanTest
+mut direct-ghost-helper-port-wrong "$P" 's/r("ghost", 10859, 10897)/r("ghost", 10859, 10896)/' 'r("ghost", 10859, 10896)' PlanTest
+mut direct-free-counted-nat64 "$P" 's/!pure && !freeBranch && !ghostBranch/!pure/' '!pure || kind' PlanTest
+mut free-dialvia-dropped "$FC" 's/via(outboundOf(l, "f-$i"), dialVia)/outboundOf(l, "f-$i")/' 'mapIndexed { i, l -> outboundOf(l, "f-$i") }' FreeConfigPlanTest
+mut ghost-fixed-uplink-ignored "$EN" 's/val fixedUplink = spec.helperPort/val fixedUplink = 0/' 'val fixedUplink = 0' PlanTest
+mut free-helper-gets-nat64 "$EN" 's/!spec.pure && !spec.freeBranch/!spec.pure/' 'v6 && !spec.pure) listOf("-nat64"' PlanTest
+# Debug 5b: corrupt stores + browser overall deadline (engine + leak gate share 240s)
+mut browser-open-stage-fresh-budget "$BP" 's/val left = OPEN_DEADLINE_SEC \* 1000L - maxOf(0L, elapsedMs)/val left = OPEN_DEADLINE_SEC * 1000L/' 'val left = OPEN_DEADLINE_SEC * 1000L' BrowserPlanTest
+mut browser-store-write-not-blocked "$BP" 's/fun storeWriteBlocked(problems: Collection<String>?): Boolean = !problems.isNullOrEmpty()/fun storeWriteBlocked(problems: Collection<String>?): Boolean = false/' 'storeWriteBlocked(problems: Collection<String>?): Boolean = false' BrowserPlanTest
+BS=android/app/src/main/java/com/rahvpn/app/BrowserStore.kt
+mut browser-store-create-rewrites-corrupt "$BS" 's/if (BrowserPlan.storeWriteBlocked(problems)) \/\/ debug 5b: corrupt store is not absent/if (false) \/\/ debug 5b: corrupt store is not absent/' 'if (false) // debug 5b: corrupt store is not absent' BrowserPlanTest
+BW=android/app/src/main/java/com/rahvpn/app/BrowserWindowActivity.kt
+mut browser-leak-fresh-budget "$BW" 's/done.await(capMs(60_000).coerceAtLeast(1), TimeUnit.MILLISECONDS) \/\/ debug 5b: capped by overall deadline/done.await(60, TimeUnit.SECONDS) \/\/ debug 5b: capped by overall deadline/' 'done.await(60, TimeUnit.SECONDS) // debug 5b' BrowserPlanTest
+# debug5c: final stage inside the absolute budget (no fresh stage budget after API/pick)
+mut final-stage-restarts "$P" 's/minOf(capSec, maxOf(floorSec, deadlineSec - maxOf(0, elapsedSec)))/capSec/' '        capSec' PlanTest
+mut final-stage-no-floor "$P" 's/maxOf(floorSec, deadlineSec - maxOf(0, elapsedSec))/deadlineSec - maxOf(0, elapsedSec)/' 'minOf(capSec, deadlineSec - maxOf(0, elapsedSec))' PlanTest
 mut_summary
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

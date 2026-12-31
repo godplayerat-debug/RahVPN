@@ -57,6 +57,10 @@ veilora-header-case-sensitive|||VeiloraNet|||it.key?.equals(name, ignoreCase = t
 veilora-proxy-always-direct|||VeiloraNet|||if (socksPort in 1..65535) Proxy|||if (socksPort in 1..0) Proxy|||VeiloraNetTest
 veilora-stored-link-unvalidated|||VeiloraNet|||store.get(KEY_LINK)?.takeIf { VeiloraPlan.isSubscriptionLink(it) }|||store.get(KEY_LINK)|||VeiloraNetTest
 veilora-known-cdn-dropped|||VeiloraNet|||if (s.cdn) "1" else "0"|||"0"|||VeiloraNetTest
+5b-fenix-corrupt-overwritten|||FenixNet|||if (lastStoreError != null) return false // debug 5b: corrupt fenix store kept untouched|||if (false) return false // debug 5b: corrupt fenix store kept untouched|||FenixNetTest
+5b-ghost-corrupt-overwritten|||GhostNet|||if (lastStoreError != null) return false // debug 5b: corrupt ghost store kept untouched|||if (false) return false // debug 5b: corrupt ghost store kept untouched|||GhostNetTest
+5b-wg-save-corrupt-overwritten|||WgStore|||if (store.isCorrupt(key(source)) || decodeImportsOrNull(store.get(key(source))) == null) {|||if (false) {|||WgStoreTest
+5b-wg-add-unreadable-overwritten|||WgStore|||if (store.isCorrupt(key(source))) { lastStoreError|||if (false) { lastStoreError|||WgStoreTest
 p1-ghost-quota-on-path|||GhostNet|||name = "ghost-quota"|||name = "ghost-quota-x"|||GhostNetTest
 LIST
 mut_summary

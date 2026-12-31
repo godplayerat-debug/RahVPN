@@ -15,6 +15,9 @@ interface KeyValueStore {
     fun put(key: String, value: String)
     fun get(key: String): String?
     fun remove(key: String)
+    /** Debug 5b: true = a value EXISTS but cannot be read back (decrypt failed / unknown format).
+     *  Corrupt is not absent: callers must not overwrite it on a read error. */
+    fun isCorrupt(key: String): Boolean = false
 }
 
 /**
@@ -29,7 +32,8 @@ interface KeyValueStore {
  * decrypt throws — e.g. a broken OEM keystore) is a value stored as plain text with a "plain:"
  * prefix, so sign-in still works on such a device; [plainFallbackUsed] then reports true and the
  * caller/UI can warn. A value that fails to decrypt (key invalidated, e.g. lock-screen reset)
- * reads back as null — the account simply looks signed out — never as garbage.
+ * reads back as null, never as garbage — but [isCorrupt] reports it as corrupt, not absent
+ * (debug 5b), so no caller overwrites it on a read error; explicit sign-out/clear is the recovery.
  *
  * Passwords are never stored anywhere in RahVPN; only OAuth/API tokens and configs go here.
  * All calls are synchronous and cheap (no network); safe from any thread.
@@ -61,6 +65,18 @@ class SecureStore(ctx: Context) : KeyValueStore {
                 String(decrypt(Base64.decode(stored.substring(ENC_PREFIX.length), Base64.NO_WRAP)), Charsets.UTF_8)
             } catch (_: Exception) { null }   // key gone/invalidated: treat as absent, not as a crash
             else -> null
+        }
+    }
+
+    @Synchronized
+    override fun isCorrupt(key: String): Boolean {
+        val stored = prefs.getString(key, null) ?: return false // absent
+        return when {
+            stored.startsWith(PLAIN_PREFIX) -> false
+            stored.startsWith(ENC_PREFIX) -> try {
+                decrypt(Base64.decode(stored.substring(ENC_PREFIX.length), Base64.NO_WRAP)); false
+            } catch (_: Exception) { true }   // exists but unreadable: corrupt, not absent
+            else -> true                       // unknown format: corrupt, not absent
         }
     }
 

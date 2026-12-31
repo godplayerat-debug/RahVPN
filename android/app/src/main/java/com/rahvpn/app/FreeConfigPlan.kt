@@ -435,12 +435,25 @@ object FreeConfigPlan {
     /** هزینهٔ balancer رتبهٔ i (ایکس‌ری RTT × √cost را می‌سنجد → ۱×،۲×،۳×،۴×). */
     fun cost(rank: Int) = (rank + 1) * (rank + 1)
 
-    /** موتور اتصال: SOCKS روی port → balancer روی بهترین (f-0) و پشتیبان‌های گرم. */
-    fun engineConfig(ranked: List<Link>, port: Int): String {
+    /** Windows FreeConfig.ViaTag: SOCKS outbound the free servers are dialed through (not matched by the balancer's "f-" selector). */
+    const val VIA_TAG = "via"
+    /** Windows FreeConfig.Via: proxySettings transportLayer keeps each config's own TLS/transport. */
+    fun via(outbound: String, dialVia: Int): String =
+        if (dialVia <= 0 || outbound.isEmpty() || outbound[0] != '{') outbound
+        else "{\"proxySettings\":{\"tag\":\"$VIA_TAG\",\"transportLayer\":true}," + outbound.substring(1)
+
+    /**
+     * موتور اتصال: SOCKS روی port → balancer روی بهترین (f-0) و پشتیبان‌های گرم.
+     * [dialVia] > 0 (Windows 0.12.0-free-route): every free server is dialed through that SOCKS port
+     * (Direct «کانفیگ رایگان» exit: rah-outline's ByeDPI bypass), 0 = the user's own internet.
+     */
+    fun engineConfig(ranked: List<Link>, port: Int, dialVia: Int = 0): String {
         val use = ranked.take(1 + BACKUPS)
         val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":" + DNS_JSON + ",")
         sb.append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":$port,\"settings\":{\"udp\":true},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"],\"routeOnly\":true},\"tag\":\"socks-in\"}],")
-        sb.append("\"outbounds\":[").append(use.mapIndexed { i, l -> outboundOf(l, "f-$i") }.joinToString(",")).append("],")
+        sb.append("\"outbounds\":[").append(use.mapIndexed { i, l -> via(outboundOf(l, "f-$i"), dialVia) }.joinToString(","))
+        if (dialVia > 0) sb.append(",{\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$dialVia}]},\"tag\":\"$VIA_TAG\"}")
+        sb.append("],")
         sb.append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"balancerTag\":\"free\"}],")
         sb.append("\"balancers\":[{\"tag\":\"free\",\"selector\":[\"f-\"],\"fallbackTag\":\"f-0\",\"strategy\":{\"type\":\"leastLoad\",\"settings\":{\"expected\":1,\"costs\":[")
         sb.append(use.mapIndexed { i, _ -> "{\"regexp\":false,\"match\":\"f-$i\",\"value\":${cost(i)}}" }.joinToString(","))

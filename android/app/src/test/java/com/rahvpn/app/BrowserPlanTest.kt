@@ -30,6 +30,25 @@ class BrowserPlanTest {
         assertTrue(BrowserPlan.ACTIVATION_PROVEN)
         assertTrue(BrowserPlan.LEAK_GATE_REQUIRED)
         assertEquals(240, BrowserPlan.OPEN_DEADLINE_SEC) // hung engine cannot hold browser forever
+        // debug 5b: engine + leak gate share ONE 240s budget; a later stage gets only what is left
+        assertEquals(240_000L, BrowserPlan.openStageTimeoutMs(0, 999_999))
+        assertEquals(30_000L, BrowserPlan.openStageTimeoutMs(0, 30_000))
+        assertEquals(10_000L, BrowserPlan.openStageTimeoutMs(230_000, 30_000)) // leak stage capped by remainder
+        assertEquals(0L, BrowserPlan.openStageTimeoutMs(240_000, 30_000))
+        assertEquals(0L, BrowserPlan.openStageTimeoutMs(300_000, 30_000))
+        assertEquals(0L, BrowserPlan.openStageTimeoutMs(0, 0))
+        // debug 5b: any store problem blocks rewriting the profile file (corrupt != absent)
+        assertTrue(BrowserPlan.storeWriteBlocked(listOf("پروفایل مرورگر خوانا نیست")))
+        assertFalse(BrowserPlan.storeWriteBlocked(emptyList()))
+        assertFalse(BrowserPlan.storeWriteBlocked(null))
+        // debug 5b wiring: BrowserStore create/delete refuse on problems; leak stage shares the deadline
+        fun srcOf(name: String) = (java.io.File("src/main/java/com/rahvpn/app/$name").takeIf { it.exists() }
+            ?: java.io.File("app/src/main/java/com/rahvpn/app/$name")).readText()
+        val bs = srcOf("BrowserStore.kt"); val bw = srcOf("BrowserWindowActivity.kt")
+        assertTrue(bs.contains("if (BrowserPlan.storeWriteBlocked(problems)) // debug 5b: corrupt store is not absent"))
+        assertTrue(bs.contains("if (BrowserPlan.storeWriteBlocked(problems)) // debug 5b: deleting would rewrite"))
+        assertTrue(bw.contains("val leak = leakTest(openStartMs) // debug 5b"))
+        assertTrue(bw.contains("done.await(capMs(60_000).coerceAtLeast(1), TimeUnit.MILLISECONDS) // debug 5b"))
         assertTrue(BrowserPlan.unprovenNotes.size >= 3)
         assertTrue(BrowserPlan.unprovenNotes.all { it.length > 20 })
         // اثبات‌نشده‌ها نام برده شده‌اند، پنهان نشده‌اند

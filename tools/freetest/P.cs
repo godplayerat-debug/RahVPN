@@ -520,8 +520,8 @@ namespace Rah
 			Methods.Apply(new[] { "free.country=" }); Ok("«خودکار» saved as empty", Methods.FreeCountry == "");
 			Ok("Mode.Free renumbered (Outline removed; saved indices migrate via modes=2)", (int)Mode.Free == 7 && (int)Mode.Hybrid == 6 && (int)Mode.Direct == 5);
 			string eng = Src(root, "src/app/Rah/Engines.cs"), mf = Src(root, "src/app/Rah/MainForm.cs"), ui = Src(root, "src/app/Rah/UiText.cs");
-			Ok("engine: Mode.Free = one xray candidate, never in Auto", eng.Contains("if (m == Mode.Free)\n\t\t{\n\t\t\tif (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(true));\n\t\t\treturn l;\n\t\t}")
-				&& !eng.Contains("Mode.Auto, Mode.Free") && !eng.Contains("auto, Mode.Free"));
+			Ok("engine: Mode.Free = one xray candidate; debug5c: free also races in Auto/Foreign (AutoRace.Extras)", eng.Contains("if (m == Mode.Free)\n\t\t{\n\t\t\tif (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(true));\n\t\t\treturn l;\n\t\t}")
+				&& eng.Contains("AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn"));
 			Ok("engine: RunAsync → RunFreeAsync", eng.Contains("if (Free) return await RunFreeAsync(ct);"));
 			Ok("engine: pick uses the user's scan time / connect wait / scan kind and country", eng.Contains("var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);")
 				&& eng.Contains("string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);") && eng.Contains("var o = await FreeConfigScan.RunAsync(io, cc, budget, ct);"));

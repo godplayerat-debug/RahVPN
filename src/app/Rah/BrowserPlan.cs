@@ -85,6 +85,20 @@ internal static class BrowserPlan
 	/// <summary>Overall open deadline (engine+leak gate): a hung engine must not hold the browser forever.</summary>
 	internal const int OpenDeadlineSec = 240;
 
+	/// <summary>Debug 5b: ms left of the OVERALL open deadline for one stage (engine AND leak gate share
+	/// the same 240 s; a stage never gets a fresh budget). 0 = deadline spent, stage must not start.</summary>
+	internal static long OpenStageTimeoutMs(long elapsedMs, long stageMs)
+	{
+		long left = OpenDeadlineSec * 1000L - Math.Max(0, elapsedMs);
+		if (left <= 0 || stageMs <= 0) return 0;
+		return Math.Min(left, stageMs);
+	}
+
+	/// <summary>Debug 5b: a profile store with any problem (corrupt/duplicate line, read error) must not be
+	/// rewritten — saving the parsed subset would silently erase the corrupt lines. Corrupt != absent.</summary>
+	internal static bool StoreWriteBlocked(System.Collections.Generic.ICollection<string> problems)
+		=> problems != null && problems.Count > 0;
+
 	/// <summary>What is still not proven (honest list; shown in the UI, never hidden).</summary>
 	internal static readonly string[] UnprovenNotes =
 	{

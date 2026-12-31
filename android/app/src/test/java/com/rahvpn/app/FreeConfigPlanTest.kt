@@ -111,6 +111,15 @@ class FreeConfigPlanTest {
         assertFalse(FreeConfigPlan.outboundOf(links[0], "f-0").contains("\"TAG\""))
         // DNS رمزشده (DoH) در اسکن و موتور، نه DNS سادهٔ شبکه
         assertTrue(scan.contains("https://1.1.1.1/dns-query")); assertTrue(eng.contains("https://8.8.8.8/dns-query"))
+        // debug5a: Direct free exit dials every free server through rah-outline (Windows EngineConfig dialVia)
+        assertFalse(eng.contains("proxySettings"))   // dialVia = 0: own internet, unchanged
+        val via = FreeConfigPlan.engineConfig(links, 10858, dialVia = 10878)
+        assertTrue(via.contains("\"port\":10858"))
+        assertEquals(4, via.split("proxySettings").size - 1)   // best + 3 backups, each via the helper
+        assertTrue(via.contains("{\"proxySettings\":{\"tag\":\"via\",\"transportLayer\":true},\"protocol\""))
+        assertTrue(via.contains("{\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":10878}]},\"tag\":\"via\"}"))
+        assertEquals("x", FreeConfigPlan.via("x", 10878))   // non-object outbound untouched (Windows Via)
+        assertEquals("{\"a\":1}", FreeConfigPlan.via("{\"a\":1}", 0))
     }
 
     /** سرعت: سقف انتظار دریافت/مرحلهٔ ۱، موج دوم مرحلهٔ ۲، حذف تکراری host:port در استخر. */

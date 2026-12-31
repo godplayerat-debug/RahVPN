@@ -72,6 +72,18 @@ object BrowserPlan {
     /** Overall open deadline (engine+leak gate): a hung engine must not hold the browser forever. */
     const val OPEN_DEADLINE_SEC = 240
 
+    /** Debug 5b: ms left of the OVERALL open deadline for one stage (engine AND leak gate share
+     *  the same 240 s; a stage never gets a fresh budget). 0 = deadline spent, stage must not start. */
+    fun openStageTimeoutMs(elapsedMs: Long, stageMs: Long): Long {
+        val left = OPEN_DEADLINE_SEC * 1000L - maxOf(0L, elapsedMs)
+        if (left <= 0 || stageMs <= 0) return 0
+        return minOf(left, stageMs)
+    }
+
+    /** Debug 5b: a profile store with any problem (corrupt/duplicate line, read error) must not be
+     *  rewritten — saving the parsed subset would silently erase the corrupt lines. Corrupt != absent. */
+    fun storeWriteBlocked(problems: Collection<String>?): Boolean = !problems.isNullOrEmpty()
+
     /** اثبات‌نشده‌ها (صادقانه؛ در رابط نشان داده می‌شوند، پنهان نمی‌شوند). */
     val unprovenNotes = arrayOf(
         "آزمون میدانی روی اینترنت ایران (ایرانسل) هنوز انجام نشده؛ تا آن روز «نشت صفر روی دستگاه کاربر» ادعا نمی‌شود و هر بار باز شدن، آزمون نشت داخل برنامه باید روی همان دستگاه قبول شود.",

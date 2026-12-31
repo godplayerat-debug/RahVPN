@@ -133,6 +133,8 @@ class BrowserWindowActivity : Activity() {
     }
 
     private fun start() {
+        val openStartMs = System.currentTimeMillis() // debug 5b: ONE 240s deadline for engine + leak gate
+        fun capMs(stageMs: Long) = BrowserPlan.openStageTimeoutMs(System.currentTimeMillis() - openStartMs, stageMs)
         try {
             if (Build.VERSION.SDK_INT < 28) {
                 say("جداسازی هویت مرورگر به اندروید ۹ یا بالاتر نیاز دارد؛ مرورگر باز نمی‌شود", true); return
@@ -162,7 +164,7 @@ class BrowserWindowActivity : Activity() {
             // overall open deadline: engine runs on its own thread; past the cap it is disposed, browser stays closed
             var up = false
             val engineThread = thread(isDaemon = true, name = "browser-engine") { up = try { c.run() } catch (_: Throwable) { false } }
-            engineThread.join(BrowserPlan.OPEN_DEADLINE_SEC * 1000L)
+            engineThread.join(capMs(BrowserPlan.OPEN_DEADLINE_SEC * 1000L).coerceAtLeast(1))
             if (engineThread.isAlive) {
                 c.dispose(); engineThread.join(10_000)
                 stageThread.interrupt()
@@ -179,8 +181,12 @@ class BrowserWindowActivity : Activity() {
             val verdict = BrowserPlan.judgeOpen(profile, facts)
             if (!verdict.allowed) { say(verdict.reasonFa, true); shutdownEngine(); return }
             say("خروجی روش ثابت شد (" + facts.exitCountry + ")؛ آزمون نشت داخل مرورگر…")
-            val leak = leakTest()
+            val leak = leakTest(openStartMs) // debug 5b: leak stage shares the same deadline, no fresh budget
             if (closing) return
+            if (capMs(1) == 0L) {
+                say("مرورگر در ${BrowserPlan.OPEN_DEADLINE_SEC} ثانیه (موتور + آزمون نشت) آماده نشد — باز نشد", true)
+                shutdownEngine(); return
+            }
             val leakVerdict = BrowserPlan.judgeLeakTest(profile, leak)
             if (!leakVerdict.allowed) { say(leakVerdict.reasonFa, true); shutdownEngine(); return }
             healthy = true
@@ -226,7 +232,8 @@ class BrowserWindowActivity : Activity() {
      * page (no direct fallback), (2) proxy pointed at the profile engine must load it and show the method exit,
      * (3) RTCPeerConnection must be absent (removed by the document-start script).
      */
-    private fun leakTest(): BrowserLeakFacts {
+    private fun leakTest(openStartMs: Long): BrowserLeakFacts {
+        fun capMs(stageMs: Long) = BrowserPlan.openStageTimeoutMs(System.currentTimeMillis() - openStartMs, stageMs) // debug 5b
         var deadFailed = false
         var liveIp: String? = null; var liveCc: String? = null
         var rtcChecked = false; var rtcRemoved = false
@@ -238,35 +245,35 @@ class BrowserWindowActivity : Activity() {
             thread(isDaemon = true, name = "browser-leak") {
                 try {
                     // (1) dead proxy
-                    setProxy(port + 19)
-                    deadFailed = loadAndWait(w, "https://www.cloudflare.com/cdn-cgi/trace", 12_000) != true
-                    if (deadFailed && !closing) {
+                    setProxy(port + 19, openStartMs)
+                    deadFailed = capMs(12_000) > 0 && loadAndWait(w, "https://www.cloudflare.com/cdn-cgi/trace", capMs(12_000)) != true
+                    if (deadFailed && !closing && capMs(1) > 0) {
                         // (2) live proxy
-                        setProxy(port)
-                        if (loadAndWait(w, "https://www.cloudflare.com/cdn-cgi/trace", 30_000) == true) {
-                            val body = eval(w, "document.body ? document.body.innerText : ''")
+                        setProxy(port, openStartMs)
+                        if (capMs(30_000) > 0 && loadAndWait(w, "https://www.cloudflare.com/cdn-cgi/trace", capMs(30_000)) == true) {
+                            val body = eval(w, "document.body ? document.body.innerText : ''", openStartMs)
                             val t = Trace.parse(unquote(body))
                             liveIp = t?.ip; liveCc = t?.loc
                         }
                         // (3) WebRTC API must be gone on this https page
-                        val kind = unquote(eval(w, "typeof RTCPeerConnection"))
+                        val kind = unquote(eval(w, "typeof RTCPeerConnection", openStartMs))
                         rtcRemoved = kind == "undefined"
                         rtcChecked = rtcRemoved
                     }
                 } finally { done.countDown() }
             }
         }
-        done.await(60, TimeUnit.SECONDS)
+        done.await(capMs(60_000).coerceAtLeast(1), TimeUnit.MILLISECONDS) // debug 5b: capped by overall deadline
         return BrowserLeakFacts(deadProxyFailed = deadFailed, liveExitIp = liveIp, liveExitCountry = liveCc,
             baselineIp = baselineIp, webRtcChecked = rtcChecked, webRtcCandidates = emptyArray(),
             webRtcApiRemoved = rtcRemoved)
     }
 
-    private fun setProxy(p: Int) {
+    private fun setProxy(p: Int, openStartMs: Long) {
         val latch = CountDownLatch(1)
         val config = ProxyConfig.Builder().addProxyRule("socks5://127.0.0.1:$p").build()
         ProxyController.getInstance().setProxyOverride(config, { it.run() }) { latch.countDown() }
-        latch.await(10, TimeUnit.SECONDS)
+        latch.await(BrowserPlan.openStageTimeoutMs(System.currentTimeMillis() - openStartMs, 10_000).coerceAtLeast(1), TimeUnit.MILLISECONDS)
     }
 
     /** Load [url] on the UI thread, wait for finish/error. True = loaded, false = error, null = timeout. */
@@ -281,13 +288,13 @@ class BrowserWindowActivity : Activity() {
         return loadResult
     }
 
-    private fun eval(w: WebView, script: String): String {
+    private fun eval(w: WebView, script: String, openStartMs: Long): String {
         var out = ""
         val latch = CountDownLatch(1)
         ui.post {
             w.evaluateJavascript(script) { v -> out = v ?: ""; latch.countDown() }
         }
-        latch.await(10, TimeUnit.SECONDS)
+        latch.await(BrowserPlan.openStageTimeoutMs(System.currentTimeMillis() - openStartMs, 10_000).coerceAtLeast(1), TimeUnit.MILLISECONDS)
         return out
     }
 

@@ -65,7 +65,9 @@ internal static class BrowserStore
 	internal static bool Create(string name, string method, string country,
 		out BrowserProfile profile, out string reasonFa)
 	{
-		var list = Load(out _);
+		var list = Load(out var problems);
+		if (BrowserPlan.StoreWriteBlocked(problems)) // debug 5b: corrupt store is not absent; never rewrite it away
+		{ profile = null; reasonFa = string.Join("\n", problems) + "\nساخت مرورگر تازه تا روشن شدن ذخیره‌گاه پروفایل‌ها انجام نمی‌شود (فایل دست نخورد)"; return false; }
 		long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 		for (int i = 0; i < 8; i++)
 		{
@@ -89,7 +91,10 @@ internal static class BrowserStore
 	{
 		reasonFa = "";
 		if (p == null) { reasonFa = "پروفایل نیست"; return false; }
-		var list = Load(out _).Where(x => x.Id != p.Id).ToList();
+		var loaded = Load(out var problems);
+		if (BrowserPlan.StoreWriteBlocked(problems)) // debug 5b: deleting would rewrite away the corrupt lines too
+		{ reasonFa = string.Join("\n", problems) + "\nحذف تا روشن شدن ذخیره‌گاه پروفایل‌ها انجام نمی‌شود (فایل دست نخورد)"; return false; }
+		var list = loaded.Where(x => x.Id != p.Id).ToList();
 		try { Save(list); }
 		catch (Exception ex) { reasonFa = "حذف پروفایل از فهرست نشد: " + ex.GetType().Name; return false; }
 		try

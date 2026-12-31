@@ -68,6 +68,18 @@ $mutants = [ordered]@{
   # 0.12.0-e203: 'long-post-tun-window' retired — the 20 s bound now lives in PostTun.WindowMs ('e203-window-uncapped'), the gate's Math.Min with
   # PostTunMaxMs became an equivalent mutant; the caller's cap is covered by 'e203-gate-ignores-caller-cap'
   'e102-give-up-at-budget' = @('judge', 'return legacy > sel ? legacy : sel;', 'return sel;')
+  # debug5c: Windows Auto extras + absolute race/wave/final deadlines
+  'auto5c-fenix-unconfigured' = @('judge', 'if (fenixSignedIn) l.Add(("fenix", 0));', 'l.Add(("fenix", 0));')
+  'auto5c-ghost-unconfigured' = @('judge', 'if (ghostSignedIn) l.Add(("ghost", 10));', 'l.Add(("ghost", 10));')
+  'auto5c-free-dropped' = @('judge', 'l.Add(("free", 12));', '')
+  'auto5c-no-xray-still-races' = @('judge', 'if (!hasXray) return l;', '')
+  'auto5c-ghost-no-wave' = @('judge', 'l.Add(("ghost", 10));', 'l.Add(("ghost", 0));')
+  'auto5c-slow-deadline-90' = @('judge', 'Math.Max(Legacy(mode).TotalSeconds, 150)', 'Legacy(mode).TotalSeconds')
+  'auto5c-user-wait-overridden' = @('judge', 'var legacy = ConnectWaitSec > 0 ?', 'var legacy = ConnectWaitSec > 0 && !slowExtras ?')
+  'auto5c-wave-restarts' = @('judge', 'Math.Max(0, delaySec - Math.Max(0, elapsedSec))', 'delaySec')
+  'auto5c-final-squeezed' = @('judge', 'Math.Min(capSec, Math.Max(baseSec, Math.Max(0, elapsedSec) + roomSec))', 'baseSec')
+  'auto5c-extras-not-wired' = @('eng', 'AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn', 'AutoRace.Extras(false, false')
+  'auto5c-deadline-ignores-extras' = @('eng', 'budget.GiveUpAt(mode, started.Concat(queued).Any(c => c.Fenix || c.Ghost))', 'budget.GiveUpAt(mode)')
   'e102-late-first-waits' = @('judge', '			if (fe < first) fe = first;', '')  # 0.13.0-test2: the clamp lives in the full-scan path only (quick returns first)
   # 0.11.6
   'foreign-old-tolerance' = @('judge', 'foreign <= best * ForeignTolerance + ForeignSlackMs', 'foreign <= best * 1.5')

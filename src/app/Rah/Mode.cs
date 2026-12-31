@@ -1,7 +1,7 @@
 namespace Rah;
 
 /// <summary>حالت‌های اتصال (0.11.5: فایل جدا تا آزمون‌های بودجه و اسکن هم آن را داشته باشند).</summary>
-/// <remarks>0.12.0-free-configs: Free = «کانفیگ رایگان» (manual only). 0.13.0: Tor, Fenix («VPN فایرفاکس»), Ghostunnel, all manual only.
+/// <remarks>0.12.0-free-configs: Free = «کانفیگ رایگان». 0.13.0: Tor manual-only; Fenix («VPN فایرفاکس») / Ghostunnel / Free also race in Auto/Foreign when ready (debug5c).
 /// route64 removed by owner request. Batch 2 (Android parity): Windscribe / Proton, manual only.
 /// Veilora = 13 (official site in-app, subscription link captured automatically), manual only; saved indices 0..12 keep their meaning.
 /// Outline removed by owner request: Direct = 5 … Proton = 12 now; a settings.txt written before that (no «modes=2» line)

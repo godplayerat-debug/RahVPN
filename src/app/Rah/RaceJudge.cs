@@ -62,12 +62,25 @@ internal sealed class RaceBudget
 	/// 0.11.6 (درخواست کاربر): «مهلت اتصال» دوباره دست کاربر است. اگر انتخاب کرده (۳۰ / ۶۰ / ۹۰ / ۱۲۰ / ۱۸۰ ثانیه)، همان سقف
 	/// وصل شدن است (هرگز کوتاه‌تر از زمان اسکن نمی‌شود)؛ «خودکار» = رفتار 0.11.5 (مهلت قدیمی هر حالت).
 	/// </remarks>
-	internal TimeSpan GiveUpAt(Mode mode)
+	internal TimeSpan GiveUpAt(Mode mode, bool slowExtras = false)
 	{
 		var sel = ConnectDeadline(mode);
-		var legacy = ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec) : Legacy(mode);
+		// debug5c (Android Plan.raceDeadline parity): Auto/Foreign racing a ready Fenix/Ghost gets the
+		// 150 s absolute race deadline, not Auto's 90 s — 90 s cancelled a healthy slow Ghost/Fenix
+		// mid-API. A connect wait the user chose themselves still caps it.
+		var legacy = ConnectWaitSec > 0 ? TimeSpan.FromSeconds(ConnectWaitSec)
+			: slowExtras && (mode == Mode.Auto || mode == Mode.Foreign) ? TimeSpan.FromSeconds(Math.Max(Legacy(mode).TotalSeconds, 150))
+			: Legacy(mode);
 		return legacy > sel ? legacy : sel;
 	}
+	/// <summary>debug5c: a wave delay is absolute from the race start — a queued candidate that only
+	/// starts after its wave second waits nothing more (the delay used to restart at its own start).</summary>
+	internal static double WaveWaitSec(int delaySec, double elapsedSec) => Math.Max(0, delaySec - Math.Max(0, elapsedSec));
+	/// <summary>debug5c: final-stage cap of a candidate whose API stage already took elapsedSec: at
+	/// least baseSec from its start, else roomSec more, never past capSec (the Free final-stage rule;
+	/// a slow-but-healthy API must not squeeze the final tunnel test to nothing).</summary>
+	internal static double FinalCapSec(double elapsedSec, double baseSec, double roomSec = 30, double capSec = 150) =>
+		Math.Min(capSec, Math.Max(baseSec, Math.Max(0, elapsedSec) + roomSec));
 	/// <summary>0.11.6: سقف کل یک تلاش (مسابقه + TUN): مهلت اتصال + ۹۰ ثانیه برای آزمون‌ها و TUN، حداقل ۴ دقیقهٔ قبلی.</summary>
 	internal TimeSpan AttemptCap(Mode mode) { var c = GiveUpAt(mode) + TimeSpan.FromSeconds(90); return c > TimeSpan.FromMinutes(4) ? c : TimeSpan.FromMinutes(4); }
 
@@ -582,5 +595,25 @@ internal static class MethodHistory
 		all.Remove(old);
 		all.Add(key + n + "|" + t);
 		return all.Skip(Math.Max(0, all.Count - Keep)).ToList();
+	}
+}
+/// <summary>
+/// debug5c (Android Plan.specs parity): the 0.13 methods that also race in «خودکار» / «خروجی غیرایرانی»
+/// on Windows — Fenix and Ghostunnel only when signed in (account-required, same readiness as the
+/// connect gate; an unconfigured one never starts its uplink race), «کانفیگ رایگان» always (it fetches
+/// its own list), all only with xray.exe present. Wave delays are Android's (Ghost +10 s, Free +12 s,
+/// so their fetch/scan does not press the fast methods). Tor / Windscribe / Proton stay manual-only,
+/// Veilora stays hidden. Pure: Candidate.For wires the names to candidates.
+/// </summary>
+internal static class AutoRace
+{
+	internal static List<(string Name, int Delay)> Extras(bool fenixSignedIn, bool ghostSignedIn, bool hasXray)
+	{
+		var l = new List<(string, int)>();
+		if (!hasXray) return l;
+		if (fenixSignedIn) l.Add(("fenix", 0));
+		if (ghostSignedIn) l.Add(("ghost", 10));
+		l.Add(("free", 12));
+		return l;
 	}
 }

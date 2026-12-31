@@ -34,31 +34,51 @@ internal static class FenixNet
 	internal static List<FenixPlan.Account> AccountList => Load().List;
 	internal static string ActiveId => Load().Active?.Id;
 
+	internal static string LastStoreError; // debug 5b: corrupt/unreadable accounts store is not "signed out"
 	static FenixPlan.Accounts Load()
 	{
-		try { lock (fileLock) return File.Exists(TokenFile) ? FenixPlan.ParseAccounts(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(TokenFile), Entropy, DataProtectionScope.CurrentUser))) : new FenixPlan.Accounts(); }
-		catch { return new FenixPlan.Accounts(); }
+		try
+		{
+			lock (fileLock)
+			{
+				if (!File.Exists(TokenFile)) { LastStoreError = null; return new FenixPlan.Accounts(); }
+				var acc = FenixPlan.ParseAccounts(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(TokenFile), Entropy, DataProtectionScope.CurrentUser)));
+				// Save deletes the file when empty, so an existing file parsing to zero accounts is corrupt, not absent
+				LastStoreError = acc.List.Count == 0 ? "ذخیره‌گاه حساب‌های فایرفاکس خوانا نیست؛ دست نخورد" : null;
+				return acc;
+			}
+		}
+		catch (Exception e) { LastStoreError = "ذخیره‌گاه حساب‌های فایرفاکس خوانا نیست (" + e.GetType().Name + ")؛ دست نخورد"; return new FenixPlan.Accounts(); }
 	}
-	static void Save(FenixPlan.Accounts acc)
+	/// <summary>Debug 5b: false = existing store is corrupt/unreadable and was left untouched (never overwritten).</summary>
+	static bool Save(FenixPlan.Accounts acc)
 	{
 		lock (fileLock)
 		{
+			Load(); // re-check the on-disk store under the same lock (Monitor is reentrant)
+			if (LastStoreError != null) return false; // debug 5b: corrupt fenix store kept untouched
 			Directory.CreateDirectory(Dir);
 			if (acc.List.Count == 0) { try { File.Delete(TokenFile); } catch { } }
 			else File.WriteAllBytes(TokenFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(FenixPlan.AccountsText(acc)), Entropy, DataProtectionScope.CurrentUser));
 			try { File.Delete(OldTokenFile); } catch { }
+			return true;
 		}
 	}
 	/// <summary>حساب فعال را عوض می‌کند؛ false = چنین حسابی نیست.</summary>
 	internal static bool SwitchAccount(string id)
 	{
 		var acc = Load(); if (!acc.List.Any(a => a.Id == id)) return false;
-		acc.ActiveId = id; Save(acc); return true;
+		acc.ActiveId = id; return Save(acc);
 	}
 	/// <summary>یک حساب را حذف می‌کند (توکن‌هایش پاک می‌شوند).</summary>
-	internal static bool RemoveAccount(string id) { var acc = Load(); bool ok = FenixPlan.Remove(acc, id); if (ok) Save(acc); return ok; }
+	internal static bool RemoveAccount(string id) { var acc = Load(); bool ok = FenixPlan.Remove(acc, id); return ok && Save(acc); }
 	/// <summary>خروج از حساب فعال (بقیهٔ حساب‌ها می‌مانند).</summary>
-	internal static void SignOut() { var acc = Load(); var a = acc.Active; if (a != null && FenixPlan.Remove(acc, a.Id)) Save(acc); }
+	internal static void SignOut()
+	{
+		var acc = Load();
+		if (LastStoreError != null) { lock (fileLock) { try { File.Delete(TokenFile); } catch { } } LastStoreError = null; return; } // explicit sign-out is the recovery path for a corrupt store
+		var a = acc.Active; if (a != null && FenixPlan.Remove(acc, a.Id)) Save(acc);
+	}
 
 	static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -122,7 +142,8 @@ internal static class FenixNet
 			if (tok == null) return "پاسخ OAuth موزیلا توکن نداشت";
 			string email = null;
 			try { var (pst, pb, _) = await SendAsync(HttpMethod.Get, FenixPlan.ProfileUrl, null, tok.Access, t); if (pst == 200) email = FenixPlan.ProfileEmail(pb); } catch (Exception e) when (!(e is OperationCanceledException)) { }
-			var acc = Load(); var acct = FenixPlan.Upsert(acc, FenixPlan.AccountLabel(email, acc.List.Count), tok); Save(acc);
+			var acc = Load(); var acct = FenixPlan.Upsert(acc, FenixPlan.AccountLabel(email, acc.List.Count), tok);
+			if (!Save(acc)) return LastStoreError + " — اول از حساب فایرفاکس «خروج» بزنید تا ذخیره‌گاه خراب پاک شود، بعد دوباره وارد شوید";
 			log?.Report("VPN فایرفاکس: توکن OAuth (دسترسی VPN) دریافت و رمزگذاری‌شده ذخیره شد — حساب: " + acct.Label);
 			// Guardian: switch the free allowance on (harmless when on), then one pass to read the quota
 			var (ast, ab, _) = await SendAsync(HttpMethod.Post, FenixPlan.Fpn + "/activate", null, tok.Access, t);
@@ -155,7 +176,7 @@ internal static class FenixNet
 		if (st != 200) return (null, FenixPlan.ServerErr);
 		var n = FenixPlan.ParseOAuth(b, Now, s.Refresh, s.Client);
 		if (n == null) return (null, FenixPlan.ServerErr);
-		a.Tok = n; Save(acc); return (n.Access, null);
+		a.Tok = n; if (!Save(acc)) LastErrorDetail = LastStoreError; return (n.Access, null);
 	}
 
 	/// <summary>سهمیهٔ همهٔ حساب‌ها را از Guardian می‌خواند و ذخیره می‌کند (برای هر حساب یک بلیت آزمایشی؛ دکمهٔ «به‌روزرسانی سهمیه‌ها» همیشه می‌خواند).</summary>
@@ -205,7 +226,7 @@ internal static class FenixNet
 					LastQuota = FenixPlan.QuotaText(H("X-Quota-Limit"), H("X-Quota-Remaining")) ?? LastQuota;
 					var acc = Load(); var a = accountId == null ? acc.Active : acc.List.FirstOrDefault(x => x.Id == accountId);
 					if (a != null && long.TryParse(H("X-Quota-Limit"), out var ql) && long.TryParse(H("X-Quota-Remaining"), out var qr))
-					{ a.QuotaLimit = ql; a.QuotaRemaining = qr; a.QuotaAt = Now; Save(acc); }
+					{ a.QuotaLimit = ql; a.QuotaRemaining = qr; a.QuotaAt = Now; if (!Save(acc)) LastErrorDetail = LastStoreError; }
 					var pass = FenixPlan.PassToken(b);
 					return pass != null ? (pass, null) : (null, FenixPlan.ServerErr);
 				}

@@ -80,20 +80,36 @@ internal static class GhostNet
 		try { lock (fileLock) { Directory.CreateDirectory(Dir); File.WriteAllText(ServersFile, body, new UTF8Encoding(false)); } } catch { }
 	}
 
+	internal static string LastStoreError; // debug 5b
+	internal static volatile string LastErrorDetail; // debug 5b: last store/save failure detail for the log
+	// corrupt/unreadable token store is not "signed out"
 	static GhostPlan.Tokens Load()
 	{
-		try { lock (fileLock) return File.Exists(TokenFile) ? GhostPlan.ParseStore(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(TokenFile), Entropy, DataProtectionScope.CurrentUser))) : null; }
-		catch { return null; }
+		try
+		{
+			lock (fileLock)
+			{
+				if (!File.Exists(TokenFile)) { LastStoreError = null; return null; }
+				var t = GhostPlan.ParseStore(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(TokenFile), Entropy, DataProtectionScope.CurrentUser)));
+				LastStoreError = t == null ? "ذخیره‌گاه توکن Ghostunnel خوانا نیست؛ دست نخورد" : null;
+				return t;
+			}
+		}
+		catch (Exception e) { LastStoreError = "ذخیره‌گاه توکن Ghostunnel خوانا نیست (" + e.GetType().Name + ")؛ دست نخورد"; return null; }
 	}
-	static void Save(GhostPlan.Tokens t)
+	/// <summary>Debug 5b: false = existing store is corrupt/unreadable and was left untouched (never overwritten).</summary>
+	static bool Save(GhostPlan.Tokens t)
 	{
 		lock (fileLock)
 		{
+			Load(); // re-check the on-disk store under the same lock (Monitor is reentrant)
+			if (LastStoreError != null) return false; // debug 5b: corrupt ghost store kept untouched
 			Directory.CreateDirectory(Dir);
 			File.WriteAllBytes(TokenFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(GhostPlan.StoreText(t)), Entropy, DataProtectionScope.CurrentUser));
+			return true;
 		}
 	}
-	internal static void SignOut() { lock (fileLock) { try { File.Delete(TokenFile); } catch { } try { File.Delete(QuotaFile); } catch { } } lastQuota = null; lastQuotaValues = null; }
+	internal static void SignOut() { lock (fileLock) { try { File.Delete(TokenFile); } catch { } try { File.Delete(QuotaFile); } catch { } } LastStoreError = null; lastQuota = null; lastQuotaValues = null; }
 
 	// ── HTTPS روی SOCKS5 واسط (یا مستقیم وقتی uplinkPort=0) ──
 	internal static async Task<(int St, string Body)> CallAsync(string method, string path, string body, string bearer, int uplinkPort, CancellationToken ct)
@@ -252,7 +268,7 @@ internal static class GhostNet
 			var dev = GhostPlan.ParseTokens(db, tok.Refresh) ?? tok;
 			dev.Device = GhostPlan.DeviceUuid(db) ?? dev.Device;
 			if (dst != 201 && dst != 200) return Err.Note(GhostPlan.StatusError(dst, GhostPlan.ApiCode(db)), "ثبت دستگاه Ghostunnel انجام نشد (HTTP " + dst + ")");
-			Save(dev);
+			if (!Save(dev)) return LastStoreError + " — اول از حساب Ghostunnel «خروج» بزنید تا ذخیره‌گاه خراب پاک شود، بعد دوباره وارد شوید";
 			log?.Report("Ghostunnel: دستگاه ثبت و توکن‌ها رمزگذاری‌شده ذخیره شد؛ «اتصال» را بزنید");
 			return null;
 		}
@@ -270,7 +286,7 @@ internal static class GhostNet
 		var (st, b) = await CallAsync("POST", "/v1/tokens/refresh", GhostPlan.RefreshBody(s.Refresh), null, uplinkPort, ct);
 		var n = GhostPlan.ParseTokens(b);
 		if (st != 200 || n == null) { if (st == 401) SignOut(); return null; }
-		n.Device = s.Device; Save(n); return n;
+		n.Device = s.Device; if (!Save(n)) LastErrorDetail = LastStoreError; return n;
 	}
 
 	/// <summary>سهمیهٔ فعلی (مصرف/کل بایت + متن فارسی) از داخل واسط (uplinkPort=0 یعنی مستقیم/تونل سیستم)؛ null = نامعلوم/وارد نشده.</summary>

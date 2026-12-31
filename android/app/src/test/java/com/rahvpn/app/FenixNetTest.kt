@@ -11,9 +11,11 @@ import org.junit.Test
 class FenixNetTest {
     private class MemStore : KeyValueStore {
         val m = HashMap<String, String>()
+        val corrupt = HashSet<String>() // debug 5b: exists but unreadable (SecureStore decrypt failure)
         override fun put(key: String, value: String) { m[key] = value }
-        override fun get(key: String): String? = m[key]
-        override fun remove(key: String) { m.remove(key) }
+        override fun get(key: String): String? = if (key in corrupt) null else m[key]
+        override fun remove(key: String) { m.remove(key); corrupt.remove(key) }
+        override fun isCorrupt(key: String): Boolean = key in corrupt
     }
 
     @Test fun pendingRoundtrip() {
@@ -96,6 +98,27 @@ class FenixNetTest {
 
         store.put("fenix.accounts", "not json at all {{{")
         assertTrue(FenixNet.loadAccounts(store).list.isEmpty())   // corrupt store = signed out, not a crash
+        assertTrue(FenixNet.lastStoreError != null)               // debug 5b: corrupt != absent, surfaced
+    }
+
+    @Test fun corruptAccountsStoreNotOverwritten() {
+        val store = MemStore()
+        store.put("fenix.accounts", "not json at all {{{")
+        val acc = FenixPlan.Accounts()
+        FenixPlan.upsert(acc, "new@example.com", FenixPlan.Tokens("x", "y", FenixPlan.CLIENT_ID, 1))
+        assertFalse(FenixNet.saveAccounts(store, acc))            // debug 5b: never merge-over a corrupt store
+        assertEquals("not json at all {{{", store.m["fenix.accounts"]) // untouched
+        assertTrue(FenixNet.lastStoreError != null)
+        // unreadable (decrypt-failed) value: same, even though get() reads null like absent
+        val store2 = MemStore(); store2.m["fenix.accounts"] = "enc:broken"; store2.corrupt.add("fenix.accounts")
+        assertTrue(FenixNet.loadAccounts(store2).list.isEmpty())
+        assertTrue(FenixNet.lastStoreError != null)
+        assertFalse(FenixNet.saveAccounts(store2, acc))
+        assertEquals("enc:broken", store2.m["fenix.accounts"])
+        // absent store: no error, save works
+        val store3 = MemStore()
+        assertTrue(FenixNet.loadAccounts(store3).list.isEmpty()); assertNull(FenixNet.lastStoreError)
+        assertTrue(FenixNet.saveAccounts(store3, acc)); assertNull(FenixNet.lastStoreError)
     }
 
     @Test fun headerLookupIsCaseInsensitive() {
