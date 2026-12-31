@@ -200,7 +200,7 @@ internal sealed class BrowserWindowForm : Form
 	readonly Button backBtn = new Button(), fwdBtn = new Button(), reloadBtn = new Button(), goBtn = new Button(), homeBtn = new Button(), newTabBtn = new Button(), starBtn = new Button(), histBtn = new Button(), dlBtn = new Button();
 	readonly TabControl tabs = new TabControl();
 	readonly List<WebView2> tabViews = new List<WebView2>();
-	CoreWebView2Environment browserEnv; BrowserPlan.BrowserFingerprint fp;
+	CoreWebView2Environment browserEnv; BrowserFingerprint fp;
 	string exitCountry;
 	WebView2 web;
 	Candidate engine;
