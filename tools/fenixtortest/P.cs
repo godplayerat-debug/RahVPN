@@ -1425,7 +1425,7 @@ namespace Rah
 				Ok("ui: a pick opens that method's settings; «no settings» only for methods without any",
 					form3.Contains("if (drawer) drawerOn = has;") && form3.Contains("if (!same) mode.SelectedIndex = m;") && form3.Contains("drawerOn = !drawerOn && has; if (!has) Log(\"این روش تنظیم جداگانه ندارد\");")
 					&& form3.Contains("if (drawerOn && content <= 0) { drawerOn = false; body.Visible = false; if (!ModeSettings.HasSettings((Mode)Math.Max(0, mode.SelectedIndex))) Log(\"این روش تنظیم جداگانه ندارد\"); }")
-					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel) && !ModeSettings.HasSettings(Mode.Veilora)); // Veilora deferred
+					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel) && ModeSettings.HasSettings(Mode.Veilora) && ModeSettings.HasSettings(Mode.VpnGate));
 				Ok("ui: header shows the connected method, and the selected one when a closed gate kept the connection",
 					ModeSettings.HeaderTitle("Ghostunnel", 10, 11, "Windscribe") == "Ghostunnel • اتصال بعدی: Windscribe" && ModeSettings.HeaderTitle("Ghostunnel", 10, 10, "Ghostunnel") == "Ghostunnel"
 					&& ModeSettings.HeaderTitle("", 10, 11, "Windscribe") == "" && ModeSettings.HeaderTitle("WARP", -1, 3, "MASQUE") == "WARP"

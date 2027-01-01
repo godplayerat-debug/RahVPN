@@ -399,7 +399,7 @@ namespace Rah
 				&& Methods.Lines().Contains("smartai.priority=ai") && Methods.Lines().Contains("auto.style=current"));
 			Ok("Mode.SmartAi appended after Veilora (saved indices keep meaning)",
 				(int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14
-				&& SavedMode.Migrate(14, true) == 14 && SavedMode.Migrate(13, true) == 0 && SavedMode.Migrate(15, true) == 0
+				&& SavedMode.Migrate(14, true) == 14 && SavedMode.Migrate(13, true) == 13 && SavedMode.Migrate(15, true) == 15
 				&& SavedMode.Migrate(13, false) == (int)Mode.Proton);
 		}
 
@@ -842,8 +842,8 @@ namespace Rah
 			Ok("ui: free-config list never locked (only the connect button is gated)", !mf.Contains("SetOptsEnabled(") && !mf.Contains("freeCombo.Enabled = false") && mf.Contains("freeCombo"));
 			Ok("ui: «خودکار» first in the list", mf.Contains("new[] { new Opt(\"\", FreeConfig.Title(\"\"),"));
 			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:") && ui.Contains("Mode.SmartAi => \"کانفیگ رایگان هوشمند:"));
-			Ok("ui: chip + planet + mode name «کانفیگ رایگان هوشمند» (14), Veilora still hidden, indices unshifted",
-				mf.Contains("(\"کانفیگ رایگان هوشمند\", 14)") && mf.Contains("\"کانفیگ رایگان هوشمند\" };")
+			Ok("ui: chip + planet + mode name «کانفیگ رایگان هوشمند» (14), Veilora enabled, indices unshifted",
+				mf.Contains("(\"کانفیگ رایگان هوشمند\", 14)") && mf.Contains("\"کانفیگ رایگان هوشمند\", \"VPN Gate\" };")
 				&& mf.Contains("static readonly string[] ModeNames = AllModeNames;")
 				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(14, \"کانفیگ رایگان هوشمند\")"));
 			Ok("engine: SmartAi manual candidate + Auto/Foreign extra, own ports",
