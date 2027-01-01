@@ -47,5 +47,5 @@ country-display-t1 ||| cc == "T1" ? "خارجی" ||| false ? "خارجی"
 localhost-suffix-allowed ||| h.EndsWith(".localhost") ||  ||| false ||
 benchmark-range-allowed ||| (a == 198 && (b == 18 || b == 19)) ||| false
 download-name-unsanitized ||| string n = (name ?? "").Split('/', '\\').Last().Trim().TrimEnd('.', ' '); ||| string n = (name ?? "").Trim();
-smartai-not-lockable ||| new("smartai", "کانفیگ رایگان هوشمند", false), // clean-IP free configs for AI; no account ||| 
+smartai-not-lockable ||| new("smartai", "کانفیگ رایگان هوشمند", false), ||| 
 smartai-country-not-lockable ||| "proton", "free", "smartai" } ||| "proton", "free" }
