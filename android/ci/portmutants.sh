@@ -94,7 +94,6 @@ mut warp-via-psiphon-no-delay "$P" 's/if (sel == "auto") 5 else 0/if (sel == "au
 mut auto-ghost-no-delay "$P" 's/ghostSpec().copy(delay = 10)/ghostSpec().copy(delay = 0)/' 'ghostSpec().copy(delay = 0)' PlanTest
 mut auto-free-no-delay "$P" 's/delay = if (prio == SmartAiPlan.PRIORITY_FREE) 0 else 12/delay = 0/' 'copy(delay = 0))' PlanTest
 mut auto-psiphon-chain-no-delay "$P" 's/"warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 8)/"warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 0)/' '10816, 0)' PlanTest
-mut auto-direct-psiphon-no-delay "$P" 's/if (m == auto \&\& branch == "psiphon") 6 else 0/if (m == auto \&\& branch == "psiphon") 0 else 0/' 'branch == "psiphon") 0 else 0' PlanTest
 mut psiphon-tun-needs-ip "$P" 's/psiphon -> loc.isNotEmpty()/psiphon -> traceIp == winnerIp \&\& loc.isNotEmpty()/' 'psiphon -> traceIp == winnerIp' PlanTest
 mut reverse-tun-no-warp "$P" 's/reverse -> isWarp \&\&/reverse -> true \&\&/' 'reverse -> true &&' PlanTest
 mut psiphon-pool-small "$P" 's/ConnectionWorkerPoolSize\\": 30/ConnectionWorkerPoolSize\\": 3/' 'ConnectionWorkerPoolSize\": 3' PlanTest

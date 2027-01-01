@@ -157,7 +157,7 @@ class BrowserActivity : Activity() {
                 .setPositiveButton("بله، عوض کن") { _, _ ->
                     val (ok, why) = BrowserStore.changeMethod(this, p, m.id)
                     status.text = if (ok) "روش مرورگر «" + p.name + "» به " + m.title + " عوض شد." else why
-                    if (ok) State.log(status.text); rebuild()
+                    if (ok) State.log(status.text.toString()); rebuild()
                 }.setNegativeButton("نه", null).show()
         }.setNegativeButton("لغو", null).show()
     }

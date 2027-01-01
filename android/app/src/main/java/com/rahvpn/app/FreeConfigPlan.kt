@@ -198,8 +198,10 @@ object FreeConfigPlan {
 
     fun listId(saved: String?): String =
         LISTS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "country"
-    fun protocolId(saved: String?): String =
-        val v=(saved ?: "").trim().lowercase(); if (v=="hysteria2") "hysteria2" else PROTOCOLS.firstOrNull { it.id == v }?.id ?: "all"
+    fun protocolId(saved: String?): String {
+        val v = (saved ?: "").trim().lowercase()
+        return if (v == "hysteria2") "hysteria2" else PROTOCOLS.firstOrNull { it.id == v }?.id ?: "all"
+    }
     fun formatId(saved: String?): String =
         FORMATS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "plain"
     fun mirrorId(saved: String?): String =
