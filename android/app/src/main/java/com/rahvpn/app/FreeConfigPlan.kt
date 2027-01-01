@@ -417,6 +417,7 @@ object FreeConfigPlan {
                 s.startsWith("trojan://", true) -> vless(s, "trojan")
                 s.startsWith("vmess://", true) -> vmess(s)
                 s.startsWith("ss://", true) -> ss(s)
+                s.startsWith("socks://", true) || s.startsWith("socks5://", true) -> socks(s)
                 else -> null
             } ?: return null
             if (l.host.isEmpty() || l.port !in 1..65535) null else l
@@ -524,6 +525,23 @@ object FreeConfigPlan {
         val (host, port) = hostPort(hp) ?: return null
         return Link("shadowsocks", host, port, s, keyOf(s), nameOf(s),
             "{\"protocol\":\"shadowsocks\",\"settings\":{\"servers\":[{\"address\":${j(host)},\"port\":$port,\"method\":${j(method)},\"password\":${j(pass)}}]},\"tag\":\"TAG\"}", null)
+    }
+
+    private fun socks(s: String): Link? {
+        var body = noName(s).substringAfter("://")
+        val q = body.indexOf('?'); if (q >= 0) body = body.substring(0, q)
+        body = body.trimEnd('/')
+        val at = body.lastIndexOf('@')
+        var user = ""; var pass = ""; val hp: String
+        if (at > 0) {
+            val u = try { URLDecoder.decode(body.substring(0, at), "UTF-8") } catch (_: Exception) { body.substring(0, at) }
+            val c = u.indexOf(':'); user = if (c >= 0) u.substring(0, c) else u; pass = if (c >= 0) u.substring(c + 1) else ""
+            hp = body.substring(at + 1)
+        } else hp = body
+        val (host, port) = hostPort(hp) ?: return null
+        val users = if (user.isEmpty()) "" else ",\"users\":[{\"user\":${j(user)},\"pass\":${j(pass)}}]"
+        return Link("socks", host, port, s, keyOf(s), nameOf(s),
+            "{\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":${j(host)},\"port\":$port$users}]},\"tag\":\"TAG\"}", null)
     }
 
     /** streamSettings ایکس‌ری یا null اگر پشتیبانی نمی‌شود؛ دومین خروجی SNI مرحلهٔ ۱ است. */

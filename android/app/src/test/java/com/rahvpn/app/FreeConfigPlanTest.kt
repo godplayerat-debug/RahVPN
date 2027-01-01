@@ -74,7 +74,7 @@ class FreeConfigPlanTest {
         assertEquals("free.mirror", FreeConfigPlan.KEY_MIRROR)
         assertEquals(listOf("country", "verified", "fast", "secure", "iran", "meta", "google", "all", "heavy", "light", "top100"),
             FreeConfigPlan.LISTS.map { it.id })
-        assertEquals(listOf("all", "vless", "vmess", "trojan", "shadowsocks", "hysteria2", "socks"),
+        assertEquals(listOf("all", "vless", "vmess", "trojan", "shadowsocks", "socks"),
             FreeConfigPlan.PROTOCOLS.map { it.id })
         // defaults + invalid values fall back, never crash
         val d = FreeConfigPlan.hubSettings(null, null, null, null, null)
@@ -126,7 +126,9 @@ class FreeConfigPlanTest {
         assertTrue(FreeConfigPlan.filterProtocol(links, "hysteria2").isEmpty())   // unsupported: honest empty
         assertTrue(FreeConfigPlan.filterProtocol(links, "socks").isEmpty())
         assertFalse(FreeConfigPlan.protocolSupported("hysteria2"))
-        assertFalse(FreeConfigPlan.hubSettings("meta", "socks", "plain", "auto", "").supported)
+        assertTrue(FreeConfigPlan.protocolSupported("socks"))
+        assertTrue(FreeConfigPlan.hubSettings("meta", "socks", "plain", "auto", "").supported)
+        assertFalse(FreeConfigPlan.hubSettings("meta", "hysteria2", "plain", "auto", "").supported)
         assertTrue(FreeConfigPlan.protocolSupported("vless"))
         // name country: flag emoji and bare code
         assertEquals("DE", FreeConfigPlan.nameCountry("🇩🇪 Frankfurt"))

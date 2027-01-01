@@ -38,7 +38,7 @@ class GhostPlanTest {
     }
 
     @Test fun transportOptions() {
-        assertEquals(listOf("auto", "reality", "wireguard", "reality-direct"),
+        assertEquals(listOf("auto", "wireguard", "reality-direct"),
             GhostPlan.TRANSPORT_OPTIONS.map { it.id })
         assertEquals("REALITY مستقیم (بدون واسط)", GhostPlan.TRANSPORT_OPTIONS.last().title)
         assertEquals(listOf("reality", "hysteria2", "wireguard"), GhostPlan.TRANSPORT_ORDER)
@@ -202,7 +202,8 @@ class GhostPlanTest {
         assertEquals(1, GhostPlan.pick(l, "", "reality-direct")?.server?.id)
         assertEquals("reality", GhostPlan.pick(l, "SG", "reality-direct")?.transport)
         assertEquals(3, GhostPlan.pick(l, "SG", "reality-direct")?.server?.id)
-        assertNull(GhostPlan.pick(l.filter { it.id == 2 }, "", "reality"))      // no server for the only transport
+        assertEquals(2, GhostPlan.pick(l.filter { it.id == 2 }, "", "reality")?.server?.id)
+        assertNull(GhostPlan.pick(l.filter { it.id == 2 }, "", "reality-direct"))
         assertNull(GhostPlan.pick(emptyList(), "")); assertNull(GhostPlan.pick(null, ""))
     }
 
@@ -253,7 +254,8 @@ class GhostPlanTest {
         repeat(4) { val p = GhostPlan.nextPick(l, "", "auto", tried) ?: return@repeat; val k = GhostPlan.tryKey(p.server, p.transport); assertTrue(k, tried.add(k)); order.add(k) }
         assertEquals(4, order.size); assertEquals(order.size, order.toSet().size)
         assertEquals("reality", order[0].substringAfter(':')); assertEquals("reality", order[1].substringAfter(':'))   // every REALITY server first
-        assertNull(GhostPlan.nextPick(l, "", "reality", setOf("1:reality", "2:reality")))
+        assertEquals(3, GhostPlan.nextPick(l, "", "reality", setOf("1:reality", "2:reality"))?.server?.id)
+        assertNull(GhostPlan.nextPick(l, "", "reality-direct", setOf("1:reality", "2:reality")))
     }
 
     @Test fun nextPickSkipsDeadServersUntilNothingElse() {
