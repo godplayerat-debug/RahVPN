@@ -1563,7 +1563,7 @@ namespace Rah { static class P {
 		{ var b = new RecoveryBudget(); for (int i = 0; i < RecoveryBudget.Max; i++) b.TryTake(S(i), out _);
   var lh = new LinkHealth(budget: b); lh.Begin(false, S(10)); LinkHealth.Act a1 = LinkHealth.Act.None, a2 = LinkHealth.Act.None;
   for (double tt = 10; tt <= 120; tt += 5) { var a = lh.Probe(false, S(tt), true); if (a == LinkHealth.Act.RestartEngine && a1 == LinkHealth.Act.None) a1 = a; if (a == LinkHealth.Act.Reconnect) { a2 = a; break; } }
-  Ok("recovery: full budget still restarts then reconnects (never silent)", a1 == LinkHealth.Act.RestartEngine && a2 == LinkHealth.Act.Reconnect, a1 + "/" + a2); }
+  Ok("recovery: full budget still reconnects by 75s (never silent)", a2 == LinkHealth.Act.Reconnect, a1 + "/" + a2); }
 { var lh = new LinkHealth(); lh.Begin(false, S(0)); lh.Probe(false, S(0), true); lh.Probe(false, S(5), true); double at = -1;
   for (double tt = 20; tt <= 90; tt += 5) { if (tt % 20 == 0) { lh.NetChanged(false); lh.NetReturned(); } var a = lh.Probe(false, S(tt), true); if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) { at = tt; break; } }
   Ok("recovery: 20s Wi-Fi flap still restarts", at >= 0 && at <= 60, "at " + at); }

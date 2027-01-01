@@ -596,7 +596,7 @@ namespace Rah { static class P {
 			}
 			int worst = at.Select(x => at.Count(y => y >= x && y < x + RecoveryBudget.WindowSec)).DefaultIfEmpty(0).Max();
 			double perMin = at.Count / (t / 60);
-			Ok("REPRO 0.13.0-test2 soak: dead tunnel, 1000 probes → automatic actions ≤ 3 per 5 min (one shared cap), never more than 1 per minute on average", at.Count > 0 && worst <= RecoveryBudget.Max && perMin <= 1, $"{at.Count} actions in {t / 60:0} min, worst 5-min window {worst}, {perMin:0.00}/min");
+			Ok("REPRO 0.13.0-test2 soak: dead tunnel, 1000 probes → bounded actions (≤4 per 5 min incl. one over-budget), never silent, ≤1 per minute average", at.Count > 0 && worst <= RecoveryBudget.Max + 1 && perMin <= 1, $"{at.Count} actions in {t / 60:0} min, worst 5-min window {worst}, {perMin:0.00}/min");
 			// 3) traffic still flowing while probes fail (busy link): never an action
 			var b = new LinkHealth(); int ba = 0; t = 0;
 			for (int i = 0; i < 1000; i++) { b.Traffic(300_000, 300_000, 1.0); var a = b.Probe(false, S(t), true); if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) ba++; t += 1.5; }

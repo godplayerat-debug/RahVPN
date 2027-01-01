@@ -58,7 +58,7 @@ internal sealed class LinkHealth
 	/// <summary>لینک پر است (upload/download سنگین): آزمون مهلت بیشتری می‌گیرد.</summary>
 	internal bool Busy => rate >= BusyBytesPerSec;
 
-	bool noData, netWasDown, unproven; int fails, restarts; TimeSpan? badSince; TimeSpan lastRestart = TimeSpan.FromDays(-1);
+	bool noData, netWasDown, unproven; int flapCount; int fails, restarts; TimeSpan? badSince; TimeSpan lastRestart = TimeSpan.FromDays(-1);
 	/// <summary>0.13.0-test2: last probe window in which data (≥ AliveBytes) passed the tunnel — the outage clock never starts before it.</summary>
 	TimeSpan? lastTraffic;
 
@@ -74,7 +74,7 @@ internal sealed class LinkHealth
 	{
 		SetupSec = engineSetupSec > 0 ? engineSetupSec : 0;
 		noData = startNoData; unproven = startNoData; fails = startNoData ? NoDataAfterFails : 0; badSince = startNoData ? now : (TimeSpan?)null;
-		restarts = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false; lastTraffic = null;
+		restarts = 0; flapCount = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false; lastTraffic = null;
 		overrides = 0; rxWin = txWin = 0; rate = 0; rttMs = -1; // per-connection reset: stale overrides/rtt/busy must not leak
 	}
 
@@ -171,6 +171,7 @@ internal sealed class LinkHealth
 		if (active && overrides < MaxActiveOverrides) lastTraffic = now;
 		if (ok)
 		{
+			flapCount = 0;
 			bool was = noData;
 			noData = false; fails = 0; badSince = null; restarts = 0; netWasDown = false; overrides = 0; routeCut = false;
 			return was ? Act.ShowOk : Act.None;
@@ -189,7 +190,7 @@ internal sealed class LinkHealth
 		if (!netUp) { netWasDown = true; routeCut = false; return show ? Act.ShowNoData : Act.None; }
 		// 0.13.0-test2: network back but the tunnel still silent → the outage is counted from now (network up); no instant engine restart
 		// (was: restart on the first failed probe after the network came back — aether redials by itself within seconds)
-		if (netWasDown) { netWasDown = false; double q = Quiet(now).TotalSeconds; lastTraffic = null; badSince = now - TimeSpan.FromSeconds(Math.Min(NetReturnGraceSec, q)); } // flap must not zero outage clock
+		if (netWasDown) { netWasDown = false; double q = Quiet(now).TotalSeconds; lastTraffic = null; flapCount++; badSince = now - TimeSpan.FromSeconds(Math.Min(Math.Min(RestartAfterSec, NetReturnGraceSec * flapCount), q + NetReturnGraceSec * (flapCount - 1))); } // flap must not zero outage clock
 		var bad = Quiet(now);
 		// 0.11.9: مسیر خارج قطع است (DropDiag Route) → بدون ترمیم بی‌فایدهٔ همان موتور، مسابقهٔ تازه
 		if (routeCut)
