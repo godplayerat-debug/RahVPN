@@ -78,6 +78,7 @@ internal static class ModeSettings
 	/// </summary>
 	internal enum PickIntent { Legacy, Single, Quick }
 	internal enum PickAction { ToggleDrawer, Select, Switch, SelectKeep, Connect, Already }
+	internal static PickAction OnPick(bool same, bool live) => OnPick(PickIntent.Legacy, same, live, true);
 	internal static PickAction OnPick(PickIntent intent, bool same, bool live, bool gateOpen, bool sameLive = false) =>
 		intent == PickIntent.Single ? (same ? PickAction.ToggleDrawer : PickAction.Select)
 		: intent == PickIntent.Quick ? (live && sameLive ? PickAction.Already : !gateOpen ? PickAction.SelectKeep : live ? PickAction.Switch : PickAction.Connect)
