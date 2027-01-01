@@ -68,7 +68,7 @@ jobs:
         run: |
           set -e
           get() { # $1=asset-arch $2=abi
-            curl -fsSL -o /tmp/sb-$2.tgz https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-android-$1.tar.gz
+            curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o /tmp/sb-$2.tgz https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-android-$1.tar.gz
             sha256sum /tmp/sb-$2.tgz
             rm -rf /tmp/sbx && mkdir -p /tmp/sbx && tar xzf /tmp/sb-$2.tgz -C /tmp/sbx
             mkdir -p android/app/src/main/jniLibs/$2
@@ -155,7 +155,7 @@ jobs:
       - name: Iranian IP ranges for "Iranian sites direct" (engines/geoip-ir.srs, same file as Windows) -> assets/ir-cidr.txt via sing-box 1.14.7 decompile
         run: |
           set -e
-          curl -fsSL -o /tmp/sb.tgz https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-linux-amd64.tar.gz
+          curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors -o /tmp/sb.tgz https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-linux-amd64.tar.gz
           echo "f75e976ec0159c7d4734708d66247303a3f5c923614aa37c5764bfd82e57b97a  /tmp/sb.tgz" | sha256sum -c
           tar xzf /tmp/sb.tgz -C /tmp
           /tmp/sing-box-1.14.7-linux-amd64/sing-box rule-set decompile engines/geoip-ir.srs -o /tmp/geoip.json
