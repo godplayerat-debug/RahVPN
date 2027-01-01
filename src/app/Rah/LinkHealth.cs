@@ -102,7 +102,7 @@ internal sealed class LinkHealth
 		&& now - lastRestart >= TimeSpan.FromSeconds(RestartGap); // 0.13.0-test2: the cap is taken in TakeCutReconnect (one shared RecoveryBudget)
 	Act TakeCutReconnect(TimeSpan now)
 	{
-		if (!TakeAutoReconnect(now) && Quiet(now) < TimeSpan.FromSeconds(ReconnectAfterSec)) return Act.None; // budget caps speed, never existence
+		if (!TakeAutoReconnect(now) && (Quiet(now) < TimeSpan.FromSeconds(ReconnectAfterSec) || !OverBudgetDue(now))) return Act.None; if (!AutoReconnectAllowed(now)) lastOverBudget = now;
 		badSince = now; restarts = 0; CutReconnect = true;
 		return Act.Reconnect;
 	}
@@ -151,6 +151,7 @@ internal sealed class LinkHealth
 	internal void NetChanged(bool up) { if (!up) { netWasDown = true; routeCut = false; } }
 	internal void NetReturned() { netWasDown = true; routeCut = false; }
 	internal const double NetReturnGraceSec = 15;
+	TimeSpan lastOverBudget = TimeSpan.FromDays(-1); bool OverBudgetDue(TimeSpan now) => now - lastOverBudget >= TimeSpan.FromSeconds(RecoveryBudget.WindowSec);
 
 	/// <summary>
 	/// نتیجهٔ یک آزمون عبور داده. netUp: کارت فیزیکی مسیر پیش‌فرض بالاست. خروجی: یک کار برای رابط/تونل.
@@ -197,12 +198,12 @@ internal sealed class LinkHealth
 			return show ? Act.ShowNoData : Act.None;
 		}
 		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure is never a stall (sentAt may make «bad» long at once)
-		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap))
+		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && (AutoReconnectAllowed(now) || OverBudgetDue(now)))
 		{
-			TakeAutoReconnect(now); badSince = now; restarts = 0; CutReconnect = false;
+			if (!TakeAutoReconnect(now)) lastOverBudget = now; badSince = now; restarts = 0; CutReconnect = false;
 			return Act.Reconnect;
 		}
-		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGap))
+		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && (AutoReconnectAllowed(now) || bad >= TimeSpan.FromSeconds(ReconnectAfterSec)))
 		{
 			restarts++; lastRestart = now;
 			return Act.RestartEngine;

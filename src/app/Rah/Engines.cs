@@ -1239,7 +1239,7 @@ internal sealed class Candidate : IDisposable
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < 180)
 			{
-				await Task.Delay(400, ct); // first detection sooner; loop period via probe timeout
+				await Task.Delay(400, ct);
 				LoopAt = life.Elapsed.TotalSeconds;
 				if (proc.Exited)
 				{
@@ -1643,13 +1643,13 @@ internal sealed class Candidate : IDisposable
 				{
 					var t = await ProbeTraceAsync(HelperPort, 7000, ct);
 					if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} بسته شد"; return false; }
-					if (t == null) { Stage = "بررسی خروجی"; await Task.Delay(400, ct); // first detection sooner; loop period via probe timeout continue; }
+					if (t == null) { Stage = "بررسی خروجی"; await Task.Delay(400, ct); continue; }
 					// v0.12.0: حالت ترکیبی رفع فیلتر است (مستقیم = IP خود شما، WARP = IP هم‌منطقه)؛ خروجی ایران رد نمی‌شود
 					if (!Hybrid && !Pure && string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
 					{
 						Stage = "خروجی ایران";
 						if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی NAT64 ایران بود"; return false; }
-						await Task.Delay(400, ct); // first detection sooner; loop period via probe timeout continue;
+						await Task.Delay(400, ct); continue;
 					}
 					Trace = t; Took = sw.Elapsed; return true;
 				}
@@ -1662,7 +1662,7 @@ internal sealed class Candidate : IDisposable
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < OutlineBudget.PsiphonCapSec)
 			{
-				await Task.Delay(400, ct); // first detection sooner; loop period via probe timeout
+				await Task.Delay(400, ct);
 				if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} زیر Psiphon بسته شد"; return false; }
 				if (proc.Exited)
 				{

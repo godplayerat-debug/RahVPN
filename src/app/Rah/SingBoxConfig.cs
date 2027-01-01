@@ -267,7 +267,7 @@ internal static class SingBoxConfig
 		string v6Reject = ",\n      { \"ip_version\": 6, \"action\": \"reject\" }";
 		return $$"""
 {
-  "log": { "level": "warn", "timestamp": true },
+  "log": { "level": "{{(domainProxy ? "info" : "warn")}}", "timestamp": true },
   "dns": {
     "servers": [
       {{remoteDns}}{{fakeServer}},

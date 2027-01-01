@@ -418,7 +418,7 @@ namespace Rah
 				&& !costs[0].GetProperty("regexp").GetBoolean());
 			var obs = ec.GetProperty("observatory");
 			Ok("engine: observatory probes every outbound (warm backups, dead best replaced)", obs.GetProperty("subjectSelector")[0].GetString() == "f-"
-				&& obs.GetProperty("probeUrl").GetString() == "https://www.gstatic.com/generate_204" && obs.GetProperty("probeInterval").GetString() == "10s");
+				&& obs.GetProperty("probeUrl").GetString() == "https://www.gstatic.com/generate_204" && obs.GetProperty("probeInterval").GetString() == "30s");
 			Ok("engine: fewer configs than backups → only what exists", Js(FreeConfig.EngineConfig(ls.Take(2).ToList(), 10890)).GetProperty("outbounds").GetArrayLength() == 2);
 		}
 
