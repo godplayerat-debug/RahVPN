@@ -73,6 +73,8 @@ jobs:
             rm -rf /tmp/sbx && mkdir -p /tmp/sbx && tar xzf /tmp/sb-$2.tgz -C /tmp/sbx
             mkdir -p android/app/src/main/jniLibs/$2
             cp /tmp/sbx/sing-box-1.14.7-android-$1/sing-box android/app/src/main/jniLibs/$2/libsingbox.so
+            strip android/app/src/main/jniLibs/$2/libsingbox.so || true
+            ls -l android/app/src/main/jniLibs/$2/libsingbox.so
           }
           get arm64 arm64-v8a
           get arm armeabi-v7a
