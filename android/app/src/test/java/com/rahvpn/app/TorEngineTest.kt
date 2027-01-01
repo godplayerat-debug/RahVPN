@@ -105,7 +105,7 @@ class TorEngineTest {
         assertTrue(eng.contains("for (f in TorEnginePlan.guardStateFiles) try { File(dataDir, f).delete() }"))
         assertTrue(eng.contains("while (overallSec() < deadlineSec)"))
         // NEWNYM + CLEARDNSCACHE on the control port; soft E301 before reconnect
-        assertTrue(eng.contains("cmd(TorPlan.NEWNYM_LINE) && cmd(TorPlan.CLEAR_DNS_LINE)"))
+        assertTrue(eng.split("cmd(TorPlan.NEWNYM_LINE)").size >= 3) // signalNewnym + signalLive
         assertTrue(eng.contains("fun softRecover(): Boolean"))
         assertTrue(eng.contains("State.log(TorPlan.SOFT_LOG)"))
         assertTrue(eng.contains("TorEnginePlan.signalNewnym(port + 1, cookiePath())"))

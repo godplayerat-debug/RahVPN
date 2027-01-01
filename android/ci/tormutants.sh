@@ -36,7 +36,7 @@ bootstrap-gate-99|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||fun 
 iran-accepted|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||t.loc.equals("IR", ignoreCase = true) -> Probe.Iran|||false -> Probe.Iran
 scan-last-not-max|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||val b = TorPlan.bootstrap(ln); if (b > pct) pct = b|||val b = TorPlan.bootstrap(ln); if (b >= 0) pct = b
 pt-failed-ignored|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||if (TorPlan.ptFailed(ln)) pt = true|||if (false) pt = true
-geo-dir-dropped|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir), port, control)|||TorPlan.torrc(bridges, dataDir, null, lyrebirdPath(libDir), port, control)
+geo-dir-dropped|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir), port, control, exitCountry)|||TorPlan.torrc(bridges, dataDir, null, lyrebirdPath(libDir), port, control, exitCountry)
 geo-never-extract|||android/app/src/main/java/com/rahvpn/app/TorEngine.kt|||fun needsExtract(onDiskSize: Long, assetSize: Long) = onDiskSize != assetSize|||fun needsExtract(onDiskSize: Long, assetSize: Long) = false
 torrc-avoid-disk-writes|||android/app/src/main/java/com/rahvpn/app/TorPlan.kt|||AvoidDiskWrites 0\nUseEntryGuards 1\n|||AvoidDiskWrites 1\nUseEntryGuards 1\n
 torrc-no-entry-guards|||android/app/src/main/java/com/rahvpn/app/TorPlan.kt|||UseEntryGuards 1\nKeepalivePeriod 30\n|||UseEntryGuards 0\nKeepalivePeriod 30\n
