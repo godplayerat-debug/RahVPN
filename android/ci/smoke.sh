@@ -42,7 +42,7 @@ IPIFY_BEFORE=$(ipifyof $OUT/ipify-before.txt)
 echo "direct (no VPN): cloudflare_ip=$BEFORE_IP ipify_ip=$IPIFY_BEFORE" | tee -a $R
 
 # main screen (idle)
-adb shell am start -n $PKG/.MainActivity --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ei mode 1
 sleep 4; adb exec-out screencap -p > $OUT/screen-main.png
 # v0.11 neon UI: settings and log pages (bottom navigation), then back to home
 adb shell am start -n $PKG/.MainActivity --ei page 2
@@ -61,7 +61,7 @@ adb shell pidof $PKG > $OUT/free-ghost-pid.txt || true
 adb logcat -d > $OUT/logcat-free-ghost.txt
 FREE_GHOST_OK=0; [ -s $OUT/free-ghost-pid.txt ] && ! grep -q "FATAL EXCEPTION" $OUT/logcat-free-ghost.txt && FREE_GHOST_OK=1
 echo "free->ghost selection: FREE_GHOST_OK=$FREE_GHOST_OK" | tee -a $R
-adb shell am start -n $PKG/.MainActivity --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ei mode 1
 sleep 2
 # SmartAi (15, after hidden Veilora 14): settings section (hub rows) must build without crash
 adb logcat -c
@@ -71,7 +71,7 @@ adb shell pidof $PKG > $OUT/smartai-pid.txt || true
 adb logcat -d > $OUT/logcat-smartai.txt
 SMARTAI_OK=0; [ -s $OUT/smartai-pid.txt ] && ! grep -q "FATAL EXCEPTION" $OUT/logcat-smartai.txt && SMARTAI_OK=1
 echo "smartai selection: SMARTAI_OK=$SMARTAI_OK" | tee -a $R
-adb shell am start -n $PKG/.MainActivity --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ei mode 1
 sleep 2
 
 # ---------- v0.10.6 notifications (bell): local test configs via the DUMP-guarded test receiver ----------
@@ -100,7 +100,7 @@ echo "notifications: set='$NSET' badge4_seen=$NBADGE4 last='$NLAST' list_items_f
 
 # ---------- pass 1: Auto ----------
 adb logcat -c
-adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 1
 sleep 3; adb exec-out screencap -p > $OUT/screen-start.png
 T1=$(wait_connected 150); ok=$([ "$T1" -ge 0 ] && echo 1 || echo 0)
 sleep 4
@@ -127,7 +127,7 @@ cat $OUT/engines-after-disconnect.txt | tee -a $R
 
 # ---------- pass 2: reconnect Auto ----------
 adb logcat -c
-adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 1
 T2=$(wait_connected 150); rok=$([ "$T2" -ge 0 ] && echo 1 || echo 0)
 sleep 4
 trace_to $OUT/trace-reconnect.txt
@@ -233,11 +233,11 @@ mode_pass 6 direct 220
 mode_pass 7 hybrid 200
 adb shell am start -n $PKG/.MainActivity --ei mode 6
 sleep 3; adb exec-out screencap -p > $OUT/screen-direct-options.png
-adb shell am start -n $PKG/.MainActivity --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ei mode 1
 sleep 2
 # ---------- v0.11.0: cancel while connecting (E501) — every engine must be gone ----------
 adb logcat -c
-adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 1
 sleep 6
 adb shell am start -n $PKG/.MainActivity --ez disconnect true
 sleep 8
@@ -279,7 +279,7 @@ adb shell "run-as $PKG sh -c 'for f in files/logs/*.log; do echo == \$f; tail -4
 
 # ---------- screenshots: split settings (apps tab, sites tab), gear menu, main screen with split summary ----------
 split_set --es split_mode bypass --es split_apps com.android.settings,com.android.shell --es split_domains aparat.com,digikala.com,ac.ir
-adb shell am start -n $PKG/.MainActivity --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ei mode 1
 sleep 3; adb exec-out screencap -p > $OUT/screen-main-split.png
 adb shell am start -n $PKG/.MainActivity --ez show_menu true
 sleep 3; adb exec-out screencap -p > $OUT/screen-gear-menu.png
@@ -292,7 +292,7 @@ sleep 4; adb exec-out screencap -p > $OUT/screen-split-sites.png
 adb shell input keyevent 4; sleep 2
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > $OUT/ui-last.xml 2>/dev/null
 split_set --ez clear true
-adb shell am start -n $PKG/.MainActivity --ei mode 0
+adb shell am start -n $PKG/.MainActivity --ei mode 1
 sleep 2
 
 fail=0
