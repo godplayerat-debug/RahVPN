@@ -879,11 +879,11 @@ namespace Rah
 				&& ConnectGate.For(Mode.Tor, false, false, "webtunnel", "obfs4 1.2.3.4:443 ABC") == ConnectGate.TorText
 				&& ConnectGate.For(Mode.Tor, false, false, "manual", "obfs4 1.2.3.4:443 ABC") == null);
 			Ok("gate: methods without an account never gated (free configs fetch by themselves)",
-				Enum.GetValues(typeof(Mode)).Cast<Mode>().Where(x => x != Mode.Fenix && x != Mode.Ghostunnel && x != Mode.Tor && x != Mode.Windscribe && x != Mode.Proton && x != Mode.Veilora).All(x => ConnectGate.For(x, false, false, "manual", "") == null));
+				Enum.GetValues(typeof(Mode)).Cast<Mode>().Where(x => x != Mode.Fenix && x != Mode.Ghostunnel && x != Mode.Tor && x != Mode.Windscribe && x != Mode.Proton && x != Mode.Veilora && x != Mode.TunnelBear).All(x => ConnectGate.For(x, false, false, "manual", "") == null));
 			Ok("gate texts recognised (cleared once open, other errors never hidden)", ConnectGate.IsGateText(ConnectGate.FenixText) && ConnectGate.IsGateText(ConnectGate.GhostText)
 				&& ConnectGate.IsGateText(ConnectGate.TorText) && !ConnectGate.IsGateText("E187") && !ConnectGate.IsGateText(null));
 			Ok("gate wiring: connect click refused before any race, reason shown while idle, refreshed on mode/sign-in changes",
-				form.Contains("string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges, WgStore.Count(")
+				form.Contains("string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges,")
 				&& form.Contains("if (gate != null) { wantConnected = false; Log(gate); ShowError(gate); SyncOrbit(); return; }")
 				&& form.IndexOf("var gate = Gate();") > form.IndexOf("async Task Toggle()") && form.IndexOf("var gate = Gate();") < form.IndexOf("await Exclusive(ct => ConnectLoop(false, ct));")
 				&& form.IndexOf("RefreshGate();", form.IndexOf("void UpdateRegion()")) < form.IndexOf("string Gate() =>") && form.Contains("if (st == State.Off) RefreshGate();")
@@ -1081,7 +1081,7 @@ namespace Rah
 					&& eng.Contains("if (WgConfig.Source.For(m) != null) { if (File.Exists(Paths.Engine(\"xray.exe\"))) l.Add(new Candidate(m)); return l; }")
 					&& eng.Contains("mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists") && eng.Contains("Err.Note(Err.FreeNoList,") && eng.Contains("Err.Note(Err.FreeWrongExit,"));
 				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site, NO manual import row anywhere (item 2), fallback browser",
-					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))), VeilNet.HasSubscription);") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
+					form.Contains("WgStore.OvpnCount(gs) : 0), VeilNet.HasSubscription);") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
 					&& form.Contains("(\"Windscribe\", 11), (\"Proton\", 12)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
 					&& form.Contains("wgFreeShown = ws != null;") && form.Contains("ProtonNet.LoginAndFetchAsync") && form.Contains("ProtonForms.Ask") && form.Contains("await WindscribeFreeAsync();") && form.Contains("await WindscribeLoginAsync();") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, only blob-download hook injected / no private API / no spoofed header",

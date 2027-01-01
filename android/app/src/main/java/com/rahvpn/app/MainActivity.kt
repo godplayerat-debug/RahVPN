@@ -986,6 +986,7 @@ class MainActivity : Activity() {
                     startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.Proton))
                 }
             }
+            WgConfigPlan.Source.TunnelBear -> tunnelBearSection()
             WgConfigPlan.Source.Free -> {
                 infoRow("سرورها خودکار از فهرست‌های عمومی گرفته و آزموده می‌شوند؛ حساب لازم نیست، فقط «اتصال» را بزنید.", GREEN)
                 freeHubRows(includeList = true, includeCountry = true)

@@ -529,7 +529,8 @@ internal sealed class Candidate : IDisposable
 			case "free": c = new Candidate(true, n + "-free", port); break;
 			case "smartai": c = new Candidate(true, n + "-smartai", port, 0, smartAi: true); break;
 			case "vpngate": c = new Candidate(Mode.VpnGate, port, n + "-vpngate"); break;
-			case "veilora": c = new Candidate(Mode.Veilora, port, n + "-veilora"); break; // «کانفیگ رایگان هوشمند» identity
+			case "veilora": c = new Candidate(Mode.Veilora, port, n + "-veilora"); break;
+			case "tunnelbear": c = new Candidate(Mode.TunnelBear, port, n + "-tunnelbear"); break; // «کانفیگ رایگان هوشمند» identity
 			default: return null;
 		}
 		c.CountryOverride = profile.Country ?? "";
