@@ -181,7 +181,8 @@ internal static class Methods
 		new("jsdelivr", "فقط jsDelivr", "فقط آینه‌های jsDelivr (cdn و fastly و gcore)", "فقط آینه‌های jsDelivr"),
 	};
 	/// <summary>0.13.0-tor: «پل Tor» (TorPlan.Transports) و متن پل‌های دستی (در methods.txt به base64).</summary>
-	internal static string TorTransport = "snowflake", TorBridges = "";
+	internal static string TorTransport = "snowflake", TorBridges = "", TorExit = "";
+	internal static string VpnGateCountry = "", VpnGateProto = "", VpnGateSort = "speed";
 	/// <summary>0.13.0-fenix: کشور سرور «VPN فایرفاکس» (کد؛ "" = اولی).</summary>
 	internal static string FenixCountry = FenixPlan.MozillaPick;
 	/// <summary>0.13.0-test5: کشور Ghostunnel (کد؛ "" = سنگاپور) و کلید قطع اضطراری (kill switch).</summary>
@@ -253,6 +254,10 @@ internal static class Methods
 				case SmartAiPlan.PriorityKey: SmartAiPriority = SmartAiPlan.NormalizePriority(v); break;
 				case AutoStyle.Key: AutoStylePick = AutoStyle.Normalize(v); break;
 					case TorPlan.TransportKey: TorTransport = Find(TorPlan.Transports, v.Trim()).Id; break;
+				case TorPlan.ExitKey: TorExit = TorPlan.NormalizeExit(v); break;
+				case VpnGatePlan.CountryKey: VpnGateCountry = v.Trim().ToUpperInvariant(); break;
+				case VpnGatePlan.ProtoKey: VpnGateProto = Find(VpnGatePlan.Protos, v.Trim()).Id; break;
+				case VpnGatePlan.SortKey: VpnGateSort = Find(VpnGatePlan.Sorts, v.Trim()).Id; break;
 					case TorPlan.BridgesKey: try { TorBridges = Encoding.UTF8.GetString(Convert.FromBase64String(v.Trim())); } catch { TorBridges = ""; } break;
 					case FenixPlan.CountryKey: FenixCountry = FenixPlan.NormalizeCountry(v); break;
 					case GhostPlan.CountryKey: GhostCountry = (v ?? "").Trim().ToUpperInvariant(); break;
@@ -305,7 +310,7 @@ internal static class Methods
 		.Append(FreeConfig.FormatKey + "=" + FreeConfig.HubFormat(FreeFormat)).Append(FreeConfig.MirrorKey + "=" + FreeConfig.HubMirror(FreeMirror)) // hub settings
 		.Append(SmartAiPlan.PriorityKey + "=" + SmartAiPlan.NormalizePriority(SmartAiPriority)) // manual priority (default ai)
 		.Append(AutoStyle.Key + "=" + AutoStyle.Normalize(AutoStylePick)) // auto style (default current)
-		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
+		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.ExitKey + "=" + TorPlan.NormalizeExit(TorExit)).Append(VpnGatePlan.CountryKey + "=" + VpnGateCountry).Append(VpnGatePlan.ProtoKey + "=" + VpnGateProto).Append(VpnGatePlan.SortKey + "=" + VpnGateSort).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
 		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix
 		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append(GhostPlan.TransportKey + "=" + GhostTransport).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5
 		.Append(WindscribeCountryKey + "=" + WindscribeCountry).Append(ProtonCountryKey + "=" + ProtonCountry) // batch 2

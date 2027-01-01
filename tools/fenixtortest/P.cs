@@ -442,7 +442,7 @@ namespace Rah
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
 				err = Src(root, "src/app/Rah/Errors.cs"), wf = Src(root, ".github/workflows/rahvpn.yml"), proj = Src(root, "src/app/RahVPN.csproj"), meth = Src(root, "src/app/Rah/Methods.cs");
 			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }") && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14 && !mode.Contains("Ghostunnel, Route64"));
-			Ok("mode names (beginner-short)", form.Contains("\"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"کانفیگ رایگان هوشمند\" };") && form.Contains("\"خودکار (پیشنهادی)\", \"خروجی خارجی\"") && !form.Contains("\"route64\""));
+			Ok("mode names (beginner-short)", form.Contains("\"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"کانفیگ رایگان هوشمند\" };") && form.Contains("\"خروجی غیرایرانی\", \"خروجی غیرایرانی\"") && form.Contains("(\"خروجی غیرایرانی\", 1)") && !form.Contains("(\"خودکار\", 0)") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(window, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
 			// Tor stability wiring: rotating bridge window + stall/trace rotation + guard-state delete + soft E301 + domainProxy + 55 s post-TUN
@@ -1036,7 +1036,7 @@ namespace Rah
 					&& WgConfig.ImportSummary(0, null) == "هنوز کانفیگی نیست؛ اول وارد حساب شوید" && WgConfig.ImportSummary(3, new[] { "nl", "DE", null, "DE" }) == "3 کانفیگ آمادهٔ اتصال (DE، NL)"
 					&& WgConfig.ImportSizeOk(1) && !WgConfig.ImportSizeOk(0) && !WgConfig.ImportSizeOk(256 * 1024 + 1)
 					&& WgConfig.ImportedText(W, -1, "bad PrivateKey").Contains("bad PrivateKey") && WgConfig.ImportedText(Pv, 4).Contains("4 کانفیگ")
-					&& WgConfig.SiteSteps(W).Contains(W.FreeNote) && WgConfig.SiteSteps(Pv).Contains("رمز شما در RahVPN ذخیره نمی‌شود") && WgConfig.SiteButton(Pv) == "گرفتن کانفیگ از سایت Proton VPN"
+					&& WgConfig.SiteSteps(W).Contains(W.FreeNote) && WgConfig.SiteSteps(Pv).Contains("رمز شما در RahVPN ذخیره نمی‌شود") && WgConfig.SiteButton(Pv) == "راه پشتیبان: گرفتن کانفیگ از سایت Proton VPN"
 					&& W.FreeNote.Contains("حساب رایگان") && W.FreeNote.Contains("ورود به حساب رایگان") && W.FreeNote.Contains("ساخت حساب رایگان") && !W.FreeNote.Contains("وارد کنید") && WgConfig.ImportedText(Pv, 2).Contains("آمادهٔ اتصال") && WgConfig.ImportedText(W, -1).Contains("دوباره")
 					&& WgConfig.SocialBlocked("https://accounts.google.com/signin") && WgConfig.SocialBlocked("https://appleid.apple.com/auth/authorize") && !WgConfig.SocialBlocked("https://windscribe.com/login") && !WgConfig.SocialBlocked("http://accounts.google.com/x") && !WgConfig.SocialBlocked("https://accounts.google.com.evil.example/x")
 					&& WgConfig.SocialText(W).Contains("باز کردن در مرورگر") && WgConfig.SocialText(Pv).Contains("گوگل/اپل") && !WgConfig.SocialText(W).Contains("وارد کردن از فایل")
@@ -1085,7 +1085,7 @@ namespace Rah
 					&& form.Contains("(\"Windscribe\", 11), (\"Proton\", 12)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
 					&& form.Contains("wgFreeShown = ws != null;") && form.Contains("ProtonNet.LoginAndFetchAsync") && form.Contains("ProtonForms.Ask") && form.Contains("await WindscribeFreeAsync();") && form.Contains("await WindscribeLoginAsync();") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, only blob-download hook injected / no private API / no spoofed header",
-					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("banner.Visible = true;") && wforms.Contains("void ImportOne(string name, string text)") && !wforms.Contains("ClaimImport") && wforms.Contains("WgConfig.BannerText(src, _added, n)") && wforms.Contains("WireGuardScrollJs") && wforms.Contains("cw.WebMessageReceived += OnWebMessage;") && wforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs)") && wforms.Contains("CaptureLog(dlPath") && wforms.Contains("CaptureLog(\"blob\"") && wforms.Contains("cw.SourceChanged += ") && wforms.Contains("MaybeRedirectToGenerator(cw)") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("باز کردن در مرورگر") && wforms.Contains("cw.Navigate(WgConfig.WindscribeFree.SignupUrl)") && wforms.Contains("if (signup || _generatorReached") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
+					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("banner.Visible = true;") && wforms.Contains("void ImportOne(string name, string text)") && !wforms.Contains("ClaimImport") && wforms.Contains("WgConfig.BannerText(src, _added, n)") && wforms.Contains("WireGuardScrollJs") && wforms.Contains("cw.WebMessageReceived += OnWebMessage;") && wforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs)") && wforms.Contains("CaptureLog(dlPath") && wforms.Contains("CaptureLog(\"blob\"") && wforms.Contains("cw.SourceChanged += ") && wforms.Contains("MaybeRedirectToGenerator(cw)") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("باز کردن در مرورگر") && wforms.Contains("ProtonPlan.SignupUrl : WgConfig.WindscribeFree.SignupUrl") && wforms.Contains("if (signup || _generatorReached") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
 					&& wforms.Contains("cw.Settings.IsPasswordAutosaveEnabled = false; ") && wforms.Contains("cw.Navigate(src.GeneratorUrl);")
 					&& wforms.Contains("fetch(href).then(r => r.text())") && wforms.Contains("blob-map-miss-fetch-failed") && wforms.Contains("HTMLAnchorElement.prototype.click = function") && wforms.Contains("atob(body)") && wforms.Contains("CaptureDataUri(e.Uri)") && wforms.Contains("CaptureBlobUri(cw, e.Uri)") && wforms.Contains("ناوبری سایت رسمی تمام شد host=") && wforms.Contains("پنجرهٔ سایت رسمی از قبل باز بود") && wforms.Contains("FormWindowState.Minimized") && wforms.Contains("wg blob miss reason=") && wforms.Contains("دانلود لغو شد؛ حجم شناخته‌شده") && wforms.Contains("wg multi-download added=")
 					&& new[] { wstore, wcfg }.All(t => !t.Contains("ExecuteScriptAsync")) && !wforms.Contains("ExecuteScriptAsync(\"1\")") && wforms.Contains("new-window-blob-fetch-failed")
@@ -1302,6 +1302,52 @@ namespace Rah
 					&& !pnet.Contains("Log(password") && pforms.Contains("pass.Text = \"\"")
 					&& ProtonPlan.SignupUrl == "https://account.protonvpn.com/signup"
 					&& pplan.Contains("password never sent, never stored"));
+			}
+
+			// ---------- VPN Gate + Tor exit country ----------
+			{
+				string ovpnB64 = "Y2xpZW50CmRldiB0dW4KcHJvdG8gdWRwCnJlbW90ZSAyMDMuMC4xMTMuNSAxMTk0CjxjYT4KLS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUIKLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo8L2NhPgo=";
+				string csv = "#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64\n" +
+					"jp1,203.0.113.5,100,20,50000000,Japan,JP,10,1000,5,100,2weeks,op,," + ovpnB64 + "\n" +
+					"jp2,203.0.113.6,90,30,90000000,Japan,JP,3,1000,5,100,2weeks,op,," + ovpnB64 + "\n" +
+					"de1,203.0.113.7,80,40,70000000,Germany,DE,20,1000,5,100,2weeks,op,," + ovpnB64 + "\n" +
+					"ir1,203.0.113.8,80,5,99000000,Iran,IR,1,1000,5,100,2weeks,op,," + ovpnB64 + "\n" +
+					"bad,row\n";
+				var relays = VpnGatePlan.Parse(csv);
+				var picks = VpnGatePlan.Picks(relays, "", "", "speed", 3);
+				Ok("vpngate: csv parsed, IR dropped, equal country sampling, warning present",
+					relays.Count == 3 && picks.Count == 3 && picks[0].Country != picks[1].Country
+					&& VpnGatePlan.Picks(relays, "JP", "udp", "ping")[0].Host == "jp1"
+					&& VpnGatePlan.Warning.Contains("داوطلبانه") && VpnGatePlan.ApiUrl.Contains("vpngate.net"));
+				Ok("tor exit: normalize, torrc ExitNodes, live SETCONF line, IR never",
+					TorPlan.NormalizeExit("de") == "DE" && TorPlan.NormalizeExit("IR") == "" && TorPlan.NormalizeExit("XX") == ""
+					&& TorPlan.Torrc(new System.Collections.Generic.List<string>(), "d", null, 10880, 10881, "DE").Contains("ExitNodes {de}")
+					&& !TorPlan.Torrc(new System.Collections.Generic.List<string>(), "d", null).Contains("ExitNodes {")
+					&& TorPlan.SetExitLine("NL") == "SETCONF ExitNodes={nl}\r\n" && TorPlan.SetExitLine("") == "SETCONF ExitNodes=\r\n");
+			}
+
+			// ---------- DNS/proxy snapshot + OpenVPN engine config ----------
+			{
+				var entries = DnsSnapshot.Parse("Wi-Fi|Enabled|192.168.1.1\nEthernet|Disabled|1.1.1.1,8.8.8.8\nRahVPN|Disabled|10.0.0.1\njunk");
+				string restore = DnsSnapshot.RestorePs(entries);
+				Ok("dns snapshot: dhcp reset, manual exact, own adapter excluded, round trip",
+					entries.Count == 2 && restore.Contains("-InterfaceAlias 'Wi-Fi' -ResetServerAddresses")
+					&& restore.Contains("-InterfaceAlias 'Ethernet' -ServerAddresses @('1.1.1.1','8.8.8.8')")
+					&& DnsSnapshot.Parse(DnsSnapshot.Serialize(entries)).Count == 2
+					&& DnsSnapshot.IsCgnat("100.64.240.99") && !DnsSnapshot.IsCgnat("192.168.1.1")
+					&& DnsSnapshot.UsableUplinkDns(new System.Collections.Generic.List<string> { "100.64.240.99", "1.1.1.1" }).Count == 1);
+				var proxy = ProxySnapshot.Parse("proxy|1|127.0.0.1:20809|");
+				Ok("proxy snapshot: parse, stale dead localhost only, live/remote untouched",
+					proxy.Enabled && ProxySnapshot.IsStale(proxy, p => false) && !ProxySnapshot.IsStale(proxy, p => true)
+					&& !ProxySnapshot.IsStale(ProxySnapshot.Parse("proxy|1|203.0.113.9:8080|"), p => false)
+					&& ProxySnapshot.Endpoint("socks=127.0.0.1:1080").Value.Port == 1080);
+				string ovpnText = "client\ndev tun\nproto udp\nremote nl-free-1.protonvpn.net 1194\nverify-x509-name nl-free-1.protonvpn.net name\ndata-ciphers AES-256-GCM:AES-128-GCM\nauth SHA256\n<ca>\n-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n</ca>\n<auth-user-pass>\nuser1\npass1\n</auth-user-pass>\n";
+				var ovpn = OvpnPlan.Parse(ovpnText);
+				string sbCfg = OvpnPlan.SingBoxConfig(ovpn, 10895);
+				Ok("openvpn engine: .ovpn -> sing-box openvpn-client endpoint, auth, ciphers, socks inbound",
+					ovpn != null && ovpn.Host == "nl-free-1.protonvpn.net" && sbCfg.Contains("\"type\":\"openvpn-client\"")
+					&& sbCfg.Contains("\"username\":\"user1\"") && sbCfg.Contains("AES-256-GCM")
+					&& sbCfg.Contains("\"listen_port\":10895") && OvpnPlan.Parse("junk") == null);
 			}
 
 			// ---------- batch 3 ----------

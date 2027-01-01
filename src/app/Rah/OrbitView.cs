@@ -40,6 +40,10 @@ internal static class OrbitMath
 	/// <summary>Front half of the orbit (drawn over the sun, larger).</summary>
 	internal static bool Front(RectangleF orbit, PointF p) => p.Y >= orbit.Y + orbit.Height / 2;
 	internal static float PlanetRadius(Size client, bool front, bool active) => Math.Max(7f, Math.Min(client.Width, client.Height) * (active ? 0.017f : front ? 0.014f : 0.011f));
+	/// <summary>Owner 2027-01-01: ready methods (WireGuard/MASQUE) outer + prominent; setup-needed
+	/// (Ghostunnel/Firefox) inner + smaller. Scale multiplies orbit offset and radius.</summary>
+	internal static float PlanetScale(int mode) => mode == (int)Mode.WireGuard || mode == (int)Mode.Masque ? 1.18f
+		: mode == (int)Mode.Ghostunnel || mode == (int)Mode.Fenix ? 0.78f : 1f;
 	/// <summary>Index of the planet under the mouse (hit radius at least 18 px for small planets), or -1.</summary>
 	internal static int HitPlanet(PointF[] planets, float[] radii, Point m)
 	{
@@ -62,8 +66,8 @@ internal static class OrbitMath
 	/// <summary>Short planet labels (the long ModeNames stay in the settings drawer).</summary>
 	internal static readonly (int Mode, string Label)[] AllPlanets =
 	{
-		(0, "خودکار"), (2, "WireGuard"), (3, "MASQUE"), (4, "Psiphon"), (7, "کانفیگ رایگان"),
-		(5, "رفع فیلتر"), (6, "ترکیبی"), (1, "خروجی خارجی"), (8, "Tor"), (9, "VPN فایرفاکس"), (10, "Ghostunnel"), (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "کانفیگ رایگان هوشمند"), // batch 2; Veilora; کانفیگ رایگان هوشمند = 14
+		(1, "خروجی غیرایرانی"), (2, "WireGuard"), (3, "MASQUE"), (4, "Psiphon"), (7, "کانفیگ رایگان"),
+		(5, "رفع فیلتر"), (6, "ترکیبی"), (8, "Tor"), (9, "VPN فایرفاکس"), (10, "Ghostunnel"), (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "کانفیگ رایگان هوشمند"), (15, "VPN Gate"), // batch 2; Veilora; کانفیگ رایگان هوشمند = 14
 	};
 	/// <summary>Planets actually shown: Veilora's planet is hidden while the method is deferred (VeiloraFeature).</summary>
 	internal static readonly (int Mode, string Label)[] Planets = VeiloraFeature.Enabled ? AllPlanets : Array.FindAll(AllPlanets, x => x.Mode != (int)Mode.Veilora);
@@ -73,7 +77,7 @@ internal static class OrbitMath
 	internal static bool LabelHidden(PointF planet, PointF sun, float sunR, bool front) => !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f && planet.Y > sun.Y - sunR * 1.05f;
 	internal static int PlanetOf(int mode) { for (int i = 0; i < Planets.Length; i++) if (Planets[i].Mode == mode) return i; return 0; }
 	/// <summary>Planet colours (one per method, stable).</summary>
-	internal static readonly int[] Colors = { 0xFFD678, 0x78DCFF, 0xBEA0FF, 0xFF966E, 0xF5C542, 0x6EC8FF, 0xFFB0D0, 0xA0E070, 0xAA78DC, 0xFF8C3C, 0x96E6BE, 0x60A5FA, 0x059669, 0xA78BFA, 0x34D399 }; // batch 2: Windscribe blue, Proton dark green (Android PortalUi.methodColor); Veilora violet; کانفیگ رایگان هوشمند mint
+	internal static readonly int[] Colors = { 0xFFD678, 0x78DCFF, 0xBEA0FF, 0xFF966E, 0xF5C542, 0x6EC8FF, 0xFFB0D0, 0xA0E070, 0xAA78DC, 0xFF8C3C, 0x96E6BE, 0x60A5FA, 0x059669, 0xA78BFA, 0x34D399, 0xF59E0B }; // batch 2: Windscribe blue, Proton dark green (Android PortalUi.methodColor); Veilora violet; کانفیگ رایگان هوشمند mint
 }
 
 /// <summary>0.13.0-ui: the full-screen «خورشید» view. Paints everything itself (one double-buffered control, cached layers) and raises events;
@@ -193,8 +197,10 @@ internal sealed class OrbitView : Control
 		int n = OrbitMath.Planets.Length, act = OrbitMath.PlanetOf(ActiveMode);
 		for (int i = 0; i < n; i++)
 		{
-			pts[i] = OrbitMath.Planet(orbit, i, n, phase);
-			rad[i] = OrbitMath.PlanetRadius(cs, OrbitMath.Front(orbit, pts[i]), i == act);
+			var raw = OrbitMath.Planet(orbit, i, n, phase);
+			float sc = OrbitMath.PlanetScale(OrbitMath.Planets[i].Mode);
+			pts[i] = new PointF(c.X + (raw.X - c.X) * sc, c.Y + (raw.Y - c.Y) * sc);
+			rad[i] = OrbitMath.PlanetRadius(cs, OrbitMath.Front(orbit, pts[i]), i == act) * sc;
 		}
 		// thin orbit line
 		using (var op = new Pen(Color.FromArgb(40, Gold), 1f)) g.DrawEllipse(op, orbit);

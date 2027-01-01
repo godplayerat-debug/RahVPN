@@ -92,7 +92,7 @@ object ProtonNet {
             val proofs = ProtonPlan.generateProofs(info, password)
                 ?: return fail("ورود Proton کامل نشد؛ دوباره تلاش کنید")
             val authResp = call("POST", "/core/v4/auth",
-                ProtonPlan.authBody(info.username, proofs.clientEphemeral, proofs.clientProof, info.srpSession), null, uplink)
+                ProtonPlan.authBody(info.username!!, proofs.clientEphemeral, proofs.clientProof, info.srpSession), null, uplink)
             val sess = ProtonPlan.parseSession(authResp.body)
             if (!sess.ok) return fail(ProtonPlan.errorText(if (sess.error != 0) sess.error else ProtonPlan.code(authResp.body)))
             if (sess.serverProof != null && sess.serverProof != proofs.expectedServerProof)

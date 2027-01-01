@@ -32,8 +32,8 @@ object TorEnginePlan {
         TorPlan.bridges(transport, manual).takeIf { it.isNotEmpty() }
 
     fun torrc(bridges: List<String>, dataDir: String, geoDir: String?, libDir: String,
-              port: Int = TorPlan.PORT, control: Int = TorPlan.CONTROL_PORT): String =
-        TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir), port, control)
+              port: Int = TorPlan.PORT, control: Int = TorPlan.CONTROL_PORT, exitCountry: String = ""): String =
+        TorPlan.torrc(bridges, dataDir, geoDir, lyrebirdPath(libDir), port, control, exitCountry)
 
     /** Trace is only attempted once bootstrap is complete; before that the SOCKS port answers nothing useful. */
     fun bootstrapReady(pct: Int) = pct >= 100
@@ -88,6 +88,31 @@ object TorEnginePlan {
             cmd(auth) && cmd(TorPlan.NEWNYM_LINE) && cmd(TorPlan.CLEAR_DNS_LINE)
         }
     } catch (_: Exception) { false }
+
+    /** Live exit-country change + new identity on the running tor (SETCONF + NEWNYM). */
+    fun signalLive(controlPort: Int, cookiePath: String, exitCountry: String): Boolean = try {
+        val auth = TorPlan.authLine(File(cookiePath).readBytes())
+        if (auth == null) false else Socket().use { s ->
+            s.soTimeout = 3000
+            s.connect(InetSocketAddress("127.0.0.1", controlPort), 3000)
+            val rd = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.US_ASCII))
+            val out = s.getOutputStream()
+            fun cmd(line: String): Boolean {
+                out.write(line.toByteArray(Charsets.US_ASCII)); out.flush()
+                return TorPlan.replyOk(rd.readLine())
+            }
+            cmd(auth) && cmd(TorPlan.setExitLine(exitCountry)) && cmd(TorPlan.NEWNYM_LINE) && cmd(TorPlan.CLEAR_DNS_LINE)
+        }
+    } catch (_: Exception) { false }
+}
+
+/** UI entry: new identity / live exit change for the main Tor connection. */
+object TorEngine {
+    fun newIdentity(ctx: Context): Boolean {
+        val exit = App.prefs(ctx).getString(TorPlan.EXIT_KEY, "") ?: ""
+        val cookie = TorPlan.cookieFile(File(ctx.filesDir, "tor/data").path)
+        return TorEnginePlan.signalLive(TorPlan.CONTROL_PORT, cookie, exit)
+    }
 }
 
 /**
@@ -143,7 +168,7 @@ class TorRunner(
         var attempt = 0
         while (overallSec() < deadlineSec) {
             val window = TorEnginePlan.attemptBridges(bridges, attempt)
-            rc.writeText(TorEnginePlan.torrc(window, dataDir.path, geoDir?.path, libDir, port, port + 1))
+            rc.writeText(TorEnginePlan.torrc(window, dataDir.path, geoDir?.path, libDir, port, port + 1, prefs.getString(TorPlan.EXIT_KEY, "") ?: ""))
             if (attempt > 0) setStage("Tor: تلاش ${attempt + 1} با دستهٔ پل بعدی")
             val p = try {
                 Proc(TorEnginePlan.argv(libDir, rc.path), dir, logFile, false, name)

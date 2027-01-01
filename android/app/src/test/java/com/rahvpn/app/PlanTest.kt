@@ -77,8 +77,9 @@ class PlanTest {
         // smoke.sh و تنظیمات ذخیره‌شده اندیس‌ها را نگه می‌دارند؛ حالت تازه فقط به آخر
         assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora", "SmartAi"), Mode.values().map { it.name })
         // saved-mode bounds: SmartAi (15) valid, Veilora hidden -> Auto, out-of-range -> Auto
-        assertEquals(15, Plan.validModeIndex(15)); assertEquals(0, Plan.validModeIndex(14))
-        assertEquals(0, Plan.validModeIndex(16)); assertEquals(0, Plan.validModeIndex(-1))
+        assertEquals(15, Plan.validModeIndex(15)); assertEquals(1, Plan.validModeIndex(14)) // Veilora hidden -> Foreign
+        assertEquals(1, Plan.validModeIndex(16)); assertEquals(1, Plan.validModeIndex(-1))
+        assertEquals(1, Plan.validModeIndex(0)); assertEquals(1, Plan.validModeIndex(5)) // Auto/Gool removed -> Foreign
         assertEquals(13, Plan.validModeIndex(13))
         // Outline removed: a stored old index migrates once (7 Outline -> Auto, 8..14 shift down, 0..6 unchanged)
         assertEquals(0, Plan.migrateModeIndex(7)); assertEquals(7, Plan.migrateModeIndex(8)); assertEquals(13, Plan.migrateModeIndex(14))
@@ -333,8 +334,10 @@ class PlanTest {
         assertTrue(Plan.specs(Mode.Veilora, true, null).isEmpty())
         assertTrue(Plan.specs(Mode.Veilora, true, null, configured = setOf(Mode.Veilora)).isEmpty())
         assertFalse(Mode.Veilora in Plan.visibleModes())
-        assertEquals(Mode.values().size - 1, Plan.visibleModes().size)
-        assertEquals(Mode.Auto, Plan.effectiveMode(Mode.Veilora))
+        assertEquals(Mode.values().size - 3, Plan.visibleModes().size) // Auto + Gool + Veilora hidden
+        assertFalse(Mode.Auto in Plan.visibleModes()); assertFalse(Mode.Gool in Plan.visibleModes())
+        assertEquals(Mode.Foreign, Plan.effectiveMode(Mode.Veilora))
+        assertEquals(Mode.Foreign, Plan.effectiveMode(Mode.Auto))
         assertEquals(Mode.Ghost, Plan.effectiveMode(Mode.Ghost))
         val vs = Plan.veiloraSpec(); assertEquals(Spec.Kind.Veilora, vs.kind); assertEquals(10893, vs.port)
         assertTrue(vs.foreign); assertTrue(vs.ported); assertFalse(vs.nat64)

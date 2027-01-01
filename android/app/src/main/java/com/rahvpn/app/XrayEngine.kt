@@ -76,3 +76,36 @@ class XrayRunner(private val ctx: Context, val name: String, val port: Int, priv
         while (!p.exited && System.currentTimeMillis() < end) try { Thread.sleep(50) } catch (_: InterruptedException) { break }
     }
 }
+
+
+/** sing-box ≥1.14 (libsingbox.so, CI-pinned): OpenVPN client endpoint for Proton/Windscribe/VPN Gate. */
+class SingBoxRunner(private val ctx: Context, val name: String, val port: Int, private val config: String) {
+    @Volatile var proc: Proc? = null; private set
+    @Volatile var trace: Trace? = null; private set
+    @Volatile var why: String? = null; private set
+
+    fun run(deadlineSec: Int, cancelled: () -> Boolean): Boolean {
+        val lib = File(ctx.applicationInfo.nativeLibraryDir, "libsingbox.so")
+        if (!lib.exists()) { why = "[${Err.EngineMissing}] libsingbox.so is missing from the APK"; return false }
+        val dir = File(ctx.filesDir, "singbox").apply { mkdirs() }
+        val cfg = File(dir, "singbox-$name.json"); cfg.writeText(config)
+        val logs = File(ctx.filesDir, "logs").apply { mkdirs() }
+        val p = Proc(listOf(lib.path, "run", "-c", cfg.path), dir, File(logs, "singbox-$name.log"), false, "singbox-$name")
+        proc = p
+        val t0 = System.currentTimeMillis(); var iran = 0
+        while ((System.currentTimeMillis() - t0) / 1000 < deadlineSec) {
+            if (cancelled()) { why = "[${Err.Cancelled}] cancelled"; dispose(); return false }
+            try { Thread.sleep(700) } catch (_: InterruptedException) { dispose(); return false }
+            if (p.exited) { why = "[${Err.EngineExited}] sing-box ($name) exited, code ${p.exitCode} (log singbox-$name.log)"; return false }
+            val t = Trace.viaSocks(port, 7000)
+            when (XrayPlan.judge(t)) {
+                XrayPlan.Probe.Wait -> continue
+                XrayPlan.Probe.Iran -> if (++iran >= 3) { why = "[${Err.ExitIran}] sing-box ($name) exit was Iran"; dispose(); return false }
+                XrayPlan.Probe.Done -> { trace = t; return true }
+            }
+        }
+        why = "[${Err.Timeout}] sing-box ($name): no answer in $deadlineSec s"; dispose(); return false
+    }
+
+    fun dispose() { val p = proc ?: return; try { p.process.destroy() } catch (_: Exception) { } }
+}

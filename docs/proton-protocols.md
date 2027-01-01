@@ -7,15 +7,15 @@ clients), IKEv2 (macOS only, being phased out).
 
 | Protocol | In RahVPN | How |
 |---|---|---|
-| WireGuard UDP | ✅ connect | Official-site generator download (multi-download, stay-open banner), xray WireGuard outbound, both platforms |
-| OpenVPN UDP/TCP | ⚠️ capture/store, official-app connect | Server-list .ovpn downloads are captured multi-download, parsed (remote/proto/port/auth), stored encrypted (DPAPI/SecureStore). No OpenVPN engine exists in xray/sing-box, so connection runs in the official OpenVPN app with the account's OpenVPN username/password. Not an in-app tunnel yet |
+| WireGuard UDP | ✅ connect | In-app login (like Windscribe: servers auto-fetched, method ready) + official-site generator fallback (multi-download, stay-open banner), xray WireGuard outbound, both platforms |
+| OpenVPN UDP/TCP | ✅ connect in-app | sing-box ≥1.14 native openvpn-client endpoint (OvpnPlan): .ovpn configs (Proton/Windscribe/VPN Gate) connect inside RahVPN on both platforms, trace-proven non-Iran exit |
 | WireGuard TCP | ❌ | Proton-proprietary transport; no config file is issued for it, downloaded WireGuard configs are UDP endpoints |
 | Stealth | ❌ | Proton-proprietary obfuscated TLS encapsulation; only the official client can speak it |
 | IKEv2 | ❌ | macOS-only in official client and being phased out; no config issued for Windows/Android |
 | Smart Protocol | ≈ | RahVPN equivalent is its own race/failover across methods, not Proton's selector |
 
 Honest limit: "every protocol the official client supports" cannot be fully
-replicated without Proton's proprietary client code. What is feasible from
-official downloads — WireGuard (in-app connect) and OpenVPN (capture/store +
-official-app connect) — is implemented. Stealth/WireGuard-TCP/IKEv2 need the
-official Proton app.
+replicated without Proton's proprietary client code. WireGuard and OpenVPN
+connect in-app; Stealth/WireGuard-TCP/IKEv2 are proprietary, issue no config,
+and need the official Proton app. VPN Gate volunteer relays connect through
+the same OpenVPN engine with a log warning (never for sensitive accounts).

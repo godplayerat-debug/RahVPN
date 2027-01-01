@@ -34,7 +34,10 @@
   "tuncheck": "src/app/Rah/TunCheck.cs",
   "tungate": "src/app/Rah/TunGate.cs",
   "pplan": "src/app/Rah/ProtonPlan.cs",
-  "pnet": "src/app/Rah/ProtonNet.cs"
+  "pnet": "src/app/Rah/ProtonNet.cs",
+  "vpg": "src/app/Rah/VpnGatePlan.cs",
+  "dns": "src/app/Rah/DnsSnapshot.cs",
+  "ovpn": "src/app/Rah/OvpnPlan.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -2963,6 +2966,36 @@
    "file": "pplan",
    "find": "ExpandHash(gLe.Concat(modulusLe).ToArray())",
    "replace": "ExpandHash(modulusLe.Concat(gLe).ToArray())"
+  },
+  {
+   "name": "vpngate-ir-allowed",
+   "file": "vpg",
+   "find": "r.Country == \"IR\"",
+   "replace": "r.Country == \"XX\""
+  },
+  {
+   "name": "tor-exit-ir-allowed",
+   "file": "tor",
+   "find": "foreach (var o in ExitCountries) if (o.Id == cc) return cc;",
+   "replace": "if (cc == \"IR\") return cc; foreach (var o in ExitCountries) if (o.Id == cc) return cc;"
+  },
+  {
+   "name": "dns-dhcp-not-reset",
+   "file": "dns",
+   "find": "if (e.Dhcp || e.Servers.Length == 0)",
+   "replace": "if (e.Servers.Length == 0)"
+  },
+  {
+   "name": "proxy-stale-live-cleared",
+   "file": "dns",
+   "find": "&& !portListening(ep.Value.Port)",
+   "replace": "&& portListening(ep.Value.Port)"
+  },
+  {
+   "name": "ovpn-ca-not-required",
+   "file": "ovpn",
+   "find": "internal bool Ok => !string.IsNullOrEmpty(Host) && !string.IsNullOrEmpty(Ca);",
+   "replace": "internal bool Ok => !string.IsNullOrEmpty(Host);"
   }
  ]
 }

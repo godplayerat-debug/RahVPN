@@ -94,7 +94,7 @@ object PortalPlan {
  * خودِ ورود/سهمیه/ذخیرهٔ کانفیگ با FenixNet / GhostNet / WgStore است؛ این‌جا فقط تصمیم‌های نمایشی.
  */
 object ModeUiPlan {
-    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora, SmartAi }
+    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora, SmartAi, VpnGate }
 
     /** بخش تنظیمات هر روش؛ روش‌های قدیمی بخش تازه ندارند (گزینه‌هایشان همان Routes است). */
     fun sectionFor(m: Mode): Section = when (m) {
@@ -106,6 +106,7 @@ object ModeUiPlan {
         Mode.FreeConfig -> Section.Free
         Mode.Veilora -> if (VeiloraFeature.ENABLED) Section.Veilora else Section.None   // deferred: no settings section
         Mode.SmartAi -> Section.SmartAi
+        Mode.VpnGate -> Section.VpnGate
         else -> Section.None
     }
 

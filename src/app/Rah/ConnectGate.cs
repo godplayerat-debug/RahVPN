@@ -40,7 +40,7 @@ internal static class ConnectGate
 /// </summary>
 internal static class ModeSettings
 {
-	internal const string None = "none", Routes = "routes", Region = "region", Opts = "opts", Free = "free", Tor = "tor", Fenix = "fenix", Ghost = "ghost", Wg = "wg", Veil = "veil";
+	internal const string None = "none", Routes = "routes", Region = "region", Opts = "opts", Free = "free", Tor = "tor", Fenix = "fenix", Ghost = "ghost", Wg = "wg", Veil = "veil", VpnGate = "vpngate";
 	internal static string SectionFor(Mode m) => m switch
 	{
 		Mode.WireGuard or Mode.Masque or Mode.Hybrid => Routes,
@@ -51,7 +51,8 @@ internal static class ModeSettings
 		Mode.Fenix => Fenix,
 		Mode.Ghostunnel => Ghost,
 		Mode.Windscribe or Mode.Proton => Wg,
-		Mode.Veilora => VeiloraFeature.Enabled ? Veil : None, // deferred: no settings section
+		Mode.Veilora => VeiloraFeature.Enabled ? Veil : None,
+		Mode.VpnGate => VpnGate, // deferred: no settings section
 		_ => None, // Auto, Foreign
 	};
 	/// <summary>Sections the drawer shows for mode m whose exits / branches are routeIds: its own, plus «کانفیگ رایگان» / Ghostunnel when an exit goes through them.</summary>

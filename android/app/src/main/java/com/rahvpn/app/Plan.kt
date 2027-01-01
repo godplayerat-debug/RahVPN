@@ -4,7 +4,7 @@ package com.rahvpn.app
  * حالت‌های اتصال. ترتیب ثابت است (اندیس در تنظیمات و تست CI ذخیره می‌شود)؛ حالت تازه فقط به آخر اضافه شود.
  * Gool (WARP در WARP) فقط در اندروید حالت جدا دارد؛ در ویندوز فقط عضو «خودکار» است.
  */
-enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, FreeConfig, Veilora, SmartAi }
+enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Hybrid, Tor, Fenix, Ghost, Windscribe, Proton, FreeConfig, Veilora, SmartAi, VpnGate }
 
 /**
  * Veilora is deferred to a later version (owner, 2026-12-30): the code stays, but while [ENABLED] is
@@ -110,7 +110,7 @@ data class MethodOpts(val directBranch: String = "race", val directStrategy: Str
 data class Spec(val kind: Kind, val name: String, val args: String, val port: Int, val delay: Int = 0,
                 val helperPort: Int = 0, val engineArgs: String = "", val region: String? = null,
                 val warps: List<Spec> = emptyList(), val upstream: Spec? = null, val source: String = "") {
-    enum class Kind { Aether, Rah, Hybrid, Tor, Fenix, Ghost, Wg, Veilora, SmartAi }
+    enum class Kind { Aether, Rah, Hybrid, Tor, Fenix, Ghost, Wg, Veilora, SmartAi, VpnGate }
     val psiphon get() = name.contains("psiphon")
     /** WARP از داخل Psiphon (aether --psiphon-reverse): خروجی WARP است، نه Psiphon. */
     val reverse get() = "--psiphon-reverse" in args.split(" ")
@@ -244,7 +244,7 @@ object Plan {
 
     /** اندیس حالت ذخیره‌شدهٔ معتبر (SmartAi در آخر است؛ بیرون از بازه = خودکار، Veiloraی پنهان هم خودکار). */
     fun validModeIndex(i: Int): Int =
-        if (i in Mode.values().indices && effectiveMode(Mode.values()[i]) == Mode.values()[i]) i else 0
+        if (i in Mode.values().indices && effectiveMode(Mode.values()[i]) == Mode.values()[i]) i else Mode.Foreign.ordinal
 
     /**
      * Direct/Hybrid helper budgets (s from engine start; Windows OutlineBudget, internal name kept). Bug fixed: the NAT64
@@ -263,7 +263,7 @@ object Plan {
     const val OUTLINE_PSIPHON_CAP_SEC = 180
 
     /** حالت‌های ۰٫۱۳ منتقل‌شده از ویندوز (موتورشان xray/tor است، نه aether/rah-outline). */
-    val PORTED = setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi)
+    val PORTED = setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi, Mode.VpnGate)
 
     // پورت‌های SOCKS روش‌های ۰٫۱۳ — همان ویندوز (TorPlan.Port / FenixPlan.Port / GhostPlan.Port / FreeConfig.EnginePort)؛
     // Windscribe/Proton در ویندوز حالت جدا ندارند، پس دو پورت آزاد بعدی. هیچ‌کدام با پورت‌های مسابقهٔ خودکار یکی نیست.
@@ -273,6 +273,7 @@ object Plan {
     const val PROTON_PORT = 10892
     const val VEILORA_PORT = 10893
     const val SMARTAI_PORT = 10894
+    const val VPNGATE_PORT = 10895
     /** فنیکس به‌عنوان واسط Ghostunnel روی پورت جدا، تا با فنیکسِ مسابقهٔ خودکار (FenixPlan.PORT) برخورد نکند. */
     const val GHOST_FENIX_PORT = 10889
 
@@ -281,6 +282,7 @@ object Plan {
     fun ghostSpec() = Spec(Spec.Kind.Ghost, "ghost", "", GHOST_PORT)
     fun veiloraSpec() = Spec(Spec.Kind.Veilora, "veilora", "", VEILORA_PORT)
     fun smartAiSpec() = Spec(Spec.Kind.SmartAi, "smartai", "", SMARTAI_PORT)
+    fun vpnGateSpec() = Spec(Spec.Kind.VpnGate, "vpngate", "", VPNGATE_PORT)
     fun wgSpec(source: WgConfigPlan.Source, port: Int, name: String = source.id) =
         Spec(Spec.Kind.Wg, name, "", port, source = source.id)
 
@@ -292,6 +294,7 @@ object Plan {
         Mode.Proton -> wgSpec(WgConfigPlan.Source.Proton, PROTON_PORT)
         Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free")
         Mode.SmartAi -> smartAiSpec()
+        Mode.VpnGate -> vpnGateSpec()
         else -> null
     }
 
@@ -496,10 +499,10 @@ object Plan {
      * را بیهوده در هر مسابقه راه نیندازد. Tor و Windscribe/Proton فقط حالت مستقیم دارند.
      */
     /** روش‌هایی که در UI نشان داده می‌شوند (Veilora تا نسخهٔ بعد پنهان است). */
-    fun visibleModes(): List<Mode> = Mode.values().filter { VeiloraFeature.ENABLED || it != Mode.Veilora }
+    fun visibleModes(): List<Mode> = Mode.values().filter { it != Mode.Auto && it != Mode.Gool && (VeiloraFeature.ENABLED || it != Mode.Veilora) } // Auto removed + Gool (Iran-exit extra) hidden, owner 2027-01-01
 
     /** حالت مؤثر برای اتصال: Veiloraی ذخیره‌شده/درخواستی تا وقتی پنهان است «خودکار» می‌شود. */
-    fun effectiveMode(m: Mode): Mode = if (m == Mode.Veilora && !VeiloraFeature.ENABLED) Mode.Auto else m
+    fun effectiveMode(m: Mode): Mode = if (m == Mode.Auto || m == Mode.Gool || (m == Mode.Veilora && !VeiloraFeature.ENABLED)) Mode.Foreign else m // Auto removed: fastest real non-Iran race
 
     fun specs(m: Mode, v6: Boolean, region: String?, o: MethodOpts = MethodOpts(), hasPsiphon: Boolean = true,
               configured: Set<Mode> = emptySet()): List<Spec> {

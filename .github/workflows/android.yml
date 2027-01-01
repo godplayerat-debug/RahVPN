@@ -64,6 +64,20 @@ jobs:
           get linux-arm32-v7a armeabi-v7a 9b3c6dabca58cd8ca6812e222da1fc29bf943c40e6024192ac64d6becf097e1c
           get android-amd64 x86_64 aa2a26005716f40c193e327264fdc1821a7a6db96017563e13cd8af4d5a5aced
           file android/app/src/main/jniLibs/*/libxray.so
+      - name: Fetch sing-box 1.14.7 Android binaries (SagerNet release, with_openvpn) -> jniLibs/<abi>/libsingbox.so (OpenVPN engine)
+        run: |
+          set -e
+          get() { # $1=asset-arch $2=abi
+            curl -fsSL -o /tmp/sb-$2.tgz https://github.com/SagerNet/sing-box/releases/download/v1.14.7/sing-box-1.14.7-android-$1.tar.gz
+            sha256sum /tmp/sb-$2.tgz
+            rm -rf /tmp/sbx && mkdir -p /tmp/sbx && tar xzf /tmp/sb-$2.tgz -C /tmp/sbx
+            mkdir -p android/app/src/main/jniLibs/$2
+            cp /tmp/sbx/sing-box-1.14.7-android-$1/sing-box android/app/src/main/jniLibs/$2/libsingbox.so
+          }
+          get arm64 arm64-v8a
+          get arm armeabi-v7a
+          get amd64 x86_64
+          file android/app/src/main/jniLibs/*/libsingbox.so
       - name: Fetch tor 0.4.9.18.1 + lyrebird 0.6.2 Android binaries (Maven Central, pinned sha256) -> jniLibs/<abi>/libtor.so + liblyrebird.so, geoip assets (0.13.0 Tor mode)
         run: |
           set -e
@@ -179,6 +193,7 @@ jobs:
           grep -q "certificate SHA-256 digest: $EXPECTED" apk-verify.log || { echo "::error::APK not signed with the release key"; exit 1; }
           unzip -l $APK | grep -E "lib/|classes" | tee -a apk-verify.log
           [ "$(unzip -l $APK | grep -cE 'lib/(arm64-v8a|armeabi-v7a|x86_64)/libxray.so')" -eq 3 ] || { echo "::error::libxray.so missing from the universal APK"; exit 1; }
+          [ "$(unzip -l $APK | grep -cE 'lib/(arm64-v8a|armeabi-v7a|x86_64)/libsingbox.so')" -eq 3 ] || { echo "::error::libsingbox.so missing from the universal APK"; exit 1; }
           [ "$(unzip -l $APK | grep -cE 'lib/(arm64-v8a|armeabi-v7a|x86_64)/libtor.so')" -eq 3 ] || { echo "::error::libtor.so missing from the universal APK"; exit 1; }
           [ "$(unzip -l $APK | grep -cE 'lib/(arm64-v8a|armeabi-v7a|x86_64)/liblyrebird.so')" -eq 3 ] || { echo "::error::liblyrebird.so missing from the universal APK"; exit 1; }
           unzip -l $APK | grep -E "assets/tor/geoip" | tee -a apk-verify.log

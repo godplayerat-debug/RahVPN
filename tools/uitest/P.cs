@@ -211,7 +211,7 @@ static class UiTest
 			var modes = OrbitMath.Planets.Select(x => x.Mode).OrderBy(x => x).ToArray();
 			// Veilora deferred: every method except Veilora (13) has a planet, none twice, no Veilora planet/label
 			Ok("orbit: one planet for every visible method (Veilora hidden), none twice",
-				modes.SequenceEqual(Enumerable.Range(0, Enum.GetValues(typeof(Mode)).Length).Where(x => x != (int)Mode.Veilora))
+				modes.SequenceEqual(Enumerable.Range(0, Enum.GetValues(typeof(Mode)).Length).Where(x => x != (int)Mode.Veilora && x != (int)Mode.Auto)) && OrbitMath.PlanetScale((int)Mode.WireGuard) > 1f && OrbitMath.PlanetScale((int)Mode.Ghostunnel) < 1f
 				&& OrbitMath.Planets.All(x => x.Label != "Veilora") && OrbitMath.AllPlanets.Any(x => x.Mode == (int)Mode.Veilora));
 			var orb = OrbitMath.Orbit(new Size(1920, 1080)); var top = OrbitMath.Planet(orb, 0, 12, 0);
 			Ok("orbit: first planet starts at the top centre", Math.Abs(top.X - 960) < 0.5 && Math.Abs(top.Y - orb.Y) < 0.5);
@@ -253,12 +253,12 @@ static class UiTest
 		}
 		Console.WriteLine("── beginner names: short planet + plain connecting texts ──");
 		{
-			Ok("planet 1 is «خروجی خارجی» (not the long «خروجی غیرایرانی»)",
-				OrbitMath.AllPlanets.First(x => x.Mode == 1).Label == "خروجی خارجی");
+			Ok("planet 1 is «خروجی غیرایرانی» (unified name, Auto planet gone)",
+				OrbitMath.AllPlanets.First(x => x.Mode == 1).Label == "خروجی غیرایرانی" && OrbitMath.AllPlanets.All(x => x.Mode != 0));
 			Ok("planet 5 (Direct) is «رفع فیلتر», not «مستقیم»",
 				OrbitMath.AllPlanets.First(x => x.Mode == 5).Label == "رفع فیلتر");
 			Ok("connecting texts are plain Persian, no engine jargon",
-				UiText.Connecting(Mode.Foreign).StartsWith("خروجی خارجی") && UiText.Connecting(Mode.Direct).StartsWith("رفع فیلتر")
+				UiText.Connecting(Mode.Foreign).StartsWith("خروجی غیرایرانی") && UiText.Connecting(Mode.Direct).StartsWith("رفع فیلتر")
 				&& UiText.Connecting(Mode.Windscribe).StartsWith("Windscribe") && !UiText.Connecting(Mode.Windscribe).Contains("WireGuard")
 				&& UiText.Look(UiText.State.Verifying).Badge.Contains("بررسی اتصال"));
 		}

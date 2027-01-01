@@ -179,6 +179,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     private var respawns = 0
     /** موتور xray روش‌های Fenix/Ghost/Wg و موتور Tor؛ بعد از برنده شدن زنده می‌مانند تا dispose. */
     @Volatile private var xray: XrayRunner? = null
+    @Volatile private var singBox: SingBoxRunner? = null
     @Volatile private var tor: TorRunner? = null
     /** Ghost: واسط برندهٔ مسابقه (تا پایان اتصال Ghost زنده می‌ماند) و همهٔ واسط‌های شروع‌شده برای پاک‌سازی. */
     @Volatile private var chainUp: Candidate? = null
@@ -302,7 +303,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         // تأخیر موجی مسابقهٔ خودکار/خارجی برای همهٔ موتورها (aether/rah/xray) یک‌جا اعمال می‌شود
         if (spec.delay > 0) { stage = "در صف (موج بعد)"; sleepUnlessCancelled(spec.delay * 1000L); if (cancelled) return false }
         return when (spec.kind) {
-            Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg(); Spec.Kind.Veilora -> runVeilora(); Spec.Kind.SmartAi -> runSmartAi()
+            Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg(); Spec.Kind.Veilora -> runVeilora(); Spec.Kind.SmartAi -> runSmartAi(); Spec.Kind.VpnGate -> runVpnGate()
             else -> if (outline) runRah() else runAether()
         }
     }
@@ -328,6 +329,41 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     fun softTorRecover(): Boolean = tor?.softRecover() ?: false
 
     /** فنیکس: کانفیگ xray از حساب واردشده (FenixNet)؛ null = ورود نیست/منقضی یا سهمیه/سرور جواب نداد. */
+    /** VPN Gate: relay list, equal country sampling, sing-box openvpn-client, trace proof. */
+    private fun runVpnGate(): Boolean {
+        val t0 = System.currentTimeMillis()
+        try {
+            stage = "VPN Gate: دریافت فهرست سرورها"
+            State.log("VPN Gate: " + VpnGatePlan.WARNING)
+            val prefs = App.prefs(ctx)
+            val csv = try {
+                val c = java.net.URL(VpnGatePlan.API_URL).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 15000; c.readTimeout = 30000
+                c.setRequestProperty("User-Agent", "RahVPN/0.13.0")
+                c.inputStream.bufferedReader().readText()
+            } catch (e: Exception) { why = "VPN Gate: دریافت فهرست نشد (${e.javaClass.simpleName})؛ اول با یک روش دیگر وصل شوید"; return false }
+            val picks = VpnGatePlan.picks(VpnGatePlan.parse(csv),
+                prefs.getString(VpnGatePlan.COUNTRY_KEY, ""), prefs.getString(VpnGatePlan.PROTO_KEY, ""),
+                prefs.getString(VpnGatePlan.SORT_KEY, "speed"), 12)
+            if (picks.isEmpty()) { why = "VPN Gate: سروری با تنظیمات شما پیدا نشد"; return false }
+            for (r in picks) {
+                if (cancelled) return false
+                stage = "VPN Gate: " + VpnGatePlan.relayLine(r)
+                val cfg = OvpnPlan.singBoxConfig(OvpnPlan.parse(r.ovpnText), port) ?: continue
+                val runner = SingBoxRunner(ctx, name, port, cfg); singBox = runner
+                if (runner.run(35, { cancelled })) {
+                    trace = runner.trace; tookMs = System.currentTimeMillis() - t0
+                    notice = "VPN Gate ${r.country} — " + VpnGatePlan.WARNING
+                    return true
+                }
+                why = runner.why; runner.dispose(); singBox = null
+                State.log("VPN Gate: ${r.country} ${r.host} جواب نداد؛ سرور بعدی")
+            }
+            if (why == null) why = "VPN Gate: هیچ سروری جواب نداد"
+            return false
+        } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName}"); return false }
+    }
+
     private fun runFenix(): Boolean {
         val t0 = System.currentTimeMillis()
         try {
@@ -413,6 +449,15 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             }
             val configs = WgStore.configs(ctx, source)
             if (configs.isEmpty()) {
+                // OpenVPN configs connect in-app too (sing-box openvpn-client), not stored-only.
+                for (imp in WgStore.ovpnImports(ctx, source).take(4)) {
+                    if (cancelled) return false
+                    val cfg = OvpnPlan.singBoxConfig(OvpnPlan.parse(imp.text), port) ?: continue
+                    stage = "$title: OpenVPN داخل برنامه"
+                    val runner = SingBoxRunner(ctx, name, port, cfg); singBox = runner
+                    if (runner.run(35, { cancelled })) { trace = runner.trace; tookMs = System.currentTimeMillis() - t0; return true }
+                    why = runner.why; runner.dispose(); singBox = null
+                }
                 why = Err.note(Err.FreeNoList, "کانفیگی برای $title نیست؛ از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"); return false
             }
             val pick = countryOverride ?: WgStore.country(ctx, source)
@@ -806,6 +851,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         warps?.forEach { it.dispose() }; upstream?.dispose()
         ghostUps.forEach { it.dispose() }; chainUp?.dispose()
         try { xray?.dispose() } catch (_: Exception) { }
+        try { singBox?.dispose() } catch (_: Exception) { }
         try { tor?.dispose() } catch (_: Exception) { }
         killTree()
     }

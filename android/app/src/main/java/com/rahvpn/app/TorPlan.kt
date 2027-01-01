@@ -12,6 +12,7 @@ object TorPlan {
     const val CONTROL_PORT = 10881
     const val TRANSPORT_KEY = "tor.transport"
     const val BRIDGES_KEY = "tor.bridges"
+    const val EXIT_KEY = "tor.exit"
 
     /** گزینه‌های «پل Tor» (شناسه در تنظیمات؛ اولی پیش‌فرض است). */
     val TRANSPORTS = arrayOf(
@@ -21,6 +22,22 @@ object TorPlan {
         Opt("auto", "خودکار (همهٔ پل‌های داخلی)", "Snowflake و obfs4 و meek با هم؛ Tor خودش راه باز را پیدا می‌کند"),
         Opt("webtunnel", "WebTunnel (پل دستی)", "پل WebTunnel خودتان از bridges.torproject.org (در کادر پل دستی؛ شبیه HTTPS معمولی)"),
         Opt("manual", "پل دستی", "پل‌هایی که خودتان از bridges.torproject.org یا @GetBridgesBot گرفته‌اید (هر خط یک پل)"))
+
+    /** Exit country options (Windows TorPlan.ExitCountries parity; "" = any non-Iran, IR never offered). */
+    val EXIT_COUNTRIES = arrayOf(
+        Opt("", "کشور خروجی: خودکار (غیرایرانی)", "Tor خودش سریع‌ترین خروجی غیرایرانی را پیدا می‌کند"),
+        Opt("DE", "آلمان", "خروجی Tor از آلمان"), Opt("NL", "هلند", "خروجی Tor از هلند"),
+        Opt("GB", "انگلستان", "خروجی Tor از انگلستان"), Opt("FR", "فرانسه", "خروجی Tor از فرانسه"),
+        Opt("US", "آمریکا", "خروجی Tor از آمریکا"), Opt("CA", "کانادا", "خروجی Tor از کانادا"),
+        Opt("CH", "سوئیس", "خروجی Tor از سوئیس"), Opt("SE", "سوئد", "خروجی Tor از سوئد"),
+        Opt("JP", "ژاپن", "خروجی Tor از ژاپن"))
+    fun normalizeExit(cc: String?): String {
+        val c = (cc ?: "").trim().uppercase()
+        return if (EXIT_COUNTRIES.any { it.id == c }) c else ""
+    }
+    fun setExitLine(cc: String?): String =
+        if (normalizeExit(cc).isEmpty()) "SETCONF ExitNodes=\r\n"
+        else "SETCONF ExitNodes={" + normalizeExit(cc).lowercase() + "}\r\n"
 
     /** پل‌های داخلی pt_config.json همان Expert Bundle (همان خط‌های TorPlan.cs). */
     val BUILT_IN: Map<String, List<String>> = mapOf(
@@ -110,7 +127,7 @@ object TorPlan {
      * و پل هرگز اجرا نمی‌شود (بوت روی 0٪ می‌ماند)؛ مسیرهای اندروید فاصله ندارند.
      */
     fun torrc(bridges: List<String>, dataDir: String, geoDir: String?, lyrebirdPath: String,
-              port: Int = PORT, control: Int = CONTROL_PORT): String {
+              port: Int = PORT, control: Int = CONTROL_PORT, exitCountry: String = ""): String {
         val sb = StringBuilder()
         sb.append("SocksPort 127.0.0.1:").append(port).append('\n')
         // پورت کنترل برای شمارش جریان (فقط loopback؛ فایل کوکی در DataDirectory)
@@ -125,6 +142,7 @@ object TorPlan {
         sb.append("AvoidDiskWrites 0\nUseEntryGuards 1\nKeepalivePeriod 30\nMaxCircuitDirtiness 300\nNewCircuitPeriod 30\nFetchDirInfoEarly 1\nUseMicrodescriptors 1\nSocksTimeout 90\nClientOnly 1\nLog notice stdout\n")
         // خروجی Tor هرگز ایران نیست
         sb.append("ExcludeExitNodes {ir}\nStrictNodes 0\n")
+        if (normalizeExit(exitCountry).isNotEmpty()) sb.append("ExitNodes {").append(normalizeExit(exitCountry).lowercase()).append("}\n")
         if (bridges.isNotEmpty()) {
             sb.append("UseBridges 1\n")
             val pts = bridges.map { it.split(' ')[0] }.filter { it in KNOWN_PTS }.distinct()

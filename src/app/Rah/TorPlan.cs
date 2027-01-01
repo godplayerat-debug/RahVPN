@@ -19,7 +19,7 @@ internal static class TorPlan
 	/// that the system traffic of the post-TUN data check really went through THIS tor process (TunCheck.Judge, TunPath.Tor).
 	/// </summary>
 	internal const int ControlPort = 10881;
-	internal const string TransportKey = "tor.transport", BridgesKey = "tor.bridges";
+	internal const string TransportKey = "tor.transport", BridgesKey = "tor.bridges", ExitKey = "tor.exit";
 
 	/// <summary>گزینه‌های «پل Tor» (شناسه در methods.txt).</summary>
 	internal static readonly Opt[] Transports =
@@ -31,6 +31,27 @@ internal static class TorPlan
 		new("webtunnel", "WebTunnel (پل دستی)", "پل WebTunnel خودتان از bridges.torproject.org (در کادر پل دستی؛ شبیه HTTPS معمولی)", "پل WebTunnel در کادر پل دستی"),
 		new("manual", "پل دستی", "پل‌هایی که خودتان از bridges.torproject.org یا @GetBridgesBot گرفته‌اید (هر خط یک پل)", "پل‌های خودتان؛ هر خط یک پل"),
 	};
+	/// <summary>Exit country options (owner 2027-01-01: changeable, incl. during connection via SETCONF+NEWNYM).
+	/// "" = any non-Iran exit. IR is never offered (ExcludeExitNodes {ir} stays).</summary>
+	internal static readonly Opt[] ExitCountries =
+	{
+		new("", "کشور خروجی: خودکار (غیرایرانی)", "Tor خودش سریع‌ترین خروجی غیرایرانی را پیدا می‌کند", "هر خروجی غیرایرانی"),
+		new("DE", "آلمان", "خروجی Tor از آلمان", "خروجی آلمان"), new("NL", "هلند", "خروجی Tor از هلند", "خروجی هلند"),
+		new("GB", "انگلستان", "خروجی Tor از انگلستان", "خروجی انگلستان"), new("FR", "فرانسه", "خروجی Tor از فرانسه", "خروجی فرانسه"),
+		new("US", "آمریکا", "خروجی Tor از آمریکا", "خروجی آمریکا"), new("CA", "کانادا", "خروجی Tor از کانادا", "خروجی کانادا"),
+		new("CH", "سوئیس", "خروجی Tor از سوئیس", "خروجی سوئیس"), new("SE", "سوئد", "خروجی Tor از سوئد", "خروجی سوئد"),
+		new("JP", "ژاپن", "خروجی Tor از ژاپن", "خروجی ژاپن"),
+	};
+	internal static string NormalizeExit(string cc)
+	{
+		cc = (cc ?? "").Trim().ToUpperInvariant();
+		foreach (var o in ExitCountries) if (o.Id == cc) return cc;
+		return "";
+	}
+	/// <summary>Control-port line to change exit country live (then NEWNYM for fresh circuits).</summary>
+	internal static string SetExitLine(string cc) => NormalizeExit(cc) == ""
+		? "SETCONF ExitNodes=\r\n" : "SETCONF ExitNodes={" + NormalizeExit(cc).ToLowerInvariant() + "}\r\n";
+
 
 	/// <summary>پل‌های داخلی pt_config.json همان Expert Bundle 16.0.4.</summary>
 	internal static readonly Dictionary<string, string[]> BuiltIn = new()
@@ -100,7 +121,7 @@ internal static class TorPlan
 	internal const string PtExec = @"pluggable_transports\lyrebird.exe";
 
 	/// <summary>متن torrc. dataDir = DataDirectory؛ geo = پوشهٔ geoip (هر دو کل مقدار در گیومه — tor آن را باز می‌کند). lyrebird = PtExec نسبی.</summary>
-	internal static string Torrc(List<string> bridges, string dataDir, string geoDir, int port = Port, int control = ControlPort)
+	internal static string Torrc(List<string> bridges, string dataDir, string geoDir, int port = Port, int control = ControlPort, string exitCountry = "")
 	{
 		var sb = new StringBuilder();
 		sb.Append("SocksPort 127.0.0.1:").Append(port).Append('\n');
@@ -118,6 +139,7 @@ internal static class TorPlan
 		sb.Append("AvoidDiskWrites 0\nUseEntryGuards 1\nKeepalivePeriod 30\nMaxCircuitDirtiness 300\nNewCircuitPeriod 30\nFetchDirInfoEarly 1\nUseMicrodescriptors 1\nSocksTimeout 90\nClientOnly 1\nLog notice stdout\n");
 		// خروجی Tor هرگز ایران نیست
 		sb.Append("ExcludeExitNodes {ir}\nStrictNodes 0\n");
+		if (NormalizeExit(exitCountry) != "") sb.Append("ExitNodes {").Append(NormalizeExit(exitCountry).ToLowerInvariant()).Append("}\n");
 		if (bridges.Count > 0)
 		{
 			sb.Append("UseBridges 1\n");

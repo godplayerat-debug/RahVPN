@@ -85,6 +85,12 @@ internal sealed class BrowsersForm : Form
 		status.Bounds = new Rectangle(16, 370, 528, 64); status.AutoSize = false;
 		status.ForeColor = Theme.Amber; status.Font = Theme.F(9.5f);
 		Controls.Add(status);
+		placeholder.Bounds = new Rectangle(12, 110, 1076, 300); placeholder.AutoSize = false;
+		placeholder.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+		placeholder.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+		placeholder.ForeColor = Theme.Fg; placeholder.Font = Theme.F(14f, FontStyle.Bold);
+		placeholder.Text = "در حال بالا آمدن روش این مرورگر…\nتا خروجی ثابت نشود هیچ صفحه‌ای باز نمی‌شود.";
+		Controls.Add(placeholder);
 		var notes = new Label
 		{
 			Text = string.Join("\n", BrowserPlan.UnprovenNotes.Select(n => "• " + n)),
@@ -197,6 +203,7 @@ internal sealed class BrowserWindowForm : Form
 	readonly Action<string> log;
 	readonly TextBox address = new TextBox();
 	readonly Label status = new Label();
+	readonly Label placeholder = new Label(); // E132: never a blank/black window while the method starts
 	readonly Button backBtn = new Button(), fwdBtn = new Button(), reloadBtn = new Button(), goBtn = new Button(), homeBtn = new Button(), newTabBtn = new Button(), starBtn = new Button(), histBtn = new Button(), dlBtn = new Button();
 	readonly TabControl tabs = new TabControl();
 	readonly List<WebView2> tabViews = new List<WebView2>();
@@ -274,6 +281,7 @@ internal sealed class BrowserWindowForm : Form
 		if (closing) return;
 		status.Text = text;
 		status.ForeColor = bad ? Theme.Red : Theme.Amber;
+		if (!healthy) { placeholder.Text = text; placeholder.ForeColor = bad ? Theme.Red : Theme.Fg; }
 		log?.Invoke("مرورگر «" + profile.Name + "»: " + text);
 	}
 
@@ -326,7 +334,7 @@ internal sealed class BrowserWindowForm : Form
 				ShutdownEngine();
 				return;
 			}
-			healthy = true;
+			healthy = true; placeholder.Visible = false;
 			exitCountry = leak.LiveExitCountry;
 			exitTimezone = BrowserPlan.TimezoneFor(exitCountry);
 			Say("متصل از روش «" + BrowserPlan.MethodOf(profile.Method).Title + "» — خروجی " + BrowserPlan.ExitCountryDisplay(exitCountry) + "؛ مرورگر داخل RahVPN آماده است");

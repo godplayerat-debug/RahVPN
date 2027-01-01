@@ -303,5 +303,7 @@ mut proton-tier-filter-off "$PP" 's/it.tier <= accountTier/it.tier <= 99/' 'it.t
 mut proton-cert-session "$PP" 's/"Mode":"persistent"/"Mode":"session"/' '"Mode":"session"' ProtonPlanTest
 mut proton-wg-clamp-off "$PP" 's/k\[0\] = (k\[0\].toInt() and 248)/k[0] = (k[0].toInt() and 255)/' 'and 255' ProtonPlanTest
 mut winds-plan-free-to-paid "$OS" 's/"free" -> WindsPlan.Free/"free" -> WindsPlan.Paid/' '"free" -> WindsPlan.Paid' OfficialSitePlanTest
+VG=android/app/src/main/java/com/rahvpn/app/VpnGatePlan.kt
+mut vpngate-ir-allowed "$VG" 's/country == "IR"/country == "XX"/' 'country == "XX"' VpnGatePlanTest
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]

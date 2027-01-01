@@ -200,6 +200,9 @@ internal sealed class Candidate : IDisposable
 	internal string WgPeerExclude;
 	/// <summary>Veilora — xray with the subscription's VLESS+XHTTP+Reality servers (VeilNet), SOCKS on VeilPlan.Port.</summary>
 	internal readonly bool Veil;
+	/// <summary>VPN Gate: sing-box openvpn-client endpoint with a volunteer relay config, SOCKS on VpnGatePort.</summary>
+	internal readonly bool VpnGate;
+	internal const int VpnGatePort = 10895;
 	/// <summary>Veilora IPv4 server hosts as «x/32» (VeilPlan.PeerExcludes), kept outside the TUN; null = host names only.</summary>
 	internal string[] VeilPeerExcludes;
 	/// <summary>واسط روش زنجیره‌ای (Ghostunnel)؛ با برنده می‌ماند و با آن بسته می‌شود.</summary>
@@ -460,6 +463,7 @@ internal sealed class Candidate : IDisposable
 		if (kind == Mode.Tor) { Tor = true; Name = "tor"; Port = TorPlan.Port; exe = Path.Combine("tor", "tor.exe"); }
 		else if (kind == Mode.Ghostunnel) { Ghost = true; Name = "ghost"; Port = GhostPlan.Port; exe = "xray.exe"; }
 		else if (kind == Mode.Veilora) { Veil = true; Name = "veilora"; Port = VeilPlan.Port; exe = "xray.exe"; }
+		else if (kind == Mode.VpnGate) { VpnGate = true; Name = "vpngate"; Port = VpnGatePort; exe = "sing-box.exe"; }
 		else if (WgConfig.Source.For(kind) is WgConfig.Source ws) { Wg = ws; Name = ws.Id; Port = ws.Port; exe = "xray.exe"; } // batch 2: Windscribe / Proton
 		else { Fenix = true; Name = "fenix"; Port = FenixPlan.Port; exe = "xray.exe"; }
 	}
@@ -470,12 +474,31 @@ internal sealed class Candidate : IDisposable
 	internal int ControlPortOverride, UplinkPortBase;
 	string TorDir => Path.Combine(Paths.Root, "id", Name);
 
+	/// <summary>Owner 2027-01-01: Tor new identity / exit country change DURING connection, like the
+	/// official client: SETCONF ExitNodes + SIGNAL NEWNYM on the running tor's control port.
+	/// False when tor is not running (setting then applies from the next connect via torrc).</summary>
+	internal static async Task<bool> TorLiveApplyAsync(string exitCountry)
+	{
+		try
+		{
+			var (ctl, _) = await TorControl.OpenAsync(TorPlan.ControlPort,
+				TorPlan.CookieFile(Path.Combine(Paths.Root, "id", "tor", "data")), 3000,
+				System.Threading.CancellationToken.None).ConfigureAwait(false);
+			if (ctl == null) return false;
+			using (ctl)
+				return await ctl.SignalAsync(TorPlan.SetExitLine(exitCountry), System.Threading.CancellationToken.None).ConfigureAwait(false)
+					&& await ctl.NewnymAsync(System.Threading.CancellationToken.None).ConfigureAwait(false);
+		}
+		catch { return false; }
+	}
+
 	/// <summary>0.13.0: Tor / Fenix / Windscribe / Proton on a chosen SOCKS port with a chosen name (browser
 	/// profile engine: own port, own config/log files, own Tor data directory — never the main connection's).</summary>
 	Candidate(Mode kind, int port, string name)
 	{
 		Foreign = true;
 		if (kind == Mode.Tor) { Tor = true; Name = name; Port = port; exe = Path.Combine("tor", "tor.exe"); }
+		else if (kind == Mode.VpnGate) { VpnGate = true; Name = name; Port = port; exe = "sing-box.exe"; }
 		else if (WgConfig.Source.For(kind) is WgConfig.Source ws) { Wg = ws; Name = name; Port = port; exe = "xray.exe"; }
 		else { Fenix = true; Name = name; Port = port; exe = "xray.exe"; }
 	}
@@ -503,7 +526,8 @@ internal sealed class Candidate : IDisposable
 			case "windscribe": c = new Candidate(Mode.Windscribe, port, n + "-windscribe"); break;
 			case "proton": c = new Candidate(Mode.Proton, port, n + "-proton"); break;
 			case "free": c = new Candidate(true, n + "-free", port); break;
-			case "smartai": c = new Candidate(true, n + "-smartai", port, 0, smartAi: true); break; // «کانفیگ رایگان هوشمند» identity
+			case "smartai": c = new Candidate(true, n + "-smartai", port, 0, smartAi: true); break;
+			case "vpngate": c = new Candidate(Mode.VpnGate, port, n + "-vpngate"); break; // «کانفیگ رایگان هوشمند» identity
 			default: return null;
 		}
 		c.CountryOverride = profile.Country ?? "";
@@ -539,7 +563,7 @@ internal sealed class Candidate : IDisposable
 			{
 				var window = TorPlan.AttemptBridges(bridges, attempt);
 				File.WriteAllText(rc, TorPlan.Torrc(window, data, geo, Port,
-					ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort), new UTF8Encoding(false));
+					ControlPortOverride > 0 ? ControlPortOverride : TorPlan.ControlPort, Methods.TorExit), new UTF8Encoding(false));
 				if (attempt > 0) Stage = $"Tor: تلاش {attempt + 1} با دستهٔ پل بعدی";
 				if (!Spawn(ct)) return false;
 				var attemptSw = Stopwatch.StartNew(); double lastProgressAt = 0;
@@ -1095,7 +1119,7 @@ internal sealed class Candidate : IDisposable
 	}
 
 	internal string Title => BaseTitle;
-	internal string BaseTitle => SmartAi ? "کانفیگ رایگان هوشمند" : Free ? "کانفیگ رایگان" : Veil ? "Veilora" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => VpnGate ? "VPN Gate" : SmartAi ? "کانفیگ رایگان هوشمند" : Free ? "کانفیگ رایگان" : Veil ? "Veilora" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -1121,6 +1145,7 @@ internal sealed class Candidate : IDisposable
 			return l;
 		}
 		// «کانفیگ رایگان هوشمند»: manual + delayed in Auto/Foreign like Free (AutoRace.Extras, own ports)
+		if (m == Mode.VpnGate) { l.Add(new Candidate(Mode.VpnGate)); return l; }
 		if (m == Mode.SmartAi)
 		{
 			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(SmartAiCandidate());
@@ -1218,12 +1243,13 @@ internal sealed class Candidate : IDisposable
 	internal async Task<bool> RunAsync(CancellationToken ct)
 	{
 		if (Outline) return await RunRahAsync(ct);
-		if (Free || Tor || Fenix || Ghost || Veil || Wg != null) { try { await WaveDelayAsync(ct); } catch (OperationCanceledException) { return false; } } // debug5c: Auto wave delays (Ghost +10, Free +12)
+		if (Free || Tor || Fenix || Ghost || Veil || VpnGate || Wg != null) { try { await WaveDelayAsync(ct); } catch (OperationCanceledException) { return false; } } // debug5c: Auto wave delays (Ghost +10, Free +12)
 		if (Free) return await RunFreeAsync(ct);
 		if (Tor) return await RunTorAsync(ct);
 		if (Fenix) return await RunFenixAsync(ct);
 		if (Ghost) return await RunGhostAsync(ct);
 		if (Veil) return await RunVeilAsync(ct);
+		if (VpnGate) return await RunVpnGateAsync(ct);
 		if (Wg != null) return await RunWgAsync(ct);
 		var sw = Stopwatch.StartNew(); int irHits = 0;
 		try
@@ -1376,13 +1402,78 @@ internal sealed class Candidate : IDisposable
 	/// backups, each one xray + the usual trace (exit not Iran). The peer host is resolved to IPv4 here, before the TUN exists, and that /32
 	/// stays outside the TUN. Keys never reach a log (WgConfig.Summary / Redact).
 	/// </summary>
+	/// <summary>VPN Gate: fetch relay list, equal country sampling, try relays through the
+	/// sing-box openvpn-client endpoint until the trace proves a non-Iran exit (real data).</summary>
+	async Task<bool> RunVpnGateAsync(CancellationToken ct)
+	{
+		var sw = Stopwatch.StartNew();
+		try
+		{
+			Stage = "VPN Gate: دریافت فهرست سرورها";
+			FreeLog?.Report("VPN Gate: " + VpnGatePlan.Warning);
+			string csv = null;
+			using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) })
+			{
+				http.DefaultRequestHeaders.UserAgent.ParseAdd("RahVPN/0.13.0");
+				csv = await http.GetStringAsync(VpnGatePlan.ApiUrl, ct);
+			}
+			var relays = VpnGatePlan.Parse(csv);
+			var picks = VpnGatePlan.Picks(relays, Methods.VpnGateCountry, Methods.VpnGateProto, Methods.VpnGateSort, 12);
+			if (picks.Count == 0) { Why = "VPN Gate: سروری با تنظیمات شما پیدا نشد (فهرست خالی یا فیلتر شده)"; return false; }
+			foreach (var r in picks)
+			{
+				ct.ThrowIfCancellationRequested();
+				Stage = "VPN Gate: " + VpnGatePlan.RelayLine(r);
+				if (await RunOvpnConfigAsync(r.OvpnText, "VPN Gate " + r.Country, sw, ct)) return true;
+				FreeLog?.Report("VPN Gate: " + r.Country + " " + r.Host + " جواب نداد؛ سرور بعدی");
+			}
+			Why = "VPN Gate: هیچ سروری جواب نداد؛ کشور/پروتکل را عوض کنید یا بعداً دوباره بزنید";
+		}
+		catch (OperationCanceledException) { }
+		catch (Exception e) { Why = "VPN Gate: دریافت فهرست نشد (" + e.GetType().Name + ")؛ اول با یک روش دیگر وصل شوید"; }
+		return false;
+	}
+
+	/// <summary>One OpenVPN config through sing-box openvpn-client; true only on a non-Iran trace.</summary>
+	async Task<bool> RunOvpnConfigAsync(string ovpnText, string title, Stopwatch sw, CancellationToken ct)
+	{
+		var o = OvpnPlan.Parse(ovpnText);
+		string cfgText = OvpnPlan.SingBoxConfig(o, Port);
+		if (cfgText == null) return false;
+		Directory.CreateDirectory(WgStore.Dir);
+		var cfgPath = Path.Combine(WgStore.Dir, "singbox-" + Name + ".json");
+		File.WriteAllText(cfgPath, cfgText, new UTF8Encoding(false));
+		Proc old; lock (pl) { exe = "sing-box.exe"; args = $"run -c \"{cfgPath}\""; old = proc; proc = null; } old?.Dispose();
+		PeerNote = title + " openvpn " + o.Host + ":" + o.Port + "/" + o.Proto;
+		if (!Spawn(ct)) return false;
+		var tsw = Stopwatch.StartNew(); int irHits = 0;
+		while (tsw.Elapsed.TotalSeconds < 35)
+		{
+			await Task.Delay(700, ct);
+			if (proc.Exited) break;
+			var t = await ProbeTraceAsync(Port, 7000, ct);
+			if (t == null) continue;
+			if (string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase)) { if (++irHits >= 3) break; continue; }
+			Trace = t; Took = sw.Elapsed; return true;
+		}
+		Proc dead; lock (pl) { dead = proc; proc = null; } dead?.Dispose();
+		return false;
+	}
+
 	async Task<bool> RunWgAsync(CancellationToken ct)
 	{
 		var sw = Stopwatch.StartNew();
 		try
 		{
 			var configs = WgStore.Configs(Wg);
-			if (configs.Count == 0) { Why = Err.Note(Err.FreeNoList, $"کانفیگی برای {Wg.Title} نیست؛ از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"); return false; }
+			if (configs.Count == 0)
+			{
+				// OpenVPN configs connect in-app too (sing-box openvpn-client), not stored-only.
+				var ovpns = WgStore.LoadOvpnImports(Wg);
+				foreach (var imp in ovpns.Take(4))
+					if (await RunOvpnConfigAsync(imp.Text, Wg.Title, sw, ct)) return true;
+				Why = Err.Note(Err.FreeNoList, $"کانفیگی برای {Wg.Title} نیست؛ از تنظیمات سایت رسمی را باز کنید تا کانفیگ خودش گرفته شود"); return false;
+			}
 			var ranked = WgConfig.Ranked(configs, CountryOverride ?? WgStore.Country(Wg), nowSec: WgStore.Now);
 			if (ranked.Count == 0) { Why = Err.Note(Err.FreeWrongExit, $"{Wg.Title}: کانفیگ سالم با کشور انتخابی نیست (منقضی یا خروجی ایران)"); return false; }
 			var attempts = ranked.Take(1 + WgConfig.Backups).ToList();
@@ -2589,6 +2680,7 @@ internal sealed class Tunnel : IDisposable
 		var goneSw = Stopwatch.StartNew();
 		while (OurAdapterNames().Contains(tunName, StringComparer.OrdinalIgnoreCase) && goneSw.ElapsedMilliseconds < TunTeardown.GoneWaitMs) await Task.Delay(150, ct);
 		if (goneSw.ElapsedMilliseconds > 300) log.Report($"… صبر برای حذف کامل کارت قبلی ({goneSw.Elapsed.TotalSeconds:0.0} ثانیه)");
+		NetFix.SnapshotDns(log); // exact DNS restore on every disconnect path
 		lastTunName = tunName; currentTunName = tunName;
 		if (c.Tor || c.Fenix || c.Ghost || c.GhostBranch) Directory.CreateDirectory(Path.Combine(Paths.Root, "id")); // sing-box cache_file (store_fakeip) lives there
 		try { File.WriteAllText(cfg, SingBoxConfig.Build(c.Port, irDirect, System.IO.Path.GetFileName(System.Windows.Forms.Application.ExecutablePath), Split.Apps.ToArray(), Split.Domains.ToArray(), Split.OnlyMode, dnsViaProxyUdp: engineDirect, excludeRoutes: v6Exclude, hybridGooglePort: hybrid ? c.GooglePort : 0, tunName: tunName, engineDns: SingBoxConfig.PickEngineDns(NetFix.UplinkDns()), udpOk: c.UdpOk, cacheFile: Path.Combine(Paths.Root, "id", "sing-box-cache.db"), killSwitch: Methods.KillSwitch, domainProxy: c.Tor || c.Fenix || c.Ghost || c.GhostBranch), new UTF8Encoding(false)); } // Tor stability: fake-IP DNS, so Tor gets domain names (not IP literals / UDP DNS it cannot carry)
@@ -2905,6 +2997,7 @@ internal static class NetFix
 				// 0.11.6 fix (مورد ۵): sing-box کشته شد (به Ctrl+C جواب نداد) → مسیرها/NRPT/کش DNS پیش از هر مسابقهٔ تازه پاک می‌شوند
 				log?.Report("sing-box مؤدبانه بسته نشد؛ پاک‌سازی مسیرها و DNS سیستم پیش از ادامه");
 				CleanupDns();
+				RestoreDns(log);
 				break;
 			}
 			if (step == TunTeardown.Step.HeavyCleanup)
@@ -2915,10 +3008,83 @@ internal static class NetFix
 			}
 			Thread.Sleep(100);
 		}
+		RestoreDns(log);
 		FlushDns();
 		if (!probe) return;
 		if (Probe()) return;
 		AfterDisconnect(log); // اینترنت مستقیم جواب نداد: مسیر قبلی (چند آزمون، پاک‌سازی، در صورت باقی‌مانده ترمیم عمیق)
+	}
+
+	static string DnsSnapshotFile => Path.Combine(Paths.Root, "id", "dns-snapshot.txt");
+	/// <summary>Snapshot physical-interface DNS before the TUN rises (file survives a crash).</summary>
+	internal static void SnapshotDns(IProgress<string> log = null)
+	{
+		try
+		{
+			if (File.Exists(DnsSnapshotFile)) return; // crash leftover: keep the original snapshot
+			var entries = DnsSnapshot.Parse(Ps(DnsSnapshot.SnapshotPs, 15000));
+			if (entries.Count == 0) return;
+			Directory.CreateDirectory(Path.GetDirectoryName(DnsSnapshotFile));
+			File.WriteAllText(DnsSnapshotFile, DnsSnapshot.Serialize(entries) + "\n" + ProxySnapshot.Serialize(ReadProxy()), new UTF8Encoding(false));
+		}
+		catch { }
+	}
+	/// <summary>Restore exactly the snapshotted DNS (DHCP/manual per interface); no-op without a snapshot.</summary>
+	internal static void RestoreDns(IProgress<string> log = null)
+	{
+		try
+		{
+			if (!File.Exists(DnsSnapshotFile)) return;
+			string snapText = File.ReadAllText(DnsSnapshotFile);
+			var entries = DnsSnapshot.Parse(snapText);
+			var proxy = snapText.Split('\n').Select(ProxySnapshot.Parse).FirstOrDefault(x => x != null);
+			if (proxy != null) WriteProxy(proxy);
+			File.Delete(DnsSnapshotFile);
+			if (entries.Count == 0) return;
+			Ps(DnsSnapshot.RestorePs(entries) + "; Clear-DnsClientCache -ErrorAction SilentlyContinue", 20000);
+			log?.Report("DNS سیستم دقیقاً به حالت قبل از اتصال برگشت (" + entries.Count + " کارت شبکه)");
+		}
+		catch { }
+	}
+
+	static ProxySnapshot.State ReadProxy()
+	{
+		try
+		{
+			using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+			return new ProxySnapshot.State
+			{
+				Enabled = Convert.ToInt32(k?.GetValue("ProxyEnable", 0) ?? 0) != 0,
+				Server = k?.GetValue("ProxyServer", "")?.ToString() ?? "",
+				Pac = k?.GetValue("AutoConfigURL", "")?.ToString() ?? "",
+			};
+		}
+		catch { return new ProxySnapshot.State(); }
+	}
+	static void WriteProxy(ProxySnapshot.State s)
+	{
+		try
+		{
+			using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+			k.SetValue("ProxyEnable", s.Enabled ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
+			if (string.IsNullOrEmpty(s.Server)) k.DeleteValue("ProxyServer", false); else k.SetValue("ProxyServer", s.Server);
+			if (string.IsNullOrEmpty(s.Pac)) k.DeleteValue("AutoConfigURL", false); else k.SetValue("AutoConfigURL", s.Pac);
+		}
+		catch { }
+	}
+	/// <summary>Explicit repair only: clear a dead localhost system proxy (stuck 127.0.0.1:20809
+	/// from another VPN); a live or remote proxy is never touched.</summary>
+	internal static void ClearStaleProxy(IProgress<string> log)
+	{
+		var s = ReadProxy();
+		bool Listening(int port)
+		{
+			try { using var c = new TcpClient(); return c.ConnectAsync("127.0.0.1", port).Wait(400) && c.Connected; }
+			catch { return false; }
+		}
+		if (!ProxySnapshot.IsStale(s, Listening)) return;
+		WriteProxy(new ProxySnapshot.State { Enabled = false, Server = s.Server, Pac = s.Pac });
+		log?.Report("پروکسی جاماندهٔ سیستم (" + s.Server + ") هیچ‌کس روی آن گوش نمی‌داد؛ خاموش شد تا اینترنت برگردد");
 	}
 
 	/// <summary>0.11.6: DNSهای IPv4 کارت(های) فیزیکی مسیر پیش‌فرض (بدون کارت RahVPN)، به ترتیب.</summary>
@@ -2936,7 +3102,7 @@ internal static class NetFix
 			}
 		}
 		catch { }
-		return l;
+		return DnsSnapshot.UsableUplinkDns(l);
 	}
 
 	[DllImport("dnsapi.dll", EntryPoint = "DnsFlushResolverCache")] static extern uint DnsFlushResolverCacheNative();
@@ -2970,6 +3136,7 @@ internal static class NetFix
 	/// <summary>full = دکمهٔ «ترمیم اینترنت سیستم» (موتورهای جامانده، پروکسی WinHTTP، و همیشه مرحلهٔ عمیق اگر لازم شد).</summary>
 	internal static void Cleanup(bool full, IProgress<string> log = null)
 	{
+		RestoreDns(log);
 		if (full) { int k = Proc.KillStrays(); if (k > 0) log?.Report(Err.Note(Err.StraysKilled, $"{k} پردازش")); }
 		// مسیرهای جامانده (IPv4 و IPv6)، قواعد NRPT که sing-box برای DNS می‌سازد، و کش DNS
 		Ps("Get-NetRoute -InterfaceAlias 'RahVPN*' -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue; "
@@ -2983,6 +3150,7 @@ internal static class NetFix
 		if (full) Run("netsh", "interface ip delete arpcache");
 		if (full)
 		{
+			ClearStaleProxy(log);
 			Run("netsh", "winhttp reset proxy");
 			if (!Probe()) { log?.Report(Err.Note(Err.NetNotRestored, "ترمیم دستی")); Deep(log, true); }
 		}
@@ -2996,6 +3164,7 @@ internal static class NetFix
 			+ "Clear-DnsClientCache -ErrorAction SilentlyContinue");
 		FlushDns();
 		Run("netsh", "interface ip delete destinationcache");
+		Run("netsh", "interface ipv6 delete destinationcache"); // parity with Cleanup: v6 leftovers broke recovery
 	}
 
 	/// <summary>تعداد مسیرهای (IPv4/IPv6) روی کارت RahVPN.</summary>

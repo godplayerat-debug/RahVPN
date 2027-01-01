@@ -42,15 +42,15 @@ class MainActivity : Activity() {
     companion object {
         val BG = Color.rgb(4, 7, 24); val CARD = Color.rgb(13, 18, 44); val FG = Color.rgb(236, 254, 255); val DIM = Color.rgb(148, 184, 220)
         val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
-        val MODES = arrayOf("خودکار — بهترین روش برای بیشتر مردم", "آی‌پی خارجی (NAT64 / سایفون)", "سریع (WireGuard)", "پایدار (MASQUE)", "سایفون (Psiphon)",
+        val MODES = arrayOf("خودکار — بهترین روش برای بیشتر مردم", "خروجی غیرایرانی — سریع‌ترین روش واقعی", "سریع (WireGuard)", "پایدار (MASQUE)", "سایفون (Psiphon)",
             "دوتونله (Gool)", "بدون سرور — مستقیم (ByeDPI)", "ترکیبی (Hybrid)",
-            "تور (Tor) — ناشناس‌تر، کندتر", "فایرفاکس (Firefox VPN)", "گوست (Ghostunnel)", "ویندسکرایب (Windscribe)", "پروتون (Proton VPN)", "سرور رایگان (کانفیگ)", "Veilora", "کانفیگ رایگان هوشمند — خروجی تمیز")
+            "تور (Tor) — ناشناس‌تر، کندتر", "فایرفاکس (Firefox VPN)", "گوست (Ghostunnel)", "ویندسکرایب (Windscribe)", "پروتون (Proton VPN)", "سرور رایگان (کانفیگ)", "Veilora", "کانفیگ رایگان هوشمند — خروجی تمیز", "VPN Gate — سرور داوطلبانه")
         // MODES/CHIPS indices are Mode ordinals (saved mode); Veilora stays in the arrays but
         // Plan.visibleModes() hides its chip/settings row, SmartAi after it stays visible.
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
-        val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "خارجی", Glyph.WireGuard to "سریع", Glyph.Masque to "پایدار", Glyph.Psiphon to "سایفون",
+        val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "غیرایرانی", Glyph.WireGuard to "سریع", Glyph.Masque to "پایدار", Glyph.Psiphon to "سایفون",
             Glyph.Gool to "دوتونله", Glyph.Direct to "بدون سرور", Glyph.Hybrid to "ترکیبی",
-            Glyph.Tor to "تور", Glyph.Fenix to "فایرفاکس", Glyph.Ghost to "گوست", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "رایگان", Glyph.Veilora to "Veilora", Glyph.SmartAi to "هوشمند")
+            Glyph.Tor to "تور", Glyph.Fenix to "فایرفاکس", Glyph.Ghost to "گوست", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "رایگان", Glyph.Veilora to "Veilora", Glyph.SmartAi to "هوشمند", Glyph.Free to "VPN Gate")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         const val HYBRID_NOTE = "ترکیبی: گوگل و یوتیوب از راه تمیز خودشان می‌روند؛ بقیهٔ سایت‌ها از سریع‌ترین راهی که جواب بدهد."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
@@ -82,6 +82,7 @@ class MainActivity : Activity() {
     private lateinit var banner: TextView; private lateinit var orb: PortalButton
     private lateinit var status: TextView; private lateinit var sub: TextView; private lateinit var methodLine: TextView
     private val chips = ArrayList<MethodChip>(); private var modeIdx = 0
+    private val moreRows = ArrayList<View>(); private var moreShown = false
     private var lastTapMs = 0L   // debounce ضربهٔ تند روی تراشه/دکمهٔ اتصال (ModeUiPlan.tapAllowed)
     private lateinit var region: Spinner; private lateinit var v6warn: TextView; private lateinit var splitLine: TextView
     private lateinit var optBox: LinearLayout; private lateinit var modeNote: TextView
@@ -189,9 +190,9 @@ class MainActivity : Activity() {
         val mHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(2)) }
         mHead.addView(tv("روش اتصال", 16f, FG, true).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(0, -2, 1f))
         val chipModes = Plan.visibleModes().map { it.ordinal }
-        mHead.addView(tv("«خودکار» برای بیشتر مردم بهترین است", 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-2, -2))
+        mHead.addView(tv("«خروجی غیرایرانی» سریع‌ترین روش واقعی را خودش پیدا می‌کند", 11.5f, DIM).apply { textDirection = View.TEXT_DIRECTION_RTL }, LinearLayout.LayoutParams(-2, -2))
         col.addView(mHead, LinearLayout.LayoutParams(-1, -2))
-        chipModes.chunked(3).forEach { rowIdx ->
+        chipModes.chunked(3).forEachIndexed { rowNo, rowIdx ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(12), 0, dp(12), 0) }
             for (i in rowIdx) {
                 val (g, name) = CHIPS[i]
@@ -208,8 +209,19 @@ class MainActivity : Activity() {
                 chips.add(c); row.addView(c, LinearLayout.LayoutParams(0, dp(96), 1f))
             }
             repeat(3 - rowIdx.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(96), 1f)) }
+            // آماده‌ها اول؛ بقیه زیر «بیشتر» (owner 2027-01-01: only ready methods on the main page)
+            if (rowNo >= 2) { row.visibility = View.GONE; moreRows.add(row) }
             col.addView(row, LinearLayout.LayoutParams(-1, -2))
         }
+        val moreBtn = tv("بیشتر ▾", 13f, Portal.CYAN, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(20), dp(6), dp(20), dp(6))
+            setOnClickListener {
+                moreShown = !moreShown
+                moreRows.forEach { it.visibility = if (moreShown) View.VISIBLE else View.GONE }
+                text = if (moreShown) "کمتر ▴" else "بیشتر ▾"
+            }
+        }
+        col.addView(moreBtn, LinearLayout.LayoutParams(-1, -2))
         // روش انتخاب‌شده همیشه با نام کامل دیده می‌شود تا کاربر بین دایره‌ها گم نشود
         methodLine = tv("", 13.5f, Portal.CYAN, true).apply {
             gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_RTL; setPadding(dp(20), dp(4), dp(20), 0)
@@ -552,6 +564,7 @@ class MainActivity : Activity() {
             ModeUiPlan.Section.Free -> wgSection(WgConfigPlan.Source.Free, "رایگان")
             ModeUiPlan.Section.Veilora -> veiloraSection()
             ModeUiPlan.Section.SmartAi -> smartAiSection()
+            ModeUiPlan.Section.VpnGate -> vpnGateSection()
             ModeUiPlan.Section.None -> {}
         }
     }
@@ -649,9 +662,30 @@ class MainActivity : Activity() {
     }
 
     // ───── بخش Tor: حمل‌کننده + پل دستی ─────
+    private fun vpnGateSection() {
+        infoRow(VpnGatePlan.WARNING, AMBER)
+        optRow("پروتکل VPN Gate", VpnGatePlan.PROTOS, pref(VpnGatePlan.PROTO_KEY) ?: "") { id ->
+            savePref(VpnGatePlan.PROTO_KEY, id); updateMode()
+        }
+        optRow("مرتب‌سازی سرورها", VpnGatePlan.SORTS, pref(VpnGatePlan.SORT_KEY) ?: "speed") { id ->
+            savePref(VpnGatePlan.SORT_KEY, id); updateMode()
+        }
+        infoRow("کشورها به‌صورت برابر نمونه‌برداری می‌شوند؛ سرعت/پینگ/تعداد کاربر هر سرور هنگام اتصال در گزارش می‌آید.")
+    }
+
     private fun torSection() {
         val transport = Methods.find(TorPlan.TRANSPORTS, pref(TorPlan.TRANSPORT_KEY)).id
         optRow("راه پنهان تور (پل)", TorPlan.TRANSPORTS, transport) { id -> savePref(TorPlan.TRANSPORT_KEY, id); updateMode() }
+        optRow("کشور خروجی Tor", TorPlan.EXIT_COUNTRIES, TorPlan.normalizeExit(pref(TorPlan.EXIT_KEY))) { id ->
+            savePref(TorPlan.EXIT_KEY, TorPlan.normalizeExit(id))
+            State.log("Tor: کشور خروجی " + Methods.find(TorPlan.EXIT_COUNTRIES, TorPlan.normalizeExit(id)).title + " (از اتصال بعدی؛ حین اتصال «هویت تازه» را بزنید)")
+            updateMode()
+        }
+        actionRow("هویت تازه Tor", "مدارهای تازه مثل دکمهٔ New Identity در Tor Browser؛ اگر Tor وصل باشد همین حالا") {
+            bgValue({ TorEngine.newIdentity(this) }) { ok, ex ->
+                toast(if (ok == true) "هویت تازه Tor گرفته شد" else "Tor الان وصل نیست؛ هویت تازه از اتصال بعدی")
+            }
+        }
         val bridges = pref(TorPlan.BRIDGES_KEY) ?: ""
         actionRow("پل دستی (پیشرفته)", ModeUiPlan.bridgeLine(transport, bridges) +
             " — پل‌ها را از bridges.torproject.org یا ربات @GetBridgesBot بگیرید (هر خط یک پل)") {
