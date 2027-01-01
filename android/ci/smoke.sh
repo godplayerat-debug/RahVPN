@@ -237,7 +237,7 @@ adb shell am start -n $PKG/.MainActivity --ei mode 1
 sleep 2
 # ---------- v0.11.0: cancel while connecting (E501) — every engine must be gone ----------
 adb logcat -c
-adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 1
+adb shell am start -n $PKG/.MainActivity --ez autoconnect true --ei mode 8
 sleep 6
 adb shell am start -n $PKG/.MainActivity --ez disconnect true
 sleep 8
