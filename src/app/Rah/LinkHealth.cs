@@ -19,7 +19,7 @@ namespace Rah;
 /// </summary>
 internal sealed class LinkHealth
 {
-	internal const int OkIntervalMs = 15000, // speed S2: was 4000 (fresh TLS probe burst every 4 s competed with user traffic, esp. upload) BadIntervalMs = 1500, OkProbeTimeoutMs = 4000, BadProbeTimeoutMs = 3000;
+	internal const int OkIntervalMs = 15000, BadIntervalMs = 1500, OkProbeTimeoutMs = 4000, BadProbeTimeoutMs = 3000;
 	/// <summary>
 	/// 0.13.0-test2 stability (owner 2026-12-25; telemetry 0.12.x–0.13.0w: E312 «no data» restarts after 3 s, E313 «recovery CapReached»):
 	/// a short stall is NOT repaired any more — the engine usually recovers by itself (0.10.6 behaviour: only watch). An automatic action
