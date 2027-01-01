@@ -223,7 +223,7 @@ static class UiTest
 			using var v = new OrbitView { Bounds = new Rectangle(0, 0, 1280, 720), Connected = true, Status = "وصل است", Timer = "00:01:02", Down = "84.2 Mb/s", Up = "41.5 Mb/s", Ping = "23 ms", Exit = "آلمان", ActiveMode = 2 };
 			using var bmp = new Bitmap(1280, 720); v.DrawToBitmap(bmp, new Rectangle(0, 0, 1280, 720)); bmp.Save(Path.Combine(Out, "orbit.png"));
 			int lit = 0; for (int y = 200; y < 420; y += 8) for (int x = 480; x < 800; x += 8) if (Lum(bmp.GetPixel(x, y)) > 140) lit++;
-			Ok("orbit: renders the sun art (embedded orbit-bg.jpg) in the middle", lit > 40);
+			Ok("orbit: renders the sun art (embedded orbit-bg.jpg) in the middle", lit > 40 && v.HasBackground);
 			// owner 2026-12-27: red X «Parameter is not valid» on disconnect — the stats card disposed the flag the view was still drawing
 			var card = new Bitmap(24, 16); using (var gg = Graphics.FromImage(card)) gg.Clear(Color.Red);
 			v.ExitFlag = card; card.Dispose(); // what MainForm does on disconnect (stExit.Flag?.Dispose())
