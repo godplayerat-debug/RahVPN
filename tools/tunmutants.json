@@ -280,7 +280,7 @@
   {
    "name": "foreign-uplink-picked",
    "file": "nw",
-   "find": "ok = gw && addr && !ForeignVpn.IsForeign(n.Name, n.Description, n.NetworkInterfaceType.ToString(), true, addr);",
+   "find": "ok = gw && addr && !ForeignVpn.HasMarker(n.Name, n.Description); // a known VPN/mesh adapter is never the physical uplink, routing or not",
    "replace": "ok = gw && addr;"
   },
   {
@@ -306,6 +306,18 @@
    "file": "route",
    "find": "(log.Count >= 80 ? \" truncated=yes\" : \"\")",
    "replace": "\"\""
+  },
+  {
+   "name": "foreign-no-route-warns",
+   "file": "tc",
+   "find": "if (!routesInternet) return false;",
+   "replace": "if (false) return false;"
+  },
+  {
+   "name": "foreign-exit-counter-veto",
+   "file": "tc",
+   "find": "// IP) is already positive proof; the counter no longer vetoes it.\n\t\t\t\t\treturn null;",
+   "replace": "// IP) is already positive proof; the counter no longer vetoes it.\n\t\t\t\t\treturn EngineCheck(conns0, conns1);"
   }
  ]
 }

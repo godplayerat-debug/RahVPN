@@ -423,6 +423,7 @@ namespace Rah { static class P {
 				&& fxOnly.IndexOf("{ \"domain_suffix\": " + IrJ + ", \"server\": \"dns-direct\" }") < fxOnly.IndexOf("\"server\": \"dns-fake\""));
 			// NAT64 regression after route64 removal: gateway /96 excluded from TUN, other IPv6 rejected, ipv4_only DNS
 			string nat = SingBoxConfig.Build(10817, false, excludeRoutes: SingBoxConfig.EngineV6Bypass("", null, "64:ff9b::"));
+			Ok("coexist: Tailscale/ZeroTier mesh 100.64/10 stays direct, active mesh does not break RahVPN", nat.Contains("\"ip_cidr\": [\"100.64.0.0/10\"], \"outbound\": \"direct\""));
 			Ok("NAT64 /96 route_exclude_address kept + v6 reject + ipv4_only", nat.Contains("\"route_exclude_address\": [\"64:ff9b::/96\"]")
 				&& nat.Contains("{ \"ip_version\": 6, \"action\": \"reject\" }") && nat.Contains("\"strategy\": \"ipv4_only\"")
 				&& SingBoxConfig.EngineV6Bypass("--peer [2001:db8::1]:51820", null, "64:ff9b::")[0] == "2001:db8::1/128");

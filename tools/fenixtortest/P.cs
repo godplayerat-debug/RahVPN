@@ -267,7 +267,7 @@ namespace Rah
 			Ok("store round trip (tokens + client, no password field)", st0.Access == "A1" && st0.Refresh == "R1" && st0.Client == "a2270f727f45f648" && st0.Exp == 22600 && !FenixPlan.StoreText(tk).Contains("pass") && FenixPlan.ParseStore("old-paid-flow-token") == null);
 			Ok("test3 store (no client) refreshes with the desktop client", FenixPlan.ParseStore("{\"access\":\"A\",\"refresh\":\"R\",\"exp\":5}").Client == "5882386c6d801776");
 			Ok("status parse", FenixPlan.ParseStatus("{\"subscribed\":false,\"limited_bandwidth\":true,\"maxBytes\":53687091200}") == (false, true, 53687091200L) && FenixPlan.ParseStatus("{\"maxBytes\":null}").MaxBytes == null);
-			Ok("quota text", FenixPlan.QuotaText("53687091200", "42949672960") == "40 گیگابایت از 50 گیگابایت مانده" && FenixPlan.QuotaText(null, null) == null && FenixPlan.QuotaText("53687091200", null) == "سهمیه 50 گیگابایت");
+			Ok("quota text", FenixPlan.QuotaText("53687091200", "42949672960") == "40 گیگابایت از 50 گیگابایت مانده (مصرف‌شده 10 گیگابایت)" && FenixPlan.QuotaText("53687091200", "53500000000").StartsWith("49.83 گیگابایت از 50") && FenixPlan.QuotaText(null, null) == null && FenixPlan.QuotaText("53687091200", null) == "سهمیه 50 گیگابایت");
 			Ok("406 = E186, no browser page promised", FenixPlan.StatusError(406) == "E186" && FenixPlan.Text("E186").Contains("406") && FenixPlan.CheckText("vpn.mozilla.org").Contains("vpn.mozilla.org") && !FenixPlan.CheckText("x").Contains("مرورگر باز"));
 			Ok("sign-in timeout 15 min", FenixPlan.SignInTimeout == TimeSpan.FromMinutes(15) && FenixPlan.SignInTimeoutText == "۱۵ دقیقه");
 			Ok("one sign-in button (Google too)", FenixPlan.SignInButton == "ورود با حساب فایرفاکس (یا Google)");
@@ -430,7 +430,7 @@ namespace Rah
 			Ok("fenix accounts same label replaces tokens, no duplicate", acc.List.Count == 2 && acc.Active.Label == "a@example.com");
 			var acc2 = FenixPlan.ParseAccounts(FenixPlan.AccountsText(acc));
 			Ok("fenix accounts store round trip with quotas", acc2.List.Count == 2 && acc2.Active.Label == "a@example.com"
-				&& acc2.List[0].QuotaLine == "40 گیگابایت از 50 گیگابایت مانده" && acc2.List[1].QuotaLine == "سهمیه خوانده نشده"
+				&& acc2.List[0].QuotaLine == "40 گیگابایت از 50 گیگابایت مانده (مصرف‌شده 10 گیگابایت)" && acc2.List[1].QuotaLine == "سهمیه خوانده نشده"
 				&& !FenixPlan.AccountsText(acc).Contains("password"));
 			Ok("fenix accounts legacy single-account migration", FenixPlan.ParseAccounts(FenixPlan.StoreText(tk)) is var lg && lg.List.Count == 1 && lg.Active.Tok.Access == "A1" && lg.Active.Label == "حساب 1");
 			Ok("fenix accounts remove active -> next active", FenixPlan.Remove(acc2, acc2.ActiveId) && acc2.List.Count == 1 && acc2.Active.Label == "b@example.com" && acc2.ActiveId == acc2.List[0].Id && !FenixPlan.Remove(acc2, "nope"));

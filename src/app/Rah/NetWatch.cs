@@ -3,6 +3,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -89,6 +90,40 @@ internal static class NetWatch
 		catch { return false; }
 	}
 
+
+	// Interface indexes carrying an IPv4 default or split-default (0.0.0.0/1 + 128.0.0.0/1) route.
+	// A mesh adapter (Tailscale/ZeroTier) without an exit node has only its CGNAT /10 route, so it is
+	// absent here and ForeignVpn does not warn about it; with an exit node it is present and does warn.
+	[DllImport("iphlpapi.dll")] static extern int GetIpForwardTable(IntPtr table, ref int size, bool sort);
+	static System.Collections.Generic.HashSet<int> InternetRouteIfIndexes()
+	{
+		var set = new System.Collections.Generic.HashSet<int>();
+		int size = 0; GetIpForwardTable(IntPtr.Zero, ref size, false);
+		if (size <= 0) return set;
+		IntPtr buf = Marshal.AllocHGlobal(size);
+		try
+		{
+			if (GetIpForwardTable(buf, ref size, false) != 0) return set;
+			int count = Marshal.ReadInt32(buf);
+			for (int i = 0; i < count; i++)
+			{
+				IntPtr row = buf + 4 + i * 56; // MIB_IPFORWARDROW: 14 DWORDs
+				uint dest = (uint)Marshal.ReadInt32(row), mask = (uint)Marshal.ReadInt32(row + 4);
+				int ifIndex = Marshal.ReadInt32(row + 16);
+				int bits = 0; for (uint m = mask; m != 0; m &= m - 1) bits++;
+				if (bits <= 1 && (dest == 0 || dest == 0x00000080)) set.Add(ifIndex); // 0.0.0.0/0|/1, 128.0.0.0/1 (network order)
+			}
+		}
+		catch { }
+		finally { Marshal.FreeHGlobal(buf); }
+		return set;
+	}
+	static bool RoutesInternet(NetworkInterface n, System.Collections.Generic.HashSet<int> ifs)
+	{
+		try { var v4 = n.GetIPProperties().GetIPv4Properties(); return v4 != null && ifs.Contains(v4.Index); }
+		catch { return false; }
+	}
+
 	/// <summary>
 	/// 0.13.0: name of a foreign VPN adapter that is already up (ExpressVPN, Mozilla/Firefox VPN, WireGuard, OpenVPN, …), or null.
 	/// RahVPN's own TUN never counts (ForeignVpn). Read before connecting so the pre-tunnel baseline exit is attributed to that
@@ -98,10 +133,11 @@ internal static class NetWatch
 	{
 		try
 		{
+			var ifs = InternetRouteIfIndexes();
 			return ForeignVpn.Detect(NetworkInterface.GetAllNetworkInterfaces().Select(n => new ForeignVpn.Adapter
 			{
 				Name = n.Name, Description = n.Description, Type = n.NetworkInterfaceType.ToString(),
-				Up = n.OperationalStatus == OperationalStatus.Up, HasAddress = HasAddress(n),
+				Up = n.OperationalStatus == OperationalStatus.Up, HasAddress = HasAddress(n), RoutesInternet = RoutesInternet(n, ifs),
 			}));
 		}
 		catch { return null; }
@@ -110,6 +146,7 @@ internal static class NetWatch
 	/// <summary>کارت‌های فیزیکی‌ای که مسیر پیش‌فرض (gateway) و آدرس معتبر دارند و Up هستند؛ کارت تونل خودمان حساب نمی‌شود.</summary>
 	static System.Collections.Generic.IEnumerable<NetworkInterface> Uplinks()
 	{
+		var ifs = InternetRouteIfIndexes();
 		foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
 		{
 			bool ok;
@@ -124,7 +161,7 @@ internal static class NetWatch
 					&& !(g.Address.AddressFamily == AddressFamily.InterNetwork && g.Address.GetAddressBytes()[0] == 0));
 				bool addr = HasAddress(ip);
 				// 0.13.0: a foreign VPN adapter is not the physical uplink — picking it poisoned the per-network scan caches and the uplink id
-				ok = gw && addr && !ForeignVpn.IsForeign(n.Name, n.Description, n.NetworkInterfaceType.ToString(), true, addr);
+				ok = gw && addr && !ForeignVpn.HasMarker(n.Name, n.Description); // a known VPN/mesh adapter is never the physical uplink, routing or not
 			}
 			catch { ok = false; }
 			if (ok) yield return n;

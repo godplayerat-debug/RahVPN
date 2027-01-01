@@ -207,7 +207,7 @@ internal static class TunProbe
 /// </summary>
 internal static class ForeignVpn
 {
-	internal sealed class Adapter { internal string Name, Description, Type; internal bool Up, HasAddress; }
+	internal sealed class Adapter { internal string Name, Description, Type; internal bool Up, HasAddress, RoutesInternet; }
 
 	static readonly string[] Markers = {
 		"expressvpn", "lightway", "mozilla vpn", "firefox vpn", "mullvad", "protonvpn", "proton vpn", "nordlynx", "nordvpn",
@@ -216,6 +216,14 @@ internal static class ForeignVpn
 		"lantern", "outline-tap", "tailscale", "zerotier", "cloudflarewarp", "cloudflare warp", "wireguard", "openvpn",
 		"tap-windows", "wintun", "tun/tap", "vpn adapter", "vpn tunnel",
 	};
+	// Persistent adapters (Tailscale/ZeroTier mesh, leftover Wintun/TAP) stay Up with an address even when
+	// disconnected: name+Up+address alone is a false positive (field 2027-01-01: Tailscale inactive, warning
+	// every connection, and the poisoned baseline then broke the connection itself). A foreign VPN only counts
+	// when it actually routes internet traffic (default or split-default route, from NetWatch); a split-tunnel
+	// VPN without such a route cannot carry the baseline probe, so trusting the baseline is correct.
+	static readonly string[] Mesh = { "tailscale", "zerotier" };
+	internal static bool IsMesh(string name, string description) => Has((name ?? "") + " " + (description ?? ""), Mesh);
+	internal static bool HasMarker(string name, string description) => Has((name ?? "") + " " + (description ?? ""), Markers);
 	static readonly string[] Never = {
 		"rahvpn", "teredo", "isatap", "6to4", "ip-https", "vmware", "virtualbox", "hyper-v", "vethernet", "wsl", "docker",
 		"bluetooth", "wan miniport (pppoe)", "wan miniport (network monitor)", "wan miniport (ipv6)", "wan miniport (ip)",
@@ -223,9 +231,10 @@ internal static class ForeignVpn
 	static bool Has(string s, string[] keys) => s != null && keys.Any(k => s.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0);
 
 	/// <summary>Is this adapter an active foreign VPN (not RahVPN's own TUN, not a physical/PPPoE/host-only adapter)?</summary>
-	internal static bool IsForeign(string name, string description, string type, bool up, bool hasAddress)
+	internal static bool IsForeign(string name, string description, string type, bool up, bool hasAddress, bool routesInternet = true)
 	{
 		if (!up || !hasAddress) return false;
+		if (!routesInternet) return false;
 		string both = (name ?? "") + " " + (description ?? "");
 		if (Has(both, Never)) return false;
 		// Windows built-in VPN clients: WAN Miniport (PPTP/L2TP/SSTP/IKEv2) — PPPoE above is the user's own line, not a VPN
@@ -240,7 +249,7 @@ internal static class ForeignVpn
 	{
 		if (adapters == null) return null;
 		foreach (var a in adapters)
-			if (a != null && IsForeign(a.Name, a.Description, a.Type, a.Up, a.HasAddress))
+			if (a != null && IsForeign(a.Name, a.Description, a.Type, a.Up, a.HasAddress, a.RoutesInternet))
 				return string.IsNullOrEmpty(a.Name) ? a.Description : a.Name;
 		return null;
 	}
@@ -339,8 +348,12 @@ internal static class TunCheck
 					// and treat an unknown real IP as inconclusive unless the exit is exactly the race IP.
 					if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return CritExit + ": خروجی همان IP واقعی شما بود";
 					bool raceIp = race != null && !string.IsNullOrEmpty(race.Ip) && now.Ip == race.Ip;
-					if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip)) && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip))) return CritExit + ": IP واقعی نامعلوم است؛ خروجی قابل داوری نیست"; // a known foreign baseline the exit differs from (checked above) + the engine counter is positive proof instead
-					return EngineCheck(conns0, conns1);
+					if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip)) && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip))) return CritExit + ": IP واقعی نامعلوم است؛ خروجی قابل داوری نیست";
+					// Field 5badc1d: Ghost/Free SOCKS worked, exit foreign, still E203 — the SOCKS-conn counter is
+					// sampled from active TCP connections and short probes open/close between polls, so it vetoed
+					// real data. A foreign exit differing from the known real/foreign baseline (or the exact race
+					// IP) is already positive proof; the counter no longer vetoes it.
+					return null;
 				}
 			case TunPath.Tor:
 				{

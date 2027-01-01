@@ -296,6 +296,7 @@ internal static class SingBoxConfig
       { {{procs}}, "outbound": "direct" },
       { "process_name": [{{self}}], "outbound": "proxy" },
       { "ip_cidr": ["224.0.0.0/3", "255.255.255.255/32"], "action": "reject" }{{v6Reject}},
+      { "ip_cidr": ["100.64.0.0/10"], "outbound": "direct" },
       { "ip_is_private": true, "outbound": "direct" }{{foreignRoute}}{{splitRoute}}{{irRoute}}{{googleRoute}}{{udpReject}}
     ],
     "final": "{{(only ? "direct" : "proxy")}}",

@@ -395,8 +395,9 @@ internal static class FenixPlan
 	{
 		bool l = long.TryParse(limit, out var lv), r = long.TryParse(remaining, out var rv);
 		if (!l && !r) return null;
-		string G(long b) => (b / 1073741824.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " گیگابایت";
-		return l && r ? $"{G(rv)} از {G(lv)} مانده" : l ? $"سهمیه {G(lv)}" : $"{G(rv)} مانده";
+		string G(long b) => (b / 1073741824.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " گیگابایت";
+		// field 2027-01-01: 0.# rounded a partly-used quota to «50 از 50» in the log; two decimals + used amount
+		return l && r ? $"{G(rv)} از {G(lv)} مانده (مصرف‌شده {G(Math.Max(0, lv - rv))})" : l ? $"سهمیه {G(lv)}" : $"{G(rv)} مانده";
 	}
 	/// <summary>Text of E186 with the host that refused (no browser page is opened: a check passed in the browser does not help the app).</summary>
 	internal static string CheckText(string host) => $"{host} درخواست برنامه را نپذیرفت (HTTP 406، بررسی ربات Fastly) — سرور VPN خارجی را عوض کنید و دوباره امتحان کنید";
