@@ -836,7 +836,7 @@ namespace Rah
 				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(5, \"رفع فیلتر\")") && ui.Contains("Mode.Direct => \"رفع فیلتر:"));
 			Ok("ui: chips five + four + four (Outline chip removed; Windscribe / Proton in the third row)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34);"));
 			Ok("ui: country + hub rows in Mode.Free and Mode.SmartAi", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || m == Mode.SmartAi || freeExit);")
-				&& mf.Contains("freeCountryShown")
+				&& mf.Contains("freeCountryShown") && mf.Contains("if (freeCountryShown) Row(freeListLbl, freeListCombo, freeListDesc);")
 				&& mf.Contains("Methods.FreeLists") && mf.Contains("Methods.FreeProtocols") && mf.Contains("Methods.FreeFormats") && mf.Contains("Methods.FreeMirrors"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));
