@@ -93,6 +93,16 @@ internal static class WgStore
 		}
 	}
 	internal static int OvpnCount(WgConfig.Source s) => LoadOvpnImports(s).Count;
+	/// <summary>Replace the whole OpenVPN set for a source (TunnelBear bundle refresh / sign-out clear).</summary>
+	internal static void ReplaceOvpnImports(WgConfig.Source s, List<WgConfig.Import> imports)
+	{
+		lock (fileLock)
+		{
+			if (imports.Count == 0) { try { File.Delete(OvpnFileOf(s)); } catch { } return; }
+			Directory.CreateDirectory(Dir);
+			File.WriteAllBytes(OvpnFileOf(s), ProtectedData.Protect(Encoding.UTF8.GetBytes(WgConfig.EncodeImports(imports)), Entropy, DataProtectionScope.CurrentUser));
+		}
+	}
 
 	/// <summary>
 	/// Merge a batch into the stored set (a file / pasted text / one download from the official generator): the same server keeps the newest

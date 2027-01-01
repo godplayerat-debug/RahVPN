@@ -121,7 +121,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] AllModeNames = { "خروجی غیرایرانی", "خروجی غیرایرانی", "WireGuard (سریع)", "MASQUE (پایدار)", "Psiphon",
 		"رفع فیلتر", "ترکیبی (گوگل جدا)",
-		"کانفیگ رایگان", "Tor", "VPN فایرفاکس", "Ghostunnel", "Windscribe", "Proton VPN", "Veilora", "کانفیگ رایگان هوشمند", "VPN Gate" }; // beginner names; technical detail lives in each method's settings/description // Outline removed: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14 (Mode.cs, SavedMode migration)
+		"کانفیگ رایگان", "Tor", "VPN فایرفاکس", "Ghostunnel", "Windscribe", "Proton VPN", "Veilora", "کانفیگ رایگان هوشمند", "VPN Gate", "TunnelBear" }; // beginner names; technical detail lives in each method's settings/description // Outline removed: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14 (Mode.cs, SavedMode migration)
 	/// <summary>Mode names by Mode value (index = Mode). The combo holding them is hidden (chips/planets are the UI and
 	/// Veilora has neither while deferred); filtering Veilora out here would shift SmartAi (14) onto Veilora's index.</summary>
 	static readonly string[] ModeNames = AllModeNames;
@@ -452,7 +452,7 @@ internal sealed class MainForm : Form
 		// v0.11.0: تراشهٔ «رفع فیلتر» (ByeDPI)؛ v0.12.0: «ترکیبی»
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خروجی غیرایرانی", 1), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("رفع فیلتر", 5), ("ترکیبی", 6), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13), ("کانفیگ رایگان هوشمند", 14), ("VPN Gate", 15) }; // Outline removed (no chip); rows 5 / 4 / 5 (Veilora hidden)
+		var chipDefs = new (string T, int M)[] { ("خروجی غیرایرانی", 1), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("رفع فیلتر", 5), ("ترکیبی", 6), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13), ("کانفیگ رایگان هوشمند", 14), ("VPN Gate", 15), ("TunnelBear", 16) }; // Outline removed (no chip); rows 5 / 4 / 5 (Veilora hidden)
 		if (!VeiloraFeature.Enabled) chipDefs = chipDefs.Where(d => d.M != (int)Mode.Veilora).ToArray(); // Veilora deferred: no chip
 		chips = new Chip[chipDefs.Length];
 		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
@@ -1936,7 +1936,7 @@ internal sealed class MainForm : Form
 	}
 
 	/// <summary>Batch 1 (Android parity): why the chosen method may not connect yet (ConnectGate: Fenix / Ghostunnel sign-in, Tor bridges); null = allowed.</summary>
-	string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges, WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))), VeilNet.HasSubscription);
+	string Gate() => ConnectGate.For((Mode)Math.Max(0, mode.SelectedIndex), FenixNet.SignedIn, GhostNet.SignedIn, Methods.TorTransport, Methods.TorBridges, (WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex)) is WgConfig.Source gs ? WgStore.Count(gs) + WgStore.OvpnCount(gs) : 0), VeilNet.HasSubscription);
 	/// <summary>Batch 3: the connect gate is closed while idle — only the sun / power button is drawn grey (ModeSettings.SunLocked).</summary>
 	bool sunLocked;
 	/// <summary>Batch 1: while idle, the gate reason shows under the sun / power button; it goes away once the sign-in / bridge is there (never hides another error).</summary>
@@ -2096,6 +2096,15 @@ internal sealed class MainForm : Form
 					wgFreeDesc.Text = pIn ? "وارد شده‌اید؛ «اتصال» را بزنید" : ProtonPlan.LoginDesc;
 					optTip.SetToolTip(wgFreeDesc, ProtonPlan.LoginDesc);
 					wgSignup.Text = ProtonPlan.SignupButton; wgSignupDesc.Text = ProtonPlan.SignupDesc; optTip.SetToolTip(wgSignupDesc, ProtonPlan.SignupDesc); wgSignupShown = !pIn;
+				}
+				else if (wgFreeShown && ws == WgConfig.Source.TunnelBear)
+				{
+					bool tbIn = TunnelBearNet.SignedIn;
+					wgFreeLbl.Text = "حساب TunnelBear";
+					wgFree.Text = tbIn ? "حساب من: " + TunnelBearNet.Email + " — خروج" : TunnelBearPlan.LoginButton;
+					wgFreeDesc.Text = tbIn ? "وارد شده‌اید؛ «اتصال» را بزنید. " + TunnelBearPlan.IranNote : TunnelBearPlan.Desc;
+					optTip.SetToolTip(wgFreeDesc, TunnelBearPlan.Desc);
+					wgSignup.Text = TunnelBearPlan.SignupButton; wgSignupDesc.Text = "ساخت حساب در صفحهٔ رسمی TunnelBear؛ تأیید ایمیل لازم است"; wgSignupShown = !tbIn;
 				}
 				else if (wgFreeShown)
 				{
@@ -2313,7 +2322,28 @@ internal sealed class MainForm : Form
 	async System.Threading.Tasks.Task WgFreeAsync()
 	{
 		if (WgSrc == WgConfig.Source.Proton) await ProtonFreeAsync();
+		else if (WgSrc == WgConfig.Source.TunnelBear) await TunnelBearFreeAsync();
 		else await WindscribeFreeAsync();
+	}
+	async System.Threading.Tasks.Task TunnelBearFreeAsync()
+	{
+		if (TunnelBearNet.SignedIn)
+		{
+			var ok = MessageBox.Show(this, "حساب TunnelBear: " + TunnelBearNet.Email + "\n\n«بله» = خروج از حساب (سرورهای گرفته‌شده پاک می‌شوند)، «نه» = ماندن.",
+				"حساب TunnelBear", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+				MessageBoxDefaultButton.Button2, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
+			if (ok == DialogResult.Yes) { TunnelBearNet.SignOut(); Log("TunnelBear: از حساب خارج شدید"); UpdateRegion(); }
+			return;
+		}
+		var (email, password) = TunnelBearForms.Ask(this);
+		if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password)) return;
+		wgFree.Enabled = false;
+		try
+		{
+			var (done, msg) = await TunnelBearNet.LoginAndFetchAsync(email, password, new Progress<string>(Log), System.Threading.CancellationToken.None);
+			Log(msg);
+		}
+		finally { wgFree.Enabled = true; UpdateRegion(); }
 	}
 	/// <summary>Proton row: signed out = in-app SRP login; signed in = refresh servers or sign out.</summary>
 	async System.Threading.Tasks.Task ProtonFreeAsync()

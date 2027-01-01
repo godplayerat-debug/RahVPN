@@ -1417,7 +1417,7 @@ internal sealed class Candidate : IDisposable
 			using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) })
 			{
 				http.DefaultRequestHeaders.UserAgent.ParseAdd("RahVPN/0.13.0");
-				csv = await http.GetStringAsync(VpnGatePlan.ApiUrl, ct);
+				csv = await http.GetStringAsync(VpnGatePlan.ApiUrl);
 			}
 			var relays = VpnGatePlan.Parse(csv);
 			var picks = VpnGatePlan.Picks(relays, Methods.VpnGateCountry, Methods.VpnGateProto, Methods.VpnGateSort, 12);

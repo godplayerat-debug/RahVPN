@@ -58,9 +58,12 @@ internal static class WgConfig
 		internal static readonly Source Proton = new("proton", "Proton VPN", Mode.Proton, ProtonPort, "https://protonvpn.com",
 			"https://account.protonvpn.com/downloads#wireguard-configuration", new[] { "protonvpn.com", "proton.me" },
 			"حساب رایگان Proton هم کانفیگ می‌دهد ولی کشور سرور رایگان را خود Proton انتخاب می‌کند");
-		internal static readonly Source[] All = { Windscribe, Proton };
+		internal static readonly Source TunnelBear = new("tunnelbear", "TunnelBear", Mode.TunnelBear, TunnelBearPlan.Port, "https://www.tunnelbear.com",
+			"https://www.tunnelbear.com/blog/setting-up-tunnelbear-on-linux/", new[] { "tunnelbear.com" },
+			"حساب رایگان: ماهی ۲ گیگابایت (ایران تا ۱۰ گیگابایت)؛ سرور خودکار است");
+		internal static readonly Source[] All = { Windscribe, Proton, TunnelBear };
 		/// <summary>Method → its config source; null = this method has no WireGuard config (Android ModeUiPlan.sourceFor).</summary>
-		internal static Source For(Mode m) => m == Mode.Windscribe ? Windscribe : m == Mode.Proton ? Proton : null;
+		internal static Source For(Mode m) => m == Mode.Windscribe ? Windscribe : m == Mode.Proton ? Proton : m == Mode.TunnelBear ? TunnelBear : null;
 		internal static Source Of(string id) => All.FirstOrDefault(s => s.Id == (id ?? "").Trim().ToLowerInvariant());
 		public override string ToString() => Id;
 	}

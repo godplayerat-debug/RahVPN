@@ -87,7 +87,7 @@ static class UiTest
 		{
 			Ok("mode numbering: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14, 15 modes", (int)Mode.Direct == 5 && (int)Mode.Hybrid == 6 && (int)Mode.Free == 7 && (int)Mode.Tor == 8
 				&& (int)Mode.Fenix == 9 && (int)Mode.Ghostunnel == 10 && (int)Mode.Windscribe == 11 && (int)Mode.Proton == 12 && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14
-				&& Enum.GetValues(typeof(Mode)).Length == 16 && SavedMode.Marker == "modes=2");
+				&& Enum.GetValues(typeof(Mode)).Length == 17 && SavedMode.Marker == "modes=2");
 			Ok("old settings.txt (no marker): Outline 5 → Auto, everything after shifts down one",
 				SavedMode.Migrate(0, false) == 0 && SavedMode.Migrate(4, false) == 4 && SavedMode.Migrate(5, false) == 0
 				&& SavedMode.Migrate(6, false) == (int)Mode.Direct && SavedMode.Migrate(7, false) == (int)Mode.Hybrid

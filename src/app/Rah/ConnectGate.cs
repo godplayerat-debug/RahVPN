@@ -15,6 +15,7 @@ internal static class ConnectGate
 	internal const string TorText = "برای این پل Tor اول پل معتبر وارد کنید";
 	internal const string WindscribeText = "برای Windscribe اول از تنظیمات وارد حساب رایگان شوید (حساب ندارید؟ «ساخت حساب رایگان») یا با حساب پولی از سایت کانفیگ بگیرید";
 	internal const string ProtonText = "برای Proton VPN اول از تنظیمات «گرفتن کانفیگ از سایت» را بزنید تا کانفیگ خودش گرفته شود";
+	internal const string TunnelBearText = "برای TunnelBear اول از تنظیمات وارد حساب شوید تا سرورها آماده شوند";
 	internal const string VeilText = "برای Veilora اول از تنظیمات وارد حساب شوید تا اشتراک خودش گرفته شود";
 
 	internal static string For(Mode m, bool fenixSignedIn, bool ghostSignedIn, string torTransport, string torBridges, int wgCount = 0, bool veilReady = false) => m switch
@@ -24,11 +25,12 @@ internal static class ConnectGate
 		Mode.Tor => TorPlan.Bridges(torTransport, torBridges).Count == 0 ? TorText : null,
 		Mode.Windscribe => wgCount > 0 ? null : WindscribeText,
 		Mode.Proton => wgCount > 0 ? null : ProtonText,
-		Mode.Veilora => VeiloraFeature.Enabled && veilReady ? null : VeilText, // deferred: gate stays closed even with a captured subscription
+		Mode.Veilora => VeiloraFeature.Enabled && veilReady ? null : VeilText,
+		Mode.TunnelBear => wgCount > 0 ? null : TunnelBearText, // deferred: gate stays closed even with a captured subscription
 		_ => null,
 	};
 	/// <summary>Is this line one of the gate reasons (so the form can clear it once the gate opens, and never hide another error)?</summary>
-	internal static bool IsGateText(string s) => s == FenixText || s == GhostText || s == TorText || s == WindscribeText || s == ProtonText || s == VeilText;
+	internal static bool IsGateText(string s) => s == FenixText || s == GhostText || s == TorText || s == WindscribeText || s == ProtonText || s == VeilText || s == TunnelBearText;
 }
 
 /// <summary>
@@ -50,7 +52,7 @@ internal static class ModeSettings
 		Mode.Tor => Tor,
 		Mode.Fenix => Fenix,
 		Mode.Ghostunnel => Ghost,
-		Mode.Windscribe or Mode.Proton => Wg,
+		Mode.Windscribe or Mode.Proton or Mode.TunnelBear => Wg,
 		Mode.Veilora => VeiloraFeature.Enabled ? Veil : None,
 		Mode.VpnGate => VpnGate, // deferred: no settings section
 		_ => None, // Auto, Foreign

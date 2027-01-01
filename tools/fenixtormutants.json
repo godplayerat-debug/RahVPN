@@ -37,7 +37,8 @@
   "pnet": "src/app/Rah/ProtonNet.cs",
   "vpg": "src/app/Rah/VpnGatePlan.cs",
   "dns": "src/app/Rah/DnsSnapshot.cs",
-  "ovpn": "src/app/Rah/OvpnPlan.cs"
+  "ovpn": "src/app/Rah/OvpnPlan.cs",
+  "tunnelbear": "src/app/Rah/TunnelBearPlan.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -2996,6 +2997,12 @@
    "file": "ovpn",
    "find": "internal bool Ok => !string.IsNullOrEmpty(Host) && !string.IsNullOrEmpty(Ca);",
    "replace": "internal bool Ok => !string.IsNullOrEmpty(Host);"
+  },
+  {
+   "name": "tunnelbear-ca-not-required",
+   "file": "tunnelbear",
+   "find": "if (string.IsNullOrEmpty(ovpn) || string.IsNullOrEmpty(ca)) return null;",
+   "replace": "if (string.IsNullOrEmpty(ovpn)) return null;"
   }
  ]
 }

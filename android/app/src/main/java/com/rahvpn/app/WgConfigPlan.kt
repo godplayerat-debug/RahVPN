@@ -35,6 +35,7 @@ object WgConfigPlan {
     enum class Source(val id: String, val officialSite: String?, val countryKey: String) {
         Windscribe("windscribe", "https://windscribe.com", "windscribe.country"),
         Proton("proton", "https://protonvpn.com", "proton.country"),
+        TunnelBear("tunnelbear", "https://www.tunnelbear.com", "tunnelbear.country"),
         /** «کانفیگ رایگان»: a WireGuard .conf the user got themselves; no account, no official site. */
         Free("free", null, "freewg.country");
 

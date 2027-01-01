@@ -44,13 +44,13 @@ class MainActivity : Activity() {
         val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
         val MODES = arrayOf("خودکار — بهترین روش برای بیشتر مردم", "خروجی غیرایرانی — سریع‌ترین روش واقعی", "سریع (WireGuard)", "پایدار (MASQUE)", "سایفون (Psiphon)",
             "دوتونله (Gool)", "بدون سرور — مستقیم (ByeDPI)", "ترکیبی (Hybrid)",
-            "تور (Tor) — ناشناس‌تر، کندتر", "فایرفاکس (Firefox VPN)", "گوست (Ghostunnel)", "ویندسکرایب (Windscribe)", "پروتون (Proton VPN)", "سرور رایگان (کانفیگ)", "Veilora", "کانفیگ رایگان هوشمند — خروجی تمیز", "VPN Gate — سرور داوطلبانه")
+            "تور (Tor) — ناشناس‌تر، کندتر", "فایرفاکس (Firefox VPN)", "گوست (Ghostunnel)", "ویندسکرایب (Windscribe)", "پروتون (Proton VPN)", "سرور رایگان (کانفیگ)", "Veilora", "کانفیگ رایگان هوشمند — خروجی تمیز", "VPN Gate — سرور داوطلبانه", "TunnelBear — حساب رایگان")
         // MODES/CHIPS indices are Mode ordinals (saved mode); Veilora stays in the arrays but
         // Plan.visibleModes() hides its chip/settings row, SmartAi after it stays visible.
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "غیرایرانی", Glyph.WireGuard to "سریع", Glyph.Masque to "پایدار", Glyph.Psiphon to "سایفون",
             Glyph.Gool to "دوتونله", Glyph.Direct to "بدون سرور", Glyph.Hybrid to "ترکیبی",
-            Glyph.Tor to "تور", Glyph.Fenix to "فایرفاکس", Glyph.Ghost to "گوست", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "رایگان", Glyph.Veilora to "Veilora", Glyph.SmartAi to "هوشمند", Glyph.Free to "VPN Gate")
+            Glyph.Tor to "تور", Glyph.Fenix to "فایرفاکس", Glyph.Ghost to "گوست", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "رایگان", Glyph.Veilora to "Veilora", Glyph.SmartAi to "هوشمند", Glyph.Free to "VPN Gate", Glyph.Free to "TunnelBear")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         const val HYBRID_NOTE = "ترکیبی: گوگل و یوتیوب از راه تمیز خودشان می‌روند؛ بقیهٔ سایت‌ها از سریع‌ترین راهی که جواب بدهد."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
@@ -565,6 +565,7 @@ class MainActivity : Activity() {
             ModeUiPlan.Section.Veilora -> veiloraSection()
             ModeUiPlan.Section.SmartAi -> smartAiSection()
             ModeUiPlan.Section.VpnGate -> vpnGateSection()
+            ModeUiPlan.Section.TunnelBear -> tunnelBearSection()
             ModeUiPlan.Section.None -> {}
         }
     }
@@ -662,6 +663,30 @@ class MainActivity : Activity() {
     }
 
     // ───── بخش Tor: حمل‌کننده + پل دستی ─────
+    private fun tunnelBearSection() {
+        infoRow(TunnelBearPlan.DESC + " " + TunnelBearPlan.GHOST_NOTE)
+        if (TunnelBearNet.signedIn(this)) {
+            actionRow("حساب من: " + TunnelBearNet.email + " — خروج", TunnelBearPlan.IRAN_NOTE) {
+                TunnelBearNet.signOut(this); toast("از TunnelBear خارج شدید"); updateMode()
+            }
+        } else {
+            actionRow(TunnelBearPlan.LOGIN_BUTTON, "ایمیل و رمز حساب؛ سرورها خودشان آماده می‌شوند") {
+                val emailF = input("email@example.com")
+                val passF = input("رمز حساب", password = true)
+                formDialog("ورود به TunnelBear", TunnelBearPlan.DESC, listOf(emailF, passF), "ورود") {
+                    val email = emailF.text.toString(); val pass = passF.text.toString()
+                    bgValue({ TunnelBearNet.loginAndFetch(this, email, pass) }) { r, _ ->
+                        toast(r?.second ?: "ورود TunnelBear کامل نشد"); updateMode()
+                    }
+                    true
+                }
+            }
+            actionRow(TunnelBearPlan.SIGNUP_BUTTON, "صفحهٔ رسمی TunnelBear؛ تأیید ایمیل لازم است") {
+                open(TunnelBearPlan.SIGNUP_URL)
+            }
+        }
+    }
+
     private fun vpnGateSection() {
         infoRow(VpnGatePlan.WARNING, AMBER)
         optRow("پروتکل VPN Gate", VpnGatePlan.PROTOS, pref(VpnGatePlan.PROTO_KEY) ?: "") { id ->
@@ -1244,7 +1269,7 @@ class MainActivity : Activity() {
 
     /** دلیل خاکستری‌بودن دکمهٔ اتصال برای روش داده‌شده؛ null = اتصال مجاز (حساب/کانفیگ آماده است). */
     private fun connectGate(m: Mode = Mode.values()[modeIdx]): String? {
-        val wg = ModeUiPlan.sourceFor(m)?.let { WgStore.configs(this, it).size } ?: 0
+        val wg = ModeUiPlan.sourceFor(m)?.let { WgStore.configs(this, it).size + WgStore.ovpnImports(this, it).size } ?: 0
         return ModeUiPlan.connectGate(m, FenixNet.signedIn(this), GhostNet.signedIn(this), wg,
             pref(TorPlan.TRANSPORT_KEY), pref(TorPlan.BRIDGES_KEY), VeiloraNet.hasLink(this))
     }

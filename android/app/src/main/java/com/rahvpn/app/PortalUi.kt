@@ -94,7 +94,7 @@ object PortalPlan {
  * خودِ ورود/سهمیه/ذخیرهٔ کانفیگ با FenixNet / GhostNet / WgStore است؛ این‌جا فقط تصمیم‌های نمایشی.
  */
 object ModeUiPlan {
-    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora, SmartAi, VpnGate }
+    enum class Section { None, Tor, Fenix, Ghost, Windscribe, Proton, Free, Veilora, SmartAi, VpnGate, TunnelBear }
 
     /** بخش تنظیمات هر روش؛ روش‌های قدیمی بخش تازه ندارند (گزینه‌هایشان همان Routes است). */
     fun sectionFor(m: Mode): Section = when (m) {
@@ -107,6 +107,7 @@ object ModeUiPlan {
         Mode.Veilora -> if (VeiloraFeature.ENABLED) Section.Veilora else Section.None   // deferred: no settings section
         Mode.SmartAi -> Section.SmartAi
         Mode.VpnGate -> Section.VpnGate
+        Mode.TunnelBear -> Section.TunnelBear
         else -> Section.None
     }
 
@@ -115,6 +116,7 @@ object ModeUiPlan {
         Mode.Windscribe -> WgConfigPlan.Source.Windscribe
         Mode.Proton -> WgConfigPlan.Source.Proton
         Mode.FreeConfig -> WgConfigPlan.Source.Free
+        Mode.TunnelBear -> WgConfigPlan.Source.TunnelBear
         else -> null
     }
 
@@ -236,6 +238,7 @@ object ModeUiPlan {
         Mode.Fenix -> if (fenixSignedIn) null else "اول پایین صفحه وارد حساب فایرفاکس شوید، بعد اتصال را بزنید"
         Mode.Ghost -> if (ghostSignedIn) null else "اول پایین صفحه وارد حساب Ghostunnel شوید، بعد اتصال را بزنید"
         Mode.Windscribe -> if (wgCount > 0) null else "اول پایین صفحه وارد Windscribe شوید (یا حساب رایگان بسازید)، بعد اتصال را بزنید"
+        Mode.TunnelBear -> if (wgCount > 0) null else "اول پایین صفحه وارد TunnelBear شوید، بعد اتصال را بزنید"
         Mode.Proton -> if (wgCount > 0) null else "اول پایین صفحه از سایت Proton سرور بگیرید، بعد اتصال را بزنید"
         Mode.FreeConfig -> null   // خودکار از فهرست کشور گرفته می‌شود؛ حساب/کانفیگ لازم نیست
         Mode.SmartAi -> null      // خودکار از فهرست‌های meta/google/secure/verified گرفته می‌شود؛ حساب لازم نیست

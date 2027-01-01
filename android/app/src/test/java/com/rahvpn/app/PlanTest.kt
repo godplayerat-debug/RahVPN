@@ -75,10 +75,10 @@ class PlanTest {
 
     @Test fun modeIndicesStable() {
         // smoke.sh و تنظیمات ذخیره‌شده اندیس‌ها را نگه می‌دارند؛ حالت تازه فقط به آخر
-        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora", "SmartAi", "VpnGate"), Mode.values().map { it.name })
+        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora", "SmartAi", "VpnGate", "TunnelBear"), Mode.values().map { it.name })
         // saved-mode bounds: SmartAi (15) valid, Veilora hidden -> Auto, out-of-range -> Auto
         assertEquals(15, Plan.validModeIndex(15)); assertEquals(14, Plan.validModeIndex(14))
-        assertEquals(16, Plan.validModeIndex(16)); assertEquals(1, Plan.validModeIndex(17)); assertEquals(1, Plan.validModeIndex(-1))
+        assertEquals(16, Plan.validModeIndex(16)); assertEquals(17, Plan.validModeIndex(17)); assertEquals(1, Plan.validModeIndex(18)); assertEquals(1, Plan.validModeIndex(-1))
         assertEquals(1, Plan.validModeIndex(0)); assertEquals(1, Plan.validModeIndex(5)) // Auto/Gool removed -> Foreign
         assertEquals(13, Plan.validModeIndex(13))
         // Outline removed: a stored old index migrates once (7 Outline -> Auto, 8..14 shift down, 0..6 unchanged)
@@ -422,12 +422,12 @@ class PlanTest {
 
     /** حالت‌های ۰٫۱۳ در آخرند؛ بعد از حذف Outline همهٔ اندیس‌های بعد از آن یکی کم شدند (مهاجرت در modeIndicesStable). */
     @Test fun portedModesAppended() {
-        assertEquals(17, Mode.values().size)
+        assertEquals(18, Mode.values().size)
         assertEquals(0, Mode.Auto.ordinal); assertEquals(6, Mode.Direct.ordinal); assertEquals(7, Mode.Hybrid.ordinal)
         assertEquals(8, Mode.Tor.ordinal); assertEquals(9, Mode.Fenix.ordinal); assertEquals(10, Mode.Ghost.ordinal)
         assertEquals(11, Mode.Windscribe.ordinal); assertEquals(12, Mode.Proton.ordinal); assertEquals(13, Mode.FreeConfig.ordinal)
         assertEquals(14, Mode.Veilora.ordinal); assertEquals(15, Mode.SmartAi.ordinal); assertEquals(16, Mode.VpnGate.ordinal)
-        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi, Mode.VpnGate), Plan.PORTED)
+        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi, Mode.VpnGate, Mode.TunnelBear), Plan.PORTED)
         assertEquals(180, Plan.deadline(Mode.Tor)); assertEquals(150, Plan.deadline(Mode.Fenix)); assertEquals(150, Plan.deadline(Mode.Ghost))
     }
 

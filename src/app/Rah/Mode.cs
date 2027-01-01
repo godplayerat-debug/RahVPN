@@ -8,7 +8,7 @@ namespace Rah;
 /// services (SmartAiPlan), manual + delayed in Auto/Foreign like Free.
 /// Outline removed by owner request: Direct = 5 … Proton = 12 now; a settings.txt written before that (no «modes=2» line)
 /// is migrated once by <see cref="SavedMode"/> (saved Outline = 5 → Auto, everything after it shifts down one).</remarks>
-internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Direct, Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi, VpnGate }
+internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Direct, Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi, VpnGate, TunnelBear }
 
 /// <summary>Veilora is deferred to a later version (owner, 2026-12-30): the code stays, but while
 /// <see cref="Enabled"/> is false the method is hidden everywhere (planets, chips, mode list, settings
@@ -26,7 +26,7 @@ internal static class SavedMode
 	{
 		if (current && saved == (int)Mode.Auto) return (int)Mode.Foreign; // Auto removed (owner 2027-01-01): saved Auto becomes «خروجی غیرایرانی» (fastest real non-Iran race)
 		if (current && !VeiloraFeature.Enabled && saved == (int)Mode.Veilora) return (int)Mode.Foreign;
-		if (current) return saved >= 0 && saved <= (int)Mode.VpnGate ? saved : (int)Mode.Foreign; // SmartAi = 14 (appended; 0..13 unchanged)
+		if (current) return saved >= 0 && saved <= (int)Mode.TunnelBear ? saved : (int)Mode.Foreign; // SmartAi = 14 (appended; 0..13 unchanged)
 		if (saved < 0 || saved > 13) return (int)Mode.Foreign;
 		if (saved == 5) return (int)Mode.Foreign; // Outline removed → «خروجی غیرایرانی» (its Direct branches still race there)
 		return saved > 5 ? saved - 1 : saved;
