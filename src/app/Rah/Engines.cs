@@ -182,7 +182,7 @@ internal sealed class Candidate : IDisposable
 	internal readonly bool Hybrid;
 	/// <summary>0.12.0-free-configs: «کانفیگ رایگان» — xray with the picked public config (+ warm backups) on FreeConfig.EnginePort.</summary>
 	internal readonly bool Free;
-	/// <summary>«هوشمند AI» (Mode.SmartAi): the free engine, but the pick is meta&gt;google&gt;secure&gt;verified with
+	/// <summary>«کانفیگ رایگان هوشمند» (Mode.SmartAi): the free engine, but the pick is meta&gt;google&gt;secure&gt;verified with
 	/// clean-IP scoring and an AI probe + failover rotation (SmartAiPlan); own engine/scan ports (Free races beside it).</summary>
 	internal readonly bool SmartAi;
 	/// <summary>0.13.0-tor: «Tor» — tor.exe (Expert Bundle) with the chosen bridges, SOCKS on TorPlan.Port.</summary>
@@ -446,7 +446,7 @@ internal sealed class Candidate : IDisposable
 		Foreign = true; // the pick accepts only a verified non-Iranian exit (FreeConfig.ExitOk)
 		Directory.CreateDirectory(FreeDir);
 	}
-	/// <summary>«هوشمند AI» candidate (name smartai, SmartAiPlan.Port).</summary>
+	/// <summary>«کانفیگ رایگان هوشمند» candidate (name smartai, SmartAiPlan.Port).</summary>
 	static Candidate SmartAiCandidate() => new Candidate(true, "smartai", SmartAiPlan.Port, 0, smartAi: true);
 	/// <summary>Ghostunnel xray on a chosen SOCKS port; uplinkPort &gt; 0 = fixed uplink (Direct branch helper), 0 = race uplinks.</summary>
 	Candidate(string name, int port, int uplinkPort)
@@ -503,6 +503,7 @@ internal sealed class Candidate : IDisposable
 			case "windscribe": c = new Candidate(Mode.Windscribe, port, n + "-windscribe"); break;
 			case "proton": c = new Candidate(Mode.Proton, port, n + "-proton"); break;
 			case "free": c = new Candidate(true, n + "-free", port); break;
+			case "smartai": c = new Candidate(true, n + "-smartai", port, 0, smartAi: true); break; // «کانفیگ رایگان هوشمند» identity
 			default: return null;
 		}
 		c.CountryOverride = profile.Country ?? "";
@@ -1094,7 +1095,7 @@ internal sealed class Candidate : IDisposable
 	}
 
 	internal string Title => BaseTitle;
-	internal string BaseTitle => SmartAi ? "هوشمند AI" : Free ? "کانفیگ رایگان" : Veil ? "Veilora" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
+	internal string BaseTitle => SmartAi ? "کانفیگ رایگان هوشمند" : Free ? "کانفیگ رایگان" : Veil ? "Veilora" : Wg != null ? Wg.Title : Tor ? "Tor" : Ghost ? "Ghostunnel" : Fenix ? "VPN فایرفاکس" : Hybrid ? MethodTitle : Outline ? MethodTitle + (Psiphon ? " + Psiphon" : Pure ? " (بدون سرور)" : FreeBranch ? " + کانفیگ رایگان" : GhostBranch ? " + Ghostunnel" : " + NAT64") : GhostUp != null ? "WARP از داخل Ghostunnel" : FreeUp != null ? "WARP از داخل کانفیگ رایگان" : Reverse ? "WARP از داخل Psiphon" : Psiphon ? "Psiphon" : Nat64 ? "اتصال با NAT64" : Name == "wg" ? "WireGuard" : Name.StartsWith("gool") || Name == "mim" ? "WARP در WARP" : "MASQUE";
 
 	/// <summary>کاندیداهای یک حالت انتخابی.</summary>
 	/// <summary>کشور خروجی Psiphon (کد دوحرفی) یا null برای خودکار؛ فقط در حالت Psiphon.</summary>
@@ -1119,7 +1120,7 @@ internal sealed class Candidate : IDisposable
 			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(new Candidate(true));
 			return l;
 		}
-		// «هوشمند AI»: manual + delayed in Auto/Foreign like Free (AutoRace.Extras, own ports)
+		// «کانفیگ رایگان هوشمند»: manual + delayed in Auto/Foreign like Free (AutoRace.Extras, own ports)
 		if (m == Mode.SmartAi)
 		{
 			if (File.Exists(Paths.Engine("xray.exe"))) l.Add(SmartAiCandidate());
@@ -1196,7 +1197,7 @@ internal sealed class Candidate : IDisposable
 		// Ghost's own Fenix uplink keeps its separate port/name (ghost-up-fenix, RunGhostCoreAsync),
 		// so it never collides with the Auto Fenix candidate; Free's scan ports are its own too.
 		if (m == auto || m == fo)
-			foreach (var (name, d) in AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn, File.Exists(Paths.Engine("xray.exe"))))
+			foreach (var (name, d) in AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn, File.Exists(Paths.Engine("xray.exe")), Methods.SmartAiPriority))
 			{
 				var c = name == "fenix" ? new Candidate(Mode.Fenix) : name == "ghost" ? new Candidate(Mode.Ghostunnel)
 					: name == "smartai" ? SmartAiCandidate() : new Candidate(true);
@@ -1287,7 +1288,7 @@ internal sealed class Candidate : IDisposable
 			string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);
 			Stage = SmartAi ? "دریافت و آزمون کانفیگ‌های AI (meta و google اول)" : "دریافت و آزمون کانفیگ‌های رایگان";
 			var o = await FreeConfigScan.RunAsync(io, cc, budget, ct,
-				new FreeConfigScan.PickOptions { Hub = Methods.HubSettings(), SmartAi = SmartAi });
+				new FreeConfigScan.PickOptions { Hub = Methods.HubSettings(), SmartAi = SmartAi, Priority = Methods.SmartAiPriority });
 			foreach (var line in o.Lines) FreeLog?.Report(line);
 			if (o.Ranked.Count == 0)
 			{
@@ -1334,7 +1335,7 @@ internal sealed class Candidate : IDisposable
 							: $"[{Err.RaceFailed}] کانفیگ رایگان انتخاب‌شده در مهلت جواب نداد";
 						return false;
 					}
-					FreeLog?.Report($"هوشمند AI: کانفیگ {attempt + 1} ({ranked[0].Source} {ranked[0].Host}) جواب نداد؛ پشتیبان بعدی");
+					FreeLog?.Report($"کانفیگ رایگان هوشمند: کانفیگ {attempt + 1} ({ranked[0].Source} {ranked[0].Host}) جواب نداد؛ پشتیبان بعدی");
 					continue;
 				}
 				if (SmartAi)
@@ -1348,18 +1349,18 @@ internal sealed class Candidate : IDisposable
 					{
 						var (status, body, ms) = await RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct);
 						verdicts.Add((ep.Name, SmartAiPlan.Classify(status, body), status));
-						FreeLog?.Report($"هوشمند AI: آزمون {ep.Name} از خروجی {trace.Loc} ({ranked[0].Source}): {SmartAiPlan.ClassText(verdicts[verdicts.Count - 1].Class)} (HTTP {status}، {ms} ms)");
+						FreeLog?.Report($"کانفیگ رایگان هوشمند: آزمون {ep.Name} از خروجی {trace.Loc} ({ranked[0].Source}): {SmartAiPlan.ClassText(verdicts[verdicts.Count - 1].Class)} (HTTP {status}، {ms} ms)");
 					}
 					var ai = SmartAiPlan.Aggregate(verdicts.Select(v => v.Class));
 					int score = attempt < o.RankedScores.Count ? o.RankedScores[attempt] : 0;
-					FreeLog?.Report("هوشمند AI: " + SmartAiPlan.Reason(ranked[0].Source, trace.Loc, ranked[0].Proto, score, ai));
+					FreeLog?.Report("کانفیگ رایگان هوشمند: " + SmartAiPlan.Reason(ranked[0].Source, trace.Loc, ranked[0].Proto, score, ai));
 					if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)
 					{
-						FreeLog?.Report($"هوشمند AI: {SmartAiPlan.ClassText(ai)}؛ چرخش به پشتیبان بعدی ({o.Ranked[attempt + 1].Source} {o.Ranked[attempt + 1].Host})");
+						FreeLog?.Report($"کانفیگ رایگان هوشمند: {SmartAiPlan.ClassText(ai)}؛ چرخش به پشتیبان بعدی ({o.Ranked[attempt + 1].Source} {o.Ranked[attempt + 1].Host})");
 						continue;
 					}
 					if (SmartAiPlan.ShouldRotate(ai))
-						Notice = $"هوشمند AI: همهٔ پشتیبان‌ها {SmartAiPlan.ClassText(ai)} دادند؛ بهترینِ موجود وصل شد";
+						Notice = $"کانفیگ رایگان هوشمند: همهٔ پشتیبان‌ها {SmartAiPlan.ClassText(ai)} دادند؛ بهترینِ موجود وصل شد";
 				}
 				Trace = trace; Took = sw.Elapsed; return true;
 			}
@@ -2030,7 +2031,7 @@ internal sealed class Tunnel : IDisposable
 		if (!File.Exists(Paths.Engine("aether.exe"))) throw new RahException(Err.EngineMissing, "aether.exe"); // Psiphon شاخه‌ها هم aether است
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("rah-outline.exe"))) throw new RahException(Err.EngineMissing, "rah-outline.exe");
 		if ((mode == Mode.Direct || mode == Mode.Hybrid) && !File.Exists(Paths.Engine("ciadpi.exe"))) throw new RahException(Err.EngineMissing, "ciadpi.exe");
-		if ((mode == Mode.Free || mode == Mode.SmartAi || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix; هوشمند AI
+		if ((mode == Mode.Free || mode == Mode.SmartAi || mode == Mode.Fenix || mode == Mode.Ghostunnel || mode == Mode.Windscribe || mode == Mode.Proton || mode == Mode.Veilora) && !File.Exists(Paths.Engine("xray.exe"))) throw new RahException(Err.EngineMissing, "xray.exe"); // 0.12.0-free-configs; 0.13.0-fenix; کانفیگ رایگان هوشمند
 		if (mode == Mode.Tor && !File.Exists(Paths.Engine(Path.Combine("tor", "tor.exe")))) throw new RahException(Err.TorMissing, @"tor\tor.exe"); // 0.13.0-tor
 		Candidate.FreeLog = log;
 		if (!File.Exists(Paths.Engine("sing-box.exe"))) throw new RahException(Err.EngineMissing, "sing-box.exe");
@@ -2203,7 +2204,7 @@ internal sealed class Tunnel : IDisposable
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero; double nextQueueAt = MethodHistory.QueueAgeSec; // axis6 E120: queue aging
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
-		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
+		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch, Methods.AutoStylePick), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch, Methods.AutoStylePick), mode == Mode.Auto && AutoStyle.TrulyBest(Methods.AutoStylePick)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
 		var pings = new Dictionary<RaceJudge.Entry, RaceProbe.PingProbe>();
 		var early = new List<Candidate>(); var earlyJobs = new List<Task>(); // موتورهایی که پیش از انتخاب بسته شدند (پهنای باند مرحلهٔ ۲ را نگیرند)

@@ -144,7 +144,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         Spec.Kind.Fenix -> "VPN فایرفاکس"
         Spec.Kind.Ghost -> "Ghostunnel"
         Spec.Kind.Veilora -> "Veilora"
-        Spec.Kind.SmartAi -> "هوشمند AI"
+        Spec.Kind.SmartAi -> "کانفیگ رایگان هوشمند"
         Spec.Kind.Wg -> when (spec.source) { "windscribe" -> "Windscribe"; "proton" -> "Proton VPN"; else -> "کانفیگ رایگان" }
         else -> when {
             hybrid -> "Hybrid"
@@ -441,7 +441,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     }
 
     /**
-     * «هوشمند AI»: همان اسکن کانفیگ رایگان با منابع meta > google > secure > verified و پروب AI؛
+     * «کانفیگ رایگان هوشمند»: همان اسکن کانفیگ رایگان با منابع meta > google > secure > verified و پروب AI؛
      * بعد از بالا آمدن موتور نهایی، خروجی واقعی دوباره پروب می‌شود و اگر کپچا/مسدود/جغرافیا بود
      * روی پشتیبان رتبه‌بندی‌شدهٔ بعدی چرخش می‌کند (اول داخل فهرست‌های AI، حداکثر MAX_ROTATIONS).
      * اگر همهٔ چرخش‌ها مسدود بودند صادقانه شکست می‌خورد تا در خودکار روش دیگری برنده شود.
@@ -449,10 +449,11 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     private fun runSmartAi(): Boolean {
         val t0 = System.currentTimeMillis()
         try {
-            val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it }, smartAi = true)
+            val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it },
+                countryOverride = spec.region, smartAi = true, priority = App.smartAiPriority(ctx))
             if (cancelled) return false
             if (ranked.isNullOrEmpty()) {
-                why = FreeConfigNet.lastError ?: Err.note(Err.FreeNoList, "هوشمند AI: کانفیگ تمیزی پیدا نشد")
+                why = FreeConfigNet.lastError ?: Err.note(Err.FreeNoList, "کانفیگ رایگان هوشمند: کانفیگ تمیزی پیدا نشد")
                 return false
             }
             notice = FreeConfigNet.lastTitle
@@ -460,13 +461,13 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             for (i in 0 until attempts) {
                 if (cancelled) return false
                 if (i > 0 && System.currentTimeMillis() - t0 >= Plan.runDeadlineSec(spec) * 1000L) break
-                stage = "هوشمند AI: اتصال نهایی" + if (i > 0) " (پشتیبان ${i + 1})" else ""
+                stage = "کانفیگ رایگان هوشمند: اتصال نهایی" + if (i > 0) " (پشتیبان ${i + 1})" else ""
                 val r = XrayRunner(ctx, name, port, FreeConfigPlan.engineConfig(ranked.drop(i), port)); xray = r
                 if (!r.run(Plan.finalStageSec(Plan.runDeadlineSec(spec),
                         ((System.currentTimeMillis() - t0) / 1000).toInt(), capSec = 30), { cancelled })) {
                     why = r.why; r.disposeAndWait(); xray = null; continue
                 }
-                stage = "هوشمند AI: پروب خروجی نهایی (Muse/Claude/ChatGPT/Gemini)"
+                stage = "کانفیگ رایگان هوشمند: پروب خروجی نهایی (Muse/Claude/ChatGPT/Gemini)"
                 val verdict = FreeConfigNet.probeAi(port) { cancelled }
                 if (cancelled) { r.dispose(); return false }
                 if (!SmartAiPlan.shouldRotate(verdict)) {
@@ -475,11 +476,11 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                     return true
                 }
                 why = Err.note(Err.FreeNoneWorked,
-                    "هوشمند AI: خروجی ${SmartAiPlan.verdictFa(verdict)} بود؛ چرخش به پشتیبان بعدی")
+                    "کانفیگ رایگان هوشمند: خروجی ${SmartAiPlan.verdictFa(verdict)} بود؛ چرخش به پشتیبان بعدی")
                 stage = why
                 r.disposeAndWait(); xray = null
             }
-            if (!cancelled && why == null) why = Err.note(Err.FreeNoneWorked, "هوشمند AI: خروجی تمیز برای AI پیدا نشد")
+            if (!cancelled && why == null) why = Err.note(Err.FreeNoneWorked, "کانفیگ رایگان هوشمند: خروجی تمیز برای AI پیدا نشد")
             return false
         } catch (e: Exception) { why = Err.note(Err.RaceFailed, "$name: ${e.javaClass.simpleName} ${e.message ?: ""}".trim()); Log.w("RahVPN", "$name: $e"); return false }
     }
@@ -1023,7 +1024,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 val foreignLeft = pending.any { it.foreign }
                 // Windows RaceJudge.PrefersForeign: Auto and Direct-race wait for a foreign exit;
                 // an explicit single exit never waits (the user chose it)
-                if (c.foreign || !foreignLeft || !Plan.prefersForeign(mode, opts.directBranch)) winner = c
+                if (c.foreign || !foreignLeft || !Plan.prefersForeign(mode, opts.directBranch, opts.autoStyle)) winner = c
                 else if (fallback == null) {
                     fallback = c
                     val grace = Plan.foreignGraceSec(c.tookMs)

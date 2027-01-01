@@ -58,7 +58,7 @@ class BrowserPlanTest {
     }
 
     @Test fun onlyForeignDeterministicMethodsLock() {
-        for (m in listOf("warp", "masque", "psiphon", "tor", "fenix", "ghost", "windscribe", "proton", "free"))
+        for (m in listOf("warp", "masque", "psiphon", "tor", "fenix", "ghost", "windscribe", "proton", "free", "smartai"))
             assertTrue(m, BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x", m, "",
                 "0123456789abcdef0123456789abcdef", 1).first != null)
         for (m in listOf("direct", "outline", "hybrid", "auto", "foreign", "gool", "route64", "", null)) {
@@ -72,6 +72,8 @@ class BrowserPlanTest {
         assertTrue(BrowserPlan.methodOf("proton")!!.needsAccount)
         assertFalse(BrowserPlan.methodOf("tor")!!.needsAccount)
         assertFalse(BrowserPlan.methodOf("free")!!.needsAccount)
+        assertFalse(BrowserPlan.methodOf("smartai")!!.needsAccount)
+        assertEquals("کانفیگ رایگان هوشمند", BrowserPlan.methodOf("smartai")!!.title)
     }
 
     @Test fun profileValidationAndIdentityIsolation() {
@@ -155,7 +157,7 @@ class BrowserPlanTest {
                 "0123456789abcdef0123456789abcdef", 1)
             assertNull(m, p); assertTrue(m, why.isNotEmpty())
         }
-        for (m in listOf("psiphon", "fenix", "ghost", "windscribe", "proton", "free"))
+        for (m in listOf("psiphon", "fenix", "ghost", "windscribe", "proton", "free", "smartai"))
             assertTrue(m, BrowserPlan.tryCreate("a1b2c3d4e5f60718", "x", m, "DE",
                 "0123456789abcdef0123456789abcdef", 1).first != null)
         // خروجی Tor با loc=T1 فقط برای Tor اثبات خارجی است
@@ -362,6 +364,11 @@ class BrowserPlanTest {
         assertEquals(Spec.Kind.Tor, torSpec.kind)
         assertEquals("browser-b2c3d4e5f6071829-tor", torSpec.name)
         assertNull(Plan.browserSpec(tor, 10880)) // reserved engine port
+        val smart = BrowserPlan.tryCreate("c3d4e5f60718293a", "s", "smartai", "DE", "0123456789abcdef0123456789abcdef", 1767000000).first!!
+        val smartSpec = Plan.browserSpec(smart, 10941)!!
+        assertEquals(Spec.Kind.SmartAi, smartSpec.kind)
+        assertEquals("browser-c3d4e5f60718293a-smartai", smartSpec.name)
+        assertEquals("DE", smartSpec.region); assertEquals(10941, smartSpec.port)
         // ghost uplinks of a browser profile live on its own ports/names
         val ups = Plan.ghostUplinks(10931, "browser-x-up")
         assertEquals(listOf(10931, 10932, 10933, 10934), ups.map { it.port })

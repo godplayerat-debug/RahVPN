@@ -44,13 +44,13 @@ class MainActivity : Activity() {
         val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
         val MODES = arrayOf("خودکار — بهترین روش برای بیشتر مردم", "آی‌پی خارجی (NAT64 / سایفون)", "سریع (WireGuard)", "پایدار (MASQUE)", "سایفون (Psiphon)",
             "دوتونله (Gool)", "بدون سرور — مستقیم (ByeDPI)", "ترکیبی (Hybrid)",
-            "تور (Tor) — ناشناس‌تر، کندتر", "فایرفاکس (Firefox VPN)", "گوست (Ghostunnel)", "ویندسکرایب (Windscribe)", "پروتون (Proton VPN)", "سرور رایگان (کانفیگ)", "Veilora", "هوش مصنوعی — خروجی تمیز")
+            "تور (Tor) — ناشناس‌تر، کندتر", "فایرفاکس (Firefox VPN)", "گوست (Ghostunnel)", "ویندسکرایب (Windscribe)", "پروتون (Proton VPN)", "سرور رایگان (کانفیگ)", "Veilora", "کانفیگ رایگان هوشمند — خروجی تمیز")
         // MODES/CHIPS indices are Mode ordinals (saved mode); Veilora stays in the arrays but
         // Plan.visibleModes() hides its chip/settings row, SmartAi after it stays visible.
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
         val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "خارجی", Glyph.WireGuard to "سریع", Glyph.Masque to "پایدار", Glyph.Psiphon to "سایفون",
             Glyph.Gool to "دوتونله", Glyph.Direct to "بدون سرور", Glyph.Hybrid to "ترکیبی",
-            Glyph.Tor to "تور", Glyph.Fenix to "فایرفاکس", Glyph.Ghost to "گوست", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "رایگان", Glyph.Veilora to "Veilora", Glyph.SmartAi to "AI تمیز")
+            Glyph.Tor to "تور", Glyph.Fenix to "فایرفاکس", Glyph.Ghost to "گوست", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "رایگان", Glyph.Veilora to "Veilora", Glyph.SmartAi to "هوشمند")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
         const val HYBRID_NOTE = "ترکیبی: گوگل و یوتیوب از راه تمیز خودشان می‌روند؛ بقیهٔ سایت‌ها از سریع‌ترین راهی که جواب بدهد."
         /** کشورهای خروجی Psiphon (همان فهرست MainForm.cs)؛ کد خالی = خودکار */
@@ -335,6 +335,23 @@ class MainActivity : Activity() {
         }
         irRow = hintOfLastRow()
         row("کدام برنامه‌ها از تونل بروند؟", "جداسازی تونل: برنامه‌ها و سایت‌های مستقیم یا فقط‌تونلی") { openSplit() }
+        var prioRow: TextView? = null
+        row("اولویت در خودکار", Methods.find(SmartAiPlan.PRIORITIES, App.smartAiPriority(this)).title) {
+            val ids = SmartAiPlan.PRIORITIES.map { it.id }
+            val next = ids[(ids.indexOf(App.smartAiPriority(this)) + 1) % ids.size]
+            App.prefs(this).edit().putString(SmartAiPlan.PRIORITY_KEY, next).apply()
+            prioRow?.text = Methods.find(SmartAiPlan.PRIORITIES, next).title
+            State.log("اولویت در خودکار: " + Methods.find(SmartAiPlan.PRIORITIES, next).title + " (از اتصال بعدی)")
+        }
+        prioRow = hintOfLastRow()
+        var autoRow: TextView? = null
+        row("حالت خودکار", Methods.find(Plan.AUTO_STYLES, App.autoStyle(this)).title) {
+            val next = if (App.autoStyle(this) == Plan.AUTO_BEST) Plan.AUTO_CURRENT else Plan.AUTO_BEST
+            App.prefs(this).edit().putString(Plan.AUTO_STYLE_KEY, next).apply()
+            autoRow?.text = Methods.find(Plan.AUTO_STYLES, next).title
+            State.log("حالت خودکار: " + Methods.find(Plan.AUTO_STYLES, next).title + " (از اتصال بعدی)")
+        }
+        autoRow = hintOfLastRow()
 
         section("حساب روش‌ها")
         col.addView(tv("برای روش‌های حسابی، روی هر کدام بزنید تا ورود و تنظیماتش در خانه باز شود.",
@@ -852,7 +869,7 @@ class MainActivity : Activity() {
 
     /**
      * ردیف‌های هاب 0xRadikal کنار کشور کانفیگ رایگان (همان کلیدهای free.* ویندوز):
-     * فهرست، کشور، پروتکل، قالب و آینه. هوشمند AI فهرست/کشور ندارد (meta>google>secure>verified ثابت است).
+     * فهرست، کشور، پروتکل، قالب و آینه. کانفیگ رایگان هوشمند فهرست/کشور ندارد (meta>google>secure>verified ثابت است).
      */
     private fun freeHubRows(includeList: Boolean, includeCountry: Boolean) {
         if (includeList) optRow("منبع سرورها", FreeConfigPlan.LISTS,
@@ -876,9 +893,11 @@ class MainActivity : Activity() {
             savePref(FreeConfigPlan.KEY_MIRROR, id); updateMode() }
     }
 
-    // ───── بخش هوشمند AI: خروجی تمیز برای Muse و سرویس‌های AI ─────
+    // ───── بخش کانفیگ رایگان هوشمند: خروجی تمیز برای Muse و سرویس‌های AI ─────
     private fun smartAiSection() {
         infoRow("برای Muse و بقیهٔ هوش مصنوعی‌ها خروجی تمیز پیدا می‌کند و اگر یکی کپچا داد یا مسدود بود، خودش سراغ بعدی می‌رود. حساب لازم نیست؛ فقط «اتصال» را بزنید.", GREEN)
+        optRow("اولویت در خودکار", SmartAiPlan.PRIORITIES, App.smartAiPriority(this)) { id ->
+            savePref(SmartAiPlan.PRIORITY_KEY, id); updateMode() }
         freeHubRows(includeList = false, includeCountry = false)
     }
 

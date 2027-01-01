@@ -89,7 +89,9 @@ object Routes {
 }
 
 /** انتخاب‌های کاربر برای اتصال مستقیم و راه خروج دستی هر حالت (route: کلید بخش → شناسه، کلید کشور → کد کشور). */
-data class MethodOpts(val directBranch: String = "race", val directStrategy: String = "auto", val route: Map<String, String> = emptyMap()) {
+data class MethodOpts(val directBranch: String = "race", val directStrategy: String = "auto", val route: Map<String, String> = emptyMap(),
+                      val smartAiPriority: String = SmartAiPlan.PRIORITY_AI,
+                      val autoStyle: String = "current" /* Plan.AUTO_CURRENT */) {
     /** گزینهٔ یک بخش (پیش‌فرض: اولی = خودکار). */
     fun pick(key: String): String = when (key) { "direct.branch" -> directBranch
         else -> Routes.ALL.firstOrNull { it.key == key }?.let { s -> Methods.find(s.options, route[key]).id } ?: "auto" }
@@ -328,6 +330,8 @@ object Plan {
             "windscribe" -> wgSpec(WgConfigPlan.Source.Windscribe, port, "$n-windscribe")
             "proton" -> wgSpec(WgConfigPlan.Source.Proton, port, "$n-proton")
             "free" -> wgSpec(WgConfigPlan.Source.Free, port, "$n-free")
+            "smartai" -> Spec(Spec.Kind.SmartAi, "$n-smartai", "", port,
+                region = p.country.takeIf { it.length == 2 })   // کانفیگ رایگان هوشمند identity
             else -> null
         }
     }
@@ -349,8 +353,21 @@ object Plan {
      * race the pure (Iran-exit) branch won the instant it connected even with foreign branches still pending.
      * An explicit single exit (direct/psiphon/nat64/free/ghost) never waits: the user chose that exit.
      */
-    fun prefersForeign(m: Mode, directBranch: String?): Boolean =
-        m == Mode.Auto || (m == Mode.Direct && (directBranch.isNullOrEmpty() || directBranch == "race"))
+    /** «خودکار» دو گزینه دارد (auto.style): current پیش‌فرض (خروجی خارجی ترجیح دارد) و best
+     *  («بهترین واقعی، بدون تقلب»: اولین/بهترین اندازه‌گیری برنده است، حتی با خروجی ایران؛
+     *  هیچ صبر و ترجیحی برای خروجی خارجی نیست). فقط خودکار؛ رفع فیلتر رفتار فعلی را نگه می‌دارد. */
+    const val AUTO_STYLE_KEY = "auto.style"
+    const val AUTO_CURRENT = "current"; const val AUTO_BEST = "best"
+    val AUTO_STYLES = arrayOf(
+        Opt(AUTO_CURRENT, "خودکار فعلی (پیش‌فرض)", "خروجی خارجی ترجیح دارد، حتی اگر کمی کندتر باشد"),
+        Opt(AUTO_BEST, "بهترین واقعی، بدون تقلب", "بهترین روش اندازه‌گیری‌شده برنده است، حتی با خروجی ایران"))
+    fun normalizeAutoStyle(style: String?): String =
+        if ((style ?: "").trim().lowercase() == AUTO_BEST) AUTO_BEST else AUTO_CURRENT
+    fun trulyBest(style: String?): Boolean = normalizeAutoStyle(style) == AUTO_BEST
+
+    fun prefersForeign(m: Mode, directBranch: String?, autoStyle: String? = AUTO_CURRENT): Boolean =
+        (m == Mode.Auto && !trulyBest(autoStyle)) ||
+            (m == Mode.Direct && (directBranch.isNullOrEmpty() || directBranch == "race"))
 
     /** Windows BpbWarpScan.NetKey: per-network cache key from the uplink id (letters/digits/'-', max 64). */
     fun cfNetKey(uplinkId: String?): String =
@@ -543,12 +560,13 @@ object Plan {
             if (Mode.Fenix in configured) l.add(fenixSpec())
             if (Mode.Ghost in configured) l.add(ghostSpec().copy(delay = 10))
             if (VeiloraFeature.ENABLED && Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))
-            // کانفیگ رایگان حساب/واردکردن نمی‌خواهد و خودش از فهرست کشور می‌گیرد؛ همیشه در خودکار هست،
-            // ولی با تأخیر تا دریافت/اسکنش به روش‌های سریع (NAT64) فشار نیاورد
-            l.add(wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free").copy(delay = 12))
-            // «هوشمند AI» هم مثل کانفیگ رایگان حساب نمی‌خواهد و همیشه در خودکار/خارجی هست؛
-            // موج دیرتر تا دریافت فهرست‌های meta/google به روش‌های سریع و کانفیگ رایگان فشار نیاورد
-            l.add(smartAiSpec().copy(delay = 16))
+            // اولویت دستی (smartai.priority): پیش‌فرض «ai» یعنی کانفیگ رایگان هوشمند بی‌تأخیر شروع می‌شود
+            // (مزیت هوش مصنوعی) و کانفیگ رایگان موج +۱۲ می‌ماند؛ «free» شروع زودتر را به کانفیگ رایگان
+            // می‌دهد و هوشمند به موج +۱۶ برمی‌گردد؛ «none» بدون مزیت: هر دو موج خودشان را نگه می‌دارند.
+            val prio = SmartAiPlan.normalizePriority(o.smartAiPriority)
+            l.add(wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free")
+                .copy(delay = if (prio == SmartAiPlan.PRIORITY_FREE) 0 else 12))
+            l.add(smartAiSpec().copy(delay = if (prio == SmartAiPlan.PRIORITY_AI) 0 else 16))
         }
         return l
     }

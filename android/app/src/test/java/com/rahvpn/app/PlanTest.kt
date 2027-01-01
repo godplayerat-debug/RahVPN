@@ -143,6 +143,14 @@ class PlanTest {
         for (id in listOf("direct", "psiphon", "nat64", "free", "ghost"))
             assertFalse(Plan.prefersForeign(Mode.Direct, id))
         assertFalse(Plan.prefersForeign(Mode.Foreign, "race"))
+        // auto style: default current; best = truly best, no foreign wait in Auto (Direct race unchanged)
+        assertEquals("current", Plan.normalizeAutoStyle(null))
+        assertEquals("current", Plan.normalizeAutoStyle("banana"))
+        assertTrue(Plan.trulyBest(" BEST "))
+        assertFalse(Plan.prefersForeign(Mode.Auto, "race", "best"))
+        assertTrue(Plan.prefersForeign(Mode.Auto, "race", "current"))
+        assertTrue(Plan.prefersForeign(Mode.Direct, "race", "best"))
+        assertEquals(listOf("current", "best"), Plan.AUTO_STYLES.map { it.id })
         assertFalse(Plan.prefersForeign(Mode.Hybrid, "race"))
         // cf-cache: Windows BpbWarpScan.NetKey sanitising, default when unknown
         assertEquals("wlan0", Plan.cfNetKey("wlan0"))
@@ -156,7 +164,7 @@ class PlanTest {
         val src = (java.io.File("src/main/java/com/rahvpn/app/Engines.kt").takeIf { it.exists() }
             ?: java.io.File("app/src/main/java/com/rahvpn/app/Engines.kt")).readText()
         assertTrue(src.contains("if (spec.pure) listOf(\"-cf-cache\", Plan.cfCacheFile(id, NetWatch.uplinkId(ctx)))"))
-        assertTrue(src.contains("!Plan.prefersForeign(mode, opts.directBranch)"))
+        assertTrue(src.contains("!Plan.prefersForeign(mode, opts.directBranch, opts.autoStyle)"))
         assertFalse(src.contains("mode != Mode.Auto) winner = c"))
     }
 
@@ -357,7 +365,7 @@ class PlanTest {
         val plain = names(Mode.Auto, v6 = true)
         assertFalse(plain.any { it in listOf("fenix", "ghost", "tor", "windscribe", "proton", "veilora") })
         assertTrue("free" in plain)
-        assertTrue("smartai" in plain)   // هوشمند AI مثل کانفیگ رایگان همیشه در خودکار هست
+        assertTrue("smartai" in plain)   // کانفیگ رایگان هوشمند مثل کانفیگ رایگان همیشه در خودکار هست
         assertTrue("free" in names(Mode.Foreign, v6 = true))
         assertTrue("smartai" in names(Mode.Foreign, v6 = true))
         val cfg = setOf(Mode.Fenix, Mode.Ghost, Mode.FreeConfig, Mode.Windscribe, Mode.Tor, Mode.Veilora)
@@ -435,9 +443,15 @@ class PlanTest {
         assertEquals(5, auto["masque-h3"]!!.delay)
         assertEquals(8, auto["warp-psiphon"]!!.delay); assertEquals(8, auto["wg-psiphon"]!!.delay)
         assertEquals(6, auto["direct-psiphon"]!!.delay)
-        assertEquals(10, auto["ghost"]!!.delay); assertEquals(12, auto["free"]!!.delay); assertEquals(16, auto["smartai"]!!.delay)
+        // manual priority default ai: smartai head start (0), free keeps +12
+        assertEquals(10, auto["ghost"]!!.delay); assertEquals(12, auto["free"]!!.delay); assertEquals(0, auto["smartai"]!!.delay)
         val fo = Plan.specs(Mode.Foreign, true, null).associateBy { it.name }
-        assertEquals(0, fo["wg-nat64-fi"]!!.delay); assertEquals(8, fo["warp-psiphon"]!!.delay); assertEquals(12, fo["free"]!!.delay); assertEquals(16, fo["smartai"]!!.delay)
+        assertEquals(0, fo["wg-nat64-fi"]!!.delay); assertEquals(8, fo["warp-psiphon"]!!.delay); assertEquals(12, fo["free"]!!.delay); assertEquals(0, fo["smartai"]!!.delay)
+        // priority=free: free head start, smartai back to +16; priority=none: no advantage, both waves
+        val pf = Plan.specs(Mode.Auto, true, null, MethodOpts(smartAiPriority = "free")).associateBy { it.name }
+        assertEquals(0, pf["free"]!!.delay); assertEquals(16, pf["smartai"]!!.delay)
+        val pn = Plan.specs(Mode.Auto, true, null, MethodOpts(smartAiPriority = "none")).associateBy { it.name }
+        assertEquals(12, pn["free"]!!.delay); assertEquals(16, pn["smartai"]!!.delay)
         // حالت‌های صریح: هیچ تأخیری جز masque-h3 (+۵) و پشتیبان‌های WG مسیر NAT64 ماسک (+۱۵)
         for (m in listOf(Mode.Psiphon, Mode.Direct, Mode.Gool, Mode.Tor, Mode.Ghost, Mode.FreeConfig, Mode.SmartAi))
             for (sp in Plan.specs(m, true, null)) assertEquals("${m}/${sp.name}", 0, sp.delay)

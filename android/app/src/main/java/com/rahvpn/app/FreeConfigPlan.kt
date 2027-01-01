@@ -266,7 +266,7 @@ object FreeConfigPlan {
     }
 
     /**
-     * منابع «هوشمند AI» به ترتیب اولویت meta > google > secure > verified (فایل پروتکل جدا
+     * منابع «کانفیگ رایگان هوشمند» به ترتیب اولویت meta > google > secure > verified (فایل پروتکل جدا
      * اضافه نمی‌شود تا چرخش اول داخل فهرست‌های AI بماند؛ پروتکل فقط روی لینک‌ها فیلتر می‌شود).
      */
     fun smartAiSources(format: String?, mirror: String?): List<HubSource> =
@@ -309,7 +309,7 @@ object FreeConfigPlan {
     }
 
     /**
-     * نمونه‌برداری وزنی بین منابع (هوشمند AI: meta > google > secure > verified):
+     * نمونه‌برداری وزنی بین منابع (کانفیگ رایگان هوشمند: meta > google > secure > verified):
      * هر دور از هر منبع به اندازهٔ وزنش برداشته می‌شود؛ حذف تکراری کلید+host:port بین منابع.
      */
     fun weightedInterleave(lists: List<List<Link>>, weights: List<Int>, cap: Int = POOL_CAP): List<Link> {

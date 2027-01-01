@@ -140,7 +140,7 @@ $mutants = [ordered]@{
   'ci-no-licence' = @('yml', "'Free-v2ray-Configs.LICENSE-MIT.txt','Free-v2ray-Configs.NOTICE.md') {", ") {")
   'ci-no-xray-test' = @('yml', '"XRAY REJECTED FREE $($c.Name)"', '"XRAY REJECTED $($c.Name)"')
   'ci-zip-without-free' = @('yml', 'unit-stab, unit-free, unit-fenixtor]   # the universal', 'unit-stab, unit-fenixtor]   # the universal')
-  # hub settings + هوشمند AI
+  # hub settings + کانفیگ رایگان هوشمند
   'hub-meta-path-wrong' = @('fc', 'return l + "/" + (HubFormat(format) == "base64" ? "configs_base64.txt" : "configs.txt");', 'return l + "/configs.txt";')
   'hub-mirror-ignored' = @('fc', 'return HubMirror(mirror) == "raw" ? new[] { raw } : HubMirror(mirror) == "jsdelivr" ? js : new[] { raw }.Concat(js).ToArray();', 'return new[] { raw }.Concat(js).ToArray();')
   'hub-protocol-filter-off' = @('fc', 'return (links ?? Enumerable.Empty<Link>()).Where(l => l != null && l.Proto == p).ToList();', 'return (links ?? Enumerable.Empty<Link>()).ToList();')
@@ -152,12 +152,17 @@ $mutants = [ordered]@{
   'smartai-weights-equal' = @('smart', 'internal static readonly int[] AiWeights = { 4, 3, 2, 1 };', 'internal static readonly int[] AiWeights = { 1, 1, 1, 1 };')
   'smartai-source-bonus-flat' = @('smart', '"meta" => 400,', '"meta" => 75,')
   'smartai-classify-geo-ok' = @('smart', 'return AiClass.Geo;', 'return AiClass.Ok;')
-  'smartai-failover-fallback-first' = @('smart', '.OrderBy(x => IsAiSource(x.c.Source) ? 0 : 1)', '.OrderBy(x => IsAiSource(x.c.Source) ? 1 : 0)')
+  'smartai-failover-fallback-first' = @('smart', '.OrderBy(x => NormalizePriority(priority) != PriorityNone && IsAiSource(x.c.Source) ? 0 : 1)', '.OrderBy(x => NormalizePriority(priority) != PriorityNone && IsAiSource(x.c.Source) ? 1 : 0)')
+  'smartai-priority-default-none' = @('smart', '_ => PriorityAi,', '_ => PriorityNone,')
+  'smartai-priority-none-keeps-bonus' = @('smart', '=> NormalizePriority(priority) == PriorityNone ? 0 : source switch', '=> source switch')
+  'smartai-priority-not-saved' = @('methods', '.Append(SmartAiPlan.PriorityKey + "=" + SmartAiPlan.NormalizePriority(SmartAiPriority))', '.Append("smartai.priority=ai")')
+  'auto-style-not-saved' = @('methods', '.Append(AutoStyle.Key + "=" + AutoStyle.Normalize(AutoStylePick))', '.Append("auto.style=current")')
   'smartai-score-ignores-ai' = @('smart', 'AiClass.Ok => 1000,', 'AiClass.Ok => 0,')
-  'smartai-not-in-auto' = @('judge', 'l.Add(("smartai", 14)); // «هوشمند AI» (clean IP for AI; meta/google first)', '')
+  'smartai-not-in-auto' = @('judge', 'l.Add(("smartai", priority == "free" || priority == "none" ? 14 : 0)); // «کانفیگ رایگان هوشمند» (clean IP for AI; meta/google first)', '')
+  'smartai-priority-ignored-in-auto' = @('judge', 'l.Add(("smartai", priority == "free" || priority == "none" ? 14 : 0));', 'l.Add(("smartai", 14));')
   'eng-smartai-no-probe' = @('eng', 'var (status, body, ms) = await RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct);', 'var (status, body, ms) = (200, "", 0);')
   'eng-smartai-no-rotate' = @('eng', 'if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)', 'if (false && SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)')
-  'ui-smartai-no-chip' = @('mf', '("هوشمند AI", 14) };', '};')
+  'ui-smartai-no-chip' = @('mf', '("کانفیگ رایگان هوشمند", 14) };', '};')
 }
 $proj = 'tools/freetest/freetest.csproj'
 $cfg = 'NuGet.Config'

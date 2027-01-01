@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** «هوشمند AI»: اولویت meta > google > secure > verified، حکم پروب AI و امتیاز/چرخش. */
+/** «کانفیگ رایگان هوشمند»: اولویت meta > google > secure > verified، حکم پروب AI و امتیاز/چرخش. */
 class SmartAiPlanTest {
 
     @Test fun sourcePriorityMetaGoogleSecureVerified() {
@@ -19,6 +19,26 @@ class SmartAiPlanTest {
         assertEquals(0, SmartAiPlan.sourceRank("meta"))
         assertTrue(SmartAiPlan.sourceRank("all") > SmartAiPlan.sourceRank("verified"))  // non-AI last
         assertEquals("muse", SmartAiPlan.PROBES[0].first)   // Muse probed first
+    }
+
+    @Test fun manualPriorityDefaultAiOptionalNoneRemovesAdvantage() {
+        assertEquals("ai", SmartAiPlan.normalizePriority(null))
+        assertEquals("ai", SmartAiPlan.normalizePriority("banana"))
+        assertEquals("free", SmartAiPlan.normalizePriority(" FREE "))
+        assertEquals("none", SmartAiPlan.normalizePriority("none"))
+        assertTrue(SmartAiPlan.aiAdvantage("ai"))
+        assertFalse(SmartAiPlan.aiAdvantage("free")); assertFalse(SmartAiPlan.aiAdvantage("none"))
+        assertEquals(listOf("ai", "free", "none"), SmartAiPlan.PRIORITIES.map { it.id })
+        // none: equal sampling + no source bonus in the final score
+        for (src in SmartAiPlan.SOURCES) {
+            assertEquals(1, SmartAiPlan.weightOf(src, "none"))
+            assertEquals(0.0, SmartAiPlan.bonusOf(src, "none"), 0.0)
+        }
+        assertEquals(
+            SmartAiPlan.score(1000.0, "meta", SmartAiPlan.Verdict.Unknown, "DE", "none"),
+            SmartAiPlan.score(1000.0, "verified", SmartAiPlan.Verdict.Unknown, "DE", "none"), 0.0)
+        assertTrue(SmartAiPlan.score(1000.0, "meta", SmartAiPlan.Verdict.Unknown, "DE") <
+            SmartAiPlan.score(1000.0, "verified", SmartAiPlan.Verdict.Unknown, "DE"))
     }
 
     @Test fun classifyProbeMarkers() {

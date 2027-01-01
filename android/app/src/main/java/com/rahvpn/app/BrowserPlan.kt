@@ -119,6 +119,7 @@ object BrowserPlan {
         BrowserMethod("windscribe", "ویندسکرایب (Windscribe)", true),
         BrowserMethod("proton", "پروتون (Proton VPN)", true),
         BrowserMethod("free", "سرور رایگان (کانفیگ)", false),
+        BrowserMethod("smartai", "کانفیگ رایگان هوشمند", false), // خروجی تمیز برای AI؛ حساب نمی‌خواهد
     )
 
     /** چرا یک شناسه هرگز قفل نمی‌شود (خروجی ایران/مستقیم، تقسیم مسیر، یا روش ثابت نبودن). */
@@ -133,7 +134,7 @@ object BrowserPlan {
     /** روش‌هایی که کشور خروجشان هنگام ساخت انتخاب و بعد هر بار اثبات می‌شود. WARP/MASQUE کشور نمی‌گیرند
      *  (کلادفلر انتخاب می‌کند، برای ایران اغلب IR — دروازه آن‌وقت رد می‌کند) و خروجی Tor چرخان است (loc=T1). */
     fun countryLockable(method: String?) =
-        (method ?: "").trim().lowercase() in setOf("psiphon", "fenix", "ghost", "windscribe", "proton", "free")
+        (method ?: "").trim().lowercase() in setOf("psiphon", "fenix", "ghost", "windscribe", "proton", "free", "smartai")
 
     fun methodOf(method: String?): BrowserMethod? =
         METHODS.firstOrNull { it.id == (method ?: "").trim().lowercase() }

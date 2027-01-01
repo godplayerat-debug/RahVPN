@@ -38,8 +38,10 @@ internal static class FreeConfigScan
 	internal sealed class PickOptions
 	{
 		internal FreeConfig.HubSettings Hub = FreeConfig.Hub(null, null, null, null);
-		/// <summary>«هوشمند AI»: ignore free.list; meta &gt; google &gt; secure &gt; verified, clean-IP ranking (SmartAiPlan).</summary>
+		/// <summary>«کانفیگ رایگان هوشمند»: ignore free.list; meta &gt; google &gt; secure &gt; verified, clean-IP ranking (SmartAiPlan).</summary>
 		internal bool SmartAi;
+		/// <summary>Manual priority of this pick (smartai.priority; none = equal sampling, no source bonus).</summary>
+		internal string Priority = SmartAiPlan.PriorityAi;
 	}
 
 	internal sealed class Outcome
@@ -140,6 +142,7 @@ internal static class FreeConfigScan
 		string cc = FreeConfig.Country(country);
 		var hub = opt?.Hub ?? FreeConfig.Hub(null, null, null, null);
 		bool smart = opt?.SmartAi == true;
+		string priority = SmartAiPlan.NormalizePriority(opt?.Priority);
 		if (!hub.ProtocolSupported)
 		{
 			string note = FreeConfig.ProtocolNote(hub.Protocol);
@@ -165,7 +168,7 @@ internal static class FreeConfigScan
 			var protoTask = ProtoTask();
 			var fetchedAi = await aiTask.ConfigureAwait(false);
 			var per = fetchedAi.Select((f, i) => Prep(f.Text, SmartAiPlan.AiLists[i], true)).ToList();
-			var weights = SmartAiPlan.AiWeights.ToList();
+			var weights = SmartAiPlan.AiLists.Select(id => SmartAiPlan.SourceWeight(id, priority)).ToList(); // priority=none: equal
 			srcs.AddRange(fetchedAi.Select(f => f.Source));
 			if (protoTask != null)
 			{
@@ -173,6 +176,7 @@ internal static class FreeConfigScan
 				per.Add(Prep(proto.Text, "protocol", true)); weights.Add(1); srcs.Add(proto.Source);
 			}
 			// dra: the site's AI configs first — weighted sampling meta 4 : google 3 : secure 2 : verified 1
+			// (manual priority=none removes that advantage: equal sampling)
 			links = FreeConfig.MergeWeightedLists(per, weights, int.MaxValue);
 			listCount = per.Count;
 		}
@@ -224,7 +228,7 @@ internal static class FreeConfigScan
 		o.Parsed = links.Count;
 		string src = string.Join("، ", srcs.Where(s => s != null).Distinct().Select(s => s == "net" ? "اینترنت" : s == "cache" ? "حافظه (تازه)" : "حافظهٔ قدیمی (دریافت نشد)"));
 		o.Lines.Add(smart
-			? $"هوشمند AI (meta > google > secure > verified • {hub.Describe()} • کشور {FreeConfig.Title(cc)}): {links.Count} کانفیگ از {listCount} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه"
+			? $"کانفیگ رایگان هوشمند (meta > google > secure > verified • {hub.Describe()} • کشور {FreeConfig.Title(cc)}): {links.Count} کانفیگ از {listCount} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه"
 			: $"کانفیگ رایگان ({FreeConfig.Title(cc)} • {hub.Describe()}): {links.Count} کانفیگ از {listCount} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
 		if (links.Count == 0) { o.Why = Why(FreeConfig.FreeNoList, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o; }
 		// previously working first, then the sampled order; pool capped
@@ -322,7 +326,7 @@ internal static class FreeConfigScan
 			// ── stage 3: 256 KB download on the top few (SmartAi: top by preliminary clean-IP score, so a meta/google
 			// candidate is measured even when a verified one answered faster) ──
 			int Prelim(int i) => SmartAiPlan.CleanScore(order[i].Source, res2[i].Loc, order[i].Proto, res2[i].Ms,
-				FreeConfig.Bonus(hist, order[i].Key, now), SmartAiPlan.AiClass.Unknown);
+				FreeConfig.Bonus(hist, order[i].Key, now), SmartAiPlan.AiClass.Unknown, 0, priority);
 			var top = (smart ? ok.OrderByDescending(Prelim) : ok.OrderBy(i => res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now)))
 				.Take(b.Stage3Count).ToList();
 			int s3ms = Math.Max(1000, b.TotalMs - (int)clock.ElapsedMilliseconds);
@@ -348,14 +352,14 @@ internal static class FreeConfigScan
 					Link = order[i], Loc = res2[i].Loc,
 					Score = SmartAiPlan.CleanScore(order[i].Source, res2[i].Loc, order[i].Proto, res2[i].Ms,
 						FreeConfig.Bonus(hist, order[i].Key, now), SmartAiPlan.AiClass.Unknown,
-						dl.TryGetValue(i, out var dd) ? Math.Max(0, FreeConfig.Score(0, dd.Bytes, dd.Ms, 0)) : 7000),
+						dl.TryGetValue(i, out var dd) ? Math.Max(0, FreeConfig.Score(0, dd.Bytes, dd.Ms, 0)) : 7000, priority),
 				}).ToList();
-				var fo = SmartAiPlan.FailoverOrder(cands);
+				var fo = SmartAiPlan.FailoverOrder(cands, priority);
 				o.Ranked = fo.Select(c => c.Link).ToList();
 				o.RankedLocs = fo.Select(c => c.Loc).ToList();
 				o.RankedScores = fo.Select(c => c.Score).ToList();
 				o.ExitLoc = fo[0].Loc;
-				o.Lines.Add("هوشمند AI: " + SmartAiPlan.Reason(fo[0].Source, fo[0].Loc, fo[0].Link.Proto, fo[0].Score, SmartAiPlan.AiClass.Unknown)
+				o.Lines.Add("کانفیگ رایگان هوشمند: " + SmartAiPlan.Reason(fo[0].Source, fo[0].Loc, fo[0].Link.Proto, fo[0].Score, SmartAiPlan.AiClass.Unknown)
 					+ $"؛ ترتیب جایگزینی: {string.Join("، ", fo.Take(SmartAiPlan.MaxAttempts).Select(c => c.Source + "/" + c.Loc))}");
 			}
 			else

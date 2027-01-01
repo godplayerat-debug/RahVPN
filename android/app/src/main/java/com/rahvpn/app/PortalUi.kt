@@ -75,7 +75,7 @@ object PortalPlan {
         12 -> 0xFF059669.toInt()  // Proton: سبز تیره
         13 -> 0xFFFDE68A.toInt()  // کانفیگ رایگان: کرم طلایی
         14 -> 0xFFFB7185.toInt()  // Veilora: رز
-        else -> 0xFF6EE7B7.toInt() // هوشمند AI: سبز نعنایی روشن
+        else -> 0xFF6EE7B7.toInt() // کانفیگ رایگان هوشمند: سبز نعنایی روشن
     }
 
     /** جای ذرهٔ [seed] به‌صورت کسر ۰..۱ از صحنه (قطعی، بدون Random تا هر فریم نلرزد). */

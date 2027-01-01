@@ -121,7 +121,7 @@ internal sealed class MainForm : Form
 	const string Telegram = "https://t.me/rahvpnconnect";
 	static readonly string[] AllModeNames = { "خودکار (پیشنهادی)", "خروجی خارجی", "WireGuard (سریع)", "MASQUE (پایدار)", "Psiphon",
 		"رفع فیلتر", "ترکیبی (گوگل جدا)",
-		"کانفیگ رایگان", "Tor", "VPN فایرفاکس", "Ghostunnel", "Windscribe", "Proton VPN", "Veilora", "هوشمند AI" }; // beginner names; technical detail lives in each method's settings/description // Outline removed: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14 (Mode.cs, SavedMode migration)
+		"کانفیگ رایگان", "Tor", "VPN فایرفاکس", "Ghostunnel", "Windscribe", "Proton VPN", "Veilora", "کانفیگ رایگان هوشمند" }; // beginner names; technical detail lives in each method's settings/description // Outline removed: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14 (Mode.cs, SavedMode migration)
 	/// <summary>Mode names by Mode value (index = Mode). The combo holding them is hidden (chips/planets are the UI and
 	/// Veilora has neither while deferred); filtering Veilora out here would shift SmartAi (14) onto Veilora's index.</summary>
 	static readonly string[] ModeNames = AllModeNames;
@@ -142,8 +142,8 @@ internal sealed class MainForm : Form
 	// 0.12.0-free-configs: «کانفیگ رایگان» country row (only in Mode.Free; methods.txt free.country)
 	readonly Label freeLbl, freeDesc; readonly ComboBox freeCombo; bool freeShown;
 	// hub rows next to it (Mode.Free + Mode.SmartAi): free.list / free.protocol / free.format / free.mirror
-	readonly Label freeListLbl, freeListDesc, freeProtoLbl, freeProtoDesc, freeFmtLbl, freeFmtDesc, freeMirrorLbl, freeMirrorDesc;
-	readonly ComboBox freeListCombo, freeProtoCombo, freeFmtCombo, freeMirrorCombo;
+	readonly Label freeListLbl, freeListDesc, freeProtoLbl, freeProtoDesc, freeFmtLbl, freeFmtDesc, freeMirrorLbl, freeMirrorDesc, prioLbl, prioDesc;
+	readonly ComboBox freeListCombo, freeProtoCombo, freeFmtCombo, freeMirrorCombo, prioCombo;
 	// 0.13.0-tor: «پل Tor» row (+ manual bridges box); 0.13.0-fenix: Mozilla sign-in row («VPN فایرفاکس»)
 	readonly Label torLbl, torDesc, torBrLbl, fxLbl, fxDesc, fxCountryLbl, fxCountryDesc, fxAcctLbl, fxBtnLbl, ghLbl, ghDesc, ghCountryLbl, ghCountryDesc, ghTransportLbl, ghTransportDesc, ghQuotaLbl; readonly ComboBox torCombo, fxCountry, fxAcct, ghCountry, ghTransport; readonly TextBox torBridges; readonly Button fxLogin, fxQuota, fxRemove, ghLogin, ghQuota; bool torShown, torBrShown, fxShown, ghShown, fxCountriesLoaded, ghCountriesLoaded, fxQuotaBusy; DateTime fxCountriesAt;
 	// batch 2 + item 2: Windscribe / Proton VPN rows (one set, texts of the chosen source): exit country, official site (config captured automatically), config status + delete all — NO manual import row
@@ -216,7 +216,8 @@ internal sealed class MainForm : Form
 	CancellationTokenSource flowCts; int flowGen, connGen; string connUplink;
 	bool irDirect = true;
 	// نگهبان اتصال
-	bool wantConnected, probing, dropNoted, recovering; int deadProbes, okTicks; // speed S2: MeasurePing every 4th ok tick DateTime connectedAt; DateTime probingSince;
+	bool wantConnected, probing, dropNoted, recovering; int deadProbes, okTicks; // speed S2: MeasurePing every 4th ok tick
+	DateTime connectedAt; DateTime probingSince;
 	int holdFailures; // field1 escalation: stage-1 restart failures in this outage (stage 2 = fresh race under blocker)
 	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
 	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
@@ -329,6 +330,18 @@ internal sealed class MainForm : Form
 		kindMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)kindMenu.DropDown).ShowImageMargin = false;
 		kindMenu.DropDown.Renderer = new DarkRenderer();
 		kindMenu.DropDownOpening += (s, e) => { foreach (var it in kindItems) it.Checked = (bool)it.Tag == Methods.FullScan; };
+		// manual priority (smartai.priority): default AI advantage, user can give it to Free or turn it off
+		var prioMenu = new ToolStripMenuItem("اولویت در خودکار") { ToolTipText = "پیش‌فرض: کانفیگ رایگان هوشمند زودتر شروع می‌شود و فهرست‌های AI اول‌اند؛ اختیاری است" };
+		foreach (var o in Methods.SmartAiPriorities) { var it = new ToolStripMenuItem(o.Title + " — " + o.Hint) { Tag = o.Id }; it.Click += (s2, e2) => { Methods.SmartAiPriority = (string)((ToolStripMenuItem)s2).Tag; Methods.Save(); Log("اولویت در خودکار: " + Methods.Find(Methods.SmartAiPriorities, Methods.SmartAiPriority).Title + " (از اتصال بعدی)"); LoadRoutes(); }; prioMenu.DropDownItems.Add(it); }
+		prioMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)prioMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)prioMenu.DropDown).ShowImageMargin = false;
+		prioMenu.DropDown.Renderer = new DarkRenderer();
+		prioMenu.DropDownOpening += (s2, e2) => { foreach (ToolStripMenuItem it in prioMenu.DropDownItems) it.Checked = (string)it.Tag == Methods.SmartAiPriority; };
+		// auto style (auto.style): current foreign preference, or truly best with no cheating
+		var autoMenu = new ToolStripMenuItem("حالت خودکار") { ToolTipText = "خودکار فعلی خروجی خارجی را ترجیح می‌دهد؛ بهترین واقعی بدون تقلب فقط اندازه‌گیری را ملاک می‌گیرد" };
+		foreach (var o in Methods.AutoStyles) { var it = new ToolStripMenuItem(o.Title + " — " + o.Hint) { Tag = o.Id }; it.Click += (s2, e2) => { Methods.AutoStylePick = (string)((ToolStripMenuItem)s2).Tag; Methods.Save(); Log("حالت خودکار: " + Methods.Find(Methods.AutoStyles, Methods.AutoStylePick).Title + " (از اتصال بعدی)"); }; autoMenu.DropDownItems.Add(it); }
+		autoMenu.DropDown.RightToLeft = RightToLeft.Yes; ((ToolStripDropDownMenu)autoMenu.DropDown).ShowCheckMargin = true; ((ToolStripDropDownMenu)autoMenu.DropDown).ShowImageMargin = false;
+		autoMenu.DropDown.Renderer = new DarkRenderer();
+		autoMenu.DropDownOpening += (s2, e2) => { foreach (ToolStripMenuItem it in autoMenu.DropDownItems) it.Checked = (string)it.Tag == Methods.AutoStylePick; };
 		var motion = new ToolStripMenuItem("حرکت کمتر سیاره‌ها") { CheckOnClick = true, Checked = OrbitPrefs.ReduceMotion, ToolTipText = "مصرف کمتر پردازنده و باتری" };
 		motion.CheckedChanged += (s, e) => { OrbitPrefs.ReduceMotion = motion.Checked; OrbitPrefs.Save(); if (orbit != null) { orbit.ReduceMotion = motion.Checked; orbit.Retime(); } };
 		var classic = new ToolStripMenuItem("نمای ساده (پنجرهٔ کوچک)") { CheckOnClick = true, Checked = OrbitPrefs.Classic };
@@ -379,7 +392,7 @@ internal sealed class MainForm : Form
 		}
 		var aboutItem = new ToolStripMenuItem("دربارهٔ راه — نسخهٔ " + Version);
 		aboutItem.Click += (s, e) => { try { System.Diagnostics.Process.Start(Telegram); } catch { try { Clipboard.SetText(Telegram); } catch { } } };
-		var connGroup = Group("اتصال", irItem, split, new ToolStripSeparator(), kindMenu, scanTime, waitTime);
+		var connGroup = Group("اتصال", irItem, split, new ToolStripSeparator(), kindMenu, scanTime, waitTime, prioMenu, autoMenu);
 		var lookGroup = Group("ظاهر", look, motion, classic);
 		var reportGroup = Group("گزارش و ترمیم", copy, logs, new ToolStripSeparator(), fix);
 		settingsMenu.Items.AddRange(new ToolStripItem[] { connGroup, browsers, stab, lookGroup, reportGroup, new ToolStripSeparator(), aboutItem });
@@ -439,7 +452,7 @@ internal sealed class MainForm : Form
 		// v0.11.0: تراشهٔ «رفع فیلتر» (ByeDPI)؛ v0.12.0: «ترکیبی»
 		// 0.12.0-free-configs: «رایگان» (کانفیگ رایگان) is a ninth chip — first row five, second row four (same height, no new row)
 		// 0.12.0-free-route (owner's request 2026-12-22): the chip reads «کانفیگ رایگان» (the mode's own name) and moves to the wider second row
-		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("رفع فیلتر", 5), ("ترکیبی", 6), ("خروجی خارجی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13), ("هوشمند AI", 14) }; // Outline removed (no chip); rows 5 / 4 / 5 (Veilora hidden)
+		var chipDefs = new (string T, int M)[] { ("خودکار", 0), ("WireGuard", 2), ("MASQUE", 3), ("Psiphon", 4), ("کانفیگ رایگان", 7), ("رفع فیلتر", 5), ("ترکیبی", 6), ("خروجی خارجی", 1), ("Tor", 8), ("VPN فایرفاکس", 9), ("Ghostunnel", 10), ("Windscribe", 11), ("Proton", 12), ("Veilora", 13), ("کانفیگ رایگان هوشمند", 14) }; // Outline removed (no chip); rows 5 / 4 / 5 (Veilora hidden)
 		if (!VeiloraFeature.Enabled) chipDefs = chipDefs.Where(d => d.M != (int)Mode.Veilora).ToArray(); // Veilora deferred: no chip
 		chips = new Chip[chipDefs.Length];
 		int c4 = (W - 36 - 24) / 4, c5 = (W - 36 - 32) / 5;
@@ -497,6 +510,8 @@ internal sealed class MainForm : Form
 		freeFmtCombo.SelectedIndexChanged += (s, e) => FreeHubChanged("format");
 		freeMirrorLbl = OL("راه دریافت"); freeMirrorCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.FreeMirrors); freeMirrorDesc = OD();
 		freeMirrorCombo.SelectedIndexChanged += (s, e) => FreeHubChanged("mirror");
+		prioLbl = OL("اولویت در خودکار"); prioCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), Methods.SmartAiPriorities); prioDesc = OD();
+		prioCombo.SelectedIndexChanged += (s, e) => PriorityChanged();
 		torLbl = OL("روش Tor"); torCombo = OptCombo(new Rectangle(cx, 0, cw2, 30), TorPlan.Transports); torDesc = OD();
 		torCombo.SelectedIndexChanged += (s, e) => TorChanged();
 		torBrLbl = OL("پل دستی");
@@ -713,7 +728,7 @@ internal sealed class MainForm : Form
 		info.ForeColor = Theme.Dim; modeLbl.ForeColor = Theme.Dim;
 		gear.BackColor = Theme.Bg; gear.ForeColor = Theme.Dim; gear.FlatAppearance.MouseOverBackColor = Theme.Surface2; gear.FlatAppearance.MouseDownBackColor = Theme.Line;
 		statsCard.BackColor = Theme.Surface; infoCard.BackColor = Theme.Surface;
-		foreach (var c in new[] { mode, region, optBranch, optStrat }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo, freeListCombo, freeProtoCombo, freeFmtCombo, freeMirrorCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
+		foreach (var c in new[] { mode, region, optBranch, optStrat }.Concat(rt ?? new ComboBox[0]).Concat(rg ?? new ComboBox[0]).Concat(freeCombo != null ? new[] { freeCombo, freeListCombo, freeProtoCombo, freeFmtCombo, freeMirrorCombo, prioCombo } : new ComboBox[0])) { c.BackColor = Theme.Surface; c.ForeColor = Theme.Fg; c.Invalidate(); }
 		foreach (var l in new[] { optBranchLbl, optStratLbl, optBranchDesc, optStratDesc, freeLbl, freeDesc, freeListLbl, freeListDesc, freeProtoLbl, freeProtoDesc, freeFmtLbl, freeFmtDesc, freeMirrorLbl, freeMirrorDesc }) if (l != null) l.ForeColor = Theme.Dim;
 		details.LinkColor = Theme.Dim; details.ActiveLinkColor = Theme.Fg;
 		logBox.BackColor = Theme.Surface; logBox.ForeColor = Theme.Dim;
@@ -945,7 +960,7 @@ internal sealed class MainForm : Form
 		var move = new System.Collections.Generic.List<Control> { power, method, info, errLine, statsCard, infoCard, modeLbl, region, methodNote,
 			optBranchLbl, optStratLbl, optBranch, optStrat, optBranchDesc, optStratDesc };
 		move.AddRange(chips); move.AddRange(rtLbl); move.AddRange(rt); move.AddRange(rtDesc); move.AddRange(rgLbl); move.AddRange(rg);
-		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, freeListLbl, freeListCombo, freeListDesc, freeProtoLbl, freeProtoCombo, freeProtoDesc, freeFmtLbl, freeFmtCombo, freeFmtDesc, freeMirrorLbl, freeMirrorCombo, freeMirrorDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }); // 0.13.0-test5
+		move.AddRange(new Control[] { freeLbl, freeCombo, freeDesc, freeListLbl, freeListCombo, freeListDesc, freeProtoLbl, freeProtoCombo, freeProtoDesc, freeFmtLbl, freeFmtCombo, freeFmtDesc, freeMirrorLbl, freeMirrorCombo, freeMirrorDesc, prioLbl, prioCombo, prioDesc, torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota }); // 0.13.0-test5
 		// batch 3: the Windscribe / Proton rows live in the drawer too (they were left on the form: empty dark drawer + «تنظیم جداگانه ندارد»)
 		move.AddRange(new Control[] { wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgSignupLbl, wgSignup, wgSignupDesc });
 		move.AddRange(new Control[] { vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }); // Veilora drawer rows
@@ -1004,7 +1019,7 @@ internal sealed class MainForm : Form
 			foreach (var c in new Control[] { region, methodNote, optBranchLbl, optStratLbl, optBranch, optStrat, optBranchDesc, optStratDesc })
 				if (c != null) c.Top = 0;
 			if (rt != null) foreach (var c in rtLbl.Concat<Control>(rt).Concat(rtDesc).Concat(rgLbl).Concat(rg)) c.Top = 0;
-			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc, freeListLbl, freeListCombo, freeListDesc, freeProtoLbl, freeProtoCombo, freeProtoDesc, freeFmtLbl, freeFmtCombo, freeFmtDesc, freeMirrorLbl, freeMirrorCombo, freeMirrorDesc }) c.Top = 0;
+			if (freeCombo != null) foreach (var c in new Control[] { freeLbl, freeCombo, freeDesc, freeListLbl, freeListCombo, freeListDesc, freeProtoLbl, freeProtoCombo, freeProtoDesc, freeFmtLbl, freeFmtCombo, freeFmtDesc, freeMirrorLbl, freeMirrorCombo, freeMirrorDesc, prioLbl, prioCombo, prioDesc }) c.Top = 0;
 			if (torCombo != null) foreach (var c in new Control[] { torLbl, torCombo, torDesc, torBrLbl, torBridges, fxLbl, fxLogin, fxDesc, fxCountryLbl, fxCountry, fxCountryDesc, fxAcctLbl, fxAcct, fxBtnLbl, fxQuota, fxRemove, ghLbl, ghLogin, ghDesc, ghCountryLbl, ghCountry, ghCountryDesc, ghTransportLbl, ghTransport, ghTransportDesc, ghQuotaLbl, ghQuota, wgCountryLbl, wgCountry, wgCountryDesc, wgSiteLbl, wgSite, wgSiteDesc, wgImpLbl, wgImpDesc, wgClear, wgFreeLbl, wgFree, wgFreeDesc, wgSignupLbl, wgSignup, wgSignupDesc, vlPickLbl, vlPick, vlPickDesc, vlCdnLbl, vlCdn, vlCdnDesc, vlSiteLbl, vlSite, vlSiteDesc, vlQuotaLbl, vlQuota, vlImpLbl, vlImpDesc, vlClear }) c.Top = 0; // 0.13.0-test5; batch 2; Veilora
 		}
 		int y = design[chips[chips.Length - 1]].Bottom + BodyTop - sq + 10;
@@ -1029,7 +1044,7 @@ internal sealed class MainForm : Form
 		if (rt != null)
 			for (int k = 0; k < 2; k++)
 				if (rtShown[k]) { Row(rtLbl[k], rt[k], rtDesc[k]); if (rgShown[k + 1]) Row(rgLbl[k + 1], rg[k + 1], null); }
-		if (freeCombo != null && freeShown) { Row(freeLbl, freeCombo, freeDesc); Row(freeListLbl, freeListCombo, freeListDesc); Row(freeProtoLbl, freeProtoCombo, freeProtoDesc); Row(freeFmtLbl, freeFmtCombo, freeFmtDesc); Row(freeMirrorLbl, freeMirrorCombo, freeMirrorDesc); } // 0.12.0-free-configs + hub rows
+		if (freeCombo != null && freeShown) { Row(freeLbl, freeCombo, freeDesc); Row(freeListLbl, freeListCombo, freeListDesc); Row(freeProtoLbl, freeProtoCombo, freeProtoDesc); Row(freeFmtLbl, freeFmtCombo, freeFmtDesc); Row(freeMirrorLbl, freeMirrorCombo, freeMirrorDesc); Row(prioLbl, prioCombo, prioDesc); } // 0.12.0-free-configs + hub rows + manual priority
 		if (torCombo != null && torShown) Row(torLbl, torCombo, torDesc); // 0.13.0-tor
 		if (torBridges != null && torBrShown) Row(torBrLbl, torBridges, null);
 		if (fxLogin != null && fxShown) { Row(fxCountryLbl, fxCountry, fxCountryDesc); Row(fxAcctLbl, fxAcct, null); Row(fxLbl, fxLogin, fxDesc); Row(fxBtnLbl, fxQuota, null); fxRemove.Top = fxQuota.Top; } // انتخاب کشور + چند حساب موزیلا
@@ -1400,7 +1415,7 @@ internal sealed class MainForm : Form
 					Log($"راه خروج ({rk}): {o.Title}" + (o.Id == "psiphon" ? " • کشور Psiphon: " + (Methods.Region(gk) ?? "خودکار") : o.Id == Methods.FreeRoute ? " • کشور کانفیگ رایگان: " + FreeConfig.Title(Methods.FreeCountry) : ""));
 				}
 				if ((Mode)mi == Mode.Free) Log("کانفیگ رایگان: کشور " + FreeConfig.Title(Methods.FreeCountry) + " • " + Methods.HubSettings().Describe() + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
-				if ((Mode)mi == Mode.SmartAi) Log("هوشمند AI: IP تمیز برای AI از فهرست‌های meta و google اول، بعد secure و verified (کشور " + FreeConfig.Title(Methods.FreeCountry) + " • " + Methods.HubSettings().Describe() + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
+				if ((Mode)mi == Mode.SmartAi) Log("کانفیگ رایگان هوشمند: IP تمیز برای AI از فهرست‌های meta و google اول، بعد secure و verified (کشور " + FreeConfig.Title(Methods.FreeCountry) + " • " + Methods.HubSettings().Describe() + $" • منبع github.com/{FreeConfig.Repo} (MIT) • سرورهای عمومی دیگران، مستقیم نیست");
 			}
 			// 0.12.0-test (stability rule): TUN up is not «connected» yet — «connected» only after the in-tunnel data check (ConnectAsync returns)
 			t0.TunReady = c => UiPost(() => { tunReadyAt = healthClock.Elapsed; tunReadyGen = connGen + 1; if (tunnel != t0 || token.IsCancellationRequested) return; SetState(UiText.OnTunUp(), $"{c.Name} • تونل بالا آمد؛ بررسی اتصال در پس‌زمینه…"); method.Text = c.Title; });
@@ -1990,13 +2005,17 @@ internal sealed class MainForm : Form
 				HubRow(freeProtoCombo, freeProtoDesc, Methods.FreeProtocols, hub.Protocol);
 				HubRow(freeFmtCombo, freeFmtDesc, Methods.FreeFormats, hub.Format);
 				HubRow(freeMirrorCombo, freeMirrorDesc, Methods.FreeMirrors, hub.Mirror);
-				if (m == Mode.SmartAi) freeListDesc.Text = "در «هوشمند AI» فهرست همیشه meta و google اول است؛ این انتخاب نادیده گرفته می‌شود";
+				HubRow(prioCombo, prioDesc, Methods.SmartAiPriorities, Methods.SmartAiPriority);
+				if (m == Mode.SmartAi) freeListDesc.Text = Methods.SmartAiPriority == SmartAiPlan.PriorityNone
+					? "در «کانفیگ رایگان هوشمند» بدون مزیت هوش مصنوعی فهرست‌ها سهم برابر دارند؛ این انتخاب نادیده گرفته می‌شود"
+					: "در «کانفیگ رایگان هوشمند» فهرست همیشه meta و google اول است؛ این انتخاب نادیده گرفته می‌شود";
 			}
 			if (freeCombo != null) freeLbl.Visible = freeCombo.Visible = freeDesc.Visible
 				= freeListLbl.Visible = freeListCombo.Visible = freeListDesc.Visible
 				= freeProtoLbl.Visible = freeProtoCombo.Visible = freeProtoDesc.Visible
 				= freeFmtLbl.Visible = freeFmtCombo.Visible = freeFmtDesc.Visible
-				= freeMirrorLbl.Visible = freeMirrorCombo.Visible = freeMirrorDesc.Visible = freeShown;
+				= freeMirrorLbl.Visible = freeMirrorCombo.Visible = freeMirrorDesc.Visible
+				= prioLbl.Visible = prioCombo.Visible = prioDesc.Visible = freeShown;
 			// 0.13.0-tor / 0.13.0-fenix: their own rows only in their own mode
 			torShown = torCombo != null && secs.Contains(ModeSettings.Tor);
 			if (torShown)
@@ -2407,6 +2426,16 @@ internal sealed class MainForm : Form
 		else Methods.FreeMirror = (freeMirrorCombo.SelectedItem as Opt)?.Id ?? "auto";
 		Methods.Save();
 		Log("کانفیگ رایگان: " + Methods.HubSettings().Describe() + " (از اتصال بعدی)");
+		UpdateRegion();
+	}
+
+	/// <summary>Manual priority changed (smartai.priority; from the next connection).</summary>
+	void PriorityChanged()
+	{
+		if (optLoading || loading || prioCombo == null) return;
+		Methods.SmartAiPriority = SmartAiPlan.NormalizePriority((prioCombo.SelectedItem as Opt)?.Id);
+		Methods.Save();
+		Log("اولویت در خودکار: " + Methods.Find(Methods.SmartAiPriorities, Methods.SmartAiPriority).Title + " (از اتصال بعدی)");
 		UpdateRegion();
 	}
 

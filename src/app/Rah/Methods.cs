@@ -125,9 +125,20 @@ internal static class Methods
 	/// <summary>0.12.0-free-configs: country of «کانفیگ رایگان» (code; "" = «خودکار»; validated by FreeConfig.Country at connect). Key free.country.</summary>
 	internal static string FreeCountry = "";
 	internal const string FreeCountryKey = "free.country";
-	/// <summary>Hub settings of «کانفیگ رایگان» / «هوشمند AI» (FreeConfig.HubLists/HubProtocols/HubFormats/HubMirrors;
+	/// <summary>Hub settings of «کانفیگ رایگان» / «کانفیگ رایگان هوشمند» (FreeConfig.HubLists/HubProtocols/HubFormats/HubMirrors;
 	/// normalized by FreeConfig.Hub at use). Keys free.list / free.protocol / free.format / free.mirror.</summary>
 	internal static string FreeList = "country", FreeProtocol = "all", FreeFormat = "plain", FreeMirror = "auto";
+	/// <summary>Manual priority (smartai.priority): ai (default) = «کانفیگ رایگان هوشمند» gets the Auto/Foreign
+	/// head start + AI-list priority; free = «کانفیگ رایگان» gets the head start instead; none = no AI advantage.
+	/// Optional by design: the user can always change it in settings (gear menu / method drawer).</summary>
+	internal static string SmartAiPriority = SmartAiPlan.PriorityAi;
+	/// <summary>smartai.priority options (default first).</summary>
+	internal static readonly Opt[] SmartAiPriorities =
+	{
+		new(SmartAiPlan.PriorityAi, "کانفیگ رایگان هوشمند (پیش‌فرض)", "در خودکار زودتر شروع می‌شود و فهرست‌های meta و google اول‌اند", "هوشمند اول؛ meta و google اول"),
+		new(SmartAiPlan.PriorityFree, "کانفیگ رایگان", "در خودکار کانفیگ رایگان زودتر شروع می‌شود؛ هوشمند مزیت شروع ندارد", "کانفیگ رایگان اول"),
+		new(SmartAiPlan.PriorityNone, "بدون مزیت هوش مصنوعی", "هیچ‌کدام جلو نمی‌افتند و فهرست‌ها سهم و امتیاز برابر دارند", "بدون مزیت؛ سهم برابر"),
+	};
 	/// <summary>The hub settings as one normalized value.</summary>
 	internal static FreeConfig.HubSettings HubSettings() => FreeConfig.Hub(FreeList, FreeProtocol, FreeFormat, FreeMirror);
 	/// <summary>free.list options (hub lists of 0xRadikal/Free-v2ray-Configs; «کشورها» = the existing Countries/ behaviour).</summary>
@@ -192,6 +203,15 @@ internal static class Methods
 	internal static int KeepaliveFrom { get => StabilityPlan.CurrentKeepaliveFrom; set => StabilityPlan.CurrentKeepaliveFrom = value; }
 	internal static int KeepaliveTo { get => StabilityPlan.CurrentKeepaliveTo; set => StabilityPlan.CurrentKeepaliveTo = value; }
 	internal static string DirectBranch = "race", DirectStrategy = "auto";
+	/// <summary>«خودکار» style (auto.style): current (default; foreign exit preferred) or best
+	/// («بهترین واقعی، بدون تقلب»: truly best measured method, even with an Iran exit).</summary>
+	internal static string AutoStylePick = AutoStyle.Current;
+	/// <summary>auto.style options (default first).</summary>
+	internal static readonly Opt[] AutoStyles =
+	{
+		new(AutoStyle.Current, "خودکار فعلی (پیش‌فرض)", "خروجی خارجی ترجیح دارد، حتی اگر کمی کندتر باشد", "خروجی خارجی ترجیح دارد"),
+		new(AutoStyle.Best, "بهترین واقعی، بدون تقلب", "کمترین پینگ/امتیاز اندازه‌گیری‌شده برنده است، حتی با خروجی ایران؛ هیچ ترجیح و هندیکپی نیست", "بهترین اندازه‌گیری، حتی خروجی ایران"),
+	};
 
 	static readonly string File_ = Path.Combine(Paths.Root, "methods.txt");
 
@@ -230,6 +250,8 @@ internal static class Methods
 					case FreeConfig.ProtocolKey: FreeProtocol = FreeConfig.HubProtocol(v); break;
 					case FreeConfig.FormatKey: FreeFormat = FreeConfig.HubFormat(v); break;
 					case FreeConfig.MirrorKey: FreeMirror = FreeConfig.HubMirror(v); break;
+				case SmartAiPlan.PriorityKey: SmartAiPriority = SmartAiPlan.NormalizePriority(v); break;
+				case AutoStyle.Key: AutoStylePick = AutoStyle.Normalize(v); break;
 					case TorPlan.TransportKey: TorTransport = Find(TorPlan.Transports, v.Trim()).Id; break;
 					case TorPlan.BridgesKey: try { TorBridges = Encoding.UTF8.GetString(Convert.FromBase64String(v.Trim())); } catch { TorBridges = ""; } break;
 					case FenixPlan.CountryKey: FenixCountry = FenixPlan.NormalizeCountry(v); break;
@@ -281,6 +303,8 @@ internal static class Methods
 		.Append(FreeCountryKey + "=" + FreeCountry) // 0.12.0-free-configs
 		.Append(FreeConfig.ListKey + "=" + FreeConfig.HubList(FreeList)).Append(FreeConfig.ProtocolKey + "=" + FreeConfig.HubProtocol(FreeProtocol))
 		.Append(FreeConfig.FormatKey + "=" + FreeConfig.HubFormat(FreeFormat)).Append(FreeConfig.MirrorKey + "=" + FreeConfig.HubMirror(FreeMirror)) // hub settings
+		.Append(SmartAiPlan.PriorityKey + "=" + SmartAiPlan.NormalizePriority(SmartAiPriority)) // manual priority (default ai)
+		.Append(AutoStyle.Key + "=" + AutoStyle.Normalize(AutoStylePick)) // auto style (default current)
 		.Append(TorPlan.TransportKey + "=" + TorTransport).Append(TorPlan.BridgesKey + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(TorBridges ?? ""))) // 0.13.0-tor
 		.Append(FenixPlan.CountryKey + "=" + FenixCountry) // 0.13.0-fenix
 		.Append(GhostPlan.CountryKey + "=" + GhostCountry).Append(GhostPlan.TransportKey + "=" + GhostTransport).Append("kill.switch=" + (KillSwitch ? "1" : "0")) // 0.13.0-test5

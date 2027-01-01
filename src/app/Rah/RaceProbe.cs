@@ -221,7 +221,7 @@ internal static class RaceProbe
 	}
 
 	/// <summary>
-	/// «هوشمند AI»: one HTTPS GET through a SOCKS port (hand-rolled SOCKS5 + TLS with certificate validation — net48
+	/// «کانفیگ رایگان هوشمند»: one HTTPS GET through a SOCKS port (hand-rolled SOCKS5 + TLS with certificate validation — net48
 	/// HttpClient has no SOCKS proxy) → (status, body capped at 64 KB, ms); (0, "", ms) when it never answered.
 	/// A browser-like UA, because the question is what a browser would see from this exit IP (captcha/geo pages).
 	/// </summary>

@@ -47,7 +47,7 @@ object FreeConfigNet {
         val none = !usable(cached)
         val net = raceMirrors(urls, if (none) maxOf(timeoutMs, FreeConfigPlan.NO_CACHE_FETCH_MS) else timeoutMs, cancelled)
         if (usable(net)) {
-            // کانفیگ رایگان و هوشمند AI در خودکار هم‌زمان یک کش را می‌نویسند؛ نوشتن اتمیک‌نما زیر قفل
+            // کانفیگ رایگان و کانفیگ رایگان هوشمند در خودکار هم‌زمان یک کش را می‌نویسند؛ نوشتن اتمیک‌نما زیر قفل
             try { synchronized(this) { cf.writeText(net!!) } } catch (_: Exception) { }
             return net to "net"
         }
@@ -153,12 +153,14 @@ object FreeConfigNet {
     /**
      * بهترین کانفیگ‌های کشور انتخاب‌شده (بهترین + پشتیبان‌ها) یا null با lastError.
      * [stage] برای نمایش پیشرفت در لاگ مسابقه.
-     * [smartAi] = «هوشمند AI»: منابع meta > google > secure > verified با نمونه‌برداری وزنی،
+     * [smartAi] = «کانفیگ رایگان هوشمند»: منابع meta > google > secure > verified با نمونه‌برداری وزنی،
      * پاداش امتیاز منبع و پروب AI روی برترها (کشور/فهرست ذخیره‌شده نادیده گرفته می‌شود؛
      * پروتکل/قالب/آینهٔ هاب همچنان اعمال می‌شود).
      */
     fun pick(ctx: Context, cancelled: () -> Boolean, stage: (String) -> Unit,
-             countryOverride: String? = null, smartAi: Boolean = false): List<FreeConfigPlan.Link>? {
+             countryOverride: String? = null, smartAi: Boolean = false,
+             priority: String = SmartAiPlan.PRIORITY_AI): List<FreeConfigPlan.Link>? {
+        val prio = SmartAiPlan.normalizePriority(priority)   // none = سهم/امتیاز برابر، بدون مزیت هوش مصنوعی
         lastError = null; lastTitle = null
         // «مرورگرها»: a locked country overrides the saved pick, never writes it.
         val prefs = App.prefs(ctx)
@@ -172,10 +174,10 @@ object FreeConfigNet {
                 "پروتکل ${hub.protocol} هنوز پشتیبانی نمی‌شود؛ از تنظیمات کانفیگ رایگان پروتکل دیگری انتخاب کنید")
             return null
         }
-        val label = if (smartAi) "هوشمند AI" else "کانفیگ رایگان"
+        val label = if (smartAi) "کانفیگ رایگان هوشمند" else "کانفیگ رایگان"
         stage("$label: دریافت فهرست " + if (smartAi) "meta > google > secure > verified" else FreeConfigPlan.hubTitle(hub))
         // منابع: کشوری خودکار = هر ۶۶ فهرست + سراسری‌ها؛ هاب = فایل فهرست (+ فایل پروتکل)؛
-        // هوشمند AI = چهار فهرست AI به ترتیب اولویت. ترتیب ثابت منابع تا نمونه‌برداری
+        // کانفیگ رایگان هوشمند = چهار فهرست AI به ترتیب اولویت. ترتیب ثابت منابع تا نمونه‌برداری
         // مساوی/وزنی ممکن شود (ترتیب رسیدن شبکه نباید برنده را تعیین کند).
         val countryAuto = !smartAi && hub.list == "country" && hub.country.isEmpty()
         val globals = if (countryAuto) FreeConfigPlan.GLOBAL_SOURCES else emptyList()
@@ -194,7 +196,7 @@ object FreeConfigNet {
                 if (r.first != null) readyLists.incrementAndGet()
             } finally { doneLists.incrementAndGet() } } }
         // کشوری خودکار: با ۲۰ فهرست یا ۱۲ ثانیه اسکن شروع می‌شود؛ منبع(های) صریح هاب/کشور صبر کامل دارند.
-        // هوشمند AI با رسیدن هر چهار فهرست یا ۱۲ ثانیه شروع می‌شود. بقیه در پس‌زمینه کش را تازه می‌کنند.
+        // کانفیگ رایگان هوشمند با رسیدن هر چهار فهرست یا ۱۲ ثانیه شروع می‌شود. بقیه در پس‌زمینه کش را تازه می‌کنند.
         val explicit = !smartAi && hubSources.size <= 2
         val fetchT0 = System.currentTimeMillis()
         while (!cancelled() && doneLists.get() < hubSources.size &&
@@ -209,14 +211,14 @@ object FreeConfigNet {
             FreeConfigPlan.filterProtocol(FreeConfigPlan.parseAll(fetched[i]?.first), hub.protocol) }
         val perGlobal = fetchedGlobal.mapNotNull { it?.first }
             .map { FreeConfigPlan.filterProtocol(FreeConfigPlan.parseAll(it), hub.protocol) }
-        // منبع هر لینک برای پاداش هوشمند AI: بالاترین اولویت (meta اول) برنده است
+        // منبع هر لینک برای پاداش کانفیگ رایگان هوشمند: بالاترین اولویت (meta اول) برنده است
         val sourceOf = HashMap<String, String>()
         if (smartAi) perSource.forEachIndexed { i, links ->
             for (l in links) sourceOf.putIfAbsent(l.key, SmartAiPlan.SOURCES[i]) }
         fun poolOf(cap: Int): List<FreeConfigPlan.Link> = when {
             smartAi -> FreeConfigPlan.weightedInterleave(
                 perSource.map { FreeConfigPlan.groupedInterleave(it, Int.MAX_VALUE) },
-                SmartAiPlan.SOURCES.map { SmartAiPlan.weightOf(it) }, cap)
+                SmartAiPlan.SOURCES.map { SmartAiPlan.weightOf(it, prio) }, cap)
             hub.list == "country" -> {
                 // فایل پروتکل (اگر هست) سمت «سراسری» وزن ۳:۱ می‌گیرد؛ کشورها نوبت‌گردان مساوی‌اند
                 val proto = if (hub.protocol == "all") emptyList() else listOf(perSource.last())
@@ -250,9 +252,9 @@ object FreeConfigNet {
             System.currentTimeMillis() - hsT0 < 30_000) Thread.sleep(150)
         exec.shutdownNow()
         if (cancelled()) return null
-        // هوشمند AI: اولویت منبع در ورود به مرحلهٔ ۲ هم هست (meta با دست‌دهی کندتر هم جلو می‌افتد)
+        // کانفیگ رایگان هوشمند: اولویت منبع در ورود به مرحلهٔ ۲ هم هست (meta با دست‌دهی کندتر هم جلو می‌افتد)
         val order = hs.entries.sortedBy {
-            it.value - if (smartAi) (SmartAiPlan.bonusOf(sourceOf[it.key.key]) / 10).toInt() else 0
+            it.value - if (smartAi) (SmartAiPlan.bonusOf(sourceOf[it.key.key], prio) / 10).toInt() else 0
         }.map { it.key }.take(2 * FreeConfigPlan.STAGE2_COUNT)
         if (order.isEmpty()) {
             lastError = Err.note(Err.FreeNoneReached, "هیچ سرور $label از اینترنت شما دسترس‌پذیر نبود")
@@ -264,7 +266,7 @@ object FreeConfigNet {
             if (cancelled()) return null
             val slice = order.slice(range)
             stage("$label: آزمون واقعی ${slice.size} کانفیگ" + if (wave > 0) " (موج دوم)" else "")
-            ranked = scanTrace(ctx, slice, hub, smartAi, sourceOf, cancelled, stage)
+            ranked = scanTrace(ctx, slice, hub, smartAi, sourceOf, cancelled, stage, prio, countryOverride)
             if (ranked.isNotEmpty()) break
         }
         if (ranked.isEmpty()) {
@@ -272,21 +274,23 @@ object FreeConfigNet {
                 "$label: هیچ‌کدام خروجی " + (if (smartAi) "غیرایرانی" else FreeConfigPlan.hubTitle(hub)) + " ندادند")
             return null
         }
-        lastTitle = if (smartAi) "هوشمند AI (${all.size} کانفیگ meta/google/secure/verified، $srcFa)"
+        lastTitle = if (smartAi) "کانفیگ رایگان هوشمند (${all.size} کانفیگ meta/google/secure/verified، $srcFa)"
             else "کانفیگ رایگان ${FreeConfigPlan.hubTitle(hub)} (${all.size} کانفیگ، $srcFa)"
         return ranked
     }
 
     /**
      * ایکس‌ری اسکن با یک ورودی برای هر کانفیگ؛ trace موازی، بعد دانلود ۲۵۶KB برای برترها و رتبه با throughput.
-     * هوشمند AI پورت/فایل اسکن جدا دارد (در خودکار با کانفیگ رایگان هم‌زمان است) و روی برترها پروب AI می‌زند.
+     * کانفیگ رایگان هوشمند پورت/فایل اسکن جدا دارد (در خودکار با کانفیگ رایگان هم‌زمان است) و روی برترها پروب AI می‌زند.
      */
     private fun scanTrace(ctx: Context, order: List<FreeConfigPlan.Link>, hub: FreeConfigPlan.HubSettings,
                           smartAi: Boolean, sourceOf: Map<String, String>,
-                          cancelled: () -> Boolean, stage: (String) -> Unit): List<FreeConfigPlan.Link> {
+                          cancelled: () -> Boolean, stage: (String) -> Unit,
+                          priority: String = SmartAiPlan.PRIORITY_AI,
+                          countryOverride: String? = null): List<FreeConfigPlan.Link> {
         val basePort = FreeConfigPlan.SCAN_BASE_PORT + if (smartAi) 100 else 0
         val scanName = if (smartAi) "xray-smartai-scan" else "xray-free-scan"
-        val label = if (smartAi) "هوشمند AI" else "کانفیگ رایگان"
+        val label = if (smartAi) "کانفیگ رایگان هوشمند" else "کانفیگ رایگان"
         val cfg = FreeConfigPlan.scanConfig(order, basePort)
         val dir = File(ctx.filesDir, "xray").apply { mkdirs() }
         val cfgFile = File(dir, "$scanName.json"); cfgFile.writeText(cfg)
@@ -307,7 +311,9 @@ object FreeConfigNet {
                         if (!cancelled()) {
                             val t0 = System.currentTimeMillis()
                             val t = Trace.viaSocks(basePort + i, 7000)
-                            val exitOk = if (smartAi) FreeConfigPlan.exitOk("", t?.loc)
+                            // مرورگر هوشمند: کشور قفل‌شدهٔ هویت باید ثابت شود؛ بدون آن هر خروجی خارجی قبول است
+                            val exitOk = if (smartAi) FreeConfigPlan.exitOk(
+                                countryOverride?.takeIf { it.length == 2 } ?: "", t?.loc)
                                 else FreeConfigPlan.exitOkFor(hub, t?.loc)
                             if (t != null && exitOk) {
                                 results[l] = (System.currentTimeMillis() - t0).toInt()
@@ -343,10 +349,10 @@ object FreeConfigNet {
             if (!smartAi) return byDelay.sortedBy { (link, ms) ->
                 val d = dl[link]; FreeConfigPlan.rankScore(ms, d?.first, d?.second ?: 0)
             }.map { it.key }.take(1 + FreeConfigPlan.BACKUPS)
-            // هوشمند AI: پروب AI روی همان برترهای throughput از داخل SOCKS اسکن؛ رتبه با
+            // کانفیگ رایگان هوشمند: پروب AI روی همان برترهای throughput از داخل SOCKS اسکن؛ رتبه با
             // SmartAiPlan.score (پاداش meta > google > secure > verified + حکم پروب) و
             // پشتیبان بیشتر برای چرخش هنگام کپچا/مسدودی در موتور نهایی.
-            stage("هوشمند AI: پروب Muse/Claude/ChatGPT/Gemini روی ${top.size} خروجی برتر")
+            stage("کانفیگ رایگان هوشمند: پروب Muse/Claude/ChatGPT/Gemini روی ${top.size} خروجی برتر")
             val verdicts = ConcurrentHashMap<FreeConfigPlan.Link, SmartAiPlan.Verdict>()
             val aiExec = Executors.newFixedThreadPool(top.size.coerceAtLeast(1)) { r ->
                 Thread(r, "smartai-scan").apply { isDaemon = true } }
@@ -359,12 +365,12 @@ object FreeConfigNet {
                 }
             }
             aiLatch.await(12, TimeUnit.SECONDS); aiExec.shutdownNow()
-            stage("هوشمند AI: حکم پروب: " + top.joinToString("، ") { (link, _) ->
+            stage("کانفیگ رایگان هوشمند: حکم پروب: " + top.joinToString("، ") { (link, _) ->
                 "${sourceOf[link.key] ?: "?"} ${link.host} ${SmartAiPlan.verdictFa(verdicts[link] ?: SmartAiPlan.Verdict.Unknown)}" })
             return byDelay.sortedBy { (link, ms) ->
                 val d = dl[link]
                 SmartAiPlan.score(FreeConfigPlan.score(ms, d?.first ?: 0, d?.second ?: 0),
-                    sourceOf[link.key], verdicts[link] ?: SmartAiPlan.Verdict.Unknown, locs[link])
+                    sourceOf[link.key], verdicts[link] ?: SmartAiPlan.Verdict.Unknown, locs[link], priority)
             }.map { it.key }.take(1 + SmartAiPlan.BACKUPS)
         } finally {
             try { p.process.destroy() } catch (_: Exception) { }

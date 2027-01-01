@@ -21,7 +21,7 @@ internal static class UiText
 		Mode.Direct => "رفع فیلتر: پیدا کردن راه عبور از فیلتر…",
 		Mode.Foreign => "خروجی خارجی: چند راه هم‌زمان امتحان می‌شوند…",
 		Mode.Free => "کانفیگ رایگان: پیدا کردن سرور سالم…",
-		Mode.SmartAi => "هوشمند AI: پیدا کردن خروجی تمیز برای AI…",
+		Mode.SmartAi => "کانفیگ رایگان هوشمند: پیدا کردن خروجی تمیز برای AI…",
 		Mode.Tor => "Tor: وصل شدن از راه پل…", // 0.13.0-tor
 		Mode.Fenix => "VPN فایرفاکس: گرفتن اجازه از موزیلا…", // 0.13.0-fenix
 		Mode.Ghostunnel => "Ghostunnel: اول راه واسط، بعد تونل…",

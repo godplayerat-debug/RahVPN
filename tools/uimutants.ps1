@@ -36,7 +36,7 @@ $mutants = [ordered]@{
   'orbit-idle-not-slowed' = @('ov', 'return idleSeconds > 60 ? 200 : 80;', 'return 80;')
   'orbit-numbers-rtl' = @('ov', 'internal static bool Rtl(string s) { if (s == null) return false; foreach', 'internal static bool Rtl(string s) { if (s != null) return true; foreach')
   'orbit-ghostunnel-missing' = @('ov', '(9, "VPN فایرفاکس"), (10, "Ghostunnel"),', '(9, "VPN فایرفاکس"),')
-  'orbit-wg-planets-missing' = @('ov', ' (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "هوشمند AI"), // batch 2; Veilora; هوشمند AI = 14', ' (14, "هوشمند AI"), // batch 2; Veilora; هوشمند AI = 14')
+  'orbit-wg-planets-missing' = @('ov', ' (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "کانفیگ رایگان هوشمند"), // batch 2; Veilora; کانفیگ رایگان هوشمند = 14', ' (14, "کانفیگ رایگان هوشمند"), // batch 2; Veilora; کانفیگ رایگان هوشمند = 14')
   'orbit-not-paused-on-hover' = @('ov', 'paused ? phase : (phase', 'false ? phase : (phase')
   'orbit-hit-too-small' = @('ov', 'Math.Max(18, radii[i] + 8)', '(double)radii[i]')
   'orbit-back-label-on-sun' = @('ov', '=> !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f', '=> false && Math.Abs(planet.X - sun.X) < sunR * 0.95f')

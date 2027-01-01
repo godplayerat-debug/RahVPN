@@ -92,7 +92,7 @@ mut hybrid-auto-peer-de "$P" 's/NAT64_PREFIXES\[1\]/NAT64_PREFIXES[0]/' 'NAT64_P
 mut masque-nat64-no-wg-fallback "$P" 's/if (!wg \&\& sel == "nat64")/if (false)/' 'if (false) {' PlanTest
 mut warp-via-psiphon-no-delay "$P" 's/if (sel == "auto") 5 else 0/if (sel == "auto") 0 else 0/' 'if (sel == "auto") 0 else 0' PlanTest
 mut auto-ghost-no-delay "$P" 's/ghostSpec().copy(delay = 10)/ghostSpec().copy(delay = 0)/' 'ghostSpec().copy(delay = 0)' PlanTest
-mut auto-free-no-delay "$P" 's/"free").copy(delay = 12)/"free").copy(delay = 0)/' '"free").copy(delay = 0)' PlanTest
+mut auto-free-no-delay "$P" 's/delay = if (prio == SmartAiPlan.PRIORITY_FREE) 0 else 12/delay = 0/' 'copy(delay = 0))' PlanTest
 mut auto-psiphon-chain-no-delay "$P" 's/"warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 8)/"warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 0)/' '10816, 0)' PlanTest
 mut auto-direct-psiphon-no-delay "$P" 's/if (m == auto \&\& branch == "psiphon") 6 else 0/if (m == auto \&\& branch == "psiphon") 0 else 0/' 'branch == "psiphon") 0 else 0' PlanTest
 mut psiphon-tun-needs-ip "$P" 's/psiphon -> loc.isNotEmpty()/psiphon -> traceIp == winnerIp \&\& loc.isNotEmpty()/' 'psiphon -> traceIp == winnerIp' PlanTest
@@ -235,6 +235,8 @@ mut browser-account-gate-dropped "$BP" 's/if (m.needsAccount && !f.methodConfigu
 mut browser-drop-keeps-open "$BP" 's/if (!f.methodUp || !f.proxyListening)/if (false)/' 'if (false)' BrowserPlanTest
 mut browser-before-verify "$BP" 's/if (judgeOpen(p, f).allowed) steps.add("create-browser")/steps.add("create-browser")/' 'steps.add("create-browser")' BrowserPlanTest
 mut browser-private-host-allowed "$BP" 's/if (privateHost(uri.host))/if (false)/' 'if (false)' BrowserPlanTest
+mut browser-smartai-not-lockable "$BP" 's/BrowserMethod("smartai", "کانفیگ رایگان هوشمند", false), \/\/ خروجی تمیز برای AI؛ حساب نمی‌خواهد//' 'BrowserMethod("free", "سرور رایگان (کانفیگ)", false),' BrowserPlanTest
+mut browser-smartai-country-not-lockable "$BP" 's/"proton", "free", "smartai"/"proton", "free"/' '"proton", "free")' BrowserPlanTest
 # Veilora: official-site capture + subscription parse/pick/quota (VeiloraPlanTest) and Plan wiring
 V=android/app/src/main/java/com/rahvpn/app/VeiloraPlan.kt
 mut veilora-link-lookalike-host "$V" 's/val host = u.host?.lowercase(Locale.ROOT) ?: return false/val host = SUB_HOST/' 'val host = SUB_HOST' VeiloraPlanTest
@@ -260,7 +262,7 @@ mut cf-netkey-no-sanitize "$P" "s/filter { it.isLetterOrDigit() || it == '-' }/f
 mut cf-netkey-no-default "$P" 's/.ifEmpty { "default" }//' 'take(64)' PlanTest
 EN=android/app/src/main/java/com/rahvpn/app/Engines.kt
 mut cf-cache-all-branches "$EN" 's/if (spec.pure) listOf("-cf-cache"/if (true) listOf("-cf-cache"/' 'if (true) listOf("-cf-cache"' PlanTest
-mut race-foreign-pref-ignored "$EN" 's/!Plan.prefersForeign(mode, opts.directBranch)/mode != Mode.Auto/' 'mode != Mode.Auto) winner = c' PlanTest
+mut race-foreign-pref-ignored "$EN" 's/!Plan.prefersForeign(mode, opts.directBranch, opts.autoStyle)/mode != Mode.Auto/' 'mode != Mode.Auto) winner = c' PlanTest
 mut direct-free-branch-dropped "$P" 's/if (sel == "free") r("free", 10858, 10878)/if (false) r("free", 10858, 10878)/' 'if (false) r("free"' PlanTest
 mut direct-ghost-helper-port-wrong "$P" 's/r("ghost", 10859, 10897)/r("ghost", 10859, 10896)/' 'r("ghost", 10859, 10896)' PlanTest
 mut direct-free-counted-nat64 "$P" 's/!pure && !freeBranch && !ghostBranch/!pure/' '!pure || kind' PlanTest

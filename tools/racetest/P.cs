@@ -657,6 +657,26 @@ namespace Rah { static class P {
 			Ok("foreign preference: Auto always; Direct with exit «خودکار» (race, also unset); not Direct «مستقیم» or other modes",
 				RaceJudge.PrefersForeign(Mode.Auto, "direct") && RaceJudge.PrefersForeign(Mode.Direct, "race") && RaceJudge.PrefersForeign(Mode.Direct, null)
 				&& !RaceJudge.PrefersForeign(Mode.Direct, "direct") && !RaceJudge.PrefersForeign(Mode.Direct, "psiphon") && !RaceJudge.PrefersForeign(Mode.Hybrid, "race") && !RaceJudge.PrefersForeign(Mode.WireGuard, "race"));
+			Ok("auto style: default current; best only in Auto (Direct race keeps foreign preference + psiphon margin)",
+				AutoStyle.Normalize(null) == "current" && AutoStyle.Normalize("banana") == "current" && AutoStyle.TrulyBest(" BEST ")
+				&& !RaceJudge.PrefersForeign(Mode.Auto, "race", "best") && RaceJudge.PrefersForeign(Mode.Auto, "race", "current")
+				&& RaceJudge.PrefersForeign(Mode.Direct, "race", "best")
+				&& !RaceJudge.PsiphonHandicap(Mode.Auto, "race", "best") && RaceJudge.PsiphonHandicap(Mode.Auto, "race", "current")
+				&& RaceJudge.PsiphonHandicap(Mode.Direct, "race", "best"));
+			{
+				// truly best, no cheating: the faster Iran exit wins over a close foreign one; no psiphon margin/demote
+				var bj = new RaceJudge(false, null, false, trulyBest: true);
+				var ir = bj.Connected("wg", false, S(1)); ir.Ping = 50;
+				var fx = bj.Connected("psiphon", true, S(2)); fx.Ping = 90;
+				var dp = bj.Connected("direct-psiphon", true, S(1)); dp.Ping = 40;
+				bj.Scored(ir, Rep(80, 10)); bj.Scored(fx, Rep(120, 10)); bj.Scored(dp, Rep(60, 10));
+				Ok("truly best: lowest measured score wins even with Iran exit (foreign close does not steal it)",
+					bj.Winner(new List<RaceJudge.Entry> { ir, fx }) == ir
+					&& bj.PingWinner(new List<RaceJudge.Entry> { ir, fx }) == ir);
+				Ok("truly best: direct-psiphon judged by measurement only (no 60% margin, no ping demote)",
+					bj.Winner(new List<RaceJudge.Entry> { ir, dp }) == dp && bj.PsiphonHeldBack == null
+					&& bj.PickFinalists(3).Contains(dp));
+			}
 			var j = new RaceJudge(RaceJudge.PrefersForeign(Mode.Direct, "race"));
 			var pure = j.Connected("direct-pure", false, S(1)); pure.Ping = 40;
 			var n64 = j.Connected("direct-nat64", true, S(3)); n64.Ping = 110;
@@ -795,9 +815,13 @@ namespace Rah { static class P {
 			Ok("invalid connect wait → the default", ConnectWait.Valid(45) == ConnectWait.Default && ConnectWait.Valid(120) == 120 && RaceBudget.Of(30, 7).ConnectWaitSec == ConnectWait.Default);
 			Ok("attempt cap leaves room after the connect wait (>= 4 min)", RaceBudget.Of(30, 180).AttemptCap(Mode.Direct) >= S(270) && RaceBudget.Of(30, 30).AttemptCap(Mode.Auto) == TimeSpan.FromMinutes(4));
 			// debug5c: Windows Auto/Foreign race ready Fenix/Ghost + always Free (Android parity), absolute deadlines
-			Ok("debug5c auto extras: signed-in fenix/ghost + free + smartai, wave delays", AutoRace.Extras(true, true, true).SequenceEqual(new[] { ("fenix", 0), ("ghost", 10), ("free", 12), ("smartai", 14) }));
+			Ok("auto extras default priority=ai: smartai head start, free keeps +12 wave",
+				AutoRace.Extras(true, true, true).SequenceEqual(new[] { ("fenix", 0), ("ghost", 10), ("free", 12), ("smartai", 0) }));
+			Ok("auto extras priority=free: free head start, smartai back to +14; priority=none: no advantage, both waves",
+				AutoRace.Extras(true, true, true, "free").SequenceEqual(new[] { ("fenix", 0), ("ghost", 10), ("free", 0), ("smartai", 14) })
+				&& AutoRace.Extras(true, true, true, "none").SequenceEqual(new[] { ("fenix", 0), ("ghost", 10), ("free", 12), ("smartai", 14) }));
 			Ok("debug5c auto extras: account methods only when signed in; free always; none without xray",
-				AutoRace.Extras(false, false, true).SequenceEqual(new[] { ("free", 12), ("smartai", 14) })
+				AutoRace.Extras(false, false, true).SequenceEqual(new[] { ("free", 12), ("smartai", 0) })
 				&& AutoRace.Extras(true, false, true).Select(x => x.Name).SequenceEqual(new[] { "fenix", "free", "smartai" })
 				&& AutoRace.Extras(false, true, true).Select(x => x.Name).SequenceEqual(new[] { "ghost", "free", "smartai" })
 				&& AutoRace.Extras(true, true, false).Count == 0);
@@ -864,7 +888,7 @@ namespace Rah { static class P {
 				&& eng.IndexOf("try { await Task.Delay(holdPick, ct); }", StringComparison.Ordinal) < eng.IndexOf("log.Report($\"انتخاب: {winner.Name}", StringComparison.Ordinal));
 			Ok("wiring: the race budget gets the user's connect wait and scan kind", eng.Contains("new RaceBudget(ScanLevel.For(Methods.ScanSeconds), Methods.ConnectSeconds, Methods.FullScan)"));
 			Ok("debug5c wiring: Auto/Foreign add the ready extras; deadline counts them; wave delay absolute",
-				eng.Contains("AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn, File.Exists(Paths.Engine(\"xray.exe\")))")
+				eng.Contains("AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn, File.Exists(Paths.Engine(\"xray.exe\")), Methods.SmartAiPriority)")
 				&& eng.Contains("budget.GiveUpAt(mode, started.Concat(queued).Any(c => c.Fenix || c.Ghost))")
 				&& eng.Contains("RaceBudget.WaveWaitSec(delay, RaceClock?.Elapsed.TotalSeconds ?? 0)")
 				&& eng.Contains("new Candidate(Mode.Fenix, ub + 3, un + \"-fenix\")"));
@@ -1405,7 +1429,7 @@ namespace Rah { static class P {
 				string eng = ReadSrc(root, "src/app/Rah/Engines.cs");
 				int iStart = eng.IndexOf("StartTun = async (c, t) =>"), iAfter = eng.IndexOf("AfterTunUp = async (c, t) =>"), iWait = eng.IndexOf("Task.WhenAny(beforeTask, Task.Delay(3000, t))");
 				Ok("app wiring: the real-IP wait sits in AfterTunUp, not in StartTun", iStart > 0 && iAfter > iStart && iWait > iAfter, $"{iStart} {iAfter} {iWait}");
-				Ok("app wiring: the race judge gets the 0.11.9 direct-psiphon margin from the mode and the Direct exit choice", eng.Contains("new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch))"));
+				Ok("app wiring: the race judge gets the 0.11.9 direct-psiphon margin from the mode and the Direct exit choice", eng.Contains("new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch, Methods.AutoStylePick), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch, Methods.AutoStylePick), mode == Mode.Auto && AutoStyle.TrulyBest(Methods.AutoStylePick))"));
 				Ok("app wiring: TUN-up polled every 150 ms (was 500 ms)", eng.Contains("await Task.Delay(150, ct);") && !eng.Contains("for (int i = 0; i < 40 && !TunUp(); i++)"));
 			}
 			else Ok("repo root found for wiring checks", false);

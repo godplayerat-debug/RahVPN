@@ -140,6 +140,7 @@ internal static class BrowserPlan
 		new("windscribe", "Windscribe", true),
 		new("proton", "Proton VPN", true),
 		new("free", "کانفیگ رایگان", false),
+		new("smartai", "کانفیگ رایگان هوشمند", false), // clean-IP free configs for AI; no account
 	};
 
 	/// <summary>Why a method id can never be locked (Iran/direct exit, split routing, or not one fixed method).</summary>
@@ -160,7 +161,7 @@ internal static class BrowserPlan
 	/// no country (Cloudflare picks, often IR for Iran — the gate then refuses) and Tor exits rotate (loc=T1), so a
 	/// locked country for them would be a promise the app cannot keep.</summary>
 	internal static bool CountryLockable(string method)
-		=> new[] { "psiphon", "fenix", "ghost", "windscribe", "proton", "free" }
+		=> new[] { "psiphon", "fenix", "ghost", "windscribe", "proton", "free", "smartai" }
 			.Contains((method ?? "").Trim().ToLowerInvariant());
 
 	internal static BrowserMethod MethodOf(string method)

@@ -442,7 +442,7 @@ namespace Rah
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
 				err = Src(root, "src/app/Rah/Errors.cs"), wf = Src(root, ".github/workflows/rahvpn.yml"), proj = Src(root, "src/app/RahVPN.csproj"), meth = Src(root, "src/app/Rah/Methods.cs");
 			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }") && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14 && !mode.Contains("Ghostunnel, Route64"));
-			Ok("mode names (beginner-short)", form.Contains("\"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"هوشمند AI\" };") && form.Contains("\"خودکار (پیشنهادی)\", \"خروجی خارجی\"") && !form.Contains("\"route64\""));
+			Ok("mode names (beginner-short)", form.Contains("\"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"کانفیگ رایگان هوشمند\" };") && form.Contains("\"خودکار (پیشنهادی)\", \"خروجی خارجی\"") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(window, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
 			// Tor stability wiring: rotating bridge window + stall/trace rotation + guard-state delete + soft E301 + domainProxy + 55 s post-TUN

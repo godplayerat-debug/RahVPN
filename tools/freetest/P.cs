@@ -314,7 +314,7 @@ namespace Rah
 
 		static void SmartAiChecks()
 		{
-			Console.WriteLine("── هوشمند AI (clean-IP plan) ──");
+			Console.WriteLine("── کانفیگ رایگان هوشمند (clean-IP plan) ──");
 			Ok("AI sources meta>google>secure>verified, weights 4:3:2:1",
 				SmartAiPlan.AiLists.SequenceEqual(new[] { "meta", "google", "secure", "verified" })
 				&& SmartAiPlan.AiWeights.SequenceEqual(new[] { 4, 3, 2, 1 })
@@ -371,6 +371,32 @@ namespace Rah
 			}
 			Ok("AI endpoints are the public AI home pages", SmartAiPlan.Endpoints.Select(e => e.Host)
 				.SequenceEqual(new[] { "muse.ai", "chatgpt.com", "claude.ai", "gemini.google.com" }));
+			Ok("manual priority: default ai; free/none kept; unknown/missing -> ai (optional, never locked)",
+				SmartAiPlan.NormalizePriority(null) == "ai" && SmartAiPlan.NormalizePriority("") == "ai"
+				&& SmartAiPlan.NormalizePriority("banana") == "ai" && SmartAiPlan.NormalizePriority(" FREE ") == "free"
+				&& SmartAiPlan.NormalizePriority("none") == "none" && SmartAiPlan.AiAdvantage("ai")
+				&& !SmartAiPlan.AiAdvantage("free") && !SmartAiPlan.AiAdvantage("none")
+				&& Methods.SmartAiPriorities.Select(o => o.Id).SequenceEqual(new[] { "ai", "free", "none" }));
+			Ok("priority=none: equal sampling, no source bonus, failover by verdict/score only",
+				SmartAiPlan.AiLists.All(id => SmartAiPlan.SourceWeight(id, "none") == 1)
+				&& SmartAiPlan.AiLists.All(id => SmartAiPlan.SourceBonus(id, "none") == 0)
+				&& SmartAiPlan.CleanScore("meta", "DE", "vless", 300, 0, SmartAiPlan.AiClass.Unknown, 0, "none")
+					== SmartAiPlan.CleanScore("verified", "DE", "vless", 300, 0, SmartAiPlan.AiClass.Unknown, 0, "none"));
+			{
+				SmartAiPlan.Cand C2(string src, int score) => new SmartAiPlan.Cand
+					{ Link = new FreeConfig.Link { Proto = "vless", Host = src + ".example", Source = src }, Loc = "DE", Score = score };
+				Ok("priority=none failover: a better verified beats meta (no AI-first)",
+					SmartAiPlan.FailoverOrder(new[] { C2("meta", 50), C2("verified", 900) }, "none")
+						.Select(c => c.Source).SequenceEqual(new[] { "verified", "meta" }));
+			}
+			Methods.Apply(new[] { "smartai.priority=none", "auto.style=best" });
+			Ok("priority + auto style saved/read back (methods.txt)",
+				Methods.SmartAiPriority == "none" && Methods.AutoStylePick == "best"
+				&& Methods.Lines().Contains("smartai.priority=none") && Methods.Lines().Contains("auto.style=best"));
+			Methods.Apply(new[] { "smartai.priority=banana", "auto.style=banana" });
+			Ok("unknown priority/auto style -> defaults ai/current",
+				Methods.SmartAiPriority == "ai" && Methods.AutoStylePick == "current"
+				&& Methods.Lines().Contains("smartai.priority=ai") && Methods.Lines().Contains("auto.style=current"));
 			Ok("Mode.SmartAi appended after Veilora (saved indices keep meaning)",
 				(int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14
 				&& SavedMode.Migrate(14, true) == 14 && SavedMode.Migrate(13, true) == 0 && SavedMode.Migrate(15, true) == 0
@@ -720,7 +746,7 @@ namespace Rah
 				Ok("hub: base64 format + jsdelivr mirror only", o3.Ranked.Count == 1 && o3.Ranked[0].Host == "b1"
 					&& f3.Gets.All(u => u.Contains("jsdelivr.net") && u.Contains("meta/configs_base64.txt")), string.Join(" ", f3.Gets));
 			}
-			// هوشمند AI pick: meta > google > secure > verified sampling + clean-IP ranking (free.list ignored)
+			// کانفیگ رایگان هوشمند pick: meta > google > secure > verified sampling + clean-IP ranking (free.list ignored)
 			{
 				var f = new Fake();
 				foreach (var id in SmartAiPlan.AiLists)
@@ -791,7 +817,7 @@ namespace Rah
 			Ok("engine: RunAsync → RunFreeAsync", eng.Contains("if (Free) return await RunFreeAsync(ct);"));
 			Ok("engine: pick uses the user's scan time / connect wait / scan kind and country", eng.Contains("var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);")
 				&& eng.Contains("string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);")
-				&& eng.Contains("new FreeConfigScan.PickOptions { Hub = Methods.HubSettings(), SmartAi = SmartAi }"));
+				&& eng.Contains("new FreeConfigScan.PickOptions { Hub = Methods.HubSettings(), SmartAi = SmartAi, Priority = Methods.SmartAiPriority }"));
 			Ok("engine: best + backups config on the engine port", eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(ranked, Port, freeDialVia), new UTF8Encoding(false));") && eng.Contains("Candidate(bool free, string name = \"free\", int port = FreeConfig.EnginePort, int dialVia = 0, bool smartAi = false)") && eng.Contains("Name = name; Port = port; Free = free; SmartAi = smartAi; exe = \"xray.exe\"; freeDialVia = dialVia;"));
 			Ok("engine: exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(cc, t.Loc))"));
 			Ok("engine: stage lines in the log", eng.Contains("foreach (var line in o.Lines) FreeLog?.Report(line);") && eng.Contains("Candidate.FreeLog = log;"));
@@ -801,25 +827,25 @@ namespace Rah
 				&& eng.Contains("Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),") && eng.Contains("Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),")
 				&& eng.Contains("Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));
 			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => SmartAi \\? \"([^\"]+)\" : Free \\? \"([^\"]+)\"");
-			Ok("title «کانفیگ رایگان» / «هوشمند AI», never «مستقیم»", title.Success && title.Groups[1].Value == "هوشمند AI" && title.Groups[2].Value == "کانفیگ رایگان" && !title.Groups[2].Value.Contains("مستقیم"));
+			Ok("title «کانفیگ رایگان» / «کانفیگ رایگان هوشمند», never «مستقیم»", title.Success && title.Groups[1].Value == "کانفیگ رایگان هوشمند" && title.Groups[2].Value == "کانفیگ رایگان" && !title.Groups[2].Value.Contains("مستقیم"));
 			Ok("ui: chip «کانفیگ رایگان» → Mode.Free (0.12.0-free-route: the mode's own name)", mf.Contains("(\"کانفیگ رایگان\", 7)"));
 			// beginner names: Free mode name is plain «کانفیگ رایگان» (Tor follows it), Direct is «رفع فیلتر» — neither is «مستقیم»
 			Ok("ui: mode names «کانفیگ رایگان» / Direct «رفع فیلتر» (chip + planet + connecting), not «مستقیم»", mf.Contains("\"کانفیگ رایگان\", \"Tor\",") && mf.Contains("\"رفع فیلتر\", \"ترکیبی (گوگل جدا)\",") && mf.Contains("(\"رفع فیلتر\", 5)")
 				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(5, \"رفع فیلتر\")") && ui.Contains("Mode.Direct => \"رفع فیلتر:"));
 			Ok("ui: chips five + four + four (Outline chip removed; Windscribe / Proton in the third row)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34);"));
 			Ok("ui: country + hub rows in Mode.Free and Mode.SmartAi", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || m == Mode.SmartAi || freeExit);")
-				&& mf.Contains("Row(freeLbl, freeCombo, freeDesc); Row(freeListLbl, freeListCombo, freeListDesc); Row(freeProtoLbl, freeProtoCombo, freeProtoDesc); Row(freeFmtLbl, freeFmtCombo, freeFmtDesc); Row(freeMirrorLbl, freeMirrorCombo, freeMirrorDesc);")
+				&& mf.Contains("Row(freeLbl, freeCombo, freeDesc); Row(freeListLbl, freeListCombo, freeListDesc); Row(freeProtoLbl, freeProtoCombo, freeProtoDesc); Row(freeFmtLbl, freeFmtCombo, freeFmtDesc); Row(freeMirrorLbl, freeMirrorCombo, freeMirrorDesc); Row(prioLbl, prioCombo, prioDesc);")
 				&& mf.Contains("Methods.FreeLists") && mf.Contains("Methods.FreeProtocols") && mf.Contains("Methods.FreeFormats") && mf.Contains("Methods.FreeMirrors"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));
 			// batch 3 (owner rule, Android d368676): menus are never locked, not even while connecting / connected (was: locked while connecting)
 			Ok("ui: free-config list never locked (only the connect button is gated)", !mf.Contains("SetOptsEnabled(") && !mf.Contains("freeCombo.Enabled = false") && mf.Contains("freeCombo"));
 			Ok("ui: «خودکار» first in the list", mf.Contains("new[] { new Opt(\"\", FreeConfig.Title(\"\"),"));
-			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:") && ui.Contains("Mode.SmartAi => \"هوشمند AI:"));
-			Ok("ui: chip + planet + mode name «هوشمند AI» (14), Veilora still hidden, indices unshifted",
-				mf.Contains("(\"هوشمند AI\", 14)") && mf.Contains("\"هوشمند AI\" };")
+			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:") && ui.Contains("Mode.SmartAi => \"کانفیگ رایگان هوشمند:"));
+			Ok("ui: chip + planet + mode name «کانفیگ رایگان هوشمند» (14), Veilora still hidden, indices unshifted",
+				mf.Contains("(\"کانفیگ رایگان هوشمند\", 14)") && mf.Contains("\"کانفیگ رایگان هوشمند\" };")
 				&& mf.Contains("static readonly string[] ModeNames = AllModeNames;")
-				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(14, \"هوشمند AI\")"));
+				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(14, \"کانفیگ رایگان هوشمند\")"));
 			Ok("engine: SmartAi manual candidate + Auto/Foreign extra, own ports",
 				eng.Contains("if (m == Mode.SmartAi)") && eng.Contains("SmartAiCandidate()")
 				&& eng.Contains("name == \"smartai\" ? SmartAiCandidate()")
@@ -833,7 +859,9 @@ namespace Rah
 				&& eng.Contains("چرخش به پشتیبان بعدی ({o.Ranked[attempt + 1].Source} {o.Ranked[attempt + 1].Host})")
 				&& eng.IndexOf("if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)\n\t\t\t\t\t{") < eng.IndexOf("چرخش به پشتیبان بعدی")
 				&& eng.IndexOf("چرخش به پشتیبان بعدی") < eng.IndexOf("continue;", eng.IndexOf("چرخش به پشتیبان بعدی")));
-			Ok("auto race: smartai extra delayed like free", Src(root, "src/app/Rah/RaceJudge.cs").Contains("l.Add((\"smartai\", 14));"));
+			Ok("auto race: manual priority wired (default AI head start; free/none restore the wave)",
+				Src(root, "src/app/Rah/RaceJudge.cs").Contains("l.Add((\"smartai\", priority == \"free\" || priority == \"none\" ? 14 : 0));")
+				&& eng.Contains("Methods.SmartAiPriority)") && mf.Contains("Methods.SmartAiPriorities") && mf.Contains("اولویت در خودکار"));
 			Ok("hub settings change saved + logged", mf.Contains("void FreeHubChanged(string kind)")
 				&& mf.Contains("Methods.HubSettings().Describe()"));
 			Ok("ui: source + licence named in the log", mf.Contains("منبع github.com/{FreeConfig.Repo} (MIT)"));

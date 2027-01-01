@@ -53,14 +53,15 @@ namespace Rah
 				&& BrowserPlan.UnprovenNotes.Any(b => b.Contains("DNS")));
 
 			// ---------- locked method: foreign + deterministic only ----------
-			foreach (string m in new[] { "warp", "masque", "psiphon", "tor", "fenix", "ghost", "windscribe", "proton", "free" })
+			foreach (string m in new[] { "warp", "masque", "psiphon", "tor", "fenix", "ghost", "windscribe", "proton", "free", "smartai" })
 				Ok("lockable " + m, BrowserPlan.TryCreate("a1b2c3d4e5f60718", "x", m, "", "0123456789abcdef0123456789abcdef", 1, out _, out _));
 			foreach (string m in new[] { "direct", "outline", "hybrid", "auto", "foreign", "gool", "route64", "", null })
 				Ok("not lockable " + (m ?? "null"),
 					!BrowserPlan.TryCreate("a1b2c3d4e5f60718", "x", m, "", "0123456789abcdef0123456789abcdef", 1, out _, out var why) && why.Length > 0);
 			Ok("account methods flagged", BrowserPlan.MethodOf("fenix").NeedsAccount && BrowserPlan.MethodOf("ghost").NeedsAccount
 				&& BrowserPlan.MethodOf("windscribe").NeedsAccount && BrowserPlan.MethodOf("proton").NeedsAccount
-				&& !BrowserPlan.MethodOf("tor").NeedsAccount && !BrowserPlan.MethodOf("free").NeedsAccount);
+				&& !BrowserPlan.MethodOf("tor").NeedsAccount && !BrowserPlan.MethodOf("free").NeedsAccount
+				&& !BrowserPlan.MethodOf("smartai").NeedsAccount && BrowserPlan.MethodOf("smartai").Title == "کانفیگ رایگان هوشمند");
 
 			// ---------- profile validation / identity isolation ----------
 			Ok("bad id rejected (path escape)", !BrowserPlan.TryCreate("../evil", "x", "tor", "", "0123456789abcdef0123456789abcdef", 1, out _, out _));
@@ -130,7 +131,7 @@ namespace Rah
 			foreach (string m in new[] { "warp", "masque", "tor" })
 				Ok("country not lockable for " + m,
 					!BrowserPlan.TryCreate("a1b2c3d4e5f60718", "x", m, "DE", "0123456789abcdef0123456789abcdef", 1, out _, out var cwhy) && cwhy.Length > 0);
-			foreach (string m in new[] { "psiphon", "fenix", "ghost", "windscribe", "proton", "free" })
+			foreach (string m in new[] { "psiphon", "fenix", "ghost", "windscribe", "proton", "free", "smartai" })
 				Ok("country lockable for " + m,
 					BrowserPlan.TryCreate("a1b2c3d4e5f60718", "x", m, "DE", "0123456789abcdef0123456789abcdef", 1, out _, out _));
 			// Tor exit loc=T1 is foreign proof for Tor only

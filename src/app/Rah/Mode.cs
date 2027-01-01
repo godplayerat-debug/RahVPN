@@ -4,7 +4,7 @@ namespace Rah;
 /// <remarks>0.12.0-free-configs: Free = «کانفیگ رایگان». 0.13.0: Tor manual-only; Fenix («VPN فایرفاکس») / Ghostunnel / Free also race in Auto/Foreign when ready (debug5c).
 /// route64 removed by owner request. Batch 2 (Android parity): Windscribe / Proton, manual only.
 /// Veilora = 13 (official site in-app, subscription link captured automatically), manual only; saved indices 0..12 keep their meaning.
-/// SmartAi = 14 («هوشمند AI», appended after Veilora so every saved index keeps its meaning): clean-IP free configs for AI
+/// SmartAi = 14 («کانفیگ رایگان هوشمند», appended after Veilora so every saved index keeps its meaning): clean-IP free configs for AI
 /// services (SmartAiPlan), manual + delayed in Auto/Foreign like Free.
 /// Outline removed by owner request: Direct = 5 … Proton = 12 now; a settings.txt written before that (no «modes=2» line)
 /// is migrated once by <see cref="SavedMode"/> (saved Outline = 5 → Auto, everything after it shifts down one).</remarks>

@@ -44,9 +44,13 @@ smartai-captcha-ok|||SmartAiPlan|||if (CAPTCHA.any { it in t }) return Verdict.C
 smartai-geo-unknown|||SmartAiPlan|||if (status == 451 || GEO.any { it in t }) return Verdict.Geo|||if (status == 451 || GEO.any { it in t }) return Verdict.Unknown|||SmartAiPlanTest
 smartai-muse-ok-not-enough|||SmartAiPlan|||if (byService["muse"] == Verdict.Ok || ok >= 2) return Verdict.Ok|||if (ok >= 2) return Verdict.Ok|||SmartAiPlanTest
 smartai-no-rotate-captcha|||SmartAiPlan|||v == Verdict.Captcha || v == Verdict.Blocked || v == Verdict.Geo|||v == Verdict.Blocked || v == Verdict.Geo|||SmartAiPlanTest
-smartai-score-bonus-added|||SmartAiPlan|||base - bonusOf(source) + verdictDelta(verdict)|||base + bonusOf(source) + verdictDelta(verdict)|||SmartAiPlanTest
 smartai-mode-index-shifted|||Plan|||FreeConfig, Veilora, SmartAi }|||FreeConfig, SmartAi, Veilora }|||PlanTest
-smartai-not-in-auto|||Plan|||l.add(smartAiSpec().copy(delay = 16))|||l.add(smartAiSpec().copy(delay = 16)).also { l.removeAt(l.size - 1) }|||PlanTest
+smartai-not-in-auto|||Plan|||l.add(smartAiSpec().copy(delay = if (prio == SmartAiPlan.PRIORITY_AI) 0 else 16))|||l.add(smartAiSpec().copy(delay = 16)).also { l.removeAt(l.size - 1) }|||PlanTest
+smartai-priority-ignored|||Plan|||l.add(smartAiSpec().copy(delay = if (prio == SmartAiPlan.PRIORITY_AI) 0 else 16))|||l.add(smartAiSpec().copy(delay = 16))|||PlanTest
+smartai-priority-default-none|||SmartAiPlan|||PRIORITY_FREE -> PRIORITY_FREE; PRIORITY_NONE -> PRIORITY_NONE; else -> PRIORITY_AI|||PRIORITY_FREE -> PRIORITY_FREE; PRIORITY_NONE -> PRIORITY_NONE; else -> PRIORITY_NONE|||SmartAiPlanTest
+smartai-priority-none-keeps-bonus|||SmartAiPlan|||if (normalizePriority(priority) == PRIORITY_NONE) 0.0 else BONUS[source] ?: 0.0|||BONUS[source] ?: 0.0|||SmartAiPlanTest
+smartai-score-bonus-added|||SmartAiPlan|||base - bonusOf(source, priority) + verdictDelta(verdict)|||base + bonusOf(source, priority) + verdictDelta(verdict)|||SmartAiPlanTest
+auto-best-still-prefers-foreign|||Plan|||(m == Mode.Auto && !trulyBest(autoStyle))|||(m == Mode.Auto)|||PlanTest
 smartai-saved-index-invalid|||Plan|||if (i in Mode.values().indices && effectiveMode(Mode.values()[i]) == Mode.values()[i]) i else 0|||if (i in 0 until Mode.SmartAi.ordinal && effectiveMode(Mode.values()[i]) == Mode.values()[i]) i else 0|||PlanTest
 LIST
 mut_summary

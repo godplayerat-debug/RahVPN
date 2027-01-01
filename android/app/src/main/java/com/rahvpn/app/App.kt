@@ -117,6 +117,12 @@ class App : Application() {
         fun keepaliveTo(c: Context) = StabilityPlan.clampFixed(prefs(c).getInt("stability.keepaliveTo", StabilityPlan.JITTER_MAX_SEC))
         fun keepaliveJitter(c: Context) = keepaliveFrom(c) < keepaliveTo(c)
         fun engineKeepalive(c: Context) = StabilityPlan.engineFixedSeconds(keepaliveOn(c), keepaliveFrom(c), keepaliveTo(c))
+        /** اولویت دستی (smartai.priority): پیش‌فرض هوش مصنوعی؛ کاربر می‌تواند کانفیگ رایگان یا بدون مزیت را انتخاب کند. */
+        fun smartAiPriority(c: Context) = SmartAiPlan.normalizePriority(
+            try { prefs(c).getString(SmartAiPlan.PRIORITY_KEY, null) } catch (_: Exception) { null })
+        /** سبک خودکار (auto.style): current پیش‌فرض، best = بهترین واقعی بدون تقلب. */
+        fun autoStyle(c: Context) = Plan.normalizeAutoStyle(
+            try { prefs(c).getString(Plan.AUTO_STYLE_KEY, null) } catch (_: Exception) { null })
         /** Stored mode index, migrated once from the pre-Outline-removal numbering (Plan.migrateModeIndex; old Outline -> Auto). */
         fun savedMode(c: Context): Int {
             val p = prefs(c)
@@ -138,7 +144,8 @@ class App : Application() {
             fun str(k: String): String? = try { p.getString(k, null) } catch (_: Exception) { null }
             return MethodOpts(Methods.find(Methods.BRANCHES, str("direct.branch")).id,
                 Methods.find(Methods.DIRECT_STRATEGIES, str("direct.strategy")).id,
-                Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) }.distinct().mapNotNull { k -> str(k)?.let { k to it } }.toMap())
+                Routes.ALL.flatMap { s -> listOfNotNull(s.key, s.regionKey) }.distinct().mapNotNull { k -> str(k)?.let { k to it } }.toMap(),
+                smartAiPriority(c), autoStyle(c))
         }
         fun saveMethodOpts(c: Context, o: MethodOpts) {
             // old Outline keys (outline.branch/tls/dns/region) are dropped on the next save

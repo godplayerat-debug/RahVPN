@@ -66,7 +66,7 @@ class FreeConfigPlanTest {
         assertTrue(u[3].contains("gcore.jsdelivr.net"))
     }
 
-    /** هاب 0xRadikal: کلیدها/پیش‌فرض‌ها، مسیرها، آینه‌ها، فایل پروتکل و منابع هوشمند AI. */
+    /** هاب 0xRadikal: کلیدها/پیش‌فرض‌ها، مسیرها، آینه‌ها، فایل پروتکل و منابع کانفیگ رایگان هوشمند. */
     @Test fun hubSettingsPathsAndMirrors() {
         assertEquals("free.list", FreeConfigPlan.KEY_LIST)
         assertEquals("free.protocol", FreeConfigPlan.KEY_PROTOCOL)
@@ -115,7 +115,7 @@ class FreeConfigPlanTest {
         assertFalse(FreeConfigPlan.exitOkFor(FreeConfigPlan.hubSettings("meta", "all", "plain", "auto", ""), "IR"))
     }
 
-    /** فیلتر پروتکل صادقانه + نمونه‌برداری مساوی هاب (گروه پروتکل/کشور) و وزنی هوشمند AI. */
+    /** فیلتر پروتکل صادقانه + نمونه‌برداری مساوی هاب (گروه پروتکل/کشور) و وزنی کانفیگ رایگان هوشمند. */
     @Test fun hubProtocolFilterAndSampling() {
         val links = FreeConfigPlan.parseAll(
             "vless://u@a.example:443#DE-1\ntrojan://p@b.example:443#NL-1\n" +

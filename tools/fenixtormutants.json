@@ -1123,7 +1123,7 @@
   {
    "name": "mf-names-dropped",
    "file": "mf",
-   "find": ", \"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"هوشمند AI\" };",
+   "find": ", \"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"کانفیگ رایگان هوشمند\" };",
    "replace": " };"
   },
   {

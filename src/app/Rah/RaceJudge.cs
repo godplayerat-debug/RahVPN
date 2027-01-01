@@ -227,6 +227,20 @@ internal static class ConnectWait
 ///     امتیاز = میانه + نصف نوسان + جریمهٔ گم‌شدن (فقط با ≥۸ نمونه) + جریمهٔ پهنای باند. کمترین امتیاز برنده است؛
 ///     اختلاف کمتر از ۱۰٪ = مساوی → روش WARP، بعد زودتر وصل‌شده.
 /// </summary>
+/// <summary>
+/// «خودکار» دو گزینه دارد (auto.style): current (پیش‌فرض، رفتار فعلی: خروجی خارجی ترجیح دارد — ForeignClose
+/// ۲ برابر + ۲۰۰، جای نامزد خارجی در مرحلهٔ ۲ و حاشیهٔ سایفون مستقیم) و best («بهترین واقعی، بدون تقلب»:
+/// هیچ ترجیح خروجی خارجی و هیچ هندیکپی نیست؛ کمترین امتیاز/پینگ اندازه‌گیری‌شده برنده است، حتی اگر
+/// خروجی‌اش ایران باشد). فقط حالت خودکار؛ «رفع فیلتر» با راه خروج خودکار رفتار فعلی را نگه می‌دارد.
+/// </summary>
+internal static class AutoStyle
+{
+	internal const string Key = "auto.style";
+	internal const string Current = "current", Best = "best";
+	internal static string Normalize(string style) => string.Equals((style ?? "").Trim(), Best, StringComparison.OrdinalIgnoreCase) ? Best : Current;
+	internal static bool TrulyBest(string style) => Normalize(style) == Best;
+}
+
 internal sealed class RaceJudge
 {
 	/// <summary>حداقل نسبت درخواست‌های موفق مرحلهٔ ۲ تا روش «پایدار» حساب شود.</summary>
@@ -269,14 +283,16 @@ internal sealed class RaceJudge
 	internal static bool PsiphonBeatsByMargin(double psiphonScore, double bestOther) => psiphonScore <= bestOther * (1 - PsiphonPhase2Margin);
 	/// <summary>حاشیهٔ ۶۰٪ کی اعمال می‌شود: همه‌جا جز «اتصال مستقیم» با «راه خروج» = «از راه Psiphon (با سرور)» (انتخاب صریح کاربر).
 	/// در «خودکار» راه خروج ذخیره‌شده نادیده است (RoutePlan.RahBranches)، پس آنجا هم اعمال می‌شود.</summary>
-	internal static bool PsiphonHandicap(Mode mode, string directBranch) => !(mode == Mode.Direct && directBranch == "psiphon");
+	internal static bool PsiphonHandicap(Mode mode, string directBranch, string autoStyle = AutoStyle.Current)
+		=> !(mode == Mode.Direct && directBranch == "psiphon") && !(mode == Mode.Auto && AutoStyle.TrulyBest(autoStyle));
 	/// <summary>0.11.6 exit-prefs: خانواده‌هایی که خروجی خارجی‌شان بر خروجی ایرانِ همان خانواده ترجیح دارد (۲ برابر + ۲۰۰، همان ForeignClose).</summary>
 	internal static readonly string[] ForeignFirstFamilies = { "Direct" };
 	/// <summary>
 	/// 0.11.6 exit-prefs (درخواست کاربر): ترجیح خروجی خارجی در «خودکار» و در حالت «اتصال مستقیم» با راه خروج «خودکار» (race) —
 	/// آنجا مستقیم بی‌سرور، NAT64 و Psiphon با هم مسابقه می‌دهند و خروجی خارجی ترجیح دارد.
 	/// </summary>
-	internal static bool PrefersForeign(Mode mode, string directBranch) => mode == Mode.Auto || (mode == Mode.Direct && (string.IsNullOrEmpty(directBranch) || directBranch == "race"));
+	internal static bool PrefersForeign(Mode mode, string directBranch, string autoStyle = AutoStyle.Current)
+		=> (mode == Mode.Auto && !AutoStyle.TrulyBest(autoStyle)) || (mode == Mode.Direct && (string.IsNullOrEmpty(directBranch) || directBranch == "race"));
 	/// <summary>اختلاف کمتر از این نسبت = مساوی.</summary>
 	internal const double TieTolerance = 1.10;
 	/// <summary>حجم آزمون پهنای باند و وزن/سقف جریمهٔ آن (میلی‌ثانیهٔ لازم برای ۲۵۶ کیلوبایت × وزن).</summary>
@@ -296,14 +312,21 @@ internal sealed class RaceJudge
 		internal bool Stable => !double.IsPositiveInfinity(Score);
 	}
 
-	readonly bool preferForeign, psiphonHandicap;
+	readonly bool preferForeign, psiphonHandicap, trulyBest;
 	internal readonly RaceBudget Budget;
 	readonly List<Entry> entries = new List<Entry>();
 	internal IReadOnlyList<Entry> Entries => entries;
 	/// <summary>سایفون مستقیمی که در آخرین Winner با وجود امتیاز بهتر، به‌خاطر حاشیهٔ ۶۰٪ کنار رفت (برای لاگ)؛ null = هیچ.</summary>
 	internal Entry PsiphonHeldBack { get; private set; }
 	/// <param name="psiphonHandicap">حاشیهٔ ۶۰٪ مرحلهٔ ۲ برای سایفون مستقیم (PsiphonHandicap(mode, راه خروج))</param>
-	internal RaceJudge(bool preferForeign, RaceBudget budget = null, bool psiphonHandicap = true) { this.preferForeign = preferForeign; this.psiphonHandicap = psiphonHandicap; Budget = budget ?? RaceBudget.Of(ScanLevel.Default); }
+	/// <param name="trulyBest">«بهترین واقعی، بدون تقلب»: ترجیح خارجی و هندیکپ سایفون خاموش و تساوی ۱۰٪/WARP هم نیست؛ فقط اندازه‌گیری</param>
+	internal RaceJudge(bool preferForeign, RaceBudget budget = null, bool psiphonHandicap = true, bool trulyBest = false)
+	{
+		this.trulyBest = trulyBest;
+		this.preferForeign = preferForeign && !trulyBest;
+		this.psiphonHandicap = psiphonHandicap && !trulyBest;
+		Budget = budget ?? RaceBudget.Of(ScanLevel.Default);
+	}
 
 	/// <summary>خانوادهٔ روش از نام نامزد (wg-nat64-de ← WireGuard، warp-psiphon ← MASQUE، …). در حالت خودکار نسخه‌های با
 	/// خروجی غیرایرانی جدا رقابت می‌کنند تا بهترین رفع‌تحریم کنار بهترین سریع‌ترین بماند.</summary>
@@ -347,7 +370,7 @@ internal sealed class RaceJudge
 	/// <summary>Log text of a phase-1 ping; null = the usual latency text (Latency.Format).</summary>
 	internal static string PingText(int ping) => ping == PingNotMeasured ? PingNotMeasuredText : null;
 
-	static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : (int)Demote(e.Name, e.Ping);
+	int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : trulyBest ? e.Ping : (int)Demote(e.Name, e.Ping);
 
 	/// <summary>
 	/// مرحلهٔ ۱: بهترینِ پینگ هر خانواده، بعد سه تای اول (پینگ نامعلوم آخر صف؛ تساوی ← زودتر وصل‌شده).
@@ -452,8 +475,9 @@ internal sealed class RaceJudge
 			}
 		}
 		var top = stable[0];
-		var best = stable.Where(e => e.Score <= top.Score * TieTolerance)
-			.OrderByDescending(e => e.Warp).ThenBy(e => e.ConnectedAt).First();
+		var best = trulyBest ? top // بدون تقلب: کمترین امتیاز، حتی خروجی ایران؛ نه تساوی ۱۰٪ نه ترجیح WARP
+			: stable.Where(e => e.Score <= top.Score * TieTolerance)
+				.OrderByDescending(e => e.Warp).ThenBy(e => e.ConnectedAt).First();
 		if (preferForeign && !best.Foreign)
 		{
 			var f = stable.FirstOrDefault(e => e.Foreign);
@@ -619,19 +643,21 @@ internal static class MethodHistory
 /// connect gate; an unconfigured one never starts its uplink race), «کانفیگ رایگان» always (it fetches
 /// its own list), all only with xray.exe present. Wave delays are Android's (Ghost +10 s, Free +12 s,
 /// so their fetch/scan does not press the fast methods). Tor / Windscribe / Proton stay manual-only,
-/// Veilora stays hidden. «هوشمند AI» races like Free, one wave later (+14 s, its own ports) so the two
-/// free-config picks do not press each other. Pure: Candidate.For wires the names to candidates.
+/// Veilora stays hidden. Manual priority (smartai.priority, SmartAiPlan): by default «ai» — «کانفیگ رایگان
+/// هوشمند» starts at once (the AI advantage) and Free keeps its +12 s wave; «free» gives that head start to
+/// Free instead (SmartAi back to +14 s); «none» = no AI advantage, both keep their waves (Free +12, SmartAi
+/// +14) so the two free-config picks do not press each other. Pure: Candidate.For wires the names to candidates.
 /// </summary>
 internal static class AutoRace
 {
-	internal static List<(string Name, int Delay)> Extras(bool fenixSignedIn, bool ghostSignedIn, bool hasXray)
+	internal static List<(string Name, int Delay)> Extras(bool fenixSignedIn, bool ghostSignedIn, bool hasXray, string priority = "ai")
 	{
 		var l = new List<(string, int)>();
 		if (!hasXray) return l;
 		if (fenixSignedIn) l.Add(("fenix", 0));
 		if (ghostSignedIn) l.Add(("ghost", 10));
-		l.Add(("free", 12));
-		l.Add(("smartai", 14)); // «هوشمند AI» (clean IP for AI; meta/google first)
+		l.Add(("free", priority == "free" ? 0 : 12));
+		l.Add(("smartai", priority == "free" || priority == "none" ? 14 : 0)); // «کانفیگ رایگان هوشمند» (clean IP for AI; meta/google first)
 		return l;
 	}
 }

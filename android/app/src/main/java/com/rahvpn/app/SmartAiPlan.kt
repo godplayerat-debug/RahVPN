@@ -1,7 +1,7 @@
 package com.rahvpn.app
 
 /**
- * «هوشمند AI»: خروجی تمیز/خالی برای سرویس‌های هوش مصنوعی از فهرست‌های عمومی
+ * «کانفیگ رایگان هوشمند»: خروجی تمیز/خالی برای سرویس‌های هوش مصنوعی از فهرست‌های عمومی
  * 0xRadikal/Free-v2ray-Configs. اولویت منابع صریح است: meta (Muse) > google >
  * secure > verified — هم در نمونه‌برداری وزنی، هم در امتیاز (پاداش منبع) و هم در
  * چرخش پشتیبان‌ها (اول داخل همین فهرست‌های AI). این فایل خالص است (بدون شبکه/دیسک)
@@ -19,9 +19,25 @@ object SmartAiPlan {
     const val BACKUPS = 7
     /** حداکثر چرخش موتور روی پشتیبان‌ها در یک اتصال (هر چرخش = xray تازه + پروب AI). */
     const val MAX_ROTATIONS = 4
+    /** کلید تنظیم دستی اولویت (همان کلید ویندوز). */
+    const val PRIORITY_KEY = "smartai.priority"
+    /** شناسه‌های اولویت: ai = کانفیگ رایگان هوشمند اول (پیش‌فرض)، free = کانفیگ رایگان جلو می‌افتد، none = بدون مزیت هوش مصنوعی. */
+    const val PRIORITY_AI = "ai"; const val PRIORITY_FREE = "free"; const val PRIORITY_NONE = "none"
+    /** گزینه‌های اولویت برای تنظیمات دستی (پیش‌فرض اول است). */
+    val PRIORITIES = arrayOf(
+        Opt(PRIORITY_AI, "کانفیگ رایگان هوشمند (پیش‌فرض)", "در خودکار زودتر شروع می‌شود و فهرست‌های meta و google اول‌اند"),
+        Opt(PRIORITY_FREE, "کانفیگ رایگان", "در خودکار کانفیگ رایگان زودتر شروع می‌شود؛ هوشمند مزیت شروع ندارد"),
+        Opt(PRIORITY_NONE, "بدون مزیت هوش مصنوعی", "هیچ‌کدام جلو نمی‌افتند و فهرست‌ها سهم و امتیاز برابر دارند"))
+    /** اولویت ذخیره‌شده ← شناسهٔ شناخته‌شده؛ ناشناخته/خالی = پیش‌فرض هوش مصنوعی. */
+    fun normalizePriority(priority: String?): String = when ((priority ?: "").trim().lowercase()) {
+        PRIORITY_FREE -> PRIORITY_FREE; PRIORITY_NONE -> PRIORITY_NONE; else -> PRIORITY_AI }
+    /** مزیت کانفیگ رایگان هوشمند (اولویت منبع + شروع زودتر در خودکار) برقرار است؟ */
+    fun aiAdvantage(priority: String?): Boolean = normalizePriority(priority) == PRIORITY_AI
 
-    fun weightOf(source: String?): Int = WEIGHTS[source] ?: 1
-    fun bonusOf(source: String?): Double = BONUS[source] ?: 0.0
+    fun weightOf(source: String?, priority: String? = PRIORITY_AI): Int =
+        if (normalizePriority(priority) == PRIORITY_NONE) 1 else WEIGHTS[source] ?: 1
+    fun bonusOf(source: String?, priority: String? = PRIORITY_AI): Double =
+        if (normalizePriority(priority) == PRIORITY_NONE) 0.0 else BONUS[source] ?: 0.0
     /** رتبهٔ منبع (۰ = meta)؛ منبع ناشناخته/غیر-AI همیشه بعد از هر چهار فهرست AI است. */
     fun sourceRank(source: String?): Int = SOURCES.indexOf(source).let { if (it < 0) SOURCES.size else it }
 
@@ -103,13 +119,14 @@ object SmartAiPlan {
         if ((loc ?: "").trim().uppercase() in PREFERRED_LOC) -300.0 else 0.0
 
     /**
-     * امتیاز نهایی هوشمند AI (کمتر بهتر): امتیاز پایهٔ FreeConfig (تأخیر + دانلود)
+     * امتیاز نهایی کانفیگ رایگان هوشمند (کمتر بهتر): امتیاز پایهٔ FreeConfig (تأخیر + دانلود)
      * منهای پاداش منبع (meta > google > secure > verified) و کشور ترجیحی،
      * به‌علاوهٔ جریمهٔ حکم پروب. پس meta سالم حتی از secure سریع‌تر جلو می‌افتد،
      * ولی meta کپچادار پشت verified سالم می‌رود (چرخش داخل فهرست‌های AI اول).
      */
-    fun score(base: Double, source: String?, verdict: Verdict, loc: String? = null): Double =
-        base - bonusOf(source) + verdictDelta(verdict) + locDelta(loc)
+    fun score(base: Double, source: String?, verdict: Verdict, loc: String? = null,
+              priority: String? = PRIORITY_AI): Double =
+        base - bonusOf(source, priority) + verdictDelta(verdict) + locDelta(loc)
 
     fun verdictFa(v: Verdict): String = when (v) {
         Verdict.Ok -> "AI باز است"

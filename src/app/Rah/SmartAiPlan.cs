@@ -5,9 +5,12 @@ using System.Linq;
 namespace Rah;
 
 /// <summary>
-/// «هوشمند AI» (Mode.SmartAi): a clean, empty IP suitable for AI services, picked from the free-config hub with the
+/// «کانفیگ رایگان هوشمند» (Mode.SmartAi): a clean, empty IP suitable for AI services, picked from the free-config hub with the
 /// site's own AI lists first — «meta» (AI/Meta) &gt; «google» &gt; «secure» &gt; «verified» (weighted sampling, score
-/// bonus, and failover stays inside meta/google before falling back). Pure logic: AI-probe classification from an
+/// bonus, and failover stays inside meta/google before falling back). The AI advantage is the manual-settings
+/// default (smartai.priority=ai), not a lock: «free» gives the Auto/Foreign head start to «کانفیگ رایگان»
+/// instead, and «none» removes the AI advantage entirely (equal sampling, no source bonus, no AI-first
+/// failover, no head start). Pure logic: AI-probe classification from an
 /// HTTP status + body, the clean-IP score and the failover order. The probe itself (HTTPS through the engine SOCKS)
 /// lives in Engines/RaceProbe; the staged validation (handshake → real request + exit country → download) is the
 /// existing FreeConfigScan, unchanged.
@@ -24,11 +27,27 @@ internal static class SmartAiPlan
 	internal static readonly int[] AiWeights = { 4, 3, 2, 1 };
 	/// <summary>How many ranked candidates the failover may rotate through (head + backups) before giving up.</summary>
 	internal const int MaxAttempts = 8;
+	/// <summary>Manual-settings key of the priority choice (methods.txt / Android prefs, same key).</summary>
+	internal const string PriorityKey = "smartai.priority";
+	/// <summary>Priority ids: ai = «کانفیگ رایگان هوشمند» first (default), free = «کانفیگ رایگان» gets the
+	/// Auto/Foreign head start instead, none = no AI advantage anywhere.</summary>
+	internal const string PriorityAi = "ai", PriorityFree = "free", PriorityNone = "none";
+	/// <summary>Saved priority → a known id; anything unknown/missing is the AI default.</summary>
+	internal static string NormalizePriority(string priority) => (priority ?? "").Trim().ToLowerInvariant() switch
+	{
+		PriorityFree => PriorityFree,
+		PriorityNone => PriorityNone,
+		_ => PriorityAi,
+	};
+	/// <summary>Does «کانفیگ رایگان هوشمند» keep its advantage (source priority + Auto/Foreign head start)?</summary>
+	internal static bool AiAdvantage(string priority) => NormalizePriority(priority) == PriorityAi;
 
 	/// <summary>Is this source one of the site's AI lists (meta/google)? Failover exhausts these before secure/verified/other.</summary>
 	internal static bool IsAiSource(string source) => source == "meta" || source == "google";
-	/// <summary>Score bonus of a source: meta &gt; google &gt; secure &gt; verified &gt; anything else.</summary>
-	internal static int SourceBonus(string source) => source switch
+	/// <summary>Score bonus of a source: meta &gt; google &gt; secure &gt; verified &gt; anything else.
+	/// priority=none removes the bonus entirely (no AI advantage).</summary>
+	internal static int SourceBonus(string source, string priority = PriorityAi)
+		=> NormalizePriority(priority) == PriorityNone ? 0 : source switch
 	{
 		"meta" => 400,
 		"google" => 300,
@@ -36,11 +55,12 @@ internal static class SmartAiPlan
 		"verified" => 75,
 		_ => 0,
 	};
-	/// <summary>Sampling weight of a source (0 = not an AI-method source).</summary>
-	internal static int SourceWeight(string source)
+	/// <summary>Sampling weight of a source (0 = not an AI-method source; priority=none = equal weights).</summary>
+	internal static int SourceWeight(string source, string priority = PriorityAi)
 	{
 		int i = Array.IndexOf(AiLists, source ?? "");
-		return i >= 0 ? AiWeights[i] : 0;
+		if (i < 0) return 0;
+		return NormalizePriority(priority) == PriorityNone ? 1 : AiWeights[i];
 	}
 
 	/// <summary>What an AI endpoint answered through this exit IP.</summary>
@@ -141,7 +161,7 @@ internal static class SmartAiPlan
 	/// history, minus latency (capped) and a slow/failed download. downloadScore is FreeConfig.Score's download part
 	/// (ms-like, lower better; 0 = unmeasured).
 	/// </summary>
-	internal static int CleanScore(string source, string loc, string proto, int delayMs, int historyBonus, AiClass ai, double downloadScore = 0)
+	internal static int CleanScore(string source, string loc, string proto, int delayMs, int historyBonus, AiClass ai, double downloadScore = 0, string priority = PriorityAi)
 	{
 		int aiScore = ai switch
 		{
@@ -153,7 +173,7 @@ internal static class SmartAiPlan
 		};
 		int latency = delayMs > 0 ? Math.Min(delayMs, 2000) / 10 : 200;
 		int dl = downloadScore > 0 ? (int)Math.Min(6000, downloadScore) / 20 : 0;
-		return aiScore + SourceBonus(source) + CountryTier(loc) * 100 + ProtocolBonus(proto)
+		return aiScore + SourceBonus(source, priority) + CountryTier(loc) * 100 + ProtocolBonus(proto)
 			+ Math.Max(0, Math.Min(300, historyBonus)) - latency - dl;
 	}
 	/// <summary>One honest log line for a ranked candidate: score + why.</summary>
@@ -170,10 +190,10 @@ internal static class SmartAiPlan
 	/// Failover order: the site's AI lists (meta/google) first — a blocked meta rotates to the next meta/google, not
 	/// to secure/verified — then by AI verdict, then by clean-IP score. Stable for equal keys.
 	/// </summary>
-	internal static List<Cand> FailoverOrder(IEnumerable<Cand> cands)
+	internal static List<Cand> FailoverOrder(IEnumerable<Cand> cands, string priority = PriorityAi)
 		=> (cands ?? Enumerable.Empty<Cand>())
 			.Select((c, i) => (c, i))
-			.OrderBy(x => IsAiSource(x.c.Source) ? 0 : 1)
+			.OrderBy(x => NormalizePriority(priority) != PriorityNone && IsAiSource(x.c.Source) ? 0 : 1)
 			.ThenBy(x => ClassRank(x.c.Ai))
 			.ThenByDescending(x => x.c.Score)
 			.ThenBy(x => x.i)

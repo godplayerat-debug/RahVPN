@@ -85,7 +85,7 @@ $mutants = [ordered]@{
   # debug5c: Windows Auto extras + absolute race/wave/final deadlines
   'auto5c-fenix-unconfigured' = @('judge', 'if (fenixSignedIn) l.Add(("fenix", 0));', 'l.Add(("fenix", 0));')
   'auto5c-ghost-unconfigured' = @('judge', 'if (ghostSignedIn) l.Add(("ghost", 10));', 'l.Add(("ghost", 10));')
-  'auto5c-free-dropped' = @('judge', 'l.Add(("free", 12));', '')
+  'auto5c-free-dropped' = @('judge', 'l.Add(("free", priority == "free" ? 0 : 12));', '')
   'auto5c-no-xray-still-races' = @('judge', 'if (!hasXray) return l;', '')
   'auto5c-ghost-no-wave' = @('judge', 'l.Add(("ghost", 10));', 'l.Add(("ghost", 0));')
   'auto5c-slow-deadline-90' = @('judge', 'Math.Max(Legacy(mode).TotalSeconds, 150)', 'Legacy(mode).TotalSeconds')
@@ -109,10 +109,10 @@ $mutants = [ordered]@{
   'end-to-end-single-host' = @('probe', 'foreach (var (h, p) in targets)', 'foreach (var (h, p) in new[] { targets[0] })')
   # 0.11.6 exit-prefs
   'direct-psiphon-not-demoted' = @('judge', 'Unstable(name) && v >= 0 && !double.IsInfinity(v)', 'false && v >= 0 && !double.IsInfinity(v)')
-  'demotion-ignored-in-phase1' = @('judge', 'static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : (int)Demote(e.Name, e.Ping);', 'static int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : e.Ping;')
+  'demotion-ignored-in-phase1' = @('judge', 'int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : trulyBest ? e.Ping : (int)Demote(e.Name, e.Ping);', 'int PingKey(Entry e) => e.Ping < 0 ? int.MaxValue : e.Ping;')
   # 0.11.9: 'demotion-ignored-in-score' retired with the 1.5x + 300 phase-2 score demotion it covered (replaced by the phase-2 margin below, now 60%)
   'no-family-foreign-preference' = @('judge', 'foreach (var fam in ForeignFirstFamilies)', 'foreach (var fam in new string[0])')
-  'direct-auto-no-foreign' = @('judge', 'mode == Mode.Auto || (mode == Mode.Direct &&', 'mode == Mode.Auto || (false &&')
+  'direct-auto-no-foreign' = @('judge', '(mode == Mode.Auto && !AutoStyle.TrulyBest(autoStyle)) || (mode == Mode.Direct &&', '(mode == Mode.Auto && !AutoStyle.TrulyBest(autoStyle)) || (false &&')
   'full-scan-ignored' = @('judge', 'var fe = Total.HasValue ? Total.Value - Reserve - Phase2Room : first + FullUnlimitedWait;', 'var fe = first + LateGrace;')
   'full-scan-no-phase2-room' = @('judge', 'Total.Value - Reserve - Phase2Room', 'Total.Value - Reserve')
   'full-scan-few-finalists' = @('judge', 'internal int Finalists => Full ?', 'internal int Finalists => false ?')
@@ -120,7 +120,10 @@ $mutants = [ordered]@{
   # 0.11.9: direct-psiphon wins phase 2 only when >= 60% better (was 40%) than the best other healthy finalist, except the user's explicit Psiphon exit
   'psiphon-phase2-no-margin' = @('judge', '		if (psiphonHandicap)', '		if (false)')
   'psiphon-margin-too-small' = @('judge', 'psiphonScore <= bestOther * (1 - PsiphonPhase2Margin)', 'psiphonScore <= bestOther * (1 - 0.40)')
-  'psiphon-margin-on-user-choice' = @('judge', 'internal static bool PsiphonHandicap(Mode mode, string directBranch) => !(mode == Mode.Direct && directBranch == "psiphon");', 'internal static bool PsiphonHandicap(Mode mode, string directBranch) => true;')
+  'psiphon-margin-on-user-choice' = @('judge', '!(mode == Mode.Direct && directBranch == "psiphon") && !(mode == Mode.Auto && AutoStyle.TrulyBest(autoStyle))', 'true')
+  'auto-best-still-prefers-foreign' = @('judge', '(mode == Mode.Auto && !AutoStyle.TrulyBest(autoStyle))', '(mode == Mode.Auto)')
+  'auto-best-keeps-psiphon-margin' = @('judge', '&& !(mode == Mode.Auto && AutoStyle.TrulyBest(autoStyle))', '')
+  'auto-best-foreign-steals' = @('judge', 'this.preferForeign = preferForeign && !trulyBest;', 'this.preferForeign = preferForeign;')
   'psiphon-only-healthy-dropped' = @('judge', '			if (other != null)', '			if (other == null) return PingWinner(finalists.Where(e => !Unstable(e.Name)).ToList()) ?? finalists[0];' + "`n" + '			if (other != null)')
   # 0.11.9 E301 route cut: a method whose foreign route was cut (DropDiag Route) sits out the races on that network for 10 minutes
   'route-cut-not-excluded' = @('judge', 'var keep = all.Where(c => !cut.Contains(name(c))).ToList();', 'var keep = all.ToList();')
