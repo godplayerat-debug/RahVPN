@@ -36,7 +36,7 @@ $mutants = [ordered]@{
   'orbit-idle-not-slowed' = @('ov', 'return idleSeconds > 60 ? 200 : 80;', 'return 80;')
   'orbit-numbers-rtl' = @('ov', 'internal static bool Rtl(string s) { if (s == null) return false; foreach', 'internal static bool Rtl(string s) { if (s != null) return true; foreach')
   'orbit-ghostunnel-missing' = @('ov', '(9, "VPN فایرفاکس"), (10, "Ghostunnel"),', '(9, "VPN فایرفاکس"),')
-  'orbit-wg-planets-missing' = @('ov', ' (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "کانفیگ رایگان هوشمند"), // batch 2; Veilora; کانفیگ رایگان هوشمند = 14', ' (14, "کانفیگ رایگان هوشمند"), // batch 2; Veilora; کانفیگ رایگان هوشمند = 14')
+  'orbit-wg-planets-missing' = @('ov', ' (11, "Windscribe"), (12, "Proton"), (13, "Veilora"), (14, "کانفیگ رایگان هوشمند"), (15, "VPN Gate"), (16, "TunnelBear"), // batch 2; Veilora; کانفیگ رایگان هوشمند = 14', ' (14, "کانفیگ رایگان هوشمند"), // batch 2; Veilora; کانفیگ رایگان هوشمند = 14')
   'orbit-not-paused-on-hover' = @('ov', 'paused ? phase : (phase', 'false ? phase : (phase')
   'orbit-hit-too-small' = @('ov', 'Math.Max(18, radii[i] + 8)', '(double)radii[i]')
   'orbit-back-label-on-sun' = @('ov', '=> !front && Math.Abs(planet.X - sun.X) < sunR * 0.95f', '=> false && Math.Abs(planet.X - sun.X) < sunR * 0.95f')
@@ -44,13 +44,13 @@ $mutants = [ordered]@{
   'orbit-paint-error-escapes' = @('ov', 'catch (Exception) { PaintErrors++; try { e.Graphics.Clear(Color.Black); } catch { } }', 'catch (Exception) { throw; }')
   # Outline / manual Cloudflare route removed: saved-mode migration (modes=2) + legacy outline.* / cf.* keys
   'savedmode-no-shift' = @('mode', 'return saved > 5 ? saved - 1 : saved;', 'return saved;')
-  'savedmode-outline-kept' = @('mode', 'if (saved == 5) return 0;', 'if (saved == 5) return 5;')
-  'savedmode-marker-ignored' = @('mode', 'if (current) return saved >= 0 && saved <= (int)Mode.SmartAi ? saved : 0; // SmartAi = 14 (appended; 0..13 unchanged)', '')
+  'savedmode-outline-kept' = @('mode', 'if (saved == 5) return (int)Mode.Foreign;', 'if (saved == 5) return 5;')
+  'savedmode-marker-ignored' = @('mode', 'if (current) return saved >= 0 && saved <= (int)Mode.TunnelBear ? saved : (int)Mode.Foreign; // SmartAi = 14 (appended; 0..13 unchanged)', '')
   # Veilora deferred (owner 2026-12-30): flipping the feature flag must break the hidden-method checks
-  'veilora-feature-enabled' = @('mode', 'internal const bool Enabled = false;', 'internal const bool Enabled = true;')
+  'veilora-feature-disabled' = @('mode', 'internal const bool Enabled = true;', 'internal const bool Enabled = false;')
   'legacy-outline-no-resave' = @('me', 'if (key.StartsWith("outline.", StringComparison.Ordinal) || key.StartsWith("cf.", StringComparison.Ordinal)) legacyOutline = true;', 'if (key.StartsWith("outlinex.", StringComparison.Ordinal)) legacyOutline = true;')
   'legacy-outline-route-kept' = @('me', 'foreach (var k in route.Keys.Where(k => k.StartsWith("outline.", StringComparison.Ordinal) || k.StartsWith("cf.", StringComparison.Ordinal)).ToList()) { route.TryRemove(k, out _); legacyOutline = true; }', '')
-  'planet-foreign-long-name' = @('ov', '(1, "خروجی خارجی")', '(1, "خروجی غیرایرانی")')
+  'planet-foreign-long-name' = @('ov', '(1, "خروجی غیرایرانی")', '(1, "خروجی خارجی")')
   'connecting-jargon' = @('ui', 'Mode.Windscribe => "Windscribe: وصل شدن به سرور…",', 'Mode.Windscribe => "Windscribe: اتصال با کانفیگ WireGuard…",')
   'orbit-background-missing' = @('ov', 'GetManifestResourceStream("Rah.orbit-bg.jpg")', 'GetManifestResourceStream("Rah.orbit-bg-missing.jpg")')
   # planet clicks: single must not switch a live connection; double on the just-selected method must still switch
