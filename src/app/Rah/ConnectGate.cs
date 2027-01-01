@@ -69,13 +69,19 @@ internal static class ModeSettings
 	internal static bool HasSettings(Mode m) => SectionFor(m) != None;
 	/// <summary>
 	/// Owner rule (batch 3, Android d368676): methods, chips and menus are never disabled — not while connecting, connected or disconnecting; only the
-	/// connect button is gated. What a pick does: the selected method again → its settings drawer opens / closes; another method while idle (or while
-	/// disconnecting) → selected; while connecting / connected (live) → Switch when its gate is open (the old connection goes, the new method
-	/// connects), SelectKeep when it is closed (the current connection stays: Ghostunnel / Fenix sign-in needs a non-Iranian exit).
+	/// connect button is gated. Planet clicks (owner 2027-01-01): a SINGLE click only selects the method and opens its settings drawer — it never
+	/// switches or disconnects a live connection, and never connects while idle. A DOUBLE click is the quick action: while live it switches at once
+	/// (the old connection goes, the new method connects), while idle it connects at once; a closed gate (sign-in / bridge / config missing) keeps
+	/// any current connection and only selects (SelectKeep: Ghostunnel / Fenix sign-in needs a non-Iranian exit). Double-clicking the method that is
+	/// already live is Already (no pointless reconnect). Note same (already selected — the first click of a double-click selects it) must NOT block
+	/// Quick: only sameLive (the live tunnel is this method) does. Classic-UI chips keep the batch-3 rule (Legacy): another chip while live switches.
 	/// </summary>
-	internal enum PickAction { ToggleDrawer, Select, Switch, SelectKeep }
-	internal static PickAction OnPick(bool same, bool live, bool gateOpen) =>
-		same ? PickAction.ToggleDrawer : !live ? PickAction.Select : gateOpen ? PickAction.Switch : PickAction.SelectKeep;
+	internal enum PickIntent { Legacy, Single, Quick }
+	internal enum PickAction { ToggleDrawer, Select, Switch, SelectKeep, Connect, Already }
+	internal static PickAction OnPick(PickIntent intent, bool same, bool live, bool gateOpen, bool sameLive = false) =>
+		intent == PickIntent.Single ? (same ? PickAction.ToggleDrawer : PickAction.Select)
+		: intent == PickIntent.Quick ? (live && sameLive ? PickAction.Already : !gateOpen ? PickAction.SelectKeep : live ? PickAction.Switch : PickAction.Connect)
+		: same ? PickAction.ToggleDrawer : !live ? PickAction.Select : gateOpen ? PickAction.Switch : PickAction.SelectKeep;
 	/// <summary>2026-12-29 owner item 6: changing Ghostunnel's country / protocol while connecting or connected reconnects at once when the live
 	/// connection uses Ghostunnel (was: «از اتصال بعدی» — the old server stayed until a manual reconnect); otherwise it applies to the next connect.</summary>
 	internal static bool ReconnectOnSetting(bool live, bool usesMethod) => live && usesMethod;

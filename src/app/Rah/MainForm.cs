@@ -746,7 +746,7 @@ internal sealed class MainForm : Form
 	// ─────────────── 0.13.0-ui: نمای تمام‌صفحهٔ «خورشید» ───────────────
 	// owner (2026-12-27): full screen is the normal mode, Persian, the app's own logo, simple; the sun connects, each planet is a method,
 	// the method's options open in a drawer on the right, the log in a drawer on the left; low CPU (OrbitMath.FrameMs).
-	OrbitView orbit; ContextMenuStrip settingsMenu; bool drawerOn, logOn, fullOn;
+	OrbitView orbit; ContextMenuStrip settingsMenu; bool drawerOn, drawerLeft, logOn, fullOn; // drawerLeft: settings drawer on the visual left, opposite a right-half planet, so it never covers the planet being double-clicked
 	readonly System.Windows.Forms.Timer orbitSync = new() { Interval = 1000 };
 	void BuildOrbit()
 	{
@@ -757,7 +757,10 @@ internal sealed class MainForm : Form
 		orbit.BringToFront(); body.BringToFront(); logPanel.BringToFront(); banner.BringToFront();
 		body.Visible = false;
 		orbit.SunClicked += async () => await Toggle();
-		orbit.PlanetClicked += async m => await PickMethod(m, true); // batch 3: opens that method's own settings; works while connecting / connected
+		// Planet single click = select + its settings only (never switch/connect); double click = quick switch / connect (ModeSettings.OnPick).
+		// The drawer opens opposite the clicked planet: on the same side it would cover the planet and swallow the second click.
+		orbit.PlanetClicked += async (m, right) => { drawerLeft = right; await PickMethod(m, true, ModeSettings.PickIntent.Single); };
+		orbit.PlanetDoubleClicked += async (m, right) => { drawerLeft = right; await PickMethod(m, true, ModeSettings.PickIntent.Quick); };
 		orbit.SettingsClicked += () => settingsMenu?.Show(orbit, new Point(Math.Max(0, orbit.Width - 300), 64));
 		orbit.BellClicked += () => OpenNotes();
 		orbit.LogClicked += () => { logOn = !logOn; PlaceDock(); if (logOn) { logBox.SelectionStart = logBox.TextLength; logBox.ScrollToCaret(); } };
@@ -796,7 +799,7 @@ internal sealed class MainForm : Form
 		int skip = chips[chips.Length - 1].Bottom + 10, h = ClientSize.Height;
 		foreach (Control c in body.Content.Controls) c.Top -= skip;
 		int content = Math.Max(0, y - BodyTop - skip), dh = Math.Min(content + 24, Math.Max(120, h - 100 - 170));
-		body.Bounds = new Rectangle(24, 90, W - 2, dh); // mirrored: x from the right edge
+		body.Bounds = new Rectangle(drawerLeft ? Math.Max(24, ClientSize.Width - 24 - (W - 2)) : 24, 90, W - 2, dh); // mirrored: x from the right edge; drawerLeft puts it on the visual left
 		body.ContentHeight = content + 12;
 		body.Visible = drawerOn && content > 0;
 		if (drawerOn && content <= 0) { drawerOn = false; body.Visible = false; if (!ModeSettings.HasSettings((Mode)Math.Max(0, mode.SelectedIndex))) Log("این روش تنظیم جداگانه ندارد"); }
@@ -815,7 +818,7 @@ internal sealed class MainForm : Form
 		orbit.Connected = on; orbit.Warn = st == State.OnNoData;
 		orbit.Busy = st == State.Connecting || st == State.Reconnecting || st == State.Stopping || st == State.NoNetwork || st == State.Verifying;
 		orbit.Status = st switch { State.On => "وصل است", State.OnNoData => "وصل، بدون داده", State.Verifying => "بررسی اتصال…", State.Connecting => "در حال اتصال…", State.Reconnecting => "اتصال دوباره…", State.Stopping => "در حال قطع…", State.NoNetwork => "منتظر شبکه…", _ => "وصل نیست" };
-		orbit.Hint = errLine.Visible && !string.IsNullOrEmpty(errLine.Text) ? errLine.Text : on || st == State.Verifying ? "برای قطع، روی خورشید بزنید" : orbit.Busy ? (string.IsNullOrEmpty(info.Text) ? "برای لغو، روی خورشید بزنید" : info.Text) : "برای اتصال روی خورشید بزنید؛ روش را با سیاره‌ها انتخاب کنید";
+		orbit.Hint = errLine.Visible && !string.IsNullOrEmpty(errLine.Text) ? errLine.Text : on || st == State.Verifying ? "برای قطع خورشید؛ سوییچ سریع: دوبار روی سیاره" : orbit.Busy ? (string.IsNullOrEmpty(info.Text) ? "برای لغو، روی خورشید بزنید" : info.Text) : "برای اتصال خورشید؛ دوبار روی سیاره = اتصال سریع";
 		orbit.Timer = on ? stTime.Value : "";
 		orbit.Down = stDown.Value; orbit.Up = stUp.Value; orbit.Ping = stPing.Value; orbit.Exit = PersianCountry(stExit.FlagCode, stExit.Value);
 		orbit.ExitFlag = stExit.Flag;
@@ -2430,35 +2433,49 @@ internal sealed class MainForm : Form
 	/// <summary>Batch 3: the method of the current / last tunnel (−1 = none yet), for the header (ModeSettings.HeaderTitle).</summary>
 	int tunnelMode = -1;
 	/// <summary>
-	/// Batch 3 (owner, Android d368676): one entry for planet and chip picks. Methods are never disabled. Picking the selected planet toggles its
-	/// settings drawer; picking another selects it and opens ITS settings (ModeSettings.HasSettings). While connecting / connected
-	/// (ModeSettings.OnPick): an open gate switches cleanly (the current flow is cancelled / torn down inside Exclusive, then the new method
-	/// connects); a closed gate (sign-in / bridge / config missing) keeps the current connection — Ghostunnel / Fenix sign-in needs a non-Iranian
-	/// exit — and says why the new method cannot connect yet.
+	/// One entry for planet and chip picks (ModeSettings.OnPick). Methods are never disabled. Planet SINGLE click: select + open its settings
+	/// drawer only — a live connection is never switched/disconnected and an idle app never connects (picking the selected planet toggles its
+	/// drawer). Planet DOUBLE click (Quick): switch at once while connecting / connected, connect at once while idle; a closed gate (sign-in /
+	/// bridge / config missing) keeps the current connection — Ghostunnel / Fenix sign-in needs a non-Iranian exit — and says why. Quick must not
+	/// take the same-selected drawer-toggle path: the first click of the double-click already selected this method, so same is true on the second.
+	/// Classic-UI chips (Legacy, drawer = false) keep the batch-3 rule: another chip while live switches.
 	/// </summary>
-	async Task PickMethod(int m, bool drawer)
+	async Task PickMethod(int m, bool drawer, ModeSettings.PickIntent intent = ModeSettings.PickIntent.Legacy)
 	{
 		if (mode == null || m < 0 || m >= mode.Items.Count) return;
 		bool same = mode.SelectedIndex == m, has = ModeSettings.HasSettings((Mode)m);
 		bool live = wantConnected && !stopping && (tunnel != null || busy || flowCts != null);
-		if (same)
+		if (ModeSettings.OnPick(intent, same, live, gateOpen: true, tunnelMode == m) == ModeSettings.PickAction.ToggleDrawer)
 		{
 			if (!drawer) return;
 			drawerOn = !drawerOn && has; if (!has) Log("این روش تنظیم جداگانه ندارد");
 			Layout2(); return;
 		}
 		if (drawer) drawerOn = has;
-		mode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings
+		if (!same) mode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings; Gate() below reads the new selection
+		else { Layout2(); SyncOrbit(); } // Quick on the already-selected method: no SelectedIndexChanged fires, refresh the drawer / orbit by hand
 		string label = OrbitMath.Planets.FirstOrDefault(x => x.Mode == m).Label, gate = Gate();
-		switch (ModeSettings.OnPick(false, live, gate == null))
+		switch (ModeSettings.OnPick(intent, same, live, gate == null, tunnelMode == m))
 		{
 			case ModeSettings.PickAction.Switch:
 				Log("روش «" + label + "» انتخاب شد؛ اتصال فعلی قطع و با این روش وصل می‌شود");
 				wantConnected = true; ShowError(null);
 				await Exclusive(ct => ConnectLoop(false, ct));
 				break;
+			case ModeSettings.PickAction.Connect:
+				Log("روش «" + label + "» انتخاب شد؛ وصل می‌شود");
+				wantConnected = true; ShowError(null);
+				await Exclusive(ct => ConnectLoop(false, ct));
+				break;
 			case ModeSettings.PickAction.SelectKeep:
-				Log("روش «" + label + "» انتخاب شد ولی هنوز وصل نمی‌شود: " + gate + " — اتصال فعلی ماند (ورود به حساب از همین اتصال می‌رود)؛ بعد از آماده شدن، خورشید را بزنید");
+				Log("روش «" + label + "» انتخاب شد ولی هنوز وصل نمی‌شود: " + gate + (live ? " — اتصال فعلی ماند (ورود به حساب از همین اتصال می‌رود)؛ بعد از آماده شدن، " : " — بعد از آماده شدن، ") + (intent == ModeSettings.PickIntent.Quick ? "روی سیاره دوبار بزنید" : "خورشید را بزنید"));
+				if (!live) ShowError(gate);
+				break;
+			case ModeSettings.PickAction.Already:
+				Log("روش «" + label + "» همین حالا " + (UiText.ShowsConnected(shownState) ? "وصل است" : "در حال اتصال است"));
+				break;
+			case ModeSettings.PickAction.Select:
+				if (live) Log("روش «" + label + "» انتخاب شد؛ اتصال فعلی ماند — برای سوییچ سریع روی سیاره دوبار بزنید");
 				break;
 		}
 	}

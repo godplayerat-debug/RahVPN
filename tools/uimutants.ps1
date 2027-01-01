@@ -3,8 +3,8 @@
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'suite/mutsel.ps1'); Mut-Init 'ui' @('tools/uitest/*', 'tools/uimutants.ps1')   # CI: changed-files / shard selection (unset = all)
-$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs'; ov = 'src/app/Rah/OrbitView.cs'; mode = 'src/app/Rah/Mode.cs' }
-$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc'; ov = 'OrbitSrc'; mode = 'ModeSrc' }
+$files = @{ mf = 'src/app/Rah/MainForm.cs'; ui = 'src/app/Rah/UiText.cs'; me = 'src/app/Rah/Methods.cs'; ov = 'src/app/Rah/OrbitView.cs'; mode = 'src/app/Rah/Mode.cs'; cg = 'src/app/Rah/ConnectGate.cs' }
+$props = @{ mf = 'MainFormSrc'; ui = 'UiTextSrc'; me = 'MethodsSrc'; ov = 'OrbitSrc'; mode = 'ModeSrc'; cg = 'ConnectGateSrc' }
 $mutants = [ordered]@{
   'bidi-lri-pdi-boxes' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return Latin.Replace(s, x => "\u2066" + x.Value + "\u2069");')
   'bidi-no-marks' = @('ui', 'return Latin.Replace(s, x => Rlm + x.Value + Rlm);', 'return s;')
@@ -53,6 +53,9 @@ $mutants = [ordered]@{
   'planet-foreign-long-name' = @('ov', '(1, "خروجی خارجی")', '(1, "خروجی غیرایرانی")')
   'connecting-jargon' = @('ui', 'Mode.Windscribe => "Windscribe: وصل شدن به سرور…",', 'Mode.Windscribe => "Windscribe: اتصال با کانفیگ WireGuard…",')
   'orbit-background-missing' = @('ov', 'GetManifestResourceStream("Rah.orbit-bg.jpg")', 'GetManifestResourceStream("Rah.orbit-bg-missing.jpg")')
+  # planet clicks: single must not switch a live connection; double on the just-selected method must still switch
+  'planet-single-switches' = @('cg', 'intent == PickIntent.Single ? (same ? PickAction.ToggleDrawer : PickAction.Select)', 'intent == PickIntent.Single ? (same ? PickAction.ToggleDrawer : live ? PickAction.Switch : PickAction.Select)')
+  'planet-double-blocked-by-selected' = @('cg', 'live && sameLive ? PickAction.Already', 'live && (same || sameLive) ? PickAction.Already')
 }
 $bad = 0
 foreach ($m in $mutants.GetEnumerator()) {

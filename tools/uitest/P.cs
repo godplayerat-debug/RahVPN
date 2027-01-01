@@ -234,6 +234,23 @@ static class UiTest
 			threw = false; try { using var pg = Graphics.FromImage(bmp); v.PaintTo(pg); } catch { threw = true; }
 			Ok("orbit: a paint error never escapes (no red X), it is counted", !threw && v.PaintErrors >= 1);
 		}
+		Console.WriteLine("── planet clicks: single = select + settings, double = quick switch / connect ──");
+		{
+			var S = ModeSettings.PickIntent.Single; var Q = ModeSettings.PickIntent.Quick; var L = ModeSettings.PickIntent.Legacy;
+			Ok("planet single while connected only selects (never switches)", ModeSettings.OnPick(S, same: false, live: true, gateOpen: true) == ModeSettings.PickAction.Select);
+			Ok("planet single while idle only selects (never connects)", ModeSettings.OnPick(S, same: false, live: false, gateOpen: true) == ModeSettings.PickAction.Select);
+			Ok("planet single on the selected method toggles its drawer", ModeSettings.OnPick(S, same: true, live: true, gateOpen: true, sameLive: true) == ModeSettings.PickAction.ToggleDrawer);
+			Ok("planet double while connected switches at once", ModeSettings.OnPick(Q, same: false, live: true, gateOpen: true) == ModeSettings.PickAction.Switch);
+			Ok("planet double while idle connects at once", ModeSettings.OnPick(Q, same: false, live: false, gateOpen: true) == ModeSettings.PickAction.Connect);
+			// the first click of the double-click already selected it: same=true must not block the quick switch / connect
+			Ok("planet double on the just-selected method still switches", ModeSettings.OnPick(Q, same: true, live: true, gateOpen: true, sameLive: false) == ModeSettings.PickAction.Switch);
+			Ok("planet double on the selected method while idle still connects", ModeSettings.OnPick(Q, same: true, live: false, gateOpen: true) == ModeSettings.PickAction.Connect);
+			Ok("planet double on the live method does not reconnect", ModeSettings.OnPick(Q, same: true, live: true, gateOpen: true, sameLive: true) == ModeSettings.PickAction.Already);
+			Ok("planet double with a closed gate keeps the live connection", ModeSettings.OnPick(Q, same: false, live: true, gateOpen: false) == ModeSettings.PickAction.SelectKeep);
+			Ok("planet double with a closed gate while idle does not connect", ModeSettings.OnPick(Q, same: false, live: false, gateOpen: false) == ModeSettings.PickAction.SelectKeep);
+			Ok("classic chip pick while live still switches (unchanged)", ModeSettings.OnPick(L, same: false, live: true, gateOpen: true) == ModeSettings.PickAction.Switch
+				&& ModeSettings.OnPick(L, same: false, live: false, gateOpen: true) == ModeSettings.PickAction.Select);
+		}
 		Console.WriteLine("── beginner names: short planet + plain connecting texts ──");
 		{
 			Ok("planet 1 is «خروجی خارجی» (not the long «خروجی غیرایرانی»)",

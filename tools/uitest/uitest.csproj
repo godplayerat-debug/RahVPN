@@ -8,6 +8,7 @@
     <MethodsSrc Condition="'$(MethodsSrc)' == ''">../../src/app/Rah/Methods.cs</MethodsSrc>
     <OrbitSrc Condition="'$(OrbitSrc)' == ''">../../src/app/Rah/OrbitView.cs</OrbitSrc>
     <ModeSrc Condition="'$(ModeSrc)' == ''">../../src/app/Rah/Mode.cs</ModeSrc>
+    <ConnectGateSrc Condition="'$(ConnectGateSrc)' == ''">../../src/app/Rah/ConnectGate.cs</ConnectGateSrc>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
@@ -18,8 +19,8 @@
     <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../../src/app/Rah/*.cs" Exclude="../../src/app/Rah/MainForm.cs;../../src/app/Rah/UiText.cs;../../src/app/Rah/Methods.cs;../../src/app/Rah/OrbitView.cs;../../src/app/Rah/Mode.cs" />
-    <Compile Include="$(MainFormSrc)" /><Compile Include="$(UiTextSrc)" /><Compile Include="$(MethodsSrc)" /><Compile Include="$(OrbitSrc)" /><Compile Include="$(ModeSrc)" />
+    <Compile Include="../../src/app/Rah/*.cs" Exclude="../../src/app/Rah/MainForm.cs;../../src/app/Rah/UiText.cs;../../src/app/Rah/Methods.cs;../../src/app/Rah/OrbitView.cs;../../src/app/Rah/Mode.cs;../../src/app/Rah/ConnectGate.cs" />
+    <Compile Include="$(MainFormSrc)" /><Compile Include="$(UiTextSrc)" /><Compile Include="$(MethodsSrc)" /><Compile Include="$(OrbitSrc)" /><Compile Include="$(ModeSrc)" /><Compile Include="$(ConnectGateSrc)" />
     <EmbeddedResource Include="../../src/app/logo.png" LogicalName="Rah.logo.png" />
     <EmbeddedResource Include="../../src/app/orbit-bg.jpg" LogicalName="Rah.orbit-bg.jpg" />
     <EmbeddedResource Include="../../src/app/flags/*.png" LogicalName="Rah.flag.%(Filename)" />

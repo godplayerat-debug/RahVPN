@@ -81,7 +81,7 @@ internal static class OrbitMath
 internal sealed class OrbitView : Control
 {
 	internal event Action SunClicked, LogClicked, SettingsClicked, CloseClicked, MinClicked, FullClicked, BellClicked;
-	internal event Action<int> PlanetClicked; // Mode index
+	internal event Action<int, bool> PlanetClicked, PlanetDoubleClicked; // Mode index, planet on the right half (drawer opens opposite it)
 	internal string Status = "وصل نیست", Hint = "برای اتصال روی خورشید بزنید", Timer = "", Down = "—", Up = "—", Ping = "—", Exit = "—", Method = "";
 	/// <summary>0.13.0-ui fix (owner 2026-12-27 red X «Parameter is not valid» on disconnect): the view keeps its OWN copy of the flag, so the
 	/// stats card disposing its flag can never leave the view drawing a disposed image.</summary>
@@ -105,7 +105,8 @@ internal sealed class OrbitView : Control
 
 	internal OrbitView()
 	{
-		SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+		// StandardDoubleClick: without it WinForms never sends WM_LBUTTONDBLCLK, so a planet double-click would arrive as two single clicks
+		SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
 		BackColor = Color.Black; ForeColor = Color.FromArgb(245, 238, 225); TabStop = false; RightToLeft = RightToLeft.No;
 		try { using var s = typeof(OrbitView).Assembly.GetManifestResourceStream("Rah.orbit-bg.jpg"); if (s != null) bgSrc = new Bitmap(Image.FromStream(s)); } catch { }
 		logo = Theme.Logo();
@@ -323,9 +324,18 @@ internal sealed class OrbitView : Control
 		if (rBell.Contains(m)) { BellClicked?.Invoke(); return; }
 		if (rLog.Contains(m)) { LogClicked?.Invoke(); return; }
 		int h = OrbitMath.HitPlanet(pts, rad, m);
-		if (h >= 0) { PlanetClicked?.Invoke(OrbitMath.Planets[h].Mode); return; }
+		if (h >= 0) { PlanetClicked?.Invoke(OrbitMath.Planets[h].Mode, pts[h].X > ClientSize.Width / 2f); return; }
 		var orbit = OrbitMath.Orbit(ClientSize);
 		if (OrbitMath.HitSun(ClientSize, new PointF(orbit.X + orbit.Width / 2, orbit.Y + orbit.Height / 2), m)) SunClicked?.Invoke();
+	}
+	/// <summary>Second click of a planet double-click (the first already fired OnMouseClick = select + settings). With StandardDoubleClick
+	/// WinForms raises this instead of a second MouseClick, so the sun / header glyphs are not toggled twice by a double-click either.</summary>
+	protected override void OnMouseDoubleClick(MouseEventArgs e)
+	{
+		base.OnMouseDoubleClick(e);
+		if (e.Button != MouseButtons.Left) return;
+		int h = OrbitMath.HitPlanet(pts, rad, e.Location);
+		if (h >= 0) PlanetDoubleClicked?.Invoke(OrbitMath.Planets[h].Mode, pts[h].X > ClientSize.Width / 2f);
 	}
 	protected override void Dispose(bool disposing)
 	{
