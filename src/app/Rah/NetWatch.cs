@@ -21,7 +21,7 @@ internal static class NetWatch
 	/// <summary>(آنلاین؟، شناسهٔ کارت مسیر پیش‌فرض) — روی thread pool صدا زده می‌شود.</summary>
 	internal static event Action<bool, string> Changed;
 	static volatile bool online = true;
-	static volatile string uplinkId, uplinkName;
+	static volatile string uplinkId, uplinkName, uplinkKey; static volatile int changeGen; internal static int ChangeGen => changeGen;
 	static Timer debounce;
 	static readonly object gate = new object();
 	static TaskCompletionSource<bool> next = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -52,27 +52,28 @@ internal static class NetWatch
 	/// <summary>بررسی دوباره (از رویداد یا از نگهبان)؛ اگر وضعیت یا کارت عوض شده باشد Changed صدا زده می‌شود.</summary>
 	internal static bool Evaluate(bool raise = true)
 	{
-		var (ok, id, name) = Uplink();
+		var (ok, id, name, key) = Uplink();
 		bool changed;
 		TaskCompletionSource<bool> fire = null;
 		lock (gate)
 		{
-			changed = ok != online || (ok && id != uplinkId);
-			online = ok; uplinkId = ok ? id : null; uplinkName = ok ? name : null;
+			changed = ok != online || (ok && key != uplinkKey);
+			online = ok; uplinkId = ok ? id : null; uplinkName = ok ? name : null; uplinkKey = ok ? key : null;
 			if (ok) everOnline = true;
-			if (changed) { fire = next; next = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously); }
+			if (changed) { changeGen++; fire = next; next = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously); }
 		}
 		if (changed)
 		{
 			fire.TrySetResult(ok);
-			if (raise) try { Changed?.Invoke(ok, id); } catch { }
+			try { Changed?.Invoke(ok, id); } catch { } // always raise: raise:false used to consume transition silently
 		}
 		return ok;
 	}
 
 	/// <summary>منتظر تغییر بعدی وضعیت شبکه (یا حداکثر maxMs برای بررسی دوره‌ای).</summary>
-	internal static async Task WaitChangeAsync(int maxMs, CancellationToken ct)
+	internal static async Task WaitChangeAsync(int maxMs, CancellationToken ct, int sinceGen = -1)
 	{
+		if (sinceGen >= 0 && changeGen != sinceGen) return;
 		Task t; lock (gate) t = next.Task;
 		await Task.WhenAny(t, Task.Delay(maxMs, ct));
 		ct.ThrowIfCancellationRequested();
@@ -146,7 +147,7 @@ internal static class NetWatch
 	/// <summary>کارت‌های فیزیکی‌ای که مسیر پیش‌فرض (gateway) و آدرس معتبر دارند و Up هستند؛ کارت تونل خودمان حساب نمی‌شود.</summary>
 	static System.Collections.Generic.IEnumerable<NetworkInterface> Uplinks()
 	{
-		var ifs = InternetRouteIfIndexes();
+		var ifs = InternetRouteIfIndexes(); var found = new System.Collections.Generic.List<NetworkInterface>();
 		foreach (var n in NetworkInterface.GetAllNetworkInterfaces())
 		{
 			bool ok;
@@ -164,18 +165,21 @@ internal static class NetWatch
 				ok = gw && addr && !ForeignVpn.HasMarker(n.Name, n.Description); // a known VPN/mesh adapter is never the physical uplink, routing or not
 			}
 			catch { ok = false; }
-			if (ok) yield return n;
+			if (ok) found.Add(n);
 		}
+		return found.OrderByDescending(n => RoutesInternet(n, ifs)); // internet-route adapter first, not arbitrary virtual
 	}
 
-	internal static (bool Ok, string Id, string Name) Uplink()
+	internal static (bool Ok, string Id, string Name, string Key) Uplink()
 	{
 		try
 		{
-			var n = Uplinks().FirstOrDefault();
-			return n == null ? (false, null, null) : (true, n.Id, n.Name);
+			var n = Uplinks().FirstOrDefault(); if (n == null) return (false, null, null, null);
+			var ip = n.GetIPProperties(); string addr = ip.UnicastAddresses.FirstOrDefault(u => u.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString();
+			string gw = ip.GatewayAddresses.FirstOrDefault(g => g.Address != null && g.Address.AddressFamily == AddressFamily.InterNetwork)?.Address.ToString();
+			return (true, n.Id, n.Name, n.Id + "|" + addr + "|" + gw);
 		}
-		catch { return (true, null, null); } // در صورت خطای API، فرض «آنلاین» تا نگهبان تصمیم بگیرد
+		catch { return (true, null, null, null); } // در صورت خطای API، فرض «آنلاین» تا نگهبان تصمیم بگیرد
 	}
 
 	/// <summary>آیا این کارت (مثلاً کارتی که موقع اتصال مسیر پیش‌فرض بود) هنوز یک مسیر بالا است؟</summary>

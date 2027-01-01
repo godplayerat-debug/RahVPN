@@ -142,8 +142,8 @@
   {
    "name": "foreign-exit-no-engine-proof",
    "file": "tc",
-   "find": "\t\t\t\t\treturn EngineCheck(conns0, conns1);\n\t\t\t\t}\n\t\t\tcase TunPath.Tor:",
-   "replace": "\t\t\t\t\treturn null;\n\t\t\t\t}\n\t\t\tcase TunPath.Tor:"
+   "find": "// IP) is already positive proof; the counter no longer vetoes it.\n\t\t\t\t\treturn null;",
+   "replace": "// IP) is already positive proof; the counter no longer vetoes it.\n\t\t\t\t\treturn EngineCheck(conns0, conns1);"
   },
   {
    "name": "foreign-exit-before-null-accepts",

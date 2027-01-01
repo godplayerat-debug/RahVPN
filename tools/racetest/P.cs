@@ -413,7 +413,7 @@ namespace Rah { static class P {
 				&& te.Contains("!fbNoted.Contains(x.FallbackNote) && x.FallbackStarted)") && te.Contains("Candidate.RaceClock = clock;"));
 			Ok("throttle wiring: ByeDPI strategy search starts when the scans are quiet (capped)", te.Contains("if (!Hybrid && Gate != null) { Stage = \"منتظر پایان اسکن نشانی‌ها\"; await Gate.QuietAsync(ScanGate.QuietMaxMs, ct);"));
 			Ok("throttle wiring: phase-1 ping log says «not measured» for a ping still in flight",
-				te.Contains("kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion,") && te.Contains("{RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}"));
+				te.Contains("kv.Key.Ping = RaceJudge.PingResult(kv.Value.Task.Status == TaskStatus.RanToCompletion,") && te.Contains("kv.Value.Best") && RaceJudge.PingResult(false, 123) == 123 && te.Contains("{RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}"));
 		}
 		// ── REPRO: اولین وصل‌شده کند است، سومی سریع؛ برنده باید سریع‌ترین باشد ──
 		{
@@ -1416,11 +1416,11 @@ namespace Rah { static class P {
 			var ct = cts.Token;
 			int fastHttp = Http(30, false, ct), slowHttp = Http(300, false, ct), deadHttp = Http(0, true, ct);
 			int fastS = Socks(fastHttp, ct), slowS = Socks(slowHttp, ct), deadS = Socks(deadHttp, ct);
-			int pf = RaceProbe.PingAsync(fastS, ct).Result, ps = RaceProbe.PingAsync(slowS, ct).Result;
+			int pf = RaceProbe.PingAsync(fastS, ct, host: "test.local", port: 80).Result, ps = RaceProbe.PingAsync(slowS, ct, host: "test.local", port: 80).Result;
 			Ok("ping waits for the real answer (instant SOCKS CONNECT ≠ 0 ms)", pf >= 25 && pf < 250, $"{pf} ms");
 			Ok("ping ranks slow tunnel slower", ps >= 280 && ps > pf, $"{ps} ms");
 			var sw = Stopwatch.StartNew();
-			int pd = RaceProbe.PingAsync(deadS, ct, timeoutMs: 600).Result;
+			int pd = RaceProbe.PingAsync(deadS, ct, timeoutMs: 600, host: "test.local", port: 80).Result;
 			Ok("silent tunnel ping = -1 within timeouts", pd == -1 && sw.ElapsedMilliseconds < 2500, $"{pd} in {sw.ElapsedMilliseconds} ms");
 			sw.Restart();
 			var df = RaceProbe.DelayTestAsync(fastS, 1500, ct, "test.local", 80, false, "/generate_204", 800, 20).Result;
@@ -1560,7 +1560,15 @@ namespace Rah { static class P {
 			Ok("wiring: stall → RecoverEngine(stall: true) (TUN kept); a stall over the cap keeps the tunnel and watches",
 				m2.Contains("ثانیه بی‌داده\", stall: true); }") && m2.Contains("if (stall && o == EngineRecovery.Outcome.CapReached && !rec.TunDown)"));
 		}
-		Console.WriteLine(fail == 0 ? "ALL RACE TESTS PASSED" : $"{fail} FAILED");
+		{ var b = new RecoveryBudget(); for (int i = 0; i < RecoveryBudget.Max; i++) b.TryTake(S(i), out _);
+  var lh = new LinkHealth(budget: b); lh.Begin(false, S(10)); LinkHealth.Act a1 = LinkHealth.Act.None, a2 = LinkHealth.Act.None;
+  for (double tt = 10; tt <= 120; tt += 5) { var a = lh.Probe(false, S(tt), true); if (a == LinkHealth.Act.RestartEngine && a1 == LinkHealth.Act.None) a1 = a; if (a == LinkHealth.Act.Reconnect) { a2 = a; break; } }
+  Ok("recovery: full budget still restarts then reconnects (never silent)", a1 == LinkHealth.Act.RestartEngine && a2 == LinkHealth.Act.Reconnect, a1 + "/" + a2); }
+{ var lh = new LinkHealth(); lh.Begin(false, S(0)); lh.Probe(false, S(0), true); lh.Probe(false, S(5), true); double at = -1;
+  for (double tt = 20; tt <= 90; tt += 5) { if (tt % 20 == 0) { lh.NetChanged(false); lh.NetReturned(); } var a = lh.Probe(false, S(tt), true); if (a == LinkHealth.Act.RestartEngine || a == LinkHealth.Act.Reconnect) { at = tt; break; } }
+  Ok("recovery: 20s Wi-Fi flap still restarts", at >= 0 && at <= 60, "at " + at); }
+Ok("ping: partial sample counts, https domain target", RaceJudge.PingResult(false, 123) == 123 && RaceProbe.PingHost == "www.gstatic.com");
+Console.WriteLine(fail == 0 ? "ALL RACE TESTS PASSED" : $"{fail} FAILED");
 		return fail == 0 ? 0 : 1;
 	}
 } }

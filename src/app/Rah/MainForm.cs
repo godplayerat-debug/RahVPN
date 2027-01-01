@@ -874,7 +874,7 @@ internal sealed class MainForm : Form
 				var (dRx, dTx) = meter.Next(tRx, tTx, capByPhys ? prx - lastPRx : 0, capByPhys ? ptx - lastPTx : 0, capByPhys, secs);
 				// 0.11.6 fix: آزمون سلامت ترافیک واقعی تونل را می‌بیند (E301 کاذب زیر بار)؛ وقتی موتور آپلود بافرشده را می‌فرستد
 				// شمارندهٔ TUN تقریباً ساکن است، پس بایت‌های روی سیم (dRx/dTx) هم ترافیک تونل حساب می‌شوند
-				health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);
+				if (!recovering) health.Traffic(Math.Max(tRx, dRx), Math.Max(tTx, dTx), secs);
 				stDown.Value = Rate((long)(dRx / secs)); stUp.Value = Rate((long)(dTx / secs)); stDown.Invalidate(); stUp.Invalidate();
 			}
 			lastRx = st.BytesReceived; lastTx = st.BytesSent; lastPRx = phys ? prx : -1; lastPTx = phys ? ptx : -1;
@@ -1272,7 +1272,8 @@ internal sealed class MainForm : Form
 	{
 		// v0.11.2: لغو و بلافاصله اتصال دوباره — کلیک روی جریانِ در حال لغو/قطع گم نمی‌شود و بعد از پاک‌سازی وصل می‌کند (FlowPolicy)
 		var c0 = flowCts;
-		switch (FlowPolicy.Toggle(stopping, c0 != null, c0 != null && c0.IsCancellationRequested, tunnel != null))
+		var toggleAction = FlowPolicy.Toggle(stopping, c0 != null, c0 != null && c0.IsCancellationRequested, tunnel != null);
+		switch (toggleAction)
 		{
 			case FlowPolicy.ToggleAction.Cancel:
 				wantConnected = false; Log(Err.Note(Err.Cancelled, "توسط کاربر (دکمهٔ لغو)")); try { c0.Cancel(); } catch (ObjectDisposedException) { } return;   // لغو اتصال / تلاش بعدی / انتظار شبکه
@@ -1285,7 +1286,7 @@ internal sealed class MainForm : Form
 		// Batch 1 (Android parity): a sign-in / bridge method that is not set up never starts a race (it would only end in E187 / E180 / E171)
 		var gate = Gate();
 		if (gate != null) { wantConnected = false; Log(gate); ShowError(gate); SyncOrbit(); return; }
-		if (System.Threading.Interlocked.Exchange(ref _manualConnect, 1) != 0) return; // manual attempt already in flight
+		if (toggleAction != FlowPolicy.ToggleAction.QueueConnect && System.Threading.Interlocked.Exchange(ref _manualConnect, 1) != 0) return; // queued reconnect must not be dropped by gate held by in-flight Toggle // manual attempt already in flight
 		try { wantConnected = true; await Exclusive(ct => ConnectLoop(false, ct)); }
 		finally { System.Threading.Volatile.Write(ref _manualConnect, 0); }
 	}
@@ -1334,7 +1335,7 @@ internal sealed class MainForm : Form
 			}
 			ct.ThrowIfCancellationRequested();
 			if (!shown) { shown = true; SetState(State.NoNetwork, "اتصال شبکه قطع است؛ با برگشت Wi-Fi/کابل خودکار وصل می‌شود"); method.Text = ""; }
-			await NetWatch.WaitChangeAsync(15000, ct);
+			await NetWatch.WaitChangeAsync(15000, ct, NetWatch.ChangeGen);
 			if (NetWatch.Online) await Task.Delay(1500, ct); // فرصت به DHCP/DNS
 		}
 	}
@@ -1827,7 +1828,7 @@ internal sealed class MainForm : Form
 	{
 		if (IsDisposed || tunnel == null) return;
 		// 0.11.6: تغییر شبکه → آزمون عبور داده بی‌درنگ (برگشت شبکه و تونل بی‌داده = اجرای دوبارهٔ موتور در LinkHealth)
-		health.NetChanged(up);
+		if (up) health.NetReturned(); else health.NetChanged(false);
 		if (watch.Enabled) { watch.Stop(); watch.Interval = up ? 1500 : 500; watch.Start(); }
 		if (!up) Log(Err.Note(Err.NetLost, tunnel.Active?.Name != null ? $"روش {tunnel.Active.Name}" : null) + " — تونل می‌ماند؛ با برگشت شبکه اگر داده رد نشد، موتور خودکار دوباره اجرا می‌شود");
 		else Log("شبکه وصل شد" + (NetWatch.UplinkName != null ? $" ({NetWatch.UplinkName})" : ""));
@@ -1845,7 +1846,7 @@ internal sealed class MainForm : Form
 	/// <summary>قطع کامل تونل فعلی (اگر هست) و پاک‌سازی؛ فقط از داخل جریان تکی صدا زده می‌شود.</summary>
 	async Task TeardownAsync(bool quiet, bool repair = true, bool keepState = false, bool keepBlocker = false)
 	{
-		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false;
+		watch.Stop(); clock.Stop(); deadProbes = 0; dropNoted = false; connGen++; probing = false; routeVerdictGen = -1;
 		// 0.12.0-test: a running engine recovery is cancelled and finishes before the tunnel is torn down (no TUN started behind the teardown)
 		// P0: recovering stays true through the wait — clearing it first let a watchdog tick start a second
 		// recovery / act on the tunnel while this teardown was still waiting for the first one

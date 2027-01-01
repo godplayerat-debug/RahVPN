@@ -403,8 +403,8 @@
   {
    "name": "fx-quota-swapped",
    "file": "fx",
-   "find": "$\"{G(rv)} از {G(lv)} مانده\"",
-   "replace": "$\"{G(lv)} از {G(rv)} مانده\""
+   "find": "$\"{G(rv)} از {G(lv)} مانده (مصرف‌شده {G(Math.Max(0, lv - rv))})\"",
+   "replace": "$\"{G(lv)} از {G(rv)} مانده (مصرف‌شده {G(Math.Max(0, lv - rv))})\""
   },
   {
    "name": "fx-store-no-refresh",

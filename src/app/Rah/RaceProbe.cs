@@ -20,7 +20,7 @@ namespace Rah;
 /// </summary>
 internal static class RaceProbe
 {
-	internal const string PingHost = "1.1.1.1", DelayHost = "www.gstatic.com", DelayPath = "/generate_204";
+	internal const string PingHost = "www.gstatic.com", DelayHost = "www.gstatic.com", DelayPath = "/generate_204"; // domain+HTTPS: IP-literal/HTTP never answered via Fenix/Ghost/Tor/ByeDPI
 
 	/// <summary>اتصال SOCKS5 (بدون احراز هویت) به host:port از داخل پروکسی محلی. خطا = استثنا.</summary>
 	internal static async Task<NetworkStream> SocksAsync(TcpClient c, int socksPort, string host, int port)
@@ -70,23 +70,16 @@ internal static class RaceProbe
 	}
 
 	/// <summary>پینگ مرحلهٔ ۱: کمترینِ چند نمونهٔ پشت‌سرهم.</summary>
-	internal static async Task<int> PingAsync(int socksPort, CancellationToken ct, int samples = 3, int timeoutMs = 1500, string host = PingHost, int port = 80)
-	{
-		var got = new List<int>();
-		for (int i = 0; i < samples && !ct.IsCancellationRequested; i++)
-		{
-			int ms = await PingOnceAsync(socksPort, timeoutMs, ct, host, port).ConfigureAwait(false);
-			got.Add(ms);
-			if (ms < 0 && i >= 1 && got.TrueForAll(x => x < 0)) break; // دو بار بی‌جواب: بقیه هم احتمالاً همین‌اند
-		}
-		return RaceJudge.BestPing(got);
-	}
+	internal sealed class PingProbe { internal volatile int Best = -1; internal Task<int> Task; }
+	internal static PingProbe StartPing(int socksPort, CancellationToken ct) { var h = new PingProbe(); h.Task = PingAsync(socksPort, ct, onSample: ms => { if (ms >= 0 && (h.Best < 0 || ms < h.Best)) h.Best = ms; }); return h; }
+	internal static async Task<int> PingAsync(int socksPort, CancellationToken ct, int samples = 3, int timeoutMs = 2500, string host = PingHost, int port = 443, Action<int> onSample = null)
+	{ var got = await DelayTestAsync(socksPort, samples * timeoutMs, ct, host, port, tls: port == 443, requestTimeoutMs: timeoutMs, gapMs: 0, maxSamples: samples, onSample: onSample).ConfigureAwait(false); return RaceJudge.BestPing(got); }
 
 	/// <summary>
 	/// آزمون تأخیر مرحلهٔ ۲ تا durationMs: نمونه‌ها (میلی‌ثانیه یا ‎-1). tls=false فقط برای آزمون واحد (سرور محلی HTTP).
 	/// </summary>
 	internal static async Task<List<int>> DelayTestAsync(int socksPort, int durationMs, CancellationToken ct,
-		string host = DelayHost, int port = 443, bool tls = true, string path = DelayPath, int requestTimeoutMs = 2000, int gapMs = 120, bool stopOnFirst = false)
+		string host = DelayHost, int port = 443, bool tls = true, string path = DelayPath, int requestTimeoutMs = 2000, int gapMs = 120, bool stopOnFirst = false, int maxSamples = 0, Action<int> onSample = null)
 	{
 		var samples = new List<int>();
 		var total = Stopwatch.StartNew();
@@ -121,7 +114,7 @@ internal static class RaceProbe
 					var sw = Stopwatch.StartNew();
 					await s.WriteAsync(req, 0, req.Length).ConfigureAwait(false);
 					if (!await ReadResponseAsync(s, buf).ConfigureAwait(false)) throw new IOException("bad response");
-					samples.Add((int)sw.ElapsedMilliseconds);
+					samples.Add((int)sw.ElapsedMilliseconds); onSample?.Invoke(samples[samples.Count - 1]); if (maxSamples > 0 && samples.Count >= maxSamples) break;
 					if (stopOnFirst) break;
 				}
 				catch
@@ -129,7 +122,7 @@ internal static class RaceProbe
 					if (ct.IsCancellationRequested) break;
 					// مهلت کل تمام شده و این درخواست نیمه‌کاره بود: نمونه حساب نمی‌شود
 					if (total.ElapsedMilliseconds >= durationMs && samples.Count > 0) break;
-					samples.Add(-1); Drop();
+					samples.Add(-1); onSample?.Invoke(-1); Drop(); if (maxSamples > 0 && samples.Count >= maxSamples) break;
 				}
 				if (gapMs > 0 && total.ElapsedMilliseconds + gapMs < durationMs) { try { await Task.Delay(gapMs, ct).ConfigureAwait(false); } catch { break; } }
 			}

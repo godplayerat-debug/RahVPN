@@ -343,7 +343,7 @@ internal sealed class RaceJudge
 	/// </summary>
 	internal const int PingNotMeasured = -2;
 	internal const string PingNotMeasuredText = "اندازه‌گیری نشد (وقت مرحلهٔ ۱ تمام بود)";
-	internal static int PingResult(bool finished, int value) => finished ? value : PingNotMeasured;
+	internal static int PingResult(bool finished, int value) => value >= 0 ? value : finished ? value : PingNotMeasured; // partial sample counts
 	/// <summary>Log text of a phase-1 ping; null = the usual latency text (Latency.Format).</summary>
 	internal static string PingText(int ping) => ping == PingNotMeasured ? PingNotMeasuredText : null;
 

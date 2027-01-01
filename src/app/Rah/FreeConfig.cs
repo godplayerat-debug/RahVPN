@@ -33,7 +33,7 @@ internal static class FreeConfig
 	/// <summary>Exit-country check of stage 2: Cloudflare's trace through the config (loc=).</summary>
 	internal const string ProbeHost = "www.cloudflare.com", ProbePath = "/cdn-cgi/trace";
 	/// <summary>Engine balancer: observatory probe (alive / RTT of the best and its backups).</summary>
-	internal const string ObserveUrl = "https://www.gstatic.com/generate_204", ObserveInterval = "10s";
+	internal const string ObserveUrl = "https://www.gstatic.com/generate_204", ObserveInterval = "30s";
 	/// <summary>A cached list younger than this is used at once (refreshed in the background); older → fetched first, cache on failure.</summary>
 	internal static readonly TimeSpan CacheFresh = TimeSpan.FromMinutes(30);
 	/// <summary>Success history: entries unseen this long are dropped; a success counts as «previously working» this long.</summary>

@@ -1239,7 +1239,7 @@ internal sealed class Candidate : IDisposable
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < 180)
 			{
-				await Task.Delay(1500, ct);
+				await Task.Delay(400, ct); // first detection sooner; loop period via probe timeout
 				LoopAt = life.Elapsed.TotalSeconds;
 				if (proc.Exited)
 				{
@@ -1643,13 +1643,13 @@ internal sealed class Candidate : IDisposable
 				{
 					var t = await ProbeTraceAsync(HelperPort, 7000, ct);
 					if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} بسته شد"; return false; }
-					if (t == null) { Stage = "بررسی خروجی"; await Task.Delay(1500, ct); continue; }
+					if (t == null) { Stage = "بررسی خروجی"; await Task.Delay(400, ct); // first detection sooner; loop period via probe timeout continue; }
 					// v0.12.0: حالت ترکیبی رفع فیلتر است (مستقیم = IP خود شما، WARP = IP هم‌منطقه)؛ خروجی ایران رد نمی‌شود
 					if (!Hybrid && !Pure && string.Equals(t.Loc, "IR", StringComparison.OrdinalIgnoreCase))
 					{
 						Stage = "خروجی ایران";
 						if (++irHits >= 3) { Why = $"[{Err.ExitIran}] خروجی NAT64 ایران بود"; return false; }
-						await Task.Delay(1500, ct); continue;
+						await Task.Delay(400, ct); // first detection sooner; loop period via probe timeout continue;
 					}
 					Trace = t; Took = sw.Elapsed; return true;
 				}
@@ -1662,7 +1662,7 @@ internal sealed class Candidate : IDisposable
 			int restarts = 0;
 			while (sw.Elapsed.TotalSeconds < OutlineBudget.PsiphonCapSec)
 			{
-				await Task.Delay(1500, ct);
+				await Task.Delay(400, ct); // first detection sooner; loop period via probe timeout
 				if (helper.Exited) { Why = $"[{Err.EngineExited}] موتور {MethodTitle} زیر Psiphon بسته شد"; return false; }
 				if (proc.Exited)
 				{
@@ -2205,7 +2205,7 @@ internal sealed class Tunnel : IDisposable
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
 		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
-		var pings = new Dictionary<RaceJudge.Entry, Task<int>>();
+		var pings = new Dictionary<RaceJudge.Entry, RaceProbe.PingProbe>();
 		var early = new List<Candidate>(); var earlyJobs = new List<Task>(); // موتورهایی که پیش از انتخاب بسته شدند (پهنای باند مرحلهٔ ۲ را نگیرند)
 		void Drop(List<Candidate> l) { if (l.Count == 0) return; early.AddRange(l); earlyJobs.Add(Cleanup.Background(l, 15000)); }
 		try
@@ -2298,7 +2298,7 @@ internal sealed class Tunnel : IDisposable
 				// 0.11.6: «خارجی» از خروجی واقعی همین اتصال (loc)، نه فقط برچسب روش
 				var en = judge.Connected(c.Name, RaceJudge.IsForeignExit(c.Foreign, c.Trace?.Loc), clock.Elapsed, c.Trace?.IsWarp == true);
 				byEntry[en] = c;
-				pings[en] = RaceProbe.PingAsync(c.Port, ct); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
+				pings[en] = RaceProbe.StartPing(c.Port, ct); // پینگ همان لحظهٔ وصل شدن، هم‌زمان با بقیهٔ مسابقه
 				if (firstOne && pending.Count > 0)
 					log.Report($"مرحلهٔ ۱ (پینگ): تا ثانیهٔ {judge.Phase1End.Value.TotalSeconds:0} روش‌های دیگر هم فرصت دارند");
 				// 0.12.0-conn-time: a second family connected → phase 1 ends earlier to leave room for phase 2 (full scan / pick floor)
@@ -2321,9 +2321,9 @@ internal sealed class Tunnel : IDisposable
 				var hard = CancellationTokenSource.CreateLinkedTokenSource(ct);
 				var hardLeft = budget.HardLeft(clock.Elapsed, judge.Entries.Count);
 				if (budget.Total.HasValue) hard.CancelAfter(hardLeft);
-				try { await Task.WhenAny(Task.WhenAll(pings.Values), Task.Delay(plan.PingWait, hard.Token)); } catch (OperationCanceledException) { }
+				try { await Task.WhenAny(Task.WhenAll(pings.Values.Select(p => p.Task)), Task.Delay(Math.Max(plan.PingWait, judge.Entries.Count >= 2 ? 1200 : 0), hard.Token)); // late connecters get a minimum ping window } catch (OperationCanceledException) { }
 				// 0.12.0-throttle: a ping still in flight (no ping wait left after the scan-time cap) is «not measured», not «no answer»
-				foreach (var kv in pings) kv.Key.Ping = RaceJudge.PingResult(kv.Value.Status == TaskStatus.RanToCompletion, kv.Value.Status == TaskStatus.RanToCompletion ? kv.Value.Result : -1);
+				foreach (var kv in pings) kv.Key.Ping = RaceJudge.PingResult(kv.Value.Task.Status == TaskStatus.RanToCompletion, kv.Value.Task.Status == TaskStatus.RanToCompletion ? kv.Value.Task.Result : kv.Value.Best);
 				if (judge.Entries.Count >= 2)
 					log.Report("پینگ: " + string.Join("، ", judge.Entries.OrderBy(e => e.Ping < 0 ? int.MaxValue : e.Ping).Select(e => $"{e.Name} {RaceJudge.PingText(e.Ping) ?? Latency.Format(e.Ping)}")));
 				var finalists = judge.PickFinalists();

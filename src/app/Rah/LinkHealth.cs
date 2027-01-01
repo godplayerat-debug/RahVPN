@@ -75,6 +75,7 @@ internal sealed class LinkHealth
 		SetupSec = engineSetupSec > 0 ? engineSetupSec : 0;
 		noData = startNoData; unproven = startNoData; fails = startNoData ? NoDataAfterFails : 0; badSince = startNoData ? now : (TimeSpan?)null;
 		restarts = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false; lastTraffic = null;
+		overrides = 0; rxWin = txWin = 0; rate = 0; rttMs = -1; // per-connection reset: stale overrides/rtt/busy must not leak
 	}
 
 	/// <summary>
@@ -101,7 +102,7 @@ internal sealed class LinkHealth
 		&& now - lastRestart >= TimeSpan.FromSeconds(RestartGap); // 0.13.0-test2: the cap is taken in TakeCutReconnect (one shared RecoveryBudget)
 	Act TakeCutReconnect(TimeSpan now)
 	{
-		if (!TakeAutoReconnect(now)) return Act.None;
+		if (!TakeAutoReconnect(now) && Quiet(now) < TimeSpan.FromSeconds(ReconnectAfterSec)) return Act.None; // budget caps speed, never existence
 		badSince = now; restarts = 0; CutReconnect = true;
 		return Act.Reconnect;
 	}
@@ -148,6 +149,8 @@ internal sealed class LinkHealth
 
 	/// <summary>شبکهٔ فیزیکی قطع یا عوض شد / برگشت.</summary>
 	internal void NetChanged(bool up) { if (!up) { netWasDown = true; routeCut = false; } }
+	internal void NetReturned() { netWasDown = true; routeCut = false; }
+	internal const double NetReturnGraceSec = 15;
 
 	/// <summary>
 	/// نتیجهٔ یک آزمون عبور داده. netUp: کارت فیزیکی مسیر پیش‌فرض بالاست. خروجی: یک کار برای رابط/تونل.
@@ -185,21 +188,21 @@ internal sealed class LinkHealth
 		if (!netUp) { netWasDown = true; routeCut = false; return show ? Act.ShowNoData : Act.None; }
 		// 0.13.0-test2: network back but the tunnel still silent → the outage is counted from now (network up); no instant engine restart
 		// (was: restart on the first failed probe after the network came back — aether redials by itself within seconds)
-		if (netWasDown) { netWasDown = false; badSince = now; }
+		if (netWasDown) { netWasDown = false; double q = Quiet(now).TotalSeconds; lastTraffic = null; badSince = now - TimeSpan.FromSeconds(Math.Min(NetReturnGraceSec, q)); } // flap must not zero outage clock
 		var bad = Quiet(now);
 		// 0.11.9: مسیر خارج قطع است (DropDiag Route) → بدون ترمیم بی‌فایدهٔ همان موتور، مسابقهٔ تازه
-		if (routeCut && AutoReconnectAllowed(now))
+		if (routeCut)
 		{
 			if (CutDue(now)) return TakeCutReconnect(now);
 			return show ? Act.ShowNoData : Act.None;
 		}
 		if (!noData) return show ? Act.ShowNoData : Act.None; // one quiet failure is never a stall (sentAt may make «bad» long at once)
-		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && TakeAutoReconnect(now))
+		if (bad >= TimeSpan.FromSeconds(ReconnectAfterSec) && now - lastRestart >= TimeSpan.FromSeconds(RestartGap))
 		{
-			badSince = now; restarts = 0; CutReconnect = false;
+			TakeAutoReconnect(now); badSince = now; restarts = 0; CutReconnect = false;
 			return Act.Reconnect;
 		}
-		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGap) && AutoReconnectAllowed(now))
+		if (bad >= TimeSpan.FromSeconds(RestartAfterSec) && restarts < MaxRestarts && now - lastRestart >= TimeSpan.FromSeconds(RestartGap))
 		{
 			restarts++; lastRestart = now;
 			return Act.RestartEngine;
