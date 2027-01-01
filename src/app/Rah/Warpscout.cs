@@ -138,7 +138,7 @@ internal static class WarpscoutPlan
 			get
 			{
 				var l = new List<string>();
-				if (Best != null && Working.Any(w => w.Endpoint == Best)) l.Add(Best);
+				if (Best != null && Working.Any(w => w.Endpoint == Best && !w.Torn)) l.Add(Best);
 				foreach (var w in Working) if (!w.Torn && !l.Contains(w.Endpoint)) l.Add(w.Endpoint);
 				return l;
 			}

@@ -64,7 +64,12 @@ internal static class WgConfig
 		internal static readonly Source[] All = { Windscribe, Proton, TunnelBear };
 		/// <summary>Method → its config source; null = this method has no WireGuard config (Android ModeUiPlan.sourceFor).</summary>
 		internal static Source For(Mode m) => m == Mode.Windscribe ? Windscribe : m == Mode.Proton ? Proton : m == Mode.TunnelBear ? TunnelBear : null;
-		internal static Source Of(string id) => All.FirstOrDefault(s => s.Id == (id ?? "").Trim().ToLowerInvariant());
+		internal static string SignupUrl(Source s) => s == Source.Proton ? ProtonPlan.SignupUrl
+		: s == Source.TunnelBear ? TunnelBearPlan.SignupUrl : s == Source.Windscribe ? WindscribeFree.SignupUrl : null;
+	internal static string SignupSteps(Source s) => s == Source.Proton ? ProtonPlan.SignupSteps
+		: s == Source.TunnelBear ? "حساب TunnelBear را همین‌جا بسازید، ایمیل را تأیید کنید، بعد این پنجره را ببندید و در راه وارد شوید."
+		: s == Source.Windscribe ? WindscribeFree.SignupSteps : "";
+	internal static Source Of(string id) => All.FirstOrDefault(s => s.Id == (id ?? "").Trim().ToLowerInvariant());
 		public override string ToString() => Id;
 	}
 

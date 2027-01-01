@@ -42,8 +42,21 @@ internal static class OrbitMath
 	internal static float PlanetRadius(Size client, bool front, bool active) => Math.Max(7f, Math.Min(client.Width, client.Height) * (active ? 0.017f : front ? 0.014f : 0.011f));
 	/// <summary>Owner 2027-01-01: ready methods (WireGuard/MASQUE) outer + prominent; setup-needed
 	/// (Ghostunnel/Firefox) inner + smaller. Scale multiplies orbit offset and radius.</summary>
-	internal static float PlanetScale(int mode) => mode == (int)Mode.WireGuard || mode == (int)Mode.Masque ? 1.18f
-		: mode == (int)Mode.Ghostunnel || mode == (int)Mode.Fenix ? 0.78f : 1f;
+	internal static bool SetupNeeded(int mode) => mode == (int)Mode.Fenix || mode == (int)Mode.Ghostunnel
+		|| mode == (int)Mode.Windscribe || mode == (int)Mode.Proton || mode == (int)Mode.Veilora || mode == (int)Mode.TunnelBear;
+	internal static float PlanetScale(int mode) => SetupNeeded(mode) ? 0.85f : 1.1f;
+	internal static RectangleF OrbitFor(int mode, Size client)
+	{
+		var o = Orbit(client); float f = SetupNeeded(mode) ? 0.60f : 1.12f;
+		float cx = o.X + o.Width / 2, cy = o.Y + o.Height / 2;
+		return new RectangleF(cx - o.Width * f / 2, cy - o.Height * f / 2, o.Width * f, o.Height * f);
+	}
+	internal static PointF PlanetAt(int i, Size client, double phase)
+	{
+		int mode = Planets[i].Mode; bool setup = SetupNeeded(mode); int idx = 0, count = 0;
+		for (int j = 0; j < Planets.Length; j++) if (SetupNeeded(Planets[j].Mode) == setup) { if (j < i) idx++; count++; }
+		return Planet(OrbitFor(mode, client), idx, count, phase + (setup ? 0.35 : 0));
+	}
 	/// <summary>Index of the planet under the mouse (hit radius at least 18 px for small planets), or -1.</summary>
 	internal static int HitPlanet(PointF[] planets, float[] radii, Point m)
 	{
@@ -198,13 +211,12 @@ internal sealed class OrbitView : Control
 		int n = OrbitMath.Planets.Length, act = OrbitMath.PlanetOf(ActiveMode);
 		for (int i = 0; i < n; i++)
 		{
-			var raw = OrbitMath.Planet(orbit, i, n, phase);
+			pts[i] = OrbitMath.PlanetAt(i, cs, phase);
 			float sc = OrbitMath.PlanetScale(OrbitMath.Planets[i].Mode);
-			pts[i] = new PointF(c.X + (raw.X - c.X) * sc, c.Y + (raw.Y - c.Y) * sc);
 			rad[i] = OrbitMath.PlanetRadius(cs, OrbitMath.Front(orbit, pts[i]), i == act) * sc;
 		}
 		// thin orbit line
-		using (var op = new Pen(Color.FromArgb(40, Gold), 1f)) g.DrawEllipse(op, orbit);
+		using (var op = new Pen(Color.FromArgb(40, Gold), 1f)) { g.DrawEllipse(op, OrbitMath.OrbitFor((int)Mode.Ghostunnel, cs)); g.DrawEllipse(op, OrbitMath.OrbitFor((int)Mode.WireGuard, cs)); }
 		// back planets, sun, front planets
 		for (int pass = 0; pass < 2; pass++)
 		{

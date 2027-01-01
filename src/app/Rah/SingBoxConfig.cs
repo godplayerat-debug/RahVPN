@@ -132,7 +132,7 @@ internal static class SingBoxConfig
 			var s = (e ?? "").Trim(); int c = s.LastIndexOf(':');
 			if (s.StartsWith("[") && c > 0) Add(s.Substring(0, c));
 		}
-		if (l.Count == 0 && !string.IsNullOrEmpty(nat64Prefix) && System.Net.IPAddress.TryParse(nat64Prefix, out var pre) && pre.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+		if (!string.IsNullOrEmpty(nat64Prefix) && System.Net.IPAddress.TryParse(nat64Prefix, out var pre) && pre.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
 			l.Add(pre + "/96");
 		return l.ToArray();
 	}

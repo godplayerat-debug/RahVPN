@@ -28,7 +28,7 @@ internal sealed class BrowsersForm : Form
 	readonly TextBox nameBox = new TextBox(), countryBox = new TextBox();
 	readonly ComboBox methodBox = new ComboBox();
 	readonly Label status = new Label();
-	readonly Button openBtn = new Button(), deleteBtn = new Button(), createBtn = new Button();
+	readonly Button openBtn = new Button(), deleteBtn = new Button(), createBtn = new Button(), changeBtn = new Button();
 	List<BrowserProfile> profiles = new List<BrowserProfile>();
 
 	internal BrowsersForm(Action<string> log)
@@ -51,7 +51,7 @@ internal sealed class BrowsersForm : Form
 
 		openBtn.Text = "باز کردن"; openBtn.Bounds = new Rectangle(16, 206, 120, 36);
 		deleteBtn.Text = "حذف مرورگر و هویتش"; deleteBtn.Bounds = new Rectangle(146, 206, 190, 36);
-		foreach (var b in new[] { openBtn, deleteBtn, createBtn })
+		foreach (var b in new[] { openBtn, deleteBtn, createBtn, changeBtn })
 		{
 			b.BackColor = Theme.Surface2; b.ForeColor = Theme.Fg; b.FlatStyle = FlatStyle.Flat;
 			b.FlatAppearance.BorderColor = Theme.Line; b.Font = Theme.F(10f); b.Cursor = Cursors.Hand;
@@ -59,8 +59,10 @@ internal sealed class BrowsersForm : Form
 		}
 		openBtn.Click += (s, e) => OpenSelected();
 		deleteBtn.Click += (s, e) => DeleteSelected();
+		changeBtn.Text = "عوض کردن روش مرورگر انتخاب‌شده"; changeBtn.Bounds = new Rectangle(316, 206, 228, 36);
+		changeBtn.Click += (s, e) => ChangeMethodSelected();
 
-		var createTitle = new Label { Text = "مرورگر تازه (روش و کشور هنگام ساخت قفل می‌شوند و بعد عوض نمی‌شوند)",
+		var createTitle = new Label { Text = "مرورگر تازه (روش بعداً فقط با تأیید شما عوض می‌شود)",
 			AutoSize = false, Bounds = new Rectangle(16, 258, 528, 24), Font = Theme.F(10.5f, FontStyle.Bold) };
 		Controls.Add(createTitle);
 		AddLabel("نام:", 16, 292); nameBox.Bounds = new Rectangle(90, 288, 180, 28);
@@ -138,6 +140,17 @@ internal sealed class BrowsersForm : Form
 		if (p != null && ready.Length > 0) status.Text = ready;
 	}
 
+	void ChangeMethodSelected()
+	{
+		var p = Selected; if (p == null) return;
+		if (BrowserWindowForm.IsOpen(p.Id)) { status.Text = "اول این مرورگر را ببندید، بعد روشش را عوض کنید."; return; }
+		var m = BrowserPlan.Methods[Math.Max(0, methodBox.SelectedIndex)];
+		if (m.Id == p.Method) { status.Text = "روش تازه را از فهرست «روش» انتخاب کنید."; return; }
+		var old = BrowserPlan.MethodOf(p.Method);
+		if (MessageBox.Show(this, "روش مرورگر «" + p.Name + "» از «" + (old?.Title ?? p.Method) + "» به «" + m.Title + "» عوض شود؟\nهویت و کوکی‌هایش می‌مانند؛ خروجی از این به بعد با روش تازه است.", "تأیید عوض کردن روش مرورگر", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+		if (!BrowserStore.ChangeMethod(p, m.Id, countryBox.Text.Trim(), out var why)) { status.Text = why; return; }
+		log?.Invoke("روش مرورگر «" + p.Name + "» با تأیید کاربر به " + m.Title + " عوض شد"); Reload();
+	}
 	void CreateProfile()
 	{
 		var m = BrowserPlan.Methods[Math.Max(0, methodBox.SelectedIndex)];

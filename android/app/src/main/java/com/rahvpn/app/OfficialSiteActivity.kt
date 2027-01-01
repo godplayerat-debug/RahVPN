@@ -85,6 +85,9 @@ class OfficialSiteActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         site = OfficialSitePlan.Site.of(intent.getStringExtra(EXTRA_SITE)) ?: run { finish(); return }
+        if (site == OfficialSitePlan.Site.WindscribeSignup && android.os.Build.VERSION.SDK_INT >= 28) {
+            try { WebView.setDataDirectorySuffix("signup-" + System.nanoTime()) } catch (_: Exception) { }
+        }
         startUrl = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotEmpty() } ?: site.startUrl ?: run { finish(); return }
         window.statusBarColor = Portal.BG_TOP; window.navigationBarColor = Portal.BG_BOTTOM
 
@@ -109,7 +112,7 @@ class OfficialSiteActivity : Activity() {
             gravity = Gravity.CENTER; isClickable = true; background = Portal.glass(this@OfficialSiteActivity, 14)
             setPadding(dp(12), dp(10), dp(12), dp(10)); setOnClickListener { onClick() }
         }
-        buttons.addView(btn("مرورگر خارجی") { openExternal(web.url ?: startUrl) },
+        if (site != OfficialSitePlan.Site.WindscribeSignup) buttons.addView(btn("مرورگر خارجی") { openExternal(web.url ?: startUrl) },
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
         buttons.addView(btn("برگشت به راه") { finish() }, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(buttons, LinearLayout.LayoutParams(-1, -2))

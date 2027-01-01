@@ -85,6 +85,19 @@ internal static class BrowserStore
 		return false;
 	}
 
+	internal static bool ChangeMethod(BrowserProfile p, string method, string country, out string reasonFa)
+	{
+		reasonFa = "";
+		if (p == null) { reasonFa = "پروفایل نیست"; return false; }
+		var list = Load(out var problems);
+		if (BrowserPlan.StoreWriteBlocked(problems)) { reasonFa = string.Join("\n", problems); return false; }
+		string cc = BrowserPlan.CountryLockable(method) ? (country ?? "").Trim().ToUpperInvariant() : "";
+		if (!BrowserPlan.TryCreate(p.Id, p.Name, method, cc, p.Seed, p.CreatedUnix, out var changed, out reasonFa)) return false;
+		int i = list.FindIndex(x => x.Id == p.Id); if (i < 0) { reasonFa = "پروفایل پیدا نشد"; return false; }
+		list[i] = changed;
+		try { Save(list); } catch (Exception ex) { reasonFa = "ذخیره نشد: " + ex.GetType().Name; return false; }
+		return true;
+	}
 	/// <summary>Delete a profile and its whole identity directory. The caller closes its browser/engine first
 	/// (BrowserPlan.DeleteSteps order); a directory that cannot be deleted is reported, not hidden.</summary>
 	internal static bool Delete(BrowserProfile p, out string reasonFa)

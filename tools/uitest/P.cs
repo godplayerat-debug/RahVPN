@@ -215,6 +215,7 @@ static class UiTest
 				&& OrbitMath.Planets.Any(x => x.Label == "Veilora"));
 			var orb = OrbitMath.Orbit(new Size(1920, 1080)); var top = OrbitMath.Planet(orb, 0, 12, 0);
 			Ok("orbit: first planet starts at the top centre", Math.Abs(top.X - 960) < 0.5 && Math.Abs(top.Y - orb.Y) < 0.5);
+			Ok("orbit: ready outer, setup inner separate", OrbitMath.OrbitFor((int)Mode.WireGuard, new Size(1920,1080)).Width > OrbitMath.OrbitFor((int)Mode.Ghostunnel, new Size(1920,1080)).Width * 1.5f && OrbitMath.SetupNeeded((int)Mode.Proton) && !OrbitMath.SetupNeeded((int)Mode.Masque));
 			Ok("orbit: paused on hover, one turn in 60 s", OrbitMath.Advance(1.0, 5000, true) == 1.0 && Math.Abs(OrbitMath.Advance(0, 60000, false)) < 1e-9 && OrbitMath.Advance(0, 15000, false) > 1.5);
 			Ok("orbit: small planets still clickable (18 px)", OrbitMath.HitPlanet(new[] { new PointF(100, 100) }, new[] { 4f }, new Point(115, 100)) == 0 && OrbitMath.HitPlanet(new[] { new PointF(100, 100) }, new[] { 4f }, new Point(130, 100)) == -1);
 			var sun = new PointF(960, 450);

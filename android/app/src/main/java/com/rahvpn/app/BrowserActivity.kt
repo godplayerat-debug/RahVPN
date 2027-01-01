@@ -80,6 +80,7 @@ class BrowserActivity : Activity() {
             // owner rule: only the open button of an unconfigured account method greys, reason shown above
             row.addView(btn("باز کردن") { open(p) }.apply { isEnabled = ready.isEmpty() },
                 LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(btn("عوض کردن روش") { changeMethod(p) }, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(btn("حذف") { confirmDelete(p) },
                 LinearLayout.LayoutParams(0, -2, 1f))
             card.addView(row)
@@ -90,7 +91,7 @@ class BrowserActivity : Activity() {
 
         col.addView(tv("ساختن مرورگر تازه", 16f, Portal.CYAN, true)
             .apply { setPadding(dp(4), dp(18), dp(4), dp(2)) })
-        col.addView(tv("روش و کشور هنگام ساخت ثابت می‌شوند و بعد عوض نمی‌شوند؛ برای روش دیگر، مرورگر تازه بسازید.",
+        col.addView(tv("روش مرورگر بعداً فقط با تأیید شما عوض می‌شود.",
             12f, Portal.DIM).apply { setPadding(dp(4), 0, dp(4), dp(10)) })
         val nameBox = EditText(this).apply {
             hint = "نام مرورگر (مثلاً: کاری)"; setTextColor(Portal.FG); setHintTextColor(Portal.DIM); textSize = 15f
@@ -146,6 +147,20 @@ class BrowserActivity : Activity() {
             .putExtra(BrowserWindowActivity.EXTRA_ID, p.id))
     }
 
+    private fun changeMethod(p: BrowserProfile) {
+        val titles = BrowserPlan.METHODS.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("روش تازهٔ مرورگر «" + p.name + "»").setItems(titles) { _, i ->
+            val m = BrowserPlan.METHODS[i]
+            if (m.id == p.method) { status.text = "همین روش فعلی است."; return@setItems }
+            AlertDialog.Builder(this).setTitle("تأیید عوض کردن روش مرورگر")
+                .setMessage("روش مرورگر «" + p.name + "» به «" + m.title + "» عوض شود؟\nهویت و کوکی‌هایش می‌مانند.")
+                .setPositiveButton("بله، عوض کن") { _, _ ->
+                    val (ok, why) = BrowserStore.changeMethod(this, p, m.id)
+                    status.text = if (ok) "روش مرورگر «" + p.name + "» به " + m.title + " عوض شد." else why
+                    if (ok) State.log(status.text); rebuild()
+                }.setNegativeButton("نه", null).show()
+        }.setNegativeButton("لغو", null).show()
+    }
     private fun confirmDelete(p: BrowserProfile) {
         AlertDialog.Builder(this)
             .setTitle("حذف مرورگر")

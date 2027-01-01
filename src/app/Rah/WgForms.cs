@@ -42,7 +42,7 @@ internal static class WgForms
 	/// <summary>The user's own browser on the generator page (WebView2 missing / Google-Apple sign-in): a download there cannot be captured automatically.</summary>
 	internal static void OpenInBrowser(WgConfig.Source s, bool signup = false)
 	{
-		try { Process.Start(new ProcessStartInfo(signup ? (s == WgConfig.Source.Proton ? ProtonPlan.SignupUrl : WgConfig.WindscribeFree.SignupUrl) : s.GeneratorUrl) { UseShellExecute = true }); } catch { }
+		try { Process.Start(new ProcessStartInfo(signup ? WgConfig.SignupUrl(s) : s.GeneratorUrl) { UseShellExecute = true }); } catch { }
 	}
 
 }
@@ -57,7 +57,8 @@ internal sealed class WgSiteForm : Form
 	internal WgSiteForm(WgConfig.Source s, Action<int, string> imported, Action<string> log, bool signup = false)
 	{
 		src = s; this.imported = imported; this.log = log; this.signup = signup;
-		if (open.TryGetValue(s.Id + (signup ? ":signup" : ""), out var old) && !old.IsDisposed)
+		if (signup && open.TryGetValue(s.Id + ":signup", out var oldSignup) && !oldSignup.IsDisposed) oldSignup.Close();
+		if (!signup && open.TryGetValue(s.Id, out var old) && !old.IsDisposed)
 		{
 			log?.Invoke(s.Title + ": پنجرهٔ سایت رسمی از قبل باز بود؛ همان پنجره جلو آمد (تازه باز نشد) — در سازندهٔ کانفیگ " + WgConfig.CreateDownloadHint);
 			if (old.WindowState == FormWindowState.Minimized) old.WindowState = FormWindowState.Normal; // restore minimized, else Activate looks like nothing happened
@@ -66,11 +67,11 @@ internal sealed class WgSiteForm : Form
 		open[s.Id + (signup ? ":signup" : "")] = this;
 		Text = signup ? "ساخت حساب رایگان " + s.Title : "سایت " + s.Title + " — گرفتن کانفیگ"; ClientSize = new Size(1100, 780); StartPosition = FormStartPosition.CenterScreen;
 		RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; BackColor = Theme.Bg; ForeColor = Theme.Fg; Font = Theme.F(9.5f); Icon = (Owner ?? Form.ActiveForm)?.Icon;
-		var steps = new Label { Text = signup ? (s == WgConfig.Source.Proton ? ProtonPlan.SignupSteps : WgConfig.WindscribeFree.SignupSteps) : WgConfig.SiteSteps(s), Dock = DockStyle.Top, Height = 112, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(9.5f) };
+		var steps = new Label { Text = signup ? WgConfig.SignupSteps(s) : WgConfig.SiteSteps(s), Dock = DockStyle.Top, Height = 112, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(9.5f) };
 		status = new Label { Dock = DockStyle.Fill, Padding = new Padding(12, 6, 12, 4), Font = Theme.F(9.5f, FontStyle.Bold), ForeColor = Theme.Dim, Text = signup ? "در حال باز کردن صفحهٔ ساخت حساب…" : "در حال باز کردن سایت…" };
 		var ext = new Button { Text = "باز کردن در مرورگر", Dock = DockStyle.Right, Width = 150, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		ext.FlatAppearance.BorderColor = Theme.Line;
-		ext.Click += (o, e) => { WgForms.OpenInBrowser(src, signup); Say(signup ? "صفحهٔ ساخت حساب در مرورگر شما باز شد؛ بعد از ساخت حساب به راه برگردید و وارد شوید" : "سایت در مرورگر شما باز شد؛ کانفیگ فقط از همین پنجرهٔ داخل برنامه خودش گرفته می‌شود"); };
+		ext.Visible = !signup; ext.Click += (o, e) => { WgForms.OpenInBrowser(src, signup); Say(signup ? "صفحهٔ ساخت حساب در مرورگر شما باز شد؛ بعد از ساخت حساب به راه برگردید و وارد شوید" : "سایت در مرورگر شما باز شد؛ کانفیگ فقط از همین پنجرهٔ داخل برنامه خودش گرفته می‌شود"); };
 		var bottom = new Panel { Dock = DockStyle.Bottom, Height = 42, BackColor = Theme.Bg };
 		bottom.Controls.Add(status); bottom.Controls.Add(ext);
 		bannerText = new Label { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(10f, FontStyle.Bold), ForeColor = Theme.Fg };
@@ -89,11 +90,14 @@ internal sealed class WgSiteForm : Form
 
 	async Task StartAsync()
 	{
-		log?.Invoke(signup ? "Windscribe: صفحهٔ ساخت حساب در سایت Windscribe باز شد؛ رمز فقط همان‌جا زده می‌شود و راه آن را نمی‌بیند" : src.Title + ": پنجرهٔ تازهٔ سایت باز شد؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint);
+		log?.Invoke(signup ? src.Title + ": صفحهٔ ساخت حساب با نمایهٔ کاملاً تازه باز شد؛ رمز فقط همان‌جا زده می‌شود و راه آن را نمی‌بیند" : src.Title + ": پنجرهٔ تازهٔ سایت باز شد؛ با حساب خودتان وارد شوید و در سازندهٔ کانفیگ WireGuard " + WgConfig.CreateDownloadHint);
 		try
 		{
-			Directory.CreateDirectory(WgStore.WebDir(src));
-			var env = await CoreWebView2Environment.CreateAsync(null, WgStore.WebDir(src));
+			string profileDir = signup ? Path.Combine(WgStore.Dir, "signup-" + src.Id + "-" + Guid.NewGuid().ToString("N")) : WgStore.WebDir(src);
+			if (signup) { try { foreach (var d in Directory.GetDirectories(WgStore.Dir, "signup-*")) try { Directory.Delete(d, true); } catch { } } catch { } }
+			Directory.CreateDirectory(profileDir);
+			var env = await CoreWebView2Environment.CreateAsync(null, profileDir);
+			if (signup) FormClosed += (o2, e2) => { try { web.Dispose(); } catch { } try { Directory.Delete(profileDir, true); } catch { } };
 			await web.EnsureCoreWebView2Async(env);
 			var cw = web.CoreWebView2;
 			cw.Settings.IsPasswordAutosaveEnabled = false; cw.Settings.IsGeneralAutofillEnabled = false; cw.Settings.AreDevToolsEnabled = false;
@@ -125,14 +129,14 @@ internal sealed class WgSiteForm : Form
 			cw.DownloadStarting += OnDownload;
 			cw.WebMessageReceived += OnWebMessage;
 			await cw.AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs);
-			if (signup) cw.Navigate(src == WgConfig.Source.Proton ? ProtonPlan.SignupUrl : WgConfig.WindscribeFree.SignupUrl); else cw.Navigate(src.GeneratorUrl);
+			if (signup) cw.Navigate(WgConfig.SignupUrl(src)); else cw.Navigate(src.GeneratorUrl);
 		}
 		catch (Exception ex)
 		{
 			// WebView2 runtime missing / failed: the site opens in the user's browser, but a download there cannot be captured automatically (no manual import section)
-			log?.Invoke(signup ? "Windscribe: WebView2 باز نشد (" + ex.GetType().Name + ")؛ صفحهٔ ساخت حساب در مرورگر شما باز شد؛ بعد از ساخت حساب به راه برگردید و وارد شوید"
+			log?.Invoke(signup ? src.Title + ": WebView2 باز نشد (" + ex.GetType().Name + ")؛ برای حفظ نمایهٔ تازه، ساخت حساب در مرورگر خارجی باز نشد"
 				: src.Title + ": WebView2 باز نشد (" + ex.GetType().Name + ")؛ سایت در مرورگر باز شد ولی کانفیگ از آن‌جا خودکار گرفته نمی‌شود — WebView2 را نصب/فعال کنید و دوباره از تنظیمات باز کنید");
-			WgForms.OpenInBrowser(src, signup);
+			if (!signup) WgForms.OpenInBrowser(src, signup);
 			Close();
 		}
 	}

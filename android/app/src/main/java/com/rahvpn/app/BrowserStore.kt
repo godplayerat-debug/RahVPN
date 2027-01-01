@@ -75,6 +75,16 @@ object BrowserStore {
         return null to "شناسهٔ یکتا برای مرورگر ساخته نشد؛ دوباره تلاش کنید"
     }
 
+    fun changeMethod(ctx: Context, p: BrowserProfile, method: String): Pair<Boolean, String> {
+        val (list, problems) = load(ctx)
+        if (BrowserPlan.storeWriteBlocked(problems)) return false to problems.joinToString("\n")
+        val cc = if (BrowserPlan.countryLockable(method)) p.country else ""
+        val (changed, why) = BrowserPlan.tryCreate(p.id, p.name, method, cc, p.seed, p.createdUnix)
+        if (changed == null) return false to why
+        if (list.none { it.id == p.id }) return false to "پروفایل پیدا نشد"
+        return try { save(ctx, list.map { if (it.id == p.id) changed else it }); true to "" }
+        catch (e: Exception) { false to ("ذخیره نشد: " + e.javaClass.simpleName) }
+    }
     /**
      * Delete a profile and its whole identity. The caller closes its browser/engine first
      * (BrowserPlan.deleteSteps order); a directory that cannot be deleted is reported, not hidden.

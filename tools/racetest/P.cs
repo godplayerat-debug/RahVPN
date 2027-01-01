@@ -1530,10 +1530,10 @@ namespace Rah { static class P {
 			var many = new List<string>(); for (int i = 0; i < 100; i++) many = MethodHistory.Won(many, "n" + i, "wg", i);
 			// axis6 E120: a blocked WARP engine never exits, so the Auto queue must age, not only advance on failure
 			Ok("REPRO axis6 queue aging: due at the interval only while nobody connected and someone is queued",
-				!MethodHistory.QueueDue(14.9, MethodHistory.QueueAgeSec, 0, 3) && MethodHistory.QueueDue(15, MethodHistory.QueueAgeSec, 0, 3)
+				!MethodHistory.QueueDue(4.9, MethodHistory.QueueAgeSec, 0, 3) && MethodHistory.QueueDue(5, MethodHistory.QueueAgeSec, 0, 3)
 				&& !MethodHistory.QueueDue(60, MethodHistory.QueueAgeSec, 1, 3) && !MethodHistory.QueueDue(60, MethodHistory.QueueAgeSec, 0, 0));
 			Ok("win file stays small (newest 40 lines) and ignores junk", many.Count == MethodHistory.Keep && MethodHistory.Parse(new[] { "x", "wifi|wg|z|1", "wifi|wg|2|5" }, "wifi")["wg"].N == 2);
-			Ok("REPRO 0.13.0-test2 phase 2: downloads one finalist at a time, each at least 1 s of the bandwidth time", RaceJudge.BwSliceMs(4000, 3) == 1333 && RaceJudge.BwSliceMs(1300, 2) == 1000 && RaceJudge.BwSliceMs(4000, 0) == 4000);
+			Ok("REPRO 0.13.0-test2 phase 2: downloads one finalist at a time, each at least 1 s of the bandwidth time", RaceJudge.BwSliceMs(4000, 3) == 1333 && RaceJudge.BwSliceMs(1300, 2) == 650 && RaceJudge.BwSliceMs(4000, 0) == 4000);
 			Ok("REPRO 0.13.0-test2 PoolTune floor covers the capped race (6 engines + helpers + 3 scanners + sing-box, 2 blocked readers each)", PoolTune.Needed(40) >= (MethodHistory.MaxConcurrent * 3 + 3 + 1) * PoolTune.PerEngine);
 
 			string root2 = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));

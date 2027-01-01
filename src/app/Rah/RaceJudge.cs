@@ -298,7 +298,7 @@ internal sealed class RaceJudge
 	/// <summary>حجم آزمون پهنای باند و وزن/سقف جریمهٔ آن (میلی‌ثانیهٔ لازم برای ۲۵۶ کیلوبایت × وزن).</summary>
 	internal const int BwBytes = 256000;
 	/// <summary>0.13.0-test2: bandwidth time of one finalist when the downloads run one after another (at least 1 s each).</summary>
-	internal static int BwSliceMs(int bandwidthMs, int finalists) => Math.Max(1000, bandwidthMs / Math.Max(1, finalists));
+	internal static int BwSliceMs(int bandwidthMs, int finalists) => Math.Max(200, bandwidthMs / Math.Max(1, finalists));
 	internal const double BwWeight = 0.25, BwMaxPenalty = 3000;
 
 	internal sealed class Entry
@@ -593,7 +593,7 @@ internal static class MethodHistory
 	/// <summary>axis6 E120: seconds between queued-method starts while nobody has connected. A WARP engine with a blocked
 	/// gateway never exits (aether retries), so a queue that only advances on failure starves: in a failing Auto race the
 	/// queued methods would never run at all. One queued method per interval bounds the extra load the cap exists to avoid.</summary>
-	internal const int QueueAgeSec = 15;
+	internal const int QueueAgeSec = 5;
 	internal static bool QueueDue(double elapsedSec, double nextAtSec, int entries, int queued)
 		=> queued > 0 && entries == 0 && elapsedSec >= nextAtSec;
 

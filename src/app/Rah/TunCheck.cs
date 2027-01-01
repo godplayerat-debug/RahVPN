@@ -348,7 +348,7 @@ internal static class TunCheck
 					// and treat an unknown real IP as inconclusive unless the exit is exactly the race IP.
 					if (before != null && !string.IsNullOrEmpty(before.Ip) && now.Ip == before.Ip) return CritExit + ": خروجی همان IP واقعی شما بود";
 					bool raceIp = race != null && !string.IsNullOrEmpty(race.Ip) && now.Ip == race.Ip;
-					if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip)) && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip))) return CritExit + ": IP واقعی نامعلوم است؛ خروجی قابل داوری نیست";
+					if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip)) && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip)) && !(conns1 > conns0 && conns0 >= 0)) return CritExit + ": IP واقعی نامعلوم است؛ خروجی قابل داوری نیست";
 					// Field 5badc1d: Ghost/Free SOCKS worked, exit foreign, still E203 — the SOCKS-conn counter is
 					// sampled from active TCP connections and short probes open/close between polls, so it vetoed
 					// real data. A foreign exit differing from the known real/foreign baseline (or the exact race

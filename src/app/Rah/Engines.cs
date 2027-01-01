@@ -728,7 +728,7 @@ internal sealed class Candidate : IDisposable
 				if (np == null) { FreeLog?.Report("⚠ VPN فایرفاکس: بلیت تازه دریافت نشد — " + Err.Note(code, FenixPlan.Text(code)) + (FenixNet.LastErrorDetail != null ? " (" + FenixNet.LastErrorDetail + ")" : "") + $"؛ تلاش دوباره {FenixPlan.RenewRetryMs / 1000} ثانیهٔ دیگر"); continue; }
 				pass = np; FenixPassExp = FenixPlan.Expiry(pass);
 				File.WriteAllText(cfg, FenixPlan.XrayConfig(srv, pass, Port), new UTF8Encoding(false));
-				Proc oldFenix; lock (pl) { if (disposed || ct.IsCancellationRequested) return; oldFenix = proc; proc = null; }
+				Proc oldFenix; lock (pl) { if (disposed || ct.IsCancellationRequested) return; oldFenix = proc; proc = null; EngineSwapAt = DateTime.UtcNow; }
 				oldFenix?.Dispose(); // outside lock: Dispose can wait ~8s (taskkill+WaitForExit)
 				lock (pl) { if (disposed || ct.IsCancellationRequested) return; proc = new Proc(Paths.Engine(exe), args, "aether-" + Name); EngineSwapAt = DateTime.UtcNow; }
 				FreeLog?.Report("VPN فایرفاکس: بلیت پروکسی نو شد (موتور واسط دوباره اجرا شد)");
@@ -1961,11 +1961,11 @@ internal sealed class Candidate : IDisposable
 	/// <summary>موتور این روش (بعد از برنده شدن) هنوز زنده است؟</summary>
 	internal bool EngineAlive => (Outline
 		? helper != null && !helper.Exited && (!Psiphon || (proc != null && !proc.Exited))
-		: proc != null && !proc.Exited) && (FreeUp == null || FreeUp.EngineAlive) && (GhostUp == null || GhostUp.EngineAlive) && (chainUp == null || chainUp.EngineAlive); // 0.12.0-free-route + واسط زنجیره‌ای Ghostunnel
+		: (proc != null && !proc.Exited) || (EngineSwapAt.HasValue && (DateTime.UtcNow - EngineSwapAt.Value).TotalSeconds < 15)) && (FreeUp == null || FreeUp.EngineAlive) && (GhostUp == null || GhostUp.EngineAlive) && (chainUp == null || chainUp.EngineAlive); // 0.12.0-free-route + واسط زنجیره‌ای Ghostunnel
 	public void Dispose()
 	{
 		Proc p, h;
-		lock (pl) { disposed = true; p = proc; h = helper; }
+		lock (pl) { if (disposed) return; disposed = true; p = proc; h = helper; proc = null; helper = null; }
 		try { fenixCts?.Cancel(); } catch { }
 		p?.Dispose(); h?.Dispose(); torCtl?.Dispose();
 		if (warps != null) foreach (var w in warps) w.Dispose();
@@ -1975,7 +1975,7 @@ internal sealed class Candidate : IDisposable
 	internal void StopGracefully()
 	{
 		Proc p, h;
-		lock (pl) { disposed = true; p = proc; h = helper; }
+		lock (pl) { if (disposed) return; disposed = true; p = proc; h = helper; proc = null; helper = null; }
 		try { fenixCts?.Cancel(); } catch { }
 		p?.Dispose(); torCtl?.Dispose();
 		// v0.12.0: حالت ترکیبی هم با Ctrl+C بسته می‌شود: موتور پایان نشست (پاک شدن حافظهٔ هر سرویس) را در لاگ می‌نویسد و ciadpi حافظه‌اش را
