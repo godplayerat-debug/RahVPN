@@ -43,7 +43,7 @@ mut ghost-country-dirty     's/known.mapNotNull { WgConfigPlan.countryCode(it) }
 mut settings-connected-locked 's/!destructive || confirmed/!connected \&\& (!destructive || confirmed)/' '!connected && (!destructive' $M
 mut tap-gap-zero      's/TAP_GAP_MS = 800L/TAP_GAP_MS = 0L/' 'TAP_GAP_MS = 0L' $M
 mut gate-veilora-open    's/Mode.Veilora -> if (VeiloraFeature.ENABLED && veiloraHasLink) null/Mode.Veilora -> if (true) null/' 'Mode.Veilora -> if (true) null' $M
-mut veilora-section-shown 's/Mode.Veilora -> if (VeiloraFeature.ENABLED) Section.Veilora else Section.None/Mode.Veilora -> Section.Veilora/' 'Mode.Veilora -> Section.Veilora' $M
+mut veilora-section-hidden 's/Mode.Veilora -> if (VeiloraFeature.ENABLED) Section.Veilora else Section.None/Mode.Veilora -> Section.None/' 'Mode.Veilora -> Section.None' $M
 mut_summary
 cp /tmp/PortalUi.kt.bak "$F"
 echo "25 mutants, $bad problems"
