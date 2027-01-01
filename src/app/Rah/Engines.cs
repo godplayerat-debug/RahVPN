@@ -2322,7 +2322,7 @@ internal sealed class Tunnel : IDisposable
 				var hard = CancellationTokenSource.CreateLinkedTokenSource(ct);
 				var hardLeft = budget.HardLeft(clock.Elapsed, judge.Entries.Count);
 				if (budget.Total.HasValue) hard.CancelAfter(hardLeft);
-				try { await Task.WhenAny(Task.WhenAll(pings.Values.Select(p => p.Task)), Task.Delay(Math.Max(plan.PingWait, judge.Entries.Count >= 2 ? 1200 : 0), hard.Token)); // late connecters get a minimum ping window } catch (OperationCanceledException) { }
+				try { await Task.WhenAny(Task.WhenAll(pings.Values.Select(p => p.Task)), Task.Delay(Math.Max(plan.PingWait, judge.Entries.Count >= 2 ? 1200 : 0), hard.Token)); } catch (OperationCanceledException) { }
 				// 0.12.0-throttle: a ping still in flight (no ping wait left after the scan-time cap) is «not measured», not «no answer»
 				foreach (var kv in pings) kv.Key.Ping = RaceJudge.PingResult(kv.Value.Task.Status == TaskStatus.RanToCompletion, kv.Value.Task.Status == TaskStatus.RanToCompletion ? kv.Value.Task.Result : kv.Value.Best);
 				if (judge.Entries.Count >= 2)
