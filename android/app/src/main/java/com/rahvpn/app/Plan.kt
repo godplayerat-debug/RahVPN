@@ -525,9 +525,9 @@ object Plan {
             a(n64, "masque-nat64-$cc", "--masque --h2 --peer [${pre}a29f:c601]:443", np++) // 162.159.198.1:443
         }
         if (m == Mode.WireGuard || m == Mode.Masque) { warpMode(l, m, v6, o, hasPsiphon); return l }
-        a(arrayOf(auto), "wg", "--wg", 10813)
-        a(arrayOf(auto), "masque", "--masque --h2", 10812)
-        a(arrayOf(auto), "masque-h3", "--masque", 10818, 5)
+        a(arrayOf(auto, fo), "wg", "--wg", 10813) // plain WARP: trace proof rejects an Iran exit
+        a(arrayOf(auto, fo), "masque", "--masque --h2", 10812)
+        a(arrayOf(auto, fo), "masque-h3", "--masque", 10818, 5)
         // اتصال مستقیم (ByeDPI) با دو شاخه: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد
         if (m == auto || m == Mode.Direct) {
             // Windows RahBranches parity: explicit Direct race/direct includes pure (own exit, no server);

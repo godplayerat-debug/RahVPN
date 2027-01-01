@@ -1183,9 +1183,9 @@ internal sealed class Candidate : IDisposable
 			A(n64, $"wg-nat64-{cc}", $"--wg --peer [{pre}a29f:c001]:2408", np++, 0);        // 162.159.192.1:2408
 			A(n64, $"masque-nat64-{cc}", $"--masque --h2 --peer [{pre}a29f:c601]:443", np++, 0); // 162.159.198.1:443
 		}
-		A(new[] { auto }, "wg", "--wg", 10813, 0);
-		A(new[] { auto }, "masque", "--masque --h2", 10812, 0);   // HTTP/2 روی TCP؛ QUIC در ایران معمولاً بسته است
-		A(new[] { auto }, "masque-h3", "--masque", 10818, 5);
+		A(new[] { auto, fo }, "wg", "--wg", 10813, 0); // plain WARP in Foreign too: trace proof rejects an Iran exit
+		A(new[] { auto, fo }, "masque", "--masque --h2", 10812, 0);   // HTTP/2 روی TCP؛ QUIC در ایران معمولاً بسته است
+		A(new[] { auto, fo }, "masque-h3", "--masque", 10818, 5);
 		// v0.11.0: اتصال مستقیم (ByeDPI) با شاخه‌های هم‌زمان: مستقیمِ واقعی، NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد.
 		// در خودکار کنار بقیهٔ روش‌ها مسابقه می‌دهد (راهبرد خودکار، بدون مستقیمِ واقعی)؛ در حالت جدا، انتخاب‌های کاربر.
 		// Outline removed: no outline-* candidates in Auto or anywhere; the Direct equivalents remain.
