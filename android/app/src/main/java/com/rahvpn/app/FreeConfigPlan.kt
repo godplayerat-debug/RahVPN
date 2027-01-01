@@ -40,9 +40,12 @@ object FreeConfigPlan {
     const val STAGE1_ENOUGH = 64
     const val STAGE1_WAIT_MS = 8_000L
     /** DNS رمزشدهٔ ایکس‌ری اسکن/موتور؛ DNS سادهٔ شبکه در ایران جعلی/کند است. */
-    const val DNS_JSON = "{\"servers\":[\"https://1.1.1.1/dns-query\",\"https://8.8.8.8/dns-query\",\"1.1.1.1\"]}"
+    const val DNS_JSON = "{\"servers\":[\"https://1.1.1.1/dns-query\",\"https://8.8.8.8/dns-query\",\"1.1.1.1\"],\"queryStrategy\":\"UseIPv4\"}"
     const val OBSERVE_URL = "https://www.gstatic.com/generate_204"
-    const val OBSERVE_INTERVAL = "10s"
+    const val OBSERVE_INTERVAL = "60s"   // speed S1: was 10 s (4 full TLS probes forever); watchdog covers death
+    /** Windows FreeConfig.XrayPolicy parity (speed S1): without it xray on ARM64 defaults bufferSize to
+     *  4 KB per request (UDP discarded when full) vs 512 KB on Windows — the Android speed cap. */
+    const val XRAY_POLICY = "\"policy\":{\"levels\":{\"0\":{\"handshake\":8,\"connIdle\":600,\"uplinkOnly\":2,\"downlinkOnly\":5,\"bufferSize\":512}}},"
 
     data class Country(val code: String, val file: String, val name: String)
 
@@ -624,7 +627,7 @@ object FreeConfigPlan {
 
     /** ایکس‌ری اسکن مرحلهٔ ۲: برای هر کانفیگ یک SOCKS ورودی (basePort+i) به outbound خودش. */
     fun scanConfig(links: List<Link>, basePort: Int): String {
-        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":" + DNS_JSON + ",\"inbounds\":[")
+        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + XRAY_POLICY + "\"dns\":" + DNS_JSON + ",\"inbounds\":[")
         sb.append(links.mapIndexed { i, _ -> "{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":${basePort + i},\"settings\":{\"udp\":false},\"tag\":\"in-$i\"}" }.joinToString(","))
         sb.append("],\"outbounds\":[").append(links.mapIndexed { i, l -> outboundOf(l, "s-$i") }.joinToString(","))
         sb.append("],\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[")
@@ -649,7 +652,7 @@ object FreeConfigPlan {
         if (bytes == null) 1_000_000.0 + delayMs else score(delayMs, bytes, dlMs)
 
     /** هزینهٔ balancer رتبهٔ i (ایکس‌ری RTT × √cost را می‌سنجد → ۱×،۲×،۳×،۴×). */
-    fun cost(rank: Int) = (rank + 1) * (rank + 1)
+    fun cost(rank: Int) = if (rank == 0) 1 else 16 shl ((rank - 1) * 2)   // speed S1: 1/16/64/256, backup needs >=4x RTT
 
     /** Windows FreeConfig.ViaTag: SOCKS outbound the free servers are dialed through (not matched by the balancer's "f-" selector). */
     const val VIA_TAG = "via"
@@ -665,8 +668,8 @@ object FreeConfigPlan {
      */
     fun engineConfig(ranked: List<Link>, port: Int, dialVia: Int = 0): String {
         val use = ranked.take(1 + BACKUPS)
-        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":" + DNS_JSON + ",")
-        sb.append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":$port,\"settings\":{\"udp\":true},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"],\"routeOnly\":true},\"tag\":\"socks-in\"}],")
+        val sb = StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + XRAY_POLICY + "\"dns\":" + DNS_JSON + ",")
+        sb.append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":$port,\"settings\":{\"udp\":true},\"tag\":\"socks-in\"}],")
         sb.append("\"outbounds\":[").append(use.mapIndexed { i, l -> via(outboundOf(l, "f-$i"), dialVia) }.joinToString(","))
         if (dialVia > 0) sb.append(",{\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$dialVia}]},\"tag\":\"$VIA_TAG\"}")
         sb.append("],")

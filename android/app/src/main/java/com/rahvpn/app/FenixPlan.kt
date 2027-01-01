@@ -172,6 +172,7 @@ object FenixPlan {
      */
     fun xrayConfig(sv: Server, pass: String, port: Int = PORT): String =
         "{\n  \"log\": { \"loglevel\": \"warning\" },\n" +
+        "  " + FreeConfigPlan.XRAY_POLICY + "\n" +
         "  \"dns\": { \"servers\": [ \"https+local://1.1.1.1/dns-query\", \"localhost\" ], \"queryStrategy\": \"UseIPv4\" },\n" +
         "  \"inbounds\": [ { \"listen\": \"127.0.0.1\", \"port\": $port, \"protocol\": \"socks\", \"settings\": { \"udp\": false, \"auth\": \"noauth\" } } ],\n" +
         "  \"outbounds\": [ { \"protocol\": \"http\", \"tag\": \"fenix\", \"settings\": { \"servers\": [ { \"address\": ${j(sv.host)}, \"port\": ${sv.port} } ], " +

@@ -17,7 +17,7 @@ object XrayPlan {
         if (!o.startsWith("{") || !o.endsWith("}") || port !in 1..65535 || uplinkPort !in 0..65535 || uplinkPort == port) return null
         val via = if (uplinkPort > 0) "{\"proxySettings\":{\"tag\":\"uplink\",\"transportLayer\":true}," + o.substring(1) else o
         val up = if (uplinkPort > 0) ",{\"protocol\":\"socks\",\"tag\":\"uplink\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":$uplinkPort}]}}" else ""
-        return "{\"log\":{\"loglevel\":\"warning\"}," +
+        return "{\"log\":{\"loglevel\":\"warning\"}," + FreeConfigPlan.XRAY_POLICY +
             "\"dns\":{\"servers\":[\"https://1.1.1.1/dns-query\"],\"queryStrategy\":\"UseIPv4\"}," +
             "\"inbounds\":[{\"listen\":\"127.0.0.1\",\"port\":$port,\"protocol\":\"socks\",\"settings\":{\"udp\":true,\"auth\":\"noauth\"}}]," +
             "\"outbounds\":[$via$up]}"

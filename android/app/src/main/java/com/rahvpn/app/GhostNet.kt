@@ -747,6 +747,7 @@ object GhostNet {
             "{\"proxySettings\":{\"tag\":\"uplink\",\"transportLayer\":true}," + outbound.substring(1)
         else outbound
         return "{\n  \"log\": { \"loglevel\": \"warning\" },\n" +
+            "  " + FreeConfigPlan.XRAY_POLICY + "\n" +
             "  \"dns\": { \"servers\": [ \"https://1.1.1.1/dns-query\" ], \"queryStrategy\": \"UseIPv4\" },\n" +
             "  \"inbounds\": [ { \"listen\": \"127.0.0.1\", \"port\": " + port +
             ", \"protocol\": \"socks\", \"settings\": { \"udp\": true, \"auth\": \"noauth\" } } ],\n" +

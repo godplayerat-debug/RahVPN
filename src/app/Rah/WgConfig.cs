@@ -704,7 +704,7 @@ internal static class WgConfig
 		string outbound = XrayOutbound(c, c?.Source?.Id ?? "wg", uplinkPort, endpointIp);
 		if (outbound == null) return null;
 		var dns = c.Dns.Count > 0 ? c.Dns : new List<string> { "1.1.1.1" };
-		return "{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},"
+		return "{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + FreeConfig.XrayPolicy
 			+ "\"dns\":{\"servers\":[" + string.Join(",", dns.Select(J)) + "],\"queryStrategy\":\"UseIPv4\"},"
 			+ "\"inbounds\":[{\"listen\":\"127.0.0.1\",\"port\":" + port + ",\"protocol\":\"socks\",\"settings\":{\"udp\":true,\"auth\":\"noauth\"},\"tag\":\"socks-in\"}],"
 			+ "\"outbounds\":[" + outbound

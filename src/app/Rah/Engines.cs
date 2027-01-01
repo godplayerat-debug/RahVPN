@@ -2766,23 +2766,27 @@ internal sealed class Tunnel : IDisposable
 		var done = await Task.WhenAny(inner, Task.Delay(timeoutMs + 2000)).ConfigureAwait(false);
 		return done == inner && inner.Result;
 	}
+	static int probeFlip;
 	static async Task<bool> PassesDataInnerAsync(int timeoutMs)
 	{
-		var a = Trace.DirectAsync(timeoutMs, TunProbe.WatchTargets[0]).ContinueWith(t => t.Status == TaskStatus.RanToCompletion && t.Result != null);
-		var b = Task.Run(async () =>
+		// speed S2: one target at a time, alternating per call (was: both fresh HTTPS conns in parallel every
+		// watchdog tick). The second target runs only if the first fails fast (blocked host, not dead tunnel:
+		// a full-timeout failure already proved nothing passed, the next tick tries the other target).
+		int first = Interlocked.Increment(ref probeFlip) & 1;
+		var sw = Stopwatch.StartNew();
+		if (await ProbeOne(first, timeoutMs)) return true;
+		int left = timeoutMs - (int)sw.ElapsedMilliseconds;
+		return left >= 1000 && await ProbeOne(1 - first, left);
+	}
+	static async Task<bool> ProbeOne(int i, int timeoutMs)
+	{
+		try
 		{
-			// دومین مقصد مستقل (اگر فقط کلادفلر مشکل داشت، تونل را مرده حساب نکن)
-			try
-			{
-				// Pass 5: بدون پروکسی سیستم (مثل آزمون اتصال)
-				var p = await TunProbe.OneAsync(TunProbe.WatchTargets[1], false, timeoutMs, CancellationToken.None);
-				return p.Answered;
-			}
-			catch { return false; }
-		});
-		var first = await Task.WhenAny(a, b);
-		if (first.Result) return true;
-		return await (first == a ? b : a);
+			// دومین مقصد مستقل (اگر فقط کلادفلر مشکل داشت، تونل را مرده حساب نکن)؛ Pass 5: بدون پروکسی سیستم
+			return i == 0 ? await Trace.DirectAsync(timeoutMs, TunProbe.WatchTargets[0]) != null
+				: (await TunProbe.OneAsync(TunProbe.WatchTargets[1], false, timeoutMs, CancellationToken.None)).Answered;
+		}
+		catch { return false; }
 	}
 
 	bool TunUp() { var want = currentTunName; return NetworkInterface.GetAllNetworkInterfaces().Any(n => (want == null ? NetWatch.IsOurs(n) : string.Equals(n.Name, want, StringComparison.OrdinalIgnoreCase)) && n.OperationalStatus == OperationalStatus.Up); }

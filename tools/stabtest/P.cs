@@ -72,7 +72,17 @@ namespace Rah { static class P {
 			var b = new LinkHealth(); b.Begin(true, S(100));
 			Ok("tunnel kept without data starts in «no data»", b.NoData && b.Probe(true, S(101), true) == LinkHealth.Act.ShowOk);
 			var c = new LinkHealth();
-			Ok("probe interval: 4 s when fine, 1.5 s when failing (data coming back is seen quickly)", c.NextDelayMs == 4000 && c.ProbeTimeoutMs == 4000);
+			Ok("probe interval: 15 s when fine (speed S2, was 4 s), 1.5 s when failing (data coming back is seen quickly)", c.NextDelayMs == 15000 && c.ProbeTimeoutMs == 4000);
+			var tp = new LinkHealth(); tp.Traffic(LinkHealth.AliveBytes - 1, 0, 1.0);
+			Ok("speed S2: traffic below AliveBytes does not prove alive", !tp.TrafficProvesAlive && !tp.SkipProbeForTraffic());
+			tp.Traffic(1, 0, 1.0);
+			Ok("speed S2: >=128 KB in window proves alive and skips the probe", tp.TrafficProvesAlive && tp.SkipProbeForTraffic());
+			int skips = 1; while (tp.SkipProbeForTraffic()) skips++;
+			Ok("speed S2: traffic skips capped (direct traffic cannot hide a dead tunnel)", skips == LinkHealth.MaxActiveOverrides);
+			tp.Probe(true, S(20), true); tp.Traffic(200_000, 0, 1.0);
+			Ok("speed S2: a real probe re-arms the skip cap", tp.SkipProbeForTraffic());
+			var tn = new LinkHealth(); tn.Begin(true, S(0)); tn.Traffic(200_000, 0, 1.0);
+			Ok("speed S2: never skip while noData (recovery needs a real probe)", !tn.SkipProbeForTraffic());
 			c.Probe(false, S(0), true);
 			Ok("probe interval after a failure", c.NextDelayMs == 1500 && c.ProbeTimeoutMs == 3000);
 			// 2026-12-30 grace after TUN up (false E301): no watchdog data probe for 3 s, generation-scoped, boundary exclusive
@@ -143,8 +153,8 @@ namespace Rah { static class P {
 			Ok("sentAt after the result time is ignored (clock skew)", nt.Probe(false, S(4), true, S(9)) == LinkHealth.Act.None && nt.Probe(false, S(5.5), true, S(5)) == LinkHealth.Act.ShowNoData
 				&& nt.Probe(false, S(10.5), true, S(9)) == LinkHealth.Act.None && nt.Probe(false, S(34.5), true, S(33)) == LinkHealth.Act.RestartEngine);
 			string mf0 = File.ReadAllText(Path.Combine(FindRoot(), "src/app/Rah/MainForm.cs"));
-			int iS = mf0.IndexOf("var sentAt = healthClock.Elapsed;"), iP = mf0.IndexOf("bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);");
-			Ok("wiring: the watchdog passes the probe's send time", iS > 0 && iP > iS && mf0.Contains("var act = health.Probe(okData, healthClock.Elapsed, NetWatch.EvaluateNotDown(false), sentAt);"));
+			int iS = mf0.IndexOf("var sentAt = healthClock.Elapsed;"), iP = mf0.IndexOf("bool okData = trafficAlive || await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);");
+			Ok("wiring: the watchdog passes the probe's send time", iS > 0 && iP > iS && mf0.Contains("var act = health.Probe(okData, healthClock.Elapsed, NetWatch.EvaluateNotDown(false), sentAt, trafficAlive);") && mf0.Contains("health.SkipProbeForTraffic()"));
 		}
 
 		Console.WriteLine("── 0.11.6 fix: no false E301 under upload load (speedtests 2026-12-18) ──");

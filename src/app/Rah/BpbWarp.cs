@@ -176,7 +176,7 @@ internal static class BpbWarp
 	internal static string ScanConfig(IList<string> endpoints, Account a, bool noise, int basePort, bool v4Only = true)
 	{
 		var sb = new StringBuilder();
-		sb.Append("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"8.8.8.8\"],\"tag\":\"dns\",\"queryStrategy\":")
+		sb.Append("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + FreeConfig.XrayPolicy + "\"dns\":{\"servers\":[\"8.8.8.8\"],\"tag\":\"dns\",\"queryStrategy\":")
 		  .Append(J(v4Only ? "UseIPv4" : "UseIP")).Append("},\"inbounds\":[");
 		sb.Append(string.Join(",", endpoints.Select((e, i) => "{\"protocol\":\"http\",\"listen\":\"127.0.0.1\",\"port\":" + (basePort + i) + ",\"tag\":\"http-in-" + (i + 1) + "\"}")));
 		sb.Append("],\"outbounds\":[{\"protocol\":\"freedom\",\"settings\":{},\"tag\":\"direct\"}");
@@ -189,7 +189,7 @@ internal static class BpbWarp
 	}
 
 	/// <summary>Best-ping probe of the engine balancer (BPB Panel «Warp Best Ping», default interval 30 s).</summary>
-	internal const string BestPingInterval = "30s";
+	internal const string BestPingInterval = "60s"; // speed S1: observatory 60 s like Free/Veil
 	/// <summary>How many scanned endpoints the connection engine gets (BPB Panel: several endpoints + «Best Ping» balancer).</summary>
 	internal const int EngineEndpoints = 3;
 
@@ -202,7 +202,7 @@ internal static class BpbWarp
 	{
 		var eps = endpoints.Take(EngineEndpoints).ToList();
 		var sb = new StringBuilder();
-		sb.Append("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\"],\"queryStrategy\":\"UseIP\"},");
+		sb.Append("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + FreeConfig.XrayPolicy + "\"dns\":{\"servers\":[\"1.1.1.1\"],\"queryStrategy\":\"UseIP\"},");
 		sb.Append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":" + socksPort + ",\"settings\":{\"udp\":true},\"tag\":\"socks-in\"}],");
 		sb.Append("\"outbounds\":[").Append(string.Join(",", eps.Select((e, i) => WgOutbound("proxy-" + (i + 1), e, a, noise, true))));
 		if (noise) sb.Append(",{\"protocol\":\"freedom\",\"settings\":{\"noises\":").Append(Noises()).Append("},\"tag\":\"" + NoiseTag + "\"}");

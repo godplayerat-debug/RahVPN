@@ -341,10 +341,10 @@ internal static class VeilPlan
 	{
 		var use = (ranked ?? new List<Server>()).Take(1 + Backups).ToList();
 		if (use.Count == 0 || port < 1 || port > 65535) return null;
-		var sb = new StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},");
+		var sb = new StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + FreeConfig.XrayPolicy);
 		sb.Append("\"dns\":{\"servers\":[\"https://1.1.1.1/dns-query\"],\"queryStrategy\":\"UseIPv4\"},");
 		sb.Append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":").Append(port)
-			.Append(",\"settings\":{\"udp\":true,\"auth\":\"noauth\"},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"],\"routeOnly\":true},\"tag\":\"socks-in\"}],");
+			.Append(",\"settings\":{\"udp\":true,\"auth\":\"noauth\"},\"tag\":\"socks-in\"}],");
 		sb.Append("\"outbounds\":[").Append(string.Join(",", use.Select((s, i) => Outbound(s, "v-" + i)))).Append("],");
 		sb.Append("\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"socks-in\"],\"balancerTag\":\"veil\"}],");
 		sb.Append("\"balancers\":[{\"tag\":\"veil\",\"selector\":[\"v-\"],\"fallbackTag\":\"v-0\",\"strategy\":{\"type\":\"leastLoad\",\"settings\":{\"expected\":1,\"costs\":[");

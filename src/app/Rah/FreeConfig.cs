@@ -33,7 +33,12 @@ internal static class FreeConfig
 	/// <summary>Exit-country check of stage 2: Cloudflare's trace through the config (loc=).</summary>
 	internal const string ProbeHost = "www.cloudflare.com", ProbePath = "/cdn-cgi/trace";
 	/// <summary>Engine balancer: observatory probe (alive / RTT of the best and its backups).</summary>
-	internal const string ObserveUrl = "https://www.gstatic.com/generate_204", ObserveInterval = "30s";
+	internal const string ObserveUrl = "https://www.gstatic.com/generate_204", ObserveInterval = "60s";
+	/// <summary>speed S1: xray policy for EVERY engine config (all builders reference this). Without it xray on
+	/// Android ARM64 defaults bufferSize to 4 KB per request (UDP writes discarded when full) vs 512 KB on
+	/// Windows — the Android speed cap; connIdle 600 (300 killed idle conns at 5 min), handshake 8 (4 killed
+	/// slow setups on a loaded Iran link). Ends with a comma: insert right after the log object.</summary>
+	internal const string XrayPolicy = "\"policy\":{\"levels\":{\"0\":{\"handshake\":8,\"connIdle\":600,\"uplinkOnly\":2,\"downlinkOnly\":5,\"bufferSize\":512}}},";
 	/// <summary>A cached list younger than this is used at once (refreshed in the background); older → fetched first, cache on failure.</summary>
 	internal static readonly TimeSpan CacheFresh = TimeSpan.FromMinutes(30);
 	/// <summary>Success history: entries unseen this long are dropped; a success counts as «previously working» this long.</summary>
@@ -608,10 +613,10 @@ internal static class FreeConfig
 
 	internal static string OutboundOf(Link l, string tag) => l.Outbound.Replace("\"tag\":\"TAG\"", "\"tag\":" + J(tag));
 
-	/// <summary>Stage-2 scan xray: one SOCKS inbound per config (port basePort+i) routed to its own outbound «s-i»; DNS via 1.1.1.1.</summary>
+	/// <summary>Stage-2 scan xray: one SOCKS inbound per config (port basePort+i) routed to its own outbound «s-i»; DNS via DoH (speed S1: plain UDP is poisoned/blocked in Iran).</summary>
 	internal static string ScanConfig(IList<Link> links, int basePort)
 	{
-		var sb = new StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},\"inbounds\":[");
+		var sb = new StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + XrayPolicy + "\"dns\":{\"servers\":[\"https://1.1.1.1/dns-query\",\"https://8.8.8.8/dns-query\",\"1.1.1.1\"],\"queryStrategy\":\"UseIPv4\"},\"inbounds\":[");
 		sb.Append(string.Join(",", links.Select((l, i) => "{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":" + (basePort + i) + ",\"settings\":{\"udp\":false},\"tag\":\"in-" + i + "\"}")));
 		sb.Append("],\"outbounds\":[").Append(string.Join(",", links.Select((l, i) => OutboundOf(l, "s-" + i))));
 		sb.Append("],\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[");
@@ -622,7 +627,7 @@ internal static class FreeConfig
 
 	/// <summary>
 	/// Connection engine: SOCKS on port → balancer over the best (f-0) and up to Backups warm backups (f-1…). leastLoad with expected 1 and
-	/// costs 1, 4, 9, 16 (Xray weighs RTT × √cost): the best carries traffic while it is alive and not more than 2× slower than a backup;
+	/// costs 1, 16, 64, 256 (Xray weighs RTT × √cost; speed S1): the best carries traffic while it is alive and not more than 4× slower than a backup (no exit-IP flapping on RTT noise);
 	/// the observatory probes all of them every ObserveInterval, so a dead best is replaced by the next backup at once. f-0 is also the
 	/// fallback before the first probe.
 	/// </summary>
@@ -631,8 +636,8 @@ internal static class FreeConfig
 	internal static string EngineConfig(IList<Link> ranked, int port, int dialVia = 0)
 	{
 		var use = ranked.Take(1 + Backups).ToList();
-		var sb = new StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"dns\":{\"servers\":[\"1.1.1.1\",\"8.8.8.8\"]},");
-		sb.Append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":" + port + ",\"settings\":{\"udp\":true},\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\"],\"routeOnly\":true},\"tag\":\"socks-in\"}],");
+		var sb = new StringBuilder("{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + XrayPolicy + "\"dns\":{\"servers\":[\"https://1.1.1.1/dns-query\",\"https://8.8.8.8/dns-query\",\"1.1.1.1\"],\"queryStrategy\":\"UseIPv4\"},");
+		sb.Append("\"inbounds\":[{\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":" + port + ",\"settings\":{\"udp\":true},\"tag\":\"socks-in\"}],");
 		sb.Append("\"outbounds\":[").Append(string.Join(",", use.Select((l, i) => Via(OutboundOf(l, "f-" + i), dialVia))));
 		if (dialVia > 0) sb.Append(",{\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":\"127.0.0.1\",\"port\":" + dialVia + "}]},\"tag\":\"" + ViaTag + "\"}");
 		sb.Append("],");
@@ -647,8 +652,8 @@ internal static class FreeConfig
 	internal const string ViaTag = "via";
 	internal static string Via(string outbound, int dialVia) => dialVia <= 0 || string.IsNullOrEmpty(outbound) || outbound[0] != '{' ? outbound
 		: "{\"proxySettings\":{\"tag\":\"" + ViaTag + "\",\"transportLayer\":true}," + outbound.Substring(1);
-	/// <summary>Balancer cost of rank i (Xray weighs RTT × √cost → 1×, 2×, 3×, 4×).</summary>
-	internal static int Cost(int rank) => (rank + 1) * (rank + 1);
+	/// <summary>Balancer cost of rank i (Xray weighs RTT × √cost → 1×, 4×, 8×, 16×; speed S1, was 1/4/9/16).</summary>
+	internal static int Cost(int rank) => rank == 0 ? 1 : 16 << ((rank - 1) * 2);
 
 	// ── budget ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 	internal sealed class Budget

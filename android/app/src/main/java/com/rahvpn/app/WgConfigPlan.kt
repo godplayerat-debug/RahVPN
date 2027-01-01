@@ -521,7 +521,7 @@ object WgConfigPlan {
         if (port !in 1..65535 || uplinkPort !in 0..65535 || uplinkPort == port) return null
         val outbound = xrayOutbound(c, c?.source?.id ?: "wg", uplinkPort) ?: return null
         val dns = c!!.dns.ifEmpty { listOf("1.1.1.1") }
-        return "{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," +
+        return "{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"}," + FreeConfigPlan.XRAY_POLICY +
             "\"dns\":{\"servers\":[" + dns.joinToString(",") { j(it) } + "],\"queryStrategy\":\"UseIPv4\"}," +
             "\"inbounds\":[{\"listen\":\"127.0.0.1\",\"port\":" + port + ",\"protocol\":\"socks\"," +
             "\"settings\":{\"udp\":true,\"auth\":\"noauth\"},\"tag\":\"socks-in\"}]," +

@@ -17,6 +17,8 @@ class XrayPlanTest {
         assertTrue(c.contains("\"outbounds\":[$ob]"))
         assertFalse(c.contains("uplink"))
         assertTrue(c.contains("\"queryStrategy\":\"UseIPv4\""))
+        assertTrue(c.contains("\"bufferSize\":512"))   // speed S1: ARM64 default is 4 KB
+        assertTrue(c.contains("\"connIdle\":600"))
     }
 
     @Test fun uplinkDialsTheOutboundThroughLocalSocks() {

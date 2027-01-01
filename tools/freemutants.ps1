@@ -69,7 +69,7 @@ $mutants = [ordered]@{
   'scan-port-overlap' = @('fc', '",\"port\":" + (basePort + i) + ",\"settings\":{\"udp\":false}', '",\"port\":" + basePort + ",\"settings\":{\"udp\":false}')
   'engine-no-backups' = @('fc', 'var use = ranked.Take(1 + Backups).ToList();', 'var use = ranked.Take(1).ToList();')
   'engine-leastping' = @('fc', '\"strategy\":{\"type\":\"leastLoad\",\"settings\":{\"expected\":1,\"costs\":[', '\"strategy\":{\"type\":\"leastPing\",\"settings\":{\"expected\":0,\"costs\":[')
-  'engine-flat-costs' = @('fc', 'internal static int Cost(int rank) => (rank + 1) * (rank + 1);', 'internal static int Cost(int rank) => 1;')
+  'engine-flat-costs' = @('fc', 'internal static int Cost(int rank) => rank == 0 ? 1 : 16 << ((rank - 1) * 2);', 'internal static int Cost(int rank) => 1;')
   'engine-fallback-last' = @('fc', '\"fallbackTag\":\"f-0\"', '\"fallbackTag\":\"f-3\"')
   'engine-no-observatory' = @('fc', '\"observatory\":{\"subjectSelector\":[\"f-\"]', '\"observatory_off\":{\"subjectSelector\":[\"f-\"]')
   'engine-port-clash' = @('fc', 'internal const int EnginePort = 10890;', 'internal const int EnginePort = 10880;')

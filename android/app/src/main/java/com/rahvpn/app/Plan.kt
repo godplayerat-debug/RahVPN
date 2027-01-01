@@ -191,6 +191,16 @@ object Escalation {
      *  the split proxy (if any) is alive and TUN traffic moved, or fewer than 2 triggered proofs failed in a row. */
     fun watchdogDataOk(socksOk: Boolean, splitAlive: Boolean, proofFails: Int): Boolean =
         socksOk && splitAlive && proofFails < 2
+    /** speed S2 (Windows LinkHealth.TrafficProvesAlive parity): >=128 KB received through the TUN in the
+     *  window already proves the tunnel — skip the fresh SOCKS trace that only competes with user traffic.
+     *  Capped at 6 skips in a row and never while dead>0, so direct traffic cannot hide a dead tunnel. */
+    const val TRAFFIC_ALIVE_BYTES = 128L * 1024
+    const val MAX_TRAFFIC_SKIPS = 6
+    fun trafficProvesAlive(before: LongArray?, after: LongArray?, dead: Int, skips: Int): Boolean =
+        dead == 0 && skips < MAX_TRAFFIC_SKIPS && before != null && after != null &&
+            before.size >= 4 && after.size >= 4 && after[3] - before[3] >= TRAFFIC_ALIVE_BYTES
+    /** speed S2: 15 s watchdog base while traffic moves (was a flat 5 s probe+latency burst), else 5 s. */
+    fun watchdogIntervalMs(trafficMoved: Boolean, dead: Int): Int = if (trafficMoved && dead == 0) 15000 else 5000
     const val PROOF_IDLE_CYCLES = 6   // ~30 s of zero TUN traffic -> trigger a system probe through the TUN
     /** axis4: a flapping tunnel (one lucky probe resets the streak) never reached the 6-fail
      *  reconnect threshold while the user had no usable data. 9 fails in the last 12 watchdog

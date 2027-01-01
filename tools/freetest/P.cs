@@ -414,11 +414,22 @@ namespace Rah
 				&& bal.GetProperty("strategy").GetProperty("settings").GetProperty("expected").GetInt32() == 1 && bal.GetProperty("fallbackTag").GetString() == "f-0"
 				&& bal.GetProperty("selector")[0].GetString() == "f-");
 			var costs = bal.GetProperty("strategy").GetProperty("settings").GetProperty("costs");
-			Ok("engine: costs rise with rank (best preferred while alive)", costs.GetArrayLength() == 4 && Enumerable.Range(0, 4).All(i => costs[i].GetProperty("match").GetString() == "f-" + i && costs[i].GetProperty("value").GetDouble() == (i + 1) * (i + 1))
+			Ok("engine: costs rise with rank (best preferred while alive)", costs.GetArrayLength() == 4 && Enumerable.Range(0, 4).All(i => costs[i].GetProperty("match").GetString() == "f-" + i && costs[i].GetProperty("value").GetDouble() == new[] { 1, 16, 64, 256 }[i])
 				&& !costs[0].GetProperty("regexp").GetBoolean());
 			var obs = ec.GetProperty("observatory");
 			Ok("engine: observatory probes every outbound (warm backups, dead best replaced)", obs.GetProperty("subjectSelector")[0].GetString() == "f-"
-				&& obs.GetProperty("probeUrl").GetString() == "https://www.gstatic.com/generate_204" && obs.GetProperty("probeInterval").GetString() == "30s");
+				&& obs.GetProperty("probeUrl").GetString() == "https://www.gstatic.com/generate_204" && obs.GetProperty("probeInterval").GetString() == "60s");
+			Ok("speed S1: engine+scan carry xray policy bufferSize 512/connIdle 600, no sniffing, Free DNS is DoH+UseIPv4",
+				ec.GetProperty("policy").GetProperty("levels").GetProperty("0").GetProperty("bufferSize").GetInt32() == 512
+				&& ec.GetProperty("policy").GetProperty("levels").GetProperty("0").GetProperty("connIdle").GetInt32() == 600
+				&& !ec.GetProperty("inbounds")[0].TryGetProperty("sniffing", out _)
+				&& ec.GetProperty("dns").GetProperty("servers")[0].GetString() == "https://1.1.1.1/dns-query"
+				&& ec.GetProperty("dns").GetProperty("queryStrategy").GetString() == "UseIPv4"
+				&& Js(FreeConfig.ScanConfig(ls, 46100)).GetProperty("policy").GetProperty("levels").GetProperty("0").GetProperty("bufferSize").GetInt32() == 512);
+			Ok("speed S1: every Windows xray builder file (loglevel) references XrayPolicy — a new builder cannot regress silently",
+				Directory.GetFiles(Path.Combine(Root(), "src", "app", "Rah"), "*.cs")
+					.Where(f => File.ReadAllText(f).Contains("\"loglevel\""))
+					.All(f => File.ReadAllText(f).Contains("XrayPolicy")));
 			Ok("engine: fewer configs than backups → only what exists", Js(FreeConfig.EngineConfig(ls.Take(2).ToList(), 10890)).GetProperty("outbounds").GetArrayLength() == 2);
 		}
 

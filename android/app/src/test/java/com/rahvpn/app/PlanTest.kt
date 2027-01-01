@@ -42,6 +42,15 @@ class PlanTest {
         assertFalse(Escalation.watchdogDataOk(true, true, 2))
         assertFalse(Escalation.watchdogDataOk(true, false, 0))
         assertFalse(Escalation.watchdogDataOk(false, true, 0))
+        // speed S2: traffic-proves-alive (>=128 KB rx delta, capped, never while dead) + 15 s base while moving
+        val st0 = longArrayOf(1, 100, 1, 100)
+        assertTrue(Escalation.trafficProvesAlive(st0, longArrayOf(2, 200, 2, 100 + 128 * 1024), 0, 0))
+        assertFalse(Escalation.trafficProvesAlive(st0, longArrayOf(2, 200, 2, 100 + 128 * 1024 - 1), 0, 0))
+        assertFalse(Escalation.trafficProvesAlive(st0, longArrayOf(2, 200, 2, 999999), 1, 0))
+        assertFalse(Escalation.trafficProvesAlive(st0, longArrayOf(2, 200, 2, 999999), 0, Escalation.MAX_TRAFFIC_SKIPS))
+        assertFalse(Escalation.trafficProvesAlive(null, longArrayOf(2, 200, 2, 999999), 0, 0))
+        assertEquals(15000, Escalation.watchdogIntervalMs(true, 0)); assertEquals(5000, Escalation.watchdogIntervalMs(false, 0))
+        assertEquals(5000, Escalation.watchdogIntervalMs(true, 1))
         // axis4 flap window: 9 fails in last 12 = sustained death even with no 6-streak; 8 is not
         val flap = listOf(false, false, true, false, false, false, true, false, false, false, true, false)
         assertEquals(6, Escalation.reconnectStreak(1, flap))
@@ -58,6 +67,8 @@ class PlanTest {
             ?: java.io.File("app/src/main/java/com/rahvpn/app/RahVpnService.kt")).readText()
         assertTrue(svc.contains("Escalation.reconnectStreak(dead, recentOk.toList())"))
         assertTrue(svc.contains("Escalation.probeTimeoutMs(lastRttMs)"))
+        assertTrue(svc.contains("Escalation.trafficProvesAlive(lastStats, statsNow, dead, probeSkips)"))   // speed S2 wiring
+        assertTrue(svc.contains("Escalation.watchdogIntervalMs(trafficMoved, dead)"))
         assertFalse(svc.contains("statsNow != null && idleCycles"))
         assertTrue(svc.contains("Candidate.freshScan = true   // axis4"))
     }

@@ -206,7 +206,12 @@ class FreeConfigPlanTest {
         assertTrue(eng.contains("\"fallbackTag\":\"f-0\""))
         assertTrue(eng.contains("\"tag\":\"f-3\""))
         assertFalse(eng.contains("\"tag\":\"f-4\""))   // بهترین + ۳ پشتیبان
-        assertEquals(1, FreeConfigPlan.cost(0)); assertEquals(16, FreeConfigPlan.cost(3))
+        assertEquals(1, FreeConfigPlan.cost(0)); assertEquals(16, FreeConfigPlan.cost(1))
+        assertEquals(64, FreeConfigPlan.cost(2)); assertEquals(256, FreeConfigPlan.cost(3))   // speed S1
+        // speed S1: policy buffer512 in scan+engine, no sniffing, observatory 60 s
+        assertTrue(scan.contains("\"bufferSize\":512")); assertTrue(eng.contains("\"bufferSize\":512"))
+        assertTrue(eng.contains("\"connIdle\":600")); assertFalse(eng.contains("sniffing"))
+        assertTrue(eng.contains("\"probeInterval\":\"60s\""))
         assertFalse(FreeConfigPlan.outboundOf(links[0], "f-0").contains("\"TAG\""))
         // DNS رمزشده (DoH) در اسکن و موتور، نه DNS سادهٔ شبکه
         assertTrue(scan.contains("https://1.1.1.1/dns-query")); assertTrue(eng.contains("https://8.8.8.8/dns-query"))

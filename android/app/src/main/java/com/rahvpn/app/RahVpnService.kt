@@ -259,9 +259,10 @@ class RahVpnService : VpnService() {
         var lastBudgetReset = System.currentTimeMillis()
         var lastStats = try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null }
         var idleCycles = 0; var proofFails = 0; var lastRttMs = -1
+        var probeSkips = 0; var okCycles = 0; var trafficMoved = false   // speed S2
         val recentOk = ArrayDeque<Boolean>()   // axis4: flap window for Escalation.reconnectStreak
         while (my == gen) {
-            Thread.sleep(StabilityPlan.probeIntervalMs(5000, App.keepaliveOn(this) && App.keepaliveJitter(this)) { Math.random() }.toLong())
+            Thread.sleep(StabilityPlan.probeIntervalMs(Escalation.watchdogIntervalMs(trafficMoved, dead), App.keepaliveOn(this) && App.keepaliveJitter(this)) { Math.random() }.toLong())
             // Hybrid: موتور WARP بسته‌شده دوباره اجرا می‌شود (اتصال نمی‌افتد؛ تا برگشتن WARP سایت‌ها با مستقیم می‌روند)
             if (w.hybrid) for (n in w.respawnDeadWarps()) State.log(Err.note(Err.HybridWarpDown, "موتور WARP ($n) بسته شده بود؛ دوباره اجرا شد"))
             if (my != gen) return
@@ -271,7 +272,9 @@ class RahVpnService : VpnService() {
             // the user path was dead. TUN rx traffic must move; after ~30 s idle a system probe is triggered
             // through the TUN and its traffic must move the hev counters (2 failed proofs = no data).
             val statsNow = try { TProxyService.TProxyGetStats() } catch (_: Throwable) { null }
-            if (Plan.tunTrafficMoved(lastStats, statsNow)) { idleCycles = 0; proofFails = 0 } else idleCycles++
+            trafficMoved = Plan.tunTrafficMoved(lastStats, statsNow)
+            val trafficAlive = Escalation.trafficProvesAlive(lastStats, statsNow, dead, probeSkips)   // speed S2
+            if (trafficMoved) { idleCycles = 0; proofFails = 0 } else idleCycles++
             lastStats = statsNow
             if (idleCycles >= Escalation.PROOF_IDLE_CYCLES && proofFails < 2) {   // axis4: statsNow==null (hev stats blind) also proofs — and fails
                 val before = statsNow
@@ -292,7 +295,8 @@ class RahVpnService : VpnService() {
                     State.log("نگهبان: ترافیک TUN حرکت نکرد (اثبات $proofFails از ۲) — مسیر کاربر بررسی می‌شود، نه فقط SOCKS موتور")
                 }
             }
-            val okData = Escalation.watchdogDataOk(probeTunnel(w, split, Escalation.probeTimeoutMs(lastRttMs)) != null, proxy?.alive ?: true, proofFails)
+            val okData = if (trafficAlive) { probeSkips++; Escalation.watchdogDataOk(true, proxy?.alive ?: true, proofFails) }
+                else { probeSkips = 0; Escalation.watchdogDataOk(probeTunnel(w, split, Escalation.probeTimeoutMs(lastRttMs)) != null, proxy?.alive ?: true, proofFails) }
             recentOk.addLast(okData); while (recentOk.size > Escalation.WINDOW_CYCLES) recentOk.removeFirst()
             if (my != gen) return
             // قطع فقط با دو بررسی پیاپیِ «موتور مرده + داده رد نمی‌شود»؛ یک نمونهٔ لحظه‌ای اتصال سالم را نمی‌بندد
@@ -315,9 +319,11 @@ class RahVpnService : VpnService() {
                     Telemetry.stallCode(stall)?.let { TelClient.report(it, null, (stall * 1000).toLong()) }
                 }
                 dead = 0; dropNoted = false
-                val ms = Latency.measure(w.port); if (ms > 0) lastRttMs = ms   // axis4: feeds probeTimeoutMs
-                TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }
-                if (my == gen) { State.ping = ms; State.changed() }
+                if (++okCycles % 3 == 1) {   // speed S2: latency burst at most every 3rd ok cycle
+                    val ms = Latency.measure(w.port); if (ms > 0) lastRttMs = ms   // axis4: feeds probeTimeoutMs
+                    TelClient.latency.sample(ms)?.let { TelClient.report(it, null, -1, ms.toLong()) }
+                    if (my == gen) { State.ping = ms; State.changed() }
+                }
                 continue
             }
             State.ping = -1; State.changed()

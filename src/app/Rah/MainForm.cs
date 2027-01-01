@@ -216,7 +216,7 @@ internal sealed class MainForm : Form
 	CancellationTokenSource flowCts; int flowGen, connGen; string connUplink;
 	bool irDirect = true;
 	// نگهبان اتصال
-	bool wantConnected, probing, dropNoted, recovering; int deadProbes; DateTime connectedAt; DateTime probingSince;
+	bool wantConnected, probing, dropNoted, recovering; int deadProbes, okTicks; // speed S2: MeasurePing every 4th ok tick DateTime connectedAt; DateTime probingSince;
 	int holdFailures; // field1 escalation: stage-1 restart failures in this outage (stage 2 = fresh race under blocker)
 	// 0.11.6: پایش پیوستهٔ عبور داده و ترمیم سریع (LinkHealth)؛ ساعت یکنواخت برای آن
 	readonly LinkHealth health = new LinkHealth(); readonly System.Diagnostics.Stopwatch healthClock = System.Diagnostics.Stopwatch.StartNew();
@@ -1522,9 +1522,10 @@ internal sealed class MainForm : Form
 		try
 		{
 			var sentAt = healthClock.Elapsed; // 0.12.0-test: a stall counts from when the failed probe was sent (LinkHealth.Probe sentAt)
-			bool okData = await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);
+			bool trafficAlive = health.SkipProbeForTraffic(); // speed S2: traffic proves life, send no probe
+			bool okData = trafficAlive || await Tunnel.PassesDataAsync(health.ProbeTimeoutMs);
 			if (gen != connGen || tunnel == null || busy || recovering) return; // نتیجهٔ کهنهٔ اتصال قبلی
-			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.EvaluateNotDown(false), sentAt);
+			var act = health.Probe(okData, healthClock.Elapsed, NetWatch.EvaluateNotDown(false), sentAt, trafficAlive);
 			if (okData)
 			{
 				if (dropNoted)
@@ -1537,7 +1538,7 @@ internal sealed class MainForm : Form
 				if (act == LinkHealth.Act.ShowOk) { if (shownState == State.Verifying) { connectedAt = DateTime.Now; Log($"عبور داده تأیید شد ✓ → متصل ({name})"); } SetState(State.On, shownState == State.Verifying ? $"{name} • عبور داده تأیید شد" : $"{name} • داده دوباره رد می‌شود"); method.Text = tunnel.Active?.Title ?? method.Text; _ = RefreshExit(gen); }
 				// تاخیر جدا از آزمون سلامت: آزمون سلامت عمداً اتصال تازه می‌سازد (چند رفت‌وبرگشت)، تاخیر روی اتصال گرم سنجیده می‌شود.
 				// 0.11.6 fix: بدون await (نمونهٔ اول تا ۶ ثانیه مهلت دارد و نگهبان نباید منتظر آن بماند)
-				_ = MeasurePing();
+				if (++okTicks % 4 == 1) _ = MeasurePing(); // speed S2: latency burst at most every 4th ok tick
 					return;
 			}
 			ShowPing(-1);

@@ -19,7 +19,7 @@ namespace Rah;
 /// </summary>
 internal sealed class LinkHealth
 {
-	internal const int OkIntervalMs = 4000, BadIntervalMs = 1500, OkProbeTimeoutMs = 4000, BadProbeTimeoutMs = 3000;
+	internal const int OkIntervalMs = 15000, // speed S2: was 4000 (fresh TLS probe burst every 4 s competed with user traffic, esp. upload) BadIntervalMs = 1500, OkProbeTimeoutMs = 4000, BadProbeTimeoutMs = 3000;
 	/// <summary>
 	/// 0.13.0-test2 stability (owner 2026-12-25; telemetry 0.12.x–0.13.0w: E312 «no data» restarts after 3 s, E313 «recovery CapReached»):
 	/// a short stall is NOT repaired any more — the engine usually recovers by itself (0.10.6 behaviour: only watch). An automatic action
@@ -57,6 +57,17 @@ internal sealed class LinkHealth
 	}
 	/// <summary>لینک پر است (upload/download سنگین): آزمون مهلت بیشتری می‌گیرد.</summary>
 	internal bool Busy => rate >= BusyBytesPerSec;
+	/// <summary>speed S2: user traffic in the window already proves the tunnel; a fresh probe then only
+	/// competes with it (upload 0.12 vs download 19.21 field). Skip is capped (MaxActiveOverrides in a row,
+	/// never while noData/failing) so Iran-direct TUN traffic cannot hide a dead foreign tunnel for ever;
+	/// after the cap a real probe runs and resets the count via Probe(trafficProof: false).</summary>
+	internal bool TrafficProvesAlive => Math.Max(rxWin, txWin) >= AliveBytes;
+	int probeSkips;
+	internal bool SkipProbeForTraffic()
+	{
+		if (!TrafficProvesAlive || noData || fails > 0 || probeSkips >= MaxActiveOverrides) return false;
+		probeSkips++; return true;
+	}
 
 	bool noData, netWasDown, unproven; int flapCount; int fails, restarts; TimeSpan? badSince; TimeSpan lastRestart = TimeSpan.FromDays(-1);
 	/// <summary>0.13.0-test2: last probe window in which data (≥ AliveBytes) passed the tunnel — the outage clock never starts before it.</summary>
@@ -75,7 +86,7 @@ internal sealed class LinkHealth
 		SetupSec = engineSetupSec > 0 ? engineSetupSec : 0;
 		noData = startNoData; unproven = startNoData; fails = startNoData ? NoDataAfterFails : 0; badSince = startNoData ? now : (TimeSpan?)null;
 		restarts = 0; flapCount = 0; netWasDown = false; lastRestart = TimeSpan.FromDays(-1); routeCut = false; CutReconnect = false; lastTraffic = null;
-		overrides = 0; rxWin = txWin = 0; rate = 0; rttMs = -1; // per-connection reset: stale overrides/rtt/busy must not leak
+		overrides = 0; probeSkips = 0; rxWin = txWin = 0; rate = 0; rttMs = -1; // per-connection reset: stale overrides/rtt/busy must not leak
 	}
 
 	/// <summary>
@@ -162,8 +173,9 @@ internal sealed class LinkHealth
 	/// (and the fresh race) still needs «no data» = <see cref="NoDataAfterFails"/> consecutive failed probes without tunnel traffic, so one
 	/// long probe (busy link, 9 s timeout) never repairs on its own.
 	/// </summary>
-	internal Act Probe(bool ok, TimeSpan now, bool netUp, TimeSpan? sentAt = null)
+	internal Act Probe(bool ok, TimeSpan now, bool netUp, TimeSpan? sentAt = null, bool trafficProof = false)
 	{
+		if (!trafficProof) probeSkips = 0; // speed S2: a real probe re-arms the traffic-skip cap
 		bool active = Math.Max(rxWin, txWin) >= AliveBytes;
 		rxWin = txWin = 0;
 		// field1 stability: TUN traffic includes Iran-direct; once the override budget is spent it must stop

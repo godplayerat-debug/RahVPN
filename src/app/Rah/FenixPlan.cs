@@ -177,6 +177,7 @@ internal static class FenixPlan
 	/// ربوده شده)، بعد localhost (حل‌کنندهٔ سیستم؛ برای xray قانون sing-box آن را به dns-engine می‌فرستد)؛ هر دو فقط IPv4.</summary>
 	internal static string XrayConfig(Server s, string pass, int port = Port) =>
 		"{\n  \"log\": { \"loglevel\": \"warning\" },\n" +
+		"  " + FreeConfig.XrayPolicy + "\n" +
 		"  \"dns\": { \"servers\": [ \"https+local://1.1.1.1/dns-query\", \"localhost\" ], \"queryStrategy\": \"UseIPv4\" },\n" +
 		$"  \"inbounds\": [ {{ \"listen\": \"127.0.0.1\", \"port\": {port}, \"protocol\": \"socks\", \"settings\": {{ \"udp\": false, \"auth\": \"noauth\" }} }} ],\n" +
 		$"  \"outbounds\": [ {{ \"protocol\": \"http\", \"tag\": \"fenix\", \"settings\": {{ \"servers\": [ {{ \"address\": {J(s.Host)}, \"port\": {s.Port} }} ], " +
