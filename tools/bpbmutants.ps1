@@ -18,7 +18,7 @@ $mutants = [ordered]@{
   'v6-from-peer-endpoint' = @('bpb', '"\"interface\"\\s*:\\s*\\{\\s*\"addresses\"\\s*:\\s*\\{[^}]*?\"v6\"\\s*:\\s*\"([^\"]+)\""', '"\"v6\"\\s*:\\s*\"([^\"]+)\""')
   'no-reserved' = @('bpb', '",\"reserved\":[" + string.Join(",", a.Reserved) + "]', '",\"reserved\":[0,0,0]')
   'mtu-default' = @('bpb', 'internal const int Mtu = 1280;', 'internal const int Mtu = 1420;')
-  'rank-by-loss-first' = @('bpb', 'rs.Where(r => r != null).OrderBy(r => r.Latency).ToList();', 'rs.Where(r => r != null).OrderBy(r => r.Loss).ToList();')
+  'rank-by-loss-first' = @('bpb', 'rs.Where(r => r != null).OrderBy(r => r.Latency * (1 + r.Loss / 100.0) + r.Loss * 4).ToList();', 'rs.Where(r => r != null).OrderBy(r => r.Latency).ToList();')
   'prefixes-old-aether-7' = @('bpb', '"162.159.192.", "162.159.193.", "162.159.195.", "8.34.146.",', '"162.159.192.", "162.159.193.", "162.159.195.", "188.114.96.",')
   'plan-nat64-on-bpb' = @('bpb', 'internal static bool Eligible(string name, string args) => (name == "wg" || name == "hybrid-wg") && (args ?? "").Trim() == "--wg";', 'internal static bool Eligible(string name, string args) => (args ?? "").StartsWith("--wg");')
   'run-ignores-cache' = @('run', 'if (!fresh && Cached(uplinkId) is Outcome cached)', 'if (false && Cached(uplinkId) is Outcome cached)')

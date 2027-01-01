@@ -13,7 +13,7 @@ $mutants = [ordered]@{
   'one-attempt-flapping' = @('plan', 'internal const int TimeoutSec = 2, Attempts = 3, Jobs = 14;', 'internal const int TimeoutSec = 2, Attempts = 1, Jobs = 14;')
   'engine-without-scan-sni' = @('plan', 'return inj == null ? null : inj + " --masque-sni " + sni;', 'return inj;')
   'torn-to-engine' = @('plan', 'foreach (var w in Working) if (!w.Torn && !l.Contains(w.Endpoint)) l.Add(w.Endpoint);', 'foreach (var w in Working) if (!l.Contains(w.Endpoint)) l.Add(w.Endpoint);')
-  'best-ignored' = @('plan', 'if (Best != null && Working.Any(w => w.Endpoint == Best)) l.Add(Best);', '')
+  'best-ignored' = @('plan', 'if (Best != null && Working.Any(w => w.Endpoint == Best && !w.Torn)) l.Add(Best);', '')
   'nat64-wrong-embed' = @('plan', 'internal static readonly string[] Nat64Embedded = { "a29f:c600/120", "a29f:c700/120" };', 'internal static readonly string[] Nat64Embedded = { "a29f:c601/128", "a29f:c602/128" };')
   'find-sni-unchecked' = @('plan', 'return ValidSni(sni) ? sni : null;', 'return sni;')
   'engine-sni-unchecked' = @('plan', 'if (ep == null || !IsKey(key) || !ValidSni(sni) ||', 'if (ep == null || !IsKey(key) ||')

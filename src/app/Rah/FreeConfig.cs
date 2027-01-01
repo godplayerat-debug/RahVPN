@@ -692,7 +692,7 @@ internal static class FreeConfig
 		return new Budget
 		{
 			TotalMs = ms, Full = full, FetchMs = Math.Min(8000, ms * 3 / 10),
-			Stage2Count = (t <= 0 ? 48 : t >= 30 ? 32 : t >= 20 ? 20 : 12) * (scanMode.RequireRealData ? 2 : 1),
+			Stage2Count = (t <= 0 ? 48 : t >= 30 ? 32 : t >= 20 ? 20 : 12),
 			Stage3Count = full ? 5 : 3, RequireRealData = scanMode.RequireRealData,
 		};
 	}

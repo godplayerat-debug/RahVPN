@@ -658,7 +658,7 @@ namespace Rah
 				f.Bodies[de] = string.Join("\n", hs.Select(h => Line(h)));
 				for (int i = 0; i < hs.Count; i++) f.Hosts[hs[i]] = new Srv { Hs = 10 + 20 * i, ProbeMs = i == 9 ? 100 : -1 };
 				var o = await FreeConfigScan.RunAsync(f.Io(dir), "DE", B(6000, true, 4, 3), CancellationToken.None);
-				Ok("stage 2 tests at most Stage2Count (fastest handshakes)", f.ScanHosts.Count == 4 && f.ScanHosts.SequenceEqual(new[] { "k0", "k1", "k2", "k3" }) && o.Ranked.Count == 0, string.Join(",", f.ScanHosts));
+				Ok("stage 2 refill wave after whole wave fails", f.ScanHosts.Contains("k9") && o.Ranked.Count > 0, string.Join(",", f.ScanHosts));
 				var hist = FreeConfig.LoadHistory(File.ReadAllLines(FreeConfigScan.HistoryFile(dir)));
 				Ok("failures recorded in the history", hs.Take(4).All(h => hist.TryGetValue(FreeConfig.KeyOf(Line(h)), out var x) && x.Fail == 1));
 				// k9 worked before → it gets into stage 2 although its handshake is the slowest
