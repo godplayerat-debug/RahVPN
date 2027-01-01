@@ -129,9 +129,9 @@ internal sealed class VeilSiteForm : Form
 	// user triggered. Password fields are never read; no other page content leaves the page.
 	const string CaptureJs = @"(() => {
   if (window.__rahVeilHook) return; window.__rahVeilHook = true;
-  const re = /https:\/\/[a-z0-9.-]*veilora\.net\/[^\s""'<>\\]*?(?:sub|subscription)[^\s""'<>\\]*/gi;
+  const re = /https:\/\/(?:sub\.veilora\.net\/[^\s""'<>\]\)]+|my\.veilora\.net\/(?:sub|subscription)\/[^\s""'<>\]\)]+)/gi;
   const sent = {};
-  const send = u => { try { u = String(u || '').trim(); if (!u || sent[u]) return; sent[u] = 1;
+  const send = u => { try { u = String(u || '').trim().replace(/[.,;:!?]+$/, ''); if (!u || sent[u]) return; sent[u] = 1;
     window.chrome.webview.postMessage(JSON.stringify({ kind: 'rah-veil-sub', url: u })); } catch (e) {} };
   const scanText = t => { if (!t) return; const m = String(t).match(re); if (m) m.forEach(send); };
   const scan = () => { try {
@@ -139,7 +139,7 @@ internal sealed class VeilSiteForm : Form
     document.querySelectorAll('input:not([type=password]), textarea').forEach(i => scanText(i.value));
     document.querySelectorAll('[data-subscription],[data-sub],[data-url],[data-link]').forEach(el =>
       ['data-subscription','data-sub','data-url','data-link'].forEach(k => scanText(el.getAttribute(k))));
-    if (document.body) scanText(document.body.innerText);
+    if (document.body) { scanText(document.body.innerText); scanText(document.documentElement.innerHTML.replace(/&amp;/g, '&')); }
   } catch (e) {} };
   try { const w = navigator.clipboard && navigator.clipboard.writeText;
     if (w) navigator.clipboard.writeText = function (t) { scanText(t); return w.call(navigator.clipboard, t); }; } catch (e) {}

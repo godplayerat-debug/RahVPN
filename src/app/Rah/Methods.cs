@@ -164,8 +164,7 @@ internal static class Methods
 		new("vmess", "فقط VMess", "فقط VMess؛ فایل protocols/vmess هاب هم گرفته می‌شود", "فقط VMess"),
 		new("trojan", "فقط Trojan", "فقط Trojan؛ فایل protocols/trojan هاب هم گرفته می‌شود", "فقط Trojan"),
 		new("shadowsocks", "فقط Shadowsocks", "فقط Shadowsocks؛ فایل protocols/shadowsocks هاب هم گرفته می‌شود", "فقط Shadowsocks"),
-		new("hysteria2", "فقط Hysteria2 (پشتیبانی نمی‌شود)", "در فهرست هست ولی این نسخه خروجی Xray آن را نمی‌سازد؛ نتیجه خالی است", "پشتیبانی نمی‌شود؛ نتیجه خالی"),
-		new("socks", "فقط SOCKS (پشتیبانی نمی‌شود)", "در فهرست هست ولی این نسخه خروجی Xray آن را نمی‌سازد؛ نتیجه خالی است", "پشتیبانی نمی‌شود؛ نتیجه خالی"),
+		new("socks", "فقط SOCKS", "فقط SOCKS؛ فایل protocols/socks هاب هم گرفته می‌شود", "فقط SOCKS"),
 	};
 	/// <summary>free.format options (hub/protocol files; Countries/ files are plain only).</summary>
 	internal static readonly Opt[] FreeFormats =

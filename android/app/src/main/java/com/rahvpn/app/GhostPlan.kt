@@ -26,7 +26,6 @@ object GhostPlan {
     /** Transport preference options (ghost.transport); auto = [TRANSPORT_ORDER]. */
     val TRANSPORT_OPTIONS = arrayOf(
         Opt("auto", "خودکار (پیشنهادی)", "REALITY، بعد WireGuard؛ اولی که وصل شد"),
-        Opt("reality", "فقط REALITY", "VLESS+REALITY روی TCP/443؛ برای شبکهٔ ایران بهترین"),
         Opt("wireguard", "فقط WireGuard", "WireGuard ساده روی UDP"),
         Opt(DIRECT_REALITY, "REALITY مستقیم (بدون واسط)", "VLESS+REALITY روی TCP/443 مستقیم از اینترنت خودتان؛ فقط دادهٔ تونل مستقیم است و API از واسط می‌رود"))
 

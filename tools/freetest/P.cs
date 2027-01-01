@@ -268,9 +268,11 @@ namespace Rah
 				FreeConfig.FilterProtocol(links, "all").Count == 4
 				&& FreeConfig.FilterProtocol(links, "vless").All(l => l.Proto == "vless") && FreeConfig.FilterProtocol(links, "vless").Count == 1
 				&& FreeConfig.FilterProtocol(links, "shadowsocks").Count == 1);
-			Ok("protocol filter: hysteria2/socks honestly empty + note, never substituted",
-				FreeConfig.FilterProtocol(links, "hysteria2").Count == 0 && FreeConfig.FilterProtocol(links, "socks").Count == 0
-				&& !FreeConfig.ProtocolSupported("hysteria2") && FreeConfig.ProtocolNote("socks") != null
+			Ok("protocol filter: hysteria2 honestly empty, socks supported, never substituted",
+				FreeConfig.FilterProtocol(links, "hysteria2").Count == 0
+				&& !FreeConfig.ProtocolSupported("hysteria2") && FreeConfig.ProtocolSupported("socks")
+				&& FreeConfig.Parse("socks://user:pass@1.2.3.4:1080#s") != null
+				&& FreeConfig.Parse("socks5://1.2.3.4:1080#s") != null
 				&& FreeConfig.ProtocolNote("vless") == null);
 			Ok("country token from config name", FreeConfig.CountryToken("DE 🇩🇪 | @Raydikalx") == "DE"
 				&& FreeConfig.CountryToken("[NL] fast") == "NL" && FreeConfig.CountryToken("no country here") == ""
@@ -861,7 +863,7 @@ namespace Rah
 				&& eng.IndexOf("چرخش به پشتیبان بعدی") < eng.IndexOf("continue;", eng.IndexOf("چرخش به پشتیبان بعدی")));
 			Ok("auto race: manual priority wired (default AI head start; free/none restore the wave)",
 				Src(root, "src/app/Rah/RaceJudge.cs").Contains("l.Add((\"smartai\", priority == \"free\" || priority == \"none\" ? 14 : 0));")
-				&& eng.Contains("Methods.SmartAiPriority)") && mf.Contains("Methods.SmartAiPriorities") && mf.Contains("اولویت در خودکار"));
+				&& eng.Contains("Methods.SmartAiPriority)") && mf.Contains("Methods.SmartAiPriorities") && mf.Contains("اولویت در خروجی غیرایرانی"));
 			Ok("hub settings change saved + logged", mf.Contains("void FreeHubChanged(string kind)")
 				&& mf.Contains("Methods.HubSettings().Describe()"));
 			Ok("ui: source + licence named in the log", mf.Contains("منبع github.com/{FreeConfig.Repo} (MIT)"));

@@ -31,7 +31,7 @@ internal static class FreeConfigScan
 		/// <summary>Folder of the list cache, history.txt and the scan config (…\RahVPN\id\free).</summary>
 		internal string Dir;
 		/// <summary>First stage-2 scan SOCKS port (0 = FreeConfig.ScanBasePort; SmartAi uses its own so Free + SmartAi can race).</summary>
-		internal int ScanBasePort;
+		internal int ScanBasePort; internal string ScanId = "";
 	}
 
 	/// <summary>Hub settings + SmartAi flag of one pick (null = the existing country behaviour).</summary>
@@ -232,7 +232,7 @@ internal static class FreeConfigScan
 			: $"کانفیگ رایگان ({FreeConfig.Title(cc)} • {hub.Describe()}): {links.Count} کانفیگ از {listCount} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
 		if (links.Count == 0) { o.Why = Why(FreeConfig.FreeNoList, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o; }
 		// previously working first, then the sampled order; pool capped
-		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(FreeConfig.PoolCap).Select(x => x.l).ToList();
+		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(StabilityPlan.ScalePool(FreeConfig.PoolCap, StabilityPlan.CurrentScan)).Select(x => x.l).ToList();
 		var (s1, s2, s3) = b.Split(b.TotalMs - (int)clock.ElapsedMilliseconds);
 
 		// ── stage 1: TCP / TLS handshake, many at once ──
@@ -264,45 +264,60 @@ internal static class FreeConfigScan
 		Dictionary<FreeConfig.Link, int> hsSnap; lock (hs) hsSnap = new Dictionary<FreeConfig.Link, int>(hs);
 		o.Reached = hsSnap.Count(kv => kv.Value >= 0);
 		o.Lines.Add($"مرحلهٔ ۱ (دست‌دهی TCP/TLS): {o.Reached} از {hsSnap.Count} جواب دادند ({pool.Count} در صف، {s1 / 1000.0:0.#} ثانیه)");
-		var order = FreeConfig.Stage2Order(hsSnap.Keys, l => hsSnap[l], l => FreeConfig.Bonus(hist, l.Key, now), b.Stage2Count);
-		if (order.Count == 0) { o.Why = Why(FreeConfig.FreeNoneReached, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); SaveHistory(io, hist, now); return o; }
-
-		// ── stage 2: real HTTP request through xray, exit-country check ──
+		var orderAll = FreeConfig.Stage2Order(hsSnap.Keys, l => hsSnap[l], l => FreeConfig.Bonus(hist, l.Key, now), int.MaxValue);
+		if (orderAll.Count == 0) { o.Why = Why(FreeConfig.FreeNoneReached, "هیچ سرور کانفیگ رایگانی از اینترنت شما جواب نداد"); SaveHistory(io, hist, now); return o; }
+		// stage 2 in refill waves: a failed first wave no longer ends the pick while time/candidates remain
 		int scanBase = io.ScanBasePort > 0 ? io.ScanBasePort : FreeConfig.ScanBasePort;
-		var cfg = Path.Combine(io.Dir, "xray-scan-" + scanBase + ".json");
-		File.WriteAllText(cfg, FreeConfig.ScanConfig(order, scanBase), new UTF8Encoding(false));
-		var res2 = new (int Ms, string Loc)[order.Count];
-		for (int i = 0; i < res2.Length; i++) res2[i] = (-1, null);
+		string scanId = string.IsNullOrEmpty(io.ScanId) ? scanBase.ToString() : io.ScanId;
+		var tested = new List<FreeConfig.Link>(); var resMap = new Dictionary<FreeConfig.Link, (int Ms, string Loc)>();
+		int wantOk = smart ? SmartAiPlan.MaxAttempts : 1 + FreeConfig.Backups;
+		long s2Deadline = clock.ElapsedMilliseconds + s2;
 		IDisposable scan = null;
 		try
 		{
-			scan = io.StartXray(cfg, "xray-free-scan");
-			int s2End = (int)clock.ElapsedMilliseconds + s2;
-			int verified = 0;
-			using (var c2 = CancellationTokenSource.CreateLinkedTokenSource(ct))
+			for (int waveStart = 0; waveStart < orderAll.Count; waveStart += Math.Max(1, b.Stage2Count))
 			{
-				c2.CancelAfter(s2);
-				var jobs = order.Select((l, i) => Task.Run(async () =>
+				var wave = orderAll.Skip(waveStart).Take(Math.Max(1, b.Stage2Count)).ToList();
+				int left = (int)(s2Deadline - clock.ElapsedMilliseconds);
+				if (left < 500 && tested.Count > 0) break;
+				left = Math.Max(500, left);
+				var cfg = Path.Combine(io.Dir, "xray-scan-" + scanId + ".json");
+				File.WriteAllText(cfg, FreeConfig.ScanConfig(wave, scanBase), new UTF8Encoding(false));
+				try { scan?.Dispose(); } catch { }
+				scan = io.StartXray(cfg, "xray-free-scan-" + scanId);
+				var waveRes = new (int Ms, string Loc)[wave.Count];
+				for (int i = 0; i < waveRes.Length; i++) waveRes[i] = (-1, null);
+				int verifiedWave = 0;
+				using (var c2 = CancellationTokenSource.CreateLinkedTokenSource(ct))
 				{
-					try
+					c2.CancelAfter(left);
+					var jobs = wave.Select((l, i) => Task.Run(async () =>
 					{
-						for (int tr = 0; tr < 3 && !c2.IsCancellationRequested; tr++)
+						try
 						{
-							var tsw = Stopwatch.StartNew();
-							var r = await io.Probe(scanBase + i, Math.Max(500, s2End - (int)clock.ElapsedMilliseconds), c2.Token).ConfigureAwait(false);
-							if (r.Ms >= 0) { res2[i] = r; break; }
-							// a quick refusal is usually xray still starting: try again shortly; a slow failure is the config
-							if (tsw.ElapsedMilliseconds > 1500) break;
-							await Task.Delay(400, c2.Token).ConfigureAwait(false);
+							for (int tr = 0; tr < 3 && !c2.IsCancellationRequested; tr++)
+							{
+								var tsw = Stopwatch.StartNew();
+								var r = await io.Probe(scanBase + i, Math.Max(500, (int)(s2Deadline - clock.ElapsedMilliseconds)), c2.Token).ConfigureAwait(false);
+								if (r.Ms >= 0) { waveRes[i] = r; break; }
+								if (tsw.ElapsedMilliseconds > 1500) break;
+								await Task.Delay(400, c2.Token).ConfigureAwait(false);
+							}
+							if (waveRes[i].Ms >= 0 && FreeConfig.ExitOk(cc, waveRes[i].Loc) && Interlocked.Increment(ref verifiedWave) >= wantOk && !b.Full) c2.Cancel();
 						}
-						// quick scan stops once best + backups verified; SmartAi keeps a deeper failover bench (MaxAttempts)
-						if (res2[i].Ms >= 0 && FreeConfig.ExitOk(cc, res2[i].Loc) && Interlocked.Increment(ref verified) >= (smart ? SmartAiPlan.MaxAttempts : 1 + FreeConfig.Backups) && !b.Full) c2.Cancel();
-					}
-					catch { }
-				})).ToList();
-				try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
+						catch { }
+					})).ToList();
+					try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
+				}
+				ct.ThrowIfCancellationRequested();
+				for (int i = 0; i < wave.Count; i++) { tested.Add(wave[i]); resMap[wave[i]] = waveRes[i]; }
+				int okSoFar = tested.Count(l => resMap[l].Ms >= 0 && FreeConfig.ExitOk(cc, resMap[l].Loc));
+				o.Lines.Add($"مرحلهٔ ۲ موج {waveStart / Math.Max(1, b.Stage2Count) + 1}: {okSoFar} قبول از {tested.Count} آزموده");
+				if (!b.Full && okSoFar >= wantOk) break;
+				if (clock.ElapsedMilliseconds >= s2Deadline) break;
 			}
-			ct.ThrowIfCancellationRequested();
+			var order = tested;
+			var res2 = order.Select(l => resMap[l]).ToArray();
 			var ok = new List<int>();
 			for (int i = 0; i < order.Count; i++)
 			{
@@ -310,7 +325,6 @@ internal static class FreeConfigScan
 				bool good = r.Ms >= 0 && FreeConfig.ExitOk(cc, r.Loc);
 				if (r.Ms >= 0) o.Tested++;
 				if (r.Ms >= 0 && !good) o.WrongExit++;
-				// only real answers change the history (a config not reached in the time left is not «failed»)
 				if (r.Ms >= 0 || hsSnap[order[i]] >= 0 && b.Full) FreeConfig.Record(hist, order[i].Key, good, now);
 				if (good) ok.Add(i);
 			}
@@ -328,7 +342,12 @@ internal static class FreeConfigScan
 			int Prelim(int i) => SmartAiPlan.CleanScore(order[i].Source, res2[i].Loc, order[i].Proto, res2[i].Ms,
 				FreeConfig.Bonus(hist, order[i].Key, now), SmartAiPlan.AiClass.Unknown, 0, priority);
 			var top = (smart ? ok.OrderByDescending(Prelim) : ok.OrderBy(i => res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now)))
-				.Take(b.Stage3Count).ToList();
+				.Take(b.RequireRealData ? int.MaxValue : b.Stage3Count).ToList();
+			// stage 3 gets its own scan xray over exactly the measured candidates (waves above reused the ports)
+			try { scan?.Dispose(); } catch { }
+			var cfg3 = Path.Combine(io.Dir, "xray-scan-" + scanId + ".json");
+			File.WriteAllText(cfg3, FreeConfig.ScanConfig(top.Select(i => order[i]).ToList(), scanBase), new UTF8Encoding(false));
+			scan = io.StartXray(cfg3, "xray-free-scan-" + scanId);
 			int s3ms = Math.Max(1000, b.TotalMs - (int)clock.ElapsedMilliseconds);
 			var dl = new Dictionary<int, (long Bytes, int Ms)>();
 			using (var c3 = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -336,12 +355,14 @@ internal static class FreeConfigScan
 				c3.CancelAfter(s3ms);
 				var jobs = top.Select(i => Task.Run(async () =>
 				{
-					try { var r = await io.Download(scanBase + i, s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
+					try { var r = await io.Download(scanBase + top.IndexOf(i), s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
 				})).ToList();
 				try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
 			}
 			ct.ThrowIfCancellationRequested();
 			o.Measured = dl.Count(kv => kv.Value.Bytes > 0);
+			if (b.RequireRealData) { ok = ok.Where(i => dl.TryGetValue(i, out var dv) && dv.Bytes > 0).ToList(); o.Verified = ok.Count;
+				if (ok.Count == 0) { o.Why = Why(FreeConfig.FreeNoneWorked, "اسکن مطمئن: هیچ کانفیگی دادهٔ واقعی (دانلود) رد نکرد"); return o; } }
 			double Sc(int i) => dl.TryGetValue(i, out var d) ? FreeConfig.Score(res2[i].Ms, d.Bytes, d.Ms, FreeConfig.Bonus(hist, order[i].Key, now))
 				: 1e6 + res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now);
 			if (smart)
@@ -382,9 +403,11 @@ internal static class FreeConfigScan
 		}
 	}
 
+	static readonly object HistLock = new object();
 	static void SaveHistory(Io io, Dictionary<string, FreeConfig.Hist> hist, long now)
 	{
-		try { File.WriteAllLines(HistoryFile(io.Dir), FreeConfig.SaveHistory(hist, now)); } catch { }
+		lock (HistLock) { try { string f = HistoryFile(io.Dir), tmp = f + "." + Guid.NewGuid().ToString("N") + ".tmp";
+			File.WriteAllLines(tmp, FreeConfig.SaveHistory(hist, now)); File.Copy(tmp, f, true); File.Delete(tmp); } catch { } }
 	}
 }
 

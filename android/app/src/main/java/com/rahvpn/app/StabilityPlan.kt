@@ -33,6 +33,7 @@ object StabilityPlan {
     )
     const val DEFAULT_OBFUSCATION = "aggressive"
     fun obf(id: String?) = OBFUSCATIONS.firstOrNull { it.id == id } ?: OBFUSCATIONS.first { it.id == DEFAULT_OBFUSCATION }
+    fun fragmentFor(id: String?) = obf(id).id != "off"
     fun retryOrder(chosen: String?, retry: Boolean): List<String> =
         if (!retry) listOf(obf(chosen).id)
         else listOf(obf(chosen).id) + listOf("aggressive", "balanced", "light", "off").filter { it != obf(chosen).id }

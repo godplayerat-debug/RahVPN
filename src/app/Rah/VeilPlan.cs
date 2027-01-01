@@ -75,17 +75,13 @@ internal static class VeilPlan
 	/// </summary>
 	internal static bool IsSubscriptionUrl(string url)
 	{
-		if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u) || u.Scheme != "https") return false;
-		if (!VeilHost(u.Host.ToLowerInvariant())) return false;
-		string path = u.AbsolutePath.ToLowerInvariant();
-		var seg = path.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
-		bool subPath = seg.Any(s => s == "sub" || s == "subscription" || s == "subscribe" || s.StartsWith("sub-", StringComparison.Ordinal) || s.StartsWith("sub_", StringComparison.Ordinal));
-		if (!subPath) return false;
-		// a bare /sub page with nothing after it and no token query is a page, not the account link
-		bool tail = seg.Length > 1 && seg.SkipWhile(s => s != "sub" && s != "subscription" && s != "subscribe").Skip(1).Any(s => s.Length >= 4);
-		string q = (u.Query ?? "").ToLowerInvariant();
-		bool tokenQuery = q.Contains("token=") || q.Contains("key=") || q.Contains("uuid=") || q.Contains("id=");
-		return tail || tokenQuery;
+		if (!Uri.TryCreate((url ?? "").Trim().TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}'), UriKind.Absolute, out var u) || u.Scheme != "https") return false;
+		if (!string.IsNullOrEmpty(u.UserInfo)) return false;
+		string h = u.Host.ToLowerInvariant();
+		var seg = u.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+		if (h == "sub.veilora.net") return seg.Length >= 1 && seg[0].Length >= 4;
+		if (h == "my.veilora.net") return seg.Length >= 2 && (seg[0].Equals("sub", StringComparison.OrdinalIgnoreCase) || seg[0].Equals("subscription", StringComparison.OrdinalIgnoreCase)) && seg[1].Length >= 4;
+		return false;
 	}
 
 	// ── servers ──

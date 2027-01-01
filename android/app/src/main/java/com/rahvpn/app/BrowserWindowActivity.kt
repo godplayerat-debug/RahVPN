@@ -326,8 +326,8 @@ class BrowserWindowActivity : Activity() {
             domStorageEnabled = true
             databaseEnabled = true
             userAgentString = fp.userAgent
-            setSupportMultipleWindows(false)
-            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
             setGeolocationEnabled(false)
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
@@ -368,6 +368,13 @@ class BrowserWindowActivity : Activity() {
             }
         }
         w.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, msg: android.os.Message?): Boolean {
+                if (!healthy) return false
+                val child = createWebView()
+                container.removeAllViews(); container.addView(child, LinearLayout.LayoutParams(-1, -1)); web = child
+                (msg?.obj as? WebView.WebViewTransport)?.webView = child; msg?.sendToTarget(); return true
+            }
+            override fun onCloseWindow(window: WebView?) { window?.destroy() }
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) =
                 callback.invoke(origin, false, false)

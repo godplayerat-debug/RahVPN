@@ -27,7 +27,7 @@ internal static class SavedMode
 		if (current && saved == (int)Mode.Auto) return (int)Mode.Foreign; // Auto removed (owner 2027-01-01): saved Auto becomes «خروجی غیرایرانی» (fastest real non-Iran race)
 		if (current && !VeiloraFeature.Enabled && saved == (int)Mode.Veilora) return (int)Mode.Foreign;
 		if (current) return saved >= 0 && saved <= (int)Mode.TunnelBear ? saved : (int)Mode.Foreign; // SmartAi = 14 (appended; 0..13 unchanged)
-		if (saved < 0 || saved > 13) return (int)Mode.Foreign;
+		if (saved < 0 || saved > 13 || saved == 0) return (int)Mode.Foreign; // legacy Auto deleted too
 		if (saved == 5) return (int)Mode.Foreign; // Outline removed → «خروجی غیرایرانی» (its Direct branches still race there)
 		return saved > 5 ? saved - 1 : saved;
 	}

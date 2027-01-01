@@ -910,7 +910,7 @@ internal sealed class Candidate : IDisposable
 			if (Psiphon) a += $" --psiphon-dir \"{psDir}\\psiphon\"" + PsiphonTune(id, psWorkers) + (chained ? $" --psiphon-bind 127.0.0.1:{port}" : "")
 				// WARP از داخل Psiphon: تونل WARP روی port، پراکسی خود Psiphon روی port+100 (نه پیش‌فرض مشترک)
 				+ (Reverse ? $" --psiphon-bind 127.0.0.1:{port + 100}" : "");
-			return $"{a} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} --fragment --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
+			return $"{a} --bind 127.0.0.1:{(chained ? port + 10 : port)} --scan turbo {(Nat64 ? "-6" : "-4")} {(FreshScan ? "--no-quick-reconnect" : "--quick-reconnect")} {(StabilityPlan.FragmentFor(StabilityPlan.CurrentObf) ? "--fragment" : "")} --config \"{id}\\aether.toml\" --masque-config \"{id}\\aether-masque.toml\"";
 		}
 		rawArgs = args; build = Build;
 		BpbEligible = BpbPlan.Eligible(name, args);
@@ -1132,6 +1132,7 @@ internal sealed class Candidate : IDisposable
 	/// <param name="v6">نتیجهٔ تشخیص IPv6 همین مسابقه (Tunnel.DetectIPv6Async)؛ یک بار برای همهٔ روش‌ها</param>
 	internal static List<Candidate> For(Mode m, bool v6)
 	{
+		if (m == Mode.Auto) m = Mode.Foreign; // Auto deleted: legacy entry races non-Iran only
 		string ps = Paths.Engine("psiphon-tunnel-core.exe"), pb = $"--psiphon-bin \"{ps}\"" + (m == Mode.Psiphon && !string.IsNullOrEmpty(PsiphonRegion) ? " --psiphon-region " + PsiphonRegion : "");
 		bool hasPs = File.Exists(ps);
 		var l = new List<Candidate>();
@@ -1171,13 +1172,10 @@ internal sealed class Candidate : IDisposable
 			return l;
 		}
 		// فقط رفع فیلتر (خروجی معمولاً ایران)؛ در حالت «خروجی غیرایرانی» اجرا نمی‌شوند چون آنجا همیشه رد می‌شدند
-		A(new[] { auto }, "gool", "--gool", 10811, 0);
-		A(new[] { auto }, "mim", "--mim --h2", 10814, 0);
-		A(new[] { auto }, "gool-classic", "--gool-classic", 10815, 0);
 		// NAT64 عمومی (nat64.net): از IPv6 به اندپوینت IPv4 کلادفلر؛ کلادفلر IP سرور NAT64 (اروپا) را می‌بیند، پس خروجی ایران نیست.
 		// فقط اگر اینترنت شما IPv6 داشته باشد. ترافیک داخل WARP رمز شده است و NAT64 فقط بستهٔ رمزشده می‌بیند.
 		int np = 10830;
-		var n64 = m == Mode.Auto && !v6 ? new[] { fo } : new[] { auto, fo }; // در خودکار فقط وقتی IPv6 هست
+		var n64 = new[] { fo }; // در خودکار فقط وقتی IPv6 هست
 		foreach (var (cc, pre) in Nat64Prefixes)
 		{
 			A(n64, $"wg-nat64-{cc}", $"--wg --peer [{pre}a29f:c001]:2408", np++, 0);        // 162.159.192.1:2408
@@ -1189,7 +1187,7 @@ internal sealed class Candidate : IDisposable
 		// v0.11.0: اتصال مستقیم (ByeDPI) با شاخه‌های هم‌زمان: مستقیمِ واقعی، NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد.
 		// در خودکار کنار بقیهٔ روش‌ها مسابقه می‌دهد (راهبرد خودکار، بدون مستقیمِ واقعی)؛ در حالت جدا، انتخاب‌های کاربر.
 		// Outline removed: no outline-* candidates in Auto or anywhere; the Direct equivalents remain.
-		if ((m == Mode.Auto || m == Mode.Direct) && File.Exists(Paths.Engine("rah-outline.exe")) && File.Exists(Paths.Engine("ciadpi.exe")))
+		if (m == Mode.Direct && File.Exists(Paths.Engine("rah-outline.exe")) && File.Exists(Paths.Engine("ciadpi.exe")))
 		{
 			string psb = $"--psiphon-bin \"{ps}\"";
 			// v0.11.1: شاخه‌ها از RoutePlan.RahBranches (قابل آزمون)؛ «pure» = مستقیمِ واقعی بدون سرور
@@ -1197,12 +1195,12 @@ internal sealed class Candidate : IDisposable
 				["direct-pure"] = (10856, 10856), ["direct-nat64"] = (10850, 10850), ["direct-psiphon"] = (10854, 10852),
 				["direct-free"] = (10858, 10878), ["direct-ghost"] = (10859, 10897) }; // ciadpi روی پورت+1؛ 0.12.0-free-route: xray روی Port، rah-outline روی Helper
 			string sel = Methods.DirectBranch;
-			string ea = "-direct-strategy " + (m == Mode.Auto ? "auto" : Methods.DirectStrategy);
-			foreach (var branch in RoutePlan.RahBranches(sel, m == Mode.Auto, v6, hasPs))
+			string ea = "-direct-strategy " + Methods.DirectStrategy;
+			foreach (var branch in RoutePlan.RahBranches(sel, false, v6, hasPs))
 			{
 				if ((branch == "free" || branch == "ghost") && !File.Exists(Paths.Engine("xray.exe"))) continue; // 0.12.0-free-route + Ghostunnel branch
 				// کشور Psiphon فقط وقتی کاربر خودش «Psiphon» را انتخاب کرده
-				string rg = branch == "psiphon" && m != Mode.Auto && sel == "psiphon" ? Methods.Region("direct.region") : null;
+				string rg = branch == "psiphon" && sel == "psiphon" ? Methods.Region("direct.region") : null;
 				var pp = ports["direct-" + branch];
 				l.Add(new Candidate("direct-" + branch, pp.Port, pp.Helper, v6, ea, psb + (rg != null ? " --psiphon-region " + rg : "")));
 			}
@@ -1217,14 +1215,14 @@ internal sealed class Candidate : IDisposable
 			var plain = PsiphonPlan.Plain(m == Mode.Psiphon ? PsiphonRegion : null, 10817);
 			PsiphonPairWorkers = plain.Count > 1 ? PsiphonPlan.WorkersEach(Level.PsiphonWorkers, plain.Count) : 0;
 			foreach (var it in plain)
-				A(new[] { auto, Mode.Psiphon }, it.Name, $"--psiphon-only --psiphon-bin \"{ps}\"" + (it.Region != null ? " --psiphon-region " + it.Region : ""), it.Port, 0);
-			A(new[] { auto, Mode.Psiphon }, "psiphon-cdn", $"--psiphon-only --psiphon-mode cdn {pb}", 10820, 0); // فقط meek پشت CDN
+				A(new[] { Mode.Psiphon }, it.Name, $"--psiphon-only --psiphon-bin \"{ps}\"" + (it.Region != null ? " --psiphon-region " + it.Region : ""), it.Port, 0);
+			A(new[] { Mode.Psiphon }, "psiphon-cdn", $"--psiphon-only --psiphon-mode cdn {pb}", 10820, 0); // فقط meek پشت CDN
 		}
 		// debug5c (Android Plan.specs parity): ready Fenix/Ghost + always Free also race in Auto/Foreign
 		// (AutoRace.Extras: account methods only when signed in, wave delays Ghost +10 / Free +12).
 		// Ghost's own Fenix uplink keeps its separate port/name (ghost-up-fenix, RunGhostCoreAsync),
 		// so it never collides with the Auto Fenix candidate; Free's scan ports are its own too.
-		if (m == auto || m == fo)
+		if (m == fo)
 			foreach (var (name, d) in AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn, File.Exists(Paths.Engine("xray.exe")), Methods.SmartAiPriority))
 			{
 				var c = name == "fenix" ? new Candidate(Mode.Fenix) : name == "ghost" ? new Candidate(Mode.Ghostunnel)
@@ -1244,6 +1242,22 @@ internal sealed class Candidate : IDisposable
 	}
 	/// <summary>اجرا و صبر تا وقتی اینترنت واقعاً از داخل این روش کار کند.</summary>
 	internal async Task<bool> RunAsync(CancellationToken ct)
+	{
+		bool ok = await RunOnceAsync(ct);
+		if (ok || ct.IsCancellationRequested || rawArgs == null || !StabilityPlan.CurrentRetry) return ok;
+		foreach (string prof in StabilityPlan.RetryOrder(StabilityPlan.CurrentObf, true).Skip(1))
+		{
+			if (ct.IsCancellationRequested) break;
+			Stage = "تلاش با پنهان‌کردن " + StabilityPlan.Obf(prof).Title;
+			try { proc?.Dispose(); } catch { } proc = null;
+			args = StabilityPlan.FragmentFor(prof) ? (args.Contains("--fragment") ? args : args.Replace(" --config", " --fragment --config"))
+				: args.Replace(" --fragment", "");
+			ok = await RunOnceAsync(ct);
+			if (ok) break;
+		}
+		return ok;
+	}
+	async Task<bool> RunOnceAsync(CancellationToken ct)
 	{
 		if (Outline) return await RunRahAsync(ct);
 		if (Free || Tor || Fenix || Ghost || Veil || VpnGate || Wg != null) { try { await WaveDelayAsync(ct); } catch (OperationCanceledException) { return false; } } // debug5c: Auto wave delays (Ghost +10, Free +12)
@@ -1305,6 +1319,7 @@ internal sealed class Candidate : IDisposable
 	/// 0.12.0-free-configs: fetch the lists, staged pick (FreeConfigScan: handshake → real request + exit country through Xray → 256 KB
 	/// download) inside «زمان اسکن» / «مهلت اتصال», then xray with the best + warm backups (FreeConfig.EngineConfig) and the usual trace check.
 	/// </summary>
+	static int scanSlot;
 	async Task<bool> RunFreeAsync(CancellationToken ct)
 	{
 		var sw = Stopwatch.StartNew();
@@ -1312,9 +1327,11 @@ internal sealed class Candidate : IDisposable
 		{
 			var dir = FreeDir; // 0.12.0-free-route: one folder for every free xray (lists + history)
 			var io = RealFreeIo(dir);
-			if (SmartAi) io.ScanBasePort = SmartAiPlan.ScanBasePort; // Free + SmartAi race side by side in Auto
+			int slot = System.Threading.Interlocked.Increment(ref scanSlot) % 20;
+			io.ScanBasePort = 46100 + slot * 64; io.ScanId = Name + "-" + slot;
 			var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);
-			string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);
+			if (Name.StartsWith("browser-", StringComparison.Ordinal)) { budget.TotalMs = Math.Max(budget.TotalMs, 90000); budget.FetchMs = Math.Max(budget.FetchMs, 8000); budget.Stage2Count = Math.Max(budget.Stage2Count, 32); }
+			string cc = FreeConfig.Country(CountryOverride ?? (SmartAi ? "" : Methods.FreeCountry));
 			Stage = SmartAi ? "دریافت و آزمون کانفیگ‌های AI (meta و google اول)" : "دریافت و آزمون کانفیگ‌های رایگان";
 			var o = await FreeConfigScan.RunAsync(io, cc, budget, ct,
 				new FreeConfigScan.PickOptions { Hub = Methods.HubSettings(), SmartAi = SmartAi, Priority = Methods.SmartAiPriority });
@@ -2111,6 +2128,7 @@ internal sealed class Tunnel : IDisposable
 
 	internal async Task<Candidate> RaceAsync(Mode mode, IProgress<string> log, CancellationToken ct)
 	{
+		if (mode == Mode.Auto) mode = Mode.Foreign;
 		ct.ThrowIfCancellationRequested();
 		try { await Task.WhenAny(Task.WhenAll(pendingCleanup, Cleanup.Pending()), Task.Delay(15000, ct)); } catch (OperationCanceledException) { throw; } catch { } // 0.13.0-test2: every tracked disposal (E404)
 		// 0.11.5-test: یک بودجهٔ کل از «اتصال» تا انتخاب روش (تنظیم «زمان اسکن»، جدول ScanLevel)؛ همهٔ حالت‌ها
@@ -2258,7 +2276,7 @@ internal sealed class Tunnel : IDisposable
 		// 0.13.0-test2 (C1): Auto runs at most MethodHistory.MaxConcurrent methods at once — this network's past winners first, then quick
 		// starters (scanned endpoint / Psiphon), delayed fallbacks last; the rest wait and start one by one as running methods fail
 		var queued = new List<Candidate>();
-		if (mode == Mode.Auto && all.Count > MethodHistory.MaxConcurrent)
+		if (mode == Mode.Foreign && all.Count > MethodHistory.MaxConcurrent)
 		{
 			var pre = all.Select((c, i) => (c, i)).OrderBy(x => x.c.FallbackNote != null ? 1 : 0)
 				.ThenBy(x => StartPlan.Wave(new StartPlan.Item(x.c.Name, x.c.PeerNote != null, x.c.Outline, x.c.Delay))).ThenBy(x => x.i).Select(x => x.c).ToList();
@@ -2266,12 +2284,12 @@ internal sealed class Tunnel : IDisposable
 			var byName = pre.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First());
 			var split = MethodHistory.Split(order.Select(n => byName[n]).ToList(), true);
 			all = split.Now; queued = split.Queue;
-			log.Report($"حالت خودکار: حداکثر {MethodHistory.MaxConcurrent} روش هم‌زمان (اول روش‌هایی که روی این شبکه وصل شده‌اند)؛ در صف: " + string.Join("، ", queued.Select(c => c.Name)));
+			log.Report($"خروجی غیرایرانی: حداکثر {MethodHistory.MaxConcurrent} روش هم‌زمان (اول روش‌هایی که روی این شبکه وصل شده‌اند)؛ در صف: " + string.Join("، ", queued.Select(c => c.Name)));
 		}
 		if (all.Count == 0)
 			throw new RahException(mode == Mode.Psiphon ? Err.PsiphonMissing : Err.NoCandidates,
 				mode == Mode.Direct && !v6 ? "راه خروج «NAT64» بدون IPv6 اجرا نمی‌شود؛ «Psiphon» یا «خودکار» را انتخاب کنید" : mode.ToString());
-		if ((mode == Mode.Direct || mode == Mode.Auto) && !v6 && all.Any(c => c.Outline && !c.Pure && !c.Hybrid))
+		if (mode == Mode.Direct && !v6 && all.Any(c => c.Outline && !c.Pure && !c.Hybrid))
 			log.Report("اینترنت IPv6 ندارد؛ شاخهٔ NAT64 اتصال مستقیم اجرا نمی‌شود و فقط شاخهٔ Psiphon مسابقه می‌دهد.");
 		// 0.11.6 رفع E102 زیر بار: موج‌های شروع (StartPlan) — اول روش‌های با نشانی اسکن‌شده و Psiphon ساده، بعد بقیه
 		var starts = StartPlan.Delays(all.Select(c => new StartPlan.Item(c.Name, c.PeerNote != null, c.Outline, c.Delay)).ToList());
@@ -2298,7 +2316,7 @@ internal sealed class Tunnel : IDisposable
 		var cancelled = Task.Delay(Timeout.Infinite, ct);
 		var fbNoted = new HashSet<string>(); var lastProgress = TimeSpan.Zero; double nextQueueAt = MethodHistory.QueueAgeSec; // axis6 E120: queue aging
 		// 0.11.6 exit-prefs: ترجیح خروجی خارجی در خودکار و در «اتصال مستقیم» با راه خروج «خودکار»
-		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch, Methods.AutoStylePick), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch, Methods.AutoStylePick), mode == Mode.Auto && AutoStyle.TrulyBest(Methods.AutoStylePick)); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
+		var judge = new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch, Methods.AutoStylePick), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch, Methods.AutoStylePick), false); // 0.11.9: حاشیهٔ ۶۰٪ سایفون مستقیم جز با انتخاب صریح کاربر
 		var byEntry = new Dictionary<RaceJudge.Entry, Candidate>();
 		var pings = new Dictionary<RaceJudge.Entry, RaceProbe.PingProbe>();
 		var early = new List<Candidate>(); var earlyJobs = new List<Task>(); // موتورهایی که پیش از انتخاب بسته شدند (پهنای باند مرحلهٔ ۲ را نگیرند)

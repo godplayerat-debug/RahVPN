@@ -19,6 +19,10 @@ class Opt(val id: String, val title: String, val desc: String)
 
 /** تنظیمات اتصال مستقیم (ByeDPI) — همان شناسه‌ها و متن‌های Methods.cs ویندوز. */
 object Methods {
+    const val KEY_SCAN_SECONDS = "scan.seconds"; const val KEY_CONNECT_SECONDS = "connect.seconds"; const val KEY_SCAN_KIND = "scan.kind"
+    fun scanSeconds(ctx: android.content.Context) = App.prefs(ctx).getString(KEY_SCAN_SECONDS, "30")?.toIntOrNull() ?: 30
+    fun connectSeconds(ctx: android.content.Context) = App.prefs(ctx).getString(KEY_CONNECT_SECONDS, "30")?.toIntOrNull() ?: 30
+    fun scanKind(ctx: android.content.Context) = App.prefs(ctx).getString(KEY_SCAN_KIND, "full") ?: "full"
     // Windows Methods.DirectModeBranches parity (ids/titles): «direct» (pure) and the free/ghost exits were
     // missing here, so App.methodOpts validated a saved "direct" against this list and silently reverted it
     // to "race" on every return; the service log title had the same hole. Routes.EXIT is this same list.
@@ -507,6 +511,7 @@ object Plan {
 
     fun specs(m: Mode, v6: Boolean, region: String?, o: MethodOpts = MethodOpts(), hasPsiphon: Boolean = true,
               configured: Set<Mode> = emptySet()): List<Spec> {
+        val m = effectiveMode(m)
         if (m == Mode.Veilora && !VeiloraFeature.ENABLED) return emptyList()   // deferred: cannot connect, no fall-through
         val l = ArrayList<Spec>()
         portedSpec(m)?.let { l.add(it); return l }
@@ -515,11 +520,8 @@ object Plan {
         val auto = Mode.Auto; val fo = Mode.Foreign
         fun a(ms: Array<Mode>, n: String, args: String, port: Int, d: Int = 0) { if (m in ms) l.add(Spec(Spec.Kind.Aether, n, args, port, if (m == auto || m == fo) d else 0)) }
         // فقط رفع فیلتر (خروجی معمولاً ایران)؛ در «خروجی غیرایرانی» اجرا نمی‌شوند (v0.10.6 ویندوز). Gool: حالت جدای اندروید.
-        a(arrayOf(auto, Mode.Gool), "gool", "--gool", 10811)
-        a(arrayOf(auto, Mode.Gool), "mim", "--mim --h2", 10814)
-        a(arrayOf(auto, Mode.Gool), "gool-classic", "--gool-classic", 10815)
         var np = 10830
-        val n64 = if (m == auto && !v6) arrayOf(fo) else arrayOf(auto, fo)   // در خودکار فقط وقتی IPv6 هست
+        val n64 = arrayOf(fo)   // در خودکار فقط وقتی IPv6 هست
         for ((cc, pre) in Methods.NAT64_PREFIXES) {
             a(n64, "wg-nat64-$cc", "--wg --peer [${pre}a29f:c001]:2408", np++)          // 162.159.192.1:2408
             a(n64, "masque-nat64-$cc", "--masque --h2 --peer [${pre}a29f:c601]:443", np++) // 162.159.198.1:443
@@ -529,12 +531,12 @@ object Plan {
         a(arrayOf(auto, fo), "masque", "--masque --h2", 10812)
         a(arrayOf(auto, fo), "masque-h3", "--masque", 10818, 5)
         // اتصال مستقیم (ByeDPI) با دو شاخه: NAT64 (فقط با IPv6) و Psiphon از داخل راهبرد
-        if (m == auto || m == Mode.Direct) {
+        if (m == Mode.Direct) {
             // Windows RahBranches parity: explicit Direct race/direct includes pure (own exit, no server);
             // Auto keeps legacy nat64+psiphon only. Pure needs no IPv6, so Direct never has zero branches.
-            val sel = if (m == auto) "legacy" else o.directBranch.let { if (it in listOf("race","direct","psiphon","nat64","free","ghost")) it else "race" }
+            val sel = o.directBranch.let { if (it in listOf("race","direct","psiphon","nat64","free","ghost")) it else "race" }
             fun r(branch: String, port: Int, helperPort: Int) {
-                val ea = "-direct-strategy " + (if (m == auto) "auto" else o.directStrategy)
+                val ea = "-direct-strategy " + o.directStrategy
                 val rg = if (branch == "psiphon" && m != auto && sel == "psiphon") o.region("direct.region") else null
                 // Windows RahBranches free/ghost: only that branch — rah-outline (ByeDPI bypass) on helperPort,
                 // the free/ghost xray on port dialing through it (upstream spec carries the helper as its uplink).
@@ -543,7 +545,7 @@ object Plan {
                     "ghost" -> Spec(Spec.Kind.Ghost, "direct-ghost-xray", "", port, helperPort = helperPort)
                     else -> null
                 }
-                l.add(Spec(Spec.Kind.Rah, "direct-$branch", "", port, if (m == auto && branch == "psiphon") 6 else 0, helperPort = helperPort, engineArgs = ea, region = rg, upstream = up))
+                l.add(Spec(Spec.Kind.Rah, "direct-$branch", "", port, 0, helperPort = helperPort, engineArgs = ea, region = rg, upstream = up))
             }
             if (sel == "race" || sel == "direct") r("pure", 10856, 10856) // ciadpi روی 10857
             if (v6 && sel in listOf("race","nat64","legacy")) r("nat64", 10850, 10850)
@@ -556,11 +558,11 @@ object Plan {
             // خروجی واقعاً خارجی: aether → warp → psiphon؛ در «خروجی غیرایرانی» هم (اگر NAT64 وصل نشد)
             a(arrayOf(auto, fo, Mode.Psiphon), "warp-psiphon", "--masque --h2 --psiphon$pr", 10816, 8)
             a(arrayOf(auto, fo, Mode.Psiphon), "wg-psiphon", "--wg --psiphon$pr", 10819, 8)
-            a(arrayOf(auto, Mode.Psiphon), "psiphon", "--psiphon-only$pr", 10817, 4)
-            a(arrayOf(auto, Mode.Psiphon), "psiphon-cdn", "--psiphon-only --psiphon-mode cdn$pr", 10820, 6)
+            a(arrayOf(Mode.Psiphon), "psiphon", "--psiphon-only$pr", 10817, 4)
+            a(arrayOf(Mode.Psiphon), "psiphon-cdn", "--psiphon-only --psiphon-mode cdn$pr", 10820, 6)
         }
         // روش‌های ۰٫۱۳ تنظیم‌شده هم در «خودکار» و «خروجی غیرایرانی» مسابقه می‌دهند (خروجی همه خارجی است)
-        if (m == auto || m == fo) {
+        if (m == fo) {
             if (Mode.Fenix in configured) l.add(fenixSpec())
             if (Mode.Ghost in configured) l.add(ghostSpec().copy(delay = 10))
             if (VeiloraFeature.ENABLED && Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))

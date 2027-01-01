@@ -187,8 +187,7 @@ object FreeConfigPlan {
         Opt("vmess", "VMess", "فقط VMess (فایل protocols/vmess هم گرفته می‌شود)"),
         Opt("trojan", "Trojan", "فقط Trojan (فایل protocols/trojan هم گرفته می‌شود)"),
         Opt("shadowsocks", "Shadowsocks", "فقط Shadowsocks (فایل protocols/shadowsocks هم گرفته می‌شود)"),
-        Opt("hysteria2", "Hysteria2 (پشتیبانی نمی‌شود)", "موتور فعلی این پروتکل را نمی‌خواند؛ انتخابش خطای صریح می‌دهد"),
-        Opt("socks", "SOCKS (پشتیبانی نمی‌شود)", "موتور فعلی این پروتکل را نمی‌خواند؛ انتخابش خطای صریح می‌دهد"))
+        Opt("socks", "SOCKS", "فقط کانفیگ‌های SOCKS (اجرا می‌شوند)"))
     val FORMATS = arrayOf(
         Opt("plain", "متن ساده (plain)", "هر خط یک لینک کانفیگ"),
         Opt("base64", "Base64", "همان فهرست با قالب base64 (top100 فقط متن ساده دارد)"))
@@ -200,7 +199,7 @@ object FreeConfigPlan {
     fun listId(saved: String?): String =
         LISTS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "country"
     fun protocolId(saved: String?): String =
-        PROTOCOLS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "all"
+        val v=(saved ?: "").trim().lowercase(); if (v=="hysteria2") "hysteria2" else PROTOCOLS.firstOrNull { it.id == v }?.id ?: "all"
     fun formatId(saved: String?): String =
         FORMATS.firstOrNull { it.id == (saved ?: "").trim().lowercase() }?.id ?: "plain"
     fun mirrorId(saved: String?): String =
@@ -208,7 +207,7 @@ object FreeConfigPlan {
 
     /** پروتکل خواندنی با پارسر فعلی؟ hysteria2/socks صادقانه پشتیبانی نمی‌شوند (نه فیلتر ساختگی). */
     fun protocolSupported(protocol: String?): Boolean =
-        protocolId(protocol) in listOf("all", "vless", "vmess", "trojan", "shadowsocks")
+        protocolId(protocol) in listOf("all", "vless", "vmess", "trojan", "shadowsocks", "socks")
 
     /** تنظیمات هاب خوانده‌شده از prefs (کلیدهای free.* ویندوز) با پیش‌فرض‌های امن. */
     data class HubSettings(val list: String = "country", val protocol: String = "all",

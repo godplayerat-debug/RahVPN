@@ -216,7 +216,7 @@ internal static class FreeConfig
 		=> new HubSettings { List = HubList(list), Protocol = HubProtocol(protocol), Format = HubFormat(format), Mirror = HubMirror(mirror) };
 	/// <summary>Can links of this protocol become Xray outbounds here? («all» = no filter.)</summary>
 	internal static bool ProtocolSupported(string protocol)
-		=> new[] { "all", "vless", "vmess", "trojan", "shadowsocks" }.Contains(HubProtocol(protocol));
+		=> new[] { "all", "vless", "vmess", "trojan", "shadowsocks", "socks" }.Contains(HubProtocol(protocol));
 	/// <summary>Persian note for an unsupported protocol choice, else null.</summary>
 	internal static string ProtocolNote(string protocol)
 		=> ProtocolSupported(protocol) ? null
@@ -393,6 +393,7 @@ internal static class FreeConfig
 				: s.StartsWith("trojan://", StringComparison.OrdinalIgnoreCase) ? Vless(s, "trojan")
 				: s.StartsWith("vmess://", StringComparison.OrdinalIgnoreCase) ? Vmess(s)
 				: s.StartsWith("ss://", StringComparison.OrdinalIgnoreCase) ? Ss(s)
+				: s.StartsWith("socks://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("socks5://", StringComparison.OrdinalIgnoreCase) ? Socks(s)
 				: null;
 			if (l == null || string.IsNullOrEmpty(l.Host) || l.Port <= 0 || l.Port > 65535) return null;
 			l.Raw = s; l.Key = KeyOf(s);
@@ -497,6 +498,19 @@ internal static class FreeConfig
 		return new Link { Proto = "shadowsocks", Host = host, Port = port, Name = Name(s), TlsSni = null,
 			Outbound = "{\"protocol\":\"shadowsocks\",\"settings\":{\"servers\":[{\"address\":" + J(host) + ",\"port\":" + port + ",\"method\":" + J(method)
 				+ ",\"password\":" + J(pass) + "}]},\"tag\":\"TAG\"}" };
+	}
+
+	static Link Socks(string s)
+	{
+		var body = NoName(s); body = body.Substring(body.IndexOf("://", StringComparison.Ordinal) + 3);
+		int q = body.IndexOf('?'); if (q >= 0) body = body.Substring(0, q);
+		body = body.TrimEnd('/'); string user = null, pass = null, hp = body;
+		int at = body.LastIndexOf('@');
+		if (at > 0) { string ui = body.Substring(0, at); hp = body.Substring(at + 1); int c = ui.IndexOf(':'); user = Uri.UnescapeDataString(c >= 0 ? ui.Substring(0, c) : ui); pass = c >= 0 ? Uri.UnescapeDataString(ui.Substring(c + 1)) : ""; }
+		var (host, port) = HostPort(hp); if (host == null) return null;
+		string users = user == null ? "" : ",\"users\":[{\"user\":" + J(user) + ",\"pass\":" + J(pass ?? "") + "}]";
+		return new Link { Proto = "socks", Host = host, Port = port, Name = Name(s), TlsSni = null,
+			Outbound = "{\"protocol\":\"socks\",\"settings\":{\"servers\":[{\"address\":" + J(host) + ",\"port\":" + port + users + "}]},\"tag\":\"TAG\"}" };
 	}
 
 	/// <summary>Xray streamSettings for a transport + security, or null when unsupported (kcp, quic, h2, unknown). sni = TLS SNI for stage 1.</summary>
@@ -658,7 +672,7 @@ internal static class FreeConfig
 	// ── budget ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 	internal sealed class Budget
 	{
-		internal int TotalMs, FetchMs, Stage2Count, Stage3Count; internal bool Full;
+		internal int TotalMs, FetchMs, Stage2Count, Stage3Count; internal bool Full, RequireRealData;
 		/// <summary>Split of the time left after fetching: stage 1 ¼, stage 2 ½, stage 3 ¼.</summary>
 		internal (int S1, int S2, int S3) Split(int leftMs) { leftMs = Math.Max(1500, leftMs); return (leftMs / 4, leftMs / 2, leftMs - leftMs / 4 - leftMs / 2); }
 	}
@@ -673,12 +687,13 @@ internal static class FreeConfig
 	{
 		int t = scanSec > 0 ? scanSec : 45;
 		if (connectSec > 0 && connectSec < t) t = connectSec;
-		int ms = Math.Max(6000, t * 1000 - EngineRoomMs);
+		int ms = Math.Max(3000, t * 1000 - EngineRoomMs);
+		var scanMode = StabilityPlan.Scan(StabilityPlan.CurrentScan);
 		return new Budget
 		{
 			TotalMs = ms, Full = full, FetchMs = Math.Min(8000, ms * 3 / 10),
-			Stage2Count = scanSec <= 0 ? 48 : scanSec >= 30 ? 32 : scanSec >= 20 ? 20 : 12,
-			Stage3Count = full ? 5 : 3,
+			Stage2Count = StabilityPlan.ScaleTop(t <= 0 ? 48 : t >= 30 ? 32 : t >= 20 ? 20 : 12, scanMode.Id),
+			Stage3Count = full ? 5 : 3, RequireRealData = scanMode.RequireRealData,
 		};
 	}
 

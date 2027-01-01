@@ -42,13 +42,13 @@ class MainActivity : Activity() {
     companion object {
         val BG = Color.rgb(4, 7, 24); val CARD = Color.rgb(13, 18, 44); val FG = Color.rgb(236, 254, 255); val DIM = Color.rgb(148, 184, 220)
         val GREEN = Color.rgb(52, 211, 153); val RED = Color.rgb(248, 113, 113); val AMBER = Color.rgb(245, 158, 11); val BLUE = Color.rgb(34, 211, 238)
-        val MODES = arrayOf("خودکار — بهترین روش برای بیشتر مردم", "خروجی غیرایرانی — سریع‌ترین روش واقعی", "سریع (WireGuard)", "پایدار (MASQUE)", "سایفون (Psiphon)",
+        val MODES = arrayOf("خروجی غیرایرانی — سریع‌ترین روش واقعی", "خروجی غیرایرانی — سریع‌ترین روش واقعی", "سریع (WireGuard)", "پایدار (MASQUE)", "سایفون (Psiphon)",
             "دوتونله (Gool)", "بدون سرور — مستقیم (ByeDPI)", "ترکیبی (Hybrid)",
             "تور (Tor) — ناشناس‌تر، کندتر", "فایرفاکس (Firefox VPN)", "گوست (Ghostunnel)", "ویندسکرایب (Windscribe)", "پروتون (Proton VPN)", "سرور رایگان (کانفیگ)", "Veilora", "کانفیگ رایگان هوشمند — خروجی تمیز", "VPN Gate — سرور داوطلبانه", "TunnelBear — حساب رایگان")
         // MODES/CHIPS indices are Mode ordinals (saved mode); Veilora stays in the arrays but
         // Plan.visibleModes() hides its chip/settings row, SmartAi after it stays visible.
         /** نام کوتاه هر حالت روی تراشه‌ها (به ترتیب Mode). */
-        val CHIPS = arrayOf(Glyph.Auto to "خودکار", Glyph.Nat64 to "غیرایرانی", Glyph.WireGuard to "سریع", Glyph.Masque to "پایدار", Glyph.Psiphon to "سایفون",
+        val CHIPS = arrayOf(Glyph.Auto to "غیرایرانی", Glyph.Nat64 to "غیرایرانی", Glyph.WireGuard to "سریع", Glyph.Masque to "پایدار", Glyph.Psiphon to "سایفون",
             Glyph.Gool to "دوتونله", Glyph.Direct to "بدون سرور", Glyph.Hybrid to "ترکیبی",
             Glyph.Tor to "تور", Glyph.Fenix to "فایرفاکس", Glyph.Ghost to "گوست", Glyph.Windscribe to "Windscribe", Glyph.Proton to "Proton", Glyph.Free to "رایگان", Glyph.Veilora to "Veilora", Glyph.SmartAi to "هوشمند", Glyph.Free to "VPN Gate", Glyph.Free to "TunnelBear")
         /** توضیح حالت Hybrid زیر تراشه‌ها (HybridNote ویندوز). */
@@ -115,7 +115,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Portal.BG_TOP; window.navigationBarColor = Portal.BG_BOTTOM
-        modeIdx = App.savedMode(this).coerceIn(0, MODES.size - 1)
+        modeIdx = Plan.effectiveMode(Mode.values().getOrElse(App.savedMode(this)) { Mode.Foreign }).ordinal.coerceIn(0, MODES.size - 1)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = Portal.bg(); layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -348,22 +348,14 @@ class MainActivity : Activity() {
         irRow = hintOfLastRow()
         row("کدام برنامه‌ها از تونل بروند؟", "جداسازی تونل: برنامه‌ها و سایت‌های مستقیم یا فقط‌تونلی") { openSplit() }
         var prioRow: TextView? = null
-        row("اولویت در خودکار", Methods.find(SmartAiPlan.PRIORITIES, App.smartAiPriority(this)).title) {
+        row("اولویت در خروجی غیرایرانی", Methods.find(SmartAiPlan.PRIORITIES, App.smartAiPriority(this)).title) {
             val ids = SmartAiPlan.PRIORITIES.map { it.id }
             val next = ids[(ids.indexOf(App.smartAiPriority(this)) + 1) % ids.size]
             App.prefs(this).edit().putString(SmartAiPlan.PRIORITY_KEY, next).apply()
             prioRow?.text = Methods.find(SmartAiPlan.PRIORITIES, next).title
-            State.log("اولویت در خودکار: " + Methods.find(SmartAiPlan.PRIORITIES, next).title + " (از اتصال بعدی)")
+            State.log("اولویت در خروجی غیرایرانی: " + Methods.find(SmartAiPlan.PRIORITIES, next).title + " (از اتصال بعدی)")
         }
         prioRow = hintOfLastRow()
-        var autoRow: TextView? = null
-        row("حالت خودکار", Methods.find(Plan.AUTO_STYLES, App.autoStyle(this)).title) {
-            val next = if (App.autoStyle(this) == Plan.AUTO_BEST) Plan.AUTO_CURRENT else Plan.AUTO_BEST
-            App.prefs(this).edit().putString(Plan.AUTO_STYLE_KEY, next).apply()
-            autoRow?.text = Methods.find(Plan.AUTO_STYLES, next).title
-            State.log("حالت خودکار: " + Methods.find(Plan.AUTO_STYLES, next).title + " (از اتصال بعدی)")
-        }
-        autoRow = hintOfLastRow()
 
         section("حساب روش‌ها")
         col.addView(tv("برای روش‌های حسابی، روی هر کدام بزنید تا ورود و تنظیماتش در خانه باز شود.",
@@ -396,6 +388,18 @@ class MainActivity : Activity() {
         }
         cycleRow("اگر وصل نشد، راه‌های دیگر را امتحان کن", { if (App.stabilityRetry(this)) "روشن" else "خاموش" }) {
             App.prefs(this).edit().putBoolean("stability.retry", !App.stabilityRetry(this)).apply()
+        }
+        cycleRow("زمان اسکن", { Methods.scanSeconds(this).let { if (it == 0) "بدون سقف" else "$it ثانیه" } }) {
+            val ids = listOf(10, 20, 30, 60, 0); val next = ids[(ids.indexOf(Methods.scanSeconds(this)) + 1) % ids.size]
+            App.prefs(this).edit().putString(Methods.KEY_SCAN_SECONDS, next.toString()).apply(); State.log("زمان اسکن: " + if (next == 0) "بدون سقف" else "$next ثانیه")
+        }
+        cycleRow("زمان انتظار اتصال", { Methods.connectSeconds(this).let { if (it == 0) "بدون سقف" else "$it ثانیه" } }) {
+            val ids = listOf(10, 20, 30, 60, 0); val next = ids[(ids.indexOf(Methods.connectSeconds(this)) + 1) % ids.size]
+            App.prefs(this).edit().putString(Methods.KEY_CONNECT_SECONDS, next.toString()).apply(); State.log("زمان انتظار اتصال: " + if (next == 0) "بدون سقف" else "$next ثانیه")
+        }
+        cycleRow("نوع اسکن", { if (Methods.scanKind(this) == "quick") "سریع — اولین خوب" else "کامل — بهترین در زمان اسکن" }) {
+            val next = if (Methods.scanKind(this) == "quick") "full" else "quick"
+            App.prefs(this).edit().putString(Methods.KEY_SCAN_KIND, next).apply()
         }
         cycleRow("زنده نگه‌داشتن اتصال", { if (!App.keepaliveOn(this)) "خاموش" else "روشن — هر ${App.keepaliveFrom(this)} تا ${App.keepaliveTo(this)} ثانیه" + if (App.keepaliveFrom(this) == App.keepaliveTo(this)) " (ثابت)" else " (تصادفی)" }) {
             val fromBox = android.widget.EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(App.keepaliveFrom(this@MainActivity).toString()); hint = "از (ثانیه)" }
@@ -689,6 +693,11 @@ class MainActivity : Activity() {
 
     private fun vpnGateSection() {
         infoRow(VpnGatePlan.WARNING, AMBER)
+        val vgCountries = (listOf(Opt("", "خودکار (همهٔ کشورها)", "نمونه‌برداری برابر از همهٔ کشورها")) +
+            FreeConfigPlan.COUNTRIES.map { Opt(it.code, it.name, "فقط سرورهای " + it.name) }).toTypedArray()
+        optRow("کشور خروجی", vgCountries, pref(VpnGatePlan.COUNTRY_KEY) ?: "") { id ->
+            savePref(VpnGatePlan.COUNTRY_KEY, id); updateMode()
+        }
         optRow("پروتکل VPN Gate", VpnGatePlan.PROTOS, pref(VpnGatePlan.PROTO_KEY) ?: "") { id ->
             savePref(VpnGatePlan.PROTO_KEY, id); updateMode()
         }
@@ -955,7 +964,7 @@ class MainActivity : Activity() {
     // ───── بخش کانفیگ رایگان هوشمند: خروجی تمیز برای Muse و سرویس‌های AI ─────
     private fun smartAiSection() {
         infoRow("برای Muse و بقیهٔ هوش مصنوعی‌ها خروجی تمیز پیدا می‌کند و اگر یکی کپچا داد یا مسدود بود، خودش سراغ بعدی می‌رود. حساب لازم نیست؛ فقط «اتصال» را بزنید.", GREEN)
-        optRow("اولویت در خودکار", SmartAiPlan.PRIORITIES, App.smartAiPriority(this)) { id ->
+        optRow("اولویت در خروجی غیرایرانی", SmartAiPlan.PRIORITIES, App.smartAiPriority(this)) { id ->
             savePref(SmartAiPlan.PRIORITY_KEY, id); updateMode() }
         freeHubRows(includeList = false, includeCountry = false)
     }

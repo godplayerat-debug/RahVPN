@@ -24,6 +24,7 @@ import kotlin.concurrent.thread
  * ۴) دانلود ۲۵۶KB (throughput) برای ۵ تای برتر و رتبهٔ نهایی با FreeConfigPlan.score (هم‌ویندوز).
  */
 object FreeConfigNet {
+    private val scanSlot = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile var lastError: String? = null; private set
     @Volatile var lastTitle: String? = null; private set
 
@@ -159,7 +160,8 @@ object FreeConfigNet {
      */
     fun pick(ctx: Context, cancelled: () -> Boolean, stage: (String) -> Unit,
              countryOverride: String? = null, smartAi: Boolean = false,
-             priority: String = SmartAiPlan.PRIORITY_AI): List<FreeConfigPlan.Link>? {
+             priority: String = SmartAiPlan.PRIORITY_AI, budgetSec: Int = 0): List<FreeConfigPlan.Link>? {
+        val deadline = System.currentTimeMillis() + (if (budgetSec > 0) budgetSec else Methods.scanSeconds(ctx).let { if (it == 0) 300 else it }) * 1000L
         val prio = SmartAiPlan.normalizePriority(priority)   // none = سهم/امتیاز برابر، بدون مزیت هوش مصنوعی
         lastError = null; lastTitle = null
         // «مرورگرها»: a locked country overrides the saved pick, never writes it.
@@ -201,7 +203,7 @@ object FreeConfigNet {
         val fetchT0 = System.currentTimeMillis()
         while (!cancelled() && doneLists.get() < hubSources.size &&
             !FreeConfigPlan.fetchDone(explicit, readyLists.get(), hubSources.size, System.currentTimeMillis() - fetchT0) &&
-            System.currentTimeMillis() - fetchT0 < 60_000) Thread.sleep(200)
+            System.currentTimeMillis() < deadline) Thread.sleep(200)
         fetchExec.shutdownNow()
         if (cancelled()) return null
         val texts = fetched.mapNotNull { it?.first }
@@ -236,7 +238,7 @@ object FreeConfigNet {
         val srcFa = sources.joinToString("، ") { when (it) { "net" -> "اینترنت"; "cache" -> "حافظه (تازه)"; else -> "حافظهٔ قدیمی (دریافت نشد)" } }
         stage("$label: ${all.size} کانفیگ از ${texts.size + perGlobal.size} فهرست ($srcFa) — اسکن")
         // مرحلهٔ ۱: دست‌دهی هم‌زمان روی سقف POOL_CAP — pool از قبل نمونه‌برداری مساوی/وزنی شده است.
-        val pool = poolOf(FreeConfigPlan.POOL_CAP)
+        val pool = poolOf(StabilityPlan.scalePool(FreeConfigPlan.POOL_CAP, App.stabilityScan(ctx)))
         val hs = ConcurrentHashMap<FreeConfigPlan.Link, Int>()
         val doneHs = java.util.concurrent.atomic.AtomicInteger(0)
         val exec = Executors.newFixedThreadPool(FreeConfigPlan.STAGE1_PARALLEL) { r -> Thread(r, "free-hs").apply { isDaemon = true } }
@@ -255,17 +257,18 @@ object FreeConfigNet {
         // کانفیگ رایگان هوشمند: اولویت منبع در ورود به مرحلهٔ ۲ هم هست (meta با دست‌دهی کندتر هم جلو می‌افتد)
         val order = hs.entries.sortedBy {
             it.value - if (smartAi) (SmartAiPlan.bonusOf(sourceOf[it.key.key], prio) / 10).toInt() else 0
-        }.map { it.key }.take(2 * FreeConfigPlan.STAGE2_COUNT)
+        }.map { it.key }
         if (order.isEmpty()) {
             lastError = Err.note(Err.FreeNoneReached, "هیچ سرور $label از اینترنت شما دسترس‌پذیر نبود")
             return null
         }
         // مرحلهٔ ۲: trace واقعی از داخل ایکس‌ری اسکن + کشور خروجی؛ موج اول ۳۲ تا، اگر همه شکست خوردند موج دوم ۳۲ تای بعدی
         var ranked: List<FreeConfigPlan.Link> = emptyList()
-        for ((wave, range) in FreeConfigPlan.stage2Waves(order.size).withIndex()) {
-            if (cancelled()) return null
+        val waveSize = StabilityPlan.scaleTop(FreeConfigPlan.STAGE2_COUNT, App.stabilityScan(ctx))
+        for ((wave, range) in order.indices.chunked(waveSize).map { it.first()..it.last() }.withIndex()) {
+            if (cancelled() || System.currentTimeMillis() >= deadline) break
             val slice = order.slice(range)
-            stage("$label: آزمون واقعی ${slice.size} کانفیگ" + if (wave > 0) " (موج دوم)" else "")
+            stage("$label: آزمون واقعی ${slice.size} کانفیگ (موج ${wave + 1})")
             ranked = scanTrace(ctx, slice, hub, smartAi, sourceOf, cancelled, stage, prio, countryOverride)
             if (ranked.isNotEmpty()) break
         }
@@ -288,8 +291,9 @@ object FreeConfigNet {
                           cancelled: () -> Boolean, stage: (String) -> Unit,
                           priority: String = SmartAiPlan.PRIORITY_AI,
                           countryOverride: String? = null): List<FreeConfigPlan.Link> {
-        val basePort = FreeConfigPlan.SCAN_BASE_PORT + if (smartAi) 100 else 0
-        val scanName = if (smartAi) "xray-smartai-scan" else "xray-free-scan"
+        val slot = (scanSlot.incrementAndGet() % 20 + 20) % 20
+        val basePort = 46100 + slot * 64
+        val scanName = (if (smartAi) "xray-smartai-scan-" else "xray-free-scan-") + slot
         val label = if (smartAi) "کانفیگ رایگان هوشمند" else "کانفیگ رایگان"
         val cfg = FreeConfigPlan.scanConfig(order, basePort)
         val dir = File(ctx.filesDir, "xray").apply { mkdirs() }
@@ -328,7 +332,8 @@ object FreeConfigNet {
             // مرحلهٔ ۳ throughput (هم‌ویندوز): ۵ تای برترِ trace هم‌زمان ۲۵۶KB از داخل همان SOCKS اسکن دانلود می‌کنند؛
             // رتبهٔ نهایی score است، نه فقط تأخیر trace (کانفیگ سریع‌جواب ولی کُند دیگر برنده نمی‌شود).
             val byDelay = results.entries.sortedBy { it.value }
-            val top = byDelay.take(FreeConfigPlan.STAGE3_COUNT)
+            val iron = StabilityPlan.scan(App.stabilityScan(ctx)).requireRealData
+            val top = if (iron) byDelay else byDelay.take(FreeConfigPlan.STAGE3_COUNT)
             stage("$label: سنجش سرعت دانلود ${top.size} کانفیگ برتر (۲۵۶ کیلوبایت)")
             val dl = ConcurrentHashMap<FreeConfigPlan.Link, Pair<Long, Int>>()
             val dlExec = Executors.newFixedThreadPool(top.size.coerceAtLeast(1)) { r -> Thread(r, "free-dl").apply { isDaemon = true } }
@@ -346,7 +351,9 @@ object FreeConfigNet {
                 "${link.proto} ${link.host} $ms ms" + if (d != null && d.first > 0)
                     " ${d.first / 1000} KB/${"%.1f".format(java.util.Locale.ROOT, d.second / 1000.0)}s" else " دانلود نشد"
             })
-            if (!smartAi) return byDelay.sortedBy { (link, ms) ->
+            if (iron && top.none { (dl[it.key]?.first ?: 0) > 0 }) { lastError = Err.note(Err.FreeNoneWorked, "$label: اسکن مطمئن — هیچ کانفیگی دادهٔ واقعی رد نکرد"); return emptyList() }
+            val measured = if (iron) byDelay.filter { (dl[it.key]?.first ?: 0) > 0 } else byDelay
+            if (!smartAi) return measured.sortedBy { (link, ms) ->
                 val d = dl[link]; FreeConfigPlan.rankScore(ms, d?.first, d?.second ?: 0)
             }.map { it.key }.take(1 + FreeConfigPlan.BACKUPS)
             // کانفیگ رایگان هوشمند: پروب AI روی همان برترهای throughput از داخل SOCKS اسکن؛ رتبه با
@@ -367,7 +374,7 @@ object FreeConfigNet {
             aiLatch.await(12, TimeUnit.SECONDS); aiExec.shutdownNow()
             stage("کانفیگ رایگان هوشمند: حکم پروب: " + top.joinToString("، ") { (link, _) ->
                 "${sourceOf[link.key] ?: "?"} ${link.host} ${SmartAiPlan.verdictFa(verdicts[link] ?: SmartAiPlan.Verdict.Unknown)}" })
-            return byDelay.sortedBy { (link, ms) ->
+            return measured.sortedBy { (link, ms) ->
                 val d = dl[link]
                 SmartAiPlan.score(FreeConfigPlan.score(ms, d?.first ?: 0, d?.second ?: 0),
                     sourceOf[link.key], verdicts[link] ?: SmartAiPlan.Verdict.Unknown, locs[link], priority)

@@ -62,6 +62,7 @@ internal static class StabilityPlan
 		!retry ? new[] { Obf(chosen).Id }
 		: new[] { Obf(chosen).Id }.Concat(new[] { "aggressive", "balanced", "light", "off" }.Where(x => x != Obf(chosen).Id)).ToArray();
 
+	internal static bool FragmentFor(string id) => Obf(id).Id != "off";
 	// Keepalive: default jitter 8-12 s (mean 10). Manual fixed seconds include 1.
 	internal const int JitterMinSec = 8, JitterMaxSec = 12, DefaultFixedSec = 10;
 	internal static int ClampFixed(int sec) => Math.Max(1, Math.Min(3600, sec));

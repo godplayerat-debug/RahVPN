@@ -573,10 +573,16 @@ internal sealed class BrowserWindowForm : Form
 		starBtn.Text = healthy && BrowserPlan.IsRecordableUrl(u) && ReadLines("bookmarks.txt", int.MaxValue).Contains(u) ? "★" : "☆";
 	}
 
-	void OnNewWindowRequested(object s, CoreWebView2NewWindowRequestedEventArgs e)
+	async void OnNewWindowRequested(object s, CoreWebView2NewWindowRequestedEventArgs e)
 	{
-		e.Handled = true; // never a system-browser window: new tab inside RahVPN, same identity/proxy
-		if (healthy && BrowserPlan.JudgeNavigation(true, e.Uri).Allowed) _ = NewTabAsync(e.Uri);
+		// Popup with opener (login flows): hand WebView2 the new tab itself, do not navigate it ourselves.
+		bool blank = string.IsNullOrEmpty(e.Uri) || e.Uri == "about:blank";
+		if (!healthy || (!blank && !BrowserPlan.JudgeNavigation(true, e.Uri).Allowed))
+		{ e.Handled = true; Say(BrowserPlan.JudgeNavigation(true, e.Uri).ReasonFa, true); return; }
+		var deferral = e.GetDeferral();
+		try { var cw = await NewTabAsync(null, popup: true); if (cw != null) { e.NewWindow = cw; e.Handled = true; } }
+		catch { e.Handled = true; }
+		finally { deferral.Complete(); }
 	}
 
 	void OnDownloadStarting(object s, CoreWebView2DownloadStartingEventArgs e)
@@ -673,8 +679,8 @@ internal sealed class BrowserWindowForm : Form
 	void ShowActive() { foreach (var v in tabViews) v.Visible = v == web; if (web != null) web.BringToFront(); }
 	void UpdateTabTitle(CoreWebView2 cw) { int i = tabViews.FindIndex(v => v.CoreWebView2 == cw); if (i >= 0 && i < tabs.TabPages.Count) { string t = cw.DocumentTitle; tabs.TabPages[i].Text = homeTabs.Contains(cw) ? "خانه" : string.IsNullOrEmpty(t) ? "تب" : (t.Length > 24 ? t.Substring(0, 24) + "…" : t); } }
 	void CloseTab(int i) { if (i < 0 || tabViews.Count <= 1) return; var v = tabViews[i]; if (v.CoreWebView2 != null) { pendingHome.Remove(v.CoreWebView2); homeTabs.Remove(v.CoreWebView2); } tabViews.RemoveAt(i); tabs.TabPages.RemoveAt(i); try { v.Dispose(); } catch { } web = tabViews[Math.Min(i, tabViews.Count - 1)]; tabs.SelectedIndex = tabViews.IndexOf(web); ShowActive(); }
-	async Task NewTabAsync(string url)
-	{ if (browserEnv == null || closing) return; var v = new WebView2 { Bounds = new Rectangle(0, 104, ClientSize.Width, ClientSize.Height - 104), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, RightToLeft = RightToLeft.No };
+	async Task<CoreWebView2> NewTabAsync(string url, bool popup = false)
+	{ if (browserEnv == null || closing) return null; var v = new WebView2 { Bounds = new Rectangle(0, 104, ClientSize.Width, ClientSize.Height - 104), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right, RightToLeft = RightToLeft.No };
 	  Controls.Add(v); tabViews.Add(v); tabs.TabPages.Add(url == null ? "خانه" : "تب تازه"); await v.EnsureCoreWebView2Async(browserEnv); var cw = v.CoreWebView2;
 	  cw.Settings.UserAgent = fp.UserAgent; cw.Settings.AreDevToolsEnabled = false; cw.Settings.IsStatusBarEnabled = false; cw.Settings.IsPasswordAutosaveEnabled = true; cw.Settings.IsGeneralAutofillEnabled = true;
 	  try { await cw.AddScriptToExecuteOnDocumentCreatedAsync(BrowserPlan.NavigatorScript(fp)); } catch { }
@@ -685,6 +691,6 @@ internal sealed class BrowserWindowForm : Form
 	  cw.SourceChanged += (s, e) => OnSourceChanged(cw);
 	  cw.NavigationCompleted += (s, e) => OnNavigationCompleted(cw, e.IsSuccess);
 	  web = v;
-	  if (url == null || !BrowserPlan.JudgeNavigation(true, url).Allowed) ShowHome(cw); else cw.Navigate(url);
-	  tabs.SelectedIndex = tabViews.Count - 1; ShowActive(); }
+	  if (!popup) { if (url == null || !BrowserPlan.JudgeNavigation(true, url).Allowed) ShowHome(cw); else cw.Navigate(url); }
+	  tabs.SelectedIndex = tabViews.Count - 1; ShowActive(); return cw; }
 }

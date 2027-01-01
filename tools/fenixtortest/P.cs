@@ -727,7 +727,7 @@ namespace Rah
 				GhostPlan.ApiUplinkFor("reality-direct", 10886) == 10886 && GhostPlan.ApiUplinkFor("auto", 10886) == 10886 && GhostPlan.ApiUplinkFor(null, 10886) == 10886
 				&& GhostPlan.ApiUplinkFor("reality-direct", 0) == 0 && GhostPlan.TunnelUplinkFor("auto", 0) == 0
 				&& !GhostPlan.KeepUplinkAfterBuild("reality-direct") && GhostPlan.KeepUplinkAfterBuild("auto") && GhostPlan.KeepUplinkAfterBuild("reality")
-				&& GhostPlan.TransportOptions.First(o => o.Id == "reality-direct").Desc.Contains("API از واسط"));
+				&& GhostPlan.TransportOptions.First(o => o.Id == "reality-direct").Desc.Contains("API از واسط") && !GhostPlan.TransportOptions.Any(o => o.Id == "reality") && GhostPlan.NormalizeTransport("reality") == "auto");
 			{
 				var fresh3 = GhostPlan.ParseServers(gserversJson);
 				Ok("ghost cached server list: fresh wins, cache only when fresh is empty, junk = empty",
@@ -1473,7 +1473,8 @@ namespace Rah
 				Ok("veil pick options: auto, countries, named servers (CDN marked); known-cache round trip",
 					vopts[0].Id == "" && vopts.Any(o => o.Id == "CC:NL") && vopts.Any(o => o.Id == "SRV:NL CDN 1" && o.Title.Contains("CDN"))
 					&& VeilPlan.ParseKnown(vs.Select(VeilPlan.KnownLine)).Select(s => s.Name).SequenceEqual(vs.Select(s => s.Name)));
-				var vq = VeilPlan.ParseUserinfo("upload=1073741824; download=4294967296; total=10737418240; expire=1893456000");
+				Ok("veilora sub host capture", VeilPlan.IsSubscriptionUrl("https://sub.veilora.net/abc123token") && VeilPlan.IsSubscriptionUrl("https://my.veilora.net/sub/abc123") && !VeilPlan.IsSubscriptionUrl("https://evil.example/sub/abc123") && !VeilPlan.IsSubscriptionUrl("https://user@sub.veilora.net/abc123"));
+			var vq = VeilPlan.ParseUserinfo("upload=1073741824; download=4294967296; total=10737418240; expire=1893456000");
 				Ok("veil quota: subscription-userinfo used/total/expire + Ghost-style text; gone when used up or expired",
 					vq != null && vq.Used == 5368709120L && vq.Total == 10737418240L && vq.Expire == 1893456000
 					&& (VeilPlan.QuotaText(vq, 0) ?? "").Contains("5 از 10") && (VeilPlan.QuotaText(vq, 0) ?? "").Contains("2030-01-01")

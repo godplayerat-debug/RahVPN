@@ -1429,7 +1429,7 @@ namespace Rah { static class P {
 				string eng = ReadSrc(root, "src/app/Rah/Engines.cs");
 				int iStart = eng.IndexOf("StartTun = async (c, t) =>"), iAfter = eng.IndexOf("AfterTunUp = async (c, t) =>"), iWait = eng.IndexOf("Task.WhenAny(beforeTask, Task.Delay(3000, t))");
 				Ok("app wiring: the real-IP wait sits in AfterTunUp, not in StartTun", iStart > 0 && iAfter > iStart && iWait > iAfter, $"{iStart} {iAfter} {iWait}");
-				Ok("app wiring: the race judge gets the 0.11.9 direct-psiphon margin from the mode and the Direct exit choice", eng.Contains("new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch, Methods.AutoStylePick), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch, Methods.AutoStylePick), mode == Mode.Auto && AutoStyle.TrulyBest(Methods.AutoStylePick))"));
+				Ok("app wiring: the race judge gets the 0.11.9 direct-psiphon margin from the mode and the Direct exit choice", eng.Contains("new RaceJudge(RaceJudge.PrefersForeign(mode, Methods.DirectBranch, Methods.AutoStylePick), budget, RaceJudge.PsiphonHandicap(mode, Methods.DirectBranch, Methods.AutoStylePick), false)"));
 				Ok("app wiring: TUN-up polled every 150 ms (was 500 ms)", eng.Contains("await Task.Delay(150, ct);") && !eng.Contains("for (int i = 0; i < 40 && !TunUp(); i++)"));
 			}
 			else Ok("repo root found for wiring checks", false);

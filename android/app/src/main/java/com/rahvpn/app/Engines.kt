@@ -161,7 +161,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     /** پوشهٔ دادهٔ Psiphon (ممکن است با روش هم‌خانواده شریک باشد: Plan.psiphonDirKey). */
     private val psiphonDir = File(ctx.filesDir, "id/${Plan.psiphonDirKey(name)}/psiphon").apply { mkdirs() }.path
     private val logs = File(ctx.filesDir, "logs").apply { mkdirs() }
-    private val argv: List<String>?
+    private var argv: List<String>?
     private val helperArgv: List<String>?
     private val warps: List<Candidate>?
     /** Hybrid: موتور بالادست بخش «اتصال مستقیم» (NAT64 یا Psiphon)؛ null = مستقیم واقعی. */
@@ -202,7 +202,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     init {
         val id = idDir
         val aetherTail = { bind: Int, v6Flag: String, quick: String ->
-            listOf("--bind", "127.0.0.1:$bind", "--scan", "turbo", v6Flag, quick, "--fragment", "--config", "$id/aether.toml", "--masque-config", "$id/aether-masque.toml")
+            listOf("--bind", "127.0.0.1:$bind", "--scan", "turbo", v6Flag, quick) + (if (StabilityPlan.fragmentFor(App.stabilityObf(ctx))) listOf("--fragment") else emptyList()) + listOf("--config", "$id/aether.toml", "--masque-config", "$id/aether-masque.toml")
         }
         when (spec.kind) {
             Spec.Kind.Aether -> {
@@ -303,10 +303,20 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     fun run(): Boolean {
         // تأخیر موجی مسابقهٔ خودکار/خارجی برای همهٔ موتورها (aether/rah/xray) یک‌جا اعمال می‌شود
         if (spec.delay > 0) { stage = "در صف (موج بعد)"; sleepUnlessCancelled(spec.delay * 1000L); if (cancelled) return false }
-        return when (spec.kind) {
+        val ok = when (spec.kind) {
             Spec.Kind.Tor -> runTor(); Spec.Kind.Fenix -> runFenix(); Spec.Kind.Ghost -> runGhost(); Spec.Kind.Wg -> runWg(); Spec.Kind.Veilora -> runVeilora(); Spec.Kind.SmartAi -> runSmartAi(); Spec.Kind.VpnGate -> runVpnGate()
             else -> if (outline) runRah() else runAether()
         }
+        if (ok || cancelled || outline || spec.kind != Spec.Kind.Aether || !App.stabilityRetry(ctx)) return ok
+        for (prof in StabilityPlan.retryOrder(App.stabilityObf(ctx), true).drop(1)) {
+            if (cancelled) break
+            stage = "تلاش با پنهان‌کردن " + StabilityPlan.obf(prof).title
+            killTree()
+            val base = argv!!.filter { it != "--fragment" }
+            argv = if (StabilityPlan.fragmentFor(prof)) base.flatMap { if (it == "--config") listOf("--fragment", it) else listOf(it) } else base
+            if (runAether()) return true
+        }
+        return false
     }
 
     /** Tor: TorRunner پل‌ها را از تنظیمات می‌خواند و SOCKS را روی TorPlan.PORT (10880) می‌دهد؛ trace سالم = برنده. */
@@ -430,7 +440,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
             if (source == WgConfigPlan.Source.Free) {
                 iranExitAllowed = FreeConfigPlan.listId(
                     try { App.prefs(ctx).getString(FreeConfigPlan.KEY_LIST, "") } catch (_: Exception) { "" }) == "iran"
-                val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it }, countryOverride)
+                val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it }, countryOverride, budgetSec = if (name.startsWith("browser-")) 90 else 0)
                 if (cancelled) return false
                 if (ranked != null) {
                     notice = FreeConfigNet.lastTitle
@@ -496,7 +506,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
         val t0 = System.currentTimeMillis()
         try {
             val ranked = FreeConfigNet.pick(ctx, { cancelled }, { stage = it },
-                countryOverride = spec.region, smartAi = true, priority = App.smartAiPriority(ctx))
+                countryOverride = spec.region, smartAi = true, priority = App.smartAiPriority(ctx), budgetSec = if (name.startsWith("browser-")) 90 else 0)
             if (cancelled) return false
             if (ranked.isNullOrEmpty()) {
                 why = FreeConfigNet.lastError ?: Err.note(Err.FreeNoList, "کانفیگ رایگان هوشمند: کانفیگ تمیزی پیدا نشد")
