@@ -843,7 +843,7 @@ namespace Rah
 			Ok("ui: «خودکار» first in the list", mf.Contains("new[] { new Opt(\"\", FreeConfig.Title(\"\"),"));
 			Ok("ui: connecting text", ui.Contains("Mode.Free => \"کانفیگ رایگان:") && ui.Contains("Mode.SmartAi => \"کانفیگ رایگان هوشمند:"));
 			Ok("ui: chip + planet + mode name «کانفیگ رایگان هوشمند» (14), Veilora enabled, indices unshifted",
-				mf.Contains("(\"کانفیگ رایگان هوشمند\", 14)") && mf.Contains("\"کانفیگ رایگان هوشمند\", \"VPN Gate\" };")
+				mf.Contains("(\"کانفیگ رایگان هوشمند\", 14)") && mf.Contains("\"کانفیگ رایگان هوشمند\", \"VPN Gate\", \"TunnelBear\" };")
 				&& mf.Contains("static readonly string[] ModeNames = AllModeNames;")
 				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(14, \"کانفیگ رایگان هوشمند\")"));
 			Ok("engine: SmartAi manual candidate + Auto/Foreign extra, own ports",

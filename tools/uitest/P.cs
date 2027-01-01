@@ -89,13 +89,13 @@ static class UiTest
 				&& (int)Mode.Fenix == 9 && (int)Mode.Ghostunnel == 10 && (int)Mode.Windscribe == 11 && (int)Mode.Proton == 12 && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14
 				&& Enum.GetValues(typeof(Mode)).Length == 17 && SavedMode.Marker == "modes=2");
 			Ok("old settings.txt (no marker): Outline 5 → Auto, everything after shifts down one",
-				SavedMode.Migrate(0, false) == 0 && SavedMode.Migrate(4, false) == 4 && SavedMode.Migrate(5, false) == 0
+				SavedMode.Migrate(0, false) == 0 && SavedMode.Migrate(4, false) == 4 && SavedMode.Migrate(5, false) == (int)Mode.Foreign
 				&& SavedMode.Migrate(6, false) == (int)Mode.Direct && SavedMode.Migrate(7, false) == (int)Mode.Hybrid
 				&& SavedMode.Migrate(8, false) == (int)Mode.Free && SavedMode.Migrate(13, false) == (int)Mode.Proton);
-			Ok("old settings.txt: out-of-range → Auto", SavedMode.Migrate(-1, false) == 0 && SavedMode.Migrate(14, false) == 0);
+			Ok("old settings.txt: out-of-range → Foreign", SavedMode.Migrate(-1, false) == (int)Mode.Foreign && SavedMode.Migrate(14, false) == (int)Mode.Foreign);
 			Ok("current settings.txt (modes=2): index kept as-is (SmartAi 14 kept), 15 out of range → Auto; saved Veilora (13, deferred) → Auto",
 				SavedMode.Migrate(5, true) == (int)Mode.Direct && SavedMode.Migrate(12, true) == (int)Mode.Proton && SavedMode.Migrate(13, true) == (int)Mode.Veilora
-				&& SavedMode.Migrate(14, true) == (int)Mode.SmartAi && SavedMode.Migrate(15, true) == (int)Mode.VpnGate && SavedMode.Migrate(-1, true) == 0 && VeiloraFeature.Enabled);
+				&& SavedMode.Migrate(14, true) == (int)Mode.SmartAi && SavedMode.Migrate(15, true) == (int)Mode.VpnGate && SavedMode.Migrate(-1, true) == (int)Mode.Foreign && SavedMode.Migrate(16, true) == (int)Mode.TunnelBear && VeiloraFeature.Enabled);
 			Methods.Apply(new[] { "direct.branch=psiphon", "defaults=13" });
 			bool resave = Methods.Apply(new[] { "outline.branch=nat64", "outline.tls=split:1", "outline.dns=auto", "outline.ss=ss://x", "outline.region=DE", "cf.outline=on", "cf.wireguard=on", "cf.direct=on", "defaults=13" });
 			Ok("legacy outline.* / cf.* keys ignored, dropped on save, resave asked; Direct choice kept",
