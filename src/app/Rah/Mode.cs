@@ -14,7 +14,7 @@ internal enum Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Direct, Hybrid, 
 /// <see cref="Enabled"/> is false the method is hidden everywhere (planets, chips, mode list, settings
 /// drawer) and cannot connect (gate closed, no candidate, saved Veilora mode falls back to Auto).
 /// Re-enable by flipping this one flag (Android: VeiloraFeature.ENABLED in Plan.kt).</summary>
-internal static class VeiloraFeature { internal const bool Enabled = false; }
+internal static class VeiloraFeature { internal const bool Enabled = true; } // owner 2027-01-01: Veilora enabled as a supported method
 
 internal static class SavedMode
 {

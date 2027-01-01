@@ -141,7 +141,8 @@ internal static class BrowserPlan
 		new("proton", "Proton VPN", true),
 		new("free", "کانفیگ رایگان", false),
 		new("smartai", "کانفیگ رایگان هوشمند", false),
-		new("vpngate", "VPN Gate", false), // volunteer relays; warning shown in its settings // clean-IP free configs for AI; no account
+		new("vpngate", "VPN Gate", false),
+		new("veilora", "Veilora", false), // volunteer relays; warning shown in its settings // clean-IP free configs for AI; no account
 	};
 
 	/// <summary>Why a method id can never be locked (Iran/direct exit, split routing, or not one fixed method).</summary>

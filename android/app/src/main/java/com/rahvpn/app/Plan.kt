@@ -12,7 +12,7 @@ enum class Mode { Auto, Foreign, WireGuard, Masque, Psiphon, Gool, Direct, Hybri
  * (gate closed, no spec in direct or Auto/Foreign race, saved Veilora mode falls back to Auto).
  * Re-enable by flipping this one flag (Windows: VeiloraFeature.Enabled in Mode.cs).
  */
-object VeiloraFeature { const val ENABLED = false }
+object VeiloraFeature { const val ENABLED = true } // owner 2027-01-01: Veilora enabled
 
 /** یک گزینهٔ قابل انتخاب: شناسهٔ ثابت (برای موتور و تنظیمات)، عنوان فارسی و توضیح یک‌خطی (هم‌منطق Methods.cs). */
 class Opt(val id: String, val title: String, val desc: String)
@@ -121,9 +121,9 @@ data class Spec(val kind: Kind, val name: String, val args: String, val port: In
     val nat64 get() = kind == Kind.Rah && !psiphon && !pure && !freeBranch && !ghostBranch || kind == Kind.Aether && name.contains("nat64")
     /** خروجی غیرایرانی؟ (ویندوز: Psiphon || Nat64؛ روش‌های بدون سرور همیشه؛ gool/mim «WARP روی WARP» خروجی ایران دارند؛ روش‌های ۰٫۱۳ همه خروجی خارجی‌اند) */
     val foreign get() = when (kind) { Kind.Aether -> psiphon || nat64; Kind.Rah -> !pure; Kind.Hybrid -> false
-        Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora, Kind.SmartAi -> true }
+        Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora, Kind.SmartAi, Kind.VpnGate -> true }
     /** روش ۰٫۱۳ با موتور xray/tor (نه aether/rah-outline). */
-    val ported get() = kind == Kind.Tor || kind == Kind.Fenix || kind == Kind.Ghost || kind == Kind.Wg || kind == Kind.Veilora || kind == Kind.SmartAi
+    val ported get() = kind == Kind.Tor || kind == Kind.Fenix || kind == Kind.Ghost || kind == Kind.Wg || kind == Kind.Veilora || kind == Kind.SmartAi || kind == Kind.VpnGate
     /**
      * حکم تأیید TUN اندروید. روش‌های ۰٫۱۳ (Tor/Fenix/Ghost/Wg) خروجی چرخان دارند:
      * IP trace تونل با IP برندهٔ مسابقه یکی نیست (تست میدانی 37767bc: Tor خروجی T1/TXL

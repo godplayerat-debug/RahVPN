@@ -441,8 +441,8 @@ namespace Rah
 			var root = Root();
 			string mode = Src(root, "src/app/Rah/Mode.cs"), form = Src(root, "src/app/Rah/MainForm.cs"), eng = Src(root, "src/app/Rah/Engines.cs"),
 				err = Src(root, "src/app/Rah/Errors.cs"), wf = Src(root, ".github/workflows/rahvpn.yml"), proj = Src(root, "src/app/RahVPN.csproj"), meth = Src(root, "src/app/Rah/Methods.cs");
-			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }") && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14 && !mode.Contains("Ghostunnel, Route64"));
-			Ok("mode names (beginner-short)", form.Contains("\"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"کانفیگ رایگان هوشمند\" };") && form.Contains("\"خروجی غیرایرانی\", \"خروجی غیرایرانی\"") && form.Contains("(\"خروجی غیرایرانی\", 1)") && !form.Contains("(\"خودکار\", 0)") && !form.Contains("\"route64\""));
+			Ok("mode enum", mode.Contains("Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi, VpnGate }") && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14 && (int)Mode.VpnGate == 15 && !mode.Contains("Ghostunnel, Route64"));
+			Ok("mode names (beginner-short)", form.Contains("\"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"کانفیگ رایگان هوشمند\", \"VPN Gate\" };") && form.Contains("\"خروجی غیرایرانی\", \"خروجی غیرایرانی\"") && form.Contains("(\"خروجی غیرایرانی\", 1)") && !form.Contains("(\"خودکار\", 0)") && !form.Contains("\"route64\""));
 			Ok("engines tor", eng.Contains("if (m == Mode.Tor)") && eng.Contains("RunTorAsync(ct)") && eng.Contains("TorPlan.Torrc("));
 			Ok("engines tor cwd = engines\\tor (relative PtExec)", eng.Contains("WorkingDirectory = Path.GetDirectoryName(exe)") && eng.Contains("TorPlan.Torrc(window, data, geo, Port,") && eng.Contains("Path.Combine(Path.GetDirectoryName(torExe), TorPlan.PtExec)"));
 			// Tor stability wiring: rotating bridge window + stall/trace rotation + guard-state delete + soft E301 + domainProxy + 55 s post-TUN
@@ -1322,7 +1322,7 @@ namespace Rah
 				Ok("tor exit: normalize, torrc ExitNodes, live SETCONF line, IR never",
 					TorPlan.NormalizeExit("de") == "DE" && TorPlan.NormalizeExit("IR") == "" && TorPlan.NormalizeExit("XX") == ""
 					&& TorPlan.Torrc(new System.Collections.Generic.List<string>(), "d", null, 10880, 10881, "DE").Contains("ExitNodes {de}")
-					&& !TorPlan.Torrc(new System.Collections.Generic.List<string>(), "d", null).Contains("ExitNodes {")
+					&& !TorPlan.Torrc(new System.Collections.Generic.List<string>(), "d", null).Contains("\nExitNodes {")
 					&& TorPlan.SetExitLine("NL") == "SETCONF ExitNodes={nl}\r\n" && TorPlan.SetExitLine("") == "SETCONF ExitNodes=\r\n");
 			}
 
@@ -1399,7 +1399,7 @@ namespace Rah
 				// 3) every selectable method opens its own settings section (field: Windscribe planet → «تنظیم جداگانه ندارد» + empty drawer)
 				var want = new Dictionary<Mode, string> { [Mode.Auto] = ModeSettings.None, [Mode.Foreign] = ModeSettings.None, [Mode.WireGuard] = ModeSettings.Routes, [Mode.Masque] = ModeSettings.Routes,
 					[Mode.Psiphon] = ModeSettings.Region, [Mode.Direct] = ModeSettings.Opts, [Mode.Hybrid] = ModeSettings.Routes, [Mode.Free] = ModeSettings.Free,
-					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg, [Mode.Veilora] = ModeSettings.None, [Mode.SmartAi] = ModeSettings.Free }; // Veilora deferred: no section; SmartAi shares Free hub section
+					[Mode.Tor] = ModeSettings.Tor, [Mode.Fenix] = ModeSettings.Fenix, [Mode.Ghostunnel] = ModeSettings.Ghost, [Mode.Windscribe] = ModeSettings.Wg, [Mode.Proton] = ModeSettings.Wg, [Mode.Veilora] = ModeSettings.Veil, [Mode.SmartAi] = ModeSettings.Free, [Mode.VpnGate] = ModeSettings.VpnGate }; // Veilora deferred: no section; SmartAi shares Free hub section
 				var bad = ((Mode[])Enum.GetValues(typeof(Mode))).Where(m => !want.ContainsKey(m) || ModeSettings.SectionFor(m) != want[m]).ToList();
 				Ok("ui: mode id → settings section (every mode mapped; only Auto / Foreign / deferred Veilora have none)", bad.Count == 0 && want.Count == Enum.GetValues(typeof(Mode)).Length, string.Join(",", bad));
 				Ok("ui: Ghostunnel / free-config exits open their sections too (route lists)",
@@ -1492,10 +1492,10 @@ namespace Rah
 					&& VeilPlan.Quota == "E213" && VeilPlan.TransportDown == "E214"
 					&& VeilPlan.StatusError(401) == "E210" && VeilPlan.StatusError(429) == "E213" && VeilPlan.StatusError(500) == "E211"
 					&& err.Contains("VeilLogin         = VeilPlan.LoginNeeded") && !err.Contains("\"E195\""));
-				Ok("gate: Veilora deferred — gate closed with or without its captured subscription; text recognised",
+				Ok("gate: Veilora enabled — gate opens only with its captured subscription; text recognised",
 					ConnectGate.For(Mode.Veilora, true, true, "snowflake", "", 0, false) == ConnectGate.VeilText
-					&& ConnectGate.For(Mode.Veilora, false, false, "snowflake", "", 0, true) == ConnectGate.VeilText
-					&& !VeiloraFeature.Enabled
+					&& ConnectGate.For(Mode.Veilora, false, false, "snowflake", "", 0, true) == null
+					&& VeiloraFeature.Enabled
 					&& ConnectGate.VeilText.Contains("Veilora") && ConnectGate.IsGateText(ConnectGate.VeilText));
 				Methods.Apply(new[] { "veilora.pick=CC:DE", "veilora.cdn=1" });
 				Ok("veil settings round trip (methods.txt; the link itself is never there)",

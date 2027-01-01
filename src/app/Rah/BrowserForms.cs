@@ -85,12 +85,6 @@ internal sealed class BrowsersForm : Form
 		status.Bounds = new Rectangle(16, 370, 528, 64); status.AutoSize = false;
 		status.ForeColor = Theme.Amber; status.Font = Theme.F(9.5f);
 		Controls.Add(status);
-		placeholder.Bounds = new Rectangle(12, 110, 1076, 300); placeholder.AutoSize = false;
-		placeholder.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-		placeholder.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-		placeholder.ForeColor = Theme.Fg; placeholder.Font = Theme.F(14f, FontStyle.Bold);
-		placeholder.Text = "در حال بالا آمدن روش این مرورگر…\nتا خروجی ثابت نشود هیچ صفحه‌ای باز نمی‌شود.";
-		Controls.Add(placeholder);
 		var notes = new Label
 		{
 			Text = string.Join("\n", BrowserPlan.UnprovenNotes.Select(n => "• " + n)),
@@ -258,6 +252,12 @@ internal sealed class BrowserWindowForm : Form
 		status.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 		status.ForeColor = Theme.Amber; status.Font = Theme.F(9.5f);
 		Controls.Add(status);
+		placeholder.Bounds = new Rectangle(12, 110, 1076, 300); placeholder.AutoSize = false;
+		placeholder.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+		placeholder.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
+		placeholder.ForeColor = Theme.Fg; placeholder.Font = Theme.F(14f, FontStyle.Bold);
+		placeholder.Text = "در حال بالا آمدن روش این مرورگر…\nتا خروجی ثابت نشود هیچ صفحه‌ای باز نمی‌شود.";
+		Controls.Add(placeholder); placeholder.BringToFront();
 		backBtn.Click += (s, e) => { if (healthy && web?.CoreWebView2?.CanGoBack == true) { ArmPendingHome(web.CoreWebView2); web.CoreWebView2.GoBack(); } };
 		fwdBtn.Click += (s, e) => { if (healthy && web?.CoreWebView2?.CanGoForward == true) { ArmPendingHome(web.CoreWebView2); web.CoreWebView2.GoForward(); } };
 		reloadBtn.Click += (s, e) => { if (!healthy || web?.CoreWebView2 == null) return; if (homeTabs.Contains(web.CoreWebView2)) ShowHome(web.CoreWebView2); else web.CoreWebView2.Reload(); };

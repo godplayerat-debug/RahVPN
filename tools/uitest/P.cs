@@ -87,15 +87,15 @@ static class UiTest
 		{
 			Ok("mode numbering: Direct = 5 … Proton = 12, Veilora = 13, SmartAi = 14, 15 modes", (int)Mode.Direct == 5 && (int)Mode.Hybrid == 6 && (int)Mode.Free == 7 && (int)Mode.Tor == 8
 				&& (int)Mode.Fenix == 9 && (int)Mode.Ghostunnel == 10 && (int)Mode.Windscribe == 11 && (int)Mode.Proton == 12 && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14
-				&& Enum.GetValues(typeof(Mode)).Length == 15 && SavedMode.Marker == "modes=2");
+				&& Enum.GetValues(typeof(Mode)).Length == 16 && SavedMode.Marker == "modes=2");
 			Ok("old settings.txt (no marker): Outline 5 → Auto, everything after shifts down one",
 				SavedMode.Migrate(0, false) == 0 && SavedMode.Migrate(4, false) == 4 && SavedMode.Migrate(5, false) == 0
 				&& SavedMode.Migrate(6, false) == (int)Mode.Direct && SavedMode.Migrate(7, false) == (int)Mode.Hybrid
 				&& SavedMode.Migrate(8, false) == (int)Mode.Free && SavedMode.Migrate(13, false) == (int)Mode.Proton);
 			Ok("old settings.txt: out-of-range → Auto", SavedMode.Migrate(-1, false) == 0 && SavedMode.Migrate(14, false) == 0);
 			Ok("current settings.txt (modes=2): index kept as-is (SmartAi 14 kept), 15 out of range → Auto; saved Veilora (13, deferred) → Auto",
-				SavedMode.Migrate(5, true) == (int)Mode.Direct && SavedMode.Migrate(12, true) == (int)Mode.Proton && SavedMode.Migrate(13, true) == 0
-				&& SavedMode.Migrate(14, true) == (int)Mode.SmartAi && SavedMode.Migrate(15, true) == 0 && SavedMode.Migrate(-1, true) == 0 && !VeiloraFeature.Enabled);
+				SavedMode.Migrate(5, true) == (int)Mode.Direct && SavedMode.Migrate(12, true) == (int)Mode.Proton && SavedMode.Migrate(13, true) == (int)Mode.Veilora
+				&& SavedMode.Migrate(14, true) == (int)Mode.SmartAi && SavedMode.Migrate(15, true) == (int)Mode.VpnGate && SavedMode.Migrate(-1, true) == 0 && VeiloraFeature.Enabled);
 			Methods.Apply(new[] { "direct.branch=psiphon", "defaults=13" });
 			bool resave = Methods.Apply(new[] { "outline.branch=nat64", "outline.tls=split:1", "outline.dns=auto", "outline.ss=ss://x", "outline.region=DE", "cf.outline=on", "cf.wireguard=on", "cf.direct=on", "defaults=13" });
 			Ok("legacy outline.* / cf.* keys ignored, dropped on save, resave asked; Direct choice kept",
@@ -210,9 +210,9 @@ static class UiTest
 			Ok("orbit: numbers left-to-right, Persian right-to-left", !OrbitMath.Rtl("84.2 Mb/s") && !OrbitMath.Rtl("23 ms") && OrbitMath.Rtl("آلمان") && OrbitMath.Rtl("VPN فایرفاکس"));
 			var modes = OrbitMath.Planets.Select(x => x.Mode).OrderBy(x => x).ToArray();
 			// Veilora deferred: every method except Veilora (13) has a planet, none twice, no Veilora planet/label
-			Ok("orbit: one planet for every visible method (Veilora hidden), none twice",
-				modes.SequenceEqual(Enumerable.Range(0, Enum.GetValues(typeof(Mode)).Length).Where(x => x != (int)Mode.Veilora && x != (int)Mode.Auto)) && OrbitMath.PlanetScale((int)Mode.WireGuard) > 1f && OrbitMath.PlanetScale((int)Mode.Ghostunnel) < 1f
-				&& OrbitMath.Planets.All(x => x.Label != "Veilora") && OrbitMath.AllPlanets.Any(x => x.Mode == (int)Mode.Veilora));
+			Ok("orbit: one planet for every visible method (Veilora enabled), none twice",
+				modes.SequenceEqual(Enumerable.Range(0, Enum.GetValues(typeof(Mode)).Length).Where(x => x != (int)Mode.Auto)) && OrbitMath.PlanetScale((int)Mode.WireGuard) > 1f && OrbitMath.PlanetScale((int)Mode.Ghostunnel) < 1f
+				&& OrbitMath.Planets.Any(x => x.Label == "Veilora"));
 			var orb = OrbitMath.Orbit(new Size(1920, 1080)); var top = OrbitMath.Planet(orb, 0, 12, 0);
 			Ok("orbit: first planet starts at the top centre", Math.Abs(top.X - 960) < 0.5 && Math.Abs(top.Y - orb.Y) < 0.5);
 			Ok("orbit: paused on hover, one turn in 60 s", OrbitMath.Advance(1.0, 5000, true) == 1.0 && Math.Abs(OrbitMath.Advance(0, 60000, false)) < 1e-9 && OrbitMath.Advance(0, 15000, false) > 1.5);

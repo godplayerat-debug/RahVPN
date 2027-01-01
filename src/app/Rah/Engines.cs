@@ -499,6 +499,7 @@ internal sealed class Candidate : IDisposable
 		Foreign = true;
 		if (kind == Mode.Tor) { Tor = true; Name = name; Port = port; exe = Path.Combine("tor", "tor.exe"); }
 		else if (kind == Mode.VpnGate) { VpnGate = true; Name = name; Port = port; exe = "sing-box.exe"; }
+		else if (kind == Mode.Veilora) { Veil = true; Name = name; Port = port; exe = "xray.exe"; }
 		else if (WgConfig.Source.For(kind) is WgConfig.Source ws) { Wg = ws; Name = name; Port = port; exe = "xray.exe"; }
 		else { Fenix = true; Name = name; Port = port; exe = "xray.exe"; }
 	}
@@ -527,7 +528,8 @@ internal sealed class Candidate : IDisposable
 			case "proton": c = new Candidate(Mode.Proton, port, n + "-proton"); break;
 			case "free": c = new Candidate(true, n + "-free", port); break;
 			case "smartai": c = new Candidate(true, n + "-smartai", port, 0, smartAi: true); break;
-			case "vpngate": c = new Candidate(Mode.VpnGate, port, n + "-vpngate"); break; // «کانفیگ رایگان هوشمند» identity
+			case "vpngate": c = new Candidate(Mode.VpnGate, port, n + "-vpngate"); break;
+			case "veilora": c = new Candidate(Mode.Veilora, port, n + "-veilora"); break; // «کانفیگ رایگان هوشمند» identity
 			default: return null;
 		}
 		c.CountryOverride = profile.Country ?? "";

@@ -252,7 +252,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
                 argv = null
             }
             // روش‌های ۰٫۱۳ پروسهٔ aether/rah-outline ندارند؛ موتورشان در run* ساخته می‌شود (xray یا tor)
-            Spec.Kind.Tor, Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg, Spec.Kind.Veilora, Spec.Kind.SmartAi -> {
+            Spec.Kind.Tor, Spec.Kind.Fenix, Spec.Kind.Ghost, Spec.Kind.Wg, Spec.Kind.Veilora, Spec.Kind.SmartAi, Spec.Kind.VpnGate -> {
                 argv = null; helperArgv = null; warps = null; upstream = null
             }
         }
@@ -284,6 +284,7 @@ class Candidate(private val ctx: Context, val spec: Spec, private val v6: Boolea
     val engineAlive: Boolean get() = when (spec.kind) {
         Spec.Kind.Tor -> tor?.proc?.exited == false
         Spec.Kind.Fenix, Spec.Kind.Wg, Spec.Kind.Veilora, Spec.Kind.SmartAi -> xray?.proc?.exited == false
+        Spec.Kind.VpnGate -> singBox?.proc?.exited == false
         Spec.Kind.Ghost -> xray?.proc?.exited == false && (chainUp?.engineAlive ?: true)
         else -> if (outline) helper?.exited == false && (!psiphon || proc?.exited == false) && (upstream?.engineAlive ?: true) else proc?.exited == false
     }
