@@ -48,5 +48,7 @@ dependencies {
     // «مرورگرها»: ProxyController (per-process WebView proxy) + document-start scripts; feature-checked at
     // runtime, the browser refuses to open when the device WebView lacks them (fail-closed).
     implementation("androidx.webkit:webkit:1.12.1")
+    // Proton in-app SRP login: bcrypt password hash
+    implementation("org.mindrot:jbcrypt:0.4")
     testImplementation("junit:junit:4.13.2")
 }

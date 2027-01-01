@@ -42,7 +42,7 @@ internal static class WgForms
 	/// <summary>The user's own browser on the generator page (WebView2 missing / Google-Apple sign-in): a download there cannot be captured automatically.</summary>
 	internal static void OpenInBrowser(WgConfig.Source s, bool signup = false)
 	{
-		try { Process.Start(new ProcessStartInfo(signup ? WgConfig.WindscribeFree.SignupUrl : s.GeneratorUrl) { UseShellExecute = true }); } catch { }
+		try { Process.Start(new ProcessStartInfo(signup ? (s == WgConfig.Source.Proton ? ProtonPlan.SignupUrl : WgConfig.WindscribeFree.SignupUrl) : s.GeneratorUrl) { UseShellExecute = true }); } catch { }
 	}
 
 }
@@ -64,9 +64,9 @@ internal sealed class WgSiteForm : Form
 			old.Activate(); Shown += (o, e) => Close(); return;
 		}
 		open[s.Id + (signup ? ":signup" : "")] = this;
-		Text = signup ? "ساخت حساب رایگان Windscribe" : "سایت " + s.Title + " — گرفتن کانفیگ"; ClientSize = new Size(1100, 780); StartPosition = FormStartPosition.CenterScreen;
+		Text = signup ? "ساخت حساب رایگان " + s.Title : "سایت " + s.Title + " — گرفتن کانفیگ"; ClientSize = new Size(1100, 780); StartPosition = FormStartPosition.CenterScreen;
 		RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; BackColor = Theme.Bg; ForeColor = Theme.Fg; Font = Theme.F(9.5f); Icon = (Owner ?? Form.ActiveForm)?.Icon;
-		var steps = new Label { Text = signup ? WgConfig.WindscribeFree.SignupSteps : WgConfig.SiteSteps(s), Dock = DockStyle.Top, Height = 112, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(9.5f) };
+		var steps = new Label { Text = signup ? (s == WgConfig.Source.Proton ? ProtonPlan.SignupSteps : WgConfig.WindscribeFree.SignupSteps) : WgConfig.SiteSteps(s), Dock = DockStyle.Top, Height = 112, Padding = new Padding(12, 8, 12, 4), Font = Theme.F(9.5f) };
 		status = new Label { Dock = DockStyle.Fill, Padding = new Padding(12, 6, 12, 4), Font = Theme.F(9.5f, FontStyle.Bold), ForeColor = Theme.Dim, Text = signup ? "در حال باز کردن صفحهٔ ساخت حساب…" : "در حال باز کردن سایت…" };
 		var ext = new Button { Text = "باز کردن در مرورگر", Dock = DockStyle.Right, Width = 150, FlatStyle = FlatStyle.Flat, Font = Theme.F(9.5f, FontStyle.Bold), BackColor = Theme.Surface, ForeColor = Theme.Fg };
 		ext.FlatAppearance.BorderColor = Theme.Line;
@@ -125,7 +125,7 @@ internal sealed class WgSiteForm : Form
 			cw.DownloadStarting += OnDownload;
 			cw.WebMessageReceived += OnWebMessage;
 			await cw.AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs);
-			if (signup) cw.Navigate(WgConfig.WindscribeFree.SignupUrl); else cw.Navigate(src.GeneratorUrl);
+			if (signup) cw.Navigate(src == WgConfig.Source.Proton ? ProtonPlan.SignupUrl : WgConfig.WindscribeFree.SignupUrl); else cw.Navigate(src.GeneratorUrl);
 		}
 		catch (Exception ex)
 		{

@@ -19,6 +19,8 @@ object OfficialSitePlan {
         Windscribe("windscribe", "Windscribe", "https://windscribe.com/myaccount/config-generator#wireguard", WgConfigPlan.Source.Windscribe), // Windows GeneratorUrl parity
         /** ساخت حساب رایگان Windscribe در صفحهٔ رسمی؛ source=null یعنی هیچ کانفیگی گرفته نمی‌شود و رمز فقط همان‌جا زده می‌شود. */
         WindscribeSignup("windscribe-signup", "Windscribe", "https://windscribe.com/signup", null),
+        /** ساخت حساب رایگان Proton در صفحهٔ رسمی؛ بعد ورود داخل راه (ProtonNet) روش را آماده می‌کند. */
+        ProtonSignup("proton-signup", "Proton VPN", "https://account.protonvpn.com/signup", null),
         /** نشانی شروع فینیکس از FenixNet.signInUrl می‌آید (PKCE تازه)؛ این‌جا ثابت نیست. */
         Fenix("fenix", "فایرفاکس (Firefox VPN)", null, null),
         /** Veilora: داشبورد رسمی؛ لینک اشتراکی که خودش نشان می‌دهد خودکار گرفته می‌شود (VeiloraPlan). */
@@ -37,6 +39,7 @@ object OfficialSitePlan {
         Site.Proton to listOf("protonvpn.com", "proton.me"),
         Site.Windscribe to listOf("windscribe.com"),
         Site.WindscribeSignup to listOf("windscribe.com"),
+        Site.ProtonSignup to listOf("protonvpn.com", "proton.me"),
         Site.Fenix to listOf("accounts.firefox.com", "accounts.mozilla.org"),
         // veilora.net و زیردامنه‌هایش (my/sub)؛ لینک اشتراک پیش از بازشدن گرفته می‌شود، لود نمی‌شود
         Site.Veilora to listOf("veilora.net"))
@@ -114,7 +117,7 @@ object OfficialSitePlan {
     /** پیام روشن ورود اجتماعی؛ روی خط راهنمای صفحه هم می‌نشیند، نه فقط toast. */
     fun socialBlockedMessage(site: Site): String = when (site) {
         Site.Windscribe, Site.WindscribeSignup -> "ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با نام کاربری و رمز Windscribe همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید."
-        Site.Proton -> "ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز Proton همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود."
+        Site.Proton, Site.ProtonSignup -> "ورود با گوگل/اپل داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل/نام کاربری و رمز Proton همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا کانفیگ خودش گرفته شود."
         Site.Fenix -> "ورود با گوگل داخل برنامه ممکن نیست (گوگل اجازه نمی‌دهد). با ایمیل و رمز حساب فایرفاکس وارد شوید، یا در مرورگر خودتان وارد شوید و نشانی صفحهٔ موفقیت را بچسبانید."
         Site.Veilora -> "ورود با گوگل/تلگرام داخل برنامه ممکن نیست (خودشان اجازه نمی‌دهند). با ایمیل و رمز Veilora همین‌جا وارد شوید؛ اگر حسابتان فقط با گوگل ساخته شده، «مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید، بعد همین‌جا با آن رمز وارد شوید تا لینک اشتراک خودش گرفته شود."
     }
@@ -152,6 +155,10 @@ object OfficialSitePlan {
             "۱) یک نام کاربری و رمز برای حساب رایگان Windscribe انتخاب کنید. رمز را فقط در همین صفحهٔ رسمی می‌زنید؛ راه آن را نمی‌بیند و ذخیره نمی‌کند.",
             "۲) ایمیل اختیاری است، ولی با تأیید ایمیل حجم رایگان از ۲ به ۱۰ گیگابایت در ماه می‌رسد.",
             "۳) حساب که ساخته شد، «برگشت به راه» را بزنید و همان‌جا «ورود به Windscribe» را بزنید تا سرورها خودشان گرفته شوند.")
+        Site.ProtonSignup -> listOf(
+            "۱) یک نام کاربری و رمز برای حساب رایگان Proton انتخاب کنید. رمز را فقط در همین صفحهٔ رسمی می‌زنید؛ راه آن را نمی‌بیند و ذخیره نمی‌کند.",
+            "۲) اگر کپچا یا تأیید خواست، همان‌جا انجامش دهید.",
+            "۳) حساب که ساخته شد، «برگشت به راه» را بزنید و همان‌جا «ورود به Proton» را بزنید تا سرورها خودشان گرفته شوند و روش آماده شود.")
         Site.Fenix -> listOf(
             "۱) با ایمیل و رمز حساب فایرفاکس وارد شوید (ورود با گوگل داخل برنامه ممکن نیست).",
             "۲) ورود که تمام شد، خودکار به راه برمی‌گردید؛ چیزی را کپی نکنید.",
@@ -214,7 +221,7 @@ object OfficialSitePlan {
         return when (site) {
             Site.Proton -> if ("download" in u) 1 else 0
             Site.Windscribe -> if ("config-generator" in u || "getconfig" in u) 1 else 0
-            Site.WindscribeSignup -> if ("signup" in u) 0 else 2
+            Site.WindscribeSignup, Site.ProtonSignup -> if ("signup" in u) 0 else 2
             Site.Fenix -> if (isFenixSuccess(url)) 2 else 0
             Site.Veilora -> if (VeiloraPlan.isSubscriptionLink(url) ||
                 (url ?: "").lowercase().let { "dashboard" in it || "subscription" in it }) 1 else 0

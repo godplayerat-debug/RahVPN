@@ -919,11 +919,13 @@ class MainActivity : Activity() {
                     startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.Windscribe))
                 }
             }
-            WgConfigPlan.Source.Proton -> actionRow(
-                "ورود به Proton و گرفتن سرورها",
-                "سایت Proton داخل راه باز می‌شود؛ وارد شوید و در بخش WireGuard configuration " +
-                    "${OfficialSitePlan.CREATE_DOWNLOAD_HINT} تا سرور خودش به راه اضافه شود") {
-                startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.Proton))
+            WgConfigPlan.Source.Proton -> {
+                protonAccountRows(configs.size)
+                actionRow("راه پشتیبان: گرفتن کانفیگ از سایت Proton",
+                    "اگر ورود داخل راه جواب نداد: سایت Proton داخل راه باز می‌شود؛ در بخش WireGuard configuration " +
+                        "${OfficialSitePlan.CREATE_DOWNLOAD_HINT} تا سرور خودش به راه اضافه شود") {
+                    startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.Proton))
+                }
             }
             WgConfigPlan.Source.Free -> {
                 infoRow("سرورها خودکار از فهرست‌های عمومی گرفته و آزموده می‌شوند؛ حساب لازم نیست، فقط «اتصال» را بزنید.", GREEN)
@@ -980,6 +982,94 @@ class MainActivity : Activity() {
             confirm("خروج از حساب", "از حساب Windscribe خارج شوید؟", "خروج") {
                 WindsNet.signOut(this); windsSyncTried = false
                 State.log("از حساب Windscribe خارج شدید"); updateMode()
+            }
+        }
+    }
+
+    /** ردیف‌های حساب Proton: وضعیت، ورود داخل راه، ساخت حساب، تازه‌کردن، خروج. */
+    private fun protonAccountRows(configCount: Int) {
+        val sess = ProtonNet.session(this)
+        infoRow(if (sess != null) "وارد شده‌اید: ${sess.username}" else "وارد نشده‌اید",
+            if (sess != null) GREEN else DIM)
+        ProtonNet.lastStoreError?.let { infoRow(it, AMBER) }
+        if (sess == null) {
+            actionRow(ProtonPlan.LOGIN_BUTTON, ProtonPlan.LOGIN_DESC) { protonLoginDialog() }
+            actionRow(ProtonPlan.SIGNUP_BUTTON, ProtonPlan.SIGNUP_DESC) {
+                startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.ProtonSignup))
+                State.log("صفحهٔ رسمی ساخت حساب Proton داخل راه باز شد")
+            }
+            return
+        }
+        actionRow("تازه‌کردن سرورهای Proton", "فهرست سرورهای حسابتان دوباره گرفته می‌شود") {
+            bgValue({ ProtonNet.sync(this) }) { err, ex ->
+                toast(when {
+                    ex != null -> "تازه‌کردن سرورها نشد: $ex"
+                    err != null -> err
+                    else -> "سرورهای Proton تازه شدند: ${ProtonNet.lastSyncCount} سرور"
+                }); updateMode()
+            }
+        }
+        actionRow("خروج از حساب Proton", "ورودتان از راه حذف می‌شود؛ سرورهای گرفته‌شده می‌مانند") {
+            confirm("خروج از حساب", "از حساب Proton خارج شوید؟", "خروج") {
+                ProtonNet.signOut(this)
+                State.log("از حساب Proton خارج شدید"); updateMode()
+            }
+        }
+    }
+
+    /** ورود Proton داخل راه (SRP): رمز فقط در همین کادر است، ذخیره و لاگ نمی‌شود. */
+    private fun protonLoginDialog() {
+        if (isFinishing) return
+        val user = input("نام کاربری یا ایمیل Proton")
+        val pass = input("رمز", password = true)
+        val show = CheckBox(this).apply {
+            text = "نمایش رمز"; setTextColor(DIM); textSize = 13f
+            setOnCheckedChangeListener { _, on ->
+                pass.inputType = InputType.TYPE_CLASS_TEXT or
+                    if (on) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+        }
+        val otp = input("کد دومرحله‌ای (اگر دارید)")
+        otp.inputType = InputType.TYPE_CLASS_NUMBER
+        val statusLine = tv("", 12.5f, AMBER).apply {
+            textDirection = View.TEXT_DIRECTION_RTL; visibility = View.GONE
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(8), dp(16), dp(4))
+        }
+        box.addView(tv(ProtonPlan.LOGIN_DESC, 12.5f, DIM).apply {
+            textDirection = View.TEXT_DIRECTION_RTL; setPadding(0, 0, 0, dp(10))
+        }, LinearLayout.LayoutParams(-1, -2))
+        for (f in listOf<View>(user, pass, show, otp, statusLine))
+            box.addView(f, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val dlg = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("ورود به Proton")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("ورود", null).setNegativeButton("لغو", null)
+            .setNeutralButton("ساخت حساب رایگان") { _, _ ->
+                startActivity(OfficialSiteActivity.intent(this, OfficialSitePlan.Site.ProtonSignup))
+            }.show()
+        dlg.window?.decorView?.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        dlg.setOnDismissListener { pass.setText("") }
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val u = user.text.toString(); val p = pass.text.toString(); val o = otp.text.toString()
+            if (!ProtonPlan.validUsername(u) || p.isEmpty()) {
+                statusLine.text = "نام کاربری و رمز را وارد کنید"; statusLine.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            if (busy) { toast("در حال انجام است؛ کمی صبر کنید"); return@setOnClickListener }
+            statusLine.text = "در حال ورود و گرفتن سرورها…"; statusLine.visibility = View.VISIBLE
+            bgValue({ ProtonNet.login(this, u, p, o) }) { err, ex ->
+                when {
+                    ex != null -> statusLine.text = "ورود Proton نشد: $ex"
+                    err != null -> statusLine.text = err
+                    else -> {
+                        dlg.dismiss()
+                        toast("وارد Proton شدید و سرورها گرفته شدند؛ حالا «اتصال» را بزنید")
+                        updateMode()
+                    }
+                }
             }
         }
     }

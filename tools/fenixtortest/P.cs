@@ -1083,7 +1083,7 @@ namespace Rah
 				Ok("wg wiring: form gate counts the source's configs, rows only in their mode, chips + site, NO manual import row anywhere (item 2), fallback browser",
 					form.Contains(", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))), VeilNet.HasSubscription);") && form.Contains("wgShown = wgSite != null && ws != null && secs.Contains(ModeSettings.Wg);")
 					&& form.Contains("(\"Windscribe\", 11), (\"Proton\", 12)") && form.Contains("WgForms.TryOpenSite(this, s,") && form.Contains("WgForms.OpenInBrowser(s);\n\t\t\tLog(s.Title + \": WebView2 در دسترس نیست")
-					&& form.Contains("wgFreeShown = ws == WgConfig.Source.Windscribe;") && form.Contains("await WindscribeFreeAsync();") && form.Contains("await WindscribeLoginAsync();") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
+					&& form.Contains("wgFreeShown = ws != null;") && form.Contains("ProtonNet.LoginAndFetchAsync") && form.Contains("ProtonForms.Ask") && form.Contains("await WindscribeFreeAsync();") && form.Contains("await WindscribeLoginAsync();") && !form.Contains("WgImport") && !form.Contains("از فایل .conf") && !form.Contains("چسباندن متن") && !form.Contains("برای تغییر تنظیمات اول اتصال را قطع کنید") && form.Contains("int n = WgStore.Count(s); if (n == 0) return;"));
 				Ok("wg official-site window: provider hosts only, generator download taken (no bar, temp file deleted), no password autosave, only blob-download hook injected / no private API / no spoofed header",
 					wforms.Contains("if (WgConfig.SocialBlocked(e.Uri)) { e.Cancel = true; Say(WgConfig.SocialText(src)); return; }") && wforms.Contains("banner.Visible = true;") && wforms.Contains("void ImportOne(string name, string text)") && !wforms.Contains("ClaimImport") && wforms.Contains("WgConfig.BannerText(src, _added, n)") && wforms.Contains("WireGuardScrollJs") && wforms.Contains("cw.WebMessageReceived += OnWebMessage;") && wforms.Contains("AddScriptToExecuteOnDocumentCreatedAsync(BlobHookJs)") && wforms.Contains("CaptureLog(dlPath") && wforms.Contains("CaptureLog(\"blob\"") && wforms.Contains("cw.SourceChanged += ") && wforms.Contains("MaybeRedirectToGenerator(cw)") && !wforms.Contains("PickFiles") && !wforms.Contains("AskPaste") && wforms.Contains("باز کردن در مرورگر") && wforms.Contains("cw.Navigate(WgConfig.WindscribeFree.SignupUrl)") && wforms.Contains("if (signup || _generatorReached") && wforms.Contains("if (WgConfig.OfficialUrl(src, e.Uri)) return;") && wforms.Contains("e.ResultFilePath = tmp; e.Handled = true;") && wforms.Contains("finally { try { File.Delete(tmp); } catch { } }")
 					&& wforms.Contains("cw.Settings.IsPasswordAutosaveEnabled = false; ") && wforms.Contains("cw.Navigate(src.GeneratorUrl);")
@@ -1235,6 +1235,73 @@ namespace Rah
 					&& !wsnet.Contains("Log(password") && !wsplan.Contains("password = \"")
 					&& wsforms.Contains("WindscribePlan.ValidUsername") && wsforms.Contains("t.AsciiArt") && wsforms.Contains("pass.Text = \"\"")
 					&& wstore.Contains("ReplaceNamed") && wstore.Contains("StartsWith(prefix"));
+			}
+
+			// ---------- Proton in-app login (like Windscribe; official-site fallback kept) ----------
+			{
+				string rootP = Root();
+				string pnet = Src(rootP, "src/app/Rah/ProtonNet.cs"), pforms = Src(rootP, "src/app/Rah/ProtonForms.cs"), pplan = Src(rootP, "src/app/Rah/ProtonPlan.cs");
+				Ok("proton api shape: bodies, appversion, certificate persistent EC, errors named",
+					ProtonPlan.Api == "https://vpn-api.proton.me" && ProtonPlan.AppVersion.StartsWith("linux-vpn-gui@")
+					&& ProtonPlan.AuthInfoBody(" user ") == "{\"Username\":\"user\"}"
+					&& ProtonPlan.AuthBody("u", "A", "M", "S").Contains("\"ClientEphemeral\":\"A\"")
+					&& ProtonPlan.TwoFaBody("123456") == "{\"TwoFactorCode\":\"123456\"}"
+					&& ProtonPlan.CertificateBody("PEM", "RahVPN").Contains("\"ClientPublicKeyMode\":\"EC\"")
+					&& ProtonPlan.CertificateBody("PEM", "RahVPN").Contains("\"Mode\":\"persistent\"")
+					&& ProtonPlan.ErrorText(8002).Contains("درست نیست") && ProtonPlan.ErrorText(9001).Contains("کپچا")
+					&& ProtonPlan.ErrorText(5003).Contains("قدیمی"));
+				Ok("proton expandHash + bcrypt salt encode vectors",
+					Convert.ToHexString(ProtonPlan.ExpandHash(System.Text.Encoding.ASCII.GetBytes("rah"))).ToLowerInvariant().StartsWith("28d89ab11d3d21cd")
+					&& ProtonPlan.ExpandHash(new byte[0]).Length == 256
+					&& ProtonPlan.BcryptSaltEncode(new byte[16]) == "......................"
+					&& ProtonPlan.BcryptSaltEncode(Enumerable.Range(0, 16).Select(i => (byte)i).ToArray()).Length == 22);
+				var seed = Convert.FromHexString("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+				Ok("proton ed25519 RFC8032 vector + wg derivation + PEM",
+					Convert.ToHexString(ProtonPlan.EdPublicKey(seed)).ToLowerInvariant() == "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+					&& ProtonPlan.WgPrivateKey(seed) == "MHyDhk8oM8tCei7xwAoBPP3/J2jZgMCjpSDwBpBN6U8="
+					&& ProtonPlan.PublicKeyPem(seed).StartsWith("-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA"));
+				var info = ProtonPlan.ParseAuthInfo("{\"Code\":1000,\"Version\":4,\"Username\":\"canon\",\"Salt\":\"" +
+					Convert.ToBase64String(new byte[10]) + "\",\"SRPSession\":\"sess\",\"ServerEphemeral\":\"" +
+					Convert.ToBase64String(Enumerable.Range(0, 256).Select(i => (byte)(i % 251)).ToArray()) +
+					"\",\"Modulus\":\"-----BEGIN PGP SIGNED MESSAGE-----\\nHash: SHA256\\n\\n" +
+					Convert.ToBase64String(Enumerable.Range(0, 256).Select(i => (byte)(255 - i % 251)).ToArray()) +
+					"\\n-----BEGIN PGP SIGNATURE-----\\nx\\n-----END PGP SIGNATURE-----\"}", "typed");
+				var proofs = ProtonPlan.GenerateProofs(info, "password", Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
+				var proofs2 = ProtonPlan.GenerateProofs(info, "password", Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
+				Ok("proton srp: info parsed (canonical username), proofs deterministic 256-byte, password-bound",
+					info.Ok && info.Username == "canon" && proofs != null
+					&& Convert.FromBase64String(proofs.ClientEphemeral).Length == 256
+					&& Convert.FromBase64String(proofs.ClientProof).Length == 256
+					&& proofs.ClientProof == proofs2.ClientProof && proofs.ExpectedServerProof == proofs2.ExpectedServerProof
+					&& ProtonPlan.GenerateProofs(info, "wrong", Enumerable.Range(1, 32).Select(i => (byte)i).ToArray()).ClientProof != proofs.ClientProof
+					&& ProtonPlan.ParseAuthInfo("{\"Code\":9001}", "u").Error == 9001);
+				var psess = ProtonPlan.ParseSession("{\"Code\":1000,\"UID\":\"uid1\",\"AccessToken\":\"at\",\"RefreshToken\":\"rt\",\"ServerProof\":\"sp\",\"2FA\":{\"Enabled\":1}}");
+				Ok("proton session: tokens, 2fa bit, stored round trip without password",
+					psess.Ok && psess.NeedTwoFa && !psess.NeedFido
+					&& ProtonPlan.ParseSession("{\"Code\":8002}").Error == 8002
+					&& ProtonPlan.ParseStored(ProtonPlan.StoredText(new ProtonPlan.Stored { Username = "u", Uid = "uid1", AccessToken = "at", RefreshToken = "rt", EdSeed = "seed" })).Uid == "uid1"
+					&& !ProtonPlan.StoredText(new ProtonPlan.Stored { Uid = "x", AccessToken = "y" }).ToLowerInvariant().Contains("pass"));
+				string myPub = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+				string logicals = "{\"Code\":1000,\"LogicalServers\":[" +
+					"{\"Name\":\"NL-FREE#1\",\"ExitCountry\":\"NL\",\"Tier\":0,\"Status\":1,\"Load\":40,\"Score\":2.5,\"Servers\":[{\"Domain\":\"nl-free-01.protonvpn.net\",\"EntryIP\":\"185.159.157.1\",\"X25519PublicKey\":\"" + myPub + "\",\"Status\":1}]}," +
+					"{\"Name\":\"US-FREE#1\",\"ExitCountry\":\"US\",\"Tier\":0,\"Status\":1,\"Load\":80,\"Score\":1.5,\"Servers\":[{\"Domain\":\"us-free-01.protonvpn.net\",\"X25519PublicKey\":\"" + myPub + "\",\"Status\":1}]}," +
+					"{\"Name\":\"CH-PLUS#1\",\"ExitCountry\":\"CH\",\"Tier\":2,\"Status\":1,\"Load\":10,\"Score\":0.5,\"Servers\":[{\"Domain\":\"ch-plus-01.protonvpn.net\",\"X25519PublicKey\":\"" + myPub + "\",\"Status\":1}]}," +
+					"{\"Name\":\"DE-DOWN#1\",\"ExitCountry\":\"DE\",\"Tier\":0,\"Status\":0,\"Load\":0,\"Score\":0.1,\"Servers\":[{\"Domain\":\"de.protonvpn.net\",\"X25519PublicKey\":\"" + myPub + "\",\"Status\":1}]}]}";
+				var picks = ProtonPlan.Picks(ProtonPlan.ParseLogicals(logicals), 0);
+				var pimps = ProtonPlan.Imports(picks, ProtonPlan.WgPrivateKey(seed), 1234, 9999);
+				Ok("proton logicals: free tier only, down skipped, score order, config parses via WgConfig",
+					picks.Count == 2 && picks[0].ExitCountry == "US" && pimps.Count == 2
+					&& pimps[0].Name.StartsWith("proton-api-US-") && pimps[0].Country == "US"
+					&& WgConfig.Parse(pimps[0].Text, WgConfig.Source.Proton, pimps[0].Name, pimps[0].Country).Ok
+					&& pimps[0].Text.Contains("Address = 10.2.0.2/32") && pimps[0].Text.Contains("Endpoint = us-free-01.protonvpn.net:51820"));
+				Ok("proton wiring: srp endpoints, DPAPI, server proof checked, configs via ReplaceNamed, signup official page",
+					pnet.Contains("\"/core/v4/auth/info\"") && pnet.Contains("\"/core/v4/auth\"") && pnet.Contains("\"/core/v4/auth/2fa\"")
+					&& pnet.Contains("\"/vpn/v1/logicals\"") && pnet.Contains("\"/vpn/v1/certificate\"")
+					&& pnet.Contains("ProtectedData.Protect") && pnet.Contains("ExpectedServerProof")
+					&& pnet.Contains("WgStore.ReplaceNamed(WgConfig.Source.Proton, ProtonPlan.ApiNamePrefix, imports)")
+					&& !pnet.Contains("Log(password") && pforms.Contains("pass.Text = \"\"")
+					&& ProtonPlan.SignupUrl == "https://account.protonvpn.com/signup"
+					&& pplan.Contains("password never sent, never stored"));
 			}
 
 			// ---------- batch 3 ----------

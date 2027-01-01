@@ -556,7 +556,7 @@ internal sealed class MainForm : Form
 		wgSiteLbl = OL("حساب پولی"); wgSite = WB("", cx, cw2); wgSiteDesc = OD(); wgSite.Click += (s, e) => WgOpenSite();
 		wgImpLbl = OL("کانفیگ‌ها"); wgImpDesc = OD();
 		wgClear = WB("", cx, cw2); wgClear.Click += (s, e) => WgClear();
-		wgFreeLbl = OL("حساب رایگان"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += async (s, e) => await WindscribeFreeAsync(); // Windscribe free = in-app login (WindscribeForms/WindscribeNet); paid generator kept
+		wgFreeLbl = OL("حساب رایگان"); wgFree = WB("", cx, cw2); wgFreeDesc = OD(); wgFree.Click += async (s, e) => await WgFreeAsync(); // Windscribe/Proton = in-app login; official-site route kept as fallback
 		wgSignupLbl = OL("حساب ندارید؟"); wgSignup = WB(WgConfig.WindscribeFree.SignupButton, cx, cw2); wgSignupDesc = OD(); wgSignup.Click += (s, e) => WgOpenSignup(); // next to the login row
 
 		// Veilora: server/country pick + CDN toggle + official site (link captured automatically) + quota + status/delete
@@ -2065,10 +2065,20 @@ internal sealed class MainForm : Form
 				wgSiteLbl.Text = ws == WgConfig.Source.Windscribe ? "حساب پولی" : "حساب"; wgSite.Text = WgConfig.SiteButton(ws); wgSiteDesc.Text = ws.FreeNote; optTip.SetToolTip(wgSiteDesc, WgConfig.SiteSteps(ws));
 				wgImpDesc.Text = WgConfig.ImportSummary(cfgs.Count, cfgs.Select(x => x.Country)) + (WgStore.OvpnCount(ws) > 0 ? " + " + WgStore.OvpnCount(ws) + " کانفیگ OpenVPN" : ""); wgImpDesc.ForeColor = cfgs.Count == 0 ? Theme.Amber : Theme.Dim;
 				wgClear.Text = "حذف همهٔ کانفیگ‌های " + ws.Title; wgClear.Enabled = cfgs.Count > 0 && !busy;
-				wgFreeShown = ws == WgConfig.Source.Windscribe;
-				if (wgFreeShown)
+				wgFreeShown = ws != null;
+				if (wgFreeShown && ws == WgConfig.Source.Proton)
+				{
+					bool pIn = ProtonNet.SignedIn;
+					wgFreeLbl.Text = "حساب Proton";
+					wgFree.Text = pIn ? "حساب من: " + ProtonNet.Username + " — تازه‌کردن / خروج" : ProtonPlan.LoginButton;
+					wgFreeDesc.Text = pIn ? "وارد شده‌اید؛ «اتصال» را بزنید" : ProtonPlan.LoginDesc;
+					optTip.SetToolTip(wgFreeDesc, ProtonPlan.LoginDesc);
+					wgSignup.Text = ProtonPlan.SignupButton; wgSignupDesc.Text = ProtonPlan.SignupDesc; optTip.SetToolTip(wgSignupDesc, ProtonPlan.SignupDesc); wgSignupShown = !pIn;
+				}
+				else if (wgFreeShown)
 				{
 					bool wsIn = WindscribeNet.SignedIn;
+					wgFreeLbl.Text = "حساب رایگان";
 					wgFree.Text = wsIn ? "حساب من: " + WindscribeNet.Username + " — تازه‌کردن / خروج" : WindscribePlan.LoginButton;
 					wgFreeDesc.Text = wsIn ? "وارد شده‌اید" + (WindscribeNet.StatusLine != null ? " — " + WindscribeNet.StatusLine : "") + "؛ «اتصال» را بزنید" : WgConfig.WindscribeFree.Desc;
 					optTip.SetToolTip(wgFreeDesc, WgConfig.WindscribeFree.Desc);
@@ -2248,13 +2258,59 @@ internal sealed class MainForm : Form
 	/// email confirmation are Windscribe's own steps. No WebView2 → the user's browser (said plainly).</summary>
 	void WgOpenSignup()
 	{
-		if (WgSrc != WgConfig.Source.Windscribe) return;
-		Log("Windscribe: صفحهٔ ساخت حساب رایگان باز می‌شود؛ رمز را فقط در سایت Windscribe می‌زنید و راه آن را نمی‌بیند. بعد از ساخت حساب برگردید و «ورود به حساب رایگان» را بزنید");
-		if (!WgForms.TryOpenSite(this, WgConfig.Source.Windscribe, (n, line) => { Log(line); UpdateRegion(); }, Log, signup: true))
+		var s = WgSrc; if (s == null) return;
+		Log(s.Title + ": صفحهٔ ساخت حساب رایگان باز می‌شود؛ رمز را فقط در سایت " + s.Title + " می‌زنید و راه آن را نمی‌بیند. بعد از ساخت حساب برگردید و «ورود» را بزنید تا سرورها خودشان گرفته شوند");
+		if (!WgForms.TryOpenSite(this, s, (n, line) => { Log(line); UpdateRegion(); }, Log, signup: true))
 		{
-			WgForms.OpenInBrowser(WgConfig.Source.Windscribe, signup: true);
-			Log("Windscribe: WebView2 در دسترس نیست؛ صفحهٔ ساخت حساب در مرورگر شما باز شد؛ بعد از ساخت حساب به راه برگردید و وارد شوید");
+			WgForms.OpenInBrowser(s, signup: true);
+			Log(s.Title + ": WebView2 در دسترس نیست؛ صفحهٔ ساخت حساب در مرورگر شما باز شد؛ بعد از ساخت حساب به راه برگردید و وارد شوید");
 		}
+	}
+	async System.Threading.Tasks.Task WgFreeAsync()
+	{
+		if (WgSrc == WgConfig.Source.Proton) await ProtonFreeAsync();
+		else await WindscribeFreeAsync();
+	}
+	/// <summary>Proton row: signed out = in-app SRP login; signed in = refresh servers or sign out.</summary>
+	async System.Threading.Tasks.Task ProtonFreeAsync()
+	{
+		if (WgSrc != WgConfig.Source.Proton) return;
+		if (!ProtonNet.SignedIn) { await ProtonLoginAsync(); return; }
+		var ok = MessageBox.Show(this,
+			"حساب Proton: " + ProtonNet.Username + "\n\n«بله» = سرورها تازه شوند، «نه» = خروج از حساب (سرورهای گرفته‌شده می‌مانند)، «لغو» = هیچ‌کدام.",
+			"حساب Proton", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
+			MessageBoxDefaultButton.Button1, MessageBoxOptions.RightAlign | MessageBoxOptions.RtlReading);
+		if (ok == DialogResult.Yes)
+		{
+			wgFree.Enabled = false;
+			try
+			{
+				var why = await ProtonNet.FetchAllAsync(new Progress<string>(Log), System.Threading.CancellationToken.None);
+				Log(why == null ? "Proton: سرورها تازه شدند" : "Proton: تازه‌کردن نشد — " + why);
+			}
+			finally { wgFree.Enabled = true; UpdateRegion(); }
+		}
+		else if (ok == DialogResult.No)
+		{
+			ProtonNet.SignOutLocal();
+			Log("Proton: از حساب خارج شدید؛ سرورهای گرفته‌شده می‌مانند");
+			UpdateRegion();
+		}
+	}
+	async System.Threading.Tasks.Task ProtonLoginAsync()
+	{
+		if (ProtonNet.SignedIn) { await ProtonFreeAsync(); return; }
+		var (user, password, code2fa) = ProtonForms.Ask(this);
+		if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(password)) return;
+		wgFree.Enabled = false;
+		try
+		{
+			var why = await ProtonNet.LoginAndFetchAsync(user, password, code2fa,
+				new Progress<string>(Log), System.Threading.CancellationToken.None);
+			password = null;
+			Log(why == null ? "Proton: ورود انجام شد و سرورها آماده‌اند؛ «اتصال» را بزنید" : "Proton: ورود ناموفق — " + why);
+		}
+		finally { wgFree.Enabled = true; UpdateRegion(); }
 	}
 	/// <summary>Windscribe free row: signed out = in-app login; signed in = refresh the configs or sign out.</summary>
 	async System.Threading.Tasks.Task WindscribeFreeAsync()

@@ -297,6 +297,11 @@ mut free-list-cap-huge "$FC" 's/const val MAX_LIST_BYTES = 3_000_000/const val M
 PU=android/app/src/main/java/com/rahvpn/app/PortalUi.kt
 mut fenix-list-truncated "$PU" 's/val base = knownCodes/val base = emptyList()/' 'val base = emptyList()' ModeUiPlanTest
 mut_summary
+PP=android/app/src/main/java/com/rahvpn/app/ProtonPlan.kt
+mut proton-expandhash-counter "$PP" 's/sha.update(i.toByte())/sha.update((i + 1).toByte())/' 'sha.update((i + 1).toByte())' ProtonPlanTest
+mut proton-tier-filter-off "$PP" 's/it.tier <= accountTier/it.tier <= 99/' 'it.tier <= 99' ProtonPlanTest
+mut proton-cert-session "$PP" 's/"Mode":"persistent"/"Mode":"session"/' '"Mode":"session"' ProtonPlanTest
+mut proton-wg-clamp-off "$PP" 's/k\[0\] = (k\[0\].toInt() and 248)/k[0] = (k[0].toInt() and 255)/' 'and 255' ProtonPlanTest
+mut winds-plan-free-to-paid "$OS" 's/"free" -> WindsPlan.Free/"free" -> WindsPlan.Paid/' '"free" -> WindsPlan.Paid' OfficialSitePlanTest
 echo "port mutants done, $bad problems"
 [ "$bad" -eq 0 ]
-mut winds-plan-free-to-paid "$OS" 's/"free" -> WindsPlan.Free/"free" -> WindsPlan.Paid/' '"free" -> WindsPlan.Paid' OfficialSitePlanTest

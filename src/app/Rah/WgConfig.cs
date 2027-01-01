@@ -14,9 +14,10 @@ namespace Rah;
 /// Sign-in rule (owner, 2026-12-27/28): the user signs in with their OWN account on the provider's OFFICIAL site, opened inside RahVPN
 /// (WebView2, WgSiteForm); after that sign-in the user creates the account's WireGuard config with the provider's official web config
 /// generator and RahVPN takes the downloaded .conf from that page, stores it and returns to the app ready to connect (item 2: there is
-/// NO manual file/paste import section anywhere). Proton stays exactly that way (no private API, no SRP/password
-/// sign-in): this file only parses, validates, ranks and redacts configs captured that way. Windscribe is the one
-/// exception (owner, 2026-12-31): its free plan has NO config generator (paid Pro / Build-A-Plan only), so a free
+/// NO manual file/paste import section anywhere). Proton (owner, 2027-01-01) also signs in inside RahVPN
+/// (ProtonPlan/ProtonNet/ProtonForms: SRP, password never sent/stored/logged, session DPAPI, servers fetched
+/// and configs built locally — no manual download); the official-site route below stays as fallback.
+/// Windscribe (owner, 2026-12-31): its free plan has NO config generator (paid Pro / Build-A-Plan only), so a free
 /// account signs in inside RahVPN instead (WindscribePlan/WindscribeNet/WindscribeForms: username/password/2FA +
 /// ASCII captcha, password never stored or logged, session DPAPI) and its WireGuard/OpenVPN configs are fetched
 /// from Windscribe's own client API into WgStore; the paid generator route below is kept. Proton's free plan can
@@ -533,7 +534,7 @@ internal static class WgConfig
 
 	/// <summary>Button that opens the in-app official-site window (Android «باز کردن سایت رسمی …»).</summary>
 	internal static string SiteButton(Source s) => s == Source.Windscribe
-		? "حساب پولی: گرفتن کانفیگ از سایت" : "گرفتن کانفیگ از سایت " + s.Title;
+		? "حساب پولی: گرفتن کانفیگ از سایت" : "راه پشتیبان: گرفتن کانفیگ از سایت " + s.Title;
 	/// <summary>Field 2026-12-31: free Windscribe landed on the locked Pro generator. The site button must ask the plan
 	/// first: free opens the in-app login, only paid (Pro/Build-A-Plan) may open the generator.</summary>
 	internal enum WindscribePlan { Free, Paid, Signup, Cancel }

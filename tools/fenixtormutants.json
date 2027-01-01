@@ -32,7 +32,9 @@
   "wsnet": "src/app/Rah/WindscribeNet.cs",
   "wsforms": "src/app/Rah/WindscribeForms.cs",
   "tuncheck": "src/app/Rah/TunCheck.cs",
-  "tungate": "src/app/Rah/TunGate.cs"
+  "tungate": "src/app/Rah/TunGate.cs",
+  "pplan": "src/app/Rah/ProtonPlan.cs",
+  "pnet": "src/app/Rah/ProtonNet.cs"
  },
  "props": {
   "tor": "TorSrc",
@@ -2925,6 +2927,42 @@
    "file": "tungate",
    "find": "TorFloorMs = 55000",
    "replace": "TorFloorMs = 25000"
+  },
+  {
+   "name": "proton-expandhash-counter",
+   "file": "pplan",
+   "find": "buf[data.Length] = (byte)i;",
+   "replace": "buf[data.Length] = (byte)(i + 1);"
+  },
+  {
+   "name": "proton-tier-filter-off",
+   "file": "pplan",
+   "find": "l.Tier <= accountTier",
+   "replace": "l.Tier <= 99"
+  },
+  {
+   "name": "proton-cert-session",
+   "file": "pplan",
+   "find": "\"Mode\":\"persistent\"",
+   "replace": "\"Mode\":\"session\""
+  },
+  {
+   "name": "proton-wg-clamp-off",
+   "file": "pplan",
+   "find": "k[0] &= 248; k[31] &= 127; k[31] |= 64;",
+   "replace": "k[0] &= 255; k[31] &= 127; k[31] |= 64;"
+  },
+  {
+   "name": "proton-server-proof-skip",
+   "file": "pnet",
+   "find": "sess.ServerProof != proofs.ExpectedServerProof",
+   "replace": "sess.ServerProof == proofs.ExpectedServerProof"
+  },
+  {
+   "name": "proton-srp-k-order",
+   "file": "pplan",
+   "find": "ExpandHash(gLe.Concat(modulusLe).ToArray())",
+   "replace": "ExpandHash(modulusLe.Concat(gLe).ToArray())"
   }
  ]
 }
