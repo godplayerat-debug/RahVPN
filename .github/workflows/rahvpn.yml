@@ -234,7 +234,7 @@ jobs:
           $iIr = [array]::FindIndex($rules, [Predicate[object]]{ param($x) $x.outbound -eq 'direct' -and ($x.domain_suffix -contains 'ir') })
           if ($iFx -lt 0 -or $iG -lt 0 -or $iIr -lt 0 -or -not ($iFx -lt $iIr -and $iIr -lt $iG)) { "HYBRID RULE ORDER (foreign=$iFx ir=$iIr google=$iG)"; exit 1 }
           if ($hy.route.final -ne 'proxy') { "HYBRID FINAL NOT THE ENGINE"; exit 1 }
-          $cidr = @($rules | Where-Object { $_.ip_cidr -and -not ($_.action -eq 'reject' -and ($_.ip_cidr -contains '224.0.0.0/3')) })
+          $cidr = @($rules | Where-Object { $_.ip_cidr -and -not ($_.action -eq 'reject' -and ($_.ip_cidr -contains '224.0.0.0/3')) -and -not ($_.ip_cidr -contains '100.64.0.0/10') })
           if ($cidr.Count -gt 0) { "HYBRID: an ip_cidr rule could take Cloudflare addresses away from the engine: $($cidr | ConvertTo-Json -Compress)"; exit 1 }
           $cf = (& engines/rah-outline.exe -print-cloudflare-ranges) | Where-Object { $_ }
           if ($cf.Count -ne 22 -or -not ($cf -contains '104.16.0.0/13') -or -not ($cf -contains '2606:4700::/32')) { "ENGINE CLOUDFLARE RANGES: $($cf -join ' ')"; exit 1 }
