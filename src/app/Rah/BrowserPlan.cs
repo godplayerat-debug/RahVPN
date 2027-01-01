@@ -352,20 +352,41 @@ internal static class BrowserPlan
 		=> p == null ? Array.Empty<string>() : new[] { "close-browser", "stop-locked-method", "delete-identity-dir:" + IdentityDir(p) };
 
 	// ── navigation: only http(s) to public hosts, and only while the gate says KeepOpen ──
+	// proactive A: mirror of BrowserPlan.kt privateHost. Uri canonicalises some numeric forms,
+	// not localhost. / *.localhost — keep the full table anyway (defence in depth + parity tests).
 	static bool PrivateHost(string host)
 	{
-		string h = (host ?? "").Trim().Trim('[', ']').ToLowerInvariant();
-		if (h.Length == 0 || h == "localhost" || h.EndsWith(".local") || h.EndsWith(".lan") || h.EndsWith(".home")) return true;
+		string h = (host ?? "").Trim().Trim('[', ']').ToLowerInvariant().TrimEnd('.');
+		int pct = h.IndexOf('%'); if (pct >= 0) h = h.Substring(0, pct);
+		if (h.Length == 0 || h == "localhost" || h.EndsWith(".localhost") || h.EndsWith(".local")
+			|| h.EndsWith(".lan") || h.EndsWith(".home") || h.EndsWith(".internal")
+			|| h.EndsWith(".intranet") || h.EndsWith(".corp")) return true;
 		if (h.Contains(":"))
-			return h == "::1" || h == "::" || h.StartsWith("fe8") || h.StartsWith("fe9") || h.StartsWith("fea") || h.StartsWith("feb")
-				|| h.StartsWith("fc") || h.StartsWith("fd") || h.StartsWith("::ffff:127.") || h.StartsWith("::ffff:10.")
-				|| h.StartsWith("::ffff:192.168.");
-		var parts = h.Split('.');
-		if (parts.Length == 4 && parts.All(x => int.TryParse(x, out int v) && v >= 0 && v <= 255))
 		{
-			int a = int.Parse(parts[0]), b = int.Parse(parts[1]);
-			return a == 0 || a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)
-				|| (a == 169 && b == 254) || (a == 100 && b >= 64 && b <= 127);
+			var seg = h.Split(':');
+			if (seg.Length == 5 && seg[0].Length == 0 && seg[1].Length == 0 && seg[2] == "ffff"
+				&& int.TryParse(seg[3], System.Globalization.NumberStyles.HexNumber, null, out int mhi)
+				&& int.TryParse(seg[4], System.Globalization.NumberStyles.HexNumber, null, out int mlo))
+				return PrivateHost((mhi >> 8) + "." + (mhi & 255) + "." + (mlo >> 8) + "." + (mlo & 255));
+			if (h.StartsWith("::ffff:")) return PrivateHost(h.Substring(7));
+			if (h.StartsWith("::") && h.Contains(".")) return PrivateHost(h.Substring(2));
+			return h == "::1" || h == "::" || h.StartsWith("fe8") || h.StartsWith("fe9") || h.StartsWith("fea")
+				|| h.StartsWith("feb") || h.StartsWith("fc") || h.StartsWith("fd") || h.StartsWith("64:ff9b:")
+				|| h.StartsWith("2001:db8:") || h.StartsWith("ff");
+		}
+		var parts = h.Split('.');
+		bool numeric = parts.All(x => x.Length > 0 && x.All(char.IsDigit)) || parts.Any(x => x.StartsWith("0x"));
+		if (numeric)
+		{
+			if (parts.Length != 4) return true;
+			var v = new int[4];
+			for (int i = 0; i < 4; i++)
+				if (!int.TryParse(parts[i], out v[i]) || v[i] < 0 || v[i] > 255
+					|| (parts[i].Length > 1 && parts[i][0] == '0')) return true;
+			int a = v[0], b = v[1];
+			return a == 0 || a == 10 || a == 127 || a >= 224 || (a == 172 && b >= 16 && b <= 31)
+				|| (a == 192 && (b == 168 || b == 0)) || (a == 169 && b == 254)
+				|| (a == 100 && b >= 64 && b <= 127) || (a == 198 && (b == 18 || b == 19));
 		}
 		return false;
 	}
@@ -504,7 +525,13 @@ internal static class BrowserPlan
 	/// Compared case-insensitively: the Windows filesystem is, even when the names differ in case.</summary>
 	internal static string UniqueDownloadName(string name, ICollection<string> existing)
 	{
-		string n = string.IsNullOrWhiteSpace(name) ? "download" : name.Trim();
+		// proactive A: sanitize in the plan (separators, trailing dots/spaces, reserved names).
+		string n = (name ?? "").Split('/', '\\').Last().Trim().TrimEnd('.', ' ');
+		if (n.Length == 0) n = "download";
+		string stem0 = n.Split('.')[0].ToUpperInvariant();
+		if (stem0 == "CON" || stem0 == "PRN" || stem0 == "AUX" || stem0 == "NUL"
+			|| (stem0.Length == 4 && (stem0.StartsWith("COM") || stem0.StartsWith("LPT"))
+				&& stem0[3] >= '1' && stem0[3] <= '9')) n = "_" + n;
 		bool Taken(string c) => existing != null
 			&& existing.Any(e => string.Equals(e, c, StringComparison.OrdinalIgnoreCase));
 		if (!Taken(n)) return n;

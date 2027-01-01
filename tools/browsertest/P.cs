@@ -261,6 +261,15 @@ namespace Rah
 				"javascript:alert(1)", "data:text/html,hi", "chrome://settings", "https://user:pass@example.com/",
 				"ftp://example.com/", BrowserPlan.InternalHomeUrl, "", null })
 				Ok("navigation blocked " + (u ?? "null"), !BrowserPlan.JudgeNavigation(true, u).Allowed);
+			// proactive A: inet_aton numeric forms, *.localhost, mapped/NAT64 IPv6, special ranges
+			foreach (string u in new[] { "https://127.1/", "https://10.1/", "https://192.168.1/",
+				"https://0177.0.0.1/", "https://0x7f000001/", "https://2130706433/", "https://foo.localhost/",
+				"https://localhost./", "https://[::ffff:7f00:1]/", "https://[::ffff:127.0.0.1]/",
+				"https://[64:ff9b::a9fe:a9fe]/", "https://198.18.0.1/", "https://224.0.0.1/",
+				"https://192.0.0.1/", "https://printer.internal/" })
+				Ok("private-host bypass blocked " + u, !BrowserPlan.JudgeNavigation(true, u).Allowed);
+			foreach (string u in new[] { "https://8.8.8.8/", "https://example.com/", "https://[2606:4700:4700::1111]/" })
+				Ok("public host allowed " + u, BrowserPlan.JudgeNavigation(true, u).Allowed);
 			Ok("no navigation while method unhealthy",
 				BrowserPlan.JudgeNavigation(false, "https://example.com/").Action == BrowserAction.CloseNow);
 
@@ -354,7 +363,11 @@ namespace Rah
 			Ok("download names never overwrite",
 				BrowserPlan.UniqueDownloadName("f.zip", new[] { "f.zip", "f (2).zip" }) == "f (3).zip"
 				&& BrowserPlan.UniqueDownloadName("F.ZIP", new[] { "f.zip" }) == "F (2).ZIP"
-				&& BrowserPlan.UniqueDownloadName("", new string[0]) == "download");
+				&& BrowserPlan.UniqueDownloadName("", new string[0]) == "download"
+				&& BrowserPlan.UniqueDownloadName("../x", new string[0]) == "x"
+				&& BrowserPlan.UniqueDownloadName("file.zip.", new string[0]) == "file.zip"
+				&& BrowserPlan.UniqueDownloadName("CON", new string[0]) == "_CON"
+				&& BrowserPlan.UniqueDownloadName("...", new string[0]) == "download");
 			string home2 = BrowserPlan.EmbeddedHomeHtml("هویت ۱", "Tor", "NL",
 				new[] { "https://example.com/\tExample" }, new string[0],
 				new BrowserSettings { SearchEngineId = "google" });

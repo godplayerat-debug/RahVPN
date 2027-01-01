@@ -44,3 +44,6 @@ scheme-searched ||| return before.ToLowerInvariant() + "://" + u.Substring(colon
 home-omnibox-script-dropped ||| document.getElementById('f').onsubmit ||| document.getElementById('f').dataset.x
 address-display-trace ||| if (u.Length == 0 || IsTraceUrl(u)) return ""; ||| if (u.Length == 0) return "";
 country-display-t1 ||| cc == "T1" ? "خارجی" ||| false ? "خارجی"
+localhost-suffix-allowed ||| h.EndsWith(".localhost") ||  ||| false ||
+benchmark-range-allowed ||| (a == 198 && (b == 18 || b == 19)) ||| false
+download-name-unsanitized ||| string n = (name ?? "").Split('/', '\\').Last().Trim().TrimEnd('.', ' '); ||| string n = (name ?? "").Trim();

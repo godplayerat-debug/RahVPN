@@ -27,30 +27,129 @@ object Latency {
     /** کمترین نمونهٔ معتبر (≥0)؛ اگر هیچ نمونه‌ای نبود ‎-1. */
     fun best(samples: List<Int>) = samples.filter { it >= 0 }.minOrNull() ?: -1
 
+    /** SOCKS5 connect-reply total length from its first 4 bytes + domain length byte; -1 = malformed.
+     *  proactive B: a domain (ATYP=3) or IPv6 (ATYP=4) bound address is not 10 bytes — assuming so
+     *  left bytes in the stream and the HTTP head parse read garbage (false «جواب نداد»). */
+    fun socksReplyLen(head: ByteArray, domainLen: Int): Int = when {
+        head.size < 4 || head[0].toInt() != 5 -> -1
+        head[3].toInt() == 1 -> 10
+        head[3].toInt() == 4 -> 22
+        head[3].toInt() == 3 && domainLen in 0..255 -> 7 + domainLen
+        else -> -1
+    }
+
+    /** Exact HTTP status int from the status line ("HTTP/1.1 2040" is not 204); -1 = malformed. */
+    fun httpStatus(head: String): Int {
+        val line = head.substringBefore("\r\n").trim().split(Regex("\\s+"))
+        if (line.size < 2 || !line[0].startsWith("HTTP/")) return -1
+        return line[1].toIntOrNull()?.takeIf { it in 100..599 } ?: -1
+    }
+
+    /** Content-Length of a head, -1 = absent/malformed. 204/304 carry no body whatever it says. */
+    fun contentLength(head: String): Long {
+        for (raw in head.split("\r\n").drop(1)) {
+            val kv = raw.split(":", limit = 2)
+            if (kv.size == 2 && kv[0].trim().equals("Content-Length", true))
+                return kv[1].trim().toLongOrNull()?.takeIf { it >= 0 } ?: -1
+        }
+        return -1
+    }
+
+    fun isChunked(head: String): Boolean = head.split("\r\n").drop(1).any { raw ->
+        val kv = raw.split(":", limit = 2)
+        kv.size == 2 && kv[0].trim().equals("Transfer-Encoding", true) &&
+            kv[1].split(',').any { it.trim().equals("chunked", true) }
+    }
+
+    private fun readExact(i: java.io.InputStream, n: Int): ByteArray? {
+        val b = ByteArray(n); var got = 0
+        while (got < n) { val k = i.read(b, got, n - got); if (k <= 0) return null; got += k }
+        return b
+    }
+
+    /** Byte-wise head read (no over-read into body/next response), capped; null = EOF/oversize. */
+    private fun readHead(i: java.io.InputStream): String? {
+        val out = ByteArrayOutputStream()
+        while (out.size() < 16_384) {
+            val c = i.read(); if (c < 0) return null
+            out.write(c)
+            if (out.size() >= 4 && out.toString("US-ASCII").endsWith("\r\n\r\n"))
+                return out.toString("US-ASCII")
+        }
+        return null
+    }
+
+    /** Drain one response body so the next keep-alive sample starts aligned; false = stream unusable. */
+    private fun drainBody(i: java.io.InputStream, head: String, status: Int): Boolean {
+        if (status == 204 || status == 304) return true
+        if (isChunked(head)) {
+            fun readLine(): String? {
+                val line = StringBuilder()
+                while (true) {
+                    val c = i.read(); if (c < 0) return null
+                    if (c == '\n'.code) return line.toString()
+                    if (c != '\r'.code) line.append(c.toChar())
+                    if (line.length > 1024) return null
+                }
+            }
+            var total = 0
+            while (true) {
+                val size = (readLine() ?: return false).substringBefore(';').trim().toIntOrNull(16) ?: return false
+                if (size == 0) { // trailers (usually none) end at a blank line
+                    while (true) { val t = readLine() ?: return false; if (t.isEmpty()) return true }
+                }
+                total += size; if (total > 65_536) return false
+                if (readExact(i, size + 2) == null) return false   // chunk + CRLF
+            }
+        }
+        val len = contentLength(head)
+        if (len < 0) return false          // unknown framing: do not reuse this connection
+        if (len > 65_536) return false
+        return readExact(i, len.toInt()) != null
+    }
+
     fun measure(socksPort: Int, timeoutMs: Int = 3000): Int {
         val got = ArrayList<Int>()
+        // proactive B: one total deadline (soTimeout is per-read; a slow drip outlived timeoutMs)
+        val deadline = System.nanoTime() + timeoutMs.toLong() * (SAMPLES + 1) * 1_000_000
+        fun leftMs() = ((deadline - System.nanoTime()) / 1_000_000).toInt()
         try {
             Socket().use { s ->
-                s.soTimeout = timeoutMs
-                s.connect(InetSocketAddress("127.0.0.1", socksPort), timeoutMs)
-                val o = s.getOutputStream(); val i = s.getInputStream(); val b = ByteArray(1024)
-                o.write(byteArrayOf(5, 1, 0)); if (i.read(b, 0, 2) < 2 || b[1].toInt() != 0) return -1
+                if (leftMs() <= 0) return -1
+                s.soTimeout = leftMs()
+                s.connect(InetSocketAddress("127.0.0.1", socksPort), minOf(timeoutMs, leftMs()))
+                val o = s.getOutputStream(); val i = s.getInputStream()
+                fun arm(): Boolean { val l = leftMs(); if (l <= 0) return false; s.soTimeout = l; return true }
+                o.write(byteArrayOf(5, 1, 0))
+                if (!arm()) return -1
+                val greet = readExact(i, 2) ?: return -1   // a legal 1-byte partial read is not failure
+                if (greet[0].toInt() != 5 || greet[1].toInt() != 0) return -1
                 val host = "www.gstatic.com".toByteArray()
                 o.write(byteArrayOf(5, 1, 0, 3, host.size.toByte()) + host + byteArrayOf(0, 80))
-                var n = 0; while (n < 10) { val k = i.read(b, n, 10 - n); if (k <= 0) return -1; n += k }
-                if (b[1].toInt() != 0) return -1
+                if (!arm()) return -1
+                val head4 = readExact(i, 4) ?: return -1
+                if (head4[1].toInt() != 0) return -1       // REP != succeeded
+                val domainLen = if (head4[3].toInt() == 3) {
+                    if (!arm()) return -1
+                    val lb = readExact(i, 1) ?: return -1; lb[0].toInt() and 0xFF
+                } else 0
+                val total = socksReplyLen(head4, domainLen)
+                if (total < 0) return -1
+                val rest = total - 4 - if (head4[3].toInt() == 3) 1 else 0
+                if (rest > 0 && (!arm() || readExact(i, rest) == null)) return -1
                 for (k in 0 until SAMPLES) {
+                    if (!arm()) break
                     val t0 = System.nanoTime()
                     o.write("GET /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\nConnection: keep-alive\r\n\r\n".toByteArray())
-                    val head = ByteArrayOutputStream()
-                    while (!head.toString("US-ASCII").contains("\r\n\r\n")) { val r = i.read(b); if (r <= 0) break; head.write(b, 0, r) }
-                    val h = head.toString("US-ASCII")
-                    if (!h.startsWith("HTTP/1.1 204") && !h.startsWith("HTTP/1.1 200")) break
+                    val head = readHead(i) ?: break
+                    val status = httpStatus(head)
+                    if (status != 204 && status != 200) break
                     got.add(((System.nanoTime() - t0) / 1_000_000).toInt())
+                    if (k + 1 < SAMPLES && (!arm() || !drainBody(i, head, status))) break
                 }
             }
         } catch (_: Exception) { }
-        return best(got)
+        return best(got)   // any failure after >=1 good sample still returns the best sample
     }
 }
 

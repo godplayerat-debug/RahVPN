@@ -346,7 +346,9 @@ class BrowserWindowActivity : Activity() {
                 if (!healthy) return !(url == "about:blank" ||
                     url.startsWith("https://www.cloudflare.com/cdn-cgi/trace"))
                 val v = BrowserPlan.judgeNavigation(true, url)
-                if (!v.allowed) { say(v.reasonFa, true); return true }
+                // proactive A: subframe to a private host is blocked silently, not spammed via say().
+                // Residual: POST navigations never reach shouldOverrideUrlLoading at all.
+                if (!v.allowed) { if (request.isForMainFrame) say(v.reasonFa, true); return true }
                 return false
             }
             override fun onPageFinished(view: WebView, url: String) {
@@ -385,23 +387,55 @@ class BrowserWindowActivity : Activity() {
         return w
     }
 
-    /** Downloads go through the profile SOCKS proxy by hand — the system DownloadManager would bypass it. */
+    /** Downloads go through the profile SOCKS proxy by hand — the system DownloadManager would bypass it.
+     *  proactive A: judged like a navigation (private/trace/userinfo refused), redirects followed
+     *  manually (<=5 hops, each target re-judged, cookies re-read per hop), non-2xx is failure,
+     *  unique name (never overwrite), .part file renamed only when complete. */
     private fun downloadThroughProxy(url: String, userAgent: String?, disposition: String?, mime: String?) {
         if (!healthy) { say("دانلود بدون روش مرورگر انجام نمی‌شود", true); return }
+        val v = BrowserPlan.judgeNavigation(true, url)
+        if (!v.allowed) { say(v.reasonFa, true); return }
         thread(isDaemon = true, name = "browser-download") {
+            var tmp: File? = null
             try {
-                val name = android.webkit.URLUtil.guessFileName(url, disposition, mime)
-                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val raw = android.webkit.URLUtil.guessFileName(url, disposition, mime)
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').ifEmpty { "download" }
                 val dir = File(filesDir, "browsers/" + profile.id + "/Downloads").apply { mkdirs() }
+                val name = BrowserPlan.uniqueDownloadName(raw, dir.list()?.toSet())
                 val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))
-                val conn = URL(url).openConnection(proxy) as HttpURLConnection
-                conn.connectTimeout = 20_000; conn.readTimeout = 60_000
-                if (!userAgent.isNullOrEmpty()) conn.setRequestProperty("User-Agent", userAgent)
-                CookieManager.getInstance().getCookie(url)?.let { conn.setRequestProperty("Cookie", it) }
-                conn.inputStream.use { input -> File(dir, name).outputStream().use { input.copyTo(it) } }
-                conn.disconnect()
-                say("دانلود در پوشهٔ هویت همین مرورگر ذخیره شد: $name")
+                var target = url
+                var hops = 0
+                while (true) {
+                    val conn = URL(target).openConnection(proxy) as HttpURLConnection
+                    conn.instanceFollowRedirects = false   // a redirect target must pass the judge too
+                    conn.connectTimeout = 20_000; conn.readTimeout = 60_000
+                    if (!userAgent.isNullOrEmpty()) conn.setRequestProperty("User-Agent", userAgent)
+                    CookieManager.getInstance().getCookie(target)?.let { conn.setRequestProperty("Cookie", it) }
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val loc = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        val next = if (loc == null) null else try { URL(URL(target), loc).toString() } catch (_: Exception) { null }
+                        if (next == null || ++hops > 5 || !BrowserPlan.judgeNavigation(true, next).allowed) {
+                            say("دانلود به نشانی نامجاز هدایت شد", true); return@thread
+                        }
+                        target = next; continue
+                    }
+                    if (code !in 200..299) { conn.disconnect(); say("دانلود کامل نشد: HTTP $code", true); return@thread }
+                    tmp = File(dir, "$name.part").apply { delete() }
+                    val expected = conn.contentLengthLong
+                    val copied = conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                    conn.disconnect()
+                    if (expected >= 0 && copied != expected) {
+                        tmp.delete(); say("دانلود کامل نشد", true); return@thread
+                    }
+                    if (!tmp.renameTo(File(dir, name))) { tmp.delete(); say("دانلود کامل نشد", true); return@thread }
+                    tmp = null
+                    say("دانلود در پوشهٔ هویت همین مرورگر ذخیره شد: $name")
+                    return@thread
+                }
             } catch (e: Exception) {
+                tmp?.delete()
                 say("دانلود کامل نشد: " + e.javaClass.simpleName, true)
             }
         }

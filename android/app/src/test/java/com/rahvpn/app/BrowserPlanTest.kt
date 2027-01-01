@@ -213,6 +213,14 @@ class BrowserPlanTest {
             "javascript:alert(1)", "data:text/html,hi", "chrome://settings",
             "https://user:pass@example.com/", "ftp://example.com/", "", null))
             assertFalse(u, BrowserPlan.judgeNavigation(true, u).allowed)
+        // proactive A: inet_aton numeric forms, *.localhost, mapped/NAT64 IPv6, special ranges
+        for (u in listOf("https://127.1/", "https://10.1/", "https://192.168.1/", "https://0177.0.0.1/",
+            "https://0x7f000001/", "https://2130706433/", "https://foo.localhost/", "https://localhost./",
+            "https://[::ffff:7f00:1]/", "https://[::ffff:127.0.0.1]/", "https://[64:ff9b::a9fe:a9fe]/",
+            "https://198.18.0.1/", "https://224.0.0.1/", "https://192.0.0.1/", "https://printer.internal/"))
+            assertFalse(u, BrowserPlan.judgeNavigation(true, u).allowed)
+        for (u in listOf("https://8.8.8.8/", "https://example.com/", "https://[2606:4700:4700::1111]/"))
+            assertTrue(u, BrowserPlan.judgeNavigation(true, u).allowed)
         assertEquals(BrowserAction.CloseNow,
             BrowserPlan.judgeNavigation(false, "https://example.com/").action)
     }
@@ -301,6 +309,12 @@ class BrowserPlanTest {
         assertEquals("f (3).zip",
             BrowserPlan.uniqueDownloadName("f.zip", listOf("f.zip", "f (2).zip")))
         assertEquals("download", BrowserPlan.uniqueDownloadName("", emptyList()))
+        // proactive A: case-insensitive, separators/trailing dots/reserved names sanitized in the plan
+        assertEquals("F (2).ZIP", BrowserPlan.uniqueDownloadName("F.ZIP", listOf("f.zip")))
+        assertEquals("x", BrowserPlan.uniqueDownloadName("../x", emptyList()))
+        assertEquals("file.zip", BrowserPlan.uniqueDownloadName("file.zip.", emptyList()))
+        assertEquals("_CON", BrowserPlan.uniqueDownloadName("CON", emptyList()))
+        assertEquals("download", BrowserPlan.uniqueDownloadName("...", emptyList()))
         val home = BrowserPlan.embeddedHomeHtml("هویت ۱", "Tor", "NL",
             arrayOf("https://example.com/\tExample"), emptyArray(),
             BrowserSettings(searchEngineId = "google"))

@@ -575,10 +575,13 @@ internal sealed class BrowserWindowForm : Form
 	{
 		try
 		{
+			// proactive A: a download is judged like a navigation; never ship it unjudged, never overwrite.
+			if (!healthy || !BrowserPlan.JudgeNavigation(true, e.DownloadOperation?.Uri).Allowed)
+			{ e.Cancel = true; Say("دانلود به نشانی نامجاز انجام نمی‌شود", true); return; }
 			string dir = Path.Combine(BrowserStore.IdentityPath(profile), "Downloads");
 			Directory.CreateDirectory(dir);
-			string name = Path.GetFileName(e.ResultFilePath);
-			if (string.IsNullOrEmpty(name)) name = "download";
+			string name = BrowserPlan.UniqueDownloadName(Path.GetFileName(e.ResultFilePath),
+				Directory.GetFiles(dir).Select(Path.GetFileName).ToArray());
 			e.ResultFilePath = Path.Combine(dir, name);
 			e.Handled = true;
 			log?.Invoke("مرورگر «" + profile.Name + "»: دانلود در پوشهٔ هویت خودش ذخیره می‌شود (" + name + ")");

@@ -300,19 +300,36 @@ object BrowserPlan {
         else arrayOf("close-browser", "stop-locked-method", "delete-identity-dir:" + identityDir(p))
 
     // ── ناوبری: فقط http(s) به میزبان عمومی و فقط وقتی دروازه KeepOpen می‌گوید ──
+    // proactive A: Chromium/WebView resolve inet_aton forms (127.1, 10.1, 0177.0.0.1, 0x7f000001,
+    // 2130706433) and *.localhost — anything numeric that is not a clean public dotted quad is private.
     private fun privateHost(host: String?): Boolean {
-        val h = (host ?: "").trim().trim('[', ']').lowercase()
-        if (h.isEmpty() || h == "localhost" || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home"))
-            return true
-        if (":" in h)
+        val h = (host ?: "").trim().trim('[', ']').lowercase().trimEnd('.').substringBefore('%')
+        if (h.isEmpty() || h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") ||
+            h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".internal") ||
+            h.endsWith(".intranet") || h.endsWith(".corp")) return true
+        if (":" in h) {
+            val mapped = Regex("""::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})""").matchEntire(h)
+            if (mapped != null) {
+                val hi = mapped.groupValues[1].toInt(16); val lo = mapped.groupValues[2].toInt(16)
+                return privateHost("${hi shr 8}.${hi and 255}.${lo shr 8}.${lo and 255}")
+            }
+            if (h.startsWith("::ffff:")) return privateHost(h.removePrefix("::ffff:"))
+            if (h.startsWith("::") && '.' in h) return privateHost(h.removePrefix("::"))
             return h == "::1" || h == "::" || h.startsWith("fe8") || h.startsWith("fe9") ||
                 h.startsWith("fea") || h.startsWith("feb") || h.startsWith("fc") || h.startsWith("fd") ||
-                h.startsWith("::ffff:127.") || h.startsWith("::ffff:10.") || h.startsWith("::ffff:192.168.")
+                h.startsWith("64:ff9b:") || h.startsWith("2001:db8:") || h.startsWith("ff")
+        }
         val parts = h.split(".")
-        if (parts.size == 4 && parts.all { (it.toIntOrNull() ?: -1) in 0..255 }) {
-            val a = parts[0].toInt(); val b = parts[1].toInt()
-            return a == 0 || a == 10 || a == 127 || (a == 172 && b in 16..31) || (a == 192 && b == 168) ||
-                (a == 169 && b == 254) || (a == 100 && b in 64..127)
+        val numeric = parts.all { it.isNotEmpty() && it.all { c -> c.isDigit() } } ||
+            parts.any { it.startsWith("0x") }
+        if (numeric) {
+            if (parts.size != 4) return true
+            val v = parts.map { it.toIntOrNull() ?: return true }
+            if (v.any { it !in 0..255 } || parts.any { it.length > 1 && it.startsWith("0") }) return true
+            val a = v[0]; val b = v[1]
+            return a == 0 || a == 10 || a == 127 || a >= 224 || (a == 172 && b in 16..31) ||
+                (a == 192 && (b == 168 || b == 0)) || (a == 169 && b == 254) ||
+                (a == 100 && b in 64..127) || (a == 198 && (b == 18 || b == 19))
         }
         return false
     }
@@ -438,13 +455,20 @@ object BrowserPlan {
 
     /** ‏"file.zip" ← "file (2).zip" تا وقتی آزاد شود؛ دانلود تمام‌شده هرگز بازنویسی نمی‌شود. */
     fun uniqueDownloadName(name: String?, existing: Collection<String>?): String {
-        val n = if (name.isNullOrBlank()) "download" else name.trim()
-        if (existing == null || n !in existing) return n
+        // proactive A: sanitize in the plan, not only at call sites — no separators, no trailing
+        // dots/spaces (Windows strips them), no reserved device names; compare case-insensitively.
+        var n = (name ?: "").substringAfterLast('/').substringAfterLast('\\').trim().trimEnd('.', ' ')
+        if (n.isEmpty()) n = "download"
+        val reserved = setOf("CON", "PRN", "AUX", "NUL") +
+            (1..9).flatMap { listOf("COM$it", "LPT$it") }
+        if (n.substringBefore('.').uppercase() in reserved) n = "_$n"
+        fun taken(c: String) = existing?.any { it.equals(c, true) } == true
+        if (!taken(n)) return n
         val dot = n.lastIndexOf('.')
         val stem = if (dot > 0) n.substring(0, dot) else n
         val ext = if (dot > 0) n.substring(dot) else ""
         var i = 2
-        while (true) { val c = "$stem ($i)$ext"; if (c !in existing) return c; i++ }
+        while (true) { val c = "$stem ($i)$ext"; if (!taken(c)) return c; i++ }
     }
 
     /** کشور همان‌طور که کاربر می‌بیند: کد، یا «خارجی» برای نشان T1 تور. هرگز آی‌پی. */
