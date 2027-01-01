@@ -826,7 +826,7 @@ namespace Rah
 			Ok("engine: real IO (raw GitHub/jsDelivr without system proxy, TLS handshake, Cloudflare trace, 256 KB download)", eng.Contains("new System.Net.Http.HttpClientHandler { UseProxy = false }")
 				&& eng.Contains("Handshake = (host, port, sni, ms, ct) => FreeProbe.HandshakeAsync(host, port, sni, ms, ct),") && eng.Contains("Probe = (port, ms, ct) => FreeProbe.TraceAsync(port, ms, ct),")
 				&& eng.Contains("Download = (port, ms, ct) => RaceProbe.BandwidthAsync(port, ms, ct),"));
-			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => SmartAi \\? \"([^\"]+)\" : Free \\? \"([^\"]+)\"");
+			var title = System.Text.RegularExpressions.Regex.Match(eng, "internal string BaseTitle => VpnGate \\? \"[^\"]+\" : SmartAi \\? \"([^\"]+)\" : Free \\? \"([^\"]+)\"");
 			Ok("title «کانفیگ رایگان» / «کانفیگ رایگان هوشمند», never «مستقیم»", title.Success && title.Groups[1].Value == "کانفیگ رایگان هوشمند" && title.Groups[2].Value == "کانفیگ رایگان" && !title.Groups[2].Value.Contains("مستقیم"));
 			Ok("ui: chip «کانفیگ رایگان» → Mode.Free (0.12.0-free-route: the mode's own name)", mf.Contains("(\"کانفیگ رایگان\", 7)"));
 			// beginner names: Free mode name is plain «کانفیگ رایگان» (Tor follows it), Direct is «رفع فیلتر» — neither is «مستقیم»
