@@ -101,7 +101,7 @@ static class P {
 		Ok("score-avg-loss", s1.Latency == 150 && Math.Abs(s1.Loss - 33.33) < 0.1);
 		Ok("score-all-failed-null", BpbWarp.Score("b:1", new long[] { -1, -1, -1 }) == null);
 		var rk = BpbWarp.Rank(new[] { s1, BpbWarp.Score("c:1", new long[] { 90, 90, 90 }), null, BpbWarp.Score("d:1", new long[] { 300, 300, 300 }) });
-		Ok("rank-by-latency", rk.Select(r => r.Endpoint).SequenceEqual(new[] { "c:1", "a:1", "d:1" }));
+		Ok("rank-by-latency-and-loss", rk.Select(r => r.Endpoint).SequenceEqual(new[] { "c:1", "d:1", "a:1" }));
 		Ok("is204", BpbWarp.Is204("HTTP/1.1 204 No Content\r") && !BpbWarp.Is204("HTTP/1.1 200 OK") && !BpbWarp.Is204("HTTP/1.1 503 x") && !BpbWarp.Is204(null));
 		Ok("proxy-head-absolute", Encoding.ASCII.GetString(BpbWarp.ProxyHead("www.gstatic.com", "/generate_204")).StartsWith("HEAD http://www.gstatic.com/generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\n"));
 

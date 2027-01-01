@@ -184,7 +184,8 @@ namespace Rah { static class P {
 			Ok("rotated DE exit != race IP passes with engine proof", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("185.10.20.99","DE","MUC"),3,7), true);
 			Ok("foreign exit differing from real IP passes even if SOCKS counter missed short probes (5badc1d E203)", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("185.10.20.99","DE","MUC"),7,7), true);
 			Ok("foreign exit differing from real IP passes with counter unreadable", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("185.10.20.99","DE","MUC"),-1,-1), true);
-			Ok("real IP unknown + rotated exit = inconclusive, not accept", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,null,T("185.10.20.99","DE","MUC"),3,7), false);
+			Ok("real IP unknown + rotated exit + engine proof passes (fenix E203)", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,null,T("185.10.20.99","DE","MUC"),3,7), true);
+			Ok("real IP unknown + rotated exit no proof = inconclusive", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,null,T("185.10.20.99","DE","MUC"),7,7), false);
 			Ok("real IP unknown + exact race IP + engine proof passes", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,null,raceF,3,7), true);
 			Ok("IR exit fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,T("5.120.1.1","IR"),3,7), false);
 			Ok("own IP fails", TunCheck.Judge(TunPath.ForeignExit,true,false,raceF,realF,realF,3,7), false);

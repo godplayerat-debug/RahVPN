@@ -43,7 +43,7 @@ internal static class BpbWarp
 
 	// ── BPB main.go scanConfig defaults + the «Warp is totally blocked on my ISP» choice (UseNoise = true, default noise) ──
 	internal const string NoiseType = "rand", NoisePacket = "50-100", NoiseDelay = "1-5";
-	internal static int NoiseCount => Math.Min(5, StabilityPlan.Obf(StabilityPlan.CurrentObf).NoiseCount);
+	internal static int NoiseCount => StabilityPlan.Obf(StabilityPlan.CurrentObf).NoiseCount;
 	internal const int RetriesGood = 3, RetriesModerate = 5, RetriesPoor = 7;
 	internal const int RetryStaggerMs = 200, EndpointStaggerMs = 100;
 	internal const int ProbeTimeoutMs = 2000;

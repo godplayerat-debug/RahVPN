@@ -19,7 +19,7 @@ namespace Rah;
 /// </summary>
 internal sealed class LinkHealth
 {
-	internal const int OkIntervalMs = 5000, BadIntervalMs = 1500, OkProbeTimeoutMs = 4000, BadProbeTimeoutMs = 3000;
+	internal const int OkIntervalMs = 15000, BadIntervalMs = 1500, OkProbeTimeoutMs = 4000, BadProbeTimeoutMs = 3000;
 	/// <summary>
 	/// 0.13.0-test2 stability (owner 2026-12-25; telemetry 0.12.x–0.13.0w: E312 «no data» restarts after 3 s, E313 «recovery CapReached»):
 	/// a short stall is NOT repaired any more — the engine usually recovers by itself (0.10.6 behaviour: only watch). An automatic action
@@ -29,7 +29,7 @@ internal sealed class LinkHealth
 	/// Before: RestartAfterSec 6, two restarts 10 s apart, reconnect at 28 s, its own reconnect cap + a second cap in EngineRecovery.
 	/// </summary>
 	internal const int NoDataAfterFails = 2, MaxRestarts = 1, MaxAutoReconnects = RecoveryBudget.Max;
-	internal const double RestartAfterSec = 15, RestartGapSec = 15, ReconnectAfterSec = 45, AutoReconnectWindowSec = RecoveryBudget.WindowSec;
+	internal const double RestartAfterSec = 30, RestartGapSec = 30, ReconnectAfterSec = 75, AutoReconnectWindowSec = RecoveryBudget.WindowSec;
 	/// <summary>The one limiter of automatic actions (shared with MainForm's engine recovery).</summary>
 	internal readonly RecoveryBudget Budget;
 
@@ -45,7 +45,7 @@ internal sealed class LinkHealth
 	///   • لینک پر (<see cref="Busy"/>): مهلت آزمون BusyProbeTimeoutMs.
 	/// </summary>
 	internal const long AliveBytes = 128 * 1024, BusyBytesPerSec = 128 * 1024;
-	internal const int BusyProbeTimeoutMs = 9000, MaxActiveOverrides = 2;
+	internal const int BusyProbeTimeoutMs = 9000, MaxActiveOverrides = 6;
 	long rxWin, txWin; double rate; int overrides;
 
 	/// <summary>بایت‌های کارت TUN از آخرین فراخوانی (هر ثانیه از Tick).</summary>
