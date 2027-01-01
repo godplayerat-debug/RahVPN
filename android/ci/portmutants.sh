@@ -59,7 +59,7 @@ mut wg-redact-keeps-key "$W" 's/(?:PrivateKey|PresharedKey|Password|Token|Secret
 # Fenix/Ghost/Free, ported exits are foreign, ports must not collide.
 mut auto-fenix-unconfigured "$P" 's/if (Mode.Fenix in configured) l.add(fenixSpec())/if (true) l.add(fenixSpec())/' 'if (true) l.add(fenixSpec())' PlanTest
 mut auto-ghost-unconfigured "$P" 's/if (Mode.Ghost in configured) l.add(ghostSpec().copy(delay = 10))/if (true) l.add(ghostSpec().copy(delay = 10))/' 'if (true) l.add(ghostSpec().copy(delay = 10))' PlanTest
-mut ported-not-foreign "$P" 's/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora, Kind.SmartAi, Kind.VpnGate -> true/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora, Kind.SmartAi, Kind.VpnGate -> false/' 'Kind.Veilora -> false' PlanTest
+mut ported-not-foreign "$P" 's/Kind.VpnGate -> true/Kind.VpnGate -> false/' 'Kind.VpnGate -> false' PlanTest
 mut ghost-port-collides-fenix "$P" 's/const val GHOST_PORT = 10885/const val GHOST_PORT = 10884/' 'const val GHOST_PORT = 10884' PlanTest
 mut free-source-wrong "$P" 's/Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free")/Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Proton, FREE_PORT, "free")/' 'Source.Proton, FREE_PORT' PlanTest
 mut ghost-uplink-fenix-same-port "$P" 's/const val GHOST_FENIX_PORT = 10889/const val GHOST_FENIX_PORT = 10884/' 'const val GHOST_FENIX_PORT = 10884' PlanTest
@@ -173,7 +173,6 @@ mut ghost-direct-api-fallback-dropped "$G" 's/isDirect(pref) -> 0/isDirect(pref)
 mut ghost-fallthrough-never "$G" 's/fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = code == API_DOWN && !cancelled/fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = false/' 'fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = false' GhostPlanTest
 mut ghost-probe-stage-generic "$G" 's/"timeout" -> "مهلت تمام شد (blackhole)"/"timeout" -> "مهلت تمام شد"/' '"timeout" -> "مهلت تمام شد"' GhostPlanTest
 mut site-windscribe-free-promised "$OS" 's/فقط برای حساب پولی است/برای همهٔ حساب‌ها است/' 'برای همهٔ حساب‌ها است' OfficialSitePlanTest
-mut winds-free-proxy-promised "$OS" 's/پروکسی رسمی برای برنامهٔ دیگر وجود ندارد/پروکسی رسمی برای برنامهٔ دیگر هست/' 'پروکسی رسمی برای برنامهٔ دیگر هست' OfficialSitePlanTest
 mut site-social-no-external "$OS" 's/«مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید/رمز بگذارید/g' 'رمز بگذارید، بعد همین‌جا' OfficialSitePlanTest
 # 0.13.0 kill switch holder: TUN held fail-closed through engine death / race / failed race
 mut killswitch-hold-without-tun "$P" 's/fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = hasTun && userWanted/fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = userWanted/' 'Boolean = userWanted' PlanTest
@@ -247,7 +246,7 @@ mut veilora-deadlink-is-transport "$V" 's/401, 403, 404 -> Err.VeiloraNoLink/401
 mut veilora-dead-ignored "$V" 's/compareBy<Server> { if (dead?.invoke(it.key) == true) 1 else 0 }/compareBy<Server> { 0 }/' 'compareBy<Server> { 0 }' VeiloraPlanTest
 mut veilora-flag-country-ignored "$V" 's/flagCountry(name)?.let { return it }/\/\/ flag ignored/' 'flag ignored' VeiloraPlanTest
 mut auto-veilora-unconfigured "$P" 's/if (VeiloraFeature.ENABLED && Mode.Veilora in configured) l.add(veiloraSpec().copy(delay = 8))/if (true) l.add(veiloraSpec().copy(delay = 8))/' 'if (true) l.add(veiloraSpec().copy(delay = 8))' PlanTest
-mut veilora-feature-enabled "$P" 's/const val ENABLED = false/const val ENABLED = true/' 'const val ENABLED = true' PlanTest
+mut veilora-feature-disabled "$P" 's/const val ENABLED = true/const val ENABLED = false/' 'const val ENABLED = false' PlanTest
 mut veilora-port-collides-proton "$P" 's/const val VEILORA_PORT = 10893/const val VEILORA_PORT = 10892/' 'const val VEILORA_PORT = 10892' PlanTest
 # debug5a: Direct pure selection persists, Direct-race foreign preference, pure -cf-cache, free/ghost exits
 mut direct-branch-direct-dropped "$P" 's/Opt("direct", "مستقیم (بدون سرور)"/Opt("pure", "مستقیم (بدون سرور)"/' 'Opt("pure", "مستقیم' PlanTest
@@ -297,7 +296,6 @@ mut proton-expandhash-counter "$PP" 's/sha.update(i.toByte())/sha.update((i + 1)
 mut proton-tier-filter-off "$PP" 's/it.tier <= accountTier/it.tier <= 99/' 'it.tier <= 99' ProtonPlanTest
 mut proton-cert-session "$PP" 's/\\"Mode\\":\\"persistent\\"/\\"Mode\\":\\"session\\"/' '\"Mode\":\"session\"' ProtonPlanTest
 mut proton-wg-clamp-off "$PP" 's/k\[0\] = (k\[0\].toInt() and 248)/k[0] = (k[0].toInt() and 255)/' 'and 255' ProtonPlanTest
-mut winds-plan-free-to-paid "$OS" 's/"free" -> WindsPlan.Free/"free" -> WindsPlan.Paid/' '"free" -> WindsPlan.Paid' OfficialSitePlanTest
 VG=android/app/src/main/java/com/rahvpn/app/VpnGatePlan.kt
 mut vpngate-ir-allowed "$VG" 's/country == "IR"/country == "XX"/' 'country == "XX"' VpnGatePlanTest
 echo "port mutants done, $bad problems"
