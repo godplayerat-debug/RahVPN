@@ -1279,8 +1279,8 @@ namespace Rah
 					Ok("ui wiring: planets and chips go through PickMethod; new pick selected before the gate is read; switch = Exclusive(ConnectLoop) (old flow cancelled / torn down first)",
 						iP > 0 && iSel > iP && iGate > iSel && iSw > iGate && iEx > iSw && iKeep > iEx
 						&& form3.Contains("bool live = wantConnected && !stopping && (tunnel != null || busy || flowCts != null);")
-						&& form3.Contains("switch (ModeSettings.OnPick(false, live, gate == null))")
-						&& form3.Contains("orbit.PlanetClicked += async m => await PickMethod(m, true);") && form3.Contains("ch.Click += async (s, e) => await PickMethod(((Chip)s).Index, false);")
+						&& form3.Contains("switch (ModeSettings.OnPick(intent, same, live, gate == null, tunnelMode == m))")
+						&& form3.Contains("orbit.PlanetClicked += async (m, right) => { drawerLeft = right; await PickMethod(m, true, ModeSettings.PickIntent.Single); };") && form3.Contains("orbit.PlanetDoubleClicked") && form3.Contains("ch.Click += async (s, e) => await PickMethod(((Chip)s).Index, false);")
 						&& form3.Contains("if (await ConnectOnce(true, ct, underBlocker: underBlocker)) return;") && form3.Contains("if (tunnel != null) await TeardownAsync(quiet: true);\n\t\t\tawait WaitForNetworkAsync(ct, force: false);"));
 				}
 				// 3) every selectable method opens its own settings section (field: Windscribe planet → «تنظیم جداگانه ندارد» + empty drawer)
@@ -1310,7 +1310,7 @@ namespace Rah
 					Ok("ui: every section's controls live in the settings drawer (body move list; Windscribe / Proton rows were left on the form = empty drawer top-right)", mv.Length > 0 && missing.Count == 0, string.Join(",", missing));
 				}
 				Ok("ui: a pick opens that method's settings; «no settings» only for methods without any",
-					form3.Contains("if (drawer) drawerOn = has;\n\t\tmode.SelectedIndex = m;") && form3.Contains("drawerOn = !drawerOn && has; if (!has) Log(\"این روش تنظیم جداگانه ندارد\");")
+					form3.Contains("if (drawer) drawerOn = has;") && form3.Contains("if (!same) mode.SelectedIndex = m;") && form3.Contains("drawerOn = !drawerOn && has; if (!has) Log(\"این روش تنظیم جداگانه ندارد\");")
 					&& form3.Contains("if (drawerOn && content <= 0) { drawerOn = false; body.Visible = false; if (!ModeSettings.HasSettings((Mode)Math.Max(0, mode.SelectedIndex))) Log(\"این روش تنظیم جداگانه ندارد\"); }")
 					&& !ModeSettings.HasSettings(Mode.Auto) && !ModeSettings.HasSettings(Mode.Foreign) && ModeSettings.HasSettings(Mode.Windscribe) && ModeSettings.HasSettings(Mode.Proton) && ModeSettings.HasSettings(Mode.Ghostunnel) && !ModeSettings.HasSettings(Mode.Veilora)); // Veilora deferred
 				Ok("ui: header shows the connected method, and the selected one when a closed gate kept the connection",
