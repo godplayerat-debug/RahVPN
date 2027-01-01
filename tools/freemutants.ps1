@@ -101,7 +101,7 @@ $mutants = [ordered]@{
   'stage1-no-time-cap' = @('scan', '			c1.CancelAfter(s1);' + "`n", '')
   'stage2-no-exit-check' = @('scan', '				bool good = r.Ms >= 0 && FreeConfig.ExitOk(cc, r.Loc);', '				bool good = r.Ms >= 0;')
   'stage2-no-early-stop' = @('scan', '>= wantOk && !b.Full) c2.Cancel();', '>= wantOk && false) c2.Cancel();')
-  'stage2-no-time-cap' = @('scan', '				c2.CancelAfter(s2);' + "`n", '')
+  'stage2-no-time-cap' = @('scan', '					c2.CancelAfter(left);' + "`n", '')
   'stage2-history-not-recorded' = @('scan', 'FreeConfig.Record(hist, order[i].Key, good, now);', '{ }')
   'stage2-xray-not-stopped' = @('scan', '			try { scan?.Dispose(); } catch { }' + "`n", '')
   'stage3-all-downloaded' = @('scan', '.Take(b.RequireRealData ? int.MaxValue : b.Stage3Count).ToList();', '.ToList();')
