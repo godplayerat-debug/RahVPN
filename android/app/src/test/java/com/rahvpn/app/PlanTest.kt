@@ -75,10 +75,10 @@ class PlanTest {
 
     @Test fun modeIndicesStable() {
         // smoke.sh و تنظیمات ذخیره‌شده اندیس‌ها را نگه می‌دارند؛ حالت تازه فقط به آخر
-        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora", "SmartAi"), Mode.values().map { it.name })
+        assertEquals(listOf("Auto", "Foreign", "WireGuard", "Masque", "Psiphon", "Gool", "Direct", "Hybrid", "Tor", "Fenix", "Ghost", "Windscribe", "Proton", "FreeConfig", "Veilora", "SmartAi", "VpnGate"), Mode.values().map { it.name })
         // saved-mode bounds: SmartAi (15) valid, Veilora hidden -> Auto, out-of-range -> Auto
-        assertEquals(15, Plan.validModeIndex(15)); assertEquals(1, Plan.validModeIndex(14)) // Veilora hidden -> Foreign
-        assertEquals(1, Plan.validModeIndex(16)); assertEquals(1, Plan.validModeIndex(-1))
+        assertEquals(15, Plan.validModeIndex(15)); assertEquals(14, Plan.validModeIndex(14))
+        assertEquals(16, Plan.validModeIndex(16)); assertEquals(1, Plan.validModeIndex(17)); assertEquals(1, Plan.validModeIndex(-1))
         assertEquals(1, Plan.validModeIndex(0)); assertEquals(1, Plan.validModeIndex(5)) // Auto/Gool removed -> Foreign
         assertEquals(13, Plan.validModeIndex(13))
         // Outline removed: a stored old index migrates once (7 Outline -> Auto, 8..14 shift down, 0..6 unchanged)
@@ -329,14 +329,12 @@ class PlanTest {
         assertEquals("smartai", Plan.smartAiSpec().name)
         assertTrue(Mode.SmartAi in Plan.visibleModes())   // after hidden Veilora, still visible
         assertEquals("veilora", Plan.veiloraSpec().name)
-        // Veilora deferred to a later version (owner 2026-12-30): code kept, method hidden and cannot connect
-        assertFalse(VeiloraFeature.ENABLED)
-        assertTrue(Plan.specs(Mode.Veilora, true, null).isEmpty())
-        assertTrue(Plan.specs(Mode.Veilora, true, null, configured = setOf(Mode.Veilora)).isEmpty())
-        assertFalse(Mode.Veilora in Plan.visibleModes())
-        assertEquals(Mode.values().size - 3, Plan.visibleModes().size) // Auto + Gool + Veilora hidden
+        assertTrue(VeiloraFeature.ENABLED)
+        assertTrue(Plan.specs(Mode.Veilora, true, null).isNotEmpty())
+        assertTrue(Mode.Veilora in Plan.visibleModes())
+        assertEquals(Mode.values().size - 2, Plan.visibleModes().size) // Auto + Gool hidden
         assertFalse(Mode.Auto in Plan.visibleModes()); assertFalse(Mode.Gool in Plan.visibleModes())
-        assertEquals(Mode.Foreign, Plan.effectiveMode(Mode.Veilora))
+        assertEquals(Mode.Veilora, Plan.effectiveMode(Mode.Veilora))
         assertEquals(Mode.Foreign, Plan.effectiveMode(Mode.Auto))
         assertEquals(Mode.Ghost, Plan.effectiveMode(Mode.Ghost))
         val vs = Plan.veiloraSpec(); assertEquals(Spec.Kind.Veilora, vs.kind); assertEquals(10893, vs.port)
@@ -374,12 +372,11 @@ class PlanTest {
         val cfg = setOf(Mode.Fenix, Mode.Ghost, Mode.FreeConfig, Mode.Windscribe, Mode.Tor, Mode.Veilora)
         val a = Plan.specs(Mode.Auto, true, null, configured = cfg)
         assertTrue(a.map { it.name }.containsAll(listOf("fenix", "ghost", "free", "smartai")))
-        // Veilora deferred: even configured (saved link) it never races in Auto/Foreign
-        assertFalse(a.any { it.name in listOf("tor", "windscribe", "proton", "veilora") })
+        assertFalse(a.any { it.name in listOf("tor", "windscribe", "proton") })
         assertTrue(a.filter { it.ported }.all { it.foreign })
         val f = Plan.specs(Mode.Foreign, true, null, configured = cfg).map { it.name }
         assertTrue(f.containsAll(listOf("fenix", "ghost", "free")))
-        assertFalse("veilora" in f)
+        assertTrue("veilora" in f)
         // پورت هیچ دو کاندیدای خودکار (با helperها) یکی نیست و واسط‌های Ghost هم با آن‌ها برخورد نمی‌کنند
         val ports = a.flatMap { listOf(it.port) + if (it.helperPort > 0 && it.helperPort != it.port) listOf(it.helperPort) else emptyList() } +
             Plan.ghostUplinks().map { it.port }
@@ -425,12 +422,12 @@ class PlanTest {
 
     /** حالت‌های ۰٫۱۳ در آخرند؛ بعد از حذف Outline همهٔ اندیس‌های بعد از آن یکی کم شدند (مهاجرت در modeIndicesStable). */
     @Test fun portedModesAppended() {
-        assertEquals(16, Mode.values().size)
+        assertEquals(17, Mode.values().size)
         assertEquals(0, Mode.Auto.ordinal); assertEquals(6, Mode.Direct.ordinal); assertEquals(7, Mode.Hybrid.ordinal)
         assertEquals(8, Mode.Tor.ordinal); assertEquals(9, Mode.Fenix.ordinal); assertEquals(10, Mode.Ghost.ordinal)
         assertEquals(11, Mode.Windscribe.ordinal); assertEquals(12, Mode.Proton.ordinal); assertEquals(13, Mode.FreeConfig.ordinal)
-        assertEquals(14, Mode.Veilora.ordinal); assertEquals(15, Mode.SmartAi.ordinal)
-        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi), Plan.PORTED)
+        assertEquals(14, Mode.Veilora.ordinal); assertEquals(15, Mode.SmartAi.ordinal); assertEquals(16, Mode.VpnGate.ordinal)
+        assertEquals(setOf(Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi, Mode.VpnGate), Plan.PORTED)
         assertEquals(180, Plan.deadline(Mode.Tor)); assertEquals(150, Plan.deadline(Mode.Fenix)); assertEquals(150, Plan.deadline(Mode.Ghost))
     }
 

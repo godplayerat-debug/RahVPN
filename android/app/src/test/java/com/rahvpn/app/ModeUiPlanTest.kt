@@ -16,8 +16,8 @@ class ModeUiPlanTest {
         assertEquals(ModeUiPlan.Section.Proton, ModeUiPlan.sectionFor(Mode.Proton))
         assertEquals(ModeUiPlan.Section.Free, ModeUiPlan.sectionFor(Mode.FreeConfig))
         assertEquals(ModeUiPlan.Section.SmartAi, ModeUiPlan.sectionFor(Mode.SmartAi))
-        // Veilora deferred: no settings section while hidden
-        assertEquals(ModeUiPlan.Section.None, ModeUiPlan.sectionFor(Mode.Veilora))
+        assertEquals(ModeUiPlan.Section.Veilora, ModeUiPlan.sectionFor(Mode.Veilora))
+        assertEquals(ModeUiPlan.Section.VpnGate, ModeUiPlan.sectionFor(Mode.VpnGate))
         for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon,
             Mode.Gool, Mode.Direct, Mode.Hybrid))
             assertEquals(m.name, ModeUiPlan.Section.None, ModeUiPlan.sectionFor(m))
@@ -170,10 +170,9 @@ class ModeUiPlanTest {
         // کانفیگ رایگان خودکار گرفته می‌شود؛ بدون کانفیگ وارداتی هم دکمه فعال است
         assertEquals(null, ModeUiPlan.connectGate(Mode.FreeConfig, false, false, 0))
         assertEquals(null, ModeUiPlan.connectGate(Mode.SmartAi, false, false, 0))
-        // Veilora deferred: gate stays closed with or without a captured link (cannot connect while hidden)
-        assertTrue(ModeUiPlan.connectGate(Mode.Veilora, true, true, 5)!!.contains("Veilora"))
+        assertEquals(null, ModeUiPlan.connectGate(Mode.Veilora, true, true, 5, veiloraHasLink = true))
         assertTrue(ModeUiPlan.connectGate(Mode.Veilora, true, true, 5, veiloraHasLink = false)!!.contains("پایین صفحه"))
-        assertTrue(ModeUiPlan.connectGate(Mode.Veilora, false, false, 0, veiloraHasLink = true)!!.contains("Veilora"))
+        assertEquals(null, ModeUiPlan.connectGate(Mode.VpnGate, false, false, 0))
         // روش‌های بدون حساب همیشه مجازند
         for (m in listOf(Mode.Auto, Mode.Foreign, Mode.WireGuard, Mode.Masque, Mode.Psiphon, Mode.Gool, Mode.Direct, Mode.Hybrid))
             assertEquals(null, ModeUiPlan.connectGate(m, false, false, 0))
