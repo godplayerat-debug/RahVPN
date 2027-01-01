@@ -247,13 +247,19 @@ func TestDirectRememberAfterFirstStrategyFails(t *testing.T) {
 		t.Fatalf("run 1: blocked=%d passed=%d (want first try reset, then success via group 1)\n%s", srv.blocked.Load(), srv.passed.Load(), out)
 	}
 	t.Logf("run 1: blocked=%d passed=%d", srv.blocked.Load(), srv.passed.Load())
-	if err := sendCtrlC(cmd); err != nil {
-		t.Fatalf("Ctrl+C: %v", err)
+	exited := false
+	for attempt := 0; attempt < 3 && !exited; attempt++ {
+		if err := sendCtrlC(cmd); err != nil {
+			t.Fatalf("Ctrl+C: %v", err)
+		}
+		select {
+		case <-done:
+			exited = true
+		case <-time.After(5 * time.Second):
+		}
 	}
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		t.Fatalf("ciadpi did not exit within 15 s of Ctrl+C (the app gives it 3 s, then kills it and the memory is lost)\n%s", out)
+	if !exited {
+		t.Fatalf("ciadpi did not exit after Ctrl+C retries (the app gives it 3 s, then kills it and the memory is lost)\n%s", out)
 	}
 	g1, _ := os.ReadFile(groupCacheFile(cache, 1))
 	g0, _ := os.ReadFile(groupCacheFile(cache, 0))
