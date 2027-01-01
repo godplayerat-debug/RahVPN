@@ -665,7 +665,7 @@ namespace Rah { static class P {
 				&& RaceJudge.PsiphonHandicap(Mode.Direct, "race", "best"));
 			{
 				// truly best, no cheating: the faster Iran exit wins over a close foreign one; no psiphon margin/demote
-				var bj = new RaceJudge(false, null, false, trulyBest: true);
+				var bj = new RaceJudge(true, null, false, trulyBest: true);
 				var ir = bj.Connected("wg", false, S(1)); ir.Ping = 50;
 				var fx = bj.Connected("psiphon", true, S(2)); fx.Ping = 90;
 				var dp = bj.Connected("direct-psiphon", true, S(1)); dp.Ping = 40;
