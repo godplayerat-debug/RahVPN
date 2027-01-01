@@ -103,8 +103,8 @@ internal sealed class OrbitView : Control
 	readonly System.Windows.Forms.Timer anim = new();
 	readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 	double phase, lastMs, idleSince; int hover = -1; bool sunHover;
-	Bitmap bgSrc, bgCache, barCache;
-	internal bool HasBackground => bgSrc != null; // embedded orbit-bg.jpg actually loaded Size cacheSize; Image logo;
+	Bitmap bgSrc, bgCache, barCache; Size cacheSize; Image logo;
+	internal bool HasBackground => bgSrc != null; // embedded orbit-bg.jpg actually loaded
 	PointF[] pts = new PointF[OrbitMath.Planets.Length]; float[] rad = new float[OrbitMath.Planets.Length];
 	Rectangle rClose, rMin, rFull, rGear, rBell, rLog, rBar;
 

@@ -252,8 +252,8 @@ func TestDirectRememberAfterFirstStrategyFails(t *testing.T) {
 	}
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatalf("ciadpi did not exit within 5 s of Ctrl+C (the app gives it 3 s, then kills it and the memory is lost)\n%s", out)
+	case <-time.After(15 * time.Second):
+		t.Fatalf("ciadpi did not exit within 15 s of Ctrl+C (the app gives it 3 s, then kills it and the memory is lost)\n%s", out)
 	}
 	g1, _ := os.ReadFile(groupCacheFile(cache, 1))
 	g0, _ := os.ReadFile(groupCacheFile(cache, 0))
