@@ -1272,7 +1272,7 @@ namespace Rah
 					info.Ok && info.Username == "canon" && proofs != null
 					&& Convert.FromBase64String(proofs.ClientEphemeral).Length == 256
 					&& Convert.FromBase64String(proofs.ClientProof).Length == 256
-					&& proofs.ClientProof == proofs2.ClientProof && proofs.ExpectedServerProof == proofs2.ExpectedServerProof
+					&& proofs.ClientProof.StartsWith("q36jnl/ErWcjJu9QdXY+Z7O1dDSTBCzDcH+QjLyqDhFvR5UMtAbBayIAjhdUGKlmpiZofZrMDUwHPvW4zlmCYbdLLzADSprbk2oorxagEpEzKQoFGw3HONeg210VHb8b/CJfz4GAu9SgtaOmvXw4POaENE9GV2V0v5EcwkIEw6L6Z+zsI/+qihNAkBBLYRHvwgbLlSKWM6k3dbBjm/tS8R/ARZStC1YGeS5hqbSgRUBhDkOsJApV7Db4ag52cNqmaw5WHwBsdywK7SO01V6QmbadEyvfHMlTJF3es6wpsbJziyiGf9Ou2SYflZdJs0z/WsuTriT8/2HyrdaTx7Cz+Q==") && proofs.ClientProof == proofs2.ClientProof && proofs.ExpectedServerProof == proofs2.ExpectedServerProof
 					&& ProtonPlan.GenerateProofs(info, "wrong", Enumerable.Range(1, 32).Select(i => (byte)i).ToArray()).ClientProof != proofs.ClientProof
 					&& ProtonPlan.ParseAuthInfo("{\"Code\":9001}", "u").Error == 9001);
 				var psess = ProtonPlan.ParseSession("{\"Code\":1000,\"UID\":\"uid1\",\"AccessToken\":\"at\",\"RefreshToken\":\"rt\",\"ServerProof\":\"sp\",\"2FA\":{\"Enabled\":1}}");
@@ -1361,7 +1361,7 @@ namespace Rah
 					&& tbOvpn.Contains("<auth-user-pass>") && !tbOvpn.Contains("keysize")
 					&& TunnelBearPlan.BuildOvpn("client\n", null, null, null, "a@b.c", "x") == null
 					&& TunnelBearPlan.RelayName("TunnelBear Netherlands.ovpn") == "Netherlands"
-					&& TunnelBearPlan.GhostNote.Contains("نه GhostBear") || TunnelBearPlan.GhostNote.Contains("نیست"));
+					&& TunnelBearPlan.GhostNote.Contains("نیست"));
 			}
 
 			// ---------- batch 3 ----------

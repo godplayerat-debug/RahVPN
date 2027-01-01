@@ -2332,10 +2332,10 @@
    "replace": "Mode.Veilora => null,"
   },
   {
-   "name": "veil-section-shown-while-deferred",
+   "name": "veil-section-hidden",
    "file": "gate",
    "find": "\t\tMode.Veilora => VeiloraFeature.Enabled ? Veil : None,",
-   "replace": "\t\tMode.Veilora => Veil,"
+   "replace": "\t\tMode.Veilora => None,"
   },
   {
    "name": "eng-veil-no-uplink-fallback",
@@ -2952,8 +2952,8 @@
   {
    "name": "proton-cert-session",
    "file": "pplan",
-   "find": "\"Mode\":\"persistent\"",
-   "replace": "\"Mode\":\"session\""
+   "find": "\\\"Mode\\\":\\\"persistent\\\"",
+   "replace": "\\\"Mode\\\":\\\"session\\\""
   },
   {
    "name": "proton-wg-clamp-off",
