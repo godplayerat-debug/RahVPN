@@ -424,12 +424,12 @@ class BrowserWindowActivity : Activity() {
                     if (code !in 200..299) { conn.disconnect(); say("دانلود کامل نشد: HTTP $code", true); return@thread }
                     tmp = File(dir, "$name.part").apply { delete() }
                     val expected = conn.contentLengthLong
-                    val copied = conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                    val copied = conn.inputStream.use { input -> tmp!!.outputStream().use { input.copyTo(it) } }
                     conn.disconnect()
                     if (expected >= 0 && copied != expected) {
-                        tmp.delete(); say("دانلود کامل نشد", true); return@thread
+                        tmp!!.delete(); say("دانلود کامل نشد", true); return@thread
                     }
-                    if (!tmp.renameTo(File(dir, name))) { tmp.delete(); say("دانلود کامل نشد", true); return@thread }
+                    if (!tmp!!.renameTo(File(dir, name))) { tmp!!.delete(); say("دانلود کامل نشد", true); return@thread }
                     tmp = null
                     say("دانلود در پوشهٔ هویت همین مرورگر ذخیره شد: $name")
                     return@thread
