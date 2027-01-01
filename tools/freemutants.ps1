@@ -162,7 +162,7 @@ $mutants = [ordered]@{
   'smartai-priority-ignored-in-auto' = @('judge', 'l.Add(("smartai", priority == "free" || priority == "none" ? 14 : 0));', 'l.Add(("smartai", 14));')
   'eng-smartai-no-probe' = @('eng', 'var (status, body, ms) = await RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct);', 'var (status, body, ms) = (200, "", 0);')
   'eng-smartai-no-rotate' = @('eng', 'if (SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)', 'if (false && SmartAiPlan.ShouldRotate(ai) && attempt + 1 < attempts)')
-  'ui-smartai-no-chip' = @('mf', '("کانفیگ رایگان هوشمند", 14) };', '};')
+  'ui-smartai-no-chip' = @('mf', '("کانفیگ رایگان هوشمند", 14), ("VPN Gate", 15), ("TunnelBear", 16) };', '};')
 }
 $proj = 'tools/freetest/freetest.csproj'
 $cfg = 'NuGet.Config'

@@ -49,7 +49,12 @@
   "gate": "GateSrc",
   "wg": "WgSrc",
   "veil": "VeilSrc",
-  "wsplan": "WsPlanSrc"
+  "wsplan": "WsPlanSrc",
+  "pplan": "ProtonSrc",
+  "vpg": "VpnGateSrc",
+  "ovpn": "OvpnSrc",
+  "dns": "DnsSrc",
+  "tunnelbear": "TunnelBearSrc"
  },
  "mutants": [
   {
@@ -1129,7 +1134,7 @@
   {
    "name": "mf-names-dropped",
    "file": "mf",
-   "find": ", \"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"کانفیگ رایگان هوشمند\" };",
+   "find": ", \"Tor\", \"VPN فایرفاکس\", \"Ghostunnel\", \"Windscribe\", \"Proton VPN\", \"Veilora\", \"کانفیگ رایگان هوشمند\", \"VPN Gate\", \"TunnelBear\" };",
    "replace": " };"
   },
   {
@@ -1669,8 +1674,8 @@
   {
    "name": "mf-wg-free-row-for-proton",
    "file": "mf",
-   "find": "wgFreeShown = ws == WgConfig.Source.Windscribe;",
-   "replace": "wgFreeShown = true;"
+   "find": "wgFreeShown = ws != null;",
+   "replace": "wgFreeShown = ws == WgConfig.Source.Windscribe;"
   },
   {
    "name": "mf-wg-rows-hidden",
