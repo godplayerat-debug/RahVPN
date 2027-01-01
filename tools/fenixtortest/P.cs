@@ -1274,7 +1274,7 @@ namespace Rah
 					&& ModeSettings.OnPick(false, false, true) == ModeSettings.PickAction.Select && ModeSettings.OnPick(false, false, false) == ModeSettings.PickAction.Select
 					&& ModeSettings.OnPick(false, true, true) == ModeSettings.PickAction.Switch && ModeSettings.OnPick(false, true, false) == ModeSettings.PickAction.SelectKeep);
 				{
-					int iP = form3.IndexOf("async Task PickMethod(int m, bool drawer)"), iSel = form3.IndexOf("mode.SelectedIndex = m;", iP), iGate = form3.IndexOf("gate = Gate();", iP),
+					int iP = form3.IndexOf("async Task PickMethod(int m, bool drawer,"), iSel = form3.IndexOf("mode.SelectedIndex = m;", iP), iGate = form3.IndexOf("gate = Gate();", iP),
 						iSw = form3.IndexOf("case ModeSettings.PickAction.Switch:", iP), iEx = form3.IndexOf("await Exclusive(ct => ConnectLoop(false, ct));", iP), iKeep = form3.IndexOf("case ModeSettings.PickAction.SelectKeep:", iP);
 					Ok("ui wiring: planets and chips go through PickMethod; new pick selected before the gate is read; switch = Exclusive(ConnectLoop) (old flow cancelled / torn down first)",
 						iP > 0 && iSel > iP && iGate > iSel && iSw > iGate && iEx > iSw && iKeep > iEx
