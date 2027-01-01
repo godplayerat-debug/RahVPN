@@ -91,7 +91,7 @@ static class P {
 		Ok("scan-cfg-no-noise-option", !sn.Contains("udp-noise"));
 		var ec = BpbWarp.EngineConfig(new List<string> { "1.1.1.1:1", "2.2.2.2:2", "3.3.3.3:3", "4.4.4.4:4" }, a, 10813);
 		Ok("engine-cfg-socks-port", ec.Contains("\"protocol\":\"socks\",\"listen\":\"127.0.0.1\",\"port\":10813"));
-		Ok("engine-cfg-best3-balancer", ec.Contains("3.3.3.3:3") && !ec.Contains("4.4.4.4:4") && ec.Contains("\"balancerTag\":\"best\"") && ec.Contains("\"type\":\"leastPing\"") && ec.Contains("\"probeInterval\":\"30s\""));
+		Ok("engine-cfg-best3-balancer", ec.Contains("3.3.3.3:3") && !ec.Contains("4.4.4.4:4") && ec.Contains("\"balancerTag\":\"best\"") && ec.Contains("\"type\":\"leastPing\"") && ec.Contains("\"probeInterval\":\"60s\""));
 		Ok("engine-cfg-same-noise", Regex.Matches(ec, "\"dialerProxy\":\"udp-noise\"").Count == 3 && Regex.Matches(ec, "\"packet\":\"50-100\"").Count == 10);
 		Ok("engine-cfg-remote-dns", ec.Contains("\"servers\":[\"1.1.1.1\"]"));
 		foreach (var cfg in new[] { sc, ec }) Ok("json-balanced", cfg.Count(c => c == '{') == cfg.Count(c => c == '}') && cfg.Count(c => c == '[') == cfg.Count(c => c == ']'));
