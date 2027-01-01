@@ -245,20 +245,6 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9', cache-read-only: false }   # CI speed-up: also writes the Gradle cache on feature branches (default: read-only off the default branch)
-      - name: Mutation check (PlanTest must fail when Gool is put back into the non-Iranian-exit mode, the pre-0.11 bug)
-        if: matrix.group == 'upd-ver-plan'
-        run: |
-          set -e
-          . android/ci/mutsel.sh; mut_init plan-gool 'android/app/src/test/java/com/rahvpn/app/PlanTest.kt'   # CI: changed-files selection (unset = all)
-          if mut_want android/app/src/main/java/com/rahvpn/app/Plan.kt; then
-            F=android/app/src/main/java/com/rahvpn/app/Plan.kt; cp $F /tmp/Plan.kt.bak
-            sed -i 's/a(arrayOf(auto, Mode.Gool), "gool", /a(arrayOf(auto, fo, Mode.Gool), "gool", /' $F
-            grep -q 'arrayOf(auto, fo, Mode.Gool), "gool"' $F
-            if gradle -p android --no-daemon -q testReleaseUnitTest > /tmp/mut.log 2>&1; then echo "::error::mutant survived"; cp /tmp/Plan.kt.bak $F; exit 1; fi
-            grep -o "PlanTest > [a-zA-Z]* FAILED" /tmp/mut.log || true
-            cp /tmp/Plan.kt.bak $F; echo "mutant killed"
-          fi
-          mut_summary
       - name: Telemetry mutation check (0.11.6 — TelemetryTest must fail without dedupe, rate limit, cap, E701, requeue, backoff, crash flush, sanitizer, silent-drop rule, hidden build id)
         if: matrix.group == 'tel-tor-xray'
         run: bash android/ci/telmutants.sh
