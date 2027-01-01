@@ -2059,8 +2059,8 @@
   {
    "name": "b3-mf-planet-old-guard",
    "file": "mf",
-   "find": "orbit.PlanetClicked += async m => await PickMethod(m, true);",
-   "replace": "orbit.PlanetClicked += async m => { if (busy || tunnel != null) { Log(\"وسط اتصال نمی‌شود روش را عوض کرد؛ اول قطع کنید\"); return; } await PickMethod(m, true); };"
+   "find": "orbit.PlanetClicked += async (m, right) => { drawerLeft = right; await PickMethod(m, true, ModeSettings.PickIntent.Single); };",
+   "replace": "orbit.PlanetClicked += async (m, right) => { if (busy || tunnel != null) return; drawerLeft = right; await PickMethod(m, true, ModeSettings.PickIntent.Single); };"
   },
   {
    "name": "b3-mf-teardown-locks-again",
@@ -2071,8 +2071,8 @@
   {
    "name": "b3-mf-gate-before-select",
    "file": "mf",
-   "find": "\t\tmode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings\n\t\tstring label = OrbitMath.Planets.FirstOrDefault(x => x.Mode == m).Label, gate = Gate();",
-   "replace": "\t\tstring label = OrbitMath.Planets.FirstOrDefault(x => x.Mode == m).Label, gate = Gate();\n\t\tmode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings"
+   "find": "\t\tif (!same) mode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings; Gate() below reads the new selection\n\t\telse { Layout2(); SyncOrbit(); } // Quick on the already-selected method: no SelectedIndexChanged fires, refresh the drawer / orbit by hand\n\t\tstring label = OrbitMath.Planets.FirstOrDefault(x => x.Mode == m).Label, gate = Gate();",
+   "replace": "\t\tstring label = OrbitMath.Planets.FirstOrDefault(x => x.Mode == m).Label, gate = Gate();\n\t\tif (!same) mode.SelectedIndex = m; // UpdateRegion → Layout2 (its settings), SaveSettings; Gate() below reads the new selection\n\t\telse { Layout2(); SyncOrbit(); } // Quick on the already-selected method: no SelectedIndexChanged fires, refresh the drawer / orbit by hand"
   },
   {
    "name": "ir-builtin-domains-dropped",

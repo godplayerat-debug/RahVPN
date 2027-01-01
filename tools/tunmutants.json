@@ -292,7 +292,7 @@
   {
    "name": "batch2-manual-gate-gone",
    "file": "mf",
-   "find": "if (System.Threading.Interlocked.Exchange(ref _manualConnect, 1) != 0) return;",
+   "find": "if (toggleAction != FlowPolicy.ToggleAction.QueueConnect && System.Threading.Interlocked.Exchange(ref _manualConnect, 1) != 0) return;",
    "replace": "if (false) return;"
   },
   {
