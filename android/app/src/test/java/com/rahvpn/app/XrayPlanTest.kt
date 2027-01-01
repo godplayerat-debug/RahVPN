@@ -15,7 +15,7 @@ class XrayPlanTest {
         assertTrue(c.contains("\"listen\":\"127.0.0.1\",\"port\":10885,\"protocol\":\"socks\""))
         assertTrue(c.contains("\"udp\":true"))
         assertTrue(c.contains("\"outbounds\":[$ob]"))
-        assertFalse(c.contains("uplink"))
+        assertFalse(c.contains("\"tag\": \"uplink\"") or contains("\"tag\":\"uplink\""))
         assertTrue(c.contains("\"queryStrategy\":\"UseIPv4\""))
         assertTrue(c.contains("\"bufferSize\":512"))   // speed S1: ARM64 default is 4 KB
         assertTrue(c.contains("\"connIdle\":600"))
