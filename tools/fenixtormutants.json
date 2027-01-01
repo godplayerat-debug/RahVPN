@@ -1140,8 +1140,8 @@
   {
    "name": "mode-no-fenix",
    "file": "mode",
-   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }",
-   "replace": "Hybrid, Free, Tor, Ghostunnel, Windscribe, Proton, Veilora, SmartAi }"
+   "find": "Hybrid, Free, Tor, Fenix, Ghostunnel, Windscribe, Proton, Veilora, SmartAi, VpnGate, TunnelBear }",
+   "replace": "Hybrid, Free, Tor, Ghostunnel, Windscribe, Proton, Veilora, SmartAi, VpnGate, TunnelBear }"
   },
   {
    "name": "ghost-supported-route-dropped",
@@ -1608,8 +1608,8 @@
   {
    "name": "mf-gate-no-wgcount",
    "file": "mf",
-   "find": ", WgStore.Count(WgConfig.Source.For((Mode)Math.Max(0, mode.SelectedIndex))), VeilNet.HasSubscription);",
-   "replace": ", 0, VeilNet.HasSubscription);"
+   "find": "WgStore.Count(gs) + WgStore.OvpnCount(gs) : 0), VeilNet.HasSubscription);",
+   "replace": "0), VeilNet.HasSubscription);"
   },
   {
    "name": "wg-social-google-dropped",
@@ -1890,7 +1890,7 @@
   {
    "name": "b3-gate-section-wg-none",
    "file": "gate",
-   "find": "\t\tMode.Windscribe or Mode.Proton => Wg,\n",
+   "find": "\t\tMode.Windscribe or Mode.Proton or Mode.TunnelBear => Wg,\n",
    "replace": "\t\tMode.Windscribe => Wg,\n"
   },
   {

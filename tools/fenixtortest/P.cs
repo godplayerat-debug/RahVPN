@@ -1297,7 +1297,7 @@ namespace Rah
 				Ok("proton wiring: srp endpoints, DPAPI, server proof checked, configs via ReplaceNamed, signup official page",
 					pnet.Contains("\"/core/v4/auth/info\"") && pnet.Contains("\"/core/v4/auth\"") && pnet.Contains("\"/core/v4/auth/2fa\"")
 					&& pnet.Contains("\"/vpn/v1/logicals\"") && pnet.Contains("\"/vpn/v1/certificate\"")
-					&& pnet.Contains("ProtectedData.Protect") && pnet.Contains("ExpectedServerProof")
+					&& pnet.Contains("ProtectedData.Protect") && pnet.Contains("sess.ServerProof != proofs.ExpectedServerProof")
 					&& pnet.Contains("WgStore.ReplaceNamed(WgConfig.Source.Proton, ProtonPlan.ApiNamePrefix, imports)")
 					&& !pnet.Contains("Log(password") && pforms.Contains("pass.Text = \"\"")
 					&& ProtonPlan.SignupUrl == "https://account.protonvpn.com/signup"
@@ -1347,7 +1347,8 @@ namespace Rah
 				Ok("openvpn engine: .ovpn -> sing-box openvpn-client endpoint, auth, ciphers, socks inbound",
 					ovpn != null && ovpn.Host == "nl-free-1.protonvpn.net" && sbCfg.Contains("\"type\":\"openvpn-client\"")
 					&& sbCfg.Contains("\"username\":\"user1\"") && sbCfg.Contains("AES-256-GCM")
-					&& sbCfg.Contains("\"listen_port\":10895") && OvpnPlan.Parse("junk") == null);
+					&& sbCfg.Contains("\"listen_port\":10895") && OvpnPlan.Parse("junk") == null
+					&& OvpnPlan.Parse("client\nremote x.example.com 1194\n") == null); // no CA -> rejected
 			}
 
 			{
