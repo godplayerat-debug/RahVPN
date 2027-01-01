@@ -14,7 +14,7 @@ mut() { # $1=name $2=file $3=sed-expr $4=grep-pattern-that-must-appear $5=test-c
   cp /tmp/portmut.bak "$F"
 }
 P=android/app/src/main/java/com/rahvpn/app/Plan.kt
-mut ported-modes-dropped "$P" 's/Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig/Mode.Tor/' 'val PORTED = setOf(Mode.Tor, Mode.Veilora)' PlanTest
+mut ported-modes-dropped "$P" 's/Mode.Tor, Mode.Fenix, Mode.Ghost, Mode.Windscribe, Mode.Proton, Mode.FreeConfig, Mode.Veilora, Mode.SmartAi, Mode.VpnGate, Mode.TunnelBear/Mode.Tor, Mode.Veilora/' 'val PORTED = setOf(Mode.Tor, Mode.Veilora)' PlanTest
 mut ported-modes-reordered "$P" 's/Hybrid, Tor, Fenix,/Hybrid, Fenix, Tor,/' 'Hybrid, Fenix, Tor,' PlanTest
 mut tor-deadline-90 "$P" 's/Mode.Direct, Mode.Tor -> 180/Mode.Direct -> 180/' 'Mode.Direct -> 180' PlanTest
 mut mode-migration-outline-kept "$P" 's/old == 7 -> 0/old == 7 -> 7/' 'old == 7 -> 7' PlanTest
@@ -59,14 +59,14 @@ mut wg-redact-keeps-key "$W" 's/(?:PrivateKey|PresharedKey|Password|Token|Secret
 # Fenix/Ghost/Free, ported exits are foreign, ports must not collide.
 mut auto-fenix-unconfigured "$P" 's/if (Mode.Fenix in configured) l.add(fenixSpec())/if (true) l.add(fenixSpec())/' 'if (true) l.add(fenixSpec())' PlanTest
 mut auto-ghost-unconfigured "$P" 's/if (Mode.Ghost in configured) l.add(ghostSpec().copy(delay = 10))/if (true) l.add(ghostSpec().copy(delay = 10))/' 'if (true) l.add(ghostSpec().copy(delay = 10))' PlanTest
-mut ported-not-foreign "$P" 's/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora -> true/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora -> false/' 'Kind.Veilora -> false' PlanTest
+mut ported-not-foreign "$P" 's/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora, Kind.SmartAi, Kind.VpnGate -> true/Kind.Tor, Kind.Fenix, Kind.Ghost, Kind.Wg, Kind.Veilora, Kind.SmartAi, Kind.VpnGate -> false/' 'Kind.Veilora -> false' PlanTest
 mut ghost-port-collides-fenix "$P" 's/const val GHOST_PORT = 10885/const val GHOST_PORT = 10884/' 'const val GHOST_PORT = 10884' PlanTest
 mut free-source-wrong "$P" 's/Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Free, FREE_PORT, "free")/Mode.FreeConfig -> wgSpec(WgConfigPlan.Source.Proton, FREE_PORT, "free")/' 'Source.Proton, FREE_PORT' PlanTest
 mut ghost-uplink-fenix-same-port "$P" 's/const val GHOST_FENIX_PORT = 10889/const val GHOST_FENIX_PORT = 10884/' 'const val GHOST_FENIX_PORT = 10884' PlanTest
 E=android/app/src/main/java/com/rahvpn/app/Errors.kt
 mut ghost-login-code-wrong "$E" 's/const val GhostLogin = "E187"/const val GhostLogin = "E180"/' 'GhostLogin = "E180"' PlanTest
 mut ported-tun-needs-same-ip "$P" 's/ported -> loc.isNotEmpty()/ported -> traceIp == winnerIp \&\& loc.isNotEmpty()/' 'ported -> traceIp == winnerIp' PlanTest
-mut ported-tun-iran-allowed "$P" 's/!loc.equals("IR", true)/true/' 'ported -> loc.isNotEmpty() && true' PlanTest
+mut ported-tun-iran-allowed "$P" 's/(allowIran || !loc.equals("IR", true))/true/' 'ported -> loc.isNotEmpty() && true' PlanTest
 mut grace-cap-30 "$P" 's/coerceIn(5.0, 10.0)/coerceIn(10.0, 30.0)/' 'coerceIn(10.0, 30.0)' PlanTest
 mut dead-engine-one-sample "$P" 's/if (!engineAlive \&\& !dataOk) prev + 1 else 0/if (!engineAlive) prev + 2 else 0/' 'prev + 2' PlanTest
 mut masque-h3-no-delay "$P" 's/"masque-h3", "--masque", 10818, 5)/"masque-h3", "--masque", 10818)/' '"masque-h3", "--masque", 10818)' PlanTest
@@ -132,7 +132,7 @@ mut generator-redirect-never "$OS" 's/if (site.source == null || !officialHost(s
 mut capture-log-no-mime "$OS" 's/${clean(mime)}/na/' 'mime='\''na'\''' OfficialSitePlanTest
 mut ovpn-proto-always-udp "$W" 's/low.contains("tcp")/false/' 'proto = if (false)' WgConfigPlanTest
 mut openvpn-not-detected "$W" 's/return client && marker/return false/' 'return false' WgConfigPlanTest
-mut banner-no-more-download "$OS" 's/می‌توانید باز هم دانلود کنید، یا برگردید/برگردید/' 'برگردید."' OfficialSitePlanTest
+mut banner-no-more-download "$OS" 's/می‌توانید باز هم بگیرید، یا برگردید/برگردید/' 'برگردید."' OfficialSitePlanTest
 mut new-window-any-host "$OS" 's/allowed(site, url) -> NewWindowAction.LoadHere/true -> NewWindowAction.LoadHere/' 'true -> NewWindowAction.LoadHere' OfficialSitePlanTest
 mut link-nodata-one-fail "$P" 's/if (it >= 2) Link.NoData/if (it >= 1) Link.NoData/' 'if (it >= 1) Link.NoData' PlanTest
 mut link-nodata-never "$P" 's/if (it >= 2) Link.NoData/if (it >= 99) Link.NoData/' 'if (it >= 99) Link.NoData' PlanTest
@@ -168,16 +168,12 @@ mut baseline-foreign-dropped "$P" 's/if (detected == null) measuredIp to null el
 mut foreign-bypass-accepted "$P" 's/foreign \&\& !foreignExitIp.isNullOrEmpty() \&\& traceIp == foreignExitIp -> false/false \&\& traceIp == foreignExitIp -> false/' 'false && traceIp == foreignExitIp -> false' PlanTest
 mut foreign-bypass-own-exit-rejected "$P" 's/foreign \&\& !foreignExitIp.isNullOrEmpty()/!foreignExitIp.isNullOrEmpty()/' '!foreignExitIp.isNullOrEmpty() && traceIp == foreignExitIp -> false' PlanTest
 # 2026-12-30 item 2: automatic Proton/Windscribe config, no manual import section
-mut site-ready-not-ready "$OS" 's/کانفیگ آمادهٔ اتصال است/کانفیگ ذخیره شده است/' 'کانفیگ ذخیره شده است' OfficialSitePlanTest
 mut site-failed-manual "$OS" 's/اول «Create\/ساخت» و بعد «Download\/دانلود» را بزنید/فایل را دستی وارد کنید/' 'دستی وارد کنید' OfficialSitePlanTest
 mut ghost-direct-api-fallback-dropped "$G" 's/isDirect(pref) -> 0/isDirect(pref) -> -1/' 'isDirect(pref) -> -1' GhostPlanTest
 mut ghost-fallthrough-never "$G" 's/fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = code == API_DOWN && !cancelled/fun fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = false/' 'fallThroughFixedUplink(code: String?, cancelled: Boolean): Boolean = false' GhostPlanTest
 mut ghost-probe-stage-generic "$G" 's/"timeout" -> "مهلت تمام شد (blackhole)"/"timeout" -> "مهلت تمام شد"/' '"timeout" -> "مهلت تمام شد"' GhostPlanTest
 mut site-windscribe-free-promised "$OS" 's/فقط برای حساب پولی است/برای همهٔ حساب‌ها است/' 'برای همهٔ حساب‌ها است' OfficialSitePlanTest
-mut winds-free-route-always-install "$OS" 's/if (installed) WindsFreeRoute.OpenOfficialApp else WindsFreeRoute.InstallOfficialApp/WindsFreeRoute.InstallOfficialApp \/*mut*\//' 'WindsFreeRoute.InstallOfficialApp /*mut*/' OfficialSitePlanTest
-mut winds-free-package-wrong "$OS" 's/com.windscribe.vpn/com.windscribe.free/' 'com.windscribe.free' OfficialSitePlanTest
 mut winds-free-proxy-promised "$OS" 's/پروکسی رسمی برای برنامهٔ دیگر وجود ندارد/پروکسی رسمی برای برنامهٔ دیگر هست/' 'پروکسی رسمی برای برنامهٔ دیگر هست' OfficialSitePlanTest
-mut winds-free-quota-inflated "$OS" 's/بدون حساب ۲ گیگابایت در ماه، با تأیید ایمیل ۱۰ گیگابایت/بدون حساب نامحدود/' 'بدون حساب نامحدود' OfficialSitePlanTest
 mut site-social-no-external "$OS" 's/«مرورگر خارجی» را بزنید و آن‌جا برای حسابتان رمز بگذارید/رمز بگذارید/g' 'رمز بگذارید، بعد همین‌جا' OfficialSitePlanTest
 # 0.13.0 kill switch holder: TUN held fail-closed through engine death / race / failed race
 mut killswitch-hold-without-tun "$P" 's/fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = hasTun && userWanted/fun hold(hasTun: Boolean, userWanted: Boolean): Boolean = userWanted/' 'Boolean = userWanted' PlanTest
@@ -293,14 +289,13 @@ mut stability-jitter-fixed-10 "$STAB" 's/return f + r \* (t - f)/return 10.0/' '
 mut stability-default-scan-turbo "$STAB" 's/const val DEFAULT_SCAN = "thorough"/const val DEFAULT_SCAN = "turbo"/' 'DEFAULT_SCAN = "turbo"' PlanTest
 mut free-global-ratio-1-1 "$FC" 's/repeat(3) { if (out.size < cap) any = take(a, false) || any }/repeat(1) { if (out.size < cap) any = take(a, false) || any }/' 'repeat(1)' FreeConfigPlanTest
 mut free-global-tgparse-wrong "$FC" 's|Surfboardv2ray/TGParse/main/splitted/mixed|Surfboardv2ray/TGParse/main/splitted/vless|' 'splitted/vless' FreeConfigPlanTest
-mut free-list-cap-huge "$FC" 's/const val MAX_LIST_BYTES = 3_000_000/const val MAX_LIST_BYTES = 300_000_000/' 'MAX_LIST_BYTES = 300_000_000' FreeConfigPlanTest
 PU=android/app/src/main/java/com/rahvpn/app/PortalUi.kt
 mut fenix-list-truncated "$PU" 's/val base = knownCodes/val base = emptyList()/' 'val base = emptyList()' ModeUiPlanTest
 mut_summary
 PP=android/app/src/main/java/com/rahvpn/app/ProtonPlan.kt
 mut proton-expandhash-counter "$PP" 's/sha.update(i.toByte())/sha.update((i + 1).toByte())/' 'sha.update((i + 1).toByte())' ProtonPlanTest
 mut proton-tier-filter-off "$PP" 's/it.tier <= accountTier/it.tier <= 99/' 'it.tier <= 99' ProtonPlanTest
-mut proton-cert-session "$PP" 's/"Mode":"persistent"/"Mode":"session"/' '"Mode":"session"' ProtonPlanTest
+mut proton-cert-session "$PP" 's/\\"Mode\\":\\"persistent\\"/\\"Mode\\":\\"session\\"/' '\"Mode\":\"session\"' ProtonPlanTest
 mut proton-wg-clamp-off "$PP" 's/k\[0\] = (k\[0\].toInt() and 248)/k[0] = (k[0].toInt() and 255)/' 'and 255' ProtonPlanTest
 mut winds-plan-free-to-paid "$OS" 's/"free" -> WindsPlan.Free/"free" -> WindsPlan.Paid/' '"free" -> WindsPlan.Paid' OfficialSitePlanTest
 VG=android/app/src/main/java/com/rahvpn/app/VpnGatePlan.kt

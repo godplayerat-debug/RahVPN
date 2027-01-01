@@ -1359,7 +1359,7 @@ namespace Rah
 					&& TunnelBearPlan.ParseToken("{\"access_token\":\"abcdefgh123\"}") == "abcdefgh123"
 					&& tbOvpn.Contains("<ca>") && tbOvpn.Contains("remote nl.lazerpenguin.com 443")
 					&& tbOvpn.Contains("<auth-user-pass>") && !tbOvpn.Contains("keysize")
-					&& TunnelBearPlan.BuildOvpn("client\n", null, null, null, "a@b.c", "x") == null
+					&& TunnelBearPlan.BuildOvpn("client\nremote nl.lazerpenguin.com 443\n", null, null, null, "a@b.c", "x") == null
 					&& TunnelBearPlan.RelayName("TunnelBear Netherlands.ovpn") == "Netherlands"
 					&& TunnelBearPlan.GhostNote.Contains("نیست"));
 			}
