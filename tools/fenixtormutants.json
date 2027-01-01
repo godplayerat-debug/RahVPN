@@ -2286,8 +2286,8 @@
   {
    "name": "veil-sub-http-allowed",
    "file": "veil",
-   "find": "if (!Uri.TryCreate((url ?? \"\").Trim(), UriKind.Absolute, out var u) || u.Scheme != \"https\") return false;\n\t\tif (!VeilHost(u.Host.ToLowerInvariant())) return false;",
-   "replace": "if (!Uri.TryCreate((url ?? \"\").Trim(), UriKind.Absolute, out var u)) return false;\n\t\tif (!VeilHost(u.Host.ToLowerInvariant())) return false;"
+   "find": "if (!Uri.TryCreate((url ?? \"\").Trim().TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}'), UriKind.Absolute, out var u) || u.Scheme != \"https\") return false;",
+   "replace": "if (!Uri.TryCreate((url ?? \"\").Trim().TrimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}'), UriKind.Absolute, out var u)) return false;"
   },
   {
    "name": "veil-quota-used-ignored",

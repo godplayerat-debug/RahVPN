@@ -148,7 +148,7 @@
   {
    "name": "foreign-exit-before-null-accepts",
    "file": "tc",
-   "find": "if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip)) && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip))) return CritExit",
+   "find": "if (!raceIp && (before == null || string.IsNullOrEmpty(before.Ip)) && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip)) && !(conns1 > conns0 && conns0 >= 0)) return CritExit",
    "replace": "if (false) return CritExit"
   },
   {
@@ -256,7 +256,7 @@
   {
    "name": "foreign-exit-still-inconclusive",
    "file": "tc",
-   "find": " && (foreignExit == null || string.IsNullOrEmpty(foreignExit.Ip))) return CritExit",
+   "find": " && !(conns1 > conns0 && conns0 >= 0)) return CritExit",
    "replace": " ) return CritExit"
   },
   {
