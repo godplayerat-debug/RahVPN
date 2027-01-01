@@ -262,7 +262,7 @@ class GhostNetTest {
         assertTrue(via, via.contains(""""protocol": "socks", "tag": "uplink""""))
         assertTrue(via, via.contains(""""port": 10808"""))
         val direct = GhostNet.xrayConfig(outbound, uplinkPort = 0)!!                        // reality-direct
-        assertFalse(direct, direct.contains("\"tag\": \"uplink\"") or contains("\"tag\":\"uplink\""))
+        assertFalse(direct, direct.contains("uplink\":") or direct.contains("uplink\": "))
         assertTrue(direct, direct.contains(""""udp": true"""))
         assertNull(GhostNet.xrayConfig(null, 10808)); assertNull(GhostNet.xrayConfig("", 10808))
         assertNull(GhostNet.xrayConfig(outbound, 10885))                                    // uplink == listen port

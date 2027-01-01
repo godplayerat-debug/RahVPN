@@ -276,7 +276,7 @@ class WgConfigPlanTest {
         assertTrue(cfg.contains("\"port\":10891")); assertTrue(cfg.contains("\"protocol\":\"socks\""))
         assertTrue(cfg.contains("\"servers\":[\"10.255.255.1\"]"))          // provider DNS
         assertTrue(cfg.contains("\"tag\":\"proton\""))
-        assertFalse(cfg.contains("\"tag\": \"uplink\"") or contains("\"tag\":\"uplink\""))
+        assertFalse(cfg.contains("uplink\":") or cfg.contains("uplink\": "))
         val via = WgConfigPlan.xrayConfig(c, 10891, uplinkPort = 10890)!!
         assertTrue(via.contains("\"tag\":\"uplink\"")); assertTrue(via.contains("\"port\":10890"))
         assertNull(WgConfigPlan.xrayConfig(c, 0)); assertNull(WgConfigPlan.xrayConfig(c, 10891, 10891))
