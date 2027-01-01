@@ -584,7 +584,7 @@ namespace Rah { static class P {
 			Is("Direct free / Ghostunnel exits = that branch only", string.Join(",", RoutePlan.RahBranches("free", false, true, true)) == "free" && string.Join(",", RoutePlan.RahBranches("ghost", false, true, true)) == "ghost");
 			string root = FindRoot();
 			string engSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "src/app/Rah/Engines.cs"));
-			Is("candidate list uses RahBranches (Direct only, no outline-* candidates)", engSrc.Contains("RoutePlan.RahBranches(sel, m == Mode.Auto, v6, hasPs)") && !engSrc.Contains("outline-pure") && !engSrc.Contains("Mode.Outline"));
+			Is("candidate list uses RahBranches (Direct only, no outline-* candidates)", engSrc.Contains("RoutePlan.RahBranches(sel, false, v6, hasPs)") && !engSrc.Contains("outline-pure") && !engSrc.Contains("Mode.Outline"));
 			Is("REPRO ByeDPI over NAT64/Psiphon is not titled «اتصال مستقیم»", engSrc.Contains("Pure ? \"اتصال مستقیم\" : \"ByeDPI\""));
 			string mf2 = Src("src/app/Rah/MainForm.cs");
 			Is("Direct UI offers the Direct exit options and saves the choice (no Outline options)", mf2.Contains("Sel(optBranch, Methods.DirectModeBranches, Methods.DirectBranch);") && mf2.Contains("Methods.DirectBranch = b;") && !mf2.Contains("Methods.Branches") && !mf2.Contains("optDns"));

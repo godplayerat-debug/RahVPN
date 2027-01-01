@@ -232,7 +232,7 @@ internal static class FreeConfigScan
 			: $"کانفیگ رایگان ({FreeConfig.Title(cc)} • {hub.Describe()}): {links.Count} کانفیگ از {listCount} فهرست ({(src == "" ? "هیچ" : src)}) در {clock.Elapsed.TotalSeconds:0.0} ثانیه");
 		if (links.Count == 0) { o.Why = Why(FreeConfig.FreeNoList, "فهرست کانفیگ‌ها دریافت نشد و حافظه‌ای هم نبود"); return o; }
 		// previously working first, then the sampled order; pool capped
-		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(StabilityPlan.ScalePool(FreeConfig.PoolCap, StabilityPlan.CurrentScan)).Select(x => x.l).ToList();
+		var pool = links.Select((l, i) => (l, i)).OrderByDescending(x => FreeConfig.Bonus(hist, x.l.Key, now)).ThenBy(x => x.i).Take(Math.Min(FreeConfig.PoolCap, StabilityPlan.ScalePool(FreeConfig.PoolCap, StabilityPlan.CurrentScan))).Select(x => x.l).ToList();
 		var (s1, s2, s3) = b.Split(b.TotalMs - (int)clock.ElapsedMilliseconds);
 
 		// ── stage 1: TCP / TLS handshake, many at once ──
@@ -313,7 +313,7 @@ internal static class FreeConfigScan
 				for (int i = 0; i < wave.Count; i++) { tested.Add(wave[i]); resMap[wave[i]] = waveRes[i]; }
 				int okSoFar = tested.Count(l => resMap[l].Ms >= 0 && FreeConfig.ExitOk(cc, resMap[l].Loc));
 				o.Lines.Add($"مرحلهٔ ۲ موج {waveStart / Math.Max(1, b.Stage2Count) + 1}: {okSoFar} قبول از {tested.Count} آزموده");
-				if (!b.Full && okSoFar >= wantOk) break;
+				if (okSoFar > 0) break; // refill only when a whole wave failed
 				if (clock.ElapsedMilliseconds >= s2Deadline) break;
 			}
 			var order = tested;
@@ -343,11 +343,12 @@ internal static class FreeConfigScan
 				FreeConfig.Bonus(hist, order[i].Key, now), SmartAiPlan.AiClass.Unknown, 0, priority);
 			var top = (smart ? ok.OrderByDescending(Prelim) : ok.OrderBy(i => res2[i].Ms - FreeConfig.Bonus(hist, order[i].Key, now)))
 				.Take(b.RequireRealData ? int.MaxValue : b.Stage3Count).ToList();
-			// stage 3 gets its own scan xray over exactly the measured candidates (waves above reused the ports)
-			try { scan?.Dispose(); } catch { }
+			// stage 3 ports: single wave already maps i->scanBase+i; refill waves need a fresh scan xray over top
+			bool remap = tested.Count > Math.Max(1, b.Stage2Count);
+			if (remap) { try { scan?.Dispose(); } catch { }
 			var cfg3 = Path.Combine(io.Dir, "xray-scan-" + scanId + ".json");
 			File.WriteAllText(cfg3, FreeConfig.ScanConfig(top.Select(i => order[i]).ToList(), scanBase), new UTF8Encoding(false));
-			scan = io.StartXray(cfg3, "xray-free-scan-" + scanId);
+			scan = io.StartXray(cfg3, "xray-free-scan-" + scanId); }
 			int s3ms = Math.Max(1000, b.TotalMs - (int)clock.ElapsedMilliseconds);
 			var dl = new Dictionary<int, (long Bytes, int Ms)>();
 			using (var c3 = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -355,7 +356,7 @@ internal static class FreeConfigScan
 				c3.CancelAfter(s3ms);
 				var jobs = top.Select(i => Task.Run(async () =>
 				{
-					try { var r = await io.Download(scanBase + top.IndexOf(i), s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
+					try { var r = await io.Download(scanBase + (remap ? top.IndexOf(i) : i), s3ms, c3.Token).ConfigureAwait(false); lock (dl) dl[i] = r; } catch { }
 				})).ToList();
 				try { await Task.WhenAll(jobs).ConfigureAwait(false); } catch { }
 			}

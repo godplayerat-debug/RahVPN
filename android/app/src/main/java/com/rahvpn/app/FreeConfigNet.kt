@@ -238,7 +238,7 @@ object FreeConfigNet {
         val srcFa = sources.joinToString("، ") { when (it) { "net" -> "اینترنت"; "cache" -> "حافظه (تازه)"; else -> "حافظهٔ قدیمی (دریافت نشد)" } }
         stage("$label: ${all.size} کانفیگ از ${texts.size + perGlobal.size} فهرست ($srcFa) — اسکن")
         // مرحلهٔ ۱: دست‌دهی هم‌زمان روی سقف POOL_CAP — pool از قبل نمونه‌برداری مساوی/وزنی شده است.
-        val pool = poolOf(StabilityPlan.scalePool(FreeConfigPlan.POOL_CAP, App.stabilityScan(ctx)))
+        val pool = poolOf(minOf(FreeConfigPlan.POOL_CAP, StabilityPlan.scalePool(FreeConfigPlan.POOL_CAP, App.stabilityScan(ctx))))
         val hs = ConcurrentHashMap<FreeConfigPlan.Link, Int>()
         val doneHs = java.util.concurrent.atomic.AtomicInteger(0)
         val exec = Executors.newFixedThreadPool(FreeConfigPlan.STAGE1_PARALLEL) { r -> Thread(r, "free-hs").apply { isDaemon = true } }
@@ -264,7 +264,7 @@ object FreeConfigNet {
         }
         // مرحلهٔ ۲: trace واقعی از داخل ایکس‌ری اسکن + کشور خروجی؛ موج اول ۳۲ تا، اگر همه شکست خوردند موج دوم ۳۲ تای بعدی
         var ranked: List<FreeConfigPlan.Link> = emptyList()
-        val waveSize = StabilityPlan.scaleTop(FreeConfigPlan.STAGE2_COUNT, App.stabilityScan(ctx))
+        val waveSize = FreeConfigPlan.STAGE2_COUNT * if (StabilityPlan.scan(App.stabilityScan(ctx)).requireRealData) 2 else 1
         for ((wave, range) in order.indices.chunked(waveSize).map { it.first()..it.last() }.withIndex()) {
             if (cancelled() || System.currentTimeMillis() >= deadline) break
             val slice = order.slice(range)

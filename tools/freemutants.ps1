@@ -77,7 +77,7 @@ $mutants = [ordered]@{
   'budget-ignores-connect-wait' = @('fc', '		if (connectSec > 0 && connectSec < t) t = connectSec;' + "`n", '')
   'budget-no-engine-room' = @('fc', 'int ms = Math.Max(6000, t * 1000 - EngineRoomMs);', 'int ms = Math.Max(6000, t * 1000);')
   'budget-unlimited-forever' = @('fc', 'int t = scanSec > 0 ? scanSec : 45;', 'int t = scanSec > 0 ? scanSec : 600;')
-  'budget-stage2-fixed' = @('fc', 'Stage2Count = StabilityPlan.ScaleTop(t <= 0 ? 48 : t >= 30 ? 32 : t >= 20 ? 20 : 12, scanMode.Id),', 'Stage2Count = 12,')
+  'budget-stage2-fixed' = @('fc', 'Stage2Count = (t <= 0 ? 48 : t >= 30 ? 32 : t >= 20 ? 20 : 12) * (scanMode.RequireRealData ? 2 : 1),', 'Stage2Count = 12,')
   'socks-unsupported' = @('fc', '"shadowsocks", "socks" }.Contains', '"shadowsocks" }.Contains')
   'budget-full-like-quick' = @('fc', 'Stage3Count = full ? 5 : 3,', 'Stage3Count = 3,')
   'budget-fetch-unbounded' = @('fc', 'FetchMs = Math.Min(8000, ms * 3 / 10),', 'FetchMs = ms,')

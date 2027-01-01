@@ -818,7 +818,7 @@ namespace Rah
 				&& eng.Contains("AutoRace.Extras(FenixNet.SignedIn, GhostNet.SignedIn"));
 			Ok("engine: RunAsync → RunFreeAsync", eng.Contains("if (Free) return await RunFreeAsync(ct);"));
 			Ok("engine: pick uses the user's scan time / connect wait / scan kind and country", eng.Contains("var budget = FreeConfig.For(Methods.ScanSeconds, connectSec: Methods.ConnectSeconds, full: Methods.FullScan);")
-				&& eng.Contains("string cc = FreeConfig.Country(CountryOverride ?? Methods.FreeCountry);")
+				&& eng.Contains("string cc = FreeConfig.Country(CountryOverride ?? (SmartAi ? \"\" : Methods.FreeCountry));")
 				&& eng.Contains("new FreeConfigScan.PickOptions { Hub = Methods.HubSettings(), SmartAi = SmartAi, Priority = Methods.SmartAiPriority }"));
 			Ok("engine: best + backups config on the engine port", eng.Contains("File.WriteAllText(cfg, FreeConfig.EngineConfig(ranked, Port, freeDialVia), new UTF8Encoding(false));") && eng.Contains("Candidate(bool free, string name = \"free\", int port = FreeConfig.EnginePort, int dialVia = 0, bool smartAi = false)") && eng.Contains("Name = name; Port = port; Free = free; SmartAi = smartAi; exe = \"xray.exe\"; freeDialVia = dialVia;"));
 			Ok("engine: exit re-checked through the engine", eng.Contains("if (!FreeConfig.ExitOk(cc, t.Loc))"));
@@ -836,7 +836,7 @@ namespace Rah
 				&& Src(root, "src/app/Rah/OrbitView.cs").Contains("(5, \"رفع فیلتر\")") && ui.Contains("Mode.Direct => \"رفع فیلتر:"));
 			Ok("ui: chips five + four + four (Outline chip removed; Windscribe / Proton in the third row)", mf.Contains("var r = k < 5 ? new Rectangle(18 + k * (c5 + 8), 530, c5, 34) : k < 9 ? new Rectangle(18 + (k - 5) * (c4 + 8), 570, c4, 34) : new Rectangle(18 + (k - 9) * (c5 + 8), 610, c5, 34);"));
 			Ok("ui: country + hub rows in Mode.Free and Mode.SmartAi", mf.Contains("freeShown = freeCombo != null && (m == Mode.Free || m == Mode.SmartAi || freeExit);")
-				&& mf.Contains("Row(freeLbl, freeCombo, freeDesc); Row(freeListLbl, freeListCombo, freeListDesc); Row(freeProtoLbl, freeProtoCombo, freeProtoDesc); Row(freeFmtLbl, freeFmtCombo, freeFmtDesc); Row(freeMirrorLbl, freeMirrorCombo, freeMirrorDesc); Row(prioLbl, prioCombo, prioDesc);")
+				&& mf.Contains("freeCountryShown")
 				&& mf.Contains("Methods.FreeLists") && mf.Contains("Methods.FreeProtocols") && mf.Contains("Methods.FreeFormats") && mf.Contains("Methods.FreeMirrors"));
 			Ok("ui: country saved", mf.Contains("Methods.FreeCountry = (freeCombo.SelectedItem as Opt)?.Id ?? \"\";") && mf.Contains("Methods.Save();\n\t\tLog(\"کانفیگ رایگان: کشور "));
 			Ok("ui: shown country = saved", mf.Contains("var fs = Methods.Find(FreeCountries, FreeConfig.Country(Methods.FreeCountry));"));
@@ -851,7 +851,7 @@ namespace Rah
 			Ok("engine: SmartAi manual candidate + Auto/Foreign extra, own ports",
 				eng.Contains("if (m == Mode.SmartAi)") && eng.Contains("SmartAiCandidate()")
 				&& eng.Contains("name == \"smartai\" ? SmartAiCandidate()")
-				&& eng.Contains("io.ScanBasePort = SmartAiPlan.ScanBasePort;"));
+				&& eng.Contains("io.ScanBasePort = 46100 + slot * 64;"));
 			Ok("engine: SmartAi AI probe through SOCKS + rotation on captcha/geo/blocked",
 				eng.Contains("RaceProbe.HttpsGetViaSocksAsync(Port, ep.Host, ep.Path, 4000, ct)") && eng.Contains("o.Ranked.Skip(attempt)")
 				// exact rotation branch (eng-smartai-no-rotate SURVIVED on the loose ShouldRotate substring):

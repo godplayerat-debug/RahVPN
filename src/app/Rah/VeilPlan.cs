@@ -80,7 +80,10 @@ internal static class VeilPlan
 		string h = u.Host.ToLowerInvariant();
 		var seg = u.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
 		if (h == "sub.veilora.net") return seg.Length >= 1 && seg[0].Length >= 4;
-		if (h == "my.veilora.net") return seg.Length >= 2 && (seg[0].Equals("sub", StringComparison.OrdinalIgnoreCase) || seg[0].Equals("subscription", StringComparison.OrdinalIgnoreCase)) && seg[1].Length >= 4;
+		if (h != "my.veilora.net" && h != "veilora.net") return false;
+		for (int i = 0; i < seg.Length; i++)
+			if (seg[i].Equals("sub", StringComparison.OrdinalIgnoreCase) || seg[i].Equals("subscription", StringComparison.OrdinalIgnoreCase))
+				return i + 1 < seg.Length ? seg[i + 1].Length >= 4 : u.Query.Length >= 8;
 		return false;
 	}
 

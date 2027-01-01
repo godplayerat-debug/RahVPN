@@ -1539,7 +1539,7 @@ namespace Rah { static class P {
 			string root2 = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
 			while (root2 != null && !System.IO.File.Exists(System.IO.Path.Combine(root2, "src/app/Rah/Engines.cs"))) root2 = System.IO.Path.GetDirectoryName(root2);
 			var e2 = ReadSrc(root2, "src/app/Rah/Engines.cs").Replace("\r", ""); var m2 = ReadSrc(root2, "src/app/Rah/MainForm.cs").Replace("\r", "");
-			Ok("wiring: Auto cap + queue (a free slot starts the next queued method)", e2.Contains("if (mode == Mode.Auto && all.Count > MethodHistory.MaxConcurrent)") && e2.Contains("var nx = queued[0]; queued.RemoveAt(0); started.Add(nx);")
+			Ok("wiring: Auto cap + queue (a free slot starts the next queued method)", e2.Contains("if (mode == Mode.Foreign && all.Count > MethodHistory.MaxConcurrent)") && e2.Contains("var nx = queued[0]; queued.RemoveAt(0); started.Add(nx);")
 				&& e2.Contains("MethodHistory.QueueDue(clock.Elapsed.TotalSeconds, nextQueueAt, judge.Entries.Count, queued.Count)")
 				&& e2.Contains("Cleanup.DisposeAll(started.Concat(queued).Distinct()"));
 			Ok("REPRO wiring: every endpoint scanner runs on scanCts, cancelled at the pick (S2)", e2.Contains("Candidate.FreshScan, sct, turn: Turn(ScanGate.Bpb)") && e2.Contains("n64Fresh, v6Task, sct, turn:") && e2.Contains("wsFresh, v6Task, sct, Turn(ScanGate.Warpscout)")

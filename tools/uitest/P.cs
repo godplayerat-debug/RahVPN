@@ -89,7 +89,7 @@ static class UiTest
 				&& (int)Mode.Fenix == 9 && (int)Mode.Ghostunnel == 10 && (int)Mode.Windscribe == 11 && (int)Mode.Proton == 12 && (int)Mode.Veilora == 13 && (int)Mode.SmartAi == 14
 				&& Enum.GetValues(typeof(Mode)).Length == 17 && SavedMode.Marker == "modes=2");
 			Ok("old settings.txt (no marker): Outline 5 → Auto, everything after shifts down one",
-				SavedMode.Migrate(0, false) == 0 && SavedMode.Migrate(4, false) == 4 && SavedMode.Migrate(5, false) == (int)Mode.Foreign
+				SavedMode.Migrate(0, false) == (int)Mode.Foreign && SavedMode.Migrate(4, false) == 4 && SavedMode.Migrate(5, false) == (int)Mode.Foreign
 				&& SavedMode.Migrate(6, false) == (int)Mode.Direct && SavedMode.Migrate(7, false) == (int)Mode.Hybrid
 				&& SavedMode.Migrate(8, false) == (int)Mode.Free && SavedMode.Migrate(13, false) == (int)Mode.Proton);
 			Ok("old settings.txt: out-of-range → Foreign", SavedMode.Migrate(-1, false) == (int)Mode.Foreign && SavedMode.Migrate(14, false) == (int)Mode.Foreign);

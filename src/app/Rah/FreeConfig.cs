@@ -188,7 +188,7 @@ internal static class FreeConfig
 	internal static readonly string[] HubLists = { "country", "verified", "fast", "secure", "iran", "meta", "google", "all", "heavy", "light", "top100" };
 	/// <summary>free.protocol ids. The parser supports vless/vmess/trojan/shadowsocks; hysteria2/socks lists exist in the hub
 	/// (protocols/) but their links cannot become Xray outbounds here — an honest empty result, never a silent substitution.</summary>
-	internal static readonly string[] HubProtocols = { "all", "vless", "vmess", "trojan", "shadowsocks", "hysteria2", "socks" };
+	internal static readonly string[] HubProtocols = { "all", "vless", "vmess", "trojan", "shadowsocks", "socks" };
 	/// <summary>free.format ids: plain links or the hub's base64 subscription file (ParseAll decodes either).</summary>
 	internal static readonly string[] HubFormats = { "plain", "base64" };
 	/// <summary>free.mirror ids: auto = raw GitHub raced with the jsDelivr fronts; raw / jsdelivr = only that side.</summary>
@@ -209,7 +209,7 @@ internal static class FreeConfig
 		return ids.Contains(v) ? v : def;
 	}
 	internal static string HubList(string saved) => PickId(saved, HubLists, "country");
-	internal static string HubProtocol(string saved) => PickId(saved, HubProtocols, "all");
+	internal static string HubProtocol(string saved) => (saved ?? "").Trim().ToLowerInvariant() == "hysteria2" ? "hysteria2" : PickId(saved, HubProtocols, "all");
 	internal static string HubFormat(string saved) => PickId(saved, HubFormats, "plain");
 	internal static string HubMirror(string saved) => PickId(saved, HubMirrors, "auto");
 	internal static HubSettings Hub(string list, string protocol, string format, string mirror)
@@ -687,12 +687,12 @@ internal static class FreeConfig
 	{
 		int t = scanSec > 0 ? scanSec : 45;
 		if (connectSec > 0 && connectSec < t) t = connectSec;
-		int ms = Math.Max(3000, t * 1000 - EngineRoomMs);
+		int ms = Math.Max(6000, t * 1000 - EngineRoomMs);
 		var scanMode = StabilityPlan.Scan(StabilityPlan.CurrentScan);
 		return new Budget
 		{
 			TotalMs = ms, Full = full, FetchMs = Math.Min(8000, ms * 3 / 10),
-			Stage2Count = StabilityPlan.ScaleTop(t <= 0 ? 48 : t >= 30 ? 32 : t >= 20 ? 20 : 12, scanMode.Id),
+			Stage2Count = (t <= 0 ? 48 : t >= 30 ? 32 : t >= 20 ? 20 : 12) * (scanMode.RequireRealData ? 2 : 1),
 			Stage3Count = full ? 5 : 3, RequireRealData = scanMode.RequireRealData,
 		};
 	}

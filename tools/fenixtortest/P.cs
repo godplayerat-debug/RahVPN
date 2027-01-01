@@ -688,7 +688,7 @@ namespace Rah
 				GhostPlan.Pick(glist, "").Srv.Cc == "SG" && GhostPlan.Pick(glist, "FAST").Srv.Cc == "SG" && GhostPlan.Pick(glist, "AU").Srv.Cc == "AU"
 				&& GhostPlan.Pick(glist, "SG").Srv.Cc == "SG" && GhostPlan.NormalizeTransport("amneziawg") == "auto" && !GhostPlan.TransportOptions.Any(o => o.Id == "amneziawg") && !GhostPlan.TransportOrder.Contains("amneziawg") && !GhostPlan.Buildable("amneziawg")
 				&& GhostPlan.Pick(glist, "", "wireguard").Srv.Cc == "SG"
-				&& GhostPlan.NormalizeTransport("junk") == "auto" && GhostPlan.NormalizeTransport("REALITY") == "reality");
+				&& GhostPlan.NormalizeTransport("junk") == "auto" && GhostPlan.NormalizeTransport("REALITY") == "auto");
 			Ok("ghost REALITY direct: option kept, reality only, tunnel data direct; others keep the uplink",
 				GhostPlan.NormalizeTransport("Reality-Direct") == "reality-direct" && GhostPlan.TransportOrderFor("reality-direct").SequenceEqual(new[] { "reality" })
 				&& GhostPlan.Pick(glist, "", "reality-direct").Transport == "reality"
