@@ -2379,6 +2379,7 @@ internal sealed class Tunnel : IDisposable
 					try { await Task.Delay(holdPick, ct); } catch (OperationCanceledException) { }
 				}
 				log.Report($"انتخاب: {winner.Name} در ثانیهٔ {clock.Elapsed.TotalSeconds:0.0} از «اتصال»" + (budget.Total.HasValue ? $" (سقف {budget.Total.Value.TotalSeconds:0})" : ""));
+			}
 			if (ct.IsCancellationRequested) { winner = null; Backups.Clear(); } // برنده هم جا نماند (E404)
 		}
 		finally
