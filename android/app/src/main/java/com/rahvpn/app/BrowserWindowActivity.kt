@@ -68,6 +68,7 @@ class BrowserWindowActivity : Activity() {
     @Volatile private var port = 0
     @Volatile private var baselineIp: String? = null
     @Volatile private var healthy = false
+    @Volatile private var exitCountry: String? = null
     @Volatile private var closing = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
@@ -198,12 +199,14 @@ class BrowserWindowActivity : Activity() {
             val leakVerdict = BrowserPlan.judgeLeakTest(profile, leak)
             if (!leakVerdict.allowed) { say(leakVerdict.reasonFa, true); shutdownEngine(); return }
             healthy = true
+            exitCountry = leak.liveExitCountry
             ui.post {
                 address.isEnabled = true
-                web?.loadDataWithBaseURL("about:blank", startPage(leak), "text/html", "utf-8", null)
+                showHome()
             }
+            // country only in the status line too — never the raw exit IP
             say("متصل از روش «" + (BrowserPlan.methodOf(profile.method)?.title ?: profile.method) +
-                "» — خروجی " + leak.liveExitCountry + " (" + leak.liveExitIp + ")؛ آزمون نشت قبول شد")
+                "» — خروجی " + BrowserPlan.exitCountryDisplay(leak.liveExitCountry) + "؛ آزمون نشت قبول شد")
             watchdog()
         } catch (e: Exception) {
             say("مرورگر باز نشد: " + e.javaClass.simpleName + " — " + e.message, true)
@@ -353,7 +356,7 @@ class BrowserWindowActivity : Activity() {
                     if (loadResult == null) loadResult = true
                     loadLatch?.countDown()
                 }
-                if (healthy) ui.post { address.setText(url) }
+                if (healthy) ui.post { address.setText(BrowserPlan.addressDisplay(url, url == "about:blank")) }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame && loadLatch != null) {
@@ -404,9 +407,21 @@ class BrowserWindowActivity : Activity() {
         }
     }
 
+    /** Internal home: rendered by the host, never navigated to as a URL; country only, no exit IP. */
+    private fun showHome() {
+        if (!healthy) return
+        address.setText("")
+        web?.loadDataWithBaseURL("about:blank",
+            BrowserPlan.embeddedHomeHtml(profile.name,
+                BrowserPlan.methodOf(profile.method)?.title ?: profile.method,
+                exitCountry, emptyArray(), emptyArray(), BrowserSettings()),
+            "text/html", "utf-8", null)
+    }
+
     private fun navigate(text: String) {
         if (!healthy) return
         val u = BrowserPlan.normalizeAddress(text)
+        if (u == BrowserPlan.HOME_URL) { showHome(); return }
         val v = BrowserPlan.judgeNavigation(true, u)
         if (!v.allowed) { say(v.reasonFa, true); return }
         web?.loadUrl(u)
@@ -474,15 +489,5 @@ class BrowserWindowActivity : Activity() {
         android.os.Process.killProcess(android.os.Process.myPid())
     }
 
-    private fun startPage(leak: BrowserLeakFacts): String {
-        val m = BrowserPlan.methodOf(profile.method)
-        fun esc(s: String?) = (s ?: "?").replace("&", "&amp;").replace("<", "&lt;")
-        return "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\">" +
-            "<body style=\"font-family:sans-serif;background:#040718;color:#ecfeff;padding:32px\">" +
-            "<h2>" + esc(profile.name) + "</h2>" +
-            "<p>روش قفل‌شده: " + esc(m?.title ?: profile.method) +
-            " — خروجی: " + esc(leak.liveExitCountry) + " (" + esc(leak.liveExitIp) + ")</p>" +
-            "<p>نشانی سایت را در نوار بالا بنویسید. اگر روش بیفتد، این مرورگر بسته می‌شود و هیچ داده‌ای مستقیم نمی‌رود.</p>" +
-            "</body></html>"
-    }
+    // startPage (exit-IP home) removed: showHome() renders embeddedHomeHtml, country only.
 }

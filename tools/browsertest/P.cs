@@ -308,6 +308,70 @@ namespace Rah
 			Ok("bad port -> no args (no browser)", BrowserPlan.WebView2Args(10880) == null
 				&& BrowserPlan.WebView2Args(0) == null && BrowserPlan.WebView2Args(70000) == null);
 
+			// ---------- Patch A: search engines + settings (Firefox-like omnibox) ----------
+			Ok("engine default + unknown falls back",
+				BrowserPlan.EngineOf(null).Id == "duckduckgo"
+				&& BrowserPlan.EngineOf("nope").Id == "duckduckgo"
+				&& BrowserPlan.EngineOf("GOOGLE").Id == "google");
+			Ok("search urls per engine, query escaped",
+				BrowserPlan.SearchUrlFor("google", "a b&c", false)
+					== "https://www.google.com/search?q=a%20b%26c"
+				&& BrowserPlan.SearchUrlFor("bing", "x", true)
+					== "https://www.bing.com/images/search?q=x"
+				&& BrowserPlan.NormalizeAddress("hello world", "brave")
+					== "https://search.brave.com/search?q=hello%20world"
+				&& BrowserPlan.NormalizeAddress("example.com", "google", true)
+					== "https://example.com");           // images mode never hijacks a domain
+			Ok("suggest urls are https + escaped",
+				BrowserPlan.SearchEngines.All(e =>
+					BrowserPlan.SuggestUrlFor(e.Id, "a b").StartsWith("https://")
+					&& BrowserPlan.SuggestUrlFor(e.Id, "a b").Contains("a%20b")));
+			var bs = BrowserPlan.ParseSettings(
+				"searchEngine=bing\nonlineSuggestions=1\ntextZoom=999\njunk line\nfoo=bar\n");
+			Ok("settings parse: tolerant + clamped",
+				bs.SearchEngineId == "bing" && bs.OnlineSuggestions && bs.TextZoom == 200
+				&& bs.ShowShortcuts && !bs.FaviconTiles);
+			Ok("settings round-trip + defaults safe",
+				BrowserPlan.ParseSettings(BrowserPlan.SerializeSettings(bs)).SearchEngineId == "bing"
+				&& !BrowserPlan.ParseSettings(null).OnlineSuggestions
+				&& !BrowserPlan.ParseSettings(null).FaviconTiles
+				&& BrowserPlan.ParseSettings("searchEngine=evil").SearchEngineId == "duckduckgo");
+			Ok("suggestions parse: opensearch shape, escapes, garbage",
+				BrowserPlan.ParseSuggestions("[\"vpn\",[\"vpn free\",\"vpn \\u0686\\u06cc\"]]")
+					.SequenceEqual(new[] { "vpn free", "vpn چی" })
+				&& BrowserPlan.ParseSuggestions("not json").Length == 0
+				&& BrowserPlan.ParseSuggestions(null).Length == 0
+				&& BrowserPlan.ParseSuggestions("[\"q\",[]]").Length == 0);
+			Ok("local suggestions: bookmarks first, deduped, recordable only",
+				BrowserPlan.LocalSuggestions("example",
+					new[] { "https://example.com/\tExample", BrowserPlan.TraceUrl },
+					new[] { "https://example.com/", "https://example.org/x" })
+					.SequenceEqual(new[] { "https://example.com/", "https://example.org/x" }));
+			Ok("record lines: title sanitized, old lines parse",
+				BrowserPlan.ParseRecord("https://a.com/")[1] == ""
+				&& BrowserPlan.MakeRecord("https://a.com/", "ti\ttle\nx") == "https://a.com/\ttitlex"
+				&& BrowserPlan.ParseRecord(BrowserPlan.MakeRecord("https://a.com/", "T"))[1] == "T");
+			Ok("download names never overwrite",
+				BrowserPlan.UniqueDownloadName("f.zip", new[] { "f.zip", "f (2).zip" }) == "f (3).zip"
+				&& BrowserPlan.UniqueDownloadName("F.ZIP", new[] { "f.zip" }) == "F (2).ZIP"
+				&& BrowserPlan.UniqueDownloadName("", new string[0]) == "download");
+			string home2 = BrowserPlan.EmbeddedHomeHtml("هویت ۱", "Tor", "NL",
+				new[] { "https://example.com/\tExample" }, new string[0],
+				new BrowserSettings { SearchEngineId = "google" });
+			Ok("home uses chosen engine, tiles, no ip/trace/favicon-by-default",
+				home2.Contains("google.com/search") && home2.Contains("Example")
+				&& home2.Contains("class=tile") && !home2.Contains("favicon.ico")
+				&& !home2.Contains("duckduckgo.com") && !home2.Contains("cdn-cgi/trace"));
+			string home3 = BrowserPlan.EmbeddedHomeHtml("هویت ۱", "Tor", "NL",
+				new[] { "https://example.com/\tExample" }, new string[0],
+				new BrowserSettings { FaviconTiles = true });
+			string home4 = BrowserPlan.EmbeddedHomeHtml("هویت ۱", "Tor", "NL",
+				new[] { "https://example.com/\tExample" }, new string[0],
+				new BrowserSettings { ShowShortcuts = false });
+			Ok("home favicon tiles only when opted in; shortcuts off = plain links",
+				home3.Contains("https://example.com/favicon.ico")
+				&& !home4.Contains("class=tile") && home4.Contains("Example"));
+
 			Console.WriteLine(fail == 0 ? "ALL BROWSER OK" : fail + " FAILURES");
 			return fail == 0 ? 0 : 1;
 		}

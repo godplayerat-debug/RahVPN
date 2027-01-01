@@ -25,6 +25,23 @@ class BrowserProfile(
 /** یک روش قابل قفل: شناسهٔ ثابت، عنوان فارسی، و اینکه اول حساب/کانفیگ آماده می‌خواهد یا نه. */
 class BrowserMethod(val id: String, val title: String, val needsAccount: Boolean)
 
+/** یک موتور جست‌وجوی داخلی: قالب وب + تصاویر و نشانی پیشنهاد OpenSearch، همه https با یک {q}.
+ *  موتور سفارشی در نسخهٔ ۱ نیست؛ شناسهٔ ناشناخته یعنی DuckDuckGo، هرگز کرش. آینهٔ BrowserPlan.cs. */
+class SearchEngine(val id: String, val title: String, val web: String,
+                   val images: String, val suggest: String)
+
+/** تنظیمات هر هویت در settings.txt کنار نشانک‌ها — جدا از خط v1| پروفایل، پس روش قفل‌شده را
+ *  نمی‌تواند عوض کند و مهاجرت نمی‌خواهد. پیش‌فرض حریم‌محور: پیشنهاد آنلاین خاموش (حروف تایپ‌شده
+ *  از دستگاه بیرون می‌رود، هرچند فقط از پروکسی قفل‌شده) و آیکن میانبرها خاموش (خانه نباید به
+ *  همهٔ سایت‌های نشانک‌شده پینگ بزند). */
+class BrowserSettings(
+    var searchEngineId: String = "duckduckgo",
+    var onlineSuggestions: Boolean = false,
+    var showShortcuts: Boolean = true,
+    var faviconTiles: Boolean = false,
+    var textZoom: Int = 100,   // درصد، ۵۰ تا ۲۰۰
+)
+
 /** امضای ثابت هر پروفایل (بذر یکسان ← همیشه همان مقادیر؛ بذر دیگر ← هویت دیگر). */
 class BrowserFingerprint(
     val userAgent: String, val language: String, val hardwareConcurrency: Int,
@@ -300,33 +317,317 @@ object BrowserPlan {
         return false
     }
 
-    /** Address-bar normalization like a real browser: URL kept, bare domain gets https,
-     *  anything else (single word "g", spaces) is a web search — never https://g. */
-    const val HOME_URL = "https://duckduckgo.com/"
-    fun normalizeAddress(text: String?): String {
-        val u = (text ?: "").trim()
-        if (u.isEmpty()) return HOME_URL
-        if (u.contains("://")) return u
-        val looksDomain = !u.contains(" ") && u.contains(".") && !u.startsWith(".") && !u.endsWith(".")
-        return if (looksDomain) "https://$u"
-        else "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(u, "UTF-8")
+    // ── مرورگر داخلی + طرح فایرفاکس‌مانند (Patch A): آینهٔ BrowserPlan.cs ──
+    /** نشانی آزمون نشت. فقط در کنترل جدا و پوشیدهٔ آزمون نشت؛ تب نمایان هرگز نباید نشانش دهد
+     *  (آی‌پی خام خروجی)، حتی اگر کاربر تایپ یا نشانکش کند. */
+    const val TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"
+    const val SEARCH_URL = "https://duckduckgo.com/"
+    /** نگهبان صفحهٔ خانهٔ داخل برنامه؛ هرگز به‌عنوان نشانی ناوبری نمی‌شود: میزبان embeddedHomeHtml
+     *  را با loadDataWithBaseURL("about:blank", …) رندر می‌کند. صفحهٔ وب نمی‌تواند از آن استفاده کند. */
+    const val HOME_URL = "about:rah-home"
+    const val INTERNAL_HOME_URL = HOME_URL
+
+    val SEARCH_ENGINES = arrayOf(
+        SearchEngine("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={q}",
+            "https://duckduckgo.com/?q={q}&iax=images&ia=images",
+            "https://duckduckgo.com/ac/?q={q}&type=list"),
+        SearchEngine("google", "Google", "https://www.google.com/search?q={q}",
+            "https://www.google.com/search?tbm=isch&q={q}",
+            "https://suggestqueries.google.com/complete/search?client=firefox&q={q}"),
+        SearchEngine("bing", "Bing", "https://www.bing.com/search?q={q}",
+            "https://www.bing.com/images/search?q={q}",
+            "https://api.bing.com/osjson.aspx?query={q}"),
+        SearchEngine("brave", "Brave", "https://search.brave.com/search?q={q}",
+            "https://search.brave.com/images?q={q}",
+            "https://search.brave.com/api/suggest?q={q}"),
+    )
+    fun engineOf(id: String?): SearchEngine =
+        SEARCH_ENGINES.firstOrNull { it.id == (id ?: "").trim().lowercase() } ?: SEARCH_ENGINES[0]
+    private fun encodeQuery(q: String?): String =
+        java.net.URLEncoder.encode(q ?: "", "UTF-8")
+            .replace("+", "%20").replace("%7E", "~").replace("*", "%2A")
+    fun searchUrlFor(engineId: String?, query: String?, images: Boolean): String =
+        (if (images) engineOf(engineId).images else engineOf(engineId).web)
+            .replace("{q}", encodeQuery(query))
+    fun suggestUrlFor(engineId: String?, query: String?): String =
+        engineOf(engineId).suggest.replace("{q}", encodeQuery(query))
+
+    /** تجزیهٔ بردبار تنظیمات: خط خراب/ناشناخته نادیده گرفته می‌شود، هرگز مرگبار نیست و شناسهٔ
+     *  موتور دوباره از engineOf می‌گذرد تا فایل دست‌کاری‌شده نشانی تازه‌ای نسازد. */
+    fun parseSettings(text: String?): BrowserSettings {
+        val s = BrowserSettings()
+        for (raw in (text ?: "").split("\n")) {
+            val kv = raw.trim().split("=", limit = 2)
+            if (kv.size != 2) continue
+            val v = kv[1].trim()
+            when (kv[0].trim()) {
+                "searchEngine" -> s.searchEngineId = engineOf(v).id
+                "onlineSuggestions" -> s.onlineSuggestions = v == "1"
+                "showShortcuts" -> s.showShortcuts = v != "0"
+                "faviconTiles" -> s.faviconTiles = v == "1"
+                "textZoom" -> v.toIntOrNull()?.let { s.textZoom = it.coerceIn(50, 200) }
+            }
+        }
+        return s
+    }
+    fun serializeSettings(s: BrowserSettings?): String =
+        "searchEngine=" + engineOf(s?.searchEngineId).id +
+        "\nonlineSuggestions=" + (if (s?.onlineSuggestions == true) "1" else "0") +
+        "\nshowShortcuts=" + (if (s == null || s.showShortcuts) "1" else "0") +
+        "\nfaviconTiles=" + (if (s?.faviconTiles == true) "1" else "0") +
+        "\ntextZoom=" + (s?.textZoom ?: 100).coerceIn(50, 200) + "\n"
+
+    /** بدنهٔ پیشنهاد OpenSearch ‏["q",["a","b"]] ← ["a","b"] (حداکثر ۸، بدون تکرار).
+     *  هر چیز دیگر (HTML کپچا، خطا، آشغال) ← خالی: پیشنهاد به محلی برمی‌گردد. */
+    fun parseSuggestions(json: String?): Array<String> {
+        val out = mutableListOf<String>()
+        if (json.isNullOrEmpty()) return emptyArray()
+        var i = json.indexOf(",[")
+        if (i < 0) return emptyArray()
+        i += 2
+        while (i < json.length && out.size < 8) {
+            while (i < json.length && (json[i] == ' ' || json[i] == ',')) i++
+            if (i >= json.length || json[i] == ']') break
+            if (json[i] != '"') break
+            i++; val sb = StringBuilder()
+            while (i < json.length && json[i] != '"') {
+                val c = json[i++]
+                if (c == '\\' && i < json.length) {
+                    val e = json[i++]
+                    val cp = if (e == 'u' && i + 4 <= json.length)
+                        json.substring(i, i + 4).toIntOrNull(16) else null
+                    if (cp != null) { sb.append(cp.toChar()); i += 4 }
+                    else sb.append(when (e) { 'n' -> '\n'; 't' -> '\t'; else -> e })
+                } else sb.append(c)
+            }
+            i++ // کوتیشن پایانی (یا یکی بعد از انتها در بدنهٔ بریده؛ حلقه تمام می‌شود)
+            val v = sb.toString().trim()
+            if (v.isNotEmpty() && v.length <= 200 && v !in out) out.add(v)
+        }
+        return out.toTypedArray()
     }
 
-    /** حکم ناوبری سطح بالا. about:blank تنها صفحهٔ بی‌شبکه است؛ بقیه http(s) به میزبان عمومی با روش سالم.
-     *  نشانی دارای نام کاربری/رمز رد می‌شود. */
+    /** یک خط نشانک/تاریخچه: "url" (قدیمی) یا "url<TAB>title" (تازه). عنوان دست صفحه است، پس
+     *  نویسه‌های کنترلی (ازجمله تب/خط تازه) حذف و طول محدود می‌شود تا عنوان خصمانه خط جعل نکند. */
+    fun makeRecord(url: String?, title: String?): String {
+        var t = (title ?: "").filter { it.code >= 32 && it.code != 127 }.trim()
+        if (t.length > 120) t = t.substring(0, 120)
+        return if (t.isEmpty()) (url ?: "") else (url ?: "") + "\t" + t
+    }
+    fun parseRecord(line: String?): Array<String> {
+        val f = (line ?: "").trim().split("\t", limit = 2)
+        return arrayOf(f[0].trim(), if (f.size > 1) f[1].trim() else "")
+    }
+
+    /** بخش محلی نوار نشانی: اول نشانک‌ها بعد تاریخچه، زیررشته در url+title، بدون تکرار و فقط
+     *  نشانی‌های قابل‌ثبت (خط مسموم trace/داخلی هرگز رو نمی‌شود). بدون شبکه، فوری. */
+    fun localSuggestions(query: String?, bookmarkLines: Array<String>?,
+                         historyLines: Array<String>?, max: Int = 6): Array<String> {
+        val q = (query ?: "").trim().lowercase()
+        if (q.isEmpty() || max <= 0) return emptyArray()
+        val seen = HashSet<String>(); val out = mutableListOf<String>()
+        for (src in listOf(bookmarkLines, historyLines))
+            for (line in src ?: emptyArray()) {
+                val r = parseRecord(line)
+                if (!isRecordableUrl(r[0]) || !seen.add(r[0])) continue
+                if ((r[0] + " " + r[1]).lowercase().contains(q)) out.add(r[0])
+                if (out.size >= max) return out.toTypedArray()
+            }
+        return out.toTypedArray()
+    }
+
+    /** ‏"file.zip" ← "file (2).zip" تا وقتی آزاد شود؛ دانلود تمام‌شده هرگز بازنویسی نمی‌شود. */
+    fun uniqueDownloadName(name: String?, existing: Collection<String>?): String {
+        val n = if (name.isNullOrBlank()) "download" else name.trim()
+        if (existing == null || n !in existing) return n
+        val dot = n.lastIndexOf('.')
+        val stem = if (dot > 0) n.substring(0, dot) else n
+        val ext = if (dot > 0) n.substring(dot) else ""
+        var i = 2
+        while (true) { val c = "$stem ($i)$ext"; if (c !in existing) return c; i++ }
+    }
+
+    /** کشور همان‌طور که کاربر می‌بیند: کد، یا «خارجی» برای نشان T1 تور. هرگز آی‌پی. */
+    fun exitCountryDisplay(country: String?): String {
+        val cc = (country ?: "").trim().uppercase()
+        return if (cc.isEmpty()) "?" else if (cc == "T1") "خارجی" else cc
+    }
+
+    /** صفحهٔ خانهٔ داخل برنامه بعد از دروازهٔ نشت. هرگز trace خام: بدون آی‌پی خروجی، فقط کشور +
+     *  روش قفل‌شده، جعبهٔ جست‌وجو با موتور انتخابی، نشانک و تاریخچه. آینهٔ EmbeddedHomeHtml. */
+    fun embeddedHomeHtml(name: String?, method: String?, country: String?,
+                         bookmarks: Array<String>?, history: Array<String>?,
+                         settings: BrowserSettings? = null): String {
+        val s = settings ?: BrowserSettings()
+        val engine = engineOf(s.searchEngineId)
+        fun enc(x: String?) = (x ?: "").replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace("\"", "&quot;")
+        fun links(lines: Array<String>?): String {
+            val ok = (lines ?: emptyArray()).map { parseRecord(it) }
+                .filter { isRecordableUrl(it[0]) }.take(12)
+            if (ok.isEmpty()) return "<p class=dim>خالی است</p>"
+            return ok.joinToString("") { r ->
+                val uri = try { java.net.URI(r[0]) } catch (e: Exception) { null }
+                val host = uri?.host ?: ""
+                var label = if (r[1].isNotEmpty()) r[1] else if (host.isNotEmpty()) host else r[0]
+                if (label.length > 70) label = label.substring(0, 70) + "…"
+                if (!s.showShortcuts) "<a href=\"" + enc(r[0]) + "\">" + enc(label) + "</a>"
+                else {
+                    // کاشی: پیش‌فرض حرف اول؛ آیکن فقط از خود سایت (هرگز سرویس سوم که فهرست
+                    // نشانک‌ها را لو بدهد) و فقط با انتخاب کاربر
+                    val img = if (s.faviconTiles && uri != null)
+                        "<img src=\"" + enc(uri.scheme + "://" + uri.authority + "/favicon.ico") +
+                            "\" onerror=\"this.remove()\">" else ""
+                    val letter = if (host.isNotEmpty()) host.substring(0, 1).uppercase() else "؟"
+                    "<a class=tile href=\"" + enc(r[0]) + "\">" + img +
+                        "<span class=letter>" + enc(letter) + "</span>" + enc(label) + "</a>"
+                }
+            }
+        }
+        return "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\"><title>خانه</title><style>" +
+            "body{font-family:sans-serif;background:#0a0d16;color:#ecf0f8;padding:44px;max-width:820px;margin:auto}" +
+            "input{width:70%;padding:13px;border-radius:10px;border:1px solid #334;background:#12182b;color:#fff;font-size:16px}" +
+            "button{padding:13px 18px;border-radius:10px;border:0;background:#d9a441;font-size:16px;cursor:pointer}" +
+            "a{display:block;color:#9fc1ff;margin:7px 0;direction:ltr;text-align:left}.dim{color:#93a0b8}" +
+            ".tile{display:inline-block;width:150px;margin:6px;padding:14px 10px;border:1px solid #334;" +
+            "border-radius:12px;background:#12182b;vertical-align:top;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+            ".letter{display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;" +
+            "border-radius:8px;background:#d9a441;color:#111;font-weight:bold;margin-inline-end:8px}" +
+            ".tile img{width:20px;height:20px;vertical-align:middle;margin-inline-end:6px}</style>" +
+            "<h2>" + enc(name) + "</h2><p class=dim>روش قفل‌شده: " + enc(method) + " — خروجی: " +
+            enc(exitCountryDisplay(country)) +
+            " · مرورگر داخل RahVPN است؛ اگر روش بیفتد بسته می‌شود و هیچ داده‌ای مستقیم نمی‌رود.</p>" +
+            "<h3>جست‌وجو با " + enc(engine.title) + "</h3>" +
+            "<form id=\"f\" action=\"" + enc(engine.web.substringBefore("?")) + "\" method=\"get\">" +
+            "<input id=\"q\" name=\"q\" placeholder=\"جست‌وجو یا نشانی سایت…\" autofocus> " +
+            "<button>برو</button> <button type=\"button\" id=\"im\">تصاویر</button></form>" +
+            // جعبهٔ خانه هم نوار نشانی است: دامنه به سایت، بقیه جست‌وجو با موتور انتخابی؛ آزمون
+            // دامنهٔ JS تا حد regex آینهٔ looksLikeDomain است و دروازهٔ ناوبری حرف آخر را می‌زند.
+            // قالب‌های موتور ثابت‌اند و امن؛ فقط پرس‌وجو متن کاربر است.
+            "<script>function go(img){var v=document.getElementById('q').value.trim();if(!v)return;" +
+            "var d=/^([a-z0-9][a-z0-9-]*\\.)+[a-z]{2,}(:[0-9]+)?([/?#].*)?$/i.test(v)" +
+            "||/^localhost(:[0-9]+)?([/?#].*)?$/i.test(v)" +
+            "||/^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+(:[0-9]+)?([/?#].*)?$/i.test(v);" +
+            "location.href=v.indexOf('//')===0?'https:'+v:v.indexOf('://')>0?v:" +
+            "(!/\\s/.test(v)&&d)?'https://'+v:(img?'" + engine.images + "':'" + engine.web +
+            "').replace('{q}',encodeURIComponent(v));}" +
+            "document.getElementById('f').onsubmit=function(e){e.preventDefault();go(false);};" +
+            "document.getElementById('im').onclick=function(){go(true);};</script>" +
+            "<h3>نشانک‌ها</h3>" + links(bookmarks) + "<h3>تاریخچهٔ اخیر</h3>" + links(history) + "</html>"
+    }
+
+    private fun looksLikeDomain(u: String): Boolean {
+        var host = u
+        val cut = host.indexOfAny(charArrayOf('/', '?', '#'))
+        if (cut >= 0) host = host.substring(0, cut)
+        val at = host.lastIndexOf('@')
+        if (at >= 0) host = host.substring(at + 1)
+        if (host.startsWith("[")) return host.contains("]") // IPv6؛ عمومی/خصوصی را judgeNavigation می‌گوید
+        val colon = host.lastIndexOf(':')
+        if (colon >= 0) {
+            val port = host.substring(colon + 1)
+            if (port.isEmpty() || !port.all { it in '0'..'9' }) return false
+            host = host.substring(0, colon)
+        }
+        if (host.equals("localhost", ignoreCase = true)) return true
+        val labels = host.trimEnd('.').split(".")
+        if (labels.size < 2) return false
+        if (labels.any { it.isEmpty() || it.startsWith("-") || it.endsWith("-") ||
+                !it.all { c -> c.isLetterOrDigit() || c == '-' } }) return false
+        val tld = labels.last()
+        val ipv4 = labels.size == 4 && labels.all { it.all { c -> c in '0'..'9' } }
+        return ipv4 || (tld.length >= 2 && tld.all { it.isLetter() })
+    }
+
+    /** نوار نشانی: خالی/about:blank یعنی خانهٔ داخلی، دامنه/آی‌پی/localhost ‏https می‌گیرد، طرح
+     *  صریح برای judgeNavigation می‌ماند (غیر http(s) آنجا رد می‌شود، هرگز بی‌صدا جست‌وجو نمی‌شود)
+     *  و بقیه (فاصله، یک کلمه، برچسب خراب) جست‌وجوست. حالت تصاویر فقط جست‌وجو را عوض می‌کند. */
+    fun normalizeAddress(text: String?, engineId: String? = "duckduckgo",
+                         images: Boolean = false): String {
+        val u = (text ?: "").trim()
+        if (u.isEmpty() || u.equals(HOME_URL, ignoreCase = true) ||
+            u.equals("about:blank", ignoreCase = true)) return HOME_URL
+        if (u.any { it.isWhitespace() || it.code < 32 || it.code == 127 })
+            return searchUrlFor(engineId, u, images)
+        if (u.startsWith("//")) return "https:$u"
+        val colon = u.indexOf(':')
+        if (colon > 0) {
+            val before = u.substring(0, colon)
+            val cut = u.indexOfAny(charArrayOf('/', '?', '#'))
+            val schemeLike = (cut < 0 || colon < cut) && before[0].isLetter() &&
+                before.all { it.isLetterOrDigit() || it == '+' || it == '-' || it == '.' } &&
+                !looksLikeDomain(u) // ‏example.com:8080 / localhost:8080 میزبان:پورت‌اند، نه طرح
+            if (schemeLike) {
+                if (before.equals("http", ignoreCase = true) ||
+                    before.equals("https", ignoreCase = true))
+                    return before.lowercase() + "://" + u.substring(colon + 1).trimStart('/')
+                return u
+            }
+        }
+        return if (looksLikeDomain(u)) "https://$u" else searchUrlFor(engineId, u, images)
+    }
+
+    /** هر نشانی trace به سبک Cloudflare (هر میزبانی): صفحهٔ آی‌پی خام خروجی. */
+    fun isTraceUrl(url: String?): Boolean {
+        val uri = try { java.net.URI((url ?: "").trim()) } catch (e: Exception) { null }
+        if (uri == null) return false
+        val path = (uri.path ?: "").trimEnd('/').lowercase()
+        return path == "/cdn-cgi/trace" || path.endsWith("/cdn-cgi/trace")
+    }
+
+    /** حکم ناوبری سطح بالا. about:blank تنها صفحهٔ بی‌شبکه است؛ بقیه http(s) به میزبان عمومی با
+     *  روش سالم. trace و نشانی دارای نام کاربری/رمز رد می‌شوند. */
     fun judgeNavigation(methodHealthy: Boolean, url: String?): BrowserVerdict {
         val u = (url ?: "").trim()
-        if (u == "about:blank") return BrowserVerdict(BrowserAction.KeepOpen)
+        if (u.equals("about:blank", ignoreCase = true)) return BrowserVerdict(BrowserAction.KeepOpen)
         if (!methodHealthy)
             return BrowserVerdict(BrowserAction.CloseNow, "روش این مرورگر سالم نیست؛ هیچ صفحه‌ای باز نمی‌شود")
         val uri = try { java.net.URI(u) } catch (e: Exception) { null }
         if (uri == null || (uri.scheme != "https" && uri.scheme != "http") || uri.host == null)
             return BrowserVerdict(BrowserAction.StayClosed, "فقط نشانی http/https باز می‌شود")
+        if (isTraceUrl(u))
+            return BrowserVerdict(BrowserAction.StayClosed,
+                "صفحهٔ آزمون نشت در مرورگر نمایش داده نمی‌شود؛ فقط کشور خروجی نشان داده می‌شود")
         if (!uri.userInfo.isNullOrEmpty())
             return BrowserVerdict(BrowserAction.StayClosed, "نشانی دارای نام کاربری/رمز باز نمی‌شود")
         if (privateHost(uri.host))
             return BrowserVerdict(BrowserAction.StayClosed, "نشانی محلی/خصوصی در این مرورگر باز نمی‌شود")
         return BrowserVerdict(BrowserAction.KeepOpen)
+    }
+
+    /** نشانی‌هایی که می‌توانند وارد تاریخچه/نشانک/پیوند خانه شوند: فقط http(s) عمومی، هرگز
+     *  trace/داخلی. بررسی طرح صریح است: judgeNavigation به‌تنهایی about:blank را KeepOpen می‌دهد
+     *  (خالی‌کردن باید همیشه بگذرد) و آن نباید قابل‌ثبت شود. */
+    fun isRecordableUrl(url: String?): Boolean {
+        val uri = try { java.net.URI((url ?: "").trim()) } catch (e: Exception) { null }
+        if (uri == null) return false
+        return (uri.scheme == "https" || uri.scheme == "http") &&
+            judgeNavigation(true, url).allowed && !isTraceUrl(url)
+    }
+
+    fun isInternalHomeUri(url: String?): Boolean {
+        val u = (url ?: "").trim()
+        if (u.isEmpty()) return true
+        if (u.equals(HOME_URL, ignoreCase = true) ||
+            u.startsWith("about:blank", ignoreCase = true) ||
+            u.startsWith("about:srcdoc", ignoreCase = true)) return true
+        if (u.startsWith("data:", ignoreCase = true)) {
+            val rest = u.substring(5)
+            return rest.startsWith("text/html", ignoreCase = true) ||
+                rest.startsWith(";") || rest.startsWith(",")
+        }
+        return false
+    }
+
+    /** متن نوار نشانی برای منبع تب: خانه/داخلی/trace خالی نشان داده می‌شود، هرگز نشانی
+     *  data:/about:/trace که کاربر دوباره بفرستد یا آی‌پی خروجی از آن بخواند. */
+    fun addressDisplay(source: String?, isHome: Boolean): String {
+        if (isHome) return ""
+        val u = (source ?: "").trim()
+        if (u.isEmpty() || isTraceUrl(u)) return ""
+        if (isInternalHomeUri(u))
+            return if (u.equals("about:blank", ignoreCase = true)) u else ""
+        return u
     }
 
     // ── آزمون نشت زمان اجرا (روی دستگاه، هر بار باز شدن، پیش از هر صفحهٔ کاربر) ──

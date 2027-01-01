@@ -42,6 +42,27 @@ internal sealed class BrowserMethod
 	internal BrowserMethod(string id, string title, bool needsAccount) { Id = id; Title = title; NeedsAccount = needsAccount; }
 }
 
+/// <summary>One built-in search engine: web + images ("graphics") templates and the OpenSearch-style
+/// suggestion endpoint, all https with a single {q} placeholder. No custom-engine URL field in v1
+/// (template injection / typo-leak surface); unknown ids fall back to DuckDuckGo, never crash.</summary>
+internal sealed class SearchEngine
+{
+	internal readonly string Id, Title, Web, Images, Suggest;
+	internal SearchEngine(string id, string title, string web, string images, string suggest)
+	{ Id = id; Title = title; Web = web; Images = images; Suggest = suggest; }
+}
+
+/// <summary>Per-identity browser settings, stored in settings.txt next to bookmarks.txt — a separate
+/// file from the v1| profile line, so settings can never edit the locked method and need no migration.
+/// Defaults are privacy-first: online suggestions OFF (keystrokes would leave the device, albeit only
+/// through the locked proxy) and favicon tiles OFF (loading home would ping every bookmarked host).</summary>
+internal sealed class BrowserSettings
+{
+	internal string SearchEngineId = "duckduckgo";
+	internal bool OnlineSuggestions = false, ShowShortcuts = true, FaviconTiles = false;
+	internal int TextZoom = 100;   // percent, 50..200
+}
+
 /// <summary>Fixed per-profile fingerprint (same seed → same values forever; different seed → different identity).</summary>
 internal sealed class BrowserFingerprint
 {
@@ -354,6 +375,143 @@ internal static class BrowserPlan
 	/// a visible tab must never show it (raw exit IP), not even if the user types/bookmarks it.</summary>
 	internal const string TraceUrl = "https://www.cloudflare.com/cdn-cgi/trace";
 	internal const string SearchUrl = "https://duckduckgo.com/";
+
+	// ── Firefox-like omnibox plan (Patch A): engines, settings, suggestions, records, downloads ──
+	internal static readonly SearchEngine[] SearchEngines =
+	{
+		new("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={q}",
+			"https://duckduckgo.com/?q={q}&iax=images&ia=images",
+			"https://duckduckgo.com/ac/?q={q}&type=list"),
+		new("google", "Google", "https://www.google.com/search?q={q}",
+			"https://www.google.com/search?tbm=isch&q={q}",
+			"https://suggestqueries.google.com/complete/search?client=firefox&q={q}"),
+		new("bing", "Bing", "https://www.bing.com/search?q={q}",
+			"https://www.bing.com/images/search?q={q}",
+			"https://api.bing.com/osjson.aspx?query={q}"),
+		new("brave", "Brave", "https://search.brave.com/search?q={q}",
+			"https://search.brave.com/images?q={q}",
+			"https://search.brave.com/api/suggest?q={q}"),
+	};
+	internal static SearchEngine EngineOf(string id)
+		=> SearchEngines.FirstOrDefault(e => e.Id == (id ?? "").Trim().ToLowerInvariant()) ?? SearchEngines[0];
+	internal static string SearchUrlFor(string engineId, string query, bool images)
+		=> (images ? EngineOf(engineId).Images : EngineOf(engineId).Web)
+			.Replace("{q}", Uri.EscapeDataString(query ?? ""));
+	internal static string SuggestUrlFor(string engineId, string query)
+		=> EngineOf(engineId).Suggest.Replace("{q}", Uri.EscapeDataString(query ?? ""));
+
+	/// <summary>Tolerant settings parse: unknown/corrupt lines are ignored, never fatal, and the
+	/// engine id is re-validated through EngineOf so a hand-edited file cannot invent an endpoint.</summary>
+	internal static BrowserSettings ParseSettings(string text)
+	{
+		var s = new BrowserSettings();
+		foreach (string raw in (text ?? "").Split('\n'))
+		{
+			var kv = raw.Trim().Split(new[] { '=' }, 2);
+			if (kv.Length != 2) continue;
+			string v = kv[1].Trim();
+			switch (kv[0].Trim())
+			{
+				case "searchEngine": s.SearchEngineId = EngineOf(v).Id; break;
+				case "onlineSuggestions": s.OnlineSuggestions = v == "1"; break;
+				case "showShortcuts": s.ShowShortcuts = v != "0"; break;
+				case "faviconTiles": s.FaviconTiles = v == "1"; break;
+				case "textZoom":
+					if (int.TryParse(v, out int z)) s.TextZoom = Math.Max(50, Math.Min(200, z));
+					break;
+			}
+		}
+		return s;
+	}
+	internal static string SerializeSettings(BrowserSettings s)
+		=> "searchEngine=" + EngineOf(s?.SearchEngineId).Id
+		 + "\nonlineSuggestions=" + (s != null && s.OnlineSuggestions ? "1" : "0")
+		 + "\nshowShortcuts=" + (s == null || s.ShowShortcuts ? "1" : "0")
+		 + "\nfaviconTiles=" + (s != null && s.FaviconTiles ? "1" : "0")
+		 + "\ntextZoom=" + Math.Max(50, Math.Min(200, s?.TextZoom ?? 100)) + "\n";
+
+	/// <summary>OpenSearch suggestions body ["q",["a","b"]] -> ["a","b"] (max 8, deduped).
+	/// Anything else (captcha HTML, error JSON, garbage) -> empty: suggestions degrade to local-only.</summary>
+	internal static string[] ParseSuggestions(string json)
+	{
+		var outp = new List<string>();
+		if (string.IsNullOrEmpty(json)) return outp.ToArray();
+		int i = json.IndexOf(",[", StringComparison.Ordinal);
+		if (i < 0) return outp.ToArray();
+		i += 2;
+		while (i < json.Length && outp.Count < 8)
+		{
+			while (i < json.Length && (json[i] == ' ' || json[i] == ',')) i++;
+			if (i >= json.Length || json[i] == ']') break;
+			if (json[i] != '"') break;
+			i++; var sb = new StringBuilder();
+			while (i < json.Length && json[i] != '"')
+			{
+				char c = json[i++];
+				if (c == '\\' && i < json.Length)
+				{
+					char e = json[i++];
+					if (e == 'u' && i + 4 <= json.Length
+						&& int.TryParse(json.Substring(i, 4),
+							System.Globalization.NumberStyles.HexNumber, null, out int cp))
+					{ sb.Append((char)cp); i += 4; }
+					else sb.Append(e == 'n' ? '\n' : e == 't' ? '\t' : e);
+				}
+				else sb.Append(c);
+			}
+			i++; // closing quote (or one past the end on a truncated body; loop then exits)
+			string v = sb.ToString().Trim();
+			if (v.Length > 0 && v.Length <= 200 && !outp.Contains(v)) outp.Add(v);
+		}
+		return outp.ToArray();
+	}
+
+	/// <summary>One bookmarks/history line: "url" (old) or "url&lt;TAB&gt;title" (new). The title is
+	/// page-controlled, so control characters (incl. tab/newline) are stripped and length capped here —
+	/// a hostile page title can never forge extra record lines.</summary>
+	internal static string MakeRecord(string url, string title)
+	{
+		string t = new string((title ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+		if (t.Length > 120) t = t.Substring(0, 120);
+		return t.Length == 0 ? (url ?? "") : (url ?? "") + "\t" + t;
+	}
+	internal static string[] ParseRecord(string line)
+	{
+		var f = (line ?? "").Trim().Split(new[] { '\t' }, 2);
+		return new[] { f[0].Trim(), f.Length > 1 ? f[1].Trim() : "" };
+	}
+
+	/// <summary>Awesomebar local part: bookmarks first, then history, substring on url+title, deduped,
+	/// recordable URLs only (a poisoned trace/internal line never surfaces). No network, instant.</summary>
+	internal static string[] LocalSuggestions(string query, string[] bookmarkLines,
+		string[] historyLines, int max = 6)
+	{
+		string q = (query ?? "").Trim().ToLowerInvariant();
+		if (q.Length == 0 || max <= 0) return Array.Empty<string>();
+		var seen = new HashSet<string>(); var outp = new List<string>();
+		foreach (string[] src in new[] { bookmarkLines, historyLines })
+			foreach (string line in src ?? Array.Empty<string>())
+			{
+				var r = ParseRecord(line);
+				if (!IsRecordableUrl(r[0]) || !seen.Add(r[0])) continue;
+				if ((r[0] + " " + r[1]).ToLowerInvariant().Contains(q)) outp.Add(r[0]);
+				if (outp.Count >= max) return outp.ToArray();
+			}
+		return outp.ToArray();
+	}
+
+	/// <summary>"file.zip" -> "file (2).zip" until free; never overwrite a finished download.
+	/// Compared case-insensitively: the Windows filesystem is, even when the names differ in case.</summary>
+	internal static string UniqueDownloadName(string name, ICollection<string> existing)
+	{
+		string n = string.IsNullOrWhiteSpace(name) ? "download" : name.Trim();
+		bool Taken(string c) => existing != null
+			&& existing.Any(e => string.Equals(e, c, StringComparison.OrdinalIgnoreCase));
+		if (!Taken(n)) return n;
+		int dot = n.LastIndexOf('.');
+		string stem = dot > 0 ? n.Substring(0, dot) : n, ext = dot > 0 ? n.Substring(dot) : "";
+		for (int i = 2; ; i++) { string c = stem + " (" + i + ")" + ext; if (!Taken(c)) return c; }
+	}
 	/// <summary>Sentinel for the in-app home page. It is never navigated to as a URL: the host renders
 	/// <see cref="EmbeddedHomeHtml"/> with NavigateToString and arms <see cref="DecideNavigation"/> for that
 	/// one host-initiated navigation. A web page (or typed text reaching the navigation gate) cannot use it.</summary>
@@ -369,30 +527,68 @@ internal static class BrowserPlan
 
 	/// <summary>Start/home page shown inside the app after the leak gate. Never the raw trace:
 	/// no exit IP, only country + locked method, search box, bookmarks and recent history.</summary>
-	internal static string EmbeddedHomeHtml(string name, string method, string country, string[] bookmarks, string[] history)
+	internal static string EmbeddedHomeHtml(string name, string method, string country,
+		string[] bookmarks, string[] history)
+		=> EmbeddedHomeHtml(name, method, country, bookmarks, history, new BrowserSettings());
+
+	internal static string EmbeddedHomeHtml(string name, string method, string country,
+		string[] bookmarks, string[] history, BrowserSettings settings)
 	{
-		string Enc(string s) => System.Net.WebUtility.HtmlEncode(s ?? "");
-		string Links(string[] urls)
+		var s = settings ?? new BrowserSettings();
+		var engine = EngineOf(s.SearchEngineId);
+		string Enc(string x) => System.Net.WebUtility.HtmlEncode(x ?? "");
+		string Links(string[] lines)
 		{
-			var ok = (urls ?? Array.Empty<string>()).Where(u => IsRecordableUrl(u)).Take(12).ToArray();
-			return ok.Length == 0 ? "<p class=dim>خالی است</p>"
-				: string.Join("", ok.Select(u => "<a href=\"" + Enc(u) + "\">"
-					+ Enc(u.Length > 70 ? u.Substring(0, 70) + "…" : u) + "</a>"));
+			var ok = (lines ?? Array.Empty<string>()).Select(ParseRecord)
+				.Where(r => IsRecordableUrl(r[0])).Take(12).ToArray();
+			if (ok.Length == 0) return "<p class=dim>خالی است</p>";
+			return string.Join("", ok.Select(r =>
+			{
+				Uri.TryCreate(r[0], UriKind.Absolute, out var uri);
+				string host = uri?.Host ?? "";
+				string label = r[1].Length > 0 ? r[1] : host.Length > 0 ? host : r[0];
+				if (label.Length > 70) label = label.Substring(0, 70) + "…";
+				if (!s.ShowShortcuts)
+					return "<a href=\"" + Enc(r[0]) + "\">" + Enc(label) + "</a>";
+				// tile: letter by default; a favicon is fetched from the site itself (never a
+				// third-party service, which would leak the bookmark list) and only when opted in
+				string img = s.FaviconTiles && uri != null
+					? "<img src=\"" + Enc(uri.Scheme + "://" + uri.Authority + "/favicon.ico")
+						+ "\" onerror=\"this.remove()\">" : "";
+				string letter = host.Length > 0 ? host.Substring(0, 1).ToUpperInvariant() : "؟";
+				return "<a class=tile href=\"" + Enc(r[0]) + "\">" + img
+					+ "<span class=letter>" + Enc(letter) + "</span>" + Enc(label) + "</a>";
+			}));
 		}
 		return "<!doctype html><html lang=\"fa\" dir=\"rtl\"><meta charset=\"utf-8\"><title>خانه</title><style>"
 			+ "body{font-family:sans-serif;background:#0a0d16;color:#ecf0f8;padding:44px;max-width:820px;margin:auto}"
-			+ "input{width:78%;padding:13px;border-radius:10px;border:1px solid #334;background:#12182b;color:#fff;font-size:16px}"
-			+ "button{padding:13px 22px;border-radius:10px;border:0;background:#d9a441;font-size:16px;cursor:pointer}"
-			+ "a{display:block;color:#9fc1ff;margin:7px 0;direction:ltr;text-align:left}.dim{color:#93a0b8}</style>"
+			+ "input{width:70%;padding:13px;border-radius:10px;border:1px solid #334;background:#12182b;color:#fff;font-size:16px}"
+			+ "button{padding:13px 18px;border-radius:10px;border:0;background:#d9a441;font-size:16px;cursor:pointer}"
+			+ "a{display:block;color:#9fc1ff;margin:7px 0;direction:ltr;text-align:left}.dim{color:#93a0b8}"
+			+ ".tile{display:inline-block;width:150px;margin:6px;padding:14px 10px;border:1px solid #334;"
+			+ "border-radius:12px;background:#12182b;vertical-align:top;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
+			+ ".letter{display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;"
+			+ "border-radius:8px;background:#d9a441;color:#111;font-weight:bold;margin-inline-end:8px}"
+			+ ".tile img{width:20px;height:20px;vertical-align:middle;margin-inline-end:6px}</style>"
 			+ "<h2>" + Enc(name) + "</h2><p class=dim>روش قفل‌شده: " + Enc(method) + " — خروجی: " + Enc(ExitCountryDisplay(country))
 			+ " · مرورگر داخل RahVPN است؛ اگر روش بیفتد بسته می‌شود و هیچ داده‌ای مستقیم نمی‌رود.</p>"
-			+ "<form id=\"f\" action=\"https://duckduckgo.com/\" method=\"get\"><input id=\"q\" name=\"q\" placeholder=\"جست‌وجو یا نشانی سایت…\" autofocus> <button>برو</button></form>"
+			+ "<h3>جست‌وجو با " + Enc(engine.Title) + "</h3>"
+			+ "<form id=\"f\" action=\"" + Enc(engine.Web.Split('?')[0]) + "\" method=\"get\">"
+			+ "<input id=\"q\" name=\"q\" placeholder=\"جست‌وجو یا نشانی سایت…\" autofocus> "
+			+ "<button>برو</button> <button type=\"button\" id=\"im\">تصاویر</button></form>"
 			// the home box is an omnibox too: a domain goes to the site, anything else is a search
-			+ "<script>document.getElementById('f').onsubmit=function(e){e.preventDefault();"
-			+ "var v=document.getElementById('q').value.trim();if(!v)return;"
-			+ "var d=/^[^\\s]+\\.[a-z]{2,}([/?#].*)?$/i.test(v);"
-			+ "location.href=v.indexOf('//')===0?'https:'+v:v.indexOf('://')>0?v:d?'https://'+v"
-			+ ":'https://duckduckgo.com/?q='+encodeURIComponent(v);};</script>"
+			// with the chosen engine; the JS domain test mirrors LooksLikeDomain as closely as a
+			// regex can (labels, host:port, localhost, IPv4) and the navigation gate has the final word.
+			// Engine templates are compile-time constants, safe to embed; only the query is user text.
+			+ "<script>function go(img){var v=document.getElementById('q').value.trim();if(!v)return;"
+			+ "var d=/^([a-z0-9][a-z0-9-]*\\.)+[a-z]{2,}(:[0-9]+)?([/?#].*)?$/i.test(v)"
+			+ "||/^localhost(:[0-9]+)?([/?#].*)?$/i.test(v)"
+			+ "||/^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+(:[0-9]+)?([/?#].*)?$/i.test(v);"
+			+ "location.href=v.indexOf('//')===0?'https:'+v:v.indexOf('://')>0?v:"
+			+ "(!/\\s/.test(v)&&d)?'https://'+v:(img?'" + engine.Images + "':'" + engine.Web
+			+ "').replace('{q}',encodeURIComponent(v));}"
+			+ "document.getElementById('f').onsubmit=function(e){e.preventDefault();go(false);};"
+			+ "document.getElementById('im').onclick=function(){go(true);};</script>"
 			+ "<h3>نشانک‌ها</h3>" + Links(bookmarks) + "<h3>تاریخچهٔ اخیر</h3>" + Links(history) + "</html>";
 	}
 
@@ -424,13 +620,15 @@ internal static class BrowserPlan
 	/// <summary>Address-bar omnibox: empty/about:blank = internal home, a domain/IP/localhost gets https://,
 	/// an explicit scheme is kept for <see cref="JudgeNavigation"/> to judge (non-http(s) is refused there,
 	/// never silently searched), and anything else (spaces, one word, bad labels) is a search.</summary>
-	internal static string NormalizeAddress(string text)
+	internal static string NormalizeAddress(string text) => NormalizeAddress(text, "duckduckgo", false);
+
+	internal static string NormalizeAddress(string text, string engineId, bool images = false)
 	{
 		string u = (text ?? "").Trim();
 		if (u.Length == 0 || u.Equals(InternalHomeUrl, StringComparison.OrdinalIgnoreCase)
 			|| u.Equals("about:blank", StringComparison.OrdinalIgnoreCase)) return InternalHomeUrl;
 		if (u.Any(char.IsWhiteSpace) || u.Any(char.IsControl))
-			return SearchUrl + "?q=" + Uri.EscapeDataString(u);
+			return SearchUrlFor(engineId, u, images);
 		if (u.StartsWith("//")) return "https:" + u;
 		int colon = u.IndexOf(':');
 		if (colon > 0)
@@ -448,7 +646,7 @@ internal static class BrowserPlan
 				return u;
 			}
 		}
-		return LooksLikeDomain(u) ? "https://" + u : SearchUrl + "?q=" + Uri.EscapeDataString(u);
+		return LooksLikeDomain(u) ? "https://" + u : SearchUrlFor(engineId, u, images);
 	}
 
 	/// <summary>Any Cloudflare-style trace endpoint (any host): the raw exit IP page.</summary>

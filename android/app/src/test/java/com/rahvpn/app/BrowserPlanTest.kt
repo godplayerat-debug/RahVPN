@@ -262,6 +262,81 @@ class BrowserPlanTest {
         assertTrue(BrowserPlan.webRtcProbeScript.contains("__rahLeak"))
     }
 
+    @Test fun searchEnginesSettingsSuggestionsParity() {
+        assertEquals("duckduckgo", BrowserPlan.engineOf(null).id)
+        assertEquals("duckduckgo", BrowserPlan.engineOf("nope").id)
+        assertEquals("google", BrowserPlan.engineOf("GOOGLE").id)
+        assertEquals("https://www.google.com/search?q=a%20b%26c",
+            BrowserPlan.searchUrlFor("google", "a b&c", false))
+        assertEquals("https://www.bing.com/images/search?q=x",
+            BrowserPlan.searchUrlFor("bing", "x", true))
+        assertEquals("https://search.brave.com/search?q=hello%20world",
+            BrowserPlan.normalizeAddress("hello world", "brave"))
+        assertEquals("https://example.com",
+            BrowserPlan.normalizeAddress("example.com", "google", true)) // images never hijacks a domain
+        for (e in BrowserPlan.SEARCH_ENGINES) {
+            assertTrue(BrowserPlan.suggestUrlFor(e.id, "a b").startsWith("https://"))
+            assertTrue(BrowserPlan.suggestUrlFor(e.id, "a b").contains("a%20b"))
+        }
+        val bs = BrowserPlan.parseSettings(
+            "searchEngine=bing\nonlineSuggestions=1\ntextZoom=999\njunk line\nfoo=bar\n")
+        assertEquals("bing", bs.searchEngineId); assertTrue(bs.onlineSuggestions)
+        assertEquals(200, bs.textZoom); assertTrue(bs.showShortcuts); assertFalse(bs.faviconTiles)
+        assertEquals("bing", BrowserPlan.parseSettings(BrowserPlan.serializeSettings(bs)).searchEngineId)
+        assertFalse(BrowserPlan.parseSettings(null).onlineSuggestions)
+        assertFalse(BrowserPlan.parseSettings(null).faviconTiles)
+        assertEquals("duckduckgo", BrowserPlan.parseSettings("searchEngine=evil").searchEngineId)
+        assertEquals(listOf("vpn free", "vpn چی"),
+            BrowserPlan.parseSuggestions("[\"vpn\",[\"vpn free\",\"vpn \\u0686\\u06cc\"]]").toList())
+        assertEquals(0, BrowserPlan.parseSuggestions("not json").size)
+        assertEquals(0, BrowserPlan.parseSuggestions(null).size)
+        assertEquals(0, BrowserPlan.parseSuggestions("[\"q\",[]]").size)
+        assertEquals(listOf("https://example.com/", "https://example.org/x"),
+            BrowserPlan.localSuggestions("example",
+                arrayOf("https://example.com/\tExample", BrowserPlan.TRACE_URL),
+                arrayOf("https://example.com/", "https://example.org/x")).toList())
+        assertEquals("", BrowserPlan.parseRecord("https://a.com/")[1])
+        assertEquals("https://a.com/\ttitlex", BrowserPlan.makeRecord("https://a.com/", "ti\ttle\nx"))
+        assertEquals("T", BrowserPlan.parseRecord(BrowserPlan.makeRecord("https://a.com/", "T"))[1])
+        assertEquals("f (3).zip",
+            BrowserPlan.uniqueDownloadName("f.zip", listOf("f.zip", "f (2).zip")))
+        assertEquals("download", BrowserPlan.uniqueDownloadName("", emptyList()))
+        val home = BrowserPlan.embeddedHomeHtml("هویت ۱", "Tor", "NL",
+            arrayOf("https://example.com/\tExample"), emptyArray(),
+            BrowserSettings(searchEngineId = "google"))
+        assertTrue(home.contains("google.com/search") && home.contains("Example"))
+        assertTrue(home.contains("class=tile") && !home.contains("favicon.ico"))
+        assertFalse(home.contains("duckduckgo.com")); assertFalse(home.contains("cdn-cgi/trace"))
+    }
+
+    @Test fun androidParityTraceHomeNormalize() {
+        // the two Android privacy regressions: trace must be blocked, home is internal + country-only
+        assertFalse(BrowserPlan.judgeNavigation(true,
+            "https://www.cloudflare.com/cdn-cgi/trace").allowed)
+        assertFalse(BrowserPlan.judgeNavigation(true,
+            "https://example.com/foo/cdn-cgi/trace/").allowed)
+        assertFalse(BrowserPlan.isRecordableUrl("https://x.com/cdn-cgi/trace"))
+        assertTrue(BrowserPlan.isRecordableUrl("https://example.com/"))
+        assertEquals("about:rah-home", BrowserPlan.HOME_URL)
+        assertEquals(BrowserPlan.HOME_URL, BrowserPlan.normalizeAddress(""))
+        assertEquals(BrowserPlan.HOME_URL, BrowserPlan.normalizeAddress("about:blank"))
+        assertEquals("https://example.com:8080/x",
+            BrowserPlan.normalizeAddress("example.com:8080/x"))
+        assertTrue(BrowserPlan.normalizeAddress("example..com").contains("q=example..com"))
+        assertTrue(BrowserPlan.normalizeAddress("-x.com").contains("q=-x.com"))
+        assertTrue(BrowserPlan.normalizeAddress("hello world", "google")
+            .startsWith("https://www.google.com/search?q=hello"))
+        assertEquals("file:///etc/passwd", BrowserPlan.normalizeAddress("file:///etc/passwd"))
+        assertFalse(BrowserPlan.judgeNavigation(true,
+            BrowserPlan.normalizeAddress("javascript:alert(1)")).allowed)
+        assertEquals("", BrowserPlan.addressDisplay(BrowserPlan.TRACE_URL, false))
+        assertEquals("خارجی", BrowserPlan.exitCountryDisplay("T1"))
+        val home = BrowserPlan.embeddedHomeHtml("n", "Tor", "NL",
+            arrayOf("https://example.com/"), emptyArray(), BrowserSettings())
+        assertTrue(home.contains("NL") && !home.contains("cdn-cgi/trace"))
+        assertTrue(home.contains("duckduckgo.com") && home.contains("onsubmit"))
+    }
+
     @Test fun browserEngineSpecIsStandalonePerProfile() {
         val psiphon = BrowserPlan.tryCreate("a1b2c3d4e5f60718", "p", "psiphon", "DE", "0123456789abcdef0123456789abcdef", 1767000000).first!!
         val spec = Plan.browserSpec(psiphon, 10901)!!
